@@ -301,6 +301,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             .context("repo.write_refill_ms must be at least 1")?,
     };
     let social_budget = knot_resource::SocialBudgetBytes::new(config.social.repo_budget_bytes);
+    let foster = foster_pull(&config)?;
     let service_owner = config
         .server
         .admins
@@ -788,6 +789,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     tokio::spawn(knot_xrpc::handover::run_boot(
         Arc::clone(&xrpc_state),
         shutdown.clone(),
+        foster.clone(),
     ));
     tokio::spawn(allocator::govern_decay(shutdown.clone()));
     let keyfill_task = knot_keyfill::spawn(
@@ -928,6 +930,16 @@ fn legacy_admin_secret(
             None
         }
     }
+}
+
+fn foster_pull(
+    config: &knot_config::Validated,
+) -> anyhow::Result<Option<knot_xrpc::handover::FosterKnot>> {
+    let raw = config.social.foster_url.trim();
+    (!raw.is_empty())
+        .then(|| knot_xrpc::handover::FosterKnot::new(raw))
+        .transpose()
+        .map_err(|error| anyhow::anyhow!(error).context("social.foster_url"))
 }
 
 fn build_tls_setup(

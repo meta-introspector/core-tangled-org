@@ -119,7 +119,7 @@ impl ForkSource {
     }
 }
 
-fn map_fetch(error: FetchError) -> XrpcError {
+pub(crate) fn map_fetch(error: FetchError) -> XrpcError {
     match error {
         FetchError::PackTooLarge { limit } => XrpcError::request_too_large(format!(
             "upstream exceeded this knot's limit of {limit} bytes"

@@ -413,17 +413,24 @@ async fn only_a_knot_admin_may_trigger_a_handover() {
 }
 
 #[tokio::test]
-async fn a_repo_the_foster_knot_doesnt_host_is_rejected_early() {
+async fn a_repo_the_foster_knot_doesnt_host_settles_without_an_ack() {
     let foster = fostering();
-    let foster_addr = serve_foster(&foster, ok_sink()).await;
+    let sink = ok_sink();
+    let foster_addr = serve_foster(&foster, sink.clone()).await;
     let upgrade = local_knot();
     let outcome = trigger(&upgrade, foster_addr).await;
-    assert_eq!(outcome["state"], "running");
-    let error = outcome["error"].as_str().unwrap();
+    assert_eq!(outcome["state"], "done", "{outcome}");
+    assert_retired(&upgrade);
     assert!(
-        error.contains("unreachable") || error.contains("404"),
-        "the empty foster knot can't be pulled from: {error}"
+        upgrade
+            .layout
+            .repo_path(&repo_did())
+            .unwrap()
+            .join("tangled.handover.done")
+            .exists(),
+        "an real, non-shadowed repo is happily in the right place forever, like never queried for again"
     );
+    assert_eq!(sink.len(), 0, "lack of records returned back to us, so we don't ack");
     let git = upgrade.layout.open(&repo_did()).unwrap();
     assert_eq!(
         CobStore::new(&git).cobs().unwrap().len(),
@@ -485,7 +492,7 @@ async fn a_crashed_handover_replays_on_boot() {
         "recover finds the running job in the repo dir and skips the undecodable one"
     );
 
-    knot_xrpc::handover::run_boot(Arc::clone(&upgrade.state), CancellationToken::new()).await;
+    knot_xrpc::handover::run_boot(Arc::clone(&upgrade.state), CancellationToken::new(), None).await;
 
     assert_retired(&upgrade);
     assert_eq!(sink.bodies.lock()[1]["records"], 1);
@@ -755,4 +762,176 @@ async fn a_canceled_live_pull_stops_and_releases_the_repo() {
     })
     .await;
     assert_retired(&upgrade);
+}
+
+fn host_extra(world: &World, did: &str, name: &str) -> RepoDid {
+    let repo = RepoDid::new(did).unwrap();
+    world.layout.create(&repo).unwrap();
+    world.register(
+        &repo,
+        &RepoName::new(name).unwrap(),
+        &RepoRkey::new(name).unwrap(),
+    );
+    repo
+}
+
+fn settled_path(world: &World, repo: &RepoDid) -> std::path::PathBuf {
+    world
+        .layout
+        .repo_path(repo)
+        .unwrap()
+        .join("tangled.handover.done")
+}
+
+fn foster_knot(addr: std::net::SocketAddr) -> knot_xrpc::handover::FosterKnot {
+    knot_xrpc::handover::FosterKnot::new(&format!("http://{addr}")).unwrap()
+}
+
+#[tokio::test]
+async fn a_configured_foster_url_pulls_every_hosted_repo_home_and_never_asks_again() {
+    let (foster, foster_addr, sink, upgrade) =
+        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), false).await;
+    let unshadowed = host_extra(&upgrade, "did:plc:straypearl", "straypearl");
+
+    knot_xrpc::handover::run_boot(
+        Arc::clone(&upgrade.state),
+        CancellationToken::new(),
+        Some(foster_knot(foster_addr)),
+    )
+    .await;
+
+    assert!(settled_path(&upgrade, &repo_did()).exists());
+    assert!(
+        settled_path(&upgrade, &unshadowed).exists(),
+        "a repo the foster knot doesn't shadow is settled without an ack"
+    );
+    assert_eq!(sink.len(), 1);
+    assert_eq!(sink.bodies.lock()[0]["records"], 1);
+    assert_cid_parity(&foster, &upgrade, COLLECTION, RKEY).await;
+    assert!(knot_xrpc::handover::recover(&upgrade.state).is_empty());
+
+    knot_xrpc::handover::run_boot(
+        Arc::clone(&upgrade.state),
+        CancellationToken::new(),
+        Some(foster_knot(foster_addr)),
+    )
+    .await;
+    assert_eq!(
+        sink.len(),
+        1,
+        "a happily done repo is never pulled/acked a second time"
+    );
+}
+
+#[tokio::test]
+async fn a_down_foster_knot_stages_no_pull_and_stops_a_replay_quickly() {
+    let upgrade = upgrading();
+    let repos: Vec<_> = ["conch", "scallop", "abalone", "tuna", "winkle", "clam"]
+        .iter()
+        .map(|name| host_extra(&upgrade, &format!("did:plc:{name}"), name))
+        .collect();
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let dead = listener.local_addr().unwrap();
+    drop(listener);
+
+    knot_xrpc::handover::run_boot(
+        Arc::clone(&upgrade.state),
+        CancellationToken::new(),
+        Some(foster_knot(dead)),
+    )
+    .await;
+    assert!(
+        repos.iter().all(|repo| {
+            !upgrade
+                .layout
+                .repo_path(repo)
+                .unwrap()
+                .join("tangled.handover.json")
+                .exists()
+        }),
+        "a foster knot that can't be reached stages no pull"
+    );
+
+    for repo in &repos {
+        std::fs::write(
+            upgrade
+                .layout
+                .repo_path(repo)
+                .unwrap()
+                .join("tangled.handover.json"),
+            serde_json::json!({
+                "repo": repo.as_str(),
+                "foster": format!("http://{dead}"),
+                "triggered_at": 1100
+            })
+            .to_string(),
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        knot_xrpc::handover::recover(&upgrade.state).len(),
+        repos.len(),
+        "the staged jobs decode and belong to this knot"
+    );
+
+    knot_xrpc::handover::run_boot(Arc::clone(&upgrade.state), CancellationToken::new(), None).await;
+
+    let failed = repos
+        .iter()
+        .filter(|repo| {
+            std::fs::read(
+                upgrade
+                    .layout
+                    .repo_path(repo)
+                    .unwrap()
+                    .join("tangled.handover.json"),
+            )
+            .map(|bytes| {
+                serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["error"].is_string()
+            })
+            .unwrap_or(false)
+        })
+        .count();
+    assert_eq!(
+        failed, 4,
+        "one width of repos records the gateway error, the rest wait for the next boot"
+    );
+}
+
+#[tokio::test]
+async fn a_foster_url_without_the_foster_capability_stages_no_pull() {
+    let upgrade = upgrading();
+    let hosted = host_extra(&upgrade, "did:plc:conch", "conch");
+    let plain = serve_router(axum::Router::new().route(
+        "/xrpc/org.tangled.knot.describeKnot",
+        axum::routing::get(|| async {
+            axum::Json(serde_json::json!({
+                "did": "did:web:plain.test",
+                "capabilities": ["knot-acl"],
+            }))
+        }),
+    ))
+    .await;
+
+    knot_xrpc::handover::run_boot(
+        Arc::clone(&upgrade.state),
+        CancellationToken::new(),
+        Some(foster_knot(plain)),
+    )
+    .await;
+
+    assert!(
+        !upgrade
+            .layout
+            .repo_path(&hosted)
+            .unwrap()
+            .join("tangled.handover.json")
+            .exists(),
+        "a knot that doesn't take fostered repos stages no pull"
+    );
+    assert!(
+        !settled_path(&upgrade, &hosted).exists(),
+        "no repo settles against a url that isn't a foster knot"
+    );
+    assert!(knot_xrpc::handover::recover(&upgrade.state).is_empty());
 }

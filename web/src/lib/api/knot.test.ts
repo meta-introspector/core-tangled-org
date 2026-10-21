@@ -18,6 +18,7 @@ const load = (knot: string | undefined) => {
 
 afterEach(() => {
 	vi.unstubAllGlobals();
+	vi.useRealTimers();
 });
 
 describe("knotCapabilities", () => {
@@ -80,5 +81,77 @@ describe("writeTarget", () => {
 		);
 		const offline = await load(undefined);
 		expect(await offline.writeTarget(ctx, repoDid)).toEqual({ kind: "pds" });
+	});
+});
+
+describe("readTarget", () => {
+	it.each([
+		[
+			"the origin serves social writes",
+			["knot-social-writes"],
+			knotOf("foster.test"),
+			"knot.test"
+		],
+		["no foster knot is configured", ["knot-acl"], undefined, "knot.test"],
+		["the foster knot is configured off", ["knot-acl"], "" as const, "knot.test"]
+	])("reads from the origin when %s", async (_, originCaps, fosterUrl, expected) => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => knotPage(originCaps))
+		);
+		const served = await load("knot.test");
+		expect(await served.readTarget(ctx, repoDid, fosterUrl)).toBe(expected);
+	});
+
+	it("falls back to the foster knot when the origin lacks social writes, without probing it", async () => {
+		const urls: string[] = [];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL) => {
+				urls.push(String(input));
+				return knotPage(["knot-acl"]);
+			})
+		);
+		const served = await load("knot.test");
+		expect(await served.readTarget(ctx, repoDid, knotOf("foster.test"))).toBe("foster.test");
+		expect(urls).toEqual(["https://knot.test/xrpc/org.tangled.knot.describeKnot"]);
+	});
+
+	it("reads from the origin when the origin's probe fails, instead of guessing the foster knot", async () => {
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(() => Promise.reject(new Error("origin down")))
+		);
+		const served = await load("knot.test");
+		expect(await served.readTarget(ctx, repoDid, knotOf("foster.test"))).toBe("knot.test");
+	});
+
+	it("returns undefined when the repo can't be resolved or bobbin is missing", async () => {
+		const served = await load(undefined);
+		expect(await served.readTarget(ctx, repoDid, knotOf("foster.test"))).toBe(undefined);
+		expect(await served.readTargetFor(undefined, repoDid, knotOf("foster.test"))).toBe(
+			undefined
+		);
+	});
+
+	it("returns to the origin once a probe after the cache ttl sees social writes", async () => {
+		const urls: string[] = [];
+		let capabilities = ["knot-acl"];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: RequestInfo | URL) => {
+				urls.push(String(input));
+				return knotPage(capabilities);
+			})
+		);
+		const served = await load("knot.test");
+		expect(await served.readTarget(ctx, repoDid, knotOf("foster.test"))).toBe("foster.test");
+		vi.setSystemTime(Date.now() + served.CAPABILITY_TTL_MS + 1);
+		capabilities = ["knot-social-writes"];
+		expect(await served.readTarget(ctx, repoDid, knotOf("foster.test"))).toBe("knot.test");
+		expect(urls).toEqual([
+			"https://knot.test/xrpc/org.tangled.knot.describeKnot",
+			"https://knot.test/xrpc/org.tangled.knot.describeKnot"
+		]);
 	});
 });

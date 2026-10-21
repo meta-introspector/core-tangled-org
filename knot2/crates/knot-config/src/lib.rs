@@ -459,6 +459,8 @@ pub struct SocialConfig {
     /// A write past the budget 429s.
     #[config(env = "KNOT_SOCIAL_REPO_BUDGET_BYTES", default = 1_073_741_824u64)]
     pub repo_budget_bytes: u64,
+    #[config(env = "KNOT_SOCIAL_FOSTER_URL", default = "")]
+    pub foster_url: String,
 }
 
 #[derive(Debug, Config)]
@@ -1371,6 +1373,7 @@ mod tests {
             },
             social: SocialConfig {
                 repo_budget_bytes: 1_073_741_824,
+                foster_url: String::new(),
             },
             keyfill: KeyfillConfig {
                 key_budget_mib: 64,

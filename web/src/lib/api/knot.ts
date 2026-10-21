@@ -11,7 +11,7 @@ import {
 export const SOCIAL_WRITES_CAPABILITY = capabilityOf("knot-social-writes");
 
 const DESCRIBE_KNOT_NSID = "org.tangled.knot.describeKnot";
-const CAPABILITY_TTL_MS = 5 * 60_000;
+export const CAPABILITY_TTL_MS = 5 * 60_000;
 const FAILED_PROBE_TTL_MS = 30_000;
 const PROBE_TIMEOUT_MS = 10_000;
 
@@ -77,3 +77,25 @@ export const writeTargetFor = (
 	bobbinUrl
 		? writeTarget(createBobbinClient({ serviceUrl: bobbinUrl }), repoDid)
 		: Promise.resolve({ kind: "pds" });
+
+export const readTarget = async (
+	ctx: BobbinContext,
+	repoDid: Did,
+	fosterUrl?: KnotOrigin | ""
+): Promise<KnotOrigin | undefined> => {
+	const knot = await resolveRepoKnot(ctx, repoDid);
+	if (!knot) return undefined;
+	const capabilities = await knotCapabilities(knot);
+	return capabilities === null || capabilities.includes(SOCIAL_WRITES_CAPABILITY)
+		? knot
+		: fosterUrl || knot;
+};
+
+export const readTargetFor = (
+	bobbinUrl: string | undefined,
+	repoDid: Did,
+	fosterUrl?: KnotOrigin | ""
+): Promise<KnotOrigin | undefined> =>
+	bobbinUrl
+		? readTarget(createBobbinClient({ serviceUrl: bobbinUrl }), repoDid, fosterUrl)
+		: Promise.resolve(undefined);

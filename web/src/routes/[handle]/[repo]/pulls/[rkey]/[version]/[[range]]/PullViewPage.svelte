@@ -18,7 +18,8 @@
 	import PanelRightClose from "$icon/panel-right-close";
 	import MessagesSquare from "$icon/messages-square";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
-	import { createBobbinClient } from "#lib/api/client.ts";
+	import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
+	import { httpStatusFor } from "#lib/api/load.ts";
 	import { ensureEntitySubscription } from "#lib/api/graph.ts";
 	import { createComment, editComment, eraseComment } from "#lib/api/comment.ts";
 	import { mergeCheck } from "#lib/api/gitmirror.ts";
@@ -26,6 +27,7 @@
 	import { createPatch, deleteBranch, mergeCommit } from "#lib/api/pull.ts";
 	import { editTicket, eraseTicket, setTicketState } from "#lib/api/ticket.ts";
 	import { gitTarget, hasGit } from "#lib/api/gitclient.ts";
+	import { readTargetFor } from "#lib/api/knot.ts";
 	import { repoBranches } from "#lib/api/repoIndex.ts";
 	import { getPatchStream } from "#lib/api/patchStream.ts";
 	import { knotFor, resolveRepoKnot } from "#lib/api/repo.ts";
@@ -540,20 +542,39 @@
 
 	const doMerge = createAction(async () => {
 		const agent = auth.agent;
-		if (!agent || !head || !data.repo.repoDid) return;
+		const repoDid = data.repo instanceof Promise ? undefined : data.repo.repoDid;
+		if (!agent || !head || !repoDid) return;
+		const readKnot = await readTargetFor(
+			data.publicConfig.bobbinUrl,
+			didOf(repoDid),
+			data.publicConfig.fosterKnotUrl
+		);
+		if (readKnot && readKnot !== knot)
+			throw new Error(
+				"This repo's knot needs an upgrade, so the pull can't be merged yet."
+			);
 		// merges can't be undone, but this check and the merge are two calls, so it's still racy
-		await readFresh(knot, cobRefOf(pull));
+		try {
+			await readFresh(knot, cobRefOf(pull));
+		} catch (cause) {
+			if (cause instanceof ClientResponseError && httpStatusFor(cause) === 404)
+				throw new Error(
+					"This repo's records are in-flight to the knot which is assumedly mid-upgrade. Please try again shortly!",
+					{ cause }
+				);
+			throw cause;
+		}
 		const bobbin = createBobbinClient({
 			serviceUrl: data.publicConfig.bobbinUrl,
 			fetch: globalThis.fetch
 		});
 		const target = await getRef(bobbin, {
-			repo: data.repo.repoDid,
+			repo: repoDid,
 			ref: `refs/heads/${pull.targetBranch}`
 		});
 		await mergeCommit(agent, data.publicConfig.bobbinUrl, data.repo.knot, {
-			target: { repo: data.repo.repoDid, branch: pull.targetBranch, commit: target.oid },
-			source: { repo: data.repo.repoDid, commit: head },
+			target: { repo: repoDid, branch: pull.targetBranch, commit: target.oid },
+			source: { repo: repoDid, commit: head },
 			style: "rebase"
 		});
 		await setStatus.run("completed");

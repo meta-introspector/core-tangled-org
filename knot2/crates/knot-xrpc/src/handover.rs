@@ -31,9 +31,12 @@ pub const TRIGGER_ROUTE: &str = "/xrpc/org.tangled.temp.server.handoverRepo";
 pub const ACK_ROUTE: &str = "/xrpc/org.tangled.temp.server.ackHandover";
 pub const CANCEL_ROUTE: &str = "/xrpc/org.tangled.temp.server.cancelHandover";
 pub(crate) const SIDECAR: &str = "tangled.handover.json";
+pub(crate) const SETTLED: &str = "tangled.handover.done";
 
 const COBS_PREFIX: &str = "refs/cobs/";
 const ACK_CONTEXT: &str = "org.tangled.temp.handover.ack.v1";
+const BOOT_WIDTH: usize = 4;
+const FOSTER_DOWN_AFTER: usize = 3;
 
 #[derive(Default)]
 pub struct HandoverSessions {
@@ -75,6 +78,10 @@ impl Drop for HandoverLease {
     fn drop(&mut self) {
         self.sessions.locked().remove(&self.repo);
     }
+}
+
+fn mark_settled(repo_path: &Path) -> std::io::Result<()> {
+    std::fs::write(repo_path.join(SETTLED), b"")
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FosterKnot(Url);
@@ -225,9 +232,12 @@ pub(crate) async fn cancel<H: HttpTransport, C: Clock>(
     }
     std::fs::remove_file(&sidecar)
         .map_err(|error| XrpcError::internal(format!("removing the handover job: {error}")))?;
+    mark_settled(&repo_path).map_err(|error| {
+        XrpcError::internal(format!("settling the abandoned handover: {error}"))
+    })?;
     tracing::info!(
         repo = %input.repo_did,
-        "the handover job is abandoned. a live pull stops at its next step"
+        "the handover job is abandoned and won't be staged again. a live pull stops at its next step"
     );
     Ok((
         StatusCode::OK,
@@ -240,13 +250,19 @@ async fn drive<H: HttpTransport, C: Clock>(
     state: Arc<XrpcState<H, C>>,
     repo: RepoDid,
     lease: HandoverLease,
-) {
+) -> Result<usize, XrpcError> {
     tokio::select! {
-        () = lease.token.cancelled() => tracing::info!(repo = %repo, "the handover was canceled. its job is abandoned"),
-        outcome = finish(&state, &repo) => match outcome {
-            Ok(records) => tracing::info!(repo = %repo, records, "the handover finished. every fostered record of this repo is home"),
-            Err(error) => tracing::error!(repo = %repo, %error, "the handover didn't complete. its job stays for a replay"),
-        },
+        () = lease.token.cancelled() => {
+            tracing::info!(repo = %repo, "the handover was canceled. its job is abandoned");
+            Ok(0)
+        }
+        outcome = finish(&state, &repo) => {
+            match &outcome {
+                Ok(records) => tracing::info!(repo = %repo, records = *records, "the handover finished. every fostered record of this repo is home"),
+                Err(error) => tracing::error!(repo = %repo, %error, "the handover didn't complete. its job stays for a replay"),
+            };
+            outcome
+        }
     }
 }
 
@@ -276,6 +292,9 @@ pub(crate) async fn finish<H: HttpTransport, C: Clock>(
             std::fs::remove_file(repo_path.join(SIDECAR)).map_err(|error| {
                 XrpcError::internal(format!("retiring the finished handover job: {error}"))
             })?;
+            mark_settled(&repo_path).map_err(|error| {
+                XrpcError::internal(format!("settling the finished handover: {error}"))
+            })?;
             Ok(records)
         }
         Err(error) => {
@@ -297,15 +316,25 @@ async fn handover<H: HttpTransport, C: Clock>(
     repo: &RepoDid,
     foster: &FosterKnot,
 ) -> Result<usize, XrpcError> {
-    let key = foster_key(state, foster).await?;
-    let upstream = Upstream::Remote(foster.url(repo.as_str()));
-    let (object_format, advertised) = advertised_cobs(state, &upstream).await?;
+    let url = foster.url(repo.as_str());
+    let (object_format, advertised) = match advertised_cobs(state, &url).await? {
+        Shadow::Absent => {
+            tracing::info!(
+                repo = %repo,
+                "the foster knot doesn't shadow this repo, so its foster era is settled"
+            );
+            return Ok(0);
+        }
+        Shadow::Hosted(object_format, advertised) => (object_format, advertised),
+    };
     if advertised.is_empty() {
         return Err(XrpcError::bad_gateway(format!(
             "the foster knot hosts {repo} with no cobs to its name, so an empty shadow \
              can't hand anything back"
         )));
     }
+    let key = foster_key(state, foster).await?;
+    let upstream = Upstream::Remote(url);
 
     let layout = state.layout.clone();
     let target = repo.clone();
@@ -377,11 +406,22 @@ fn cob_ref(type_name: &TypeName, object: CobId) -> String {
     format!("{COBS_PREFIX}{type_name}/{object}")
 }
 
+enum Shadow {
+    Absent,
+    Hosted(ObjectFormat, Vec<(TypeName, CobId, Oid)>),
+}
+
 async fn advertised_cobs(
     state: &XrpcState<impl HttpTransport, impl Clock>,
-    upstream: &Upstream,
-) -> Result<(ObjectFormat, Vec<(TypeName, CobId, Oid)>), XrpcError> {
-    let refs = forks::upstream_refs(state, upstream, vec![COBS_PREFIX.to_string()]).await?;
+    url: &Url,
+) -> Result<Shadow, XrpcError> {
+    let refs = match knot_pack::remote_refs(state.git_http.as_ref(), url, &[COBS_PREFIX]).await {
+        Ok(refs) => refs,
+        Err(knot_pack::FetchError::Status(status)) if status.get() == 404 => {
+            return Ok(Shadow::Absent);
+        }
+        Err(other) => return Err(forks::map_fetch(other)),
+    };
     let parsed = refs
         .refs
         .iter()
@@ -394,7 +434,7 @@ async fn advertised_cobs(
             ))),
         })
         .collect::<Result<Vec<_>, XrpcError>>()?;
-    Ok((refs.object_format, parsed))
+    Ok(Shadow::Hosted(refs.object_format, parsed))
 }
 
 fn apply_cob_refs(
@@ -631,10 +671,53 @@ pub fn recover(state: &XrpcState<impl HttpTransport, impl Clock>) -> Vec<RepoDid
         .collect()
 }
 
+fn stage_all(state: &XrpcState<impl HttpTransport, impl Clock>, foster: &FosterKnot) -> usize {
+    state
+        .index
+        .native_repos()
+        .into_iter()
+        .filter_map(|repo| {
+            let path = state.layout.repo_path(&repo).ok()?;
+            (!(path.join(SIDECAR).exists() || path.join(SETTLED).exists())).then_some((repo, path))
+        })
+        .filter(|(repo, path)| {
+            HandoverJob {
+                repo: repo.clone(),
+                foster: foster.clone(),
+                triggered_at: state.now(),
+                error: None,
+            }
+            .write(path)
+            .map_err(
+                |error| tracing::error!(repo = %repo, %error, "couldn't stage the handover job"),
+            )
+            .is_ok()
+        })
+        .count()
+}
+
 pub async fn run_boot<H: HttpTransport, C: Clock>(
     state: Arc<XrpcState<H, C>>,
     shutdown: CancellationToken,
+    auto: Option<FosterKnot>,
 ) {
+    if let Some(foster) = &auto {
+        match foster_key(&state, foster).await {
+            Ok(_) => {
+                let staged = stage_all(&state, foster);
+                if staged > 0 {
+                    tracing::info!(
+                        repos = staged,
+                        "a configured foster knot means every hosted repo gets its shadowed records pulled home"
+                    );
+                }
+            }
+            Err(error) => tracing::error!(
+                %error,
+                "social.foster_url doesn't answer as a foster knot, so no handovers are staged this boot"
+            ),
+        }
+    }
     let pending = recover(&state);
     if pending.is_empty() {
         return;
@@ -643,14 +726,41 @@ pub async fn run_boot<H: HttpTransport, C: Clock>(
         repos = pending.len(),
         "handover jobs that a crash left half-finished will now replay"
     );
-    for repo in pending {
-        let Some(lease) = state.handover_sessions.acquire(&repo) else {
-            tracing::info!(repo = %repo, "skipping the handover replay because another session holds this repo");
-            continue;
+    let mut foster_down_streak = 0usize;
+    for batch in pending.chunks(BOOT_WIDTH) {
+        if shutdown.is_cancelled() {
+            return;
+        }
+        let running = batch
+            .iter()
+            .filter_map(|repo| {
+                let lease = state.handover_sessions.acquire(repo)?;
+                Some(tokio::spawn(drive(Arc::clone(&state), repo.clone(), lease)))
+            })
+            .collect::<Vec<_>>();
+        let mut foster_down = 0usize;
+        let mut otherwise = false;
+        for outcome in futures::future::join_all(running).await {
+            match outcome {
+                Ok(Err(error)) if error.status() == StatusCode::BAD_GATEWAY => foster_down += 1,
+                Ok(_) => otherwise = true,
+                Err(error) => {
+                    otherwise = true;
+                    tracing::error!(%error, "a handover replay task died");
+                }
+            }
+        }
+        foster_down_streak = if otherwise {
+            0
+        } else {
+            foster_down_streak + foster_down
         };
-        tokio::select! {
-            () = shutdown.cancelled() => return,
-            () = drive(Arc::clone(&state), repo, lease) => {}
+        if foster_down_streak >= FOSTER_DOWN_AFTER {
+            tracing::error!(
+                streak = foster_down_streak,
+                "the foster knot keeps answering with gateway errors, so the remaining handovers wait for the next boot"
+            );
+            return;
         }
     }
 }

@@ -441,6 +441,10 @@
 # Default value: 1073741824
 #repo_budget_bytes = 1073741824
 
+# Can also be specified via environment variable `KNOT_SOCIAL_FOSTER_URL`.
+# Default value: ""
+#foster_url = ""
+
 [keyfill]
 # Can also be specified via environment variable `KNOT_KEYFILL_KEY_BUDGET_MIB`.
 # Default value: 64

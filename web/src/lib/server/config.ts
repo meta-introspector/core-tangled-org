@@ -1,4 +1,5 @@
 import * as env from "$app/env/private";
+import { knotOf, type KnotOrigin } from "#lib/api/syntax.ts";
 
 // accepts comma-separated entries, ignoring empties
 const list = (value: string | undefined): string[] => {
@@ -21,6 +22,17 @@ const bytes = (value: string | undefined, fallback: number) => {
 const cleanUrl = (value: string | undefined, fallback: string) => {
 	const raw = value?.trim() || fallback;
 	return raw.replace(/\/+$/, "");
+};
+
+const fosterKnotOrigin = (value: string | undefined): KnotOrigin | "" => {
+	const raw = value?.trim();
+	if (!raw) return "";
+	const parsed = URL.parse(raw);
+	if (parsed === null || parsed.pathname !== "/")
+		throw new Error(
+			`FOSTER_KNOT_URL must be a bare origin like https://knot.oyster.cafe, got "${raw}"`
+		);
+	return knotOf(parsed.host);
 };
 
 export type WebConfig = {
@@ -55,8 +67,8 @@ export type WebConfig = {
 	googleSiteVerification: string[];
 	/** empty turns the migration off */
 	liarPdsUrl: string;
-	/** empty turns the Tangled1.0 knot migration check off */
-	fosterKnotUrl: string;
+	/** empty turns foster read routing off */
+	fosterKnotUrl: KnotOrigin | "";
 	/** fakes the liar pds and hydrant's tombstone pickup */
 	liarMock: boolean;
 };
@@ -80,6 +92,7 @@ export type PublicWebConfig = Pick<
 	| "migratorUrl"
 	| "googleSiteVerification"
 	| "liarPdsUrl"
+	| "fosterKnotUrl"
 	| "liarMock"
 > & {
 	/** camo has a secret, so markup can route images through it */
@@ -144,7 +157,7 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	ssrDiffMaxBytes: bytes(values.SSR_DIFF_MAX_BYTES, 5 * 1024 * 1024),
 	googleSiteVerification: list(values.GOOGLE_SITE_VERIFICATION),
 	liarPdsUrl: cleanUrl(values.LIAR_PDS_URL, ""),
-	fosterKnotUrl: cleanUrl(values.FOSTER_KNOT_URL, ""),
+	fosterKnotUrl: fosterKnotOrigin(values.FOSTER_KNOT_URL),
 	liarMock: ["1", "true"].includes(values.LIAR_MOCK?.trim().toLowerCase() ?? "")
 });
 
@@ -182,6 +195,7 @@ export const getPublicConfig = (platform?: App.Platform): PublicWebConfig => {
 		migratorUrl: config.migratorUrl,
 		googleSiteVerification: config.googleSiteVerification,
 		liarPdsUrl: config.liarPdsUrl,
+		fosterKnotUrl: config.fosterKnotUrl,
 		liarMock: config.liarMock,
 		camoEnabled: config.camoSecret !== ""
 	};
