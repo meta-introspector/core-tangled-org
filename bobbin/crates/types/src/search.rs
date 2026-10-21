@@ -38,8 +38,6 @@ pub struct TicketFacets {
     pub state: String,
     /// the rkeys of label definitions
     pub labels: Vec<String>,
-    /// the editor of a ticket that a repo owns
-    pub editor: Option<Did<DefaultStr>>,
 }
 
 pub const TICKET_FACET_ISSUE: &str = "issue";
@@ -224,8 +222,9 @@ fn ticket_doc(source: &AtUri<DefaultStr>, r: &Ticket<DefaultStr>) -> SearchDoc {
             kind: ticket_facet_kind(ticket_kind(r) == TICKET_PULL_KIND),
             state: r.state.as_str().to_owned(),
             labels,
-            editor: ticket_editor(r),
         }),
+        // the editor stands in for the opener until ingest swaps it
+        author: ticket_editor(r).or_else(|| author_of(source)),
         ..doc(
             source,
             "org.tangled.track.ticket",
@@ -358,7 +357,7 @@ mod tests {
         assert_eq!(facets.state, "completed");
         assert_eq!(facets.labels, vec!["bug".to_owned(), "3lxyz".to_owned()]);
         assert_eq!(
-            facets.editor.as_ref().map(|d| d.as_str()),
+            doc.author.as_ref().map(|d| d.as_str()),
             Some("did:plc:octopus")
         );
     }
@@ -379,7 +378,11 @@ mod tests {
         assert_eq!(facets.kind, TICKET_FACET_ISSUE);
         assert_eq!(facets.state, "open");
         assert!(facets.labels.is_empty());
-        assert!(facets.editor.is_none());
+        assert_eq!(
+            doc.author.as_ref().map(|d| d.as_str()),
+            Some("did:plc:squid"),
+            "a ticket without an editor isn't knot hosted, so its repo is its author"
+        );
     }
 
     #[test]

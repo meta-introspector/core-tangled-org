@@ -17,7 +17,7 @@ use bobbin_runtime::{
     Clock, Entropy, NetworkError, RuntimeHasher, UnixMicros, WsConn, WsMessage, WsStream,
     WsTransport,
 };
-use bobbin_types::edges::{Edge, ExtractError, Record};
+use bobbin_types::edges::{Edge, ExtractError, Record, ticket_edge, ticket_editor};
 use bobbin_types::ids::{RepoIdent, SubjectRef, owner_did_from_aturi};
 use bobbin_types::org_tangled::repo::manifest::Manifest;
 use bobbin_types::record::RecordBody;
@@ -32,6 +32,7 @@ use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::{AtStrError, AtUri, Cid};
 use jacquard_common::types::tid::Tid;
 use thiserror::Error;
+use tokio::sync::broadcast;
 use tokio::time::Instant;
 use tokio_stream::wrappers::ReceiverStream;
 use tokio_util::sync::CancellationToken;
@@ -39,6 +40,7 @@ use tracing::{debug, info, warn};
 use url::Url;
 
 mod analytics;
+mod authorship;
 mod frame;
 mod metrics;
 pub mod moderation;
@@ -77,6 +79,7 @@ pub const DEFAULT_IDLE_PROMOTE_MIN_EVENTS: NonZeroU64 = match NonZeroU64::new(25
 };
 
 pub use analytics::{Analytics, PosthogConfig};
+pub use authorship::TicketAuthorship;
 
 #[derive(Clone, Debug)]
 pub struct IngestConfig {
@@ -264,6 +267,7 @@ pub struct IngestRuntime<S: SearchSink + 'static> {
     pub warming_buffer: Option<Arc<WarmingBuffer>>,
     pub settlements: Option<Arc<Settlements>>,
     pub analytics: Option<Arc<Analytics>>,
+    pub ticket_authorship: Option<Arc<TicketAuthorship>>,
 }
 
 impl<S: SearchSink + 'static> Clone for IngestRuntime<S> {
@@ -287,6 +291,7 @@ impl<S: SearchSink + 'static> Clone for IngestRuntime<S> {
             warming_buffer: self.warming_buffer.clone(),
             settlements: self.settlements.clone(),
             analytics: self.analytics.clone(),
+            ticket_authorship: self.ticket_authorship.clone(),
         }
     }
 }
@@ -305,6 +310,7 @@ impl<S: SearchSink + 'static> IngestRuntime<S> {
             buffer: self.warming_buffer.as_deref(),
             settlements: self.settlements.as_deref(),
             analytics: self.analytics.as_deref(),
+            authorship: self.ticket_authorship.as_deref(),
         }
     }
 }
@@ -321,6 +327,7 @@ struct PipelineCtx<'a, S: SearchSink + 'static> {
     buffer: Option<&'a WarmingBuffer>,
     settlements: Option<&'a Settlements>,
     analytics: Option<&'a Analytics>,
+    authorship: Option<&'a TicketAuthorship>,
 }
 
 pub async fn run<S: SearchSink + 'static>(
@@ -329,7 +336,11 @@ pub async fn run<S: SearchSink + 'static>(
 ) -> Result<(), IngestError> {
     let frames = FrameCounter::default();
     let warming_flusher = spawn_warming_flusher(&runtime);
+    let author_flusher = spawn_author_flusher(&runtime);
     let result = run_inner(config, &runtime, &frames).await;
+    if let Some(handle) = author_flusher {
+        handle.abort();
+    }
     if let Some(handle) = warming_flusher
         && let Err(join) = handle.await
     {
@@ -437,6 +448,37 @@ fn spawn_warming_flusher<S: SearchSink + 'static>(
     }))
 }
 
+fn spawn_author_flusher<S: SearchSink + 'static>(
+    runtime: &IngestRuntime<S>,
+) -> Option<tokio::task::JoinHandle<()>> {
+    let rt = runtime.clone();
+    let authorship = rt.ticket_authorship.clone()?;
+    Some(tokio::spawn(async move {
+        let mut done = authorship.authors().subscribe();
+        loop {
+            tokio::select! {
+                biased;
+                _ = rt.cancel.cancelled() => return,
+                _ = wait_until(authorship.promotion_deadline(), rt.clock.as_ref()) => {}
+                repo = done.recv() => match repo {
+                    Ok(repo) => authorship.flush(&*rt.search, &repo).await,
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        authorship.flush_idle(&*rt.search).await;
+                    }
+                    Err(broadcast::error::RecvError::Closed) => return,
+                },
+            }
+            if authorship.release_promotion() {
+                rt.coverage.update(|c| c.force_ready());
+                info!(
+                    target: "bobbin_ingest::coverage",
+                    "ticket authors landed or ran out of hold time, promoting coverage to ready",
+                );
+            }
+        }
+    }))
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum FlushReason {
     Ready,
@@ -527,7 +569,10 @@ fn promote_if_caught_up<S: SearchSink + 'static>(
     delivered: FramesDelivered,
 ) {
     let snap = runtime.coverage.snapshot();
-    if snap.is_ready() || snap.events_processed() < min_events.get() {
+    if snap.is_ready()
+        || snap.events_processed() < min_events.get()
+        || authors_hold_promotion(runtime)
+    {
         return;
     }
     runtime.coverage.update(|c| c.force_ready());
@@ -578,9 +623,16 @@ async fn fetch_replay_head<S: SearchSink + 'static>(
     }
 }
 
+fn authors_hold_promotion<S: SearchSink + 'static>(runtime: &IngestRuntime<S>) -> bool {
+    runtime
+        .ticket_authorship
+        .as_deref()
+        .is_some_and(TicketAuthorship::defer_promotion)
+}
+
 fn promote_at_head<S: SearchSink + 'static>(runtime: &IngestRuntime<S>, head: HydrantCursor) {
     let snap = runtime.coverage.snapshot();
-    if snap.is_ready() || snap.last_cursor() < head {
+    if snap.is_ready() || snap.last_cursor() < head || authors_hold_promotion(runtime) {
         return;
     }
     runtime.coverage.update(|c| c.force_ready());
@@ -1286,6 +1338,7 @@ async fn prepare_record<S: SearchSink + 'static>(
                 cid: record.cid,
                 rev: record.rev,
                 edges,
+                first_version: record.action == RecordAction::Create && record.live,
             }))
         }
         RecordAction::Delete => PendingOp::Delete {
@@ -1385,6 +1438,7 @@ struct UpsertPieces {
     cid: Option<Cid<DefaultStr>>,
     rev: Tid,
     edges: Vec<Edge>,
+    first_version: bool,
 }
 
 impl From<ParkedUpsert> for UpsertPieces {
@@ -1397,6 +1451,7 @@ impl From<ParkedUpsert> for UpsertPieces {
             cid: u.cid,
             rev: u.rev,
             edges: u.edges,
+            first_version: false,
         }
     }
 }
@@ -1496,7 +1551,7 @@ async fn finalize_drained<S: SearchSink + 'static>(
         cache_body(ctx.records, &source, cid, bytes);
         // parked records wait on legacy repo at-uris, so they are never manifests or declarations
         upsert_record_indexes(ctx.store, ctx.claims, &source, edges, &parsed);
-        index_search(ctx.search, ctx.resolver, &source, parsed).await;
+        index_upsert(ctx, &source, parsed, false, None).await;
         let settled = Settlement {
             source,
             cid: settled_cid,
@@ -1527,7 +1582,7 @@ async fn commit_pending<S: SearchSink + 'static>(
     let claims = ctx.claims;
     let mut transitions = Vec::new();
     let (coverage, search, records) = (ctx.coverage, ctx.search, ctx.records);
-    let (resolver, identity) = (ctx.resolver, ctx.identity);
+    let identity = ctx.identity;
     let Pending {
         cursor,
         signal,
@@ -1576,11 +1631,13 @@ async fn commit_pending<S: SearchSink + 'static>(
                 cid,
                 rev: _,
                 edges,
+                first_version,
             } = *pieces;
             let settled_cid = settle_cid(cid.as_ref());
             cache_body(records, &source, cid, bytes);
+            let origin_edge = ticket_edge(&edges).cloned();
             transitions = upsert_record_indexes(store, claims, &source, edges, &parsed);
-            index_search(search, resolver, &source, parsed).await;
+            index_upsert(ctx, &source, parsed, first_version, origin_edge).await;
             Some(Settlement {
                 source,
                 cid: settled_cid,
@@ -1590,7 +1647,10 @@ async fn commit_pending<S: SearchSink + 'static>(
         PendingOp::Delete { source, nsid, .. } => {
             delete_record_indexes(store, claims, &source, &nsid);
             records.remove(&source);
-            search.remove(&source).await;
+            match ctx.authorship {
+                Some(authorship) => authorship.remove(search, &source).await,
+                None => search.remove(&source).await,
+            }
             Some(Settlement {
                 source,
                 cid: None,
@@ -1598,23 +1658,48 @@ async fn commit_pending<S: SearchSink + 'static>(
             })
         }
     };
-    coverage.update(|c| c.advance(cursor).maybe_promote(signal));
+    let hold = signal.caught_up()
+        && !coverage.snapshot().is_ready()
+        && ctx
+            .authorship
+            .is_some_and(TicketAuthorship::defer_promotion);
+    coverage.update(|c| {
+        let advanced = c.advance(cursor);
+        if hold {
+            advanced
+        } else {
+            advanced.maybe_promote(signal)
+        }
+    });
     (settled, transitions)
 }
 
-async fn index_search<S: SearchSink>(
-    search: &S,
-    resolver: &RepoIdResolver,
+async fn index_upsert<S: SearchSink + 'static>(
+    ctx: &PipelineCtx<'_, S>,
     source: &AtUri<DefaultStr>,
     parsed: Record,
+    first_version: bool,
+    origin_edge: Option<Edge>,
 ) {
+    let editor = match &parsed {
+        Record::Ticket(ticket) => Some(ticket_editor(ticket)),
+        _ => None,
+    };
     let Some(searchable) = SearchableRecord::try_from_record(parsed) else {
         return;
     };
-    let Some(searchable) = searchable.normalize(resolver).await else {
+    let Some(searchable) = searchable.normalize(ctx.resolver).await else {
         return;
     };
-    search.upsert(searchable.to_search_doc(source)).await;
+    let doc = searchable.to_search_doc(source);
+    match (ctx.authorship, editor) {
+        (Some(authorship), Some(editor)) => {
+            authorship
+                .index(ctx.search, source, doc, editor, first_version, origin_edge)
+                .await;
+        }
+        _ => ctx.search.upsert(doc).await,
+    }
 }
 
 #[cfg(test)]
@@ -1644,6 +1729,7 @@ async fn handle_frame<S: SearchSink + 'static>(
         buffer: None,
         settlements: None,
         analytics: None,
+        authorship: None,
     };
     let pending = claim_pending(prepare_frame(frame, &ctx, now).await, &ctx).await;
     let pending = resolve_pending(pending, &ctx, None).await;
@@ -1761,6 +1847,7 @@ fn build_source_uri(r: &RecordFrame) -> Result<AtUri<DefaultStr>, IngestError> {
 mod tests {
     use super::*;
     use bobbin_edge_index::{Coverage, TicketStateKind};
+    use bobbin_knot_proxy::TicketAuthors;
     use bobbin_record_lru::{CacheCapacity, LruRecordStore, NoopRecordStore, RecordStore};
     use bobbin_runtime::{OsEntropy, RuntimeHasher, SystemClock, WsConnectFuture, WsTransport};
     use bobbin_slingshot_client::SlingshotClient;
@@ -2086,6 +2173,7 @@ mod tests {
             buffer: None,
             settlements: None,
             analytics: None,
+            authorship: None,
         };
         let mk = |live: bool| -> HydrantFrame {
             parse_frame(json!({
@@ -2759,6 +2847,7 @@ mod tests {
             buffer: None,
             settlements: None,
             analytics: None,
+            authorship: None,
         };
         let apply = async |frame: HydrantFrame| {
             let pending = prepare_frame(frame, &ctx, now()).await;
@@ -2822,6 +2911,7 @@ mod tests {
             buffer: None,
             settlements: None,
             analytics: None,
+            authorship: None,
         };
         let olaren = Did::new_static("did:plc:olaren").unwrap();
         let apply = async |frame: HydrantFrame| {
@@ -2897,6 +2987,7 @@ mod tests {
             buffer: None,
             settlements: None,
             analytics: None,
+            authorship: None,
         };
         let star = |id: u64, rkey: &str| {
             parse_frame(json!({
@@ -2968,6 +3059,7 @@ mod tests {
             buffer: None,
             settlements: None,
             analytics: None,
+            authorship: None,
         };
         let pending = prepare_frame(
             parse_frame(json!({
@@ -3060,6 +3152,7 @@ mod tests {
             warming_buffer: None,
             settlements: None,
             analytics: None,
+            ticket_authorship: None,
         }
     }
 
@@ -3989,6 +4082,7 @@ mod tests {
             warming_buffer: None,
             settlements: None,
             analytics: None,
+            ticket_authorship: None,
         };
 
         let parallelism = 4usize;
@@ -4063,6 +4157,7 @@ mod tests {
         IngestRuntime {
             settlements: Some(watch.clone()),
             analytics: None,
+            ticket_authorship: None,
             ..fresh_runtime(CancellationToken::new())
         }
     }
@@ -4226,5 +4321,495 @@ mod tests {
         }));
         run_stages(repo, &rt).await;
         assert_eq!(published(&watch, STAR_URI), Some(RecordOutcome::Indexed));
+    }
+
+    #[derive(Debug, PartialEq)]
+    enum IndexOp {
+        Upsert {
+            uri: String,
+            author: Option<String>,
+            state: String,
+        },
+        Remove(String),
+    }
+
+    #[derive(Default)]
+    struct LedgerSink {
+        ops: std::sync::Mutex<Vec<IndexOp>>,
+    }
+
+    impl LedgerSink {
+        fn ops(&self) -> Vec<IndexOp> {
+            std::mem::take(&mut *self.ops.lock().unwrap())
+        }
+
+        fn upserts(&self) -> usize {
+            let ops = self.ops.lock().unwrap();
+            ops.iter()
+                .filter(|op| matches!(op, IndexOp::Upsert { .. }))
+                .count()
+        }
+    }
+
+    impl SearchSink for LedgerSink {
+        async fn upsert(&self, doc: bobbin_types::search::SearchDoc) {
+            self.ops.lock().unwrap().push(IndexOp::Upsert {
+                uri: doc.uri.to_string(),
+                author: doc.author.map(|d| d.to_string()),
+                state: doc.ticket.map(|t| t.state).unwrap_or_default(),
+            });
+        }
+
+        async fn remove(&self, uri: &AtUri<DefaultStr>) {
+            self.ops
+                .lock()
+                .unwrap()
+                .push(IndexOp::Remove(uri.to_string()));
+        }
+    }
+
+    const TICKET_REPO: &str = "did:plc:abalone";
+    const MAINTAINER: &str = "did:plc:maintainer";
+
+    fn ticket_uri(rkey: &str) -> String {
+        format!("at://{TICKET_REPO}/org.tangled.track.ticket/{rkey}")
+    }
+
+    struct Frames {
+        id: u64,
+        live: bool,
+        action: &'static str,
+        editor: Option<&'static str>,
+        state: &'static str,
+    }
+
+    impl Frames {
+        fn backfilled_create(editor: &'static str) -> Self {
+            Self {
+                id: 1,
+                live: false,
+                action: "create",
+                editor: Some(editor),
+                state: "open",
+            }
+        }
+
+        fn live_create(editor: &'static str) -> Self {
+            Self {
+                live: true,
+                ..Self::backfilled_create(editor)
+            }
+        }
+
+        fn update(editor: &'static str, state: &'static str) -> Self {
+            Self {
+                id: 2,
+                live: true,
+                action: "update",
+                editor: Some(editor),
+                state,
+            }
+        }
+
+        fn frame(&self, rkey: &str) -> HydrantFrame {
+            let mut record = json!({
+                "$type": "org.tangled.track.ticket",
+                "createdAt": "2026-05-01T00:00:00Z",
+                "title": { "$type": "org.tangled.markup.markdown#inline", "text": "bug" },
+                "state": self.state,
+            });
+            if let Some(editor) = self.editor {
+                record["x-tngl-editor"] = json!(editor);
+            }
+            parse_frame(json!({
+                "id": self.id,
+                "type": "record",
+                "record": {
+                    "live": self.live,
+                    "did": TICKET_REPO,
+                    "rev": fresh_tid().as_str(),
+                    "collection": "org.tangled.track.ticket",
+                    "rkey": rkey,
+                    "action": self.action,
+                    "cid": VALID_CID,
+                    "record": record,
+                }
+            }))
+        }
+
+        fn delete(id: u64) -> Self {
+            Self {
+                id,
+                live: true,
+                action: "delete",
+                editor: None,
+                state: "open",
+            }
+        }
+    }
+
+    struct Authored {
+        rt: IngestRuntime<LedgerSink>,
+        sink: Arc<LedgerSink>,
+        authors: Arc<TicketAuthors>,
+        mirror: MockServer,
+    }
+
+    fn origin_page(origins: &[(&str, &str)]) -> serde_json::Value {
+        json!({
+            "repo": TICKET_REPO,
+            "collection": "org.tangled.track.ticket",
+            "origins": origins
+                .iter()
+                .map(|(rkey, author)| json!({
+                    "rkey": rkey,
+                    "author": author,
+                    "changeId": "abc",
+                    "createdAt": "2026-05-01T00:00:00Z",
+                }))
+                .collect::<Vec<_>>(),
+        })
+    }
+
+    impl Authored {
+        async fn new(max_hold: Duration, max_held: usize) -> Self {
+            let mirror = MockServer::start().await;
+            let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
+            let proxy = bobbin_knot_proxy::MirrorProxy::new(
+                &Url::parse(&mirror.uri()).unwrap(),
+                clock.clone(),
+                RuntimeHasher::default(),
+            )
+            .unwrap();
+            let authors = TicketAuthors::new(
+                Some(Arc::new(proxy)),
+                clock.clone(),
+                RuntimeHasher::default(),
+                bobbin_knot_proxy::FillConfig {
+                    max_hold,
+                    ..Default::default()
+                },
+            );
+            let sink = Arc::new(LedgerSink::default());
+            let fresh = fresh_runtime(CancellationToken::new());
+            let rt = IngestRuntime {
+                store: fresh.store.clone(),
+                claims: fresh.claims,
+                coverage: fresh.coverage,
+                search: sink.clone(),
+                records: fresh.records,
+                resolver: fresh.resolver,
+                identity: fresh.identity,
+                clock: clock.clone(),
+                entropy: fresh.entropy,
+                stream_health: fresh.stream_health,
+                ws: fresh.ws,
+                hydrant: None,
+                cancel: fresh.cancel,
+                disconnects: None,
+                warming_shadow: None,
+                warming_buffer: None,
+                settlements: None,
+                analytics: None,
+                ticket_authorship: Some(TicketAuthorship::new(
+                    authors.clone(),
+                    fresh.store.clone(),
+                    clock,
+                    max_held,
+                )),
+            };
+            Self {
+                rt,
+                sink,
+                authors,
+                mirror,
+            }
+        }
+
+        async fn mirror_answers(&self, response: ResponseTemplate) {
+            Mock::given(method("GET"))
+                .and(path("/xrpc/org.tangled.temp.repo.listRecordOrigins"))
+                .respond_with(response)
+                .mount(&self.mirror)
+                .await;
+        }
+
+        async fn mirror_calls(&self) -> usize {
+            self.mirror.received_requests().await.unwrap().len()
+        }
+
+        async fn feed(&self, rkey: &str, frames: Frames) {
+            self.feed_at(frames.frame(rkey), None).await;
+        }
+
+        async fn feed_at(&self, frame: HydrantFrame, head: Option<HydrantCursor>) {
+            let staged = prep_stage(frame, self.rt.clone()).await;
+            let staged = claim_stage(staged, self.rt.clone()).await;
+            let staged = resolve_stage(staged, self.rt.clone(), head).await;
+            commit_stage(staged, self.rt.clone(), 1, head).await;
+        }
+
+        async fn wait_for_upserts(&self, count: usize) {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while self.sink.upserts() < count {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            })
+            .await
+            .expect("the held docs never reached the index");
+        }
+    }
+
+    fn listed_under(t: &Authored, author: &str) -> u64 {
+        let key = bobbin_types::ids::EdgeKey::new(
+            Nsid::new_static(bobbin_types::edges::TICKET_ISSUE_BY_KIND).unwrap(),
+            did_subj(author),
+        );
+        t.rt.store.count(&key)
+    }
+
+    fn upsert(rkey: &str, author: &str, state: &str) -> IndexOp {
+        IndexOp::Upsert {
+            uri: ticket_uri(rkey),
+            author: Some(author.to_owned()),
+            state: state.to_owned(),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_live_create_names_its_author_without_asking_the_mirror() {
+        let t = Authored::new(Duration::from_secs(1), 100).await;
+        t.feed("t1", Frames::live_create("did:plc:alice")).await;
+        assert_eq!(t.sink.ops(), vec![upsert("t1", "did:plc:alice", "open")]);
+        assert_eq!(
+            t.authors.get(&ticket_uri("t1")).unwrap().as_ref(),
+            "did:plc:alice"
+        );
+        assert_eq!(t.mirror_calls().await, 0);
+        assert_eq!(listed_under(&t, "did:plc:alice"), 1);
+        assert_eq!(listed_under(&t, TICKET_REPO), 0);
+    }
+
+    #[tokio::test]
+    async fn a_maintainers_update_keeps_the_original_author_in_search() {
+        let t = Authored::new(Duration::from_secs(1), 100).await;
+        t.feed("t1", Frames::live_create("did:plc:alice")).await;
+        t.feed("t1", Frames::update(MAINTAINER, "closed")).await;
+        assert_eq!(
+            t.sink.ops(),
+            vec![
+                upsert("t1", "did:plc:alice", "open"),
+                upsert("t1", "did:plc:alice", "closed"),
+            ]
+        );
+        assert_eq!(t.mirror_calls().await, 0);
+        assert_eq!(listed_under(&t, "did:plc:alice"), 1);
+        assert_eq!(listed_under(&t, MAINTAINER), 0, "the closer opened nothing");
+    }
+
+    #[tokio::test]
+    async fn a_ticket_without_an_editor_is_authored_by_its_repo() {
+        let t = Authored::new(Duration::from_secs(1), 100).await;
+        let frames = Frames {
+            editor: None,
+            ..Frames::backfilled_create("unused")
+        };
+        t.feed("t1", frames).await;
+        assert_eq!(t.sink.ops(), vec![upsert("t1", TICKET_REPO, "open")]);
+        assert_eq!(
+            t.mirror_calls().await,
+            0,
+            "nothing to fill for a pds ticket"
+        );
+        assert_eq!(listed_under(&t, TICKET_REPO), 1);
+    }
+
+    #[tokio::test]
+    async fn backfilled_tickets_wait_for_one_fill_per_repo() {
+        let t = Authored::new(Duration::from_secs(5), 100).await;
+        t.mirror_answers(
+            ResponseTemplate::new(200)
+                .set_body_json(origin_page(&[
+                    ("t1", "did:plc:alice"),
+                    ("t2", "did:plc:bob"),
+                ]))
+                .set_delay(Duration::from_millis(200)),
+        )
+        .await;
+        let flusher = spawn_author_flusher(&t.rt).unwrap();
+        t.feed("t1", Frames::backfilled_create(MAINTAINER)).await;
+        t.feed("t2", Frames::backfilled_create(MAINTAINER)).await;
+        assert!(t.sink.ops().is_empty(), "held until the fill lands");
+        assert_eq!(
+            listed_under(&t, MAINTAINER),
+            0,
+            "never under a provisional author"
+        );
+
+        t.wait_for_upserts(2).await;
+        let mut ops = t.sink.ops();
+        ops.sort_by_key(|op| format!("{op:?}"));
+        assert_eq!(
+            ops,
+            vec![
+                upsert("t1", "did:plc:alice", "open"),
+                upsert("t2", "did:plc:bob", "open"),
+            ]
+        );
+        assert_eq!(t.mirror_calls().await, 1);
+        assert_eq!(listed_under(&t, "did:plc:alice"), 1);
+        assert_eq!(listed_under(&t, "did:plc:bob"), 1);
+        assert_eq!(listed_under(&t, MAINTAINER), 0);
+        flusher.abort();
+    }
+
+    #[tokio::test]
+    async fn a_delete_unlists_the_ticket_from_its_author() {
+        let t = Authored::new(Duration::from_secs(1), 100).await;
+        t.feed("t1", Frames::live_create("did:plc:alice")).await;
+        assert_eq!(listed_under(&t, "did:plc:alice"), 1);
+        t.feed("t1", Frames::delete(2)).await;
+        assert_eq!(listed_under(&t, "did:plc:alice"), 0);
+    }
+
+    #[tokio::test]
+    async fn a_newer_version_replaces_the_held_doc() {
+        let t = Authored::new(Duration::from_secs(5), 100).await;
+        t.mirror_answers(
+            ResponseTemplate::new(200)
+                .set_body_json(origin_page(&[("t1", "did:plc:alice")]))
+                .set_delay(Duration::from_millis(200)),
+        )
+        .await;
+        let flusher = spawn_author_flusher(&t.rt).unwrap();
+        t.feed("t1", Frames::backfilled_create(MAINTAINER)).await;
+        t.feed("t1", Frames::update(MAINTAINER, "closed")).await;
+
+        t.wait_for_upserts(1).await;
+        assert_eq!(t.sink.ops(), vec![upsert("t1", "did:plc:alice", "closed")]);
+        flusher.abort();
+    }
+
+    #[tokio::test]
+    async fn a_version_indexed_straight_away_drops_the_stale_held_doc() {
+        let t = Authored::new(Duration::from_secs(5), 100).await;
+        t.mirror_answers(
+            ResponseTemplate::new(200)
+                .set_body_json(origin_page(&[("t1", "did:plc:alice")]))
+                .set_delay(Duration::from_millis(300)),
+        )
+        .await;
+        let flusher = spawn_author_flusher(&t.rt).unwrap();
+        t.feed("t1", Frames::backfilled_create(MAINTAINER)).await;
+        t.authors
+            .remember(&ticket_uri("t1"), Did::new_owned("did:plc:alice").unwrap());
+        t.feed("t1", Frames::update(MAINTAINER, "closed")).await;
+
+        t.authors.wait(TICKET_REPO, Duration::from_secs(5)).await;
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!(t.sink.ops(), vec![upsert("t1", "did:plc:alice", "closed")]);
+        flusher.abort();
+    }
+
+    #[tokio::test]
+    async fn a_delete_drops_the_held_doc() {
+        let t = Authored::new(Duration::from_secs(5), 100).await;
+        t.mirror_answers(
+            ResponseTemplate::new(200)
+                .set_body_json(origin_page(&[("t1", "did:plc:alice")]))
+                .set_delay(Duration::from_millis(200)),
+        )
+        .await;
+        let flusher = spawn_author_flusher(&t.rt).unwrap();
+        t.feed("t1", Frames::backfilled_create(MAINTAINER)).await;
+        t.feed("t1", Frames::delete(2)).await;
+
+        t.authors.wait(TICKET_REPO, Duration::from_secs(5)).await;
+        tokio::time::sleep(Duration::from_millis(150)).await;
+        assert_eq!(t.sink.ops(), vec![IndexOp::Remove(ticket_uri("t1"))]);
+        flusher.abort();
+    }
+
+    #[tokio::test]
+    async fn a_failing_mirror_leaves_provisional_authors_after_the_hold() {
+        let t = Authored::new(Duration::from_millis(500), 100).await;
+        t.mirror_answers(ResponseTemplate::new(503)).await;
+        let flusher = spawn_author_flusher(&t.rt).unwrap();
+        t.feed("t1", Frames::backfilled_create(MAINTAINER)).await;
+        assert!(t.sink.ops().is_empty());
+
+        t.wait_for_upserts(1).await;
+        assert_eq!(t.sink.ops(), vec![upsert("t1", MAINTAINER, "open")]);
+        assert!(t.authors.get(&ticket_uri("t1")).is_none());
+        flusher.abort();
+    }
+
+    #[tokio::test]
+    async fn past_the_held_cap_a_provisional_doc_is_indexed_at_once() {
+        let t = Authored::new(Duration::from_secs(5), 1).await;
+        t.mirror_answers(
+            ResponseTemplate::new(200)
+                .set_body_json(origin_page(&[
+                    ("t1", "did:plc:alice"),
+                    ("t2", "did:plc:bob"),
+                ]))
+                .set_delay(Duration::from_millis(300)),
+        )
+        .await;
+        t.feed("t1", Frames::backfilled_create(MAINTAINER)).await;
+        t.feed("t2", Frames::backfilled_create(MAINTAINER)).await;
+        assert_eq!(t.sink.ops(), vec![upsert("t2", MAINTAINER, "open")]);
+    }
+
+    fn warming_head_frame(rkey: &str) -> HydrantFrame {
+        Frames::backfilled_create(MAINTAINER).frame(rkey)
+    }
+
+    #[tokio::test]
+    async fn promotion_waits_for_a_running_fill() {
+        let t = Authored::new(Duration::from_secs(5), 100).await;
+        t.mirror_answers(
+            ResponseTemplate::new(200)
+                .set_body_json(origin_page(&[("t1", "did:plc:alice")]))
+                .set_delay(Duration::from_millis(300)),
+        )
+        .await;
+        let flusher = spawn_author_flusher(&t.rt).unwrap();
+        t.feed_at(warming_head_frame("t1"), Some(HydrantCursor::new(1)))
+            .await;
+        assert!(
+            !t.rt.coverage.snapshot().is_ready(),
+            "the replay reached the head but a fill is running"
+        );
+
+        let mut coverage = t.rt.coverage.subscribe();
+        tokio::time::timeout(Duration::from_secs(10), coverage.wait_for(|c| c.is_ready()))
+            .await
+            .expect("coverage never promoted")
+            .unwrap();
+        assert_eq!(t.sink.ops(), vec![upsert("t1", "did:plc:alice", "open")]);
+        flusher.abort();
+    }
+
+    #[tokio::test]
+    async fn promotion_gives_up_after_the_hold() {
+        let t = Authored::new(Duration::from_millis(600), 100).await;
+        t.mirror_answers(ResponseTemplate::new(503)).await;
+        let flusher = spawn_author_flusher(&t.rt).unwrap();
+        t.feed_at(warming_head_frame("t1"), Some(HydrantCursor::new(1)))
+            .await;
+        assert!(!t.rt.coverage.snapshot().is_ready());
+
+        let started = Instant::now();
+        let mut coverage = t.rt.coverage.subscribe();
+        tokio::time::timeout(Duration::from_secs(10), coverage.wait_for(|c| c.is_ready()))
+            .await
+            .expect("coverage never promoted")
+            .unwrap();
+        assert!(
+            started.elapsed() >= Duration::from_millis(200),
+            "retries ran first"
+        );
+        flusher.abort();
     }
 }

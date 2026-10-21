@@ -207,7 +207,7 @@ pub enum FacetKind {
     Kind(Vec<TicketKind>),
     /// the rkeys of label definitions
     Label(Vec<String>),
-    /// the author or the editor of a ticket
+    /// the account that opened a ticket, or the owner of any other record
     Author(Vec<Did<DefaultStr>>),
 }
 
@@ -240,7 +240,6 @@ struct Fields {
     kind: Field,
     state: Field,
     label: Field,
-    editor: Field,
 }
 
 impl SearchIndex {
@@ -262,7 +261,6 @@ impl SearchIndex {
         let kind = sb.add_text_field("kind", STRING);
         let state = sb.add_text_field("state", STRING);
         let label = sb.add_text_field("label", STRING);
-        let editor = sb.add_text_field("editor", STRING);
         let schema = sb.build();
         let index = Index::create_in_ram(schema);
         let analyzer = index.tokenizer_for_field(title)?;
@@ -282,7 +280,6 @@ impl SearchIndex {
             kind,
             state,
             label,
-            editor,
         };
         let (tx, rx) = mpsc::channel(WRITE_QUEUE_CAPACITY);
         let writer_reader = reader.clone();
@@ -624,16 +621,7 @@ impl Inner {
             FacetKind::State(states) => self.any_of(f.state, states.iter().map(|s| s.as_str())),
             FacetKind::Kind(kinds) => self.any_of(f.kind, kinds.iter().map(|k| k.as_str())),
             FacetKind::Label(keys) => self.any_of(f.label, keys.iter().map(String::as_str)),
-            FacetKind::Author(dids) => Box::new(BooleanQuery::new(vec![
-                (
-                    Occur::Should,
-                    self.any_of(f.editor, dids.iter().map(|d| d.as_str())),
-                ),
-                (
-                    Occur::Should,
-                    self.any_of(f.author, dids.iter().map(|d| d.as_str())),
-                ),
-            ])),
+            FacetKind::Author(dids) => self.any_of(f.author, dids.iter().map(|d| d.as_str())),
         }
     }
 
@@ -793,9 +781,6 @@ fn apply_upsert(writer: &mut IndexWriter, fields: Fields, doc: SearchDoc) {
         for label in &ticket.labels {
             td.add_text(fields.label, label);
         }
-        if let Some(editor) = &ticket.editor {
-            td.add_text(fields.editor, editor.as_ref());
-        }
     }
     if let Err(e) = writer.add_document(td) {
         warn!(?e, "search add_document failed");
@@ -901,7 +886,7 @@ mod tests {
         state: &'a str,
         pull: bool,
         labels: &'a [&'a str],
-        editor: Option<&'a str>,
+        author: Option<&'a str>,
     }
 
     impl Default for T<'_> {
@@ -913,21 +898,20 @@ mod tests {
                 state: "open",
                 pull: false,
                 labels: &[],
-                editor: None,
+                author: None,
             }
         }
     }
 
     fn ticket(t: T<'_>) -> SearchDoc {
         SearchDoc {
-            author: Some(did(REPO)),
+            author: Some(did(t.author.unwrap_or(REPO))),
             created_at: Some(t.created_at),
             repo: Some(did(REPO)),
             ticket: Some(TicketFacets {
                 kind: ticket_facet_kind(t.pull),
                 state: t.state.to_owned(),
                 labels: t.labels.iter().map(|l| (*l).to_owned()).collect(),
-                editor: t.editor.map(did),
             }),
             ..doc(
                 at(&format!("at://{REPO}/{TICKET}/{}", t.rkey)),
@@ -1110,12 +1094,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn facets_filter_state_kind_label_and_editor() {
+    async fn facets_filter_state_kind_label_and_author() {
         let idx = seeded(vec![
             ticket(T {
                 rkey: "open-issue",
                 labels: &["bug"],
-                editor: Some("did:plc:alice"),
+                author: Some("did:plc:alice"),
                 created_at: 5,
                 ..T::default()
             }),
@@ -1131,7 +1115,7 @@ mod tests {
                 state: "completed",
                 pull: true,
                 labels: &["docs"],
-                editor: Some("did:plc:bob"),
+                author: Some("did:plc:bob"),
                 created_at: 3,
                 ..T::default()
             }),
@@ -1187,6 +1171,11 @@ mod tests {
         assert_eq!(
             run(vec![Facet::is(FacetKind::Author(vec![did("did:plc:bob")]))]).await,
             vec!["merged-pull"]
+        );
+        assert_eq!(
+            run(vec![Facet::is(FacetKind::Author(vec![did(REPO)]))]).await,
+            vec!["closed-issue", "open-pull"],
+            "the repo only counts as an author for the tickets it opened itself"
         );
         assert!(
             run(vec![Facet::is(FacetKind::Label(vec![]))])

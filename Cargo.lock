@@ -845,6 +845,7 @@ name = "bobbin-ingest"
 version = "0.0.1"
 dependencies = [
  "bobbin-edge-index",
+ "bobbin-knot-proxy",
  "bobbin-record-lru",
  "bobbin-resolver",
  "bobbin-runtime",
@@ -886,8 +887,11 @@ dependencies = [
  "jacquard-common",
  "reqwest 0.13.5",
  "scc",
+ "serde",
+ "serde_json",
  "thiserror 2.0.18",
  "tokio",
+ "tracing",
  "url",
  "wiremock",
 ]

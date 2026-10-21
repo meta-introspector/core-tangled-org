@@ -1,5 +1,5 @@
 use crate::{
-    AppState, XrpcError, fetch,
+    AppState, XrpcError, authors, fetch,
     view::{self, build_profile_basic, build_repo_view_basic},
 };
 use axum::extract::State;
@@ -67,7 +67,9 @@ pub(crate) async fn get_ticket_view(
         .ok_or_else(|| XrpcError::InvalidParams("ticket uri authority must be a did".into()))?;
     let repo = build_repo_view_basic(&state, viewer, &repo_did).await?;
 
-    let author_did = ticket_editor(&ticket).unwrap_or_else(|| repo_did.clone());
+    let author_did = authors::ticket_author(&state, &params.uri, ticket_editor(&ticket))
+        .await
+        .unwrap_or_else(|| repo_did.clone());
     let author = build_profile_basic(&state, viewer, &author_did).await;
 
     Ok(XrpcResponse(get_ticket_view::GetTicketViewOutput {

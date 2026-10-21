@@ -27,14 +27,14 @@ use bobbin_edge_index::{
     ParsedCid, Rejection, Settlement, Settlements, SortDir, StateKind, StreamHealth,
     StreamHealthSnapshot, TicketStateKind, TotalCount, Watch,
 };
-use bobbin_knot_proxy::{KnotProxyError, MirrorProxy, ProxyResponse};
+use bobbin_knot_proxy::{FillConfig, KnotProxyError, MirrorProxy, ProxyResponse, TicketAuthors};
 use bobbin_record_lru::RecordStore;
 use bobbin_resolver::{IdentityResolveError, IdentityResolver, RepoIdResolver};
 use bobbin_runtime::{ReqwestHttp, UnixMicros};
 use bobbin_search::{ActorIndex, ActorIndexError, SearchReader};
 use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
 use bobbin_types::edges::REPO_SOURCE_EDGE_KIND;
-use bobbin_types::edges::{TICKET_ISSUE_KIND, TICKET_PULL_KIND};
+use bobbin_types::edges::{TICKET_ISSUE_KIND, TICKET_PULL_KIND, ticket_editor};
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
 use bobbin_types::org_tangled::actor::profile::{Profile, ProfileGetRecordOutput, ProfileRecord};
 use bobbin_types::org_tangled::feed::comment::{
@@ -86,6 +86,7 @@ use tower_http::trace::{DefaultMakeSpan, OnFailure, OnResponse, TraceLayer};
 use tracing::{Level, Span};
 
 mod actor;
+mod authors;
 mod backpressure;
 mod change_ids;
 mod client_address;
@@ -214,6 +215,7 @@ pub struct AppState {
     pub settlements: Arc<Settlements>,
     pub invites: Arc<InviteIndex>,
     pub claims: Arc<ClaimIndex>,
+    pub ticket_authors: Arc<TicketAuthors>,
     /// the ingest stream's liveness, absent when nothing publishes it
     pub stream_health: Option<Arc<StreamHealth>>,
     pub moderation: Option<Moderation>,
@@ -260,6 +262,12 @@ impl AppState {
             settlements: Arc::new(Settlements::new()),
             invites: Arc::new(InviteIndex::new()),
             claims: Arc::new(ClaimIndex::new()),
+            ticket_authors: TicketAuthors::new(
+                None,
+                Arc::new(bobbin_runtime::SystemClock::new()),
+                bobbin_runtime::RuntimeHasher::default(),
+                FillConfig::default(),
+            ),
             stream_health: None,
             moderation: None,
             cors: Cors::Off,
@@ -325,6 +333,11 @@ impl AppState {
 
     pub fn with_claims(mut self, claims: Arc<ClaimIndex>) -> Self {
         self.claims = claims;
+        self
+    }
+
+    pub fn with_ticket_authors(mut self, authors: Arc<TicketAuthors>) -> Self {
+        self.ticket_authors = authors;
         self
     }
 
@@ -1068,6 +1081,8 @@ struct StatefulItem<V> {
     view: RecordView<V>,
     state: &'static str,
     comment_count: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    author: Option<Did<DefaultStr>>,
 }
 
 pub(crate) fn source_authority_did(source: &AtUri<DefaultStr>) -> Option<Did<DefaultStr>> {
@@ -1077,7 +1092,7 @@ pub(crate) fn source_authority_did(source: &AtUri<DefaultStr>) -> Option<Did<Def
     }
 }
 
-fn enrich_ticket_view(
+async fn enrich_ticket_view(
     state: &AppState,
     view: RecordView<Ticket<DefaultStr>>,
 ) -> StatefulItem<Ticket<DefaultStr>> {
@@ -1086,10 +1101,12 @@ fn enrich_ticket_view(
         SubjectRef::Uri(view.uri.clone()),
     ));
     let kind = TicketStateKind::from_ticket(view.value.state.as_ref()).unwrap_or_default();
+    let author = authors::ticket_author(state, &view.uri, ticket_editor(&view.value)).await;
     StatefulItem {
         view,
         state: kind.wire(),
         comment_count,
+        author,
     }
 }
 
@@ -2269,7 +2286,15 @@ fn list_tickets<F: ListFilter>(
         page.items,
         HitProvenance::Indexed,
     )
-    .map(move |view| view.map(|v| enrich_ticket_view(&owned, v)));
+    .then(move |view| {
+        let owned = owned.clone();
+        async move {
+            match view {
+                Ok(v) => Ok(enrich_ticket_view(&owned, v).await),
+                Err(e) => Err(e),
+            }
+        }
+    });
     Ok(json_stream::<StatefulItem<Ticket<DefaultStr>>, _>(
         "items",
         items,

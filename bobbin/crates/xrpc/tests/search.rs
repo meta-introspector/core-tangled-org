@@ -304,7 +304,6 @@ impl Harness {
                     kind: ticket_facet_kind(t.pull),
                     state: t.state.to_owned(),
                     labels: t.labels.iter().map(|l| (*l).to_owned()).collect(),
-                    editor: None,
                 }),
             })
             .await;
@@ -1236,6 +1235,29 @@ async fn qualifiers_filter_tickets_and_hits_carry_state() {
             hit["score"].as_f64().unwrap() > 0.0,
             "free text ranks by relevance"
         );
+    }
+}
+
+#[tokio::test]
+async fn ticket_hits_name_the_original_author() {
+    let h = Harness::new().await;
+    seed_reef(&h).await;
+    h.state.ticket_authors.remember(
+        &format!("at://{REEF}/org.tangled.track.ticket/open-bug"),
+        did("did:plc:opener"),
+    );
+    let (status, page) = json_response(
+        router(h.state.clone())
+            .oneshot(search_request(&[("q", "kelp type:issue"), ("repo", REEF)]))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    for hit in page["hits"].as_array().unwrap() {
+        let remembered = hit["uri"].as_str().unwrap().ends_with("/open-bug");
+        let want = if remembered { "did:plc:opener" } else { REEF };
+        assert_eq!(hit["author"], json!(want), "{hit}");
     }
 }
 

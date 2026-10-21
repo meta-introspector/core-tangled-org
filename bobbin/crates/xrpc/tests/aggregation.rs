@@ -5,7 +5,7 @@ use bobbin_edge_index::{
     Coverage, CoverageWatch, EdgeStore, HydrantCursor, InviteIndex, InviteScope, Offer, PageToken,
     TicketStateKind,
 };
-use bobbin_knot_proxy::MirrorProxy;
+use bobbin_knot_proxy::{FillConfig, MirrorProxy, TicketAuthors};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{RuntimeHasher, SystemClock, UnixMicros};
@@ -2680,9 +2680,11 @@ async fn flood_of_offers_is_limited_and_says_so() {
     );
 }
 
-#[tokio::test]
-async fn ticket_view_names_the_last_editor_as_author() {
-    let h = Harness::new().await;
+const CLOSER: &str = "did:plc:teq";
+const OPENER: &str = "did:plc:opener";
+
+/// the record only names the closer, the opener comes from the mirror
+async fn mount_closed_ticket(h: &Harness) -> AtUri<DefaultStr> {
     let repo = did("did:plc:limpet");
     h.mount(
         &repo,
@@ -2696,7 +2698,7 @@ async fn ticket_view_names_the_last_editor_as_author() {
     )
     .await;
     let mut ticket = pull_body("ship", "completed");
-    ticket["x-tngl-editor"] = json!("did:plc:teq");
+    ticket["x-tngl-editor"] = json!(CLOSER);
     h.mount(
         &repo,
         &nsid("org.tangled.track.ticket"),
@@ -2704,24 +2706,119 @@ async fn ticket_view_names_the_last_editor_as_author() {
         ticket,
     )
     .await;
+    at("at://did:plc:limpet/org.tangled.track.ticket/t1")
+}
 
-    let (status, body) = json_response(
-        router(h.state.clone())
+async fn with_mirror_naming_the_opener(h: &Harness) -> (AppState, MockServer) {
+    let mirror = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path("/xrpc/org.tangled.temp.repo.listRecordOrigins"))
+        .and(query_param("repo", "did:plc:limpet"))
+        .and(query_param("collection", "org.tangled.track.ticket"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "repo": "did:plc:limpet",
+            "collection": "org.tangled.track.ticket",
+            "origins": [{
+                "rkey": "t1",
+                "author": OPENER,
+                "changeId": "abc",
+                "createdAt": "2026-05-01T00:00:00Z",
+            }],
+        })))
+        .mount(&mirror)
+        .await;
+    let clock = Arc::new(SystemClock::new());
+    let proxy = MirrorProxy::new(
+        &Url::parse(&mirror.uri()).unwrap(),
+        clock.clone(),
+        RuntimeHasher::default(),
+    )
+    .unwrap();
+    let authors = TicketAuthors::new(
+        Some(Arc::new(proxy)),
+        clock,
+        RuntimeHasher::default(),
+        FillConfig::default(),
+    );
+    (h.state.clone().with_ticket_authors(authors), mirror)
+}
+
+async fn ticket_view(state: AppState, uri: &AtUri<DefaultStr>) -> (StatusCode, Value) {
+    json_response(
+        router(state)
             .oneshot(
                 Request::builder()
-                    .uri("/xrpc/org.tangled.track.getTicketView?uri=at://did:plc:limpet/org.tangled.track.ticket/t1")
+                    .uri(format!(
+                        "/xrpc/org.tangled.track.getTicketView?uri={}",
+                        uri.as_ref()
+                    ))
                     .body(Body::empty())
                     .unwrap(),
             )
             .await
             .unwrap(),
     )
-    .await;
+    .await
+}
+
+#[tokio::test]
+async fn ticket_view_names_the_original_author_not_the_closer() {
+    let h = Harness::new().await;
+    let uri = mount_closed_ticket(&h).await;
+    let (state, mirror) = with_mirror_naming_the_opener(&h).await;
+
+    let (status, body) = ticket_view(state.clone(), &uri).await;
+
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["author"]["did"], "did:plc:teq");
+    assert_eq!(body["author"]["did"], OPENER);
     assert_eq!(body["repo"]["did"], "did:plc:limpet");
     assert_eq!(body["state"], "completed");
     assert_eq!(body["targetBranch"], "main");
+    ticket_view(state, &uri).await;
+    assert_eq!(
+        mirror.received_requests().await.unwrap().len(),
+        1,
+        "the second view reads the memo"
+    );
+}
+
+#[tokio::test]
+async fn ticket_view_falls_back_to_the_last_editor_when_the_mirror_cannot_say() {
+    let h = Harness::new().await;
+    let uri = mount_closed_ticket(&h).await;
+
+    let (status, body) = ticket_view(h.state.clone(), &uri).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["author"]["did"], CLOSER);
+}
+
+#[tokio::test]
+async fn list_pulls_names_the_original_author_on_each_item() {
+    let h = Harness::new().await;
+    let uri = mount_closed_ticket(&h).await;
+    let repo = at("at://did:plc:limpet");
+    h.add_edge(&nsid(TICKET_PULL_KIND), &repo, &uri);
+    let (state, _mirror) = with_mirror_naming_the_opener(&h).await;
+
+    let (status, body) = json_response(
+        router(state)
+            .oneshot(list_request(
+                "org.tangled.repo.listPulls",
+                repo.as_ref(),
+                &[],
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["items"][0]["author"], OPENER);
+    assert_eq!(
+        body["items"][0]["value"]["x-tngl-editor"], CLOSER,
+        "the record itself still carries its latest editor"
+    );
 }
 
 #[tokio::test]

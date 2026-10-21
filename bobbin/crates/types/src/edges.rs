@@ -456,6 +456,30 @@ fn vouch_edges(
 pub const TICKET_ISSUE_KIND: &str = "org.tangled.track.ticket.issue";
 pub const TICKET_PULL_KIND: &str = "org.tangled.track.ticket.pull";
 
+pub const TICKET_ISSUE_BY_KIND: &str = "sh.tangled.repo.issue.by";
+pub const TICKET_PULL_BY_KIND: &str = "sh.tangled.repo.pull.by";
+
+pub fn ticket_edge(edges: &[Edge]) -> Option<&Edge> {
+    edges
+        .iter()
+        .find(|e| matches!(e.kind.as_ref(), TICKET_ISSUE_KIND | TICKET_PULL_KIND))
+}
+
+/// extraction can't build this, a record only names its latest editor
+pub fn ticket_by_edge(ticket_edge: &Edge, author: Did<DefaultStr>) -> Option<Edge> {
+    let kind = match ticket_edge.kind.as_ref() {
+        TICKET_ISSUE_KIND => TICKET_ISSUE_BY_KIND,
+        TICKET_PULL_KIND => TICKET_PULL_BY_KIND,
+        _ => return None,
+    };
+    Some(Edge {
+        kind: nsid_static(kind),
+        subject: SubjectRef::Did(author),
+        source: ticket_edge.source.clone(),
+        sort_micros: ticket_edge.sort_micros,
+    })
+}
+
 /// a ticket with a target branch is considered as a pull request
 pub fn ticket_kind(ticket: &Ticket<DefaultStr>) -> &'static str {
     if ticket.target_branch.is_some() {
@@ -902,6 +926,33 @@ mod tests {
             ticket_editor(&t),
             Some(Did::new_owned("did:plc:nel").unwrap())
         );
+    }
+
+    #[test]
+    fn a_ticket_is_listed_under_its_author_not_its_repo() {
+        let edges = extract(
+            "org.tangled.track.ticket",
+            "at://did:plc:abalone/org.tangled.track.ticket/t1",
+            json!({
+                "$type": "org.tangled.track.ticket",
+                "title": { "text": "t" },
+                "state": "open",
+                "targetBranch": "main",
+                "createdAt": "2026-05-01T00:00:00Z",
+                "x-tngl-editor": "did:plc:closer",
+            }),
+        );
+        assert!(
+            edges.iter().all(|e| !e.kind.as_ref().ends_with(".by")),
+            "extraction doesn't know the opener"
+        );
+        let primary = ticket_edge(&edges).expect("a pull makes its ticket edge");
+        let author = Did::new_owned("did:plc:opener").unwrap();
+        let by = ticket_by_edge(primary, author.clone()).expect("pulls have a by edge");
+        assert_eq!(by.kind.as_ref(), TICKET_PULL_BY_KIND);
+        assert_eq!(by.subject, SubjectRef::Did(author));
+        assert_eq!(by.source, primary.source);
+        assert_eq!(by.sort_micros, primary.sort_micros);
     }
 
     #[test]

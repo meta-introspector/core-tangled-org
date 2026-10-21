@@ -11,9 +11,9 @@ use bobbin_edge_index::{
     StreamHealth,
 };
 use bobbin_ingest::{
-    IngestConfig, IngestRuntime, RepoIdResolver, WarmingBuffer, run as run_ingest,
+    IngestConfig, IngestRuntime, RepoIdResolver, TicketAuthorship, WarmingBuffer, run as run_ingest,
 };
-use bobbin_knot_proxy::{FailureThreshold, MirrorProxy};
+use bobbin_knot_proxy::{FailureThreshold, FillConfig, MirrorProxy, TicketAuthors};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore, RecordStore};
 use bobbin_resolver::{HydrantClient, IdentityResolver};
 use bobbin_runtime::{
@@ -409,6 +409,16 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         config::Moderation::Off => None,
     };
 
+    let ticket_authors = TicketAuthors::new(
+        mirror.clone(),
+        clock.clone(),
+        hasher.clone(),
+        FillConfig {
+            concurrency: cfg.ingest.author_fill_concurrency,
+            max_hold: Duration::from_secs(cfg.ingest.author_fill_max_hold_secs),
+            ..FillConfig::default()
+        },
+    );
     let ingest_runtime = IngestRuntime {
         store: edges.clone(),
         claims: claims.clone(),
@@ -428,6 +438,12 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         warming_buffer: Some(warming_buffer),
         settlements: Some(settlements.clone()),
         analytics,
+        ticket_authorship: Some(TicketAuthorship::new(
+            ticket_authors.clone(),
+            edges.clone(),
+            clock.clone(),
+            cfg.ingest.author_held_docs_max,
+        )),
     };
     let mut ingest_handle = tokio::spawn(run_ingest(ingest_cfg, ingest_runtime));
     let _identity_warmer = tokio::spawn(identity.clone().run_warming(cancel.clone()));
@@ -485,6 +501,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     .with_settlements(settlements)
     .with_invites(invites)
     .with_claims(claims)
+    .with_ticket_authors(ticket_authors)
     .with_stream_health(stream_health)
     .with_moderation(moderation);
     let app = router(state).layer(axum::middleware::from_fn(metrics::xrpc));

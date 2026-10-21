@@ -109,6 +109,7 @@ async fn a_record_off_the_stream_answers_an_await() {
         warming_buffer: None,
         settlements: Some(settlements.clone()),
         analytics: None,
+        ticket_authorship: None,
     };
 
     let state = AppState::new(

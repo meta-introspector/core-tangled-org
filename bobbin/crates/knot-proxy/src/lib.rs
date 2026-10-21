@@ -21,11 +21,13 @@ mod breaker;
 mod dns;
 mod host;
 mod mirror;
+mod origins;
 
 pub use breaker::{Breaker, BreakerPermit, CircuitOpen, FailureThreshold, ThresholdError};
 pub use dns::PrivateAddressFilter;
 pub use host::{KnotHost, KnotHostError, PrivateHostReason, classify_ip};
 pub use mirror::{MirrorProxy, MirrorProxyError};
+pub use origins::{FillConfig, TicketAuthors};
 
 const USER_AGENT: &str = concat!("bobbin/", env!("CARGO_PKG_VERSION"));
 const HTTPS_SCHEME: &str = "https";

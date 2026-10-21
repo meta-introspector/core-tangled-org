@@ -88,6 +88,30 @@
 # Default value: 256
 #idle_promote_min_events = 256
 
+# How many repos look up their ticket openers at once. A backfilled ticket
+# only names its latest editor, so the mirror is the only way to learn who opened it.
+#
+# Can also be specified via environment variable `BOBBIN_INGEST_AUTHOR_FILL_CONCURRENCY`.
+#
+# Default value: 8
+#author_fill_concurrency = 8
+
+# Seconds to keep retrying an unreachable mirror. A starting bobbin waits this
+# long at most, then goes ready with each ticket's latest editor as its author.
+#
+# Can also be specified via environment variable `BOBBIN_INGEST_AUTHOR_FILL_MAX_HOLD_SECS`.
+#
+# Default value: 30
+#author_fill_max_hold_secs = 30
+
+# How many search docs can wait for their ticket's opener. Past this cap they
+# index under the latest editor, so a mirror outage can't use unbounded memory.
+#
+# Can also be specified via environment variable `BOBBIN_INGEST_AUTHOR_HELD_DOCS_MAX`.
+#
+# Default value: 20000
+#author_held_docs_max = 20000
+
 [backpressure]
 # Estimated peak transient anonymous bytes a single hydrating request holds:
 # roughly the page of decoded records plus its serialized copy. Combined with

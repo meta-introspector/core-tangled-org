@@ -635,6 +635,63 @@ async fn minidoc_payloads_use_observed_record_authors() {
 }
 
 #[tokio::test]
+async fn minidocs_follow_the_author_field_of_ticket_items() {
+    let h = Harness::new().await;
+    let repo_did = did("did:plc:limpet");
+    let opener = did("did:plc:opener");
+    let ticket = ticket_uri(&repo_did);
+    h.add_edge(
+        "org.tangled.track.ticket.pull",
+        SubjectRef::Did(repo_did.clone()),
+        &ticket,
+    );
+    h.mount(
+        &repo_did,
+        "org.tangled.track.ticket",
+        "i0",
+        json!({
+            "$type": "org.tangled.track.ticket",
+            "title": { "$type": "org.tangled.markup.markdown#inline", "text": "ship" },
+            "state": "completed",
+            "targetBranch": "main",
+            "createdAt": "2026-05-01T00:00:00Z",
+            "x-tngl-editor": "did:plc:closer",
+        }),
+    )
+    .await;
+    h.state
+        .ticket_authors
+        .remember(ticket.as_ref(), opener.clone());
+    h.state
+        .identity
+        .observe(opener.clone(), handle("opener.example.com"));
+
+    let (status, body) = json_response(
+        router(h.state.clone())
+            .oneshot(enrich_request(json!({
+                "xrpc": "org.tangled.repo.listPulls",
+                "params": { "subject": repo_did.as_ref() },
+                "enrich": [{
+                    "source": "org.tangled.graph.follow:.repo",
+                    "type": MINIDOC,
+                    "targets": ["items[].author"]
+                }]
+            })))
+            .await
+            .unwrap(),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["output"]["items"][0]["author"], json!(opener.as_ref()));
+    assert_eq!(
+        body["data"]["did:plc:opener"]["org.tangled.graph.follow:.repo"][MINIDOC]["handle"],
+        json!("opener.example.com"),
+        "{body}"
+    );
+}
+
+#[tokio::test]
 async fn minidoc_repo_sources_skip_the_author_index() {
     let h = Harness::new().await;
     let owner = did("did:plc:nel");

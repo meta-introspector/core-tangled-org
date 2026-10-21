@@ -8,6 +8,7 @@ use bobbin_search::{
     Facet, FacetKind, SearchCursor, SearchError, SearchFilters, SearchHit, SearchOffset,
     SearchRequest, Sort, StateCounts, TextTerm, TicketKind,
 };
+use bobbin_types::edges::ticket_editor;
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static};
 use bobbin_types::search::SearchableRecord;
 use jacquard_common::DefaultStr;
@@ -18,7 +19,7 @@ use serde::Serialize;
 use url::form_urlencoded;
 
 use crate::{
-    AppState, HitProvenance, XrpcError, drop_unhydratable, hydrate_stream, json_stream,
+    AppState, HitProvenance, XrpcError, authors, drop_unhydratable, hydrate_stream, json_stream,
     parse_limit, resolve_for_view,
 };
 
@@ -338,6 +339,8 @@ struct SearchHitView {
     state: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     comment_count: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    author: Option<Did<DefaultStr>>,
 }
 
 async fn hydrate_search_hit(
@@ -364,6 +367,12 @@ async fn hydrate_search_hit(
         ),
         _ => (None, None),
     };
+    let author = match &value {
+        SearchableRecord::Ticket(t) => {
+            authors::ticket_author(state, &body.uri, ticket_editor(t)).await
+        }
+        _ => None,
+    };
     Ok(Some(SearchHitView {
         uri: body.uri.clone(),
         cid: Some(body.cid.clone()),
@@ -372,6 +381,7 @@ async fn hydrate_search_hit(
         value,
         state: ticket_state,
         comment_count,
+        author,
     }))
 }
 

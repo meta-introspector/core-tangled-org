@@ -127,6 +127,7 @@ impl Sim {
             warming_buffer: warming_buffer_enabled.then(|| warming_buffer.clone()),
             settlements: None,
             analytics: None,
+            ticket_authorship: None,
         };
         let ingest_config = IngestConfig {
             hydrant_base,

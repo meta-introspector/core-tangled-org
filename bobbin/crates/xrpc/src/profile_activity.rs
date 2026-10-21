@@ -2,7 +2,9 @@ use std::collections::{BTreeMap, HashMap};
 
 use axum::{extract::State, response::Json};
 use bobbin_edge_index::{EdgeItem, EdgeStore, PageCursor, PageLimit, SortDir};
-use bobbin_types::edges::{TICKET_PULL_KIND, ticket_kind};
+use bobbin_types::edges::{
+    TICKET_ISSUE_BY_KIND, TICKET_PULL_BY_KIND, TICKET_PULL_KIND, ticket_kind,
+};
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
 use bobbin_types::org_tangled::actor::get_profile_activity::{
     ActivityMonth, GetProfileActivityOutput, IssueActivity, PullActivity, RepoActivity,
@@ -29,10 +31,6 @@ const MAX_MONTHS: u32 = 12;
 const PAGE_SIZE: u32 = 1_000;
 const MAX_ACTIVITY_ITEMS: usize = 1_000;
 const HYDRATE_CONCURRENCY: usize = 8;
-
-// TODO: update index names
-const ISSUE_BY_NSID: &str = "sh.tangled.repo.issue.by";
-const PULL_BY_NSID: &str = "sh.tangled.repo.pull.by";
 
 #[derive(Debug, Deserialize)]
 pub(crate) struct GetProfileActivityQuery {
@@ -117,8 +115,14 @@ fn activity_keys(subject: &Did<DefaultStr>) -> [EdgeKey; 3] {
             nsid_static(ManifestRecord::NSID),
             SubjectRef::Did(subject.clone()),
         ),
-        EdgeKey::new(nsid_static(ISSUE_BY_NSID), SubjectRef::Did(subject.clone())),
-        EdgeKey::new(nsid_static(PULL_BY_NSID), SubjectRef::Did(subject.clone())),
+        EdgeKey::new(
+            nsid_static(TICKET_ISSUE_BY_KIND),
+            SubjectRef::Did(subject.clone()),
+        ),
+        EdgeKey::new(
+            nsid_static(TICKET_PULL_BY_KIND),
+            SubjectRef::Did(subject.clone()),
+        ),
     ]
 }
 
@@ -403,12 +407,12 @@ mod tests {
                 "2026-09-01T00:00:00Z",
             ),
             (
-                ISSUE_BY_NSID,
+                TICKET_ISSUE_BY_KIND,
                 "org.tangled.track.ticket",
                 "2026-08-01T00:00:00Z",
             ),
             (
-                PULL_BY_NSID,
+                TICKET_PULL_BY_KIND,
                 "org.tangled.track.ticket",
                 "2026-03-01T00:00:00Z",
             ),

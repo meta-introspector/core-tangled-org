@@ -53,6 +53,7 @@ async fn main() {
         warming_buffer: None,
         settlements: None,
         analytics: None,
+        ticket_authorship: None,
     };
     let task = tokio::spawn(async move {
         let _ = run(cfg, runtime).await;
