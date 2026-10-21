@@ -467,6 +467,8 @@ services:
       GITMIRROR_KNOT_REQUIRE_HTTPS: "false"
       GITMIRROR_DATABASE_URL: postgres://tnglr:tnglr@postgres:5432/gitmirror
       GITMIRROR_HYDRANT_URL: ws://hydrant:3000
+      # zoekt only learns about a push when gitmirror asks it to index
+      GITMIRROR_ZOEKT_URL: http://zoekt-tngl-indexserver:6060
     volumes:
       - knotmirror-data:/data
       - ./localinfra/certs/root.crt:/usr/local/share/ca-certificates/caddy.crt:ro
