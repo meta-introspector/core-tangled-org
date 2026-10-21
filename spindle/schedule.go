@@ -83,9 +83,25 @@ type pipelineScheduler struct {
 	byRepo map[string][]*scheduledWorkflow
 	queue  scheduleHeap
 
-	refreshMu    sync.Mutex
-	refreshLocks map[string]*sync.Mutex
-	dispatchMu   sync.Mutex
+	// refreshMu guards inflight and the store after a load, never held across a clone
+	refreshMu  sync.Mutex
+	inflight   map[string]*refreshEntry
+	dispatchMu sync.Mutex
+}
+
+// the slot is held across the clone, and the entry goes once its last user leaves
+// one waiter at most, a newer one replaces it
+type refreshEntry struct {
+	slot     chan struct{}
+	users    int
+	removals uint64
+	waiter   *refreshWaiter
+}
+
+type refreshWaiter struct {
+	// the removal count it asked at, the same count means it's covered
+	at         uint64
+	superseded chan struct{}
 }
 
 func newPipelineScheduler(s *Spindle) *pipelineScheduler {
@@ -331,25 +347,71 @@ func (s *pipelineScheduler) workerLimit(work int) int {
 	return limit
 }
 
-func (s *pipelineScheduler) lockRefresh(repoDid string) func() {
+// removals is read when the refresh asks, so a removal during the wait still drops the result
+// a covered request skips the clone, the waiter loads for it
+func (s *pipelineScheduler) beginRefresh(repoDid string) (e *refreshEntry, removals uint64, covered bool) {
 	s.refreshMu.Lock()
-	if s.refreshLocks == nil {
-		s.refreshLocks = make(map[string]*sync.Mutex)
+	if s.inflight == nil {
+		s.inflight = make(map[string]*refreshEntry)
 	}
-	lock, ok := s.refreshLocks[repoDid]
-	if !ok {
-		lock = &sync.Mutex{}
-		s.refreshLocks[repoDid] = lock
+	e = s.inflight[repoDid]
+	if e == nil {
+		e = &refreshEntry{slot: make(chan struct{}, 1)}
+		s.inflight[repoDid] = e
 	}
+	if e.waiter != nil && e.waiter.at == e.removals {
+		s.refreshMu.Unlock()
+		return e, 0, true
+	}
+	e.users++
+	removals = e.removals
+	select {
+	case e.slot <- struct{}{}:
+		s.refreshMu.Unlock()
+		return e, removals, false
+	default:
+	}
+	// an old waiter would only drop its result after a removal, so it gives up its place
+	w := &refreshWaiter{at: removals, superseded: make(chan struct{})}
+	if e.waiter != nil {
+		close(e.waiter.superseded)
+	}
+	e.waiter = w
 	s.refreshMu.Unlock()
 
-	lock.Lock()
-	return lock.Unlock
+	select {
+	case e.slot <- struct{}{}:
+		s.refreshMu.Lock()
+		if e.waiter == w {
+			e.waiter = nil
+		}
+		s.refreshMu.Unlock()
+		return e, removals, false
+	case <-w.superseded:
+		s.leaveRefresh(repoDid, e)
+		return e, 0, true
+	}
+}
+
+func (s *pipelineScheduler) leaveRefresh(repoDid string, e *refreshEntry) {
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+	if e.users--; e.users == 0 {
+		delete(s.inflight, repoDid)
+	}
+}
+
+func (s *pipelineScheduler) endRefresh(repoDid string, e *refreshEntry) {
+	<-e.slot
+	s.leaveRefresh(repoDid, e)
 }
 
 func (s *pipelineScheduler) RefreshRepo(ctx context.Context, repo db.Repo) error {
-	unlock := s.lockRefresh(repo.RepoDid.String())
-	defer unlock()
+	e, removals, covered := s.beginRefresh(repo.RepoDid.String())
+	if covered {
+		return nil
+	}
+	defer s.endRefresh(repo.RepoDid.String(), e)
 
 	current, err := s.db.GetRepoByDid(repo.RepoDid)
 	if err != nil {
@@ -387,6 +449,11 @@ func (s *pipelineScheduler) RefreshRepo(ctx context.Context, repo db.Repo) error
 		})
 	}
 	refreshedAt := s.now()
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+	if e.removals != removals {
+		return nil
+	}
 	if err := s.db.ReplaceWorkflowSchedules(ctx, scheduledRepo, definitions, refreshedAt); err != nil {
 		return fmt.Errorf("persisting repository schedules: %w", err)
 	}
@@ -395,9 +462,13 @@ func (s *pipelineScheduler) RefreshRepo(ctx context.Context, repo db.Repo) error
 	return nil
 }
 
+// doesn't wait on the clone, a clone can take minutes
 func (s *pipelineScheduler) RemoveRepo(ctx context.Context, repoDid string) error {
-	unlock := s.lockRefresh(repoDid)
-	defer unlock()
+	s.refreshMu.Lock()
+	defer s.refreshMu.Unlock()
+	if e := s.inflight[repoDid]; e != nil {
+		e.removals++
+	}
 
 	err := s.db.RemoveWorkflowSchedules(ctx, repoDid)
 	s.removeCachedSchedules(repoDid)

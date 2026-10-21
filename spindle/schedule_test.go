@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -577,7 +578,7 @@ func TestPipelineSchedulerSerializesRepositoryRefreshes(t *testing.T) {
 	}
 }
 
-func TestPipelineSchedulerRemovalWaitsForInflightRefresh(t *testing.T) {
+func TestPipelineSchedulerRemovalDoesNotWaitForInflightRefresh(t *testing.T) {
 	ctx := context.Background()
 	d := newScheduleTestDB(t)
 	repo := scheduleTestRepo()
@@ -615,24 +616,312 @@ func TestPipelineSchedulerRemovalWaitsForInflightRefresh(t *testing.T) {
 		removeDone <- scheduler.RemoveRepo(ctx, repo.RepoDid.String())
 	}()
 	<-removeAttempted
+	// a clone can take minutes, so removal can't wait behind it
 	select {
-	case <-removeDone:
-		t.Error("repository removal completed while its schedule refresh was still in flight")
+	case err := <-removeDone:
+		if err != nil {
+			t.Fatalf("RemoveRepo: %v", err)
+		}
 	case <-time.After(time.Second):
+		t.Fatal("repository removal waited for its schedule refresh that was still in flight")
 	}
 	release()
 	if err := <-refreshDone; err != nil {
 		t.Fatalf("RefreshRepo: %v", err)
-	}
-	if err := <-removeDone; err != nil {
-		t.Fatalf("RemoveRepo: %v", err)
 	}
 	definitions, err := d.WorkflowSchedules(ctx)
 	if err != nil {
 		t.Fatalf("WorkflowSchedules: %v", err)
 	}
 	if len(definitions) != 0 {
-		t.Fatalf("persisted schedules after removal = %#v, want none", definitions)
+		t.Fatalf("persisted schedules after removal = %#v, want none, a load that finished after the removal has to be thrown away", definitions)
+	}
+}
+
+func TestAReloadAfterARemovalKeepsItsResultAndNothingStaysInFlight(t *testing.T) {
+	ctx := context.Background()
+	d := newScheduleTestDB(t)
+	repo := scheduleTestRepo()
+	if err := d.AddRepo(repo); err != nil {
+		t.Fatalf("AddRepo: %v", err)
+	}
+	oldEntry := mustCron(t, "0 8 * * *")
+	oldEntry.name = "old.yml"
+	newEntry := mustCron(t, "0 9 * * *")
+	newEntry.name = "new.yml"
+
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseFirst) }) }
+	defer release()
+	var callMu sync.Mutex
+	calls := 0
+	scheduler := &pipelineScheduler{
+		db:              d,
+		l:               slog.New(slog.NewTextHandler(io.Discard, nil)),
+		minimumInterval: 5 * time.Minute,
+		concurrency:     1,
+		now:             time.Now,
+		byRepo:          make(map[string][]*scheduledWorkflow),
+		load: func(_ context.Context, _ db.Repo, _ time.Time) ([]scheduledWorkflow, db.ScheduledRepo, error) {
+			callMu.Lock()
+			calls++
+			call := calls
+			callMu.Unlock()
+			if call == 1 {
+				close(firstStarted)
+				<-releaseFirst
+				return []scheduledWorkflow{oldEntry}, scheduleTestSnapshot(), nil
+			}
+			return []scheduledWorkflow{newEntry}, scheduleTestSnapshot(), nil
+		},
+	}
+
+	firstDone := make(chan error, 1)
+	go func() { firstDone <- scheduler.RefreshRepo(ctx, repo) }()
+	<-firstStarted
+	if err := scheduler.RemoveRepo(ctx, repo.RepoDid.String()); err != nil {
+		t.Fatalf("RemoveRepo: %v", err)
+	}
+	// the re-added repo gets its own load while the old clone still runs
+	secondDone := make(chan error, 1)
+	go func() { secondDone <- scheduler.RefreshRepo(ctx, repo) }()
+	time.Sleep(50 * time.Millisecond)
+	release()
+	if err := <-firstDone; err != nil {
+		t.Fatalf("first RefreshRepo: %v", err)
+	}
+	if err := <-secondDone; err != nil {
+		t.Fatalf("second RefreshRepo: %v", err)
+	}
+
+	definitions, err := d.WorkflowSchedules(ctx)
+	if err != nil {
+		t.Fatalf("WorkflowSchedules: %v", err)
+	}
+	if len(definitions) != 1 || definitions[0].Workflow != "new.yml" {
+		t.Fatalf("persisted schedules = %#v, want only what the reload after the removal found", definitions)
+	}
+	scheduler.refreshMu.Lock()
+	defer scheduler.refreshMu.Unlock()
+	if len(scheduler.inflight) != 0 {
+		t.Fatalf("%d repos still tracked once no refresh is running", len(scheduler.inflight))
+	}
+}
+
+func TestARefreshQueuedBehindACloneWhenTheRepoIsRemovedThrowsItsResultAway(t *testing.T) {
+	ctx := context.Background()
+	d := newScheduleTestDB(t)
+	repo := scheduleTestRepo()
+	if err := d.AddRepo(repo); err != nil {
+		t.Fatalf("AddRepo: %v", err)
+	}
+	entry := mustCron(t, "0 8 * * *")
+	entry.name = "wf.yml"
+
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseFirst) }) }
+	defer release()
+	var callMu sync.Mutex
+	calls := 0
+	scheduler := &pipelineScheduler{
+		db:              d,
+		l:               slog.New(slog.NewTextHandler(io.Discard, nil)),
+		minimumInterval: 5 * time.Minute,
+		concurrency:     1,
+		now:             time.Now,
+		byRepo:          make(map[string][]*scheduledWorkflow),
+		load: func(_ context.Context, _ db.Repo, _ time.Time) ([]scheduledWorkflow, db.ScheduledRepo, error) {
+			callMu.Lock()
+			calls++
+			call := calls
+			callMu.Unlock()
+			if call == 1 {
+				close(firstStarted)
+				<-releaseFirst
+			}
+			return []scheduledWorkflow{entry}, scheduleTestSnapshot(), nil
+		},
+	}
+
+	firstDone := make(chan error, 1)
+	go func() { firstDone <- scheduler.RefreshRepo(ctx, repo) }()
+	<-firstStarted
+	secondDone := make(chan error, 1)
+	go func() { secondDone <- scheduler.RefreshRepo(ctx, repo) }()
+	eventually(t, 2*time.Second, "the second refresh to queue behind the first", func() bool {
+		scheduler.refreshMu.Lock()
+		defer scheduler.refreshMu.Unlock()
+		e := scheduler.inflight[repo.RepoDid.String()]
+		return e != nil && e.users == 2
+	})
+
+	// removed before the queued refresh runs, so it must not save schedules back
+	if err := scheduler.RemoveRepo(ctx, repo.RepoDid.String()); err != nil {
+		t.Fatalf("RemoveRepo: %v", err)
+	}
+	release()
+	if err := <-firstDone; err != nil {
+		t.Fatalf("first RefreshRepo: %v", err)
+	}
+	if err := <-secondDone; err != nil {
+		t.Fatalf("second RefreshRepo: %v", err)
+	}
+
+	definitions, err := d.WorkflowSchedules(ctx)
+	if err != nil || len(definitions) != 0 {
+		t.Fatalf("persisted schedules = %#v, %v, want none for a repo removed before the queued refresh ran", definitions, err)
+	}
+}
+
+func TestRefreshesAskedForWhileOneIsAlreadyQueuedAreNotQueuedAgain(t *testing.T) {
+	ctx := context.Background()
+	d := newScheduleTestDB(t)
+	repo := scheduleTestRepo()
+	if err := d.AddRepo(repo); err != nil {
+		t.Fatalf("AddRepo: %v", err)
+	}
+	entry := mustCron(t, "0 8 * * *")
+	entry.name = "wf.yml"
+
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseFirst) }) }
+	defer release()
+	var calls atomic.Int32
+	scheduler := &pipelineScheduler{
+		db:              d,
+		l:               slog.New(slog.NewTextHandler(io.Discard, nil)),
+		minimumInterval: 5 * time.Minute,
+		concurrency:     1,
+		now:             time.Now,
+		byRepo:          make(map[string][]*scheduledWorkflow),
+		load: func(_ context.Context, _ db.Repo, _ time.Time) ([]scheduledWorkflow, db.ScheduledRepo, error) {
+			if calls.Add(1) == 1 {
+				close(firstStarted)
+				<-releaseFirst
+			}
+			return []scheduledWorkflow{entry}, scheduleTestSnapshot(), nil
+		},
+	}
+
+	firstDone := make(chan error, 1)
+	go func() { firstDone <- scheduler.RefreshRepo(ctx, repo) }()
+	<-firstStarted
+	secondDone := make(chan error, 1)
+	go func() { secondDone <- scheduler.RefreshRepo(ctx, repo) }()
+	eventually(t, 2*time.Second, "the second refresh to queue behind the first", func() bool {
+		scheduler.refreshMu.Lock()
+		defer scheduler.refreshMu.Unlock()
+		e := scheduler.inflight[repo.RepoDid.String()]
+		return e != nil && e.users == 2
+	})
+
+	// the queued load comes after these asks, so it covers them and they don't wait
+	for range 20 {
+		returned := make(chan error, 1)
+		go func() { returned <- scheduler.RefreshRepo(ctx, repo) }()
+		select {
+		case err := <-returned:
+			if err != nil {
+				t.Fatalf("RefreshRepo: %v", err)
+			}
+		case <-time.After(time.Second):
+			t.Fatal("a refresh asked for while one is queued waited behind the clone instead of being covered by it")
+		}
+	}
+
+	release()
+	if err := <-firstDone; err != nil {
+		t.Fatalf("first RefreshRepo: %v", err)
+	}
+	if err := <-secondDone; err != nil {
+		t.Fatalf("second RefreshRepo: %v", err)
+	}
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("%d schedule loads, want the running one and the queued one", got)
+	}
+}
+
+func TestFlapsOfOneRepoLeaveOneWaiterBehindTheCloneNotOnePerRemoval(t *testing.T) {
+	ctx := context.Background()
+	d := newScheduleTestDB(t)
+	repo := scheduleTestRepo()
+	if err := d.AddRepo(repo); err != nil {
+		t.Fatalf("AddRepo: %v", err)
+	}
+	entry := mustCron(t, "0 8 * * *")
+	entry.name = "wf.yml"
+
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseFirst) }) }
+	defer release()
+	var calls atomic.Int32
+	scheduler := &pipelineScheduler{
+		db:              d,
+		l:               slog.New(slog.NewTextHandler(io.Discard, nil)),
+		minimumInterval: 5 * time.Minute,
+		concurrency:     1,
+		now:             time.Now,
+		byRepo:          make(map[string][]*scheduledWorkflow),
+		load: func(_ context.Context, _ db.Repo, _ time.Time) ([]scheduledWorkflow, db.ScheduledRepo, error) {
+			if calls.Add(1) == 1 {
+				close(firstStarted)
+				<-releaseFirst
+			}
+			return []scheduledWorkflow{entry}, scheduleTestSnapshot(), nil
+		},
+	}
+
+	firstDone := make(chan error, 1)
+	go func() { firstDone <- scheduler.RefreshRepo(ctx, repo) }()
+	<-firstStarted
+
+	const returns = 20
+	done := make(chan error, returns)
+	for range returns {
+		if err := scheduler.RemoveRepo(ctx, repo.RepoDid.String()); err != nil {
+			t.Fatalf("RemoveRepo: %v", err)
+		}
+		go func() { done <- scheduler.RefreshRepo(ctx, repo) }()
+		time.Sleep(time.Millisecond)
+	}
+	// superseded refreshes return at once, only the newest one waits for the clone
+	for range returns - 1 {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("RefreshRepo: %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("refreshes of a repo that was removed again are still parked behind the clone, one per removal")
+		}
+	}
+
+	release()
+	if err := <-firstDone; err != nil {
+		t.Fatalf("first RefreshRepo: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("last RefreshRepo: %v", err)
+	}
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("%d schedule loads, want the running one and the newest request's", got)
+	}
+	definitions, err := d.WorkflowSchedules(ctx)
+	if err != nil || len(definitions) != 1 {
+		t.Fatalf("persisted schedules = %#v, %v, want what the newest request loaded", definitions, err)
+	}
+	scheduler.refreshMu.Lock()
+	defer scheduler.refreshMu.Unlock()
+	if len(scheduler.inflight) != 0 {
+		t.Fatalf("%d repos still tracked once no refresh is running", len(scheduler.inflight))
 	}
 }
 
