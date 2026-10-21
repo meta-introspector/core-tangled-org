@@ -24,7 +24,9 @@ type RepoListPulls_Output struct {
 
 // RepoListPulls_PullListItem is a "pullListItem" in the org.tangled.repo.listPulls schema.
 type RepoListPulls_PullListItem struct {
-	Cid *string `json:"cid,omitempty" cborgen:"cid,omitempty"`
+	// author: The account that opened the record, the editor of its first version. Left out when the author can't be told.
+	Author *string `json:"author,omitempty" cborgen:"author,omitempty"`
+	Cid    *string `json:"cid,omitempty" cborgen:"cid,omitempty"`
 	// commentCount: Count of sh.tangled.repo.pull.comment records targeting this pull.
 	CommentCount int64 `json:"commentCount" cborgen:"commentCount"`
 	// state: Latest derived state.

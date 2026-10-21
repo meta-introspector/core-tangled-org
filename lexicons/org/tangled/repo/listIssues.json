@@ -86,6 +86,11 @@
           "type": "unknown",
           "description": "Embedded sh.tangled.repo.issue record"
         },
+        "author": {
+          "type": "string",
+          "format": "did",
+          "description": "The account that opened the record, the editor of its first version. Left out when the author can't be told."
+        },
         "state": {
           "type": "string",
           "knownValues": ["open", "closed"],

@@ -36,7 +36,7 @@
         },
         "author": {
           "type": "ref",
-          "description": "Last editor of the ticket record (`x-tngl-editor`).",
+          "description": "The account that opened the ticket, the editor of its first version. Not the account that last edited or closed it.",
           "ref": "org.tangled.actor.defs#profileViewBasic"
         },
         "title": {

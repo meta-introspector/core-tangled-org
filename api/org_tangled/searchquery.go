@@ -16,7 +16,9 @@ const (
 
 // SearchQuery_Hit is a "hit" in the org.tangled.search.query schema.
 type SearchQuery_Hit struct {
-	Cid *string `json:"cid,omitempty" cborgen:"cid,omitempty"`
+	// author: Present for tickets. The account that opened the ticket, the editor of its first version.
+	Author *string `json:"author,omitempty" cborgen:"author,omitempty"`
+	Cid    *string `json:"cid,omitempty" cborgen:"cid,omitempty"`
 	// commentCount: Present for tickets.
 	CommentCount *int64 `json:"commentCount,omitempty" cborgen:"commentCount,omitempty"`
 	// nsid: Collection of the matched record.

@@ -16,7 +16,9 @@ const (
 
 // RepoListIssues_IssueListItem is a "issueListItem" in the org.tangled.repo.listIssues schema.
 type RepoListIssues_IssueListItem struct {
-	Cid *string `json:"cid,omitempty" cborgen:"cid,omitempty"`
+	// author: The account that opened the record, the editor of its first version. Left out when the author can't be told.
+	Author *string `json:"author,omitempty" cborgen:"author,omitempty"`
+	Cid    *string `json:"cid,omitempty" cborgen:"cid,omitempty"`
 	// commentCount: Count of sh.tangled.repo.issue.comment records targeting this issue.
 	CommentCount int64 `json:"commentCount" cborgen:"commentCount"`
 	// state: Latest derived state.

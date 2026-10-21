@@ -136,6 +136,11 @@
           "type": "unknown",
           "description": "Embedded matched record."
         },
+        "author": {
+          "type": "string",
+          "format": "did",
+          "description": "Present for tickets. The account that opened the ticket, the editor of its first version."
+        },
         "state": {
           "type": "ref",
           "ref": "org.tangled.track.defs#ticketState",

@@ -15,7 +15,7 @@ const ()
 
 // TrackDefs_TicketViewDetailed is a "ticketViewDetailed" in the org.tangled.track.defs schema.
 type TrackDefs_TicketViewDetailed struct {
-	// author: Last editor of the ticket record (`x-tngl-editor`).
+	// author: The account that opened the ticket, the editor of its first version. Not the account that last edited or closed it.
 	Author        *ActorDefs_ProfileViewBasic                        `json:"author" cborgen:"author"`
 	Body          *TrackDefs_TicketViewDetailed_Body                 `json:"body,omitempty" cborgen:"body,omitempty"`
 	Cid           string                                             `json:"cid" cborgen:"cid"`
