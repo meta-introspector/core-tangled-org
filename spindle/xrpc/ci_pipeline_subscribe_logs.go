@@ -36,6 +36,9 @@ func (x *Xrpc) HandleCiSubscribePipelineLogs(w http.ResponseWriter, r *http.Requ
 // two ping intervals, so a slow viewer keeps up but one that stopped reading doesn't pin the handler
 var logWriteTimeout = time.Minute
 
+// clients only send pings and close frames, so anything bigger is not a viewer
+const logReadLimit = 4 << 10
+
 var wsUpgrader = websocket.Upgrader{
 	ReadBufferSize:  10_000,
 	WriteBufferSize: 10_000,
@@ -76,6 +79,7 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 		return
 	}
 	defer conn.Close()
+	conn.SetReadLimit(logReadLimit)
 
 	lastWriteLk := sync.Mutex{}
 	lastWrite := time.Now()
