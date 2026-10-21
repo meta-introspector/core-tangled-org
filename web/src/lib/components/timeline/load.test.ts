@@ -14,6 +14,33 @@ const answering = (status: number, body: unknown) =>
 		Response.json(body, { status })
 	);
 
+const repo = {
+	did: "did:plc:repo",
+	slug: "core",
+	owner: { did: "did:plc:owner", handle: "owner.tngl.sh" }
+};
+const subject = { did: "did:plc:erin", handle: "erin.tngl.sh" };
+const feed = [
+	{
+		eventAt: "2026-10-21T00:00:00Z",
+		event: { $type: "org.tangled.feed.getTimeline#starEvent", uri: "at://s", cid: "c", repo }
+	},
+	{
+		eventAt: "2026-10-21T00:00:00Z",
+		event: {
+			$type: "org.tangled.feed.getTimeline#followEvent",
+			uri: "at://f",
+			cid: "c",
+			subject
+		}
+	}
+];
+const starUri = "at://did:plc:viewer/org.tangled.feed.star/3star";
+const followUri = "at://did:plc:viewer/org.tangled.graph.follow/3follow";
+
+const json = (body: unknown) =>
+	new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+
 describe("loadFeed", () => {
 	it("says so when bobbin wants a viewer, instead of showing nobody you follow", async () => {
 		const fetch = answering(401, {
@@ -30,6 +57,44 @@ describe("loadFeed", () => {
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch });
 
 		expect(await loadFeed({ ctx, followingOnly: false })).toEqual([]);
+	});
+
+	it("hydrates star and follow state for the viewer", async () => {
+		const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url = new URL(input instanceof Request ? input.url : String(input));
+			expect(url.pathname).toBe("/xrpc/org.tangled.query.enrichResponse");
+			const body = JSON.parse(String(init?.body ?? (await (input as Request).text())));
+			expect(body.viewer).toBe("did:plc:viewer");
+			return json({
+				output: { feed },
+				data: {
+					"did:plc:repo": {
+						"org.tangled.feed.star:subject": {
+							"org.tangled.query.enrichResponse#viewer": starUri
+						}
+					},
+					"did:plc:erin": {
+						"org.tangled.graph.follow:subject": {
+							"org.tangled.query.enrichResponse#viewer": followUri
+						}
+					}
+				}
+			});
+		});
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch });
+		const loaded = await loadFeed({ ctx, followingOnly: false, viewer: "did:plc:viewer" });
+		expect(loaded[0].event).toMatchObject({ repo: { viewer: { star: starUri } } });
+		expect(loaded[1].event).toMatchObject({ subject: { viewer: { following: followUri } } });
+	});
+
+	it("asks for the plain timeline without a viewer", async () => {
+		const fetch = vi.fn(async (input: RequestInfo | URL) => {
+			const url = new URL(input instanceof Request ? input.url : String(input));
+			expect(url.pathname).toBe("/xrpc/org.tangled.feed.getTimeline");
+			return json({ feed });
+		});
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch });
+		await expect(loadFeed({ ctx, followingOnly: false })).resolves.toHaveLength(2);
 	});
 });
 
