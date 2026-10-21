@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { hostForKnot, tryHostForKnot } from "$lib/api/_request";
 
 describe("hostForKnot", () => {
@@ -35,6 +35,55 @@ describe("hostForKnot", () => {
 		"foo@bar.com"
 	])("rejects garbage %j", (input) => {
 		expect(() => hostForKnot(input)).toThrow();
+	});
+});
+
+describe("hosts outside dev", () => {
+	afterEach(() => vi.unstubAllEnvs());
+
+	it.each([
+		"localhost",
+		"localhost:6555",
+		"LOCALHOST:6555",
+		"foo.localhost",
+		"foo.local",
+		"metadata.internal",
+		"intranet",
+		"127.0.0.1",
+		"127.0.0.1:8000",
+		"10.0.0.5",
+		"169.254.169.254",
+		"192.168.1.1:80",
+		"2130706433",
+		"0x7f000001",
+		"0x7f.1",
+		"017700000001",
+		"127.1",
+		"did:web:localhost%3A6555",
+		"did:web:169.254.169.254",
+		"[::1]",
+		"[::1]:80",
+		"::1"
+	])("refuses %s", (input) => {
+		vi.stubEnv("DEV", false);
+		expect(() => hostForKnot(input)).toThrow();
+		expect(tryHostForKnot(input)).toBeUndefined();
+	});
+
+	it.each([
+		["spindle.example.com", "spindle.example.com"],
+		["spindle.tngl.boltless.dev:8443", "spindle.tngl.boltless.dev:8443"],
+		["did:web:knot1.tangled.sh", "knot1.tangled.sh"],
+		["a.b1", "a.b1"]
+	])("keeps %s", (input, expected) => {
+		vi.stubEnv("DEV", false);
+		expect(hostForKnot(input)).toBe(expected);
+	});
+
+	it("allows loopback in dev", () => {
+		vi.stubEnv("DEV", true);
+		expect(hostForKnot("localhost:6555")).toBe("localhost:6555");
+		expect(hostForKnot("127.0.0.1:8000")).toBe("127.0.0.1:8000");
 	});
 });
 

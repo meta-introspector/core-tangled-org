@@ -1,8 +1,23 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { spindleUrl, toPipelineSummary } from "$lib/api/spindle";
 import type * as Pipeline from "$lib/api/lexicons/types/org/tangled/ci/pipeline";
 
 describe("spindleUrl", () => {
+	afterEach(() => vi.unstubAllEnvs());
+
+	it("refuses hosts that name this machine or its network outside dev", () => {
+		vi.stubEnv("DEV", false);
+		for (const host of [
+			"localhost:6555",
+			"127.0.0.1",
+			"169.254.169.254",
+			"[::1]",
+			"2130706433"
+		]) {
+			expect(() => spindleUrl(host), host).toThrow();
+		}
+	});
+
 	it("gives bare hosts https and localhost plain http", () => {
 		expect(spindleUrl("spindle.tangled.org")).toBe("https://spindle.tangled.org");
 		expect(spindleUrl("localhost:6555")).toBe("http://localhost:6555");

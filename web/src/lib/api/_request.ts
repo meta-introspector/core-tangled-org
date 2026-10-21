@@ -18,6 +18,19 @@ export const serviceClient = (agent: OAuthUserAgent, host: string): BobbinContex
 const BARE_HOST_PATTERN =
 	/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?::[0-9]{1,5})?$/i;
 
+// a last label of digits or 0x.. is an ipv4 literal to the url parser (2130706433, 0x7f.1, 017700000001)
+const NUMERIC_LABEL = /^(?:[0-9]+|0x[0-9a-f]*)$/i;
+const INTERNAL_SUFFIXES = [".localhost", ".local", ".internal"];
+
+// web fetches these hosts server side, so anything that names this machine or its network is out.
+// dev allows them because the local stack runs on loopback
+const isPublicName = (name: string): boolean => {
+	const lower = name.toLowerCase();
+	const labels = lower.split(".");
+	if (labels.length < 2 || NUMERIC_LABEL.test(labels[labels.length - 1])) return false;
+	return !INTERNAL_SUFFIXES.some((suffix) => lower.endsWith(suffix));
+};
+
 const isBareHost = (value: string): boolean => {
 	if (!value || !BARE_HOST_PATTERN.test(value)) return false;
 	const colon = value.indexOf(":");
@@ -25,7 +38,7 @@ const isBareHost = (value: string): boolean => {
 		const port = Number(value.slice(colon + 1));
 		if (port < 1 || port > 65535) return false;
 	}
-	return true;
+	return import.meta.env.DEV || isPublicName(colon === -1 ? value : value.slice(0, colon));
 };
 
 export const hostForKnot = (knot: string): string => {
