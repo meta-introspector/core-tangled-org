@@ -36,8 +36,7 @@
 
 <script lang="ts">
 	import { page } from "$app/state";
-	import { resolve } from "$app/paths";
-	import { loginWithReturn } from "$lib/auth/guards";
+	import { loginHrefFor } from "$lib/auth/guards";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ShieldCheck from "$icon/shield-check";
 	import ShieldBan from "$icon/shield-ban";
@@ -78,9 +77,7 @@
 	const auth = getAuth();
 	const signedIn = $derived(Boolean(auth.currentDid));
 	const isSelf = $derived(auth.currentDid === profileDid);
-	const loginHref = $derived(
-		resolve(loginWithReturn(page.url.pathname + page.url.search) as "/login")
-	);
+	const loginHref = $derived(loginHrefFor(page.url));
 
 	let committed = $state<{ did: string; vouch: DirectVouch | null } | null>(null);
 	const current = $derived(committed?.did === profileDid ? committed.vouch : initialVouch);

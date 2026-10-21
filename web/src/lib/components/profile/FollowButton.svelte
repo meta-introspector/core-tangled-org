@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ToggleFaces from "$lib/components/ui/ToggleFaces.svelte";
 	import Tooltip from "$lib/components/ui/Tooltip.svelte";
@@ -8,6 +7,7 @@
 	import TriangleAlert from "$icon/triangle-alert";
 	import { page } from "$app/state";
 	import { getAuth } from "$lib/auth.svelte";
+	import { loginHrefFor } from "$lib/auth/guards";
 	import { createFollow, deleteFollow } from "$lib/api/graph";
 	import { createBobbinClient } from "$lib/api/client";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
@@ -98,7 +98,7 @@
 		<Button
 			data-testid="follow"
 			data-following={following}
-			href={resolve("/login")}
+			href={loginHrefFor(page.url)}
 			variant="default"
 			class="w-full gap-xs"
 			icon={UserRoundPlus}

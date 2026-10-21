@@ -4,7 +4,7 @@
 	import Star from "$icon/star";
 	import TriangleAlert from "$icon/triangle-alert";
 	import { getAuth } from "$lib/auth.svelte";
-	import { loginWithReturn } from "$lib/auth/guards";
+	import { loginHrefFor } from "$lib/auth/guards";
 	import { createStar, deleteStar, type StarSubject } from "$lib/api/graph";
 	import { createBobbinClient } from "$lib/api/client";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
@@ -87,9 +87,7 @@
 		}, 2000);
 		return () => clearTimeout(timer);
 	});
-	const loginHref = $derived(
-		resolve(loginWithReturn(page.url.pathname + page.url.search) as "/login")
-	);
+	const loginHref = $derived(loginHrefFor(page.url));
 	const starsHref = $derived(
 		subject.kind === "repo" && subject.ownerHandle && subject.name
 			? resolve(`/${subject.ownerHandle}/${subject.name}/stars` as "/")

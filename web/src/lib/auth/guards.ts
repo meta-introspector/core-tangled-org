@@ -12,6 +12,9 @@ export interface RequireAuthResult {
 export const loginWithReturn = (returnUrl: string): string =>
 	`/login?return_url=${encodeURIComponent(returnUrl)}`;
 
+export const loginHrefFor = (url: URL) =>
+	resolve(loginWithReturn(url.pathname + url.search) as "/login");
+
 export const requireAuth = (event: RequestEvent): RequireAuthResult => {
 	const did = event.cookies.get(CURRENT_DID_KEY);
 	if (!did) {

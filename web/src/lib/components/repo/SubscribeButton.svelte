@@ -1,11 +1,10 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import { resolve } from "$app/paths";
 	import Eye from "$icon/eye";
 	import EyeFilled from "$lib/components/icons/EyeFilled.svelte";
 	import TriangleAlert from "$icon/triangle-alert";
 	import { getAuth } from "$lib/auth.svelte";
-	import { loginWithReturn } from "$lib/auth/guards";
+	import { loginHrefFor } from "$lib/auth/guards";
 	import { createSubscription, deleteSubscription } from "$lib/api/graph";
 	import { createBobbinClient } from "$lib/api/client";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
@@ -25,9 +24,7 @@
 
 	const auth = getAuth();
 	const signedIn = $derived(Boolean(auth.currentDid));
-	const loginHref = $derived(
-		resolve(loginWithReturn(page.url.pathname + page.url.search) as "/login")
-	);
+	const loginHref = $derived(loginHrefFor(page.url));
 
 	const rkeySeed = seededValue(
 		() => initialRkey,
