@@ -16,6 +16,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -30,23 +31,41 @@ import (
 )
 
 const (
-	deliveryWorkers   = 8
-	deliveryQueueSize = 256
+	deliveryTimeout   = 10 * time.Second
 	deliveryRetention = 50
 )
 
+// a dead target can only hold its own share of the workers and its own queue
+type deliveryLimits struct {
+	workers      int
+	perHost      int
+	perHostQueue int
+	queue        int
+}
+
+var defaultLimits = deliveryLimits{workers: 8, perHost: 2, perHostQueue: 64, queue: 1024}
+
 var errQueueSaturated = errors.New("delivery queue saturated")
+
+type hostQueue struct {
+	host    string
+	pending []deliveryJob
+	running int
+}
 
 type Service struct {
 	db     *db.DB
 	logger *slog.Logger
 	client *http.Client
-	jobs   chan deliveryJob
+	limits deliveryLimits
+	send   func(deliveryJob)
 	wg     sync.WaitGroup
 
-	// dispatch holds the read side while it sends, so close can't pull the channel out from under it
-	mu     sync.RWMutex
-	closed bool
+	mu      sync.Mutex
+	hosts   map[string]*hostQueue
+	pending int
+	running int
+	closed  bool
 }
 
 func New(database *db.DB, dev bool) *Service {
@@ -55,13 +74,10 @@ func New(database *db.DB, dev bool) *Service {
 		logger: log.New("webhook"),
 		// user-supplied webhook URLs are untrusted: block internal address
 		// ranges and don't follow redirects to guard against SSRF.
-		client: hostutil.SafeClient(dev, 30*time.Second),
-		jobs:   make(chan deliveryJob, deliveryQueueSize),
+		client: hostutil.SafeClient(dev, deliveryTimeout),
+		limits: defaultLimits,
 	}
-	for range deliveryWorkers {
-		s.wg.Add(1)
-		go s.worker()
-	}
+	s.send = s.sendWebhook
 	return s
 }
 
@@ -125,10 +141,6 @@ func (s *Service) FireRename(ctx context.Context, actor syntax.DID, repo *db.Rep
 // FirePullRequest delivers a pull_request:* event to subscribed webhooks. repo is
 // the target repository, sender is who caused this transition.
 func (s *Service) FirePullRequest(ctx context.Context, event models.WebhookEvent, repo *db.Repo, pr models.WebhookPullRequest, sender syntax.DID) {
-	// callers run off the stream, whose context is canceled promptly, so detach
-	// to keep in-flight deliveries from being cut short
-	ctx = context.WithoutCancel(ctx)
-
 	webhooks := s.activeWebhooksForEvent(repo.RepoDid, event)
 	if len(webhooks) == 0 {
 		return
@@ -204,45 +216,96 @@ type deliveryJob struct {
 	payload      []byte
 }
 
+func hostOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	// Example.com, example.com:443 and user@example.com are one target, so one lane
+	return strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+}
+
 func (s *Service) dispatch(job deliveryJob) {
-	s.mu.RLock()
+	// callers cancel once they return, and the queued delivery still has to go out
+	job.ctx = context.WithoutCancel(job.ctx)
+	host := hostOf(job.webhook.Url)
+	s.mu.Lock()
 	if s.closed {
-		s.mu.RUnlock()
+		s.mu.Unlock()
 		s.logger.Warn("webhook delivery dropped, the service is closed", "webhook_id", job.webhook.Id)
 		return
 	}
-	select {
-	case s.jobs <- job:
-		s.mu.RUnlock()
+	q := s.hosts[host]
+	if s.pending >= s.limits.queue || (q != nil && len(q.pending) >= s.limits.perHostQueue) {
+		s.mu.Unlock()
+		s.logger.Warn("webhook delivery queue saturated", "webhook_id", job.webhook.Id, "url", job.webhook.Url)
+		s.record(&models.WebhookDelivery{
+			WebhookId:    job.webhook.Id,
+			Event:        job.event,
+			DeliveryId:   uuid.New().String(),
+			Url:          job.webhook.Url,
+			RequestBody:  string(job.payload),
+			ResponseBody: errQueueSaturated.Error(),
+		})
 		return
-	default:
 	}
-	s.mu.RUnlock()
-
-	s.logger.Warn("webhook delivery queue saturated", "webhook_id", job.webhook.Id, "url", job.webhook.Url)
-	s.record(&models.WebhookDelivery{
-		WebhookId:    job.webhook.Id,
-		Event:        job.event,
-		DeliveryId:   uuid.New().String(),
-		Url:          job.webhook.Url,
-		RequestBody:  string(job.payload),
-		ResponseBody: errQueueSaturated.Error(),
-	})
+	if q == nil {
+		if s.hosts == nil {
+			s.hosts = map[string]*hostQueue{}
+		}
+		q = &hostQueue{host: host}
+		s.hosts[host] = q
+	}
+	q.pending = append(q.pending, job)
+	s.pending++
+	s.startReady()
+	s.mu.Unlock()
 }
 
-func (s *Service) worker() {
+// the caller holds mu. a queue with work still pending always has a delivery running, so nothing is left waiting
+func (s *Service) startReady() {
+	for s.running < s.limits.workers && s.pending > 0 {
+		var ready *hostQueue
+		for _, q := range s.hosts {
+			if len(q.pending) > 0 && q.running < s.limits.perHost {
+				ready = q
+				break
+			}
+		}
+		if ready == nil {
+			return
+		}
+		job := ready.pending[0]
+		ready.pending = ready.pending[1:]
+		if len(ready.pending) == 0 {
+			ready.pending = nil
+		}
+		ready.running++
+		s.pending--
+		s.running++
+		s.wg.Add(1)
+		go s.deliver(ready, job)
+	}
+}
+
+func (s *Service) deliver(q *hostQueue, job deliveryJob) {
 	defer s.wg.Done()
-	for job := range s.jobs {
-		s.sendWebhook(job)
+	s.send(job)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	q.running--
+	s.running--
+	if q.running == 0 && len(q.pending) == 0 {
+		delete(s.hosts, q.host)
 	}
+	s.startReady()
 }
 
+// queued deliveries still go out, the running ones start the next as they finish
 func (s *Service) Close(ctx context.Context) {
 	s.mu.Lock()
-	if !s.closed {
-		s.closed = true
-		close(s.jobs)
-	}
+	s.closed = true
 	s.mu.Unlock()
 	done := make(chan struct{})
 	go func() {

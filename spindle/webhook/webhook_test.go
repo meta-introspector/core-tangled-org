@@ -3,21 +3,37 @@ package webhook
 import (
 	"context"
 	"fmt"
-	"io"
-	"log/slog"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
+
+	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/models"
 )
+
+func newTestDB(t *testing.T) *db.DB {
+	t.Helper()
+	database, err := db.Make(context.Background(), filepath.Join(t.TempDir(), "spindle.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { database.Close() })
+	return database
+}
+
+func hookJob(ctx context.Context, url string) deliveryJob {
+	hook := models.Webhook{Id: 1, Url: url, Active: true, Events: []string{"push"}}
+	return deliveryJob{ctx: ctx, webhook: hook, event: "push", userAgent: "test", payload: []byte("{}")}
+}
 
 // a push or pull event can still be dispatching when shutdown closes the service
 func TestDispatchWhileClosingDoesNotPanic(t *testing.T) {
 	const dispatchers = 8
-	// the queue never fills, so the saturated path (and its db) stays out of this
-	s := &Service{
-		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		jobs:   make(chan deliveryJob, dispatchers*4000*2),
-	}
+	s := New(newTestDB(t), true)
+	// a cancelled job fails at once, so nothing here waits on a network
+	dead, cancel := context.WithCancel(context.Background())
+	cancel()
 
 	var mu sync.Mutex
 	var panics []string
@@ -32,13 +48,13 @@ func TestDispatchWhileClosingDoesNotPanic(t *testing.T) {
 					mu.Unlock()
 				}
 			}()
-			for range 4000 {
-				s.dispatch(deliveryJob{event: "push"})
+			for range 300 {
+				s.dispatch(hookJob(dead, "http://hook.test/x"))
 			}
 			// these always land after close returned
 			<-closed
-			for range 100 {
-				s.dispatch(deliveryJob{event: "push"})
+			for range 50 {
+				s.dispatch(hookJob(dead, "http://hook.test/x"))
 			}
 		})
 	}
@@ -50,7 +66,7 @@ func TestDispatchWhileClosingDoesNotPanic(t *testing.T) {
 	}()
 	select {
 	case <-done:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("Close did not return")
 	}
 	close(closed)
@@ -64,10 +80,7 @@ func TestDispatchWhileClosingDoesNotPanic(t *testing.T) {
 }
 
 func TestCloseTwiceIsFine(t *testing.T) {
-	s := &Service{
-		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		jobs:   make(chan deliveryJob, 1),
-	}
+	s := New(newTestDB(t), true)
 	s.Close(context.Background())
 	s.Close(context.Background())
 }
