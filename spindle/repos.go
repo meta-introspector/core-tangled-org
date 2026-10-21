@@ -222,12 +222,8 @@ func (s *Spindle) applyCollaborators(repoDid syntax.DID, desired map[syntax.DID]
 		if _, ok := desired[c.Subject]; ok {
 			continue
 		}
-		if err := s.e.RemoveCollaborator(c.Subject.String(), rbac.ThisServer, repoDid.String()); err != nil {
-			errs = append(errs, fmt.Errorf("remove collaborator policy %s: %w", c.Subject, err))
-			continue
-		}
-		if err := s.db.DeleteRepoCollaboratorBySubjectRepo(c.Subject, repoDid); err != nil {
-			errs = append(errs, err)
+		if err := s.untrackCollaborator(repoDid, c.Subject); err != nil {
+			errs = append(errs, fmt.Errorf("remove collaborator %s: %w", c.Subject, err))
 			continue
 		}
 		l.Info("removed collaborator", "subject", c.Subject)
@@ -236,17 +232,8 @@ func (s *Spindle) applyCollaborators(repoDid syntax.DID, desired map[syntax.DID]
 		if _, ok := have[subject]; ok {
 			continue
 		}
-		// the row goes first because removal only walks rows, a policy without one could never be revoked
-		if err := s.db.AddKnotCollaborator(repoDid, subject); err != nil {
-			errs = append(errs, fmt.Errorf("track collaborator %s: %w", subject, err))
-			continue
-		}
-		if err := s.e.AddCollaborator(subject.String(), rbac.ThisServer, repoDid.String()); err != nil {
-			errs = append(errs, fmt.Errorf("add collaborator policy %s: %w", subject, err))
-			// a row left behind would make the next sync think the policy is there
-			if err := s.db.DeleteRepoCollaboratorBySubjectRepo(subject, repoDid); err != nil {
-				errs = append(errs, err)
-			}
+		if err := s.trackCollaborator(repoDid, subject); err != nil {
+			errs = append(errs, fmt.Errorf("add collaborator %s: %w", subject, err))
 			continue
 		}
 		l.Info("added collaborator", "subject", subject)

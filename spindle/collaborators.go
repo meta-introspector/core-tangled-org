@@ -12,8 +12,7 @@ import (
 	"tangled.org/core/spindle/knotclient"
 )
 
-// one collaborator record, for repos whose list is too long to sync whole. the knot is asked
-// whether the record is there, so the order of events doesn't matter
+// event order doesn't matter when the knot decides if the record exists
 func (s *Spindle) applyCollaboratorMark(ctx context.Context, m db.RecordMark) bool {
 	repo, err := s.servedRepo(m.RepoDid)
 	if err != nil {
@@ -32,7 +31,7 @@ func (s *Spindle) applyCollaboratorMark(ctx context.Context, m db.RecordMark) bo
 	if err != nil && !errors.Is(err, knotclient.ErrNotFound) {
 		return s.failCollaboratorMark(ctx, m, err)
 	}
-	// only the writes are under the lock, the knot read above can hang
+	// keep the knot read out of the lock, it can hang
 	err = s.whileServed(repo, func() error {
 		if exists {
 			return s.trackCollaborator(repo.RepoDid, subject)
@@ -61,12 +60,15 @@ func (s *Spindle) clearRecordMark(m db.RecordMark) bool {
 	return true
 }
 
-// the row goes first so a revoke can always find it, and a failed policy is retried with the mark
+// db row first, otherwise a revoke can't find it, and a failed policy add takes it back out
 func (s *Spindle) trackCollaborator(repoDid, subject syntax.DID) error {
 	if err := s.db.AddKnotCollaborator(repoDid, subject); err != nil {
 		return err
 	}
-	return s.e.AddCollaborator(subject.String(), rbac.ThisServer, repoDid.String())
+	if err := s.e.AddCollaborator(subject.String(), rbac.ThisServer, repoDid.String()); err != nil {
+		return errors.Join(err, s.db.DeleteRepoCollaboratorBySubjectRepo(subject, repoDid))
+	}
+	return nil
 }
 
 func (s *Spindle) untrackCollaborator(repoDid, subject syntax.DID) error {
