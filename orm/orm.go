@@ -26,6 +26,16 @@ type migrationFn = func(*sql.Tx) error
 func RunMigration(c *sql.Conn, logger *slog.Logger, name string, migrationFn migrationFn) error {
 	logger = logger.With("migration", name)
 
+	// check first, or a busy db fails every boot on the write lock
+	var applied bool
+	if err := c.QueryRowContext(context.Background(), "select exists (select 1 from migrations where name = ?)", name).Scan(&applied); err != nil {
+		return err
+	}
+	if applied {
+		logger.Warn("skipped migration, already applied")
+		return nil
+	}
+
 	tx, err := c.BeginTx(context.Background(), nil)
 	if err != nil {
 		return err
