@@ -54,6 +54,7 @@
 </script>
 
 <script lang="ts">
+	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { resolve } from "$app/paths";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import VouchAvatar from "#lib/components/profile/VouchAvatar.svelte";
@@ -88,7 +89,7 @@
 		loading
 	}: Props = $props();
 
-	const actor = $derived(handle ?? did);
+	const actor = $derived(did ? profileIdentifier(handle, did) : handle);
 	const linked = $derived(link && actor !== undefined);
 	const slots = $derived(user({ size, link: linked }));
 </script>

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
+	import { isRedirect } from "@sveltejs/kit";
 	import { page } from "$app/state";
 	import type { ResolvedPathname } from "$app/types";
 	import type { Moderation } from "#lib/api/moderationLabels.ts";
@@ -87,8 +88,10 @@
 					);
 				}
 			})
-			// failures surface through the error boundary instead
-			.catch(() => {});
+			.catch((cause: unknown) => {
+				if (isRedirect(cause))
+					void goto(cause.location as ResolvedPathname, { replaceState: true });
+			});
 	});
 </script>
 
@@ -128,9 +131,13 @@
 				<Bones capture={profileProfilechromeSkeletonFixture} />
 			{/snippet}
 			{#snippet failed(cause: unknown)}
-				<div class="px-md py-2xl">
-					<Error size="large" label={failureLabel(cause)} />
-				</div>
+				{#if isRedirect(cause)}
+					<Bones capture={profileProfilechromeSkeletonFixture} />
+				{:else}
+					<div class="px-md py-2xl">
+						<Error size="large" label={failureLabel(cause)} />
+					</div>
+				{/if}
 			{/snippet}
 			<ProfileShell
 				{identity}

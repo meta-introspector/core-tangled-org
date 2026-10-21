@@ -118,7 +118,7 @@ export const load: LayoutLoad = async (event) => {
 		)
 	);
 
-	if (!browser || isDid(identifier)) {
+	if (!browser) {
 		const { identity, canonical } = await resolved;
 		if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
 			const suffix = event.url.pathname.split("/").slice(2).join("/");

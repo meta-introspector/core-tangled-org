@@ -7,6 +7,7 @@
 	import { createOptimisticCount } from "#lib/optimistic.svelte.ts";
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import { formatCount, pluralize } from "#lib/format.ts";
+	import { profileIdentifier } from "#lib/api/identity.ts";
 
 	let {
 		person,
@@ -17,6 +18,8 @@
 		onFollow?: (change: FollowChange) => void;
 		followButton?: boolean;
 	} = $props();
+
+	const profilePath = $derived(`/${profileIdentifier(person.handle, person.did)}`);
 
 	const followerCount = createOptimisticCount({
 		key: () => person.did,
@@ -44,7 +47,7 @@
 		<div class="flex min-w-0 flex-1 flex-col justify-around">
 			<div class="flex max-w-full items-center gap-xs">
 				<a
-					href={resolve(`/${person.handle}` as "/")}
+					href={resolve(profilePath as "/")}
 					class="max-w-full shrink-0 truncate font-semibold text-foreground-default hover:underline"
 				>
 					{person.handle}
@@ -64,7 +67,7 @@
 				<Users class="size-3.5 shrink-0" />
 				<span
 					><a
-						href={resolve(`/${person.handle}?tab=followers` as "/")}
+						href={resolve(`${profilePath}?tab=followers` as "/")}
 						class="hover:text-foreground-default hover:underline"
 						>{pluralize(followerCount.value, "follower", "followers")}</a
 					></span
@@ -72,7 +75,7 @@
 				<Separator variant="dot" />
 				<span
 					><a
-						href={resolve(`/${person.handle}?tab=following` as "/")}
+						href={resolve(`${profilePath}?tab=following` as "/")}
 						class="hover:text-foreground-default hover:underline"
 						>{formatCount(person.following)} following</a
 					></span
