@@ -104,7 +104,7 @@ func (x *Xrpc) TriggerPipeline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	attribution, ok := serviceauth.Attribution(r)
+	attribution, ok := serviceauth.Attribution(r, repoDid)
 	if !ok {
 		fail(xrpcerr.MissingActorDidError)
 		return

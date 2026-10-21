@@ -68,16 +68,13 @@ func serve(sa *ServiceAuth, path, token string) (*httptest.ResponseRecorder, *sy
 	return rec, seen
 }
 
-func serveCapturing(sa *ServiceAuth, path, token string) (*httptest.ResponseRecorder, *syntax.DID, *syntax.DID, *syntax.DID) {
-	var seen, controller, attributed *syntax.DID
+func serveCapturing(sa *ServiceAuth, path, token string, repo syntax.DID) (*httptest.ResponseRecorder, *syntax.DID, *syntax.DID) {
+	var seen, attributed *syntax.DID
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if did, ok := r.Context().Value(ActorDid).(syntax.DID); ok {
 			seen = &did
 		}
-		if did, ok := Controller(r); ok {
-			controller = &did
-		}
-		if did, ok := Attribution(r); ok {
+		if did, ok := Attribution(r, repo); ok {
 			attributed = &did
 		}
 		w.WriteHeader(http.StatusOK)
@@ -86,7 +83,7 @@ func serveCapturing(sa *ServiceAuth, path, token string) (*httptest.ResponseReco
 	req.Header.Set("Authorization", "Bearer "+token)
 	rec := httptest.NewRecorder()
 	sa.VerifyServiceAuth(next).ServeHTTP(rec, req)
-	return rec, seen, controller, attributed
+	return rec, seen, attributed
 }
 
 func TestVerifyServiceAuth_MatchingLxmPasses(t *testing.T) {
@@ -153,32 +150,32 @@ func signedActing(t *testing.T, priv atcrypto.PrivateKey, controller string) str
 	return token
 }
 
-func TestActClaimShouldPassStockValidation(t *testing.T) {
+func TestActClaimIsIgnoredNotTrusted(t *testing.T) {
 	sa, priv := newTestServiceAuth(t)
-	controller := "did:plc:controller"
-	rec, seen, controllerSeen, _ := serveCapturing(sa, "/xrpc/"+testLxm, signedActing(t, priv, controller))
+	forged := "did:plc:somebodyelse"
+	rec, seen, attributed := serveCapturing(sa, "/xrpc/"+testLxm, signedActing(t, priv, forged), "did:plc:somerepo")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
 	}
 	if seen == nil || seen.String() != testIssuer {
 		t.Fatalf("ActorDid = %v, want issuer %s", seen, testIssuer)
 	}
-	if controllerSeen == nil || controllerSeen.String() != controller {
-		t.Fatalf("ControllerDid = %v, want %s", controllerSeen, controller)
+	if attributed == nil || attributed.String() != testIssuer {
+		t.Fatalf("Attribution = %v for a token whose act.sub is %s, want the verified issuer %s", attributed, forged, testIssuer)
 	}
 }
 
-func TestAttributionShouldPreferControllerAndFallBackToIssuer(t *testing.T) {
+func TestActClaimIsTakenOnlyFromTheRepoItActsOn(t *testing.T) {
 	sa, priv := newTestServiceAuth(t)
-	controller := "did:plc:controller"
-	lxm := syntax.NSID(testLxm)
+	user := syntax.DID("did:plc:user")
+	token := signedActing(t, priv, user.String())
 
-	_, _, _, attributed := serveCapturing(sa, "/xrpc/"+testLxm, signedActing(t, priv, controller))
-	if attributed == nil || attributed.String() != controller {
-		t.Fatalf("Attribution with act = %v, want %s", attributed, controller)
+	_, _, own := serveCapturing(sa, "/xrpc/"+testLxm, token, testIssuer)
+	if own == nil || *own != user {
+		t.Fatalf("Attribution on the issuer's own repo = %v, want the act subject %s", own, user)
 	}
-	_, _, _, fallback := serveCapturing(sa, "/xrpc/"+testLxm, signed(t, priv, &lxm))
-	if fallback == nil || fallback.String() != testIssuer {
-		t.Fatalf("Attribution without act = %v, want issuer %s", fallback, testIssuer)
+	_, _, other := serveCapturing(sa, "/xrpc/"+testLxm, token, "did:plc:otherrepo")
+	if other == nil || other.String() != testIssuer {
+		t.Fatalf("Attribution on another repo = %v, want the issuer %s", other, testIssuer)
 	}
 }

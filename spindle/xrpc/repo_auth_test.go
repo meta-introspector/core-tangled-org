@@ -274,7 +274,7 @@ func TestActClaimMustNeverAuthorize(t *testing.T) {
 	}
 	f.x.ServiceAuth = serviceauth.NewServiceAuth(slog.Default(), directory, "did:web:spindle.test")
 
-	signed := func(iss, controller syntax.DID) string {
+	signed := func(iss, controller syntax.DID, lxm string) string {
 		t.Helper()
 		claims := jwt.MapClaims{
 			"iss": iss.String(),
@@ -282,7 +282,7 @@ func TestActClaimMustNeverAuthorize(t *testing.T) {
 			"exp": time.Now().Add(time.Minute).Unix(),
 			"iat": time.Now().Unix(),
 			"jti": "repo-auth-test",
-			"lxm": org_tangled.SecretAddSecretNSID,
+			"lxm": lxm,
 			"act": map[string]any{"sub": controller.String()},
 		}
 		token, err := jwt.NewWithClaims(jwt.GetSigningMethod("ES256"), claims).SignedString(priv)
@@ -306,7 +306,7 @@ func TestActClaimMustNeverAuthorize(t *testing.T) {
 		return body
 	}
 	addSecretAs := func(iss, controller syntax.DID, key string) *httptest.ResponseRecorder {
-		return routerRequest(http.MethodPost, org_tangled.SecretAddSecretNSID, actSecret(f.repoDid, key), "", signed(iss, controller))
+		return routerRequest(http.MethodPost, org_tangled.SecretAddSecretNSID, actSecret(f.repoDid, key), "", signed(iss, controller, org_tangled.SecretAddSecretNSID))
 	}
 
 	if w := addSecretAs(f.ownerDid, f.pusherDid, "OWNER_ISS_FOREIGN_ACT"); w.Code != http.StatusOK {
@@ -317,6 +317,10 @@ func TestActClaimMustNeverAuthorize(t *testing.T) {
 	}
 	if w := addSecretAs(f.otherDid, f.ownerDid, "STRANGER_ISS_OWNER_ACT"); w.Code != http.StatusForbidden {
 		t.Fatalf("stranger iss with an owner act = %d: %s", w.Code, w.Body.String())
+	}
+	// the knot mints the repo's token after checking the user, and names them in act
+	if w := addSecretAs(f.repoDid, f.pusherDid, "REPO_ISS_USER_ACT"); w.Code != http.StatusOK {
+		t.Fatalf("repo iss with a user act = %d: %s", w.Code, w.Body.String())
 	}
 
 	listLxm := syntax.NSID(org_tangled.SecretListSecretsNSID)
@@ -333,7 +337,33 @@ func TestActClaimMustNeverAuthorize(t *testing.T) {
 	for _, secret := range out.Secrets {
 		byKey[secret.Key] = secret.CreatedBy
 	}
-	if byKey["PUSHER_ISS_OWNER_ACT"] != f.ownerDid.String() {
-		t.Fatalf("This audit row records act controller: %+v", byKey)
+	if byKey["PUSHER_ISS_OWNER_ACT"] != f.pusherDid.String() {
+		t.Fatalf("an act claim named the owner and the audit row recorded %q, want the verified issuer %s: %+v", byKey["PUSHER_ISS_OWNER_ACT"], f.pusherDid, byKey)
+	}
+
+	if byKey["REPO_ISS_USER_ACT"] != f.pusherDid.String() {
+		t.Fatalf("the repo's own token named the user in act and the audit row recorded %q, want %s: %+v", byKey["REPO_ISS_USER_ACT"], f.pusherDid, byKey)
+	}
+
+	// a repo's token only speaks for the repo it was issued for
+	if w := routerRequest(http.MethodPost, org_tangled.SecretAddSecretNSID, actSecret(f.otherDid, "REPO_ISS_OTHER_REPO"), "", signed(f.repoDid, f.pusherDid, org_tangled.SecretAddSecretNSID)); w.Code == http.StatusOK {
+		t.Fatalf("a token issued for one repo added a secret to another: %s", w.Body.String())
+	}
+
+	w := routerRequest(http.MethodPost, tangled.CiTriggerPipelineNSID, triggerInput(f.repoDid), "", signed(f.repoDid, f.pusherDid, tangled.CiTriggerPipelineNSID))
+	if w.Code != http.StatusOK {
+		t.Fatalf("trigger with the repo's own token = %d: %s", w.Code, w.Body.String())
+	}
+	if got := f.x.Trigger.(*mockTrigger).actor; got != f.pusherDid {
+		t.Fatalf("a pipeline was triggered as %s on the repo's own token naming %s", got, f.pusherDid)
+	}
+
+	// the same forged act must not change who the pipeline runs as
+	w = routerRequest(http.MethodPost, tangled.CiTriggerPipelineNSID, triggerInput(f.repoDid), "", signed(f.pusherDid, f.ownerDid, tangled.CiTriggerPipelineNSID))
+	if w.Code != http.StatusOK {
+		t.Fatalf("trigger with a forged act claim = %d: %s", w.Code, w.Body.String())
+	}
+	if got := f.x.Trigger.(*mockTrigger).actor; got != f.pusherDid {
+		t.Fatalf("a pipeline was triggered as %s on the word of an act claim, want the verified issuer %s", got, f.pusherDid)
 	}
 }

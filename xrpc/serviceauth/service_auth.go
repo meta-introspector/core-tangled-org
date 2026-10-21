@@ -26,7 +26,7 @@ type contextKey string
 
 const (
 	ActorDid      contextKey = "ActorDid"
-	ControllerDid contextKey = "ControllerDid"
+	controllerDid contextKey = "ControllerDid"
 )
 
 func DidWeb(hostname string) syntax.DID {
@@ -51,16 +51,15 @@ func RkeyForService(hostname string) (ServiceRkey, error) {
 	}
 }
 
-// same leeway the validator applies
 const claimLeeway = 5 * time.Second
 
-// a bad signature makes the validator purge the issuer and refetch it, so only one purge per window
+// a bad signature makes the validator drop the issuer's cached keys and refetch, which needs a cap
 const (
 	purgeWindow  = time.Minute
 	purgeTracked = 4096
 )
 
-// the validator resolves the issuer before it looks at exp or aud, so a dead token would cost a did fetch
+// runs before the validator, otherwise junk tokens cost a did lookup
 func checkClaims(token, audience string, now time.Time) error {
 	claims := jwt.MapClaims{}
 	if _, _, err := jwt.NewParser().ParseUnverified(token, claims); err != nil {
@@ -113,7 +112,7 @@ func NewServiceAuth(logger *slog.Logger, dir identity.Directory, audienceDid str
 	}
 }
 
-// Validate reports a failed lookup like a bad signature, so the lookup's error is kept on the side
+// keep the real error here, Validate turns lookup failures into bad signatures
 type reportingDir struct {
 	identity.Directory
 	failed *error
@@ -153,7 +152,7 @@ func (sa *ServiceAuth) VerifyServiceAuth(next http.Handler) http.Handler {
 
 		did, err := s.Validate(r.Context(), token, &lxm)
 		if err != nil && lookupErr != nil {
-			// nothing was learned about the token, and a 4xx makes a knot drop its event
+			// a 4xx makes the knot drop the event, a failed lookup gets a 503 instead
 			sa.logger.Warn("couldn't resolve the issuer", "err", lookupErr)
 			writeError(w, xrpcerr.GenericError(err), http.StatusServiceUnavailable)
 			return
@@ -168,11 +167,9 @@ func (sa *ServiceAuth) VerifyServiceAuth(next http.Handler) http.Handler {
 
 		ctx := context.WithValue(r.Context(), ActorDid, did)
 		if controller, ok := controllerOf(token); ok {
-			ctx = context.WithValue(ctx, ControllerDid, controller)
+			ctx = context.WithValue(ctx, controllerDid, controller)
 		}
-		r = r.WithContext(ctx)
-
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
@@ -185,28 +182,21 @@ func controllerOf(token string) (syntax.DID, bool) {
 	if !ok {
 		return "", false
 	}
-	sub, ok := act["sub"].(string)
+	sub, _ := act["sub"].(string)
+	did, err := syntax.ParseDID(sub)
+	return did, err == nil
+}
+
+// act is only the issuer's word for who's acting, believed when the repo itself signed the token
+func Attribution(r *http.Request, repo syntax.DID) (syntax.DID, bool) {
+	issuer, ok := r.Context().Value(ActorDid).(syntax.DID)
 	if !ok {
 		return "", false
 	}
-	did, err := syntax.ParseDID(sub)
-	if err != nil {
-		return "", false
-	}
-	return did, true
-}
-
-func Controller(r *http.Request) (syntax.DID, bool) {
-	did, ok := r.Context().Value(ControllerDid).(syntax.DID)
-	return did, ok
-}
-
-func Attribution(r *http.Request) (syntax.DID, bool) {
-	if controller, ok := Controller(r); ok {
+	if controller, ok := r.Context().Value(controllerDid).(syntax.DID); ok && issuer == repo {
 		return controller, true
 	}
-	did, ok := r.Context().Value(ActorDid).(syntax.DID)
-	return did, ok
+	return issuer, true
 }
 
 // this is slightly different from http_util::write_error to follow the spec:

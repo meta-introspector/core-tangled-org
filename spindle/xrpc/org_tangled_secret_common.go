@@ -31,7 +31,7 @@ func (x *Xrpc) authorizeOrgSecretRepo(w http.ResponseWriter, r *http.Request, re
 		writeRepoRequestError(w, xerr)
 		return "", "", false
 	}
-	attribution, ok := serviceauth.Attribution(r)
+	attribution, ok := serviceauth.Attribution(r, repoDid)
 	if !ok {
 		writeRepoRequestError(w, xrpcerr.MissingActorDidError)
 		return "", "", false
