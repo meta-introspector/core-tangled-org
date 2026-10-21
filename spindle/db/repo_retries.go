@@ -26,6 +26,17 @@ func (d *DB) RepoRetryRow(repoDid syntax.DID) (attempts int, exists bool, err er
 	return attempts, err == nil, err
 }
 
+// marked says there is a row at all and due that its time has come. a fresh mark is due at once, so
+// due is all a job has to ask before it refreshes
+func (d *DB) RepoRetryDue(repoDid syntax.DID, now time.Time) (marked, due bool, err error) {
+	var at int64
+	err = d.QueryRow(`select due from repo_retries where repo_did = ?`, repoDid).Scan(&at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, nil
+	}
+	return err == nil, at <= now.Unix(), err
+}
+
 // 0 when there is no row, a job takes it before it starts to tell a mark that lands meanwhile
 func (d *DB) RepoRetryEpoch(repoDid syntax.DID) (int64, error) {
 	var epoch int64
@@ -36,15 +47,17 @@ func (d *DB) RepoRetryEpoch(repoDid syntax.DID) (int64, error) {
 	return epoch, err
 }
 
-// makes the repo due now and bumps the epoch, so a job that started earlier leaves the row. a repo
-// spindle doesn't track only gets a new row while the table has room, false when it didn't
+// makes the repo due now and bumps the epoch, so a job that started earlier leaves the row. the
+// epoch never repeats, not even for a row deleted and made again, or that job's clear would take
+// the new mark with it. a repo spindle doesn't track only gets a new row while the table has room,
+// false when it didn't
 func (d *DB) MarkRepoDirty(repoDid syntax.DID, now time.Time, known bool, capacity int) (bool, error) {
 	res, err := d.Exec(
 		`insert into repo_retries (repo_did, attempts, due, epoch)
-		 select ?, 0, ?, 1
+		 select ?, 0, ?, ?
 		 where ? or (select count(*) from repo_retries) < ? or exists (select 1 from repo_retries where repo_did = ?)
-		 on conflict(repo_did) do update set epoch = epoch + 1, due = min(due, excluded.due)`,
-		repoDid, now.Unix(), known, capacity, repoDid,
+		 on conflict(repo_did) do update set epoch = max(epoch + 1, excluded.epoch), due = min(due, excluded.due)`,
+		repoDid, now.Unix(), now.UnixNano(), known, capacity, repoDid,
 	)
 	if err != nil {
 		return false, err
@@ -88,6 +101,69 @@ type RecordRetry struct {
 	RepoDid    syntax.DID
 	Collection string
 	Rkey       string
+}
+
+// a record retry row as a job sees it, the epoch tells it apart from a mark that lands later
+type RecordMark struct {
+	RecordRetry
+	Epoch int64
+}
+
+func (d *DB) RecordRetryEpoch(r RecordRetry) (int64, error) {
+	var epoch int64
+	err := d.QueryRow(
+		`select epoch from record_retries where repo_did = ? and collection = ? and rkey = ?`,
+		r.RepoDid, r.Collection, r.Rkey,
+	).Scan(&epoch)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	return epoch, err
+}
+
+// like MarkRepoDirty, a new row only gets in while the table has room
+func (d *DB) MarkRecordDirty(r RecordRetry, now time.Time, capacity int) (bool, error) {
+	res, err := d.Exec(
+		`insert into record_retries (repo_did, collection, rkey, attempts, due, epoch)
+		 select ?, ?, ?, 0, ?, ?
+		 where (select count(*) from record_retries) < ?
+		    or exists (select 1 from record_retries where repo_did = ? and collection = ? and rkey = ?)
+		 on conflict(repo_did, collection, rkey) do update set epoch = max(epoch + 1, excluded.epoch), due = min(due, excluded.due)`,
+		r.RepoDid, r.Collection, r.Rkey, now.Unix(), now.UnixNano(), capacity, r.RepoDid, r.Collection, r.Rkey,
+	)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+func (d *DB) ClearRecordRetryAt(r RecordRetry, epoch int64) error {
+	_, err := d.Exec(
+		`delete from record_retries where repo_did = ? and collection = ? and rkey = ? and epoch = ?`,
+		r.RepoDid, r.Collection, r.Rkey, epoch,
+	)
+	return err
+}
+
+func (d *DB) DueRecordMarksOf(repoDid syntax.DID, now time.Time) ([]RecordMark, error) {
+	rows, err := d.Query(
+		`select collection, rkey, epoch from record_retries where repo_did = ? and due <= ? order by collection, rkey`,
+		repoDid, now.Unix(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RecordMark
+	for rows.Next() {
+		m := RecordMark{RecordRetry: RecordRetry{RepoDid: repoDid}}
+		if err := rows.Scan(&m.Collection, &m.Rkey, &m.Epoch); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
 }
 
 func (d *DB) RecordRetryAttempts(r RecordRetry) (int, error) {

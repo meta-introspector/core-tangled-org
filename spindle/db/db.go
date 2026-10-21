@@ -1198,6 +1198,24 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	if err := orm.RunMigration(conn, logger, "record-retries-epoch", func(tx *sql.Tx) error {
+		present, err := tableHasColumn(tx, "record_retries", "epoch")
+		if err != nil {
+			return err
+		}
+		if !present {
+			if _, err := tx.Exec(`alter table record_retries add column epoch integer not null default 0`); err != nil {
+				return err
+			}
+		}
+		_, err = tx.Exec(`
+			create index if not exists idx_record_retries_due on record_retries(due);
+			create index if not exists idx_repo_retries_due on repo_retries(due);
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
 	if err := orm.RunMigration(conn, logger, "invite-codes", func(tx *sql.Tx) error {
 		_, err := tx.Exec(`
 			create table if not exists invite_codes (

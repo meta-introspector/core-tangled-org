@@ -60,7 +60,7 @@ func (s *Spindle) onPatch(ctx context.Context, rec *tapc.RecordEventData) error 
 // the retry set, and anything after that is the stored event's to retry
 func (s *Spindle) onPullRecord(ctx context.Context, rec *tapc.RecordEventData, apply func(context.Context, *db.Repo, *tapc.RecordEventData) error) error {
 	if markOnly(ctx) {
-		s.settleMark(ctx, rec.Did)
+		return s.markRecord(rec)
 	}
 	retry := db.RecordRetry{RepoDid: rec.Did, Collection: rec.Collection.String(), Rkey: rec.Rkey.String()}
 	err := s.applyPullRecord(ctx, rec, retry, apply)
@@ -76,10 +76,15 @@ func (s *Spindle) applyPullRecord(ctx context.Context, rec *tapc.RecordEventData
 		return err
 	}
 	defer s.lockRepo(repo.RepoDid)()
+	// a mark that lands while this applies bumps the epoch, so its row has to outlive this
+	epoch, err := s.db.RecordRetryEpoch(retry)
+	if err != nil {
+		return err
+	}
 	if err := apply(ctx, repo, rec); err != nil {
 		return err
 	}
-	if err := s.db.DeleteRecordRetry(retry); err != nil {
+	if err := s.db.ClearRecordRetryAt(retry, epoch); err != nil {
 		s.l.Error("clearing a record retry", "repo", rec.Did, "rkey", retry.Rkey, "err", err)
 	}
 	s.startPullEvents(ctx, repo)
@@ -413,27 +418,9 @@ func (s *Spindle) failPullRecord(r db.RecordRetry) {
 	}
 }
 
-// records go first, so whatever events their reread stores run in the same pass
+// due record marks go to the repo jobs, so this only starts what pull events are left to run
 func (s *Spindle) retryPulls(ctx context.Context) {
 	now := s.retries.clock()
-	records, err := s.db.DueRecordRetries(now)
-	if err != nil {
-		s.l.Error("reading the record retries", "err", err)
-	}
-	for _, r := range records {
-		rec := &tapc.RecordEventData{Did: r.RepoDid, Collection: syntax.NSID(r.Collection), Rkey: syntax.RecordKey(r.Rkey), Action: tapc.RecordUpdateAction, Live: true}
-		err := s.processEvent(ctx, tapc.Event{Type: tapc.EvtRecord, Record: rec})
-		switch {
-		case err != nil && ctx.Err() == nil:
-			s.l.Warn("retrying a pull request record failed", "repo", r.RepoDid, "rkey", r.Rkey, "err", err)
-		case err == nil:
-			// a repo that stopped being served returns early, before the handler clears it
-			if err := s.db.DeleteRecordRetry(r); err != nil {
-				s.l.Error("clearing a record retry", "repo", r.RepoDid, "rkey", r.Rkey, "err", err)
-			}
-		}
-	}
-
 	repos, err := s.db.DuePullEventRepos(now)
 	if err != nil {
 		s.l.Error("reading the pull events", "err", err)

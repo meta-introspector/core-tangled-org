@@ -7,10 +7,15 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
+	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
+	"tangled.org/core/tapc"
 )
 
-const repoJobWorkers = 16
+const (
+	repoJobWorkers = 16
+	recordMarkCap  = 20000
+)
 
 type jobState uint8
 
@@ -135,14 +140,29 @@ func (s *Spindle) markRepo(repoDid syntax.DID) error {
 	return nil
 }
 
-// a record for a repo whose refresh is still marked would be dropped as unserved, so it waits behind
-// that refresh for now. this goes once pull records are jobs too
-func (s *Spindle) settleMark(ctx context.Context, did syntax.DID) {
-	if _, marked, err := s.db.RepoRetryRow(did); err == nil && marked {
-		if err := s.RefreshRepo(ctx, did); err != nil && ctx.Err() == nil {
-			s.l.Warn("refreshing a repo before its pull record failed", "repo", did, "err", err)
+// db work only. a record for a repo whose refresh is still marked waits for that refresh, one for
+// a repo spindle doesn't know at all is dropped
+func (s *Spindle) markRecord(rec *tapc.RecordEventData) error {
+	repo, err := s.servedRepo(rec.Did)
+	if err != nil {
+		return err
+	}
+	if repo == nil {
+		if _, pending, err := s.db.RepoRetryRow(rec.Did); err != nil || !pending {
+			return err
 		}
 	}
+	r := db.RecordRetry{RepoDid: rec.Did, Collection: rec.Collection.String(), Rkey: rec.Rkey.String()}
+	marked, err := s.db.MarkRecordDirty(r, s.retries.clock(), recordMarkCap)
+	if err != nil {
+		return err
+	}
+	if !marked {
+		s.l.Warn("record mark table is full, dropping a pull record event", "repo", rec.Did, "rkey", rec.Rkey)
+		return nil
+	}
+	s.retries.jobs.kick(rec.Did)
+	return nil
 }
 
 func (s *Spindle) kickDueRepos() {
@@ -154,19 +174,93 @@ func (s *Spindle) kickDueRepos() {
 	for _, did := range due {
 		s.retries.jobs.kick(did)
 	}
+	records, err := s.db.DueRecordRetries(s.retries.clock())
+	if err != nil {
+		s.l.Error("reading the record retries", "err", err)
+		return
+	}
+	// a repo that is backing off waits for its own retry, so its records don't skip that
+	seen := map[syntax.DID]struct{}{}
+	for _, r := range records {
+		if _, ok := seen[r.RepoDid]; ok {
+			continue
+		}
+		seen[r.RepoDid] = struct{}{}
+		if _, backingOff, err := s.db.RepoRetryRow(r.RepoDid); err == nil && !backingOff {
+			s.retries.jobs.kick(r.RepoDid)
+		}
+	}
 }
 
+// a repo's job refreshes it if it is marked, then works through its record marks
 func (s *Spindle) runRepoJob(ctx context.Context, did syntax.DID) {
+	_, marked, err := s.db.RepoRetryRow(did)
+	if err != nil {
+		s.l.Error("reading a repo retry", "repo", did, "err", err)
+		return
+	}
+	if marked && !s.refreshForJob(ctx, did) {
+		return
+	}
+	s.runRecordMarks(ctx, did)
+}
+
+// false when the refresh failed, so the repo's records wait for its retry
+func (s *Spindle) refreshForJob(ctx context.Context, did syntax.DID) bool {
 	err := s.RefreshRepo(ctx, did)
 	switch {
-	case err == nil || ctx.Err() != nil:
+	case err == nil:
+		return true
+	case ctx.Err() != nil:
+		return false
 	case errors.Is(err, knotclient.ErrNoKnot):
 		// a did with no knot won't grow one by waiting
 		if err := s.retries.clear(s.db, did); err != nil {
 			s.l.Error("clearing a repo retry", "repo", did, "err", err)
 		}
-	default:
-		s.l.Warn("refreshing a repo failed", "repo", did, "err", err)
-		s.failRepoRefresh(did)
+		return true
 	}
+	s.l.Warn("refreshing a repo failed", "repo", did, "err", err)
+	s.failRepoRefresh(did)
+	return false
+}
+
+func (s *Spindle) runRecordMarks(ctx context.Context, did syntax.DID) {
+	for ctx.Err() == nil {
+		marks, err := s.db.DueRecordMarksOf(did, s.retries.clock())
+		if err != nil {
+			s.l.Error("reading the record marks", "repo", did, "err", err)
+			return
+		}
+		if len(marks) == 0 {
+			return
+		}
+		failed := false
+		for _, m := range marks {
+			if ctx.Err() != nil {
+				return
+			}
+			failed = !s.runRecordMark(ctx, m) || failed
+		}
+		// a failed record is backed off, so the next pass would only find the others again
+		if failed {
+			return
+		}
+	}
+}
+
+func (s *Spindle) runRecordMark(ctx context.Context, m db.RecordMark) bool {
+	rec := &tapc.RecordEventData{Did: m.RepoDid, Collection: syntax.NSID(m.Collection), Rkey: syntax.RecordKey(m.Rkey), Action: tapc.RecordUpdateAction, Live: true}
+	if err := s.processEvent(ctx, tapc.Event{Type: tapc.EvtRecord, Record: rec}); err != nil {
+		if ctx.Err() == nil {
+			s.l.Warn("applying a pull request record failed", "repo", m.RepoDid, "collection", m.Collection, "rkey", m.Rkey, "err", err)
+		}
+		return false
+	}
+	// a repo that stopped being served returns early, before the handler clears it
+	if err := s.db.ClearRecordRetryAt(m.RecordRetry, m.Epoch); err != nil {
+		s.l.Error("clearing a record mark", "repo", m.RepoDid, "rkey", m.Rkey, "err", err)
+		return false
+	}
+	return true
 }
