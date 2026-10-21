@@ -6,10 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/hashicorp/golang-lru/v2/expirable"
 	"log/slog"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/bluesky-social/indigo/atproto/auth"
 	"github.com/bluesky-social/indigo/atproto/identity"
@@ -47,6 +51,54 @@ func RkeyForService(hostname string) (ServiceRkey, error) {
 	}
 }
 
+// same leeway the validator applies
+const claimLeeway = 5 * time.Second
+
+// a bad signature makes the validator purge the issuer and refetch it, so only one purge per window
+const (
+	purgeWindow  = time.Minute
+	purgeTracked = 4096
+)
+
+// the validator resolves the issuer before it looks at exp or aud, so a dead token would cost a did fetch
+func checkClaims(token, audience string, now time.Time) error {
+	claims := jwt.MapClaims{}
+	if _, _, err := jwt.NewParser().ParseUnverified(token, claims); err != nil {
+		return err
+	}
+	exp, err := claims.GetExpirationTime()
+	if err != nil || exp == nil {
+		return errors.New("token has no usable exp")
+	}
+	if now.After(exp.Add(claimLeeway)) {
+		return errors.New("token expired")
+	}
+	aud, err := claims.GetAudience()
+	if err != nil || !slices.Contains(aud, audience) {
+		return errors.New("token is meant for another audience")
+	}
+	return nil
+}
+
+type purgeLimited struct {
+	identity.Directory
+	mu     sync.Mutex
+	recent *expirable.LRU[string, struct{}]
+}
+
+func (d *purgeLimited) Purge(ctx context.Context, id syntax.AtIdentifier) error {
+	d.mu.Lock()
+	seen := d.recent.Contains(id.String())
+	if !seen {
+		d.recent.Add(id.String(), struct{}{})
+	}
+	d.mu.Unlock()
+	if seen {
+		return nil
+	}
+	return d.Directory.Purge(ctx, id)
+}
+
 type ServiceAuth struct {
 	logger      *slog.Logger
 	dir         identity.Directory
@@ -56,7 +108,7 @@ type ServiceAuth struct {
 func NewServiceAuth(logger *slog.Logger, dir identity.Directory, audienceDid string) *ServiceAuth {
 	return &ServiceAuth{
 		logger:      log.SubLogger(logger, "serviceauth"),
-		dir:         dir,
+		dir:         &purgeLimited{Directory: dir, recent: expirable.NewLRU[string, struct{}](purgeTracked, nil, purgeWindow)},
 		audienceDid: audienceDid,
 	}
 }
@@ -69,6 +121,12 @@ func (sa *ServiceAuth) VerifyServiceAuth(next http.Handler) http.Handler {
 		lxm, err := syntax.ParseNSID(path.Base(r.URL.Path))
 		if err != nil {
 			sa.logger.Error("couldn't derive lexicon method from request path", "path", r.URL.Path, "err", err)
+			writeError(w, xrpcerr.AuthError(err), http.StatusForbidden)
+			return
+		}
+
+		if err := checkClaims(token, sa.audienceDid, time.Now()); err != nil {
+			sa.logger.Debug("token rejected before resolving its issuer", "err", err)
 			writeError(w, xrpcerr.AuthError(err), http.StatusForbidden)
 			return
 		}
