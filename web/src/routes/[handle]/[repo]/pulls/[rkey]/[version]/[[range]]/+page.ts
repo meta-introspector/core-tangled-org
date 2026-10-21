@@ -22,26 +22,26 @@ export const load: PageLoad = async (event) => {
 				: event.params.version.includes("..")
 					? parseInterdiffRoute(pull.versions, event.params.version, event.params.range)
 					: parseDiffRoute(pull.versions, event.params.version, event.params.range);
-			if (isRedirect(route)) {
-				// the layout already vetted the version against the same parser, so the range is
-				// the only thing left that can be bad -- drop it and keep the version
-				const { handle, repo, rkey, version } = event.params;
-				const redirectTo = `/${handle}/${repo}/pulls/${rkey}/${version}`;
+			const { handle, repo: repoName, rkey, version } = event.params;
+			const dropRange = () => {
+				const redirectTo = `/${handle}/${repoName}/pulls/${rkey}/${version}`;
 				if (!browser) redirect(307, redirectTo);
 				return { redirectTo };
-			}
-
+			};
+			// the layout checked the version already, so a bad range is the only thing to drop
+			if (isRedirect(route)) return dropRange();
 			const currentVersion = pull.versions[route.version];
+			const resolveSha = (sha: string, end?: string) =>
+				commits.find((commit) => commit.hash.startsWith(sha))?.hash ??
+				(end?.startsWith(sha) ? end : undefined);
 
 			if (route.mode === "diff") {
-				route.base =
-					commits.find((commit) => commit.hash.startsWith(route.base))?.hash ??
-					currentVersion?.base ??
-					"";
-				route.head =
-					commits.find((commit) => commit.hash.startsWith(route.head))?.hash ??
-					currentVersion?.head ??
-					"";
+				const base = resolveSha(route.base, currentVersion?.base);
+				const head = resolveSha(route.head, currentVersion?.head);
+				// a range can parse fine and still name commits this version lacks
+				if (event.params.range && !(base && head)) return dropRange();
+				route.base = base ?? currentVersion?.base ?? "";
+				route.head = head ?? currentVersion?.head ?? "";
 			} else if (route.mode === "interdiff" && route.changeId) {
 				route.changeId =
 					commits.find((commit) => commit.changeId?.startsWith(route.changeId))
