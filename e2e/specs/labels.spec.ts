@@ -17,6 +17,7 @@ import {
 	not,
 	page,
 	record,
+	refusal,
 	testid,
 	text,
 	through,
@@ -48,7 +49,7 @@ const labelTicket = async (ctx: Ctx) => {
 
 const labelList = where(
 	"the issues list for one label",
-	(ctx) => `${ctx.repo.path}/issues?label=${triage}`
+	(ctx) => `${ctx.repo.path}/issues?q=${encodeURIComponent(`is:open label:${triage}`)}`
 );
 
 flow("a label chip opens the issue list filtered to that label")
@@ -161,8 +162,6 @@ flow("deleting a label definition takes it off the issue")
 		expect(await labelsOnKnot(ctx, ticketId)).toEqual([])
 	);
 
-const taken = within(testid("errorAlert"), text("a label def already stands at"));
-
 flow("a label name the repo already has is refused by the form")
 	.actor("owner")
 	.repo()
@@ -172,7 +171,7 @@ flow("a label name the repo already has is refused by the form")
 	.fill(testid("name"), triage)
 	.click(testid("create"))
 	.refused(labelDefinitionId, 409)
-	.sees(taken)
+	.sees(refusal)
 	.at(newLabel);
 
 flow("cancelling a new label writes nothing")

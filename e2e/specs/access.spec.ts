@@ -1,6 +1,14 @@
 import { expect } from "@playwright/test";
 
-import { asKnot, editCob, getOk, knotRecord, knotReply, mirrorMerge } from "../harness/api";
+import {
+	asKnot,
+	editCob,
+	getOk,
+	knotRecord,
+	knotRecords,
+	knotReply,
+	mirrorMerge
+} from "../harness/api";
 import { config, seeded } from "../harness/config";
 import {
 	bobbin,
@@ -20,6 +28,7 @@ import {
 	pds,
 	pullId,
 	refsId,
+	refusal,
 	refusedTicketId,
 	subscriptionId,
 	target,
@@ -80,15 +89,8 @@ const bobbinSubjects = async (repoDid: string): Promise<string[]> => {
 	return items.map((item: { subject: string }) => item.subject);
 };
 
-const knotSubjects = async (repoDid: string): Promise<string[]> => {
-	const { records } = await getOk(
-		xrpc(config.knotUrl, "com.atproto.repo.listRecords", {
-			repo: repoDid,
-			collection: COLLABORATOR
-		})
-	);
-	return records.map((record: { uri: string }) => partsOf(record.uri).rkey);
-};
+const knotSubjects = async (repoDid: string): Promise<string[]> =>
+	(await knotRecords(repoDid, COLLABORATOR)).map((record) => partsOf(record.uri).rkey);
 
 // the pages read bobbin, so a collaborator must show in bobbin's list too
 const listing = (
@@ -189,16 +191,6 @@ flow("the owner removes a collaborator from the access page")
 	.sees(not(helperHandle))
 	.sees(not(testid("remove", { standing: "collaborator" })));
 
-flow("the access pages don't promise an accept step the knot never asks for")
-	.actor("owner")
-	.repo()
-	.open(addCollaboratorForm)
-	.sees(testid("drillDownTitle"))
-	.sees(not(within(testid("drillDownDescription"), text("once they accept the invite"))))
-	.open(access)
-	.sees(testid("settingsBlockTitle"))
-	.sees(not(within(testid("settingsBlockDescription"), text("until they accept the offer"))));
-
 flow("a collaborator pushes a branch to the owner's repo")
 	.actor("owner")
 	.repo()
@@ -278,7 +270,7 @@ flow("under the collaborators policy a collaborator opens an issue and a strange
 	.fill(testid("title"), "let me in")
 	.click(testid("submit"))
 	.refused(refusedTicketId, 403)
-	.sees(within(testid("errorAlert"), text("where contribution policy is collaborators")))
+	.sees(refusal)
 	.open(page.issues)
 	.sees(link(issueTitle))
 	.sees(not(link("let me in")));

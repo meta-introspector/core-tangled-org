@@ -16,6 +16,7 @@ import {
 	profileSettings,
 	publicKeyId,
 	refsId,
+	refusal,
 	rkeyOf,
 	target,
 	testid,
@@ -85,6 +86,7 @@ flow("a title and some words that are not an ssh key are refused, not saved")
 	.fill(testid("name"), "junk")
 	.fill(testid("key"), notAKey)
 	.click(testid("submit"))
+	.sees(refusal)
 	.sendsNothing(publicKeyId)
 
 	.open(keys)

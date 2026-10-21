@@ -97,6 +97,10 @@ flow("browsing a branch with a slash in its name down to one file")
 	});
 
 const readme = "# readme from a branch\n\nsee [the code](src/main.txt) for more\n";
+// the heading has its own anchor link in it, so text alone won't match
+const renderedReadmeHeading = target("the readme's heading", (tab) =>
+	tab.locator('[data-testid="renderedMarkdownBody"] h1:has(a[href="#readme-from-a-branch"])')
+);
 
 flow("a readme on a branch renders and its relative link goes to the file")
 	.actor("owner")
@@ -109,7 +113,7 @@ flow("a readme on a branch renders and its relative link goes to the file")
 	.mirrored()
 
 	.open(treeAt("feature/readme"))
-	.sees(within(testid("renderedMarkdownBody"), heading("readme from a branch")))
+	.sees(renderedReadmeHeading)
 	.click(exactLink("the code"))
 	.sees(text("linked file"));
 

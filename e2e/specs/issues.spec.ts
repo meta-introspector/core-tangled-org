@@ -131,8 +131,8 @@ flow("paging past the first thirty issues keeps the closed tab")
 
 	.click(testid("nextPage"))
 	.step("the second page is still the closed tab", async (ctx) => {
-		await expect(ctx.page).toHaveURL(/state=closed&page=2|page=2&state=closed/);
-		await expect(ctx.page.getByRole("link", { name: `${many} Closed` })).toBeVisible();
+		await expect(ctx.page).toHaveURL(/[?&]page=2/);
+		await expect(closedTab.locate(ctx.page, ctx)).toHaveAttribute("aria-current", "page");
 	})
 	.step("the second page lists the one that is left", async (ctx) => {
 		await expect.poll(async () => (await pageItemNumbers(ctx)).length).toBe(many - pageSize);

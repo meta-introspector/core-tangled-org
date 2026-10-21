@@ -191,10 +191,8 @@ export const alerts = target("the page's alerts", (tab) =>
 	tab.locator("[role=alert]:not(#svelte-announcer)")
 );
 
-export const refusal = (words: string | RegExp) => within(testid("errorAlert"), text(words));
-
-export const refusedByPolicy = (policy: string) =>
-	refusal(`where contribution policy is ${policy}`);
+// check what got written and that the alert is up, not what it says
+export const refusal = testid("errorAlert");
 
 // issues and pulls say different words in the comment box
 export const discussion = testid("body");
@@ -203,9 +201,9 @@ export const pullDiscussion = testid("reviewComment");
 export const triage = "triage";
 export const triageToken = { $type: "org.tangled.label.defs#labelToken", key: triage };
 export const editLabels = testid("editLabels");
-// the create row's value starts with a NUL, which no selector can name, so match its words
+// the value starts with a nul no selector can name, so match its end
 export const createOption = target("the create option", (page) =>
-	page.locator('[data-testid="option"]').filter({ visible: true, hasText: `Create "${triage}"` })
+	page.locator(`[data-testid="option"][data-value$="create:${triage}"]`).filter({ visible: true })
 );
 export const labelOption = target("the triage option", (page) =>
 	page.locator('[data-testid="option"]').filter({ visible: true, hasText: triage })

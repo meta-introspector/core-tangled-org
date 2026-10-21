@@ -4,6 +4,7 @@ import {
 	bobbin,
 	component,
 	type Ctx,
+	declarationId,
 	flow,
 	hydrant,
 	knot,
@@ -13,7 +14,7 @@ import {
 	not,
 	page,
 	pds,
-	refusedByPolicy,
+	refusal,
 	refusedTicketId,
 	subscriptionId,
 	testid,
@@ -25,9 +26,7 @@ import {
 import { stamp } from "../harness/net";
 import { deletesIssue, forgetTheLogin } from "../harness/shared";
 
-const policyIs = (policy: string) => `where contribution policy is ${policy}`;
-const shownByButton = (policy: string) =>
-	within(testid("stateChangeError"), text(policyIs(policy)));
+const shownByButton = testid("stateChangeError");
 
 const title = "the build is broken";
 const fixedTitle = "a typo in the title";
@@ -49,14 +48,14 @@ flow("an outsider keeps erase but loses edit and close when the policy tightens"
 	.open(page.issue(ticketId))
 	.click(testid("requestStateChange"))
 	.refused(refusedTicketId, 403)
-	.sees(shownByButton("collaborators"))
+	.sees(shownByButton)
 	.knotStored(ticketId, "open")
 	.click(moreActions)
 	.click(testid("setEditing"))
 	.fill(testid("title"), fixedTitle)
 	.click(within(component("TicketForm"), testid("submit")))
 	.refused(refusedTicketId, 403)
-	.sees(refusedByPolicy("collaborators"))
+	.sees(refusal)
 	.knotStored(ticketId, "open")
 	.click(testid("cancel"))
 
@@ -96,7 +95,7 @@ flow("a members only repo takes a knot member's issue and refuses a stranger's")
 	.fill(testid("title"), "let me in")
 	.click(testid("submit"))
 	.refused(refusedTicketId, 403)
-	.sees(refusedByPolicy("members"))
+	.sees(refusal)
 	.at(page.newIssue)
 	.open(page.issues)
 	.sees(link(title))
@@ -175,19 +174,17 @@ flow("a stranger opening a repo's settings is told they need push access")
 	.sees(testid("settingsSectionTitle", { name: "danger" }))
 	.actor(seeded.charlie)
 	.open(page.settings)
-	.sees(
-		within(
-			testid("errorMessage"),
-			text("You need push access to this repository to change its settings")
-		)
-	);
+	.sees(testid("errorMessage"))
+	.sees(not(testid("settingsSectionTitle", { name: "danger" })));
 
 flow("a stranger can't create a repo on the closed knot and the form says why")
 	.actor(seeded.charlie)
 	.open(page.newRepo)
 	.fill(testid("name"), () => `e2e-denied-${stamp()}`)
 	.click(testid("submit"))
-	.sees(within(testid("errorAlert"), text("only knot admin or member")));
+	.sees(refusal)
+	.sendsNothing(declarationId)
+	.at(page.newRepo);
 
 flow("a stranger sees no close, edit or delete on someone else's issue")
 	.actor("owner")

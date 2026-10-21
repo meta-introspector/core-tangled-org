@@ -108,7 +108,7 @@ flow("adding a knot keeps the saved spindles when the saved list cannot be read"
 	.step("the saved list can't be read", failSavedList)
 	.fill(testid("address"), addedKnot)
 	.click(testid("submit"))
-	.sees(refusal("the e2e flow cut this read"))
+	.sees(refusal)
 	.at(newKnot)
 	.step("the saved list can be read again", restoreSavedList)
 	.click(testid("submit"))

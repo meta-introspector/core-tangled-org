@@ -81,10 +81,7 @@ const issuePicker = within(component("Ticket"), testid("react"));
 const commentPicker = within(component("CommentCard"), testid("react"));
 const thumbs = testid("handlePick", { kind: "👍" });
 const chip = testid("reactionChip", { kind: "👍" });
-const chipSaying = (count: number) =>
-	target(`the 👍 chip saying ${count}`, (page, ctx) =>
-		within(testid("reactionChip", { kind: "👍" }), text(String(count))).locate(page, ctx)
-	);
+const chipSaying = (count: number) => testid("reactionChip", { kind: "👍", count });
 
 // replies sit in the ml-2xl column under their parent, top level comments never do
 const nested = (words: string) => within(testid("replies"), text(words));
@@ -236,8 +233,7 @@ const chipOnEdited = target("the 👍 chip on the edited comment", (page, ctx) =
 	testid("commentCard")
 		.locate(page, ctx)
 		.filter({ hasText: editedParent })
-		.locator('[data-testid="reactionChip"][data-kind="👍"]')
-		.filter({ hasText: "1" })
+		.locator('[data-testid="reactionChip"][data-kind="👍"][data-count="1"]')
 );
 
 withOneComment("editing a comment keeps its reactions on screen")

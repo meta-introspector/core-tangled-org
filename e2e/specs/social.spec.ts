@@ -18,8 +18,8 @@ import {
 	starId,
 	subscriptionId,
 	target,
-	text,
 	testid,
+	text,
 	through,
 	ticketId,
 	where,
@@ -45,12 +45,9 @@ const noticeFor = async (ctx: Ctx, type: string, about: (notice: Notice) => bool
 const notices = where("the notifications page", () => "/notifications");
 const bell = (unread: number) =>
 	unread > 0 ? testid("unreadCount", { count: unread }) : not(testid("unreadCount"));
-const noticeLink = (phrase: string) =>
-	target(`the notice "${phrase}"`, (tab, ctx) =>
-		testid("notificationPhraseLink")
-			.locate(tab, ctx)
-			.filter({ hasText: `${phrase} ${ctx.repo.path.slice(1)}` })
-	);
+// the actor gets one notice per type, so the type alone finds the row
+const noticeLink = (type: string) =>
+	within(testid("notificationRow", { type }), testid("notificationPhraseLink"));
 
 const starsOwner = (ctx: Ctx) => ({
 	record: { subject: { $type: "org.tangled.feed.star#repo", identity: ctx.repo.did } }
@@ -77,9 +74,9 @@ flow("a star notifies the repo owner and opening the notice marks it read")
 		expect(notice.read).toBe(false);
 	})
 	.open(notices)
-	.sees(noticeLink("starred"))
+	.sees(noticeLink("repo_starred"))
 	.sees(bell(1))
-	.click(noticeLink("starred"))
+	.click(noticeLink("repo_starred"))
 	.at(page.repo)
 	.step("deliberi lists the star as read", async (ctx) => {
 		await until("deliberi should list the star as read", 10_000, async () => {
@@ -89,7 +86,7 @@ flow("a star notifies the repo owner and opening the notice marks it read")
 	})
 	.sees(bell(0))
 	.open(notices)
-	.sees(noticeLink("starred"))
+	.sees(noticeLink("repo_starred"))
 	.sees(bell(0));
 
 const issueTitle = "somebody will answer";
@@ -124,7 +121,7 @@ const commentedByAFan = (name: string) =>
 
 commentedByAFan("the notice for a comment on an issue opens that issue")
 	.open(notices)
-	.click(noticeLink("commented on an issue on"))
+	.click(noticeLink("issue_commented"))
 	.at(page.issue(ticketId))
 	.sees(within(testid("ticketTitle"), text(issueTitle)));
 
@@ -140,7 +137,7 @@ commentedByAFan("deleting an issue takes the notice about it away")
 		});
 	})
 	.open(notices)
-	.sees(not(noticeLink("commented on an issue on")));
+	.sees(not(noticeLink("issue_commented")));
 
 const stargazers = where("the stargazers page", (ctx) => `${ctx.repo.path}/stars`);
 const handleLink = (who: (ctx: Ctx) => Account) =>

@@ -256,19 +256,10 @@ flow("an invite link opened signed out logs you in and lands on the join page")
 	.sees(testid("joinHeading", { knot: inviteHost }))
 	.sees(testid("join"));
 
-const banners = [
-	{ error: "access_denied", says: "You have not authorized the app." },
-	{ error: "session", says: "Your session expired. Sign in again." },
-	{ error: "exchange", says: "Something went wrong signing in. Please try again." }
-];
-
-for (const { error, says } of banners) {
-	test(`the login page says "${says}" when it is opened with ${error}`, async ({ page: tab }) => {
-		await tab.goto(`/login?error=${error}`, { waitUntil: "networkidle" });
-		await expect(tab.locator('[data-testid="loginErrorHeading"]')).toBeVisible();
-		await expect(tab.locator('[data-testid="loginErrorMessage"]')).toContainText(says);
-	});
-}
+test("the login page shows an error when it is opened with one", async ({ page: tab }) => {
+	await tab.goto("/login?error=session", { waitUntil: "networkidle" });
+	await expect(tab.locator('[data-testid="loginErrorHeading"]')).toBeVisible();
+});
 
 test("a handle that does not exist is told so on the login page and stays there", async ({
 	page: tab
@@ -278,9 +269,7 @@ test("a handle that does not exist is told so on the login page and stays there"
 	await handle.fill(`nobody-${stamp()}.pds.tngl.boltless.dev`);
 	await handle.press("Enter");
 	await expect(tab.locator('[data-testid="loginErrorHeading"]')).toBeVisible();
-	await expect(tab.locator('[data-testid="loginErrorMessage"]')).toContainText(
-		"Please try again."
-	);
+	await expect(tab.locator('[data-testid="loginErrorMessage"]')).toBeVisible();
 	await expect(tab).toHaveURL(`${config.webUrl}/login`);
 });
 

@@ -283,6 +283,17 @@ export const knotRecord = async (uri: string) => {
 	return ok("knot getRecord", { status, body });
 };
 
+export const knotRecords = async (repoDid: string, collection: string) =>
+	(
+		await getOk(
+			xrpc(config.knotUrl, "com.atproto.repo.listRecords", {
+				repo: repoDid,
+				collection,
+				limit: "100"
+			})
+		)
+	).records as { uri: string; cid: string; value: any }[];
+
 export const refsOf = async (
 	uri: string
 ): Promise<{ cid: string; named: ReturnType<typeof decodeRefs> } | undefined> => {

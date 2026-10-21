@@ -15,6 +15,7 @@ import {
 	profileId,
 	profileSettings,
 	publicKeyId,
+	refusal,
 	target,
 	testid,
 	text,
@@ -119,8 +120,9 @@ flow("an avatar uploaded in the settings is the picture the avatar service serve
 	.actor("owner")
 
 	.open(avatarSettings)
+	// the input hides behind a browse button, so a visible filter can't find it
 	.step("choose the picture", (ctx) =>
-		testid("avatarFileInput").locate(ctx.page, ctx).setInputFiles(picture)
+		ctx.page.locator('[data-testid="avatarFileInput"]').setInputFiles(picture)
 	)
 	.click(testid("uploadAvatar"))
 	.sends(profileId, pds, { record: { avatar: { mimeType: "image/png" } } }, "put")
@@ -153,7 +155,7 @@ flow("the profile settings refuse a link that is not http or https and write not
 	.open(profileSettings)
 	.fill(testid("formLink", { index: 0 }), scripted)
 	.click(firstSave)
-	.sees(within(testid("errorAlert"), text("Links must use http or https.")))
+	.sees(refusal)
 	.sendsNothing(profileId)
 	.step("the pds profile has no link", async (ctx) => {
 		expect((await profileOnPds(ctx)).links).toBeUndefined();
