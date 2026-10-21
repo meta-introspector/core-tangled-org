@@ -125,12 +125,12 @@ func TestOrgSecretInputValidation(t *testing.T) {
 		t.Fatalf("invalid input changed vault: %+v, %v", stored, err)
 	}
 
-	r := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(mustJSON(t, org_tangled.SecretAddSecret_Input{Repo: repo.String(), Key: "key with spaces", Value: "value"})))
+	r := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(mustJSON(t, org_tangled.SecretAddSecret_Input{Repo: repo.String(), Key: "key_with_underscores", Value: "value"})))
 	r = r.WithContext(context.WithValue(r.Context(), ActorDid, actor))
 	w := httptest.NewRecorder()
 	x.handleOrgTangledSecretAddSecret(w, r)
 	if w.Code != http.StatusOK {
-		t.Fatalf("schema-valid key response = %d: %s", w.Code, w.Body.String())
+		t.Fatalf("valid key response = %d: %s", w.Code, w.Body.String())
 	}
 }
 

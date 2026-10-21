@@ -63,6 +63,10 @@ func (s *SqliteManager) init() error {
 }
 
 func (s *SqliteManager) AddSecret(ctx context.Context, secret UnlockedSecret) error {
+	if err := ValidateKey(secret.Key); err != nil {
+		return err
+	}
+
 	query := fmt.Sprintf(`
 		insert or ignore into %s (repo, key, value, created_at, created_by)
 		values (?, ?, ?, ?, ?);
