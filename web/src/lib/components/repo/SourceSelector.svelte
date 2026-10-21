@@ -108,7 +108,7 @@
 	</div>
 
 	{#if source === "patch"}
-		<Field label="Merge into" class="max-w-xs">
+		<Field label="Merge into" class="max-w-80">
 			{#snippet children({ id })}
 				<Select
 					{id}
