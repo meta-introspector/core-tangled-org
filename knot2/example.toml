@@ -132,17 +132,6 @@
 #write_refill_ms = 500
 
 [git]
-# Committer identity stamped on merge commits the knot creates.
-#
-# Can also be specified via environment variable `KNOT_GIT_USER_NAME`.
-#
-# Default value: "Tangled"
-#user_name = "Tangled"
-
-# Can also be specified via environment variable `KNOT_GIT_USER_EMAIL`.
-# Default value: "noreply@tangled.sh"
-#user_email = "noreply@tangled.sh"
-
 # Can also be specified via environment variable `KNOT_GIT_OBJECT_FORMAT`.
 # Default value: "sha256"
 #object_format = "sha256"
@@ -217,8 +206,8 @@
 # Default value: 1000
 #languages_budget_ms = 1000
 
-# Body limit for the merge and mergeCheck procedures, whose patch payloads
-# routinely exceed the general XRPC body limit.
+# Body limit for the seedRepo procedure, whose record batches routinely
+# exceed the general XRPC body limit.
 #
 # Can also be specified via environment variable `KNOT_XRPC_MAX_PATCH_BYTES`.
 #

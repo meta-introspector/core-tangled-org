@@ -28,7 +28,7 @@ use knot_types::{
     KnotServiceUrl, Oid, OwnerDid, RecordRkey, RefName, RepoDid, RepoName, RepoRkey, UnixSeconds,
 };
 use knot_xrpc::{
-    BlobReadBudget, BodyLimit, Budgets, ByteLimits, CobLocks, Committer, GlobalInflight,
+    BlobReadBudget, BodyLimit, Budgets, ByteLimits, CobLocks, GlobalInflight,
     GlobalQuota, LanguagesReadBudget, LimitConfig, MaxWireBytes, PerActorQuota, PerPeerInflight,
     PreAuthLimiter, ReadBudget, ReservationTtl, Reservations, ResponseLimit, TreeReadBudget,
     XrpcState,
@@ -104,7 +104,6 @@ impl Faults {
 pub(crate) enum SocialStage {
     Ticket,
     Patch,
-    Merge,
 }
 
 #[derive(Clone)]
@@ -113,7 +112,6 @@ pub(crate) struct SocialProgress {
     pub(crate) base: Oid,
     pub(crate) head: Oid,
     pub(crate) ticket: Option<RecordRkey>,
-    pub(crate) pull: Option<RecordRkey>,
 }
 
 impl SocialProgress {
@@ -123,7 +121,6 @@ impl SocialProgress {
             base,
             head,
             ticket: None,
-            pull: None,
         }
     }
 
@@ -135,13 +132,7 @@ impl SocialProgress {
                 false
             }
             SocialStage::Patch => {
-                self.pull = rkey;
-                self.stage = SocialStage::Merge;
-                false
-            }
-            SocialStage::Merge => {
                 self.ticket = None;
-                self.pull = None;
                 self.stage = SocialStage::Ticket;
                 true
             }
@@ -835,10 +826,6 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
             GlobalQuota::new(256),
         )),
         proxy_trust: knot_types::ProxyTrust::default(),
-        committer: Committer {
-            name: AuthorName::new("knot"),
-            email: Email::new("knot@nel.pet"),
-        },
         byte_limits: ByteLimits {
             body: BodyLimit::new(256 * 1024),
             response: ResponseLimit::new(8 * 1024 * 1024),

@@ -219,7 +219,7 @@ use knot_runtime::{
 };
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
-    AccountDid, ActorId, AtUri, AuthorName, Did, DidRkey, Email, KnotHostname, KnotId,
+    AccountDid, ActorId, AtUri, Did, DidRkey, KnotHostname, KnotId,
     KnotServiceUrl, Nsid, ObjectFormat, Oid, OwnerDid, RecordAddress, RecordCid, RecordCollection,
     RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
 };
@@ -708,10 +708,6 @@ impl World {
                 GlobalQuota::new(16),
             )),
             proxy_trust: knot_types::ProxyTrust::default(),
-            committer: knot_xrpc::Committer {
-                name: AuthorName::new("Tangled"),
-                email: Email::new("noreply@tangled.sh"),
-            },
             byte_limits,
             budgets: Budgets::default(),
             git_http: Arc::new(FakeHttp::new(|_request: &HttpRequest| {

@@ -18,7 +18,6 @@ mod lfs;
 mod locks;
 pub mod materialize;
 mod members;
-mod merge;
 pub mod migrate;
 mod mint;
 mod out;
@@ -46,12 +45,11 @@ pub use knot_resource::{
 };
 pub use lfs::LfsWeb;
 pub use locks::CobLocks;
-pub use merge::Committer;
 pub use outbox::{Outbox, OutboxLimits};
 pub use receive::advertiser as receive_advertiser;
 pub use refrecords::RefProjection;
 pub use reservations::{GlobalQuota, PerActorQuota, ReservationTtl, Reservations};
-pub use social::{RecordKeys, RepoMethod, seal_pending_merges};
+pub use social::{RecordKeys, RepoMethod};
 
 use std::collections::BTreeSet;
 use std::net::IpAddr;
@@ -204,7 +202,6 @@ pub struct XrpcState<H, C> {
     pub cob_locks: Arc<CobLocks>,
     pub reservations: Arc<Reservations>,
     pub proxy_trust: knot_types::ProxyTrust,
-    pub committer: Committer,
     pub byte_limits: ByteLimits,
     pub budgets: Budgets,
     pub git_http: Arc<dyn HttpTransport>,
@@ -370,11 +367,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Method {
 }
 
 pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router {
-    let merge_routes = Router::new()
-        .route(merge::MERGE_CHECK_ROUTE, post(merge::merge_check::<H, C>))
-        .layer(DefaultBodyLimit::max(state.byte_limits.patch.get()));
     Router::new()
-        .merge(merge_routes)
         .route(
             invite_codes::REDEEM_ROUTE,
             post(invite_codes::redeem_invite_code::<H, C>),
@@ -392,7 +385,6 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
             social::LIST_RECORD_VERSIONS_ROUTE,
             get(social::list_record_versions::<H, C>),
         )
-        .route(social::MERGE_PATCH_ROUTE, post(social::merge_pull::<H, C>))
         .route(
             social::SUBMIT_PATCH_ROUTE,
             post(social::submit_patch::<H, C>),

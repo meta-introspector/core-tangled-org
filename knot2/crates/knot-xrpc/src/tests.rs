@@ -369,10 +369,6 @@ fn state_from(
         cob_locks: Arc::new(crate::CobLocks::default()),
         reservations,
         proxy_trust: knot_types::ProxyTrust::default(),
-        committer: crate::Committer {
-            name: AuthorName::new("Tangled"),
-            email: Email::new("noreply@tangled.sh"),
-        },
         byte_limits: crate::ByteLimits::default(),
         budgets: crate::Budgets::default(),
         git_http,
@@ -3478,11 +3474,11 @@ async fn resolve_by_name_matches_the_rkey_case_sensitively() {
     );
 
     assert!(
-        crate::merge::resolve_by_name(&*state, &owner, &RepoName::new("anemone").unwrap()).is_ok(),
+        crate::forks::resolve_by_name(&*state, &owner, &RepoName::new("anemone").unwrap()).is_ok(),
         "the exact rkey resolves"
     );
     assert!(
-        crate::merge::resolve_by_name(&*state, &owner, &RepoName::new("Anemone").unwrap()).is_err(),
+        crate::forks::resolve_by_name(&*state, &owner, &RepoName::new("Anemone").unwrap()).is_err(),
         "rkeys are case-sensitive, so a differently-cased name mustn't resolve at all"
     );
 }
@@ -4293,9 +4289,8 @@ async fn health_is_unauthenticated_and_exempt_from_shedding() {
     );
 }
 
-mod merge_endpoints {
+mod patch_endpoints {
     use super::*;
-    use std::path::Path;
 
     use knot_git::{EntryKind, Identity, NewCommit, RefUpdate, StagedAction, StagedChange};
     use knot_types::{Oid, RefName, UnixSeconds};
@@ -4341,30 +4336,6 @@ mod merge_endpoints {
         commit
     }
 
-    fn main_tip(world: &World, repo_did: &RepoDid) -> Oid {
-        world
-            .layout
-            .open(repo_did)
-            .unwrap()
-            .find_ref(&RefName::new("refs/heads/main").unwrap())
-            .unwrap()
-            .unwrap()
-    }
-
-    fn file_count(dir: &Path) -> usize {
-        std::fs::read_dir(dir)
-            .map(|entries| {
-                entries
-                    .flatten()
-                    .map(|entry| match entry.file_type() {
-                        Ok(kind) if kind.is_dir() => file_count(&entry.path()),
-                        _ => 1,
-                    })
-                    .sum()
-            })
-            .unwrap_or(0)
-    }
-
     fn ident() -> Identity {
         Identity {
             name: AuthorName::new("nel"),
@@ -4394,23 +4365,6 @@ mod merge_endpoints {
             extra_headers: Vec::new(),
         })
         .unwrap()
-    }
-
-    async fn patch_record(world: &World, repo: &RepoDid, base: Oid, head: Oid) -> RecordRkey {
-        let (ticket, _) = Ticket::on(world, repo).opened(&world.member, "kelp").await;
-        let written = ok(submit_patch_as(
-            world,
-            &world.member,
-            repo,
-            json!({
-                "ticket": rkey_of(&ticket),
-                "base": { "oid": base.to_hex() },
-                "head": { "oid": head.to_hex() },
-                "sourceRepo": repo
-            }),
-        )
-        .await);
-        rkey_of(&uri_of(&written))
     }
 
     #[tokio::test]
@@ -4488,91 +4442,6 @@ mod merge_endpoints {
     }
 
     #[tokio::test]
-    async fn merge_check_reports_clean_conflicted_and_missing_patches() {
-        let world = World::new();
-        world.grandfather(MEMBER_HOST);
-        let repo_did = create_repo_helper(&world, "scallop").await;
-        let base = seed_main(&world, &repo_did, &[("reef.txt", "old line\n")]);
-        let head = advance(&world, &repo_did, base, "reef.txt", "new line\n");
-        let patch = patch_record(&world, &repo_did, base, head).await;
-
-        let drifted = advance(
-            &world,
-            &repo_did,
-            base,
-            "reef.txt",
-            "someone else moved it\n",
-        );
-        let git = world.layout.open(&repo_did).unwrap();
-        git.update_ref(&RefUpdate::Create {
-            name: RefName::new("refs/heads/side").unwrap(),
-            new: drifted,
-        })
-        .unwrap();
-        let objects_before = file_count(&git.objects_dir());
-
-        let input = |branch: &BranchName, patch: &RecordRkey| {
-            body(json!({
-                "repo": repo_did,
-                "branch": branch,
-                "patch": patch,
-            }))
-        };
-
-        let clean = json_of(
-            crate::merge::merge_check(
-                world.state(),
-                input(&BranchName::new("main").unwrap(), &patch),
-            )
-            .await
-            .unwrap(),
-        )
-        .await;
-        assert_eq!(clean["isConflicted"], false);
-        assert_eq!(clean["conflicts"], serde_json::json!([]));
-        assert!(clean.get("message").is_none());
-
-        let conflicted = json_of(
-            crate::merge::merge_check(
-                world.state(),
-                input(&BranchName::new("side").unwrap(), &patch),
-            )
-            .await
-            .unwrap(),
-        )
-        .await;
-        assert_eq!(conflicted["isConflicted"], true);
-        assert_eq!(conflicted["conflicts"][0]["filename"], "reef.txt");
-        assert_eq!(
-            conflicted["conflicts"][0]["reason"],
-            "changed on the target branch too"
-        );
-        assert_eq!(conflicted["message"], "patch can't be applied cleanly");
-
-        let missing = crate::merge::merge_check(
-            world.state(),
-            input(
-                &BranchName::new("main").unwrap(),
-                &RecordRkey::new("3jzfcijpj2z2a").unwrap(),
-            ),
-        )
-        .await;
-        assert_eq!(
-            missing.unwrap_err().into_response().status(),
-            StatusCode::NOT_FOUND,
-            "a missing patch record is a 404, not a conflict"
-        );
-
-        let git = world.layout.open(&repo_did).unwrap();
-        assert_eq!(
-            file_count(&git.objects_dir()),
-            objects_before,
-            "merge check must write nothing into the object database"
-        );
-        assert_eq!(main_tip(&world, &repo_did), base);
-    }
-
-    #[tokio::test]
     async fn a_repo_did_addresses_a_repo_whose_rkey_is_its_lowercased_name() {
         let world = World::new();
         world.grandfather(MEMBER_HOST);
@@ -4591,39 +4460,12 @@ mod merge_endpoints {
             resolve(&world, &RepoName::new("Periwinkle").unwrap()),
             Resolved::Ready(None)
         ));
-        let repo_did = match resolve(&world, &RepoName::new("periwinkle").unwrap()) {
-            Resolved::Ready(Some(did)) => did,
-            other => panic!("Repo wasn't registered under its lowercased name: {other:?}"),
-        };
-        let base = seed_main(&world, &repo_did, &[("reef.txt", "old line\n")]);
-
-        let rejections = [
-            (
-                json!({ "did": format!("did:web:{MEMBER_HOST}"), "name": "periwinkle", "branch": "main", "patch": "3jzfcijpj2z2a" }),
-                StatusCode::BAD_REQUEST,
-                "we'll 400 an owner and a name instead of a repo DID",
+        assert!(
+            matches!(
+                resolve(&world, &RepoName::new("periwinkle").unwrap()),
+                Resolved::Ready(Some(_))
             ),
-            (
-                json!({ "repo": "did:plc:limpet", "branch": "main", "patch": "3jzfcijpj2z2a" }),
-                StatusCode::NOT_FOUND,
-                "we'll 404 a repo DID that this knot doesn't host",
-            ),
-            (
-                json!({ "repo": "periwinkle", "branch": "main", "patch": "3jzfcijpj2z2a" }),
-                StatusCode::BAD_REQUEST,
-                "we'll 400 a repo that isn't a DID",
-            ),
-        ];
-        for (input, want, why) in rejections {
-            let response =
-                into_response(crate::merge::merge_check(world.state(), body(input)).await);
-            assert_eq!(response.status(), want, "{why}");
-        }
-
-        assert_eq!(
-            main_tip(&world, &repo_did),
-            base,
-            "the merge check doesn't move the branch"
+            "Repo wasn't registered under its lowercased name"
         );
     }
 }
@@ -7310,10 +7152,6 @@ mod pulls {
             self.world.layout.open(self.repo).unwrap()
         }
 
-        fn tip(&self) -> Oid {
-            self.git().find_ref(&main_ref()).unwrap().unwrap()
-        }
-
         fn set_main(&self, tip: Oid) {
             self.git()
                 .update_ref(&RefUpdate::Create {
@@ -7321,32 +7159,6 @@ mod pulls {
                     new: tip,
                 })
                 .unwrap();
-        }
-
-        fn move_main(&self, old: Oid, new: Oid) {
-            self.git()
-                .update_ref(&RefUpdate::Update {
-                    name: main_ref(),
-                    old,
-                    new,
-                })
-                .unwrap();
-        }
-
-        fn drop_main(&self, old: Oid) {
-            self.git()
-                .update_ref(&RefUpdate::Delete {
-                    name: main_ref(),
-                    old,
-                })
-                .unwrap();
-        }
-
-        fn has(&self, tip: Oid, path: &str) -> bool {
-            self.git()
-                .entry_at(tip, &knot_types::RepoPath::new(path).unwrap())
-                .unwrap()
-                .is_some()
         }
 
         fn commit(&self, parents: &[Oid], staged: &[StagedChange], message: &str) -> Oid {
@@ -7414,37 +7226,10 @@ mod pulls {
             submit_patch_as(self.world, actor, self.repo, record).await
         }
 
-        async fn opened(&self, actor: &Actor, record: serde_json::Value) -> AtUri<String> {
-            uri_of(&ok(self.open(actor, record).await))
-        }
-
         async fn refused_open(&self, record: serde_json::Value) -> serde_json::Value {
             failed(
                 self.open(&self.world.stranger, record).await,
                 StatusCode::BAD_REQUEST,
-            )
-        }
-
-        async fn merge(&self, actor: &Actor, rkey: &RecordRkey) -> (StatusCode, serde_json::Value) {
-            on_repo(
-                self.world,
-                crate::social::merge_pull,
-                actor,
-                &nsid("org.tangled.review.mergePatch"),
-                self.repo,
-                json!({ "repo": self.repo, "patch": rkey }),
-            )
-            .await
-        }
-
-        async fn merged(&self, rkey: &RecordRkey) -> serde_json::Value {
-            ok(self.merge(&self.world.member, rkey).await)
-        }
-
-        async fn refused_merge(&self, rkey: &RecordRkey) -> serde_json::Value {
-            failed(
-                self.merge(&self.world.member, rkey).await,
-                StatusCode::CONFLICT,
             )
         }
 
@@ -7617,427 +7402,15 @@ mod pulls {
     }
 
     #[tokio::test]
-    async fn merged_patch_completes_the_ticket_and_moves_the_branch() {
-        let (world, repo, _base, head, ticket, uri, _) = kelp_patch().await;
-        let pulls = Pulls::on(&world, &repo);
-        let tickets = Ticket::on(&world, &repo);
-        let merged = pulls.merged(&rkey_of(&uri)).await;
-        assert_eq!(merged["tip"], head.to_hex());
-        assert_eq!(pulls.tip(), head);
-        let ticket_record = pulls.at(&ticket).await;
-        assert_eq!(ticket_record["value"]["state"], "completed");
-
-        let again = pulls.refused_merge(&rkey_of(&uri)).await;
-        message_contains(&again, &["already merged"]);
-        let from = cid_of(&pulls.at(&ticket).await);
-        let reopened = ok(tickets
-            .set_state(&world.stranger, &ticket, &from, TicketState::Closed)
-            .await);
-        assert_ne!(
-            cid_of(&reopened),
-            from,
-            "completed isn't terminal; the merged ticket still takes a state write"
-        );
-        assert_eq!(pulls.at(&ticket).await["value"]["state"], CLOSED);
-    }
-
-    #[tokio::test]
-    async fn merge_rejects_a_closed_ticket() {
-        let (world, repo, base, _head, ticket, uri, _) = kelp_patch().await;
-        let pulls = Pulls::on(&world, &repo);
-        let tickets = Ticket::on(&world, &repo);
-        let from = cid_of(&pulls.at(&ticket).await);
-        ok(tickets
-            .set_state(&world.stranger, &ticket, &from, TicketState::Closed)
-            .await);
-        let shut = pulls.refused_merge(&rkey_of(&uri)).await;
-        message_contains(&shut, &["is on a closed ticket"]);
-        assert_eq!(pulls.tip(), base);
-    }
-
-    #[tokio::test]
-    async fn diverged_patch_replays_and_conflicts_show_the_file() {
-        let (world, repo) = ticket_world().await;
-        let pulls = Pulls::on(&world, &repo);
-        let base = pulls.commit_with(&[], &[("kelp.txt", "forest"), ("rock.txt", "grey")], "base");
-        let side = pulls.commit_with(&[base], &[("kelp.txt", "tide")], "side");
-        pulls.set_main(side);
-        let touching = pulls.commit_with(&[base], &[("kelp.txt", "reef")], "touch");
-        let clean = pulls.commit_with(&[base], &[("sand.txt", "warm")], "clean");
-
-        let (ticket, _) = pulls.ticket(&world.stranger, "clash").await;
-        let clash = pulls
-            .opened(&world.stranger, pulls.record(&ticket, base, touching))
-            .await;
-        let refused = pulls.refused_merge(&rkey_of(&clash)).await;
-        message_contains(&refused, &["Merge failed due to conflicts", "kelp.txt"]);
-        assert_eq!(
-            pulls.at(&ticket).await["value"]["state"],
-            serde_json::json!("open"),
-            "a conflicted replay leaves the ticket open, so the merge can be retried"
-        );
-
-        pulls.move_main(side, base);
-        let merged = pulls.merged(&rkey_of(&clash)).await;
-        assert_ne!(merged["tip"], serde_json::json!(""));
-        assert_eq!(
-            pulls.at(&ticket).await["value"]["state"],
-            serde_json::json!("completed"),
-            "the retried merge completes the ticket once the conflict is gone"
-        );
-
-        let (ticket2, _) = pulls.ticket(&world.stranger, "neat").await;
-        let neat = pulls
-            .opened(&world.stranger, pulls.record(&ticket2, base, clean))
-            .await;
-        let merged = pulls.merged(&rkey_of(&neat)).await;
-        let tip = pulls.tip();
-        assert_ne!(tip, clean, "a replayed merge writes new commits");
-        assert_ne!(merged["tip"], serde_json::json!(""));
-        assert!(pulls.has(tip, "sand.txt"));
-        assert!(pulls.has(tip, "rock.txt"));
-    }
-
-    #[tokio::test]
-    async fn the_replay_merges_different_files_in_one_folder() {
-        let (world, repo) = ticket_world().await;
-        let pulls = Pulls::on(&world, &repo);
-        let base = pulls.commit_with(&[], &[("reef/base.txt", "forest")], "base");
-        let side = pulls.commit_with(&[base], &[("reef/target.txt", "tide")], "side");
-        pulls.set_main(side);
-        let feature = pulls.commit_with(&[base], &[("reef/feature.txt", "warm")], "feature");
-        let (ticket, _) = pulls.ticket(&world.stranger, "folder").await;
-        let uri = pulls
-            .opened(&world.stranger, pulls.record(&ticket, base, feature))
-            .await;
-        pulls.merged(&rkey_of(&uri)).await;
-        let tip = pulls.tip();
-        ["reef/base.txt", "reef/target.txt", "reef/feature.txt"]
-            .iter()
-            .for_each(|path| assert!(pulls.has(tip, path), "{path} survives the merge"));
-    }
-
-    #[tokio::test]
-    async fn the_replay_conflicts_on_one_file_changed_on_both_sides_of_a_folder() {
-        let (world, repo) = ticket_world().await;
-        let pulls = Pulls::on(&world, &repo);
-        let base = pulls.commit_with(&[], &[("reef/kelp.txt", "forest")], "base");
-        let side = pulls.commit_with(&[base], &[("reef/kelp.txt", "tide")], "side");
-        pulls.set_main(side);
-        let touching = pulls.commit_with(&[base], &[("reef/kelp.txt", "warm")], "touch");
-        let (ticket, _) = pulls.ticket(&world.stranger, "clash").await;
-        let uri = pulls
-            .opened(&world.stranger, pulls.record(&ticket, base, touching))
-            .await;
-        let refused = pulls.refused_merge(&rkey_of(&uri)).await;
-        message_contains(
-            &refused,
-            &["Merge failed due to conflicts", "reef/kelp.txt"],
-        );
-    }
-
-    #[tokio::test]
-    async fn the_replay_merges_different_files_in_nested_folders() {
-        let (world, repo) = ticket_world().await;
-        let pulls = Pulls::on(&world, &repo);
-        let base = pulls.commit_with(&[], &[("a/b/c/base.txt", "forest")], "base");
-        let side = pulls.commit_with(
-            &[base],
-            &[("a/b/c/target.txt", "tide"), ("a/b/top.txt", "tide")],
-            "side",
-        );
-        pulls.set_main(side);
-        let feature = pulls.commit_with(
-            &[base],
-            &[("a/b/c/feature.txt", "warm"), ("a/b/d/new.txt", "warm")],
-            "feature",
-        );
-        let (ticket, _) = pulls.ticket(&world.stranger, "nested").await;
-        let uri = pulls
-            .opened(&world.stranger, pulls.record(&ticket, base, feature))
-            .await;
-        pulls.merged(&rkey_of(&uri)).await;
-        let tip = pulls.tip();
-        [
-            "a/b/c/base.txt",
-            "a/b/c/target.txt",
-            "a/b/top.txt",
-            "a/b/c/feature.txt",
-            "a/b/d/new.txt",
-        ]
-        .iter()
-        .for_each(|path| assert!(pulls.has(tip, path), "{path} survives the merge"));
-    }
-
-    #[tokio::test]
-    async fn the_replay_adds_a_file_to_a_folder_the_target_emptied() {
-        let (world, repo) = ticket_world().await;
-        let pulls = Pulls::on(&world, &repo);
-        let base = pulls.commit_with(
-            &[],
-            &[("reef/old.txt", "forest"), ("rock.txt", "grey")],
-            "base",
-        );
-        let side = pulls.commit(
-            &[base],
-            &[StagedChange {
-                path: knot_types::RepoPath::new("reef/old.txt").unwrap(),
-                action: StagedAction::Remove,
-            }],
-            "empty the folder",
-        );
-        pulls.set_main(side);
-        let feature = pulls.commit_with(&[base], &[("reef/new.txt", "warm")], "feature");
-        let (ticket, _) = pulls.ticket(&world.stranger, "emptied").await;
-        let uri = pulls
-            .opened(&world.stranger, pulls.record(&ticket, base, feature))
-            .await;
-        pulls.merged(&rkey_of(&uri)).await;
-        let tip = pulls.tip();
-        assert!(pulls.has(tip, "reef/new.txt"));
-        assert!(!pulls.has(tip, "reef/old.txt"));
-        assert!(pulls.has(tip, "rock.txt"));
-    }
-
-    #[tokio::test]
-    async fn the_replay_merges_a_file_the_pull_turned_into_a_folder() {
-        let (world, repo) = ticket_world().await;
-        let pulls = Pulls::on(&world, &repo);
-        let base = pulls.commit_with(&[], &[("reef", "forest"), ("rock.txt", "grey")], "base");
-        let side = pulls.commit_with(&[base], &[("sand.txt", "tide")], "side");
-        pulls.set_main(side);
-        let feature = pulls.commit(
-            &[base],
-            &[
-                StagedChange {
-                    path: knot_types::RepoPath::new("reef").unwrap(),
-                    action: StagedAction::Remove,
-                },
-                StagedChange {
-                    path: knot_types::RepoPath::new("reef/kelp.txt").unwrap(),
-                    action: StagedAction::Put {
-                        content: b"warm".to_vec(),
-                        kind: EntryKind::Blob,
-                    },
-                },
-            ],
-            "file to folder",
-        );
-        let (ticket, _) = pulls.ticket(&world.stranger, "file to folder").await;
-        let uri = pulls
-            .opened(&world.stranger, pulls.record(&ticket, base, feature))
-            .await;
-        pulls.merged(&rkey_of(&uri)).await;
-        let tip = pulls.tip();
-        assert!(pulls.has(tip, "reef/kelp.txt"));
-        assert!(pulls.has(tip, "sand.txt"));
-    }
-
-    #[tokio::test]
-    async fn the_replay_merges_a_folder_the_pull_turned_into_a_file() {
-        let (world, repo) = ticket_world().await;
-        let pulls = Pulls::on(&world, &repo);
-        let base = pulls.commit_with(
-            &[],
-            &[("reef/kelp.txt", "forest"), ("rock.txt", "grey")],
-            "base",
-        );
-        let side = pulls.commit_with(&[base], &[("sand.txt", "tide")], "side");
-        pulls.set_main(side);
-        let feature = pulls.commit(
-            &[base],
-            &[
-                StagedChange {
-                    path: knot_types::RepoPath::new("reef/kelp.txt").unwrap(),
-                    action: StagedAction::Remove,
-                },
-                StagedChange {
-                    path: knot_types::RepoPath::new("reef").unwrap(),
-                    action: StagedAction::Put {
-                        content: b"warm".to_vec(),
-                        kind: EntryKind::Blob,
-                    },
-                },
-            ],
-            "folder to file",
-        );
-        let (ticket, _) = pulls.ticket(&world.stranger, "folder to file").await;
-        let uri = pulls
-            .opened(&world.stranger, pulls.record(&ticket, base, feature))
-            .await;
-        pulls.merged(&rkey_of(&uri)).await;
-        let tip = pulls.tip();
-        assert!(!pulls.has(tip, "reef/kelp.txt"));
-        assert!(pulls.has(tip, "reef"));
-        assert!(pulls.has(tip, "sand.txt"));
-    }
-
-    #[tokio::test]
-    async fn the_replay_conflicts_on_a_file_the_target_deleted_and_the_pull_changed() {
-        let (world, repo) = ticket_world().await;
-        let pulls = Pulls::on(&world, &repo);
-        let base = pulls.commit_with(&[], &[("reef/old.txt", "forest")], "base");
-        let side = pulls.commit(
-            &[base],
-            &[StagedChange {
-                path: knot_types::RepoPath::new("reef/old.txt").unwrap(),
-                action: StagedAction::Remove,
-            }],
-            "delete it",
-        );
-        pulls.set_main(side);
-        let feature = pulls.commit_with(&[base], &[("reef/old.txt", "warm")], "feature");
-        let (ticket, _) = pulls.ticket(&world.stranger, "delete vs modify").await;
-        let uri = pulls
-            .opened(&world.stranger, pulls.record(&ticket, base, feature))
-            .await;
-        let refused = pulls.refused_merge(&rkey_of(&uri)).await;
-        message_contains(&refused, &["Merge failed due to conflicts", "reef/old.txt"]);
-    }
-
-    #[tokio::test]
-    async fn boot_mends_a_rolled_back_move_and_leaves_an_advanced_branch_alone() {
-        let (world, repo, base, head, _ticket, uri, _) = kelp_patch().await;
-        let pulls = Pulls::on(&world, &repo);
-        pulls.merged(&rkey_of(&uri)).await;
-        assert_eq!(pulls.tip(), head);
-
-        pulls.move_main(head, base);
-        let finished = crate::social::seal_pending_merges(&world.state).await;
-        assert_eq!(
-            finished, 1,
-            "the boot pass finishes the branch move the completed ticket recorded"
-        );
-        assert_eq!(pulls.tip(), head);
-
-        let onward = pulls.commit_with(&[head], &[("kelp.txt", "atoll")], "onward");
-        pulls.move_main(head, onward);
-        let mended = crate::social::seal_pending_merges(&world.state).await;
-        assert_eq!(
-            mended, 0,
-            "a branch the merge already moved past isn't mended"
-        );
-        assert_eq!(pulls.tip(), onward);
-    }
-
-    #[tokio::test]
-    async fn the_pulls_author_cant_merge_it() {
-        let (world, repo, _, _, _ticket, uri, _) = kelp_patch().await;
-        let pulls = Pulls::on(&world, &repo);
-        let rkey = rkey_of(&uri);
-        for outsider in [&world.stranger, &world.passerby] {
-            let refused = failed(pulls.merge(outsider, &rkey).await, StatusCode::FORBIDDEN);
-            message_contains(&refused, &["merging belongs to"]);
-        }
-    }
-
-    #[tokio::test]
-    async fn the_replay_stages_a_renamed_file_at_its_new_path() {
-        let (world, repo) = ticket_world().await;
-        let pulls = Pulls::on(&world, &repo);
-        let base = pulls.commit_with(&[], &[("kelp.txt", "forest"), ("rock.txt", "grey")], "base");
-        let side = pulls.commit_with(&[base], &[("rock.txt", "warm")], "side");
-        pulls.set_main(side);
-        let moved = pulls.commit(
-            &[base],
-            &[
-                StagedChange {
-                    path: knot_types::RepoPath::new("kelp.txt").unwrap(),
-                    action: StagedAction::Remove,
-                },
-                StagedChange {
-                    path: knot_types::RepoPath::new("reef.txt").unwrap(),
-                    action: StagedAction::Put {
-                        content: b"atoll".to_vec(),
-                        kind: EntryKind::Blob,
-                    },
-                },
-            ],
-            "rename kelp",
-        );
-        let (ticket, _) = pulls.ticket(&world.stranger, "kelp").await;
-        let uri = pulls
-            .opened(&world.stranger, pulls.record(&ticket, base, moved))
-            .await;
-        pulls.merged(&rkey_of(&uri)).await;
-
-        let git = pulls.git();
-        let tip = pulls.tip();
-        let expected = git
-            .entry_at(moved, &knot_types::RepoPath::new("reef.txt").unwrap())
-            .unwrap()
-            .expect("the renamed file exists at its new path in the patch's own commit");
-        assert_eq!(
-            git.entry_at(tip, &knot_types::RepoPath::new("reef.txt").unwrap())
-                .unwrap()
-                .expect("the renamed file is at its new path after the merge")
-                .oid,
-            expected.oid,
-            "the renamed file keeps its own content"
-        );
-        assert!(
-            !pulls.has(tip, "kelp.txt"),
-            "the renamed-away path doesn't survive the merge"
-        );
-        assert!(
-            pulls.has(tip, "rock.txt"),
-            "the target branch's own change stays"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_merge_commit_replays_after_its_parents() {
-        let (world, repo) = ticket_world().await;
-        let pulls = Pulls::on(&world, &repo);
-        let base = pulls.commit_with(&[], &[("kelp.txt", "forest"), ("rock.txt", "grey")], "base");
-        let left = pulls.commit_with(&[base], &[("a.txt", "left")], "left");
-        let right = pulls.commit_with(&[base], &[("b.txt", "right")], "right");
-        let joined = pulls.commit_with(
-            &[left, right],
-            &[("a.txt", "left"), ("b.txt", "right")],
-            "join the sides",
-        );
-        let side = pulls.commit_with(&[base], &[("rock.txt", "warm")], "side");
-        pulls.set_main(side);
-        let (ticket, _) = pulls.ticket(&world.stranger, "join").await;
-        let uri = pulls
-            .opened(&world.stranger, pulls.record(&ticket, base, joined))
-            .await;
-        pulls.merged(&rkey_of(&uri)).await;
-        let tip = pulls.tip();
-        assert_ne!(tip, joined, "a replayed merge writes new commits");
-        assert!(pulls.has(tip, "a.txt"));
-        assert!(pulls.has(tip, "b.txt"));
-        assert!(
-            pulls.has(tip, "rock.txt"),
-            "the target branch's own change stays"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_merge_into_a_deleted_branch_identifies_the_branch() {
-        let (world, repo, base, _head, _ticket, uri, _) = kelp_patch().await;
-        let pulls = Pulls::on(&world, &repo);
-        pulls.drop_main(base);
-        let refused = pulls.refused_merge(&rkey_of(&uri)).await;
-        message_contains(
-            &refused,
-            &["target branch refs/heads/main was deleted before the merge began"],
-        );
-    }
-
-    #[tokio::test]
-    async fn a_ticket_targets_a_branch_and_the_merge_moves_it() {
+    async fn a_ticket_targets_a_branch_that_exists() {
         let (world, repo) = ticket_world().await;
         let pulls = Pulls::on(&world, &repo);
         let base = pulls.commit_with(&[], &[("kelp.txt", "forest")], "base");
-        let head = pulls.commit_with(&[base], &[("kelp.txt", "reef")], "head");
         pulls.set_main(base);
-        let reef = RefName::new("refs/heads/reef").unwrap();
         pulls
             .git()
             .update_ref(&RefUpdate::Create {
-                name: reef.clone(),
+                name: RefName::new("refs/heads/reef").unwrap(),
                 new: base,
             })
             .unwrap();
@@ -8046,31 +7419,8 @@ mod pulls {
         let ticket = uri_of(&ok(tickets
             .create(&world.stranger, TicketDraft::fresh(&repo).on("reef").record)
             .await));
-        assert_eq!(
-            ok(record_at(&world, &repo, &ticket, None).await)["value"]["targetBranch"],
-            "reef"
-        );
-
-        let patch_uri = uri_of(&ok(pulls
-            .open(&world.stranger, pulls.record(&ticket, base, head))
-            .await));
-        pulls.merged(&rkey_of(&patch_uri)).await;
-        assert_eq!(
-            pulls.git().find_ref(&reef).unwrap(),
-            Some(head),
-            "the merge moves the ticket's targetBranch"
-        );
-        assert_eq!(
-            pulls.tip(),
-            base,
-            "and the default branch stays where it was"
-        );
-        let completed = ok(record_at(&world, &repo, &ticket, None).await);
-        assert_eq!(completed["value"]["state"], "completed");
-        assert_eq!(
-            completed["value"]["targetBranch"], "reef",
-            "completing the ticket keeps its targetBranch"
-        );
+        let created = ok(record_at(&world, &repo, &ticket, None).await);
+        assert_eq!(created["value"]["targetBranch"], "reef");
 
         for (draft, fragments) in [
             (
@@ -8089,7 +7439,7 @@ mod pulls {
                 .put(
                     &world.stranger,
                     &ticket,
-                    &cid_of(&completed),
+                    &cid_of(&created),
                     TicketDraft::fresh(&repo).on("no-such-branch").record,
                 )
                 .await,

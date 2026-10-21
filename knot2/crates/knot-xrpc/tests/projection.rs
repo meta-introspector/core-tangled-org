@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use common::{
     World, commit_file, create_patch, create_ticket, get_json, http_push, nsid, owner, post_as,
-    post_authed, serve_pushes, sh_git,
+    post_authed, serve_pushes, sh_git, ticket_collection,
 };
 use knot_index::Resolved;
 use knot_record::chain;
@@ -104,7 +104,7 @@ async fn the_full_lifecycle_keeps_the_mst_projection_exact() {
         "the read surface lists the pushed branch"
     );
 
-    let (ticket, _) = create_ticket(&world, &did, "kelp", "a forest").await;
+    let (ticket, ticket_cid) = create_ticket(&world, &did, "kelp", "a forest").await;
     assert_projection(&world, &did).await;
 
     sh_git(work.path(), &["checkout", "-q", "-b", "feature"]);
@@ -121,27 +121,33 @@ async fn the_full_lifecycle_keeps_the_mst_projection_exact() {
     assert!(ok, "feature push failed: {detail}");
     assert_projection(&world, &did).await;
 
-    let (patch, _) = create_patch(&world, &did, &ticket, &main_sha, &feature_sha).await;
+    create_patch(&world, &did, &ticket, &main_sha, &feature_sha).await;
     assert_projection(&world, &did).await;
 
-    let (status, merged) = post_as(
+    let collection = ticket_collection();
+    let (status, completed) = post_as(
         &world,
-        &nsid("org.tangled.review.mergePatch"),
+        &nsid("com.atproto.repo.putRecord"),
         &owner(),
         &ServiceDid::new(did.as_str()).unwrap(),
-        serde_json::json!({ "repo": did, "patch": patch }),
+        serde_json::json!({
+            "repo": did,
+            "collection": &collection,
+            "rkey": ticket,
+            "swapRecord": ticket_cid.to_string(),
+            "record": {
+                "$type": &collection,
+                "repo": did,
+                "title": "kelp",
+                "body": "a forest",
+                "state": "completed",
+                "createdAt": "2026-09-11T00:00:00Z"
+            }
+        }),
     )
     .await;
-    assert_eq!(status, http::StatusCode::OK, "mergePatch failed: {merged}");
-    assert_eq!(merged["tip"], feature_sha.to_hex());
+    assert_eq!(status, http::StatusCode::OK, "completing failed: {completed}");
     assert_projection(&world, &did).await;
-
-    let bare = world.layout.repo_path(&did).unwrap();
-    assert_eq!(
-        sh_git(&bare, &["rev-parse", "refs/heads/main"]),
-        feature_sha.to_hex(),
-        "the merge moved main to the feature tip"
-    );
 
     let (status, deleted) = post_authed(
         &world,

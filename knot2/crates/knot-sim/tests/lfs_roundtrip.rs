@@ -21,7 +21,7 @@ use knot_runtime::{
 };
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
-    AccountDid, ActorId, AdmissionPolicy, AuthorName, Did, Email, KnotHostname, KnotId,
+    AccountDid, ActorId, AdmissionPolicy, Did, KnotHostname, KnotId,
     KnotServiceUrl, Nsid, OwnerDid, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
 };
 use tempfile::TempDir;
@@ -395,10 +395,6 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
             knot_xrpc::GlobalQuota::new(16),
         )),
         proxy_trust: knot_types::ProxyTrust::default(),
-        committer: knot_xrpc::Committer {
-            name: AuthorName::new("Tangled"),
-            email: Email::new("noreply@tangled.sh"),
-        },
         byte_limits: knot_xrpc::ByteLimits {
             pack: knot_xrpc::MaxWireBytes::new(1 << 30),
             ..knot_xrpc::ByteLimits::default()

@@ -7,7 +7,7 @@ use knot_record::chain;
 use knot_record::git_refs;
 use knot_record::manifest::{MANIFEST_COLLECTION, MANIFEST_RKEY};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{AccountDid, ObjectFormat, Oid, PushOptions, RefName, RepoDid, ServiceDid};
+use knot_types::{AccountDid, ObjectFormat, PushOptions, RepoDid, ServiceDid};
 
 use crate::error::XrpcError;
 use crate::run_blocking;
@@ -91,42 +91,6 @@ fn out_of_step(did: &RepoDid, error: &dyn std::fmt::Display) {
         %error,
         "chain fell out of step with refs, next push, or restart, resyncs that mr chain"
     );
-}
-
-pub(crate) async fn seal_ref_move<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    did: RepoDid,
-    refname: RefName,
-    old: Option<Oid>,
-    new: Oid,
-    actor: AccountDid,
-) -> Result<(), XrpcError> {
-    let layout = state.layout.clone();
-    let state = Arc::clone(state);
-    run_blocking(move || -> Result<(), XrpcError> {
-        let repo = layout.open(&did)?;
-        let update = match old {
-            Some(old) => RefUpdate::Update {
-                name: refname,
-                old,
-                new,
-            },
-            None => RefUpdate::Create { name: refname, new },
-        };
-        let applied = std::slice::from_ref(&update);
-        sync_refs(&state, &repo, &did, applied);
-        // a merge skips the push, so tell the spindle here
-        notify_spindle(
-            &state,
-            &repo,
-            &did,
-            applied,
-            &actor,
-            &PushOptions::default(),
-        );
-        Ok(())
-    })
-    .await
 }
 
 pub(crate) async fn sync_after<H: HttpTransport, C: Clock>(
@@ -295,7 +259,7 @@ fn get_repo_spindle(repo: &Repo) -> Result<Option<ServiceDid>, String> {
 
 #[cfg(test)]
 mod tests {
-    use knot_types::PushOption;
+    use knot_types::{Oid, PushOption, RefName};
 
     use super::*;
 

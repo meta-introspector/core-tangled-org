@@ -28,7 +28,6 @@ const DRIVE_TAG: u64 = 0x11c7_0005;
 const TICKET_COLLECTION: &str = "org.tangled.track.ticket";
 const CREATE_RECORD_NSID: &str = "com.atproto.repo.createRecord";
 const DELETE_RECORD_NSID: &str = "com.atproto.repo.deleteRecord";
-const PULL_MERGE_NSID: &str = "org.tangled.review.mergePatch";
 const SUBMIT_PATCH_NSID: &str = "org.tangled.review.submitPatch";
 
 fn nsid(name: &str) -> Nsid {
@@ -433,7 +432,6 @@ fn mutate(
             base,
             head,
             ticket,
-            pull,
         } = progress;
         let (signer, did) = actors
             .owner_repos
@@ -474,14 +472,6 @@ fn mutate(
                         "head": { "oid": head.to_hex() },
                         "sourceRepo": repo
                     }
-                }),
-            ),
-            SocialStage::Merge => (
-                "mergePull",
-                nsid(PULL_MERGE_NSID),
-                json!({
-                    "repo": repo,
-                    "patch": pull.expect("pull rkey")
                 }),
             ),
         };

@@ -6,11 +6,12 @@ use url::Url;
 use knot_git::{Filter, Haves, RefUpdate, Repo, Wants};
 use knot_pack::{FetchError, HaveOids, UpstreamRefs, WantOids};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{ObjectFormat, Oid, OriginUrl, OwnerDid, RefName, RepoDid, RepoName};
+use knot_types::{ObjectFormat, Oid, OriginUrl, OwnerDid, RefName, RepoDid, RepoName, RepoRkey};
 
 use crate::body::SourceUrl;
 use crate::error::XrpcError;
-use crate::reads::{HostedRepo, require_hosted};
+use crate::query::RepoArg;
+use crate::reads::{HostedRepo, repo_not_found, require_hosted, resolve_repo};
 use crate::{XrpcState, run_blocking};
 
 #[derive(Clone)]
@@ -59,13 +60,23 @@ impl LocalPath {
     }
 }
 
+pub(crate) fn resolve_by_name<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    owner: &OwnerDid,
+    name: &RepoName,
+) -> Result<HostedRepo, XrpcError> {
+    let rkey = RepoRkey::new(name.as_str()).map_err(|_| repo_not_found())?;
+    let owner = owner.clone();
+    resolve_repo(state, &RepoArg::OwnerRkey { owner, rkey })
+}
+
 fn resolve_local<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     path: &LocalPath,
 ) -> Result<HostedRepo, XrpcError> {
     match path {
         LocalPath::Did(did) => require_hosted(state, did.clone()),
-        LocalPath::Named { owner, name } => crate::merge::resolve_by_name(state, owner, name),
+        LocalPath::Named { owner, name } => resolve_by_name(state, owner, name),
     }
 }
 

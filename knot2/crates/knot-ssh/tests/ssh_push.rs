@@ -453,10 +453,6 @@ async fn spawn_server_core(
                 knot_xrpc::GlobalQuota::new(16),
             )),
             proxy_trust: knot_types::ProxyTrust::default(),
-            committer: knot_xrpc::Committer {
-                name: knot_types::AuthorName::new("Tangled"),
-                email: knot_types::Email::new("noreply@tangled.sh"),
-            },
             byte_limits: knot_xrpc::ByteLimits::default(),
             budgets: knot_xrpc::Budgets::default(),
             git_http: Arc::new(knot_runtime::FakeHttp::new(

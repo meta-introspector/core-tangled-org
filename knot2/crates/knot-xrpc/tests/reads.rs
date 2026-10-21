@@ -16,7 +16,7 @@ use knot_xrpc::{ArchiveLimit, ResponseLimit};
 use common::{
     World, archive_full, assert_immutable_round_trip, assert_post_rejected, assert_warming,
     commit_file, empty_repo, get, get_error, get_json, get_with_headers, nsid, owner, post_as,
-    post_authed, post_json, ref_list, repo_dids, seeded, seeded_feature_branch, sh_git, sh_git_at,
+    post_authed, ref_list, repo_dids, seeded, sh_git, sh_git_at,
 };
 
 #[tokio::test]
@@ -1393,139 +1393,6 @@ async fn languages_omit_files_with_zero_size() {
     );
     assert!(value.get("totalSize").is_none());
     assert!(value.get("totalFiles").is_none());
-}
-
-#[tokio::test]
-async fn merge_check_reports_clean_and_conflicted_against_a_branch() {
-    let world = World::new();
-    let (did, main_sha, feature_sha) =
-        seeded_feature_branch(&world, &RepoName::new("periwinkle").unwrap());
-    common::enable_chain(&world, &did);
-    let (ticket, _) = common::create_ticket(&world, &did, "kelp", "a forest").await;
-    let (patch, _) = common::create_patch(&world, &did, &ticket, &main_sha, &feature_sha).await;
-
-    let clean = post_json(
-        &world,
-        "/xrpc/org.tangled.git.mergeCheck",
-        serde_json::json!({ "repo": did, "patch": patch, "branch": "main" }),
-    )
-    .await;
-    assert_eq!(clean.0, StatusCode::OK, "mergeCheck failed: {}", clean.1);
-    assert_eq!(clean.1["isConflicted"], false);
-    assert_eq!(clean.1["conflicts"], serde_json::json!([]));
-
-    // a side branch that also edits reef.txt conflicts with the patch's own edit
-    let applied = tempfile::tempdir().unwrap();
-    let bare = world.layout.repo_path(&did).unwrap();
-    sh_git(
-        applied.path(),
-        &["clone", "-q", bare.to_str().unwrap(), "."],
-    );
-    sh_git(
-        applied.path(),
-        &["checkout", "-q", "-b", "side", &main_sha.to_hex()],
-    );
-    commit_file(
-        applied.path(),
-        "reef.txt",
-        b"someone else got here first\n",
-        "side edit",
-        "2026-06-01T12:40:00+02:00",
-    );
-    sh_git(
-        applied.path(),
-        &["push", "-q", bare.to_str().unwrap(), "refs/heads/side"],
-    );
-
-    let conflicted = post_json(
-        &world,
-        "/xrpc/org.tangled.git.mergeCheck",
-        serde_json::json!({ "repo": did, "patch": patch, "branch": "side" }),
-    )
-    .await;
-    assert_eq!(
-        conflicted.0,
-        StatusCode::OK,
-        "mergeCheck reports a conflict, it doesn't error: {}",
-        conflicted.1
-    );
-    assert_eq!(conflicted.1["isConflicted"], true);
-    assert_eq!(conflicted.1["conflicts"][0]["filename"], "reef.txt");
-    assert_eq!(conflicted.1["message"], "patch can't be applied cleanly");
-}
-
-#[tokio::test]
-async fn a_binary_patch_round_trips_through_merge_check_and_merge_patch() {
-    let world = World::new();
-    let (did, main_sha, feature_sha) =
-        seeded_feature_branch(&world, &RepoName::new("periwinkle").unwrap());
-    common::enable_chain(&world, &did);
-    let (ticket, _) = common::create_ticket(&world, &did, "kelp", "a forest").await;
-    let (patch, _) = common::create_patch(&world, &did, &ticket, &main_sha, &feature_sha).await;
-
-    let diff = get_json(
-        &world,
-        &format!("/xrpc/org.tangled.git.getDiff?repo={did}&base={main_sha}&head={feature_sha}"),
-    )
-    .await;
-    let binaries = diff["diffs"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|entry| !entry["hasByteChanges"].is_null())
-        .map(|entry| {
-            [
-                entry["lhsSrc"]["path"].as_str().unwrap(),
-                entry["rhsSrc"]["path"].as_str().unwrap(),
-            ]
-            .into_iter()
-            .find(|path| !path.is_empty())
-            .unwrap()
-            .to_string()
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(
-        binaries,
-        ["anchor.bin", "deep water.bin", "pearl.bin", "shell.bin"],
-        "the diff lists every entry whose payload is binary"
-    );
-
-    let (status, check) = post_json(
-        &world,
-        "/xrpc/org.tangled.git.mergeCheck",
-        serde_json::json!({ "repo": did, "patch": patch, "branch": "main" }),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "mergeCheck failed: {check}");
-    assert_eq!(check["isConflicted"], false);
-
-    let (status, merged) = post_as(
-        &world,
-        &nsid("org.tangled.review.mergePatch"),
-        &owner(),
-        &knot_types::ServiceDid::new(did.as_str()).unwrap(),
-        serde_json::json!({ "repo": did, "patch": patch }),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "mergePatch failed: {merged}");
-    assert_eq!(merged["tip"], feature_sha.to_hex());
-
-    let bare = world.layout.repo_path(&did).unwrap();
-    assert_eq!(
-        sh_git(&bare, &["rev-parse", "refs/heads/main^{tree}"]),
-        sh_git(&bare, &["rev-parse", &format!("{feature_sha}^{{tree}}")]),
-        "landing the patch rebuilds the feature tree byte for byte"
-    );
-    let tree = sh_git(&bare, &["ls-tree", "refs/heads/main"]);
-    assert!(
-        tree.lines()
-            .any(|line| line.starts_with("100755") && line.ends_with("hull.bin")),
-        "the exec bit survived the round trip: {tree}"
-    );
-    assert!(
-        !tree.contains("anchor.bin") && tree.contains("deep water.bin"),
-        "the patch's delete and add both reached the tree: {tree}"
-    );
 }
 
 #[tokio::test]

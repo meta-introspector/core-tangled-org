@@ -203,13 +203,6 @@ impl HomepageConfig {
 
 #[derive(Debug, Config)]
 pub struct GitConfig {
-    /// Committer identity stamped on merge commits the knot creates.
-    #[config(env = "KNOT_GIT_USER_NAME", default = "Tangled")]
-    pub user_name: String,
-
-    #[config(env = "KNOT_GIT_USER_EMAIL", default = "noreply@tangled.sh")]
-    pub user_email: String,
-
     #[config(env = "KNOT_GIT_OBJECT_FORMAT", default = "sha256")]
     pub object_format: String,
 }
@@ -275,8 +268,8 @@ pub struct XrpcConfig {
     #[config(env = "KNOT_XRPC_LANGUAGES_BUDGET_MS", default = 1_000)]
     pub languages_budget_ms: u64,
 
-    /// Body limit for the merge and mergeCheck procedures, whose patch payloads
-    /// routinely exceed the general XRPC body limit.
+    /// Body limit for the seedRepo procedure, whose record batches routinely
+    /// exceed the general XRPC body limit.
     #[config(env = "KNOT_XRPC_MAX_PATCH_BYTES", default = 16_777_216)]
     pub max_patch_bytes: u64,
 
@@ -731,14 +724,6 @@ impl KnotConfig {
             check(
                 self.xrpc.fork_fetch_timeout_ms > 0,
                 "xrpc.fork_fetch_timeout_ms must be greater than zero",
-            ),
-            check(
-                !self.git.user_name.trim().is_empty(),
-                "git.user_name mustn't be empty",
-            ),
-            check(
-                !self.git.user_email.trim().is_empty(),
-                "git.user_email mustn't be empty",
             ),
             check(
                 self.object_format().is_some(),
@@ -1306,8 +1291,6 @@ mod tests {
                 write_refill_ms: 500,
             },
             git: GitConfig {
-                user_name: "Tangled".to_string(),
-                user_email: "noreply@tangled.sh".to_string(),
                 object_format: "sha1".to_string(),
             },
             secrets: SecretsConfig {

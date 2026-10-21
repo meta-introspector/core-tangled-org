@@ -28,7 +28,7 @@ use knot_config::HomepageSource;
 use knot_index::Index;
 use knot_runtime::{Clock, HttpTransport, OsEntropy, ReqwestHttp, SystemClock};
 use knot_secrets::{MasterKey, SealedStore};
-use knot_types::{ActorId, AuthorName, BranchName, CiLogsAddr, Email, ObjectCount};
+use knot_types::{ActorId, BranchName, CiLogsAddr, ObjectCount};
 use knot_xrpc::XrpcState;
 use tower_http::services::ServeFile;
 
@@ -490,10 +490,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             Duration::from_millis(config.xrpc.languages_budget_ms),
         )),
     };
-    let committer = knot_xrpc::Committer {
-        name: AuthorName::new(config.git.user_name.clone()),
-        email: Email::new(config.git.user_email.clone()),
-    };
     let reservations = Arc::new(knot_xrpc::Reservations::new(
         knot_xrpc::ReservationTtl::new(config.xrpc.reservation_ttl_secs as i64),
         knot_xrpc::PerActorQuota::new(config.xrpc.per_actor_reservations as usize),
@@ -642,7 +638,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         cob_locks: Arc::new(knot_xrpc::CobLocks::default()),
         reservations,
         proxy_trust,
-        committer,
         byte_limits,
         budgets,
         git_http,
@@ -698,18 +693,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     {
         let state = Arc::clone(&xrpc_state);
         tokio::task::spawn_blocking(move || knot_xrpc::materialize::enable_surfaces(&state));
-    }
-    {
-        let state = Arc::clone(&xrpc_state);
-        tokio::spawn(async move {
-            let finished = knot_xrpc::seal_pending_merges(&state).await;
-            if finished > 0 {
-                tracing::info!(
-                    finished,
-                    "Boot finished the pull merges that the last run left half-done"
-                );
-            }
-        });
     }
     let seq_state = Arc::clone(&xrpc_state);
     let seq_meta_path = seq_state.meta_path.clone();
