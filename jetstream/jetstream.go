@@ -17,6 +17,8 @@ import (
 const (
 	gapRewind      = time.Second
 	reconnectDelay = time.Second
+	// shutdown saves the cursor after this even if events are still held
+	heldGrace = 30 * time.Second
 )
 
 type DB interface {
@@ -41,6 +43,7 @@ type JetstreamClient struct {
 
 	lastSeenUs atomic.Int64
 	marks      watermark
+	holding atomic.Int64
 
 	// the first event of each connection clears it, so the gap check runs once
 	anchorUs atomic.Int64
@@ -185,11 +188,18 @@ func (j *JetstreamClient) StartJetstream(ctx context.Context, processFunc func(c
 
 		j.connectAndRead(ctx)
 		<-ticked
-		// reader is stopped, so nothing moves the cursor after this save
+		j.waitForHeld()
+		// save last, nothing may move the cursor once it runs
 		j.saveLastSeen(ctx)
 	}()
 
 	return nil
+}
+
+func (j *JetstreamClient) waitForHeld() {
+	for deadline := time.Now().Add(heldGrace); j.holding.Load() > 0 && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // one past the last finished event, not the event itself

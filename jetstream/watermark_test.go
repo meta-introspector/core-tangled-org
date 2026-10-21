@@ -2,9 +2,11 @@ package jetstream
 
 import (
 	"context"
+	"errors"
 	"math/rand/v2"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/bluesky-social/jetstream/pkg/models"
 )
@@ -86,5 +88,35 @@ func TestTicketsFinishingAtOnceStillLandOnTheNewestEvent(t *testing.T) {
 	}
 	if len(j.marks.pending) != 0 {
 		t.Fatalf("%d events still pending", len(j.marks.pending))
+	}
+}
+
+func TestShutdownWaitsForHeldEventsBeforeTheLastSave(t *testing.T) {
+	db := &fakeCursorDB{savedErr: errors.New("no row")}
+	j, cancel := startClient(t, refusedEndpoint, db, false)
+	ticket := j.ticket(7)
+	ticket.holding.Store(true)
+	j.holding.Add(1)
+
+	cancel()
+	select {
+	case <-j.Done():
+		t.Fatal("the client finished while a processor still held an event")
+	case <-time.After(200 * time.Millisecond):
+	}
+
+	ticket.Drop()
+	requireStopsWithSavedCursor(t, j, db, "the client never finished after the held event was dropped")
+}
+
+// replays come out of time order, and the cursor tracks the max, not the last one
+func TestTheCursorLandsOnTheNewestEventReleasedTogether(t *testing.T) {
+	j := &JetstreamClient{}
+	a, b, replayed := j.ticket(100), j.ticket(200), j.ticket(100)
+	b.Done()
+	replayed.Done()
+	a.Done()
+	if got := j.lastSeenUs.Load(); got != 201 {
+		t.Fatalf("cursor = %d, want 201 once the event at 200 is done too", got)
 	}
 }

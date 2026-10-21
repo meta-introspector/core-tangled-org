@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/bluesky-social/jetstream/pkg/models"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/jetstream"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/observability"
@@ -22,53 +24,68 @@ import (
 type Ingester func(ctx context.Context, e *models.Event) error
 
 func (s *Spindle) ingest() Ingester {
+	var shards *ingestShards
+	var start sync.Once
 	return func(ctx context.Context, e *models.Event) error {
-		if e.Kind == models.EventKindAccount {
-			return s.ingestAccount(ctx, e)
-		}
-		if e.Kind != models.EventKindCommit {
+		if e.Kind != models.EventKindAccount && e.Kind != models.EventKindCommit {
 			return nil
 		}
-
-		ctx, span := observability.Tracer().Start(ctx, "jetstream.ingest")
-		defer span.End()
-
-		if span.IsRecording() {
-			var attrs []attribute.KeyValue
-			if e.Did != "" {
-				attrs = append(attrs, attribute.String(observability.UserDIDKey, e.Did))
-			}
-			if e.Commit != nil {
-				if e.Commit.Collection != "" {
-					attrs = append(attrs, attribute.String(observability.CollectionKey, e.Commit.Collection))
-				}
-				if e.Commit.RKey != "" {
-					attrs = append(attrs, attribute.String(observability.RKeyKey, e.Commit.RKey))
-				}
-			}
-			span.SetAttributes(attrs...)
+		ticket := jetstream.Hold(ctx)
+		// callers outside the jetstream client have no ticket and want the event applied before this returns
+		if ticket == nil {
+			return s.ingestEvent(ctx, e)
 		}
-		var err error
-		if evt, ok := jetstreamToTapEvent(e); ok {
-			err = s.processEvent(ctx, evt)
-		}
+		start.Do(func() { shards = newIngestShards(ctx, s.ingestEvent) })
+		return shards.dispatch(ctx, e, ticket)
+	}
+}
 
-		// leave a cancelled event unconsumed, or the cursor moves past it
-		if err != nil && ctx.Err() != nil {
-			span.SetStatus(codes.Error, "cancelled while processing a jetstream event")
-			return err
-		}
-		if err != nil {
-			s.l.WarnContext(ctx, "failed to process message, skipping", "nsid", e.Commit.Collection, "did", e.Did, "rkey", e.Commit.RKey, "err", err)
-			s.metrics.RecordEventIngestion("jetstream", "error")
-			span.SetStatus(codes.Error, "failed to process jetstream event")
-		} else {
-			s.metrics.RecordEventIngestion("jetstream", "success")
-			span.SetStatus(codes.Ok, "success")
-		}
-
+func (s *Spindle) ingestEvent(ctx context.Context, e *models.Event) error {
+	if e.Kind == models.EventKindAccount {
+		return s.ingestAccount(ctx, e)
+	}
+	if e.Kind != models.EventKindCommit {
 		return nil
 	}
+
+	ctx, span := observability.Tracer().Start(ctx, "jetstream.ingest")
+	defer span.End()
+
+	if span.IsRecording() {
+		var attrs []attribute.KeyValue
+		if e.Did != "" {
+			attrs = append(attrs, attribute.String(observability.UserDIDKey, e.Did))
+		}
+		if e.Commit != nil {
+			if e.Commit.Collection != "" {
+				attrs = append(attrs, attribute.String(observability.CollectionKey, e.Commit.Collection))
+			}
+			if e.Commit.RKey != "" {
+				attrs = append(attrs, attribute.String(observability.RKeyKey, e.Commit.RKey))
+			}
+		}
+		span.SetAttributes(attrs...)
+	}
+	var err error
+	if evt, ok := jetstreamToTapEvent(e); ok {
+		err = s.processEvent(ctx, evt)
+	}
+
+	// leave a cancelled event unconsumed, or the cursor moves past it
+	if err != nil && ctx.Err() != nil {
+		span.SetStatus(codes.Error, "cancelled while processing a jetstream event")
+		return err
+	}
+	if err != nil {
+		s.l.WarnContext(ctx, "failed to process message, skipping", "nsid", e.Commit.Collection, "did", e.Did, "rkey", e.Commit.RKey, "err", err)
+		s.metrics.RecordEventIngestion("jetstream", "error")
+		span.SetStatus(codes.Error, "failed to process jetstream event")
+	} else {
+		s.metrics.RecordEventIngestion("jetstream", "success")
+		span.SetStatus(codes.Ok, "success")
+	}
+
+	return nil
 }
 
 // the firehose sees every repo, so each handler drops what spindle doesn't track
