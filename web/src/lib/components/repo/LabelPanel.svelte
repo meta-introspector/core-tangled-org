@@ -148,6 +148,7 @@
 			{#if face}
 				<button
 					{...props}
+					data-testid="editLabels"
 					type="button"
 					class="group/labels flex max-w-full min-w-0 cursor-pointer rounded-md text-left text-foreground-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus"
 					aria-label={`Edit labels: ${labels.map((label) => label.name).join(", ")}`}
@@ -155,10 +156,17 @@
 					{@render face()}
 				</button>
 			{:else if labels.length === 0}
-				<Button {...props} variant="ghost" size="small" icon={TagPlus}>Add label</Button>
+				<Button
+					{...props}
+					data-testid="editLabels"
+					variant="ghost"
+					size="small"
+					icon={TagPlus}>Add label</Button
+				>
 			{:else}
 				<Button
 					{...props}
+					data-testid="editLabels"
 					variant="ghost"
 					size="small"
 					icon={TagPlus}
