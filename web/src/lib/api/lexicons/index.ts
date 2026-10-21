@@ -182,7 +182,10 @@ export * as OrgTangledTempRepoGetSiteConfig from "./types/org/tangled/temp/repo/
 export * as OrgTangledTempRepoUpdateSiteConfig from "./types/org/tangled/temp/repo/updateSiteConfig.js";
 export * as OrgTangledTempReviewListPatches from "./types/org/tangled/temp/review/listPatches.js";
 export * as OrgTangledTempSearchSearchCode from "./types/org/tangled/temp/search/searchCode.js";
+export * as OrgTangledTempServerAckHandover from "./types/org/tangled/temp/server/ackHandover.js";
+export * as OrgTangledTempServerCancelHandover from "./types/org/tangled/temp/server/cancelHandover.js";
 export * as OrgTangledTempServerCreateInviteCode from "./types/org/tangled/temp/server/createInviteCode.js";
+export * as OrgTangledTempServerHandoverRepo from "./types/org/tangled/temp/server/handoverRepo.js";
 export * as OrgTangledTempServerRedeemInviteCode from "./types/org/tangled/temp/server/redeemInviteCode.js";
 export * as OrgTangledTempServerSeedRepo from "./types/org/tangled/temp/server/seedRepo.js";
 export * as OrgTangledTempSiteClaimDomain from "./types/org/tangled/temp/site/claimDomain.js";
@@ -196,6 +199,7 @@ export * as OrgTangledTempSpindleModerationUnban from "./types/org/tangled/temp/
 export * as OrgTangledTempSpindleQuotaDefs from "./types/org/tangled/temp/spindle/quota/defs.js";
 export * as OrgTangledTempSpindleQuotaGet from "./types/org/tangled/temp/spindle/quota/get.js";
 export * as OrgTangledTempSpindleQuotaList from "./types/org/tangled/temp/spindle/quota/list.js";
+export * as OrgTangledTempSpindleQuotaReleaseNars from "./types/org/tangled/temp/spindle/quota/releaseNars.js";
 export * as OrgTangledTempSpindleQuotaSet from "./types/org/tangled/temp/spindle/quota/set.js";
 export * as OrgTangledTempSpindleQuotaUnset from "./types/org/tangled/temp/spindle/quota/unset.js";
 export * as OrgTangledTempSpindleQuotaUsage from "./types/org/tangled/temp/spindle/quota/usage.js";

@@ -21,16 +21,16 @@ type TempGitGetMergeBase_Output struct {
 
 // TempGitGetMergeBase calls the XRPC method "org.tangled.temp.git.getMergeBase".
 //
-// base: Ref used to find the common base.
-// head: Ref to list history for.
-// repo: DID of the repository
-func TempGitGetMergeBase(ctx context.Context, c util.LexClient, base string, head string, repo string) (*TempGitGetMergeBase_Output, error) {
+// base: Commit used to find the common base.
+// head: Commit to list history for.
+// repos: DIDs of the repositories to read objects from
+func TempGitGetMergeBase(ctx context.Context, c util.LexClient, base string, head string, repos []string) (*TempGitGetMergeBase_Output, error) {
 	var out TempGitGetMergeBase_Output
 
 	params := map[string]interface{}{}
 	params["base"] = base
 	params["head"] = head
-	params["repo"] = repo
+	params["repos"] = repos
 	if err := c.LexDo(ctx, util.Query, "", "org.tangled.temp.git.getMergeBase", params, nil, &out); err != nil {
 		return nil, err
 	}

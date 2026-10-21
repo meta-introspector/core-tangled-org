@@ -23,6 +23,8 @@ type TempServerSeedRepo_Input struct {
 	OwnerDid string `json:"ownerDid" cborgen:"ownerDid"`
 	// records: Records to write. Max 200 per req.
 	Records []*TempServerSeedRepo_SeedRecord `json:"records" cborgen:"records"`
+	// repoDid: Existing repo DID which our COB records belong to. The foster knot will serve this DID as a shadow, and will give the record (authority) back to the principal knot once that given knot that *actually* owns the repo DID upgrades!
+	RepoDid string `json:"repoDid" cborgen:"repoDid"`
 	// source: https URL of git repo to import content from.
 	Source *string `json:"source,omitempty" cborgen:"source,omitempty"`
 }

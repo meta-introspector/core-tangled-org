@@ -17,11 +17,15 @@ const (
 // SearchQuery_Hit is a "hit" in the org.tangled.search.query schema.
 type SearchQuery_Hit struct {
 	Cid *string `json:"cid,omitempty" cborgen:"cid,omitempty"`
+	// commentCount: Present for tickets.
+	CommentCount *int64 `json:"commentCount,omitempty" cborgen:"commentCount,omitempty"`
 	// nsid: Collection of the matched record.
 	Nsid string `json:"nsid" cborgen:"nsid"`
 	// score: Relevance score of the hit, a floating-point number where higher ranks first.
 	Score *util.LexiconTypeDecoder `json:"score" cborgen:"score"`
-	Uri   string                   `json:"uri" cborgen:"uri"`
+	// state: Present for tickets.
+	State *string `json:"state,omitempty" cborgen:"state,omitempty"`
+	Uri   string  `json:"uri" cborgen:"uri"`
 	// value: Embedded matched record.
 	Value *util.LexiconTypeDecoder `json:"value" cborgen:"value"`
 }
@@ -30,19 +34,33 @@ type SearchQuery_Hit struct {
 type SearchQuery_Output struct {
 	Cursor *string            `json:"cursor,omitempty" cborgen:"cursor,omitempty"`
 	Hits   []*SearchQuery_Hit `json:"hits" cborgen:"hits"`
+	// stateCounts: Matches per ticket state, without the state filters.
+	StateCounts *SearchQuery_StateCounts `json:"stateCounts,omitempty" cborgen:"stateCounts,omitempty"`
+	// total: Number of matches across all pages.
+	Total *int64 `json:"total,omitempty" cborgen:"total,omitempty"`
+}
+
+// SearchQuery_StateCounts is a "stateCounts" in the org.tangled.search.query schema.
+type SearchQuery_StateCounts struct {
+	Closed    int64 `json:"closed" cborgen:"closed"`
+	Completed int64 `json:"completed" cborgen:"completed"`
+	Open      int64 `json:"open" cborgen:"open"`
 }
 
 // SearchQuery calls the XRPC method "org.tangled.search.query".
 //
 // author: Restrict to records authored by this DID.
 // cursor: Pagination cursor
+// kind: Restrict tickets to issues or pull requests.
+// label: Restrict tickets to those with all of these label names. Requires repo.
 // nsid: Restrict to records of this collection.
-// offset: Absolute offset for random-access pagination. Mutually exclusive with cursor; offsets drift under concurrent writes, so follow up with the returned cursor.
-// q: Full-text search query.
+// offset: Absolute offset for numbered pages. Mutually exclusive with cursor.
+// q: Search query: free text plus key:value qualifiers. See the docs for more information.
 // repo: Restrict to records under this repo DID.
 // since: Restrict to records created at or after this time.
+// sort: Result order.
 // until: Restrict to records created at or before this time.
-func SearchQuery(ctx context.Context, c util.LexClient, author string, cursor string, limit int64, nsid string, offset int64, q string, repo string, since string, until string) (*SearchQuery_Output, error) {
+func SearchQuery(ctx context.Context, c util.LexClient, author string, cursor string, kind string, label []string, limit int64, nsid string, offset int64, q string, repo string, since string, sort string, until string) (*SearchQuery_Output, error) {
 	var out SearchQuery_Output
 
 	params := map[string]interface{}{}
@@ -51,6 +69,12 @@ func SearchQuery(ctx context.Context, c util.LexClient, author string, cursor st
 	}
 	if cursor != "" {
 		params["cursor"] = cursor
+	}
+	if kind != "" {
+		params["kind"] = kind
+	}
+	if len(label) != 0 {
+		params["label"] = label
 	}
 	if limit != 0 {
 		params["limit"] = limit
@@ -61,12 +85,17 @@ func SearchQuery(ctx context.Context, c util.LexClient, author string, cursor st
 	if offset != 0 {
 		params["offset"] = offset
 	}
-	params["q"] = q
+	if q != "" {
+		params["q"] = q
+	}
 	if repo != "" {
 		params["repo"] = repo
 	}
 	if since != "" {
 		params["since"] = since
+	}
+	if sort != "" {
+		params["sort"] = sort
 	}
 	if until != "" {
 		params["until"] = until

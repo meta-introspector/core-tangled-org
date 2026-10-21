@@ -23,12 +23,13 @@ const _mainSchema = /*#__PURE__*/ v.procedure(
         ownerDid: /*#__PURE__*/ v.didString(),
         /**
          * Records to write. Max 200 per req.
+         * @minLength 1
          * @maxLength 200
          */
         get records() {
           return /*#__PURE__*/ v.constrain(
             /*#__PURE__*/ v.array(seedRecordSchema),
-            [/*#__PURE__*/ v.arrayLength(0, 200)],
+            [/*#__PURE__*/ v.arrayLength(1, 200)],
           );
         },
         /**
