@@ -232,7 +232,6 @@ const KNOT_HOST: &str = "knot.nel.pet";
 const OWNER: &str = "did:web:olaren.dev";
 const FIXTURE_COLLECTION: &str = "org.tangled.test.record";
 const TICKET_COLLECTION: &str = "org.tangled.track.ticket";
-const PATCH_COLLECTION: &str = "org.tangled.review.patch";
 
 pub fn knot_host() -> KnotHostname {
     KnotHostname::new(KNOT_HOST).unwrap()
@@ -260,10 +259,6 @@ pub fn fixture_collection() -> RecordCollection {
 
 pub fn ticket_collection() -> RecordCollection {
     RecordCollection::new(TICKET_COLLECTION).unwrap()
-}
-
-pub fn patch_collection() -> RecordCollection {
-    RecordCollection::new(PATCH_COLLECTION).unwrap()
 }
 
 pub fn member_collection() -> RecordCollection {
@@ -380,21 +375,18 @@ pub async fn create_patch(
     base: &Oid,
     head: &Oid,
 ) -> (RecordRkey, RecordCid) {
-    let collection = patch_collection();
     let (status, written) = post_as(
         world,
-        &nsid("com.atproto.repo.createRecord"),
+        &nsid("org.tangled.review.submitPatch"),
         &owner(),
         &ServiceDid::new(repo.as_str()).unwrap(),
         serde_json::json!({
             "repo": repo,
-            "collection": &collection,
-            "record": {
-                "$type": &collection,
+            "patch": {
                 "ticket": ticket,
                 "base": { "oid": base.to_hex() },
                 "head": { "oid": head.to_hex() },
-                "createdAt": "2026-09-11T00:00:00Z"
+                "sourceRepo": repo
             }
         }),
     )

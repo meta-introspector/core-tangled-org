@@ -4398,18 +4398,15 @@ mod merge_endpoints {
 
     async fn patch_record(world: &World, repo: &RepoDid, base: Oid, head: Oid) -> RecordRkey {
         let (ticket, _) = Ticket::on(world, repo).opened(&world.member, "kelp").await;
-        let written = ok(create_as(
+        let written = ok(submit_patch_as(
             world,
             &world.member,
             repo,
-            &RecordCollection::new("org.tangled.review.patch").unwrap(),
-            None,
             json!({
-                "$type": "org.tangled.review.patch",
                 "ticket": rkey_of(&ticket),
                 "base": { "oid": base.to_hex() },
                 "head": { "oid": head.to_hex() },
-                "createdAt": "2026-09-11T00:00:00Z"
+                "sourceRepo": repo
             }),
         )
         .await);
@@ -4428,71 +4425,23 @@ mod merge_endpoints {
             .await;
         let patch = |branch: &str| {
             json!({
-                "$type": "org.tangled.review.patch",
                 "ticket": rkey_of(&ticket),
                 "base": { "oid": base.to_hex() },
                 "head": { "oid": head.to_hex() },
-                "source": { "repo": repo, "branch": branch },
-                "createdAt": "2026-09-11T00:00:00Z"
+                "sourceRepo": repo,
+                "sourceBranch": branch
             })
         };
-        let collection = RecordCollection::new("org.tangled.review.patch").unwrap();
 
-        let written = ok(create_as(
-            &world,
-            &world.member,
-            &repo,
-            &collection,
-            None,
-            patch("feat/kelp"),
-        )
-        .await);
+        let written = ok(submit_patch_as(&world, &world.member, &repo, patch("feat/kelp")).await);
         let record = ok(record_at(&world, &repo, &uri_of(&written), None).await);
         assert_eq!(record["value"]["source"]["repo"], repo.as_str());
         assert_eq!(record["value"]["source"]["branch"], "feat/kelp");
 
         failed(
-            create_as(
-                &world,
-                &world.member,
-                &repo,
-                &collection,
-                None,
-                patch("a..b"),
-            )
-            .await,
+            submit_patch_as(&world, &world.member, &repo, patch("a..b")).await,
             StatusCode::BAD_REQUEST,
         );
-    }
-
-    #[tokio::test]
-    async fn submit_patch_opens_a_same_repo_patch() {
-        let world = World::new();
-        world.grandfather(MEMBER_HOST);
-        let repo = create_repo_helper(&world, "scallop").await;
-        let base = seed_main(&world, &repo, &[("reef.txt", "old line\n")]);
-        let head = advance(&world, &repo, base, "reef.txt", "new line\n");
-        let (ticket, _) = Ticket::on(&world, &repo)
-            .opened(&world.member, "kelp")
-            .await;
-
-        let written = ok(submit_patch_as(
-            &world,
-            &world.member,
-            &repo,
-            json!({
-                "ticket": rkey_of(&ticket),
-                "base": { "oid": base.to_hex() },
-                "head": { "oid": head.to_hex() },
-                "sourceRepo": repo,
-                "sourceBranch": "feat/kelp"
-            }),
-        )
-        .await);
-        let record = ok(record_at(&world, &repo, &uri_of(&written), None).await);
-        assert_eq!(record["value"]["head"]["oid"], head.to_hex());
-        assert_eq!(record["value"]["source"]["repo"], repo.as_str());
-        assert_eq!(record["value"]["source"]["branch"], "feat/kelp");
     }
 
     #[tokio::test]
@@ -7450,11 +7399,10 @@ mod pulls {
 
         fn record(&self, ticket: &AtUri<String>, base: Oid, head: Oid) -> serde_json::Value {
             json!({
-                "$type": PULL,
                 "ticket": rkey_of(ticket),
                 "base": { "oid": base.to_hex() },
                 "head": { "oid": head.to_hex() },
-                "createdAt": "2026-09-11T00:00:00Z"
+                "sourceRepo": self.repo
             })
         }
 
@@ -7463,15 +7411,7 @@ mod pulls {
             actor: &Actor,
             record: serde_json::Value,
         ) -> (StatusCode, serde_json::Value) {
-            create_as(
-                self.world,
-                actor,
-                self.repo,
-                &RecordCollection::new(PULL).unwrap(),
-                None,
-                record,
-            )
-            .await
+            submit_patch_as(self.world, actor, self.repo, record).await
         }
 
         async fn opened(&self, actor: &Actor, record: serde_json::Value) -> AtUri<String> {
@@ -7626,6 +7566,26 @@ mod pulls {
             StatusCode::BAD_REQUEST,
         );
         message_contains(&refused, &["a patch is immutable"]);
+
+        let refused = failed(
+            create_as(
+                &world,
+                &world.stranger,
+                &repo,
+                &RecordCollection::new(PULL).unwrap(),
+                None,
+                json!({
+                    "$type": PULL,
+                    "ticket": rkey_of(&ticket),
+                    "base": { "oid": base.to_hex() },
+                    "head": { "oid": again.to_hex() },
+                    "createdAt": "2026-09-11T00:00:00Z"
+                }),
+            )
+            .await,
+            StatusCode::BAD_REQUEST,
+        );
+        message_contains(&refused, &["isn't a collection this knot takes"]);
 
         let resubmitted = ok(pulls
             .open(&world.stranger, pulls.record(&ticket, base, again))

@@ -26,10 +26,10 @@ pub(crate) const STRANGER_POOL: StrangerPool = StrangerPool(32);
 const ADMIN_SIGNER_TAG: u64 = 0x0ad0_0001;
 const DRIVE_TAG: u64 = 0x11c7_0005;
 const TICKET_COLLECTION: &str = "org.tangled.track.ticket";
-const PATCH_COLLECTION: &str = "org.tangled.review.patch";
 const CREATE_RECORD_NSID: &str = "com.atproto.repo.createRecord";
 const DELETE_RECORD_NSID: &str = "com.atproto.repo.deleteRecord";
 const PULL_MERGE_NSID: &str = "org.tangled.review.mergePatch";
+const SUBMIT_PATCH_NSID: &str = "org.tangled.review.submitPatch";
 
 fn nsid(name: &str) -> Nsid {
     Nsid::new_owned(name).expect("the xrpc method is an NSID")
@@ -37,10 +37,6 @@ fn nsid(name: &str) -> Nsid {
 
 fn ticket_collection() -> RecordCollection {
     RecordCollection::new(TICKET_COLLECTION).unwrap()
-}
-
-fn patch_collection() -> RecordCollection {
-    RecordCollection::new(PATCH_COLLECTION).unwrap()
 }
 
 #[derive(Clone, Copy)]
@@ -469,16 +465,14 @@ fn mutate(
             ),
             SocialStage::Patch => (
                 "createPatch",
-                nsid(CREATE_RECORD_NSID),
+                nsid(SUBMIT_PATCH_NSID),
                 json!({
                     "repo": repo,
-                    "collection": &patch_collection(),
-                    "record": {
-                        "$type": &patch_collection(),
+                    "patch": {
                         "ticket": ticket.expect("ticket rkey"),
                         "base": { "oid": base.to_hex() },
                         "head": { "oid": head.to_hex() },
-                        "createdAt": "2026-09-11T00:00:00Z"
+                        "sourceRepo": repo
                     }
                 }),
             ),

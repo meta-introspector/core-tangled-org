@@ -505,39 +505,10 @@ fn deserialize_tid<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<
     })
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PatchDraft {
-    #[serde(rename = "$type", default)]
-    kind: Option<TypeName>,
-    #[serde(deserialize_with = "deserialize_tid")]
-    ticket: Tid,
-    base: OidDraft,
-    head: OidDraft,
-    #[serde(default)]
-    source: Option<PatchSource>,
-    #[serde(rename = "createdAt")]
-    _created_at: serde::de::IgnoredAny,
-}
-
 struct ParsedPatch {
     ticket: Tid,
     range: CommitRange,
     source: Option<PatchSource>,
-}
-
-impl PatchDraft {
-    fn parse(self, collection: &RecordCollection) -> Result<ParsedPatch, XrpcError> {
-        kind_matches(self.kind.as_ref(), collection)?;
-        Ok(ParsedPatch {
-            ticket: self.ticket,
-            range: CommitRange {
-                base: self.base.oid,
-                head: self.head.oid,
-            },
-            source: self.source,
-        })
-    }
 }
 
 fn on_this_knot(repo: &RepoDid, written_to: &RepoDid, what: &'static str) -> Result<(), XrpcError> {
@@ -1192,11 +1163,6 @@ pub(crate) async fn create_record<H: HttpTransport, C: Clock>(
         rkey,
         record,
     } = decode::<CreateRecordInput>(&body)?;
-    if rkey.is_some() && collection == patch_collection() {
-        return Err(XrpcError::invalid_request(
-            "a patch's record key is the CID of the record itself; please leave rkey out",
-        ));
-    }
     if rkey.is_some()
         && [
             ticket_collection(),
@@ -1217,8 +1183,6 @@ pub(crate) async fn create_record<H: HttpTransport, C: Clock>(
         reaction_open(&state, &headers, &method, repo, record).await
     } else if collection == label_def_collection() {
         label_def_open(&state, &headers, &method, repo, rkey, record).await
-    } else if collection == patch_collection() {
-        patch_open(&state, &headers, &method, repo, record).await
     } else if grant_of(&collection).is_some() {
         grant_open(&state, &headers, &method, repo, collection, rkey, record).await
     } else {
@@ -1744,8 +1708,8 @@ pub(crate) async fn put_record<H: HttpTransport, C: Clock>(
             label_def_put(&state, &headers, &method, swap, record).await
         }
         knot_record::pull::PATCH_COLLECTION => Err(XrpcError::invalid_request(
-            "createRecord makes a patch and deleteRecord removes it; a patch is immutable, so \
-             resubmit a new patch with createRecord",
+            "submitPatch makes a patch and deleteRecord removes it; a patch is immutable, so \
+             resubmit a new patch with submitPatch",
         )),
         knot_record::grant::MEMBER_COLLECTION
         | knot_record::grant::COLLABORATOR_COLLECTION
@@ -2613,19 +2577,6 @@ fn patch_ticket<H: HttpTransport, C: Clock>(
         )));
     }
     Ok(())
-}
-
-async fn patch_open<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    headers: &HeaderMap,
-    method: &crate::Method,
-    repo: RepoDid,
-    record: serde_json::Value,
-) -> Result<Response, XrpcError> {
-    let collection = patch_collection();
-    let parsed = typed::<PatchDraft>(record, &collection)?.parse(&collection)?;
-    let session = session(state, headers, method, repo).await?;
-    open_patch(state, session, parsed).await
 }
 
 async fn open_patch<H: HttpTransport, C: Clock>(
