@@ -439,6 +439,14 @@ func (s *Spindle) Start(ctx context.Context) error {
 	if s.cfg.Role != config.RoleExecutor {
 		s.resumeWipes(ctx)
 
+		failed, err := s.db.FailOrphanedWorkflows(s.n)
+		if err != nil {
+			return fmt.Errorf("failing orphaned workflows: %w", err)
+		}
+		if failed > 0 {
+			s.l.Warn("failed workflows a restart left behind", "count", failed)
+		}
+
 		owners, err := s.backfillOwners()
 		if err != nil {
 			return err
