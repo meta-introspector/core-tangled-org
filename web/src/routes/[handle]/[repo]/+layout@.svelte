@@ -17,6 +17,15 @@
 	import { repoCard } from "$lib/seo/og";
 	import type { RepoInfo } from "$lib/components/repo/types";
 
+	const CUSTOM_OG_ROUTES = [
+		"/issues/[rkey]",
+		"/pulls/[rkey]",
+		"/commit/[ref]",
+		"/blob/[ref]/[...path]",
+		"/tags/[tag]",
+		"/pipelines/[pipeline]/workflow/[workflow]"
+	];
+
 	let { children, data } = $props();
 
 	// nothing awaits at this level, the component holding a boundary has to render synchronously
@@ -111,8 +120,7 @@
 	});
 
 	const isCustomOgChildRoute = $derived(
-		(page.route.id ?? "").includes("/issues/[rkey]") ||
-			(page.route.id ?? "").includes("/pulls/[rkey]")
+		CUSTOM_OG_ROUTES.some((route) => (page.route.id ?? "").includes(route))
 	);
 
 	const activeTab = $derived.by(() => {

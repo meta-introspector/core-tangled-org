@@ -7,6 +7,8 @@
 	import BlobView from "$lib/components/repo/BlobView.svelte";
 	import { rawBlobHref } from "$lib/components/repo/urls";
 	import Pending from "$lib/components/ui/Pending.svelte";
+	import Meta from "$lib/components/seo/Meta.svelte";
+	import { fileCard } from "$lib/seo/og";
 
 	let { data } = $props();
 </script>
@@ -17,6 +19,11 @@
 	{/snippet}
 	{@const repo = await data.repo}
 	{@const blob = await data.blob}
+	<Meta
+		title="{blob.path} at {blob.ref} · {repo.ownerHandle}/{repo.name} · Tangled"
+		description={`${blob.path} in ${repo.ownerHandle}/${repo.name} on Tangled.`}
+		image={fileCard(repo, blob, data.publicConfig.ogreUrl)}
+	/>
 	<BlobView
 		ownerHandle={repo.ownerHandle}
 		repoName={repo.name}

@@ -8,6 +8,7 @@
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import ProfileShell from "$lib/components/profile/ProfileShell.svelte";
 	import Meta from "$lib/components/seo/Meta.svelte";
+	import { profileCard } from "$lib/seo/og";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import profileProfilechromeSkeletonFixture from "$lib/bones/profile-profilechrome--skeleton-fixture.bones.json";
 
@@ -29,78 +30,35 @@
 	const viewerFollowRkey = $derived(data.viewerFollowRkey);
 	const notJoined = $derived(data.notJoined);
 
-	const synchronousProfile = $derived(data.profile instanceof Promise ? null : data.profile);
-	let asyncProfile = $state<ProfileRecord | null>(null);
-	$effect(() => {
-		let active = true;
-		void Promise.resolve(data.profile)
-			.then((res) => {
-				if (active) asyncProfile = res;
-			})
-			.catch(() => {});
-		return () => {
-			active = false;
-		};
-	});
-	const resolvedProfile = $derived(asyncProfile ?? synchronousProfile);
-
-	const synchronousIdentity = $derived(data.identity instanceof Promise ? null : data.identity);
-	let asyncIdentity = $state<{ did: string; handle: string } | null>(null);
-	$effect(() => {
-		let active = true;
-		void Promise.resolve(data.identity)
-			.then((res) => {
-				if (active) asyncIdentity = res;
-			})
-			.catch(() => {});
-		return () => {
-			active = false;
-		};
-	});
-	const resolvedIdentity = $derived(asyncIdentity ?? synchronousIdentity);
-
-	const synchronousModeration = $derived(
-		data.moderation instanceof Promise ? undefined : data.moderation
-	);
-	let asyncModeration = $state<Moderation | undefined>();
-	$effect(() => {
-		let active = true;
-		void Promise.resolve(data.moderation)
-			.then((res) => {
-				if (active) asyncModeration = res;
-			})
-			.catch(() => {});
-		return () => {
-			active = false;
-		};
-	});
-	const labeled = $derived((asyncModeration ?? synchronousModeration) !== undefined);
-
 	const rawHandle = $derived(decodeURIComponent(page.params.handle ?? ""));
-	const handle = $derived(resolvedIdentity?.handle ?? rawHandle);
-	const shownProfile = $derived(labeled ? null : resolvedProfile);
-	const displayName = $derived(
-		((shownProfile as Record<string, unknown> | null)?.displayName as string | undefined) ||
-			shownProfile?.preferredHandle ||
-			handle
-	);
-	const profileBio = $derived(shownProfile?.description?.trim());
-	const metaDescription = $derived(
-		profileBio && profileBio.length > 0
-			? profileBio
-			: `Check out @${handle} on Tangled, the social coding platform.`
-	);
-	const pageTitle = $derived(`${displayName || handle} (@${handle}) · Tangled`);
-	const canonicalUrl = $derived(`https://tangled.org/${handle}`);
 
-	const personSchema = $derived({
-		"@context": "https://schema.org",
-		"@type": "Person",
-		name: displayName || handle,
-		alternateName: `@${handle}`,
-		url: canonicalUrl,
-		...(profileBio ? { description: profileBio } : {})
-	});
+	const headOf = (
+		handle: string,
+		profile: ProfileRecord | null,
+		moderation: Moderation | undefined
+	) => {
+		const shown = moderation === undefined ? profile : null;
+		const displayName =
+			((shown as Record<string, unknown> | null)?.displayName as string | undefined) ||
+			shown?.preferredHandle ||
+			handle;
+		const bio = shown?.description?.trim();
+		const canonical = `https://tangled.org/${handle}`;
+		return {
+			shown,
+			title: `${displayName} (@${handle}) · Tangled`,
+			description: bio || `Check out @${handle} on Tangled, the social coding platform.`,
+			canonical,
+			jsonLd: {
+				"@context": "https://schema.org",
+				"@type": "Person",
+				name: displayName,
+				alternateName: `@${handle}`,
+				url: canonical,
+				...(bio ? { description: bio } : {})
+			}
+		};
+	};
 
 	// kit's HttpError is not an Error subclass, the message lives on body
 	const failureLabel = (cause: unknown): string => {
@@ -137,13 +95,29 @@
 {#if activeTab === "settings"}
 	<Meta noindex title="Organization settings" />
 {:else}
-	<Meta
-		title={pageTitle}
-		description={metaDescription}
-		canonical={canonicalUrl}
-		type="profile"
-		jsonLd={personSchema}
-	/>
+	<Pending>
+		{#snippet failed()}
+			{@const head = headOf(rawHandle, null, undefined)}
+			<Meta title={head.title} description={head.description} canonical={head.canonical} />
+		{/snippet}
+		{@const resolvedIdentity = await data.identity}
+		{@const head = headOf(resolvedIdentity.handle, await data.profile, await data.moderation)}
+		{@const activity = page.data.overview ? await page.data.overview.activity : undefined}
+		<Meta
+			title={head.title}
+			description={head.description}
+			canonical={head.canonical}
+			type="profile"
+			jsonLd={head.jsonLd}
+			image={profileCard(
+				resolvedIdentity,
+				head.shown,
+				await data.counts,
+				activity,
+				data.publicConfig.ogreUrl
+			)}
+		/>
+	</Pending>
 {/if}
 
 <section class="mx-auto w-full max-w-page py-xl">

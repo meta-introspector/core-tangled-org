@@ -9,6 +9,8 @@
 	import repoCommitviewFullCommit from "$lib/bones/repo-commitview--full-commit.bones.json";
 	import CommitView from "$lib/components/repo/CommitView.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
+	import Meta from "$lib/components/seo/Meta.svelte";
+	import { commitCard } from "$lib/seo/og";
 	import type { DiffStyle } from "$lib/components/repo/pierre";
 
 	let { data } = $props();
@@ -57,6 +59,17 @@
 			)
 		}
 	}}
+	<Meta
+		title={data.meta.title}
+		description={commit.subject || data.meta.description}
+		type={data.meta.type}
+		image={commitCard(
+			repo,
+			{ ...commit, author },
+			commitPage.diff?.stat,
+			data.publicConfig.ogreUrl
+		)}
+	/>
 	{#if patchPreload}
 		<!-- In body because svelte:head cannot be placed inside conditional blocks. -->
 		<link
