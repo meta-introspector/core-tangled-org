@@ -39,6 +39,7 @@
 </script>
 
 <script lang="ts">
+	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { resolve } from "$app/paths";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
@@ -209,17 +210,22 @@
 								Add account
 							</DropdownItem>
 							<Separator />
-							<DropdownItem href={appPath(`/${user.handle}`)} icon={UserIcon}
-								>Profile</DropdownItem
+							<DropdownItem
+								href={appPath(`/${profileIdentifier(user.handle, user.did)}`)}
+								icon={UserIcon}>Profile</DropdownItem
 							>
 							<DropdownItem
-								href={appPath(`/${user.handle}?tab=repos`)}
+								href={appPath(
+									`/${profileIdentifier(user.handle, user.did)}?tab=repos`
+								)}
 								icon={BookMarked}
 							>
 								Repositories
 							</DropdownItem>
 							<DropdownItem
-								href={appPath(`/${user.handle}?tab=strings`)}
+								href={appPath(
+									`/${profileIdentifier(user.handle, user.did)}?tab=strings`
+								)}
 								icon={LineSquiggle}
 							>
 								Strings

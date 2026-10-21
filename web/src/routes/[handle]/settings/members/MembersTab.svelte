@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { profileIdentifier } from "#lib/api/identity.ts";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
@@ -36,7 +37,9 @@
 	}
 
 	let { handle, did, delegationDid = "" }: Props = $props();
-	const addHref = $derived(resolve(`/${handle}?tab=settings&section=invite` as "/"));
+	const addHref = $derived(
+		resolve(`/${profileIdentifier(handle, did)}?tab=settings&section=invite` as "/")
+	);
 
 	const auth = getAuth();
 

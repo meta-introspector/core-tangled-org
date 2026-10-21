@@ -234,15 +234,25 @@
 </script>
 
 {#snippet content()}
-	<OverviewTab pinned={repos.slice(0, 4)} {activity} handle={identity.handle} />
+	<OverviewTab
+		pinned={repos.slice(0, 4)}
+		{activity}
+		handle={identity.handle}
+		actor={identity.handle}
+	/>
 {/snippet}
 
 {#snippet pinnedContent()}
-	<OverviewTab pinned={repos.slice(0, 3)} {activity} handle={identity.handle} />
+	<OverviewTab
+		pinned={repos.slice(0, 3)}
+		{activity}
+		handle={identity.handle}
+		actor={identity.handle}
+	/>
 {/snippet}
 
 {#snippet organizationContent()}
-	<OrganizationOverviewTab pinned={repos.slice(0, 4)} handle={identity.handle} />
+	<OrganizationOverviewTab pinned={repos.slice(0, 4)} actor={identity.handle} />
 {/snippet}
 
 <Story name="User overview" asChild play={userOverview} parameters={{ auth: true }}>

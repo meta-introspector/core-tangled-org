@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { profileIdentifier } from "#lib/api/identity.ts";
 	import OverviewTab from "#lib/components/profile/tabs/OverviewTab.svelte";
 	import PeopleTab from "#lib/components/profile/tabs/PeopleTab.svelte";
 	import RepoListTab from "#lib/components/profile/tabs/RepoListTab.svelte";
@@ -34,12 +35,16 @@
 		{@const identity = await data.identity}
 		{@const profile = await data.profile}
 		{#if profile?.isOrganization}
-			<OrganizationOverviewTab pinned={await data.overview.pinned} handle={identity.handle} />
+			<OrganizationOverviewTab
+				pinned={await data.overview.pinned}
+				actor={profileIdentifier(identity.handle, identity.did)}
+			/>
 		{:else}
 			<OverviewTab
 				pinned={await data.overview.pinned}
 				activity={await data.overview.activity}
 				handle={identity.handle}
+				actor={profileIdentifier(identity.handle, identity.did)}
 			/>
 		{/if}
 	</Pending>

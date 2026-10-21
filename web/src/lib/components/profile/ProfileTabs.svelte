@@ -11,7 +11,7 @@
 	import type { ProfileCounts } from "#lib/components/profile/types.ts";
 
 	interface Props {
-		handle: string;
+		actor: string;
 		active: string;
 		counts: ProfileCounts;
 		organization?: boolean;
@@ -20,7 +20,7 @@
 	}
 
 	let {
-		handle,
+		actor,
 		active,
 		counts,
 		organization = false,
@@ -35,7 +35,7 @@
 				? [["preview", "organization"]]
 				: [])
 		]).toString();
-		return `/${handle}${query ? `?${query}` : ""}`;
+		return `/${actor}${query ? `?${query}` : ""}`;
 	};
 
 	const tabs = $derived<TabDef[]>(

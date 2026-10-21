@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { page } from "$app/state";
 	import { createLoad } from "#lib/action.svelte.ts";
 	import { viewerControlsOrganization } from "#lib/api/organizations.ts";
@@ -37,7 +38,7 @@
 		return viewerControlsOrganization(agent, delegationDid, identity.did);
 	});
 
-	const base = $derived(`/${identity.handle}?tab=settings`);
+	const base = $derived(`/${profileIdentifier(identity.handle, identity.did)}?tab=settings`);
 	const items: SettingsNavItem[] = $derived([
 		{ id: "profile", label: "Profile", href: base, icon: User },
 		{ id: "knots", label: "Knots", href: `${base}&section=knots`, icon: Volleyball },

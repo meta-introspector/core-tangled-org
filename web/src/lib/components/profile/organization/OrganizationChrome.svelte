@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { dev } from "$app/env";
 	import { page } from "$app/state";
 	import type { Snippet } from "svelte";
@@ -59,7 +60,7 @@
 	const blurLayers = [1.5, 2, 4, 6];
 
 	const followersHref = $derived(
-		`/${identity.handle}?${new URLSearchParams({
+		`/${profileIdentifier(identity.handle, identity.did)}?${new URLSearchParams({
 			tab: "followers",
 			...(dev && page.url.searchParams.get("preview") === "organization"
 				? { preview: "organization" }
@@ -77,7 +78,7 @@
 {/snippet}
 
 <ProfileTabs
-	handle={identity.handle}
+	actor={profileIdentifier(identity.handle, identity.did)}
 	active={activeTab}
 	{counts}
 	organization

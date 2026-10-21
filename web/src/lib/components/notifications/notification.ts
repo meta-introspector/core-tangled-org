@@ -12,6 +12,7 @@ import Star from "$icon/star";
 import UserPlus from "$icon/user-plus";
 import UserRoundMinus from "$icon/user-round-minus";
 import UserRoundArrowForward from "#lib/components/icons/UserRoundArrowForward.svelte";
+import { profileIdentifier } from "#lib/api/identity.ts";
 import type {
 	NotificationCategory,
 	NotificationSummary,
@@ -120,9 +121,10 @@ export const notificationTarget = (notification: NotificationSummary): string =>
 	notification.repo ? `${notification.repo.ownerHandle}/${notification.repo.name}` : "";
 
 export const notificationHref = (notification: NotificationSummary): string => {
-	if (notification.type === "followed") return `/${notification.actor.handle}`;
+	if (notification.type === "followed")
+		return `/${profileIdentifier(notification.actor.handle, notification.actor.did)}`;
 	const repo = notification.repo;
-	if (!repo) return `/${notification.actor.handle}`;
+	if (!repo) return `/${profileIdentifier(notification.actor.handle, notification.actor.did)}`;
 	// did-addressed repos have no name to route on; the did is their address, and
 	// issues/pulls under them can't be addressed either
 	if (isDid(repo.name)) return `/${repo.name}`;

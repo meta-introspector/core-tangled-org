@@ -5,7 +5,7 @@
 	import { resolve } from "$app/paths";
 	import { createAction } from "#lib/action.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
-	import { resolveMiniDoc } from "#lib/api/identity.ts";
+	import { profileIdentifier, resolveMiniDoc } from "#lib/api/identity.ts";
 	import { inviteOrganizationMembers } from "#lib/api/orgMembers.ts";
 	import { searchActorsTypeahead } from "#lib/api/search.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -29,7 +29,7 @@
 
 	const auth = getAuth();
 	const bobbin = $derived(createBobbinClient({ serviceUrl: auth.bobbinUrl }));
-	const backHref = $derived(`/${handle}?tab=settings&section=members`);
+	const backHref = $derived(`/${profileIdentifier(handle, did)}?tab=settings&section=members`);
 
 	let tags = $state<InputTag[]>([]);
 	let suggestions = $state<InputTag[]>([]);

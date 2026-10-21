@@ -6,16 +6,17 @@
 		pinned: RepoCardData[];
 		activity: ProfileActivityData;
 		handle: string;
+		actor: string;
 	}
 
-	let { pinned, activity, handle }: Props = $props();
+	let { pinned, activity, handle, actor }: Props = $props();
 </script>
 
 <div class="space-y-xl">
 	<ProfileActivityChart {activity} />
 	<PinnedRepositories
 		repositories={pinned}
-		{handle}
+		{actor}
 		showOwner={pinned.some((repo) => repo.ownerHandle !== handle)}
 	/>
 </div>

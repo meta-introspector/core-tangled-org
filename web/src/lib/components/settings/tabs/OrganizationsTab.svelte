@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { resolve } from "$app/paths";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import Building from "$icon/building-2";
@@ -115,7 +116,7 @@
 				<SettingsRow
 					icon={Building}
 					title={organization.handle}
-					href={`/${organization.handle}`}
+					href={`/${profileIdentifier(organization.handle, organization.did)}`}
 					description={organization.role === "owner" ? "Owner" : "Member"}
 				>
 					{#if organization.role === "member"}
@@ -130,7 +131,9 @@
 					{/if}
 					<Button
 						variant="ghost"
-						href={resolve(`/${organization.handle}?tab=settings` as "/")}
+						href={resolve(
+							`/${profileIdentifier(organization.handle, organization.did)}?tab=settings` as "/"
+						)}
 						icon={SettingsIcon}
 					>
 						Settings

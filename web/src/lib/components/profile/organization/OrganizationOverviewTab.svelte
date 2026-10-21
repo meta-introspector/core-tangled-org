@@ -6,13 +6,13 @@
 
 	interface Props {
 		pinned: RepoCardData[];
-		handle: string;
+		actor: string;
 	}
 
-	let { pinned, handle }: Props = $props();
+	let { pinned, actor }: Props = $props();
 
 	const repositoriesHref = $derived(
-		`/${handle}?${new URLSearchParams({
+		`/${actor}?${new URLSearchParams({
 			tab: "repos",
 			...(dev && page.url.searchParams.get("preview") === "organization"
 				? { preview: "organization" }
@@ -25,6 +25,6 @@
 	<!-- TODO: language logic -->
 
 	<div class="md:col-span-2">
-		<PinnedRepositories repositories={pinned} {handle} href={repositoriesHref} />
+		<PinnedRepositories repositories={pinned} {actor} href={repositoriesHref} />
 	</div>
 </div>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { profileIdentifier } from "#lib/api/identity.ts";
 	import type { Snippet } from "svelte";
 	import Camera from "$icon/camera";
 	import Check from "$icon/check";
@@ -124,7 +125,7 @@
 {/snippet}
 
 <ProfileTabs
-	handle={identity.handle}
+	actor={profileIdentifier(identity.handle, identity.did)}
 	active={activeTab}
 	{counts}
 	layered={activeTab === "overview"}

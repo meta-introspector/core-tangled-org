@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
+	import { profileIdentifier } from "#lib/api/identity.ts";
 	import ArrowUpRight from "$icon/arrow-up-right";
 	import ArrowDownLeft from "$icon/arrow-down-left";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
@@ -7,6 +8,7 @@
 
 	let { vouch, profileLabel }: { vouch: VouchData; profileLabel: string } = $props();
 
+	const href = $derived(resolve(`/${profileIdentifier(vouch.handle, vouch.did)}` as "/"));
 	const denounce = $derived(vouch.kind === "denounce");
 	const outgoing = $derived(vouch.direction === "outgoing");
 	const tone = $derived(
@@ -32,15 +34,11 @@
 			{#if outgoing}
 				<span class="font-medium">{profileLabel}</span>
 			{:else}
-				<a href={resolve(`/${vouch.handle}` as "/")} class="font-medium hover:underline"
-					>{vouch.handle}</a
-				>
+				<a {href} class="font-medium hover:underline">{vouch.handle}</a>
 			{/if}
 			<span class="text-foreground-subtle">{denounce ? "denounced" : "vouched for"}</span>
 			{#if outgoing}
-				<a href={resolve(`/${vouch.handle}` as "/")} class="font-medium hover:underline"
-					>{vouch.handle}</a
-				>
+				<a {href} class="font-medium hover:underline">{vouch.handle}</a>
 			{:else}
 				<span class="font-medium">{profileLabel}</span>
 			{/if}

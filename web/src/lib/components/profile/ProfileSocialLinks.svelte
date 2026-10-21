@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { twMerge } from "tailwind-merge";
 	import { resolve } from "$app/paths";
 	import LinkIcon from "$icon/link";
@@ -13,7 +14,7 @@
 	import { safeHref } from "#lib/safeHref.ts";
 
 	interface Props {
-		identity: { handle: string };
+		identity: { did: string; handle: string };
 		profile: ProfileRecord;
 		followers: number;
 		following?: number;
@@ -58,7 +59,10 @@
 		<Link
 			data-testid="followersCount"
 			data-count={followers}
-			href={resolve((followersHref ?? `/${identity.handle}?tab=followers`) as "/")}
+			href={resolve(
+				(followersHref ??
+					`/${profileIdentifier(identity.handle, identity.did)}?tab=followers`) as "/"
+			)}
 			variant="inherit"
 			size="small"
 		>
@@ -69,7 +73,10 @@
 			<Link
 				data-testid="followingCount"
 				data-count={following}
-				href={resolve((followingHref ?? `/${identity.handle}?tab=following`) as "/")}
+				href={resolve(
+					(followingHref ??
+						`/${profileIdentifier(identity.handle, identity.did)}?tab=following`) as "/"
+				)}
 				variant="inherit"
 				size="small"
 			>

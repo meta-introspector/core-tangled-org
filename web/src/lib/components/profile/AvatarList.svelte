@@ -6,6 +6,7 @@
 </script>
 
 <script lang="ts">
+	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { resolve } from "$app/paths";
 	import Avatar, { type AvatarSize } from "#lib/components/ui/Avatar.svelte";
 	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
@@ -29,7 +30,10 @@
 </script>
 
 {#snippet avatarLink(person: AvatarPerson)}
-	<a href={resolve(`/${person.handle ?? person.did}` as "/")} title={person.handle ?? person.did}>
+	<a
+		href={resolve(`/${profileIdentifier(person.handle, person.did)}` as "/")}
+		title={person.handle ?? person.did}
+	>
 		<Avatar did={person.did} handle={person.handle} {size} />
 	</a>
 {/snippet}

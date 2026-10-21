@@ -12,12 +12,12 @@
 
 	interface Props {
 		repositories: RepoCardData[];
-		handle: string;
+		actor: string;
 		href?: string;
 		showOwner?: boolean;
 	}
 
-	let { repositories, handle, href, showOwner = false }: Props = $props();
+	let { repositories, actor, href, showOwner = false }: Props = $props();
 
 	const edit = getPinnedEdit();
 	untrack(() => edit?.remember(repositories));
@@ -43,7 +43,7 @@
 		<div class="flex justify-end pt-xs">
 			<Button
 				variant="ghost"
-				href={resolve((href ?? `/${handle}?tab=repos`) as "/")}
+				href={resolve((href ?? `/${actor}?tab=repos`) as "/")}
 				icon={ArrowRight}
 				iconSide="right"
 			>

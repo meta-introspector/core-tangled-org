@@ -5,13 +5,13 @@
 	import { formatCount, pluralize } from "#lib/format.ts";
 
 	interface Props {
-		handle: string;
+		actor: string;
 		followers: number;
 		following: number;
 		class?: string;
 	}
 
-	let { handle, followers, following, class: className }: Props = $props();
+	let { actor, followers, following, class: className }: Props = $props();
 </script>
 
 <div
@@ -19,13 +19,13 @@
 >
 	<span class="shrink-0"><Users class="size-3.5" aria-hidden="true" /></span>
 	<span>
-		<a href={resolve(`/${handle}?tab=followers` as "/")} class="no-underline hover:underline"
+		<a href={resolve(`/${actor}?tab=followers` as "/")} class="no-underline hover:underline"
 			>{pluralize(followers, "follower", "followers")}</a
 		>
 	</span>
 	<span class="text-foreground-subtle"><Separator variant="dot" /></span>
 	<span>
-		<a href={resolve(`/${handle}?tab=following` as "/")} class="no-underline hover:underline"
+		<a href={resolve(`/${actor}?tab=following` as "/")} class="no-underline hover:underline"
 			>{formatCount(following)} following</a
 		>
 	</span>

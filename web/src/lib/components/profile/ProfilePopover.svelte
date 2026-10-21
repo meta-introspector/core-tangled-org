@@ -11,7 +11,7 @@
 	import { createAuthorGate } from "#lib/components/moderation/gate.svelte.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
-	import { IdentityCache } from "#lib/api/identity.ts";
+	import { IdentityCache, profileIdentifier } from "#lib/api/identity.ts";
 	import { fetchProfileCard, resolveVouches } from "#lib/components/profile/pages.ts";
 	import { networkVouchesFor } from "#lib/components/profile/vouchBadge.svelte.ts";
 	import { directVouch } from "#lib/components/profile/vouchRelationship.ts";
@@ -143,7 +143,7 @@
 				{/if}
 
 				<FollowerFollowing
-					handle={cardHandle}
+					actor={profileIdentifier(cardHandle, card.did)}
 					followers={card.followers}
 					following={card.following}
 					class="my-2xs! px-2xs"

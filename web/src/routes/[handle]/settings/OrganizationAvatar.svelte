@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { profileIdentifier } from "#lib/api/identity.ts";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import { refreshAll } from "$app/navigation";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -26,7 +27,7 @@
 </script>
 
 <AvatarForm
-	backHref={`/${identity.handle}?tab=settings`}
+	backHref={`/${profileIdentifier(identity.handle, identity.did)}?tab=settings`}
 	did={identity.did}
 	handle={identity.handle}
 	hasAvatar={Boolean(profile?.avatar)}

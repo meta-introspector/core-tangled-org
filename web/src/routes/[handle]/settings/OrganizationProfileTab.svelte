@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { profileIdentifier } from "#lib/api/identity.ts";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import { refreshAll } from "$app/navigation";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -38,7 +39,7 @@
 	did={identity.did}
 	handle={identity.handle}
 	{profile}
-	avatarHref={`/${identity.handle}?tab=settings&section=avatar`}
+	avatarHref={`/${profileIdentifier(identity.handle, identity.did)}?tab=settings&section=avatar`}
 	description="How this organization appears across Tangled."
 	onsave={save}
 >
