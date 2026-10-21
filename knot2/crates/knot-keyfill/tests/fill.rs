@@ -83,6 +83,7 @@ fn hosted_index(scratch: &TempDir, repos: &[Hosted], members: &[AccountDid]) -> 
             repo: hosted.repo.clone(),
             created_at: UnixSeconds::new(1),
             policy: knot_types::ContributionPolicy::default(),
+            fostered: false,
         })
     };
     let (first, rest) = repos.split_first().expect("a knot under test hosts a repo");

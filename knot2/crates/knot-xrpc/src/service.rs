@@ -53,8 +53,8 @@ pub(crate) async fn version<H: HttpTransport, C: Clock>(
     Json(VersionWire {
         did: state.knot_did.clone(),
         version: WIRE_VERSION,
-        capabilities: Capability::SERVED
-            .iter()
+        capabilities: Capability::served(state.legacy_admin_secret.is_some())
+            .into_iter()
             .map(|capability| capability.token())
             .collect(),
     })

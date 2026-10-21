@@ -9,7 +9,7 @@
         "encoding": "application/json",
         "schema": {
           "type": "object",
-          "required": ["name", "ownerDid", "records"],
+          "required": ["name", "ownerDid", "repoDid", "records"],
           "properties": {
             "name": {
               "type": "string",
@@ -20,6 +20,11 @@
               "type": "string",
               "format": "did",
               "description": "DID of the git repo owner, who doesn't have to necessarily be a member of this particular knot."
+            },
+            "repoDid": {
+              "type": "string",
+              "format": "did",
+              "description": "Existing repo DID which our COB records belong to. The foster knot will serve this DID as a shadow, and will give the record (authority) back to the principal knot once that given knot that *actually* owns the repo DID upgrades!"
             },
             "defaultBranch": {
               "type": "string"

@@ -782,6 +782,7 @@ impl World {
             repo: did.clone(),
             created_at: UnixSeconds::new(1_000),
             policy: self.state.contribution_policy,
+            fostered: false,
         };
         match store.list::<RepoRegistryCob>().unwrap().as_slice() {
             [] => {

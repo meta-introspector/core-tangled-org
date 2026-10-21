@@ -7,6 +7,7 @@ pub enum Capability {
     AtprotoFirehose,
     RepoTokenMint,
     SocialWrites,
+    Foster,
 }
 
 impl Capability {
@@ -18,6 +19,7 @@ impl Capability {
         Capability::AtprotoFirehose,
         Capability::RepoTokenMint,
         Capability::SocialWrites,
+        Capability::Foster,
     ];
 
     pub const SERVED: &'static [Capability] = &[
@@ -38,11 +40,19 @@ impl Capability {
             Capability::AtprotoFirehose => "atproto-firehose",
             Capability::RepoTokenMint => "knot-repo-token-mint",
             Capability::SocialWrites => "knot-social-writes",
+            Capability::Foster => "knot-foster",
         }
     }
 
     pub fn parse(token: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|cap| cap.token() == token)
+    }
+
+    pub fn served(fostering: bool) -> impl IntoIterator<Item = Capability> {
+        Self::SERVED
+            .iter()
+            .copied()
+            .chain(fostering.then_some(Capability::Foster))
     }
 }
 
@@ -78,5 +88,29 @@ mod tests {
         Capability::SERVED.iter().copied().for_each(|cap| {
             assert!(Capability::ALL.contains(&cap), "{cap:?} is not in ALL");
         });
+    }
+
+    #[test]
+    fn served_without_fostering_is_the_static_list() {
+        assert!(
+            Capability::served(false)
+                .into_iter()
+                .eq(Capability::SERVED.iter().copied())
+        );
+    }
+
+    #[test]
+    fn served_with_fostering_appends_exactly_foster() {
+        let served: Vec<_> = Capability::served(true).into_iter().collect();
+        assert_eq!(served.len(), Capability::SERVED.len() + 1);
+        assert!(
+            served[..Capability::SERVED.len()]
+                .iter()
+                .eq(Capability::SERVED.iter())
+        );
+        assert_eq!(
+            *served.last().expect("one more than SERVED"),
+            Capability::Foster
+        );
     }
 }

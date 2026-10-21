@@ -250,6 +250,7 @@ fn registration(index: RepoIndex) -> Registration {
         repo: synthetic_repo_did(index),
         created_at: UnixSeconds::new(GENESIS_SECONDS + index.get() as i64),
         policy: knot_types::ContributionPolicy::default(),
+        fostered: false,
     }
 }
 

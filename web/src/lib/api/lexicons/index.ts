@@ -121,6 +121,7 @@ export * as OrgTangledRepoMintToken from "./types/org/tangled/repo/mintToken.js"
 export * as OrgTangledRepoReserveKey from "./types/org/tangled/repo/reserveKey.js";
 export * as OrgTangledReviewMergePatch from "./types/org/tangled/review/mergePatch.js";
 export * as OrgTangledReviewPatch from "./types/org/tangled/review/patch.js";
+export * as OrgTangledReviewSubmitPatch from "./types/org/tangled/review/submitPatch.js";
 export * as OrgTangledSearchQuery from "./types/org/tangled/search/query.js";
 export * as OrgTangledSecretAddSecret from "./types/org/tangled/secret/addSecret.js";
 export * as OrgTangledSecretListSecrets from "./types/org/tangled/secret/listSecrets.js";
@@ -155,6 +156,7 @@ export * as OrgTangledTempGitGetTag from "./types/org/tangled/temp/git/getTag.js
 export * as OrgTangledTempGitGetTree from "./types/org/tangled/temp/git/getTree.js";
 export * as OrgTangledTempGitListBranches from "./types/org/tangled/temp/git/listBranches.js";
 export * as OrgTangledTempGitListCommits from "./types/org/tangled/temp/git/listCommits.js";
+export * as OrgTangledTempGitListCommitsByRef from "./types/org/tangled/temp/git/listCommitsByRef.js";
 export * as OrgTangledTempGitListTags from "./types/org/tangled/temp/git/listTags.js";
 export * as OrgTangledTempGitMergeCommit from "./types/org/tangled/temp/git/mergeCommit.js";
 export * as OrgTangledTempGitSyncFork from "./types/org/tangled/temp/git/syncFork.js";

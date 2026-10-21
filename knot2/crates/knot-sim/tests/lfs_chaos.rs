@@ -73,6 +73,7 @@ fn build_fixture(root: &Path) -> Paths {
                 repo: did(),
                 created_at: UnixSeconds::new(1),
                 policy: knot_types::ContributionPolicy::default(),
+                fostered: false,
             }),
             &signer,
             UnixSeconds::new(1),

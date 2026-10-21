@@ -36,7 +36,8 @@ fn the_meta_repo_round_trips_every_projection_from_git() {
         .unwrap();
 
     let repo = RepoDid::new("did:plc:squid").unwrap();
-    store
+    let shadow = RepoDid::new("did:plc:feralpearl").unwrap();
+    let registry = store
         .create(
             &CobHome::from(&knot),
             &RegistryChange::Register(Registration {
@@ -46,9 +47,27 @@ fn the_meta_repo_round_trips_every_projection_from_git() {
                 repo: repo.clone(),
                 created_at: at(1),
                 policy: knot_types::ContributionPolicy::default(),
+                fostered: false,
             }),
             &signer,
             at(1),
+        )
+        .unwrap();
+    store
+        .update(
+            &CobHome::from(&knot),
+            registry.object,
+            &RegistryChange::Register(Registration {
+                owner: own("nel"),
+                rkey: rkey("pearl"),
+                name: RepoName::new("pearl").unwrap(),
+                repo: shadow.clone(),
+                created_at: at(2),
+                policy: knot_types::ContributionPolicy::default(),
+                fostered: true,
+            }),
+            &signer,
+            at(2),
         )
         .unwrap();
 
@@ -72,6 +91,16 @@ fn the_meta_repo_round_trips_every_projection_from_git() {
 
     let first = boot();
     assert_eq!(first.effective_member(&acc("nel")), Resolved::Ready(true));
+    assert_eq!(
+        first.hosted_repos(),
+        vec![shadow.clone(), repo.clone()],
+        "registry should be able to host native and fostered repos"
+    );
+    assert_eq!(
+        first.native_repos(),
+        vec![repo.clone()],
+        "PLC sweeper's candidateset shouldn't include fostered repos"
+    );
     assert_eq!(
         first.effective_member(&acc("olaren")),
         Resolved::Ready(true)
@@ -101,5 +130,10 @@ fn the_meta_repo_round_trips_every_projection_from_git() {
     assert_eq!(
         first.resolve_repo(&own("nel"), &rkey("anemone")),
         second.resolve_repo(&own("nel"), &rkey("anemone")),
+    );
+    assert_eq!(
+        second.native_repos(),
+        vec![repo.clone()],
+        "a rebuilt index still leaves the fostered repo out of the sweeper's candidates"
     );
 }

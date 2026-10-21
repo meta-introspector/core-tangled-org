@@ -80,6 +80,7 @@ pub fn registration(owner_id: &str, key: &str, repo: &RepoDid, seconds: i64) -> 
         repo: repo.clone(),
         created_at: at(seconds),
         policy: ContributionPolicy::default(),
+        fostered: false,
     }
 }
 
@@ -97,6 +98,7 @@ pub fn registration_with_name(
         repo: repo.clone(),
         created_at: at(seconds),
         policy: ContributionPolicy::default(),
+        fostered: false,
     }
 }
 

@@ -78,6 +78,7 @@ fn build_target(root: &Path) {
                 repo: did(),
                 created_at: UnixSeconds::new(1),
                 policy: knot_types::ContributionPolicy::default(),
+                fostered: false,
             }),
             &signer,
             UnixSeconds::new(1),

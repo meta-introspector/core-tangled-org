@@ -326,4 +326,41 @@ fn registry_handler_semantics() {
         rkey("barnacle"),
         "refused renames left the canonical rkey untouched"
     );
+
+    let revived = register_repo(
+        &store,
+        &home(),
+        object,
+        registration("nel", "anemone", "cuttlefish", 8),
+        &key,
+        at(8),
+    )
+    .unwrap();
+    assert!(
+        revived.is_some(),
+        "rkey that renaming made free now, is now claimable by a new repo"
+    );
+    assert_eq!(
+        store
+            .get::<RepoRegistryCob>(object)
+            .unwrap()
+            .into_state()
+            .resolve(&nel, &rkey("anemone")),
+        Some(&did::<RepoDid>("cuttlefish")),
+        "newly claimed rkey lets the new repo live under it"
+    );
+
+    let mut flipped = registration("nel", "anemone", "cuttlefish", 8);
+    flipped.fostered = true;
+    let flip = register_repo(&store, &home(), object, flipped, &key, at(9));
+    assert!(
+        matches!(
+            flip,
+            Err(RegistryError::AlreadyRegistered {
+                field: RegistrationField::Fostered,
+                ..
+            })
+        ),
+        "a re-register can't mess with a repo's fostered... birthright? forgive the term"
+    );
 }

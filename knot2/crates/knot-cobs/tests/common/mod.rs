@@ -64,6 +64,7 @@ pub fn registration(owner: &str, key: &str, repo_id: &str, ts: i64) -> Registrat
         repo: RepoDid::new(format!("did:plc:{repo_id}")).unwrap(),
         created_at: at(ts),
         policy: knot_types::ContributionPolicy::default(),
+        fostered: false,
     }
 }
 

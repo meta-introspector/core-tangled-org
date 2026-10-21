@@ -32,6 +32,10 @@ const _mainSchema = /*#__PURE__*/ v.procedure(
           );
         },
         /**
+         * Existing repo DID which our COB records belong to. The foster knot will serve this DID as a shadow, and will give the record (authority) back to the principal knot once that given knot that *actually* owns the repo DID upgrades!
+         */
+        repoDid: /*#__PURE__*/ v.didString(),
+        /**
          * https URL of git repo to import content from.
          */
         source: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.genericUriString()),

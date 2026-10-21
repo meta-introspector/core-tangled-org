@@ -432,6 +432,12 @@ string_id!(KnotServiceUrl, "knot service URL", parse_service_url);
 string_id!(LogsHost, "ci logs host", parse_logs_host);
 string_id!(PushOption, "push option", parse_push_option);
 
+impl RepoDid {
+    pub fn is_plc(&self) -> bool {
+        self.as_str().starts_with("did:plc:")
+    }
+}
+
 impl From<&DidRkey> for RepoDid {
     fn from(rkey: &DidRkey) -> Self {
         Self(rkey.0.clone())

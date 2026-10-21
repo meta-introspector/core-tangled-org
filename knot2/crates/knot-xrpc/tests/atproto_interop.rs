@@ -14,6 +14,7 @@ const ATTESTATION_RKEY: &str = "self";
 const FOSTER_SECRET: &str = "foster-pearl";
 const FOSTER_OWNER: &str = "did:plc:boltfulboy";
 const FOSTER_RKEY: &str = "the-feral-pearl-ledger";
+const FOSTER_REPO_DID: &str = "did:plc:feralpearl";
 const FOSTER_CREATED_AT: &str = "1970-01-01T00:18:20Z";
 
 async fn go_test(run: &str, env: &[(&str, String)]) {
@@ -50,6 +51,7 @@ fn fostering_env(
             source.path().to_string_lossy().into_owned(),
         ),
         ("KNOT_TEST_SHA", sha.to_owned()),
+        ("KNOT_TEST_FOSTER_REPO_DID", FOSTER_REPO_DID.to_owned()),
         (
             "KNOT_TEST_PUSH_TOKEN",
             common::service_jwt(
@@ -259,6 +261,64 @@ async fn fostered_repos_announce_to_firehose() {
     go_foster_leg("TestFosteredReposAnnounceToFirehose").await;
 }
 
+#[tokio::test]
+async fn a_fostering_knot_says_so_in_its_capabilities() {
+    let world = World::fostering(FOSTER_SECRET);
+    let described = common::get_json(&world, "/xrpc/org.tangled.knot.describeKnot").await;
+    assert_eq!(
+        described["capabilities"],
+        serde_json::json!([
+            "tangled1.0",
+            "knot-acl",
+            "repo-did-input",
+            "atproto-firehose",
+            "knot-repo-token-mint",
+            "knot-social-writes",
+            "knot-foster",
+        ]),
+        "foster secret set means knot-foster in capabilities"
+    );
+}
+
+#[tokio::test]
+async fn reseeding_under_a_different_repo_did_is_refused() {
+    let world = World::fostering(FOSTER_SECRET);
+    let credentials = common::basic_auth("admin", FOSTER_SECRET);
+    let seed = serde_json::json!({
+        "name": "boltfulboy",
+        "ownerDid": FOSTER_OWNER,
+        "repoDid": FOSTER_REPO_DID,
+        "records": [],
+    });
+    let (status, _) = common::post_raw(
+        &world,
+        "/xrpc/org.tangled.temp.server.seedRepo",
+        credentials.clone(),
+        seed,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let impostor = serde_json::json!({
+        "name": "boltfulboy",
+        "ownerDid": FOSTER_OWNER,
+        "repoDid": "did:plc:somebodyelses",
+        "records": [],
+    });
+    let (status, body) = common::post_raw(
+        &world,
+        "/xrpc/org.tangled.temp.server.seedRepo",
+        credentials,
+        impostor,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::CONFLICT,
+        "fostered owner+name has unshakable *real* repo DID: {}",
+        String::from_utf8_lossy(&body)
+    );
+}
+
 #[derive(serde::Deserialize)]
 struct FirehoseOp {
     action: String,
@@ -287,6 +347,7 @@ async fn a_fostered_record_survives_a_restart() {
     let seed = serde_json::json!({
         "name": "boltfulboy",
         "ownerDid": FOSTER_OWNER,
+        "repoDid": FOSTER_REPO_DID,
         "defaultBranch": "main",
         "records": [{
             "collection": "org.tangled.track.ticket",
@@ -322,6 +383,10 @@ async fn a_fostered_record_survives_a_restart() {
         "verbatim record seed cleand"
     );
     let did = seeded["did"].as_str().unwrap().to_owned();
+    assert_eq!(
+        did, FOSTER_REPO_DID,
+        "seed resp gives the supplied repo DID instead of creating a new one mistakenly"
+    );
 
     let state = std::sync::Arc::clone(&world.state);
     let failed =
@@ -371,6 +436,29 @@ async fn a_fostered_record_survives_a_restart() {
         .state
         .firehose
         .replay(knot_events::EventCursor::START, bounds);
+    for event in &replayed.events {
+        let mut read: &[u8] = &event.frame;
+        let Ok(header) =
+            serde_ipld_dagcbor::de::from_reader_once::<serde_json::Value, _>(&mut read)
+        else {
+            continue;
+        };
+        match header["t"].as_str() {
+            Some("#identity") | Some("#account") => {
+                let Ok(payload) =
+                    serde_ipld_dagcbor::de::from_reader_once::<serde_json::Value, _>(&mut read)
+                else {
+                    continue;
+                };
+                assert_ne!(
+                    payload["did"].as_str(),
+                    Some(did.as_str()),
+                    "foster knots should never ever ever announce ownership of an identity of a repo it fosters"
+                );
+            }
+            _ => {}
+        }
+    }
     let path = format!("org.tangled.track.ticket/{FOSTER_RKEY}");
     let mut announced = false;
     for event in &replayed.events {

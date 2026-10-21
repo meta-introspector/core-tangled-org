@@ -28,7 +28,7 @@ pub(crate) const MAX_ATTEMPTS: u32 = 12;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct PendingGenesis {
-    pub did: String,
+    pub did: RepoDid,
     pub operation: serde_json::Value,
 }
 
@@ -107,7 +107,7 @@ pub fn enqueue_pending_genesis(meta: &Repo, entry: PendingGenesis) -> Result<(),
 pub fn drop_pending_genesis(meta: &Repo, did: &RepoDid) -> Result<bool, XrpcError> {
     edit_list(meta, PENDING_REF, |entries: &mut Vec<PendingGenesis>| {
         let before = entries.len();
-        entries.retain(|entry| entry.did != did.as_str());
+        entries.retain(|entry| entry.did != *did);
         entries.len() != before
     })
     .map(|()| true)
@@ -275,9 +275,9 @@ pub(crate) async fn sweep_tick(
     let now_micros = state.atproto.now().get();
     let candidates: Vec<RepoDid> = state
         .index
-        .hosted_repos()
+        .native_repos()
         .into_iter()
-        .filter(|did| did.as_str().starts_with("did:plc:"))
+        .filter(RepoDid::is_plc)
         .filter(|did| !memory.settled.contains(did.as_str()))
         .filter(|did| memory.is_due(did.as_str(), now_micros))
         .collect();
@@ -364,7 +364,7 @@ async fn submit_genesis(
     match with_meta(state, move |meta| {
         Ok(pending_entries(meta)?
             .into_iter()
-            .find(|entry| entry.did == wanted.as_str()))
+            .find(|entry| entry.did == wanted))
     })
     .await
     {

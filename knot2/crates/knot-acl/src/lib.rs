@@ -727,6 +727,7 @@ mod tests {
                 repo: repo_did.clone(),
                 created_at: UnixSeconds::new(at),
                 policy: ContributionPolicy::default(),
+                fostered: false,
             }
         }
 

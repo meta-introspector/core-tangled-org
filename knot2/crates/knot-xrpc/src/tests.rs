@@ -3410,7 +3410,7 @@ async fn a_rejected_genesis_stays_queued_and_the_queue_lands_it() {
         let meta = Repo::open(&repo.state.meta_path).unwrap();
         let pending = crate::plc::pending_entries(&meta).unwrap();
         assert_eq!(pending.len(), 1, "the genesis op sits in the pending queue");
-        assert_eq!(pending[0].did, repo.did.as_str());
+        assert_eq!(pending[0].did, repo.did);
     }
 
     let mut memory = crate::plc::SweepMemory::default();

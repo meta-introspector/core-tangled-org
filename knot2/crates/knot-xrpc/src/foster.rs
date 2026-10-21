@@ -4,8 +4,8 @@ use std::sync::Arc;
 use axum::Json;
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, Request, State};
-use axum::middleware::{Next, from_fn_with_state};
+use axum::extract::{DefaultBodyLimit, State};
+use axum::middleware::from_fn_with_state;
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use cid::Cid;
@@ -39,6 +39,8 @@ struct SeedInput {
     name: RepoName,
     #[serde(rename = "ownerDid")]
     owner_did: OwnerDid,
+    #[serde(rename = "repoDid")]
+    repo_did: RepoDid,
     #[serde(rename = "defaultBranch")]
     default_branch: Option<BranchName>,
     #[serde(default)]
@@ -85,7 +87,7 @@ enum SeedAdmission {
     #[error(
         "createdAt {0} is before epoch or more than a whole-ass day ahead of the knot, what the helly"
     )]
-    Stamp(i64),
+    Stamp(UnixSeconds),
     #[error(transparent)]
     Body(#[from] RecordBodyError),
 }
@@ -100,7 +102,7 @@ impl CheckedRecord {
         if record.created_at < UnixSeconds::new(0)
             || record.created_at > now.saturating_add_secs(86_400)
         {
-            return Err(SeedAdmission::Stamp(record.created_at.get()));
+            return Err(SeedAdmission::Stamp(record.created_at));
         }
         let body = RecordBody::from_cbor(&record.record)?;
         Ok(Self {
@@ -144,35 +146,12 @@ struct Foster<H, C> {
 
 pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router {
     let limits = state.byte_limits.patch.get();
-    let auth = Arc::clone(&state);
     let limiter = Arc::clone(&state);
     Router::new()
         .route(SEED_ROUTE, post(seed_repo::<H, C>))
         .layer(DefaultBodyLimit::max(limits))
-        .layer(from_fn_with_state(auth, enforce_foster_auth::<H, C>))
         .layer(from_fn_with_state(limiter, enforce_pre_auth_limit::<H, C>))
         .with_state(Arc::new(Foster { state }))
-}
-
-async fn enforce_foster_auth<H: HttpTransport, C: Clock>(
-    State(state): State<Arc<XrpcState<H, C>>>,
-    headers: HeaderMap,
-    request: Request,
-    next: Next,
-) -> Response {
-    match admitted(&state, &headers) {
-        true => next.run(request).await,
-        false => XrpcError::auth_required("invalid credentials").into_response(),
-    }
-}
-
-fn admitted<H: HttpTransport, C: Clock>(state: &XrpcState<H, C>, headers: &HeaderMap) -> bool {
-    state.legacy_admin_secret.as_ref().is_some_and(|secret| {
-        matches!(
-            secret.attempt(headers),
-            crate::legacy_admin::LegacyAdminAttempt::Admitted
-        )
-    })
 }
 
 async fn seed_repo<H: HttpTransport, C: Clock>(
@@ -181,9 +160,7 @@ async fn seed_repo<H: HttpTransport, C: Clock>(
     body: Bytes,
 ) -> Result<Response, XrpcError> {
     let state = &foster.state;
-    if !admitted(state, &headers) {
-        return Err(XrpcError::auth_required("invalid credentials"));
-    }
+    state.legacy_admin_authorize(&headers)?;
     let input: SeedInput = decode(&body)?;
     let rkey = RepoRkey::from_repo_name(&input.name)
         .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
@@ -195,12 +172,18 @@ async fn seed_repo<H: HttpTransport, C: Clock>(
     let SeedInput {
         name,
         owner_did: owner,
+        repo_did,
         default_branch,
         source,
         records,
     } = input;
     let (repo_did, key) = match hosted(state, &owner, &rkey)? {
         Some(existing) => {
+            if existing != repo_did {
+                return Err(XrpcError::conflict(
+                    "that owner and name is already fostered under a different repo DID",
+                ));
+            }
             if let Some(source) = &source {
                 crate::imports::retry_failed(
                     state,
@@ -213,7 +196,18 @@ async fn seed_repo<H: HttpTransport, C: Clock>(
             let public = state.secrets.public_key(&state.knot_did)?;
             (existing, ActorId::from_secp256k1(public.as_bytes()))
         }
-        None => foster_repo(state, owner.clone(), name, default_branch, source, rkey).await?,
+        None => {
+            foster_repo(
+                state,
+                owner.clone(),
+                name,
+                default_branch,
+                source,
+                rkey,
+                repo_did,
+            )
+            .await?
+        }
     };
     let results = seed_records(state, &repo_did, records).await?;
     Ok((
@@ -233,13 +227,10 @@ fn hosted<H: HttpTransport, C: Clock>(
     rkey: &RepoRkey,
 ) -> Result<Option<RepoDid>, XrpcError> {
     match state.index.resolve_repo(owner, rkey) {
-        Resolved::Ready(Some(existing)) => match state.index.owner_of(&existing) {
-            Resolved::Ready(Some(found)) if found == *owner => Ok(Some(existing)),
-            Resolved::Ready(Some(_)) => Err(XrpcError::conflict(
-                "git repo with that rkey/name is hosted under a different owner",
-            )),
-            Resolved::Warming => Err(warming()),
+        Resolved::Ready(Some(existing)) => match state.index.rkey_of(&existing) {
+            Resolved::Ready(Some(canonical)) => Ok((canonical == *rkey).then_some(existing)),
             Resolved::Ready(None) => Ok(None),
+            Resolved::Warming => Err(warming()),
         },
         Resolved::Warming => Err(warming()),
         Resolved::Ready(None) => Ok(None),
@@ -259,9 +250,9 @@ async fn foster_repo<H: HttpTransport, C: Clock>(
     default_branch: Option<BranchName>,
     source: Option<SourceUrl>,
     rkey: RepoRkey,
+    repo_did: RepoDid,
 ) -> Result<(RepoDid, ActorId), XrpcError> {
     let now = state.now();
-    let knot_signer = state.secrets.signer(&state.knot_did)?;
     let fork = match &source {
         Some(source) => Some((
             crate::forks::ForkSource::resolve(state, source).await?,
@@ -280,9 +271,6 @@ async fn foster_repo<H: HttpTransport, C: Clock>(
         }),
     };
     let head = default_branch.as_ref().map(|branch| branch.head_ref());
-    let nonce = knot_atproto::MintNonce::mint(&*state.entropy, &owner, &rkey);
-    let prepared = knot_atproto::prepare_repo_did(&knot_signer, &state.knot_service_url, &nonce)?;
-    let repo_did = prepared.did.clone();
     crate::repos::seed_repo(
         state,
         AccountDid::from(owner.clone()),
@@ -291,10 +279,7 @@ async fn foster_repo<H: HttpTransport, C: Clock>(
         meta,
         rkey,
         repo_did.clone(),
-        Some(crate::plc::PendingGenesis {
-            did: repo_did.as_str().to_owned(),
-            operation: prepared.operation().clone(),
-        }),
+        crate::repos::Seeding::Fostered,
         fork,
         head,
         now,

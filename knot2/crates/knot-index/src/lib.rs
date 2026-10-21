@@ -770,6 +770,10 @@ impl Index {
         self.registry.hosted_repos(&self.interner)
     }
 
+    pub fn native_repos(&self) -> Vec<RepoDid> {
+        self.registry.native_repos(&self.interner)
+    }
+
     pub fn owner_of_key(&self, key: &OfferedKey, now: UnixSeconds) -> Resolved<Option<AccountDid>> {
         self.keys.owner(&self.interner, key, now)
     }

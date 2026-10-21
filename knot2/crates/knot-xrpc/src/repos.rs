@@ -221,13 +221,23 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
     let now = state.now();
     let genesis = match provisioning {
         Provisioned::Minted(prepared) => Some(crate::plc::PendingGenesis {
-            did: repo_did.as_str().to_owned(),
+            did: repo_did.clone(),
             operation: prepared.operation().clone(),
         }),
         Provisioned::Reserved => None,
     };
     let (repo_did, key) = seed_repo(
-        &state, actor, owner, input.name, meta, rkey, repo_did, genesis, fork, head, now,
+        &state,
+        actor,
+        owner,
+        input.name,
+        meta,
+        rkey,
+        repo_did,
+        Seeding::Native { genesis },
+        fork,
+        head,
+        now,
     )
     .await?;
 
@@ -238,6 +248,12 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
         .into_response())
 }
 
+pub(crate) enum Seeding {
+    Native {
+        genesis: Option<crate::plc::PendingGenesis>,
+    },
+    Fostered,
+}
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
@@ -247,7 +263,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
     meta: ManifestMeta,
     rkey: RepoRkey,
     repo_did: RepoDid,
-    genesis: Option<crate::plc::PendingGenesis>,
+    seeding: Seeding,
     fork: Option<(crate::forks::ForkSource, crate::forks::SourceKind)>,
     head: Option<RefName>,
     now: UnixSeconds,
@@ -264,6 +280,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         repo: repo_did.clone(),
         created_at: now,
         policy: state.contribution_policy,
+        fostered: matches!(seeding, Seeding::Fostered),
     };
 
     let lfs_store = state.lfs.as_ref().map(|web| Arc::clone(&web.handle.store));
@@ -277,7 +294,9 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
             None => layout.create(&placed),
         }
         .map_err(|error| match error {
-            GitError::AlreadyExists(_) => XrpcError::conflict("Repo already exists on disk silly"),
+            GitError::AlreadyExists(_) => XrpcError::conflict(
+                "that repo DID already has a directory on this knot: a hosted repo or crash leftovers",
+            ),
             GitError::ReservedDid(_) => {
                 XrpcError::invalid_request("Repo DID mustn't be knot's own DID")
             }
@@ -305,8 +324,14 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         return Err(error);
     }
 
-    let reserved = genesis.is_none();
-    let genesis_op = genesis.as_ref().map(|entry| entry.operation.clone());
+    let native = matches!(seeding, Seeding::Native { .. });
+    let reserved = matches!(seeding, Seeding::Native { genesis: None });
+    let genesis_op = match &seeding {
+        Seeding::Native {
+            genesis: Some(entry),
+        } => Some(entry.operation.clone()),
+        _ => None,
+    };
     let queued_import = fork.is_some();
     let layout = state.layout.clone();
     let cob_locks = Arc::clone(&state.cob_locks);
@@ -316,13 +341,15 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
     let home = CobHome::from(&state.knot_did);
     run_blocking(move || {
         let _guard = cob_locks.meta();
-        let was_queued = genesis.is_some();
+        let was_queued = matches!(seeding, Seeding::Native { genesis: Some(_) });
         let outcome = Repo::open(&meta_path)
             .map_err(XrpcError::from)
             .and_then(|meta| {
-                let queued = match genesis {
-                    Some(entry) => crate::plc::enqueue_pending_genesis(&meta, entry),
-                    None => Ok(()),
+                let queued = match seeding {
+                    Seeding::Native {
+                        genesis: Some(entry),
+                    } => crate::plc::enqueue_pending_genesis(&meta, entry),
+                    _ => Ok(()),
                 };
                 let registered = queued.and_then(|()| {
                     register(
@@ -395,8 +422,8 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         let did = repo_did.clone();
         let initialized = repo_did.clone();
         let chunk = run_blocking(move || -> Result<knot_record::chain::CommitChunk, XrpcError> {
-            let identity = firehose.reserve();
-            let account = firehose.reserve();
+            let identity = native.then(|| firehose.reserve());
+            let account = native.then(|| firehose.reserve());
             let _guard = cob_locks.repo(&initialized);
             let git = layout.open(&initialized)?;
             let mut emit = crate::FirehoseEmit::new(&firehose, &did, now);
@@ -429,8 +456,12 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
                 }
             };
             emit.finish()?;
-            crate::firehose::fulfill_identity(identity, &did, now);
-            crate::firehose::fulfill_account(account, &did, true, None, now);
+            if let Some(identity) = identity {
+                crate::firehose::fulfill_identity(identity, &did, now);
+            }
+            if let Some(account) = account {
+                crate::firehose::fulfill_account(account, &did, true, None, now);
+            }
             Ok(tail)
         })
         .await?;

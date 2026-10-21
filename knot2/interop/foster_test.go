@@ -57,9 +57,16 @@ func seedRequest(t *testing.T) (map[string]any, syntax.RecordKey) {
 	t.Helper()
 	rkey, err := syntax.ParseRecordKey(fosterRkey)
 	require.NoError(t, err, "fosterRkey must be a record key")
+	fosterRepoDid := os.Getenv("KNOT_TEST_FOSTER_REPO_DID")
+	require.NotEmpty(
+		t,
+		fosterRepoDid,
+		"KNOT_TEST_FOSTER_REPO_DID is the foreign repo DID the knot fosters",
+	)
 	return map[string]any{
 		"name":          "boltfulboy",
 		"ownerDid":      fosterOwner,
+		"repoDid":       fosterRepoDid,
 		"defaultBranch": "main",
 		"records": []map[string]any{{
 			"collection": ticketCollection,
@@ -155,7 +162,12 @@ func TestASeededKnotFostersAForeignRepoVerbatim(t *testing.T) {
 		} `json:"results"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(raw), &seeded))
-	require.True(t, strings.HasPrefix(seeded.Did, "did:plc:"), "the response reports the minted repo did: %s", seeded.Did)
+	require.Equal(
+		t,
+		os.Getenv("KNOT_TEST_FOSTER_REPO_DID"),
+		seeded.Did,
+		"the response echoes the supplied repo DID, never a minted one",
+	)
 	require.NotEmpty(t, seeded.Key, "the response reports the repo's signing key")
 	require.Len(t, seeded.Results, 1, "one record was seeded")
 	assert.Equal(t, ticketCollection, seeded.Results[0].Collection)

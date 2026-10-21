@@ -18,6 +18,8 @@ pub struct Registration {
     pub created_at: UnixSeconds,
     #[serde(default)]
     pub policy: ContributionPolicy,
+    #[serde(default)]
+    pub fostered: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +29,7 @@ pub enum RegistrationField {
     Name,
     CreatedAt,
     Policy,
+    Fostered,
 }
 
 impl fmt::Display for RegistrationField {
@@ -37,6 +40,7 @@ impl fmt::Display for RegistrationField {
             Self::Name => "name",
             Self::CreatedAt => "createdAt",
             Self::Policy => "contributionPolicy",
+            Self::Fostered => "fostered",
         })
     }
 }
@@ -52,6 +56,10 @@ impl Registration {
                 RegistrationField::CreatedAt,
             ),
             (record.policy != self.policy, RegistrationField::Policy),
+            (
+                record.fostered != self.fostered,
+                RegistrationField::Fostered,
+            ),
         ]
         .into_iter()
         .find_map(|(moved, field)| moved.then_some(field))
@@ -102,6 +110,8 @@ pub struct RepoRecord {
     pub created_at: UnixSeconds,
     #[serde(default)]
     pub policy: ContributionPolicy,
+    #[serde(default)]
+    pub fostered: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -164,6 +174,7 @@ impl Registry {
                 name: registration.name,
                 created_at: registration.created_at,
                 policy: registration.policy,
+                fostered: registration.fostered,
             },
         );
         self
@@ -471,6 +482,7 @@ mod tests {
             repo: repo(repo_id),
             created_at: UnixSeconds::new(at),
             policy: ContributionPolicy::default(),
+            fostered: false,
         })
     }
 

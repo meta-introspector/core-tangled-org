@@ -2487,12 +2487,7 @@ fn require_ancestor<H: HttpTransport, C: Clock>(
     base: Oid,
     head: Oid,
 ) -> Result<(), XrpcError> {
-    if ledger
-        .git
-        .merge_base(base, head)
-        .map_err(XrpcError::from)?
-        != Some(base)
-    {
+    if ledger.git.merge_base(base, head).map_err(XrpcError::from)? != Some(base) {
         return Err(XrpcError::invalid_request(format!(
             "a patch is the range {}..{}, and its base isn't an ancestor of its head",
             base, head,

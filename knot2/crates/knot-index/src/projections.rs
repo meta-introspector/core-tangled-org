@@ -454,6 +454,7 @@ struct RecordSlot {
     name: NameKey,
     created_at: UnixSeconds,
     policy: ContributionPolicy,
+    fostered: bool,
 }
 
 pub(crate) struct RegistryProjection {
@@ -644,6 +645,17 @@ impl RegistryProjection {
         repos.into_iter().collect()
     }
 
+    pub(crate) fn native_repos(&self, interner: &Interner) -> Vec<RepoDid> {
+        let mut repos = BTreeSet::new();
+        self.records.iter_sync(|repo, slot| {
+            if !slot.fostered {
+                repos.insert(interner.resolve_repo(*repo));
+            }
+            true
+        });
+        repos.into_iter().collect()
+    }
+
     pub(crate) fn refresh(
         &self,
         interner: &Interner,
@@ -694,6 +706,7 @@ impl RegistryProjection {
                 name,
                 record.created_at,
                 record.policy,
+                record.fostered,
             );
             self.bind_name(owner, name, record.created_at, repo);
         });
@@ -766,6 +779,7 @@ impl RegistryProjection {
             name,
             registration.created_at,
             registration.policy,
+            registration.fostered,
         );
         self.upsert_alias(owner, rkey, repo);
         self.bind_name(owner, name, registration.created_at, repo);
@@ -785,14 +799,15 @@ impl RegistryProjection {
         let record = self
             .records
             .read_sync(&repo, |_, slot| {
-                (slot.owner == owner).then_some((slot.created_at, slot.name, slot.policy))
+                (slot.owner == owner)
+                    .then_some((slot.created_at, slot.name, slot.policy, slot.fostered))
             })
             .flatten();
-        let Some((created_at, previous, policy)) = record else {
+        let Some((created_at, previous, policy, fostered)) = record else {
             return displaced;
         };
         displaced.extend(self.steal_alias(owner, rkey, repo));
-        self.upsert_record(repo, owner, rkey, name, created_at, policy);
+        self.upsert_record(repo, owner, rkey, name, created_at, policy, fostered);
         self.upsert_alias(owner, rkey, repo);
         self.bind_name(owner, name, created_at, repo);
         if previous != name {
@@ -893,6 +908,7 @@ impl RegistryProjection {
         });
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn upsert_record(
         &self,
         repo: RepoKey,
@@ -901,6 +917,7 @@ impl RegistryProjection {
         name: NameKey,
         created_at: UnixSeconds,
         policy: ContributionPolicy,
+        fostered: bool,
     ) {
         if self
             .records
@@ -910,6 +927,7 @@ impl RegistryProjection {
                 slot.name = name;
                 slot.created_at = created_at;
                 slot.policy = policy;
+                slot.fostered = fostered;
             })
             .is_none()
         {
@@ -921,6 +939,7 @@ impl RegistryProjection {
                     name,
                     created_at,
                     policy,
+                    fostered,
                 },
             );
         }
