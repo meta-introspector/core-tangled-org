@@ -25,6 +25,17 @@ export const sshFingerprint = async (pubkey: string): Promise<string | null> => 
 	}
 };
 
+export const ensureNewSshKey = async (
+	key: string,
+	existing: readonly (string | null | undefined)[]
+): Promise<string | null> => {
+	const fingerprint = await sshFingerprint(key);
+	if (fingerprint && existing.includes(fingerprint)) {
+		throw new Error(`This key is already added (${fingerprint}).`);
+	}
+	return fingerprint;
+};
+
 const SSH_KEY_FIELDS: Record<string, number> = {
 	"ssh-ed25519": 2,
 	"ssh-rsa": 3,

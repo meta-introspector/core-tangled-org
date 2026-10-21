@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isSshPublicKey } from "#lib/api/settings.ts";
+import { ensureNewSshKey, isSshPublicKey, sshFingerprint } from "#lib/api/settings.ts";
 
 const ed25519 =
 	"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHEisipfUi+zRyW1reo72Rt4+EUbM5mKZrI9/PkyHMpR qa";
@@ -34,5 +34,18 @@ describe("isSshPublicKey", () => {
 		expect(isSshPublicKey(ed25519.replace("ssh-ed25519", "ssh-rsa"))).toBe(false);
 		expect(isSshPublicKey("ssh-ed25519 not-base64!")).toBe(false);
 		expect(isSshPublicKey("ssh-ed25519")).toBe(false);
+	});
+});
+
+describe("ensureNewSshKey", () => {
+	it("returns the fingerprint of a key that is not added yet", async () => {
+		await expect(ensureNewSshKey(ed25519, [])).resolves.toMatch(/^SHA256:/);
+	});
+
+	it("rejects a key whose content is already added under any name", async () => {
+		const fingerprint = await sshFingerprint(ed25519);
+		await expect(
+			ensureNewSshKey(ed25519.replace(" qa", " another name"), [fingerprint])
+		).rejects.toThrow(`This key is already added (${fingerprint}).`);
 	});
 });
