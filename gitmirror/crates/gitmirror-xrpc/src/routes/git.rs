@@ -7,6 +7,7 @@ use bobbin_knot_proxy::KnotHost;
 use gitmirror_git::repo_ext::{MergeError, RepositoryExt as _};
 use gix::ObjectId;
 use gix::bstr::ByteSlice as _;
+use gix::revision::plumbing::Spec as RevSpec;
 use gix::revision::walk::Sorting;
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
 use jacquard_common::ToSmolStr;
@@ -15,7 +16,9 @@ use jacquard_common::service_auth::ServiceAuthClaims;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::string::Datetime;
 use jacquard_identity::resolver::IdentityResolver as _;
-use lexicons::org_tangled::temp::git::{delete_branch, list_commits, sync_fork};
+use lexicons::org_tangled::temp::git::{
+    delete_branch, list_commits, list_commits_by_ref, sync_fork,
+};
 use lexicons::sh_tangled::git::{
     merge_commit,
     temp2::{get_blame, get_diff, get_interdiff, merge_check},
@@ -685,6 +688,60 @@ pub(crate) async fn list_commits(
     .map_err(|e| XrpcError::Internal(e.to_string()))?
     .map(|commits| {
         XrpcResponse(list_commits::ListCommitsOutput {
+            commits,
+            extra_data: Default::default(),
+        })
+    })
+}
+
+fn resolve_ref_ranges(
+    repo: &gix::Repository,
+    ranges: &[SmolStr],
+) -> Result<Vec<SmolStr>, XrpcError> {
+    let peel = |id| -> anyhow::Result<ObjectId> { Ok(repo.find_object(id)?.peel_to_commit()?.id) };
+    ranges
+        .iter()
+        .map(|range| {
+            let resolve = || -> anyhow::Result<SmolStr> {
+                Ok(match repo.rev_parse(range.as_bytes().as_bstr())?.detach() {
+                    RevSpec::Include(id) => peel(id)?.to_smolstr(),
+                    RevSpec::Range { from, to } => format!("{}..{}", peel(from)?, peel(to)?).into(),
+                    spec => anyhow::bail!("The spec isn't currently supported: {spec:?}"),
+                })
+            };
+            resolve().map_err(|e| XrpcError::RefNotFound {
+                rev: range.to_string(),
+                detail: e.to_string(),
+            })
+        })
+        .collect()
+}
+
+#[axum::debug_handler]
+pub(crate) async fn list_commits_by_ref(
+    State(state): State<AppState>,
+    ExtractXrpc(args): ExtractXrpc<list_commits_by_ref::ListCommitsByRefRequest>,
+) -> Result<XrpcResponse<list_commits_by_ref::ListCommitsByRefRequest>, XrpcError> {
+    let repo = open_repos(&state, std::slice::from_ref(&args.repo))?;
+    let stats = state.stats.clone();
+    crate::metrics::blocking(BlockingKind::Git, move || {
+        let ranges = resolve_ref_ranges(&repo, args.ranges.as_deref().unwrap_or_default())?;
+        list_commits_inner(
+            &repo,
+            &stats,
+            list_commits::ListCommits {
+                repos: vec![args.repo],
+                ranges: Some(ranges),
+                limit: args.limit,
+                skip: args.skip,
+                include_stats: args.include_stats,
+            },
+        )
+    })
+    .await
+    .map_err(|e| XrpcError::Internal(e.to_string()))?
+    .map(|commits| {
+        XrpcResponse(list_commits_by_ref::ListCommitsByRefOutput {
             commits,
             extra_data: Default::default(),
         })
@@ -1474,7 +1531,7 @@ mod stat_tests {
             stats,
             list_commits::ListCommits {
                 repos: vec![Did::raw("did:plc:log".into())],
-                ranges: Some(vec![repo.rev_parse_single(range).unwrap().to_smolstr()]),
+                ranges: Some(resolve_ref_ranges(repo, &[range.into()]).unwrap()),
                 include_stats: Some(include_stats),
                 limit: None,
                 skip: None,
@@ -1493,6 +1550,22 @@ mod stat_tests {
                     .map(|s| (s.insertions, s.deletions, s.files_changed))
             })
             .collect()
+    }
+
+    #[test]
+    fn ref_ranges_resolve_to_commit_ids() {
+        let (_root, repo) = fixture();
+        let head = repo.head_id().unwrap().detach();
+        let parent = repo.rev_parse_single("HEAD~1").unwrap().detach();
+
+        assert_eq!(
+            resolve_ref_ranges(&repo, &["main".into(), "HEAD~1..main".into()]).unwrap(),
+            [head.to_smolstr(), format!("{parent}..{head}").into()]
+        );
+        assert!(matches!(
+            resolve_ref_ranges(&repo, &["nope".into()]),
+            Err(XrpcError::RefNotFound { .. })
+        ));
     }
 
     #[test]
