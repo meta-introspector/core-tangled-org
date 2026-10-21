@@ -166,6 +166,7 @@
 			<Button
 				data-testid="star"
 				data-starred={starred}
+				data-failed={failed}
 				variant={failed ? "danger" : "default"}
 				href={signedIn ? undefined : loginHref}
 				disabled={signedIn && (!relation.known || !subjectKey)}
