@@ -1,4 +1,4 @@
-import { early, settle } from "$lib/api/load";
+import { settle } from "$lib/api/load";
 import { loadRepoTree } from "$lib/server/repoIndex";
 import type { PageServerLoad } from "./$types";
 
@@ -6,7 +6,8 @@ import type { PageServerLoad } from "./$types";
 export const load: PageServerLoad = async (event) => {
 	const parent = await event.parent();
 	const tree = loadRepoTree(event, parent, event.params.ref, event.params.path);
-	await early(event, tree.tree);
+	// a file path redirects to its blob page, and client nav only follows a redirect the load throws itself
+	await tree.tree;
 	return settle(
 		{
 			...tree,

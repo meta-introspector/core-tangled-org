@@ -1,4 +1,4 @@
-import { error } from "@sveltejs/kit";
+import { error, redirect } from "@sveltejs/kit";
 import { getRequestEvent } from "$app/server";
 import { createBobbinClient } from "$lib/api/client";
 import {
@@ -36,6 +36,7 @@ import {
 	type RepoAvailability
 } from "$lib/api/repoIndex";
 import type { RepoInfo } from "$lib/components/repo/types";
+import { blobHref } from "$lib/components/repo/urls";
 import { renderDocument } from "$lib/markup/render";
 
 export interface RepoParent {
@@ -206,7 +207,7 @@ export const loadRepoIndex = (
 };
 
 export const loadRepoTree = (
-	event: RepoLoadEvent,
+	event: RepoLoadEvent & { params: { handle: string; repo: string } },
 	parent: RepoParent,
 	ref: string,
 	path: string
@@ -218,10 +219,9 @@ export const loadRepoTree = (
 		const git = gitTarget(parent.publicConfig, requireGit(repo), fetch);
 		const result = await orNull(gitTree(git, { ref, path }));
 		const files = sortTreeEntries((result?.files ?? []).map(toTreeEntrySummary));
-		// git cannot store an empty directory. so nothing here means the path is a
-		// file, or was never there
+		// the mirror lists nothing for a file and git can't keep an empty dir, so empty means blob or nothing
 		if (result === null || files.length === 0) {
-			error(404, `${path} does not exist at ${ref}`);
+			redirect(307, blobHref(event.params.handle, event.params.repo, ref, path));
 		}
 
 		const readme = readmeOf(result);
