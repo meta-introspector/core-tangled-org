@@ -455,27 +455,15 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					}
 				}()
 
+				// opened once the workflow holds a slot, so a queued one doesn't hold a file
 				var wfLogger models.WorkflowLogger
-				closeLog := func() {}
-				if p, ok := eng.(workflowLoggerProvider); ok {
-					wfLogger = p.WorkflowLogger(wid)
-				} else if fileLogger, err := models.NewFileWorkflowLogger(cfg.Server.LogDir, wid, secretValues, models.WithMaxLogBytes(cfg.Server.LogMaxBytes)); err != nil {
-					wl.WarnContext(wfCtx, "failed to setup step logger; logs will not be persisted", "error", err)
-					wfLogger = models.NullLogger{}
-				} else {
-					wl.InfoContext(wfCtx, "setup step logger; logs will be persisted", "logDir", cfg.Server.LogDir, "wid", wid)
-					wfLogger = fileLogger
-					var closeOnce sync.Once
-					closeLog = func() {
-						closeOnce.Do(func() {
-							if err := fileLogger.Close(); err != nil {
-								wl.ErrorContext(wfCtx, "failed to close workflow log", "wid", wid, "err", err)
-							}
-						})
+				// set once a file logger exists, which is also when there is a log to archive
+				var closeLog func()
+				defer func() {
+					if closeLog != nil {
+						archiveWorkflowLog(wl, stores, db, cfg.Server.LogDir, wid, repoDID)
 					}
-					defer archiveWorkflowLog(wl, stores, db, cfg.Server.LogDir, wid, repoDID)
-					defer closeLog()
-				}
+				}()
 
 				timeoutCtx, timeoutCancel := context.WithTimeout(wfCtx, workflowTimeout)
 				defer timeoutCancel()
@@ -505,7 +493,9 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					}
 				}
 				defer func() {
-					closeLog()
+					if closeLog != nil {
+						closeLog()
+					}
 					if publishTerminalStatus != nil {
 						publishTerminalStatus()
 					}
@@ -554,6 +544,23 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					}
 					slotAcquired = true
 					remoteExecutionStarted = true
+				}
+				if p, ok := eng.(workflowLoggerProvider); ok {
+					wfLogger = p.WorkflowLogger(wid)
+				} else if fileLogger, err := models.NewFileWorkflowLogger(cfg.Server.LogDir, wid, secretValues, models.WithMaxLogBytes(cfg.Server.LogMaxBytes)); err != nil {
+					wl.WarnContext(wfCtx, "failed to setup step logger; logs will not be persisted", "error", err)
+					wfLogger = models.NullLogger{}
+				} else {
+					wl.InfoContext(wfCtx, "setup step logger; logs will be persisted", "logDir", cfg.Server.LogDir, "wid", wid)
+					wfLogger = fileLogger
+					var closeOnce sync.Once
+					closeLog = func() {
+						closeOnce.Do(func() {
+							if err := fileLogger.Close(); err != nil {
+								wl.ErrorContext(wfCtx, "failed to close workflow log", "wid", wid, "err", err)
+							}
+						})
+					}
 				}
 				runStart = time.Now()
 
