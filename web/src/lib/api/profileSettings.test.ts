@@ -144,6 +144,18 @@ describe("profileFromForm", () => {
 			profileFromForm({ ...formFromProfile(null), links: ["ftp://x.example"] }, null)
 		).toThrow("Links must use http or https.");
 	});
+
+	it("rejects links without a full domain", () => {
+		expect(() =>
+			profileFromForm({ ...formFromProfile(null), links: ["settings"] }, null)
+		).toThrow("Links need a full domain, like example.com.");
+	});
+
+	it("rejects text that cannot become a url", () => {
+		expect(() =>
+			profileFromForm({ ...formFromProfile(null), links: ["not a url at all"] }, null)
+		).toThrow("Enter a valid URL, like example.com.");
+	});
 });
 
 describe("writeProfile", () => {

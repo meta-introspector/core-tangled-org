@@ -10,15 +10,19 @@ type ProfileLink = NonNullable<ProfileRecord["links"]>[number];
 export const normalizeProfileLink = (raw: string): ProfileLink | undefined => {
 	const trimmed = raw.trim();
 	if (!trimmed) return undefined;
+	if (/\s/.test(trimmed)) throw new Error("Enter a valid URL, like example.com.");
 
 	let url: URL;
 	try {
 		url = new URL(/^[a-z][a-z\d+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`);
 	} catch {
-		throw new Error("Links must be valid URLs.");
+		throw new Error("Enter a valid URL, like example.com.");
 	}
 	if (url.protocol !== "http:" && url.protocol !== "https:") {
 		throw new Error("Links must use http or https.");
+	}
+	if (!url.hostname.includes(".")) {
+		throw new Error("Links need a full domain, like example.com.");
 	}
 	return url.toString() as ProfileLink;
 };

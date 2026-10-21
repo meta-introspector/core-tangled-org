@@ -11,6 +11,7 @@
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { PROFILE_LIMITS, putProfile } from "#lib/api/profile.ts";
 	import { awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
+	import { LINK_SLOTS, normalizeProfileLink } from "#lib/api/profileSettings.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import { createAction } from "#lib/action.svelte.ts";
@@ -31,15 +32,32 @@
 	let pronouns = $state(seed?.pronouns ?? "");
 	let location = $state(seed?.location ?? "");
 	let links = $state(
-		Array.from({ length: 5 }, (_, index) => ({
-			value: (seed?.links?.[index] as string | undefined) ?? ""
+		Array.from({ length: LINK_SLOTS }, (_, index) => ({
+			value: (seed?.links?.[index] as string | undefined) ?? "",
+			error: undefined as string | undefined
 		}))
 	);
+	const uid = $props.id();
+
+	const checkLinks = () =>
+		links.map((link) => {
+			try {
+				const normalized = normalizeProfileLink(link.value);
+				link.error = undefined;
+				return normalized;
+			} catch (cause) {
+				link.error = cause instanceof Error ? cause.message : String(cause);
+				return undefined;
+			}
+		});
+
 	const save = createAction(async (event: SubmitEvent) => {
 		event.preventDefault();
 		const agent = auth.agent;
 		if (!agent) return;
-		const cleanLinks = links.map((link) => link.value.trim()).filter(Boolean);
+		const checked = checkLinks();
+		if (links.some((link) => link.error)) return;
+		const cleanLinks = checked.filter((link) => link !== undefined);
 		const record: ProfileRecord = {
 			...profile,
 			$type: "org.tangled.actor.profile",
@@ -99,8 +117,20 @@
 				data-index={index}
 				iconLeft={Link}
 				placeholder={`Social link ${index + 1}`}
+				label={`Social link ${index + 1}`}
+				error={!!link.error}
+				aria-describedby={link.error ? `${uid}-link-${index}-error` : undefined}
+				oninput={() => (link.error = undefined)}
 				bind:value={link.value}
 			/>
+			{#if link.error}
+				<p
+					id={`${uid}-link-${index}-error`}
+					class="typography-paragraph-small text-foreground-danger"
+				>
+					{link.error}
+				</p>
+			{/if}
 		{/each}
 	</div>
 
