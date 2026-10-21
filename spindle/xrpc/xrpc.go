@@ -50,6 +50,25 @@ func limitBody(next http.Handler) http.Handler {
 	})
 }
 
+// a banned did can't use this spindle at all, so every authed route checks it here and not in each handler
+func (x *Xrpc) refuseBanned(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if actor, ok := r.Context().Value(ActorDid).(syntax.DID); ok {
+			ban, err := x.Db.GetBan(actor)
+			if err != nil {
+				writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
+				return
+			}
+			if ban != nil {
+				x.Logger.WarnContext(r.Context(), "refusing a banned did", "did", actor)
+				writeError(w, xrpcerr.NewXrpcError(xrpcerr.WithTag("AccessControl"), xrpcerr.WithMessage("This DID is banned on this spindle.")), http.StatusForbidden)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
 func requireSha(sha string) error {
 	if len(sha) != 40 {
 		return fmt.Errorf("sha must be a 40-character commit hash")
@@ -136,34 +155,40 @@ func (x *Xrpc) Router() http.Handler {
 	r.Group(func(r chi.Router) {
 		r.Use(x.ServiceAuth.VerifyServiceAuth)
 
+		// who pushed is checked on the event path, the token here is the knot's own
 		r.Post("/"+org_tangled.EventNotifyEventNSID, x.handleOrgTangledEventNotifyEvent)
-		r.Post("/"+org_tangled.SecretAddSecretNSID, x.handleOrgTangledSecretAddSecret)
-		r.Post("/"+org_tangled.SecretRemoveSecretNSID, x.handleOrgTangledSecretRemoveSecret)
-		r.Get("/"+org_tangled.SecretListSecretsNSID, x.handleOrgTangledSecretListSecrets)
-		r.Post("/"+tangled.CiCancelPipelineNSID, x.CancelPipeline)
-		r.Post("/"+tangled.CiTriggerPipelineNSID, x.TriggerPipeline)
-		r.Post("/"+org_tangled.TempSpindleQuotaSetNSID, x.SetLimit)
-		r.Post("/"+org_tangled.TempSpindleQuotaUnsetNSID, x.UnsetLimit)
-		r.Get("/"+org_tangled.TempSpindleQuotaGetNSID, x.GetLimit)
-		r.Get("/"+org_tangled.TempSpindleQuotaListNSID, x.ListLimits)
-		r.Get("/"+org_tangled.TempSpindleQuotaUsageNSID, x.GetUsage)
-		r.Post("/"+org_tangled.TempSpindleModerationBanNSID, x.Ban)
-		r.Post("/"+org_tangled.TempSpindleModerationUnbanNSID, x.Unban)
-		r.Get("/"+org_tangled.TempSpindleModerationGetBanNSID, x.GetBan)
-		r.Get("/"+org_tangled.TempSpindleModerationListBansNSID, x.ListBans)
-		r.Post("/"+org_tangled.TempSpindleAllowListAddNSID, x.AllowListAdd)
-		r.Post("/"+org_tangled.TempSpindleAllowListRemoveNSID, x.AllowListRemove)
-		r.Get("/"+org_tangled.TempSpindleAllowListListNSID, x.AllowListList)
-		r.Post("/"+org_tangled.TempServerCreateInviteCodeNSID, x.CreateInviteCode)
-		r.Post("/"+org_tangled.TempServerRedeemInviteCodeNSID, x.RedeemInviteCode)
 
-		r.Post("/"+org_tangled.TempWebhookCreateWebhookNSID, x.WebhookCreate)
-		r.Post("/"+org_tangled.TempWebhookUpdateWebhookNSID, x.WebhookUpdate)
-		r.Post("/"+org_tangled.TempWebhookDeleteWebhookNSID, x.WebhookDelete)
-		r.Post("/"+org_tangled.TempWebhookToggleWebhookNSID, x.WebhookToggle)
-		r.Post("/"+org_tangled.TempWebhookRetryDeliveryNSID, x.WebhookRetryDelivery)
-		r.Get("/"+org_tangled.TempWebhookListWebhooksNSID, x.WebhookList)
-		r.Get("/"+org_tangled.TempWebhookGetDeliveriesForWebhooksNSID, x.WebhookGetDeliveriesForWebhooks)
+		r.Group(func(r chi.Router) {
+			r.Use(x.refuseBanned)
+
+			r.Post("/"+org_tangled.SecretAddSecretNSID, x.handleOrgTangledSecretAddSecret)
+			r.Post("/"+org_tangled.SecretRemoveSecretNSID, x.handleOrgTangledSecretRemoveSecret)
+			r.Get("/"+org_tangled.SecretListSecretsNSID, x.handleOrgTangledSecretListSecrets)
+			r.Post("/"+tangled.CiCancelPipelineNSID, x.CancelPipeline)
+			r.Post("/"+tangled.CiTriggerPipelineNSID, x.TriggerPipeline)
+			r.Post("/"+org_tangled.TempSpindleQuotaSetNSID, x.SetLimit)
+			r.Post("/"+org_tangled.TempSpindleQuotaUnsetNSID, x.UnsetLimit)
+			r.Get("/"+org_tangled.TempSpindleQuotaGetNSID, x.GetLimit)
+			r.Get("/"+org_tangled.TempSpindleQuotaListNSID, x.ListLimits)
+			r.Get("/"+org_tangled.TempSpindleQuotaUsageNSID, x.GetUsage)
+			r.Post("/"+org_tangled.TempSpindleModerationBanNSID, x.Ban)
+			r.Post("/"+org_tangled.TempSpindleModerationUnbanNSID, x.Unban)
+			r.Get("/"+org_tangled.TempSpindleModerationGetBanNSID, x.GetBan)
+			r.Get("/"+org_tangled.TempSpindleModerationListBansNSID, x.ListBans)
+			r.Post("/"+org_tangled.TempSpindleAllowListAddNSID, x.AllowListAdd)
+			r.Post("/"+org_tangled.TempSpindleAllowListRemoveNSID, x.AllowListRemove)
+			r.Get("/"+org_tangled.TempSpindleAllowListListNSID, x.AllowListList)
+			r.Post("/"+org_tangled.TempServerCreateInviteCodeNSID, x.CreateInviteCode)
+			r.Post("/"+org_tangled.TempServerRedeemInviteCodeNSID, x.RedeemInviteCode)
+
+			r.Post("/"+org_tangled.TempWebhookCreateWebhookNSID, x.WebhookCreate)
+			r.Post("/"+org_tangled.TempWebhookUpdateWebhookNSID, x.WebhookUpdate)
+			r.Post("/"+org_tangled.TempWebhookDeleteWebhookNSID, x.WebhookDelete)
+			r.Post("/"+org_tangled.TempWebhookToggleWebhookNSID, x.WebhookToggle)
+			r.Post("/"+org_tangled.TempWebhookRetryDeliveryNSID, x.WebhookRetryDelivery)
+			r.Get("/"+org_tangled.TempWebhookListWebhooksNSID, x.WebhookList)
+			r.Get("/"+org_tangled.TempWebhookGetDeliveriesForWebhooksNSID, x.WebhookGetDeliveriesForWebhooks)
+		})
 	})
 
 	// service query endpoints (no auth required)

@@ -45,8 +45,10 @@ func TestJSONEndpointsStopReadingAnOversizedBody(t *testing.T) {
 	ident := &identity.Identity{DID: actor, Keys: map[string]identity.VerificationMethod{
 		"atproto": {Type: "Multikey", PublicKeyMultibase: pub.Multibase()},
 	}}
+	d, _ := newTestXrpcDB(t)
 	x := &Xrpc{
 		Logger:      slog.Default(),
+		Db:          d,
 		Config:      &config.Config{},
 		ServiceAuth: serviceauth.NewServiceAuth(slog.Default(), idresolver.MockDirectory{Ident: ident}, "did:web:spindle.test"),
 	}
