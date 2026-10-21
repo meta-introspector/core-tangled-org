@@ -58,6 +58,11 @@
 	const deleting = async ({ canvas }: PlayContext) => {
 		const row = await rowOf(canvas, unverifiedEmail);
 		await userEvent.click(row.getByRole("button", { name: /delete/i }));
+		const dialog = within(document.body).getByRole("dialog");
+		await waitFor(() => expect(dialog).toBeVisible());
+		await expect(within(dialog).getByText("Delete email?")).toBeInTheDocument();
+		await expect(canvas.getByText(unverifiedEmail)).toBeInTheDocument();
+		await userEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 		await waitFor(() => expect(canvas.queryByText(unverifiedEmail)).toBeNull());
 	};
 

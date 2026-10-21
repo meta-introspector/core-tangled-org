@@ -16,6 +16,7 @@
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import bonesLoadingprimitivesShortText from "#lib/bones/bones-loadingprimitives--short-text.bones.json";
 	import Button from "#lib/components/ui/Button.svelte";
+	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
@@ -143,6 +144,21 @@
 		await deleteEmail(ctx, address);
 		load.update((rows) => (rows ? removeEmailRow(rows, address) : rows));
 	});
+
+	let deleteConfirmOpen = $state(false);
+	let emailPendingDelete = $state<string | null>(null);
+
+	const confirmDelete = (address: string) => {
+		if (deleteOne.loading) return;
+		emailPendingDelete = address;
+		deleteConfirmOpen = true;
+	};
+
+	const removeSelected = async () => {
+		if (!emailPendingDelete) return;
+		await deleteOne.run(emailPendingDelete);
+		if (!deleteOne.error) deleteConfirmOpen = false;
+	};
 </script>
 
 {#if !embedded}
@@ -275,7 +291,7 @@
 							variant="destructive"
 							icon={Trash}
 							disabled={deleteOne.loading}
-							onclick={() => deleteOne.run(email.address)}
+							onclick={() => confirmDelete(email.address)}
 						>
 							Delete
 						</Button>
@@ -290,3 +306,14 @@
 		<p class="typography-paragraph-regular text-foreground-muted">{resendNotice}</p>
 	{/if}
 </div>
+
+<ConfirmModal
+	bind:open={deleteConfirmOpen}
+	title="Delete email?"
+	description={emailPendingDelete
+		? `Are you sure you want to delete ${emailPendingDelete}?`
+		: undefined}
+	confirmLabel="Delete"
+	loading={deleteOne.loading}
+	onconfirm={removeSelected}
+/>
