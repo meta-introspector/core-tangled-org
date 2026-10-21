@@ -350,7 +350,7 @@
 
 	// Interdiff left trees exist only in mirror memory; format-patch requires a ref.
 	const patchUrl = $derived(
-		!data.commitsFailed && diffSpec.kind === "diff"
+		!data.commitsFailed && diffSpec.kind === "diff" && data.repo.repoDid
 			? formatPatchUrl(diffDeps.git.ctx.serviceUrl, {
 					repo: data.repo.repoDid,
 					from: diffSpec.version.base,
@@ -483,7 +483,7 @@
 		await eraseComment(agent, knot, cobRefOf(comment));
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
-			await awaitDeletedRecord(ctx, comment.uri);
+			await awaitDeletedRecord(ctx, atUriOf(comment.uri));
 		}
 		ownLocal().changed[comment.uri] = null;
 	};
@@ -637,7 +637,7 @@
 				base: gitOidOf(mergeBase.commit),
 				head: gitOidOf(oid)
 			},
-			{ repo: source.repo, branch: source.branch }
+			{ repo: didOf(source.repo), branch: source.branch }
 		);
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });

@@ -14,7 +14,7 @@ export const load: PageLoad = async (event) => {
 
 	const page = Promise.all([parent.repo, parent.pullPage, parent.versionPage]).then(
 		([repo, pullPage, versionPage]) => {
-			if ("redirectTo" in versionPage) return versionPage;
+			if (versionPage.redirectTo !== undefined) return { redirectTo: versionPage.redirectTo };
 			const { pull } = pullPage;
 			const { commits } = versionPage;
 			const route = pullPage.versionsFailed
