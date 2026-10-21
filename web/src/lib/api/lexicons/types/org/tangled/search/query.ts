@@ -7,6 +7,10 @@ const _hitSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.literal("org.tangled.search.query#hit"),
   ),
+  /**
+   * Present for tickets. The account that opened the ticket, the editor of its first version.
+   */
+  author: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.didString()),
   cid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
   /**
    * Present for tickets.

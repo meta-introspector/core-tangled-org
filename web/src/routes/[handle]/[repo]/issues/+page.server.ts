@@ -13,7 +13,7 @@ import { queryFromUrl } from "#lib/ticketQuery.ts";
 import type { PageServerLoad } from "./$types";
 
 const ISSUE_LIMIT = 30;
-const AUTHOR_TARGETS = ["hits[].value.x-tngl-editor", "hits[].uri"];
+const AUTHOR_TARGETS = ["hits[].author", "hits[].uri"];
 
 export const load: PageServerLoad = async (event) => {
 	const parent = await event.parent();
@@ -51,7 +51,6 @@ export const load: PageServerLoad = async (event) => {
 
 	const issues = Promise.all([search, repo, definitions]).then(([{ result }, r, defs]) =>
 		(result?.output.hits ?? []).map((hit): IssueSummary => {
-			// TODO: get the OG author from x-tngl-editor field of OG record
 			const author = authorOf(result!.data, hit, TICKET_AUTHOR_DOCS);
 			return {
 				uri: hit.uri,

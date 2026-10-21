@@ -15,7 +15,7 @@ const _ticketViewDetailedSchema = /*#__PURE__*/ v.object({
     /*#__PURE__*/ v.literal("org.tangled.track.defs#ticketViewDetailed"),
   ),
   /**
-   * Last editor of the ticket record (`x-tngl-editor`).
+   * The account that opened the ticket, the editor of its first version. Not the account that last edited or closed it.
    */
   get author() {
     return OrgTangledActorDefs.profileViewBasicSchema;

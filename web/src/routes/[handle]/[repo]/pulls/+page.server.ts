@@ -32,7 +32,7 @@ export const load: PageServerLoad = async (event) => {
 					limit: PULL_LIMIT,
 					offset,
 					enrich: [
-						target(TICKET_AUTHOR_DOCS, ["hits[].value.x-tngl-editor", "hits[].uri"])
+						target(TICKET_AUTHOR_DOCS, ["hits[].author", "hits[].uri"])
 					]
 				})
 			: { result: null }
@@ -44,7 +44,6 @@ export const load: PageServerLoad = async (event) => {
 
 	const pulls = Promise.all([search, repo, definitions]).then(([{ result }, r, defs]) =>
 		(result?.output.hits ?? []).map((hit): PullSummary => {
-			// TODO: get the OG author from x-tngl-editor field of OG record
 			const author = authorOf(result!.data, hit, TICKET_AUTHOR_DOCS);
 			return {
 				uri: hit.uri,

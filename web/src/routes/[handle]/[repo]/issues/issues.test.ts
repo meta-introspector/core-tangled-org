@@ -5,6 +5,7 @@ import { TYPE_MINIDOC } from "#lib/api/enrich.ts";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 const AUTHOR_DID = "did:plc:2zcfjzyocp6kapg6jc4eacok";
+const CLOSER_DID = "did:plc:closer5kapg6jc4eacokzzzz";
 
 const json = (body: unknown, status = 200): Response =>
 	new Response(JSON.stringify(body), {
@@ -25,11 +26,12 @@ const searchResponse = () =>
 					score: 3.2,
 					state: "open",
 					commentCount: 4,
+					author: AUTHOR_DID,
 					value: {
 						title: { text: "kelp crash on save" },
 						state: "open",
 						createdAt: "2026-08-04T09:00:00.000Z",
-						"x-tngl-editor": AUTHOR_DID
+						"x-tngl-editor": CLOSER_DID
 					}
 				}
 			]

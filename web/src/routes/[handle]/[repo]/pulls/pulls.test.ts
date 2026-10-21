@@ -5,6 +5,7 @@ import { TYPE_MINIDOC } from "#lib/api/enrich.ts";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 const AUTHOR_DID = "did:plc:2zcfjzyocp6kapg6jc4eacok";
+const MERGER_DID = "did:plc:merger5kapg6jc4eacokzzzz";
 
 const jsonResponse = (body: unknown): Response =>
 	new Response(JSON.stringify(body), {
@@ -25,12 +26,13 @@ const pullsResponse = () =>
 					cid: "bafyreidakrovoxr2yfueukylm44kthte5g3usyex27e5cqv3nkze7tfxb4",
 					state: "completed",
 					commentCount: 2,
+					author: AUTHOR_DID,
 					value: {
 						title: { text: "fix: cli failures" },
 						state: "completed",
 						createdAt: "2026-08-04T09:00:00.000Z",
 						targetBranch: "main",
-						"x-tngl-editor": AUTHOR_DID
+						"x-tngl-editor": MERGER_DID
 					}
 				}
 			]
@@ -68,7 +70,7 @@ const makeEvent = (search = "") => {
 };
 
 describe("pulls load", () => {
-	it("names the ticket's writer instead of the repo did", async () => {
+	it("names whoever opened the pull, not whoever merged it", async () => {
 		const { event, fetchMock } = makeEvent();
 		const data = (await load(event))!;
 
@@ -87,7 +89,7 @@ describe("pulls load", () => {
 			{
 				source: "org.tangled.track.ticket:.repo",
 				type: TYPE_MINIDOC,
-				targets: ["hits[].value.x-tngl-editor", "hits[].uri"]
+				targets: ["hits[].author", "hits[].uri"]
 			}
 		]);
 	});

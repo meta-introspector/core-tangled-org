@@ -6,6 +6,10 @@ const _issueListItemSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.literal("org.tangled.repo.listIssues#issueListItem"),
   ),
+  /**
+   * The account that opened the record, the editor of its first version. Left out when the author can't be told.
+   */
+  author: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.didString()),
   cid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
   /**
    * Count of sh.tangled.repo.issue.comment records targeting this issue.
