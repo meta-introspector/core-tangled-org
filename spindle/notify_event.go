@@ -355,9 +355,9 @@ func (s *Spindle) repoForPush(ctx context.Context, k knotclient.Knot, repoDid sy
 	return repo, nil
 }
 
-// the knot drops what a 4xx refuses, so a refusal that wraps errRevRefused gets one
+// the knot drops what a 4xx refuses, so a refusal a retry would only repeat gets one
 func refusedAsStatus(err error) error {
-	if errors.Is(err, errRevRefused) {
+	if errors.Is(err, errRevRefused) || errors.Is(err, errTooManyWorkflowFiles) {
 		return notifyStatus{http.StatusUnprocessableEntity, err}
 	}
 	return err

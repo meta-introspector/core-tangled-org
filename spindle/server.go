@@ -1270,6 +1270,9 @@ func (s *Spindle) loadPipeline(ctx context.Context, repoUri, repoPath, rev strin
 		if !ok || len(fields) != 3 || (fields[0] != "100644" && fields[0] != "100755") {
 			continue
 		}
+		if len(rawPipeline) >= maxWorkflowFiles {
+			return nil, "", fmt.Errorf("%w: more than %d files under %s", errTooManyWorkflowFiles, maxWorkflowFiles, workflow.WorkflowDir)
+		}
 		contents, err := gitutil.Output(ctx, "-C", repoPath, "cat-file", "blob", fields[2])
 		if err != nil {
 			return nil, "", fmt.Errorf("reading raw content of '%s': %w", path, err)
