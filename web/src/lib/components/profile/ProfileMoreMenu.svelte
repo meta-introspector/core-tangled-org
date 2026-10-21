@@ -1,8 +1,6 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
-	import Rss from "$icon/rss";
 	import ReportItems from "#lib/components/moderation/ReportItems.svelte";
-	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
+	import { createReporting } from "#lib/components/moderation/reporting.svelte.ts";
 	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
 
 	let {
@@ -12,11 +10,12 @@
 		identity: { did: string; handle: string };
 		buttonVariant?: "default" | "ghost";
 	} = $props();
+
+	const reporting = createReporting();
 </script>
 
-<MoreMenu label={`More actions for @${identity.handle}`} {buttonVariant}>
-	<DropdownItem icon={Rss} href={resolve(`/${identity.handle}/feed.atom` as "/")}>
-		Atom feed
-	</DropdownItem>
-	<ReportItems authorDid={identity.did} authorHandle={identity.handle} />
-</MoreMenu>
+{#if reporting.canReport(identity.did)}
+	<MoreMenu label={`More actions for @${identity.handle}`} {buttonVariant}>
+		<ReportItems authorDid={identity.did} authorHandle={identity.handle} />
+	</MoreMenu>
+{/if}
