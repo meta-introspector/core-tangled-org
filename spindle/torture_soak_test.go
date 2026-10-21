@@ -15,13 +15,12 @@ import (
 )
 
 func init() {
-	// steady mixed traffic for a long time, to see what grows that shouldn't
-	registerTorture("soak", func(r *tortureRun) {
+	registerTorture("soak", "steady mixed traffic for a long time, to see what grows that shouldn't", func(r *tortureRun) {
 		knots := r.load("knots", 4)
-		perKnot := int(r.param("repos_per_knot", 3))
-		length := r.duration("length", 3*time.Minute)
-		interval := r.duration("push_interval", time.Second)
-		churn := r.duration("collab_interval", 500*time.Millisecond)
+		perKnot := 3
+		length := 3 * time.Minute
+		interval := time.Second
+		churn := 500 * time.Millisecond
 		step := "lines 200; sleep " + r.duration("step", 100*time.Millisecond).String()
 
 		commits := int(length/interval)/perKnot + 2
@@ -88,7 +87,8 @@ func init() {
 		})
 		wg.Wait()
 		st.report(r, "notify_")
-		for gauge, limit := range map[string]float64{"goroutines": 10, "fds": 2, "heap_mb": 5} {
+		// no heap check, HeapInuse moves with the gc phase and the fake jetstream holds every event
+		for gauge, limit := range map[string]float64{"goroutines": 10, "fds": 2} {
 			growth := r.growth(gauge)
 			r.check(gauge+" stays flat", growth <= limit, "%s grows %.1f per minute over the second half, want <= %.0f", gauge, growth, limit)
 		}

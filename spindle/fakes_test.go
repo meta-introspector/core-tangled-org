@@ -311,7 +311,7 @@ type world struct {
 	hyd    *fakeHydrant
 	skew   atomic.Int64
 	cgi    *cgi.Handler
-	// read at boot, empty means open admission and the usual spindle owner
+	// empty means open admission and the usual spindle owner
 	admission config.Admission
 	owner     syntax.DID
 
@@ -499,23 +499,38 @@ func (w *world) serve(repo syntax.DID, name string, collaborators ...syntax.DID)
 }
 
 func (w *world) emitManifest(repo syntax.DID) int64 {
-	w.knot.mu.Lock()
-	value := w.knot.records[repo.String()+"|"+org_tangled.RepoManifestNSID+"|"+knotclient.ManifestRkey]
-	w.knot.mu.Unlock()
-	return w.js.commit(repo, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, jmodels.CommitOperationUpdate, value)
+	return w.js.manifest(repo, w.knot.record(repo, org_tangled.RepoManifestNSID, knotclient.ManifestRkey))
 }
 
 func (w *world) emitCollaborator(repo, who syntax.DID, op string) int64 {
+	return w.js.collaborator(repo, who, op)
+}
+
+func (w *world) emitDeclaration(name string, repo syntax.DID) int64 {
+	return w.js.declaration(testOwner, name, repo)
+}
+
+func (j *fakeJetstream) manifest(repo syntax.DID, value any) int64 {
+	return j.commit(repo, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, jmodels.CommitOperationUpdate, value)
+}
+
+func (j *fakeJetstream) collaborator(repo, who syntax.DID, op string) int64 {
 	var record any
 	if op != jmodels.CommitOperationDelete {
 		record = map[string]string{"createdAt": "2026-01-01T00:00:00Z"}
 	}
-	return w.js.commit(repo, org_tangled.GraphCollaboratorNSID, who.String(), op, record)
+	return j.commit(repo, org_tangled.GraphCollaboratorNSID, who.String(), op, record)
 }
 
-func (w *world) emitDeclaration(name string, repo syntax.DID) int64 {
+func (j *fakeJetstream) declaration(owner syntax.DID, name string, repo syntax.DID) int64 {
 	record := org_tangled.RepoDeclaration{LexiconTypeID: org_tangled.RepoDeclarationNSID, Repo: repo.String()}
-	return w.js.commit(testOwner, org_tangled.RepoDeclarationNSID, strings.ToLower(name), opCreate, record)
+	return j.commit(owner, org_tangled.RepoDeclarationNSID, strings.ToLower(name), opCreate, record)
+}
+
+func (k *fakeKnot) record(repo syntax.DID, collection, rkey string) any {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.records[repo.String()+"|"+collection+"|"+rkey]
 }
 
 func (w *world) backfillOwner(did syntax.DID) {
@@ -526,12 +541,16 @@ func (w *world) backfillOwner(did syntax.DID) {
 		w.hyd.setRepo(failedWith(did, "transport", 0))
 		return
 	}
-	// queued while the events land, or a listing would call it backfilled too early
-	w.hyd.setRepo(retrying(did))
-	for _, rec := range w.recordsFor(did) {
-		w.hyd.addEvent(rec)
+	w.hyd.backfill(did, w.knot.recordsOf(did))
+}
+
+// set the repo first, or a listing can call it backfilled before the events land
+func (f *fakeHydrant) backfill(did syntax.DID, events []tapc.RecordEventData) {
+	f.setRepo(retrying(did))
+	for _, rec := range events {
+		f.addEvent(rec)
 	}
-	w.hyd.setRepo(synced(did))
+	f.setRepo(synced(did))
 }
 
 func (w *world) setHydrantFailing(did syntax.DID, on bool) {
@@ -541,27 +560,23 @@ func (w *world) setHydrantFailing(did syntax.DID, on bool) {
 }
 
 // backfill only sees current state, so every record is a create
-func (w *world) recordsFor(did syntax.DID) []tapc.RecordEventData {
+func (k *fakeKnot) recordsOf(did syntax.DID) []tapc.RecordEventData {
 	var out []tapc.RecordEventData
-	add := func(collection, rkey string, value any) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	prefix := did.String() + "|"
+	for key, value := range k.records {
+		rest, ok := strings.CutPrefix(key, prefix)
+		if !ok {
+			continue
+		}
+		collection, rkey, _ := strings.Cut(rest, "|")
 		raw, err := json.Marshal(value)
 		if err != nil {
 			panic(err)
 		}
 		out = append(out, tapc.RecordEventData{Did: did, Collection: syntax.NSID(collection), Rkey: syntax.RecordKey(rkey), Rev: "rev", Action: tapc.RecordCreateAction, Record: raw})
 	}
-
-	w.knot.mu.Lock()
-	prefix := did.String() + "|"
-	for key, value := range w.knot.records {
-		rest, ok := strings.CutPrefix(key, prefix)
-		if !ok {
-			continue
-		}
-		collection, rkey, _ := strings.Cut(rest, "|")
-		add(collection, rkey, value)
-	}
-	w.knot.mu.Unlock()
 	return out
 }
 

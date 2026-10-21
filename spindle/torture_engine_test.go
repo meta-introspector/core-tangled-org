@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,27 +22,21 @@ import (
 	"tangled.org/core/spindle/secrets"
 )
 
-// runs no code. a step is a list of commands split by ';':
-//
-//	sleep 200ms   log 1048576   lines 10000   fail   hang
-//
-// so every number it produces is about spindle's bookkeeping, not a workload
+// runs no real work, so the numbers only measure spindle's bookkeeping
 type tortureEngine struct {
 	slots   *engine.SemaphoreSlotter
 	timeout time.Duration
 
 	running atomic.Int64
-	peak    atomic.Int64
 	started atomic.Int64
-	ended   atomic.Int64
 
 	mu sync.Mutex
-	// owner of every workflow in the order they started, for fairness
 	order []string
+	took  map[string]time.Duration
 }
 
 func newTortureEngine() *tortureEngine {
-	return &tortureEngine{slots: engine.NewSemaphoreSlotter(0), timeout: 5 * time.Minute}
+	return &tortureEngine{slots: engine.NewSemaphoreSlotter(0), timeout: 5 * time.Minute, took: map[string]time.Duration{}}
 }
 
 type tortureStep struct {
@@ -79,9 +74,7 @@ func (e *tortureEngine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.
 
 func (e *tortureEngine) SetupWorkflow(_ context.Context, _ models.WorkflowId, wf *models.Workflow, _ models.WorkflowLogger) error {
 	e.started.Add(1)
-	if n := e.running.Add(1); n > e.peak.Load() {
-		e.peak.Store(n)
-	}
+	e.running.Add(1)
 	e.mu.Lock()
 	e.order = append(e.order, wf.OwnerDID)
 	e.mu.Unlock()
@@ -96,7 +89,6 @@ func (e *tortureEngine) AcquireWorkflowSlot(ctx context.Context, wid models.Work
 
 func (e *tortureEngine) DestroyWorkflow(context.Context, models.WorkflowId) error {
 	e.running.Add(-1)
-	e.ended.Add(1)
 	return nil
 }
 
@@ -106,6 +98,12 @@ func (e *tortureEngine) QuotaResources(*models.Workflow) quota.Resources {
 
 func (e *tortureEngine) RunStep(ctx context.Context, _ models.WorkflowId, w *models.Workflow, idx int, _ []secrets.UnlockedSecret, wfLogger models.WorkflowLogger) error {
 	out := wfLogger.DataWriter(idx, "stdout")
+	start := time.Now()
+	defer func() {
+		e.mu.Lock()
+		e.took[w.Steps[idx].Command()] = time.Since(start)
+		e.mu.Unlock()
+	}()
 	for _, command := range strings.Split(w.Steps[idx].Command(), ";") {
 		verb, arg, _ := strings.Cut(strings.TrimSpace(command), " ")
 		switch verb {
@@ -140,6 +138,15 @@ func (e *tortureEngine) RunStep(ctx context.Context, _ models.WorkflowId, w *mod
 					return err
 				}
 			}
+		case "raw", "dribble", "longline":
+			n, err := strconv.Atoi(arg)
+			if err != nil {
+				return err
+			}
+			chunk := map[string]int{"raw": 64 << 10, "dribble": 16, "longline": 64 << 10}[verb]
+			if err := writeChunks(out, n, chunk, verb == "longline"); err != nil {
+				return err
+			}
 		case "fail":
 			return errors.New("torture step failed on purpose")
 		case "hang":
@@ -157,4 +164,26 @@ func (e *tortureEngine) startOrder() []string {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return append([]string(nil), e.order...)
+}
+
+func (e *tortureEngine) tookFor(command string) time.Duration {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.took[command]
+}
+
+func writeChunks(out io.Writer, total, chunk int, newline bool) error {
+	buf := bytes.Repeat([]byte("x"), chunk)
+	for total > 0 {
+		k := min(total, chunk)
+		if _, err := out.Write(buf[:k]); err != nil {
+			return err
+		}
+		total -= k
+	}
+	if newline {
+		_, err := out.Write([]byte("\n"))
+		return err
+	}
+	return nil
 }

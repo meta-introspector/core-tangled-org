@@ -156,16 +156,22 @@ func (w *tortureWorld) notifyWith(ctx context.Context, client *http.Client, d pu
 	return w.post(ctx, client, w.token(d.repo.knot), w.notifyBody(d.repo, d.ref, d.oldSha, d.newSha))
 }
 
-// every commit as its own push to main, in history order
-func pushesOf(repo *tortureRepo, n int) []pushDelivery {
-	var out []pushDelivery
+// commits from..to of a repo as consecutive pushes to main, in history order
+func pushRange(repo *tortureRepo, from, to int) []pushDelivery {
 	old := zeroSha
-	for _, sha := range repo.shas[:n] {
+	if from > 0 {
+		old = repo.shas[from-1]
+	}
+	var out []pushDelivery
+	for _, sha := range repo.shas[from:to] {
 		out = append(out, pushDelivery{repo: repo, ref: "refs/heads/main", oldSha: old, newSha: sha})
 		old = sha
 	}
 	return out
 }
+
+// every commit as its own push to main
+func pushesOf(repo *tortureRepo, n int) []pushDelivery { return pushRange(repo, 0, n) }
 
 func ownerFor(i, perOwner int) syntax.DID {
 	return syntax.DID(fmt.Sprintf("did:plc:owner%04d", i/perOwner))
@@ -212,11 +218,11 @@ func (w *tortureWorld) checkPipelines(r *tortureRun, want int, what string) {
 
 func init() {
 	// knots coming back with full outboxes, the way knot2 sends them
-	registerTorture("notify-outbox-flush", func(r *tortureRun) {
+	registerTorture("notify-outbox-flush", "knots coming back with full outboxes, the way knot2 sends them", func(r *tortureRun) {
 		knots := r.load("knots", 12)
-		perKnot := int(r.param("repos_per_knot", 4))
-		pushes := int(r.param("pushes", 12))
-		dupRate := r.param("dup_rate", 0.1)
+		perKnot := 4
+		pushes := 12
+		dupRate := float64(0.1)
 		step := "sleep " + r.duration("step", 50*time.Millisecond).String()
 
 		w := newTortureWorld(r)
@@ -246,14 +252,11 @@ func init() {
 		}
 
 		var st deliveryStats
-		start := time.Now()
 		finished := w.outboxes(context.Background(), queues, &st)
-		r.metric("flush_s", time.Since(start).Seconds())
 		st.report(r, "notify_")
 		r.latency("knot_finished", finished)
 
 		drained := w.drained(5 * time.Minute)
-		r.metric("drain_s", time.Since(start).Seconds())
 		r.check("queue drains", drained, "jobs=%v running=%d", w.countRows("select count(*) from jobs"), w.eng.running.Load())
 		r.check("no delivery dropped", st.dropped.Load() == 0, "%d deliveries dropped by the knot", st.dropped.Load())
 		r.check("no server errors besides busy", st.serverErrors() == 0, "%d 5xx answers that weren't 503", st.serverErrors())
@@ -263,11 +266,11 @@ func init() {
 	})
 
 	// one knot that ignores the outbox discipline and blasts the per-knot and global caps
-	registerTorture("notify-flood", func(r *tortureRun) {
+	registerTorture("notify-flood", "one knot that ignores the outbox discipline and blasts the caps", func(r *tortureRun) {
 		repos := r.load("repos", 16)
-		pushes := int(r.param("pushes", 10))
-		concurrency := int(r.param("concurrency", 64))
-		replays := r.param("replay_rate", 0.5)
+		pushes := 10
+		concurrency := 64
+		replays := float64(0.5)
 		step := "sleep " + r.duration("step", 20*time.Millisecond).String()
 
 		w := newTortureWorld(r)
@@ -288,11 +291,8 @@ func init() {
 		rand.Shuffle(len(ds), func(i, j int) { ds[i], ds[j] = ds[j], ds[i] })
 
 		var st deliveryStats
-		start := time.Now()
 		w.flood(context.Background(), ds, concurrency, 40, &st)
-		took := time.Since(start)
 		st.report(r, "notify_")
-		r.rate("notify_delivered", len(ds), took)
 		r.metric("busy_ratio", float64(st.seen("http_503"))/float64(st.attempts.Load()))
 
 		r.check("queue drains", w.drained(5*time.Minute), "jobs=%v running=%d", w.countRows("select count(*) from jobs"), w.eng.running.Load())

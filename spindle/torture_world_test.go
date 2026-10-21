@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -27,7 +26,6 @@ import (
 	"github.com/bluesky-social/indigo/atproto/auth"
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	jmodels "github.com/bluesky-social/jetstream/pkg/models"
 	"github.com/sethvargo/go-envconfig"
 
 	"tangled.org/core/api/org_tangled"
@@ -42,19 +40,17 @@ import (
 	"tangled.org/core/xrpc/serviceauth"
 )
 
-// one directory for every did, so knots can be did:web on loopback and still sign
+// one directory for every did, so knots can be did:web on loopback and still sign. it counts
+// what would be a cold fetch from plc or did:web
 type tortureDirectory struct {
-	mu      sync.RWMutex
-	ids     map[syntax.DID]*identity.Identity
+	*identity.MockDirectory
 	delay   atomic.Int64
 	lookups atomic.Int64
 	purges  atomic.Int64
 }
 
-func (d *tortureDirectory) put(id identity.Identity) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.ids[id.DID] = &id
+func newTortureDirectory() *tortureDirectory {
+	return &tortureDirectory{MockDirectory: identity.NewMockDirectory()}
 }
 
 func (d *tortureDirectory) LookupDID(ctx context.Context, did syntax.DID) (*identity.Identity, error) {
@@ -62,29 +58,19 @@ func (d *tortureDirectory) LookupDID(ctx context.Context, did syntax.DID) (*iden
 	if err := sleepCtx(ctx, time.Duration(d.delay.Load())); err != nil {
 		return nil, err
 	}
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-	id, ok := d.ids[did]
-	if !ok {
-		return nil, identity.ErrDIDNotFound
-	}
-	return id, nil
-}
-
-func (d *tortureDirectory) LookupHandle(context.Context, syntax.Handle) (*identity.Identity, error) {
-	return nil, identity.ErrHandleNotFound
+	return d.MockDirectory.LookupDID(ctx, did)
 }
 
 func (d *tortureDirectory) Lookup(ctx context.Context, atid syntax.AtIdentifier) (*identity.Identity, error) {
 	if did, err := atid.AsDID(); err == nil {
 		return d.LookupDID(ctx, did)
 	}
-	return nil, identity.ErrHandleNotFound
+	return d.MockDirectory.Lookup(ctx, atid)
 }
 
-func (d *tortureDirectory) Purge(context.Context, syntax.AtIdentifier) error {
+func (d *tortureDirectory) Purge(ctx context.Context, atid syntax.AtIdentifier) error {
 	d.purges.Add(1)
-	return nil
+	return d.MockDirectory.Purge(ctx, atid)
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {
@@ -101,18 +87,14 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// a knot that also plays every owner's pds. unlike fakeKnot it doesn't hold
-// one lock across requests, so it isn't the bottleneck under load
+// a knot that also plays every owner's pds, with knobs for latency, outages and git failures
+// in front of fakeKnot's records
 type tortureKnot struct {
-	srv  *httptest.Server
-	host string
+	*fakeKnot
 	did  syntax.DID
 	priv atcrypto.PrivateKey
 	git  *cgi.Handler
 	root string
-
-	mu      sync.RWMutex
-	records map[string]map[string]any
 
 	delay    atomic.Int64
 	gitDelay atomic.Int64
@@ -136,111 +118,41 @@ func (k *tortureKnot) readsOf(collection string) int64 {
 
 func (k *tortureKnot) url() string { return k.srv.URL }
 
-func (k *tortureKnot) put(repo syntax.DID, collection, rkey string, value any) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	key := repo.String() + "|" + collection
-	if k.records[key] == nil {
-		k.records[key] = map[string]any{}
-	}
-	k.records[key][rkey] = value
-}
-
-func (k *tortureKnot) erase(repo syntax.DID, collection, rkey string) {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	delete(k.records[repo.String()+"|"+collection], rkey)
-}
-
-func (k *tortureKnot) get(repo, collection, rkey string) (any, bool) {
-	k.mu.RLock()
-	defer k.mu.RUnlock()
-	v, ok := k.records[repo+"|"+collection][rkey]
-	return v, ok
-}
-
-func (k *tortureKnot) serve(w http.ResponseWriter, r *http.Request) {
-	if n := k.inflight.Add(1); n > k.peak.Load() {
-		k.peak.Store(n)
-	}
-	defer k.inflight.Add(-1)
-	if strings.HasPrefix(r.URL.Path, "/did:") {
-		k.serveGit(w, r)
-		return
-	}
-	k.xrpc.Add(1)
-	if collection := r.URL.Query().Get("collection"); collection != "" {
-		n, _ := k.reads.LoadOrStore(collection, new(atomic.Int64))
-		n.(*atomic.Int64).Add(1)
-	}
-	if sleepCtx(r.Context(), time.Duration(k.delay.Load())) != nil {
-		return
-	}
-	if k.down.Load() {
-		http.Error(w, "boom", http.StatusInternalServerError)
-		return
-	}
-	q := r.URL.Query()
-	notFound := func() {
-		w.WriteHeader(http.StatusBadRequest)
-		json.NewEncoder(w).Encode(map[string]string{"error": "RecordNotFound"})
-	}
-	switch strings.TrimPrefix(r.URL.Path, "/xrpc/") {
-	case "com.atproto.repo.getRecord":
-		value, ok := k.get(q.Get("repo"), q.Get("collection"), q.Get("rkey"))
-		if !ok {
-			notFound()
+func (k *tortureKnot) middleware(records http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n := k.inflight.Add(1); n > k.peak.Load() {
+			k.peak.Store(n)
+		}
+		defer k.inflight.Add(-1)
+		if strings.HasPrefix(r.URL.Path, "/did:") {
+			k.serveGit(w, r)
 			return
 		}
-		json.NewEncoder(w).Encode(map[string]any{"cid": "bafy", "value": value})
-	case "com.atproto.repo.listRecords":
-		k.mu.RLock()
-		coll := k.records[q.Get("repo")+"|"+q.Get("collection")]
-		rkeys := make([]string, 0, len(coll))
-		for rkey := range coll {
-			rkeys = append(rkeys, rkey)
+		k.xrpc.Add(1)
+		q := r.URL.Query()
+		if collection := q.Get("collection"); collection != "" {
+			n, _ := k.reads.LoadOrStore(collection, new(atomic.Int64))
+			n.(*atomic.Int64).Add(1)
 		}
-		k.mu.RUnlock()
-		sort.Strings(rkeys)
-		start, _ := strconv.Atoi(q.Get("cursor"))
-		end := len(rkeys)
-		if limit, err := strconv.Atoi(q.Get("limit")); err == nil {
-			end = min(start+limit, end)
+		if sleepCtx(r.Context(), time.Duration(k.delay.Load())) != nil {
+			return
 		}
-		var records []map[string]any
-		for _, rkey := range rkeys[min(start, end):end] {
-			value, _ := k.get(q.Get("repo"), q.Get("collection"), rkey)
-			records = append(records, map[string]any{"uri": "at://" + q.Get("repo") + "/" + q.Get("collection") + "/" + rkey, "cid": "bafy", "value": value})
+		if k.down.Load() {
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
 		}
-		res := map[string]any{"records": records}
-		if end < len(rkeys) {
-			res["cursor"] = strconv.Itoa(end)
+		if strings.TrimPrefix(r.URL.Path, "/xrpc/") != org_tangled.GitGetBranchNSID {
+			records.ServeHTTP(w, r)
+			return
 		}
-		json.NewEncoder(w).Encode(res)
-	case org_tangled.GitGetBranchNSID:
 		out, err := exec.Command("git", "-C", filepath.Join(k.root, q.Get("repo")), "rev-parse", "--verify", "refs/heads/"+q.Get("name")).Output()
 		if err != nil {
-			notFound()
+			w.WriteHeader(http.StatusBadRequest)
+			json.NewEncoder(w).Encode(map[string]string{"error": "RecordNotFound"})
 			return
 		}
 		json.NewEncoder(w).Encode(map[string]any{"name": q.Get("name"), "hash": strings.TrimSpace(string(out))})
-	case org_tangled.RepoListRecordVersionsNSID:
-		at, err := syntax.ParseATURI(q.Get("uri"))
-		if err != nil {
-			notFound()
-			return
-		}
-		value, ok := k.get(at.Authority().String(), at.Collection().String(), at.RecordKey().String())
-		record, _ := value.(map[string]any)
-		editor, _ := record["x-tngl-editor"].(string)
-		if !ok || editor == "" {
-			notFound()
-			return
-		}
-		json.NewEncoder(w).Encode(map[string]any{"uri": q.Get("uri"), "versions": []map[string]string{{"changeId": "change0", "editor": editor, "createdAt": "2026-01-01T00:00:00Z"}}})
-	default:
-		http.NotFound(w, r)
-	}
+	})
 }
 
 func (k *tortureKnot) serveGit(w http.ResponseWriter, r *http.Request) {
@@ -310,7 +222,7 @@ func newTortureWorld(r *tortureRun) *tortureWorld {
 	w := &tortureWorld{
 		r:         r,
 		dir:       t.TempDir(),
-		ids:       &tortureDirectory{ids: map[syntax.DID]*identity.Identity{}},
+		ids:       newTortureDirectory(),
 		pds:       map[syntax.DID]*tortureKnot{},
 		eng:       newTortureEngine(),
 		maxJobs:   8,
@@ -328,7 +240,7 @@ func newTortureWorld(r *tortureRun) *tortureWorld {
 			w.backfill(did)
 		}
 	}
-	w.ids.put(identity.Identity{DID: testOwner})
+	w.ids.Insert(identity.Identity{DID: testOwner})
 
 	r.gauge("queued_jobs", func() float64 { return w.countRows("select count(*) from jobs") })
 	r.gauge("pipelines", func() float64 { return w.countRows("select count(*) from pipelines") })
@@ -378,7 +290,8 @@ func (w *tortureWorld) addKnot() *tortureKnot {
 	if err != nil {
 		t.Fatal(err)
 	}
-	k := &tortureKnot{priv: priv, records: map[string]map[string]any{}}
+	k := &tortureKnot{priv: priv}
+	k.fakeKnot = newFakeKnotBehind(t, k.middleware)
 	k.root = filepath.Join(w.dir, fmt.Sprintf("knot%d", len(w.knots)))
 	if err := os.MkdirAll(k.root, 0o755); err != nil {
 		t.Fatal(err)
@@ -389,12 +302,8 @@ func (w *tortureWorld) addKnot() *tortureKnot {
 		Env:        []string{"GIT_PROJECT_ROOT=" + k.root, "GIT_HTTP_EXPORT_ALL=1"},
 		InheritEnv: []string{"PATH", "HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"},
 	}
-	k.srv = httptest.NewServer(http.HandlerFunc(k.serve))
-	t.Cleanup(k.srv.Close)
-	u, _ := url.Parse(k.srv.URL)
-	k.host = u.Host
-	k.did = serviceauth.DidWeb(u.Host)
-	w.ids.put(identity.Identity{
+	k.did = serviceauth.DidWeb(k.host())
+	w.ids.Insert(identity.Identity{
 		DID:  k.did,
 		Keys: map[string]identity.VerificationMethod{"atproto": {Type: "Multikey", PublicKeyMultibase: pub.Multibase()}},
 	})
@@ -431,7 +340,7 @@ func (w *tortureWorld) tryAddRepo(k *tortureKnot, owner syntax.DID, commits int,
 			return nil, err
 		}
 	}
-	w.ids.put(identity.Identity{DID: repo.did, Services: map[string]identity.ServiceEndpoint{
+	w.ids.Insert(identity.Identity{DID: repo.did, Services: map[string]identity.ServiceEndpoint{
 		"tangled_knot": {Type: "TangledKnot", URL: k.url()},
 	}})
 	k.put(repo.did, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, manifestRecord(owner, repo.name, w.spindleDid()))
@@ -448,7 +357,7 @@ func (w *tortureWorld) pdsOf(owner syntax.DID, k *tortureKnot) *tortureKnot {
 		return pds
 	}
 	w.pds[owner] = k
-	w.ids.put(identity.Identity{DID: owner, Services: map[string]identity.ServiceEndpoint{
+	w.ids.Insert(identity.Identity{DID: owner, Services: map[string]identity.ServiceEndpoint{
 		"atproto_pds": {Type: "AtprotoPersonalDataServer", URL: k.url()},
 	}})
 	return k
@@ -551,21 +460,15 @@ func (w *tortureWorld) addRepos(n int, pick func(i int) (*tortureKnot, syntax.DI
 }
 
 func (w *tortureWorld) emitManifest(repo *tortureRepo) int64 {
-	value, _ := repo.knot.get(repo.did.String(), org_tangled.RepoManifestNSID, knotclient.ManifestRkey)
-	return w.js.commit(repo.did, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, jmodels.CommitOperationUpdate, value)
+	return w.js.manifest(repo.did, repo.knot.record(repo.did, org_tangled.RepoManifestNSID, knotclient.ManifestRkey))
 }
 
 func (w *tortureWorld) emitDeclaration(repo *tortureRepo) int64 {
-	record := org_tangled.RepoDeclaration{LexiconTypeID: org_tangled.RepoDeclarationNSID, Repo: repo.did.String()}
-	return w.js.commit(repo.owner, org_tangled.RepoDeclarationNSID, strings.ToLower(repo.name), jmodels.CommitOperationCreate, record)
+	return w.js.declaration(repo.owner, repo.name, repo.did)
 }
 
 func (w *tortureWorld) emitCollaborator(repo *tortureRepo, who syntax.DID, op string) int64 {
-	var record any
-	if op != jmodels.CommitOperationDelete {
-		record = map[string]string{"createdAt": "2026-01-01T00:00:00Z"}
-	}
-	return w.js.commit(repo.did, org_tangled.GraphCollaboratorNSID, who.String(), op, record)
+	return w.js.collaborator(repo.did, who, op)
 }
 
 // serves repos the way production learns of them, through jetstream
@@ -589,30 +492,11 @@ func (w *tortureWorld) servedCount(repos []*tortureRepo) int {
 }
 
 func (w *tortureWorld) backfill(did syntax.DID) {
-	w.hyd.setRepo(retrying(did))
-	prefix := did.String() + "|"
+	var events []tapc.RecordEventData
 	for _, k := range w.knots {
-		k.mu.RLock()
-		var events []tapc.RecordEventData
-		for key, coll := range k.records {
-			collection, ok := strings.CutPrefix(key, prefix)
-			if !ok {
-				continue
-			}
-			for rkey, value := range coll {
-				raw, err := json.Marshal(value)
-				if err != nil {
-					panic(err)
-				}
-				events = append(events, tapc.RecordEventData{Did: did, Collection: syntax.NSID(collection), Rkey: syntax.RecordKey(rkey), Rev: "rev", Action: tapc.RecordCreateAction, Record: raw})
-			}
-		}
-		k.mu.RUnlock()
-		for _, e := range events {
-			w.hyd.addEvent(e)
-		}
+		events = append(events, k.recordsOf(did)...)
 	}
-	w.hyd.setRepo(synced(did))
+	w.hyd.backfill(did, events)
 }
 
 func (w *tortureWorld) boot() {

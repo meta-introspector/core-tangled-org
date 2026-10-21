@@ -47,21 +47,29 @@ type fakeKnot struct {
 	bare404 bool
 	// answers 500 for this collection only, the knot also plays the owner's pds
 	failCollection string
-	// runs before the knot answers a request, without its lock
+	// runs before the lock, so a hook can stall one request without stalling the rest
 	beforeAnswer func(r *http.Request)
-	// answers 500 to the version list only
 	failVersions bool
 
 	// who wrote each version of a record, oldest first, keyed like records
 	editors map[string][]syntax.DID
-	// what each of those versions said, so a read at a version's cid gets that version
+	// a read at bafyv<n> cid gets the nth body
 	bodies map[string][]map[string]any
 }
 
 func newFakeKnot(t *testing.T) *fakeKnot {
 	t.Helper()
+	return newFakeKnotBehind(t, nil)
+}
+
+func newFakeKnotBehind(t *testing.T, wrap func(http.Handler) http.Handler) *fakeKnot {
+	t.Helper()
 	k := &fakeKnot{records: map[string]any{}}
-	k.srv = httptest.NewServer(http.HandlerFunc(k.serve))
+	var handler http.Handler = http.HandlerFunc(k.serve)
+	if wrap != nil {
+		handler = wrap(handler)
+	}
+	k.srv = httptest.NewServer(handler)
 	t.Cleanup(k.srv.Close)
 	return k
 }

@@ -14,7 +14,6 @@ import (
 	"runtime"
 	"runtime/pprof"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,17 +27,17 @@ var (
 	tortureScale = flag.Float64("torture.scale", 1, "multiplies the load params of every scenario")
 	tortureSet   = flag.String("torture.set", "", "overrides params, like repos=200,pushes=5")
 	tortureLog   = flag.String("torture.log", "error", "lowest spindle log level printed, warnings are counted either way")
+	tortureList  = flag.Bool("torture.list", false, "print every scenario with what it does and run none")
 )
 
-// spindle logs through slog.Default, so warnings and errors get tallied per
-// message into the running scenario's errors
+// spindle logs through slog.Default, so this is where warnings get counted
 var tortureCurrent atomic.Pointer[tortureRun]
 
 type tortureLogHandler struct {
 	slog.Handler
 }
 
-// warnings are counted even when they aren't printed, anything below isn't built at all
+// below warn is never built, so the count only ever sees warn and up
 func (h tortureLogHandler) Enabled(_ context.Context, level slog.Level) bool {
 	return level >= slog.LevelWarn
 }
@@ -63,17 +62,25 @@ func (h tortureLogHandler) WithGroup(name string) slog.Handler {
 
 type tortureScenario struct {
 	name string
+	desc string
 	run  func(r *tortureRun)
 }
 
 var tortureScenarios []tortureScenario
 
-func registerTorture(name string, run func(r *tortureRun)) {
-	tortureScenarios = append(tortureScenarios, tortureScenario{name, run})
+func registerTorture(name, desc string, run func(r *tortureRun)) {
+	tortureScenarios = append(tortureScenarios, tortureScenario{name, desc, run})
 }
 
-// each scenario is a subtest, so -run 'TestTorture/notify-storm' picks one
+// each scenario is a subtest, run one with -run TestTorture/<name>
 func TestTorture(t *testing.T) {
+	slices.SortFunc(tortureScenarios, func(a, b tortureScenario) int { return strings.Compare(a.name, b.name) })
+	if *tortureList {
+		for _, sc := range tortureScenarios {
+			fmt.Printf("%-28s %s\n", sc.name, sc.desc)
+		}
+		return
+	}
 	if runtime.GOOS != "linux" {
 		t.Skip("the harness reads /proc for rss and fds, so it only runs on linux")
 	}
@@ -84,7 +91,6 @@ func TestTorture(t *testing.T) {
 	prev := slog.Default()
 	slog.SetDefault(slog.New(tortureLogHandler{slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})}))
 	t.Cleanup(func() { slog.SetDefault(prev) })
-	slices.SortFunc(tortureScenarios, func(a, b tortureScenario) int { return strings.Compare(a.name, b.name) })
 	for _, sc := range tortureScenarios {
 		t.Run(sc.name, func(t *testing.T) {
 			r := newTortureRun(t, sc.name)
@@ -178,7 +184,6 @@ func parseTortureSet(t *testing.T, raw string) map[string]float64 {
 	return set
 }
 
-// a load param grows with -torture.scale, -torture.set wins over both
 func (r *tortureRun) load(name string, def int) int {
 	v := math.Max(1, math.Round(float64(def)**tortureScale))
 	if set, ok := r.set[name]; ok {
@@ -188,7 +193,6 @@ func (r *tortureRun) load(name string, def int) int {
 	return int(v)
 }
 
-// a shape param stays put whatever the scale
 func (r *tortureRun) param(name string, def float64) float64 {
 	v := def
 	if set, ok := r.set[name]; ok {
@@ -208,7 +212,7 @@ func (r *tortureRun) record(name string, v float64) {
 	r.res.Params[name] = v
 }
 
-// a number that can't be read is no number, and json can't carry it either
+// json can't encode NaN or Inf, so they go to errors instead
 func (r *tortureRun) metric(name string, v float64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -231,7 +235,6 @@ func (r *tortureRun) note(format string, args ...any) {
 	r.res.Notes = append(r.res.Notes, fmt.Sprintf(format, args...))
 }
 
-// an invariant spindle has to keep, a broken one fails the scenario
 func (r *tortureRun) check(name string, ok bool, format string, args ...any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -301,31 +304,32 @@ func (l *latencies) len() int {
 	return len(l.ds)
 }
 
-// percentiles land in metrics as <name>_p50_ms and so on
-func (r *tortureRun) latency(name string, l *latencies) {
+func (l *latencies) quantile(q float64) time.Duration {
 	l.mu.Lock()
-	ds := slices.Clone(l.ds)
+	ds := slices.Sorted(slices.Values(l.ds))
 	l.mu.Unlock()
-	r.metric(name+"_count", float64(len(ds)))
 	if len(ds) == 0 {
-		return
+		return 0
 	}
-	sort.Slice(ds, func(i, j int) bool { return ds[i] < ds[j] })
-	at := func(q float64) float64 {
-		return float64(ds[min(len(ds)-1, int(q*float64(len(ds))))].Microseconds()) / 1000
-	}
-	r.metric(name+"_p50_ms", at(0.50))
-	r.metric(name+"_p90_ms", at(0.90))
-	r.metric(name+"_p99_ms", at(0.99))
-	r.metric(name+"_max_ms", float64(ds[len(ds)-1].Microseconds())/1000)
+	return ds[min(len(ds)-1, int(q*float64(len(ds))))]
 }
 
-// throughput over the wall time the load took
+func (r *tortureRun) latency(name string, l *latencies) {
+	r.metric(name+"_count", float64(l.len()))
+	if l.len() == 0 {
+		return
+	}
+	ms := func(q float64) float64 { return float64(l.quantile(q).Microseconds()) / 1000 }
+	r.metric(name+"_p50_ms", ms(0.50))
+	r.metric(name+"_p90_ms", ms(0.90))
+	r.metric(name+"_p99_ms", ms(0.99))
+	r.metric(name+"_max_ms", ms(1))
+}
+
 func (r *tortureRun) rate(name string, n int, took time.Duration) {
 	r.metric(name+"_per_s", float64(n)/took.Seconds())
 }
 
-// waits for a gauge to come back under a ceiling once the load is gone
 func (r *tortureRun) settles(name string, ceiling float64, within time.Duration) bool {
 	deadline := time.Now().Add(within)
 	for {
@@ -344,7 +348,6 @@ func (r *tortureRun) settles(name string, ceiling float64, within time.Duration)
 	}
 }
 
-// a leak is only useful with where the goroutines sit
 func (r *tortureRun) dumpGoroutines() {
 	dir := os.TempDir()
 	if *tortureOut != "" {
@@ -361,7 +364,6 @@ func (r *tortureRun) dumpGoroutines() {
 	r.note("goroutine dump in %s", path)
 }
 
-// polls until cond holds, false on timeout so the scenario can record it
 func (r *tortureRun) waitFor(within time.Duration, cond func() bool) bool {
 	deadline := time.Now().Add(within)
 	for !cond() {
@@ -380,7 +382,7 @@ func (r *tortureRun) finish() {
 	r.mu.Lock()
 	r.res.Seconds = time.Since(r.start).Seconds()
 	for name, all := range r.samples {
-		// a gauge that read nothing (a stopped spindle, a missing /proc) is left out, not read as zero
+		// nan means nothing was read (no /proc, spindle stopped), so don't count it as zero
 		vs := slices.DeleteFunc(slices.Clone(all), math.IsNaN)
 		if len(vs) < len(all) && (name == "rss_mb" || name == "fds") {
 			r.res.Invariants = append(r.res.Invariants, tortureCheck{Name: name + " is readable", Detail: fmt.Sprintf("%d of %d samples could not be read", len(all)-len(vs), len(all))})
@@ -426,7 +428,6 @@ func (r *tortureRun) finish() {
 	}
 }
 
-// growth of a gauge so far, NaN before there are enough samples
 func (r *tortureRun) growth(name string) float64 {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -437,7 +438,7 @@ func (r *tortureRun) growth(name string) float64 {
 	return g
 }
 
-// per minute over the second half, so warmup doesn't count
+// the first half is warmup, so only the second half counts
 func growthPerMin(vs []float64) (float64, bool) {
 	half := vs[len(vs)/2:]
 	if len(half) < 8 {
@@ -446,7 +447,7 @@ func growthPerMin(vs []float64) (float64, bool) {
 	return slope(half) * 240, true
 }
 
-// least squares over samples taken 250ms apart, in units per sample
+// units per sample, samples are 250ms apart
 func slope(vs []float64) float64 {
 	n := float64(len(vs))
 	var sx, sy, sxy, sxx float64
