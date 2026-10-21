@@ -3,7 +3,7 @@
 // then search, then the nav. the nav is starlight's sidebar data rendered flat:
 // group headings and links, no collapsing, no indentation (styles in tangled.css)
 import type { StarlightRouteData } from "@astrojs/starlight/route-data";
-import Search from "@astrojs/starlight/components/Search.astro";
+import Search from "./Search.astro";
 import SidebarPersister from "@astrojs/starlight/components/SidebarPersister.astro";
 import SiteTitle from "@astrojs/starlight/components/SiteTitle.astro";
 import ThemeToggle from "./ThemeToggle.astro";
@@ -65,3 +65,17 @@ const links = (entries: Entry[]) => entries.filter((e) => e.type === "link");
     }
   </nav>
 </SidebarPersister>
+
+<!-- the persister restores the last page's scroll; when that leaves the current
+     link out of view (a jump from search, say), centre it before first paint -->
+<script is:inline aria-hidden="true">
+  (() => {
+    const scroller = document.getElementById("starlight__sidebar");
+    const current = scroller?.querySelector('.docs-nav a[aria-current="page"]');
+    if (!scroller || !current) return;
+    const view = scroller.getBoundingClientRect();
+    const link = current.getBoundingClientRect();
+    if (link.top >= view.top && link.bottom <= view.bottom) return;
+    scroller.scrollTop += link.top - view.top - (view.height - link.height) / 2;
+  })();
+</script>
