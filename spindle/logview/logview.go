@@ -69,5 +69,12 @@ func Follow(ctx context.Context, d *db.DB, reader artifactstore.Reader, logDir s
 	if err != nil {
 		return nil, nil, err
 	}
-	return t.Lines, func() { _ = t.Stop() }, nil
+	return t.Lines, func() {
+		// a tail stuck sending to a reader that left never sees Stop, so keep draining until it exits
+		go func() {
+			for range t.Lines {
+			}
+		}()
+		_ = t.Stop()
+	}, nil
 }
