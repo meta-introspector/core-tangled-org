@@ -11,6 +11,9 @@ import (
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
+// a bigger limit gets capped here, and the cursor fetches the rest
+const maxPipelinePage = 250
+
 func (x *Xrpc) HandleCiQueryPipelines(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger
 	fail := func(e xrpcerr.XrpcError, status int) {
@@ -32,7 +35,7 @@ func (x *Xrpc) HandleCiQueryPipelines(w http.ResponseWriter, r *http.Request) {
 	limit := 30
 	if limitStr != "" {
 		if val, err := strconv.Atoi(limitStr); err == nil && val > 0 {
-			limit = val
+			limit = min(val, maxPipelinePage)
 		}
 	}
 
