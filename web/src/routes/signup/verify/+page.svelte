@@ -21,9 +21,34 @@
 
 	const missingToken = $derived(!page.url.searchParams.get("token"));
 
+	const PASSWORD_MIN_LENGTH = 8;
+
 	let username = $state("");
 	let password = $state("");
-	const valid = $derived(isValidSubdomain(username) && password.length >= 8);
+	let usernameElement = $state<HTMLInputElement>();
+	let passwordElement = $state<HTMLInputElement>();
+	let usernameTouched = $state(false);
+	let passwordTouched = $state(false);
+
+	const usernameProblem = $derived.by(() => {
+		if (!username) return "Choose a username.";
+		if (/[A-Z]/.test(username)) return "Use lowercase letters only.";
+		if (/[^a-z0-9-]/.test(username)) return "Use only letters, digits, and hyphens.";
+		if (username.startsWith("-") || username.endsWith("-"))
+			return "Usernames can't start or end with a hyphen.";
+		if (username.length < SUBDOMAIN_MIN_LENGTH)
+			return `Usernames need at least ${SUBDOMAIN_MIN_LENGTH} characters.`;
+		if (!isValidSubdomain(username))
+			return `Usernames can be at most ${SUBDOMAIN_MAX_LENGTH} characters.`;
+		return null;
+	});
+	const passwordProblem = $derived(
+		password.length < PASSWORD_MIN_LENGTH
+			? `Passwords need at least ${PASSWORD_MIN_LENGTH} characters.`
+			: null
+	);
+	const usernameError = $derived(usernameTouched ? usernameProblem : null);
+	const passwordError = $derived(passwordTouched ? passwordProblem : null);
 
 	let done = $state<{ handle: string } | null>(null);
 
@@ -35,8 +60,7 @@
 		seenToken = token;
 	});
 
-	const submit = createAction(async (event: SubmitEvent) => {
-		event.preventDefault();
+	const submit = createAction(async () => {
 		const url = deliberiUrl;
 		const submitted = page.url.searchParams.get("token") ?? "";
 		if (!url) throw new Error("Signup is not available right now.");
@@ -54,6 +78,15 @@
 			if (publishing()) throw cause;
 		}
 	});
+
+	const onsubmit = (event: SubmitEvent) => {
+		event.preventDefault();
+		usernameTouched = true;
+		passwordTouched = true;
+		if (usernameProblem) return usernameElement?.focus();
+		if (passwordProblem) return passwordElement?.focus();
+		void submit.run();
+	};
 </script>
 
 <Meta noindex title="Complete signup" />
@@ -93,7 +126,7 @@
 			</Button>
 		</div>
 	{:else}
-		<form class="mt-md" onsubmit={submit.run}>
+		<form class="mt-md" novalidate {onsubmit}>
 			<div class="flex flex-col">
 				<label
 					for="signup-username"
@@ -106,6 +139,8 @@
 					type="text"
 					size="large"
 					bind:value={username}
+					bind:element={usernameElement}
+					onblur={() => (usernameTouched ||= Boolean(username))}
 					placeholder="username"
 					autocapitalize="none"
 					spellcheck="false"
@@ -115,14 +150,20 @@
 					autocomplete="username"
 					pattern={SUBDOMAIN_PATTERN.source}
 					title="Lowercase letters, digits, and hyphens; 4-63 characters; cannot start or end with a hyphen"
-					error={!!submit.error}
+					error={!!submit.error || !!usernameError}
+					aria-describedby="signup-username-hint"
 					class="w-full"
 					suffix=".tngl.sh"
 					suffixInline
 					suffixClass="-ml-2.5 text-foreground-muted"
 				/>
-				<p class="mt-2xs typography-paragraph-small text-foreground-subtle">
-					Lowercase letters, digits, and hyphens; 4-63 characters.
+				<p
+					id="signup-username-hint"
+					class="mt-2xs typography-paragraph-small {usernameError
+						? 'text-foreground-danger'
+						: 'text-foreground-subtle'}"
+				>
+					{usernameError ?? "Lowercase letters, digits, and hyphens; 4-63 characters."}
 				</p>
 			</div>
 
@@ -138,13 +179,24 @@
 					type="password"
 					size="large"
 					bind:value={password}
+					bind:element={passwordElement}
+					onblur={() => (passwordTouched ||= Boolean(password))}
 					placeholder="at least 8 characters"
 					autocomplete="new-password"
 					required
-					minlength={8}
-					error={!!submit.error}
+					minlength={PASSWORD_MIN_LENGTH}
+					error={!!submit.error || !!passwordError}
+					aria-describedby={passwordError ? "signup-password-error" : undefined}
 					class="w-full"
 				/>
+				{#if passwordError}
+					<p
+						id="signup-password-error"
+						class="mt-2xs typography-paragraph-small text-foreground-danger"
+					>
+						{passwordError}
+					</p>
+				{/if}
 			</div>
 
 			<input type="hidden" name="token" value={page.url.searchParams.get("token") ?? ""} />
@@ -160,7 +212,6 @@
 			<Button
 				type="submit"
 				loading={submit.loading}
-				disabled={!valid}
 				spinnerClass="size-4"
 				aria-label={submit.loading ? "Creating account" : undefined}
 				class="my-xs mt-xl w-full typography-paragraph-large disabled:opacity-100"
