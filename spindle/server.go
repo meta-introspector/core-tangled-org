@@ -655,6 +655,12 @@ func Run(ctx context.Context) error {
 		return fmt.Errorf("ensuring git version: %w", err)
 	}
 
+	releaseInstance, err := lockInstance(cfg.Server.DBPath)
+	if err != nil {
+		return err
+	}
+	defer releaseInstance()
+
 	d, err := db.Make(ctx, cfg.Server.DBPath)
 	if err != nil {
 		return fmt.Errorf("failed to setup db: %w", err)
