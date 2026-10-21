@@ -254,6 +254,41 @@ describe("updateCob edits the version the knot holds", () => {
 		});
 		expect(result).toEqual({ ...written, value: { ...record, body: "new" } });
 	});
+
+	const loaded = { uri, cid: cidOf(storedCid) };
+	const touch = (current: typeof record) => current;
+
+	it("swaps against the version the page loaded", async () => {
+		const { cob, sent } = await load(() => Response.json(stored));
+
+		await cob.updateCob(agent, knot, loaded, touch);
+
+		expect(sent(1).swapRecord).toBe(storedCid);
+	});
+
+	it("sends nothing when the knot moved past the loaded version", async () => {
+		const { cob, calls } = await load(() => Response.json(stored));
+
+		await expect(cob.updateCob(agent, knot, from, touch)).rejects.toBeInstanceOf(
+			cob.StaleEditError
+		);
+		expect(calls).toHaveLength(1);
+	});
+
+	it("maps a 409 InvalidSwap to a stale edit and passes other refusals through", async () => {
+		const refusal = (error: string) => () =>
+			Response.json({ error, message: "no" }, { status: 409 });
+		const swapped = await load(() => Response.json(stored), refusal("InvalidSwap"));
+		await expect(swapped.cob.updateCob(agent, knot, loaded, touch)).rejects.toBeInstanceOf(
+			swapped.cob.StaleEditError
+		);
+
+		const conflict = await load(() => Response.json(stored), refusal("Conflict"));
+		await expect(conflict.cob.updateCob(agent, knot, loaded, touch)).rejects.toMatchObject({
+			status: 409,
+			error: "Conflict"
+		});
+	});
 });
 
 describe("the client metadata covers writes addressed to a repo did", () => {

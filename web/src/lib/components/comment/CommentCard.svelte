@@ -188,6 +188,7 @@
 		authorDid={comment.authorDid}
 		authorHandle={comment.authorHandle}
 		uri={comment.uri}
+		cid={comment.cid}
 		createdAt={comment.createdAt}
 		body={comment.body}
 		{markup}

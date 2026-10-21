@@ -1,13 +1,6 @@
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createCob, eraseCob, updateCob, type CobRecord, type CobRef } from "$lib/api/cob";
-import {
-	datetimeOf,
-	nsidOf,
-	type AtUri,
-	type Did,
-	type KnotOrigin,
-	type LabelKey
-} from "$lib/api/syntax";
+import { datetimeOf, nsidOf, type Did, type KnotOrigin, type LabelKey } from "$lib/api/syntax";
 import type { TicketRecord, TicketState } from "$lib/api/records";
 
 // a pull is a ticket with a target branch
@@ -56,10 +49,10 @@ export const createTicket = async (
 export const editTicket = (
 	agent: OAuthUserAgent,
 	knot: KnotOrigin,
-	uri: AtUri,
+	from: CobRef,
 	{ title, body, targetBranch, tangledLabels }: TicketProse
 ): Promise<CobRecord<TicketRecord>> =>
-	updateCob<TicketRecord>(agent, knot, uri, (current) => ({
+	updateCob<TicketRecord>(agent, knot, from, (current) => ({
 		...current,
 		title: titleOf(title),
 		body: bodyOf(body, current.body),
@@ -70,18 +63,18 @@ export const editTicket = (
 export const setTicketState = (
 	agent: OAuthUserAgent,
 	knot: KnotOrigin,
-	uri: AtUri,
+	from: CobRef,
 	state: TicketState
 ): Promise<CobRecord<TicketRecord>> =>
-	updateCob<TicketRecord>(agent, knot, uri, (current) => ({ ...current, state }));
+	updateCob<TicketRecord>(agent, knot, from, (current) => ({ ...current, state }));
 
 export const setTicketLabels = (
 	agent: OAuthUserAgent,
 	knot: KnotOrigin,
-	uri: AtUri,
+	from: CobRef,
 	keys: readonly LabelKey[]
 ): Promise<CobRecord<TicketRecord>> =>
-	updateCob<TicketRecord>(agent, knot, uri, (current) => ({
+	updateCob<TicketRecord>(agent, knot, from, (current) => ({
 		...current,
 		tangledLabels: labelsOf(keys)
 	}));

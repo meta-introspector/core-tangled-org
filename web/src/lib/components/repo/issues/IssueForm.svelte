@@ -1,15 +1,14 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import type { Did } from "@atcute/lexicons/syntax";
-	import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 	import CirclePlus from "$icon/circle-plus";
 	import Pencil from "$icon/pencil";
 	import X from "$icon/x";
 	import { page } from "$app/state";
 	import { createTicket, editTicket } from "$lib/api/ticket";
 	import { knotFor } from "$lib/api/repo";
-	import { atUriOf, didOf, type KnotOrigin } from "$lib/api/syntax";
-	import type { CobRecord } from "$lib/api/cob";
+	import { didOf } from "$lib/api/syntax";
+	import { cobRefOf, type CobRecord } from "$lib/api/cob";
 	import { rkeyFromUri } from "$lib/api/uri";
 	import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { createBobbinClient } from "$lib/api/client";
@@ -19,6 +18,7 @@
 	import AccountSelector from "$lib/components/auth/AccountSelector.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import StaleReload from "$lib/components/ui/StaleReload.svelte";
 	import Field from "$lib/components/ui/Field.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import MarkdownEditor from "$lib/components/ui/MarkdownEditor.svelte";
@@ -35,6 +35,7 @@
 		authorDid?: string;
 		bobbinUrl?: string;
 		uri?: string;
+		cid?: string;
 		title?: string;
 		body?: string;
 		submitLabel?: string;
@@ -52,6 +53,7 @@
 		authorDid,
 		bobbinUrl: propBobbinUrl,
 		uri,
+		cid,
 		title: initialTitle = "",
 		body: initialBody = "",
 		submitLabel,
@@ -81,19 +83,7 @@
 	const submitIcon = $derived(mode === "edit" ? Pencil : CirclePlus);
 
 	// the knot can save the issue while bobbin times out, so a retry edits instead of creating
-	let created: CobRecord<TicketRecord> | undefined;
-	const createOnce = async (agent: OAuthUserAgent, knotOrigin: KnotOrigin) => {
-		if (!created)
-			return (created = await createTicket(agent, knotOrigin, didOf(repoDid), {
-				title,
-				body
-			}));
-		const unchanged =
-			created.value.title.text === title &&
-			(created.value.body?.text ?? "") === (body.trim() ? body : "");
-		if (unchanged) return created;
-		return (created = await editTicket(agent, knotOrigin, created.uri, { title, body }));
-	};
+	let created: { saved: CobRecord<TicketRecord>; title: string; body: string } | undefined;
 	const save = createAction(async (event: SubmitEvent) => {
 		event.preventDefault();
 		if (!auth?.currentDid || title.trim() === "") return;
@@ -103,9 +93,14 @@
 		}
 		const agent = await auth.agentFor(actingDid as Did);
 		const knotOrigin = knotFor(knot);
-		const saved = uri
-			? await editTicket(agent, knotOrigin, atUriOf(uri), { title, body })
-			: await createOnce(agent, knotOrigin);
+		const editing = uri ? cobRefOf({ uri, cid }) : created?.saved;
+		const saved =
+			created && created.title === title && created.body === body
+				? created.saved
+				: editing
+					? await editTicket(agent, knotOrigin, editing, { title, body })
+					: await createTicket(agent, knotOrigin, didOf(repoDid), { title, body });
+		if (!uri) created = { saved, title, body };
 		if (bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
@@ -154,6 +149,7 @@
 	</Field>
 
 	<ErrorAlert label={save.error} />
+	<StaleReload cause={save.cause} />
 
 	<div class="flex items-center justify-end gap-xs">
 		{#if mode === "create"}

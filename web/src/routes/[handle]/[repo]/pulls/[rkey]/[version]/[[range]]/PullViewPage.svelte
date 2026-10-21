@@ -44,7 +44,8 @@
 	import type { Person } from "$lib/components/repo/tickets/TicketInfoBar.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
 	import type { Did } from "@atcute/lexicons/syntax";
-	import { cobRefOf } from "$lib/api/cob";
+	import { cobRefOf, readFresh, StaleEditError } from "$lib/api/cob";
+	import StaleReload from "$lib/components/ui/StaleReload.svelte";
 	import type { TicketState } from "$lib/api/records";
 	import { atUriOf, didOf, gitOidOf } from "$lib/api/syntax";
 	import type { CommentView } from "$lib/components/comment/comments";
@@ -466,7 +467,7 @@
 		const agent = auth.agent;
 		const user = auth.currentUser;
 		if (!agent || !user) return;
-		const saved = await editComment(agent, knot, atUriOf(edited.uri), edited.body);
+		const saved = await editComment(agent, knot, cobRefOf(edited), edited.body);
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
@@ -497,7 +498,7 @@
 	}) => {
 		const agent = auth.agent;
 		if (!agent) return;
-		const saved = await editTicket(agent, knot, pullUri, { title, body, targetBranch });
+		const saved = await editTicket(agent, knot, cobRefOf(pull), { title, body, targetBranch });
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
@@ -527,7 +528,7 @@
 	const setStatus = createAction(async (state: TicketState) => {
 		const agent = auth.agent;
 		if (!agent) return;
-		const saved = await setTicketState(agent, knot, pullUri, state);
+		const saved = await setTicketState(agent, knot, cobRefOf(pull), state);
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
@@ -538,6 +539,8 @@
 	const doMerge = createAction(async () => {
 		const agent = auth.agent;
 		if (!agent || !head || !data.repo.repoDid) return;
+		// merges can't be undone, but this check and the merge are two calls, so it's still racy
+		await readFresh(knot, cobRefOf(pull));
 		const bobbin = createBobbinClient({
 			serviceUrl: data.publicConfig.bobbinUrl,
 			fetch: globalThis.fetch
@@ -665,6 +668,7 @@
 		<SubjectLabelPanel
 			summarize
 			subject={data.uri}
+			subjectCid={pull.cid}
 			repoUri={data.repo.uri}
 			knot={data.repo.knot ? knot : undefined}
 			{labels}
@@ -811,7 +815,7 @@
 		pullState={pull.state}
 		conflicted={check.data?.isConflicted ?? false}
 		canChangeState={isAuthor || canPush}
-		canMerge={canPush && !!head}
+		canMerge={canPush && !!head && !(doMerge.cause instanceof StaleEditError)}
 		{canDeleteBranch}
 		branch={pull.source?.branch}
 		onChangeState={setStatus.run}
@@ -820,6 +824,7 @@
 		loading={setStatus.loading || doMerge.loading || deleteSourceBranch.loading}
 		error={setStatus.error ?? doMerge.error ?? deleteSourceBranch.error}
 	/>
+	<StaleReload cause={setStatus.cause ?? doMerge.cause} />
 {/snippet}
 
 <div

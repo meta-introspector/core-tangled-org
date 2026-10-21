@@ -7,8 +7,10 @@
 		type LabelView,
 		type SubjectLabels
 	} from "$lib/api/labels";
-	import { atUriOf, didOf, labelKeyOf, type KnotOrigin } from "$lib/api/syntax";
+	import { didOf, labelKeyOf, type KnotOrigin } from "$lib/api/syntax";
+	import { cobRefOf } from "$lib/api/cob";
 	import { setTicketLabels } from "$lib/api/ticket";
+	import StaleReload from "$lib/components/ui/StaleReload.svelte";
 	import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 	import { getAuth } from "$lib/auth.svelte";
 	import LabelPanel, { type Label } from "$lib/components/repo/LabelPanel.svelte";
@@ -16,6 +18,8 @@
 
 	interface Props {
 		subject: string;
+		// the version the page loaded, a label change is refused if the knot has a newer one
+		subjectCid?: string | null;
 		repoUri: string;
 		knot?: KnotOrigin;
 		labels: SubjectLabels;
@@ -28,6 +32,7 @@
 
 	let {
 		subject,
+		subjectCid,
 		repoUri,
 		knot,
 		labels,
@@ -43,6 +48,7 @@
 	let applied = $derived<AppliedLabels>(labels.applied);
 
 	let created = $state<LabelView[]>([]);
+	let failure = $state<unknown>();
 
 	const isOwner = $derived(auth.currentDid === didFromUri(repoUri));
 
@@ -69,16 +75,18 @@
 		for (const key of add) next[key] = [BASIC_LABEL_VALUE];
 		for (const key of remove) delete next[key];
 		applied = next;
+		failure = undefined;
 		try {
 			const written = await setTicketLabels(
 				agent,
 				knot,
-				atUriOf(subject),
+				cobRefOf({ uri: subject, cid: subjectCid }),
 				keys.map((key) => labelKeyOf(rkeyFromUri(key)))
 			);
 			onwritten?.(written.cid);
-		} catch {
+		} catch (cause) {
 			applied = before;
+			failure = cause;
 		}
 	};
 
@@ -105,3 +113,4 @@
 	settingsHref={canEdit && isOwner ? settingsHref : undefined}
 	{summarize}
 />
+<StaleReload cause={failure} message />

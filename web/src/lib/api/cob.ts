@@ -1,3 +1,4 @@
+import { ClientResponseError } from "@atcute/client";
 import { parseCanonicalResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { mintServiceAuth } from "$lib/auth/agent";
@@ -258,14 +259,37 @@ export const uploadBlobToKnot = async (
 		).blob
 	);
 
+export class StaleEditError extends Error {
+	constructor() {
+		super("This changed since you opened it. Reload to see the latest version.");
+		this.name = "StaleEditError";
+	}
+}
+
+const isStaleSwap = (cause: unknown) =>
+	cause instanceof ClientResponseError && cause.status === 409 && cause.error === "InvalidSwap";
+
+// from is the version the page showed, a newer one on the knot is someone else's write
+export const readFresh = async <T>(knot: KnotOrigin, from: CobRef): Promise<CobRecord<T>> => {
+	const current = await readCob<T>(knot, from.uri);
+	if (current.cid !== from.cid) throw new StaleEditError();
+	return current;
+};
+
+// a bare uri edits whatever the knot has, last write wins
 export const updateCob = async <T extends { $type: string }>(
 	agent: OAuthUserAgent,
 	knot: KnotOrigin,
-	uri: AtUri,
+	from: AtUri | CobRef,
 	mutate: (current: T) => T
 ): Promise<CobRecord<T>> => {
-	const current = await readCob<T>(knot, uri);
+	const current =
+		typeof from === "string" ? await readCob<T>(knot, from) : await readFresh<T>(knot, from);
 	const { [EDITOR_FIELD]: _, ...stored } = current.value as T & { [EDITOR_FIELD]?: string };
 	const value = mutate(stored as T);
-	return { ...(await editCob(agent, knot, current, value)), value };
+	try {
+		return { ...(await editCob(agent, knot, current, value)), value };
+	} catch (cause) {
+		throw isStaleSwap(cause) ? new StaleEditError() : cause;
+	}
 };

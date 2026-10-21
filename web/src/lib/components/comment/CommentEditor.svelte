@@ -7,7 +7,8 @@
 	import { page } from "$app/state";
 	import { createComment, editComment, putComment } from "$lib/api/comment";
 	import { cobRefOf } from "$lib/api/cob";
-	import { atUriOf, datetimeOf, recordKeyOf, type KnotOrigin } from "$lib/api/syntax";
+	import StaleReload from "$lib/components/ui/StaleReload.svelte";
+	import { datetimeOf, recordKeyOf, type KnotOrigin } from "$lib/api/syntax";
 	import { rkeyFromUri } from "$lib/api/uri";
 	import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { createBobbinClient } from "$lib/api/client";
@@ -33,6 +34,7 @@
 		authorDid: string;
 		authorHandle: string;
 		uri?: string;
+		cid?: string;
 		createdAt?: string;
 		body?: string;
 		markup: MarkupContext;
@@ -56,6 +58,7 @@
 		authorDid,
 		authorHandle,
 		uri,
+		cid,
 		createdAt,
 		body: initialBody = "",
 		markup,
@@ -102,7 +105,7 @@
 		const subject = { uri: subjectUri, cid: subjectCid };
 		const replyTo = replyToUri && replyToCid ? { uri: replyToUri, cid: replyToCid } : undefined;
 		const write = () => {
-			if (knot && uri) return editComment(agent, knot, atUriOf(uri), body);
+			if (knot && uri) return editComment(agent, knot, cobRefOf({ uri, cid }), body);
 			const draft = {
 				subject: cobRefOf(subject),
 				replyTo: replyTo && cobRefOf(replyTo),
@@ -145,7 +148,7 @@
 		}
 	});
 	const canSubmit = $derived(body.trim() !== "" && !publish.loading);
-	// a second submit can land in the same task, before the disabled button renders
+	// a double submit can land before the disabled button re-renders
 	const submitOnce = (event: SubmitEvent) => {
 		if (publish.loading) return event.preventDefault();
 		void publish.run(event);
@@ -189,6 +192,7 @@
 
 	<div class={["flex flex-col gap-xs", compact && !publish.error && "hidden"]}>
 		<ErrorAlert label={publish.error} />
+		<StaleReload cause={publish.cause} />
 
 		{#if !compact}
 			<div class="flex w-full items-center">

@@ -27,9 +27,9 @@
 	import CircleDot from "$icon/circle-dot";
 	import { createBobbinClient } from "$lib/api/client";
 	import { cobRefOf } from "$lib/api/cob";
+	import StaleReload from "$lib/components/ui/StaleReload.svelte";
 	import { editTicket, eraseTicket, setTicketState } from "$lib/api/ticket";
 	import { knotFor } from "$lib/api/repo";
-	import { atUriOf } from "$lib/api/syntax";
 	import { createAction } from "$lib/action.svelte";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { getAuth } from "$lib/auth.svelte";
@@ -113,7 +113,7 @@
 	const updateIssue = async ({ title, body }: { title: string; body: string }) => {
 		const agent = auth.agent;
 		if (!agent) throw new Error("Sign in to edit this issue.");
-		const written = await editTicket(agent, knot, atUriOf(issue.uri), { title, body });
+		const written = await editTicket(agent, knot, cobRefOf(issue), { title, body });
 		if (props.bobbinUrl) {
 			await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: props.bobbinUrl }), written);
 		}
@@ -129,7 +129,7 @@
 		const agent = auth.agent;
 		if (!agent) return;
 		const next = issue.state === "open" ? "closed" : "open";
-		const written = await setTicketState(agent, knot, atUriOf(issue.uri), next);
+		const written = await setTicketState(agent, knot, cobRefOf(issue), next);
 		// the knot has the new state even if bobbin is slow to say so, and the next write needs its cid
 		issue = { ...issue, state: next, cid: written.cid };
 		if (props.bobbinUrl) {
@@ -175,6 +175,7 @@
 	<SubjectLabelPanel
 		{summarize}
 		subject={issue.uri}
+		subjectCid={issue.cid}
 		repoUri={props.repo.uri}
 		knot={props.repo.knot ? knot : undefined}
 		{labels}
@@ -203,6 +204,7 @@
 				class="typography-paragraph-small text-foreground-danger">{changeState.error}</span
 			>
 		{/if}
+		<StaleReload cause={changeState.cause} />
 	{/if}
 {/snippet}
 

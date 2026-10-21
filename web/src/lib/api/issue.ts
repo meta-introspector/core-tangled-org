@@ -82,7 +82,9 @@ export const editTicket = async (
 	const target = await writeTargetFor(bobbinUrl, repoDid);
 	if (target.kind === "knot") {
 		const uri = atUriOf(`at://${repoDid}/${TICKET_COLLECTION}/${input.rkey}`);
-		return withRkey(await restateOnKnot(agent, target.knot, uri, proseOf(input)));
+		return withRkey(
+			await restateOnKnot(agent, target.knot, { uri, cid: input.swapRecord }, proseOf(input))
+		);
 	}
 	const saved = await putRecord(
 		agent,

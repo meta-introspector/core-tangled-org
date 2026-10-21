@@ -194,10 +194,10 @@ export const createComment = async (
 export const editComment = (
 	agent: OAuthUserAgent,
 	knot: KnotOrigin,
-	uri: AtUri,
+	from: CobRef,
 	text: string
 ): Promise<CobRecord<CommentRecord>> =>
-	updateCob<CommentRecord>(agent, knot, uri, (current) => ({
+	updateCob<CommentRecord>(agent, knot, from, (current) => ({
 		...current,
 		body: { ...current.body, text }
 	}));

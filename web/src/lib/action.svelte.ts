@@ -2,7 +2,7 @@ type ActionState<T> =
 	| { kind: "idle" }
 	| { kind: "loading" }
 	| { kind: "ready"; value: T }
-	| { kind: "failed"; error: string };
+	| { kind: "failed"; error: string; cause: unknown };
 type Operation<T, Args extends unknown[] = []> = (...args: Args) => Promise<T>;
 
 const defaultError = (cause: unknown) => (cause instanceof Error ? cause.message : String(cause));
@@ -28,7 +28,7 @@ const create = <T, Args extends unknown[] = []>(
 		} catch (cause) {
 			if (currentRevision !== revision) return;
 			args = undefined;
-			state = { kind: "failed", error: toError(cause) };
+			state = { kind: "failed", error: toError(cause), cause };
 		}
 	};
 
@@ -38,6 +38,9 @@ const create = <T, Args extends unknown[] = []>(
 		},
 		get error() {
 			return state.kind === "failed" ? state.error : undefined;
+		},
+		get cause() {
+			return state.kind === "failed" ? state.cause : undefined;
 		},
 		get loading() {
 			return state.kind === "loading";

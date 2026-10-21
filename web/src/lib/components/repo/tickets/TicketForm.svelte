@@ -13,6 +13,7 @@
 	import type { Person } from "$lib/components/repo/tickets/TicketInfoBar.svelte";
 	import { type MarkupContext } from "$lib/markup";
 	import { createAction } from "$lib/action.svelte";
+	import StaleReload from "$lib/components/ui/StaleReload.svelte";
 
 	interface Props {
 		markup: MarkupContext;
@@ -123,6 +124,7 @@
 	</div>
 
 	<ErrorAlert label={save.error} />
+	<StaleReload cause={save.cause} />
 
 	<div class={["flex items-center justify-end", editing ? "gap-1" : "gap-xs"]}>
 		<Button

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { atUriOf, knotOf, labelKeyOf } from "$lib/api/syntax";
+import { atUriOf, cidOf, knotOf, labelKeyOf } from "$lib/api/syntax";
 import type * as Ticket from "$lib/api/ticket";
 
 const agent = { sub: "did:plc:limpet" } as unknown as OAuthUserAgent;
@@ -8,6 +8,7 @@ const knot = knotOf("knot.example.com");
 const uri = atUriOf("at://did:plc:barnacle/org.tangled.track.ticket/3lk");
 const storedCid = "bafyreistored" + "a".repeat(46);
 const nextCid = "bafyreinext" + "a".repeat(48);
+const from = { uri, cid: cidOf(storedCid) };
 
 const stored = {
 	$type: "org.tangled.track.ticket",
@@ -45,7 +46,7 @@ describe("ticket writes on the knot", () => {
 	it("edits the prose and keeps everything the form doesn't show", async () => {
 		const { ticket, sent } = await load();
 
-		await ticket.editTicket(agent, knot, uri, { title: "kelp bed", body: "deeper forest" });
+		await ticket.editTicket(agent, knot, from, { title: "kelp bed", body: "deeper forest" });
 
 		expect(sent[0]).toMatchObject({ swapRecord: storedCid });
 		expect(sent[0].record).toEqual({
@@ -58,7 +59,7 @@ describe("ticket writes on the knot", () => {
 	it("leaves a blank body out, because the knot refuses an empty one", async () => {
 		const { ticket, sent } = await load();
 
-		await ticket.editTicket(agent, knot, uri, { title: "kelp", body: "  " });
+		await ticket.editTicket(agent, knot, from, { title: "kelp", body: "  " });
 
 		expect(sent[0].record).not.toHaveProperty("body");
 	});
@@ -66,7 +67,7 @@ describe("ticket writes on the knot", () => {
 	it("moves a pull to another target branch", async () => {
 		const { ticket, sent } = await load();
 
-		await ticket.editTicket(agent, knot, uri, {
+		await ticket.editTicket(agent, knot, from, {
 			title: "kelp",
 			body: "forest",
 			targetBranch: "next"
@@ -78,7 +79,7 @@ describe("ticket writes on the knot", () => {
 	it("changes state by rewriting the ticket", async () => {
 		const { ticket, sent } = await load();
 
-		const written = await ticket.setTicketState(agent, knot, uri, "closed");
+		const written = await ticket.setTicketState(agent, knot, from, "closed");
 
 		expect(sent[0].record).toEqual({ ...kept, state: "closed" });
 		expect(written.cid).toBe(nextCid);
@@ -87,8 +88,11 @@ describe("ticket writes on the knot", () => {
 	it("replaces the label set and drops it when it ends up empty", async () => {
 		const { ticket, sent } = await load();
 
-		await ticket.setTicketLabels(agent, knot, uri, [labelKeyOf("docs"), labelKeyOf("wontfix")]);
-		await ticket.setTicketLabels(agent, knot, uri, []);
+		await ticket.setTicketLabels(agent, knot, from, [
+			labelKeyOf("docs"),
+			labelKeyOf("wontfix")
+		]);
+		await ticket.setTicketLabels(agent, knot, from, []);
 
 		expect(sent[0].record).toMatchObject({
 			tangledLabels: [
