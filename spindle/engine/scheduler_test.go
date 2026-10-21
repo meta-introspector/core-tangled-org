@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
 	"time"
 )
@@ -125,8 +126,14 @@ func TestResourceSchedulerAgingReservesCapacityForBlockedHead(t *testing.T) {
 	t.Parallel()
 
 	scheduler := NewResourceScheduler(ru{a: 1024}, ru{}, 10*time.Millisecond)
+	// waiting acquires call now from their own goroutines, hence the lock
+	var clockMu sync.Mutex
 	fakeNow := time.Now()
-	scheduler.now = func() time.Time { return fakeNow }
+	scheduler.now = func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return fakeNow
+	}
 
 	hold, err := scheduler.Acquire(context.Background(), ru{a: 512}, Wait)
 	if err != nil {
@@ -136,7 +143,9 @@ func TestResourceSchedulerAgingReservesCapacityForBlockedHead(t *testing.T) {
 	bigCh := acquireAsync(context.Background(), scheduler, ru{a: 768})
 	assertAcquireBlocked(t, bigCh)
 
+	clockMu.Lock()
 	fakeNow = fakeNow.Add(time.Second)
+	clockMu.Unlock()
 
 	// big is now aged and reserves its 768. a 256 request would fit
 	// alongside the held 512, but the reservation blocks it.
