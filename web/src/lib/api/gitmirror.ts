@@ -14,12 +14,13 @@ import type * as ShTangledGitDefs from "$lib/api/lexicons/types/sh/tangled/git/d
 import type * as GetBlame from "$lib/api/lexicons/types/sh/tangled/git/temp2/getBlame";
 import type * as GetDiff from "$lib/api/lexicons/types/sh/tangled/git/temp2/getDiff";
 import type * as GetInterdiff from "$lib/api/lexicons/types/sh/tangled/git/temp2/getInterdiff";
-import type * as ListCommits from "$lib/api/lexicons/types/sh/tangled/git/temp2/listCommits";
+import type * as ListCommits from "$lib/api/lexicons/types/org/tangled/temp/git/listCommits";
 import type * as MergeCheck from "$lib/api/lexicons/types/sh/tangled/git/temp2/mergeCheck";
 
 // gitmirror's own xrpc surface, proxied through bobbin — its grpc service is
 // internal and streaming, so the read paths the frontend needs live here
-const LIST_COMMITS_NSID = "sh.tangled.git.temp2.listCommits";
+const LIST_COMMITS_NSID = "org.tangled.temp.git.listCommits";
+const LIST_COMMITS_BY_REF_NSID = "org.tangled.temp.git.listCommitsByRef";
 const GET_DIFF_NSID = "sh.tangled.git.temp2.getDiff";
 const GET_INTERDIFF_NSID = "sh.tangled.git.temp2.getInterdiff";
 const GET_BLAME_NSID = "sh.tangled.git.temp2.getBlame";
@@ -36,18 +37,28 @@ export const listCommits = (
 	init?: XrpcRequestInit
 ) => jsonGet<ListCommits.$output>(ctx, LIST_COMMITS_NSID, params, init);
 
+export const listCommitsByRef = (
+	ctx: BobbinContext,
+	params: Omit<ListCommits.$params, "repos"> & { repo: Did },
+	init?: XrpcRequestInit
+) => jsonGet<ListCommits.$output>(ctx, LIST_COMMITS_BY_REF_NSID, params, init);
+
 export const commitAtRef = async (
 	ctx: BobbinContext,
 	repo: Did,
 	ref: string,
 	init?: XrpcRequestInit
 ): Promise<MirrorCommit | undefined> => {
-	const page = await listCommits(ctx, { repo, ranges: [ref], limit: 1 }, init);
+	const page = await listCommitsByRef(ctx, { repo, ranges: [ref], limit: 1 }, init);
 	const first = page.commits[0];
 	if (!first || !FULL_HASH_RE.test(ref) || first.oid.toLowerCase() === ref.toLowerCase()) {
 		return first;
 	}
-	const exact = await listCommits(ctx, { repo, ranges: [`${ref}^..${ref}`], limit: 100 }, init);
+	const exact = await listCommitsByRef(
+		ctx,
+		{ repo, ranges: [`${ref}^..${ref}`], limit: 100 },
+		init
+	);
 	return exact.commits.find((commit) => commit.oid.toLowerCase() === ref.toLowerCase());
 };
 
@@ -63,7 +74,7 @@ export const listLog = async (
 ): Promise<CommitSummary[]> => {
 	const page = await listCommits(
 		ctx,
-		{ repo, ranges: [`${range.base}..${range.head}`], limit: LOG_LIMIT, includeStats },
+		{ repos: [repo], ranges: [`${range.base}..${range.head}`], limit: LOG_LIMIT, includeStats },
 		init
 	);
 	return page.commits.map(toMirrorCommitSummary);

@@ -99,6 +99,7 @@ export interface ComposeData {
 	commits: CommitSummary[];
 	commitsError: string;
 	mergeBase: string;
+	sourceHead: string;
 	// `owner/repo` of the source repo, for the browse-at-commit links
 	sourceRepoPath: string;
 	branches: BranchSummary[];
@@ -190,24 +191,26 @@ export const loadCompose = async (args: {
 
 	const sourceRepoDid = fork || repoDid;
 	const hasComparison = Boolean(sourceRepoDid && sourceBranch && targetBranch);
+	const targetHead = branchList.find((branch) => branch.name === targetBranch)?.hash ?? "";
+	const sourceHead =
+		(source === "fork" ? forkBranches : sourceBranches).find(
+			(branch) => branch.name === sourceBranch
+		)?.hash ?? "";
+	const repos = sourceRepoDid === repoDid ? [repoDid] : [sourceRepoDid, repoDid];
 
 	let commits: CommitSummary[] = [];
 	let commitsError = "";
 	let mergeBase = "";
-	if (hasComparison && source !== "patch") {
+	if (hasComparison && source !== "patch" && targetHead && sourceHead) {
 		try {
 			const [page, base] = await Promise.all([
 				listCommits(ctx, {
-					repo: sourceRepoDid as Did,
-					ranges: [`${targetBranch}..${sourceBranch}`],
+					repos: repos as Did[],
+					ranges: [`${targetHead}..${sourceHead}`],
 					limit: COMMIT_LIMIT,
 					includeStats: true
 				}),
-				getMergeBase(ctx, {
-					repo: sourceRepoDid,
-					base: targetBranch,
-					head: sourceBranch
-				})
+				getMergeBase(ctx, { repos, base: targetHead, head: sourceHead })
 			]);
 			commits = page.commits.map(toMirrorCommitSummary);
 			mergeBase = base.commit;
@@ -220,6 +223,7 @@ export const loadCompose = async (args: {
 		commits,
 		commitsError,
 		mergeBase,
+		sourceHead,
 		sourceRepoPath: forkRepo
 			? `${forkRepo.owner}/${forkRepo.name}`
 			: `${repo.ownerHandle}/${repo.name}`,

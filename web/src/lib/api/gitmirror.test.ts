@@ -26,7 +26,7 @@ const commit = (oid: string, extra: Partial<MirrorCommit> = {}): MirrorCommit =>
 });
 
 describe("gitmirror.listCommits", () => {
-	it("queries the temp2 nsid with the repo did", async () => {
+	it("queries the listCommits nsid with the repo dids", async () => {
 		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
 			new Response(JSON.stringify({ commits: [commit("abc")] }), {
 				status: 200,
@@ -36,19 +36,17 @@ describe("gitmirror.listCommits", () => {
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
 		const page = await listCommits(ctx, {
-			repo: "did:plc:repo" as never,
+			repos: ["did:plc:fork", "did:plc:repo"] as never,
 			ranges: ["base..head"],
 			limit: 2
 		});
 
 		const url = new URL(String(fetchMock.mock.calls[0][0]));
-		expect(url.pathname).toBe("/xrpc/sh.tangled.git.temp2.listCommits");
-		// ranges is an array param, so it repeats rather than joining
+		expect(url.pathname).toBe("/xrpc/org.tangled.temp.git.listCommits");
+		// array params repeat rather than joining
+		expect(url.searchParams.getAll("repos")).toEqual(["did:plc:fork", "did:plc:repo"]);
 		expect(url.searchParams.getAll("ranges")).toEqual(["base..head"]);
-		expect(Object.fromEntries(url.searchParams)).toMatchObject({
-			repo: "did:plc:repo",
-			limit: "2"
-		});
+		expect(url.searchParams.get("limit")).toBe("2");
 		expect(page.commits).toHaveLength(1);
 	});
 });
@@ -75,6 +73,7 @@ describe("gitmirror.commitAtRef", () => {
 		});
 
 		const retry = new URL(String(fetchMock.mock.calls[1][0]));
+		expect(retry.pathname).toBe("/xrpc/org.tangled.temp.git.listCommitsByRef");
 		expect(retry.searchParams.getAll("ranges")).toEqual([`${wanted}^..${wanted}`]);
 		expect(retry.searchParams.get("limit")).toBe("100");
 	});

@@ -154,6 +154,7 @@ export * as OrgTangledTempGitGetRef from "./types/org/tangled/temp/git/getRef.js
 export * as OrgTangledTempGitGetTag from "./types/org/tangled/temp/git/getTag.js";
 export * as OrgTangledTempGitGetTree from "./types/org/tangled/temp/git/getTree.js";
 export * as OrgTangledTempGitListBranches from "./types/org/tangled/temp/git/listBranches.js";
+export * as OrgTangledTempGitListCommits from "./types/org/tangled/temp/git/listCommits.js";
 export * as OrgTangledTempGitListTags from "./types/org/tangled/temp/git/listTags.js";
 export * as OrgTangledTempGitMergeCommit from "./types/org/tangled/temp/git/mergeCommit.js";
 export * as OrgTangledTempGitSyncFork from "./types/org/tangled/temp/git/syncFork.js";

@@ -59,7 +59,7 @@ describe("endpoint routing", () => {
 	const calledUrl = (fetchMock: ReturnType<typeof vi.fn<typeof globalThis.fetch>>, call = 0) =>
 		new URL(String(fetchMock.mock.calls[call][0]));
 
-	it("sends log to the mirror's listCommits keyed by DID, skip intact", async () => {
+	it("sends log to the mirror's listCommitsByRef keyed by DID, skip intact", async () => {
 		const fetchMock = vi
 			.fn<typeof globalThis.fetch>()
 			.mockResolvedValue(jsonResponse({ commits: [] }));
@@ -68,8 +68,9 @@ describe("endpoint routing", () => {
 
 		const url = calledUrl(fetchMock);
 		expect(url.origin).toBe("https://bobbin.example");
-		expect(url.pathname).toBe("/xrpc/sh.tangled.git.temp2.listCommits");
+		expect(url.pathname).toBe("/xrpc/org.tangled.temp.git.listCommitsByRef");
 		expect(url.searchParams.get("repo")).toBe(repo.repoDid);
+		expect(url.searchParams.get("ranges")).toBe("main");
 		expect(url.searchParams.get("skip")).toBe("20");
 	});
 

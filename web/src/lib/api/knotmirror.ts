@@ -201,6 +201,6 @@ export const languages = (
 
 export const getMergeBase = (
 	bobbin: BobbinContext,
-	params: { repo: string; base: string; head: string },
+	params: { repos: string[]; base: string; head: string },
 	init?: XrpcRequestInit
 ) => jsonGet<{ commit: string }>(bobbin, MERGE_BASE_NSID, params, init);

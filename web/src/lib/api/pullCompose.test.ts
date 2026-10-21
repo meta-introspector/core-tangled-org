@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
 	composeQuery,
 	defaultSourceBranch,
 	defaultTargetBranch,
+	loadCompose,
 	parseSource,
 	sortBranchesByRecency,
 	sourceBranchChoices
@@ -138,5 +139,98 @@ describe("composeQuery", () => {
 		expect(
 			composeQuery({ source: "branch", sourceBranch: "", targetBranch: "", fork: "" })
 		).toBe("");
+	});
+});
+
+describe("loadCompose", () => {
+	const UPSTREAM = "did:plc:upstream";
+	const FORK = "did:plc:fork";
+	const upstreamMain = "a".repeat(40);
+	const forkMain = "f".repeat(40);
+	const mergeBase = "b".repeat(40);
+	const signature = { name: "alice", email: "alice@example.com", when: "2026-01-01T00:00:00Z" };
+
+	it("compares a fork branch against the same-named upstream branch by commit id", async () => {
+		const fetchMock = vi.fn<typeof globalThis.fetch>(async (input) => {
+			const url = new URL(String(input));
+			const param = (name: string) => url.searchParams.get(name);
+			switch (url.pathname.replace(/^\/xrpc\//, "")) {
+				case "org.tangled.temp.git.listBranches":
+					return Response.json({
+						defaultBranch: "main",
+						branches: [
+							{
+								name: "main",
+								oid: param("repo") === FORK ? forkMain : upstreamMain,
+								committer: signature,
+								message: "tip"
+							}
+						]
+					});
+				case "org.tangled.repo.listRepos":
+					return Response.json({
+						items: [
+							{
+								uri: `at://${FORK}/sh.tangled.repo/self`,
+								value: { source: { did: UPSTREAM }, declaration: { name: "core" } }
+							}
+						]
+					});
+				case "org.tangled.temp.git.listCommits":
+					return Response.json({
+						commits: [
+							{
+								oid: forkMain,
+								parents: [mergeBase],
+								tree: "tree",
+								author: signature,
+								committer: signature,
+								message: "fork only",
+								extraHeaders: []
+							}
+						]
+					});
+				case "org.tangled.temp.git.getMergeBase":
+					return Response.json({ commit: mergeBase });
+				default:
+					return Response.json({ error: "NotFound" }, { status: 404 });
+			}
+		});
+
+		const data = await loadCompose({
+			config: { bobbinUrl: "https://bobbin.test" },
+			repo: {
+				uri: `at://${UPSTREAM}/sh.tangled.repo/self`,
+				repoDid: UPSTREAM,
+				ownerHandle: "upstream.test",
+				name: "core",
+				knot: "knot.test"
+			} as never,
+			viewer: { did: "did:plc:alice", handle: "alice.test" },
+			params: new URLSearchParams({
+				source: "fork",
+				fork: FORK,
+				sourceBranch: "main",
+				targetBranch: "main"
+			}),
+			fetch: fetchMock
+		});
+
+		const call = (nsid: string) =>
+			fetchMock.mock.calls
+				.map(([input]) => new URL(String(input)))
+				.find((url) => url.pathname === `/xrpc/${nsid}`)!;
+		const commits = call("org.tangled.temp.git.listCommits");
+		expect(commits.searchParams.getAll("repos")).toEqual([FORK, UPSTREAM]);
+		expect(commits.searchParams.getAll("ranges")).toEqual([`${upstreamMain}..${forkMain}`]);
+		const base = call("org.tangled.temp.git.getMergeBase");
+		expect(base.searchParams.getAll("repos")).toEqual([FORK, UPSTREAM]);
+		expect(base.searchParams.get("base")).toBe(upstreamMain);
+		expect(base.searchParams.get("head")).toBe(forkMain);
+
+		expect(data.commitsError).toBe("");
+		expect(data.commits.map((commit) => commit.hash)).toEqual([forkMain]);
+		expect(data.mergeBase).toBe(mergeBase);
+		expect(data.sourceHead).toBe(forkMain);
 	});
 });

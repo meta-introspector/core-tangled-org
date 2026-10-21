@@ -333,7 +333,8 @@ export const mockPullFetch = (options: PullFetchOptions = {}): typeof fetch =>
 						: []
 				});
 
-			case "sh.tangled.git.temp2.listCommits":
+			case "org.tangled.temp.git.listCommits":
+			case "org.tangled.temp.git.listCommitsByRef":
 				return json({ commits: pullCommits.map(mirrorCommit) });
 
 			case "sh.tangled.git.temp2.getDiff":

@@ -10,7 +10,7 @@
 	import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { createBobbinClient } from "$lib/api/client";
 	import { gitTarget } from "$lib/api/gitclient";
-	import { formatPatchUrl, getMergeBase, getRef } from "$lib/api/knotmirror";
+	import { formatPatchUrl } from "$lib/api/knotmirror";
 	import { getPatchStream } from "$lib/api/patchStream";
 	import { openPull } from "$lib/api/pull";
 	import { didOf, gitOidOf } from "$lib/api/syntax";
@@ -234,17 +234,10 @@
 		if (view.sourceRepoDid === repoDid && view.sourceBranch === view.targetBranch) {
 			throw new Error("Source and target branch must be different.");
 		}
+		if (!view.mergeBase || !view.sourceHead) {
+			throw new Error(view.commitsError || "Could not compare source and target.");
+		}
 		const agent = await auth.agentFor(acting.did as Did);
-		const bobbin = createBobbinClient({ serviceUrl: bobbinUrl, fetch: globalThis.fetch });
-
-		const [mergeBase, head] = await Promise.all([
-			getMergeBase(bobbin, {
-				repo: view.sourceRepoDid,
-				base: view.targetBranch,
-				head: view.sourceBranch
-			}),
-			getRef(bobbin, { repo: view.sourceRepoDid, ref: `refs/heads/${view.sourceBranch}` })
-		]);
 
 		const saved = await openPull(
 			agent,
@@ -252,7 +245,7 @@
 			didOf(repoDid),
 			{ title, body },
 			view.targetBranch,
-			{ base: gitOidOf(mergeBase.commit), head: gitOidOf(head.oid) },
+			{ base: gitOidOf(view.mergeBase), head: gitOidOf(view.sourceHead) },
 			{ repo: didOf(view.sourceRepoDid), branch: view.sourceBranch }
 		);
 		if (bobbinUrl) {
@@ -397,7 +390,7 @@
 				{@render notice(view.commitsError, true)}
 			{:else if commits.length === 0}
 				{@render notice(
-					view.sourceBranch === view.targetBranch
+					view.sourceRepoDid === repoDid && view.sourceBranch === view.targetBranch
 						? "Source and target are the same branch, nothing to merge."
 						: "No commits between target and source. Make sure your source branch has commits not on the target."
 				)}

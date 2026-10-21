@@ -9,7 +9,7 @@ import {
 	tags as knotMirrorTags,
 	tree as knotMirrorTree
 } from "$lib/api/knotmirror";
-import { listCommits } from "$lib/api/gitmirror";
+import { listCommitsByRef } from "$lib/api/gitmirror";
 import type { Did } from "@atcute/lexicons";
 import type { GitInfo } from "$lib/api/records";
 
@@ -52,7 +52,7 @@ export const tree = (target: GitTarget, params: { ref: string; path?: string }) 
 	knotMirrorTree(target.ctx, { repo: target.repo, ...params });
 
 export const log = (target: GitTarget, params: { ref: string; limit: number; skip?: number }) =>
-	listCommits(target.ctx, {
+	listCommitsByRef(target.ctx, {
 		repo: target.repo,
 		ranges: [params.ref],
 		limit: params.limit,

@@ -601,10 +601,15 @@
 			serviceUrl: data.publicConfig.bobbinUrl,
 			fetch: globalThis.fetch
 		});
+		const target = await getRef(bobbin, {
+			repo: data.repo.repoDid ?? source.repo,
+			ref: `refs/heads/${pull.targetBranch}`
+		});
 		const mergeBase = await getMergeBase(bobbin, {
-			repo: source.repo,
-			base: pull.targetBranch,
-			head: source.branch
+			repos:
+				isForkBased && data.repo.repoDid ? [source.repo, data.repo.repoDid] : [source.repo],
+			base: target.oid,
+			head: oid
 		});
 		const saved = await createPatch(
 			agent,

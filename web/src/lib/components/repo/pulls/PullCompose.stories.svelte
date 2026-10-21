@@ -27,6 +27,7 @@
 		commits: pullCommits,
 		commitsError: "",
 		mergeBase: base,
+		sourceHead: "d34db33fd34db33fd34db33fd34db33fd34db33f",
 		sourceRepoPath: "alice.tngl.sh/core",
 		branches: [{ name: targetBranch, hash: "abc123", isDefault: true }],
 		sourceBranches: [branch(sourceBranch)],

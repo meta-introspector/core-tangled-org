@@ -5,17 +5,22 @@ import type {} from "@atcute/lexicons/ambient";
 const _mainSchema = /*#__PURE__*/ v.query("org.tangled.temp.git.getMergeBase", {
   params: /*#__PURE__*/ v.object({
     /**
-     * Ref used to find the common base.
+     * Commit used to find the common base.
      */
     base: /*#__PURE__*/ v.string(),
     /**
-     * Ref to list history for.
+     * Commit to list history for.
      */
     head: /*#__PURE__*/ v.string(),
     /**
-     * DID of the repository
+     * DIDs of the repositories to read objects from
+     * @minLength 1
+     * @maxLength 2
      */
-    repo: /*#__PURE__*/ v.didString(),
+    repos: /*#__PURE__*/ v.constrain(
+      /*#__PURE__*/ v.array(/*#__PURE__*/ v.didString()),
+      [/*#__PURE__*/ v.arrayLength(1, 2)],
+    ),
   }),
   output: {
     type: "lex",
