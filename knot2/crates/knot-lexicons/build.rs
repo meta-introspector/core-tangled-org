@@ -7,7 +7,8 @@ use walkdir::WalkDir;
 
 const LEXICONS_SUBDIR: &str = "lexicons";
 const STAGED_SUBDIR: &str = "lexicons-staged";
-const GENERATED_SUBDIR: &str = "src/_lex";
+const GENERATED_SUBDIR: &str = "_lex";
+const GENERATED_ROOT_FILE: &str = "_lex_root.rs";
 const SKIPPED_SEGMENTS: [&str; 2] = ["temp", "legacy"];
 
 fn main() -> Result<()> {
@@ -33,7 +34,7 @@ fn main() -> Result<()> {
     let corpus = LexiconCorpus::load_from_dir(&staged)
         .map_err(|e| anyhow::anyhow!("load lexicon corpus: {e:?}"))?;
 
-    let generated = manifest_dir.join(GENERATED_SUBDIR);
+    let generated = out_dir.join(GENERATED_SUBDIR);
     if generated.exists() {
         std::fs::remove_dir_all(&generated).context("clean generated dir")?;
     }
@@ -43,8 +44,18 @@ fn main() -> Result<()> {
     codegen
         .write_to_disk(&generated)
         .map_err(|e| anyhow::anyhow!("write generated code: {e:?}"))?;
+    write_generated_root(&generated, &out_dir.join(GENERATED_ROOT_FILE))?;
 
     Ok(())
+}
+
+/// absolute #[path] so the generated `mod x;` files resolve inside OUT_DIR, not next to lib.rs
+fn write_generated_root(generated: &Path, path: &Path) -> Result<()> {
+    let source = format!(
+        "#[path = {:?}]\nmod generated;\npub use generated::*;\n",
+        generated.join("lib.rs")
+    );
+    std::fs::write(path, source).context("write generated root")
 }
 
 fn stage_lexicons(src: &Path, dst: &Path) -> Result<()> {

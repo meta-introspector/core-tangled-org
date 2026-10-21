@@ -1,10 +1,11 @@
 extern crate alloc;
 
-#[path = "_lex/lib.rs"]
 #[allow(non_snake_case, unused_imports, unused_extern_crates)]
 #[allow(clippy::all)]
 #[rustfmt::skip]
-mod _lex;
+mod _lex {
+    include!(concat!(env!("OUT_DIR"), "/_lex_root.rs"));
+}
 
 pub use _lex::*;
 
