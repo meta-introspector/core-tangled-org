@@ -37,7 +37,7 @@ describe("beginSignup", () => {
 		);
 		await expect(
 			beginSignup("https://deliberi.test", "a@b.co", "t", fetchMock)
-		).rejects.toThrow("an account already exists for this email");
+		).rejects.toThrow("An account already exists for this email.");
 	});
 
 	it("falls back to the status when the body is not an xrpc error", async () => {
@@ -46,7 +46,7 @@ describe("beginSignup", () => {
 			.mockResolvedValue(new Response("nope", { status: 409 }));
 		await expect(
 			beginSignup("https://deliberi.test", "a@b.co", "t", fetchMock)
-		).rejects.toThrow(/could not begin signup: 409/);
+		).rejects.toThrow("Could not begin signup (HTTP 409).");
 	});
 });
 
@@ -83,7 +83,7 @@ describe("resendSignup", () => {
 			)
 		);
 		await expect(resendSignup("https://deliberi.test", "a@b.co", fetchMock)).rejects.toThrow(
-			"there is no pending signup for this email"
+			"There is no pending signup for this email; start again from the signup page."
 		);
 	});
 });
@@ -131,7 +131,7 @@ describe("completeSignup", () => {
 		);
 		await expect(
 			completeSignup("https://deliberi.test", "bad", "alice", "password1234", fetchMock)
-		).rejects.toThrow("invalid or expired verification link");
+		).rejects.toThrow("Invalid or expired verification link.");
 	});
 
 	it("falls back to the status when the body is not an xrpc error", async () => {
@@ -140,7 +140,22 @@ describe("completeSignup", () => {
 			.mockResolvedValue(new Response("bad", { status: 400 }));
 		await expect(
 			completeSignup("https://deliberi.test", "bad", "alice", "password1234", fetchMock)
-		).rejects.toThrow(/could not complete signup: 400/);
+		).rejects.toThrow("Could not complete signup (HTTP 400).");
+	});
+
+	it("replaces server failures with a readable sentence", async () => {
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					error: "InternalServerError",
+					message: "internal server error"
+				}),
+				{ status: 500, headers: { "content-type": "application/json" } }
+			)
+		);
+		await expect(
+			beginSignup("https://deliberi.test", "a@b.co", "token", fetchMock)
+		).rejects.toThrow("Unable to reach the signup service. Try again in a moment.");
 	});
 
 	it("surfaces the error code when the payload omits the message", async () => {
