@@ -698,22 +698,37 @@
 			base: target.oid,
 			head: oid
 		});
+		const base = gitOidOf(mergeBase.commit);
 		const saved = await createPatch(
 			agent,
 			knot,
 			pullUri,
-			{
-				base: gitOidOf(mergeBase.commit),
-				head: gitOidOf(oid)
-			},
+			{ base, head: gitOidOf(oid) },
 			{ repo: didOf(source.repo), branch: source.branch }
 		);
-		if (data.publicConfig?.bobbinUrl) {
-			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
-			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
-		}
-		await goto(href("latest"), { refreshAll: true });
+		// the knot taking the patch is not enough, bobbin has to index it first
+		await awaitIndexedOrSaved(bobbin, { uri: saved.uri, cid: saved.cid });
+		pull = {
+			...pull,
+			versions: [
+				...pull.versions,
+				{ uri: saved.uri, base, head: oid, createdAt: new Date().toISOString() }
+			]
+		};
+		void syncPull();
 	});
+
+	// the new version is already on screen, so only the pull reloads behind it and the
+	// page keeps its scroll and focus
+	let resubmitNote = $state<string>();
+	const syncPull = async () => {
+		resubmitNote = undefined;
+		try {
+			await goto(href("latest"), { invalidate: [`tangled:pull:${pull.rkey}`], reset: false });
+		} catch (cause) {
+			resubmitNote = cause instanceof Error ? cause.message : String(cause);
+		}
+	};
 
 	const pullTitle = $derived(pull.title || "Pull Request");
 	const pullPageTitle = $derived(
@@ -990,7 +1005,7 @@
 						</div>
 						<Separator />
 					</div>
-					<ErrorAlert label={resubmit.error} />
+					<ErrorAlert label={resubmit.error ?? resubmitNote} />
 					<PullCommitList
 						{commits}
 						{pipelineStatuses}
@@ -1039,7 +1054,7 @@
 						Submit
 					</Button>
 				{/if}
-				<ErrorAlert label={resubmit.error} />
+				<ErrorAlert label={resubmit.error ?? resubmitNote} />
 			</Card>
 		{/if}
 		<!-- PR Diff -->

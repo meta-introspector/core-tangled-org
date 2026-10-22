@@ -25,6 +25,8 @@ export const load: LayoutServerLoad = async (event) => {
 	const parent = await event.parent();
 	const rkey = event.params.rkey;
 	if (!isRecordKey(rkey)) error(404, "Pull request not found");
+	// a resubmit reruns just this pull, not the whole repo above it
+	event.depends(`tangled:pull:${rkey}`);
 
 	const ctx = createBobbinClient({
 		serviceUrl: parent.publicConfig.bobbinUrl,

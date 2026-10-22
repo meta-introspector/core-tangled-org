@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from "svelte";
 	import {
 		filterCommentsByCommit,
 		groupCommentsByVersion,
@@ -13,6 +14,9 @@
 	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
 	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
+	import { prefersReducedMotion } from "svelte/motion";
+	import { revealHeight } from "#lib/motion/reveal.ts";
+	import { RAIL_DURATION, railEasing } from "#lib/motion/spring.ts";
 
 	interface PullVersion {
 		base: string;
@@ -49,17 +53,23 @@
 
 	const visible = $derived(filterCommentsByCommit(comments, commits, filter));
 	const groups = $derived(groupCommentsByVersion(visible, versions));
+
+	// versions on screen at mount stay put, one that arrives later slides in
+	let mounted = $state(false);
+	onMount(() => {
+		mounted = true;
+	});
 </script>
 
 <div class="space-y-md px-xs pt-xs pb-48 max-sm:pb-xs">
-	{#if !visible.length}
-		<EmptyState
-			size="inline"
-			message={filter ? "No comments on these commits." : "No comments yet."}
-			class="p-xs"
-		/>
-	{:else}
-		{#each groups as group (group.version ?? "pre")}
+	{#each groups as group (group.version ?? "pre")}
+		<div
+			in:revealHeight={{
+				duration: mounted && !prefersReducedMotion.current ? RAIL_DURATION : 0,
+				easing: railEasing
+			}}
+			class="space-y-md"
+		>
 			{#if group.version && group.version > 0}
 				<Separator variant="line" />
 			{/if}
@@ -102,6 +112,13 @@
 					/>
 				{/each}
 			</div>
-		{/each}
+		</div>
+	{/each}
+	{#if !visible.length}
+		<EmptyState
+			size="inline"
+			message={filter ? "No comments on these commits." : "No comments yet."}
+			class="p-xs"
+		/>
 	{/if}
 </div>
