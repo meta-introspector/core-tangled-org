@@ -298,6 +298,37 @@ export const fetchReposPage = async (
 	};
 };
 
+export interface ForksPageOptions {
+	repoDid: string;
+	viewerDid?: string;
+	offset?: number;
+	limit?: number;
+}
+
+export const fetchForksPage = async (
+	ctx: BobbinContext,
+	{ repoDid, viewerDid, offset, limit = PROFILE_PAGE_LIMIT }: ForksPageOptions
+): Promise<ListPage<RepoCardData> & { total?: number }> => {
+	const enriched = await enrich<RecordPage<RepoRecord> & { total?: number }>(ctx, {
+		xrpc: "org.tangled.repo.listForks",
+		params: { subject: repoDid, limit, offset },
+		enrich: [
+			target(REPO_VIEW, ["items[].uri"]),
+			target(REPO_OWNER_DOCS, ["items[].value.declaration.owner"])
+		],
+		viewer: viewerDid
+	});
+	return {
+		items: enriched.output.items.map((item) => {
+			const owner = repoOwnerOf(enriched.data, item);
+			const handle = owner.handle.endsWith(".invalid") ? owner.did : owner.handle;
+			return resolveRepoCard(item, handle, enriched.data);
+		}),
+		cursor: enriched.output.cursor,
+		total: enriched.output.total
+	};
+};
+
 export interface StringsPageOptions {
 	did: string;
 	handle: string;

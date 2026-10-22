@@ -3,6 +3,7 @@ import { createBobbinClient } from "#lib/api/client.ts";
 import { TYPE_MINIDOC, TYPE_REPO_VIEW } from "#lib/api/enrich.ts";
 import {
 	fetchPeoplePage,
+	fetchForksPage,
 	fetchPinned,
 	fetchProfileActivity,
 	fetchReposPage,
@@ -496,5 +497,79 @@ describe("fetchProfileActivity", () => {
 		]);
 		expect(activity.months[0].pulls).toMatchObject([{ rkey: "merged", state: "merged" }]);
 		expect(activity.months[2].issues).toMatchObject([{ rkey: "closed", state: "closed" }]);
+	});
+});
+
+describe("fetchForksPage", () => {
+	const forkUri = "at://did:plc:fork/org.tangled.repo.manifest/self";
+
+	it("lists forks of a repo did with the fork owner's handle and counts", async () => {
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+			Response.json({
+				output: {
+					items: [
+						{
+							uri: forkUri,
+							value: {
+								declaration: { owner: "did:plc:bob", name: "reef" },
+								createdAt: "2026-08-01T00:00:00Z"
+							}
+						}
+					],
+					cursor: "next",
+					total: 41
+				},
+				data: {
+					"did:plc:bob": {
+						"org.tangled.repo.manifest:.repo": {
+							[TYPE_MINIDOC]: { did: "did:plc:bob", handle: "bob.test" }
+						}
+					},
+					[forkUri]: {
+						"org.tangled.repo.manifest:.": {
+							[TYPE_REPO_VIEW]: {
+								did: "did:plc:fork",
+								slug: "reef",
+								owner: { did: "did:plc:bob", handle: "bob.test" },
+								createdAt: "2026-08-01T00:00:00Z",
+								starCount: 2,
+								forkCount: 0,
+								openIssueCount: 0,
+								openPullCount: 0
+							}
+						}
+					}
+				}
+			})
+		);
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
+
+		const page = await fetchForksPage(ctx, { repoDid: "did:plc:source", offset: 30 });
+
+		const body = requestBody(fetchMock) as ReturnType<typeof requestBody> & {
+			params: Record<string, unknown>;
+		};
+		expect(body.xrpc).toBe("org.tangled.repo.listForks");
+		expect(body.params).toMatchObject({ subject: "did:plc:source", offset: 30 });
+		expect(body.enrich.map((descriptor) => descriptor.targets?.[0])).toEqual([
+			"items[].uri",
+			"items[].value.declaration.owner"
+		]);
+		expect(page.total).toBe(41);
+		expect(page.cursor).toBe("next");
+		expect(page.items).toMatchObject([
+			{ name: "reef", repoDid: "did:plc:fork", ownerHandle: "bob.test", stars: 2 }
+		]);
+	});
+
+	it("is empty for a repo nobody forked", async () => {
+		const fetchMock = vi
+			.fn<typeof globalThis.fetch>()
+			.mockResolvedValue(Response.json({ output: { items: [], total: 0 }, data: {} }));
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
+
+		const page = await fetchForksPage(ctx, { repoDid: "did:plc:source" });
+
+		expect(page).toEqual({ items: [], cursor: undefined, total: 0 });
 	});
 });

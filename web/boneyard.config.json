@@ -4,6 +4,9 @@
 	"wait": 100,
 	"animate": "pulse",
 	"skeletons": {
+		"bones-forklist--skeleton-fixture": {
+			"route": "/iframe.html?id=bones-forklist--skeleton-fixture&viewMode=story"
+		},
 		"bones-loadingprimitives--count": {
 			"route": "/iframe.html?id=bones-loadingprimitives--count&viewMode=story"
 		},
