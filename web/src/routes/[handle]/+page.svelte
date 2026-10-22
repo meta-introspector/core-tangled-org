@@ -44,7 +44,7 @@
 		{/if}
 	</Pending>
 {:else if data.tab === "repos"}
-	<Pending>
+	<Pending key={data.repos}>
 		{#snippet skeleton()}
 			<PagedListSkeleton
 				title="Repositories"
