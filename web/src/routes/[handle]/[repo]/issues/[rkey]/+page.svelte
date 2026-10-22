@@ -65,7 +65,7 @@
 					...issueData,
 					commentCount: currentResult?.kind === "ok" ? currentResult.comments.length : 0
 				},
-				data.publicConfig?.ogreUrl
+				page.data.publicConfig?.ogreUrl
 			)
 		: undefined}
 />
