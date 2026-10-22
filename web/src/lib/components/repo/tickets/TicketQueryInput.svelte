@@ -54,8 +54,8 @@
 		accept as applySuggestion,
 		suggest,
 		tokenize,
-		valueProblem,
-		type QualifierKey,
+		TICKET_DIALECT,
+		type QueryDialect,
 		type Suggestion
 	} from "#lib/ticketQuery.ts";
 
@@ -72,6 +72,7 @@
 		error?: string | null;
 		/** the text that clear sets */
 		resetTo?: string;
+		dialect?: QueryDialect;
 		onclear?: () => void;
 	}
 
@@ -84,6 +85,7 @@
 		isPull = false,
 		error = null,
 		resetTo = "",
+		dialect = TICKET_DIALECT,
 		onclear
 	}: Props = $props();
 
@@ -109,7 +111,7 @@
 			if (to > from) out.push({ kind, text: value.slice(from, to), problem });
 		};
 		let at = 0;
-		for (const token of tokenize(value)) {
+		for (const token of tokenize(value, dialect.qualifiers)) {
 			push("space", at, token.start);
 			const body = token.negated ? token.start + 1 : token.start;
 			if (token.negated) push("negation", token.start, body);
@@ -118,14 +120,14 @@
 			} else if (token.kind === "phrase") {
 				push("phrase", body, token.end);
 			} else {
-				const key = token.key as QualifierKey;
 				const missing = token.values.find((v) => v.text.trim() === "");
-				const keyProblem = missing ? valueProblem(key, "") : null;
+				const keyProblem = missing ? dialect.problem(token.key, "") : null;
 				push(keyProblem ? "invalid" : "key", body, token.keyEnd, keyProblem ?? undefined);
 				let cursor = token.keyEnd;
 				for (const v of token.values) {
 					push("comma", cursor, v.start);
-					const problem = v.text.trim() === "" ? null : valueProblem(key, v.text);
+					const problem =
+						v.text.trim() === "" ? null : dialect.problem(token.key, v.text);
 					push(problem ? "invalid" : "value", v.start, v.end, problem ?? undefined);
 					cursor = v.end;
 				}
@@ -140,7 +142,7 @@
 	const problems = $derived(segments.flatMap((s) => (s.problem ? [s.problem] : [])));
 
 	const suggestions = $derived(
-		focused && !dismissed ? suggest(value, caret, { labels, isPull }) : null
+		focused && !dismissed ? suggest(value, caret, { labels, isPull }, dialect) : null
 	);
 	const open = $derived(suggestions !== null && suggestions.items.length > 0);
 
