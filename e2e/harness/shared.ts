@@ -5,7 +5,17 @@ import { config, type Account } from "./config";
 import { flow, type Flow } from "./flow";
 import { deleteBranch, lsRemote, pushAnnotatedTag } from "./git";
 import { get, ok, selfUri, sleep, until, xrpc, type Reply, type Written } from "./net";
-import { bobbin, hydrant, knot, pds, refsNaming, spindle } from "./services";
+import {
+	bobbin,
+	gitmirror,
+	hydrant,
+	knot,
+	openers,
+	pds,
+	refsNaming,
+	spindle,
+	type Hop
+} from "./services";
 import {
 	alerts,
 	commentId,
@@ -31,6 +41,7 @@ import {
 	resolve,
 	saveButton,
 	subscriptionId,
+	target,
 	testid,
 	text,
 	through,
@@ -42,7 +53,8 @@ import {
 	within,
 	type Ctx,
 	type Lazy,
-	type Slot
+	type Slot,
+	type Target
 } from "./vocabulary";
 
 const remembered = new WeakMap<Ctx, Record<string, Account>>();
@@ -328,6 +340,14 @@ export const forkedAhead = (name: string, options: { ci?: boolean } = {}) =>
 		})
 		.mirrored();
 
+// a fork's first diff read fetches its commits, so the page fails until a reload
+export const reloadsUntil = (what: Target) => async (ctx: Ctx) =>
+	until(`reloading should show ${what.describe}`, 60_000, async () => {
+		const shown = (await what.locate(ctx.page, ctx).count()) > 0;
+		if (!shown) await ctx.page.reload();
+		return [shown, "it is still not on the page"];
+	});
+
 export const composeFromFork = where(
 	"the new pull form in fork mode",
 	(ctx) =>
@@ -363,18 +383,70 @@ export const opensForkPull = (title: string) => (flow: Flow) =>
 		.sees(link(title));
 
 // the page marks the ticket completed with its own put, after the merge
-export const merges = (flow: Flow) =>
+export const mergesThrough = (hops: Hop[]) => (flow: Flow) =>
 	flow
 		.click(mergeButton)
 		.sends(pullId, knot, replacing(pullId, { state: "completed" }), "put")
-		.trace(pullId, through(knot, hydrant, bobbin))
+		.trace(pullId, hops)
 		.sees(testid("ticketStatePill", { state: "completed" }));
+
+export const merges = mergesThrough(through(knot, hydrant, bobbin));
 
 export const targetIsAt =
 	(branch: string, who = (ctx: Ctx) => ctx.actor) =>
 	async (ctx: Ctx) => {
 		const heads = await lsRemote(who(ctx), ctx.repo.did);
 		expect(heads[`refs/heads/${branches.into}`]).toBe(ctx.repo.heads[branch]);
+	};
+
+// a rebase makes a new tip, so match the tree and commit count, not the sha
+const tips = new WeakMap<Ctx, string>();
+export const mergedTip = (ctx: Ctx) => {
+	const tip = tips.get(ctx);
+	if (!tip) throw new Error("no merge was checked yet, use targetTookTheFeature first");
+	return tip;
+};
+
+export const targetTookTheFeature =
+	(who = (ctx: Ctx) => ctx.actor, { fromFork = false } = {}) =>
+	async (ctx: Ctx) => {
+		const target = fromFork ? ctx.upstream : ctx.repo;
+		const before = target.heads[branches.into];
+		const head = ctx.repo.heads[branches.from];
+		const repos = [...new Set([target.did, ctx.repo.did])]
+			.map((did) => `repos=${did}`)
+			.join("&");
+		const tip = (await lsRemote(who(ctx), target.did))[`refs/heads/${branches.into}`];
+		expect(tip, "the target branch didn't move").not.toBe(before);
+		tips.set(ctx, tip);
+		const between = async (to: string) => {
+			const { status, body } = await get(
+				`${xrpc(config.bobbinUrl, "org.tangled.temp.git.listCommits", { ranges: `${before}..${to}` })}&${repos}`
+			);
+			return {
+				status,
+				body,
+				commits: (body?.commits ?? []) as { oid: string; parents: string[]; tree: string }[]
+			};
+		};
+		await until(`the mirror should list the feature's commits on ${tip}`, 30_000, async () => {
+			const [merged, feature] = [await between(tip), await between(head)];
+			const [tipCommit, headCommit] = [
+				merged.commits.find((c) => c.oid === tip),
+				feature.commits.find((c) => c.oid === head)
+			];
+			const oldest = merged.commits.find((c) => c.parents[0] === before);
+			const took =
+				merged.status === 200 &&
+				feature.commits.length > 0 &&
+				merged.commits.length === feature.commits.length &&
+				Boolean(oldest) &&
+				tipCommit?.tree === headCommit?.tree;
+			return [
+				took,
+				`merged ${JSON.stringify(merged.body)}, feature ${JSON.stringify(feature.body)}`
+			];
+		});
 	};
 
 export const commented = "needs a comment";
@@ -424,3 +496,75 @@ export const renamesTo = (name: (ctx: Ctx) => string) => (flow: Flow) =>
 		.trace(manifestId, through(knot, hydrant, bobbin))
 		.sends(declarationId, pds, (ctx) => ({ rkey: ctx.repo.name }), "delete")
 		.trace(declarationId, through(pds, hydrant, bobbin));
+
+export const rowOf = (slot: Slot) =>
+	target("the ticket's row", (tab, ctx) =>
+		tab.locator(`[data-testid="ticketRow"][data-rkey=${JSON.stringify(rkeyOf(ctx, slot))}]`)
+	);
+
+export const authorLink = (who: (ctx: Ctx) => Account) =>
+	target("the link to the ticket's author", (tab, ctx) =>
+		// the hidden narrow copy comes first, so take the visible one
+		tab
+			.locator(`a[href="/${who(ctx).handle}"]`)
+			.filter({ visible: true })
+			.first()
+	);
+
+export const bobbinNamesOpener =
+	(
+		slot: Slot,
+		kind: "issue" | "pull",
+		opener: (ctx: Ctx) => Account,
+		lastWriter: (ctx: Ctx) => Account
+	) =>
+	async (ctx: Ctx) => {
+		const { uri } = ctx.get(slot);
+		const list = kind === "issue" ? "listIssues" : "listPulls";
+		const [opened, wrote] = [opener(ctx).did, lastWriter(ctx).did];
+		await until(`bobbin should name ${opened} as the opener of ${uri}`, 20_000, async () => {
+			const seen = {
+				view: await openers.view(uri),
+				listed: await openers.listed(ctx.repo.did, list, uri),
+				searched: (await openers.searched(ctx.repo.did, kind, "")).find(
+					(h) => h.uri === uri
+				)?.author
+			};
+			const byOpener = await openers.searched(ctx.repo.did, kind, `author:${opened}`);
+			const byWriter = await openers.searched(ctx.repo.did, kind, `author:${wrote}`);
+			const right =
+				Object.values(seen).every((author) => author === opened) &&
+				byOpener.some((h) => h.uri === uri) &&
+				!byWriter.some((h) => h.uri === uri);
+			return [
+				right,
+				`views name ${JSON.stringify(seen)}, author:opener lists ${byOpener.length}, author:last writer lists ${byWriter.length}`
+			];
+		});
+	};
+
+export const gitmirrorNamesOpener =
+	(slot: Slot, opener: (ctx: Ctx) => Account) => async (ctx: Ctx) =>
+		expect(await gitmirror.openerOf(ctx.get(slot).uri)).toBe(opener(ctx).did);
+
+export const theFan = (ctx: Ctx) => recall(ctx, "fan");
+export const theOwner = (ctx: Ctx) => recall(ctx, "owner");
+
+export const fanPulled = (name: string, title = "a pull from the fan") =>
+	onBranches(name)
+		.step("remember the owner", remember("owner"))
+		.actor("fan")
+		.step("remember the fan", remember("fan"))
+		.pull(pullId, patchId, { ...branches, title })
+		.actor("owner");
+
+export const fanOpened = (name: string, title = "opened by somebody else") =>
+	flow(name)
+		.actor("fan")
+		.step("remember the fan", remember("fan"))
+		.actor("owner")
+		.step("remember the owner", remember("owner"))
+		.repo()
+		.actor("fan")
+		.ticket(ticketId, { title })
+		.actor("owner");

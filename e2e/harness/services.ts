@@ -25,6 +25,8 @@ export interface Before {
 export interface Settling {
 	how: Held["method"] | "settled";
 	before?: Before;
+	// whose notices get checked. with nobody here an "absent" check can't fail, so it proves nothing
+	people?: Account[];
 }
 
 export interface Hop {
@@ -417,9 +419,10 @@ export const settle = async (
 	who: Account,
 	nsid: string,
 	how: Settling["how"],
-	before?: Before
+	before?: Before,
+	people?: Account[]
 ) => {
-	const settling = { how, before };
+	const settling = { how, before, people };
 	const checks = await Promise.allSettled(
 		hops.map((hop) =>
 			step(hop.name, () =>
@@ -505,8 +508,125 @@ export interface Notice {
 	actorDid: string;
 	repoDid?: string;
 	issueAt?: string;
+	pullAt?: string;
 }
 
 export const noticesOf = async (who: Account): Promise<Notice[]> =>
 	(await deliberiGet(who, "org.tangled.temp.notification.listNotifications", { limit: "50" }))
 		.notifications;
+
+export const aboutOf = (notice: Notice) => notice.issueAt ?? notice.pullAt;
+
+// a state change notice is the ticket uri with #rev on the end
+const madeFrom = (notice: Notice, uri: string) =>
+	notice.uri === uri || notice.uri.startsWith(`${uri}#`);
+
+// deliberi only shows each person their own notices, so ask as each one
+export const noticesMadeFrom = async (uri: string, people: Account[]) =>
+	(
+		await Promise.all(
+			people.map(async (who) =>
+				(await noticesOf(who))
+					.filter((n) => madeFrom(n, uri))
+					.map((notice) => ({ who, notice }))
+			)
+		)
+	).flat();
+
+// deliberi saves the rev with its notices, so once _ingested shows the rev the notices are written
+const ingested = async (written: Written) => {
+	// an edit keeps the uri, so only a rev at least as new as the write proves it landed
+	const watcher = isCob(written.uri) ? knotFirehose : pdsFirehose;
+	const { rev } = await watcher.check(written);
+	return until(
+		`deliberi should have ingested ${written.uri} at ${written.cid}`,
+		20_000,
+		async () => {
+			const { status, body } = await get(
+				`${config.deliberiUrl}/xrpc/_ingested?${new URLSearchParams({ uri: written.uri })}`
+			);
+			// a json 404 is just unseen, a plain text 404 means the route is missing
+			if (status === 404 && typeof body === "string")
+				throw new Error(
+					`deliberi has no /xrpc/_ingested route, run it with DELIBERI_DEV=true, nothing else can say it processed ${written.uri}`
+				);
+			// only tickets carry a cid, so a missing one doesn't count against it
+			const has =
+				status === 200 &&
+				body.rev >= rev &&
+				(body.cid === undefined || body.cid === written.cid);
+			return [
+				has,
+				`/_ingested answered ${status} ${JSON.stringify(body)}, the write is at rev ${rev}`
+			];
+		}
+	);
+};
+
+const told = (found: { who: Account; notice: Notice }[]) =>
+	found.map(({ who, notice }) => `${notice.type} to ${who.name}`);
+
+export const deliberi: Hop = {
+	name: "deliberi",
+	present: async (written, _who, settling) => {
+		await step("ingested", () => ingested(written));
+		const found = await noticesMadeFrom(written.uri, settling?.people ?? []);
+		note("deliberi made", told(found).join(", ") || "no notice");
+	},
+	absent: async ({ uri }, _who, settling) => {
+		await until(`deliberi should have no notice made from ${uri}`, 15_000, async () => {
+			const found = await noticesMadeFrom(uri, settling?.people ?? []);
+			return [found.length === 0, `it still has ${told(found).join(", ")}`];
+		});
+	}
+};
+
+// the opener is the editor of the first version, read from the knot's git
+export const gitmirror = {
+	// the mirror lags the knot a moment, so this polls
+	openerOf: (uri: string) =>
+		until(`gitmirror should list who opened ${uri}`, 30_000, async () => {
+			const { repo, collection, rkey } = partsOf(uri);
+			const { status, body } = await get(
+				xrpc(config.gitmirrorUrl, "org.tangled.temp.repo.listRecordOrigins", {
+					repo,
+					collection,
+					limit: "1000"
+				})
+			);
+			const found =
+				status === 200
+					? body.origins?.find((o: { rkey: string }) => o.rkey === rkey)
+					: undefined;
+			return [
+				Boolean(found),
+				`listRecordOrigins answered ${status} ${JSON.stringify(body)}`,
+				found?.author as string
+			];
+		})
+};
+
+export const openers = {
+	view: async (uri: string): Promise<string> =>
+		(await getOk(xrpc(config.bobbinUrl, "org.tangled.track.getTicketView", { uri }))).author
+			.did,
+	listed: async (repoDid: string, list: "listIssues" | "listPulls", uri: string) => {
+		const body = await getOk(
+			xrpc(config.bobbinUrl, `org.tangled.repo.${list}`, { subject: repoDid, limit: "100" })
+		);
+		return body.items.find((item: { uri: string }) => item.uri === uri)?.author as
+			string | undefined;
+	},
+	searched: async (repoDid: string, kind: "issue" | "pull", query: string) => {
+		const body = await getOk(
+			xrpc(config.bobbinUrl, "org.tangled.search.query", {
+				repo: repoDid,
+				nsid: "org.tangled.track.ticket",
+				kind,
+				...(query ? { q: query } : {}),
+				limit: "100"
+			})
+		);
+		return body.hits as { uri: string; author?: string }[];
+	}
+};

@@ -24,6 +24,7 @@ class People {
 	private labelled = new Map<string, Account>();
 	private members = new Set<string>();
 	private throughThePage = new Set<string>();
+	private met = new Map<string, Account>();
 	who?: Account;
 
 	constructor(private tidy: Tidy) {}
@@ -35,6 +36,7 @@ class People {
 
 	async switchTo(who: string | Account, options: { login?: "ui" } = {}) {
 		if (typeof who !== "string") {
+			this.met.set(who.did, who);
 			this.who = who;
 			return;
 		}
@@ -46,7 +48,12 @@ class People {
 			account = made;
 		}
 		if (options.login === "ui") this.throughThePage.add(account.name);
+		this.met.set(account.did, account);
 		this.who = account;
+	}
+
+	get everyone() {
+		return [...this.met.values()];
 	}
 
 	signsInThroughThePage(account: Account) {
@@ -124,6 +131,10 @@ export class Run implements Ctx {
 
 	set upstream(repo: Repo) {
 		this.parent = repo;
+	}
+
+	get everyone() {
+		return this.people.everyone;
 	}
 
 	get pushed() {

@@ -19,17 +19,27 @@ import {
 	text,
 	through,
 	unique,
-	where
+	where,
+	within
 } from "../harness/flow";
 import {
+	authorLink,
 	base,
+	bobbinNamesOpener,
 	branches,
+	fanPulled,
 	forkedAhead,
+	mergedTip,
 	merges,
 	onBranches,
 	opensForkPull,
 	pipelineFor,
+	reloadsUntil,
+	rowOf,
 	targetIsAt,
+	targetTookTheFeature,
+	theFan,
+	theOwner,
 	upstreamPull
 } from "../harness/shared";
 
@@ -43,6 +53,18 @@ onBranches("a merged pull moves from the open list to the merged list")
 	.open(where("the merged pulls", (ctx) => `${ctx.repo.path}/pulls?state=completed`))
 	.sees(link(title));
 
+const fanTitle = unique("a pull the owner merges");
+fanPulled("a pull the owner merged still belongs to whoever opened it", fanTitle)
+	.actor("owner")
+	.open(page.pull(pullId))
+	.use(merges)
+	.step(
+		"bobbin names the fan as the opener everywhere, and the owner as no one's",
+		bobbinNamesOpener(pullId, "pull", theFan, theOwner)
+	)
+	.open(where("the merged pulls", (ctx) => `${ctx.repo.path}/pulls?state=completed`))
+	.sees(within(rowOf(pullId), authorLink(theFan)));
+
 onBranches("the merged branch can be deleted after a merge")
 	.pull(pullId, patchId, branches)
 	.open(page.pull(pullId))
@@ -54,12 +76,9 @@ onBranches("merging a pull request", { ci: true })
 	.open(page.pull(pullId))
 	.use(merges)
 	.knotStored(pullId, "completed")
-	.step("the target branch moved to the feature's commit", targetIsAt(branches.from))
+	.step("the target branch took the feature's commit", targetTookTheFeature())
 	.checkpoint("the merge moved the target branch")
-	.step(
-		"spindle has a pipeline for the push the merge made",
-		pipelineFor("push", (ctx) => ctx.repo.heads[branches.from])
-	);
+	.step("spindle has a pipeline for the push the merge made", pipelineFor("push", mergedTip));
 
 // the patch names the merge base, so if the target moved after the feature was cut, open from the fork point
 const marks = new Map<string, string>();
@@ -102,6 +121,7 @@ forkedAhead("opening a pull request from a fork to the upstream")
 	.actor("owner")
 	.open(upstreamPull)
 	.sees(text(forkTitle))
+	.step("the diff shows up", reloadsUntil(testid("diffFileName", { path: "e2e/fork.txt" })))
 	.sees(testid("diffFileName", { path: "e2e/fork.txt" }));
 
 const mergeDisabled = target("the disabled merge button", (tab) =>
@@ -249,7 +269,7 @@ const closedInAnotherWindow = (name: string) =>
 
 mergedInAnotherWindow("a second merge from a stale window is refused and the page says why")
 	.knotStored(pullId, "completed")
-	.step("the target branch moved once, to the feature's commit", targetIsAt(branches.from));
+	.step("the target branch moved once", targetTookTheFeature());
 
 mergedInAnotherWindow("a stale window stops offering merge once the knot said it was merged")
 	.sees(not(mergeButton))

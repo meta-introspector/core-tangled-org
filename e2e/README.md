@@ -30,7 +30,8 @@ the stack is either compose or the container-free one in `localinfra/pc`. `E2E_S
 is installed. for pc run `pnpm e2e:up` (the nix app brings go and cargo), it
 starts the stack in the background, and `localinfra/pc/bin/pc down`, from the repo root, stops it.
 service urls come from `E2E_*_URL` (see `harness/config.ts`) and default to the localinfra
-hostnames. making accounts needs the pds admin password, read from `localinfra/pds.env` or
+hostnames. the `deliberi` hop asks deliberi's dev only `/xrpc/_ingested` route, so deliberi has to run with
+`DELIBERI_DEV=true` (both localinfra stacks set it). making accounts needs the pds admin password, read from `localinfra/pds.env` or
 `E2E_PDS_ADMIN_PASSWORD`.
 
 ## outages

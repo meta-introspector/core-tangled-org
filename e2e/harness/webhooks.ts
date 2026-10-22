@@ -1,7 +1,10 @@
 import { expect } from "@playwright/test";
+import { spawn, spawnSync } from "node:child_process";
 import { createHmac } from "node:crypto";
+import { existsSync, readFileSync, readlinkSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import type { AddressInfo } from "node:net";
+import { createInterface } from "node:readline";
 
 import { spindleGet, spindlePost } from "./api";
 import type { Account } from "./config";
@@ -17,31 +20,113 @@ export interface Delivery {
 	body: any;
 }
 
-// spindle and this process share the stack's network, and dev mode lets it dial loopback
+// on linux the local stack has its own network namespace that can't reach the host's loopback,
+// so the receiver runs inside it and reports over stdout. elsewhere it listens here
 const inboxes = new Map<string, Delivery[]>();
 let serving: Promise<number> | undefined;
 
-const serve = () =>
-	(serving ??= new Promise<number>((ready) => {
+const receiver = `
+const server = require("node:http").createServer((req, res) => {
+	const chunks = [];
+	req.on("data", (chunk) => chunks.push(chunk));
+	req.on("end", () => {
+		const raw = Buffer.concat(chunks).toString();
+		console.log(JSON.stringify({ url: req.url, method: req.method, headers: req.headers, raw }));
+		res.end("ok");
+	});
+});
+server.listen(0, "127.0.0.1", () => console.log(JSON.stringify({ port: server.address().port })));
+process.stdin.on("end", () => process.exit());
+process.stdin.resume();
+`;
+
+const take = (
+	url: string,
+	method: string | undefined,
+	headers: IncomingHttpHeaders,
+	raw: string
+) => {
+	const inbox = inboxes.get(url);
+	if (!inbox) return false;
+	let body: unknown;
+	try {
+		body = JSON.parse(raw);
+	} catch {}
+	inbox.push({ method, headers, raw, body });
+	return true;
+};
+
+// ns.pid goes stale if linux-ns runs again, so look up process-compose by its socket
+const namespaceOfTheStack = () => {
+	const state = process.env.E2E_PC_STATE;
+	if (!state) return undefined;
+	let named: string;
+	try {
+		named = readFileSync(`${state}/run/ns.pid`, "utf8").trim();
+	} catch {
+		return undefined;
+	}
+	if (existsSync(`/proc/${named}/ns/net`)) return named;
+	// the wrapper matches the same pgrep but is still in the host namespace
+	const here = readlinkSync("/proc/self/ns/net");
+	const found = spawnSync("pgrep", ["-f", `process-compose up .*${state}/run/pc.sock`], {
+		encoding: "utf8"
+	})
+		.stdout.split("\n")
+		.find((pid) => pid && readlinkSync(`/proc/${pid}/ns/net`) !== here);
+	if (!found)
+		throw new Error(
+			`${state}/run/ns.pid names ${named}, which is gone, and no process-compose is in the stack's namespace`
+		);
+	return found;
+};
+
+const serveInsideTheStack = (ns: string) =>
+	new Promise<number>((ready, failed) => {
+		const child = spawn(
+			"nsenter",
+			["--user", "--preserve-credentials", "--net", "-t", ns, "node", "-e", receiver],
+			{ stdio: ["pipe", "pipe", "inherit"] }
+		);
+		child.on("error", failed);
+		child.on("exit", (code) =>
+			failed(new Error(`the receiver in the stack's namespace exited with ${code}`))
+		);
+		createInterface({ input: child.stdout }).on("line", (line) => {
+			const said = JSON.parse(line);
+			if (said.port) return ready(said.port);
+			take(said.url, said.method, said.headers, said.raw);
+		});
+		// unref or the test run waits on the receiver
+		child.unref();
+		(child.stdout as unknown as { unref(): void }).unref();
+		(child.stdin as unknown as { unref(): void }).unref();
+	});
+
+const serveHere = () =>
+	new Promise<number>((ready) => {
 		const server = createServer((req, res) => {
 			const chunks: Buffer[] = [];
 			req.on("data", (chunk) => chunks.push(chunk));
 			req.on("end", () => {
-				const raw = Buffer.concat(chunks).toString();
-				const inbox = inboxes.get(req.url ?? "");
-				if (!inbox) return void res.writeHead(404).end();
-				let body: unknown;
-				try {
-					body = JSON.parse(raw);
-				} catch {}
-				inbox.push({ method: req.method, headers: req.headers, raw, body });
+				const found = take(
+					req.url ?? "",
+					req.method,
+					req.headers,
+					Buffer.concat(chunks).toString()
+				);
+				if (!found) return void res.writeHead(404).end();
 				res.end("ok");
 			});
 		});
-		// the worker owns this server, a test run shouldn't wait on it
 		server.unref();
 		server.listen(0, "127.0.0.1", () => ready((server.address() as AddressInfo).port));
-	}));
+	});
+
+const serve = () => {
+	const ns = namespaceOfTheStack();
+	return (serving ??= ns ? serveInsideTheStack(ns) : serveHere());
+};
 
 interface Hook {
 	id: number;
@@ -49,7 +134,6 @@ interface Hook {
 	owner: Account;
 	secret?: string;
 	inbox: Delivery[];
-	// how many deliveries the flow has accounted for so far
 	taken: number;
 }
 
@@ -66,7 +150,7 @@ export const hookOn =
 		const url = `http://127.0.0.1:${await serve()}/${stamp()}`;
 		const inbox: Delivery[] = [];
 		inboxes.set(new URL(url).pathname, inbox);
-		// spindle takes a while to learn a new repo
+		// spindle doesn't know a new repo for a bit, so this retries
 		const id = await until<number>("spindle should take the webhook", 15_000, async () => {
 			const made = await spindlePost(ctx.actor, `${WEBHOOKS}.createWebhook`, {
 				repoDid: ctx.repo.did,
@@ -116,7 +200,7 @@ const logOf = async (ctx: Ctx, hook: Hook) => {
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-// the next delivery the flow hasn't accounted for has to be this event, so a repeat shows up as the wrong event
+// deliveries are taken in order, so an extra one fails here as the wrong event
 export const delivers =
 	(event: string, userAgent: Lazy<string>, check: (body: any, ctx: Ctx) => void) =>
 	async (ctx: Ctx) => {
@@ -163,7 +247,7 @@ export const delivers =
 		});
 	};
 
-// a stray second delivery comes within a moment of the first, so give it that long
+// a stray duplicate lands within a moment of the first, so sleep 3s first
 export const nothingMore = async (ctx: Ctx) => {
 	const hook = hookOf(ctx);
 	await sleep(3000);

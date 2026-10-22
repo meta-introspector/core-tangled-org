@@ -11,6 +11,8 @@ interface Seen {
 	id: number;
 	action: Action;
 	cid?: string;
+	// a tid, so plain string compare orders it by time
+	rev: string;
 	at: number;
 }
 type Message = MessageOf<typeof ComAtprotoSyncSubscribeRepos.mainSchema>;
@@ -161,6 +163,7 @@ export class Firehose extends Frames<Seen> {
 					id: message.seq,
 					action: op.action,
 					cid: op.cid?.$link,
+					rev: message.rev,
 					at: Date.now()
 				});
 			}

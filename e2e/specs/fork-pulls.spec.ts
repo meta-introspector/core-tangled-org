@@ -12,15 +12,16 @@ import {
 	unique,
 	where
 } from "../harness/flow";
-import { lsRemote } from "../harness/git";
 import { spindle } from "../harness/services";
 import {
 	branches,
 	forkedAhead,
 	merges,
 	opensForkPull,
+	reloadsUntil,
 	resubmitsForkPatch,
 	runsNothing,
+	targetTookTheFeature,
 	upstreamPull
 } from "../harness/shared";
 import { delivers, dropsHook, hookOn, nothingMore } from "../harness/webhooks";
@@ -42,10 +43,10 @@ forkedAhead("merging a fork pull request moves the upstream's target to the fork
 	.open(upstreamPull)
 	.use(merges)
 	.knotStored(pullId, "completed")
-	.step("the upstream's target branch moved to the fork's commit", async (ctx) => {
-		const heads = await lsRemote(ctx.actor, ctx.upstream.did);
-		expect(heads[`refs/heads/${branches.into}`]).toBe(forkHead(ctx));
-	})
+	.step(
+		"the upstream's target branch took the fork's commit",
+		targetTookTheFeature((ctx) => ctx.actor, { fromFork: true })
+	)
 	.checkpoint("the merge moved the upstream's target branch")
 	.reload()
 	.sees(completed)
@@ -63,6 +64,7 @@ forkedAhead("resubmitting a fork pull request after pushing to the fork's branch
 	.sees(testid("resubmit"))
 	.use(resubmitsForkPatch)
 	.reload()
+	.step("the new file shows up", reloadsUntil(pushedFile))
 	.sees(pushedFile)
 	.sees(commitRow(2))
 	.sees(not(commitRow(3)));

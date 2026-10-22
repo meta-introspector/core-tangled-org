@@ -48,7 +48,7 @@ import {
 	onBranches,
 	recall,
 	remember,
-	targetIsAt
+	targetTookTheFeature
 } from "../harness/shared";
 
 const COLLABORATOR = collaboratorId.nsid;
@@ -297,8 +297,8 @@ onBranches("a collaborator merges the owner's pull request")
 	.use(merges)
 	.knotStored(pullId, "completed")
 	.step(
-		"the target branch moved to the feature's commit",
-		targetIsAt(branches.from, (ctx) => recall(ctx, "owner"))
+		"the target branch took the feature's commit",
+		targetTookTheFeature((ctx) => recall(ctx, "owner"))
 	);
 
 const strangersPull = "a pull a stranger may only read";

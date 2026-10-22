@@ -23,7 +23,7 @@ import {
 } from "./vocabulary";
 
 export * from "./vocabulary";
-export { bobbin, git, hydrant, knot, knotCopy, pds } from "./services";
+export { bobbin, deliberi, git, gitmirror, hydrant, knot, knotCopy, pds } from "./services";
 export { note } from "./record";
 
 interface Place {
@@ -227,14 +227,14 @@ class Flow {
 			const held = await run.hold(slot);
 			const before = { ...(await lookBefore(hops, held)), released: Date.now() };
 			const written = await run.release(slot, held);
-			await settle(written, hops, run.actor, slot.nsid, held.method, before);
+			await settle(written, hops, run.actor, slot.nsid, held.method, before, run.everyone);
 			if (isAttested(held)) await claimAttestation(run, written);
 		});
 	}
 
 	follow(slot: Slot, hops: Hop[]) {
 		return this.add(`follow ${slot.nsid} through ${route(hops)}`, (run) =>
-			settle(run.get(slot), hops, run.actor, slot.nsid, "settled")
+			settle(run.get(slot), hops, run.actor, slot.nsid, "settled", undefined, run.everyone)
 		);
 	}
 
@@ -275,11 +275,17 @@ class Flow {
 	}
 
 	// the button only flips once bobbin has the new state, so a held write changes nothing
-	changeState(slot: Slot, to: "open" | "closed", clicking: Target, then: Target) {
+	changeState(
+		slot: Slot,
+		to: "open" | "closed",
+		clicking: Target,
+		then: Target,
+		hops: Hop[] = through(knot, hydrant, bobbin)
+	) {
 		return this.click(clicking)
 			.sends(slot, knot, replacing(slot, { state: to }), "put")
 			.sees(clicking)
-			.trace(slot, through(knot, hydrant, bobbin))
+			.trace(slot, hops)
 			.knotStored(slot, to)
 			.sees(then);
 	}

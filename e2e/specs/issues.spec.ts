@@ -1,5 +1,6 @@
 import { expect } from "@playwright/test";
 
+import { editCob, tickets } from "../harness/api";
 import {
 	bobbin,
 	commentId,
@@ -23,16 +24,24 @@ import {
 	through,
 	ticketId,
 	unique,
+	where,
 	within
 } from "../harness/flow";
 import {
+	authorLink,
+	bobbinNamesOpener,
 	branches,
+	fanOpened,
 	deletesComment,
 	deletesIssue,
+	gitmirrorNamesOpener,
 	issue,
 	note,
 	onBranches,
-	stillStored
+	rowOf,
+	stillStored,
+	theFan,
+	theOwner
 } from "../harness/shared";
 
 const closedTab = testid("segment", { segment: "closed" });
@@ -343,3 +352,60 @@ flow("an issue closed in another window shows closed after a reload")
 	.sees(testid("requestStateChange", { state: "open" }))
 	.reload()
 	.sees(testid("requestStateChange", { state: "closed" }));
+
+// bobbin's issue list has no author filter, so this goes through search like the page does
+const closedBy = (who: (ctx: Ctx) => { handle: string }) =>
+	where("the closed issues one account opened", (ctx) => {
+		const query = `is:closed author:${who(ctx).handle}`;
+		return `${ctx.repo.path}/issues?q=${encodeURIComponent(query)}`;
+	});
+
+fanOpened("an issue the owner closed still belongs to whoever opened it")
+	.open(page.issue(ticketId))
+	.changeState(
+		ticketId,
+		"closed",
+		testid("requestStateChange", { state: "open" }),
+		testid("requestStateChange", { state: "closed" })
+	)
+	.step(
+		"bobbin names the fan as the opener everywhere, and the owner as no one's",
+		bobbinNamesOpener(ticketId, "issue", theFan, theOwner)
+	)
+	.reload()
+	.sees(within(component("Ticket"), authorLink(theFan)))
+
+	.open(closedBy(theFan))
+	.sees(within(rowOf(ticketId), authorLink(theFan)))
+	// the row showing proves the list loaded, so an empty owner list means something
+	.open(closedBy(theOwner))
+	.sees(testid("emptyState"))
+	.sees(not(rowOf(ticketId)));
+
+fanOpened("an issue the owner edited still belongs to whoever opened it")
+	// the edit button is for the author only, the owner has to use the api
+	.step("the owner retitles it through the api", async (ctx) => {
+		const edited = await editCob(ctx.actor, ctx.get(ticketId).uri, "retitle", (stored) => ({
+			...stored,
+			title: { ...stored.title, text: fixedTitle }
+		}));
+		expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+	})
+	.learn(ticketId)
+	.follow(ticketId, through(knot, hydrant, bobbin))
+	.step(
+		"bobbin names the fan as the opener everywhere, and the owner as no one's",
+		bobbinNamesOpener(ticketId, "issue", theFan, theOwner)
+	)
+	.open(page.issue(ticketId))
+	.sees(within(testid("ticketTitle"), text(fixedTitle)))
+	.sees(within(component("Ticket"), authorLink(theFan)));
+
+fanOpened("gitmirror lists the fan as the opener of an issue the owner closed")
+	.step("the owner closes it through the api", async (ctx) => {
+		await tickets.setState(ctx.actor, ctx.get(ticketId), "closed");
+	})
+	.learn(ticketId)
+	.follow(ticketId, through(knot, hydrant, bobbin))
+	.knotStored(ticketId, "closed")
+	.step("gitmirror names the fan", gitmirrorNamesOpener(ticketId, theFan));
