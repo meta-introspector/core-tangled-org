@@ -26,6 +26,9 @@
 
 	interface Props {
 		href?: ResolvedPathname;
+		target?: string;
+		rel?: string;
+		title?: string;
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		danger?: DropdownItemVariants["danger"];
 		disabled?: boolean;
