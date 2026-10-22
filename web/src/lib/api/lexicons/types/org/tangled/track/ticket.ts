@@ -10,6 +10,9 @@ const _mainSchema = /*#__PURE__*/ v.record(
   /*#__PURE__*/ v.string(),
   /*#__PURE__*/ v.object({
     $type: /*#__PURE__*/ v.literal("org.tangled.track.ticket"),
+    assignees: /*#__PURE__*/ v.optional(
+      /*#__PURE__*/ v.array(/*#__PURE__*/ v.didString()),
+    ),
     get body() {
       return /*#__PURE__*/ v.optional(
         /*#__PURE__*/ v.variant([OrgTangledMarkupMarkdown.mainSchema]),

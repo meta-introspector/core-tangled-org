@@ -88,6 +88,7 @@ export * as OrgTangledPublicKeyCountKeys from "./types/org/tangled/publicKey/cou
 export * as OrgTangledPublicKeyGetPublicKey from "./types/org/tangled/publicKey/getPublicKey.js";
 export * as OrgTangledPublicKeyListKeys from "./types/org/tangled/publicKey/listKeys.js";
 export * as OrgTangledQueryEnrichResponse from "./types/org/tangled/query/enrichResponse.js";
+export * as OrgTangledRepoArtifact from "./types/org/tangled/repo/artifact.js";
 export * as OrgTangledRepoCountArtifacts from "./types/org/tangled/repo/countArtifacts.js";
 export * as OrgTangledRepoCountArtifactsBy from "./types/org/tangled/repo/countArtifactsBy.js";
 export * as OrgTangledRepoCountCollaborators from "./types/org/tangled/repo/countCollaborators.js";
