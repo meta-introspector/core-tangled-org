@@ -18,6 +18,7 @@ import (
 type QuotaStore struct {
 	db       *DB
 	defaults quota.Defaults
+	now      func() time.Time
 }
 
 var _ quota.Store = (*QuotaStore)(nil)
@@ -26,6 +27,7 @@ func NewQuotaStore(db *DB, defaults quota.Defaults) *QuotaStore {
 	return &QuotaStore{
 		db:       db,
 		defaults: defaults,
+		now:      time.Now,
 	}
 }
 
@@ -581,7 +583,7 @@ func (d *QuotaStore) ListUsage(ctx context.Context) ([]quota.Usage, error) {
 			return err
 		}
 
-		return collect(quota.ScopeUser, `
+		if err := collect(quota.ScopeUser, `
 			SELECT owner_did, resource, amount
 			FROM (
 				SELECT owners.owner_did, allocations.resource,
@@ -602,7 +604,13 @@ func (d *QuotaStore) ListUsage(ctx context.Context) ([]quota.Usage, error) {
 					ON owners.repo_did = webhooks.repo_did
 			)
 			ORDER BY owner_did, resource
-		`)
+		`); err != nil {
+			return err
+		}
+
+		minutes, err := d.listMinutesUsage(ctx, tx)
+		usages = append(usages, minutes...)
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -851,6 +859,7 @@ func (d *DB) DeleteQuotaStateForRepo(ctx context.Context, repoDid string) error 
 		{`delete from quota_reservations where repo_did = ?`, []any{repoDid}},
 		{`delete from quota_allocations where repo_did = ?`, []any{repoDid}},
 		{`delete from quota_limits where did = ?`, []any{repoDid}},
+		{`delete from quota_usage_periods where did = ?`, []any{repoDid}},
 		{`delete from quota_repo_owners where repo_did = ?`, []any{repoDid}},
 	}
 	for _, s := range stmts {

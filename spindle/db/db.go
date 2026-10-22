@@ -1293,6 +1293,28 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	// scope is only there so usage can be listed without joining repo ownership
+	if err := orm.RunMigration(conn, logger, "quota-usage-periods", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			create table if not exists quota_usage_periods (
+				did text not null,
+				resource text not null,
+				period_start integer not null,
+				scope text not null check (scope in ('user', 'repo')),
+				used integer not null check (used >= 0),
+				primary key (did, resource, period_start)
+			);
+
+			create table if not exists quota_usage_ledger (
+				usage_id text primary key,
+				recorded_at integer not null
+			);
+			create index if not exists idx_quota_usage_ledger_recorded on quota_usage_ledger(recorded_at);
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 

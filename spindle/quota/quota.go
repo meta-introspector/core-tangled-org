@@ -55,6 +55,10 @@ type Identity struct {
 	RepoDID  string
 }
 
+func (i Identity) Valid() bool {
+	return strings.HasPrefix(i.OwnerDID, "did:") && strings.HasPrefix(i.RepoDID, "did:")
+}
+
 type Resources = map[string]int64
 
 type Defaults map[Scope]Resources
