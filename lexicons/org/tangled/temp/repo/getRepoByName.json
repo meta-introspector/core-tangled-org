@@ -15,7 +15,7 @@
           },
           "name": {
             "type": "string",
-            "description": "Lowercased repository name."
+            "description": "Name of the repo as it appears in its url."
           }
         }
       },

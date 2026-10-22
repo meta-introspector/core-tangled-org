@@ -29,7 +29,7 @@ pub(crate) async fn get_repo_by_name(
 ) -> Result<XrpcResponse<get_repo_by_name::GetRepoByNameRequest>, XrpcError> {
     let repo_did = state
         .claims
-        .repo_by_name(params.owner.as_str(), params.name.as_str())
+        .repo_by_name(params.owner.as_str(), &params.name.as_str().to_ascii_lowercase())
         .and_then(|r| Did::new_owned(r).ok())
         .ok_or(XrpcError::NotFound)?;
     let (manifest_uri, refs_uri) = (view::manifest_uri(&repo_did), view::refs_uri(&repo_did));
