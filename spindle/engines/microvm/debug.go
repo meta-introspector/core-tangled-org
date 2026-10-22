@@ -35,6 +35,8 @@ type debugTarget struct {
 	evicted    chan struct{} // closed when a newer failure takes over the hold
 	holdRepo   string
 	actor      string
+	// asks the mill on executors, nil means the engine's own authorizer decides
+	keyCheck func(ctx context.Context, key []byte) bool
 }
 
 func (t debugTarget) sharesHoldWith(other debugTarget) bool {

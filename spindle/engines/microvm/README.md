@@ -254,8 +254,9 @@ per pusher. A newer failure replaces a held VM nobody has connected to yet. Whil
 someone is connected, new failures from that repo or pusher aren't held at all.
 
 Access mirrors a git push: the ssh username is the job id, and the offered
-public key is sent to the job's repo knot (`sh.tangled.repo.checkPushAllowed`).
-The session is accepted only if that key is allowed to push to the job's repo.
+public key has to match an `org.tangled.key.sshKey` record (auth usage) on the
+PDS of the repo's owner or one of its collaborators. Banned or paused accounts
+are refused, and a PDS that can't be read refuses the key.
 
 In a mill fleet, the printed command can use `ssh -J` through the mill's
 restricted jump listener. The inner SSH connection still terminates on the

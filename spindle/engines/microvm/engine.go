@@ -73,8 +73,9 @@ type Engine struct {
 	cleanupMu sync.Mutex
 	cleanup   map[string][]cleanupFunc
 
-	debugMu sync.Mutex
-	debug   map[string]debugTarget
+	debugMu   sync.Mutex
+	debug     map[string]debugTarget
+	debugAuth atomic.Pointer[DebugAuthorizer]
 }
 
 type Step struct {

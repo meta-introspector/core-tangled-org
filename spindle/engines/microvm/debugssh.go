@@ -9,36 +9,40 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"time"
 
-	indigoxrpc "github.com/bluesky-social/indigo/xrpc"
+	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/gliderlabs/ssh"
 	gossh "golang.org/x/crypto/ssh"
-	"tangled.org/core/api/tangled"
-	"tangled.org/core/hostutil"
 )
 
-// debug ssh: terminates ssh here, bridges a pty into a live (failed) microVM
-// over the guest's agent conn. the guest stays keyless. access mirrors git
-// push: the offered key goes to the repo's knot
-// (sh.tangled.repo.checkPushAllowed) and is accepted only if it can push to the
-// job's repo.
+// ssh ends here and gets bridged into the failed microvm over the guest's agent conn,
+// which keeps keys off the guest. a key only gets in when the spindle says its owner
+// can push to the job's repo
 
 const debugAuthTimeout = 5 * time.Second
+
+type DebugAuthorizer interface {
+	DebugKeyAllowed(ctx context.Context, repoDid syntax.DID, key gossh.PublicKey) bool
+}
+
+// the ssh listener starts with the engine, before the spindle exists, so until
+// this is set every key is refused
+func (e *Engine) SetDebugAuthorizer(a DebugAuthorizer) {
+	e.debugAuth.Store(&a)
+}
 
 func (e *Engine) serveDebugSSH(ctx context.Context) {
 	dbg := e.cfg.MicroVMPipelines.DebugSSH
 	addr := dbg.ListenAddr
-	httpc := &http.Client{Timeout: debugAuthTimeout}
 
 	srv := &ssh.Server{
 		Addr:    addr,
 		Handler: e.debugHandle,
 		PublicKeyHandler: func(c ssh.Context, key ssh.PublicKey) bool {
-			return e.checkDebugAuth(c, c.User(), key, httpc)
+			return e.checkDebugAuth(c, c.User(), key)
 		},
 	}
 	keyPath := e.cfg.MicroVMPipelines.DebugSSH.HostKeyPath
@@ -165,40 +169,39 @@ func (e *Engine) debugHandle(sess ssh.Session) {
 	_ = sess.Exit(code)
 }
 
-func (e *Engine) checkDebugAuth(ctx context.Context, jobID string, key ssh.PublicKey, httpc *http.Client) bool {
+func (e *Engine) checkDebugAuth(ctx context.Context, jobID string, key ssh.PublicKey) bool {
 	l := e.l.With("component", "debugssh", "job", jobID, "keyType", key.Type())
 
-	knot, repoDid, ok := e.RepoForJob(jobID)
-	if !ok {
+	target, ok := e.lookupDebugTarget(jobID)
+	if !ok || target.repoDid == "" {
 		l.Warn("debug ssh: no live job / unknown repo")
 		return false
 	}
 
-	host, noSSL, err := hostutil.ParseHostname(knot)
-	if err != nil {
-		l.Error("debug ssh: bad knot host", "knot", knot, "error", err)
-		return false
-	}
-	scheme := "https"
-	if noSSL {
-		scheme = "http"
-	}
-	xc := &indigoxrpc.Client{Host: fmt.Sprintf("%s://%s", scheme, host), Client: httpc}
-
 	reqCtx, cancel := context.WithTimeout(ctx, debugAuthTimeout)
 	defer cancel()
-
-	out, err := tangled.RepoCheckPushAllowed(reqCtx, xc, string(gossh.MarshalAuthorizedKey(key)), repoDid)
-	if err != nil {
-		l.Error("debug ssh: push-allowed check failed", "knot", knot, "repo", repoDid, "error", err)
+	if !e.keyMayDebug(reqCtx, target, key) {
+		l.Warn("debug ssh: key not allowed to push", "repo", target.repoDid)
 		return false
 	}
-	if !out.Allowed {
-		l.Warn("debug ssh: key not allowed to push", "knot", knot, "repo", repoDid)
-		return false
-	}
-	if out.Did != nil {
-		l.Info("debug ssh: authorized", "did", *out.Did, "knot", knot, "repo", repoDid)
-	}
+	l.Info("debug ssh: authorized", "repo", target.repoDid)
 	return true
+}
+
+// a mill-bound check wins, otherwise the spindle that owns the repo rows decides
+func (e *Engine) keyMayDebug(ctx context.Context, target debugTarget, key ssh.PublicKey) bool {
+	if target.keyCheck != nil {
+		return target.keyCheck(ctx, key.Marshal())
+	}
+	authorizer := e.debugAuth.Load()
+	if authorizer == nil {
+		e.l.Warn("debug ssh: no authorizer wired, refusing")
+		return false
+	}
+	did, err := syntax.ParseDID(target.repoDid)
+	if err != nil {
+		e.l.Error("debug ssh: bad repo did", "repo", target.repoDid, "error", err)
+		return false
+	}
+	return (*authorizer).DebugKeyAllowed(ctx, did, key)
 }

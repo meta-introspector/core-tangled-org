@@ -87,6 +87,7 @@ type Spindle struct {
 	wh          *webhook.Service
 	metrics     *observability.Metrics
 	engs        map[string]models.Engine
+	debugKeys   debugKeyCache
 	jobWake     chan struct{}
 	jobWorkers  sync.WaitGroup
 	jobsMu      sync.Mutex
@@ -735,6 +736,10 @@ func Run(ctx context.Context) error {
 	s, err := New(ctx, cfg, d, engines, qm)
 	if err != nil {
 		return err
+	}
+	// an executor's workflows carry a check that asks the mill instead
+	if cfg.Role != config.RoleExecutor {
+		attachDebugAuthorizer(engines, s)
 	}
 
 	if cfg.Role == config.RoleMill || cfg.Role == config.RoleStandalone {

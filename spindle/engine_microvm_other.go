@@ -11,6 +11,8 @@ import (
 	"tangled.org/core/spindle/quota"
 )
 
+func attachDebugAuthorizer(map[string]models.Engine, *Spindle) {}
+
 func newMicrovmEngine(ctx context.Context, cfg *config.Config, d *db.DB, qStore quota.ReservationStore) (models.Engine, error) {
 	return nil, errMicrovmUnsupported
 }

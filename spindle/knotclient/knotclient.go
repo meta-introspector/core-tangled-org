@@ -150,6 +150,38 @@ func (c *Client) ListRecordKeys(ctx context.Context, k Knot, repo syntax.DID, co
 	}
 }
 
+// stops after max records, so a did with a huge collection can't turn one lookup into many requests
+func (c *Client) ListRecords(ctx context.Context, k Knot, repo syntax.DID, collection syntax.NSID, max int) ([]json.RawMessage, error) {
+	var values []json.RawMessage
+	cursor := ""
+	for page := 0; page < maxListPages && len(values) < max; page++ {
+		q := url.Values{}
+		q.Set("repo", repo.String())
+		q.Set("collection", collection.String())
+		q.Set("limit", fmt.Sprint(min(pageSize, max-len(values))))
+		if cursor != "" {
+			q.Set("cursor", cursor)
+		}
+		var res struct {
+			Records []struct {
+				Value json.RawMessage `json:"value"`
+			} `json:"records"`
+			Cursor string `json:"cursor"`
+		}
+		if err := c.get(ctx, k, "com.atproto.repo.listRecords", q, &res); err != nil {
+			return nil, err
+		}
+		for _, rec := range res.Records {
+			values = append(values, rec.Value)
+		}
+		if res.Cursor == "" || len(res.Records) == 0 {
+			break
+		}
+		cursor = res.Cursor
+	}
+	return values, nil
+}
+
 type RecordVersion struct {
 	Cid    string
 	Editor syntax.DID

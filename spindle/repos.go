@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -311,17 +310,12 @@ func (s *Spindle) wipeIfStoredKnot(ctx context.Context, k knotclient.Knot, repoD
 
 // a missing declaration comes back as knotclient.ErrNotFound
 func (s *Spindle) pdsDeclaredRepo(ctx context.Context, owner syntax.DID, rkey string) (syntax.DID, error) {
-	ident, err := s.res.ResolveIdent(ctx, owner.String())
+	pds, err := s.pdsOf(ctx, owner)
 	if err != nil {
-		return "", fmt.Errorf("resolving %s: %w", owner, err)
-	}
-	endpoint, err := url.Parse(ident.PDSEndpoint())
-	if err != nil || endpoint.Host == "" {
-		return "", fmt.Errorf("%s has no usable pds endpoint", owner)
+		return "", err
 	}
 	var declaration org_tangled.RepoDeclaration
-	err = s.knots.GetRecord(ctx, knotclient.Knot{Host: endpoint.Host, Scheme: endpoint.Scheme}, owner, org_tangled.RepoDeclarationNSID, rkey, &declaration)
-	if err != nil {
+	if err := s.knots.GetRecord(ctx, pds, owner, org_tangled.RepoDeclarationNSID, rkey, &declaration); err != nil {
 		return "", err
 	}
 	return syntax.ParseDID(declaration.Repo)
