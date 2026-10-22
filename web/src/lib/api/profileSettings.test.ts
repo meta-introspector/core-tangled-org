@@ -4,10 +4,12 @@ import { createBobbinClient } from "#lib/api/client.ts";
 import { awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 import { putProfile, uploadProfileAvatar } from "#lib/api/profile.ts";
 import {
+	compactLinks,
 	formFromProfile,
 	loadProfile,
 	profileFromForm,
 	saveAvatar,
+	visibleLinkCount,
 	writeProfile
 } from "#lib/api/profileSettings.ts";
 import type { ProfileRecord } from "#lib/api/records.ts";
@@ -91,6 +93,7 @@ describe("formFromProfile", () => {
 			pronouns: "they/them",
 			location: "Helsinki",
 			links: ["https://tangled.org/", "", "", "", ""],
+			pinned: ["did:plc:repo"],
 			isOrganization: true
 		});
 	});
@@ -101,6 +104,7 @@ describe("formFromProfile", () => {
 			pronouns: "",
 			location: "",
 			links: ["", "", "", "", ""],
+			pinned: [],
 			isOrganization: false
 		});
 	});
@@ -114,6 +118,7 @@ describe("profileFromForm", () => {
 				pronouns: "",
 				location: "   ",
 				links: ["tangled.org", "", " "],
+				pinned: ["did:plc:repo"],
 				isOrganization: true
 			},
 			stored
@@ -127,6 +132,19 @@ describe("profileFromForm", () => {
 			pinnedRepositories: ["did:plc:repo"],
 			avatar
 		});
+	});
+
+	it("writes the pinned repositories in the order the form has them", () => {
+		const form = { ...formFromProfile(stored), pinned: ["did:plc:b", "did:plc:a"] };
+		expect(profileFromForm(form, stored).pinnedRepositories).toEqual([
+			"did:plc:b",
+			"did:plc:a"
+		]);
+	});
+
+	it("drops the field when nothing is pinned", () => {
+		const form = { ...formFromProfile(stored), pinned: [] };
+		expect(profileFromForm(form, stored)).not.toHaveProperty("pinnedRepositories");
 	});
 
 	it("only writes the organization flag when it is set", () => {
@@ -191,5 +209,45 @@ describe("saveAvatar", () => {
 		expect(uploadProfileAvatar).not.toHaveBeenCalled();
 		const { avatar: _avatar, ...withoutAvatar } = stored;
 		expect(putProfile).toHaveBeenCalledWith(agent, withoutAvatar);
+	});
+});
+
+describe("visibleLinkCount", () => {
+	it("shows one empty row when nothing is filled", () => {
+		expect(visibleLinkCount(["", "", "", "", ""])).toBe(1);
+	});
+
+	it("shows the filled rows plus the next empty one", () => {
+		expect(visibleLinkCount(["a.example", "", "", "", ""])).toBe(2);
+		expect(visibleLinkCount(["a.example", "b.example", "", "", ""])).toBe(3);
+	});
+
+	it("keeps rows that sit before the last filled one", () => {
+		expect(visibleLinkCount(["a.example", "", "c.example", "", ""])).toBe(4);
+	});
+
+	it("treats whitespace as empty", () => {
+		expect(visibleLinkCount(["a.example", "  ", "", "", ""])).toBe(2);
+	});
+
+	it("never exceeds the slots", () => {
+		expect(visibleLinkCount(["a", "b", "c", "d", "e"])).toBe(5);
+		expect(visibleLinkCount(["a", "b", "c", "d", "e"], 3)).toBe(3);
+	});
+});
+
+describe("compactLinks", () => {
+	it("moves filled links up and pads back to the slot count", () => {
+		expect(compactLinks(["a.example", "", " ", "d.example", ""])).toEqual([
+			"a.example",
+			"d.example",
+			"",
+			"",
+			""
+		]);
+	});
+
+	it("leaves a full list alone", () => {
+		expect(compactLinks(["a", "b", "c", "d", "e"])).toEqual(["a", "b", "c", "d", "e"]);
 	});
 });

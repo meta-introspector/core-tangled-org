@@ -33,10 +33,21 @@ export interface ProfileForm {
 	pronouns: string;
 	location: string;
 	links: string[];
+	pinned: string[];
 	isOrganization: boolean;
 }
 
 export const LINK_SLOTS = 5;
+
+export const visibleLinkCount = (links: readonly string[], slots = LINK_SLOTS): number => {
+	const lastFilled = links.findLastIndex((link) => link.trim() !== "");
+	return Math.min(slots, lastFilled + 2);
+};
+
+export const compactLinks = (links: readonly string[], slots = LINK_SLOTS): string[] => {
+	const filled = links.filter((link) => link.trim() !== "");
+	return [...filled, ...Array<string>(Math.max(slots - filled.length, 0)).fill("")];
+};
 
 export const loadProfile = (ctx: BobbinContext, did: string): Promise<ProfileRecord | null> =>
 	getProfile(ctx, did)
@@ -54,6 +65,7 @@ export const formFromProfile = (profile: ProfileRecord | null): ProfileForm => {
 		pronouns: profile?.pronouns ?? "",
 		location: profile?.location ?? "",
 		links,
+		pinned: [...(profile?.pinnedRepositories ?? [])],
 		isOrganization: profile?.isOrganization ?? false
 	};
 };
@@ -71,6 +83,7 @@ export const profileFromForm = (
 		pronouns: _pronouns,
 		location: _location,
 		links: _links,
+		pinnedRepositories: _pinnedRepositories,
 		isOrganization: _isOrganization,
 		...rest
 	} = current ?? {};
@@ -81,7 +94,14 @@ export const profileFromForm = (
 		...(description ? { description } : {}),
 		...(pronouns ? { pronouns } : {}),
 		...(location ? { location } : {}),
-		...(links.length > 0 ? { links } : {})
+		...(links.length > 0 ? { links } : {}),
+		...(form.pinned.length > 0
+			? {
+					pinnedRepositories: form.pinned as NonNullable<
+						ProfileRecord["pinnedRepositories"]
+					>
+				}
+			: {})
 	};
 };
 
