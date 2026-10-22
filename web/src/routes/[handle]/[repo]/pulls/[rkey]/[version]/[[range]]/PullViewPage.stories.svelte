@@ -21,6 +21,8 @@
 		targetBranch,
 		type PullFetchOptions
 	} from "#fixtures/pull.ts";
+	import { pullDatasets, type PullDatasetName } from "#fixtures/pullWorstCase.ts";
+	import DatasetToggle from "#storybook/DatasetToggle.svelte";
 	import PullViewRoute from "./+page.svelte";
 	import { accessFor } from "#lib/api/access.ts";
 	import { NO_SUBJECT_LABELS } from "#lib/api/labels.ts";
@@ -88,6 +90,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	};
 
 	interface Overrides {
+		counts?: { stars: number; issues: number; pulls: number; forks: number };
 		pull?: Partial<typeof pull>;
 		view?: PullView;
 		comments?: CommentView[];
@@ -99,6 +102,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}
 
 	const pageData = ({
+		counts = { stars: 128, issues: 12, pulls: 7, forks: 19 },
 		pull: pullOver,
 		view = latest,
 		comments = pullComments,
@@ -106,18 +110,19 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		ci,
 		versionsFailed = false,
 		commitsFailed = versionsFailed,
-		commentsFailed = false
-	}: Overrides = {}) => {
+		commentsFailed = false,
+		commits = commitsFailed ? [] : pullCommits
+	}: Overrides & { commits?: typeof pullCommits } = {}) => {
 		const loaded = {
 			publicConfig: { bobbinUrl },
-			counts: { stars: 128, issues: 12, pulls: 7, forks: 19 },
+			counts,
 			viewerAccess: Promise.resolve(accessFor(viewerCanPush ? "collaborator" : "none")),
 			labels: Promise.resolve(NO_SUBJECT_LABELS),
 			repo,
 			uri: pullUri,
 			markup: { repo: "tangled.org/core", ref: "main", host: "tangled.org" },
 			pull: { ...pull, ...pullOver },
-			commits: commitsFailed ? [] : pullCommits,
+			commits,
 			comments,
 			view,
 			ci,
@@ -173,6 +178,59 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		const dialog = within(document.body).getByRole("dialog");
 		await waitFor(() => expect(dialog).toBeVisible());
 		return dialog;
+	};
+
+	// one switch over every dataset, so the same page can be read with kind data and
+	// with the worst a real pull carries
+	const datasetOptions: { value: PullDatasetName; label: string }[] = [
+		{ value: "demo", label: "Demo data" },
+		{ value: "worst", label: "Worst case" },
+		{ value: "empty", label: "Empty" },
+		{ value: "one", label: "One" },
+		{ value: "huge", label: "1,000 commits" }
+	];
+
+	let activeDataset: PullDatasetName = "worst";
+
+	const datasetPage = (name: PullDatasetName) => {
+		activeDataset = name;
+		if (name === "demo") return pageData({ viewerCanPush: true });
+		const set = pullDatasets[name];
+		return pageData({
+			viewerCanPush: true,
+			counts: set.counts,
+			comments: set.comments,
+			view: {
+				mode: "diff",
+				version: Math.max(set.versions.length - 1, 0),
+				base,
+				head: set.fetch.head
+			},
+			pull: {
+				title: set.title,
+				body: set.body,
+				bodyHtml: set.bodyHtml,
+				targetBranch: set.targetBranch,
+				author: { did: pullAuthor.did, handle: set.authorHandle as string },
+				source: { repo: repoDid as Did, branch: set.sourceBranch },
+				versions: set.versions,
+				reactions: set.reactions
+			} as Partial<typeof pull>,
+			commits: set.commits
+		} as Overrides);
+	};
+
+	const installDatasetFetch = () => {
+		const original = window.fetch;
+		window.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+			mockPullFetch({
+				conflicted: true,
+				sourceHead: "d".repeat(40),
+				dataset: activeDataset === "demo" ? undefined : pullDatasets[activeDataset].fetch
+			})(input, init)) as typeof fetch;
+		return () => {
+			window.fetch = original;
+		};
 	};
 
 	const { Story } = defineMeta({
@@ -594,3 +652,22 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	globals={{ viewport: { value: "mobile1", isRotated: false } }}
 	parameters={{ auth: asAuthor, pullFetch: { conflicted: true } }}
 />
+
+<Story
+	name="Break UI"
+	args={{ dataset: "worst" } as never}
+	argTypes={{
+		dataset: { control: "inline-radio", options: datasetOptions.map(({ value }) => value) }
+	} as never}
+	parameters={{ auth: asAuthor }}
+	beforeEach={installDatasetFetch}
+>
+	{#snippet template(args, context)}
+		{@const name = ((args as { dataset?: PullDatasetName }).dataset ??
+			"worst") as PullDatasetName}
+		{#key name}
+			<PullViewRoute data={datasetPage(name)} />
+		{/key}
+		<DatasetToggle storyId={context.id} arg="dataset" value={name} options={datasetOptions} />
+	{/snippet}
+</Story>

@@ -110,7 +110,7 @@ export const pullComments: CommentView[] = [
 
 // one fixture file: its two snapshots, and the commit row that changed it, so a
 // narrowed commit range answers with the files that range really touches
-interface FixtureFile {
+export interface FixtureFile {
 	path: string;
 	oldPath?: string;
 	row: number;
@@ -184,16 +184,16 @@ export const createNotifications = () => {
 	}
 ];
 
-const rowOf = (ref: string): number => {
-	const row = pullCommits.findIndex((commit) => commit.hash === ref);
+const rowOf = (ref: string, commits: CommitSummary[] = pullCommits): number => {
+	const row = commits.findIndex((commit) => commit.hash === ref);
 	// the merge base and anything unknown sit under the oldest commit
-	return row === -1 ? pullCommits.length : row;
+	return row === -1 ? commits.length : row;
 };
 
 // rows are newest first, so a file reads as changed at every ref at or above the
 // row that changed it
-const textAt = (file: FixtureFile, ref: string): string =>
-	(rowOf(ref) <= file.row ? file.next : file.old) ?? "";
+const textAt = (file: FixtureFile, ref: string, commits?: CommitSummary[]): string =>
+	(rowOf(ref, commits) <= file.row ? file.next : file.old) ?? "";
 
 const zeroOid = "0".repeat(40);
 const blobOid = (path: string, side: "lhs" | "rhs") =>
@@ -236,9 +236,13 @@ const hunkOf = (oldText: string, newText: string) => {
 	};
 };
 
-const fileDiff = (file: FixtureFile, version: Revspec): MirrorFileDiff => {
-	const oldText = file.old === undefined ? undefined : textAt(file, version.base);
-	const newText = file.next === undefined ? undefined : textAt(file, version.head);
+const fileDiff = (
+	file: FixtureFile,
+	version: Revspec,
+	commits?: CommitSummary[]
+): MirrorFileDiff => {
+	const oldText = file.old === undefined ? undefined : textAt(file, version.base, commits);
+	const newText = file.next === undefined ? undefined : textAt(file, version.head, commits);
 	return {
 		lhsSrc: src(file, "lhs", oldText),
 		rhsSrc: src(file, "rhs", newText),
@@ -248,8 +252,8 @@ const fileDiff = (file: FixtureFile, version: Revspec): MirrorFileDiff => {
 };
 
 // a range is [head row, base row), the same half-open span the commit list uses
-const inRange = (file: FixtureFile, version: Revspec) =>
-	file.row >= rowOf(version.head) && file.row < rowOf(version.base);
+const inRange = (file: FixtureFile, version: Revspec, commits?: CommitSummary[]) =>
+	file.row >= rowOf(version.head, commits) && file.row < rowOf(version.base, commits);
 
 export type DiffOutcome = "ok" | "empty" | "error" | "pending";
 export type SubscriptionState = "none" | "active" | "error";
@@ -260,6 +264,15 @@ export interface PullFetchOptions {
 	conflicted?: boolean;
 	subscription?: SubscriptionState;
 	diff?: DiffOutcome;
+	// a whole other pull to answer for, so a story can swap its dataset at the fetch boundary
+	dataset?: PullFetchDataset;
+}
+
+export interface PullFetchDataset {
+	commits: CommitSummary[];
+	head: string;
+	files: FixtureFile[];
+	conflicts?: { filename: string; reason: string }[];
 }
 
 const json = (body: unknown) => Response.json(body);
@@ -287,6 +300,9 @@ export const mockPullFetch = (options: PullFetchOptions = {}): typeof fetch =>
 		const url = new URL(String(input instanceof Request ? input.url : input));
 		const nsid = url.pathname.replace(/^\/xrpc\//, "");
 		const param = (name: string) => url.searchParams.get(name) ?? "";
+		const commits = options.dataset?.commits ?? pullCommits;
+		const head = options.dataset?.head ?? pullHead;
+		const shown = options.dataset?.files ?? files;
 
 		switch (nsid) {
 			case "org.tangled.feed.subscription.getForActor":
@@ -306,7 +322,7 @@ export const mockPullFetch = (options: PullFetchOptions = {}): typeof fetch =>
 					name: param("ref"),
 					oid:
 						param("ref") === `refs/heads/${sourceBranch}`
-							? (options.sourceHead ?? pullHead)
+							? (options.sourceHead ?? head)
 							: targetHead
 				});
 
@@ -319,7 +335,7 @@ export const mockPullFetch = (options: PullFetchOptions = {}): typeof fetch =>
 					// two files, so a conflict list exercises both the file the diff
 					// opens on and one the reader has to be carried to
 					conflicts: options.conflicted
-						? [
+						? (options.dataset?.conflicts ?? [
 								{
 									filename: "src/lib/notifications.svelte.ts",
 									reason: "both modified"
@@ -329,13 +345,13 @@ export const mockPullFetch = (options: PullFetchOptions = {}): typeof fetch =>
 										"src/lib/components/notifications/NotificationList.svelte",
 									reason: "both added"
 								}
-							]
+							])
 						: []
 				});
 
 			case "org.tangled.temp.git.listCommits":
 			case "org.tangled.temp.git.listCommitsByRef":
-				return json({ commits: pullCommits.map(mirrorCommit) });
+				return json({ commits: commits.map(mirrorCommit) });
 
 			case "sh.tangled.git.temp2.getDiff":
 			case "sh.tangled.git.temp2.getInterdiff": {
@@ -347,16 +363,16 @@ export const mockPullFetch = (options: PullFetchOptions = {}): typeof fetch =>
 				const version =
 					nsid === "sh.tangled.git.temp2.getDiff"
 						? { base: param("baseCommit"), head: param("headCommit") }
-						: { base, head: pullHead };
+						: { base, head };
 				return json({
-					diffs: files
-						.filter((file) => inRange(file, version))
-						.map((file) => fileDiff(file, version))
+					diffs: shown
+						.filter((file) => inRange(file, version, commits))
+						.map((file) => fileDiff(file, version, commits))
 				});
 			}
 
 			case "org.tangled.temp.git.getEntry": {
-				const file = files.find(
+				const file = shown.find(
 					(entry) => entry.path === param("path") || entry.oldPath === param("path")
 				);
 				if (!file) return notFound();
@@ -365,16 +381,16 @@ export const mockPullFetch = (options: PullFetchOptions = {}): typeof fetch =>
 					mode: "100644",
 					size: file.binary
 						? 12_384
-						: new TextEncoder().encode(textAt(file, param("ref"))).length
+						: new TextEncoder().encode(textAt(file, param("ref"), commits)).length
 				});
 			}
 
 			case "org.tangled.temp.git.getBlob": {
-				const file = files.find(
+				const file = shown.find(
 					(entry) => entry.path === param("path") || entry.oldPath === param("path")
 				);
 				if (!file) return notFound();
-				return new Response(textAt(file, param("ref")));
+				return new Response(textAt(file, param("ref"), commits));
 			}
 		}
 		return notFound();

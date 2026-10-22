@@ -57,7 +57,8 @@ export default defineConfig(
 						".storybook/MockNotifications.svelte",
 						".storybook/BoneCaptureDecorator.svelte",
 						".storybook/WorkflowRunReplay.svelte",
-						".storybook/SimulatedRepoSettings.svelte"
+						".storybook/SimulatedRepoSettings.svelte",
+						".storybook/DatasetToggle.svelte"
 					]
 				},
 				extraFileExtensions: [".svelte"],
