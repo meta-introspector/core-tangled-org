@@ -103,6 +103,7 @@
 	let view = $derived(data.view);
 
 	const isAuthor = $derived(auth.currentDid === pull.author.did);
+	const notifiedByDefault = $derived(isAuthor || auth.currentDid === data.repo.ownerDid);
 	const isForkBased = $derived(!!pull.source && pull.source.repo !== data.repo.repoDid);
 
 	const canPush = $derived((await data.viewerAccess).canPush);
@@ -685,6 +686,7 @@
 {#snippet subscribeItem()}
 	<EntitySubscribeButton
 		{entityUri}
+		{notifiedByDefault}
 		bobbinUrl={data.publicConfig?.bobbinUrl}
 		variant="menuitem"
 	/>

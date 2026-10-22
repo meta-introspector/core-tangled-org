@@ -142,37 +142,81 @@ export const deleteSubscription = async (
 	return { uri };
 };
 
-export const createEntitySubscription = async (
+// bobbin sends a mute back as a record too, same rkey with ignore set
+export interface EntitySubscription {
+	rkey: string;
+	ignore: boolean;
+}
+
+// no record means deliberi still notifies, so a mute is ignore: true, not a delete
+const writeEntitySubscription = async (
 	agent: OAuthUserAgent,
-	entityUri: string
+	entityUri: string,
+	ignore: boolean,
+	existingRkey?: string
 ): Promise<string> => {
-	const { uri } = await createRecord(agent, SUBSCRIPTION_COLLECTION, {
+	const record = {
 		$type: SUBSCRIPTION_COLLECTION,
 		subject: {
-			$type: "org.tangled.feed.subscription#record",
+			$type: "org.tangled.feed.subscription#record" as const,
 			uri: entityUri
 		},
+		...(ignore ? { ignore } : {}),
 		createdAt: new Date().toISOString()
-	});
+	};
+	if (existingRkey) {
+		await putRecord(agent, SUBSCRIPTION_COLLECTION, recordKeyOf(existingRkey), record);
+		return existingRkey;
+	}
+	const { uri } = await createRecord(agent, SUBSCRIPTION_COLLECTION, record);
 	return rkeyFromUri(uri);
+};
+
+export const createEntitySubscription = (agent: OAuthUserAgent, entityUri: string) =>
+	writeEntitySubscription(agent, entityUri, false);
+
+export const getEntitySubscription = async (
+	ctx: BobbinContext,
+	actor: string,
+	subject: string
+): Promise<EntitySubscription | null> => {
+	try {
+		const { uri, ignore } = await jsonGet<{ uri: string; ignore?: boolean }>(
+			ctx,
+			"org.tangled.feed.subscription.getForActor",
+			{ actor: actor as Did, subject }
+		);
+		return { rkey: rkeyFromUri(uri), ignore: ignore === true };
+	} catch (cause) {
+		if (cause instanceof ClientResponseError && httpStatusFor(cause) === 404) return null;
+		throw cause;
+	}
 };
 
 export const getSubscriptionRkey = async (
 	ctx: BobbinContext,
 	actor: string,
 	subject: string
-): Promise<string | null> => {
-	try {
-		const { uri } = await jsonGet<{ uri: string }>(
-			ctx,
-			"org.tangled.feed.subscription.getForActor",
-			{ actor: actor as Did, subject }
-		);
-		return rkeyFromUri(uri);
-	} catch (cause) {
-		if (cause instanceof ClientResponseError && httpStatusFor(cause) === 404) return null;
-		throw cause;
-	}
+): Promise<string | null> => (await getEntitySubscription(ctx, actor, subject))?.rkey ?? null;
+
+// a stale button would stack a second record, so reread the rkey first
+export const setEntitySubscribed = async (
+	agent: OAuthUserAgent,
+	ctx: BobbinContext,
+	actor: string,
+	entityUri: string,
+	subscribed: boolean
+): Promise<string> => {
+	const existing = await getEntitySubscription(ctx, actor, entityUri);
+	return writeEntitySubscription(agent, entityUri, !subscribed, existing?.rkey);
+};
+
+export const ENTITY_SUBSCRIBED = "entity-subscribed";
+
+// the page's subscribe button can't see a comment subscribing, so it gets this event
+const announceSubscribed = (entityUri: string, rkey: string) => {
+	if (typeof window === "undefined") return;
+	window.dispatchEvent(new CustomEvent(ENTITY_SUBSCRIBED, { detail: { entityUri, rkey } }));
 };
 
 export const ensureEntitySubscription = async (
@@ -181,8 +225,11 @@ export const ensureEntitySubscription = async (
 	actor: string,
 	entityUri: string
 ): Promise<string> => {
-	const existing = await getSubscriptionRkey(ctx, actor, entityUri);
-	return existing ?? (await createEntitySubscription(agent, entityUri));
+	const existing = await getEntitySubscription(ctx, actor, entityUri);
+	if (existing && !existing.ignore) return existing.rkey;
+	const rkey = await writeEntitySubscription(agent, entityUri, false, existing?.rkey);
+	announceSubscribed(entityUri, rkey);
+	return rkey;
 };
 
 export type VouchKind = "vouch" | "denounce";

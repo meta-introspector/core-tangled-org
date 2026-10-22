@@ -95,6 +95,10 @@
 	setMentionPeople(() => participants);
 
 	const entityUri = $derived(issue.uri);
+	const notifiedByDefault = $derived(
+		!!auth.currentDid &&
+			(auth.currentDid === issue.authorDid || auth.currentDid === props.repo.ownerDid)
+	);
 
 	$effect(() => {
 		void notifications.markEntityVisited(entityUri);
@@ -209,7 +213,12 @@
 {/snippet}
 
 {#snippet subscribeItem()}
-	<EntitySubscribeButton {entityUri} bobbinUrl={props.bobbinUrl} variant="menuitem" />
+	<EntitySubscribeButton
+		{entityUri}
+		{notifiedByDefault}
+		bobbinUrl={props.bobbinUrl}
+		variant="menuitem"
+	/>
 {/snippet}
 
 {#snippet trail()}
@@ -280,7 +289,12 @@
 				>
 					Actions
 				</h3>
-				<EntitySubscribeButton {entityUri} bobbinUrl={props.bobbinUrl} variant="block" />
+				<EntitySubscribeButton
+					{entityUri}
+					{notifiedByDefault}
+					bobbinUrl={props.bobbinUrl}
+					variant="block"
+				/>
 				{@render stateChange(true)}
 			</section>
 		{/if}

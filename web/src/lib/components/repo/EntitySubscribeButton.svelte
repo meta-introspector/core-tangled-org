@@ -5,9 +5,9 @@
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import {
-		deleteSubscription,
-		ensureEntitySubscription,
-		getSubscriptionRkey
+		ENTITY_SUBSCRIBED,
+		getEntitySubscription,
+		setEntitySubscribed
 	} from "#lib/api/graph.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
@@ -18,9 +18,11 @@
 		entityUri: string;
 		bobbinUrl?: string;
 		variant?: "button" | "block" | "menuitem";
+		// true for the ticket's author and the repo's owner, who get notices without a subscription record
+		notifiedByDefault?: boolean;
 	}
 
-	let { entityUri, bobbinUrl, variant = "button" }: Props = $props();
+	let { entityUri, bobbinUrl, variant = "button", notifiedByDefault = false }: Props = $props();
 
 	const auth = getAuth();
 
@@ -33,7 +35,7 @@
 	$effect(() => {
 		const did = auth.currentDid;
 		if (!bobbinUrl || !did) {
-			subscribed = false;
+			subscribed = notifiedByDefault;
 			rkey = null;
 			known = true;
 			return;
@@ -41,11 +43,11 @@
 		let cancelled = false;
 		known = false;
 		error = null;
-		getSubscriptionRkey(createBobbinClient({ serviceUrl: bobbinUrl }), did, entityUri)
+		getEntitySubscription(createBobbinClient({ serviceUrl: bobbinUrl }), did, entityUri)
 			.then((found) => {
 				if (cancelled) return;
-				rkey = found;
-				subscribed = !!found;
+				rkey = found?.rkey ?? null;
+				subscribed = found ? !found.ignore : notifiedByDefault;
 				known = true;
 			})
 			.catch(() => {
@@ -59,6 +61,18 @@
 		};
 	});
 
+	// a subscribe or unmute from elsewhere on the page comes in as this event
+	$effect(() => {
+		const onSubscribed = (event: Event) => {
+			const detail = (event as CustomEvent<{ entityUri: string; rkey: string }>).detail;
+			if (detail.entityUri !== entityUri) return;
+			subscribed = true;
+			rkey = detail.rkey;
+		};
+		window.addEventListener(ENTITY_SUBSCRIBED, onSubscribed);
+		return () => window.removeEventListener(ENTITY_SUBSCRIBED, onSubscribed);
+	});
+
 	$effect(() => {
 		if (!error) return;
 		const timer = setTimeout(() => {
@@ -67,7 +81,7 @@
 		return () => clearTimeout(timer);
 	});
 
-	// flips first so the faces swap on click, and flips back if the write fails
+	// unsubscribing sets ignore on the record, it never deletes it
 	const toggle = async () => {
 		const agent = auth.agent;
 		const did = auth.currentDid;
@@ -78,13 +92,8 @@
 		toggling = true;
 		subscribed = !wasSubscribed;
 		try {
-			if (wasSubscribed && wasRkey) {
-				await deleteSubscription(agent, wasRkey);
-				rkey = null;
-			} else {
-				const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
-				rkey = await ensureEntitySubscription(agent, ctx, did, entityUri);
-			}
+			const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
+			rkey = await setEntitySubscribed(agent, ctx, did, entityUri, !wasSubscribed);
 		} catch {
 			subscribed = wasSubscribed;
 			rkey = wasRkey;

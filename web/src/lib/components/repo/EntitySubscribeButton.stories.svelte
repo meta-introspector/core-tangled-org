@@ -9,7 +9,7 @@
 	const SUB_URI = "at://did:plc:alice/org.tangled.feed.subscription/3lksub";
 	const ENTITY = "at://did:web:knot.test:repo/org.tangled.track.ticket/3labc";
 
-	type FetchMode = "loading" | "not-subscribed" | "subscribed" | "error";
+	type FetchMode = "loading" | "not-subscribed" | "subscribed" | "muted" | "error";
 
 	// the subscription lookup goes through window.fetch (via createBobbinClient), so each
 	// story swaps in a fetch mock that answers getForActor differently. subscribing looks
@@ -25,7 +25,9 @@
 				case "not-subscribed":
 					return new Response(null, { status: 404 });
 				case "subscribed":
-					return Response.json({ uri: SUB_URI });
+					return Response.json({ uri: SUB_URI, ignore: false });
+				case "muted":
+					return Response.json({ uri: SUB_URI, ignore: true });
 				case "error":
 					return Response.json(
 						{ error: "InternalError", message: "bobbin is down" },
@@ -51,8 +53,11 @@
 				cid: "bafyreibfko5xzzdptcimcaql4tmsaffgr6jhreyjz3tv6nlh34si6k4u7e"
 			});
 		}
-		if (pathname.includes("deleteRecord")) {
-			return Response.json({});
+		if (pathname.includes("putRecord")) {
+			return Response.json({
+				uri: SUB_URI,
+				cid: "bafyreibfko5xzzdptcimcaql4tmsaffgr6jhreyjz3tv6nlh34si6k4u7e"
+			});
 		}
 		return new Response(null, { status: 404 });
 	};
@@ -133,6 +138,15 @@
 
 <Story name="Subscribed" play={subscribed} parameters={{ auth: true, fetchMode: "subscribed" }} />
 
+<Story name="Muted" play={notSubscribed} parameters={{ auth: true, fetchMode: "muted" }} />
+
+<Story
+	name="Notified by default"
+	play={subscribed}
+	args={{ notifiedByDefault: true }}
+	parameters={{ auth: true, fetchMode: "not-subscribed" }}
+/>
+
 <!-- click it back and forth to see the faces swap -->
 <Story name="Interactive" parameters={{ auth: { respond }, fetchMode: "not-subscribed" }} />
 
@@ -146,6 +160,15 @@
 	name="Unsubscribing"
 	play={unsubscribing}
 	parameters={{ auth: { respond }, fetchMode: "subscribed" }}
+/>
+
+<Story name="Unmuting" play={subscribing} parameters={{ auth: { respond }, fetchMode: "muted" }} />
+
+<Story
+	name="Muting by default"
+	play={unsubscribing}
+	args={{ notifiedByDefault: true }}
+	parameters={{ auth: { respond }, fetchMode: "not-subscribed" }}
 />
 
 <Story

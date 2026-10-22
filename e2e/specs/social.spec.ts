@@ -301,16 +301,18 @@ flow("starring and unstarring a repo")
 	.sees(testid("star", { starred: "false" }))
 	.sees(starCount, "0");
 
-// bobbin answers 404 when there is no subscription
-const subscribed = (subject: (ctx: Ctx) => string, yes: boolean) => async (ctx: Ctx) => {
-	const { status, body } = await get(
-		xrpc(config.bobbinUrl, "org.tangled.feed.subscription.getForActor", {
-			actor: ctx.actor.did,
-			subject: subject(ctx)
-		})
-	);
-	expect(status, `getForActor answered ${status} ${JSON.stringify(body)}`).toBe(yes ? 200 : 404);
-};
+const subscribed =
+	(subject: (ctx: Ctx) => string, state: boolean | "muted") => async (ctx: Ctx) => {
+		const { status, body } = await get(
+			xrpc(config.bobbinUrl, "org.tangled.feed.subscription.getForActor", {
+				actor: ctx.actor.did,
+				subject: subject(ctx)
+			})
+		);
+		const answered = `getForActor answered ${status} ${JSON.stringify(body)}`;
+		expect(status, answered).toBe(state === false ? 404 : 200);
+		if (state !== false) expect(body.ignore === true, answered).toBe(state === "muted");
+	};
 
 flow("watching a repo and giving it up again")
 	.actor("owner")
@@ -376,11 +378,17 @@ flow("subscribing to an issue and unsubscribing again")
 	.reload()
 	.sees(testid("toggleSubscription", { subscribed: "true" }))
 
+	// muting puts ignore: true, deleting the record would bring the default notices back
 	.click(testid("toggleSubscription", { subscribed: "true" }))
-	.sends(subscriptionId, pds, (ctx) => ({ rkey: rkeyOf(ctx, subscriptionId) }), "delete")
+	.sends(
+		subscriptionId,
+		pds,
+		(ctx) => ({ rkey: rkeyOf(ctx, subscriptionId), record: { ignore: true } }),
+		"put"
+	)
 	.sees(testid("toggleSubscription", { subscribed: "false", pending: "true" }))
 	.trace(subscriptionId, through(pds, hydrant, bobbin))
-	.step("bobbin no longer lists the subscription", subscribed(issueUri, false))
+	.step("bobbin has the subscription as a mute", subscribed(issueUri, "muted"))
 	.sees(testid("toggleSubscription", { subscribed: "false" }))
 	.reload()
 	.sees(testid("toggleSubscription", { subscribed: "false" }));
