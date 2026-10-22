@@ -4,7 +4,8 @@ import { nsidOf, recordKeyOf, type Cid } from "#lib/api/syntax.ts";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitIndexedRecord } from "#lib/api/awaitRecord.ts";
 import { hostForKnot, serviceUrlFor } from "#lib/api/_request.ts";
-import { createBobbinClient } from "#lib/api/client.ts";
+import { createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
+import { branches } from "#lib/api/knotmirror.ts";
 import { mainSchema as createRepoSchema } from "#lib/api/lexicons/types/org/tangled/repo/createRepo.ts";
 import type { Main as DeclarationRecord } from "#lib/api/lexicons/types/org/tangled/repo/declaration.ts";
 import { mainSchema as deleteRepoSchema } from "#lib/api/lexicons/types/org/tangled/repo/deleteRepo.ts";
@@ -13,6 +14,9 @@ import { pingIndexNow } from "#lib/api/indexnow.ts";
 import { serviceDidForHost } from "#lib/auth/agent.ts";
 
 const DECLARATION_COLLECTION = nsidOf("org.tangled.repo.declaration");
+const MIRROR_BUDGET_MS = 30_000;
+const MIRROR_FIRST_POLL_MS = 250;
+const MIRROR_LAST_POLL_MS = 2_000;
 
 export interface RepoCreationInput {
 	ownerDid: Did;
@@ -59,6 +63,30 @@ const sleep = (milliseconds: number): Promise<void> => {
 	const { promise, resolve } = Promise.withResolvers<void>();
 	setTimeout(resolve, milliseconds);
 	return promise;
+};
+
+// without needBranches this only says the mirror knows the repo, it answers 404 until it does
+const isMirrored = async (mirror: BobbinContext, repo: Did, needBranches: boolean) => {
+	try {
+		const { branches: found } = await branches(mirror, { repo, limit: 1 });
+		return !needBranches || found.length > 0;
+	} catch {
+		return false;
+	}
+};
+
+// the page reads git through the mirror, so redirecting before it has the repo lands on an error.
+// giving up isn't a failure, the page has its own not-synced state
+const awaitMirrored = async (bobbinUrl: string, repoDid: Did, forkOf?: Did): Promise<void> => {
+	const mirror = createBobbinClient({ serviceUrl: bobbinUrl });
+	const deadline = Date.now() + MIRROR_BUDGET_MS;
+	// the mirror knows a fork before the upstream's commits reach it, and that page reads as empty
+	const needBranches = forkOf ? await isMirrored(mirror, forkOf, true) : false;
+	let delay = MIRROR_FIRST_POLL_MS;
+	while (!(await isMirrored(mirror, repoDid, needBranches)) && Date.now() + delay < deadline) {
+		await sleep(delay);
+		delay = Math.min(delay * 2, MIRROR_LAST_POLL_MS);
+	}
 };
 
 const deleteDeclaration = async (
@@ -165,6 +193,7 @@ export const createRepo = async (
 		);
 	}
 
+	await awaitMirrored(bobbinUrl, repoDid, input.forkOf);
 	pingIndexNow(`https://tangled.org/${input.ownerHandle}/${name}`);
 
 	return {

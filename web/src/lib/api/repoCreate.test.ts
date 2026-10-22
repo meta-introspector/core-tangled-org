@@ -12,6 +12,9 @@ interface HarnessOptions {
 	putError?: Error;
 	readError?: Error;
 	existing?: { value: Record<string, unknown>; cid?: string | null } | null;
+	mirrorMisses?: number;
+	emptyAnswers?: number;
+	upstreamBranches?: string[];
 }
 
 // mocks have to be installed before the module is loaded
@@ -20,7 +23,10 @@ const load = async ({
 	recordError,
 	putError,
 	readError,
-	existing = null
+	existing = null,
+	mirrorMisses = 0,
+	emptyAnswers = 0,
+	upstreamBranches = ["main"]
 }: HarnessOptions = {}) => {
 	vi.resetModules();
 	const events: string[] = [];
@@ -64,6 +70,17 @@ const load = async ({
 				};
 	});
 
+	let misses = mirrorMisses;
+	let empties = emptyAnswers;
+	const listBranches = vi.fn(async (_ctx, { repo }: { repo: string }) => {
+		events.push("mirror:list");
+		if (repo === "did:plc:upstream")
+			return { branches: upstreamBranches.map((name) => ({ name })) };
+		if (misses-- > 0) throw new Error("RepoNotFound");
+		return { branches: empties-- > 0 ? [] : [{ name: "main" }] };
+	});
+
+	vi.doMock("./knotmirror", () => ({ branches: listBranches }));
 	vi.doMock("./write", () => ({ createRecord, putRecord, deleteRecord, readRecord }));
 	vi.doMock("./client", () => ({
 		createBobbinClient: ({
@@ -106,7 +123,8 @@ const load = async ({
 		createRecord,
 		putRecord,
 		deleteRecord,
-		readRecord
+		readRecord,
+		listBranches
 	};
 };
 
@@ -151,7 +169,7 @@ describe("repository creation", () => {
 		const creation = await api.createRepo(agent, "https://bobbin.test", input);
 
 		expect(creation.name).toBe("Demo");
-		expect(events).toEqual(["knot:create", "record:create", "bobbin:await"]);
+		expect(events).toEqual(["knot:create", "record:create", "bobbin:await", "mirror:list"]);
 		expect(knotInputs[0]).toMatchObject({ name: "Demo", spindle: "did:web:spindle.test" });
 		expect(records[0]).toMatchObject({
 			$type: "org.tangled.repo.declaration",
@@ -163,6 +181,60 @@ describe("repository creation", () => {
 			expect.anything(),
 			"demo"
 		);
+	});
+
+	it("waits for the mirror to know the repo before handing it back", async () => {
+		const { api, listBranches } = await load({ mirrorMisses: 2 });
+
+		const creation = await api.createRepo(agent, "https://bobbin.test", input);
+
+		expect(listBranches).toHaveBeenCalledTimes(3);
+		expect(listBranches.mock.calls[0]).toEqual([
+			expect.anything(),
+			{ repo: "did:plc:repo", limit: 1 }
+		]);
+		expect(creation.repoDid).toBe("did:plc:repo");
+	});
+
+	it("waits for a fork to have the upstream's branches, not just to exist", async () => {
+		const { api, listBranches } = await load({ emptyAnswers: 2 });
+
+		await api.createRepo(agent, "https://bobbin.test", {
+			...input,
+			forkOf: "did:plc:upstream"
+		});
+
+		const forkReads = listBranches.mock.calls.filter(([, { repo }]) => repo === "did:plc:repo");
+		expect(forkReads).toHaveLength(3);
+	});
+
+	it("doesn't wait for branches on a fork of an empty repo", async () => {
+		const { api, listBranches } = await load({ emptyAnswers: Infinity, upstreamBranches: [] });
+
+		await api.createRepo(agent, "https://bobbin.test", {
+			...input,
+			forkOf: "did:plc:upstream"
+		});
+
+		const forkReads = listBranches.mock.calls.filter(([, { repo }]) => repo === "did:plc:repo");
+		expect(forkReads).toHaveLength(1);
+	});
+
+	it("hands the repo back anyway when the mirror never catches up", async () => {
+		vi.useFakeTimers();
+		try {
+			const { api, events, listBranches } = await load({ mirrorMisses: Infinity });
+
+			const creating = api.createRepo(agent, "https://bobbin.test", input);
+			await vi.advanceTimersByTimeAsync(60_000);
+
+			expect((await creating).repoDid).toBe("did:plc:repo");
+			expect(listBranches.mock.calls.length).toBeGreaterThan(3);
+			expect(events).not.toContain("knot:delete");
+			expect(events).not.toContain("record:delete");
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("cleans up the knot when the declaration cannot be written", async () => {
