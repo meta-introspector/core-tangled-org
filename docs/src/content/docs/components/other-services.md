@@ -116,6 +116,11 @@ actor is the `x-tngl-editor` DID. Recipients come from bobbin's
 through Resend, only to a verified primary address: the dispatcher runs
 every five minutes and waits ten minutes after a notification.
 
+**Newsletter.** `org.tangled.temp.account.subscribeNewsletter` adds the
+caller's verified primary address to the Resend newsletter segment and
+records the choice; `dismissNewsletter` records that the user dismissed
+the prompt.
+
 **Committer resolution.** `sh.tangled.identity.resolveCommitters`
 returns a DID with its verified emails, used to attribute commits. Only
 DIDs in `DELIBERI_TRUSTED_SERVICE_DIDS` may call it;
@@ -131,6 +136,7 @@ DIDs in `DELIBERI_TRUSTED_SERVICE_DIDS` may call it;
 | `DELIBERI_BASE_URL`                                                          | Web origin used in email links                              |
 | `DELIBERI_PDS_HOST`, `DELIBERI_PDS_USER_DOMAIN`, `DELIBERI_PDS_ADMIN_SECRET` | Account creation                                            |
 | `DELIBERI_RESEND_API_KEY`, `DELIBERI_RESEND_SENT_FROM`                       | Email delivery                                              |
+| `DELIBERI_RESEND_NEWSLETTER_SEGMENT_ID`                                      | Resend segment newsletter subscribers are added to          |
 | `DELIBERI_TURNSTILE_SECRET_KEY`                                              | Signup captcha                                              |
 | `DELIBERI_TRUSTED_SERVICE_DIDS`                                              | Comma-separated callers allowed to resolve committers       |
 

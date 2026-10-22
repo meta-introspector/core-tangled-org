@@ -135,6 +135,14 @@ create table if not exists notification_preferences (
 	user_mentioned integer not null default 1,
 	email_notifications integer not null default 0
 );
+
+create table if not exists newsletter_preferences (
+	id integer primary key autoincrement,
+	user_did text not null unique,
+	status text not null check (status in ('subscribed', 'dismissed')),
+	email text,
+	updated_at text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+);
 `
 
 func runMigrations(conn *sql.Conn, logger *slog.Logger) error {

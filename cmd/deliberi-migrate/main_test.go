@@ -1,0 +1,87 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"path/filepath"
+	"testing"
+
+	appviewdb "tangled.org/core/appview/db"
+	deldb "tangled.org/core/deliberi/db"
+	"tangled.org/core/sqlite"
+)
+
+func TestCopyNewsletterPreferences(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+
+	src, err := appviewdb.Make(ctx, filepath.Join(dir, "appview.db"))
+	if err != nil {
+		t.Fatalf("appview db: %v", err)
+	}
+	defer src.Close()
+	if err := appviewdb.UpsertNewsletterPref(src, "did:plc:alice", appviewdb.NewsletterStatusSubscribed, "Alice@Example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if err := appviewdb.UpsertNewsletterPref(src, "did:plc:bob", appviewdb.NewsletterStatusDismissed, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := src.Exec(`update newsletter_preferences set updated_at = '2026-05-01T10:00:00Z' where user_did = 'did:plc:alice'`); err != nil {
+		t.Fatal(err)
+	}
+
+	dstPath := filepath.Join(dir, "deliberi.db")
+	dst, err := sqlite.Open(dstPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dst.Exec(deliberiSchema); err != nil {
+		t.Fatalf("schema: %v", err)
+	}
+	tx, err := dst.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := copyNewsletterPreferences(src.DB, tx); err != nil {
+		t.Fatalf("copy: %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	dst.Close()
+
+	// the migrated file has to open as a live deliberi database
+	migrated, err := deldb.Make(ctx, dstPath)
+	if err != nil {
+		t.Fatalf("deliberi db: %v", err)
+	}
+	defer migrated.Close()
+
+	type row struct {
+		status    string
+		email     sql.NullString
+		updatedAt string
+	}
+	get := func(did string) row {
+		t.Helper()
+		var r row
+		if err := migrated.QueryRow(`select status, email, updated_at from newsletter_preferences where user_did = ?`, did).Scan(&r.status, &r.email, &r.updatedAt); err != nil {
+			t.Fatalf("%s: %v", did, err)
+		}
+		return r
+	}
+
+	if got := get("did:plc:alice"); got.status != "subscribed" || got.email.String != "Alice@Example.com" || got.updatedAt != "2026-05-01T10:00:00Z" {
+		t.Errorf("alice = %+v, want subscribed, Alice@Example.com, 2026-05-01T10:00:00Z", got)
+	}
+	if got := get("did:plc:bob"); got.status != "dismissed" || got.email.Valid {
+		t.Errorf("bob = %+v, want dismissed with null email", got)
+	}
+
+	if err := deldb.UpsertNewsletterPref(migrated, "did:plc:alice", deldb.NewsletterStatusDismissed, ""); err != nil {
+		t.Fatalf("upsert on migrated row: %v", err)
+	}
+	if got := get("did:plc:alice"); got.status != "dismissed" || got.email.String != "Alice@Example.com" {
+		t.Errorf("alice after dismiss = %+v, want dismissed keeping Alice@Example.com", got)
+	}
+}

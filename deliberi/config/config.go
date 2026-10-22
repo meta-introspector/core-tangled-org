@@ -45,9 +45,10 @@ type PdsConfig struct {
 }
 
 type ResendConfig struct {
-	ApiKey    string `env:"API_KEY"`
-	SentFrom  string `env:"SENT_FROM, default=noreply@notifs.tangled.sh"`
-	AssetsURL string `env:"ASSETS_URL, default=https://assets.tangled.network/email/"`
+	ApiKey              string `env:"API_KEY"`
+	SentFrom            string `env:"SENT_FROM, default=noreply@notifs.tangled.sh"`
+	AssetsURL           string `env:"ASSETS_URL, default=https://assets.tangled.network/email/"`
+	NewsletterSegmentId string `env:"NEWSLETTER_SEGMENT_ID"`
 }
 
 func (c *Config) SignupEnabled() bool {

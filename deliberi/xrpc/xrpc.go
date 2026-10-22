@@ -63,6 +63,8 @@ func (x *Xrpc) Router() http.Handler {
 		r.Post("/"+tangled.TempAccountDeleteEmailNSID, x.AccountDeleteEmail)
 		r.Post("/"+tangled.TempAccountSetPrimaryEmailNSID, x.AccountSetPrimaryEmail)
 		r.Post("/"+tangled.TempAccountAddEmailNSID, x.AccountAddEmail)
+		r.Post("/"+tangled.TempAccountSubscribeNewsletterNSID, x.AccountSubscribeNewsletter)
+		r.Post("/"+tangled.TempAccountDismissNewsletterNSID, x.AccountDismissNewsletter)
 	})
 
 	return r
