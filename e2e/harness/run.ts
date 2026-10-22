@@ -3,7 +3,7 @@ import { expect, type Browser } from "@playwright/test";
 
 import { accounts, knotRecordFor, pulls, repos, tickets, type RepoOptions } from "./api";
 import { config, isSeeded, type Account } from "./config";
-import { Tidy } from "./chores";
+import { Tidy, type Chore } from "./chores";
 import { push } from "./git";
 import { selfUri, stamp, type Written } from "./net";
 import { note } from "./record";
@@ -177,6 +177,10 @@ export class Run implements Ctx {
 		const owner = this.actor;
 		this.tidy.add(`repo ${made.name}`, { kind: "repo", owner, made });
 		this.repo = repoAt(owner, { ...made, defaultBranch: "main" });
+	}
+
+	owe(label: string, chore: Chore) {
+		this.tidy.add(label, chore);
 	}
 
 	expectNoWrite(slot: Slot) {

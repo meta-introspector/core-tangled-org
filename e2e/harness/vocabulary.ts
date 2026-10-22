@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 
+import type { Chore } from "./chores";
 import type { Account } from "./config";
 import type { Did } from "@atcute/lexicons/syntax";
 
@@ -54,6 +55,7 @@ export interface Ctx {
 	set: (slot: Slot, written: Written) => void;
 	adopt: (slot: Slot, written: Written) => void;
 	adoptRepo: (made: { did: Did; name: string }) => void;
+	owe: (label: string, chore: Chore) => void;
 }
 
 export const rkeyOf = (ctx: Ctx, slot: Slot) => partsOf(ctx.get(slot).uri).rkey;

@@ -377,8 +377,34 @@ interface Workflow {
 	name?: string;
 	id: string;
 	status: string;
+	error?: string;
 }
 const FINISHED = ["success", "failed", "cancelled", "timeout"];
+
+const finishedRun = (repoDid: string, sha: string) =>
+	until<{ pipeline: string; workflow: Workflow }>(
+		"spindle should finish the workflow",
+		120_000,
+		async () => {
+			const { status, body } = await get(
+				xrpc(config.spindleUrl, "org.tangled.ci.queryPipelines", {
+					repo: repoDid,
+					commits: sha
+				})
+			);
+			const runs: { pipeline: string; workflow: Workflow }[] = (
+				body?.pipelines ?? []
+			).flatMap((pipeline: { id: string; workflows?: Workflow[] }) =>
+				(pipeline.workflows ?? []).map((workflow) => ({ pipeline: pipeline.id, workflow }))
+			);
+			const done = runs.find((one) => FINISHED.includes(one.workflow.status));
+			return [
+				Boolean(done),
+				`it answered ${status} with ${JSON.stringify(runs.map((one) => one.workflow))}`,
+				done
+			];
+		}
+	);
 
 // triggers look like org.tangled.event.push, so match on the suffix
 export const spindle = {
@@ -405,20 +431,9 @@ export const spindle = {
 				return [Boolean(found), saw, found];
 			}
 		),
-	finishedWorkflow: (repoDid: string, sha: string) =>
-		until<Workflow>("spindle should finish the workflow", 120_000, async () => {
-			const { status, body } = await get(
-				xrpc(config.spindleUrl, "org.tangled.ci.queryPipelines", {
-					repo: repoDid,
-					commits: sha
-				})
-			);
-			const workflows: Workflow[] = (body?.pipelines ?? []).flatMap(
-				(pipeline: { workflows?: Workflow[] }) => pipeline.workflows ?? []
-			);
-			const done = workflows.find((one) => FINISHED.includes(one.status));
-			return [Boolean(done), `it answered ${status} with ${JSON.stringify(workflows)}`, done];
-		})
+	finishedRun,
+	finishedWorkflow: async (repoDid: string, sha: string) =>
+		(await finishedRun(repoDid, sha)).workflow
 };
 
 export const settle = async (

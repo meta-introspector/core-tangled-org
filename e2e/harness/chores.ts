@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { accounts, alreadyGone, erase, repos } from "./api";
+import { accounts, alreadyGone, erase, quotas, repos } from "./api";
 import type { Account } from "./config";
 import { forgetKey } from "./git";
 import type { Written } from "./net";
@@ -11,6 +11,7 @@ import type { Slot } from "./vocabulary";
 export type Chore =
 	| { kind: "record"; by: Account; uri: string }
 	| { kind: "repo"; owner: Account; made: { did: string; name: string } }
+	| { kind: "limit"; by: Account; did: string; resource: string }
 	| { kind: "member"; account: Account }
 	| { kind: "account"; account: Account };
 
@@ -74,6 +75,8 @@ const perform = async (chore: Chore) => {
 			return unlessGone(() => erase(chore.by, chore));
 		case "repo":
 			return unlessGone(() => repos.remove(chore.owner, chore.made));
+		case "limit":
+			return quotas.unset(chore.did, chore.resource);
 		case "member":
 			return unlessGone(() => accounts.removeMember(chore.account));
 		case "account":

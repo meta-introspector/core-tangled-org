@@ -74,6 +74,30 @@ export const spindleGet = (who: Account, nsid: string, params: Record<string, st
 export const spindlePost = (who: Account, nsid: string, json: object) =>
 	serviceDo(who, config.spindleUrl, config.spindleDid, nsid, { json });
 
+const QUOTA = "org.tangled.temp.spindle.quota";
+const spindleAdmin = seeded.alice;
+export interface QuotaUsage {
+	scope: "user" | "repo";
+	did: string;
+	resource: string;
+	used: number;
+}
+export const quotas = {
+	set: async (did: string, resource: string, limit: number) =>
+		ok(
+			`spindle ${QUOTA}.set`,
+			await spindlePost(spindleAdmin, `${QUOTA}.set`, { did, resource, limit })
+		),
+	unset: async (did: string, resource: string) =>
+		ok(
+			`spindle ${QUOTA}.unset`,
+			await spindlePost(spindleAdmin, `${QUOTA}.unset`, { did, resource })
+		),
+	usage: async (did: string) =>
+		(ok(`spindle ${QUOTA}.usage`, await spindleGet(spindleAdmin, `${QUOTA}.usage`, { did }))
+			.usages as QuotaUsage[]) ?? []
+};
+
 // the knot takes a service token once, so every retry mints a new one
 const serviceReply = (who: Account, aud: string, nsid: string, input: object) =>
 	retry429(() => serviceDo(who, config.knotUrl, aud, nsid, { json: input }));
