@@ -64,7 +64,7 @@ func TestAuthorizeRepoPrincipalEnrollsAnUnknownRepoOnDemand(t *testing.T) {
 				x.Repos = refresher
 			}
 			r := httptest.NewRequest("POST", "/", nil)
-			r = r.WithContext(context.WithValue(r.Context(), ActorDid, owner))
+			r = withActor(r, owner)
 
 			xerr, ok := x.authorizeRepoPrincipal(r, repoDid, x.settingsCheck)
 			if ok != (tt.wantTag == "") || xerr.Tag != tt.wantTag {
@@ -89,7 +89,7 @@ func TestAuthorizeRepoPrincipalSkipsTheKnotForKnownRepos(t *testing.T) {
 	refresher := &fakeRefresher{}
 	x := &Xrpc{Logger: slog.Default(), Db: d, Enforcer: e, Repos: refresher}
 	r := httptest.NewRequest("POST", "/", nil)
-	r = r.WithContext(context.WithValue(r.Context(), ActorDid, owner))
+	r = withActor(r, owner)
 
 	if xerr, ok := x.authorizeRepoPrincipal(r, repoDid, x.settingsCheck); !ok {
 		t.Fatalf("authorize = %+v", xerr)
@@ -105,7 +105,7 @@ func TestUnknownReposAreOnlyAskedAboutOncePerMinute(t *testing.T) {
 	refresher := &fakeRefresher{}
 	x := &Xrpc{Logger: slog.Default(), Db: d, Enforcer: e, Repos: refresher}
 	r := httptest.NewRequest("POST", "/", nil)
-	r = r.WithContext(context.WithValue(r.Context(), ActorDid, actor))
+	r = withActor(r, actor)
 
 	for range 3 {
 		if xerr, ok := x.authorizeRepoPrincipal(r, repoDid, x.pushCheck); ok || xerr.Tag != "RepoNotFound" {
@@ -117,7 +117,7 @@ func TestUnknownReposAreOnlyAskedAboutOncePerMinute(t *testing.T) {
 	}
 }
 
-// not fakeRefresher, its calls counter races when lookups run in parallel
+// fakeRefresher counts calls with no lock, and it races under parallel lookups
 type blockingRefresher struct {
 	running chan<- struct{}
 	release <-chan struct{}
@@ -136,7 +136,7 @@ func TestUnknownRepoLookupsRunOnlyAFewAtOnce(t *testing.T) {
 	running := make(chan struct{}, lookupSlots)
 	x := &Xrpc{Logger: slog.Default(), Db: d, Enforcer: e, Repos: blockingRefresher{running, release}}
 	r := httptest.NewRequest("POST", "/", nil)
-	r = r.WithContext(context.WithValue(r.Context(), ActorDid, actor))
+	r = withActor(r, actor)
 
 	done := make(chan struct{})
 	for i := range lookupSlots {

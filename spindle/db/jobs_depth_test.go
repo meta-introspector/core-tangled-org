@@ -3,20 +3,15 @@ package db
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 )
 
-// raw sql insert, EnqueuePipeline would take minutes at this depth
+// raw sql because EnqueuePipeline takes minutes at this depth
 func queueOf(t *testing.T, depth, repos int) *DB {
 	t.Helper()
-	database, err := Make(context.Background(), filepath.Join(t.TempDir(), "spindle.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { database.Close() })
+	database := newTestDB(t)
 	tx, err := database.Begin()
 	if err != nil {
 		t.Fatal(err)

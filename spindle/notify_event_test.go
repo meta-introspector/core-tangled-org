@@ -78,9 +78,13 @@ func newHookEnv(t *testing.T) *hookEnv {
 	return &hookEnv{ensureEnv: env, pushes: pushes}
 }
 
+func (h *hookEnv) notifyErr(event *org_tangled.EventNotifyEvent_Input_Event) (syntax.ATURI, error) {
+	return h.s.NotifyEvent(context.Background(), h.k, testRepoDid, event)
+}
+
 func (h *hookEnv) notify(t *testing.T, event *org_tangled.EventNotifyEvent_Input_Event) string {
 	t.Helper()
-	pipeline, err := h.s.NotifyEvent(context.Background(), h.k, testRepoDid, event)
+	pipeline, err := h.notifyErr(event)
 	if err != nil {
 		t.Fatalf("NotifyEvent: %v", err)
 	}
@@ -116,11 +120,7 @@ func TestNotifyEventIgnoresRefsThatRunNothing(t *testing.T) {
 			t.Errorf("%s: pipeline = %q, want none", name, pipeline)
 		}
 	}
-	select {
-	case body := <-h.pushes:
-		t.Errorf("webhook fired for an ignored event: %s", body)
-	case <-time.After(300 * time.Millisecond):
-	}
+	h.expectNoPush(t, "webhook fired for an ignored event")
 }
 
 func (h *hookEnv) expectPush(t *testing.T) {
@@ -174,7 +174,7 @@ type notifyResult struct {
 func (h *hookEnv) notifyAsync(event *org_tangled.EventNotifyEvent_Input_Event) <-chan notifyResult {
 	out := make(chan notifyResult, 1)
 	go func() {
-		pipeline, err := h.s.NotifyEvent(context.Background(), h.k, testRepoDid, event)
+		pipeline, err := h.notifyErr(event)
 		out <- notifyResult{pipeline, err}
 	}()
 	return out
@@ -298,7 +298,7 @@ func TestNotifyEventAnswersAnErrorWhenTheWorkFails(t *testing.T) {
 	event := pushEvent("refs/heads/main", "skip-ci")
 
 	// an error here is what makes the knot retry
-	if _, err := h.s.NotifyEvent(context.Background(), h.k, testRepoDid, event); err == nil {
+	if _, err := h.notifyErr(event); err == nil {
 		t.Fatal("answered success for a push that was not handled")
 	}
 	h.expectNoPush(t, "a push that failed still fired")
@@ -317,7 +317,7 @@ func TestNotifyEventRefusesPastThePool(t *testing.T) {
 			t.Fatal("slot refused below the pool")
 		}
 	}
-	_, err := h.s.NotifyEvent(context.Background(), h.k, testRepoDid, pushEvent("refs/heads/main", "skip-ci"))
+	_, err := h.notifyErr(pushEvent("refs/heads/main", "skip-ci"))
 	if !errors.Is(err, xrpc.ErrNotifyBusy) {
 		t.Fatalf("err = %v, want ErrNotifyBusy", err)
 	}
@@ -332,7 +332,7 @@ func TestNotifyEventRejectsMalformedShas(t *testing.T) {
 	h := newHookEnv(t)
 	event := pushEvent("refs/heads/main")
 	event.EventPush.NewSha = "not-a-sha"
-	if _, err := h.s.NotifyEvent(context.Background(), h.k, testRepoDid, event); err == nil {
+	if _, err := h.notifyErr(event); err == nil {
 		t.Fatal("malformed sha accepted")
 	}
 }
@@ -368,32 +368,29 @@ func TestPushTriggerNamesTheActor(t *testing.T) {
 	}
 }
 
-func TestAdmitChangedFilesUnderBudget(t *testing.T) {
-	repeatedPaths := func(n int) []string {
-		paths := make([]string, n)
-		for i := range n {
-			paths[i] = "src/f.go"
-		}
-		return paths
+func repeatedPaths(n int, path string) []string {
+	paths := make([]string, n)
+	for i := range paths {
+		paths[i] = path
 	}
+	return paths
+}
 
+func TestAdmitChangedFilesUnderBudget(t *testing.T) {
 	if got, ok := admitChangedFiles([]string{"a.go", "b/c.go"}); !ok || !slices.Equal(got, []string{"a.go", "b/c.go"}) {
 		t.Errorf("small listing = %v, %v, want both paths", got, ok)
 	}
-	if got, ok := admitChangedFiles(repeatedPaths(11000)); ok || got != nil {
+	if got, ok := admitChangedFiles(repeatedPaths(11000, "src/f.go")); ok || got != nil {
 		t.Errorf("listing over the entry cap = %v, %v, want nothing admitted", got, ok)
 	}
-	wide := repeatedPaths(8192)
+	wide := repeatedPaths(8192, "src/f.go")
 	if got, ok := admitChangedFiles(wide); !ok || !slices.Equal(got, wide) {
 		t.Errorf("listing at the entry cap = %d paths, %v, want all %d", len(got), ok, len(wide))
 	}
 	if got, ok := admitChangedFiles(nil); !ok || got == nil || len(got) != 0 {
 		t.Errorf("an empty listing = %v, %v, want an admitted list that is empty and not nil", got, ok)
 	}
-	big := make([]string, 11000)
-	for i := range big {
-		big[i] = string(make([]byte, 64))
-	}
+	big := repeatedPaths(11000, strings.Repeat("x", 64))
 	if got, ok := admitChangedFiles(big); ok || got != nil {
 		t.Errorf("listing over the byte budget = %d paths, %v, want nothing admitted", len(got), ok)
 	}
@@ -412,12 +409,15 @@ func TestChangedFilesUnderBudgetWithRealRepo(t *testing.T) {
 	}
 }
 
+func commitHead(t *testing.T, repoPath string) knotfeed.ObjectID {
+	t.Helper()
+	commitEverything(t, repoPath)
+	return mustObjectID(gitInDir(t, repoPath, "rev-parse", "HEAD"))
+}
+
 func changedFilesInRealRepo(t *testing.T, format string) {
 	repoPath := newSourceRepo(t, format)
-	commit := func() knotfeed.ObjectID {
-		commitEverything(t, repoPath)
-		return mustObjectID(gitInDir(t, repoPath, "rev-parse", "HEAD"))
-	}
+	commit := func() knotfeed.ObjectID { return commitHead(t, repoPath) }
 
 	writeTestFile(t, filepath.Join(repoPath, "README.md"), "one\n")
 	shaFirst := commit()
@@ -458,7 +458,7 @@ func changedFilesInRealRepo(t *testing.T, format string) {
 			if !slices.Equal(got, tc.want) {
 				t.Errorf("changed files = %v, want %v", got, tc.want)
 			}
-			// a nil list reads as unknown, so an empty change set still has to be non-nil
+			// a nil list means unknown, and an empty change set still has to come back non-nil
 			if !known || got == nil {
 				t.Errorf("known = %v, list nil = %v, want a known list that is not nil", known, got == nil)
 			}
@@ -471,7 +471,7 @@ func TestNotifyEventDoesNotLetGitNearAnInternalKnot(t *testing.T) {
 	h.s.cfg.Server.Dev = false
 	before := h.knot.count()
 
-	_, err := h.s.NotifyEvent(context.Background(), h.k, testRepoDid, pushEvent("refs/heads/main"))
+	_, err := h.notifyErr(pushEvent("refs/heads/main"))
 	if err == nil || err.Error() != "couldn't fetch the push from the knot" {
 		t.Fatalf("err = %v, want the generic fetch error", err)
 	}
@@ -502,10 +502,7 @@ func TestPathsGatedWorkflowsRunWhenTheChangedFilesCantBeTold(t *testing.T) {
 		t.Errorf("a push that only touched docs ran the src workflow (known %v)", ok)
 	}
 
-	over := make([]string, changedFilesMaxCount+1)
-	for i := range over {
-		over[i] = "docs/f.md"
-	}
+	over := repeatedPaths(changedFilesMaxCount+1, "docs/f.md")
 	tooMany, ok := admitChangedFiles(over)
 	if ok || compile(tooMany) != 1 {
 		t.Errorf("a push with %d changed files didn't run the paths-gated workflow (known %v)", len(over), ok)
@@ -514,16 +511,12 @@ func TestPathsGatedWorkflowsRunWhenTheChangedFilesCantBeTold(t *testing.T) {
 
 func TestOverBudgetPushIsLoggedWithItsFileCount(t *testing.T) {
 	repoPath := newSourceRepo(t, "sha1")
-	commit := func() knotfeed.ObjectID {
-		commitEverything(t, repoPath)
-		return mustObjectID(gitInDir(t, repoPath, "rev-parse", "HEAD"))
-	}
 	writeTestFile(t, filepath.Join(repoPath, "README.md"), "one\n")
-	before := commit()
+	before := commitHead(t, repoPath)
 	for i := range changedFilesMaxCount + 1 {
 		writeTestFile(t, filepath.Join(repoPath, "gen", fmt.Sprintf("f%d.txt", i)), "x\n")
 	}
-	after := commit()
+	after := commitHead(t, repoPath)
 
 	var logged strings.Builder
 	l := slog.New(slog.NewTextHandler(&logged, nil))

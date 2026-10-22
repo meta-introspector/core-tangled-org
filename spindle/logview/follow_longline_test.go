@@ -34,24 +34,13 @@ func TestArchivedReplayKeepsLinesPast64KB(t *testing.T) {
 	}
 	defer stop()
 
-	var got []string
-	timeout := time.After(5 * time.Second)
-	for done := false; !done; {
-		select {
-		case line, ok := <-lines:
-			if !ok {
-				done = true
-				break
-			}
-			if line.Err != nil {
-				t.Fatalf("replay error: %v", line.Err)
-			}
-			got = append(got, line.Text)
-		case <-timeout:
-			t.Fatal("replay never ended")
+	got := drain(t, lines)
+	for _, line := range got {
+		if line.Err != nil {
+			t.Fatalf("replay error: %v", line.Err)
 		}
 	}
-	if len(got) != 3 || got[0] != "first" || got[1] != long || got[2] != "last" {
+	if len(got) != 3 || got[0].Text != "first" || got[1].Text != long || got[2].Text != "last" {
 		t.Fatalf("replayed %d lines, want 3 (first, a 300000 byte line, last)", len(got))
 	}
 }
@@ -62,21 +51,25 @@ func TestArchivedReplayDeliversAPartialLineAndThenTheReadError(t *testing.T) {
 	lines, stop := streamArchive(context.Background(), rc)
 	defer stop()
 
+	got := drain(t, lines)
+	if len(got) != 2 || got[0].Text != "partial" || !errors.Is(got[1].Err, boom) {
+		t.Fatalf("replayed %d lines, want the partial line and then the read error", len(got))
+	}
+}
+
+func drain(t *testing.T, lines <-chan *tail.Line) []*tail.Line {
+	t.Helper()
 	var got []*tail.Line
 	timeout := time.After(5 * time.Second)
-	for done := false; !done; {
+	for {
 		select {
 		case line, ok := <-lines:
 			if !ok {
-				done = true
-				break
+				return got
 			}
 			got = append(got, line)
 		case <-timeout:
 			t.Fatal("replay never ended")
 		}
-	}
-	if len(got) != 2 || got[0].Text != "partial" || !errors.Is(got[1].Err, boom) {
-		t.Fatalf("replayed %d lines, want the partial line and then the read error", len(got))
 	}
 }

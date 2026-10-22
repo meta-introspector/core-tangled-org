@@ -2,7 +2,6 @@ package db
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"tangled.org/core/api/tangled"
@@ -11,11 +10,7 @@ import (
 
 func TestJobThatCannotBeReadFailsItsWorkflows(t *testing.T) {
 	ctx := context.Background()
-	database, err := Make(ctx, filepath.Join(t.TempDir(), "spindle.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { database.Close() })
+	database := newTestDB(t)
 
 	const repo = "did:plc:unreadable"
 	tpl := tangled.Pipeline{Workflows: []*tangled.Pipeline_Workflow{{Name: "build"}}}

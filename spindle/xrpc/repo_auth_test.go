@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bluesky-social/indigo/atproto/atcrypto"
 	"github.com/bluesky-social/indigo/atproto/auth"
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
@@ -143,9 +142,13 @@ func newRepoPrincipalFixture(t *testing.T) *repoPrincipalFixture {
 	}
 }
 
+func withActor(r *http.Request, actor any) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), ActorDid, actor))
+}
+
 func (f *repoPrincipalFixture) call(handler func(http.ResponseWriter, *http.Request), method, target string, actor syntax.DID, body []byte) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, target, bytes.NewReader(body))
-	req = req.WithContext(context.WithValue(req.Context(), ActorDid, actor))
+	req = withActor(req, actor)
 	w := httptest.NewRecorder()
 	handler(w, req)
 	return w
@@ -255,30 +258,14 @@ func TestRepoTokenOughtToServe403OffRepoAndBanned(t *testing.T) {
 func TestActClaimMustNeverAuthorize(t *testing.T) {
 	f := newRepoPrincipalFixture(t)
 
-	priv, err := atcrypto.GeneratePrivateKeyP256()
-	if err != nil {
-		t.Fatal(err)
-	}
-	pub, err := priv.PublicKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	directory := identity.NewMockDirectory()
-	for _, did := range []syntax.DID{f.ownerDid, f.pusherDid, f.repoDid, f.otherDid} {
-		directory.Insert(identity.Identity{
-			DID: did,
-			Keys: map[string]identity.VerificationMethod{
-				"atproto": {Type: "Multikey", PublicKeyMultibase: pub.Multibase()},
-			},
-		})
-	}
-	f.x.ServiceAuth = serviceauth.NewServiceAuth(slog.Default(), directory, "did:web:spindle.test")
+	priv, directory := newKeyDirectory(t, f.ownerDid, f.pusherDid, f.repoDid, f.otherDid)
+	f.x.ServiceAuth = serviceauth.NewServiceAuth(slog.Default(), directory, bannedTestAudience)
 
 	signed := func(iss, controller syntax.DID, lxm string) string {
 		t.Helper()
 		claims := jwt.MapClaims{
 			"iss": iss.String(),
-			"aud": "did:web:spindle.test",
+			"aud": bannedTestAudience,
 			"exp": time.Now().Add(time.Minute).Unix(),
 			"iat": time.Now().Unix(),
 			"jti": "repo-auth-test",
@@ -318,13 +305,13 @@ func TestActClaimMustNeverAuthorize(t *testing.T) {
 	if w := addSecretAs(f.otherDid, f.ownerDid, "STRANGER_ISS_OWNER_ACT"); w.Code != http.StatusForbidden {
 		t.Fatalf("stranger iss with an owner act = %d: %s", w.Code, w.Body.String())
 	}
-	// the knot mints the repo's token after checking the user, and names them in act
+	// act can name the user because the knot checks them before minting the repo token
 	if w := addSecretAs(f.repoDid, f.pusherDid, "REPO_ISS_USER_ACT"); w.Code != http.StatusOK {
 		t.Fatalf("repo iss with a user act = %d: %s", w.Code, w.Body.String())
 	}
 
 	listLxm := syntax.NSID(org_tangled.SecretListSecretsNSID)
-	listToken, err := auth.SignServiceAuth(f.pusherDid, "did:web:spindle.test", time.Minute, &listLxm, priv)
+	listToken, err := auth.SignServiceAuth(f.pusherDid, bannedTestAudience, time.Minute, &listLxm, priv)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +332,6 @@ func TestActClaimMustNeverAuthorize(t *testing.T) {
 		t.Fatalf("the repo's own token named the user in act and the audit row recorded %q, want %s: %+v", byKey["REPO_ISS_USER_ACT"], f.pusherDid, byKey)
 	}
 
-	// a repo's token only speaks for the repo it was issued for
 	if w := routerRequest(http.MethodPost, org_tangled.SecretAddSecretNSID, actSecret(f.otherDid, "REPO_ISS_OTHER_REPO"), "", signed(f.repoDid, f.pusherDid, org_tangled.SecretAddSecretNSID)); w.Code == http.StatusOK {
 		t.Fatalf("a token issued for one repo added a secret to another: %s", w.Body.String())
 	}
@@ -358,7 +344,6 @@ func TestActClaimMustNeverAuthorize(t *testing.T) {
 		t.Fatalf("a pipeline was triggered as %s on the repo's own token naming %s", got, f.pusherDid)
 	}
 
-	// the same forged act must not change who the pipeline runs as
 	w = routerRequest(http.MethodPost, tangled.CiTriggerPipelineNSID, triggerInput(f.repoDid), "", signed(f.pusherDid, f.ownerDid, tangled.CiTriggerPipelineNSID))
 	if w.Code != http.StatusOK {
 		t.Fatalf("trigger with a forged act claim = %d: %s", w.Code, w.Body.String())

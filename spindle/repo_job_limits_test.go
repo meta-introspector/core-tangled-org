@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"sync"
 	"testing"
 	"time"
 
@@ -26,8 +25,7 @@ func TestARepoJobOnAHangingKnotStopsAtItsBudgetAndBacksTheRepoOff(t *testing.T) 
 	repoJobBudget = 100 * time.Millisecond
 
 	hang := make(chan struct{})
-	var open sync.Once
-	defer open.Do(func() { close(hang) })
+	t.Cleanup(func() { close(hang) })
 	env.knot.beforeAnswer = func(*http.Request) { <-hang }
 
 	finished := make(chan struct{})
@@ -73,33 +71,38 @@ func TestARepoJobWorksThroughALimitedNumberOfMarksThenYieldsItsWorker(t *testing
 	}
 }
 
-func fairJobs(pool int, knots map[syntax.DID]string, priority ...string) *repoJobs {
-	j := &repoJobs{}
+func fairJobs(pool int, priority ...string) (*repoJobs, map[syntax.DID]string) {
+	knots := map[syntax.DID]string{}
 	set := map[string]bool{}
 	for _, knot := range priority {
 		set[knot] = true
 	}
+	j := &repoJobs{}
 	j.configure(pool, func(did syntax.DID) string { return knots[did] }, set)
-	return j
+	return j, knots
 }
 
-func reposOn(knot string, n int, knots map[syntax.DID]string) []syntax.DID {
+func kickRepos(j *repoJobs, knots map[syntax.DID]string, knot string, n int) []syntax.DID {
 	var dids []syntax.DID
 	for i := range n {
 		did := syntax.DID(fmt.Sprintf("did:plc:%s%03d", knot, i))
 		knots[did] = knot
+		j.kick(did)
 		dids = append(dids, did)
 	}
 	return dids
 }
 
-func startAll(t *testing.T, j *repoJobs, knots map[syntax.DID]string) (started []syntax.DID, perKnot map[string]int) {
-	t.Helper()
+func within(d time.Duration, next func(context.Context) (syntax.DID, bool)) (syntax.DID, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), d)
+	defer cancel()
+	return next(ctx)
+}
+
+func startAll(j *repoJobs, knots map[syntax.DID]string) (started []syntax.DID, perKnot map[string]int) {
 	perKnot = map[string]int{}
 	for {
-		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-		did, ok := j.next(ctx)
-		cancel()
+		did, ok := within(100*time.Millisecond, j.next)
 		if !ok {
 			return started, perKnot
 		}
@@ -108,66 +111,58 @@ func startAll(t *testing.T, j *repoJobs, knots map[syntax.DID]string) (started [
 	}
 }
 
-func TestOneKnotOnAnIdlePoolLeavesTheReserveForANewcomer(t *testing.T) {
-	knots := map[syntax.DID]string{}
-	j := fairJobs(16, knots)
-	for _, did := range reposOn("a", 30, knots) {
-		j.kick(did)
+func TestAnIdlePoolKeepsAReserveAndUnservedReposShareAHalf(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		pool, repos int
+		knot        string
+		want        int
+	}{
+		{"an eighth of a large pool", 64, 80, "a", 56},
+		{"unserved repos get half the pool", 8, 10, "", 4},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			j, knots := fairJobs(tc.pool)
+			kickRepos(j, knots, tc.knot, tc.repos)
+			if started, _ := startAll(j, knots); len(started) != tc.want {
+				t.Fatalf("%d jobs started on a pool of %d, want %d", len(started), tc.pool, tc.want)
+			}
+		})
 	}
-	if started, _ := startAll(t, j, knots); len(started) != 14 {
+}
+
+func TestOneKnotOnAnIdlePoolLeavesTheReserveForANewcomer(t *testing.T) {
+	j, knots := fairJobs(16)
+	kickRepos(j, knots, "a", 30)
+	if started, _ := startAll(j, knots); len(started) != 14 {
 		t.Fatalf("%d jobs started on a pool of 16 with only one knot waiting, want all but the reserve of 2", len(started))
 	}
 
-	newcomer := reposOn("b", 1, knots)[0]
-	j.kick(newcomer)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	if did, ok := j.next(ctx); !ok || did != newcomer {
+	newcomer := kickRepos(j, knots, "b", 1)[0]
+	if did, ok := within(time.Second, j.next); !ok || did != newcomer {
 		t.Fatalf("next = %q, %v, want a new knot to get a worker at once while another is busy", did, ok)
 	}
 }
 
-func TestTheReserveIsAnEighthOfALargePool(t *testing.T) {
-	knots := map[syntax.DID]string{}
-	j := fairJobs(64, knots)
-	for _, did := range reposOn("a", 80, knots) {
-		j.kick(did)
-	}
-	if started, _ := startAll(t, j, knots); len(started) != 56 {
-		t.Fatalf("%d jobs started on a pool of 64, want 56 with an eighth kept in reserve", len(started))
-	}
-}
-
 func TestKnotsWithJobsWaitingEachGetAnEqualShare(t *testing.T) {
-	knots := map[syntax.DID]string{}
-	j := fairJobs(8, knots)
-	for _, did := range reposOn("a", 8, knots) {
-		j.kick(did)
-	}
-	for _, did := range reposOn("b", 8, knots) {
-		j.kick(did)
-	}
-	_, perKnot := startAll(t, j, knots)
+	j, knots := fairJobs(8)
+	kickRepos(j, knots, "a", 8)
+	kickRepos(j, knots, "b", 8)
+	_, perKnot := startAll(j, knots)
 	if perKnot["a"] != 4 || perKnot["b"] != 4 {
 		t.Fatalf("running per knot = %v, want 4 each while both have jobs waiting", perKnot)
 	}
 }
 
 func TestASlowKnotWithManyReposCantHoldMoreThanItsShareWhileAnotherKnotWaits(t *testing.T) {
-	knots := map[syntax.DID]string{}
-	j := fairJobs(8, knots)
-	for _, did := range reposOn("hostile", 30, knots) {
-		j.kick(did)
-	}
-	healthy := reposOn("healthy", 1, knots)[0]
-	j.kick(healthy)
+	j, knots := fairJobs(8)
+	kickRepos(j, knots, "hostile", 30)
+	healthy := kickRepos(j, knots, "healthy", 1)[0]
 
 	var firstFive []syntax.DID
 	var hostile int
 	for range 5 {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-		did, ok := j.next(ctx)
-		cancel()
+		did, ok := within(time.Second, j.next)
 		if !ok {
 			t.Fatalf("only %d jobs started, want the healthy knot's repo to get a worker", len(firstFive))
 		}
@@ -182,36 +177,17 @@ func TestASlowKnotWithManyReposCantHoldMoreThanItsShareWhileAnotherKnotWaits(t *
 }
 
 func TestAFinishedJobGivesItsSlotToAWaitingOne(t *testing.T) {
-	knots := map[syntax.DID]string{}
-	j := fairJobs(8, knots)
-	a := reposOn("a", 5, knots)
-	for _, did := range a {
-		j.kick(did)
-	}
-	for _, did := range reposOn("b", 5, knots) {
-		j.kick(did)
-	}
-	started, perKnot := startAll(t, j, knots)
+	j, knots := fairJobs(8)
+	kickRepos(j, knots, "a", 5)
+	kickRepos(j, knots, "b", 5)
+	started, perKnot := startAll(j, knots)
 	if perKnot["a"] != 4 {
 		t.Fatalf("running per knot = %v, want knot a at its share of 4", perKnot)
 	}
 
 	j.finish(started[0])
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	if _, ok := j.next(ctx); !ok {
+	if _, ok := within(time.Second, j.next); !ok {
 		t.Fatal("a finished job didn't free a slot for a waiting one")
-	}
-}
-
-func TestReposThatArentServedYetShareASmallerSliceOfTheIdlePool(t *testing.T) {
-	knots := map[syntax.DID]string{}
-	j := fairJobs(8, knots)
-	for _, did := range reposOn("", 10, knots) {
-		j.kick(did)
-	}
-	if started, _ := startAll(t, j, knots); len(started) != 4 {
-		t.Fatalf("%d jobs for repos that aren't served started, want half the pool", len(started))
 	}
 }
 
@@ -227,45 +203,30 @@ func TestTheRepoJobWorkerCountComesFromTheConfig(t *testing.T) {
 }
 
 func TestAPriorityKnotsJobRunsAtOnceWhileAHostileKnotHoldsTheSharedPool(t *testing.T) {
-	knots := map[syntax.DID]string{}
-	j := fairJobs(8, knots, "priority.example.com")
-	for _, did := range reposOn("hostile", 30, knots) {
-		j.kick(did)
-	}
-	if started, _ := startAll(t, j, knots); len(started) != 6 {
+	j, knots := fairJobs(8, "priority.example.com")
+	kickRepos(j, knots, "hostile", 30)
+	if started, _ := startAll(j, knots); len(started) != 6 {
 		t.Fatalf("%d hostile jobs started, want them held to the shared pool less its reserve", len(started))
 	}
 
-	vip := reposOn("priority.example.com", 1, knots)[0]
-	j.kick(vip)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	if did, ok := j.nextPriority(ctx); !ok || did != vip {
+	vip := kickRepos(j, knots, "priority.example.com", 1)[0]
+	if did, ok := within(time.Second, j.nextPriority); !ok || did != vip {
 		t.Fatalf("priority worker got %q, %v, want the priority knot's job at once", did, ok)
 	}
 }
 
 func TestANonPriorityKnotCantUseThePriorityWorkers(t *testing.T) {
-	knots := map[syntax.DID]string{}
-	j := fairJobs(8, knots, "priority.example.com")
-	for _, did := range reposOn("other", 5, knots) {
-		j.kick(did)
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
-	defer cancel()
-	if did, ok := j.nextPriority(ctx); ok {
+	j, knots := fairJobs(8, "priority.example.com")
+	kickRepos(j, knots, "other", 5)
+	if did, ok := within(200*time.Millisecond, j.nextPriority); ok {
 		t.Fatalf("a priority worker took %q of a knot that isn't a priority one", did)
 	}
 }
 
 func TestAPriorityKnotsJobCanAlsoUseASharedWorker(t *testing.T) {
-	knots := map[syntax.DID]string{}
-	j := fairJobs(8, knots, "priority.example.com")
-	vip := reposOn("priority.example.com", 1, knots)[0]
-	j.kick(vip)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	if did, ok := j.next(ctx); !ok || did != vip {
+	j, knots := fairJobs(8, "priority.example.com")
+	vip := kickRepos(j, knots, "priority.example.com", 1)[0]
+	if did, ok := within(time.Second, j.next); !ok || did != vip {
 		t.Fatalf("shared worker got %q, %v, want it to take a priority knot's job under the usual rules", did, ok)
 	}
 }

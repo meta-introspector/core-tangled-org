@@ -48,6 +48,20 @@ func (t namedTicket) Drop() {
 
 func (sh *ingestShards) wait() { sh.wg.Wait() }
 
+func dispatchAll(t *testing.T, ctx context.Context, sh *ingestShards, log *ticketLog, did string, rkeys ...string) {
+	t.Helper()
+	for _, rkey := range rkeys {
+		if err := sh.dispatch(ctx, shardEvent(did, rkey), namedTicket{rkey, log}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func ticketDone(log *ticketLog, name string) bool {
+	done, _ := log.snapshot()
+	return slices.Contains(done, name)
+}
+
 func shardEvent(did, rkey string) *models.Event {
 	return &models.Event{Did: did, Kind: models.EventKindCommit, Commit: &models.Commit{
 		Operation: models.CommitOperationCreate, Collection: org_tangled.GraphCollaboratorNSID, RKey: rkey,
@@ -101,19 +115,16 @@ func TestShardsKeepARepoInOrderWhileOtherReposGoOn(t *testing.T) {
 	x := "did:plc:x"
 	y := otherShardKey(x)
 	var log ticketLog
-	for _, e := range []*models.Event{shardEvent(x, "x1"), shardEvent(x, "x2"), shardEvent(y, "y1"), shardEvent(y, "y2")} {
-		if err := sh.dispatch(ctx, e, namedTicket{e.Commit.RKey, &log}); err != nil {
-			t.Fatal(err)
-		}
-	}
+	dispatchAll(t, ctx, sh, &log, x, "x1", "x2")
+	dispatchAll(t, ctx, sh, &log, y, "y1", "y2")
 
 	eventually(t, 2*time.Second, "the other repo to apply while x1 is stuck", func() bool { return applied.has("y2") })
 	time.Sleep(50 * time.Millisecond)
 	if applied.has("x1") || applied.has("x2") {
 		t.Fatalf("x ran ahead of its stuck first event, applied = %v", applied.list())
 	}
-	if done, _ := log.snapshot(); slices.Contains(done, "x1") || slices.Contains(done, "x2") {
-		t.Fatalf("a ticket finished before its event applied, done = %v", done)
+	if ticketDone(&log, "x1") || ticketDone(&log, "x2") {
+		t.Fatal("a ticket finished before its event applied")
 	}
 
 	close(gate)
@@ -147,11 +158,7 @@ func TestShardsDropEveryTicketTheyDidNotFinishAtShutdown(t *testing.T) {
 
 	x := "did:plc:x"
 	var log ticketLog
-	for _, rkey := range []string{"x1", "x2", "x3"} {
-		if err := sh.dispatch(ctx, shardEvent(x, rkey), namedTicket{rkey, &log}); err != nil {
-			t.Fatal(err)
-		}
-	}
+	dispatchAll(t, ctx, sh, &log, x, "x1", "x2", "x3")
 	<-started
 	cancel()
 	sh.wait()
@@ -193,8 +200,7 @@ func TestADeclarationQueuesBehindTheRepoItNames(t *testing.T) {
 }
 
 func TestAPanickingHandlerSkipsItsEventAndTheShardGoesOn(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	var applied appliedLog
 	sh := newIngestShards(ctx, func(_ context.Context, e *models.Event) error {
 		if e.Commit.RKey == "poison" {
@@ -205,22 +211,17 @@ func TestAPanickingHandlerSkipsItsEventAndTheShardGoesOn(t *testing.T) {
 		return nil
 	})
 
-	x := "did:plc:x"
 	var log ticketLog
-	for _, rkey := range []string{"poison", "after"} {
-		if err := sh.dispatch(ctx, shardEvent(x, rkey), namedTicket{rkey, &log}); err != nil {
-			t.Fatal(err)
-		}
-	}
+	dispatchAll(t, ctx, sh, &log, "did:plc:x", "poison", "after")
 	eventually(t, 5*time.Second, "the event behind the poisoned one to apply", func() bool { return applied.has("after") })
 
 	done, dropped := log.snapshot()
-	if !slices.Contains(done, "poison") || len(dropped) != 0 {
+	if !ticketDone(&log, "poison") || len(dropped) != 0 {
 		t.Fatalf("done = %v, dropped = %v, want the poisoned event finished so the cursor can pass it", done, dropped)
 	}
 }
 
-// every ticket has to end Done or Dropped, or the cursor stays pinned until the grace runs out
+// an unfinished ticket stalls shutdown for jetstream's 30s grace
 func TestNoTicketIsLeftHeldWhenShutdownRacesABlockedDispatch(t *testing.T) {
 	for round := range 100 {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -256,8 +257,7 @@ func TestNoTicketIsLeftHeldWhenShutdownRacesABlockedDispatch(t *testing.T) {
 func TestAnEventThatFailsOnTheDbIsTriedAgainBeforeItIsGivenUp(t *testing.T) {
 	defer func(old time.Duration) { ingestRetryDelay = old }(ingestRetryDelay)
 	ingestRetryDelay = time.Millisecond
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	var calls atomic.Int32
 	sh := newIngestShards(ctx, func(context.Context, *models.Event) error {
 		if calls.Add(1) < 3 {
@@ -267,13 +267,8 @@ func TestAnEventThatFailsOnTheDbIsTriedAgainBeforeItIsGivenUp(t *testing.T) {
 	})
 
 	var log ticketLog
-	if err := sh.dispatch(ctx, shardEvent("did:plc:x", "busy"), namedTicket{"busy", &log}); err != nil {
-		t.Fatal(err)
-	}
-	eventually(t, 5*time.Second, "the event to be applied after the db recovered", func() bool {
-		done, _ := log.snapshot()
-		return slices.Contains(done, "busy")
-	})
+	dispatchAll(t, ctx, sh, &log, "did:plc:x", "busy")
+	eventually(t, 5*time.Second, "the event to be applied after the db recovered", func() bool { return ticketDone(&log, "busy") })
 	if got := calls.Load(); got != 3 {
 		t.Fatalf("apply ran %d times, want 3 (two failures and the one that worked)", got)
 	}
@@ -282,8 +277,7 @@ func TestAnEventThatFailsOnTheDbIsTriedAgainBeforeItIsGivenUp(t *testing.T) {
 func TestAnEventThatKeepsFailingLeavesTheCursorBehindItAndTheShardGoesOn(t *testing.T) {
 	defer func(old time.Duration) { ingestRetryDelay = old }(ingestRetryDelay)
 	ingestRetryDelay = time.Millisecond
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	var applied appliedLog
 	sh := newIngestShards(ctx, func(_ context.Context, e *models.Event) error {
 		if e.Commit.RKey == "broken" {
@@ -294,15 +288,11 @@ func TestAnEventThatKeepsFailingLeavesTheCursorBehindItAndTheShardGoesOn(t *test
 	})
 
 	var log ticketLog
-	for _, rkey := range []string{"broken", "after"} {
-		if err := sh.dispatch(ctx, shardEvent("did:plc:x", rkey), namedTicket{rkey, &log}); err != nil {
-			t.Fatal(err)
-		}
-	}
+	dispatchAll(t, ctx, sh, &log, "did:plc:x", "broken", "after")
 	eventually(t, 5*time.Second, "the event behind the broken one to apply", func() bool { return applied.has("after") })
 
 	done, dropped := log.snapshot()
-	if !slices.Equal(dropped, []string{"broken"}) || slices.Contains(done, "broken") {
+	if !slices.Equal(dropped, []string{"broken"}) || ticketDone(&log, "broken") {
 		t.Fatalf("done = %v, dropped = %v, want the failed event dropped so the cursor can't pass it", done, dropped)
 	}
 }

@@ -21,7 +21,7 @@ const (
 	testLxm      = "sh.tangled.repo.create"
 )
 
-func newTestServiceAuth(t *testing.T) (*ServiceAuth, atcrypto.PrivateKey) {
+func newTestKeyDirectory(t *testing.T) (atcrypto.PrivateKey, *identity.MockDirectory) {
 	t.Helper()
 	priv, err := atcrypto.GeneratePrivateKeyP256()
 	if err != nil {
@@ -38,8 +38,13 @@ func newTestServiceAuth(t *testing.T) (*ServiceAuth, atcrypto.PrivateKey) {
 			"atproto": {Type: "Multikey", PublicKeyMultibase: pub.Multibase()},
 		},
 	})
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return NewServiceAuth(logger, dir, testAudience), priv
+	return priv, dir
+}
+
+func newTestServiceAuth(t *testing.T) (*ServiceAuth, atcrypto.PrivateKey) {
+	t.Helper()
+	priv, dir := newTestKeyDirectory(t)
+	return NewServiceAuth(slog.New(slog.NewTextHandler(io.Discard, nil)), dir, testAudience), priv
 }
 
 func signed(t *testing.T, priv atcrypto.PrivateKey, lxm *syntax.NSID) string {
@@ -52,19 +57,7 @@ func signed(t *testing.T, priv atcrypto.PrivateKey, lxm *syntax.NSID) string {
 }
 
 func serve(sa *ServiceAuth, path, token string) (*httptest.ResponseRecorder, *syntax.DID) {
-	var seen *syntax.DID
-	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if did, ok := r.Context().Value(ActorDid).(syntax.DID); ok {
-			seen = &did
-		}
-		w.WriteHeader(http.StatusOK)
-	})
-	req := httptest.NewRequest(http.MethodPost, path, nil)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	rec := httptest.NewRecorder()
-	sa.VerifyServiceAuth(next).ServeHTTP(rec, req)
+	rec, seen, _ := serveCapturing(sa, path, token, "")
 	return rec, seen
 }
 
@@ -80,7 +73,9 @@ func serveCapturing(sa *ServiceAuth, path, token string, repo syntax.DID) (*http
 		w.WriteHeader(http.StatusOK)
 	})
 	req := httptest.NewRequest(http.MethodPost, path, nil)
-	req.Header.Set("Authorization", "Bearer "+token)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	rec := httptest.NewRecorder()
 	sa.VerifyServiceAuth(next).ServeHTTP(rec, req)
 	return rec, seen, attributed
@@ -98,37 +93,22 @@ func TestVerifyServiceAuth_MatchingLxmPasses(t *testing.T) {
 	}
 }
 
-func TestVerifyServiceAuth_MismatchedLxmRejected(t *testing.T) {
+func TestVerifyServiceAuth_BadTokensRejected(t *testing.T) {
 	sa, priv := newTestServiceAuth(t)
-	other := syntax.NSID("sh.tangled.knot.addMember")
-	rec, _ := serve(sa, "/xrpc/"+testLxm, signed(t, priv, &other))
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403 for lxm bound to a different method", rec.Code)
+	otherLxm := syntax.NSID("sh.tangled.knot.addMember")
+	goodLxm := syntax.NSID(testLxm)
+	cases := map[string]struct{ path, token, why string }{
+		"mismatched lxm": {"/xrpc/" + testLxm, signed(t, priv, &otherLxm), "lxm bound to a different method"},
+		"no lxm":         {"/xrpc/" + testLxm, signed(t, priv, nil), "a token carrying no lxm claim"},
+		"bad path":       {"/xrpc/notansid", signed(t, priv, &goodLxm), "a path tail that is not a valid NSID"},
+		"garbage token":  {"/xrpc/" + testLxm, "not.a.jwt", "an unverifiable token"},
 	}
-}
-
-func TestVerifyServiceAuth_NoLxmClaimRejected(t *testing.T) {
-	sa, priv := newTestServiceAuth(t)
-	rec, _ := serve(sa, "/xrpc/"+testLxm, signed(t, priv, nil))
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403 for a token carrying no lxm claim", rec.Code)
-	}
-}
-
-func TestVerifyServiceAuth_UnparseablePathRejected(t *testing.T) {
-	sa, priv := newTestServiceAuth(t)
-	lxm := syntax.NSID(testLxm)
-	rec, _ := serve(sa, "/xrpc/notansid", signed(t, priv, &lxm))
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403 when the path tail is not a valid NSID", rec.Code)
-	}
-}
-
-func TestVerifyServiceAuth_GarbageTokenRejected(t *testing.T) {
-	sa, _ := newTestServiceAuth(t)
-	rec, _ := serve(sa, "/xrpc/"+testLxm, "not.a.jwt")
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403 for an unverifiable token", rec.Code)
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			if rec, _ := serve(sa, c.path, c.token); rec.Code != http.StatusForbidden {
+				t.Fatalf("status = %d, want 403 for %s", rec.Code, c.why)
+			}
+		})
 	}
 }
 

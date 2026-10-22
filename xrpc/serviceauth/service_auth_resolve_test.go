@@ -33,22 +33,9 @@ func (d *countingDirectory) Purge(ctx context.Context, id syntax.AtIdentifier) e
 
 func newCountingServiceAuth(t *testing.T) (*ServiceAuth, atcrypto.PrivateKey, *countingDirectory) {
 	t.Helper()
-	priv, err := atcrypto.GeneratePrivateKeyP256()
-	if err != nil {
-		t.Fatalf("generate key: %v", err)
-	}
-	pub, err := priv.PublicKey()
-	if err != nil {
-		t.Fatalf("derive pubkey: %v", err)
-	}
-	mock := identity.NewMockDirectory()
-	mock.Insert(identity.Identity{
-		DID:  syntax.DID(testIssuer),
-		Keys: map[string]identity.VerificationMethod{"atproto": {Type: "Multikey", PublicKeyMultibase: pub.Multibase()}},
-	})
+	priv, mock := newTestKeyDirectory(t)
 	dir := &countingDirectory{Directory: mock}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	return NewServiceAuth(logger, dir, testAudience), priv, dir
+	return NewServiceAuth(slog.New(slog.NewTextHandler(io.Discard, nil)), dir, testAudience), priv, dir
 }
 
 func TestVerifyServiceAuth_DeadTokensDontResolveTheIssuer(t *testing.T) {

@@ -1,7 +1,6 @@
 package spindle
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -44,7 +43,7 @@ func TestNotifyEventBannedRepoIsAnsweredWithNoPipeline(t *testing.T) {
 func TestNotifyEventFailedPushFiresItsWebhookOnceAcrossRetries(t *testing.T) {
 	h := newHookEnv(t)
 	for range 3 {
-		if _, err := h.s.NotifyEvent(context.Background(), h.k, testRepoDid, pushEvent("refs/heads/main")); err == nil {
+		if _, err := h.notifyErr(pushEvent("refs/heads/main")); err == nil {
 			t.Fatal("setup: the push was handled although the knot has no git")
 		}
 	}
@@ -65,7 +64,7 @@ func TestNotifyEventMalformedShasCarryAStatusTheKnotDrops(t *testing.T) {
 }
 
 func TestARefusalFromAnyFetchCarriesAStatusTheKnotDrops(t *testing.T) {
-	// the pipeline's fetch comes back wrapped, refusedAsStatus has to see through it
+	// the pipeline fetch comes back wrapped, refusedAsStatus has to unwrap it
 	err := refusedAsStatus(fmt.Errorf("loading pipeline: %w", errRevRefused))
 
 	var coded interface{ HTTPStatus() int }

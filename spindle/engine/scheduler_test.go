@@ -35,13 +35,15 @@ type acquireResult struct {
 func TestResourceSchedulerZeroLimitsDoNotApply(t *testing.T) {
 	t.Parallel()
 
-	scheduler := NewResourceScheduler(ru{}, ru{}, 0)
+	for _, mode := range []AcquireMode{Wait, NoWait} {
+		scheduler := NewResourceScheduler(ru{}, ru{}, 0)
 
-	slot, err := scheduler.Acquire(context.Background(), ru{a: 1 << 20, b: 1 << 20}, Wait)
-	if err != nil {
-		t.Fatalf("Acquire() error = %v", err)
+		slot, err := scheduler.Acquire(context.Background(), ru{a: 1 << 20, b: 1 << 20}, mode)
+		if err != nil {
+			t.Fatalf("Acquire(mode %v) error = %v", mode, err)
+		}
+		slot.Release()
 	}
-	slot.Release()
 }
 
 func TestResourceSchedulerRejectsRequestsThatCanNeverFit(t *testing.T) {
@@ -49,14 +51,12 @@ func TestResourceSchedulerRejectsRequestsThatCanNeverFit(t *testing.T) {
 
 	scheduler := NewResourceScheduler(ru{a: 1024, b: 10_000}, ru{a: 512, b: 5_000}, 0)
 
-	_, err := scheduler.Acquire(context.Background(), ru{a: 768, b: 100}, Wait)
-	if !errors.Is(err, ErrNoWorkflowSlots) {
-		t.Fatalf("Acquire() error = %v, want ErrNoWorkflowSlots", err)
-	}
-
-	_, err = scheduler.Acquire(context.Background(), ru{a: 128, b: 12_000}, Wait)
-	if !errors.Is(err, ErrNoWorkflowSlots) {
-		t.Fatalf("Acquire() error = %v, want ErrNoWorkflowSlots", err)
+	for _, mode := range []AcquireMode{Wait, NoWait} {
+		for _, req := range []ru{{a: 768, b: 100}, {a: 128, b: 12_000}} {
+			if _, err := scheduler.Acquire(context.Background(), req, mode); !errors.Is(err, ErrNoWorkflowSlots) {
+				t.Fatalf("Acquire(%v, mode %v) error = %v, want ErrNoWorkflowSlots", req, mode, err)
+			}
+		}
 	}
 }
 
@@ -126,7 +126,7 @@ func TestResourceSchedulerAgingReservesCapacityForBlockedHead(t *testing.T) {
 	t.Parallel()
 
 	scheduler := NewResourceScheduler(ru{a: 1024}, ru{}, 10*time.Millisecond)
-	// waiting acquires call now from their own goroutines, hence the lock
+	// needs the lock because waiting acquires call now from their own goroutines
 	var clockMu sync.Mutex
 	fakeNow := time.Now()
 	scheduler.now = func() time.Time {
@@ -183,16 +183,6 @@ func TestResourceSchedulerTryRejectsWhenNoRoomNow(t *testing.T) {
 	second.Release()
 }
 
-func TestResourceSchedulerTryRejectsRequestsThatCanNeverFit(t *testing.T) {
-	t.Parallel()
-
-	scheduler := NewResourceScheduler(ru{a: 1024, b: 10_000}, ru{a: 512, b: 5_000}, 0)
-
-	if _, err := scheduler.Acquire(context.Background(), ru{a: 768, b: 100}, NoWait); !errors.Is(err, ErrNoWorkflowSlots) {
-		t.Fatalf("Acquire(NoWait) error = %v, want ErrNoWorkflowSlots", err)
-	}
-}
-
 func TestResourceSchedulerTryIgnoresQueuedWaiters(t *testing.T) {
 	t.Parallel()
 
@@ -210,18 +200,6 @@ func TestResourceSchedulerTryIgnoresQueuedWaiters(t *testing.T) {
 	slot, err := scheduler.Acquire(context.Background(), ru{a: 256}, NoWait)
 	if err != nil {
 		t.Fatalf("Acquire(NoWait) error = %v, want success past queued waiter", err)
-	}
-	slot.Release()
-}
-
-func TestResourceSchedulerZeroLimitsTryDoesNotReject(t *testing.T) {
-	t.Parallel()
-
-	scheduler := NewResourceScheduler(ru{}, ru{}, 0)
-
-	slot, err := scheduler.Acquire(context.Background(), ru{a: 1 << 20, b: 1 << 20}, NoWait)
-	if err != nil {
-		t.Fatalf("Acquire(NoWait) error = %v", err)
 	}
 	slot.Release()
 }

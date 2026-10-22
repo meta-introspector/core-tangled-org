@@ -8,24 +8,22 @@ import (
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
-	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/knotclient"
-	"tangled.org/core/tapc"
 )
 
-func TestADidWithNoKnotIsNotRetried(t *testing.T) {
+func noKnotEnv(t *testing.T) (*ensureEnv, syntax.DID) {
 	env := newEnsureEnv(t)
 	did := syntax.DID("did:plc:noknot")
 	dir := identity.NewMockDirectory()
 	dir.Insert(identity.Identity{DID: did})
 	env.s.knots = knotclient.New(dir, http.DefaultClient, true)
+	return env, did
+}
 
-	manifest := org_tangled.RepoManifest{
-		Spindle:     ptr(env.spindleDid()),
-		Declaration: &org_tangled.RepoManifest_Declaration{Owner: testOwner.String(), Name: "repo"},
-	}
-	evt := recordEvent(did, org_tangled.RepoManifestNSID, "self", tapc.RecordCreateAction, manifest)
-	if err := env.s.processEvent(context.Background(), evt); err == nil {
+func TestADidWithNoKnotIsNotRetried(t *testing.T) {
+	env, did := noKnotEnv(t)
+
+	if err := env.s.processEvent(context.Background(), markEvent(did, env.spindleDid(), testOwner)); err == nil {
 		t.Fatal("setup: the refresh of a did with no knot succeeded")
 	}
 	if attempts, err := env.s.db.RepoRetryAttempts(did); err != nil || attempts != 0 {
@@ -33,7 +31,7 @@ func TestADidWithNoKnotIsNotRetried(t *testing.T) {
 	}
 }
 
-// hardcoded to match repoRetryCap, keep them in step
+// fills 5000 rows, which repoRetryCap has to stay at or below
 func TestRepoRetryTableStopsTakingNewDidsWhenFull(t *testing.T) {
 	env := newEnsureEnv(t)
 	if _, err := env.s.db.Exec(`with recursive n(i) as (select 1 union all select i + 1 from n where i < 5000)

@@ -58,6 +58,13 @@ func (e *ensureEnv) collaboratorRows(t *testing.T) []db.RepoCollaborator {
 	return rows
 }
 
+func (e *ensureEnv) wantNoCollaboratorRows(t *testing.T) {
+	t.Helper()
+	if rows := e.collaboratorRows(t); len(rows) != 0 {
+		t.Fatalf("collaborator rows = %+v", rows)
+	}
+}
+
 func collaboratorCommit(repo syntax.DID, rkey syntax.DID, operation string) *models.Event {
 	return &models.Event{
 		Did:  repo.String(),
@@ -102,9 +109,7 @@ func TestCollaboratorCreateEventForAGrantTheKnotLacksGrantsNothing(t *testing.T)
 
 	env.wantNoPushFor(t, testBob)
 	env.wantPush(t, testOwner, true)
-	if rows := env.collaboratorRows(t); len(rows) != 0 {
-		t.Fatalf("collaborator rows = %+v", rows)
-	}
+	env.wantNoCollaboratorRows(t)
 }
 
 func TestCollaboratorDeleteEventForAGrantTheKnotKeepsRemovesNothing(t *testing.T) {
@@ -139,9 +144,7 @@ func TestCollaboratorEventsFromNonRepoDidsGrantNothing(t *testing.T) {
 			env.wantNoPushFor(t, testBob, testCarol, testRepoDid)
 		})
 	}
-	if rows := env.collaboratorRows(t); len(rows) != 0 {
-		t.Fatalf("collaborator rows = %+v", rows)
-	}
+	env.wantNoCollaboratorRows(t)
 	if got := env.knot.count(); got != before {
 		t.Errorf("events for repos spindle doesn't serve cost %d knot requests", got-before)
 	}
@@ -161,9 +164,7 @@ func TestCollaboratorGrantAndRemovalReachPushAccessThroughTheIngester(t *testing
 	env.revoke(testBob)
 	env.ingest(t, collaboratorCommit(testRepoDid, testBob, models.CommitOperationDelete))
 	env.wantNoPushFor(t, testBob)
-	if rows := env.collaboratorRows(t); len(rows) != 0 {
-		t.Fatalf("collaborator rows = %+v", rows)
-	}
+	env.wantNoCollaboratorRows(t)
 	env.wantPush(t, testOwner, true)
 }
 
@@ -184,9 +185,7 @@ func TestForgettingOrWipingARepoTakesPushAccessFromEveryone(t *testing.T) {
 			env.knot.erase(testRepoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey)
 		},
 		"owner banned": func(t *testing.T, env *ensureEnv) {
-			if err := env.s.db.PutBan(db.BanEntry{SubjectDid: testOwner}); err != nil {
-				t.Fatal(err)
-			}
+			env.banOwner(t)
 		},
 	}
 	for name, leave := range tests {
@@ -230,9 +229,7 @@ func (e *ensureEnv) requireNewRepoStartsClean(t *testing.T) {
 
 	e.wantPush(t, testNewOwner, true)
 	e.wantNoPushFor(t, testOwner, testBob, testCarol)
-	if rows := e.collaboratorRows(t); len(rows) != 0 {
-		t.Fatalf("collaborator rows = %+v", rows)
-	}
+	e.wantNoCollaboratorRows(t)
 }
 
 func TestEnsureRepoKeepsCollaboratorsWhenTheListIsPastThePageCap(t *testing.T) {

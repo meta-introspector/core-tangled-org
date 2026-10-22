@@ -26,6 +26,74 @@ func didSharingStripe(with syntax.DID) syntax.DID {
 	}
 }
 
+func goErr(fn func() error) <-chan error {
+	done := make(chan error, 1)
+	go func() { done <- fn() }()
+	return done
+}
+
+func waitErr(t *testing.T, done <-chan error, within time.Duration, timedOut string) error {
+	t.Helper()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(within):
+		t.Fatal(timedOut)
+		return nil
+	}
+}
+
+func ensureAsync(env *ensureEnv) <-chan error {
+	return goErr(func() error {
+		_, err := env.s.ensureRepo(context.Background(), env.k, testRepoDid)
+		return err
+	})
+}
+
+func pullEventRows(t *testing.T, s *Spindle, repo syntax.DID) int {
+	t.Helper()
+	var n int
+	if err := s.db.QueryRow("select count(*) from pull_events where repo_did = ?", repo.String()).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func hungPatchHandler(t *testing.T) (e *pullEnv, done <-chan error, release func()) {
+	t.Helper()
+	e = newPullEnv(t)
+	e.putTicket(testRepoDid, pullRkey, "open", testBob, true)
+	e.putPatch(testRepoDid, patchOne, pullRkey, patchSha1, testBob)
+	if repo, err := e.n.s.servedRepo(testRepoDid); err != nil || repo == nil {
+		t.Fatalf("setup: the repo isn't served: %v", err)
+	}
+	rec := &tapc.RecordEventData{
+		Did:        testRepoDid,
+		Collection: syntax.NSID(org_tangled.ReviewPatchNSID),
+		Rkey:       syntax.RecordKey(patchOne),
+		Action:     tapc.RecordCreateAction,
+		Live:       true,
+	}
+	retry := db.RecordRetry{RepoDid: testRepoDid, Collection: org_tangled.ReviewPatchNSID, Rkey: patchOne}
+	entered, gate := make(chan struct{}), make(chan struct{})
+	done = goErr(func() error {
+		return e.n.s.applyPullRecord(context.Background(), rec, retry, func(ctx context.Context, repo *db.Repo, rec *tapc.RecordEventData) error {
+			close(entered)
+			<-gate
+			return e.n.s.applyPatch(ctx, repo, rec)
+		})
+	})
+	var once sync.Once
+	release = func() { once.Do(func() { close(gate) }) }
+	t.Cleanup(release)
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the handler never started")
+	}
+	return e, done, release
+}
+
 func TestRepoLockExcludesTheSameDid(t *testing.T) {
 	s := &Spindle{}
 	a := syntax.DID("did:plc:locka")
@@ -70,18 +138,12 @@ func TestHungFetchDoesNotDelayAnUnrelatedRepo(t *testing.T) {
 	push := faultPush("refs/heads/main", zeroSha, strings.Repeat("b", 40))
 	push.EventPush.PushOptions = []string{"skip-ci"}
 
-	done := make(chan error, 1)
-	go func() {
+	done := goErr(func() error {
 		_, err := e.n.s.NotifyEvent(context.Background(), e.w.knotRef(), other, push)
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("notify for the unrelated repo: %v", err)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("a notify for an unrelated repo took more than 3s while another repo's fetch hung")
+		return err
+	})
+	if err := waitErr(t, done, 3*time.Second, "a notify for an unrelated repo took more than 3s while another repo's fetch hung"); err != nil {
+		t.Fatalf("notify for the unrelated repo: %v", err)
 	}
 	release(false)
 	awaitAnswer(t, answers)
@@ -91,24 +153,17 @@ func TestHungFetchDoesNotDelayARefreshOfTheSameRepo(t *testing.T) {
 	e, release, answers := hungPush(t)
 	defer release(false)
 
-	done := make(chan error, 1)
-	go func() {
+	done := goErr(func() error {
 		_, err := e.n.s.ensureRepo(context.Background(), e.w.knotRef(), testRepoDid)
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		if err != nil {
-			t.Fatalf("refresh of the repo: %v", err)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("a refresh of a repo took more than 3s while its own push's fetch hung")
+		return err
+	})
+	if err := waitErr(t, done, 3*time.Second, "a refresh of a repo took more than 3s while its own push's fetch hung"); err != nil {
+		t.Fatalf("refresh of the repo: %v", err)
 	}
 	release(false)
 	awaitAnswer(t, answers)
 }
 
-// the insert waits for the repo lock, or a wipe could land halfway through
 func TestPipelineInsertWaitsForTheRepoLock(t *testing.T) {
 	e, release, answers := hungPush(t)
 	defer release(false)
@@ -167,46 +222,13 @@ func TestConcurrentEnrolmentMakesOneRow(t *testing.T) {
 }
 
 func TestPullHandlerHeldMidIoLeavesNoRowsAfterAWipe(t *testing.T) {
-	e := newPullEnv(t)
-	e.putTicket(testRepoDid, pullRkey, "open", testBob, true)
-	e.putPatch(testRepoDid, patchOne, pullRkey, patchSha1, testBob)
-	repo, err := e.n.s.servedRepo(testRepoDid)
-	if err != nil || repo == nil {
-		t.Fatalf("setup: the repo isn't served: %v", err)
-	}
-	rec := &tapc.RecordEventData{
-		Did:        testRepoDid,
-		Collection: syntax.NSID(org_tangled.ReviewPatchNSID),
-		Rkey:       syntax.RecordKey(patchOne),
-		Action:     tapc.RecordCreateAction,
-		Live:       true,
-	}
-	retry := db.RecordRetry{RepoDid: testRepoDid, Collection: org_tangled.ReviewPatchNSID, Rkey: patchOne}
-
-	entered, gate := make(chan struct{}), make(chan struct{})
-	done := make(chan error, 1)
-	go func() {
-		done <- e.n.s.applyPullRecord(context.Background(), rec, retry, func(ctx context.Context, repo *db.Repo, rec *tapc.RecordEventData) error {
-			close(entered)
-			<-gate
-			return e.n.s.applyPatch(ctx, repo, rec)
-		})
-	}()
-	select {
-	case <-entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the handler never started")
-	}
+	e, done, release := hungPatchHandler(t)
 
 	if err := e.n.s.WipeRepo(context.Background(), testRepoDid, "test"); err != nil {
 		t.Fatalf("wipe: %v", err)
 	}
-	close(gate)
-	select {
-	case <-done:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the handler never finished")
-	}
+	release()
+	waitErr(t, done, 10*time.Second, "the handler never finished")
 
 	for _, table := range []string{"pull_tickets", "pull_patches", "pull_events"} {
 		var n int
@@ -221,7 +243,7 @@ func TestPullHandlerHeldMidIoLeavesNoRowsAfterAWipe(t *testing.T) {
 
 type gatedTransport struct {
 	match func(*http.Request) bool
-	// the knot answers before the gate, so the caller keeps the answer from before it
+	// answers before the gate, and the caller gets the old reply
 	afterwards bool
 	first      atomic.Bool
 	entered    chan struct{}
@@ -267,11 +289,7 @@ func TestStaleRefreshDoesNotOverwriteANewerOne(t *testing.T) {
 	}
 	env.s.knots = knotclient.New(env.s.res.Directory(), &http.Client{Transport: gate}, true)
 
-	first := make(chan error, 1)
-	go func() {
-		_, err := env.s.ensureRepo(context.Background(), env.k, testRepoDid)
-		first <- err
-	}()
+	first := ensureAsync(env)
 	select {
 	case <-gate.entered:
 	case <-time.After(5 * time.Second):
@@ -279,39 +297,22 @@ func TestStaleRefreshDoesNotOverwriteANewerOne(t *testing.T) {
 	}
 
 	env.manifest("repo", "did:web:other.example.com")
-	second := make(chan error, 1)
-	go func() {
-		_, err := env.s.ensureRepo(context.Background(), env.k, testRepoDid)
-		second <- err
-	}()
-	var secondErr error
-	var secondDone bool
-	select {
-	case secondErr = <-second:
-		secondDone = true
-	case <-time.After(2 * time.Second):
-	}
+	second := ensureAsync(env)
+	// the second can finish alone or wait on the first, either is fine
+	time.Sleep(2 * time.Second)
 
 	close(gate.gate)
-	if err := <-first; err != nil {
+	if err := waitErr(t, first, 5*time.Second, "the first refresh never finished"); err != nil {
 		t.Fatalf("first refresh: %v", err)
 	}
-	if !secondDone {
-		select {
-		case secondErr = <-second:
-		case <-time.After(5 * time.Second):
-			t.Fatal("the second refresh never finished")
-		}
-	}
-	if secondErr != nil {
-		t.Fatalf("second refresh: %v", secondErr)
+	if err := waitErr(t, second, 5*time.Second, "the second refresh never finished"); err != nil {
+		t.Fatalf("second refresh: %v", err)
 	}
 	if rows := env.rows(t); len(rows) != 0 {
 		t.Fatalf("repo rows = %+v, want none: the refresh that read the old manifest was applied after the newer one", rows)
 	}
 }
 
-// applying it, while a newer refresh reads the manifest naming this one
 func TestStaleForgetDoesNotUndoANewerRegister(t *testing.T) {
 	env := newEnsureEnv(t)
 	env.serve("repo")
@@ -330,11 +331,7 @@ func TestStaleForgetDoesNotUndoANewerRegister(t *testing.T) {
 	env.manifest("repo", "did:web:other.example.com")
 	env.s.knots = knotclient.New(env.s.res.Directory(), &http.Client{Transport: gate}, true)
 
-	first := make(chan error, 1)
-	go func() {
-		_, err := env.s.ensureRepo(context.Background(), env.k, testRepoDid)
-		first <- err
-	}()
+	first := ensureAsync(env)
 	select {
 	case <-gate.entered:
 	case <-time.After(5 * time.Second):
@@ -346,7 +343,7 @@ func TestStaleForgetDoesNotUndoANewerRegister(t *testing.T) {
 		t.Fatalf("second refresh: %v", err)
 	}
 	close(gate.gate)
-	if err := <-first; err != nil {
+	if err := waitErr(t, first, 5*time.Second, "the first refresh never finished"); err != nil {
 		t.Fatalf("first refresh: %v", err)
 	}
 	if rows := env.rows(t); len(rows) != 1 {
@@ -354,7 +351,7 @@ func TestStaleForgetDoesNotUndoANewerRegister(t *testing.T) {
 	}
 }
 
-// turns are sequenced per did, the stripe is only for the mutex
+// turns are ordered per did, sharing a stripe only shares the mutex
 func TestTurnsOfDidsSharingAStripeBothApply(t *testing.T) {
 	env := newEnsureEnv(t)
 	a := syntax.DID("did:plc:stripea")
@@ -387,60 +384,21 @@ func TestOlderTurnOfTheSameDidIsSkipped(t *testing.T) {
 }
 
 func TestHungPullHandlerDoesNotDelayAPushOrAPullEventOfAStripeNeighbour(t *testing.T) {
-	e := newPullEnv(t)
-	e.putTicket(testRepoDid, pullRkey, "open", testBob, true)
-	e.putPatch(testRepoDid, patchOne, pullRkey, patchSha1, testBob)
-	repo, err := e.n.s.servedRepo(testRepoDid)
-	if err != nil || repo == nil {
-		t.Fatalf("setup: the repo isn't served: %v", err)
-	}
+	e, _, _ := hungPatchHandler(t)
 	neighbour := didSharingStripe(testRepoDid)
 	row := db.Repo{Knot: e.knotRef().Host, Owner: testOwner, Rkey: "neighbour", RepoDid: neighbour, Name: "neighbour"}
 	if err := e.n.s.db.AddRepo(row); err != nil {
 		t.Fatal(err)
 	}
 
-	rec := &tapc.RecordEventData{
-		Did:        testRepoDid,
-		Collection: syntax.NSID(org_tangled.ReviewPatchNSID),
-		Rkey:       syntax.RecordKey(patchOne),
-		Action:     tapc.RecordCreateAction,
-		Live:       true,
-	}
-	retry := db.RecordRetry{RepoDid: testRepoDid, Collection: org_tangled.ReviewPatchNSID, Rkey: patchOne}
-	entered, gate := make(chan struct{}), make(chan struct{})
-	done := make(chan error, 1)
-	go func() {
-		done <- e.n.s.applyPullRecord(context.Background(), rec, retry, func(ctx context.Context, repo *db.Repo, rec *tapc.RecordEventData) error {
-			close(entered)
-			<-gate
-			return e.n.s.applyPatch(ctx, repo, rec)
-		})
-	}()
-	defer func() {
-		close(gate)
-		<-done
-	}()
-	select {
-	case <-entered:
-	case <-time.After(5 * time.Second):
-		t.Fatal("the handler never started")
-	}
-
 	push := faultPush("refs/heads/main", zeroSha, strings.Repeat("b", 40))
 	push.EventPush.PushOptions = []string{"skip-ci"}
-	pushed := make(chan error, 1)
-	go func() {
+	pushed := goErr(func() error {
 		_, err := e.n.s.NotifyEvent(context.Background(), e.knotRef(), neighbour, push)
-		pushed <- err
-	}()
-	select {
-	case err := <-pushed:
-		if err != nil {
-			t.Fatalf("push for the neighbour: %v", err)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("a push for a repo on the same stripe took more than 3s while a pull handler hung on the knot")
+		return err
+	})
+	if err := waitErr(t, pushed, 3*time.Second, "a push for a repo on the same stripe took more than 3s while a pull handler hung on the knot"); err != nil {
+		t.Fatalf("push for the neighbour: %v", err)
 	}
 
 	patch := db.PullPatch{Rkey: "p1", Ticket: "t1", Head: patchSha1, CreatedAt: "2026-02-01T00:00:00Z"}
@@ -450,11 +408,7 @@ func TestHungPullHandlerDoesNotDelayAPushOrAPullEventOfAStripeNeighbour(t *testi
 	}
 	e.n.s.retries.jobs.kick(neighbour)
 	eventually(t, 5*time.Second, "the neighbour's pull event to run while a pull handler hung", func() bool {
-		var n int
-		if err := e.n.s.db.QueryRow("select count(*) from pull_events where repo_did = ?", neighbour.String()).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		return n == 0
+		return pullEventRows(t, e.n.s, neighbour) == 0
 	})
 }
 
@@ -478,17 +432,11 @@ func TestKicksDuringAPullEventDoNotRunItTwice(t *testing.T) {
 	time.Sleep(500 * time.Millisecond)
 	release(false)
 
-	eventually(t, 10*time.Second, "the pull event to finish", func() bool {
-		var n int
-		if err := e.n.s.db.QueryRow("select count(*) from pull_events where repo_did = ?", testRepoDid.String()).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		return n == 0
-	})
+	eventually(t, 10*time.Second, "the pull event to finish", func() bool { return pullEventRows(t, e.n.s, testRepoDid) == 0 })
 	sink.expect(t, 1)
 }
 
-// a restart can leave the db with a turn ahead of the clock, if the clock stepped back
+// the stored turn sits an hour ahead, like after a clock stepped back
 func TestATurnAfterARestartIsNotBehindTheStoredOnes(t *testing.T) {
 	s := newWipeTestSpindle(t)
 	a := syntax.DID("did:plc:turns")

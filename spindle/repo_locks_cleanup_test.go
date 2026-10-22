@@ -16,16 +16,11 @@ func TestRepoLockIsFreeAfterTheWorkUnderItPanicked(t *testing.T) {
 		panic("boom")
 	}()
 
-	done := make(chan struct{})
-	go func() {
+	done := goErr(func() error {
 		locks.lock(d).Unlock()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("the lock stayed held after the work under it panicked")
-	}
+		return nil
+	})
+	waitErr(t, done, time.Second, "the lock stayed held after the work under it panicked")
 }
 
 func TestRepoLockCostsNoAllocation(t *testing.T) {

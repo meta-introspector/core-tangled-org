@@ -10,13 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bluesky-social/indigo/atproto/atcrypto"
 	"github.com/bluesky-social/indigo/atproto/auth"
-	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/idresolver"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/xrpc/serviceauth"
 )
@@ -34,23 +31,13 @@ func (b *countingBody) Read(p []byte) (int, error) {
 
 func TestJSONEndpointsStopReadingAnOversizedBody(t *testing.T) {
 	actor := syntax.DID("did:plc:bigbody")
-	priv, err := atcrypto.GeneratePrivateKeyP256()
-	if err != nil {
-		t.Fatal(err)
-	}
-	pub, err := priv.PublicKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	ident := &identity.Identity{DID: actor, Keys: map[string]identity.VerificationMethod{
-		"atproto": {Type: "Multikey", PublicKeyMultibase: pub.Multibase()},
-	}}
+	priv, dir := newKeyDirectory(t, actor)
 	d, _ := newTestXrpcDB(t)
 	x := &Xrpc{
 		Logger:      slog.Default(),
 		Db:          d,
 		Config:      &config.Config{},
-		ServiceAuth: serviceauth.NewServiceAuth(slog.Default(), idresolver.MockDirectory{Ident: ident}, "did:web:spindle.test"),
+		ServiceAuth: serviceauth.NewServiceAuth(slog.Default(), dir, bannedTestAudience),
 	}
 
 	const size = 3 << 20
@@ -59,7 +46,7 @@ func TestJSONEndpointsStopReadingAnOversizedBody(t *testing.T) {
 		{org_tangled.SecretRemoveSecretNSID, `{"repo":"did:plc:x","key":"`},
 	} {
 		lxm := syntax.NSID(c.nsid)
-		token, err := auth.SignServiceAuth(actor, "did:web:spindle.test", time.Minute, &lxm, priv)
+		token, err := auth.SignServiceAuth(actor, bannedTestAudience, time.Minute, &lxm, priv)
 		if err != nil {
 			t.Fatal(err)
 		}

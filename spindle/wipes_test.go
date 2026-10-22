@@ -27,6 +27,16 @@ func (f *flakyVault) RemoveAllSecrets(ctx context.Context, repo secrets.RepoIden
 	return f.Manager.RemoveAllSecrets(ctx, repo)
 }
 
+func wantWipeFinished(t *testing.T, s *Spindle, repo syntax.DID) {
+	t.Helper()
+	if _, err := s.db.GetWipe(repo); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("the wipe didn't finish: %v", err)
+	}
+	if got := secretCount(t, s, repo); got != 0 {
+		t.Fatalf("secrets = %d after the wipe, want none", got)
+	}
+}
+
 func TestAFailedWipeStepIsRetriedUntilItIsDone(t *testing.T) {
 	s := newWipeTestSpindle(t)
 	ctx := context.Background()
@@ -55,12 +65,7 @@ func TestAFailedWipeStepIsRetriedUntilItIsDone(t *testing.T) {
 
 	s.retries.now = func() time.Time { return time.Now().Add(2 * time.Hour) }
 	s.runDueWipe(ctx, repoDid)
-	if _, err := s.db.GetWipe(repoDid); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("the wipe is still there after its retry: %v", err)
-	}
-	if got := secretCount(t, s, repoDid); got != 0 {
-		t.Fatalf("secrets = %d after the retry, want none", got)
-	}
+	wantWipeFinished(t, s, repoDid)
 }
 
 func TestAWipeThatWasClaimedFinishesAfterARestart(t *testing.T) {
@@ -68,7 +73,6 @@ func TestAWipeThatWasClaimedFinishesAfterARestart(t *testing.T) {
 	repoDid, owner := syntax.DID("did:plc:repo1"), syntax.DID("did:plc:owner1")
 	seedWipeRepo(t, s, repoDid, owner)
 
-	// claim it and never run the cleanup, like a crash
 	if _, err := s.claimWipeIfRows(context.Background(), repoDid, "test"); err != nil {
 		t.Fatal(err)
 	}
@@ -81,13 +85,7 @@ func TestAWipeThatWasClaimedFinishesAfterARestart(t *testing.T) {
 		t.Fatalf("the restart queued %q, %v, want the repo with the unfinished wipe", did, ok)
 	}
 	s.runRepoJob(context.Background(), did)
-
-	if _, err := s.db.GetWipe(repoDid); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("the wipe didn't finish: %v", err)
-	}
-	if got := secretCount(t, s, repoDid); got != 0 {
-		t.Fatalf("secrets = %d after the wipe, want none", got)
-	}
+	wantWipeFinished(t, s, repoDid)
 }
 
 func TestARepoWithAWipeRowCantBeRegisteredAgainToResurrectItsData(t *testing.T) {
@@ -100,7 +98,7 @@ func TestARepoWithAWipeRowCantBeRegisteredAgainToResurrectItsData(t *testing.T) 
 	if err != nil || cleanup == nil {
 		t.Fatalf("claim left no cleanup to run, err %v", err)
 	}
-	// the knot still names this spindle, but the pending wipe holds the repo back
+	// the knot still names this spindle, but the unfinished wipe keeps the repo out
 	repo, err := env.s.ensureRepo(context.Background(), env.k, testRepoDid)
 	if err != nil || repo != nil {
 		t.Fatalf("a refresh with a wipe unfinished = %+v, %v, want the repo left unserved", repo, err)
@@ -144,10 +142,5 @@ func TestABanTakesTheReposOfItsSubjectThroughTheWipeTable(t *testing.T) {
 	}
 
 	s.runRepoJob(context.Background(), repoDid)
-	if _, err := s.db.GetWipe(repoDid); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("the banned repo's wipe didn't finish: %v", err)
-	}
-	if got := secretCount(t, s, repoDid); got != 0 {
-		t.Fatalf("secrets = %d after the banned repo's wipe, want none", got)
-	}
+	wantWipeFinished(t, s, repoDid)
 }

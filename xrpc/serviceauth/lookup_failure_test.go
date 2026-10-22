@@ -23,13 +23,13 @@ func (d failingDir) LookupDID(context.Context, syntax.DID) (*identity.Identity, 
 }
 
 func TestVerifyServiceAuth_FailedLookupIsRetryable(t *testing.T) {
-	_, priv := newTestServiceAuth(t)
+	priv, _ := newTestKeyDirectory(t)
 	dir := failingDir{Directory: identity.NewMockDirectory(), err: errors.New("plc is down")}
 	sa := NewServiceAuth(slog.New(slog.NewTextHandler(io.Discard, nil)), dir, testAudience)
 	lxm := syntax.NSID(testLxm)
 
 	rec, seen := serve(sa, "/xrpc/"+testLxm, signed(t, priv, &lxm))
-	// a 4xx makes the knot drop the event, so this has to be a 503
+	// has to be a 503, the knot drops the event on a 4xx
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("status = %d, want 503 when the issuer can't be resolved; body=%s", rec.Code, rec.Body.String())
 	}

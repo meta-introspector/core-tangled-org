@@ -1,7 +1,6 @@
 package spindle
 
 import (
-	"context"
 	"testing"
 
 	"tangled.org/core/api/org_tangled"
@@ -22,9 +21,7 @@ func TestManifestFromAnUnadmittedOwnerCostsNoReads(t *testing.T) {
 
 			manifest.Spindle = ptr(env.spindleDid())
 			evt := recordEvent(testRepoDid, org_tangled.RepoManifestNSID, "self", tapc.RecordCreateAction, manifest)
-			if err := env.s.processEvent(context.Background(), evt); err != nil {
-				t.Fatal(err)
-			}
+			processOK(t, env, evt)
 			if got := env.knot.count(); got != 0 {
 				t.Fatalf("a manifest %s cost %d knot and pds requests", name, got)
 			}
@@ -44,14 +41,7 @@ func TestManifestFromAnAdmittedOwnerIsServed(t *testing.T) {
 	env.s.cfg.Server.Admins = []string{testOwner.String()}
 	env.serve("repo")
 
-	manifest := org_tangled.RepoManifest{
-		Spindle:     ptr(env.spindleDid()),
-		Declaration: &org_tangled.RepoManifest_Declaration{Owner: testOwner.String(), Name: "repo"},
-	}
-	evt := recordEvent(testRepoDid, org_tangled.RepoManifestNSID, "self", tapc.RecordCreateAction, manifest)
-	if err := env.s.processEvent(context.Background(), evt); err != nil {
-		t.Fatal(err)
-	}
+	processOK(t, env, markEvent(testRepoDid, env.spindleDid(), testOwner))
 	if rows := env.rows(t); len(rows) != 1 {
 		t.Fatalf("an admin's manifest wasn't served, rows = %+v", rows)
 	}

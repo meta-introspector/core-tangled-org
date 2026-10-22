@@ -49,11 +49,7 @@ func TestAWipeFromARefreshHoldsNoLockWhileItsCleanupRuns(t *testing.T) {
 	defer vault.open()
 
 	env.knot.erase(testRepoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey)
-	done := make(chan error, 1)
-	go func() {
-		_, err := env.s.ensureRepo(context.Background(), env.k, testRepoDid)
-		done <- err
-	}()
+	done := ensureAsync(env)
 	vault.waitEntered(t)
 
 	locked := make(chan struct{})
@@ -84,8 +80,7 @@ func TestAWipeStopsTheReposWritersBeforeItsCleanup(t *testing.T) {
 	env.s.vault = vault
 	defer vault.open()
 
-	done := make(chan error, 1)
-	go func() { done <- env.s.WipeRepo(context.Background(), testRepoDid, "test") }()
+	done := goErr(func() error { return env.s.WipeRepo(context.Background(), testRepoDid, "test") })
 	vault.waitEntered(t)
 
 	wrote := false
@@ -116,8 +111,7 @@ func TestARefreshWhileAWipeCleansUpDoesNotRegisterTheRepoAgain(t *testing.T) {
 	env.s.vault = vault
 	defer vault.open()
 
-	done := make(chan error, 1)
-	go func() { done <- env.s.WipeRepo(context.Background(), testRepoDid, "test") }()
+	done := goErr(func() error { return env.s.WipeRepo(context.Background(), testRepoDid, "test") })
 	vault.waitEntered(t)
 
 	repo, err := env.s.ensureRepo(context.Background(), env.k, testRepoDid)

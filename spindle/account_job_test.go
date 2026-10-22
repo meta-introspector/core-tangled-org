@@ -37,16 +37,11 @@ func TestAnAccountJobStopsWaitingOnAHungWipeAndMovesTheCursorOn(t *testing.T) {
 	accountWipeBudget = 100 * time.Millisecond
 
 	var log ticketLog
-	finished := make(chan struct{})
-	go func() {
+	finished := goErr(func() error {
 		s.ingestAccountJob(context.Background(), takedownEvent(owner), namedTicket{"account", &log})
-		close(finished)
-	}()
-	select {
-	case <-finished:
-	case <-time.After(5 * time.Second):
-		t.Fatal("an account job waited on a hung wipe far past its budget")
-	}
+		return nil
+	})
+	waitErr(t, finished, 5*time.Second, "an account job waited on a hung wipe far past its budget")
 
 	if done, dropped := log.snapshot(); len(done) != 1 || len(dropped) != 0 {
 		t.Fatalf("done = %v, dropped = %v, want the ticket finished so the cursor moves on", done, dropped)
@@ -63,10 +58,9 @@ func TestAnAccountEventWaitsForASlotOnTheReader(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var log ticketLog
 
-	returned := make(chan error, 1)
-	go func() {
-		returned <- env.s.startAccountJob(ctx, takedownEvent("did:plc:nobody"), namedTicket{"account", &log}, slots)
-	}()
+	returned := goErr(func() error {
+		return env.s.startAccountJob(ctx, takedownEvent("did:plc:nobody"), namedTicket{"account", &log}, slots)
+	})
 	select {
 	case err := <-returned:
 		t.Fatalf("an account event took a slot that wasn't free, returned %v", err)

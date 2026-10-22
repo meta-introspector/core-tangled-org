@@ -11,26 +11,35 @@ import (
 	"tangled.org/core/spindle/config"
 )
 
-func TestLogSubscriberCannotSendABigMessage(t *testing.T) {
-	x, id, _ := newOrgPipelineXrpc(t)
+func serveLogStream(t *testing.T, x *Xrpc) (wsURL string, released chan struct{}) {
+	t.Helper()
 	x.Config = &config.Config{}
 	x.Config.Server.LogDir = t.TempDir()
-
-	released := make(chan struct{})
+	released = make(chan struct{}, 8)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		x.handleOrgTangledCiSubscribePipelineLogs(w, r)
-		close(released)
+		released <- struct{}{}
 	}))
 	t.Cleanup(srv.Close)
+	return "ws" + strings.TrimPrefix(srv.URL, "http"), released
+}
 
-	url := "ws" + strings.TrimPrefix(srv.URL, "http") + "/?pipeline=" + id.String() + "&workflows=ci.yml"
+func dialLogs(t *testing.T, url string) *websocket.Conn {
+	t.Helper()
 	conn, _, err := websocket.DefaultDialer.Dial(url, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { conn.UnderlyingConn().Close() })
+	return conn
+}
 
-	// the server can close mid-write, so the error doesn't matter
+func TestLogSubscriberCannotSendABigMessage(t *testing.T) {
+	x, id, _ := newOrgPipelineXrpc(t)
+	url, released := serveLogStream(t, x)
+	conn := dialLogs(t, url+"/?pipeline="+id.String()+"&workflows=ci.yml")
+
+	// the server may close mid write, and the error doesn't matter
 	_ = conn.WriteMessage(websocket.BinaryMessage, make([]byte, 1<<20))
 	select {
 	case <-released:

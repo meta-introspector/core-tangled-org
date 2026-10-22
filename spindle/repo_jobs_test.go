@@ -2,17 +2,14 @@ package spindle
 
 import (
 	"context"
-	"net/http"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/db"
-	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/tapc"
 )
 
@@ -49,25 +46,27 @@ func (l *jobLog) count(did syntax.DID) int {
 	return l.runs[did]
 }
 
-func TestRepoJobsRunOneJobPerRepoAndOneRerunForKicksDuringIt(t *testing.T) {
+func runWorkers(t *testing.T, jobs *repoJobs, n int, run func(context.Context, syntax.DID)) {
 	ctx, cancel := context.WithCancel(context.Background())
+	var workers sync.WaitGroup
+	for range n {
+		workers.Go(func() { jobs.work(ctx, run) })
+	}
+	t.Cleanup(func() { cancel(); workers.Wait() })
+}
+
+func TestRepoJobsRunOneJobPerRepoAndOneRerunForKicksDuringIt(t *testing.T) {
 	var jobs repoJobs
 	var log jobLog
 	gate := make(chan struct{})
 	stuck, other := syntax.DID("did:plc:stuck"), syntax.DID("did:plc:other")
 
-	var workers sync.WaitGroup
-	for range 4 {
-		workers.Go(func() {
-			jobs.work(ctx, func(_ context.Context, did syntax.DID) {
-				defer log.ended(did)
-				if log.started(did) == 1 && did == stuck {
-					<-gate
-				}
-			})
-		})
-	}
-	t.Cleanup(func() { cancel(); workers.Wait() })
+	runWorkers(t, &jobs, 4, func(_ context.Context, did syntax.DID) {
+		defer log.ended(did)
+		if log.started(did) == 1 && did == stuck {
+			<-gate
+		}
+	})
 
 	jobs.kick(stuck)
 	eventually(t, 2*time.Second, "the stuck repo's job to start", func() bool { return log.count(stuck) == 1 })
@@ -124,9 +123,7 @@ func TestAnEventUnderMarkOnlyCostsNoReadsAndLeavesAMarkForTheJob(t *testing.T) {
 	if rows := env.rows(t); len(rows) != 1 || !env.collaborator(t, testBob) {
 		t.Fatalf("the job didn't serve the repo, rows = %+v", rows)
 	}
-	if _, marked, err := env.s.db.RepoRetryRow(testRepoDid); err != nil || marked {
-		t.Fatalf("a finished job left its mark, exists %v, %v", marked, err)
-	}
+	requireMarked(t, env.s.db, testRepoDid, false, "a finished job left its mark")
 
 	before := env.knot.count()
 	env.knot.erase(testRepoDid, org_tangled.GraphCollaboratorNSID, testBob.String())
@@ -137,9 +134,7 @@ func TestAnEventUnderMarkOnlyCostsNoReadsAndLeavesAMarkForTheJob(t *testing.T) {
 	if got := env.knot.count(); got != before {
 		t.Fatalf("a collaborator event cost %d knot requests under mark-only", got-before)
 	}
-	if _, marked, err := env.s.db.RepoRetryRow(testRepoDid); err != nil || !marked {
-		t.Fatalf("the collaborator event left no mark, exists %v, %v", marked, err)
-	}
+	requireMarked(t, env.s.db, testRepoDid, true, "the collaborator event left no mark")
 }
 
 func TestAFailedJobKeepsItsMarkAndBacksOff(t *testing.T) {
@@ -171,24 +166,16 @@ func pendingRetriesAt(t *testing.T, env *ensureEnv, at time.Time) []syntax.DID {
 }
 
 func TestAJobForADidWithNoKnotDropsItsMark(t *testing.T) {
-	env := newEnsureEnv(t)
-	did := syntax.DID("did:plc:noknot")
-	dir := identity.NewMockDirectory()
-	dir.Insert(identity.Identity{DID: did})
-	env.s.knots = knotclient.New(dir, http.DefaultClient, true)
+	env, did := noKnotEnv(t)
 
 	ctx := withMarkOnly(context.Background())
 	if err := env.s.processEvent(ctx, markEvent(did, env.spindleDid(), testOwner)); err != nil {
 		t.Fatal(err)
 	}
-	if _, marked, err := env.s.db.RepoRetryRow(did); err != nil || !marked {
-		t.Fatalf("setup: no mark, exists %v, %v", marked, err)
-	}
+	requireMarked(t, env.s.db, did, true, "setup: no mark")
 
 	env.s.runRepoJob(context.Background(), did)
-	if _, marked, err := env.s.db.RepoRetryRow(did); err != nil || marked {
-		t.Fatalf("a did with no knot kept its mark, exists %v, %v", marked, err)
-	}
+	requireMarked(t, env.s.db, did, false, "a did with no knot kept its mark")
 }
 
 func TestRetriesAfterOneOutageDontAllFallDueInTheSameSecond(t *testing.T) {
@@ -221,27 +208,21 @@ func TestRetriesAfterOneOutageDontAllFallDueInTheSameSecond(t *testing.T) {
 }
 
 func TestAPanickingRepoJobLeavesItsWorkerRunning(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
 	var jobs repoJobs
 	var log jobLog
 	poison, fine := syntax.DID("did:plc:poison"), syntax.DID("did:plc:fine")
 
-	var workers sync.WaitGroup
-	workers.Go(func() {
-		jobs.work(ctx, func(_ context.Context, did syntax.DID) {
-			log.started(did)
-			if did == poison {
-				panic("boom")
-			}
-		})
+	runWorkers(t, &jobs, 1, func(_ context.Context, did syntax.DID) {
+		log.started(did)
+		if did == poison {
+			panic("boom")
+		}
 	})
-	t.Cleanup(func() { cancel(); workers.Wait() })
 
 	jobs.kick(poison)
 	jobs.kick(fine)
 	eventually(t, 5*time.Second, "the only worker to run the next repo after the panic", func() bool { return log.count(fine) == 1 })
 
-	// a panic doesn't leave the repo stuck as running, so a kick runs it again
 	jobs.kick(poison)
 	eventually(t, 5*time.Second, "the poisoned repo to be kickable again", func() bool { return log.count(poison) == 2 })
 }
@@ -270,7 +251,6 @@ func TestTheTickKicksEveryRepoWithWorkDueOnceAndSkipsOnesBackingOff(t *testing.T
 	if !ok || did != withMarks {
 		t.Fatalf("first kicked repo = %q, %v, want %s", did, ok, withMarks)
 	}
-	// two marks of one repo make one kick, a repo backing off waits for its retry
 	short, stop := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer stop()
 	if did, ok := env.s.retries.jobs.next(short); ok {

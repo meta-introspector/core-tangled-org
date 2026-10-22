@@ -4,64 +4,74 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"path/filepath"
 	"sync"
 	"testing"
 
 	"tangled.org/core/spindle/quota"
 )
 
+var (
+	alice1 = quota.Identity{OwnerDID: "did:web:alice", RepoDID: "did:web:alice/repo1"}
+	alice2 = quota.Identity{OwnerDID: "did:web:alice", RepoDID: "did:web:alice/repo2"}
+)
+
+func cacheDefaults(user, repo int64) quota.Defaults {
+	defaults := quota.Defaults{}
+	if user != 0 {
+		defaults[quota.ScopeUser] = quota.Resources{quota.ResourceCacheStorageBytes: user}
+	}
+	if repo != 0 {
+		defaults[quota.ScopeRepo] = quota.Resources{quota.ResourceCacheStorageBytes: repo}
+	}
+	return defaults
+}
+
+func reserveBytes(t *testing.T, qs *QuotaStore, id quota.Identity, key string, amount int64) quota.Reservation {
+	t.Helper()
+	res, err := qs.Reserve(context.Background(), quota.ReserveRequest{
+		Kind:      quota.KindNixCache,
+		Key:       key,
+		Identity:  id,
+		Resources: quota.Resources{quota.ResourceCacheStorageBytes: amount},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func commitReservation(t *testing.T, qs *QuotaStore, res quota.Reservation) {
+	t.Helper()
+	if err := qs.BeginCommit(context.Background(), res.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := qs.Commit(context.Background(), res.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func committedAmount(t *testing.T, database *DB, id quota.Identity) int64 {
+	t.Helper()
+	var amount int64
+	if err := database.QueryRow(`
+		SELECT amount FROM quota_allocations
+		WHERE repo_did = ? AND resource = ? AND kind = ? AND key = ?
+	`, id.RepoDID, quota.ResourceCacheStorageBytes, quota.KindNixCache, "nar/object.nar").Scan(&amount); err != nil {
+		t.Fatal(err)
+	}
+	return amount
+}
+
 func TestRepoDedup(t *testing.T) {
-	ctx := context.Background()
-	database, err := Make(ctx, filepath.Join(t.TempDir(), "spindle.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { database.Close() })
+	qs := NewQuotaStore(newTestDB(t), cacheDefaults(0, 100))
 
-	qs := NewQuotaStore(database, quota.Defaults{
-		quota.ScopeRepo: quota.Resources{
-			quota.ResourceCacheStorageBytes: 100,
-		},
-	})
-
-	id1 := quota.Identity{OwnerDID: "did:web:alice", RepoDID: "did:web:alice/repo1"}
-
-	res, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash123",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 60,
-		},
-		Identity: id1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	res := reserveBytes(t, qs, alice1, "hash123", 60)
 	if !res.Allowed || res.ID == "" {
 		t.Fatalf("expected allowed reservation, got %v", res)
 	}
+	commitReservation(t, qs, res)
 
-	err = qs.BeginCommit(ctx, res.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = qs.Commit(ctx, res.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	res2, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash123",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 60,
-		},
-		Identity: id1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	res2 := reserveBytes(t, qs, alice1, "hash123", 60)
 	if !res2.Allowed {
 		t.Fatal("expected reservation to be allowed due to repo dedup")
 	}
@@ -69,170 +79,44 @@ func TestRepoDedup(t *testing.T) {
 		t.Fatalf("expected empty reservation ID for already committed object, got %q", res2.ID)
 	}
 
-	res3, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash456",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 60,
-		},
-		Identity: id1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res3.Allowed {
+	if reserveBytes(t, qs, alice1, "hash456", 60).Allowed {
 		t.Fatal("expected reservation to be rejected (exceeds limit)")
 	}
 }
 
 func TestOwnerUnionDedup(t *testing.T) {
-	ctx := context.Background()
-	database, err := Make(ctx, filepath.Join(t.TempDir(), "spindle.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { database.Close() })
+	qs := NewQuotaStore(newTestDB(t), cacheDefaults(100, 0))
 
-	qs := NewQuotaStore(database, quota.Defaults{
-		quota.ScopeUser: quota.Resources{
-			quota.ResourceCacheStorageBytes: 100,
-		},
-	})
-
-	id1 := quota.Identity{OwnerDID: "did:web:alice", RepoDID: "did:web:alice/repo1"}
-	id2 := quota.Identity{OwnerDID: "did:web:alice", RepoDID: "did:web:alice/repo2"}
-
-	res1, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash123",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 60,
-		},
-		Identity: id1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	res1 := reserveBytes(t, qs, alice1, "hash123", 60)
 	if !res1.Allowed {
 		t.Fatal("expected res1 to be allowed")
 	}
+	commitReservation(t, qs, res1)
 
-	if err := qs.BeginCommit(ctx, res1.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := qs.Commit(ctx, res1.ID); err != nil {
-		t.Fatal(err)
-	}
-
-	res2, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash123",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 60,
-		},
-		Identity: id2,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res2.Allowed {
+	if !reserveBytes(t, qs, alice2, "hash123", 60).Allowed {
 		t.Fatal("expected res2 to be allowed due to owner union dedup")
 	}
-
-	res3, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash456",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 50,
-		},
-		Identity: id2,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res3.Allowed {
+	if reserveBytes(t, qs, alice2, "hash456", 50).Allowed {
 		t.Fatal("expected res3 to be rejected")
 	}
 }
 
 func TestDifferentOwnerLogicalCharging(t *testing.T) {
-	ctx := context.Background()
-	database, err := Make(ctx, filepath.Join(t.TempDir(), "spindle.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { database.Close() })
+	qs := NewQuotaStore(newTestDB(t), cacheDefaults(100, 0))
+	bob := quota.Identity{OwnerDID: "did:web:bob", RepoDID: "did:web:bob/repo1"}
 
-	qs := NewQuotaStore(database, quota.Defaults{
-		quota.ScopeUser: quota.Resources{
-			quota.ResourceCacheStorageBytes: 100,
-		},
-	})
-
-	id1 := quota.Identity{OwnerDID: "did:web:alice", RepoDID: "did:web:alice/repo1"}
-	id2 := quota.Identity{OwnerDID: "did:web:bob", RepoDID: "did:web:bob/repo1"}
-
-	res1, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash123",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 60,
-		},
-		Identity: id1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res1.Allowed {
+	if !reserveBytes(t, qs, alice1, "hash123", 60).Allowed {
 		t.Fatal("expected res1 to be allowed")
 	}
-
-	res2, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash123",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 60,
-		},
-		Identity: id2,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res2.Allowed {
+	if !reserveBytes(t, qs, bob, "hash123", 60).Allowed {
 		t.Fatal("expected res2 to be allowed")
 	}
 }
 
 func TestBothLimits(t *testing.T) {
-	ctx := context.Background()
-	database, err := Make(ctx, filepath.Join(t.TempDir(), "spindle.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { database.Close() })
+	qs := NewQuotaStore(newTestDB(t), cacheDefaults(100, 50))
 
-	qs := NewQuotaStore(database, quota.Defaults{
-		quota.ScopeUser: quota.Resources{
-			quota.ResourceCacheStorageBytes: 100,
-		},
-		quota.ScopeRepo: quota.Resources{
-			quota.ResourceCacheStorageBytes: 50,
-		},
-	})
-
-	id1 := quota.Identity{OwnerDID: "did:web:alice", RepoDID: "did:web:alice/repo1"}
-
-	res, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash123",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 60,
-		},
-		Identity: id1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	res := reserveBytes(t, qs, alice1, "hash123", 60)
 	if res.Allowed || res.Reason != string(quota.ReasonRepoLimit) {
 		t.Fatalf("expected rejection due to repo limit, got allowed=%t reason=%s", res.Allowed, res.Reason)
 	}
@@ -240,186 +124,67 @@ func TestBothLimits(t *testing.T) {
 
 func TestDefaultOverrideUnlimitedPrecedence(t *testing.T) {
 	ctx := context.Background()
-	database, err := Make(ctx, filepath.Join(t.TempDir(), "spindle.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { database.Close() })
+	qs := NewQuotaStore(newTestDB(t), cacheDefaults(100, 50))
 
-	qs := NewQuotaStore(database, quota.Defaults{
-		quota.ScopeUser: quota.Resources{
-			quota.ResourceCacheStorageBytes: 100,
-		},
-		quota.ScopeRepo: quota.Resources{
-			quota.ResourceCacheStorageBytes: 50,
-		},
-	})
-
-	id1 := quota.Identity{OwnerDID: "did:web:alice", RepoDID: "did:web:alice/repo1"}
-
-	res, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash123",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 60,
-		},
-		Identity: id1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res.Allowed {
+	if reserveBytes(t, qs, alice1, "hash123", 60).Allowed {
 		t.Fatal("expected rejection")
 	}
 
-	if err := qs.SetLimit(ctx, id1.RepoDID, quota.ResourceCacheStorageBytes, 200); err != nil {
+	if err := qs.SetLimit(ctx, alice1.RepoDID, quota.ResourceCacheStorageBytes, 200); err != nil {
 		t.Fatal(err)
 	}
-
-	res2, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash123",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 60,
-		},
-		Identity: id1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res2.Allowed {
+	if !reserveBytes(t, qs, alice1, "hash123", 60).Allowed {
 		t.Fatal("expected allowed after repo override")
 	}
-
-	res3, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash456",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 120,
-		},
-		Identity: id1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res3.Allowed {
+	if reserveBytes(t, qs, alice1, "hash456", 120).Allowed {
 		t.Fatal("expected rejection due to user limit")
 	}
 
-	if err := qs.SetLimit(ctx, id1.OwnerDID, quota.ResourceCacheStorageBytes, 0); err != nil {
+	if err := qs.SetLimit(ctx, alice1.OwnerDID, quota.ResourceCacheStorageBytes, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := qs.SetLimit(ctx, id1.RepoDID, quota.ResourceCacheStorageBytes, 0); err != nil {
+	if err := qs.SetLimit(ctx, alice1.RepoDID, quota.ResourceCacheStorageBytes, 0); err != nil {
 		t.Fatal(err)
 	}
 
-	res4, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash456",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 120,
-		},
-		Identity: id1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res4.Allowed {
+	res := reserveBytes(t, qs, alice1, "hash456", 120)
+	if !res.Allowed {
 		t.Fatal("expected zero override to make user quota unlimited")
 	}
-	if res4.Reason != quota.ReasonUnlimited {
-		t.Fatalf("reason = %q, want %q", res4.Reason, quota.ReasonUnlimited)
+	if res.Reason != quota.ReasonUnlimited {
+		t.Fatalf("reason = %q, want %q", res.Reason, quota.ReasonUnlimited)
 	}
 }
 
 func TestIdempotence(t *testing.T) {
 	ctx := context.Background()
-	database, err := Make(ctx, filepath.Join(t.TempDir(), "spindle.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { database.Close() })
+	qs := NewQuotaStore(newTestDB(t), cacheDefaults(100, 100))
 
-	qs := NewQuotaStore(database, quota.Defaults{
-		quota.ScopeUser: quota.Resources{
-			quota.ResourceCacheStorageBytes: 100,
-		},
-		quota.ScopeRepo: quota.Resources{
-			quota.ResourceCacheStorageBytes: 100,
-		},
-	})
-	id1 := quota.Identity{OwnerDID: "did:web:alice", RepoDID: "did:web:alice/repo1"}
-
-	res1, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash123",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 40,
-		},
-		Identity: id1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	res2, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash123",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 40,
-		},
-		Identity: id1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	res1 := reserveBytes(t, qs, alice1, "hash123", 40)
+	res2 := reserveBytes(t, qs, alice1, "hash123", 40)
 	if res1.ID != res2.ID {
 		t.Fatalf("expected identical reservation IDs, got %q and %q", res1.ID, res2.ID)
 	}
 
-	if err := qs.BeginCommit(ctx, res1.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := qs.BeginCommit(ctx, res1.ID); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := qs.Commit(ctx, res1.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := qs.Commit(ctx, res1.ID); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := qs.Release(ctx, res1.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := qs.Release(ctx, res1.ID); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := qs.BeginCommit(ctx, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := qs.Commit(ctx, ""); err != nil {
-		t.Fatal(err)
-	}
-	if err := qs.Release(ctx, ""); err != nil {
-		t.Fatal(err)
+	steps := []struct {
+		name string
+		do   func(context.Context, string) error
+	}{{"begin commit", qs.BeginCommit}, {"commit", qs.Commit}, {"release", qs.Release}}
+	for _, step := range steps {
+		for _, id := range []string{res1.ID, res1.ID, ""} {
+			if err := step.do(ctx, id); err != nil {
+				t.Fatalf("%s %q: %v", step.name, id, err)
+			}
+		}
 	}
 }
 
 func TestQuotaTransactionRollsBackAfterContextCancellation(t *testing.T) {
 	ctx := context.Background()
-	database, err := Make(ctx, filepath.Join(t.TempDir(), "spindle.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { database.Close() })
-	qs := NewQuotaStore(database, nil)
+	qs := NewQuotaStore(newTestDB(t), nil)
 
 	txCtx, cancel := context.WithCancel(ctx)
-	err = qs.withTx(txCtx, func(*sql.Conn) error {
+	err := qs.withTx(txCtx, func(*sql.Conn) error {
 		cancel()
 		return txCtx.Err()
 	})
@@ -431,159 +196,65 @@ func TestQuotaTransactionRollsBackAfterContextCancellation(t *testing.T) {
 		t.Fatalf("write after canceled transaction failed: %v", err)
 	}
 }
-func TestCommitUpdatesChangedAmountForSameKey(t *testing.T) {
-	ctx := context.Background()
-	database, err := Make(ctx, filepath.Join(t.TempDir(), "spindle.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { database.Close() })
 
+func TestCommitUpdatesChangedAmountForSameKey(t *testing.T) {
+	database := newTestDB(t)
 	qs := NewQuotaStore(database, nil)
-	identity := quota.Identity{OwnerDID: "did:web:alice", RepoDID: "did:web:alice/repo"}
-	reserveAndCommit := func(amount int64) {
-		t.Helper()
-		res, err := qs.Reserve(ctx, quota.ReserveRequest{
-			Kind:      quota.KindNixCache,
-			Key:       "nar/object.nar",
-			Identity:  identity,
-			Resources: quota.Resources{quota.ResourceCacheStorageBytes: amount},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
+
+	for _, amount := range []int64{60, 80} {
+		res := reserveBytes(t, qs, alice1, "nar/object.nar", amount)
 		if !res.Allowed || res.ID == "" {
 			t.Fatalf("reservation = %+v, want a new allowed reservation", res)
 		}
-		if err := qs.BeginCommit(ctx, res.ID); err != nil {
-			t.Fatal(err)
-		}
-		if err := qs.Commit(ctx, res.ID); err != nil {
-			t.Fatal(err)
-		}
+		commitReservation(t, qs, res)
 	}
 
-	reserveAndCommit(60)
-	reserveAndCommit(80)
-
-	var amount int64
-	if err := database.QueryRow(`
-		SELECT amount FROM quota_allocations
-		WHERE repo_did = ? AND resource = ? AND kind = ? AND key = ?
-	`, identity.RepoDID, quota.ResourceCacheStorageBytes, quota.KindNixCache, "nar/object.nar").Scan(&amount); err != nil {
-		t.Fatal(err)
-	}
-	if amount != 80 {
+	if amount := committedAmount(t, database, alice1); amount != 80 {
 		t.Fatalf("committed amount = %d, want 80", amount)
 	}
 }
 
-// the interrupted 80 may never have landed, so recovery keeps the committed 60
 func TestRecoverKeepsTheCommittedAmountOverAnInterruptedRepublish(t *testing.T) {
-	ctx := context.Background()
-	database, err := Make(ctx, filepath.Join(t.TempDir(), "spindle.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { database.Close() })
+	database := newTestDB(t)
 	qs := NewQuotaStore(database, nil)
-	identity := quota.Identity{OwnerDID: "did:web:alice", RepoDID: "did:web:alice/repo"}
-	reserve := func(amount int64) quota.Reservation {
-		t.Helper()
-		res, err := qs.Reserve(ctx, quota.ReserveRequest{
-			Kind:      quota.KindNixCache,
-			Key:       "nar/object.nar",
-			Identity:  identity,
-			Resources: quota.Resources{quota.ResourceCacheStorageBytes: amount},
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !res.Allowed || res.ID == "" {
-			t.Fatalf("reservation = %+v, want a new allowed reservation", res)
-		}
-		if err := qs.BeginCommit(ctx, res.ID); err != nil {
-			t.Fatal(err)
-		}
-		return res
-	}
 
-	first := reserve(60)
-	if err := qs.Commit(ctx, first.ID); err != nil {
+	commitReservation(t, qs, reserveBytes(t, qs, alice1, "nar/object.nar", 60))
+	interrupted := reserveBytes(t, qs, alice1, "nar/object.nar", 80)
+	if !interrupted.Allowed || interrupted.ID == "" {
+		t.Fatalf("reservation = %+v, want a new allowed reservation", interrupted)
+	}
+	if err := qs.BeginCommit(context.Background(), interrupted.ID); err != nil {
 		t.Fatal(err)
 	}
-	reserve(80)
-	if err := qs.Recover(ctx, nil); err != nil {
+	if err := qs.Recover(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 
-	var amount int64
-	if err := database.QueryRow(`
-		SELECT amount FROM quota_allocations
-		WHERE repo_did = ? AND resource = ? AND kind = ? AND key = ?
-	`, identity.RepoDID, quota.ResourceCacheStorageBytes, quota.KindNixCache, "nar/object.nar").Scan(&amount); err != nil {
-		t.Fatal(err)
-	}
-	if amount != 60 {
+	if amount := committedAmount(t, database, alice1); amount != 60 {
 		t.Fatalf("recovered amount = %d, want the committed 60", amount)
 	}
 }
 
 func TestRecoveryPhases(t *testing.T) {
 	ctx := context.Background()
-	database, err := Make(ctx, filepath.Join(t.TempDir(), "spindle.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { database.Close() })
+	database := newTestDB(t)
 
 	const resource = "gpu_slices"
 	qs := NewQuotaStore(database, quota.Defaults{
-		quota.ScopeUser: quota.Resources{
-			quota.ResourceCacheStorageBytes: 100,
-			resource:                        10,
-		},
-		quota.ScopeRepo: quota.Resources{
-			quota.ResourceCacheStorageBytes: 100,
-			resource:                        10,
-		},
+		quota.ScopeUser: quota.Resources{quota.ResourceCacheStorageBytes: 100, resource: 10},
+		quota.ScopeRepo: quota.Resources{quota.ResourceCacheStorageBytes: 100, resource: 10},
 	})
-	id1 := quota.Identity{OwnerDID: "did:web:alice", RepoDID: "did:web:alice/repo1"}
 
-	res1, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash_reserved",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 10,
-		},
-		Identity: id1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	res2, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash_publishing",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 20,
-		},
-		Identity: id1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	res1 := reserveBytes(t, qs, alice1, "hash_reserved", 10)
+	res2 := reserveBytes(t, qs, alice1, "hash_publishing", 20)
 	if err := qs.BeginCommit(ctx, res2.ID); err != nil {
 		t.Fatal(err)
 	}
-
 	res3, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindWorkflow,
-		Key:  "workflow_preserved",
-		Resources: quota.Resources{
-			resource: 1,
-		},
-		Identity: id1,
+		Kind:      quota.KindWorkflow,
+		Key:       "workflow_preserved",
+		Resources: quota.Resources{resource: 1},
+		Identity:  alice1,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -592,102 +263,59 @@ func TestRecoveryPhases(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var count int
-	err = database.QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM quota_allocations WHERE key = 'hash_reserved'
-	`).Scan(&count)
-	if err != nil {
-		t.Fatal(err)
+	count := func(query string, args ...any) int {
+		t.Helper()
+		var n int
+		if err := database.QueryRowContext(ctx, query, args...).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
 	}
-	if count != 0 {
+	if count(`SELECT COUNT(*) FROM quota_allocations WHERE key = 'hash_reserved'`) != 0 {
 		t.Fatal("expected reserved object to NOT be committed")
 	}
-
-	err = database.QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM quota_allocations WHERE key = 'hash_publishing'
-	`).Scan(&count)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if count != 0 {
+	if count(`SELECT COUNT(*) FROM quota_allocations WHERE key = 'hash_publishing'`) != 0 {
 		t.Fatal("expected the publishing reservation to be released, not counted as an object")
 	}
-
-	err = database.QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM quota_reservations WHERE id = ?
-	`, res3.ID).Scan(&count)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if count != 1 {
+	if count(`SELECT COUNT(*) FROM quota_reservations WHERE id = ?`, res3.ID) != 1 {
 		t.Fatal("expected preserved reservation to remain in reservations table")
 	}
-
-	err = database.QueryRowContext(ctx, `
-		SELECT COUNT(*) FROM quota_reservations WHERE id IN (?, ?)
-	`, res1.ID, res2.ID).Scan(&count)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if count != 0 {
+	if count(`SELECT COUNT(*) FROM quota_reservations WHERE id IN (?, ?)`, res1.ID, res2.ID) != 0 {
 		t.Fatal("expected unpreserved reservations to be cleaned up")
 	}
 }
 
 func TestConcurrency(t *testing.T) {
-	ctx := context.Background()
-	database, err := Make(ctx, filepath.Join(t.TempDir(), "spindle.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { database.Close() })
-
-	qs := NewQuotaStore(database, quota.Defaults{
-		quota.ScopeUser: quota.Resources{
-			quota.ResourceCacheStorageBytes: 100,
-		},
-		quota.ScopeRepo: quota.Resources{
-			quota.ResourceCacheStorageBytes: 100,
-		},
-	})
-	id1 := quota.Identity{OwnerDID: "did:web:alice", RepoDID: "did:web:alice/repo1"}
+	qs := NewQuotaStore(newTestDB(t), cacheDefaults(100, 100))
 
 	var wg sync.WaitGroup
 	const numGoroutines = 10
 	results := make([]quota.Reservation, numGoroutines)
-	errorsList := make([]error, numGoroutines)
+	errs := make([]error, numGoroutines)
 
 	for i := range numGoroutines {
 		wg.Add(1)
-		go func(idx int) {
+		go func() {
 			defer wg.Done()
-			res, err := qs.Reserve(ctx, quota.ReserveRequest{
-				Kind: quota.KindNixCache,
-				Key:  "hash_" + string(rune('a'+idx)),
-				Resources: quota.Resources{
-					quota.ResourceCacheStorageBytes: 15,
-				},
-				Identity: id1,
+			results[i], errs[i] = qs.Reserve(context.Background(), quota.ReserveRequest{
+				Kind:      quota.KindNixCache,
+				Key:       "hash_" + string(rune('a'+i)),
+				Identity:  alice1,
+				Resources: quota.Resources{quota.ResourceCacheStorageBytes: 15},
 			})
-			results[idx] = res
-			errorsList[idx] = err
-		}(i)
+		}()
 	}
 	wg.Wait()
 
 	allowedCount := 0
-	rejectedCount := 0
-	for i := range numGoroutines {
-		if errorsList[i] != nil {
-			t.Fatalf("goroutine %d failed with error: %v", i, errorsList[i])
+	for i, res := range results {
+		if errs[i] != nil {
+			t.Fatalf("goroutine %d failed with error: %v", i, errs[i])
 		}
-		if results[i].Allowed {
+		if res.Allowed {
 			allowedCount++
-		} else {
-			rejectedCount++
 		}
 	}
-
 	if allowedCount > 6 {
 		t.Fatalf("expected at most 6 allowed reservations, got %d", allowedCount)
 	}
@@ -698,65 +326,41 @@ func TestConcurrency(t *testing.T) {
 
 func TestMetricsSnapshot(t *testing.T) {
 	ctx := context.Background()
-	database, err := Make(ctx, filepath.Join(t.TempDir(), "spindle.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { database.Close() })
-
-	qs := NewQuotaStore(database, quota.Defaults{
-		quota.ScopeRepo: quota.Resources{
-			quota.ResourceCacheStorageBytes: 100,
-		},
-	})
+	database := newTestDB(t)
+	qs := NewQuotaStore(database, cacheDefaults(0, 100))
 
 	repos := []struct {
 		repo     string
-		owner    string
 		obj      string
 		bytes    int64
 		override int64
 	}{
-		{"did:web:alice/repo1", "did:web:alice", "obj1", 50, -2},
-		{"did:web:alice/repo2", "did:web:alice", "obj2", 80, -2},
-		{"did:web:alice/repo3", "did:web:alice", "obj3", 90, -2},
-		{"did:web:alice/repo4", "did:web:alice", "obj4", 100, -2},
-		{"did:web:alice/repo5", "did:web:alice", "obj5", 120, -2},
-		{"did:web:alice/repo6", "did:web:alice", "obj6", 200, -1},
+		{"did:web:alice/repo1", "obj1", 50, -2},
+		{"did:web:alice/repo2", "obj2", 80, -2},
+		{"did:web:alice/repo3", "obj3", 90, -2},
+		{"did:web:alice/repo4", "obj4", 100, -2},
+		{"did:web:alice/repo5", "obj5", 120, -2},
+		{"did:web:alice/repo6", "obj6", 200, -1},
 	}
 
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := database.ExecContext(ctx, query, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
 	for _, r := range repos {
-		_, err = database.ExecContext(ctx, `
-			INSERT INTO quota_repo_owners (repo_did, owner_did) VALUES (?, ?)
-		`, r.repo, r.owner)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_, err = database.ExecContext(ctx, `
-			INSERT INTO quota_allocations (repo_did, resource, kind, key, amount) VALUES (?, 'cache_storage_bytes', 'nix_cache', ?, ?)
-		`, r.repo, r.obj, r.bytes)
-		if err != nil {
-			t.Fatal(err)
-		}
+		exec(`INSERT INTO quota_repo_owners (repo_did, owner_did) VALUES (?, ?)`, r.repo, "did:web:alice")
+		exec(`INSERT INTO quota_allocations (repo_did, resource, kind, key, amount) VALUES (?, 'cache_storage_bytes', 'nix_cache', ?, ?)`, r.repo, r.obj, r.bytes)
 		if r.override != -2 {
-			var val any = nil
+			var val any
 			if r.override >= 0 {
 				val = r.override
 			}
-			_, err = database.ExecContext(ctx, `
-				INSERT INTO quota_limits (did, resource, max_amount) VALUES (?, 'cache_storage_bytes', ?)
-			`, r.repo, val)
-			if err != nil {
-				t.Fatal(err)
-			}
+			exec(`INSERT INTO quota_limits (did, resource, max_amount) VALUES (?, 'cache_storage_bytes', ?)`, r.repo, val)
 		}
 	}
-	_, err = database.ExecContext(ctx, `
-		INSERT INTO quota_repo_owners (repo_did, owner_did) VALUES (?, ?)
-	`, "did:web:bob/idle", "did:web:bob")
-	if err != nil {
-		t.Fatal(err)
-	}
+	exec(`INSERT INTO quota_repo_owners (repo_did, owner_did) VALUES (?, ?)`, "did:web:bob/idle", "did:web:bob")
 
 	snapshot, err := qs.MetricsSnapshot(ctx)
 	if err != nil {
@@ -764,243 +368,70 @@ func TestMetricsSnapshot(t *testing.T) {
 	}
 
 	repoCounts := snapshot.Subjects[quota.ScopeRepo][quota.ResourceCacheStorageBytes]
-	if repoCounts["under_limit"] != 2 {
-		t.Errorf("expected 2 under_limit repos including the idle default-limited repo, got %d", repoCounts["under_limit"])
-	}
-	if repoCounts["near_limit"] != 2 {
-		t.Errorf("expected 2 near_limit repos, got %d", repoCounts["near_limit"])
-	}
-	if repoCounts["at_limit"] != 1 {
-		t.Errorf("expected 1 at_limit repo, got %d", repoCounts["at_limit"])
-	}
-	if repoCounts["over_limit"] != 1 {
-		t.Errorf("expected 1 over_limit repo, got %d", repoCounts["over_limit"])
-	}
-	if repoCounts["unlimited"] != 1 {
-		t.Errorf("expected 1 unlimited repo, got %d", repoCounts["unlimited"])
+	for bucket, want := range map[string]int64{"under_limit": 2, "near_limit": 2, "at_limit": 1, "over_limit": 1, "unlimited": 1} {
+		if repoCounts[bucket] != want {
+			t.Errorf("%s repos = %d, want %d (under_limit includes the idle default-limited repo)", bucket, repoCounts[bucket], want)
+		}
 	}
 }
 
 func TestUserLimitAllowZeroAdditional(t *testing.T) {
-	ctx := context.Background()
-	database, err := Make(ctx, filepath.Join(t.TempDir(), "spindle.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { database.Close() })
+	qs := NewQuotaStore(newTestDB(t), cacheDefaults(100, 0))
 
-	qs := NewQuotaStore(database, quota.Defaults{
-		quota.ScopeUser: quota.Resources{
-			quota.ResourceCacheStorageBytes: 100,
-		},
-	})
-	id1 := quota.Identity{OwnerDID: "did:web:alice", RepoDID: "did:web:alice/repo1"}
-
-	res1, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash123",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 80,
-		},
-		Identity: id1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res1.Allowed {
+	if !reserveBytes(t, qs, alice1, "hash123", 80).Allowed {
 		t.Fatal("expected reservation to be allowed")
 	}
-
-	if err := qs.SetLimit(ctx, id1.OwnerDID, quota.ResourceCacheStorageBytes, 50); err != nil {
+	if err := qs.SetLimit(context.Background(), alice1.OwnerDID, quota.ResourceCacheStorageBytes, 50); err != nil {
 		t.Fatal(err)
 	}
-
-	res2, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash123",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 80,
-		},
-		Identity: id1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res2.Allowed {
+	if !reserveBytes(t, qs, alice1, "hash123", 80).Allowed {
 		t.Fatal("expected deduplicated reservation to be allowed even when over limit")
 	}
 }
 
 func TestUnequalOwnerClaimsRejected(t *testing.T) {
-	ctx := context.Background()
-	database, err := Make(ctx, filepath.Join(t.TempDir(), "spindle.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { database.Close() })
+	qs := NewQuotaStore(newTestDB(t), cacheDefaults(100, 0))
 
-	qs := NewQuotaStore(database, quota.Defaults{
-		quota.ScopeUser: quota.Resources{
-			quota.ResourceCacheStorageBytes: 100,
-		},
-	})
-
-	id1 := quota.Identity{OwnerDID: "did:web:alice", RepoDID: "did:web:alice/repo1"}
-	id2 := quota.Identity{OwnerDID: "did:web:alice", RepoDID: "did:web:alice/repo2"}
-
-	res1, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash123",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 60,
-		},
-		Identity: id1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	res1 := reserveBytes(t, qs, alice1, "hash123", 60)
 	if !res1.Allowed || res1.ID == "" {
 		t.Fatalf("expected allowed reservation, got %v", res1)
 	}
+	commitReservation(t, qs, res1)
 
-	if err := qs.BeginCommit(ctx, res1.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := qs.Commit(ctx, res1.ID); err != nil {
-		t.Fatal(err)
-	}
-
-	res2, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash123",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 80,
-		},
-		Identity: id2,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res2.Allowed {
+	if reserveBytes(t, qs, alice2, "hash123", 80).Allowed {
 		t.Fatal("expected unequal larger claim to be rejected at user limit")
 	}
-
-	res3, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash123",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 60,
-		},
-		Identity: id2,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res3.Allowed {
+	if !reserveBytes(t, qs, alice2, "hash123", 60).Allowed {
 		t.Fatal("expected equal-amount cross-repo dedup claim to be allowed")
 	}
-
-	res4, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash123",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 30,
-		},
-		Identity: id2,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !res4.Allowed {
+	if !reserveBytes(t, qs, alice2, "hash123", 30).Allowed {
 		t.Fatal("expected smaller unequal claim to be allowed since total is within limit")
 	}
 }
 
 func TestUnequalOwnerClaimsCharged(t *testing.T) {
-	ctx := context.Background()
-	database, err := Make(ctx, filepath.Join(t.TempDir(), "spindle.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { database.Close() })
+	qs := NewQuotaStore(newTestDB(t), cacheDefaults(200, 0))
 
-	qs := NewQuotaStore(database, quota.Defaults{
-		quota.ScopeUser: quota.Resources{
-			quota.ResourceCacheStorageBytes: 200,
-		},
-	})
-
-	id1 := quota.Identity{OwnerDID: "did:web:alice", RepoDID: "did:web:alice/repo1"}
-	id2 := quota.Identity{OwnerDID: "did:web:alice", RepoDID: "did:web:alice/repo2"}
-
-	res1, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash123",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 60,
-		},
-		Identity: id1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	res1 := reserveBytes(t, qs, alice1, "hash123", 60)
 	if !res1.Allowed || res1.ID == "" {
 		t.Fatalf("expected allowed reservation, got %v", res1)
 	}
+	commitReservation(t, qs, res1)
 
-	if err := qs.BeginCommit(ctx, res1.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := qs.Commit(ctx, res1.ID); err != nil {
-		t.Fatal(err)
-	}
-
-	res2, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash123",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 80,
-		},
-		Identity: id2,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	res2 := reserveBytes(t, qs, alice2, "hash123", 80)
 	if !res2.Allowed || res2.ID == "" {
 		t.Fatalf("expected allowed unequal claim, got %v", res2)
 	}
+	commitReservation(t, qs, res2)
 
-	if err := qs.BeginCommit(ctx, res2.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := qs.Commit(ctx, res2.ID); err != nil {
-		t.Fatal(err)
-	}
-
-	res3, err := qs.Reserve(ctx, quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  "hash456",
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: 70,
-		},
-		Identity: id1,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if res3.Allowed {
+	if reserveBytes(t, qs, alice1, "hash456", 70).Allowed {
 		t.Fatal("expected new claim to be rejected since user limit has been exceeded by charged unequal claims")
 	}
 }
 
 func TestLimitArithmeticDoesNotOverflow(t *testing.T) {
 	ctx := context.Background()
-	database, err := Make(ctx, filepath.Join(t.TempDir(), "spindle.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { database.Close() })
-
+	database := newTestDB(t)
 	qs := NewQuotaStore(database, quota.Defaults{})
 	id := quota.Identity{OwnerDID: "did:web:alice", RepoDID: "did:web:alice/repo"}
 	const limit = int64(1 << 62)

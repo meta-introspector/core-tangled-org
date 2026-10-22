@@ -16,14 +16,20 @@ func standaloneEnv(t *testing.T) {
 	t.Setenv("SPINDLE_SERVER_KEY_PATH", "/keys/spindle.pem")
 }
 
-func TestLoadAllowsUnconfiguredMicroVMEngine(t *testing.T) {
-	standaloneEnv(t)
-	t.Setenv("SPINDLE_MICROVM_PIPELINES_IMAGE_DIR", "")
-
+func mustLoad(t *testing.T) *Config {
+	t.Helper()
 	cfg, err := Load(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
+	return cfg
+}
+
+func TestLoadAllowsUnconfiguredMicroVMEngine(t *testing.T) {
+	standaloneEnv(t)
+	t.Setenv("SPINDLE_MICROVM_PIPELINES_IMAGE_DIR", "")
+
+	cfg := mustLoad(t)
 	if cfg.MicroVMPipelines.ImageDir != "" {
 		t.Fatalf("image directory = %q, want empty", cfg.MicroVMPipelines.ImageDir)
 	}
@@ -62,10 +68,7 @@ func TestLoadRequiresTheOIDCFieldsTogether(t *testing.T) {
 	}
 
 	t.Setenv("SPINDLE_OIDC_ISSUER", "https://tokens.spindle.tangled.sh")
-	cfg, err := Load(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := mustLoad(t)
 	if cfg.OIDC.KeyPath != "/keys/oidc.pem" || cfg.OIDC.KeyID != "spindle-oidc" {
 		t.Fatalf("oidc config = %+v, want the configured key path and key id", cfg.OIDC)
 	}
@@ -77,10 +80,7 @@ func TestLoadAllowsExecutorWithoutOwner(t *testing.T) {
 	t.Setenv("SPINDLE_MILL_URL", "wss://spindle.example.com/mill")
 	t.Setenv("SPINDLE_MILL_SHARED_SECRET", "secret")
 
-	cfg, err := Load(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := mustLoad(t)
 	if cfg.Server.Owner != "" {
 		t.Fatalf("owner = %q, want empty", cfg.Server.Owner)
 	}
@@ -150,10 +150,7 @@ func TestLoadValidatesMaxJumpConnections(t *testing.T) {
 	}
 
 	t.Setenv("SPINDLE_MILL_MAX_JUMP_CONNECTIONS", "17")
-	cfg, err := Load(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := mustLoad(t)
 	if cfg.Mill.MaxJumpConnections != 17 {
 		t.Fatalf("max jump connections = %d, want 17", cfg.Mill.MaxJumpConnections)
 	}
@@ -162,19 +159,13 @@ func TestLoadValidatesMaxJumpConnections(t *testing.T) {
 func TestLoadMetricsListenAddr(t *testing.T) {
 	standaloneEnv(t)
 
-	cfg, err := Load(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := mustLoad(t)
 	if cfg.Server.MetricsListenAddr != "127.0.0.1:9091" {
 		t.Errorf("default MetricsListenAddr = %q, want 127.0.0.1:9091", cfg.Server.MetricsListenAddr)
 	}
 
 	t.Setenv("SPINDLE_SERVER_METRICS_LISTEN_ADDR", "0.0.0.0:9999")
-	cfg, err = Load(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg = mustLoad(t)
 	if cfg.Server.MetricsListenAddr != "0.0.0.0:9999" {
 		t.Errorf("overridden MetricsListenAddr = %q, want 0.0.0.0:9999", cfg.Server.MetricsListenAddr)
 	}
@@ -187,10 +178,7 @@ func TestLoadTracingConfig(t *testing.T) {
 	t.Setenv("SPINDLE_TRACING_SAMPLE_RATIO", "0.5")
 	t.Setenv("SPINDLE_TRACING_INSECURE", "true")
 
-	cfg, err := Load(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := mustLoad(t)
 
 	if cfg.Tracing.Endpoint != "tempo:4318" {
 		t.Errorf("Endpoint = %q, want tempo:4318", cfg.Tracing.Endpoint)
@@ -226,148 +214,48 @@ func TestLoadTracingConfigValidation(t *testing.T) {
 }
 
 func TestLoadQuotaLimitsValidation(t *testing.T) {
-	tests := []struct {
-		name    string
+	vars := []string{
+		"SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB", "SPINDLE_QUOTA_USER_WORKFLOWS", "SPINDLE_QUOTA_USER_VCPUS", "SPINDLE_QUOTA_USER_MEMORY_MIB", "SPINDLE_QUOTA_USER_DISK_MIB",
+		"SPINDLE_QUOTA_REPO_CACHE_STORAGE_MIB", "SPINDLE_QUOTA_REPO_WORKFLOWS", "SPINDLE_QUOTA_REPO_VCPUS", "SPINDLE_QUOTA_REPO_MEMORY_MIB", "SPINDLE_QUOTA_REPO_DISK_MIB",
+	}
+	const overflow = "9223372036854775807"
+	zeros := map[string]string{}
+	for _, v := range vars {
+		zeros[v] = "0"
+	}
+	cases := map[string]struct {
 		envs    map[string]string
 		wantErr bool
 	}{
-		{
-			name: "valid defaults",
-			envs: map[string]string{
-				"SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB": "0",
-				"SPINDLE_QUOTA_USER_WORKFLOWS":         "0",
-				"SPINDLE_QUOTA_USER_VCPUS":             "0",
-				"SPINDLE_QUOTA_USER_MEMORY_MIB":        "0",
-				"SPINDLE_QUOTA_USER_DISK_MIB":          "0",
-				"SPINDLE_QUOTA_REPO_CACHE_STORAGE_MIB": "0",
-				"SPINDLE_QUOTA_REPO_WORKFLOWS":         "0",
-				"SPINDLE_QUOTA_REPO_VCPUS":             "0",
-				"SPINDLE_QUOTA_REPO_MEMORY_MIB":        "0",
-				"SPINDLE_QUOTA_REPO_DISK_MIB":          "0",
-			},
-			wantErr: false,
-		},
-		{
-			name: "valid positive values",
-			envs: map[string]string{
-				"SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB": "100",
-				"SPINDLE_QUOTA_USER_WORKFLOWS":         "5",
-				"SPINDLE_QUOTA_USER_VCPUS":             "4",
-				"SPINDLE_QUOTA_USER_MEMORY_MIB":        "4096",
-				"SPINDLE_QUOTA_USER_DISK_MIB":          "10240",
-			},
-			wantErr: false,
-		},
-		{
-			name: "negative user cache storage",
-			envs: map[string]string{
-				"SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB": "-1",
-			},
-			wantErr: true,
-		},
-		{
-			name: "negative user workflows",
-			envs: map[string]string{
-				"SPINDLE_QUOTA_USER_WORKFLOWS": "-1",
-			},
-			wantErr: true,
-		},
-		{
-			name: "negative user vcpus",
-			envs: map[string]string{
-				"SPINDLE_QUOTA_USER_VCPUS": "-1",
-			},
-			wantErr: true,
-		},
-		{
-			name: "negative user memory",
-			envs: map[string]string{
-				"SPINDLE_QUOTA_USER_MEMORY_MIB": "-1",
-			},
-			wantErr: true,
-		},
-		{
-			name: "negative user disk",
-			envs: map[string]string{
-				"SPINDLE_QUOTA_USER_DISK_MIB": "-1",
-			},
-			wantErr: true,
-		},
-		{
-			name: "negative repo cache storage",
-			envs: map[string]string{
-				"SPINDLE_QUOTA_REPO_CACHE_STORAGE_MIB": "-1",
-			},
-			wantErr: true,
-		},
-		{
-			name: "negative repo workflows",
-			envs: map[string]string{
-				"SPINDLE_QUOTA_REPO_WORKFLOWS": "-1",
-			},
-			wantErr: true,
-		},
-		{
-			name: "negative repo vcpus",
-			envs: map[string]string{
-				"SPINDLE_QUOTA_REPO_VCPUS": "-1",
-			},
-			wantErr: true,
-		},
-		{
-			name: "negative repo memory",
-			envs: map[string]string{
-				"SPINDLE_QUOTA_REPO_MEMORY_MIB": "-1",
-			},
-			wantErr: true,
-		},
-		{
-			name: "negative repo disk",
-			envs: map[string]string{
-				"SPINDLE_QUOTA_REPO_DISK_MIB": "-1",
-			},
-			wantErr: true,
-		},
-		{
-			name: "user cache storage overflow",
-			envs: map[string]string{
-				"SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB": "9223372036854775807",
-			},
-			wantErr: true,
-		},
-		{
-			name: "repo cache storage overflow",
-			envs: map[string]string{
-				"SPINDLE_QUOTA_REPO_CACHE_STORAGE_MIB": "9223372036854775807",
-			},
-			wantErr: true,
-		},
+		"valid defaults": {zeros, false},
+		"valid positive values": {map[string]string{
+			"SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB": "100",
+			"SPINDLE_QUOTA_USER_WORKFLOWS":         "5",
+			"SPINDLE_QUOTA_USER_VCPUS":             "4",
+			"SPINDLE_QUOTA_USER_MEMORY_MIB":        "4096",
+			"SPINDLE_QUOTA_USER_DISK_MIB":          "10240",
+		}, false},
+		"user cache storage overflow": {map[string]string{vars[0]: overflow}, true},
+		"repo cache storage overflow": {map[string]string{vars[5]: overflow}, true},
+	}
+	for _, v := range vars {
+		cases["negative "+v] = struct {
+			envs    map[string]string
+			wantErr bool
+		}{map[string]string{v: "-1"}, true}
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB", "")
-			t.Setenv("SPINDLE_QUOTA_USER_WORKFLOWS", "")
-			t.Setenv("SPINDLE_QUOTA_USER_VCPUS", "")
-			t.Setenv("SPINDLE_QUOTA_USER_MEMORY_MIB", "")
-			t.Setenv("SPINDLE_QUOTA_USER_DISK_MIB", "")
-			t.Setenv("SPINDLE_QUOTA_REPO_CACHE_STORAGE_MIB", "")
-			t.Setenv("SPINDLE_QUOTA_REPO_WORKFLOWS", "")
-			t.Setenv("SPINDLE_QUOTA_REPO_VCPUS", "")
-			t.Setenv("SPINDLE_QUOTA_REPO_MEMORY_MIB", "")
-			t.Setenv("SPINDLE_QUOTA_REPO_DISK_MIB", "")
-
-			t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
-			t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
-			t.Setenv("SPINDLE_SERVER_KEY_PATH", "/keys/spindle.pem")
+	for name, tt := range cases {
+		t.Run(name, func(t *testing.T) {
+			for _, v := range vars {
+				t.Setenv(v, "")
+			}
+			standaloneEnv(t)
 			t.Setenv("SPINDLE_TRACING_SAMPLE_RATIO", "1.0")
-
 			for k, v := range tt.envs {
 				t.Setenv(k, v)
 			}
-
-			_, err := Load(context.Background())
-			if (err != nil) != tt.wantErr {
+			if _, err := Load(context.Background()); (err != nil) != tt.wantErr {
 				t.Errorf("Load() error = %v, wantErr = %v", err, tt.wantErr)
 			}
 		})
@@ -380,10 +268,7 @@ func TestLoadLoggingConfig(t *testing.T) {
 	t.Setenv("SPINDLE_LOGGING_SERVICE_NAME", "spindle-log-test")
 	t.Setenv("SPINDLE_LOGGING_INSECURE", "true")
 
-	cfg, err := Load(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := mustLoad(t)
 
 	if cfg.Logging.Endpoint != "loki:4318" {
 		t.Errorf("Endpoint = %q, want loki:4318", cfg.Logging.Endpoint)
@@ -428,10 +313,7 @@ func TestLoadCacheStoreID(t *testing.T) {
 	standaloneEnv(t)
 	t.Setenv("SPINDLE_CACHE_STORE_ID", "shared-cache")
 
-	cfg, err := Load(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := mustLoad(t)
 	if cfg.Cache.StoreID != "shared-cache" {
 		t.Fatalf("cache store ID = %q, want shared-cache", cfg.Cache.StoreID)
 	}
@@ -456,10 +338,7 @@ func TestLoadRequiresSigningKeyForCoordinatorRoles(t *testing.T) {
 func TestLoadAdmissionDefaultsToClosed(t *testing.T) {
 	standaloneEnv(t)
 
-	cfg, err := Load(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := mustLoad(t)
 	if cfg.Server.Admission != AdmissionClosed || cfg.Server.OpenAdmission() {
 		t.Fatalf("admission = %q, want closed when nothing is set", cfg.Server.Admission)
 	}
@@ -495,10 +374,7 @@ func TestLoadAdminsIncludeTheOwner(t *testing.T) {
 	standaloneEnv(t)
 	t.Setenv("SPINDLE_SERVER_ADMINS", "did:plc:nel, did:plc:squid,,")
 
-	cfg, err := Load(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := mustLoad(t)
 	for _, did := range []string{"did:web:spindle.example.com", "did:plc:nel", "did:plc:squid"} {
 		if !cfg.Server.IsAdmin(did) {
 			t.Errorf("%s isn't an admin, admins = %v", did, cfg.Server.Admins)
@@ -514,10 +390,7 @@ func TestLoadAdminsIncludeTheOwner(t *testing.T) {
 func TestLoadAdminsDefaultToJustTheOwner(t *testing.T) {
 	standaloneEnv(t)
 
-	cfg, err := Load(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := mustLoad(t)
 	if len(cfg.Server.Admins) != 0 || !cfg.Server.IsAdmin(cfg.Server.Owner) {
 		t.Fatalf("admins = %v, want only the owner", cfg.Server.Admins)
 	}
@@ -535,15 +408,13 @@ func TestLoadRejectsAdminsThatAreNotDids(t *testing.T) {
 func TestLoadRepoJobWorkersDefaultsAndIsRead(t *testing.T) {
 	standaloneEnv(t)
 
-	cfg, err := Load(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := mustLoad(t)
 	if cfg.Server.RepoJobWorkers != 256 {
 		t.Fatalf("repo job workers = %d, want 256 when nothing is set", cfg.Server.RepoJobWorkers)
 	}
 
 	t.Setenv("SPINDLE_SERVER_REPO_JOB_WORKERS", "12")
+	var err error
 	cfg, err = Load(context.Background())
 	if err != nil || cfg.Server.RepoJobWorkers != 12 {
 		t.Fatalf("repo job workers = %d, %v, want the configured 12", cfg.Server.RepoJobWorkers, err)
@@ -558,15 +429,13 @@ func TestLoadRepoJobWorkersDefaultsAndIsRead(t *testing.T) {
 func TestLoadNotifySlotsDefaultsAndIsRead(t *testing.T) {
 	standaloneEnv(t)
 
-	cfg, err := Load(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := mustLoad(t)
 	if cfg.Server.NotifySlots != 64 {
 		t.Fatalf("notify slots = %d, want 64 when nothing is set", cfg.Server.NotifySlots)
 	}
 
 	t.Setenv("SPINDLE_SERVER_NOTIFY_SLOTS", "8")
+	var err error
 	cfg, err = Load(context.Background())
 	if err != nil || cfg.Server.NotifySlots != 8 {
 		t.Fatalf("notify slots = %d, %v, want the configured 8", cfg.Server.NotifySlots, err)
@@ -581,20 +450,14 @@ func TestLoadNotifySlotsDefaultsAndIsRead(t *testing.T) {
 func TestLoadPriorityKnotsAndTheirWorkersAreRead(t *testing.T) {
 	standaloneEnv(t)
 
-	cfg, err := Load(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := mustLoad(t)
 	if len(cfg.Server.PriorityKnots) != 0 || cfg.Server.PriorityRepoJobWorkers != 0 {
 		t.Fatalf("priority knots = %v, workers = %d, want none set by default", cfg.Server.PriorityKnots, cfg.Server.PriorityRepoJobWorkers)
 	}
 
 	t.Setenv("SPINDLE_SERVER_PRIORITY_KNOTS", "did:web:knot1.tangled.sh,knot2.example.com")
 	t.Setenv("SPINDLE_SERVER_PRIORITY_REPO_JOB_WORKERS", "9")
-	cfg, err = Load(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg = mustLoad(t)
 	if got := cfg.Server.PriorityKnots; len(got) != 2 || got[0] != "did:web:knot1.tangled.sh" || got[1] != "knot2.example.com" {
 		t.Fatalf("priority knots = %v, want both spellings as given", got)
 	}

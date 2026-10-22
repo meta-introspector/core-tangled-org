@@ -8,13 +8,25 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 )
 
+func markRepo(t *testing.T, d *DB, at time.Time) {
+	t.Helper()
+	if marked, err := d.MarkRepoDirty("did:plc:a", at, true, 10); err != nil || !marked {
+		t.Fatalf("mark = %v, %v", marked, err)
+	}
+}
+
+func markRecord(t *testing.T, d *DB, r RecordRetry, at time.Time) {
+	t.Helper()
+	if err := d.MarkRecordDirty(r, at, 10); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestMarkingARepoBumpsItsEpochAndKeepsItDue(t *testing.T) {
 	d := newTestDB(t)
 	now := time.Unix(5000, 0)
 
-	if marked, err := d.MarkRepoDirty("did:plc:a", now, true, 10); err != nil || !marked {
-		t.Fatalf("first mark = %v, %v", marked, err)
-	}
+	markRepo(t, d, now)
 	first, err := d.RepoRetryEpoch("did:plc:a")
 	if err != nil {
 		t.Fatal(err)
@@ -22,9 +34,7 @@ func TestMarkingARepoBumpsItsEpochAndKeepsItDue(t *testing.T) {
 	if err := d.PutRepoRetry("did:plc:a", 3, now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if marked, err := d.MarkRepoDirty("did:plc:a", now, true, 10); err != nil || !marked {
-		t.Fatalf("second mark = %v, %v", marked, err)
-	}
+	markRepo(t, d, now)
 
 	if epoch, err := d.RepoRetryEpoch("did:plc:a"); err != nil || epoch != first+1 {
 		t.Fatalf("epoch = %d, %v, want %d", epoch, err, first+1)
@@ -43,9 +53,7 @@ func TestMarkingARepoBumpsItsEpochAndKeepsItDue(t *testing.T) {
 func TestAMarkOnARepoThatNeverFailedIsDueAtOnce(t *testing.T) {
 	d := newTestDB(t)
 	now := time.Unix(5000, 0)
-	if marked, err := d.MarkRepoDirty("did:plc:a", now, true, 10); err != nil || !marked {
-		t.Fatalf("mark = %v, %v", marked, err)
-	}
+	markRepo(t, d, now)
 	if due, err := d.DueRepoRetries(now); err != nil || len(due) != 1 {
 		t.Fatalf("due now = %v, %v, want a fresh mark due at once", due, err)
 	}
@@ -58,9 +66,7 @@ func TestAMarkOnARecordThatFailedWaitsAFewSecondsNotItsBackoff(t *testing.T) {
 	if err := d.PutRecordRetry(r, 2, now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.MarkRecordDirty(r, now, 10); err != nil {
-		t.Fatal(err)
-	}
+	markRecord(t, d, r, now)
 	if marks, err := d.DueRecordMarksOf("did:plc:a", now); err != nil || len(marks) != 0 {
 		t.Fatalf("due marks = %+v, %v, want a re-marked record to wait a few seconds", marks, err)
 	}
@@ -72,14 +78,13 @@ func TestAMarkOnARecordThatFailedWaitsAFewSecondsNotItsBackoff(t *testing.T) {
 func TestAJobOnlyClearsTheMarkItStartedFrom(t *testing.T) {
 	d := newTestDB(t)
 	now := time.Unix(5000, 0)
-	d.MarkRepoDirty("did:plc:a", now, true, 10)
+	markRepo(t, d, now)
 	started, err := d.RepoRetryEpoch("did:plc:a")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// a mark that lands mid job has to survive the clear
-	d.MarkRepoDirty("did:plc:a", now, true, 10)
+	markRepo(t, d, now)
 	if err := d.ClearRepoRetryAt("did:plc:a", started); err != nil {
 		t.Fatal(err)
 	}
@@ -124,13 +129,13 @@ func TestAJobOnlyClearsTheRecordMarkItStartedFrom(t *testing.T) {
 	d := newTestDB(t)
 	now := time.Unix(5000, 0)
 	r := RecordRetry{RepoDid: "did:plc:a", Collection: "org.tangled.track.ticket", Rkey: "3k1"}
-	d.MarkRecordDirty(r, now, 10)
+	markRecord(t, d, r, now)
 	started, err := d.RecordRetryEpoch(r)
 	if err != nil || started == 0 {
 		t.Fatalf("epoch = %d, %v, want one", started, err)
 	}
 
-	d.MarkRecordDirty(r, now, 10)
+	markRecord(t, d, r, now)
 	if err := d.ClearRecordRetryAt(r, started); err != nil {
 		t.Fatal(err)
 	}
@@ -201,9 +206,7 @@ func TestAFullTableOfOtherReposNeverRefusesARepoItsMark(t *testing.T) {
 func TestAMarkMadeAfterAClearHasAnEpochNoEarlierJobHolds(t *testing.T) {
 	d := newTestDB(t)
 	now := time.Unix(5000, 0)
-	if marked, err := d.MarkRepoDirty("did:plc:a", now, true, 10); err != nil || !marked {
-		t.Fatalf("first mark = %v, %v", marked, err)
-	}
+	markRepo(t, d, now)
 	stale, err := d.RepoRetryEpoch("did:plc:a")
 	if err != nil || stale == 0 {
 		t.Fatalf("epoch = %d, %v", stale, err)
@@ -215,9 +218,7 @@ func TestAMarkMadeAfterAClearHasAnEpochNoEarlierJobHolds(t *testing.T) {
 		t.Fatalf("setup: the clear left the row, exists %v, %v", exists, err)
 	}
 
-	if marked, err := d.MarkRepoDirty("did:plc:a", now.Add(time.Millisecond), true, 10); err != nil || !marked {
-		t.Fatalf("second mark = %v, %v", marked, err)
-	}
+	markRepo(t, d, now.Add(time.Millisecond))
 	fresh, err := d.RepoRetryEpoch("did:plc:a")
 	if err != nil || fresh == stale {
 		t.Fatalf("the recreated row has epoch %d again, %v, so a job that held %d can clear it", fresh, err, stale)
@@ -234,9 +235,7 @@ func TestARecordMarkMadeAfterAClearHasAnEpochNoEarlierJobHolds(t *testing.T) {
 	d := newTestDB(t)
 	now := time.Unix(5000, 0)
 	r := RecordRetry{RepoDid: "did:plc:a", Collection: "c", Rkey: "1"}
-	if err := d.MarkRecordDirty(r, now, 10); err != nil {
-		t.Fatal(err)
-	}
+	markRecord(t, d, r, now)
 	stale, err := d.RecordRetryEpoch(r)
 	if err != nil || stale == 0 {
 		t.Fatalf("epoch = %d, %v", stale, err)
@@ -248,9 +247,7 @@ func TestARecordMarkMadeAfterAClearHasAnEpochNoEarlierJobHolds(t *testing.T) {
 		t.Fatalf("setup: the clear left the mark, %+v, %v", marks, err)
 	}
 
-	if err := d.MarkRecordDirty(r, now.Add(time.Millisecond), 10); err != nil {
-		t.Fatal(err)
-	}
+	markRecord(t, d, r, now.Add(time.Millisecond))
 	fresh, err := d.RecordRetryEpoch(r)
 	if err != nil || fresh == stale {
 		t.Fatalf("the recreated mark has epoch %d again, %v, so a job that held %d can clear it", fresh, err, stale)

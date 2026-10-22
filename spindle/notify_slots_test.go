@@ -35,15 +35,6 @@ func fill(t *testing.T, n *notifySlots, lim slotLimits) {
 	}
 }
 
-func TestNotifySlotsAnIdlePoolLetsOneKnotPastTheOldCap(t *testing.T) {
-	n, _ := newSlots()
-	lim := shared(16)
-
-	if got := take(n, "a.test", lim, 16); got != 14 {
-		t.Fatalf("one knot got %d of 16 slots while nobody else waited, want all but the reserve of 2", got)
-	}
-}
-
 func TestNotifySlotsAnIdlePoolKeepsAReserveForANewcomer(t *testing.T) {
 	for pool, reserve := range map[int]int{64: 8, 16: 2, 8: 2, 3: 2} {
 		n, _ := newSlots()
@@ -180,7 +171,6 @@ func TestNotifySlotsAPriorityKnotFallsBackToTheSharedPoolUnderTheNormalShare(t *
 	if got := take(n, "prio.test", lim, 20); got != 2+14 {
 		t.Fatalf("the priority knot got %d, want its 2 dedicated and all but the reserve of the shared pool", got)
 	}
-	// shared slots go back first, the other knots are waiting on them
 	n.release("prio.test")
 	if n.held["prio.test"] != 13 || n.prioTotal != 2 {
 		t.Fatalf("shared held %d, dedicated %d after one release, want 13 and 2", n.held["prio.test"], n.prioTotal)

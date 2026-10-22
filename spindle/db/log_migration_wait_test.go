@@ -1,7 +1,6 @@
 package db
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -10,11 +9,7 @@ import (
 )
 
 func TestLogRenamesWaitForALogDirThatIsMissingAtBoot(t *testing.T) {
-	database, err := Make(context.Background(), filepath.Join(t.TempDir(), "spindle.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer database.Close()
+	database := newTestDB(t)
 	pipelineID := models.PipelineId("3mu2xwiorc2xl")
 	if _, err := database.Exec(`insert into pipeline_log_renames (knot, pipeline_id, workflow) values (?, ?, ?)`, "knot.test", pipelineID, "ci.yml"); err != nil {
 		t.Fatal(err)

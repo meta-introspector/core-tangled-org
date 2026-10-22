@@ -17,7 +17,6 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/idresolver"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/xrpc/serviceauth"
@@ -28,6 +27,25 @@ const bannedTestAudience = "did:web:spindle.test"
 // the knot's own notify call is exempt, the pusher is checked on the event path
 var bannedCheckExempt = map[string]bool{"/" + org_tangled.EventNotifyEventNSID: true}
 
+func newKeyDirectory(t *testing.T, dids ...syntax.DID) (atcrypto.PrivateKey, *identity.MockDirectory) {
+	t.Helper()
+	priv, err := atcrypto.GeneratePrivateKeyP256()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, err := priv.PublicKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := identity.NewMockDirectory()
+	for _, did := range dids {
+		dir.Insert(identity.Identity{DID: did, Keys: map[string]identity.VerificationMethod{
+			"atproto": {Type: "Multikey", PublicKeyMultibase: pub.Multibase()},
+		}})
+	}
+	return priv, dir
+}
+
 func serveRecovering(h http.Handler, req *http.Request) (rec *httptest.ResponseRecorder, panicked any) {
 	rec = httptest.NewRecorder()
 	defer func() { panicked = recover() }()
@@ -37,17 +55,7 @@ func serveRecovering(h http.Handler, req *http.Request) (rec *httptest.ResponseR
 
 func TestBannedDidIsRefusedOnEveryAuthedRoute(t *testing.T) {
 	banned := syntax.DID("did:plc:bannedactor")
-	priv, err := atcrypto.GeneratePrivateKeyP256()
-	if err != nil {
-		t.Fatal(err)
-	}
-	pub, err := priv.PublicKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	ident := &identity.Identity{DID: banned, Keys: map[string]identity.VerificationMethod{
-		"atproto": {Type: "Multikey", PublicKeyMultibase: pub.Multibase()},
-	}}
+	priv, dir := newKeyDirectory(t, banned)
 	d, _ := newTestXrpcDB(t)
 	if err := d.PutBan(db.BanEntry{SubjectDid: banned}); err != nil {
 		t.Fatal(err)
@@ -56,11 +64,11 @@ func TestBannedDidIsRefusedOnEveryAuthedRoute(t *testing.T) {
 		Logger:      slog.Default(),
 		Db:          d,
 		Config:      &config.Config{},
-		ServiceAuth: serviceauth.NewServiceAuth(slog.Default(), idresolver.MockDirectory{Ident: ident}, bannedTestAudience),
+		ServiceAuth: serviceauth.NewServiceAuth(slog.Default(), dir, bannedTestAudience),
 	}
 	router := x.Router()
 
-	// inline groups hide middleware, so authed means refusing a call with no token
+	// inline groups hide middleware, a route counts as authed when it refuses a call with no token
 	type route struct{ method, path string }
 	var authed []route
 	walk := func(method, path string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
@@ -107,20 +115,7 @@ func TestBannedDidIsRefusedOnEveryAuthedRoute(t *testing.T) {
 
 func TestBannedCollaboratorIsCutOffButTheRepoKeepsWorkingForOthers(t *testing.T) {
 	f := newRepoPrincipalFixture(t)
-	priv, err := atcrypto.GeneratePrivateKeyP256()
-	if err != nil {
-		t.Fatal(err)
-	}
-	pub, err := priv.PublicKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	directory := identity.NewMockDirectory()
-	for _, did := range []syntax.DID{f.ownerDid, f.pusherDid} {
-		directory.Insert(identity.Identity{DID: did, Keys: map[string]identity.VerificationMethod{
-			"atproto": {Type: "Multikey", PublicKeyMultibase: pub.Multibase()},
-		}})
-	}
+	priv, directory := newKeyDirectory(t, f.ownerDid, f.pusherDid)
 	f.x.ServiceAuth = serviceauth.NewServiceAuth(slog.Default(), directory, bannedTestAudience)
 	router := f.x.Router()
 

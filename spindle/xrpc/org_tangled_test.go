@@ -85,22 +85,31 @@ func TestOrgCiGetAndQueryPipelines(t *testing.T) {
 	}
 }
 
-func TestOrgSecretInputValidation(t *testing.T) {
+// actor owns every repo, but rbac only grants repos[0]
+func newSecretsXrpc(t *testing.T, actor syntax.DID, repos ...syntax.DID) (*Xrpc, *fakeSecretsKnot) {
+	t.Helper()
 	d, enforcer := newTestXrpcDB(t)
-	actor := syntax.DID("did:plc:secretvalidator")
-	repo := syntax.DID("did:plc:secretvalidationrepo")
-	if err := d.AddRepo(db.Repo{Knot: "knot.test", Owner: actor, Rkey: "repo", RepoDid: repo}); err != nil {
-		t.Fatal(err)
+	for i, repo := range repos {
+		if err := d.AddRepo(db.Repo{Knot: "knot.test", Owner: actor, Rkey: syntax.RecordKey(fmt.Sprintf("repo-%d", i)), RepoDid: repo}); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := enforcer.AddRepo(actor.String(), rbac.ThisServer, repo.String()); err != nil {
+	if err := enforcer.AddRepo(actor.String(), rbac.ThisServer, repos[0].String()); err != nil {
 		t.Fatal(err)
 	}
 	vault, err := secrets.NewSQLiteManager(":memory:")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, knots := newFakeSecretsKnot(t, actor, repo)
-	x := &Xrpc{Logger: slog.Default(), Db: d, Enforcer: enforcer, Vault: vault, Knots: knots}
+	knot, knots := newFakeSecretsKnot(t, actor, repos...)
+	return &Xrpc{Logger: slog.Default(), Db: d, Enforcer: enforcer, Vault: vault, Knots: knots}, knot
+}
+
+func TestOrgSecretInputValidation(t *testing.T) {
+	actor := syntax.DID("did:plc:secretvalidator")
+	repo := syntax.DID("did:plc:secretvalidationrepo")
+	x, _ := newSecretsXrpc(t, actor, repo)
+	vault := x.Vault
 	valid := org_tangled.SecretAddSecret_Input{Repo: repo.String(), Key: "VALID_KEY", Value: "value"}
 	cases := map[string][]byte{
 		"malformed json": []byte("{"),
@@ -112,7 +121,7 @@ func TestOrgSecretInputValidation(t *testing.T) {
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
 			r := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(body))
-			r = r.WithContext(context.WithValue(r.Context(), ActorDid, actor))
+			r = withActor(r, actor)
 			w := httptest.NewRecorder()
 			x.handleOrgTangledSecretAddSecret(w, r)
 			if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "InvalidRequest") {
@@ -126,7 +135,7 @@ func TestOrgSecretInputValidation(t *testing.T) {
 	}
 
 	r := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(mustJSON(t, org_tangled.SecretAddSecret_Input{Repo: repo.String(), Key: "key_with_underscores", Value: "value"})))
-	r = r.WithContext(context.WithValue(r.Context(), ActorDid, actor))
+	r = withActor(r, actor)
 	w := httptest.NewRecorder()
 	x.handleOrgTangledSecretAddSecret(w, r)
 	if w.Code != http.StatusOK {
@@ -197,33 +206,20 @@ func mustJSON(t *testing.T, value any) []byte {
 }
 
 func TestOrgSecretsAreIsolatedByResolvedRepo(t *testing.T) {
-	d, enforcer := newTestXrpcDB(t)
 	actor := syntax.DID("did:plc:settingsactor")
 	repoA := syntax.DID("did:plc:secretrepoa")
 	repoB := syntax.DID("did:plc:secretrepob")
-	for i, repo := range []syntax.DID{repoA, repoB} {
-		if err := d.AddRepo(db.Repo{Knot: "knot.test", Owner: actor, Rkey: syntax.RecordKey(fmt.Sprintf("repo-%d", i)), RepoDid: repo}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := enforcer.AddRepo(actor.String(), rbac.ThisServer, repoA.String()); err != nil {
-		t.Fatal(err)
-	}
-	vault, err := secrets.NewSQLiteManager(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
+	x, knot := newSecretsXrpc(t, actor, repoA, repoB)
+	knot.owners = map[syntax.DID]syntax.DID{repoB: "did:plc:someoneelse"}
+	vault := x.Vault
 	for _, repo := range []syntax.DID{repoA, repoB} {
 		if err := vault.AddSecret(context.Background(), secrets.UnlockedSecret{Repo: secrets.RepoIdentifier(repo), Key: "SAME_KEY", Value: repo.String(), CreatedAt: time.Now(), CreatedBy: actor}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	knot, knots := newFakeSecretsKnot(t, actor, repoA, repoB)
-	knot.owners = map[syntax.DID]syntax.DID{repoB: "did:plc:someoneelse"}
-	x := &Xrpc{Logger: slog.Default(), Db: d, Enforcer: enforcer, Vault: vault, Knots: knots}
 	request := func(repo syntax.DID) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, "/?repo="+repo.String(), nil)
-		r = r.WithContext(context.WithValue(r.Context(), ActorDid, actor))
+		r = withActor(r, actor)
 		w := httptest.NewRecorder()
 		x.handleOrgTangledSecretListSecrets(w, r)
 		return w
@@ -241,7 +237,7 @@ func TestOrgSecretsAreIsolatedByResolvedRepo(t *testing.T) {
 	}
 	removeBody, _ := json.Marshal(org_tangled.SecretRemoveSecret_Input{Repo: repoB.String(), Key: "SAME_KEY"})
 	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(string(removeBody)))
-	r = r.WithContext(context.WithValue(r.Context(), ActorDid, actor))
+	r = withActor(r, actor)
 	w := httptest.NewRecorder()
 	x.handleOrgTangledSecretRemoveSecret(w, r)
 	if w.Code != http.StatusForbidden {
@@ -300,7 +296,7 @@ func TestResolveKnownRepoDidContract(t *testing.T) {
 func TestAuthorizeOrgSecretRepoRequiresTypedActor(t *testing.T) {
 	x, _, repo := newOrgPipelineXrpc(t)
 	r := httptest.NewRequest(http.MethodGet, "/", nil)
-	r = r.WithContext(context.WithValue(r.Context(), ActorDid, "did:plc:not-typed"))
+	r = withActor(r, "did:plc:not-typed")
 	w := httptest.NewRecorder()
 	if _, _, ok := x.authorizeOrgSecretRepo(w, r, repo); ok {
 		t.Fatal("string actor unexpectedly authorized")
@@ -410,24 +406,12 @@ func TestNormalizeOrgTriggerKinds(t *testing.T) {
 }
 
 func TestOrgSecretConflictErrors(t *testing.T) {
-	d, enforcer := newTestXrpcDB(t)
 	actor := syntax.DID("did:plc:secret-errors")
 	repo := syntax.DID("did:plc:secret-errors-repo")
-	if err := d.AddRepo(db.Repo{Knot: "knot.test", Owner: actor, Rkey: "repo", RepoDid: repo}); err != nil {
-		t.Fatal(err)
-	}
-	if err := enforcer.AddRepo(actor.String(), rbac.ThisServer, repo.String()); err != nil {
-		t.Fatal(err)
-	}
-	vault, err := secrets.NewSQLiteManager(":memory:")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, knots := newFakeSecretsKnot(t, actor, repo)
-	x := &Xrpc{Logger: slog.Default(), Db: d, Enforcer: enforcer, Vault: vault, Knots: knots}
+	x, _ := newSecretsXrpc(t, actor, repo)
 	request := func(handler func(http.ResponseWriter, *http.Request), value any) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(mustJSON(t, value)))
-		request = request.WithContext(context.WithValue(request.Context(), ActorDid, actor))
+		request = withActor(request, actor)
 		response := httptest.NewRecorder()
 		handler(response, request)
 		return response

@@ -2,7 +2,6 @@ package xrpc
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -19,7 +18,7 @@ func sendReleaseNars(h http.HandlerFunc, actor syntax.DID, nars []string) *httpt
 	body, _ := json.Marshal(org_tangled.TempSpindleQuotaReleaseNars_Input{Nars: nars})
 	req := httptest.NewRequest(http.MethodPost, "/"+org_tangled.TempSpindleQuotaReleaseNarsNSID, bytes.NewReader(body))
 	if actor != "" {
-		req = req.WithContext(context.WithValue(req.Context(), ActorDid, actor))
+		req = withActor(req, actor)
 	}
 	w := httptest.NewRecorder()
 	h(w, req)
@@ -31,6 +30,15 @@ func seedNixAllocation(t *testing.T, x *Xrpc, key string, amount int64) {
 	if _, err := x.Db.Exec(`insert into quota_allocations (repo_did, resource, kind, key, amount) values ('did:plc:r', 'cache_storage_bytes', 'nix_cache', ?, ?)`, key, amount); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func allocationsLeft(t *testing.T, x *Xrpc) int {
+	t.Helper()
+	var left int
+	if err := x.Db.QueryRow(`select count(*) from quota_allocations`).Scan(&left); err != nil {
+		t.Fatal(err)
+	}
+	return left
 }
 
 func TestReleaseNarsGivesBackWhatMatchesAndReportsTheRest(t *testing.T) {
@@ -48,9 +56,8 @@ func TestReleaseNarsGivesBackWhatMatchesAndReportsTheRest(t *testing.T) {
 	if out.Released != 1 || out.Bytes != 70 || len(out.Unmatched) != 1 || out.Unmatched[0] != "nar/unknown.nar.xz" {
 		t.Fatalf("output = %+v, want 1 released, 70 bytes and the unknown nar unmatched", out)
 	}
-	var left int
-	if err := x.Db.QueryRow(`select count(*) from quota_allocations`).Scan(&left); err != nil || left != 0 {
-		t.Fatalf("allocations left = %d, %v", left, err)
+	if left := allocationsLeft(t, x); left != 0 {
+		t.Fatalf("allocations left = %d", left)
 	}
 }
 
@@ -64,9 +71,8 @@ func TestReleaseNarsIsForAdminsOnly(t *testing.T) {
 	if w := sendReleaseNars(x.ReleaseNars, "", []string{"nar/a.nar.xz"}); w.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous status = %d, want 401", w.Code)
 	}
-	var left int
-	if err := x.Db.QueryRow(`select count(*) from quota_allocations`).Scan(&left); err != nil || left != 1 {
-		t.Fatalf("a refused call released the allocation, left = %d, %v", left, err)
+	if left := allocationsLeft(t, x); left != 1 {
+		t.Fatalf("a refused call released the allocation, left = %d", left)
 	}
 }
 
@@ -80,9 +86,8 @@ func TestReleaseNarsRefusesABannedAdmin(t *testing.T) {
 	if w := sendReleaseNars(x.refuseBanned(http.HandlerFunc(x.ReleaseNars)).ServeHTTP, owner, []string{"nar/a.nar.xz"}); w.Code != http.StatusForbidden {
 		t.Fatalf("banned admin status = %d, want 403", w.Code)
 	}
-	var left int
-	if err := x.Db.QueryRow(`select count(*) from quota_allocations`).Scan(&left); err != nil || left != 1 {
-		t.Fatalf("a banned admin released the allocation, left = %d, %v", left, err)
+	if left := allocationsLeft(t, x); left != 1 {
+		t.Fatalf("a banned admin released the allocation, left = %d", left)
 	}
 }
 

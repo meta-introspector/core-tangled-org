@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 )
@@ -14,12 +13,10 @@ import (
 func TestHungTargetDoesNotStarveOtherTargets(t *testing.T) {
 	database := newTestDB(t)
 
-	var mu sync.Mutex
-	arrived := map[string]bool{}
+	const healthy = 5
+	arrived := make(chan string, healthy)
 	fast := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		arrived[r.URL.Path] = true
-		mu.Unlock()
+		arrived <- r.URL.Path
 	}))
 	t.Cleanup(fast.Close)
 
@@ -33,7 +30,7 @@ func TestHungTargetDoesNotStarveOtherTargets(t *testing.T) {
 	t.Cleanup(hung.Close)
 
 	s := New(database, true)
-	// lifo, so the service drains before hung.Close cuts its requests
+	// cleanups run in reverse, and the service has to drain before hung.Close cuts it off
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
@@ -41,28 +38,22 @@ func TestHungTargetDoesNotStarveOtherTargets(t *testing.T) {
 	})
 	t.Cleanup(func() { close(stop) })
 
-	// more than the queue holds, all to one host that never answers
+	// more than the queue holds, all to a host that never answers
 	for i := range 300 {
 		s.dispatch(hookJob(context.Background(), fmt.Sprintf("%s/hung%d", hung.URL, i)))
 	}
-	// lanes are per hostname, so localhost is its own lane apart from 127.0.0.1
+	// webhook queues are per hostname, and localhost gets a different one from 127.0.0.1
 	otherHost := strings.Replace(fast.URL, "127.0.0.1", "localhost", 1)
-	const healthy = 5
 	for i := range healthy {
 		s.dispatch(hookJob(context.Background(), fmt.Sprintf("%s/ok%d", otherHost, i)))
 	}
 
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		mu.Lock()
-		got := len(arrived)
-		mu.Unlock()
-		if got == healthy {
-			return
-		}
-		if time.Now().After(deadline) {
+	timeout := time.After(5 * time.Second)
+	for got := range healthy {
+		select {
+		case <-arrived:
+		case <-timeout:
 			t.Fatalf("%d of %d healthy deliveries arrived within 5s while another target hung", got, healthy)
 		}
-		time.Sleep(20 * time.Millisecond)
 	}
 }

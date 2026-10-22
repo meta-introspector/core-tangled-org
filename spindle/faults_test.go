@@ -17,8 +17,6 @@ import (
 	"tangled.org/core/spindle/knotclient"
 )
 
-const faultNewOwner = syntax.DID("did:plc:newowner")
-
 var (
 	opCreate = jmodels.CommitOperationCreate
 	opDelete = jmodels.CommitOperationDelete
@@ -328,10 +326,10 @@ func TestPartlyFailedCatchUpIsRetriedOnTheNextBoot(t *testing.T) {
 	n.stop()
 
 	// only the repo backfill can see this, the old owner's declaration is gone
-	w.knot.put(testRepoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, manifestRecord(faultNewOwner, "repo", w.spindleDid()))
+	w.knot.put(testRepoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, manifestRecord(testNewOwner, "repo", w.spindleDid()))
 	w.undeclare("repo")
-	w.knot.declare(faultNewOwner, "repo", testRepoDid)
-	w.plc.setPDS(faultNewOwner, w.knot.srv.URL)
+	w.knot.declare(testNewOwner, "repo", testRepoDid)
+	w.plc.setPDS(testNewOwner, w.knot.srv.URL)
 	w.js.forget()
 	w.js.filler()
 	w.setHydrantFailing(testRepoDid, true)
@@ -348,7 +346,7 @@ func TestPartlyFailedCatchUpIsRetriedOnTheNextBoot(t *testing.T) {
 	n3 := w.boot()
 	eventually(t, 40*time.Second, "the repo to be backfilled on the next boot", func() bool {
 		rows := repoRows(t, n3.s, testRepoDid)
-		return len(rows) == 1 && rows[0].Owner == faultNewOwner
+		return len(rows) == 1 && rows[0].Owner == testNewOwner
 	})
 	if got := w.hyd.erasedDids()[erased:]; slices.Contains(got, testOwner) {
 		t.Errorf("the owner backfilled in the first catch-up but was redone, erased %v", got)

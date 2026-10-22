@@ -47,14 +47,13 @@ type fakeKnot struct {
 	bare404 bool
 	// answers 500 for this collection only, the knot also plays the owner's pds
 	failCollection string
-	// runs before the lock, so a hook can stall one request without stalling the rest
+	// runs before the lock, otherwise a stalled hook would block the other requests
 	beforeAnswer func(r *http.Request)
 	failVersions bool
 
 	// who wrote each version of a record, oldest first, keyed like records
 	editors map[string][]syntax.DID
-	// a read at bafyv<n> cid gets the nth body
-	bodies map[string][]map[string]any
+	bodies  map[string][]map[string]any
 }
 
 func newFakeKnot(t *testing.T) *fakeKnot {
@@ -231,7 +230,7 @@ func newEnsureEnv(t *testing.T) *ensureEnv {
 	})
 	s.knots = knotclient.New(dir, http.DefaultClient, true)
 
-	for _, owner := range []syntax.DID{testOwner, "did:plc:newowner"} {
+	for _, owner := range []syntax.DID{testOwner, testNewOwner} {
 		dir.Insert(identity.Identity{
 			DID: owner,
 			Services: map[string]identity.ServiceEndpoint{
@@ -269,6 +268,20 @@ func (e *ensureEnv) ensure(t *testing.T) *db.Repo {
 }
 
 func (e *ensureEnv) rows(t *testing.T) []db.Repo { return repoRows(t, e.s, testRepoDid) }
+
+func (e *ensureEnv) wantNoRows(t *testing.T) {
+	t.Helper()
+	if rows := e.rows(t); len(rows) != 0 {
+		t.Fatalf("rows = %+v", rows)
+	}
+}
+
+func (e *ensureEnv) banOwner(t *testing.T) {
+	t.Helper()
+	if err := e.s.db.PutBan(db.BanEntry{SubjectDid: testOwner}); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func (e *ensureEnv) collaborator(t *testing.T, who syntax.DID) bool {
 	return isCollaborator(t, e.s, testRepoDid, who)
@@ -315,9 +328,7 @@ func TestEnsureRepoNotServedWhenTheManifestIsForSomeoneElse(t *testing.T) {
 			if repo := env.ensure(t); repo != nil {
 				t.Fatalf("repo = %+v, want it not served", repo)
 			}
-			if rows := env.rows(t); len(rows) != 0 {
-				t.Fatalf("rows = %+v", rows)
-			}
+			env.wantNoRows(t)
 		})
 	}
 }
@@ -342,9 +353,7 @@ func TestEnsureRepoForgetsARepoWithAMalformedManifestIdentity(t *testing.T) {
 			if repo := env.ensure(t); repo != nil {
 				t.Fatalf("repo = %+v, want it not served", repo)
 			}
-			if rows := env.rows(t); len(rows) != 0 {
-				t.Fatalf("rows = %+v", rows)
-			}
+			env.wantNoRows(t)
 			if env.secrets(t) != 1 {
 				t.Error("a bad manifest dropped the secrets")
 			}
@@ -362,9 +371,7 @@ func TestEnsureRepoForgetsARepoWhoseDeclarationPointsElsewhere(t *testing.T) {
 	if env.ensure(t) != nil {
 		t.Fatal("repo served with a declaration pointing at another repo")
 	}
-	if rows := env.rows(t); len(rows) != 0 {
-		t.Fatalf("rows = %+v", rows)
-	}
+	env.wantNoRows(t)
 	if env.secrets(t) != 1 {
 		t.Error("a hijacked declaration dropped the secrets")
 	}
@@ -444,9 +451,7 @@ func TestEnsureRepoForgetsARepoThatMoved(t *testing.T) {
 	if env.ensure(t) != nil {
 		t.Fatal("moved repo still served")
 	}
-	if rows := env.rows(t); len(rows) != 0 {
-		t.Fatalf("rows = %+v", rows)
-	}
+	env.wantNoRows(t)
 	if env.collaborator(t, testBob) {
 		t.Error("collaborator acl outlived the repo")
 	}
@@ -479,9 +484,7 @@ func TestEnsureRepoWipesARepoWhoseManifestIsGone(t *testing.T) {
 	if env.ensure(t) != nil {
 		t.Fatal("repo served without a manifest")
 	}
-	if rows := env.rows(t); len(rows) != 0 {
-		t.Fatalf("rows = %+v", rows)
-	}
+	env.wantNoRows(t)
 	if env.secrets(t) != 0 {
 		t.Error("secrets of a repo the knot says is gone were kept")
 	}
@@ -562,9 +565,7 @@ func TestEnsureRepoRefusesOwnersOutsideTheAllowList(t *testing.T) {
 	if env.ensure(t) != nil {
 		t.Fatal("repo of a non-member served")
 	}
-	if rows := env.rows(t); len(rows) != 0 {
-		t.Fatalf("rows = %+v", rows)
-	}
+	env.wantNoRows(t)
 }
 
 func TestEnsureRepoShouldFollowAdmission(t *testing.T) {
@@ -598,9 +599,7 @@ func TestEnsureRepoShouldFollowAdmission(t *testing.T) {
 				}
 			}
 			if tc.banned {
-				if err := env.s.db.PutBan(db.BanEntry{SubjectDid: testOwner}); err != nil {
-					t.Fatal(err)
-				}
+				env.banOwner(t)
 			}
 
 			if served := env.ensure(t) != nil; served != tc.served {
@@ -615,16 +614,12 @@ func TestEnsureRepoRefusesBannedOwners(t *testing.T) {
 	env.serve("repo")
 	env.ensure(t)
 	env.addSecret(t)
-	if err := env.s.db.PutBan(db.BanEntry{SubjectDid: testOwner}); err != nil {
-		t.Fatal(err)
-	}
+	env.banOwner(t)
 
 	if env.ensure(t) != nil {
 		t.Fatal("banned owner's repo served")
 	}
-	if rows := env.rows(t); len(rows) != 0 {
-		t.Fatalf("rows = %+v", rows)
-	}
+	env.wantNoRows(t)
 	if env.secrets(t) != 0 {
 		t.Error("a ban kept the secrets")
 	}
@@ -632,9 +627,7 @@ func TestEnsureRepoRefusesBannedOwners(t *testing.T) {
 
 func TestRegisterRepoChecksTheBanAtTheCommitPoint(t *testing.T) {
 	env := newEnsureEnv(t)
-	if err := env.s.db.PutBan(db.BanEntry{SubjectDid: testOwner}); err != nil {
-		t.Fatal(err)
-	}
+	env.banOwner(t)
 
 	repo := &db.Repo{Knot: env.knot.host(), Owner: testOwner, Rkey: "repo", RepoDid: testRepoDid}
 	if err := env.s.registerRepo(context.Background(), slog.Default(), repo); !errors.Is(err, errBanned) {
@@ -650,13 +643,12 @@ func TestEnsureRepoTransfersToTheDeclaredOwner(t *testing.T) {
 	env.serve("repo")
 	env.ensure(t)
 
-	other := syntax.DID("did:plc:newowner")
-	env.knot.put(testRepoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, manifestRecord(other, "repo", env.spindleDid()))
-	env.knot.declare(other, "repo", testRepoDid)
+	env.knot.put(testRepoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, manifestRecord(testNewOwner, "repo", env.spindleDid()))
+	env.knot.declare(testNewOwner, "repo", testRepoDid)
 	env.ensure(t)
 
 	rows := env.rows(t)
-	if len(rows) != 1 || rows[0].Owner != other {
+	if len(rows) != 1 || rows[0].Owner != testNewOwner {
 		t.Fatalf("rows = %+v", rows)
 	}
 	if ok, _ := env.s.e.IsRepoOwner(testOwner.String(), rbac.ThisServer, testRepoDid.String()); ok {
