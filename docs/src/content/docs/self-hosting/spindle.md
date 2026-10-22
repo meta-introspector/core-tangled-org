@@ -250,6 +250,8 @@ during lookup or cleanup.
 `SPINDLE_QUOTA_USER_*` and `SPINDLE_QUOTA_REPO_*` cap what one owner or
 one repository can use at a time: `WORKFLOWS`, `VCPUS`, `MEMORY_MIB`,
 `DISK_MIB`, `CACHE_STORAGE_MIB`, and `WEBHOOKS`. `0` means unlimited.
+`CI_MINUTES_MONTHLY` is different: it caps total workflow minutes per
+calendar month (UTC) instead of what runs at once.
 Override them per DID at runtime:
 
 ```sh

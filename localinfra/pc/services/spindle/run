@@ -23,7 +23,7 @@ export SSL_CERT_FILE=$TNGL_CERTS/root.crt
 
 # 0 is the off switch for these quotas, compose does the same
 for scope in USER REPO; do
-	for resource in CACHE_STORAGE_MIB WORKFLOWS VCPUS MEMORY_MIB DISK_MIB; do
+	for resource in CACHE_STORAGE_MIB WORKFLOWS VCPUS MEMORY_MIB DISK_MIB CI_MINUTES_MONTHLY; do
 		export "SPINDLE_QUOTA_${scope}_${resource}=0"
 	done
 done

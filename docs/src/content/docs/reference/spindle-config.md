@@ -208,6 +208,13 @@ them per DID with `org.tangled.temp.spindle.quota.*` or `spindle quota`.
 | `SPINDLE_QUOTA_{USER,REPO}_DISK_MIB`          | `0`     | Concurrent disk.      |
 | `SPINDLE_QUOTA_{USER,REPO}_CACHE_STORAGE_MIB` | `0`     | CI cache storage.     |
 | `SPINDLE_QUOTA_{USER,REPO}_WEBHOOKS`          | `0`     | Webhooks.             |
+| `SPINDLE_QUOTA_{USER,REPO}_CI_MINUTES_MONTHLY` | `0`     | CI minutes per calendar month (UTC), see below. |
+
+`CI_MINUTES_MONTHLY` is consumed rather than held: each finished workflow
+adds its wall-clock minutes (rounded up, from when it starts running, not
+from when it queues) to the owner and the repo, and a workflow that starts
+once either is used up fails with `quota_denied`. Running workflows are
+never stopped. The per-DID override resource is `ci_minutes_monthly`.
 
 ## OIDC
 
