@@ -168,6 +168,50 @@ impl Serialize for LinkSource {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Envelope {
+    Itself,
+    Repo,
+    Rkey,
+}
+
+#[derive(Debug)]
+struct Target {
+    path: RecordPath,
+    envelope: Envelope,
+}
+
+impl Target {
+    fn parse(raw: &str) -> Result<Self, String> {
+        let (path, envelope) = match raw.split_once(':') {
+            None => (raw, Envelope::Itself),
+            Some((path, ".")) => (path, Envelope::Itself),
+            Some((path, ".repo")) => (path, Envelope::Repo),
+            Some((path, ".rkey")) => (path, Envelope::Rkey),
+            Some((_, other)) => {
+                return Err(format!(
+                    "unknown envelope {other:?}, only `.`, `.repo` and `.rkey` are supported"
+                ));
+            }
+        };
+        Ok(Self {
+            path: RecordPath::parse(path)?,
+            envelope,
+        })
+    }
+
+    fn pick(&self, reference: SubjectRef) -> Option<SubjectRef> {
+        match self.envelope {
+            Envelope::Itself => Some(reference),
+            Envelope::Repo => repo_did(&reference).map(SubjectRef::Did),
+            Envelope::Rkey => {
+                let rkey = reference.as_uri()?.rkey()?;
+                Did::new_owned(rkey.as_ref()).ok().map(SubjectRef::Did)
+            }
+        }
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub struct LinkDescriptor {
     /// constellation link source
@@ -215,7 +259,7 @@ pub async fn enrich(
                     .iter()
                     .enumerate()
                     .map(|(target_index, path)| {
-                        RecordPath::parse(path).map_err(|e| {
+                        Target::parse(path).map_err(|e| {
                             XrpcError::InvalidParams(format!(
                                 "enrich[{descriptor_index}].targets[{target_index}] {path:?}: {e}"
                             ))
@@ -250,9 +294,13 @@ pub async fn enrich(
                 let mut seen: HashSet<SubjectRef> = HashSet::new();
                 match &targets {
                     Some(targets) => {
-                        for path in targets {
-                            for node in walk_path(path, [&inner]) {
-                                collect_ref(node, &mut refs, &mut seen);
+                        for target in targets {
+                            for node in walk_path(&target.path, [&inner]) {
+                                if let Some(reference) = ref_of(node).and_then(|r| target.pick(r))
+                                    && seen.insert(reference.clone())
+                                {
+                                    refs.push(reference);
+                                }
                             }
                         }
                     }
@@ -554,7 +602,7 @@ fn shape_accepts(shape: SubjectShape, reference: &SubjectRef) -> bool {
 
 /// a value counts as a reference if it is a did string or an at-uri string
 /// with collection and rkey, or a {uri, cid} strong ref
-fn collect_ref(value: &Value, refs: &mut Vec<SubjectRef>, seen: &mut HashSet<SubjectRef>) {
+fn ref_of(value: &Value) -> Option<SubjectRef> {
     let candidate = match value {
         Value::String(s) => Some(s.as_str()),
         Value::Object(o) => o
@@ -563,8 +611,8 @@ fn collect_ref(value: &Value, refs: &mut Vec<SubjectRef>, seen: &mut HashSet<Sub
             .filter(|_| o.contains_key("cid")),
         _ => None,
     };
-    let Some(candidate) = candidate else { return };
-    let reference = if candidate.starts_with("did:") {
+    let candidate = candidate?;
+    if candidate.starts_with("did:") {
         Did::<DefaultStr>::new_owned(candidate)
             .ok()
             .map(SubjectRef::Did)
@@ -579,8 +627,11 @@ fn collect_ref(value: &Value, refs: &mut Vec<SubjectRef>, seen: &mut HashSet<Sub
             .map(SubjectRef::Uri)
     } else {
         None
-    };
-    if let Some(reference) = reference
+    }
+}
+
+fn collect_ref(value: &Value, refs: &mut Vec<SubjectRef>, seen: &mut HashSet<SubjectRef>) {
+    if let Some(reference) = ref_of(value)
         && seen.insert(reference.clone())
     {
         refs.push(reference);
@@ -731,6 +782,29 @@ mod tests {
         collect_ref(&json!("oppi.li"), &mut refs, &mut seen);
         collect_ref(&json!("did:plc:abc"), &mut refs, &mut seen);
         assert_eq!(refs.len(), 3);
+    }
+
+    #[test]
+    fn targets_pick_a_ref_or_its_envelope() {
+        let follow = json!({"uri": "at://did:plc:fan/org.tangled.graph.follow/did:plc:star"});
+        let pick = |raw: &str| {
+            let target = Target::parse(raw).unwrap();
+            walk_path(&target.path, [&follow])
+                .into_iter()
+                .filter_map(|node| ref_of(node).and_then(|r| target.pick(r)))
+                .map(|r| r.as_str().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let whole = "at://did:plc:fan/org.tangled.graph.follow/did:plc:star";
+        assert_eq!(pick("uri"), [whole]);
+        assert_eq!(pick("uri:."), [whole]);
+        assert_eq!(pick("uri:.repo"), ["did:plc:fan"]);
+        assert_eq!(pick("uri:.rkey"), ["did:plc:star"]);
+        let star = json!({"uri": "at://did:plc:fan/org.tangled.feed.star/3kabc"});
+        let target = Target::parse("uri:.rkey").unwrap();
+        assert!(target.pick(ref_of(&star["uri"]).unwrap()).is_none());
+        assert!(Target::parse("uri:.collection").is_err());
+        assert!(Target::parse("uri:subject").is_err());
     }
 
     #[test]

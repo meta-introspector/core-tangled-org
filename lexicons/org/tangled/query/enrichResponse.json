@@ -94,7 +94,7 @@
           "items": {
             "type": "string"
           },
-          "description": "Record paths into the inner response selecting references for this payload. All references are considered when omitted."
+          "description": "Record paths into the inner response selecting references for this payload. A path can end in an envelope: path:.repo for a ref's author, path:.rkey for the did its rkey names, path:. for the ref itself. All references are considered when omitted."
         }
       }
     },

@@ -40,7 +40,7 @@ type QueryEnrichResponse_Labels struct {
 type QueryEnrichResponse_LinkDescriptor struct {
 	// source: Collection whose records are linked, a colon, then an index-backed path (subject or .repo), or . for the record the reference names, which hydrates into that collection's view.
 	Source string `json:"source" cborgen:"source"`
-	// targets: Record paths into the inner response selecting references for this payload. All references are considered when omitted.
+	// targets: Record paths into the inner response selecting references for this payload. A path can end in an envelope: path:.repo for a ref's author, path:.rkey for the did its rkey names, path:. for the ref itself. All references are considered when omitted.
 	Targets []string `json:"targets,omitempty" cborgen:"targets,omitempty"`
 	// type: NSID of the payload type to produce, which also defines the payload's shape. Results land at data[ref][source][type].
 	Type string `json:"type" cborgen:"type"`

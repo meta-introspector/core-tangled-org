@@ -20,7 +20,7 @@ const _linkDescriptorSchema = /*#__PURE__*/ v.object({
    */
   source: /*#__PURE__*/ v.string(),
   /**
-   * Record paths into the inner response selecting references for this payload. All references are considered when omitted.
+   * Record paths into the inner response selecting references for this payload. A path can end in an envelope: path:.repo for a ref's author, path:.rkey for the did its rkey names, path:. for the ref itself. All references are considered when omitted.
    */
   targets: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.array(/*#__PURE__*/ v.string()),
