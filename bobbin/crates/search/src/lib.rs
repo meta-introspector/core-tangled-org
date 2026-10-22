@@ -214,6 +214,7 @@ pub enum FacetKind {
     Label(Vec<String>),
     /// the account that opened a ticket, or the owner of any other record
     Author(Vec<Did<DefaultStr>>),
+    Repo(Vec<Did<DefaultStr>>),
 }
 
 enum WriteOp {
@@ -688,6 +689,7 @@ impl Inner {
             FacetKind::Kind(kinds) => self.any_of(f.kind, kinds.iter().map(|k| k.as_str())),
             FacetKind::Label(keys) => self.any_of(f.label, keys.iter().map(String::as_str)),
             FacetKind::Author(dids) => self.any_of(f.author, dids.iter().map(|d| d.as_str())),
+            FacetKind::Repo(dids) => self.any_of(f.repo, dids.iter().map(|d| d.as_str())),
         }
     }
 
@@ -1203,6 +1205,36 @@ mod tests {
             repos(&idx.search(typed("k", true)).await.unwrap()).is_empty(),
             "a single letter is not a prefix"
         );
+    }
+
+    #[tokio::test]
+    async fn repo_facets_keep_or_drop_the_listed_repos() {
+        let idx = seeded(vec![
+            repo("did:plc:a", "kelp", "", &[], ""),
+            repo("did:plc:b", "kelp", "", &[], ""),
+            repo("did:plc:c", "kelp", "", &[], ""),
+        ])
+        .await;
+        let run = |facet: Facet| {
+            let mut request = SearchRequest::words("kelp", 10);
+            request.filters.facets.push(facet);
+            let idx = &idx;
+            async move {
+                let mut found = repos(&idx.search(request).await.unwrap());
+                found.sort();
+                found
+            }
+        };
+        let listed = || vec![did("did:plc:a"), did("did:plc:c")];
+        assert_eq!(
+            run(Facet::is(FacetKind::Repo(listed()))).await,
+            ["did:plc:a", "did:plc:c"]
+        );
+        assert_eq!(
+            run(Facet::not(FacetKind::Repo(listed()))).await,
+            ["did:plc:b"]
+        );
+        assert!(run(Facet::is(FacetKind::Repo(Vec::new()))).await.is_empty());
     }
 
     #[tokio::test]

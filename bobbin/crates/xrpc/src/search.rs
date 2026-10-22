@@ -24,6 +24,7 @@ use crate::{
 };
 
 const TICKET_NSID: &str = "org.tangled.track.ticket";
+const REPO_NSID: &str = "org.tangled.repo.manifest";
 const COMMENT_NSID: &str = "org.tangled.feed.comment";
 const MAX_LABEL_PARAMS: usize = 16;
 
@@ -174,6 +175,7 @@ async fn build_request(state: &AppState, p: SearchParams) -> Result<SearchReques
 
     let query_sort = query.sort();
     ticket_scoped |= query.targets_tickets();
+    let repo_scoped = query.targets_repos();
     let mut text = Vec::new();
     for clause in query.clauses {
         let negated = clause.negated;
@@ -212,6 +214,14 @@ async fn build_request(state: &AppState, p: SearchParams) -> Result<SearchReques
                     kind: FacetKind::Author(dids),
                 });
             }
+            Term::Language(names) => filters.facets.push(Facet {
+                negated,
+                kind: FacetKind::Repo(
+                    state
+                        .languages
+                        .repos_with_primary(names.iter().map(String::as_str)),
+                ),
+            }),
             Term::Sort(_) => {}
         }
     }
@@ -243,6 +253,7 @@ async fn build_request(state: &AppState, p: SearchParams) -> Result<SearchReques
     let ticket_nsid = nsid_static(TICKET_NSID);
     match &filters.nsid {
         None if ticket_scoped => filters.nsid = Some(ticket_nsid),
+        None if repo_scoped => filters.nsid = Some(nsid_static(REPO_NSID)),
         Some(n) if *n == ticket_nsid => ticket_scoped = true,
         _ => {}
     }

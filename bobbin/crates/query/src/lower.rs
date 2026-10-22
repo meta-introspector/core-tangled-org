@@ -11,7 +11,7 @@ const AUTHOR_EXPECTED: &str = "a did";
 const SORT_EXPECTED: &str = "relevance, created-desc or created-asc";
 
 /// the known qualifier keys
-pub const QUALIFIERS: &[&str] = &["is", "type", "label", "author", "sort"];
+pub const QUALIFIERS: &[&str] = &["is", "type", "label", "author", "language", "sort"];
 
 /// parses the query and fails if a clause is not valid
 pub fn parse(input: &str) -> Result<Query, QueryErrors> {
@@ -114,12 +114,8 @@ impl Lowering {
             "type" => self
                 .each(key, &values, TYPE_EXPECTED, TicketKind::parse)
                 .map(Term::Kind),
-            "label" => Some(Term::Label(
-                values
-                    .into_iter()
-                    .map(|v| v.text.trim().to_owned())
-                    .collect(),
-            )),
+            "label" => Some(Term::Label(names(values))),
+            "language" => Some(Term::Language(names(values))),
             "author" => self
                 .each(key, &values, AUTHOR_EXPECTED, |v| {
                     v.starts_with("did:").then(|| v.to_owned())
@@ -213,6 +209,13 @@ impl Lowering {
     }
 }
 
+fn names(values: Vec<RawValue>) -> Vec<String> {
+    values
+        .into_iter()
+        .map(|v| v.text.trim().to_owned())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -302,6 +305,29 @@ mod tests {
                     Term::Label(vec!["bug".into(), "good first issue".into()])
                 ),
                 (true, Term::Label(vec!["wontfix".into()])),
+            ]
+        );
+    }
+
+    #[test]
+    fn languages_take_names() {
+        let parsed = parse(r#"kelp language:Rust,"Jupyter Notebook" -language:Go lang:C"#).unwrap();
+        assert!(parsed.targets_repos());
+        assert!(!parsed.targets_tickets());
+        assert_eq!(
+            parsed
+                .clauses
+                .into_iter()
+                .map(|c| (c.negated, c.term))
+                .collect::<Vec<_>>(),
+            vec![
+                (false, word("kelp")),
+                (
+                    false,
+                    Term::Language(vec!["Rust".into(), "Jupyter Notebook".into()])
+                ),
+                (true, Term::Language(vec!["Go".into()])),
+                (false, word("lang:C")),
             ]
         );
     }

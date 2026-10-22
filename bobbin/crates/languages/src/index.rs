@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use gix_hash::ObjectId;
@@ -44,12 +45,42 @@ impl Interner {
         self.ids.insert(name, id);
         id
     }
+
+    fn named(&self, name: &str) -> Option<LanguageId> {
+        self.ids
+            .iter()
+            .find(|(known, _)| known.eq_ignore_ascii_case(name))
+            .map(|(_, id)| *id)
+    }
+}
+
+#[derive(Default)]
+struct ReposByLanguage(HashMap<LanguageId, HashSet<Did>>);
+
+impl ReposByLanguage {
+    fn insert(&mut self, language: LanguageId, repo: &Did) {
+        self.0.entry(language).or_default().insert(repo.clone());
+    }
+
+    fn remove(&mut self, language: LanguageId, repo: &Did) {
+        if let Entry::Occupied(mut repos) = self.0.entry(language) {
+            repos.get_mut().remove(repo);
+            if repos.get().is_empty() {
+                repos.remove();
+            }
+        }
+    }
+
+    fn repos<'a>(&'a self, languages: &'a [LanguageId]) -> impl Iterator<Item = &'a Did> {
+        languages.iter().filter_map(|id| self.0.get(id)).flatten()
+    }
 }
 
 #[derive(Default)]
 pub struct LanguageIndex {
     interner: RwLock<Interner>,
     repos: scc::HashMap<Did, Arc<RepoLanguages>>,
+    by_primary: RwLock<ReposByLanguage>,
 }
 
 impl LanguageIndex {
@@ -73,12 +104,42 @@ impl LanguageIndex {
                 .collect()
         };
         let entry = Arc::new(RepoLanguages { commit, sizes });
-        self.repos.upsert_sync(repo.clone(), Arc::clone(&entry));
+        let mut by_primary = self.by_primary.write();
+        let previous = self
+            .repos
+            .upsert_sync(repo.clone(), Arc::clone(&entry))
+            .and_then(|old| old.primary());
+        if previous != entry.primary() {
+            if let Some(previous) = previous {
+                by_primary.remove(previous, repo);
+            }
+            if let Some(primary) = entry.primary() {
+                by_primary.insert(primary, repo);
+            }
+        }
         entry
     }
 
     pub fn remove(&self, repo: &Did) -> bool {
-        self.repos.remove_sync(repo).is_some()
+        let mut by_primary = self.by_primary.write();
+        let Some((_, old)) = self.repos.remove_sync(repo) else {
+            return false;
+        };
+        if let Some(primary) = old.primary() {
+            by_primary.remove(primary, repo);
+        }
+        true
+    }
+
+    pub fn repos_with_primary<'a>(&self, names: impl IntoIterator<Item = &'a str>) -> Vec<Did> {
+        let ids: Vec<LanguageId> = {
+            let interner = self.interner.read();
+            names
+                .into_iter()
+                .filter_map(|name| interner.named(name))
+                .collect()
+        };
+        self.by_primary.read().repos(&ids).cloned().collect()
     }
 
     pub fn get(&self, repo: &Did) -> Option<Arc<RepoLanguages>> {
@@ -161,6 +222,23 @@ mod tests {
         let a = index.apply(&did("a"), oid('a'), [("Rust", 1)]);
         let b = index.apply(&did("b"), oid('b'), [("Rust", 2)]);
         assert_eq!(a.primary(), b.primary());
+    }
+
+    #[test]
+    fn repos_are_found_by_primary_language_in_any_case() {
+        let index = LanguageIndex::new();
+        index.apply(&did("a"), oid('a'), [("Rust", 10), ("Go", 1)]);
+        index.apply(&did("b"), oid('b'), [("Go", 10), ("Rust", 1)]);
+        index.apply(&did("c"), oid('c'), [("Rust", 3)]);
+        let mut rust = index.repos_with_primary(["rust"]);
+        rust.sort();
+        assert_eq!(rust, [did("a"), did("c")]);
+        assert_eq!(index.repos_with_primary(["Go", "Nope"]), [did("b")]);
+
+        index.apply(&did("a"), oid('d'), [("Go", 10)]);
+        assert_eq!(index.repos_with_primary(["Rust"]), [did("c")]);
+        assert!(index.remove(&did("c")));
+        assert!(index.repos_with_primary(["Rust"]).is_empty());
     }
 
     #[test]

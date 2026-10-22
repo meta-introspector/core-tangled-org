@@ -54,6 +54,10 @@ impl Query {
     pub fn targets_tickets(&self) -> bool {
         self.clauses.iter().any(|c| c.term.is_ticket_only())
     }
+
+    pub fn targets_repos(&self) -> bool {
+        self.clauses.iter().any(|c| c.term.is_repo_only())
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -74,12 +78,17 @@ pub enum Term {
     Label(Vec<String>),
     /// matches one of these dids
     Author(Vec<String>),
+    Language(Vec<String>),
     Sort(Sort),
 }
 
 impl Term {
     pub fn is_ticket_only(&self) -> bool {
         matches!(self, Self::State(_) | Self::Kind(_) | Self::Label(_))
+    }
+
+    pub fn is_repo_only(&self) -> bool {
+        matches!(self, Self::Language(_))
     }
 }
 
