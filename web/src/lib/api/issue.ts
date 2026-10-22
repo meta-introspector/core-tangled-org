@@ -22,7 +22,7 @@ import {
 } from "#lib/api/ticket.ts";
 import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
 import { jsonGet } from "#lib/api/_request.ts";
-import type { RecordList, TicketRecord, TicketState } from "#lib/api/records.ts";
+import type { TicketRecord, TicketState } from "#lib/api/records.ts";
 import type * as ShTangledRepoIssue from "#lib/api/lexicons/types/sh/tangled/repo/issue.ts";
 
 export type IssueRecord = ShTangledRepoIssue.Main;
@@ -110,9 +110,6 @@ export const removeTicket = async (
 	}
 	return { uri };
 };
-
-export const getIssues = (ctx: BobbinContext, issues: readonly AtUri[], init?: XrpcRequestInit) =>
-	jsonGet<RecordList<IssueRecord>>(ctx, "sh.tangled.repo.getIssues", { issues }, init);
 
 export type IssueState = "open" | "closed";
 

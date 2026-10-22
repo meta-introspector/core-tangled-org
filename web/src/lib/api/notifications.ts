@@ -1,10 +1,9 @@
 import { authedGet, authedPost, type DeliberiContext } from "#lib/api/deliberi.ts";
 import type { BobbinContext, QueryValue, XrpcRequestInit } from "#lib/api/client.ts";
 import { resolveMiniDoc } from "#lib/api/identity.ts";
-import { getReposByRepoDids } from "#lib/api/records.ts";
-import { getIssues } from "#lib/api/issue.ts";
-import { getPulls } from "#lib/api/records.ts";
-import { atUriOf, nsidOf } from "#lib/api/syntax.ts";
+import { getReposByRepoDids, getTickets } from "#lib/api/records.ts";
+import { TICKET_COLLECTION } from "#lib/api/ticket.ts";
+import { nsidOf } from "#lib/api/syntax.ts";
 import { didFromUri, rkeyFromUri } from "#lib/api/uri.ts";
 import type {
 	NotificationActor,
@@ -109,6 +108,8 @@ const subjectFromUri = (
 	title
 });
 
+const isTicketUri = (uri: string) => uri.split("/")[3] === TICKET_COLLECTION;
+
 /** resolve rows best-effort: missing actor, repo, or entity falls back to the raw value */
 export const hydrateNotifications = async (
 	ctx: BobbinContext,
@@ -120,19 +121,17 @@ export const hydrateNotifications = async (
 
 	const repoDids = [...new Set(items.map((n) => n.repoDid).filter((d): d is string => !!d))];
 
-	const issueUris = [...new Set(items.map((n) => n.issueAt).filter((u): u is string => !!u))];
-	const pullUris = [...new Set(items.map((n) => n.pullAt).filter((u): u is string => !!u))];
+	const ticketUris = [
+		...new Set(items.flatMap((n) => [n.issueAt, n.pullAt]).filter((u): u is string => !!u))
+	].filter(isTicketUri);
 
-	const [actorDocs, repoList, issueList, pullList] = await Promise.all([
+	const [actorDocs, repoList, ticketList] = await Promise.all([
 		Promise.all(actorDids.map((did) => resolveMiniDoc(ctx, did).catch(() => null))),
 		repoDids.length > 0
 			? getReposByRepoDids(ctx, repoDids).catch(() => ({ items: [] }))
 			: Promise.resolve({ items: [] }),
-		issueUris.length > 0
-			? getIssues(ctx, issueUris.map(atUriOf)).catch(() => ({ items: [] }))
-			: Promise.resolve({ items: [] }),
-		pullUris.length > 0
-			? getPulls(ctx, pullUris).catch(() => ({ items: [] }))
+		ticketUris.length > 0
+			? getTickets(ctx, ticketUris).catch(() => ({ items: [] }))
 			: Promise.resolve({ items: [] })
 	]);
 	const ownerDids = [...new Set(repoList.items.map((r) => r.value.declaration.owner))];
@@ -166,11 +165,8 @@ export const hydrateNotifications = async (
 	}
 
 	const titleMap = new Map<string, string>();
-	for (const record of issueList.items) {
-		titleMap.set(record.uri, record.value.title);
-	}
-	for (const record of pullList.items) {
-		titleMap.set(record.uri, record.value.title);
+	for (const record of ticketList.items) {
+		titleMap.set(record.uri, record.value.title.text);
 	}
 
 	return items.map((item): NotificationSummary => {

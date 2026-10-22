@@ -10,7 +10,6 @@ import type * as OrgTangledSnippetString from "#lib/api/lexicons/types/org/tangl
 import type * as OrgTangledTrackGetTicketView from "#lib/api/lexicons/types/org/tangled/track/getTicketView.ts";
 import type * as OrgTangledTrackTicket from "#lib/api/lexicons/types/org/tangled/track/ticket.ts";
 import type * as ShTangledRepo from "#lib/api/lexicons/types/sh/tangled/repo.ts";
-import type * as ShTangledRepoPull from "#lib/api/lexicons/types/sh/tangled/repo/pull.ts";
 export interface RecordView<V> {
 	uri: string;
 	cid?: string;
@@ -24,7 +23,6 @@ export interface RecordList<V> {
 export type RepoRecord = OrgTangledRepoManifest.Main;
 export type LegacyRepoRecord = ShTangledRepo.Main;
 export type ProfileRecord = OrgTangledActorProfile.Main;
-export type PullRecord = ShTangledRepoPull.Main;
 export type TicketRecord = OrgTangledTrackTicket.Main;
 export type TicketState = OrgTangledTrackTicket.Main["state"];
 
@@ -150,8 +148,24 @@ export const getProfiles = (
 	init?: XrpcRequestInit
 ) => jsonGet<RecordList<ProfileRecord>>(ctx, "org.tangled.actor.getProfiles", { actors }, init);
 
-export const getPulls = (ctx: BobbinContext, pulls: readonly string[], init?: XrpcRequestInit) =>
-	jsonGet<RecordList<PullRecord>>(ctx, "sh.tangled.repo.getPulls", { pulls }, init);
+// one uri outside org.tangled.track.ticket fails the whole batch with a 400
+export const getTickets = async (
+	ctx: BobbinContext,
+	uris: readonly string[],
+	init?: XrpcRequestInit
+): Promise<RecordList<TicketRecord>> => {
+	const pages = await Promise.all(
+		Array.from({ length: Math.ceil(uris.length / BULK_LIMIT) }, (_, index) =>
+			jsonGet<RecordList<TicketRecord>>(
+				ctx,
+				"org.tangled.track.getTickets",
+				{ uris: uris.slice(index * BULK_LIMIT, (index + 1) * BULK_LIMIT) },
+				init
+			)
+		)
+	);
+	return { items: pages.flatMap((page) => page.items) };
+};
 
 export interface StarListPage {
 	cursor?: string | null;
