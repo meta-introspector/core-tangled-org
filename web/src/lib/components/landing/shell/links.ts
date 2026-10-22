@@ -1,7 +1,7 @@
 /*
  * The landing page's links: the navbar, the mobile menu and the footer. Internal paths are
- * resolved where they're rendered. Pages that don't exist yet (Product, Compare, About,
- * Changelog, Roadmap) point at what's closest until they do.
+ * resolved where they're rendered. Pages that don't exist yet (Product, Changelog,
+ * Roadmap) point at what's closest until they do.
  */
 
 export interface SiteLink {
@@ -19,8 +19,8 @@ const CONTACT = "team@tangled.org";
 
 export const NAV: SiteLink[] = [
 	{ label: "Product", href: "/#features" },
-	{ label: "Compare", href: "/#updates" },
-	{ label: "About", href: "/#updates" },
+	{ label: "Docs", href: DOCS, external: true },
+	{ label: "Company", href: "/company" },
 	{ label: "Blog", href: BLOG, external: true }
 ];
 
@@ -33,7 +33,7 @@ export const FOOTER: { title: string; links: SiteLink[] }[] = [
 	{
 		title: "Product",
 		links: [
-			{ label: "Compare", href: "/#updates" },
+			{ label: "Compare", href: "/compare" },
 			{ label: "Changelog", href: BLOG, external: true },
 			{
 				label: "Roadmap",
@@ -53,7 +53,7 @@ export const FOOTER: { title: string; links: SiteLink[] }[] = [
 	{
 		title: "Company",
 		links: [
-			{ label: "About", href: "/#updates" },
+			{ label: "About", href: "/company" },
 			{ label: "Brand Guidelines", href: "https://tangled.org/brand", external: true },
 			{ label: "Contact", href: `mailto:${CONTACT}`, copy: CONTACT }
 		]

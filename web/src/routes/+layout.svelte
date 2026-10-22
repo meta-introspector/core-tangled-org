@@ -81,7 +81,11 @@
 	);
 	// the landing page draws its own navbar and footer. keyed off the load's data, not the
 	// client auth, so the shell and the page agree while a sign-out's refresh is in flight
-	const isLandingShell = $derived(page.url.pathname === "/" && page.data.landing === true);
+	const isLandingShell = $derived(
+		(page.url.pathname === "/" && page.data.landing === true) ||
+			page.url.pathname === "/company" ||
+			page.url.pathname === "/compare"
+	);
 	// signed out, the 404 is drawn like the landing, navbar and all (NotFound.svelte)
 	const isNotFoundShell = $derived(!signedIn && page.status === 404);
 	const migrating = $derived(data.migrationPending && !isBareShell);
