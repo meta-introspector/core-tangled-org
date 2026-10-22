@@ -497,6 +497,7 @@ pub fn router(state: AppState) -> Router {
         .route("/xrpc/org.tangled.repo.listRepos", get(list_repos))
         .route("/xrpc/org.tangled.repo.countRepos", get(count_repos))
         .route("/xrpc/org.tangled.repo.countForks", get(count_forks))
+        .route("/xrpc/org.tangled.repo.listForks", get(list_forks))
         .route(
             "/xrpc/org.tangled.publicKey.getPublicKey",
             get(get_public_key),
@@ -2462,6 +2463,15 @@ async fn count_forks(
         count: state.edges.count(&key),
         distinct_authors: state.edges.count_distinct_authors(&key),
     }))
+}
+
+async fn list_forks(
+    State(state): State<AppState>,
+    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
+) -> Result<Response, XrpcError> {
+    let (page, nsid) =
+        record_edge_page_of::<ManifestRecord, NoFilter>(&state, &q, REPO_SOURCE_EDGE_KIND)?;
+    record_list_response::<Manifest<DefaultStr>>(&state, page, nsid)
 }
 
 async fn list_public_keys(
