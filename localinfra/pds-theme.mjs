@@ -13,7 +13,8 @@ function packageDir(from, name) {
 	throw new Error(`${name} not resolvable from ${from}`);
 }
 
-const providerDir = join(packageDir(packageDir(appDir, "@atproto/pds"), "@atproto/oauth-provider"), "dist");
+const pdsDir = packageDir(appDir, "@atproto/pds");
+const providerDir = join(packageDir(pdsDir, "@atproto/oauth-provider"), "dist");
 const uiManifestPath = createRequire(join(providerDir, "router/assets/assets.js")).resolve(
 	"@atproto/oauth-provider-ui/bundle-manifest.json",
 );
@@ -31,6 +32,11 @@ function patch(path, replacements, { all = false, append = "" } = {}) {
 	writeFileSync(path, text);
 	return text;
 }
+
+patch(join(pdsDir, "dist/mailer/index.js"), [
+	["logoUrl: branding.logo ?? DEFAULT_LOGO_URL,", "logoUrl: process.env.PDS_EMAIL_LOGO_URL ?? branding.logo ?? DEFAULT_LOGO_URL,"],
+	["markUrl: branding.logo ?? DEFAULT_MARK_URL,", "markUrl: process.env.PDS_EMAIL_LOGO_URL ?? branding.logo ?? DEFAULT_MARK_URL,"],
+]);
 
 patch(join(providerDir, "lib/csp/index.js"), [["    'default-src',\n", "    'default-src',\n    'font-src',\n"]]);
 patch(join(providerDir, "router/assets/assets.js"), [
