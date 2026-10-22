@@ -11,7 +11,7 @@
 
 export type Pt = readonly [x: number, y: number];
 
-type Cubic = readonly [Pt, Pt, Pt, Pt];
+export type Cubic = readonly [Pt, Pt, Pt, Pt];
 
 /**
  * Cubic segments through the points. Each handle runs along its point's tangent for a
@@ -57,6 +57,13 @@ function at([p0, p1, p2, p3]: Cubic, t: number): Pt {
 	];
 }
 
+/** `n` points along a cubic, from its start to its end. */
+export function bezier(c: Cubic, n: number): Pt[] {
+	const out: Pt[] = [];
+	for (let i = 0; i <= n; i++) out.push(at(c, i / n));
+	return out;
+}
+
 /** A line sampled every `step` px along its length, with the running length at each sample. */
 export interface Line {
 	pts: Pt[];
@@ -79,6 +86,13 @@ export function sample(
 		const n = Math.max(4, Math.ceil(chord / 1.5));
 		for (let i = 1; i <= n; i++) dense.push(at(c, i / n));
 	}
+	return trace(dense, step);
+}
+
+/** Walks a dense polyline at an even `step` of arc length: a line as `sample` gives, for a
+ *  curve already drawn out point by point (an arc, a cubic). */
+export function trace(dense: readonly Pt[], step = 2): Line {
+	if (dense.length < 2) return { pts: [...dense], len: dense.map(() => 0), total: 0 };
 	const out: Pt[] = [dense[0]];
 	const len = [0];
 	let walked = 0;
@@ -216,6 +230,9 @@ export interface RibbonOptions {
 	seed?: number;
 	/** Taper over this many px at the start / end. */
 	taper?: readonly [start: number, end: number];
+	/** The brush's weight along the line, as a factor of its width at `s` px of `total`:
+	 *  a stroke that runs thick into thin. */
+	profile?: (s: number, total: number) => number;
 }
 
 /**
@@ -224,7 +241,14 @@ export interface RibbonOptions {
  */
 export function ribbon(
 	{ pts, len, total }: Line,
-	{ width = 1.8, swell = 0.16, fray = 0.16, seed = 1, taper = [3, 3] }: RibbonOptions = {}
+	{
+		width = 1.8,
+		swell = 0.16,
+		fray = 0.16,
+		seed = 1,
+		taper = [3, 3],
+		profile
+	}: RibbonOptions = {}
 ): string {
 	if (pts.length < 2) return "";
 	const slow = noise(seed);
@@ -245,7 +269,9 @@ export function ribbon(
 			taper[0] ? Math.min(1, s / taper[0]) : 1,
 			taper[1] ? Math.min(1, (total - s) / taper[1]) : 1
 		);
-		const half = (width / 2) * (1 + swell * (slow(s / 46) * 2 - 1)) * (0.35 + 0.65 * ends);
+		const weight = profile ? profile(s, total) : 1;
+		const half =
+			(width / 2) * weight * (1 + swell * (slow(s / 46) * 2 - 1)) * (0.35 + 0.65 * ends);
 		const l = half + fray * (quickL(s / 2.2) - 0.5);
 		const r = half + fray * (quickR(s / 2.6) - 0.5);
 		const [x, y] = pts[i];

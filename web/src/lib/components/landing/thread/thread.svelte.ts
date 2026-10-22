@@ -52,6 +52,9 @@ export class Thread {
 	/** The CTA's lead: how far the line runs into it, from the rail to "Come" (px). The CTA
 	 *  sets it, so the rail can run the line all the way in at the foot of the page. */
 	lead = $state(0);
+	/** The CTA has come into view (the CTA sets it): the line runs the rest of the way into it
+	 *  then and there, whatever the scroll. */
+	reached = $state(false);
 	/** The rail's x on the page, where the CTA picks the thread up. */
 	railX = $state(0);
 	/**

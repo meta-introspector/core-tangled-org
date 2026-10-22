@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+	bezier,
 	join,
 	lengthAtY,
 	polyline,
 	ribbon,
 	sample,
-	straight
+	straight,
+	trace
 } from "#lib/components/landing/thread/geometry.ts";
 
 describe("sample", () => {
@@ -29,6 +31,47 @@ describe("sample", () => {
 			line.pts.some(([px, py]) => Math.hypot(px - x, py - y) < 1.5);
 		expect(near(40, 30)).toBe(true);
 		expect(near(0, 80)).toBe(true);
+	});
+});
+
+describe("trace", () => {
+	it("walks a drawn-out curve at an even step", () => {
+		const line = trace(
+			bezier(
+				[
+					[0, 0],
+					[0, 10],
+					[10, 10],
+					[10, 20]
+				],
+				40
+			),
+			2
+		);
+		expect(line.pts[0]).toEqual([0, 0]);
+		expect(line.pts[line.pts.length - 1]).toEqual([10, 20]);
+		for (let i = 1; i < line.len.length - 1; i++)
+			expect(line.len[i] - line.len[i - 1]).toBeCloseTo(2);
+		expect(line.total).toBeGreaterThan(Math.hypot(10, 20));
+	});
+});
+
+describe("bezier", () => {
+	it("runs from the start to the end through the hull", () => {
+		const pts = bezier(
+			[
+				[0, 0],
+				[0, 10],
+				[10, 10],
+				[10, 0]
+			],
+			4
+		);
+		expect(pts).toHaveLength(5);
+		expect(pts[0]).toEqual([0, 0]);
+		expect(pts[4]).toEqual([10, 0]);
+		expect(pts[2][0]).toBeCloseTo(5);
+		expect(pts[2][1]).toBeCloseTo(7.5);
 	});
 });
 
@@ -90,6 +133,30 @@ describe("ribbon", () => {
 	it("is the same brush for the same seed, and another for another", () => {
 		expect(ribbon(line, { seed: 3 })).toBe(ribbon(line, { seed: 3 }));
 		expect(ribbon(line, { seed: 3 })).not.toBe(ribbon(line, { seed: 4 }));
+	});
+
+	it("weighs the brush along the line by its profile", () => {
+		const widths = (d: string) => {
+			const xs = [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => [
+				Number(m[1]),
+				Number(m[2])
+			]);
+			const n = xs.length / 2;
+			// Out along one edge, back along the other: pair each sample with its twin.
+			return xs.slice(0, n).map(([x], i) => Math.abs(x - xs[xs.length - 1 - i][0]));
+		};
+		const plain = widths(ribbon(line, { swell: 0, fray: 0, taper: [0, 0] }));
+		const heavyToLight = widths(
+			ribbon(line, {
+				swell: 0,
+				fray: 0,
+				taper: [0, 0],
+				profile: (s, total) => (s < total / 2 ? 2 : 0.5)
+			})
+		);
+		const n = plain.length;
+		expect(heavyToLight[2]).toBeCloseTo(plain[2] * 2);
+		expect(heavyToLight[n - 3]).toBeCloseTo(plain[n - 3] * 0.5);
 	});
 });
 
