@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { browser } from "$app/env";
 	import { tick } from "svelte";
+	import { on } from "svelte/events";
 	import { MediaQuery } from "svelte/reactivity";
 	import { prefersReducedMotion } from "svelte/motion";
 	import Meta from "#lib/components/seo/Meta.svelte";
@@ -425,6 +426,33 @@
 		);
 		observer.observe(node);
 		return () => observer.disconnect();
+	};
+	// at the top of the page the panel starts below the header, so a full screen of it runs
+	// past the fold and takes the actions with it. it fills only what is visible instead
+	const fitToViewport = (panel: HTMLElement) => {
+		const aside = panel.parentElement;
+		if (!aside) return;
+		let frame = 0;
+		const fit = () => {
+			frame = 0;
+			const top = Math.max(aside.getBoundingClientRect().top, 0);
+			panel.style.height = `${window.innerHeight - top}px`;
+		};
+		const schedule = () => {
+			if (!frame) frame = requestAnimationFrame(fit);
+		};
+		fit();
+		const offScroll = on(window, "scroll", schedule, { passive: true });
+		const offResize = on(window, "resize", schedule);
+		const observer = new ResizeObserver(schedule);
+		observer.observe(document.body);
+		return () => {
+			cancelAnimationFrame(frame);
+			offScroll();
+			offResize();
+			observer.disconnect();
+			panel.style.removeProperty("height");
+		};
 	};
 	const jumpToBottom = () =>
 		window.scrollTo({
@@ -1045,6 +1073,7 @@
 					>
 						<div
 							class="sticky top-0 flex h-screen flex-col max-sm:static max-sm:h-auto"
+							{@attach !narrow.current && fitToViewport}
 						>
 							<header class="h-11 border-b border-border-default max-sm:hidden">
 								<div class="flex h-full items-center justify-between px-xs">
