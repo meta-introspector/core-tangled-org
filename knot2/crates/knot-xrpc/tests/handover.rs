@@ -935,3 +935,64 @@ async fn a_foster_url_without_the_foster_capability_stages_no_pull() {
     );
     assert!(knot_xrpc::handover::recover(&upgrade.state).is_empty());
 }
+
+#[tokio::test]
+async fn a_seeded_link_and_bytes_encode_as_dag_cbor_not_as_maps() {
+    use ipld_core::ipld::Ipld;
+    const BLOB: &str = "bafkreifzjut3te2nhyekklss27nh3k72ysco7y32koao5eei66wof36n5e";
+    let record = serde_json::json!({
+        "$type": MARKDOWN,
+        "text": "a pearl with a picture",
+        "image": {
+            "$type": "blob",
+            "ref": {"$link": BLOB},
+            "mimeType": "image/png",
+            "size": 11,
+        },
+        "nonce": {"$bytes": "cGVhcmw"},
+    });
+    let foster = fostering();
+    let (status, body) = post_seed(
+        &foster,
+        serde_json::json!([{
+            "collection": MARKDOWN,
+            "rkey": NOTES_RKEY,
+            "author": FOSTER_OWNER,
+            "createdAt": 1200,
+            "record": record,
+        }]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "the seed must succeed: {body}");
+    assert!(body["results"][0]["error"].is_null(), "{body}");
+
+    let ipld = Ipld::Map(BTreeMap::from([
+        ("$type".to_owned(), Ipld::String(MARKDOWN.to_owned())),
+        (
+            "text".to_owned(),
+            Ipld::String("a pearl with a picture".to_owned()),
+        ),
+        (
+            "image".to_owned(),
+            Ipld::Map(BTreeMap::from([
+                ("$type".to_owned(), Ipld::String("blob".to_owned())),
+                ("ref".to_owned(), Ipld::Link(BLOB.parse().unwrap())),
+                ("mimeType".to_owned(), Ipld::String("image/png".to_owned())),
+                ("size".to_owned(), Ipld::Integer(11)),
+            ])),
+        ),
+        ("nonce".to_owned(), Ipld::Bytes(b"pearl".to_vec())),
+    ]));
+    let expected = knot_types::RecordBody::from_cbor(&ipld).unwrap().cid();
+
+    let fetched = common::get_json(
+        &foster,
+        &format!(
+            "/xrpc/com.atproto.repo.getRecord?repo={REPO}&collection={MARKDOWN}&rkey={NOTES_RKEY}"
+        ),
+    )
+    .await;
+    assert_eq!(fetched["cid"], expected.to_string(), "{fetched}");
+    assert_eq!(fetched["value"]["image"]["ref"]["$link"], BLOB);
+    assert_eq!(fetched["value"]["nonce"]["$bytes"], "cGVhcmw");
+}

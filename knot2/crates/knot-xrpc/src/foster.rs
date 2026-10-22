@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::str::FromStr;
 use std::sync::Arc;
 
 use axum::Json;
@@ -10,6 +11,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use cid::Cid;
 use http::HeaderMap;
+use ipld_core::ipld::Ipld;
 use serde::{Deserialize, Serialize};
 
 use knot_cob::{
@@ -105,13 +107,59 @@ impl CheckedRecord {
         {
             return Err(SeedAdmission::Stamp(record.created_at));
         }
-        let body = RecordBody::from_cbor(&record.record)?;
+        let body = RecordBody::from_cbor(&json_to_ipld(&record.record))?;
         Ok(Self {
             address: RecordAddress::new(record.collection, record.rkey),
             author: record.author,
             created_at: record.created_at,
             body,
         })
+    }
+}
+
+const BASE64_STANDARD_INDIFFERENT: base64::engine::GeneralPurpose =
+    base64::engine::GeneralPurpose::new(
+        &base64::alphabet::STANDARD,
+        base64::engine::GeneralPurposeConfig::new()
+            .with_decode_padding_mode(base64::engine::DecodePaddingMode::Indifferent),
+    );
+
+fn json_to_ipld(value: &serde_json::Value) -> Ipld {
+    use base64::Engine as _;
+    use serde_json::Value;
+    match value {
+        Value::Null => Ipld::Null,
+        Value::Bool(b) => Ipld::Bool(*b),
+        Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                Ipld::Integer(i128::from(i))
+            } else if let Some(f) = n.as_f64() {
+                Ipld::Float(f)
+            } else {
+                Ipld::Null
+            }
+        }
+        Value::String(s) => Ipld::String(s.clone()),
+        Value::Array(arr) => Ipld::List(arr.iter().map(json_to_ipld).collect()),
+        Value::Object(obj) => {
+            if let Some(Value::String(link)) = obj.get("$link")
+                && obj.len() == 1
+                && let Ok(cid) = Cid::from_str(link)
+            {
+                return Ipld::Link(cid);
+            }
+            if let Some(Value::String(b64)) = obj.get("$bytes")
+                && obj.len() == 1
+                && let Ok(bytes) = BASE64_STANDARD_INDIFFERENT.decode(b64)
+            {
+                return Ipld::Bytes(bytes);
+            }
+            Ipld::Map(
+                obj.iter()
+                    .map(|(k, v)| (k.clone(), json_to_ipld(v)))
+                    .collect(),
+            )
+        }
     }
 }
 
