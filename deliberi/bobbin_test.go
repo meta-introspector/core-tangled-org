@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"tangled.org/core/api/org_tangled"
 )
 
 const collaboratorInvitesByBody = `{"items":[{"uri":"at://did:plc:scallop/sh.tangled.repo.collaboratorInvite/did:plc:limpet","knot":"did:web:knot.oyster.cafe","repo":"did:plc:scallop","addedBy":"did:plc:boltless","createdAt":"2026-06-01T00:00:00.000000Z"}],"pending":[],"truncated":false}`
@@ -30,7 +32,7 @@ func serving(t *testing.T, path, body string) *bobbinClient {
 }
 
 func TestListCollaboratorInvitesByDecodesBobbinsBody(t *testing.T) {
-	c := serving(t, "/xrpc/"+repoListCollaboratorInvitesByNSID, collaboratorInvitesByBody)
+	c := serving(t, "/xrpc/"+org_tangled.RepoListCollaboratorInvitesByNSID, collaboratorInvitesByBody)
 
 	answer, err := c.ListCollaboratorInvitesBy(context.Background(), "did:plc:limpet")
 	if err != nil {
@@ -50,7 +52,7 @@ func TestListCollaboratorInvitesByDecodesBobbinsBody(t *testing.T) {
 
 func TestPartialAnswerListsWhatBobbinCouldntRead(t *testing.T) {
 	const body = `{"items":[],"pending":["did:web:cold.knot","did:web:other.knot"],"truncated":true}`
-	c := serving(t, "/xrpc/"+repoListCollaboratorInvitesByNSID, body)
+	c := serving(t, "/xrpc/"+org_tangled.RepoListCollaboratorInvitesByNSID, body)
 
 	answer, err := c.ListCollaboratorInvitesBy(context.Background(), "did:plc:limpet")
 	if err != nil {
@@ -66,7 +68,7 @@ func TestPartialAnswerListsWhatBobbinCouldntRead(t *testing.T) {
 
 func TestUnreadableCreatedAtFailsListing(t *testing.T) {
 	const body = `{"items":[{"uri":"at://did:plc:scallop/sh.tangled.repo.collaboratorInvite/did:plc:limpet","knot":"did:web:knot.example","repo":"did:plc:scallop","addedBy":"did:plc:akshay","createdAt":"whenever"}]}`
-	c := serving(t, "/xrpc/"+repoListCollaboratorInvitesByNSID, body)
+	c := serving(t, "/xrpc/"+org_tangled.RepoListCollaboratorInvitesByNSID, body)
 
 	if _, err := c.ListCollaboratorInvitesBy(context.Background(), "did:plc:limpet"); err == nil {
 		t.Fatal("we can't stamp rows from timestamps that won't read")
@@ -75,7 +77,7 @@ func TestUnreadableCreatedAtFailsListing(t *testing.T) {
 
 func TestOfferMissingItsKnotFailsListing(t *testing.T) {
 	const body = `{"items":[{"uri":"at://did:plc:scallop/sh.tangled.repo.collaboratorInvite/did:plc:limpet","repo":"did:plc:scallop","addedBy":"did:plc:akshay","createdAt":"2026-06-01T00:00:00.000000Z"}],"pending":[],"truncated":false}`
-	c := serving(t, "/xrpc/"+repoListCollaboratorInvitesByNSID, body)
+	c := serving(t, "/xrpc/"+org_tangled.RepoListCollaboratorInvitesByNSID, body)
 
 	if _, err := c.ListCollaboratorInvitesBy(context.Background(), "did:plc:limpet"); err == nil {
 		t.Fatal("offers missing their knot can't be checked against pending, so accepting one would make its absence look like withdrawal")
@@ -84,7 +86,7 @@ func TestOfferMissingItsKnotFailsListing(t *testing.T) {
 
 func TestOfferMissingItsRepoFailsListing(t *testing.T) {
 	const body = `{"items":[{"uri":"at://did:plc:scallop/sh.tangled.repo.collaboratorInvite/did:plc:limpet","knot":"did:web:knot.example","addedBy":"did:plc:akshay","createdAt":"2026-06-01T00:00:00.000000Z"}],"pending":[],"truncated":false}`
-	c := serving(t, "/xrpc/"+repoListCollaboratorInvitesByNSID, body)
+	c := serving(t, "/xrpc/"+org_tangled.RepoListCollaboratorInvitesByNSID, body)
 
 	if _, err := c.ListCollaboratorInvitesBy(context.Background(), "did:plc:limpet"); err == nil {
 		t.Fatal("a repo-less offer has nothing to link or accept against, so the row would be unusable")

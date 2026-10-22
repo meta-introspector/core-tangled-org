@@ -79,13 +79,11 @@ func (c *bobbinClient) RepoOwner(ctx context.Context, repoDid string) (string, s
 	return decl.Owner, decl.Name, nil
 }
 
-const repoListCollaboratorInvitesByNSID = "sh.tangled.repo.listCollaboratorInvitesBy"
-
 func (c *bobbinClient) ListCollaboratorInvitesBy(ctx context.Context, subjectDid string) (InviteAnswer, error) {
 	var out InviteAnswer
 	params := map[string]any{"subject": subjectDid}
-	if err := c.xc.Do(ctx, indigoxrpc.Query, "", repoListCollaboratorInvitesByNSID, params, nil, &out); err != nil {
-		return InviteAnswer{}, fmt.Errorf("calling %s: %w", repoListCollaboratorInvitesByNSID, err)
+	if err := c.xc.Do(ctx, indigoxrpc.Query, "", org_tangled.RepoListCollaboratorInvitesByNSID, params, nil, &out); err != nil {
+		return InviteAnswer{}, fmt.Errorf("calling %s: %w", org_tangled.RepoListCollaboratorInvitesByNSID, err)
 	}
 
 	if blank, found := lo.Find(out.Offers, func(offer InviteOffer) bool {
@@ -97,7 +95,7 @@ func (c *bobbinClient) ListCollaboratorInvitesBy(ctx context.Context, subjectDid
 		}
 		return InviteAnswer{}, fmt.Errorf(
 			"%s served offer missing its %s, so we couldn't tell it apart from a withdrawal",
-			repoListCollaboratorInvitesByNSID,
+			org_tangled.RepoListCollaboratorInvitesByNSID,
 			missing,
 		)
 	}
