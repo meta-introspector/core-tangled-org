@@ -362,6 +362,14 @@ export const bobbin = {
 			xrpc(config.bobbinUrl, "org.tangled.feed.countStars", { subject })
 		);
 		return body.count as number;
+	},
+	listForks: (subject: string) =>
+		getOk(xrpc(config.bobbinUrl, "org.tangled.repo.listForks", { subject, limit: "50" })),
+	countForks: async (subject: string) => {
+		const body = await getOk(
+			xrpc(config.bobbinUrl, "org.tangled.repo.countForks", { subject })
+		);
+		return body.count as number;
 	}
 };
 

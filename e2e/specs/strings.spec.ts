@@ -59,6 +59,12 @@ const typeInEditor =
 		});
 	};
 
+const starredStringCard = target("the starred string's card", (tab, ctx) =>
+	tab.locator(
+		`[data-component="StringCardContent"]:has(a[href="/strings/${recall(ctx, "writer").handle}/${rkeyOf(ctx, string)}"])`
+	)
+);
+
 const stringOnPds = async (ctx: Ctx) => {
 	const { value } = await getOk(
 		pdsRecordUrl(recall(ctx, "writer").did, string.nsid, rkeyOf(ctx, string))
@@ -168,11 +174,10 @@ writtenString("starring a string")
 	.reload()
 	.sees(testid("star", { starred: "true" }))
 	.open(where("the fan's starred tab", (ctx) => `/${ctx.actor.handle}?tab=starred`))
-	.sees(
-		target("the starred string", (tab, ctx) =>
-			tab.getByRole("link", {
-				name: `${recall(ctx, "writer").handle}/${rkeyOf(ctx, string)}`,
-				exact: true
-			})
-		)
-	);
+	.sees(starredStringCard)
+	.sees(within(starredStringCard, link(stringFilename)))
+	.sees(within(starredStringCard, text("my notes")))
+	.step("the fan's star points at the string", async (ctx) => {
+		const { body } = await get(pdsRecordUrl(ctx.actor.did, starId.nsid, rkeyOf(ctx, starId)));
+		expect(body.value.subject.record.uri).toBe(ctx.get(string).uri);
+	});
