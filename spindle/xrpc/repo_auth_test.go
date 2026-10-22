@@ -15,7 +15,6 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/golang-jwt/jwt/v5"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
@@ -169,12 +168,13 @@ func (f *repoPrincipalFixture) orgListSecrets(actor, repoDid syntax.DID) *httpte
 
 func triggerInput(repoDid syntax.DID) []byte {
 	ref := "refs/heads/main"
-	body, _ := json.Marshal(tangled.CiTriggerPipeline_Input{
+	body, _ := json.Marshal(org_tangled.CiTriggerPipeline_Input{
 		Repo: repoDid.String(),
-		Trigger: &tangled.CiTriggerPipeline_Input_Trigger{
-			CiTrigger_Manual: &tangled.CiTrigger_Manual{
-				Sha: "0123456789abcdef0123456789abcdef01234567",
-				Ref: &ref,
+		Trigger: &org_tangled.CiTriggerPipeline_Input_Trigger{
+			CiTriggerManual: &org_tangled.CiTriggerManual{
+				Repo:   repoDid.String(),
+				Commit: "0123456789abcdef0123456789abcdef01234567",
+				Ref:    &ref,
 			},
 		},
 	})
@@ -190,7 +190,7 @@ func TestRepoTokenPrincipalShouldAuthorizeRepoRequests(t *testing.T) {
 	if w := f.orgListSecrets(f.repoDid, f.repoDid); w.Code != http.StatusOK {
 		t.Fatalf("repo-token listSecrets = %d: %s", w.Code, w.Body.String())
 	}
-	if w := f.call(f.x.TriggerPipeline, http.MethodPost, "/sh.tangled.ci.triggerPipeline", f.repoDid, triggerInput(f.repoDid)); w.Code != http.StatusOK {
+	if w := f.call(f.x.handleOrgTangledCiTriggerPipeline, http.MethodPost, "/"+org_tangled.CiTriggerPipelineNSID, f.repoDid, triggerInput(f.repoDid)); w.Code != http.StatusOK {
 		t.Fatalf("repo-token trigger = %d: %s", w.Code, w.Body.String())
 	}
 	if w := f.call(f.x.WebhookList, http.MethodGet, "/org.tangled.temp.webhook.listWebhooks?repoDid="+f.repoDid.String(), f.repoDid, nil); w.Code != http.StatusOK {
@@ -336,7 +336,7 @@ func TestActClaimMustNeverAuthorize(t *testing.T) {
 		t.Fatalf("a token issued for one repo added a secret to another: %s", w.Body.String())
 	}
 
-	w := routerRequest(http.MethodPost, tangled.CiTriggerPipelineNSID, triggerInput(f.repoDid), "", signed(f.repoDid, f.pusherDid, tangled.CiTriggerPipelineNSID))
+	w := routerRequest(http.MethodPost, org_tangled.CiTriggerPipelineNSID, triggerInput(f.repoDid), "", signed(f.repoDid, f.pusherDid, org_tangled.CiTriggerPipelineNSID))
 	if w.Code != http.StatusOK {
 		t.Fatalf("trigger with the repo's own token = %d: %s", w.Code, w.Body.String())
 	}
@@ -344,7 +344,7 @@ func TestActClaimMustNeverAuthorize(t *testing.T) {
 		t.Fatalf("a pipeline was triggered as %s on the repo's own token naming %s", got, f.pusherDid)
 	}
 
-	w = routerRequest(http.MethodPost, tangled.CiTriggerPipelineNSID, triggerInput(f.repoDid), "", signed(f.pusherDid, f.ownerDid, tangled.CiTriggerPipelineNSID))
+	w = routerRequest(http.MethodPost, org_tangled.CiTriggerPipelineNSID, triggerInput(f.repoDid), "", signed(f.pusherDid, f.ownerDid, org_tangled.CiTriggerPipelineNSID))
 	if w.Code != http.StatusOK {
 		t.Fatalf("trigger with a forged act claim = %d: %s", w.Code, w.Body.String())
 	}

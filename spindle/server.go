@@ -2,10 +2,7 @@ package spindle
 
 import (
 	"context"
-	"crypto/sha256"
-	"database/sql"
 	_ "embed"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -29,7 +26,6 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"golang.org/x/sync/singleflight"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/gitutil"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/jetstream"
@@ -1026,7 +1022,7 @@ func filterWorkflows(workflows []*workflow.WorkflowSpec, only []string) []*workf
 
 // TriggerManual dispatches a pipeline at sha, authorized against and recorded
 // under repoDid. sourceRepo, pull, and inputs are optional trigger payload.
-func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull xrpc.PullContext, inputs []*workflow.TriggerPair) (syntax.ATURI, error) {
+func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull xrpc.PullContext, inputs []*workflow.TriggerPair) (models.PipelineId, error) {
 	repo, err := s.db.GetRepoByDid(repoDid)
 	if err != nil {
 		return "", fmt.Errorf("unknown repoDid %s: %w", repoDid, err)
@@ -1114,7 +1110,7 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 	if pipelineId == "" {
 		return "", xrpc.ErrNoMatchingWorkflows
 	}
-	return pipelineURI(repo.Knot, pipelineId), nil
+	return pipelineId, nil
 }
 
 // sourceInfo is nil when the checkout comes from the target repo.
@@ -1162,61 +1158,6 @@ func (s *Spindle) loadWorkflowDefinitions(ctx context.Context, repoDid syntax.DI
 		out = append(out, definition)
 	}
 	return out, nil
-}
-
-func (s *Spindle) DescribeWorkflowDefinition(ctx context.Context, repoDid syntax.DID, sha string, sourceRepo syntax.DID) (*tangled.CiDescribeWorkflowDefinition_Output, error) {
-	// anyone can ask, the source has to be a repo we already serve
-	if sourceRepo != "" && sourceRepo != repoDid {
-		if _, err := s.db.GetRepoByDid(sourceRepo); errors.Is(err, sql.ErrNoRows) {
-			return nil, xrpc.ErrSourceRepoNotServed
-		} else if err != nil {
-			return nil, err
-		}
-	}
-	return s.workflowDefs.describe(repoDid, sourceRepo, sha, func() (*tangled.CiDescribeWorkflowDefinition_Output, error) {
-		return s.loadWorkflowDefinition(ctx, repoDid, sha, sourceRepo)
-	})
-}
-
-func (s *Spindle) loadWorkflowDefinition(ctx context.Context, repoDid syntax.DID, sha string, sourceRepo syntax.DID) (*tangled.CiDescribeWorkflowDefinition_Output, error) {
-	readFrom := repoDid
-	if sourceRepo != "" {
-		readFrom = sourceRepo
-	}
-	rawPipeline, _, err := s.readWorkflowDir(ctx, readFrom, sha)
-	if err != nil {
-		return nil, fmt.Errorf("loading pipeline: %w", err)
-	}
-
-	hash := fingerprintWorkflowDefinition(rawPipeline)
-	workflows := make([]string, 0, len(rawPipeline))
-	for _, w := range rawPipeline {
-		workflows = append(workflows, w.Name)
-	}
-
-	return &tangled.CiDescribeWorkflowDefinition_Output{
-		Derived:   true,
-		Hash:      &hash,
-		Workflows: workflows,
-	}, nil
-}
-
-func fingerprintWorkflowDefinition(rawPipeline workflow.RawPipeline) string {
-	sorted := make([]workflow.RawWorkflow, len(rawPipeline))
-	copy(sorted, rawPipeline)
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
-
-	h := sha256.New()
-	var lenBuf [8]byte
-	for _, w := range sorted {
-		binary.LittleEndian.PutUint64(lenBuf[:], uint64(len(w.Contents)))
-		h.Write([]byte(w.Name))
-		// terminate name to avoid ["fo", "o"] == ["f", "oo"]
-		h.Write([]byte{0})
-		h.Write(lenBuf[:])
-		h.Write(w.Contents)
-	}
-	return fmt.Sprintf("sha256:%x", h.Sum(nil))
 }
 
 // the host comes from a did doc the repo owner controls and git dials it unguarded, so

@@ -14,7 +14,6 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/hashicorp/golang-lru/v2/expirable"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/gitutil"
 	"tangled.org/core/knotfeed"
 	kgit "tangled.org/core/knotserver/git"
@@ -25,7 +24,6 @@ import (
 	"tangled.org/core/spindle/xrpc"
 	"tangled.org/core/tid"
 	"tangled.org/core/workflow"
-	"tangled.org/core/xrpc/serviceauth"
 )
 
 const (
@@ -241,8 +239,8 @@ func (a *notifyAdmission) miss(did syntax.DID) {
 	a.memory().Add(did, struct{}{})
 }
 
-// an error makes the knot retry, an empty uri means nothing ran
-func (s *Spindle) NotifyEvent(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, event *org_tangled.EventNotifyEvent_Input_Event) (syntax.ATURI, error) {
+// an error makes the knot retry, an empty id means nothing ran
+func (s *Spindle) NotifyEvent(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, event *org_tangled.EventNotifyEvent_Input_Event) (models.PipelineId, error) {
 	l := log.FromContext(ctx).With("repo", repoDid)
 	push := event.EventPush
 	if push == nil {
@@ -265,7 +263,7 @@ func (s *Spindle) NotifyEvent(ctx context.Context, k knotclient.Knot, repoDid sy
 	})
 	select {
 	case r := <-res:
-		pipeline, _ := r.Val.(syntax.ATURI)
+		pipeline, _ := r.Val.(models.PipelineId)
 		return pipeline, r.Err
 	case <-ctx.Done():
 		return "", ctx.Err()
@@ -296,7 +294,7 @@ func (s *Spindle) notifyLimits() slotLimits {
 	return slotLimits{pool: pool, reserve: slotReserve(pool), dedicated: dedicated, priority: s.notifyPriorityHosts}
 }
 
-func (s *Spindle) runPush(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, push *org_tangled.EventPush) (pipeline syntax.ATURI, err error) {
+func (s *Spindle) runPush(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, push *org_tangled.EventPush) (pipeline models.PipelineId, err error) {
 	defer func() {
 		if err != nil && !errors.Is(err, xrpc.ErrNotifyBusy) {
 			log.FromContext(ctx).Error("notify event failed", "repo", repoDid, "err", err)
@@ -353,7 +351,7 @@ func refusedAsStatus(err error) error {
 	return err
 }
 
-func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Repo, push *org_tangled.EventPush) (syntax.ATURI, error) {
+func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Repo, push *org_tangled.EventPush) (models.PipelineId, error) {
 	l := log.FromContext(ctx).With("repo", repo.RepoDid, "ref", push.Ref)
 
 	if !isMaterializedRef(push.Ref) {
@@ -388,8 +386,8 @@ func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Re
 	fire := func() {
 		s.wh.FirePush(context.WithoutCancel(ctx), repo, *push.Actor, push.Ref, oldSha.String(), newSha.String())
 	}
-	if uri, done, err := s.admitPush(l, k, repo, push, oldSha, newSha, fire); done || err != nil {
-		return uri, err
+	if id, done, err := s.admitPush(l, repo, push, oldSha, newSha, fire); done || err != nil {
+		return id, err
 	}
 
 	repoCloneUri := s.knots.CloneURL(k, repo.RepoDid)
@@ -425,11 +423,11 @@ func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Re
 		return "", nil
 	}
 	l.Info("pipeline triggered", "pipeline", pipelineId)
-	return pipelineURI(k.Host, pipelineId), nil
+	return pipelineId, nil
 }
 
 // the lock covers only db reads and the webhook since a fetch can hang on a knot
-func (s *Spindle) admitPush(l *slog.Logger, k knotclient.Knot, repo *db.Repo, push *org_tangled.EventPush, oldSha, newSha knotfeed.ObjectID, fire func()) (uri syntax.ATURI, done bool, err error) {
+func (s *Spindle) admitPush(l *slog.Logger, repo *db.Repo, push *org_tangled.EventPush, oldSha, newSha knotfeed.ObjectID, fire func()) (id models.PipelineId, done bool, err error) {
 	defer s.lockRepo(repo.RepoDid).Unlock()
 
 	if served, err := s.servedRepo(repo.RepoDid); err != nil {
@@ -444,11 +442,11 @@ func (s *Spindle) admitPush(l *slog.Logger, k knotclient.Knot, repo *db.Repo, pu
 	} else if first {
 		fire()
 	}
-	if id, found, err := s.db.PushPipeline(repo.RepoDid.String(), push.Ref, oldSha.String(), newSha.String()); err != nil {
+	if existing, found, err := s.db.PushPipeline(repo.RepoDid.String(), push.Ref, oldSha.String(), newSha.String()); err != nil {
 		return "", true, fmt.Errorf("looking up the push: %w", err)
 	} else if found {
-		l.Info("push already has a pipeline, skipping the replay", "pipeline", id)
-		return pipelineURI(k.Host, id), true, nil
+		l.Info("push already has a pipeline, skipping the replay", "pipeline", existing)
+		return existing, true, nil
 	}
 	// skip ci only skips the pipeline, the webhook already fired
 	if kgit.HasSkipCIPushOption(push.PushOptions) {
@@ -469,10 +467,6 @@ func pushTrigger(repo *workflow.TriggerRepo, push *org_tangled.EventPush, oldSha
 		Repo:  repo,
 		Actor: push.Actor,
 	}
-}
-
-func pipelineURI(knotHost string, id models.PipelineId) syntax.ATURI {
-	return syntax.ATURI(fmt.Sprintf("at://%s/%s/%s", serviceauth.DidWeb(knotHost), tangled.PipelineNSID, id))
 }
 
 func isMaterializedRef(refname string) bool {

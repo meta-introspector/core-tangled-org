@@ -19,6 +19,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/knotclient"
+	"tangled.org/core/spindle/models"
 	"tangled.org/core/xrpc/serviceauth"
 )
 
@@ -39,11 +40,11 @@ type notifyCall struct {
 
 type fakeNotifier struct {
 	calls    []notifyCall
-	pipeline syntax.ATURI
+	pipeline models.PipelineId
 	err      error
 }
 
-func (f *fakeNotifier) NotifyEvent(_ context.Context, knot knotclient.Knot, repo syntax.DID, event *org_tangled.EventNotifyEvent_Input_Event) (syntax.ATURI, error) {
+func (f *fakeNotifier) NotifyEvent(_ context.Context, knot knotclient.Knot, repo syntax.DID, event *org_tangled.EventNotifyEvent_Input_Event) (models.PipelineId, error) {
 	f.calls = append(f.calls, notifyCall{knot, repo, event})
 	return f.pipeline, f.err
 }
@@ -146,7 +147,7 @@ func pushBody(repo syntax.DID) org_tangled.EventNotifyEvent_Input {
 
 func TestNotifyEventPassesPushToTheSpindle(t *testing.T) {
 	f := newNotifyFixture(t)
-	f.ev.pipeline = "at://did:web:knot.test/sh.tangled.pipeline/3kabc"
+	f.ev.pipeline = "3kabc"
 
 	w := f.post(t, f.goodToken(t), pushBody(notifyRepo))
 	if w.Code != http.StatusOK {
@@ -154,7 +155,7 @@ func TestNotifyEventPassesPushToTheSpindle(t *testing.T) {
 	}
 	var out org_tangled.EventNotifyEvent_Output
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Pipeline == nil || *out.Pipeline != string(f.ev.pipeline) {
-		t.Fatalf("body = %s (err %v), want the pipeline uri", w.Body.String(), err)
+		t.Fatalf("body = %s (err %v), want the pipeline id", w.Body.String(), err)
 	}
 
 	if len(f.ev.calls) != 1 {

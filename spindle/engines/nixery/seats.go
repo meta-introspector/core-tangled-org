@@ -17,7 +17,9 @@ const (
 	seatNetworkPrefix = "spindle-wf"
 	// seats are host-global, so a seat records which engine made it and we only
 	// adopt our own
-	seatOwnerLabel = "sh.tangled.pipeline/engine"
+	seatOwnerLabel = "org.tangled.pipeline/engine"
+	// networks outlive the process, so seats made before the rename still carry this
+	legacySeatOwnerLabel = "sh.tangled.pipeline/engine"
 )
 
 // seat networks are recycled, so an engine owns at most as many as its peak
@@ -76,6 +78,13 @@ func (s *seatNetworks) name(seat int) string {
 	return fmt.Sprintf("%s-%s-%d", seatNetworkPrefix, s.owner, seat)
 }
 
+func seatOwner(labels map[string]string) string {
+	if owner, ok := labels[seatOwnerLabel]; ok {
+		return owner
+	}
+	return labels[legacySeatOwnerLabel]
+}
+
 func (e *Engine) ensureSeatNetwork(ctx context.Context, name, owner string) error {
 	docker, err := e.ensureDocker()
 	if err != nil {
@@ -85,7 +94,7 @@ func (e *Engine) ensureSeatNetwork(ctx context.Context, name, owner string) erro
 	existing, err := docker.NetworkInspect(ctx, name, network.InspectOptions{})
 	switch {
 	case err == nil:
-		if held := existing.Labels[seatOwnerLabel]; held != owner {
+		if held := seatOwner(existing.Labels); held != owner {
 			return fmt.Errorf("network %s is owned by %q, want %q", name, held, owner)
 		}
 		return nil

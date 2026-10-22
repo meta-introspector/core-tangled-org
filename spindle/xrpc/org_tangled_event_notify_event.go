@@ -141,8 +141,8 @@ func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.R
 	}
 	var out org_tangled.EventNotifyEvent_Output
 	if pipeline != "" {
-		uri := pipeline.String()
-		out.Pipeline = &uri
+		id := pipeline.String()
+		out.Pipeline = &id
 	}
 	x.writeResponse(w, r, http.StatusOK, out)
 }

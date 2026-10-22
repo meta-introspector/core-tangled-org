@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// knot2 says noRoute for sh.tangled routes, a fork has to be read the way ensureRepo reads a repo
+// knot2 only serves records, so a fork has to be read the way ensureRepo reads a repo
 func TestSourceRepoOfAKnotThatOnlyServesRecordsResolves(t *testing.T) {
 	env := newEnsureEnv(t)
 	env.serve("fork")

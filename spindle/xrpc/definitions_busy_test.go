@@ -9,7 +9,6 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/models"
 )
 
@@ -19,18 +18,13 @@ func (*busyTrigger) ListWorkflowDefinitions(context.Context, syntax.DID, string)
 	return nil, ErrDefinitionsBusy
 }
 
-func (*busyTrigger) DescribeWorkflowDefinition(context.Context, syntax.DID, string, syntax.DID) (*tangled.CiDescribeWorkflowDefinition_Output, error) {
-	return nil, ErrDefinitionsBusy
-}
-
 func TestBusyDefinitionReadsAnswer429(t *testing.T) {
 	x, _, repo := newOrgPipelineXrpc(t)
 	x.Trigger = &busyTrigger{}
 
 	for name, call := range map[string]func(http.ResponseWriter, *http.Request){
-		"list":     x.handleOrgTangledCiListWorkflowDefinitions,
-		"get":      x.handleOrgTangledCiGetWorkflowDefinition,
-		"describe": x.DescribeWorkflowDefinition,
+		"list": x.handleOrgTangledCiListWorkflowDefinitions,
+		"get":  x.handleOrgTangledCiGetWorkflowDefinition,
 	} {
 		w := httptest.NewRecorder()
 		call(w, httptest.NewRequest(http.MethodGet, "/?repo="+repo+"&workflow=ci.yml&sha="+strings.Repeat("a", 40), nil))

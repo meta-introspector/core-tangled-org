@@ -9,7 +9,6 @@ import (
 	"github.com/bluesky-social/jetstream/pkg/models"
 
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/tapc"
@@ -43,7 +42,7 @@ func processOK(t *testing.T, env *ensureEnv, evt tapc.Event) {
 
 func TestProcessEventIgnoresOtherCollections(t *testing.T) {
 	env := newEnsureEnv(t)
-	for _, collection := range []string{tangled.RepoNSID, tangled.RepoCollaboratorNSID, tangled.RepoPullNSID, tangled.RepoPullStatusNSID} {
+	for _, collection := range []string{org_tangled.FeedStarNSID, org_tangled.FeedCommentNSID, org_tangled.FeedReactionNSID, org_tangled.FeedSubscriptionNSID} {
 		evt := recordEvent("did:plc:someone", collection, "3mrhpypucbsg4", tapc.RecordCreateAction, map[string]string{"title": "x"})
 		if err := env.s.processEvent(context.Background(), evt); err != nil {
 			t.Fatalf("processEvent(%s): %v", collection, err)

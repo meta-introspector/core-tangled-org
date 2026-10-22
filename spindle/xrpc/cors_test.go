@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"tangled.org/core/api/tangled"
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/xrpc/serviceauth"
 )
@@ -32,7 +32,7 @@ func preflight(router http.Handler, origin, nsid, method string) *httptest.Respo
 }
 
 func TestCorsOffByDefault(t *testing.T) {
-	rec := preflight(corsRouter(), "https://tangled.org", tangled.RepoListSecretsNSID, http.MethodGet)
+	rec := preflight(corsRouter(), "https://tangled.org", org_tangled.SecretListSecretsNSID, http.MethodGet)
 	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
 		t.Errorf("allow-origin %q with no origins configured", got)
 	}
@@ -42,8 +42,8 @@ func TestCorsAnyOrigin(t *testing.T) {
 	router := corsRouter("*")
 
 	for _, tc := range []struct{ nsid, method string }{
-		{tangled.RepoListSecretsNSID, http.MethodGet},
-		{tangled.RepoAddSecretNSID, http.MethodPost},
+		{org_tangled.SecretListSecretsNSID, http.MethodGet},
+		{org_tangled.SecretAddSecretNSID, http.MethodPost},
 	} {
 		rec := preflight(router, "https://tangled.org", tc.nsid, tc.method)
 		if rec.Code >= 300 {
@@ -61,19 +61,19 @@ func TestCorsAnyOrigin(t *testing.T) {
 func TestCorsListedOrigins(t *testing.T) {
 	router := corsRouter("https://tangled.org")
 
-	rec := preflight(router, "https://tangled.org", tangled.RepoListSecretsNSID, http.MethodGet)
+	rec := preflight(router, "https://tangled.org", org_tangled.SecretListSecretsNSID, http.MethodGet)
 	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "https://tangled.org" {
 		t.Errorf("listed origin: allow-origin %q", got)
 	}
 
-	rec = preflight(router, "https://evil.example", tangled.RepoListSecretsNSID, http.MethodGet)
+	rec = preflight(router, "https://evil.example", org_tangled.SecretListSecretsNSID, http.MethodGet)
 	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
 		t.Errorf("unlisted origin: allow-origin %q", got)
 	}
 }
 
 func TestCorsHeadersOnRejectedRequests(t *testing.T) {
-	req := httptest.NewRequest(http.MethodGet, "/"+tangled.RepoListSecretsNSID, nil)
+	req := httptest.NewRequest(http.MethodGet, "/"+org_tangled.SecretListSecretsNSID, nil)
 	req.Header.Set("Origin", "https://tangled.org")
 	req.Header.Set("Authorization", "Bearer not.a.jwt")
 	rec := httptest.NewRecorder()

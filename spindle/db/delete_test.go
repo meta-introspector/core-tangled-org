@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"tangled.org/core/api/org_tangled"
 	"testing"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/models"
 )
 
@@ -168,7 +168,7 @@ func TestDeletePipelinesByRepo(t *testing.T) {
 	other := "did:plc:repo2"
 
 	insertPipeline := func(rkey, repoDid string) {
-		p := &tangled.CiPipeline{Id: rkey, Repo: repoDid}
+		p := &org_tangled.CiPipeline{Id: rkey, Repo: repoDid}
 		payload, err := json.Marshal(p)
 		if err != nil {
 			t.Fatal(err)

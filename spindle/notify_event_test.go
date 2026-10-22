@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/gitutil"
 	"tangled.org/core/knotfeed"
@@ -77,7 +76,7 @@ func newHookEnv(t *testing.T) *hookEnv {
 	return &hookEnv{ensureEnv: env, pushes: pushes}
 }
 
-func (h *hookEnv) notifyErr(event *org_tangled.EventNotifyEvent_Input_Event) (syntax.ATURI, error) {
+func (h *hookEnv) notifyErr(event *org_tangled.EventNotifyEvent_Input_Event) (models.PipelineId, error) {
 	return h.s.NotifyEvent(context.Background(), h.k, testRepoDid, event)
 }
 
@@ -166,7 +165,7 @@ func (h *hookEnv) expectNoPush(t *testing.T, why string) {
 }
 
 type notifyResult struct {
-	pipeline syntax.ATURI
+	pipeline models.PipelineId
 	err      error
 }
 
@@ -201,11 +200,14 @@ func TestNotifyEventReplayOfAPipelinePushAnswersWithItAndRunsNothing(t *testing.
 	h := newHookEnv(t)
 	h.seedPushPipeline(t, "first", "refs/heads/main", testHexOld, testHexNew)
 
-	// skip-ci, so only the replay lookup can make the uri
+	// skip-ci makes no new pipeline, the id can only come from the replay lookup
 	for range 2 {
 		got := h.notify(t, pushEvent("refs/heads/main", "skip-ci"))
-		if want := string(pipelineURI(h.k.Host, "first")); got != want {
-			t.Fatalf("replay answered %q, want the first delivery's pipeline %q", got, want)
+		if got != "first" {
+			t.Fatalf("replay answered %q, want the first delivery's pipeline id", got)
+		}
+		if _, err := h.s.db.GetPipeline(context.Background(), models.PipelineId(got)); err != nil {
+			t.Fatalf("answer %q is not a stored pipeline id: %v", got, err)
 		}
 	}
 	h.expectNoPush(t, "a replayed push fired a webhook")

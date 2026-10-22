@@ -6,13 +6,13 @@ import (
 	"net/http"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"tangled.org/core/api/tangled"
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
-func (x *Xrpc) CancelPipeline(w http.ResponseWriter, r *http.Request) {
+func (x *Xrpc) handleOrgTangledCiCancelPipeline(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger
 	fail := func(e xrpcerr.XrpcError) {
 		l.ErrorContext(r.Context(), "failed", "kind", e.Tag, "error", e.Message)
@@ -26,7 +26,7 @@ func (x *Xrpc) CancelPipeline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var input tangled.CiCancelPipeline_Input
+	var input org_tangled.CiCancelPipeline_Input
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		fail(xrpcerr.GenericError(err))
 		return

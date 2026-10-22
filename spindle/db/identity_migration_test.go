@@ -9,7 +9,6 @@ import (
 	"slices"
 	"testing"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/workflow"
 )
@@ -109,20 +108,20 @@ func TestPipelineMigrationSkipsMalformedLegacyRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rawDB.Exec(`insert into events (rkey, nsid, event, created) values (?, ?, ?, ?)`, "3mu2xwiorc2xm", tangled.PipelineNSID, validJSON, int64(2)); err != nil {
+	if _, err := rawDB.Exec(`insert into events (rkey, nsid, event, created) values (?, ?, ?, ?)`, "3mu2xwiorc2xm", legacyPipelineNSID, validJSON, int64(2)); err != nil {
 		t.Fatal(err)
 	}
-	statusJSON, err := json.Marshal(tangled.PipelineStatus{
+	statusJSON, err := json.Marshal(legacyPipelineStatus{
 		Pipeline: "at://did:plc:validrepo/sh.tangled.pipeline/3mu2xwiorc2xm",
 		Workflow: "ci.yml", Status: "success", CreatedAt: "2026-08-31T08:00:00Z",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rawDB.Exec(`insert into events (rkey, nsid, event, created) values (?, ?, ?, ?)`, "status-valid", tangled.PipelineStatusNSID, statusJSON, int64(3)); err != nil {
+	if _, err := rawDB.Exec(`insert into events (rkey, nsid, event, created) values (?, ?, ?, ?)`, "status-valid", legacyPipelineStatusNSID, statusJSON, int64(3)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rawDB.Exec(`insert into events (rkey, nsid, event, created) values (?, ?, ?, ?)`, "status-broken", tangled.PipelineStatusNSID, "{", int64(4)); err != nil {
+	if _, err := rawDB.Exec(`insert into events (rkey, nsid, event, created) values (?, ?, ?, ?)`, "status-broken", legacyPipelineStatusNSID, "{", int64(4)); err != nil {
 		t.Fatal(err)
 	}
 	invalidDefinitionPipeline := validPipeline
@@ -134,18 +133,18 @@ func TestPipelineMigrationSkipsMalformedLegacyRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rawDB.Exec(`insert into events (rkey, nsid, event, created) values (?, ?, ?, ?)`, "3mu2xwiorc2xn", tangled.PipelineNSID, invalidDefinitionJSON, int64(5)); err != nil {
+	if _, err := rawDB.Exec(`insert into events (rkey, nsid, event, created) values (?, ?, ?, ?)`, "3mu2xwiorc2xn", legacyPipelineNSID, invalidDefinitionJSON, int64(5)); err != nil {
 		t.Fatal(err)
 	}
 
-	orphanStatusJSON, err := json.Marshal(tangled.PipelineStatus{
+	orphanStatusJSON, err := json.Marshal(legacyPipelineStatus{
 		Pipeline: "at://did:plc:validrepo/sh.tangled.pipeline/3mu2xwiorc2xn",
 		Workflow: "broken.yml", Status: "failed", CreatedAt: "2026-08-31T08:01:00Z",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rawDB.Exec(`insert into events (rkey, nsid, event, created) values (?, ?, ?, ?)`, "status-orphan", tangled.PipelineStatusNSID, orphanStatusJSON, int64(6)); err != nil {
+	if _, err := rawDB.Exec(`insert into events (rkey, nsid, event, created) values (?, ?, ?, ?)`, "status-orphan", legacyPipelineStatusNSID, orphanStatusJSON, int64(6)); err != nil {
 		t.Fatal(err)
 	}
 	if err := rawDB.Close(); err != nil {

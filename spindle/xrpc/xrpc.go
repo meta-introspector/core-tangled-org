@@ -17,7 +17,6 @@ import (
 	"github.com/hashicorp/golang-lru/v2/expirable"
 
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/gitutil"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/notifier"
@@ -41,9 +40,8 @@ var (
 	ErrNoMatchingWorkflows = errors.New("no workflows to run")
 	ErrNotifyBusy          = errors.New("too many events in flight")
 	// anonymous reads can reach the knot, they're limited per repo for that
-	ErrDefinitionsBusy     = errors.New("too many workflow definition reads for this repo, try again shortly")
-	ErrSourceRepoNotServed = errors.New("the source repo isn't served by this spindle")
-	ErrOwnerPaused         = errors.New("this owner isn't admitted on this spindle right now, so nothing runs or is sent for their repos")
+	ErrDefinitionsBusy = errors.New("too many workflow definition reads for this repo, try again shortly")
+	ErrOwnerPaused     = errors.New("this owner isn't admitted on this spindle right now, so nothing runs or is sent for their repos")
 )
 
 func writeOwnerPaused(w http.ResponseWriter) {
@@ -88,13 +86,12 @@ func requireSha(sha string) error {
 // this is to break an import cycle. spindle imports this package for Xrpc,
 // so this package can't import *spindle.Spindle back.
 type PipelineTrigger interface {
-	TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull PullContext, inputs []*workflow.TriggerPair) (syntax.ATURI, error)
-	DescribeWorkflowDefinition(ctx context.Context, repoDid syntax.DID, sha string, sourceRepo syntax.DID) (*tangled.CiDescribeWorkflowDefinition_Output, error)
+	TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull PullContext, inputs []*workflow.TriggerPair) (models.PipelineId, error)
 	ListWorkflowDefinitions(ctx context.Context, repoDid syntax.DID, ref string) ([]*models.WorkflowDefinition, error)
 }
 
 type EventNotifier interface {
-	NotifyEvent(ctx context.Context, knot knotclient.Knot, repoDid syntax.DID, event *org_tangled.EventNotifyEvent_Input_Event) (syntax.ATURI, error)
+	NotifyEvent(ctx context.Context, knot knotclient.Knot, repoDid syntax.DID, event *org_tangled.EventNotifyEvent_Input_Event) (models.PipelineId, error)
 }
 
 type RepoWiper interface {
@@ -174,8 +171,8 @@ func (x *Xrpc) Router() http.Handler {
 			r.Post("/"+org_tangled.SecretAddSecretNSID, x.handleOrgTangledSecretAddSecret)
 			r.Post("/"+org_tangled.SecretRemoveSecretNSID, x.handleOrgTangledSecretRemoveSecret)
 			r.Get("/"+org_tangled.SecretListSecretsNSID, x.handleOrgTangledSecretListSecrets)
-			r.Post("/"+tangled.CiCancelPipelineNSID, x.CancelPipeline)
-			r.Post("/"+tangled.CiTriggerPipelineNSID, x.TriggerPipeline)
+			r.Post("/"+org_tangled.CiCancelPipelineNSID, x.handleOrgTangledCiCancelPipeline)
+			r.Post("/"+org_tangled.CiTriggerPipelineNSID, x.handleOrgTangledCiTriggerPipeline)
 			r.Post("/"+org_tangled.TempSpindleQuotaSetNSID, x.SetLimit)
 			r.Post("/"+org_tangled.TempSpindleQuotaUnsetNSID, x.UnsetLimit)
 			r.Get("/"+org_tangled.TempSpindleQuotaGetNSID, x.GetLimit)
@@ -201,13 +198,6 @@ func (x *Xrpc) Router() http.Handler {
 			r.Get("/"+org_tangled.TempWebhookGetDeliveriesForWebhooksNSID, x.WebhookGetDeliveriesForWebhooks)
 		})
 	})
-
-	// service query endpoints (no auth required)
-	r.Get("/"+tangled.OwnerNSID, x.Owner)
-	r.Get("/"+tangled.CiDescribeWorkflowDefinitionNSID, x.DescribeWorkflowDefinition)
-	r.Get("/"+tangled.CiSubscribePipelineLogsNSID, x.HandleCiSubscribePipelineLogs)
-	r.Get("/"+tangled.CiQueryPipelinesNSID, x.HandleCiQueryPipelines)
-	r.Get("/"+tangled.CiGetPipelineNSID, x.HandleCiGetPipeline)
 
 	return r
 }

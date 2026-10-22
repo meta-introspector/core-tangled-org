@@ -15,6 +15,7 @@ import (
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/knotclient"
+	"tangled.org/core/spindle/models"
 )
 
 var (
@@ -377,7 +378,7 @@ func faultPush(ref, oldSha, newSha string) *org_tangled.EventNotifyEvent_Input_E
 
 var zeroSha = strings.Repeat("0", 40)
 
-func (e *pushEnv) notify(s *Spindle, event *org_tangled.EventNotifyEvent_Input_Event) (syntax.ATURI, error) {
+func (e *pushEnv) notify(s *Spindle, event *org_tangled.EventNotifyEvent_Input_Event) (models.PipelineId, error) {
 	return s.NotifyEvent(context.Background(), e.w.knotRef(), testRepoDid, event)
 }
 
@@ -398,7 +399,7 @@ func (e *pushEnv) wantPipelines(t *testing.T, want int, when string) {
 	}
 }
 
-func (e *pushEnv) mustNotify(t *testing.T, event *org_tangled.EventNotifyEvent_Input_Event) syntax.ATURI {
+func (e *pushEnv) mustNotify(t *testing.T, event *org_tangled.EventNotifyEvent_Input_Event) models.PipelineId {
 	t.Helper()
 	uri, err := e.notify(e.n.s, event)
 	if err != nil {
@@ -408,7 +409,7 @@ func (e *pushEnv) mustNotify(t *testing.T, event *org_tangled.EventNotifyEvent_I
 }
 
 type notifyAnswer struct {
-	uri syntax.ATURI
+	uri models.PipelineId
 	err error
 }
 

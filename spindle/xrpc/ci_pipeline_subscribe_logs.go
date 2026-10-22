@@ -12,26 +12,10 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/atclient"
 	"github.com/gorilla/websocket"
-	"tangled.org/core/api/tangled"
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/logview"
 	"tangled.org/core/spindle/models"
 )
-
-func (x *Xrpc) HandleCiSubscribePipelineLogs(w http.ResponseWriter, r *http.Request) {
-	var (
-		pipelineQuery = r.URL.Query().Get("pipeline")
-		workflows     = r.URL.Query()["workflows"]
-	)
-
-	// pipeline ids are opaque, any format. WorkflowId.String() normalizes before
-	// it reaches a filesystem path, so only emptiness is rejected here.
-	if pipelineQuery == "" {
-		writeJson(w, http.StatusBadRequest, atclient.ErrorBody{Name: "BadRequest", Message: "pipeline parameter is required"})
-		return
-	}
-
-	x.handleSubscribeLogs(w, r, models.PipelineId(pipelineQuery), workflows)
-}
 
 var logWriteTimeout = time.Minute
 
@@ -165,7 +149,7 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 		}
 	}()
 
-	eventsChan := make(chan tangled.CiSubscribePipelineLogs_Event, 128)
+	eventsChan := make(chan org_tangled.CiSubscribePipelineLogs_Event, 128)
 	wg := sync.WaitGroup{}
 
 	// 4. start a tail reader goroutine for each workflow
@@ -237,7 +221,7 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 						logLine = models.NewDataLogLine(0, line.Text, "stdout")
 					}
 
-					var ev tangled.CiSubscribePipelineLogs_Event
+					var ev org_tangled.CiSubscribePipelineLogs_Event
 					timeStr := logLine.Time.Format(time.RFC3339)
 					if logLine.Time.IsZero() {
 						timeStr = time.Now().Format(time.RFC3339)
@@ -248,7 +232,7 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 						if logLine.StepKind == models.StepKindSystem {
 							stepKindStr = "system"
 						}
-						ev = tangled.CiSubscribePipelineLogs_Event{Control: &tangled.CiSubscribePipelineLogs_Control{
+						ev = org_tangled.CiSubscribePipelineLogs_Event{Control: &org_tangled.CiSubscribePipelineLogs_Control{
 							Time:     timeStr,
 							Workflow: wfName,
 							Step:     int64(logLine.StepId),
@@ -263,7 +247,7 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 						if streamType != "stdout" && streamType != "stderr" {
 							streamType = "stdout"
 						}
-						ev = tangled.CiSubscribePipelineLogs_Event{Data: &tangled.CiSubscribePipelineLogs_Data{
+						ev = org_tangled.CiSubscribePipelineLogs_Event{Data: &org_tangled.CiSubscribePipelineLogs_Data{
 							Time:     timeStr,
 							Workflow: wfName,
 							Step:     int64(logLine.StepId),

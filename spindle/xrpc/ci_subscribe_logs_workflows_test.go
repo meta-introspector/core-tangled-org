@@ -9,11 +9,11 @@ import (
 	"time"
 )
 
-func TestLegacyLogRouteRejectsAWorkflowThePipelineLacks(t *testing.T) {
+func TestLogRouteRejectsAWorkflowThePipelineLacks(t *testing.T) {
 	x, id, _ := newOrgPipelineXrpc(t)
 	w := httptest.NewRecorder()
 	r := httptest.NewRequest(http.MethodGet, "/?pipeline="+id.String()+"&workflows=ghost.yml", nil)
-	x.HandleCiSubscribePipelineLogs(w, r)
+	x.handleOrgTangledCiSubscribePipelineLogs(w, r)
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("status = %d (%s), want 404", w.Code, strings.TrimSpace(w.Body.String()))
 	}

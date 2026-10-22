@@ -17,7 +17,6 @@ import (
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/config"
@@ -35,14 +34,10 @@ type mockTrigger struct {
 	workflowDefinitions []*models.WorkflowDefinition
 }
 
-func (m *mockTrigger) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull PullContext, inputs []*workflow.TriggerPair) (syntax.ATURI, error) {
+func (m *mockTrigger) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull PullContext, inputs []*workflow.TriggerPair) (models.PipelineId, error) {
 	m.triggered = true
 	m.actor = actor
-	return "at://did:web:knot.test/sh.tangled.pipeline/testrkey", nil
-}
-
-func (m *mockTrigger) DescribeWorkflowDefinition(context.Context, syntax.DID, string, syntax.DID) (*tangled.CiDescribeWorkflowDefinition_Output, error) {
-	return &tangled.CiDescribeWorkflowDefinition_Output{}, nil
+	return "testrkey", nil
 }
 
 func (m *mockTrigger) ListWorkflowDefinitions(context.Context, syntax.DID, string) ([]*models.WorkflowDefinition, error) {
@@ -113,26 +108,27 @@ func TestTriggerPipeline_RBAC(t *testing.T) {
 		Trigger:  trigger,
 	}
 
-	sendReq := func(actor syntax.DID, input tangled.CiTriggerPipeline_Input) (*httptest.ResponseRecorder, int) {
+	sendReq := func(actor syntax.DID, input org_tangled.CiTriggerPipeline_Input) (*httptest.ResponseRecorder, int) {
 		body, _ := json.Marshal(input)
 		req := httptest.NewRequest(http.MethodPost, "/com.atproto.repo.createRecord", bytes.NewReader(body))
 		ctx := context.WithValue(req.Context(), ActorDid, actor)
 		req = req.WithContext(ctx)
 
 		w := httptest.NewRecorder()
-		x.TriggerPipeline(w, req)
+		x.handleOrgTangledCiTriggerPipeline(w, req)
 		return w, w.Code
 	}
 
 	sha := "0123456789abcdef0123456789abcdef01234567"
 	ref := "refs/heads/main"
 
-	input := tangled.CiTriggerPipeline_Input{
+	input := org_tangled.CiTriggerPipeline_Input{
 		Repo: repoDid.String(),
-		Trigger: &tangled.CiTriggerPipeline_Input_Trigger{
-			CiTrigger_Manual: &tangled.CiTrigger_Manual{
-				Sha: sha,
-				Ref: &ref,
+		Trigger: &org_tangled.CiTriggerPipeline_Input_Trigger{
+			CiTriggerManual: &org_tangled.CiTriggerManual{
+				Repo:   repoDid.String(),
+				Commit: sha,
+				Ref:    &ref,
 			},
 		},
 	}
@@ -147,11 +143,11 @@ func TestTriggerPipeline_RBAC(t *testing.T) {
 	if trigger.actor != pusherDid {
 		t.Errorf("trigger actor = %q, want %q", trigger.actor, pusherDid)
 	}
-	var out tangled.CiTriggerPipeline_Output
+	var out org_tangled.CiTriggerPipeline_Output
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 		t.Fatalf("decode trigger response: %v", err)
 	}
-	if want := "at://did:web:knot.test/sh.tangled.pipeline/testrkey"; out.Pipeline != want {
+	if want := "testrkey"; out.Pipeline != want {
 		t.Errorf("pipeline = %q, want %q", out.Pipeline, want)
 	}
 
@@ -235,18 +231,18 @@ func TestCancelPipeline_RBAC(t *testing.T) {
 		Engines:  make(map[string]models.Engine),
 	}
 
-	sendReq := func(actor syntax.DID, input tangled.CiCancelPipeline_Input) (*httptest.ResponseRecorder, int) {
+	sendReq := func(actor syntax.DID, input org_tangled.CiCancelPipeline_Input) (*httptest.ResponseRecorder, int) {
 		body, _ := json.Marshal(input)
 		req := httptest.NewRequest(http.MethodPost, "/com.atproto.repo.createRecord", bytes.NewReader(body))
 		ctx := context.WithValue(req.Context(), ActorDid, actor)
 		req = req.WithContext(ctx)
 
 		w := httptest.NewRecorder()
-		x.CancelPipeline(w, req)
+		x.handleOrgTangledCiCancelPipeline(w, req)
 		return w, w.Code
 	}
 
-	input := tangled.CiCancelPipeline_Input{
+	input := org_tangled.CiCancelPipeline_Input{
 		Repo:     repoDid.String(),
 		Pipeline: pipelineTid,
 	}

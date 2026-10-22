@@ -5,13 +5,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"tangled.org/core/api/org_tangled"
 	"testing"
 	"time"
 
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	jmodels "github.com/bluesky-social/jetstream/pkg/models"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/jetstream"
 	"tangled.org/core/log"
 	"tangled.org/core/notifier"
@@ -118,10 +118,10 @@ func seedWipeRepo(t *testing.T, s *Spindle, repoDid, owner syntax.DID) {
 	if err := s.vault.AddSecret(ctx, secrets.UnlockedSecret{Key: "api_key", Value: "v", Repo: secrets.RepoIdentifier(repoDid.String()), CreatedBy: owner}); err != nil {
 		t.Fatal(err)
 	}
-	pipeline := &tangled.CiPipeline{
+	pipeline := &org_tangled.CiPipeline{
 		Id:        "p" + sfx,
 		Repo:      repoDid.String(),
-		Workflows: []*tangled.CiPipeline_Workflow{{Id: "w" + sfx, Name: "w" + sfx, Status: "pending"}},
+		Workflows: []*org_tangled.CiPipeline_Workflow{{Id: "w" + sfx, Name: ptr("w" + sfx), Status: "pending"}},
 	}
 	payload, err := json.Marshal(pipeline)
 	if err != nil {

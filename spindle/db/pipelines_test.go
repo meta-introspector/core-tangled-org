@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/models"
 	pipelinecodec "tangled.org/core/spindle/pipeline"
@@ -187,21 +186,19 @@ func derefStr(s *string) string {
 	return *s
 }
 
-func TestToCiPipeline_TriggerKinds(t *testing.T) {
+func TestFromTangledTriggerKinds(t *testing.T) {
 	repo := "did:plc:boltless"
 	sha := "1111111111111111111111111111111111111111"
 
 	tests := []struct {
-		kind      workflow.TriggerKind
-		meta      func(*workflow.TriggerMetadata)
-		wantUnion func(*tangled.CiPipeline_Trigger) bool
+		kind workflow.TriggerKind
+		meta func(*workflow.TriggerMetadata)
 	}{
 		{
 			kind: workflow.TriggerKindPush,
 			meta: func(m *workflow.TriggerMetadata) {
 				m.Push = &workflow.PushTriggerData{NewSha: sha, Ref: "refs/heads/main"}
 			},
-			wantUnion: func(tr *tangled.CiPipeline_Trigger) bool { return tr.CiTrigger_Push != nil },
 		},
 		{
 			kind: workflow.TriggerKindPullRequest,
@@ -210,14 +207,12 @@ func TestToCiPipeline_TriggerKinds(t *testing.T) {
 					SourceSha: sha, SourceBranch: "feature", TargetBranch: "main",
 				}
 			},
-			wantUnion: func(tr *tangled.CiPipeline_Trigger) bool { return tr.CiTrigger_PullRequest != nil },
 		},
 		{
 			kind: workflow.TriggerKindManual,
 			meta: func(m *workflow.TriggerMetadata) {
 				m.Manual = &workflow.ManualTriggerData{Sha: sha}
 			},
-			wantUnion: func(tr *tangled.CiPipeline_Trigger) bool { return tr.CiTrigger_Manual != nil },
 		},
 		{
 			kind: workflow.TriggerKindSchedule,
@@ -228,7 +223,6 @@ func TestToCiPipeline_TriggerKinds(t *testing.T) {
 					ScheduledAt: "2026-08-10T09:00:00Z",
 				}
 			},
-			wantUnion: func(tr *tangled.CiPipeline_Trigger) bool { return tr.CiTrigger_Schedule != nil },
 		},
 	}
 
@@ -255,10 +249,6 @@ func TestToCiPipeline_TriggerKinds(t *testing.T) {
 			}
 			if record.Commit != sha {
 				t.Errorf("record.Commit = %q, want %q", record.Commit, sha)
-			}
-			wire := pipelinecodec.ToTangled(record)
-			if !tt.wantUnion(wire.Trigger) {
-				t.Errorf("wrong trigger union populated for kind %q", tt.kind)
 			}
 			if _, err := json.Marshal(record); err != nil {
 				t.Errorf("marshal payload: %v", err)

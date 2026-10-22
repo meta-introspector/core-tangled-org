@@ -10,7 +10,6 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	_ "github.com/mattn/go-sqlite3"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/log"
 	"tangled.org/core/orm"
 	"tangled.org/core/spindle/models"
@@ -1368,12 +1367,27 @@ func (d *DB) GetRepoOwnerAndDid(knot, rkey string) (owner string, repoDid string
 	return
 }
 
+// the event log from before pipelines had their own table
+const (
+	legacyPipelineNSID       = "sh.tangled.pipeline"
+	legacyPipelineStatusNSID = "sh.tangled.pipeline.status"
+)
+
+type legacyPipelineStatus struct {
+	CreatedAt string  `json:"createdAt"`
+	Error     *string `json:"error,omitempty"`
+	ExitCode  *int64  `json:"exitCode,omitempty"`
+	Pipeline  string  `json:"pipeline"`
+	Status    string  `json:"status"`
+	Workflow  string  `json:"workflow"`
+}
+
 // migratePipelines orders converted rows by their original creation time so
 // pagination keeps the historical order.
 func migratePipelines(tx *sql.Tx, logger *slog.Logger) error {
 	rows, err := tx.Query(
 		`select rkey, event, created from events where nsid = ? order by created asc`,
-		tangled.PipelineNSID,
+		legacyPipelineNSID,
 	)
 	if err != nil {
 		return err
@@ -1441,7 +1455,7 @@ func migratePipelines(tx *sql.Tx, logger *slog.Logger) error {
 func migrateWorkflowStatuses(tx *sql.Tx, logger *slog.Logger) error {
 	rows, err := tx.Query(
 		`select event from events where nsid = ? order by created asc`,
-		tangled.PipelineStatusNSID,
+		legacyPipelineStatusNSID,
 	)
 	if err != nil {
 		return err
@@ -1462,7 +1476,7 @@ func migrateWorkflowStatuses(tx *sql.Tx, logger *slog.Logger) error {
 			return err
 		}
 
-		var st tangled.PipelineStatus
+		var st legacyPipelineStatus
 		if err := json.Unmarshal([]byte(eventJson), &st); err != nil {
 			skipped++
 			continue

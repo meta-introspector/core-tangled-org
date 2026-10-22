@@ -22,7 +22,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/gorilla/websocket"
 
-	"tangled.org/core/api/tangled"
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/tapc"
@@ -84,7 +84,7 @@ func (f *fakeHydrant) addRecord(id int64, did, rkey string) {
 		Type: tapc.EvtRecord,
 		Record: &tapc.RecordEventData{
 			Did:        syntax.DID(did),
-			Collection: syntax.NSID(tangled.RepoNSID),
+			Collection: syntax.NSID(org_tangled.RepoDeclarationNSID),
 			Rkey:       syntax.RecordKey(rkey),
 			Action:     tapc.RecordCreateAction,
 			Record:     json.RawMessage(`{}`),
@@ -644,7 +644,7 @@ func TestBackfillParksARecordThatKeepsFailing(t *testing.T) {
 		t.Fatalf("saved cursor = %d, %v, want 2", last, err)
 	}
 	parked := dueParked(t, b)
-	if len(parked) != 1 || parked[0].URI != "at://did:plc:a/sh.tangled.repo/bad" || parked[0].Err != "database is locked" {
+	if len(parked) != 1 || parked[0].URI != "at://did:plc:a/"+org_tangled.RepoDeclarationNSID+"/bad" || parked[0].Err != "database is locked" {
 		t.Fatalf("parked = %+v, want the bad record with its error", parked)
 	}
 }

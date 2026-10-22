@@ -5,12 +5,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/hashicorp/golang-lru/v2/expirable"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
+	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
 const (
@@ -67,4 +69,55 @@ func (x *Xrpc) lookupRepo(ctx context.Context, repoDid syntax.DID) (*db.Repo, er
 		x.unknownRepos().Add(repoDid, struct{}{})
 	}
 	return repo, err
+}
+
+func parseOptionalDID(field string, value *string) (syntax.DID, error) {
+	if value == nil || *value == "" {
+		return "", nil
+	}
+	did, err := syntax.ParseDID(*value)
+	if err != nil {
+		return "", fmt.Errorf("invalid %s DID %q: %w", field, *value, err)
+	}
+	return did, nil
+}
+
+func (x *Xrpc) resolveOwnedRepo(r *http.Request, repoDidStr string) (syntax.DID, xrpcerr.XrpcError, bool) {
+	repoDid, xerr, ok := repoDidOf(repoDidStr)
+	if !ok {
+		return "", xerr, false
+	}
+
+	if xerr, ok := x.authorizeRepoPrincipal(r, repoDid, x.pushCheck); !ok {
+		return "", xerr, false
+	}
+
+	return repoDid, xrpcerr.XrpcError{}, true
+}
+
+func writeKnownRepoError(w http.ResponseWriter, xerr xrpcerr.XrpcError) {
+	status := http.StatusInternalServerError
+	switch xerr.Tag {
+	case "InvalidRequest":
+		status = http.StatusBadRequest
+	case "RepoNotFound":
+		status = http.StatusNotFound
+	}
+	writeError(w, xerr, status)
+}
+
+func (x *Xrpc) resolveKnownRepoDid(repoDidStr string) (syntax.DID, xrpcerr.XrpcError, bool) {
+	repoDid, xerr, ok := repoDidOf(repoDidStr)
+	if !ok {
+		return "", xerr, false
+	}
+
+	if _, err := x.Db.GetRepoByDid(repoDid); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", xrpcerr.RepoNotFoundError, false
+		}
+		return "", xrpcerr.GenericError(err), false
+	}
+
+	return repoDid, xrpcerr.XrpcError{}, true
 }

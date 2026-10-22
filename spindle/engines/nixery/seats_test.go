@@ -145,3 +145,20 @@ func TestNetworkNamespaceNamesThePoolAfterTheEngineProcess(t *testing.T) {
 		})
 	}
 }
+
+func TestSeatOwnerRecognisesNetworksLabelledBeforeTheRename(t *testing.T) {
+	for name, labels := range map[string]map[string]string{
+		"current": {seatOwnerLabel: "spindle"},
+		"legacy":  {legacySeatOwnerLabel: "spindle"},
+	} {
+		if got := seatOwner(labels); got != "spindle" {
+			t.Errorf("%s: seatOwner = %q, want spindle", name, got)
+		}
+	}
+	if got := seatOwner(map[string]string{seatOwnerLabel: "new", legacySeatOwnerLabel: "old"}); got != "new" {
+		t.Errorf("both labels: seatOwner = %q, want the current one to win", got)
+	}
+	if got := seatOwner(nil); got != "" {
+		t.Errorf("unlabelled network: seatOwner = %q, want empty", got)
+	}
+}

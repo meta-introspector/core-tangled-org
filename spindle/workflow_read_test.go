@@ -336,23 +336,6 @@ func TestDefinitionBranchRefReadsLocallyAfterResolving(t *testing.T) {
 	}
 }
 
-func TestDescribeReadsTheSourceRepoNotTheTarget(t *testing.T) {
-	knot := newDefsKnot(t)
-	target, source := syntax.DID("did:plc:defstarget"), syntax.DID("did:plc:defssource")
-	s := newDefsSpindle(t, knot, target, source)
-	commit := strings.Repeat("a", 40)
-	knot.setTree(source, commit, regular("fork.yaml"))
-	t.Setenv("PATH", "")
-
-	out, err := s.DescribeWorkflowDefinition(context.Background(), target, commit, source)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(out.Workflows) != 1 || out.Workflows[0] != "fork.yaml" {
-		t.Fatalf("workflows = %v, want the fork's", out.Workflows)
-	}
-}
-
 func TestDefinitionTagRefsResolveToTheirCommitWithoutAClone(t *testing.T) {
 	for _, ref := range []string{"v1.0", "refs/tags/v1.0"} {
 		t.Run(ref, func(t *testing.T) {

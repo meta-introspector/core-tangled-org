@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"time"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/workflow"
 )
@@ -152,64 +151,6 @@ func inputPairs(inputs []*workflow.TriggerPair) []*models.PipelineInputPair {
 	for _, input := range inputs {
 		if input != nil {
 			out = append(out, &models.PipelineInputPair{Key: input.Key, Value: input.Value})
-		}
-	}
-	return out
-}
-
-func ToTangled(record *models.PipelineRecord) *tangled.CiPipeline {
-	if record == nil {
-		return nil
-	}
-	trigger := &tangled.CiPipeline_Trigger{}
-	switch {
-	case record.Trigger.Push != nil:
-		push := record.Trigger.Push
-		trigger.CiTrigger_Push = &tangled.CiTrigger_Push{
-			Ref: push.Ref, NewSha: push.NewCommit, OldSha: push.OldCommit,
-		}
-	case record.Trigger.PullRequest != nil:
-		pullRequest := record.Trigger.PullRequest
-		trigger.CiTrigger_PullRequest = &tangled.CiTrigger_PullRequest{
-			Action: pullRequest.Action, SourceRepo: pullRequest.SourceRepo,
-			SourceBranch: pullRequest.SourceBranch, SourceSha: pullRequest.SourceCommit,
-			TargetBranch: pullRequest.TargetBranch, Pull: pullRequest.Pull,
-		}
-	case record.Trigger.Manual != nil:
-		manual := record.Trigger.Manual
-		trigger.CiTrigger_Manual = &tangled.CiTrigger_Manual{
-			Ref: manual.Ref, Sha: record.Commit, SourceRepo: manual.SourceRepo,
-			Inputs: tangledInputPairs(manual.Inputs),
-		}
-	case record.Trigger.Schedule != nil:
-		schedule := record.Trigger.Schedule
-		trigger.CiTrigger_Schedule = &tangled.CiTrigger_Schedule{
-			Ref: schedule.Ref, ScheduledAt: schedule.ScheduledAt, Sha: schedule.Sha,
-		}
-	}
-
-	createdAt := record.CreatedAt
-	workflows := make([]*tangled.CiPipeline_Workflow, 0, len(record.Workflows))
-	for _, workflow := range record.Workflows {
-		if workflow == nil {
-			continue
-		}
-		workflows = append(workflows, &tangled.CiPipeline_Workflow{
-			Id: workflow.ID, Name: workflow.Name, Status: workflow.Status,
-			Error: workflow.Error, StartedAt: workflow.StartedAt, FinishedAt: workflow.FinishedAt,
-		})
-	}
-	return &tangled.CiPipeline{
-		Id: string(record.ID), Repo: record.RepoDID, SourceRepo: record.SourceRepo,
-		Commit: record.Commit, CreatedAt: &createdAt, Trigger: trigger, Workflows: workflows,
-	}
-}
-
-func tangledInputPairs(inputs []*models.PipelineInputPair) []*tangled.CiTrigger_Pair {
-	out := make([]*tangled.CiTrigger_Pair, 0, len(inputs))
-	for _, input := range inputs {
-		if input != nil {
-			out = append(out, &tangled.CiTrigger_Pair{Key: input.Key, Value: input.Value})
 		}
 	}
 	return out
