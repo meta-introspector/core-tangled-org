@@ -143,19 +143,27 @@
 		});
 	};
 
+	// picking the branch on the other side swaps the two, so a pull never compares a branch with itself
+	const pickTarget = (branch: string) =>
+		view.source === "branch" && branch === view.sourceBranch
+			? navigate({ targetBranch: branch, sourceBranch: view.targetBranch })
+			: navigate({ targetBranch: branch });
+	const pickSource = (branch: string) =>
+		view.source === "branch" && branch === view.targetBranch
+			? navigate({ sourceBranch: branch, targetBranch: view.sourceBranch })
+			: navigate({ sourceBranch: branch });
+
 	const defaultHint = (branch: BranchSummary) => (branch.isDefault ? "default" : undefined);
 
 	const targetOptions = $derived(
 		view.branches.map((branch): SelectOption => {
-			// picking the source as the target would compare a branch with itself
 			const isSource =
 				view.source === "branch" &&
 				Boolean(view.sourceBranch) &&
 				branch.name === view.sourceBranch;
 			return {
 				value: branch.name,
-				hint: isSource ? "source" : branch.isDefault ? "default" : undefined,
-				disabled: isSource
+				hint: isSource ? "source" : branch.isDefault ? "default" : undefined
 			};
 		})
 	);
@@ -166,8 +174,7 @@
 			return {
 				value: branch.name,
 				// the list is recency sorted, so the head of it is the newest branch
-				hint: isTarget ? "target" : index === 0 ? "new" : defaultHint(branch),
-				disabled: isTarget
+				hint: isTarget ? "target" : index === 0 ? "new" : defaultHint(branch)
 			};
 		})
 	);
@@ -319,8 +326,8 @@
 					forkDisabled={laneLoading}
 					bind:patch
 					onSource={(mode) => navigate({ source: mode })}
-					onTargetBranch={(branch) => navigate({ targetBranch: branch })}
-					onSourceBranch={(branch) => navigate({ sourceBranch: branch })}
+					onTargetBranch={pickTarget}
+					onSourceBranch={pickSource}
 					onFork={(value) => navigate({ fork: value })}
 				/>
 			</section>
