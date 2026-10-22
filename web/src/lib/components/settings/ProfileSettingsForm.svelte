@@ -17,7 +17,9 @@
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Field from "#lib/components/ui/Field.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
+	import Textarea from "#lib/components/ui/Textarea.svelte";
 	import Toggle from "#lib/components/ui/Toggle.svelte";
 	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
 	import SettingsSection from "#lib/components/settings/SettingsSection.svelte";
@@ -83,75 +85,49 @@
 	<div class="flex w-full flex-col gap-3xl">
 		<ErrorAlert label={error ?? save.error} />
 
-		<div class="grid w-full gap-3xl @min-[40rem]:grid-cols-2 @min-[40rem]:items-start">
-			<div class="flex min-w-0 flex-col gap-3xl">
-				<SettingsSection title="Details">
-					<div class="flex w-full flex-col items-center gap-xs pb-md">
-						<Avatar {did} {handle} size="full" pixels={158} class="size-39.5" />
-						<Button icon={Pencil} href={resolve(avatarHref as "/")}
-							>Change avatar</Button
-						>
-					</div>
-					<SettingsRow title="Bio" stack>
-						<Input
+		<div class="grid w-full gap-xl @min-[40rem]:grid-cols-2 @min-[40rem]:items-start">
+			<SettingsSection>
+				<div class="flex w-full flex-col items-center gap-xs pb-md">
+					<Avatar {did} {handle} size="full" pixels={158} class="size-39.5" />
+					<Button icon={Pencil} href={resolve(avatarHref as "/")}>Change avatar</Button>
+				</div>
+				<Field label="Bio" labelCase="normal">
+					{#snippet children({ id })}
+						<Textarea
+							{id}
 							bind:value={form.description}
-							label="Bio"
+							rows={5}
+							resizeable
 							placeholder="Write a bio"
 							maxlength={PROFILE_LIMITS.description}
-							class="w-full sm:w-80 @min-[40rem]:w-56"
 						/>
-					</SettingsRow>
-					{#if !organization}
-						<SettingsRow title="Pronouns" stack>
-							<Input
-								bind:value={form.pronouns}
-								label="Pronouns"
-								placeholder="they/them"
-								maxlength={PROFILE_LIMITS.pronouns}
-								class="w-full sm:w-80 @min-[40rem]:w-56"
-							/>
-						</SettingsRow>
-					{/if}
-					<SettingsRow title="Location" stack>
+					{/snippet}
+				</Field>
+			</SettingsSection>
+
+			<SettingsSection>
+				{#if !organization}
+					<SettingsRow title="Pronouns" stack>
 						<Input
-							bind:value={form.location}
-							label="Location"
-							placeholder="Anywhere"
-							maxlength={PROFILE_LIMITS.location}
+							bind:value={form.pronouns}
+							label="Pronouns"
+							placeholder="they/them"
+							maxlength={PROFILE_LIMITS.pronouns}
 							class="w-full sm:w-80 @min-[40rem]:w-56"
 						/>
 					</SettingsRow>
-				</SettingsSection>
-
-				<SettingsSection title="Account">
-					<SettingsRow title="Handle" stack>
-						<CodeChip class="min-w-0 break-all max-sm:flex-1">{handle || "…"}</CodeChip>
-						{@render handleAction?.()}
-					</SettingsRow>
-					<SettingsRow title="Decentralized Identifier (DID)" stack>
-						<CodeChip class="w-full break-all sm:w-auto">{did ?? "…"}</CodeChip>
-					</SettingsRow>
-					<SettingsRow title="Personal Data Server (PDS)" stack>
-						<CodeChip class="w-full break-all sm:w-auto">{pds.data ?? "…"}</CodeChip>
-					</SettingsRow>
-					{#if !organization}
-						<SettingsRow
-							title="Organization layout"
-							description="Show your profile as an organization instead of a personal profile."
-							stack
-						>
-							<Toggle
-								bind:checked={form.isOrganization}
-								aria-label="Organization layout"
-							/>
-						</SettingsRow>
-					{/if}
-				</SettingsSection>
-			</div>
-
-			<div class="flex min-w-0 flex-col gap-3xl">
-				<SettingsSection title="Social links">
-					<div class="flex w-full flex-col gap-xs">
+				{/if}
+				<SettingsRow title="Location" stack>
+					<Input
+						bind:value={form.location}
+						label="Location"
+						placeholder="Anywhere"
+						maxlength={PROFILE_LIMITS.location}
+						class="w-full sm:w-80 @min-[40rem]:w-56"
+					/>
+				</SettingsRow>
+				<SettingsRow title="Social links" align="start" stack>
+					<div class="flex w-full flex-col gap-xs sm:w-80 @min-[40rem]:w-56">
 						{#each form.links.slice(0, visibleLinkCount(form.links)) as _, i (i)}
 							<Input
 								data-testid="formLink"
@@ -165,15 +141,37 @@
 							/>
 						{/each}
 					</div>
-				</SettingsSection>
-
-				{#if !organization && did && handle}
-					<SettingsSection title="Pinned repositories">
-						<PinnedReposEditor bind:keys={form.pinned} {did} {handle} />
-					</SettingsSection>
-				{/if}
-			</div>
+				</SettingsRow>
+			</SettingsSection>
 		</div>
+
+		{#if !organization && did && handle}
+			<SettingsSection title="Pinned repositories">
+				<PinnedReposEditor bind:keys={form.pinned} {did} {handle} />
+			</SettingsSection>
+		{/if}
+
+		<SettingsSection title="Account">
+			<SettingsRow title="Handle" stack>
+				<CodeChip class="min-w-0 break-all max-sm:flex-1">{handle || "…"}</CodeChip>
+				{@render handleAction?.()}
+			</SettingsRow>
+			<SettingsRow title="Decentralized Identifier (DID)" stack>
+				<CodeChip class="w-full break-all sm:w-auto">{did ?? "…"}</CodeChip>
+			</SettingsRow>
+			<SettingsRow title="Personal Data Server (PDS)" stack>
+				<CodeChip class="w-full break-all sm:w-auto">{pds.data ?? "…"}</CodeChip>
+			</SettingsRow>
+			{#if !organization}
+				<SettingsRow
+					title="Organization layout"
+					description="Show your profile as an organization instead of a personal profile."
+					stack
+				>
+					<Toggle bind:checked={form.isOrganization} aria-label="Organization layout" />
+				</SettingsRow>
+			{/if}
+		</SettingsSection>
 
 		{@render children?.()}
 	</div>
