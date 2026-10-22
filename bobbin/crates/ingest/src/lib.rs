@@ -1271,6 +1271,14 @@ async fn prepare_frame<S: SearchSink + 'static>(
     }
 }
 
+// someone followed, vouched for or made a collaborator may never write a
+// record, so this is the only place bobbin meets them
+const PERSON_EDGES: [&str; 3] = [
+    "org.tangled.graph.follow",
+    "org.tangled.graph.vouch",
+    "org.tangled.graph.collaborator.by",
+];
+
 async fn prepare_record<S: SearchSink + 'static>(
     record: Option<RecordFrame>,
     ctx: &PipelineCtx<'_, S>,
@@ -1329,6 +1337,13 @@ async fn prepare_record<S: SearchSink + 'static>(
                     return rejected(source, cid, Rejection::Undecodable, Some(&e.to_string()));
                 }
             };
+            for edge in &edges {
+                if let SubjectRef::Did(did) = &edge.subject
+                    && PERSON_EDGES.contains(&edge.kind.as_ref())
+                {
+                    ctx.identity.warm(did);
+                }
+            }
             let _ = ctx.store.intern_source(&source);
             PendingOp::Upsert(Box::new(UpsertPieces {
                 source,
@@ -2962,7 +2977,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn replayed_records_warm_their_author_once() {
+    async fn replayed_records_warm_their_author_and_who_they_name() {
         let (store, claims, coverage, resolver) = fresh();
         // a real clock, so the warm queue is live instead of inert
         let identity = IdentityResolver::with_slingshot(
@@ -3027,6 +3042,25 @@ mod tests {
             identity.stats().warm_queued,
             1,
             "the queue dedups, so a busy author costs one lookup",
+        );
+        apply(parse_frame(json!({
+            "id": 3,
+            "type": "record",
+            "record": {
+                "live": false,
+                "did": "did:plc:nel",
+                "rev": fresh_tid().as_str(),
+                "collection": "org.tangled.graph.follow",
+                "rkey": "did:plc:bailey",
+                "action": "create",
+                "record": {"$type": "org.tangled.graph.follow", "createdAt": "2026-05-01T00:00:00Z"}
+            }
+        })))
+        .await;
+        assert_eq!(
+            identity.stats().warm_queued,
+            2,
+            "who a follow names may never write a record of their own",
         );
     }
 
