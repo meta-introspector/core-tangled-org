@@ -36,22 +36,28 @@ export interface CreatedRepo {
 }
 
 export const validateRepoName = (rawName: string): string => {
-	if (rawName.length === 0) throw new Error("Repository name cannot be empty.");
-	if (rawName.length > 100) throw new Error("Repository name must be 100 characters or fewer.");
+	if (rawName.length === 0) throw new Error("Enter a repository name.");
+	if (rawName.length > 100)
+		throw new Error("Use 100 characters or fewer for the repository name.");
 	if (rawName.includes("/") || rawName.includes("\\")) {
-		throw new Error("Repository name contains invalid path characters.");
+		throw new Error("Remove the slashes from the repository name.");
 	}
 	if (rawName.startsWith(".") || rawName.endsWith(".")) {
-		throw new Error("Repository name contains an invalid path sequence.");
+		throw new Error(
+			"Start and end the repository name with a letter, number, hyphen, or underscore."
+		);
 	}
 	if (!/^[a-zA-Z0-9._-]+$/.test(rawName)) {
 		throw new Error(
-			"Repository name can only contain alphanumeric characters, periods, hyphens, and underscores."
+			"Use only letters, numbers, periods, hyphens, and underscores in the repository name."
 		);
 	}
-	if (rawName.includes("..")) throw new Error("Repository name cannot contain sequential dots.");
+	if (rawName.includes(".."))
+		throw new Error("Use single periods in the repository name, not two or more in a row.");
 	if (rawName.toLowerCase() === "self")
-		throw new Error(`Repository name ${JSON.stringify(rawName)} is reserved.`);
+		throw new Error(
+			`${JSON.stringify(rawName)} is reserved. Choose a different repository name.`
+		);
 
 	return /\.git$/i.test(rawName) ? rawName.slice(0, -4) : rawName;
 };
@@ -61,21 +67,22 @@ export const BRANCH_NAME_MAX_BYTES = 244;
 export const branchNameProblem = (branch: string): string | undefined => {
 	if (branch.length === 0) return "Enter a default branch.";
 	if (new TextEncoder().encode(branch).length > BRANCH_NAME_MAX_BYTES) {
-		return `Branch names can be at most ${BRANCH_NAME_MAX_BYTES} bytes.`;
+		return `Use a shorter branch name, up to ${BRANCH_NAME_MAX_BYTES} bytes.`;
 	}
 	const control = [...branch].some((char) => char.charCodeAt(0) <= 0x20 || char === "\x7f");
 	if (control || /[~^:?*[\\]/.test(branch)) {
-		return "Branch names can't contain spaces or any of these characters: ~ ^ : ? * [ \\";
+		return "Use a branch name without spaces or any of these characters: ~ ^ : ? * [ \\";
 	}
-	if (branch === "@" || branch.includes("@{")) return "Branch names can't contain @{ or be @.";
-	if (branch.startsWith("-")) return "Branch names can't start with a hyphen.";
-	if (branch.includes("..")) return "Branch names can't contain two dots in a row.";
+	if (branch === "@" || branch.includes("@{"))
+		return "Use a branch name other than @, without @{.";
+	if (branch.startsWith("-")) return "Start the branch name with a letter or number.";
+	if (branch.includes("..")) return "Use single periods in the branch name, not two in a row.";
 	if (branch.startsWith("/") || branch.endsWith("/") || branch.includes("//")) {
-		return "Branch names can't start or end with a slash or contain empty segments.";
+		return "Separate branch name parts with single slashes, without a slash at the start or end.";
 	}
-	if (branch.endsWith(".")) return "Branch names can't end with a dot.";
+	if (branch.endsWith(".")) return "End the branch name with a letter or number.";
 	if (branch.split("/").some((part) => part.startsWith(".") || part.endsWith(".lock"))) {
-		return "Branch name segments can't start with a dot or end with .lock.";
+		return "Start each part of the branch name without a period, and don't end it in .lock.";
 	}
 	return undefined;
 };

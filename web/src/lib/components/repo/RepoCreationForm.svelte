@@ -34,7 +34,11 @@
 	import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { listDelegatedAccounts } from "#lib/api/delegation.ts";
-	import { BRANCH_NAME_MAX_BYTES, branchNameProblem } from "#lib/api/repoCreate.ts";
+	import {
+		BRANCH_NAME_MAX_BYTES,
+		branchNameProblem,
+		validateRepoName
+	} from "#lib/api/repoCreate.ts";
 	import {
 		editSavedServices,
 		getPreferences,
@@ -129,6 +133,15 @@
 	let name = $state(untrack(() => initial.name));
 	let description = $state(untrack(() => initial.description));
 	let defaultBranch = $state(untrack(() => initial.defaultBranch ?? "main"));
+	const nameError = $derived.by(() => {
+		if (!name) return undefined;
+		try {
+			validateRepoName(name);
+			return undefined;
+		} catch (cause) {
+			return cause instanceof Error ? cause.message : String(cause);
+		}
+	});
 	const branchError = $derived(
 		showDefaultBranch ? branchNameProblem(defaultBranch.trim()) : undefined
 	);
@@ -251,6 +264,8 @@
 							name="repo_name"
 							placeholder="repository-name"
 							maxlength={100}
+							error={!!nameError}
+							aria-describedby={nameError ? `${id}-error` : undefined}
 							bind:value={name}
 							required
 							class={owners.length > 1
@@ -258,6 +273,14 @@
 								: "flex-1 md:rounded-s-none md:rounded-e"}
 						/>
 					</div>
+					{#if nameError}
+						<p
+							id={`${id}-error`}
+							class="typography-paragraph-small text-foreground-danger"
+						>
+							{nameError}
+						</p>
+					{/if}
 					{#if ownersLoading}
 						<p class="typography-paragraph-small text-foreground-muted">
 							Loading organizations…
@@ -355,7 +378,7 @@
 			type="submit"
 			icon={action.loading ? undefined : icon}
 			aria-busy={action.loading}
-			disabled={!user || !selectedKnot || !!branchError || action.loading}
+			disabled={!user || !selectedKnot || !!nameError || !!branchError || action.loading}
 		>
 			{#if action.loading}
 				<Spinner class={buttonIcon()} />
