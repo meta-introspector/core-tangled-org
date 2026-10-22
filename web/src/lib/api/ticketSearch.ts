@@ -66,12 +66,14 @@ export interface TicketSearchOutcome {
 	error?: string;
 }
 
-/** searches tickets and returns an InvalidQuery message as an error */
-export const trySearchTickets = async (
+export type SearchOutcome<T> = { result: T; error?: never } | { result: null; error: string };
+
+export const searchWithAuthors = async <T>(
 	ctx: BobbinContext,
-	options: TicketSearchOptions
-): Promise<TicketSearchOutcome> => {
-	const { query, unresolved } = await resolveAuthors(options.query, (handle) =>
+	q: string,
+	search: (query: string) => Promise<T>
+): Promise<SearchOutcome<T>> => {
+	const { query, unresolved } = await resolveAuthors(q, (handle) =>
 		resolveMiniDoc(ctx, handle).then(
 			(doc) => doc.did,
 			() => undefined
@@ -82,13 +84,20 @@ export const trySearchTickets = async (
 		return { result: null, error: error.join("; ") };
 	}
 	try {
-		return { result: await searchTickets(ctx, { ...options, query }) };
+		return { result: await search(query) };
 	} catch (cause) {
 		const error = invalidQueryMessage(cause);
 		if (error === undefined) throw cause;
 		return { result: null, error };
 	}
 };
+
+/** searches tickets and returns an InvalidQuery message as an error */
+export const trySearchTickets = (
+	ctx: BobbinContext,
+	options: TicketSearchOptions
+): Promise<TicketSearchOutcome> =>
+	searchWithAuthors(ctx, options.query, (query) => searchTickets(ctx, { ...options, query }));
 
 /** the message of an InvalidQuery error or undefined */
 export const invalidQueryMessage = (cause: unknown): string | undefined =>
