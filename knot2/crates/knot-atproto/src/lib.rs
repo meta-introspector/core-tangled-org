@@ -69,8 +69,8 @@ use knot_runtime::{
     UnixMicros,
 };
 use knot_types::{
-    AccountDid, AtUri, Collection, Handle, HttpStatus, KnotId, Nsid, OfferedKey, RepoDid, RepoRkey,
-    Rkey, ServiceDid, UnixSeconds,
+    AccountDid, Collection, Handle, HttpStatus, KnotId, Nsid, OfferedKey, RepoDid, RepoRkey, Rkey,
+    ServiceDid, UnixSeconds,
 };
 use pubkeys::Cursor;
 use serde::{Deserialize, Serialize};
@@ -141,8 +141,6 @@ pub enum AtprotoError {
         spindle: ServiceDid,
         status: HttpStatus,
     },
-    #[error("notifyEvent response isn't valid: {0}")]
-    MalformedNotify(String),
 }
 
 impl AtprotoError {
@@ -180,10 +178,24 @@ impl AtprotoError {
             | AtprotoError::GetRecord { .. }
             | AtprotoError::PointerEncode(_)
             | AtprotoError::MalformedReceipt(_)
-            | AtprotoError::NotifyEvent { .. }
-            | AtprotoError::MalformedNotify(_) => false,
+            | AtprotoError::NotifyEvent { .. } => false,
         }
     }
+}
+
+/// What a spindle said back to `notifyEvent`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SpindleAnswer {
+    /// The spindle-local id of the pipeline it scheduled.
+    Scheduled(String),
+    Nothing,
+    Malformed(String),
+}
+
+const MAX_PIPELINE_ID_LEN: usize = 256;
+
+fn is_pipeline_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= MAX_PIPELINE_ID_LEN && !id.chars().any(char::is_control)
 }
 
 #[derive(Clone)]
@@ -755,13 +767,14 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
     }
 
     /// Calls `org.tangled.event.notifyEvent` on `spindle` under this knot's
-    /// service auth, answering the pipeline the spindle scheduled, if any.
+    /// service auth. The spindle has already acted by the time it answers, so
+    /// an answer we can't read is reported, never failed.
     pub async fn notify_spindle(
         &self,
         authorizer: &dyn PointerAuthorizer,
         spindle: &ServiceDid,
         body: bytes::Bytes,
-    ) -> Result<Option<AtUri>, AtprotoError> {
+    ) -> Result<SpindleAnswer, AtprotoError> {
         let method =
             Nsid::new_static("org.tangled.event.notifyEvent").expect("Literal NSID parses");
         let url = self.spindle_xrpc_url(spindle, &method).await?;
@@ -787,13 +800,15 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         struct NotifyOutput {
             pipeline: Option<String>,
         }
-        let output: NotifyOutput = serde_json::from_slice(&response.body)
-            .map_err(|error| AtprotoError::MalformedNotify(error.to_string()))?;
-        output
-            .pipeline
-            .map(|uri| AtUri::new_owned(&uri))
-            .transpose()
-            .map_err(|error| AtprotoError::MalformedNotify(error.to_string()))
+        let output: NotifyOutput = match serde_json::from_slice(&response.body) {
+            Ok(output) => output,
+            Err(error) => return Ok(SpindleAnswer::Malformed(error.to_string())),
+        };
+        Ok(match output.pipeline {
+            None => SpindleAnswer::Nothing,
+            Some(id) if is_pipeline_id(&id) => SpindleAnswer::Scheduled(id),
+            Some(id) => SpindleAnswer::Malformed(format!("pipeline id {id:?} isn't usable")),
+        })
     }
 
     async fn spindle_xrpc_url(
@@ -2457,6 +2472,14 @@ mod tests {
             format!("at://{SQUID}/org.tangled.knot.member/{POINTER_RKEY}")
         );
         assert_eq!(receipt.cid.as_str(), POINTER_CID);
+    }
+
+    #[test]
+    fn a_pipeline_id_is_a_short_printable_string() {
+        assert!(is_pipeline_id("3lubrptx5zzzz"));
+        assert!(!is_pipeline_id(""));
+        assert!(!is_pipeline_id("two\nlines"));
+        assert!(!is_pipeline_id(&"x".repeat(MAX_PIPELINE_ID_LEN + 1)));
     }
 
     async fn rejected_put_record(st: StatusCode) -> AtprotoError {

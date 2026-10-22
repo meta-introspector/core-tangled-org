@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use knot_atproto::{Atproto, AtprotoError, PointerAuthorizer, ServiceAuth};
+use knot_atproto::{Atproto, AtprotoError, PointerAuthorizer, ServiceAuth, SpindleAnswer};
 use knot_resource::{FileMode, atomic_write_bytes};
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{RepoDid, ServiceDid, UnixSeconds};
@@ -343,14 +343,26 @@ pub(crate) async fn deliver<H: HttpTransport, C: Clock>(
     auth: &dyn PointerAuthorizer,
     entry: &Entry,
 ) -> Result<(), AtprotoError> {
-    let pipeline = atproto
+    let answer = atproto
         .notify_spindle(auth, &entry.spindle, entry.body.to_string().into())
         .await?;
+    let pipeline = match &answer {
+        SpindleAnswer::Scheduled(id) => Some(id.as_str()),
+        SpindleAnswer::Nothing => None,
+        SpindleAnswer::Malformed(problem) => {
+            tracing::warn!(
+                spindle = entry.spindle.as_str(),
+                problem = problem.as_str(),
+                "the spindle's answer to the push wasn't readable, counting it delivered"
+            );
+            None
+        }
+    };
     tracing::info!(
         repo = entry.repo.as_str(),
         ref_name = entry.ref_name.as_str(),
         spindle = entry.spindle.as_str(),
-        pipeline = pipeline.as_ref().map(|uri| uri.as_str()),
+        pipeline,
         "the spindle heard of the push"
     );
     Ok(())
