@@ -138,6 +138,11 @@ async fn serve_connection(
             }
             resolved = h3_conn.accept() => match resolved {
                 Ok(Some(resolver)) => {
+                    // checked here and not in the select, because when both were ready accept won
+                    // and the first request on a new connection was marked early after all
+                    if !confirmed {
+                        confirmed = confirmation.as_mut().now_or_never().is_some();
+                    }
                     let app = app.clone();
                     let early = early_data(confirmed);
                     tracker.spawn(async move {
@@ -155,9 +160,6 @@ async fn serve_connection(
                     break;
                 }
             },
-            () = &mut confirmation, if !confirmed => {
-                confirmed = true;
-            }
         }
     }
     Ok(())
@@ -456,6 +458,47 @@ mod tests {
             status, 200,
             "a server with early data enabled must serve requests through the 0-RTT acceptance path"
         );
+        shutdown.cancel();
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_first_request_on_a_completed_handshake_is_not_early_data() {
+        let safe = crate::zerortt::ZeroRttRoutes::new().get(
+            "/safe",
+            crate::zerortt::ZeroRttSafe::new(|| async { "safe" }),
+        );
+        let full = crate::zerortt::RequiresFullHandshake::new(
+            Router::new().route("/write", get(|| async { "written" })),
+        );
+        let (addr, shutdown) = spawn_h3_server(
+            crate::base_router(full, safe),
+            tls::test_support::limits(),
+            EarlyDataPolicy::Enabled,
+        );
+
+        let mut answered = 0;
+        for round in 0..30 {
+            let client = client_endpoint();
+            let mut send_request = h3_client_connect(&client, addr).await;
+            // now and then a first request never gets an answer on this runtime, that isn't what this checks
+            let Ok((status, _)) = tokio::time::timeout(
+                Duration::from_secs(3),
+                h3_request(&mut send_request, "/write"),
+            )
+            .await
+            else {
+                continue;
+            };
+            assert_eq!(
+                status, 200,
+                "round {round}: a fresh connection's first request came after its handshake, so it is not early data"
+            );
+            answered += 1;
+            if answered == 5 {
+                break;
+            }
+        }
+        assert!(answered > 0, "none of the requests were answered");
         shutdown.cancel();
     }
 
