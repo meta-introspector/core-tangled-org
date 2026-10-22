@@ -13,7 +13,13 @@
 	import UnfoldVertical from "$icon/unfold-vertical";
 	import { prefersReducedMotion } from "svelte/motion";
 	import { MediaQuery } from "svelte/reactivity";
-	import { RAIL_DURATION, railEasing } from "#lib/motion/spring.ts";
+	import { fade } from "svelte/transition";
+	import {
+		CROSSFADE_DURATION,
+		RAIL_DURATION,
+		crossfadeEasing,
+		railEasing
+	} from "#lib/motion/spring.ts";
 	import { revealWidth } from "#lib/motion/reveal.ts";
 	import Button, { buttonIcon } from "#lib/components/ui/Button.svelte";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
@@ -344,20 +350,28 @@
 					<!-- a new diff gets a fresh fill pool by teardown, so a version switch
 			     cannot show the previous version's text under a repeated file path -->
 					{#key diff}
-						<DiffFiles
-							{deps}
-							{diff}
-							{blobUrl}
-							{diffStyle}
-							{wrap}
-							{patch}
-							{dockTop}
-							onScrollExtent={(max) => (diffScroll = max)}
-							bind:this={files}
-							{isOpen}
-							onSetOpen={(key, open) => (openStates[key] = open)}
-							patchUrl={patchUrl ?? downloadUrls?.diff}
-						/>
+						<!-- a held diff gives way to the next one with a fade, not a skeleton -->
+						<div
+							in:fade={{
+								duration: prefersReducedMotion.current ? 0 : CROSSFADE_DURATION,
+								easing: crossfadeEasing
+							}}
+						>
+							<DiffFiles
+								{deps}
+								{diff}
+								{blobUrl}
+								{diffStyle}
+								{wrap}
+								{patch}
+								{dockTop}
+								onScrollExtent={(max) => (diffScroll = max)}
+								bind:this={files}
+								{isOpen}
+								onSetOpen={(key, open) => (openStates[key] = open)}
+								patchUrl={patchUrl ?? downloadUrls?.diff}
+							/>
+						</div>
 					{/key}
 				{:else if diff}
 					<EmptyState class="mb-xs min-h-32" message="No change between two revisions." />

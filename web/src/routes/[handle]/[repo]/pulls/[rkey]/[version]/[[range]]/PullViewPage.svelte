@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { browser } from "$app/env";
-	import { tick } from "svelte";
+	import { tick, untrack } from "svelte";
 	import { on } from "svelte/events";
 	import { MediaQuery } from "svelte/reactivity";
 	import { prefersReducedMotion } from "svelte/motion";
@@ -33,7 +33,12 @@
 	import { getPatchStream } from "#lib/api/patchStream.ts";
 	import { knotFor, resolveRepoKnot } from "#lib/api/repo.ts";
 	import { rkeyFromUri } from "#lib/api/uri.ts";
-	import { loadDiff, type RepoDiffDeps, type RepoDiffSpec } from "#lib/api/repoDiff.ts";
+	import {
+		loadDiff,
+		type RepoDiff,
+		type RepoDiffDeps,
+		type RepoDiffSpec
+	} from "#lib/api/repoDiff.ts";
 	import { fileAnchor } from "#lib/components/repo/fileAnchor.svelte.ts";
 	import type { PullView as PullRouteView } from "#lib/api/pullRoute.ts";
 	import { formatPatchUrl, getMergeBase, getRef } from "#lib/api/knotmirror.ts";
@@ -364,6 +369,20 @@
 	);
 	// Lookup rather than effect to avoid an undefined frame triggering duplicate fetches.
 	const patch = $derived(browser && patchUrl ? getPatchStream(patchUrl) : undefined);
+
+	// a reload keeps the last diff on screen until the next one lands. its patch stays
+	// with it, so the old files never take text from the new version
+	type HeldDiff = { diff: RepoDiff; patch: typeof patch; patchUrl: typeof patchUrl };
+	const liveDiff = $derived<HeldDiff | undefined>(
+		diff.data && { diff: diff.data, patch, patchUrl }
+	);
+	let held = $state<(HeldDiff & { uri: string }) | null>(null);
+	$effect(() => {
+		if (liveDiff) held = { ...liveDiff, uri: untrack(() => pull.uri) };
+	});
+	const shownDiff = $derived(
+		liveDiff ?? (diff.loading && held?.uri === pull.uri ? held : undefined)
+	);
 
 	let diffView = $state<{ jumpToFile: (path: string) => number | undefined }>();
 	const conflictAnchor = (filename: string) =>
@@ -1028,11 +1047,11 @@
 			<div class={[tab !== "files" && "max-sm:hidden"]}>
 				<DiffView
 					deps={diffDeps}
-					diff={diff.data}
+					diff={shownDiff?.diff}
 					error={diff.error}
 					loading={diff.loading}
-					{patchUrl}
-					{patch}
+					patchUrl={shownDiff ? shownDiff.patchUrl : patchUrl}
+					patch={shownDiff ? shownDiff.patch : patch}
 					treeCollapsed
 					bind:this={diffView}
 				/>
