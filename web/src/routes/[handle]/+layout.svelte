@@ -48,7 +48,7 @@
 		return {
 			shown,
 			title: `${displayName} (@${handle}) · Tangled`,
-			description: bio || `Check out @${handle} on Tangled, the social coding platform.`,
+			description: bio || `Check out @${handle} on Tangled.`,
 			canonical,
 			jsonLd: {
 				"@context": "https://schema.org",

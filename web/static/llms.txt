@@ -1,8 +1,8 @@
 # Tangled
 
-> tightly-knit social coding.
+> Your code forge for the next decade.
 
-Tangled is the next-generation social coding platform. Built on an open protocol & fully federated, allowing for unprecedented extensibility and hackability. We envision a place where developers have ownership of their code, communities can freely self-govern and most importantly, coding can be social and fun again.
+Tangled is your open, federated code forge for the next decade. Built on an open protocol, it allows for unprecedented extensibility and hackability. We envision a place where developers have ownership of their code, communities can freely self-govern and most importantly, coding can be social and fun again.
 
 Instead of locking identity, code, and collaboration into a centralized forge, Tangled decouples them. Your account, profile, issues, pull requests, comments, stars, strings, and vouch records live as cryptographic records on your AT Protocol Personal Data Server (PDS). Git repositories live across federated Git servers called **knots**. If the central web interface goes down, your knots and CI runners continue pushing, scheduling, and running independently. As they should!
 

@@ -41,6 +41,9 @@
 		void loadLiveUpdates(fetch).then((live) => (updates = live));
 	});
 
+	const DESCRIPTION =
+		"Tangled is your open, federated code forge for the next decade. Host your code anywhere, review in stacks and run CI on your own machines.";
+
 	const webAppJsonLd = {
 		"@context": "https://schema.org",
 		"@type": "WebApplication",
@@ -48,13 +51,13 @@
 		url: "https://tangled.org",
 		applicationCategory: "DeveloperApplication",
 		operatingSystem: "All",
-		description: "Next-generation social coding platform built on AT Protocol."
+		description: DESCRIPTION
 	};
 </script>
 
 <Meta
-	title="Tangled · Tightly-knit social coding"
-	description="Tangled is a new social-enabled Git collaboration platform, built on top of the AT Protocol."
+	title="Tangled · Your code forge for the next decade"
+	description={DESCRIPTION}
 	canonical="https://tangled.org"
 	jsonLd={webAppJsonLd}
 />

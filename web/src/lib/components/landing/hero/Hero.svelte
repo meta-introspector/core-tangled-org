@@ -125,11 +125,15 @@
 <div class="hero">
 	<Container width="hero" class="hero-grid">
 		<div class="copy">
-			<Heading level={1} size="display" solid="Tightly-knit" dim="social coding" stacked />
-			<h2 class="l-trim lead">The next-generation social coding platform.</h2>
+			<Heading
+				level={1}
+				size="display"
+				solid="Your code forge"
+				dim="for the next decade"
+				stacked
+			/>
 			<p class="body">
-				We envision a place where developers have ownership of their code, communities can
-				freely self-govern and most importantly, coding can be social and fun again.
+				Open source, federated and built for the future of code collaboration.
 			</p>
 			<EmailForm
 				action={resolve("/signup")}
@@ -199,9 +203,13 @@
 		display: flex;
 		flex-direction: column;
 		align-items: flex-start;
+		container-type: inline-size;
 	}
+	/* Each half on one line, sized down to the column when it wouldn't fit. */
 	.copy :global(h1) {
 		margin-bottom: 24px;
+		font-size: min(var(--text-display), 12cqi);
+		white-space: nowrap;
 	}
 	/* On load the copy rises in, a line after the line before it. */
 	.copy > :global(*) {
