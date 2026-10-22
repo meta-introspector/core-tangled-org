@@ -36,7 +36,6 @@ const writeProfile = (record: Omit<Profile, "$type">) => async (ctx: Ctx) => {
 };
 
 const linkRow = (index: number) => testid("formLink", { index });
-const form = component("ProfileSettingsForm");
 
 const valueOf = (what: ReturnType<typeof testid>, expected: string) => async (ctx: Ctx) => {
 	await expect(what.locate(ctx.page, ctx)).toHaveValue(expected);
@@ -243,7 +242,7 @@ flow(
 	.actor("owner")
 
 	.open(profileSettings)
-	.sees(form)
+	.sees(testid("formDescription"))
 	.step("a wide window", sizeOfWindow(1200, 900))
 	.step("the bio sits left of the location and the links", async (ctx) => {
 		await expect
