@@ -20,11 +20,12 @@ const dtfFull = new Intl.DateTimeFormat("en", {
 	timeZoneName: "short"
 });
 
-// "3 days ago", "in 2 hours", etc.
+// "3 days ago", "yesterday", etc.
+// a future time is clock skew between machines, so it reads as now
 export const relativeTime = (input: string | Date, now: Date = new Date()): string => {
 	const date = typeof input === "string" ? new Date(input) : input;
 	if (Number.isNaN(date.getTime())) return "";
-	let duration = (date.getTime() - now.getTime()) / 1000;
+	let duration = Math.min(date.getTime() - now.getTime(), 0) / 1000;
 	for (const division of DIVISIONS) {
 		if (Math.abs(duration) < division.amount)
 			return rtf.format(Math.round(duration), division.unit);
@@ -35,9 +36,10 @@ export const relativeTime = (input: string | Date, now: Date = new Date()): stri
 export const compactRelativeTime = (input: string | Date, now: Date = new Date()): string => {
 	const date = typeof input === "string" ? new Date(input) : input;
 	if (Number.isNaN(date.getTime())) return "";
-	let duration = Math.abs((now.getTime() - date.getTime()) / 1000);
-	const suffix = date.getTime() > now.getTime() ? "from now" : "ago";
+	let duration = (now.getTime() - date.getTime()) / 1000;
+	const suffix = "ago";
 
+	if (duration < 1) return "now";
 	if (duration < 60) return `${Math.floor(duration)}s ${suffix}`;
 	duration /= 60;
 	if (duration < 60) return `${Math.floor(duration)}m ${suffix}`;

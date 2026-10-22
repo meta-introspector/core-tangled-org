@@ -63,11 +63,11 @@ describe("formatDuration", () => {
 describe("relativeTime", () => {
 	const now = new Date("2026-08-18T12:00:00Z");
 
-	it("describes the past and the future", () => {
+	it("describes the past, and the future as now", () => {
 		expect(relativeTime("2026-08-18T11:59:30Z", now)).toBe("30 seconds ago");
 		expect(relativeTime("2026-08-18T09:00:00Z", now)).toBe("3 hours ago");
 		expect(relativeTime("2026-08-15T12:00:00Z", now)).toBe("3 days ago");
-		expect(relativeTime("2026-08-18T14:00:00Z", now)).toBe("in 2 hours");
+		expect(relativeTime("2026-08-18T14:00:00Z", now)).toBe("now");
 	});
 
 	it("falls back to years past the largest division", () => {
@@ -93,9 +93,10 @@ describe("compactRelativeTime", () => {
 		expect(compactRelativeTime("2020-08-18T12:00:00Z", now)).toBe("6y ago");
 	});
 
-	it("flips the suffix for future timestamps", () => {
-		expect(compactRelativeTime("2026-08-18T12:00:30Z", now)).toBe("30s from now");
-		expect(compactRelativeTime("2026-08-20T12:00:00Z", now)).toBe("2d from now");
+	it("reads future timestamps as now", () => {
+		expect(compactRelativeTime("2026-08-18T12:00:00Z", now)).toBe("now");
+		expect(compactRelativeTime("2026-08-18T12:00:30Z", now)).toBe("now");
+		expect(compactRelativeTime("2026-08-20T12:00:00Z", now)).toBe("now");
 	});
 
 	it("renders nothing for an unparseable string", () => {
