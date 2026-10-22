@@ -30,7 +30,6 @@ import (
 
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/idresolver"
-	"tangled.org/core/repoverify"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
@@ -549,7 +548,6 @@ func (w *tortureWorld) boot() {
 	}
 	s.res = idresolver.NewMockResolver(dir)
 	s.knots = knotclient.New(dir, knotclient.HTTPClient(true), true)
-	s.verify = repoverify.New(s.res, true)
 	s.backfill.start = w.hyd.start
 	s.retries.now = func() time.Time { return time.Now().Add(time.Duration(w.skew.Load())) }
 	w.s = s

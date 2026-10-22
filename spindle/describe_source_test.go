@@ -8,16 +8,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
-	"tangled.org/core/repoident"
-	"tangled.org/core/repoverify"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/xrpc"
 )
 
-// anyone can call describe, so spindle must not resolve and clone a source it doesn't serve
+// anyone can call describe, and an unserved source must never get cloned
 func TestDescribeRefusesASourceRepoThisSpindleDoesNotServe(t *testing.T) {
 	ctx := context.Background()
 	d, err := db.Make(ctx, filepath.Join(t.TempDir(), "spindle.db"))
@@ -29,19 +28,18 @@ func TestDescribeRefusesASourceRepoThisSpindleDoesNotServe(t *testing.T) {
 	if err := d.AddRepo(db.Repo{Knot: "knot.test", Owner: "did:plc:owner", Rkey: "repo", RepoDid: repo}); err != nil {
 		t.Fatal(err)
 	}
-	resolved := 0
-	s := &Spindle{
-		db:    d,
-		knots: knotclient.New(nil, http.DefaultClient, true),
-		verify: func(context.Context, repoident.RepoDid) (repoverify.Result, error) {
-			resolved++
-			return repoverify.Result{}, errors.New("nothing to resolve here")
-		},
-	}
+	source := syntax.DID("did:plc:strangersource")
+	knot := newFakeKnot(t)
+	dir := identity.NewMockDirectory()
+	dir.Insert(identity.Identity{
+		DID:      source,
+		Services: map[string]identity.ServiceEndpoint{"tangled_knot": {Type: "TangledKnot", URL: knot.srv.URL}},
+	})
+	s := &Spindle{db: d, knots: knotclient.New(dir, http.DefaultClient, true)}
 
-	_, err = s.DescribeWorkflowDefinition(ctx, repo, strings.Repeat("a", 40), "did:plc:strangersource")
-	if resolved != 0 {
-		t.Fatalf("the unserved source repo was resolved over the network %d times, want 0", resolved)
+	_, err = s.DescribeWorkflowDefinition(ctx, repo, strings.Repeat("a", 40), source)
+	if got := knot.count(); got != 0 {
+		t.Fatalf("the unserved source repo cost its knot %d requests, want 0", got)
 	}
 	if !errors.Is(err, xrpc.ErrSourceRepoNotServed) {
 		t.Fatalf("describe with an unserved source repo = %v, want ErrSourceRepoNotServed", err)

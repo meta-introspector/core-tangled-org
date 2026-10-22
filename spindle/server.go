@@ -37,8 +37,6 @@ import (
 	"tangled.org/core/log"
 	"tangled.org/core/notifier"
 	"tangled.org/core/rbac"
-	"tangled.org/core/repoident"
-	"tangled.org/core/repoverify"
 	"tangled.org/core/spindle/artifactstore"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
@@ -101,7 +99,6 @@ type Spindle struct {
 	scheduler   *pipelineScheduler
 	cfg         *config.Config
 	res         *idresolver.Resolver
-	verify      repoverify.Verifier
 	vault       secrets.Manager
 	cache       storage.Storage
 	motd        []byte
@@ -334,7 +331,6 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	spindle.res = idresolver.DefaultResolver(cfg.Server.PlcUrl)
 	guarded := knotclient.HTTPClient(cfg.Server.Dev)
 	spindle.knots = knotclient.New(spindle.res.Directory(), guarded, cfg.Server.Dev)
-	spindle.verify = repoverify.New(spindle.res, cfg.Server.Dev)
 	spindle.scheduler = newPipelineScheduler(spindle)
 
 	err = e.AddSpindle(rbacDomain)
@@ -933,16 +929,28 @@ func (s *Spindle) resolveSourceRepoInfo(ctx context.Context, repoDid syntax.DID)
 		return s.buildTriggerRepo(ctx, repo)
 	}
 
-	// verify repo, we don't want git sync to point to arbitrary endpoints
-	res, err := s.verify(ctx, repoident.RepoDid(repoDid))
+	// git sync must not point at an arbitrary endpoint, so the knot comes from the did doc
+	// and the owner's pds has to confirm what that knot says
+	k, err := s.knots.KnotOf(ctx, repoDid)
 	if err != nil {
 		return nil, fmt.Errorf("verify sourceRepo %s: %w", repoDid, err)
 	}
-	ownership, ok := res.Ownership()
-	if !ok {
-		return nil, fmt.Errorf("verify sourceRepo %s: knot %s answered %s", repoDid, res.KnotURL, res.Answer())
+	var manifest org_tangled.RepoManifest
+	if err := s.knots.GetRecord(ctx, k, repoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, &manifest); err != nil {
+		return nil, fmt.Errorf("verify sourceRepo %s: reading manifest: %w", repoDid, err)
 	}
-	return s.buildTriggerRepoFrom(ctx, res.KnotURL.Host(), ownership.OwnerDid.String(), ownership.Rkey.String(), repoDid.String()), nil
+	owner, _, rkey, err := manifestIdentity(&manifest)
+	if err != nil {
+		return nil, fmt.Errorf("verify sourceRepo %s: %w", repoDid, err)
+	}
+	declared, err := s.pdsDeclaredRepo(ctx, owner, rkey.String())
+	if err != nil {
+		return nil, fmt.Errorf("verify sourceRepo %s: reading declaration %s/%s: %w", repoDid, owner, rkey, err)
+	}
+	if declared != repoDid {
+		return nil, fmt.Errorf("verify sourceRepo %s: %s/%s declares %s", repoDid, owner, rkey, declared)
+	}
+	return s.buildTriggerRepoFrom(ctx, k.Host, owner.String(), rkey.String(), repoDid.String()), nil
 }
 
 func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId, repoDid syntax.DID, trigger tangled.Pipeline_TriggerMetadata, changedFiles []string, repoCloneUri, repoPath, rev string, only []string, sourceRepo *tangled.Pipeline_TriggerRepo) (models.PipelineId, error) {
