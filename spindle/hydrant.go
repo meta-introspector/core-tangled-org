@@ -101,14 +101,13 @@ type backfill struct {
 	// id of the last stream event spindle finished with, -1 before the first
 	last atomic.Int64
 
-	// a gap mid catch-up only sets catchUpAgain, the loop runs once more
+	// a gap during catch-up only sets catchUpAgain, the running loop goes once more
 	catchingUp   bool
 	catchUpAgain bool
 	catchUps     sync.WaitGroup
 	closed       bool
 }
 
-// backfill events only mark repos, the repo jobs read the knot and pds
 func newBackfill(s *Spindle, l *slog.Logger, dir string) *backfill {
 	return &backfill{
 		s:           s,
@@ -167,10 +166,7 @@ func (b *backfill) Track(dids ...syntax.DID) {
 	}
 	b.mu.Unlock()
 	if queued {
-		select {
-		case b.wake <- struct{}{}:
-		default:
-		}
+		nudge(b.wake)
 	}
 }
 
@@ -198,7 +194,7 @@ func (b *backfill) CatchUp() error {
 	return nil
 }
 
-// runs on the jetstream reader, so it returns without waiting on the catch-up
+// called from the jetstream reader, which can't block on the catch-up
 func (b *backfill) CatchUpLater() {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -206,7 +202,7 @@ func (b *backfill) CatchUpLater() {
 		b.catchUpAgain = true
 		return
 	}
-	// close waits on catchUps, so nothing new can start once closed
+	// close waits on catchUps, and nothing may start once closed is set
 	if b.closed {
 		return
 	}
@@ -228,7 +224,6 @@ func (b *backfill) CatchUpLater() {
 	})
 }
 
-// a served repo's own manifest, collaborator or declaration record needs no repo job
 func (s *Spindle) markBackfilled(ctx context.Context, evt tapc.Event) error {
 	if evt.Type == tapc.EvtRecord && evt.Record != nil {
 		switch evt.Record.Collection.String() {
@@ -296,10 +291,7 @@ func (b *backfill) queueCatchUp(dids []syntax.DID) {
 		b.remove[did] = struct{}{}
 	}
 	b.mu.Unlock()
-	select {
-	case b.wake <- struct{}{}:
-	default:
-	}
+	nudge(b.wake)
 }
 
 // Untrack waits for the next time hydrant runs anyway, since forgetting an
@@ -1063,7 +1055,6 @@ func (a hydrantAPI) subscribe(ctx context.Context, cursor int64) (*websocket.Con
 	return conn, nil
 }
 
-// its records were skipped on the catch-up's word, so mark it now instead of on a retry
 func (b *backfill) markFailedServed(settled map[syntax.DID]outcome) {
 	for did, o := range settled {
 		if o != failed {

@@ -126,7 +126,7 @@ func (d *QuotaStore) Reserve(ctx context.Context, req quota.ReserveRequest) (quo
 	return res, nil
 }
 
-// same decision as Reserve without the write lock, so a polling waiter stays off it
+// same check as Reserve minus the write lock, which keeps pollers off it
 func (d *QuotaStore) CheckDenied(ctx context.Context, req quota.ReserveRequest) (quota.Reservation, bool, error) {
 	if err := quota.Validate(req); err != nil {
 		return quota.Reservation{}, false, err
@@ -145,7 +145,6 @@ func (d *QuotaStore) CheckDenied(ctx context.Context, req quota.ReserveRequest) 
 }
 
 func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.ReserveRequest, dryRun bool) (quota.Reservation, error) {
-	var res quota.Reservation
 	if !dryRun {
 		_, err := conn.ExecContext(ctx, `
 			INSERT INTO quota_repo_owners (repo_did, owner_did)
@@ -153,96 +152,36 @@ func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.Re
 			ON CONFLICT(repo_did) DO UPDATE SET owner_did = excluded.owner_did
 		`, req.Identity.RepoDID, req.Identity.OwnerDID)
 		if err != nil {
-			return res, err
+			return quota.Reservation{}, err
 		}
 	}
 
-	rows, err := conn.QueryContext(ctx, `
+	live, err := queryAmountsByID(ctx, conn, `
 		SELECT id, resource, amount FROM quota_reservations
 		WHERE repo_did = ? AND kind = ? AND key = ? AND phase IN ('reserved', 'publishing', 'active')
 	`, req.Identity.RepoDID, string(req.Kind), req.Key)
 	if err != nil {
-		return res, err
+		return quota.Reservation{}, err
 	}
-	defer rows.Close()
-
-	resMapByID := make(map[string]map[string]int64)
-	for rows.Next() {
-		var id, resourceStr string
-		var amount int64
-		if err := rows.Scan(&id, &resourceStr, &amount); err != nil {
-			return res, err
-		}
-		if _, ok := resMapByID[id]; !ok {
-			resMapByID[id] = make(map[string]int64)
-		}
-		resMapByID[id][resourceStr] = amount
-	}
-	for id, resources := range resMapByID {
-		if len(resources) == len(req.Resources) {
-			match := true
-			for r, amt := range req.Resources {
-				if resources[r] != amt {
-					match = false
-					break
-				}
-			}
-			if match {
-				res = quota.Reservation{
-					ID:        id,
-					Allowed:   true,
-					Temporary: false,
-					Reason:    quota.ReasonUnlimited,
-				}
-				return res, nil
-			}
+	for id, amounts := range live {
+		if sameAmounts(amounts, req.Resources) {
+			return quota.Reservation{ID: id, Allowed: true, Reason: quota.ReasonUnlimited}, nil
 		}
 	}
 
-	allocRows, err := conn.QueryContext(ctx, `
-		SELECT resource, amount FROM quota_allocations
+	allocated, err := queryAmountsByID(ctx, conn, `
+		SELECT '', resource, amount FROM quota_allocations
 		WHERE repo_did = ? AND kind = ? AND key = ?
 	`, req.Identity.RepoDID, string(req.Kind), req.Key)
 	if err != nil {
-		return res, err
+		return quota.Reservation{}, err
 	}
-	defer allocRows.Close()
-
-	allocResources := make(map[string]int64)
-	for allocRows.Next() {
-		var resourceStr string
-		var amount int64
-		if err := allocRows.Scan(&resourceStr, &amount); err != nil {
-			return res, err
-		}
-		allocResources[resourceStr] = amount
-	}
-	if len(allocResources) == len(req.Resources) {
-		match := true
-		for r, amt := range req.Resources {
-			if allocResources[r] != amt {
-				match = false
-				break
-			}
-		}
-		if match {
-			res = quota.Reservation{
-				ID:        "",
-				Allowed:   true,
-				Temporary: false,
-				Reason:    quota.ReasonUnlimited,
-			}
-			return res, nil
-		}
+	if sameAmounts(allocated[""], req.Resources) {
+		return quota.Reservation{Allowed: true, Reason: quota.ReasonUnlimited}, nil
 	}
 
-	deny := func(reason, resource string, temporary bool) {
-		res = quota.Reservation{
-			Allowed:   false,
-			Temporary: temporary,
-			Reason:    reason,
-			Resource:  resource,
-		}
+	deny := func(reason, resource string, temporary bool) quota.Reservation {
+		return quota.Reservation{Allowed: false, Temporary: temporary, Reason: reason, Resource: resource}
 	}
 
 	var sortedResources []string
@@ -254,29 +193,10 @@ func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.Re
 	for _, resource := range sortedResources {
 		amount := req.Resources[resource]
 
-		var repoLimit *int64
-		var maxAmount *int64
-		err = conn.QueryRowContext(ctx, `
-			SELECT max_amount FROM quota_limits
-			WHERE did = ? AND resource = ?
-		`, req.Identity.RepoDID, resource).Scan(&maxAmount)
-		if err == nil {
-			if maxAmount != nil {
-				val := *maxAmount
-				repoLimit = &val
-			}
-		} else if errors.Is(err, sql.ErrNoRows) {
-			if d.defaults != nil {
-				if resMap, ok := d.defaults[quota.ScopeRepo]; ok {
-					if val, ok := resMap[resource]; ok && val > 0 {
-						repoLimit = &val
-					}
-				}
-			}
-		} else {
-			return res, err
+		repoLimit, err := d.limitFor(ctx, conn, quota.ScopeRepo, req.Identity.RepoDID, resource)
+		if err != nil {
+			return quota.Reservation{}, err
 		}
-
 		currentRepoUsage, _, err := sumQuotaUsage(ctx, conn, string(req.Kind), req.Key, amount, `
 			SELECT kind, key, amount FROM (
 				SELECT kind, key, amount FROM quota_allocations WHERE repo_did = ? AND resource = ?
@@ -285,40 +205,19 @@ func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.Re
 			)
 		`, req.Identity.RepoDID, resource, req.Identity.RepoDID, resource)
 		if err != nil {
-			return res, err
+			return quota.Reservation{}, err
 		}
 		if amount > math.MaxInt64-currentRepoUsage {
-			deny(quota.ReasonRepoLimit, resource, true)
-			return res, nil
+			return deny(quota.ReasonRepoLimit, resource, true), nil
 		}
 		if repoLimit != nil && *repoLimit >= 0 && amount > *repoLimit-currentRepoUsage {
-			deny(quota.ReasonRepoLimit, resource, amount <= *repoLimit)
-			return res, nil
+			return deny(quota.ReasonRepoLimit, resource, amount <= *repoLimit), nil
 		}
 
-		var userLimit *int64
-		var maxUserAmount *int64
-		err = conn.QueryRowContext(ctx, `
-			SELECT max_amount FROM quota_limits
-			WHERE did = ? AND resource = ?
-		`, req.Identity.OwnerDID, resource).Scan(&maxUserAmount)
-		if err == nil {
-			if maxUserAmount != nil {
-				val := *maxUserAmount
-				userLimit = &val
-			}
-		} else if errors.Is(err, sql.ErrNoRows) {
-			if d.defaults != nil {
-				if resMap, ok := d.defaults[quota.ScopeUser]; ok {
-					if val, ok := resMap[resource]; ok && val > 0 {
-						userLimit = &val
-					}
-				}
-			}
-		} else {
-			return res, err
+		userLimit, err := d.limitFor(ctx, conn, quota.ScopeUser, req.Identity.OwnerDID, resource)
+		if err != nil {
+			return quota.Reservation{}, err
 		}
-
 		currentUserUsage, existsOwner, err := sumQuotaUsage(ctx, conn, string(req.Kind), req.Key, amount, `
 			SELECT kind, key, amount FROM (
 				SELECT a.kind, a.key, a.amount
@@ -332,7 +231,7 @@ func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.Re
 			)
 		`, req.Identity.OwnerDID, resource, req.Identity.OwnerDID, resource)
 		if err != nil {
-			return res, err
+			return quota.Reservation{}, err
 		}
 
 		var additional int64
@@ -340,25 +239,22 @@ func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.Re
 			additional = amount
 		}
 		if additional > math.MaxInt64-currentUserUsage {
-			deny(quota.ReasonUserLimit, resource, true)
-			return res, nil
+			return deny(quota.ReasonUserLimit, resource, true), nil
 		}
-
 		if userLimit != nil && *userLimit >= 0 && additional > 0 && additional > *userLimit-currentUserUsage {
-			deny(quota.ReasonUserLimit, resource, additional <= *userLimit)
-			return res, nil
+			return deny(quota.ReasonUserLimit, resource, additional <= *userLimit), nil
 		}
 	}
 
 	if dryRun {
-		return res, nil
+		return quota.Reservation{Allowed: true}, nil
 	}
 
 	resID := req.ID
 	if resID == "" {
 		var b [16]byte
-		if _, err = rand.Read(b[:]); err != nil {
-			return res, err
+		if _, err := rand.Read(b[:]); err != nil {
+			return quota.Reservation{}, err
 		}
 		resID = hex.EncodeToString(b[:])
 	}
@@ -369,57 +265,87 @@ func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.Re
 	}
 
 	for _, resource := range sortedResources {
-		amount := req.Resources[resource]
 		_, err = conn.ExecContext(ctx, `
 			INSERT INTO quota_reservations (id, resource, kind, key, amount, repo_did, owner_did, phase, created_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-		`, resID, resource, string(req.Kind), req.Key, amount, req.Identity.RepoDID, req.Identity.OwnerDID, phase, time.Now().Unix())
+		`, resID, resource, string(req.Kind), req.Key, req.Resources[resource], req.Identity.RepoDID, req.Identity.OwnerDID, phase, time.Now().Unix())
 		if err != nil {
-			return res, err
-		}
-	}
-
-	hasFiniteLimit := func(scope quota.Scope, did string, resource string) (bool, error) {
-		var override sql.NullInt64
-		err := conn.QueryRowContext(ctx, `
-			SELECT max_amount FROM quota_limits
-			WHERE did = ? AND resource = ?
-		`, did, resource).Scan(&override)
-		switch {
-		case err == nil:
-			return override.Valid, nil
-		case !errors.Is(err, sql.ErrNoRows):
-			return false, err
-		case d.defaults == nil || d.defaults[scope] == nil:
-			return false, nil
-		default:
-			return d.defaults[scope][resource] > 0, nil
+			return quota.Reservation{}, err
 		}
 	}
 
 	reason := quota.ReasonUnlimited
 	for _, resource := range sortedResources {
-		repoFinite, err := hasFiniteLimit(quota.ScopeRepo, req.Identity.RepoDID, resource)
+		repoLimit, err := d.limitFor(ctx, conn, quota.ScopeRepo, req.Identity.RepoDID, resource)
 		if err != nil {
-			return res, err
+			return quota.Reservation{}, err
 		}
-		userFinite, err := hasFiniteLimit(quota.ScopeUser, req.Identity.OwnerDID, resource)
+		userLimit, err := d.limitFor(ctx, conn, quota.ScopeUser, req.Identity.OwnerDID, resource)
 		if err != nil {
-			return res, err
+			return quota.Reservation{}, err
 		}
-		if repoFinite || userFinite {
+		if repoLimit != nil || userLimit != nil {
 			reason = quota.ReasonWithinLimit
 			break
 		}
 	}
+	return quota.Reservation{ID: resID, Allowed: true, Reason: reason}, nil
+}
 
-	res = quota.Reservation{
-		ID:        resID,
-		Allowed:   true,
-		Temporary: false,
-		Reason:    reason,
+// a null override means unlimited, not the default
+func (d *QuotaStore) limitFor(ctx context.Context, conn *sql.Conn, scope quota.Scope, did, resource string) (*int64, error) {
+	var override sql.NullInt64
+	err := conn.QueryRowContext(ctx, `
+		SELECT max_amount FROM quota_limits
+		WHERE did = ? AND resource = ?
+	`, did, resource).Scan(&override)
+	switch {
+	case err == nil:
+		if !override.Valid {
+			return nil, nil
+		}
+		return &override.Int64, nil
+	case !errors.Is(err, sql.ErrNoRows):
+		return nil, err
 	}
-	return res, nil
+	if val := d.defaults[scope][resource]; val > 0 {
+		return &val, nil
+	}
+	return nil, nil
+}
+
+func queryAmountsByID(ctx context.Context, conn *sql.Conn, query string, args ...any) (map[string]map[string]int64, error) {
+	rows, err := conn.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make(map[string]map[string]int64)
+	for rows.Next() {
+		var id, resource string
+		var amount int64
+		if err := rows.Scan(&id, &resource, &amount); err != nil {
+			return nil, err
+		}
+		if out[id] == nil {
+			out[id] = make(map[string]int64)
+		}
+		out[id][resource] = amount
+	}
+	return out, rows.Err()
+}
+
+func sameAmounts(have, want map[string]int64) bool {
+	if len(have) != len(want) {
+		return false
+	}
+	for r, amt := range want {
+		if have[r] != amt {
+			return false
+		}
+	}
+	return true
 }
 
 func (d *QuotaStore) BeginCommit(ctx context.Context, reservationID string) error {
@@ -837,7 +763,7 @@ func classifyStatus(used, limit int64) string {
 	return "under_limit"
 }
 
-// publishing reservations go too, since nothing at boot can tell if the object landed
+// drop publishing rows too, since nothing at boot can tell if the object landed
 func (d *QuotaStore) Recover(ctx context.Context, liveIDs []string) error {
 	return d.withTx(ctx, func(conn *sql.Conn) error {
 		_, err := conn.ExecContext(ctx, `
@@ -870,7 +796,7 @@ func (d *QuotaStore) Recover(ctx context.Context, liveIDs []string) error {
 	})
 }
 
-// store gc reports store paths, not nar files, so keep the path to match later
+// keep the path to match on later, since gc reports store paths, not nar files
 func (d *QuotaStore) RecordNixStorePath(ctx context.Context, repoDID, key, storePath string) error {
 	_, err := d.db.ExecContext(ctx, `
 		UPDATE quota_allocations SET store_path = ?
@@ -879,7 +805,7 @@ func (d *QuotaStore) RecordNixStorePath(ctx context.Context, repoDID, key, store
 	return err
 }
 
-// the same nar can be charged to several repos, and all of them get it back
+// one nar can be charged to several repos, and each one gets it back
 func (d *QuotaStore) ReleaseNixObjects(ctx context.Context, inputs []string) (released, bytes int64, unmatched []string, err error) {
 	err = d.withTx(ctx, func(conn *sql.Conn) error {
 		released, bytes, unmatched = 0, 0, nil

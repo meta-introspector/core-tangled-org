@@ -55,7 +55,7 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	// viewers that cancel mid-query would churn fds, so keep the idle conns around
+	// cancelled viewer queries would churn fds unless idle conns stick around
 	db.SetMaxIdleConns(maxIdleConns)
 
 	conn, err := db.Conn(ctx)
@@ -1193,26 +1193,15 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 		return err
 	}
 	if err := orm.RunMigration(conn, logger, "repo-retries-epoch", func(tx *sql.Tx) error {
-		present, err := tableHasColumn(tx, "repo_retries", "epoch")
-		if err != nil || present {
-			return err
-		}
-		_, err = tx.Exec(`alter table repo_retries add column epoch integer not null default 0`)
-		return err
+		return addColumnIfMissing(tx, "repo_retries", "epoch", "integer not null default 0")
 	}); err != nil {
 		return err
 	}
 	if err := orm.RunMigration(conn, logger, "record-retries-epoch", func(tx *sql.Tx) error {
-		present, err := tableHasColumn(tx, "record_retries", "epoch")
-		if err != nil {
+		if err := addColumnIfMissing(tx, "record_retries", "epoch", "integer not null default 0"); err != nil {
 			return err
 		}
-		if !present {
-			if _, err := tx.Exec(`alter table record_retries add column epoch integer not null default 0`); err != nil {
-				return err
-			}
-		}
-		_, err = tx.Exec(`
+		_, err := tx.Exec(`
 			create index if not exists idx_record_retries_due on record_retries(due);
 			create index if not exists idx_repo_retries_due on repo_retries(due);
 		`)
@@ -1221,12 +1210,7 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 		return err
 	}
 	if err := orm.RunMigration(conn, logger, "pull-ticket-version", func(tx *sql.Tx) error {
-		present, err := tableHasColumn(tx, "pull_tickets", "version")
-		if err != nil || present {
-			return err
-		}
-		_, err = tx.Exec(`alter table pull_tickets add column version text not null default ''`)
-		return err
+		return addColumnIfMissing(tx, "pull_tickets", "version", "text not null default ''")
 	}); err != nil {
 		return err
 	}
@@ -1310,6 +1294,15 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 		return err
 	}
 	return nil
+}
+
+func addColumnIfMissing(tx *sql.Tx, table, column, definition string) error {
+	present, err := tableHasColumn(tx, table, column)
+	if err != nil || present {
+		return err
+	}
+	_, err = tx.Exec("alter table " + table + " add column " + column + " " + definition)
+	return err
 }
 
 func tableHasColumn(tx *sql.Tx, table, column string) (bool, error) {

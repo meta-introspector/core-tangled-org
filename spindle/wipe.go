@@ -17,13 +17,13 @@ import (
 	"tangled.org/core/spindle/secrets"
 )
 
-// the wipes row outlives a restart, so the steps can pick up from it
+// a restart can finish the wipe since the row is in the db
 func (s *Spindle) WipeRepo(ctx context.Context, repoDid syntax.DID, reason string) error {
 	rows, err := s.db.ReposByDid(repoDid)
 	if err != nil {
 		return fmt.Errorf("list repo rows: %w", err)
 	}
-	// force skips the turn check, so a refresh that read before this can't write over the wipe
+	// force skips the turn check, otherwise an older refresh could undo the wipe
 	err = s.beginTurn(repoDid).force(func() error { return s.claimWipe(ctx, repoDid, rows, reason) })
 	if err != nil {
 		return fmt.Errorf("claim %s: %w", repoDid, err)
@@ -31,7 +31,7 @@ func (s *Spindle) WipeRepo(ctx context.Context, repoDid syntax.DID, reason strin
 	return s.runWipe(ctx, repoDid)
 }
 
-// cleanup is returned so the caller runs it after dropping the turn lock, not under it
+// the caller runs cleanup after it drops the turn lock
 func (s *Spindle) claimWipeIfRows(ctx context.Context, repoDid syntax.DID, reason string) (cleanup func() error, err error) {
 	rows, err := s.db.ReposByDid(repoDid)
 	if err != nil {
@@ -46,7 +46,6 @@ func (s *Spindle) claimWipeIfRows(ctx context.Context, repoDid syntax.DID, reaso
 	return func() error { return s.runWipe(context.WithoutCancel(ctx), repoDid) }, nil
 }
 
-// the repo's rows stay with the caller, so a failed revoke leaves the repo as it was
 func (s *Spindle) revokeRepoAccess(ctx context.Context, repoDid syntax.DID, rows []db.Repo) error {
 	var errs []error
 	collabs, err := s.db.ListCollaboratorsByRepoDid(repoDid)
@@ -64,7 +63,7 @@ func (s *Spindle) revokeRepoAccess(ctx context.Context, repoDid syntax.DID, rows
 	return errors.Join(errs...)
 }
 
-// the wipes row written here is what stops the repo being served before cleanup ends
+// the wipe row keeps a refresh from serving the repo during cleanup
 func (s *Spindle) claimWipe(ctx context.Context, repoDid syntax.DID, rows []db.Repo, reason string) error {
 	if err := s.revokeRepoAccess(ctx, repoDid, rows); err != nil {
 		return err
@@ -80,10 +79,10 @@ func (s *Spindle) claimWipe(ctx context.Context, repoDid syntax.DID, rows []db.R
 	return nil
 }
 
-// run in this order, a failed step stays in the row for a retry
+// order matters, a failed step stays in the row for a retry
 var wipeSteps = []string{"workflows", "leases", "artifacts", "jobs", "quota", "secrets", "webhooks", "pulls", "pipelines", "clone"}
 
-// steps can rerun after a half finished one, so each only clears its own part
+// each step has to be safe to repeat since a retry can rerun a half finished one
 func (s *Spindle) runWipe(ctx context.Context, repoDid syntax.DID) error {
 	w, err := s.db.GetWipe(repoDid)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -117,7 +116,7 @@ func (s *Spindle) runWipe(ctx context.Context, repoDid syntax.DID) error {
 	return nil
 }
 
-// no attempt cap, the wait just stops growing at repoRetryMax
+// no attempt cap, backoff stops growing at repoRetryMax
 func wipeBackoff(attempts int) time.Duration {
 	backoff := min(repoRetryBase<<min(attempts-1, 10), repoRetryMax)
 	return backoff - rand.N(backoff/4)
@@ -170,7 +169,7 @@ func (s *Spindle) wipeStep(ctx context.Context, repoDid syntax.DID, reason, step
 	return fmt.Errorf("unknown wipe step %q", step)
 }
 
-// lease rows go last, they are what names the logs to delete
+// lease rows go last, they name the logs to delete
 func (s *Spindle) wipeLeases(ctx context.Context, repoDid syntax.DID) error {
 	refs, err := s.db.ListArtifactRefsByRepo(repoDid.String())
 	if err != nil {
@@ -288,20 +287,14 @@ func (s *Spindle) releaseOwnerInterest(ctx context.Context, ownerDid syntax.DID)
 	if err != nil {
 		return err
 	}
-	if onList {
-		return nil
-	}
 	// admins are served without an allow-list entry
-	if s.cfg.Server.IsAdmin(ownerDid.String()) {
-		return nil
-	}
-	if s.backfill != nil {
+	if !onList && !s.cfg.Server.IsAdmin(ownerDid.String()) && s.backfill != nil {
 		s.backfill.Untrack(ownerDid)
 	}
 	return nil
 }
 
-// db work only, the cleanup runs on the repo jobs once kicked
+// only db work here, the cleanup runs on the repo job once kicked
 func (s *Spindle) resumeWipes(ctx context.Context) {
 	bans, err := s.db.BanList()
 	if err != nil {
@@ -311,26 +304,21 @@ func (s *Spindle) resumeWipes(ctx context.Context) {
 	if len(bans) == 0 {
 		return
 	}
-	banned := make(map[syntax.DID]struct{}, len(bans))
+	banned := make(map[syntax.DID]bool, len(bans))
 	for _, b := range bans {
-		banned[b.SubjectDid] = struct{}{}
+		banned[b.SubjectDid] = true
 	}
 	repos, err := s.db.AllRepos()
 	if err != nil {
 		s.l.Error("failed to list repos for the ban reconcile", "err", err)
 		return
 	}
-	claimed := map[syntax.DID]struct{}{}
+	claimed := map[syntax.DID]bool{}
 	for _, r := range repos {
-		_, repoBanned := banned[r.RepoDid]
-		_, ownerBanned := banned[r.Owner]
-		if r.RepoDid == "" || (!repoBanned && !ownerBanned) {
+		if r.RepoDid == "" || claimed[r.RepoDid] || !banned[r.RepoDid] && !banned[r.Owner] {
 			continue
 		}
-		if _, done := claimed[r.RepoDid]; done {
-			continue
-		}
-		claimed[r.RepoDid] = struct{}{}
+		claimed[r.RepoDid] = true
 		err := s.beginTurn(r.RepoDid).force(func() error {
 			rows, err := s.db.ReposByDid(r.RepoDid)
 			if err != nil {

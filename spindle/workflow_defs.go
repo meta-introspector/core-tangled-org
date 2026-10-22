@@ -15,9 +15,9 @@ import (
 
 const (
 	// commits never change, refs can move, so only refs get the short ttl
-	workflowDefCommitTTL = 10 * time.Minute
-	workflowDefRefTTL    = 10 * time.Second
-	workflowDefCacheSize = 512
+	workflowDefCommitTTL      = 10 * time.Minute
+	workflowDefRefTTL         = 10 * time.Second
+	workflowDefCacheSize      = 512
 	workflowDefLoadsPerSecond = 1
 	workflowDefLoadBurst      = 5
 )
@@ -50,32 +50,25 @@ func (c *workflowDefCache) allow(repo syntax.DID) bool {
 
 func (c *workflowDefCache) list(repo syntax.DID, ref string, load func() ([]*models.WorkflowDefinition, error)) ([]*models.WorkflowDefinition, error) {
 	c.once.Do(c.init)
-	key := repo.String() + "\x00" + ref
-	if defs, ok := c.byRef.Get(key); ok {
-		return defs, nil
-	}
-	if !c.allow(repo) {
-		return nil, xrpc.ErrDefinitionsBusy
-	}
-	defs, err := load()
-	if err == nil {
-		c.byRef.Add(key, defs)
-	}
-	return defs, err
+	return cached(c, c.byRef, repo, repo.String()+"\x00"+ref, load)
 }
 
 func (c *workflowDefCache) describe(repo, source syntax.DID, sha string, load func() (*tangled.CiDescribeWorkflowDefinition_Output, error)) (*tangled.CiDescribeWorkflowDefinition_Output, error) {
 	c.once.Do(c.init)
-	key := repo.String() + "\x00" + source.String() + "\x00" + sha
-	if out, ok := c.byCommit.Get(key); ok {
-		return out, nil
+	return cached(c, c.byCommit, repo, repo.String()+"\x00"+source.String()+"\x00"+sha, load)
+}
+
+func cached[V any](c *workflowDefCache, lru *expirable.LRU[string, V], repo syntax.DID, key string, load func() (V, error)) (V, error) {
+	if v, ok := lru.Get(key); ok {
+		return v, nil
 	}
 	if !c.allow(repo) {
-		return nil, xrpc.ErrDefinitionsBusy
+		var zero V
+		return zero, xrpc.ErrDefinitionsBusy
 	}
-	out, err := load()
+	v, err := load()
 	if err == nil {
-		c.byCommit.Add(key, out)
+		lru.Add(key, v)
 	}
-	return out, err
+	return v, err
 }

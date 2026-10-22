@@ -33,7 +33,7 @@ const (
 )
 
 var (
-		ErrTooManyRecords = errors.New("more records than spindle pages through")
+	ErrTooManyRecords = errors.New("more records than spindle pages through")
 	ErrNotFound       = errors.New("record not found on the knot")
 	ErrNoKnot         = errors.New("repo did document names no knot")
 )

@@ -43,7 +43,7 @@ type JetstreamClient struct {
 
 	lastSeenUs atomic.Int64
 	marks      watermark
-	holding atomic.Int64
+	holding    atomic.Int64
 
 	// the first event of each connection clears it, so the gap check runs once
 	anchorUs atomic.Int64

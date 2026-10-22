@@ -9,11 +9,7 @@ import (
 )
 
 func (d *DB) RepoRetryAttempts(repoDid syntax.DID) (int, error) {
-	var attempts int
-	err := d.QueryRow(`select attempts from repo_retries where repo_did = ?`, repoDid).Scan(&attempts)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
-	}
+	attempts, _, err := d.RepoRetryRow(repoDid)
 	return attempts, err
 }
 
@@ -25,7 +21,6 @@ func (d *DB) RepoRetryRow(repoDid syntax.DID) (attempts int, exists bool, err er
 	return attempts, err == nil, err
 }
 
-// a fresh mark is already due, so a job only has to check due
 func (d *DB) RepoRetryDue(repoDid syntax.DID, now time.Time) (marked, due bool, err error) {
 	var at int64
 	err = d.QueryRow(`select due from repo_retries where repo_did = ?`, repoDid).Scan(&at)
@@ -35,7 +30,6 @@ func (d *DB) RepoRetryDue(repoDid syntax.DID, now time.Time) (marked, due bool, 
 	return err == nil, at <= now.Unix(), err
 }
 
-// 0 when there's no row, any mark that lands after still gets a higher epoch
 func (d *DB) RepoRetryEpoch(repoDid syntax.DID) (int64, error) {
 	var epoch int64
 	err := d.QueryRow(`select epoch from repo_retries where repo_did = ?`, repoDid).Scan(&epoch)
@@ -45,10 +39,10 @@ func (d *DB) RepoRetryEpoch(repoDid syntax.DID) (int64, error) {
 	return epoch, err
 }
 
-// a failing knot can't keep its repo due by spamming events, but real news isn't stuck behind a backoff
+// a failed repo's due can only move earlier, to now plus this, and spam can't stall it
 const failedMarkDelay = 5 * time.Second
 
-// the epoch always moves, so a job that started earlier can't clear this mark
+// every mark bumps the epoch, and a job that read the old one can't clear it
 func (d *DB) MarkRepoDirty(repoDid syntax.DID, now time.Time, known bool, capacity int) (bool, error) {
 	tx, err := d.Begin()
 	if err != nil {
@@ -56,7 +50,7 @@ func (d *DB) MarkRepoDirty(repoDid syntax.DID, now time.Time, known bool, capaci
 	}
 	defer tx.Rollback()
 	if !known {
-		// only failed rows get evicted, since those are the dids a hostile knot makes up
+		// only failed rows get evicted, otherwise a knot could push out real repos with made up dids
 		if _, err := tx.Exec(
 			`delete from repo_retries
 			 where rowid = (select rowid from repo_retries where attempts > 0 order by epoch limit 1)
@@ -84,7 +78,6 @@ func (d *DB) MarkRepoDirty(repoDid syntax.DID, now time.Time, known bool, capaci
 	return n > 0, tx.Commit()
 }
 
-// a mark since the epoch was read leaves the row alone
 func (d *DB) ClearRepoRetryAt(repoDid syntax.DID, epoch int64) error {
 	_, err := d.Exec(`delete from repo_retries where repo_did = ? and epoch = ?`, repoDid, epoch)
 	return err
@@ -121,7 +114,6 @@ type RecordRetry struct {
 	Rkey       string
 }
 
-// epoch is what lets a job's clear skip a mark that lands later
 type RecordMark struct {
 	RecordRetry
 	Epoch int64
@@ -139,7 +131,6 @@ func (d *DB) RecordRetryEpoch(r RecordRetry) (int64, error) {
 	return epoch, err
 }
 
-// a flooding repo only evicts its own marks, never another repo's
 func (d *DB) MarkRecordDirty(r RecordRetry, now time.Time, perRepo int) error {
 	tx, err := d.Begin()
 	if err != nil {
@@ -224,7 +215,7 @@ func (d *DB) DeleteRecordRetry(r RecordRetry) error {
 	return err
 }
 
-// a repo with a failed refresh retries on its own, so it's left out here
+// a repo in repo_retries already gets retried whole, skip it here
 func (d *DB) DueRecordMarkRepos(now time.Time) ([]syntax.DID, error) {
 	return queryDIDs(d,
 		`select distinct repo_did from record_retries

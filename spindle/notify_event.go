@@ -29,19 +29,18 @@ import (
 )
 
 const (
-	notifyWorkBudget = 5 * time.Minute
-	// a turned away knot counts as waiting for two minutes, past its retry backoff
+	notifyWorkBudget   = 5 * time.Minute
 	defaultNotifySlots = 64
 	notifyMinShare     = 2
 	notifyWaitWindow   = 2 * time.Minute
 
-	// a repo nobody serves costs two reads before anything else, so unknown repos get their own pool
+	// unknown repos cost two reads each and get a pool of their own
 	notifyMaxUnknown        = 2
 	notifyMaxUnknownPerKnot = 1
 	unknownRepoMemory       = time.Minute
 	unknownRepoMemoryMax    = 4096
 
-	// the knot's outbox gives up after 3 days, so remember a push a bit longer than that
+	// keep pushes an hour longer because the knot's outbox gives up after 3 days
 	pushMemory = 3*24*time.Hour + time.Hour
 
 	changedFileOverheadBytes = 48
@@ -49,7 +48,7 @@ const (
 	changedFilesMaxCount     = 8192
 )
 
-// xrpc finds the status through HTTPStatus, so it doesn't import this package
+// xrpc gets the status through HTTPStatus since it can't import spindle
 type notifyStatus struct {
 	status int
 	err    error
@@ -59,7 +58,7 @@ func (e notifyStatus) Error() string   { return e.err.Error() }
 func (e notifyStatus) Unwrap() error   { return e.err }
 func (e notifyStatus) HTTPStatus() int { return e.status }
 
-// the repos table and did docs spell a host differently, so every cap keys on this form
+// every cap keys on this form because the repos table and did docs spell hosts differently
 func canonicalKnotHost(host string) string {
 	name, port, hasPort := strings.Cut(strings.ToLower(host), ":")
 	name = strings.TrimSuffix(name, ".")
@@ -71,15 +70,15 @@ func canonicalKnotHost(host string) string {
 
 type slotLimits struct {
 	pool int
-	// one knot alone can't take this, so a newcomer always finds a free slot
-	reserve int
+	// a new knot always finds a slot because one knot can't use up the reserve
+	reserve   int
 	dedicated int
 	priority  map[string]bool
 }
 
 func slotReserve(pool int) int { return max(2, pool/8) }
 
-// it only holds knots with work, so it can't grow with every knot seen
+// only knots with work get entries, which keeps this from growing with every knot seen
 type notifySlots struct {
 	mu        sync.Mutex
 	held      map[string]int
@@ -98,7 +97,7 @@ func (n *notifySlots) clock() time.Time {
 	return time.Now()
 }
 
-// a turned away knot counts as waiting, so it splits the pool with the rest
+// a refused knot still goes in waiting, which shrinks everyone else's share
 func (n *notifySlots) acquire(host string, lim slotLimits) bool {
 	host = canonicalKnotHost(host)
 	n.mu.Lock()
@@ -258,7 +257,7 @@ func (s *Spindle) NotifyEvent(ctx context.Context, k knotclient.Knot, repoDid sy
 		defer s.notifyWork.Done()
 		work, cancel := context.WithTimeout(context.WithoutCancel(ctx), notifyWorkBudget)
 		defer cancel()
-		// shutdown cancels the work, or git keeps writing into repos after the db closes
+		// shutdown has to cancel this, or git keeps writing after the db closes
 		if s.rootCtx != nil {
 			defer context.AfterFunc(s.rootCtx, cancel)()
 		}
@@ -318,7 +317,7 @@ func (s *Spindle) runPush(ctx context.Context, k knotclient.Knot, repoDid syntax
 	return s.handlePush(ctx, k, repo, push)
 }
 
-// the db only has repos that passed ensureRepo, so only unknown ones read the knot
+// a miss asks the knot because db only holds repos that passed ensureRepo
 func (s *Spindle) repoForPush(ctx context.Context, k knotclient.Knot, repoDid syntax.DID) (*db.Repo, error) {
 	repo, err := s.db.GetRepoByDid(repoDid)
 	if err == nil {
@@ -346,7 +345,7 @@ func (s *Spindle) repoForPush(ctx context.Context, k knotclient.Knot, repoDid sy
 	return repo, nil
 }
 
-// the knot drops an event on any 4xx, so a refusal a retry can't fix gets one
+// the knot drops an event on any 4xx, keep those for refusals a retry can't fix
 func refusedAsStatus(err error) error {
 	if errors.Is(err, errRevRefused) || errors.Is(err, errTooManyWorkflowFiles) {
 		return notifyStatus{http.StatusUnprocessableEntity, err}
@@ -364,21 +363,21 @@ func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Re
 	oldSha, oldOk := knotfeed.ParseObjectID(push.OldSha)
 	newSha, newOk := knotfeed.ParseObjectID(push.NewSha)
 	if !oldOk || !newOk {
-		// a retry sends the same shas, so the 422 is final
+		// this 422 is final since a retry sends the same shas
 		return "", notifyStatus{http.StatusUnprocessableEntity, fmt.Errorf("push shas %q and %q are not object ids", push.OldSha, push.NewSha)}
 	}
 	if newSha.IsZero() {
 		l.Info("ref deleted, nothing to trigger")
 		return "", nil
 	}
-	// the knot says who pushed, so a banned user's push runs nothing even on an unbanned repo
+	// bans apply even when the repo isn't banned, because the knot names the pusher
 	if ban, err := s.db.GetBan(syntax.DID(*push.Actor)); err != nil {
 		return "", fmt.Errorf("checking bans: %w", err)
 	} else if ban != nil {
 		l.Warn("push by a banned user, running nothing", "actor", *push.Actor)
 		return "", nil
 	}
-	// checked before the fetch, so a banned repo costs no git work
+	// the ban check runs before the fetch, so a banned repo costs no git work
 	if gate, err := s.db.Gate(&s.cfg.Server, repo.RepoDid); err != nil {
 		return "", fmt.Errorf("checking admission: %w", err)
 	} else if gate.Banned || gate.Paused {
@@ -429,7 +428,7 @@ func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Re
 	return pipelineURI(k.Host, pipelineId), nil
 }
 
-// the repo lock only covers these db reads and the webhook, the fetch can hang on a knot
+// the lock covers only db reads and the webhook since a fetch can hang on a knot
 func (s *Spindle) admitPush(l *slog.Logger, k knotclient.Knot, repo *db.Repo, push *org_tangled.EventPush, oldSha, newSha knotfeed.ObjectID, fire func()) (uri syntax.ATURI, done bool, err error) {
 	defer s.lockRepo(repo.RepoDid).Unlock()
 
@@ -439,7 +438,7 @@ func (s *Spindle) admitPush(l *slog.Logger, k knotclient.Knot, repo *db.Repo, pu
 		l.Info("repo went away before its push ran, dropping the push")
 		return "", true, nil
 	}
-	// the webhook fires on the first recording, even if the push fails later
+	// webhook fires on the first record, even if the push fails later
 	if first, err := s.db.RecordPush(repo.RepoDid, push.Ref, oldSha.String(), newSha.String(), time.Now()); err != nil {
 		return "", true, fmt.Errorf("recording the push: %w", err)
 	} else if first {
@@ -451,7 +450,7 @@ func (s *Spindle) admitPush(l *slog.Logger, k knotclient.Knot, repo *db.Repo, pu
 		l.Info("push already has a pipeline, skipping the replay", "pipeline", id)
 		return pipelineURI(k.Host, id), true, nil
 	}
-	// skip ci only skips the pipeline, the webhook already fired above
+	// skip ci only skips the pipeline, the webhook already fired
 	if kgit.HasSkipCIPushOption(push.PushOptions) {
 		l.Info("push requested ci skip, skipping the event")
 		return "", true, nil
@@ -480,7 +479,7 @@ func isMaterializedRef(refname string) bool {
 	return strings.HasPrefix(refname, "refs/heads/") || strings.HasPrefix(refname, "refs/tags/")
 }
 
-// unknown changes run the workflows a paths filter would gate, since missing ci is worse
+// unknown changes run the path-gated workflows too, since missing ci is worse
 func changedFilesUnderBudget(ctx context.Context, l *slog.Logger, repoPath string, oldSha, newSha knotfeed.ObjectID) (files []string, known bool) {
 	if oldSha.IsZero() {
 		return nil, false
@@ -498,7 +497,7 @@ func changedFilesUnderBudget(ctx context.Context, l *slog.Logger, repoPath strin
 	return admitted, true
 }
 
-// the sync is shallow, so oldSha may be missing, and go-git can't read sha256 repos
+// sync is shallow so oldSha may be missing, and go-git can't read sha256 repos
 func changedFiles(ctx context.Context, repoPath string, oldSha, newSha knotfeed.ObjectID) ([]string, error) {
 	diff := func() ([]byte, error) {
 		return gitutil.Output(ctx, "-C", repoPath, "diff", "--name-only", "--no-renames", "-z", oldSha.String(), newSha.String())

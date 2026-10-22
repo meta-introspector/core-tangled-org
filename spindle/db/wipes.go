@@ -16,7 +16,7 @@ type Wipe struct {
 	Due      time.Time
 }
 
-// one tx, so a repo is never unserved without a wipe row to finish it
+// one tx, or a repo could lose its rows with no wipe row to finish it
 // an existing wipe starts over, the repo may have come back since
 func (d *DB) ClaimWipe(repoDid syntax.DID, reason string, steps []string, due time.Time) error {
 	tx, err := d.Begin()
@@ -40,7 +40,7 @@ func (d *DB) ClaimWipe(repoDid syntax.DID, reason string, steps []string, due ti
 	return tx.Commit()
 }
 
-// no wipe for the repo gives sql.ErrNoRows, not nil
+// no wipe row is sql.ErrNoRows, not nil
 func (d *DB) GetWipe(repoDid syntax.DID) (*Wipe, error) {
 	w := Wipe{RepoDid: repoDid}
 	var steps string
@@ -86,12 +86,11 @@ func (d *DB) FinishWipeStep(repoDid syntax.DID, step string) error {
 		}
 	}
 	if len(left) == 0 {
-		if _, err := tx.Exec(`delete from wipes where repo_did = ?`, repoDid.String()); err != nil {
-			return err
-		}
-		return tx.Commit()
+		_, err = tx.Exec(`delete from wipes where repo_did = ?`, repoDid.String())
+	} else {
+		_, err = tx.Exec(`update wipes set steps = ? where repo_did = ?`, strings.Join(left, ","), repoDid.String())
 	}
-	if _, err := tx.Exec(`update wipes set steps = ? where repo_did = ?`, strings.Join(left, ","), repoDid.String()); err != nil {
+	if err != nil {
 		return err
 	}
 	return tx.Commit()

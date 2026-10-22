@@ -33,27 +33,29 @@ func (d *DB) QueryPipelines(ctx context.Context, repoDID string, commits []strin
 	}
 	whereClause := " where " + strings.Join(conditions, " and ")
 
-	baseWhere, baseArgs := whereClause, args
-
-	// the cursor carries the total, so later pages skip the count
+	// later pages skip the count since the cursor carries the total
 	var total int64
 	counted := false
+	cursorID, hasCursor := int64(0), false
 	if cursor != "" {
 		idText, totalText, _ := strings.Cut(cursor, ":")
 		if value, err := strconv.ParseInt(idText, 10, 64); err == nil {
-			filter := orm.FilterLt("id", value)
-			conditions = append(conditions, filter.Condition())
-			args = append(args, filter.Arg()...)
-			whereClause = " where " + strings.Join(conditions, " and ")
+			cursorID, hasCursor = value, true
 			if carried, err := strconv.ParseInt(totalText, 10, 64); err == nil {
 				total, counted = carried, true
 			}
 		}
 	}
 	if !counted {
-		if err := d.QueryRowContext(ctx, `select count(*) from pipelines`+baseWhere, baseArgs...).Scan(&total); err != nil {
+		if err := d.QueryRowContext(ctx, `select count(*) from pipelines`+whereClause, args...).Scan(&total); err != nil {
 			return nil, "", 0, err
 		}
+	}
+	if hasCursor {
+		filter := orm.FilterLt("id", cursorID)
+		conditions = append(conditions, filter.Condition())
+		args = append(args, filter.Arg()...)
+		whereClause = " where " + strings.Join(conditions, " and ")
 	}
 	args = append(args, limit)
 

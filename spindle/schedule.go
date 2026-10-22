@@ -83,13 +83,12 @@ type pipelineScheduler struct {
 	byRepo map[string][]*scheduledWorkflow
 	queue  scheduleHeap
 
-	// refreshMu guards inflight and the store after a load, never held across a clone
+	// don't hold refreshMu across a clone
 	refreshMu  sync.Mutex
 	inflight   map[string]*refreshEntry
 	dispatchMu sync.Mutex
 }
 
-// the slot is held across the clone, and the entry goes once its last user leaves
 // one waiter at most, a newer one replaces it
 type refreshEntry struct {
 	slot     chan struct{}
@@ -99,7 +98,7 @@ type refreshEntry struct {
 }
 
 type refreshWaiter struct {
-	// the removal count it asked at, the same count means it's covered
+	// removals seen when it asked, same count later means nothing was removed since
 	at         uint64
 	superseded chan struct{}
 }
@@ -347,8 +346,8 @@ func (s *pipelineScheduler) workerLimit(work int) int {
 	return limit
 }
 
-// removals is read when the refresh asks, so a removal during the wait still drops the result
-// a covered request skips the clone, the waiter loads for it
+// read here, and a removal at any point after drops the result
+// a covered request is served by the waiter that's already queued
 func (s *pipelineScheduler) beginRefresh(repoDid string) (e *refreshEntry, removals uint64, covered bool) {
 	s.refreshMu.Lock()
 	if s.inflight == nil {
@@ -371,7 +370,7 @@ func (s *pipelineScheduler) beginRefresh(repoDid string) (e *refreshEntry, remov
 		return e, removals, false
 	default:
 	}
-	// an old waiter would only drop its result after a removal, so it gives up its place
+	// only one waiter at a time, the newer one has the fresher removal count
 	w := &refreshWaiter{at: removals, superseded: make(chan struct{})}
 	if e.waiter != nil {
 		close(e.waiter.superseded)
@@ -462,7 +461,7 @@ func (s *pipelineScheduler) RefreshRepo(ctx context.Context, repo db.Repo) error
 	return nil
 }
 
-// doesn't wait on the clone, a clone can take minutes
+// doesn't wait for an inflight clone, those can take minutes
 func (s *pipelineScheduler) RemoveRepo(ctx context.Context, repoDid string) error {
 	s.refreshMu.Lock()
 	defer s.refreshMu.Unlock()
@@ -488,12 +487,7 @@ func (s *pipelineScheduler) replaceCachedSchedules(repoDid string, entries []sch
 	if s.byRepo == nil {
 		s.byRepo = make(map[string][]*scheduledWorkflow)
 	}
-	for _, entry := range s.byRepo[repoDid] {
-		if entry.index >= 0 {
-			heap.Remove(&s.queue, entry.index)
-		}
-	}
-	delete(s.byRepo, repoDid)
+	s.dropCached(repoDid)
 
 	after = after.UTC().Truncate(time.Minute)
 	cached := make([]*scheduledWorkflow, 0, len(entries))
@@ -515,6 +509,11 @@ func (s *pipelineScheduler) replaceCachedSchedules(repoDid string, entries []sch
 func (s *pipelineScheduler) removeCachedSchedules(repoDid string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.dropCached(repoDid)
+}
+
+// the caller holds mu
+func (s *pipelineScheduler) dropCached(repoDid string) {
 	for _, entry := range s.byRepo[repoDid] {
 		if entry.index >= 0 {
 			heap.Remove(&s.queue, entry.index)
