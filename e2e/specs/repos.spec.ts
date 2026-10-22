@@ -96,6 +96,21 @@ flow("creating a repo from the new repository form")
 		)
 	);
 
+// no .mirrored() and no reload, the form itself has to wait for the mirror
+flow("creating a repo from the form opens a page that already works")
+	.actor("owner")
+	.member()
+	.step("pick a name", async () => {
+		made = `e2e-${stamp()}`;
+	})
+
+	.open(page.newRepo)
+	.fill(testid("name"), () => made)
+	.click(testid("submit"))
+	.traceNewRepo(() => made, through(pds, hydrant, bobbin))
+	.at(page.repo, 45_000)
+	.sees(testid("emptyRepoNote"));
+
 flow("a name the owner already has is refused by the form")
 	.actor("owner")
 	.repo()
@@ -188,6 +203,23 @@ flow("forking a repo from its Fork button")
 	.reload()
 	.sees(testid("forkedFromPrefix"))
 	.sees(exactLink(() => `${upstreamOfFork.handle}/${upstreamOfFork.name}`));
+
+// no .mirrored() and no reload, the form itself has to wait for the fork's files to be mirrored
+flow("forking a repo from its Fork button opens a page that already has the files")
+	.actor("owner")
+	.repo()
+	.push(base)
+
+	.actor("forker")
+	.member()
+	.open(page.repo)
+	.click(forkLink)
+	.at(forkForm)
+	.click(testid("submit"))
+	.traceNewRepo((ctx) => ctx.repo.name, through(pds, hydrant, bobbin))
+	.at(page.repo, 45_000)
+	// the commit message is also called e2e, so a link by name finds two
+	.sees(target("the e2e directory", (tab) => tab.locator('a[href$="/tree/main/e2e"]')));
 
 const syncFork = button("Sync fork");
 let upstreamHead = "";

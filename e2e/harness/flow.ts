@@ -155,9 +155,9 @@ class Flow {
 		return this.add(name ? `window ${name}` : "first window", (run) => run.openWindow(name));
 	}
 
-	at(here: Where) {
+	at(here: Where, timeout?: number) {
 		return this.add(`at ${here.describe}`, async (run) => {
-			await expect(run.page).toHaveURL(`${config.webUrl}${here.path(run)}`);
+			await expect(run.page).toHaveURL(`${config.webUrl}${here.path(run)}`, { timeout });
 		});
 	}
 
