@@ -3,12 +3,12 @@ import { error, redirect } from "@sveltejs/kit";
 import { tryHostForKnot } from "#lib/api/_request.ts";
 import { NO_ACCESS, resolveRepoAccess } from "#lib/api/access.ts";
 import { createBobbinClient } from "#lib/api/client.ts";
-import { count } from "#lib/api/count.ts";
 import { getStarRkey, getSubscriptionRkey } from "#lib/api/graph.ts";
 import { resolveMiniDoc } from "#lib/api/identity.ts";
-import { early, hold, orNull, parallel, settle, stream, toHttpError } from "#lib/api/load.ts";
+import { early, hold, orNull, settle, stream, toHttpError } from "#lib/api/load.ts";
 import type { RepoRecord } from "#lib/api/records.ts";
 import { resolveRepoByName, resolveRepoByRepoDid } from "#lib/api/repo.ts";
+import { loadRepoCounts } from "#lib/api/repoCounts.ts";
 import { didFromUri } from "#lib/api/uri.ts";
 import type { BobbinContext } from "#lib/api/client.ts";
 import type { RepoCounts, RepoInfo, RepoSource } from "#lib/components/repo/types.ts";
@@ -94,34 +94,7 @@ export const load: LayoutServerLoad = async (event) => {
 	// stream at creation, a rejection on the server kills node before the return runs
 	const repoPromise = stream(resolved.then(({ repo }) => repo));
 
-	const countsPromise = stream(
-		resolved.then(({ repo }) => {
-			const repoDid = repo.repoDid;
-			return parallel({
-				stars: repoDid
-					? count(ctx, "org.tangled.feed.countStars", repoDid).catch(() => null)
-					: Promise.resolve(null),
-				issues: repoDid
-					? count(ctx, "org.tangled.repo.countIssues", repoDid, { state: "open" }).catch(
-							() => null
-						)
-					: Promise.resolve(null),
-				pulls: repoDid
-					? count(ctx, "org.tangled.repo.countPulls", repoDid, { status: "open" }).catch(
-							() => null
-						)
-					: Promise.resolve(null),
-				forks: repoDid
-					? count(ctx, "org.tangled.repo.countForks", repoDid).catch(() => null)
-					: Promise.resolve(null)
-			}).then((stats): RepoCounts => ({
-				stars: stats.stars?.distinctAuthors ?? 0,
-				issues: stats.issues?.count ?? 0,
-				pulls: stats.pulls?.count ?? 0,
-				forks: stats.forks?.count ?? 0
-			}));
-		})
-	);
+	const countsPromise = stream(resolved.then(({ repo }) => loadRepoCounts(ctx, repo.repoDid)));
 
 	const viewerStarPromise = stream(
 		resolved.then(({ repo }) =>

@@ -17,7 +17,7 @@
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { repoCard } from "#lib/seo/og.ts";
-	import type { RepoInfo } from "#lib/components/repo/types.ts";
+	import type { RepoCounts, RepoInfo } from "#lib/components/repo/types.ts";
 
 	const CUSTOM_OG_ROUTES = [
 		"/issues/[rkey]",
@@ -30,8 +30,23 @@
 
 	let { children, data } = $props();
 
+	// a refetch keeps the last counts on screen, so the numbers change in place and skip the skeleton
+	const repoKey = $derived(`${page.params.handle}/${page.params.repo}`);
+	let settled = $state<{ key: string; counts: RepoCounts } | null>(null);
+	$effect(() => {
+		const key = repoKey;
+		let active = true;
+		void Promise.resolve(data.counts)
+			.then((counts) => {
+				if (active) settled = { key, counts };
+			})
+			.catch(() => {});
+		return () => {
+			active = false;
+		};
+	});
 	// nothing awaits at this level, the component holding a boundary has to render synchronously
-	const counts = $derived(data.counts);
+	const counts = $derived(settled?.key === repoKey ? settled.counts : data.counts);
 	const viewerStarRkey = $derived(data.viewerStarRkey);
 	const viewerSubscriptionRkey = $derived(data.viewerSubscriptionRkey);
 	const source = $derived(data.source);
