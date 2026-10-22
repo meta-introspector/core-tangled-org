@@ -1,6 +1,8 @@
 package db
 
 import (
+	"database/sql"
+	"errors"
 	"strings"
 )
 
@@ -18,6 +20,19 @@ func PutRev(e Execer, uri, rev string) error {
 		uri, rev,
 	)
 	return err
+}
+
+// the rev is written with its notices, so having one means they landed
+// sql.ErrNoRows means the record was never ingested
+func GetIngested(e Execer, uri string) (rev, cid string, err error) {
+	if err := e.QueryRow(`select rev from record_revs where uri = ?`, uri).Scan(&rev); err != nil {
+		return "", "", err
+	}
+	// no entity row just means the record has no cid
+	if err := e.QueryRow(`select cid from entity_titles where at_uri = ?`, uri).Scan(&cid); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", "", err
+	}
+	return rev, cid, nil
 }
 
 func PutCollaborator(e Execer, repoDid, did string) error {

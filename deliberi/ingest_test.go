@@ -2,7 +2,9 @@ package deliberi
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -948,6 +950,28 @@ func TestCreatedNotificationUsesEventTime(t *testing.T) {
 	mustProcess(t, i, e)
 	if got := onlyFor(t, i, ownerDid).Created; got.UnixMicro()/1_000_000 != e.TimeUS/1_000_000 {
 		t.Errorf("created = %v, want the event time", got)
+	}
+}
+
+func TestIngestedRevIsCommittedWithItsNotices(t *testing.T) {
+	i := newTestIngester(t, fakeBobbin{})
+	mustProcess(t, i,
+		ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, ""),
+		commentFrame("c1", "r2", ticketUri, "", otherDid),
+	)
+
+	rev, _, err := deldb.GetIngested(i.db, commentUri("c1"))
+	if err != nil || rev != "r2" {
+		t.Fatalf("comment ingested = %q/%v, want rev r2", rev, err)
+	}
+	if n := byType(t, i, ownerDid, models.NotificationTypeIssueCommented); n.AtUri != commentUri("c1") {
+		t.Errorf("notice key = %q, want the comment uri the rev was stored under", n.AtUri)
+	}
+	if rev, cid, err := deldb.GetIngested(i.db, ticketUri); err != nil || rev != "r1" || cid != "cid-r1" {
+		t.Errorf("ticket ingested = %q/%q/%v, want r1 and cid-r1", rev, cid, err)
+	}
+	if _, _, err := deldb.GetIngested(i.db, commentUri("never")); !errors.Is(err, sql.ErrNoRows) {
+		t.Errorf("a record that was never processed answered %v, want sql.ErrNoRows", err)
 	}
 }
 
