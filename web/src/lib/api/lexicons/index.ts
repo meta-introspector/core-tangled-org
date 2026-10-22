@@ -112,6 +112,7 @@ export * as OrgTangledRepoListArtifactsBy from "./types/org/tangled/repo/listArt
 export * as OrgTangledRepoListCollaboratorInvitesBy from "./types/org/tangled/repo/listCollaboratorInvitesBy.js";
 export * as OrgTangledRepoListCollaborators from "./types/org/tangled/repo/listCollaborators.js";
 export * as OrgTangledRepoListCollaboratorsBy from "./types/org/tangled/repo/listCollaboratorsBy.js";
+export * as OrgTangledRepoListForks from "./types/org/tangled/repo/listForks.js";
 export * as OrgTangledRepoListIssues from "./types/org/tangled/repo/listIssues.js";
 export * as OrgTangledRepoListIssuesBy from "./types/org/tangled/repo/listIssuesBy.js";
 export * as OrgTangledRepoListPulls from "./types/org/tangled/repo/listPulls.js";
