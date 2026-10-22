@@ -50,8 +50,7 @@
             "type": "string",
             "description": "Target branch name. Must not include the `refs/heads/` prefix.",
             "maxLength": 244
-          },
-          "x-tngl-legacy-souce": { "type": "ref", "ref": "org.tangled.review.patch#source" }
+          }
         }
       }
     }
