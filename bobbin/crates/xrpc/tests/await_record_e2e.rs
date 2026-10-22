@@ -2,11 +2,13 @@
 //! through the same Settlements bobbin wires up in main
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
 use bobbin_edge_index::{
-    ClaimIndex, CoverageWatch, EdgeStore, HydrantCursor, Settlements, StreamHealth,
+    ClaimIndex, CoverageWatch, EdgeStore, HydrantCursor, ParsedCid, RecordOutcome, Settlement,
+    Settlements, StreamHealth,
 };
 use bobbin_ingest::{IngestConfig, IngestRuntime, RepoIdResolver, run as run_ingest};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore, RecordStore};
@@ -15,11 +17,15 @@ use bobbin_runtime::{
     MemWsResponder, MemWsServerFuture, MemWsTransport, OsEntropy, RuntimeHasher, SystemClock,
     WsMessage,
 };
-use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
+use bobbin_search::{
+    CommittedFuture, DEFAULT_WRITER_HEAP_BYTES, LabelKeysFuture, SearchError, SearchIndex,
+    SearchReadFuture, SearchReader, SearchRequest,
+};
 use bobbin_slingshot_client::SlingshotClient;
 use bobbin_types::search::NoopSearchSink;
 use bobbin_xrpc::{AppState, router};
 use http::{Request, StatusCode};
+use jacquard_common::types::string::AtUri;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
@@ -152,4 +158,72 @@ async fn a_record_off_the_stream_answers_an_await() {
     let body: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(status, StatusCode::OK, "body was {body}");
     assert_eq!(body, json!({ "status": "indexed", "cid": CID }));
+}
+
+struct SlowCommit {
+    committed: Arc<AtomicBool>,
+}
+
+impl SearchReader for SlowCommit {
+    fn search<'a>(&'a self, _request: SearchRequest) -> SearchReadFuture<'a> {
+        Box::pin(async { Err(SearchError::Cancelled("unused".into())) })
+    }
+
+    fn label_keys<'a>(
+        &'a self,
+        _repo: jacquard_common::types::did::Did<jacquard_common::DefaultStr>,
+        _names: Vec<String>,
+    ) -> LabelKeysFuture<'a> {
+        Box::pin(async { Ok(Default::default()) })
+    }
+
+    fn committed<'a>(&'a self) -> CommittedFuture<'a> {
+        let committed = self.committed.clone();
+        Box::pin(async move {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            committed.store(true, Ordering::SeqCst);
+        })
+    }
+}
+
+#[tokio::test]
+async fn an_indexed_answer_waits_for_the_search_batch_to_commit() {
+    let slingshot_server = MockServer::start().await;
+    let slingshot =
+        SlingshotClient::with_default_http(Url::parse(&slingshot_server.uri()).unwrap()).unwrap();
+    let settlements = Arc::new(Settlements::new());
+    settlements.settle(Settlement {
+        source: AtUri::new_owned(STAR).unwrap(),
+        cid: Some(CID.parse::<ParsedCid>().unwrap()),
+        outcome: RecordOutcome::Indexed,
+    });
+    let committed = Arc::new(AtomicBool::new(false));
+
+    let state = AppState::new(
+        Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024))) as Arc<dyn RecordStore>,
+        slingshot,
+        Arc::new(EdgeStore::new(RuntimeHasher::default())),
+        Arc::new(CoverageWatch::new()),
+        Arc::new(SlowCommit {
+            committed: committed.clone(),
+        }) as Arc<dyn SearchReader>,
+        Arc::new(RepoIdResolver::detached(RuntimeHasher::default())),
+        Arc::new(bobbin_xrpc::default_directory()),
+    )
+    .with_settlements(settlements);
+
+    let request = Request::builder()
+        .uri(format!(
+            "/xrpc/org.tangled.bobbin.awaitRecord?uri={}&cid={CID}",
+            STAR.replace(':', "%3A").replace('/', "%2F"),
+        ))
+        .body(Body::empty())
+        .unwrap();
+    let resp = router(state).oneshot(request).await.unwrap();
+
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert!(
+        committed.load(Ordering::SeqCst),
+        "the answer came before the search batch committed"
+    );
 }

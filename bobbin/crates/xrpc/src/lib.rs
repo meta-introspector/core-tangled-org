@@ -3409,6 +3409,8 @@ async fn await_record(
             }
         }
     };
+    // search commits in batches, so settled alone doesn't mean a listing sees it
+    let _ = tokio::time::timeout(AWAIT_RECORD_TIMEOUT, state.search.committed()).await;
     Ok(Json(settled.into()))
 }
 #[derive(Deserialize)]

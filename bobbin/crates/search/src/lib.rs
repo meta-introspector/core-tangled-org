@@ -215,6 +215,8 @@ enum WriteOp {
     Upsert(Box<SearchDoc>),
     Remove(AtUri<DefaultStr>),
     Flush(oneshot::Sender<()>),
+    /// waits for the batch already pending, never forces a commit
+    Committed(oneshot::Sender<()>),
 }
 
 pub struct SearchIndex {
@@ -305,6 +307,23 @@ impl SearchIndex {
         }
     }
 
+    pub async fn committed(&self) {
+        let (done_tx, done_rx) = oneshot::channel();
+        if self
+            .inner
+            .tx
+            .send(WriteOp::Committed(done_tx))
+            .await
+            .is_err()
+        {
+            warn!("search writer channel closed before committed");
+            return;
+        }
+        if done_rx.await.is_err() {
+            warn!("search writer dropped before committing");
+        }
+    }
+
     pub async fn search(&self, request: SearchRequest) -> Result<SearchPage, SearchError> {
         let inner = Arc::clone(&self.inner);
         blocking(move || inner.search_blocking(&request)).await
@@ -363,8 +382,15 @@ pub type SearchReadFuture<'a> =
 pub type LabelKeysFuture<'a> =
     Pin<Box<dyn Future<Output = Result<HashMap<String, Vec<String>>, SearchError>> + Send + 'a>>;
 
+pub type CommittedFuture<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
+
 pub trait SearchReader: Send + Sync + 'static {
     fn search<'a>(&'a self, request: SearchRequest) -> SearchReadFuture<'a>;
+
+    /// no writer here, so the default returns at once
+    fn committed<'a>(&'a self) -> CommittedFuture<'a> {
+        Box::pin(async {})
+    }
 
     fn label_keys<'a>(&'a self, repo: Did<DefaultStr>, names: Vec<String>) -> LabelKeysFuture<'a>;
 }
@@ -372,6 +398,10 @@ pub trait SearchReader: Send + Sync + 'static {
 impl SearchReader for SearchIndex {
     fn search<'a>(&'a self, request: SearchRequest) -> SearchReadFuture<'a> {
         Box::pin(SearchIndex::search(self, request))
+    }
+
+    fn committed<'a>(&'a self) -> CommittedFuture<'a> {
+        Box::pin(SearchIndex::committed(self))
     }
 
     fn label_keys<'a>(&'a self, repo: Did<DefaultStr>, names: Vec<String>) -> LabelKeysFuture<'a> {
@@ -708,6 +738,7 @@ async fn writer_loop(
     clock: Arc<dyn Clock>,
 ) {
     let mut pending: usize = 0;
+    let mut waiting: Vec<oneshot::Sender<()>> = Vec::new();
     let mut deadline = clock.now_instant() + BATCH_INTERVAL;
     loop {
         let outcome = tokio::select! {
@@ -728,16 +759,25 @@ async fn writer_loop(
                 if pending > 0 {
                     commit_and_reload(&mut writer, &reader);
                     pending = 0;
+                    release(&mut waiting);
                 }
                 let _ = done.send(());
                 deadline = clock.now_instant() + BATCH_INTERVAL;
                 continue;
+            }
+            RecvOutcome::Message(Some(WriteOp::Committed(done))) => {
+                if pending == 0 {
+                    let _ = done.send(());
+                } else {
+                    waiting.push(done);
+                }
             }
             RecvOutcome::Message(None) => break,
             RecvOutcome::Idle => {
                 if pending > 0 {
                     commit_and_reload(&mut writer, &reader);
                     pending = 0;
+                    release(&mut waiting);
                 }
                 deadline = clock.now_instant() + BATCH_INTERVAL;
                 continue;
@@ -746,10 +786,18 @@ async fn writer_loop(
         if pending >= BATCH_SIZE {
             commit_and_reload(&mut writer, &reader);
             pending = 0;
+            release(&mut waiting);
         }
     }
     if pending > 0 {
         commit_and_reload(&mut writer, &reader);
+    }
+    release(&mut waiting);
+}
+
+fn release(waiting: &mut Vec<oneshot::Sender<()>>) {
+    for done in waiting.drain(..) {
+        let _ = done.send(());
     }
 }
 
@@ -965,6 +1013,38 @@ mod tests {
             sort: Sort::CreatedDesc,
             ..SearchRequest::new(limit)
         }
+    }
+
+    #[tokio::test]
+    async fn committed_waits_for_the_batch_that_holds_the_doc() {
+        let idx = build();
+        idx.upsert(doc(
+            at("at://did:plc:nel/sh.tangled.repo.issue/r1"),
+            nsid("sh.tangled.repo.issue"),
+            "barnacle pagination",
+            "scroll resets",
+        ))
+        .await;
+
+        idx.committed().await;
+
+        let page = idx
+            .search(SearchRequest::words("barnacle", 10))
+            .await
+            .unwrap();
+        assert_eq!(
+            page.hits.len(),
+            1,
+            "the doc wasn't searchable once committed answered"
+        );
+    }
+
+    #[tokio::test]
+    async fn committed_answers_at_once_with_nothing_to_commit() {
+        let idx = build();
+        tokio::time::timeout(Duration::from_millis(100), idx.committed())
+            .await
+            .expect("there was nothing queued, so there was nothing to wait for");
     }
 
     #[tokio::test]
