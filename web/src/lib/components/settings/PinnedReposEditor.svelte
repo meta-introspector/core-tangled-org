@@ -162,6 +162,7 @@
 
 <div class="flex w-full flex-col gap-xs" data-testid="pinnedReposEditor">
 	<Combobox
+		testid="pinPicker"
 		{options}
 		bind:value={picked}
 		onSelect={pin}
@@ -196,6 +197,7 @@
 						<div class="flex shrink-0 items-center gap-2xs">
 							<button
 								type="button"
+								data-testid="reorder"
 								bind:this={grips[key]}
 								class="flex size-7 cursor-grab touch-none items-center justify-center rounded-sm text-foreground-muted hover:bg-background-subtle hover:text-foreground-default focus-visible:outline-2 active:cursor-grabbing"
 								aria-label="Reorder {labelOf(
@@ -207,6 +209,7 @@
 								<GripVertical class="size-3.5" aria-hidden="true" />
 							</button>
 							<Button
+								data-testid="unpin"
 								variant="ghost"
 								size="small"
 								icon={X}
