@@ -23,11 +23,11 @@ import (
 	"github.com/gorilla/websocket"
 
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
 	pipelinecodec "tangled.org/core/spindle/pipeline"
+	"tangled.org/core/workflow"
 )
 
 var tqSeq atomic.Int64
@@ -44,18 +44,18 @@ func tqWorld(r *tortureRun, owners, perOwner, workers int) (*tortureWorld, []*to
 	return w, repos
 }
 
-func (w *tortureWorld) tqPipeline(repo *tortureRepo, workflows int, steps ...string) (models.PipelineId, tangled.Pipeline, *models.PipelineRecord, error) {
+func (w *tortureWorld) tqPipeline(repo *tortureRepo, workflows int, steps ...string) (models.PipelineId, workflow.PipelineSpec, *models.PipelineRecord, error) {
 	n := tqSeq.Add(1)
 	id := models.PipelineId(fmt.Sprintf("tq%09d", n))
 	repoDid := repo.did.String()
 	rkey := repo.name
 	actor := repo.owner.String()
-	tpl := tangled.Pipeline{
-		TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
+	tpl := workflow.PipelineSpec{
+		TriggerMetadata: &workflow.TriggerMetadata{
 			Kind:  "push",
 			Actor: &actor,
-			Push:  &tangled.Pipeline_PushTriggerData{NewSha: fmt.Sprintf("%040x", n), OldSha: zeroSha, Ref: "refs/heads/main"},
-			Repo: &tangled.Pipeline_TriggerRepo{
+			Push:  &workflow.PushTriggerData{NewSha: fmt.Sprintf("%040x", n), OldSha: zeroSha, Ref: "refs/heads/main"},
+			Repo: &workflow.TriggerRepo{
 				Did: repo.owner.String(), Knot: repo.knot.host(), Repo: &rkey, RepoDid: &repoDid, DefaultBranch: "main",
 			},
 		},
@@ -65,8 +65,8 @@ func (w *tortureWorld) tqPipeline(repo *tortureRepo, workflows int, steps ...str
 		if workflows > 1 {
 			name = fmt.Sprintf("w%d.yaml", i)
 		}
-		tpl.Workflows = append(tpl.Workflows, &tangled.Pipeline_Workflow{
-			Name: name, Engine: "torture", Raw: tortureWorkflow(steps...), Clone: &tangled.Pipeline_CloneOpts{Skip: true},
+		tpl.Workflows = append(tpl.Workflows, &workflow.WorkflowSpec{
+			Name: name, Engine: "torture", Raw: tortureWorkflow(steps...), Clone: &workflow.CloneSpec{Skip: true},
 		})
 	}
 	record, err := pipelinecodec.FromTangled(id, time.Now(), tpl)

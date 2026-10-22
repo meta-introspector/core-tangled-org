@@ -10,6 +10,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
 	"tangled.org/core/api/tangled"
+	"tangled.org/core/workflow"
 	xrpcerr "tangled.org/core/xrpc/errors"
 	"tangled.org/core/xrpc/serviceauth"
 )
@@ -38,7 +39,7 @@ func (x *Xrpc) TriggerPipeline(w http.ResponseWriter, r *http.Request) {
 	ref := ""
 	var sourceRepo syntax.DID
 	var pull PullContext
-	var inputs []*tangled.Pipeline_Pair
+	var inputs []*workflow.TriggerPair
 
 	switch {
 	case input.Trigger == nil:
@@ -142,16 +143,16 @@ func parseOptionalDID(field string, value *string) (syntax.DID, error) {
 	return did, nil
 }
 
-func ciTriggerPairsToPipelinePairs(inputs []*tangled.CiTrigger_Pair) []*tangled.Pipeline_Pair {
+func ciTriggerPairsToPipelinePairs(inputs []*tangled.CiTrigger_Pair) []*workflow.TriggerPair {
 	if len(inputs) == 0 {
 		return nil
 	}
-	pairs := make([]*tangled.Pipeline_Pair, 0, len(inputs))
+	pairs := make([]*workflow.TriggerPair, 0, len(inputs))
 	for _, input := range inputs {
 		if input == nil {
 			continue
 		}
-		pairs = append(pairs, &tangled.Pipeline_Pair{
+		pairs = append(pairs, &workflow.TriggerPair{
 			Key:   input.Key,
 			Value: input.Value,
 		})

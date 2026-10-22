@@ -15,11 +15,11 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/secrets"
+	"tangled.org/core/workflow"
 )
 
 func newOrgPipelineXrpc(t *testing.T) (*Xrpc, models.PipelineId, string) {
@@ -31,9 +31,9 @@ func newOrgPipelineXrpc(t *testing.T) (*Xrpc, models.PipelineId, string) {
 	}
 	id := models.PipelineId("pipeline_custom")
 	repo := repoDid.String()
-	createTestPipeline(t, d, id, tangled.Pipeline{
-		TriggerMetadata: &tangled.Pipeline_TriggerMetadata{Kind: "push", Repo: &tangled.Pipeline_TriggerRepo{Knot: "knot.test", RepoDid: &repo}, Push: &tangled.Pipeline_PushTriggerData{NewSha: "1111111111111111111111111111111111111111", Ref: "refs/heads/main"}},
-		Workflows:       []*tangled.Pipeline_Workflow{{Name: "ci.yml", Raw: "when:\n  - event: pull_request\n"}},
+	createTestPipeline(t, d, id, workflow.PipelineSpec{
+		TriggerMetadata: &workflow.TriggerMetadata{Kind: "push", Repo: &workflow.TriggerRepo{Knot: "knot.test", RepoDid: &repo}, Push: &workflow.PushTriggerData{NewSha: "1111111111111111111111111111111111111111", Ref: "refs/heads/main"}},
+		Workflows:       []*workflow.WorkflowSpec{{Name: "ci.yml", Raw: "when:\n  - event: pull_request\n"}},
 	})
 	return &Xrpc{Logger: slog.Default(), Db: d, Enforcer: e}, id, repo
 }
@@ -261,9 +261,9 @@ func TestOrgSubscribePipelineLogsValidatesPipelineAndWorkflows(t *testing.T) {
 
 	otherID := models.PipelineId("3mu2xwiorc2xn")
 	repo := "did:plc:orgpipelinerepo"
-	createTestPipeline(t, x.Db, otherID, tangled.Pipeline{
-		TriggerMetadata: &tangled.Pipeline_TriggerMetadata{Kind: "push", Repo: &tangled.Pipeline_TriggerRepo{RepoDid: &repo}, Push: &tangled.Pipeline_PushTriggerData{NewSha: strings.Repeat("2", 40)}},
-		Workflows:       []*tangled.Pipeline_Workflow{{Name: "other.yml"}},
+	createTestPipeline(t, x.Db, otherID, workflow.PipelineSpec{
+		TriggerMetadata: &workflow.TriggerMetadata{Kind: "push", Repo: &workflow.TriggerRepo{RepoDid: &repo}, Push: &workflow.PushTriggerData{NewSha: strings.Repeat("2", 40)}},
+		Workflows:       []*workflow.WorkflowSpec{{Name: "other.yml"}},
 	})
 	w = httptest.NewRecorder()
 	r = httptest.NewRequest(http.MethodGet, "/?pipeline="+id.String()+"&workflows=other.yml", nil)

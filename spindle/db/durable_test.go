@@ -10,24 +10,24 @@ import (
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/models"
 	pipelinecodec "tangled.org/core/spindle/pipeline"
+	"tangled.org/core/workflow"
 )
 
 const pushRepo = "did:plc:pushrepo"
 
-func pushRecord(t *testing.T, id, repoDid, ref, oldSha, newSha string) (*models.PipelineRecord, tangled.Pipeline) {
+func pushRecord(t *testing.T, id, repoDid, ref, oldSha, newSha string) (*models.PipelineRecord, workflow.PipelineSpec) {
 	t.Helper()
 	did := repoDid
-	raw := tangled.Pipeline{
-		TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
+	raw := workflow.PipelineSpec{
+		TriggerMetadata: &workflow.TriggerMetadata{
 			Kind: "push",
-			Repo: &tangled.Pipeline_TriggerRepo{Knot: "knot.test", RepoDid: &did, Did: repoDid},
-			Push: &tangled.Pipeline_PushTriggerData{Ref: ref, OldSha: oldSha, NewSha: newSha},
+			Repo: &workflow.TriggerRepo{Knot: "knot.test", RepoDid: &did, Did: repoDid},
+			Push: &workflow.PushTriggerData{Ref: ref, OldSha: oldSha, NewSha: newSha},
 		},
-		Workflows: []*tangled.Pipeline_Workflow{{Name: "ci.yml"}},
+		Workflows: []*workflow.WorkflowSpec{{Name: "ci.yml"}},
 	}
 	record, err := pipelinecodec.FromTangled(models.PipelineId(id), time.Now(), raw)
 	if err != nil {

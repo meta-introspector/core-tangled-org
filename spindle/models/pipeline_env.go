@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"github.com/go-git/go-git/v5/plumbing"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/workflow"
 )
 
@@ -25,7 +24,7 @@ type RunIdentity struct {
 
 // RunIdentityFor projects the run record into ID token claims. repository is the
 // run's own repository, never the source a fork or a manual trigger names.
-func RunIdentityFor(tr *tangled.Pipeline_TriggerMetadata, repository string) RunIdentity {
+func RunIdentityFor(tr *workflow.TriggerMetadata, repository string) RunIdentity {
 	identity := RunIdentity{Repository: repository}
 	if tr == nil {
 		return identity
@@ -67,11 +66,11 @@ func RunIdentityFor(tr *tangled.Pipeline_TriggerMetadata, repository string) Run
 }
 
 // PipelineEnvVars builds the standard CI environment variables for a pipeline
-func PipelineEnvVars(tr *tangled.Pipeline_TriggerMetadata, pipelineId PipelineId) map[string]string {
+func PipelineEnvVars(tr *workflow.TriggerMetadata, pipelineId PipelineId) map[string]string {
 	return PipelineEnvVarsForSource(tr, pipelineId, nil)
 }
 
-func PipelineEnvVarsForSource(tr *tangled.Pipeline_TriggerMetadata, pipelineId PipelineId, sourceRepo *tangled.Pipeline_TriggerRepo) map[string]string {
+func PipelineEnvVarsForSource(tr *workflow.TriggerMetadata, pipelineId PipelineId, sourceRepo *workflow.TriggerRepo) map[string]string {
 	if tr == nil {
 		return nil
 	}

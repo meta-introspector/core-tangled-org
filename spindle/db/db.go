@@ -16,6 +16,7 @@ import (
 	"tangled.org/core/spindle/models"
 	pipelinecodec "tangled.org/core/spindle/pipeline"
 	"tangled.org/core/sqlite"
+	"tangled.org/core/workflow"
 )
 
 type DB struct {
@@ -1393,7 +1394,7 @@ func migratePipelines(tx *sql.Tx, logger *slog.Logger) error {
 			return err
 		}
 
-		var raw tangled.Pipeline
+		var raw workflow.PipelineSpec
 		if err := json.Unmarshal([]byte(eventJson), &raw); err != nil {
 			skipped++
 			continue

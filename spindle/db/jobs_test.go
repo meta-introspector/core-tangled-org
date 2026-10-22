@@ -8,14 +8,14 @@ import (
 	"testing"
 	"time"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/workflow"
 )
 
 func enqueueBare(ctx context.Context, d *DB, repoDid, pipeline string) error {
 	record := &models.PipelineRecord{ID: models.PipelineId(pipeline), RepoDID: repoDid}
-	return d.EnqueuePipeline(ctx, repoDid, record, nil, tangled.Pipeline{}, "", "", nil)
+	return d.EnqueuePipeline(ctx, repoDid, record, nil, workflow.PipelineSpec{}, "", "", nil)
 }
 
 func TestJobTraceContextSurvivesEnqueue(t *testing.T) {
@@ -34,8 +34,8 @@ func TestJobTraceContextSurvivesEnqueue(t *testing.T) {
 		ctx,
 		record.RepoDID,
 		record,
-		&tangled.Pipeline_TriggerRepo{},
-		tangled.Pipeline{},
+		&workflow.TriggerRepo{},
+		workflow.PipelineSpec{},
 		traceparent,
 		tracestate,
 		nil,
@@ -68,7 +68,7 @@ func TestEnqueuePipelineCommitsJobAndStatusesTogether(t *testing.T) {
 
 	n := notifier.New()
 	pipelineID := models.PipelineId("pipeline")
-	tpl := tangled.Pipeline{Workflows: []*tangled.Pipeline_Workflow{{Name: "build"}}}
+	tpl := workflow.PipelineSpec{Workflows: []*workflow.WorkflowSpec{{Name: "build"}}}
 	record := &models.PipelineRecord{ID: pipelineID, RepoDID: "did:web:repo.example.com"}
 	if err := database.EnqueuePipeline(
 		ctx,

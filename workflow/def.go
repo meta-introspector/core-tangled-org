@@ -11,8 +11,6 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	"tangled.org/core/api/tangled"
-
 	"github.com/bmatcuk/doublestar/v4"
 
 	"github.com/go-git/go-git/v5/plumbing"
@@ -472,7 +470,7 @@ func (w Workflow) validateSchedules() error {
 
 // if any of the constraints on a workflow is true, return true
 
-func (w *Workflow) Match(trigger tangled.Pipeline_TriggerMetadata, changedFiles []string) (bool, error) {
+func (w *Workflow) Match(trigger TriggerMetadata, changedFiles []string) (bool, error) {
 	// manual dispatch skips matching constraints since selection is done by the caller
 	if trigger.Manual != nil {
 		return true, nil
@@ -497,7 +495,7 @@ func (w *Workflow) Match(trigger tangled.Pipeline_TriggerMetadata, changedFiles 
 	return false, nil
 }
 
-func (c *Constraint) Match(trigger tangled.Pipeline_TriggerMetadata, changedFiles []string) (bool, error) {
+func (c *Constraint) Match(trigger TriggerMetadata, changedFiles []string) (bool, error) {
 	// manual triggers always pass this constraint
 	if trigger.Manual != nil {
 		return true, nil
@@ -642,8 +640,8 @@ func (s *StringList) UnmarshalYAML(unmarshal func(any) error) error {
 	return errors.New("failed to unmarshal StringOrSlice")
 }
 
-func (c CloneOpts) AsRecord() tangled.Pipeline_CloneOpts {
-	return tangled.Pipeline_CloneOpts{
+func (c CloneOpts) AsRecord() CloneSpec {
+	return CloneSpec{
 		Depth:      int64(c.Depth),
 		Skip:       c.Skip,
 		Submodules: c.IncludeSubmodules == nil || *c.IncludeSubmodules,

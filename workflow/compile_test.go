@@ -6,12 +6,11 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"tangled.org/core/api/tangled"
 )
 
-var trigger = tangled.Pipeline_TriggerMetadata{
+var trigger = TriggerMetadata{
 	Kind: string(TriggerKindPush),
-	Push: &tangled.Pipeline_PushTriggerData{
+	Push: &PushTriggerData{
 		Ref:    "refs/heads/main",
 		OldSha: strings.Repeat("0", 40),
 		NewSha: strings.Repeat("f", 40),
@@ -264,15 +263,15 @@ func TestCompileWorkflow_MultipleBranchAndTag(t *testing.T) {
 
 	tests := []struct {
 		name          string
-		trigger       tangled.Pipeline_TriggerMetadata
+		trigger       TriggerMetadata
 		shouldMatch   bool
 		expectedCount int
 	}{
 		{
 			name: "matches main branch",
-			trigger: tangled.Pipeline_TriggerMetadata{
+			trigger: TriggerMetadata{
 				Kind: string(TriggerKindPush),
-				Push: &tangled.Pipeline_PushTriggerData{
+				Push: &PushTriggerData{
 					Ref:    "refs/heads/main",
 					OldSha: strings.Repeat("0", 40),
 					NewSha: strings.Repeat("f", 40),
@@ -283,9 +282,9 @@ func TestCompileWorkflow_MultipleBranchAndTag(t *testing.T) {
 		},
 		{
 			name: "matches develop branch",
-			trigger: tangled.Pipeline_TriggerMetadata{
+			trigger: TriggerMetadata{
 				Kind: string(TriggerKindPush),
-				Push: &tangled.Pipeline_PushTriggerData{
+				Push: &PushTriggerData{
 					Ref:    "refs/heads/develop",
 					OldSha: strings.Repeat("0", 40),
 					NewSha: strings.Repeat("f", 40),
@@ -296,9 +295,9 @@ func TestCompileWorkflow_MultipleBranchAndTag(t *testing.T) {
 		},
 		{
 			name: "matches v* tag pattern",
-			trigger: tangled.Pipeline_TriggerMetadata{
+			trigger: TriggerMetadata{
 				Kind: string(TriggerKindPush),
-				Push: &tangled.Pipeline_PushTriggerData{
+				Push: &PushTriggerData{
 					Ref:    "refs/tags/v1.0.0",
 					OldSha: strings.Repeat("0", 40),
 					NewSha: strings.Repeat("f", 40),
@@ -309,9 +308,9 @@ func TestCompileWorkflow_MultipleBranchAndTag(t *testing.T) {
 		},
 		{
 			name: "matches v* tag pattern with different version",
-			trigger: tangled.Pipeline_TriggerMetadata{
+			trigger: TriggerMetadata{
 				Kind: string(TriggerKindPush),
-				Push: &tangled.Pipeline_PushTriggerData{
+				Push: &PushTriggerData{
 					Ref:    "refs/tags/v2.5.3",
 					OldSha: strings.Repeat("0", 40),
 					NewSha: strings.Repeat("f", 40),
@@ -322,9 +321,9 @@ func TestCompileWorkflow_MultipleBranchAndTag(t *testing.T) {
 		},
 		{
 			name: "does not match master branch",
-			trigger: tangled.Pipeline_TriggerMetadata{
+			trigger: TriggerMetadata{
 				Kind: string(TriggerKindPush),
-				Push: &tangled.Pipeline_PushTriggerData{
+				Push: &PushTriggerData{
 					Ref:    "refs/heads/master",
 					OldSha: strings.Repeat("0", 40),
 					NewSha: strings.Repeat("f", 40),
@@ -335,9 +334,9 @@ func TestCompileWorkflow_MultipleBranchAndTag(t *testing.T) {
 		},
 		{
 			name: "does not match non-v tag",
-			trigger: tangled.Pipeline_TriggerMetadata{
+			trigger: TriggerMetadata{
 				Kind: string(TriggerKindPush),
-				Push: &tangled.Pipeline_PushTriggerData{
+				Push: &PushTriggerData{
 					Ref:    "refs/tags/release-1.0",
 					OldSha: strings.Repeat("0", 40),
 					NewSha: strings.Repeat("f", 40),
@@ -348,9 +347,9 @@ func TestCompileWorkflow_MultipleBranchAndTag(t *testing.T) {
 		},
 		{
 			name: "does not match feature branch",
-			trigger: tangled.Pipeline_TriggerMetadata{
+			trigger: TriggerMetadata{
 				Kind: string(TriggerKindPush),
-				Push: &tangled.Pipeline_PushTriggerData{
+				Push: &PushTriggerData{
 					Ref:    "refs/heads/feature/new-feature",
 					OldSha: strings.Repeat("0", 40),
 					NewSha: strings.Repeat("f", 40),

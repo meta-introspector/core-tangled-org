@@ -11,7 +11,6 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
@@ -470,7 +469,7 @@ func (s *Spindle) mayTriggerPull(repoDid, author, actor syntax.DID) (bool, error
 // the head is always checked out from the target repo, and a fork's branch name
 // would pass for the target's own branch in refs and cache scopes, so only a
 // branch of the target repo becomes the source branch
-func pullTrigger(repo *tangled.Pipeline_TriggerRepo, ev db.PullEvent, targetBranch string) tangled.Pipeline_TriggerMetadata {
+func pullTrigger(repo *workflow.TriggerRepo, ev db.PullEvent, targetBranch string) workflow.TriggerMetadata {
 	action := pullActions[ev.Event]
 	sourceBranch := ""
 	if ev.Head.SourceRepo == ev.RepoDid.String() {
@@ -478,9 +477,9 @@ func pullTrigger(repo *tangled.Pipeline_TriggerRepo, ev db.PullEvent, targetBran
 	}
 	pull := fmt.Sprintf("at://%s/%s/%s", ev.RepoDid, org_tangled.TrackTicketNSID, ev.Ticket)
 	actor := ev.Sender.String()
-	return tangled.Pipeline_TriggerMetadata{
+	return workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPullRequest),
-		PullRequest: &tangled.Pipeline_PullRequestTriggerData{
+		PullRequest: &workflow.PullRequestTriggerData{
 			Action:       &action,
 			Pull:         &pull,
 			SourceBranch: sourceBranch,

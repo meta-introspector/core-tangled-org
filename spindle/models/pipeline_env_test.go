@@ -3,19 +3,18 @@ package models
 import (
 	"testing"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/workflow"
 )
 
 func TestPipelineEnvVars_PushBranch(t *testing.T) {
-	tr := &tangled.Pipeline_TriggerMetadata{
+	tr := &workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPush),
-		Push: &tangled.Pipeline_PushTriggerData{
+		Push: &workflow.PushTriggerData{
 			NewSha: "abc123def456",
 			OldSha: "000000000000",
 			Ref:    "refs/heads/main",
 		},
-		Repo: &tangled.Pipeline_TriggerRepo{
+		Repo: &workflow.TriggerRepo{
 			Knot:          "example.com",
 			Did:           "did:plc:user123",
 			Repo:          sp("my-repo"),
@@ -69,14 +68,14 @@ func TestPipelineEnvVars_PushBranch(t *testing.T) {
 }
 
 func TestPipelineEnvVars_PushTag(t *testing.T) {
-	tr := &tangled.Pipeline_TriggerMetadata{
+	tr := &workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPush),
-		Push: &tangled.Pipeline_PushTriggerData{
+		Push: &workflow.PushTriggerData{
 			NewSha: "abc123def456",
 			OldSha: "000000000000",
 			Ref:    "refs/tags/v1.2.3",
 		},
-		Repo: &tangled.Pipeline_TriggerRepo{
+		Repo: &workflow.TriggerRepo{
 			Knot:    "example.com",
 			Did:     "did:plc:user123",
 			Repo:    sp("my-repo"),
@@ -98,14 +97,14 @@ func TestPipelineEnvVars_PushTag(t *testing.T) {
 }
 
 func TestPipelineEnvVars_PullRequest(t *testing.T) {
-	tr := &tangled.Pipeline_TriggerMetadata{
+	tr := &workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPullRequest),
-		PullRequest: &tangled.Pipeline_PullRequestTriggerData{
+		PullRequest: &workflow.PullRequestTriggerData{
 			SourceBranch: "feature-branch",
 			TargetBranch: "main",
 			SourceSha:    "pr-sha-789",
 		},
-		Repo: &tangled.Pipeline_TriggerRepo{
+		Repo: &workflow.TriggerRepo{
 			Knot:    "example.com",
 			Did:     "did:plc:user123",
 			Repo:    sp("my-repo"),
@@ -154,14 +153,14 @@ func TestPipelineEnvVars_PullRequest(t *testing.T) {
 
 func TestPipelineEnvVars_SourceRepo(t *testing.T) {
 	sourceRepoDid := "did:plc:fork"
-	tr := &tangled.Pipeline_TriggerMetadata{
+	tr := &workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPullRequest),
-		PullRequest: &tangled.Pipeline_PullRequestTriggerData{
+		PullRequest: &workflow.PullRequestTriggerData{
 			SourceBranch: "feature-branch",
 			TargetBranch: "main",
 			SourceSha:    "pr-sha-789",
 		},
-		Repo: &tangled.Pipeline_TriggerRepo{
+		Repo: &workflow.TriggerRepo{
 			Knot:    "target.example.com",
 			Did:     "did:plc:user123",
 			Repo:    sp("target-repo"),
@@ -169,7 +168,7 @@ func TestPipelineEnvVars_SourceRepo(t *testing.T) {
 		},
 		SourceRepo: &sourceRepoDid,
 	}
-	sourceRepo := &tangled.Pipeline_TriggerRepo{
+	sourceRepo := &workflow.TriggerRepo{
 		Knot:          "fork.example.com",
 		Did:           "did:plc:user456",
 		Repo:          sp("fork-repo"),
@@ -192,16 +191,16 @@ func TestPipelineEnvVars_SourceRepo(t *testing.T) {
 }
 
 func TestPipelineEnvVars_ManualWithInputs(t *testing.T) {
-	tr := &tangled.Pipeline_TriggerMetadata{
+	tr := &workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindManual),
-		Manual: &tangled.Pipeline_ManualTriggerData{
+		Manual: &workflow.ManualTriggerData{
 			Sha: "manualsha789",
-			Inputs: []*tangled.Pipeline_Pair{
+			Inputs: []*workflow.TriggerPair{
 				{Key: "version", Value: "1.0.0"},
 				{Key: "environment", Value: "production"},
 			},
 		},
-		Repo: &tangled.Pipeline_TriggerRepo{
+		Repo: &workflow.TriggerRepo{
 			Knot:    "example.com",
 			Did:     "did:plc:user123",
 			Repo:    sp("my-repo"),
@@ -233,13 +232,13 @@ func TestPipelineEnvVars_ManualWithInputs(t *testing.T) {
 }
 
 func TestPipelineEnvVars_DevMode(t *testing.T) {
-	tr := &tangled.Pipeline_TriggerMetadata{
+	tr := &workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPush),
-		Push: &tangled.Pipeline_PushTriggerData{
+		Push: &workflow.PushTriggerData{
 			NewSha: "abc123",
 			Ref:    "refs/heads/main",
 		},
-		Repo: &tangled.Pipeline_TriggerRepo{
+		Repo: &workflow.TriggerRepo{
 			Knot:    "localhost:3000",
 			Did:     "did:plc:user123",
 			Repo:    sp("my-repo"),
@@ -265,10 +264,10 @@ func TestPipelineEnvVars_NilTrigger(t *testing.T) {
 }
 
 func TestPipelineEnvVars_NilPushData(t *testing.T) {
-	tr := &tangled.Pipeline_TriggerMetadata{
+	tr := &workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPush),
 		Push: nil,
-		Repo: &tangled.Pipeline_TriggerRepo{
+		Repo: &workflow.TriggerRepo{
 			Knot:    "example.com",
 			Did:     "did:plc:user123",
 			Repo:    sp("my-repo"),
@@ -291,14 +290,14 @@ func TestPipelineEnvVars_NilPushData(t *testing.T) {
 
 func TestPipelineEnvVars_Schedule(t *testing.T) {
 	id := PipelineId("pipeline")
-	tr := &tangled.Pipeline_TriggerMetadata{
+	tr := &workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindSchedule),
-		Schedule: &tangled.Pipeline_ScheduleTriggerData{
+		Schedule: &workflow.ScheduleTriggerData{
 			Sha:         "scheduledsha123",
 			Ref:         "refs/heads/main",
 			ScheduledAt: "2026-08-10T09:00:00Z",
 		},
-		Repo: &tangled.Pipeline_TriggerRepo{
+		Repo: &workflow.TriggerRepo{
 			Knot:    "example.com",
 			Did:     "did:plc:user123",
 			RepoDid: sp("did:plc:boltless"),
@@ -325,10 +324,10 @@ func TestPipelineEnvVars_Schedule(t *testing.T) {
 func TestRunIdentityRepositoryIsTheRunRepo(t *testing.T) {
 	// a manual trigger may name any source repo; the claim still describes the
 	// repository the run was recorded under
-	tr := &tangled.Pipeline_TriggerMetadata{
+	tr := &workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindManual),
-		Repo: &tangled.Pipeline_TriggerRepo{RepoDid: sp("did:plc:source")},
-		Manual: &tangled.Pipeline_ManualTriggerData{
+		Repo: &workflow.TriggerRepo{RepoDid: sp("did:plc:source")},
+		Manual: &workflow.ManualTriggerData{
 			Sha: "1111111111111111111111111111111111111111",
 		},
 	}
@@ -349,46 +348,46 @@ func TestRunIdentitySignsOnlyServerResolvedRefs(t *testing.T) {
 	sha := "2222222222222222222222222222222222222222"
 	cases := []struct {
 		name string
-		tr   *tangled.Pipeline_TriggerMetadata
+		tr   *workflow.TriggerMetadata
 		want string
 	}{
 		{
 			name: "push keeps the ref the knot reported",
-			tr: &tangled.Pipeline_TriggerMetadata{
+			tr: &workflow.TriggerMetadata{
 				Kind: string(workflow.TriggerKindPush),
-				Push: &tangled.Pipeline_PushTriggerData{Ref: "refs/heads/main", NewSha: sha},
+				Push: &workflow.PushTriggerData{Ref: "refs/heads/main", NewSha: sha},
 			},
 			want: "refs/heads/main",
 		},
 		{
 			name: "schedule keeps the default branch spindle resolved",
-			tr: &tangled.Pipeline_TriggerMetadata{
+			tr: &workflow.TriggerMetadata{
 				Kind:     string(workflow.TriggerKindSchedule),
-				Schedule: &tangled.Pipeline_ScheduleTriggerData{Ref: "refs/heads/main", Sha: sha},
+				Schedule: &workflow.ScheduleTriggerData{Ref: "refs/heads/main", Sha: sha},
 			},
 			want: "refs/heads/main",
 		},
 		{
 			name: "manual ref the trigger verified reaches a claim",
-			tr: &tangled.Pipeline_TriggerMetadata{
+			tr: &workflow.TriggerMetadata{
 				Kind:   string(workflow.TriggerKindManual),
-				Manual: &tangled.Pipeline_ManualTriggerData{Ref: sp("refs/heads/main"), Sha: sha},
+				Manual: &workflow.ManualTriggerData{Ref: sp("refs/heads/main"), Sha: sha},
 			},
 			want: "refs/heads/main",
 		},
 		{
 			name: "manual run without a ref stays claimless",
-			tr: &tangled.Pipeline_TriggerMetadata{
+			tr: &workflow.TriggerMetadata{
 				Kind:   string(workflow.TriggerKindManual),
-				Manual: &tangled.Pipeline_ManualTriggerData{Sha: sha},
+				Manual: &workflow.ManualTriggerData{Sha: sha},
 			},
 			want: "",
 		},
 		{
 			name: "pull request branch never reaches a claim",
-			tr: &tangled.Pipeline_TriggerMetadata{
+			tr: &workflow.TriggerMetadata{
 				Kind:        string(workflow.TriggerKindPullRequest),
-				PullRequest: &tangled.Pipeline_PullRequestTriggerData{SourceBranch: "main", TargetBranch: "main", SourceSha: sha},
+				PullRequest: &workflow.PullRequestTriggerData{SourceBranch: "main", TargetBranch: "main", SourceSha: sha},
 			},
 			want: "",
 		},

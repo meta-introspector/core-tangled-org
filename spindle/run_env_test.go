@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/config"
@@ -23,6 +22,7 @@ import (
 	"tangled.org/core/spindle/oidc"
 	"tangled.org/core/spindle/pemkey/pemkeytest"
 	"tangled.org/core/spindle/secrets"
+	"tangled.org/core/workflow"
 )
 
 const (
@@ -49,19 +49,19 @@ func oidcTestPushJob(workflowYaml string) *db.JobRow {
 		Id:         42,
 		PipelineId: models.PipelineId("3mrkp6iz6os2o"),
 		RepoDid:    oidcTestRepoDid,
-		Tpl: tangled.Pipeline{
-			TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
+		Tpl: workflow.PipelineSpec{
+			TriggerMetadata: &workflow.TriggerMetadata{
 				Kind:  "push",
 				Actor: &actor,
-				Push:  &tangled.Pipeline_PushTriggerData{Ref: "refs/heads/main", NewSha: oidcTestSha, OldSha: strings.Repeat("0", 40)},
-				Repo: &tangled.Pipeline_TriggerRepo{
+				Push:  &workflow.PushTriggerData{Ref: "refs/heads/main", NewSha: oidcTestSha, OldSha: strings.Repeat("0", 40)},
+				Repo: &workflow.TriggerRepo{
 					Knot:          "knot.test",
 					Did:           "did:plc:owner",
 					RepoDid:       &repoDid,
 					DefaultBranch: "main",
 				},
 			},
-			Workflows: []*tangled.Pipeline_Workflow{{Name: "test", Engine: "nixery", Raw: workflowYaml}},
+			Workflows: []*workflow.WorkflowSpec{{Name: "test", Engine: "nixery", Raw: workflowYaml}},
 		},
 	}
 }
@@ -137,7 +137,7 @@ func TestRunIDTokenNeedsATrustedSource(t *testing.T) {
 	// else's repository: the checkout, and every source-side env var, is the
 	// other repo
 	fork := oidcTestPushJob("")
-	fork.SourceRepo = &tangled.Pipeline_TriggerRepo{RepoDid: &sourceDid, Did: sourceDid, Knot: "knot.test"}
+	fork.SourceRepo = &workflow.TriggerRepo{RepoDid: &sourceDid, Did: sourceDid, Knot: "knot.test"}
 
 	if token, err := mintFrom(t, s, fork, false); err != nil || token != "" {
 		t.Fatalf("token = %q err = %v, want no token for an untrusted run", token, err)
@@ -177,12 +177,12 @@ func TestRunIDTokenSignsTheManualRef(t *testing.T) {
 		Id:         9,
 		PipelineId: models.PipelineId("3mrkp6iz6os2o"),
 		RepoDid:    oidcTestRepoDid,
-		Tpl: tangled.Pipeline{
-			TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
+		Tpl: workflow.PipelineSpec{
+			TriggerMetadata: &workflow.TriggerMetadata{
 				Kind:   "manual",
 				Actor:  &actor,
-				Repo:   &tangled.Pipeline_TriggerRepo{RepoDid: &repoDid, Did: "did:plc:owner", Knot: "knot.test"},
-				Manual: &tangled.Pipeline_ManualTriggerData{Sha: oidcTestSha, Ref: &ref},
+				Repo:   &workflow.TriggerRepo{RepoDid: &repoDid, Did: "did:plc:owner", Knot: "knot.test"},
+				Manual: &workflow.ManualTriggerData{Sha: oidcTestSha, Ref: &ref},
 			},
 		},
 	}
@@ -257,7 +257,7 @@ type recordingEngine struct {
 	seen map[string]string
 }
 
-func (e *recordingEngine) InitWorkflow(twf tangled.Pipeline_Workflow, _ tangled.Pipeline) (*models.Workflow, error) {
+func (e *recordingEngine) InitWorkflow(twf workflow.WorkflowSpec, _ workflow.PipelineSpec) (*models.Workflow, error) {
 	return &models.Workflow{Name: twf.Name, Steps: []models.Step{recordingStep{}}}, nil
 }
 
@@ -303,7 +303,7 @@ func TestRunJobCarriesTheDeclaredAudienceToTheEngine(t *testing.T) {
 	sourceDid := "did:plc:elsewhere"
 	audience := oidcTestAudience
 	job := oidcTestPushJob("")
-	job.SourceRepo = &tangled.Pipeline_TriggerRepo{RepoDid: &sourceDid, Did: sourceDid, Knot: "knot.test"}
+	job.SourceRepo = &workflow.TriggerRepo{RepoDid: &sourceDid, Did: sourceDid, Knot: "knot.test"}
 	job.Tpl.Workflows[0].Engine = "record"
 	job.Tpl.Workflows[0].Audience = &audience
 

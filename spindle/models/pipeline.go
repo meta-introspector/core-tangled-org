@@ -5,7 +5,7 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
-	"tangled.org/core/api/tangled"
+	"tangled.org/core/workflow"
 )
 
 type Pipeline struct {
@@ -14,12 +14,12 @@ type Pipeline struct {
 	// whether the code being ran was checked out from RepoDid itself
 	TrustedSource bool
 	// used to resolve cache hash files against the checkout the workflow builds
-	TriggerMetadata *tangled.Pipeline_TriggerMetadata
+	TriggerMetadata *workflow.TriggerMetadata
 	// mint after slot acquisition, unrecordable runs return ("", nil), errors abort the workflow
 	MintIDToken func(workflowTimeBudget time.Duration, audience string) (string, error)
 }
 
-func TrustedPipelineSource(metadata *tangled.Pipeline_TriggerMetadata, target string) bool {
+func TrustedPipelineSource(metadata *workflow.TriggerMetadata, target string) bool {
 	targetDid, err := syntax.ParseDID(target)
 	if err != nil || metadata == nil || metadata.Repo == nil || metadata.Repo.RepoDid == nil {
 		return false

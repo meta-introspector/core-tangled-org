@@ -9,10 +9,10 @@ import (
 	"testing"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/workflow"
 )
 
 func TestRunPipelineAnswersNoIdForAPipelineItFailedToEnqueue(t *testing.T) {
@@ -35,10 +35,10 @@ func TestRunPipelineAnswersNoIdForAPipelineItFailedToEnqueue(t *testing.T) {
 	s := &Spindle{db: d, cfg: cfg, l: slog.New(slog.NewTextHandler(io.Discard, nil)), rootCtx: context.Background()}
 
 	repoStr := repoDid.String()
-	trigger := tangled.Pipeline_TriggerMetadata{
+	trigger := workflow.TriggerMetadata{
 		Kind: "push",
-		Push: &tangled.Pipeline_PushTriggerData{NewSha: sha, OldSha: strings.Repeat("0", 40), Ref: "refs/heads/main"},
-		Repo: &tangled.Pipeline_TriggerRepo{Did: "did:plc:owner", Knot: "knot.example.com", RepoDid: &repoStr, DefaultBranch: "main"},
+		Push: &workflow.PushTriggerData{NewSha: sha, OldSha: strings.Repeat("0", 40), Ref: "refs/heads/main"},
+		Repo: &workflow.TriggerRepo{Did: "did:plc:owner", Knot: "knot.example.com", RepoDid: &repoStr, DefaultBranch: "main"},
 	}
 	run := func() (models.PipelineId, error) {
 		return s.runPipeline(context.Background(), "same-id", repoDid, trigger, nil, src, filepath.Join(t.TempDir(), "checkout"), sha, nil, nil)

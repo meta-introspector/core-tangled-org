@@ -458,10 +458,10 @@ func (s *Spindle) admitPush(l *slog.Logger, k knotclient.Knot, repo *db.Repo, pu
 	return "", false, nil
 }
 
-func pushTrigger(repo *tangled.Pipeline_TriggerRepo, push *org_tangled.EventPush, oldSha, newSha knotfeed.ObjectID) tangled.Pipeline_TriggerMetadata {
-	return tangled.Pipeline_TriggerMetadata{
+func pushTrigger(repo *workflow.TriggerRepo, push *org_tangled.EventPush, oldSha, newSha knotfeed.ObjectID) workflow.TriggerMetadata {
+	return workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPush),
-		Push: &tangled.Pipeline_PushTriggerData{
+		Push: &workflow.PushTriggerData{
 			Ref:    push.Ref,
 			OldSha: oldSha.String(),
 			NewSha: newSha.String(),

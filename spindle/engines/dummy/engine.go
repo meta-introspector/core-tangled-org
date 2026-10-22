@@ -7,11 +7,11 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
+	"tangled.org/core/workflow"
 )
 
 // DummyEngine is a no-op engine that logs all lifecycle events via slog and writes
@@ -36,7 +36,7 @@ func (s Step) Name() string          { return s.name }
 func (s Step) Command() string       { return s.command }
 func (s Step) Kind() models.StepKind { return s.kind }
 
-func (e *DummyEngine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipeline) (*models.Workflow, error) {
+func (e *DummyEngine) InitWorkflow(twf workflow.WorkflowSpec, tpl workflow.PipelineSpec) (*models.Workflow, error) {
 	dwf := &struct {
 		Steps []struct {
 			Name    string `yaml:"name"`

@@ -11,6 +11,7 @@ import (
 
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/workflow"
 )
 
 func TestPipelineIdentityFinalSchemaHasNoLegacyState(t *testing.T) {
@@ -96,13 +97,13 @@ func TestPipelineMigrationSkipsMalformedLegacyRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := "did:plc:validrepo"
-	validPipeline := tangled.Pipeline{
-		TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
+	validPipeline := workflow.PipelineSpec{
+		TriggerMetadata: &workflow.TriggerMetadata{
 			Kind: "push",
-			Repo: &tangled.Pipeline_TriggerRepo{Knot: "knot.test", RepoDid: &repo},
-			Push: &tangled.Pipeline_PushTriggerData{NewSha: "1111111111111111111111111111111111111111", Ref: "refs/heads/main"},
+			Repo: &workflow.TriggerRepo{Knot: "knot.test", RepoDid: &repo},
+			Push: &workflow.PushTriggerData{NewSha: "1111111111111111111111111111111111111111", Ref: "refs/heads/main"},
 		},
-		Workflows: []*tangled.Pipeline_Workflow{{Name: "ci.yml", Raw: "when:\n  - event: push\n"}},
+		Workflows: []*workflow.WorkflowSpec{{Name: "ci.yml", Raw: "when:\n  - event: push\n"}},
 	}
 	validJSON, err := json.Marshal(validPipeline)
 	if err != nil {
@@ -125,7 +126,7 @@ func TestPipelineMigrationSkipsMalformedLegacyRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	invalidDefinitionPipeline := validPipeline
-	invalidDefinitionPipeline.Workflows = []*tangled.Pipeline_Workflow{
+	invalidDefinitionPipeline.Workflows = []*workflow.WorkflowSpec{
 		{Name: "valid.yml", Raw: "when:\n  - event: push\n"},
 		{Name: "broken.yml", Raw: "when: ["},
 	}

@@ -30,6 +30,7 @@ import (
 	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
 	"tangled.org/core/spindle/webhook"
+	"tangled.org/core/workflow"
 	xrpcerr "tangled.org/core/xrpc/errors"
 	"tangled.org/core/xrpc/serviceauth"
 )
@@ -87,7 +88,7 @@ func requireSha(sha string) error {
 // this is to break an import cycle. spindle imports this package for Xrpc,
 // so this package can't import *spindle.Spindle back.
 type PipelineTrigger interface {
-	TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull PullContext, inputs []*tangled.Pipeline_Pair) (syntax.ATURI, error)
+	TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull PullContext, inputs []*workflow.TriggerPair) (syntax.ATURI, error)
 	DescribeWorkflowDefinition(ctx context.Context, repoDid syntax.DID, sha string, sourceRepo syntax.DID) (*tangled.CiDescribeWorkflowDefinition_Output, error)
 	ListWorkflowDefinitions(ctx context.Context, repoDid syntax.DID, ref string) ([]*models.WorkflowDefinition, error)
 }

@@ -5,19 +5,19 @@ import (
 	"testing"
 	"time"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/workflow"
 )
 
 func TestFromTangledPreservesDeclaredDefinitionMetadata(t *testing.T) {
 	target := "did:plc:target"
 	source := "did:plc:source"
-	raw := tangled.Pipeline{
-		TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
-			Kind: "push", Repo: &tangled.Pipeline_TriggerRepo{RepoDid: &target}, SourceRepo: &source,
-			Push: &tangled.Pipeline_PushTriggerData{NewSha: "1111111111111111111111111111111111111111", Ref: "refs/heads/main"},
+	raw := workflow.PipelineSpec{
+		TriggerMetadata: &workflow.TriggerMetadata{
+			Kind: "push", Repo: &workflow.TriggerRepo{RepoDid: &target}, SourceRepo: &source,
+			Push: &workflow.PushTriggerData{NewSha: "1111111111111111111111111111111111111111", Ref: "refs/heads/main"},
 		},
-		Workflows: []*tangled.Pipeline_Workflow{{
+		Workflows: []*workflow.WorkflowSpec{{
 			Name: "ci.yml",
 			Raw: `when:
   - event: [pull_request, push, custom.example.trigger]
@@ -44,12 +44,12 @@ func TestFromTangledPreservesDeclaredDefinitionMetadata(t *testing.T) {
 
 func TestFromTangledDoesNotInferDefinitionTriggers(t *testing.T) {
 	repo := "did:plc:repo"
-	record, err := FromTangled(models.PipelineId("pipeline"), time.Now(), tangled.Pipeline{
-		TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
-			Kind: "manual", Repo: &tangled.Pipeline_TriggerRepo{RepoDid: &repo},
-			Manual: &tangled.Pipeline_ManualTriggerData{Sha: "1111111111111111111111111111111111111111"},
+	record, err := FromTangled(models.PipelineId("pipeline"), time.Now(), workflow.PipelineSpec{
+		TriggerMetadata: &workflow.TriggerMetadata{
+			Kind: "manual", Repo: &workflow.TriggerRepo{RepoDid: &repo},
+			Manual: &workflow.ManualTriggerData{Sha: "1111111111111111111111111111111111111111"},
 		},
-		Workflows: []*tangled.Pipeline_Workflow{{Name: "ci.yml", Raw: `engine: nixery
+		Workflows: []*workflow.WorkflowSpec{{Name: "ci.yml", Raw: `engine: nixery
 `}},
 	})
 	if err != nil {

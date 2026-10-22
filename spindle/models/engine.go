@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/secrets"
+	"tangled.org/core/workflow"
 )
 
 const MaxWorkflowTimeBudget = 6 * time.Hour
@@ -15,7 +15,7 @@ func WorkflowTimeBudget(configured time.Duration) time.Duration {
 }
 
 type Engine interface {
-	InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipeline) (*Workflow, error)
+	InitWorkflow(twf workflow.WorkflowSpec, tpl workflow.PipelineSpec) (*Workflow, error)
 	SetupWorkflow(ctx context.Context, wid WorkflowId, wf *Workflow, wfLogger WorkflowLogger) error
 	WorkflowTimeout() time.Duration
 	DestroyWorkflow(ctx context.Context, wid WorkflowId) error

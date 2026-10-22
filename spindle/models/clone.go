@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strings"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/hostutil"
 	"tangled.org/core/workflow"
 )
@@ -42,7 +41,7 @@ func (s CloneStep) Kind() StepKind {
 // - git checkout FETCH_HEAD
 //
 // Supports all trigger types (push, PR, manual) and clone options.
-func BuildCloneStep(twf tangled.Pipeline_Workflow, tr tangled.Pipeline_TriggerMetadata, dev bool) CloneStep {
+func BuildCloneStep(twf workflow.WorkflowSpec, tr workflow.TriggerMetadata, dev bool) CloneStep {
 	if twf.Clone != nil && twf.Clone.Skip {
 		return CloneStep{}
 	}
@@ -58,7 +57,7 @@ func BuildCloneStep(twf tangled.Pipeline_Workflow, tr tangled.Pipeline_TriggerMe
 
 	repoURL := BuildRepoURL(tr.Repo)
 
-	var cloneOpts tangled.Pipeline_CloneOpts
+	var cloneOpts workflow.CloneSpec
 	if twf.Clone != nil {
 		cloneOpts = *twf.Clone
 	}
@@ -83,7 +82,7 @@ func BuildCloneStep(twf tangled.Pipeline_Workflow, tr tangled.Pipeline_TriggerMe
 	}
 }
 
-func ExtractCommitSHA(tr tangled.Pipeline_TriggerMetadata) (string, error) {
+func ExtractCommitSHA(tr workflow.TriggerMetadata) (string, error) {
 	switch workflow.TriggerKind(tr.Kind) {
 	case workflow.TriggerKindPush:
 		if tr.Push == nil {
@@ -115,7 +114,7 @@ func ExtractCommitSHA(tr tangled.Pipeline_TriggerMetadata) (string, error) {
 }
 
 // BuildRepoURL constructs the repository URL from repo metadata.
-func BuildRepoURL(repo *tangled.Pipeline_TriggerRepo) string {
+func BuildRepoURL(repo *workflow.TriggerRepo) string {
 	if repo == nil || repo.RepoDid == nil {
 		return ""
 	}
@@ -128,7 +127,7 @@ func BuildRepoURL(repo *tangled.Pipeline_TriggerRepo) string {
 }
 
 // buildFetchArgs constructs the arguments for git fetch based on clone options
-func buildFetchArgs(clone tangled.Pipeline_CloneOpts, sha string) []string {
+func buildFetchArgs(clone workflow.CloneSpec, sha string) []string {
 	args := []string{}
 
 	// Set fetch depth (default to 1 for shallow clone)

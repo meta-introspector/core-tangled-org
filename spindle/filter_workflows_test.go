@@ -5,41 +5,41 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
-	"tangled.org/core/api/tangled"
+	"tangled.org/core/workflow"
 )
 
 func TestFilterWorkflows(t *testing.T) {
-	wf := func(name string) *tangled.Pipeline_Workflow {
-		return &tangled.Pipeline_Workflow{Name: name}
+	wf := func(name string) *workflow.WorkflowSpec {
+		return &workflow.WorkflowSpec{Name: name}
 	}
 
 	tests := []struct {
 		name      string
-		workflows []*tangled.Pipeline_Workflow
+		workflows []*workflow.WorkflowSpec
 		only      []string
 		want      []string
 	}{
 		{
 			name:      "narrows to named workflows",
-			workflows: []*tangled.Pipeline_Workflow{wf("ci"), wf("lint"), wf("deploy")},
+			workflows: []*workflow.WorkflowSpec{wf("ci"), wf("lint"), wf("deploy")},
 			only:      []string{"ci", "deploy"},
 			want:      []string{"ci", "deploy"},
 		},
 		{
 			name:      "names not present are dropped",
-			workflows: []*tangled.Pipeline_Workflow{wf("ci")},
+			workflows: []*workflow.WorkflowSpec{wf("ci")},
 			only:      []string{"ci", "ghost"},
 			want:      []string{"ci"},
 		},
 		{
 			name:      "no overlap yields nothing",
-			workflows: []*tangled.Pipeline_Workflow{wf("ci")},
+			workflows: []*workflow.WorkflowSpec{wf("ci")},
 			only:      []string{"lint"},
 			want:      nil,
 		},
 		{
 			name:      "nil entries are skipped",
-			workflows: []*tangled.Pipeline_Workflow{nil, wf("ci")},
+			workflows: []*workflow.WorkflowSpec{nil, wf("ci")},
 			only:      []string{"ci"},
 			want:      []string{"ci"},
 		},

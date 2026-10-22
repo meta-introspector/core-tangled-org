@@ -15,7 +15,7 @@ const (
 	TriggerNSIDManual      = "org.tangled.ci.trigger.manual"
 )
 
-func FromTangled(id models.PipelineId, createdAt time.Time, raw tangled.Pipeline) (*models.PipelineRecord, error) {
+func FromTangled(id models.PipelineId, createdAt time.Time, raw workflow.PipelineSpec) (*models.PipelineRecord, error) {
 	metadata := raw.TriggerMetadata
 	if metadata == nil {
 		return nil, fmt.Errorf("pipeline %s has no trigger metadata", id)
@@ -147,7 +147,7 @@ func declaredTriggerNSIDs(definition workflow.Workflow) []string {
 	return out
 }
 
-func inputPairs(inputs []*tangled.Pipeline_Pair) []*models.PipelineInputPair {
+func inputPairs(inputs []*workflow.TriggerPair) []*models.PipelineInputPair {
 	out := make([]*models.PipelineInputPair, 0, len(inputs))
 	for _, input := range inputs {
 		if input != nil {

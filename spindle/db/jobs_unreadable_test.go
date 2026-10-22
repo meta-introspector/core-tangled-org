@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/workflow"
 )
 
 func TestJobThatCannotBeReadFailsItsWorkflows(t *testing.T) {
@@ -13,7 +13,7 @@ func TestJobThatCannotBeReadFailsItsWorkflows(t *testing.T) {
 	database := newTestDB(t)
 
 	const repo = "did:plc:unreadable"
-	tpl := tangled.Pipeline{Workflows: []*tangled.Pipeline_Workflow{{Name: "build"}}}
+	tpl := workflow.PipelineSpec{Workflows: []*workflow.WorkflowSpec{{Name: "build"}}}
 	record := &models.PipelineRecord{ID: "unreadable", RepoDID: repo}
 	if err := database.EnqueuePipeline(ctx, repo, record, nil, tpl, "", "", nil); err != nil {
 		t.Fatal(err)

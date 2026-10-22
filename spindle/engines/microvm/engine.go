@@ -20,7 +20,6 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/log"
 	"tangled.org/core/spindle/agentproto"
 	agentv1 "tangled.org/core/spindle/agentproto/gen"
@@ -31,6 +30,7 @@ import (
 	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
+	"tangled.org/core/workflow"
 )
 
 const (
@@ -165,7 +165,7 @@ func (e *Engine) ensureAgentHub() (*agentHub, error) {
 	return agent, nil
 }
 
-func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipeline) (*models.Workflow, error) {
+func (e *Engine) InitWorkflow(twf workflow.WorkflowSpec, tpl workflow.PipelineSpec) (*models.Workflow, error) {
 	swf := &models.Workflow{}
 	var dwf manifestWorkflow
 

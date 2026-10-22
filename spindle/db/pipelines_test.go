@@ -17,21 +17,21 @@ import (
 func seedPipeline(t *testing.T, d *DB, rkey, repoDid, kind string) {
 	t.Helper()
 	repo := repoDid
-	tm := &tangled.Pipeline_TriggerMetadata{
+	tm := &workflow.TriggerMetadata{
 		Kind: kind,
-		Repo: &tangled.Pipeline_TriggerRepo{Knot: "knot.test", RepoDid: &repo, Did: repoDid},
+		Repo: &workflow.TriggerRepo{Knot: "knot.test", RepoDid: &repo, Did: repoDid},
 	}
 	switch kind {
 	case "push":
-		tm.Push = &tangled.Pipeline_PushTriggerData{NewSha: "sha-" + rkey, Ref: "refs/heads/main"}
+		tm.Push = &workflow.PushTriggerData{NewSha: "sha-" + rkey, Ref: "refs/heads/main"}
 	case "pull_request":
-		tm.PullRequest = &tangled.Pipeline_PullRequestTriggerData{SourceSha: "sha-" + rkey, SourceBranch: "feature", TargetBranch: "main"}
+		tm.PullRequest = &workflow.PullRequestTriggerData{SourceSha: "sha-" + rkey, SourceBranch: "feature", TargetBranch: "main"}
 	case "manual":
-		tm.Manual = &tangled.Pipeline_ManualTriggerData{Sha: "sha-" + rkey}
+		tm.Manual = &workflow.ManualTriggerData{Sha: "sha-" + rkey}
 	}
-	raw := tangled.Pipeline{
+	raw := workflow.PipelineSpec{
 		TriggerMetadata: tm,
-		Workflows:       []*tangled.Pipeline_Workflow{{Name: "ci.yml"}},
+		Workflows:       []*workflow.WorkflowSpec{{Name: "ci.yml"}},
 	}
 	record, err := pipelinecodec.FromTangled(models.PipelineId(rkey), time.Now(), raw)
 	if err != nil {
@@ -111,13 +111,13 @@ func TestQueryPipelines_WorkflowStatuses(t *testing.T) {
 	repo := "did:plc:boltless"
 	n := notifier.New()
 
-	raw := tangled.Pipeline{
-		TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
+	raw := workflow.PipelineSpec{
+		TriggerMetadata: &workflow.TriggerMetadata{
 			Kind: "push",
-			Repo: &tangled.Pipeline_TriggerRepo{Knot: "knot.test", RepoDid: &repo, Did: repo},
-			Push: &tangled.Pipeline_PushTriggerData{NewSha: "sha1", Ref: "refs/heads/main"},
+			Repo: &workflow.TriggerRepo{Knot: "knot.test", RepoDid: &repo, Did: repo},
+			Push: &workflow.PushTriggerData{NewSha: "sha1", Ref: "refs/heads/main"},
 		},
-		Workflows: []*tangled.Pipeline_Workflow{{Name: "a"}, {Name: "b"}},
+		Workflows: []*workflow.WorkflowSpec{{Name: "a"}, {Name: "b"}},
 	}
 	record, err := pipelinecodec.FromTangled(models.PipelineId("pl1"), time.Now(), raw)
 	if err != nil {
@@ -193,20 +193,20 @@ func TestToCiPipeline_TriggerKinds(t *testing.T) {
 
 	tests := []struct {
 		kind      workflow.TriggerKind
-		meta      func(*tangled.Pipeline_TriggerMetadata)
+		meta      func(*workflow.TriggerMetadata)
 		wantUnion func(*tangled.CiPipeline_Trigger) bool
 	}{
 		{
 			kind: workflow.TriggerKindPush,
-			meta: func(m *tangled.Pipeline_TriggerMetadata) {
-				m.Push = &tangled.Pipeline_PushTriggerData{NewSha: sha, Ref: "refs/heads/main"}
+			meta: func(m *workflow.TriggerMetadata) {
+				m.Push = &workflow.PushTriggerData{NewSha: sha, Ref: "refs/heads/main"}
 			},
 			wantUnion: func(tr *tangled.CiPipeline_Trigger) bool { return tr.CiTrigger_Push != nil },
 		},
 		{
 			kind: workflow.TriggerKindPullRequest,
-			meta: func(m *tangled.Pipeline_TriggerMetadata) {
-				m.PullRequest = &tangled.Pipeline_PullRequestTriggerData{
+			meta: func(m *workflow.TriggerMetadata) {
+				m.PullRequest = &workflow.PullRequestTriggerData{
 					SourceSha: sha, SourceBranch: "feature", TargetBranch: "main",
 				}
 			},
@@ -214,15 +214,15 @@ func TestToCiPipeline_TriggerKinds(t *testing.T) {
 		},
 		{
 			kind: workflow.TriggerKindManual,
-			meta: func(m *tangled.Pipeline_TriggerMetadata) {
-				m.Manual = &tangled.Pipeline_ManualTriggerData{Sha: sha}
+			meta: func(m *workflow.TriggerMetadata) {
+				m.Manual = &workflow.ManualTriggerData{Sha: sha}
 			},
 			wantUnion: func(tr *tangled.CiPipeline_Trigger) bool { return tr.CiTrigger_Manual != nil },
 		},
 		{
 			kind: workflow.TriggerKindSchedule,
-			meta: func(m *tangled.Pipeline_TriggerMetadata) {
-				m.Schedule = &tangled.Pipeline_ScheduleTriggerData{
+			meta: func(m *workflow.TriggerMetadata) {
+				m.Schedule = &workflow.ScheduleTriggerData{
 					Sha:         sha,
 					Ref:         "refs/heads/main",
 					ScheduledAt: "2026-08-10T09:00:00Z",
@@ -234,15 +234,15 @@ func TestToCiPipeline_TriggerKinds(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(string(tt.kind), func(t *testing.T) {
-			meta := &tangled.Pipeline_TriggerMetadata{
+			meta := &workflow.TriggerMetadata{
 				Kind: string(tt.kind),
-				Repo: &tangled.Pipeline_TriggerRepo{Knot: "knot.test", RepoDid: &repo, Did: repo},
+				Repo: &workflow.TriggerRepo{Knot: "knot.test", RepoDid: &repo, Did: repo},
 			}
 			tt.meta(meta)
 
-			record, err := pipelinecodec.FromTangled("rk1", time.Now(), tangled.Pipeline{
+			record, err := pipelinecodec.FromTangled("rk1", time.Now(), workflow.PipelineSpec{
 				TriggerMetadata: meta,
-				Workflows:       []*tangled.Pipeline_Workflow{{Name: "ci.yml"}},
+				Workflows:       []*workflow.WorkflowSpec{{Name: "ci.yml"}},
 			})
 			if err != nil {
 				t.Fatalf("map pipeline: %v", err)

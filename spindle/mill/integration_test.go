@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
@@ -20,6 +19,7 @@ import (
 	"tangled.org/core/spindle/mill/executor"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/observability"
+	"tangled.org/core/workflow"
 )
 
 func TestEndToEndDummyJob(t *testing.T) {
@@ -69,7 +69,7 @@ func TestEndToEndDummyJob(t *testing.T) {
 	go exec.Connect(observability.WithMetrics(ctx, execMetrics))
 
 	be := NewEngine("dummy", mill)
-	twf := tangled.Pipeline_Workflow{
+	twf := workflow.WorkflowSpec{
 		Name: "build",
 		Raw:  "steps:\n  - name: hello\n    command: echo hi\n",
 	}
@@ -295,7 +295,7 @@ func TestEndToEndDummyJobUsesRequiredLabelsAcrossExecutors(t *testing.T) {
 	}
 
 	be := NewEngine("dummy", mill)
-	twf := tangled.Pipeline_Workflow{
+	twf := workflow.WorkflowSpec{
 		Name:   "build-arm",
 		RunsOn: []string{"linux/arm64"},
 		Raw:    "steps:\n  - name: hello\n    command: echo hi\n",

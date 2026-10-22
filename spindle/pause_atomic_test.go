@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/models"
 	pipelinecodec "tangled.org/core/spindle/pipeline"
 	"tangled.org/core/spindle/xrpc"
@@ -17,14 +16,14 @@ func (e *pushEnv) enqueue(t *testing.T) {
 	t.Helper()
 	repoDid := testRepoDid.String()
 	actor := testBob.String()
-	raw := tangled.Pipeline{
-		TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
+	raw := workflow.PipelineSpec{
+		TriggerMetadata: &workflow.TriggerMetadata{
 			Kind:  string(workflow.TriggerKindPush),
-			Repo:  &tangled.Pipeline_TriggerRepo{Knot: e.w.knotRef().Host, RepoDid: &repoDid, Did: testOwner.String()},
-			Push:  &tangled.Pipeline_PushTriggerData{Ref: "refs/heads/main", OldSha: zeroSha, NewSha: testHexNew},
+			Repo:  &workflow.TriggerRepo{Knot: e.w.knotRef().Host, RepoDid: &repoDid, Did: testOwner.String()},
+			Push:  &workflow.PushTriggerData{Ref: "refs/heads/main", OldSha: zeroSha, NewSha: testHexNew},
 			Actor: &actor,
 		},
-		Workflows: []*tangled.Pipeline_Workflow{{Name: "ci.yml"}},
+		Workflows: []*workflow.WorkflowSpec{{Name: "ci.yml"}},
 	}
 	record, err := pipelinecodec.FromTangled(models.PipelineId("late"), time.Now(), raw)
 	if err != nil {

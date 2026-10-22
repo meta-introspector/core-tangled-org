@@ -11,9 +11,9 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/workflow"
 )
 
 const (
@@ -294,7 +294,7 @@ func TestPullRequestReplaysRunNothingTwice(t *testing.T) {
 }
 
 func TestPullTriggerCarriesTheActorAndOnlyATargetRepoBranch(t *testing.T) {
-	repo := &tangled.Pipeline_TriggerRepo{Did: testOwner.String()}
+	repo := &workflow.TriggerRepo{Did: testOwner.String()}
 	for _, c := range []struct {
 		name   string
 		head   db.PullHead

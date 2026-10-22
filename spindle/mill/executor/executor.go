@@ -20,7 +20,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/netutil"
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/artifactstore"
@@ -33,6 +32,7 @@ import (
 	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/storage"
+	"tangled.org/core/workflow"
 )
 
 const (
@@ -481,7 +481,7 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 		return
 	}
 
-	var twf tangled.Pipeline_Workflow
+	var twf workflow.WorkflowSpec
 	if err := json.Unmarshal([]byte(rs.GetRawWorkflowJson()), &twf); err != nil {
 		reject("bad workflow json", millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
 		return
@@ -491,7 +491,7 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 	if span.IsRecording() {
 		span.SetAttributes(attribute.String(observability.WorkflowIDKey, wid.String()))
 	}
-	var tpl tangled.Pipeline
+	var tpl workflow.PipelineSpec
 	if err := json.Unmarshal([]byte(rs.GetRawPipelineJson()), &tpl); err != nil {
 		reject("bad pipeline json", millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
 		return

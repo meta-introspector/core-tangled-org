@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
@@ -19,6 +18,7 @@ import (
 
 	millproto "tangled.org/core/spindle/mill/proto"
 	millv1 "tangled.org/core/spindle/mill/proto/gen"
+	"tangled.org/core/workflow"
 )
 
 type scriptedEncoder func(*millproto.Message) error
@@ -58,13 +58,13 @@ func testWorkflow(name string) *models.Workflow {
 		Steps:       []models.Step{remoteStep{}},
 		RepoDID:     repoDid,
 		Data: &millWorkflowState{
-			RawWorkflow: tangled.Pipeline_Workflow{Name: name},
+			RawWorkflow: workflow.WorkflowSpec{Name: name},
 			RawPipeline: testPipeline(),
 		},
 	}
 }
 func TestMillEngineRequiresSharedCacheStoreID(t *testing.T) {
-	twf := tangled.Pipeline_Workflow{
+	twf := workflow.WorkflowSpec{
 		Name: "build",
 		Raw:  "cache:\n  - key: deps\n    paths: [deps]\n",
 	}
@@ -78,7 +78,7 @@ func TestMillEngineRequiresSharedCacheStoreID(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m := New(discardLogger(), Config{CacheStoreID: tc.storeID})
-			wf, err := NewEngine("microvm", m).InitWorkflow(twf, tangled.Pipeline{})
+			wf, err := NewEngine("microvm", m).InitWorkflow(twf, workflow.PipelineSpec{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -91,7 +91,7 @@ func TestMillEngineRequiresSharedCacheStoreID(t *testing.T) {
 
 func TestEngineInitWorkflowCarriesRepositoryIdentity(t *testing.T) {
 	m := &Mill{l: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	wf, err := NewEngine("dummy", m).InitWorkflow(tangled.Pipeline_Workflow{Name: "build"}, testPipeline())
+	wf, err := NewEngine("dummy", m).InitWorkflow(workflow.WorkflowSpec{Name: "build"}, testPipeline())
 	if err != nil {
 		t.Fatal(err)
 	}

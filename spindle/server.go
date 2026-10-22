@@ -885,13 +885,13 @@ func (s *Spindle) XrpcRouter() http.Handler {
 	return x.Router()
 }
 
-func (s *Spindle) buildTriggerRepo(ctx context.Context, repo *db.Repo) (*tangled.Pipeline_TriggerRepo, error) {
+func (s *Spindle) buildTriggerRepo(ctx context.Context, repo *db.Repo) (*workflow.TriggerRepo, error) {
 	rkey := string(repo.Rkey)
 	repoDid := repo.RepoDid.String()
 	return s.buildTriggerRepoFrom(ctx, repo.Knot, repo.Owner.String(), rkey, repoDid), nil
 }
 
-func (s *Spindle) buildTriggerRepoFrom(ctx context.Context, knot, did, rkey, repoDid string) *tangled.Pipeline_TriggerRepo {
+func (s *Spindle) buildTriggerRepoFrom(ctx context.Context, knot, did, rkey, repoDid string) *workflow.TriggerRepo {
 	// an unreadable manifest only costs the trigger its default branch
 	defaultBranch, _ := s.defaultBranch(ctx, knotclient.Knot{Host: knot}, syntax.DID(repoDid))
 
@@ -899,7 +899,7 @@ func (s *Spindle) buildTriggerRepoFrom(ctx context.Context, knot, did, rkey, rep
 	if rkey != "" {
 		rkeyPtr = &rkey
 	}
-	return &tangled.Pipeline_TriggerRepo{
+	return &workflow.TriggerRepo{
 		Did:           did,
 		Knot:          knot,
 		Repo:          rkeyPtr,
@@ -908,7 +908,7 @@ func (s *Spindle) buildTriggerRepoFrom(ctx context.Context, knot, did, rkey, rep
 	}
 }
 
-func (s *Spindle) resolvePipelineSourceRepo(ctx context.Context, trigger *tangled.Pipeline_TriggerMetadata) (*tangled.Pipeline_TriggerRepo, error) {
+func (s *Spindle) resolvePipelineSourceRepo(ctx context.Context, trigger *workflow.TriggerMetadata) (*workflow.TriggerRepo, error) {
 	if trigger == nil {
 		return nil, nil
 	}
@@ -922,7 +922,7 @@ func (s *Spindle) resolvePipelineSourceRepo(ctx context.Context, trigger *tangle
 	return s.resolveSourceRepoInfo(ctx, repoDid)
 }
 
-func (s *Spindle) resolveSourceRepoInfo(ctx context.Context, repoDid syntax.DID) (*tangled.Pipeline_TriggerRepo, error) {
+func (s *Spindle) resolveSourceRepoInfo(ctx context.Context, repoDid syntax.DID) (*workflow.TriggerRepo, error) {
 	repo, err := s.db.GetRepoByDid(repoDid)
 	if err == nil {
 		return s.buildTriggerRepo(ctx, repo)
@@ -951,7 +951,7 @@ func (s *Spindle) resolveSourceRepoInfo(ctx context.Context, repoDid syntax.DID)
 	return s.buildTriggerRepoFrom(ctx, k.Host, owner.String(), rkey.String(), repoDid.String()), nil
 }
 
-func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId, repoDid syntax.DID, trigger tangled.Pipeline_TriggerMetadata, changedFiles []string, repoCloneUri, repoPath, rev string, only []string, sourceRepo *tangled.Pipeline_TriggerRepo) (models.PipelineId, error) {
+func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId, repoDid syntax.DID, trigger workflow.TriggerMetadata, changedFiles []string, repoCloneUri, repoPath, rev string, only []string, sourceRepo *workflow.TriggerRepo) (models.PipelineId, error) {
 	l := log.FromContext(ctx)
 
 	// all triggers go through this gate, not just pushes
@@ -1007,12 +1007,12 @@ func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId,
 	return pipelineId, nil
 }
 
-func filterWorkflows(workflows []*tangled.Pipeline_Workflow, only []string) []*tangled.Pipeline_Workflow {
+func filterWorkflows(workflows []*workflow.WorkflowSpec, only []string) []*workflow.WorkflowSpec {
 	allowed := make(map[string]struct{}, len(only))
 	for _, n := range only {
 		allowed[n] = struct{}{}
 	}
-	var filtered []*tangled.Pipeline_Workflow
+	var filtered []*workflow.WorkflowSpec
 	for _, w := range workflows {
 		if w == nil {
 			continue
@@ -1026,7 +1026,7 @@ func filterWorkflows(workflows []*tangled.Pipeline_Workflow, only []string) []*t
 
 // TriggerManual dispatches a pipeline at sha, authorized against and recorded
 // under repoDid. sourceRepo, pull, and inputs are optional trigger payload.
-func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull xrpc.PullContext, inputs []*tangled.Pipeline_Pair) (syntax.ATURI, error) {
+func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull xrpc.PullContext, inputs []*workflow.TriggerPair) (syntax.ATURI, error) {
 	repo, err := s.db.GetRepoByDid(repoDid)
 	if err != nil {
 		return "", fmt.Errorf("unknown repoDid %s: %w", repoDid, err)
@@ -1049,7 +1049,7 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 		return "", fmt.Errorf("building trigger repo: %w", err)
 	}
 
-	trigger := tangled.Pipeline_TriggerMetadata{Repo: triggerRepo, Actor: (*string)(&actor)}
+	trigger := workflow.TriggerMetadata{Repo: triggerRepo, Actor: (*string)(&actor)}
 	if pull.IsPullRequest {
 		var pullAt *string
 		if pull.Pull != "" {
@@ -1057,7 +1057,7 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 			pullAt = &pullAtStr
 		}
 		trigger.Kind = string(workflow.TriggerKindPullRequest)
-		trigger.PullRequest = &tangled.Pipeline_PullRequestTriggerData{
+		trigger.PullRequest = &workflow.PullRequestTriggerData{
 			SourceBranch: pull.SourceBranch,
 			TargetBranch: pull.TargetBranch,
 			SourceSha:    sha,
@@ -1069,7 +1069,7 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 			refPtr = &ref
 		}
 		trigger.Kind = string(workflow.TriggerKindManual)
-		trigger.Manual = &tangled.Pipeline_ManualTriggerData{
+		trigger.Manual = &workflow.ManualTriggerData{
 			Sha:    sha,
 			Ref:    refPtr,
 			Inputs: inputs,
@@ -1118,7 +1118,7 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 }
 
 // sourceInfo is nil when the checkout comes from the target repo.
-func (s *Spindle) resolveCheckout(ctx context.Context, repoDid syntax.DID, sourceRepo syntax.DID) (cloneUri, repoPath string, sourceInfo *tangled.Pipeline_TriggerRepo, err error) {
+func (s *Spindle) resolveCheckout(ctx context.Context, repoDid syntax.DID, sourceRepo syntax.DID) (cloneUri, repoPath string, sourceInfo *workflow.TriggerRepo, err error) {
 	repo, err := s.db.GetRepoByDid(repoDid)
 	if err != nil {
 		return "", "", nil, fmt.Errorf("unknown repoDid %s: %w", repoDid, err)
@@ -1535,7 +1535,7 @@ func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Du
 	}
 }
 
-func (s *Spindle) processPipeline(ctx context.Context, repoDid syntax.DID, tpl tangled.Pipeline, record *models.PipelineRecord, sourceRepo *tangled.Pipeline_TriggerRepo) error {
+func (s *Spindle) processPipeline(ctx context.Context, repoDid syntax.DID, tpl workflow.PipelineSpec, record *models.PipelineRecord, sourceRepo *workflow.TriggerRepo) error {
 	traceparent, tracestate := observability.InjectToTraceparentAndTracestate(ctx)
 	// only the insert holds the repo lock, which keeps a wipe from landing halfway through
 	err := func() error {

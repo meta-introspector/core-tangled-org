@@ -5,16 +5,16 @@ import (
 	"log/slog"
 	"time"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/secrets"
+	"tangled.org/core/workflow"
 )
 
 // raw pipeline/workflow carried forward, executor runs the real InitWorkflow
 type millWorkflowState struct {
-	RawWorkflow tangled.Pipeline_Workflow
-	RawPipeline tangled.Pipeline
+	RawWorkflow workflow.WorkflowSpec
+	RawPipeline workflow.PipelineSpec
 	Lease       *RemoteLease
 }
 
@@ -39,7 +39,7 @@ func NewEngine(name string, mill *Mill) *Engine {
 // synthetic one-step workflow so processPipeline injects TANGLED_* env
 // and marks pending normally. the real InitWorkflow runs exactly once, on
 // the executor inside ReserveSeat, and commit reuses that workflow
-func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipeline) (*models.Workflow, error) {
+func (e *Engine) InitWorkflow(twf workflow.WorkflowSpec, tpl workflow.PipelineSpec) (*models.Workflow, error) {
 	var ownerDID, repoDID string
 	if md := tpl.TriggerMetadata; md != nil && md.Repo != nil {
 		ownerDID = md.Repo.Did

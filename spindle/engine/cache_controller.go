@@ -18,10 +18,10 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/storage"
+	"tangled.org/core/workflow"
 )
 
 type CacheUpdateAction int
@@ -156,7 +156,7 @@ func cacheIdentityKey(workflowName, ref, rev, key string) string {
 	return url.PathEscape(workflowName) + ":" + url.PathEscape(ref) + ":" + url.PathEscape(rev) + ":" + key
 }
 
-func pipelineRef(metadata *tangled.Pipeline_TriggerMetadata) string {
+func pipelineRef(metadata *workflow.TriggerMetadata) string {
 	if metadata == nil {
 		return ""
 	}

@@ -3,7 +3,7 @@ package models
 import (
 	"testing"
 
-	"tangled.org/core/api/tangled"
+	"tangled.org/core/workflow"
 )
 
 func TestTrustedPipelineSourceRequiresConsistentCheckoutMetadata(t *testing.T) {
@@ -22,9 +22,9 @@ func TestTrustedPipelineSourceRequiresConsistentCheckoutMetadata(t *testing.T) {
 		{name: "missing checkout", source: &target},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			metadata := &tangled.Pipeline_TriggerMetadata{SourceRepo: tc.source}
+			metadata := &workflow.TriggerMetadata{SourceRepo: tc.source}
 			if tc.repo != nil {
-				metadata.Repo = &tangled.Pipeline_TriggerRepo{RepoDid: tc.repo}
+				metadata.Repo = &workflow.TriggerRepo{RepoDid: tc.repo}
 			}
 			if got := TrustedPipelineSource(metadata, target); got != tc.trusted {
 				t.Fatalf("TrustedPipelineSource() = %t, want %t", got, tc.trusted)

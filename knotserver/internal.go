@@ -344,22 +344,22 @@ func (h *InternalHandle) compileCiPipeline(
 	repoName string,
 	repoDid string,
 	repoPath string,
-) (workflow.Compiler, tangled.Pipeline, error) {
+) (workflow.Compiler, workflow.PipelineSpec, error) {
 	l := h.l.With("func", "compileCiPipeline", "ref", line.Ref, "repo", repoDid)
 
 	if line.NewSha.IsZero() {
-		return workflow.Compiler{}, tangled.Pipeline{}, nil
+		return workflow.Compiler{}, workflow.PipelineSpec{}, nil
 	}
 
 	gr, err := git.Open(repoPath, line.Ref)
 	if err != nil {
-		return workflow.Compiler{}, tangled.Pipeline{}, fmt.Errorf("failed to open git repo at ref %s: %w", line.Ref, err)
+		return workflow.Compiler{}, workflow.PipelineSpec{}, fmt.Errorf("failed to open git repo at ref %s: %w", line.Ref, err)
 	}
 
 	workflowDir, err := gr.FileTree(context.Background(), workflow.WorkflowDir)
 	if err != nil {
 		l.Info("no workflow dir found, skipping ci compilation", "err", err)
-		return workflow.Compiler{}, tangled.Pipeline{}, nil
+		return workflow.Compiler{}, workflow.PipelineSpec{}, nil
 	}
 
 	var rawPipeline workflow.RawPipeline
@@ -383,13 +383,13 @@ func (h *InternalHandle) compileCiPipeline(
 
 	defaultBranch, _ := gr.FindMainBranch()
 
-	trigger := tangled.Pipeline_PushTriggerData{
+	trigger := workflow.PushTriggerData{
 		Ref:    line.Ref,
 		OldSha: line.OldSha.String(),
 		NewSha: line.NewSha.String(),
 	}
 
-	triggerRepo := &tangled.Pipeline_TriggerRepo{
+	triggerRepo := &workflow.TriggerRepo{
 		Did:           ownerDid,
 		Knot:          h.c.Server.Hostname,
 		Repo:          &repoName,
@@ -399,11 +399,11 @@ func (h *InternalHandle) compileCiPipeline(
 
 	changedFiles, err := gr.ChangedFilesBetween(line.OldSha.String(), line.NewSha.String())
 	if err != nil {
-		return workflow.Compiler{}, tangled.Pipeline{}, fmt.Errorf("getting changed files: %w", err)
+		return workflow.Compiler{}, workflow.PipelineSpec{}, fmt.Errorf("getting changed files: %w", err)
 	}
 
 	compiler := workflow.Compiler{
-		Trigger: tangled.Pipeline_TriggerMetadata{
+		Trigger: workflow.TriggerMetadata{
 			Kind: string(workflow.TriggerKindPush),
 			Push: &trigger,
 			Repo: triggerRepo,
@@ -428,7 +428,7 @@ func (h *InternalHandle) compileCiPipeline(
 	return compiler, compiled, nil
 }
 
-func (h *InternalHandle) emitCiDiagnostics(clientMsgs *[]string, compiler workflow.Compiler, compiled tangled.Pipeline, verbose bool) {
+func (h *InternalHandle) emitCiDiagnostics(clientMsgs *[]string, compiler workflow.Compiler, compiled workflow.PipelineSpec, verbose bool) {
 	for _, e := range compiler.Diagnostics.Errors {
 		*clientMsgs = append(*clientMsgs, e.String())
 	}
@@ -447,7 +447,7 @@ func (h *InternalHandle) emitCiDiagnostics(clientMsgs *[]string, compiler workfl
 	}
 }
 
-func (h *InternalHandle) emitCiSshCommand(clientMsgs *[]string, compiled tangled.Pipeline, repoDid string, line git.PostReceiveLine) {
+func (h *InternalHandle) emitCiSshCommand(clientMsgs *[]string, compiled workflow.PipelineSpec, repoDid string, line git.PostReceiveLine) {
 	if len(compiled.Workflows) == 0 || h.c.LogsAddr == "" {
 		return
 	}

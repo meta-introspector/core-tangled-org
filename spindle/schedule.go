@@ -13,7 +13,6 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/robfig/cron/v3"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/log"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
@@ -775,7 +774,7 @@ func (s *Spindle) dispatchScheduledPipeline(ctx context.Context, repo db.Repo, s
 	}
 	rkey := repo.Rkey.String()
 	ref := plumbing.NewBranchReferenceName(scheduledRepo.Branch).String()
-	triggerRepo := &tangled.Pipeline_TriggerRepo{
+	triggerRepo := &workflow.TriggerRepo{
 		Did:           repo.Owner.String(),
 		Knot:          repo.Knot,
 		Repo:          &rkey,
@@ -783,11 +782,11 @@ func (s *Spindle) dispatchScheduledPipeline(ctx context.Context, repo db.Repo, s
 		DefaultBranch: scheduledRepo.Branch,
 	}
 	owner := repo.Owner.String()
-	trigger := tangled.Pipeline_TriggerMetadata{
+	trigger := workflow.TriggerMetadata{
 		Kind:  string(workflow.TriggerKindSchedule),
 		Repo:  triggerRepo,
 		Actor: &owner,
-		Schedule: &tangled.Pipeline_ScheduleTriggerData{
+		Schedule: &workflow.ScheduleTriggerData{
 			Ref:         ref,
 			ScheduledAt: scheduledAt.UTC().Truncate(time.Minute).Format(time.RFC3339),
 			Sha:         scheduledRepo.SHA,

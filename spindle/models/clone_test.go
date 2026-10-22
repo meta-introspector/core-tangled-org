@@ -4,28 +4,27 @@ import (
 	"strings"
 	"testing"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/workflow"
 )
 
 func sp(s string) *string { return &s }
 
 func TestBuildCloneStep_PushTrigger(t *testing.T) {
-	twf := tangled.Pipeline_Workflow{
-		Clone: &tangled.Pipeline_CloneOpts{
+	twf := workflow.WorkflowSpec{
+		Clone: &workflow.CloneSpec{
 			Depth:      1,
 			Submodules: false,
 			Skip:       false,
 		},
 	}
-	tr := tangled.Pipeline_TriggerMetadata{
+	tr := workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPush),
-		Push: &tangled.Pipeline_PushTriggerData{
+		Push: &workflow.PushTriggerData{
 			NewSha: "abc123",
 			OldSha: "def456",
 			Ref:    "refs/heads/main",
 		},
-		Repo: &tangled.Pipeline_TriggerRepo{
+		Repo: &workflow.TriggerRepo{
 			Knot:    "example.com",
 			Did:     "did:plc:user123",
 			Repo:    sp("my-repo"),
@@ -71,20 +70,20 @@ func TestBuildCloneStep_PushTrigger(t *testing.T) {
 }
 
 func TestBuildCloneStep_PullRequestTrigger(t *testing.T) {
-	twf := tangled.Pipeline_Workflow{
-		Clone: &tangled.Pipeline_CloneOpts{
+	twf := workflow.WorkflowSpec{
+		Clone: &workflow.CloneSpec{
 			Depth: 1,
 			Skip:  false,
 		},
 	}
-	tr := tangled.Pipeline_TriggerMetadata{
+	tr := workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPullRequest),
-		PullRequest: &tangled.Pipeline_PullRequestTriggerData{
+		PullRequest: &workflow.PullRequestTriggerData{
 			SourceSha:    "pr-sha-789",
 			SourceBranch: "feature-branch",
 			TargetBranch: "main",
 		},
-		Repo: &tangled.Pipeline_TriggerRepo{
+		Repo: &workflow.TriggerRepo{
 			Knot:    "example.com",
 			Did:     "did:plc:user123",
 			Repo:    sp("my-repo"),
@@ -101,21 +100,21 @@ func TestBuildCloneStep_PullRequestTrigger(t *testing.T) {
 }
 
 func TestBuildCloneStep_SourceRepo(t *testing.T) {
-	twf := tangled.Pipeline_Workflow{
-		Clone: &tangled.Pipeline_CloneOpts{
+	twf := workflow.WorkflowSpec{
+		Clone: &workflow.CloneSpec{
 			Depth: 1,
 			Skip:  false,
 		},
 	}
 	sourceRepoDid := "did:plc:fork"
-	tr := tangled.Pipeline_TriggerMetadata{
+	tr := workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPullRequest),
-		PullRequest: &tangled.Pipeline_PullRequestTriggerData{
+		PullRequest: &workflow.PullRequestTriggerData{
 			SourceSha:    "pr-sha-789",
 			SourceBranch: "feature-branch",
 			TargetBranch: "main",
 		},
-		Repo: &tangled.Pipeline_TriggerRepo{
+		Repo: &workflow.TriggerRepo{
 			Knot:    "fork.example.com",
 			Did:     "did:plc:user456",
 			Repo:    sp("fork-repo"),
@@ -136,19 +135,19 @@ func TestBuildCloneStep_SourceRepo(t *testing.T) {
 }
 
 func TestBuildCloneStep_ManualTrigger(t *testing.T) {
-	twf := tangled.Pipeline_Workflow{
-		Clone: &tangled.Pipeline_CloneOpts{
+	twf := workflow.WorkflowSpec{
+		Clone: &workflow.CloneSpec{
 			Depth: 1,
 			Skip:  false,
 		},
 	}
-	tr := tangled.Pipeline_TriggerMetadata{
+	tr := workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindManual),
-		Manual: &tangled.Pipeline_ManualTriggerData{
+		Manual: &workflow.ManualTriggerData{
 			Sha:    "manualsha456",
 			Inputs: nil,
 		},
-		Repo: &tangled.Pipeline_TriggerRepo{
+		Repo: &workflow.TriggerRepo{
 			Knot:    "example.com",
 			Did:     "did:plc:user123",
 			Repo:    sp("my-repo"),
@@ -173,17 +172,17 @@ func TestBuildCloneStep_ManualTrigger(t *testing.T) {
 }
 
 func TestBuildCloneStep_SkipFlag(t *testing.T) {
-	twf := tangled.Pipeline_Workflow{
-		Clone: &tangled.Pipeline_CloneOpts{
+	twf := workflow.WorkflowSpec{
+		Clone: &workflow.CloneSpec{
 			Skip: true,
 		},
 	}
-	tr := tangled.Pipeline_TriggerMetadata{
+	tr := workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPush),
-		Push: &tangled.Pipeline_PushTriggerData{
+		Push: &workflow.PushTriggerData{
 			NewSha: "abc123",
 		},
-		Repo: &tangled.Pipeline_TriggerRepo{
+		Repo: &workflow.TriggerRepo{
 			Knot:    "example.com",
 			Did:     "did:plc:user123",
 			Repo:    sp("my-repo"),
@@ -203,19 +202,19 @@ func TestBuildCloneStep_SkipFlag(t *testing.T) {
 }
 
 func TestBuildCloneStep_DevMode(t *testing.T) {
-	twf := tangled.Pipeline_Workflow{
+	twf := workflow.WorkflowSpec{
 		Engine: "nixery",
-		Clone: &tangled.Pipeline_CloneOpts{
+		Clone: &workflow.CloneSpec{
 			Depth: 1,
 			Skip:  false,
 		},
 	}
-	tr := tangled.Pipeline_TriggerMetadata{
+	tr := workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPush),
-		Push: &tangled.Pipeline_PushTriggerData{
+		Push: &workflow.PushTriggerData{
 			NewSha: "abc123",
 		},
-		Repo: &tangled.Pipeline_TriggerRepo{
+		Repo: &workflow.TriggerRepo{
 			Knot:    "knot.tngl.boltless.dev",
 			Did:     "did:plc:user123",
 			Repo:    sp("my-repo"),
@@ -233,19 +232,19 @@ func TestBuildCloneStep_DevMode(t *testing.T) {
 }
 
 func TestBuildCloneStep_DepthAndSubmodules(t *testing.T) {
-	twf := tangled.Pipeline_Workflow{
-		Clone: &tangled.Pipeline_CloneOpts{
+	twf := workflow.WorkflowSpec{
+		Clone: &workflow.CloneSpec{
 			Depth:      10,
 			Submodules: true,
 			Skip:       false,
 		},
 	}
-	tr := tangled.Pipeline_TriggerMetadata{
+	tr := workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPush),
-		Push: &tangled.Pipeline_PushTriggerData{
+		Push: &workflow.PushTriggerData{
 			NewSha: "abc123",
 		},
-		Repo: &tangled.Pipeline_TriggerRepo{
+		Repo: &workflow.TriggerRepo{
 			Knot:    "example.com",
 			Did:     "did:plc:user123",
 			Repo:    sp("my-repo"),
@@ -266,18 +265,18 @@ func TestBuildCloneStep_DepthAndSubmodules(t *testing.T) {
 }
 
 func TestBuildCloneStep_DefaultDepth(t *testing.T) {
-	twf := tangled.Pipeline_Workflow{
-		Clone: &tangled.Pipeline_CloneOpts{
+	twf := workflow.WorkflowSpec{
+		Clone: &workflow.CloneSpec{
 			Depth: 0, // Default should be 1
 			Skip:  false,
 		},
 	}
-	tr := tangled.Pipeline_TriggerMetadata{
+	tr := workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPush),
-		Push: &tangled.Pipeline_PushTriggerData{
+		Push: &workflow.PushTriggerData{
 			NewSha: "abc123",
 		},
-		Repo: &tangled.Pipeline_TriggerRepo{
+		Repo: &workflow.TriggerRepo{
 			Knot:    "example.com",
 			Did:     "did:plc:user123",
 			Repo:    sp("my-repo"),
@@ -294,16 +293,16 @@ func TestBuildCloneStep_DefaultDepth(t *testing.T) {
 }
 
 func TestBuildCloneStep_NilPushData(t *testing.T) {
-	twf := tangled.Pipeline_Workflow{
-		Clone: &tangled.Pipeline_CloneOpts{
+	twf := workflow.WorkflowSpec{
+		Clone: &workflow.CloneSpec{
 			Depth: 1,
 			Skip:  false,
 		},
 	}
-	tr := tangled.Pipeline_TriggerMetadata{
+	tr := workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPush),
 		Push: nil, // Nil push data should create error step
-		Repo: &tangled.Pipeline_TriggerRepo{
+		Repo: &workflow.TriggerRepo{
 			Knot:    "example.com",
 			Did:     "did:plc:user123",
 			Repo:    sp("my-repo"),
@@ -328,16 +327,16 @@ func TestBuildCloneStep_NilPushData(t *testing.T) {
 }
 
 func TestBuildCloneStep_NilPRData(t *testing.T) {
-	twf := tangled.Pipeline_Workflow{
-		Clone: &tangled.Pipeline_CloneOpts{
+	twf := workflow.WorkflowSpec{
+		Clone: &workflow.CloneSpec{
 			Depth: 1,
 			Skip:  false,
 		},
 	}
-	tr := tangled.Pipeline_TriggerMetadata{
+	tr := workflow.TriggerMetadata{
 		Kind:        string(workflow.TriggerKindPullRequest),
 		PullRequest: nil, // Nil PR data should create error step
-		Repo: &tangled.Pipeline_TriggerRepo{
+		Repo: &workflow.TriggerRepo{
 			Knot:    "example.com",
 			Did:     "did:plc:user123",
 			Repo:    sp("my-repo"),
@@ -359,15 +358,15 @@ func TestBuildCloneStep_NilPRData(t *testing.T) {
 }
 
 func TestBuildCloneStep_UnknownTriggerKind(t *testing.T) {
-	twf := tangled.Pipeline_Workflow{
-		Clone: &tangled.Pipeline_CloneOpts{
+	twf := workflow.WorkflowSpec{
+		Clone: &workflow.CloneSpec{
 			Depth: 1,
 			Skip:  false,
 		},
 	}
-	tr := tangled.Pipeline_TriggerMetadata{
+	tr := workflow.TriggerMetadata{
 		Kind: "unknown_trigger",
-		Repo: &tangled.Pipeline_TriggerRepo{
+		Repo: &workflow.TriggerRepo{
 			Knot:    "example.com",
 			Did:     "did:plc:user123",
 			Repo:    sp("my-repo"),
@@ -389,15 +388,15 @@ func TestBuildCloneStep_UnknownTriggerKind(t *testing.T) {
 }
 
 func TestBuildCloneStep_NilCloneOpts(t *testing.T) {
-	twf := tangled.Pipeline_Workflow{
+	twf := workflow.WorkflowSpec{
 		Clone: nil, // Nil clone options should use defaults
 	}
-	tr := tangled.Pipeline_TriggerMetadata{
+	tr := workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPush),
-		Push: &tangled.Pipeline_PushTriggerData{
+		Push: &workflow.PushTriggerData{
 			NewSha: "abc123",
 		},
-		Repo: &tangled.Pipeline_TriggerRepo{
+		Repo: &workflow.TriggerRepo{
 			Knot:    "example.com",
 			Did:     "did:plc:user123",
 			Repo:    sp("my-repo"),
@@ -422,21 +421,21 @@ func TestBuildCloneStep_NilCloneOpts(t *testing.T) {
 }
 
 func TestBuildCloneStep_ScheduleTrigger(t *testing.T) {
-	tr := tangled.Pipeline_TriggerMetadata{
+	tr := workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindSchedule),
-		Schedule: &tangled.Pipeline_ScheduleTriggerData{
+		Schedule: &workflow.ScheduleTriggerData{
 			Sha:         "scheduledsha123",
 			Ref:         "refs/heads/main",
 			ScheduledAt: "2026-08-10T09:00:00Z",
 		},
-		Repo: &tangled.Pipeline_TriggerRepo{
+		Repo: &workflow.TriggerRepo{
 			Knot:    "example.com",
 			Did:     "did:plc:user123",
 			RepoDid: sp("did:plc:boltless"),
 		},
 	}
 
-	step := BuildCloneStep(tangled.Pipeline_Workflow{}, tr, false)
+	step := BuildCloneStep(workflow.WorkflowSpec{}, tr, false)
 	if commands := strings.Join(step.Commands(), " "); !strings.Contains(commands, "scheduledsha123") {
 		t.Fatalf("clone commands do not target scheduled SHA: %s", commands)
 	}

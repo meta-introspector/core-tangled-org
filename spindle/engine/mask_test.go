@@ -14,13 +14,13 @@ import (
 	"testing"
 	"time"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/secrets"
+	"tangled.org/core/workflow"
 )
 
 const testRunToken = "eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJkaWQ6cGxjOmJvbHRsZXNzIn0.c2lnbmF0dXJl"
@@ -74,7 +74,7 @@ func newEchoEngine() *echoEngine {
 	}
 }
 
-func (e *echoEngine) InitWorkflow(twf tangled.Pipeline_Workflow, _ tangled.Pipeline) (*models.Workflow, error) {
+func (e *echoEngine) InitWorkflow(twf workflow.WorkflowSpec, _ workflow.PipelineSpec) (*models.Workflow, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.ran[twf.Name] == nil {
@@ -173,14 +173,14 @@ func secretValue(all []secrets.UnlockedSecret, key string) string {
 // startEchoPipeline runs StartWorkflows to completion. It reports errors instead
 // of failing a test so it can be driven from another goroutine.
 func startEchoPipeline(eng *echoEngine, pipeline *models.Pipeline, names ...string) (logPath string, cleanup func(), err error) {
-	records := make([]tangled.Pipeline_Workflow, len(names))
+	records := make([]workflow.WorkflowSpec, len(names))
 	for i, name := range names {
-		records[i] = tangled.Pipeline_Workflow{Name: name}
+		records[i] = workflow.WorkflowSpec{Name: name}
 	}
 	return startEchoPipelineRecords(eng, pipeline, records...)
 }
 
-func startEchoPipelineRecords(eng *echoEngine, pipeline *models.Pipeline, records ...tangled.Pipeline_Workflow) (logPath string, cleanup func(), err error) {
+func startEchoPipelineRecords(eng *echoEngine, pipeline *models.Pipeline, records ...workflow.WorkflowSpec) (logPath string, cleanup func(), err error) {
 	ctx := observability.WithMetrics(context.Background(), observability.NewMetrics())
 
 	logDir, err := os.MkdirTemp("", "spindle-logs")
@@ -218,7 +218,7 @@ func startEchoPipelineRecords(eng *echoEngine, pipeline *models.Pipeline, record
 	pipelineId := models.PipelineId("3mrkp6iz6os2o")
 	workflows := map[models.Engine][]models.Workflow{}
 	for _, record := range records {
-		wf, err := eng.InitWorkflow(record, tangled.Pipeline{})
+		wf, err := eng.InitWorkflow(record, workflow.PipelineSpec{})
 		if err != nil {
 			cleanup()
 			return "", func() {}, err
@@ -258,7 +258,7 @@ func runEchoPipeline(t *testing.T, eng *echoEngine, pipeline *models.Pipeline, n
 	return logPath
 }
 
-func runEchoPipelineRecords(t *testing.T, eng *echoEngine, pipeline *models.Pipeline, records ...tangled.Pipeline_Workflow) string {
+func runEchoPipelineRecords(t *testing.T, eng *echoEngine, pipeline *models.Pipeline, records ...workflow.WorkflowSpec) string {
 	t.Helper()
 	logPath, cleanup, err := startEchoPipelineRecords(eng, pipeline, records...)
 	if err != nil {
@@ -269,8 +269,8 @@ func runEchoPipelineRecords(t *testing.T, eng *echoEngine, pipeline *models.Pipe
 	return logPath
 }
 
-func audienceRecord(name, audience string) tangled.Pipeline_Workflow {
-	return tangled.Pipeline_Workflow{Name: name, Audience: &audience}
+func audienceRecord(name, audience string) workflow.WorkflowSpec {
+	return workflow.WorkflowSpec{Name: name, Audience: &audience}
 }
 
 func TestWorkflowLogMasksTheRunIDToken(t *testing.T) {

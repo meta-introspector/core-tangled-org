@@ -16,10 +16,10 @@ import (
 	"sync"
 	"testing"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/quota"
+	"tangled.org/core/workflow"
 )
 
 const (
@@ -561,7 +561,7 @@ func TestActivationConfigRepoDid(t *testing.T) {
 		},
 	}
 
-	twf := tangled.Pipeline_Workflow{
+	twf := workflow.WorkflowSpec{
 		Raw: `
 image: nixos
 services:
@@ -571,9 +571,9 @@ services:
 	}
 
 	repoDidVal := "did:web:repo-1"
-	tpl := tangled.Pipeline{
-		TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
-			Repo: &tangled.Pipeline_TriggerRepo{
+	tpl := workflow.PipelineSpec{
+		TriggerMetadata: &workflow.TriggerMetadata{
+			Repo: &workflow.TriggerRepo{
 				Did:     "did:web:owner-1",
 				RepoDid: &repoDidVal,
 			},

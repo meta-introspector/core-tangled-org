@@ -15,11 +15,11 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
+	"tangled.org/core/workflow"
 )
 
 // no real work runs here, which means the numbers only measure bookkeeping
@@ -47,7 +47,7 @@ func (s tortureStep) Name() string          { return s.name }
 func (s tortureStep) Command() string       { return s.command }
 func (s tortureStep) Kind() models.StepKind { return models.StepKindUser }
 
-func (e *tortureEngine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipeline) (*models.Workflow, error) {
+func (e *tortureEngine) InitWorkflow(twf workflow.WorkflowSpec, tpl workflow.PipelineSpec) (*models.Workflow, error) {
 	var spec struct {
 		Steps []struct {
 			Name    string `yaml:"name"`

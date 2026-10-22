@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/workflow"
 )
 
 func TestFailOrphanedWorkflowsOnlyTouchesWorkWithNoOwner(t *testing.T) {
@@ -13,7 +13,7 @@ func TestFailOrphanedWorkflowsOnlyTouchesWorkWithNoOwner(t *testing.T) {
 	database := newTestDB(t)
 
 	const repo = "did:plc:orphanrepo"
-	tpl := tangled.Pipeline{Workflows: []*tangled.Pipeline_Workflow{{Name: "build"}}}
+	tpl := workflow.PipelineSpec{Workflows: []*workflow.WorkflowSpec{{Name: "build"}}}
 	enqueue := func(id string) {
 		t.Helper()
 		record := &models.PipelineRecord{ID: models.PipelineId(id), RepoDID: repo}

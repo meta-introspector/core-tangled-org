@@ -16,7 +16,6 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/gitutil"
 	"tangled.org/core/knotfeed"
 	"tangled.org/core/spindle/models"
@@ -136,14 +135,14 @@ func (h *hookEnv) seedPushPipeline(t *testing.T, id, ref, oldSha, newSha string)
 	t.Helper()
 	repoDid := testRepoDid.String()
 	actor := testBob.String()
-	raw := tangled.Pipeline{
-		TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
+	raw := workflow.PipelineSpec{
+		TriggerMetadata: &workflow.TriggerMetadata{
 			Kind:  string(workflow.TriggerKindPush),
-			Repo:  &tangled.Pipeline_TriggerRepo{Knot: h.k.Host, RepoDid: &repoDid, Did: testOwner.String()},
-			Push:  &tangled.Pipeline_PushTriggerData{Ref: ref, OldSha: oldSha, NewSha: newSha},
+			Repo:  &workflow.TriggerRepo{Knot: h.k.Host, RepoDid: &repoDid, Did: testOwner.String()},
+			Push:  &workflow.PushTriggerData{Ref: ref, OldSha: oldSha, NewSha: newSha},
 			Actor: &actor,
 		},
-		Workflows: []*tangled.Pipeline_Workflow{{Name: "ci.yml"}},
+		Workflows: []*workflow.WorkflowSpec{{Name: "ci.yml"}},
 	}
 	record, err := pipelinecodec.FromTangled(models.PipelineId(id), time.Now(), raw)
 	if err != nil {
@@ -488,9 +487,9 @@ func TestPathsGatedWorkflowsRunWhenTheChangedFilesCantBeTold(t *testing.T) {
 	}
 	compile := func(changed []string) int {
 		c := workflow.Compiler{
-			Trigger: tangled.Pipeline_TriggerMetadata{
+			Trigger: workflow.TriggerMetadata{
 				Kind: string(workflow.TriggerKindPush),
-				Push: &tangled.Pipeline_PushTriggerData{Ref: "refs/heads/main"},
+				Push: &workflow.PushTriggerData{Ref: "refs/heads/main"},
 			},
 			ChangedFiles: changed,
 		}

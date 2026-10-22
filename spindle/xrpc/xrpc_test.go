@@ -25,6 +25,7 @@ import (
 	"tangled.org/core/spindle/models"
 	pipelinecodec "tangled.org/core/spindle/pipeline"
 	"tangled.org/core/spindle/secrets"
+	"tangled.org/core/workflow"
 	"tangled.org/core/xrpc/serviceauth"
 )
 
@@ -34,7 +35,7 @@ type mockTrigger struct {
 	workflowDefinitions []*models.WorkflowDefinition
 }
 
-func (m *mockTrigger) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull PullContext, inputs []*tangled.Pipeline_Pair) (syntax.ATURI, error) {
+func (m *mockTrigger) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull PullContext, inputs []*workflow.TriggerPair) (syntax.ATURI, error) {
 	m.triggered = true
 	m.actor = actor
 	return "at://did:web:knot.test/sh.tangled.pipeline/testrkey", nil
@@ -48,7 +49,7 @@ func (m *mockTrigger) ListWorkflowDefinitions(context.Context, syntax.DID, strin
 	return m.workflowDefinitions, nil
 }
 
-func createTestPipeline(t *testing.T, database *db.DB, id models.PipelineId, raw tangled.Pipeline) {
+func createTestPipeline(t *testing.T, database *db.DB, id models.PipelineId, raw workflow.PipelineSpec) {
 	t.Helper()
 	record, err := pipelinecodec.FromTangled(id, time.Now(), raw)
 	if err != nil {
@@ -208,19 +209,19 @@ func TestCancelPipeline_RBAC(t *testing.T) {
 
 	pipelineTid := "3mrkp6iz6os2o"
 	repoDidStr := repoDid.String()
-	tpl := tangled.Pipeline{
-		TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
+	tpl := workflow.PipelineSpec{
+		TriggerMetadata: &workflow.TriggerMetadata{
 			Kind: "manual",
-			Repo: &tangled.Pipeline_TriggerRepo{
+			Repo: &workflow.TriggerRepo{
 				RepoDid: &repoDidStr,
 				Knot:    "knot.test",
 				Did:     repoOwnerDid.String(),
 			},
-			Manual: &tangled.Pipeline_ManualTriggerData{
+			Manual: &workflow.ManualTriggerData{
 				Sha: "1111111111111111111111111111111111111111",
 			},
 		},
-		Workflows: []*tangled.Pipeline_Workflow{
+		Workflows: []*workflow.WorkflowSpec{
 			{Name: "test-workflow"},
 		},
 	}

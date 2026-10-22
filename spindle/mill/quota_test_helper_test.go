@@ -4,9 +4,9 @@ import (
 	"testing"
 	"time"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/quota"
+	"tangled.org/core/workflow"
 )
 
 // fair manager over the real store with no limits configured, so tests keep
@@ -32,11 +32,11 @@ func testLimitedQuotaManager(t *testing.T, bdb *db.DB, defaults quota.Resources)
 
 // pipeline metadata carrying the identity every engine now demands, and the
 // only place the mill is allowed to learn who to charge
-func testPipeline() tangled.Pipeline {
+func testPipeline() workflow.PipelineSpec {
 	repoDID := "did:plc:testrepo"
-	return tangled.Pipeline{
-		TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
-			Repo: &tangled.Pipeline_TriggerRepo{
+	return workflow.PipelineSpec{
+		TriggerMetadata: &workflow.TriggerMetadata{
+			Repo: &workflow.TriggerRepo{
 				Knot:    "knot.test",
 				Did:     "did:plc:testowner",
 				RepoDid: &repoDID,

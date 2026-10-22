@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
@@ -20,6 +19,7 @@ import (
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/secrets"
+	"tangled.org/core/workflow"
 )
 
 const executorRunToken = "eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJkaWQ6cGxjOnRlc3RyZXBvIn0.c2lnbmF0dXJl"
@@ -52,7 +52,7 @@ func (recordingStep) Name() string          { return "run" }
 func (recordingStep) Command() string       { return "true" }
 func (recordingStep) Kind() models.StepKind { return models.StepKindUser }
 
-func (e *recordingEngine) InitWorkflow(twf tangled.Pipeline_Workflow, _ tangled.Pipeline) (*models.Workflow, error) {
+func (e *recordingEngine) InitWorkflow(twf workflow.WorkflowSpec, _ workflow.PipelineSpec) (*models.Workflow, error) {
 	return &models.Workflow{Name: twf.Name, Steps: []models.Step{recordingStep{}}}, nil
 }
 
@@ -135,7 +135,7 @@ func TestExecutorHostedStepsCarryTheRunIDToken(t *testing.T) {
 	pipelineId := models.PipelineId("3mrkp6iz6os2o")
 	wid := models.WorkflowId{PipelineId: pipelineId, Name: "build"}
 	audience := "//iam.googleapis.com/projects/tangled/locations/global/workloadIdentityPools/ci/providers/spindle"
-	twf := tangled.Pipeline_Workflow{Name: "build", Audience: &audience, Raw: "steps:\n  - name: run\n    command: true\n"}
+	twf := workflow.WorkflowSpec{Name: "build", Audience: &audience, Raw: "steps:\n  - name: run\n    command: true\n"}
 	wf, err := be.InitWorkflow(twf, testPipeline())
 	if err != nil {
 		t.Fatalf("InitWorkflow: %v", err)

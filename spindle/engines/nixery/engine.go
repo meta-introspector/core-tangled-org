@@ -19,13 +19,13 @@ import (
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/stdcopy"
 	"gopkg.in/yaml.v3"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/log"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
+	"tangled.org/core/workflow"
 )
 
 const (
@@ -86,7 +86,7 @@ type addlFields struct {
 	mounts    []mount.Mount
 }
 
-func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipeline) (*models.Workflow, error) {
+func (e *Engine) InitWorkflow(twf workflow.WorkflowSpec, tpl workflow.PipelineSpec) (*models.Workflow, error) {
 	swf := &models.Workflow{}
 	addl := addlFields{}
 

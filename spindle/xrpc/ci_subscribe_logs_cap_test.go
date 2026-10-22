@@ -7,22 +7,22 @@ import (
 	"testing"
 
 	"github.com/gorilla/websocket"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/workflow"
 )
 
 func TestLogStreamRefusesMoreWorkflowsThanItFollows(t *testing.T) {
 	x, _, repo := newOrgPipelineXrpc(t)
 	wide := models.PipelineId("wide-pipeline")
-	var workflows []*tangled.Pipeline_Workflow
+	var workflows []*workflow.WorkflowSpec
 	var names []string
 	for i := range maxLogWorkflows + 50 {
 		name := fmt.Sprintf("w%d.yml", i)
-		workflows = append(workflows, &tangled.Pipeline_Workflow{Name: name})
+		workflows = append(workflows, &workflow.WorkflowSpec{Name: name})
 		names = append(names, name)
 	}
-	createTestPipeline(t, x.Db, wide, tangled.Pipeline{
-		TriggerMetadata: &tangled.Pipeline_TriggerMetadata{Kind: "push", Repo: &tangled.Pipeline_TriggerRepo{RepoDid: &repo}, Push: &tangled.Pipeline_PushTriggerData{NewSha: strings.Repeat("3", 40)}},
+	createTestPipeline(t, x.Db, wide, workflow.PipelineSpec{
+		TriggerMetadata: &workflow.TriggerMetadata{Kind: "push", Repo: &workflow.TriggerRepo{RepoDid: &repo}, Push: &workflow.PushTriggerData{NewSha: strings.Repeat("3", 40)}},
 		Workflows:       workflows,
 	})
 	url, _ := serveLogStream(t, x)

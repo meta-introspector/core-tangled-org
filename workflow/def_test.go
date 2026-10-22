@@ -8,7 +8,6 @@ import (
 
 	"github.com/robfig/cron/v3"
 	"github.com/stretchr/testify/assert"
-	"tangled.org/core/api/tangled"
 )
 
 func TestUnmarshalWorkflowWithBranch(t *testing.T) {
@@ -407,9 +406,9 @@ func TestMatchesAnyFile(t *testing.T) {
 }
 
 func TestConstraintMatch_PathsFilter(t *testing.T) {
-	pushTrigger := tangled.Pipeline_TriggerMetadata{
+	pushTrigger := TriggerMetadata{
 		Kind: string(TriggerKindPush),
-		Push: &tangled.Pipeline_PushTriggerData{
+		Push: &PushTriggerData{
 			Ref: "refs/heads/main",
 		},
 	}
@@ -602,9 +601,9 @@ func TestConstraintMatch_PathsFilterWithUnknownChangedFiles(t *testing.T) {
 	}
 
 	t.Run("a push we could not diff runs", func(t *testing.T) {
-		trigger := tangled.Pipeline_TriggerMetadata{
+		trigger := TriggerMetadata{
 			Kind: string(TriggerKindPush),
-			Push: &tangled.Pipeline_PushTriggerData{Ref: "refs/heads/main"},
+			Push: &PushTriggerData{Ref: "refs/heads/main"},
 		}
 		matched, err := constraint("push").Match(trigger, nil)
 		assert.NoError(t, err)
@@ -612,9 +611,9 @@ func TestConstraintMatch_PathsFilterWithUnknownChangedFiles(t *testing.T) {
 	})
 
 	t.Run("a pull request keeps skipping on a list that does not match", func(t *testing.T) {
-		trigger := tangled.Pipeline_TriggerMetadata{
+		trigger := TriggerMetadata{
 			Kind:        string(TriggerKindPullRequest),
-			PullRequest: &tangled.Pipeline_PullRequestTriggerData{TargetBranch: "main"},
+			PullRequest: &PullRequestTriggerData{TargetBranch: "main"},
 		}
 		matched, err := constraint("pull_request").Match(trigger, nil)
 		assert.NoError(t, err)
@@ -623,10 +622,10 @@ func TestConstraintMatch_PathsFilterWithUnknownChangedFiles(t *testing.T) {
 }
 
 func TestConstraintMatch_PullRequestTypes(t *testing.T) {
-	prTrigger := func(action string) tangled.Pipeline_TriggerMetadata {
-		return tangled.Pipeline_TriggerMetadata{
+	prTrigger := func(action string) TriggerMetadata {
+		return TriggerMetadata{
 			Kind: string(TriggerKindPullRequest),
-			PullRequest: &tangled.Pipeline_PullRequestTriggerData{
+			PullRequest: &PullRequestTriggerData{
 				Action:       &action,
 				TargetBranch: "main",
 			},
@@ -683,9 +682,9 @@ func TestConstraintMatch_PullRequestTypes(t *testing.T) {
 func TestMatch_ManualDispatch(t *testing.T) {
 	// manual dispatch is policy-free: every workflow matches regardless of its
 	// declared event/branch/tag/path constraints. Selection is the caller's job.
-	manualTrigger := tangled.Pipeline_TriggerMetadata{
+	manualTrigger := TriggerMetadata{
 		Kind:   string(TriggerKindManual),
-		Manual: &tangled.Pipeline_ManualTriggerData{Sha: "deadbeef"},
+		Manual: &ManualTriggerData{Sha: "deadbeef"},
 	}
 
 	workflows := []Workflow{

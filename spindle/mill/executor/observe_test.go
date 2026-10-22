@@ -10,12 +10,12 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/config"
 	millv1 "tangled.org/core/spindle/mill/proto/gen"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/secrets"
+	"tangled.org/core/workflow"
 )
 
 const maskedToken = "eyJhbGciOiJFUzI1NiJ9.eyJzdWIiOiJkaWQ6cGxjOnJlcG8ifQ.c2ln"
@@ -55,8 +55,8 @@ func TestLiveStreamMasksEncodedCredentials(t *testing.T) {
 		wf:         &models.Workflow{Name: "build", Steps: []models.Step{fakeStep{}}},
 		pipeline: &models.Pipeline{
 			RepoDid: repoDid,
-			TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
-				Repo: &tangled.Pipeline_TriggerRepo{RepoDid: &repoDidString},
+			TriggerMetadata: &workflow.TriggerMetadata{
+				Repo: &workflow.TriggerRepo{RepoDid: &repoDidString},
 			},
 			TrustedSource: true,
 		},

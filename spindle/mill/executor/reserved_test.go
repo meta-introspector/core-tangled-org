@@ -18,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
@@ -29,6 +28,7 @@ import (
 	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
 	"tangled.org/core/spindle/storage"
+	"tangled.org/core/workflow"
 )
 
 type captureEncoder struct {
@@ -89,7 +89,7 @@ type fakeEngine struct {
 	initErr        error
 }
 
-func (e *fakeEngine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipeline) (*models.Workflow, error) {
+func (e *fakeEngine) InitWorkflow(twf workflow.WorkflowSpec, tpl workflow.PipelineSpec) (*models.Workflow, error) {
 	if e.initErr != nil {
 		return nil, e.initErr
 	}
@@ -170,13 +170,13 @@ func (fakeStep) Kind() models.StepKind { return models.StepKindUser }
 
 func testReserveSeat(t *testing.T, leaseID, engineName string) *millv1.ReserveSeat {
 	t.Helper()
-	twf, err := json.Marshal(tangled.Pipeline_Workflow{Name: "build"})
+	twf, err := json.Marshal(workflow.WorkflowSpec{Name: "build"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	repoDID := "did:web:example.com"
-	tpl, err := json.Marshal(tangled.Pipeline{TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
-		Repo: &tangled.Pipeline_TriggerRepo{RepoDid: &repoDID},
+	tpl, err := json.Marshal(workflow.PipelineSpec{TriggerMetadata: &workflow.TriggerMetadata{
+		Repo: &workflow.TriggerRepo{RepoDid: &repoDID},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -614,8 +614,8 @@ func TestHandleCommitPreservesPreauthorizedSecrets(t *testing.T) {
 		wf:         &models.Workflow{Name: "build", Steps: []models.Step{fakeStep{}}},
 		pipeline: &models.Pipeline{
 			RepoDid: repoDid,
-			TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
-				Repo: &tangled.Pipeline_TriggerRepo{RepoDid: &repoDidString},
+			TriggerMetadata: &workflow.TriggerMetadata{
+				Repo: &workflow.TriggerRepo{RepoDid: &repoDidString},
 			},
 			TrustedSource: true,
 		},
@@ -800,9 +800,9 @@ func TestHandleCommitRejectsCachesAndSecretsForForkSource(t *testing.T) {
 		},
 		pipeline: &models.Pipeline{
 			RepoDid: targetRepoDid,
-			TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
+			TriggerMetadata: &workflow.TriggerMetadata{
 				SourceRepo: &sourceRepoDid,
-				Repo:       &tangled.Pipeline_TriggerRepo{RepoDid: &sourceRepoDid},
+				Repo:       &workflow.TriggerRepo{RepoDid: &sourceRepoDid},
 			},
 		},
 	}
@@ -1555,8 +1555,8 @@ func TestTimerRace(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	twf, _ := json.Marshal(tangled.Pipeline_Workflow{Name: "build"})
-	tpl, _ := json.Marshal(tangled.Pipeline{TriggerMetadata: &tangled.Pipeline_TriggerMetadata{}})
+	twf, _ := json.Marshal(workflow.WorkflowSpec{Name: "build"})
+	tpl, _ := json.Marshal(workflow.PipelineSpec{TriggerMetadata: &workflow.TriggerMetadata{}})
 
 	inner := &fakeEngine{}
 	e.engines = map[string]models.Engine{"microvm": inner}

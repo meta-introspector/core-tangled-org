@@ -10,10 +10,10 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/workflow"
 )
 
 type JobRow struct {
@@ -21,8 +21,8 @@ type JobRow struct {
 	Owner       string // the repo owner, or the repo itself if it isn't known yet
 	RepoDid     string
 	PipelineId  models.PipelineId
-	SourceRepo  *tangled.Pipeline_TriggerRepo
-	Tpl         tangled.Pipeline
+	SourceRepo  *workflow.TriggerRepo
+	Tpl         workflow.PipelineSpec
 	Traceparent string
 	Tracestate  string
 	CreatedAtNs int64
@@ -59,8 +59,8 @@ func (d *DB) EnqueuePipeline(
 	ctx context.Context,
 	repoDid string,
 	record *models.PipelineRecord,
-	sourceRepo *tangled.Pipeline_TriggerRepo,
-	tpl tangled.Pipeline,
+	sourceRepo *workflow.TriggerRepo,
+	tpl workflow.PipelineSpec,
 	traceparent, tracestate string,
 	n *notifier.Notifier,
 	guards ...EnqueueGuard,
@@ -199,7 +199,7 @@ func (d *DB) DequeueJob(ctx context.Context, running map[string]int) (*JobRow, e
 	// failing the pipeline has to commit with the delete, the job row is gone after
 	decodeErr := json.Unmarshal([]byte(tplJson), &row.Tpl)
 	if decodeErr == nil && sourceRepoStr != nil {
-		row.SourceRepo = &tangled.Pipeline_TriggerRepo{}
+		row.SourceRepo = &workflow.TriggerRepo{}
 		decodeErr = json.Unmarshal([]byte(*sourceRepoStr), row.SourceRepo)
 	}
 	if decodeErr != nil {
@@ -216,7 +216,7 @@ func (d *DB) DequeueJob(ctx context.Context, running map[string]int) (*JobRow, e
 	return &row, nil
 }
 
-func sourceRepoJson(sr *tangled.Pipeline_TriggerRepo) []byte {
+func sourceRepoJson(sr *workflow.TriggerRepo) []byte {
 	if sr == nil {
 		return nil
 	}

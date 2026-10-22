@@ -3,8 +3,6 @@ package workflow
 import (
 	"errors"
 	"fmt"
-
-	"tangled.org/core/api/tangled"
 )
 
 type RawWorkflow struct {
@@ -15,7 +13,7 @@ type RawWorkflow struct {
 type RawPipeline = []RawWorkflow
 
 type Compiler struct {
-	Trigger      tangled.Pipeline_TriggerMetadata
+	Trigger      TriggerMetadata
 	ChangedFiles []string
 	Diagnostics  Diagnostics
 }
@@ -93,8 +91,8 @@ func (compiler *Compiler) Parse(p RawPipeline) Pipeline {
 }
 
 // convert a repositories' workflow files into a fully compiled pipeline that runners accept
-func (compiler *Compiler) Compile(p Pipeline) tangled.Pipeline {
-	cp := tangled.Pipeline{
+func (compiler *Compiler) Compile(p Pipeline) PipelineSpec {
+	cp := PipelineSpec{
 		TriggerMetadata: &compiler.Trigger,
 	}
 
@@ -111,7 +109,7 @@ func (compiler *Compiler) Compile(p Pipeline) tangled.Pipeline {
 	return cp
 }
 
-func (compiler *Compiler) compileWorkflow(w Workflow) *tangled.Pipeline_Workflow {
+func (compiler *Compiler) compileWorkflow(w Workflow) *WorkflowSpec {
 	matched, err := w.Match(compiler.Trigger, compiler.ChangedFiles)
 	if err != nil {
 		compiler.Diagnostics.AddError(
@@ -138,7 +136,7 @@ func (compiler *Compiler) compileWorkflow(w Workflow) *tangled.Pipeline_Workflow
 	}
 
 	o := w.CloneOpts.AsRecord()
-	cw := &tangled.Pipeline_Workflow{
+	cw := &WorkflowSpec{
 		Clone:  &o,
 		Engine: w.Engine,
 		Name:   w.Name,

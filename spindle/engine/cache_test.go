@@ -16,10 +16,10 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/storage"
+	"tangled.org/core/workflow"
 )
 
 type fakeStorage struct {
@@ -208,9 +208,9 @@ func TestScheduledCacheRestoresPushCacheOnSameRef(t *testing.T) {
 	sha := strings.Repeat("a", 40)
 	push, err := controller.Plan(ctx, &models.Pipeline{
 		RepoDid: repoDid,
-		TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
+		TriggerMetadata: &workflow.TriggerMetadata{
 			Kind: "push",
-			Push: &tangled.Pipeline_PushTriggerData{Ref: "refs/heads/main", NewSha: sha},
+			Push: &workflow.PushTriggerData{Ref: "refs/heads/main", NewSha: sha},
 		},
 	}, wf)
 	if err != nil {
@@ -227,9 +227,9 @@ func TestScheduledCacheRestoresPushCacheOnSameRef(t *testing.T) {
 		t.Run(ref, func(t *testing.T) {
 			bindings, err := controller.Plan(ctx, &models.Pipeline{
 				RepoDid: repoDid,
-				TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
+				TriggerMetadata: &workflow.TriggerMetadata{
 					Kind:     "schedule",
-					Schedule: &tangled.Pipeline_ScheduleTriggerData{Ref: ref, Sha: sha},
+					Schedule: &workflow.ScheduleTriggerData{Ref: ref, Sha: sha},
 				},
 			}, wf)
 			if err != nil {
@@ -253,13 +253,13 @@ func TestScheduledCacheRestoresPushCacheOnSameRef(t *testing.T) {
 func TestPullRequestCacheRefWithoutASourceBranch(t *testing.T) {
 	pull := "at://did:plc:repo/org.tangled.track.ticket/3kpull0000001"
 	for _, c := range []struct {
-		pr   tangled.Pipeline_PullRequestTriggerData
+		pr   workflow.PullRequestTriggerData
 		want string
 	}{
-		{tangled.Pipeline_PullRequestTriggerData{SourceBranch: "feature", Pull: &pull}, "refs/heads/feature"},
-		{tangled.Pipeline_PullRequestTriggerData{Pull: &pull}, pull},
+		{workflow.PullRequestTriggerData{SourceBranch: "feature", Pull: &pull}, "refs/heads/feature"},
+		{workflow.PullRequestTriggerData{Pull: &pull}, pull},
 	} {
-		if got := pipelineRef(&tangled.Pipeline_TriggerMetadata{Kind: "pull_request", PullRequest: &c.pr}); got != c.want {
+		if got := pipelineRef(&workflow.TriggerMetadata{Kind: "pull_request", PullRequest: &c.pr}); got != c.want {
 			t.Errorf("source branch %q: ref %q, want %q", c.pr.SourceBranch, got, c.want)
 		}
 	}

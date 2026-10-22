@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/config"
+	"tangled.org/core/workflow"
 )
 
 func writeTestImageSpec(t *testing.T, dir, name string, spec ImageSpec) {
@@ -39,10 +39,10 @@ func testEngine(t *testing.T, imageDir string) *Engine {
 	}
 }
 
-func testPipelineIdentity() tangled.Pipeline {
-	return tangled.Pipeline{
-		TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
-			Repo: &tangled.Pipeline_TriggerRepo{Did: "did:web:owner"},
+func testPipelineIdentity() workflow.PipelineSpec {
+	return workflow.PipelineSpec{
+		TriggerMetadata: &workflow.TriggerMetadata{
+			Repo: &workflow.TriggerRepo{Did: "did:web:owner"},
 		},
 	}
 }
@@ -62,7 +62,7 @@ func TestInitWorkflowRejectsConfigOnNonNixOSImage(t *testing.T) {
 	writeTestImageSpec(t, dir, "alpine", validImageSpec())
 
 	e := testEngine(t, dir)
-	_, err := e.InitWorkflow(tangled.Pipeline_Workflow{
+	_, err := e.InitWorkflow(workflow.WorkflowSpec{
 		Raw: `
 image: alpine
 dependencies:
@@ -85,7 +85,7 @@ func TestInitWorkflowPlainStepsOnNonNixOSImage(t *testing.T) {
 	writeTestImageSpec(t, dir, "alpine", validImageSpec())
 
 	e := testEngine(t, dir)
-	wf, err := e.InitWorkflow(tangled.Pipeline_Workflow{
+	wf, err := e.InitWorkflow(workflow.WorkflowSpec{
 		Raw: `
 image: alpine
 steps:
@@ -115,7 +115,7 @@ func TestInitWorkflowConfigOnNixOSImage(t *testing.T) {
 	writeTestImageSpec(t, dir, "nixos", spec)
 
 	e := testEngine(t, dir)
-	wf, err := e.InitWorkflow(tangled.Pipeline_Workflow{
+	wf, err := e.InitWorkflow(workflow.WorkflowSpec{
 		Raw: `
 image: nixos
 dependencies:
@@ -141,7 +141,7 @@ func TestInitWorkflowCachesRenameHint(t *testing.T) {
 	writeTestImageSpec(t, dir, "alpine", validImageSpec())
 
 	e := testEngine(t, dir)
-	_, err := e.InitWorkflow(tangled.Pipeline_Workflow{
+	_, err := e.InitWorkflow(workflow.WorkflowSpec{
 		Raw: `
 image: alpine
 caches:
@@ -150,7 +150,7 @@ steps:
   - name: hello
     command: hello
 `,
-	}, tangled.Pipeline{})
+	}, workflow.PipelineSpec{})
 	if err == nil {
 		t.Fatal("expected an error for the old caches key")
 	}

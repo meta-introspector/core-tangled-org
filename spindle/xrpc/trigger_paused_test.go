@@ -8,12 +8,12 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
-	"tangled.org/core/api/tangled"
+	"tangled.org/core/workflow"
 )
 
 type pausedTrigger struct{ mockTrigger }
 
-func (pausedTrigger) TriggerManual(context.Context, syntax.DID, syntax.DID, string, string, []string, syntax.DID, PullContext, []*tangled.Pipeline_Pair) (syntax.ATURI, error) {
+func (pausedTrigger) TriggerManual(context.Context, syntax.DID, syntax.DID, string, string, []string, syntax.DID, PullContext, []*workflow.TriggerPair) (syntax.ATURI, error) {
 	return "", ErrOwnerPaused
 }
 

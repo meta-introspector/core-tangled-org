@@ -8,10 +8,10 @@ import (
 	"log/slog"
 	"testing"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/engine"
 	millv1 "tangled.org/core/spindle/mill/proto/gen"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/workflow"
 )
 
 type placementEngine struct {
@@ -34,11 +34,11 @@ func TestHandleReserveRejectsMissingTriggerMetadata(t *testing.T) {
 		engines: map[string]models.Engine{"microvm": &fakeEngine{}},
 		active:  make(map[string]*reservation),
 	}
-	twf, err := json.Marshal(tangled.Pipeline_Workflow{Name: "build"})
+	twf, err := json.Marshal(workflow.WorkflowSpec{Name: "build"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	tpl, err := json.Marshal(tangled.Pipeline{})
+	tpl, err := json.Marshal(workflow.PipelineSpec{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,11 +79,11 @@ func TestHandleReserveValidatesPlacementBeforeAcquiringSlot(t *testing.T) {
 		engines: map[string]models.Engine{"microvm": eng},
 		active:  make(map[string]*reservation),
 	}
-	twf, err := json.Marshal(tangled.Pipeline_Workflow{Name: "build"})
+	twf, err := json.Marshal(workflow.WorkflowSpec{Name: "build"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	tpl, err := json.Marshal(tangled.Pipeline{TriggerMetadata: &tangled.Pipeline_TriggerMetadata{}})
+	tpl, err := json.Marshal(workflow.PipelineSpec{TriggerMetadata: &workflow.TriggerMetadata{}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,19 +157,19 @@ func TestHandleReserveKeepsTriggerMetadataForExecution(t *testing.T) {
 	e.engines = map[string]models.Engine{"microvm": &fakeEngine{}}
 
 	repoDID := "did:web:example.com"
-	metadata := &tangled.Pipeline_TriggerMetadata{
+	metadata := &workflow.TriggerMetadata{
 		Kind: "push",
-		Push: &tangled.Pipeline_PushTriggerData{
+		Push: &workflow.PushTriggerData{
 			NewSha: "0123456789abcdef",
 			Ref:    "refs/heads/main",
 		},
-		Repo: &tangled.Pipeline_TriggerRepo{RepoDid: &repoDID},
+		Repo: &workflow.TriggerRepo{RepoDid: &repoDID},
 	}
-	twf, err := json.Marshal(tangled.Pipeline_Workflow{Name: "build"})
+	twf, err := json.Marshal(workflow.WorkflowSpec{Name: "build"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	tpl, err := json.Marshal(tangled.Pipeline{TriggerMetadata: metadata})
+	tpl, err := json.Marshal(workflow.PipelineSpec{TriggerMetadata: metadata})
 	if err != nil {
 		t.Fatal(err)
 	}
