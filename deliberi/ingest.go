@@ -430,7 +430,15 @@ func (i *Ingester) planSubscription(e *jetstream.Event, uri string) writer {
 	}
 }
 
+// undoing a star or a follow takes its notice back, the same as erasing a comment
+func takeBack(uri string) writer {
+	return func(x deldb.Execer) error { return deldb.DeleteNotificationsFrom(x, uri) }
+}
+
 func (i *Ingester) planStar(ctx context.Context, e *jetstream.Event, uri string, notify bool) writer {
+	if e.Commit.Operation == jetstream.CommitOperationDelete {
+		return takeBack(uri)
+	}
 	if e.Commit.Operation != jetstream.CommitOperationCreate || !notify {
 		return nil
 	}
@@ -460,6 +468,9 @@ func (i *Ingester) planStar(ctx context.Context, e *jetstream.Event, uri string,
 }
 
 func (i *Ingester) planFollow(e *jetstream.Event, uri string, notify bool) writer {
+	if e.Commit.Operation == jetstream.CommitOperationDelete {
+		return takeBack(uri)
+	}
 	if e.Commit.Operation != jetstream.CommitOperationCreate || !notify {
 		return nil
 	}

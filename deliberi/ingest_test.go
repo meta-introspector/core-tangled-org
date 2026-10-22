@@ -961,6 +961,26 @@ func TestFollowNotifiesRkeySubject(t *testing.T) {
 	}
 }
 
+func TestUndoingAStarOrFollowTakesTheNoticeBack(t *testing.T) {
+	i := newTestIngester(t, fakeBobbin{})
+	const follow = `{"$type":"org.tangled.graph.follow","createdAt":"2026-01-01T00:00:00Z"}`
+	mustProcess(t, i,
+		starFrame(editorDid, repoDid, "star1"),
+		frame(editorDid, jetstream.CommitOperationCreate, followNSID, ownerDid, "r1", follow),
+	)
+	if got := countFor(t, i, ownerDid); got != 2 {
+		t.Fatalf("owner rows = %d, want the star and the follow", got)
+	}
+
+	mustProcess(t, i,
+		frame(editorDid, jetstream.CommitOperationDelete, starNSID, "star1", "r2", ""),
+		frame(editorDid, jetstream.CommitOperationDelete, followNSID, ownerDid, "r3", ""),
+	)
+	if got := countFor(t, i, ownerDid); got != 0 {
+		t.Errorf("owner rows = %d, want both taken back", got)
+	}
+}
+
 func TestPutEntityKeepsKnownFields(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 	first := deldb.Entity{Title: "t1", RepoDid: repoDid, Kind: models.EntityKindPull, State: "open", Author: editorDid, Cid: "c1"}
