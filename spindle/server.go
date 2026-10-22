@@ -13,7 +13,6 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	pathpkg "path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -533,7 +532,7 @@ func (s *Spindle) Start(ctx context.Context) error {
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), serverShutdownTimeout)
 	shutdownErr := server.Shutdown(shutdownCtx)
 	cancelShutdown()
-	// notify work can outlive the handler, so wait for it before the run ends
+	// give notify work a moment before the run ends, since it can outlast the handler
 	notifyDone := make(chan struct{})
 	go func() {
 		s.notifyWork.Wait()
@@ -805,7 +804,7 @@ func Run(ctx context.Context) error {
 	return s.Start(ctx)
 }
 
-// no write timeout since log streams run for hours, and a websocket upgrade clears the read deadline
+// no write timeout, log streams run for hours and would get cut off
 func newHTTPServer(addr string, handler http.Handler) *http.Server {
 	return &http.Server{
 		Addr:              addr,
@@ -929,8 +928,7 @@ func (s *Spindle) resolveSourceRepoInfo(ctx context.Context, repoDid syntax.DID)
 		return s.buildTriggerRepo(ctx, repo)
 	}
 
-	// git sync must not point at an arbitrary endpoint, so the knot comes from the did doc
-	// and the owner's pds has to confirm what that knot says
+	// the knot comes from the did doc, not the caller, or the source could point anywhere
 	k, err := s.knots.KnotOf(ctx, repoDid)
 	if err != nil {
 		return nil, fmt.Errorf("verify sourceRepo %s: %w", repoDid, err)
@@ -998,12 +996,11 @@ func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId,
 		return "", fmt.Errorf("creating pipeline: %w", err)
 	}
 	err = s.processPipeline(ctx, repoDid, tpl, record, sourceRepo)
-	// a pause or wipe can land during the checkout, so either error means nothing to enqueue
+	// both errors mean nothing to enqueue, since a pause or wipe can land mid checkout
 	if errors.Is(err, db.ErrOwnerPaused) || errors.Is(err, db.ErrNotServed) {
 		l.Info("nothing enqueued, the owner is paused or the repo is gone", "repo", repoDid)
 		return "", nil
 	}
-	// the id is only real once the pipeline row exists
 	if err != nil {
 		return "", err
 	}
@@ -1040,7 +1037,7 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 	} else if ban != nil {
 		return "", fmt.Errorf("repo %s is banned", repoDid)
 	}
-	// checked before the checkout, so a paused owner gets an error and not an empty match
+	// checked before the checkout, otherwise a paused owner matches nothing instead of erroring
 	if gate, err := s.db.Gate(&s.cfg.Server, repoDid); err != nil {
 		return "", fmt.Errorf("checking admission: %w", err)
 	} else if gate.Paused {
@@ -1152,11 +1149,7 @@ func (s *Spindle) ListWorkflowDefinitions(ctx context.Context, repoDid syntax.DI
 }
 
 func (s *Spindle) loadWorkflowDefinitions(ctx context.Context, repoDid syntax.DID, ref string) ([]*models.WorkflowDefinition, error) {
-	repoCloneURI, repoPath, _, err := s.resolveCheckout(ctx, repoDid, "")
-	if err != nil {
-		return nil, err
-	}
-	rawPipeline, commit, err := s.loadPipeline(ctx, repoCloneURI, repoPath, ref)
+	rawPipeline, commit, err := s.readWorkflowDir(ctx, repoDid, ref)
 	if err != nil {
 		return nil, fmt.Errorf("loading pipeline: %w", err)
 	}
@@ -1172,7 +1165,7 @@ func (s *Spindle) loadWorkflowDefinitions(ctx context.Context, repoDid syntax.DI
 }
 
 func (s *Spindle) DescribeWorkflowDefinition(ctx context.Context, repoDid syntax.DID, sha string, sourceRepo syntax.DID) (*tangled.CiDescribeWorkflowDefinition_Output, error) {
-	// anyone can ask, so the source repo must be one we already serve
+	// anyone can ask, the source has to be a repo we already serve
 	if sourceRepo != "" && sourceRepo != repoDid {
 		if _, err := s.db.GetRepoByDid(sourceRepo); errors.Is(err, sql.ErrNoRows) {
 			return nil, xrpc.ErrSourceRepoNotServed
@@ -1186,12 +1179,11 @@ func (s *Spindle) DescribeWorkflowDefinition(ctx context.Context, repoDid syntax
 }
 
 func (s *Spindle) loadWorkflowDefinition(ctx context.Context, repoDid syntax.DID, sha string, sourceRepo syntax.DID) (*tangled.CiDescribeWorkflowDefinition_Output, error) {
-	repoCloneUri, repoPath, _, err := s.resolveCheckout(ctx, repoDid, sourceRepo)
-	if err != nil {
-		return nil, err
+	readFrom := repoDid
+	if sourceRepo != "" {
+		readFrom = sourceRepo
 	}
-
-	rawPipeline, _, err := s.loadPipeline(ctx, repoCloneUri, repoPath, sha)
+	rawPipeline, _, err := s.readWorkflowDir(ctx, readFrom, sha)
 	if err != nil {
 		return nil, fmt.Errorf("loading pipeline: %w", err)
 	}
@@ -1250,11 +1242,11 @@ var (
 // a 4xx means the knot won't serve that commit, a retry gets the same answer unless it was busy
 func refusedByKnot(err error) bool {
 	msg := err.Error()
-	// upload-pack reports an unknown sha as a 200, so there's no status code to check
+	// upload-pack answers 200 for an unknown sha, which leaves only the message to match
 	if strings.Contains(msg, "not our ref") || strings.Contains(msg, "unadvertised object") {
 		return true
 	}
-	// a plain 404 on info/refs only shows up in the message text
+	// info/refs 404s only show up in the message text
 	if strings.Contains(msg, "fatal: repository '") && strings.Contains(msg, "' not found") {
 		return true
 	}
@@ -1286,29 +1278,8 @@ func (s *Spindle) loadPipeline(ctx context.Context, repoUri, repoPath, rev strin
 		return nil, "", fmt.Errorf("resolving checked out commit: %w", err)
 	}
 	commit := strings.TrimSpace(string(head))
-
-	// a committed .tangled symlink could point the checkout at files on this host
-	listing, err := gitutil.Output(ctx, "-C", repoPath, "ls-tree", "-z", commit, workflow.WorkflowDir+"/")
-	if err != nil {
-		return nil, "", fmt.Errorf("listing %s: %w", workflow.WorkflowDir, err)
-	}
-	var rawPipeline workflow.RawPipeline
-	for _, entry := range strings.Split(string(listing), "\x00") {
-		meta, path, ok := strings.Cut(entry, "\t")
-		fields := strings.Fields(meta)
-		if !ok || len(fields) != 3 || (fields[0] != "100644" && fields[0] != "100755") {
-			continue
-		}
-		if len(rawPipeline) >= maxWorkflowFiles {
-			return nil, "", fmt.Errorf("%w: more than %d files under %s", errTooManyWorkflowFiles, maxWorkflowFiles, workflow.WorkflowDir)
-		}
-		contents, err := gitutil.Output(ctx, "-C", repoPath, "cat-file", "blob", fields[2])
-		if err != nil {
-			return nil, "", fmt.Errorf("reading raw content of '%s': %w", path, err)
-		}
-		rawPipeline = append(rawPipeline, workflow.RawWorkflow{Name: pathpkg.Base(path), Contents: contents})
-	}
-	return rawPipeline, commit, nil
+	rawPipeline, err := readWorkflowTree(ctx, gitutil.Output, repoPath, commit)
+	return rawPipeline, commit, err
 }
 
 func (s *Spindle) newRepoPath(repo syntax.DID) string {
@@ -1371,7 +1342,7 @@ func (s *Spindle) StartJobWorkers(ctx context.Context) {
 					s.l.Error("failed to dequeue job", "error", err)
 				}
 				if job == nil {
-					// a failed dequeue can leave jobs queued with nothing to wake us, so retry on a timer
+					// polls because a failed dequeue can leave jobs queued with nobody to wake us
 					var retry <-chan time.Time
 					if err != nil {
 						retry = time.After(dequeueRetryDelay)
@@ -1566,7 +1537,7 @@ func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Du
 
 func (s *Spindle) processPipeline(ctx context.Context, repoDid syntax.DID, tpl tangled.Pipeline, record *models.PipelineRecord, sourceRepo *tangled.Pipeline_TriggerRepo) error {
 	traceparent, tracestate := observability.InjectToTraceparentAndTracestate(ctx)
-	// only the insert holds the repo lock, so a wipe can't land in the middle of it
+	// only the insert holds the repo lock, which keeps a wipe from landing halfway through
 	err := func() error {
 		defer s.lockRepo(repoDid).Unlock()
 		return s.db.EnqueuePipeline(s.rootCtx, repoDid.String(), record, sourceRepo, tpl, traceparent, tracestate, s.n, db.Admitted(&s.cfg.Server))

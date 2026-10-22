@@ -16,7 +16,7 @@ import (
 // WaitDelay stops waits on output held open by git's children
 const WaitDelay = 10 * time.Second
 
-// LC_ALL=C keeps git's messages in english, callers read its stderr
+// LC_ALL=C keeps git's messages in english, callers match on its stderr
 func Command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, "git", args...)
 	cmd.Env = append(os.Environ(), "LC_ALL=C")
@@ -57,8 +57,17 @@ func Run(ctx context.Context, args ...string) error {
 }
 
 func Output(ctx context.Context, args ...string) ([]byte, error) {
-	var stdout, stderr bytes.Buffer
+	return output(Command(ctx, args...))
+}
+
+func OutputOffline(ctx context.Context, args ...string) ([]byte, error) {
 	cmd := Command(ctx, args...)
+	cmd.Env = append(cmd.Env, "GIT_NO_LAZY_FETCH=1")
+	return output(cmd)
+}
+
+func output(cmd *exec.Cmd) ([]byte, error) {
+	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {

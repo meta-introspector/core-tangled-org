@@ -36,6 +36,9 @@ var (
 	ErrTooManyRecords = errors.New("more records than spindle pages through")
 	ErrNotFound       = errors.New("record not found on the knot")
 	ErrNoKnot         = errors.New("repo did document names no knot")
+	ErrPathNotFound   = errors.New("path not found on the knot")
+	ErrBlobTooLarge   = errors.New("blob is larger than spindle reads")
+	ErrRefNotFound    = errors.New("branch or tag not found on the knot")
 )
 
 type Knot struct {
@@ -152,7 +155,6 @@ type RecordVersion struct {
 	Editor syntax.DID
 }
 
-// a version without a cid is a removal, so it's skipped
 func (c *Client) ListRecordVersions(ctx context.Context, k Knot, repo syntax.DID, collection syntax.NSID, rkey string) ([]RecordVersion, error) {
 	uri := fmt.Sprintf("at://%s/%s/%s", repo, collection, rkey)
 	var versions []RecordVersion
@@ -204,6 +206,64 @@ func (c *Client) GetBranch(ctx context.Context, k Knot, repo syntax.DID, name st
 	return out.Hash, nil
 }
 
+type TreeEntry struct {
+	Name string
+	Mode string // octal, as the knot sends it
+	Size int64
+}
+
+// GetTree gives ErrPathNotFound when ref has no such directory
+func (c *Client) GetTree(ctx context.Context, k Knot, repo syntax.DID, ref, path string) ([]TreeEntry, error) {
+	q := url.Values{}
+	q.Set("repo", repo.String())
+	q.Set("ref", ref)
+	q.Set("path", path)
+	var out org_tangled.GitGetTree_Output
+	if err := c.get(ctx, k, org_tangled.GitGetTreeNSID, q, &out); err != nil {
+		return nil, err
+	}
+	entries := make([]TreeEntry, 0, len(out.Entries))
+	for _, e := range out.Entries {
+		if e != nil {
+			entries = append(entries, TreeEntry{Name: e.Name, Mode: e.Mode, Size: e.Size})
+		}
+	}
+	return entries, nil
+}
+
+// GetBlob gives ErrPathNotFound when ref has no such file, ErrBlobTooLarge past the response cap
+func (c *Client) GetBlob(ctx context.Context, k Knot, repo syntax.DID, ref, path string) ([]byte, error) {
+	q := url.Values{}
+	q.Set("repo", repo.String())
+	q.Set("ref", ref)
+	q.Set("path", path)
+	body, err := c.fetch(ctx, k, org_tangled.GitGetBlobNSID, q)
+	if err != nil {
+		return nil, err
+	}
+	defer body.Close()
+	data, err := io.ReadAll(io.LimitReader(body, maxResponseBody+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxResponseBody {
+		return nil, fmt.Errorf("%s of %s: %w", path, repo, ErrBlobTooLarge)
+	}
+	return data, nil
+}
+
+// the oid of the commit the tag points at, peeled when the tag is annotated
+func (c *Client) GetTag(ctx context.Context, k Knot, repo syntax.DID, name string) (string, error) {
+	q := url.Values{}
+	q.Set("repo", repo.String())
+	q.Set("tag", name)
+	var out org_tangled.GitGetTag_Output
+	if err := c.get(ctx, k, org_tangled.GitGetTagNSID, q, &out); err != nil {
+		return "", err
+	}
+	return out.Oid, nil
+}
+
 func (c *Client) base(k Knot) string {
 	if k.Scheme != "" {
 		return k.Scheme + "://" + k.Host
@@ -226,31 +286,48 @@ func hostScheme(dev bool, host string) string {
 
 // no service auth yet, so private repos would need it added here
 func (c *Client) get(ctx context.Context, k Knot, method string, q url.Values, out any) error {
+	body, err := c.fetch(ctx, k, method, q)
+	if err != nil {
+		return err
+	}
+	defer body.Close()
+	return json.NewDecoder(io.LimitReader(body, maxResponseBody)).Decode(out)
+}
+
+func (c *Client) fetch(ctx context.Context, k Knot, method string, q url.Values) (io.ReadCloser, error) {
 	u := fmt.Sprintf("%s/xrpc/%s?%s", c.base(k), method, q.Encode())
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	if resp.StatusCode == http.StatusOK {
+		return resp.Body, nil
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
-		// only the knot naming the miss counts, a bare 404 from a proxy in front of it
-		// would otherwise read as the repo being gone and wipe its secrets
-		if isNotFound(body) {
-			return fmt.Errorf("%s: %w", method, ErrNotFound)
-		}
-		return fmt.Errorf("%s on %s answered %s: %s", method, k.Host, resp.Status, body)
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
+	// only the knot naming the miss counts, a bare 404 from a proxy
+	// would look like the repo is gone and wipe its secrets
+	switch errorName(body) {
+	case "RecordNotFound", "RepoNotFound":
+		return nil, fmt.Errorf("%s: %w", method, ErrNotFound)
+	case "BranchNotFound", "RefNotFound":
+		return nil, fmt.Errorf("%s: %w", method, ErrRefNotFound)
+	case "PathNotFound", "FileNotFound":
+		return nil, fmt.Errorf("%s: %w", method, ErrPathNotFound)
 	}
-	return json.NewDecoder(io.LimitReader(resp.Body, maxResponseBody)).Decode(out)
+	return nil, fmt.Errorf("%s on %s answered %s: %s", method, k.Host, resp.Status, body)
 }
 
-func isNotFound(body []byte) bool {
+func errorName(body []byte) string {
 	var e struct {
 		Error string `json:"error"`
 	}
-	return json.Unmarshal(body, &e) == nil && (e.Error == "RecordNotFound" || e.Error == "RepoNotFound")
+	if json.Unmarshal(body, &e) != nil {
+		return ""
+	}
+	return e.Error
 }
