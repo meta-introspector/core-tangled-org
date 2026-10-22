@@ -730,6 +730,8 @@
                 export LIBRARY_PATH="${packages'.sqlite-lib}/lib''${LIBRARY_PATH:+:$LIBRARY_PATH}"
               ''}
               ${pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
+                # the static shell leaves -static in NIX_CFLAGS_LINK, which breaks glibc links
+                unset NIX_CFLAGS_LINK
                 export OPENSSL_INCLUDE_DIR=${pkgs.openssl.dev}/include
                 export OPENSSL_LIB_DIR=${pkgs.openssl.out}/lib
                 # rusqlite would link the system sqlite
