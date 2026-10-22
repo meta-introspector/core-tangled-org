@@ -10,6 +10,7 @@
 		setPrimaryEmail,
 		markPrimary,
 		removeEmailRow,
+		emailServiceError,
 		type ListEmailItem
 	} from "#lib/api/emails.ts";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
@@ -78,7 +79,7 @@
 		return (await listEmails(ctx)).emails;
 	};
 
-	const load = createLoad(fetchEmails);
+	const load = createLoad(fetchEmails, emailServiceError);
 	const emails = $derived(load.data ?? initialEmails ?? []);
 
 	$effect(() => {
@@ -113,7 +114,7 @@
 		if (next) {
 			load.update(() => next);
 		}
-	});
+	}, emailServiceError);
 
 	const resendOne = createAction(async (address: string) => {
 		clearNotice();
@@ -123,7 +124,7 @@
 		const ctx = createDeliberiClient({ deliberiUrl: url, agent, fetch: fetcher });
 		await addEmail(ctx, address);
 		resendNotice = `A new verification link was sent to ${address}.`;
-	});
+	}, emailServiceError);
 
 	const setPrimaryOne = createAction(async (address: string) => {
 		clearNotice();
@@ -133,7 +134,7 @@
 		const ctx = createDeliberiClient({ deliberiUrl: url, agent, fetch: fetcher });
 		await setPrimaryEmail(ctx, address);
 		load.update((rows) => (rows ? markPrimary(rows, address) : rows));
-	});
+	}, emailServiceError);
 
 	const deleteOne = createAction(async (address: string) => {
 		clearNotice();
@@ -143,7 +144,7 @@
 		const ctx = createDeliberiClient({ deliberiUrl: url, agent, fetch: fetcher });
 		await deleteEmail(ctx, address);
 		load.update((rows) => (rows ? removeEmailRow(rows, address) : rows));
-	});
+	}, emailServiceError);
 
 	let deleteConfirmOpen = $state(false);
 	let emailPendingDelete = $state<string | null>(null);
@@ -301,7 +302,7 @@
 		</SettingsList>
 	{/if}
 
-	<ErrorAlert label={addOne.error ?? resendOne.error ?? setPrimaryOne.error ?? deleteOne.error} />
+	<ErrorAlert label={resendOne.error ?? setPrimaryOne.error ?? deleteOne.error} />
 	{#if resendNotice}
 		<p class="typography-paragraph-regular text-foreground-muted">{resendNotice}</p>
 	{/if}

@@ -1,5 +1,6 @@
 import { authedGet, authedPost, type DeliberiContext } from "#lib/api/deliberi.ts";
 import { buildUrl } from "#lib/api/_request.ts";
+import { ClientResponseError } from "#lib/api/client.ts";
 import { nsidOf } from "#lib/api/syntax.ts";
 
 export interface ListEmailItem {
@@ -54,6 +55,26 @@ export const verifyEmailByToken = async (
 	}
 	const text = await response.text();
 	return text ? JSON.parse(text) : { email: "" };
+};
+
+export const emailServiceError = (cause: unknown): string => {
+	if (cause instanceof ClientResponseError) {
+		if (cause.status === 401 || cause.status === 403) {
+			return "Unable to confirm your session with the email service. Sign out, sign back in, and try again.";
+		}
+		if (cause.status >= 500) return "Unable to reach the email service. Try again in a moment.";
+		if (cause.error === "InvalidEmail") {
+			return "Check the email address. It needs a domain that can receive mail.";
+		}
+		const description = cause.description?.trim();
+		if (!description) return "Unable to update your emails. Try again.";
+		const sentence = description.charAt(0).toUpperCase() + description.slice(1);
+		return /[.!?]$/.test(sentence) ? sentence : `${sentence}.`;
+	}
+	if (cause instanceof TypeError) {
+		return "Unable to reach the email service. Check your connection and try again.";
+	}
+	return cause instanceof Error ? cause.message : String(cause);
 };
 
 export const deleteEmail = (ctx: DeliberiContext, email: string): Promise<void> =>

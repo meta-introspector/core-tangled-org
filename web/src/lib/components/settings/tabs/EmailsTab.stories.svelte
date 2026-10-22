@@ -35,7 +35,13 @@
 	};
 
 	const loadFailed = async ({ canvas }: PlayContext) => {
-		await expect(await canvas.findByText(/deliberi is down/)).toBeVisible();
+		await expect(await canvas.findByText(/Unable to reach the email service/)).toBeVisible();
+	};
+
+	const sessionRejected = async ({ canvas }: PlayContext) => {
+		await expect(
+			await canvas.findByText(/Unable to confirm your session with the email service/)
+		).toBeVisible();
 	};
 
 	const resending = async ({ canvas }: PlayContext) => {
@@ -69,7 +75,7 @@
 	const actionFailed = async ({ canvas }: PlayContext) => {
 		const row = await rowOf(canvas, unverifiedEmail);
 		await userEvent.click(row.getByRole("button", { name: /resend link/i }));
-		await expect(await canvas.findByText(/deliberi is down/)).toBeVisible();
+		await expect(await canvas.findByText(/Unable to reach the email service/)).toBeVisible();
 	};
 
 	const { Story } = defineMeta({
@@ -96,6 +102,12 @@
 	name="Load failed"
 	play={loadFailed}
 	parameters={{ deliberi: { listEmails: failed(503) } }}
+/>
+
+<Story
+	name="Session rejected"
+	play={sessionRejected}
+	parameters={{ deliberi: { listEmails: failed(401, "signature verification failed") } }}
 />
 
 <Story
