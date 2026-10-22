@@ -110,6 +110,14 @@
 
 	let title = $state("");
 	let body = $state("");
+	// a new source branch brings a new top commit, so the fields follow it
+	const topHash = $derived(commits[0]?.hash);
+	$effect(() => {
+		if (!topHash) return;
+		const top = untrack(() => commits[0]);
+		title = top.subject;
+		body = top.body;
+	});
 	// patch mode is not supported
 	let patch = $state(untrack(() => view.patch));
 
