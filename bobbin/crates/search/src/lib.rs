@@ -20,8 +20,8 @@ use jacquard_common::types::string::{AtUri, Did};
 use tantivy::collector::sort_key::{SortByStaticFastValue, SortByString};
 use tantivy::collector::{Count, TopDocs};
 use tantivy::query::{
-    AllQuery, BooleanQuery, BoostQuery, EmptyQuery, Occur, PhraseQuery, Query, RangeQuery,
-    TermQuery,
+    AllQuery, BooleanQuery, BoostQuery, EmptyQuery, Occur, PhrasePrefixQuery, PhraseQuery, Query,
+    RangeQuery, TermQuery,
 };
 use tantivy::schema::{
     FAST, Field, INDEXED, IndexRecordOption, STORED, STRING, Schema, TEXT, TextFieldIndexing,
@@ -42,6 +42,9 @@ pub const MAX_WINDOW: usize = 10_000;
 const BATCH_SIZE: usize = 200;
 const BATCH_INTERVAL: Duration = Duration::from_millis(250);
 const TITLE_BOOST: f32 = 4.0;
+const TOPIC_BOOST: f32 = 2.0;
+const PREFIX_WEIGHT: f32 = 0.5;
+const MIN_PREFIX_CHARS: usize = 2;
 const WRITE_QUEUE_CAPACITY: usize = 4096;
 const LABEL_DEFINITION_NSID: &str = "org.tangled.label.definition";
 const MAX_LABEL_DEFINITIONS: usize = 1_000;
@@ -116,6 +119,7 @@ pub enum SearchError {
 pub struct TextTerm {
     pub text: String,
     pub negated: bool,
+    pub prefix: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -149,6 +153,7 @@ impl SearchRequest {
                 .map(|w| TextTerm {
                     text: w.to_owned(),
                     negated: false,
+                    prefix: false,
                 })
                 .collect(),
             ..Self::new(limit)
@@ -236,6 +241,8 @@ struct Fields {
     nsid: Field,
     title: Field,
     body: Field,
+    topics: Field,
+    website: Field,
     author: Field,
     created_at: Field,
     repo: Field,
@@ -257,6 +264,8 @@ impl SearchIndex {
             .set_stored();
         let title = sb.add_text_field("title", title_opts);
         let body = sb.add_text_field("body", TEXT);
+        let topics = sb.add_text_field("topics", TEXT);
+        let website = sb.add_text_field("website", TEXT);
         let author = sb.add_text_field("author", STRING | STORED);
         let created_at = sb.add_i64_field(CREATED_AT, INDEXED | FAST | STORED);
         let repo = sb.add_text_field("repo", STRING | STORED);
@@ -276,6 +285,8 @@ impl SearchIndex {
             nsid,
             title,
             body,
+            topics,
+            website,
             author,
             created_at,
             repo,
@@ -573,7 +584,7 @@ impl Inner {
         let mut clauses = Clauses::new();
         let mut positive = false;
         for t in terms {
-            let Some(q) = self.text_query(&t.text) else {
+            let Some(q) = self.text_query(&t.text, t.prefix && !t.negated) else {
                 continue;
             };
             positive |= !t.negated;
@@ -582,7 +593,7 @@ impl Inner {
         (clauses, positive)
     }
 
-    fn text_query(&self, text: &str) -> Option<Box<dyn Query>> {
+    fn text_query(&self, text: &str, prefix: bool) -> Option<Box<dyn Query>> {
         let mut analyzer = self.analyzer.clone();
         let mut stream = analyzer.token_stream(text);
         let mut words = Vec::new();
@@ -605,13 +616,38 @@ impl Inner {
                 )),
             }
         };
-        Some(Box::new(BooleanQuery::new(vec![
-            (
+        let prefix = prefix
+            && words
+                .last()
+                .is_some_and(|w| w.chars().count() >= MIN_PREFIX_CHARS);
+        let mut clauses: Clauses = Vec::new();
+        for (field, boost) in [
+            (self.fields.title, TITLE_BOOST),
+            (self.fields.topics, TOPIC_BOOST),
+            (self.fields.body, 1.0),
+            (self.fields.website, 1.0),
+        ] {
+            clauses.push((
                 Occur::Should,
-                Box::new(BoostQuery::new(in_field(self.fields.title), TITLE_BOOST)),
-            ),
-            (Occur::Should, in_field(self.fields.body)),
-        ])))
+                Box::new(BoostQuery::new(in_field(field), boost)),
+            ));
+            if prefix {
+                let starts_with = PhrasePrefixQuery::new(
+                    words
+                        .iter()
+                        .map(|w| Term::from_field_text(field, w))
+                        .collect(),
+                );
+                clauses.push((
+                    Occur::Should,
+                    Box::new(BoostQuery::new(
+                        Box::new(starts_with),
+                        boost * PREFIX_WEIGHT,
+                    )),
+                ));
+            }
+        }
+        Some(Box::new(BooleanQuery::new(clauses)))
     }
 
     /// applies all filters to the text clauses and can skip state facets
@@ -823,6 +859,14 @@ fn apply_upsert(writer: &mut IndexWriter, fields: Fields, doc: SearchDoc) {
     if let Some(repo) = &doc.repo {
         td.add_text(fields.repo, repo.as_ref());
     }
+    if let Some(repo_text) = &doc.repo_text {
+        for topic in &repo_text.topics {
+            td.add_text(fields.topics, topic);
+        }
+        if let Some(website) = &repo_text.website {
+            td.add_text(fields.website, website);
+        }
+    }
     if let Some(ticket) = &doc.ticket {
         td.add_text(fields.kind, ticket.kind);
         td.add_text(fields.state, &ticket.state);
@@ -891,10 +935,11 @@ impl SearchSink for SearchIndex {
 mod tests {
     use super::*;
     use bobbin_runtime::SystemClock;
-    use bobbin_types::search::{SearchDoc, TicketFacets, ticket_facet_kind};
+    use bobbin_types::search::{RepoText, SearchDoc, TicketFacets, ticket_facet_kind};
     use jacquard_common::types::nsid::Nsid as NsidType;
 
     const TICKET: &str = "org.tangled.track.ticket";
+    const MANIFEST: &str = "org.tangled.repo.manifest";
     const REPO: &str = "did:plc:reef";
 
     fn at(s: &str) -> AtUri<DefaultStr> {
@@ -924,6 +969,7 @@ mod tests {
             created_at: None,
             repo: None,
             ticket: None,
+            repo_text: None,
         }
     }
 
@@ -968,6 +1014,35 @@ mod tests {
                 "",
             )
         }
+    }
+
+    fn repo(
+        did_str: &str,
+        name: &str,
+        description: &str,
+        topics: &[&str],
+        website: &str,
+    ) -> SearchDoc {
+        SearchDoc {
+            repo: Some(did(did_str)),
+            repo_text: Some(RepoText {
+                topics: topics.iter().map(|t| (*t).to_owned()).collect(),
+                website: (!website.is_empty()).then(|| website.to_owned()),
+            }),
+            ..doc(
+                at(&format!("at://{did_str}/{MANIFEST}/self")),
+                nsid(MANIFEST),
+                name,
+                description,
+            )
+        }
+    }
+
+    fn repos(page: &SearchPage) -> Vec<String> {
+        page.hits
+            .iter()
+            .map(|h| h.uri.as_ref().split('/').nth(2).unwrap().to_owned())
+            .collect()
     }
 
     fn build() -> SearchIndex {
@@ -1078,6 +1153,59 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn repo_names_outrank_topics_and_topics_outrank_the_rest() {
+        let idx = seeded(vec![
+            repo("did:plc:described", "tide", "a kelp forest", &[], ""),
+            repo("did:plc:linked", "wave", "", &[], "https://kelp.example"),
+            repo("did:plc:topical", "reef", "", &["kelp"], ""),
+            repo("did:plc:named", "kelp", "", &[], ""),
+            repo("did:plc:other", "sand", "nothing here", &["dune"], ""),
+        ])
+        .await;
+        let found = repos(&idx.search(SearchRequest::words("kelp", 10)).await.unwrap());
+        assert_eq!(found[..2], ["did:plc:named", "did:plc:topical"]);
+        let mut rest = found[2..].to_vec();
+        rest.sort();
+        assert_eq!(rest, ["did:plc:described", "did:plc:linked"]);
+    }
+
+    #[tokio::test]
+    async fn prefixes_match_word_starts_below_whole_words() {
+        let idx = seeded(vec![
+            repo("did:plc:whole", "kern", "", &[], ""),
+            repo("did:plc:start", "c-kernel", "", &[], ""),
+            repo("did:plc:inside", "unkernel", "", &[], ""),
+            repo("did:plc:phrase", "tide", "a toy kernel in c", &[], ""),
+        ])
+        .await;
+        let typed = |text: &str, prefix: bool| SearchRequest {
+            text: vec![TextTerm {
+                text: text.into(),
+                negated: false,
+                prefix,
+            }],
+            ..SearchRequest::new(10)
+        };
+        let found = repos(&idx.search(typed("kern", true)).await.unwrap());
+        assert_eq!(found[0], "did:plc:whole");
+        let mut rest = found[1..].to_vec();
+        rest.sort();
+        assert_eq!(rest, ["did:plc:phrase", "did:plc:start"]);
+        assert_eq!(
+            repos(&idx.search(typed("kern", false)).await.unwrap()),
+            ["did:plc:whole"]
+        );
+        assert_eq!(
+            repos(&idx.search(typed("toy ker", true)).await.unwrap()),
+            ["did:plc:phrase"]
+        );
+        assert!(
+            repos(&idx.search(typed("k", true)).await.unwrap()).is_empty(),
+            "a single letter is not a prefix"
+        );
+    }
+
+    #[tokio::test]
     async fn words_are_and_ed_and_negation_excludes() {
         let idx = seeded(vec![
             ticket(T {
@@ -1107,6 +1235,7 @@ mod tests {
         req.text.push(TextTerm {
             text: "crash".into(),
             negated: true,
+            prefix: false,
         });
         assert_eq!(rkeys(&idx.search(req).await.unwrap()), vec!["b"]);
     }
@@ -1131,6 +1260,7 @@ mod tests {
                 text: vec![TextTerm {
                     text: "sea urchin".into(),
                     negated: false,
+                    prefix: false,
                 }],
                 ..SearchRequest::new(10)
             })
@@ -1320,6 +1450,7 @@ mod tests {
                 text: vec![TextTerm {
                     text: "kelp".into(),
                     negated: false,
+                    prefix: false,
                 }],
                 state_counts: true,
                 ..tickets(
@@ -1585,6 +1716,7 @@ mod tests {
             text: vec![TextTerm {
                 text: "abalone".into(),
                 negated: true,
+                prefix: false,
             }],
             ..SearchRequest::new(10)
         };

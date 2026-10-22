@@ -178,7 +178,15 @@ async fn build_request(state: &AppState, p: SearchParams) -> Result<SearchReques
     for clause in query.clauses {
         let negated = clause.negated;
         match clause.term {
-            Term::Text(Text::Word(t) | Text::Phrase(t)) => text.push(TextTerm { text: t, negated }),
+            Term::Text(t) => {
+                let prefix = matches!(t, Text::Word(_));
+                let (Text::Word(t) | Text::Phrase(t)) = t;
+                text.push(TextTerm {
+                    text: t,
+                    negated,
+                    prefix,
+                });
+            }
             Term::State(states) => filters.facets.push(Facet {
                 negated,
                 kind: FacetKind::State(states),

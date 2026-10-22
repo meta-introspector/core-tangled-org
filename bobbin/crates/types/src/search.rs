@@ -27,6 +27,13 @@ pub struct SearchDoc {
     pub created_at: Option<i64>,
     pub repo: Option<Did<DefaultStr>>,
     pub ticket: Option<TicketFacets>,
+    pub repo_text: Option<RepoText>,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RepoText {
+    pub topics: Vec<String>,
+    pub website: Option<String>,
 }
 
 /// the ticket fields that a search can filter
@@ -155,6 +162,7 @@ fn doc(
         created_at,
         repo,
         ticket: None,
+        repo_text: None,
     }
 }
 
@@ -185,15 +193,22 @@ fn profile_doc(source: &AtUri<DefaultStr>, r: &Profile<DefaultStr>) -> SearchDoc
 }
 
 fn repo_doc(source: &AtUri<DefaultStr>, r: &Manifest<DefaultStr>) -> SearchDoc {
-    let mut parts: Vec<String> = Vec::new();
-    if let Some(d) = &r.description {
-        parts.push(d.as_str().to_owned());
-    }
-    if let Some(topics) = &r.topics {
-        parts.extend(topics.iter().map(|t| t.as_str().to_owned()));
-    }
+    let parts = r
+        .description
+        .iter()
+        .map(|d| d.as_str().to_owned())
+        .collect();
     SearchDoc {
         author: Some(r.declaration.owner.clone()),
+        repo_text: Some(RepoText {
+            topics: r
+                .topics
+                .iter()
+                .flatten()
+                .map(|t| t.as_str().to_owned())
+                .collect(),
+            website: r.website.as_ref().map(|w| w.as_str().to_owned()),
+        }),
         ..doc(
             source,
             "org.tangled.repo.manifest",
@@ -402,7 +417,7 @@ mod tests {
     }
 
     #[test]
-    fn repo_indexes_slug_description_topics() {
+    fn repo_indexes_slug_description_topics_and_website() {
         let doc = extract(
             &nsid("org.tangled.repo.manifest"),
             &at("at://did:plc:scallop/org.tangled.repo.manifest/self"),
@@ -411,6 +426,7 @@ mod tests {
                 "declaration": { "owner": "did:plc:teq", "name": "scallop" },
                 "description": "shell index for tide pools",
                 "topics": ["intertidal", "molluscs"],
+                "website": "https://scallop.example",
                 "createdAt": "2026-05-01T00:00:00Z"
             }),
         );
@@ -420,9 +436,14 @@ mod tests {
             doc.repo.as_ref().map(|d| d.as_str()),
             Some("did:plc:scallop")
         );
-        assert!(doc.body.contains("shell index"));
-        assert!(doc.body.contains("intertidal"));
-        assert!(doc.body.contains("molluscs"));
+        assert_eq!(doc.body, "shell index for tide pools");
+        assert_eq!(
+            doc.repo_text,
+            Some(RepoText {
+                topics: vec!["intertidal".into(), "molluscs".into()],
+                website: Some("https://scallop.example".into()),
+            })
+        );
     }
 
     #[test]

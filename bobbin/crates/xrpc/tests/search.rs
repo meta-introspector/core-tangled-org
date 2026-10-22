@@ -118,6 +118,7 @@ impl Harness {
                 created_at,
                 repo: repo.cloned(),
                 ticket: None,
+                repo_text: None,
             })
             .await;
         self.search.flush().await;
@@ -146,6 +147,7 @@ impl Harness {
                 created_at: None,
                 repo: None,
                 ticket: None,
+                repo_text: None,
             })
             .await;
         self.search.flush().await;
@@ -305,6 +307,7 @@ impl Harness {
                     state: t.state.to_owned(),
                     labels: t.labels.iter().map(|l| (*l).to_owned()).collect(),
                 }),
+                repo_text: None,
             })
             .await;
         self.search.flush().await;
@@ -348,6 +351,7 @@ impl Harness {
                 created_at: Some(1_767_225_600),
                 repo: Some(did(REEF)),
                 ticket: None,
+                repo_text: None,
             })
             .await;
         self.search.flush().await;
@@ -700,6 +704,7 @@ async fn tombstoned_hit_silently_dropped_from_results() {
             created_at: None,
             repo: None,
             ticket: None,
+            repo_text: None,
         })
         .await;
     h.search.flush().await;
@@ -742,6 +747,7 @@ async fn upstream_5xx_during_hydration_drops_only_that_hit() {
             created_at: None,
             repo: None,
             ticket: None,
+            repo_text: None,
         })
         .await;
     h.search.flush().await;
@@ -778,6 +784,7 @@ async fn second_query_short_circuits_via_lru_without_re_querying_slingshot() {
             created_at: None,
             repo: None,
             ticket: None,
+            repo_text: None,
         })
         .await;
     h.search.flush().await;
@@ -981,6 +988,7 @@ async fn search_recovers_hit_with_duplicate_dollar_type() {
             created_at: None,
             repo: None,
             ticket: None,
+            repo_text: None,
         })
         .await;
     h.search.flush().await;
@@ -1018,6 +1026,7 @@ async fn search_drops_undecodable_hit_and_returns_others() {
             created_at: None,
             repo: None,
             ticket: None,
+            repo_text: None,
         })
         .await;
     h.search.flush().await;
@@ -1059,6 +1068,7 @@ async fn actor_typeahead_matches_handles_without_hydration() {
             created_at: None,
             repo: None,
             ticket: None,
+            repo_text: None,
         })
         .await;
     h.search.flush().await;
