@@ -118,6 +118,7 @@
 	import { navigating, page } from "$app/state";
 	import type { ResolvedPathname } from "$app/types";
 	import { Spring, prefersReducedMotion } from "svelte/motion";
+	import NumberFlip from "#lib/components/ui/NumberFlip.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import { formatCount } from "#lib/format.ts";
 	import Bones from "#lib/components/ui/Bones.svelte";
@@ -272,13 +273,13 @@
 						{@const count = await tab.count}
 						{#if count}
 							<span class={style.count({ selected: isSelected })}
-								>{formatCount(count)}</span
+								><NumberFlip value={count} format={formatCount} /></span
 							>
 						{/if}
 					</Pending>
 				{:else if tab.count}
 					<span class={style.count({ selected: isSelected })}
-						>{formatCount(tab.count)}</span
+						><NumberFlip value={tab.count} format={formatCount} /></span
 					>
 				{/if}
 			{/if}

@@ -9,6 +9,7 @@
 		type Range,
 		type RowActions
 	} from "#lib/components/ui/RangeSelector.svelte";
+	import NumberFlip from "#lib/components/ui/NumberFlip.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import type { PullSubmission } from "#lib/api/index.ts";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
@@ -58,10 +59,10 @@
 	{#snippet trigger()}
 		<FileDiff class={triggerIcon} />
 		{#if range.end !== range.start}
-			<span>v{range.start}</span>
+			<span>v<NumberFlip value={range.start} /></span>
 			<ArrowRight class={triggerIcon} aria-hidden="true" />
 		{/if}
-		<span>v{range.end}</span>
+		<span>v<NumberFlip value={range.end} /></span>
 		<ChevronDown class={triggerIcon} />
 	{/snippet}
 	<div class="w-72 bg-background-default p-xs">
