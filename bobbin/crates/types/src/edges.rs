@@ -355,6 +355,8 @@ fn star_edges(
     Ok(one_edge("org.tangled.feed.star", subject, source))
 }
 
+pub const SUBSCRIPTION_IGNORE_KIND: &str = "org.tangled.feed.subscription.ignore";
+
 fn subscription_edges(
     source: &AtUri<DefaultStr>,
     record: &Subscription<DefaultStr>,
@@ -369,7 +371,13 @@ fn subscription_edges(
         }
         SubscriptionSubject::Repo(v) => SubjectRef::Did(v.did.clone()),
     };
-    Ok(one_edge("org.tangled.feed.subscription", subject, source))
+    // a mute gets its own kind, so counts never pick it up
+    let kind = if record.ignore == Some(true) {
+        SUBSCRIPTION_IGNORE_KIND
+    } else {
+        "org.tangled.feed.subscription"
+    };
+    Ok(one_edge(kind, subject, source))
 }
 
 fn reaction_edges(
@@ -600,6 +608,34 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn subscription_mute_moves_to_the_ignore_kind() {
+        let source = "at://did:plc:nel/org.tangled.feed.subscription/3l";
+        let body = |ignore: Option<bool>| {
+            let mut body = json!({
+                "$type": "org.tangled.feed.subscription",
+                "subject": {
+                    "$type": "org.tangled.feed.subscription#record",
+                    "uri": "at://did:plc:abalone/org.tangled.track.ticket/3k"
+                },
+                "createdAt": "2026-05-01T00:00:00Z"
+            });
+            if let Some(ignore) = ignore {
+                body["ignore"] = json!(ignore);
+            }
+            body
+        };
+        for (ignore, kind) in [
+            (None, "org.tangled.feed.subscription"),
+            (Some(false), "org.tangled.feed.subscription"),
+            (Some(true), SUBSCRIPTION_IGNORE_KIND),
+        ] {
+            let edges = extract_full("org.tangled.feed.subscription", source, body(ignore));
+            let kinds: Vec<&str> = edges.iter().map(|e| e.kind.as_ref()).collect();
+            assert_eq!(kinds, [kind], "ignore {ignore:?}");
+        }
     }
 
     #[test]

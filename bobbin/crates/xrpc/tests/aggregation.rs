@@ -2531,6 +2531,123 @@ async fn list_recipients_repo_subject_returns_repo_subscribers() {
     assert_eq!(body["dids"], json!(["did:plc:watcher"]));
 }
 
+fn subscription_body(ignore: Option<bool>) -> Value {
+    let mut body = json!({
+        "$type": "org.tangled.feed.subscription",
+        "subject": {
+            "$type": "org.tangled.feed.subscription#record",
+            "uri": "at://did:plc:repo/org.tangled.track.ticket/abc"
+        },
+        "createdAt": "2026-06-03T12:00:00Z"
+    });
+    if let Some(ignore) = ignore {
+        body["ignore"] = json!(ignore);
+    }
+    body
+}
+
+fn index_subscription(h: &Harness, source: &AtUri<DefaultStr>, ignore: Option<bool>) {
+    let edges = bobbin_types::edges::Record::from_json_value(
+        &nsid("org.tangled.feed.subscription"),
+        subscription_body(ignore),
+    )
+    .unwrap()
+    .extract_edges(source)
+    .unwrap();
+    h.edges.upsert_source(source, edges);
+}
+
+async fn recipients_and_viewer_subscription(h: &Harness) -> (Value, StatusCode, Value) {
+    let app = router(h.state.clone());
+    let (_, recipients) = json_response(
+        app.clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/xrpc/org.tangled.temp.notification.listRecipients?subject=at://did:plc:repo/org.tangled.track.ticket/abc")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+    let (status, viewer) = json_response(
+        app.oneshot(list_request(
+            "org.tangled.feed.subscription.getForActor",
+            "at://did:plc:repo/org.tangled.track.ticket/abc",
+            &[("actor", "did:plc:bob")],
+        ))
+        .await
+        .unwrap(),
+    )
+    .await;
+    (recipients["dids"].clone(), status, viewer)
+}
+
+#[tokio::test]
+async fn muted_subscription_is_no_recipient_but_found_for_actor() {
+    let h = Harness::new().await;
+    let source = at("at://did:plc:bob/org.tangled.feed.subscription/rkey1");
+
+    index_subscription(&h, &source, Some(true));
+    let (dids, status, viewer) = recipients_and_viewer_subscription(&h).await;
+    assert_eq!(dids, json!([]));
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(viewer, json!({ "uri": source.as_ref(), "ignore": true }));
+}
+
+#[tokio::test]
+async fn flipping_ignore_moves_subscription_between_recipients_and_mutes() {
+    let h = Harness::new().await;
+    let source = at("at://did:plc:bob/org.tangled.feed.subscription/rkey1");
+
+    for (ignore, recipient) in [
+        (None, true),
+        (Some(true), false),
+        (Some(false), true),
+        (Some(true), false),
+    ] {
+        index_subscription(&h, &source, ignore);
+        let (dids, status, viewer) = recipients_and_viewer_subscription(&h).await;
+        assert_eq!(
+            dids,
+            if recipient {
+                json!(["did:plc:bob"])
+            } else {
+                json!([])
+            }
+        );
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            viewer,
+            json!({ "uri": source.as_ref(), "ignore": !recipient }),
+            "ignore {ignore:?}"
+        );
+    }
+
+    h.edges.remove_source(&source);
+    let (dids, status, _) = recipients_and_viewer_subscription(&h).await;
+    assert_eq!(dids, json!([]));
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn the_newer_of_a_subscription_and_a_mute_wins() {
+    let h = Harness::new().await;
+    let older = at("at://did:plc:bob/org.tangled.feed.subscription/3kaaaaaaaaaa2");
+    let newer = at("at://did:plc:bob/org.tangled.feed.subscription/3kaaaaaaaaab2");
+
+    index_subscription(&h, &older, None);
+    index_subscription(&h, &newer, Some(true));
+    let (_, _, viewer) = recipients_and_viewer_subscription(&h).await;
+    assert_eq!(viewer, json!({ "uri": newer.as_ref(), "ignore": true }));
+
+    index_subscription(&h, &older, Some(true));
+    index_subscription(&h, &newer, None);
+    let (_, _, viewer) = recipients_and_viewer_subscription(&h).await;
+    assert_eq!(viewer, json!({ "uri": newer.as_ref(), "ignore": false }));
+}
+
 #[tokio::test]
 async fn list_recipients_empty_for_unknown_subject() {
     let h = Harness::new().await;

@@ -33,7 +33,7 @@ use bobbin_resolver::{IdentityResolveError, IdentityResolver, RepoIdResolver};
 use bobbin_runtime::{ReqwestHttp, UnixMicros};
 use bobbin_search::{ActorIndex, ActorIndexError, SearchReader};
 use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
-use bobbin_types::edges::REPO_SOURCE_EDGE_KIND;
+use bobbin_types::edges::{REPO_SOURCE_EDGE_KIND, SUBSCRIPTION_IGNORE_KIND};
 use bobbin_types::edges::{TICKET_ISSUE_KIND, TICKET_PULL_KIND, ticket_editor};
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
 use bobbin_types::org_tangled::actor::profile::{Profile, ProfileGetRecordOutput, ProfileRecord};
@@ -2216,11 +2216,33 @@ async fn get_star(
 ) -> Result<Json<EdgeUriResponse>, XrpcError> {
     get_for::<StarRecord>(&state, q).map(Json)
 }
+
+#[derive(Serialize)]
+struct SubscriptionForActorResponse {
+    uri: AtUri<DefaultStr>,
+    ignore: bool,
+}
+
 async fn get_subscription_for_actor(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<GetEdgeQuery>,
-) -> Result<Json<EdgeUriResponse>, XrpcError> {
-    get_for::<SubscriptionRecord>(&state, q).map(Json)
+) -> Result<Json<SubscriptionForActorResponse>, XrpcError> {
+    let subject = parse_subject(&q.subject, SubscriptionRecord::SHAPE)?;
+    let find = |kind: &'static str| {
+        let key = EdgeKey::new(nsid_static(kind), subject.clone());
+        state.edges.viewer_source(&key, q.actor.as_str())
+    };
+    // a mute is a subscription record too, so comparing uris compares tid rkeys and the newer one wins
+    let (uri, ignore) = match (
+        find(SubscriptionRecord::NSID),
+        find(SUBSCRIPTION_IGNORE_KIND),
+    ) {
+        (Some(sub), Some(mute)) if mute.as_str() > sub.as_str() => (mute, true),
+        (Some(sub), _) => (sub, false),
+        (None, Some(mute)) => (mute, true),
+        (None, None) => return Err(XrpcError::NotFound),
+    };
+    Ok(Json(SubscriptionForActorResponse { uri, ignore }))
 }
 
 async fn list_follows(
@@ -3417,7 +3439,7 @@ async fn list_recipients(
         ));
     };
 
-    let key = EdgeKey::new(nsid_static("org.tangled.feed.subscription"), subject_ref);
+    let key = EdgeKey::new(nsid_static(SubscriptionRecord::NSID), subject_ref);
     let sources = state.edges.sources_for(&key);
 
     // NOTE: collection filtering intentionally disabled.

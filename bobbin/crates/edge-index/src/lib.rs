@@ -3223,6 +3223,41 @@ mod tests {
     }
 
     #[test]
+    fn upsert_source_moves_a_subscription_to_its_mute_kind_and_back() {
+        let store = store();
+        let source = at("at://did:plc:bob/org.tangled.feed.subscription/r1");
+        let subject = did_subj("did:plc:repo");
+        let sub_key = EdgeKey::new(nsid("org.tangled.feed.subscription"), subject.clone());
+        let mute_key = EdgeKey::new(
+            nsid("org.tangled.feed.subscription.ignore"),
+            subject.clone(),
+        );
+        let edge_of = |kind: &'static str| Edge {
+            kind: nsid(kind),
+            subject: subject.clone(),
+            source: source.clone(),
+            sort_micros: 1,
+        };
+
+        store.upsert_source(&source, vec![edge_of("org.tangled.feed.subscription")]);
+        assert_eq!((store.count(&sub_key), store.count(&mute_key)), (1, 0));
+
+        store.upsert_source(
+            &source,
+            vec![edge_of("org.tangled.feed.subscription.ignore")],
+        );
+        assert_eq!((store.count(&sub_key), store.count(&mute_key)), (0, 1));
+        assert_eq!(
+            store.viewer_source(&mute_key, "did:plc:bob"),
+            Some(source.clone())
+        );
+        assert_eq!(store.viewer_source(&sub_key, "did:plc:bob"), None);
+
+        store.upsert_source(&source, vec![edge_of("org.tangled.feed.subscription")]);
+        assert_eq!((store.count(&sub_key), store.count(&mute_key)), (1, 0));
+    }
+
+    #[test]
     fn source_collections_set_and_clear() {
         let store = store();
         let source = at("at://did:plc:bob/org.tangled.feed.subscription/r1");
