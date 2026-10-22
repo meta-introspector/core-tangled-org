@@ -17,7 +17,9 @@ const (
 // GraphListFollows_ListItem is a "listItem" in the org.tangled.graph.listFollows schema.
 type GraphListFollows_ListItem struct {
 	Cid *string `json:"cid,omitempty" cborgen:"cid,omitempty"`
-	Uri string  `json:"uri" cborgen:"uri"`
+	// subject: The followed account, which the record only names by its rkey
+	Subject string `json:"subject" cborgen:"subject"`
+	Uri     string `json:"uri" cborgen:"uri"`
 	// value: Embedded sh.tangled.graph.follow record
 	Value *util.LexiconTypeDecoder `json:"value" cborgen:"value"`
 }

@@ -57,9 +57,14 @@
     },
     "listItem": {
       "type": "object",
-      "required": ["uri", "value"],
+      "required": ["uri", "subject", "value"],
       "properties": {
         "uri": { "type": "string", "format": "at-uri" },
+        "subject": {
+          "type": "string",
+          "format": "did",
+          "description": "The followed account, which the record only names by its rkey"
+        },
         "cid": { "type": "string", "format": "cid" },
         "value": {
           "type": "unknown",

@@ -285,6 +285,69 @@ async fn follow_counts_cover_both_directions() {
     );
 }
 
+#[tokio::test]
+async fn followees_get_stats_through_subject_or_rkey_targets() {
+    let h = Harness::new().await;
+    let owner = did("did:plc:nel");
+    let followee = did("did:plc:a");
+    for fan in ["did:plc:nel", "did:plc:b"] {
+        h.add_edge(
+            "org.tangled.graph.follow",
+            SubjectRef::Did(followee.clone()),
+            &at(&format!("at://{fan}/org.tangled.graph.follow/did:plc:a")),
+        );
+    }
+    h.add_edge(
+        "org.tangled.graph.follow.by",
+        SubjectRef::Did(owner.clone()),
+        &at("at://did:plc:nel/org.tangled.graph.follow/did:plc:a"),
+    );
+    h.add_edge(
+        "org.tangled.graph.follow.by",
+        SubjectRef::Did(followee.clone()),
+        &at("at://did:plc:a/org.tangled.graph.follow/did:plc:c"),
+    );
+    h.mount(
+        &owner,
+        "org.tangled.graph.follow",
+        "did:plc:a",
+        follow_body(),
+    )
+    .await;
+
+    let app = router(h.state.clone());
+    for target in ["items[].subject", "items[].uri:.rkey"] {
+        let (status, body) = json_response(
+            app.clone()
+                .oneshot(enrich_request(json!({
+                    "xrpc": "org.tangled.graph.listFollowsBy",
+                    "params": { "subject": owner.as_ref() },
+                    "enrich": [
+                        { "source": "org.tangled.graph.follow:subject", "type": COUNT, "targets": [target] },
+                        { "source": "org.tangled.graph.follow:.repo", "type": COUNT, "targets": [target] }
+                    ]
+                })))
+                .await
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK, "{target}: {body}");
+        assert_eq!(body["output"]["items"][0]["subject"], "did:plc:a", "{body}");
+        let a = &body["data"]["did:plc:a"];
+        assert_eq!(
+            a["org.tangled.graph.follow:subject"][COUNT],
+            json!(2),
+            "{target}: {body}"
+        );
+        assert_eq!(
+            a["org.tangled.graph.follow:.repo"][COUNT],
+            json!(1),
+            "{target}: {body}"
+        );
+    }
+}
+
 // at-uri authorities join the ref set, so record authors get stats keyed by
 // their bare did without appearing as a value anywhere in the response
 #[tokio::test]

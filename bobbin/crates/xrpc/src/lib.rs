@@ -1061,6 +1061,14 @@ struct NetworkVouchItem<V> {
     view: RecordView<V>,
 }
 
+// a follow record has no subject field, only the rkey says who, so lists spell it out
+#[derive(Serialize)]
+struct FollowListItem {
+    subject: Did<DefaultStr>,
+    #[serde(flatten)]
+    view: RecordView<Follow<DefaultStr>>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CollaboratorListItem {
@@ -2017,6 +2025,32 @@ where
     ))
 }
 
+fn rkey_did(uri: &AtUri<DefaultStr>) -> Option<Did<DefaultStr>> {
+    uri.rkey()
+        .and_then(|rkey| Did::new_owned(rkey.as_ref()).ok())
+}
+
+// old follows have tid rkeys, so a followers list uses the subject it was asked for
+fn follow_list_response(
+    state: &AppState,
+    page: EdgePage,
+    nsid: Nsid<DefaultStr>,
+    subject: Option<Did<DefaultStr>>,
+) -> Result<Response, XrpcError> {
+    let permit = state.heavy_permit()?;
+    let items = hydrate_record_stream(state, nsid, page.items, HitProvenance::Indexed)
+        .try_filter_map(move |view| {
+            let subject = subject.clone().or_else(|| rkey_did(&view.uri));
+            async move { Ok(subject.map(|subject| FollowListItem { subject, view })) }
+        });
+    Ok(json_stream::<FollowListItem, _>(
+        "items",
+        items,
+        paged_tail(page.next.map(PageToken::encode_token), page.total),
+        permit,
+    ))
+}
+
 fn collaborator_list_item(
     view: RecordView<Collaborator<DefaultStr>>,
 ) -> Result<Option<CollaboratorListItem>, XrpcError> {
@@ -2025,10 +2059,7 @@ fn collaborator_list_item(
     let Some(added_by) = source_authority_did(&uri) else {
         return Ok(None);
     };
-    let Some(subject) = uri
-        .rkey()
-        .and_then(|rkey| Did::new_owned(rkey.as_ref()).ok())
-    else {
+    let Some(subject) = rkey_did(&uri) else {
         return Ok(None);
     };
     Ok(Some(CollaboratorListItem {
@@ -2083,6 +2114,14 @@ where
     R: XrpcResp + HasSubject,
     V: serde::de::DeserializeOwned + Serialize + NormalizeRepoRefs + Send + 'static,
 {
+    let (page, nsid) = distinct_author_page::<R>(state, &q)?;
+    record_list_response::<V>(state, page, nsid)
+}
+
+fn distinct_author_page<R: XrpcResp + HasSubject>(
+    state: &AppState,
+    q: &TypedListQuery<NoFilter>,
+) -> Result<(EdgePage, Nsid<DefaultStr>), XrpcError> {
     let subject = parse_subject(&q.subject, R::SHAPE)?;
     let start = parse_start(q.cursor.as_deref(), q.offset)?;
     let limit = parse_limit(q.limit)?;
@@ -2091,7 +2130,7 @@ where
     let page = state
         .edges
         .list_distinct_authors(&key, start, limit, q.dir());
-    record_list_response::<V>(state, page, nsid)
+    Ok((page, nsid))
 }
 
 fn count_for<R: XrpcResp + HasSubject>(
@@ -2249,7 +2288,9 @@ async fn list_follows(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
-    list_records_by_distinct_author::<FollowRecord, Follow<DefaultStr>>(&state, q).await
+    let subject = parse_subject(&q.subject, FollowRecord::SHAPE)?;
+    let (page, nsid) = distinct_author_page::<FollowRecord>(&state, &q)?;
+    follow_list_response(&state, page, nsid, subject.as_did().cloned())
 }
 
 async fn count_follows(
@@ -3125,7 +3166,8 @@ async fn list_follows_by(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
-    list_mirror::<FollowBy, Follow<DefaultStr>, _>(&state, q).await
+    let (page, nsid) = mirror_edge_page::<FollowBy, _>(&state, &q)?;
+    follow_list_response(&state, page, nsid, None)
 }
 async fn count_follows_by(
     State(state): State<AppState>,

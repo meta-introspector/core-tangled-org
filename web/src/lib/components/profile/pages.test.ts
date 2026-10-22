@@ -154,7 +154,7 @@ describe("fetchStarredPage", () => {
 
 	it.each([
 		["followers" as const, "items[].uri"],
-		["following" as const, "items[].value.subject"]
+		["following" as const, "items[].subject"]
 	])("targets %s identities and stats", async (direction, expectedTarget) => {
 		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(enriched());
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
@@ -178,8 +178,9 @@ describe("fetchStarredPage", () => {
 				output: {
 					items: [
 						{
-							uri: "at://did:plc:bob/org.tangled.graph.follow/one",
-							value: { subject: "did:plc:alice", createdAt: "2026-08-01T00:00:00Z" }
+							uri: "at://did:plc:bob/org.tangled.graph.follow/did:plc:alice",
+							subject: "did:plc:alice",
+							value: { createdAt: "2026-08-01T00:00:00Z" }
 						}
 					]
 				},

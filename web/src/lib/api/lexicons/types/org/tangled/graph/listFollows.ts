@@ -7,6 +7,10 @@ const _listItemSchema = /*#__PURE__*/ v.object({
     /*#__PURE__*/ v.literal("org.tangled.graph.listFollows#listItem"),
   ),
   cid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
+  /**
+   * The followed account, which the record only names by its rkey
+   */
+  subject: /*#__PURE__*/ v.didString(),
   uri: /*#__PURE__*/ v.resourceUriString(),
   /**
    * Embedded sh.tangled.graph.follow record

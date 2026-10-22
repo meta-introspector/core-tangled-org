@@ -1040,6 +1040,7 @@ async fn list_follows_subject_is_followee_did() {
         items[0]["uri"],
         "at://did:plc:nel/org.tangled.graph.follow/did:plc:bailey"
     );
+    assert_eq!(items[0]["subject"], "did:plc:bailey");
     assert_eq!(items[0]["value"]["$type"], "org.tangled.graph.follow");
 }
 

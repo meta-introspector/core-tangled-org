@@ -47,7 +47,7 @@ import type { StringRecord } from "#lib/api/records.ts";
 import { didFromUri, rkeyFromUri } from "#lib/api/uri.ts";
 import type { VouchRecord } from "#lib/api/graph.ts";
 import type * as OrgTangledFeedStar from "#lib/api/lexicons/types/org/tangled/feed/star.ts";
-import type * as OrgTangledGraphFollow from "#lib/api/lexicons/types/org/tangled/graph/follow.ts";
+import type * as OrgTangledGraphListFollows from "#lib/api/lexicons/types/org/tangled/graph/listFollows.ts";
 import type {
 	RepoCardData,
 	StringCardData,
@@ -323,8 +323,8 @@ export const fetchPeoplePage = async (
 	{ did, viewerDid, direction, offset, limit = PROFILE_PAGE_LIMIT }: PeoplePageOptions
 ): Promise<ListPage<PersonData>> => {
 	const docs = direction === "followers" ? FOLLOWER_DOCS : FOLLOWING_DOCS;
-	const targets = direction === "followers" ? ["items[].uri"] : ["items[].value.subject"];
-	const enriched = await enrich<RecordPage<OrgTangledGraphFollow.Main>>(ctx, {
+	const targets = direction === "followers" ? ["items[].uri"] : ["items[].subject"];
+	const enriched = await enrich<OrgTangledGraphListFollows.$output>(ctx, {
 		xrpc:
 			direction === "followers"
 				? "org.tangled.graph.listFollows"
@@ -336,7 +336,7 @@ export const fetchPeoplePage = async (
 	const dids =
 		direction === "followers"
 			? enriched.output.items.map((item) => didFromUri(item.uri))
-			: enriched.output.items.map((item) => rkeyFromUri(item.uri));
+			: enriched.output.items.map((item) => item.subject);
 	// the enrich minidocs give handles but not bio/pronouns, so pull the profile
 	// records for this page's dids and merge them in. getProfiles takes the profile
 	// record at-uris, not bare dids

@@ -221,6 +221,35 @@ flow("the following timeline shows a followed account's repo and not a stranger'
 	.sees(repoRow("maker"))
 	.sees(not(repoRow("rando")));
 
+const peopleTab = (label: string, tab: "followers" | "following") =>
+	where(`the ${label}'s ${tab} tab`, (ctx) => `/${recall(ctx, label).handle}?tab=${tab}`);
+// a card bobbin didn't enrich still renders, as handle.invalid with no counts
+const personCard = (label: string, counts: { followers: number; following: number }) =>
+	target(
+		`the ${label}'s card, ${counts.followers} followers and ${counts.following} following`,
+		(tab, ctx) =>
+			testid("person", { handle: recall(ctx, label).handle, ...counts }).locate(tab, ctx)
+	);
+
+flow("the following and followers tabs name both ends of a follow")
+	.actor("star")
+	.step("remember the star", remember("star"))
+	.actor("fan")
+	.step("remember the fan", remember("fan"))
+	.step("the fan follows the star", async (ctx) => {
+		const written = await pdsCall(ctx.actor, "com.atproto.repo.putRecord", {
+			collection: followId.nsid,
+			rkey: recall(ctx, "star").did,
+			record: { $type: followId.nsid, createdAt: new Date().toISOString() } satisfies Follow
+		});
+		await bobbin.indexed(written);
+	})
+
+	.open(peopleTab("fan", "following"))
+	.sees(personCard("star", { followers: 1, following: 0 }))
+	.open(peopleTab("star", "followers"))
+	.sees(personCard("fan", { followers: 0, following: 1 }));
+
 // one flow at a time per worker, so a module-level let is safe
 let star: Account;
 
