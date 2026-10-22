@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount, untrack } from "svelte";
-	import { prefersReducedMotion, Spring } from "svelte/motion";
+	import { sineInOut } from "svelte/easing";
+	import { prefersReducedMotion, Spring, Tween } from "svelte/motion";
 	import Container from "#lib/components/landing/ui/Container.svelte";
 	import Knot from "#lib/components/landing/thread/Knot.svelte";
 	import Ribbon from "#lib/components/landing/thread/Ribbon.svelte";
@@ -341,7 +342,9 @@
 		released = true;
 		thread.intro = "done";
 	});
-	const target = $derived(whole && layout ? layout.line.total : released ? scrolled : 0);
+	const target = $derived(
+		(whole || thread.reached) && layout ? layout.line.total : released ? scrolled : 0
+	);
 
 	/*
 	 * The line doesn't jump to the scroll — the ink chases it on a spring, drawing on (or
@@ -362,12 +365,37 @@
 	const overrun = $derived.by(() => {
 		if (!layout || !released) return 0;
 		const past = Math.max(0, penY - layout.end);
-		// At the foot of the page there's no more scroll to draw it on with, so it runs the
-		// rest of the way into the CTA itself — on a tall screen the pen can stop short of it.
-		return atBottom ? Math.max(past, thread.lead + 1) : past;
+		// Once the CTA is in view, or at the foot of the page where there's no more scroll to
+		// draw it on with, it runs the rest of the way into the CTA itself.
+		return atBottom || thread.reached ? Math.max(past, thread.lead + 1) : past;
 	});
+
+	/*
+	 * Once the CTA is in view the line runs the rest of the way into it on its own, however
+	 * far that is: one stroke at a steady pen's pace, easing in and out, rather than the
+	 * spring's catch-up (which snaps to within `INK_LAG` and then whips off).
+	 */
+	const PACE = 1.2;
+	const run = new Tween(0, { easing: sineInOut });
+	let running = $state(false);
+	let runTo = 0;
+	const inked = $derived(running ? run.current : ink.current);
+
 	$effect(() => {
 		const to = target + overrun;
+		if (thread.reached && !prefersReducedMotion.current) {
+			runTo = to;
+			if (untrack(() => running)) {
+				if (untrack(() => run.current === run.target)) void run.set(to, { duration: 0 });
+				return;
+			}
+			const from = untrack(() => ink.current);
+			running = true;
+			void run.set(from, { duration: 0 });
+			const duration = Math.min(1400, Math.max(450, Math.abs(to - from) / PACE));
+			void run.set(to, { duration }).then(() => run.set(runTo, { duration: 0 }));
+			return;
+		}
 		const lag = to - untrack(() => ink.current);
 		const h = untrack(() => vh);
 		if (prefersReducedMotion.current || Math.abs(lag) > 1.5 * h) {
@@ -379,7 +407,7 @@
 		ink.target = to;
 	});
 
-	const drawn = $derived(Math.min(ink.current, layout?.line.total ?? 0));
+	const drawn = $derived(Math.min(inked, layout?.line.total ?? 0));
 
 	/* How far the line has run on into the CTA. */
 	$effect(() => {
@@ -387,7 +415,7 @@
 			thread.spill = 0;
 			return;
 		}
-		const spill = Math.max(0, ink.current - layout.line.total);
+		const spill = Math.max(0, inked - layout.line.total);
 		// Once it's run all the way in, it stays run in.
 		thread.spill = thread.finished
 			? Math.max(

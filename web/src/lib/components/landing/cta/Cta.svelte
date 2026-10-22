@@ -1,9 +1,18 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import { onMount, untrack } from "svelte";
-	import { prefersReducedMotion, Spring } from "svelte/motion";
-	import { LOOSE, PULLED, TIGHT, type CtaState } from "#lib/components/landing/cta/cta-knot.ts";
+	import { cubicInOut } from "svelte/easing";
+	import { prefersReducedMotion, Spring, Tween } from "svelte/motion";
+	import {
+		LOOSE,
+		PULLED,
+		slipknot,
+		TIGHT,
+		type CtaState
+	} from "#lib/components/landing/cta/cta-knot.ts";
 	import { SIGNUP } from "#lib/components/landing/shell/links.ts";
+	import { bezier, straight, trace, type Pt } from "#lib/components/landing/thread/geometry.ts";
+	import Ribbon from "#lib/components/landing/thread/Ribbon.svelte";
 	import { getThread } from "#lib/components/landing/thread/thread.svelte.ts";
 	import EmailForm from "#lib/components/landing/ui/EmailForm.svelte";
 	import Container from "#lib/components/landing/ui/Container.svelte";
@@ -13,9 +22,13 @@
 	 * line runs on into it, bends into "Come" and knots off past "Tangled". Loose, the words
 	 * hang apart and the thread is slack. The words are always there; when the line reaches
 	 * "Come" the thread grows on through them — the hook off "Come", then the link off "get" —
-	 * ties the knot past "Tangled" (the flourish, faded in), and pulling that knot tight pulls
-	 * the words together. Springs, not tweens: each part keeps its momentum through the pull
+	 * runs on out of "Tangled" into a loose slipknot, and yanking that knot tight pulls the
+	 * words together. Springs, not tweens: each part keeps its momentum through the pull
 	 * and the release, so the words slide in and settle with a little give.
+	 *
+	 * Every thread here is the rail's brush (Ribbon): the lead draws on as far as the rail's
+	 * ink runs in; the hook, the link and the knot draw on over tweens, each a share of its
+	 * own length, so the knot stays whole as its springs reshape it.
 	 */
 
 	const thread = getThread();
@@ -32,32 +45,43 @@
 	type Word = "come" | "get" | "tangled";
 	/** In thread order: the pull reaches "Come" first and runs on down the line. */
 	const WORDS: Word[] = ["come", "get", "tangled"];
-	/** A beat after the line reaches "Come" before it pulls (ms). */
-	const DELAY = 150;
 	/** Between one word starting to move and the next (ms). */
-	const STAGGER = 95;
+	const STAGGER = 70;
 	/** How long the hook is held under tension before it's let go (ms). */
-	const HOLD = 500;
+	const HOLD = 360;
+	/** How long the knot is held stretched and turned, from the yank, before it's let go
+	 *  (ms): the tail swings back and settles last, as the words come to rest. */
+	const LET_GO = 420;
 	/**
-	 * Threading it, from the line reaching "Come" (ms): when each thread starts to draw on
-	 * (CSS runs them off `--at`) — the hook off "Come" into "Tangled", then the link off
-	 * "get". The knot is tied as the link lands, and the words pull together as the knot is
-	 * pulled tight.
+	 * Threading it, from the line reaching "Come" (ms): when each thread starts to draw on —
+	 * the hook off "Come" into "Tangled", then the link off "get". As the link lands the line
+	 * runs on out of "Tangled": round the slipknot's loop, then down its bight and back. The
+	 * moment it's tied it's pulled: the knot cinches and the words pull together.
 	 */
-	const AT = { hook: 0, link: 160, knot: 460 };
+	const AT = { hook: 0, link: 120, knot: 270, pull: 580 };
 	/** How long the hook and the link each take to draw on (ms). */
-	const THREADS = 300;
-	/** From the knot showing to it being pulled tight (ms). */
-	const KNOT_PULL = 140;
+	const THREADS = 220;
+	/** Drawing the slipknot (ms): round the loop, down the bight and back. */
+	const KNOT = 310;
+
+	/** How far each thread is drawn on, as a share of its length. */
+	const draw = {
+		hook: new Tween(0, { duration: THREADS, easing: cubicInOut }),
+		link: new Tween(0, { duration: THREADS, easing: cubicInOut }),
+		knot: new Tween(0, { duration: KNOT, easing: cubicInOut })
+	};
 
 	const wordSprings = {
-		come: new Spring(LOOSE.come, feel(1000, 0.2)),
-		get: new Spring(LOOSE.get, feel(1000, 0.2)),
-		tangled: new Spring(LOOSE.tangled, feel(1100, 0.22))
+		come: new Spring(LOOSE.come, feel(820, 0.12)),
+		get: new Spring(LOOSE.get, feel(820, 0.12)),
+		tangled: new Spring(LOOSE.tangled, feel(880, 0.14))
 	};
-	const swoopSpring = new Spring(LOOSE.swoop, feel(550, 0.4));
-	/** Bouncier than the words: the flourish is a loose end, so it swings past and back. */
-	const tiltSpring = new Spring(LOOSE.tilt, feel(650, 0.62));
+	const swoopSpring = new Spring(LOOSE.swoop, feel(480, 0.3));
+	/** Bouncier and slower than the words: the knot's tail is a loose end, so it swings past
+	 *  and back, and it's the last thing to come to rest. */
+	const tiltSpring = new Spring(LOOSE.tilt, feel(680, 0.45));
+	/** The yank: quick off the mark into the stretch, then eases back into tight. */
+	const cinchSpring = new Spring(LOOSE.cinch, feel(520, 0.3));
 
 	/** Threading: the threads drawing on, then the knot. */
 	let written = $state(false);
@@ -66,26 +90,30 @@
 	let timers: ReturnType<typeof setTimeout>[] = [];
 	const later = (fn: () => void, ms: number) => timers.push(setTimeout(fn, ms));
 
-	/** Threads the headline, ties the knot, and pulls it all tight as the knot closes. */
+	/** Threads the headline and ties the knot, then pulls it all tight. */
 	function write() {
 		written = true;
-		later(pull, AT.knot + KNOT_PULL - DELAY);
+		later(() => (draw.hook.target = 1), AT.hook);
+		later(() => (draw.link.target = 1), AT.link);
+		later(() => (draw.knot.target = 1), AT.knot);
+		later(pull, AT.pull);
 	}
 
 	function pull() {
-		WORDS.forEach((w, i) =>
-			later(() => (wordSprings[w].target = TIGHT[w]), DELAY + i * STAGGER)
-		);
-		later(() => {
-			swoopSpring.target = PULLED.swoop;
-		}, DELAY);
+		cinchSpring.target = PULLED.cinch;
+		WORDS.forEach((w, i) => later(() => (wordSprings[w].target = TIGHT[w]), i * STAGGER));
+		swoopSpring.target = PULLED.swoop;
 		later(() => {
 			swoopSpring.target = TIGHT.swoop;
-		}, DELAY + HOLD);
-		// The flourish is yanked round as "Tangled" starts in, and let go a beat after the hook.
-		const tug = DELAY + WORDS.indexOf("tangled") * STAGGER;
+		}, HOLD);
+		// The knot's tail is yanked round as "Tangled" starts in, and held — stretched and
+		// turned — until the words are nearly home, then let go to swing back and settle.
+		const tug = WORDS.indexOf("tangled") * STAGGER;
 		later(() => (tiltSpring.target = PULLED.tilt), tug);
-		later(() => (tiltSpring.target = TIGHT.tilt), tug + 320);
+		later(() => {
+			tiltSpring.target = TIGHT.tilt;
+			cinchSpring.target = TIGHT.cinch;
+		}, tug + LET_GO);
 	}
 
 	/** Straight to a state, no motion: tight for reduced motion. */
@@ -96,6 +124,8 @@
 		for (const w of WORDS) wordSprings[w].set(state[w], { instant: true });
 		swoopSpring.set(state.swoop, { instant: true });
 		tiltSpring.set(state.tilt, { instant: true });
+		cinchSpring.set(state.cinch, { instant: true });
+		for (const t of Object.values(draw)) void t.set(state === TIGHT ? 1 : 0, { duration: 0 });
 	}
 
 	const knot = $derived({
@@ -112,21 +142,25 @@
 	let come: HTMLElement | undefined = $state();
 	let get: HTMLElement | undefined = $state();
 	let tangled: HTMLElement | undefined = $state();
-	/** The words' laid-out boxes (tight, no offset) relative to the CTA, the em, the T's width
-	 *  and the rail's x in the CTA. */
+	let tie: HTMLElement | undefined = $state();
+	/** The words' laid-out boxes (tight, no offset) relative to the CTA, the em, the T's width,
+	 *  where the knot is tied off "Tangled" (from the word's corner) and the rail's x in the
+	 *  CTA. */
 	let base = $state<{
 		come: Box;
 		get: Box;
 		tangled: Box;
 		em: number;
 		tee: number;
+		tie: readonly [number, number];
 		x0: number;
 	} | null>(null);
 
 	function measure() {
 		// The word's text, inside its embossed span.
 		const tee = tangled?.firstElementChild?.firstChild;
-		if (!cta || !heading || !come || !get || !tangled || !tee || !thread.els.root) return;
+		if (!cta || !heading || !come || !get || !tangled || !tie || !tee || !thread.els.root)
+			return;
 		const cr = cta.getBoundingClientRect();
 		const em = parseFloat(getComputedStyle(heading).fontSize);
 		// Measured mid-animation, so take the offset it's laid out with back out: read off the
@@ -148,13 +182,17 @@
 		t.setStart(tee, 0);
 		t.setEnd(tee, 1);
 		const root = thread.els.root.getBoundingClientRect();
+		// The knot's anchor and the word move together, so their offset holds mid-animation.
+		const tr = tangled.getBoundingClientRect();
+		const kr = tie.getBoundingClientRect();
 		base = {
 			come: box(come),
 			get: box(get),
-			// "Tangled" rides with its flourish, moved by their wrapper.
+			// "Tangled" rides with its knot, moved by their wrapper.
 			tangled: box(tangled, tangled.parentElement ?? tangled),
 			em,
 			tee: t.getBoundingClientRect().width,
+			tie: [kr.left - tr.left, kr.top - tr.top],
 			x0: thread.railX - (cr.left - root.left)
 		};
 	}
@@ -186,15 +224,39 @@
 		const ex = t.l + base.tee * 0.9;
 		const ey = t.t + em * 0.08;
 		const { reach, belly } = knot.swoop;
+		const tied = slipknot(
+			t.l + base.tie[0],
+			t.t + base.tie[1],
+			cinchSpring.current,
+			tiltSpring.current
+		);
+		// Down, round the bend (≈ a quarter circle), along to "Come".
+		const corner: Pt = [x0, cy - bend];
+		const turned: Pt = [x0 + bend, cy];
 		return {
-			// Down, round the bend (≈ a quarter circle), along to "Come".
-			leadLen: cy - bend + bend * 1.55 + (lead - x0 - bend),
-			paths: [
-				`M${x0},0 L${x0},${cy - bend} C${x0},${cy - bend * 0.35} ${x0 + bend * 0.35},${cy} ${x0 + bend},${cy} L${lead},${cy}`,
-				`M${hx},${hy} C${hx + (ex - hx) * reach},${hy + belly * em} ${ex},${hy + (ey - hy) * 0.2} ${ex},${ey}`,
-				// Never backwards, if "Tangled" overshoots in towards "get".
-				`M${g.r + em * 0.11},${gy} L${Math.max(g.r + em * 0.11, t.l - em * 0.11)},${gy}`
-			]
+			lead: trace([
+				[x0, 0],
+				corner,
+				...bezier(
+					[corner, [x0, cy - bend * 0.35], [x0 + bend * 0.35, cy], turned],
+					Math.max(8, Math.ceil(bend))
+				).slice(1),
+				[lead, cy]
+			]),
+			hook: trace(
+				bezier(
+					[
+						[hx, hy],
+						[hx + (ex - hx) * reach, hy + belly * em],
+						[ex, hy + (ey - hy) * 0.2],
+						[ex, ey]
+					],
+					48
+				)
+			),
+			// Never backwards, if "Tangled" overshoots in towards "get".
+			link: straight([g.r + em * 0.11, gy], [Math.max(g.r + em * 0.11, t.l - em * 0.11), gy]),
+			tied
 		};
 	});
 
@@ -203,11 +265,11 @@
 	 * reduced motion the line stands whole, so the lead is all there.
 	 */
 	const spill = $derived(
-		prefersReducedMotion.current && parts ? parts.leadLen + 1 : thread.spill
+		prefersReducedMotion.current && parts ? parts.lead.total + 1 : thread.spill
 	);
-	const arrived = $derived(!!parts && spill >= parts.leadLen - 1);
+	const arrived = $derived(!!parts && spill >= parts.lead.total - 1);
 	$effect(() => {
-		thread.lead = parts?.leadLen ?? 0;
+		thread.lead = parts?.lead.total ?? 0;
 	});
 
 	// The line reaching "Come" is what writes it out and pulls the knot tight.
@@ -225,7 +287,8 @@
 		const ro = new ResizeObserver(measure);
 		if (cta) ro.observe(cta);
 		const io = new IntersectionObserver(
-			() => {
+			(entries) => {
+				if (entries.some((e) => e.isIntersecting)) thread.reached = true;
 				// Once pulled tight it stays tight: scrolling back up doesn't undo it.
 				if (prefersReducedMotion.current) jump(TIGHT);
 			},
@@ -253,26 +316,24 @@
 >
 	<svg class="cta-thread" aria-hidden="true">
 		{#if parts}
-			{@const [leadD, ...rest] = parts.paths}
-			<path
-				d={leadD}
-				stroke-dasharray="{spill} {parts.leadLen + 1}"
-				visibility={spill > 0.5 ? "visible" : "hidden"}
+			{@const { lead, hook, link, tied } = parts}
+			<Ribbon line={lead} drawn={spill} seed={7} taper={[0, 0]} />
+			<Ribbon line={hook} drawn={draw.hook.current * hook.total} seed={3} taper={[4, 6]} />
+			<Ribbon
+				line={link}
+				drawn={draw.link.current * link.total}
+				seed={4}
+				width={2}
+				swell={0.3}
+				taper={[16, 16]}
 			/>
-			{@const [hook, link] = rest}
-			<path
-				class="drawn"
-				d={hook}
-				pathLength="1"
-				style:--at="{AT.hook}ms"
-				style:--for="{THREADS}ms"
-			/>
-			<path
-				class="drawn"
-				d={link}
-				pathLength="1"
-				style:--at="{AT.link}ms"
-				style:--for="{THREADS}ms"
+			<Ribbon
+				line={tied.line}
+				drawn={draw.knot.current * tied.line.total}
+				seed={6}
+				swell={0.08}
+				taper={[0, 6]}
+				profile={tied.weight}
 			/>
 		{/if}
 	</svg>
@@ -289,12 +350,7 @@
 					><span class="tw" style:translate={shift(knot.tangled)}
 						><span class="w" bind:this={tangled}
 							><span class="solid">Tangled</span></span
-						><span
-							class="flourish"
-							aria-hidden="true"
-							style:--at="{AT.knot}ms"
-							style:rotate="{tiltSpring.current}deg"
-						></span></span
+						><span class="tie" aria-hidden="true" bind:this={tie}></span></span
 					></span
 				>
 			</h2>
@@ -328,56 +384,23 @@
 		pointer-events: none;
 		z-index: 1;
 	}
-	.cta-thread path {
-		fill: none;
-		stroke: var(--thread);
-		stroke-width: 1.8;
-		stroke-linecap: round;
-		stroke-linejoin: round;
-	}
 
-	/* Threading it: each thread draws on in turn from `--at`, through words that are always
-	   there. Only once mounted with motion; reduced motion and no script show it threaded. */
-	/* "Tangled" and its flourish move together on the spring; the flourish sits outside the
-	   word, past its box. The flourish: a fixed
-	   41 × 91 mark 4px past the word, its knot level with the letters — 31px down the line
-	   on desktop, ~10 on the smaller type. It's the exported mark as a mask, filled with the
-	   thread's colour so it follows the theme, and it fades in where the knot is tied. */
+	/* Threading it: each thread draws on in turn, through words that are always there. Only
+	   once mounted with motion; reduced motion and no script show it threaded. */
+	/* "Tangled" and its knot move together on the spring. The knot is drawn with the
+	   section's other threads, from this anchor: 4px past the word, with its knot level with
+	   the letters — 31px down the line on desktop, ~10 on the smaller type — where the mark
+	   it replaced sat (a fixed 41 × 91 box). */
 	.tw {
 		position: relative;
 		display: inline-block;
 	}
-	.flourish {
+	.tie {
 		position: absolute;
 		left: calc(100% + 4px);
 		top: 10px;
-		z-index: 1;
-		width: 41.3px;
-		height: 91.04px;
-		background: var(--thread);
-		mask: url("../assets/cta-flourish.svg") 0 0 / 100% 100% no-repeat;
-		/* Turned about its knot, where it's tied off at the top. */
-		transform-origin: 20% 8%;
-		pointer-events: none;
-	}
-	.armed .flourish {
-		opacity: 0;
-	}
-	.armed.written .flourish {
-		opacity: 1;
-		transition: opacity 0.4s ease var(--at);
-	}
-	.armed .drawn {
-		stroke-dasharray: 1;
-		stroke-dashoffset: 1;
-		visibility: hidden;
-	}
-	.armed.written .drawn {
-		stroke-dashoffset: 0;
-		visibility: visible;
-		transition:
-			stroke-dashoffset var(--for) var(--ease-in-out) var(--at),
-			visibility 0s var(--at);
+		width: 0;
+		height: 0;
 	}
 
 	.heading {
@@ -401,8 +424,8 @@
 		margin-top: -0.055em;
 	}
 	/* Phones: a longer line from "get" — 45px at 375 — so "Tangled"'s
-	   flourish hangs clear of the copy under it. It gives way on narrower screens so the
-	   flourish stays on the page. */
+	   knot hangs clear of the copy under it. It gives way on narrower screens so the
+	   knot stays on the page. */
 	@media (width < 48rem) {
 		/* Pulled up into the section above's padding; the footer's own 40px top padding
 		   adds to the room under the button. */
@@ -418,7 +441,7 @@
 		.l2 {
 			gap: var(--pull-gap);
 		}
-		/* Where the gap gives way, the copy narrows with it, to end short of the flourish:
+		/* Where the gap gives way, the copy narrows with it, to end short of the knot:
 		   "get" (69) + gap + "Tangled" (162) + 4, less 8px of air, at the 48px type. */
 		.cta .copy {
 			max-width: min(300px, var(--pull-gap) + 227px);
@@ -438,7 +461,7 @@
 	}
 
 	@media (width >= 64rem) {
-		.flourish {
+		.tie {
 			top: 31px;
 		}
 		/* The page's rhythm above; the footer sits 96px under the button, which hangs 8px
