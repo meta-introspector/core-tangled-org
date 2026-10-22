@@ -35,8 +35,7 @@
           "properties": {
             "pipeline": {
               "type": "string",
-              "format": "at-uri",
-              "description": "AT-URI of the scheduled pipeline"
+              "description": "Spindle-local id of the scheduled pipeline"
             }
           }
         }

@@ -28,9 +28,9 @@ const _mainSchema = /*#__PURE__*/ v.procedure("org.tangled.event.notifyEvent", {
     type: "lex",
     schema: /*#__PURE__*/ v.object({
       /**
-       * AT-URI of the scheduled pipeline
+       * Spindle-local id of the scheduled pipeline
        */
-      pipeline: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.resourceUriString()),
+      pipeline: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
     }),
   },
 });

@@ -2039,9 +2039,66 @@ func (t *EventPullRequest) MarshalCBOR(w io.Writer) error {
 	}
 
 	cw := cbg.NewCborWriter(w)
+	fieldCount := 7
 
-	if _, err := cw.Write([]byte{161}); err != nil {
+	if t.Action == nil {
+		fieldCount--
+	}
+
+	if t.Pull == nil {
+		fieldCount--
+	}
+
+	if t.SourceBranch == nil {
+		fieldCount--
+	}
+
+	if t.SourceRepo == nil {
+		fieldCount--
+	}
+
+	if t.SourceSha == nil {
+		fieldCount--
+	}
+
+	if t.TargetBranch == nil {
+		fieldCount--
+	}
+
+	if _, err := cw.Write(cbg.CborEncodeMajorType(cbg.MajMap, uint64(fieldCount))); err != nil {
 		return err
+	}
+
+	// t.Pull (string) (string)
+	if t.Pull != nil {
+
+		if len("pull") > 1000000 {
+			return xerrors.Errorf("Value in field \"pull\" was too long")
+		}
+
+		if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("pull"))); err != nil {
+			return err
+		}
+		if _, err := cw.WriteString(string("pull")); err != nil {
+			return err
+		}
+
+		if t.Pull == nil {
+			if _, err := cw.Write(cbg.CborNull); err != nil {
+				return err
+			}
+		} else {
+			if len(*t.Pull) > 1000000 {
+				return xerrors.Errorf("Value in field t.Pull was too long")
+			}
+
+			if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len(*t.Pull))); err != nil {
+				return err
+			}
+			if _, err := cw.WriteString(string(*t.Pull)); err != nil {
+				return err
+			}
+		}
 	}
 
 	// t.LexiconTypeID (string) (string)
@@ -2061,6 +2118,166 @@ func (t *EventPullRequest) MarshalCBOR(w io.Writer) error {
 	}
 	if _, err := cw.WriteString(string("org.tangled.event.pullRequest")); err != nil {
 		return err
+	}
+
+	// t.Action (string) (string)
+	if t.Action != nil {
+
+		if len("action") > 1000000 {
+			return xerrors.Errorf("Value in field \"action\" was too long")
+		}
+
+		if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("action"))); err != nil {
+			return err
+		}
+		if _, err := cw.WriteString(string("action")); err != nil {
+			return err
+		}
+
+		if t.Action == nil {
+			if _, err := cw.Write(cbg.CborNull); err != nil {
+				return err
+			}
+		} else {
+			if len(*t.Action) > 1000000 {
+				return xerrors.Errorf("Value in field t.Action was too long")
+			}
+
+			if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len(*t.Action))); err != nil {
+				return err
+			}
+			if _, err := cw.WriteString(string(*t.Action)); err != nil {
+				return err
+			}
+		}
+	}
+
+	// t.SourceSha (string) (string)
+	if t.SourceSha != nil {
+
+		if len("sourceSha") > 1000000 {
+			return xerrors.Errorf("Value in field \"sourceSha\" was too long")
+		}
+
+		if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("sourceSha"))); err != nil {
+			return err
+		}
+		if _, err := cw.WriteString(string("sourceSha")); err != nil {
+			return err
+		}
+
+		if t.SourceSha == nil {
+			if _, err := cw.Write(cbg.CborNull); err != nil {
+				return err
+			}
+		} else {
+			if len(*t.SourceSha) > 1000000 {
+				return xerrors.Errorf("Value in field t.SourceSha was too long")
+			}
+
+			if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len(*t.SourceSha))); err != nil {
+				return err
+			}
+			if _, err := cw.WriteString(string(*t.SourceSha)); err != nil {
+				return err
+			}
+		}
+	}
+
+	// t.SourceRepo (string) (string)
+	if t.SourceRepo != nil {
+
+		if len("sourceRepo") > 1000000 {
+			return xerrors.Errorf("Value in field \"sourceRepo\" was too long")
+		}
+
+		if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("sourceRepo"))); err != nil {
+			return err
+		}
+		if _, err := cw.WriteString(string("sourceRepo")); err != nil {
+			return err
+		}
+
+		if t.SourceRepo == nil {
+			if _, err := cw.Write(cbg.CborNull); err != nil {
+				return err
+			}
+		} else {
+			if len(*t.SourceRepo) > 1000000 {
+				return xerrors.Errorf("Value in field t.SourceRepo was too long")
+			}
+
+			if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len(*t.SourceRepo))); err != nil {
+				return err
+			}
+			if _, err := cw.WriteString(string(*t.SourceRepo)); err != nil {
+				return err
+			}
+		}
+	}
+
+	// t.SourceBranch (string) (string)
+	if t.SourceBranch != nil {
+
+		if len("sourceBranch") > 1000000 {
+			return xerrors.Errorf("Value in field \"sourceBranch\" was too long")
+		}
+
+		if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("sourceBranch"))); err != nil {
+			return err
+		}
+		if _, err := cw.WriteString(string("sourceBranch")); err != nil {
+			return err
+		}
+
+		if t.SourceBranch == nil {
+			if _, err := cw.Write(cbg.CborNull); err != nil {
+				return err
+			}
+		} else {
+			if len(*t.SourceBranch) > 1000000 {
+				return xerrors.Errorf("Value in field t.SourceBranch was too long")
+			}
+
+			if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len(*t.SourceBranch))); err != nil {
+				return err
+			}
+			if _, err := cw.WriteString(string(*t.SourceBranch)); err != nil {
+				return err
+			}
+		}
+	}
+
+	// t.TargetBranch (string) (string)
+	if t.TargetBranch != nil {
+
+		if len("targetBranch") > 1000000 {
+			return xerrors.Errorf("Value in field \"targetBranch\" was too long")
+		}
+
+		if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("targetBranch"))); err != nil {
+			return err
+		}
+		if _, err := cw.WriteString(string("targetBranch")); err != nil {
+			return err
+		}
+
+		if t.TargetBranch == nil {
+			if _, err := cw.Write(cbg.CborNull); err != nil {
+				return err
+			}
+		} else {
+			if len(*t.TargetBranch) > 1000000 {
+				return xerrors.Errorf("Value in field t.TargetBranch was too long")
+			}
+
+			if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len(*t.TargetBranch))); err != nil {
+				return err
+			}
+			if _, err := cw.WriteString(string(*t.TargetBranch)); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -2090,7 +2307,7 @@ func (t *EventPullRequest) UnmarshalCBOR(r io.Reader) (err error) {
 
 	n := extra
 
-	nameBuf := make([]byte, 5)
+	nameBuf := make([]byte, 12)
 	for i := uint64(0); i < n; i++ {
 		nameLen, ok, err := cbg.ReadFullStringIntoBuf(cr, nameBuf, 1000000)
 		if err != nil {
@@ -2106,7 +2323,28 @@ func (t *EventPullRequest) UnmarshalCBOR(r io.Reader) (err error) {
 		}
 
 		switch string(nameBuf[:nameLen]) {
-		// t.LexiconTypeID (string) (string)
+		// t.Pull (string) (string)
+		case "pull":
+
+			{
+				b, err := cr.ReadByte()
+				if err != nil {
+					return err
+				}
+				if b != cbg.CborNull[0] {
+					if err := cr.UnreadByte(); err != nil {
+						return err
+					}
+
+					sval, err := cbg.ReadStringWithMax(cr, 1000000)
+					if err != nil {
+						return err
+					}
+
+					t.Pull = (*string)(&sval)
+				}
+			}
+			// t.LexiconTypeID (string) (string)
 		case "$type":
 
 			{
@@ -2116,6 +2354,111 @@ func (t *EventPullRequest) UnmarshalCBOR(r io.Reader) (err error) {
 				}
 
 				t.LexiconTypeID = string(sval)
+			}
+			// t.Action (string) (string)
+		case "action":
+
+			{
+				b, err := cr.ReadByte()
+				if err != nil {
+					return err
+				}
+				if b != cbg.CborNull[0] {
+					if err := cr.UnreadByte(); err != nil {
+						return err
+					}
+
+					sval, err := cbg.ReadStringWithMax(cr, 1000000)
+					if err != nil {
+						return err
+					}
+
+					t.Action = (*string)(&sval)
+				}
+			}
+			// t.SourceSha (string) (string)
+		case "sourceSha":
+
+			{
+				b, err := cr.ReadByte()
+				if err != nil {
+					return err
+				}
+				if b != cbg.CborNull[0] {
+					if err := cr.UnreadByte(); err != nil {
+						return err
+					}
+
+					sval, err := cbg.ReadStringWithMax(cr, 1000000)
+					if err != nil {
+						return err
+					}
+
+					t.SourceSha = (*string)(&sval)
+				}
+			}
+			// t.SourceRepo (string) (string)
+		case "sourceRepo":
+
+			{
+				b, err := cr.ReadByte()
+				if err != nil {
+					return err
+				}
+				if b != cbg.CborNull[0] {
+					if err := cr.UnreadByte(); err != nil {
+						return err
+					}
+
+					sval, err := cbg.ReadStringWithMax(cr, 1000000)
+					if err != nil {
+						return err
+					}
+
+					t.SourceRepo = (*string)(&sval)
+				}
+			}
+			// t.SourceBranch (string) (string)
+		case "sourceBranch":
+
+			{
+				b, err := cr.ReadByte()
+				if err != nil {
+					return err
+				}
+				if b != cbg.CborNull[0] {
+					if err := cr.UnreadByte(); err != nil {
+						return err
+					}
+
+					sval, err := cbg.ReadStringWithMax(cr, 1000000)
+					if err != nil {
+						return err
+					}
+
+					t.SourceBranch = (*string)(&sval)
+				}
+			}
+			// t.TargetBranch (string) (string)
+		case "targetBranch":
+
+			{
+				b, err := cr.ReadByte()
+				if err != nil {
+					return err
+				}
+				if b != cbg.CborNull[0] {
+					if err := cr.UnreadByte(); err != nil {
+						return err
+					}
+
+					sval, err := cbg.ReadStringWithMax(cr, 1000000)
+					if err != nil {
+						return err
+					}
+
+					t.TargetBranch = (*string)(&sval)
+				}
 			}
 
 		default:

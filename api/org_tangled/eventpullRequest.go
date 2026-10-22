@@ -20,4 +20,14 @@ func init() {
 // RECORDTYPE: EventPullRequest
 type EventPullRequest struct {
 	LexiconTypeID string `json:"$type,const=org.tangled.event.pullRequest" cborgen:"$type,const=org.tangled.event.pullRequest"`
+	// action: The pull request lifecycle action that produced this trigger.
+	Action *string `json:"action,omitempty" cborgen:"action,omitempty"`
+	// pull: AT-URI of the pull request record this run belongs to.
+	Pull         *string `json:"pull,omitempty" cborgen:"pull,omitempty"`
+	SourceBranch *string `json:"sourceBranch,omitempty" cborgen:"sourceBranch,omitempty"`
+	// sourceRepo: Repository DID to check out code and workflow definitions from, if different from the target repo.
+	SourceRepo *string `json:"sourceRepo,omitempty" cborgen:"sourceRepo,omitempty"`
+	// sourceSha: Commit id of the pull request head.
+	SourceSha    *string `json:"sourceSha,omitempty" cborgen:"sourceSha,omitempty"`
+	TargetBranch *string `json:"targetBranch,omitempty" cborgen:"targetBranch,omitempty"`
 }
