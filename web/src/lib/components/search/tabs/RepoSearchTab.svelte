@@ -61,9 +61,14 @@
 					{/if}
 				</Pending>
 			{:else}
-				<EmptyState message="Search repositories by name, description, topic or website.">
-					Narrow it down with <code class={HINT}>language:Rust</code> or
-					<code class={HINT}>author:handle</code>.
+				<EmptyState
+					message="Search repositories by name, description, topic or website."
+					messageDirection="vertical"
+				>
+					<span>
+						Narrow it down with <code class={HINT}>language:Rust</code> or
+						<code class={HINT}>author:handle</code>.
+					</span>
 				</EmptyState>
 			{/if}
 		</div>
