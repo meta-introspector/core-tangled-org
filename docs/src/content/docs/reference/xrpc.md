@@ -144,17 +144,11 @@ user's service-auth token, which must be bound to
 | `org.tangled.ci.getPipeline`, `queryPipelines`                                                                                                           | none         | Pipeline status.       |
 | `org.tangled.ci.getWorkflowDefinition`, `listWorkflowDefinitions`                                                                                        | none         | Workflow definitions.  |
 | `org.tangled.ci.subscribePipelineLogs`                                                                                                                   | none         | Live logs (WebSocket). |
-| `sh.tangled.ci.triggerPipeline` / `cancelPipeline`                                                                                                       | service auth | Manual run; cancel.    |
+| `org.tangled.ci.triggerPipeline` / `cancelPipeline`                                                                                                      | service auth | Manual run; cancel.    |
 | `org.tangled.secret.addSecret`, `removeSecret`, `listSecrets`                                                                                            | service auth | Repository secrets.    |
 | `org.tangled.temp.webhook.createWebhook`, `updateWebhook`, `deleteWebhook`, `toggleWebhook`, `listWebhooks`, `retryDelivery`, `getDeliveriesForWebhooks` | service auth | Webhooks. Unstable.    |
 | `org.tangled.temp.spindle.quota.get`, `list`, `set`, `unset`, `usage`, `releaseNars`                                                                     | service auth | Quotas. Unstable.      |
 | `org.tangled.temp.spindle.moderation.ban`, `unban`, `getBan`, `listBans`                                                                                 | service auth | Bans. Unstable.        |
-| `sh.tangled.owner`                                                                                                                                       | none         | Spindle owner DID.     |
-
-Legacy duplicates still served: `sh.tangled.repo.addSecret`,
-`removeSecret`, `listSecrets` (service auth) and
-`sh.tangled.ci.describeWorkflowDefinition`, `subscribePipelineLogs`,
-`queryPipelines`, `getPipeline` (none).
 
 ## Deliberi
 

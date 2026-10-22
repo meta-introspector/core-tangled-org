@@ -69,10 +69,10 @@ forkedAhead("resubmitting a fork pull request after pushing to the fork's branch
 
 // spindle has no button for this yet, so it goes through the api
 const runsByHand = async (ctx: Ctx) => {
-	const reply = await spindlePost(ctx.actor, "sh.tangled.ci.triggerPipeline", {
+	const reply = await spindlePost(ctx.actor, "org.tangled.ci.triggerPipeline", {
 		repo: ctx.upstream.did,
 		trigger: {
-			$type: "sh.tangled.ci.trigger#pullRequest",
+			$type: "org.tangled.event.pullRequest",
 			action: "opened",
 			sourceRepo: ctx.repo.did,
 			sourceBranch: branches.from,

@@ -46,16 +46,12 @@ const toTrigger = (trigger: Pipeline.Main["trigger"], repoDid?: string): Pipelin
 		case "org.tangled.event.push":
 			return { kind: "push", targetRef: trigger.ref.replace(/^refs\/(?:heads|tags)\//, "") };
 		case "org.tangled.event.pullRequest": {
-			// org.tangled.event.pullRequest is still empty in the lexicons, so its fields are read loosely
-			const fields = trigger as Record<string, unknown>;
-			const str = (key: string) =>
-				typeof fields[key] === "string" ? (fields[key] as string) : "";
-			const sourceRepo = str("sourceRepo");
+			const sourceRepo = trigger.sourceRepo ?? "";
 			return {
 				kind: "pull_request",
-				targetRef: str("targetBranch"),
+				targetRef: trigger.targetBranch ?? "",
 				// fork ci labels are handled by the page resolving the name of the fork first
-				sourceLabel: str("sourceBranch"),
+				sourceLabel: trigger.sourceBranch ?? "",
 				...(sourceRepo && sourceRepo !== repoDid ? { sourceRepo } : {})
 			};
 		}
