@@ -29,15 +29,6 @@ const LABEL_DEFINITION_COLLECTION = nsidOf(LABEL_DEFINITION_NSID);
 
 export const BASIC_LABEL_VALUE = "null";
 
-export const DEFAULT_LABEL_OWNER = "did:plc:wshs7t2adsemcrrd4snkeqli";
-export const DEFAULT_LABELS = [
-	`at://${DEFAULT_LABEL_OWNER}/sh.tangled.label.definition/wontfix`,
-	`at://${DEFAULT_LABEL_OWNER}/sh.tangled.label.definition/good-first-issue`,
-	`at://${DEFAULT_LABEL_OWNER}/sh.tangled.label.definition/duplicate`,
-	`at://${DEFAULT_LABEL_OWNER}/sh.tangled.label.definition/documentation`,
-	`at://${DEFAULT_LABEL_OWNER}/sh.tangled.label.definition/assignee`
-].map(atUriOf);
-
 export interface LabelView {
 	uri: string;
 	value: LabelDefinition;

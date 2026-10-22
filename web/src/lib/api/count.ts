@@ -12,11 +12,7 @@ export type CountName =
 	| "org.tangled.feed.countReactionsBy"
 	| "org.tangled.graph.countFollows"
 	| "org.tangled.graph.countFollowsBy"
-	| "sh.tangled.graph.countVouches"
-	| "sh.tangled.graph.countVouchesBy"
 	| "org.tangled.label.countDefinitions"
-	| "sh.tangled.label.countOps"
-	| "sh.tangled.label.countOpsBy"
 	| "org.tangled.publicKey.countKeys"
 	| "org.tangled.repo.countArtifacts"
 	| "org.tangled.repo.countArtifactsBy"
@@ -24,14 +20,8 @@ export type CountName =
 	| "org.tangled.repo.countCollaboratorsBy"
 	| "org.tangled.repo.countForks"
 	| "org.tangled.repo.countIssues"
-	| "sh.tangled.repo.countIssuesBy"
 	| "org.tangled.repo.countPulls"
-	| "sh.tangled.repo.countPullsBy"
 	| "org.tangled.repo.countRepos"
-	| "sh.tangled.repo.issue.countStates"
-	| "sh.tangled.repo.issue.countStatesBy"
-	| "sh.tangled.repo.pull.countStatuses"
-	| "sh.tangled.repo.pull.countStatusesBy"
 	| "org.tangled.string.countStrings";
 
 export interface CountResult {

@@ -14,14 +14,6 @@ export const REPO_OWNER_DOCS: DocDescriptor = {
 	source: "org.tangled.repo.manifest:.repo",
 	type: TYPE_MINIDOC
 };
-export const ISSUE_AUTHOR_DOCS: DocDescriptor = {
-	source: "sh.tangled.repo.issue:.repo",
-	type: TYPE_MINIDOC
-};
-export const PULL_AUTHOR_DOCS: DocDescriptor = {
-	source: "sh.tangled.repo.pull:.repo",
-	type: TYPE_MINIDOC
-};
 export const TICKET_AUTHOR_DOCS: DocDescriptor = {
 	source: "org.tangled.track.ticket:.repo",
 	type: TYPE_MINIDOC

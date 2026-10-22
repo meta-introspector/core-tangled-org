@@ -22,12 +22,10 @@ import {
 } from "#lib/api/ticket.ts";
 import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
 import { jsonGet } from "#lib/api/_request.ts";
-import type { RecordList, RecordView, TicketRecord, TicketState } from "#lib/api/records.ts";
+import type { RecordList, TicketRecord, TicketState } from "#lib/api/records.ts";
 import type * as ShTangledRepoIssue from "#lib/api/lexicons/types/sh/tangled/repo/issue.ts";
-import type * as ShTangledRepoIssueState from "#lib/api/lexicons/types/sh/tangled/repo/issue/state.ts";
 
 export type IssueRecord = ShTangledRepoIssue.Main;
-export type IssueStateRecord = ShTangledRepoIssueState.Main;
 
 const ISSUE_COLLECTION = nsidOf("sh.tangled.repo.issue");
 
@@ -113,9 +111,6 @@ export const removeTicket = async (
 	return { uri };
 };
 
-export const getIssue = (ctx: BobbinContext, issue: AtUri, init?: XrpcRequestInit) =>
-	jsonGet<RecordView<IssueRecord>>(ctx, "sh.tangled.repo.getIssue", { issue }, init);
-
 export const getIssues = (ctx: BobbinContext, issues: readonly AtUri[], init?: XrpcRequestInit) =>
 	jsonGet<RecordList<IssueRecord>>(ctx, "sh.tangled.repo.getIssues", { issues }, init);
 
@@ -151,15 +146,3 @@ export const listIssues = (
 	filter: ListIssuesFilter = {},
 	init?: XrpcRequestInit
 ) => jsonGet<IssueListPage>(ctx, "org.tangled.repo.listIssues", { subject, ...filter }, init);
-
-export interface IssueStateList {
-	cursor?: string | null;
-	items: RecordView<IssueStateRecord>[];
-}
-
-export const listIssueStates = (
-	ctx: BobbinContext,
-	subject: AtUri,
-	filter: { limit?: number; cursor?: string; order?: "asc" | "desc" } = {},
-	init?: XrpcRequestInit
-) => jsonGet<IssueStateList>(ctx, "sh.tangled.repo.issue.listStates", { subject, ...filter }, init);

@@ -11,7 +11,6 @@ import type * as OrgTangledTrackGetTicketView from "#lib/api/lexicons/types/org/
 import type * as OrgTangledTrackTicket from "#lib/api/lexicons/types/org/tangled/track/ticket.ts";
 import type * as ShTangledRepo from "#lib/api/lexicons/types/sh/tangled/repo.ts";
 import type * as ShTangledRepoPull from "#lib/api/lexicons/types/sh/tangled/repo/pull.ts";
-import type * as ShTangledRepoPullStatus from "#lib/api/lexicons/types/sh/tangled/repo/pull/status.ts";
 export interface RecordView<V> {
 	uri: string;
 	cid?: string;
@@ -29,7 +28,6 @@ export type PullRecord = ShTangledRepoPull.Main;
 export type TicketRecord = OrgTangledTrackTicket.Main;
 export type TicketState = OrgTangledTrackTicket.Main["state"];
 
-export type PullStatusRecord = ShTangledRepoPullStatus.Main;
 export type StringRecord = OrgTangledSnippetString.Main;
 export type StarRecord = OrgTangledFeedStar.Main;
 export type VouchRecord = OrgTangledGraphVouch.Main;
@@ -78,9 +76,6 @@ export const getProfile = (ctx: BobbinContext, did: string, init?: XrpcRequestIn
 		{ actor: `at://${did}/org.tangled.actor.profile/self` },
 		init
 	);
-
-export const getPull = (ctx: BobbinContext, pull: string, init?: XrpcRequestInit) =>
-	jsonGet<RecordView<PullRecord>>(ctx, "sh.tangled.repo.getPull", { pull }, init);
 
 export type TicketViewDetailed = OrgTangledTrackGetTicketView.$output;
 
