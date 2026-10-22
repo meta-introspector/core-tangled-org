@@ -108,10 +108,17 @@ export const createDiffQueue = (host: DiffQueueHost): DiffQueue => {
 			if (!("oldFile" in contents)) {
 				host.put({ [file.key]: { note: contents.note } });
 			} else {
+				// pierre caches highlights by these keys, and a path alone repeats across a pull's versions
 				host.put({
 					[file.key]: await parseDiffInWorker(
-						{ ...contents.oldFile, cacheKey: `${file.key}:old` },
-						{ ...contents.newFile, cacheKey: `${file.key}:new` }
+						{
+							...contents.oldFile,
+							cacheKey: `${file.key}:old:${file.sides?.lhs.oid ?? ""}`
+						},
+						{
+							...contents.newFile,
+							cacheKey: `${file.key}:new:${file.sides?.rhs.oid ?? ""}`
+						}
 					)
 				});
 			}
