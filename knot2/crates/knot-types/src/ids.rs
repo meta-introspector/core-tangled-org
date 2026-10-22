@@ -269,7 +269,7 @@ fn parse_label_key(value: &str) -> Option<LabelKey> {
         && value.len() <= MAX_LABEL_KEY_BYTES
         && parse_tid(value).is_none()
         && value.bytes().all(|byte| {
-            matches!(byte, b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'-' | b'_' | b'~')
+            matches!(byte, b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'-' | b'_' | b'~' | b':')
         });
     slug.then(|| LabelKey(value.to_string()))
 }
