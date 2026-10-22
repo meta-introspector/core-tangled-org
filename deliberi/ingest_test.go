@@ -509,6 +509,39 @@ func TestCommentOnPatchResolvesToTheTicket(t *testing.T) {
 	}
 }
 
+// hydrant backfills a repo in key order, so feed.comment, then review.patch, then track.ticket
+func TestBackfillKeepsCommentsSentBeforeTheirTicket(t *testing.T) {
+	i := newTestIngester(t, fakeBobbin{})
+	patchUri := "at://" + repoDid + "/org.tangled.review.patch/bafypatch"
+	mustProcess(t, i,
+		backfill(commentFrame("c1", "r1", ticketUri, "", otherDid)),
+		backfill(commentFrame("c2", "r2", patchUri, "", "did:plc:sub")),
+		backfill(frame(repoDid, jetstream.CommitOperationCreate, patchNSID, "bafypatch", "r3", `{"ticket":"1","base":"a","head":"b","createdAt":"2026-01-01T00:00:00Z"}`)),
+		backfill(ticketFrame(jetstream.CommitOperationCreate, "r4", "open", editorDid, pullExtra)),
+		ticketFrame(jetstream.CommitOperationUpdate, "r5", "closed", ownerDid, pullExtra),
+	)
+
+	for _, did := range []string{otherDid, "did:plc:sub"} {
+		if n := onlyFor(t, i, did); n.Type != models.NotificationTypePullClosed {
+			t.Errorf("%s got %q, want the close", did, n.Type)
+		}
+	}
+}
+
+// like a comment on a deleted ticket. nothing to name in a notice, but the commenter still counts
+func TestLiveCommentOnAnUnseenTicketOnlyKeepsTheCommenter(t *testing.T) {
+	i := newTestIngester(t, fakeBobbin{})
+	mustProcess(t, i,
+		commentFrame("c1", "r1", ticketUri, "", otherDid),
+		// the first version deliberi sees is only a baseline
+		ticketFrame(jetstream.CommitOperationUpdate, "r2", "closed", ownerDid, ""),
+		ticketFrame(jetstream.CommitOperationUpdate, "r3", "open", ownerDid, ""),
+	)
+	if n := onlyFor(t, i, otherDid); n.Type != models.NotificationTypeIssueReopen {
+		t.Errorf("commenter got %q, want only the reopen", n.Type)
+	}
+}
+
 func TestCommentOnAnotherReposTicketIgnored(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 	const foreign = "at://did:plc:elsewhere/org.tangled.track.ticket/1"

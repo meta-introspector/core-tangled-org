@@ -89,9 +89,10 @@ func ThreadParticipants(e Execer, parentUri string) ([]string, error) {
 
 func TicketParticipants(e Execer, ticketUri string) ([]string, error) {
 	return queryStrings(e,
-		`select distinct author_did from comments where ticket_uri = ?
+		`select distinct author_did from comments
+		 where ticket_uri = ? or ticket_uri in (select uri from patches where ticket_uri = ?)
 		 union select author_did from entity_titles where at_uri = ? and author_did != ''`,
-		ticketUri, ticketUri,
+		ticketUri, ticketUri, ticketUri,
 	)
 }
 
