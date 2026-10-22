@@ -1217,6 +1217,64 @@ pub(crate) async fn open_manifest<H: HttpTransport, C: Clock>(
     .map(drop)
 }
 
+pub(crate) async fn replace_manifest<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    actor: AccountDid,
+    repo: RepoDid,
+    record: RecordBody,
+    now: UnixSeconds,
+) -> Result<(), XrpcError> {
+    let permission = permission(state, &actor, &repo).await?;
+    let signer = state.secrets.signer(&state.knot_did)?;
+    let state = Arc::clone(state);
+    run_blocking(move || {
+        let _repo_guard = state.cob_locks.repo(&repo);
+        let _social_guard = state.index.guard_social(&repo)?;
+        let git = state.layout.open(&repo)?;
+        let ledger = Ledger {
+            state: &state,
+            git: &git,
+            repo: &repo,
+            signer: &signer,
+            now,
+        };
+        let cx = WriteContext::new(&actor, &repo, permission);
+        let address = RecordAddress::new(
+            manifest_collection(),
+            RecordRkey::new(MANIFEST_RKEY).expect("Manifest rkey is a valid record key"),
+        );
+        let (object, live) = standing(&ledger, &address)?;
+        let from = live
+            .version()
+            .ok_or_else(|| XrpcError::internal("The live manifest is missing its version"))?;
+        let produces = record.cid();
+        if from == produces {
+            return Ok(());
+        }
+        let change: ManifestChange = SocialChange::Edit {
+            editing: Editing {
+                author: actor.clone(),
+                from,
+                produces,
+                edited_at: now,
+            },
+            body: Manifest,
+        };
+        ledger.write(
+            &cx,
+            &address,
+            change,
+            Doing::Edit {
+                object,
+                from,
+                body: &record,
+            },
+        )?;
+        Ok(())
+    })
+    .await
+}
+
 async fn open<B, H, C, F>(
     state: &Arc<XrpcState<H, C>>,
     session: Session,

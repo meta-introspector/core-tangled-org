@@ -21,34 +21,43 @@ use knot_cob::{
 use knot_git::Repo;
 use knot_index::Resolved;
 use knot_record::chain;
-use knot_record::manifest::{ManifestMeta, ManifestSource};
+use knot_record::manifest::ManifestMeta;
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
-    AccountDid, ActorId, BranchName, MstKey, OwnerDid, RecordAddress, RecordBody, RecordBodyError,
-    RecordCid, RecordCollection, RecordRkey, RepoDid, RepoName, RepoRkey, UnixSeconds,
+    AccountDid, ActorId, ContributionPolicy, MstKey, OwnerDid, RecordAddress, RecordBody,
+    RecordBodyError, RecordCid, RecordCollection, RecordRkey, RepoDid, RepoName, RepoRkey,
+    UnixSeconds,
 };
 
 use crate::XrpcState;
-use crate::body::SourceUrl;
 use crate::error::XrpcError;
+use crate::query::ValidatedQuery;
 use crate::{decode, enforce_pre_auth_limit, run_blocking};
 
 pub const SEED_ROUTE: &str = "/xrpc/org.tangled.temp.server.seedRepo";
+pub const UPLOAD_BLOB_ROUTE: &str = "/xrpc/org.tangled.temp.server.uploadBlob";
 
 const MAX_RECORDS_PER_REQUEST: usize = 200;
 
 #[derive(Deserialize)]
 struct SeedInput {
-    name: RepoName,
-    #[serde(rename = "ownerDid")]
-    owner_did: OwnerDid,
     #[serde(rename = "repoDid")]
     repo_did: RepoDid,
-    #[serde(rename = "defaultBranch")]
-    default_branch: Option<BranchName>,
-    #[serde(default)]
-    source: Option<SourceUrl>,
+    manifest: serde_json::Value,
     records: Vec<SeedRecord>,
+}
+
+#[derive(Deserialize)]
+struct ManifestDeclaration {
+    declaration: Declared,
+    #[serde(rename = "contributionPolicy", default)]
+    contribution_policy: Option<serde_json::Value>,
+}
+
+#[derive(Deserialize)]
+struct Declared {
+    owner: OwnerDid,
+    name: RepoName,
 }
 
 #[derive(Deserialize)]
@@ -198,6 +207,12 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
     let limiter = Arc::clone(&state);
     Router::new()
         .route(SEED_ROUTE, post(seed_repo::<H, C>))
+        .route(
+            UPLOAD_BLOB_ROUTE,
+            post(upload_blob::<H, C>).layer(DefaultBodyLimit::max(
+                knot_record::attachment::MAX_UPLOAD_BYTES as usize + 1024,
+            )),
+        )
         .layer(DefaultBodyLimit::max(limits))
         .layer(from_fn_with_state(limiter, enforce_pre_auth_limit::<H, C>))
         .with_state(Arc::new(Foster { state }))
@@ -211,26 +226,30 @@ async fn seed_repo<H: HttpTransport, C: Clock>(
     let state = &foster.state;
     state.legacy_admin_authorize(&headers)?;
     let input: SeedInput = decode(&body)?;
-    let rkey = RepoRkey::from_repo_name(&input.name)
-        .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
     if input.records.len() > MAX_RECORDS_PER_REQUEST {
         return Err(XrpcError::invalid_request(format!(
             "Too many records (max {MAX_RECORDS_PER_REQUEST})"
         )));
     }
-    if input.records.is_empty() {
-        return Err(XrpcError::invalid_request(
-            "a seed includes at least one record. an empty shadow could never hand its repo back",
-        ));
-    }
     let SeedInput {
-        name,
-        owner_did: owner,
         repo_did,
-        default_branch,
-        source,
+        manifest,
         records,
     } = input;
+    let declared =
+        serde_json::from_value::<ManifestDeclaration>(manifest.clone()).map_err(|error| {
+            XrpcError::invalid_request(format!(
+                "the manifest's declaration names no owner and name: {error}"
+            ))
+        })?;
+    let Declared { owner, name } = declared.declaration;
+    let policy = declared
+        .contribution_policy
+        .and_then(|policy| serde_json::from_value(policy).ok());
+    let manifest = RecordBody::from_cbor(&json_to_ipld(&manifest))
+        .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
+    let rkey = RepoRkey::from_repo_name(&name)
+        .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
     let (repo_did, key) = match hosted(state, &owner, &rkey)? {
         Some(existing) => {
             if existing != repo_did {
@@ -238,30 +257,18 @@ async fn seed_repo<H: HttpTransport, C: Clock>(
                     "that owner and name is already fostered under a different repo DID",
                 ));
             }
-            if let Some(source) = &source {
-                crate::imports::retry_failed(
-                    state,
-                    &existing,
-                    source,
-                    crate::forks::SourceKind::Import,
-                )
-                .await?;
-            }
+            crate::social::replace_manifest(
+                state,
+                AccountDid::from(owner.clone()),
+                existing.clone(),
+                manifest,
+                state.now(),
+            )
+            .await?;
             let public = state.secrets.public_key(&state.knot_did)?;
             (existing, ActorId::from_secp256k1(public.as_bytes()))
         }
-        None => {
-            foster_repo(
-                state,
-                owner.clone(),
-                name,
-                default_branch,
-                source,
-                rkey,
-                repo_did,
-            )
-            .await?
-        }
+        None => foster_repo(state, owner, name, rkey, repo_did, manifest, policy).await?,
     };
     let results = seed_records(state, &repo_did, records).await?;
     Ok((
@@ -273,6 +280,30 @@ async fn seed_repo<H: HttpTransport, C: Clock>(
         }),
     )
         .into_response())
+}
+
+#[derive(Deserialize)]
+struct UploadBlobParams {
+    #[serde(rename = "repoDid")]
+    repo_did: RepoDid,
+}
+
+async fn upload_blob<H: HttpTransport, C: Clock>(
+    State(foster): State<Arc<Foster<H, C>>>,
+    headers: HeaderMap,
+    ValidatedQuery(params): ValidatedQuery<UploadBlobParams>,
+    body: Bytes,
+) -> Result<Response, XrpcError> {
+    let state = &foster.state;
+    state.legacy_admin_authorize(&headers)?;
+    match state.index.rkey_of(&params.repo_did) {
+        Resolved::Ready(Some(_)) => {}
+        Resolved::Ready(None) => {
+            return Err(XrpcError::not_found("No such repository on this knot"));
+        }
+        Resolved::Warming => return Err(warming()),
+    }
+    crate::blobs::store_upload(state, params.repo_did, &headers, body).await
 }
 
 fn hosted<H: HttpTransport, C: Clock>(
@@ -301,30 +332,19 @@ async fn foster_repo<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     owner: OwnerDid,
     name: RepoName,
-    default_branch: Option<BranchName>,
-    source: Option<SourceUrl>,
     rkey: RepoRkey,
     repo_did: RepoDid,
+    manifest: RecordBody,
+    policy: Option<ContributionPolicy>,
 ) -> Result<(RepoDid, ActorId), XrpcError> {
-    let now = state.now();
-    let fork = match &source {
-        Some(source) => Some((
-            crate::forks::ForkSource::resolve(state, source).await?,
-            crate::forks::SourceKind::Import,
-        )),
-        None => None,
-    };
     let meta = ManifestMeta {
-        contribution_policy: Some(state.contribution_policy),
+        contribution_policy: Some(policy.unwrap_or(state.contribution_policy)),
         spindle: None,
         description: None,
         website: None,
         topics: None,
-        source: source.map(|source| ManifestSource::External {
-            uri: source.as_url().clone(),
-        }),
+        source: None,
     };
-    let head = default_branch.as_ref().map(|branch| branch.head_ref());
     crate::repos::seed_repo(
         state,
         AccountDid::from(owner.clone()),
@@ -332,11 +352,11 @@ async fn foster_repo<H: HttpTransport, C: Clock>(
         name,
         meta,
         rkey,
-        repo_did.clone(),
-        crate::repos::Seeding::Fostered,
-        fork,
-        head,
-        now,
+        repo_did,
+        crate::repos::Seeding::Fostered { manifest },
+        None,
+        None,
+        state.now(),
     )
     .await
 }

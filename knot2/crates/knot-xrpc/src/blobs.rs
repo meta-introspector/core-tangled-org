@@ -110,6 +110,15 @@ pub(crate) async fn upload_blob<H: HttpTransport, C: Clock>(
     let repo = state.audience_repo(&headers).await?;
     let session = crate::social::session(&state, &headers, &method, repo).await?;
     let contributor = session.require_contribution("uploads")?;
+    store_upload(&state, contributor.session.repo.clone(), &headers, body).await
+}
+
+pub(crate) async fn store_upload<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    upload_repo: RepoDid,
+    headers: &HeaderMap,
+    body: Bytes,
+) -> Result<Response, XrpcError> {
     let lfs = state.lfs.as_ref().ok_or_else(store_absent)?;
     let hint = headers
         .get(header::CONTENT_TYPE)
@@ -140,7 +149,6 @@ pub(crate) async fn upload_blob<H: HttpTransport, C: Clock>(
         })?;
     let oid = uploaded.oid();
     let stored = Arc::clone(&lfs.handle.store);
-    let upload_repo = contributor.session.repo.clone();
     run_blocking(move || {
         let outcome = stored.put(
             Pool::Attachments,

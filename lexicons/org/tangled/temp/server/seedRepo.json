@@ -4,41 +4,26 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Seed a git repo TEMPORARILY for an owner from outside the knot and write given records on this knot, without lex validation. This endpoint is possible only when legacy admin secret is in use.",
+      "description": "Foster an empty git repo TEMPORARILY for an owner from outside the knot, and write the given manifest and records on this knot without lex validation. This endpoint is possible only when legacy admin secret is in use.",
       "input": {
         "encoding": "application/json",
         "schema": {
           "type": "object",
-          "required": ["name", "ownerDid", "repoDid", "records"],
+          "required": ["repoDid", "manifest", "records"],
           "properties": {
-            "name": {
-              "type": "string",
-              "maxLength": 100,
-              "description": "Name of the repository: mustn't contain '/', '\\', '..', control/whitespace characters, and mustn't be just '.' or '..'. The knot will force lowercase it into the repo rkey."
-            },
-            "ownerDid": {
-              "type": "string",
-              "format": "did",
-              "description": "DID of the git repo owner, who doesn't have to necessarily be a member of this particular knot."
-            },
             "repoDid": {
               "type": "string",
               "format": "did",
               "description": "Existing repo DID which our COB records belong to. The foster knot will serve this DID as a shadow, and will give the record (authority) back to the principal knot once that given knot that *actually* owns the repo DID upgrades!"
             },
-            "defaultBranch": {
-              "type": "string"
-            },
-            "source": {
-              "type": "string",
-              "format": "uri",
-              "description": "https URL of git repo to import content from."
+            "manifest": {
+              "type": "unknown",
+              "description": "Raw `org.tangled.repo.manifest` record body"
             },
             "records": {
               "type": "array",
-              "minLength": 1,
               "maxLength": 200,
-              "description": "Records to write. Max 200 per req.",
+              "description": "Records to write besides the manifest. Max 200 per req.",
               "items": {
                 "type": "ref",
                 "ref": "#seedRecord"

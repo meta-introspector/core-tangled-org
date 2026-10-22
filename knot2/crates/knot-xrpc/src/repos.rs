@@ -20,8 +20,8 @@ use knot_record::manifest::{
 };
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
-    AccountDid, ActorId, BranchName, ContributionPolicy, OwnerDid, RefName, RepoDid, RepoName,
-    RepoRkey, ServiceDid, UnixSeconds,
+    AccountDid, ActorId, BranchName, ContributionPolicy, OwnerDid, RecordBody, RefName, RepoDid,
+    RepoName, RepoRkey, ServiceDid, UnixSeconds,
 };
 
 use crate::error::XrpcError;
@@ -252,7 +252,9 @@ pub(crate) enum Seeding {
     Native {
         genesis: Option<crate::plc::PendingGenesis>,
     },
-    Fostered,
+    Fostered {
+        manifest: RecordBody,
+    },
 }
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
@@ -271,16 +273,21 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
     let knot_signer = state.secrets.signer(&state.knot_did)?;
     let key = ActorId::from_secp256k1(knot_signer.public_key().as_bytes());
 
-    let manifest =
-        ManifestRecord::new(owner.clone(), name.clone(), meta, now, actor.clone())?.body()?;
+    let policy = meta
+        .contribution_policy
+        .unwrap_or(state.contribution_policy);
+    let manifest = match &seeding {
+        Seeding::Fostered { manifest } => manifest.clone(),
+        _ => ManifestRecord::new(owner.clone(), name.clone(), meta, now, actor.clone())?.body()?,
+    };
     let registration = Registration {
         owner,
         rkey,
         name,
         repo: repo_did.clone(),
         created_at: now,
-        policy: state.contribution_policy,
-        fostered: matches!(seeding, Seeding::Fostered),
+        policy,
+        fostered: matches!(seeding, Seeding::Fostered { .. }),
     };
 
     let lfs_store = state.lfs.as_ref().map(|web| Arc::clone(&web.handle.store));
