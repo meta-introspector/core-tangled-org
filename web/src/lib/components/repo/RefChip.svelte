@@ -18,7 +18,7 @@
 
 	let { ownerHandle, repoName, ref, class: className = "" }: Props = $props();
 
-	const isCommit = $derived(/^[0-9a-f]{7,40}$/.test(ref));
+	const isCommit = $derived(/^[0-9a-f]{7,64}$/.test(ref));
 	const label = $derived(isCommit ? ref.slice(0, 8) : ref);
 	const description = $derived(isCommit ? `commit ${label}` : label);
 
