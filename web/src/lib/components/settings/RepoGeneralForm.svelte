@@ -1,8 +1,12 @@
 <script lang="ts">
 	import { goto, refreshAll } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import { createAction } from "#lib/action.svelte.ts";
+	import { createAction, createLoad } from "#lib/action.svelte.ts";
+	import type { Did } from "@atcute/lexicons/syntax";
+	import { createBobbinClient } from "#lib/api/client.ts";
 	import { deleteRepoLabel, type LabelView } from "#lib/api/labels.ts";
+	import { setRepositoryPinned } from "#lib/api/pinning.ts";
+	import { loadProfile } from "#lib/api/profileSettings.ts";
 	import { knotFor } from "#lib/api/repo.ts";
 	import type { RecordView, RepoRecord } from "#lib/api/records.ts";
 	import { deleteRepo, editManifest, setDefaultBranch } from "#lib/api/repoSettings.ts";
@@ -16,6 +20,7 @@
 	import type { InputTag } from "#lib/components/ui/inputField.ts";
 	import Modal from "#lib/components/ui/Modal.svelte";
 	import Select from "#lib/components/ui/Select.svelte";
+	import Toggle from "#lib/components/ui/Toggle.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import SettingsBlock from "#lib/components/settings/SettingsBlock.svelte";
 	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
@@ -123,6 +128,26 @@
 		if (!removeLabel.error) labelDeleteOpen = false;
 	};
 
+	const pinKey = $derived(repo.repoDid ?? repo.uri);
+	const ownerProfile = createLoad(() =>
+		loadProfile(createBobbinClient({ serviceUrl: bobbinUrl }), repo.ownerDid)
+	);
+	const pinned = $derived(
+		(ownerProfile.data?.pinnedRepositories ?? []).some((key) => key === pinKey)
+	);
+	const pin = createAction(async (next: boolean) => {
+		const agent = auth.agent;
+		if (!agent) throw new Error("Your session is still loading. Try again.");
+		const record = await setRepositoryPinned(
+			createBobbinClient({ serviceUrl: bobbinUrl }),
+			agent,
+			repo.ownerDid as Did,
+			pinKey,
+			next
+		);
+		ownerProfile.update(() => record);
+	});
+
 	let confirmDelete = $state(false);
 	let confirmName = $state("");
 	$effect(() => {
@@ -169,6 +194,21 @@
 						placeholder="Add a topic"
 						class="w-full sm:w-80"
 					/>
+				</SettingsRow>
+				<SettingsRow
+					title="Pin to profile"
+					description="Show this repository in the pinned repositories on @{repo.ownerHandle}."
+					stack
+				>
+					<div class="flex flex-col items-end gap-xs">
+						<Toggle
+							checked={pinned}
+							disabled={(!ownerProfile.data && ownerProfile.loading) || pin.loading}
+							aria-label="Pin to profile"
+							onchange={(event) => pin.run(event.currentTarget.checked)}
+						/>
+						<ErrorAlert label={pin.error ?? ownerProfile.error} />
+					</div>
 				</SettingsRow>
 			</SettingsList>
 		{/if}
