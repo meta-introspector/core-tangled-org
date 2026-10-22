@@ -75,6 +75,11 @@ func main() {
 	}
 	fmt.Println("migrated signups_inflight")
 
+	if err := copyNewsletterPreferences(src, tx); err != nil {
+		fatal("newsletter_preferences: %v", err)
+	}
+	fmt.Println("migrated newsletter_preferences")
+
 	if err := migrateNotifications(tx); err != nil {
 		fatal("notifications: %v", err)
 	}
@@ -201,6 +206,38 @@ func copySignupsInflight(src *sql.DB, tx *sql.Tx) error {
 			return fmt.Errorf("scan: %w", err)
 		}
 		if _, err := stmt.Exec(email, code, created); err != nil {
+			return fmt.Errorf("insert: %w", err)
+		}
+		count++
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	fmt.Printf("  %d rows\n", count)
+	return nil
+}
+
+func copyNewsletterPreferences(src *sql.DB, tx *sql.Tx) error {
+	rows, err := src.Query(`select user_did, status, email, updated_at from newsletter_preferences`)
+	if err != nil {
+		return fmt.Errorf("query newsletter prefs: %w", err)
+	}
+	defer rows.Close()
+
+	stmt, err := tx.Prepare(`insert into newsletter_preferences (user_did, status, email, updated_at) values (?, ?, ?, ?)`)
+	if err != nil {
+		return fmt.Errorf("prepare: %w", err)
+	}
+	defer stmt.Close()
+
+	var count int
+	for rows.Next() {
+		var userDid, status, updatedAt string
+		var email sql.NullString
+		if err := rows.Scan(&userDid, &status, &email, &updatedAt); err != nil {
+			return fmt.Errorf("scan: %w", err)
+		}
+		if _, err := stmt.Exec(userDid, status, email, updatedAt); err != nil {
 			return fmt.Errorf("insert: %w", err)
 		}
 		count++
@@ -371,5 +408,12 @@ create table if not exists notification_preferences (
 	followed integer not null default 1,
 	user_mentioned integer not null default 1,
 	email_notifications integer not null default 0
+);
+create table if not exists newsletter_preferences (
+	id integer primary key autoincrement,
+	user_did text not null unique,
+	status text not null check (status in ('subscribed', 'dismissed')),
+	email text,
+	updated_at text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 `

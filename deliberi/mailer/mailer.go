@@ -1,6 +1,7 @@
 package mailer
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 
@@ -9,13 +10,19 @@ import (
 )
 
 type Sender struct {
-	apiKey string
-	from   string
-	logger *slog.Logger
+	apiKey              string
+	from                string
+	newsletterSegmentId string
+	logger              *slog.Logger
 }
 
 func New(resend config.ResendConfig, logger *slog.Logger) *Sender {
-	return &Sender{apiKey: resend.ApiKey, from: resend.SentFrom, logger: logger}
+	return &Sender{
+		apiKey:              resend.ApiKey,
+		from:                resend.SentFrom,
+		newsletterSegmentId: resend.NewsletterSegmentId,
+		logger:              logger,
+	}
 }
 
 // Send delivers one email. with no Resend key it prints to stdout instead of
@@ -37,4 +44,14 @@ func (s *Sender) Send(to, subject, text, html string) error {
 		Text:    text,
 		Html:    html,
 	})
+}
+
+var ErrNewsletterUnconfigured = errors.New("resend api key or newsletter segment id unset")
+
+// resend owns the mailing list itself
+func (s *Sender) AddNewsletterContact(addr string) error {
+	if s.apiKey == "" || s.newsletterSegmentId == "" {
+		return ErrNewsletterUnconfigured
+	}
+	return appviewemail.AddNewsletterContact(s.apiKey, s.newsletterSegmentId, addr)
 }
