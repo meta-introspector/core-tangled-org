@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from "svelte";
-	import { File, type FileOptions } from "@pierre/diffs";
+	import { File, type FileOptions, type SelectedLineRange } from "@pierre/diffs";
 	import { browser } from "$app/env";
 	import {
 		clearPierreRender,
@@ -21,9 +21,19 @@
 		onPostRender?: FileOptions<undefined, undefined>["onPostRender"];
 		// one run per stretch of lines sharing a commit, absent when blame is off
 		blame?: Blame;
+		selectedLines?: SelectedLineRange | null;
+		onLineSelected?: (range: SelectedLineRange | null) => void;
 	}
 
-	let { name, contents, wrap = false, onPostRender, blame }: Props = $props();
+	let {
+		name,
+		contents,
+		wrap = false,
+		onPostRender,
+		blame,
+		selectedLines = null,
+		onLineSelected
+	}: Props = $props();
 
 	let element: HTMLElement | undefined = $state();
 	let wrapper: HTMLElement | undefined = $state();
@@ -33,6 +43,8 @@
 	const options = (forWrap: boolean): FileOptions<undefined, undefined> => ({
 		...pierreFileOptions(forWrap),
 		onPostRender,
+		enableLineSelection: onLineSelected !== undefined,
+		onLineSelected: (range) => onLineSelected?.(range),
 		onLineEnter: ({ lineNumber, lineElement, event }) => {
 			if (!blame || event.pointerType === "touch") return;
 			hover.enter(lineNumber, lineElement);
@@ -57,9 +69,9 @@
 		if (!dehydrated) clearPierreRender(host);
 		const created = new File(options(wrap), undefined, true);
 		// untracked, the render effect below owns updates
-		created.hydrate({
-			file: untrack(() => ({ name, contents })),
-			fileContainer: host
+		untrack(() => {
+			created.hydrate({ file: { name, contents }, fileContainer: host });
+			created.setSelectedLines(selectedLines, { notify: false });
 		});
 		instance = created;
 
@@ -78,7 +90,12 @@
 			firstRender = false;
 			return;
 		}
-		instance?.render({ file, forceRender: true });
+		untrack(() => instance?.render({ file, forceRender: true }));
+	});
+
+	$effect(() => {
+		const range = selectedLines;
+		instance?.setSelectedLines(range, { notify: false });
 	});
 </script>
 
@@ -87,7 +104,7 @@
 		data-testid="fileContents"
 		data-filename={name}
 		bind:this={element}
-		class="diffs-container"
+		class="diffs-container [--diffs-gap-style:none] [--diffs-selection-base:var(--color-indigo-500)]"
 	>
 		{#if !browser}
 			{@const prerenderedHTML = await prerenderFile(name, contents)}

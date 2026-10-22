@@ -1,11 +1,15 @@
 <script lang="ts">
 	import { untrack } from "svelte";
+	import type { SelectedLineRange } from "@pierre/diffs";
+	import { goto } from "$app/navigation";
+	import { page } from "$app/state";
 	import type { ResolvedPathname } from "$app/types";
 	import { hasTextView, type BlobKind, type RepoBlobView } from "#lib/api/blob.ts";
 	import BlobHeader from "#lib/components/repo/BlobHeader.svelte";
 	import { languageForPath } from "#lib/components/repo/languageColors.ts";
 	import LastCommitPanel from "#lib/components/repo/LastCommitPanel.svelte";
 	import PierreFile from "#lib/components/repo/PierreFile.svelte";
+	import { lineAnchor, parseLineAnchor } from "#lib/components/repo/lineAnchor.ts";
 	import { baseName, fileHistoryHref } from "#lib/components/repo/urls.ts";
 	import { createBlame, type BlameSource } from "#lib/components/repo/blame/request.svelte.ts";
 	import Separator from "#lib/components/ui/Separator.svelte";
@@ -97,9 +101,35 @@
 		overflows = scroller ? scroller.scrollWidth > scroller.clientWidth : false;
 	};
 
+	let selectedLines = $derived(parseLineAnchor(page.url.hash));
+	let landed: string | undefined;
+	const landing = (): string => `${blob.path}${lineAnchor(selectedLines)}`;
+
+	const selectLines = (range: SelectedLineRange | null): void => {
+		selectedLines = range;
+		landed = landing();
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		void goto(`${location.pathname}${location.search}${lineAnchor(range)}`, {
+			shallow: true,
+			replace: true,
+			state: page.state
+		});
+	};
+
+	const scrollToSelection = (node: HTMLElement): void => {
+		if (!selectedLines || landed === landing()) return;
+		landed = landing();
+		node.shadowRoot
+			?.querySelector(`[data-line="${selectedLines.start}"]`)
+			?.scrollIntoView({ block: "center" });
+	};
+
 	// rAF races pierre's async shiki pass, the measurement happens in
 	// pierre's own post-render hook
-	const onPostRender = (node: HTMLElement) => measure(node);
+	const onPostRender = (node: HTMLElement) => {
+		measure(node);
+		scrollToSelection(node);
+	};
 
 	// sveltekit reuses this component across [...path] navigations, drop the
 	// previous file's measurement before pierre reports the new one
@@ -209,6 +239,8 @@
 				{wrap}
 				{onPostRender}
 				blame={blame ? blameRequest.runs : undefined}
+				{selectedLines}
+				onLineSelected={selectLines}
 			/>
 		</div>
 	{:else}
