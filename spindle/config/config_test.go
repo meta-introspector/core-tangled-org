@@ -215,8 +215,8 @@ func TestLoadTracingConfigValidation(t *testing.T) {
 
 func TestLoadQuotaLimitsValidation(t *testing.T) {
 	vars := []string{
-		"SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB", "SPINDLE_QUOTA_USER_WORKFLOWS", "SPINDLE_QUOTA_USER_VCPUS", "SPINDLE_QUOTA_USER_MEMORY_MIB", "SPINDLE_QUOTA_USER_DISK_MIB",
-		"SPINDLE_QUOTA_REPO_CACHE_STORAGE_MIB", "SPINDLE_QUOTA_REPO_WORKFLOWS", "SPINDLE_QUOTA_REPO_VCPUS", "SPINDLE_QUOTA_REPO_MEMORY_MIB", "SPINDLE_QUOTA_REPO_DISK_MIB",
+		"SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB", "SPINDLE_QUOTA_USER_WORKFLOWS", "SPINDLE_QUOTA_USER_VCPUS", "SPINDLE_QUOTA_USER_MEMORY_MIB", "SPINDLE_QUOTA_USER_DISK_MIB", "SPINDLE_QUOTA_USER_CI_MINUTES_MONTHLY",
+		"SPINDLE_QUOTA_REPO_CACHE_STORAGE_MIB", "SPINDLE_QUOTA_REPO_WORKFLOWS", "SPINDLE_QUOTA_REPO_VCPUS", "SPINDLE_QUOTA_REPO_MEMORY_MIB", "SPINDLE_QUOTA_REPO_DISK_MIB", "SPINDLE_QUOTA_REPO_CI_MINUTES_MONTHLY",
 	}
 	const overflow = "9223372036854775807"
 	zeros := map[string]string{}
@@ -229,14 +229,15 @@ func TestLoadQuotaLimitsValidation(t *testing.T) {
 	}{
 		"valid defaults": {zeros, false},
 		"valid positive values": {map[string]string{
-			"SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB": "100",
-			"SPINDLE_QUOTA_USER_WORKFLOWS":         "5",
-			"SPINDLE_QUOTA_USER_VCPUS":             "4",
-			"SPINDLE_QUOTA_USER_MEMORY_MIB":        "4096",
-			"SPINDLE_QUOTA_USER_DISK_MIB":          "10240",
+			"SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB":  "100",
+			"SPINDLE_QUOTA_USER_WORKFLOWS":          "5",
+			"SPINDLE_QUOTA_USER_VCPUS":              "4",
+			"SPINDLE_QUOTA_USER_MEMORY_MIB":         "4096",
+			"SPINDLE_QUOTA_USER_DISK_MIB":           "10240",
+			"SPINDLE_QUOTA_USER_CI_MINUTES_MONTHLY": "3000",
 		}, false},
-		"user cache storage overflow": {map[string]string{vars[0]: overflow}, true},
-		"repo cache storage overflow": {map[string]string{vars[5]: overflow}, true},
+		"user cache storage overflow": {map[string]string{"SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB": overflow}, true},
+		"repo cache storage overflow": {map[string]string{"SPINDLE_QUOTA_REPO_CACHE_STORAGE_MIB": overflow}, true},
 	}
 	for _, v := range vars {
 		cases["negative "+v] = struct {
@@ -299,6 +300,21 @@ func TestLoadQuotaDefaultsDoesNotRequireServerConfiguration(t *testing.T) {
 	}
 	if got := defaults[quota.ScopeUser][quota.ResourceWorkflows]; got != 3 {
 		t.Fatalf("user workflow limit = %d, want 3", got)
+	}
+}
+
+func TestLoadQuotaDefaultsCarriesMonthlyCIMinutes(t *testing.T) {
+	t.Setenv("SPINDLE_QUOTA_USER_CI_MINUTES_MONTHLY", "3000")
+	t.Setenv("SPINDLE_QUOTA_REPO_CI_MINUTES_MONTHLY", "500")
+	defaults, err := LoadQuotaDefaults(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := defaults[quota.ScopeUser][quota.ResourceCIMinutesMonthly]; got != 3000 {
+		t.Fatalf("user monthly ci minutes = %d, want 3000", got)
+	}
+	if got := defaults[quota.ScopeRepo][quota.ResourceCIMinutesMonthly]; got != 500 {
+		t.Fatalf("repo monthly ci minutes = %d, want 500", got)
 	}
 }
 

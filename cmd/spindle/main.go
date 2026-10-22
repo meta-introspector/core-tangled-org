@@ -543,6 +543,8 @@ func formatLimit(resource string, limit int64) string {
 		return fmt.Sprintf("%d vCPUs", limit)
 	case quota.ResourceWebhooks:
 		return fmt.Sprintf("%d webhooks", limit)
+	case quota.ResourceCIMinutesMonthly:
+		return fmt.Sprintf("%d minutes/month", limit)
 	default:
 		return fmt.Sprintf("%d", limit)
 	}

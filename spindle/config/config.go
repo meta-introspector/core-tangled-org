@@ -179,20 +179,22 @@ type NixCache struct {
 
 type Quota struct {
 	User struct {
-		CacheStorageMiB int64 `env:"CACHE_STORAGE_MIB, default=0"`
-		Workflows       int64 `env:"WORKFLOWS, default=0"`
-		VCPUs           int64 `env:"VCPUS, default=0"`
-		MemoryMiB       int64 `env:"MEMORY_MIB, default=0"`
-		DiskMiB         int64 `env:"DISK_MIB, default=0"`
-		Webhooks        int64 `env:"WEBHOOKS, default=0"`
+		CacheStorageMiB  int64 `env:"CACHE_STORAGE_MIB, default=0"`
+		Workflows        int64 `env:"WORKFLOWS, default=0"`
+		VCPUs            int64 `env:"VCPUS, default=0"`
+		MemoryMiB        int64 `env:"MEMORY_MIB, default=0"`
+		DiskMiB          int64 `env:"DISK_MIB, default=0"`
+		Webhooks         int64 `env:"WEBHOOKS, default=0"`
+		CIMinutesMonthly int64 `env:"CI_MINUTES_MONTHLY, default=0"`
 	} `env:",prefix=USER_"`
 	Repo struct {
-		CacheStorageMiB int64 `env:"CACHE_STORAGE_MIB, default=0"`
-		Workflows       int64 `env:"WORKFLOWS, default=0"`
-		VCPUs           int64 `env:"VCPUS, default=0"`
-		MemoryMiB       int64 `env:"MEMORY_MIB, default=0"`
-		DiskMiB         int64 `env:"DISK_MIB, default=0"`
-		Webhooks        int64 `env:"WEBHOOKS, default=0"`
+		CacheStorageMiB  int64 `env:"CACHE_STORAGE_MIB, default=0"`
+		Workflows        int64 `env:"WORKFLOWS, default=0"`
+		VCPUs            int64 `env:"VCPUS, default=0"`
+		MemoryMiB        int64 `env:"MEMORY_MIB, default=0"`
+		DiskMiB          int64 `env:"DISK_MIB, default=0"`
+		Webhooks         int64 `env:"WEBHOOKS, default=0"`
+		CIMinutesMonthly int64 `env:"CI_MINUTES_MONTHLY, default=0"`
 	} `env:",prefix=REPO_"`
 }
 
@@ -384,6 +386,13 @@ func (c *Config) validate() error {
 		return fmt.Errorf("repo disk limit cannot be negative, got %d", c.Quota.Repo.DiskMiB)
 	}
 
+	if c.Quota.User.CIMinutesMonthly < 0 {
+		return fmt.Errorf("user monthly ci minutes limit cannot be negative, got %d", c.Quota.User.CIMinutesMonthly)
+	}
+	if c.Quota.Repo.CIMinutesMonthly < 0 {
+		return fmt.Errorf("repo monthly ci minutes limit cannot be negative, got %d", c.Quota.Repo.CIMinutesMonthly)
+	}
+
 	if c.Quota.User.CacheStorageMiB > 8796093022207 {
 		return fmt.Errorf("user cache storage limit %d MiB would overflow bytes", c.Quota.User.CacheStorageMiB)
 	}
@@ -422,6 +431,8 @@ func (c *Config) ToDefaults() (quota.Defaults, error) {
 		{scope: "repo", resource: quota.ResourceVCPUs, limit: c.Quota.Repo.VCPUs},
 		{scope: "repo", resource: quota.ResourceMemoryMiB, limit: c.Quota.Repo.MemoryMiB},
 		{scope: "repo", resource: quota.ResourceDiskMiB, limit: c.Quota.Repo.DiskMiB},
+		{scope: "user", resource: quota.ResourceCIMinutesMonthly, limit: c.Quota.User.CIMinutesMonthly},
+		{scope: "repo", resource: quota.ResourceCIMinutesMonthly, limit: c.Quota.Repo.CIMinutesMonthly},
 	}
 	for _, item := range limits {
 		if item.limit < 0 {
@@ -446,6 +457,7 @@ func (c *Config) ToDefaults() (quota.Defaults, error) {
 			quota.ResourceMemoryMiB:         c.Quota.User.MemoryMiB,
 			quota.ResourceDiskMiB:           c.Quota.User.DiskMiB,
 			quota.ResourceWebhooks:          c.Quota.User.Webhooks,
+			quota.ResourceCIMinutesMonthly:  c.Quota.User.CIMinutesMonthly,
 		},
 		quota.ScopeRepo: quota.Resources{
 			quota.ResourceCacheStorageBytes: repoCacheBytes,
@@ -454,6 +466,7 @@ func (c *Config) ToDefaults() (quota.Defaults, error) {
 			quota.ResourceMemoryMiB:         c.Quota.Repo.MemoryMiB,
 			quota.ResourceDiskMiB:           c.Quota.Repo.DiskMiB,
 			quota.ResourceWebhooks:          c.Quota.Repo.Webhooks,
+			quota.ResourceCIMinutesMonthly:  c.Quota.Repo.CIMinutesMonthly,
 		},
 	}, nil
 }
