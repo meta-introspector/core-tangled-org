@@ -14,7 +14,8 @@ export const load: PageServerLoad = async (event) => {
 
 	return settle(
 		{
-			feed: loadFeed({ ctx, followingOnly }),
+			// following loads in the browser, it needs the viewer's agent
+			feed: followingOnly ? undefined : loadFeed({ ctx, followingOnly }),
 			trending: loadTrendingRepos(ctx)
 		},
 		event

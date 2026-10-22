@@ -7,6 +7,7 @@
 	import { loadLiveUpdates, type Update } from "#lib/components/landing/updates/updates.ts";
 	// static, so guests get its chunk and css preloaded with the page rather than fetched
 	// after the load (it's the lcp); the signed-in timeline is the one +page.ts imports
+	import { loadFollowingFeed } from "#lib/components/timeline/load.ts";
 	import Landing from "#lib/components/landing/Landing.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import type { PageData } from "./$types";
@@ -16,6 +17,14 @@
 	const auth = getAuth();
 	const signedIn = $derived(Boolean(auth.currentUser));
 	const followingOnly = $derived(page.url.searchParams.get("following") === "true");
+	let followingFeed = $state<ReturnType<typeof loadFollowingFeed>>();
+	$effect(() => {
+		followingFeed =
+			followingOnly && signedIn
+				? loadFollowingFeed(auth, data.publicConfig.bobbinUrl)
+				: undefined;
+	});
+	const feed = $derived(followingFeed ?? data.feed);
 
 	let activity = $state<Notification[] | null>();
 	let updates = $state<Update[] | null>();
@@ -50,7 +59,7 @@
 	<Landing {activity} {updates} />
 {:else if data.Timeline}
 	<data.Timeline
-		feed={data.feed}
+		{feed}
 		trending={data.trending}
 		followingOnly={followingOnly && signedIn}
 		{signedIn}

@@ -3,6 +3,7 @@
 	import { page } from "$app/state";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import TimelineView from "#lib/components/timeline/TimelineView.svelte";
+	import { loadFollowingFeed } from "#lib/components/timeline/load.ts";
 	import type { PageData } from "./$types";
 
 	let { data }: { data: PageData } = $props();
@@ -10,12 +11,20 @@
 	const auth = getAuth();
 	const signedIn = $derived(Boolean(auth.currentUser));
 	const followingOnly = $derived(page.url.searchParams.get("following") === "true");
+	let followingFeed = $state<ReturnType<typeof loadFollowingFeed>>();
+	$effect(() => {
+		followingFeed =
+			followingOnly && signedIn
+				? loadFollowingFeed(auth, data.publicConfig.bobbinUrl)
+				: undefined;
+	});
+	const feed = $derived(followingFeed ?? data.feed);
 </script>
 
 <Meta noindex title="Timeline" />
 
 <TimelineView
-	feed={data.feed}
+	{feed}
 	trending={data.trending}
 	followingOnly={followingOnly && signedIn}
 	{signedIn}

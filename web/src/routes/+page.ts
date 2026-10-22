@@ -34,7 +34,8 @@ export const load: PageLoad = async (event) => {
 	return settle({
 		landing: false as const,
 		Timeline,
-		feed: loadFeed({ ctx, followingOnly }),
+		// following loads in the browser, it needs the viewer's agent
+		feed: followingOnly ? undefined : loadFeed({ ctx, followingOnly }),
 		trending: loadTrendingRepos(ctx)
 	});
 };
