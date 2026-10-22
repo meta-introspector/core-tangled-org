@@ -28,6 +28,15 @@ describe("oauth client scope", () => {
 	it("grants repo scope over org.tangled.graph.attestation", () => {
 		expect(metadata.scope.split(" ")).toContain("repo:org.tangled.graph.attestation");
 	});
+
+	it("keeps legacy sh.tangled scopes to the collections the client writes", () => {
+		const legacy = metadata.scope.split(" ").filter((scope) => scope.includes("sh.tangled."));
+		expect(legacy).toEqual([
+			"repo:sh.tangled.feed.comment",
+			"repo:sh.tangled.repo.issue",
+			"rpc:sh.tangled.repo.describeRepo?aud=*"
+		]);
+	});
 });
 
 const lexicons = path.resolve(import.meta.dirname, "../../../lexicons/org/tangled");
