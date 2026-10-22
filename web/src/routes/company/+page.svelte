@@ -7,6 +7,7 @@
 	import Container from "#lib/components/landing/ui/Container.svelte";
 	import Section from "#lib/components/landing/ui/Section.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
+	import CompanyArt from "#routes/company/CompanyArt.svelte";
 </script>
 
 <Meta
@@ -42,29 +43,22 @@
 						The future of software engineering appears to be a moving target and our
 						approach gives us maximum agility to move with it.
 					</p>
-				</div>
-			</Container>
-		</Section>
-
-		<Section id="how-we-operate">
-			<Container class="co-copy">
-				<h2 class="l-heading l-heading-section co-heading">
-					<span class="dim">How we</span>
-					<span class="solid">operate</span>
-				</h2>
-				<div class="co-body">
+					<p class="l-body">
+						A core tenet of our engineering culture: the software we build has to
+						outlast the company itself.
+					</p>
 					<p class="l-body">
 						We're a globally remote team, headquartered in Helsinki, Finland. We hire
 						intentionally, and prefer to find people through referrals and our own
 						network.
 					</p>
-					<p class="l-body">
-						A core tenet of our engineering culture: the software we build has to last
-						beyond the company itself.
-					</p>
 				</div>
 			</Container>
 		</Section>
+
+		<Container class="co-art">
+			<CompanyArt />
+		</Container>
 	</main>
 	<Footer />
 </div>
@@ -109,6 +103,11 @@
 		@media (width >= 64rem) {
 			padding-top: 0.5rem;
 		}
+	}
+
+	.co :global(.co-art) {
+		max-width: 1000px;
+		margin-bottom: var(--section-y);
 	}
 
 	.co :global(.co-rise) {
