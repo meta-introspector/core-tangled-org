@@ -4,6 +4,9 @@ use std::time::Duration;
 const MAX_CONCURRENT_STREAMS: u32 = 256;
 const STREAM_RECEIVE_WINDOW: u32 = 8 * 1024 * 1024;
 const CONNECTION_RECEIVE_WINDOW: u32 = 32 * 1024 * 1024;
+// hyper's default on h2, so a request is cut off at about the same size over either protocol.
+// h3 has no limit at all unless this is set
+const MAX_FIELD_SECTION_SIZE: u64 = 16 * 1024;
 
 knot_types::scalar_newtype! {
     pub struct MaxConcurrentStreams(u32) => sealed;
@@ -14,6 +17,7 @@ pub struct ConnectionBudget {
     max_concurrent_streams: MaxConcurrentStreams,
     stream_receive_window: u32,
     connection_receive_window: u32,
+    max_field_section_size: u64,
 }
 
 impl ConnectionBudget {
@@ -21,6 +25,7 @@ impl ConnectionBudget {
         max_concurrent_streams: MaxConcurrentStreams::new(MAX_CONCURRENT_STREAMS),
         stream_receive_window: STREAM_RECEIVE_WINDOW,
         connection_receive_window: CONNECTION_RECEIVE_WINDOW,
+        max_field_section_size: MAX_FIELD_SECTION_SIZE,
     };
 
     pub fn max_concurrent_streams(self) -> MaxConcurrentStreams {
@@ -33,6 +38,10 @@ impl ConnectionBudget {
 
     pub fn connection_receive_window(self) -> u32 {
         self.connection_receive_window
+    }
+
+    pub fn max_field_section_size(self) -> u64 {
+        self.max_field_section_size
     }
 }
 

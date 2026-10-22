@@ -71,9 +71,18 @@ pub async fn serve_http3(
         let app = app.clone();
         let conn_shutdown = shutdown.clone();
         let conn_tracker = tracker.clone();
+        let max_field_section_size = limits.connection_budget().max_field_section_size();
         tracker.spawn(async move {
             let _permit = permit;
-            if let Err(error) = serve_connection(incoming, app, conn_shutdown, conn_tracker).await {
+            if let Err(error) = serve_connection(
+                incoming,
+                app,
+                max_field_section_size,
+                conn_shutdown,
+                conn_tracker,
+            )
+            .await
+            {
                 tracing::debug!("h3 connection ended: {error}");
             }
         });
@@ -87,6 +96,7 @@ pub async fn serve_http3(
 async fn serve_connection(
     incoming: Incoming,
     app: Router,
+    max_field_section_size: u64,
     shutdown: CancellationToken,
     tracker: TaskTracker,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -102,8 +112,10 @@ async fn serve_connection(
     let remote = conn.remote_address();
     let quic = conn.clone();
     tracing::trace!("h3 connection from {remote} accepted");
-    let mut h3_conn =
-        h3::server::Connection::<_, Bytes>::new(h3_quinn::Connection::new(conn)).await?;
+    let mut h3_conn = h3::server::builder()
+        .max_field_section_size(max_field_section_size)
+        .build::<_, Bytes>(h3_quinn::Connection::new(conn))
+        .await?;
     tracing::trace!("h3 connection from {remote} established");
 
     let drain_deadline = tokio::time::sleep(CONNECTION_DRAIN_GRACE);
@@ -288,15 +300,31 @@ mod tests {
         (addr, shutdown)
     }
 
+    type H3Driver = h3::client::Connection<h3_quinn::Connection, Bytes>;
+
+    async fn h3_client_handshake(
+        client: &Endpoint,
+        addr: SocketAddr,
+    ) -> (
+        H3Driver,
+        h3::client::SendRequest<h3_quinn::OpenStreams, Bytes>,
+    ) {
+        let conn = client.connect(addr, "localhost").unwrap().await.unwrap();
+        h3::client::new(h3_quinn::Connection::new(conn))
+            .await
+            .unwrap()
+    }
+
+    fn drive(mut driver: H3Driver) {
+        tokio::spawn(async move { std::future::poll_fn(|cx| driver.poll_close(cx)).await });
+    }
+
     async fn h3_client_connect(
         client: &Endpoint,
         addr: SocketAddr,
     ) -> h3::client::SendRequest<h3_quinn::OpenStreams, Bytes> {
-        let conn = client.connect(addr, "localhost").unwrap().await.unwrap();
-        let (mut driver, send_request) = h3::client::new(h3_quinn::Connection::new(conn))
-            .await
-            .unwrap();
-        tokio::spawn(async move { std::future::poll_fn(|cx| driver.poll_close(cx)).await });
+        let (driver, send_request) = h3_client_handshake(client, addr).await;
+        drive(driver);
         send_request
     }
 
@@ -376,6 +404,41 @@ mod tests {
             String::from_utf8(body).unwrap(),
             "h3",
             "a request served over QUIC must be tagged as the h3 negotiated protocol"
+        );
+        shutdown.cancel();
+    }
+
+    #[tokio::test]
+    async fn an_h3_request_past_the_field_section_limit_gets_a_431() {
+        let app = Router::new().route("/", get(|| async { "ok" }));
+        let (addr, shutdown) =
+            spawn_h3_server(app, tls::test_support::limits(), EarlyDataPolicy::Disabled);
+
+        let client = client_endpoint();
+        // the client only learns the server's limit once its driver reads SETTINGS, and a
+        // hostile one never looks, so send before driving it
+        let (driver, mut send_request) = h3_client_handshake(&client, addr).await;
+        let mut request = http::Request::get("https://localhost/");
+        for i in 0..1_000 {
+            request = request.header(format!("x-{i}"), "v");
+        }
+        let mut stream = send_request
+            .send_request(request.body(()).unwrap())
+            .await
+            .unwrap();
+        stream.finish().await.unwrap();
+        let status = stream.recv_response().await.unwrap().status();
+        assert_eq!(
+            status,
+            http::StatusCode::REQUEST_HEADER_FIELDS_TOO_LARGE,
+            "an h3 request past the field section limit must be refused, not served"
+        );
+
+        drive(driver);
+        let (status, _) = h3_request(&mut send_request, "/").await;
+        assert_eq!(
+            status, 200,
+            "the connection must outlive the refused request"
         );
         shutdown.cancel();
     }
