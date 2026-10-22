@@ -43,7 +43,7 @@ func (st *deliveryStats) seen(kind string) int {
 	return int(n.(*atomic.Int64).Load())
 }
 
-// 503 is the busy signal, any other 5xx counts as a failure
+// 503 means busy, which doesn't count as an error
 func (st *deliveryStats) serverErrors() int {
 	total := 0
 	st.statuses.Range(func(k, v any) bool {
@@ -53,6 +53,17 @@ func (st *deliveryStats) serverErrors() int {
 		return true
 	})
 	return total
+}
+
+func (st *deliveryStats) record(reply notifyReply, attempt int, start time.Time) {
+	st.attempts.Add(1)
+	st.saw(reply.status)
+	if attempt == 1 {
+		st.first.add(reply.elapsed)
+	}
+	if reply.status == http.StatusOK {
+		st.accepted.since(start)
+	}
 }
 
 func (st *deliveryStats) report(r *tortureRun, prefix string) {
@@ -66,7 +77,6 @@ func (st *deliveryStats) report(r *tortureRun, prefix string) {
 	})
 }
 
-// 4xx but 408 and 429 drops the event, everything else backs off like knot2's outbox
 func (w *tortureWorld) knotOutbox(ctx context.Context, queue []pushDelivery, st *deliveryStats) {
 	client := &http.Client{Timeout: time.Minute}
 	backoff := time.Duration(0)
@@ -76,14 +86,9 @@ func (w *tortureWorld) knotOutbox(ctx context.Context, queue []pushDelivery, st 
 			if resp, err := client.Get(w.api.URL + "/.well-known/did.json"); err == nil {
 				resp.Body.Close()
 			}
-			st.attempts.Add(1)
 			reply := w.notifyWith(ctx, client, d)
-			st.saw(reply.status)
-			if attempt == 1 {
-				st.first.add(reply.elapsed)
-			}
+			st.record(reply, attempt, start)
 			if reply.status == http.StatusOK {
-				st.accepted.since(start)
 				backoff = 0
 				break
 			}
@@ -111,7 +116,6 @@ func (w *tortureWorld) outboxes(ctx context.Context, queues map[*tortureKnot][]p
 	return &finished
 }
 
-// no outbox rules here, retries start at 50ms and cap at 2s
 func (w *tortureWorld) flood(ctx context.Context, ds []pushDelivery, concurrency, maxAttempts int, st *deliveryStats) {
 	var wg sync.WaitGroup
 	work := make(chan pushDelivery)
@@ -121,14 +125,9 @@ func (w *tortureWorld) flood(ctx context.Context, ds []pushDelivery, concurrency
 				start := time.Now()
 				wait := 50 * time.Millisecond
 				for attempt := 1; ; attempt++ {
-					st.attempts.Add(1)
 					reply := w.notifyWith(ctx, http.DefaultClient, d)
-					st.saw(reply.status)
-					if attempt == 1 {
-						st.first.add(reply.elapsed)
-					}
+					st.record(reply, attempt, start)
 					if reply.status == http.StatusOK {
-						st.accepted.since(start)
 						break
 					}
 					if (reply.status >= 0 && reply.status < 500) || attempt == maxAttempts || ctx.Err() != nil {
@@ -167,15 +166,25 @@ func pushRange(repo *tortureRepo, from, to int) []pushDelivery {
 
 func pushesOf(repo *tortureRepo, n int) []pushDelivery { return pushRange(repo, 0, n) }
 
+func pushRanges(repos []*tortureRepo, from, to int) []pushDelivery {
+	var out []pushDelivery
+	for _, repo := range repos {
+		out = append(out, pushRange(repo, from, to)...)
+	}
+	return out
+}
+
 func ownerFor(i, perOwner int) syntax.DID {
 	return syntax.DID(fmt.Sprintf("did:plc:owner%04d", i/perOwner))
 }
 
-func (w *tortureWorld) drained(within time.Duration) bool {
-	return w.r.waitFor(within, func() bool {
-		// jobs goes first, a dequeued job leaves the table before it shows as running
-		return w.countRows("select count(*) from jobs") == 0 && w.eng.running.Load() == 0 && w.unfinishedWorkflows() == 0
+func (w *tortureWorld) checkDrained(within time.Duration) {
+	drained := w.r.waitFor(within, func() bool {
+		// check jobs first, a job leaves the table before it counts as running
+		return w.rows("jobs") == 0 && w.eng.running.Load() == 0 && w.unfinishedWorkflows() == 0
 	})
+	w.r.check("queue drains", drained, "jobs=%v running=%d", w.rows("jobs"), w.eng.running.Load())
+	w.r.check("nothing left unfinished", w.unfinishedWorkflows() == 0, "%v workflows not finished", w.unfinishedWorkflows())
 }
 
 func (w *tortureWorld) unfinishedWorkflows() float64 {
@@ -188,23 +197,17 @@ func (w *tortureWorld) unfinishedWorkflows() float64 {
 }
 
 func (w *tortureWorld) pushWorld(knots, repos, pushes int, workflows map[string]string) []*tortureRepo {
-	for range knots {
-		w.addKnot()
-	}
+	w.addKnots(knots)
 	rs := w.addRepos(repos, func(i int) (*tortureKnot, syntax.DID) {
 		return w.knots[i%knots], ownerFor(i, 3)
 	}, pushes, workflows)
 	w.boot()
-	seedStart := time.Now()
-	if !w.seed(rs, 3*time.Minute) {
-		w.r.t.Fatalf("only %d of %d repos served after the jetstream seed", w.servedCount(rs), len(rs))
-	}
-	w.r.metric("seed_s", time.Since(seedStart).Seconds())
+	w.seed(rs, 3*time.Minute)
 	return rs
 }
 
 func (w *tortureWorld) checkPipelines(r *tortureRun, want int, what string) {
-	got := int(w.countRows("select count(*) from pipelines"))
+	got := int(w.rows("pipelines"))
 	r.check("one pipeline per unique push", got == want, "%d pipelines for %d unique pushes (%s)", got, want, what)
 }
 
@@ -224,16 +227,16 @@ func init() {
 		queues := map[*tortureKnot][]pushDelivery{}
 		unique := 0
 		for _, repo := range rs {
-			for _, d := range pushesOf(repo, pushes) {
+			for _, d := range pushRange(repo, 0, pushes) {
 				queues[repo.knot] = append(queues[repo.knot], d)
 				unique++
-				// a lost ack makes the knot resend, so some pushes come twice
+				// a lost ack makes the knot resend, and some pushes get sent twice on purpose
 				if rand.Float64() < dupRate {
 					queues[repo.knot] = append(queues[repo.knot], d)
 				}
 			}
 		}
-		// shuffles across repos, a repo's own pushes keep their order
+		// only cross repo swaps, a repo's own pushes have to stay in order
 		for _, q := range queues {
 			rand.Shuffle(len(q), func(i, j int) {
 				if q[i].repo != q[j].repo {
@@ -247,12 +250,10 @@ func init() {
 		st.report(r, "notify_")
 		r.latency("knot_finished", finished)
 
-		drained := w.drained(5 * time.Minute)
-		r.check("queue drains", drained, "jobs=%v running=%d", w.countRows("select count(*) from jobs"), w.eng.running.Load())
+		w.checkDrained(5 * time.Minute)
 		r.check("no delivery dropped", st.dropped.Load() == 0, "%d deliveries dropped by the knot", st.dropped.Load())
 		r.check("no server errors besides busy", st.serverErrors() == 0, "%d 5xx answers that weren't 503", st.serverErrors())
 		w.checkPipelines(r, unique, fmt.Sprintf("%d deliveries", st.attempts.Load()))
-		r.check("nothing left unfinished", w.unfinishedWorkflows() == 0, "%v workflows not finished", w.unfinishedWorkflows())
 		r.settles("goroutines", baseGoroutines+20, 30*time.Second)
 	})
 
@@ -268,10 +269,7 @@ func init() {
 		rs := w.pushWorld(1, repos, pushes, map[string]string{"ci.yaml": tortureWorkflow(step)})
 		baseGoroutines := r.gaugeValue("goroutines")
 
-		var ds []pushDelivery
-		for _, repo := range rs {
-			ds = append(ds, pushesOf(repo, pushes)...)
-		}
+		ds := pushRanges(rs, 0, pushes)
 		unique := len(ds)
 		for _, d := range ds[:unique] {
 			if rand.Float64() < replays {
@@ -285,11 +283,10 @@ func init() {
 		st.report(r, "notify_")
 		r.metric("busy_ratio", float64(st.seen("http_503"))/float64(st.attempts.Load()))
 
-		r.check("queue drains", w.drained(5*time.Minute), "jobs=%v running=%d", w.countRows("select count(*) from jobs"), w.eng.running.Load())
+		w.checkDrained(5 * time.Minute)
 		r.check("every delivery accepted", st.dropped.Load() == 0, "%d deliveries gave up", st.dropped.Load())
 		r.check("no server errors besides busy", st.serverErrors() == 0, "%d 5xx answers that weren't 503", st.serverErrors())
 		w.checkPipelines(r, unique, fmt.Sprintf("%d deliveries", len(ds)))
-		r.check("nothing left unfinished", w.unfinishedWorkflows() == 0, "%v workflows not finished", w.unfinishedWorkflows())
 		r.settles("goroutines", baseGoroutines+20, 30*time.Second)
 	})
 }

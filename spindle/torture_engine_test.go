@@ -22,21 +22,20 @@ import (
 	"tangled.org/core/spindle/secrets"
 )
 
-// runs no real work, so the numbers only measure spindle's bookkeeping
+// no real work runs here, which means the numbers only measure bookkeeping
 type tortureEngine struct {
-	slots   *engine.SemaphoreSlotter
-	timeout time.Duration
+	slots *engine.SemaphoreSlotter
 
 	running atomic.Int64
 	started atomic.Int64
 
-	mu sync.Mutex
+	mu    sync.Mutex
 	order []string
 	took  map[string]time.Duration
 }
 
 func newTortureEngine() *tortureEngine {
-	return &tortureEngine{slots: engine.NewSemaphoreSlotter(0), timeout: 5 * time.Minute, took: map[string]time.Duration{}}
+	return &tortureEngine{slots: engine.NewSemaphoreSlotter(0), took: map[string]time.Duration{}}
 }
 
 type tortureStep struct {
@@ -81,7 +80,7 @@ func (e *tortureEngine) SetupWorkflow(_ context.Context, _ models.WorkflowId, wf
 	return nil
 }
 
-func (e *tortureEngine) WorkflowTimeout() time.Duration { return e.timeout }
+func (e *tortureEngine) WorkflowTimeout() time.Duration { return 5 * time.Minute }
 
 func (e *tortureEngine) AcquireWorkflowSlot(ctx context.Context, wid models.WorkflowId, wf *models.Workflow, mode engine.AcquireMode) (engine.WorkflowSlot, error) {
 	return e.slots.AcquireWorkflowSlot(ctx, wid, wf, mode)
@@ -106,6 +105,7 @@ func (e *tortureEngine) RunStep(ctx context.Context, _ models.WorkflowId, w *mod
 	}()
 	for _, command := range strings.Split(w.Steps[idx].Command(), ";") {
 		verb, arg, _ := strings.Cut(strings.TrimSpace(command), " ")
+		n, numErr := strconv.Atoi(arg)
 		switch verb {
 		case "sleep":
 			d, err := time.ParseDuration(arg)
@@ -115,36 +115,11 @@ func (e *tortureEngine) RunStep(ctx context.Context, _ models.WorkflowId, w *mod
 			if err := sleepCtx(ctx, d); err != nil {
 				return err
 			}
-		case "log":
-			n, err := strconv.Atoi(arg)
-			if err != nil {
-				return err
+		case "log", "lines", "raw", "dribble", "longline":
+			if numErr != nil {
+				return numErr
 			}
-			chunk := bytes.Repeat([]byte("x"), 4095)
-			chunk = append(chunk, '\n')
-			for n > 0 {
-				if _, err := out.Write(chunk[:min(n, len(chunk))]); err != nil {
-					return err
-				}
-				n -= len(chunk)
-			}
-		case "lines":
-			n, err := strconv.Atoi(arg)
-			if err != nil {
-				return err
-			}
-			for i := range n {
-				if _, err := fmt.Fprintf(out, "line %d\n", i); err != nil {
-					return err
-				}
-			}
-		case "raw", "dribble", "longline":
-			n, err := strconv.Atoi(arg)
-			if err != nil {
-				return err
-			}
-			chunk := map[string]int{"raw": 64 << 10, "dribble": 16, "longline": 64 << 10}[verb]
-			if err := writeChunks(out, n, chunk, verb == "longline"); err != nil {
+			if err := writeOutput(out, verb, n); err != nil {
 				return err
 			}
 		case "fail":
@@ -170,6 +145,30 @@ func (e *tortureEngine) tookFor(command string) time.Duration {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.took[command]
+}
+
+func writeOutput(out io.Writer, verb string, n int) error {
+	switch verb {
+	case "log":
+		chunk := bytes.Repeat([]byte("x"), 4095)
+		chunk = append(chunk, '\n')
+		for n > 0 {
+			if _, err := out.Write(chunk[:min(n, len(chunk))]); err != nil {
+				return err
+			}
+			n -= len(chunk)
+		}
+		return nil
+	case "lines":
+		for i := range n {
+			if _, err := fmt.Fprintf(out, "line %d\n", i); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	chunk := map[string]int{"raw": 64 << 10, "dribble": 16, "longline": 64 << 10}[verb]
+	return writeChunks(out, n, chunk, verb == "longline")
 }
 
 func writeChunks(out io.Writer, total, chunk int, newline bool) error {

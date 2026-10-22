@@ -30,11 +30,8 @@ import (
 	pipelinecodec "tangled.org/core/spindle/pipeline"
 )
 
-var (
-	tqSeq atomic.Int64
-)
+var tqSeq atomic.Int64
 
-// records only, no git, the queue only cares about owners
 func tqWorld(r *tortureRun, owners, perOwner, workers int) (*tortureWorld, []*tortureRepo) {
 	w := newTortureWorld(r)
 	w.maxJobs = workers
@@ -43,9 +40,7 @@ func tqWorld(r *tortureRun, owners, perOwner, workers int) (*tortureWorld, []*to
 		return k, ownerFor(i, perOwner)
 	}, 0, nil)
 	w.boot()
-	if !w.seed(repos, 3*time.Minute) {
-		r.t.Fatalf("only %d of %d repos served after the jetstream seed", w.servedCount(repos), len(repos))
-	}
+	w.seed(repos, 3*time.Minute)
 	return w, repos
 }
 
@@ -140,10 +135,8 @@ func (w *tortureWorld) tqStartDelays(ids []models.PipelineId, name string, lat *
 	}
 }
 
-// has to match logWriteTimeout in xrpc/ci_pipeline_subscribe_logs.go
+// must match logWriteTimeout in xrpc/ci_pipeline_subscribe_logs.go
 const tqLogWriteTimeout = time.Minute
-
-func tqMS(d time.Duration) float64 { return float64(d.Microseconds()) / 1000 }
 
 func tqPeaks(r *tortureRun, fn func(), gauges ...string) []float64 {
 	peaks := make([]float64, len(gauges))
@@ -172,7 +165,6 @@ func tqPeaks(r *tortureRun, fn func(), gauges ...string) []float64 {
 	return peaks
 }
 
-// the ceiling is set per phase from its own baseline, so one leak can't fail the next
 func tqSettle(r *tortureRun, phase, gauge string, ceiling float64, within time.Duration) {
 	ok := r.waitFor(within, func() bool { return r.gaugeValue(gauge) <= ceiling })
 	r.check(phase+": "+gauge+" settles", ok, "%s is %.0f after %v, want <= %.0f", gauge, r.gaugeValue(gauge), within, ceiling)
@@ -187,17 +179,21 @@ func tqSettle(r *tortureRun, phase, gauge string, ceiling float64, within time.D
 	}
 }
 
+func tqSettleBoth(r *tortureRun, phase string, baseGoroutines, baseFds, fdSlack float64, within time.Duration) {
+	tqSettle(r, phase, "goroutines", baseGoroutines+30, within)
+	tqSettle(r, phase, "fds", baseFds+fdSlack, within)
+}
+
 func tqFdSummary(r *tortureRun) {
-	entries, err := os.ReadDir("/proc/self/fd")
+	targets, err := fdTargets()
 	if err != nil {
 		return
 	}
 	kinds := map[string]int{}
 	others := map[string]int{}
-	for _, e := range entries {
-		target, err := os.Readlink(filepath.Join("/proc/self/fd", e.Name()))
+	for _, target := range targets {
 		switch {
-		case err != nil:
+		case target == "":
 			kinds["gone"]++
 		case strings.HasPrefix(target, "socket:"):
 			kinds["socket"]++
@@ -216,20 +212,6 @@ func tqFdSummary(r *tortureRun) {
 	r.note("fds of kind other by file name: %v", others)
 }
 
-func tqDirMB(root string) float64 {
-	var total int64
-	_ = filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return nil
-		}
-		if info, err := d.Info(); err == nil {
-			total += info.Size()
-		}
-		return nil
-	})
-	return float64(total) / (1 << 20)
-}
-
 func tqLargestFileMB(root string) float64 {
 	var largest int64
 	_ = filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
@@ -245,14 +227,13 @@ func tqLargestFileMB(root string) float64 {
 }
 
 func tqOpenLogs(root string) float64 {
-	entries, err := os.ReadDir("/proc/self/fd")
+	targets, err := fdTargets()
 	if err != nil {
 		return math.NaN()
 	}
 	n := 0
-	for _, e := range entries {
-		target, err := os.Readlink(filepath.Join("/proc/self/fd", e.Name()))
-		if err == nil && strings.HasPrefix(target, root) && strings.HasSuffix(target, ".log") {
+	for _, target := range targets {
+		if strings.HasPrefix(target, root) && strings.HasSuffix(target, ".log") {
 			n++
 		}
 	}
@@ -276,7 +257,7 @@ func (w *tortureWorld) tqWSURL(nsid, pipeline string, workflows ...string) strin
 	return "ws" + strings.TrimPrefix(w.api.URL, "http") + "/xrpc/" + nsid + "?" + q.Encode()
 }
 
-// tiny recv buffer, a reader that stops reading backs up the send queue fast
+// small recv buffer so a stalled reader backs up the send queue quickly
 func tqDialer(smallRecvBuf bool) *websocket.Dialer {
 	d := &websocket.Dialer{HandshakeTimeout: 30 * time.Second}
 	if smallRecvBuf {
@@ -306,7 +287,7 @@ func tqDrain(conn *websocket.Conn, bytesRead, msgs *atomic.Int64) {
 }
 
 func init() {
-	// the one worker sits on a hung pipeline, so the backlog builds behind it
+	// the only worker gets stuck here and the backlog piles up behind it
 	registerTorture("queue-backlog", "a big backlog nobody is draining yet, then a restart that works it off", func(r *tortureRun) {
 		depth := r.load("jobs", 4000)
 		probes := 50
@@ -335,13 +316,13 @@ func init() {
 		quietWrite := quiet.quantile(0.99)
 		levels := []int{depth / 8, depth / 4, depth / 2, depth}
 		for _, level := range levels {
-			have := int(w.countRows("select count(*) from jobs"))
+			have := int(w.rows("jobs"))
 			w.tqEnqueueMany(repos, max(level-have, 0), par, 1, &enqueue, "sleep 1ms")
 			if level == levels[0] {
 				firstEnqueue = enqueue.quantile(0.99)
 			}
 
-			// the probe dequeues 50 jobs per level, too few to move the depth
+			// probes only pull 50 jobs a level, not enough to shift the depth
 			var lat latencies
 			stopWrites := make(chan struct{})
 			var wg sync.WaitGroup
@@ -377,10 +358,10 @@ func init() {
 		}
 		r.latency("enqueue", &enqueue)
 		r.latency("status_write_during_dequeue", &writes)
-		have := int(w.countRows("select count(*) from jobs"))
+		have := int(w.rows("jobs"))
 		r.metric("db_kb_per_queued_job", (r.gaugeValue("db_mb")-baseMB)*1024/float64(max(have, 1)))
 
-		r.metric("dequeue_ms_per_1k_queued", tqMS(lastMedian)/float64(max(have, 1))*1000)
+		r.metric("dequeue_ms_per_1k_queued", float64(lastMedian.Microseconds())/1000/float64(max(have, 1))*1000)
 		r.check("D1 dequeue cost is flat in queue depth", lastMedian <= 3*firstMedian+500*time.Microsecond,
 			"median dequeue %v at depth %d vs %v at depth %d", lastMedian, levels[len(levels)-1], firstMedian, levels[0])
 		r.check("D1 a dequeue doesn't stall other writers", writes.quantile(0.99) <= 10*quietWrite+50*time.Millisecond,
@@ -392,20 +373,20 @@ func init() {
 		w.maxJobs = int(r.param("drain_workers", 8))
 		w.boot()
 
-		total := int(w.countRows("select count(*) from jobs"))
+		total := int(w.rows("jobs"))
 		marks := []float64{0.75, 0.5, 0.25, 0}
 		at := make([]time.Duration, len(marks))
 		drainStart := time.Now()
 		drained := true
 		for i, m := range marks {
 			target := int(float64(total) * m)
-			if !r.waitFor(4*time.Minute, func() bool { return int(w.countRows("select count(*) from jobs")) <= target }) {
+			if !r.waitFor(4*time.Minute, func() bool { return int(w.rows("jobs")) <= target }) {
 				drained = false
 				break
 			}
 			at[i] = time.Since(drainStart)
 		}
-		r.check("queue drains after the restart", drained, "%v jobs still queued", w.countRows("select count(*) from jobs"))
+		r.check("queue drains after the restart", drained, "%v jobs still queued", w.rows("jobs"))
 		if drained && at[0] > 0 && at[3] > at[2] {
 			first := float64(total) / 4 / at[0].Seconds()
 			last := float64(total) / 4 / (at[3] - at[2]).Seconds()
@@ -434,7 +415,7 @@ func init() {
 			r.t.Fatal("the flood never started running")
 		}
 		ahead := len(w.eng.startOrder())
-		r.metric("queued_when_smalls_arrive", w.countRows("select count(*) from jobs"))
+		r.metric("queued_when_smalls_arrive", w.rows("jobs"))
 
 		var smallIDs []models.PipelineId
 		for range smallJobs {
@@ -462,8 +443,8 @@ func init() {
 		}
 		r.metric("flood_starts_ahead_of_first_small", float64(firstSmall-ahead))
 		r.metric("flood_starts_total", float64(flood))
-		r.check("small owners finish while the flood is still queued", done && w.countRows("select count(*) from jobs") > 0,
-			"done=%v queued=%v", done, w.countRows("select count(*) from jobs"))
+		r.check("small owners finish while the flood is still queued", done && w.rows("jobs") > 0,
+			"done=%v queued=%v", done, w.rows("jobs"))
 		r.check("Q3 a small owner is only ever behind about one round of flood jobs", firstSmall >= 0 && firstSmall-ahead <= 2*workers,
 			"%d flood jobs started after the small ones were queued and before the first small one", firstSmall-ahead)
 		r.check("Q3 small owners start within a few job lengths", delay.quantile(0.99) <= 20*floodStep,
@@ -495,7 +476,7 @@ func init() {
 		finished := w.tqFinished(2 * time.Minute)
 		r.check("queued jobs survive a clean restart and finish", finished, "%v workflows pending or running", w.unfinishedWorkflows())
 
-		// a killed process never writes its terminal row, so erase those after a clean stop
+		// erase them here, a killed process never writes its terminal row
 		crashed := startHung("crash")
 		w.stop()
 		w.tqEraseTerminals(crashed)
@@ -515,7 +496,6 @@ func init() {
 		r.check("Q1 nothing stays pending or running forever after a crash restart", recovered,
 			"%v workflows pending or running %v after the restart, want 0", w.unfinishedWorkflows(), recoverWait)
 
-		// both jobs hang, so the check is that both run, not how long they take
 		if !w.tqFinished(time.Minute) {
 			r.note("workflows from the crash step are still unfinished, wake rounds run on top of them")
 		}
@@ -546,7 +526,6 @@ func init() {
 			"%d of %d rounds had a job that never started with idle workers around", stuck, rounds)
 		r.note("the wake race is narrow, a clean result here doesn't prove the channel is safe")
 
-		// a dequeue that fails on a locked db must not park the worker for good
 		startedBefore := w.eng.started.Load()
 		id, tpl, record, err := w.tqPipeline(repos[0], 1, "sleep 10ms")
 		if err != nil {
@@ -592,13 +571,12 @@ func init() {
 		eng := w.eng
 		repo := repos[0]
 		logDir := filepath.Join(w.dir, "logs")
-		r.gauge("log_dir_mb", func() float64 { return tqDirMB(logDir) })
 		baseGoroutines := r.gaugeValue("goroutines")
 		baseFds := r.gaugeValue("fds")
 
-		// no newline, so the whole thing sits in the writer's pending buffer
+		// no newline means the whole thing waits in the writer's pending buffer
 		rawCmd := fmt.Sprintf("raw %d", rawMB<<20)
-		// tight gc so the heap numbers are live memory, not garbage
+		// tight gc so heap numbers are live memory, not garbage
 		defer debug.SetGCPercent(debug.SetGCPercent(10))
 		runtime.GC()
 		baseHeap := r.gaugeValue("heap_mb")
@@ -616,7 +594,7 @@ func init() {
 		r.check("L1 output without newlines doesn't pile up in memory", peaks[0]-baseHeap <= heapBudget,
 			"heap grew %.0fMB while a step wrote %dMB with no newline, budget %.0fMB", peaks[0]-baseHeap, rawMB, heapBudget)
 
-		// small writes rescan the long pending line, so double the bytes should take double the time
+		// doubling the bytes should only double the time, small writes rescan the pending line
 		dribble := func(kb int) time.Duration {
 			cmd := fmt.Sprintf("dribble %d", kb<<10)
 			if _, err := w.tqEnqueue(repo, 1, cmd); err != nil {
@@ -631,7 +609,7 @@ func init() {
 			"%dKB in 16 byte writes took %v, %dKB took %v, want the double within 3x plus 50ms", dribbleKB, once, 2*dribbleKB, twice)
 
 		logCmd := fmt.Sprintf("log %d", logMB<<20)
-		// logs get deleted once archived, so the size is sampled while it still grows
+		// sample the size while it still grows, logs get deleted once archived
 		r.gauge("largest_log_mb", func() float64 { return tqLargestFileMB(logDir) })
 		largest := tqPeaks(r, func() {
 			if _, err := w.tqEnqueue(repo, logWorkflows, logCmd); err != nil {
@@ -659,11 +637,9 @@ func init() {
 
 		r.note("many_workflows has no cap in spindle (Q2), this only measures what a pipeline that wide costs. the log engine writes real files, the numbers are about spindle's writer and bookkeeping, nothing an engine does")
 
-		tqSettle(r, "after the floods", "goroutines", baseGoroutines+30, 30*time.Second)
-		tqSettle(r, "after the floods", "fds", baseFds+64, 30*time.Second)
+		tqSettleBoth(r, "after the floods", baseGoroutines, baseFds, 64, 30*time.Second)
 	})
 
-	// crafted requests are covered by xrpc/ci_subscribe_logs_*_test.go
 	registerTorture("logs-subscribers", "many log subscribers, stalled readers and vanishing clients", func(r *tortureRun) {
 		subs := r.load("subscribers", 300)
 		slow := r.load("slow_readers", 60)
@@ -676,10 +652,7 @@ func init() {
 		logDir := filepath.Join(w.dir, "logs")
 		dbStat := func(read func(sql.DBStats) int) func() float64 {
 			return func() float64 {
-				if s := w.spindle(); s != nil {
-					return float64(read(s.db.Stats()))
-				}
-				return math.NaN()
+				return w.fromSpindle(func(s *Spindle) float64 { return float64(read(s.db.Stats())) })
 			}
 		}
 		r.gauge("db_open_conns", dbStat(func(st sql.DBStats) int { return st.OpenConnections }))
@@ -705,7 +678,7 @@ func init() {
 		}
 		smallURL := w.tqWSURL(org_tangled.CiSubscribePipelineLogsNSID, string(small), "ci.yaml")
 		bigURL := w.tqWSURL(org_tangled.CiSubscribePipelineLogsNSID, string(big), "ci.yaml")
-		// the first viewer warms lazy state, so the baseline below already has it
+		// take the baseline after the first viewer warms lazy state
 		if conn, _, err := tqDialer(false).Dial(smallURL, nil); err == nil {
 			_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))
 			_, _, _ = conn.ReadMessage()
@@ -754,10 +727,9 @@ func init() {
 				c.Close()
 			}
 		}
-		tqSettle(r, "herd leaves", "goroutines", baseGoroutines+30, 30*time.Second)
-		tqSettle(r, "herd leaves", "fds", baseFds+30, 30*time.Second)
+		tqSettleBoth(r, "herd leaves", baseGoroutines, baseFds, 30, 30*time.Second)
 
-		// stalled readers, with more backlog than the socket buffers can hold
+		// stalled readers, with more backlog than the socket buffers hold
 		baseGoroutines, baseFds = r.gaugeValue("goroutines"), r.gaugeValue("fds")
 		var slowConns []*websocket.Conn
 		for range slow {
@@ -775,8 +747,7 @@ func init() {
 		for _, c := range slowConns {
 			c.UnderlyingConn().Close()
 		}
-		tqSettle(r, "slow readers leave", "goroutines", baseGoroutines+30, 15*time.Second)
-		tqSettle(r, "slow readers leave", "fds", baseFds+30, 15*time.Second)
+		tqSettleBoth(r, "slow readers leave", baseGoroutines, baseFds, 30, 15*time.Second)
 
 		// they leave with backlog still unsent on the server
 		for _, abrupt := range []bool{false, true} {
@@ -805,8 +776,7 @@ func init() {
 			if abrupt {
 				phase = "churn without a close frame"
 			}
-			tqSettle(r, phase, "goroutines", baseGoroutines+30, 15*time.Second)
-			tqSettle(r, phase, "fds", baseFds+30, 15*time.Second)
+			tqSettleBoth(r, phase, baseGoroutines, baseFds, 30, 15*time.Second)
 		}
 	})
 
@@ -823,28 +793,20 @@ func init() {
 
 		var recentEarly, recentLate, rareEarly, rareLate latencies
 		probe := func(repo *tortureRepo, elapsed time.Duration) {
-			early := elapsed < soak/3
-			late := elapsed > 2*soak/3
-			start := time.Now()
-			if _, _, _, err := w.s.db.QueryPipelines(context.Background(), repo.did.String(), nil, "", nil, 50); err != nil {
-				r.count("query", 1)
+			query := func(kinds []string, limit int, early, late *latencies) {
+				start := time.Now()
+				if _, _, _, err := w.s.db.QueryPipelines(context.Background(), repo.did.String(), nil, "", kinds, limit); err != nil {
+					r.count("query", 1)
+				}
+				switch {
+				case elapsed < soak/3:
+					early.since(start)
+				case elapsed > 2*soak/3:
+					late.since(start)
+				}
 			}
-			switch {
-			case early:
-				recentEarly.since(start)
-			case late:
-				recentLate.since(start)
-			}
-			start = time.Now()
-			if _, _, _, err := w.s.db.QueryPipelines(context.Background(), repo.did.String(), nil, "", []string{"manual"}, 30); err != nil {
-				r.count("query", 1)
-			}
-			switch {
-			case early:
-				rareEarly.since(start)
-			case late:
-				rareLate.since(start)
-			}
+			query(nil, 50, &recentEarly, &recentLate)
+			query([]string{"manual"}, 30, &rareEarly, &rareLate)
 		}
 
 		var enqueue latencies
@@ -871,13 +833,13 @@ func init() {
 			time.Sleep(time.Until(next))
 		}
 		r.latency("enqueue", &enqueue)
-		r.metric("queued_at_end_of_load", w.countRows("select count(*) from jobs"))
-		r.check("the queue keeps up with the load", w.countRows("select count(*) from jobs") <= 50,
-			"%v jobs still queued at the end of the load", w.countRows("select count(*) from jobs"))
+		r.metric("queued_at_end_of_load", w.rows("jobs"))
+		r.check("the queue keeps up with the load", w.rows("jobs") <= 50,
+			"%v jobs still queued at the end of the load", w.rows("jobs"))
 		w.tqFinished(2 * time.Minute)
 
-		pipelines := w.countRows("select count(*) from pipelines")
-		statuses := w.countRows("select count(*) from workflow_statuses")
+		pipelines := w.rows("pipelines")
+		statuses := w.rows("workflow_statuses")
 		growthMB := r.gaugeValue("db_mb") - baseMB
 		r.metric("pipelines", pipelines)
 		r.metric("status_rows", statuses)
@@ -895,7 +857,7 @@ func init() {
 		r.check("QP1 a rare kind filter doesn't walk the whole history",
 			rareLate.len() == 0 || rareLate.quantile(0.5) <= 2*rareEarly.quantile(0.5)+300*time.Microsecond,
 			"median %v late vs %v early with no matching rows", rareLate.quantile(0.5), rareEarly.quantile(0.5))
-		archived := w.countRows("select count(*) from mill_artifacts")
+		archived := w.rows("mill_artifacts")
 		r.metric("archived_logs", archived)
 		if archived > 0 {
 			r.check("G1 a log that is archived leaves local disk", tqFileCount(logDir) <= 10,

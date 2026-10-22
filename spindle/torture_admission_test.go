@@ -9,8 +9,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -18,7 +16,6 @@ import (
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/atcrypto"
-	"github.com/bluesky-social/indigo/atproto/auth"
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
@@ -33,20 +30,9 @@ type admUser struct {
 	priv atcrypto.PrivateKey
 }
 
-// call after addRepo, which overwrites the owner's directory entry
+// has to run after addRepo, which overwrites the owner's entry
 func (w *tortureWorld) admAddUser(did syntax.DID, pds *tortureKnot) *admUser {
-	priv, err := atcrypto.GeneratePrivateKeyP256()
-	if err != nil {
-		w.r.t.Fatal(err)
-	}
-	pub, err := priv.PublicKey()
-	if err != nil {
-		w.r.t.Fatal(err)
-	}
-	id := identity.Identity{
-		DID:  did,
-		Keys: map[string]identity.VerificationMethod{"atproto": {Type: "Multikey", PublicKeyMultibase: pub.Multibase()}},
-	}
+	priv, id := w.newKeyedIdentity(did)
 	if pds != nil {
 		id.Services = map[string]identity.ServiceEndpoint{
 			"atproto_pds": {Type: "AtprotoPersonalDataServer", URL: pds.url()},
@@ -56,45 +42,9 @@ func (w *tortureWorld) admAddUser(did syntax.DID, pds *tortureKnot) *admUser {
 	return &admUser{did: did, priv: priv}
 }
 
-func (w *tortureWorld) admToken(u *admUser, nsid string) string {
-	lxm := syntax.NSID(nsid)
-	token, err := auth.SignServiceAuth(u.did, w.spindleDid(), time.Minute, &lxm, u.priv)
-	if err != nil {
-		panic(err)
-	}
-	return token
-}
+func (w *tortureWorld) admToken(u *admUser, nsid string) string { return w.sign(u.did, u.priv, nsid) }
 
-// no length set, so a body goes out chunked
-func (w *tortureWorld) admCall(ctx context.Context, client *http.Client, method, nsid, query, token string, body io.Reader, length int64) notifyReply {
-	start := time.Now()
-	target := w.api.URL + "/xrpc/" + nsid
-	if query != "" {
-		target += "?" + query
-	}
-	req, err := http.NewRequestWithContext(ctx, method, target, body)
-	if err != nil {
-		panic(err)
-	}
-	if length > 0 {
-		req.ContentLength = length
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return notifyReply{status: -1, body: err.Error(), elapsed: time.Since(start)}
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
-	return notifyReply{status: resp.StatusCode, body: string(raw), elapsed: time.Since(start)}
-}
-
-// same constructor Start uses, so the timeouts are the real ones
+// same setup as Start, which keeps the timeouts real
 func (w *tortureWorld) admServe() string {
 	srv := newHTTPServer("", w.s.Router())
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -107,14 +57,13 @@ func (w *tortureWorld) admServe() string {
 }
 
 func admFdKinds() string {
-	entries, err := os.ReadDir("/proc/self/fd")
+	targets, err := fdTargets()
 	if err != nil {
 		return "unreadable"
 	}
 	kinds := map[string]int{}
-	for _, e := range entries {
-		target, err := os.Readlink(filepath.Join("/proc/self/fd", e.Name()))
-		if err != nil {
+	for _, target := range targets {
+		if target == "" {
 			continue
 		}
 		kind, _, found := strings.Cut(target, ":")
@@ -126,7 +75,7 @@ func admFdKinds() string {
 	return fmt.Sprint(kinds)
 }
 
-// the manager is built before the db, so the real store gets set after boot
+// built before the db exists, the real store gets swapped in after boot
 type admQuotaStore struct {
 	qs       atomic.Pointer[db.QuotaStore]
 	reserves atomic.Int64
@@ -137,7 +86,6 @@ func (s *admQuotaStore) Reserve(ctx context.Context, req quota.ReserveRequest) (
 	return s.qs.Load().Reserve(ctx, req)
 }
 
-// the polling read, so it doesn't count as a reserve
 func (s *admQuotaStore) CheckDenied(ctx context.Context, req quota.ReserveRequest) (quota.Reservation, bool, error) {
 	return s.qs.Load().CheckDenied(ctx, req)
 }
@@ -170,7 +118,7 @@ func (o *admQuotaObserver) SetWaitDepth(kind string, depth int64) {
 func (o *admQuotaObserver) RecordWait(kind, resource string, duration time.Duration) {}
 
 func init() {
-	// the hold is twice the read timeout, so these only end if the server cuts them
+	// twice the read timeout, which means only the server cutting them off ends it
 	registerTorture("http-slowloris", "connections that never finish their headers or body against a real listener", func(r *tortureRun) {
 		conns := r.load("conns", 600)
 		hold := r.duration("hold", 2*newHTTPServer("", nil).ReadTimeout)
@@ -181,7 +129,7 @@ func init() {
 		user := w.admAddUser("did:plc:slowuser", nil)
 		w.boot()
 		addr := w.admServe()
-		// the first requests open files and pools, so the baseline waits those out
+		// warm up files and pools so the baseline doesn't pay for them
 		for range 20 {
 			if resp, err := http.Get("http://" + addr + "/_health"); err == nil {
 				io.Copy(io.Discard, resp.Body)
@@ -298,7 +246,7 @@ func init() {
 		r.settles("fds", baseFds+30, 30*time.Second)
 	})
 
-	// the 50ms quota tick writes for every waiting owner, that's the cost under test
+	// the 50ms quota tick writes for every waiting owner, that's the cost here
 	registerTorture("quota-churn", "many owners at a tight workflow limit, what the quota manager costs while they wait", func(r *tortureRun) {
 		owners := r.load("owners", 40)
 		queued := int(r.param("queued", 2))
@@ -315,24 +263,19 @@ func init() {
 		w.qm = qm
 		w.maxJobs = owners*queued + 8
 		r.gauge("quota_waiters", func() float64 { return float64(obs.depth.Load()) })
-		r.gauge("quota_reservations", func() float64 { return w.countRows("select count(*) from quota_reservations") })
+		r.gauge("quota_reservations", func() float64 { return w.rows("quota_reservations") })
 
 		flow := map[string]string{"ci.yaml": tortureWorkflow("sleep " + hold.String())}
 		knot := w.addKnot()
 		repos := w.addRepos(owners, func(i int) (*tortureKnot, syntax.DID) { return knot, ownerFor(i, 1) }, 2*queued, flow)
 		fresh := w.addRepos(1, func(int) (*tortureKnot, syntax.DID) { return knot, "did:plc:fresh" }, 1, flow)
 		w.boot()
-		if !w.seed(append(slices.Clone(repos), fresh...), 3*time.Minute) {
-			r.t.Fatalf("only %d of %d repos served", w.servedCount(repos), len(repos))
-		}
+		w.seed(append(slices.Clone(repos), fresh...), 3*time.Minute)
 		defaults := quota.Defaults{quota.ScopeUser: quota.Resources{quota.ResourceWorkflows: limit}}
 		store.qs.Store(db.NewQuotaStore(w.s.db, defaults))
 		ctx := context.Background()
 
-		if _, err := w.s.db.Exec(`create table if not exists torture_probe (n integer)`); err != nil {
-			r.t.Fatal(err)
-		}
-		// measured with nothing else running, so the loaded numbers have a baseline
+		w.probeTable()
 		var quiet latencies
 		for i := range 50 {
 			start := time.Now()
@@ -343,30 +286,9 @@ func init() {
 		}
 		var probe latencies
 		var probeErrors atomic.Int64
-		probeStop := make(chan struct{})
-		var probing sync.WaitGroup
-		probing.Go(func() {
-			tick := time.NewTicker(100 * time.Millisecond)
-			defer tick.Stop()
-			for i := 0; ; i++ {
-				select {
-				case <-probeStop:
-					return
-				case <-tick.C:
-				}
-				start := time.Now()
-				if _, err := w.s.db.Exec(`insert into torture_probe (n) values (?)`, i); err != nil {
-					probeErrors.Add(1)
-					continue
-				}
-				probe.since(start)
-			}
-		})
+		stopProbe := w.probeWrites(100*time.Millisecond, &probe, &probeErrors)
 
-		var ds []pushDelivery
-		for _, repo := range repos {
-			ds = append(ds, pushRange(repo, 0, queued)...)
-		}
+		ds := pushRanges(repos, 0, queued)
 		var st deliveryStats
 		w.flood(ctx, ds, 32, 20, &st)
 		st.report(r, "notify_")
@@ -375,7 +297,6 @@ func init() {
 		formed := r.waitFor(60*time.Second, func() bool { return obs.depth.Load() >= want*9/10 })
 		r.check("waiters reach the quota queue (setup)", formed, "queue depth %d, want at least 90%% of %d", obs.depth.Load(), want)
 
-		// nothing gets released in this window, so any new reserve is polling
 		r0 := store.reserves.Load()
 		t0 := time.Now()
 		time.Sleep(window / 2)
@@ -388,12 +309,9 @@ func init() {
 		}
 		secs := time.Since(t0).Seconds()
 		reserves := store.reserves.Load() - r0
-		close(probeStop)
-		probing.Wait()
+		stopProbe()
 
 		r.metric("reserve_per_s", float64(reserves)/secs)
-		if reserves > 0 {
-		}
 		r.metric("fresh_owner_start_ms", float64(freshTook.Milliseconds()))
 		r.metric("probe_errors", float64(probeErrors.Load()))
 		r.latency("probe_write", &probe)
@@ -404,21 +322,17 @@ func init() {
 		r.check("unrelated writes aren't starved by the quota tick (A7)", probe.quantile(0.99) <= 10*quietP99+50*time.Millisecond && probeErrors.Load() == 0, "probe insert p99 %v and %d failed, %v when quiet, want within 10x plus 50ms and 0 failed", probe.quantile(0.99), probeErrors.Load(), quietP99)
 		r.check("an unrelated owner with quota starts without waiting on the queue (A7)", freshStarted && freshTook < hold/2, "started=%v after %v with %d waiters queued, want started in under half of one workflow's %v hold", freshStarted, freshTook, obs.depth.Load(), hold)
 
-		drained := w.drained(5 * time.Minute)
-		r.check("queue drains", drained, "%v jobs queued and %d workflows running, want 0 and 0", w.countRows("select count(*) from jobs"), w.eng.running.Load())
-		leaked := r.waitFor(10*time.Second, func() bool { return w.countRows("select count(*) from quota_reservations") == 0 })
-		r.check("no reservations leaked after the run (A7)", leaked, "%v quota_reservations rows left, want 0", w.countRows("select count(*) from quota_reservations"))
+		w.checkDrained(5 * time.Minute)
+		leaked := r.waitFor(10*time.Second, func() bool { return w.rows("quota_reservations") == 0 })
+		r.check("no reservations leaked after the run (A7)", leaked, "%v quota_reservations rows left, want 0", w.rows("quota_reservations"))
 		r.settles("quota_waiters", 0, 30*time.Second)
 
 		half := repos[:max(1, owners/2)]
-		var ds2 []pushDelivery
-		for _, repo := range half {
-			ds2 = append(ds2, pushRange(repo, queued, 2*queued)...)
-		}
+		ds2 := pushRanges(half, queued, 2*queued)
 		var st2 deliveryStats
 		w.flood(ctx, ds2, 32, 20, &st2)
 		holding := r.waitFor(30*time.Second, func() bool {
-			return w.countRows("select count(*) from quota_reservations") > 0 && obs.depth.Load() > 0
+			return w.rows("quota_reservations") > 0 && obs.depth.Load() > 0
 		})
 		r.note("stopped with reservations held and waiters queued: %v", holding)
 		w.stop()
@@ -435,7 +349,7 @@ func init() {
 		r.metric("reservations_after_clean_stop", float64(left))
 		r.check("a clean stop leaves no reservations (A7)", left == 0, "%d quota_reservations rows after stopping mid-run, want 0", left)
 
-		// Recover clears these, server.go's Run calls it but Start doesn't
+		// Recover isn't called by Start, only server.go's Run does it
 		d, err := db.Make(ctx, w.dbPath())
 		if err != nil {
 			r.t.Fatal(err)
@@ -463,7 +377,7 @@ func init() {
 		r.check("recover clears what a crash leaves (A7)", recoverErr == nil && after == 0, "err=%v and %d of %d crash reservations still there, want no error and 0", recoverErr, after, leaks)
 	})
 
-	// resumeWipes runs before the job workers start, so the first workflow waits on it
+	// the first workflow waits on it because resumeWipes runs before the workers start
 	registerTorture("ban-restart", "a restart with a long ban list, time to the first workflow", func(r *tortureRun) {
 		bans := r.load("bans", 5000)
 
@@ -472,11 +386,9 @@ func init() {
 		knot := w.addKnot()
 		repo := w.addRepo(knot, "did:plc:banowner", 3, map[string]string{"ci.yaml": tortureWorkflow("sleep 10ms")})
 		w.boot()
-		if !w.seed([]*tortureRepo{repo}, time.Minute) {
-			r.t.Fatal("repo never got served")
-		}
+		w.seed([]*tortureRepo{repo}, time.Minute)
 		ctx := context.Background()
-		pushes := pushesOf(repo, 3)
+		pushes := pushRange(repo, 0, 3)
 
 		w.notifyWith(ctx, http.DefaultClient, pushes[0])
 		if !r.waitFor(30*time.Second, func() bool { return w.eng.started.Load() >= 1 }) {
@@ -518,8 +430,8 @@ func init() {
 		r.check("a restart doesn't wait on the ban list (A10)", banned <= quiet+10*time.Second, "first workflow after boot took %v with %d bans and %v without, want at most 10s more", banned, bans, quiet)
 	})
 
-	// unknown repo lookups read from the knot, so only lookupSlots run at once
-	// the stall stays under the knot client's 30s, so the run doesn't take minutes
+	// unknown repo lookups hit the knot, only lookupSlots of them run at once
+	// well under the knot client's 30s timeout
 	registerTorture("unknown-repo-stripes", "made-up repo dids on a stalling knot against legit refreshes", func(r *tortureRun) {
 		attackers := r.load("attackers", 200)
 		probes := 40
@@ -533,20 +445,18 @@ func init() {
 		evilRepos := w.addRepos(attackers, func(int) (*tortureKnot, syntax.DID) { return slow, "did:plc:evil" }, 0, nil)
 		baseRepos := w.addRepos(probes, func(int) (*tortureKnot, syntax.DID) { return fast, "did:plc:legit" }, 0, nil)
 		hitRepos := w.addRepos(probes, func(int) (*tortureKnot, syntax.DID) { return fast, "did:plc:legit" }, 0, nil)
-		// the web just made this one, spindle hasn't seen the event, so it looks up like an attacker
+		// they look unknown since the web made them before spindle saw the event
 		webRepos := w.addRepos(10, func(int) (*tortureKnot, syntax.DID) { return fast, "did:plc:legit" }, 0, nil)
 		evil := w.admAddUser("did:plc:evil", slow)
 		legit := w.admAddUser("did:plc:legit", fast)
 		w.boot()
-		if !w.seed(append(append([]*tortureRepo{}, baseRepos...), hitRepos...), 2*time.Minute) {
-			r.t.Fatal("the legit repos never got served")
-		}
+		w.seed(append(append([]*tortureRepo{}, baseRepos...), hitRepos...), 2*time.Minute)
 
 		ctx := context.Background()
 		client := &http.Client{Timeout: 3 * time.Minute}
 		listSecrets := func(u *admUser, repo *tortureRepo) notifyReply {
 			token := w.admToken(u, org_tangled.SecretListSecretsNSID)
-			return w.admCall(ctx, client, http.MethodGet, org_tangled.SecretListSecretsNSID, "repo="+repo.did.String(), token, nil, 0)
+			return w.call(ctx, client, http.MethodGet, org_tangled.SecretListSecretsNSID, "repo="+repo.did.String(), token, nil)
 		}
 		probe := func(repos []*tortureRepo, into *latencies) {
 			var wg sync.WaitGroup

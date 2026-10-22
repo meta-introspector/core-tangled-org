@@ -39,12 +39,11 @@ import (
 	"tangled.org/core/xrpc/serviceauth"
 )
 
-// one directory for every did, so a knot can be did:web on loopback
+// one directory for every did, knots too, since a knot is did:web on loopback
 type tortureDirectory struct {
 	*identity.MockDirectory
 	delay   atomic.Int64
 	lookups atomic.Int64
-	purges  atomic.Int64
 }
 
 func newTortureDirectory() *tortureDirectory {
@@ -64,11 +63,6 @@ func (d *tortureDirectory) Lookup(ctx context.Context, atid syntax.AtIdentifier)
 		return d.LookupDID(ctx, did)
 	}
 	return d.MockDirectory.Lookup(ctx, atid)
-}
-
-func (d *tortureDirectory) Purge(ctx context.Context, atid syntax.AtIdentifier) error {
-	d.purges.Add(1)
-	return d.MockDirectory.Purge(ctx, atid)
 }
 
 func sleepCtx(ctx context.Context, d time.Duration) error {
@@ -95,29 +89,25 @@ type tortureKnot struct {
 	delay    atomic.Int64
 	gitDelay atomic.Int64
 	down     atomic.Bool
-	gitDown  atomic.Bool
 	xrpc     atomic.Int64
 	fetches  atomic.Int64
 	inflight atomic.Int64
-	peak     atomic.Int64
-	reads    sync.Map
+
+	readsMu sync.Mutex
+	reads   map[string]int64
 }
 
 func (k *tortureKnot) readsOf(collection string) int64 {
-	n, ok := k.reads.Load(collection)
-	if !ok {
-		return 0
-	}
-	return n.(*atomic.Int64).Load()
+	k.readsMu.Lock()
+	defer k.readsMu.Unlock()
+	return k.reads[collection]
 }
 
 func (k *tortureKnot) url() string { return k.srv.URL }
 
 func (k *tortureKnot) middleware(records http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if n := k.inflight.Add(1); n > k.peak.Load() {
-			k.peak.Store(n)
-		}
+		k.inflight.Add(1)
 		defer k.inflight.Add(-1)
 		if strings.HasPrefix(r.URL.Path, "/did:") {
 			k.serveGit(w, r)
@@ -126,8 +116,9 @@ func (k *tortureKnot) middleware(records http.Handler) http.Handler {
 		k.xrpc.Add(1)
 		q := r.URL.Query()
 		if collection := q.Get("collection"); collection != "" {
-			n, _ := k.reads.LoadOrStore(collection, new(atomic.Int64))
-			n.(*atomic.Int64).Add(1)
+			k.readsMu.Lock()
+			k.reads[collection]++
+			k.readsMu.Unlock()
 		}
 		if sleepCtx(r.Context(), time.Duration(k.delay.Load())) != nil {
 			return
@@ -157,10 +148,6 @@ func (k *tortureKnot) serveGit(w http.ResponseWriter, r *http.Request) {
 	if sleepCtx(r.Context(), time.Duration(k.gitDelay.Load())) != nil {
 		return
 	}
-	if k.gitDown.Load() {
-		http.Error(w, "boom", http.StatusInternalServerError)
-		return
-	}
 	k.git.ServeHTTP(w, r)
 }
 
@@ -169,8 +156,7 @@ type tortureRepo struct {
 	owner syntax.DID
 	name  string
 	knot  *tortureKnot
-	// every commit gets a branch, or git won't fetch it by sha
-	shas []string
+	shas  []string
 }
 
 type tortureWorld struct {
@@ -186,14 +172,11 @@ type tortureWorld struct {
 	pdsMu sync.Mutex
 	pds   map[syntax.DID]*tortureKnot
 
-	// read at boot, so set these before the world starts
-	maxJobs   int
-	admission config.Admission
-	qm        *quota.Manager
-	skew      atomic.Int64
-	// the cache would hide a did doc that changes mid run
-	uncachedIDs bool
-	// zero keeps the config default
+	// read at boot, set these before the world starts
+	maxJobs               int
+	admission             config.Admission
+	qm                    *quota.Manager
+	skew                  atomic.Int64
 	repoPool, notifySlots int
 	priorityKnots         []string
 
@@ -239,9 +222,9 @@ func newTortureWorld(r *tortureRun) *tortureWorld {
 	}
 	w.ids.Insert(identity.Identity{DID: testOwner})
 
-	r.gauge("queued_jobs", func() float64 { return w.countRows("select count(*) from jobs") })
-	r.gauge("pipelines", func() float64 { return w.countRows("select count(*) from pipelines") })
-	r.gauge("repo_retries", func() float64 { return w.countRows("select count(*) from repo_retries") })
+	r.gauge("queued_jobs", func() float64 { return w.rows("jobs") })
+	r.gauge("pipelines", func() float64 { return w.rows("pipelines") })
+	r.gauge("repo_retries", func() float64 { return w.rows("repo_retries") })
 	r.gauge("db_mb", func() float64 {
 		var total int64
 		for _, suffix := range []string{"", "-wal", "-shm"} {
@@ -261,33 +244,91 @@ func (w *tortureWorld) spindleDid() string {
 	return config.Server{Hostname: faultHostname}.Did().String()
 }
 
-// nil once stopped, safe to read from other goroutines
+// nil once stopped
 func (w *tortureWorld) spindle() *Spindle { return w.sp.Load() }
 
-// NaN on error, so any `<=` ceiling check fails closed
-func (w *tortureWorld) countRows(query string) float64 {
+// NaN once stopped, since a `<=` ceiling check fails closed on it
+func (w *tortureWorld) fromSpindle(read func(s *Spindle) float64) float64 {
 	s := w.spindle()
 	if s == nil {
 		return math.NaN()
 	}
-	var n float64
-	if err := s.db.QueryRow(query).Scan(&n); err != nil {
-		return math.NaN()
+	return read(s)
+}
+
+func (w *tortureWorld) countRows(query string) float64 {
+	return w.fromSpindle(func(s *Spindle) float64 {
+		var n float64
+		if err := s.db.QueryRow(query).Scan(&n); err != nil {
+			return math.NaN()
+		}
+		return n
+	})
+}
+
+func (w *tortureWorld) newKeyedIdentity(did syntax.DID) (atcrypto.PrivateKey, identity.Identity) {
+	priv, err := atcrypto.GeneratePrivateKeyP256()
+	if err != nil {
+		w.r.t.Fatal(err)
 	}
-	return n
+	pub, err := priv.PublicKey()
+	if err != nil {
+		w.r.t.Fatal(err)
+	}
+	return priv, identity.Identity{
+		DID:  did,
+		Keys: map[string]identity.VerificationMethod{"atproto": {Type: "Multikey", PublicKeyMultibase: pub.Multibase()}},
+	}
+}
+
+func (w *tortureWorld) probeTable() {
+	if _, err := w.spindle().db.Exec(`create table if not exists torture_probe (n integer)`); err != nil {
+		w.r.t.Fatal(err)
+	}
+}
+
+// inserts on a timer, because a starved writer shows up as latency
+func (w *tortureWorld) probeWrites(every time.Duration, lat *latencies, errs *atomic.Int64) (stop func()) {
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		tick := time.NewTicker(every)
+		defer tick.Stop()
+		for i := 0; ; i++ {
+			select {
+			case <-done:
+				return
+			case <-tick.C:
+			}
+			start := time.Now()
+			if _, err := w.spindle().db.Exec(`insert into torture_probe (n) values (?)`, i); err != nil {
+				errs.Add(1)
+				continue
+			}
+			lat.since(start)
+		}
+	})
+	return func() {
+		close(done)
+		wg.Wait()
+	}
+}
+
+func (w *tortureWorld) addKnots(n int) []*tortureKnot {
+	ks := make([]*tortureKnot, n)
+	for i := range ks {
+		ks[i] = w.addKnot()
+	}
+	return ks
+}
+
+func (w *tortureWorld) rows(table string) float64 {
+	return w.countRows("select count(*) from " + table)
 }
 
 func (w *tortureWorld) addKnot() *tortureKnot {
 	t := w.r.t
-	priv, err := atcrypto.GeneratePrivateKeyP256()
-	if err != nil {
-		t.Fatal(err)
-	}
-	pub, err := priv.PublicKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	k := &tortureKnot{priv: priv}
+	k := &tortureKnot{reads: map[string]int64{}}
 	k.fakeKnot = newFakeKnotBehind(t, k.middleware)
 	k.root = filepath.Join(w.dir, fmt.Sprintf("knot%d", len(w.knots)))
 	if err := os.MkdirAll(k.root, 0o755); err != nil {
@@ -300,10 +341,9 @@ func (w *tortureWorld) addKnot() *tortureKnot {
 		InheritEnv: []string{"PATH", "HOME", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM"},
 	}
 	k.did = serviceauth.DidWeb(k.host())
-	w.ids.Insert(identity.Identity{
-		DID:  k.did,
-		Keys: map[string]identity.VerificationMethod{"atproto": {Type: "Multikey", PublicKeyMultibase: pub.Multibase()}},
-	})
+	var id identity.Identity
+	k.priv, id = w.newKeyedIdentity(k.did)
+	w.ids.Insert(id)
 	w.knots = append(w.knots, k)
 	return k
 }
@@ -317,7 +357,7 @@ func tortureWorkflow(steps ...string) string {
 	return b.String()
 }
 
-// no commits skips git, the repo only has records for membership load
+// no commits skips git, the repo is only records for membership load
 func (w *tortureWorld) addRepo(k *tortureKnot, owner syntax.DID, commits int, workflows map[string]string) *tortureRepo {
 	repo, err := w.tryAddRepo(k, owner, commits, workflows)
 	if err != nil {
@@ -423,7 +463,7 @@ func (k *tortureKnot) declare(owner syntax.DID, repo *tortureRepo) {
 	k.put(owner, org_tangled.RepoDeclarationNSID, strings.ToLower(repo.name), org_tangled.RepoDeclaration{LexiconTypeID: org_tangled.RepoDeclarationNSID, Repo: repo.did.String()})
 }
 
-// git is most of the setup time, so repos go in parallel
+// repos go in parallel because git is most of the setup time
 func (w *tortureWorld) addRepos(n int, pick func(i int) (*tortureKnot, syntax.DID), commits int, workflows map[string]string) []*tortureRepo {
 	repos := make([]*tortureRepo, n)
 	var wg sync.WaitGroup
@@ -465,24 +505,44 @@ func (w *tortureWorld) emitCollaborator(repo *tortureRepo, who syntax.DID, op st
 	return w.js.collaborator(repo.did, who, op)
 }
 
-// production learns repos from jetstream, so seed does too
-func (w *tortureWorld) seed(repos []*tortureRepo, within time.Duration) bool {
+// production learns repos from jetstream and seed does too
+func (w *tortureWorld) seed(repos []*tortureRepo, within time.Duration) {
+	start := time.Now()
 	var last int64
 	for _, repo := range repos {
 		w.emitDeclaration(repo)
 		last = w.emitManifest(repo)
 	}
-	return w.r.waitFor(within, func() bool { return w.servedCount(repos) == len(repos) && w.s.jc.LastSeenUs() > last })
+	if !w.r.waitFor(within, func() bool { return w.servedCount(repos) == len(repos) && w.s.jc.LastSeenUs() > last }) {
+		w.r.t.Fatalf("only %d of %d repos served after the jetstream seed", w.servedCount(repos), len(repos))
+	}
+	w.r.metric("seed_s", time.Since(start).Seconds())
 }
 
 func (w *tortureWorld) servedCount(repos []*tortureRepo) int {
 	n := 0
 	for _, repo := range repos {
-		if rows, err := w.s.db.ReposByDid(repo.did); err == nil && len(rows) > 0 {
+		if w.served(repo) {
 			n++
 		}
 	}
 	return n
+}
+
+func (w *tortureWorld) served(repo *tortureRepo) bool {
+	s := w.spindle()
+	if s == nil {
+		return false
+	}
+	rows, err := s.db.ReposByDid(repo.did)
+	return err == nil && len(rows) > 0
+}
+
+func (w *tortureWorld) consumed(us int64, within time.Duration) bool {
+	return w.r.waitFor(within, func() bool {
+		s := w.spindle()
+		return s != nil && s.jc.LastSeenUs() > us
+	})
 }
 
 func (w *tortureWorld) backfill(did syntax.DID) {
@@ -500,7 +560,6 @@ func (w *tortureWorld) boot() {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// production defaults, so nothing runs on a zero a real deploy never has
 	cfg := &config.Config{}
 	if err := envconfig.ProcessWith(ctx, &envconfig.Config{
 		Target:   cfg,
@@ -541,11 +600,7 @@ func (w *tortureWorld) boot() {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	// the same cache production puts in front of plc
-	var dir identity.Directory = identity.NewCacheDirectory(w.ids, 250_000, 24*time.Hour, 2*time.Minute, 5*time.Minute)
-	if w.uncachedIDs {
-		dir = w.ids
-	}
+	dir := identity.NewCacheDirectory(w.ids, 250_000, 24*time.Hour, 2*time.Minute, 5*time.Minute)
 	s.res = idresolver.NewMockResolver(dir)
 	s.knots = knotclient.New(dir, knotclient.HTTPClient(true), true)
 	s.backfill.start = w.hyd.start
@@ -564,7 +619,7 @@ func (w *tortureWorld) boot() {
 	}
 }
 
-// keeps the db on disk so the next boot can reopen it
+// the db stays on disk for the next boot to reopen
 func (w *tortureWorld) stop() {
 	if w.cancel == nil {
 		return
@@ -605,30 +660,44 @@ func (w *tortureWorld) notifyBody(repo *tortureRepo, ref, oldSha, newSha string)
 	return body
 }
 
-func (w *tortureWorld) token(k *tortureKnot) string {
-	lxm := syntax.NSID(org_tangled.EventNotifyEventNSID)
-	token, err := auth.SignServiceAuth(k.did, w.spindleDid(), time.Minute, &lxm, k.priv)
+func (w *tortureWorld) sign(did syntax.DID, priv atcrypto.PrivateKey, nsid string) string {
+	lxm := syntax.NSID(nsid)
+	token, err := auth.SignServiceAuth(did, w.spindleDid(), time.Minute, &lxm, priv)
 	if err != nil {
 		panic(err)
 	}
 	return token
 }
 
-func (w *tortureWorld) post(ctx context.Context, client *http.Client, token string, body []byte) notifyReply {
+func (w *tortureWorld) token(k *tortureKnot) string {
+	return w.sign(k.did, k.priv, org_tangled.EventNotifyEventNSID)
+}
+
+func (w *tortureWorld) call(ctx context.Context, client *http.Client, method, nsid, query, token string, body []byte) notifyReply {
 	start := time.Now()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.api.URL+"/xrpc/"+org_tangled.EventNotifyEventNSID, bytes.NewReader(body))
+	target := w.api.URL + "/xrpc/" + nsid
+	if query != "" {
+		target += "?" + query
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
 	if err != nil {
 		panic(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+token)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return notifyReply{status: -1, body: err.Error(), elapsed: time.Since(start)}
 	}
 	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	return notifyReply{status: resp.StatusCode, body: string(raw), elapsed: time.Since(start)}
+}
+
+func (w *tortureWorld) post(ctx context.Context, client *http.Client, token string, body []byte) notifyReply {
+	return w.call(ctx, client, http.MethodPost, org_tangled.EventNotifyEventNSID, "", token, body)
 }
 
 func statusKind(status int) string {

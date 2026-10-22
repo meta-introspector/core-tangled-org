@@ -55,12 +55,8 @@ func init() {
 					if n >= len(repo.shas) {
 						continue
 					}
-					old := zeroSha
-					if n > 0 {
-						old = repo.shas[n-1]
-					}
 					next[repo] = n + 1
-					w.knotOutbox(ctx, []pushDelivery{{repo: repo, ref: "refs/heads/main", oldSha: old, newSha: repo.shas[n]}}, &st)
+					w.knotOutbox(ctx, pushRange(repo, n, n+1), &st)
 				}
 			})
 		}
@@ -87,17 +83,16 @@ func init() {
 		})
 		wg.Wait()
 		st.report(r, "notify_")
-		// no heap check, HeapInuse moves with the gc phase and the fake jetstream holds every event
+		// no heap check, HeapInuse swings with the gc phase and the fake jetstream holds every event
 		for gauge, limit := range map[string]float64{"goroutines": 10, "fds": 2} {
 			growth := r.growth(gauge)
 			r.check(gauge+" stays flat", growth <= limit, "%s grows %.1f per minute over the second half, want <= %.0f", gauge, growth, limit)
 		}
 
-		r.check("queue drains", w.drained(2*time.Minute), "jobs=%v running=%d", w.countRows("select count(*) from jobs"), w.eng.running.Load())
-		r.check("nothing left unfinished", w.unfinishedWorkflows() == 0, "%v workflows not finished", w.unfinishedWorkflows())
+		w.checkDrained(2 * time.Minute)
 		r.check("no delivery dropped", st.dropped.Load() == 0, "%d deliveries dropped", st.dropped.Load())
-		r.check("retry table drains", r.waitFor(time.Minute, func() bool { return w.countRows("select count(*) from repo_retries") == 0 }), "%v repo retries left", w.countRows("select count(*) from repo_retries"))
-		r.metric("pipelines_per_min", w.countRows("select count(*) from pipelines")/length.Minutes())
-		r.metric("db_mb_per_1k_pipelines", r.gaugeValue("db_mb")/w.countRows("select count(*) from pipelines")*1000)
+		r.check("retry table drains", r.waitFor(time.Minute, func() bool { return w.rows("repo_retries") == 0 }), "%v repo retries left", w.rows("repo_retries"))
+		r.metric("pipelines_per_min", w.rows("pipelines")/length.Minutes())
+		r.metric("db_mb_per_1k_pipelines", r.gaugeValue("db_mb")/w.rows("pipelines")*1000)
 	})
 }

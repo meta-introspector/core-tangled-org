@@ -30,20 +30,18 @@ var (
 	tortureList  = flag.Bool("torture.list", false, "print every scenario with what it does and run none")
 )
 
-// spindle logs through slog.Default, so this is where warnings get counted
 var tortureCurrent atomic.Pointer[tortureRun]
 
 type tortureLogHandler struct {
 	slog.Handler
 }
 
-// below warn is never built, so the count only ever sees warn and up
 func (h tortureLogHandler) Enabled(_ context.Context, level slog.Level) bool {
 	return level >= slog.LevelWarn
 }
 
 func (h tortureLogHandler) Handle(ctx context.Context, rec slog.Record) error {
-	if r := tortureCurrent.Load(); r != nil && rec.Level >= slog.LevelWarn {
+	if r := tortureCurrent.Load(); r != nil {
 		r.count("log_"+strings.ToLower(rec.Level.String())+": "+rec.Message, 1)
 	}
 	if !h.Handler.Enabled(ctx, rec.Level) {
@@ -72,7 +70,7 @@ func registerTorture(name, desc string, run func(r *tortureRun)) {
 	tortureScenarios = append(tortureScenarios, tortureScenario{name, desc, run})
 }
 
-// each scenario is a subtest, run one with -run TestTorture/<name>
+// run one scenario with -run TestTorture/<name>
 func TestTorture(t *testing.T) {
 	slices.SortFunc(tortureScenarios, func(a, b tortureScenario) int { return strings.Compare(a.name, b.name) })
 	if *tortureList {
@@ -157,7 +155,7 @@ func newTortureRun(t *testing.T, name string) *tortureRun {
 	})
 	r.gauge("rss_mb", func() float64 { return procStatusKB("VmRSS") / 1024 })
 	r.gauge("fds", func() float64 {
-		fds, err := os.ReadDir("/proc/self/fd")
+		fds, err := fdTargets()
 		if err != nil {
 			return math.NaN()
 		}
@@ -212,7 +210,7 @@ func (r *tortureRun) record(name string, v float64) {
 	r.res.Params[name] = v
 }
 
-// json can't encode NaN or Inf, so they go to errors instead
+// json can't encode NaN or Inf
 func (r *tortureRun) metric(name string, v float64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -382,7 +380,7 @@ func (r *tortureRun) finish() {
 	r.mu.Lock()
 	r.res.Seconds = time.Since(r.start).Seconds()
 	for name, all := range r.samples {
-		// nan means nothing was read (no /proc, spindle stopped), so don't count it as zero
+		// nan means the read failed, skip it or it counts as zero
 		vs := slices.DeleteFunc(slices.Clone(all), math.IsNaN)
 		if len(vs) < len(all) && (name == "rss_mb" || name == "fds") {
 			r.res.Invariants = append(r.res.Invariants, tortureCheck{Name: name + " is readable", Detail: fmt.Sprintf("%d of %d samples could not be read", len(all)-len(vs), len(all))})
@@ -438,7 +436,7 @@ func (r *tortureRun) growth(name string) float64 {
 	return g
 }
 
-// the first half is warmup, so only the second half counts
+// first half is warmup
 func growthPerMin(vs []float64) (float64, bool) {
 	half := vs[len(vs)/2:]
 	if len(half) < 8 {
@@ -447,7 +445,7 @@ func growthPerMin(vs []float64) (float64, bool) {
 	return slope(half) * 240, true
 }
 
-// units per sample, samples are 250ms apart
+// per sample, not per second, samples are 250ms apart
 func slope(vs []float64) float64 {
 	n := float64(len(vs))
 	var sx, sy, sxy, sxx float64
@@ -459,6 +457,19 @@ func slope(vs []float64) float64 {
 		sxx += x * x
 	}
 	return (n*sxy - sx*sy) / (n*sxx - sx*sx)
+}
+
+// an fd that closed mid listing reads back as an empty target
+func fdTargets() ([]string, error) {
+	entries, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		return nil, err
+	}
+	targets := make([]string, len(entries))
+	for i, e := range entries {
+		targets[i], _ = os.Readlink(filepath.Join("/proc/self/fd", e.Name()))
+	}
+	return targets, nil
 }
 
 func procStatusKB(field string) float64 {

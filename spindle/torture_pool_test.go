@@ -5,6 +5,7 @@ package spindle
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -12,13 +13,13 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 )
 
-// knots includes this one, and the share stays under the pool less its reserve
+// knots includes the caller's own knot
 func poolFairShare(pool, knots int) int {
 	return min(max(2, pool/knots), max(1, pool-poolReserve(pool)))
 }
 
 func init() {
-	// one size per run to fit under MemoryMax, pick with -torture.set pool=64,notify=16
+	// one size per run to fit under MemoryMax, e.g. -torture.set pool=64,notify=16
 	registerTorture("pool-sizing", "what a repo job pool size and a notify slot count cost idle and under a catch-up with pushes", func(r *tortureRun) {
 		n := r.load("repos", 5000)
 		repoPool := int(r.param("pool", 256))
@@ -32,12 +33,8 @@ func init() {
 		w.repoPool, w.notifySlots = repoPool, notifySlots
 		w.maxJobs = 8
 		big := w.addKnot()
-		var small []*tortureKnot
-		for range smallKnots {
-			small = append(small, w.addKnot())
-		}
+		small := w.addKnots(smallKnots)
 		slow := w.addKnot()
-		// 60% big knot, 30% small knots, 10% slow knot
 		pick := func(i int) (*tortureKnot, syntax.DID) {
 			owner := syntax.DID(fmt.Sprintf("did:plc:poolowner%05d", i))
 			switch rem := i % 10; {
@@ -78,15 +75,11 @@ func init() {
 		r.metric("idle_goroutines", r.gaugeValue("goroutines"))
 		r.metric("idle_fds", r.gaugeValue("fds"))
 
-		all := append(append([]*tortureRepo{}, repos...), pushes...)
-		seedStart := time.Now()
-		if !w.seed(all, 10*time.Minute) {
-			r.t.Fatalf("only %d of %d repos served after the seed", w.servedCount(all), len(all))
-		}
-		r.metric("seed_s", time.Since(seedStart).Seconds())
+		all := append(slices.Clone(repos), pushes...)
+		w.seed(all, 10*time.Minute)
 		r.metric("served_rss_mb", r.gaugeValue("rss_mb"))
 
-		ingConsumed(w, w.js.filler(), 30*time.Second)
+		w.consumed(w.js.filler(), 30*time.Second)
 		w.stop()
 		var changed []syntax.DID
 		var changedOn []*tortureRepo
@@ -111,15 +104,10 @@ func init() {
 		var wg sync.WaitGroup
 
 		var st deliveryStats
-		var ds []pushDelivery
-		for _, repo := range pushes {
-			ds = append(ds, pushRange(repo, 0, 2)...)
-		}
+		ds := pushRanges(pushes, 0, 2)
 		wg.Go(func() { w.flood(ctx, ds, min(2*notifySlots, 512), 40, &st) })
 
-		var applied latencies
-		var missed atomic.Int64
-		var waiters sync.WaitGroup
+		var applied grantProbes
 		stopLive := make(chan struct{})
 		var liveSent atomic.Int64
 		wg.Go(func() {
@@ -129,12 +117,12 @@ func init() {
 					return
 				case <-time.After(250 * time.Millisecond):
 				}
-				w.probeGrant(repos[0], syntax.DID(fmt.Sprintf("did:plc:poollive%05d", i)), 2*time.Minute, &applied, &missed, &waiters)
+				w.probeGrant(repos[0], syntax.DID(fmt.Sprintf("did:plc:poollive%05d", i)), 2*time.Minute, &applied)
 				liveSent.Add(1)
 			}
 		})
 
-		// a job already running can go past the share, starting a new one over it while others wait is the bug
+		// running jobs can stay over the share, only starting one over it is a violation
 		slowHost := slow.host()
 		var jobsPeak, violations atomic.Int64
 		stopSample := make(chan struct{})
@@ -170,29 +158,10 @@ func init() {
 			}
 		}()
 
-		if _, err := w.spindle().db.Exec(`create table if not exists torture_probe (n integer)`); err != nil {
-			r.t.Fatal(err)
-		}
+		w.probeTable()
 		var probe latencies
 		var probeErrors atomic.Int64
-		stopProbe := make(chan struct{})
-		wg.Go(func() {
-			tick := time.NewTicker(50 * time.Millisecond)
-			defer tick.Stop()
-			for i := 0; ; i++ {
-				select {
-				case <-stopProbe:
-					return
-				case <-tick.C:
-				}
-				began := time.Now()
-				if _, err := w.spindle().db.Exec(`insert into torture_probe (n) values (?)`, i); err != nil {
-					probeErrors.Add(1)
-					continue
-				}
-				probe.since(began)
-			}
-		})
+		stopProbe := w.probeWrites(50*time.Millisecond, &probe, &probeErrors)
 
 		caughtUp := r.waitFor(budget, func() bool {
 			pending, err := w.spindle().db.PendingCatchUp()
@@ -209,14 +178,14 @@ func init() {
 		})
 		elapsed := time.Since(start)
 		close(stopLive)
-		close(stopProbe)
+		stopProbe()
 		close(stopSample)
 		cancel()
 		wg.Wait()
 		<-sampling
-		waiters.Wait()
+		applied.wg.Wait()
 
-		// a run that hit the budget has no real time, so only finished waits report one
+		// over budget there's no real time to report, only finished ones do
 		if caughtUp {
 			r.metric("catchup_s", catchUp.Seconds())
 		}
@@ -231,8 +200,8 @@ func init() {
 		r.metric("slow_knot_jobs_peak_while_others_wait", float64(jobsPeak.Load()))
 		r.metric("fair_share_violations", float64(violations.Load()))
 		r.latency("probe_write", &probe)
-		r.latency("live_apply", &applied)
-		r.metric("live_missed", float64(missed.Load()))
+		r.latency("live_apply", &applied.latencies)
+		r.metric("live_missed", float64(applied.missed.Load()))
 		st.report(r, "notify_")
 		r.note("rss, goroutines, fds and the knots' open requests are sampled all run, read them as _max in the metrics. busy and locked errors from spindle's own writes show up in errors by message, the probe write errors are only the probe's")
 
@@ -267,10 +236,8 @@ func init() {
 		}, 0, nil)
 		all := append(append(append([]*tortureRepo{}, prioRepos...), plainRepos...), bad...)
 		w.boot()
-		if !w.seed(all, 5*time.Minute) {
-			r.t.Fatalf("only %d of %d repos served after the seed", w.servedCount(all), len(all))
-		}
-		ingConsumed(w, w.js.filler(), 30*time.Second)
+		w.seed(all, 5*time.Minute)
+		w.consumed(w.js.filler(), 30*time.Second)
 		w.stop()
 
 		for i, repo := range bad {
@@ -292,16 +259,16 @@ func init() {
 		r.metric("hostile_jobs_running", float64(running()))
 		r.check("the hostile knot pins the shared pool (setup)", pinned, "the hostile knot had %d of %d workers running, want %d", running(), pool, pool-poolReserve(pool))
 
-		var prioLat, plainLat latencies
-		var missed atomic.Int64
-		var waiters sync.WaitGroup
-		w.probeGrant(prioRepos[0], syntax.DID("did:plc:prioprobe"), time.Minute, &prioLat, &missed, &waiters)
-		w.probeGrant(plainRepos[0], syntax.DID("did:plc:plainprobe"), time.Minute, &plainLat, &missed, &waiters)
-		waiters.Wait()
-		r.latency("priority_knot_apply", &prioLat)
-		r.latency("plain_knot_apply", &plainLat)
-		r.metric("probes_missed", float64(missed.Load()))
-		r.check("a priority knot's job runs at once while a hostile knot pins the pool", missed.Load() == 0 && prioLat.quantile(1) <= budget,
-			"priority knot's event applied after %v with %d missed, want within %v while the hostile knot ran %d workers", prioLat.quantile(1), missed.Load(), budget, running())
+		var prioProbe, plainProbe grantProbes
+		w.probeGrant(prioRepos[0], syntax.DID("did:plc:prioprobe"), time.Minute, &prioProbe)
+		w.probeGrant(plainRepos[0], syntax.DID("did:plc:plainprobe"), time.Minute, &plainProbe)
+		prioProbe.wg.Wait()
+		plainProbe.wg.Wait()
+		missed := prioProbe.missed.Load() + plainProbe.missed.Load()
+		r.latency("priority_knot_apply", &prioProbe.latencies)
+		r.latency("plain_knot_apply", &plainProbe.latencies)
+		r.metric("probes_missed", float64(missed))
+		r.check("a priority knot's job runs at once while a hostile knot pins the pool", missed == 0 && prioProbe.quantile(1) <= budget,
+			"priority knot's event applied after %v with %d missed, want within %v while the hostile knot ran %d workers", prioProbe.quantile(1), missed, budget, running())
 	})
 }
