@@ -100,7 +100,13 @@ async fn serve_connection(
     shutdown: CancellationToken,
     tracker: TaskTracker,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let (conn, confirmation, mut confirmed) = match incoming.accept()?.into_0rtt() {
+    // the client's limits on how many streams we may open can arrive after we accept, and the h3
+    // setup opens streams right away. quinn never wakes it when they land late, so the
+    // connection hung. waiting for the client hello first avoids that,
+    // see https://github.com/moq-dev/moq/pull/5774
+    let mut connecting = incoming.accept()?;
+    connecting.handshake_data().await?;
+    let (conn, confirmation, mut confirmed) = match connecting.into_0rtt() {
         Ok((conn, accepted)) => (conn, accepted.map(|_| ()).left_future(), false),
         Err(connecting) => (
             connecting.await?,
@@ -476,29 +482,20 @@ mod tests {
             EarlyDataPolicy::Enabled,
         );
 
-        let mut answered = 0;
-        for round in 0..30 {
+        for round in 0..150 {
             let client = client_endpoint();
             let mut send_request = h3_client_connect(&client, addr).await;
-            // now and then a first request never gets an answer on this runtime, that isn't what this checks
-            let Ok((status, _)) = tokio::time::timeout(
-                Duration::from_secs(3),
+            let (status, _) = tokio::time::timeout(
+                Duration::from_secs(10),
                 h3_request(&mut send_request, "/write"),
             )
             .await
-            else {
-                continue;
-            };
+            .unwrap_or_else(|_| panic!("round {round}: the request was never answered"));
             assert_eq!(
                 status, 200,
                 "round {round}: a fresh connection's first request came after its handshake, so it is not early data"
             );
-            answered += 1;
-            if answered == 5 {
-                break;
-            }
         }
-        assert!(answered > 0, "none of the requests were answered");
         shutdown.cancel();
     }
 
