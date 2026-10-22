@@ -225,10 +225,12 @@ type workflowState struct {
 	RepoDID                      string
 	Actor                        string // who pushed or triggered the run, can be empty on old records
 	QuotaStore                   quota.ReservationStore
-	StartedAt                    time.Time // when the VM booted, for the max-lifetime cap
-	ResourceUsage                *engine.WorkflowResourceUsage
-	ResourceUsageAvailable       bool
-	resourceUsageMu              sync.Mutex
+	// set on executors, where the mill judges the key
+	DebugKeys              func(ctx context.Context, key []byte) bool
+	StartedAt              time.Time // when the VM booted, for the max-lifetime cap
+	ResourceUsage          *engine.WorkflowResourceUsage
+	ResourceUsageAvailable bool
+	resourceUsageMu        sync.Mutex
 }
 
 func (e *Engine) cleanupState(ctx context.Context, wid models.WorkflowId, state *workflowState) error {

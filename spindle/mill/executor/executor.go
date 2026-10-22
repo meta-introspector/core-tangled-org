@@ -84,6 +84,7 @@ type Executor struct {
 	nextSeqno  uint64
 
 	quotaClient *QuotaClient
+	debugKeys   *DebugKeyClient
 
 	lifecycleCtx context.Context
 	jobsWG       sync.WaitGroup
@@ -151,6 +152,7 @@ func New(cfg *config.Config, engines map[string]models.Engine, d *db.DB, n *noti
 		cache:          cache,
 		active:         make(map[string]*reservation),
 		maxOutboxBytes: 10 * 1024 * 1024,
+		debugKeys:      NewDebugKeyClient(),
 	}
 	if err := e.initOutbox(); err != nil {
 		return nil, fmt.Errorf("initialize executor outbox: %w", err)
@@ -276,6 +278,9 @@ func (e *Executor) runSession(ctx context.Context) error {
 	if e.quotaClient != nil {
 		e.quotaClient.SetSendFn(e.sendQuota)
 	}
+	if e.debugKeys != nil {
+		e.debugKeys.SetSendFn(e.sendQuota)
+	}
 	defer func() {
 		e.connMu.Lock()
 		e.enc = nil
@@ -283,6 +288,9 @@ func (e *Executor) runSession(ctx context.Context) error {
 		e.connMu.Unlock()
 		if e.quotaClient != nil {
 			e.quotaClient.OnDisconnect()
+		}
+		if e.debugKeys != nil {
+			e.debugKeys.OnDisconnect()
 		}
 	}()
 
@@ -360,6 +368,10 @@ func (e *Executor) dispatch(ctx context.Context, msg *millproto.Message) {
 	case msg.GetQuotaResp() != nil:
 		if e.quotaClient != nil {
 			e.quotaClient.HandleResponse(msg.GetQuotaResp().GetRequestId(), msg.GetQuotaResp())
+		}
+	case msg.GetDebugKeyResp() != nil:
+		if e.debugKeys != nil {
+			e.debugKeys.HandleResponse(msg.GetDebugKeyResp())
 		}
 	default:
 		e.l.Warn("unhandled incoming message", "type", fmt.Sprintf("%T", msg))
@@ -518,6 +530,12 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 				rejectError("bind workflow quota store: ", err, millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
 				return
 			}
+		}
+	}
+	if binder, ok := realEngine.(engine.WorkflowDebugKeyBinder); ok && e.debugKeys != nil {
+		if err := binder.BindWorkflowDebugKeys(wf, e.debugKeys.ForLease(rs.GetLeaseId())); err != nil {
+			rejectError("bind workflow debug keys: ", err, millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
+			return
 		}
 	}
 	wf.Engine = rs.GetTargetEngine()

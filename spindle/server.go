@@ -781,6 +781,7 @@ func Run(ctx context.Context) error {
 		m.Attach(s.DB(), s.Notifier(), qm)
 		m.AttachCache(s.cache)
 		s.mill = m
+		s.mill.SetDebugKeyChecker(s)
 		s.mill.RegisterMetrics(s.metrics)
 		if err := m.RestoreState(); err != nil {
 			return fmt.Errorf("restoring mill state: %w", err)

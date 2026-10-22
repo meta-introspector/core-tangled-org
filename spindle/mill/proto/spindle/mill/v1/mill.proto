@@ -235,7 +235,7 @@ message Message {
       "hello", "resume", "node_snapshot", "reserve_seat", "reserve_result",
       "commit_lease", "committed", "release_lease", "cancel_attempt",
       "cancel_ack", "event_batch", "ack", "live_log",
-      "quota_req", "quota_resp"
+      "quota_req", "quota_resp", "debug_key_req", "debug_key_resp"
     ],
     required: true
   };
@@ -257,7 +257,10 @@ message Message {
   QuotaRequest quota_req = 14;
   QuotaResponse quota_resp = 15;
 
-  reserved 16 to 21;
+  DebugKeyRequest debug_key_req = 16;
+  DebugKeyResponse debug_key_resp = 17;
+
+  reserved 18 to 21;
 }
 
 enum QuotaOperation {
@@ -295,3 +298,17 @@ message QuotaResponse {
   string resource = 7 [(buf.validate.field).string.max_bytes = 64];
 }
 
+// the executor asks the mill whether a key may open a debug shell on the job
+// it runs. the mill answers from the lease's repo, so the executor never names one
+message DebugKeyRequest {
+  string request_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string lease_id = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  // ssh wire format of the offered key
+  bytes public_key = 3 [(buf.validate.field).bytes = {min_len: 1, max_len: 16384}];
+}
+
+message DebugKeyResponse {
+  string request_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  bool allowed = 2;
+  string error = 3 [(buf.validate.field).string.max_bytes = 65536];
+}

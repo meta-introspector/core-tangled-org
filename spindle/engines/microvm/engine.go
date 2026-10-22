@@ -322,6 +322,15 @@ func (e *Engine) BindWorkflowQuotaStore(wf *models.Workflow, store quota.Reserva
 	return nil
 }
 
+func (e *Engine) BindWorkflowDebugKeys(wf *models.Workflow, check func(ctx context.Context, key []byte) bool) error {
+	state, ok := wf.Data.(*workflowState)
+	if !ok || state == nil {
+		return errors.New("workflow state is not initialized")
+	}
+	state.DebugKeys = check
+	return nil
+}
+
 func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *models.Workflow, wfLogger models.WorkflowLogger) (err error) {
 	l := e.l.With("workflow", wid)
 	setupStep := Step{name: "microVM setup", kind: models.StepKindSystem}
@@ -569,6 +578,7 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 				released:   make(chan struct{}),
 				evicted:    make(chan struct{}),
 				holdRepo:   state.RepoDID,
+				keyCheck:   state.DebugKeys,
 				actor:      state.Actor,
 			})
 			e.writeDebugHint(wid, len(w.Steps), wfLogger, held)

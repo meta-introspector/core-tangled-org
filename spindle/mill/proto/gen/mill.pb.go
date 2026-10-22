@@ -1841,6 +1841,8 @@ type Message struct {
 	LiveLog       *LiveLog               `protobuf:"bytes,13,opt,name=live_log,json=liveLog,proto3" json:"live_log,omitempty"`
 	QuotaReq      *QuotaRequest          `protobuf:"bytes,14,opt,name=quota_req,json=quotaReq,proto3" json:"quota_req,omitempty"`
 	QuotaResp     *QuotaResponse         `protobuf:"bytes,15,opt,name=quota_resp,json=quotaResp,proto3" json:"quota_resp,omitempty"`
+	DebugKeyReq   *DebugKeyRequest       `protobuf:"bytes,16,opt,name=debug_key_req,json=debugKeyReq,proto3" json:"debug_key_req,omitempty"`
+	DebugKeyResp  *DebugKeyResponse      `protobuf:"bytes,17,opt,name=debug_key_resp,json=debugKeyResp,proto3" json:"debug_key_resp,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1976,6 +1978,20 @@ func (x *Message) GetQuotaReq() *QuotaRequest {
 func (x *Message) GetQuotaResp() *QuotaResponse {
 	if x != nil {
 		return x.QuotaResp
+	}
+	return nil
+}
+
+func (x *Message) GetDebugKeyReq() *DebugKeyRequest {
+	if x != nil {
+		return x.DebugKeyReq
+	}
+	return nil
+}
+
+func (x *Message) GetDebugKeyResp() *DebugKeyResponse {
+	if x != nil {
+		return x.DebugKeyResp
 	}
 	return nil
 }
@@ -2164,6 +2180,129 @@ func (x *QuotaResponse) GetResource() string {
 	return ""
 }
 
+// the executor asks the mill whether a key may open a debug shell on the job
+// it runs. the mill answers from the lease's repo, so the executor never names one
+type DebugKeyRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	RequestId string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	LeaseId   string                 `protobuf:"bytes,2,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
+	// ssh wire format of the offered key
+	PublicKey     []byte `protobuf:"bytes,3,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DebugKeyRequest) Reset() {
+	*x = DebugKeyRequest{}
+	mi := &file_spindle_mill_v1_mill_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DebugKeyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DebugKeyRequest) ProtoMessage() {}
+
+func (x *DebugKeyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_spindle_mill_v1_mill_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DebugKeyRequest.ProtoReflect.Descriptor instead.
+func (*DebugKeyRequest) Descriptor() ([]byte, []int) {
+	return file_spindle_mill_v1_mill_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *DebugKeyRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *DebugKeyRequest) GetLeaseId() string {
+	if x != nil {
+		return x.LeaseId
+	}
+	return ""
+}
+
+func (x *DebugKeyRequest) GetPublicKey() []byte {
+	if x != nil {
+		return x.PublicKey
+	}
+	return nil
+}
+
+type DebugKeyResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Allowed       bool                   `protobuf:"varint,2,opt,name=allowed,proto3" json:"allowed,omitempty"`
+	Error         string                 `protobuf:"bytes,3,opt,name=error,proto3" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DebugKeyResponse) Reset() {
+	*x = DebugKeyResponse{}
+	mi := &file_spindle_mill_v1_mill_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DebugKeyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DebugKeyResponse) ProtoMessage() {}
+
+func (x *DebugKeyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_spindle_mill_v1_mill_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DebugKeyResponse.ProtoReflect.Descriptor instead.
+func (*DebugKeyResponse) Descriptor() ([]byte, []int) {
+	return file_spindle_mill_v1_mill_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *DebugKeyResponse) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *DebugKeyResponse) GetAllowed() bool {
+	if x != nil {
+		return x.Allowed
+	}
+	return false
+}
+
+func (x *DebugKeyResponse) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
 var File_spindle_mill_v1_mill_proto protoreflect.FileDescriptor
 
 const file_spindle_mill_v1_mill_proto_rawDesc = "" +
@@ -2302,7 +2441,7 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"\x06events\x18\x02 \x03(\v2\x16.spindle.mill.v1.EventB\b\xbaH\x05\x92\x01\x02\b\x01R\x06events\"D\n" +
 	"\x03Ack\x12\x1d\n" +
 	"\x05epoch\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x05epoch\x12\x1e\n" +
-	"\vup_to_seqno\x18\x02 \x01(\x04R\tupToSeqno\"\xd0\b\n" +
+	"\vup_to_seqno\x18\x02 \x01(\x04R\tupToSeqno\"\xfe\t\n" +
 	"\aMessage\x12,\n" +
 	"\x05hello\x18\x01 \x01(\v2\x16.spindle.mill.v1.HelloR\x05hello\x12/\n" +
 	"\x06resume\x18\x02 \x01(\v2\x17.spindle.mill.v1.ResumeR\x06resume\x12B\n" +
@@ -2322,7 +2461,9 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"\blive_log\x18\r \x01(\v2\x18.spindle.mill.v1.LiveLogR\aliveLog\x12:\n" +
 	"\tquota_req\x18\x0e \x01(\v2\x1d.spindle.mill.v1.QuotaRequestR\bquotaReq\x12=\n" +
 	"\n" +
-	"quota_resp\x18\x0f \x01(\v2\x1e.spindle.mill.v1.QuotaResponseR\tquotaResp:\xbc\x01\xbaH\xb8\x01\"\xb5\x01\n" +
+	"quota_resp\x18\x0f \x01(\v2\x1e.spindle.mill.v1.QuotaResponseR\tquotaResp\x12D\n" +
+	"\rdebug_key_req\x18\x10 \x01(\v2 .spindle.mill.v1.DebugKeyRequestR\vdebugKeyReq\x12G\n" +
+	"\x0edebug_key_resp\x18\x11 \x01(\v2!.spindle.mill.v1.DebugKeyResponseR\fdebugKeyResp:\xdb\x01\xbaH\xd7\x01\"\xd4\x01\n" +
 	"\x05hello\n" +
 	"\x06resume\n" +
 	"\rnode_snapshot\n" +
@@ -2339,7 +2480,9 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"\blive_log\n" +
 	"\tquota_req\n" +
 	"\n" +
-	"quota_resp\x10\x01J\x04\b\x10\x10\x16\"\xc2\x03\n" +
+	"quota_resp\n" +
+	"\rdebug_key_req\n" +
+	"\x0edebug_key_resp\x10\x01J\x04\b\x12\x10\x16\"\xc2\x03\n" +
 	"\fQuotaRequest\x12)\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tB\n" +
@@ -2364,7 +2507,21 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"\x06reason\x18\x04 \x01(\tB\a\xbaH\x04r\x02\x18@R\x06reason\x12\x1f\n" +
 	"\x05error\x18\x05 \x01(\tB\t\xbaH\x06r\x04(\x80\x80\x04R\x05error\x12\x1c\n" +
 	"\ttemporary\x18\x06 \x01(\bR\ttemporary\x12#\n" +
-	"\bresource\x18\a \x01(\tB\a\xbaH\x04r\x02(@R\bresource*f\n" +
+	"\bresource\x18\a \x01(\tB\a\xbaH\x04r\x02(@R\bresource\"\x8f\x01\n" +
+	"\x0fDebugKeyRequest\x12)\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\trequestId\x12%\n" +
+	"\blease_id\x18\x02 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\aleaseId\x12*\n" +
+	"\n" +
+	"public_key\x18\x03 \x01(\fB\v\xbaH\bz\x06\x10\x01\x18\x80\x80\x01R\tpublicKey\"x\n" +
+	"\x10DebugKeyResponse\x12)\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\trequestId\x12\x18\n" +
+	"\aallowed\x18\x02 \x01(\bR\aallowed\x12\x1f\n" +
+	"\x05error\x18\x03 \x01(\tB\t\xbaH\x06r\x04(\x80\x80\x04R\x05error*f\n" +
 	"\vRejectClass\x12\x1c\n" +
 	"\x18REJECT_CLASS_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16REJECT_CLASS_TRANSIENT\x10\x01\x12\x1d\n" +
@@ -2404,7 +2561,7 @@ func file_spindle_mill_v1_mill_proto_rawDescGZIP() []byte {
 }
 
 var file_spindle_mill_v1_mill_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_spindle_mill_v1_mill_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
+var file_spindle_mill_v1_mill_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
 var file_spindle_mill_v1_mill_proto_goTypes = []any{
 	(RejectClass)(0),           // 0: spindle.mill.v1.RejectClass
 	(NonterminalStatus)(0),     // 1: spindle.mill.v1.NonterminalStatus
@@ -2436,16 +2593,18 @@ var file_spindle_mill_v1_mill_proto_goTypes = []any{
 	(*Message)(nil),            // 27: spindle.mill.v1.Message
 	(*QuotaRequest)(nil),       // 28: spindle.mill.v1.QuotaRequest
 	(*QuotaResponse)(nil),      // 29: spindle.mill.v1.QuotaResponse
-	nil,                        // 30: spindle.mill.v1.EngineAvailability.LoadEntry
-	nil,                        // 31: spindle.mill.v1.NodeSnapshot.EnginesEntry
-	nil,                        // 32: spindle.mill.v1.ReserveResult.QuotaResourcesEntry
-	nil,                        // 33: spindle.mill.v1.QuotaRequest.ResourcesEntry
+	(*DebugKeyRequest)(nil),    // 30: spindle.mill.v1.DebugKeyRequest
+	(*DebugKeyResponse)(nil),   // 31: spindle.mill.v1.DebugKeyResponse
+	nil,                        // 32: spindle.mill.v1.EngineAvailability.LoadEntry
+	nil,                        // 33: spindle.mill.v1.NodeSnapshot.EnginesEntry
+	nil,                        // 34: spindle.mill.v1.ReserveResult.QuotaResourcesEntry
+	nil,                        // 35: spindle.mill.v1.QuotaRequest.ResourcesEntry
 }
 var file_spindle_mill_v1_mill_proto_depIdxs = []int32{
-	30, // 0: spindle.mill.v1.EngineAvailability.load:type_name -> spindle.mill.v1.EngineAvailability.LoadEntry
-	31, // 1: spindle.mill.v1.NodeSnapshot.engines:type_name -> spindle.mill.v1.NodeSnapshot.EnginesEntry
+	32, // 0: spindle.mill.v1.EngineAvailability.load:type_name -> spindle.mill.v1.EngineAvailability.LoadEntry
+	33, // 1: spindle.mill.v1.NodeSnapshot.engines:type_name -> spindle.mill.v1.NodeSnapshot.EnginesEntry
 	0,  // 2: spindle.mill.v1.ReserveResult.reject_class:type_name -> spindle.mill.v1.RejectClass
-	32, // 3: spindle.mill.v1.ReserveResult.quota_resources:type_name -> spindle.mill.v1.ReserveResult.QuotaResourcesEntry
+	34, // 3: spindle.mill.v1.ReserveResult.quota_resources:type_name -> spindle.mill.v1.ReserveResult.QuotaResourcesEntry
 	11, // 4: spindle.mill.v1.CommitLease.secrets:type_name -> spindle.mill.v1.Secret
 	12, // 5: spindle.mill.v1.CommitLease.cache_bindings:type_name -> spindle.mill.v1.CacheBinding
 	1,  // 6: spindle.mill.v1.StatusEvent.status:type_name -> spindle.mill.v1.NonterminalStatus
@@ -2473,14 +2632,16 @@ var file_spindle_mill_v1_mill_proto_depIdxs = []int32{
 	23, // 28: spindle.mill.v1.Message.live_log:type_name -> spindle.mill.v1.LiveLog
 	28, // 29: spindle.mill.v1.Message.quota_req:type_name -> spindle.mill.v1.QuotaRequest
 	29, // 30: spindle.mill.v1.Message.quota_resp:type_name -> spindle.mill.v1.QuotaResponse
-	4,  // 31: spindle.mill.v1.QuotaRequest.operation:type_name -> spindle.mill.v1.QuotaOperation
-	33, // 32: spindle.mill.v1.QuotaRequest.resources:type_name -> spindle.mill.v1.QuotaRequest.ResourcesEntry
-	7,  // 33: spindle.mill.v1.NodeSnapshot.EnginesEntry.value:type_name -> spindle.mill.v1.EngineAvailability
-	34, // [34:34] is the sub-list for method output_type
-	34, // [34:34] is the sub-list for method input_type
-	34, // [34:34] is the sub-list for extension type_name
-	34, // [34:34] is the sub-list for extension extendee
-	0,  // [0:34] is the sub-list for field type_name
+	30, // 31: spindle.mill.v1.Message.debug_key_req:type_name -> spindle.mill.v1.DebugKeyRequest
+	31, // 32: spindle.mill.v1.Message.debug_key_resp:type_name -> spindle.mill.v1.DebugKeyResponse
+	4,  // 33: spindle.mill.v1.QuotaRequest.operation:type_name -> spindle.mill.v1.QuotaOperation
+	35, // 34: spindle.mill.v1.QuotaRequest.resources:type_name -> spindle.mill.v1.QuotaRequest.ResourcesEntry
+	7,  // 35: spindle.mill.v1.NodeSnapshot.EnginesEntry.value:type_name -> spindle.mill.v1.EngineAvailability
+	36, // [36:36] is the sub-list for method output_type
+	36, // [36:36] is the sub-list for method input_type
+	36, // [36:36] is the sub-list for extension type_name
+	36, // [36:36] is the sub-list for extension extendee
+	0,  // [0:36] is the sub-list for field type_name
 }
 
 func init() { file_spindle_mill_v1_mill_proto_init() }
@@ -2500,7 +2661,7 @@ func file_spindle_mill_v1_mill_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_spindle_mill_v1_mill_proto_rawDesc), len(file_spindle_mill_v1_mill_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   29,
+			NumMessages:   31,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

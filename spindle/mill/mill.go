@@ -81,6 +81,7 @@ type Mill struct {
 	n                *notifier.Notifier
 	metrics          *observability.Metrics
 	qm               *quota.Manager
+	debugKeys        DebugKeyChecker
 	cache            storage.Storage
 	mu               sync.Mutex
 	quotaLifecycleMu sync.Mutex

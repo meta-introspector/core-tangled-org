@@ -167,6 +167,12 @@ type WorkflowQuotaReporter interface {
 type WorkflowQuotaStoreBinder interface {
 	BindWorkflowQuotaStore(wf *models.Workflow, store quota.ReservationStore) error
 }
+
+// the executor has no repo rows to judge a debug key by, so it hands the engine a check that asks the mill
+type WorkflowDebugKeyBinder interface {
+	BindWorkflowDebugKeys(wf *models.Workflow, check func(ctx context.Context, key []byte) bool) error
+}
+
 type metricEngineNamer interface {
 	MetricEngineName() string
 }
