@@ -6,20 +6,8 @@
 	} from "#lib/components/repo/languageColors.ts";
 	import ColorBall from "#lib/components/ui/ColorBall.svelte";
 	import SearchTabs from "#lib/components/search/SearchTabs.svelte";
-
-	const LANGUAGES = [
-		"Go",
-		"JavaScript",
-		"TypeScript",
-		"Python",
-		"Rust",
-		"OCaml",
-		"Haskell",
-		"C",
-		"C++",
-		"Ruby",
-		"Swift"
-	];
+	import { POPULAR_LANGUAGES } from "#lib/repoQuery.ts";
+	import { quoteValue } from "#lib/ticketQuery.ts";
 
 	interface Props {
 		query: string;
@@ -30,8 +18,10 @@
 
 	let { query = $bindable(), active, children }: Props = $props();
 
+	const languageKey = $derived(active === "code" ? "lang" : "language");
+
 	const addLang = (lang: string) => {
-		const token = `lang:${lang}`;
+		const token = `${languageKey}:${quoteValue(lang)}`;
 		if (!query.split(/\s+/).includes(token)) query = `${token} ${query}`.trim();
 	};
 	const langColor = (lang: string) => LANGUAGE_COLORS[lang] ?? LANGUAGE_COLOR_FALLBACK;
@@ -51,7 +41,7 @@
 				Languages
 			</h3>
 			<div class="flex flex-wrap gap-xs">
-				{#each LANGUAGES as lang (lang)}
+				{#each POPULAR_LANGUAGES as lang (lang)}
 					<button
 						type="button"
 						onclick={() => addLang(lang)}
@@ -66,7 +56,7 @@
 				Click a language to add it to your query, then search. You can also type
 				<code
 					class="rounded-md bg-background-inset px-2xs py-3xs typography-monospace-small"
-					>lang:name</code
+					>{languageKey}:name</code
 				>
 				into the search bar yourself.
 			</p>

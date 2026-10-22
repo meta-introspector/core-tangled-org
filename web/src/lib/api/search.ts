@@ -16,6 +16,7 @@ export interface SearchHit {
 export interface SearchPage {
 	hits: SearchHit[];
 	cursor: string | null;
+	total?: number;
 }
 
 export interface SearchParams {

@@ -9,5 +9,5 @@
 {#if data.type === "code"}
 	<CodeSearchTab query={data.query} />
 {:else}
-	<RepoSearchTab query={data.query} />
+	<RepoSearchTab query={data.query} results={data.repos} />
 {/if}
