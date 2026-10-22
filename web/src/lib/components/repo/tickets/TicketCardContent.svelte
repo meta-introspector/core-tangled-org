@@ -22,7 +22,11 @@
 
 <div class="pb-xs">
 	<a {href} class="text-foreground-default hover:underline">
-		<span>{ticket.title}</span>
+		{#if ticket.title.trim()}
+			<span>{ticket.title}</span>
+		{:else}
+			<span class="text-foreground-subtle italic">No title supplied</span>
+		{/if}
 		<span class="text-foreground-muted">#{ticket.rkey}</span>
 	</a>
 </div>

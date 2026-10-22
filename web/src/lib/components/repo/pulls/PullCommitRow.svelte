@@ -116,7 +116,11 @@
 				<Avatar handle={commit.authorName} size="large" />
 			{/if}
 		{/if}
-		<span class="min-w-0 truncate">{commit.subject}</span>
+		{#if commit.subject.trim()}
+			<span class="min-w-0 truncate">{commit.subject}</span>
+		{:else}
+			<span class="min-w-0 truncate text-foreground-subtle italic">Empty commit message</span>
+		{/if}
 		{#if signOffs.length > 0}
 			<CommitSignOff {signOffs} class="pointer-events-auto" />
 		{/if}

@@ -107,9 +107,15 @@
 <div class="flex flex-col">
 	<header class="flex flex-wrap items-center gap-xs">
 		<h1 class="flex-1 typography-paragraph-large wrap-anywhere">
-			<span data-testid="ticketTitle" class="font-medium"
-				>{editing ? "Editing" : ticket.title}</span
-			>
+			{#if editing || ticket.title.trim()}
+				<span data-testid="ticketTitle" class="font-medium"
+					>{editing ? "Editing" : ticket.title}</span
+				>
+			{:else}
+				<span data-testid="ticketTitle" class="text-foreground-subtle italic"
+					>No title supplied</span
+				>
+			{/if}
 			<span class="typography-monospace-large text-foreground-muted">#{ticket.rkey}</span>
 		</h1>
 		<div class="ml-auto flex items-center gap-2xs self-start">
