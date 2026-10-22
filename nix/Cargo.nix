@@ -93,6 +93,16 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
+    "bobbin-query" = rec {
+      packageId = "bobbin-query";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "bobbin-query";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
     "bobbin-record-lru" = rec {
       packageId = "bobbin-record-lru";
       build = internal.buildRustCrateWithFeatures {
@@ -264,9 +274,9 @@ rec {
       debug = internal.debugCrate { inherit packageId; };
     };
     "gix-chunk" = rec {
-      packageId = "gix-chunk 0.7.2";
+      packageId = "gix-chunk";
       build = internal.buildRustCrateWithFeatures {
-        packageId = "gix-chunk 0.7.2";
+        packageId = "gix-chunk";
       };
 
       # Debug support which might change between releases.
@@ -3425,6 +3435,10 @@ rec {
             packageId = "bobbin-edge-index";
           }
           {
+            name = "bobbin-knot-proxy";
+            packageId = "bobbin-knot-proxy";
+          }
+          {
             name = "bobbin-record-lru";
             packageId = "bobbin-record-lru";
           }
@@ -3608,6 +3622,16 @@ rec {
             packageId = "scc";
           }
           {
+            name = "serde";
+            packageId = "serde";
+            features = [ "derive" ];
+          }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+            features = [ "raw_value" ];
+          }
+          {
             name = "thiserror";
             packageId = "thiserror 2.0.18";
           }
@@ -3615,6 +3639,10 @@ rec {
             name = "tokio";
             packageId = "tokio";
             features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "net" ];
+          }
+          {
+            name = "tracing";
+            packageId = "tracing";
           }
           {
             name = "url";
@@ -3631,6 +3659,25 @@ rec {
           {
             name = "wiremock";
             packageId = "wiremock";
+          }
+        ];
+
+      };
+      "bobbin-query" = rec {
+        crateName = "bobbin-query";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../bobbin/crates/query; };
+        libName = "bobbin_query";
+        license = "MIT";
+        dependencies = [
+          {
+            name = "nom";
+            packageId = "nom";
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror 2.0.18";
           }
         ];
 
@@ -3853,6 +3900,10 @@ rec {
           {
             name = "base32";
             packageId = "base32";
+          }
+          {
+            name = "bobbin-query";
+            packageId = "bobbin-query";
           }
           {
             name = "bobbin-runtime";
@@ -4162,6 +4213,10 @@ rec {
           {
             name = "bobbin-knot-proxy";
             packageId = "bobbin-knot-proxy";
+          }
+          {
+            name = "bobbin-query";
+            packageId = "bobbin-query";
           }
           {
             name = "bobbin-record-lru";
@@ -11673,29 +11728,11 @@ rec {
           "sha256" = [ "gix-hash/sha256" ];
         };
       };
-      "gix-chunk 0.7.2" = rec {
-        crateName = "gix-chunk";
-        version = "0.7.2";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../crates/gix-chunk; };
-        libName = "gix_chunk";
-        license = "MIT OR Apache-2.0";
-        authors = [
-          "Sebastian Thiel <sebastian.thiel@icloud.com>"
-        ];
-        dependencies = [
-          {
-            name = "gix-error";
-            packageId = "gix-error";
-          }
-        ];
-
-      };
-      "gix-chunk 0.7.3" = rec {
+      "gix-chunk" = rec {
         crateName = "gix-chunk";
         version = "0.7.3";
         edition = "2024";
-        sha256 = "1k61b7a4qd6f113pzd2fq2rzzvyy0lslf52philaaaxirbjp3a5j";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../crates/gix-chunk; };
         libName = "gix_chunk";
         license = "MIT OR Apache-2.0";
         authors = [
@@ -11770,7 +11807,7 @@ rec {
           }
           {
             name = "gix-chunk";
-            packageId = "gix-chunk 0.7.3";
+            packageId = "gix-chunk";
           }
           {
             name = "gix-error";
@@ -13142,7 +13179,7 @@ rec {
           }
           {
             name = "gix-chunk";
-            packageId = "gix-chunk 0.7.3";
+            packageId = "gix-chunk";
           }
           {
             name = "gix-diff";
@@ -13285,9 +13322,9 @@ rec {
       };
       "gix-path" = rec {
         crateName = "gix-path";
-        version = "0.12.6";
+        version = "0.12.1";
         edition = "2024";
-        sha256 = "0xfl0blfminbvagrvcrj546kcj2sq2cgscxxphyfhzd6kq16zz1q";
+        sha256 = "19lk1y6rqvzwkiz7b12vkz012rda1m3ffv299alrx4qlrlaar9mg";
         libName = "gix_path";
         license = "MIT OR Apache-2.0";
         authors = [
@@ -14149,9 +14186,9 @@ rec {
       };
       "gix-trace" = rec {
         crateName = "gix-trace";
-        version = "0.1.21";
+        version = "0.1.20";
         edition = "2024";
-        sha256 = "0508lrknnm0c2g27dlbjdbyyw7smkj1543g54dck6569klfvhgmy";
+        sha256 = "0y6n39aay8pd7ad9k9mn8m6wyk92dqp1a3ry2wafph45wzm4bp24";
         libName = "gix_trace";
         license = "MIT OR Apache-2.0";
         authors = [
@@ -14361,9 +14398,9 @@ rec {
       };
       "gix-utils" = rec {
         crateName = "gix-utils";
-        version = "0.3.6";
+        version = "0.3.3";
         edition = "2024";
-        sha256 = "15qa4ikwwly6m052wx4h4961dy30b04g0xnc8sj5i55lj5jc988d";
+        sha256 = "0wdpn67c6rlmw67ypz67y6bqb1qs0cl4x9pzh3swl8s131k0kib6";
         libName = "gix_utils";
         license = "MIT OR Apache-2.0";
         authors = [
@@ -14380,12 +14417,6 @@ rec {
           {
             name = "fastrand";
             packageId = "fastrand";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "getrandom";
-            packageId = "getrandom 0.4.3";
-            target = { target, features }: (!(("wasm32" == target."arch" or null) && ("unknown" == target."os" or null)));
           }
           {
             name = "unicode-normalization";
@@ -14400,9 +14431,9 @@ rec {
       };
       "gix-validate" = rec {
         crateName = "gix-validate";
-        version = "0.11.4";
+        version = "0.11.2";
         edition = "2024";
-        sha256 = "0sjsakvb86swhznhxdf8j92xgigmlmxbvaxxp01sin1yys08gbjd";
+        sha256 = "1qzs9bzb0x48ggzbfr1vh9m1q9bnc3xr2yzls9yblqs03ivzrikv";
         libName = "gix_validate";
         license = "MIT OR Apache-2.0";
         authors = [
