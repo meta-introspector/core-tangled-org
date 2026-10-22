@@ -550,6 +550,20 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					slotAcquired = true
 					remoteExecutionStarted = true
 				}
+
+				// after the slot, or every queued run could pass this before any of them bills
+				minutesIdentity := quota.Identity{OwnerDID: w.OwnerDID, RepoDID: repoDID}
+				minutesBilled := qm != nil && minutesIdentity.Valid()
+				if minutesBilled {
+					if err = qm.CheckMinutes(wfCtx, minutesIdentity); err != nil {
+						if errors.Is(err, quota.ErrDenied) {
+							err = ClassifiedFailure(FailureClassPolicy, FailureReasonQuotaDenied, err)
+						}
+						setTerminalError("checking ci minutes", err)
+						return
+					}
+				}
+
 				if p, ok := eng.(workflowLoggerProvider); ok {
 					wfLogger = p.WorkflowLogger(wid)
 				} else if fileLogger, err := models.NewFileWorkflowLogger(cfg.Server.LogDir, wid, secretValues, models.WithMaxLogBytes(cfg.Server.LogMaxBytes)); err != nil {
@@ -602,6 +616,17 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					} else if ok {
 						metrics.RecordWorkflowStartupDelay(wfCtx, engName, "local", delay)
 					}
+				}
+
+				// a spindle crash bills nothing, the defer never runs
+				if minutesBilled {
+					usageID := quota.WorkflowReservationID(w.RunID, w.OwnerDID, w.RepoDID, string(wid.PipelineId), wid.Name)
+					defer func() {
+						minutes := quota.BillableMinutes(runStart, time.Now())
+						if err := qm.RecordMinutes(context.WithoutCancel(wfCtx), usageID, minutesIdentity, minutes); err != nil {
+							wl.ErrorContext(wfCtx, "failed to record ci minutes", "wid", wid, "minutes", minutes, "err", err)
+						}
+					}()
 				}
 
 				wl.InfoContext(wfCtx, "workflow started",
