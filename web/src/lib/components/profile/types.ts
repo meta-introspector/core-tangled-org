@@ -102,7 +102,7 @@ export interface ProfileCardData {
 
 export type StarData =
 	| { kind: "repo"; uri: string; createdAt: string; repo: RepoCardData }
-	| { kind: "string"; uri: string; createdAt: string; ownerHandle: string; rkey: string };
+	| { kind: "string"; uri: string; createdAt: string; string: StringCardData };
 
 export interface ActivityRepoRef {
 	repoDid: string;

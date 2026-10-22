@@ -34,6 +34,108 @@ describe("fetchStarredPage", () => {
 		expect(body.enrich[0].targets).toEqual(["items[].value.subject.record.uri"]);
 	});
 
+	it("hydrates starred strings into string cards", async () => {
+		const subject = "at://did:plc:bob/org.tangled.snippet.string/3kstr";
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
+			const request = input instanceof Request ? input : new Request(input);
+			if (new URL(request.url).pathname === "/xrpc/org.tangled.string.getString") {
+				return Response.json({
+					uri: subject,
+					value: {
+						snippet: {
+							name: "hello.rs",
+							content: {
+								$type: "blob",
+								ref: {
+									$link: "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku"
+								},
+								size: 2048,
+								mimeType: "text/plain"
+							}
+						},
+						description: "says hi",
+						createdAt: "2026-08-02T00:00:00Z"
+					}
+				});
+			}
+			return Response.json({
+				output: {
+					items: [
+						{
+							uri: "at://did:plc:alice/org.tangled.feed.star/one",
+							value: {
+								subject: {
+									$type: "org.tangled.feed.star#record",
+									record: { uri: subject }
+								},
+								createdAt: "2026-08-03T00:00:00Z"
+							}
+						}
+					]
+				},
+				data: {
+					"did:plc:bob": {
+						"org.tangled.feed.star:subject": {
+							[TYPE_MINIDOC]: { did: "did:plc:bob", handle: "bob.test" }
+						}
+					}
+				}
+			});
+		});
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
+
+		const page = await fetchStarredPage(ctx, { did: "did:plc:alice" });
+
+		expect(page.items).toMatchObject([
+			{
+				kind: "string",
+				uri: "at://did:plc:alice/org.tangled.feed.star/one",
+				string: {
+					rkey: "3kstr",
+					ownerHandle: "bob.test",
+					filename: "hello.rs",
+					description: "says hi",
+					createdAt: "2026-08-02T00:00:00Z"
+				}
+			}
+		]);
+		expect(page.items[0]).toHaveProperty("string.sizeLabel", "2.0 kB");
+	});
+
+	it("keeps a starred string as a bare card when it can't be fetched", async () => {
+		const subject = "at://did:plc:bob/org.tangled.snippet.string/3kgone";
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
+			const request = input instanceof Request ? input : new Request(input);
+			if (new URL(request.url).pathname === "/xrpc/org.tangled.string.getString") {
+				return new Response("gone", { status: 404 });
+			}
+			return Response.json({
+				output: {
+					items: [
+						{
+							uri: "at://did:plc:alice/org.tangled.feed.star/two",
+							value: {
+								subject: {
+									$type: "org.tangled.feed.star#record",
+									record: { uri: subject }
+								},
+								createdAt: "2026-08-03T00:00:00Z"
+							}
+						}
+					]
+				},
+				data: {}
+			});
+		});
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
+
+		const page = await fetchStarredPage(ctx, { did: "did:plc:alice" });
+
+		expect(page.items).toMatchObject([
+			{ kind: "string", string: { rkey: "3kgone", filename: "3kgone", sizeLabel: null } }
+		]);
+	});
+
 	it("targets repo views and owner minidocs independently", async () => {
 		const fetchMock = vi
 			.fn<typeof globalThis.fetch>()

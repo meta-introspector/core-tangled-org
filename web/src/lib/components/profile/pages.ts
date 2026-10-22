@@ -34,6 +34,7 @@ import { IdentityCache, INVALID_HANDLE, type MiniDoc } from "#lib/api/identity.t
 import {
 	getProfileActivity,
 	getProfiles,
+	getString,
 	type ProfileActivityRepoRef,
 	type RecordView,
 	type RepoRecord,
@@ -172,6 +173,27 @@ export const resolveVouches = async (
 	);
 };
 
+// bobbin has no batch string getter, so every starred string is its own request
+const resolveStarredString = async (
+	ctx: BobbinContext,
+	uri: string,
+	ownerHandle: string
+): Promise<StringCardData> => {
+	const record = await getString(ctx, uri).catch(() => null);
+	if (!record) {
+		const rkey = rkeyFromUri(uri);
+		return {
+			rkey,
+			ownerHandle,
+			filename: rkey,
+			description: "",
+			createdAt: "",
+			sizeLabel: null
+		};
+	}
+	return { ...toStringCard(record, ownerHandle), rkey: rkeyFromUri(uri) };
+};
+
 const resolveStars = async (
 	ctx: BobbinContext,
 	starData: Sidecar,
@@ -198,6 +220,18 @@ const resolveStars = async (
 				})
 			: emptyItems<ListItem>();
 	const reposByDid = new Map(enriched.output.items.map((item) => [didFromUri(item.uri), item]));
+	const stringUris = items.flatMap((item) => {
+		const subject = (item.value as OrgTangledFeedStar.Main).subject;
+		return subject?.$type === "org.tangled.feed.star#record" ? [subject.record.uri] : [];
+	});
+	const strings = new Map(
+		await Promise.all(
+			stringUris.map(async (uri) => {
+				const owner = authorOf(starData, { uri }, STAR_SUBJECT_DOCS);
+				return [uri, await resolveStarredString(ctx, uri, owner.handle)] as const;
+			})
+		)
+	);
 	const resolved = items.map((item): StarData | null => {
 		const value = item.value as OrgTangledFeedStar.Main;
 		const subject = value.subject;
@@ -213,14 +247,9 @@ const resolveStars = async (
 			};
 		}
 		if (subject?.$type === "org.tangled.feed.star#record") {
-			const owner = authorOf(starData, { uri: subject.record.uri }, STAR_SUBJECT_DOCS);
-			return {
-				kind: "string",
-				uri: item.uri,
-				createdAt: value.createdAt,
-				ownerHandle: owner.handle,
-				rkey: rkeyFromUri(subject.record.uri)
-			};
+			const string = strings.get(subject.record.uri);
+			if (!string) return null;
+			return { kind: "string", uri: item.uri, createdAt: value.createdAt, string };
 		}
 		return null;
 	});

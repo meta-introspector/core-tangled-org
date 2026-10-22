@@ -1,10 +1,9 @@
 <script lang="ts">
 	import { untrack } from "svelte";
-	import { stringHref } from "#lib/components/strings/urls.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import RepoCard from "#lib/components/repo/RepoCard.svelte";
-	import Card from "#lib/components/ui/Card.svelte";
+	import StringCard from "#lib/components/profile/StringCard.svelte";
 	import PagedList from "#lib/components/profile/PagedList.svelte";
 	import { listView } from "#lib/components/profile/listView.svelte.ts";
 	import { createOffsetPager, pageCount } from "#lib/components/profile/pagination.svelte.ts";
@@ -55,15 +54,10 @@
 				layout={listView.current === "cards" ? "card" : "row"}
 			/>
 		{:else}
-			<Card class="flex items-center gap-xs">
-				<a
-					href={stringHref(star.ownerHandle, star.rkey)}
-					data-vt="move"
-					class="truncate font-bold text-foreground-default no-underline hover:underline"
-				>
-					{star.ownerHandle}/{star.rkey}
-				</a>
-			</Card>
+			<StringCard
+				entry={star.string}
+				layout={listView.current === "cards" ? "card" : "row"}
+			/>
 		{/if}
 	{/snippet}
 </PagedList>
