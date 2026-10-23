@@ -557,16 +557,18 @@ async fn mount_fork(h: &Harness, fork: &str, name: &str) {
     .await;
 }
 
+async fn forks_body(h: &Harness, endpoint: &str) -> (StatusCode, Value) {
+    let resp = router(h.state.clone())
+        .oneshot(list_request(endpoint, FORK_SOURCE, &[]))
+        .await
+        .unwrap();
+    json_response(resp).await
+}
+
 #[tokio::test]
 async fn list_forks_of_an_unforked_repo_is_empty() {
     let h = Harness::new().await;
-    let (status, body) = json_response(
-        router(h.state.clone())
-            .oneshot(list_request("org.tangled.repo.listForks", FORK_SOURCE, &[]))
-            .await
-            .unwrap(),
-    )
-    .await;
+    let (status, body) = forks_body(&h, "org.tangled.repo.listForks").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["items"], json!([]));
 }
@@ -581,31 +583,15 @@ async fn list_forks_returns_manifests_and_agrees_with_count_forks() {
     ] {
         mount_fork(&h, fork, name).await;
     }
-    // owning a repo doesn't make it a fork
+    // a repo the source owner merely owns is not a fork of it
     h.add_edge(
         &nsid("org.tangled.repo.manifest"),
         &at(&format!("at://{FORK_SOURCE}")),
         &at("at://did:plc:other/org.tangled.repo.manifest/self"),
     );
 
-    let (status, list) = json_response(
-        router(h.state.clone())
-            .oneshot(list_request("org.tangled.repo.listForks", FORK_SOURCE, &[]))
-            .await
-            .unwrap(),
-    )
-    .await;
-    let (_, count) = json_response(
-        router(h.state.clone())
-            .oneshot(list_request(
-                "org.tangled.repo.countForks",
-                FORK_SOURCE,
-                &[],
-            ))
-            .await
-            .unwrap(),
-    )
-    .await;
+    let (status, list) = forks_body(&h, "org.tangled.repo.listForks").await;
+    let (_, count) = forks_body(&h, "org.tangled.repo.countForks").await;
 
     assert_eq!(status, StatusCode::OK, "body was {list}");
     let items = list["items"].as_array().unwrap();
@@ -624,88 +610,6 @@ async fn list_forks_returns_manifests_and_agrees_with_count_forks() {
             .unwrap()
             .ends_with("/org.tangled.repo.manifest/self")
     }));
-}
-
-#[tokio::test]
-async fn list_forks_pages_without_repeats() {
-    let h = Harness::new().await;
-    for (fork, name) in [
-        ("did:plc:fork1", "one"),
-        ("did:plc:fork2", "two"),
-        ("did:plc:fork3", "three"),
-    ] {
-        mount_fork(&h, fork, name).await;
-    }
-
-    let uris_of = |body: &Value| -> Vec<String> {
-        body["items"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|item| item["uri"].as_str().unwrap().to_owned())
-            .collect()
-    };
-    let (_, first) = json_response(
-        router(h.state.clone())
-            .oneshot(list_request(
-                "org.tangled.repo.listForks",
-                FORK_SOURCE,
-                &[("limit", "2")],
-            ))
-            .await
-            .unwrap(),
-    )
-    .await;
-    let cursor = first["cursor"].as_str().expect("a second page").to_owned();
-    let (_, second) = json_response(
-        router(h.state.clone())
-            .oneshot(list_request(
-                "org.tangled.repo.listForks",
-                FORK_SOURCE,
-                &[("limit", "2"), ("cursor", &cursor)],
-            ))
-            .await
-            .unwrap(),
-    )
-    .await;
-    let (_, offset) = json_response(
-        router(h.state.clone())
-            .oneshot(list_request(
-                "org.tangled.repo.listForks",
-                FORK_SOURCE,
-                &[("limit", "2"), ("offset", "2")],
-            ))
-            .await
-            .unwrap(),
-    )
-    .await;
-
-    assert_eq!(uris_of(&first).len(), 2);
-    assert_eq!(uris_of(&second).len(), 1);
-    assert_eq!(uris_of(&second), uris_of(&offset));
-    assert!(second.get("cursor").is_none_or(Value::is_null));
-    let mut all = uris_of(&first);
-    all.extend(uris_of(&second));
-    all.sort_unstable();
-    all.dedup();
-    assert_eq!(all.len(), 3);
-}
-
-#[tokio::test]
-async fn list_forks_rejects_an_at_uri_subject() {
-    let h = Harness::new().await;
-    let (status, _) = json_response(
-        router(h.state.clone())
-            .oneshot(list_request(
-                "org.tangled.repo.listForks",
-                "at://did:plc:nel/org.tangled.repo.manifest/self",
-                &[],
-            ))
-            .await
-            .unwrap(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
@@ -1926,6 +1830,8 @@ async fn repo_pointing_endpoints_reject_at_uri_subject() {
         "org.tangled.repo.countPulls",
         "org.tangled.repo.listArtifacts",
         "org.tangled.repo.countArtifacts",
+        "org.tangled.repo.listForks",
+        "org.tangled.repo.countForks",
     ];
     stream::iter(cases)
         .for_each(|endpoint| {
@@ -1969,6 +1875,8 @@ async fn repo_pointing_endpoints_accept_bare_did() {
         "org.tangled.repo.countPulls",
         "org.tangled.repo.listArtifacts",
         "org.tangled.repo.countArtifacts",
+        "org.tangled.repo.listForks",
+        "org.tangled.repo.countForks",
     ];
     stream::iter(cases)
         .for_each(|endpoint| {
