@@ -4,7 +4,7 @@ import { resolveMiniDoc } from "#lib/api/identity.ts";
 import { getReposByRepoDids, getTickets } from "#lib/api/records.ts";
 import { TICKET_COLLECTION } from "#lib/api/ticket.ts";
 import { nsidOf } from "#lib/api/syntax.ts";
-import { didFromUri, rkeyFromUri } from "#lib/api/uri.ts";
+import { collectionFromUri, didFromUri, rkeyFromUri } from "#lib/api/uri.ts";
 import type {
 	NotificationActor,
 	NotificationRepo,
@@ -108,7 +108,7 @@ const subjectFromUri = (
 	title
 });
 
-const isTicketUri = (uri: string) => uri.split("/")[3] === TICKET_COLLECTION;
+const isTicketUri = (uri: string) => collectionFromUri(uri) === TICKET_COLLECTION;
 
 /** resolve rows best-effort: missing actor, repo, or entity falls back to the raw value */
 export const hydrateNotifications = async (

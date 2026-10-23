@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { authorDidOf, rkeyFromUri } from "#lib/api/uri.ts";
+import { authorDidOf, collectionFromUri, rkeyFromUri } from "#lib/api/uri.ts";
 
 const repoDid = "did:plc:barnacle";
 
@@ -38,5 +38,21 @@ describe("rkeyFromUri", () => {
 		expect(() => rkeyFromUri("at://did:plc:limpet/sh.tangled.repo.issue/has space")).toThrow(
 			/is not a valid rkey/
 		);
+	});
+});
+
+describe("collectionFromUri", () => {
+	it("names the collection of a record uri", () => {
+		expect(collectionFromUri("at://did:plc:limpet/org.tangled.track.ticket/3lk2a")).toBe(
+			"org.tangled.track.ticket"
+		);
+		expect(collectionFromUri("at://did:plc:limpet/sh.tangled.repo.issue/3lk2a")).toBe(
+			"sh.tangled.repo.issue"
+		);
+	});
+
+	it("has none for a bare did or a string that isn't a uri", () => {
+		expect(collectionFromUri("at://did:plc:limpet")).toBeUndefined();
+		expect(collectionFromUri("not a uri")).toBeUndefined();
 	});
 });

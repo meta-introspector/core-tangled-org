@@ -17,6 +17,14 @@ export const didFromUri = (uri: string): string => {
 	}
 };
 
+export const collectionFromUri = (uri: string): string | undefined => {
+	try {
+		return parseResourceUri(uri).collection;
+	} catch {
+		return undefined;
+	}
+};
+
 // on a knot the uri names the repo, and x-tngl-editor is whoever wrote the latest version
 export const authorDidOf = (record: { uri: string; value?: unknown }): string => {
 	const editor = (record.value as Record<string, unknown> | undefined)?.["x-tngl-editor"];
