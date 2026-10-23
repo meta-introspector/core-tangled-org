@@ -47,6 +47,7 @@ func (x *Xrpc) Router() http.Handler {
 	}
 	r.Post("/"+tangled.TempAccountBeginSignupNSID, x.AccountBeginSignup)
 	r.Post("/"+tangled.TempAccountResendSignupNSID, x.AccountResendSignup)
+	r.Get("/"+tangled.TempAccountGetSignupNSID, x.AccountGetSignup)
 	r.Post("/"+tangled.TempAccountCompleteSignupNSID, x.AccountCompleteSignup)
 	r.Post("/"+tangled.TempAccountVerifyEmailNSID, x.AccountVerifyEmail)
 	r.Post("/"+tangled.TempNewsletterSignupNSID, x.NewsletterSignup)

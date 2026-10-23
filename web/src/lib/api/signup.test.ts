@@ -1,5 +1,11 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
-import { beginSignup, completeSignup, resendSignup, SignupError } from "#lib/api/signup.ts";
+import {
+	beginSignup,
+	completeSignup,
+	getSignup,
+	resendSignup,
+	SignupError
+} from "#lib/api/signup.ts";
 
 const calledInit = (mock: Mock<typeof globalThis.fetch>) => mock.mock.calls[0][1] as RequestInit;
 
@@ -84,6 +90,49 @@ describe("resendSignup", () => {
 		);
 		await expect(resendSignup("https://deliberi.test", "a@b.co", fetchMock)).rejects.toThrow(
 			"There is no pending signup for this email; start again from the signup page."
+		);
+	});
+});
+
+describe("getSignup", () => {
+	it("queries the token and returns the signup's email", async () => {
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+			new Response(JSON.stringify({ email: "alice@example.com" }), {
+				status: 200,
+				headers: { "content-type": "application/json" }
+			})
+		);
+		await expect(getSignup("https://deliberi.test", "tok-123", fetchMock)).resolves.toEqual({
+			email: "alice@example.com"
+		});
+		const url = new URL(String(fetchMock.mock.calls[0][0]));
+		expect(url.pathname).toBe("/xrpc/org.tangled.temp.account.getSignup");
+		expect(url.searchParams.get("token")).toBe("tok-123");
+	});
+
+	it("reports a dead link with its code", async () => {
+		const fetchMock = vi
+			.fn<typeof globalThis.fetch>()
+			.mockResolvedValue(
+				new Response(
+					JSON.stringify({
+						error: "InvalidCode",
+						message: "invalid or expired verification link"
+					}),
+					{ status: 400, headers: { "content-type": "application/json" } }
+				)
+			);
+		await expect(getSignup("https://deliberi.test", "bad", fetchMock)).rejects.toMatchObject({
+			code: "InvalidCode"
+		});
+	});
+
+	it("rejects a response without an email", async () => {
+		const fetchMock = vi
+			.fn<typeof globalThis.fetch>()
+			.mockResolvedValue(new Response("{}", { status: 200 }));
+		await expect(getSignup("https://deliberi.test", "tok", fetchMock)).rejects.toBeInstanceOf(
+			SignupError
 		);
 	});
 });

@@ -2,7 +2,7 @@
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
-	import { completeSignup, SignupError } from "#lib/api/signup.ts";
+	import { completeSignup, getSignup, SignupError } from "#lib/api/signup.ts";
 	import { createAction } from "#lib/action.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
@@ -82,6 +82,30 @@
 		seenToken = token;
 	});
 
+	let link = $state<{ token: string; email?: string; dead: boolean }>();
+	const linkEmail = $derived(link?.token === token ? link.email : undefined);
+	const linkDead = $derived(link?.token === token && link.dead);
+	const signupAgainHref = $derived(
+		appPath(linkEmail ? `/signup?email=${encodeURIComponent(linkEmail)}` : "/signup")
+	);
+
+	$effect(() => {
+		const url = deliberiUrl;
+		const checking = token;
+		if (!url || !checking) return;
+		getSignup(url, checking).then(
+			({ email }) => {
+				if (token === checking) link = { token: checking, email, dead: false };
+			},
+			(cause: unknown) => {
+				if (token !== checking) return;
+				if (cause instanceof SignupError && cause.code === "InvalidCode") {
+					link = { token: checking, dead: true };
+				}
+			}
+		);
+	});
+
 	const submit = createAction(async () => {
 		const url = deliberiUrl;
 		const submitted = page.url.searchParams.get("token") ?? "";
@@ -105,6 +129,10 @@
 			}
 		} catch (cause) {
 			if (!publishing()) return;
+			if (cause instanceof SignupError && cause.code === "InvalidCode") {
+				link = { token: submitted, dead: true };
+				return;
+			}
 			const rejection =
 				cause instanceof SignupError && cause.code
 					? FIELD_REJECTIONS[cause.code]
@@ -154,11 +182,15 @@
 				Sign in
 			</Button>
 		</div>
-	{:else if missingToken}
+	{:else if missingToken || linkDead}
 		<div class="mt-md flex flex-col gap-xs">
-			<h1 class="typography-heading-2 text-foreground-default">Invalid link</h1>
+			<h1 class="typography-heading-2 text-foreground-default">
+				{missingToken ? "Invalid link" : "Link expired"}
+			</h1>
 			<p class="typography-paragraph-regular text-foreground-muted">
-				This signup link is missing its verification token.
+				{missingToken
+					? "This signup link is missing its verification token."
+					: "This signup link has expired or was already used. Links work for 24 hours."}
 			</p>
 			<Button href={appPath("/signup")} class="my-xs mt-xl w-full typography-paragraph-large">
 				Get a new link
@@ -166,6 +198,12 @@
 		</div>
 	{:else}
 		<form class="mt-md" novalidate {onsubmit}>
+			{#if linkEmail}
+				<p class="mb-xs typography-paragraph-small text-foreground-subtle">
+					Creating an account for <span class="text-foreground-default">{linkEmail}</span
+					>.
+				</p>
+			{/if}
 			<div class="flex flex-col">
 				<label
 					for="signup-username"
@@ -242,10 +280,6 @@
 
 			{#if submit.error}
 				<ErrorAlert label={submit.error} class="mt-md" />
-				<a
-					href={appPath("/signup")}
-					class="mt-xs self-start text-foreground-default underline">Get a new link</a
-				>
 			{/if}
 
 			<Button
@@ -261,7 +295,7 @@
 
 		<p class="typography-paragraph-small text-foreground-subtle">
 			Changed your mind?
-			<a href={appPath("/signup")} class="text-foreground-default underline">Sign up again</a>
+			<a href={signupAgainHref} class="text-foreground-default underline">Sign up again</a>
 		</p>
 	{/if}
 </section>

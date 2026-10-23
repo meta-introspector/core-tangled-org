@@ -257,6 +257,34 @@ func (x *Xrpc) AccountResendSignup(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+func (x *Xrpc) AccountGetSignup(w http.ResponseWriter, r *http.Request) {
+	l := x.Logger.With("handler", "AccountGetSignup")
+
+	if !x.Config.SignupEnabled() {
+		writeError(w, xrpcErrorTag("SignupDisabled", "signup is not currently enabled"), http.StatusFailedDependency)
+		return
+	}
+
+	token := strings.TrimSpace(r.URL.Query().Get("token"))
+	if token == "" {
+		writeError(w, xrpcErrorTag("InvalidCode", "invalid or expired verification link"), http.StatusBadRequest)
+		return
+	}
+
+	inflight, err := db.GetInflightByToken(x.DB, token)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeError(w, xrpcErrorTag("InvalidCode", "invalid or expired verification link"), http.StatusBadRequest)
+			return
+		}
+		l.Error("failed to get inflight signup for token", "err", err)
+		writeError(w, errInternal, http.StatusInternalServerError)
+		return
+	}
+
+	x.writeJSON(w, &tangled.TempAccountGetSignup_Output{Email: inflight.Email})
+}
+
 func (x *Xrpc) signupLink(token string) string {
 	return strings.TrimSuffix(x.Config.BaseURL, "/") + "/signup/verify?token=" + token
 }

@@ -4,6 +4,7 @@ import { sentence } from "#lib/format.ts";
 
 const BEGIN_SIGNUP = nsidOf("org.tangled.temp.account.beginSignup");
 const RESEND_SIGNUP = nsidOf("org.tangled.temp.account.resendSignup");
+const GET_SIGNUP = nsidOf("org.tangled.temp.account.getSignup");
 const COMPLETE_SIGNUP = nsidOf("org.tangled.temp.account.completeSignup");
 
 const SERVER_FAILURE = "Unable to reach the signup service. Try again in a moment.";
@@ -56,6 +57,30 @@ export const resendSignup = async (
 	if (!response.ok) {
 		throw await signupError(response, `Could not resend the email (HTTP ${response.status}).`);
 	}
+};
+
+export const getSignup = async (
+	serviceUrl: string,
+	token: string,
+	fetchFn: typeof globalThis.fetch = fetch
+): Promise<{ email: string }> => {
+	const response = await fetchFn(buildUrl(serviceUrl, GET_SIGNUP, { token }), {
+		headers: { accept: "application/json" }
+	});
+	if (!response.ok) {
+		throw await signupError(
+			response,
+			`Could not check the signup link (HTTP ${response.status}).`
+		);
+	}
+	const body: unknown = await response.json().catch(() => null);
+	const email = (body as { email?: unknown } | null)?.email;
+	if (typeof email !== "string") {
+		throw new SignupError(
+			"Could not check the signup link: the service returned an invalid response."
+		);
+	}
+	return { email };
 };
 
 export const completeSignup = async (

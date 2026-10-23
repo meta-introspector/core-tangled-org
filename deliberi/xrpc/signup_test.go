@@ -703,3 +703,59 @@ type tangledTempAccountCompleteSignupOutput struct {
 	Did    string `json:"did"`
 	Handle string `json:"handle"`
 }
+
+func getSignup(t *testing.T, router http.Handler, token string) *httptest.ResponseRecorder {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/org.tangled.temp.account.getSignup?token="+token, nil))
+	return rec
+}
+
+func TestAccountGetSignupReturnsEmail(t *testing.T) {
+	router, d, kvRec, _ := newSignupXrpc(t)
+
+	token, _ := generateVerificationToken()
+	if err := db.AddInflightSignup(d, models.InflightSignup{Email: "fay@example.com", InviteCode: testInviteCode, VerificationToken: token}); err != nil {
+		t.Fatalf("seed inflight: %v", err)
+	}
+
+	rec := getSignup(t, router, token)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Email string `json:"email"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v; body=%s", err, rec.Body.String())
+	}
+	if out.Email != "fay@example.com" {
+		t.Fatalf("email = %q, want fay@example.com", out.Email)
+	}
+	if _, err := db.GetInflightByToken(d, token); err != nil {
+		t.Fatalf("lookup consumed the inflight row: %v", err)
+	}
+	kvRec.assertIdle(t)
+}
+
+func TestAccountGetSignupDeadLink(t *testing.T) {
+	router, d, _, _ := newSignupXrpc(t)
+
+	expired, _ := generateVerificationToken()
+	if err := db.AddInflightSignup(d, models.InflightSignup{Email: "gus@example.com", InviteCode: testInviteCode, VerificationToken: expired}); err != nil {
+		t.Fatalf("seed inflight: %v", err)
+	}
+	expireInflight(t, d, "gus@example.com")
+
+	for name, token := range map[string]string{"unknown": strings.Repeat("ab", 32), "expired": expired, "empty": ""} {
+		t.Run(name, func(t *testing.T) {
+			rec := getSignup(t, router, token)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
+			}
+			if !strings.Contains(rec.Body.String(), "InvalidCode") {
+				t.Fatalf("error body = %s, want InvalidCode", rec.Body.String())
+			}
+		})
+	}
+}

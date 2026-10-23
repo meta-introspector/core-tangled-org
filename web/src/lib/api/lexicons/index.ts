@@ -138,6 +138,7 @@ export * as OrgTangledTempAccountCompleteSignup from "./types/org/tangled/temp/a
 export * as OrgTangledTempAccountDeleteEmail from "./types/org/tangled/temp/account/deleteEmail.js";
 export * as OrgTangledTempAccountDismissNewsletter from "./types/org/tangled/temp/account/dismissNewsletter.js";
 export * as OrgTangledTempAccountGetNewsletterPreference from "./types/org/tangled/temp/account/getNewsletterPreference.js";
+export * as OrgTangledTempAccountGetSignup from "./types/org/tangled/temp/account/getSignup.js";
 export * as OrgTangledTempAccountListEmails from "./types/org/tangled/temp/account/listEmails.js";
 export * as OrgTangledTempAccountResendSignup from "./types/org/tangled/temp/account/resendSignup.js";
 export * as OrgTangledTempAccountSetPrimaryEmail from "./types/org/tangled/temp/account/setPrimaryEmail.js";
