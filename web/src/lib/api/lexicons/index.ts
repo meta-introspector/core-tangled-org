@@ -150,6 +150,7 @@ export * as OrgTangledTempFocusBeginSession from "./types/org/tangled/temp/focus
 export * as OrgTangledTempFocusEndSession from "./types/org/tangled/temp/focus/endSession.js";
 export * as OrgTangledTempFocusNextItem from "./types/org/tangled/temp/focus/nextItem.js";
 export * as OrgTangledTempGitDeleteBranch from "./types/org/tangled/temp/git/deleteBranch.js";
+export * as OrgTangledTempGitFormatPatch from "./types/org/tangled/temp/git/formatPatch.js";
 export * as OrgTangledTempGitGetArchive from "./types/org/tangled/temp/git/getArchive.js";
 export * as OrgTangledTempGitGetBlob from "./types/org/tangled/temp/git/getBlob.js";
 export * as OrgTangledTempGitGetBranch from "./types/org/tangled/temp/git/getBranch.js";
