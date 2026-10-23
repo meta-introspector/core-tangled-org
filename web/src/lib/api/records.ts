@@ -9,7 +9,6 @@ import type * as OrgTangledReviewPatch from "#lib/api/lexicons/types/org/tangled
 import type * as OrgTangledSnippetString from "#lib/api/lexicons/types/org/tangled/snippet/string.ts";
 import type * as OrgTangledTrackGetTicketView from "#lib/api/lexicons/types/org/tangled/track/getTicketView.ts";
 import type * as OrgTangledTrackTicket from "#lib/api/lexicons/types/org/tangled/track/ticket.ts";
-import type * as ShTangledRepo from "#lib/api/lexicons/types/sh/tangled/repo.ts";
 export interface RecordView<V> {
 	uri: string;
 	cid?: string;
@@ -21,7 +20,6 @@ export interface RecordList<V> {
 }
 
 export type RepoRecord = OrgTangledRepoManifest.Main;
-export type LegacyRepoRecord = ShTangledRepo.Main;
 export type ProfileRecord = OrgTangledActorProfile.Main;
 export type TicketRecord = OrgTangledTrackTicket.Main;
 export type TicketState = OrgTangledTrackTicket.Main["state"];
