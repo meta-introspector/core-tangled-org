@@ -681,6 +681,7 @@ const MIRROR_PROXIED_NSIDS: &[&str] = &[
     "sh.tangled.git.temp2.getDiff",
     "sh.tangled.git.temp2.getInterdiff",
     "sh.tangled.git.temp2.mergeCheck",
+    "org.tangled.temp.git.formatPatch",
     "org.tangled.temp.git.getArchive",
     "org.tangled.temp.git.getBlob",
     "org.tangled.temp.git.getBranch",
