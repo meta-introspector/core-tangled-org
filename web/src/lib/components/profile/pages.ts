@@ -30,7 +30,12 @@ import {
 	profileModeration
 } from "#lib/api/moderationLabels.ts";
 import { fetchPage } from "#lib/api/pagination.ts";
-import { IdentityCache, INVALID_HANDLE, type MiniDoc } from "#lib/api/identity.ts";
+import {
+	IdentityCache,
+	INVALID_HANDLE,
+	profileIdentifier,
+	type MiniDoc
+} from "#lib/api/identity.ts";
 import {
 	getProfileActivity,
 	getProfiles,
@@ -173,6 +178,11 @@ export const resolveVouches = async (
 	);
 };
 
+const bareStringCard = (uri: string, ownerHandle: string): StringCardData => {
+	const rkey = rkeyFromUri(uri);
+	return { rkey, ownerHandle, filename: rkey, description: "", createdAt: "", sizeLabel: null };
+};
+
 // bobbin has no batch string getter, so every starred string is its own request
 const resolveStarredString = async (
 	ctx: BobbinContext,
@@ -180,18 +190,7 @@ const resolveStarredString = async (
 	ownerHandle: string
 ): Promise<StringCardData> => {
 	const record = await getString(ctx, uri).catch(() => null);
-	if (!record) {
-		const rkey = rkeyFromUri(uri);
-		return {
-			rkey,
-			ownerHandle,
-			filename: rkey,
-			description: "",
-			createdAt: "",
-			sizeLabel: null
-		};
-	}
-	return { ...toStringCard(record, ownerHandle), rkey: rkeyFromUri(uri) };
+	return record ? toStringCard(record, ownerHandle) : bareStringCard(uri, ownerHandle);
 };
 
 const resolveStars = async (
@@ -228,7 +227,10 @@ const resolveStars = async (
 		await Promise.all(
 			stringUris.map(async (uri) => {
 				const owner = authorOf(starData, { uri }, STAR_SUBJECT_DOCS);
-				return [uri, await resolveStarredString(ctx, uri, owner.handle)] as const;
+				return [
+					uri,
+					await resolveStarredString(ctx, uri, profileIdentifier(owner.handle, owner.did))
+				] as const;
 			})
 		)
 	);
@@ -321,8 +323,7 @@ export const fetchForksPage = async (
 	return {
 		items: enriched.output.items.map((item) => {
 			const owner = repoOwnerOf(enriched.data, item);
-			const handle = owner.handle.endsWith(".invalid") ? owner.did : owner.handle;
-			return resolveRepoCard(item, handle, enriched.data);
+			return resolveRepoCard(item, profileIdentifier(owner.handle, owner.did), enriched.data);
 		}),
 		cursor: enriched.output.cursor,
 		total: enriched.output.total

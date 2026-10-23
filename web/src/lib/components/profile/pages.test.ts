@@ -11,6 +11,61 @@ import {
 } from "#lib/components/profile/pages.ts";
 const enriched = () => Response.json({ output: { items: [], hits: [] }, data: {} });
 
+const bobDoc = { did: "did:plc:bob", handle: "bob.test" };
+
+const star = (id: string, subject: unknown) => ({
+	uri: `at://did:plc:alice/org.tangled.feed.star/${id}`,
+	value: { subject, createdAt: "2026-08-03T00:00:00Z" }
+});
+
+const stringSubject = (uri: string) => ({
+	$type: "org.tangled.feed.star#record",
+	record: { uri }
+});
+
+const stringRecord = (name: string, description: string, size: number, delay = 0) => ({
+	delay,
+	value: {
+		snippet: {
+			name,
+			content: {
+				$type: "blob",
+				ref: { $link: "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku" },
+				size,
+				mimeType: "text/plain"
+			}
+		},
+		description,
+		createdAt: "2026-08-02T00:00:00Z"
+	}
+});
+
+interface StarredFixture {
+	stars: unknown[];
+	// a string uri without an entry answers 404
+	strings?: Record<string, ReturnType<typeof stringRecord>>;
+	repos?: unknown[];
+	data?: Record<string, unknown>;
+}
+
+const starredContext = ({ stars, strings = {}, repos = [], data = {} }: StarredFixture) => {
+	const fetchMock = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input, init) => {
+		const url = new URL(String(input instanceof Request ? input.url : input));
+		if (url.pathname === "/xrpc/org.tangled.string.getString") {
+			const uri = url.searchParams.get("uri") ?? "";
+			const found = strings[uri];
+			if (!found) return new Response("gone", { status: 404 });
+			await new Promise((resolve) => setTimeout(resolve, found.delay));
+			return Response.json({ uri, value: found.value });
+		}
+		const { xrpc } = JSON.parse(String(init?.body)) as { xrpc: string };
+		if (xrpc === "org.tangled.repo.getReposByRepoDids")
+			return Response.json({ output: { items: repos }, data: {} });
+		return Response.json({ output: { items: stars }, data });
+	});
+	return createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
+};
+
 const requestBody = (fetchMock: ReturnType<typeof vi.fn>, index = 0) => {
 	const init = fetchMock.mock.calls[index][1] as RequestInit;
 	return JSON.parse(String(init.body)) as {
@@ -37,53 +92,11 @@ describe("fetchStarredPage", () => {
 
 	it("hydrates starred strings into string cards", async () => {
 		const subject = "at://did:plc:bob/org.tangled.snippet.string/3kstr";
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
-			const request = input instanceof Request ? input : new Request(input);
-			if (new URL(request.url).pathname === "/xrpc/org.tangled.string.getString") {
-				return Response.json({
-					uri: subject,
-					value: {
-						snippet: {
-							name: "hello.rs",
-							content: {
-								$type: "blob",
-								ref: {
-									$link: "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku"
-								},
-								size: 2048,
-								mimeType: "text/plain"
-							}
-						},
-						description: "says hi",
-						createdAt: "2026-08-02T00:00:00Z"
-					}
-				});
-			}
-			return Response.json({
-				output: {
-					items: [
-						{
-							uri: "at://did:plc:alice/org.tangled.feed.star/one",
-							value: {
-								subject: {
-									$type: "org.tangled.feed.star#record",
-									record: { uri: subject }
-								},
-								createdAt: "2026-08-03T00:00:00Z"
-							}
-						}
-					]
-				},
-				data: {
-					"did:plc:bob": {
-						"org.tangled.feed.star:subject": {
-							[TYPE_MINIDOC]: { did: "did:plc:bob", handle: "bob.test" }
-						}
-					}
-				}
-			});
+		const ctx = starredContext({
+			stars: [star("one", stringSubject(subject))],
+			strings: { [subject]: stringRecord("hello.rs", "says hi", 2048) },
+			data: { "did:plc:bob": { "org.tangled.feed.star:subject": { [TYPE_MINIDOC]: bobDoc } } }
 		});
-		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
 		const page = await fetchStarredPage(ctx, { did: "did:plc:alice" });
 
@@ -105,35 +118,67 @@ describe("fetchStarredPage", () => {
 
 	it("keeps a starred string as a bare card when it can't be fetched", async () => {
 		const subject = "at://did:plc:bob/org.tangled.snippet.string/3kgone";
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
-			const request = input instanceof Request ? input : new Request(input);
-			if (new URL(request.url).pathname === "/xrpc/org.tangled.string.getString") {
-				return new Response("gone", { status: 404 });
-			}
-			return Response.json({
-				output: {
-					items: [
-						{
-							uri: "at://did:plc:alice/org.tangled.feed.star/two",
-							value: {
-								subject: {
-									$type: "org.tangled.feed.star#record",
-									record: { uri: subject }
-								},
-								createdAt: "2026-08-03T00:00:00Z"
-							}
-						}
-					]
-				},
-				data: {}
-			});
-		});
-		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
+		const ctx = starredContext({ stars: [star("two", stringSubject(subject))] });
 
 		const page = await fetchStarredPage(ctx, { did: "did:plc:alice" });
 
 		expect(page.items).toMatchObject([
 			{ kind: "string", string: { rkey: "3kgone", filename: "3kgone", sizeLabel: null } }
+		]);
+	});
+
+	it("links a starred string to its owner's did when bobbin has no handle for them", async () => {
+		const subject = "at://did:plc:bob/org.tangled.snippet.string/3kstr";
+		const ctx = starredContext({
+			stars: [star("one", stringSubject(subject))],
+			strings: { [subject]: stringRecord("hello.rs", "says hi", 2048) },
+			data: {
+				"did:plc:bob": {
+					"org.tangled.feed.star:subject": {
+						[TYPE_MINIDOC]: { did: "did:plc:bob", handle: "handle.invalid" }
+					}
+				}
+			}
+		});
+
+		const page = await fetchStarredPage(ctx, { did: "did:plc:alice" });
+
+		expect(page.items).toMatchObject([{ string: { ownerHandle: "did:plc:bob" } }]);
+	});
+
+	it("keeps repo and string stars in star order, each string with its own record", async () => {
+		const first = "at://did:plc:bob/org.tangled.snippet.string/3kfirst";
+		const second = "at://did:plc:bob/org.tangled.snippet.string/3ksecond";
+		const ctx = starredContext({
+			stars: [
+				star("a", stringSubject(first)),
+				star("b", { $type: "org.tangled.feed.star#repo", identity: "did:plc:repo" }),
+				star("c", stringSubject(second))
+			],
+			// the first string answers last, so a response matched by arrival would swap them
+			strings: {
+				[first]: stringRecord("first.rs", "the first", 10, 30),
+				[second]: stringRecord("second.rs", "the second", 10)
+			},
+			repos: [
+				{
+					uri: "at://did:plc:repo/org.tangled.repo.manifest/self",
+					value: {
+						declaration: { owner: "did:plc:bob", name: "reef" },
+						createdAt: "2026-08-01T00:00:00Z"
+					}
+				}
+			],
+			data: { "did:plc:bob": { "org.tangled.feed.star:subject": { [TYPE_MINIDOC]: bobDoc } } }
+		});
+
+		const page = await fetchStarredPage(ctx, { did: "did:plc:alice" });
+
+		expect(page.items.map((item) => item.kind)).toEqual(["string", "repo", "string"]);
+		expect(page.items).toMatchObject([
+			{ string: { rkey: "3kfirst", filename: "first.rs", description: "the first" } },
+			{ repo: { name: "reef", repoDid: "did:plc:repo" } },
+			{ string: { rkey: "3ksecond", filename: "second.rs", description: "the second" } }
 		]);
 	});
 
@@ -560,6 +605,36 @@ describe("fetchForksPage", () => {
 		expect(page.items).toMatchObject([
 			{ name: "reef", repoDid: "did:plc:fork", ownerHandle: "bob.test", stars: 2 }
 		]);
+	});
+
+	it("names a fork's owner by did when bobbin has no handle for them", async () => {
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+			Response.json({
+				output: {
+					items: [
+						{
+							uri: forkUri,
+							value: {
+								declaration: { owner: "did:plc:bob", name: "reef" },
+								createdAt: "2026-08-01T00:00:00Z"
+							}
+						}
+					]
+				},
+				data: {
+					"did:plc:bob": {
+						"org.tangled.repo.manifest:.repo": {
+							[TYPE_MINIDOC]: { did: "did:plc:bob", handle: "handle.invalid" }
+						}
+					}
+				}
+			})
+		);
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
+
+		const page = await fetchForksPage(ctx, { repoDid: "did:plc:source" });
+
+		expect(page.items).toMatchObject([{ ownerHandle: "did:plc:bob" }]);
 	});
 
 	it("is empty for a repo nobody forked", async () => {
