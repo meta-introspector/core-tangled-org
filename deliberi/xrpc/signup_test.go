@@ -759,3 +759,15 @@ func TestAccountGetSignupDeadLink(t *testing.T) {
 		})
 	}
 }
+
+func TestSignupLinkEmailStatesExpiry(t *testing.T) {
+	text, html := signupLinkEmail("https://tangled.example/signup/verify?token=abc", "https://assets.example")
+	for name, body := range map[string]string{"text": text, "html": html} {
+		if !strings.Contains(body, "expires in 24 hours") {
+			t.Errorf("%s body does not state the link expiry: %s", name, body)
+		}
+		if !strings.Contains(body, "https://tangled.example/signup/verify?token=abc") {
+			t.Errorf("%s body lost the link: %s", name, body)
+		}
+	}
+}
