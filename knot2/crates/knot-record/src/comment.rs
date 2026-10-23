@@ -1,5 +1,6 @@
 use knot_types::{
-    AccountDid, AtUri, RecordAddress, RecordBody, RecordBodyError, RecordCid, RepoDid, UnixSeconds,
+    AccountDid, AtUri, Oid, RecordAddress, RecordBody, RecordBodyError, RecordCid, RepoDid,
+    UnixSeconds,
 };
 use serde::{Deserialize, Serialize, Serializer};
 
@@ -9,6 +10,8 @@ use crate::{CidString, CreatedAt, RecordError, encoded};
 pub const COMMENT_COLLECTION: &str = "org.tangled.feed.comment";
 
 pub const MARKDOWN_COLLECTION: &str = "org.tangled.markup.markdown";
+
+pub const COMMIT_EMBED_TYPE: &str = "org.tangled.embed.commit";
 
 collection!(
     comment_collection,
@@ -71,6 +74,7 @@ pub struct CommentRecord {
     subject: CommentRef,
     body: CommentMarkup,
     reply_to: Option<CommentRef>,
+    embed: Option<Oid>,
     created_at: CreatedAt,
     editor: AccountDid,
 }
@@ -81,6 +85,7 @@ impl CommentRecord {
         subject: CommentRef,
         body: CommentMarkup,
         reply_to: Option<CommentRef>,
+        embed: Option<Oid>,
         created_at: UnixSeconds,
         editor: AccountDid,
     ) -> Result<Self, RecordError> {
@@ -89,6 +94,7 @@ impl CommentRecord {
             subject,
             body,
             reply_to,
+            embed,
             created_at: CreatedAt::at(created_at)?,
             editor,
         })
@@ -136,6 +142,20 @@ pub(crate) fn markdown_encoding<'a>(
 }
 
 #[derive(Serialize)]
+struct OidEncoding<'a> {
+    oid: &'a Oid,
+}
+
+// the commit is always in the comment's repo, so only its oid is kept
+#[derive(Serialize)]
+struct CommitEmbedEncoding<'a> {
+    #[serde(rename = "$type")]
+    embed_type: &'static str,
+    repo: &'a RepoDid,
+    commit: OidEncoding<'a>,
+}
+
+#[derive(Serialize)]
 struct CommentEncoding<'a> {
     #[serde(rename = "$type")]
     record_type: knot_types::RecordCollection,
@@ -145,6 +165,8 @@ struct CommentEncoding<'a> {
     created_at: &'a CreatedAt,
     #[serde(skip_serializing_if = "Option::is_none", rename = "replyTo")]
     reply_to: Option<CommentRefEncoding>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    embed: Option<CommitEmbedEncoding<'a>>,
     #[serde(rename = "x-tngl-editor")]
     editor: &'a AccountDid,
 }
@@ -160,6 +182,11 @@ impl Serialize for CommentRecord {
                 .reply_to
                 .as_ref()
                 .map(|reply| ref_encoding(reply, &self.repo)),
+            embed: self.embed.as_ref().map(|oid| CommitEmbedEncoding {
+                embed_type: COMMIT_EMBED_TYPE,
+                repo: &self.repo,
+                commit: OidEncoding { oid },
+            }),
             editor: &self.editor,
         }
         .serialize(serializer)
@@ -182,6 +209,7 @@ mod tests {
             squid(),
             subject(),
             CommentMarkup::new(MarkdownBody::new("kelp").unwrap(), None),
+            None,
             None,
             UnixSeconds::new(1),
             editor(),
@@ -230,6 +258,7 @@ mod tests {
             subject(),
             CommentMarkup::new(MarkdownBody::new("kelp").unwrap(), None),
             Some(reply.clone()),
+            None,
             UnixSeconds::new(1),
             editor(),
         )
@@ -250,5 +279,30 @@ mod tests {
             "at://did:plc:squid/org.tangled.feed.comment/3lubrptx57d44"
         );
         assert_eq!(reply_to.cid, reply.cid().to_string());
+    }
+
+    #[test]
+    fn comment_embed_names_a_commit_in_its_repo() {
+        let oid = Oid::from_hex(&"a".repeat(40)).unwrap();
+        let record = CommentRecord::new(
+            squid(),
+            subject(),
+            CommentMarkup::new(MarkdownBody::new("kelp").unwrap(), None),
+            None,
+            Some(oid),
+            UnixSeconds::new(1),
+            editor(),
+        )
+        .unwrap();
+        let decoded: serde_json::Value =
+            serde_ipld_dagcbor::from_slice(record.body().unwrap().as_bytes()).unwrap();
+        assert_eq!(
+            decoded["embed"],
+            serde_json::json!({
+                "$type": COMMIT_EMBED_TYPE,
+                "repo": squid().to_string(),
+                "commit": { "oid": "a".repeat(40) },
+            })
+        );
     }
 }

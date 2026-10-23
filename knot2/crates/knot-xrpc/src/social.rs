@@ -21,7 +21,9 @@ use knot_git::{CommitRange, Repo};
 use knot_index::{Resolved, SocialEntry};
 use knot_record::Prose;
 use knot_record::chain::{self, RecordOp};
-use knot_record::comment::{CommentMarkup, CommentRecord, CommentRef, comment_collection};
+use knot_record::comment::{
+    COMMIT_EMBED_TYPE, CommentMarkup, CommentRecord, CommentRef, comment_collection,
+};
 use knot_record::label::{
     LabelColor, LabelDef as RecordLabelDef, LabelDefRecord, LabelName, LabelToken,
     label_def_collection,
@@ -383,27 +385,53 @@ struct CommentDraft {
     reply_to: Option<StrongRefInput>,
     body: MarkupInput,
     #[serde(default)]
-    embed: Option<serde::de::IgnoredAny>,
+    embed: Option<CommitEmbedInput>,
     #[serde(rename = "createdAt")]
     _created_at: serde::de::IgnoredAny,
     #[serde(rename = "x-tngl-editor", default)]
     _editor: Option<serde::de::IgnoredAny>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CommitEmbedInput {
+    #[serde(rename = "$type", default)]
+    kind: Option<TypeName>,
+    repo: RepoDid,
+    commit: GitOidInput,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GitOidInput {
+    #[serde(rename = "$type", default)]
+    _kind: Option<serde::de::IgnoredAny>,
+    oid: Oid,
+}
+
 struct ParsedComment {
     subject: CommentRef,
     reply_to: Option<CommentRef>,
+    embed: Option<Oid>,
     markup: CommentMarkup,
 }
 
 impl CommentDraft {
     fn parse(self, written_to: &RepoDid) -> Result<ParsedComment, XrpcError> {
         kind_matches(self.kind.as_ref(), &comment_collection())?;
-        if self.embed.is_some() {
-            return Err(XrpcError::invalid_request(
-                "embed is an attachment this knot won't store; please leave embed out",
-            ));
-        }
+        let embed = self
+            .embed
+            .map(|embed| -> Result<Oid, XrpcError> {
+                if let Some(kind) = embed.kind.filter(|kind| kind.as_str() != COMMIT_EMBED_TYPE) {
+                    return Err(XrpcError::invalid_request(format!(
+                        "this knot takes {COMMIT_EMBED_TYPE} as a comment embed, and the embed's \
+                         $type is {kind}"
+                    )));
+                }
+                on_this_knot(&embed.repo, written_to, "embedded commit")?;
+                Ok(embed.commit.oid)
+            })
+            .transpose()?;
         let subject = any_target(&self.subject.uri)?;
         if subject.address.collection() != &ticket_collection()
             && subject.address.collection() != &patch_collection()
@@ -425,6 +453,7 @@ impl CommentDraft {
         Ok(ParsedComment {
             subject: CommentRef::new(subject.address, self.subject.record("the subject")?),
             reply_to,
+            embed,
             markup: self.body.parse("Comment body's")?,
         })
     }
@@ -1558,6 +1587,7 @@ async fn comment_open<H: HttpTransport, C: Clock>(
         draft.subject,
         draft.markup,
         draft.reply_to,
+        draft.embed,
         session.now,
         session.actor.clone(),
     )?
@@ -1980,6 +2010,7 @@ async fn comment_put<H: HttpTransport, C: Clock>(
             draft.subject,
             draft.markup,
             draft.reply_to,
+            draft.embed,
             live.created_at(),
             cx.actor().clone(),
         )?

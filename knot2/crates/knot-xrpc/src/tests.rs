@@ -6735,6 +6735,31 @@ async fn comment_outlives_its_subject_on_record_reads() {
 }
 
 #[tokio::test]
+async fn comment_embeds_a_commit_in_its_repo() {
+    let (world, repo) = ticket_world().await;
+    let contribution = Contribution::on(&world, &repo);
+    let issue = contribution.opened(&world.stranger, "kelp").await;
+
+    let embed = json!({
+        "$type": "org.tangled.embed.commit",
+        "repo": repo.as_str(),
+        "commit": { "$type": "org.tangled.git.oid", "oid": "a".repeat(40) },
+    });
+    let mut pinned = comment_record(&issue.uri, &issue.cid, "on this commit");
+    pinned["embed"] = embed;
+    let written = ok(contribution.create(&world.stranger, pinned).await);
+    let record = ok(record_at(&world, &repo, &uri_of(&written), None).await);
+    assert_eq!(
+        record["value"]["embed"],
+        json!({
+            "$type": "org.tangled.embed.commit",
+            "repo": repo.as_str(),
+            "commit": { "oid": "a".repeat(40) },
+        })
+    );
+}
+
+#[tokio::test]
 async fn comment_rejects_extras_it_cant_store() {
     let (world, repo) = ticket_world().await;
     let contribution = Contribution::on(&world, &repo);
@@ -6751,12 +6776,13 @@ async fn comment_rejects_extras_it_cant_store() {
         }
     };
 
-    let mut embedded = comment_record(&issue.uri, &issue.cid, "with an embed");
-    embedded["embed"] = json!({ "$type": "org.tangled.embed.commit", "commit": {} });
-    message_contains(
-        &rejected_with(embedded).await,
-        &["embed is an attachment", "leave embed out"],
-    );
+    let mut elsewhere = comment_record(&issue.uri, &issue.cid, "on a foreign commit");
+    elsewhere["embed"] = json!({
+        "$type": "org.tangled.embed.commit",
+        "repo": "did:plc:elsewhere",
+        "commit": { "oid": "a".repeat(40) },
+    });
+    message_contains(&rejected_with(elsewhere).await, &["embedded commit"]);
 
     let mut malformed = comment_record(&issue.uri, &issue.cid, "with a malformed blob");
     malformed["body"]["blobs"] = json!([{
