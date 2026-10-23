@@ -64,10 +64,11 @@ func seedRequest(t *testing.T) (map[string]any, syntax.RecordKey) {
 		"KNOT_TEST_FOSTER_REPO_DID is the foreign repo DID the knot fosters",
 	)
 	return map[string]any{
-		"name":          "boltfulboy",
-		"ownerDid":      fosterOwner,
-		"repoDid":       fosterRepoDid,
-		"defaultBranch": "main",
+		"repoDid": fosterRepoDid,
+		"manifest": map[string]any{
+			"$type":       "org.tangled.repo.manifest",
+			"declaration": map[string]any{"owner": fosterOwner, "name": "boltfulboy"},
+		},
 		"records": []map[string]any{{
 			"collection": ticketCollection,
 			"rkey":       rkey.String(),

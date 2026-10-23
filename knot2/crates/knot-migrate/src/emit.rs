@@ -322,6 +322,8 @@ fn registration(repo: &AdoptRepo) -> Registration {
         created_at: repo.created_at,
         policy: knot_types::ContributionPolicy::default(),
         fostered: false,
+
+        retired_at: None,
     }
 }
 

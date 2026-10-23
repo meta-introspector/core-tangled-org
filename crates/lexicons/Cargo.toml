@@ -33,3 +33,4 @@ streaming = ["jacquard-common/websocket"]
 
 [lints.clippy]
 unnecessary_lazy_evaluations = "allow"
+unit_arg = "allow"

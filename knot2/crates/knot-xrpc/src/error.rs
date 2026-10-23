@@ -246,6 +246,15 @@ impl From<knot_record::RecordError> for XrpcError {
     }
 }
 
+impl From<knot_cobs::SettleError> for XrpcError {
+    fn from(error: knot_cobs::SettleError) -> Self {
+        match error {
+            knot_cobs::SettleError::Cob(cob) => cob.into(),
+            knot_cobs::SettleError::Stored(message) => Self::internal(message),
+        }
+    }
+}
+
 impl From<knot_types::RecordBodyError> for XrpcError {
     fn from(error: knot_types::RecordBodyError) -> Self {
         use knot_types::RecordBodyError;

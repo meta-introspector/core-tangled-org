@@ -193,6 +193,7 @@ export * as OrgTangledTempServerCreateInviteCode from "./types/org/tangled/temp/
 export * as OrgTangledTempServerHandoverRepo from "./types/org/tangled/temp/server/handoverRepo.js";
 export * as OrgTangledTempServerRedeemInviteCode from "./types/org/tangled/temp/server/redeemInviteCode.js";
 export * as OrgTangledTempServerSeedRepo from "./types/org/tangled/temp/server/seedRepo.js";
+export * as OrgTangledTempServerUploadBlob from "./types/org/tangled/temp/server/uploadBlob.js";
 export * as OrgTangledTempSiteClaimDomain from "./types/org/tangled/temp/site/claimDomain.js";
 export * as OrgTangledTempSiteGetDomainClaim from "./types/org/tangled/temp/site/getDomainClaim.js";
 export * as OrgTangledTempSiteReleaseDomain from "./types/org/tangled/temp/site/releaseDomain.js";

@@ -81,6 +81,7 @@ pub fn registration(owner_id: &str, key: &str, repo: &RepoDid, seconds: i64) -> 
         created_at: at(seconds),
         policy: ContributionPolicy::default(),
         fostered: false,
+        retired_at: None,
     }
 }
 
@@ -99,6 +100,7 @@ pub fn registration_with_name(
         created_at: at(seconds),
         policy: ContributionPolicy::default(),
         fostered: false,
+        retired_at: None,
     }
 }
 
@@ -567,6 +569,13 @@ knot_cobs::social_cob! {
     cob = NoteCob,
     collection = "org.tangled.test.note",
     opening = knot_cobs::Opening::Contribution,
+    stored = note_stored,
+}
+
+fn note_stored(_: &knot_types::RecordBody) -> Result<NoteBody, String> {
+    Ok(NoteBody {
+        text: String::new(),
+    })
 }
 
 macro_rules! addressed {

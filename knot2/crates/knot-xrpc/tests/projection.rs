@@ -146,7 +146,11 @@ async fn the_full_lifecycle_keeps_the_mst_projection_exact() {
         }),
     )
     .await;
-    assert_eq!(status, http::StatusCode::OK, "completing failed: {completed}");
+    assert_eq!(
+        status,
+        http::StatusCode::OK,
+        "completing failed: {completed}"
+    );
     assert_projection(&world, &did).await;
 
     let (status, deleted) = post_authed(

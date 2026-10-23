@@ -767,6 +767,7 @@ impl RegistryProjection {
                     self.apply_deregister(interner, target, displaced)
                 }
                 RegistryChange::SetPolicy(policy) => self.apply_policy(interner, policy, displaced),
+                RegistryChange::Retired(_) => displaced,
             })
     }
 

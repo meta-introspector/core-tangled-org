@@ -9,37 +9,24 @@ const _mainSchema = /*#__PURE__*/ v.procedure(
     input: {
       type: "lex",
       schema: /*#__PURE__*/ v.object({
-        defaultBranch: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
         /**
-         * Name of the repository: mustn't contain '/', '\', '..', control/whitespace characters, and mustn't be just '.' or '..'. The knot will force lowercase it into the repo rkey.
-         * @maxLength 100
+         * Raw `org.tangled.repo.manifest` record body
          */
-        name: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [
-          /*#__PURE__*/ v.stringLength(0, 100),
-        ]),
+        manifest: /*#__PURE__*/ v.unknown(),
         /**
-         * DID of the git repo owner, who doesn't have to necessarily be a member of this particular knot.
-         */
-        ownerDid: /*#__PURE__*/ v.didString(),
-        /**
-         * Records to write. Max 200 per req.
-         * @minLength 1
+         * Records to write besides the manifest. Max 200 per req.
          * @maxLength 200
          */
         get records() {
           return /*#__PURE__*/ v.constrain(
             /*#__PURE__*/ v.array(seedRecordSchema),
-            [/*#__PURE__*/ v.arrayLength(1, 200)],
+            [/*#__PURE__*/ v.arrayLength(0, 200)],
           );
         },
         /**
          * Existing repo DID which our COB records belong to. The foster knot will serve this DID as a shadow, and will give the record (authority) back to the principal knot once that given knot that *actually* owns the repo DID upgrades!
          */
         repoDid: /*#__PURE__*/ v.didString(),
-        /**
-         * https URL of git repo to import content from.
-         */
-        source: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.genericUriString()),
       }),
     },
     output: {

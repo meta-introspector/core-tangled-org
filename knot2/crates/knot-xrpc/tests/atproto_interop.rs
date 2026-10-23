@@ -205,8 +205,11 @@ async fn foster_functionality_doesnt_activate_if_no_secret() {
     let world = World::new();
     let credentials = common::basic_auth("admin", "denied-anyway");
     let seed = serde_json::json!({
-        "name": "boltfulboy",
-        "ownerDid": FOSTER_OWNER,
+        "repoDid": FOSTER_REPO_DID,
+        "manifest": {
+            "$type": "org.tangled.repo.manifest",
+            "declaration": { "owner": FOSTER_OWNER, "name": "boltfulboy" },
+        },
         "records": [],
     });
     let (status, body) = common::post_raw(
@@ -282,9 +285,11 @@ async fn a_fostering_knot_says_so_in_its_capabilities() {
 
 fn foster_seed_body(repo_did: &str) -> serde_json::Value {
     serde_json::json!({
-        "name": "boltfulboy",
-        "ownerDid": FOSTER_OWNER,
         "repoDid": repo_did,
+        "manifest": {
+            "$type": "org.tangled.repo.manifest",
+            "declaration": { "owner": FOSTER_OWNER, "name": "boltfulboy" },
+        },
         "records": [{
             "collection": "org.tangled.track.ticket",
             "rkey": FOSTER_RKEY,
@@ -356,10 +361,11 @@ async fn a_fostered_record_survives_a_restart() {
     let world = World::fostering(FOSTER_SECRET);
     let credentials = common::basic_auth("admin", FOSTER_SECRET);
     let seed = serde_json::json!({
-        "name": "boltfulboy",
-        "ownerDid": FOSTER_OWNER,
         "repoDid": FOSTER_REPO_DID,
-        "defaultBranch": "main",
+        "manifest": {
+            "$type": "org.tangled.repo.manifest",
+            "declaration": { "owner": FOSTER_OWNER, "name": "boltfulboy" },
+        },
         "records": [{
             "collection": "org.tangled.track.ticket",
             "rkey": FOSTER_RKEY,

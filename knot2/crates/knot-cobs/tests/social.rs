@@ -17,12 +17,19 @@ struct NoteBody {
     text: String,
 }
 
+fn note_stored(_: &RecordBody) -> Result<NoteBody, String> {
+    Ok(NoteBody {
+        text: String::new(),
+    })
+}
+
 social_cob! {
     body = NoteBody,
     change = NoteChange,
     cob = NoteCob,
     collection = "org.tangled.test.note",
     opening = knot_cobs::Opening::Contribution,
+    stored = note_stored,
 }
 
 fn squid() -> RepoDid {

@@ -20,6 +20,8 @@ pub struct Registration {
     pub policy: ContributionPolicy,
     #[serde(default)]
     pub fostered: bool,
+    #[serde(default)]
+    pub retired_at: Option<UnixSeconds>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,12 +90,21 @@ pub struct RepoRef {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Retired {
+    pub owner: OwnerDid,
+    pub rkey: RepoRkey,
+    pub repo: RepoDid,
+    pub at: UnixSeconds,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", content = "data", rename_all = "snake_case")]
 pub enum RegistryChange {
     Register(Registration),
     Rename(Rename),
     Deregister(RepoRef),
     SetPolicy(Policy),
+    Retired(Retired),
 }
 
 impl ChangePayload for RegistryChange {
@@ -112,6 +123,8 @@ pub struct RepoRecord {
     pub policy: ContributionPolicy,
     #[serde(default)]
     pub fostered: bool,
+    #[serde(default)]
+    pub retired_at: Option<UnixSeconds>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -175,6 +188,7 @@ impl Registry {
                 created_at: registration.created_at,
                 policy: registration.policy,
                 fostered: registration.fostered,
+                retired_at: registration.retired_at,
             },
         );
         self
@@ -211,6 +225,21 @@ impl Registry {
             .filter(|record| record.owner == change.owner)
         {
             record.policy = change.policy;
+        }
+        self
+    }
+
+    fn retire(mut self, change: Retired) -> Self {
+        if let Some(record) = self
+            .records
+            .get_mut(&change.repo)
+            .filter(|record| record.owner == change.owner)
+        {
+            let at = match record.retired_at {
+                Some(existing) => existing.max(change.at),
+                None => change.at,
+            };
+            record.retired_at = Some(at);
         }
         self
     }
@@ -267,6 +296,7 @@ impl Evaluate for RepoRegistryCob {
             RegistryChange::Rename(rename) => state.rename(rename),
             RegistryChange::Deregister(target) => state.deregister(target),
             RegistryChange::SetPolicy(policy) => state.set_policy(policy),
+            RegistryChange::Retired(change) => state.retire(change),
         }
     }
 }
@@ -454,6 +484,40 @@ pub fn set_repo_policy(
     )
 }
 
+pub fn retire_repo(
+    store: &CobStore,
+    home: &CobHome,
+    object: CobId,
+    change: Retired,
+    signer: &dyn Signer,
+    timestamp: UnixSeconds,
+) -> Result<Option<ChangeId>, RegistryError> {
+    store.update_maybe_checkpointed::<RepoRegistryCob, RegistryError>(
+        home,
+        object,
+        signer,
+        timestamp,
+        |registry| {
+            let record =
+                registry
+                    .record_of(&change.repo)
+                    .ok_or_else(|| RegistryError::NotHosted {
+                        repo: change.repo.clone(),
+                    })?;
+            if record.owner != change.owner {
+                return Err(RegistryError::OwnerMoved {
+                    repo: change.repo.clone(),
+                    expected: change.owner.clone(),
+                });
+            }
+            match record.retired_at {
+                Some(existing) if existing >= change.at => Ok(None),
+                _ => Ok(Some(RegistryChange::Retired(change.clone()))),
+            }
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -483,6 +547,7 @@ mod tests {
             created_at: UnixSeconds::new(at),
             policy: ContributionPolicy::default(),
             fostered: false,
+            retired_at: None,
         })
     }
 
@@ -499,6 +564,15 @@ mod tests {
         RegistryChange::Deregister(RepoRef {
             owner: owner(owner_id),
             rkey: rkey(key),
+        })
+    }
+
+    fn retired(owner_id: &str, key: &str, repo_id: &str, at: i64) -> RegistryChange {
+        RegistryChange::Retired(Retired {
+            owner: owner(owner_id),
+            rkey: rkey(key),
+            repo: repo(repo_id),
+            at: UnixSeconds::new(at),
         })
     }
 
@@ -727,6 +801,92 @@ mod tests {
             stranger.record_of(&repo("squid")).unwrap().policy,
             ContributionPolicy::Collaborators,
             "Fold answers to the owner the registry has on file, not to what the change claims"
+        );
+    }
+
+    #[test]
+    fn retire_records_acked_at_and_keeps_latest() {
+        let state = fold(vec![
+            register("nel", "anemone", "squid", 1),
+            retired("nel", "anemone", "squid", 10),
+        ]);
+        assert_eq!(
+            state.record_of(&repo("squid")).unwrap().retired_at,
+            Some(UnixSeconds::new(10))
+        );
+
+        let later = fold(vec![
+            register("nel", "anemone", "squid", 1),
+            retired("nel", "anemone", "squid", 10),
+            retired("nel", "anemone", "squid", 20),
+        ]);
+        assert_eq!(
+            later.record_of(&repo("squid")).unwrap().retired_at,
+            Some(UnixSeconds::new(20)),
+            "a later ack wins"
+        );
+
+        let stale = fold(vec![
+            register("nel", "anemone", "squid", 1),
+            retired("nel", "anemone", "squid", 20),
+            retired("nel", "anemone", "squid", 5),
+        ]);
+        assert_eq!(
+            stale.record_of(&repo("squid")).unwrap().retired_at,
+            Some(UnixSeconds::new(20)),
+            "an old ack can't retire a fresh shadow"
+        );
+    }
+
+    #[test]
+    fn retire_under_mismatched_owner_is_no_op() {
+        let state = fold(vec![
+            register("nel", "anemone", "squid", 1),
+            retired("olaren", "anemone", "squid", 10),
+        ]);
+        assert_eq!(
+            state.record_of(&repo("squid")).unwrap().retired_at,
+            None,
+            "only the owner on file can retire"
+        );
+    }
+
+    #[test]
+    fn registration_before_retired_field_still_applies() {
+        #[derive(Serialize)]
+        struct Before<'a> {
+            owner: &'a str,
+            rkey: &'a str,
+            name: &'a str,
+            repo: &'a str,
+            created_at: i64,
+            policy: ContributionPolicy,
+            fostered: bool,
+        }
+
+        #[derive(Serialize)]
+        #[serde(tag = "op", content = "data", rename_all = "snake_case")]
+        enum BeforeChange<'a> {
+            Register(Before<'a>),
+        }
+
+        let bytes = serde_ipld_dagcbor::to_vec(&BeforeChange::Register(Before {
+            owner: "did:plc:nel",
+            rkey: "anemone",
+            name: "anemone",
+            repo: "did:plc:squid",
+            created_at: 5,
+            policy: ContributionPolicy::Collaborators,
+            fostered: false,
+        }))
+        .unwrap();
+        let decoded = RegistryChange::decode(&bytes)
+            .expect("Change from before this field existed still applies");
+        let state = fold(vec![decoded]);
+        assert_eq!(
+            state.record_of(&repo("squid")).unwrap().retired_at,
+            None,
+            "a repo registered before this field existed isn't retired"
         );
     }
 }

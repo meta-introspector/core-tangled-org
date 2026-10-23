@@ -21,8 +21,8 @@ use knot_runtime::{
 };
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
-    AccountDid, ActorId, AdmissionPolicy, Did, KnotHostname, KnotId,
-    KnotServiceUrl, Nsid, OwnerDid, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
+    AccountDid, ActorId, AdmissionPolicy, Did, KnotHostname, KnotId, KnotServiceUrl, Nsid,
+    OwnerDid, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
 };
 use tempfile::TempDir;
 use tokio::net::TcpListener;
@@ -305,6 +305,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
                 created_at: UnixSeconds::new(1),
                 policy: knot_types::ContributionPolicy::default(),
                 fostered: false,
+                retired_at: None,
             }),
             &knot_signer,
             UnixSeconds::new(1),

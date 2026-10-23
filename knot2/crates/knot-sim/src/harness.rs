@@ -28,10 +28,9 @@ use knot_types::{
     KnotServiceUrl, Oid, OwnerDid, RecordRkey, RefName, RepoDid, RepoName, RepoRkey, UnixSeconds,
 };
 use knot_xrpc::{
-    BlobReadBudget, BodyLimit, Budgets, ByteLimits, CobLocks, GlobalInflight,
-    GlobalQuota, LanguagesReadBudget, LimitConfig, MaxWireBytes, PerActorQuota, PerPeerInflight,
-    PreAuthLimiter, ReadBudget, ReservationTtl, Reservations, ResponseLimit, TreeReadBudget,
-    XrpcState,
+    BlobReadBudget, BodyLimit, Budgets, ByteLimits, CobLocks, GlobalInflight, GlobalQuota,
+    LanguagesReadBudget, LimitConfig, MaxWireBytes, PerActorQuota, PerPeerInflight, PreAuthLimiter,
+    ReadBudget, ReservationTtl, Reservations, ResponseLimit, TreeReadBudget, XrpcState,
 };
 
 use crate::realdata::{
@@ -711,6 +710,8 @@ fn register_seed_repo(
                 created_at: UnixSeconds::new(1),
                 policy: knot_types::ContributionPolicy::default(),
                 fostered: false,
+
+                retired_at: None,
             }),
             &signer,
             UnixSeconds::new(1),

@@ -1,3 +1,4 @@
+use knot_types::RecordBody;
 use serde::{Deserialize, Serialize};
 
 use knot_record::label::LABEL_DEF_COLLECTION;
@@ -5,12 +6,17 @@ use knot_record::label::LABEL_DEF_COLLECTION;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LabelDef;
 
+fn decode_stored(_: &RecordBody) -> Result<LabelDef, String> {
+    Ok(LabelDef)
+}
+
 crate::social_cob! {
     body = LabelDef,
     change = LabelDefChange,
     cob = LabelDefCob,
     collection = LABEL_DEF_COLLECTION,
     opening = crate::Opening::Ownership,
+    stored = decode_stored,
 }
 
 #[cfg(test)]

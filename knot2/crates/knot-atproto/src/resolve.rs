@@ -10,6 +10,8 @@ const LEGACY_K256_KIND: &str = "EcdsaSecp256k1VerificationKey2019";
 const LEGACY_P256_KIND: &str = "EcdsaSecp256r1VerificationKey2019";
 const SPINDLE_SERVICE_ID: &str = "#tangled_spindle";
 const SPINDLE_SERVICE_TYPE: &str = "TangledSpindle";
+const KNOT_SERVICE_ID: &str = "#tangled_knot";
+const KNOT_SERVICE_TYPE: &str = "TangledKnot";
 
 #[derive(Debug, Clone, thiserror::Error)]
 pub enum ResolveError {
@@ -41,6 +43,10 @@ pub enum ResolveError {
     MissingSpindle,
     #[error("tangled_spindle endpoint {value:?} isn't valid URL")]
     BadSpindle { value: String },
+    #[error("DID document declares no tangled_knot service endpoint")]
+    MissingKnot,
+    #[error("tangled_knot endpoint {value:?} isn't valid URL")]
+    BadKnot { value: String },
     #[error("PLC directory {value:?} isn't valid http(s) base URL")]
     BadPlcDirectory { value: String },
     #[error("identity {did} recently failed to resolve and is negatively cached")]
@@ -90,6 +96,8 @@ impl ResolveError {
             | ResolveError::BadPds { .. }
             | ResolveError::MissingSpindle
             | ResolveError::BadSpindle { .. }
+            | ResolveError::MissingKnot
+            | ResolveError::BadKnot { .. }
             | ResolveError::BadPlcDirectory { .. }
             | ResolveError::RecentlyFailed { .. }
             | ResolveError::ExpectedKeyAbsent { .. }
@@ -267,6 +275,32 @@ pub(crate) fn spindle_endpoint(did: &ServiceDid, body: &[u8]) -> Result<Url, Res
         .and_then(|service| service.service_endpoint.as_ref()?.as_str())
         .ok_or(ResolveError::MissingSpindle)?;
     Url::parse(endpoint).map_err(|_| ResolveError::BadSpindle {
+        value: endpoint.to_string(),
+    })
+}
+
+pub(crate) fn knot_endpoint(did: &RepoDid, body: &[u8]) -> Result<Url, ResolveError> {
+    let document: DidDocument =
+        serde_json::from_slice(body).map_err(|error| ResolveError::Malformed(error.to_string()))?;
+    if document.id.as_str() != did.as_str() {
+        return Err(ResolveError::IdMismatch {
+            requested: did.as_str().to_string(),
+            document: document.id.as_str().to_string(),
+        });
+    }
+    let absolute = format!("{}{KNOT_SERVICE_ID}", did.as_str());
+    let endpoint = document
+        .service
+        .iter()
+        .flatten()
+        .find(|service| {
+            let id = service.id.as_str();
+            (id == KNOT_SERVICE_ID || id == absolute)
+                && service.r#type.as_str() == KNOT_SERVICE_TYPE
+        })
+        .and_then(|service| service.service_endpoint.as_ref()?.as_str())
+        .ok_or(ResolveError::MissingKnot)?;
+    Url::parse(endpoint).map_err(|_| ResolveError::BadKnot {
         value: endpoint.to_string(),
     })
 }

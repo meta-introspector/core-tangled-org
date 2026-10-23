@@ -826,6 +826,10 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         Arc::clone(&xrpc_state),
         shutdown.clone(),
     ));
+    tokio::spawn(knot_xrpc::foster::run_retire_gc(
+        Arc::clone(&xrpc_state),
+        shutdown.clone(),
+    ));
     let mut edge_task = tokio::spawn(knot_edge::serve(
         edge_config,
         app,

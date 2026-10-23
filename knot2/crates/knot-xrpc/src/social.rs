@@ -41,8 +41,8 @@ use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
     AccountDid, AtUri, BranchName, ChangeId, CobId, ContributionPermission, ContributionPolicy,
     Decision, MstKey, Oid, OwnerDid, RecordAddress, RecordBody, RecordCid, RecordCollection,
-    RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, SubjectNumber, Tid,
-    TypeName, UnixSeconds,
+    RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, SubjectNumber, Tid, TypeName,
+    UnixSeconds,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -940,6 +940,73 @@ impl chain::Records for Kept {
         &self.due
     }
 }
+
+#[derive(Deserialize)]
+struct SeededView {
+    author: AccountDid,
+    created_at: UnixSeconds,
+}
+
+pub(crate) struct Converted {
+    pub(crate) version: crate::foster::SeededVersion,
+    pub(crate) settled: knot_cobs::Settled,
+}
+
+pub(crate) fn convert_seeded(
+    git: &Repo,
+    repo: &RepoDid,
+    signer: &dyn Signer,
+) -> Result<Vec<Converted>, XrpcError> {
+    let store = CobStore::new(git);
+    let home = CobHome::from(repo);
+    let seeded = crate::foster::seeded_versions(&store)?;
+    let seed_type = crate::foster::seed_type_name();
+    let mut settled = Vec::with_capacity(seeded.len());
+    let mut numbers: BTreeMap<RecordCollection, SubjectNumber> = BTreeMap::new();
+    for version in seeded {
+        let changes =
+            store.changes_of(&seed_type, version.object, knot_cob::HistoryModel::Convergent, None)?;
+        let tip = changes
+            .changes
+            .last()
+            .ok_or_else(|| XrpcError::internal("a seeded graph has no changes"))?;
+        let SeededView { author, created_at } = serde_ipld_dagcbor::from_slice(tip.payload())
+            .map_err(|error| XrpcError::internal(error.to_string()))?;
+        let body = tree_body(&store, &seed_type, version.object, version.produces)?
+            .ok_or_else(|| XrpcError::internal("a seeded record has no body"))?;
+        let number = numbers
+            .get(version.address.collection())
+            .copied()
+            .unwrap_or(SubjectNumber::FIRST);
+        numbers.insert(
+            version.address.collection().clone(),
+            number
+                .after()
+                .ok_or_else(|| XrpcError::internal("a collection has numbered past what fits"))?,
+        );
+        let collection = version.address.collection().as_str().to_owned();
+        let creation = Creation {
+            address: version.address.clone(),
+            author,
+            number,
+            parent: None,
+            created_at,
+            produces: version.produces,
+        };
+        let outcome = knot_cobs::settle_stored(&store, &home, repo, signer, &collection, creation, body)?
+            .ok_or_else(|| {
+                XrpcError::bad_gateway(format!(
+                    "the foster knot serves {collection} under an unknown history model"
+                ))
+            })?;
+        settled.push(Converted {
+            version,
+            settled: outcome,
+        });
+    }
+    Ok(settled)
+}
+
 pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     git: &Repo,
@@ -954,13 +1021,13 @@ pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
         .filter_map(|entry| entry.state.serving().map(|version| (entry, version)))
         .collect();
     let store = CobStore::new(git);
-    let standing = futures::executor::block_on(chain::leaves(git))?;
+    let leaves = futures::executor::block_on(chain::leaves(git))?;
     let mut collections: Vec<RecordCollection> = knot_cobs::social_collections().to_vec();
     let mut records = serving
         .iter()
         .try_fold(Kept::default(), |kept, (entry, version)| {
             let key = entry.address.mst_key();
-            let leaf = standing.get(&key).copied();
+            let leaf = leaves.get(&key).copied();
             let due = resolve_due(
                 &store,
                 &collection_type(entry.address.collection()),
@@ -974,12 +1041,14 @@ pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
                 None => kept,
             })
         })?;
-    for (key, collection, due) in fostered_versions(&store, &standing)? {
-        if !collections.contains(&collection) {
-            collections.push(collection);
-        }
-        if !records.due.contains_key(&key) {
-            records = records.taking(key, due);
+    if matches!(state.index.is_fostered(repo), Resolved::Ready(true)) {
+        for (key, collection, due) in fostered_versions(&store, &leaves)? {
+            if !collections.contains(&collection) {
+                collections.push(collection);
+            }
+            if !records.due.contains_key(&key) {
+                records = records.taking(key, due);
+            }
         }
     }
     if chain::tip(git)?.is_none() && chain::Records::due(&records).is_empty() {

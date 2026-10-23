@@ -24,15 +24,16 @@ pub use pull::{Patch, PatchChange, PatchCob};
 pub use reaction::{Reaction, ReactionChange, ReactionCob, ReactionKind};
 pub use registry::{
     Policy, Registration, RegistrationField, Registry, RegistryChange, RegistryError, Rename,
-    RepoRecord, RepoRef, RepoRegistryCob, deregister_repo, register_repo, rename_repo,
-    set_repo_policy,
+    RepoRecord, RepoRef, RepoRegistryCob, Retired, deregister_repo, register_repo, rename_repo,
+    retire_repo, set_repo_policy,
 };
 pub use social::{
-    AnyBody, AnySocialChange, Creation, Editing, Emission, Erasure, Opening, Social, SocialBody,
-    SocialChange, SocialCob, SocialObject, SocialState, decode_social,
+    AnyBody, AnySocialChange, Creation, Editing, Emission, Erasure, Opening, SettleError, Settled,
+    Social, SocialBody, SocialChange, SocialCob, SocialObject, SocialState, decode_social,
 };
 pub use ticket::{
-    Ticket, TicketChange, TicketCob, history_model_of, social_collections, social_state,
+    Ticket, TicketChange, TicketCob, history_model_of, settle_stored, social_collections,
+    social_state,
 };
 
 #[doc(hidden)]

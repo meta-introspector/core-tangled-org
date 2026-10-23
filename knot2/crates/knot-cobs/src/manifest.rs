@@ -1,3 +1,4 @@
+use knot_types::RecordBody;
 use serde::{Deserialize, Serialize};
 
 use knot_record::manifest::MANIFEST_COLLECTION;
@@ -5,12 +6,17 @@ use knot_record::manifest::MANIFEST_COLLECTION;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Manifest;
 
+fn decode_stored(_: &RecordBody) -> Result<Manifest, String> {
+    Ok(Manifest)
+}
+
 crate::social_cob! {
     body = Manifest,
     change = ManifestChange,
     cob = ManifestCob,
     collection = MANIFEST_COLLECTION,
     opening = crate::Opening::Ownership,
+    stored = decode_stored,
 }
 
 #[cfg(test)]

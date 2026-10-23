@@ -1,3 +1,4 @@
+use knot_types::RecordBody;
 use serde::{Deserialize, Serialize};
 
 use crate::Opening;
@@ -5,12 +6,17 @@ use crate::Opening;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Patch;
 
+fn decode_stored(_: &RecordBody) -> Result<Patch, String> {
+    Ok(Patch)
+}
+
 crate::social_cob! {
     body = Patch,
     change = PatchChange,
     cob = PatchCob,
     collection = knot_record::pull::PATCH_COLLECTION,
     opening = Opening::Contribution,
+    stored = decode_stored,
 }
 
 #[cfg(test)]

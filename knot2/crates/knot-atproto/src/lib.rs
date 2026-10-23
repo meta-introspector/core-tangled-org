@@ -278,6 +278,18 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         Ok(self.identity(did).await?.value)
     }
 
+    pub async fn resolve_knot_endpoint(&self, did: &RepoDid) -> Result<Url, AtprotoError> {
+        let url = resolve::document_url(&AccountDid::from(did.clone()), &self.plc_directory)?;
+        resolve::guard_fetch_url(&url)?;
+        let response = self.http.execute(HttpRequest::get(url)).await?;
+        if !response.status.is_success() {
+            return Err(AtprotoError::Resolve(ResolveError::Status {
+                status: HttpStatus::from(response.status),
+            }));
+        }
+        resolve::knot_endpoint(did, &response.body).map_err(AtprotoError::Resolve)
+    }
+
     async fn identity(&self, did: &AccountDid) -> Result<Filled<Identity>, ResolveError> {
         let now = self.clock.now_unix_micros();
         let filled = self

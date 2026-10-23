@@ -1,14 +1,30 @@
 use serde::{Deserialize, Serialize};
 
 pub use knot_record::reaction::ReactionKind;
-use knot_types::RecordCid;
+use knot_types::{RecordBody, RecordCid};
 
 use crate::Opening;
+use crate::comment::StoredRef;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Reaction {
     pub subject: RecordCid,
     pub kind: ReactionKind,
+}
+
+#[derive(Deserialize)]
+struct StoredReaction {
+    subject: StoredRef,
+    reaction: ReactionKind,
+}
+
+fn decode_stored(body: &RecordBody) -> Result<Reaction, String> {
+    let stored: StoredReaction = serde_ipld_dagcbor::from_slice(body.as_bytes())
+        .map_err(|error| error.to_string())?;
+    Ok(Reaction {
+        subject: stored.subject.cid,
+        kind: stored.reaction,
+    })
 }
 
 crate::social_cob! {
@@ -17,6 +33,7 @@ crate::social_cob! {
     cob = ReactionCob,
     collection = knot_record::reaction::REACTION_COLLECTION,
     opening = Opening::Contribution,
+    stored = decode_stored,
 }
 #[cfg(test)]
 mod tests {

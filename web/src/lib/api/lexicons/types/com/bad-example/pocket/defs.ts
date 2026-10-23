@@ -4,9 +4,9 @@ import * as OrgTangledTempActorDefs from "../../../org/tangled/temp/actor/defs.j
 
 const _preferencesSchema = /*#__PURE__*/ v.array(() => {
   return /*#__PURE__*/ v.variant([
+    OrgTangledTempActorDefs.onboardingPrefSchema,
     OrgTangledTempActorDefs.savedKnotPrefSchema,
     OrgTangledTempActorDefs.savedSpindlePrefSchema,
-    OrgTangledTempActorDefs.onboardingPrefSchema,
   ]);
 });
 

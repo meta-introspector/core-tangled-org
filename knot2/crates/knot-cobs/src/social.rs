@@ -2,12 +2,14 @@ use std::fmt::Debug;
 use std::marker::PhantomData;
 
 use knot_cob::{
-    Append, Authored, Authorize, ChangePayload, Checkpoint, Emits, Evaluate, HistoryModel,
-    SnapshotStride, StateSize, WriteContext,
+    Approved, Append, Authored, Authorize, ChangePayload, Checkpoint, CobHome, CobStore, Emits,
+    Evaluate, HistoryModel, Materialized, Record, SnapshotStride, StateSize, WriteContext,
 };
+use knot_runtime::Signer;
 use knot_types::{
-    AccountDid, ActorId, Blocked, ContributionPermission, Decision, RecordAddress, RecordCid,
-    RecordCollection, RepoRole, SubjectNumber, UnixSeconds,
+    AccountDid, ActorId, Blocked, ContributionPermission, ContributionPolicy, Decision,
+    RecordAddress, RecordBody, RecordCid, RecordCollection, RepoDid, RepoRole, SubjectNumber,
+    UnixSeconds,
 };
 use serde::de::{DeserializeOwned, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
@@ -88,6 +90,67 @@ pub trait SocialBody:
 {
     const COLLECTION: &'static str;
     const OPENING: Opening;
+    fn from_stored(body: &RecordBody) -> Result<Self, String>;
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Settled {
+    AtSeed,
+    Superseded,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum SettleError {
+    #[error(transparent)]
+    Cob(#[from] knot_cob::CobError),
+    #[error("{0}")]
+    Stored(String),
+}
+
+pub(crate) fn settle<B: SocialBody>(
+    store: &CobStore,
+    home: &CobHome,
+    repo: &RepoDid,
+    signer: &dyn Signer,
+    creation: Creation,
+    record: RecordBody,
+) -> Result<Settled, SettleError> {
+    let created_at = creation.created_at;
+    let body = B::from_stored(&record).map_err(SettleError::Stored)?;
+    let permission =
+        ContributionPermission::new(Blocked::No, RepoRole::Owner, ContributionPolicy::Anyone);
+    let author = creation.author.clone();
+    let cx = WriteContext::new(&author, repo, permission);
+    let existing = store
+        .list::<SocialCob<B>>()?
+        .into_iter()
+        .map(|object| {
+            store
+                .root_address::<SocialChange<B>>(object)
+                .map(|found| found.filter(|found| found == &creation.address).map(|_| object))
+        })
+        .find_map(Result::transpose)
+        .transpose()?;
+    match existing {
+        None => {
+            let materialized = Materialized {
+                change: SocialChange::Open { creation, body },
+                record: Record::version(record),
+            };
+            let approved = Approved::signed_by(&cx, materialized)?;
+            store.create_approved::<SocialCob<B>>(home, &approved, signer, created_at)?;
+            Ok(Settled::AtSeed)
+        }
+        Some(object) => {
+            let state = store.get::<SocialCob<B>>(object)?;
+            let current = state.state().object().and_then(|live| live.version());
+            if current != Some(creation.produces) {
+                Ok(Settled::Superseded)
+            } else {
+                Ok(Settled::AtSeed)
+            }
+        }
+    }
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", content = "data", rename_all = "snake_case")]
@@ -195,11 +258,16 @@ macro_rules! social_cob {
         change = $change:ident,
         cob = $cob:ident,
         collection = $collection:expr,
-        opening = $opening:expr $(,)?
+        opening = $opening:expr,
+        stored = $stored:path $(,)?
     ) => {
         impl $crate::SocialBody for $body {
             const COLLECTION: &'static str = $collection;
             const OPENING: $crate::Opening = $opening;
+
+            fn from_stored(body: &knot_types::RecordBody) -> Result<Self, String> {
+                $stored(body)
+            }
         }
 
         pub type $change = $crate::SocialChange<$body>;
@@ -498,12 +566,19 @@ mod tests {
         text: String,
     }
 
+    fn note_stored(_: &RecordBody) -> Result<NoteBody, String> {
+        Ok(NoteBody {
+            text: String::new(),
+        })
+    }
+
     social_cob! {
         body = NoteBody,
         change = NoteChange,
         cob = NoteCob,
         collection = "org.tangled.test.note",
         opening = Opening::Contribution,
+        stored = note_stored,
     }
 
     fn who(suffix: u8) -> AccountDid {

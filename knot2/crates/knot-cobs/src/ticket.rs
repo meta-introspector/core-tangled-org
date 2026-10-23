@@ -1,5 +1,6 @@
+use knot_record::label::LabelToken;
 use knot_record::ticket::{TICKET_COLLECTION, TicketState};
-use knot_types::LabelKey;
+use knot_types::{LabelKey, RecordBody};
 use serde::{Deserialize, Serialize};
 
 use crate::Opening;
@@ -11,12 +12,34 @@ pub struct Ticket {
     pub tangled_labels: Option<Vec<LabelKey>>,
 }
 
+#[derive(Deserialize)]
+struct StoredTicket {
+    state: TicketState,
+    #[serde(rename = "tangledLabels", default)]
+    tangled_labels: Option<Vec<LabelToken>>,
+}
+
+fn decode_stored(body: &RecordBody) -> Result<Ticket, String> {
+    let stored: StoredTicket = serde_ipld_dagcbor::from_slice(body.as_bytes())
+        .map_err(|error| error.to_string())?;
+    Ok(Ticket {
+        state: stored.state,
+        tangled_labels: stored.tangled_labels.map(|tokens| {
+            tokens
+                .into_iter()
+                .map(|token| token.key().clone())
+                .collect()
+        }),
+    })
+}
+
 crate::social_cob! {
     body = Ticket,
     change = TicketChange,
     cob = TicketCob,
     collection = TICKET_COLLECTION,
     opening = Opening::Contribution,
+    stored = decode_stored,
 }
 
 macro_rules! social_kinds {
@@ -49,6 +72,24 @@ macro_rules! social_kinds {
                 $(<$body as $crate::SocialBody>::COLLECTION =>
                     Some(<$crate::SocialCob<$body> as knot_cob::Evaluate>::HISTORY),)+
                 _ => None,
+            }
+        }
+
+        pub fn settle_stored(
+            store: &knot_cob::CobStore,
+            home: &knot_cob::CobHome,
+            repo: &knot_types::RepoDid,
+            signer: &dyn knot_runtime::Signer,
+            collection: &str,
+            creation: $crate::Creation,
+            record: knot_types::RecordBody,
+        ) -> Result<Option<$crate::Settled>, $crate::SettleError> {
+            match collection {
+                $(<$body as $crate::SocialBody>::COLLECTION => $crate::social::settle::<$body>(
+                    store, home, repo, signer, creation, record,
+                )
+                .map(Some),)+
+                _ => Ok(None),
             }
         }
     };

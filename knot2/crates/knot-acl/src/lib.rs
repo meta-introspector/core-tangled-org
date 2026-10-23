@@ -728,6 +728,8 @@ mod tests {
                 created_at: UnixSeconds::new(at),
                 policy: ContributionPolicy::default(),
                 fostered: false,
+
+                retired_at: None,
             }
         }
 

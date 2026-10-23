@@ -290,8 +290,11 @@ fn parse_record_collection(value: &str) -> Option<Nsid<String>> {
 fn parse_did_rkey(value: &str) -> Option<Did> {
     let did = parse_did(value)?;
     Rkey::<String>::new_owned(did.as_str()).ok()?;
-    let ported = matches!(did.as_str().strip_prefix("did:web:"), Some(host) if host.contains(':'));
-    (!ported).then_some(did)
+    (!ported_did_web(value)).then_some(did)
+}
+
+fn ported_did_web(value: &str) -> bool {
+    matches!(value.strip_prefix("did:web:"), Some(host) if host.contains(':'))
 }
 
 fn parse_ref_name(value: &str) -> Option<RefName> {
@@ -473,6 +476,7 @@ impl RecordRkey {
         let value = value.into();
         match parse_tid(&value) {
             Some(tid) => Ok(Self::Minted(tid)),
+            None if ported_did_web(&value) => Err(ParseError::invalid("record key", value)),
             None => DidRkey::new(value.clone())
                 .map(Self::Subject)
                 .or_else(|_| LabelKey::new(value).map(Self::Composed)),
@@ -1420,6 +1424,18 @@ mod tests {
     fn every_did_record_key_is_already_a_repository_did() {
         let rkey = DidRkey::new("did:web:knot.oyster.cafe").unwrap();
         assert_eq!(RepoDid::from(&rkey).as_str(), rkey.as_str());
+    }
+
+    #[test]
+    fn ported_did_web_record_key_rejected() {
+        assert!(
+            RecordRkey::new("did:web:oyster.cafe:3333").is_err(),
+            "a ported did:web is nobody's record key"
+        );
+        assert!(
+            RecordRkey::new("did:web:oyster.cafe").is_ok(),
+            "an unported did:web stays a subject record key"
+        );
     }
 
     #[test]

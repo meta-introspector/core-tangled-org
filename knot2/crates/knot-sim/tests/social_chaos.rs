@@ -79,6 +79,7 @@ fn build_target(root: &Path) {
                 created_at: UnixSeconds::new(1),
                 policy: knot_types::ContributionPolicy::default(),
                 fostered: false,
+                retired_at: None,
             }),
             &signer,
             UnixSeconds::new(1),

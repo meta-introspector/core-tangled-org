@@ -37,7 +37,7 @@ pub async fn serve_local_plc(world: &World) -> std::net::SocketAddr {
                 let endpoint = endpoint.clone();
                 async move {
                     let did = Did::new_owned(did).expect("the plc request path is a DID");
-                    let doc = did_doc(&did, &multikey, &endpoint);
+                    let doc = did_doc(&did, &multikey, &endpoint, None);
                     let mut headers = axum::http::HeaderMap::new();
                     headers.insert(
                         axum::http::header::CONTENT_TYPE,
@@ -204,9 +204,9 @@ use knot_runtime::{
 };
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
-    AccountDid, ActorId, AtUri, Did, DidRkey, KnotHostname, KnotId,
-    KnotServiceUrl, Nsid, ObjectFormat, Oid, OwnerDid, RecordAddress, RecordCid, RecordCollection,
-    RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
+    AccountDid, ActorId, AtUri, Did, DidRkey, KnotHostname, KnotId, KnotServiceUrl, Nsid,
+    ObjectFormat, Oid, OwnerDid, RecordAddress, RecordCid, RecordCollection, RecordRkey, RepoDid,
+    RepoName, RepoRkey, ServiceDid, UnixSeconds,
 };
 use knot_xrpc::{
     ArchiveLimit, Budgets, ByteLimits, CobLocks, GlobalQuota, LimitConfig, PerActorQuota,
@@ -414,8 +414,10 @@ pub struct World {
     pub layout: Layout,
     pub lfs_dir: std::path::PathBuf,
     pub router: Router,
-    pub state: Arc<XrpcState<FakeHttp<Responder>, ManualClock>>,
+    pub state: Arc<XrpcState<FakeHttp<Responder>, Arc<ManualClock>>>,
+    clock: Arc<ManualClock>,
     plc_pds: Arc<std::sync::Mutex<std::collections::HashMap<Did, KnotServiceUrl>>>,
+    plc_knots: Arc<std::sync::Mutex<std::collections::HashMap<Did, String>>>,
 }
 
 struct WorldSetup {
@@ -444,6 +446,17 @@ impl World {
             .lock()
             .unwrap()
             .insert(did.clone(), pds.clone());
+    }
+
+    pub fn publish_plc_knot(&self, did: &str, knot: &str) {
+        self.plc_knots
+            .lock()
+            .unwrap()
+            .insert(Did::new_owned(did).unwrap(), knot.to_string());
+    }
+
+    pub fn advance(&self, delta: std::time::Duration) {
+        self.clock.advance(delta);
     }
 
     pub fn new() -> Self {
@@ -509,6 +522,18 @@ impl World {
     pub fn fostering(secret: &str) -> Self {
         Self::tailored(WorldSetup {
             legacy_admin_secret: knot_xrpc::legacy_admin::LegacyAdminSecret::new(secret).ok(),
+            ..WorldSetup::default()
+        })
+    }
+
+    pub fn fostering_with_grace(secret: &str) -> Self {
+        let limits = knot_runtime::HttpLimits {
+            block_private_addresses: false,
+            ..knot_runtime::HttpLimits::default()
+        };
+        Self::tailored(WorldSetup {
+            legacy_admin_secret: knot_xrpc::legacy_admin::LegacyAdminSecret::new(secret).ok(),
+            git_http: Some(Arc::new(knot_runtime::ReqwestHttp::new(limits).unwrap())),
             ..WorldSetup::default()
         })
     }
@@ -584,7 +609,9 @@ impl World {
         }
 
         let plc_pds = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
+        let plc_knots = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
         let pds_of = Arc::clone(&plc_pds);
+        let knots_of = Arc::clone(&plc_knots);
         let responder: Responder = Box::new(move |request| {
             let host = request.url.host_str().unwrap_or_default();
             let did = match host {
@@ -596,15 +623,14 @@ impl World {
             }
             .and_then(|did| Did::new_owned(did).ok());
             let body = match did {
-                Some(did) => did_doc_at(
-                    &did,
-                    &pds_of
-                        .lock()
-                        .unwrap()
-                        .get(&did)
-                        .cloned()
-                        .unwrap_or_else(default_pds),
-                ),
+                Some(did) => {
+                    let knot = knots_of.lock().unwrap().get(&did).cloned();
+                    did_doc_at(
+                        &did,
+                        &pds_of.lock().unwrap().get(&did).cloned().unwrap_or_else(default_pds),
+                        knot.as_deref(),
+                    )
+                }
                 None => Bytes::new(),
             };
             Ok(HttpResponse {
@@ -613,9 +639,10 @@ impl World {
                 body,
             })
         });
+        let clock = Arc::new(ManualClock::new(UnixMicros::new(1_000_000_000)));
         let atproto = Arc::new(Atproto::new(
             FakeHttp::new(responder),
-            ManualClock::new(UnixMicros::new(1_000_000_000)),
+            Arc::clone(&clock),
             knot.clone(),
             knot_atproto::PlcDirectory::new(url::Url::parse("https://plc.directory/").unwrap())
                 .unwrap(),
@@ -648,7 +675,7 @@ impl World {
         let shutdown = tokio::sync::watch::channel(false);
         let fostering = legacy_admin_secret.is_some();
         let firehose = Arc::new(knot_events::EventLog::new(
-            ManualClock::new(UnixMicros::new(1_000_000_000)),
+            Arc::clone(&clock),
             knot_events::ReplayBounds::new(
                 knot_events::ReplayEvents::new(if fostering { 64 } else { 8 }).unwrap(),
                 knot_events::ReplayBytes::new(16 << 20).unwrap(),
@@ -745,7 +772,9 @@ impl World {
             lfs_dir: lfs_store,
             router,
             state,
+            clock,
             plc_pds,
+            plc_knots,
         }
     }
 
@@ -762,6 +791,8 @@ impl World {
             created_at: UnixSeconds::new(1_000),
             policy: self.state.contribution_policy,
             fostered: false,
+
+            retired_at: None,
         };
         match store.list::<RepoRegistryCob>().unwrap().as_slice() {
             [] => {
@@ -929,7 +960,18 @@ fn actor_key() -> SigningKey {
     SigningKey::from_bytes(&[9u8; 32].into()).unwrap()
 }
 
-fn did_doc(did: &Did, multikey: &ActorId, endpoint: &KnotServiceUrl) -> serde_json::Value {
+fn did_doc(
+    did: &Did,
+    multikey: &ActorId,
+    endpoint: &KnotServiceUrl,
+    knot: Option<&str>,
+) -> serde_json::Value {
+    let mut services = vec![serde_json::json!({"id": "#atproto_pds",
+        "type": "AtprotoPersonalDataServer", "serviceEndpoint": endpoint.as_str()})];
+    if let Some(knot) = knot {
+        services.push(serde_json::json!({"id": "#tangled_knot",
+            "type": "TangledKnot", "serviceEndpoint": knot}));
+    }
     serde_json::json!({
         "id": did.as_str(),
         "alsoKnownAs": [],
@@ -939,22 +981,18 @@ fn did_doc(did: &Did, multikey: &ActorId, endpoint: &KnotServiceUrl) -> serde_js
             "controller": did.as_str(),
             "publicKeyMultibase": multikey.as_str()
         }],
-        "service": [{
-            "id": "#atproto_pds",
-            "type": "AtprotoPersonalDataServer",
-            "serviceEndpoint": endpoint.as_str()
-        }]
+        "service": services
     })
 }
 
-fn did_doc_at(did: &Did, endpoint: &KnotServiceUrl) -> Bytes {
+fn did_doc_at(did: &Did, endpoint: &KnotServiceUrl, knot: Option<&str>) -> Bytes {
     let sec1 = actor_key()
         .verifying_key()
         .to_encoded_point(true)
         .as_bytes()
         .to_vec();
     let multikey = ActorId::new(knot_types::crypto::multikey(0xe7, &sec1)).unwrap();
-    let doc = did_doc(did, &multikey, endpoint);
+    let doc = did_doc(did, &multikey, endpoint, knot);
     Bytes::from(serde_json::to_vec(&doc).unwrap())
 }
 
@@ -1040,6 +1078,7 @@ pub fn repo_did_document(world: &World, did: &RepoDid) -> serde_json::Value {
         &Did::new_owned(did.as_str()).unwrap(),
         &knot_multikey(world),
         &world.state.knot_service_url,
+        None,
     )
 }
 

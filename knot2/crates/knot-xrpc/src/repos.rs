@@ -288,6 +288,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         created_at: now,
         policy,
         fostered: matches!(seeding, Seeding::Fostered { .. }),
+        retired_at: None,
     };
 
     let lfs_store = state.lfs.as_ref().map(|web| Arc::clone(&web.handle.store));

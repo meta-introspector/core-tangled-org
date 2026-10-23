@@ -77,6 +77,7 @@ fn registry_change(op: u8, who: u8, rkey: u8, repo: u8, t: i64) -> RegistryChang
             created_at: UnixSeconds::new(t),
             policy: knot_types::ContributionPolicy::default(),
             fostered: false,
+            retired_at: None,
         }),
         1 => RegistryChange::Rename(Rename {
             owner: owner(who),

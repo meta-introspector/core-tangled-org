@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 use knot_record::comment::CommentRef;
-use knot_types::RecordCid;
+use knot_types::{AtUri, RecordAddress, RecordBody, RecordCid};
 
 use crate::Opening;
 
@@ -11,12 +11,40 @@ pub struct Comment {
     pub reply: Option<CommentRef>,
 }
 
+#[derive(Deserialize)]
+pub(crate) struct StoredRef {
+    pub(crate) uri: AtUri<String>,
+    pub(crate) cid: RecordCid,
+}
+
+fn stored_ref(reference: StoredRef) -> Result<CommentRef, String> {
+    let (_, address) = RecordAddress::parse_at_uri(&reference.uri).map_err(|error| error.to_string())?;
+    Ok(CommentRef::new(address, reference.cid))
+}
+
+#[derive(Deserialize)]
+struct StoredComment {
+    subject: StoredRef,
+    #[serde(rename = "replyTo", default)]
+    reply_to: Option<StoredRef>,
+}
+
+fn decode_stored(body: &RecordBody) -> Result<Comment, String> {
+    let stored: StoredComment = serde_ipld_dagcbor::from_slice(body.as_bytes())
+        .map_err(|error| error.to_string())?;
+    Ok(Comment {
+        subject: stored.subject.cid,
+        reply: stored.reply_to.map(stored_ref).transpose()?,
+    })
+}
+
 crate::social_cob! {
     body = Comment,
     change = CommentChange,
     cob = CommentCob,
     collection = knot_record::comment::COMMENT_COLLECTION,
     opening = Opening::Contribution,
+    stored = decode_stored,
 }
 
 #[cfg(test)]
