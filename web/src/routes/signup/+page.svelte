@@ -9,6 +9,8 @@
 	import Turnstile from "#lib/components/ui/Turnstile.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
+	import { mailClientFor } from "#lib/mailClient.ts";
+	import type { ResolvedPathname } from "$app/types";
 
 	const appPath = (path: string) => resolve(path as "/");
 	const deliberiUrl = $derived(page.data.publicConfig?.deliberiUrl as string | undefined);
@@ -62,6 +64,15 @@
 		resent = true;
 		startCooldown();
 	});
+
+	const mailClient = $derived(mailClientFor(sentEmail));
+
+	const changeEmail = () => {
+		sent = false;
+		resent = false;
+		turnstileToken = "";
+		email = sentEmail;
+	};
 
 	const startCooldown = () => {
 		now = Date.now();
@@ -123,9 +134,25 @@
 				{/if}
 			</button>
 
-			<Button href={appPath("/")} class="my-xs mt-md w-full typography-paragraph-large">
-				Back to home
-			</Button>
+			<button
+				type="button"
+				class="self-start text-foreground-default underline"
+				onclick={changeEmail}
+			>
+				Use a different email
+			</button>
+
+			{#if mailClient}
+				<Button
+					href={mailClient.url as ResolvedPathname}
+					target="_blank"
+					rel="external noopener noreferrer"
+					variant="primary"
+					class="my-xs mt-md w-full typography-paragraph-large"
+				>
+					Open {mailClient.name}
+				</Button>
+			{/if}
 		</div>
 	{:else}
 		<form class="mt-md" onsubmit={submit.run}>
