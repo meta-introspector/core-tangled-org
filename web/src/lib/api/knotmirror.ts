@@ -1,14 +1,12 @@
 import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
 import { buildUrl, jsonGet, rawGet } from "#lib/api/_request.ts";
 import { nsidOf } from "#lib/api/syntax.ts";
-import type * as RepoBlob from "#lib/api/lexicons/types/sh/tangled/repo/blob.ts";
 import type * as GitDefs from "#lib/api/lexicons/types/org/tangled/git/defs.ts";
 import type * as MirrorGetRef from "#lib/api/lexicons/types/org/tangled/temp/git/getRef.ts";
 import type * as MirrorEntry from "#lib/api/lexicons/types/org/tangled/temp/git/getEntry.ts";
 import type * as MirrorListBranches from "#lib/api/lexicons/types/org/tangled/temp/git/listBranches.ts";
 import type * as MirrorListTags from "#lib/api/lexicons/types/org/tangled/temp/git/listTags.ts";
 import type * as MirrorTree from "#lib/api/lexicons/types/org/tangled/temp/git/getTree.ts";
-import type * as Tree from "#lib/api/lexicons/types/sh/tangled/repo/tree.ts";
 import { treeEntryKind } from "#lib/api/repo.ts";
 
 const TREE_NSID = nsidOf("org.tangled.temp.git.getTree");
@@ -62,6 +60,32 @@ type LastCommit = {
 	author?: { name: string; email: string; when: string };
 };
 
+export interface RepoTreeEntry {
+	name: string;
+	mode: string;
+	size: number;
+	lastCommit?: LastCommit;
+}
+
+export interface RepoTree {
+	ref: string;
+	lastCommit?: LastCommit;
+	files: RepoTreeEntry[];
+	readme?: { filename: string; contents: string };
+}
+
+export interface RepoBlob {
+	path: string;
+	ref: string;
+	size?: number;
+	isBinary?: boolean;
+	encoding?: "utf-8";
+	content?: string;
+	fileTooLarge?: boolean;
+	lastCommit?: LastCommit;
+	submodule?: { name: string; url: string };
+}
+
 const normalizeCommit = (commit: GitDefs.Commit | undefined): LastCommit | undefined =>
 	commit
 		? {
@@ -78,14 +102,14 @@ const normalizeCommit = (commit: GitDefs.Commit | undefined): LastCommit | undef
 			}
 		: undefined;
 
-const normalizeTree = (tree: MirrorTree.$output, ref: string): Tree.$output => ({
+const normalizeTree = (tree: MirrorTree.$output, ref: string): RepoTree => ({
 	ref,
 	lastCommit: normalizeCommit(tree.lastCommit),
 	files: tree.entries.map((entry) => ({
 		name: entry.name,
 		mode: entry.mode,
 		size: entry.size,
-		last_commit: normalizeCommit(entry.lastCommit)
+		lastCommit: normalizeCommit(entry.lastCommit)
 	}))
 });
 
@@ -99,7 +123,7 @@ export const blob = async (
 	params: { repo: string; ref: string; path: string },
 	maxBytes: number,
 	init?: XrpcRequestInit
-): Promise<RepoBlob.$output> => {
+): Promise<RepoBlob> => {
 	const meta = await entry(ctx, params, init);
 	const lastCommit = normalizeCommit(meta.lastCommit);
 
@@ -155,7 +179,7 @@ export const tree = async (
 	ctx: BobbinContext,
 	params: { repo: string; ref: string; path?: string },
 	init?: XrpcRequestInit
-): Promise<Tree.$output> => {
+): Promise<RepoTree> => {
 	const response = await jsonGet<MirrorTree.$output>(ctx, TREE_NSID, params, init);
 	const result = normalizeTree(response, params.ref);
 	const readme = response.entries.find((entry) => isReadmeFile(entry.name, entry.mode));

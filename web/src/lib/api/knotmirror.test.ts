@@ -53,7 +53,7 @@ describe("knotmirror.tree", () => {
 		expect(tree.readme).toEqual({ filename: "README.md", contents: "# hello" });
 		expect(tree.files[0]).toMatchObject({ name: "README.md", mode: "0100644" });
 		expect(tree.ref).toBe("main");
-		expect(tree.files[0].last_commit?.when).toBe("2026-07-02T00:00:00Z");
+		expect(tree.files[0].lastCommit?.when).toBe("2026-07-02T00:00:00Z");
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 
 		const treeUrl = new URL(String(fetchMock.mock.calls[0][0]));

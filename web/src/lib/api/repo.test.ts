@@ -201,13 +201,13 @@ describe("refNamesByCommitHash", () => {
 });
 
 describe("toTreeEntrySummary", () => {
-	it("carries the last commit over from snake_case", () => {
+	it("carries the last commit over", () => {
 		expect(
 			toTreeEntrySummary({
 				name: "flake.nix",
 				mode: "0100644",
 				size: 213,
-				last_commit: { hash: "f0b11b85", message: "init", when: "2026-07-01T10:00:00Z" }
+				lastCommit: { hash: "f0b11b85", message: "init", when: "2026-07-01T10:00:00Z" }
 			})
 		).toEqual({
 			name: "flake.nix",

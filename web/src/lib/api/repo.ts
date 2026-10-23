@@ -16,7 +16,7 @@ import {
 import type { $output as ImportStatusOutput } from "#lib/api/lexicons/types/org/tangled/repo/getImportStatus.ts";
 import { httpStatusFor } from "#lib/api/load.ts";
 import { didFromUri } from "#lib/api/uri.ts";
-import type * as Tree from "#lib/api/lexicons/types/sh/tangled/repo/tree.ts";
+import type { RepoTreeEntry } from "#lib/api/knotmirror.ts";
 import type * as ListBranches from "#lib/api/lexicons/types/org/tangled/temp/git/listBranches.ts";
 import type * as ListTags from "#lib/api/lexicons/types/org/tangled/temp/git/listTags.ts";
 
@@ -321,13 +321,13 @@ export interface TreeEntrySummary {
 	lastCommitMessage?: string;
 }
 
-export const toTreeEntrySummary = (entry: Tree.TreeEntry): TreeEntrySummary => ({
+export const toTreeEntrySummary = (entry: RepoTreeEntry): TreeEntrySummary => ({
 	name: entry.name,
 	kind: treeEntryKind(entry.mode),
 	size: entry.size,
-	lastCommitHash: entry.last_commit?.hash,
-	lastCommitWhen: entry.last_commit?.when,
-	lastCommitMessage: entry.last_commit?.message
+	lastCommitHash: entry.lastCommit?.hash,
+	lastCommitWhen: entry.lastCommit?.when,
+	lastCommitMessage: entry.lastCommit?.message
 });
 
 export const tagsByCommitHash = (
