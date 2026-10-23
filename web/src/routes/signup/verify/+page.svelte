@@ -233,18 +233,16 @@
 					? "This sign-up link is incomplete. Open the link from your email again, or get a new one."
 					: "This sign-up link has expired or was already used. Links work for 24 hours."}
 			</p>
-			<Button href={appPath("/signup")} class="my-xs mt-xl w-full typography-paragraph-large">
+			<Button
+				href={appPath("/signup")}
+				variant="primary"
+				class="my-xs mt-xl w-full typography-paragraph-large"
+			>
 				Get a new link
 			</Button>
 		</div>
 	{:else}
 		<form class="mt-md" novalidate {onsubmit}>
-			{#if linkEmail}
-				<p class="mb-xs typography-paragraph-small text-foreground-subtle">
-					Creating an account for <span class="text-foreground-default">{linkEmail}</span
-					>.
-				</p>
-			{/if}
 			<div class="flex flex-col">
 				<label
 					for="signup-username"
@@ -330,6 +328,7 @@
 
 			<Button
 				type="submit"
+				variant="primary"
 				loading={submit.loading}
 				spinnerClass="size-4"
 				aria-label={submit.loading ? "Creating account" : undefined}
