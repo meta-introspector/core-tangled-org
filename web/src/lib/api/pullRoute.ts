@@ -43,6 +43,9 @@ export interface PullInterdiffView {
 
 export type PullView = PullDiffView | PullInterdiffView;
 
+export const versionSegment = (view: PullView): string =>
+	view.mode === "diff" ? `${view.version}` : `${view.oldVersion}..${view.version}`;
+
 // a bad version sends you to the newest one, a bad range only drops itself
 export type PullRouteRedirect = { redirect: "latest" | "version" };
 

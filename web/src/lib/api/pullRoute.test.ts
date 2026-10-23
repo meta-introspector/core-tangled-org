@@ -4,6 +4,7 @@ import {
 	parseDiffRoute,
 	parseInterdiffRoute,
 	parseRange,
+	versionSegment,
 	type PullView
 } from "#lib/api/pullRoute.ts";
 
@@ -86,5 +87,17 @@ describe("parseInterdiffRoute", () => {
 		expect(parseInterdiffRoute(versions, "0..9")).toEqual({ redirect: "latest" });
 		expect(parseInterdiffRoute(versions, "foo..1")).toEqual({ redirect: "latest" });
 		expect(parseInterdiffRoute(versions, "..1")).toEqual({ redirect: "latest" });
+	});
+});
+
+describe("versionSegment", () => {
+	it("parses back to the same view", () => {
+		for (const segment of ["0", "1", "0..1", "1..1"]) {
+			expect(versionSegment(view(segment))).toBe(segment);
+		}
+	});
+
+	it("pins latest to its number", () => {
+		expect(versionSegment(view("latest"))).toBe("1");
 	});
 });
