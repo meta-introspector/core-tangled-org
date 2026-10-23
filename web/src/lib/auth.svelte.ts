@@ -50,8 +50,10 @@ const PLC_DIRECTORY_URL = (import.meta.env.VITE_PLC_DIRECTORY_URL as string | un
 	""
 );
 
+export const handleResolver = handleResolverFor(HANDLE_RESOLVER_URLS);
+
 const identityResolver = new LocalActorResolver({
-	handleResolver: handleResolverFor(HANDLE_RESOLVER_URLS),
+	handleResolver,
 	didDocumentResolver: new CompositeDidDocumentResolver({
 		methods: {
 			plc: new PlcDidDocumentResolver(PLC_DIRECTORY_URL ? { apiUrl: PLC_DIRECTORY_URL } : {}),

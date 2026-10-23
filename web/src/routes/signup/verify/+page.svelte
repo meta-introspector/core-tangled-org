@@ -8,6 +8,9 @@
 	import Input from "#lib/components/ui/Input.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import { pingIndexNow } from "#lib/api/indexnow.ts";
+	import { handleResolver } from "#lib/auth.svelte.ts";
+	import { DidNotFoundError } from "@atcute/identity-resolver";
+	import type { Handle } from "@atcute/lexicons/syntax";
 	import {
 		isValidSubdomain,
 		SUBDOMAIN_MAX_LENGTH,
@@ -22,6 +25,9 @@
 	const missingToken = $derived(!page.url.searchParams.get("token"));
 
 	const PASSWORD_MIN_LENGTH = 8;
+	const HANDLE_SUFFIX = ".tngl.sh";
+	const AVAILABILITY_DELAY_MS = 400;
+	const USERNAME_TAKEN = "This username is taken. Choose another one.";
 
 	let username = $state("");
 	let password = $state("");
@@ -49,18 +55,42 @@
 	let rejected = $state<{ field: "username" | "password"; value: string; message: string }>();
 	const rejectionFor = (field: "username" | "password", value: string) =>
 		rejected?.field === field && rejected.value === value ? rejected.message : null;
+	let availability = $state<{ username: string; taken: boolean }>();
+	const usernameTaken = $derived(availability?.username === username && availability.taken);
+	const usernameAvailable = $derived(availability?.username === username && !availability.taken);
+	$effect(() => {
+		const candidate = username;
+		if (usernameProblem) return;
+		const controller = new AbortController();
+		const timer = setTimeout(() => {
+			handleResolver
+				.resolve(`${candidate}${HANDLE_SUFFIX}` as Handle, { signal: controller.signal })
+				.then(
+					() => (availability = { username: candidate, taken: true }),
+					(cause: unknown) => {
+						if (cause instanceof DidNotFoundError) {
+							availability = { username: candidate, taken: false };
+						}
+					}
+				);
+		}, AVAILABILITY_DELAY_MS);
+		return () => {
+			clearTimeout(timer);
+			controller.abort();
+		};
+	});
+
 	const usernameError = $derived(
-		rejectionFor("username", username) ?? (usernameTouched ? usernameProblem : null)
+		rejectionFor("username", username) ??
+			(usernameTaken ? USERNAME_TAKEN : null) ??
+			(usernameTouched ? usernameProblem : null)
 	);
 	const passwordError = $derived(
 		rejectionFor("password", password) ?? (passwordTouched ? passwordProblem : null)
 	);
 
 	const FIELD_REJECTIONS: Record<string, { field: "username" | "password"; message: string }> = {
-		UsernameNotAvailable: {
-			field: "username",
-			message: "This username is taken. Choose another one."
-		},
+		UsernameNotAvailable: { field: "username", message: USERNAME_TAKEN },
 		InvalidUsername: {
 			field: "username",
 			message: "This username isn't allowed. Choose another one."
@@ -160,7 +190,7 @@
 		event.preventDefault();
 		usernameTouched = true;
 		passwordTouched = true;
-		if (usernameProblem) return usernameElement?.focus();
+		if (usernameProblem || usernameTaken) return usernameElement?.focus();
 		if (passwordProblem) return passwordElement?.focus();
 		void submit.run();
 	};
@@ -241,7 +271,7 @@
 					error={!!usernameError}
 					aria-describedby="signup-username-hint"
 					class="w-full"
-					suffix=".tngl.sh"
+					suffix={HANDLE_SUFFIX}
 					suffixInline
 					suffixClass="-ml-2.5 text-foreground-muted"
 				/>
@@ -249,9 +279,14 @@
 					id="signup-username-hint"
 					class="mt-2xs typography-paragraph-small {usernameError
 						? 'text-foreground-danger'
-						: 'text-foreground-subtle'}"
+						: usernameAvailable
+							? 'text-foreground-success'
+							: 'text-foreground-subtle'}"
 				>
-					{usernameError ?? "Lowercase letters, digits, and hyphens; 4-63 characters."}
+					{usernameError ??
+						(usernameAvailable
+							? `${username}${HANDLE_SUFFIX} is available.`
+							: "Lowercase letters, digits, and hyphens; 4-63 characters.")}
 				</p>
 			</div>
 
