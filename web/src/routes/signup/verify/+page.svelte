@@ -10,7 +10,7 @@
 	import Field from "#lib/components/ui/Field.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import LogIn from "$icon/log-in";
-	import UserCheck from "$icon/user-check";
+	import UserPlus from "$icon/user-plus";
 	import Link from "$icon/link";
 	import { pingIndexNow } from "#lib/api/indexnow.ts";
 	import { handleResolver } from "#lib/auth.svelte.ts";
@@ -328,7 +328,7 @@
 				<Button
 					type="submit"
 					variant="primary"
-					icon={UserCheck}
+					icon={UserPlus}
 					loading={submit.loading}
 					spinnerClass="size-4"
 					aria-label={submit.loading ? "Creating account" : undefined}

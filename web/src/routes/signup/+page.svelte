@@ -13,7 +13,7 @@
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
 	import RefreshCw from "$icon/refresh-cw";
 	import Pencil from "$icon/pencil";
-	import UserPlus from "$icon/user-plus";
+	import Mail from "$icon/mail";
 
 	const appPath = (path: string) => resolve(path as "/");
 	const deliberiUrl = $derived(page.data.publicConfig?.deliberiUrl as string | undefined);
@@ -213,7 +213,7 @@
 					<Button
 						type="submit"
 						variant="primary"
-						icon={UserPlus}
+						icon={Mail}
 						loading={submit.loading}
 						disabled={blockedReason !== null}
 						spinnerClass="size-4"
