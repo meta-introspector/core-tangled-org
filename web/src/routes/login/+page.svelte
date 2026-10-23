@@ -72,6 +72,7 @@
 				inputmode="url"
 				required
 				placeholder="alice.tngl.sh"
+				placement="above"
 				size="large"
 				class="w-full"
 			/>

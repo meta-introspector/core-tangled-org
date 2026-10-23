@@ -35,6 +35,7 @@
 		loading?: boolean;
 		size?: InputProps["size"];
 		panelClass?: string;
+		placement?: "below" | "above";
 	};
 
 	let {
@@ -45,6 +46,7 @@
 		loading: inputLoading = false,
 		size = "regular",
 		panelClass,
+		placement = "below",
 		autocomplete = "off",
 		spellcheck = false,
 		element = $bindable(),
@@ -67,7 +69,13 @@
 	let request: AbortController | undefined;
 	let panelEl = $state<HTMLElement>();
 
-	const showResults = $derived(open && value.trim() !== "" && status !== "idle");
+	const above = $derived(placement === "above");
+	const settledEmpty = $derived(
+		(status === "ready" || status === "failed") && actors.length === 0
+	);
+	const showResults = $derived(
+		open && value.trim() !== "" && status !== "idle" && !(above && settledEmpty)
+	);
 
 	const loadActors = async (query: string) => {
 		const controller = new AbortController();
@@ -93,12 +101,12 @@
 		if (selected !== undefined) selected = undefined;
 		if (timer !== undefined) clearTimeout(timer);
 		request?.abort();
-		actors = [];
 		activeIndex = -1;
-		status = "idle";
 
 		const query = value.trim();
 		if (query === "") {
+			actors = [];
+			status = "idle";
 			open = false;
 		} else {
 			open = true;
@@ -116,7 +124,13 @@
 	};
 
 	const handleKeydown: NonNullable<InputProps["onkeydown"]> = (event) => {
-		switch (event.key) {
+		const key =
+			above && (event.key === "ArrowUp" || event.key === "ArrowDown")
+				? event.key === "ArrowUp"
+					? "ArrowDown"
+					: "ArrowUp"
+				: event.key;
+		switch (key) {
 			case "ArrowDown":
 				if (actors.length === 0) break;
 				event.preventDefault();
@@ -199,10 +213,20 @@
 		popover="manual"
 		style="position-anchor: {anchorName}"
 		class={slots.panel({
-			class: ["actor-input-panel", "shadow-regular dark:shadow-none", panelClass]
+			class: [
+				"actor-input-panel",
+				above && "actor-input-panel-above",
+				"shadow-regular dark:shadow-none",
+				panelClass
+			]
 		})}
 	>
-		<div id={resultListId} role="listbox" aria-label="Actors" class={slots.options()}>
+		<div
+			id={resultListId}
+			role="listbox"
+			aria-label="Users"
+			class={slots.options({ class: above && "flex flex-col-reverse" })}
+		>
 			{#if actors.length > 0}
 				{#each actors as actor, index (actor.did)}
 					<button
@@ -224,11 +248,11 @@
 					</button>
 				{/each}
 			{:else if status === "loading"}
-				<p class={slots.empty()}>Searching…</p>
+				<p class={slots.empty()}>Searching users…</p>
 			{:else if status === "failed"}
-				<p class={slots.empty()}>Couldn’t load actors</p>
+				<p class={slots.empty()}>Couldn’t load users</p>
 			{:else}
-				<p class={slots.empty()}>No actors found</p>
+				<p class={slots.empty()}>No users found</p>
 			{/if}
 		</div>
 	</div>
@@ -242,6 +266,12 @@
 			position-area: block-end span-inline-end;
 			position-try: flip-block;
 			width: anchor-size(width);
+		}
+
+		.actor-input-panel-above {
+			margin-top: 0;
+			margin-bottom: 0.25rem;
+			position-area: block-start span-inline-end;
 		}
 	}
 </style>
