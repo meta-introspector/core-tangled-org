@@ -31,11 +31,7 @@ describe("oauth client scope", () => {
 
 	it("keeps legacy sh.tangled scopes to the collections the client writes", () => {
 		const legacy = metadata.scope.split(" ").filter((scope) => scope.includes("sh.tangled."));
-		expect(legacy).toEqual([
-			"repo:sh.tangled.feed.comment",
-			"repo:sh.tangled.repo.issue",
-			"rpc:sh.tangled.repo.describeRepo?aud=*"
-		]);
+		expect(legacy).toEqual(["repo:sh.tangled.feed.comment", "repo:sh.tangled.repo.issue"]);
 	});
 });
 

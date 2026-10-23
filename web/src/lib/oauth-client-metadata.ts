@@ -82,7 +82,6 @@ const scopes = [
 	"rpc:org.tangled.graph.listNetworkVouches?aud=*",
 	"rpc:org.tangled.repo.createRepo?aud=*",
 	"rpc:org.tangled.repo.deleteRepo?aud=*",
-	"rpc:sh.tangled.repo.describeRepo?aud=*",
 	"rpc:org.tangled.repo.mintToken?aud=*",
 	"rpc:org.tangled.review.submitPatch?aud=*",
 	"rpc:org.tangled.git.setDefaultBranch?aud=*",
