@@ -119,7 +119,7 @@ func (x *Xrpc) AccountBeginSignup(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger.With("handler", "AccountBeginSignup")
 
 	if !x.Config.SignupEnabled() {
-		writeError(w, xrpcErrorTag("SignupDisabled", "signup is not currently enabled"), http.StatusFailedDependency)
+		writeError(w, xrpcErrorTag("SignupDisabled", "signing up is not currently enabled"), http.StatusFailedDependency)
 		return
 	}
 
@@ -195,7 +195,7 @@ func (x *Xrpc) AccountBeginSignup(w http.ResponseWriter, r *http.Request) {
 
 	link := x.signupLink(token)
 	text, html := signupLinkEmail(link, x.Config.Resend.AssetsURL)
-	if err := x.Sender.Send(email, "Complete your Tangled signup", text, html); err != nil {
+	if err := x.Sender.Send(email, "Finish signing up for Tangled", text, html); err != nil {
 		l.Error("failed to send signup email", "err", err)
 		writeError(w, errInternal, http.StatusInternalServerError)
 		return
@@ -209,7 +209,7 @@ func (x *Xrpc) AccountResendSignup(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger.With("handler", "AccountResendSignup")
 
 	if !x.Config.SignupEnabled() {
-		writeError(w, xrpcErrorTag("SignupDisabled", "signup is not currently enabled"), http.StatusFailedDependency)
+		writeError(w, xrpcErrorTag("SignupDisabled", "signing up is not currently enabled"), http.StatusFailedDependency)
 		return
 	}
 
@@ -230,7 +230,7 @@ func (x *Xrpc) AccountResendSignup(w http.ResponseWriter, r *http.Request) {
 			if serr := db.DeleteExpiredInflightSignups(x.DB); serr != nil {
 				l.Error("failed to sweep expired signups", "err", serr)
 			}
-			writeError(w, xrpcErrorTag("NoPendingSignup", "there is no pending signup for this email; start again from the signup page"), http.StatusNotFound)
+			writeError(w, xrpcErrorTag("NoPendingSignup", "no link is waiting for this email; sign up again"), http.StatusNotFound)
 			return
 		}
 		l.Error("failed to get inflight signup", "err", err)
@@ -245,7 +245,7 @@ func (x *Xrpc) AccountResendSignup(w http.ResponseWriter, r *http.Request) {
 
 	link := x.signupLink(inflight.VerificationToken)
 	text, html := signupLinkEmail(link, x.Config.Resend.AssetsURL)
-	if err := x.Sender.Send(email, "Complete your Tangled signup", text, html); err != nil {
+	if err := x.Sender.Send(email, "Finish signing up for Tangled", text, html); err != nil {
 		l.Error("failed to resend signup email", "err", err)
 		writeError(w, errInternal, http.StatusInternalServerError)
 		return
@@ -261,7 +261,7 @@ func (x *Xrpc) AccountGetSignup(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger.With("handler", "AccountGetSignup")
 
 	if !x.Config.SignupEnabled() {
-		writeError(w, xrpcErrorTag("SignupDisabled", "signup is not currently enabled"), http.StatusFailedDependency)
+		writeError(w, xrpcErrorTag("SignupDisabled", "signing up is not currently enabled"), http.StatusFailedDependency)
 		return
 	}
 
@@ -292,21 +292,21 @@ func (x *Xrpc) signupLink(token string) string {
 const signupLinkNotice = "This link expires in 24 hours. If you didn't request it, you can ignore this email."
 
 func signupLinkEmail(link, assetsURL string) (text, html string) {
-	text = "Complete your Tangled signup: " + link + "\n\n" + signupLinkNotice
-	body := `<p style="font-size:16px;padding:16px 0;margin:0;">Complete your Tangled signup by clicking the link below:</p>
+	text = "Finish signing up for Tangled: " + link + "\n\n" + signupLinkNotice
+	body := `<p style="font-size:16px;padding:16px 0;margin:0;">Finish signing up for Tangled by clicking the link below:</p>
 <p style="font-size:16px;padding:0 0 16px 0;margin:0;">
-  <a href="` + link + `" style="color:#111827;text-decoration:underline;font-weight:400;">Complete signup</a>
+  <a href="` + link + `" style="color:#111827;text-decoration:underline;font-weight:400;">Finish signing up</a>
 </p>
 <p style="font-size:16px;padding:0 0 16px 0;margin:0;color:#6b7280;">or open: ` + link + `</p>
 <p style="font-size:16px;padding:0;margin:0;color:#6b7280;">` + signupLinkNotice + `</p>`
-	return text, emailtemplate.Shell("Complete your Tangled signup", body, assetsURL)
+	return text, emailtemplate.Shell("Finish signing up for Tangled", body, assetsURL)
 }
 
 func (x *Xrpc) AccountCompleteSignup(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger.With("handler", "AccountCompleteSignup")
 
 	if !x.Config.SignupEnabled() {
-		writeError(w, xrpcErrorTag("SignupDisabled", "signup is not currently enabled"), http.StatusFailedDependency)
+		writeError(w, xrpcErrorTag("SignupDisabled", "signing up is not currently enabled"), http.StatusFailedDependency)
 		return
 	}
 

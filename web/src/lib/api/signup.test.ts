@@ -79,8 +79,7 @@ describe("resendSignup", () => {
 			new Response(
 				JSON.stringify({
 					error: "NoPendingSignup",
-					message:
-						"there is no pending signup for this email; start again from the signup page"
+					message: "no link is waiting for this email; sign up again"
 				}),
 				{
 					status: 404,
@@ -89,7 +88,7 @@ describe("resendSignup", () => {
 			)
 		);
 		await expect(resendSignup("https://deliberi.test", "a@b.co", fetchMock)).rejects.toThrow(
-			"There is no pending signup for this email; start again from the signup page."
+			"No link is waiting for this email; sign up again."
 		);
 	});
 });
