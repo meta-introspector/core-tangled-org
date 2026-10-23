@@ -74,7 +74,7 @@
 			<img src="/logos/logotype.svg" alt="tangled" class="h-24 w-48 dark:invert" />
 		</a>
 		<p class="text-center typography-heading-4 font-normal text-foreground-default italic">
-			your code forge for the next decade.
+			Your code forge for the next decade
 		</p>
 	</div>
 

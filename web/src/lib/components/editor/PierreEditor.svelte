@@ -37,10 +37,19 @@
 		const initialContents = untrack(() => contents);
 		const initialWrap = untrack(() => wrap);
 
-		const created = new File<undefined, undefined>(
+		// pierre hands its re-renders (a finished highlight) to the owner; it renders
+		// itself while an edit session is attached
+		const created: File<undefined, undefined> = new File<undefined, undefined>(
 			pierreFileOptions(initialWrap),
 			undefined,
-			true
+			() =>
+				created.render({
+					file: {
+						name: untrack(() => name),
+						contents: editor?.getText() ?? untrack(() => contents)
+					},
+					forceRender: true
+				})
 		);
 
 		created.hydrate({
