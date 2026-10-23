@@ -214,7 +214,9 @@ them per DID with `org.tangled.temp.spindle.quota.*` or `spindle quota`.
 adds its wall-clock minutes (rounded up, from when it starts running, not
 from when it queues) to the owner and the repo, and a workflow that starts
 once either is used up fails with `quota_denied`. Running workflows are
-never stopped. The per-DID override resource is `ci_minutes_monthly`.
+never stopped. A run is billed to the month it finishes, and a workflow
+shorter than a minute still costs one full minute. The per-DID override
+resource is `ci_minutes_monthly`.
 
 ## OIDC
 
