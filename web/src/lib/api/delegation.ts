@@ -22,7 +22,7 @@ const createdDelegateSchema = v.object({
 
 export type CreatedDelegate = v.InferInput<typeof createdDelegateSchema>;
 
-export const GATE_CREATE_DELEGATE_NSID = nsidOf("sh.tangled.delegation.createAccount");
+export const GATE_CREATE_DELEGATE_NSID = nsidOf("org.tangled.delegation.createAccount");
 
 export interface DelegationService {
 	serviceUrl: string;
