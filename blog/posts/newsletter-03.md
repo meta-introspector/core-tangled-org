@@ -2,6 +2,7 @@
 atroot: true
 template:
 slug: newsletter-03
+rkey: 3mqatpzn222v6
 title: Newsletter 03
 subtitle: Code search, focus mode, microVM CI and a new home
 image: https://assets.tangled.network/blog/newsletter/03/og.png

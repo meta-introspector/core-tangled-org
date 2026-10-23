@@ -2,6 +2,7 @@
 atroot: true
 template:
 slug: newsletter-01
+rkey: 3mjl43rhc22oe
 title: Newsletter 01 — Hello!
 subtitle: Kicking off our newsletter!
 image: https://assets.tangled.network/blog/newsletter-01.png

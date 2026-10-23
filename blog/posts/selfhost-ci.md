@@ -2,6 +2,7 @@
 atroot: true
 template:
 slug: selfhost-ci
+rkey: 3mtafgz5k22x6
 title: Run your own CI
 subtitle: It is worth it
 image: https://assets.tangled.network/blog/rare.png

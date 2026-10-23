@@ -2,6 +2,7 @@
 atroot: true
 template:
 slug: seed
+rkey: 3mfzx4dpk227g
 title: Announcing our €3,8M seed round
 subtitle: And more on what's next
 date: 2026-03-02

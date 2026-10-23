@@ -2,6 +2,7 @@
 atroot: true
 template:
 slug: 6-months
+rkey: 3m3nzksuk22wn
 title: 6 months of Tangled
 subtitle: A quick recap, and notes on the future
 date: 2025-10-21

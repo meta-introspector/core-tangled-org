@@ -2,6 +2,7 @@
 atroot: true
 template:
 slug: docs
+rkey: 3mc6qba4s22am
 title: We rolled our own documentation site
 subtitle: You don't need Mintlify
 date: 2026-01-12

@@ -28,6 +28,7 @@
   };
 in
   runCommandLocal "blog" {
+    passthru.bin = blog-bin;
     TANGLED_AVATAR_SHARED_SECRET = builtins.getEnv "TANGLED_AVATAR_SHARED_SECRET";
   } ''
     mkdir -p working
@@ -41,5 +42,5 @@ in
     ${blog-bin}/bin/blog build
 
     mkdir -p $out
-    cp -r build/* $out/
+    cp -r build/. $out/
   ''

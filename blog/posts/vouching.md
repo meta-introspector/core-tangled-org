@@ -2,6 +2,7 @@
 atroot: true
 template:
 slug: vouching
+rkey: 3mkqt3lek2234
 title: Combat LLM spam by building a web of trust
 subtitle: Vouching on Tangled!
 image: https://assets.tangled.network/vouch.png

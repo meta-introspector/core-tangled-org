@@ -2,6 +2,7 @@
 atroot: true
 template:
 slug: federation
+rkey: 3mkls5qh222ng
 title: We need a federation of forges
 subtitle: Git is decentralized, but what of the rest?
 image: https://assets.tangled.network/blog/federation/Light-OG.png

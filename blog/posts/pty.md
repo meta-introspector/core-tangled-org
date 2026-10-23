@@ -2,6 +2,7 @@
 atroot: true
 template:
 slug: ssh
+rkey: 3mmupogss22ul
 title: Tail CI logs over SSH
 subtitle: Never leave your terminal to check on CI!
 image: https://assets.tangled.network/blog/pty/astral-projection.webp

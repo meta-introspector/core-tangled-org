@@ -2,6 +2,7 @@
 atroot: true
 template:
 slug: bobbin
+rkey: 3mqif4rzc22uh
 title: Introducing Bobbin
 subtitle: A diskless, API-only AppView for Tangled
 image: https://assets.tangled.network/blog/bobbin.png

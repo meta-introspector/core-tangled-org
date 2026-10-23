@@ -10,6 +10,10 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/bluesky-social/indigo/atproto/atclient"
+	"github.com/bluesky-social/indigo/atproto/identity"
+	"github.com/bluesky-social/indigo/atproto/syntax"
+
 	"tangled.org/core/appview/config"
 	"tangled.org/core/appview/pages"
 	"tangled.org/core/blog"
@@ -24,7 +28,7 @@ const (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: blog <build|serve> [flags]")
+		fmt.Fprintln(os.Stderr, "usage: blog <build|serve|publish> [flags]")
 		os.Exit(1)
 	}
 
@@ -35,6 +39,11 @@ func main() {
 	case "build":
 		if err := runBuild(ctx, logger); err != nil {
 			logger.Error("build failed", "err", err)
+			os.Exit(1)
+		}
+	case "publish":
+		if err := runPublish(ctx); err != nil {
+			logger.Error("publish failed", "err", err)
 			os.Exit(1)
 		}
 	case "serve":
@@ -98,13 +107,28 @@ func runBuild(ctx context.Context, logger *slog.Logger) error {
 	}
 
 	// atom feed
-	baseURL := "https://blog.tangled.org"
-	atom, err := blog.AtomFeed(posts, baseURL)
+	atom, err := blog.AtomFeed(posts, blog.BaseURL)
 	if err != nil {
 		return fmt.Errorf("generating atom feed: %w", err)
 	}
 	if err := os.WriteFile(filepath.Join(outDir, "feed.xml"), []byte(atom), 0644); err != nil {
 		return fmt.Errorf("writing feed: %w", err)
+	}
+
+	jsonFeed, err := blog.JSONFeed(posts, blog.BaseURL)
+	if err != nil {
+		return fmt.Errorf("generating json feed: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(outDir, "feed.json"), []byte(jsonFeed), 0644); err != nil {
+		return fmt.Errorf("writing json feed: %w", err)
+	}
+
+	wellKnown := filepath.Join(outDir, ".well-known")
+	if err := os.MkdirAll(wellKnown, 0755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(wellKnown, "site.standard.publication"), []byte(blog.PublicationURI()), 0644); err != nil {
+		return fmt.Errorf("writing publication verification: %w", err)
 	}
 
 	// copy embedded static assets into build/static/ so Cloudflare Pages
@@ -137,6 +161,25 @@ func copyFS(src fs.FS, destDir string) error {
 		}
 		return os.WriteFile(dest, data, 0644)
 	})
+}
+
+func runPublish(ctx context.Context) error {
+	password := os.Getenv("BLOG_APP_PASSWORD")
+	if password == "" {
+		return fmt.Errorf("BLOG_APP_PASSWORD is not set")
+	}
+
+	posts, err := blog.Posts(postsDir)
+	if err != nil {
+		return fmt.Errorf("parsing posts: %w", err)
+	}
+
+	client, err := atclient.LoginWithPassword(ctx, identity.DefaultDirectory(), syntax.AtIdentifier(blog.RepoDID), password, "", nil)
+	if err != nil {
+		return fmt.Errorf("logging in: %w", err)
+	}
+
+	return blog.Publish(ctx, client, posts)
 }
 
 func runServe(ctx context.Context, logger *slog.Logger, addr string) error {
@@ -194,13 +237,28 @@ func runServe(ctx context.Context, logger *slog.Logger, addr string) error {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		atom, err := blog.AtomFeed(posts, "https://blog.tangled.org")
+		atom, err := blog.AtomFeed(posts, blog.BaseURL)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
 		w.Header().Set("Content-Type", "application/atom+xml")
 		fmt.Fprint(w, atom)
+	})
+
+	mux.HandleFunc("GET /feed.json", func(w http.ResponseWriter, r *http.Request) {
+		posts, err := blog.Posts(postsDir)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		jsonFeed, err := blog.JSONFeed(posts, blog.BaseURL)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/feed+json")
+		fmt.Fprint(w, jsonFeed)
 	})
 
 	// appview static files (tw.css, fonts, icons, logos)

@@ -15,6 +15,8 @@
 <meta name="twitter:title" content="{{ .Post.Meta.Title }}" />
 <meta name="twitter:description" content="{{ .Post.Meta.Subtitle }}" />
 <link rel="alternate" type="application/atom+xml" title="Atom" href="/feed.xml" />
+<link rel="alternate" type="application/feed+json" title="JSON Feed" href="/feed.json" />
+<link rel="site.standard.document" href="{{ .Post.DocumentURI }}" />
 {{ end }}
 
 {{ define "bodyClasses" }}!bg-white dark:!bg-gray-900{{ end }}

@@ -19,3 +19,7 @@ steps:
   - name: deploy
     command: |
       npx --yes wrangler pages deploy --branch master --project-name tangled-blog ./result
+
+  - name: publish standard.site records
+    command: |
+      $(nix build .#blog.bin --impure --no-link --print-out-paths)/bin/blog publish

@@ -3,6 +3,8 @@
 {{ define "extrameta" }}
 <meta name="description" content="The Tangled Blog" />
 <link rel="alternate" type="application/atom+xml" title="Atom" href="/feed.xml" />
+<link rel="alternate" type="application/feed+json" title="JSON Feed" href="/feed.json" />
+<link rel="site.standard.publication" href="{{ .PublicationURI }}" />
 {{ end }}
 
 <!-- overrides the default slate bg -->

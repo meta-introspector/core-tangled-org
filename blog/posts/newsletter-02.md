@@ -2,6 +2,7 @@
 atroot: true
 template:
 slug: newsletter-02
+rkey: 3mnvfqfsk22br
 title: Newsletter 02
 subtitle: Vouching, CI logs over SSH, and more
 image: https://assets.tangled.network/blog/newsletter/02/og.png

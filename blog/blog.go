@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"embed"
+	"fmt"
 	"html/template"
 	"io"
 	"io/fs"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/adrg/frontmatter"
+	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/gorilla/feeds"
 
 	"tangled.org/core/appview/pages"
@@ -31,12 +33,14 @@ type Author struct {
 
 type PostMeta struct {
 	Slug     string   `yaml:"slug"`
+	Rkey     string   `yaml:"rkey"`
 	Title    string   `yaml:"title"`
 	Subtitle string   `yaml:"subtitle"`
 	Date     string   `yaml:"date"`
 	Authors  []Author `yaml:"authors"`
 	Image    string   `yaml:"image"`
 	Draft    bool     `yaml:"draft"`
+	Announce bool     `yaml:"announce"`
 }
 
 type Post struct {
@@ -50,9 +54,10 @@ func (p Post) ParsedDate() time.Time {
 }
 
 type indexParams struct {
-	LoggedInUser any
-	Posts        []Post
-	Featured     []Post
+	LoggedInUser   any
+	Posts          []Post
+	Featured       []Post
+	PublicationURI template.URL
 }
 
 type postParams struct {
@@ -102,6 +107,13 @@ func parsePosts(postsDir string, includeDrafts bool) ([]Post, error) {
 			continue
 		}
 
+		if _, err := time.Parse("2006-01-02", meta.Date); err != nil {
+			return nil, fmt.Errorf("post %s: date %q is not YYYY-MM-DD: %w", entry.Name(), meta.Date, err)
+		}
+		if _, err := syntax.ParseTID(meta.Rkey); err != nil {
+			return nil, fmt.Errorf("post %s: rkey %q is not a TID, add \"rkey: %s\" to its frontmatter", entry.Name(), meta.Rkey, syntax.NewTIDNow(0))
+		}
+
 		htmlStr := rctx.RenderMarkdownWith(string(rest), markup.NewMarkdownWith("", textension.Dashes))
 
 		posts = append(posts, Post{
@@ -117,6 +129,21 @@ func parsePosts(postsDir string, includeDrafts bool) ([]Post, error) {
 	return posts, nil
 }
 
+func postURL(baseURL string, p Post) string {
+	return strings.TrimRight(baseURL, "/") + "/" + p.Meta.Slug
+}
+
+func authorNames(p Post) string {
+	var names strings.Builder
+	for i, a := range p.Meta.Authors {
+		if i > 0 {
+			names.WriteString(" & ")
+		}
+		names.WriteString(a.Name)
+	}
+	return names.String()
+}
+
 func AtomFeed(posts []Post, baseURL string) (string, error) {
 	feed := &feeds.Feed{
 		Title:   "The Tangled Blog",
@@ -126,26 +153,44 @@ func AtomFeed(posts []Post, baseURL string) (string, error) {
 	}
 
 	for _, p := range posts {
-		postURL := strings.TrimRight(baseURL, "/") + "/" + p.Meta.Slug
-
-		var authorName strings.Builder
-		for i, a := range p.Meta.Authors {
-			if i > 0 {
-				authorName.WriteString(" & ")
-			}
-			authorName.WriteString(a.Name)
-		}
-
 		feed.Items = append(feed.Items, &feeds.Item{
 			Title:       p.Meta.Title,
-			Link:        &feeds.Link{Href: postURL},
+			Link:        &feeds.Link{Href: postURL(baseURL, p)},
 			Description: p.Meta.Subtitle,
-			Author:      &feeds.Author{Name: authorName.String()},
+			Author:      &feeds.Author{Name: authorNames(p)},
 			Created:     p.ParsedDate(),
 		})
 	}
 
 	return feed.ToAtom()
+}
+
+func JSONFeed(posts []Post, baseURL string) (string, error) {
+	feed := &feeds.JSONFeed{
+		Version:     "https://jsonfeed.org/version/1.1",
+		Title:       "The Tangled Blog",
+		HomePageUrl: baseURL,
+		Authors:     []*feeds.JSONAuthor{{Name: "Tangled"}},
+	}
+	for _, p := range posts {
+		url := postURL(baseURL, p)
+		published := p.ParsedDate()
+		item := &feeds.JSONItem{
+			Id:            url,
+			Url:           url,
+			Title:         p.Meta.Title,
+			Summary:       p.Meta.Subtitle,
+			ContentText:   p.Meta.Subtitle,
+			Image:         p.Meta.Image,
+			PublishedDate: &published,
+			Authors:       []*feeds.JSONAuthor{{Name: authorNames(p)}},
+		}
+		if p.Meta.Announce {
+			item.Tags = []string{"announcement"}
+		}
+		feed.Items = append(feed.Items, item)
+	}
+	return feed.ToJSON()
 }
 
 // parseLayout builds a template set from the appview's fragments together with
@@ -207,7 +252,7 @@ func RenderIndex(p *pages.Pages, templatesDir string, posts []Post, w io.Writer)
 			}
 		}
 	}
-	return tpl.ExecuteTemplate(w, "layouts/blogbase", indexParams{Posts: posts, Featured: featured})
+	return tpl.ExecuteTemplate(w, "layouts/blogbase", indexParams{Posts: posts, Featured: featured, PublicationURI: template.URL(PublicationURI())})
 }
 
 // RenderPost renders a single blog post page to w.
