@@ -77,7 +77,8 @@
 				class="w-full"
 			/>
 			<p class="typography-paragraph-small text-foreground-subtle">
-				Use your <span class="text-foreground-default">AT Protocol</span> handle to sign in.
+				Use your AT Protocol handle to sign in.
+				<br/>
 				If you're unsure, this is likely your Tangled
 				<code
 					class="rounded-md bg-background-inset px-2xs font-mono text-[0.875em] text-foreground-default"
