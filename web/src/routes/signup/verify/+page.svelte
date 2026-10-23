@@ -299,6 +299,7 @@
 				<Input
 					id="signup-password"
 					type="password"
+					placeholder="Choose a password"
 					size="large"
 					bind:value={password}
 					bind:element={passwordElement}
