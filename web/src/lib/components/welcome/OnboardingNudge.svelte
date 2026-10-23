@@ -10,8 +10,8 @@
 		showsOnboardingNudge
 	} from "#lib/api/preferences.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
-	import PreviewCard from "#lib/components/timeline/PreviewCard.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 
 	let { class: className }: { class?: string } = $props();
@@ -38,22 +38,27 @@
 
 {#if showsOnboardingNudge(onboarding.data ?? null) && !hidden}
 	<div data-testid="onboardingNudge" class={className}>
-		<PreviewCard title="Finish setting up your account" icon={UserRoundPen}>
-			<div class="flex flex-col gap-sm p-sm">
-				<p class="typography-paragraph-small text-foreground-muted">
-					Add a profile picture, a bio, your emails and an SSH key so people can find you
-					and you can push code.
-				</p>
-				<ErrorAlert label={dismiss.error} />
-				<div class="flex flex-wrap items-center gap-xs">
-					<Button href={resolve("/welcome")} icon={ArrowRight} iconSide="right">
-						Continue setup
-					</Button>
-					<Button variant="ghost" loading={dismiss.loading} onclick={() => dismiss.run()}>
-						Don't ask again
-					</Button>
+		<Card class="flex flex-col gap-sm sm:flex-row sm:items-center sm:justify-between">
+			<div class="flex min-w-0 items-start gap-xs">
+				<UserRoundPen class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+				<div class="flex min-w-0 flex-col gap-3xs">
+					<h2 class="typography-paragraph-regular font-medium text-foreground-default">
+						Finish setting up your account
+					</h2>
+					<p class="typography-paragraph-small text-foreground-muted">
+						Pick up where you left off.
+					</p>
 				</div>
 			</div>
-		</PreviewCard>
+			<div class="flex shrink-0 flex-wrap items-center gap-xs sm:justify-end">
+				<Button href={resolve("/welcome")} icon={ArrowRight} iconSide="right"
+					>Continue</Button
+				>
+				<Button variant="ghost" loading={dismiss.loading} onclick={() => dismiss.run()}>
+					Don't ask again
+				</Button>
+			</div>
+		</Card>
+		<ErrorAlert label={dismiss.error} class="mt-xs" />
 	</div>
 {/if}
