@@ -8,7 +8,6 @@
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
-	import Tag from "#lib/components/ui/Tag.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
@@ -28,11 +27,9 @@
 
 	const ROLE: Record<CollaboratorView["standing"], string> = {
 		owner: "Owner",
-		collaborator: "Collaborator",
-		invited: "Invited"
+		collaborator: "Collaborator"
 	};
 
-	// revoking an invite uses the same knot call as removing a collaborator
 	const remove = createAction(async (subject: string) => {
 		const agent = auth.agent;
 		if (!agent || !repo.repoDid) return;
@@ -81,13 +78,9 @@
 							>
 								{person.handle}
 							</span>
-							{#if person.standing === "invited"}
-								<Tag color="warning">{ROLE[person.standing]}</Tag>
-							{:else}
-								<span class="typography-paragraph-regular text-foreground-muted">
-									{ROLE[person.standing]}
-								</span>
-							{/if}
+							<span class="typography-paragraph-regular text-foreground-muted">
+								{ROLE[person.standing]}
+							</span>
 						</span>
 					{/snippet}
 					{#if person.standing !== "owner"}
@@ -99,9 +92,7 @@
 							loading={remove.loading && remove.args?.[0] === person.did}
 							onclick={() => remove.run(person.did)}
 						>
-							{person.standing === "invited"
-								? "Withdraw invite"
-								: "Remove collaborator"}
+							Remove collaborator
 						</Button>
 					{/if}
 				</SettingsRow>

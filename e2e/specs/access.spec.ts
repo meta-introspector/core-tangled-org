@@ -166,8 +166,7 @@ flow("the owner adds a collaborator from the access page")
 	.step(...bobbinListing("helper", true))
 	.reload()
 	.sees(helperHandle)
-	.sees(testid("remove", { standing: "collaborator" }))
-	.sees(not(testid("remove", { standing: "invited" })));
+	.sees(testid("remove", { standing: "collaborator" }));
 
 flow("the owner removes a collaborator from the access page")
 	.actor("owner")

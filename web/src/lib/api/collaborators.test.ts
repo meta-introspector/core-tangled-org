@@ -18,7 +18,7 @@ const bobbin = (pages: Record<string, unknown>) => {
 };
 
 describe("listCollaborators", () => {
-	it("lists the owner first, then accepted collaborators, then open invites", async () => {
+	it("lists the owner first, then accepted collaborators", async () => {
 		const ctx = bobbin({
 			"/xrpc/org.tangled.repo.listCollaborators": {
 				items: [
@@ -31,27 +31,19 @@ describe("listCollaborators", () => {
 					{ subject: owner, addedBy: owner, createdAt: "a", effectiveSince: "b" }
 				]
 			},
-			"/xrpc/sh.tangled.repo.listCollaboratorInvites": {
-				items: [
-					{ subject: "did:plc:pending", addedBy: owner, createdAt: "c" },
-					{ subject: "did:plc:friend", addedBy: owner, createdAt: "c" }
-				]
-			},
 			"/xrpc/blue.microcosm.identity.resolveMiniDoc": { did: "x", handle: "someone.test" }
 		});
 
 		await expect(listCollaborators(ctx, { ownerDid: owner, repoDid })).resolves.toEqual([
 			{ did: owner, handle: "someone.test", standing: "owner", since: undefined },
-			{ did: "did:plc:friend", handle: "someone.test", standing: "collaborator", since: "b" },
-			{ did: "did:plc:pending", handle: "someone.test", standing: "invited", since: "c" }
+			{ did: "did:plc:friend", handle: "someone.test", standing: "collaborator", since: "b" }
 		]);
 	});
 
 	it("falls back to the did when the handle will not resolve", async () => {
 		const unresolvable = "did:plc:nohandle";
 		const ctx = bobbin({
-			"/xrpc/org.tangled.repo.listCollaborators": { items: [] },
-			"/xrpc/sh.tangled.repo.listCollaboratorInvites": { items: [] }
+			"/xrpc/org.tangled.repo.listCollaborators": { items: [] }
 		});
 
 		await expect(listCollaborators(ctx, { ownerDid: unresolvable, repoDid })).resolves.toEqual([
@@ -68,27 +60,5 @@ describe("listCollaborators", () => {
 		await expect(listCollaborators(ctx, { ownerDid: solo })).resolves.toEqual([
 			{ did: solo, handle: "solo.test", standing: "owner", since: undefined }
 		]);
-	});
-
-	it("keeps the roster when the knot has no invites endpoint", async () => {
-		const ctx = bobbin({
-			"/xrpc/org.tangled.repo.listCollaborators": {
-				items: [
-					{
-						subject: "did:plc:friend",
-						addedBy: owner,
-						createdAt: "a",
-						effectiveSince: "b"
-					}
-				]
-			},
-			"/xrpc/blue.microcosm.identity.resolveMiniDoc": { did: "x", handle: "someone.test" }
-		});
-
-		await expect(
-			listCollaborators(ctx, { ownerDid: owner, repoDid }).then((rows) =>
-				rows.map((row) => row.standing)
-			)
-		).resolves.toEqual(["owner", "collaborator"]);
 	});
 });

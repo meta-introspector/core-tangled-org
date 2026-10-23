@@ -195,10 +195,8 @@ All **service auth**, all unstable:
 
 The web app calls `org.tangled.temp.site.*` (domain claims) and
 `org.tangled.temp.repo.*` site settings, which only the obsolete appview
-implements. It also asks bobbin for
-`sh.tangled.repo.listCollaboratorInvites`, which nothing serves; web
-treats the failure as no pending invites. `org.tangled.webhook.*`
-exists as lexicons with no server. See [Project Status](/status/).
+implements. `org.tangled.webhook.*` exists as lexicons with no server.
+See [Project Status](/status/).
 
 [Records](/reference/records/) lists the record types these methods read
 and write.

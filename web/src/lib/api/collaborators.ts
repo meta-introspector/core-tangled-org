@@ -3,7 +3,7 @@ import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
 import { IdentityCache } from "#lib/api/identity.ts";
 import { collect } from "#lib/api/pagination.ts";
 
-export type CollaboratorStanding = "owner" | "collaborator" | "invited";
+export type CollaboratorStanding = "owner" | "collaborator";
 
 export interface CollaboratorView {
 	did: string;
@@ -25,12 +25,12 @@ export const listCollaborators = async (
 	if (repo.repoDid) {
 		const subject = repo.repoDid as Did;
 		const page = { ...init, max: MAX_COLLABORATORS };
-		const [accepted, invited] = await Promise.all([
-			collect(ctx, "org.tangled.repo.listCollaborators", { subject, limit: 100 }, page),
-			collect(ctx, "sh.tangled.repo.listCollaboratorInvites", { subject, limit: 100 }, page)
-				// fail open; knots and viewers without invite support reject the lookup
-				.catch(() => [])
-		]);
+		const accepted = await collect(
+			ctx,
+			"org.tangled.repo.listCollaborators",
+			{ subject, limit: 100 },
+			page
+		);
 		const seen = new Set([repo.ownerDid]);
 		for (const item of accepted) {
 			if (seen.has(item.subject)) continue;
@@ -40,11 +40,6 @@ export const listCollaborators = async (
 				standing: "collaborator",
 				since: item.effectiveSince
 			});
-		}
-		for (const item of invited) {
-			if (seen.has(item.subject)) continue;
-			seen.add(item.subject);
-			rows.push({ did: item.subject, standing: "invited", since: item.createdAt });
 		}
 	}
 
