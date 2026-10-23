@@ -131,7 +131,7 @@ DIDs in `DELIBERI_TRUSTED_SERVICE_DIDS` may call it;
 | `DELIBERI_BASE_URL`                                                          | Web origin used in email links                              |
 | `DELIBERI_PDS_HOST`, `DELIBERI_PDS_USER_DOMAIN`, `DELIBERI_PDS_ADMIN_SECRET` | Account creation                                            |
 | `DELIBERI_RESEND_API_KEY`, `DELIBERI_RESEND_SENT_FROM`                       | Email delivery                                              |
-| `DELIBERI_TURNSTILE_SECRET_KEY`                                              | Signup captcha                                              |
+| `DELIBERI_TURNSTILE_SECRET_KEY`, `DELIBERI_TURNSTILE_VERIFY_URL`             | Signup captcha; siteverify defaults to Cloudflare           |
 | `DELIBERI_TRUSTED_SERVICE_DIDS`                                              | Comma-separated callers allowed to resolve committers       |
 
 On NixOS use `nix/modules/deliberi.nix` with secrets in

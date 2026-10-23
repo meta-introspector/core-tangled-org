@@ -15,6 +15,8 @@ export DELIBERI_BOBBIN_API_URL=http://127.0.0.1:${TNGL_BOBBIN_PORT:-52681}
 export DELIBERI_BASE_URL=https://web.tngl.boltless.dev
 export DELIBERI_PDS_HOST=https://pds.tngl.boltless.dev
 export DELIBERI_PDS_ADMIN_SECRET=${PDS_ADMIN_PASSWORD:-d6a902588cd93bee1af83f924f60cfd3}
+export DELIBERI_TURNSTILE_SECRET_KEY=localinfra-turnstile-secret
+export DELIBERI_TURNSTILE_VERIFY_URL=https://turnstile.tngl.boltless.dev/siteverify
 export DELIBERI_TRUSTED_SERVICE_DIDS=did:web:mirror.tngl.boltless.dev,did:web:delegates.tngl.boltless.dev
 export SSL_CERT_FILE=$TNGL_CERTS/root.crt
 

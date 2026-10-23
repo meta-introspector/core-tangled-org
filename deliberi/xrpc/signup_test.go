@@ -134,33 +134,29 @@ func newTurnstileSlowStub(t *testing.T) (*httptest.Server, func()) {
 	return srv, func() { once.Do(func() { close(release) }) }
 }
 
-func pointTurnstileAt(t *testing.T, srv *httptest.Server) {
-	t.Helper()
-	old := turnstileVerifyURL
-	turnstileVerifyURL = srv.URL
-	t.Cleanup(func() { turnstileVerifyURL = old })
-}
-
-func newSignupXrpc(t *testing.T, baseURL ...string) (http.Handler, *db.DB, *kvRecorder, *pdsRecorder) {
+func newSignupXrpc(t *testing.T, configure ...func(*Xrpc)) (http.Handler, *db.DB, *kvRecorder, *pdsRecorder) {
 	t.Helper()
 	rec := &kvRecorder{}
 	pds := &pdsRecorder{}
 	srv := newPdsStub(t, pds)
-	base := "https://tangled.example"
-	if len(baseURL) > 0 && baseURL[0] != "" {
-		base = baseURL[0]
-	}
-	pointTurnstileAt(t, newTurnstileStub(t, true))
-	x, router, d, _ := newTestXrpcFull(t, func(x *Xrpc) {
+	turnstile := newTurnstileStub(t, true)
+	_, router, d, _ := newTestXrpcFull(t, func(x *Xrpc) {
 		x.Config.Pds.AdminSecret = testAdminSecret
 		x.Config.Pds.Host = srv.URL
-		x.Config.BaseURL = base
+		x.Config.BaseURL = "https://tangled.example"
 		x.Config.TurnstileSecretKey = "test-turnstile-secret"
+		x.Config.TurnstileVerifyURL = turnstile.URL
 		x.Sender = mailer.New(config.ResendConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		x.KV = rec
+		for _, c := range configure {
+			c(x)
+		}
 	})
-	_ = x
 	return router, d, rec, pds
+}
+
+func withTurnstile(srv *httptest.Server) func(*Xrpc) {
+	return func(x *Xrpc) { x.Config.TurnstileVerifyURL = srv.URL }
 }
 
 func TestAccountBeginSignupStoresTokenAndSendsLink(t *testing.T) {
@@ -242,8 +238,7 @@ func TestAccountBeginSignupRejectsMissingTurnstile(t *testing.T) {
 }
 
 func TestAccountBeginSignupRejectsInvalidTurnstile(t *testing.T) {
-	router, d, kvRec, pds := newSignupXrpc(t)
-	pointTurnstileAt(t, newTurnstileStub(t, false))
+	router, d, kvRec, pds := newSignupXrpc(t, withTurnstile(newTurnstileStub(t, false)))
 
 	rec := postOpen(t, router, "org.tangled.temp.account.beginSignup",
 		`{"email":"kate@example.com","turnstileToken":"bogus"}`)
@@ -263,10 +258,10 @@ func TestAccountBeginSignupRejectsInvalidTurnstile(t *testing.T) {
 }
 
 func TestAccountBeginSignupFailsClosedWithoutSecret(t *testing.T) {
-	pointTurnstileAt(t, newTurnstileStub(t, true))
 	_, router, _, _ := newTestXrpcFull(t, func(x *Xrpc) {
 		x.Config.Pds.AdminSecret = testAdminSecret
 		x.Config.BaseURL = "https://tangled.example"
+		x.Config.TurnstileVerifyURL = newTurnstileStub(t, true).URL
 	})
 
 	rec := postOpen(t, router, "org.tangled.temp.account.beginSignup",
@@ -277,8 +272,7 @@ func TestAccountBeginSignupFailsClosedWithoutSecret(t *testing.T) {
 }
 
 func TestAccountBeginSignupUpstreamErrorIsInternal(t *testing.T) {
-	router, d, kvRec, pds := newSignupXrpc(t)
-	pointTurnstileAt(t, newTurnstileStatusStub(t, http.StatusInternalServerError))
+	router, d, kvRec, pds := newSignupXrpc(t, withTurnstile(newTurnstileStatusStub(t, http.StatusInternalServerError)))
 
 	rec := postOpen(t, router, "org.tangled.temp.account.beginSignup",
 		`{"email":"kate@example.com","turnstileToken":"test"}`)
@@ -295,9 +289,8 @@ func TestAccountBeginSignupUpstreamErrorIsInternal(t *testing.T) {
 }
 
 func TestAccountBeginSignupStalledSiteverifyDoesNotHang(t *testing.T) {
-	router, _, kvRec, _ := newSignupXrpc(t)
 	slow, release := newTurnstileSlowStub(t)
-	pointTurnstileAt(t, slow)
+	router, _, kvRec, _ := newSignupXrpc(t, withTurnstile(slow))
 	defer release()
 
 	old := turnstileClient
@@ -570,7 +563,7 @@ func TestAccountCompleteSignupExpiredToken(t *testing.T) {
 }
 
 func TestAccountBeginSignupNormalizesTrailingSlashBaseURL(t *testing.T) {
-	router, _, kvRec, _ := newSignupXrpc(t, "https://tangled.example/")
+	router, _, kvRec, _ := newSignupXrpc(t, func(x *Xrpc) { x.Config.BaseURL = "https://tangled.example/" })
 
 	emitted := captureStdout(t, func() {
 		rec := postOpen(t, router, "org.tangled.temp.account.beginSignup", `{"email":"gina-signup@example.com","turnstileToken":"test"}`)

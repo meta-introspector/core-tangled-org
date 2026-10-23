@@ -2,3 +2,9 @@ deliberi.tngl.boltless.dev {
 	tls internal
 	reverse_proxy 127.0.0.1:{$TNGL_DELIBERI_PORT}
 }
+
+turnstile.tngl.boltless.dev {
+	tls internal
+	header Content-Type application/json
+	respond /siteverify `{"success":true}` 200
+}

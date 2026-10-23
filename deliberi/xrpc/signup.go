@@ -39,11 +39,7 @@ var (
 	errCaptchaNotConfigured = errors.New("turnstile secret key not configured")
 )
 
-// settable so tests can stub siteverify and shorten the timeout
-var (
-	turnstileVerifyURL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
-	turnstileClient    = &http.Client{Timeout: 10 * time.Second}
-)
+var turnstileClient = &http.Client{Timeout: 10 * time.Second}
 
 type turnstileResponse struct {
 	Success     bool     `json:"success"`
@@ -74,7 +70,7 @@ func (x *Xrpc) verifyTurnstile(token string, r *http.Request) error {
 		data.Set("remoteip", r.RemoteAddr)
 	}
 
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, turnstileVerifyURL, strings.NewReader(data.Encode()))
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, x.Config.TurnstileVerifyURL, strings.NewReader(data.Encode()))
 	if err != nil {
 		return fmt.Errorf("failed to build turnstile request: %w", err)
 	}

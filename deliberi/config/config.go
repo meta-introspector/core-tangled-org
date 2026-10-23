@@ -33,6 +33,7 @@ type Config struct {
 	KvNamespaceID       string `env:"DELIBERI_KV_NAMESPACE_ID"`
 
 	TurnstileSecretKey string   `env:"DELIBERI_TURNSTILE_SECRET_KEY"`
+	TurnstileVerifyURL string   `env:"DELIBERI_TURNSTILE_VERIFY_URL, default=https://challenges.cloudflare.com/turnstile/v0/siteverify"`
 	TrustedServiceDIDs []string `env:"DELIBERI_TRUSTED_SERVICE_DIDS"`
 
 	Dev bool `env:"DELIBERI_DEV, default=false"`
