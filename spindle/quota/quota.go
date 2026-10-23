@@ -152,10 +152,10 @@ func Validate(req ReserveRequest) error {
 	if req.Identity.RepoDID == "" {
 		return errors.New("empty repo DID")
 	}
-	if !strings.HasPrefix(req.Identity.OwnerDID, "did:") {
-		return fmt.Errorf("invalid owner DID format: %s", req.Identity.OwnerDID)
-	}
-	if !strings.HasPrefix(req.Identity.RepoDID, "did:") {
+	if !req.Identity.Valid() {
+		if !strings.HasPrefix(req.Identity.OwnerDID, "did:") {
+			return fmt.Errorf("invalid owner DID format: %s", req.Identity.OwnerDID)
+		}
 		return fmt.Errorf("invalid repo DID format: %s", req.Identity.RepoDID)
 	}
 	return nil
