@@ -1304,6 +1304,7 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 				used integer not null check (used >= 0),
 				primary key (did, resource, period_start)
 			);
+			create index if not exists idx_quota_usage_periods_start on quota_usage_periods(period_start);
 
 			create table if not exists quota_usage_ledger (
 				usage_id text primary key,

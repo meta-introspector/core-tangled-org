@@ -14,10 +14,8 @@ var _ quota.MinutesStore = (*QuotaStore)(nil)
 // 90 days just has to outlast a duplicate finish, not a billing period
 const minutesLedgerRetention = 90 * 24 * time.Hour
 
-func (d *QuotaStore) WithClock(now func() time.Time) *QuotaStore {
-	d.now = now
-	return d
-}
+// a year of history plus the month being read back
+const minutesUsageRetentionMonths = 13
 
 func (d *QuotaStore) CheckMinutes(ctx context.Context, id quota.Identity) error {
 	conn, err := d.db.Conn(ctx)
@@ -78,6 +76,11 @@ func (d *QuotaStore) RecordMinutes(ctx context.Context, usageID string, id quota
 		if _, err := conn.ExecContext(ctx, `
 			DELETE FROM quota_usage_ledger WHERE recorded_at < ?
 		`, now.Add(-minutesLedgerRetention).Unix()); err != nil {
+			return err
+		}
+		if _, err := conn.ExecContext(ctx, `
+			DELETE FROM quota_usage_periods WHERE period_start < ?
+		`, now.AddDate(0, -minutesUsageRetentionMonths, 0).Unix()); err != nil {
 			return err
 		}
 

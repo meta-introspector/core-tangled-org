@@ -125,7 +125,8 @@ func TestMinutesDeniedOnceTheOwnerIsUsedUpAcrossRepos(t *testing.T) {
 
 func TestMinutesDenialMessageNamesUsageAndReset(t *testing.T) {
 	clock := newTestClock(time.Date(2026, time.October, 17, 12, 0, 0, 0, time.UTC))
-	qs := NewQuotaStore(newTestDB(t), minutesDefaults(3000, 0)).WithClock(clock.Now)
+	qs := NewQuotaStore(newTestDB(t), minutesDefaults(3000, 0))
+	qs.now = clock.Now
 
 	recordMinutes(t, qs, "wf-1", alice1, 3000)
 	got := requireMinutesDenied(t, qs, alice1).Error()
@@ -165,7 +166,8 @@ func TestMinutesOverrideBeatsDefaultAndNullMeansUnlimited(t *testing.T) {
 
 func TestMinutesResetWhenTheMonthRollsOver(t *testing.T) {
 	clock := newTestClock(time.Date(2026, time.October, 31, 23, 59, 0, 0, time.UTC))
-	qs := NewQuotaStore(newTestDB(t), minutesDefaults(10, 0)).WithClock(clock.Now)
+	qs := NewQuotaStore(newTestDB(t), minutesDefaults(10, 0))
+	qs.now = clock.Now
 
 	recordMinutes(t, qs, "wf-1", alice1, 10)
 	requireMinutesDenied(t, qs, alice1)
@@ -225,7 +227,8 @@ func TestMinutesChargeOneRowWhenRepoIsItsOwnOwner(t *testing.T) {
 
 func TestMinutesLedgerIsPruned(t *testing.T) {
 	clock := newTestClock(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
-	qs := NewQuotaStore(newTestDB(t), minutesDefaults(0, 0)).WithClock(clock.Now)
+	qs := NewQuotaStore(newTestDB(t), minutesDefaults(0, 0))
+	qs.now = clock.Now
 
 	recordMinutes(t, qs, "old", alice1, 1)
 	clock.Set(clock.Now().Add(minutesLedgerRetention + time.Hour))
@@ -299,5 +302,29 @@ func TestRecoverBillsNothingForOrphanedWorkflows(t *testing.T) {
 	var n int
 	if err := qs.db.QueryRow(`SELECT count(*) FROM quota_usage_periods`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("usage rows after recovery = %d, %v, want none", n, err)
+	}
+}
+
+func TestMinutesUsageRowsOlderThanThirteenMonthsArePruned(t *testing.T) {
+	clock := newTestClock(time.Date(2025, time.January, 15, 0, 0, 0, 0, time.UTC))
+	qs := NewQuotaStore(newTestDB(t), minutesDefaults(0, 0))
+	qs.now = clock.Now
+
+	recordMinutes(t, qs, "old", alice1, 1)
+	clock.Set(time.Date(2025, time.December, 15, 0, 0, 0, 0, time.UTC))
+	recordMinutes(t, qs, "within-a-year", alice1, 1)
+	var n int
+	if err := qs.db.QueryRow(`SELECT count(*) FROM quota_usage_periods`).Scan(&n); err != nil || n != 4 {
+		t.Fatalf("usage rows after eleven months = %d, %v, want both months kept", n, err)
+	}
+
+	clock.Set(time.Date(2026, time.March, 15, 0, 0, 0, 0, time.UTC))
+	recordMinutes(t, qs, "new", alice1, 1)
+	if err := qs.db.QueryRow(`SELECT count(*) FROM quota_usage_periods WHERE period_start < ?`,
+		time.Date(2025, time.February, 1, 0, 0, 0, 0, time.UTC).Unix()).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("usage rows older than 13 months = %d, %v, want none", n, err)
+	}
+	if err := qs.db.QueryRow(`SELECT count(*) FROM quota_usage_periods`).Scan(&n); err != nil || n != 4 {
+		t.Fatalf("usage rows = %d, %v, want december and march for both scopes", n, err)
 	}
 }
