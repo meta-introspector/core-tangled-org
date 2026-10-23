@@ -39,24 +39,24 @@
 {#if showsOnboardingNudge(onboarding.data ?? null) && !hidden}
 	<div data-testid="onboardingNudge" class={className}>
 		<Card class="flex flex-col gap-sm sm:flex-row sm:items-center sm:justify-between">
-			<div class="flex min-w-0 items-start gap-xs">
-				<UserRoundPen class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-				<div class="flex min-w-0 flex-col gap-3xs">
-					<h2 class="typography-paragraph-regular font-medium text-foreground-default">
-						Finish setting up your account
-					</h2>
-					<p class="typography-paragraph-small text-foreground-muted">
-						Pick up where you left off.
-					</p>
-				</div>
+			<div class="flex min-w-0 flex-col gap-3xs">
+				<h2
+					class="flex items-center gap-xs typography-paragraph-regular font-medium text-foreground-default"
+				>
+					<UserRoundPen class="size-4 shrink-0" aria-hidden="true" />
+					Finish setting up your account
+				</h2>
+				<p class="typography-paragraph-small text-foreground-muted">
+					Pick up where you left off.
+				</p>
 			</div>
 			<div class="flex shrink-0 flex-wrap items-center gap-xs sm:justify-end">
-				<Button href={resolve("/welcome")} icon={ArrowRight} iconSide="right"
-					>Continue</Button
-				>
 				<Button variant="ghost" loading={dismiss.loading} onclick={() => dismiss.run()}>
 					Don't ask again
 				</Button>
+				<Button href={resolve("/welcome")} icon={ArrowRight} iconSide="right"
+					>Continue</Button
+				>
 			</div>
 		</Card>
 		<ErrorAlert label={dismiss.error} class="mt-xs" />
