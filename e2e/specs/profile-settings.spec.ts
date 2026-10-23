@@ -279,9 +279,9 @@ flow("the picker goes away once six repositories are pinned")
 
 const sideBySide = async (ctx: Ctx) => {
 	const bio = await testid("formDescription").locate(ctx.page, ctx).boundingBox();
-	const location = await testid("formLocation").locate(ctx.page, ctx).boundingBox();
-	if (!bio || !location) throw new Error("the bio or the location field is not on the page");
-	return { bio, location };
+	const link = await linkRow(0).locate(ctx.page, ctx).boundingBox();
+	if (!bio || !link) throw new Error("the bio or the first link is not on the page");
+	return { bio, link };
 };
 
 const sizeOfWindow = (width: number, height: number) => async (ctx: Ctx) => {
@@ -289,27 +289,27 @@ const sizeOfWindow = (width: number, height: number) => async (ctx: Ctx) => {
 };
 
 flow(
-	"the profile settings put the bio beside the other fields on a wide window and stack them on a narrow one"
+	"the profile settings put the bio beside the links on a wide window and stack them on a narrow one"
 )
 	.actor("owner")
 
 	.open(profileSettings)
 	.sees(testid("formDescription"))
 	.step("a wide window", sizeOfWindow(1200, 900))
-	.step("the bio sits left of the location and the links", async (ctx) => {
+	.step("the bio sits left of the links", async (ctx) => {
 		await expect
 			.poll(async () => {
-				const { bio, location } = await sideBySide(ctx);
-				return bio.x + bio.width <= location.x;
+				const { bio, link } = await sideBySide(ctx);
+				return bio.x + bio.width <= link.x;
 			})
 			.toBe(true);
 	})
 	.step("a narrow window", sizeOfWindow(390, 900))
-	.step("the location and the links are under the bio", async (ctx) => {
+	.step("the links are under the bio", async (ctx) => {
 		await expect
 			.poll(async () => {
-				const { bio, location } = await sideBySide(ctx);
-				return location.y >= bio.y + bio.height;
+				const { bio, link } = await sideBySide(ctx);
+				return link.y >= bio.y + bio.height;
 			})
 			.toBe(true);
 	});

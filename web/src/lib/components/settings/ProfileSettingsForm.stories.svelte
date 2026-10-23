@@ -3,6 +3,11 @@
 	import { expect, waitFor, within } from "storybook/test";
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import ProfileSettingsForm from "#lib/components/settings/ProfileSettingsForm.svelte";
+	import SettingsPanel from "#lib/components/settings/SettingsPanel.svelte";
+	import type { SettingsNavItem } from "#lib/components/settings/SettingsNav.svelte";
+	import User from "$icon/user-round";
+	import Key from "$icon/key";
+	import Mail from "$icon/mail";
 
 	const identity = { did: "did:plc:alice", handle: "alice.test" };
 	const pds = "https://tranquil.example";
@@ -33,6 +38,12 @@
 		links: ["https://tangled.org/", "https://example.com/"],
 		pinnedRepositories: ["did:plc:alpha", legacyUri as never, "did:plc:bravo"]
 	};
+
+	const navItems: SettingsNavItem[] = [
+		{ id: "profile", label: "Profile", href: "/settings", icon: User },
+		{ id: "keys", label: "Keys", href: "/settings/keys", icon: Key },
+		{ id: "emails", label: "Emails", href: "/settings/emails", icon: Mail }
+	];
 
 	const installFetchMock = () => {
 		const original = window.fetch;
@@ -113,3 +124,15 @@
 		await expect(canvas.getByText(/Nothing pinned/)).toBeVisible();
 	}}
 />
+
+<Story name="In the settings page">
+	{#snippet template(args)}
+		<div class="flex w-full flex-col items-center md:px-md md:pt-5xl md:pb-32">
+			<div class="flex w-full max-w-300 flex-col">
+				<SettingsPanel items={navItems} active="profile">
+					<ProfileSettingsForm {...args} />
+				</SettingsPanel>
+			</div>
+		</div>
+	{/snippet}
+</Story>
