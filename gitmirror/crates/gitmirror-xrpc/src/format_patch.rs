@@ -93,8 +93,20 @@ fn write_patch(
         Some(parent) => repo.find_commit(parent)?.tree()?,
         None => repo.empty_tree(),
     };
+    let (rewrites, configured) = gix::diff::new_rewrites(&repo.config_snapshot(), true)?;
+    let rewrites = if configured {
+        rewrites
+    } else {
+        Some(Default::default())
+    };
+    // gix skips empty files by default, git pairs them as exact renames
+    let rewrites = rewrites.map(|rewrites| gix::diff::Rewrites {
+        track_empty: true,
+        ..rewrites
+    });
+    let options = gix::diff::Options::default().with_rewrites(rewrites);
     let mut changes: Vec<ChangeDetached> = repo
-        .diff_tree_to_tree(Some(&old_tree), Some(&commit.tree()?), None)?
+        .diff_tree_to_tree(Some(&old_tree), Some(&commit.tree()?), options)?
         .into_iter()
         .filter(|change| {
             let (old, new) = sides(change);
@@ -1190,6 +1202,7 @@ mod tests {
         write(root, "a.txt", numbered(40));
         write(root, "gone.txt", "bye\n");
         write(root, "dir/moved.txt", numbered(10));
+        write(root, "empty", "");
         let base = commit(root, "root");
 
         write(
@@ -1213,6 +1226,7 @@ mod tests {
         std::fs::remove_file(root.join("gone.txt")).unwrap();
         std::fs::create_dir_all(root.join("dir/sub")).unwrap();
         git(root, &["mv", "dir/moved.txt", "dir/sub/moved.txt"]);
+        git(root, &["mv", "empty", "dir/empty"]);
         std::fs::set_permissions(
             root.join("a.txt"),
             std::os::unix::fs::PermissionsExt::from_mode(0o755),
