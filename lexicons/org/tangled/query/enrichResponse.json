@@ -84,7 +84,7 @@
             "org.tangled.query.enrichResponse#distinctAuthors",
             "org.tangled.query.enrichResponse#viewer",
             "blue.microcosm.identity.resolveMiniDoc",
-            "sh.tangled.repo.defs#repoViewBasic",
+            "org.tangled.repo.defs#repoViewBasic",
             "org.tangled.query.enrichResponse#labels"
           ],
           "description": "NSID of the payload type to produce, which also defines the payload's shape. Results land at data[ref][source][type]."
