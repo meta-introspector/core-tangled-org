@@ -8,6 +8,7 @@
 		prerenderFile
 	} from "#lib/components/repo/pierre.ts";
 	import BlameOverlay from "#lib/components/repo/blame/BlameOverlay.svelte";
+	import LineHandles from "#lib/components/repo/LineHandles.svelte";
 	import { BlameHover } from "#lib/components/repo/blame/hover.svelte.ts";
 	import type { Blame } from "#lib/components/repo/blame/types.ts";
 
@@ -102,7 +103,7 @@
 	});
 </script>
 
-<div bind:this={wrapper} class="relative">
+<div bind:this={wrapper} class="relative isolate">
 	<diffs-container
 		data-testid="fileContents"
 		data-filename={name}
@@ -119,5 +120,8 @@
 	</diffs-container>
 	{#if blame}
 		<BlameOverlay {blame} {hover} />
+	{/if}
+	{#if onLineSelected}
+		<LineHandles container={wrapper} />
 	{/if}
 </div>

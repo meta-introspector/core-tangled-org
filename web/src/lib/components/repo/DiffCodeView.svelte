@@ -19,6 +19,7 @@
 		type DiffStyle
 	} from "#lib/components/repo/pierre.ts";
 	import DiffFileHeader from "#lib/components/repo/DiffFileHeader.svelte";
+	import LineHandles from "#lib/components/repo/LineHandles.svelte";
 	import { SvelteMap } from "svelte/reactivity";
 	import type { Snippet } from "svelte";
 	import {
@@ -84,6 +85,7 @@
 	const LOOKAHEAD_ITEMS = 8;
 
 	let root: HTMLElement | undefined = $state();
+	let frame: HTMLElement | undefined = $state();
 	let scroller: HTMLElement | undefined;
 	let contentHeight = $state(0);
 	let view: CodeView | undefined = $state.raw();
@@ -515,11 +517,14 @@
 		<span class="typography-paragraph-small text-foreground-danger">{initError}</span>
 	</div>
 {:else}
-	<div class="relative flex min-h-0 shrink grow basis-auto flex-col">
+	<div bind:this={frame} class="relative isolate flex min-h-0 shrink grow basis-auto flex-col">
 		<div
 			bind:this={root}
 			class="codeview relative min-h-0 w-full shrink grow basis-auto overflow-x-clip overflow-y-hidden will-change-scroll contain-strict"
 			style:height="{contentHeight}px"
 		></div>
+		{#if onLineSelected}
+			<LineHandles container={frame} />
+		{/if}
 	</div>
 {/if}

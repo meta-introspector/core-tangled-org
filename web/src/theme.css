@@ -334,6 +334,15 @@
 	}
 }
 
+@utility hit-area-y-* {
+	&::before {
+		content: "";
+		position: absolute;
+		inset-inline: 0;
+		inset-block: calc(var(--spacing) * --value(number) * -1);
+	}
+}
+
 @utility typography-heading-0 {
 	font-size: 5rem;
 	line-height: 5rem;
