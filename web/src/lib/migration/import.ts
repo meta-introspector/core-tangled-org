@@ -1,6 +1,7 @@
 import { ok } from "@atcute/client";
 import { mainSchema as applyWritesSchema } from "@atcute/atproto/types/repo/applyWrites";
 import { mainSchema as listRecordsSchema } from "@atcute/atproto/types/repo/listRecords";
+import { mainSchema as uploadBlobSchema } from "@atcute/atproto/types/repo/uploadBlob";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { clear } from "#lib/api/cache.ts";
 import { createBobbinClient } from "#lib/api/client.ts";
@@ -8,7 +9,13 @@ import { jsonPost } from "#lib/api/_request.ts";
 import { nsidOf, type Nsid, type Rkey } from "#lib/api/syntax.ts";
 import { createClient, mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
 import { missingPermissions, type Permission } from "#lib/auth/scopes.ts";
-import { fetchLiarRepo, readLiarRecords, type LiarRecord } from "#lib/migration/liar.ts";
+import {
+	fetchLiarBlob,
+	fetchLiarRepo,
+	listLiarBlobs,
+	readLiarRecords,
+	type LiarRecord
+} from "#lib/migration/liar.ts";
 import { sameOrigin } from "#lib/migration/status.ts";
 
 // xrpc-server's default json body limit is 100 kb
@@ -18,7 +25,7 @@ const LIST_PAGE = 100;
 const UNMARK = nsidOf("org.tangled.foster.unmarkLiarAccount");
 
 export interface ImportProgress {
-	phase: "reading" | "importing" | "finalizing";
+	phase: "reading" | "blobs" | "importing" | "finalizing";
 	done: number;
 	total: number;
 }
@@ -176,6 +183,14 @@ export const importFromLiar = async (
 	if (missing.length > 0) throw new MigrationScopeError(missing);
 
 	const client = createClient(agent);
+	const blobs = await listLiarBlobs(liarPdsUrl, agent.sub, { fetch, signal });
+	onProgress?.({ phase: "blobs", done: 0, total: blobs.length });
+	for (const [i, cid] of blobs.entries()) {
+		const input = await fetchLiarBlob(liarPdsUrl, agent.sub, cid, { fetch, signal });
+		await ok(client.call(uploadBlobSchema, { input, signal }));
+		onProgress?.({ phase: "blobs", done: i + 1, total: blobs.length });
+	}
+
 	let done = 0;
 	onProgress?.({ phase: "importing", done, total: writes.length });
 	for (const batch of batchWrites(writes)) {

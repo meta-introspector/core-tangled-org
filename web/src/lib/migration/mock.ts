@@ -38,6 +38,9 @@ export const mockLiarFetch: typeof globalThis.fetch = async (input) => {
 	if (request.pathname === "/xrpc/org.tangled.foster.unmarkLiarAccount") {
 		return new Response(null, { status: 200 });
 	}
+	if (request.pathname === "/xrpc/com.atproto.sync.listBlobs") {
+		return new Response('{"cids":[]}', { status: 200 });
+	}
 	const did = request.searchParams.get("did");
 	if (request.pathname !== "/xrpc/com.atproto.sync.getRepo" || !did) {
 		return new Response("{}", { status: 404 });

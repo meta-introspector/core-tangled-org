@@ -86,6 +86,9 @@
 	const status = $derived.by(() => {
 		if (waiting) return "Waiting for Tangled to switch you over…";
 		if (progress?.phase === "reading") return "Reading your records…";
+		if (progress?.phase === "blobs") {
+			return `Copying your files (${progress.done} of ${progress.total})`;
+		}
 		if (progress?.phase === "importing") {
 			return `Migrating your records (${progress.done} of ${progress.total})`;
 		}
@@ -111,7 +114,7 @@
 	{#if status}
 		<div class="flex flex-col gap-xs" role="status">
 			<p class="typography-paragraph-small text-foreground-muted">{status}</p>
-			{#if progress?.phase === "importing"}
+			{#if progress?.phase === "blobs" || progress?.phase === "importing"}
 				<progress class="h-2 w-full" value={progress.done} max={progress.total}></progress>
 			{/if}
 		</div>
