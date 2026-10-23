@@ -463,6 +463,9 @@ export const createAuth = (
 
 			const { session, state } = await finalizeAuthorization(params);
 			adoptSession(session);
+			void fetch("/_internal/analytics/signin", { method: "POST", keepalive: true }).catch(
+				() => {}
+			);
 
 			return returnToFromState(state);
 		} catch (cause) {
@@ -481,6 +484,9 @@ export const createAuth = (
 		try {
 			const { session } = await exchange;
 			adoptSession(session);
+			void fetch("/_internal/analytics/signin", { method: "POST", keepalive: true }).catch(
+				() => {}
+			);
 		} catch (cause) {
 			// the callback already seeded cookies for a login that didn't happen
 			resetLoggedOut();

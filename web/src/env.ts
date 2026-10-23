@@ -34,6 +34,9 @@ export const variables = defineEnvVars({
 	LIAR_PDS_URL: optional,
 	FOSTER_KNOT_URL: optional,
 	LIAR_MOCK: optional,
+	POSTHOG_API_KEY: optional,
+	POSTHOG_HOST: optional,
+	POSTHOG_ENV: optional,
 	// lib/server/github/env.ts
 	GITHUB_CLIENT_ID: optional,
 	GITHUB_CLIENT_SECRET: optional,

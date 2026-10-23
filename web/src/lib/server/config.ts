@@ -71,6 +71,10 @@ export type WebConfig = {
 	fosterKnotUrl: KnotOrigin | "";
 	/** fakes the liar pds and hydrant's unmark */
 	liarMock: boolean;
+	/** empty turns analytics off; server-only */
+	posthogApiKey: string;
+	posthogHost: string;
+	posthogEnv: string;
 };
 
 export type PublicWebConfig = Pick<
@@ -127,6 +131,9 @@ type WebConfigEnv = {
 	LIAR_PDS_URL?: string;
 	FOSTER_KNOT_URL?: string;
 	LIAR_MOCK?: string;
+	POSTHOG_API_KEY?: string;
+	POSTHOG_HOST?: string;
+	POSTHOG_ENV?: string;
 	/** diff payloads above this many bytes are not buffered through the ssr
 	 * worker; the page refetches them from the browser instead. "0" disables */
 	SSR_DIFF_MAX_BYTES?: string;
@@ -158,7 +165,10 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	googleSiteVerification: list(values.GOOGLE_SITE_VERIFICATION),
 	liarPdsUrl: cleanUrl(values.LIAR_PDS_URL, ""),
 	fosterKnotUrl: fosterKnotOrigin(values.FOSTER_KNOT_URL),
-	liarMock: ["1", "true"].includes(values.LIAR_MOCK?.trim().toLowerCase() ?? "")
+	liarMock: ["1", "true"].includes(values.LIAR_MOCK?.trim().toLowerCase() ?? ""),
+	posthogApiKey: values.POSTHOG_API_KEY?.trim() ?? "",
+	posthogHost: cleanUrl(values.POSTHOG_HOST, "https://eu.i.posthog.com"),
+	posthogEnv: values.POSTHOG_ENV?.trim() || "dev"
 });
 
 // every declared variable is present on $app/env/private, unset ones as undefined:
