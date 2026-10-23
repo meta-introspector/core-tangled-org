@@ -1487,6 +1487,10 @@ mod tests {
     struct Rng(u64);
 
     impl Rng {
+        fn seeded(seed: u64) -> Self {
+            Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1)
+        }
+
         fn next(&mut self) -> u64 {
             self.0 ^= self.0 << 13;
             self.0 ^= self.0 >> 7;
@@ -1508,6 +1512,7 @@ mod tests {
         }
     }
 
+    #[allow(clippy::print_stderr)]
     fn time_diff(old: &[u8], new: &[u8]) {
         let start = std::time::Instant::now();
         let lines = ChangedLines::diff(old, new);
@@ -1576,5 +1581,310 @@ mod tests {
         for lines in [50_000, 100_000, 200_000, 400_000, 1_000_000, MAX_DIFF_LINES] {
             time_diff(&churn(lines), &churn(lines));
         }
+    }
+
+    const DIRS: &[&str] = &[
+        "src",
+        "dir with space",
+        "é",
+        "日本",
+        "q\"uote",
+        "back\\slash",
+        "a-rather-long-directory-name-that-pushes-the-stat-past-its-width",
+    ];
+    const LEAVES: &[&str] = &[
+        "a.txt",
+        "b.rs",
+        "name with spaces.md",
+        "ünïcödé.txt",
+        "tab\there",
+        "new\nline",
+        "\"quoted\"",
+        "x",
+        "a-very-long-file-name-that-goes-on-and-on-well-past-the-stat-width.txt",
+    ];
+    const NAMES: &[&str] = &[
+        "Ada Lövelace",
+        "plain name",
+        "Quote \"Q\" Name",
+        "dots. and, commas",
+        "a very long author name that goes on well past the seventy-eight column header limit",
+        "日本 語の名前",
+        "=?not encoded?=",
+    ];
+    const WORDS: &[&str] = &[
+        "fix",
+        "the",
+        "über",
+        "parser",
+        "=?",
+        "a",
+        "[tag]",
+        "long-hyphenated-word",
+        "日本",
+        "",
+        "tab\tin",
+        "x",
+    ];
+
+    fn pick<'a>(rng: &mut Rng, from: &[&'a str]) -> &'a str {
+        from[rng.below(from.len())]
+    }
+
+    fn random_path(rng: &mut Rng) -> String {
+        let mut path = String::new();
+        for _ in 0..rng.below(3) {
+            path.push_str(pick(rng, DIRS));
+            path.push('/');
+        }
+        path + pick(rng, LEAVES)
+    }
+
+    fn random_line(rng: &mut Rng) -> String {
+        match rng.below(6) {
+            0 => format!("fn item_{}() {{", rng.below(50)),
+            1 => "    }".to_owned(),
+            2 => String::new(),
+            _ => format!("    value {} {}", rng.below(1000), pick(rng, WORDS)),
+        }
+    }
+
+    fn random_contents(rng: &mut Rng) -> Vec<u8> {
+        let ending = if rng.below(5) == 0 { "\r\n" } else { "\n" };
+        let mut text = Vec::new();
+        for _ in 0..rng.below(40) {
+            text.extend_from_slice(random_line(rng).as_bytes());
+            text.extend_from_slice(ending.as_bytes());
+        }
+        match rng.below(8) {
+            0 => text.clear(),
+            1 => text.extend_from_slice(b"no newline"),
+            2 => text.splice(0..0, [0, 1, 2, 3]).for_each(drop),
+            _ => {}
+        }
+        text
+    }
+
+    fn edited(rng: &mut Rng, contents: &[u8]) -> Vec<u8> {
+        let mut lines: Vec<Vec<u8>> = contents
+            .lines_with_terminator()
+            .map(<[u8]>::to_vec)
+            .collect();
+        for _ in 0..1 + rng.below(3) {
+            let at = rng.below(lines.len() + 1);
+            match rng.below(3) {
+                0 if at < lines.len() => {
+                    lines.remove(at);
+                }
+                1 if at < lines.len() => lines[at] = (random_line(rng) + "\n").into_bytes(),
+                _ => lines.insert(at, (random_line(rng) + "\n").into_bytes()),
+            }
+        }
+        lines.concat()
+    }
+
+    fn random_words(rng: &mut Rng, min: usize, max: usize) -> String {
+        let count = min + rng.below(max - min);
+        (0..count)
+            .map(|_| pick(rng, WORDS))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    fn random_message(rng: &mut Rng) -> String {
+        let mut message = random_words(rng, 1, 25);
+        if rng.below(3) == 0 {
+            message.push('\n');
+            message.push_str(&random_words(rng, 1, 8));
+        }
+        if rng.below(2) == 0 {
+            message.push_str("\n\n");
+            message.push_str(&random_words(rng, 0, 30));
+        }
+        message
+    }
+
+    /// a `git fast-import` stream and how many commits it has past the root
+    fn random_stream(rng: &mut Rng) -> (Vec<u8>, usize) {
+        let mut files: Vec<(String, Vec<u8>, &str)> = Vec::new();
+        let mut stream = Vec::new();
+        let commits = 1 + rng.below(4);
+        for index in 0..=commits {
+            let (author, message) = match index {
+                0 => ("root", "root".to_owned()),
+                _ => (pick(rng, NAMES), random_message(rng)),
+            };
+            write!(
+                stream,
+                "commit refs/heads/main\nauthor {author} <ada@example.com> 1704144845 +0530\n\
+                 committer c <c@example.com> 1704144845 +0530\ndata {}\n{message}\n",
+                message.len()
+            )
+            .unwrap();
+            let mut touched = Vec::new();
+            let ops = if index == 0 { 0 } else { 1 + rng.below(4) };
+            for _ in 0..ops {
+                let op = if files.is_empty() { 0 } else { rng.below(6) };
+                let at = rng.below(files.len().max(1));
+                match op {
+                    0 => {
+                        let Some(path) = unused_path(rng, &files) else {
+                            continue;
+                        };
+                        files.push((path.clone(), random_contents(rng), "100644"));
+                        touched.push(path);
+                    }
+                    3 => {
+                        let Some(path) = unused_path(rng, &files) else {
+                            continue;
+                        };
+                        let (from, contents, mode) = files.remove(at);
+                        delete(&mut stream, &from);
+                        let contents = match rng.below(2) {
+                            0 => edited(rng, &contents),
+                            _ => contents,
+                        };
+                        files.push((path.clone(), contents, mode));
+                        touched.push(path);
+                    }
+                    1 | 2 => {
+                        files[at].1 = edited(rng, &files[at].1);
+                        touched.push(files[at].0.clone());
+                    }
+                    4 => {
+                        let modes = ["100644", "100755", "120000"];
+                        let mut others = modes.into_iter().filter(|&mode| mode != files[at].2);
+                        files[at].2 = others.nth(rng.below(2)).unwrap();
+                        touched.push(files[at].0.clone());
+                    }
+                    _ => {
+                        let (path, ..) = files.remove(at);
+                        delete(&mut stream, &path);
+                    }
+                }
+            }
+            for (path, contents, mode) in &files {
+                if touched.contains(path) {
+                    write!(stream, "M {mode} inline ").unwrap();
+                    stream.extend(quote(path.as_bytes()));
+                    write!(stream, "\ndata {}\n", contents.len()).unwrap();
+                    stream.extend_from_slice(contents);
+                    stream.push(b'\n');
+                }
+            }
+            stream.push(b'\n');
+        }
+        (stream, commits)
+    }
+
+    fn unused_path(rng: &mut Rng, files: &[(String, Vec<u8>, &str)]) -> Option<String> {
+        let path = random_path(rng);
+        (!files.iter().any(|(file, ..)| file == &path)).then_some(path)
+    }
+
+    fn delete(stream: &mut Vec<u8>, path: &str) {
+        stream.extend_from_slice(b"D ");
+        stream.extend(quote(path.as_bytes()));
+        stream.push(b'\n');
+    }
+
+    /// built with one `git fast-import` so a case costs few processes
+    fn random_history(seed: u64) -> (tempfile::TempDir, ObjectId, ObjectId) {
+        let (stream, commits) = random_stream(&mut Rng::seeded(seed));
+        let dir = init();
+        let root = dir.path();
+        git_stdin(root, &["fast-import", "--quiet"], &stream);
+        let ids = git(root, &["rev-parse", &format!("main~{commits}"), "main"]);
+        let mut ids = ids.lines().map(|id| ObjectId::from_hex(id).unwrap());
+        (dir, ids.next().unwrap(), ids.next().unwrap())
+    }
+
+    /// binary bodies differ from git's, `binary_changes_apply_with_git_am` checks they apply
+    fn without_binary_bodies(patch: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut blanks_left = 0;
+        for line in patch.lines_with_terminator() {
+            if blanks_left > 0 {
+                blanks_left -= usize::from(line == b"\n");
+                continue;
+            }
+            if line == b"GIT binary patch\n" {
+                blanks_left = 2;
+            }
+            out.extend_from_slice(line);
+        }
+        out
+    }
+
+    /// gix scores renames by lines, git by bytes
+    fn without_similarity(patch: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for line in patch.lines_with_terminator() {
+            let scored = line.starts_with(b"similarity index ")
+                || ((line.starts_with(b" rename ") || line.starts_with(b" copy "))
+                    && line.ends_with(b"%)\n"));
+            match line.iter().rposition(u8::is_ascii_whitespace) {
+                Some(end) if scored => {
+                    let start = line[..end].rfind_byte(b' ').map_or(0, |space| space + 1);
+                    out.extend_from_slice(&line[..start]);
+                    out.extend_from_slice(b"N%");
+                    out.extend_from_slice(&line[end..]);
+                }
+                _ => out.extend_from_slice(line),
+            }
+        }
+        out
+    }
+
+    /// `keep` leaves each diverging repo and both patches on disk, named on stderr
+    #[allow(clippy::print_stderr)]
+    fn diverging(seeds: std::ops::Range<u64>, keep: bool) -> Vec<u64> {
+        let normalize = |patch: Vec<u8>| without_similarity(&without_binary_bodies(&patch));
+        let check = |seed| {
+            let (dir, base, tip) = random_history(seed);
+            let ours = normalize(ours(dir.path(), base, tip));
+            let theirs = normalize(theirs(dir.path(), base, tip));
+            let diverged = ours != theirs;
+            if diverged && keep {
+                let dir = dir.keep();
+                std::fs::write(dir.join("ours.patch"), ours).unwrap();
+                std::fs::write(dir.join("theirs.patch"), theirs).unwrap();
+                eprintln!("seed {seed} diverged: {}", dir.display());
+            }
+            diverged
+        };
+        let seeds: Vec<u64> = seeds.collect();
+        let threads = std::thread::available_parallelism().map_or(4, usize::from);
+        let mut diverged: Vec<u64> = std::thread::scope(|scope| {
+            let workers: Vec<_> = seeds
+                .chunks(seeds.len().div_ceil(threads))
+                .map(|chunk| {
+                    scope.spawn(|| {
+                        let diverged = chunk.iter().copied().filter(|&seed| check(seed));
+                        diverged.collect::<Vec<_>>()
+                    })
+                })
+                .collect();
+            workers
+                .into_iter()
+                .flat_map(|worker| worker.join().unwrap())
+                .collect()
+        });
+        diverged.sort_unstable();
+        diverged
+    }
+
+    /// seed 3 is a binary rename with an edit, git pairs those by bytes and gix doesn't
+    #[test]
+    fn random_histories_read_like_git() {
+        assert_eq!(diverging(0..100, false), [3]);
+    }
+
+    /// known drift: binary renames with edits, renames near 50%, blank lines imara-diff slides elsewhere
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stderr)]
+    fn many_random_histories_read_like_git() {
+        eprintln!("{:?}", diverging(0..1000, true));
     }
 }
