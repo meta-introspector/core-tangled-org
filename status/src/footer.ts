@@ -36,8 +36,8 @@ export const FOOTER_HTML = `<footer class="w-full mt-16 bg-white dark:bg-gray-80
       <a href="https://tangled.org" class="no-underline hover:no-underline">${LOGOTYPE_SVG}</a>
       <div class="grid grid-cols-2 md:grid-cols-4 gap-x-8 gap-y-6 lg:flex-1">
         ${column('Legal', [
-          ['https://tangled.org/terms', 'Terms of service', false],
-          ['https://tangled.org/privacy', 'Privacy policy', false],
+          ['https://tangled.org/terms', 'Terms of Service', false],
+          ['https://tangled.org/privacy', 'Privacy Policy', false],
         ])}
         ${column('Resources', [
           ['https://blog.tangled.org', 'Blog', true],

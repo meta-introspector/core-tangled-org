@@ -86,7 +86,9 @@
 	const isLandingShell = $derived(
 		(page.url.pathname === "/" && page.data.landing === true) ||
 			page.url.pathname === "/company" ||
-			page.url.pathname === "/compare"
+			page.url.pathname === "/compare" ||
+			page.url.pathname === "/terms" ||
+			page.url.pathname === "/privacy"
 	);
 	// signed out, the 404 is drawn like the landing, navbar and all (NotFound.svelte)
 	const isNotFoundShell = $derived(!signedIn && page.status === 404);

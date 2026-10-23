@@ -70,6 +70,6 @@ export const FOOTER: { title: string; links: SiteLink[] }[] = [
 ];
 
 export const LEGAL: SiteLink[] = [
-	{ label: "Terms of service", href: "/terms" },
+	{ label: "Terms of Service", href: "/terms" },
 	{ label: "Privacy Policy", href: "/privacy" }
 ];

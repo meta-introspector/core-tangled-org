@@ -70,14 +70,14 @@
 			title: "Legal",
 			links: [
 				{
-					label: "Terms of service",
+					label: "Terms of Service",
 					minimalLabel: "Terms",
 					href: "/terms",
 					internal: true,
 					minimalOrder: 8
 				},
 				{
-					label: "Privacy policy",
+					label: "Privacy Policy",
 					minimalLabel: "Privacy",
 					href: "/privacy",
 					internal: true,
