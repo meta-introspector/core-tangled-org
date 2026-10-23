@@ -352,6 +352,7 @@
 					{#key diff}
 						<!-- a held diff gives way to the next one with a fade, not a skeleton -->
 						<div
+							class="flex min-h-0 shrink grow basis-auto flex-col"
 							in:fade={{
 								duration: prefersReducedMotion.current ? 0 : CROSSFADE_DURATION,
 								easing: crossfadeEasing
