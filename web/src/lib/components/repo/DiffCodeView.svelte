@@ -215,7 +215,9 @@
 			unifiedLineCount: lines,
 			isPartial: true,
 			deletionLines: [],
-			additionLines: []
+			additionLines: [],
+			deletionCharacterCount: 0,
+			additionCharacterCount: 0
 		} as FileDiffMetadata;
 	};
 

@@ -2,7 +2,8 @@ import { Worker } from "node:worker_threads";
 import { describe, expect, it } from "vitest";
 
 // shiki's js regex engine backtracks without end on this go struct literal. on the
-// server each blob page with it pinned an instance's event loop for good
+// server each blob page with it pinned an instance's event loop for good; highlights'
+// hand-written lexers have no regex engine to run away
 const BACKTRACKING_GO = 'pp := struct {\n\t}{t(*p), strings.TrimSuffix(p.URL.String(), "/")}\n';
 
 // a runaway regex can't be interrupted on its own thread, so this tokenizes in a
@@ -14,7 +15,7 @@ import(workerData.pierre).then(async ({ getSharedHighlighter, registerCustomCSSV
 	const highlighter = await getSharedHighlighter({
 		themes: ["test"],
 		langs: ["go"],
-		preferredHighlighter: "shiki-js"
+		preferredHighlighter: "highlights"
 	});
 	highlighter.codeToTokens(workerData.code, { lang: "go", theme: "test" });
 	parentPort.postMessage("done");
@@ -41,7 +42,7 @@ const tokenizesWithin = (code: string, ms: number): Promise<boolean> =>
 	});
 
 describe("shared highlighter on the server", () => {
-	it("uses oniguruma even when a caller asks for the js engine", async () => {
+	it("tokenizes the backtracking go literal with highlights", async () => {
 		expect(await tokenizesWithin(BACKTRACKING_GO, 10_000)).toBe(true);
 	}, 15_000);
 });

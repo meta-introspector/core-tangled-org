@@ -1,8 +1,8 @@
 diff --git a/dist/components/VirtualizedFile.js b/dist/components/VirtualizedFile.js
-index 89e2d37f700c20b9a824cf85922439416d7683e9..a2383b5fab5e6a9e086de040b74c14764a4dc0f0 100644
+index 95d4ca8fdf9e176e23d354094a11022eefdb2321..94f5cbc14d1a0907a3468b21c9162035d88fda18 100644
 --- a/dist/components/VirtualizedFile.js
 +++ b/dist/components/VirtualizedFile.js
-@@ -556,12 +556,17 @@ var VirtualizedFile = class extends File {
+@@ -568,12 +568,17 @@ var VirtualizedFile = class extends File {
  			const startingLine = Math.max(0, Math.min(idealStartHunk, totalHunksInFile)) * hunkLineCount;
  			const clampedTotalLines = idealStartHunk < 0 ? totalLines + idealStartHunk * hunkLineCount : totalLines;
  			const bufferBefore = startingLine === 0 ? 0 : fileAnnotationHeight + startingLine * lineHeight;
@@ -24,10 +24,10 @@ index 89e2d37f700c20b9a824cf85922439416d7683e9..a2383b5fab5e6a9e086de040b74c1476
  		}
  		const overflowHunks = totalHunks;
 diff --git a/dist/components/VirtualizedFileDiff.js b/dist/components/VirtualizedFileDiff.js
-index e268d0076b69a3e623846de82b3020c64916522a..5bce3dfa4a6c3ab4571eea7e7c2e52b53fc38054 100644
+index eb34dd4a774cb06add3280fe6abd5f0dc292505e..2ac1cb03bf264bd97832c797a95e1d15b8e45454 100644
 --- a/dist/components/VirtualizedFileDiff.js
 +++ b/dist/components/VirtualizedFileDiff.js
-@@ -1038,13 +1038,18 @@ var VirtualizedFileDiff = class extends FileDiff {
+@@ -1049,13 +1049,18 @@ var VirtualizedFileDiff = class extends FileDiff {
  		const clampedTotalLines = idealStartHunk < 0 ? totalLines + idealStartHunk * hunkLineCount : totalLines;
  		const codeBufferBefore = hunkOffsets[startHunk] ?? 0;
  		const bufferBefore = startingLine === 0 ? 0 : fileAnnotationHeight + codeBufferBefore;
@@ -48,27 +48,22 @@ index e268d0076b69a3e623846de82b3020c64916522a..5bce3dfa4a6c3ab4571eea7e7c2e52b5
  		};
  	}
  };
-diff --git a/dist/editor/tokenizer.js b/dist/editor/tokenizer.js
-index 804fb157d278ec26787fc0aede422ad205096780..8da1f56f3a672aee29046e0feab4c5b74b5163c8 100644
---- a/dist/editor/tokenizer.js
-+++ b/dist/editor/tokenizer.js
-@@ -170,12 +170,12 @@ var EditorTokenizer = class {
-     }`);
- 		this.#themeName = themeName;
- 		this.#themeType = themeType ?? theme.type;
--		this.#colorMap = colorMap;
-+		this.#colorMap = resolveColorMap(colorMap, theme);
- 	}
+diff --git a/dist/highlighter/shiki-editor.js b/dist/highlighter/shiki-editor.js
+index c68b3c518ca88a589802b2d354ecb990577a1648..8a41fe9d11fb9955c79833b23b3ebe63f6a63f8e 100644
+--- a/dist/highlighter/shiki-editor.js
++++ b/dist/highlighter/shiki-editor.js
+@@ -90,8 +90,8 @@ var ShikiEditorTokenizer = class {
  	#ensureActiveTheme() {
  		if (this.#themeName === "") return;
+ 		this.backend?.getTheme(this.#themeName);
 -		const { colorMap } = this.#highlighter.setTheme(this.#themeName);
 -		this.#colorMap = colorMap;
 +		const { theme, colorMap } = this.#highlighter.setTheme(this.#themeName);
 +		this.#colorMap = resolveColorMap(colorMap, theme);
  	}
- 	cleanUp() {
+ 	dispose() {
  		this.#isCleanedUp = true;
-@@ -544,6 +544,15 @@ var EditorTokenizer = class {
+@@ -441,6 +441,15 @@ var ShikiEditorTokenizer = class {
  		this.#postTokenizeMessage(jobId);
  	}
  };
@@ -84,24 +79,3 @@ index 804fb157d278ec26787fc0aede422ad205096780..8da1f56f3a672aee29046e0feab4c5b7
  function tokenizeLine(grammar, colorMap, lineText, stateStack, timeLimit, collectBracketIgnoredRanges = true, resolveTokens = true) {
  	const result = grammar.tokenizeLine2(lineText, stateStack, timeLimit);
  	if (result.stoppedEarly) console.warn(`[diffs] Time limit reached when tokenizing line: ${lineText.substring(0, 100)}`);
-diff --git a/dist/highlighter/shared_highlighter.js b/dist/highlighter/shared_highlighter.js
-index e231d3c2396b82a0aa7dee8d3c3352dbcae4adb6..f84d7ee85829eea7cf1df28da33d58c05c9be106 100644
---- a/dist/highlighter/shared_highlighter.js
-+++ b/dist/highlighter/shared_highlighter.js
-@@ -11,11 +11,15 @@ import { createHighlighter, createJavaScriptRegexEngine, createOnigurumaEngine }
- import { pierreThemes } from "@pierre/theming/themes";
- //#region src/highlighter/shared_highlighter.ts
- let highlighter;
-+// tangled patch: the js regex engine can backtrack forever on some grammars (go
-+// struct literals among them), which blocks the server's event loop for good.
-+// on node the shared highlighter is always oniguruma, whatever the caller asks for
-+const isNode = globalThis.process?.versions?.node != null;
- async function getSharedHighlighter({ themes, langs, preferredHighlighter = "shiki-js" }) {
- 	highlighter ??= createHighlighter({
- 		themes: [],
- 		langs: ["text"],
--		engine: preferredHighlighter === "shiki-wasm" ? createOnigurumaEngine(import("shiki/wasm")) : createJavaScriptRegexEngine()
-+		engine: isNode || preferredHighlighter === "shiki-wasm" ? createOnigurumaEngine(import("shiki/wasm")) : createJavaScriptRegexEngine()
- 	});
- 	const instance = isHighlighterLoading(highlighter) ? await highlighter : highlighter;
- 	highlighter = instance;

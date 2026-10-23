@@ -67,7 +67,10 @@
 		// toggle, and the toggle is rare
 		const dehydrated = host.shadowRoot?.querySelector("[data-dehydrated]") != null;
 		if (!dehydrated) clearPierreRender(host);
-		const created = new File(options(wrap), undefined, true);
+		// pierre hands its re-renders (a finished highlight) to the owner
+		const created: File = new File(options(wrap), undefined, () =>
+			created.render({ file: untrack(() => ({ name, contents })), forceRender: true })
+		);
 		// untracked, the render effect below owns updates
 		untrack(() => {
 			created.hydrate({ file: { name, contents }, fileContainer: host });
