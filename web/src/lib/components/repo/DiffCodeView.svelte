@@ -58,6 +58,7 @@
 		onScrollExtent?: (max: number) => void;
 		onLineSelected?: (key: string, range: SelectedLineRange | null) => void;
 		onWantWhole?: (key: string) => boolean;
+		onQuoteLines?: (key: string, range: SelectedLineRange) => void;
 	}
 
 	let {
@@ -74,7 +75,8 @@
 		dockTop = () => 0,
 		onScrollExtent,
 		onLineSelected,
-		onWantWhole
+		onWantWhole,
+		onQuoteLines
 	}: Props = $props();
 
 	const HEADER_HEIGHT = 38;
@@ -140,14 +142,29 @@
 		onLineSelectionStart: trackSelection,
 		onLineSelectionChange: trackSelection,
 		onLineSelected: (range: SelectedLineRange | null, context: ItemContext) => {
+			if (quoting) {
+				quoting = false;
+				restoreSelection();
+				return;
+			}
 			trackSelection(range, context);
+			committed = selected;
 			onLineSelected?.(context.item.id, range);
 		},
+		enableGutterUtility: onQuoteLines !== undefined,
+		onGutterUtilityClick:
+			onQuoteLines &&
+			((range: SelectedLineRange, context: ItemContext) => {
+				quoting = true;
+				onQuoteLines(context.item.id, range);
+			}),
 		__devOnlyValidateItemHeights: PIERRE_VALIDATE_ITEM_HEIGHTS,
 		layout: { paddingTop: 0, paddingBottom: 8, gap: 8 }
 	});
 
 	let selected: CodeViewLineSelection | null = null;
+	let committed: CodeViewLineSelection | null = null;
+	let quoting = false;
 
 	type ItemContext = { item: { id: string } };
 
@@ -166,6 +183,12 @@
 				activeLineSide: highlightSide(current.range)
 			});
 		}
+	};
+
+	const restoreSelection = () => {
+		selected = committed;
+		view?.setSelectedLines(committed, { notify: false });
+		paintSelection();
 	};
 
 	const trackSelection = (range: SelectedLineRange | null, context: ItemContext): void => {
@@ -452,6 +475,7 @@
 			return top;
 		}
 		selected = { id: key, range };
+		committed = selected;
 		instance.setSelectedLines(selected, { notify: false });
 		paintSelection();
 		if (isOpen && !isOpen(key)) {

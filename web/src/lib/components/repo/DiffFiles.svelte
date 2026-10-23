@@ -30,6 +30,7 @@
 		dockTop?: () => number;
 		onScrollExtent?: (max: number) => void;
 		linkLines?: boolean;
+		onQuoteLines?: (path: string, range: SelectedLineRange) => void;
 	}
 
 	let {
@@ -44,7 +45,8 @@
 		patch,
 		dockTop,
 		onScrollExtent,
-		linkLines = false
+		linkLines = false,
+		onQuoteLines
 	}: Props = $props();
 
 	// parsed metadata only: raw text is dropped after parsing. a map, because
@@ -172,6 +174,11 @@
 		});
 	};
 
+	const quoteLines = (key: string, range: SelectedLineRange): void => {
+		const file = fileByKey(key);
+		if (file) onQuoteLines?.(file.name, range);
+	};
+
 	export const resync = () => view?.resync();
 	jumpToAnchoredFile(jumpToFile);
 </script>
@@ -197,5 +204,6 @@
 		onFocus={(key) => queue.focus(key)}
 		onLineSelected={linkLines ? selectLines : undefined}
 		onWantWhole={(key) => queue.whole(key)}
+		onQuoteLines={onQuoteLines && quoteLines}
 	/>
 </div>

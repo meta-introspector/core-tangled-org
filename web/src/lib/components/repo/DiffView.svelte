@@ -31,6 +31,7 @@
 	import DiffFileTree from "#lib/components/repo/DiffFileTree.svelte";
 	import DiffStatPill from "#lib/components/repo/DiffStatPill.svelte";
 	import DiffFiles from "#lib/components/repo/DiffFiles.svelte";
+	import type { SelectedLineRange } from "@pierre/diffs";
 	import type { CodeViewFile } from "#lib/components/repo/DiffCodeView.svelte";
 	import type { DiffStyle } from "#lib/components/repo/pierre.ts";
 	import type { PatchStream } from "#lib/api/patchStream.ts";
@@ -64,6 +65,7 @@
 		patch?: PatchStream;
 		treeCollapsed?: boolean;
 		linkLines?: boolean;
+		onQuoteLines?: (path: string, range: SelectedLineRange) => void;
 	}
 
 	let {
@@ -79,7 +81,8 @@
 		patchUrl,
 		patch,
 		treeCollapsed = false,
-		linkLines = false
+		linkLines = false,
+		onQuoteLines
 	}: Props = $props();
 
 	let treeOpen = $state(untrack(() => !treeCollapsed));
@@ -374,6 +377,7 @@
 								onSetOpen={(key, open) => (openStates[key] = open)}
 								patchUrl={patchUrl ?? downloadUrls?.diff}
 								{linkLines}
+								{onQuoteLines}
 							/>
 						</div>
 					{/key}

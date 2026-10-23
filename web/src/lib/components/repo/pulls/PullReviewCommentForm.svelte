@@ -7,6 +7,10 @@
 		lines?: { start: number; end?: number };
 	}
 
+	export interface CommentFormApi {
+		insert: (text: string) => void;
+	}
+
 	const referenceRange = (lines: CodeReference["lines"]) =>
 		lines && lineNumbers({ start: lines.start, end: lines.end ?? lines.start });
 </script>
@@ -16,6 +20,7 @@
 	import { onMount } from "svelte";
 	import Code from "$icon/code";
 	import X from "$icon/x";
+	import { applyEdit, insertInline } from "#lib/components/ui/markdownFormat.ts";
 	import { createAction } from "#lib/action.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Checkbox from "#lib/components/ui/Checkbox.svelte";
@@ -79,6 +84,13 @@
 		mac = isMac();
 	});
 
+	export const insert: CommentFormApi["insert"] = (text) => {
+		const el = field;
+		if (!el || el.disabled) return;
+		const selection = { value: el.value, start: el.selectionStart, end: el.selectionEnd };
+		applyEdit(el, insertInline(selection, text));
+	};
+
 	const inert = $derived(disabled || publish.loading || value.trim() === "");
 
 	// ctrl/cmd+enter submits, mirroring MarkdownEditor's shortcut
@@ -107,18 +119,21 @@
 		<p
 			aria-hidden={value === ""}
 			class={[
-				"pointer-events-none absolute bottom-1.5 left-2.5 flex items-center gap-2xs typography-paragraph-mini text-foreground-subtle transition-opacity duration-150 ease-out motion-reduce:transition-none pointer-coarse:hidden",
+				"pointer-events-none absolute bottom-1.5 left-2.5 flex items-center gap-md typography-paragraph-mini text-foreground-subtle transition-opacity duration-150 ease-out motion-reduce:transition-none pointer-coarse:hidden",
 				value === "" && "opacity-0"
 			]}
 		>
-			<Kbd>{keyLabel("enter", mac)}</Kbd>
-			Newline
-			<span aria-hidden="true">·</span>
-			<span class="flex items-center gap-3xs">
-				<Kbd>{keyLabel("mod", mac)}</Kbd>
+			<span class="flex items-center gap-2xs">
 				<Kbd>{keyLabel("enter", mac)}</Kbd>
+				Newline
 			</span>
-			Send
+			<span class="flex items-center gap-2xs">
+				<span class="flex items-center gap-3xs">
+					<Kbd>{keyLabel("mod", mac)}</Kbd>
+					<Kbd>{keyLabel("enter", mac)}</Kbd>
+				</span>
+				Send
+			</span>
 		</p>
 	</div>
 	<Button

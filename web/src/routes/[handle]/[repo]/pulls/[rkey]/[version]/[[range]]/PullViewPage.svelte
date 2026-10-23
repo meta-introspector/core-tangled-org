@@ -40,7 +40,10 @@
 		type RepoDiffSpec
 	} from "#lib/api/repoDiff.ts";
 	import { fileAnchor } from "#lib/components/repo/fileAnchor.svelte.ts";
-	import type { PullView as PullRouteView } from "#lib/api/pullRoute.ts";
+	import { versionSegment, type PullView as PullRouteView } from "#lib/api/pullRoute.ts";
+	import type { SelectedLineRange } from "@pierre/diffs";
+	import { diffLineSpan, lineNumbers } from "#lib/components/repo/lineAnchor.ts";
+	import { inlineCode, markdownLink } from "#lib/components/ui/markdownFormat.ts";
 	import { formatPatchUrl, getMergeBase, getRef } from "#lib/api/knotmirror.ts";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import ResizeHandle from "#lib/components/ui/ResizeHandle.svelte";
@@ -66,7 +69,9 @@
 	import DiffView from "#lib/components/repo/DiffView.svelte";
 	import PullDiscussion from "#lib/components/repo/pulls/PullDiscussion.svelte";
 	import { setMentionPeople } from "#lib/components/ui/mentionPeople.ts";
-	import PullReviewCommentForm from "#lib/components/repo/pulls/PullReviewCommentForm.svelte";
+	import PullReviewCommentForm, {
+		type CommentFormApi
+	} from "#lib/components/repo/pulls/PullReviewCommentForm.svelte";
 	import type { Range } from "#lib/components/ui/RangeSelector.svelte";
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
 	import PullActions from "#lib/components/repo/pulls/PullActions.svelte";
@@ -396,6 +401,22 @@
 		goto(anchor, { shallow: true, replace: true, state: page.state });
 		tab = "files";
 		void tick().then(() => diffView?.jumpToFile(filename));
+	};
+
+	type CommentFormSlot = "sidebar" | "dock";
+	const commentForms = $state<Partial<Record<CommentFormSlot, CommentFormApi>>>({});
+
+	const quoteLines = async (path: string, range: SelectedLineRange) => {
+		const permalink = new URL(
+			`${href(versionSegment(view), page.params.range)}${fileAnchor(path, range)}`,
+			page.url.origin
+		);
+		const label = inlineCode(`${path}:${lineNumbers(diffLineSpan(range))}`);
+		if (!narrow.current) discussionOpen = true;
+		await tick();
+		commentForms[narrow.current ? "dock" : "sidebar"]?.insert(
+			markdownLink(label, permalink.href)
+		);
 	};
 
 	let discussionOpen = $state(true);
@@ -795,7 +816,7 @@
 	{/if}
 {/snippet}
 
-{#snippet actionForm()}
+{#snippet actionForm(slot: CommentFormSlot)}
 	{#if tab === "comments" && comments.length > JUMP_MIN_COMMENTS && !atDiscussionEnd}
 		<Button
 			icon={ArrowDown}
@@ -892,6 +913,7 @@
 
 	<!-- off because the knot refuses commit embeds -->
 	<PullReviewCommentForm
+		bind:this={commentForms[slot]}
 		{currentCommit}
 		allowPinToCommit={false}
 		onsubmit={insertComment}
@@ -1068,6 +1090,7 @@
 					patchUrl={shownDiff ? shownDiff.patchUrl : patchUrl}
 					patch={shownDiff ? shownDiff.patch : patch}
 					treeCollapsed
+					onQuoteLines={auth.currentUser && !data.commentsFailed ? quoteLines : undefined}
 					bind:this={diffView}
 				/>
 			</div>
@@ -1154,7 +1177,7 @@
 								></div>
 							</div>
 							<div class="space-y-xs px-xs pb-xs max-sm:hidden">
-								{@render actionForm()}
+								{@render actionForm("sidebar")}
 							</div>
 						</div>
 					</aside>
@@ -1170,7 +1193,7 @@
 			"max-sm:left-0 max-sm:w-full! max-sm:rounded-t-xl max-sm:border-x max-sm:border-t max-sm:pt-xs max-sm:pb-[calc(env(safe-area-inset-bottom)+var(--spacing-xs))]"
 		]}
 	>
-		{@render actionForm()}
+		{@render actionForm("dock")}
 	</div>
 </div>
 
