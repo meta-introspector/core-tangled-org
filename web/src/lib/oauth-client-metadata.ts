@@ -11,6 +11,7 @@ const scopes = [
 	"repo:org.tangled.graph.follow",
 	"repo:org.tangled.graph.vouch",
 	"repo:org.tangled.graph.attestation",
+	"repo:org.tangled.repo.artifact",
 	"repo:org.tangled.repo.declaration",
 	"repo:org.tangled.key.sshKey",
 	"repo:org.tangled.key.unspecced.gpgKey",
