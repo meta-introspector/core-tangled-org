@@ -10,7 +10,7 @@ import type * as OrgTangledQueryEnrichResponse from "#lib/api/lexicons/types/org
 export const TYPE_COUNT = "org.tangled.query.enrichResponse#count";
 export const TYPE_VIEWER = "org.tangled.query.enrichResponse#viewer";
 export const TYPE_MINIDOC = "blue.microcosm.identity.resolveMiniDoc";
-export const TYPE_REPO_VIEW = "sh.tangled.repo.defs#repoViewBasic";
+export const TYPE_REPO_VIEW = "org.tangled.repo.defs#repoViewBasic";
 export const TYPE_LABELS = "org.tangled.query.enrichResponse#labels";
 
 export type PayloadType =

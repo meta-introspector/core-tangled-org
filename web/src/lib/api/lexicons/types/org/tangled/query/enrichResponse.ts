@@ -34,7 +34,7 @@ const _linkDescriptorSchema = /*#__PURE__*/ v.object({
     | "org.tangled.query.enrichResponse#distinctAuthors"
     | "org.tangled.query.enrichResponse#labels"
     | "org.tangled.query.enrichResponse#viewer"
-    | "sh.tangled.repo.defs#repoViewBasic"
+    | "org.tangled.repo.defs#repoViewBasic"
     | (string & {})
   >(),
 });
