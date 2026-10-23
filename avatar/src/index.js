@@ -1,55 +1,15 @@
-import {
-  LocalActorResolver,
-  CompositeHandleResolver,
-  DohJsonHandleResolver,
-  WellKnownHandleResolver,
-  CompositeDidDocumentResolver,
-  PlcDidDocumentResolver,
-  WebDidDocumentResolver,
-} from "@atcute/identity-resolver";
 import { gradientSvg } from "./gradient.js";
-
-// Initialize resolvers for Cloudflare Workers
-const handleResolver = new CompositeHandleResolver({
-  strategy: "race",
-  methods: {
-    dns: new DohJsonHandleResolver({
-      dohUrl: "https://cloudflare-dns.com/dns-query",
-    }),
-    http: new WellKnownHandleResolver(),
-  },
-});
-
-// env only reaches us inside fetch, so the resolver is built on the first
-// request and kept after that
-let actorResolver;
-let resolverApiUrl;
-
-const getActorResolver = (env) => {
-  const apiUrl = env.PLC_DIRECTORY_URL || undefined;
-  if (!actorResolver || resolverApiUrl !== apiUrl) {
-    resolverApiUrl = apiUrl;
-    actorResolver = new LocalActorResolver({
-      handleResolver,
-      didDocumentResolver: new CompositeDidDocumentResolver({
-        methods: {
-          plc: new PlcDidDocumentResolver(apiUrl ? { apiUrl } : {}),
-          web: new WebDidDocumentResolver(),
-        },
-      }),
-    });
-  }
-  return actorResolver;
-};
 
 export default {
   async fetch(request, env) {
     // Helper function to fetch Tangled profile from PDS
     const getTangledAvatarFromPDS = async (actor) => {
       try {
-        // Resolve the identity
-        const identity = await getActorResolver(env).resolve(actor);
-        if (!identity) {
+        const identityResponse = await fetch(
+          `${env.BOBBIN_URL.replace(/\/$/, "")}/xrpc/blue.microcosm.identity.resolveMiniDoc?identifier=${encodeURIComponent(actor)}`,
+        );
+        const identity = identityResponse.ok ? await identityResponse.json() : null;
+        if (!identity?.pds) {
           console.log({
             level: "debug",
             message: "failed to resolve identity",

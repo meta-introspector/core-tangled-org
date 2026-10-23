@@ -7,7 +7,7 @@ processes:
         condition: process_healthy
       caddy:
         condition: process_healthy
-      plc:
+      bobbin:
         condition: process_healthy
     readiness_probe:
       http_get:

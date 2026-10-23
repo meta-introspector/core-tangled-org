@@ -19,7 +19,7 @@ fi
 corepack pnpm install --frozen-lockfile --store-dir /src/node_modules/.pnpm-store
 exec corepack pnpm exec wrangler dev --ip 0.0.0.0 --port 8787 \
   --var "AVATAR_SHARED_SECRET:${AVATAR_SHARED_SECRET}" \
-  --var "PLC_DIRECTORY_URL:${PLC_DIRECTORY_URL}"
+  --var "BOBBIN_URL:${BOBBIN_URL}"
 EOF
 RUN chmod +x /usr/local/bin/avatar-entrypoint.sh
 
