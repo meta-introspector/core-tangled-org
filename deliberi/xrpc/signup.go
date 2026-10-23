@@ -358,6 +358,9 @@ func (x *Xrpc) AccountCompleteSignup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// the account is the occurrence: one signup per did
+	x.Analytics.Capture("signup", did, did, nil)
+
 	go func() {
 		if err := db.DeleteInflightSignup(x.DB, emailAddr); err != nil {
 			l.Error("failed to delete inflight signup", "err", err)

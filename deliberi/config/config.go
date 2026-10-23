@@ -24,8 +24,9 @@ type Config struct {
 
 	BaseURL string `env:"DELIBERI_BASE_URL, default=https://tangled.org"`
 
-	Pds    PdsConfig    `env:",prefix=DELIBERI_PDS_"`
-	Resend ResendConfig `env:",prefix=DELIBERI_RESEND_"`
+	Pds     PdsConfig     `env:",prefix=DELIBERI_PDS_"`
+	Resend  ResendConfig  `env:",prefix=DELIBERI_RESEND_"`
+	Posthog PosthogConfig `env:",prefix=DELIBERI_POSTHOG_"`
 
 	// optional; any unset leaves the KV cache client nil
 	CloudflareAccountID string `env:"CLOUDFLARE_ACCOUNT_ID"`
@@ -50,6 +51,13 @@ type ResendConfig struct {
 	SentFrom            string `env:"SENT_FROM, default=noreply@notifs.tangled.sh"`
 	AssetsURL           string `env:"ASSETS_URL, default=https://assets.tangled.network/email/"`
 	NewsletterSegmentId string `env:"NEWSLETTER_SEGMENT_ID"`
+}
+
+// an empty api key turns analytics off
+type PosthogConfig struct {
+	ApiKey   string `env:"API_KEY"`
+	Endpoint string `env:"ENDPOINT, default=https://eu.i.posthog.com"`
+	Env      string `env:"ENV, default=dev"`
 }
 
 func (c *Config) SignupEnabled() bool {

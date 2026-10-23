@@ -19,6 +19,8 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/gorilla/websocket"
+	"tangled.org/core/deliberi/analytics"
+	"tangled.org/core/deliberi/config"
 	deldb "tangled.org/core/deliberi/db"
 	models "tangled.org/core/deliberi/models"
 	"tangled.org/core/jetstream"
@@ -368,6 +370,68 @@ func TestPullStateChanges(t *testing.T) {
 	}
 	if got := countFor(t, i, otherDid); got != 0 {
 		t.Errorf("actor rows = %d, want 0", got)
+	}
+}
+
+type capturedEvent struct {
+	Uuid       string         `json:"uuid"`
+	Event      string         `json:"event"`
+	DistinctId string         `json:"distinct_id"`
+	Properties map[string]any `json:"properties"`
+}
+
+// a posthog stand-in collecting what the client batches to /batch/
+func fakePosthog(t *testing.T) (*analytics.Client, func() []capturedEvent) {
+	t.Helper()
+	var events []capturedEvent
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Batch []capturedEvent `json:"batch"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decoding posthog batch: %v", err)
+		}
+		events = append(events, body.Batch...)
+	}))
+	t.Cleanup(srv.Close)
+	client := analytics.New(config.PosthogConfig{ApiKey: "key", Endpoint: srv.URL, Env: "test"},
+		slog.New(slog.NewTextHandler(io.Discard, nil)))
+	return client, func() []capturedEvent {
+		client.Close()
+		return events
+	}
+}
+
+func TestStateChangesReachPosthogUnderTheAppviewNames(t *testing.T) {
+	i := newTestIngester(t, fakeBobbin{})
+	client, flushed := fakePosthog(t)
+	i.analytics = client
+	frames := []*jetstream.Event{
+		ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, pullExtra),
+		ticketFrame(jetstream.CommitOperationUpdate, "r2", "closed", otherDid, pullExtra),
+		ticketFrame(jetstream.CommitOperationUpdate, "r3", "open", otherDid, pullExtra),
+		ticketFrame(jetstream.CommitOperationUpdate, "r4", "completed", otherDid, pullExtra),
+	}
+	mustProcess(t, i, frames...)
+	// a replay from another hydrant must not count twice
+	mustProcess(t, i, frames...)
+
+	events := flushed()
+	want := []string{"pull_closed", "pull_reopen", "pull_merged"}
+	if len(events) != len(want) {
+		t.Fatalf("got %d events %v, want %v", len(events), events, want)
+	}
+	for n, e := range events {
+		if e.Event != want[n] {
+			t.Errorf("event %d = %q, want %q", n, e.Event, want[n])
+		}
+		// the author is the subject, the maintainer who acted is a property
+		if e.DistinctId != editorDid || e.Properties["actor"] != otherDid {
+			t.Errorf("%s: distinct id %q, actor %v, want %q and %q", e.Event, e.DistinctId, e.Properties["actor"], editorDid, otherDid)
+		}
+		if e.Properties["repo_did"] != repoDid || e.Properties["uri"] != ticketUri || e.Properties["environment"] != "test" {
+			t.Errorf("%s: properties %v", e.Event, e.Properties)
+		}
 	}
 }
 

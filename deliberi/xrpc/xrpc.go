@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	tangled "tangled.org/core/api/org_tangled"
 	shTangled "tangled.org/core/api/tangled"
+	"tangled.org/core/deliberi/analytics"
 	config "tangled.org/core/deliberi/config"
 	db "tangled.org/core/deliberi/db"
 	"tangled.org/core/deliberi/kv"
@@ -31,6 +32,8 @@ type Xrpc struct {
 	Sender      *mailer.Sender
 	KV          kv.EmailKV
 	Invites     InviteReconciler
+	// nil when analytics is off
+	Analytics *analytics.Client
 }
 
 type InviteReconciler interface {

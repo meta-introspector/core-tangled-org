@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"github.com/posthog/posthog-go"
+	"tangled.org/core/deliberi/analytics"
 	deldb "tangled.org/core/deliberi/db"
 	models "tangled.org/core/deliberi/models"
 	"tangled.org/core/idresolver"
@@ -29,6 +31,8 @@ type Ingester struct {
 	idResolver *idresolver.Resolver
 	endpoint   string
 	logger     *slog.Logger
+	// nil when analytics is off
+	analytics *analytics.Client
 
 	idleCursorUs int64
 }
@@ -266,8 +270,35 @@ func (i *Ingester) planTicket(ctx context.Context, e *jetstream.Event, uri strin
 			}
 			recipients = append(recipients, participants...)
 		}
-		return i.fanOut(x, n, recipients, mentions)
+		if err := i.fanOut(x, n, recipients, mentions); err != nil {
+			return err
+		}
+		if event := stateEvent(kind); event != "" {
+			// the ticket's author is the subject, as the appview's events had it
+			i.analytics.Capture(event, editorOr(next.Author, actor), uri+"#"+c.Rev, posthog.NewProperties().
+				Set("repo_did", e.Did).
+				Set("uri", uri).
+				Set("actor", actor))
+		}
+		return nil
 	}
+}
+
+// the appview's names, so existing dashboards keep counting
+func stateEvent(kind models.NotificationType) string {
+	switch kind {
+	case models.NotificationTypeIssueClosed:
+		return "issue_closed"
+	case models.NotificationTypeIssueReopen:
+		return "issue_reopen"
+	case models.NotificationTypePullClosed:
+		return "pull_closed"
+	case models.NotificationTypePullReopen:
+		return "pull_reopen"
+	case models.NotificationTypePullMerged:
+		return "pull_merged"
+	}
+	return ""
 }
 
 func stateNotification(kind models.EntityKind, from, to string) models.NotificationType {

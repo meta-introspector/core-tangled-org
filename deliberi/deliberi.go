@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"tangled.org/core/deliberi/analytics"
 	"tangled.org/core/deliberi/config"
 	deldb "tangled.org/core/deliberi/db"
 	"tangled.org/core/deliberi/kv"
@@ -30,8 +31,12 @@ func Run(ctx context.Context, cfg *config.Config) error {
 
 	resolver := idresolver.DefaultResolver(cfg.PlcUrl)
 
+	events := analytics.New(cfg.Posthog, log.SubLogger(logger, "analytics"))
+	defer events.Close()
+
 	bobbin := newBobbinClient(cfg.BobbinApiUrl)
 	ingester := NewIngester(database, bobbin, resolver, cfg.JetstreamEndpoint, log.SubLogger(logger, "ingest"))
+	ingester.analytics = events
 	ingestDone := make(chan struct{})
 	go func() {
 		defer close(ingestDone)
@@ -54,6 +59,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		IdResolver:  resolver,
 		Sender:      sender,
 		Invites:     NewInviteSync(database, bobbin, log.SubLogger(logger, "invites")),
+		Analytics:   events,
 	}
 
 	if cfg.KvApiToken != "" && cfg.CloudflareAccountID != "" && cfg.KvNamespaceID != "" {
