@@ -63,6 +63,7 @@
 		/** a patch already streaming in parallel with the file list */
 		patch?: PatchStream;
 		treeCollapsed?: boolean;
+		linkLines?: boolean;
 	}
 
 	let {
@@ -77,7 +78,8 @@
 		downloadUrls,
 		patchUrl,
 		patch,
-		treeCollapsed = false
+		treeCollapsed = false,
+		linkLines = false
 	}: Props = $props();
 
 	let treeOpen = $state(untrack(() => !treeCollapsed));
@@ -371,6 +373,7 @@
 								{isOpen}
 								onSetOpen={(key, open) => (openStates[key] = open)}
 								patchUrl={patchUrl ?? downloadUrls?.diff}
+								{linkLines}
 							/>
 						</div>
 					{/key}

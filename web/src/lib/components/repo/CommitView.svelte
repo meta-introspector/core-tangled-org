@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Did } from "@atcute/lexicons/syntax";
 	import { resolve } from "$app/paths";
+	import { page } from "$app/state";
 	import { untrack } from "svelte";
 	import {
 		loadDiff,
@@ -135,9 +136,10 @@
 		loading={mirrorLoading}
 		{blobUrl}
 		{diffStyle}
-		styleHref={(style) => `?diff=${style}`}
+		styleHref={(style) => `?diff=${style}${page.url.hash}`}
 		{downloadUrls}
 		{patchUrl}
 		{patch}
+		linkLines
 	/>
 </div>

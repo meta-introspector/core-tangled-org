@@ -1,20 +1,35 @@
 <script lang="ts">
 	import { mount, unmount, untrack } from "svelte";
-	import { CodeView, type CodeViewDiffItem, type FileDiffMetadata } from "@pierre/diffs";
+	import {
+		CodeView,
+		type CodeViewDiffItem,
+		type CodeViewLineSelection,
+		type FileDiffMetadata,
+		type SelectedLineRange,
+		type SelectionSide,
+		type VirtualizedFileDiff
+	} from "@pierre/diffs";
+	import { diffLineSpan } from "#lib/components/repo/lineAnchor.ts";
 	import {
 		retainPierreWorkerPool,
 		pierreCodeViewOptions,
 		PIERRE_ITEM_METRICS,
 		PIERRE_VALIDATE_ITEM_HEIGHTS,
+		PIERRE_LINE_HEIGHT,
 		type DiffStyle
 	} from "#lib/components/repo/pierre.ts";
 	import DiffFileHeader from "#lib/components/repo/DiffFileHeader.svelte";
 	import { SvelteMap } from "svelte/reactivity";
 	import type { Snippet } from "svelte";
-	import { reservedRows, type DiffEntry } from "#lib/components/repo/fileDiff.ts";
+	import {
+		hiddenLine,
+		newSideLine,
+		reservedRows,
+		type DiffEntry
+	} from "#lib/components/repo/fileDiff.ts";
 
 	export interface CodeViewApi {
-		scrollToFile: (key: string) => number | undefined;
+		scrollToFile: (key: string, range?: SelectedLineRange | null) => number | undefined;
 		resync: () => void;
 	}
 
@@ -41,6 +56,8 @@
 		onFocus?: (key: string) => void;
 		dockTop?: () => number;
 		onScrollExtent?: (max: number) => void;
+		onLineSelected?: (key: string, range: SelectedLineRange | null) => void;
+		onWantWhole?: (key: string) => boolean;
 	}
 
 	let {
@@ -55,7 +72,9 @@
 		onWant,
 		onFocus,
 		dockTop = () => 0,
-		onScrollExtent
+		onScrollExtent,
+		onLineSelected,
+		onWantWhole
 	}: Props = $props();
 
 	const HEADER_HEIGHT = 38;
@@ -117,9 +136,42 @@
 			paddingBottom: DIFF_BOTTOM_BORDER
 		},
 		stickyHeaders: true,
+		enableLineSelection: onLineSelected !== undefined,
+		onLineSelectionStart: trackSelection,
+		onLineSelectionChange: trackSelection,
+		onLineSelected: (range: SelectedLineRange | null, context: ItemContext) => {
+			trackSelection(range, context);
+			onLineSelected?.(context.item.id, range);
+		},
 		__devOnlyValidateItemHeights: PIERRE_VALIDATE_ITEM_HEIGHTS,
 		layout: { paddingTop: 0, paddingBottom: 8, gap: 8 }
 	});
+
+	let selected: CodeViewLineSelection | null = null;
+
+	type ItemContext = { item: { id: string } };
+
+	const highlightSide = (range: SelectedLineRange): SelectionSide | undefined => {
+		const { side, endSide } = diffLineSpan(range);
+		return side === endSide ? side : undefined;
+	};
+
+	const paintSelection = () => {
+		const current = selected;
+		if (!view || !current) return;
+		for (const rendered of view.getRenderedItems()) {
+			if (rendered.id !== current.id || rendered.type !== "diff") continue;
+			rendered.instance.setSelectedLines(current.range, {
+				notify: false,
+				activeLineSide: highlightSide(current.range)
+			});
+		}
+	};
+
+	const trackSelection = (range: SelectedLineRange | null, context: ItemContext): void => {
+		selected = range ? { id: context.item.id, range } : null;
+		paintSelection();
+	};
 
 	const placeholder = (file: CodeViewFile): FileDiffMetadata => {
 		const split = reservedRows(file, true);
@@ -210,6 +262,7 @@
 						if (!headers.has(rendered.id)) mountHeader(rendered);
 						rendered.element.toggleAttribute("data-pending", !entry(rendered.id));
 					}
+					paintSelection();
 					if (!filled) {
 						filled = true;
 						requestContents();
@@ -313,6 +366,7 @@
 			}
 			instance.updateItem({ ...item, collapsed: !open, version: bumpVersion(file.key) });
 		}
+		paintSelection();
 		syncScroll();
 		if (pinTo != null) {
 			window.scrollTo({ top: dockTop() + pinTo, behavior: "instant" });
@@ -336,6 +390,7 @@
 			if (current?.type === "diff" && current.fileDiff === parsed) continue;
 			instance.updateItem(itemOf(file));
 		}
+		paintSelection();
 		syncScroll();
 	});
 
@@ -355,15 +410,75 @@
 			appliedFiles = files;
 			instance.setItems(files.map(itemOf));
 		}
+		paintSelection();
 		syncScroll();
 	});
 
-	export const scrollToFile = (key: string): number | undefined => {
+	const revealRange = (
+		key: string,
+		instance: VirtualizedFileDiff<undefined, undefined>,
+		range: SelectedLineRange
+	): boolean => {
+		const parsed = entry(key);
+		if (!parsed || !("hunks" in parsed)) return true;
+		const { start, end, side, endSide } = diffLineSpan(range);
+		const from = newSideLine(parsed.hunks, start, side);
+		const to = newSideLine(parsed.hunks, end, endSide);
+		const ends = [
+			hiddenLine(parsed.hunks, start, side),
+			hiddenLine(parsed.hunks, end, endSide)
+		];
+		for (let line = Math.min(from, to); line <= Math.max(from, to); line++) {
+			if (hiddenLine(parsed.hunks, line, "additions") !== undefined) ends.push(line);
+		}
+		const hidden = ends.filter((line) => line !== undefined);
+		if (!hidden.length) return false;
+		if (parsed.isPartial) return onWantWhole?.(key) ?? false;
+		return hidden.some((line) => instance.revealLine(line));
+	};
+
+	const scrollToOffset = (top: number) =>
+		window.scrollTo({ top: dockTop() + top, behavior: "instant" });
+
+	export const scrollToFile = (
+		key: string,
+		range?: SelectedLineRange | null
+	): number | undefined => {
 		const instance = view;
 		const top = instance?.getTopForItem(key);
 		if (!instance || top == null) return undefined;
-		window.scrollTo({ top: dockTop() + top, behavior: "instant" });
-		return top;
+		if (!range) {
+			scrollToOffset(top);
+			return top;
+		}
+		selected = { id: key, range };
+		instance.setSelectedLines(selected, { notify: false });
+		paintSelection();
+		if (isOpen && !isOpen(key)) {
+			onSetOpen?.(key, true);
+			scrollToOffset(top);
+			return undefined;
+		}
+		const rendered = instance.getRenderedItems().find((item) => item.id === key);
+		if (rendered?.type !== "diff") {
+			scrollToOffset(top);
+			return undefined;
+		}
+		const pending = revealRange(key, rendered.instance, range);
+		const first = rendered.instance.getLinePosition(range.start, range.side);
+		const last = rendered.instance.getLinePosition(range.end, range.endSide ?? range.side);
+		if (!first || !last) {
+			scrollToOffset(top);
+			return pending ? undefined : top;
+		}
+		const lineTop = Math.min(first.top, last.top);
+		const lineBottom = Math.max(first.top + first.height, last.top + last.height);
+		const room = window.innerHeight - 2 * HEADER_HEIGHT;
+		const span = lineBottom - lineTop;
+		const margin = span < room ? (room - span) / 2 : PIERRE_LINE_HEIGHT * 2;
+		const at = Math.max(0, Math.round(top + lineTop - HEADER_HEIGHT - margin));
+		scrollToOffset(at);
+		return pending ? undefined : at;
 	};
 
 	export const resync = () => syncScroll();

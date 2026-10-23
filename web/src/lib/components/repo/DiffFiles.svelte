@@ -1,12 +1,14 @@
 <script lang="ts">
-	import type { FileDiffMetadata } from "@pierre/diffs";
+	import type { FileDiffMetadata, SelectedLineRange } from "@pierre/diffs";
 	import { untrack } from "svelte";
+	import { goto } from "$app/navigation";
+	import { page } from "$app/state";
 	import { SvelteMap } from "svelte/reactivity";
 	import DiffCodeView, {
 		type CodeViewApi,
 		type CodeViewFile
 	} from "#lib/components/repo/DiffCodeView.svelte";
-	import { jumpToAnchoredFile } from "#lib/components/repo/fileAnchor.svelte.ts";
+	import { fileAnchor, jumpToAnchoredFile } from "#lib/components/repo/fileAnchor.svelte.ts";
 	import type { PatchStream } from "#lib/api/patchStream.ts";
 	import type { RepoDiff, RepoDiffDeps } from "#lib/api/repoDiff.ts";
 	import type { DiffStyle } from "#lib/components/repo/pierre.ts";
@@ -27,6 +29,7 @@
 		patch?: PatchStream;
 		dockTop?: () => number;
 		onScrollExtent?: (max: number) => void;
+		linkLines?: boolean;
 	}
 
 	let {
@@ -40,7 +43,8 @@
 		patchUrl,
 		patch,
 		dockTop,
-		onScrollExtent
+		onScrollExtent,
+		linkLines = false
 	}: Props = $props();
 
 	// parsed metadata only: raw text is dropped after parsing. a map, because
@@ -146,10 +150,28 @@
 	/** reports the offset the file landed on, so a deep link can wait for the
 	    diff to settle instead of missing it. exported for the file tree and the
 	    page's conflict list */
-	export const jumpToFile = (path: string): number | undefined => {
+	export const jumpToFile = (
+		path: string,
+		range?: SelectedLineRange | null
+	): number | undefined => {
 		const file = diff.files.find((candidate) => candidate.name === path);
-		return file ? view?.scrollToFile(file.key) : undefined;
+		return file ? view?.scrollToFile(file.key, range) : undefined;
 	};
+
+	const fileByKey = (key: string) => diff.files.find((candidate) => candidate.key === key);
+
+	const selectLines = (key: string, range: SelectedLineRange | null): void => {
+		const file = fileByKey(key);
+		if (!file) return;
+		const hash = range ? fileAnchor(file.name, range) : "";
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		void goto(`${location.pathname}${location.search}${hash}`, {
+			shallow: true,
+			replace: true,
+			state: page.state
+		});
+	};
+
 	export const resync = () => view?.resync();
 	jumpToAnchoredFile(jumpToFile);
 </script>
@@ -173,5 +195,7 @@
 		{onScrollExtent}
 		onWant={(key) => queue.want(key)}
 		onFocus={(key) => queue.focus(key)}
+		onLineSelected={linkLines ? selectLines : undefined}
+		onWantWhole={(key) => queue.whole(key)}
 	/>
 </div>
