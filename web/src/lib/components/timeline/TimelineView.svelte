@@ -29,7 +29,7 @@
 		followingOnly = false,
 		signedIn = false,
 		basePath,
-		onRetry
+		onRefresh
 	}: {
 		feed?:
 			| OrgTangledFeedGetTimeline.$output["feed"]
@@ -41,11 +41,19 @@
 		signedIn?: boolean;
 		/** route the global/following toggle stays on, e.g. "/" or "/timeline" */
 		basePath: string;
-		onRetry?: () => void;
+		onRefresh?: () => void;
 	} = $props();
 
 	const toggleHref = (following: boolean) =>
 		resolve((following ? `${basePath}?following=true` : basePath) as "/");
+
+	const refreshIfActive = (following: boolean) => (event: MouseEvent) => {
+		if (following !== followingOnly || !onRefresh) return;
+		if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+			return;
+		event.preventDefault();
+		onRefresh();
+	};
 </script>
 
 <div
@@ -74,6 +82,7 @@
 				<ButtonGroup>
 					<Button
 						href={toggleHref(false)}
+						onclick={refreshIfActive(false)}
 						variant={followingOnly ? "ghost" : "default"}
 						icon={Globe}
 					>
@@ -81,6 +90,7 @@
 					</Button>
 					<Button
 						href={toggleHref(true)}
+						onclick={refreshIfActive(true)}
 						variant={followingOnly ? "default" : "ghost"}
 						icon={UserRoundGroup}
 					>
@@ -109,8 +119,8 @@
 								? "Could not load the timeline of people you follow."
 								: "Could not load the timeline."}
 						/>
-						{#if onRetry}
-							<Button icon={RefreshCw} onclick={onRetry}>Try again</Button>
+						{#if onRefresh}
+							<Button icon={RefreshCw} onclick={onRefresh}>Try again</Button>
 						{/if}
 					</div>
 				{/snippet}

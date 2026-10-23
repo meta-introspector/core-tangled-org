@@ -20,7 +20,7 @@
 				: undefined;
 	});
 	const feed = $derived(followingFeed ?? data.feed);
-	const retry = () => {
+	const refresh = () => {
 		if (followingFeed) followingFeed = loadFollowingFeed(auth, data.publicConfig.bobbinUrl);
 		else void invalidateAll();
 	};
@@ -34,5 +34,5 @@
 	followingOnly={followingOnly && signedIn}
 	{signedIn}
 	basePath="/timeline"
-	onRetry={retry}
+	onRefresh={refresh}
 />
