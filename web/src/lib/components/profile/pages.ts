@@ -178,19 +178,14 @@ export const resolveVouches = async (
 	);
 };
 
-const bareStringCard = (uri: string, ownerHandle: string): StringCardData => {
-	const rkey = rkeyFromUri(uri);
-	return { rkey, ownerHandle, filename: rkey, description: "", createdAt: "", sizeLabel: null };
-};
-
 // bobbin has no batch string getter, so every starred string is its own request
 const resolveStarredString = async (
 	ctx: BobbinContext,
 	uri: string,
 	ownerHandle: string
-): Promise<StringCardData> => {
+): Promise<StringCardData | null> => {
 	const record = await getString(ctx, uri).catch(() => null);
-	return record ? toStringCard(record, ownerHandle) : bareStringCard(uri, ownerHandle);
+	return record && toStringCard(record, ownerHandle);
 };
 
 const resolveStars = async (

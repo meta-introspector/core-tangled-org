@@ -116,15 +116,36 @@ describe("fetchStarredPage", () => {
 		expect(page.items[0]).toHaveProperty("string.sizeLabel", "2.0 kB");
 	});
 
-	it("keeps a starred string as a bare card when it can't be fetched", async () => {
-		const subject = "at://did:plc:bob/org.tangled.snippet.string/3kgone";
-		const ctx = starredContext({ stars: [star("two", stringSubject(subject))] });
+	it("drops a starred string that can't be fetched and keeps its neighbours in order", async () => {
+		const before = "at://did:plc:bob/org.tangled.snippet.string/3kbefore";
+		const gone = "at://did:plc:bob/org.tangled.snippet.string/3kgone";
+		const after = "at://did:plc:bob/org.tangled.snippet.string/3kafter";
+		const ctx = starredContext({
+			stars: [
+				star("a", stringSubject(before)),
+				star("b", stringSubject(gone)),
+				star("c", { $type: "org.tangled.feed.star#repo", identity: "did:plc:repo" }),
+				star("d", stringSubject(after))
+			],
+			strings: {
+				[before]: stringRecord("before.rs", "kept", 10),
+				[after]: stringRecord("after.rs", "kept too", 10)
+			},
+			repos: [
+				{
+					uri: "at://did:plc:repo/org.tangled.repo.manifest/self",
+					value: {
+						declaration: { owner: "did:plc:bob", name: "reef" },
+						createdAt: "2026-08-01T00:00:00Z"
+					}
+				}
+			]
+		});
 
 		const page = await fetchStarredPage(ctx, { did: "did:plc:alice" });
 
-		expect(page.items).toMatchObject([
-			{ kind: "string", string: { rkey: "3kgone", filename: "3kgone", sizeLabel: null } }
-		]);
+		expect(page.items.map((item) => item.uri.split("/").at(-1))).toEqual(["a", "c", "d"]);
+		expect(page.items.map((item) => item.kind)).toEqual(["string", "repo", "string"]);
 	});
 
 	it("links a starred string to its owner's did when bobbin has no handle for them", async () => {
