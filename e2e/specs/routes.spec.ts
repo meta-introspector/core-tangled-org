@@ -58,6 +58,26 @@ flow("a pushed commit's page lists the files it changed and nothing else")
 	.sees(diffed("e2e/two.txt"))
 	.sees(not(diffed("e2e/base.txt")));
 
+flow("a commit's patch download is the commit as a git patch")
+	.actor("owner")
+	.repo()
+	.push(base)
+	.push({ "e2e/patched.txt": "patched\n" })
+	.step("mark the commit", markPush("patched"))
+	.mirrored()
+	.open(where("the commit page", (ctx) => `${ctx.repo.path}/commit/${shaOf(ctx, "patched")}`))
+	.sees(diffed("e2e/patched.txt"))
+	.step("the .patch link answers with the commit as a patch", async (ctx) => {
+		const sha = shaOf(ctx, "patched");
+		const url = new URL(`${ctx.repo.path}/commit/${sha}.patch`, config.webUrl);
+		const served = await ctx.page.request.get(url.toString());
+		expect(served.status()).toBe(200);
+		const patch = await served.text();
+		expect(patch.startsWith(`From ${sha} `), patch).toBe(true);
+		expect(patch).toContain("\nSubject: [PATCH] e2e\n");
+		expect(patch).toContain("\n+patched\n");
+	});
+
 flow("a commit page for a sha the repo doesn't have answers 404")
 	.actor("owner")
 	.repo()
