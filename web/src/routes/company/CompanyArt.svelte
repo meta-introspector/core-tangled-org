@@ -23,8 +23,10 @@
 				<stop offset="0.75" stop-color="#fff" />
 				<stop offset="1" stop-color="#fff" stop-opacity="0" />
 			</linearGradient>
-			<mask id="ca-mask" maskContentUnits="objectBoundingBox">
-				<rect width="1" height="1" fill="url(#ca-fade)" />
+			<!-- in user space, wider than the paths: a bounding-box mask ignores stroke width and
+			     shaves the top off the loop -->
+			<mask id="ca-mask" maskUnits="userSpaceOnUse" x="0" y="-40" width="1000" height="240">
+				<rect y="-40" width="1000" height="240" fill="url(#ca-fade)" />
 			</mask>
 		</defs>
 		<g mask="url(#ca-mask)">
