@@ -203,15 +203,15 @@
 			{/if}
 
 			{#if submit.error}
-				<ErrorAlert label={submit.error} class="mt-md" />
-				{#if submit.cause instanceof SignupError && submit.cause.code === "EmailAlreadyRegistered"}
-					<a
-						href={appPath("/login")}
-						class="mt-xs inline-block text-foreground-default underline"
-					>
-						Sign in instead
-					</a>
-				{/if}
+				<ErrorAlert label={submit.error} class="mt-md">
+					{#snippet action()}
+						{#if submit.cause instanceof SignupError && submit.cause.code === "EmailAlreadyRegistered"}
+							<a href={appPath("/login")} class="font-medium text-inherit underline">
+								Sign in instead
+							</a>
+						{/if}
+					{/snippet}
+				</ErrorAlert>
 			{/if}
 
 			<Tooltip

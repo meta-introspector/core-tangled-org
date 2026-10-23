@@ -50,9 +50,10 @@
 		class?: string;
 		/** Optional collapsible content revealed by a "Show code" toggle. */
 		children?: Snippet;
+		action?: Snippet;
 	}
 
-	let { label, size = "small", class: className, children, ...rest }: Props = $props();
+	let { label, size = "small", class: className, children, action, ...rest }: Props = $props();
 
 	let open = $state(false);
 	$effect(() => {
@@ -67,6 +68,9 @@
 		<div class={classes.header()}>
 			<OctagonAlert class={classes.icon()} aria-hidden="true" />
 			<span class={classes.label()}>{label}</span>
+			{#if action}
+				<span class="ml-auto shrink-0">{@render action()}</span>
+			{/if}
 		</div>
 
 		{#if children}
