@@ -79,40 +79,46 @@ describe("coAuthorsFrom", () => {
 });
 
 describe("importState", () => {
-	const repo = { uri: "at://did:plc:o/sh.tangled.repo/abc", repoDid: "did:plc:repo" };
-	const describeResponse = (body: Record<string, string>) =>
-		jsonResponse({ ownerDid: "did:plc:o", repoDid: repo.repoDid, rkey: "abc", ...body });
+	const repo = { knot: "knot.nel.pet", repoDid: "did:plc:repo" };
+	const statusFetch = (body: Record<string, string>) =>
+		vi.fn<typeof globalThis.fetch>().mockResolvedValue(jsonResponse(body));
 
-	it("sends the at-uri for bobbin's proxy and repoDid for the knot", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(describeResponse({}));
-		await importState(makeCtx(fetchMock), repo);
+	it("asks the repo's knot directly, not bobbin", async () => {
+		const fetchMock = statusFetch({});
+		await importState(repo, { fetch: fetchMock });
 		const url = new URL(String(fetchMock.mock.calls[0][0]));
-		expect(url.pathname).toBe("/xrpc/sh.tangled.repo.describeRepo");
-		expect(url.searchParams.get("repo")).toBe(repo.uri);
-		expect(url.searchParams.get("repoDid")).toBe(repo.repoDid);
+		expect(url.origin).toBe("https://knot.nel.pet");
+		expect(url.pathname).toBe("/xrpc/org.tangled.repo.getImportStatus");
+		expect(url.searchParams.get("repo")).toBe(repo.repoDid);
+		const headers = new Headers(fetchMock.mock.calls[0][1]?.headers);
+		expect(headers.has("authorization")).toBe(false);
 	});
 
-	it("keeps in-flight states and the failure reason", async () => {
-		const state = (content: string, reason?: string) => {
-			const fetchMock = vi
-				.fn<typeof globalThis.fetch>()
-				.mockResolvedValue(describeResponse({ content, reason: reason ?? "" }));
-			return importState(makeCtx(fetchMock), repo);
-		};
+	it("keeps in-flight states and drops the knot's reason", async () => {
+		const state = (status: string) =>
+			importState(repo, { fetch: statusFetch({ status, reason: "clone died" }) });
 		expect(await state("fetching")).toEqual({ content: "fetching" });
 		expect(await state("partial")).toEqual({ content: "partial" });
-		expect(await state("failed", "clone died")).toEqual({
-			content: "failed",
-			reason: "clone died"
-		});
+		expect(await state("failed")).toEqual({ content: "failed" });
 	});
 
-	it("reports nothing for present content or a record with no repoDid", async () => {
+	it("reports nothing for a finished import, no import, or a record with no repoDid", async () => {
+		expect(await importState(repo, { fetch: statusFetch({ status: "present" }) })).toBeNull();
+		expect(await importState(repo, { fetch: statusFetch({}) })).toBeNull();
+		const fetchMock = statusFetch({ status: "failed" });
+		expect(await importState({ knot: repo.knot }, { fetch: fetchMock })).toBeNull();
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it("rejects on a knot error so the caller can drop the banner", async () => {
 		const fetchMock = vi
 			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(describeResponse({ content: "present" }));
-		expect(await importState(makeCtx(fetchMock), repo)).toBeNull();
-		expect(await importState(makeCtx(fetchMock), { uri: repo.uri })).toBeNull();
+			.mockResolvedValue(
+				new Response(JSON.stringify({ error: "RepoNotFound" }), { status: 404 })
+			);
+		await expect(importState(repo, { fetch: fetchMock })).rejects.toBeInstanceOf(
+			ClientResponseError
+		);
 	});
 });
 

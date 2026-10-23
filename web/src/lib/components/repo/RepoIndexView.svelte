@@ -84,11 +84,9 @@
 							<TriangleAlert class="size-5 shrink-0" aria-hidden="true" />
 							The import from {repo.importSource ?? "its source"} failed.
 						</span>
-						{#if importStatus?.reason}
-							<p class="mt-2 text-foreground-muted">
-								{importStatus.reason}
-							</p>
-						{/if}
+						<p class="mt-2 text-foreground-muted">
+							Ask your knot operator for support.
+						</p>
 					</div>
 				</div>
 			{:else if availability === "empty"}

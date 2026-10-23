@@ -1,6 +1,5 @@
 import { error, redirect } from "@sveltejs/kit";
 import { getRequestEvent } from "$app/server";
-import { createBobbinClient } from "#lib/api/client.ts";
 import {
 	branch as gitBranch,
 	branches as gitBranches,
@@ -191,11 +190,7 @@ export const loadRepoIndex = (
 	const importStatusP = withImportStatus
 		? repoP.then(async (repo): Promise<ImportState | null> => {
 				if (!repo.importSource || !hasGit(repo)) return null;
-				const ctx = createBobbinClient({
-					serviceUrl: parent.publicConfig.bobbinUrl,
-					fetch
-				});
-				const state = await orNull(importState(ctx, repo));
+				const state = await orNull(importState(repo, { fetch }));
 				return state ? { ...state, source: repo.importSource } : null;
 			})
 		: Promise.resolve(null);

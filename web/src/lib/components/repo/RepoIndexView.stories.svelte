@@ -232,18 +232,14 @@
 	args={{
 		repo: { ...repo, importSource: "GitHub" },
 		data: emptyData,
-		importStatus: {
-			content: "failed",
-			reason: "clone timed out after 300s",
-			source: "GitHub"
-		}
+		importStatus: { content: "failed", source: "GitHub" }
 	}}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await waitFor(() =>
 			expect(canvas.getByText("The import from GitHub failed.")).toBeVisible()
 		);
-		await waitFor(() => expect(canvas.getByText("clone timed out after 300s")).toBeVisible());
+		expect(canvas.getByText("Ask your knot operator for support.")).toBeVisible();
 		expect(canvas.queryByText("This is an empty repository.")).toBeNull();
 	}}
 />

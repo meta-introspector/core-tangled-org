@@ -36,7 +36,7 @@ describe("startImportPoll", () => {
 
 	it("stops after a failed import", async () => {
 		vi.useFakeTimers();
-		const failed: ImportState = { content: "failed", reason: "clone timed out" };
+		const failed: ImportState = { content: "failed" };
 		const fetchState = vi.fn().mockResolvedValue(failed);
 		const onSettled = vi.fn();
 		const stop = startImportPoll({ fetchState, onState: vi.fn(), onSettled, minDelayMs: 100 });

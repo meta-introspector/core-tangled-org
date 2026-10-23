@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { refreshAll } from "$app/navigation";
-	import { createBobbinClient } from "#lib/api/client.ts";
 	import { orNull } from "#lib/api/load.ts";
 	import { importState, type ImportState } from "#lib/api/repo.ts";
 	import { startImportPoll } from "#lib/components/repo/importPoll.ts";
@@ -33,9 +32,8 @@
 					initialStatus?.content === "fetching" || initialStatus?.content === "partial";
 				if (!inFlight || !repo.repoDid) return;
 
-				const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 				stopPoll = startImportPoll({
-					fetchState: () => orNull(importState(ctx, repo)),
+					fetchState: () => orNull(importState(repo)),
 					onState: (next) => {
 						importStatus = next;
 					},

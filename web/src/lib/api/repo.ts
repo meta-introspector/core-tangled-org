@@ -3,8 +3,8 @@ import { ClientResponseError, type BobbinContext, type XrpcRequestInit } from "#
 import type { LineStat } from "#lib/api/diff.ts";
 import { REPO_OWNER_DOCS } from "#lib/api/descriptors.ts";
 import { enrich, handleOf, target, type Sidecar } from "#lib/api/enrich.ts";
-import { hostForKnot } from "#lib/api/_request.ts";
-import { knotOf, type Did, type KnotOrigin } from "#lib/api/syntax.ts";
+import { buildUrl, hostForKnot, toResponseError } from "#lib/api/_request.ts";
+import { didOf, knotOf, nsidOf, type Did, type KnotOrigin } from "#lib/api/syntax.ts";
 import {
 	getRepoByName,
 	getRepoByRepoDid,
@@ -13,12 +13,7 @@ import {
 	type RepoRecord,
 	type RepoView
 } from "#lib/api/records.ts";
-import { ok } from "@atcute/client";
-import {
-	mainSchema as describeRepoSchema,
-	type $output as DescribeRepoOutput,
-	type $params as DescribeRepoParams
-} from "#lib/api/lexicons/types/sh/tangled/repo/describeRepo.ts";
+import type { $output as ImportStatusOutput } from "#lib/api/lexicons/types/org/tangled/repo/getImportStatus.ts";
 import { httpStatusFor } from "#lib/api/load.ts";
 import { didFromUri } from "#lib/api/uri.ts";
 import type * as Tree from "#lib/api/lexicons/types/sh/tangled/repo/tree.ts";
@@ -373,32 +368,38 @@ type ImportContent = "fetching" | "partial" | "failed";
 
 export interface ImportState {
 	content: ImportContent;
-	reason?: string;
 	source?: string;
 }
 
-// bobbin proxy resolves knot from at-uri, knot keys on repoDid; both required
-const describeRepo = (
-	ctx: BobbinContext,
-	repo: { uri: string; repoDid?: string },
-	init?: XrpcRequestInit
-): Promise<DescribeRepoOutput> =>
-	ok(
-		ctx.xrpc.call(describeRepoSchema, {
-			params: { repo: repo.uri, repoDid: repo.repoDid ?? "" } as DescribeRepoParams,
-			...init
-		})
-	);
+const IMPORT_STATUS_NSID = nsidOf("org.tangled.repo.getImportStatus");
 
+export interface ImportStateInit {
+	fetch?: typeof globalThis.fetch;
+	signal?: AbortSignal;
+}
+
+// not bobbin, its mirror lags behind an import that is still running
 export const importState = async (
-	ctx: BobbinContext,
-	repo: { uri: string; repoDid?: string },
-	init?: XrpcRequestInit
+	repo: { knot: string; repoDid?: string },
+	{ fetch = globalThis.fetch, signal }: ImportStateInit = {}
 ): Promise<ImportState | null> => {
 	if (!repo.repoDid) return null;
-	const out = await describeRepo(ctx, repo, init);
-	const { content, reason } = out;
-	if (!content || content === "present") return null;
-	if (content === "failed") return { content: "failed", reason };
-	return { content: content === "fetching" ? "fetching" : "partial" };
+	const repoDid = didOf(repo.repoDid);
+	const knot = knotFor(repo.knot);
+	const response = await fetch(
+		buildUrl(`https://${knot}`, IMPORT_STATUS_NSID, { repo: repoDid }),
+		{ headers: { accept: "application/json" }, signal }
+	);
+	if (!response.ok) throw await toResponseError(response);
+	const { status } = (await response.json()) as ImportStatusOutput;
+	switch (status) {
+		case "fetching":
+			return { content: "fetching" };
+		case "partial":
+			return { content: "partial" };
+		case "failed":
+			return { content: "failed" };
+		default:
+			return null;
+	}
 };
