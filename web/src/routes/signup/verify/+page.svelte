@@ -58,7 +58,6 @@
 		rejected?.field === field && rejected.value === value ? rejected.message : null;
 	let availability = $state<{ username: string; taken: boolean }>();
 	const usernameTaken = $derived(availability?.username === username && availability.taken);
-	const usernameAvailable = $derived(availability?.username === username && !availability.taken);
 	$effect(() => {
 		const candidate = username;
 		if (usernameProblem) return;
@@ -274,18 +273,19 @@
 					suffixInline
 					suffixClass="-ml-2.5 text-foreground-muted"
 				/>
-				<p
-					id="signup-username-hint"
-					class="mt-2xs typography-paragraph-small {usernameError
-						? 'text-foreground-danger'
-						: usernameAvailable
-							? 'text-foreground-success'
-							: 'text-foreground-subtle'}"
-				>
-					{usernameError ??
-						(usernameAvailable
-							? `${username}${HANDLE_SUFFIX} is available.`
-							: "Lowercase letters, digits, and hyphens; 4-63 characters.")}
+				<p id="signup-username-hint" class="mt-2xs grid typography-paragraph-small">
+					<span
+						class="col-start-1 row-start-1 text-foreground-subtle"
+						class:invisible={usernameError}
+					>
+						Lowercase letters, digits, and hyphens; 4-63 characters.
+					</span>
+					<span
+						class="col-start-1 row-start-1 text-foreground-danger"
+						class:invisible={!usernameError}
+					>
+						{usernameError}
+					</span>
 				</p>
 			</div>
 
