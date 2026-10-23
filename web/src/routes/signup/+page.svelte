@@ -8,6 +8,7 @@
 	import Input from "#lib/components/ui/Input.svelte";
 	import Turnstile from "#lib/components/ui/Turnstile.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Tooltip from "#lib/components/ui/Tooltip.svelte";
 
 	const appPath = (path: string) => resolve(path as "/");
 	const deliberiUrl = $derived(page.data.publicConfig?.deliberiUrl as string | undefined);
@@ -21,6 +22,17 @@
 	// gate cannot trim where the browser won't
 	const valid = $derived(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
 	let turnstileToken = $state("");
+	const blockedReason = $derived(
+		!turnstileSiteKey
+			? "Signup is unavailable right now."
+			: !email
+				? "Enter your email address."
+				: !valid
+					? "Enter a valid email address, like you@example.com."
+					: !turnstileToken
+						? "Wait for the verification check to finish."
+						: null
+	);
 	let sent = $state(false);
 	let resent = $state(false);
 	const RESEND_COOLDOWN_MS = 60_000;
@@ -163,16 +175,25 @@
 				<ErrorAlert label={submit.error} class="mt-md" />
 			{/if}
 
-			<Button
-				type="submit"
-				loading={submit.loading}
-				disabled={!valid || !turnstileToken}
-				spinnerClass="size-4"
-				aria-label={submit.loading ? "Signing up" : undefined}
-				class="my-xs mt-xl w-full typography-paragraph-large disabled:opacity-100"
+			<Tooltip
+				content={blockedReason ?? ""}
+				disabled={!blockedReason}
+				class="my-xs mt-xl w-full"
 			>
-				Sign up
-			</Button>
+				<Button
+					type="submit"
+					variant="primary"
+					loading={submit.loading}
+					disabled={blockedReason !== null}
+					spinnerClass="size-4"
+					aria-label={submit.loading ? "Signing up" : undefined}
+					class="w-full typography-paragraph-large {submit.loading
+						? 'disabled:opacity-100'
+						: ''}"
+				>
+					Sign up
+				</Button>
+			</Tooltip>
 		</form>
 
 		<p class="typography-paragraph-small text-foreground-subtle">
