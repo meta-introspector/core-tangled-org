@@ -1,6 +1,8 @@
 import { browser } from "$app/env";
 import {
 	CompositeDidDocumentResolver,
+	DidNotFoundError,
+	FailedHandleResolutionError,
 	LocalActorResolver,
 	PlcDidDocumentResolver,
 	WebDidDocumentResolver
@@ -203,6 +205,25 @@ const resolveProfile = async (
 	} catch {
 		return null;
 	}
+};
+
+const causeChain = function* (cause: unknown): Generator<unknown> {
+	for (let current = cause; current !== undefined;) {
+		yield current;
+		current = current instanceof Error ? current.cause : undefined;
+	}
+};
+
+const signInErrorMessage = (cause: unknown) => {
+	for (const link of causeChain(cause)) {
+		if (link instanceof DidNotFoundError) {
+			return "No account uses that handle. Check the spelling and try again.";
+		}
+		if (link instanceof FailedHandleResolutionError) {
+			return "Unable to look up that handle. Check your connection and try again.";
+		}
+	}
+	return `${errorMessage(cause)} Try again.`;
 };
 
 const returnToFromState = (state: object | null): string => {
@@ -426,7 +447,7 @@ export const createAuth = (
 
 			window.location.assign(url.toString());
 		} catch (cause) {
-			state = failureState(errorMessage(cause));
+			state = failureState(signInErrorMessage(cause));
 			throw cause;
 		}
 	};

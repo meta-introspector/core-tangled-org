@@ -40,18 +40,17 @@
 
 	const usernameProblem = $derived.by(() => {
 		if (!username) return "Choose a username.";
-		if (/[^a-z0-9-]/.test(username)) return "Use only letters, digits, and hyphens.";
+		if (/[^a-z0-9-]/.test(username)) return "Use only lowercase letters, digits, and hyphens.";
 		if (username.startsWith("-") || username.endsWith("-"))
-			return "Usernames can't start or end with a hyphen.";
+			return "Start and end with a letter or digit.";
 		if (username.length < SUBDOMAIN_MIN_LENGTH)
-			return `Usernames need at least ${SUBDOMAIN_MIN_LENGTH} characters.`;
-		if (!isValidSubdomain(username))
-			return `Usernames can be at most ${SUBDOMAIN_MAX_LENGTH} characters.`;
+			return `Use at least ${SUBDOMAIN_MIN_LENGTH} characters.`;
+		if (!isValidSubdomain(username)) return `Use at most ${SUBDOMAIN_MAX_LENGTH} characters.`;
 		return null;
 	});
 	const passwordProblem = $derived(
 		password.length < PASSWORD_MIN_LENGTH
-			? `Passwords need at least ${PASSWORD_MIN_LENGTH} characters.`
+			? `Use at least ${PASSWORD_MIN_LENGTH} characters.`
 			: null
 	);
 	let rejected = $state<{ field: "username" | "password"; value: string; message: string }>();
@@ -116,7 +115,7 @@
 	let link = $state<{ token: string; email?: string; dead: boolean }>();
 	const linkEmail = $derived(link?.token === token ? link.email : undefined);
 	const linkDead = $derived(link?.token === token && link.dead);
-	const signupAgainHref = $derived(
+	const differentEmailHref = $derived(
 		appPath(linkEmail ? `/signup?email=${encodeURIComponent(linkEmail)}` : "/signup")
 	);
 
@@ -140,7 +139,7 @@
 	const submit = createAction(async () => {
 		const url = deliberiUrl;
 		const submitted = page.url.searchParams.get("token") ?? "";
-		if (!url) throw new Error("Signup is not available right now.");
+		if (!url) throw new Error("Sign-up is unavailable right now. Try again later.");
 		// a same-route navigation to another token mid-request must not let
 		// this response render on (or error) the new token's page
 		const publishing = () => page.url.searchParams.get("token") === submitted;
@@ -198,7 +197,7 @@
 	};
 </script>
 
-<Meta noindex title="Complete signup" />
+<Meta noindex title="Create your account" />
 
 <section class="w-full max-w-compact min-w-0">
 	<div class="mb-md flex flex-col items-center">
@@ -231,8 +230,8 @@
 			</h1>
 			<p class="typography-paragraph-regular text-foreground-muted">
 				{missingToken
-					? "This signup link is missing its verification token."
-					: "This signup link has expired or was already used. Links work for 24 hours."}
+					? "This sign-up link is incomplete. Open the link from your email again, or get a new one."
+					: "This sign-up link has expired or was already used. Links work for 24 hours."}
 			</p>
 			<Button href={appPath("/signup")} class="my-xs mt-xl w-full typography-paragraph-large">
 				Get a new link
@@ -341,8 +340,9 @@
 		</form>
 
 		<p class="typography-paragraph-small text-foreground-subtle">
-			Changed your mind?
-			<a href={signupAgainHref} class="text-foreground-default underline">Sign up again</a>
+			<a href={differentEmailHref} class="text-foreground-default underline"
+				>Use a different email</a
+			>
 		</p>
 	{/if}
 </section>

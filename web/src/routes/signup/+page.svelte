@@ -29,7 +29,7 @@
 	let turnstileToken = $state("");
 	const blockedReason = $derived(
 		!turnstileSiteKey
-			? "Signup is unavailable right now."
+			? "Sign-up is unavailable right now."
 			: !email
 				? "Enter your email address."
 				: !valid
@@ -51,8 +51,8 @@
 		event.preventDefault();
 		const url = deliberiUrl;
 		const token = turnstileToken;
-		if (!url) throw new Error("Signup is not available right now.");
-		if (!token) throw new Error("Complete the verification challenge first.");
+		if (!url) throw new Error("Sign-up is unavailable right now. Try again later.");
+		if (!token) throw new Error("Wait for the verification check to finish.");
 		const target = email.trim();
 		await beginSignup(url, target, token);
 		sentEmail = target;
@@ -62,7 +62,7 @@
 
 	const resend = createAction(async () => {
 		const url = deliberiUrl;
-		if (!url) throw new Error("Signup is not available right now.");
+		if (!url) throw new Error("Sign-up is unavailable right now. Try again later.");
 		await resendSignup(url, sentEmail);
 		resent = true;
 		startCooldown();
@@ -110,10 +110,10 @@
 				Check your email
 			</h1>
 			<p class="typography-paragraph-regular text-foreground-default">
-				A verification email was sent to <span class="font-medium">{sentEmail}</span>.
+				We sent a link to <span class="font-medium">{sentEmail}</span>.
 			</p>
 			<p class="typography-paragraph-regular text-foreground-muted">
-				Click the link in it to complete your signup.
+				Open it to choose your username and password.
 			</p>
 
 			{#if resent && !resend.loading && !resend.error}
@@ -198,7 +198,7 @@
 					class="mt-md typography-paragraph-small text-foreground-danger"
 					role="alert"
 				>
-					Signup is temporarily unavailable — the verification service is not configured.
+					Sign-up is unavailable right now. Try again later.
 				</p>
 			{/if}
 
@@ -237,7 +237,7 @@
 
 		<p class="typography-paragraph-small text-foreground-subtle">
 			Already have an account?
-			<a href={appPath("/login")} class="text-foreground-default underline">Log in</a>
+			<a href={appPath("/login")} class="text-foreground-default underline">Sign in</a>
 		</p>
 	{/if}
 </section>

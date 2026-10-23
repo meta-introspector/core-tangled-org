@@ -7,7 +7,7 @@ const RESEND_SIGNUP = nsidOf("org.tangled.temp.account.resendSignup");
 const GET_SIGNUP = nsidOf("org.tangled.temp.account.getSignup");
 const COMPLETE_SIGNUP = nsidOf("org.tangled.temp.account.completeSignup");
 
-const SERVER_FAILURE = "Unable to reach the signup service. Try again in a moment.";
+const SERVER_FAILURE = "Unable to reach the sign-up service. Try again in a moment.";
 
 export class SignupError extends Error {
 	constructor(
@@ -40,7 +40,10 @@ export const beginSignup = async (
 		body: JSON.stringify({ email, turnstileToken })
 	});
 	if (!response.ok) {
-		throw await signupError(response, `Could not begin signup (HTTP ${response.status}).`);
+		throw await signupError(
+			response,
+			`Unable to start sign-up (HTTP ${response.status}). Try again in a moment.`
+		);
 	}
 };
 
@@ -55,7 +58,10 @@ export const resendSignup = async (
 		body: JSON.stringify({ email })
 	});
 	if (!response.ok) {
-		throw await signupError(response, `Could not resend the email (HTTP ${response.status}).`);
+		throw await signupError(
+			response,
+			`Unable to resend the email (HTTP ${response.status}). Try again in a moment.`
+		);
 	}
 };
 
@@ -70,15 +76,13 @@ export const getSignup = async (
 	if (!response.ok) {
 		throw await signupError(
 			response,
-			`Could not check the signup link (HTTP ${response.status}).`
+			`Unable to check the sign-up link (HTTP ${response.status}).`
 		);
 	}
 	const body: unknown = await response.json().catch(() => null);
 	const email = (body as { email?: unknown } | null)?.email;
 	if (typeof email !== "string") {
-		throw new SignupError(
-			"Could not check the signup link: the service returned an invalid response."
-		);
+		throw new SignupError("Unable to check the sign-up link. Try again in a moment.");
 	}
 	return { email };
 };
@@ -96,7 +100,10 @@ export const completeSignup = async (
 		body: JSON.stringify({ token, username, password })
 	});
 	if (!response.ok) {
-		throw await signupError(response, `Could not complete signup (HTTP ${response.status}).`);
+		throw await signupError(
+			response,
+			`Unable to create the account (HTTP ${response.status}). Try again in a moment.`
+		);
 	}
 	// a successful signup must return both fields; anything else is a broken
 	// response, and the pages must not render "Account created" for it
@@ -104,7 +111,7 @@ export const completeSignup = async (
 	const did = (body as { did?: unknown } | null)?.did;
 	const handle = (body as { handle?: unknown } | null)?.handle;
 	if (typeof did !== "string" || typeof handle !== "string") {
-		throw new Error("Could not complete signup: the service returned an invalid response.");
+		throw new Error("Unable to create the account. Try again in a moment.");
 	}
 	return { did, handle };
 };

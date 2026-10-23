@@ -92,7 +92,7 @@
 
 {#if failed}
 	<p class="typography-paragraph-small text-foreground-danger" role="alert">
-		Couldn't load the verification widget. Check your connection and try refreshing.
+		Unable to load the verification check. Check your connection and reload the page.
 	</p>
 {:else}
 	<div bind:this={container} class="min-h-16 w-full"></div>

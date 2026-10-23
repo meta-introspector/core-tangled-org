@@ -52,7 +52,7 @@ describe("beginSignup", () => {
 			.mockResolvedValue(new Response("nope", { status: 409 }));
 		await expect(
 			beginSignup("https://deliberi.test", "a@b.co", "t", fetchMock)
-		).rejects.toThrow("Could not begin signup (HTTP 409).");
+		).rejects.toThrow("Unable to start sign-up (HTTP 409). Try again in a moment.");
 	});
 });
 
@@ -111,17 +111,15 @@ describe("getSignup", () => {
 	});
 
 	it("reports a dead link with its code", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(
-				new Response(
-					JSON.stringify({
-						error: "InvalidCode",
-						message: "invalid or expired verification link"
-					}),
-					{ status: 400, headers: { "content-type": "application/json" } }
-				)
-			);
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					error: "InvalidCode",
+					message: "invalid or expired verification link"
+				}),
+				{ status: 400, headers: { "content-type": "application/json" } }
+			)
+		);
 		await expect(getSignup("https://deliberi.test", "bad", fetchMock)).rejects.toMatchObject({
 			code: "InvalidCode"
 		});
@@ -213,7 +211,7 @@ describe("completeSignup", () => {
 			.mockResolvedValue(new Response("bad", { status: 400 }));
 		await expect(
 			completeSignup("https://deliberi.test", "bad", "alice", "password1234", fetchMock)
-		).rejects.toThrow("Could not complete signup (HTTP 400).");
+		).rejects.toThrow("Unable to create the account (HTTP 400). Try again in a moment.");
 	});
 
 	it("replaces server failures with a readable sentence", async () => {
@@ -228,7 +226,7 @@ describe("completeSignup", () => {
 		);
 		await expect(
 			beginSignup("https://deliberi.test", "a@b.co", "token", fetchMock)
-		).rejects.toThrow("Unable to reach the signup service. Try again in a moment.");
+		).rejects.toThrow("Unable to reach the sign-up service. Try again in a moment.");
 	});
 
 	it("surfaces the error code when the payload omits the message", async () => {
@@ -252,7 +250,7 @@ describe("completeSignup", () => {
 		);
 		await expect(
 			completeSignup("https://deliberi.test", "tok", "alice", "password1234", fetchMock)
-		).rejects.toThrow(/invalid response/);
+		).rejects.toThrow("Unable to create the account. Try again in a moment.");
 	});
 
 	it("rejects an empty 2xx body instead of leaking a parse error", async () => {
@@ -261,6 +259,6 @@ describe("completeSignup", () => {
 			.mockResolvedValue(new Response("", { status: 200 }));
 		await expect(
 			completeSignup("https://deliberi.test", "tok", "alice", "password1234", fetchMock)
-		).rejects.toThrow(/invalid response/);
+		).rejects.toThrow("Unable to create the account. Try again in a moment.");
 	});
 });

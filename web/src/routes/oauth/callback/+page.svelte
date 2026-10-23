@@ -58,7 +58,7 @@
 		class="mx-auto flex max-w-compact flex-col items-center gap-md px-7 py-5xl text-center"
 	>
 		<p class="typography-paragraph-large text-foreground-danger">{auth.state.message}</p>
-		<a href={appPath("/login")} class="inline-flex underline">Try again</a>
+		<a href={appPath("/login")} class="inline-flex underline">Sign in again</a>
 	</section>
 {:else}
 	<section
