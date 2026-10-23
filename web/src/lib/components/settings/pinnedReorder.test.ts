@@ -17,12 +17,22 @@ describe("dropIndex", () => {
 });
 
 describe("shiftFor", () => {
-	it("moves the cards the dragged one passes", () => {
-		expect([0, 1, 2, 3].map((i) => shiftFor(i, 0, 2, 10))).toEqual([0, -10, -10, 0]);
-		expect([0, 1, 2, 3].map((i) => shiftFor(i, 3, 1, 10))).toEqual([0, 10, 10, 0]);
+	// 10px gaps between a short, a tall and a short card
+	const slots = [
+		{ top: 0, height: 50 },
+		{ top: 60, height: 100 },
+		{ top: 170, height: 30 }
+	];
+	const shifts = (from: number, to: number) =>
+		slots.map((_, index) => shiftFor(index, from, to, slots));
+
+	it("moves the passed cards by the dragged card's height plus the gap", () => {
+		expect(shifts(0, 2)).toEqual([0, -60, -60]);
+		expect(shifts(1, 0)).toEqual([110, 0, 0]);
+		expect(shifts(2, 0)).toEqual([40, 40, 0]);
 	});
 
 	it("leaves everything in place when the drag has not moved", () => {
-		expect([0, 1, 2].map((i) => shiftFor(i, 1, 1, 10))).toEqual([0, 0, 0]);
+		expect(shifts(1, 1)).toEqual([0, 0, 0]);
 	});
 });

@@ -1,16 +1,23 @@
 <script lang="ts">
 	import { onDestroy, tick } from "svelte";
-	import { SvelteSet } from "svelte/reactivity";
 	import GripVertical from "$icon/grip-vertical";
 	import Plus from "$icon/plus";
 	import X from "$icon/x";
 	import { createBobbinClient } from "#lib/api/client.ts";
-	import { addPinned, movePinned, PINNED_LIMIT, removePinned } from "#lib/api/pinning.ts";
+	import {
+		addPinned,
+		asPinnedKey,
+		movePinned,
+		PINNED_LIMIT,
+		pinKeyOf,
+		removePinned,
+		type PinnedKey
+	} from "#lib/api/pinning.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
-	import { fetchPinned, fetchReposPage } from "#lib/components/profile/pages.ts";
+	import { fetchPinnedByKey, fetchReposPage } from "#lib/components/profile/pages.ts";
 	import type { RepoCardData } from "#lib/components/profile/types.ts";
 	import RepoCard from "#lib/components/repo/RepoCard.svelte";
-	import { dropIndex, shiftFor } from "#lib/components/settings/pinnedReorder.ts";
+	import { dropIndex, shiftFor, type Slot } from "#lib/components/settings/pinnedReorder.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
 	import Combobox from "#lib/components/ui/Combobox.svelte";
@@ -20,7 +27,7 @@
 	const SEARCH_LIMIT = 20;
 
 	interface Props {
-		keys: string[];
+		keys: PinnedKey[];
 		did: string;
 		handle: string;
 	}
@@ -32,16 +39,23 @@
 
 	let cards = $state<Record<string, RepoCardData>>({});
 	let loadError = $state<string>();
-	const requested = new SvelteSet<string>();
+	// not state: it only stops a key being fetched twice
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity
+	const requested = new Set<string>();
 
 	// pins loaded from the record need their cards fetched, picked ones already have theirs
 	$effect(() => {
 		const missing = keys.filter((key) => !(key in cards) && !requested.has(key));
 		if (missing.length === 0) return;
 		for (const key of missing) requested.add(key);
-		fetchPinned(ctx, { keys: missing, did, handle, viewerDid: auth.currentUser?.did })
+		fetchPinnedByKey(ctx, {
+			keys: missing,
+			did,
+			handle,
+			viewerDid: auth.currentDid ?? undefined
+		})
 			.then((found) => {
-				for (const card of found) cards[card.repoDid] = card;
+				for (const [key, card] of found) cards[key] = card;
 			})
 			.catch((cause) => {
 				loadError = cause instanceof Error ? cause.message : String(cause);
@@ -52,20 +66,19 @@
 	let searching = $state(false);
 	let picked = $state("");
 	let timer: ReturnType<typeof setTimeout> | undefined;
-	let request: AbortController | undefined;
+	let latest = 0;
 
 	const full = $derived(keys.length >= PINNED_LIMIT);
 	const options = $derived(
 		results
-			.filter((repo) => repo.repoDid && !keys.includes(repo.repoDid))
-			.map((repo) => ({ value: repo.repoDid, label: repo.name, hint: repo.knot }))
+			.map((repo) => ({ repo, key: pinKeyOf(repo) }))
+			.filter(({ key }) => !keys.includes(key))
+			.map(({ repo, key }) => ({ value: key, label: repo.name, hint: repo.knot }))
 	);
 
 	const search = (query: string) => {
 		if (timer !== undefined) clearTimeout(timer);
-		request?.abort();
-		const controller = new AbortController();
-		request = controller;
+		const id = ++latest;
 		searching = true;
 		timer = setTimeout(
 			async () => {
@@ -73,36 +86,38 @@
 					const page = await fetchReposPage(ctx, {
 						did,
 						handle,
-						viewerDid: auth.currentUser?.did,
+						viewerDid: auth.currentDid ?? undefined,
 						q: query || undefined,
 						limit: SEARCH_LIMIT
 					});
-					if (!controller.signal.aborted) results = page.items;
+					if (id === latest) results = page.items;
 				} catch {
-					if (!controller.signal.aborted) results = [];
+					if (id === latest) results = [];
 				}
-				if (!controller.signal.aborted) searching = false;
+				if (id === latest) searching = false;
 			},
 			query ? SEARCH_DELAY : 0
 		);
 	};
 
 	const pin = (key: string) => {
-		const repo = results.find((candidate) => candidate.repoDid === key);
+		const repo = results.find((candidate) => pinKeyOf(candidate) === key);
 		if (repo) cards[key] = repo;
-		keys = addPinned(keys, key);
+		keys = addPinned(keys, asPinnedKey(key));
 		picked = "";
 	};
 
+	let stopDrag: (() => void) | undefined;
+
 	onDestroy(() => {
 		if (timer !== undefined) clearTimeout(timer);
-		request?.abort();
+		stopDrag?.();
 	});
 
 	let items: HTMLElement[] = [];
 	let grips: Record<string, HTMLElement | undefined> = {};
 	let status = $state("");
-	let drag = $state<{ from: number; to: number; offset: number; step: number }>();
+	let drag = $state<{ from: number; to: number; offset: number; slots: Slot[] }>();
 
 	const labelOf = (key: string) => cards[key]?.name ?? key;
 
@@ -124,38 +139,40 @@
 	const onGripPointerdown = (event: PointerEvent, from: number) => {
 		if (event.button !== 0 || keys.length < 2) return;
 		event.preventDefault();
-		const rects = items.slice(0, keys.length).map((item) => item.getBoundingClientRect());
-		const centers = rects.map((rect) => rect.top + rect.height / 2);
-		const step = (centers.at(-1)! - centers[0]) / (keys.length - 1);
+		(event.currentTarget as HTMLElement).focus();
+		stopDrag?.();
+		const slots = items.slice(0, keys.length).map((item) => {
+			const { top, height } = item.getBoundingClientRect();
+			return { top, height };
+		});
+		const centers = slots.map((slot) => slot.top + slot.height / 2);
 		const startY = event.clientY;
 
 		const move = (moveEvent: PointerEvent) => {
 			const offset = moveEvent.clientY - startY;
-			drag = { from, to: dropIndex(centers, centers[from] + offset), offset, step };
+			drag = { from, to: dropIndex(centers, centers[from] + offset), offset, slots };
 		};
-		const finish = () => {
+		const drop = () => end(true);
+		const abort = () => end(false);
+		const end = (commit: boolean) => {
 			window.removeEventListener("pointermove", move);
-			window.removeEventListener("pointerup", finish);
-			window.removeEventListener("pointercancel", cancel);
+			window.removeEventListener("pointerup", drop);
+			window.removeEventListener("pointercancel", abort);
+			stopDrag = undefined;
 			const landed = drag;
 			drag = undefined;
-			if (landed) void reorder(landed.from, landed.to);
+			if (commit && landed) void reorder(landed.from, landed.to);
 		};
-		const cancel = () => {
-			drag = undefined;
-			window.removeEventListener("pointermove", move);
-			window.removeEventListener("pointerup", finish);
-			window.removeEventListener("pointercancel", cancel);
-		};
+		stopDrag = abort;
 		window.addEventListener("pointermove", move);
-		window.addEventListener("pointerup", finish);
-		window.addEventListener("pointercancel", cancel);
+		window.addEventListener("pointerup", drop);
+		window.addEventListener("pointercancel", abort);
 	};
 
 	const transformFor = (index: number) => {
 		if (!drag) return undefined;
 		const offset =
-			index === drag.from ? drag.offset : shiftFor(index, drag.from, drag.to, drag.step);
+			index === drag.from ? drag.offset : shiftFor(index, drag.from, drag.to, drag.slots);
 		return offset === 0 ? undefined : `translateY(${offset}px)`;
 	};
 </script>

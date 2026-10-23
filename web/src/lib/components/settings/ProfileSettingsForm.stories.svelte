@@ -6,7 +6,7 @@
 
 	const identity = { did: "did:plc:alice", handle: "alice.test" };
 	const pds = "https://tranquil.example";
-	const repos = ["alpha", "bravo", "charlie", "delta"].map((name) => ({
+	const modern = ["alpha", "bravo", "charlie", "delta"].map((name) => ({
 		uri: `at://did:plc:${name}/org.tangled.repo.manifest/self`,
 		value: {
 			declaration: { owner: identity.did, name },
@@ -14,12 +14,24 @@
 			createdAt: "2026-08-01T00:00:00Z"
 		}
 	}));
+	const legacyUri = `at://${identity.did}/sh.tangled.repo/legacy-one`;
+	const repos = [
+		...modern,
+		{
+			uri: legacyUri,
+			value: {
+				declaration: { owner: identity.did, name: "legacy-one" },
+				description: "the legacy repository",
+				createdAt: "2026-07-01T00:00:00Z"
+			}
+		}
+	];
 	const record: ProfileRecord = {
 		$type: "org.tangled.actor.profile",
 		description: "Social coding.",
 		pronouns: "she/her",
 		links: ["https://tangled.org/", "https://example.com/"],
-		pinnedRepositories: ["did:plc:alpha", "did:plc:bravo"]
+		pinnedRepositories: ["did:plc:alpha", legacyUri as never, "did:plc:bravo"]
 	};
 
 	const installFetchMock = () => {
@@ -30,9 +42,11 @@
 				return Response.json({ ...identity, pds });
 			if (url.pathname === "/xrpc/org.tangled.query.enrichResponse") {
 				const body = JSON.parse(String(init?.body));
-				const dids: string[] | undefined = body.params.dids;
-				const items = repos.filter(
-					(repo) => !dids || dids.some((did) => repo.uri.includes(did))
+				const { dids, repos: uris }: { dids?: string[]; repos?: string[] } = body.params;
+				const items = repos.filter((repo) =>
+					dids
+						? dids.some((did) => repo.uri.startsWith(`at://${did}/`))
+						: !uris || uris.includes(repo.uri)
 				);
 				return Response.json({ output: { items, hits: items }, data: {} });
 			}
@@ -74,20 +88,19 @@
 		await expect(await canvas.findByRole("textbox", { name: "Link 4" })).toHaveValue("");
 
 		const pinned = within(await canvas.findByRole("list", { name: "Pinned repositories" }));
-		await waitFor(() => expect(pinned.getAllByTestId("pinnedRepo")).toHaveLength(2));
-		await waitFor(() => expect(pinned.getByText("alpha")).toBeVisible());
+		const order = () =>
+			pinned.getAllByTestId("pinnedRepo").map((item) => item.getAttribute("data-key"));
+		await waitFor(() => expect(pinned.getByText("legacy-one")).toBeVisible());
+		await expect(pinned.getByText("alpha")).toBeVisible();
+		await waitFor(() => expect(order()).toEqual(["did:plc:alpha", legacyUri, "did:plc:bravo"]));
 
-		const [first, second] = pinned.getAllByTestId("pinnedRepo");
-		await userEvent.click(within(second).getByRole("button", { name: /Reorder bravo/ }));
+		const [, legacy] = pinned.getAllByTestId("pinnedRepo");
+		await userEvent.click(within(legacy).getByRole("button", { name: /Reorder legacy-one/ }));
 		await userEvent.keyboard("{ArrowUp}");
-		await expect(pinned.getAllByTestId("pinnedRepo")[0]).toHaveAttribute(
-			"data-key",
-			"did:plc:bravo"
-		);
-		await expect(first).toBeInTheDocument();
+		await waitFor(() => expect(order()).toEqual([legacyUri, "did:plc:alpha", "did:plc:bravo"]));
 
 		await userEvent.click(pinned.getByRole("button", { name: "Unpin alpha" }));
-		await expect(pinned.getAllByTestId("pinnedRepo")).toHaveLength(1);
+		await waitFor(() => expect(order()).toEqual([legacyUri, "did:plc:bravo"]));
 	}}
 />
 
