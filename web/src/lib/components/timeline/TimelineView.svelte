@@ -53,86 +53,90 @@
 >
 	<!-- left rail: desktop only, scrolls independently of the feed -->
 	<div
-		class="hidden md:sticky md:top-0 md:flex md:h-screen md:w-full md:max-w-100 md:flex-col md:gap-md md:overflow-y-auto md:p-md"
+		class="hidden md:sticky md:top-0 md:col-start-1 md:row-start-2 md:flex md:h-screen md:w-full md:max-w-100 md:flex-col md:gap-md md:overflow-y-auto md:p-md"
 	>
 		<NotificationsPreview {signedIn} {notifications} />
 		<RecentsPreview items={recents} />
 	</div>
 
-	<div class="order-2 md:order-0 md:col-start-2 md:row-start-1 md:mx-auto md:w-full md:max-w-150">
-		<div class="flex flex-col gap-md px-xs py-2xl md:px-none">
+	<div
+		class="order-2 flex flex-col gap-md px-xs pt-2xl md:order-0 md:col-start-2 md:row-start-1 md:mx-auto md:w-full md:max-w-150 md:px-none"
+	>
+		{#if signedIn}
+			<OnboardingNudge />
+		{/if}
+		<div class="flex items-center justify-between">
+			<h1 class="flex items-center gap-xs pl-xs typography-heading-4">
+				<GalleryVertical class="size-lg" aria-hidden="true" />
+				<span class="max-[24rem]:sr-only">Timeline</span>
+			</h1>
 			{#if signedIn}
-				<OnboardingNudge />
+				<ButtonGroup>
+					<Button
+						href={toggleHref(false)}
+						variant={followingOnly ? "ghost" : "default"}
+						icon={Globe}
+					>
+						Global
+					</Button>
+					<Button
+						href={toggleHref(true)}
+						variant={followingOnly ? "default" : "ghost"}
+						icon={UserRoundGroup}
+					>
+						Following
+					</Button>
+				</ButtonGroup>
 			{/if}
-			<div class="flex items-center justify-between">
-				<h1 class="flex items-center gap-xs pl-xs typography-heading-4">
-					<GalleryVertical class="size-lg" aria-hidden="true" />
-					<span class="max-[24rem]:sr-only">Timeline</span>
-				</h1>
-				{#if signedIn}
-					<ButtonGroup>
-						<Button
-							href={toggleHref(false)}
-							variant={followingOnly ? "ghost" : "default"}
-							icon={Globe}
-						>
-							Global
-						</Button>
-						<Button
-							href={toggleHref(true)}
-							variant={followingOnly ? "default" : "ghost"}
-							icon={UserRoundGroup}
-						>
-							Following
-						</Button>
-					</ButtonGroup>
-				{/if}
-			</div>
+		</div>
+	</div>
 
-			{#if feed === undefined}
-				<Bones capture={timelineTimelineSkeletonFixture} />
-			{:else if feed instanceof Promise}
-				<Pending key={feed}>
-					{#snippet skeleton()}
-						<Bones capture={timelineTimelineSkeletonFixture} />
-					{/snippet}
-					{#snippet failed()}
-						<div class="flex flex-col items-start gap-sm" data-testid="timelineError">
-							<ErrorAlert
-								class="self-stretch"
-								label={followingOnly
-									? "Could not load the timeline of people you follow."
-									: "Could not load the timeline."}
-							/>
-							{#if onRetry}
-								<Button icon={RefreshCw} onclick={onRetry}>Try again</Button>
-							{/if}
-						</div>
-					{/snippet}
-					{@const resolvedFeed = await feed}
-					<Timeline
-						feed={resolvedFeed}
-						{signedIn}
-						emptyMessage={followingOnly
-							? "Nobody you follow has been busy."
-							: "Nothing here yet."}
-					/>
-				</Pending>
-			{:else}
+	<div
+		class="order-3 flex flex-col px-xs pt-md pb-2xl md:order-0 md:col-start-2 md:row-start-2 md:mx-auto md:w-full md:max-w-150 md:px-none"
+	>
+		{#if feed === undefined}
+			<Bones capture={timelineTimelineSkeletonFixture} />
+		{:else if feed instanceof Promise}
+			<Pending key={feed}>
+				{#snippet skeleton()}
+					<Bones capture={timelineTimelineSkeletonFixture} />
+				{/snippet}
+				{#snippet failed()}
+					<div class="flex flex-col items-start gap-sm" data-testid="timelineError">
+						<ErrorAlert
+							class="self-stretch"
+							label={followingOnly
+								? "Could not load the timeline of people you follow."
+								: "Could not load the timeline."}
+						/>
+						{#if onRetry}
+							<Button icon={RefreshCw} onclick={onRetry}>Try again</Button>
+						{/if}
+					</div>
+				{/snippet}
+				{@const resolvedFeed = await feed}
 				<Timeline
-					{feed}
+					feed={resolvedFeed}
 					{signedIn}
 					emptyMessage={followingOnly
 						? "Nobody you follow has been busy."
 						: "Nothing here yet."}
 				/>
-			{/if}
-		</div>
+			</Pending>
+		{:else}
+			<Timeline
+				{feed}
+				{signedIn}
+				emptyMessage={followingOnly
+					? "Nobody you follow has been busy."
+					: "Nothing here yet."}
+			/>
+		{/if}
 	</div>
 
 	<!-- right rail: leads on mobile, where only trending shows -->
 	<div
-		class="order-1 flex flex-col gap-md px-xs pt-md md:sticky md:top-0 md:order-0 md:col-start-3 md:row-start-1 md:ml-auto md:h-screen md:w-full md:max-w-100 md:overflow-y-auto md:p-md"
+		class="order-1 flex flex-col gap-md px-xs pt-md md:sticky md:top-0 md:order-0 md:col-start-3 md:row-start-2 md:ml-auto md:h-screen md:w-full md:max-w-100 md:overflow-y-auto md:p-md"
 	>
 		<TrendingRepos repos={trending} />
 
