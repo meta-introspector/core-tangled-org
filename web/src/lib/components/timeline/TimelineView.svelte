@@ -61,6 +61,9 @@
 
 	<div class="order-2 md:order-0 md:col-start-2 md:row-start-1 md:mx-auto md:w-full md:max-w-150">
 		<div class="flex flex-col gap-md px-xs py-2xl md:px-none">
+			{#if signedIn}
+				<OnboardingNudge />
+			{/if}
 			<div class="flex items-center justify-between">
 				<h1 class="flex items-center gap-xs pl-xs typography-heading-4">
 					<GalleryVertical class="size-lg" aria-hidden="true" />
@@ -85,10 +88,6 @@
 					</ButtonGroup>
 				{/if}
 			</div>
-
-			{#if signedIn}
-				<OnboardingNudge />
-			{/if}
 
 			{#if feed === undefined}
 				<Bones capture={timelineTimelineSkeletonFixture} />
