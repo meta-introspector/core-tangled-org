@@ -10,6 +10,8 @@
 	import Turnstile from "#lib/components/ui/Turnstile.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
+	import RefreshCw from "$icon/refresh-cw";
+	import Pencil from "$icon/pencil";
 
 	const appPath = (path: string) => resolve(path as "/");
 	const deliberiUrl = $derived(page.data.publicConfig?.deliberiUrl as string | undefined);
@@ -105,8 +107,8 @@
 	</div>
 
 	{#if sent}
-		<div class="flex flex-col gap-xl" role="status">
-			<div class="flex flex-col gap-xs">
+		<div class="flex flex-col gap-xl">
+			<div class="flex flex-col gap-xs" role="status">
 				<h1
 					data-testid="checkEmailTitle"
 					class="typography-heading-2 text-foreground-default"
@@ -123,34 +125,32 @@
 				</p>
 			</div>
 
-			<div class="flex flex-col gap-xs">
+			<div class="flex flex-col gap-sm">
 				{#if resent && !resend.loading && !resend.error}
-					<p class="typography-paragraph-regular text-foreground-success">
+					<p class="typography-paragraph-regular text-foreground-success" role="status">
 						Email sent again.
 					</p>
 				{/if}
 				<ErrorAlert label={resend.error} />
-				<button
-					type="button"
-					class="self-start text-foreground-default underline disabled:cursor-not-allowed disabled:text-foreground-subtle"
-					disabled={resend.loading || cooldown > 0}
-					onclick={resend.run}
-				>
-					{#if resend.loading}
-						Resending…
-					{:else if cooldown > 0}
-						Didn't get it? You can resend in {cooldown}s
-					{:else}
-						Didn't get it? Resend the email
-					{/if}
-				</button>
-				<button
-					type="button"
-					class="self-start text-foreground-default underline"
-					onclick={changeEmail}
-				>
-					Use a different email
-				</button>
+				<div class="flex flex-col gap-xs sm:flex-row">
+					<Button
+						icon={RefreshCw}
+						loading={resend.loading}
+						disabled={cooldown > 0}
+						aria-label={resend.loading ? "Resending" : undefined}
+						onclick={resend.run}
+						class="flex-1 tabular-nums"
+					>
+						{#if cooldown > 0}
+							Resend in {cooldown}s
+						{:else}
+							Resend email
+						{/if}
+					</Button>
+					<Button icon={Pencil} onclick={changeEmail} class="flex-1">
+						Use a different email
+					</Button>
+				</div>
 			</div>
 		</div>
 	{:else}
