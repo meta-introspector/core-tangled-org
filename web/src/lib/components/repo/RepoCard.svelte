@@ -45,8 +45,8 @@
 	class={[navigatingTo(href) && "row-breathe", className].filter(Boolean).join(" ") || undefined}
 >
 	{#if action}
-		<div class="flex items-center gap-sm">
-			<div class="min-w-0 flex-1">
+		<div class="flex h-full items-start gap-sm">
+			<div class="flex min-w-0 flex-1 flex-col self-stretch">
 				{@render body()}
 			</div>
 			{@render action()}

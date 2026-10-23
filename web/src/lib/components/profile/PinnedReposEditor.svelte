@@ -15,9 +15,9 @@
 	} from "#lib/api/pinning.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { fetchPinnedByKey, fetchReposPage } from "#lib/components/profile/pages.ts";
+	import { dropIndex, shiftFor, type Slot } from "#lib/components/profile/pinnedReorder.ts";
 	import type { RepoCardData } from "#lib/components/profile/types.ts";
 	import RepoCard from "#lib/components/repo/RepoCard.svelte";
-	import { dropIndex, shiftFor, type Slot } from "#lib/components/settings/pinnedReorder.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
 	import Combobox from "#lib/components/ui/Combobox.svelte";
@@ -30,14 +30,21 @@
 		keys: PinnedKey[];
 		did: string;
 		handle: string;
+		cards?: Record<string, RepoCardData>;
+		showOwner?: boolean;
 	}
 
-	let { keys = $bindable(), did, handle }: Props = $props();
+	let {
+		keys = $bindable(),
+		did,
+		handle,
+		cards = $bindable({}),
+		showOwner = false
+	}: Props = $props();
 
 	const auth = getAuth();
 	const ctx = $derived(createBobbinClient({ serviceUrl: auth.bobbinUrl }));
 
-	let cards = $state<Record<string, RepoCardData>>({});
 	let loadError = $state<string>();
 	// not state: it only stops a key being fetched twice
 	// eslint-disable-next-line svelte/prefer-svelte-reactivity
@@ -117,7 +124,7 @@
 	let items: HTMLElement[] = [];
 	let grips: Record<string, HTMLElement | undefined> = {};
 	let status = $state("");
-	let drag = $state<{ from: number; to: number; offset: number; slots: Slot[] }>();
+	let drag = $state<{ from: number; to: number; x: number; y: number; slots: Slot[] }>();
 
 	const labelOf = (key: string) => cards[key]?.name ?? key;
 
@@ -130,10 +137,18 @@
 		grips[key]?.focus();
 	};
 
+	const steps: Record<string, number> = {
+		ArrowUp: -1,
+		ArrowLeft: -1,
+		ArrowDown: 1,
+		ArrowRight: 1
+	};
+
 	const onGripKeydown = (event: KeyboardEvent, index: number) => {
-		if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+		const step = steps[event.key];
+		if (step === undefined) return;
 		event.preventDefault();
-		void reorder(index, index + (event.key === "ArrowUp" ? -1 : 1));
+		void reorder(index, index + step);
 	};
 
 	const onGripPointerdown = (event: PointerEvent, from: number) => {
@@ -142,15 +157,20 @@
 		(event.currentTarget as HTMLElement).focus();
 		stopDrag?.();
 		const slots = items.slice(0, keys.length).map((item) => {
-			const { top, height } = item.getBoundingClientRect();
-			return { top, height };
+			const { left, top, width, height } = item.getBoundingClientRect();
+			return { left, top, width, height };
 		});
-		const centers = slots.map((slot) => slot.top + slot.height / 2);
+		const startX = event.clientX;
 		const startY = event.clientY;
 
 		const move = (moveEvent: PointerEvent) => {
-			const offset = moveEvent.clientY - startY;
-			drag = { from, to: dropIndex(centers, centers[from] + offset), offset, slots };
+			drag = {
+				from,
+				to: dropIndex(slots, moveEvent.clientX, moveEvent.clientY),
+				x: moveEvent.clientX - startX,
+				y: moveEvent.clientY - startY,
+				slots
+			};
 		};
 		const drop = () => end(true);
 		const abort = () => end(false);
@@ -171,99 +191,108 @@
 
 	const transformFor = (index: number) => {
 		if (!drag) return undefined;
-		const offset =
-			index === drag.from ? drag.offset : shiftFor(index, drag.from, drag.to, drag.slots);
-		return offset === 0 ? undefined : `translateY(${offset}px)`;
+		const { x, y } =
+			index === drag.from ? drag : shiftFor(index, drag.from, drag.to, drag.slots);
+		return x === 0 && y === 0 ? undefined : `translate(${x}px, ${y}px)`;
 	};
 </script>
 
-<div class="flex w-full flex-col gap-xs" data-testid="pinnedReposEditor">
-	<Combobox
-		testid="pinPicker"
-		{options}
-		bind:value={picked}
-		onSelect={pin}
-		onSearch={search}
-		loading={searching}
-		disabled={full}
-		icon={Plus}
-		label="Pin a repository"
-		placeholder={full ? `Up to ${PINNED_LIMIT} repositories can be pinned` : "Pin a repository"}
-		searchPlaceholder="Search your repositories…"
-		emptyLabel={searching ? "Searching…" : "No repositories found"}
-	/>
-	<ErrorAlert label={loadError} />
+{#snippet tile({ props }: { props: Record<string, unknown> })}
+	<button
+		type="button"
+		data-testid="trigger"
+		class="flex size-full min-h-16 cursor-pointer items-center justify-center gap-xs rounded-md border border-dashed border-border-default text-foreground-muted hover:bg-background-subtle hover:text-foreground-default focus-visible:outline-2"
+		{...props}
+	>
+		<Plus class="size-3.5" aria-hidden="true" />
+		Pin a repository
+	</button>
+{/snippet}
 
-	{#if keys.length > 0}
-		<ul class="flex flex-col gap-xs" aria-label="Pinned repositories">
-			{#each keys as key, index (key)}
-				{@const card = cards[key]}
-				<li
-					bind:this={items[index]}
-					data-testid="pinnedRepo"
-					data-key={key}
-					class={[
-						"relative",
-						drag?.from === index
-							? "z-10 shadow-regular"
-							: drag && "transition-transform"
-					]}
-					style:transform={transformFor(index)}
-				>
-					{#snippet actions()}
-						<div class="flex shrink-0 items-center gap-2xs">
-							<button
-								type="button"
-								data-testid="reorder"
-								bind:this={grips[key]}
-								class="flex size-7 cursor-grab touch-none items-center justify-center rounded-sm text-foreground-muted hover:bg-background-subtle hover:text-foreground-default focus-visible:outline-2 active:cursor-grabbing"
-								aria-label="Reorder {labelOf(
-									key
-								)}. Press up or down arrow to move it."
-								onpointerdown={(event) => onGripPointerdown(event, index)}
-								onkeydown={(event) => onGripKeydown(event, index)}
-							>
-								<GripVertical class="size-3.5" aria-hidden="true" />
-							</button>
-							<Button
-								data-testid="unpin"
-								variant="ghost"
-								size="small"
-								icon={X}
-								aria-label="Unpin {labelOf(key)}"
-								onclick={() => (keys = removePinned(keys, key))}
-							/>
-						</div>
-					{/snippet}
-					{#if card}
-						<RepoCard
-							repo={card}
-							starButton={false}
-							showOwner={false}
-							padding="small"
-							action={actions}
+<div class="@container flex w-full flex-col gap-xs" data-testid="pinnedReposEditor">
+	<ErrorAlert label={loadError} />
+	<ul class="grid gap-xs @min-[42rem]:grid-cols-2" aria-label="Pinned repositories">
+		{#each keys as key, index (key)}
+			{@const card = cards[key]}
+			<li
+				bind:this={items[index]}
+				data-testid="pinnedRepo"
+				data-key={key}
+				class={[
+					"relative",
+					drag?.from === index ? "z-10 shadow-regular" : drag && "transition-transform"
+				]}
+				style:transform={transformFor(index)}
+			>
+				{#snippet actions()}
+					<div class="-mt-2xs -mr-2xs flex shrink-0 items-center">
+						<button
+							type="button"
+							data-testid="reorder"
+							bind:this={grips[key]}
+							class="flex size-7 cursor-grab touch-none items-center justify-center rounded-sm text-foreground-muted hover:bg-background-subtle hover:text-foreground-default focus-visible:outline-2 active:cursor-grabbing"
+							aria-label="Reorder {labelOf(key)}. Press an arrow key to move it."
+							onpointerdown={(event) => onGripPointerdown(event, index)}
+							onkeydown={(event) => onGripKeydown(event, index)}
+						>
+							<GripVertical class="size-3.5" aria-hidden="true" />
+						</button>
+						<Button
+							data-testid="unpin"
+							variant="ghost"
+							size="small"
+							icon={X}
+							aria-label="Unpin {labelOf(key)}"
+							onclick={() => (keys = removePinned(keys, key))}
 						/>
-					{:else}
-						<Card padding="small">
-							<div class="flex items-center gap-sm">
-								<span class="min-w-0 flex-1 truncate text-foreground-muted"
-									>{key}</span
-								>
-								{@render actions()}
-							</div>
-						</Card>
-					{/if}
-				</li>
-			{/each}
-		</ul>
-		<p class="typography-paragraph-small text-foreground-muted">
-			Drag the handle to reorder, or focus it and use the arrow keys. {keys.length} of {PINNED_LIMIT}
+					</div>
+				{/snippet}
+				{#if card}
+					<RepoCard
+						repo={card}
+						starButton={false}
+						{showOwner}
+						uniformHeight
+						action={actions}
+						class="h-full"
+					/>
+				{:else}
+					<Card class="h-full">
+						<div class="flex items-start gap-sm">
+							<span class="mt-2xs min-w-0 flex-1 truncate text-foreground-muted"
+								>{key}</span
+							>
+							{@render actions()}
+						</div>
+					</Card>
+				{/if}
+			</li>
+		{/each}
+		{#if !full}
+			<li>
+				<Combobox
+					testid="pinPicker"
+					{options}
+					bind:value={picked}
+					onSelect={pin}
+					onSearch={search}
+					loading={searching}
+					trigger={tile}
+					label="Pin a repository"
+					searchPlaceholder="Search your repositories…"
+					emptyLabel={searching ? "Searching…" : "No repositories found"}
+					class="h-full"
+				/>
+			</li>
+		{/if}
+	</ul>
+	<p class="px-xs typography-paragraph-small text-foreground-muted">
+		{#if keys.length > 0}
+			Drag a handle to reorder, or focus it and use the arrow keys. {keys.length} of {PINNED_LIMIT}
 			pinned.
-		</p>
-	{:else}
-		<p class="typography-paragraph-small text-foreground-muted">
-			Nothing pinned. Pinned repositories show on your profile overview.
-		</p>
-	{/if}
+		{:else}
+			Nothing pinned yet. Pin up to {PINNED_LIMIT} repositories to show them on your profile.
+		{/if}
+	</p>
 	<span class="sr-only" role="status" aria-live="polite">{status}</span>
 </div>

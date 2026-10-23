@@ -41,7 +41,6 @@ const richProfile = (ctx: Ctx) =>
 		pinnedRepositories: [ctx.repo.did]
 	}) satisfies Profile;
 
-// the ui can't pin a repo, so the pin has to be written from node
 const writeRichProfile = async (ctx: Ctx) => {
 	const written = await pdsCall(ctx.actor, "com.atproto.repo.putRecord", {
 		collection: profileId.nsid,
@@ -72,9 +71,9 @@ flow("editing the bio on the profile page keeps the pinned repo and the other fi
 
 	.open(page.profile)
 	.sees(pinnedRepo)
-	.click(within(component("UserProfileChrome"), testid("setEditing")))
+	.click(within(component("UserProfileChrome"), testid("startEditing")))
 	.fill(within(component("ProfileEditForm"), testid("description")), "after")
-	.click(within(component("ProfileEditForm"), testid("submit")))
+	.click(within(component("UserProfileChrome"), testid("submit")))
 	.sends(profileId, pds, bioAfter, "put")
 	.trace(profileId, through(pds, hydrant, bobbin))
 	.step("the pds keeps the pin, the pronouns, the location and the link", keepsTheRest)
@@ -140,9 +139,9 @@ flow("a javascript: link in a profile is not shown as a link")
 	.actor("owner")
 
 	.open(page.profile)
-	.click(within(component("UserProfileChrome"), testid("setEditing")))
+	.click(within(component("UserProfileChrome"), testid("startEditing")))
 	.fill(testid("socialLink", { index: 0 }), scripted)
-	.click(within(component("ProfileEditForm"), testid("submit")))
+	.click(within(component("UserProfileChrome"), testid("submit")))
 	.sends(profileId, pds, { record: { links: [scripted] } }, "put")
 	.trace(profileId, through(pds, hydrant, bobbin))
 	.sees(not(javascriptLink))

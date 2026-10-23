@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
-	import { expect } from "storybook/test";
+	import { expect, waitFor, within } from "storybook/test";
 	import type { CanonicalResourceUri } from "@atcute/lexicons/syntax";
 	import OrganizationOverviewTab from "#lib/components/profile/organization/OrganizationOverviewTab.svelte";
 	import { clear as clearCache } from "#lib/api/cache.ts";
@@ -39,6 +39,18 @@
 		language: index % 2 === 0 ? "Rust" : "TypeScript",
 		stars: 10 + index,
 		forks: index % 5
+	}));
+	const pinnedProfile = {
+		...profile,
+		pinnedRepositories: repos.slice(0, 3).map((repo) => repo.repoDid)
+	} as ProfileRecord;
+	const manifests = repos.slice(0, 8).map((repo) => ({
+		uri: `at://${repo.repoDid}/org.tangled.repo.manifest/self`,
+		value: {
+			declaration: { owner: identity.did, name: repo.name },
+			description: repo.description,
+			createdAt: repo.createdAt
+		}
 	}));
 	const organizationProfile = {
 		...profile,
@@ -122,6 +134,13 @@
 		const original = window.fetch;
 		window.fetch = async (input, init) => {
 			const url = String(input instanceof Request ? input.url : input);
+			if (new URL(url).pathname === "/xrpc/org.tangled.bobbin.awaitRecord")
+				return Response.json({ status: "indexed" });
+			if (new URL(url).pathname === "/xrpc/org.tangled.query.enrichResponse") {
+				const { subject, author } = JSON.parse(String(init?.body)).params;
+				const items = [subject, author].includes(identity.did) ? manifests : [];
+				return Response.json({ output: { items, hits: items }, data: {} });
+			}
 			if (url === "https://tranquil.example/xrpc/_delegation.listControlledAccounts")
 				return Response.json({
 					accounts: [
@@ -140,11 +159,86 @@
 		};
 	};
 
+	const ownProfile = { auth: { accounts: [{ did: identity.did, handle: identity.handle }] } };
+	const pinnedOrder = (canvas: PlayContext["canvas"]) =>
+		canvas.getAllByTestId("pinnedRepo").map((item) => item.getAttribute("data-key"));
+	const editingPins = async ({
+		canvas,
+		userEvent
+	}: Pick<StoryContext<Record<string, unknown>>, "canvas" | "userEvent">) => {
+		await userEvent.click(canvas.getByRole("button", { name: "Edit profile" }));
+		await expect(canvas.getByRole("textbox", { name: "Bio" })).toHaveValue(profile.description);
+		await expect(pinnedOrder(canvas)).toEqual([
+			"did:plc:repo0",
+			"did:plc:repo1",
+			"did:plc:repo2"
+		]);
+
+		const second = within(canvas.getAllByTestId("pinnedRepo")[1]);
+		await userEvent.click(second.getByRole("button", { name: /Reorder repository-1/ }));
+		await userEvent.keyboard("{ArrowLeft}");
+		await waitFor(() =>
+			expect(pinnedOrder(canvas)).toEqual(["did:plc:repo1", "did:plc:repo0", "did:plc:repo2"])
+		);
+		await userEvent.click(canvas.getByRole("button", { name: "Unpin repository-2" }));
+		await waitFor(() =>
+			expect(pinnedOrder(canvas)).toEqual(["did:plc:repo1", "did:plc:repo0"])
+		);
+
+		await userEvent.click(canvas.getByRole("button", { name: "Pin a repository" }));
+		await userEvent.click(await canvas.findByRole("option", { name: /repository-5/ }));
+		await waitFor(() =>
+			expect(pinnedOrder(canvas)).toEqual(["did:plc:repo1", "did:plc:repo0", "did:plc:repo5"])
+		);
+	};
+
+	let written: ProfileRecord | undefined;
+	const savingProfile = {
+		auth: {
+			accounts: [{ did: identity.did, handle: identity.handle }],
+			respond: (pathname: string, init: RequestInit) => {
+				if (pathname !== "/xrpc/com.atproto.repo.putRecord")
+					return Response.json({ error: "NotFound" }, { status: 404 });
+				written = JSON.parse(String(init.body)).record;
+				return Response.json({
+					uri: profileUri,
+					cid: "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm"
+				});
+			}
+		}
+	};
+	const savingPins = async ({
+		canvas,
+		userEvent
+	}: Pick<StoryContext<Record<string, unknown>>, "canvas" | "userEvent">) => {
+		await userEvent.click(canvas.getByRole("button", { name: "Edit profile" }));
+		await userEvent.click(canvas.getByRole("button", { name: /Reorder repository-2/ }));
+		await userEvent.keyboard("{ArrowUp}");
+		await userEvent.click(canvas.getByRole("button", { name: "Unpin repository-0" }));
+		await userEvent.click(canvas.getByRole("button", { name: "Save" }));
+
+		await waitFor(() => expect(canvas.queryByTestId("pinnedRepo")).not.toBeInTheDocument());
+		await expect(written?.pinnedRepositories).toEqual(["did:plc:repo2", "did:plc:repo1"]);
+		await expect(written?.description).toBe(profile.description);
+		const pinned = within(
+			canvas.getByRole("heading", { name: "Pinned repositories" }).parentElement!
+		);
+		await expect(pinned.getAllByRole("link").map((link) => link.textContent?.trim())).toEqual([
+			"repository-2",
+			"repository-1",
+			"View all repositories"
+		]);
+	};
+
 	const { Story } = defineMeta({ title: "Profile/ProfileChrome", beforeEach: installFetchMock });
 </script>
 
 {#snippet content()}
 	<OverviewTab pinned={repos.slice(0, 4)} {activity} handle={identity.handle} />
+{/snippet}
+
+{#snippet pinnedContent()}
+	<OverviewTab pinned={repos.slice(0, 3)} {activity} handle={identity.handle} />
 {/snippet}
 
 {#snippet organizationContent()}
@@ -160,6 +254,35 @@
 		bobbinUrl="https://bobbin.example.test"
 		activeTab="overview"
 		{content}
+	/>
+</Story>
+
+<Story name="Editing your own profile" asChild play={editingPins} parameters={ownProfile}>
+	<ProfileChrome
+		{identity}
+		profile={pinnedProfile}
+		loadedCounts={counts}
+		notJoined={false}
+		bobbinUrl="https://bobbin.example.test"
+		activeTab="overview"
+		content={pinnedContent}
+	/>
+</Story>
+
+<Story
+	name="Saving pins from your own profile"
+	asChild
+	play={savingPins}
+	parameters={savingProfile}
+>
+	<ProfileChrome
+		{identity}
+		profile={pinnedProfile}
+		loadedCounts={counts}
+		notJoined={false}
+		bobbinUrl="https://bobbin.example.test"
+		activeTab="overview"
+		content={pinnedContent}
 	/>
 </Story>
 

@@ -1,7 +1,10 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import Camera from "$icon/camera";
+	import Check from "$icon/check";
 	import Pencil from "$icon/pencil";
+	import X from "$icon/x";
+	import { createAction } from "#lib/action.svelte.ts";
 	import type { Moderation } from "#lib/api/moderationLabels.ts";
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -12,6 +15,7 @@
 	import ProfileEditForm from "#lib/components/profile/ProfileEditForm.svelte";
 	import ProfileBio from "#lib/components/profile/ProfileBio.svelte";
 	import ProfileMoreMenu from "#lib/components/profile/ProfileMoreMenu.svelte";
+	import { PinnedEdit, setPinnedEdit } from "#lib/components/profile/pinnedEdit.svelte.ts";
 	import ProfileSocialLinks from "#lib/components/profile/ProfileSocialLinks.svelte";
 	import ProfileTabs from "#lib/components/profile/ProfileTabs.svelte";
 	import VouchButton from "#lib/components/profile/VouchButton.svelte";
@@ -56,9 +60,12 @@
 
 	const auth = getAuth();
 	const isSelf = $derived(auth.currentDid === identity.did);
-	let editing = $state(false);
+	const pins = setPinnedEdit(new PinnedEdit(() => identity));
+	const editing = $derived(pins.editing);
 	let saved = $state<ProfileRecord | null>(null);
 	const shown = $derived(saved ?? profile);
+	const formId = $props.id();
+	let form = $state<ReturnType<typeof ProfileEditForm>>();
 
 	let avatarInput = $state<HTMLInputElement>();
 	let avatarFile = $state<File | null>(null);
@@ -79,8 +86,25 @@
 		if (!avatarError) avatarFile = file;
 	};
 
+	const saveAction = () =>
+		createAction(async () => {
+			const record = await form?.save();
+			if (!record) return;
+			saved = record;
+			pins.saved = record.pinnedRepositories ?? [];
+			stopEditing();
+		});
+	// a fresh one per edit, so a failed save's error doesn't greet the next edit
+	let save = $state.raw(saveAction());
+
+	const startEditing = () => {
+		save = saveAction();
+		pins.keys = [...new Set(shown?.pinnedRepositories)];
+		pins.editing = true;
+	};
+
 	const stopEditing = () => {
-		editing = false;
+		pins.editing = false;
 		avatarFile = null;
 		avatarError = undefined;
 	};
@@ -181,8 +205,19 @@
 					class="absolute inset-x-4 top-39.25 flex items-center justify-between gap-2xs sm:static sm:shrink-0 sm:justify-end"
 				>
 					<div class={["flex items-center gap-2xs", isSelf && "ml-auto"]}>
-						{#if isSelf}
-							<Button variant="default" icon={Pencil} onclick={() => (editing = true)}
+						{#if isSelf && editing}
+							<Button icon={X} disabled={save.loading} onclick={stopEditing}
+								>Cancel</Button
+							>
+							<Button
+								type="submit"
+								form={formId}
+								variant="primary"
+								icon={Check}
+								loading={save.loading}>Save</Button
+							>
+						{:else if isSelf}
+							<Button variant="default" icon={Pencil} onclick={startEditing}
 								>Edit profile</Button
 							>
 						{:else}
@@ -221,14 +256,14 @@
 							onchange={pickAvatar}
 						/>
 						<ProfileEditForm
+							bind:this={form}
+							id={formId}
 							profile={shown}
+							pinned={pins.keys}
 							{avatarFile}
 							{avatarError}
-							onSaved={(record) => {
-								saved = record;
-								stopEditing();
-							}}
-							onCancel={stopEditing}
+							error={save.error}
+							onsubmit={() => save.run()}
 						/>
 					</div>
 				{:else if gate.masked}

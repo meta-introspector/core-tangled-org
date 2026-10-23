@@ -26,7 +26,7 @@
 	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
 	import SettingsSaveBar from "#lib/components/settings/SettingsSaveBar.svelte";
 	import CodeChip from "#lib/components/settings/CodeChip.svelte";
-	import PinnedReposEditor from "#lib/components/settings/PinnedReposEditor.svelte";
+	import PinnedReposEditor from "#lib/components/profile/PinnedReposEditor.svelte";
 	import Pencil from "$icon/pencil";
 
 	interface Props {

@@ -128,14 +128,15 @@ const focusGrip = (index: number) => async (ctx: Ctx) => {
 	await gripOf(index).locate(ctx.page, ctx).focus();
 };
 
-const dragAbove = (index: number, over: number) => async (ctx: Ctx) => {
+// the cards sit in a grid, so the drop goes to the card nearest the pointer
+const dragOnto = (index: number, over: number) => async (ctx: Ctx) => {
 	const grip = await gripOf(index).locate(ctx.page, ctx).boundingBox();
-	const above = await card(over).locate(ctx.page, ctx).boundingBox();
-	if (!grip || !above) throw new Error("the grip or the card to drag over is not on the page");
+	const onto = await card(over).locate(ctx.page, ctx).boundingBox();
+	if (!grip || !onto) throw new Error("the grip or the card to drag onto is not on the page");
 	const { mouse } = ctx.page;
 	await mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
 	await mouse.down();
-	await mouse.move(grip.x + grip.width / 2, above.y + 4, { steps: 12 });
+	await mouse.move(onto.x + onto.width / 2, onto.y + onto.height / 2, { steps: 12 });
 	await mouse.up();
 };
 
@@ -172,7 +173,7 @@ flow("repositories are pinned from the picker, reordered with the keyboard and a
 	.press("ArrowUp")
 	.step("the third repo moved up one", listsInOrder([0, 2, 1]))
 
-	.step("drag the second repo's grip above the first card", dragAbove(1, 0))
+	.step("drag the second repo's grip onto the first card", dragOnto(1, 0))
 	.step("the second repo is first", listsInOrder([1, 0, 2]))
 
 	.click(within(card(0), testid("unpin")))
@@ -202,23 +203,77 @@ flow("repositories are pinned from the picker, reordered with the keyboard and a
 		await expect.poll(() => shownOnProfile(ctx)).toEqual([1, 2]);
 	});
 
+const startEditing = within(component("UserProfileChrome"), testid("startEditing"));
+const saveProfile = within(component("UserProfileChrome"), testid("submit"));
+
+flow("repositories are pinned, reordered and unpinned in place on the profile page, and saved")
+	.actor("owner")
+	.repo()
+	.step("remember the first repo", keep)
+	.repo()
+	.step("remember the second repo", keep)
+	.repo()
+	.step("remember the third repo", keep)
+
+	.open(page.profile)
+	.sees(component("PinnedRepositories"))
+	.click(startEditing)
+	.sees(within(component("PinnedRepositories"), picker))
+	.use(pin(0))
+	.use(pin(1))
+	.use(pin(2))
+	.step("they are listed in the order they were picked", listsInOrder([0, 1, 2]))
+
+	.step("focus the third repo's grip", focusGrip(2))
+	.press("ArrowLeft")
+	.step("the third repo moved back one", listsInOrder([0, 2, 1]))
+
+	.step("drag the second repo's grip onto the first card", dragOnto(1, 0))
+	.step("the second repo is first", listsInOrder([1, 0, 2]))
+
+	.click(within(card(0), testid("unpin")))
+	.sees(not(card(0)))
+	.step("the first repo is no longer listed", listsInOrder([1, 2]))
+
+	.click(saveProfile)
+	.sends(
+		profileId,
+		pds,
+		(ctx) => ({ record: { pinnedRepositories: [nth(ctx, 1).did, nth(ctx, 2).did] } }),
+		"put"
+	)
+	.trace(profileId, through(pds, hydrant, bobbin))
+	.step("the pds keeps the repo dids in the saved order", async (ctx) => {
+		expect((await profileOnPds(ctx)).pinnedRepositories).toEqual([
+			nth(ctx, 1).did,
+			nth(ctx, 2).did
+		]);
+	})
+	.sees(not(picker))
+	.step("the profile shows the saved pins in order without a reload", async (ctx) => {
+		await expect.poll(() => shownOnProfile(ctx)).toEqual([1, 2]);
+	})
+	.reload()
+	.step("and still does after one", async (ctx) => {
+		await expect.poll(() => shownOnProfile(ctx)).toEqual([1, 2]);
+	});
+
 // valid dids with no repo behind them, so filling the picker needs no repos
 const strangers = [..."abcdef"].map((letter) => `did:plc:${letter.repeat(24)}` as const);
 
-flow("the picker is disabled once six repositories are pinned")
+flow("the picker goes away once six repositories are pinned")
 	.actor("owner")
 	.step("a profile with six pins", writeProfile({ pinnedRepositories: strangers }))
 
 	.open(profileSettings)
-	.sees(picker)
-	.step("the picker can't open", async (ctx) => {
-		await expect(pickerTrigger.locate(ctx.page, ctx)).toBeDisabled();
-	})
+	.sees(testid("pinnedRepo", { key: strangers[5] }))
 	.step("six cards are listed", async (ctx) => {
 		await expect(testid("pinnedRepo").locate(ctx.page, ctx)).toHaveCount(6);
 	})
+	.sees(not(picker))
 	.click(within(testid("pinnedRepo", { key: strangers[0] }), testid("unpin")))
-	.step("unpinning one opens the picker again", async (ctx) => {
+	.sees(picker)
+	.step("unpinning one brings the picker back", async (ctx) => {
 		await expect(pickerTrigger.locate(ctx.page, ctx)).toBeEnabled();
 	});
 
