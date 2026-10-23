@@ -92,6 +92,21 @@
 			</p>
 		</div>
 
+		{#if banner}
+			<div
+				role="alert"
+				class="mt-md flex gap-xs rounded-md border border-border-danger bg-background-danger-subtle px-sm py-xs text-foreground-danger"
+			>
+				<span class="py-2xs" aria-hidden="true"><CircleAlert class="size-3.5" /></span>
+				<div>
+					<h5 data-testid="loginErrorHeading" class="font-medium">Login error</h5>
+					<p data-testid="loginErrorMessage" class="typography-paragraph-small">
+						{banner}
+					</p>
+				</div>
+			</div>
+		{/if}
+
 		<Button
 			type="submit"
 			variant="primary"
@@ -111,16 +126,4 @@
 		>
 		on Tangled now!
 	</p>
-
-	{#if banner}
-		<div
-			class="my-xs flex gap-xs rounded-md border border-border-danger bg-background-danger-subtle px-sm py-xs text-foreground-danger"
-		>
-			<span class="py-2xs" aria-hidden="true"><CircleAlert class="size-3.5" /></span>
-			<div>
-				<h5 data-testid="loginErrorHeading" class="font-medium">Login error</h5>
-				<p data-testid="loginErrorMessage" class="typography-paragraph-small">{banner}</p>
-			</div>
-		</div>
-	{/if}
 </section>
