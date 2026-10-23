@@ -35,6 +35,7 @@ import { consumePendingCallback, writePendingLogin } from "#lib/auth/pending.ts"
 import { safeReturnTo } from "#lib/auth/returnTo.ts";
 import { isDeadSessionError } from "#lib/auth/session.ts";
 import { handleResolverFor, handleResolverUrls } from "#lib/auth/handleResolver.ts";
+import { sentence } from "#lib/format.ts";
 
 export const AUTH_KEY = Symbol("auth");
 const DEV_REDIRECT_URI = `http://127.0.0.1:${import.meta.env.VITE_DEV_PORT ?? "5173"}/oauth/callback`;
@@ -154,7 +155,7 @@ const errorMessage = (cause: unknown) => {
 	const message = cause instanceof Error ? cause.message : String(cause);
 	return message.toLowerCase().includes("unknown state")
 		? `Could not resume OAuth state. In local development, start login from ${new URL(DEV_REDIRECT_URI).origin} instead of localhost.`
-		: message;
+		: sentence(message);
 };
 
 export const refreshSessionCandidates = (
@@ -392,7 +393,7 @@ export const createAuth = (
 		const returnTo = safeReturnTo(rawReturnTo);
 		const trimmed = identifier.trim();
 		if (!trimmed) {
-			state = failureState("Handle or DID required");
+			state = failureState("Enter a handle or DID.");
 			return;
 		}
 

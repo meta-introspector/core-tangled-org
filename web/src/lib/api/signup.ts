@@ -1,17 +1,12 @@
 import { buildUrl, toResponseError } from "#lib/api/_request.ts";
 import { nsidOf } from "#lib/api/syntax.ts";
+import { sentence } from "#lib/format.ts";
 
 const BEGIN_SIGNUP = nsidOf("org.tangled.temp.account.beginSignup");
 const RESEND_SIGNUP = nsidOf("org.tangled.temp.account.resendSignup");
 const COMPLETE_SIGNUP = nsidOf("org.tangled.temp.account.completeSignup");
 
 const SERVER_FAILURE = "Unable to reach the signup service. Try again in a moment.";
-
-const sentence = (text: string): string => {
-	const trimmed = text.trim();
-	const capitalized = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
-	return /[.!?]$/.test(capitalized) ? capitalized : `${capitalized}.`;
-};
 
 const errorMessage = async (response: Response, fallback: string): Promise<string> => {
 	if (response.status >= 500) return SERVER_FAILURE;

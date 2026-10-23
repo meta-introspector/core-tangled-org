@@ -95,3 +95,9 @@ export const plural = (n: number, one: string, other: string): string =>
 // "1 follower", "1.2k followers"
 export const pluralize = (n: number, one: string, other: string): string =>
 	`${formatCount(n)} ${plural(n, one, other)}`;
+
+export const sentence = (text: string): string => {
+	const trimmed = text.trim();
+	const capitalized = trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+	return /[.!?]$/.test(capitalized) ? capitalized : `${capitalized}.`;
+};

@@ -19,8 +19,8 @@
 		const code = page.url.searchParams.get("error");
 		if (code === "session") return "Your session expired. Sign in again.";
 		if (code === "access_denied") return "You have not authorized the app.";
-		if (code) return "Something went wrong signing in. Please try again.";
-		if (auth.state.kind === "failed") return `${auth.state.message} Please try again.`;
+		if (code) return "Something went wrong signing in. Try again.";
+		if (auth.state.kind === "failed") return `${auth.state.message} Try again.`;
 		return null;
 	});
 
