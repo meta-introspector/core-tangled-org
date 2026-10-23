@@ -462,10 +462,10 @@ export interface PinnedOptions {
 // pinned keys are repoDids or record uris, fetch them directly instead of
 // paging the owner's whole repo list. bobbin drops records it can no longer
 // hydrate
-export const fetchPinned = async (
+export const fetchPinnedByKey = async (
 	ctx: BobbinContext,
 	{ keys, did, handle, viewerDid }: PinnedOptions
-): Promise<RepoCardData[]> => {
+): Promise<Map<string, RepoCardData>> => {
 	const ownerHandleOf = (item: ListItem, data: Sidecar): string => {
 		const owner = repoOwnerOf(data, item as RecordView<RepoRecord>);
 		const resolved = owner.did === did ? handle : owner.handle;
@@ -505,7 +505,12 @@ export const fetchPinned = async (
 	for (const item of byUri.output.items) {
 		cards.set(item.uri, resolveRepoCard(item, ownerHandleOf(item, byUri.data), byUri.data));
 	}
-	return keys
+	return cards;
+};
+
+export const fetchPinned = async (ctx: BobbinContext, options: PinnedOptions) => {
+	const cards = await fetchPinnedByKey(ctx, options);
+	return options.keys
 		.map((key) => cards.get(key))
 		.filter((card): card is RepoCardData => card !== undefined);
 };
