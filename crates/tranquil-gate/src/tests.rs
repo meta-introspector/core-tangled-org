@@ -82,9 +82,15 @@ fn token(app: &App, aud: &str, lxm: &str, exp: u64, key: Option<&SigningKey>) ->
     format!("{input}.{}", URL_SAFE_NO_PAD.encode(signature.to_bytes()))
 }
 
+const ROUTE: &str = "/xrpc/org.tangled.delegation.createAccount";
+const LEGACY_ROUTE: &str = "/xrpc/sh.tangled.delegation.createAccount";
+
 async fn request(app: App, token: Option<&str>) -> Response {
-    let mut request = Request::post("/xrpc/sh.tangled.delegation.createAccount")
-        .header("content-type", "application/json");
+    request_at(ROUTE, app, token).await
+}
+
+async fn request_at(route: &str, app: App, token: Option<&str>) -> Response {
+    let mut request = Request::post(route).header("content-type", "application/json");
     if let Some(token) = token {
         request = request.header("authorization", format!("Bearer {token}"));
     }
@@ -238,6 +244,13 @@ async fn rejects_missing_nonce() {
     }))
     .unwrap();
     assert!(app.verify_claims(&claims).await.is_err());
+}
+
+#[tokio::test]
+async fn the_legacy_route_reaches_the_handler() {
+    let (app, _) = setup().await;
+    let response = request_at(LEGACY_ROUTE, app, None).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]

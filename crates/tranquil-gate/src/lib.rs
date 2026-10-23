@@ -326,6 +326,8 @@ pub fn router(app: App) -> Router {
     Router::new()
         .route("/xrpc/_health", get(health))
         .route("/.well-known/did.json", get(did_document))
+        .route("/xrpc/org.tangled.delegation.createAccount", post(create))
+        // old web builds still post here
         .route("/xrpc/sh.tangled.delegation.createAccount", post(create))
         .layer(DefaultBodyLimit::max(4096))
         .with_state(app)
