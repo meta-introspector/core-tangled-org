@@ -40,6 +40,10 @@
         {
           "name": "InvalidRequest",
           "description": "Invalid request parameters"
+        },
+        {
+          "name": "PatchTooLarge",
+          "description": "Range has more commits than the limit"
         }
       ]
     }
