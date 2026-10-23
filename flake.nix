@@ -115,6 +115,14 @@
   }: let
     supportedSystems = ["x86_64-linux" "x86_64-darwin" "aarch64-linux" "aarch64-darwin"];
     forAllSystems = nixpkgs.lib.genAttrs supportedSystems;
+    pdsFor = system:
+      nixpkgs-pds.legacyPackages.${system}.bluesky-pds.overrideAttrs (old: {
+        postInstall =
+          (old.postInstall or "")
+          + ''
+            node ${./localinfra/pds-patch.mjs} $out/lib/pds ${./localinfra/pds-theme.css} ${timeless-fonts-src}/Sans-Grotesk/TimelessSansVF.woff2
+          '';
+      });
     # go 1.26.10 refuses chains through the leaked emudhra intermediates, and nixpkgs
     # doesn't ship it yet. only our own builds get it, because swapping go for all of
     # nixpkgs rebuilds the world (libcap builds with go)
@@ -708,7 +716,7 @@
           (pkgs.writeShellApplication {
             name = "localinfra";
             runtimeInputs = with pkgs;
-              [process-compose postgresql_14 caddy dnsmasq dnsutils curl jq git nodejs_22 yarn openssl packages'.hydrant-bin nixpkgs-pds.legacyPackages.${system}.bluesky-pds]
+              [process-compose postgresql_14 caddy dnsmasq dnsutils curl jq git nodejs_22 yarn openssl packages'.hydrant-bin (pdsFor system)]
               ++ lib.optionals stdenv.hostPlatform.isLinux [socat slirp4netns util-linux iproute2 iptables procps gawk qemu_kvm e2fsprogs patchelf]
               ++ lib.optionals stdenv.hostPlatform.isDarwin [stdenv.cc]
               ++ lib.concatMap (name: let
