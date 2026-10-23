@@ -1,0 +1,1366 @@
+use std::io::{self, Write};
+
+use anyhow::Context as _;
+use gix::ObjectId;
+use gix::bstr::{BStr, ByteSlice as _};
+use gix::diff::blob::{Algorithm, InternedInput, diff_with_slider_heuristics};
+use gix::object::tree::diff::ChangeDetached;
+use gix::objs::tree::{EntryKind, EntryMode};
+use gix::prelude::ObjectIdExt as _;
+use gix::revision::walk::Sorting;
+
+const CONTEXT: u32 = 3;
+const STAT_WIDTH: usize = 72;
+const HEADER_WIDTH: usize = 78;
+const ENCODED_WIDTH: usize = 76;
+const FIRST_FEW_BYTES: usize = 8000;
+const FUNCNAME_BYTES: usize = 80;
+
+/// merges are left out
+pub(crate) fn series(
+    repo: &gix::Repository,
+    from: ObjectId,
+    to: ObjectId,
+) -> anyhow::Result<Vec<ObjectId>> {
+    let mut commits = Vec::new();
+    for info in repo
+        .rev_walk([to])
+        .sorting(Sorting::ByCommitTime(Default::default()))
+        .with_hidden([from])
+        .all()?
+    {
+        let info = info?;
+        if info.parent_ids.len() <= 1 {
+            commits.push(info.id);
+        }
+    }
+    commits.reverse();
+    Ok(commits)
+}
+
+/// write `commits` as one mailbox, with blobs over `max_blob_bytes` treated as binary.
+pub(crate) fn write_series(
+    repo: &gix::Repository,
+    commits: &[ObjectId],
+    signature: &str,
+    max_blob_bytes: u64,
+    out: &mut impl Write,
+) -> anyhow::Result<()> {
+    for (index, &commit) in commits.iter().enumerate() {
+        if index > 0 {
+            out.write_all(b"\n")?;
+        }
+        let number = (commits.len() > 1).then_some((index + 1, commits.len()));
+        write_patch(repo, commit, number, max_blob_bytes, out)?;
+        write!(out, "-- \n{signature}\n\n")?;
+    }
+    Ok(())
+}
+
+fn write_patch(
+    repo: &gix::Repository,
+    id: ObjectId,
+    number: Option<(usize, usize)>,
+    max_blob_bytes: u64,
+    out: &mut impl Write,
+) -> anyhow::Result<()> {
+    let commit = repo.find_commit(id)?;
+    let decoded = commit.decode()?;
+    let author = decoded.author()?;
+
+    let mut head = Vec::new();
+    writeln!(head, "From {id} Mon Sep 17 00:00:00 2001").expect("vec write");
+    write_from(&mut head, author.name, author.email);
+    writeln!(head, "Date: {}", rfc2822_date(author.time()?)?)?;
+    write_message(&mut head, decoded.message, number);
+    out.write_all(&head)?;
+
+    let old_tree = match decoded.parents().next() {
+        Some(parent) => repo.find_commit(parent)?.tree()?,
+        None => repo.empty_tree(),
+    };
+    let mut changes: Vec<ChangeDetached> = repo
+        .diff_tree_to_tree(Some(&old_tree), Some(&commit.tree()?), None)?
+        .into_iter()
+        .filter(|change| {
+            let (old, new) = sides(change);
+            !old.is_some_and(|side| side.mode.is_tree())
+                && !new.is_some_and(|side| side.mode.is_tree())
+        })
+        .collect();
+    if changes.is_empty() {
+        return Ok(());
+    }
+    changes.sort_by(|a, b| a.location().cmp(b.location()));
+
+    out.write_all(b"---\n")?;
+    let stats = changes
+        .iter()
+        .map(|change| file_stat(repo, change, max_blob_bytes))
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    write_stat(out, &stats)?;
+    for change in &changes {
+        write_summary(out, change)?;
+    }
+    out.write_all(b"\n")?;
+    for change in &changes {
+        write_file_patch(repo, change, max_blob_bytes, out)?;
+    }
+    Ok(())
+}
+
+fn write_from(buf: &mut Vec<u8>, name: &BStr, email: &BStr) {
+    buf.extend_from_slice(b"From: ");
+    let mut width = HEADER_WIDTH;
+    if needs_rfc2047(name) {
+        add_rfc2047(buf, name, true);
+        width = ENCODED_WIDTH;
+    } else if name.iter().copied().any(is_rfc822_special) {
+        let mut quoted = vec![b'"'];
+        for &byte in name.iter() {
+            if byte == b'"' || byte == b'\\' {
+                quoted.push(b'\\');
+            }
+            quoted.push(byte);
+        }
+        quoted.push(b'"');
+        add_wrapped(buf, &quoted, -6, 1, HEADER_WIDTH);
+    } else {
+        add_wrapped(buf, name, -6, 1, HEADER_WIDTH);
+    }
+    if width < last_line_len(buf) + email.len() + 3 {
+        buf.push(b'\n');
+    }
+    buf.extend_from_slice(b" <");
+    buf.extend_from_slice(email);
+    buf.extend_from_slice(b">\n");
+}
+
+fn rfc2822_date(time: gix::date::Time) -> anyhow::Result<String> {
+    let local = chrono::DateTime::from_timestamp(time.seconds + i64::from(time.offset), 0)
+        .context("commit timestamp out of range")?
+        .naive_utc();
+    let sign = if time.offset < 0 { '-' } else { '+' };
+    let minutes = time.offset.unsigned_abs() / 60;
+    Ok(format!(
+        "{} {sign}{:02}{:02}",
+        local.format("%a, %-d %b %Y %H:%M:%S"),
+        minutes / 60,
+        minutes % 60
+    ))
+}
+
+fn write_message(buf: &mut Vec<u8>, message: &BStr, number: Option<(usize, usize)>) {
+    let mut lines = message.lines_with_terminator().peekable();
+    while lines.next_if(|line| trim_end(line).is_empty()).is_some() {}
+    let mut title = Vec::new();
+    for line in lines.by_ref() {
+        let line = trim_end(line);
+        if line.is_empty() {
+            break;
+        }
+        if !title.is_empty() {
+            title.push(b' ');
+        }
+        title.extend_from_slice(line);
+    }
+
+    match number {
+        Some((nr, total)) => {
+            let digits = decimal_width(total as u64);
+            write!(buf, "Subject: [PATCH {nr:0digits$}/{total}] ").expect("vec write")
+        }
+        None => buf.extend_from_slice(b"Subject: [PATCH] "),
+    }
+    if needs_rfc2047(&title) {
+        add_rfc2047(buf, &title, false);
+    } else {
+        let indent = -(last_line_len(buf) as isize);
+        add_wrapped(buf, &title, indent, 1, HEADER_WIDTH);
+    }
+    buf.push(b'\n');
+    if message.iter().any(|&byte| non_ascii(byte)) {
+        buf.extend_from_slice(
+            b"MIME-Version: 1.0\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n",
+        );
+    }
+    buf.push(b'\n');
+
+    let body = buf.len();
+    let mut first = true;
+    for line in lines {
+        let line = trim_end(line);
+        if line.is_empty() && first {
+            continue;
+        }
+        first = false;
+        buf.extend_from_slice(line);
+        buf.push(b'\n');
+    }
+    buf.truncate(trim_end(buf).len());
+    buf.push(b'\n');
+    if buf.len() <= body {
+        buf.push(b'\n');
+    }
+}
+
+fn non_ascii(byte: u8) -> bool {
+    !byte.is_ascii() || byte == 0x1b
+}
+
+fn needs_rfc2047(text: &[u8]) -> bool {
+    text.iter().any(|&byte| non_ascii(byte) || byte == b'\n') || text.windows(2).any(|w| w == b"=?")
+}
+
+fn is_rfc822_special(byte: u8) -> bool {
+    b"()<>[]:;@,.\"\\".contains(&byte)
+}
+
+fn is_rfc2047_special(byte: u8, address: bool) -> bool {
+    if non_ascii(byte) || !(byte.is_ascii_graphic() || byte == b' ') {
+        return true;
+    }
+    if byte.is_ascii_whitespace() || matches!(byte, b'=' | b'?' | b'_') {
+        return true;
+    }
+    address && !(byte.is_ascii_alphanumeric() || matches!(byte, b'!' | b'*' | b'+' | b'-' | b'/'))
+}
+
+/// a broken sequence steps one byte, like git's `mbs_chrlen()`
+fn utf8_char_len(text: &[u8]) -> usize {
+    match gix::bstr::decode_utf8(text) {
+        (Some(_), len) => len,
+        _ => 1,
+    }
+}
+
+fn add_rfc2047(buf: &mut Vec<u8>, text: &[u8], address: bool) {
+    const PREFIX: &[u8] = b"=?UTF-8?q?";
+    let mut line_len = last_line_len(buf) + PREFIX.len();
+    buf.extend_from_slice(PREFIX);
+    let mut rest = text;
+    while !rest.is_empty() {
+        let len = utf8_char_len(rest);
+        let (char, tail) = rest.split_at(len);
+        rest = tail;
+        let special = len > 1 || is_rfc2047_special(char[0], address);
+        let encoded_len = if special { 3 * len } else { 1 };
+        if line_len + encoded_len + 2 > ENCODED_WIDTH {
+            buf.extend_from_slice(b"?=\n ");
+            buf.extend_from_slice(PREFIX);
+            line_len = PREFIX.len() + 1;
+        }
+        for &byte in char {
+            if special {
+                write!(buf, "={byte:02X}").expect("vec write");
+            } else {
+                buf.push(byte);
+            }
+        }
+        line_len += encoded_len;
+    }
+    buf.extend_from_slice(b"?=");
+}
+
+fn last_line_len(buf: &[u8]) -> usize {
+    buf.len()
+        - buf
+            .iter()
+            .rposition(|&byte| byte == b'\n')
+            .map_or(0, |pos| pos + 1)
+}
+
+fn is_space(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | b'\n' | b'\r')
+}
+
+fn trim_end(text: &[u8]) -> &[u8] {
+    let end = text
+        .iter()
+        .rposition(|&byte| !is_space(byte))
+        .map_or(0, |pos| pos + 1);
+    &text[..end]
+}
+
+/// negative `indent1` means that many columns of the first line are already used
+fn add_wrapped(buf: &mut Vec<u8>, text: &[u8], indent1: isize, indent2: isize, width: usize) {
+    let width = width as isize;
+    let (mut bol, mut pos) = (0, 0);
+    let mut indent = indent1;
+    let mut w = indent1;
+    let mut space = None;
+    if indent1 < 0 {
+        w = -indent1;
+        space = Some(0);
+    }
+    loop {
+        let c = text.get(pos).copied();
+        if c.is_none_or(is_space) {
+            if w <= width || space.is_none() {
+                if c.is_none() && pos == bol {
+                    return;
+                }
+                let start = match space {
+                    Some(space) => space,
+                    None => {
+                        buf.extend(std::iter::repeat_n(b' ', indent.max(0) as usize));
+                        bol
+                    }
+                };
+                buf.extend_from_slice(&text[start..pos]);
+                let Some(c) = c else { return };
+                space = Some(pos);
+                if c == b'\t' {
+                    w |= 0x07;
+                }
+                w += 1;
+                pos += 1;
+            } else {
+                buf.push(b'\n');
+                let at = space.expect("checked above");
+                pos = at + usize::from(text.get(at).copied().is_some_and(is_space));
+                bol = pos;
+                space = None;
+                indent = indent2;
+                w = indent2;
+            }
+            continue;
+        }
+        w += if c.is_some_and(|c| c < 0x20 || c == 0x7f) {
+            -1
+        } else {
+            1
+        };
+        pos += 1;
+    }
+}
+
+fn needs_quote(byte: u8) -> bool {
+    !(0x20..0x7f).contains(&byte) || byte == b'"' || byte == b'\\'
+}
+
+fn quote_inner(out: &mut Vec<u8>, path: &[u8]) {
+    for &byte in path {
+        let escape = match byte {
+            0x07 => b'a',
+            0x08 => b'b',
+            b'\t' => b't',
+            b'\n' => b'n',
+            0x0b => b'v',
+            0x0c => b'f',
+            b'\r' => b'r',
+            b'"' | b'\\' => byte,
+            _ if needs_quote(byte) => {
+                write!(out, "\\{byte:03o}").expect("vec write");
+                continue;
+            }
+            _ => {
+                out.push(byte);
+                continue;
+            }
+        };
+        out.extend_from_slice(&[b'\\', escape]);
+    }
+}
+
+fn quote(path: &[u8]) -> Vec<u8> {
+    quote_prefixed(b"", path)
+}
+
+fn quote_prefixed(prefix: &[u8], path: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(prefix.len() + path.len() + 2);
+    if prefix.iter().chain(path).copied().any(needs_quote) {
+        out.push(b'"');
+        quote_inner(&mut out, prefix);
+        quote_inner(&mut out, path);
+        out.push(b'"');
+    } else {
+        out.extend_from_slice(prefix);
+        out.extend_from_slice(path);
+    }
+    out
+}
+
+/// shared prefix and suffix go outside the braces, `pfx{a => b}sfx`
+fn rename_name(a: &[u8], b: &[u8]) -> Vec<u8> {
+    let mut name = Vec::new();
+    if a.iter().chain(b).copied().any(needs_quote) {
+        name.extend(quote(a));
+        name.extend_from_slice(b" => ");
+        name.extend(quote(b));
+        return name;
+    }
+    let mut pfx = 0;
+    for (i, (x, y)) in a.iter().zip(b).enumerate() {
+        if x != y {
+            break;
+        }
+        if *x == b'/' {
+            pfx = i + 1;
+        }
+    }
+    let adjust = usize::from(pfx > 0);
+    let mut sfx = 0;
+    let (mut i, mut j) = (a.len() as isize, b.len() as isize);
+    let floor = (pfx - adjust) as isize;
+    while floor <= i && floor <= j {
+        let x = a.get(i as usize).copied().unwrap_or(0);
+        let y = b.get(j as usize).copied().unwrap_or(0);
+        if x != y {
+            break;
+        }
+        if x == b'/' {
+            sfx = a.len() - i as usize;
+        }
+        i -= 1;
+        j -= 1;
+    }
+    let a_mid = a.len().saturating_sub(pfx + sfx);
+    let b_mid = b.len().saturating_sub(pfx + sfx);
+    let braces = pfx + sfx > 0;
+    if braces {
+        name.extend_from_slice(&a[..pfx]);
+        name.push(b'{');
+    }
+    name.extend_from_slice(&a[pfx..pfx + a_mid]);
+    name.extend_from_slice(b" => ");
+    name.extend_from_slice(&b[pfx..pfx + b_mid]);
+    if braces {
+        name.push(b'}');
+        name.extend_from_slice(&a[a.len() - sfx..]);
+    }
+    name
+}
+
+#[derive(Clone, Copy)]
+struct Side<'a> {
+    path: &'a BStr,
+    mode: EntryMode,
+    id: ObjectId,
+}
+
+impl Side<'_> {
+    fn octal(&self) -> u32 {
+        u32::from(self.mode.value())
+    }
+
+    fn file_type(&self) -> u32 {
+        self.octal() & 0o170000
+    }
+}
+
+fn sides(change: &ChangeDetached) -> (Option<Side<'_>>, Option<Side<'_>>) {
+    let side = |path, (mode, id): (EntryMode, &gix::oid)| Side {
+        path,
+        mode,
+        id: id.to_owned(),
+    };
+    let old = side(change.source_location(), change.source_entry_mode_and_id());
+    let new = side(change.location(), change.entry_mode_and_id());
+    match change {
+        ChangeDetached::Addition { .. } => (None, Some(new)),
+        ChangeDetached::Deletion { .. } => (Some(old), None),
+        ChangeDetached::Modification { .. } | ChangeDetached::Rewrite { .. } => {
+            (Some(old), Some(new))
+        }
+    }
+}
+
+/// (similarity percent, is a copy)
+fn rewrite(change: &ChangeDetached) -> Option<(u32, bool)> {
+    match change {
+        ChangeDetached::Rewrite { diff, copy, .. } => {
+            Some((diff.map_or(100, |stats| percent(stats.similarity)), *copy))
+        }
+        _ => None,
+    }
+}
+
+/// 53/100 as f32 times 100 floors to 52, so a percent that maps back to the same f32 is exact
+fn percent(similarity: f32) -> u32 {
+    let rounded = (similarity * 100.0).round();
+    if rounded / 100.0 == similarity {
+        rounded as u32
+    } else {
+        (f64::from(similarity) * 100.0) as u32
+    }
+}
+
+enum Content {
+    Text(Vec<u8>),
+    /// None when the blob is too big to diff
+    Binary {
+        data: Option<Vec<u8>>,
+        size: u64,
+    },
+}
+
+impl Content {
+    fn is_binary(&self) -> bool {
+        matches!(self, Content::Binary { .. })
+    }
+
+    fn size(&self) -> u64 {
+        match self {
+            Content::Text(data) => data.len() as u64,
+            Content::Binary { size, .. } => *size,
+        }
+    }
+}
+
+fn load(
+    repo: &gix::Repository,
+    side: Option<Side<'_>>,
+    max_blob_bytes: u64,
+) -> anyhow::Result<Content> {
+    let Some(side) = side else {
+        return Ok(Content::Text(Vec::new()));
+    };
+    if side.mode.kind() == EntryKind::Commit {
+        return Ok(Content::Text(
+            format!("Subproject commit {}\n", side.id).into_bytes(),
+        ));
+    }
+    let size = repo.find_header(side.id)?.size();
+    if size > max_blob_bytes {
+        return Ok(Content::Binary { data: None, size });
+    }
+    let data = repo.find_blob(side.id)?.detach().data;
+    if data[..data.len().min(FIRST_FEW_BYTES)].contains(&0) {
+        Ok(Content::Binary {
+            data: Some(data),
+            size,
+        })
+    } else {
+        Ok(Content::Text(data))
+    }
+}
+
+struct FileStat {
+    name: Vec<u8>,
+    added: u64,
+    deleted: u64,
+    binary: bool,
+}
+
+fn file_stat(
+    repo: &gix::Repository,
+    change: &ChangeDetached,
+    max_blob_bytes: u64,
+) -> anyhow::Result<FileStat> {
+    let (old, new) = sides(change);
+    let name = match (old, new, rewrite(change)) {
+        (Some(old), Some(new), Some(_)) => rename_name(old.path, new.path),
+        _ => quote(new.or(old).expect("a change has a side").path),
+    };
+    let same = old.zip(new).is_some_and(|(old, new)| old.id == new.id);
+    let (old_content, new_content) = (
+        load(repo, old, max_blob_bytes)?,
+        load(repo, new, max_blob_bytes)?,
+    );
+    let binary = old_content.is_binary() || new_content.is_binary();
+    let (added, deleted) = if same {
+        (0, 0)
+    } else if binary {
+        (new_content.size(), old_content.size())
+    } else if let (Content::Text(old), Content::Text(new)) = (&old_content, &new_content) {
+        let input = InternedInput::new(old.as_slice(), new.as_slice());
+        let diff = diff_with_slider_heuristics(Algorithm::Myers, &input);
+        (
+            u64::from(diff.count_additions()),
+            u64::from(diff.count_removals()),
+        )
+    } else {
+        unreachable!("both sides are text when neither is binary")
+    };
+    Ok(FileStat {
+        name,
+        added,
+        deleted,
+        binary,
+    })
+}
+
+fn decimal_width(n: u64) -> usize {
+    n.checked_ilog10().map_or(1, |digits| digits as usize + 1)
+}
+
+fn write_stat(out: &mut impl Write, stats: &[FileStat]) -> io::Result<()> {
+    let mut max_change = 0;
+    let mut max_len = 0;
+    let mut number_width = 0;
+    let mut bin_width = 0;
+    for stat in stats {
+        max_len = max_len.max(stat.name.len());
+        if stat.binary {
+            bin_width = bin_width.max(14 + decimal_width(stat.added) + decimal_width(stat.deleted));
+            number_width = 3;
+        } else {
+            max_change = max_change.max(stat.added + stat.deleted);
+        }
+    }
+    number_width = number_width.max(decimal_width(max_change));
+    let width = STAT_WIDTH.max(16 + 6 + number_width);
+    let max_change_width = max_change as usize;
+    let mut graph_width = if max_change_width + 4 > bin_width {
+        max_change_width
+    } else {
+        bin_width - 4
+    };
+    let mut name_width = max_len;
+    if name_width + number_width + 6 + graph_width > width {
+        let fair = (width * 3 / 8).saturating_sub(number_width + 6);
+        if graph_width > fair {
+            graph_width = fair.max(6);
+        }
+        if name_width > width.saturating_sub(number_width + 6 + graph_width) {
+            name_width = width.saturating_sub(number_width + 6 + graph_width);
+        } else {
+            graph_width = width - number_width - 6 - name_width;
+        }
+    }
+
+    let (mut adds, mut dels) = (0, 0);
+    for stat in stats {
+        let mut name: &[u8] = &stat.name;
+        let mut prefix: &[u8] = b"";
+        let mut len = name_width;
+        if name_width < name.len() {
+            prefix = b"...";
+            len = len.saturating_sub(3);
+            name = &name[name.len() - len..];
+            if let Some(slash) = name.iter().position(|&byte| byte == b'/') {
+                name = &name[slash..];
+            }
+        }
+        let padding = len.saturating_sub(name.len());
+        out.write_all(b" ")?;
+        out.write_all(prefix)?;
+        out.write_all(name)?;
+        write!(out, "{:padding$} | ", "")?;
+        if stat.binary {
+            write!(out, "{:>number_width$}", "Bin")?;
+            if stat.added != 0 || stat.deleted != 0 {
+                write!(out, " {} -> {} bytes", stat.deleted, stat.added)?;
+            }
+            out.write_all(b"\n")?;
+            continue;
+        }
+        adds += stat.added;
+        dels += stat.deleted;
+        let (mut add, mut del) = (stat.added, stat.deleted);
+        if graph_width as u64 <= max_change {
+            let scale = |it: u64| {
+                if it == 0 {
+                    0
+                } else {
+                    1 + it * (graph_width as u64 - 1) / max_change
+                }
+            };
+            let mut total = scale(add + del);
+            if total < 2 && add != 0 && del != 0 {
+                total = 2;
+            }
+            if add < del {
+                add = scale(add);
+                del = total - add;
+            } else {
+                del = scale(del);
+                add = total - del;
+            }
+        }
+        let changed = stat.added + stat.deleted;
+        write!(out, "{changed:>number_width$}")?;
+        if changed != 0 {
+            out.write_all(b" ")?;
+        }
+        out.write_all(&b"+".repeat(add as usize))?;
+        out.write_all(&b"-".repeat(del as usize))?;
+        out.write_all(b"\n")?;
+    }
+
+    let files = stats.len() as u64;
+    write!(out, " {files} file{} changed", plural(files))?;
+    if adds != 0 || dels == 0 {
+        write!(out, ", {adds} insertion{}(+)", plural(adds))?;
+    }
+    if dels != 0 || adds == 0 {
+        write!(out, ", {dels} deletion{}(-)", plural(dels))?;
+    }
+    out.write_all(b"\n")
+}
+
+fn plural(count: u64) -> &'static str {
+    if count == 1 { "" } else { "s" }
+}
+
+fn write_summary(out: &mut impl Write, change: &ChangeDetached) -> io::Result<()> {
+    let (old, new) = sides(change);
+    match (old, new, rewrite(change)) {
+        (None, Some(side), _) | (Some(side), None, _) => {
+            let what = if old.is_none() { "create" } else { "delete" };
+            write!(out, " {what} mode {:06o} ", side.octal())?;
+            out.write_all(&quote(side.path))?;
+            out.write_all(b"\n")
+        }
+        (Some(old), Some(new), Some((similarity, copy))) => {
+            let what = if copy { "copy" } else { "rename" };
+            write!(out, " {what} ")?;
+            out.write_all(&rename_name(old.path, new.path))?;
+            writeln!(out, " ({similarity}%)")?;
+            if old.octal() != new.octal() {
+                writeln!(
+                    out,
+                    " mode change {:06o} => {:06o}",
+                    old.octal(),
+                    new.octal()
+                )?;
+            }
+            Ok(())
+        }
+        (Some(old), Some(new), None) if old.octal() != new.octal() => {
+            write!(
+                out,
+                " mode change {:06o} => {:06o} ",
+                old.octal(),
+                new.octal()
+            )?;
+            out.write_all(&quote(new.path))?;
+            out.write_all(b"\n")
+        }
+        _ => Ok(()),
+    }
+}
+
+fn write_file_patch(
+    repo: &gix::Repository,
+    change: &ChangeDetached,
+    max_blob_bytes: u64,
+    out: &mut impl Write,
+) -> anyhow::Result<()> {
+    let (old, new) = sides(change);
+    if let (Some(old), Some(new)) = (old, new)
+        && old.file_type() != new.file_type()
+    {
+        // git shows a type change as a delete plus an add
+        write_pair(repo, Some(old), None, None, max_blob_bytes, out)?;
+        return write_pair(repo, None, Some(new), None, max_blob_bytes, out);
+    }
+    write_pair(repo, old, new, rewrite(change), max_blob_bytes, out)
+}
+
+fn abbrev(repo: &gix::Repository, id: ObjectId, full: bool) -> String {
+    if full {
+        return id.to_string();
+    }
+    id.attach(repo).shorten().map_or_else(
+        |_| id.to_hex_with_len(7).to_string(),
+        |prefix| prefix.to_string(),
+    )
+}
+
+fn write_pair(
+    repo: &gix::Repository,
+    old: Option<Side<'_>>,
+    new: Option<Side<'_>>,
+    rewrite: Option<(u32, bool)>,
+    max_blob_bytes: u64,
+    out: &mut impl Write,
+) -> anyhow::Result<()> {
+    let either = new.or(old).expect("a pair has a side");
+    let (name_a, name_b) = (old.unwrap_or(either).path, new.unwrap_or(either).path);
+    let a = quote_prefixed(b"a/", name_a);
+    let b = quote_prefixed(b"b/", name_b);
+    let old_content = load(repo, old, max_blob_bytes)?;
+    let new_content = load(repo, new, max_blob_bytes)?;
+    let binary = old_content.is_binary() || new_content.is_binary();
+
+    let mut header = Vec::new();
+    header.extend_from_slice(b"diff --git ");
+    header.extend_from_slice(&a);
+    header.push(b' ');
+    header.extend_from_slice(&b);
+    header.push(b'\n');
+    let mut must_show_header = true;
+    match (old, new) {
+        (None, Some(new)) => writeln!(header, "new file mode {:06o}", new.octal())?,
+        (Some(old), None) => writeln!(header, "deleted file mode {:06o}", old.octal())?,
+        (Some(old), Some(new)) => {
+            must_show_header = rewrite.is_some() || old.octal() != new.octal();
+            if old.octal() != new.octal() {
+                writeln!(
+                    header,
+                    "old mode {:06o}\nnew mode {:06o}",
+                    old.octal(),
+                    new.octal()
+                )?;
+            }
+        }
+        (None, None) => unreachable!("a pair has a side"),
+    }
+    if let (Some(old), Some(new), Some((similarity, copy))) = (old, new, rewrite) {
+        let what = if copy { "copy" } else { "rename" };
+        writeln!(header, "similarity index {similarity}%")?;
+        write!(header, "{what} from ")?;
+        header.extend(quote(old.path));
+        write!(header, "\n{what} to ")?;
+        header.extend(quote(new.path));
+        header.push(b'\n');
+    }
+    let ids = (old.map(|side| side.id), new.map(|side| side.id));
+    if ids.0 != ids.1 {
+        let null = ObjectId::null(repo.object_hash());
+        let short = |id: Option<ObjectId>| id.map(|id| abbrev(repo, id, binary));
+        let (short_a, short_b) = (short(ids.0), short(ids.1));
+        let len = short_a.as_ref().or(short_b.as_ref()).map_or(0, String::len);
+        let null_short = || null.to_string()[..len].to_owned();
+        write!(
+            header,
+            "index {}..{}",
+            short_a.unwrap_or_else(null_short),
+            short_b.unwrap_or_else(null_short)
+        )?;
+        match (old, new) {
+            (Some(old), Some(new)) if old.octal() == new.octal() => {
+                writeln!(header, " {:06o}", old.octal())?
+            }
+            _ => header.push(b'\n'),
+        }
+    }
+
+    let label = |side: Option<Side<'_>>, quoted: &[u8]| -> Vec<u8> {
+        match side {
+            Some(_) => quoted.to_vec(),
+            None => b"/dev/null".to_vec(),
+        }
+    };
+    let (label_a, label_b) = (label(old, &a), label(new, &b));
+
+    if binary {
+        if ids.0 == ids.1 {
+            if must_show_header {
+                out.write_all(&header)?;
+            }
+            return Ok(());
+        }
+        out.write_all(&header)?;
+        match (&old_content, &new_content) {
+            (old_content, new_content)
+                if binary_data(old_content).is_some() && binary_data(new_content).is_some() =>
+            {
+                let (old_data, new_data) = (
+                    binary_data(old_content).expect("checked"),
+                    binary_data(new_content).expect("checked"),
+                );
+                out.write_all(b"GIT binary patch\n")?;
+                write_literal(out, new_data)?;
+                write_literal(out, old_data)?;
+            }
+            _ => {
+                out.write_all(b"Binary files ")?;
+                out.write_all(&label_a)?;
+                out.write_all(b" and ")?;
+                out.write_all(&label_b)?;
+                out.write_all(b" differ\n")?;
+            }
+        }
+        return Ok(());
+    }
+
+    let (Content::Text(old_text), Content::Text(new_text)) = (&old_content, &new_content) else {
+        unreachable!("both sides are text when neither is binary")
+    };
+    let mut hunks = Vec::new();
+    write_hunks(&mut hunks, old_text, new_text)?;
+    if hunks.is_empty() {
+        if must_show_header {
+            out.write_all(&header)?;
+        }
+        return Ok(());
+    }
+    out.write_all(&header)?;
+    for (marker, label) in [(&b"--- "[..], &label_a), (&b"+++ "[..], &label_b)] {
+        out.write_all(marker)?;
+        out.write_all(label)?;
+        if label.contains(&b' ') {
+            out.write_all(b"\t")?;
+        }
+        out.write_all(b"\n")?;
+    }
+    out.write_all(&hunks)?;
+    Ok(())
+}
+
+fn binary_data(content: &Content) -> Option<&[u8]> {
+    match content {
+        Content::Text(data) => Some(data),
+        Content::Binary { data, .. } => data.as_deref(),
+    }
+}
+
+fn write_literal(out: &mut impl Write, data: &[u8]) -> io::Result<()> {
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(data)?;
+    let deflated = encoder.finish()?;
+    writeln!(out, "literal {}", data.len())?;
+    let mut line = Vec::with_capacity(70);
+    for chunk in deflated.chunks(52) {
+        line.clear();
+        let len = chunk.len() as u8;
+        line.push(if len <= 26 {
+            b'A' + len - 1
+        } else {
+            b'a' + len - 27
+        });
+        encode_85(&mut line, chunk);
+        line.push(b'\n');
+        out.write_all(&line)?;
+    }
+    out.write_all(b"\n")
+}
+
+fn encode_85(out: &mut Vec<u8>, data: &[u8]) {
+    const EN85: &[u8; 85] =
+        b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;<=>?@^_`{|}~";
+    for group in data.chunks(4) {
+        let mut acc = 0u32;
+        for (i, &byte) in group.iter().enumerate() {
+            acc |= u32::from(byte) << (24 - 8 * i);
+        }
+        let mut encoded = [0u8; 5];
+        for slot in encoded.iter_mut().rev() {
+            *slot = EN85[(acc % 85) as usize];
+            acc /= 85;
+        }
+        out.extend_from_slice(&encoded);
+    }
+}
+
+fn funcname(line: &[u8]) -> Option<&[u8]> {
+    let first = *line.first()?;
+    if !(first.is_ascii_alphabetic() || first == b'_' || first == b'$') {
+        return None;
+    }
+    Some(trim_end(&line[..line.len().min(FUNCNAME_BYTES)]))
+}
+
+fn write_hunks(out: &mut Vec<u8>, old: &[u8], new: &[u8]) -> io::Result<()> {
+    let input = InternedInput::new(old, new);
+    let diff = diff_with_slider_heuristics(Algorithm::Myers, &input);
+    let before: Vec<&[u8]> = input
+        .before
+        .iter()
+        .map(|&token| input.interner[token])
+        .collect();
+    let after: Vec<&[u8]> = input
+        .after
+        .iter()
+        .map(|&token| input.interner[token])
+        .collect();
+    let hunks: Vec<_> = diff.hunks().collect();
+    let (n1, n2) = (before.len() as u32, after.len() as u32);
+
+    let mut func: &[u8] = b"";
+    let mut func_searched_to: i64 = -1;
+    let mut i = 0;
+    while i < hunks.len() {
+        let mut j = i;
+        while j + 1 < hunks.len() && hunks[j + 1].before.start - hunks[j].before.end <= 2 * CONTEXT
+        {
+            j += 1;
+        }
+        let (first, last) = (&hunks[i], &hunks[j]);
+        let s1 = first.before.start.saturating_sub(CONTEXT);
+        let s2 = first.after.start.saturating_sub(CONTEXT);
+        let tail = CONTEXT.min(n1 - last.before.end).min(n2 - last.after.end);
+        let (e1, e2) = (last.before.end + tail, last.after.end + tail);
+
+        let mut line = i64::from(s1) - 1;
+        while line != func_searched_to && line >= 0 {
+            if let Some(found) = funcname(before[line as usize]) {
+                func = found;
+                break;
+            }
+            line -= 1;
+        }
+        func_searched_to = i64::from(s1) - 1;
+
+        let mut header = Vec::with_capacity(128);
+        header.extend_from_slice(b"@@ -");
+        write_range(&mut header, s1, e1 - s1)?;
+        header.extend_from_slice(b" +");
+        write_range(&mut header, s2, e2 - s2)?;
+        header.extend_from_slice(b" @@");
+        if !func.is_empty() {
+            header.push(b' ');
+            let room = 127 - header.len();
+            header.extend_from_slice(&func[..func.len().min(room)]);
+        }
+        header.push(b'\n');
+        out.extend_from_slice(&header);
+
+        let mut context_from = s2;
+        for hunk in &hunks[i..=j] {
+            for line in &after[context_from as usize..hunk.after.start as usize] {
+                write_line(out, b' ', line);
+            }
+            for line in &before[hunk.before.start as usize..hunk.before.end as usize] {
+                write_line(out, b'-', line);
+            }
+            for line in &after[hunk.after.start as usize..hunk.after.end as usize] {
+                write_line(out, b'+', line);
+            }
+            context_from = hunk.after.end;
+        }
+        for line in &after[context_from as usize..e2 as usize] {
+            write_line(out, b' ', line);
+        }
+        i = j + 1;
+    }
+    Ok(())
+}
+
+fn write_range(out: &mut Vec<u8>, start: u32, len: u32) -> io::Result<()> {
+    write!(out, "{}", if len == 0 { start } else { start + 1 })?;
+    if len != 1 {
+        write!(out, ",{len}")?;
+    }
+    Ok(())
+}
+
+fn write_line(out: &mut Vec<u8>, marker: u8, line: &[u8]) {
+    out.push(marker);
+    out.extend_from_slice(line);
+    if !line.ends_with(b"\n") {
+        out.extend_from_slice(b"\n\\ No newline at end of file\n");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+    use std::process::{Command, Stdio};
+
+    use super::*;
+
+    const SIGNATURE: &str = "test-signature";
+
+    fn git(dir: &Path, args: &[&str]) -> Vec<u8> {
+        git_stdin(dir, args, b"")
+    }
+
+    fn git_stdin(dir: &Path, args: &[&str], input: &[u8]) -> Vec<u8> {
+        let mut child = Command::new("git")
+            .current_dir(dir)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_AUTHOR_NAME", "Ada Lövelace")
+            .env("GIT_AUTHOR_EMAIL", "ada@example.com")
+            .env("GIT_AUTHOR_DATE", "2024-01-02T03:04:05+0530")
+            .env("GIT_COMMITTER_NAME", "c")
+            .env("GIT_COMMITTER_EMAIL", "c@example.com")
+            .env("GIT_COMMITTER_DATE", "2024-01-02T03:04:05+0530")
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("run git");
+        child.stdin.take().unwrap().write_all(input).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out.stdout
+    }
+
+    fn init() -> tempfile::TempDir {
+        init_as("sha1")
+    }
+
+    fn init_as(object_format: &str) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let format = format!("--object-format={object_format}");
+        git(dir.path(), &["init", "-q", "-b", "main", &format]);
+        dir
+    }
+
+    fn head(dir: &Path) -> ObjectId {
+        let out = git(dir, &["rev-parse", "HEAD"]);
+        ObjectId::from_hex(out.trim_ascii()).unwrap()
+    }
+
+    fn commit(dir: &Path, message: &str) -> ObjectId {
+        git(dir, &["add", "-A"]);
+        commit_index(dir, message)
+    }
+
+    fn commit_index(dir: &Path, message: &str) -> ObjectId {
+        git(dir, &["commit", "-q", "--allow-empty", "-m", message]);
+        head(dir)
+    }
+
+    fn write(dir: &Path, path: &str, contents: impl AsRef<[u8]>) {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, contents).unwrap();
+    }
+
+    fn numbered(count: usize) -> String {
+        (0..count).map(|i| format!("line {i}\n")).collect()
+    }
+
+    fn history(object_format: &str) -> (tempfile::TempDir, ObjectId, ObjectId) {
+        let dir = init_as(object_format);
+        let root = dir.path();
+        write(
+            root,
+            "src/lib.rs",
+            "fn main() {\n    one();\n    two();\n    three();\n    four();\n    five();\n    six();\n    seven();\n}\n\nfn other() {\n    a();\n    b();\n    c();\n    d();\n    e();\n}\n",
+        );
+        write(root, "a.txt", numbered(40));
+        write(root, "gone.txt", "bye\n");
+        write(root, "dir/moved.txt", numbered(10));
+        let base = commit(root, "root");
+
+        write(
+            root,
+            "src/lib.rs",
+            "fn main() {\n    one();\n    two();\n    THREE();\n    four();\n    five();\n    six();\n    seven();\n}\n\nfn other() {\n    a();\n    b();\n    c();\n    D();\n    e();\n}\n",
+        );
+        write(
+            root,
+            "a.txt",
+            numbered(40)
+                .replace("line 5\n", "line five\n")
+                .replace("line 30\n", ""),
+        );
+        write(root, "no newline.txt", "no newline");
+        commit(
+            root,
+            "Ünïcode subject that is fairly long and goes on past the fold limit of seventy-six\n\nbody line   \n\n\nsecond paragraph\n",
+        );
+
+        std::fs::remove_file(root.join("gone.txt")).unwrap();
+        std::fs::create_dir_all(root.join("dir/sub")).unwrap();
+        git(root, &["mv", "dir/moved.txt", "dir/sub/moved.txt"]);
+        std::fs::set_permissions(
+            root.join("a.txt"),
+            std::os::unix::fs::PermissionsExt::from_mode(0o755),
+        )
+        .unwrap();
+        write(root, "dir/é \"quoted\".txt", "hi\n");
+        commit(
+            root,
+            "a plain ascii subject that is long enough that git has to wrap it onto the next header line\nwith a second title line",
+        );
+
+        git(root, &["checkout", "-q", "-b", "side"]);
+        write(root, "side.txt", "side\n");
+        commit(root, "side branch");
+        git(root, &["checkout", "-q", "main"]);
+        write(
+            root,
+            "a-very-long-directory-name/with-a-nested-path/and-a-long-file-name.txt",
+            numbered(120),
+        );
+        git(root, &["mv", "dir/sub/moved.txt", "renamed.txt"]);
+        write(
+            root,
+            "renamed.txt",
+            numbered(10).replace("line 4\n", "line four\n"),
+        );
+        commit(root, "big file with a long name");
+        git(
+            root,
+            &["merge", "-q", "--no-ff", "side", "-m", "merge side"],
+        );
+
+        std::fs::remove_file(root.join("src/lib.rs")).unwrap();
+        std::os::unix::fs::symlink("target", root.join("src/lib.rs")).unwrap();
+        git(root, &["add", "-A"]);
+        let gitlink = head(root).to_string();
+        git(
+            root,
+            &[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                &format!("160000,{gitlink},vendor"),
+            ],
+        );
+        commit_index(root, "turn a file into a symlink and add a submodule");
+
+        commit_index(root, "empty");
+        let tip = head(root);
+        (dir, base, tip)
+    }
+
+    fn ours(dir: &Path, from: ObjectId, to: ObjectId) -> Vec<u8> {
+        let repo = gix::open(dir).unwrap();
+        let commits = series(&repo, from, to).unwrap();
+        let mut out = Vec::new();
+        write_series(&repo, &commits, SIGNATURE, u64::MAX, &mut out).unwrap();
+        out
+    }
+
+    fn theirs(dir: &Path, from: ObjectId, to: ObjectId) -> Vec<u8> {
+        let signature = format!("--signature={SIGNATURE}");
+        git(
+            dir,
+            &[
+                "format-patch",
+                "--stdout",
+                &signature,
+                &format!("{from}..{to}"),
+            ],
+        )
+    }
+
+    fn assert_reads_like_git(dir: &Path, from: ObjectId, to: ObjectId) -> Vec<u8> {
+        let ours = ours(dir, from, to);
+        assert_eq!(ours.to_str_lossy(), theirs(dir, from, to).to_str_lossy());
+        ours
+    }
+
+    #[test]
+    fn a_range_reads_byte_for_byte_like_git_format_patch() {
+        let (dir, base, tip) = history("sha1");
+        assert_reads_like_git(dir.path(), base, tip);
+    }
+
+    #[test]
+    fn a_sha256_range_reads_like_git_too() {
+        let (dir, base, tip) = history("sha256");
+        assert_eq!(tip.kind(), gix::hash::Kind::Sha256);
+        assert_reads_like_git(dir.path(), base, tip);
+    }
+
+    #[test]
+    fn a_single_commit_is_an_unnumbered_patch() {
+        let (dir, base, _) = history("sha1");
+        let repo = gix::open(dir.path()).unwrap();
+        let first = repo.rev_parse_single("HEAD~5").unwrap().detach();
+        let parent = repo.rev_parse_single("HEAD~6").unwrap().detach();
+        assert_eq!(parent, base);
+        let ours = assert_reads_like_git(dir.path(), parent, first);
+        assert!(ours.starts_with(format!("From {first} ").as_bytes()));
+        assert!(ours.contains_str("Subject: [PATCH] =?UTF-8?q?"));
+    }
+
+    #[test]
+    fn an_empty_or_reversed_range_has_no_patches() {
+        let (dir, base, tip) = history("sha1");
+        let repo = gix::open(dir.path()).unwrap();
+        assert!(series(&repo, tip, tip).unwrap().is_empty());
+        assert!(series(&repo, tip, base).unwrap().is_empty());
+        assert!(ours(dir.path(), tip, base).is_empty());
+    }
+
+    #[test]
+    fn merges_are_left_out_of_the_series() {
+        let (dir, base, tip) = history("sha1");
+        let repo = gix::open(dir.path()).unwrap();
+        let subjects: Vec<String> = series(&repo, base, tip)
+            .unwrap()
+            .into_iter()
+            .map(|id| {
+                let commit = repo.find_commit(id).unwrap();
+                commit.message().unwrap().summary().to_string()
+            })
+            .collect();
+        assert_eq!(subjects.len(), 6);
+        assert!(!subjects.iter().any(|subject| subject.starts_with("merge")));
+        assert!(subjects.contains(&"side branch".to_owned()));
+    }
+
+    #[test]
+    fn binary_changes_apply_with_git_am() {
+        let dir = init();
+        let root = dir.path();
+        let blob: Vec<u8> = (0..=255u8).cycle().take(4096).collect();
+        write(root, "bin.dat", &blob);
+        write(root, "gone.bin", [0u8, 1, 2]);
+        let base = commit(root, "root");
+        write(root, "bin.dat", &blob[..3000]);
+        write(root, "new.bin", [0u8; 100]);
+        std::fs::remove_file(root.join("gone.bin")).unwrap();
+        let tip = commit(root, "binary edits");
+
+        let patch = ours(root, base, tip);
+        let stat = "bin.dat  | Bin 4096 -> 3000 bytes";
+        assert!(patch.contains_str(stat), "{}", patch.to_str_lossy());
+        assert!(patch.contains_str("GIT binary patch\nliteral 3000\n"));
+
+        let clone = tempfile::tempdir().unwrap();
+        git(clone.path(), &["clone", "-q", root.to_str().unwrap(), "."]);
+        git(clone.path(), &["checkout", "-q", &base.to_string()]);
+        git_stdin(clone.path(), &["am", "-q"], &patch);
+        let tree = |dir: &Path, rev: &str| git(dir, &["rev-parse", &format!("{rev}^{{tree}}")]);
+        assert_eq!(tree(clone.path(), "HEAD"), tree(root, &tip.to_string()));
+    }
+
+    #[test]
+    fn blobs_past_the_limit_are_named_but_not_inlined() {
+        let dir = init();
+        let root = dir.path();
+        write(root, "big.txt", numbered(10));
+        commit(root, "root");
+        write(root, "big.txt", numbered(20));
+        let tip = commit(root, "grow");
+
+        let repo = gix::open(root).unwrap();
+        let mut out = Vec::new();
+        write_series(&repo, &[tip], SIGNATURE, 16, &mut out).unwrap();
+        assert!(
+            out.contains_str(" big.txt | Bin 70 -> 150 bytes\n"),
+            "{}",
+            out.to_str_lossy()
+        );
+        assert!(out.contains_str("Binary files a/big.txt and b/big.txt differ\n"));
+    }
+
+    #[test]
+    fn similarity_floors_to_a_percent_like_git() {
+        for max in 1..=2000u32 {
+            for copied in max / 2..=max {
+                let git = copied * 60000 / max * 100 / 60000;
+                let similarity = copied as f32 / max as f32;
+                assert_eq!(percent(similarity), git, "{copied}/{max}");
+            }
+        }
+    }
+
+    #[test]
+    fn subjects_wrap_like_git() {
+        let mut buf = b"Subject: [PATCH 1/2] ".to_vec();
+        let indent = -(last_line_len(&buf) as isize);
+        add_wrapped(
+            &mut buf,
+            &b"word ".repeat(20)[..99],
+            indent,
+            1,
+            HEADER_WIDTH,
+        );
+        let lines: Vec<&[u8]> = buf.lines().collect();
+        assert_eq!(lines.len(), 2);
+        assert!(lines.iter().all(|line| line.len() <= HEADER_WIDTH));
+        assert!(lines[1].starts_with(b" word"));
+    }
+
+    #[test]
+    fn renames_pull_out_the_shared_directories() {
+        let name = |a: &str, b: &str| {
+            rename_name(a.as_bytes(), b.as_bytes())
+                .to_str_lossy()
+                .into_owned()
+        };
+        assert_eq!(name("a.txt", "b.txt"), "a.txt => b.txt");
+        assert_eq!(name("dir/a.txt", "dir/b.txt"), "dir/{a.txt => b.txt}");
+        assert_eq!(name("dir/x/f", "dir/y/f"), "dir/{x => y}/f");
+        assert_eq!(name("dir/f", "dir/sub/f"), "dir/{ => sub}/f");
+        assert_eq!(name("é", "a"), "\"\\303\\251\" => a");
+    }
+}

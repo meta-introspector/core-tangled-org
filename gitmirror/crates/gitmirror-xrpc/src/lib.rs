@@ -2,6 +2,7 @@ mod archive;
 mod did_ext;
 mod diff;
 mod error;
+mod format_patch;
 mod git_transport;
 mod last_commit;
 mod merge;
@@ -100,6 +101,7 @@ pub fn router(state: AppState) -> Router {
         .route("/xrpc/sh.tangled.repo.listCobVersions", get(cob::list_cob_versions))
         .route("/xrpc/org.tangled.temp.repo.listRecordOrigins", get(cob::list_record_origins))
         .route("/xrpc/org.tangled.temp.git.deleteBranch", post(git::delete_branch))
+        .route("/xrpc/org.tangled.temp.git.formatPatch", get(reads::format_patch))
         .route("/xrpc/org.tangled.temp.git.getArchive", get(reads::get_archive))
         .route("/xrpc/org.tangled.temp.git.getBlob", get(reads::get_blob))
         .route("/xrpc/org.tangled.temp.git.getEntry", get(reads::get_entry))

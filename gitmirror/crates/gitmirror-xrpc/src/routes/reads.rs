@@ -15,7 +15,8 @@ use jacquard_common::deps::smol_str::SmolStr;
 use jacquard_common::types::did::Did;
 use lexicons::org_tangled;
 use lexicons::org_tangled::temp::git::{
-    get_archive, get_blob, get_entry, get_merge_base, get_ref, get_tree, list_branches, list_tags,
+    format_patch, get_archive, get_blob, get_entry, get_merge_base, get_ref, get_tree,
+    list_branches, list_tags,
 };
 use lexicons::sh_tangled::git::temp::{list_indexed_languages, list_languages};
 use sha2::{Digest as _, Sha256};
@@ -31,7 +32,9 @@ const BLOB_ETAG_DOMAIN: &str = "knotmirror.blob.v1";
 const LARGE_BLOB: u64 = 1024 * 1024;
 
 const ARCHIVE_ETAG_DOMAIN: &str = "gitutil.archive.v1";
-const ARCHIVE_CHUNK: usize = 64 * 1024;
+const STREAM_CHUNK: usize = 64 * 1024;
+
+const PATCH_SIGNATURE: &str = concat!("gitmirror ", env!("CARGO_PKG_VERSION"));
 
 const LANGUAGES_BUDGET: Duration = Duration::from_secs(1);
 const TOTAL_COMMITS_BUDGET: Duration = Duration::from_secs(1);
@@ -905,6 +908,31 @@ impl Write for ChannelWriter {
     }
 }
 
+/// a failure part way cuts the body short
+fn stream_body(
+    what: &'static str,
+    write: impl FnOnce(BufWriter<ChannelWriter>) -> anyhow::Result<()> + Send + 'static,
+) -> Body {
+    let (tx, rx) = tokio::sync::mpsc::channel(8);
+    let errors = tx.clone();
+    tokio::spawn(async move {
+        let written = crate::metrics::blocking(BlockingKind::Git, move || {
+            write(BufWriter::with_capacity(STREAM_CHUNK, ChannelWriter(tx)))
+        })
+        .await;
+        let error = match written {
+            Ok(Ok(())) => return,
+            Ok(Err(error)) => error.to_string(),
+            Err(error) => error.to_string(),
+        };
+        warn!(%error, what, "response stream failed");
+        let _ = errors.send(Err(std::io::Error::other(error))).await;
+    });
+    Body::from_stream(futures_lite::stream::unfold(rx, |mut rx| async move {
+        rx.recv().await.map(|chunk| (chunk, rx))
+    }))
+}
+
 pub(crate) async fn get_archive(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -954,29 +982,11 @@ pub(crate) async fn get_archive(
         _ => "application/gzip",
     };
     // TODO(boltless): serve a spooled file with `tower_http::services::ServeFile` for resumable archives
-    let (tx, rx) = tokio::sync::mpsc::channel(8);
-    let errors = tx.clone();
     let tree_prefix = prefix.clone();
-    tokio::spawn(async move {
-        let written = crate::metrics::blocking(BlockingKind::Git, move || {
-            let out = BufWriter::with_capacity(ARCHIVE_CHUNK, ChannelWriter(tx));
-            match format.as_str() {
-                "zip" => archive::write_zip(&repo, tree, &tree_prefix, time, limit, out),
-                _ => archive::write_tar_gz(&repo, tree, &tree_prefix, time, limit, out),
-            }
-        })
-        .await;
-        let error = match written {
-            Ok(Ok(())) => return,
-            Ok(Err(error)) => error.to_string(),
-            Err(error) => error.to_string(),
-        };
-        warn!(%error, "archive stream failed");
-        let _ = errors.send(Err(std::io::Error::other(error))).await;
+    let body = stream_body("archive", move |out| match format.as_str() {
+        "zip" => archive::write_zip(&repo, tree, &tree_prefix, time, limit, out),
+        _ => archive::write_tar_gz(&repo, tree, &tree_prefix, time, limit, out),
     });
-    let body = Body::from_stream(futures_lite::stream::unfold(rx, |mut rx| async move {
-        rx.recv().await.map(|chunk| (chunk, rx))
-    }));
 
     Ok((
         StatusCode::OK,
@@ -986,6 +996,51 @@ pub(crate) async fn get_archive(
             (header::ETAG, etag),
             (header::CACHE_CONTROL, "no-cache".to_owned()),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+        ],
+        body,
+    )
+        .into_response())
+}
+
+pub(crate) async fn format_patch(
+    State(state): State<AppState>,
+    ExtractXrpc(args): ExtractXrpc<format_patch::FormatPatchRequest>,
+) -> Result<Response, XrpcError> {
+    tracing::Span::current().record("repo", args.repo.as_str());
+    let repo = open(&state, &args.repo)?;
+    let (from, to) = (args.from.to_string(), args.to.to_string());
+    let cache = cache_control(&[&from, &to]);
+    let max_blob_bytes = state.max_blob_bytes;
+
+    let (repo, commits) = crate::metrics::blocking(BlockingKind::Git, move || {
+        let revision = |rev: &str| {
+            resolve_commit(&repo, rev).map_err(|error| match error {
+                XrpcError::RefNotFound { rev, .. } => XrpcError::RevisionNotFound { rev },
+                error => error,
+            })
+        };
+        let (from, to) = (revision(&from)?, revision(&to)?);
+        let commits = crate::format_patch::series(&repo, from, to).map_err(internal)?;
+        Ok::<_, XrpcError>((repo, commits))
+    })
+    .await
+    .map_err(internal)??;
+
+    let body = stream_body("patch", move |mut out| {
+        crate::format_patch::write_series(
+            &repo,
+            &commits,
+            PATCH_SIGNATURE,
+            max_blob_bytes,
+            &mut out,
+        )?;
+        Ok(out.flush()?)
+    });
+    Ok((
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+            (header::CACHE_CONTROL, cache),
         ],
         body,
     )
@@ -1098,4 +1153,202 @@ fn language_list(mut sizes: Vec<(String, i64)>) -> Vec<list_languages::Language>
             extra_data: Default::default(),
         })
         .collect()
+}
+
+#[cfg(test)]
+mod format_patch_tests {
+    use std::path::Path;
+    use std::process::Command;
+    use std::sync::Arc;
+
+    use bobbin_runtime::{ReqwestHttp, SystemClock};
+    use jacquard_axum::service_auth::ServiceAuthConfig;
+    use jacquard_identity::JacquardResolver;
+
+    use crate::{AppState, KnotPolicy};
+
+    const REPO: &str = "did:plc:formatpatch";
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@t")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@t")
+            .output()
+            .expect("run git");
+        assert!(out.status.success(), "git {args:?} failed");
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    }
+
+    struct Mirror {
+        _root: tempfile::TempDir,
+        url: String,
+        commits: Vec<String>,
+    }
+
+    async fn mirror() -> Mirror {
+        let root = tempfile::tempdir().unwrap();
+        let work = root.path().join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        git(&work, &["init", "-q", "-b", "main"]);
+        let mut commits = Vec::new();
+        for (n, subject) in ["first", "second change", "third change"]
+            .iter()
+            .enumerate()
+        {
+            std::fs::write(work.join("file.txt"), format!("{n}\n")).unwrap();
+            git(&work, &["add", "."]);
+            git(&work, &["commit", "-q", "-m", subject]);
+            commits.push(git(&work, &["rev-parse", "HEAD"]));
+        }
+        let repos = root.path().join("repos");
+        let bare = repos.join(REPO);
+        git(
+            root.path(),
+            &[
+                "clone",
+                "-q",
+                "--bare",
+                work.to_str().unwrap(),
+                bare.to_str().unwrap(),
+            ],
+        );
+
+        let http = reqwest::Client::new();
+        let directory = Arc::new(JacquardResolver::new(
+            ReqwestHttp::new(http.clone()),
+            Default::default(),
+        ));
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://localhost/unused")
+            .unwrap();
+        let state = AppState::new(
+            gitmirror_db::Db::from_pool(pool),
+            Arc::new(repos),
+            http,
+            ServiceAuthConfig::new(
+                jacquard_common::types::did::Did::raw("did:web:mirror.test".into()),
+                directory,
+            ),
+            KnotPolicy {
+                allow_private: false,
+                require_https: true,
+            },
+            Arc::new(SystemClock::new()),
+            None,
+            1 << 20,
+            1 << 20,
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, crate::router(state)).await });
+        Mirror {
+            _root: root,
+            url,
+            commits,
+        }
+    }
+
+    impl Mirror {
+        async fn get(&self, params: &[(&str, &str)]) -> reqwest::Response {
+            let url = reqwest::Url::parse_with_params(
+                &format!("{}/xrpc/org.tangled.temp.git.formatPatch", self.url),
+                params,
+            )
+            .unwrap();
+            reqwest::Client::new().get(url).send().await.unwrap()
+        }
+
+        async fn patch(&self, from: &str, to: &str) -> reqwest::Response {
+            self.get(&[("repo", REPO), ("from", from), ("to", to)])
+                .await
+        }
+    }
+
+    async fn error_name(response: reqwest::Response) -> String {
+        let body: serde_json::Value = response.json().await.unwrap();
+        body["error"].as_str().unwrap().to_owned()
+    }
+
+    #[tokio::test]
+    async fn a_range_streams_its_commits_as_a_patch_series() {
+        let mirror = mirror().await;
+        let (first, third) = (&mirror.commits[0], &mirror.commits[2]);
+        let response = mirror.patch(first, third).await;
+        assert_eq!(response.status(), 200);
+        let headers = response.headers();
+        assert_eq!(headers["content-type"], "text/plain; charset=utf-8");
+        assert_eq!(
+            headers["cache-control"],
+            "public, max-age=31536000, immutable"
+        );
+        let body = response.text().await.unwrap();
+        assert!(body.starts_with(&format!(
+            "From {} Mon Sep 17 00:00:00 2001\n",
+            mirror.commits[1]
+        )));
+        assert!(body.contains("Subject: [PATCH 1/2] second change\n"));
+        assert!(body.contains("Subject: [PATCH 2/2] third change\n"));
+        assert!(body.contains("-1\n+2\n"));
+    }
+
+    #[tokio::test]
+    async fn a_parent_range_is_one_unnumbered_patch() {
+        let mirror = mirror().await;
+        let third = &mirror.commits[2];
+        let response = mirror.patch(&format!("{third}^"), third).await;
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.headers()["cache-control"], "private, no-store");
+        let body = response.text().await.unwrap();
+        assert!(body.starts_with(&format!("From {third} ")));
+        assert!(body.contains("Subject: [PATCH] third change\n"));
+        assert_eq!(body.matches("\nFrom ").count(), 0);
+    }
+
+    #[tokio::test]
+    async fn an_empty_or_reversed_range_is_an_empty_patch() {
+        let mirror = mirror().await;
+        let (first, third) = (&mirror.commits[0], &mirror.commits[2]);
+        for (from, to) in [(third, third), (third, first)] {
+            let response = mirror.patch(from, to).await;
+            assert_eq!(response.status(), 200);
+            assert_eq!(response.text().await.unwrap(), "");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unknown_repo_or_revision_is_not_found() {
+        let mirror = mirror().await;
+        let first = &mirror.commits[0];
+        let response = mirror
+            .get(&[("repo", "did:plc:nobody"), ("from", first), ("to", first)])
+            .await;
+        assert_eq!(response.status(), 404);
+        assert_eq!(error_name(response).await, "RepoNotFound");
+
+        for (from, to) in [
+            (first.as_str(), "nope"),
+            ("0000000000000000000000000000000000000000", first),
+        ] {
+            let response = mirror.patch(from, to).await;
+            assert_eq!(response.status(), 404);
+            assert_eq!(error_name(response).await, "RevisionNotFound");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_flag_like_or_missing_revision_is_rejected() {
+        let mirror = mirror().await;
+        let first = &mirror.commits[0];
+        let response = mirror.patch("--output=/tmp/x", first).await;
+        assert_eq!(response.status(), 400);
+        assert_eq!(error_name(response).await, "InvalidRequest");
+        let response = mirror.get(&[("repo", REPO), ("from", first)]).await;
+        assert_eq!(response.status(), 400);
+    }
 }
