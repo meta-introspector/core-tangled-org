@@ -207,16 +207,18 @@
 
 	{#if done}
 		<div class="flex flex-col gap-xl" role="status">
-			<div class="flex flex-col gap-xs">
+			<div class="flex flex-col gap-md">
 				<h1 class="typography-heading-2 text-foreground-default">Account created</h1>
-				<p class="typography-paragraph-regular text-foreground-muted">
-					Your handle is <span class="font-medium text-foreground-default"
-						>{done.handle}</span
-					>.
-				</p>
-				<p class="typography-paragraph-regular text-foreground-muted">
-					Sign in to get started — you'll just need to enter your password once more.
-				</p>
+				<div class="flex flex-col gap-2xs">
+					<p class="typography-paragraph-regular text-foreground-muted">
+						Your handle is <span class="font-medium text-foreground-default"
+							>{done.handle}</span
+						>.
+					</p>
+					<p class="typography-paragraph-regular text-foreground-muted">
+						Sign in to get started — you'll just need to enter your password once more.
+					</p>
+				</div>
 			</div>
 			<Button href={appPath("/login")} class="w-full typography-paragraph-large">
 				Sign in
@@ -224,7 +226,7 @@
 		</div>
 	{:else if missingToken || linkDead}
 		<div class="flex flex-col gap-xl">
-			<div class="flex flex-col gap-xs">
+			<div class="flex flex-col gap-md">
 				<h1 class="typography-heading-2 text-foreground-default">
 					{missingToken ? "Invalid link" : "Link expired"}
 				</h1>

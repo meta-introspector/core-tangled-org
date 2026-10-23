@@ -108,21 +108,23 @@
 
 	{#if sent}
 		<div class="flex flex-col gap-xl">
-			<div class="flex flex-col gap-xs" role="status">
+			<div class="flex flex-col gap-md" role="status">
 				<h1
 					data-testid="checkEmailTitle"
 					class="typography-heading-2 text-foreground-default"
 				>
 					Check your email
 				</h1>
-				<p class="typography-paragraph-regular text-foreground-muted">
-					We sent a link to <span class="font-medium text-foreground-default"
-						>{sentEmail}</span
-					>.
-				</p>
-				<p class="typography-paragraph-regular text-foreground-muted">
-					Open it to choose your username and password.
-				</p>
+				<div class="flex flex-col gap-2xs">
+					<p class="typography-paragraph-regular text-foreground-muted">
+						We sent a link to <span class="font-medium text-foreground-default"
+							>{sentEmail}</span
+						>.
+					</p>
+					<p class="typography-paragraph-regular text-foreground-muted">
+						Open it to choose your username and password.
+					</p>
+				</div>
 			</div>
 
 			<div class="flex flex-col gap-sm">
