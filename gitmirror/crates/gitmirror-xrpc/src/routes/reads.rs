@@ -1020,7 +1020,8 @@ pub(crate) async fn format_patch(
             })
         };
         let (from, to) = (revision(&from)?, revision(&to)?);
-        let commits = crate::format_patch::series(&repo, from, to).map_err(internal)?;
+        let commits =
+            crate::format_patch::series(&repo, from, to, crate::format_patch::MAX_PATCH_COMMITS)?;
         Ok::<_, XrpcError>((repo, commits))
     })
     .await

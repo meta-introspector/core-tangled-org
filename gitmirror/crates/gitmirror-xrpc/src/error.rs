@@ -25,6 +25,7 @@ pub(crate) enum XrpcError {
     BlameTooLarge,
     BlobTooLarge { limit: u64 },
     ArchiveTooLarge { limit: u64 },
+    PatchTooLarge { limit: usize },
     BlameTimeout,
     MergeConflict(Vec<String>),
     PushRejected(String),
@@ -100,6 +101,11 @@ impl IntoResponse for XrpcError {
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "ArchiveTooLarge",
                 format!("archive is too large to serve, limit is {limit} bytes"),
+            ),
+            Self::PatchTooLarge { limit } => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "PatchTooLarge",
+                format!("patch is too large to serve, limit is {limit} commits"),
             ),
             Self::BlameTooLarge => (
                 StatusCode::PAYLOAD_TOO_LARGE,

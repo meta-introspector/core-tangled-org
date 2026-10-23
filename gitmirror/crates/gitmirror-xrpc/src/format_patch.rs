@@ -9,6 +9,8 @@ use gix::objs::tree::{EntryKind, EntryMode};
 use gix::prelude::ObjectIdExt as _;
 use gix::revision::walk::Sorting;
 
+use crate::error::XrpcError;
+
 const CONTEXT: u32 = 3;
 const STAT_WIDTH: usize = 72;
 const HEADER_WIDTH: usize = 78;
@@ -16,23 +18,32 @@ const ENCODED_WIDTH: usize = 76;
 const FIRST_FEW_BYTES: usize = 8000;
 const FUNCNAME_BYTES: usize = 80;
 
+pub(crate) const MAX_PATCH_COMMITS: usize = 100;
+
 /// merges are left out
 pub(crate) fn series(
     repo: &gix::Repository,
     from: ObjectId,
     to: ObjectId,
-) -> anyhow::Result<Vec<ObjectId>> {
-    let mut commits = Vec::new();
-    for info in repo
+    limit: usize,
+) -> Result<Vec<ObjectId>, XrpcError> {
+    let internal = |e: &dyn std::fmt::Display| XrpcError::Internal(e.to_string());
+    let walk = repo
         .rev_walk([to])
         .sorting(Sorting::ByCommitTime(Default::default()))
         .with_hidden([from])
-        .all()?
-    {
-        let info = info?;
-        if info.parent_ids.len() <= 1 {
-            commits.push(info.id);
+        .all()
+        .map_err(|e| internal(&e))?;
+    let mut commits = Vec::new();
+    for info in walk {
+        let info = info.map_err(|e| internal(&e))?;
+        if info.parent_ids.len() > 1 {
+            continue;
         }
+        if commits.len() == limit {
+            return Err(XrpcError::PatchTooLarge { limit });
+        }
+        commits.push(info.id);
     }
     commits.reverse();
     Ok(commits)
@@ -1200,7 +1211,7 @@ mod tests {
 
     fn ours(dir: &Path, from: ObjectId, to: ObjectId) -> Vec<u8> {
         let repo = gix::open(dir).unwrap();
-        let commits = series(&repo, from, to).unwrap();
+        let commits = series(&repo, from, to, usize::MAX).unwrap();
         let mut out = Vec::new();
         write_series(&repo, &commits, SIGNATURE, u64::MAX, &mut out).unwrap();
         out
@@ -1254,8 +1265,8 @@ mod tests {
     fn an_empty_or_reversed_range_has_no_patches() {
         let (dir, base, tip) = history("sha1");
         let repo = gix::open(dir.path()).unwrap();
-        assert!(series(&repo, tip, tip).unwrap().is_empty());
-        assert!(series(&repo, tip, base).unwrap().is_empty());
+        assert!(series(&repo, tip, tip, 0).unwrap().is_empty());
+        assert!(series(&repo, tip, base, 0).unwrap().is_empty());
         assert!(ours(dir.path(), tip, base).is_empty());
     }
 
@@ -1263,7 +1274,7 @@ mod tests {
     fn merges_are_left_out_of_the_series() {
         let (dir, base, tip) = history("sha1");
         let repo = gix::open(dir.path()).unwrap();
-        let subjects: Vec<String> = series(&repo, base, tip)
+        let subjects: Vec<String> = series(&repo, base, tip, usize::MAX)
             .unwrap()
             .into_iter()
             .map(|id| {
@@ -1274,6 +1285,19 @@ mod tests {
         assert_eq!(subjects.len(), 6);
         assert!(!subjects.iter().any(|subject| subject.starts_with("merge")));
         assert!(subjects.contains(&"side branch".to_owned()));
+    }
+
+    #[test]
+    fn a_range_past_the_commit_limit_is_refused_before_any_patch() {
+        let (dir, base, tip) = history("sha1");
+        let repo = gix::open(dir.path()).unwrap();
+        assert_eq!(series(&repo, base, tip, 6).unwrap().len(), 6);
+
+        let refused = series(&repo, base, tip, 5).unwrap_err();
+        assert!(matches!(refused, XrpcError::PatchTooLarge { limit: 5 }));
+        let response = axum::response::IntoResponse::into_response(refused);
+        assert_eq!(response.status(), axum::http::StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(response.headers()["content-type"], "application/json");
     }
 
     #[test]
