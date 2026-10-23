@@ -27,11 +27,14 @@
 
 	const canceled = $derived(page.url.searchParams.get("error") === "access_denied");
 
+	let identifierElement = $state<HTMLInputElement>();
 	let identifier = $state(page.url.searchParams.get("identifier") ?? "");
 	const login = createAction(async (event: SubmitEvent) => {
 		event.preventDefault();
 		await auth.signIn(identifier, returnTo);
 	});
+
+	onMount(() => identifierElement?.focus());
 
 	onMount(() => {
 		if (browser && location.hostname === "localhost") {
@@ -67,6 +70,7 @@
 				id="identifier"
 				bobbinUrl={data.publicConfig.bobbinUrl}
 				bind:value={identifier}
+				bind:element={identifierElement}
 				disabled={login.loading}
 				type="text"
 				autocomplete="username"

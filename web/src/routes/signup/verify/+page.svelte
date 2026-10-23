@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Meta from "#lib/components/seo/Meta.svelte";
+	import { onMount } from "svelte";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import { completeSignup, getSignup, SignupError } from "#lib/api/signup.ts";
@@ -35,6 +36,7 @@
 	let passwordElement = $state<HTMLInputElement>();
 	let usernameTouched = $state(false);
 	let passwordTouched = $state(false);
+	onMount(() => usernameElement?.focus());
 
 	const usernameProblem = $derived.by(() => {
 		if (!username) return "Choose a username.";

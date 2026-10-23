@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Meta from "#lib/components/seo/Meta.svelte";
+	import { onMount } from "svelte";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import { beginSignup, resendSignup, SignupError } from "#lib/api/signup.ts";
@@ -23,6 +24,8 @@
 	// check the raw value: native type=email rejects padded input too, so the
 	// gate cannot trim where the browser won't
 	const valid = $derived(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
+	let emailElement = $state<HTMLInputElement>();
+	onMount(() => emailElement?.focus());
 	let turnstileToken = $state("");
 	const blockedReason = $derived(
 		!turnstileSiteKey
@@ -168,6 +171,7 @@
 					type="email"
 					size="large"
 					bind:value={email}
+					bind:element={emailElement}
 					placeholder="you@example.com"
 					autocomplete="email"
 					required
