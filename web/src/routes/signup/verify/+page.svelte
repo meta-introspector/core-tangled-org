@@ -269,22 +269,21 @@
 					bind:value={password}
 					bind:element={passwordElement}
 					onblur={() => (passwordTouched ||= Boolean(password))}
-					placeholder="at least 8 characters"
 					autocomplete="new-password"
 					required
 					minlength={PASSWORD_MIN_LENGTH}
 					error={!!passwordError}
-					aria-describedby={passwordError ? "signup-password-error" : undefined}
+					aria-describedby="signup-password-hint"
 					class="w-full"
 				/>
-				{#if passwordError}
-					<p
-						id="signup-password-error"
-						class="mt-2xs typography-paragraph-small text-foreground-danger"
-					>
-						{passwordError}
-					</p>
-				{/if}
+				<p
+					id="signup-password-hint"
+					class="mt-2xs typography-paragraph-small {passwordError
+						? 'text-foreground-danger'
+						: 'text-foreground-subtle'}"
+				>
+					{passwordError ?? `Use at least ${PASSWORD_MIN_LENGTH} characters.`}
+				</p>
 			</div>
 
 			<input type="hidden" name="token" value={page.url.searchParams.get("token") ?? ""} />
