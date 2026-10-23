@@ -1,0 +1,38 @@
+diff --git a/src/internal/client/loop.js b/src/internal/client/loop.js
+index 9c1e972800fdb2c5cce510a03df7c3373dc86541..e5bbe981cc4839cb47726ab0ed5ca46c5cbd4e15 100644
+--- a/src/internal/client/loop.js
++++ b/src/internal/client/loop.js
+@@ -6,7 +6,12 @@ import { raf } from './timing.js';
+ /**
+  * @returns {void}
+  */
++/** Whether a `run_tasks` frame is already scheduled */
++let scheduled = false;
++
+ function run_tasks() {
++	scheduled = false;
++
+ 	// use `raf.now()` instead of the `requestAnimationFrame` callback argument, because
+ 	// otherwise things can get wonky https://github.com/sveltejs/svelte/pull/14541
+ 	const now = raf.now();
+@@ -19,6 +24,7 @@ function run_tasks() {
+ 	});
+ 
+ 	if (raf.tasks.size !== 0) {
++		scheduled = true;
+ 		raf.tick(run_tasks);
+ 	}
+ }
+@@ -33,7 +39,11 @@ export function loop(callback) {
+ 	/** @type {TaskEntry} */
+ 	let task;
+ 
+-	if (raf.tasks.size === 0) {
++	// Only schedule a frame if one isn't already pending: an aborted task can empty the
++	// set while a frame is still scheduled, and scheduling another would run every task
++	// twice per frame from then on (and again for every abort after that)
++	if (!scheduled) {
++		scheduled = true;
+ 		raf.tick(run_tasks);
+ 	}
+ 
