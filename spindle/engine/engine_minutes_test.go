@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"strings"
@@ -30,7 +31,7 @@ func minutesQuotaManager(t *testing.T, database *db.DB, userLimit int64) (*quota
 	return qm, qs
 }
 
-func runMinutesWorkflow(t *testing.T, qm *quota.Manager, database *db.DB, ctx context.Context, eng *mockEngine, name string) models.WorkflowId {
+func runMinutesWorkflow(t *testing.T, qm *quota.Manager, database *db.DB, ctx context.Context, eng models.Engine, name string) models.WorkflowId {
 	t.Helper()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	cfg := &config.Config{Server: config.Server{LogDir: t.TempDir()}}
@@ -89,6 +90,13 @@ func TestStartWorkflows_DeniedWhenMonthlyMinutesAreUsedUp(t *testing.T) {
 		t.Fatalf("status message = %q", msg)
 	}
 
+	if !quotaDeniedRecorded(t, metrics) {
+		t.Fatal("denial was not attributed to quota_denied")
+	}
+}
+
+func quotaDeniedRecorded(t *testing.T, metrics *observability.Metrics) bool {
+	t.Helper()
 	families, err := metrics.Registry().Gather()
 	if err != nil {
 		t.Fatal(err)
@@ -103,11 +111,44 @@ func TestStartWorkflows_DeniedWhenMonthlyMinutesAreUsedUp(t *testing.T) {
 				labels[label.GetName()] = label.GetValue()
 			}
 			if labels["failure_class"] == string(FailureClassPolicy) && labels["reason"] == string(FailureReasonQuotaDenied) && metric.GetCounter().GetValue() == 1 {
-				return
+				return true
 			}
 		}
 	}
-	t.Fatal("denial was not attributed to quota_denied")
+	return false
+}
+
+type remoteSlotEngine struct {
+	*mockEngine
+	released chan struct{}
+}
+
+func (*remoteSlotEngine) AuthorsRemoteStatus() {}
+
+func (e *remoteSlotEngine) AcquireWorkflowSlot(context.Context, models.WorkflowId, *models.Workflow, AcquireMode) (WorkflowSlot, error) {
+	return releaseFunc(func() { close(e.released) }), nil
+}
+
+func TestStartWorkflows_RemoteEngineDenialStillRecordsTheTerminalMetric(t *testing.T) {
+	database := newTestDB(t)
+	qm, qs := minutesQuotaManager(t, database, 3)
+	if err := qs.RecordMinutes(context.Background(), "earlier", quota.Identity{OwnerDID: minutesOwner, RepoDID: minutesRepo}, 3); err != nil {
+		t.Fatal(err)
+	}
+
+	metrics := observability.NewMetrics()
+	ctx := observability.WithMetrics(context.Background(), metrics)
+	eng := &remoteSlotEngine{mockEngine: &mockEngine{}, released: make(chan struct{})}
+	runMinutesWorkflow(t, qm, database, ctx, eng, "job1")
+
+	select {
+	case <-eng.released:
+	default:
+		t.Fatal("the remote slot was not released after the denial")
+	}
+	if !quotaDeniedRecorded(t, metrics) {
+		t.Fatal("a denial after the remote slot was taken recorded no quota_denied termination")
+	}
 }
 
 func TestStartWorkflows_RecordsMinutesWhenAWorkflowFinishes(t *testing.T) {
@@ -138,5 +179,40 @@ func TestStartWorkflows_RecordsMinutesWhenAWorkflowFinishes(t *testing.T) {
 	// instant workflows still bill the one-minute floor
 	if got[quota.ScopeUser] != 2 || got[quota.ScopeRepo] != 2 {
 		t.Fatalf("minutes used = %v, want 2 on both the owner and the repo", got)
+	}
+}
+
+type flakyMinutesStore struct {
+	spyStore
+	failures int
+	recorded []string
+}
+
+func (s *flakyMinutesStore) CheckMinutes(context.Context, quota.Identity) error { return nil }
+
+func (s *flakyMinutesStore) RecordMinutes(_ context.Context, usageID string, _ quota.Identity, _ int64) error {
+	if s.failures > 0 {
+		s.failures--
+		return errors.New("database is locked")
+	}
+	s.recorded = append(s.recorded, usageID)
+	return nil
+}
+
+func TestRecordMinutesRetriesAFailedRecord(t *testing.T) {
+	id := quota.Identity{OwnerDID: minutesOwner, RepoDID: minutesRepo}
+
+	store := &flakyMinutesStore{failures: recordMinutesAttempts - 1}
+	qm := quota.NewManager(store, 0, nil)
+	t.Cleanup(qm.Close)
+	if err := recordMinutes(context.Background(), qm, "wf", id, 1); err != nil || len(store.recorded) != 1 {
+		t.Fatalf("recordMinutes = %v, recorded %v, want it to succeed on the last attempt", err, store.recorded)
+	}
+
+	store = &flakyMinutesStore{failures: recordMinutesAttempts}
+	qm = quota.NewManager(store, 0, nil)
+	t.Cleanup(qm.Close)
+	if err := recordMinutes(context.Background(), qm, "wf", id, 1); err == nil || len(store.recorded) != 0 {
+		t.Fatalf("recordMinutes = %v, recorded %v, want the error once the attempts run out", err, store.recorded)
 	}
 }
