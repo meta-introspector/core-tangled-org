@@ -2,7 +2,7 @@
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
-	import { completeSignup } from "#lib/api/signup.ts";
+	import { completeSignup, SignupError } from "#lib/api/signup.ts";
 	import { createAction } from "#lib/action.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
@@ -47,8 +47,30 @@
 			? `Passwords need at least ${PASSWORD_MIN_LENGTH} characters.`
 			: null
 	);
-	const usernameError = $derived(usernameTouched ? usernameProblem : null);
-	const passwordError = $derived(passwordTouched ? passwordProblem : null);
+	let rejected = $state<{ field: "username" | "password"; value: string; message: string }>();
+	const rejectionFor = (field: "username" | "password", value: string) =>
+		rejected?.field === field && rejected.value === value ? rejected.message : null;
+	const usernameError = $derived(
+		rejectionFor("username", username) ?? (usernameTouched ? usernameProblem : null)
+	);
+	const passwordError = $derived(
+		rejectionFor("password", password) ?? (passwordTouched ? passwordProblem : null)
+	);
+
+	const FIELD_REJECTIONS: Record<string, { field: "username" | "password"; message: string }> = {
+		UsernameNotAvailable: {
+			field: "username",
+			message: "This username is taken. Choose another one."
+		},
+		InvalidUsername: {
+			field: "username",
+			message: "This username isn't allowed. Choose another one."
+		},
+		InvalidPassword: {
+			field: "password",
+			message: "This password isn't allowed. Choose another one."
+		}
+	};
 
 	let done = $state<{ handle: string } | null>(null);
 
@@ -67,15 +89,32 @@
 		// a same-route navigation to another token mid-request must not let
 		// this response render on (or error) the new token's page
 		const publishing = () => page.url.searchParams.get("token") === submitted;
+		const submittedUsername = username;
+		const submittedPassword = password;
 		try {
-			const result = await completeSignup(url, submitted, username, password);
+			const result = await completeSignup(
+				url,
+				submitted,
+				submittedUsername,
+				submittedPassword
+			);
 			if (publishing()) {
 				done = { handle: result.handle };
 				// TODO: indexnow send needs to happen after awaitRecord
 				pingIndexNow(`https://tangled.org/${result.handle}`);
 			}
 		} catch (cause) {
-			if (publishing()) throw cause;
+			if (!publishing()) return;
+			const rejection =
+				cause instanceof SignupError && cause.code
+					? FIELD_REJECTIONS[cause.code]
+					: undefined;
+			if (!rejection) throw cause;
+			rejected = {
+				...rejection,
+				value: rejection.field === "username" ? submittedUsername : submittedPassword
+			};
+			(rejection.field === "username" ? usernameElement : passwordElement)?.focus();
 		}
 	});
 
@@ -150,7 +189,7 @@
 					autocomplete="username"
 					pattern={SUBDOMAIN_PATTERN.source}
 					title="Lowercase letters, digits, and hyphens; 4-63 characters; cannot start or end with a hyphen"
-					error={!!submit.error || !!usernameError}
+					error={!!usernameError}
 					aria-describedby="signup-username-hint"
 					class="w-full"
 					suffix=".tngl.sh"
@@ -185,7 +224,7 @@
 					autocomplete="new-password"
 					required
 					minlength={PASSWORD_MIN_LENGTH}
-					error={!!submit.error || !!passwordError}
+					error={!!passwordError}
 					aria-describedby={passwordError ? "signup-password-error" : undefined}
 					class="w-full"
 				/>

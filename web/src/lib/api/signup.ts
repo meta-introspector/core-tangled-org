@@ -8,13 +8,22 @@ const COMPLETE_SIGNUP = nsidOf("org.tangled.temp.account.completeSignup");
 
 const SERVER_FAILURE = "Unable to reach the signup service. Try again in a moment.";
 
-const errorMessage = async (response: Response, fallback: string): Promise<string> => {
-	if (response.status >= 500) return SERVER_FAILURE;
+export class SignupError extends Error {
+	constructor(
+		message: string,
+		readonly code?: string
+	) {
+		super(message);
+	}
+}
+
+const signupError = async (response: Response, fallback: string): Promise<SignupError> => {
+	if (response.status >= 500) return new SignupError(SERVER_FAILURE);
 	const err = await toResponseError(response);
-	if (err.description) return sentence(err.description);
 	// "XRPCError" is toResponseError's sentinel for non-JSON bodies, not a service code
-	if (err.error && err.error !== "XRPCError") return err.error;
-	return fallback;
+	const code = err.error && err.error !== "XRPCError" ? err.error : undefined;
+	if (err.description) return new SignupError(sentence(err.description), code);
+	return new SignupError(code ?? fallback, code);
 };
 
 // open endpoints: no service auth, the turnstile challenge guards beginSignup
@@ -30,9 +39,7 @@ export const beginSignup = async (
 		body: JSON.stringify({ email, turnstileToken })
 	});
 	if (!response.ok) {
-		throw new Error(
-			await errorMessage(response, `Could not begin signup (HTTP ${response.status}).`)
-		);
+		throw await signupError(response, `Could not begin signup (HTTP ${response.status}).`);
 	}
 };
 
@@ -47,9 +54,7 @@ export const resendSignup = async (
 		body: JSON.stringify({ email })
 	});
 	if (!response.ok) {
-		throw new Error(
-			await errorMessage(response, `Could not resend the email (HTTP ${response.status}).`)
-		);
+		throw await signupError(response, `Could not resend the email (HTTP ${response.status}).`);
 	}
 };
 
@@ -66,9 +71,7 @@ export const completeSignup = async (
 		body: JSON.stringify({ token, username, password })
 	});
 	if (!response.ok) {
-		throw new Error(
-			await errorMessage(response, `Could not complete signup (HTTP ${response.status}).`)
-		);
+		throw await signupError(response, `Could not complete signup (HTTP ${response.status}).`);
 	}
 	// a successful signup must return both fields; anything else is a broken
 	// response, and the pages must not render "Account created" for it

@@ -24,6 +24,19 @@ var subdomainRegex = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{2,61}[a-z0-9])?$`)
 
 var errEmailAlreadyRegistered = errors.New("email already registered")
 
+type pdsRejection struct {
+	tag     string
+	message string
+}
+
+func (e *pdsRejection) Error() string { return e.tag + ": " + e.message }
+
+var pdsRejections = map[string]pdsRejection{
+	"HandleNotAvailable": {"UsernameNotAvailable", "this username is already taken"},
+	"InvalidHandle":      {"InvalidUsername", "this username is not allowed"},
+	"InvalidPassword":    {"InvalidPassword", "this password is not allowed"},
+}
+
 const signupEmailCooldown = time.Minute
 
 func withinSignupCooldown(lastSent string) bool {
@@ -304,6 +317,11 @@ func (x *Xrpc) AccountCompleteSignup(w http.ResponseWriter, r *http.Request) {
 			writeError(w, xrpcErrorTag("EmailAlreadyRegistered", "an account already exists for this email"), http.StatusConflict)
 			return
 		}
+		var rejected *pdsRejection
+		if errors.As(err, &rejected) {
+			writeError(w, xrpcErrorTag(rejected.tag, rejected.message), http.StatusBadRequest)
+			return
+		}
 		l.Error("failed to provision account", "err", err)
 		writeError(w, errUpstream, http.StatusBadGateway)
 		return
@@ -390,6 +408,21 @@ func pdsError(resp *http.Response, action string) error {
 	return fmt.Errorf("failed to %s, status %d", action, resp.StatusCode)
 }
 
+func createAccountError(resp *http.Response) error {
+	var e struct {
+		Error   string `json:"error"`
+		Message string `json:"message"`
+	}
+	b, _ := io.ReadAll(resp.Body)
+	if err := json.Unmarshal(b, &e); err != nil {
+		return fmt.Errorf("failed to create account, status %d", resp.StatusCode)
+	}
+	if rejection, ok := pdsRejections[e.Error]; ok {
+		return &rejection
+	}
+	return fmt.Errorf("failed to create account: %s - %s", e.Error, e.Message)
+}
+
 func (x *Xrpc) pdsCreateInviteCode() (string, error) {
 	resp, err := x.pdsRequest("com.atproto.server.createInviteCode", map[string]any{"useCount": 1}, true)
 	if err != nil {
@@ -425,7 +458,7 @@ func (x *Xrpc) pdsCreateAccount(username, password, emailAddr, code string) (did
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", "", pdsError(resp, "create account")
+		return "", "", createAccountError(resp)
 	}
 
 	var result struct {

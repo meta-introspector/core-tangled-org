@@ -33,6 +33,7 @@ type pdsRecorder struct {
 	inviteMints   int
 	createAccount []map[string]any
 	adminDeletes  []string
+	rejectCreate  string
 }
 
 func (p *pdsRecorder) InviteMints() int {
@@ -73,8 +74,14 @@ func newPdsStub(t *testing.T, rec *pdsRecorder) *httptest.Server {
 		json.NewDecoder(r.Body).Decode(&body)
 		rec.mu.Lock()
 		rec.createAccount = append(rec.createAccount, body)
+		reject := rec.rejectCreate
 		rec.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
+		if reject != "" {
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, `{"error":"`+reject+`","message":"rejected by pds"}`)
+			return
+		}
 		fmt.Fprint(w, `{"did":"`+testNewDid+`"}`)
 	})
 	mux.HandleFunc("/xrpc/com.atproto.admin.deleteAccount", func(w http.ResponseWriter, r *http.Request) {
@@ -418,6 +425,40 @@ func TestAccountCompleteSignupInvalidUsername(t *testing.T) {
 		t.Fatalf("error body = %s, want InvalidUsername", rec.Body.String())
 	}
 	kvRec.assertIdle(t)
+}
+
+func TestAccountCompleteSignupPdsRejection(t *testing.T) {
+	for pdsTag, want := range map[string]string{
+		"HandleNotAvailable": "UsernameNotAvailable",
+		"InvalidHandle":      "InvalidUsername",
+		"InvalidPassword":    "InvalidPassword",
+	} {
+		t.Run(pdsTag, func(t *testing.T) {
+			router, d, kvRec, pds := newSignupXrpc(t)
+			pds.rejectCreate = pdsTag
+
+			token, _ := generateVerificationToken()
+			if err := db.AddInflightSignup(d, models.InflightSignup{Email: "bob@example.com", InviteCode: testInviteCode, VerificationToken: token}); err != nil {
+				t.Fatalf("seed inflight: %v", err)
+			}
+
+			rec := postOpen(t, router, "org.tangled.temp.account.completeSignup",
+				`{"token":"`+token+`","username":"bobby","password":"password1234"}`)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
+			}
+			if !strings.Contains(rec.Body.String(), `"`+want+`"`) {
+				t.Fatalf("error body = %s, want %s", rec.Body.String(), want)
+			}
+			if _, err := db.GetInflightByToken(d, token); err != nil {
+				t.Fatalf("inflight row lost on a rejected username: %v", err)
+			}
+			if deletes := pds.AdminDeletes(); len(deletes) != 0 {
+				t.Fatalf("admin deletes = %v, want none", deletes)
+			}
+			kvRec.assertIdle(t)
+		})
+	}
 }
 
 func TestAccountCompleteSignupMissingToken(t *testing.T) {

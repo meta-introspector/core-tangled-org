@@ -47,7 +47,9 @@
       "errors": [
         { "name": "SignupDisabled", "description": "Signup is not currently enabled on this service." },
         { "name": "InvalidCode", "description": "The verification link is invalid or expired." },
-        { "name": "InvalidUsername", "description": "The username is invalid." },
+        { "name": "InvalidUsername", "description": "The username is invalid or not allowed." },
+        { "name": "UsernameNotAvailable", "description": "The username is already taken." },
+        { "name": "InvalidPassword", "description": "The password is not allowed." },
         { "name": "EmailAlreadyRegistered", "description": "An account already exists for this email." }
       ]
     }

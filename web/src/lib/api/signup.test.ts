@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
-import { beginSignup, completeSignup, resendSignup } from "#lib/api/signup.ts";
+import { beginSignup, completeSignup, resendSignup, SignupError } from "#lib/api/signup.ts";
 
 const calledInit = (mock: Mock<typeof globalThis.fetch>) => mock.mock.calls[0][1] as RequestInit;
 
@@ -132,6 +132,30 @@ describe("completeSignup", () => {
 		await expect(
 			completeSignup("https://deliberi.test", "bad", "alice", "password1234", fetchMock)
 		).rejects.toThrow("Invalid or expired verification link.");
+	});
+
+	it("keeps the service's error code", async () => {
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					error: "UsernameNotAvailable",
+					message: "this username is already taken"
+				}),
+				{
+					status: 400,
+					headers: { "content-type": "application/json" }
+				}
+			)
+		);
+		const failure = completeSignup(
+			"https://deliberi.test",
+			"tok",
+			"alice",
+			"password1234",
+			fetchMock
+		);
+		await expect(failure).rejects.toBeInstanceOf(SignupError);
+		await expect(failure).rejects.toMatchObject({ code: "UsernameNotAvailable" });
 	});
 
 	it("falls back to the status when the body is not an xrpc error", async () => {
