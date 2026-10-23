@@ -72,7 +72,7 @@
 		</nav>
 
 		<div class="actions">
-			<Button size="large" href={resolve(LOGIN)}>Log in</Button>
+			<Button size="large" href={resolve(LOGIN)}>Sign in</Button>
 			<Button variant="primary" size="large" href={resolve(SIGNUP)}>Join now</Button>
 		</div>
 	</div>

@@ -16,7 +16,7 @@
 	<Button variant="primary" href={resolve("/signup")}>Sign up</Button>
 	<span>
 		or
-		<Link href={resolve("/login")} class="underline">Login</Link>
+		<Link href={resolve("/login")} class="underline">Sign in</Link>
 		{message}
 	</span>
 </div>

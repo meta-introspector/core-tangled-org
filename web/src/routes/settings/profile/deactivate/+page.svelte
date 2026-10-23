@@ -16,7 +16,7 @@
 	backLabel="Profile"
 	backHref="/settings"
 	title="Deactivate account"
-	description="Your profile and repositories will become inaccessible. You can reactivate by logging in again."
+	description="Your profile and repositories will become inaccessible. You can reactivate by signing in again."
 >
 	<SettingsList padding="small">
 		<FormRow

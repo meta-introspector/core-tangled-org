@@ -10,7 +10,7 @@
 			name: "Cloudflare",
 			location: "Global, US company",
 			purpose:
-				"Hosting the web app and API, content delivery, storage (including the mapping between your email address and your account), the sign-up captcha (Turnstile) and the image proxy",
+				"Hosting the web app and API, content delivery, storage (including the mapping between your email address and your account), the captcha shown when you sign up (Turnstile) and the image proxy",
 			data: "IP addresses, request data, email address and account identifier, content served through the Service"
 		},
 		{
@@ -216,8 +216,9 @@
 {#snippet cookies()}
 	<p>
 		We use cookies that are necessary for the Service to work, such as keeping you signed in and
-		remembering which account you are using. We do not use advertising cookies. The sign-up form
-		uses Cloudflare Turnstile to prevent spam, which may process information about your browser.
+		remembering which account you are using. We do not use advertising cookies. When you sign
+		up, we use Cloudflare Turnstile to prevent spam, which may process information about your
+		browser.
 	</p>
 {/snippet}
 

@@ -312,7 +312,7 @@
 	<Dropdown variant="button" trigger={actionsTrigger} label="Actions">
 		<DropdownItem icon={Pencil}>Edit</DropdownItem>
 		<DropdownItem icon={Settings}>Settings</DropdownItem>
-		<DropdownItem icon={LogOut} danger>Log out</DropdownItem>
+		<DropdownItem icon={LogOut} danger>Sign out</DropdownItem>
 	</Dropdown>
 {/snippet}
 

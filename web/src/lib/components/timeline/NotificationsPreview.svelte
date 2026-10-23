@@ -79,7 +79,7 @@
 
 	{#if !signedIn}
 		<PreviewEmpty icon={BellOff}>
-			<a href={resolve("/login" as "/")}>Log in</a> to view your inbox
+			<a href={resolve("/login" as "/")}>Sign in</a> to view your inbox
 		</PreviewEmpty>
 	{:else if loading}
 		<Bones capture={timelineNotificationspreviewSkeletonFixture} />

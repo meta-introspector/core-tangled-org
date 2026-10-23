@@ -46,7 +46,7 @@
 </script>
 
 {#if !auth.agent}
-	<EmptyState message="Log in to view the vouch network." />
+	<EmptyState message="Sign in to view the vouch network." />
 {:else if failed}
 	<Error label="Couldn't load the vouch network. Try again." />
 {:else if vouches}

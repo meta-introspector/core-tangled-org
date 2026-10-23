@@ -74,7 +74,7 @@
 {#snippet resultsList()}
 	{#if !signedIn}
 		<EmptyState message="Code search needs an account.">
-			<a href={loginHref} class="underline">Login</a>
+			<a href={loginHref} class="underline">Sign in</a>
 		</EmptyState>
 	{:else if repo && !repo.repoDid}
 		<EmptyState message="This repository has no DID to search by." />

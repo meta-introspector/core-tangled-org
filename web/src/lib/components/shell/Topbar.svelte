@@ -105,7 +105,7 @@
 
 		<div class={style.actions()}>
 			{#if variant === "marketing"}
-				<Button variant="ghost" href={resolve("/login")}>Login</Button>
+				<Button variant="ghost" href={resolve("/login")}>Sign in</Button>
 
 				<Button
 					variant="primary"
@@ -234,7 +234,7 @@
 								>Settings</DropdownItem
 							>
 							<DropdownItem danger icon={LogOut} onclick={onSignOut}
-								>Logout</DropdownItem
+								>Sign out</DropdownItem
 							>
 						</Dropdown>
 					{:else}
@@ -243,7 +243,7 @@
 								data-testid="login"
 								variant="ghost"
 								size="small"
-								href={appPath(loginHref)}>Login</Button
+								href={appPath(loginHref)}>Sign in</Button
 							>
 							<Button variant="primary" size="small" href={resolve("/signup")}>
 								Join now
