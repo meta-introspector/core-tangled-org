@@ -7,7 +7,9 @@
 	import { createAction } from "#lib/action.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ActorInput from "#lib/components/ui/ActorInput.svelte";
+	import Field from "#lib/components/ui/Field.svelte";
 	import CircleAlert from "$icon/circle-alert";
+	import LogIn from "$icon/log-in";
 	import { onMount } from "svelte";
 	import { SvelteURL } from "svelte/reactivity";
 
@@ -55,10 +57,7 @@
 	</div>
 
 	<form class="flex flex-col gap-xl" onsubmit={login.run}>
-		<div class="flex flex-col gap-1.5">
-			<label for="identifier" class="typography-paragraph-small text-foreground-default"
-				>Handle</label
-			>
+		<Field label="Handle" for="identifier">
 			<ActorInput
 				id="identifier"
 				bobbinUrl={data.publicConfig.bobbinUrl}
@@ -76,9 +75,9 @@
 				size="large"
 				class="w-full"
 			/>
-			<p class="typography-paragraph-small text-foreground-subtle">
+			{#snippet subtitle()}
 				Use your AT Protocol handle to sign in.
-				<br/>
+				<br />
 				If you're unsure, this is likely your Tangled
 				<code
 					class="rounded-md bg-background-inset px-2xs font-mono text-[0.875em] text-foreground-default"
@@ -90,8 +89,8 @@
 					>(.bsky.social)</code
 				>
 				account.
-			</p>
-		</div>
+			{/snippet}
+		</Field>
 
 		{#if banner}
 			<div
@@ -114,6 +113,7 @@
 			<Button
 				type="submit"
 				variant="primary"
+				icon={LogIn}
 				loading={login.loading}
 				spinnerClass="size-4"
 				aria-label={login.loading ? "Signing in" : undefined}

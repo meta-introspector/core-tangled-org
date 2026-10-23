@@ -7,11 +7,13 @@
 	import { createAction } from "#lib/action.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
+	import Field from "#lib/components/ui/Field.svelte";
 	import Turnstile from "#lib/components/ui/Turnstile.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
 	import RefreshCw from "$icon/refresh-cw";
 	import Pencil from "$icon/pencil";
+	import UserPlus from "$icon/user-plus";
 
 	const appPath = (path: string) => resolve(path as "/");
 	const deliberiUrl = $derived(page.data.publicConfig?.deliberiUrl as string | undefined);
@@ -157,13 +159,11 @@
 		</div>
 	{:else}
 		<form class="flex flex-col gap-xl" onsubmit={submit.run}>
-			<div class="flex flex-col gap-1.5">
-				<label
-					for="signup-email"
-					class="typography-paragraph-small text-foreground-default"
-				>
-					Email
-				</label>
+			<Field
+				label="Email"
+				for="signup-email"
+				subtitle="We'll email you a link to pick your username and password."
+			>
 				<Input
 					id="signup-email"
 					type="email"
@@ -177,10 +177,7 @@
 					error={!!submit.error}
 					class="w-full"
 				/>
-				<p class="typography-paragraph-small text-foreground-subtle">
-					We'll email you a link to pick your username and password.
-				</p>
-			</div>
+			</Field>
 
 			{#if turnstileSiteKey}
 				<Turnstile
@@ -216,6 +213,7 @@
 					<Button
 						type="submit"
 						variant="primary"
+						icon={UserPlus}
 						loading={submit.loading}
 						disabled={blockedReason !== null}
 						spinnerClass="size-4"

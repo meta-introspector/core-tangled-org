@@ -7,7 +7,11 @@
 	import { createAction } from "#lib/action.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
+	import Field from "#lib/components/ui/Field.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import LogIn from "$icon/log-in";
+	import UserCheck from "$icon/user-check";
+	import Link from "$icon/link";
 	import { pingIndexNow } from "#lib/api/indexnow.ts";
 	import { handleResolver } from "#lib/auth.svelte.ts";
 	import { DidNotFoundError } from "@atcute/identity-resolver";
@@ -220,7 +224,7 @@
 					</p>
 				</div>
 			</div>
-			<Button href={appPath("/login")} class="w-full typography-paragraph-large">
+			<Button href={appPath("/login")} icon={LogIn} class="w-full typography-paragraph-large">
 				Sign in
 			</Button>
 		</div>
@@ -239,6 +243,7 @@
 			<Button
 				href={appPath("/signup")}
 				variant="primary"
+				icon={Link}
 				class="w-full typography-paragraph-large"
 			>
 				Get a new link
@@ -246,13 +251,7 @@
 		</div>
 	{:else}
 		<form class="flex flex-col gap-xl" novalidate {onsubmit}>
-			<div class="flex flex-col gap-1.5">
-				<label
-					for="signup-username"
-					class="typography-paragraph-small text-foreground-default"
-				>
-					Username
-				</label>
+			<Field label="Username" for="signup-username">
 				<Input
 					id="signup-username"
 					type="text"
@@ -291,15 +290,9 @@
 						{usernameError}
 					</span>
 				</p>
-			</div>
+			</Field>
 
-			<div class="flex flex-col gap-1.5">
-				<label
-					for="signup-password"
-					class="typography-paragraph-small text-foreground-default"
-				>
-					Password
-				</label>
+			<Field label="Password" for="signup-password">
 				<Input
 					id="signup-password"
 					type="password"
@@ -323,7 +316,7 @@
 				>
 					{passwordError ?? `Use at least ${PASSWORD_MIN_LENGTH} characters.`}
 				</p>
-			</div>
+			</Field>
 
 			<input type="hidden" name="token" value={page.url.searchParams.get("token") ?? ""} />
 
@@ -335,6 +328,7 @@
 				<Button
 					type="submit"
 					variant="primary"
+					icon={UserCheck}
 					loading={submit.loading}
 					spinnerClass="size-4"
 					aria-label={submit.loading ? "Creating account" : undefined}
