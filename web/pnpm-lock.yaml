@@ -120,6 +120,9 @@ importers:
       '@iconify-json/lucide':
         specifier: ^1.2.134
         version: 1.2.134
+      '@iconify-json/thesvg-color':
+        specifier: ^1.2.19
+        version: 1.2.19
       '@storybook/addon-a11y':
         specifier: ^10.6.3
         version: 10.6.3(storybook@10.6.3(@types/react@19.2.18)(prettier@3.9.5)(react@19.2.8))
@@ -705,6 +708,9 @@ packages:
 
   '@iconify-json/lucide@1.2.134':
     resolution: {integrity: sha512-MXzwT7H8Ii/aGN6NLtMbMLDaxLYsOxCKEdW0F5h3MemNUaUBqAxr9nz0mPlXzozd/piQyrdSiUyk0t5b5ErADg==}
+
+  '@iconify-json/thesvg-color@1.2.19':
+    resolution: {integrity: sha512-/96WAwrDdbAAaA64cbgcAEFjkmy0JuxwfeL8J6jgxiNSwEA0D1g7M5HF4Y6i8WKieq/Hw6SGv14Fos0B+LKfTQ==}
 
   '@iconify/types@2.0.0':
     resolution: {integrity: sha512-+wluvCrRhXrhyOmRDJ3q8mux9JkKy5SJ/v8ol2tu4FVjyYvtEzkc/3pK15ET6RKg4b4w4BmTk1+gsCUhf21Ykg==}
@@ -4102,6 +4108,10 @@ snapshots:
   '@humanwhocodes/retry@0.4.3': {}
 
   '@iconify-json/lucide@1.2.134':
+    dependencies:
+      '@iconify/types': 2.0.0
+
+  '@iconify-json/thesvg-color@1.2.19':
     dependencies:
       '@iconify/types': 2.0.0
 

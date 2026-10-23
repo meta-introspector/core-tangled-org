@@ -10,8 +10,9 @@
 	import Turnstile from "#lib/components/ui/Turnstile.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
-	import { mailClientFor } from "#lib/mailClient.ts";
 	import type { ResolvedPathname } from "$app/types";
+	import GmailLogo from "~icons/thesvg-color/gmail";
+	import OutlookLogo from "~icons/thesvg-color/microsoft-outlook";
 
 	const appPath = (path: string) => resolve(path as "/");
 	const deliberiUrl = $derived(page.data.publicConfig?.deliberiUrl as string | undefined);
@@ -68,7 +69,10 @@
 		startCooldown();
 	});
 
-	const mailClient = $derived(mailClientFor(sentEmail));
+	const GMAIL_URL = `https://mail.google.com/mail/u/0/#search/${encodeURIComponent(
+		"from:noreply@notifs.tangled.org in:anywhere"
+	)}`;
+	const OUTLOOK_URL = "https://outlook.live.com/mail/0/";
 
 	const changeEmail = () => {
 		sent = false;
@@ -145,17 +149,26 @@
 				Use a different email
 			</button>
 
-			{#if mailClient}
+			<div class="mt-md flex gap-xs">
 				<Button
-					href={mailClient.url as ResolvedPathname}
+					href={GMAIL_URL as ResolvedPathname}
 					target="_blank"
 					rel="external noopener noreferrer"
-					variant="primary"
-					class="my-xs mt-md w-full typography-paragraph-large"
+					icon={GmailLogo}
+					class="flex-1"
 				>
-					Open {mailClient.name}
+					Open Gmail
 				</Button>
-			{/if}
+				<Button
+					href={OUTLOOK_URL as ResolvedPathname}
+					target="_blank"
+					rel="external noopener noreferrer"
+					icon={OutlookLogo}
+					class="flex-1"
+				>
+					Open Outlook
+				</Button>
+			</div>
 		</div>
 	{:else}
 		<form class="mt-md" onsubmit={submit.run}>
