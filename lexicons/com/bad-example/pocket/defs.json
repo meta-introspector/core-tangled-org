@@ -8,7 +8,8 @@
         "type": "union",
         "refs": [
           "org.tangled.temp.actor.defs#savedKnotPref",
-          "org.tangled.temp.actor.defs#savedSpindlePref"
+          "org.tangled.temp.actor.defs#savedSpindlePref",
+          "org.tangled.temp.actor.defs#onboardingPref"
         ]
       }
     }

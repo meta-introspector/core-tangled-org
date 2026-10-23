@@ -1,6 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import { createBobbinClient } from "#lib/api/client.ts";
-import { editSavedServices, hostOf, getPreferences } from "#lib/api/preferences.ts";
+import {
+	completeOnboarding,
+	dismissOnboardingNudge,
+	editSavedServices,
+	getOnboarding,
+	getPreferences,
+	hostOf,
+	showsOnboardingNudge,
+	startOnboarding
+} from "#lib/api/preferences.ts";
 
 const serving = (body: unknown) =>
 	vi.fn<typeof globalThis.fetch>(
@@ -151,5 +160,67 @@ describe("editSavedServices", () => {
 			knots: ["one.example"],
 			spindles: []
 		});
+	});
+});
+
+describe("onboarding state", () => {
+	const pocket = (preferences: unknown[]) => {
+		const sent: { preferences: unknown[] }[] = [];
+		let stored = { preferences };
+		const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+			if (String(input).endsWith("putPreferences")) {
+				stored = JSON.parse(String(init?.body)) as typeof stored;
+				sent.push(stored);
+				return new Response(null, { status: 200 });
+			}
+			return new Response(JSON.stringify(stored), {
+				status: 200,
+				headers: { "content-type": "application/json" }
+			});
+		});
+		return {
+			ctx: createBobbinClient({ serviceUrl: "https://bobbin.example.com", fetch }),
+			sent
+		};
+	};
+	const knots = {
+		$type: "org.tangled.temp.actor.defs#savedKnotPref",
+		items: [{ id: "one.example", value: "one.example" }]
+	};
+
+	it("treats an account that never started onboarding as done", async () => {
+		const { ctx, sent } = pocket([knots]);
+		await expect(getOnboarding(ctx)).resolves.toBeNull();
+		expect(showsOnboardingNudge(null)).toBe(false);
+		await completeOnboarding(ctx);
+		await dismissOnboardingNudge(ctx);
+		expect(sent).toHaveLength(0);
+	});
+
+	it("nudges a started account until it finishes", async () => {
+		const { ctx } = pocket([knots]);
+		await startOnboarding(ctx);
+		expect(showsOnboardingNudge(await getOnboarding(ctx))).toBe(true);
+		await completeOnboarding(ctx);
+		const finished = await getOnboarding(ctx);
+		expect(finished?.completedAt).toBeTypeOf("string");
+		expect(showsOnboardingNudge(finished)).toBe(false);
+	});
+
+	it("stops nudging once the account asks not to be asked again", async () => {
+		const { ctx } = pocket([knots]);
+		await startOnboarding(ctx);
+		await dismissOnboardingNudge(ctx);
+		expect(showsOnboardingNudge(await getOnboarding(ctx))).toBe(false);
+	});
+
+	it("keeps the first start time and the other preferences", async () => {
+		const { ctx, sent } = pocket([knots]);
+		await startOnboarding(ctx);
+		const first = (await getOnboarding(ctx))?.startedAt;
+		await startOnboarding(ctx);
+		expect((await getOnboarding(ctx))?.startedAt).toBe(first);
+		expect(sent).toHaveLength(1);
+		expect(sent[0].preferences).toContainEqual(knots);
 	});
 });

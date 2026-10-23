@@ -6,6 +6,13 @@ package org_tangled
 
 const ()
 
+// TempActorDefs_OnboardingPref is a "onboardingPref" in the org.tangled.temp.actor.defs schema.
+type TempActorDefs_OnboardingPref struct {
+	CompletedAt      *string `json:"completedAt,omitempty" cborgen:"completedAt,omitempty"`
+	NudgeDismissedAt *string `json:"nudgeDismissedAt,omitempty" cborgen:"nudgeDismissedAt,omitempty"`
+	StartedAt        string  `json:"startedAt" cborgen:"startedAt"`
+}
+
 // TempActorDefs_SavedKnotPref is a "savedKnotPref" in the org.tangled.temp.actor.defs schema.
 type TempActorDefs_SavedKnotPref struct {
 	Items []*TempActorDefs_SavedService `json:"items" cborgen:"items"`

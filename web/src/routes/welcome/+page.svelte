@@ -13,6 +13,7 @@
 	import { fetchGitHubAccount, importGitHubProfile } from "#lib/api/githubImport.ts";
 	import { listMigrationTasks, migrationsUnfinished } from "#lib/api/migrator.ts";
 	import { uploadProfileAvatar, putProfile } from "#lib/api/profile.ts";
+	import { completeOnboarding, startOnboarding } from "#lib/api/preferences.ts";
 	import { normalizeProfileLink } from "#lib/api/profileSettings.ts";
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import {
@@ -327,6 +328,31 @@
 		await awaitDeletedRecord(ctx, uri);
 		keys = keys.filter((key) => key.rkey !== rkey);
 	};
+
+	const pocket = () => {
+		const agent = auth.agent;
+		return agent ? createBobbinClient({ serviceUrl: auth.bobbinUrl, agent }) : null;
+	};
+
+	let onboardingStarted = false;
+	$effect(() => {
+		const ctx = pocket();
+		if (!ctx || profileExists || onboardingStarted) return;
+		onboardingStarted = true;
+		void startOnboarding(ctx).catch(() => {
+			onboardingStarted = false;
+		});
+	});
+
+	let onboardingCompleted = false;
+	$effect(() => {
+		const ctx = pocket();
+		if (!ctx || step !== LAST_STEP || onboardingCompleted) return;
+		onboardingCompleted = true;
+		void completeOnboarding(ctx).catch(() => {
+			onboardingCompleted = false;
+		});
+	});
 
 	onDestroy(() => {
 		if (draft.avatarPreview) URL.revokeObjectURL(draft.avatarPreview);

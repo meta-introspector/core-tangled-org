@@ -16,6 +16,7 @@
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import timelineTimelineSkeletonFixture from "#lib/bones/timeline-timeline--skeleton-fixture.bones.json";
 	import type { RepoCardData } from "#lib/components/profile/types.ts";
+	import OnboardingNudge from "#lib/components/welcome/OnboardingNudge.svelte";
 	import type { NotificationSummary } from "#lib/components/notifications/types.ts";
 	import type { RecentItemData } from "#lib/components/timeline/types.ts";
 	import type * as OrgTangledFeedGetTimeline from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
@@ -84,6 +85,10 @@
 					</ButtonGroup>
 				{/if}
 			</div>
+
+			{#if signedIn}
+				<OnboardingNudge />
+			{/if}
 
 			{#if feed === undefined}
 				<Bones capture={timelineTimelineSkeletonFixture} />

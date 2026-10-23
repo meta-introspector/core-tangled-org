@@ -1,4 +1,5 @@
 import { ClientResponseError, ok } from "@atcute/client";
+import type { Datetime } from "@atcute/lexicons/syntax";
 import type { BobbinContext } from "#lib/api/client.ts";
 import { mainSchema as getPreferencesSchema } from "#lib/api/lexicons/types/com/bad-example/pocket/getPreferences.ts";
 import { mainSchema as putPreferencesSchema } from "#lib/api/lexicons/types/com/bad-example/pocket/putPreferences.ts";
@@ -81,3 +82,61 @@ export const editSavedServices = async (
 	await putStored(ctx, stored, next);
 	return next[kind];
 };
+
+const ONBOARDING_PREF = "org.tangled.temp.actor.defs#onboardingPref";
+
+export interface OnboardingState {
+	startedAt: Datetime;
+	completedAt?: Datetime;
+	nudgeDismissedAt?: Datetime;
+}
+
+const onboardingOf = (stored: StoredPreferences): OnboardingState | null => {
+	const pref = stored.find((entry) => entry.$type === ONBOARDING_PREF);
+	if (!pref || !("startedAt" in pref)) return null;
+	return {
+		startedAt: pref.startedAt,
+		...(pref.completedAt ? { completedAt: pref.completedAt } : {}),
+		...(pref.nudgeDismissedAt ? { nudgeDismissedAt: pref.nudgeDismissedAt } : {})
+	};
+};
+
+export const getOnboarding = async (ctx: BobbinContext): Promise<OnboardingState | null> =>
+	onboardingOf(await readStored(ctx));
+
+export const showsOnboardingNudge = (state: OnboardingState | null): boolean =>
+	Boolean(state && !state.completedAt && !state.nudgeDismissedAt);
+
+const editOnboarding = async (
+	ctx: BobbinContext,
+	edit: (current: OnboardingState | null, now: Datetime) => OnboardingState | null
+): Promise<OnboardingState | null> => {
+	const stored = await readStored(ctx);
+	const current = onboardingOf(stored);
+	const next = edit(current, new Date().toISOString() as Datetime);
+	if (next === current) return current;
+	await ok(
+		ctx.xrpc.call(putPreferencesSchema, {
+			input: {
+				preferences: [
+					...stored.filter((pref) => pref.$type !== ONBOARDING_PREF),
+					...(next ? [{ $type: ONBOARDING_PREF, ...next } as const] : [])
+				]
+			}
+		})
+	);
+	return next;
+};
+
+export const startOnboarding = (ctx: BobbinContext) =>
+	editOnboarding(ctx, (current, now) => current ?? { startedAt: now });
+
+export const completeOnboarding = (ctx: BobbinContext) =>
+	editOnboarding(ctx, (current, now) =>
+		current && !current.completedAt ? { ...current, completedAt: now } : current
+	);
+
+export const dismissOnboardingNudge = (ctx: BobbinContext) =>
+	editOnboarding(ctx, (current, now) =>
+		current && !current.nudgeDismissedAt ? { ...current, nudgeDismissedAt: now } : current
+	);

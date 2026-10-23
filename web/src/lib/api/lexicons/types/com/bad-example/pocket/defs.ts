@@ -6,6 +6,7 @@ const _preferencesSchema = /*#__PURE__*/ v.array(() => {
   return /*#__PURE__*/ v.variant([
     OrgTangledTempActorDefs.savedKnotPrefSchema,
     OrgTangledTempActorDefs.savedSpindlePrefSchema,
+    OrgTangledTempActorDefs.onboardingPrefSchema,
   ]);
 });
 

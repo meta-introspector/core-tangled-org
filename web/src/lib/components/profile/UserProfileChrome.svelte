@@ -15,6 +15,7 @@
 	import ProfileSocialLinks from "#lib/components/profile/ProfileSocialLinks.svelte";
 	import ProfileTabs from "#lib/components/profile/ProfileTabs.svelte";
 	import VouchButton from "#lib/components/profile/VouchButton.svelte";
+	import OnboardingNudge from "#lib/components/welcome/OnboardingNudge.svelte";
 	import type {
 		DirectVouch,
 		NetworkVouch,
@@ -255,6 +256,9 @@
 				<div class="px-xl py-md sm:ml-39 sm:px-md sm:pt-none">
 					<NetworkVouches subjectHandle={identity.handle} vouches={networkVouches} />
 				</div>
+			{/if}
+			{#if isSelf}
+				<OnboardingNudge class="px-md pt-md" />
 			{/if}
 			{#if !gate.masked}
 				<div class="p-md">{@render content()}</div>
