@@ -42,17 +42,20 @@ const forkCard = target("the fork's card", (tab) =>
 
 const bobbinListsTheFork = async (ctx: Ctx) => {
 	const forkUri = `at://${ctx.repo.did}/org.tangled.repo.manifest/self`;
-	await until(`bobbin should list ${forkUri} as a fork of ${upstream.did}`, 20_000, async () => {
-		const listed = await bobbin.listForks(upstream.did);
-		const counted = await bobbin.countForks(upstream.did);
-		const item = listed.items?.find((one: { uri: string }) => one.uri === forkUri);
-		return [
-			Boolean(item) && listed.total === counted && counted === listed.items.length,
-			`listForks said ${JSON.stringify(listed)}, countForks ${counted}`,
-			item
-		];
-	});
-	const { items } = await bobbin.listForks(upstream.did);
+	const { items } = await until(
+		`bobbin should list ${forkUri} as a fork of ${upstream.did}`,
+		20_000,
+		async () => {
+			const listed = await bobbin.listForks(upstream.did);
+			const counted = await bobbin.countForks(upstream.did);
+			const listsIt = listed.items?.some((one: { uri: string }) => one.uri === forkUri);
+			return [
+				Boolean(listsIt) && listed.total === counted && counted === listed.items.length,
+				`listForks said ${JSON.stringify(listed)}, countForks ${counted}`,
+				listed
+			];
+		}
+	);
 	expect(items).toHaveLength(1);
 	expect(items[0].value.source).toMatchObject({ did: upstream.did });
 	expect(items[0].value.declaration).toMatchObject({
