@@ -8,6 +8,7 @@
 	import RefreshCw from "$icon/refresh-cw";
 	import ButtonGroup from "#lib/components/ui/ButtonGroup.svelte";
 	import Announcements from "#lib/components/timeline/Announcements.svelte";
+	import NewsletterCard from "#lib/components/timeline/NewsletterCard.svelte";
 	import NotificationsPreview from "#lib/components/timeline/NotificationsPreview.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import RecentsPreview from "#lib/components/timeline/RecentsPreview.svelte";
@@ -149,6 +150,9 @@
 		class="order-1 flex flex-col gap-md px-xs pt-md md:sticky md:top-0 md:order-0 md:col-start-3 md:row-start-2 md:ml-auto md:h-screen md:w-full md:max-w-100 md:overflow-y-auto md:p-md"
 	>
 		<TrendingRepos repos={trending} />
+		{#if signedIn}
+			<NewsletterCard />
+		{/if}
 
 		<div class="hidden md:block">
 			<Announcements />

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { page } from "$app/state";
+	import { signupNewsletter } from "#lib/api/newsletter.ts";
 	import CopyLink from "#lib/components/landing/shell/CopyLink.svelte";
 	import SiteLink from "#lib/components/landing/shell/SiteLink.svelte";
 	import { FOOTER, LEGAL } from "#lib/components/landing/shell/links.ts";
@@ -16,7 +18,6 @@
 	let status = $state<"idle" | "sending" | "sent" | "failed">("idle");
 	let message = $state("");
 
-	// Signs the address up for the newsletter through the appview, as the old site did.
 	async function subscribe(event: SubmitEvent) {
 		event.preventDefault();
 		if (status === "sending") return;
@@ -34,20 +35,14 @@
 		status = "sending";
 		message = "";
 		try {
-			const res = await fetch("/_internal/newsletter", {
-				method: "POST",
-				headers: { "content-type": "application/json" },
-				body: JSON.stringify({ email: address })
-			});
-			if (res.ok) {
-				status = "sent";
-				email = "";
-				return;
-			}
-			const body = (await res.json().catch(() => null)) as { message?: string } | null;
-			message = body?.message ?? "Couldn't sign you up. Try again later.";
-		} catch {
-			message = "Couldn't sign you up. Try again later.";
+			const deliberiUrl = page.data.publicConfig?.deliberiUrl;
+			if (!deliberiUrl) throw new Error("Couldn't sign you up. Try again later.");
+			await signupNewsletter(deliberiUrl, address);
+			status = "sent";
+			email = "";
+			return;
+		} catch (cause) {
+			message = (cause as Error).message;
 		}
 		status = "failed";
 	}
