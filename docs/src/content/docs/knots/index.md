@@ -79,12 +79,18 @@ can create repos. Set it to `open` to let any account create repos.
 pulls) into a repo, separately from who may push. Values are `anyone`,
 `members` and `collaborators`; the default comes from
 `[repo] contribution_policy` (`collaborators`). Owners change it per
-repo with `sh.tangled.repo.setContributionPolicy`. Pushing always
-requires being the owner or a collaborator, and not being blocked.
+repo through the manifest's `contributionPolicy`, with
+`com.atproto.repo.putRecord` on `org.tangled.repo.manifest`. Pushing
+always requires being the owner or a collaborator, and not being
+blocked.
 
-Admins add members with `sh.tangled.knot.addMember`, and owners add
-collaborators with `sh.tangled.repo.addCollaborator`. The web UI does
-both. Members can also join with an **invite code**: codes are single
+Membership and collaborators are records the knot keeps itself, written
+with `com.atproto.repo.createRecord` and removed with `deleteRecord`.
+Admins add members as `org.tangled.knot.member` in the knot's own
+account (`knot-server admin member add` does this), and owners add
+collaborators as `org.tangled.graph.collaborator` in the repo's
+account; the record key is the subject's DID. The web UI manages
+collaborators. Members can also join with an **invite code**: codes are single
 use, expire after two days, and live in memory, so a restart discards
 them. The landing URL is `https://<knot>/invite/<code>`.
 

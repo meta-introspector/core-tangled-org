@@ -92,11 +92,12 @@ cursor seen.
 
 ### API
 
-Bobbin serves about 70 XRPC queries on `BOBBIN_BIND` (default
+Bobbin serves about 70 XRPC methods of its own on `BOBBIN_BIND` (default
 `127.0.0.1:8090,[::1]:8090`): repos, collaborators, issues and pulls,
 ticket views, stars, comments, reactions, follows, vouches, profiles,
-the timeline, trending repos and search. Most method names are still
-`sh.tangled.*` even though the records are `org.tangled.*`.
+the timeline, trending repos and search, all under `org.tangled.*`. It
+also forwards git reads and writes to gitmirror, some of which keep
+their older `sh.tangled.git.*` names.
 [Tangled API](/reference/bobbin/) lists them all.
 
 Two methods matter for clients:
@@ -109,11 +110,11 @@ Two methods matter for clients:
 
 Bobbin also proxies to other services so clients need one origin:
 
-| Calls                                                                            | Forwarded to                                         | Setting                       |
-| -------------------------------------------------------------------------------- | ---------------------------------------------------- | ----------------------------- |
-| `org.tangled.temp.git.*`, `sh.tangled.git.temp2.*`, `sh.tangled.git.mergeCommit` | [Gitmirror](/components/gitmirror/)                  | `BOBBIN_MIRROR_URL`           |
-| `com.bad-example.pocket.{get,put}Preferences`                                    | [Pocket](/components/other-services/#pocket)         | `BOBBIN_POCKET_URL`           |
-| `org.tangled.temp.search.searchCode` (service auth)                              | [zoekt-webserver](/components/other-services/#zoekt) | `BOBBIN_CODESEARCH_ZOEKT_URL` |
+| Calls                                                                                                                               | Forwarded to                                         | Setting                       |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ----------------------------- |
+| `org.tangled.temp.git.*`, `sh.tangled.git.temp2.*`, `sh.tangled.git.temp.{formatPatch,listLanguages}`, `sh.tangled.git.mergeCommit` | [Gitmirror](/components/gitmirror/)                  | `BOBBIN_MIRROR_URL`           |
+| `com.bad-example.pocket.{get,put}Preferences`                                                                                       | [Pocket](/components/other-services/#pocket)         | `BOBBIN_POCKET_URL`           |
+| `org.tangled.temp.search.searchCode` (service auth)                                                                                 | [zoekt-webserver](/components/other-services/#zoekt) | `BOBBIN_CODESEARCH_ZOEKT_URL` |
 
 When a setting is unset, the matching methods are disabled.
 

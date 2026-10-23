@@ -215,8 +215,10 @@ export default defineConfig({
 				// the web app's own imports (sveltekit 3 subpath imports)
 				"#lib": webLib,
 				"$icon/": "~icons/lucide/",
-				// routing is sveltekit-only; components that build hrefs import it
+				// routing and environment are sveltekit-only; components that build hrefs or
+				// guard browser apis import them
 				"$app/paths": fileURLToPath(new URL("./src/stubs/app-paths.ts", import.meta.url)),
+				"$app/env": fileURLToPath(new URL("./src/stubs/app-env.ts", import.meta.url)),
 			},
 			// web/ has no node_modules in the nix build: resolve the components'
 			// runtime deps (and svelte itself, which must be a single copy) from here

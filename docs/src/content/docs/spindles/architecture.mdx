@@ -75,23 +75,25 @@ goes deeper.
 
 - **Records** arrive on a Jetstream-compatible stream
   (`SPINDLE_SERVER_JETSTREAM_ENDPOINT`; on a Tangled network, hydrant's
-  `/subscribe`). Spindle reads `sh.tangled.spindle.member`,
-  `sh.tangled.repo`, `sh.tangled.repo.collaborator`,
-  `sh.tangled.repo.pull` and `sh.tangled.repo.pull.status`.
+  `/subscribe`). Spindle reads `org.tangled.repo.declaration`,
+  `org.tangled.repo.manifest`, `org.tangled.graph.collaborator`,
+  `org.tangled.track.ticket` and `org.tangled.review.patch`.
 - **Backfill** comes from an embedded hydrant (`SPINDLE_SERVER_HYDRANT_DIR`).
   It only runs while a round is going: spindle starts it for new owners
-  and for owners whose last round failed, and it fetches their existing
-  `sh.tangled.repo` and `sh.tangled.repo.collaborator` records from their
-  PDS.
-- **Pushes** come from each knot's firehose. When a repo is registered,
-  spindle subscribes to its knot's `com.atproto.sync.subscribeRepos` (or
-  `/events` on the legacy Go knot) and treats each `sh.tangled.git.ref`
-  record op as a push.
+  and for owners whose last round failed, and it fetches their
+  `org.tangled.repo.declaration`, `repo.manifest` and
+  `graph.collaborator` records.
+- **Pushes** come from the knot. After a push to a repo whose manifest
+  names this spindle, the knot calls the spindle's
+  `org.tangled.event.notifyEvent` with its own service auth, and retries
+  from an outbox if the spindle is busy or down.
 
-A repo is accepted when its `sh.tangled.repo` record's `spindle` field
-equals `SPINDLE_SERVER_HOSTNAME`, it has a repo DID, its owner is
-admitted (an admin, on the allow-list, or anyone when
-`SPINDLE_SERVER_ADMISSION=open`), and neither it nor its owner is banned. Spindle then
+A repo is accepted when its `org.tangled.repo.manifest` record's
+`spindle` field equals this spindle's `did:web` (derived from
+`SPINDLE_SERVER_HOSTNAME`), its owner's `org.tangled.repo.declaration`
+names it back, its owner is admitted (an admin, on the allow-list, or
+anyone when `SPINDLE_SERVER_ADMISSION=open`), and neither it nor its
+owner is banned. Spindle then
 sparse-clones `.tangled/workflows` from the knot over HTTPS. Changing
 the field to another spindle wipes the repo from this one.
 

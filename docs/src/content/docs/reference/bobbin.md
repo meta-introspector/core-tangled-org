@@ -154,8 +154,8 @@ Git reads and merge writes are proxied to gitmirror by repository DID:
 curl "$BOBBIN/xrpc/org.tangled.temp.git.listBranches?repo=did:plc:repoxyz"
 ```
 
-Writes (`sh.tangled.git.mergeCommit`,
-`org.tangled.temp.git.deleteBranch`) are POSTs that carry the user's
+Writes (`sh.tangled.git.mergeCommit`, `org.tangled.temp.git.mergeCommit`,
+`deleteBranch`, `syncFork`) are POSTs that carry the user's
 service-auth token through to the knot.
 
 ### Notifications and enrichment

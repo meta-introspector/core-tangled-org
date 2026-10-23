@@ -76,8 +76,9 @@ on records written before it started following an owner, it starts an
 embedded [hydrant](https://tangled.org/ptr.pet/hydrant) for a round of
 backfill and shuts it down once every owner is done. Hydrant resolves
 each owner through `SPINDLE_SERVER_PLC_URL` and fetches their
-`sh.tangled.repo` and `sh.tangled.repo.collaborator` records from their
-PDS, so there's no relay to configure.
+`org.tangled.repo.declaration`, `org.tangled.repo.manifest` and
+`org.tangled.graph.collaborator` records, so there's no relay to
+configure.
 
 | Variable                     | Default   | Description                                                                            |
 | ---------------------------- | --------- | -------------------------------------------------------------------------------------- |

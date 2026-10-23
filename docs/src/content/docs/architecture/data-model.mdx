@@ -44,7 +44,6 @@ at://did:plc:r3p0…/org.tangled.track.ticket/3m2zq4c6pmk2a
 | `org.tangled.feed.reaction`                  | Repo account | You, through the knot   | Emoji reactions                                                                 |
 | `org.tangled.label.definition`               | Repo account | Owner, through the knot | The repo's label catalogue                                                      |
 | `org.tangled.git.refs`                       | Repo account | Knot                    | Snapshot of every ref (`self`)                                                  |
-| `sh.tangled.git.ref`                         | Repo account | Knot                    | One record per ref                                                              |
 
 "Through the knot" means you call `com.atproto.repo.createRecord` on the
 knot with a [service-auth](/architecture/data-flow/#service-auth) token,
@@ -98,9 +97,9 @@ so a patch can never change:
 Opening a pull writes the ticket and the first patch, version 0. If the
 knot rejects the patch, web deletes the ticket again. Each resubmission
 after the source branch moves adds another patch, a new round, and the
-UI diffs any two rounds against each other. Merging asks the knot to
-apply the patch's range onto the target branch, so both commits must
-already be in the target repo.
+UI diffs any two rounds against each other. Merging rebases the latest
+patch onto the target branch in gitmirror, which pushes the result to
+the knot with your push token; web then sets the ticket to `completed`.
 
 ## Who wrote it: x-tngl-editor
 
@@ -120,11 +119,12 @@ edit a record on a knot, web adds an `org.tangled.graph.attestation` to
 your own PDS: a strong reference to that version of the knot record, plus
 `change`, the git object ID of the change the knot made. The knot names it
 as `x-tngl-change` in the answer to the write; for an answer without one,
-web finds it in `sh.tangled.repo.listCobVersions`. Every create or edit
-web sends gets its own attestation, so a maintainer's edit to someone
-else's issue is attested by the maintainer, and closing and reopening an
-issue is attested each time. Changes the knot makes by itself, such as
-completing a pull's ticket when it merges, aren't attested. A record
+web finds it in the knot's `org.tangled.repo.listRecordVersions`. Every
+create or edit web sends gets its own attestation, so a maintainer's edit
+to someone else's issue is attested by the maintainer, and closing and
+reopening an issue is attested each time. Changes the knot makes by
+itself, such as the manifest it writes for a new repository, aren't
+attested. A record
 backed by an attestation is one you claimed in your own repository, not
 only one the knot attributes to you.
 
@@ -145,13 +145,8 @@ Each repo may hold up to 1 GiB of live record text
 
 ## Git state as records
 
-Every push produces three things on the knot:
+Every push produces two things on the knot:
 
-- **`sh.tangled.git.ref` records**, one per ref, keyed by the escaped
-  ref name (`refs/heads/main` becomes `refs~2fheads~2fmain`). Each holds
-  `sha`, plus `x-tngl-editor` (the pusher) and `x-tngl-push-options`
-  when present. Records the knot writes for fork seeding or catch-up
-  have no editor. Spindles trigger push pipelines from these.
 - **`org.tangled.git.refs/self`**, a snapshot of every public ref:
   `defaultBranch` and `refs`, bytes in `<oid> <refname>` lines.
   Gitmirror re-fetches a repo when this record changes.
@@ -161,6 +156,11 @@ Every push produces three things on the knot:
   `time`, up to 10 push `options`, and `sig`, the knot's signature over
   the DAG-CBOR of everything except `seq` and `sig`, so a relay can
   renumber `seq`. No Tangled service consumes it yet.
+
+The knot also tells the repository's spindle about the push by calling
+its `org.tangled.event.notifyEvent`. The older per-ref
+`sh.tangled.git.ref` records are no longer written; the knot deletes
+any that remain.
 
 ## Not records
 
@@ -178,14 +178,11 @@ Some state is deliberately outside records:
 The `sh.tangled.*` record namespace predates the current stack. These
 collections are still written or read:
 
-| Collection                                         | Stored in           | Still used for                                                                                      |
-| -------------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------- |
-| `sh.tangled.git.ref`                               | Repo account        | Spindle push triggers                                                                               |
-| `sh.tangled.repo`                                  | Owner's PDS         | Spindle attachment (its `spindle` hostname); web's repo settings and rename; the migrator writes it |
-| `sh.tangled.spindle.member`                        | Spindle owner's PDS | Which accounts a spindle accepts repos from                                                         |
-| `sh.tangled.repo.collaborator`                     | Owner's PDS         | Spindle collaborator permissions (deprecated)                                                       |
-| `sh.tangled.repo.pull`, `pull.status`              | Author's PDS        | The only source of spindle `pull_request` triggers                                                  |
-| `sh.tangled.repo.issue`, `sh.tangled.feed.comment` | Your PDS            | Web's fallback on knots without `knot-social-writes`                                                |
+| Collection                                         | Stored in   | Still used for                                                             |
+| -------------------------------------------------- | ----------- | -------------------------------------------------------------------------- |
+| `sh.tangled.repo`                                  | Owner's PDS | The knot refuses `deleteRepo` while one exists under the repository's name |
+| `sh.tangled.repo.issue`, `sh.tangled.feed.comment` | Your PDS    | Web's fallback on knots without `knot-social-writes`                       |
+| `sh.tangled.repo.artifact`                         | Your PDS    | Release artifacts; bobbin indexes them                                     |
 
 [How Data Moves](/architecture/data-flow/) follows these records from
 the write to every service that reads them.

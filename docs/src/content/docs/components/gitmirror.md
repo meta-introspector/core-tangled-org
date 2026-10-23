@@ -36,11 +36,15 @@ collections and `org.tangled.git.refs` in its signals.
 
 Bobbin forwards these to gitmirror (`BOBBIN_MIRROR_URL`):
 
-| Kind   | Methods                                                                                                       |
-| ------ | ------------------------------------------------------------------------------------------------------------- |
-| Reads  | `org.tangled.temp.git.{getArchive, getBlob, getEntry, getMergeBase, getRef, getTree, listBranches, listTags}` |
-| Reads  | `sh.tangled.git.temp2.{getBlame, getDiff, getInterdiff, listCommits, mergeCheck}`                             |
-| Writes | `sh.tangled.git.mergeCommit`, `org.tangled.temp.git.deleteBranch`                                             |
+| Kind   | Methods                                                                                                                                      |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| Reads  | `org.tangled.temp.git.{getArchive, getBlob, getEntry, getMergeBase, getRef, getTree, listBranches, listCommits, listCommitsByRef, listTags}` |
+| Reads  | `sh.tangled.git.temp2.{getBlame, getDiff, getInterdiff, mergeCheck}`, `sh.tangled.git.temp.listLanguages`                                    |
+| Writes | `sh.tangled.git.mergeCommit`, `org.tangled.temp.git.{deleteBranch, syncFork}`                                                                |
+
+Gitmirror also serves `org.tangled.temp.repo.listRecordOrigins`, which
+bobbin calls to find who opened each ticket, and
+`sh.tangled.repo.listCobVersions`, from its copy of the record refs.
 
 These are internal, unstable APIs (`temp`); they may change.
 

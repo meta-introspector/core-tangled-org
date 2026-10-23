@@ -70,18 +70,21 @@ stream of push events. How it stores git is up to you.
 
 [csk](https://tangled.org/anirudh.fi/csk) is a knot that keeps git on
 code.storage instead of local disk, and runs as a Cloudflare container.
-It serves the knot read methods (`sh.tangled.repo.tree`, `log`, `blob`,
-`branches`, `tags`, `describeRepo`), `sh.tangled.repo.create` and
-`delete` behind service auth, git over smart HTTP, and pushes as
-`sh.tangled.git.refUpdate` events. Repositories on it show up in the web
-app and run CI like any others.
+It serves the original Go knot's read methods (`sh.tangled.repo.tree`,
+`log`, `blob`, `branches`, `tags`, `describeRepo`),
+`sh.tangled.repo.create` and `delete` behind service auth, git over
+smart HTTP, and pushes as `sh.tangled.git.refUpdate` events.
 
 :::note
 
 csk implements the original knot's `sh.tangled.*` methods. The current
-knot also stores each repository's issues and pull requests in a repo
-account, so a knot that wants those next to the code serves the
-[PDS surface](/reference/xrpc/#pds-surface) too.
+knot serves `org.tangled.*` methods instead (`org.tangled.repo.createRepo`,
+`org.tangled.git.*`), keeps each repository's manifest, issues and pull
+requests in a repo account, and tells spindles about pushes with
+`org.tangled.event.notifyEvent`. The current web app and spindle rely on
+those, so a knot that wants to work with them serves the
+[knot methods](/reference/xrpc/#knot) and the
+[PDS surface](/reference/xrpc/#pds-surface).
 
 :::
 

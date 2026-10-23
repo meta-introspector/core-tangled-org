@@ -111,7 +111,7 @@ knot-server config-template > config.toml
 | Key                        | Required | Meaning                                                                |
 | -------------------------- | -------- | ---------------------------------------------------------------------- |
 | `server.hostname`          | yes      | Public hostname and `did:web` identity                                 |
-| `server.admins`            | yes      | Admin DIDs. The first is the owner that `sh.tangled.owner` reports     |
+| `server.admins`            | yes      | Admin DIDs. The first is the knot owner                                |
 | `server.ssh_host_key_file` | yes      | Where the SSH host key lives (created if missing, must be mode 600)    |
 | `repo.scan_path`           | yes      | Repository directory. Must already exist and be writable               |
 | `secrets.sealed_key_file`  | yes      | Sealed key store (created if missing)                                  |
@@ -314,8 +314,8 @@ retry shortly". Then check it from outside:
 ```sh
 $ curl -s https://knot.example.com/xrpc/_health
 {"version":"knot 2.0.0"}
-$ curl -s https://knot.example.com/xrpc/sh.tangled.owner
-{"owner":"did:plc:yourdid"}
+$ curl -s https://knot.example.com/xrpc/org.tangled.knot.describeKnot
+{"did":"did:web:knot.example.com","version":"v1.15.0","capabilities":[…]}
 $ curl -s https://knot.example.com/.well-known/did.json
 ```
 

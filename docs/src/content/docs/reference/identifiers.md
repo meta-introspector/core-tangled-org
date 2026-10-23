@@ -47,7 +47,7 @@ they fit together.
 
 Every repository has its own `did:plc`, separate from its owner's. The
 knot that hosts it mints it (or adopts one the client prepared with
-`sh.tangled.repo.reserveKey`) and holds its rotation and signing key.
+`org.tangled.repo.reserveKey`) and holds its rotation and signing key.
 Its DID document lists the knot as both `#atproto_pds` and
 `#tangled_knot`.
 

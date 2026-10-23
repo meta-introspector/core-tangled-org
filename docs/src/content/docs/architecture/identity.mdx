@@ -78,7 +78,7 @@ accepts the operation, anything that resolves the DID fails.
 ### Bringing your own repo DID
 
 A client can create the DID itself instead. It calls
-`sh.tangled.repo.reserveKey` with the DID it intends to use, receives
+`org.tangled.repo.reserveKey` with the DID it intends to use, receives
 the knot's key, publishes a PLC operation naming that key under
 `#atproto` and the knot under `#atproto_pds`, then calls `createRepo`
 with `did` set. The knot rejects the DID if its document doesn't match.

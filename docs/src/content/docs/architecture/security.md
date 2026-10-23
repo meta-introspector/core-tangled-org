@@ -28,7 +28,7 @@ firewall setup is in [Network and Security](/self-hosting/network/).
 | Admit members, ban accounts                                   | Knot admins                                                                                               | Knot       |
 | Run CI for a repository                                       | Repos whose owner is a member of the spindle                                                              | Spindle    |
 
-A knot ban (`sh.tangled.knot.ban`) overrides every role. Knot admins can
+A knot ban (an `org.tangled.knot.block` record) overrides every role. Knot admins can
 moderate text in any repository on their knot but can't push to or
 administer repositories they don't own.
 
