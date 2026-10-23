@@ -183,6 +183,10 @@ impl RecordCid {
             .map(Self)
     }
 
+    pub fn parse(sent: &str) -> Option<Self> {
+        sent.parse::<BlockCid>().ok().and_then(Self::new)
+    }
+
     pub fn of(body: &RecordBody) -> Self {
         Self(Sha256::digest(body.as_bytes()).into())
     }

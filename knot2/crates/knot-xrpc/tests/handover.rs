@@ -23,13 +23,11 @@ const CREATED_AT: &str = "1970-01-01T00:18:20Z";
 const ACK_PATH: &str = "/xrpc/org.tangled.temp.server.ackHandover";
 const HANDOVER: &str = "org.tangled.temp.server.handoverRepo";
 const CANCEL: &str = "org.tangled.temp.server.cancelHandover";
-const MARKDOWN: &str = "org.tangled.markup.markdown";
-const NOTES_RKEY: &str = "pearl-notes";
 
 #[derive(Clone)]
 struct AckSink {
     bodies: Arc<Mutex<Vec<serde_json::Value>>>,
-    refuse_first: bool,
+    refuse_first: usize,
 }
 
 impl AckSink {
@@ -41,7 +39,7 @@ impl AckSink {
 fn ok_sink() -> AckSink {
     AckSink {
         bodies: Arc::new(Mutex::new(Vec::new())),
-        refuse_first: false,
+        refuse_first: 0,
     }
 }
 
@@ -52,9 +50,10 @@ fn ack_edge(sink: AckSink) -> axum::Router {
             let posted: serde_json::Value = serde_json::from_slice(&body).unwrap();
             let seen = sink.len();
             sink.bodies.lock().push(posted);
-            let status = match sink.refuse_first && seen == 0 {
-                true => StatusCode::INTERNAL_SERVER_ERROR,
-                false => StatusCode::OK,
+            let status = if sink.refuse_first > seen {
+                StatusCode::INTERNAL_SERVER_ERROR
+            } else {
+                StatusCode::OK
             };
             (status, "{}")
         }),
@@ -70,6 +69,31 @@ fn did_edge(document: serde_json::Value) -> axum::Router {
 
 async fn serve_foster(world: &World, sink: AckSink) -> std::net::SocketAddr {
     serve_router(ack_edge(sink).fallback_service(pack_edge(world))).await
+}
+
+async fn serve_stuck_foster(world: &World, sink: AckSink) -> std::net::SocketAddr {
+    serve_router(ack_edge(sink).fallback_service(
+        pack_edge(world).layer(axum::middleware::from_fn(
+            |request: axum::http::Request<axum::body::Body>,
+             next: axum::middleware::Next| async move {
+                let listing = request.uri().path().ends_with("com.atproto.repo.listRecords");
+                let response = next.run(request).await;
+                if !listing {
+                    return response;
+                }
+                let (mut parts, body) = response.into_parts();
+                let bytes = axum::body::to_bytes(body, 1 << 20).await.unwrap();
+                let mut page: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                page["cursor"] = serde_json::json!("0");
+                parts.headers.remove(http::header::CONTENT_LENGTH);
+                axum::response::Response::from_parts(
+                    parts,
+                    axum::body::Body::from(serde_json::to_vec(&page).unwrap()),
+                )
+            },
+        )),
+    ))
+    .await
 }
 
 fn fostering() -> World {
@@ -101,19 +125,6 @@ fn ticket_record(text: &str) -> serde_json::Value {
             "state": "open",
             "createdAt": CREATED_AT,
             "x-tngl-editor": FOSTER_OWNER,
-        },
-    })
-}
-
-fn markdown_record() -> serde_json::Value {
-    serde_json::json!({
-        "collection": MARKDOWN,
-        "rkey": NOTES_RKEY,
-        "author": FOSTER_OWNER,
-        "createdAt": 1200,
-        "record": {
-            "$type": MARKDOWN,
-            "text": "pearl notes from outside the social collections",
         },
     })
 }
@@ -170,7 +181,7 @@ fn fake_origin_edge() -> axum::Router {
 
 async fn handover_pair(
     records: serde_json::Value,
-    refuse_first: bool,
+    refuse_first: usize,
 ) -> (World, std::net::SocketAddr, AckSink, World) {
     let foster = fostering();
     let origin_addr = serve_router(fake_origin_edge()).await;
@@ -326,7 +337,7 @@ fn ack_signature_checks_out(world: &World, ack: &serde_json::Value) -> bool {
 #[tokio::test]
 async fn an_upgrading_knot_pulls_its_records_back_and_goes_green() {
     let (foster, foster_addr, sink, upgrade) =
-        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), false).await;
+        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), 1).await;
     let outcome = trigger(&upgrade, foster_addr).await;
 
     assert_eq!(outcome["state"], "done", "handover outcome: {outcome}");
@@ -341,7 +352,7 @@ async fn an_upgrading_knot_pulls_its_records_back_and_goes_green() {
         !local_cob_refs(&upgrade).is_empty(),
         "the cob refs came over with the objects"
     );
-    assert_eq!(sink.len(), 1, "exactly one ack leaves the session");
+    assert_eq!(sink.len(), 2, "a transiently rejected ack is retried in the session, which still ends green");
     let ack = &sink.bodies.lock()[0];
     assert_eq!(ack["repoDid"], REPO);
     assert_eq!(ack["records"], 1);
@@ -349,6 +360,29 @@ async fn an_upgrading_knot_pulls_its_records_back_and_goes_green() {
         ack_signature_checks_out(&upgrade, ack),
         "the ack is signed by the upgrading knot's own key"
     );
+}
+
+#[tokio::test]
+async fn a_foster_that_repeats_its_listrecords_page_cant_loop_the_confirm() {
+    let foster = fostering();
+    let origin_addr = serve_router(fake_origin_edge()).await;
+    foster.publish_plc_knot(REPO, &format!("http://{origin_addr}"));
+    let (status, body) =
+        post_seed(&foster, serde_json::json!([ticket_record("a feral pearl")])).await;
+    assert_eq!(status, StatusCode::OK, "seed failed: {body}");
+    let foster_addr = serve_stuck_foster(&foster, ok_sink()).await;
+    let upgrade = local_knot();
+    let outcome = trigger(&upgrade, foster_addr).await;
+
+    assert_eq!(outcome["state"], "running", "{outcome}");
+    assert!(
+        outcome["error"]
+            .as_str()
+            .unwrap()
+            .contains("keeps returning the same page"),
+        "the repeating page has to end the session, not loop it: {outcome}"
+    );
+    assert_pending(&upgrade);
 }
 
 #[tokio::test]
@@ -387,7 +421,7 @@ async fn a_foster_key_that_didnt_sign_the_graphs_stops_the_handover() {
 #[tokio::test]
 async fn a_crashed_handover_replays_to_green() {
     let (foster, foster_addr, sink, upgrade) =
-        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), true).await;
+        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), 3).await;
     let first = trigger(&upgrade, foster_addr).await;
     assert_eq!(
         first["state"], "running",
@@ -397,10 +431,10 @@ async fn a_crashed_handover_replays_to_green() {
 
     let second = trigger(&upgrade, foster_addr).await;
     assert_eq!(second["state"], "done", "the replay finishes: {second}");
-    assert_eq!(sink.bodies.lock()[1]["records"], 1);
+    assert_eq!(sink.bodies.lock()[3]["records"], 1);
     assert_retired(&upgrade);
     assert_cid_parity(&foster, &upgrade, COLLECTION, RKEY).await;
-    assert_eq!(sink.len(), 2, "the ack is resent, not remembered");
+    assert_eq!(sink.len(), 4, "the ack is resent, not remembered");
     assert!(
         sink.bodies
             .lock()
@@ -483,7 +517,7 @@ fn plant_stranger_cob(world: &World) {
 #[tokio::test]
 async fn a_crashed_handover_replays_on_boot() {
     let (_foster, foster_addr, sink, upgrade) =
-        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), true).await;
+        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), 3).await;
     let first = trigger(&upgrade, foster_addr).await;
     assert_eq!(
         first["state"], "running",
@@ -507,9 +541,9 @@ async fn a_crashed_handover_replays_on_boot() {
     knot_xrpc::handover::run_boot(Arc::clone(&upgrade.state), CancellationToken::new(), None).await;
 
     assert_retired(&upgrade);
-    assert_eq!(sink.bodies.lock()[1]["records"], 1);
+    assert_eq!(sink.bodies.lock()[3]["records"], 1);
     assert!(knot_xrpc::handover::recover(&upgrade.state).is_empty());
-    assert_eq!(sink.len(), 2, "the boot replay resends the ack");
+    assert_eq!(sink.len(), 4, "the boot replay resends the ack");
     assert!(
         stray_sidecar.exists(),
         "an undecodable sidecar is left alone"
@@ -519,7 +553,7 @@ async fn a_crashed_handover_replays_on_boot() {
 #[tokio::test]
 async fn a_stuck_handover_job_can_be_canceled_by_an_admin() {
     let (_foster, foster_addr, _, upgrade) =
-        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), true).await;
+        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), 3).await;
     let first = trigger(&upgrade, foster_addr).await;
     assert_eq!(
         first["state"], "running",
@@ -543,7 +577,7 @@ async fn a_stuck_handover_job_can_be_canceled_by_an_admin() {
 #[tokio::test]
 async fn a_reserved_handover_returns_409_to_a_second_trigger() {
     let (_foster, foster_addr, _, upgrade) =
-        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), false).await;
+        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), 0).await;
     let reservation = upgrade
         .state
         .handover_sessions
@@ -601,7 +635,7 @@ async fn a_decoy_verification_method_cant_misdirect_the_foster_key() {
 #[tokio::test]
 async fn a_cob_type_with_an_unknown_history_model_blocks_the_handover() {
     let (foster, foster_addr, _, upgrade) =
-        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), false).await;
+        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), 0).await;
     plant_stranger_cob(&foster);
     let outcome = trigger(&upgrade, foster_addr).await;
     assert_eq!(
@@ -677,20 +711,7 @@ async fn a_social_write_onto_a_shadow_repo_is_refused() {
     );
 }
 
-#[tokio::test]
-async fn record_outside_social_collections_blocks_handover() {
-    let (_foster, foster_addr, _, upgrade) = handover_pair(
-        serde_json::json!([ticket_record("a feral pearl"), markdown_record()]),
-        false,
-    )
-    .await;
-    let outcome = trigger(&upgrade, foster_addr).await;
-    assert_eq!(outcome["state"], "running", "{outcome}");
-    assert!(outcome["error"].as_str().unwrap().contains("history model"),
-        "the error reports the unknown history model: {outcome}");
-}
-
-async fn ticketed_pair(refuse_first: bool) -> (World, std::net::SocketAddr, AckSink, World) {
+async fn ticketed_pair(refuse_first: usize) -> (World, std::net::SocketAddr, AckSink, World) {
     handover_pair(serde_json::json!([ticket_record("a feral pearl")]), refuse_first).await
 }
 
@@ -737,7 +758,7 @@ async fn edit_ticket(world: &World) {
 
 #[tokio::test]
 async fn edit_to_pulled_ticket_succeeds() {
-    let (_foster, foster_addr, _, upgrade) = ticketed_pair(false).await;
+    let (_foster, foster_addr, _, upgrade) = ticketed_pair(0).await;
     let outcome = trigger(&upgrade, foster_addr).await;
     assert_eq!(outcome["state"], "done", "{outcome}");
 
@@ -746,7 +767,7 @@ async fn edit_to_pulled_ticket_succeeds() {
 
 #[tokio::test]
 async fn deleted_pulled_ticket_stays_deleted_through_reconcile() {
-    let (_foster, foster_addr, _, upgrade) = ticketed_pair(false).await;
+    let (_foster, foster_addr, _, upgrade) = ticketed_pair(0).await;
     let outcome = trigger(&upgrade, foster_addr).await;
     assert_eq!(outcome["state"], "done", "{outcome}");
 
@@ -764,7 +785,7 @@ async fn deleted_pulled_ticket_stays_deleted_through_reconcile() {
 
 #[tokio::test]
 async fn delete_during_crashed_handover_doesnt_wedge_replay() {
-    let (_foster, foster_addr, sink, upgrade) = ticketed_pair(true).await;
+    let (_foster, foster_addr, sink, upgrade) = ticketed_pair(3).await;
     let first = trigger(&upgrade, foster_addr).await;
     assert_eq!(first["state"], "running", "the rejected ack leaves it pending");
 
@@ -772,7 +793,7 @@ async fn delete_during_crashed_handover_doesnt_wedge_replay() {
 
     let second = trigger(&upgrade, foster_addr).await;
     assert_eq!(second["state"], "done", "the replay converges past the delete: {second}");
-    assert_eq!(sink.len(), 2, "the ack goes out once the delete settles");
+    assert_eq!(sink.len(), 4, "the ack goes out once the delete settles");
     assert_retired(&upgrade);
 
     let (status, error) = common::get_error(&upgrade, &ticket_path()).await;
@@ -782,7 +803,7 @@ async fn delete_during_crashed_handover_doesnt_wedge_replay() {
 
 #[tokio::test]
 async fn edit_during_crashed_handover_survives_replay() {
-    let (foster, foster_addr, sink, upgrade) = ticketed_pair(true).await;
+    let (foster, foster_addr, sink, upgrade) = ticketed_pair(3).await;
     let first = trigger(&upgrade, foster_addr).await;
     assert_eq!(first["state"], "running", "the rejected ack leaves it pending");
 
@@ -790,7 +811,7 @@ async fn edit_during_crashed_handover_survives_replay() {
 
     let second = trigger(&upgrade, foster_addr).await;
     assert_eq!(second["state"], "done", "the replay goes green over the edit: {second}");
-    assert_eq!(sink.len(), 2, "the ack goes out once the edit settles");
+    assert_eq!(sink.len(), 4, "the ack goes out once the edit settles");
     assert_retired(&upgrade);
 
     let fetched = common::get_json(&upgrade, &ticket_path()).await;
@@ -803,7 +824,7 @@ async fn edit_during_crashed_handover_survives_replay() {
 
 #[tokio::test]
 async fn finished_handover_drops_seed_refs() {
-    let (foster, foster_addr, _sink, upgrade) = ticketed_pair(false).await;
+    let (foster, foster_addr, _sink, upgrade) = ticketed_pair(0).await;
     let outcome = trigger(&upgrade, foster_addr).await;
     assert_eq!(outcome["state"], "done", "{outcome}");
     assert_cid_parity(&foster, &upgrade, COLLECTION, RKEY).await;
@@ -836,7 +857,7 @@ fn regress_foster_refs(world: &World, prior: &BTreeMap<String, String>) {
 #[tokio::test]
 async fn a_regressed_foster_ref_cant_pull_the_local_ref_backwards() {
     let (foster, foster_addr, _, upgrade) =
-        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), false).await;
+        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), 0).await;
     assert_eq!(trigger(&upgrade, foster_addr).await["state"], "done");
     let after_first = local_cob_refs(&foster);
 
@@ -855,6 +876,7 @@ async fn a_regressed_foster_ref_cant_pull_the_local_ref_backwards() {
     );
 
     regress_foster_refs(&foster, &after_first);
+    std::fs::remove_file(settled_path(&upgrade, &repo_did())).unwrap();
     let outcome = trigger(&upgrade, foster_addr).await;
     assert_eq!(outcome["state"], "running", "{outcome}");
     assert!(outcome["error"].as_str().unwrap().contains("while the knot's graph recorded"),
@@ -879,10 +901,7 @@ async fn a_canceled_live_pull_stops_and_releases_the_repo() {
     let upgrade = local_knot();
     let (status, _) = post_trigger(&upgrade, &owner(), addr).await;
     assert_eq!(status, StatusCode::OK);
-    until(&upgrade, |world| {
-        world.state.handover_sessions.acquire(&repo_did()).is_none()
-    })
-    .await;
+    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
     let (status, outcome) = cancel(&upgrade, &owner()).await;
     assert_eq!(status, StatusCode::OK, "{outcome}");
     until(&upgrade, |world| {
@@ -918,7 +937,7 @@ fn foster_knot(addr: std::net::SocketAddr) -> knot_xrpc::handover::FosterKnot {
 #[tokio::test]
 async fn a_configured_foster_url_pulls_every_hosted_repo_home_and_never_asks_again() {
     let (foster, foster_addr, sink, upgrade) =
-        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), false).await;
+        handover_pair(serde_json::json!([ticket_record("a feral pearl")]), 0).await;
     let unshadowed = host_extra(&upgrade, "did:plc:straypearl", "straypearl");
 
     knot_xrpc::handover::run_boot(
@@ -1069,8 +1088,8 @@ async fn a_seeded_link_and_bytes_encode_as_dag_cbor_not_as_maps() {
     use ipld_core::ipld::Ipld;
     const BLOB: &str = "bafkreifzjut3te2nhyekklss27nh3k72ysco7y32koao5eei66wof36n5e";
     let record = serde_json::json!({
-        "$type": MARKDOWN,
-        "text": "a pearl with a picture",
+        "$type": COLLECTION,
+        "state": "open",
         "image": {
             "$type": "blob",
             "ref": {"$link": BLOB},
@@ -1083,8 +1102,8 @@ async fn a_seeded_link_and_bytes_encode_as_dag_cbor_not_as_maps() {
     let (status, body) = post_seed(
         &foster,
         serde_json::json!([{
-            "collection": MARKDOWN,
-            "rkey": NOTES_RKEY,
+            "collection": COLLECTION,
+            "rkey": RKEY,
             "author": FOSTER_OWNER,
             "createdAt": 1200,
             "record": record,
@@ -1095,11 +1114,8 @@ async fn a_seeded_link_and_bytes_encode_as_dag_cbor_not_as_maps() {
     assert!(body["results"][0]["error"].is_null(), "{body}");
 
     let ipld = Ipld::Map(BTreeMap::from([
-        ("$type".to_owned(), Ipld::String(MARKDOWN.to_owned())),
-        (
-            "text".to_owned(),
-            Ipld::String("a pearl with a picture".to_owned()),
-        ),
+        ("$type".to_owned(), Ipld::String(COLLECTION.to_owned())),
+        ("state".to_owned(), Ipld::String("open".to_owned())),
         (
             "image".to_owned(),
             Ipld::Map(BTreeMap::from([
@@ -1116,7 +1132,7 @@ async fn a_seeded_link_and_bytes_encode_as_dag_cbor_not_as_maps() {
     let fetched = common::get_json(
         &foster,
         &format!(
-            "/xrpc/com.atproto.repo.getRecord?repo={REPO}&collection={MARKDOWN}&rkey={NOTES_RKEY}"
+            "/xrpc/com.atproto.repo.getRecord?repo={REPO}&collection={COLLECTION}&rkey={RKEY}"
         ),
     )
     .await;

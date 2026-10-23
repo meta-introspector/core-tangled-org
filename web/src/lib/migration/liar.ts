@@ -30,6 +30,7 @@ export const listLiarBlobs = async (
 	const ctx = createBobbinClient({ serviceUrl: liarPdsUrl, fetch });
 	const cids: string[] = [];
 	let cursor: string | undefined;
+	const seenCursors = new Set<string>();
 	do {
 		const page = await jsonGet<{ cids: string[]; cursor?: string }>(
 			ctx,
@@ -39,6 +40,12 @@ export const listLiarBlobs = async (
 		);
 		cids.push(...page.cids);
 		cursor = page.cids.length === 0 ? undefined : page.cursor;
+		if (cursor !== undefined) {
+			if (seenCursors.has(cursor)) {
+				throw new Error("The liar PDS keeps returning the same page of blobs.");
+			}
+			seenCursors.add(cursor);
+		}
 	} while (cursor);
 	return cids;
 };

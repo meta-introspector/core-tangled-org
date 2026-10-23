@@ -22,7 +22,7 @@ fn decode_stored(body: &RecordBody) -> Result<Reaction, String> {
     let stored: StoredReaction = serde_ipld_dagcbor::from_slice(body.as_bytes())
         .map_err(|error| error.to_string())?;
     Ok(Reaction {
-        subject: stored.subject.cid,
+        subject: stored.subject.cid.resolve()?,
         kind: stored.reaction,
     })
 }

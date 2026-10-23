@@ -25,7 +25,14 @@ const star = (index: number) => ({
 const liarFetchFor = (
 	records: Parameters<typeof buildRepoCar>[1],
 	options?: Parameters<typeof buildRepoCar>[2]
-) => vi.fn<typeof fetch>(async () => new Response(await buildRepoCar(did, records, options)));
+) =>
+	vi.fn<typeof fetch>(async (input) => {
+		const url = new URL(input instanceof Request ? input.url : String(input));
+		if (url.pathname === "/xrpc/com.atproto.sync.listBlobs") {
+			return new Response('{"cids":[]}', { headers: { "content-type": "application/json" } });
+		}
+		return new Response(await buildRepoCar(did, records, options));
+	});
 
 const fakePds = ({
 	scope = `atproto repo:org.tangled.feed.star repo:org.tangled.actor.profile ${unmark}`,
@@ -109,7 +116,7 @@ describe("importFromLiar", () => {
 			description: "hi"
 		});
 		expect([...pds.records.keys()].some((key) => key.startsWith("app.bsky"))).toBe(false);
-		expect(phases).toEqual(["reading", "importing"]);
+		expect(phases).toEqual(["reading", "blobs", "importing"]);
 		const requested = new URL(String(fetch.mock.calls[0]?.[0]));
 		expect(requested.origin + requested.pathname).toBe(
 			`${liarPdsUrl}/xrpc/com.atproto.sync.getRepo`

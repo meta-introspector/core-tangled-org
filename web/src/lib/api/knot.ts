@@ -32,6 +32,7 @@ const describeKnot = async (knot: KnotOrigin): Promise<readonly Capability[] | n
 		headers: { accept: "application/json" },
 		signal: AbortSignal.timeout(PROBE_TIMEOUT_MS)
 	});
+	if (response.status === 404) return [];
 	if (!response.ok) return null;
 	return capabilitiesOf(await response.json().catch(() => null));
 };

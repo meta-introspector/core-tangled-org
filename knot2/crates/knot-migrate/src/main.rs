@@ -9,7 +9,7 @@ use knot_migrate::emit::{
     MasterKeyError,
 };
 use knot_migrate::envfile::{EnvFile, EnvFileError};
-use knot_migrate::mapping::{self, Mapping, MappingError, RepoList};
+use knot_migrate::mapping::{self, Mapping, MappingError, RepoList, SkipReason};
 use knot_migrate::rehearse::{self, Rehearsal};
 use knot_migrate::report::{Phase, Report};
 use knot_migrate::source::{SourceDb, SourceError, SourceRepoDid, SourceRkey, SourceSchema};
@@ -39,7 +39,7 @@ options:
   --consume-source        move the source repos into place instead of copying them,
                           which empties the source tree and needs one filesystem
   --skip-unreadable       migrate the rest when knot-migrate can't read a source path,
-                          and leave those repos on the old knot
+                          and leave those repos on the old knot without failing the exit
   --force-host-key        replace the host key already at the target,
                           whose fingerprint your users already trust
   --dry-run               print the mapping and reconciliation report, leave the target
@@ -78,6 +78,10 @@ enum MigrateError {
     Refused(Refusals),
     #[error("the rehearsal lists what the migration still needs")]
     RehearsalIncomplete,
+    #[error(
+        "the migration skipped {count} repos, each with its reason in the skip list above"
+    )]
+    SkippedRepos { count: usize },
     #[error("{context}: {source}")]
     Io {
         context: String,
@@ -452,7 +456,16 @@ fn run(args: &[String]) -> Result<(), MigrateError> {
             }
             println!("config: {}", written.config_file.display());
             println!("key archive: {}", written.archive_file.display());
-            Ok(())
+            let unopted = mapping
+                .skipped
+                .iter()
+                .filter(|skip| !matches!(skip.reason, SkipReason::UnreadableSource { .. }))
+                .count();
+            if unopted == 0 {
+                Ok(())
+            } else {
+                Err(MigrateError::SkippedRepos { count: unopted })
+            }
         }
     }
 }
@@ -509,6 +522,11 @@ fn materialize(
         &host_key_file(&args.target),
         &host_key,
         args.host_key_policy,
+    )?;
+    adopt::transfer_mode(
+        source_repos,
+        rehearse::nearest_existing(&repos_dir(&args.target)),
+        args.source_policy,
     )?;
     std::fs::create_dir_all(&args.target).map_err(|source| MigrateError::Io {
         context: format!("create {}", args.target.display()),

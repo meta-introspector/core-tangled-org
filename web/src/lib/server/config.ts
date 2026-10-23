@@ -35,6 +35,17 @@ const fosterKnotOrigin = (value: string | undefined): KnotOrigin | "" => {
 	return knotOf(parsed.host);
 };
 
+const liarPdsUrl = (value: string | undefined): string => {
+	const raw = cleanUrl(value, "");
+	if (!raw) return "";
+	const parsed = URL.parse(raw);
+	if (parsed === null || (parsed.protocol !== "http:" && parsed.protocol !== "https:"))
+		throw new Error(
+			`LIAR_PDS_URL must be an http(s) URL like https://liar.tangled.sh, got "${raw}"`
+		);
+	return raw;
+};
+
 export type WebConfig = {
 	bobbinUrl: string;
 	apiUrl: string;
@@ -163,7 +174,7 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	turnstileSiteKey: values.TURNSTILE_SITE_KEY?.trim() ?? "",
 	ssrDiffMaxBytes: bytes(values.SSR_DIFF_MAX_BYTES, 5 * 1024 * 1024),
 	googleSiteVerification: list(values.GOOGLE_SITE_VERIFICATION),
-	liarPdsUrl: cleanUrl(values.LIAR_PDS_URL, ""),
+	liarPdsUrl: liarPdsUrl(values.LIAR_PDS_URL),
 	fosterKnotUrl: fosterKnotOrigin(values.FOSTER_KNOT_URL),
 	liarMock: ["1", "true"].includes(values.LIAR_MOCK?.trim().toLowerCase() ?? ""),
 	posthogApiKey: values.POSTHOG_API_KEY?.trim() ?? "",

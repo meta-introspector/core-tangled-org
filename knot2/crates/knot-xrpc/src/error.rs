@@ -62,6 +62,10 @@ impl XrpcError {
         Self::new(StatusCode::CONFLICT, "Conflict", message)
     }
 
+    pub(crate) fn throttled(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::TOO_MANY_REQUESTS, "RateLimitExceeded", message)
+    }
+
     pub fn request_too_large(message: impl Into<String>) -> Self {
         Self::new(StatusCode::PAYLOAD_TOO_LARGE, "RequestTooLarge", message)
     }

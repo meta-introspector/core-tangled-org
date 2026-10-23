@@ -25,7 +25,7 @@ fn ticket_record(text: &str) -> serde_json::Value {
     serde_json::json!({"collection": COLLECTION, "rkey": RKEY, "author": FOSTER_OWNER, "createdAt": 1100,
         "record": {"$type": COLLECTION,
             "title": {"$type": "org.tangled.markup.markdown#inline", "text": text},
-            "state": "feral", "createdAt": "1970-01-01T00:18:20Z", "x-tngl-editor": FOSTER_OWNER}})
+            "state": "open", "createdAt": "1970-01-01T00:18:20Z", "x-tngl-editor": FOSTER_OWNER}})
 }
 
 async fn post_seed(world: &World, records: serde_json::Value) -> (StatusCode, serde_json::Value) {

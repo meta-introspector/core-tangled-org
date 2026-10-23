@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
 use axum::Json;
@@ -974,10 +974,13 @@ impl chain::Records for Kept {
 struct SeededView {
     author: AccountDid,
     created_at: UnixSeconds,
+    #[serde(default)]
+    number: Option<SubjectNumber>,
 }
 
 pub(crate) struct Converted {
     pub(crate) version: crate::foster::SeededVersion,
+    pub(crate) body: RecordBody,
     pub(crate) settled: knot_cobs::Settled,
 }
 
@@ -992,6 +995,17 @@ pub(crate) fn convert_seeded(
     let seed_type = crate::foster::seed_type_name();
     let mut settled = Vec::with_capacity(seeded.len());
     let mut numbers: BTreeMap<RecordCollection, SubjectNumber> = BTreeMap::new();
+    let mut spent: BTreeMap<RecordCollection, BTreeSet<SubjectNumber>> = BTreeMap::new();
+    for (type_name, object) in store.cobs()? {
+        if let Some((state, _)) = knot_cobs::social_state(&store, &type_name, object)?
+            && let Some(live) = state.object()
+        {
+            spent
+                .entry(live.address().collection().clone())
+                .or_default()
+                .insert(live.number());
+        }
+    }
     for version in seeded {
         let changes =
             store.changes_of(&seed_type, version.object, knot_cob::HistoryModel::Convergent, None)?;
@@ -999,21 +1013,35 @@ pub(crate) fn convert_seeded(
             .changes
             .last()
             .ok_or_else(|| XrpcError::internal("a seeded graph has no changes"))?;
-        let SeededView { author, created_at } = serde_ipld_dagcbor::from_slice(tip.payload())
-            .map_err(|error| XrpcError::internal(error.to_string()))?;
+        let SeededView { author, created_at, number: seeded_number } =
+            serde_ipld_dagcbor::from_slice(tip.payload())
+                .map_err(|error| XrpcError::internal(error.to_string()))?;
         let body = tree_body(&store, &seed_type, version.object, version.produces)?
             .ok_or_else(|| XrpcError::internal("a seeded record has no body"))?;
-        let number = numbers
-            .get(version.address.collection())
-            .copied()
-            .unwrap_or(SubjectNumber::FIRST);
-        numbers.insert(
-            version.address.collection().clone(),
-            number
-                .after()
-                .ok_or_else(|| XrpcError::internal("a collection has numbered past what fits"))?,
-        );
-        let collection = version.address.collection().as_str().to_owned();
+        let taken = spent.entry(version.address.collection().clone()).or_default();
+        let number = match seeded_number.filter(|number| !taken.contains(number)) {
+            Some(number) => number,
+            None => {
+                let mut number = numbers
+                    .get(version.address.collection())
+                    .copied()
+                    .unwrap_or(SubjectNumber::FIRST);
+                while taken.contains(&number) {
+                    number = number.after().ok_or_else(|| {
+                        XrpcError::internal("a collection has numbered past what fits")
+                    })?;
+                }
+                numbers.insert(
+                    version.address.collection().clone(),
+                    number.after().ok_or_else(|| {
+                        XrpcError::internal("a collection has numbered past what fits")
+                    })?,
+                );
+                number
+            }
+        };
+        taken.insert(number);
+        let collection = version.address.collection().clone();
         let creation = Creation {
             address: version.address.clone(),
             author,
@@ -1022,14 +1050,23 @@ pub(crate) fn convert_seeded(
             created_at,
             produces: version.produces,
         };
-        let outcome = knot_cobs::settle_stored(&store, &home, repo, signer, &collection, creation, body)?
-            .ok_or_else(|| {
-                XrpcError::bad_gateway(format!(
-                    "the foster knot serves {collection} under an unknown history model"
-                ))
-            })?;
+        let outcome = knot_cobs::settle_stored(
+            &store,
+            &home,
+            repo,
+            signer,
+            &collection,
+            creation,
+            body.clone(),
+        )?
+        .ok_or_else(|| {
+            XrpcError::bad_gateway(format!(
+                "the foster knot serves {collection} under an unknown history model"
+            ))
+        })?;
         settled.push(Converted {
             version,
+            body,
             settled: outcome,
         });
     }

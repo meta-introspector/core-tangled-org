@@ -34,7 +34,7 @@ use knot_types::crypto::{KeyCodec, PublicKey as CryptoKey};
 use knot_types::{
     AccountDid, ActorId, ContributionPolicy, MstKey, OwnerDid, RecordAddress, RecordBody,
     RecordBodyError, RecordCid, RecordCollection, RecordRkey, RepoDid, RepoName, RepoRkey,
-    UnixSeconds,
+    SubjectNumber, UnixSeconds,
 };
 use url::Url;
 
@@ -80,6 +80,8 @@ struct SeedRecord {
     author: AccountDid,
     #[serde(rename = "createdAt")]
     created_at: UnixSeconds,
+    #[serde(rename = "subjectNumber", default)]
+    subject_number: Option<SubjectNumber>,
     record: serde_json::Value,
 }
 
@@ -107,6 +109,8 @@ struct AckInput {
     #[serde(rename = "ackedAt")]
     acked_at: UnixSeconds,
     signature: String,
+    #[serde(default)]
+    superseded: Vec<RecordAddress>,
 }
 
 #[derive(Serialize)]
@@ -117,6 +121,12 @@ pub(crate) struct AckSigned<'a> {
     pub(crate) records: RecordCount,
     #[serde(rename = "ackedAt")]
     pub(crate) acked_at: UnixSeconds,
+    #[serde(skip_serializing_if = "nothing_superseded")]
+    pub(crate) superseded: &'a [RecordAddress],
+}
+
+fn nothing_superseded(superseded: &[RecordAddress]) -> bool {
+    superseded.is_empty()
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
@@ -137,6 +147,7 @@ struct CheckedRecord {
     address: RecordAddress,
     author: AccountDid,
     created_at: UnixSeconds,
+    number: Option<SubjectNumber>,
     body: RecordBody,
 }
 
@@ -148,6 +159,16 @@ enum SeedAdmission {
         "createdAt {0} is before epoch or more than a whole-ass day ahead of the knot, what the helly"
     )]
     Stamp(UnixSeconds),
+    #[error("the record's $type isn't {0}, so it doesn't belong in that collection")]
+    TypeMismatch(String),
+    #[error("{0} never settles on an upgraded knot, so a shadow of it could never come home")]
+    Unsettleable(String),
+    #[error("the record doesn't decode as its collection's shape: {0}")]
+    Undecodable(String),
+    #[error("a string in the record contains a NUL byte, which no at:// record allows")]
+    Nul,
+    #[error("the ticket's title is blank, and a blank ticket can't come home as a real record")]
+    BlankTitle,
     #[error(transparent)]
     Body(#[from] RecordBodyError),
 }
@@ -164,11 +185,36 @@ impl CheckedRecord {
         {
             return Err(SeedAdmission::Stamp(record.created_at));
         }
+        if record.record["$type"].as_str() != Some(record.collection.as_str()) {
+            return Err(SeedAdmission::TypeMismatch(record.collection.as_str().to_owned()));
+        }
+        if contains_nul(&record.record) {
+            return Err(SeedAdmission::Nul);
+        }
+        if record.collection.as_str() == knot_record::ticket::TICKET_COLLECTION
+            && record.record["title"]["$type"].as_str() == Some(knot_record::ticket::INLINE_MARKUP)
+            && record
+                .record["title"]["text"]
+                .as_str()
+                .is_some_and(|text| text.trim().is_empty())
+        {
+            return Err(SeedAdmission::BlankTitle);
+        }
         let body = RecordBody::from_cbor(&json_to_ipld(&record.record))?;
+        match knot_cobs::validate_stored(&record.collection, &body) {
+            None => {
+                return Err(SeedAdmission::Unsettleable(
+                    record.collection.as_str().to_owned(),
+                ))
+            }
+            Some(Err(why)) => return Err(SeedAdmission::Undecodable(why)),
+            Some(Ok(())) => {}
+        }
         Ok(Self {
             address: RecordAddress::new(record.collection, record.rkey),
             author: record.author,
             created_at: record.created_at,
+            number: record.subject_number,
             body,
         })
     }
@@ -180,6 +226,15 @@ const BASE64_STANDARD_INDIFFERENT: base64::engine::GeneralPurpose =
         base64::engine::GeneralPurposeConfig::new()
             .with_decode_padding_mode(base64::engine::DecodePaddingMode::Indifferent),
     );
+
+fn contains_nul(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::String(text) => text.contains('\0'),
+        serde_json::Value::Array(items) => items.iter().any(contains_nul),
+        serde_json::Value::Object(fields) => fields.values().any(contains_nul),
+        _ => false,
+    }
+}
 
 fn json_to_ipld(value: &serde_json::Value) -> Ipld {
     use base64::Engine as _;
@@ -226,6 +281,8 @@ pub(crate) struct Seeded {
     author: AccountDid,
     produces: RecordCid,
     created_at: UnixSeconds,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    number: Option<SubjectNumber>,
 }
 
 impl ChangePayload for Seeded {
@@ -401,6 +458,7 @@ async fn ack_handover<H: HttpTransport, C: Clock>(
         repo_did: &input.repo_did,
         records: input.records,
         acked_at: input.acked_at,
+        superseded: &input.superseded,
     };
     let bytes = serde_ipld_dagcbor::to_vec(&signed)
         .map_err(|error| XrpcError::internal(error.to_string()))?;
@@ -414,7 +472,7 @@ async fn ack_handover<H: HttpTransport, C: Clock>(
             "the ack signature doesn't verify against the origin knot's key",
         ));
     }
-    spot_check_record(state, &origin, &input.repo_did).await?;
+    spot_check_record(state, &origin, &input.repo_did, &input.superseded).await?;
     retire(state, &input.repo_did, input.acked_at).await?;
     Ok((StatusCode::OK, Json(serde_json::json!({}))).into_response())
 }
@@ -482,6 +540,7 @@ async fn spot_check_record<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     origin: &Url,
     repo: &RepoDid,
+    superseded: &[RecordAddress],
 ) -> Result<(), XrpcError> {
     let layout = state.layout.clone();
     let repo = repo.clone();
@@ -494,7 +553,10 @@ async fn spot_check_record<H: HttpTransport, C: Clock>(
         }
     })
     .await?;
-    let Some(version) = versions.first() else {
+    let Some(version) = versions
+        .iter()
+        .find(|version| !superseded.contains(&version.address))
+    else {
         return Ok(());
     };
     let mut url = origin_url(origin, "xrpc/com.atproto.repo.getRecord")?;
@@ -503,10 +565,10 @@ async fn spot_check_record<H: HttpTransport, C: Clock>(
         .append_pair("collection", version.address.collection().as_str())
         .append_pair("rkey", version.address.rkey().as_str());
     let served = get_json(state.git_http.as_ref(), url, "origin knot").await?;
-    let cid = served["cid"]
-        .as_str()
-        .ok_or_else(|| XrpcError::bad_gateway("the origin knot served getRecord without a cid"))?;
-    if cid != version.produces.cid().to_string() {
+    let cid = served["cid"].as_str().and_then(RecordCid::parse).ok_or_else(|| {
+        XrpcError::bad_gateway("the origin knot served getRecord without a cid it can name")
+    })?;
+    if cid != version.produces {
         return Err(XrpcError::bad_gateway(format!(
             "the origin knot serves {} at {cid} while the shadow recorded {}",
             version.address.at_uri(&repo),
@@ -597,6 +659,14 @@ pub(crate) fn origin_url(base: &Url, path: &str) -> Result<Url, XrpcError> {
         .map_err(|_| XrpcError::bad_gateway("the origin knot's endpoint can't take a path"))?
         .extend(path.split('/'));
     Ok(url)
+}
+
+pub(crate) fn origin_root(base: &Url, path: &str) -> Url {
+    let mut url = base.clone();
+    url.set_path(path);
+    url.set_query(None);
+    url.set_fragment(None);
+    url
 }
 
 fn hosted<H: HttpTransport, C: Clock>(
@@ -787,6 +857,7 @@ fn seed_one(
             author: checked.author.clone(),
             produces,
             created_at: checked.created_at,
+            number: checked.number,
         },
         record: Record::version(body.clone()),
     };

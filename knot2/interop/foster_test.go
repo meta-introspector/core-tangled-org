@@ -77,7 +77,7 @@ func seedRequest(t *testing.T) (map[string]any, syntax.RecordKey) {
 			"record": map[string]any{
 				"$type":         ticketCollection,
 				"title":         map[string]any{"$type": "org.tangled.markup.markdown#inline", "text": "a feral pearl"},
-				"state":         "feral",
+				"state":         "open",
 				"createdAt":     fosterCreatedAt,
 				"x-tngl-editor": fosterOwner,
 			},

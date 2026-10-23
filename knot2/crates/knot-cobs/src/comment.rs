@@ -14,12 +14,29 @@ pub struct Comment {
 #[derive(Deserialize)]
 pub(crate) struct StoredRef {
     pub(crate) uri: AtUri<String>,
-    pub(crate) cid: RecordCid,
+    pub(crate) cid: StoredCid,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+pub(crate) enum StoredCid {
+    Link(RecordCid),
+    Text(String),
+}
+
+impl StoredCid {
+    pub(crate) fn resolve(self) -> Result<RecordCid, String> {
+        match self {
+            StoredCid::Link(cid) => Ok(cid),
+            StoredCid::Text(sent) => RecordCid::parse(&sent)
+                .ok_or_else(|| format!("`cid` must be a CID, and this one doesn't parse: {sent}")),
+        }
+    }
 }
 
 fn stored_ref(reference: StoredRef) -> Result<CommentRef, String> {
     let (_, address) = RecordAddress::parse_at_uri(&reference.uri).map_err(|error| error.to_string())?;
-    Ok(CommentRef::new(address, reference.cid))
+    Ok(CommentRef::new(address, reference.cid.resolve()?))
 }
 
 #[derive(Deserialize)]
@@ -33,7 +50,7 @@ fn decode_stored(body: &RecordBody) -> Result<Comment, String> {
     let stored: StoredComment = serde_ipld_dagcbor::from_slice(body.as_bytes())
         .map_err(|error| error.to_string())?;
     Ok(Comment {
-        subject: stored.subject.cid,
+        subject: stored.subject.cid.resolve()?,
         reply: stored.reply_to.map(stored_ref).transpose()?,
     })
 }

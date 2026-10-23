@@ -1758,7 +1758,11 @@ fn a_real_run_refuses_the_key_at_the_target_before_it_touches_a_repo() {
     let forced = run_migrate(&fx, &host_key, &["--force-host-key"]);
     let stdout = String::from_utf8_lossy(&forced.stdout).to_string();
     let stderr = String::from_utf8_lossy(&forced.stderr).to_string();
-    assert!(forced.status.success(), "{stdout}{stderr}");
+    assert!(!forced.status.success(), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("the migration skipped 4 repos"),
+        "the fixture skips 4, and a scripted cutover needs the skips in the exit: {stderr}"
+    );
     assert_eq!(
         std::fs::read(&destination).unwrap(),
         std::fs::read(&host_key).unwrap(),
@@ -1799,7 +1803,11 @@ fn a_real_run_refuses_an_unreadable_source_until_it_is_told_to_skip_it() {
     );
     let stdout = String::from_utf8_lossy(&outcome.stdout).to_string();
     let stderr = String::from_utf8_lossy(&outcome.stderr).to_string();
-    assert!(outcome.status.success(), "{stdout}{stderr}");
+    assert!(!outcome.status.success(), "{stdout}{stderr}");
+    assert!(
+        stderr.contains("the migration skipped 4 repos"),
+        "the unreadable repo opted out of the exit, so the four the operator never chose still reach it: {stderr}"
+    );
     let adopted = map_probing(&fx, |did| match did.as_str() {
         "did:plc:limpet" => adopt::SourceProbe::Unreadable(std::io::ErrorKind::PermissionDenied),
         _ => adopt::probe_source(&fx.source_repos, did),

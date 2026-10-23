@@ -159,17 +159,20 @@ struct Probed<'a> {
     existing: &'a Path,
 }
 
+pub fn nearest_existing(path: &Path) -> &Path {
+    path.ancestors()
+        .find(|candidate| match std::fs::symlink_metadata(candidate) {
+            Ok(_) => true,
+            Err(error) => !adopt::reads_as_absent(&error),
+        })
+        .unwrap_or_else(|| Path::new("."))
+}
+
 impl<'a> Probed<'a> {
     fn nearest(scan_path: &'a Path) -> Self {
         Self {
             scan_path,
-            existing: scan_path
-                .ancestors()
-                .find(|candidate| match std::fs::symlink_metadata(candidate) {
-                    Ok(_) => true,
-                    Err(error) => !adopt::reads_as_absent(&error),
-                })
-                .unwrap_or_else(|| Path::new(".")),
+            existing: nearest_existing(scan_path),
         }
     }
 

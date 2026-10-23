@@ -298,7 +298,7 @@ fn foster_seed_body(repo_did: &str) -> serde_json::Value {
             "record": {
                 "$type": "org.tangled.track.ticket",
                 "title": {"$type": "org.tangled.markup.markdown#inline", "text": "a feral pearl"},
-                "state": "feral",
+                "state": "open",
                 "createdAt": FOSTER_CREATED_AT,
                 "x-tngl-editor": FOSTER_OWNER,
             },
@@ -374,7 +374,7 @@ async fn a_fostered_record_survives_a_restart() {
             "record": {
                 "$type": "org.tangled.track.ticket",
                 "title": {"$type": "org.tangled.markup.markdown#inline", "text": "a feral pearl"},
-                "state": "feral",
+                "state": "open",
                 "createdAt": FOSTER_CREATED_AT,
                 "x-tngl-editor": FOSTER_OWNER,
             },

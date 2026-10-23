@@ -10,14 +10,19 @@ use axum::response::{IntoResponse, Response};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use http::{HeaderMap, StatusCode};
+use ipld_core::ipld::Ipld;
 use knot_acl::{KnotAcl, can_admin_knot};
 use knot_capability::Capability;
 use knot_cob::{ChangeId, CobHome, CobStore, parse_cob_ref};
 use knot_git::{RefUpdate, Repo};
 use knot_index::Resolved;
+use knot_lfs::{ClaimedSize, LfsOid, LfsStore, Pool, UploadAdmission};
 use knot_record::chain;
 use knot_runtime::{Clock, HttpRequest, HttpTransport, Signer};
-use knot_types::{ActorId, CobId, ObjectFormat, Oid, RefName, RepoDid, TypeName, UnixSeconds};
+use knot_types::{
+    ActorId, BlobCid, CobId, ObjectFormat, Oid, RecordAddress, RecordCid, RefName, RepoDid,
+    Sha256Digest, TypeName, UnixSeconds,
+};
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -36,11 +41,16 @@ pub(crate) const SETTLED: &str = "tangled.handover.done";
 const COBS_PREFIX: &str = "refs/cobs/";
 const BOOT_WIDTH: usize = 4;
 const FOSTER_DOWN_AFTER: usize = 3;
+const ACK_BACKOFF_SECS: [u64; 3] = [1, 4, 0];
+const KNOT_DOC_POLLS: usize = 12;
+const CONFIRM_PAGES_AT_MOST: usize = 1_000;
 
 #[derive(Default)]
 pub struct HandoverSessions {
     running: std::sync::Mutex<BTreeMap<RepoDid, CancellationToken>>,
 }
+
+pub(crate) type IdentityCache = Arc<std::sync::Mutex<BTreeMap<Url, ActorId>>>;
 
 impl HandoverSessions {
     fn locked(&self) -> std::sync::MutexGuard<'_, BTreeMap<RepoDid, CancellationToken>> {
@@ -168,16 +178,26 @@ pub(crate) async fn trigger<H: HttpTransport, C: Clock>(
     let input: HandoverInput = decode(&body)?;
     crate::reads::require_hosted(&state, input.repo_did.clone())?;
     let foster = FosterKnot::new(&input.foster_url).map_err(XrpcError::invalid_request)?;
+    let repo_path = state
+        .layout
+        .repo_path(&input.repo_did)
+        .map_err(|error| XrpcError::internal(error.to_string()))?;
+    if repo_path.join(SETTLED).exists() {
+        return Ok((
+            StatusCode::OK,
+            Json(serde_json::json!({
+                "repoDid": input.repo_did,
+                "state": "done",
+            })),
+        )
+            .into_response());
+    }
     let lease = state
         .handover_sessions
         .acquire(&input.repo_did)
         .ok_or_else(|| {
             XrpcError::conflict("a handover for this repo is already running on this knot")
         })?;
-    let repo_path = state
-        .layout
-        .repo_path(&input.repo_did)
-        .map_err(|error| XrpcError::internal(error.to_string()))?;
     HandoverJob {
         repo: input.repo_did.clone(),
         foster: foster.clone(),
@@ -186,7 +206,12 @@ pub(crate) async fn trigger<H: HttpTransport, C: Clock>(
     }
     .write(&repo_path)
     .map_err(|error| XrpcError::internal(format!("writing the handover job: {error}")))?;
-    tokio::spawn(drive(Arc::clone(&state), input.repo_did.clone(), lease));
+    tokio::spawn(drive(
+        Arc::clone(&state),
+        input.repo_did.clone(),
+        lease,
+        Arc::new(std::sync::Mutex::new(BTreeMap::new())),
+    ));
     Ok((
         StatusCode::OK,
         Json(serde_json::json!({
@@ -251,13 +276,14 @@ async fn drive<H: HttpTransport, C: Clock>(
     state: Arc<XrpcState<H, C>>,
     repo: RepoDid,
     lease: HandoverLease,
+    identities: IdentityCache,
 ) -> Result<crate::foster::RecordCount, XrpcError> {
     tokio::select! {
         () = lease.token.cancelled() => {
             tracing::info!(repo = %repo, "the handover was canceled. its job is abandoned");
             Ok(crate::foster::RecordCount::new(0))
         }
-        outcome = finish(&state, &repo) => {
+        outcome = finish(&state, &repo, &identities) => {
             match &outcome {
                 Ok(records) => tracing::info!(repo = %repo, records = records.get(), "the handover finished. every fostered record of this repo is home"),
                 Err(error) => tracing::error!(repo = %repo, %error, "the handover didn't complete. its job stays for a replay"),
@@ -270,6 +296,7 @@ async fn drive<H: HttpTransport, C: Clock>(
 pub(crate) async fn finish<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     repo: &RepoDid,
+    identities: &IdentityCache,
 ) -> Result<crate::foster::RecordCount, XrpcError> {
     let repo_path = state
         .layout
@@ -288,7 +315,7 @@ pub(crate) async fn finish<H: HttpTransport, C: Clock>(
             )));
         }
     };
-    match handover(state, repo, &job.foster).await {
+    match handover(state, repo, &job.foster, identities).await {
         Ok(records) => {
             std::fs::remove_file(repo_path.join(SIDECAR)).map_err(|error| {
                 XrpcError::internal(format!("retiring the finished handover job: {error}"))
@@ -316,6 +343,7 @@ async fn handover<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     repo: &RepoDid,
     foster: &FosterKnot,
+    identities: &IdentityCache,
 ) -> Result<crate::foster::RecordCount, XrpcError> {
     let url = foster.url(repo.as_str());
     let (object_format, advertised) = match advertised_cobs(state, &url).await? {
@@ -334,7 +362,7 @@ async fn handover<H: HttpTransport, C: Clock>(
              can't hand anything back"
         )));
     }
-    let key = foster_key(state, foster).await?;
+    let key = foster_key(state, foster, identities).await?;
     let upstream = Upstream::Remote(url);
 
     let layout = state.layout.clone();
@@ -369,7 +397,7 @@ async fn handover<H: HttpTransport, C: Clock>(
     let target = repo.clone();
     let graphs = advertised.clone();
     let placed = local;
-    let seeded = run_blocking(move || {
+    let (converted, seeded) = run_blocking(move || {
         let _guard = settled.cob_locks.repo(&target);
         let git = settled.layout.open(&target)?;
         let store = CobStore::new(&git);
@@ -395,13 +423,19 @@ async fn handover<H: HttpTransport, C: Clock>(
         let converted = crate::social::convert_seeded(&git, &target, &signer)?;
         crate::social::reconcile(&settled, &git, &target, &signer, settled.now())?;
         confirm_local_leaves(&git, &converted)?;
-        crate::foster::seeded_versions(&store)
+        Ok((converted, crate::foster::seeded_versions(&store)?))
     })
     .await?;
+    transfer_blobs(state, foster, repo, &converted).await?;
     confirm_foster_serving(state, foster, repo, &seeded).await?;
     prune_seeded(state, repo).await?;
     let records = crate::foster::RecordCount::new(seeded.len());
-    send_ack(state, foster, repo, records, state.now()).await?;
+    let superseded: Vec<RecordAddress> = converted
+        .iter()
+        .filter(|converted| matches!(converted.settled, knot_cobs::Settled::Superseded))
+        .map(|converted| converted.version.address.clone())
+        .collect();
+    send_ack(state, foster, repo, records, &superseded, state.now()).await?;
     Ok(records)
 }
 
@@ -517,7 +551,7 @@ fn confirm_local_leaves(
     converted: &[crate::social::Converted],
 ) -> Result<(), XrpcError> {
     let leaves = futures::executor::block_on(chain::leaves(git))?;
-    converted.iter().try_for_each(|crate::social::Converted { version, settled }| {
+    converted.iter().try_for_each(|crate::social::Converted { version, settled, .. }| {
         if matches!(settled, knot_cobs::Settled::Superseded) {
             return Ok(());
         }
@@ -556,7 +590,7 @@ pub(crate) async fn knot_identity<H: HttpTransport, C: Clock>(
     if !advertises(&described, capability) {
         return Err(XrpcError::invalid_request(format!("{did} {lacking}")));
     }
-    let document_url = crate::foster::origin_url(base, ".well-known/did.json")?;
+    let document_url = crate::foster::origin_root(base, ".well-known/did.json");
     let document = get_json(state.git_http.as_ref(), document_url, who).await?;
     if document["id"].as_str() != Some(did.as_str()) {
         return Err(XrpcError::bad_gateway(format!(
@@ -578,13 +612,30 @@ pub(crate) async fn knot_identity<H: HttpTransport, C: Clock>(
 async fn foster_key<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     foster: &FosterKnot,
+    identities: &IdentityCache,
 ) -> Result<ActorId, XrpcError> {
-    let multibase = knot_identity(
-        state, &foster.0, "foster knot", &Capability::Foster, "doesn't take fostered repos",
-    )
-    .await?;
-    ActorId::new(multibase)
-        .map_err(|_| XrpcError::bad_gateway("the foster knot's multikey doesn't parse as a key"))
+    let cached = identities
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .get(&foster.0)
+        .cloned();
+    match cached {
+        Some(actor) => Ok(actor),
+        None => {
+            let multibase = knot_identity(
+                state, &foster.0, "foster knot", &Capability::Foster, "doesn't take fostered repos",
+            )
+            .await?;
+            let actor = ActorId::new(multibase).map_err(|_| {
+                XrpcError::bad_gateway("the foster knot's multikey doesn't parse as a key")
+            })?;
+            identities
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .insert(foster.0.clone(), actor.clone());
+            Ok(actor)
+        }
+    }
 }
 
 async fn confirm_foster_serving<H: HttpTransport, C: Clock>(
@@ -593,20 +644,79 @@ async fn confirm_foster_serving<H: HttpTransport, C: Clock>(
     repo: &RepoDid,
     seeded: &[crate::foster::SeededVersion],
 ) -> Result<(), XrpcError> {
+    let collections: BTreeSet<_> = seeded
+        .iter()
+        .map(|version| version.address.collection())
+        .collect();
+    let mut served: BTreeMap<RecordAddress, RecordCid> = BTreeMap::new();
+    for collection in collections {
+        let mut cursor: Option<String> = None;
+        let mut asked: BTreeSet<String> = BTreeSet::new();
+        loop {
+            if asked.len() >= CONFIRM_PAGES_AT_MOST {
+                return Err(XrpcError::bad_gateway(format!(
+                    "the foster knot pages past {CONFIRM_PAGES_AT_MOST} pages of {collection} \
+                     records without ending, so its shadow can't be confirmed"
+                )));
+            }
+            let mut url = foster.url("xrpc/com.atproto.repo.listRecords");
+            url.query_pairs_mut()
+                .append_pair("repo", repo.as_str())
+                .append_pair("collection", collection.as_str())
+                .append_pair("limit", "100");
+            if let Some(at) = &cursor {
+                url.query_pairs_mut().append_pair("cursor", at);
+            }
+            let page = get_json(state.git_http.as_ref(), url, "foster knot").await?;
+            let records = page["records"].as_array().ok_or_else(|| {
+                XrpcError::bad_gateway(format!(
+                    "the foster knot returned a listRecords page for {collection} with no \
+                     records list"
+                ))
+            })?;
+            let empty = records.is_empty();
+            for record in records {
+                let address = record["uri"].as_str().and_then(|uri| {
+                    uri.strip_prefix(&format!("at://{}/", repo))
+                        .and_then(|path| RecordAddress::parse_path(path).ok())
+                });
+                let address = address.ok_or_else(|| {
+                    XrpcError::bad_gateway(format!(
+                        "the foster knot's listRecords page for {collection} includes a record \
+                         outside this repo: {}",
+                        record["uri"]
+                    ))
+                })?;
+                let cid = record["cid"].as_str().and_then(RecordCid::parse).ok_or_else(|| {
+                    XrpcError::bad_gateway(format!(
+                        "the foster knot's listRecords page serves {address:?} without a cid it can name"
+                    ))
+                })?;
+                served.insert(address, cid);
+            }
+            cursor = page["cursor"]
+                .as_str()
+                .filter(|at| !at.is_empty())
+                .map(str::to_owned);
+            if cursor.is_none() || empty {
+                break;
+            }
+            if cursor.as_deref().is_some_and(|at| !asked.insert(at.to_owned())) {
+                return Err(XrpcError::bad_gateway(format!(
+                    "the foster knot keeps returning the same page of {collection} records, so \
+                     its shadow can't be confirmed"
+                )));
+            }
+        }
+    }
     for version in seeded {
-        let mut url = foster.url("xrpc/com.atproto.repo.getRecord");
-        url.query_pairs_mut()
-            .append_pair("repo", repo.as_str())
-            .append_pair("collection", version.address.collection().as_str())
-            .append_pair("rkey", version.address.rkey().as_str());
-        let served = get_json(state.git_http.as_ref(), url, "foster knot").await?;
-        let cid = served["cid"].as_str().ok_or_else(|| {
+        let cid = served.get(&version.address).ok_or_else(|| {
             XrpcError::bad_gateway(format!(
-                "the foster knot served getRecord for {} without a cid",
+                "the foster knot's records no longer include {}, so its shadow can't be confirmed",
                 version.address.at_uri(repo)
             ))
         })?;
-        if cid != version.produces.cid().to_string() {
+        if cid != &version.produces {
             return Err(XrpcError::internal(format!(
                 "the foster knot serves {} at {cid} while the knot's graph recorded {}",
                 version.address.at_uri(repo),
@@ -615,6 +725,135 @@ async fn confirm_foster_serving<H: HttpTransport, C: Clock>(
         }
     }
     Ok(())
+}
+
+fn collect_blob_cids(value: &Ipld, found: &mut BTreeSet<BlobCid>) -> Result<(), String> {
+    match value {
+        Ipld::Map(fields) => {
+            if matches!(fields.get("$type"), Some(Ipld::String(kind)) if kind.as_str() == "blob")
+                && let Some(Ipld::Link(link)) = fields.get("ref")
+            {
+                found.insert(BlobCid::new(*link).ok_or_else(|| link.to_string())?);
+            }
+            fields.values().try_for_each(|field| collect_blob_cids(field, found))?;
+        }
+        Ipld::List(items) => items.iter().try_for_each(|item| collect_blob_cids(item, found))?,
+        _ => {}
+    }
+    Ok(())
+}
+
+async fn transfer_blobs<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    foster: &FosterKnot,
+    repo: &RepoDid,
+    converted: &[crate::social::Converted],
+) -> Result<(), XrpcError> {
+    let mut wanted = BTreeSet::new();
+    for converted in converted {
+        if matches!(converted.settled, knot_cobs::Settled::Superseded) {
+            continue;
+        }
+        let body: Ipld = serde_ipld_dagcbor::from_slice(converted.body.as_bytes()).map_err(
+            |error| XrpcError::internal(format!("a settled record body wouldn't decode: {error}")),
+        )?;
+        collect_blob_cids(&body, &mut wanted)
+            .map_err(|cid| XrpcError::bad_gateway(format!("a blob ref the store can't take: {cid}")))?;
+    }
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    let lfs = state.lfs.as_ref().ok_or_else(crate::blobs::store_absent)?;
+    for cid in wanted {
+        let oid = LfsOid::from_digest(cid.digest());
+        if probe_blob(Arc::clone(&lfs.handle.store), repo, &oid)
+            .await?
+            .is_some()
+        {
+            continue;
+        }
+        let mut url = foster.url("xrpc/com.atproto.sync.getBlob");
+        url.query_pairs_mut()
+            .append_pair("did", repo.as_str())
+            .append_pair("cid", &cid.to_string());
+        let bytes = fetch_blob(state, &url, &cid).await?;
+        let claimed = ClaimedSize::new(bytes.len() as u64);
+        let permit = lfs.handle.admission.admit(claimed).map_err(|error| {
+            XrpcError::internal(format!("the blob store can't take the transferred bytes: {error}"))
+        })?;
+        let stored = Arc::clone(&lfs.handle.store);
+        let target = repo.clone();
+        let owned = oid.clone();
+        run_blocking(move || {
+            let outcome = stored.put(
+                Pool::Attachments,
+                &target,
+                &owned,
+                claimed,
+                &mut &bytes[..],
+            );
+            drop(permit);
+            outcome.map_err(|error| XrpcError::internal(error.to_string()))
+        })
+        .await?;
+        if probe_blob(Arc::clone(&lfs.handle.store), repo, &oid)
+            .await?
+            .is_none()
+        {
+            return Err(XrpcError::internal(format!(
+                "the blob store didn't keep the bytes it just stored for {cid}"
+            )));
+        }
+    }
+    Ok(())
+}
+
+async fn probe_blob(
+    store: Arc<knot_lfs::DiskStore>,
+    repo: &RepoDid,
+    oid: &LfsOid,
+) -> Result<Option<knot_lfs::LfsSize>, XrpcError> {
+    let target = repo.clone();
+    let oid = oid.clone();
+    run_blocking(move || {
+        store
+            .probe(Pool::Attachments, &target, &oid)
+            .map_err(|error| XrpcError::internal(error.to_string()))
+    })
+    .await
+}
+
+async fn fetch_blob<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    url: &Url,
+    cid: &BlobCid,
+) -> Result<Bytes, XrpcError> {
+    let response = state
+        .git_http
+        .execute(HttpRequest::get(url.clone()))
+        .await
+        .map_err(|error| {
+            XrpcError::bad_gateway(format!(
+                "the foster knot's bytes for blob {cid} are unreachable: {error}"
+            ))
+        })?;
+    if response.status == StatusCode::TOO_MANY_REQUESTS {
+        return Err(XrpcError::throttled(format!(
+            "the foster knot is rate-limiting the blob fetch for {cid}"
+        )));
+    }
+    if !response.status.is_success() {
+        return Err(XrpcError::bad_gateway(format!(
+            "the foster knot returned {} for blob {cid}",
+            response.status.as_u16()
+        )));
+    }
+    if BlobCid::from_digest(Sha256Digest::hash(&response.body)) != *cid {
+        return Err(XrpcError::bad_gateway(format!(
+            "the bytes the foster knot served for {cid} don't hash to that cid"
+        )));
+    }
+    Ok(response.body)
 }
 
 #[derive(Serialize)]
@@ -629,6 +868,7 @@ async fn send_ack<H: HttpTransport, C: Clock>(
     foster: &FosterKnot,
     repo: &RepoDid,
     records: crate::foster::RecordCount,
+    superseded: &[RecordAddress],
     now: UnixSeconds,
 ) -> Result<(), XrpcError> {
     let signer = state.secrets.signer(&state.knot_did)?;
@@ -637,6 +877,7 @@ async fn send_ack<H: HttpTransport, C: Clock>(
         repo_did: repo,
         records,
         acked_at: now,
+        superseded,
     };
     let bytes = serde_ipld_dagcbor::to_vec(&signed)
         .map_err(|error| XrpcError::internal(error.to_string()))?;
@@ -644,27 +885,83 @@ async fn send_ack<H: HttpTransport, C: Clock>(
         signed,
         signature: URL_SAFE_NO_PAD.encode(signer.sign(&bytes).as_bytes()),
     };
-    let body = serde_json::to_vec(&ack)
+    let body: Bytes = serde_json::to_vec(&ack)
         .map_err(|error| XrpcError::internal(error.to_string()))?
         .into();
-    let response = state
-        .git_http
-        .execute(HttpRequest::post(
-            foster.url(ACK_ROUTE.trim_start_matches('/')),
-            body,
-        ))
-        .await
-        .map_err(|error| {
-            XrpcError::bad_gateway(format!("the foster knot wouldn't take the ack: {error}"))
-        })?;
-    if response.status.is_success() {
-        return Ok(());
+    let url = foster.url(ACK_ROUTE.trim_start_matches('/'));
+    let mut rejected = None;
+    let mut unreachable = None;
+    for (attempt, backoff) in ACK_BACKOFF_SECS.iter().enumerate() {
+        match state
+            .git_http
+            .execute(HttpRequest::post(url.clone(), body.clone()))
+            .await
+        {
+            Ok(response) if response.status.is_success() => return Ok(()),
+            Ok(response) => {
+                rejected = Some((response.status, response.body));
+                unreachable = None;
+            }
+            Err(error) => {
+                unreachable = Some(error.to_string());
+                rejected = None;
+            }
+        }
+        let semantic = rejected.as_ref().is_some_and(|(status, _)| {
+            *status != StatusCode::TOO_MANY_REQUESTS && status.as_u16() < 500
+        });
+        if semantic {
+            if attempt > 0 || knot_doc_is_ours(state, repo).await {
+                break;
+            }
+            await_knot_doc(state, repo).await;
+        } else {
+            tokio::time::sleep(std::time::Duration::from_secs(*backoff)).await;
+        }
     }
-    Err(XrpcError::bad_gateway(format!(
-        "the foster knot refused the ack with {}: {}",
-        response.status.as_u16(),
-        String::from_utf8_lossy(&response.body)
-    )))
+    Err(match rejected {
+        Some((StatusCode::TOO_MANY_REQUESTS, _)) => {
+            XrpcError::throttled("the foster knot is rate-limiting the ack")
+        }
+        Some((status, body)) => XrpcError::conflict(format!(
+            "the foster knot rejected the ack with {}: {}",
+            status.as_u16(),
+            String::from_utf8_lossy(&body)
+        )),
+        None => XrpcError::bad_gateway(format!(
+            "the foster knot wouldn't take the ack: {}",
+            unreachable.expect("every failed ack attempt leaves its reason")
+        )),
+    })
+}
+
+async fn knot_doc_is_ours<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    repo: &RepoDid,
+) -> bool {
+    state
+        .atproto
+        .resolve_knot_endpoint(repo)
+        .await
+        .is_ok_and(|endpoint| {
+            endpoint.origin().ascii_serialization() == state.knot_service_url.as_str()
+        })
+}
+
+async fn await_knot_doc<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    repo: &RepoDid,
+) {
+    for _ in 0..KNOT_DOC_POLLS {
+        if knot_doc_is_ours(state, repo).await {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+    }
+    tracing::warn!(
+        repo = %repo,
+        "the repo's did document still doesn't point at this knot, so the rejected ack stands"
+    )
 }
 
 pub(crate) async fn get_json(
@@ -675,9 +972,12 @@ pub(crate) async fn get_json(
     let response = http.execute(HttpRequest::get(url)).await.map_err(|error| {
         XrpcError::bad_gateway(format!("the {who} is unreachable: {error}"))
     })?;
+    if response.status == StatusCode::TOO_MANY_REQUESTS {
+        return Err(XrpcError::throttled(format!("the {who} is rate-limiting the handover")));
+    }
     if !response.status.is_success() {
         return Err(XrpcError::bad_gateway(format!(
-            "the {who} returned {} instead of the did document",
+            "the {who} returned {}",
             response.status.as_u16()
         )));
     }
@@ -733,8 +1033,9 @@ pub async fn run_boot<H: HttpTransport, C: Clock>(
     shutdown: CancellationToken,
     auto: Option<FosterKnot>,
 ) {
+    let identities: IdentityCache = Arc::new(std::sync::Mutex::new(BTreeMap::new()));
     if let Some(foster) = &auto {
-        match foster_key(&state, foster).await {
+        match foster_key(&state, foster, &identities).await {
             Ok(_) => {
                 let staged = stage_all(&state, foster);
                 if staged > 0 {
@@ -767,7 +1068,12 @@ pub async fn run_boot<H: HttpTransport, C: Clock>(
             .iter()
             .filter_map(|repo| {
                 let lease = state.handover_sessions.acquire(repo)?;
-                Some(tokio::spawn(drive(Arc::clone(&state), repo.clone(), lease)))
+                Some(tokio::spawn(drive(
+                    Arc::clone(&state),
+                    repo.clone(),
+                    lease,
+                    Arc::clone(&identities),
+                )))
             })
             .collect::<Vec<_>>();
         let mut foster_down = 0usize;

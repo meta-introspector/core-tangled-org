@@ -75,16 +75,27 @@ macro_rules! social_kinds {
             }
         }
 
+        pub fn validate_stored(
+            collection: &knot_types::RecordCollection,
+            record: &knot_types::RecordBody,
+        ) -> Option<Result<(), String>> {
+            match collection.as_str() {
+                $(<$body as $crate::SocialBody>::COLLECTION =>
+                    Some(<$body as $crate::SocialBody>::from_stored(record).map(|_| ())),)+
+                _ => None,
+            }
+        }
+
         pub fn settle_stored(
             store: &knot_cob::CobStore,
             home: &knot_cob::CobHome,
             repo: &knot_types::RepoDid,
             signer: &dyn knot_runtime::Signer,
-            collection: &str,
+            collection: &knot_types::RecordCollection,
             creation: $crate::Creation,
             record: knot_types::RecordBody,
         ) -> Result<Option<$crate::Settled>, $crate::SettleError> {
-            match collection {
+            match collection.as_str() {
                 $(<$body as $crate::SocialBody>::COLLECTION => $crate::social::settle::<$body>(
                     store, home, repo, signer, creation, record,
                 )
