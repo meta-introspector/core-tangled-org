@@ -65,14 +65,13 @@
 	<EmbossFilter />
 	<Navbar />
 	<main>
-		<header class="lg-head">
-			<h1 class="l-heading l-heading-section">
-				<span class="solid">{title}</span>
-			</h1>
-			<p class="lg-subtitle">{subtitle}</p>
-		</header>
-
 		<Container class="lg-grid">
+			<header class="lg-head">
+				<h1 class="l-heading l-heading-section">
+					<span class="solid">{title}</span>
+				</h1>
+				<p class="lg-subtitle">{subtitle}</p>
+			</header>
 			<nav class="lg-toc" aria-label="Contents">
 				<ol>
 					{#each sections as section (section.id)}
@@ -124,14 +123,12 @@
 	.lg-head {
 		display: flex;
 		flex-direction: column;
-		align-items: center;
 		gap: 16px;
-		padding: 72px var(--gutter) 64px;
-		text-align: center;
-		animation: lg-rise 0.7s var(--ease-out) both;
+		padding-block: 72px 16px;
 
 		@media (width >= 64rem) {
-			padding-block: 104px 96px;
+			grid-column: 2;
+			padding-block: 104px 32px;
 		}
 	}
 	.lg-subtitle {
@@ -141,12 +138,12 @@
 
 	.lg :global(.lg-grid) {
 		display: grid;
-		gap: 48px;
-		animation: lg-rise 0.7s var(--ease-out) 0.12s both;
+		gap: 0 48px;
+		animation: lg-rise 0.7s var(--ease-out) both;
 
 		@media (width >= 64rem) {
 			grid-template-columns: 220px minmax(0, 640px);
-			gap: 96px;
+			column-gap: 96px;
 		}
 	}
 
@@ -157,6 +154,8 @@
 			display: block;
 			position: sticky;
 			top: calc(var(--nav-h) + 32px);
+			grid-column: 1;
+			grid-row: 2;
 			align-self: start;
 		}
 
