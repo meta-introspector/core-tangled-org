@@ -29,15 +29,18 @@ pub const TYPE_DISTINCT_AUTHORS: &str = "org.tangled.query.enrichResponse#distin
 pub const TYPE_VIEWER: &str = "org.tangled.query.enrichResponse#viewer";
 /// output of upstream blue.microcosm.identity.resolveMiniDoc
 pub const TYPE_MINIDOC: &str = "blue.microcosm.identity.resolveMiniDoc";
-pub const TYPE_REPO_VIEW_BASIC: &str = "sh.tangled.repo.defs#repoViewBasic";
+pub const TYPE_REPO_VIEW_BASIC: &str = "org.tangled.repo.defs#repoViewBasic";
+/// old web builds still ask for this
+pub const TYPE_REPO_VIEW_BASIC_LEGACY: &str = "sh.tangled.repo.defs#repoViewBasic";
 pub const TYPE_LABELS: &str = "org.tangled.query.enrichResponse#labels";
 
-const KNOWN_TYPES: [&str; 6] = [
+const KNOWN_TYPES: [&str; 7] = [
     TYPE_COUNT,
     TYPE_DISTINCT_AUTHORS,
     TYPE_VIEWER,
     TYPE_MINIDOC,
     TYPE_REPO_VIEW_BASIC,
+    TYPE_REPO_VIEW_BASIC_LEGACY,
     TYPE_LABELS,
 ];
 
@@ -285,7 +288,7 @@ pub async fn enrich(
     let mut data = Map::new();
     let mut refs_by_targets: HashMap<Option<&[String]>, Vec<SubjectRef>> = HashMap::new();
     let mut minidoc_targets: HashMap<Did<DefaultStr>, Vec<LinkSource>> = HashMap::new();
-    let mut view_targets: HashMap<SubjectRef, Vec<LinkSource>> = HashMap::new();
+    let mut view_targets: HashMap<SubjectRef, Vec<(LinkSource, PayloadType)>> = HashMap::new();
     for (descriptor, targets) in descriptors {
         let refs = refs_by_targets
             .entry(descriptor.targets.as_deref())
@@ -377,10 +380,11 @@ pub async fn enrich(
                         payload,
                     );
                 }
-                TYPE_REPO_VIEW_BASIC => {
-                    let sources = view_targets.entry(subject).or_default();
-                    if !sources.contains(&descriptor.source) {
-                        sources.push(descriptor.source.clone());
+                TYPE_REPO_VIEW_BASIC | TYPE_REPO_VIEW_BASIC_LEGACY => {
+                    let asked = view_targets.entry(subject).or_default();
+                    let key = (descriptor.source.clone(), descriptor.ty.clone());
+                    if !asked.contains(&key) {
+                        asked.push(key);
                     }
                 }
                 _ => unreachable!("validated above!"),
@@ -389,24 +393,24 @@ pub async fn enrich(
     }
 
     let viewer = input.viewer.as_ref();
-    let views: Vec<_> = stream::iter(view_targets.into_iter().map(|(subject, sources)| {
+    let views: Vec<_> = stream::iter(view_targets.into_iter().map(|(subject, asked)| {
         let state = &state;
         async move {
             let view = hydrate_repo_view(state, viewer, &subject).await?;
-            Some((subject, sources, view))
+            Some((subject, asked, view))
         }
     }))
     .buffer_unordered(FETCH_CONCURRENCY)
     .filter_map(std::future::ready)
     .collect()
     .await;
-    for (subject, sources, view) in views {
-        for source in sources {
+    for (subject, asked, view) in views {
+        for (source, ty) in asked {
             put(
                 &mut data,
                 subject.as_str(),
                 source.as_str(),
-                TYPE_REPO_VIEW_BASIC,
+                ty.as_str(),
                 view.clone(),
             );
         }
@@ -480,6 +484,10 @@ async fn hydrate_repo_view(
     serde_json::to_value(view).ok()
 }
 
+fn is_repo_view(ty: &str) -> bool {
+    ty == TYPE_REPO_VIEW_BASIC || ty == TYPE_REPO_VIEW_BASIC_LEGACY
+}
+
 /// the only place enrich knows which collections have views
 fn view_type(collection: &str) -> Option<&'static str> {
     match collection {
@@ -504,7 +512,7 @@ fn validate_source(source: &LinkSource, ty: &PayloadType) -> Result<(), XrpcErro
     }
     match source.path {
         SourcePath::Itself => match view_type(source.collection.as_ref()) {
-            Some(view) if view == ty.as_str() => Ok(()),
+            Some(_) if is_repo_view(ty.as_str()) => Ok(()),
             Some(view) => Err(descriptor_error(
                 source,
                 &format!("the record itself only hydrates into {view}"),
@@ -514,7 +522,7 @@ fn validate_source(source: &LinkSource, ty: &PayloadType) -> Result<(), XrpcErro
                 "collection has no view to hydrate",
             )),
         },
-        _ if ty.as_str() == TYPE_REPO_VIEW_BASIC => Err(descriptor_error(
+        _ if is_repo_view(ty.as_str()) => Err(descriptor_error(
             source,
             "views hydrate the record itself; try collection:.",
         )),

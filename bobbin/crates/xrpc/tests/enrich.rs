@@ -41,7 +41,8 @@ const COUNT: &str = "org.tangled.query.enrichResponse#count";
 const DISTINCT_AUTHORS: &str = "org.tangled.query.enrichResponse#distinctAuthors";
 const VIEWER: &str = "org.tangled.query.enrichResponse#viewer";
 const MINIDOC: &str = "blue.microcosm.identity.resolveMiniDoc";
-const REPO_VIEW: &str = "sh.tangled.repo.defs#repoViewBasic";
+const REPO_VIEW: &str = "org.tangled.repo.defs#repoViewBasic";
+const REPO_VIEW_LEGACY: &str = "sh.tangled.repo.defs#repoViewBasic";
 const LABELS: &str = "org.tangled.query.enrichResponse#labels";
 
 fn at(s: &str) -> AtUri<DefaultStr> {
@@ -841,6 +842,48 @@ async fn hydrates_repo_views_by_repo_did() {
         view["viewer"]["star"],
         json!("at://did:plc:b/org.tangled.feed.star/s1")
     );
+}
+
+#[tokio::test]
+async fn repo_views_answer_under_the_name_asked() {
+    let h = Harness::new().await;
+    let owner = did("did:plc:nel");
+    let repo_did = did("did:plc:limpet");
+    viewable_repo_fixture(&h, &owner, &repo_did).await;
+
+    let cases: [&[&str]; 3] = [
+        &[REPO_VIEW],
+        &[REPO_VIEW_LEGACY],
+        &[REPO_VIEW, REPO_VIEW_LEGACY],
+    ];
+    for asked in cases {
+        let enrich: Vec<_> = asked
+            .iter()
+            .map(|ty| json!({ "source": "org.tangled.repo.manifest:.", "type": ty, "targets": ["items[].uri"] }))
+            .collect();
+        let (status, body) = json_response(
+            router(h.state.clone())
+                .oneshot(enrich_request(json!({
+                    "xrpc": "org.tangled.repo.listRepos",
+                    "params": { "subject": owner.as_ref() },
+                    "enrich": enrich
+                })))
+                .await
+                .unwrap(),
+        )
+        .await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let uri = "at://did:plc:limpet/org.tangled.repo.manifest/self";
+        let per_source = &body["data"][uri]["org.tangled.repo.manifest:."];
+        for ty in [REPO_VIEW, REPO_VIEW_LEGACY] {
+            if asked.contains(&ty) {
+                assert_eq!(per_source[ty]["did"], json!(repo_did.as_str()), "{body}");
+            } else {
+                assert!(per_source[ty].is_null(), "{body}");
+            }
+        }
+    }
 }
 
 #[tokio::test]
