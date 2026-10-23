@@ -106,8 +106,10 @@
 				>
 					Check your email
 				</h1>
-				<p class="typography-paragraph-regular text-foreground-default">
-					We sent a link to <span class="font-medium">{sentEmail}</span>.
+				<p class="typography-paragraph-regular text-foreground-muted">
+					We sent a link to <span class="font-medium text-foreground-default"
+						>{sentEmail}</span
+					>.
 				</p>
 				<p class="typography-paragraph-regular text-foreground-muted">
 					Open it to choose your username and password.
