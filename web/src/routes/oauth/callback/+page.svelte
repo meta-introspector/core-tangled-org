@@ -9,6 +9,7 @@
 		stashPendingCallback
 	} from "#lib/auth/pending.ts";
 	import { onMount } from "svelte";
+	import Spinner from "#lib/components/ui/Spinner.svelte";
 
 	const auth = getAuth();
 	const appPath = (path: string) => resolve(path as "/");
@@ -18,7 +19,18 @@
 		// exchange finishes there
 		const params = new URLSearchParams(location.hash.slice(1));
 		const pending = readPendingLogin();
-		if (pending && params.get("state") && (params.get("code") || params.get("error"))) {
+		const error = params.get("error");
+		if (pending && params.get("state") && error) {
+			clearPendingLogin();
+			const query = new URLSearchParams({
+				error: error === "access_denied" ? "access_denied" : "exchange",
+				identifier: pending.handle,
+				return_url: pending.returnTo
+			});
+			location.replace(appPath(`/login?${query}`));
+			return;
+		}
+		if (pending && params.get("state") && params.get("code")) {
 			persistActive(pending.did, pending.handle);
 			stashPendingCallback({ hash: location.hash, login: pending });
 			clearPendingLogin();
@@ -49,5 +61,11 @@
 		<a href={appPath("/login")} class="inline-flex underline">Try again</a>
 	</section>
 {:else}
-	<p class="sr-only" role="status">Signing you in&hellip;</p>
+	<section
+		class="mx-auto flex max-w-compact flex-col items-center gap-md px-7 py-5xl text-center"
+		role="status"
+	>
+		<Spinner class="size-5 text-foreground-muted" />
+		<p class="typography-paragraph-large text-foreground-muted">Signing you in&hellip;</p>
+	</section>
 {/if}

@@ -18,11 +18,14 @@
 	const banner = $derived.by(() => {
 		const code = page.url.searchParams.get("error");
 		if (code === "session") return "Your session expired. Sign in again.";
-		if (code === "access_denied") return "You have not authorized the app.";
+		if (code === "access_denied")
+			return "Sign-in was canceled before it finished. Sign in again to continue.";
 		if (code) return "Something went wrong signing in. Try again.";
 		if (auth.state.kind === "failed") return `${auth.state.message} Try again.`;
 		return null;
 	});
+
+	const canceled = $derived(page.url.searchParams.get("error") === "access_denied");
 
 	let identifier = $state(page.url.searchParams.get("identifier") ?? "");
 	const login = createAction(async (event: SubmitEvent) => {
@@ -99,7 +102,9 @@
 			>
 				<span class="py-2xs" aria-hidden="true"><CircleAlert class="size-3.5" /></span>
 				<div>
-					<h5 data-testid="loginErrorHeading" class="font-medium">Login error</h5>
+					<h5 data-testid="loginErrorHeading" class="font-medium">
+						{canceled ? "Sign-in canceled" : "Login error"}
+					</h5>
 					<p data-testid="loginErrorMessage" class="typography-paragraph-small">
 						{banner}
 					</p>
