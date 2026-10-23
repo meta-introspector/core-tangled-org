@@ -29,7 +29,7 @@ use bobbin_edge_index::{
 };
 use bobbin_knot_proxy::{FillConfig, KnotProxyError, MirrorProxy, ProxyResponse, TicketAuthors};
 use bobbin_record_lru::RecordStore;
-use bobbin_resolver::{IdentityResolveError, IdentityResolver, RepoIdResolver};
+use bobbin_resolver::{HydrantClient, IdentityResolveError, IdentityResolver, RepoIdResolver};
 use bobbin_runtime::{ReqwestHttp, UnixMicros};
 use bobbin_search::{ActorIndex, ActorIndexError, SearchReader};
 use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
@@ -219,6 +219,7 @@ pub struct AppState {
     /// the ingest stream's liveness, absent when nothing publishes it
     pub stream_health: Option<Arc<StreamHealth>>,
     pub moderation: Option<Moderation>,
+    pub hydrant: Option<HydrantClient>,
     cors: Cors,
     service_auth_config: service_auth::ServiceAuthConfig<Arc<Directory>>,
     enrich_router: Arc<std::sync::OnceLock<Router>>,
@@ -270,6 +271,7 @@ impl AppState {
             ),
             stream_health: None,
             moderation: None,
+            hydrant: None,
             cors: Cors::Off,
             service_auth_config: ServiceAuthConfig::new(
                 Did::new_static("did:web:localhost").unwrap(),
@@ -343,6 +345,11 @@ impl AppState {
 
     pub fn with_moderation(mut self, moderation: Option<Moderation>) -> Self {
         self.moderation = moderation;
+        self
+    }
+
+    pub fn with_hydrant(mut self, hydrant: Option<HydrantClient>) -> Self {
+        self.hydrant = hydrant;
         self
     }
 
@@ -615,6 +622,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             &format!("/xrpc/{}", pocket::PUT_PREFERENCES),
             axum::routing::post(pocket::put_preferences),
+        )
+        .route(
+            &format!("/xrpc/{UNMARK_LIAR_ACCOUNT}"),
+            axum::routing::post(unmark_liar_account),
         )
         .merge(mirror_routes())
         .layer(
@@ -3641,6 +3652,46 @@ async fn proxy_mirror_handler(
         .await
         .map(upstream_to_axum)
         .map_err(map_proxy_error)
+}
+
+const UNMARK_LIAR_ACCOUNT: &str = "org.tangled.foster.unmarkLiarAccount";
+
+// hydrant checks the service auth: bobbin resolves dids through hydrant, which
+// serves liar accounts keyless docs
+async fn unmark_liar_account(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, XrpcError> {
+    let hydrant = state
+        .hydrant
+        .as_ref()
+        .ok_or_else(|| XrpcError::UpstreamUnavailable("hydrant is unset".into()))?;
+    let url = hydrant
+        .xrpc_url(UNMARK_LIAR_ACCOUNT)
+        .map_err(|e| XrpcError::UpstreamUnavailable(format!("hydrant: {e}")))?;
+    let mut request = reqwest::Client::new().post(url).body(body);
+    for name in [AUTHORIZATION, CONTENT_TYPE] {
+        if let Some(value) = headers.get(&name) {
+            request = request.header(name, value);
+        }
+    }
+
+    let upstream = request
+        .send()
+        .await
+        .map_err(|e| XrpcError::UpstreamUnavailable(format!("hydrant: {e}")))?;
+
+    let status = upstream.status();
+    let content_type = upstream.headers().get(CONTENT_TYPE).cloned();
+    let mut response = Response::builder()
+        .status(status)
+        .body(Body::from_stream(upstream.bytes_stream()))
+        .expect("response body construction must succeed");
+    if let Some(value) = content_type {
+        response.headers_mut().insert(CONTENT_TYPE, value);
+    }
+    Ok(response)
 }
 
 async fn proxy_mirror_write_handler(

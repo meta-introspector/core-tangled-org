@@ -113,8 +113,8 @@ describe("waitForMigration", () => {
 });
 
 describe("migrationPending with the mock hydrant", () => {
-	it("stays pending until the user's pds has the tombstone", async () => {
-		let tombstoned = false;
+	it("stays pending until the user's pds has the mock records", async () => {
+		let imported = false;
 		const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
 			const url = new URL(String(input));
 			if (url.pathname.endsWith("resolveMiniDoc")) {
@@ -125,25 +125,25 @@ describe("migrationPending with the mock hydrant", () => {
 					}
 				);
 			}
-			return new Response("{}", { status: tombstoned ? 200 : 400 });
+			return new Response("{}", { status: imported ? 200 : 400 });
 		});
 		const ctx = { serviceUrl: "https://bobbin.test", fetch } as unknown as BobbinContext;
 		const config = { liarPdsUrl, liarMock: true };
 
 		await expect(migrationPending(ctx, did, config)).resolves.toBe(true);
-		tombstoned = true;
+		imported = true;
 		await expect(migrationPending(ctx, did, config)).resolves.toBe(false);
 	});
 });
 
 describe("mock hydrant", () => {
 	const realDoc = { did, handle: "alice.test", pds: "https://pds.test" } as unknown as MiniDoc;
-	const pdsHolding = (tombstone: boolean) =>
+	const pdsHolding = (imported: boolean) =>
 		vi.fn<typeof globalThis.fetch>(
-			async () => new Response("{}", { status: tombstone ? 200 : 400 })
+			async () => new Response("{}", { status: imported ? 200 : 400 })
 		);
 
-	it("shows the liar pds until the user's pds holds the tombstone", async () => {
+	it("shows the liar pds until the user's pds holds the mock records", async () => {
 		const before = pdsHolding(false);
 		expect((await mockHydrantDoc(realDoc, liarPdsUrl, before)).pds).toBe(liarPdsUrl);
 
@@ -151,7 +151,7 @@ describe("mock hydrant", () => {
 		expect((await mockHydrantDoc(realDoc, liarPdsUrl, after)).pds).toBe("https://pds.test");
 		const asked = new URL(String(after.mock.calls[0]?.[0]));
 		expect(asked.origin).toBe("https://pds.test");
-		expect(asked.searchParams.get("collection")).toBe("org.tangled.shTombstone");
+		expect(asked.searchParams.get("collection")).toBe("org.tangled.feed.star");
 	});
 
 	it("serves a repo the real reader can walk", async () => {

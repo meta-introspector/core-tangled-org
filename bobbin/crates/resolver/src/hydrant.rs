@@ -164,6 +164,10 @@ impl HydrantClient {
         Ok(url)
     }
 
+    pub fn xrpc_url(&self, nsid: &str) -> Result<Url, HydrantError> {
+        self.endpoint(["xrpc", nsid])
+    }
+
     fn repo_url(&self, did: &Did<DefaultStr>) -> Result<Url, HydrantError> {
         self.endpoint(["repos", did.as_str()])
     }

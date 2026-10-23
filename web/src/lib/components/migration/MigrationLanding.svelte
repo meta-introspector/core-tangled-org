@@ -10,6 +10,7 @@
 	import {
 		importFromLiar,
 		MigrationScopeError,
+		unmarkLiarAccount,
 		type ImportProgress
 	} from "#lib/migration/import.ts";
 	import { waitForMigration, type MigrationConfig } from "#lib/migration/status.ts";
@@ -26,8 +27,9 @@
 	let progress = $state<ImportProgress | null>(null);
 	let waiting = $state(false);
 	let needsGrant = $state(false);
-	// a retry after the records are in skips the import
+	// a retry skips whatever already went through
 	let imported = false;
+	let unmarked = false;
 
 	const migrate = createAction(async () => {
 		const agent = auth.agent;
@@ -35,16 +37,22 @@
 		needsGrant = false;
 
 		try {
+			const fetch = config.liarMock
+				? (await import("#lib/migration/mock.ts")).mockLiarFetch
+				: undefined;
 			if (!imported) {
-				const fetch = config.liarMock
-					? (await import("#lib/migration/mock.ts")).mockLiarFetch
-					: undefined;
 				await importFromLiar(agent, {
 					liarPdsUrl: config.liarPdsUrl,
+					bobbinUrl: config.bobbinUrl,
 					fetch,
 					onProgress: (next) => (progress = next)
 				});
 				imported = true;
+			}
+			if (!unmarked) {
+				progress = { phase: "finalizing", done: 0, total: 0 };
+				await unmarkLiarAccount(agent, config.bobbinUrl, { fetch });
+				unmarked = true;
 			}
 
 			progress = null;

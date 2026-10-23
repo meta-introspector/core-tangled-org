@@ -2,7 +2,6 @@ import { fromStream } from "@atcute/repo";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { rawGet } from "#lib/api/_request.ts";
 import { nsidOf, recordKeyOf, type Nsid, type Rkey } from "#lib/api/syntax.ts";
-import { TOMBSTONE_COLLECTION } from "#lib/migration/tombstone.ts";
 
 const IMPORT_PREFIX = "org.tangled.";
 
@@ -30,12 +29,7 @@ export const readLiarRecords = async (
 	const records: LiarRecord[] = [];
 	try {
 		for await (const entry of repo) {
-			if (
-				!entry.collection.startsWith(IMPORT_PREFIX) ||
-				entry.collection === TOMBSTONE_COLLECTION
-			) {
-				continue;
-			}
+			if (!entry.collection.startsWith(IMPORT_PREFIX)) continue;
 			records.push({
 				collection: nsidOf(entry.collection),
 				rkey: recordKeyOf(entry.rkey),
@@ -45,7 +39,7 @@ export const readLiarRecords = async (
 	} finally {
 		await repo.dispose();
 	}
-	// without this a truncated car ends in a tombstone over records we never wrote
+	// without this a truncated car ends in an unmark over records we never wrote
 	if (repo.missingBlocks.length > 0) {
 		throw new Error(
 			`The repo from the liar PDS is incomplete (${repo.missingBlocks.length} blocks missing).`

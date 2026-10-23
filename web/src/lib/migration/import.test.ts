@@ -7,11 +7,12 @@ import {
 	MigrationScopeError
 } from "#lib/migration/import.ts";
 import { buildRepoCar } from "#lib/migration/repoCar.ts";
-import { TOMBSTONE_COLLECTION } from "#lib/migration/tombstone.ts";
 import type { Nsid, Rkey } from "#lib/api/syntax.ts";
 
 const did = "did:plc:alice";
 const liarPdsUrl = "https://liar.test";
+const bobbinUrl = "https://bobbin.test";
+const unmark = "rpc:org.tangled.foster.unmarkLiarAccount?aud=*";
 const CID = "bafyreihltcnuuyqp2jm24aqydpnlj7b6w3ogwrplomrjtg5rifv44mmjey";
 const createdAt = "2026-01-01T00:00:00.000Z";
 
@@ -27,7 +28,7 @@ const liarFetchFor = (
 ) => vi.fn<typeof fetch>(async () => new Response(await buildRepoCar(did, records, options)));
 
 const fakePds = ({
-	scope = "atproto repo:org.tangled.feed.star repo:org.tangled.actor.profile repo:org.tangled.shTombstone",
+	scope = `atproto repo:org.tangled.feed.star repo:org.tangled.actor.profile ${unmark}`,
 	aud = "https://pds.test",
 	failApplyOnCall
 }: { scope?: string; aud?: string; failApplyOnCall?: number } = {}) => {
@@ -60,12 +61,6 @@ const fakePds = ({
 						}))
 					});
 				}
-				case "/xrpc/com.atproto.repo.getRecord": {
-					const key = `${url.searchParams.get("collection")}/${url.searchParams.get("rkey")}`;
-					return records.has(key)
-						? json({ uri: `at://${did}/${key}`, cid: CID, value: records.get(key) })
-						: json({ error: "RecordNotFound" }, 400);
-				}
 				case "/xrpc/com.atproto.repo.applyWrites": {
 					applyCalls++;
 					if (applyCalls === failApplyOnCall)
@@ -75,13 +70,6 @@ const fakePds = ({
 						records.set(`${write.collection}/${write.rkey}`, write.value);
 					return json({});
 				}
-				case "/xrpc/com.atproto.repo.createRecord": {
-					records.set(`${body.collection}/${body.rkey}`, body.record);
-					return json({
-						uri: `at://${did}/${body.collection}/${body.rkey}`,
-						cid: CID
-					});
-				}
 			}
 			return json({ error: "MethodNotImplemented" }, 501);
 		}
@@ -90,7 +78,7 @@ const fakePds = ({
 };
 
 describe("importFromLiar", () => {
-	it("writes every org.tangled record in batches, then the tombstone, and skips the rest", async () => {
+	it("writes every org.tangled record in batches and skips the rest", async () => {
 		const pds = fakePds();
 		const phases: string[] = [];
 		const fetch = liarFetchFor([
@@ -109,6 +97,7 @@ describe("importFromLiar", () => {
 
 		const result = await importFromLiar(pds.agent, {
 			liarPdsUrl,
+			bobbinUrl,
 			fetch,
 			onProgress: ({ phase }) => void (phases.at(-1) === phase || phases.push(phase))
 		});
@@ -120,8 +109,7 @@ describe("importFromLiar", () => {
 			description: "hi"
 		});
 		expect([...pds.records.keys()].some((key) => key.startsWith("app.bsky"))).toBe(false);
-		expect(pds.records.has(`${TOMBSTONE_COLLECTION}/self`)).toBe(true);
-		expect(phases).toEqual(["reading", "importing", "finalizing"]);
+		expect(phases).toEqual(["reading", "importing"]);
 		const requested = new URL(String(fetch.mock.calls[0]?.[0]));
 		expect(requested.origin + requested.pathname).toBe(
 			`${liarPdsUrl}/xrpc/com.atproto.sync.getRepo`
@@ -129,23 +117,21 @@ describe("importFromLiar", () => {
 		expect(requested.searchParams.get("did")).toBe(did);
 	});
 
-	it("resumes after a failed batch without rewriting records or tombstoning early", async () => {
+	it("resumes after a failed batch without rewriting records", async () => {
 		const pds = fakePds({ failApplyOnCall: 2 });
 		const records = Array.from({ length: 150 }, (_, index) => star(index));
 		const fetch = liarFetchFor(records);
 
-		await expect(importFromLiar(pds.agent, { liarPdsUrl, fetch })).rejects.toThrow();
+		await expect(importFromLiar(pds.agent, { liarPdsUrl, bobbinUrl, fetch })).rejects.toThrow();
 		expect(pds.records.size).toBe(100);
-		expect(pds.records.has(`${TOMBSTONE_COLLECTION}/self`)).toBe(false);
 
 		pds.records.set(`org.tangled.feed.star/${records[0]!.rkey}`, { edited: true });
-		const result = await importFromLiar(pds.agent, { liarPdsUrl, fetch });
+		const result = await importFromLiar(pds.agent, { liarPdsUrl, bobbinUrl, fetch });
 
 		expect(result).toEqual({ written: 50, skipped: 100 });
 		expect(pds.records.get(`org.tangled.feed.star/${records[0]!.rkey}`)).toEqual({
 			edited: true
 		});
-		expect(pds.records.has(`${TOMBSTONE_COLLECTION}/self`)).toBe(true);
 	});
 
 	it("stops before writing anything when the grant misses a collection", async () => {
@@ -159,21 +145,25 @@ describe("importFromLiar", () => {
 			}
 		]);
 
-		const failure = await importFromLiar(pds.agent, { liarPdsUrl, fetch }).catch(
+		const failure = await importFromLiar(pds.agent, { liarPdsUrl, bobbinUrl, fetch }).catch(
 			(cause: unknown) => cause
 		);
 
 		expect(failure).toBeInstanceOf(MigrationScopeError);
 		expect((failure as MigrationScopeError).missing).toEqual([
 			{ resource: "repo", collection: "org.tangled.actor.profile", actions: ["create"] },
-			{ resource: "repo", collection: TOMBSTONE_COLLECTION, actions: ["create"] }
+			{
+				resource: "rpc",
+				lxm: "org.tangled.foster.unmarkLiarAccount",
+				aud: "did:web:bobbin.test"
+			}
 		]);
 		expect(pds.records.size).toBe(0);
 	});
 
 	it("doesn't ask for scopes over collections that are already on the pds", async () => {
 		const pds = fakePds({
-			scope: "atproto repo:org.tangled.feed.star repo:org.tangled.shTombstone"
+			scope: `atproto repo:org.tangled.feed.star ${unmark}`
 		});
 		const profile = { $type: "org.tangled.actor.profile", description: "hi" };
 		pds.records.set("org.tangled.actor.profile/self", profile);
@@ -182,17 +172,17 @@ describe("importFromLiar", () => {
 			{ collection: "org.tangled.actor.profile", rkey: "self", value: profile }
 		]);
 
-		await expect(importFromLiar(pds.agent, { liarPdsUrl, fetch })).resolves.toEqual({
+		await expect(importFromLiar(pds.agent, { liarPdsUrl, bobbinUrl, fetch })).resolves.toEqual({
 			written: 1,
 			skipped: 1
 		});
 	});
 
-	it("refuses an incomplete repo instead of tombstoning over missing data", async () => {
+	it("refuses an incomplete repo instead of unmarking over missing data", async () => {
 		const pds = fakePds();
 		const fetch = liarFetchFor([star(0)], { dropRecordBlocks: true });
 
-		await expect(importFromLiar(pds.agent, { liarPdsUrl, fetch })).rejects.toThrow(
+		await expect(importFromLiar(pds.agent, { liarPdsUrl, bobbinUrl, fetch })).rejects.toThrow(
 			"incomplete"
 		);
 		expect(pds.records.size).toBe(0);
@@ -202,7 +192,7 @@ describe("importFromLiar", () => {
 		const pds = fakePds({ aud: `${liarPdsUrl}/` });
 		const fetch = liarFetchFor([star(0)]);
 
-		await expect(importFromLiar(pds.agent, { liarPdsUrl, fetch })).rejects.toThrow(
+		await expect(importFromLiar(pds.agent, { liarPdsUrl, bobbinUrl, fetch })).rejects.toThrow(
 			"nowhere to move"
 		);
 		expect(fetch).not.toHaveBeenCalled();
@@ -234,11 +224,11 @@ describe("batchWrites", () => {
 });
 
 describe("missingImportScopes", () => {
-	it("always asks for the tombstone collection too", () => {
+	it("always asks for the unmark rpc too", () => {
 		expect(
-			missingImportScopes("atproto", ["org.tangled.feed.star" as Nsid]).map(
-				(p) => p.resource === "repo" && p.collection
+			missingImportScopes("atproto", ["org.tangled.feed.star" as Nsid], bobbinUrl).map((p) =>
+				p.resource === "repo" ? p.collection : p.lxm
 			)
-		).toEqual(["org.tangled.feed.star", TOMBSTONE_COLLECTION]);
+		).toEqual(["org.tangled.feed.star", "org.tangled.foster.unmarkLiarAccount"]);
 	});
 });

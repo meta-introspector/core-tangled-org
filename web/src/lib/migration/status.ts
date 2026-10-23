@@ -19,7 +19,7 @@ export const sameOrigin = (candidate: string | undefined, expectedUrl: string): 
 	return expected !== null && candidate !== undefined && originOf(candidate) === expected;
 };
 
-// not cached, it has to flip as soon as hydrant sees the tombstone
+// not cached, it has to flip as soon as hydrant unmarks the account
 export const migrationPending = async (
 	ctx: BobbinContext,
 	did: string,
@@ -48,7 +48,7 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 		signal?.addEventListener("abort", onAbort, { once: true });
 	});
 
-// hydrant reads the tombstone off the firehose, so the doc lags the write
+// hydrant may lag the unmark, so this polls the doc
 export const waitForMigration = async (
 	ctx: BobbinContext,
 	did: string,

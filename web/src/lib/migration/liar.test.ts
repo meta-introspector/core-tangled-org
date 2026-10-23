@@ -13,11 +13,6 @@ describe("readLiarRecords", () => {
 		const car = await buildRepoCar(did, [
 			{ collection: "org.tangled.feed.star", rkey: "3aaaaaaaaaaaa", value: star },
 			{
-				collection: "org.tangled.shTombstone",
-				rkey: "self",
-				value: { $type: "org.tangled.shTombstone", createdAt: star.createdAt }
-			},
-			{
 				collection: "org.tangled.actor.profile",
 				rkey: "self",
 				value: { $type: "org.tangled.actor.profile", description: "hi" }

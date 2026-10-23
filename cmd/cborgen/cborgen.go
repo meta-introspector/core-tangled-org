@@ -127,7 +127,6 @@ func main() {
 		org_tangled.RepoReviewUnspeccedRound{},
 		org_tangled.ReviewPatch{},
 		org_tangled.ReviewPatch_Source{},
-		org_tangled.ShTombstone{},
 		org_tangled.SnippetString{},
 		org_tangled.SnippetString_TextFile{},
 		org_tangled.TrackTicket{},

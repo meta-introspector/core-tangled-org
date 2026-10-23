@@ -431,7 +431,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         entropy,
         stream_health: stream_health.clone(),
         ws: ws.clone(),
-        hydrant: Some(hydrant),
+        hydrant: Some(hydrant.clone()),
         cancel: cancel.clone(),
         disconnects: None,
         warming_shadow: None,
@@ -502,6 +502,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     .with_invites(invites)
     .with_claims(claims)
     .with_ticket_authors(ticket_authors)
+    .with_hydrant(Some(hydrant))
     .with_stream_health(stream_health)
     .with_moderation(moderation);
     let app = router(state).layer(axum::middleware::from_fn(metrics::xrpc));

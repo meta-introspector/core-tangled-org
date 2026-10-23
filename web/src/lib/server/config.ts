@@ -69,7 +69,7 @@ export type WebConfig = {
 	liarPdsUrl: string;
 	/** empty turns foster read routing off */
 	fosterKnotUrl: KnotOrigin | "";
-	/** fakes the liar pds and hydrant's tombstone pickup */
+	/** fakes the liar pds and hydrant's unmark */
 	liarMock: boolean;
 };
 

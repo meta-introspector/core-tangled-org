@@ -3,18 +3,19 @@ import { mainSchema as applyWritesSchema } from "@atcute/atproto/types/repo/appl
 import { mainSchema as listRecordsSchema } from "@atcute/atproto/types/repo/listRecords";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { clear } from "#lib/api/cache.ts";
-import { createRecord, readRecord } from "#lib/api/write.ts";
-import type { Nsid, Rkey } from "#lib/api/syntax.ts";
-import { createClient } from "#lib/auth/agent.ts";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { jsonPost } from "#lib/api/_request.ts";
+import { nsidOf, type Nsid, type Rkey } from "#lib/api/syntax.ts";
+import { createClient, mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
 import { missingPermissions, type Permission } from "#lib/auth/scopes.ts";
 import { fetchLiarRepo, readLiarRecords, type LiarRecord } from "#lib/migration/liar.ts";
 import { sameOrigin } from "#lib/migration/status.ts";
-import { TOMBSTONE_COLLECTION, TOMBSTONE_RKEY, tombstoneRecord } from "#lib/migration/tombstone.ts";
 
 // xrpc-server's default json body limit is 100 kb
 const MAX_WRITES = 100;
 const MAX_BATCH_BYTES = 90 * 1024;
 const LIST_PAGE = 100;
+const UNMARK = nsidOf("org.tangled.foster.unmarkLiarAccount");
 
 export interface ImportProgress {
 	phase: "reading" | "importing" | "finalizing";
@@ -40,16 +41,17 @@ interface CreateWrite {
 
 export const missingImportScopes = (
 	scope: string,
-	collections: Iterable<Nsid>
+	collections: Iterable<Nsid>,
+	bobbinUrl: string
 ): readonly Permission[] =>
-	missingPermissions(
-		scope,
-		[...new Set([...collections, TOMBSTONE_COLLECTION])].map((collection): Permission => ({
+	missingPermissions(scope, [
+		...[...new Set(collections)].map((collection): Permission => ({
 			resource: "repo",
 			collection,
 			actions: ["create"]
-		}))
-	);
+		})),
+		{ resource: "rpc", lxm: UNMARK, aud: serviceDidForHost(bobbinUrl) }
+	]);
 
 export const batchWrites = (writes: readonly CreateWrite[]): CreateWrite[][] => {
 	const encoder = new TextEncoder();
@@ -120,21 +122,34 @@ const writesToMake = async (
 		}));
 };
 
-// goes last, hydrant drops the user from liar as soon as it sees this
-const writeTombstone = async (agent: OAuthUserAgent): Promise<void> => {
-	if (await readRecord(agent, TOMBSTONE_COLLECTION, TOMBSTONE_RKEY)) return;
-	await createRecord(agent, TOMBSTONE_COLLECTION, tombstoneRecord(), TOMBSTONE_RKEY);
+// goes after the import, hydrant drops the user from liar as soon as this lands
+export const unmarkLiarAccount = async (
+	agent: OAuthUserAgent,
+	bobbinUrl: string,
+	{ fetch, signal }: { fetch?: typeof globalThis.fetch; signal?: AbortSignal } = {}
+): Promise<void> => {
+	const token = await mintServiceAuth(agent, {
+		aud: serviceDidForHost(bobbinUrl),
+		lxm: UNMARK,
+		signal
+	});
+	await jsonPost(createBobbinClient({ serviceUrl: bobbinUrl, fetch }), UNMARK, undefined, {
+		headers: { authorization: `Bearer ${token}` },
+		signal
+	});
 };
 
 export const importFromLiar = async (
 	agent: OAuthUserAgent,
 	{
 		liarPdsUrl,
+		bobbinUrl,
 		fetch,
 		signal,
 		onProgress
 	}: {
 		liarPdsUrl: string;
+		bobbinUrl: string;
 		fetch?: typeof globalThis.fetch;
 		signal?: AbortSignal;
 		onProgress?: (progress: ImportProgress) => void;
@@ -155,7 +170,8 @@ export const importFromLiar = async (
 
 	const missing = missingImportScopes(
 		agent.session.token.scope,
-		writes.map((write) => write.collection)
+		writes.map((write) => write.collection),
+		bobbinUrl
 	);
 	if (missing.length > 0) throw new MigrationScopeError(missing);
 
@@ -171,9 +187,6 @@ export const importFromLiar = async (
 		onProgress?.({ phase: "importing", done, total: writes.length });
 	}
 
-	signal?.throwIfAborted();
-	onProgress?.({ phase: "finalizing", done, total: writes.length });
-	await writeTombstone(agent);
 	clear();
 	return { written: writes.length, skipped: records.length - writes.length };
 };
