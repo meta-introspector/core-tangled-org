@@ -203,10 +203,7 @@ flow("repositories are pinned from the picker, reordered with the keyboard and a
 	});
 
 // valid dids with no repo behind them, so filling the picker needs no repos
-const strangers = Array.from(
-	{ length: 6 },
-	(_, index) => `did:plc:${"abcdefghijklmnopqrstuvwx".slice(index, index + 1).repeat(24)}`
-) as NonNullable<Profile["pinnedRepositories"]>;
+const strangers = [..."abcdef"].map((letter) => `did:plc:${letter.repeat(24)}` as const);
 
 flow("the picker is disabled once six repositories are pinned")
 	.actor("owner")
