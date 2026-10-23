@@ -17,7 +17,7 @@ const TAGS_NSID = nsidOf("org.tangled.temp.git.listTags");
 const GET_REF_NSID = nsidOf("org.tangled.temp.git.getRef");
 
 const BLOB_NSID = nsidOf("org.tangled.temp.git.getBlob");
-const FORMAT_PATCH_NSID = nsidOf("sh.tangled.git.temp.formatPatch");
+const FORMAT_PATCH_NSID = nsidOf("org.tangled.temp.git.formatPatch");
 const LANGUAGES_NSID = nsidOf("sh.tangled.git.temp.listLanguages");
 
 const MAX_README_BYTES = 1 << 20;

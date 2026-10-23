@@ -173,3 +173,22 @@ describe("knotmirror.blob", () => {
 		expect(output.submodule).toEqual({ name: "hello.txt", url: "" });
 	});
 });
+
+describe("knotmirror.formatPatchUrl", () => {
+	it("asks for the range under the org.tangled name", () => {
+		const url = new URL(
+			knotmirror.formatPatchUrl("https://bobbin.test", {
+				repo: "did:plc:repo",
+				from: "abc^",
+				to: "abc"
+			})
+		);
+
+		expect(url.pathname).toBe("/xrpc/org.tangled.temp.git.formatPatch");
+		expect(Object.fromEntries(url.searchParams)).toEqual({
+			repo: "did:plc:repo",
+			from: "abc^",
+			to: "abc"
+		});
+	});
+});
