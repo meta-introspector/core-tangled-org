@@ -18,11 +18,30 @@ const row = (over: Partial<NotificationItem>): NotificationItem => ({
 const json = (body: unknown) =>
 	new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
 
-const setup = () => {
+const HANDLES: Record<string, string> = {
+	"did:plc:actor": "alice.test",
+	"did:plc:owner": "bob.test"
+};
+
+const setup = ({ ticketsStatus = 200 } = {}) => {
 	const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
 		const url = new URL(String(input));
+		if (url.pathname.endsWith("blue.microcosm.identity.resolveMiniDoc")) {
+			const did = url.searchParams.get("identifier") ?? "";
+			return json({ did, handle: HANDLES[did] });
+		}
+		if (url.pathname.endsWith("org.tangled.repo.getReposByRepoDids"))
+			return json({
+				items: [
+					{
+						uri: `at://${REPO}/org.tangled.repo.manifest/self`,
+						value: { declaration: { owner: "did:plc:owner", name: "core" } }
+					}
+				]
+			});
 		if (!url.pathname.endsWith("org.tangled.track.getTickets"))
 			return new Response("{}", { status: 404 });
+		if (ticketsStatus !== 200) return new Response("{}", { status: ticketsStatus });
 		return json({
 			items: url.searchParams.getAll("uris").map((uri) => ({
 				uri,
@@ -91,12 +110,13 @@ describe("hydrateNotifications titles", () => {
 		expect(out.every((n) => n.subject?.title)).toBe(true);
 	});
 
-	it("falls back to no title when getTickets fails", async () => {
-		const fetch = vi.fn<typeof globalThis.fetch>(
-			async () => new Response("{}", { status: 500 })
-		);
-		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch });
-		const out = await hydrateNotifications(ctx, [row({ issueAt: ticket("3001") })]);
+	it("keeps hydrating actors and repos when only getTickets fails", async () => {
+		const { ctx } = setup({ ticketsStatus: 500 });
+		const out = await hydrateNotifications(ctx, [
+			row({ repoDid: REPO, issueAt: ticket("3001") })
+		]);
+		expect(out[0].actor.handle).toBe("alice.test");
+		expect(out[0].repo).toEqual({ ownerHandle: "bob.test", name: "core" });
 		expect(out[0].subject).toMatchObject({ kind: "issue", number: "3001" });
 		expect(out[0].subject?.title).toBeUndefined();
 	});
