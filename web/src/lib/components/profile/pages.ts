@@ -93,6 +93,7 @@ const toRepoCard = (item: ListItem, ownerHandle: string): RepoCardData => {
 	const view = item as RecordView<RepoRecord>;
 	const value = view.value;
 	return {
+		uri: view.uri,
 		name: value.declaration.name,
 		repoDid: didFromUri(view.uri),
 		ownerHandle,

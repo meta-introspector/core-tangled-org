@@ -10,6 +10,7 @@ export interface ProfileCounts {
 
 export interface RepoCardData {
 	rkey?: string;
+	uri?: string;
 	name: string;
 	repoDid: string;
 	ownerHandle: string;
