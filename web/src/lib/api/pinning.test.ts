@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { addPinned, movePinned, PINNED_LIMIT, pinnedWith, removePinned } from "#lib/api/pinning.ts";
+import {
+	addPinned,
+	movePinned,
+	PINNED_LIMIT,
+	pinKeyOf,
+	pinnedWith,
+	removePinned
+} from "#lib/api/pinning.ts";
 import type { ProfileRecord } from "#lib/api/records.ts";
 
 const profile = {
@@ -75,5 +82,20 @@ describe("movePinned", () => {
 		expect(movePinned(keys, 9, 0)).toEqual(keys);
 		expect(movePinned(keys, 2, 2)).toEqual(keys);
 		expect(keys).toEqual(["a", "b", "c", "d"]);
+	});
+});
+
+describe("pinKeyOf", () => {
+	it("pins a repository by its did", () => {
+		const repoDid = "did:plc:repo";
+		expect(pinKeyOf({ repoDid, uri: `at://${repoDid}/org.tangled.repo.manifest/self` })).toBe(
+			repoDid
+		);
+		expect(pinKeyOf({ repoDid })).toBe(repoDid);
+	});
+
+	it("pins a legacy repository by its record uri, not its owner's did", () => {
+		const uri = "at://did:plc:alice/sh.tangled.repo/old";
+		expect(pinKeyOf({ repoDid: "did:plc:alice", uri })).toBe(uri);
 	});
 });

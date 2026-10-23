@@ -4,6 +4,7 @@ import type { BobbinContext } from "#lib/api/client.ts";
 import { httpStatusFor } from "#lib/api/load.ts";
 import { PROFILE_COLLECTION, putProfile, uploadProfileAvatar } from "#lib/api/profile.ts";
 import { getProfile, type ProfileRecord } from "#lib/api/records.ts";
+import type { PinnedKey } from "#lib/api/pinning.ts";
 import { bumpAvatar } from "#lib/avatar.ts";
 
 type ProfileLink = NonNullable<ProfileRecord["links"]>[number];
@@ -33,19 +34,21 @@ export interface ProfileForm {
 	pronouns: string;
 	location: string;
 	links: string[];
-	pinned: string[];
+	pinned: PinnedKey[];
 	isOrganization: boolean;
 }
 
 export const LINK_SLOTS = 5;
 
+const isFilled = (link: string) => link.trim() !== "";
+
 export const visibleLinkCount = (links: readonly string[], slots = LINK_SLOTS): number => {
-	const lastFilled = links.findLastIndex((link) => link.trim() !== "");
+	const lastFilled = links.findLastIndex(isFilled);
 	return Math.min(slots, lastFilled + 2);
 };
 
 export const compactLinks = (links: readonly string[], slots = LINK_SLOTS): string[] => {
-	const filled = links.filter((link) => link.trim() !== "");
+	const filled = links.filter(isFilled);
 	return [...filled, ...Array<string>(Math.max(slots - filled.length, 0)).fill("")];
 };
 
@@ -65,7 +68,7 @@ export const formFromProfile = (profile: ProfileRecord | null): ProfileForm => {
 		pronouns: profile?.pronouns ?? "",
 		location: profile?.location ?? "",
 		links,
-		pinned: [...(profile?.pinnedRepositories ?? [])],
+		pinned: [...new Set(profile?.pinnedRepositories)],
 		isOrganization: profile?.isOrganization ?? false
 	};
 };
@@ -95,13 +98,7 @@ export const profileFromForm = (
 		...(pronouns ? { pronouns } : {}),
 		...(location ? { location } : {}),
 		...(links.length > 0 ? { links } : {}),
-		...(form.pinned.length > 0
-			? {
-					pinnedRepositories: form.pinned as NonNullable<
-						ProfileRecord["pinnedRepositories"]
-					>
-				}
-			: {})
+		...(form.pinned.length > 0 ? { pinnedRepositories: form.pinned } : {})
 	};
 };
 

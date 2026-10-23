@@ -8,9 +8,17 @@ import type { ProfileRecord } from "#lib/api/records.ts";
 
 export const PINNED_LIMIT = 6;
 
-type PinnedKey = NonNullable<ProfileRecord["pinnedRepositories"]>[number];
+export type PinnedKey = NonNullable<ProfileRecord["pinnedRepositories"]>[number];
 
-export const addPinned = (keys: readonly string[], key: string): string[] => {
+// legacy repos are pinned by at-uri, which the lexicon still types as a did
+export const asPinnedKey = (key: string) => key as PinnedKey;
+
+export const pinKeyOf = (repo: { repoDid: string; uri?: string }): PinnedKey =>
+	asPinnedKey(
+		repo.uri && !repo.uri.includes("/org.tangled.repo.manifest/") ? repo.uri : repo.repoDid
+	);
+
+export const addPinned = <K extends string>(keys: readonly K[], key: K): K[] => {
 	const existing = keys.filter((entry) => entry !== key);
 	if (existing.length >= PINNED_LIMIT) {
 		throw new Error(
@@ -20,10 +28,10 @@ export const addPinned = (keys: readonly string[], key: string): string[] => {
 	return [...existing, key];
 };
 
-export const removePinned = (keys: readonly string[], key: string): string[] =>
+export const removePinned = <K extends string>(keys: readonly K[], key: K): K[] =>
 	keys.filter((entry) => entry !== key);
 
-export const movePinned = (keys: readonly string[], from: number, to: number): string[] => {
+export const movePinned = <K extends string>(keys: readonly K[], from: number, to: number): K[] => {
 	if (from === to || from < 0 || from >= keys.length) return [...keys];
 	const next = [...keys];
 	const [moved] = next.splice(from, 1);
@@ -37,7 +45,8 @@ export const pinnedWith = (
 	pinned: boolean
 ): ProfileRecord => {
 	const keys = current?.pinnedRepositories ?? [];
-	const next = (pinned ? addPinned(keys, key) : removePinned(keys, key)) as PinnedKey[];
+	const pin = asPinnedKey(key);
+	const next = pinned ? addPinned(keys, pin) : removePinned(keys, pin);
 	const { pinnedRepositories: _pinnedRepositories, ...rest } = current ?? {};
 	return {
 		...rest,

@@ -98,6 +98,14 @@ describe("formFromProfile", () => {
 		});
 	});
 
+	it("lists a pin once when the record repeats it", () => {
+		const repeated = {
+			...stored,
+			pinnedRepositories: ["did:plc:a", "did:plc:b", "did:plc:a"]
+		} as ProfileRecord;
+		expect(formFromProfile(repeated).pinned).toEqual(["did:plc:a", "did:plc:b"]);
+	});
+
 	it("starts empty without a record", () => {
 		expect(formFromProfile(null)).toEqual({
 			description: "",
@@ -135,7 +143,8 @@ describe("profileFromForm", () => {
 	});
 
 	it("writes the pinned repositories in the order the form has them", () => {
-		const form = { ...formFromProfile(stored), pinned: ["did:plc:b", "did:plc:a"] };
+		const pinned = ["did:plc:b", "did:plc:a"] as const;
+		const form = { ...formFromProfile(stored), pinned: [...pinned] };
 		expect(profileFromForm(form, stored).pinnedRepositories).toEqual([
 			"did:plc:b",
 			"did:plc:a"
