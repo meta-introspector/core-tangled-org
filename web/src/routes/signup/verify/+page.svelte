@@ -230,7 +230,7 @@
 			<p class="typography-paragraph-regular text-foreground-muted">
 				{missingToken
 					? "This link is incomplete. Open it from your email again, or get a new one."
-					: "This link has expired or was already used. Links work for 24 hours."}
+					: "This link has expired or was already used."}
 			</p>
 			<Button
 				href={appPath("/signup")}
