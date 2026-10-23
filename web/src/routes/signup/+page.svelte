@@ -30,7 +30,7 @@
 	let turnstileToken = $state("");
 	const blockedReason = $derived(
 		!turnstileSiteKey
-			? "Sign-up is unavailable right now."
+			? "Signing up is unavailable right now."
 			: !email
 				? "Enter your email address."
 				: !valid
@@ -52,7 +52,7 @@
 		event.preventDefault();
 		const url = deliberiUrl;
 		const token = turnstileToken;
-		if (!url) throw new Error("Sign-up is unavailable right now. Try again later.");
+		if (!url) throw new Error("Signing up is unavailable right now. Try again later.");
 		if (!token) throw new Error("Wait for the verification check to finish.");
 		const target = email.trim();
 		await beginSignup(url, target, token);
@@ -63,7 +63,7 @@
 
 	const resend = createAction(async () => {
 		const url = deliberiUrl;
-		if (!url) throw new Error("Sign-up is unavailable right now. Try again later.");
+		if (!url) throw new Error("Signing up is unavailable right now. Try again later.");
 		await resendSignup(url, sentEmail);
 		resent = true;
 		startCooldown();
@@ -211,7 +211,7 @@
 					class="mt-md typography-paragraph-small text-foreground-danger"
 					role="alert"
 				>
-					Sign-up is unavailable right now. Try again later.
+					Signing up is unavailable right now. Try again later.
 				</p>
 			{/if}
 

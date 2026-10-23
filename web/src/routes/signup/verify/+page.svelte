@@ -138,7 +138,7 @@
 	const submit = createAction(async () => {
 		const url = deliberiUrl;
 		const submitted = page.url.searchParams.get("token") ?? "";
-		if (!url) throw new Error("Sign-up is unavailable right now. Try again later.");
+		if (!url) throw new Error("Signing up is unavailable right now. Try again later.");
 		// a same-route navigation to another token mid-request must not let
 		// this response render on (or error) the new token's page
 		const publishing = () => page.url.searchParams.get("token") === submitted;
@@ -229,8 +229,8 @@
 			</h1>
 			<p class="typography-paragraph-regular text-foreground-muted">
 				{missingToken
-					? "This sign-up link is incomplete. Open the link from your email again, or get a new one."
-					: "This sign-up link has expired or was already used. Links work for 24 hours."}
+					? "This link is incomplete. Open it from your email again, or get a new one."
+					: "This link has expired or was already used. Links work for 24 hours."}
 			</p>
 			<Button
 				href={appPath("/signup")}

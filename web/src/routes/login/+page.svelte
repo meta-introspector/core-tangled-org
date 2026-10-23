@@ -19,7 +19,7 @@
 		const code = page.url.searchParams.get("error");
 		if (code === "session") return "Your session expired. Sign in again.";
 		if (code === "access_denied")
-			return "Sign-in was canceled before it finished. Sign in again to continue.";
+			return "Your account wasn't connected. Try again when you're ready.";
 		if (code) return "Unable to finish signing in. Try again.";
 		if (auth.state.kind === "failed") return auth.state.message;
 		return null;
@@ -107,7 +107,7 @@
 				<span class="py-2xs" aria-hidden="true"><CircleAlert class="size-3.5" /></span>
 				<div>
 					<h5 data-testid="loginErrorHeading" class="font-medium">
-						{canceled ? "Sign-in canceled" : "Unable to sign in"}
+						{canceled ? "Sign in canceled" : "Unable to sign in"}
 					</h5>
 					<p data-testid="loginErrorMessage" class="typography-paragraph-small">
 						{banner}

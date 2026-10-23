@@ -52,7 +52,7 @@ describe("beginSignup", () => {
 			.mockResolvedValue(new Response("nope", { status: 409 }));
 		await expect(
 			beginSignup("https://deliberi.test", "a@b.co", "t", fetchMock)
-		).rejects.toThrow("Unable to start sign-up (HTTP 409). Try again in a moment.");
+		).rejects.toThrow("Unable to send the link (HTTP 409). Try again in a moment.");
 	});
 });
 
@@ -226,7 +226,7 @@ describe("completeSignup", () => {
 		);
 		await expect(
 			beginSignup("https://deliberi.test", "a@b.co", "token", fetchMock)
-		).rejects.toThrow("Unable to reach the sign-up service. Try again in a moment.");
+		).rejects.toThrow("Unable to reach Tangled. Try again in a moment.");
 	});
 
 	it("surfaces the error code when the payload omits the message", async () => {

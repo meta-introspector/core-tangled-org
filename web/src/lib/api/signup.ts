@@ -7,7 +7,7 @@ const RESEND_SIGNUP = nsidOf("org.tangled.temp.account.resendSignup");
 const GET_SIGNUP = nsidOf("org.tangled.temp.account.getSignup");
 const COMPLETE_SIGNUP = nsidOf("org.tangled.temp.account.completeSignup");
 
-const SERVER_FAILURE = "Unable to reach the sign-up service. Try again in a moment.";
+const SERVER_FAILURE = "Unable to reach Tangled. Try again in a moment.";
 
 export class SignupError extends Error {
 	constructor(
@@ -42,7 +42,7 @@ export const beginSignup = async (
 	if (!response.ok) {
 		throw await signupError(
 			response,
-			`Unable to start sign-up (HTTP ${response.status}). Try again in a moment.`
+			`Unable to send the link (HTTP ${response.status}). Try again in a moment.`
 		);
 	}
 };
@@ -74,15 +74,12 @@ export const getSignup = async (
 		headers: { accept: "application/json" }
 	});
 	if (!response.ok) {
-		throw await signupError(
-			response,
-			`Unable to check the sign-up link (HTTP ${response.status}).`
-		);
+		throw await signupError(response, `Unable to check the link (HTTP ${response.status}).`);
 	}
 	const body: unknown = await response.json().catch(() => null);
 	const email = (body as { email?: unknown } | null)?.email;
 	if (typeof email !== "string") {
-		throw new SignupError("Unable to check the sign-up link. Try again in a moment.");
+		throw new SignupError("Unable to check the link. Try again in a moment.");
 	}
 	return { email };
 };
