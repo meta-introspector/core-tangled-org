@@ -16,6 +16,7 @@
 						"error-callback"?: () => void;
 					}
 				) => string;
+				reset: (widgetId: string) => void;
 				remove: (widgetId: string) => void;
 			};
 		}
@@ -56,6 +57,10 @@
 	let container = $state<HTMLDivElement>();
 	let widgetId: string | undefined;
 	let failed = $state(false);
+
+	export const reset = () => {
+		if (widgetId) window.turnstile?.reset(widgetId);
+	};
 
 	onMount(() => {
 		let cancelled = false;

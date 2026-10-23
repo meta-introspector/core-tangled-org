@@ -25,6 +25,7 @@
 	let emailElement = $state<HTMLInputElement>();
 	onMount(() => emailElement?.focus());
 	let turnstileToken = $state("");
+	let turnstile = $state<Turnstile>();
 	const blockedReason = $derived(
 		!turnstileSiteKey
 			? "Signing up is unavailable right now."
@@ -52,7 +53,13 @@
 		if (!url) throw new Error("Signing up is unavailable right now. Try again later.");
 		if (!token) throw new Error("Wait for the verification check to finish.");
 		const target = email.trim();
-		await beginSignup(url, target, token);
+		try {
+			await beginSignup(url, target, token);
+		} catch (cause) {
+			turnstileToken = "";
+			turnstile?.reset();
+			throw cause;
+		}
 		sentEmail = target;
 		sent = true;
 		startCooldown();
@@ -175,6 +182,7 @@
 
 			{#if turnstileSiteKey}
 				<Turnstile
+					bind:this={turnstile}
 					siteKey={turnstileSiteKey}
 					onToken={(token) => (turnstileToken = token)}
 					onExpire={() => (turnstileToken = "")}
