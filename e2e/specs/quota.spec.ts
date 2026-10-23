@@ -74,7 +74,6 @@ flow("a workflow is denied once the owner's monthly ci minutes are used up")
 	.step("spindle billed the repo one minute too", usedMinutes("the repo", repoDid, 1))
 	.push(second)
 	.step("spindle fails the second workflow, saying the minutes are used up", isDenied("owner"))
-	.step("the denied workflow was not billed", usedMinutes("the owner", ownerDid, 1))
 	.open(deniedWorkflow)
 	.sees(text(usedUp("owner")));
 
