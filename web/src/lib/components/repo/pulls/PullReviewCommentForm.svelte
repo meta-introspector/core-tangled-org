@@ -1,28 +1,27 @@
 <script module lang="ts">
+	import { lineNumbers } from "#lib/components/repo/lineAnchor.ts";
+
 	export interface CodeReference {
 		key: string;
 		path: string;
 		lines?: { start: number; end?: number };
 	}
 
-	const referenceRange = (lines: CodeReference["lines"]) => {
-		if (!lines) return undefined;
-		return lines.end !== undefined && lines.end !== lines.start
-			? `${lines.start}-${lines.end}`
-			: `${lines.start}`;
-	};
+	const referenceRange = (lines: CodeReference["lines"]) =>
+		lines && lineNumbers({ start: lines.start, end: lines.end ?? lines.start });
 </script>
 
 <script lang="ts">
 	import type { KeyboardEventHandler } from "svelte/elements";
-	import SendHorizontal from "$icon/send-horizontal";
+	import { onMount } from "svelte";
 	import Code from "$icon/code";
 	import X from "$icon/x";
-	import { tv } from "tailwind-variants";
 	import { createAction } from "#lib/action.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Checkbox from "#lib/components/ui/Checkbox.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
+	import Kbd from "#lib/components/ui/Kbd.svelte";
+	import { isMac, keyLabel } from "#lib/components/ui/keyLabels.ts";
 	import LayerCard from "#lib/components/ui/LayerCard.svelte";
 	import LayerCardSecondary from "#lib/components/ui/LayerCardSecondary.svelte";
 	import Textarea from "#lib/components/ui/Textarea.svelte";
@@ -60,33 +59,6 @@
 		value = "";
 	});
 
-	const lines = $derived(value.split("\n").length);
-	const grown = $derived(lines > 1);
-
-	const composerLayout = tv({
-		slots: {
-			container: "flex",
-			textarea: "min-w-0 flex-1",
-			button: ""
-		},
-		variants: {
-			grown: {
-				true: {
-					container: "flex-col",
-					textarea: "rounded-b-none",
-					button: "-mt-px h-9 w-full rounded-t-none disabled:bg-background-default disabled:inset-ring-shadow-ring"
-				},
-				false: {
-					container: "items-stretch",
-					textarea: "rounded-r-none",
-					button: "-ml-px w-9.5 self-stretch [--btn-radius-l:0px] disabled:bg-background-default disabled:inset-ring-shadow-ring"
-				}
-			}
-		}
-	});
-
-	const composerClasses = $derived(composerLayout({ grown }));
-
 	const pinnable = $derived(allowPinToCommit && references.length === 0);
 	const framed = $derived(references.length > 0 || pinnable);
 
@@ -102,11 +74,17 @@
 
 	const short = (hash: string) => hash.slice(0, 8);
 
+	let mac = $state(false);
+	onMount(() => {
+		mac = isMac();
+	});
+
 	const inert = $derived(disabled || publish.loading || value.trim() === "");
 
 	// ctrl/cmd+enter submits, mirroring MarkdownEditor's shortcut
 	const handleKeydown: KeyboardEventHandler<HTMLTextAreaElement> = (e) => {
-		if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+		if (e.key !== "Enter" || e.isComposing) return;
+		if (e.metaKey || e.ctrlKey) {
 			e.preventDefault();
 			e.currentTarget.form?.requestSubmit();
 		}
@@ -114,7 +92,7 @@
 </script>
 
 {#snippet composer()}
-	<div class={composerClasses.container()}>
+	<div class="relative">
 		<Textarea
 			data-testid="reviewComment"
 			bind:value
@@ -122,34 +100,36 @@
 			{placeholder}
 			disabled={disabled || publish.loading}
 			size="unsized"
-			rows={1}
+			rows={3}
 			onkeydown={handleKeydown}
-			class={composerClasses.textarea()}
+			class="pb-5 pointer-coarse:pb-0"
 		/>
-		{#if grown}
-			<Button
-				type="submit"
-				icon={SendHorizontal}
-				iconSide="right"
-				size="small"
-				class={composerClasses.button()}
-				loading={publish.loading}
-				disabled={inert}
-			>
-				Send comment
-			</Button>
-		{:else}
-			<Button
-				type="submit"
-				icon={SendHorizontal}
-				size="small"
-				aria-label="Send comment"
-				class={composerClasses.button()}
-				loading={publish.loading}
-				disabled={inert}
-			/>
-		{/if}
+		<p
+			aria-hidden={value === ""}
+			class={[
+				"pointer-events-none absolute bottom-1.5 left-2.5 flex items-center gap-2xs typography-paragraph-mini text-foreground-subtle transition-opacity duration-150 ease-out motion-reduce:transition-none pointer-coarse:hidden",
+				value === "" && "opacity-0"
+			]}
+		>
+			<Kbd>{keyLabel("enter", mac)}</Kbd>
+			Newline
+			<span aria-hidden="true">·</span>
+			<span class="flex items-center gap-3xs">
+				<Kbd>{keyLabel("mod", mac)}</Kbd>
+				<Kbd>{keyLabel("enter", mac)}</Kbd>
+			</span>
+			Send
+		</p>
 	</div>
+	<Button
+		type="submit"
+		size="small"
+		class="hidden w-full pointer-coarse:flex"
+		loading={publish.loading}
+		disabled={inert}
+	>
+		Send comment
+	</Button>
 {/snippet}
 
 <form onsubmit={publish.run} class="flex flex-col gap-xs">
