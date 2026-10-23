@@ -27,7 +27,6 @@
 		"@atcute/mst": "^1.0.2",
 		"@eslint/js": "^10.0.1",
 		"@iconify-json/lucide": "^1.2.134",
-		"@iconify-json/thesvg-color": "^1.2.19",
 		"@storybook/addon-a11y": "^10.6.3",
 		"@storybook/addon-docs": "^10.6.3",
 		"@storybook/addon-svelte-csf": "^5.1.5",
