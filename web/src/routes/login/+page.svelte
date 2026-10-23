@@ -56,9 +56,6 @@
 				class="h-24 w-48 translate-x-2 dark:invert"
 			/>
 		</a>
-		<p class="text-center typography-heading-4 font-normal text-foreground-default italic">
-			your code forge for the next decade.
-		</p>
 	</div>
 
 	<form class="mt-md" onsubmit={login.run}>
