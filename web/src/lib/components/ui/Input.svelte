@@ -146,7 +146,7 @@
 				{@render field("absolute inset-0 w-full")}
 			</span>
 		{:else}
-			{@render field("mt-px flex-1")}
+			{@render field("flex-1")}
 		{/if}
 		{#if suffix}
 			<span class="shrink-0 select-none {suffixClass ?? 'text-foreground-muted'}"
