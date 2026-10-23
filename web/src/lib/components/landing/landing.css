@@ -62,6 +62,8 @@
 	--rail-end: 24px;
 	--section-y: 120px;
 	--nav-h: 66px;
+	/* Below the navbar, above a page's title (compare, legal). */
+	--page-top: 48px;
 	/* How far art may hang past the page column and still clear the gutter: none until the
 	   screen is wider than the column and both gutters. */
 	--bleed: max(0px, (100vw - var(--page-w)) / 2 - var(--gutter));

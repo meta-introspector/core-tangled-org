@@ -177,7 +177,13 @@
 	<main>
 		<Section class="cmp-hero-section">
 			<Container class="cmp-hero">
-				<Heading level={1} size="display" solid="See how we" dim="stack against the rest" stacked />
+				<Heading
+					level={1}
+					size="display"
+					solid="See how we"
+					dim="stack against the rest"
+					stacked
+				/>
 				<p class="cmp-lead">
 					Here's how Tangled compares to GitHub, GitLab and Forgejo on features.
 				</p>
@@ -323,7 +329,7 @@
 		padding-top: 0;
 	}
 	.cmp :global(.cmp-hero-section) {
-		padding-block: 48px 80px;
+		padding-block: var(--page-top) 80px;
 	}
 	.cmp :global(.cmp-hero > *),
 	.cmp :global(.cmp-table-section) {

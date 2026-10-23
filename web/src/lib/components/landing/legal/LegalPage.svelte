@@ -124,11 +124,11 @@
 		display: flex;
 		flex-direction: column;
 		gap: 16px;
-		padding-block: 72px 16px;
+		padding-block: var(--page-top) 16px;
 
 		@media (width >= 64rem) {
 			grid-column: 2;
-			padding-block: 104px 32px;
+			padding-bottom: 32px;
 		}
 	}
 	.lg-subtitle {
