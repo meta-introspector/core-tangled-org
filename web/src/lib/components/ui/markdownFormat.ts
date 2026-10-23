@@ -166,6 +166,32 @@ export const list = ({ value, start, end }: Selection, kind: ListKind): Edit => 
 	return { from, to, insert, selectionStart: from, selectionEnd: from + insert.length };
 };
 
+export const insertInline = ({ value, start, end }: Selection, text: string): Edit => {
+	const before = value.slice(0, start);
+	const after = value.slice(end);
+	const lineBefore = before.slice(before.lastIndexOf("\n") + 1);
+	const lineAfter = after.split("\n", 1)[0];
+	const [leading, trailing] =
+		start !== end || lineBefore === ""
+			? ["", ""]
+			: lineAfter.trim() === ""
+				? ["\n", ""]
+				: [/\s$/.test(before) ? "" : " ", /^\s/.test(after) ? "" : " "];
+	const insert = `${leading}${text}${trailing}`;
+	const caret = start + insert.length;
+	return { from: start, to: end, insert, selectionStart: caret, selectionEnd: caret };
+};
+
+export const inlineCode = (text: string): string => {
+	const longest = Math.max(0, ...Array.from(text.matchAll(/`+/g), ([run]) => run.length));
+	const fence = "`".repeat(longest + 1);
+	const pad = text.startsWith("`") || text.endsWith("`") ? " " : "";
+	return `${fence}${pad}${text}${pad}${fence}`;
+};
+
+export const markdownLink = (label: string, url: string): string =>
+	`[${label}](<${url.replace(/[<>\r\n]/g, encodeURIComponent)}>)`;
+
 export interface Trigger {
 	char: "@" | "#";
 	query: string;

@@ -3,7 +3,10 @@ import {
 	code,
 	codeBlock,
 	findTrigger,
+	inlineCode,
+	insertInline,
 	link,
+	markdownLink,
 	list,
 	separator,
 	table,
@@ -129,5 +132,46 @@ describe("findTrigger", () => {
 
 	it("stops at whitespace", () => {
 		expect(findTrigger("# heading", 9)).toBeNull();
+	});
+});
+
+describe("insertInline", () => {
+	const quote = (s: Selection) => insertInline(s, "Q");
+
+	it("puts text on an empty line as is", () => {
+		expect(run("«»", quote)).toBe("Q«»");
+		expect(run("one\n«»", quote)).toBe("one\nQ«»");
+	});
+
+	it("starts a new line after text that ends its line", () => {
+		expect(run("one«»", quote)).toBe("one\nQ«»");
+		expect(run("one «»\ntwo", quote)).toBe("one \nQ«»\ntwo");
+	});
+
+	it("keeps a space either side within a line", () => {
+		expect(run("one«» two", quote)).toBe("one Q«» two");
+		expect(run("one «»two", quote)).toBe("one Q «»two");
+	});
+
+	it("replaces a selection as is", () => {
+		expect(run("one «two» three", quote)).toBe("one Q«» three");
+	});
+});
+
+describe("inlineCode", () => {
+	it("fences past the backticks inside", () => {
+		expect(inlineCode("a.ts:3")).toBe("`a.ts:3`");
+		expect(inlineCode("a`b")).toBe("``a`b``");
+		expect(inlineCode("`a")).toBe("`` `a ``");
+	});
+});
+
+describe("markdownLink", () => {
+	it("keeps parens in the url", () => {
+		expect(markdownLink("x", "https://a.b/c(1)#d")).toBe("[x](<https://a.b/c(1)#d>)");
+	});
+
+	it("encodes what <> cannot hold", () => {
+		expect(markdownLink("x", "https://a.b/<c>")).toBe("[x](<https://a.b/%3Cc%3E>)");
 	});
 });
