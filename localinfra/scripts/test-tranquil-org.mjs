@@ -16,12 +16,12 @@ let popups = 0,
   wrongMethodChecked = false;
 page.on("popup", () => popups++);
 page.on("request", (r) => {
-  if (new URL(r.url()).pathname === "/xrpc/sh.tangled.delegation.createAccount")
+  if (new URL(r.url()).pathname === "/xrpc/org.tangled.delegation.createAccount")
     createToken = r.headers().authorization;
 });
 page.on("response", async (r) => {
   if (
-    new URL(r.url()).pathname === "/xrpc/sh.tangled.delegation.createAccount"
+    new URL(r.url()).pathname === "/xrpc/org.tangled.delegation.createAccount"
   ) {
     account = await r.json();
     assert.equal(r.status(), 200);

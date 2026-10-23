@@ -34,7 +34,7 @@ LIST = 'farm.tranquil.delegation.listControlledAccounts'
 def jwt(lxm=CREATE, aud='did:web:tranquil.tngl.boltless.dev', access=access, pds='pds'):
     s, b = call(f'http://{pds}:3000/xrpc/com.atproto.server.getServiceAuth?' + urllib.parse.urlencode({'aud': aud, 'lxm': lxm}), token=access)
     return expect(s, b, 200)['token']
-endpoint = 'http://tranquil-gate:3100/xrpc/sh.tangled.delegation.createAccount'
+endpoint = 'http://tranquil-gate:3100/xrpc/org.tangled.delegation.createAccount'
 
 def request(i, create=None):
     return call(endpoint, {'handle': f'{name}-{i}.tranquil.tngl.boltless.dev'}, create or jwt())

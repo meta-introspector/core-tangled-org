@@ -187,9 +187,9 @@ All **service auth**, all unstable:
 
 ## Tranquil gate
 
-| Method                                | Auth                                                          | Purpose                                                                                             |
-| ------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `sh.tangled.delegation.createAccount` | service auth (`lxm` `farm.tranquil.delegation.createAccount`) | Create a delegated (organization) account on a tranquil PDS for a controller with a verified email. |
+| Method                                 | Auth                                                          | Purpose                                                                                             |
+| -------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `org.tangled.delegation.createAccount` | service auth (`lxm` `farm.tranquil.delegation.createAccount`) | Create a delegated (organization) account on a tranquil PDS for a controller with a verified email. |
 
 ## Not served by the current stack
 

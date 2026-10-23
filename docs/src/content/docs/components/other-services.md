@@ -193,7 +193,7 @@ and created through tranquil-gate (`crates/tranquil-gate`, Rust). There
 is no Tangled-side org ACL: control is PDS delegation.
 
 **Creation.** The web app calls the gate's
-`sh.tangled.delegation.createAccount` with a service-auth token bound to
+`org.tangled.delegation.createAccount` with a service-auth token bound to
 `farm.tranquil.delegation.createAccount`, audience Tranquil. The gate
 checks the handle sits directly under `GATE_HANDLE_DOMAIN` (Tranquil
 doesn't validate handles), isn't reserved, and isn't taken on Tranquil
