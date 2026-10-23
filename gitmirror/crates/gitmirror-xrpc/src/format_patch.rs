@@ -19,6 +19,8 @@ const HEADER_WIDTH: usize = 78;
 const ENCODED_WIDTH: usize = 76;
 const FIRST_FEW_BYTES: usize = 8000;
 const FUNCNAME_BYTES: usize = 80;
+/// bigger files show as binary, diffing 2m churned lines takes ~14s
+const MAX_DIFF_LINES: usize = 2_000_000;
 
 pub(crate) const MAX_PATCH_COMMITS: usize = 100;
 
@@ -51,7 +53,6 @@ pub(crate) fn series(
     Ok(commits)
 }
 
-/// write `commits` as one mailbox, with blobs over `max_blob_bytes` treated as binary.
 pub(crate) fn write_series(
     repo: &gix::Repository,
     commits: &[ObjectId],
@@ -546,6 +547,8 @@ fn load(
             data: Some(data),
             size,
         })
+    } else if byte_lines(&data).nth(MAX_DIFF_LINES).is_some() {
+        Ok(Content::Binary { data: None, size })
     } else {
         Ok(Content::Text(data))
     }
@@ -1400,6 +1403,31 @@ mod tests {
     }
 
     #[test]
+    fn text_past_the_line_limit_is_named_but_not_diffed() {
+        let dir = init();
+        let root = dir.path();
+        write(root, "long.txt", "\n".repeat(MAX_DIFF_LINES));
+        write(root, "longer.txt", "\n".repeat(MAX_DIFF_LINES + 1));
+        let base = commit(root, "root");
+        write(root, "long.txt", "\n".repeat(MAX_DIFF_LINES - 1) + "end\n");
+        write(root, "longer.txt", "\n".repeat(MAX_DIFF_LINES) + "end\n");
+        let tip = commit(root, "grow");
+
+        let out = ours(root, base, tip);
+        let bytes = MAX_DIFF_LINES + 1;
+        assert!(
+            out.contains_str(format!(
+                " longer.txt | Bin {bytes} -> {} bytes\n",
+                bytes + 3
+            )),
+            "{}",
+            out.to_str_lossy()
+        );
+        assert!(out.contains_str("Binary files a/longer.txt and b/longer.txt differ\n"));
+        assert!(out.contains_str("--- a/long.txt\n+++ b/long.txt\n"));
+    }
+
+    #[test]
     fn similarity_floors_to_a_percent_like_git() {
         for max in 1..=2000u32 {
             for copied in max / 2..=max {
@@ -1439,5 +1467,100 @@ mod tests {
         assert_eq!(name("dir/x/f", "dir/y/f"), "dir/{x => y}/f");
         assert_eq!(name("dir/f", "dir/sub/f"), "dir/{ => sub}/f");
         assert_eq!(name("é", "a"), "\"\\303\\251\" => a");
+    }
+
+    /// xorshift so inputs are the same every run
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+
+        fn below(&mut self, n: usize) -> usize {
+            (self.next() % n as u64) as usize
+        }
+    }
+
+    /// run with `cargo test --release -p gitmirror-xrpc large_diff -- --ignored --nocapture`
+    fn large_diff(edit: impl Fn(usize, usize) -> String) {
+        for lines in [SMALL, LARGE] {
+            let old: String = (0..lines).map(padded_line).collect();
+            let new: String = (0..lines).map(|i| edit(i, lines)).collect();
+            time_diff(old.as_bytes(), new.as_bytes());
+        }
+    }
+
+    fn time_diff(old: &[u8], new: &[u8]) {
+        let start = std::time::Instant::now();
+        let lines = ChangedLines::diff(old, new);
+        let mut out = Vec::new();
+        write_hunks(&mut out, old, new, &lines).unwrap();
+        eprintln!(
+            "{} KiB, {} lines: {:?}, {} bytes out",
+            old.len() >> 10,
+            lines.removed.len(),
+            start.elapsed(),
+            out.len()
+        );
+    }
+
+    fn padded(text: String) -> String {
+        format!("{text:<47}\n")
+    }
+
+    fn padded_line(i: usize) -> String {
+        padded(format!("line {i}"))
+    }
+
+    const SMALL: usize = (4 << 20) / 48;
+    const LARGE: usize = (20 << 20) / 48;
+
+    #[test]
+    #[ignore]
+    fn large_diff_few_edits() {
+        large_diff(|i, _| match i % 50_000 {
+            7 => padded(format!("edited {i}")),
+            _ => padded_line(i),
+        });
+    }
+
+    #[test]
+    #[ignore]
+    fn large_diff_spread_edits() {
+        large_diff(|i, _| match i % 10 {
+            3 => padded(format!("edited {i}")),
+            _ => padded_line(i),
+        });
+    }
+
+    #[test]
+    #[ignore]
+    fn large_diff_all_different() {
+        large_diff(|i, _| padded(format!("different {i}")));
+    }
+
+    #[test]
+    #[ignore]
+    fn large_diff_reversed() {
+        large_diff(|i, lines| padded_line(lines - 1 - i));
+    }
+
+    /// short lines from two values, the slowest input for myers we found
+    #[test]
+    #[ignore]
+    fn large_diff_churn() {
+        let mut rng = Rng(7);
+        let mut churn = |lines| -> Vec<u8> {
+            (0..lines)
+                .flat_map(|_| [b"ab"[rng.below(2)], b'\n'])
+                .collect()
+        };
+        for lines in [50_000, 100_000, 200_000, 400_000, 1_000_000, MAX_DIFF_LINES] {
+            time_diff(&churn(lines), &churn(lines));
+        }
     }
 }
