@@ -12,3 +12,4 @@ patchedDependencies:
   "@pierre/diffs@1.4.1": patches/@pierre__diffs@1.4.1.patch
   "@sveltejs/adapter-node@6.0.0": patches/@sveltejs__adapter-node@6.0.0.patch
   boneyard-js@1.9.0: patches/boneyard-js@1.9.0.patch
+  svelte@5.57.2: patches/svelte@5.57.2.patch
