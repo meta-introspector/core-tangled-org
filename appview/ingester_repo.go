@@ -424,7 +424,7 @@ func derefString(s *string) string {
 const ownershipVerifyAttempts = 3
 
 var rejectionReasons = map[repoverify.Answer]string{
-	repoverify.AnswerNoRoute: "the knot doesn't serve describeRepo, so upgrade it to 1.14 or later",
+	repoverify.AnswerNoRoute: "the knot serves neither the repo manifest nor describeRepo",
 	repoverify.AnswerAbsent:  "the knot doesn't host this repoDid",
 	repoverify.AnswerUnset:   "the knot didn't identify an owner for this repoDid",
 }

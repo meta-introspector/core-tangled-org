@@ -71,7 +71,7 @@ func loadRepo(ctx context.Context, cfg *Config, dir identity.Directory, repoDID 
 	return &Repo{
 		Did:   repoDID,
 		Owner: ownership.OwnerDid,
-		Slug:  ownership.Rkey,
+		Slug:  ownership.Slug,
 		Knot:  knot,
 	}, nil
 }

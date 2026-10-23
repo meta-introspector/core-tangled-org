@@ -650,12 +650,13 @@ func TestIngestRepo_CreateTakesOnlyAnIdentifiedOwnerAndRetriesOnlyTheUndecided(t
 		wantAttempts int
 		wantCreates  int
 	}{
-		"we'll retry an unreachable knot before the failure propagates": {verifyErr: errors.New("knot unreachable"), wantErr: true, wantAttempts: ownershipVerifyAttempts},
-		"we won't retry a knot that already answered":                   {verifyErr: repoverify.ErrKnotAnswer, wantErr: true, wantAttempts: 1},
-		"a knot without describeRepo can't confirm the claimed owner":   {result: refused(repoverify.AnswerNoRoute), wantAttempts: 1},
-		"we won't create when the knot doesn't host the repoDid":        {result: refused(repoverify.AnswerAbsent), wantAttempts: 1},
-		"we'll fail closed on a verifier that doesn't pong":             {wantAttempts: 1},
-		"we'll take an identified owner on the first round-trip":        {result: ownedBy(t, repoDid.String(), "did:plc:akshay"), wantAttempts: 1, wantCreates: 1},
+		"we'll retry an unreachable knot before the failure propagates":   {verifyErr: errors.New("knot unreachable"), wantErr: true, wantAttempts: ownershipVerifyAttempts},
+		"we won't retry a knot that already answered":                     {verifyErr: repoverify.ErrKnotAnswer, wantErr: true, wantAttempts: 1},
+		"a knot without a manifest route can't confirm the claimed owner": {result: refused(repoverify.AnswerNoRoute), wantAttempts: 1},
+		"a hosted repo with no manifest names no owner":                   {result: refused(repoverify.AnswerUnset), wantAttempts: 1},
+		"we won't create when the knot doesn't host the repoDid":          {result: refused(repoverify.AnswerAbsent), wantAttempts: 1},
+		"we'll fail closed on a verifier that doesn't pong":               {wantAttempts: 1},
+		"we'll take an identified owner on the first round-trip":          {result: ownedBy(t, repoDid.String(), "did:plc:akshay"), wantAttempts: 1, wantCreates: 1},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

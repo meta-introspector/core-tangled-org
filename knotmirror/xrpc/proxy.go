@@ -91,21 +91,21 @@ func (x *Xrpc) resolveKnot(ctx context.Context, repoDid syntax.DID) (*knotInfo, 
 		return nil, err
 	}
 	if err != nil {
-		x.logger.Warn("describeRepo failed; serving without metadata upsert", "knot", knotURL, "repo", repoDid, "err", err)
+		x.logger.Warn("ownership lookup failed; serving without metadata upsert", "knot", knotURL, "repo", repoDid, "err", err)
 		return &knotInfo{baseURL: knotURL, repoIdentifier: repoDid.String()}, nil
 	}
 
 	ownership, ok := described.Ownership()
 	if !ok {
-		x.logger.Warn("serving without a metadata upsert, since describeRepo didn't identify an owner", "knot", knotURL, "repo", repoDid, "answer", described.Answer())
+		x.logger.Warn("serving without a metadata upsert, since the knot didn't identify an owner", "knot", knotURL, "repo", repoDid, "answer", described.Answer())
 		return &knotInfo{baseURL: knotURL, repoIdentifier: repoDid.String()}, nil
 	}
 
 	go func() {
 		pending := &models.Repo{
 			Did:        syntax.DID(ownership.OwnerDid),
-			Rkey:       ownership.Rkey,
-			Name:       string(ownership.Rkey),
+			Rkey:       ownership.Slug,
+			Name:       ownership.Name,
 			KnotDomain: knotURL,
 			RepoDid:    repoDid,
 			State:      models.RepoStatePending,
