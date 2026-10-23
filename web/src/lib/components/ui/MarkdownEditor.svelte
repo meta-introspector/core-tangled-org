@@ -112,6 +112,7 @@
 	import { loadMarkup, renderPreview, type MarkupContext } from "#lib/markup/index.ts";
 	import { codeblockToolbars } from "#lib/components/ui/codeblockToolbars.ts";
 	import { mermaidDiagrams } from "#lib/components/ui/mermaidDiagrams.ts";
+	import { isMac, keyLabel } from "#lib/components/ui/keyLabels.ts";
 
 	interface Tool {
 		label: string;
@@ -265,7 +266,7 @@
 	});
 
 	onMount(() => {
-		mac = /Mac|iPhone|iPad/.test(navigator.platform);
+		mac = isMac();
 	});
 
 	$effect(() => {
@@ -291,8 +292,8 @@
 	const shortcutKeys = (tool: Tool): string[] =>
 		tool.key
 			? [
-					mac ? "⌘" : "Ctrl",
-					...(tool.shift ? [mac ? "⇧" : "Shift"] : []),
+					keyLabel("mod", mac),
+					...(tool.shift ? [keyLabel("shift", mac)] : []),
 					tool.key.toUpperCase()
 				]
 			: [];
