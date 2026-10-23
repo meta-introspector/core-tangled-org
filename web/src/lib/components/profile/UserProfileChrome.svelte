@@ -180,10 +180,10 @@
 				<div
 					class="absolute inset-x-4 top-39.25 flex items-center justify-between gap-2xs sm:static sm:shrink-0 sm:justify-end"
 				>
-					<div class="flex items-center gap-2xs">
+					<div class={["flex items-center gap-2xs", isSelf && "ml-auto"]}>
 						{#if isSelf}
 							<Button variant="default" icon={Pencil} onclick={() => (editing = true)}
-								>Edit</Button
+								>Edit profile</Button
 							>
 						{:else}
 							<div class="min-w-23">
