@@ -1,14 +1,9 @@
 // the css side of pierre theming lives in src/pierre.css
 
-import {
-	getSharedHighlighter,
-	type FileDiffOptions,
-	type FileOptions,
-	type VirtualFileMetrics
-} from "@pierre/diffs";
+import type { FileDiffOptions, FileOptions, VirtualFileMetrics } from "@pierre/diffs";
 import { browser } from "$app/env";
 import diffShadowCSS from "#lib/components/repo/pierreDiff.css?raw";
-import { SYNTAX_THEME_NAME } from "#lib/syntax.ts";
+import { getSharedHighlighter, SYNTAX_HIGHLIGHTER, SYNTAX_THEME_NAME } from "#lib/syntax.ts";
 import type { WorkerPoolManager } from "@pierre/diffs/worker";
 
 // pierre's two diff layouts, threaded from the ?diff= url param down to the
@@ -21,6 +16,7 @@ const PIERRE_TOKENIZE_MAX_LINE_LENGTH = 5000;
 const PIERRE_BASE_OPTIONS = {
 	theme: SYNTAX_THEME_NAME,
 	themeType: "system",
+	preferredHighlighter: SYNTAX_HIGHLIGHTER,
 	tokenizeMaxLineLength: PIERRE_TOKENIZE_MAX_LINE_LENGTH
 } as const;
 
@@ -100,7 +96,7 @@ const createWorkerPool = async (): Promise<WorkerPoolManager | undefined> => {
 				lineDiffType: "word-alt",
 				maxLineDiffLength: 1000,
 				tokenizeMaxLineLength: PIERRE_TOKENIZE_MAX_LINE_LENGTH,
-				preferredHighlighter: "shiki-js",
+				preferredHighlighter: SYNTAX_HIGHLIGHTER,
 				langs: []
 			}
 		});
