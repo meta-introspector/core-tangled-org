@@ -137,6 +137,7 @@ export * as OrgTangledTempAccountBeginSignup from "./types/org/tangled/temp/acco
 export * as OrgTangledTempAccountCompleteSignup from "./types/org/tangled/temp/account/completeSignup.js";
 export * as OrgTangledTempAccountDeleteEmail from "./types/org/tangled/temp/account/deleteEmail.js";
 export * as OrgTangledTempAccountDismissNewsletter from "./types/org/tangled/temp/account/dismissNewsletter.js";
+export * as OrgTangledTempAccountGetNewsletterPreference from "./types/org/tangled/temp/account/getNewsletterPreference.js";
 export * as OrgTangledTempAccountListEmails from "./types/org/tangled/temp/account/listEmails.js";
 export * as OrgTangledTempAccountResendSignup from "./types/org/tangled/temp/account/resendSignup.js";
 export * as OrgTangledTempAccountSetPrimaryEmail from "./types/org/tangled/temp/account/setPrimaryEmail.js";
@@ -167,6 +168,7 @@ export * as OrgTangledTempMigratorDescribeSource from "./types/org/tangled/temp/
 export * as OrgTangledTempMigratorGetTask from "./types/org/tangled/temp/migrator/getTask.js";
 export * as OrgTangledTempMigratorListTasks from "./types/org/tangled/temp/migrator/listTasks.js";
 export * as OrgTangledTempMigratorRetryJob from "./types/org/tangled/temp/migrator/retryJob.js";
+export * as OrgTangledTempNewsletterSignup from "./types/org/tangled/temp/newsletter/signup.js";
 export * as OrgTangledTempNotificationDeleteNotification from "./types/org/tangled/temp/notification/deleteNotification.js";
 export * as OrgTangledTempNotificationGetPreferences from "./types/org/tangled/temp/notification/getPreferences.js";
 export * as OrgTangledTempNotificationGetUnreadCount from "./types/org/tangled/temp/notification/getUnreadCount.js";

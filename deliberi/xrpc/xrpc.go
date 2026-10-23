@@ -49,6 +49,7 @@ func (x *Xrpc) Router() http.Handler {
 	r.Post("/"+tangled.TempAccountResendSignupNSID, x.AccountResendSignup)
 	r.Post("/"+tangled.TempAccountCompleteSignupNSID, x.AccountCompleteSignup)
 	r.Post("/"+tangled.TempAccountVerifyEmailNSID, x.AccountVerifyEmail)
+	r.Post("/"+tangled.TempNewsletterSignupNSID, x.NewsletterSignup)
 	r.Group(func(r chi.Router) {
 		r.Use(x.ServiceAuth.VerifyServiceAuth)
 
@@ -68,6 +69,7 @@ func (x *Xrpc) Router() http.Handler {
 		r.Post("/"+tangled.TempAccountAddEmailNSID, x.AccountAddEmail)
 		r.Post("/"+tangled.TempAccountSubscribeNewsletterNSID, x.AccountSubscribeNewsletter)
 		r.Post("/"+tangled.TempAccountDismissNewsletterNSID, x.AccountDismissNewsletter)
+		r.Get("/"+tangled.TempAccountGetNewsletterPreferenceNSID, x.AccountGetNewsletterPreference)
 	})
 
 	return r

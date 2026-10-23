@@ -1,6 +1,10 @@
 package db
 
-import "fmt"
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+)
 
 // both hide the signup prompt; kept apart so dismissed-but-unsubscribed users
 // can be re-prompted or reconciled with resend later
@@ -35,4 +39,14 @@ func UpsertNewsletterPref(e Execer, did, status, email string) error {
 		return fmt.Errorf("upsert newsletter pref: %w", err)
 	}
 	return nil
+}
+
+// "" when the account has no row
+func GetNewsletterStatus(e Execer, did string) (string, error) {
+	var status string
+	err := e.QueryRow(`select status from newsletter_preferences where user_did = ?`, did).Scan(&status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return status, err
 }

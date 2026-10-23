@@ -2,9 +2,12 @@ package xrpc
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 
+	tangled "tangled.org/core/api/org_tangled"
+	appviewemail "tangled.org/core/appview/email"
 	db "tangled.org/core/deliberi/db"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
@@ -62,6 +65,50 @@ func (x *Xrpc) AccountDismissNewsletter(w http.ResponseWriter, r *http.Request) 
 		writeError(w, errInternal, http.StatusInternalServerError)
 		return
 	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+func (x *Xrpc) AccountGetNewsletterPreference(w http.ResponseWriter, r *http.Request) {
+	did, ok := actorDid(r)
+	if !ok {
+		writeError(w, xrpcerr.MissingActorDidError, http.StatusForbidden)
+		return
+	}
+
+	status, err := db.GetNewsletterStatus(x.DB, did)
+	if err != nil {
+		x.Logger.Error("failed to get newsletter preference", "handler", "AccountGetNewsletterPreference", "err", err)
+		writeError(w, errInternal, http.StatusInternalServerError)
+		return
+	}
+
+	out := &tangled.TempAccountGetNewsletterPreference_Output{}
+	if status != "" {
+		out.Status = &status
+	}
+	x.writeJSON(w, out)
+}
+
+// open to anonymous visitors, like the appview's form; nothing is stored, the
+// contact lives only in resend
+func (x *Xrpc) NewsletterSignup(w http.ResponseWriter, r *http.Request) {
+	var input tangled.TempNewsletterSignup_Input
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		writeError(w, errBadRequestBody, http.StatusBadRequest)
+		return
+	}
+	addr := canonicalEmail(input.Email)
+	if !appviewemail.IsValidEmail(addr) {
+		writeError(w, xrpcErrorTag("InvalidEmail", "invalid email address"), http.StatusBadRequest)
+		return
+	}
+
+	go func() {
+		if err := x.Sender.AddNewsletterContact(addr); err != nil {
+			x.Logger.Error("failed to add newsletter contact", "handler", "NewsletterSignup", "err", err)
+		}
+	}()
 
 	w.WriteHeader(http.StatusOK)
 }

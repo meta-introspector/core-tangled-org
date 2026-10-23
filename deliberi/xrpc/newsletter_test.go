@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	tangled "tangled.org/core/api/org_tangled"
@@ -127,4 +128,59 @@ func TestDismissNewsletterWithoutEmail(t *testing.T) {
 	if row.status != db.NewsletterStatusDismissed || row.email.Valid {
 		t.Errorf("row = %+v, want dismissed with null email", row)
 	}
+}
+
+func getNewsletterStatus(t *testing.T, router http.Handler, sign func(string) string) *string {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/"+tangled.TempAccountGetNewsletterPreferenceNSID, nil)
+	req.Header.Set("Authorization", "Bearer "+sign(tangled.TempAccountGetNewsletterPreferenceNSID))
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d; body=%s", rec.Code, rec.Body.String())
+	}
+	var out tangled.TempAccountGetNewsletterPreference_Output
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v; body=%s", err, rec.Body.String())
+	}
+	return out.Status
+}
+
+func TestGetNewsletterPreferenceTracksChoice(t *testing.T) {
+	router, _, _, sign := newEmailXrpc(t)
+
+	if got := getNewsletterStatus(t, router, sign); got != nil {
+		t.Fatalf("status = %q before any choice, want absent", *got)
+	}
+	if rec := postJSON(t, router, tangled.TempAccountDismissNewsletterNSID, "", sign); rec.Code != http.StatusOK {
+		t.Fatalf("dismiss status = %d", rec.Code)
+	}
+	if got := getNewsletterStatus(t, router, sign); got == nil || *got != db.NewsletterStatusDismissed {
+		t.Fatalf("status = %v after dismiss, want dismissed", got)
+	}
+}
+
+func TestNewsletterSignupIsOpen(t *testing.T) {
+	router, d, _, _ := newEmailXrpc(t)
+
+	if rec := postOpen(t, router, tangled.TempNewsletterSignupNSID, `{"email":" Visitor@Example.com "}`); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d without auth; body=%s", rec.Code, rec.Body.String())
+	}
+	var rows int
+	if err := d.QueryRow(`select count(*) from newsletter_preferences`).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 0 {
+		t.Errorf("anonymous signup stored %d preference rows", rows)
+	}
+}
+
+func TestNewsletterSignupRejectsInvalidEmail(t *testing.T) {
+	router, _, _, _ := newEmailXrpc(t)
+
+	rec := postOpen(t, router, tangled.TempNewsletterSignupNSID, `{"email":"not-an-email"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+	assertErrorTag(t, rec.Body.Bytes(), "InvalidEmail")
 }
