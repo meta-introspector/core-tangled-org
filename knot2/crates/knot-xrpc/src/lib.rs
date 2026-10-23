@@ -261,6 +261,22 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             .map_err(map_verify_error)
     }
 
+    // a token that doesn't verify is a 401, not an anonymous read
+    pub(crate) async fn authenticate_optional_for_repo(
+        &self,
+        headers: &HeaderMap,
+        method: &Method,
+        repo: &RepoDid,
+    ) -> Result<Option<AccountDid>, XrpcError> {
+        match headers.contains_key(AUTHORIZATION) {
+            true => self
+                .authenticate_for_repo(headers, method, repo)
+                .await
+                .map(Some),
+            false => Ok(None),
+        }
+    }
+
     pub(crate) async fn authenticate_write(
         &self,
         headers: &HeaderMap,
@@ -422,6 +438,7 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
         .route(reads::ARCHIVE_ROUTE, get(reads::repo_archive::<H, C>))
         .route(reads::LANGUAGES_ROUTE, get(reads::repo_languages::<H, C>))
         .route(reads::LIST_REFS_ROUTE, get(reads::git_list_refs::<H, C>))
+        .route(imports::STATUS_ROUTE, get(imports::import_status::<H, C>))
         .route(service::VERSION_ROUTE, get(service::version::<H, C>))
         .route(
             "/xrpc/com.atproto.sync.getRepo",

@@ -754,6 +754,30 @@ async fn languages_detect_rust_and_markdown_stays_out() {
 }
 
 #[tokio::test]
+async fn import_status_is_served_and_empty_for_a_repo_not_made_from_a_source() {
+    let world = World::new();
+    let (did, _work) = seeded(&world, &RepoName::new("uni").unwrap());
+
+    let value = get_json(
+        &world,
+        &format!("/xrpc/org.tangled.repo.getImportStatus?repo={did}"),
+    )
+    .await;
+    assert_eq!(value, serde_json::json!({}));
+    assert_eq!(
+        get_error(
+            &world,
+            "/xrpc/org.tangled.repo.getImportStatus?repo=did:plc:unregistered",
+        )
+        .await,
+        (StatusCode::NOT_FOUND, "RepoNotFound".to_string())
+    );
+    let (status, error) = get_error(&world, "/xrpc/org.tangled.repo.getImportStatus").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(error, "InvalidRequest");
+}
+
+#[tokio::test]
 async fn repo_reads_fail_closed_on_unknown_repos_refs_and_params() {
     let world = World::new();
     let (did, _work) = seeded(&world, &RepoName::new("cuttle").unwrap());

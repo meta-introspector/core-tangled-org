@@ -2,6 +2,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use axum::extract::State;
+use axum::response::Response;
+use http::HeaderMap;
 use knot_git::RefRecord;
 use knot_index::Resolved;
 use knot_pack::UpstreamRefs;
@@ -13,9 +16,17 @@ use tokio::task::JoinSet;
 
 use crate::XrpcState;
 use crate::body::SourceUrl;
+use crate::error::XrpcError;
 use crate::forks::{ForkSource, SourceKind};
+use crate::query::ValidatedQuery;
+use crate::reads::{json, repo_not_found, warming};
 
 pub(crate) const SIDECAR: &str = "tangled.import.json";
+pub(crate) const STATUS_ROUTE: &str = "/xrpc/org.tangled.repo.getImportStatus";
+
+// the real error quotes upstream urls and knot internals, so only owners and admins get it
+pub(crate) const GENERIC_REASON: &str =
+    "the import from the source didn't finish; the repo owner can see details";
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
@@ -128,6 +139,62 @@ impl ImportJob {
         std::fs::write(&staged, serde_json::to_vec(self)?)?;
         std::fs::rename(&staged, repo_path.join(SIDECAR))
     }
+
+    fn status(&self) -> &'static str {
+        match self.state {
+            ImportState::Queued | ImportState::Fetching => "fetching",
+            ImportState::Present => "present",
+            ImportState::Partial => "partial",
+            ImportState::Failed => "failed",
+        }
+    }
+}
+
+#[derive(Deserialize)]
+pub(crate) struct StatusParams {
+    pub(crate) repo: RepoDid,
+}
+
+#[derive(Serialize)]
+struct StatusOut {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
+}
+
+pub(crate) async fn import_status<H: HttpTransport, C: Clock>(
+    State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: crate::Method,
+    ValidatedQuery(params): ValidatedQuery<StatusParams>,
+) -> Result<Response, XrpcError> {
+    let did = params.repo;
+    let owner = match state.index.owner_of(&did) {
+        Resolved::Ready(Some(owner)) => owner,
+        Resolved::Ready(None) => return Err(repo_not_found()),
+        Resolved::Warming => return Err(warming()),
+    };
+    let caller = state
+        .authenticate_optional_for_repo(&headers, &method, &did)
+        .await?;
+    let trusted = caller
+        .as_ref()
+        .is_some_and(|caller| caller.as_str() == owner.as_str() || state.admins.contains(caller));
+    let job = state
+        .layout
+        .repo_path(&did)
+        .ok()
+        .and_then(|path| ImportJob::read(&path))
+        .and_then(Result::ok);
+    let out = StatusOut {
+        status: job.as_ref().map(ImportJob::status),
+        reason: job.and_then(|job| job.error).map(|reason| match trusted {
+            true => reason,
+            false => GENERIC_REASON.to_string(),
+        }),
+    };
+    json(out, state.byte_limits.response.get())
 }
 pub struct ImportQueue {
     wake: mpsc::UnboundedSender<RepoDid>,
