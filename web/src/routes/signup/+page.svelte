@@ -2,7 +2,7 @@
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
-	import { beginSignup, resendSignup } from "#lib/api/signup.ts";
+	import { beginSignup, resendSignup, SignupError } from "#lib/api/signup.ts";
 	import { createAction } from "#lib/action.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
@@ -173,6 +173,14 @@
 
 			{#if submit.error}
 				<ErrorAlert label={submit.error} class="mt-md" />
+				{#if submit.cause instanceof SignupError && submit.cause.code === "EmailAlreadyRegistered"}
+					<a
+						href={appPath("/login")}
+						class="mt-xs inline-block text-foreground-default underline"
+					>
+						Sign in instead
+					</a>
+				{/if}
 			{/if}
 
 			<Tooltip
