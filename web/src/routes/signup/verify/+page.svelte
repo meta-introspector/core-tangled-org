@@ -32,7 +32,6 @@
 
 	const usernameProblem = $derived.by(() => {
 		if (!username) return "Choose a username.";
-		if (/[A-Z]/.test(username)) return "Use lowercase letters only.";
 		if (/[^a-z0-9-]/.test(username)) return "Use only letters, digits, and hyphens.";
 		if (username.startsWith("-") || username.endsWith("-"))
 			return "Usernames can't start or end with a hyphen.";
@@ -146,6 +145,17 @@
 		}
 	});
 
+	const lowercaseUsername = (event: Event & { currentTarget: HTMLInputElement }) => {
+		const input = event.currentTarget;
+		const lowered = input.value.toLowerCase();
+		if (input.value !== lowered) {
+			const { selectionStart, selectionEnd } = input;
+			input.value = lowered;
+			input.setSelectionRange(selectionStart, selectionEnd);
+		}
+		username = lowered;
+	};
+
 	const onsubmit = (event: SubmitEvent) => {
 		event.preventDefault();
 		usernameTouched = true;
@@ -215,7 +225,8 @@
 					id="signup-username"
 					type="text"
 					size="large"
-					bind:value={username}
+					value={username}
+					oninput={lowercaseUsername}
 					bind:element={usernameElement}
 					onblur={() => (usernameTouched ||= Boolean(username))}
 					placeholder="username"
