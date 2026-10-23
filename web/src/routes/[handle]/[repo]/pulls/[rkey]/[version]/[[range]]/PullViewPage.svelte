@@ -503,12 +503,20 @@
 	const knot = $derived(knotFor(data.repo.knot));
 	const pullUri = $derived(atUriOf(data.uri));
 
-	const insertComment = async (body: string) => {
+	const insertComment = async (body: string, commit?: string) => {
 		const agent = auth.agent;
 		const user = auth.currentUser;
 		if (!agent || !user) return;
 		const createdAt = new Date().toISOString();
-		const saved = await createComment(agent, knot, { subject: cobRefOf(pull), text: body });
+		const embed =
+			commit && data.repo.repoDid
+				? { repo: didOf(data.repo.repoDid), commit: gitOidOf(commit) }
+				: undefined;
+		const saved = await createComment(agent, knot, {
+			subject: cobRefOf(pull),
+			text: body,
+			embed
+		});
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
@@ -530,9 +538,15 @@
 			authorDid: user.did,
 			authorHandle: user.handle,
 			createdAt,
+			embed,
 			body,
 			bodyHtml
 		});
+		if (commit) {
+			commits = commits.map((row) =>
+				row.hash === commit ? { ...row, commentCount: (row.commentCount ?? 0) + 1 } : row
+			);
+		}
 	};
 
 	const updateComment = async (edited: CommentView) => {
@@ -911,11 +925,9 @@
 		<Separator class="sm:hidden" />
 	{/if}
 
-	<!-- off because the knot refuses commit embeds -->
 	<PullReviewCommentForm
 		bind:this={commentForms[slot]}
 		{currentCommit}
-		allowPinToCommit={false}
 		onsubmit={insertComment}
 		disabled={!auth.currentUser || data.commentsFailed}
 	/>

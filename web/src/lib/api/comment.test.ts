@@ -126,7 +126,7 @@ describe("comment write targets", () => {
 		expect(attested).toEqual([]);
 	});
 
-	it("drops embeds on knot writes and restates image embeds on edits", async () => {
+	it("keeps commit embeds on knot writes and restates image embeds on edits", async () => {
 		capabilities(["knot-social-writes"]);
 		const { comment, knotWrites } = await load();
 		const written = await comment.openComment(agent, "https://bobbin.test", repoDid, {
@@ -137,7 +137,11 @@ describe("comment write targets", () => {
 		});
 		expect(written.rkey).toBe("3lnew");
 		expect(knotWrites[0]?.collection).toBe("org.tangled.feed.comment");
-		expect((knotWrites[0]?.record as Record<string, unknown>).embed).toBeUndefined();
+		expect((knotWrites[0]?.record as Record<string, unknown>).embed).toEqual({
+			$type: "org.tangled.embed.commit",
+			repo: repoDid,
+			commit: { $type: "org.tangled.git.oid", oid: "0f1e2d3c9b8a7f6e5d4c3b2a1908877665544332" }
+		});
 
 		await comment.editCommentOn(agent, "https://bobbin.test", repoDid, {
 			subject,

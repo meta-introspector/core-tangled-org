@@ -48,13 +48,14 @@ export interface CommentDraft {
 	replyTo?: CobRef;
 	text: string;
 	blobs?: KnotBlobReceipt[];
+	embed?: { repo: Did; commit: GitOid };
 }
 
 const imageEmbeds = (blobs: readonly KnotBlobReceipt[]) =>
 	blobs.map((image) => ({ $type: "org.tangled.markup.embed.image" as const, image }));
 
 const commentRecord = (
-	{ subject, replyTo, text, blobs }: CommentDraft,
+	{ subject, replyTo, text, blobs, embed }: CommentDraft,
 	createdAt = datetimeOf(new Date().toISOString())
 ): CommentRecord => ({
 	$type: "org.tangled.feed.comment",
@@ -65,6 +66,15 @@ const commentRecord = (
 		text,
 		...(blobs?.length ? { blobs: imageEmbeds(blobs) } : {})
 	},
+	...(embed
+		? {
+				embed: {
+					$type: "org.tangled.embed.commit",
+					repo: embed.repo,
+					commit: { $type: "org.tangled.git.oid", oid: embed.commit }
+				}
+			}
+		: {}),
 	createdAt
 });
 
