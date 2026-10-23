@@ -47,20 +47,16 @@
 
 <Meta noindex title="Sign in" />
 
-<section class="w-full max-w-compact">
-	<div class="mb-md flex flex-col items-center">
+<section class="flex w-full max-w-compact flex-col gap-2xl">
+	<div class="flex flex-col items-center">
 		<a href={appPath("/")} class="flex items-center gap-xs no-underline hover:no-underline">
-			<img
-				src="/logos/logotype.svg"
-				alt="tangled"
-				class="h-24 w-48 translate-x-2 dark:invert"
-			/>
+			<img src="/logos/logotype.svg" alt="tangled" class="h-24 w-48 dark:invert" />
 		</a>
 	</div>
 
-	<form class="mt-md" onsubmit={login.run}>
-		<div class="flex flex-col">
-			<label for="identifier" class="py-xs typography-paragraph-small text-foreground-default"
+	<form class="flex flex-col gap-xl" onsubmit={login.run}>
+		<div class="flex flex-col gap-1.5">
+			<label for="identifier" class="typography-paragraph-small text-foreground-default"
 				>Handle</label
 			>
 			<ActorInput
@@ -80,7 +76,7 @@
 				size="large"
 				class="w-full"
 			/>
-			<p class="mt-2xs typography-paragraph-small text-foreground-subtle">
+			<p class="typography-paragraph-small text-foreground-subtle">
 				Use your <span class="text-foreground-default">AT Protocol</span> handle to sign in.
 				If you're unsure, this is likely your Tangled
 				<code
@@ -99,7 +95,7 @@
 		{#if banner}
 			<div
 				role="alert"
-				class="mt-md flex gap-xs rounded-md border border-border-danger bg-background-danger-subtle px-sm py-xs text-foreground-danger"
+				class="flex gap-xs rounded-md border border-border-danger bg-background-danger-subtle px-sm py-xs text-foreground-danger"
 			>
 				<span class="py-2xs" aria-hidden="true"><CircleAlert class="size-3.5" /></span>
 				<div>
@@ -113,20 +109,21 @@
 			</div>
 		{/if}
 
-		<Button
-			type="submit"
-			variant="primary"
-			loading={login.loading}
-			spinnerClass="size-4"
-			aria-label={login.loading ? "Signing in" : undefined}
-			class="my-xs mt-xl w-full typography-paragraph-large disabled:opacity-100"
-		>
-			Sign in
-		</Button>
+		<div class="flex flex-col gap-md">
+			<Button
+				type="submit"
+				variant="primary"
+				loading={login.loading}
+				spinnerClass="size-4"
+				aria-label={login.loading ? "Signing in" : undefined}
+				class="w-full typography-paragraph-large disabled:opacity-100"
+			>
+				Sign in
+			</Button>
+			<p class="typography-paragraph-small text-foreground-subtle">
+				Don't have an account?
+				<a href={appPath("/signup")} class="text-foreground-default underline">Sign up</a>
+			</p>
+		</div>
 	</form>
-
-	<p class="typography-paragraph-small text-foreground-subtle">
-		Don't have an account?
-		<a href={appPath("/signup")} class="text-foreground-default underline">Sign up</a>
-	</p>
 </section>

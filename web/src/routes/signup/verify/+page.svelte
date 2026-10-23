@@ -198,51 +198,56 @@
 
 <Meta noindex title="Create your account" />
 
-<section class="w-full max-w-compact min-w-0">
-	<div class="mb-md flex flex-col items-center">
+<section class="flex w-full max-w-compact min-w-0 flex-col gap-2xl">
+	<div class="flex flex-col items-center">
 		<a href={appPath("/")} class="flex items-center gap-xs no-underline hover:no-underline">
 			<img src="/logos/logotype.svg" alt="tangled" class="h-24 w-48 dark:invert" />
 		</a>
 	</div>
 
 	{#if done}
-		<div class="mt-md flex flex-col gap-xs" role="status">
-			<h1 class="typography-heading-2 text-foreground-default">Account created</h1>
-			<p class="typography-paragraph-regular text-foreground-muted">
-				Your handle is <span class="font-medium text-foreground-default">{done.handle}</span
-				>.
-			</p>
-			<p class="typography-paragraph-regular text-foreground-muted">
-				Sign in to get started — you'll just need to enter your password once more.
-			</p>
-			<Button href={appPath("/login")} class="my-xs mt-xl w-full typography-paragraph-large">
+		<div class="flex flex-col gap-xl" role="status">
+			<div class="flex flex-col gap-xs">
+				<h1 class="typography-heading-2 text-foreground-default">Account created</h1>
+				<p class="typography-paragraph-regular text-foreground-muted">
+					Your handle is <span class="font-medium text-foreground-default"
+						>{done.handle}</span
+					>.
+				</p>
+				<p class="typography-paragraph-regular text-foreground-muted">
+					Sign in to get started — you'll just need to enter your password once more.
+				</p>
+			</div>
+			<Button href={appPath("/login")} class="w-full typography-paragraph-large">
 				Sign in
 			</Button>
 		</div>
 	{:else if missingToken || linkDead}
-		<div class="mt-md flex flex-col gap-xs">
-			<h1 class="typography-heading-2 text-foreground-default">
-				{missingToken ? "Invalid link" : "Link expired"}
-			</h1>
-			<p class="typography-paragraph-regular text-foreground-muted">
-				{missingToken
-					? "This link is incomplete. Open it from your email again, or get a new one."
-					: "This link has expired or was already used."}
-			</p>
+		<div class="flex flex-col gap-xl">
+			<div class="flex flex-col gap-xs">
+				<h1 class="typography-heading-2 text-foreground-default">
+					{missingToken ? "Invalid link" : "Link expired"}
+				</h1>
+				<p class="typography-paragraph-regular text-foreground-muted">
+					{missingToken
+						? "This link is incomplete. Open it from your email again, or get a new one."
+						: "This link has expired or was already used."}
+				</p>
+			</div>
 			<Button
 				href={appPath("/signup")}
 				variant="primary"
-				class="my-xs mt-xl w-full typography-paragraph-large"
+				class="w-full typography-paragraph-large"
 			>
 				Get a new link
 			</Button>
 		</div>
 	{:else}
-		<form class="mt-md" novalidate {onsubmit}>
-			<div class="flex flex-col">
+		<form class="flex flex-col gap-xl" novalidate {onsubmit}>
+			<div class="flex flex-col gap-1.5">
 				<label
 					for="signup-username"
-					class="py-xs typography-paragraph-small text-foreground-default"
+					class="typography-paragraph-small text-foreground-default"
 				>
 					Username
 				</label>
@@ -270,7 +275,7 @@
 					suffixInline
 					suffixClass="-ml-2.5 text-foreground-muted"
 				/>
-				<p id="signup-username-hint" class="mt-2xs grid typography-paragraph-small">
+				<p id="signup-username-hint" class="grid typography-paragraph-small">
 					<span
 						class="col-start-1 row-start-1 text-foreground-subtle"
 						class:invisible={usernameError}
@@ -286,10 +291,10 @@
 				</p>
 			</div>
 
-			<div class="mt-md flex flex-col">
+			<div class="flex flex-col gap-1.5">
 				<label
 					for="signup-password"
-					class="py-xs typography-paragraph-small text-foreground-default"
+					class="typography-paragraph-small text-foreground-default"
 				>
 					Password
 				</label>
@@ -310,7 +315,7 @@
 				/>
 				<p
 					id="signup-password-hint"
-					class="mt-2xs typography-paragraph-small {passwordError
+					class="typography-paragraph-small {passwordError
 						? 'text-foreground-danger'
 						: 'text-foreground-subtle'}"
 				>
@@ -321,25 +326,26 @@
 			<input type="hidden" name="token" value={page.url.searchParams.get("token") ?? ""} />
 
 			{#if submit.error}
-				<ErrorAlert label={submit.error} class="mt-md" />
+				<ErrorAlert label={submit.error} />
 			{/if}
 
-			<Button
-				type="submit"
-				variant="primary"
-				loading={submit.loading}
-				spinnerClass="size-4"
-				aria-label={submit.loading ? "Creating account" : undefined}
-				class="my-xs mt-xl w-full typography-paragraph-large disabled:opacity-100"
-			>
-				Create account
-			</Button>
+			<div class="flex flex-col gap-md">
+				<Button
+					type="submit"
+					variant="primary"
+					loading={submit.loading}
+					spinnerClass="size-4"
+					aria-label={submit.loading ? "Creating account" : undefined}
+					class="w-full typography-paragraph-large disabled:opacity-100"
+				>
+					Create account
+				</Button>
+				<p class="typography-paragraph-small text-foreground-subtle">
+					<a href={differentEmailHref} class="text-foreground-default underline"
+						>Use a different email</a
+					>
+				</p>
+			</div>
 		</form>
-
-		<p class="typography-paragraph-small text-foreground-subtle">
-			<a href={differentEmailHref} class="text-foreground-default underline"
-				>Use a different email</a
-			>
-		</p>
 	{/if}
 </section>
