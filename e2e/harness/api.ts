@@ -18,6 +18,7 @@ import {
 export interface RepoOptions {
 	spindle?: string;
 	forkOf?: string;
+	importFrom?: string;
 }
 
 const sessions = new Map<string, Promise<string>>();
@@ -114,6 +115,14 @@ const knotCall = (who: Account, repo: string, nsid: string, input: object) =>
 // unlike knotCall this doesn't throw on a refusal, the caller checks the status
 export const knotReply = (who: Account, repo: string, nsid: string, input: object) =>
 	serviceReply(who, repo, nsid, { repo, ...input });
+
+const IMPORT_STATUS = "org.tangled.repo.getImportStatus";
+// the token is addressed to the repo, like web's, not to the knot
+export const importStatus = async (repo: string, who?: Account) =>
+	request(
+		xrpc(config.knotUrl, IMPORT_STATUS, { repo }),
+		who ? { token: await tokenFor(who, repo, IMPORT_STATUS) } : {}
+	);
 
 // gitmirror forwards the token to the knot's receive-pack, so it's minted for that
 export const mirrorMerge = async (
@@ -252,6 +261,14 @@ export const repos = {
 			...(options.spindle ? { spindle: options.spindle } : {}),
 			...(options.forkOf
 				? { source: { $type: "org.tangled.repo.defs#sourceTangled", did: options.forkOf } }
+				: {}),
+			...(options.importFrom
+				? {
+						source: {
+							$type: "org.tangled.repo.defs#sourceExternal",
+							uri: options.importFrom
+						}
+					}
 				: {})
 		});
 		const declaration = await pdsCall(who, "com.atproto.repo.createRecord", {

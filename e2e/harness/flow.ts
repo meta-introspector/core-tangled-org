@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type TestStepInfo } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 
-import { setPolicy, type Policy } from "./api";
+import { setPolicy, type Policy, type RepoOptions } from "./api";
 import { claimAttestation, isAttested } from "./attestations";
 import { browserLaunch, config, type Account } from "./config";
 import type { Reply } from "./net";
@@ -95,7 +95,7 @@ class Flow {
 		return this.add(`actor ${who.name} (seeded)`, (run) => run.switchTo(who, options));
 	}
 
-	repo(options: { spindle?: string } = {}) {
+	repo(options: Pick<RepoOptions, "spindle" | "importFrom"> = {}) {
 		return this.add("repo", (run) => run.own(options));
 	}
 
