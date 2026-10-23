@@ -135,7 +135,7 @@
 				aria-invalid={error}
 				aria-busy={loading}
 				aria-label={label}
-				class="mt-px min-w-0 bg-transparent outline-none placeholder:text-foreground-placeholder disabled:cursor-not-allowed pointer-coarse:text-[1rem] {sizing}"
+				class="min-w-0 bg-transparent outline-none placeholder:text-foreground-placeholder disabled:cursor-not-allowed pointer-coarse:text-[1rem] {sizing}"
 				{...rest}
 			/>
 		{/snippet}
@@ -146,7 +146,7 @@
 				{@render field("absolute inset-0 w-full")}
 			</span>
 		{:else}
-			{@render field("flex-1")}
+			{@render field("mt-px flex-1")}
 		{/if}
 		{#if suffix}
 			<span class="shrink-0 select-none {suffixClass ?? 'text-foreground-muted'}"

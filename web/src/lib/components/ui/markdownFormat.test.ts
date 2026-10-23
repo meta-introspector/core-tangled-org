@@ -8,6 +8,7 @@ import {
 	link,
 	markdownLink,
 	list,
+	pasteLink,
 	separator,
 	table,
 	wrap,
@@ -72,6 +73,36 @@ describe("link", () => {
 
 	it("puts a selected url in the destination", () => {
 		expect(run("«https://tangled.org»", link)).toBe("[«»](https://tangled.org)");
+	});
+});
+
+describe("pasteLink", () => {
+	const paste = (marked: string, pasted: string) => {
+		const selection = select(marked);
+		const edit = pasteLink(selection, pasted);
+		return edit && result(selection, edit);
+	};
+
+	it("links the selected text to a pasted url", () => {
+		expect(paste("see «docs» here", " https://tangled.org\n")).toBe(
+			"see [docs](https://tangled.org)«» here"
+		);
+	});
+
+	it("leaves pastes without a selection alone", () => {
+		expect(paste("see «»", "https://tangled.org")).toBeNull();
+	});
+
+	it("leaves pastes that are not a url alone", () => {
+		expect(paste("«docs»", "tangled docs")).toBeNull();
+	});
+
+	it("replaces a selected url with the pasted one", () => {
+		expect(paste("«https://a.org»", "https://tangled.org")).toBeNull();
+	});
+
+	it("leaves multi-line selections alone", () => {
+		expect(paste("«one\ntwo»", "https://tangled.org")).toBeNull();
 	});
 });
 

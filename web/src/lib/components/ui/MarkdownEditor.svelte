@@ -64,7 +64,11 @@
 <script lang="ts">
 	import { onMount, untrack, type Component, type Snippet } from "svelte";
 	import type { Attachment } from "svelte/attachments";
-	import type { KeyboardEventHandler, SvelteHTMLElements } from "svelte/elements";
+	import type {
+		ClipboardEventHandler,
+		KeyboardEventHandler,
+		SvelteHTMLElements
+	} from "svelte/elements";
 	import Bold from "$icon/bold";
 	import ChevronDown from "$icon/chevron-down";
 	import Code from "$icon/code";
@@ -96,6 +100,7 @@
 		image,
 		link,
 		list,
+		pasteLink,
 		separator,
 		table,
 		wrap,
@@ -330,6 +335,17 @@
 		apply(tool.format);
 	};
 
+	const handlePaste: ClipboardEventHandler<HTMLTextAreaElement> = (event) => {
+		const { value: text, selectionStart: start, selectionEnd: end } = event.currentTarget;
+		const edit = pasteLink(
+			{ value: text, start, end },
+			event.clipboardData?.getData("text/plain") ?? ""
+		);
+		if (!edit) return;
+		event.preventDefault();
+		applyEdit(event.currentTarget, edit);
+	};
+
 	let previewShown = untrack(() => preview);
 
 	$effect.pre(() => {
@@ -430,6 +446,7 @@
 			aria-activedescendant={typeahead?.activeDescendant()}
 			onkeydown={handleKeydown}
 			onkeyup={handleKeyup}
+			onpaste={handlePaste}
 			oninput={() => typeahead?.refresh()}
 			onclick={() => typeahead?.refresh()}
 			onscroll={() => typeahead?.refresh()}

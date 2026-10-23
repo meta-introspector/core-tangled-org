@@ -109,6 +109,21 @@ export const link = ({ value, start, end }: Selection): Edit => {
 	};
 };
 
+export const pasteLink = ({ value, start, end }: Selection, pasted: string): Edit | null => {
+	const selected = value.slice(start, end);
+	const url = pasted.trim();
+	if (selected.trim() === "" || selected.includes("\n")) return null;
+	if (!URL_PATTERN.test(url) || URL_PATTERN.test(selected)) return null;
+	const insert = `[${selected}](${url})`;
+	return {
+		from: start,
+		to: end,
+		insert,
+		selectionStart: start + insert.length,
+		selectionEnd: start + insert.length
+	};
+};
+
 export const image = ({ value, start, end }: Selection): Edit => {
 	const selected = value.slice(start, end);
 	const urlStart = start + selected.length + 4;
