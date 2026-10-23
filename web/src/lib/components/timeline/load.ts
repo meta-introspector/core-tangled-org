@@ -4,6 +4,8 @@ import { enrich, target, viewerUriOf, type Sidecar } from "#lib/api/enrich.ts";
 import { getTrending } from "#lib/api/profile.ts";
 import type { Auth } from "#lib/auth.svelte.ts";
 import { toRepoCard } from "#lib/components/timeline/mappers.ts";
+import type { BlogPost } from "#lib/components/timeline/types.ts";
+import { fetchJson } from "#lib/fetchJson.ts";
 import { createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
 import type { ResourceUri } from "@atcute/lexicons/syntax";
 import type * as OrgTangledFeedGetTimeline from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
@@ -102,4 +104,48 @@ export const loadTrendingRepos = async (ctx: BobbinContext) => {
 	} catch {
 		return [];
 	}
+};
+
+const BLOG_FEED_URL = "https://blog.tangled.org/feed.json";
+const ANNOUNCEMENT_TAG = "announcement";
+const ANNOUNCEMENT_COUNT = 3;
+
+interface BlogFeed {
+	items: {
+		url: string;
+		title: string;
+		summary?: string;
+		date_published: string;
+		tags?: string[];
+	}[];
+}
+
+const ANNOUNCEMENTS_TTL = 5 * 60_000;
+
+let announcements: { expires: number; posts: BlogPost[] } | undefined;
+
+export const loadAnnouncements = async (
+	fetch: typeof globalThis.fetch,
+	timeout = 2500
+): Promise<BlogPost[]> => {
+	if (announcements && announcements.expires > Date.now()) return announcements.posts;
+	const feed = await fetchJson<BlogFeed>(fetch, BLOG_FEED_URL, timeout);
+	if (!Array.isArray(feed?.items)) return [];
+	const posts = feed.items
+		.filter((item) => item.tags?.includes(ANNOUNCEMENT_TAG))
+		.flatMap((item) => {
+			const url = URL.parse(item.url);
+			if (!url) return [];
+			return [
+				{
+					slug: url.pathname.slice(1),
+					title: item.title,
+					subtitle: item.summary,
+					date: item.date_published
+				}
+			];
+		})
+		.slice(0, ANNOUNCEMENT_COUNT);
+	announcements = { expires: Date.now() + ANNOUNCEMENTS_TTL, posts };
+	return posts;
 };

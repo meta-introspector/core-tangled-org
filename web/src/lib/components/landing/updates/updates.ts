@@ -7,6 +7,8 @@
  * card. Changelog entries and announcements have no source yet.
  */
 
+import { fetchJson } from "#lib/fetchJson.ts";
+
 export const TANGLED_BSKY = "https://bsky.app/profile/tangled.org";
 /** For a post whose author has no avatar set. */
 const TANGLED_AVATAR = "/logos/dolly.svg";
@@ -221,11 +223,6 @@ export async function loadLiveUpdates(
 	fetch: typeof globalThis.fetch,
 	timeout = 2500
 ): Promise<Update[] | null> {
-	try {
-		const res = await fetch(FEED_URL, { signal: AbortSignal.timeout(timeout) });
-		if (!res.ok) return null;
-		return fromBskyFeed((await res.json()) as BskyFeed);
-	} catch {
-		return null;
-	}
+	const data = await fetchJson<BskyFeed>(fetch, FEED_URL, timeout);
+	return data && fromBskyFeed(data);
 }

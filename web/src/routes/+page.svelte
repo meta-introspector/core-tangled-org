@@ -69,6 +69,7 @@
 	<data.Timeline
 		{feed}
 		trending={data.trending}
+		announcements={data.announcements}
 		followingOnly={followingOnly && signedIn}
 		{signedIn}
 		basePath="/"

@@ -130,3 +130,98 @@ describe("loadFollowingFeed", () => {
 		expect(fetch).not.toHaveBeenCalled();
 	});
 });
+
+describe("loadAnnouncements", () => {
+	const fresh = async () => {
+		vi.resetModules();
+		return (await import("#lib/components/timeline/load.ts")).loadAnnouncements;
+	};
+
+	const item = (slug: string, date: string, tags?: string[]) => ({
+		id: `https://blog.tangled.org/${slug}`,
+		url: `https://blog.tangled.org/${slug}`,
+		title: slug,
+		summary: `${slug} summary`,
+		date_published: date,
+		tags
+	});
+
+	const post = (slug: string, date: string) => ({
+		slug,
+		title: slug,
+		subtitle: `${slug} summary`,
+		date
+	});
+
+	it("keeps the three newest posts tagged as announcements", async () => {
+		const loadAnnouncements = await fresh();
+		const fetch = answering(200, {
+			version: "https://jsonfeed.org/version/1.1",
+			items: [
+				item("a", "2026-10-01T00:00:00Z", ["announcement"]),
+				item("b", "2026-09-01T00:00:00Z"),
+				item("c", "2026-08-01T00:00:00Z", ["announcement"]),
+				item("d", "2026-07-01T00:00:00Z", ["announcement"]),
+				item("e", "2026-06-01T00:00:00Z", ["announcement"])
+			]
+		});
+
+		await expect(loadAnnouncements(fetch)).resolves.toEqual([
+			post("a", "2026-10-01T00:00:00Z"),
+			post("c", "2026-08-01T00:00:00Z"),
+			post("d", "2026-07-01T00:00:00Z")
+		]);
+		expect(String(fetch.mock.calls[0][0])).toBe("https://blog.tangled.org/feed.json");
+	});
+
+	it("skips an item with a malformed url instead of dropping the rest", async () => {
+		const loadAnnouncements = await fresh();
+		const fetch = answering(200, {
+			items: [
+				{ ...item("a", "2026-10-01T00:00:00Z", ["announcement"]), url: "not a url" },
+				item("b", "2026-09-01T00:00:00Z", ["announcement"])
+			]
+		});
+
+		await expect(loadAnnouncements(fetch)).resolves.toEqual([
+			post("b", "2026-09-01T00:00:00Z")
+		]);
+	});
+
+	it("reuses the feed within five minutes", async () => {
+		vi.useFakeTimers();
+		try {
+			const loadAnnouncements = await fresh();
+			const fetch = answering(200, {
+				items: [item("a", "2026-10-01T00:00:00Z", ["announcement"])]
+			});
+
+			await loadAnnouncements(fetch);
+			vi.advanceTimersByTime(4 * 60_000);
+			await loadAnnouncements(fetch);
+			expect(fetch).toHaveBeenCalledTimes(1);
+
+			vi.advanceTimersByTime(2 * 60_000);
+			await loadAnnouncements(fetch);
+			expect(fetch).toHaveBeenCalledTimes(2);
+		} finally {
+			vi.useRealTimers();
+		}
+	});
+
+	it("shows nothing when the blog is down, and asks again next time", async () => {
+		const loadAnnouncements = await fresh();
+		const fetch = answering(503, {});
+		await expect(loadAnnouncements(fetch)).resolves.toEqual([]);
+		await loadAnnouncements(fetch);
+		expect(fetch).toHaveBeenCalledTimes(2);
+	});
+
+	it("shows nothing when the request fails", async () => {
+		const loadAnnouncements = await fresh();
+		const fetch = vi.fn(async () => {
+			throw new TypeError("network");
+		});
+		await expect(loadAnnouncements(fetch)).resolves.toEqual([]);
+	});
+});

@@ -10,6 +10,12 @@ const DIVISIONS: { amount: number; unit: Intl.RelativeTimeFormatUnit }[] = [
 
 const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 const dtf = new Intl.DateTimeFormat("en", { year: "numeric", month: "short", day: "numeric" });
+const dtfUtc = new Intl.DateTimeFormat("en", {
+	year: "numeric",
+	month: "short",
+	day: "numeric",
+	timeZone: "UTC"
+});
 // the appview's longTimeFmt ("Jan 2, 2006, 3:04 PM MST")
 const dtfFull = new Intl.DateTimeFormat("en", {
 	year: "numeric",
@@ -73,6 +79,11 @@ export const formatDuration = (ms: number): string => {
 export const formatDate = (input: string | Date): string => {
 	const date = typeof input === "string" ? new Date(input) : input;
 	return Number.isNaN(date.getTime()) ? "" : dtf.format(date);
+};
+
+export const formatCalendarDate = (input: string): string => {
+	const date = new Date(input);
+	return Number.isNaN(date.getTime()) ? "" : dtfUtc.format(date);
 };
 
 export const formatDateTime = (input: string | Date): string => {
