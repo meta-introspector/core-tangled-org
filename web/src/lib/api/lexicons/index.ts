@@ -102,6 +102,7 @@ export * as OrgTangledRepoDeclaration from "./types/org/tangled/repo/declaration
 export * as OrgTangledRepoDefs from "./types/org/tangled/repo/defs.js";
 export * as OrgTangledRepoDeleteRepo from "./types/org/tangled/repo/deleteRepo.js";
 export * as OrgTangledRepoForkSync from "./types/org/tangled/repo/forkSync.js";
+export * as OrgTangledRepoGetImportStatus from "./types/org/tangled/repo/getImportStatus.js";
 export * as OrgTangledRepoGetRepo from "./types/org/tangled/repo/getRepo.js";
 export * as OrgTangledRepoGetRepoByName from "./types/org/tangled/repo/getRepoByName.js";
 export * as OrgTangledRepoGetRepoByRepoDid from "./types/org/tangled/repo/getRepoByRepoDid.js";
