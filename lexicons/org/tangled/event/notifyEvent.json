@@ -19,8 +19,8 @@
             "event": {
               "type": "union",
               "refs": [
-                "org.tangled.event.push",
-                "org.tangled.event.pullRequest"
+                "org.tangled.ci.trigger.manual",
+                "org.tangled.event.push"
               ],
               "description": "Tangled event object"
             }
