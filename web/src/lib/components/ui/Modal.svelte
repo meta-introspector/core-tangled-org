@@ -5,8 +5,9 @@
 		slots: {
 			panel: "modal-panel m-auto w-[95%] flex-col gap-md overscroll-none rounded-xl bg-background-default p-md text-foreground-default shadow-lg edge-ring",
 			title: "flex flex-row items-center gap-xs px-3xs typography-paragraph-large font-medium",
-			titleIcon: "size-4 text-foreground-muted",
-			description: "text-foreground-muted",
+			titleIcon: "size-4 shrink-0 text-foreground-muted",
+			titleText: "min-w-0 wrap-anywhere",
+			description: "wrap-anywhere text-foreground-muted",
 			header: "flex flex-col gap-xs",
 			footer: "flex gap-xs",
 			handle: "-mx-md -mt-md flex cursor-grab touch-none justify-center py-xs active:cursor-grabbing",
@@ -201,7 +202,7 @@
 				{#if title}
 					<p id={titleId} class={classes.title()}>
 						<TitleIcon class={classes.titleIcon()} />
-						{title}
+						<span class={classes.titleText()}>{title}</span>
 					</p>
 				{/if}
 				{#if description}<p class={classes.description()}>{description}</p>{/if}
