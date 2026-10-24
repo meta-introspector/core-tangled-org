@@ -1836,32 +1836,26 @@ mod tests {
         out
     }
 
-    /// `keep` leaves each diverging repo and both patches on disk, named on stderr
-    #[allow(clippy::print_stderr)]
-    fn diverging(seeds: std::ops::Range<u64>, keep: bool) -> Vec<u64> {
-        let normalize = |patch: Vec<u8>| without_similarity(&without_binary_bodies(&patch));
-        let check = |seed| {
-            let (dir, base, tip) = random_history(seed);
-            let ours = normalize(ours(dir.path(), base, tip));
-            let theirs = normalize(theirs(dir.path(), base, tip));
-            let diverged = ours != theirs;
-            if diverged && keep {
-                let dir = dir.keep();
-                std::fs::write(dir.join("ours.patch"), ours).unwrap();
-                std::fs::write(dir.join("theirs.patch"), theirs).unwrap();
-                eprintln!("seed {seed} diverged: {}", dir.display());
-            }
-            diverged
-        };
-        let seeds: Vec<u64> = seeds.collect();
+    fn normalized(patch: &[u8]) -> Vec<u8> {
+        without_similarity(&without_binary_bodies(patch))
+    }
+
+    /// keeps input order, workers pull one case at a time so a slow one doesn't stall a chunk
+    fn in_parallel<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+        let next = std::sync::atomic::AtomicUsize::new(0);
         let threads = std::thread::available_parallelism().map_or(4, usize::from);
-        let mut diverged: Vec<u64> = std::thread::scope(|scope| {
-            let workers: Vec<_> = seeds
-                .chunks(seeds.len().div_ceil(threads))
-                .map(|chunk| {
+        let mut done: Vec<(usize, R)> = std::thread::scope(|scope| {
+            let workers: Vec<_> = (0..threads)
+                .map(|_| {
                     scope.spawn(|| {
-                        let diverged = chunk.iter().copied().filter(|&seed| check(seed));
-                        diverged.collect::<Vec<_>>()
+                        let mut done = Vec::new();
+                        loop {
+                            let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            let Some(item) = items.get(index) else {
+                                return done;
+                            };
+                            done.push((index, f(item)));
+                        }
                     })
                 })
                 .collect();
@@ -1870,8 +1864,32 @@ mod tests {
                 .flat_map(|worker| worker.join().unwrap())
                 .collect()
         });
-        diverged.sort_unstable();
-        diverged
+        done.sort_unstable_by_key(|(index, _)| *index);
+        done.into_iter().map(|(_, result)| result).collect()
+    }
+
+    /// `keep` leaves each diverging repo and both patches on disk, named on stderr
+    #[allow(clippy::print_stderr)]
+    fn diverging(seeds: std::ops::Range<u64>, keep: bool) -> Vec<u64> {
+        let check = |&seed: &u64| {
+            let (dir, base, tip) = random_history(seed);
+            let ours = normalized(&ours(dir.path(), base, tip));
+            let theirs = normalized(&theirs(dir.path(), base, tip));
+            let diverged = ours != theirs;
+            if diverged && keep {
+                let dir = dir.keep();
+                keep_patches(&dir, "", &ours, &theirs);
+                eprintln!("seed {seed} diverged: {}", dir.display());
+            }
+            diverged
+        };
+        let seeds: Vec<u64> = seeds.collect();
+        let diverged = in_parallel(&seeds, check);
+        seeds
+            .into_iter()
+            .zip(diverged)
+            .filter_map(|(seed, diverged)| diverged.then_some(seed))
+            .collect()
     }
 
     /// seed 3 is a binary rename with an edit, git pairs those by bytes and gix doesn't
@@ -1886,5 +1904,428 @@ mod tests {
     #[allow(clippy::print_stderr)]
     fn many_random_histories_read_like_git() {
         eprintln!("{:?}", diverging(0..1000, true));
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum Section {
+        Series,
+        Author,
+        Date,
+        Subject,
+        Mime,
+        Message,
+        Diffstat,
+        DiffstatTotal,
+        Summary,
+        DiffHeader,
+        HunkHeader,
+        HunkBody,
+        Binary,
+        Signature,
+    }
+
+    impl std::fmt::Display for Section {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(match self {
+                Section::Series => "series",
+                Section::Author => "author",
+                Section::Date => "date",
+                Section::Subject => "subject",
+                Section::Mime => "mime",
+                Section::Message => "message",
+                Section::Diffstat => "diffstat",
+                Section::DiffstatTotal => "diffstat total",
+                Section::Summary => "summary",
+                Section::DiffHeader => "diff header",
+                Section::HunkHeader => "hunk header",
+                Section::HunkBody => "hunk body",
+                Section::Binary => "binary",
+                Section::Signature => "signature",
+            })
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    enum State {
+        Headers,
+        Message,
+        Stat,
+        Diff,
+        Hunk,
+        Binary,
+        Signature,
+    }
+
+    struct Sections {
+        state: State,
+        header: Section,
+    }
+
+    impl Sections {
+        fn new() -> Self {
+            Sections {
+                state: State::Headers,
+                header: Section::Author,
+            }
+        }
+
+        fn of(&mut self, line: &[u8]) -> Section {
+            let starts = |prefix: &[u8]| line.starts_with(prefix);
+            if starts(b"From ") && line.ends_with(b" Mon Sep 17 00:00:00 2001\n") {
+                self.state = State::Headers;
+                return Section::Series;
+            }
+            match self.state {
+                State::Headers => {
+                    if line == b"\n" {
+                        self.state = State::Message;
+                        return Section::Message;
+                    }
+                    if !starts(b" ") {
+                        self.header = if starts(b"From: ") {
+                            Section::Author
+                        } else if starts(b"Date: ") {
+                            Section::Date
+                        } else if starts(b"Subject: ") {
+                            Section::Subject
+                        } else {
+                            Section::Mime
+                        };
+                    }
+                    self.header
+                }
+                State::Message => {
+                    if line == b"---\n" {
+                        self.state = State::Stat;
+                    }
+                    Section::Message
+                }
+                State::Stat => {
+                    if line == b"\n" {
+                        self.state = State::Diff;
+                        Section::Summary
+                    } else if line.contains_str(" | ") {
+                        Section::Diffstat
+                    } else if line.contains_str(" changed") && !starts(b" mode change") {
+                        Section::DiffstatTotal
+                    } else {
+                        Section::Summary
+                    }
+                }
+                _ if line == b"-- \n" => {
+                    self.state = State::Signature;
+                    Section::Signature
+                }
+                State::Diff | State::Hunk | State::Binary if starts(b"diff --git ") => {
+                    self.state = State::Diff;
+                    Section::DiffHeader
+                }
+                State::Diff | State::Hunk if starts(b"@@ ") => {
+                    self.state = State::Hunk;
+                    Section::HunkHeader
+                }
+                State::Diff if starts(b"GIT binary patch") || starts(b"Binary files ") => {
+                    self.state = State::Binary;
+                    Section::Binary
+                }
+                State::Diff => Section::DiffHeader,
+                State::Hunk => Section::HunkBody,
+                State::Binary => Section::Binary,
+                State::Signature => Section::Signature,
+            }
+        }
+    }
+
+    /// drops hunks and the stat, so what is left differs only when it isn't the line diff
+    fn skeleton(patch: &[u8]) -> Vec<u8> {
+        let mut sections = Sections::new();
+        let mut out = Vec::new();
+        for line in patch.lines_with_terminator() {
+            let section = sections.of(line);
+            if !matches!(
+                section,
+                Section::HunkHeader
+                    | Section::HunkBody
+                    | Section::Diffstat
+                    | Section::DiffstatTotal
+            ) {
+                out.extend_from_slice(line);
+            }
+        }
+        out
+    }
+
+    fn first_difference(ours: &[u8], theirs: &[u8]) -> Section {
+        let ours: Vec<&[u8]> = ours.lines_with_terminator().collect();
+        let theirs: Vec<&[u8]> = theirs.lines_with_terminator().collect();
+        let mut sections = Sections::new();
+        for index in 0..ours.len().max(theirs.len()) {
+            let line = theirs.get(index).or(ours.get(index)).expect("in range");
+            let section = sections.of(line);
+            if ours.get(index) != theirs.get(index) {
+                return section;
+            }
+        }
+        unreachable!("only called on patches that differ")
+    }
+
+    fn env_knob(name: &str, default: usize) -> usize {
+        std::env::var(name).map_or(default, |value| value.parse().expect(name))
+    }
+
+    fn rev_list(dir: &Path, args: &[&str]) -> Vec<Vec<ObjectId>> {
+        let out = git(dir, &[&["rev-list"], args].concat());
+        out.lines()
+            .map(|line| {
+                let ids = line
+                    .split_str(" ")
+                    .map(|id| ObjectId::from_hex(id).unwrap());
+                ids.collect()
+            })
+            .collect()
+    }
+
+    fn sample<T: Clone>(rng: &mut Rng, items: &[T], count: usize) -> Vec<T> {
+        let mut items = items.to_vec();
+        let count = count.min(items.len());
+        for i in 0..count {
+            let j = i + rng.below(items.len() - i);
+            items.swap(i, j);
+        }
+        items.truncate(count);
+        items
+    }
+
+    #[derive(Clone, Copy, PartialEq)]
+    enum Class {
+        Same,
+        LineDiffOnly,
+        OverCap,
+        Error,
+        Panic,
+        Differs(Section),
+    }
+
+    impl std::fmt::Display for Class {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            match self {
+                Class::Same => f.write_str("same"),
+                Class::LineDiffOnly => f.write_str("line diff only"),
+                Class::OverCap => f.write_str("over the commit cap"),
+                Class::Error => f.write_str("error"),
+                Class::Panic => f.write_str("panic"),
+                Class::Differs(section) => section.fmt(f),
+            }
+        }
+    }
+
+    struct Checked {
+        class: Class,
+        ours: Vec<u8>,
+        theirs: Vec<u8>,
+        ours_time: std::time::Duration,
+        git_time: std::time::Duration,
+    }
+
+    fn panic_message(panic: &(dyn std::any::Any + Send)) -> String {
+        panic
+            .downcast_ref::<String>()
+            .cloned()
+            .or_else(|| panic.downcast_ref::<&str>().map(|text| (*text).to_owned()))
+            .unwrap_or_default()
+    }
+
+    fn check_real(
+        dir: &Path,
+        repo: &gix::ThreadSafeRepository,
+        from: ObjectId,
+        to: ObjectId,
+    ) -> Checked {
+        let repo = repo.to_thread_local();
+        let start = std::time::Instant::now();
+        let ours = match series(&repo, from, to, MAX_PATCH_COMMITS) {
+            Err(XrpcError::PatchTooLarge { .. }) => Err((Class::OverCap, String::new())),
+            Err(error) => Err((Class::Error, format!("{error:?}"))),
+            Ok(commits) => {
+                let written = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let mut out = Vec::new();
+                    write_series(&repo, &commits, SIGNATURE, u64::MAX, &mut out).map(|()| out)
+                }));
+                match written {
+                    Ok(Ok(out)) => Ok(out),
+                    Ok(Err(error)) => Err((Class::Error, format!("{error:#}"))),
+                    Err(panic) => Err((Class::Panic, panic_message(&*panic))),
+                }
+            }
+        };
+        let ours_time = start.elapsed();
+        let start = std::time::Instant::now();
+        let theirs = theirs(dir, from, to);
+        let git_time = start.elapsed();
+        let (class, ours) = match ours {
+            Ok(ours) => {
+                let (normal_ours, normal_theirs) = (normalized(&ours), normalized(&theirs));
+                let (bare_ours, bare_theirs) = (skeleton(&normal_ours), skeleton(&normal_theirs));
+                let class = if normal_ours == normal_theirs {
+                    Class::Same
+                } else if bare_ours == bare_theirs {
+                    Class::LineDiffOnly
+                } else {
+                    Class::Differs(first_difference(&bare_ours, &bare_theirs))
+                };
+                (class, ours)
+            }
+            Err((class, message)) => (class, message.into_bytes()),
+        };
+        Checked {
+            class,
+            ours,
+            theirs,
+            ours_time,
+            git_time,
+        }
+    }
+
+    /// non-merge commits against their parent, then first-parent ranges of 2 to 20 commits
+    fn sample_cases(dir: &Path, seed: u64) -> (Vec<(ObjectId, ObjectId)>, usize) {
+        let mut rng = Rng::seeded(seed);
+
+        // roots are left out, the api has no way to ask for a range that ends at nothing
+        let singles = rev_list(
+            dir,
+            &["--all", "--no-merges", "--min-parents=1", "--parents"],
+        );
+        let mut cases: Vec<(ObjectId, ObjectId)> =
+            sample(&mut rng, &singles, env_knob("GITMIRROR_FUZZ_COMMITS", 500))
+                .into_iter()
+                .map(|ids| (ids[1], ids[0]))
+                .collect();
+        let singles_len = cases.len();
+        let repo = gix::open(dir).unwrap();
+        let tips = rev_list(dir, &["--all"]);
+        let ranges = env_knob("GITMIRROR_FUZZ_RANGES", 100);
+        for _ in 0..ranges * 4 {
+            if cases.len() == singles_len + ranges {
+                break;
+            }
+            let tip = tips[rng.below(tips.len())][0];
+            let mut base = Some(tip);
+            for _ in 0..2 + rng.below(19) {
+                base = base.and_then(|id| {
+                    let commit = repo.find_commit(id).unwrap();
+                    commit.parent_ids().next().map(gix::Id::detach)
+                });
+            }
+            if let Some(base) = base {
+                cases.push((base, tip));
+            }
+        }
+        (cases, singles_len)
+    }
+
+    fn keep_patches(dir: &Path, prefix: &str, ours: &[u8], theirs: &[u8]) {
+        std::fs::write(dir.join(format!("{prefix}ours.patch")), ours).unwrap();
+        std::fs::write(dir.join(format!("{prefix}theirs.patch")), theirs).unwrap();
+    }
+
+    /// (cases, how many are single commits, label for the kept dir)
+    fn real_cases(dir: &Path) -> (Vec<(ObjectId, ObjectId)>, usize, String) {
+        let Ok(ranges) = std::env::var("GITMIRROR_FUZZ_CASES") else {
+            let seed = env_knob("GITMIRROR_FUZZ_SEED", 1) as u64;
+            let (cases, singles_len) = sample_cases(dir, seed);
+            return (cases, singles_len, seed.to_string());
+        };
+        let cases: Vec<_> = ranges
+            .split_whitespace()
+            .map(|range| {
+                let (from, to) = range.split_once("..").expect("from..to");
+                (
+                    ObjectId::from_hex(from.as_bytes()).unwrap(),
+                    ObjectId::from_hex(to.as_bytes()).unwrap(),
+                )
+            })
+            .collect();
+        let len = cases.len();
+        (cases, len, "cases".to_owned())
+    }
+
+    #[allow(clippy::print_stderr)]
+    fn report(
+        dir: &Path,
+        cases: &[(ObjectId, ObjectId)],
+        singles_len: usize,
+        results: &[Checked],
+        kept: &Path,
+        wall: std::time::Duration,
+    ) {
+        let name = dir.file_name().unwrap().to_string_lossy();
+        let mut index = format!("repo {}\n", dir.display());
+        let mut classes: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+        for (number, (&(from, to), result)) in cases.iter().zip(results).enumerate() {
+            let range = format!("{from}..{to}");
+            let kind = if number < singles_len {
+                "commit"
+            } else {
+                "range"
+            };
+            let class = result.class.to_string();
+            classes
+                .entry(class.clone())
+                .or_default()
+                .push(range.clone());
+            if !matches!(result.class, Class::Same | Class::OverCap) {
+                keep_patches(kept, &format!("{number}."), &result.ours, &result.theirs);
+                index.push_str(&format!("{number} {kind} {range} {class}\n"));
+            }
+        }
+        std::fs::write(kept.join("cases.txt"), index).unwrap();
+
+        eprintln!(
+            "{name}: {singles_len} commits and {} ranges in {wall:?}, divergences in {}",
+            cases.len() - singles_len,
+            kept.display()
+        );
+        for (class, ranges) in &classes {
+            eprintln!("  {:>5} {class}, e.g. {}", ranges.len(), ranges[0]);
+        }
+        let ours_total: std::time::Duration = results.iter().map(|result| result.ours_time).sum();
+        let git_total: std::time::Duration = results.iter().map(|result| result.git_time).sum();
+        eprintln!("  ours {ours_total:?}, git {git_total:?}, slowest for us:");
+        let mut slowest: Vec<_> = cases.iter().zip(results).collect();
+        slowest.sort_by_key(|(_, result)| std::cmp::Reverse(result.ours_time));
+        for ((from, to), result) in slowest.into_iter().take(10) {
+            eprintln!(
+                "    {from}..{to} ours {:?} git {:?} {}",
+                result.ours_time, result.git_time, result.class
+            );
+        }
+    }
+
+    /// `GITMIRROR_FUZZ_REPO=<clone> cargo test --release -p gitmirror-xrpc real_history -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    #[allow(clippy::print_stderr)]
+    fn real_history_reads_like_git() {
+        let Some(path) = std::env::var_os("GITMIRROR_FUZZ_REPO") else {
+            eprintln!("set GITMIRROR_FUZZ_REPO to a clone to compare against git");
+            return;
+        };
+        let dir = Path::new(&path);
+        let (cases, singles_len, label) = real_cases(dir);
+
+        let shared = gix::open(dir).unwrap().into_sync();
+        let started = std::time::Instant::now();
+        let results = in_parallel(&cases, |&(from, to)| check_real(dir, &shared, from, to));
+        let wall = started.elapsed();
+
+        let name = dir.file_name().unwrap().to_string_lossy();
+        let kept = std::env::temp_dir().join(format!("gitmirror-realfuzz-{name}-{label}"));
+        std::fs::create_dir_all(&kept).unwrap();
+        report(dir, &cases, singles_len, &results, &kept, wall);
+        let diverged = results
+            .iter()
+            .filter(|result| !matches!(result.class, Class::Same | Class::OverCap))
+            .count();
+        assert_eq!(diverged, 0, "see {}", kept.display());
     }
 }
