@@ -125,7 +125,7 @@
 			{#if placeholder}
 				<option value="">{placeholder}</option>
 			{/if}
-			{#each groups as group (group.label ?? "")}
+			{#each groups as group, i (i)}
 				{#if group.label}
 					<optgroup label={group.label}>{@render nativeOptions(group.options)}</optgroup>
 				{:else}

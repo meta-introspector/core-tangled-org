@@ -405,7 +405,7 @@
 			aria-multiselectable={multiple || undefined}
 			class="{classes.list()} {listClass}"
 		>
-			{#each rows as { option: item, index, heading } (item.value)}
+			{#each rows as { option: item, index, heading } (`${item.group ?? ""}\u0000${item.value}`)}
 				{#if heading}
 					<div class={classes.groupHeading()}>{heading}</div>
 				{/if}
