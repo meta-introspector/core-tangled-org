@@ -112,19 +112,19 @@
 		{#if status === "loaded" && gate.masked}
 			<ModerationNotice {gate} />
 		{:else if status === "loaded" && card}
-			{@const cardHandle = card.handle}
+			{@const cardPath = profileIdentifier(card.handle, card.did)}
 			<div class="flex flex-col gap-xs">
 				<div class="flex items-center gap-xs">
-					<a href={resolve(`/${cardHandle}` as "/")} class="block size-12 shrink-0">
-						<VouchAvatar did={card.did} handle={cardHandle} size="full" pixels={48} />
+					<a href={resolve(`/${cardPath}` as "/")} class="block size-12 shrink-0">
+						<VouchAvatar did={card.did} handle={card.handle} size="full" pixels={48} />
 					</a>
 					<div class="min-w-0">
 						<a
-							href={resolve(`/${cardHandle}` as "/")}
-							title={cardHandle}
+							href={resolve(`/${cardPath}` as "/")}
+							title={card.handle}
 							class="block truncate font-medium text-foreground-default hover:underline"
 						>
-							{cardHandle}
+							{card.handle}
 						</a>
 						{#if card.pronouns}
 							<p class="typography-paragraph-small text-foreground-muted">
@@ -143,7 +143,7 @@
 				{/if}
 
 				<FollowerFollowing
-					actor={profileIdentifier(cardHandle, card.did)}
+					actor={cardPath}
 					followers={card.followers}
 					following={card.following}
 					class="my-2xs! px-2xs"
@@ -161,7 +161,7 @@
 							<div class="flex-1">
 								<VouchButton
 									profileDid={card.did}
-									profileLabel={cardHandle}
+									profileLabel={card.handle}
 									initialVouch={viewerVouch}
 									{networkVouches}
 								/>
@@ -173,11 +173,7 @@
 				{#if vouchesLoading}
 					<div class="h-9 animate-pulse rounded-md bg-background-subtle"></div>
 				{:else if networkVouches.length > 0}
-					<NetworkVouches
-						subjectHandle={cardHandle}
-						vouches={networkVouches}
-						popover={false}
-					/>
+					<NetworkVouches subject={cardPath} vouches={networkVouches} popover={false} />
 				{/if}
 			</div>
 		{:else if status === "error"}

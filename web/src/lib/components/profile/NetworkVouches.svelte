@@ -7,18 +7,17 @@
 	import { plural } from "#lib/format.ts";
 
 	interface Props {
-		// handle of the profile these vouches are about
-		subjectHandle: string;
+		subject: string;
 		vouches: NetworkVouch[];
 		// forwarded to the avatar lists; off inside a hovercard to avoid nesting
 		popover?: boolean;
 	}
 
-	let { subjectHandle, vouches, popover = true }: Props = $props();
+	let { subject, vouches, popover = true }: Props = $props();
 
 	const vouchers = $derived(vouches.filter((v) => v.kind === "vouch"));
 	const denouncers = $derived(vouches.filter((v) => v.kind === "denounce"));
-	const href = $derived(resolve(`/${subjectHandle}?tab=vouches` as "/"));
+	const href = $derived(resolve(`/${subject}?tab=vouches` as "/"));
 
 	const both = $derived(vouchers.length > 0 && denouncers.length > 0);
 	const vouchBorder = $derived(

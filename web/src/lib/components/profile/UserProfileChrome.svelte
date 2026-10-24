@@ -110,6 +110,8 @@
 		avatarError = undefined;
 	};
 
+	const actor = $derived(profileIdentifier(identity.handle, identity.did));
+
 	const gate = createAuthorGate(
 		() => moderation,
 		() => identity.did
@@ -124,12 +126,7 @@
 	{/if}
 {/snippet}
 
-<ProfileTabs
-	actor={profileIdentifier(identity.handle, identity.did)}
-	active={activeTab}
-	{counts}
-	layered={activeTab === "overview"}
-/>
+<ProfileTabs {actor} active={activeTab} {counts} layered={activeTab === "overview"} />
 {#if activeTab === "overview"}
 	<LayerCard as="section" class="relative text-foreground-default">
 		<div class="h-[calc(5.5625rem-var(--layer-gap)-1px)]"></div>
@@ -290,7 +287,7 @@
 
 			{#if networkVouches.length > 0 && !gate.masked}
 				<div class="px-xl py-md sm:ml-39 sm:px-md sm:pt-none">
-					<NetworkVouches subjectHandle={identity.handle} vouches={networkVouches} />
+					<NetworkVouches subject={actor} vouches={networkVouches} />
 				</div>
 			{/if}
 			{#if isSelf}

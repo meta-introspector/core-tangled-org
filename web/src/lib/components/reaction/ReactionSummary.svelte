@@ -2,6 +2,7 @@
 	import { resolve } from "$app/paths";
 	import SmilePlus from "$icon/smile-plus";
 	import { formatCount, pluralize } from "#lib/format.ts";
+	import { profileIdentifier } from "#lib/api/identity.ts";
 	import Reaction from "#lib/components/reaction/Reaction.svelte";
 	import {
 		ORDERED_REACTION_KINDS,
@@ -157,13 +158,17 @@
 								>
 							</button>
 						{:else}
-							<a href={resolve(`/${reactor.user.handle}` as "/")} class={row}>
+							{@const path = profileIdentifier(reactor.user.handle, reactor.user.did)}
+							<a href={resolve(`/${path}` as "/")} class={row}>
 								<Avatar
 									did={reactor.user.did}
 									handle={reactor.user.handle}
 									size="large"
 								/>
-								<span class="min-w-0 flex-1 truncate typography-paragraph-regular">
+								<span
+									class="min-w-0 flex-1 truncate typography-paragraph-regular"
+									title={reactor.user.handle}
+								>
 									{reactor.user.handle}
 								</span>
 								<span class="typography-heading-4 leading-none">{reactor.kind}</span

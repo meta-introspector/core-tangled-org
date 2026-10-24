@@ -19,7 +19,7 @@
 		component: NetworkVouches,
 		tags: ["autodocs"],
 		args: {
-			subjectHandle: "erin.tngl.sh",
+			subject: "erin.tngl.sh",
 			vouches: [vouch(1), vouch(2), vouch(3)]
 		}
 	});
