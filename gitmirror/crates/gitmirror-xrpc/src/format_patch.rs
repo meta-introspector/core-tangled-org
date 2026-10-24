@@ -1583,6 +1583,15 @@ mod tests {
         );
     }
 
+    /// git counts the common line itself in both runs
+    #[test]
+    fn a_common_line_needs_more_unmatched_neighbours_to_be_dropped_like_git() {
+        edit_reads_like_git(
+            "{ return NULL; }\n\nvoid cleanup_shm (xmmsc_vis_unixshm_t *t) {}\nint read_start_shm (xmmsc_vis_unixshm_t *t, int blocking, xmmsc_vischunk_t **dest) {}\nvoid read_finish_shm (xmmsc_vis_unixshm_t *t, xmmsc_vischunk_t *dest) {}\n",
+            "\n\n\n\n",
+        );
+    }
+
     #[test]
     fn similarity_floors_to_a_percent_like_git() {
         for max in 1..=2000u32 {

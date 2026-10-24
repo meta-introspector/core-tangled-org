@@ -130,8 +130,9 @@ fn prune_unmatched_tokens(
 fn should_prune_common_line(token_status: &[Occurrences], pos: usize) -> bool {
     const WINDOW_SIZE: usize = 100;
 
+    // like git's `xdl_clean_mmatch()`, both runs count the line itself as common
     let mut unmatched_before = 0;
-    let mut common_before = 0;
+    let mut common_before = 1;
 
     let start = pos.saturating_sub(WINDOW_SIZE);
     for status in token_status[start..pos].iter().rev() {
@@ -150,10 +151,10 @@ fn should_prune_common_line(token_status: &[Occurrences], pos: usize) -> bool {
         return false;
     }
 
-    let end = token_status.len().min(pos + WINDOW_SIZE);
+    let end = token_status.len().min(pos + 1 + WINDOW_SIZE);
     let mut unmatched_after = 0;
-    let mut common_after = 0;
-    for status in token_status[pos..end].iter() {
+    let mut common_after = 1;
+    for status in token_status[pos + 1..end].iter() {
         match status {
             Occurrences::None => {
                 unmatched_after += 1;
@@ -203,5 +204,28 @@ mod tests {
         whole2.push(z);
         let (occurrences1, _) = token_occurrences((&whole1, &whole2), &whole1[8..], &whole2[8..]);
         assert!(matches!(occurrences1[0], Occurrences::Common));
+    }
+
+    #[test]
+    fn a_common_line_is_pruned_past_three_unmatched_per_common_counting_itself_in_both_runs() {
+        let (none, common) = (Occurrences::None, Occurrences::Common);
+        let status = [none, none, none, common, none, none, none];
+        assert!(!should_prune_common_line(&status, 3));
+        let status = [none, none, none, common, none, none, none, none];
+        assert!(should_prune_common_line(&status, 3));
+    }
+
+    #[test]
+    fn the_run_after_a_common_line_covers_the_next_100_lines() {
+        let mut status = vec![Occurrences::Some; 240];
+        let pos = 100;
+        status[pos - 35..pos - 32].fill(Occurrences::None);
+        status[pos - 32..=pos].fill(Occurrences::Common);
+        status[pos + 1..=pos + 100].fill(Occurrences::None);
+        assert!(should_prune_common_line(&status, pos));
+
+        status[pos - 35] = Occurrences::Some;
+        status[pos + 101] = Occurrences::None;
+        assert!(!should_prune_common_line(&status, pos));
     }
 }
