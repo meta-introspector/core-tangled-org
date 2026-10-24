@@ -5,6 +5,7 @@ import {
 	commitRow,
 	type Ctx,
 	link,
+	mergeButton,
 	not,
 	pullId,
 	target,
@@ -14,6 +15,7 @@ import {
 } from "../harness/flow";
 import { spindle } from "../harness/services";
 import {
+	answerWith,
 	branches,
 	forkedAhead,
 	merges,
@@ -52,6 +54,42 @@ forkedAhead("merging a fork pull request moves the upstream's target to the fork
 	.sees(completed)
 	.open(upstreamMerged)
 	.sees(link(forkTitle));
+
+// the mirror misses a fork's head for well under a second, too short to hit on purpose
+const mergeCheckRoute = "**/xrpc/sh.tangled.git.temp2.mergeCheck*";
+const mergeCommitRoute = "**/xrpc/sh.tangled.git.mergeCommit";
+const lacksTheHead = (route: string) => (ctx: Ctx) =>
+	answerWith(route, 404, "RevisionNotFound", `commit not found: ${forkHead(ctx)}`)(ctx);
+const mirrorWait = testid("mirrorWait");
+
+forkedAhead("a fork pull request waits to merge until the mirror has the fork's head")
+	.use(opensForkPull(forkTitle))
+
+	.actor("owner")
+	.open(upstreamPull)
+	.step("the mirror doesn't have the fork's head yet", lacksTheHead(mergeCheckRoute))
+	.reload()
+	.sees(testid("mirrorWait", { state: "waiting" }))
+	.step("the merge waits for the mirror", (ctx) =>
+		expect(mergeButton.locate(ctx.page, ctx)).toBeDisabled()
+	)
+	.step("the mirror catches up", (ctx) => ctx.page.unroute(mergeCheckRoute))
+	.step("the check tries again by itself", (ctx) =>
+		expect(mirrorWait.locate(ctx.page, ctx)).toHaveCount(0, { timeout: 10_000 })
+	)
+	.step("the merge loses the race once", lacksTheHead(mergeCommitRoute))
+	.click(mergeButton)
+	.sees(
+		testid("errorAlert"),
+		"The mirror hasn't caught up with this pull yet, try again in a moment."
+	)
+	.step("the mirror catches up again", (ctx) => ctx.page.unroute(mergeCommitRoute))
+	.use(merges)
+	.knotStored(pullId, "completed")
+	.step(
+		"the upstream's target branch took the fork's commit",
+		targetTookTheFeature((ctx) => ctx.actor, { fromFork: true })
+	);
 
 const pushedFile = testid("diffFileName", { path: "e2e/more.txt" });
 // no round labels here, so the commit rows tell the rounds apart
