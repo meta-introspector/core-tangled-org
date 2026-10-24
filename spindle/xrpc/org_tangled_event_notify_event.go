@@ -13,7 +13,9 @@ import (
 	"github.com/hashicorp/golang-lru/v2/expirable"
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/knotclient"
+	"tangled.org/core/workflow"
 	xrpcerr "tangled.org/core/xrpc/errors"
+	"tangled.org/core/xrpc/serviceauth"
 )
 
 const (
@@ -71,8 +73,15 @@ func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.R
 		writeRepoRequestError(w, xerr)
 		return
 	}
-	if input.Event == nil || (input.Event.EventPush == nil && input.Event.EventPullRequest == nil) {
-		writeError(w, invalidRequest(errors.New("event is not a push or pull request")), http.StatusBadRequest)
+	if input.Event == nil || (input.Event.EventPush == nil && input.Event.CiTriggerManual == nil) {
+		writeError(w, invalidRequest(errors.New("event is not a push or manual trigger")), http.StatusBadRequest)
+		return
+	}
+	// a manual trigger comes from a user, so it takes the user auth path instead of the knot's
+	if manual := input.Event.CiTriggerManual; manual != nil {
+		x.refuseBanned(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			x.notifyManual(w, r, input.Repo, manual)
+		})).ServeHTTP(w, r)
 		return
 	}
 	if push := input.Event.EventPush; push != nil {
@@ -145,4 +154,51 @@ func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.R
 		out.Pipeline = &id
 	}
 	x.writeResponse(w, r, http.StatusOK, out)
+}
+
+func (x *Xrpc) notifyManual(w http.ResponseWriter, r *http.Request, repo string, manual *org_tangled.CiTriggerManual) {
+	repoDid, xerr, ok := x.resolveOwnedRepo(r, repo)
+	if !ok {
+		writeRepoRequestError(w, xerr)
+		return
+	}
+	// the trigger names a repo of its own and a mismatch would run one repo under another's auth
+	if manual.Repo != repo {
+		writeRepoRequestError(w, invalidRequest(fmt.Errorf("manual trigger repo %q does not match repo %q", manual.Repo, repo)))
+		return
+	}
+	if err := requireSha(manual.Commit); err != nil {
+		writeRepoRequestError(w, invalidRequest(err))
+		return
+	}
+	attribution, ok := serviceauth.Attribution(r, repoDid)
+	if !ok {
+		writeRepoRequestError(w, xrpcerr.MissingActorDidError)
+		return
+	}
+	ref := ""
+	if manual.Ref != nil {
+		ref = *manual.Ref
+	}
+	var inputs []*workflow.TriggerPair
+	for _, input := range manual.Inputs {
+		if input != nil {
+			inputs = append(inputs, &workflow.TriggerPair{Key: input.Key, Value: input.Value})
+		}
+	}
+
+	pipeline, err := x.Trigger.TriggerManual(r.Context(), attribution, repoDid, manual.Commit, ref, manual.Workflows, inputs)
+	switch {
+	case errors.Is(err, ErrOwnerPaused):
+		writeOwnerPaused(w)
+		return
+	case errors.Is(err, ErrNoMatchingWorkflows):
+		writeRepoRequestError(w, invalidRequest(err))
+		return
+	case err != nil:
+		writeRepoRequestError(w, xrpcerr.GenericError(fmt.Errorf("failed to trigger pipeline: %w", err)))
+		return
+	}
+	id := pipeline.String()
+	x.writeResponse(w, r, http.StatusOK, org_tangled.EventNotifyEvent_Output{Pipeline: &id})
 }

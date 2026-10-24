@@ -436,10 +436,7 @@ func (s *Spindle) triggerPullPipeline(ctx context.Context, repo *db.Repo, ev db.
 	if err != nil {
 		return fmt.Errorf("building trigger repo: %w", err)
 	}
-	cloneUri, repoPath, _, err := s.resolveCheckout(ctx, repo.RepoDid, "")
-	if err != nil {
-		return err
-	}
+	cloneUri, repoPath := s.resolveCheckout(repo)
 	trigger := pullTrigger(triggerRepo, ev, targetBranch)
 	pipelineId, err := s.runPipeline(ctx, ev.Pipeline, repo.RepoDid, trigger, nil, cloneUri, repoPath, ev.Head.Sha, nil, triggerRepo)
 	switch {

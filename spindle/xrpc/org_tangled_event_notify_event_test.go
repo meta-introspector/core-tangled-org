@@ -179,18 +179,19 @@ func TestNotifyEventAnswersAnObjectWithoutAPipeline(t *testing.T) {
 	}
 }
 
-func TestNotifyEventAcceptsPullRequests(t *testing.T) {
+// pull requests come from the firehose, so a knot has no business sending one
+func TestNotifyEventRejectsPullRequests(t *testing.T) {
 	f := newNotifyFixture(t)
-	body := org_tangled.EventNotifyEvent_Input{
-		Repo:  notifyRepo.String(),
-		Event: &org_tangled.EventNotifyEvent_Input_Event{EventPullRequest: &org_tangled.EventPullRequest{}},
+	body := map[string]any{
+		"repo":  notifyRepo.String(),
+		"event": map[string]any{"$type": org_tangled.EventPullRequestNSID},
 	}
 	w := f.post(t, f.goodToken(t), body)
-	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != "{}" {
-		t.Fatalf("got %d %q, want 200 {}", w.Code, w.Body.String())
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("got %d %q, want 400", w.Code, w.Body.String())
 	}
-	if len(f.ev.calls) != 1 || f.ev.calls[0].event.EventPullRequest == nil {
-		t.Errorf("calls = %+v, want the pull request event handed over", f.ev.calls)
+	if len(f.ev.calls) != 0 {
+		t.Errorf("calls = %+v, want none", f.ev.calls)
 	}
 }
 

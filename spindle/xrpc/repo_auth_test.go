@@ -168,9 +168,9 @@ func (f *repoPrincipalFixture) orgListSecrets(actor, repoDid syntax.DID) *httpte
 
 func triggerInput(repoDid syntax.DID) []byte {
 	ref := "refs/heads/main"
-	body, _ := json.Marshal(org_tangled.CiTriggerPipeline_Input{
+	body, _ := json.Marshal(org_tangled.EventNotifyEvent_Input{
 		Repo: repoDid.String(),
-		Trigger: &org_tangled.CiTriggerPipeline_Input_Trigger{
+		Event: &org_tangled.EventNotifyEvent_Input_Event{
 			CiTriggerManual: &org_tangled.CiTriggerManual{
 				Repo:   repoDid.String(),
 				Commit: "0123456789abcdef0123456789abcdef01234567",
@@ -190,7 +190,7 @@ func TestRepoTokenPrincipalShouldAuthorizeRepoRequests(t *testing.T) {
 	if w := f.orgListSecrets(f.repoDid, f.repoDid); w.Code != http.StatusOK {
 		t.Fatalf("repo-token listSecrets = %d: %s", w.Code, w.Body.String())
 	}
-	if w := f.call(f.x.handleOrgTangledCiTriggerPipeline, http.MethodPost, "/"+org_tangled.CiTriggerPipelineNSID, f.repoDid, triggerInput(f.repoDid)); w.Code != http.StatusOK {
+	if w := f.call(f.x.handleOrgTangledEventNotifyEvent, http.MethodPost, "/"+org_tangled.EventNotifyEventNSID, f.repoDid, triggerInput(f.repoDid)); w.Code != http.StatusOK {
 		t.Fatalf("repo-token trigger = %d: %s", w.Code, w.Body.String())
 	}
 	if w := f.call(f.x.WebhookList, http.MethodGet, "/org.tangled.temp.webhook.listWebhooks?repoDid="+f.repoDid.String(), f.repoDid, nil); w.Code != http.StatusOK {
@@ -336,7 +336,7 @@ func TestActClaimMustNeverAuthorize(t *testing.T) {
 		t.Fatalf("a token issued for one repo added a secret to another: %s", w.Body.String())
 	}
 
-	w := routerRequest(http.MethodPost, org_tangled.CiTriggerPipelineNSID, triggerInput(f.repoDid), "", signed(f.repoDid, f.pusherDid, org_tangled.CiTriggerPipelineNSID))
+	w := routerRequest(http.MethodPost, org_tangled.EventNotifyEventNSID, triggerInput(f.repoDid), "", signed(f.repoDid, f.pusherDid, org_tangled.EventNotifyEventNSID))
 	if w.Code != http.StatusOK {
 		t.Fatalf("trigger with the repo's own token = %d: %s", w.Code, w.Body.String())
 	}
@@ -344,7 +344,7 @@ func TestActClaimMustNeverAuthorize(t *testing.T) {
 		t.Fatalf("a pipeline was triggered as %s on the repo's own token naming %s", got, f.pusherDid)
 	}
 
-	w = routerRequest(http.MethodPost, org_tangled.CiTriggerPipelineNSID, triggerInput(f.repoDid), "", signed(f.pusherDid, f.ownerDid, org_tangled.CiTriggerPipelineNSID))
+	w = routerRequest(http.MethodPost, org_tangled.EventNotifyEventNSID, triggerInput(f.repoDid), "", signed(f.pusherDid, f.ownerDid, org_tangled.EventNotifyEventNSID))
 	if w.Code != http.StatusOK {
 		t.Fatalf("trigger with a forged act claim = %d: %s", w.Code, w.Body.String())
 	}

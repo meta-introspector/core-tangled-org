@@ -241,11 +241,9 @@ func (a *notifyAdmission) miss(did syntax.DID) {
 
 // an error makes the knot retry, an empty id means nothing ran
 func (s *Spindle) NotifyEvent(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, event *org_tangled.EventNotifyEvent_Input_Event) (models.PipelineId, error) {
-	l := log.FromContext(ctx).With("repo", repoDid)
 	push := event.EventPush
 	if push == nil {
-		l.Warn("pull request events run nothing yet, see work item #128")
-		return "", nil
+		return "", errors.New("only push events come from a knot")
 	}
 
 	key := fmt.Sprintf("%s %s %s %s", repoDid, push.Ref, push.OldSha, push.NewSha)

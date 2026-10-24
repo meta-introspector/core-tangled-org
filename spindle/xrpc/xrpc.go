@@ -87,7 +87,7 @@ func requireSha(sha string) error {
 // this is to break an import cycle. spindle imports this package for Xrpc,
 // so this package can't import *spindle.Spindle back.
 type PipelineTrigger interface {
-	TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull PullContext, inputs []*workflow.TriggerPair) (models.PipelineId, error)
+	TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, inputs []*workflow.TriggerPair) (models.PipelineId, error)
 	ListWorkflowDefinitions(ctx context.Context, repoDid syntax.DID, ref string) ([]*models.WorkflowDefinition, error)
 }
 
@@ -98,13 +98,6 @@ type EventNotifier interface {
 type RepoWiper interface {
 	WipeRepo(ctx context.Context, repoDid syntax.DID, reason string) error
 	WipeOwner(ctx context.Context, ownerDid syntax.DID, reason string) error
-}
-
-type PullContext struct {
-	IsPullRequest bool
-	Pull          syntax.ATURI
-	SourceBranch  string
-	TargetBranch  string
 }
 
 type Xrpc struct {
@@ -163,7 +156,6 @@ func (x *Xrpc) Router() http.Handler {
 	r.Group(func(r chi.Router) {
 		r.Use(x.ServiceAuth.VerifyServiceAuth)
 
-		// no banned-user check, the caller is the knot itself
 		r.Post("/"+org_tangled.EventNotifyEventNSID, x.handleOrgTangledEventNotifyEvent)
 
 		r.Group(func(r chi.Router) {
@@ -173,7 +165,6 @@ func (x *Xrpc) Router() http.Handler {
 			r.Post("/"+org_tangled.SecretRemoveSecretNSID, x.handleOrgTangledSecretRemoveSecret)
 			r.Get("/"+org_tangled.SecretListSecretsNSID, x.handleOrgTangledSecretListSecrets)
 			r.Post("/"+org_tangled.CiCancelPipelineNSID, x.handleOrgTangledCiCancelPipeline)
-			r.Post("/"+org_tangled.CiTriggerPipelineNSID, x.handleOrgTangledCiTriggerPipeline)
 			r.Post("/"+org_tangled.TempSpindleQuotaSetNSID, x.SetLimit)
 			r.Post("/"+org_tangled.TempSpindleQuotaUnsetNSID, x.UnsetLimit)
 			r.Get("/"+org_tangled.TempSpindleQuotaGetNSID, x.GetLimit)

@@ -1028,7 +1028,7 @@ func filterWorkflows(workflows []*workflow.WorkflowSpec, only []string) []*workf
 
 // TriggerManual dispatches a pipeline at sha, authorized against and recorded
 // under repoDid. sourceRepo, pull, and inputs are optional trigger payload.
-func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull xrpc.PullContext, inputs []*workflow.TriggerPair) (models.PipelineId, error) {
+func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, inputs []*workflow.TriggerPair) (models.PipelineId, error) {
 	repo, err := s.db.GetRepoByDid(repoDid)
 	if err != nil {
 		return "", fmt.Errorf("unknown repoDid %s: %w", repoDid, err)
@@ -1051,65 +1051,36 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 		return "", fmt.Errorf("building trigger repo: %w", err)
 	}
 
-	trigger := workflow.TriggerMetadata{Repo: triggerRepo, Actor: (*string)(&actor)}
-	if pull.IsPullRequest {
-		var pullAt *string
-		if pull.Pull != "" {
-			pullAtStr := pull.Pull.String()
-			pullAt = &pullAtStr
-		}
-		trigger.Kind = string(workflow.TriggerKindPullRequest)
-		trigger.PullRequest = &workflow.PullRequestTriggerData{
-			SourceBranch: pull.SourceBranch,
-			TargetBranch: pull.TargetBranch,
-			SourceSha:    sha,
-			Pull:         pullAt,
-		}
-	} else {
-		var refPtr *string
-		if ref != "" {
-			refPtr = &ref
-		}
-		trigger.Kind = string(workflow.TriggerKindManual)
-		trigger.Manual = &workflow.ManualTriggerData{
+	var refPtr *string
+	if ref != "" {
+		refPtr = &ref
+	}
+	trigger := workflow.TriggerMetadata{
+		Kind:  string(workflow.TriggerKindManual),
+		Repo:  triggerRepo,
+		Actor: (*string)(&actor),
+		Manual: &workflow.ManualTriggerData{
 			Sha:    sha,
 			Ref:    refPtr,
 			Inputs: inputs,
-		}
+		},
 	}
 
-	repoCloneUri, repoPath, sourceInfo, err := s.resolveCheckout(ctx, repoDid, sourceRepo)
-	if err != nil {
-		return "", err
-	}
-	if sourceInfo == nil {
-		sourceInfo = triggerRepo
-	} else {
-		// reject a banned source before running its workflow
-		sourceOwner, _ := syntax.ParseDID(sourceInfo.Did)
-		if ban, err := s.db.IsBanned(sourceRepo, sourceOwner); err != nil {
-			return "", fmt.Errorf("checking bans: %w", err)
-		} else if ban != nil {
-			return "", fmt.Errorf("source repo %s is banned", sourceRepo)
-		}
-		sourceRepoStr := sourceRepo.String()
-		trigger.SourceRepo = &sourceRepoStr
-	}
+	repoCloneUri, repoPath := s.resolveCheckout(repo)
 
 	// a manual ref only becomes a signable claim once the server has seen the
-	// sha inside the ref's history. fork checkouts never mint a token, so their
-	// ref stays a display claim and is not checked
-	if trigger.Manual != nil && trigger.Manual.Ref != nil && trigger.SourceRepo == nil {
-		contains, err := gitutil.RefContainsCommit(ctx, repoCloneUri, *trigger.Manual.Ref, sha)
+	// sha inside the ref's history
+	if refPtr != nil {
+		contains, err := gitutil.RefContainsCommit(ctx, repoCloneUri, ref, sha)
 		if err != nil {
-			return "", fmt.Errorf("checking ref %s: %w", *trigger.Manual.Ref, err)
+			return "", fmt.Errorf("checking ref %s: %w", ref, err)
 		}
 		if !contains {
-			return "", fmt.Errorf("ref %s does not contain commit %s", *trigger.Manual.Ref, sha)
+			return "", fmt.Errorf("ref %s does not contain commit %s", ref, sha)
 		}
 	}
 
-	pipelineId, err := s.runPipeline(ctx, models.PipelineId(tid.TID()), repoDid, trigger, nil, repoCloneUri, repoPath, sha, workflows, sourceInfo)
+	pipelineId, err := s.runPipeline(ctx, models.PipelineId(tid.TID()), repoDid, trigger, nil, repoCloneUri, repoPath, sha, workflows, triggerRepo)
 	if err != nil {
 		return "", err
 	}
@@ -1119,24 +1090,8 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 	return pipelineId, nil
 }
 
-// sourceInfo is nil when the checkout comes from the target repo.
-func (s *Spindle) resolveCheckout(ctx context.Context, repoDid syntax.DID, sourceRepo syntax.DID) (cloneUri, repoPath string, sourceInfo *workflow.TriggerRepo, err error) {
-	repo, err := s.db.GetRepoByDid(repoDid)
-	if err != nil {
-		return "", "", nil, fmt.Errorf("unknown repoDid %s: %w", repoDid, err)
-	}
-
-	cloneUri = s.knots.CloneURL(knotclient.Knot{Host: repo.Knot}, repoDid)
-	repoPath = s.newRepoPath(repoDid)
-	if sourceRepo != "" && sourceRepo != repoDid {
-		sourceInfo, err = s.resolveSourceRepoInfo(ctx, sourceRepo)
-		if err != nil {
-			return "", "", nil, err
-		}
-		cloneUri = models.BuildRepoURL(sourceInfo)
-		repoPath = s.newRepoPath(sourceRepo)
-	}
-	return cloneUri, repoPath, sourceInfo, nil
+func (s *Spindle) resolveCheckout(repo *db.Repo) (cloneUri, repoPath string) {
+	return s.knots.CloneURL(knotclient.Knot{Host: repo.Knot}, repo.RepoDid), s.newRepoPath(repo.RepoDid)
 }
 
 // resolves the workflow definition at sha without executing it

@@ -37,9 +37,9 @@ func TestCallerMistakesAnswer4xx(t *testing.T) {
 			org_tangled.CiCancelPipeline_Input{Repo: repo, Pipeline: "nonexistent"}, http.StatusNotFound, "PipelineNotFound"},
 		{"list the workflows of an unknown ref", fmt.Errorf("loading pipeline: resolving no-such-branch: %w", knotclient.ErrRefNotFound),
 			f.x.handleOrgTangledCiListWorkflowDefinitions, http.MethodGet, "/?repo=" + repo + "&ref=no-such-branch", nil, http.StatusNotFound, "RefNotFound"},
-		{"trigger an unknown workflow", ErrNoMatchingWorkflows, f.x.handleOrgTangledCiTriggerPipeline, http.MethodPost, "/",
-			org_tangled.CiTriggerPipeline_Input{Repo: repo, Workflows: []string{"nope.yml"}, Trigger: &org_tangled.CiTriggerPipeline_Input_Trigger{
-				CiTriggerManual: &org_tangled.CiTriggerManual{Repo: repo, Commit: strings.Repeat("1", 40)},
+		{"trigger an unknown workflow", ErrNoMatchingWorkflows, f.x.handleOrgTangledEventNotifyEvent, http.MethodPost, "/",
+			org_tangled.EventNotifyEvent_Input{Repo: repo, Event: &org_tangled.EventNotifyEvent_Input_Event{
+				CiTriggerManual: &org_tangled.CiTriggerManual{Repo: repo, Commit: strings.Repeat("1", 40), Workflows: []string{"nope.yml"}},
 			}}, http.StatusBadRequest, "InvalidRequest"},
 		{"read another repo's pipeline", nil, f.x.handleOrgTangledCiGetPipeline, http.MethodGet, otherPipeline, nil, http.StatusNotFound, "PipelineNotFound"},
 		{"follow another repo's pipeline logs", nil, f.x.handleOrgTangledCiSubscribePipelineLogs, http.MethodGet, otherPipeline, nil, http.StatusNotFound, "PipelineNotFound"},

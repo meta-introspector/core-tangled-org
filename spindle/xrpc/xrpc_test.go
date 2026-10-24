@@ -35,7 +35,7 @@ type mockTrigger struct {
 	err                 error
 }
 
-func (m *mockTrigger) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull PullContext, inputs []*workflow.TriggerPair) (models.PipelineId, error) {
+func (m *mockTrigger) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, inputs []*workflow.TriggerPair) (models.PipelineId, error) {
 	m.triggered = true
 	m.actor = actor
 	if m.err != nil {
@@ -112,23 +112,23 @@ func TestTriggerPipeline_RBAC(t *testing.T) {
 		Trigger:  trigger,
 	}
 
-	sendReq := func(actor syntax.DID, input org_tangled.CiTriggerPipeline_Input) (*httptest.ResponseRecorder, int) {
+	sendReq := func(actor syntax.DID, input org_tangled.EventNotifyEvent_Input) (*httptest.ResponseRecorder, int) {
 		body, _ := json.Marshal(input)
 		req := httptest.NewRequest(http.MethodPost, "/com.atproto.repo.createRecord", bytes.NewReader(body))
 		ctx := context.WithValue(req.Context(), ActorDid, actor)
 		req = req.WithContext(ctx)
 
 		w := httptest.NewRecorder()
-		x.handleOrgTangledCiTriggerPipeline(w, req)
+		x.handleOrgTangledEventNotifyEvent(w, req)
 		return w, w.Code
 	}
 
 	sha := "0123456789abcdef0123456789abcdef01234567"
 	ref := "refs/heads/main"
 
-	input := org_tangled.CiTriggerPipeline_Input{
+	input := org_tangled.EventNotifyEvent_Input{
 		Repo: repoDid.String(),
-		Trigger: &org_tangled.CiTriggerPipeline_Input_Trigger{
+		Event: &org_tangled.EventNotifyEvent_Input_Event{
 			CiTriggerManual: &org_tangled.CiTriggerManual{
 				Repo:   repoDid.String(),
 				Commit: sha,
@@ -147,12 +147,12 @@ func TestTriggerPipeline_RBAC(t *testing.T) {
 	if trigger.actor != pusherDid {
 		t.Errorf("trigger actor = %q, want %q", trigger.actor, pusherDid)
 	}
-	var out org_tangled.CiTriggerPipeline_Output
+	var out org_tangled.EventNotifyEvent_Output
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 		t.Fatalf("decode trigger response: %v", err)
 	}
-	if want := "testrkey"; out.Pipeline != want {
-		t.Errorf("pipeline = %q, want %q", out.Pipeline, want)
+	if want := "testrkey"; out.Pipeline == nil || *out.Pipeline != want {
+		t.Errorf("pipeline = %v, want %q", out.Pipeline, want)
 	}
 
 	trigger.triggered = false

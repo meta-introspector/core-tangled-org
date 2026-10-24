@@ -71,17 +71,6 @@ func (x *Xrpc) lookupRepo(ctx context.Context, repoDid syntax.DID) (*db.Repo, er
 	return repo, err
 }
 
-func parseOptionalDID(field string, value *string) (syntax.DID, error) {
-	if value == nil || *value == "" {
-		return "", nil
-	}
-	did, err := syntax.ParseDID(*value)
-	if err != nil {
-		return "", fmt.Errorf("invalid %s DID %q: %w", field, *value, err)
-	}
-	return did, nil
-}
-
 func (x *Xrpc) resolveOwnedRepo(r *http.Request, repoDidStr string) (syntax.DID, xrpcerr.XrpcError, bool) {
 	repoDid, xerr, ok := repoDidOf(repoDidStr)
 	if !ok {

@@ -13,11 +13,11 @@ import (
 func TestManualTriggerShaRules(t *testing.T) {
 	f := newRepoPrincipalFixture(t)
 	trigger := func(sha string) (int, xrpcerr.XrpcError) {
-		body, _ := json.Marshal(org_tangled.CiTriggerPipeline_Input{
-			Repo:    f.repoDid.String(),
-			Trigger: &org_tangled.CiTriggerPipeline_Input_Trigger{CiTriggerManual: &org_tangled.CiTriggerManual{Repo: f.repoDid.String(), Commit: sha}},
+		body, _ := json.Marshal(org_tangled.EventNotifyEvent_Input{
+			Repo:  f.repoDid.String(),
+			Event: &org_tangled.EventNotifyEvent_Input_Event{CiTriggerManual: &org_tangled.CiTriggerManual{Repo: f.repoDid.String(), Commit: sha}},
 		})
-		w := f.call(f.x.handleOrgTangledCiTriggerPipeline, http.MethodPost, "/"+org_tangled.CiTriggerPipelineNSID, f.ownerDid, body)
+		w := f.call(f.x.handleOrgTangledEventNotifyEvent, http.MethodPost, "/"+org_tangled.EventNotifyEventNSID, f.ownerDid, body)
 		var out xrpcerr.XrpcError
 		json.Unmarshal(w.Body.Bytes(), &out)
 		return w.Code, out

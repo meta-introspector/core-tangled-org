@@ -61,7 +61,7 @@ func TestPausedManualTriggerRefusesBeforeAnyCheckout(t *testing.T) {
 	e.disallow(t)
 	fetches := e.w.gitFetches.Load()
 
-	_, err := e.n.s.TriggerManual(context.Background(), testBob, testRepoDid, sha, "", nil, "", xrpc.PullContext{}, nil)
+	_, err := e.n.s.TriggerManual(context.Background(), testBob, testRepoDid, sha, "", nil, nil)
 	if !errors.Is(err, xrpc.ErrOwnerPaused) {
 		t.Fatalf("err = %v, want ErrOwnerPaused", err)
 	}

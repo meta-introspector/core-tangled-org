@@ -24,7 +24,16 @@ func TestOnlyTheOrgPipelineRoutesAreServed(t *testing.T) {
 		}
 	}
 
-	for _, nsid := range []string{org_tangled.CiTriggerPipelineNSID, org_tangled.CiCancelPipelineNSID} {
+	// replaced by a manual event on notifyEvent
+	for _, method := range []string{http.MethodGet, http.MethodPost} {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, httptest.NewRequest(method, "/"+org_tangled.CiTriggerPipelineNSID, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("%s %s answered %d, want 404", method, org_tangled.CiTriggerPipelineNSID, rec.Code)
+		}
+	}
+
+	for _, nsid := range []string{org_tangled.EventNotifyEventNSID, org_tangled.CiCancelPipelineNSID} {
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/"+nsid, nil))
 		if rec.Code != http.StatusUnauthorized && rec.Code != http.StatusForbidden {

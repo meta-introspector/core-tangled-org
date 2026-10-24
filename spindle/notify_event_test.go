@@ -112,7 +112,6 @@ func TestNotifyEventIgnoresRefsThatRunNothing(t *testing.T) {
 	for name, event := range map[string]*org_tangled.EventNotifyEvent_Input_Event{
 		"ref outside heads and tags": pushEvent("refs/notes/wip"),
 		"deleted ref":                deleted,
-		"pull request event":         {EventPullRequest: &org_tangled.EventPullRequest{}},
 	} {
 		if pipeline := h.notify(t, event); pipeline != "" {
 			t.Errorf("%s: pipeline = %q, want none", name, pipeline)
