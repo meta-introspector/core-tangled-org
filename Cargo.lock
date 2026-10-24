@@ -3081,7 +3081,6 @@ dependencies = [
  "chrono",
  "deadpool-redis",
  "fixedbitset",
- "flate2",
  "futures-lite",
  "gitmirror-db",
  "gitmirror-git",

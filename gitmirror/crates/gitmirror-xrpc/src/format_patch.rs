@@ -18,7 +18,6 @@ const CONTEXT: u32 = 3;
 const STAT_WIDTH: usize = 72;
 const HEADER_WIDTH: usize = 78;
 const ENCODED_WIDTH: usize = 76;
-const FIRST_FEW_BYTES: usize = 8000;
 const FUNCNAME_BYTES: usize = 80;
 /// bigger files show as binary, diffing 2m churned lines takes ~14s
 const MAX_DIFF_LINES: usize = 2_000_000;
@@ -61,27 +60,31 @@ pub(crate) fn write_series(
     max_blob_bytes: u64,
     out: &mut impl Write,
 ) -> anyhow::Result<()> {
-    // gix builds this from the whole HEAD tree in a bare repo, so once per series rather than per commit
+    let ctx = Ctx {
+        repo,
+        max_blob_bytes,
+    };
+    // gix builds this from the whole HEAD tree in a bare repo, so once per series
     let mut cache = repo.diff_resource_cache_for_tree_diff()?;
     for (index, &commit) in commits.iter().enumerate() {
         if index > 0 {
             out.write_all(b"\n")?;
         }
         let number = (commits.len() > 1).then_some((index + 1, commits.len()));
-        write_patch(repo, &mut cache, commit, number, max_blob_bytes, out)?;
+        write_patch(&ctx, &mut cache, commit, number, out)?;
         write!(out, "-- \n{signature}\n\n")?;
     }
     Ok(())
 }
 
 fn write_patch(
-    repo: &gix::Repository,
+    ctx: &Ctx<'_>,
     cache: &mut gix::diff::blob::Platform,
     id: ObjectId,
     number: Option<(usize, usize)>,
-    max_blob_bytes: u64,
     out: &mut impl Write,
 ) -> anyhow::Result<()> {
+    let repo = ctx.repo;
     let commit = repo.find_commit(id)?;
     let decoded = commit.decode()?;
     let author = decoded.author()?;
@@ -138,7 +141,7 @@ fn write_patch(
     out.write_all(b"---\n")?;
     let (stats, lines): (Vec<_>, Vec<_>) = changes
         .iter()
-        .map(|change| file_stat(repo, change, max_blob_bytes))
+        .map(|change| file_stat(ctx, change))
         .collect::<anyhow::Result<Vec<_>>>()?
         .into_iter()
         .unzip();
@@ -148,7 +151,7 @@ fn write_patch(
     }
     out.write_all(b"\n")?;
     for (change, lines) in changes.iter().zip(&lines) {
-        write_file_patch(repo, change, lines.as_ref(), max_blob_bytes, out)?;
+        write_file_patch(ctx, change, lines.as_ref(), out)?;
     }
     Ok(())
 }
@@ -570,35 +573,43 @@ impl Content {
             Content::Binary { size, .. } => *size,
         }
     }
+
+    fn data(&self) -> Option<&[u8]> {
+        match self {
+            Content::Text(data) => Some(data),
+            Content::Binary { data, .. } => data.as_deref(),
+        }
+    }
 }
 
-fn load(
-    repo: &gix::Repository,
-    side: Option<Side<'_>>,
+struct Ctx<'a> {
+    repo: &'a gix::Repository,
     max_blob_bytes: u64,
-) -> anyhow::Result<Content> {
-    let Some(side) = side else {
-        return Ok(Content::Text(Vec::new()));
-    };
-    if side.mode.kind() == EntryKind::Commit {
-        return Ok(Content::Text(
-            format!("Subproject commit {}\n", side.id).into_bytes(),
-        ));
-    }
-    let size = repo.find_header(side.id)?.size();
-    if size > max_blob_bytes {
-        return Ok(Content::Binary { data: None, size });
-    }
-    let data = repo.find_blob(side.id)?.detach().data;
-    if data[..data.len().min(FIRST_FEW_BYTES)].contains(&0) {
-        Ok(Content::Binary {
-            data: Some(data),
-            size,
-        })
-    } else if byte_lines(&data).nth(MAX_DIFF_LINES).is_some() {
-        Ok(Content::Binary { data: None, size })
-    } else {
-        Ok(Content::Text(data))
+}
+
+impl Ctx<'_> {
+    fn load(&self, side: Option<Side<'_>>) -> anyhow::Result<Content> {
+        let Some(side) = side else {
+            return Ok(Content::Text(Vec::new()));
+        };
+        if side.mode.kind() == EntryKind::Commit {
+            return Ok(Content::Text(knot_git::subproject_line(side.id.into())));
+        }
+        let size = self.repo.find_header(side.id)?.size();
+        if size > self.max_blob_bytes {
+            return Ok(Content::Binary { data: None, size });
+        }
+        let data = self.repo.find_blob(side.id)?.detach().data;
+        if knot_git::is_binary(&data) {
+            Ok(Content::Binary {
+                data: Some(data),
+                size,
+            })
+        } else if byte_lines(&data).nth(MAX_DIFF_LINES).is_some() {
+            Ok(Content::Binary { data: None, size })
+        } else {
+            Ok(Content::Text(data))
+        }
     }
 }
 
@@ -659,9 +670,8 @@ impl ChangedLines {
 }
 
 fn file_stat(
-    repo: &gix::Repository,
+    ctx: &Ctx<'_>,
     change: &ChangeDetached,
-    max_blob_bytes: u64,
 ) -> anyhow::Result<(FileStat, Option<ChangedLines>)> {
     let (old, new) = sides(change);
     let name = match (old, new, rewrite(change)) {
@@ -669,30 +679,24 @@ fn file_stat(
         _ => quote(new.or(old).expect("a change has a side").path),
     };
     let same = old.zip(new).is_some_and(|(old, new)| old.id == new.id);
-    let (old_content, new_content) = (
-        load(repo, old, max_blob_bytes)?,
-        load(repo, new, max_blob_bytes)?,
-    );
-    let binary = old_content.is_binary() || new_content.is_binary();
-    let (added, deleted, lines) = if same {
-        (0, 0, None)
-    } else if binary {
-        (new_content.size(), old_content.size(), None)
-    } else if let (Content::Text(old), Content::Text(new)) = (&old_content, &new_content) {
-        let lines = ChangedLines::diff(old, new);
-        (
-            lines.added.count_ones(..) as u64,
-            lines.removed.count_ones(..) as u64,
-            Some(lines),
-        )
-    } else {
-        unreachable!("both sides are text when neither is binary")
+    let (old_content, new_content) = (ctx.load(old)?, ctx.load(new)?);
+    let (added, deleted, lines) = match (&old_content, &new_content) {
+        _ if same => (0, 0, None),
+        (Content::Text(old), Content::Text(new)) => {
+            let lines = ChangedLines::diff(old, new);
+            (
+                lines.added.count_ones(..) as u64,
+                lines.removed.count_ones(..) as u64,
+                Some(lines),
+            )
+        }
+        _ => (new_content.size(), old_content.size(), None),
     };
     let stat = FileStat {
         name,
         added,
         deleted,
-        binary,
+        binary: old_content.is_binary() || new_content.is_binary(),
     };
     Ok((stat, lines))
 }
@@ -849,10 +853,9 @@ fn write_summary(out: &mut impl Write, change: &ChangeDetached) -> io::Result<()
 }
 
 fn write_file_patch(
-    repo: &gix::Repository,
+    ctx: &Ctx<'_>,
     change: &ChangeDetached,
     lines: Option<&ChangedLines>,
-    max_blob_bytes: u64,
     out: &mut impl Write,
 ) -> anyhow::Result<()> {
     let (old, new) = sides(change);
@@ -860,10 +863,10 @@ fn write_file_patch(
         && old.file_type() != new.file_type()
     {
         // git shows a type change as a delete plus an add
-        write_pair(repo, Some(old), None, None, None, max_blob_bytes, out)?;
-        return write_pair(repo, None, Some(new), None, None, max_blob_bytes, out);
+        write_pair(ctx, Some(old), None, None, None, out)?;
+        return write_pair(ctx, None, Some(new), None, None, out);
     }
-    write_pair(repo, old, new, rewrite(change), lines, max_blob_bytes, out)
+    write_pair(ctx, old, new, rewrite(change), lines, out)
 }
 
 fn abbrev(repo: &gix::Repository, id: ObjectId, full: bool) -> String {
@@ -894,126 +897,61 @@ fn missing_abbrev(repo: &gix::Repository, id: ObjectId) -> String {
 }
 
 fn write_pair(
-    repo: &gix::Repository,
+    ctx: &Ctx<'_>,
     old: Option<Side<'_>>,
     new: Option<Side<'_>>,
     rewrite: Option<(u32, bool)>,
     lines: Option<&ChangedLines>,
-    max_blob_bytes: u64,
     out: &mut impl Write,
 ) -> anyhow::Result<()> {
     let either = new.or(old).expect("a pair has a side");
-    let (name_a, name_b) = (old.unwrap_or(either).path, new.unwrap_or(either).path);
-    let a = quote_prefixed(b"a/", name_a);
-    let b = quote_prefixed(b"b/", name_b);
-
-    let mut header = Vec::new();
-    header.extend_from_slice(b"diff --git ");
-    header.extend_from_slice(&a);
-    header.push(b' ');
-    header.extend_from_slice(&b);
-    header.push(b'\n');
-    let mut must_show_header = true;
-    match (old, new) {
-        (None, Some(new)) => writeln!(header, "new file mode {:06o}", new.octal())?,
-        (Some(old), None) => writeln!(header, "deleted file mode {:06o}", old.octal())?,
-        (Some(old), Some(new)) => {
-            must_show_header = rewrite.is_some() || old.octal() != new.octal();
-            if old.octal() != new.octal() {
-                writeln!(
-                    header,
-                    "old mode {:06o}\nnew mode {:06o}",
-                    old.octal(),
-                    new.octal()
-                )?;
-            }
-        }
-        (None, None) => unreachable!("a pair has a side"),
-    }
-    if let (Some(old), Some(new), Some((similarity, copy))) = (old, new, rewrite) {
-        let what = if copy { "copy" } else { "rename" };
-        writeln!(header, "similarity index {similarity}%")?;
-        write!(header, "{what} from ")?;
-        header.extend(quote(old.path));
-        write!(header, "\n{what} to ")?;
-        header.extend(quote(new.path));
-        header.push(b'\n');
-    }
-    let ids = (old.map(|side| side.id), new.map(|side| side.id));
-    if ids.0 == ids.1 {
-        if must_show_header {
-            out.write_all(&header)?;
-        }
-        return Ok(());
-    }
-    let old_content = load(repo, old, max_blob_bytes)?;
-    let new_content = load(repo, new, max_blob_bytes)?;
-    let binary = old_content.is_binary() || new_content.is_binary();
-    let null = ObjectId::null(repo.object_hash());
-    let short = |id: Option<ObjectId>| id.map(|id| abbrev(repo, id, binary));
-    let (short_a, short_b) = (short(ids.0), short(ids.1));
-    let len = short_a.as_ref().or(short_b.as_ref()).map_or(0, String::len);
-    let null_short = || null.to_string()[..len].to_owned();
-    write!(
-        header,
-        "index {}..{}",
-        short_a.unwrap_or_else(null_short),
-        short_b.unwrap_or_else(null_short)
-    )?;
-    match (old, new) {
-        (Some(old), Some(new)) if old.octal() == new.octal() => {
-            writeln!(header, " {:06o}", old.octal())?
-        }
-        _ => header.push(b'\n'),
-    }
-
-    let label = |side: Option<Side<'_>>, quoted: &[u8]| -> Vec<u8> {
-        match side {
-            Some(_) => quoted.to_vec(),
-            None => b"/dev/null".to_vec(),
-        }
-    };
+    let a = quote_prefixed(b"a/", old.unwrap_or(either).path);
+    let b = quote_prefixed(b"b/", new.unwrap_or(either).path);
     let (label_a, label_b) = (label(old, &a), label(new, &b));
-
-    if binary {
-        out.write_all(&header)?;
-        match (&old_content, &new_content) {
-            (old_content, new_content)
-                if binary_data(old_content).is_some() && binary_data(new_content).is_some() =>
-            {
-                let (old_data, new_data) = (
-                    binary_data(old_content).expect("checked"),
-                    binary_data(new_content).expect("checked"),
-                );
-                out.write_all(b"GIT binary patch\n")?;
-                write_literal(out, new_data)?;
-                write_literal(out, old_data)?;
-            }
-            _ => {
-                out.write_all(b"Binary files ")?;
-                out.write_all(&label_a)?;
-                out.write_all(b" and ")?;
-                out.write_all(&label_b)?;
-                out.write_all(b" differ\n")?;
-            }
-        }
-        return Ok(());
-    }
-
-    let (Content::Text(old_text), Content::Text(new_text)) = (&old_content, &new_content) else {
-        unreachable!("both sides are text when neither is binary")
-    };
-    let diffed;
-    let lines = match lines {
-        Some(lines) => lines,
-        // split halves get no precomputed lines
-        None => {
-            diffed = ChangedLines::diff(old_text, new_text);
-            &diffed
-        }
-    };
+    let (mut header, must_show_header) = pair_header(&a, &b, old, new, rewrite);
     let mut hunks = Vec::new();
-    write_hunks(&mut hunks, old_text, new_text, lines)?;
+    let ids = (old.map(|side| side.id), new.map(|side| side.id));
+    if ids.0 != ids.1 {
+        let (old_content, new_content) = (ctx.load(old)?, ctx.load(new)?);
+        let binary = old_content.is_binary() || new_content.is_binary();
+        let short = |id: Option<ObjectId>| id.map(|id| abbrev(ctx.repo, id, binary));
+        let (short_a, short_b) = (short(ids.0), short(ids.1));
+        let len = short_a.as_ref().or(short_b.as_ref()).map_or(0, String::len);
+        let null = || {
+            ObjectId::null(ctx.repo.object_hash())
+                .to_hex_with_len(len)
+                .to_string()
+        };
+        write!(
+            header,
+            "index {}..{}",
+            short_a.unwrap_or_else(null),
+            short_b.unwrap_or_else(null)
+        )
+        .expect("vec write");
+        match (old, new) {
+            (Some(old), Some(new)) if old.octal() == new.octal() => {
+                writeln!(header, " {:06o}", old.octal()).expect("vec write")
+            }
+            _ => header.push(b'\n'),
+        }
+
+        let (Content::Text(old_text), Content::Text(new_text)) = (&old_content, &new_content)
+        else {
+            out.write_all(&header)?;
+            return write_binary(out, &old_content, &new_content, label_a, label_b);
+        };
+        let diffed;
+        let lines = match lines {
+            Some(lines) => lines,
+            // split halves get no precomputed lines
+            None => {
+                diffed = ChangedLines::diff(old_text, new_text);
+                &diffed
+            }
+        };
+        write_hunks(&mut hunks, old_text, new_text, lines);
+    }
     if hunks.is_empty() {
         if must_show_header {
             out.write_all(&header)?;
@@ -1021,7 +959,7 @@ fn write_pair(
         return Ok(());
     }
     out.write_all(&header)?;
-    for (marker, label) in [(&b"--- "[..], &label_a), (&b"+++ "[..], &label_b)] {
+    for (marker, label) in [(&b"--- "[..], label_a), (&b"+++ "[..], label_b)] {
         out.write_all(marker)?;
         out.write_all(label)?;
         if label.contains(&b' ') {
@@ -1033,49 +971,82 @@ fn write_pair(
     Ok(())
 }
 
-fn binary_data(content: &Content) -> Option<&[u8]> {
-    match content {
-        Content::Text(data) => Some(data),
-        Content::Binary { data, .. } => data.as_deref(),
+fn label<'a>(side: Option<Side<'_>>, quoted: &'a [u8]) -> &'a [u8] {
+    match side {
+        Some(_) => quoted,
+        None => b"/dev/null",
     }
 }
 
-fn write_literal(out: &mut impl Write, data: &[u8]) -> io::Result<()> {
-    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
-    encoder.write_all(data)?;
-    let deflated = encoder.finish()?;
-    writeln!(out, "literal {}", data.len())?;
-    let mut line = Vec::with_capacity(70);
-    for chunk in deflated.chunks(52) {
-        line.clear();
-        let len = chunk.len() as u8;
-        line.push(if len <= 26 {
-            b'A' + len - 1
-        } else {
-            b'a' + len - 27
-        });
-        encode_85(&mut line, chunk);
-        line.push(b'\n');
-        out.write_all(&line)?;
+/// the bool says if git prints it for a pair with no hunks
+fn pair_header(
+    a: &[u8],
+    b: &[u8],
+    old: Option<Side<'_>>,
+    new: Option<Side<'_>>,
+    rewrite: Option<(u32, bool)>,
+) -> (Vec<u8>, bool) {
+    let mut header = Vec::new();
+    header.extend_from_slice(b"diff --git ");
+    header.extend_from_slice(a);
+    header.push(b' ');
+    header.extend_from_slice(b);
+    header.push(b'\n');
+    let mut must_show_header = true;
+    match (old, new) {
+        (None, Some(new)) => {
+            writeln!(header, "new file mode {:06o}", new.octal()).expect("vec write")
+        }
+        (Some(old), None) => {
+            writeln!(header, "deleted file mode {:06o}", old.octal()).expect("vec write")
+        }
+        (Some(old), Some(new)) => {
+            must_show_header = rewrite.is_some() || old.octal() != new.octal();
+            if old.octal() != new.octal() {
+                writeln!(
+                    header,
+                    "old mode {:06o}\nnew mode {:06o}",
+                    old.octal(),
+                    new.octal()
+                )
+                .expect("vec write");
+            }
+        }
+        (None, None) => unreachable!("a pair has a side"),
     }
-    out.write_all(b"\n")
+    if let (Some(old), Some(new), Some((similarity, copy))) = (old, new, rewrite) {
+        let what = if copy { "copy" } else { "rename" };
+        writeln!(header, "similarity index {similarity}%").expect("vec write");
+        write!(header, "{what} from ").expect("vec write");
+        header.extend(quote(old.path));
+        write!(header, "\n{what} to ").expect("vec write");
+        header.extend(quote(new.path));
+        header.push(b'\n');
+    }
+    (header, must_show_header)
 }
 
-fn encode_85(out: &mut Vec<u8>, data: &[u8]) {
-    const EN85: &[u8; 85] =
-        b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;<=>?@^_`{|}~";
-    for group in data.chunks(4) {
-        let mut acc = 0u32;
-        for (i, &byte) in group.iter().enumerate() {
-            acc |= u32::from(byte) << (24 - 8 * i);
-        }
-        let mut encoded = [0u8; 5];
-        for slot in encoded.iter_mut().rev() {
-            *slot = EN85[(acc % 85) as usize];
-            acc /= 85;
-        }
-        out.extend_from_slice(&encoded);
+fn write_binary(
+    out: &mut impl Write,
+    old: &Content,
+    new: &Content,
+    label_a: &[u8],
+    label_b: &[u8],
+) -> anyhow::Result<()> {
+    if let (Some(old), Some(new)) = (old.data(), new.data()) {
+        let mut literals = String::new();
+        knot_git::literal_block(new, &mut literals)?;
+        knot_git::literal_block(old, &mut literals)?;
+        out.write_all(b"GIT binary patch\n")?;
+        out.write_all(literals.as_bytes())?;
+    } else {
+        out.write_all(b"Binary files ")?;
+        out.write_all(label_a)?;
+        out.write_all(b" and ")?;
+        out.write_all(label_b)?;
+        out.write_all(b" differ\n")?;
     }
+    Ok(())
 }
 
 fn funcname(line: &[u8]) -> Option<&[u8]> {
@@ -1086,7 +1057,7 @@ fn funcname(line: &[u8]) -> Option<&[u8]> {
     Some(trim_end(&line[..line.len().min(FUNCNAME_BYTES)]))
 }
 
-fn write_hunks(out: &mut Vec<u8>, old: &[u8], new: &[u8], lines: &ChangedLines) -> io::Result<()> {
+fn write_hunks(out: &mut Vec<u8>, old: &[u8], new: &[u8], lines: &ChangedLines) {
     let before: Vec<&[u8]> = byte_lines(old).collect();
     let after: Vec<&[u8]> = byte_lines(new).collect();
     let hunks = lines.hunks();
@@ -1119,9 +1090,9 @@ fn write_hunks(out: &mut Vec<u8>, old: &[u8], new: &[u8], lines: &ChangedLines) 
 
         let mut header = Vec::with_capacity(128);
         header.extend_from_slice(b"@@ -");
-        write_range(&mut header, s1, e1 - s1)?;
+        write_range(&mut header, s1, e1 - s1);
         header.extend_from_slice(b" +");
-        write_range(&mut header, s2, e2 - s2)?;
+        write_range(&mut header, s2, e2 - s2);
         header.extend_from_slice(b" @@");
         if !func.is_empty() {
             header.push(b' ');
@@ -1149,15 +1120,13 @@ fn write_hunks(out: &mut Vec<u8>, old: &[u8], new: &[u8], lines: &ChangedLines) 
         }
         i = j + 1;
     }
-    Ok(())
 }
 
-fn write_range(out: &mut Vec<u8>, start: u32, len: u32) -> io::Result<()> {
-    write!(out, "{}", if len == 0 { start } else { start + 1 })?;
+fn write_range(out: &mut Vec<u8>, start: u32, len: u32) {
+    write!(out, "{}", if len == 0 { start } else { start + 1 }).expect("vec write");
     if len != 1 {
-        write!(out, ",{len}")?;
+        write!(out, ",{len}").expect("vec write");
     }
-    Ok(())
 }
 
 fn write_line(out: &mut Vec<u8>, marker: u8, line: &[u8]) {
@@ -1664,7 +1633,7 @@ mod tests {
         let start = std::time::Instant::now();
         let lines = ChangedLines::diff(old, new);
         let mut out = Vec::new();
-        write_hunks(&mut out, old, new, &lines).unwrap();
+        write_hunks(&mut out, old, new, &lines);
         eprintln!(
             "{} KiB, {} lines: {:?}, {} bytes out",
             old.len() >> 10,

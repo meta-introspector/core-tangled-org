@@ -23,7 +23,6 @@ anyhow = { workspace = true }
 axum = { workspace = true }
 chrono = { workspace = true }
 deadpool-redis = { workspace = true }
-flate2 = { workspace = true }
 jacquard-axum = { workspace = true }
 jacquard-common = { workspace = true }
 jacquard-identity = { workspace = true }
