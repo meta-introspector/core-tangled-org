@@ -271,6 +271,7 @@ impl Diff {
         self.added.clear();
         self.removed.resize(before.len(), false);
         self.added.resize(after.len(), false);
+        let whole = (before, after);
         let common_prefix = strip_common_prefix(&mut before, &mut after) as usize;
         let common_postfix = strip_common_postfix(&mut before, &mut after);
         let range = common_prefix..self.removed.len() - common_postfix as usize;
@@ -279,8 +280,8 @@ impl Diff {
         let added = &mut self.added[range];
         match algorithm {
             Algorithm::Histogram => histogram::diff(before, after, removed, added, num_tokens),
-            Algorithm::Myers => myers::diff(before, after, removed, added, false),
-            Algorithm::MyersMinimal => myers::diff(before, after, removed, added, true),
+            Algorithm::Myers => myers::diff(whole, before, after, removed, added, false),
+            Algorithm::MyersMinimal => myers::diff(whole, before, after, removed, added, true),
         }
     }
 

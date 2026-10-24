@@ -9,59 +9,56 @@ use crate::myers::sqrt;
 /// This optimization reduces the problem size for the Myers algorithm, improving performance
 /// for files with many unique tokens.
 pub fn preprocess<'a>(
+    whole: (&[Token], &[Token]),
     before: &[Token],
     after: &[Token],
     removed: &'a mut [bool],
     added: &'a mut [bool],
 ) -> (PreprocessedFile, PreprocessedFile) {
-    let (occurrences_before, occurrences_after) = token_occurrences(before, after);
+    let (occurrences_before, occurrences_after) = token_occurrences(whole, before, after);
     let file1 = PreprocessedFile::new(&occurrences_before, before, removed);
     let file2 = PreprocessedFile::new(&occurrences_after, after, added);
     (file1, file2)
 }
 
-fn token_occurrences(file1: &[Token], file2: &[Token]) -> (Vec<Occurrences>, Vec<Occurrences>) {
+/// Only the middles `file1` and `file2` are classified, against counts and limits from `whole`.
+fn token_occurrences(
+    whole: (&[Token], &[Token]),
+    file1: &[Token],
+    file2: &[Token],
+) -> (Vec<Occurrences>, Vec<Occurrences>) {
     const MAX_EQLIMIT: u32 = 1024;
 
     // compute the limit after which tokens are treated as `Occurrences::COMMON`
-    let eqlimit1 = sqrt(file1.len()).min(MAX_EQLIMIT);
-    let eqlimit2 = sqrt(file2.len()).min(MAX_EQLIMIT);
+    let eqlimit1 = sqrt(whole.0.len()).min(MAX_EQLIMIT);
+    let eqlimit2 = sqrt(whole.1.len()).min(MAX_EQLIMIT);
 
     // first collect how often each token occurs in a file
-    let mut occurrences1 = Vec::new();
-    for token in file1 {
-        let bucket = token.0 as usize;
-        if bucket >= occurrences1.len() {
-            occurrences1.resize(bucket + 1, 0u32);
-        }
-        occurrences1[bucket] += 1;
-    }
-
-    // do the same thing for
-    let mut occurrences2 = Vec::new();
-    let token_occurrences2: Vec<_> = file2
-        .iter()
-        .map(|token| {
+    let count = |file: &[Token]| {
+        let mut occurrences = Vec::new();
+        for token in file {
             let bucket = token.0 as usize;
-            if bucket >= occurrences2.len() {
-                occurrences2.resize(bucket + 1, 0);
+            if bucket >= occurrences.len() {
+                occurrences.resize(bucket + 1, 0u32);
             }
-            occurrences2[bucket] += 1;
-            let occurrences1 = *occurrences1.get(bucket).unwrap_or(&0);
-            Occurrences::from_occurrences(occurrences1, eqlimit2)
-        })
-        .collect();
+            occurrences[bucket] += 1;
+        }
+        occurrences
+    };
+    let (occurrences1, occurrences2) = (count(whole.0), count(whole.1));
 
-    let token_occurrences1: Vec<_> = file1
-        .iter()
-        .map(|token| {
-            let bucket = token.0 as usize;
-            let occurrences2 = *occurrences2.get(bucket).unwrap_or(&0);
-            Occurrences::from_occurrences(occurrences2, eqlimit1)
-        })
-        .collect();
-
-    (token_occurrences1, token_occurrences2)
+    let classify = |file: &[Token], other: &[u32], eqlimit: u32| -> Vec<_> {
+        file.iter()
+            .map(|token| {
+                let occurrences = *other.get(token.0 as usize).unwrap_or(&0);
+                Occurrences::from_occurrences(occurrences, eqlimit)
+            })
+            .collect()
+    };
+    (
+        classify(file1, &occurrences2, eqlimit1),
+        classify(file2, &occurrences1, eqlimit2),
+    )
 }
 
 /// Categorizes how frequently a token appears in a file.
@@ -180,7 +177,8 @@ fn should_prune_common_line(token_status: &[Occurrences], pos: usize) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{Occurrences, should_prune_common_line};
+    use super::{Occurrences, should_prune_common_line, token_occurrences};
+    use crate::intern::Token;
 
     #[test]
     fn common_line_pruning_ignores_distant_context() {
@@ -195,5 +193,15 @@ mod tests {
             !should_prune_common_line(&token_status, 500),
             "only the last 100 items before the current line should contribute to the backward scan"
         );
+    }
+
+    #[test]
+    fn occurrences_count_the_whole_files() {
+        let (x, z) = (Token(0), Token(1));
+        let whole1 = vec![x; 9];
+        let mut whole2 = vec![x; 8];
+        whole2.push(z);
+        let (occurrences1, _) = token_occurrences((&whole1, &whole2), &whole1[8..], &whole2[8..]);
+        assert!(matches!(occurrences1[0], Occurrences::Common));
     }
 }

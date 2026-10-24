@@ -100,7 +100,7 @@ impl Histogram {
                     // we are diffing two extremely large repetitive files
                     // this is a worst case for histogram diff with O(N^2) performance
                     // fallback to myers to maintain linear time complexity
-                    myers::diff(before, after, removed, added, false);
+                    myers::diff((before, after), before, after, removed, added, false);
                     return;
                 }
             }

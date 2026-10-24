@@ -1557,6 +1557,24 @@ mod tests {
         }
     }
 
+    fn edit_reads_like_git(old: &str, new: &str) {
+        let dir = init();
+        let root = dir.path();
+        write(root, "file.c", old);
+        let base = commit(root, "old");
+        write(root, "file.c", new);
+        let tip = commit(root, "new");
+        assert_reads_like_git(root, base, tip);
+    }
+
+    #[test]
+    fn lines_are_counted_over_the_whole_file_like_git() {
+        edit_reads_like_git(
+            "\n *\n\n  info_class->info_type = GI_INFO_TYPE_UNRESOLVED;\n}\n",
+            " * version 2 of the License, or (at your option) any later version.\n *\n *\n */\n\n  info_class->info_type = GI_INFO_TYPE_UNRESOLVED;\n}\n",
+        );
+    }
+
     #[test]
     fn similarity_floors_to_a_percent_like_git() {
         for max in 1..=2000u32 {

@@ -16,15 +16,24 @@ mod slice;
 ///
 /// # Parameters
 ///
+/// * `whole` - The files to count occurrences in, before their common prefix and suffix were stripped.
+///   Histogram's myers fallback passes its own sub-slices.
 /// * `before` - The token sequence from the first file
 /// * `after` - The token sequence from the second file
 /// * `removed` - Output array marking removed tokens
 /// * `added` - Output array marking added tokens
 /// * `minimal` - If true, disables heuristics to guarantee a minimal diff
-pub fn diff(before: &[Token], after: &[Token], removed: &mut [bool], added: &mut [bool], minimal: bool) {
+pub fn diff(
+    whole: (&[Token], &[Token]),
+    before: &[Token],
+    after: &[Token],
+    removed: &mut [bool],
+    added: &mut [bool],
+    minimal: bool,
+) {
     // Preprocess the files by removing parts of the file that are not contained in the other file at all.
     // This process remaps the token indices so we have to account for that during the rest of the diff
-    let (before, after) = preprocess::preprocess(before, after, removed, added);
+    let (before, after) = preprocess::preprocess(whole, before, after, removed, added);
 
     // Perform the actual diff
     Myers::new(before.tokens.len(), after.tokens.len()).run(
