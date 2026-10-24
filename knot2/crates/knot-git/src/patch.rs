@@ -144,7 +144,8 @@ impl BinaryBudget {
     }
 }
 
-fn literal_block(content: &[u8], out: &mut String) -> Result<(), GitError> {
+pub fn literal_block(content: &[u8], out: &mut String) -> Result<(), GitError> {
+    // git's default zlib level for binary patches
     let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
     encoder.write_all(content).map_err(backend)?;
     writeln!(out, "literal {}", content.len()).expect("formatting into a String never fails");
@@ -212,7 +213,7 @@ impl FilePatch {
     }
 }
 
-fn is_binary(content: &[u8]) -> bool {
+pub fn is_binary(content: &[u8]) -> bool {
     content[..content.len().min(BINARY_SNIFF_BYTES)].contains(&0)
 }
 
@@ -295,7 +296,7 @@ impl Side {
     }
 }
 
-fn subproject_line(oid: Oid) -> Vec<u8> {
+pub fn subproject_line(oid: Oid) -> Vec<u8> {
     format!("Subproject commit {}\n", oid.to_hex()).into_bytes()
 }
 

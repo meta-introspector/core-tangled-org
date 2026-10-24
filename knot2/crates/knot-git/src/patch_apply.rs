@@ -4,7 +4,7 @@ use knot_types::{Oid, RepoPath};
 
 use crate::error::{GitError, backend};
 use crate::objects::{EntryKind, Identity, signature};
-use crate::patch::{Hunk, LineOp, MAX_DIFF_BLOB_BYTES};
+use crate::patch::{Hunk, LineOp, MAX_DIFF_BLOB_BYTES, subproject_line};
 use crate::patch_parse::{FileIntent, ParsedFile, PatchPayload};
 use crate::repo::Repo;
 
@@ -208,10 +208,6 @@ enum OverlayEntry {
     Removed,
 }
 
-fn subproject_content(oid: Oid) -> Vec<u8> {
-    format!("Subproject commit {}\n", oid.to_hex()).into_bytes()
-}
-
 fn parse_subproject(content: &[u8]) -> Option<Oid> {
     let text = std::str::from_utf8(content).ok()?;
     Oid::from_hex(text.strip_prefix("Subproject commit ")?.trim()).ok()
@@ -244,7 +240,7 @@ impl StepView<'_, '_> {
                 oid: Some(overlay_oid(self.repo, content)?),
             })),
             Some(OverlayEntry::Gitlink { oid }) => Ok(Some(FoundFile {
-                content: subproject_content(*oid),
+                content: subproject_line(*oid),
                 kind: EntryKind::Commit,
                 oid: Some(*oid),
             })),
@@ -265,7 +261,7 @@ impl StepView<'_, '_> {
                     }))
                 }
                 Some(entry) if entry.kind == EntryKind::Commit => Ok(Some(FoundFile {
-                    content: subproject_content(entry.oid),
+                    content: subproject_line(entry.oid),
                     kind: EntryKind::Commit,
                     oid: Some(entry.oid),
                 })),
@@ -733,7 +729,7 @@ mod tests {
     #[test]
     fn subproject_text_round_trips_through_a_commit_oid() {
         let oid = Oid::from_hex("0123456789abcdef0123456789abcdef01234567").unwrap();
-        assert_eq!(parse_subproject(&subproject_content(oid)), Some(oid));
+        assert_eq!(parse_subproject(&subproject_line(oid)), Some(oid));
         assert_eq!(parse_subproject(b"not a subproject line\n"), None);
     }
 }

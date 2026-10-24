@@ -27,7 +27,8 @@ pub use objects::{
 };
 pub use patch::{
     BinaryBudget, BinaryDiff, BinarySizes, FilePatch, Hunk, HunkLine, LineCount, LineNumber,
-    LineOp, MAX_DIFF_BLOB_BYTES, PatchBody, PatchRange, PatchStatus,
+    LineOp, MAX_DIFF_BLOB_BYTES, PatchBody, PatchRange, PatchStatus, is_binary, literal_block,
+    subproject_line,
 };
 pub use patch_apply::{
     ApplyError, ApplyOutcome, Conflict, ConflictReason, NewCommit, PatchApplier, StagedAction,
