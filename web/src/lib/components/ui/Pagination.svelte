@@ -3,7 +3,7 @@
 
 	export const pagination = tv({
 		slots: {
-			nav: "inline-flex items-center gap-2xs",
+			nav: "inline-flex max-w-full items-center gap-2xs",
 			track: "relative typography-paragraph-regular tabular-nums [--gap:0.25rem]",
 			plate: "pointer-events-none absolute inset-y-0 left-0 w-(--slot) rounded-md bg-background-default edge-ring-inset",
 			list: "relative flex gap-(--gap)",
@@ -30,14 +30,16 @@
 	const range = (from: number, to: number): number[] =>
 		Array.from({ length: Math.max(to - from + 1, 0) }, (_, i) => from + i);
 
-	const SLOTS = 7;
-
-	export function paginate(page: number, count: number): PaginationItem[] {
-		if (count <= SLOTS) return range(1, count);
-		if (page < 4) return [...range(1, 5), "gap-end", count];
-		if (page > count - 3) return [1, "gap-start", ...range(count - 4, count)];
-		return [1, "gap-start", ...range(page - 1, page + 1), "gap-end", count];
+	export function paginate(page: number, count: number, slots = 7): PaginationItem[] {
+		if (count <= slots) return range(1, count);
+		const reach = (slots - 5) / 2;
+		if (page <= reach + 2) return [...range(1, slots - 2), "gap-end", count];
+		if (page >= count - reach - 1)
+			return [1, "gap-start", ...range(count - (slots - 3), count)];
+		return [1, "gap-start", ...range(page - reach, page + reach), "gap-end", count];
 	}
+
+	const NARROW = "(width < 30rem)";
 </script>
 
 <script lang="ts">
@@ -67,7 +69,16 @@
 
 	const count = $derived(Math.max(total, 1));
 	const current = $derived(Math.min(Math.max(page, 1), count));
-	const items = $derived(paginate(current, count));
+	let narrow = $state(false);
+	$effect(() => {
+		const query = matchMedia(NARROW);
+		narrow = query.matches;
+		const update = () => (narrow = query.matches);
+		query.addEventListener("change", update);
+		return () => query.removeEventListener("change", update);
+	});
+
+	const items = $derived(paginate(current, count, narrow ? 5 : 7));
 	const index = $derived(items.indexOf(current));
 
 	const digits = $derived(String(count).length);
