@@ -103,9 +103,11 @@ fn write_patch(
     } else {
         Some(Default::default())
     };
-    // gix skips empty files by default, git pairs them as exact renames
+    // gix skips empty files, git pairs them as exact renames
+    // git gives up on inexact renames only past the limit squared in candidate pairs
     let rewrites = rewrites.map(|rewrites| gix::diff::Rewrites {
         track_empty: true,
+        limit: rewrites.limit.saturating_mul(rewrites.limit),
         ..rewrites
     });
     let options = gix::diff::Options::default().with_rewrites(rewrites);
@@ -1492,6 +1494,38 @@ mod tests {
         let tip = commit_index(root, "add a submodule");
         let ours = assert_reads_like_git(root, base, tip);
         assert!(ours.contains_str("index 000000000000..0123456789ab\n"));
+    }
+
+    #[test]
+    fn renames_are_found_up_to_the_limit_squared_in_pairs_like_git() {
+        let dir = init();
+        let root = dir.path();
+        let contents = |file: usize| -> String {
+            (0..20)
+                .map(|line| format!("file {file} line {line}\n"))
+                .collect()
+        };
+        for file in 0..33 {
+            write(root, &format!("old/{file}.txt"), contents(file));
+        }
+        let base = commit(root, "root");
+        std::fs::remove_dir_all(root.join("old")).unwrap();
+        for file in 0..33 {
+            let edited = contents(file).replace("line 3\n", "line three\n");
+            write(root, &format!("new/{file}.txt"), edited);
+        }
+        let tip = commit(root, "move and edit 33 files");
+        let ours = ours(root, base, tip);
+        assert!(
+            ours.contains_str(" rename {old => new}/0.txt ("),
+            "{}",
+            ours.to_str_lossy()
+        );
+        let theirs = theirs(root, base, tip);
+        assert_eq!(
+            without_similarity(&ours).to_str_lossy(),
+            without_similarity(&theirs).to_str_lossy()
+        );
     }
 
     #[test]
