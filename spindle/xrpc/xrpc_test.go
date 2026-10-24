@@ -32,7 +32,13 @@ type mockTrigger struct {
 	triggered           bool
 	actor               syntax.DID
 	workflowDefinitions []*models.WorkflowDefinition
+	approved            models.PipelineId
 	err                 error
+}
+
+func (m *mockTrigger) ApprovePipeline(_ context.Context, _ syntax.DID, id models.PipelineId) error {
+	m.approved = id
+	return m.err
 }
 
 func (m *mockTrigger) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, inputs []*workflow.TriggerPair) (models.PipelineId, error) {

@@ -54,6 +54,30 @@ func Admitted(srv *config.Server) EnqueueGuard {
 	}
 }
 
+func checkEnqueue(ctx context.Context, tx *sql.Tx, repoDid string, guards []EnqueueGuard) error {
+	var owner sql.NullString
+	if err := tx.QueryRowContext(ctx, `select owner from repos where repo_did = ?`, repoDid).Scan(&owner); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	var banned bool
+	if err := tx.QueryRowContext(ctx, `
+		select exists(
+		select 1 from bans
+		where subject_did in (?, ?)
+		)`, repoDid, owner.String).Scan(&banned); err != nil {
+		return err
+	}
+	if banned {
+		return ErrBannedSubject
+	}
+	for _, guard := range guards {
+		if err := guard(tx, repoDid, owner.String); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // one tx, or a crash leaves a pipeline row that replayed pushes dedupe against.
 // a blocked pipeline gets no job row until it is approved
 func (d *DB) EnqueuePipeline(
@@ -79,25 +103,8 @@ func (d *DB) EnqueuePipeline(
 		}
 		defer tx.Rollback()
 
-		var owner sql.NullString
-		if err := tx.QueryRowContext(ctx, `select owner from repos where repo_did = ?`, repoDid).Scan(&owner); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		if err := checkEnqueue(ctx, tx, repoDid, guards); err != nil {
 			return err
-		}
-		var banned bool
-		if err := tx.QueryRowContext(ctx, `
-			select exists(
-			select 1 from bans
-			where subject_did in (?, ?)
-			)`, repoDid, owner.String).Scan(&banned); err != nil {
-			return err
-		}
-		if banned {
-			return ErrBannedSubject
-		}
-		for _, guard := range guards {
-			if err := guard(tx, repoDid, owner.String); err != nil {
-				return err
-			}
 		}
 
 		var sourceRepoValue any
@@ -142,6 +149,84 @@ func (d *DB) EnqueuePipeline(
 
 	err = enqueue()
 	if err != nil {
+		return err
+	}
+	if n != nil {
+		n.NotifyAll()
+	}
+	return nil
+}
+
+var ErrNotBlocked = errors.New("the pipeline has no blocked workflow")
+
+// queues a blocked pipeline from the spec it stored. only the workflows still blocked turn
+// pending, one cancelled meanwhile stays cancelled and the runner skips it
+func (d *DB) ApprovePipeline(
+	ctx context.Context,
+	repoDid string,
+	id models.PipelineId,
+	traceparent, tracestate string,
+	n *notifier.Notifier,
+	guards ...EnqueueGuard,
+) error {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	rows, err := tx.QueryContext(ctx, `
+		select s.workflow from workflow_statuses s
+		where s.pipeline_id = ? and s.status = ? and s.id = (
+			select max(id) from workflow_statuses
+			where pipeline_id = s.pipeline_id and workflow = s.workflow
+		)`, id, models.StatusKindBlocked)
+	if err != nil {
+		return err
+	}
+	var blocked []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			rows.Close()
+			return err
+		}
+		blocked = append(blocked, name)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(blocked) == 0 {
+		return ErrNotBlocked
+	}
+
+	if err := checkEnqueue(ctx, tx, repoDid, guards); err != nil {
+		return err
+	}
+	createdAtNS := time.Now().UnixNano()
+	res, err := tx.ExecContext(ctx, `
+		insert into jobs (
+			repo_did, pipeline_id, source_repo, tpl,
+			traceparent, tracestate, created_at, created_at_ns
+		)
+		select repo_did, pipeline_id, source_repo, spec, ?, ?, ?, ?
+		from pipelines where pipeline_id = ? and repo_did = ? and spec is not null
+	`, traceparent, tracestate, time.Unix(0, createdAtNS).Unix(), createdAtNS, id, repoDid)
+	if err != nil {
+		return err
+	}
+	if affected, err := res.RowsAffected(); err != nil {
+		return err
+	} else if affected == 0 {
+		return fmt.Errorf("pipeline %s has no stored spec", id)
+	}
+	for _, name := range blocked {
+		if err := insertStatusTx(tx, models.WorkflowId{PipelineId: id, Name: name}, models.StatusKindPending, nil, nil); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	if n != nil {

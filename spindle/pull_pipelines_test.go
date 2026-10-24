@@ -218,6 +218,30 @@ func TestPullRequestPipelineKeepsItsPatch(t *testing.T) {
 	}
 }
 
+func TestApprovedPullRequestPipelineIsQueued(t *testing.T) {
+	e := newPRPipelineEnv(t)
+	e.ticketAs(otherPull, "open", testDave, opCreate)
+	e.patchAs("bafydavepatch", otherPull, e.head(t), testDave)
+	got := expectPRPipelines(t, e.n, 1)
+	wantBlocked(t, e.n, got[0], true)
+
+	if err := e.n.s.ApprovePipeline(context.Background(), testRepoDid, got[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	// the test world runs no job workers, so the job waits in the queue
+	wid := models.WorkflowId{PipelineId: got[0].ID, Name: "pr.yaml"}
+	if st, err := e.n.s.db.GetStatus(wid); err != nil || st != models.StatusKindPending {
+		t.Fatalf("approved workflow is %s (%v), want pending", st, err)
+	}
+	var jobs int
+	if err := e.n.s.db.QueryRow(`select count(*) from jobs where pipeline_id = ?`, got[0].ID).Scan(&jobs); err != nil || jobs != 1 {
+		t.Fatalf("approved pipeline has %d jobs (%v), want 1", jobs, err)
+	}
+	if err := e.n.s.ApprovePipeline(context.Background(), testRepoDid, got[0].ID); !errors.Is(err, db.ErrNotBlocked) {
+		t.Fatalf("second approve = %v, want ErrNotBlocked", err)
+	}
+}
+
 func TestPullRequestPipelineSkipsBannedRepo(t *testing.T) {
 	e := newPRPipelineEnv(t)
 	sha := e.head(t)

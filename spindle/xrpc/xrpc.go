@@ -88,6 +88,7 @@ func requireSha(sha string) error {
 // so this package can't import *spindle.Spindle back.
 type PipelineTrigger interface {
 	TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, inputs []*workflow.TriggerPair) (models.PipelineId, error)
+	ApprovePipeline(ctx context.Context, repoDid syntax.DID, id models.PipelineId) error
 	ListWorkflowDefinitions(ctx context.Context, repoDid syntax.DID, ref string) ([]*models.WorkflowDefinition, error)
 }
 
@@ -165,6 +166,7 @@ func (x *Xrpc) Router() http.Handler {
 			r.Post("/"+org_tangled.SecretRemoveSecretNSID, x.handleOrgTangledSecretRemoveSecret)
 			r.Get("/"+org_tangled.SecretListSecretsNSID, x.handleOrgTangledSecretListSecrets)
 			r.Post("/"+org_tangled.CiCancelPipelineNSID, x.handleOrgTangledCiCancelPipeline)
+			r.Post("/"+org_tangled.CiApprovePipelineNSID, x.handleOrgTangledCiApprovePipeline)
 			r.Post("/"+org_tangled.TempSpindleQuotaSetNSID, x.SetLimit)
 			r.Post("/"+org_tangled.TempSpindleQuotaUnsetNSID, x.UnsetLimit)
 			r.Get("/"+org_tangled.TempSpindleQuotaGetNSID, x.GetLimit)

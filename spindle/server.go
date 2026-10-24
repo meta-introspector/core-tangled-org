@@ -1437,6 +1437,25 @@ func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Du
 	}
 }
 
+// the guards run again, an owner paused or banned since the pipeline was blocked stays blocked
+func (s *Spindle) ApprovePipeline(ctx context.Context, repoDid syntax.DID, id models.PipelineId) error {
+	traceparent, tracestate := observability.InjectToTraceparentAndTracestate(ctx)
+	err := func() error {
+		defer s.lockRepo(repoDid).Unlock()
+		return s.db.ApprovePipeline(s.rootCtx, repoDid.String(), id, traceparent, tracestate, s.n, db.Admitted(&s.cfg.Server))
+	}()
+	if err != nil {
+		return err
+	}
+	s.l.Info("pipeline approved", "id", id)
+
+	select {
+	case s.jobWake <- struct{}{}:
+	default:
+	}
+	return nil
+}
+
 func (s *Spindle) processPipeline(ctx context.Context, repoDid syntax.DID, tpl workflow.PipelineSpec, record *models.PipelineRecord, sourceRepo *workflow.TriggerRepo, blocked bool) error {
 	traceparent, tracestate := observability.InjectToTraceparentAndTracestate(ctx)
 	// only the insert holds the repo lock, which keeps a wipe from landing halfway through
