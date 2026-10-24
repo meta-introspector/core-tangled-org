@@ -146,6 +146,11 @@ fn unescape_c(bytes: &[u8]) -> Option<Vec<u8>> {
             let decoded: Option<u8> = match slice {
                 [b'\\', b'n', ..] => apply(&mut pos, 2, b'\n'),
                 [b'\\', b't', ..] => apply(&mut pos, 2, b'\t'),
+                [b'\\', b'a', ..] => apply(&mut pos, 2, 0x07),
+                [b'\\', b'b', ..] => apply(&mut pos, 2, 0x08),
+                [b'\\', b'v', ..] => apply(&mut pos, 2, 0x0b),
+                [b'\\', b'f', ..] => apply(&mut pos, 2, 0x0c),
+                [b'\\', b'r', ..] => apply(&mut pos, 2, b'\r'),
                 [b'\\', b'"', ..] => apply(&mut pos, 2, b'"'),
                 [b'\\', b'\\', ..] => apply(&mut pos, 2, b'\\'),
                 [b'\\', a @ b'0'..=b'3', b @ b'0'..=b'7', c @ b'0'..=b'7', ..] => {
@@ -214,6 +219,11 @@ pub fn quote_path(path: &str) -> String {
                 match byte {
                     b'\n' => out.push_str("\\n"),
                     b'\t' => out.push_str("\\t"),
+                    0x07 => out.push_str("\\a"),
+                    0x08 => out.push_str("\\b"),
+                    0x0b => out.push_str("\\v"),
+                    0x0c => out.push_str("\\f"),
+                    b'\r' => out.push_str("\\r"),
                     b'"' => out.push_str("\\\""),
                     b'\\' => out.push_str("\\\\"),
                     other if !PRINTABLE_ASCII.contains(&other) => {
@@ -968,6 +978,22 @@ mod tests {
         assert_eq!(unquote("\"a/tab\\there\"").unwrap(), "a/tab\there");
         assert_eq!(unquote("\"a/\\303\\251\"").unwrap(), "a/é");
         assert!(unquote("\"a/broken").is_err());
+    }
+
+    #[test]
+    fn a_path_git_quotes_with_letter_escapes_parses() {
+        let patch = concat!(
+            "diff --git \"a/c\\a\\b\\v\\f\\r.txt\" \"b/c\\a\\b\\v\\f\\r.txt\"\n",
+            "new file mode 100644\n",
+            "index 0000000..587be6b\n",
+            "--- /dev/null\n",
+            "+++ \"b/c\\a\\b\\v\\f\\r.txt\"\n",
+            "@@ -0,0 +1 @@\n",
+            "+x\n",
+        );
+        let control = "c\u{7}\u{8}\u{b}\u{c}\r.txt";
+        assert_eq!(parse_patch(patch).unwrap()[0].path, control);
+        assert_eq!(quote_path(control), "\"c\\a\\b\\v\\f\\r.txt\"");
     }
 
     #[test]
