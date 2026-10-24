@@ -81,7 +81,7 @@
 </script>
 
 <div
-	class="mb-xs flex flex-col gap-sm typography-paragraph-regular md:mb-md md:grid md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-md"
+	class="mb-xs flex flex-col gap-sm typography-paragraph-regular md:mb-md md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,auto)] md:items-center md:gap-md"
 >
 	<div
 		class="flex min-w-0 flex-wrap items-center justify-between gap-x-sm gap-y-xs md:flex-nowrap md:justify-start"
@@ -118,14 +118,16 @@
 		</div>
 	</div>
 
-	<div class="flex flex-col gap-md whitespace-nowrap md:flex-row md:items-center md:gap-xs">
+	<div
+		class="flex min-w-0 flex-col gap-md whitespace-nowrap md:flex-row md:items-center md:gap-xs"
+	>
 		{#if repo || (language && languageColor)}
 			<div
-				class="flex items-center gap-md max-md:justify-between md:flex-row-reverse md:px-xs"
+				class="flex min-w-0 items-center gap-md max-md:justify-between md:flex-row-reverse md:px-xs"
 			>
 				{#if language && languageColor}
 					<div
-						class="flex w-fit items-center gap-xs px-2xs typography-paragraph-small md:px-none"
+						class="flex w-fit shrink-0 items-center gap-xs px-2xs typography-paragraph-small md:px-none"
 					>
 						<ColorBall color={languageColor} />
 						{language}

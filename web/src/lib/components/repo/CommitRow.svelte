@@ -121,8 +121,11 @@
 		{#if tagsByCommit}
 			<Pending>
 				{#each (await tagsByCommit)[commit.hash] ?? [] as name (name)}
-					<Tag color="gray" class="shrink-0 typography-monospace-regular font-normal"
-						>{name}</Tag
+					<Tag
+						color="gray"
+						class="max-w-40 shrink-0 typography-monospace-regular font-normal"
+						truncate
+						title={name}>{name}</Tag
 					>
 				{/each}
 			</Pending>

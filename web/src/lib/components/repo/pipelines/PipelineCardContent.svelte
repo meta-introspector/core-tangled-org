@@ -3,12 +3,13 @@
 
 	export const pipelineCardContent = tv({
 		slots: {
-			header: "flex items-start justify-between gap-sm pb-xs md:pb-none",
+			header: "flex min-w-0 items-start justify-between gap-sm pb-xs md:pb-none",
 			trigger: "flex min-w-0 flex-wrap items-center gap-x-xs gap-y-2xs",
-			triggerRow: "flex flex-wrap items-center gap-x-1.5 gap-y-2xs text-foreground-default",
+			triggerRow:
+				"flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-2xs text-foreground-default",
 			triggerIcon: "size-3.5 shrink-0 text-foreground-muted",
 			triggerVerb: "text-foreground-muted",
-			triggerRef: "font-semibold",
+			triggerRef: "min-w-0 font-semibold wrap-anywhere",
 			triggerArrow: "size-3.5 shrink-0 text-foreground-muted",
 			sha: "shrink-0 self-center rounded-md bg-background-inset px-xs py-3xs typography-monospace-small text-foreground-default no-underline hover:underline",
 			meta: "flex flex-wrap items-center justify-between text-foreground-muted",

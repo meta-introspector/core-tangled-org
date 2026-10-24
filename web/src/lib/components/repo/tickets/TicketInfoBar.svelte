@@ -63,11 +63,12 @@
 
 {#snippet branch(name: string)}
 	{#if targetBranchHref}
-		<Link href={targetBranchHref} variant="inherit"
-			><Tag data-testid="targetBranchTag" data-branch={name}>{name}</Tag></Link
+		<Link href={targetBranchHref} variant="inherit" class="max-w-full min-w-0"
+			><Tag data-testid="targetBranchTag" data-branch={name} truncate title={name}>{name}</Tag
+			></Link
 		>
 	{:else}
-		<Tag data-testid="targetBranchTag" data-branch={name}>{name}</Tag>
+		<Tag data-testid="targetBranchTag" data-branch={name} truncate title={name}>{name}</Tag>
 	{/if}
 {/snippet}
 

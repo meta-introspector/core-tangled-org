@@ -2,7 +2,7 @@
 	import { tv } from "tailwind-variants";
 
 	export const refChip = tv({
-		base: "flex w-fit items-center justify-center gap-2xs whitespace-nowrap"
+		base: "flex w-fit max-w-full min-w-0 items-center justify-center gap-2xs whitespace-nowrap"
 	});
 </script>
 
@@ -28,10 +28,11 @@
 </script>
 
 <div class={refChip({ class: className })}>
-	<span class="text-foreground-muted">at{isCommit ? " commit" : ""}</span>
+	<span class="shrink-0 text-foreground-muted">at{isCommit ? " commit" : ""}</span>
 	<a
 		href={treeHref}
 		aria-label="Browse {description}"
-		class="text-foreground-default no-underline hover:underline">{label}</a
+		title={ref}
+		class="min-w-0 truncate text-foreground-default no-underline hover:underline">{label}</a
 	>
 </div>

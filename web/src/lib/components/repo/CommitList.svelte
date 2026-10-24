@@ -94,7 +94,9 @@
 				{#if (tagsByCommit[commit.hash] ?? []).length > 0}
 					<Separator variant="dot" />
 					{#each tagsByCommit[commit.hash] as name (name)}
-						<Tag color="gray" class="typography-monospace-regular">{name}</Tag>
+						<Tag color="gray" class="typography-monospace-regular" truncate title={name}
+							>{name}</Tag
+						>
 					{/each}
 				{/if}
 				{#if pipelineStatuses}

@@ -26,10 +26,11 @@
 			>{result.repo.owner.handle}/{result.repo.slug}</a
 		>
 		</div>
-		<div class="flex gap-2xs">
+		<div class="flex min-w-0 flex-wrap gap-2xs">
 			{#each branches as branch (branch)}
 				<span
-					class="shrink-0 rounded-md bg-background-canvas px-xs py-2xs typography-paragraph-small text-foreground-muted"
+					title={branch}
+					class="max-w-48 truncate rounded-md bg-background-canvas px-xs py-2xs typography-paragraph-small text-foreground-muted"
 					>{branch}</span
 				>
 			{/each}
