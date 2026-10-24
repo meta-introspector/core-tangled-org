@@ -139,6 +139,22 @@
           };
         })
       else go;
+    # flake registry entries every spindle image gets: nixpkgs is the rev the images are built from
+    spindleRegistry = let
+      lock = builtins.fromJSON (builtins.readFile ./flake.lock);
+      locked = lock.nodes.${lock.nodes.root.inputs.nixpkgs}.locked;
+    in {
+      # a tarball, not github:, as nix 2.34 ignores narHash on github inputs
+      nixpkgs = {
+        type = "tarball";
+        url = "https://github.com/${locked.owner}/${locked.repo}/archive/${locked.rev}.tar.gz";
+        inherit (locked) rev lastModified narHash;
+      };
+      unstable = {
+        type = "tarball";
+        url = "https://channels.nixos.org/nixpkgs-unstable/nixexprs.tar.zst";
+      };
+    };
     nixpkgsFor = forAllSystems (system:
       import nixpkgs {
         inherit system;
@@ -901,7 +917,7 @@
       services.tangled.shuttle.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.shuttle;
     };
 
-    nixosModules.spindle-nixos = import ./nix/microvm/spindle-vm.nix {inherit self microvm;} ./nix/microvm/qemu.nix;
+    nixosModules.spindle-nixos = import ./nix/microvm/spindle-vm.nix {inherit self microvm spindleRegistry;} ./nix/microvm/qemu.nix;
 
     formatter = forAllSystems (system: self.packages.${system}.treefmt-wrapper);
 

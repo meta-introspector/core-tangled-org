@@ -1,7 +1,14 @@
 {
   self,
   microvm,
-}: runnerModule: {
+  spindleRegistry,
+}: runnerModule: let
+  # merged into base.nix's nixpkgs entry, so nixpkgs#lib.version carries the rev
+  registry = {
+    nixpkgs.to = {inherit (spindleRegistry.nixpkgs) rev lastModified;};
+    unstable.to = spindleRegistry.unstable;
+  };
+in {
   imports = [
     microvm.nixosModules.microvm
     ./base.nix
@@ -13,6 +20,7 @@
       ...
     }: {
       services.tangled.shuttle.enable = true;
+      nix.registry = registry;
 
       # the blacklist goes by label, so a rename in nixpkgs would quietly trust them
       # again. the main bundle keeps blacklisted roots as rejected TRUSTED CERTIFICATE
@@ -53,6 +61,7 @@
                   /etc/spindle/nixos/user-config.nix
                 ];
                 services.tangled.shuttle.enable = true;
+                nix.registry = builtins.fromJSON '''${builtins.toJSON registry}''';
               };
             };
           in
