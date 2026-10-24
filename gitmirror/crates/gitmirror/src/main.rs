@@ -206,6 +206,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
     let cancel = CancellationToken::new();
     let index_notify = Arc::new(tokio::sync::Notify::new());
+    let sync_notify = Arc::new(tokio::sync::Notify::new());
     let layout = Layout::new(cfg.repo.scan_path.clone());
 
     let worker = BackfillWorker::new(
@@ -221,6 +222,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
                 require_https: cfg.knot.require_https,
             },
             index_notify: index_notify.clone(),
+            notify: sync_notify.clone(),
         },
         gitmirror_sync::SyncConfig {
             concurrency: cfg.sync.concurrency,
@@ -281,6 +283,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         clock: clock.clone(),
         ws: TungsteniteWs::shared(WsTls::from_native_roots()?),
         cancel: cancel.clone(),
+        sync_notify,
     };
     let mut tasks = JoinSet::new();
     tasks.spawn(async move {

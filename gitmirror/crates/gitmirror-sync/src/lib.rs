@@ -70,6 +70,8 @@ pub struct SyncRuntime {
     pub layout: Layout,
     pub knot_policy: KnotPolicy,
     pub index_notify: Arc<Notify>,
+    /// ingest wakes this when it queues a repo, so a sync doesn't wait out `poll_interval`
+    pub notify: Arc<Notify>,
 }
 
 // NOTE: see hydrant/src/backfill/worker.rs as reference
@@ -232,19 +234,38 @@ impl BackfillWorker {
                 spawned += 1;
             }
 
-            if spawned == 0 {
-                // wait for a task to finish, or for a `retry_after` to come due
-                tokio::select! {
-                    () = self.rt.cancel.cancelled() => break,
-                    () = self.drained.notified() => {}
-                    () = self.rt.clock.sleep(self.poll_interval) => {}
-                }
+            if spawned == 0
+                && !woken(
+                    &self.rt.cancel,
+                    &self.drained,
+                    &self.rt.notify,
+                    &*self.rt.clock,
+                    self.poll_interval,
+                )
+                .await
+            {
+                break;
             }
             // loop immediately since we might have more tasks
         }
 
         info!("backfill worker stopped");
         Ok(())
+    }
+}
+
+async fn woken(
+    cancel: &CancellationToken,
+    drained: &Notify,
+    queued: &Notify,
+    clock: &dyn Clock,
+    poll_interval: Duration,
+) -> bool {
+    tokio::select! {
+        () = cancel.cancelled() => false,
+        () = drained.notified() => true,
+        () = queued.notified() => true,
+        () = clock.sleep(poll_interval) => true,
     }
 }
 
@@ -271,5 +292,33 @@ pub async fn report_repo_states(db: Db, clock: Arc<dyn Clock>, cancel: Cancellat
             () = cancel.cancelled() => break,
             () = clock.sleep(STATE_METRICS_INTERVAL) => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bobbin_runtime::SystemClock;
+
+    #[tokio::test]
+    async fn a_queued_repo_ends_the_idle_wait_before_the_poll() {
+        let (cancel, drained, queued) = (CancellationToken::new(), Notify::new(), Notify::new());
+        let clock = SystemClock::new();
+        let waiting = woken(
+            &cancel,
+            &drained,
+            &queued,
+            &clock,
+            Duration::from_secs(3600),
+        );
+        let queueing = async {
+            tokio::task::yield_now().await;
+            queued.notify_one();
+        };
+        let woke = tokio::time::timeout(Duration::from_secs(1), async {
+            tokio::join!(waiting, queueing).0
+        })
+        .await;
+        assert_eq!(woke, Ok(true));
     }
 }

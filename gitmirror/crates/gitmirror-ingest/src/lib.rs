@@ -12,6 +12,7 @@ use lexicons::org_tangled::git::refs::{Refs, RefsRecord};
 use serde::Deserialize;
 use serde_json::value::RawValue;
 use thiserror::Error;
+use tokio::sync::Notify;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 use url::Url;
@@ -55,6 +56,7 @@ pub struct IngestRuntime {
     pub clock: Arc<dyn Clock>,
     pub ws: Arc<dyn WsTransport>,
     pub cancel: CancellationToken,
+    pub sync_notify: Arc<Notify>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -255,6 +257,7 @@ async fn handle(frame: Frame, rt: &IngestRuntime) -> Result<(), IngestError> {
         }
         if rt.db.bump_rev(did, rev).await? {
             debug!(%did, cursor, rev, "atproto rev moved, queued resync");
+            rt.sync_notify.notify_one();
         }
         Ok(())
     } else if let Some(account) = frame.account
@@ -306,6 +309,7 @@ async fn handle_refs(
                 .await?;
             if changed {
                 debug!(%did, cursor, "stored refs");
+                rt.sync_notify.notify_one();
             } else {
                 debug!(%did, cursor, "refs unchanged, skipped write");
             }
