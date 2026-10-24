@@ -1437,6 +1437,38 @@ func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Du
 	}
 }
 
+// reruns the spec a pipeline was enqueued with under a new id, on behalf of actor. a blocked
+// pipeline has to be approved instead, since a retry would skip that
+func (s *Spindle) RetryPipeline(ctx context.Context, actor, repoDid syntax.DID, id models.PipelineId, workflows []string) (models.PipelineId, error) {
+	stored, err := s.db.GetStoredPipeline(id)
+	if err != nil {
+		return "", err
+	}
+	if stored.Spec == nil || stored.Spec.TriggerMetadata == nil || stored.Blocked {
+		return "", xrpc.ErrNotRetryable
+	}
+	tpl := *stored.Spec
+	trigger := *tpl.TriggerMetadata
+	trigger.Actor = (*string)(&actor)
+	tpl.TriggerMetadata = &trigger
+	if len(workflows) > 0 {
+		tpl.Workflows = filterWorkflows(tpl.Workflows, workflows)
+	}
+	if len(tpl.Workflows) == 0 {
+		return "", xrpc.ErrNoMatchingWorkflows
+	}
+
+	retryId := models.PipelineId(tid.TID())
+	record, err := pipelinecodec.FromTangled(retryId, time.Now(), tpl)
+	if err != nil {
+		return "", fmt.Errorf("creating pipeline: %w", err)
+	}
+	if err := s.processPipeline(ctx, repoDid, tpl, record, stored.SourceRepo, false); err != nil {
+		return "", err
+	}
+	return retryId, nil
+}
+
 // the guards run again, an owner paused or banned since the pipeline was blocked stays blocked
 func (s *Spindle) ApprovePipeline(ctx context.Context, repoDid syntax.DID, id models.PipelineId) error {
 	traceparent, tracestate := observability.InjectToTraceparentAndTracestate(ctx)

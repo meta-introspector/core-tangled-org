@@ -13,6 +13,7 @@ import (
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/xrpc"
 	"tangled.org/core/workflow"
 )
 
@@ -239,6 +240,64 @@ func TestApprovedPullRequestPipelineIsQueued(t *testing.T) {
 	}
 	if err := e.n.s.ApprovePipeline(context.Background(), testRepoDid, got[0].ID); !errors.Is(err, db.ErrNotBlocked) {
 		t.Fatalf("second approve = %v, want ErrNotBlocked", err)
+	}
+}
+
+func TestRetryRerunsTheStoredSpec(t *testing.T) {
+	e := newPRPipelineEnv(t)
+	ctx := context.Background()
+	sha := e.head(t)
+	e.ticketAs(pullRkey, "open", testBob, opCreate)
+	e.patchAs(patchOne, pullRkey, sha, testBob)
+	got := expectPRPipelines(t, e.n, 1)
+
+	retryId, err := e.n.s.RetryPipeline(ctx, testOwner, testRepoDid, got[0].ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = expectPRPipelines(t, e.n, 2)
+	retried := got[1]
+	if retried.ID != retryId || retried.ID == got[0].ID {
+		t.Fatalf("retry made %s, want a new pipeline %s", retried.ID, retryId)
+	}
+	wantPRPipeline(t, retried, "opened", sha, pullRkey, "pr.yaml")
+	wantBlocked(t, e.n, retried, false)
+	stored, err := e.n.s.db.GetStoredPipeline(retryId)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := stored.Spec.TriggerMetadata.Actor; a == nil || *a != testOwner.String() {
+		t.Errorf("retry ran as %v, want the retrier %s", a, testOwner)
+	}
+	var patches int
+	if err := e.n.s.db.QueryRow(`select count(distinct patch_uri) from pipelines where pipeline_id in (?, ?)`, got[0].ID, retryId).Scan(&patches); err != nil || patches != 1 {
+		t.Errorf("the retry links %d patches (%v), want the original's", patches, err)
+	}
+
+	if _, err := e.n.s.RetryPipeline(ctx, testOwner, testRepoDid, got[0].ID, []string{"nope.yaml"}); !errors.Is(err, xrpc.ErrNoMatchingWorkflows) {
+		t.Errorf("retrying only an unknown workflow = %v, want ErrNoMatchingWorkflows", err)
+	}
+
+	// dave's pipeline has to be approved, a retry would skip that
+	e.ticketAs(otherPull, "open", testDave, opCreate)
+	e.patchAs("bafydavepatch", otherPull, sha, testDave)
+	got = expectPRPipelines(t, e.n, 3)
+	if _, err := e.n.s.RetryPipeline(ctx, testOwner, testRepoDid, got[2].ID, nil); !errors.Is(err, xrpc.ErrNotRetryable) {
+		t.Fatalf("retrying a blocked pipeline = %v, want ErrNotRetryable", err)
+	}
+	if err := e.n.s.ApprovePipeline(ctx, testRepoDid, got[2].ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.n.s.RetryPipeline(ctx, testOwner, testRepoDid, got[2].ID, nil); err != nil {
+		t.Fatalf("retrying an approved pipeline: %v", err)
+	}
+
+	// pipelines from before specs were stored can't be rerun
+	if err := e.n.s.db.CreatePipeline(&models.PipelineRecord{ID: "legacy", RepoDID: testRepoDid.String()}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.n.s.RetryPipeline(ctx, testOwner, testRepoDid, "legacy", nil); !errors.Is(err, xrpc.ErrNotRetryable) {
+		t.Fatalf("retrying a pipeline without a spec = %v, want ErrNotRetryable", err)
 	}
 }
 

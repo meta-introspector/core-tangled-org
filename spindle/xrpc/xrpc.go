@@ -43,6 +43,7 @@ var (
 	// anonymous reads can reach the knot, they're limited per repo for that
 	ErrDefinitionsBusy = errors.New("too many workflow definition reads for this repo, try again shortly")
 	ErrOwnerPaused     = errors.New("this owner isn't admitted on this spindle right now, so nothing runs or is sent for their repos")
+	ErrNotRetryable    = errors.New("the pipeline is still blocked or was stored without a spec to rerun")
 )
 
 func writeOwnerPaused(w http.ResponseWriter) {
@@ -89,6 +90,7 @@ func requireSha(sha string) error {
 type PipelineTrigger interface {
 	TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, inputs []*workflow.TriggerPair) (models.PipelineId, error)
 	ApprovePipeline(ctx context.Context, repoDid syntax.DID, id models.PipelineId) error
+	RetryPipeline(ctx context.Context, actor, repoDid syntax.DID, id models.PipelineId, workflows []string) (models.PipelineId, error)
 	ListWorkflowDefinitions(ctx context.Context, repoDid syntax.DID, ref string) ([]*models.WorkflowDefinition, error)
 }
 
@@ -167,6 +169,7 @@ func (x *Xrpc) Router() http.Handler {
 			r.Get("/"+org_tangled.SecretListSecretsNSID, x.handleOrgTangledSecretListSecrets)
 			r.Post("/"+org_tangled.CiCancelPipelineNSID, x.handleOrgTangledCiCancelPipeline)
 			r.Post("/"+org_tangled.CiApprovePipelineNSID, x.handleOrgTangledCiApprovePipeline)
+			r.Post("/"+org_tangled.CiRetryPipelineNSID, x.handleOrgTangledCiRetryPipeline)
 			r.Post("/"+org_tangled.TempSpindleQuotaSetNSID, x.SetLimit)
 			r.Post("/"+org_tangled.TempSpindleQuotaUnsetNSID, x.UnsetLimit)
 			r.Get("/"+org_tangled.TempSpindleQuotaGetNSID, x.GetLimit)

@@ -33,7 +33,14 @@ type mockTrigger struct {
 	actor               syntax.DID
 	workflowDefinitions []*models.WorkflowDefinition
 	approved            models.PipelineId
+	retried             models.PipelineId
 	err                 error
+}
+
+func (m *mockTrigger) RetryPipeline(_ context.Context, actor, _ syntax.DID, id models.PipelineId, _ []string) (models.PipelineId, error) {
+	m.actor = actor
+	m.retried = id
+	return "retried", m.err
 }
 
 func (m *mockTrigger) ApprovePipeline(_ context.Context, _ syntax.DID, id models.PipelineId) error {

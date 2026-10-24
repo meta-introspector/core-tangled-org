@@ -159,6 +159,63 @@ func (d *DB) EnqueuePipeline(
 
 var ErrNotBlocked = errors.New("the pipeline has no blocked workflow")
 
+// the workflows whose latest status is blocked
+func blockedWorkflows(q DBTX, id models.PipelineId) ([]string, error) {
+	rows, err := q.Query(`
+		select s.workflow from workflow_statuses s
+		where s.pipeline_id = ? and s.status = ? and s.id = (
+			select max(id) from workflow_statuses
+			where pipeline_id = s.pipeline_id and workflow = s.workflow
+		)`, id, models.StatusKindBlocked)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var blocked []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		blocked = append(blocked, name)
+	}
+	return blocked, rows.Err()
+}
+
+// what a pipeline was enqueued with. spec is nil for pipelines stored before specs were kept
+type StoredPipeline struct {
+	RepoDid    string
+	Spec       *workflow.PipelineSpec
+	SourceRepo *workflow.TriggerRepo
+	Blocked    bool
+}
+
+// an unknown pipeline comes back as sql.ErrNoRows
+func (d *DB) GetStoredPipeline(id models.PipelineId) (*StoredPipeline, error) {
+	var out StoredPipeline
+	var spec, sourceRepo sql.NullString
+	if err := d.QueryRow(
+		`select repo_did, spec, source_repo from pipelines where pipeline_id = ?`, id,
+	).Scan(&out.RepoDid, &spec, &sourceRepo); err != nil {
+		return nil, err
+	}
+	if spec.Valid {
+		out.Spec = &workflow.PipelineSpec{}
+		if err := json.Unmarshal([]byte(spec.String), out.Spec); err != nil {
+			return nil, err
+		}
+	}
+	if sourceRepo.Valid {
+		out.SourceRepo = &workflow.TriggerRepo{}
+		if err := json.Unmarshal([]byte(sourceRepo.String), out.SourceRepo); err != nil {
+			return nil, err
+		}
+	}
+	blocked, err := blockedWorkflows(d, id)
+	out.Blocked = len(blocked) > 0
+	return &out, err
+}
+
 // queues a blocked pipeline from the spec it stored. only the workflows still blocked turn
 // pending, one cancelled meanwhile stays cancelled and the runner skips it
 func (d *DB) ApprovePipeline(
@@ -175,26 +232,8 @@ func (d *DB) ApprovePipeline(
 	}
 	defer tx.Rollback()
 
-	rows, err := tx.QueryContext(ctx, `
-		select s.workflow from workflow_statuses s
-		where s.pipeline_id = ? and s.status = ? and s.id = (
-			select max(id) from workflow_statuses
-			where pipeline_id = s.pipeline_id and workflow = s.workflow
-		)`, id, models.StatusKindBlocked)
+	blocked, err := blockedWorkflows(tx, id)
 	if err != nil {
-		return err
-	}
-	var blocked []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			rows.Close()
-			return err
-		}
-		blocked = append(blocked, name)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
 		return err
 	}
 	if len(blocked) == 0 {
