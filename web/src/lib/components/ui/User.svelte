@@ -103,7 +103,7 @@
 		{/if}
 	{/if}
 	{#if showText && handle}
-		<span class={slots.handle({ class: handleClass })}>{handle}</span>
+		<span class={slots.handle({ class: handleClass })} title={handle}>{handle}</span>
 	{/if}
 {/snippet}
 

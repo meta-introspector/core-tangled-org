@@ -12,7 +12,7 @@
 		slots: {
 			// the wrapper is the anchor: inline-flex so it hugs the trigger and the card
 			// lines up with it rather than with a full-width box
-			wrapper: "inline-flex",
+			wrapper: "inline-flex max-w-full min-w-0",
 			// overflow-visible so the card's own content (e.g. a nested popover) isn't clipped
 			// pointer-events-auto because the card is a child of whatever the trigger sits in,
 			// and a card the pointer falls through closes the moment it is reached for

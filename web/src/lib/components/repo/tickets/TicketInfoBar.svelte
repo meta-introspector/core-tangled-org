@@ -91,7 +91,7 @@
 	<span class={row}>
 		<TicketStatePill {isPull} {state} />
 
-		<span class="ml-2xs flex flex-wrap items-center gap-1.5">
+		<span class="ml-2xs flex max-w-full min-w-0 flex-wrap items-center gap-1.5">
 			{#if openedBy}
 				<span class="whitespace-nowrap">
 					{assignee && assignedToAuthor ? "opened by and assigned to" : "opened by"}
@@ -105,7 +105,7 @@
 		<span
 			data-testid="assignee"
 			data-handle={assignee.handle}
-			class="flex flex-wrap items-center gap-1.5"
+			class="flex max-w-full min-w-0 flex-wrap items-center gap-1.5"
 		>
 			<span class="whitespace-nowrap">assigned to</span>
 			{@render person(assignee)}
@@ -116,7 +116,7 @@
 		<TimeAgo value={createdAt} />
 
 		{#if targetBranch}
-			<span>
+			<span class="inline-flex max-w-full min-w-0 items-center gap-1.5">
 				targeting
 				{@render branch(targetBranch)}
 			</span>

@@ -21,7 +21,7 @@
 </script>
 
 <div class="pb-xs">
-	<a {href} class="text-foreground-default hover:underline">
+	<a {href} class="wrap-anywhere text-foreground-default hover:underline">
 		{#if ticket.title.trim()}
 			<span>{ticket.title}</span>
 		{:else}
