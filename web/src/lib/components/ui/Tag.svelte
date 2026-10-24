@@ -2,7 +2,7 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const tag = tv({
-		base: "inline-flex w-fit shrink-0 items-center gap-2xs rounded-full font-medium whitespace-nowrap select-none",
+		base: "inline-flex w-fit max-w-full shrink-0 items-center gap-2xs rounded-full font-medium whitespace-nowrap select-none",
 		variants: {
 			color: {
 				default: "bg-background-default text-foreground-default edge-ring-inset",
@@ -40,6 +40,7 @@
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		class?: string;
 		iconClass?: string;
+		truncate?: boolean;
 		children?: Snippet;
 	}
 
@@ -49,6 +50,7 @@
 		icon,
 		class: className,
 		iconClass,
+		truncate = false,
 		children,
 		...rest
 	}: Props = $props();
@@ -67,7 +69,9 @@
 			<Icon class="{iconSize} {iconClass}" aria-hidden="true" />
 		</span>
 	{/if}
-	{#if children}
+	{#if children && truncate}
+		<span class="min-w-0 truncate">{@render children()}</span>
+	{:else if children}
 		{@render children()}
 	{/if}
 </span>
