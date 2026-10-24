@@ -427,10 +427,6 @@ func (s *Spindle) triggerPullPipeline(ctx context.Context, repo *db.Repo, ev db.
 	if err != nil {
 		return fmt.Errorf("authorizing pull-triggered pipeline: %w", err)
 	}
-	if !allowed {
-		l.Warn("rejecting pull-triggered pipeline: actor is not authorized", "actor", ev.Sender, "author", ev.Author)
-		return nil
-	}
 
 	triggerRepo, err := s.buildTriggerRepo(ctx, repo)
 	if err != nil {
@@ -438,7 +434,10 @@ func (s *Spindle) triggerPullPipeline(ctx context.Context, repo *db.Repo, ev db.
 	}
 	cloneUri, repoPath := s.resolveCheckout(repo)
 	trigger := pullTrigger(triggerRepo, ev, targetBranch)
-	pipelineId, err := s.runPipeline(ctx, ev.Pipeline, repo.RepoDid, trigger, nil, cloneUri, repoPath, ev.Head.Sha, nil, triggerRepo)
+	if !allowed {
+		l.Info("blocking pull-triggered pipeline until approved", "actor", ev.Sender, "author", ev.Author)
+	}
+	pipelineId, err := s.runPipeline(ctx, ev.Pipeline, repo.RepoDid, trigger, nil, cloneUri, repoPath, ev.Head.Sha, nil, triggerRepo, !allowed)
 	switch {
 	case errors.Is(err, errRevRefused), errors.Is(err, db.ErrBannedSubject):
 		l.Warn("dropping pull trigger", "sha", ev.Head.Sha, "err", err)
@@ -453,8 +452,8 @@ func (s *Spindle) triggerPullPipeline(ctx context.Context, repo *db.Repo, ev db.
 	return nil
 }
 
-// random users don't get to run pipelines, so the author needs push access, and
-// whoever caused the event has to be the author or have push access too
+// random users' pipelines wait for approval, so running right away needs the author to
+// have push access, and whoever caused the event to be the author or have push access too
 func (s *Spindle) mayTriggerPull(repoDid, author, actor syntax.DID) (bool, error) {
 	allowed, err := s.e.IsPushAllowed(author.String(), rbac.ThisServer, repoDid.String())
 	if err != nil || !allowed || actor == author {
@@ -473,12 +472,18 @@ func pullTrigger(repo *workflow.TriggerRepo, ev db.PullEvent, targetBranch strin
 		sourceBranch = ev.Head.SourceBranch
 	}
 	pull := fmt.Sprintf("at://%s/%s/%s", ev.RepoDid, org_tangled.TrackTicketNSID, ev.Ticket)
+	var patch *string
+	if ev.Head.PatchRkey != "" {
+		uri := fmt.Sprintf("at://%s/%s/%s", ev.RepoDid, org_tangled.ReviewPatchNSID, ev.Head.PatchRkey)
+		patch = &uri
+	}
 	actor := ev.Sender.String()
 	return workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPullRequest),
 		PullRequest: &workflow.PullRequestTriggerData{
 			Action:       &action,
 			Pull:         &pull,
+			Patch:        patch,
 			SourceBranch: sourceBranch,
 			SourceSha:    ev.Head.Sha,
 			TargetBranch: targetBranch,

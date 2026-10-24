@@ -408,7 +408,7 @@ func (s *Spindle) handlePush(ctx context.Context, k knotclient.Knot, repo *db.Re
 	}
 
 	trigger := pushTrigger(triggerRepo, push, oldSha, newSha)
-	pipelineId, err := s.runPipeline(ctx, models.PipelineId(tid.TID()), repo.RepoDid, trigger, changedFiles, repoCloneUri, repoPath, newSha.String(), nil, triggerRepo)
+	pipelineId, err := s.runPipeline(ctx, models.PipelineId(tid.TID()), repo.RepoDid, trigger, changedFiles, repoCloneUri, repoPath, newSha.String(), nil, triggerRepo, false)
 	if errors.Is(err, db.ErrBannedSubject) {
 		l.Warn("dropping push for banned repo")
 		return "", nil

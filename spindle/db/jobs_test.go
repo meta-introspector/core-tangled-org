@@ -15,7 +15,7 @@ import (
 
 func enqueueBare(ctx context.Context, d *DB, repoDid, pipeline string) error {
 	record := &models.PipelineRecord{ID: models.PipelineId(pipeline), RepoDID: repoDid}
-	return d.EnqueuePipeline(ctx, repoDid, record, nil, workflow.PipelineSpec{}, "", "", nil)
+	return d.EnqueuePipeline(ctx, repoDid, record, nil, workflow.PipelineSpec{}, false, "", "", nil)
 }
 
 func TestJobTraceContextSurvivesEnqueue(t *testing.T) {
@@ -36,6 +36,7 @@ func TestJobTraceContextSurvivesEnqueue(t *testing.T) {
 		record,
 		&workflow.TriggerRepo{},
 		workflow.PipelineSpec{},
+		false,
 		traceparent,
 		tracestate,
 		nil,
@@ -76,6 +77,7 @@ func TestEnqueuePipelineCommitsJobAndStatusesTogether(t *testing.T) {
 		record,
 		nil,
 		tpl,
+		false,
 		"",
 		"",
 		&n,

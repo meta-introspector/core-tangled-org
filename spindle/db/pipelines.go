@@ -116,10 +116,10 @@ func (d *DB) GetPipeline(ctx context.Context, id models.PipelineId) (*models.Pip
 }
 
 func (d *DB) CreatePipeline(record *models.PipelineRecord) error {
-	return insertPipeline(d, record)
+	return insertPipeline(d, record, nil, nil, nil)
 }
 
-func insertPipeline(q DBTX, record *models.PipelineRecord) error {
+func insertPipeline(q DBTX, record *models.PipelineRecord, spec, sourceRepo, patchURI any) error {
 	payload, err := json.Marshal(record)
 	if err != nil {
 		return err
@@ -129,8 +129,8 @@ func insertPipeline(q DBTX, record *models.PipelineRecord) error {
 		ref, oldSha = &push.Ref, &push.OldCommit
 	}
 	_, err = q.Exec(
-		`insert into pipelines (pipeline_id, repo_did, commit_sha, kind, payload, ref, old_sha) values (?, ?, ?, ?, ?, ?, ?)`,
-		record.ID, record.RepoDID, record.Commit, record.Trigger.Kind, string(payload), ref, oldSha,
+		`insert into pipelines (pipeline_id, repo_did, commit_sha, kind, payload, ref, old_sha, spec, source_repo, patch_uri) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		record.ID, record.RepoDID, record.Commit, record.Trigger.Kind, string(payload), ref, oldSha, spec, sourceRepo, patchURI,
 	)
 	return err
 }

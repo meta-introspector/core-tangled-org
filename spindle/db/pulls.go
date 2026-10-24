@@ -32,6 +32,7 @@ type PullHead struct {
 	Sha          string
 	SourceRepo   string
 	SourceBranch string
+	PatchRkey    syntax.RecordKey
 }
 
 // a derived pull request event that hasn't fully run yet, it carries everything
@@ -169,10 +170,10 @@ func pullRounds(q DBTX, repoDid syntax.DID, ticket string) (rounds int, head Pul
 		return 0, PullHead{}, err
 	}
 	err = q.QueryRow(
-		`select head, source_repo, source_branch from pull_patches where repo_did = ? and ticket = ?
+		`select head, source_repo, source_branch, rkey from pull_patches where repo_did = ? and ticket = ?
 		 order by created_at desc, rowid desc limit 1`,
 		repoDid.String(), ticket,
-	).Scan(&head.Sha, &head.SourceRepo, &head.SourceBranch)
+	).Scan(&head.Sha, &head.SourceRepo, &head.SourceBranch, &head.PatchRkey)
 	return rounds, head, err
 }
 
@@ -183,10 +184,10 @@ func addPullEvent(tx *sql.Tx, ev PullEvent) error {
 		return err
 	}
 	_, err = tx.Exec(
-		`insert into pull_events (repo_did, ticket, event, author, sender, pull, rounds, head, source_repo, source_branch, pipeline_id, due)
-		 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`insert into pull_events (repo_did, ticket, event, author, sender, pull, rounds, head, source_repo, source_branch, patch, pipeline_id, due)
+		 values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		ev.RepoDid.String(), ev.Ticket, string(ev.Event), ev.Author.String(), ev.Sender.String(),
-		ev.Pull, rounds, head.Sha, head.SourceRepo, head.SourceBranch, string(ev.Pipeline), time.Now().Unix(),
+		ev.Pull, rounds, head.Sha, head.SourceRepo, head.SourceBranch, head.PatchRkey, string(ev.Pipeline), time.Now().Unix(),
 	)
 	return err
 }
@@ -194,7 +195,7 @@ func addPullEvent(tx *sql.Tx, ev PullEvent) error {
 // oldest first, so a pull's webhooks go out in the order its events happened
 func (d *DB) DuePullEvents(repoDid syntax.DID, now time.Time, limit int) ([]PullEvent, error) {
 	rows, err := d.Query(
-		`select id, ticket, event, author, sender, pull, rounds, head, source_repo, source_branch, pipeline_id, webhook_fired, attempts
+		`select id, ticket, event, author, sender, pull, rounds, head, source_repo, source_branch, patch, pipeline_id, webhook_fired, attempts
 		 from pull_events where repo_did = ? and due <= ? order by id limit ?`,
 		repoDid.String(), now.Unix(), limit,
 	)
@@ -206,7 +207,7 @@ func (d *DB) DuePullEvents(repoDid syntax.DID, now time.Time, limit int) ([]Pull
 	for rows.Next() {
 		ev := PullEvent{RepoDid: repoDid}
 		var event, author, sender, pipeline string
-		if err := rows.Scan(&ev.ID, &ev.Ticket, &event, &author, &sender, &ev.Pull, &ev.Rounds, &ev.Head.Sha, &ev.Head.SourceRepo, &ev.Head.SourceBranch, &pipeline, &ev.WebhookFired, &ev.Attempts); err != nil {
+		if err := rows.Scan(&ev.ID, &ev.Ticket, &event, &author, &sender, &ev.Pull, &ev.Rounds, &ev.Head.Sha, &ev.Head.SourceRepo, &ev.Head.SourceBranch, &ev.Head.PatchRkey, &pipeline, &ev.WebhookFired, &ev.Attempts); err != nil {
 			return nil, err
 		}
 		ev.Event, ev.Author, ev.Sender, ev.Pipeline = models.WebhookEvent(event), syntax.DID(author), syntax.DID(sender), models.PipelineId(pipeline)

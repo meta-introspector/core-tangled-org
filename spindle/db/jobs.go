@@ -54,13 +54,15 @@ func Admitted(srv *config.Server) EnqueueGuard {
 	}
 }
 
-// one tx, or a crash leaves a pipeline row that replayed pushes dedupe against
+// one tx, or a crash leaves a pipeline row that replayed pushes dedupe against.
+// a blocked pipeline gets no job row until it is approved
 func (d *DB) EnqueuePipeline(
 	ctx context.Context,
 	repoDid string,
 	record *models.PipelineRecord,
 	sourceRepo *workflow.TriggerRepo,
 	tpl workflow.PipelineSpec,
+	blocked bool,
 	traceparent, tracestate string,
 	n *notifier.Notifier,
 	guards ...EnqueueGuard,
@@ -98,24 +100,32 @@ func (d *DB) EnqueuePipeline(
 			}
 		}
 
-		if err := insertPipeline(tx, record); err != nil {
-			return err
-		}
-
-		createdAtNS := time.Now().UnixNano()
 		var sourceRepoValue any
 		if sourceRepoJSON := sourceRepoJson(sourceRepo); sourceRepoJSON != nil {
 			sourceRepoValue = string(sourceRepoJSON)
 		}
-		if _, err = tx.ExecContext(ctx, `
-			insert into jobs (
-				repo_did, pipeline_id, source_repo, tpl,
-				traceparent, tracestate, created_at, created_at_ns
-			) values (?, ?, ?, ?, ?, ?, ?, ?)
-		`, repoDid, record.ID, sourceRepoValue, string(tplJSON),
-			traceparent, tracestate, time.Unix(0, createdAtNS).Unix(), createdAtNS,
-		); err != nil {
+		var patchURI any
+		if t := tpl.TriggerMetadata; t != nil && t.PullRequest != nil && t.PullRequest.Patch != nil {
+			patchURI = *t.PullRequest.Patch
+		}
+		if err := insertPipeline(tx, record, string(tplJSON), sourceRepoValue, patchURI); err != nil {
 			return err
+		}
+
+		status := models.StatusKindBlocked
+		if !blocked {
+			status = models.StatusKindPending
+			createdAtNS := time.Now().UnixNano()
+			if _, err = tx.ExecContext(ctx, `
+				insert into jobs (
+					repo_did, pipeline_id, source_repo, tpl,
+					traceparent, tracestate, created_at, created_at_ns
+				) values (?, ?, ?, ?, ?, ?, ?, ?)
+			`, repoDid, record.ID, sourceRepoValue, string(tplJSON),
+				traceparent, tracestate, time.Unix(0, createdAtNS).Unix(), createdAtNS,
+			); err != nil {
+				return err
+			}
 		}
 
 		for _, workflow := range tpl.Workflows {
@@ -123,7 +133,7 @@ func (d *DB) EnqueuePipeline(
 				continue
 			}
 			wid := models.WorkflowId{PipelineId: record.ID, Name: workflow.Name}
-			if err := insertStatusTx(tx, wid, models.StatusKindPending, nil, nil); err != nil {
+			if err := insertStatusTx(tx, wid, status, nil, nil); err != nil {
 				return err
 			}
 		}

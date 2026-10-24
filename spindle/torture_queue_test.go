@@ -79,7 +79,7 @@ func (w *tortureWorld) tqEnqueueTimed(lat *latencies, repo *tortureRepo, workflo
 		return "", err
 	}
 	start := time.Now()
-	err = w.s.processPipeline(context.Background(), repo.did, tpl, record, nil)
+	err = w.s.processPipeline(context.Background(), repo.did, tpl, record, nil, false)
 	if lat != nil {
 		lat.since(start)
 	}
@@ -532,7 +532,7 @@ func init() {
 		if err != nil {
 			r.t.Fatal(err)
 		}
-		if err := w.s.db.EnqueuePipeline(context.Background(), repos[0].did.String(), record, nil, tpl, "", "", nil); err != nil {
+		if err := w.s.db.EnqueuePipeline(context.Background(), repos[0].did.String(), record, nil, tpl, false, "", "", nil); err != nil {
 			r.t.Fatal(err)
 		}
 		conn, err := w.s.db.Conn(context.Background())

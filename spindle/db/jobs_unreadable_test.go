@@ -15,7 +15,7 @@ func TestJobThatCannotBeReadFailsItsWorkflows(t *testing.T) {
 	const repo = "did:plc:unreadable"
 	tpl := workflow.PipelineSpec{Workflows: []*workflow.WorkflowSpec{{Name: "build"}}}
 	record := &models.PipelineRecord{ID: "unreadable", RepoDID: repo}
-	if err := database.EnqueuePipeline(ctx, repo, record, nil, tpl, "", "", nil); err != nil {
+	if err := database.EnqueuePipeline(ctx, repo, record, nil, tpl, false, "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := database.Exec(`update jobs set tpl = 'not json'`); err != nil {

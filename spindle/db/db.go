@@ -1316,6 +1316,25 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	// spec and source_repo are what the job row needs, so a blocked or finished pipeline can
+	// be queued again. patch_uri links a pull request pipeline back to its round
+	if err := orm.RunMigration(conn, logger, "pipelines-spec-and-patch", func(tx *sql.Tx) error {
+		for _, column := range []string{"spec", "source_repo", "patch_uri"} {
+			if err := addColumnIfMissing(tx, "pipelines", column, "text"); err != nil {
+				return err
+			}
+		}
+		if err := addColumnIfMissing(tx, "pull_events", "patch", "text not null default ''"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`
+			create index if not exists idx_pipelines_patch
+				on pipelines(repo_did, patch_uri) where patch_uri is not null
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 

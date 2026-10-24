@@ -953,7 +953,7 @@ func (s *Spindle) resolveSourceRepoInfo(ctx context.Context, repoDid syntax.DID)
 	return s.buildTriggerRepoFrom(ctx, k.Host, owner.String(), rkey.String(), repoDid.String()), nil
 }
 
-func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId, repoDid syntax.DID, trigger workflow.TriggerMetadata, changedFiles []string, repoCloneUri, repoPath, rev string, only []string, sourceRepo *workflow.TriggerRepo) (models.PipelineId, error) {
+func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId, repoDid syntax.DID, trigger workflow.TriggerMetadata, changedFiles []string, repoCloneUri, repoPath, rev string, only []string, sourceRepo *workflow.TriggerRepo, blocked bool) (models.PipelineId, error) {
 	l := log.FromContext(ctx)
 
 	// all triggers go through this gate, not just pushes
@@ -997,7 +997,7 @@ func (s *Spindle) runPipeline(ctx context.Context, pipelineId models.PipelineId,
 	if err != nil {
 		return "", fmt.Errorf("creating pipeline: %w", err)
 	}
-	err = s.processPipeline(ctx, repoDid, tpl, record, sourceRepo)
+	err = s.processPipeline(ctx, repoDid, tpl, record, sourceRepo, blocked)
 	// both errors mean nothing to enqueue, since a pause or wipe can land mid checkout
 	if errors.Is(err, db.ErrOwnerPaused) || errors.Is(err, db.ErrNotServed) {
 		l.Info("nothing enqueued, the owner is paused or the repo is gone", "repo", repoDid)
@@ -1080,7 +1080,7 @@ func (s *Spindle) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, 
 		}
 	}
 
-	pipelineId, err := s.runPipeline(ctx, models.PipelineId(tid.TID()), repoDid, trigger, nil, repoCloneUri, repoPath, sha, workflows, triggerRepo)
+	pipelineId, err := s.runPipeline(ctx, models.PipelineId(tid.TID()), repoDid, trigger, nil, repoCloneUri, repoPath, sha, workflows, triggerRepo, false)
 	if err != nil {
 		return "", err
 	}
@@ -1437,15 +1437,19 @@ func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Du
 	}
 }
 
-func (s *Spindle) processPipeline(ctx context.Context, repoDid syntax.DID, tpl workflow.PipelineSpec, record *models.PipelineRecord, sourceRepo *workflow.TriggerRepo) error {
+func (s *Spindle) processPipeline(ctx context.Context, repoDid syntax.DID, tpl workflow.PipelineSpec, record *models.PipelineRecord, sourceRepo *workflow.TriggerRepo, blocked bool) error {
 	traceparent, tracestate := observability.InjectToTraceparentAndTracestate(ctx)
 	// only the insert holds the repo lock, which keeps a wipe from landing halfway through
 	err := func() error {
 		defer s.lockRepo(repoDid).Unlock()
-		return s.db.EnqueuePipeline(s.rootCtx, repoDid.String(), record, sourceRepo, tpl, traceparent, tracestate, s.n, db.Admitted(&s.cfg.Server))
+		return s.db.EnqueuePipeline(s.rootCtx, repoDid.String(), record, sourceRepo, tpl, blocked, traceparent, tracestate, s.n, db.Admitted(&s.cfg.Server))
 	}()
 	if err != nil {
 		return fmt.Errorf("failed to enqueue durable job: %w", err)
+	}
+	if blocked {
+		s.l.Info("pipeline is blocked until approved", "id", record.ID)
+		return nil
 	}
 	s.l.Info("pipeline enqueued successfully to db", "id", record.ID)
 

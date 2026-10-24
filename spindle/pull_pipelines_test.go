@@ -142,32 +142,79 @@ func TestPullRequestActionsTriggerPipelines(t *testing.T) {
 	e.sink.expect(t, 5)
 }
 
+// a blocked pipeline has blocked workflows and no job, a running one has neither
+func wantBlocked(t *testing.T, n *node, r *models.PipelineRecord, blocked bool) {
+	t.Helper()
+	for _, w := range r.Workflows {
+		if (w.Status == string(models.StatusKindBlocked)) != blocked {
+			t.Errorf("pipeline %s workflow %s is %s, want blocked %v", r.ID, w.Name, w.Status, blocked)
+		}
+	}
+	if !blocked {
+		return
+	}
+	var jobs int
+	if err := n.s.db.QueryRow(`select count(*) from jobs where pipeline_id = ?`, r.ID).Scan(&jobs); err != nil {
+		t.Fatal(err)
+	}
+	if jobs != 0 {
+		t.Errorf("blocked pipeline %s has %d jobs, want none", r.ID, jobs)
+	}
+}
+
 func TestPullRequestPipelineNeedsPushAccess(t *testing.T) {
 	e := newPRPipelineEnv(t)
 	sha := e.head(t)
 
-	// dave isn't a collaborator, his pull fires its webhook and runs nothing
+	// dave isn't a collaborator, so his pull's pipelines wait for approval
 	e.ticketAs(otherPull, "open", testDave, opCreate)
 	e.patchAs("bafydavepatch", otherPull, sha, testDave)
 	e.ticketAs(otherPull, "closed", testDave, "update")
 	e.ticketAs(otherPull, "open", testDave, "update")
 	e.sink.expect(t, 3)
-	expectPRPipelines(t, e.n, 0)
+	for _, r := range expectPRPipelines(t, e.n, 3) {
+		wantBlocked(t, e.n, r, true)
+	}
 
 	e.ticketAs(pullRkey, "open", testBob, opCreate)
 	e.patchAs(patchOne, pullRkey, sha, testBob)
-	expectPRPipelines(t, e.n, 1)
+	got := expectPRPipelines(t, e.n, 4)
+	wantBlocked(t, e.n, got[3], false)
 
 	// bob may run pipelines, but carol acting on his pull may not
 	e.ticketAs(pullRkey, "closed", testCarol, "update")
 	e.patchAs(patchTwo, pullRkey, e.head(t), testCarol)
 	e.sink.expect(t, 6)
-	expectPRPipelines(t, e.n, 1)
+	got = expectPRPipelines(t, e.n, 6)
+	wantBlocked(t, e.n, got[4], true)
+	wantBlocked(t, e.n, got[5], true)
 
 	e.ticketAs(pullRkey, "open", testOwner, "update")
-	got := expectPRPipelines(t, e.n, 2)
-	if a := got[1].Trigger.PullRequest.Action; a == nil || *a != "reopened" {
+	got = expectPRPipelines(t, e.n, 7)
+	if a := got[6].Trigger.PullRequest.Action; a == nil || *a != "reopened" {
 		t.Errorf("the owner's reopen ran %v", a)
+	}
+	wantBlocked(t, e.n, got[6], false)
+}
+
+// every round's pipelines link back to the patch they ran, even a close that came later
+func TestPullRequestPipelineKeepsItsPatch(t *testing.T) {
+	e := newPRPipelineEnv(t)
+	e.ticketAs(pullRkey, "open", testBob, opCreate)
+	e.patchAs(patchOne, pullRkey, e.head(t), testBob)
+	expectPRPipelines(t, e.n, 1)
+	e.patchAs(patchTwo, pullRkey, e.head(t), testBob)
+	expectPRPipelines(t, e.n, 2)
+	e.ticketAs(pullRkey, "closed", testOwner, "update")
+	got := expectPRPipelines(t, e.n, 3)
+	for i, rkey := range []string{patchOne, patchTwo, patchTwo} {
+		var patch *string
+		if err := e.n.s.db.QueryRow(`select patch_uri from pipelines where pipeline_id = ?`, got[i].ID).Scan(&patch); err != nil {
+			t.Fatal(err)
+		}
+		if want := "at://" + testRepoDid.String() + "/" + org_tangled.ReviewPatchNSID + "/" + rkey; patch == nil || *patch != want {
+			t.Errorf("pipeline %d patch_uri %v, want %s", i, patch, want)
+		}
 	}
 }
 

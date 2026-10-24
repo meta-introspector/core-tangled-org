@@ -17,7 +17,7 @@ func TestJobWorkerRetriesADequeueThatFailed(t *testing.T) {
 	s.cfg.Server.MaxJobCount = 1
 
 	record := &models.PipelineRecord{ID: "queued", RepoDID: "did:plc:repo"}
-	if err := s.db.EnqueuePipeline(context.Background(), record.RepoDID, record, nil, workflow.PipelineSpec{}, "", "", nil); err != nil {
+	if err := s.db.EnqueuePipeline(context.Background(), record.RepoDID, record, nil, workflow.PipelineSpec{}, false, "", "", nil); err != nil {
 		t.Fatal(err)
 	}
 	// renaming the table makes the first dequeue fail, like sqlite answering busy

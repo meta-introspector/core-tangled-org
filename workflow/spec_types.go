@@ -38,6 +38,7 @@ type ManualTriggerData struct {
 type PullRequestTriggerData struct {
 	Action       *string `json:"action,omitempty"`
 	Pull         *string `json:"pull,omitempty"`
+	Patch        *string `json:"patch,omitempty"`
 	SourceBranch string  `json:"sourceBranch"`
 	SourceSha    string  `json:"sourceSha"`
 	TargetBranch string  `json:"targetBranch"`

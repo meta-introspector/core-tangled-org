@@ -17,7 +17,7 @@ func TestFailOrphanedWorkflowsOnlyTouchesWorkWithNoOwner(t *testing.T) {
 	enqueue := func(id string) {
 		t.Helper()
 		record := &models.PipelineRecord{ID: models.PipelineId(id), RepoDID: repo}
-		if err := database.EnqueuePipeline(ctx, repo, record, nil, tpl, "", "", nil); err != nil {
+		if err := database.EnqueuePipeline(ctx, repo, record, nil, tpl, false, "", "", nil); err != nil {
 			t.Fatal(err)
 		}
 	}

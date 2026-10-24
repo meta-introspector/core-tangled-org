@@ -803,5 +803,6 @@ func (s *Spindle) dispatchScheduledPipeline(ctx context.Context, repo db.Repo, s
 		scheduledRepo.SHA,
 		workflows,
 		triggerRepo,
+		false,
 	)
 }

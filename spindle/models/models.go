@@ -35,6 +35,7 @@ type StatusKind string
 
 var (
 	StatusKindPending   StatusKind = "pending"
+	StatusKindBlocked   StatusKind = "blocked"
 	StatusKindRunning   StatusKind = "running"
 	StatusKindFailed    StatusKind = "failed"
 	StatusKindTimeout   StatusKind = "timeout"

@@ -30,7 +30,7 @@ func (e *pushEnv) enqueue(t *testing.T) {
 		t.Fatal(err)
 	}
 	// error ignored on purpose, the pipeline count is what matters
-	_ = e.n.s.processPipeline(context.Background(), testRepoDid, raw, record, nil)
+	_ = e.n.s.processPipeline(context.Background(), testRepoDid, raw, record, nil, false)
 }
 
 func TestPauseThatLandsBeforeTheEnqueueStartsNothing(t *testing.T) {

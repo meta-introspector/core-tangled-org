@@ -49,7 +49,7 @@ func TestEnqueuePipelineStoresTheRowAndItsJobTogether(t *testing.T) {
 	ctx := context.Background()
 	record, raw := pushRecord(t, "p1", pushRepo, "refs/heads/main", "aaa", "bbb")
 	n := notifier.New()
-	if err := d.EnqueuePipeline(ctx, pushRepo, record, nil, raw, "", "", &n); err != nil {
+	if err := d.EnqueuePipeline(ctx, pushRepo, record, nil, raw, false, "", "", &n); err != nil {
 		t.Fatal(err)
 	}
 	if id, found, err := d.PushPipeline(pushRepo, "refs/heads/main", "aaa", "bbb"); err != nil || !found || id != "p1" {
@@ -67,7 +67,7 @@ func TestEnqueuePipelineLeavesNoRowWhenTheJobCannotBeStored(t *testing.T) {
 		t.Fatal(err)
 	}
 	record, raw := pushRecord(t, "p1", pushRepo, "refs/heads/main", "aaa", "bbb")
-	if err := d.EnqueuePipeline(context.Background(), pushRepo, record, nil, raw, "", "", nil); err == nil {
+	if err := d.EnqueuePipeline(context.Background(), pushRepo, record, nil, raw, false, "", "", nil); err == nil {
 		t.Fatal("enqueue succeeded although the job insert failed")
 	}
 	if _, found, err := d.PushPipeline(pushRepo, "refs/heads/main", "aaa", "bbb"); err != nil || found {
@@ -81,7 +81,7 @@ func TestEnqueuePipelineForABannedRepoLeavesNoRow(t *testing.T) {
 		t.Fatal(err)
 	}
 	record, raw := pushRecord(t, "p1", pushRepo, "refs/heads/main", "aaa", "bbb")
-	if err := d.EnqueuePipeline(context.Background(), pushRepo, record, nil, raw, "", "", nil); !errors.Is(err, ErrBannedSubject) {
+	if err := d.EnqueuePipeline(context.Background(), pushRepo, record, nil, raw, false, "", "", nil); !errors.Is(err, ErrBannedSubject) {
 		t.Fatalf("err = %v, want ErrBannedSubject", err)
 	}
 	if _, found, _ := d.PushPipeline(pushRepo, "refs/heads/main", "aaa", "bbb"); found {
