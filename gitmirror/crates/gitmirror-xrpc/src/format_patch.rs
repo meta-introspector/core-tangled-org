@@ -834,10 +834,27 @@ fn abbrev(repo: &gix::Repository, id: ObjectId, full: bool) -> String {
     if full {
         return id.to_string();
     }
-    id.attach(repo).shorten().map_or_else(
-        |_| id.to_hex_with_len(7).to_string(),
-        |prefix| prefix.to_string(),
-    )
+    match id.attach(repo).shorten() {
+        Ok(prefix) => prefix.to_string(),
+        Err(_) => missing_abbrev(repo, id),
+    }
+}
+
+/// a submodule commit isn't stored, so it gets the repo's length, longer while a stored id shares it
+fn missing_abbrev(repo: &gix::Repository, id: ObjectId) -> String {
+    let objects = repo.objects.packed_object_count().unwrap_or(0);
+    let auto = (u64::BITS - objects.leading_zeros()).div_ceil(2).max(7) as usize;
+    let configured = repo.config_snapshot().integer("core.abbrev");
+    let full = id.kind().len_in_hex();
+    let mut len = configured.map_or(auto, |len| (len.max(4) as usize).min(full));
+    while len < full {
+        let prefix = gix::hash::Prefix::new(&id, len).expect("length is in range");
+        match repo.objects.lookup_prefix(prefix, None) {
+            Ok(None) => break,
+            _ => len += 1,
+        }
+    }
+    id.to_hex_with_len(len).to_string()
 }
 
 fn write_pair(
@@ -1439,6 +1456,28 @@ mod tests {
         );
         assert!(out.contains_str("Binary files a/longer.txt and b/longer.txt differ\n"));
         assert!(out.contains_str("--- a/long.txt\n+++ b/long.txt\n"));
+    }
+
+    #[test]
+    fn a_missing_submodule_commit_is_abbreviated_like_stored_objects() {
+        let dir = init();
+        let root = dir.path();
+        git(root, &["config", "core.abbrev", "12"]);
+        write(root, "a.txt", "a\n");
+        let base = commit(root, "root");
+        let missing = "0123456789abcdef0123456789abcdef01234567";
+        git(
+            root,
+            &[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                &format!("160000,{missing},vendor"),
+            ],
+        );
+        let tip = commit_index(root, "add a submodule");
+        let ours = assert_reads_like_git(root, base, tip);
+        assert!(ours.contains_str("index 000000000000..0123456789ab\n"));
     }
 
     #[test]
