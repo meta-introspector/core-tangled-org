@@ -8,10 +8,11 @@ use gix::diff::blob::sources::byte_lines;
 use gix::diff::blob::{Algorithm, Hunk, InternedInput, diff_with_slider_heuristics};
 use gix::object::tree::diff::ChangeDetached;
 use gix::objs::TreeRefIter;
-use gix::objs::tree::{EntryKind, EntryMode};
+use gix::objs::tree::EntryKind;
 use gix::prelude::ObjectIdExt as _;
 use gix::revision::walk::Sorting;
 
+use crate::diff::{Side, sides};
 use crate::error::XrpcError;
 
 const CONTEXT: u32 = 3;
@@ -499,13 +500,6 @@ fn rename_name(a: &[u8], b: &[u8]) -> Vec<u8> {
     name
 }
 
-#[derive(Clone, Copy)]
-struct Side<'a> {
-    path: &'a BStr,
-    mode: EntryMode,
-    id: ObjectId,
-}
-
 impl Side<'_> {
     fn octal(&self) -> u32 {
         u32::from(self.mode.value())
@@ -513,23 +507,6 @@ impl Side<'_> {
 
     fn file_type(&self) -> u32 {
         self.octal() & 0o170000
-    }
-}
-
-fn sides(change: &ChangeDetached) -> (Option<Side<'_>>, Option<Side<'_>>) {
-    let side = |path, (mode, id): (EntryMode, &gix::oid)| Side {
-        path,
-        mode,
-        id: id.to_owned(),
-    };
-    let old = side(change.source_location(), change.source_entry_mode_and_id());
-    let new = side(change.location(), change.entry_mode_and_id());
-    match change {
-        ChangeDetached::Addition { .. } => (None, Some(new)),
-        ChangeDetached::Deletion { .. } => (Some(old), None),
-        ChangeDetached::Modification { .. } | ChangeDetached::Rewrite { .. } => {
-            (Some(old), Some(new))
-        }
     }
 }
 

@@ -1,6 +1,7 @@
 use gix::ObjectId;
-use gix::bstr::ByteSlice as _;
-use gix::objs::tree::EntryKind;
+use gix::bstr::{BStr, ByteSlice as _};
+use gix::object::tree::diff::ChangeDetached;
+use gix::objs::tree::{EntryKind, EntryMode};
 use line_numbers::{LineNumber, SingleLineSpan};
 use rustc_hash::FxHashSet;
 use tracing::info;
@@ -128,7 +129,7 @@ pub fn diff<'repo>(
         move |repo, change, old, new, cache| {
             // Submodules (gitlinks) can't go through the blob pipeline — their commit lives in
             // another repo. Emit the commit oids directly for the caller to compare.
-            if old.is_kind(EntryKind::Commit) || new.is_kind(EntryKind::Commit) {
+            if is_kind(old, EntryKind::Commit) || is_kind(new, EntryKind::Commit) {
                 return Ok(submodule_diff(repo, change, old, new));
             }
             build_diff(repo, change, cache, embed_content)
@@ -146,9 +147,9 @@ fn changes<'repo, T, F>(
 where
     F: FnMut(
         &gix::Repository,
-        &gix::object::tree::diff::ChangeDetached,
-        Side,
-        Side,
+        &ChangeDetached,
+        Option<Side<'_>>,
+        Option<Side<'_>>,
         &mut gix::diff::blob::Platform,
     ) -> anyhow::Result<T>,
 {
@@ -175,9 +176,9 @@ impl<T, F> Iterator for ChangeIter<'_, F>
 where
     F: FnMut(
         &gix::Repository,
-        &gix::object::tree::diff::ChangeDetached,
-        Side,
-        Side,
+        &ChangeDetached,
+        Option<Side<'_>>,
+        Option<Side<'_>>,
         &mut gix::diff::blob::Platform,
     ) -> anyhow::Result<T>,
 {
@@ -186,9 +187,9 @@ where
     fn next(&mut self) -> Option<Self::Item> {
         loop {
             let change = self.changes.next()?;
-            let (old, new) = change_sides(&change);
+            let (old, new) = sides(&change);
             // Trees are recursed into by gix and never diffed directly; skip defensively.
-            if old.is_kind(EntryKind::Tree) || new.is_kind(EntryKind::Tree) {
+            if is_kind(old, EntryKind::Tree) || is_kind(new, EntryKind::Tree) {
                 continue;
             }
             let result = (self.build)(self.repo, &change, old, new, &mut self.cache);
@@ -198,65 +199,48 @@ where
     }
 }
 
-enum Side {
-    Absent,
-    Present { oid: ObjectId, kind: EntryKind },
+#[derive(Clone, Copy)]
+pub(crate) struct Side<'a> {
+    pub(crate) path: &'a BStr,
+    pub(crate) mode: EntryMode,
+    pub(crate) id: ObjectId,
 }
 
-impl Side {
-    fn is_kind(&self, wanted: EntryKind) -> bool {
-        matches!(self, Side::Present { kind, .. } if *kind == wanted)
-    }
-}
-
-/// Decompose a change into its `(old, new)` sides regardless of variant.
-fn change_sides(change: &gix::object::tree::diff::ChangeDetached) -> (Side, Side) {
-    use gix::object::tree::diff::ChangeDetached as C;
-    let present = |oid, mode: gix::object::tree::EntryMode| Side::Present {
-        oid,
-        kind: mode.kind(),
+pub(crate) fn sides(change: &ChangeDetached) -> (Option<Side<'_>>, Option<Side<'_>>) {
+    let side = |path, (mode, id): (EntryMode, &gix::oid)| Side {
+        path,
+        mode,
+        id: id.to_owned(),
     };
+    let old = side(change.source_location(), change.source_entry_mode_and_id());
+    let new = side(change.location(), change.entry_mode_and_id());
     match change {
-        C::Addition { id, entry_mode, .. } => (Side::Absent, present(*id, *entry_mode)),
-        C::Deletion { id, entry_mode, .. } => (present(*id, *entry_mode), Side::Absent),
-        C::Modification {
-            previous_id,
-            previous_entry_mode,
-            id,
-            entry_mode,
-            ..
-        } => (
-            present(*previous_id, *previous_entry_mode),
-            present(*id, *entry_mode),
-        ),
-        C::Rewrite {
-            source_id,
-            source_entry_mode,
-            id,
-            entry_mode,
-            ..
-        } => (
-            present(*source_id, *source_entry_mode),
-            present(*id, *entry_mode),
-        ),
+        ChangeDetached::Addition { .. } => (None, Some(new)),
+        ChangeDetached::Deletion { .. } => (Some(old), None),
+        ChangeDetached::Modification { .. } | ChangeDetached::Rewrite { .. } => {
+            (Some(old), Some(new))
+        }
     }
+}
+
+fn is_kind(side: Option<Side<'_>>, kind: EntryKind) -> bool {
+    side.is_some_and(|side| side.mode.kind() == kind)
 }
 
 /// Build a [`Diff`] for a submodule (gitlink) change: no hunks, both sides carry their commit
 /// oid with `is_submodule` set. The caller compares the oids as submodule pointers.
 fn submodule_diff(
     repo: &gix::Repository,
-    change: &gix::object::tree::diff::ChangeDetached,
-    old: Side,
-    new: Side,
+    change: &ChangeDetached,
+    old: Option<Side<'_>>,
+    new: Option<Side<'_>>,
 ) -> Diff {
     let path = change.location().to_string();
-    let side = |s: Side| FileContent {
+    let side = |s: Option<Side<'_>>| FileContent {
         path: path.clone(),
-        oid: match s {
-            Side::Absent => ObjectId::null(repo.object_hash()).to_string(),
-            Side::Present { oid, .. } => oid.to_string(),
-        },
+        oid: s
+            .map_or_else(|| ObjectId::null(repo.object_hash()), |side| side.id)
+            .to_string(),
         size: 0,
         is_binary: false,
         is_submodule: true,
@@ -276,9 +260,9 @@ fn submodule_diff(
 /// Count the changed lines of a single file; submodules count as a changed file with no lines.
 fn build_stat(
     repo: &gix::Repository,
-    change: &gix::object::tree::diff::ChangeDetached,
-    old: Side,
-    new: Side,
+    change: &ChangeDetached,
+    old: Option<Side<'_>>,
+    new: Option<Side<'_>>,
     cache: &mut gix::diff::blob::Platform,
 ) -> anyhow::Result<Stat> {
     use gix::diff::blob::platform::prepare_diff::Operation;
@@ -289,7 +273,7 @@ fn build_stat(
         files_changed: 1,
         ..Stat::default()
     };
-    if old.is_kind(EntryKind::Commit) || new.is_kind(EntryKind::Commit) {
+    if is_kind(old, EntryKind::Commit) || is_kind(new, EntryKind::Commit) {
         return Ok(stat);
     }
     let blob = change.attach(repo, repo).diff(cache)?;
