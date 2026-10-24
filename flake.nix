@@ -377,7 +377,7 @@
         shuttle = (mkPackageSet linuxPkgs).shuttle-static;
       in
         linuxPkgs.callPackage ./nix/pkgs/spindle-image-helpers.nix {
-          inherit shuttle;
+          inherit shuttle spindleRegistry;
         };
     in {
       inherit

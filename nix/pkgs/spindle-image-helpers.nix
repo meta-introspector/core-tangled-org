@@ -1,10 +1,12 @@
 {
+  lib,
   shuttle,
   writeScript,
   writeShellScript,
   writeText,
   publicsuffix-list,
   python3,
+  spindleRegistry,
 }: let
   nixConf = writeText "nix.conf" ''
     # mirror nix/microvm/base.nix and nix/modules/shuttle.nix
@@ -14,8 +16,23 @@
     post-build-hook = /usr/libexec/spindle-post-build-hook
     # keep build sandboxes on the /workspace disk, not the RAM-backed root tmpfs
     build-dir = /workspace/.nix/build
+    nix-path = nixpkgs=flake:nixpkgs
     !include /run/spindle/nix.conf
   '';
+
+  registry = writeText "registry.json" (builtins.toJSON {
+    version = 2;
+    flakes =
+      lib.mapAttrsToList (id: to: {
+        exact = true;
+        from = {
+          inherit id;
+          type = "indirect";
+        };
+        inherit to;
+      })
+      spindleRegistry;
+  });
 
   postBuildHook = writeText "spindle-post-build-hook" ''
     #!/bin/sh
@@ -67,6 +84,7 @@ in {
 
     install -D -m 0755 ${shuttle}/bin/shuttle "$rootfs"/usr/bin/shuttle
     install -D -m 0644 ${nixConf} "$rootfs"/etc/nix/nix.conf
+    install -D -m 0644 ${registry} "$rootfs"/etc/nix/registry.json
     install -D -m 0755 ${postBuildHook} "$rootfs"/usr/libexec/spindle-post-build-hook
     install -D -m 0755 ${systemInit} "$rootfs"/sbin/spindle-system-init
 
