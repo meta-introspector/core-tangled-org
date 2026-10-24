@@ -51,9 +51,9 @@ pub fn strip_common_postfix(file1: &mut &[Token], file2: &mut &[Token]) -> u32 {
     off
 }
 
-/// Computes an approximation of the square root using bit operations.
+/// Computes an approximation of the square root using bit operations, rounding up like git's `xdl_bogosqrt()`.
 pub fn sqrt(val: usize) -> u32 {
-    let nbits = (usize::BITS - val.leading_zeros()) / 2;
+    let nbits = (usize::BITS - val.leading_zeros()).div_ceil(2);
     1 << nbits
 }
 
@@ -108,4 +108,28 @@ pub fn find_hunk_start(changes: &[bool], pos: u32) -> u32 {
         .rev()
         .take_while(|&&changed| changed)
         .count() as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sqrt;
+
+    fn bogosqrt(mut n: usize) -> u32 {
+        let mut i = 1;
+        while n > 0 {
+            i <<= 1;
+            n >>= 2;
+        }
+        i
+    }
+
+    #[test]
+    fn sqrt_rounds_up_like_xdl_bogosqrt() {
+        for (n, root) in [(0, 1), (1, 2), (3, 2), (4, 4), (15, 4), (16, 8), (63, 8), (64, 16)] {
+            assert_eq!(sqrt(n), root, "sqrt({n})");
+        }
+        for n in 0..1 << 16 {
+            assert_eq!(sqrt(n), bogosqrt(n), "sqrt({n})");
+        }
+    }
 }

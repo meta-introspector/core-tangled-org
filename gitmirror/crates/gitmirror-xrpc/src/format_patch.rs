@@ -1576,6 +1576,14 @@ mod tests {
     }
 
     #[test]
+    fn the_too_common_limit_rounds_up_like_git() {
+        edit_reads_like_git(
+            "\n\n\n\n",
+            "\tdef __init__ (self) :\n\t\tself.xc = None\n\n\tdef callback (self) :\n\t\tid = self.get_uint()\n\t\tself.xc.medialib_get_info(id, MediainfoRes)\n\nxc = xmmsclient.XMMS ()\nxc.connect()\n\t\nxc.signal_playback_playtime(PlaytimeRes)\n#res = xc.broadcast_playback_current_id(CurrentIDRes)\n#res.xc = xc\n\nxc.python_loop()\n\n",
+        );
+    }
+
+    #[test]
     fn similarity_floors_to_a_percent_like_git() {
         for max in 1..=2000u32 {
             for copied in max / 2..=max {
