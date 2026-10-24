@@ -7,6 +7,7 @@ use gix::bstr::{BStr, ByteSlice as _};
 use gix::diff::blob::sources::byte_lines;
 use gix::diff::blob::{Algorithm, Hunk, InternedInput, diff_with_slider_heuristics};
 use gix::object::tree::diff::ChangeDetached;
+use gix::objs::TreeRefIter;
 use gix::objs::tree::{EntryKind, EntryMode};
 use gix::prelude::ObjectIdExt as _;
 use gix::revision::walk::Sorting;
@@ -60,12 +61,14 @@ pub(crate) fn write_series(
     max_blob_bytes: u64,
     out: &mut impl Write,
 ) -> anyhow::Result<()> {
+    // gix builds this from the whole HEAD tree in a bare repo, so once per series rather than per commit
+    let mut cache = repo.diff_resource_cache_for_tree_diff()?;
     for (index, &commit) in commits.iter().enumerate() {
         if index > 0 {
             out.write_all(b"\n")?;
         }
         let number = (commits.len() > 1).then_some((index + 1, commits.len()));
-        write_patch(repo, commit, number, max_blob_bytes, out)?;
+        write_patch(repo, &mut cache, commit, number, max_blob_bytes, out)?;
         write!(out, "-- \n{signature}\n\n")?;
     }
     Ok(())
@@ -73,6 +76,7 @@ pub(crate) fn write_series(
 
 fn write_patch(
     repo: &gix::Repository,
+    cache: &mut gix::diff::blob::Platform,
     id: ObjectId,
     number: Option<(usize, usize)>,
     max_blob_bytes: u64,
@@ -105,15 +109,25 @@ fn write_patch(
         ..rewrites
     });
     let options = gix::diff::Options::default().with_rewrites(rewrites);
-    let mut changes: Vec<ChangeDetached> = repo
-        .diff_tree_to_tree(Some(&old_tree), Some(&commit.tree()?), options)?
-        .into_iter()
-        .filter(|change| {
-            let (old, new) = sides(change);
-            !old.is_some_and(|side| side.mode.is_tree())
-                && !new.is_some_and(|side| side.mode.is_tree())
-        })
-        .collect();
+    let new_tree = commit.tree()?;
+    let mut changes: Vec<ChangeDetached> = Vec::new();
+    gix::diff::tree_with_rewrites(
+        TreeRefIter::from_bytes(&old_tree.data, old_tree.id.kind()),
+        TreeRefIter::from_bytes(&new_tree.data, new_tree.id.kind()),
+        cache,
+        &mut Default::default(),
+        &repo.objects,
+        |change| -> Result<_, std::convert::Infallible> {
+            changes.push(change.into_owned());
+            Ok(std::ops::ControlFlow::Continue(()))
+        },
+        options.into(),
+    )?;
+    cache.clear_resource_cache_keep_allocation();
+    changes.retain(|change| {
+        let (old, new) = sides(change);
+        !old.is_some_and(|side| side.mode.is_tree()) && !new.is_some_and(|side| side.mode.is_tree())
+    });
     if changes.is_empty() {
         return Ok(());
     }
