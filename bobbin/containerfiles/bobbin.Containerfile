@@ -34,6 +34,7 @@ RUN sed -i \
       -e '/^knot-[a-z0-9-]* = { path = "knot2\/crates\//d' \
       -e '/^gitmirror-[a-z0-9-]* = { path = "gitmirror\/crates\//d' \
       -e '/^gix-pack = { path = "knot2\/third_party\/gix-pack" }/d' \
+      -e '/^gix-imara-diff = { path = "knot2\/third_party\/gix-imara-diff" }/d' \
       Cargo.toml
 
 # the recipe only changes with manifests and the lockfile, so a source-only
