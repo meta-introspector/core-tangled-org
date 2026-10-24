@@ -89,7 +89,7 @@ fn write_patch(
     let mut head = Vec::new();
     writeln!(head, "From {id} Mon Sep 17 00:00:00 2001").expect("vec write");
     write_from(&mut head, author.name, author.email);
-    writeln!(head, "Date: {}", rfc2822_date(author.time()?)?)?;
+    writeln!(head, "Date: {}", rfc2822_date(author.time)?).expect("vec write");
     write_message(&mut head, decoded.message, number);
     out.write_all(&head)?;
 
@@ -180,18 +180,38 @@ fn write_from(buf: &mut Vec<u8>, name: &BStr, email: &BStr) {
     buf.extend_from_slice(b">\n");
 }
 
-fn rfc2822_date(time: gix::date::Time) -> anyhow::Result<String> {
-    let local = chrono::DateTime::from_timestamp(time.seconds + i64::from(time.offset), 0)
+/// like git, a broken zone like `+5785265` still shifts the time, past an int it is 0, minutes*60 wraps
+fn rfc2822_date(raw: &str) -> anyhow::Result<String> {
+    let mut fields = raw.split_ascii_whitespace();
+    let seconds: i64 = fields
+        .next()
+        .and_then(|field| field.parse().ok())
+        .unwrap_or(0);
+    let zone = fields.next().map_or(0, leading_number);
+    let zone = i32::try_from(zone)
+        .ok()
+        .filter(|zone| *zone != i32::MIN && *zone != i32::MAX)
+        .unwrap_or(0);
+    let minutes = zone.signum() * (zone.abs() / 100 * 60 + zone.abs() % 100);
+    let local = seconds
+        .checked_add(minutes.wrapping_mul(60).into())
+        .and_then(|local| chrono::DateTime::from_timestamp(local, 0))
         .context("commit timestamp out of range")?
         .naive_utc();
-    let sign = if time.offset < 0 { '-' } else { '+' };
-    let minutes = time.offset.unsigned_abs() / 60;
     Ok(format!(
-        "{} {sign}{:02}{:02}",
-        local.format("%a, %-d %b %Y %H:%M:%S"),
-        minutes / 60,
-        minutes % 60
+        "{} {zone:+05}",
+        local.format("%a, %-d %b %Y %H:%M:%S")
     ))
+}
+
+fn leading_number(text: &str) -> i64 {
+    let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+    let end = digits
+        .bytes()
+        .position(|byte| !byte.is_ascii_digit())
+        .unwrap_or(digits.len());
+    let value: i64 = digits[..end].parse().unwrap_or(0);
+    if text.starts_with('-') { -value } else { value }
 }
 
 fn write_message(buf: &mut Vec<u8>, message: &BStr, number: Option<(usize, usize)>) {
@@ -1526,6 +1546,46 @@ mod tests {
             without_similarity(&ours).to_str_lossy(),
             without_similarity(&theirs).to_str_lossy()
         );
+    }
+
+    /// git won't write a broken zone itself, so the commit is hashed by hand
+    fn zoned(zone: &str) -> (tempfile::TempDir, ObjectId, ObjectId) {
+        let dir = init();
+        let root = dir.path();
+        write(root, "a.txt", "a\n");
+        let base = commit(root, "root");
+        write(root, "a.txt", "b\n");
+        git(root, &["add", "-A"]);
+        let tree = git(root, &["write-tree"]);
+        let raw = format!(
+            "tree {}\nparent {base}\nauthor a <a@example.com> 2212270408 {zone}\n\
+             committer a <a@example.com> 2212270408 {zone}\n\nzone\n",
+            tree.trim_ascii().to_str_lossy()
+        );
+        let hash = [
+            "hash-object",
+            "-t",
+            "commit",
+            "-w",
+            "--literally",
+            "--stdin",
+        ];
+        let out = git_stdin(root, &hash, raw.as_bytes());
+        let tip = ObjectId::from_hex(out.trim_ascii()).unwrap();
+        (dir, base, tip)
+    }
+
+    #[test]
+    fn broken_time_zones_shift_the_date_like_git() {
+        for (zone, date) in [
+            ("+5785265", "Fri, 14 Sep 2046 12:38:28 +5785265"),
+            ("+2147483646", "Tue, 7 Feb 2040 23:50:40 +2147483646"),
+            ("+300000000000000000", "Tue, 7 Feb 2040 23:33:28 +0000"),
+        ] {
+            let (dir, base, tip) = zoned(zone);
+            let ours = assert_reads_like_git(dir.path(), base, tip);
+            assert!(ours.contains_str(format!("Date: {date}\n")));
+        }
     }
 
     #[test]
