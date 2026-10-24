@@ -3,6 +3,7 @@
 @layer components {
 	.markup {
 		@apply typography-paragraph-body text-foreground-default;
+		overflow-wrap: break-word;
 	}
 
 	.markup > :first-child,
@@ -130,7 +131,7 @@
 	}
 
 	.markup :where([data-codeblock]) > pre {
-		@apply m-none min-h-0 flex-1 overflow-hidden rounded-none border-none;
+		@apply m-none min-h-0 flex-1 overflow-x-auto overflow-y-hidden rounded-none border-none;
 	}
 
 	.markup :where([data-codeblock][data-expanded]) > pre {

@@ -186,7 +186,7 @@
 	</span>
 	{#if hasBody && expanded}
 		<p
-			class="order-2 col-span-full pb-xs typography-paragraph-small whitespace-pre-wrap text-foreground-muted md:order-0 md:col-span-1 md:col-start-3 md:row-start-2"
+			class="order-2 col-span-full pb-xs typography-paragraph-small wrap-anywhere whitespace-pre-wrap text-foreground-muted md:order-0 md:col-span-1 md:col-start-3 md:row-start-2"
 		>
 			{commit.body}
 		</p>

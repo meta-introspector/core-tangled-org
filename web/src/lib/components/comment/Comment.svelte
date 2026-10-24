@@ -10,7 +10,7 @@
 			content: "col-start-2",
 			editor: "mt-2xs",
 			markup: "markup mt-2xs",
-			plain: "mt-2xs whitespace-pre-wrap text-foreground-default",
+			plain: "mt-2xs wrap-anywhere whitespace-pre-wrap text-foreground-default",
 			reactions: "mt-xs"
 		},
 		variants: {

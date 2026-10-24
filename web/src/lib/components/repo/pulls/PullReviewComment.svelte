@@ -233,7 +233,7 @@
 				<article
 					data-testid="reviewCommentBody"
 					data-rkey={comment.rkey}
-					class="mt-2xs whitespace-pre-wrap"
+					class="mt-2xs wrap-anywhere whitespace-pre-wrap"
 				>
 					{comment.body}
 				</article>

@@ -23,7 +23,10 @@
 		{@html bodyHtml}
 	</article>
 {:else if body}
-	<article data-testid="ticketBody" class="whitespace-pre-wrap text-foreground-default">
+	<article
+		data-testid="ticketBody"
+		class="wrap-anywhere whitespace-pre-wrap text-foreground-default"
+	>
 		{body}
 	</article>
 {/if}

@@ -39,7 +39,7 @@
 			<span class="space-x-1.5">
 				<a
 					href={resolve(`${base}/commit/${commit.hash}` as "/")}
-					class="text-foreground-default no-underline after:absolute after:inset-0 hover:no-underline"
+					class="wrap-break-word text-foreground-default no-underline after:absolute after:inset-0 hover:no-underline"
 				>
 					{commit.subject}
 				</a>
@@ -143,7 +143,7 @@
 
 			{#if hasBodyBeyondSignOffs(commit.body) && expanded[commit.hash]}
 				<p
-					class="relative mt-xs typography-paragraph-small whitespace-pre-wrap text-foreground-muted"
+					class="relative mt-xs typography-paragraph-small wrap-anywhere whitespace-pre-wrap text-foreground-muted"
 				>
 					{commit.body}
 				</p>

@@ -162,6 +162,6 @@
 	</div>
 	{#if hasBody && expanded}
 		<pre
-			class="col-span-2 col-start-2 row-start-2 mb-xs hidden typography-monospace-regular whitespace-pre-wrap sm:block">{commit.body}</pre>
+			class="col-span-2 col-start-2 row-start-2 mb-xs hidden typography-monospace-regular wrap-anywhere whitespace-pre-wrap sm:block">{commit.body}</pre>
 	{/if}
 </div>

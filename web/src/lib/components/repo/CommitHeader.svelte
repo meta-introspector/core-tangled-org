@@ -5,8 +5,8 @@
 		slots: {
 			root: "flex flex-col gap-md text-foreground-default",
 			header: "flex flex-col gap-xs",
-			headerSubject: "typography-paragraph-large",
-			headerBody: "typography-monospace-regular whitespace-pre-wrap",
+			headerSubject: "min-w-0 typography-paragraph-large wrap-break-word",
+			headerBody: "typography-monospace-regular wrap-anywhere whitespace-pre-wrap",
 			commitDetails: "flex flex-col gap-xs typography-paragraph-regular",
 			commitDetailsRow: "inline-flex flex-wrap items-center",
 			commitDetailsTitle: "w-32 text-foreground-muted select-none"
@@ -71,7 +71,7 @@
 					<Pending>
 						{#each await refNames as name (name)}
 							<span
-								class="ml-2xs min-w-0 rounded-md bg-background-inset px-2xs typography-monospace-regular font-normal text-foreground-default"
+								class="ml-2xs min-w-0 rounded-md bg-background-inset px-2xs typography-monospace-regular font-normal wrap-anywhere text-foreground-default"
 							>
 								{name}
 							</span>
