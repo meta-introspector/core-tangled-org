@@ -126,6 +126,16 @@ func TestSparseSync_Sha256DanglingHeadByRef(t *testing.T) {
 	}
 }
 
+func TestRefContainsCommit_Sha256Remote(t *testing.T) {
+	src, run := newGitRepo(t, "--object-format=sha256")
+	sha := commitWorkflow(t, src, run)
+
+	got, err := RefContainsCommit(context.Background(), src, "refs/heads/main", sha)
+	if err != nil || !got {
+		t.Fatalf("RefContainsCommit() = %t, err = %v, want true on a sha256 remote", got, err)
+	}
+}
+
 func TestRefContainsCommit(t *testing.T) {
 	src, run := newGitRepo(t)
 

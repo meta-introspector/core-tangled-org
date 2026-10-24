@@ -170,7 +170,7 @@ func RefContainsCommit(ctx context.Context, cloneUri, ref, sha string) (bool, er
 	}
 	defer os.RemoveAll(path)
 
-	if err := Run(ctx, "init", path); err != nil {
+	if err := Run(ctx, "init", "-q", "--object-format="+objectFormat(ctx, cloneUri, ref), path); err != nil {
 		return false, fmt.Errorf("git init: %w", err)
 	}
 	if err := Run(ctx, "-C", path, "remote", "add", "origin", cloneUri); err != nil {
