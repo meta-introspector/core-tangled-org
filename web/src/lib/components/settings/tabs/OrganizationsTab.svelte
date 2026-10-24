@@ -114,6 +114,7 @@
 		<SettingsList>
 			{#each filtered as organization (organization.did)}
 				<SettingsRow
+					stack
 					icon={Building}
 					title={organization.handle}
 					href={`/${profileIdentifier(organization.handle, organization.did)}`}

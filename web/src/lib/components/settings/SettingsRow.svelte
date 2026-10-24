@@ -72,16 +72,21 @@
 		{@render label()}
 	{:else}
 		<span class="flex min-w-0 flex-col gap-2xs">
-			<span class="flex items-center gap-xs">
+			<span class="flex min-w-0 flex-wrap items-center gap-xs">
 				{#if Glyph}
 					<Glyph class="size-3.5 shrink-0 text-foreground-default" aria-hidden="true" />
 				{/if}
 				{#if href}
-					<Link href={resolve(href as "/")} variant="inherit">{title}</Link>
+					<Link
+						href={resolve(href as "/")}
+						variant="inherit"
+						class="min-w-0 wrap-anywhere">{title}</Link
+					>
 				{:else}
 					<span
 						data-testid="settingsRowTitle"
-						class="typography-paragraph-regular text-foreground-default">{title}</span
+						class="min-w-0 typography-paragraph-regular wrap-anywhere text-foreground-default"
+						>{title}</span
 					>
 				{/if}
 				{#if tags}
@@ -92,7 +97,9 @@
 				{@render meta()}
 			{:else}
 				{#each lines as line (line)}
-					<span class="typography-paragraph-regular text-foreground-muted">{line}</span>
+					<span class="typography-paragraph-regular wrap-anywhere text-foreground-muted"
+						>{line}</span
+					>
 				{/each}
 			{/if}
 		</span>
