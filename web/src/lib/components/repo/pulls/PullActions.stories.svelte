@@ -37,6 +37,11 @@
 <!-- the merge check found conflicts, so the merge is blocked -->
 <Story name="Merge conflict blocks rebase" args={{ conflicted: true }} />
 
+<!-- the mirror hasn't fetched the fork's head yet, so the rebase waits and the check retries -->
+<Story name="Waiting for the mirror" args={{ waitingForMirror: "waiting" }} />
+
+<Story name="Mirror still behind after retries" args={{ waitingForMirror: "stalled" }} />
+
 <Story name="Loading" args={{ loading: true }} />
 
 <Story name="Error" args={{ error: "Merge failed: 3 files conflict with the target branch." }} />

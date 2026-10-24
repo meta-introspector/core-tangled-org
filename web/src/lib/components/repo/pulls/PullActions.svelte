@@ -21,6 +21,8 @@
 	import { mobile } from "#lib/mobile.svelte.ts";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import SplitButton from "#lib/components/ui/SplitButton.svelte";
+	import Spinner from "#lib/components/ui/Spinner.svelte";
+	import type { MirrorWait } from "#lib/components/repo/pulls/mirrorBehind.ts";
 	import type { TicketState } from "#lib/api/records.ts";
 
 	interface Props {
@@ -30,6 +32,8 @@
 		canMerge?: boolean;
 		/** the merge check found conflicts, so the git-side merges cannot run */
 		conflicted?: boolean;
+		/** the mirror doesn't have the pull's head yet, so the git-side merges cannot run */
+		waitingForMirror?: MirrorWait;
 		/** the viewer may push to the source repo and the branch is still there */
 		canDeleteBranch?: boolean;
 		branch?: string;
@@ -45,6 +49,7 @@
 		canChangeState = false,
 		canMerge = false,
 		conflicted = false,
+		waitingForMirror,
 		canDeleteBranch = false,
 		branch = "",
 		onChangeState,
@@ -93,7 +98,7 @@
 				bind:selected={mergeChoice}
 				{options}
 				{loading}
-				disabled={armed.style !== "manual" && conflicted}
+				disabled={armed.style !== "manual" && (conflicted || !!waitingForMirror)}
 			/>
 		{/if}
 	{:else}
@@ -120,6 +125,23 @@
 		{/if}
 	{/if}
 </div>
+{#if pullState === "open" && canMerge && waitingForMirror}
+	<div
+		data-testid="mirrorWait"
+		data-state={waitingForMirror}
+		class="flex items-center gap-xs typography-paragraph-small text-foreground-muted"
+	>
+		{#if waitingForMirror === "waiting"}
+			<Spinner class="size-3.5 shrink-0" />
+			<span>Still preparing this pull, merging will be available in a moment.</span>
+		{:else}
+			<span
+				>Still preparing this pull, it's taking longer than usual. Refresh the page to check
+				again.</span
+			>
+		{/if}
+	</div>
+{/if}
 <ErrorAlert label={error} />
 <ConfirmModal
 	bind:open={deleteConfirmOpen}

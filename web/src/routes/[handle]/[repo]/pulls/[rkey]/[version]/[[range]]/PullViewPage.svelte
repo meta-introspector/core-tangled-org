@@ -75,6 +75,12 @@
 	import type { Range } from "#lib/components/ui/RangeSelector.svelte";
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
 	import PullActions from "#lib/components/repo/pulls/PullActions.svelte";
+	import {
+		explainMirrorBehind,
+		isMirrorBehind,
+		mirrorWait,
+		retryWhileMirrorBehind
+	} from "#lib/components/repo/pulls/mirrorBehind.ts";
 	import PullApproveCi, {
 		type PullCiApproval
 	} from "#lib/components/repo/pulls/PullApproveCi.svelte";
@@ -135,8 +141,16 @@
 		void notifications.markEntityVisited(entityUri);
 	});
 
+	let mirrorBehind = $state(false);
+	let checkRun = 0;
+	// leaving the page stops a pending retry
+	$effect(() => () => void checkRun++);
 	const check = createLoad(async () => {
-		if (pullState !== "open" || !data.repo.repoDid || !head) return undefined;
+		const run = ++checkRun;
+		if (pullState !== "open" || !data.repo.repoDid || !head) {
+			mirrorBehind = false;
+			return undefined;
+		}
 		const bobbin = createBobbinClient({
 			serviceUrl: data.publicConfig.bobbinUrl,
 			fetch: globalThis.fetch
@@ -146,13 +160,23 @@
 			repo: data.repo.repoDid,
 			ref: `refs/heads/${pull.targetBranch}`
 		});
-		return await mergeCheck(bobbin, {
-			targetRepo: data.repo.repoDid as Did,
-			targetCommit: target.oid,
-			sourceRepo: data.repo.repoDid as Did,
-			sourceCommit: head
-		});
+		const result = await retryWhileMirrorBehind(
+			() =>
+				mergeCheck(bobbin, {
+					targetRepo: data.repo.repoDid as Did,
+					targetCommit: target.oid,
+					sourceRepo: data.repo.repoDid as Did,
+					sourceCommit: head
+				}),
+			{
+				onBehind: () => (mirrorBehind = true),
+				stopped: () => run !== checkRun
+			}
+		);
+		if (run === checkRun) mirrorBehind = false;
+		return result;
 	});
+	const waitingForMirror = $derived(mirrorWait(check, mirrorBehind));
 
 	const CONFLICT_PREVIEW_COUNT = 10;
 
@@ -658,6 +682,9 @@
 			target: { repo: repoDid, branch: pull.targetBranch, commit: target.oid },
 			source: { repo: repoDid, commit: head },
 			style: "rebase"
+		}).catch((cause: unknown) => {
+			if (isMirrorBehind(cause)) void check.run();
+			throw explainMirrorBehind(cause);
 		});
 		await setStatus.run("completed");
 	});
@@ -935,6 +962,7 @@
 	<PullActions
 		pullState={pull.state}
 		conflicted={check.data?.isConflicted ?? false}
+		{waitingForMirror}
 		canChangeState={isAuthor || canPush}
 		canMerge={canPush && !!head && !(doMerge.cause instanceof StaleEditError)}
 		{canDeleteBranch}
