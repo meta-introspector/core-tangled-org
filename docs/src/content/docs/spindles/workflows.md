@@ -566,6 +566,11 @@ installed. `nixos`, `alpine` and `almalinux10` are the images built from
 the Tangled repository. If `image` is omitted, the spindle's configured
 default image is used (`nixos-x86_64` unless the operator changed it).
 
+In every image, `nixpkgs` (as in `nix shell nixpkgs#hello` or
+`<nixpkgs>`) is the nixpkgs revision the image was built from, and
+`nix flake metadata nixpkgs` prints it. `unstable` is the latest
+nixpkgs-unstable, as in `nix shell unstable#hello`.
+
 #### Dependencies
 
 On the microVM engine, `dependencies` is a flat list of packages that
@@ -578,13 +583,16 @@ devshell from your dependencies and uses it for each step. For example,
 adding `pkg-config` and `openssl` is enough for the `openssl-sys` crate
 to build in a Rust project.
 
-A bare name like `go` is looked up in nixpkgs. You can also point at any
-flake with the `flakeref#attr` syntax, so `github:nixos/nixpkgs#hello`
-pulls `hello` straight out of that flake.
+A bare name like `go` is looked up in the image's nixpkgs, so it is the
+same `go` as `nixpkgs#go` in a step. You can also point at any flake with
+the `flakeref#attr` syntax, so `unstable#go` takes `go` from
+nixpkgs-unstable and `github:nixos/nixpkgs#hello` pulls `hello` straight
+out of that flake.
 
 ```yaml
 dependencies:
   - go
+  - unstable#zig
   - github:nixos/nixpkgs#hello
 ```
 

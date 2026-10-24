@@ -135,6 +135,12 @@ nix build .#spindle-alpine-image
 nix build .#spindle-almalinux10-image
 ```
 
+In all three, `nixpkgs` in the guest's flake registry and `NIX_PATH` is
+the revision of the flake's locked `nixpkgs` input, and `unstable` is
+`https://channels.nixos.org/nixpkgs-unstable/nixexprs.tar.zst`. The NixOS
+image carries that nixpkgs in its store; the Alpine and AlmaLinux images
+fetch it from `github.com` (about 50 MB) the first time a step uses it.
+
 A custom image must start the `shuttle` guest agent, include an
 unprivileged `spindle-workflow` user with a login shell, and provide
 `/workspace/repo`. The default image is `nixos-x86_64` for the binary
