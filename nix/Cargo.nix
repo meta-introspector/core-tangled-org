@@ -93,6 +93,16 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
+    "bobbin-languages" = rec {
+      packageId = "bobbin-languages";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "bobbin-languages";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
     "bobbin-query" = rec {
       packageId = "bobbin-query";
       build = internal.buildRustCrateWithFeatures {
@@ -2628,6 +2638,54 @@ rec {
         };
         resolvedDefaultFeatures = [ "default" ];
       };
+      "backon" = rec {
+        crateName = "backon";
+        version = "1.6.0";
+        edition = "2024";
+        sha256 = "1vzphngmym91xh29x7px6vw1xgcv5vjzw86b9zy6ddkm329hxyyg";
+        license = "Apache-2.0";
+        dependencies = [
+          {
+            name = "fastrand";
+            packageId = "fastrand";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            optional = true;
+            target = { target, features }: (!("wasm32" == target."arch" or null));
+          }
+        ];
+        devDependencies = [
+          {
+            name = "tokio";
+            packageId = "tokio";
+            target = { target, features }: (!("wasm32" == target."arch" or null));
+            features = [ "time" "rt" "macros" "sync" "rt-multi-thread" ];
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            usesDefaultFeatures = false;
+            target = { target, features }: ("wasm32" == target."arch" or null);
+            features = [ "macros" "rt" "sync" ];
+          }
+        ];
+        features = {
+          "default" = [ "std" "std-blocking-sleep" "tokio-sleep" "gloo-timers-sleep" ];
+          "embassy-sleep" = [ "embassy-time" ];
+          "embassy-time" = [ "dep:embassy-time" ];
+          "futures-timer" = [ "dep:futures-timer" ];
+          "futures-timer-sleep" = [ "futures-timer" ];
+          "gloo-timers" = [ "dep:gloo-timers" ];
+          "gloo-timers-sleep" = [ "gloo-timers/futures" ];
+          "std" = [ "fastrand/std" ];
+          "tokio" = [ "dep:tokio" ];
+          "tokio-sleep" = [ "tokio/time" ];
+        };
+        resolvedDefaultFeatures = [ "std" "tokio" "tokio-sleep" ];
+      };
       "base-x" = rec {
         crateName = "base-x";
         version = "0.2.11";
@@ -3139,6 +3197,10 @@ rec {
             packageId = "bobbin-knot-proxy";
           }
           {
+            name = "bobbin-languages";
+            packageId = "bobbin-languages";
+          }
+          {
             name = "bobbin-record-lru";
             packageId = "bobbin-record-lru";
           }
@@ -3439,6 +3501,10 @@ rec {
             packageId = "bobbin-knot-proxy";
           }
           {
+            name = "bobbin-languages";
+            packageId = "bobbin-languages";
+          }
+          {
             name = "bobbin-record-lru";
             packageId = "bobbin-record-lru";
           }
@@ -3659,6 +3725,83 @@ rec {
           {
             name = "wiremock";
             packageId = "wiremock";
+          }
+        ];
+
+      };
+      "bobbin-languages" = rec {
+        crateName = "bobbin-languages";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../bobbin/crates/languages; };
+        libName = "bobbin_languages";
+        license = "MIT";
+        dependencies = [
+          {
+            name = "backon";
+            packageId = "backon";
+            usesDefaultFeatures = false;
+            features = [ "std" "tokio-sleep" ];
+          }
+          {
+            name = "bobbin-knot-proxy";
+            packageId = "bobbin-knot-proxy";
+          }
+          {
+            name = "futures";
+            packageId = "futures";
+          }
+          {
+            name = "gix-hash";
+            packageId = "gix-hash";
+            features = [ "sha1" "sha256" ];
+          }
+          {
+            name = "http";
+            packageId = "http";
+          }
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "parking_lot";
+            packageId = "parking_lot";
+          }
+          {
+            name = "scc";
+            packageId = "scc";
+          }
+          {
+            name = "serde";
+            packageId = "serde";
+            features = [ "derive" ];
+          }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+            features = [ "raw_value" ];
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
+          }
+          {
+            name = "tokio-util";
+            packageId = "tokio-util";
+            features = [ "rt" ];
+          }
+          {
+            name = "tracing";
+            packageId = "tracing";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "test-util" ];
           }
         ];
 
@@ -4213,6 +4356,10 @@ rec {
           {
             name = "bobbin-knot-proxy";
             packageId = "bobbin-knot-proxy";
+          }
+          {
+            name = "bobbin-languages";
+            packageId = "bobbin-languages";
           }
           {
             name = "bobbin-query";
@@ -11146,6 +11293,12 @@ rec {
             packageId = "serde_ipld_dagcbor";
           }
           {
+            name = "sqlx";
+            packageId = "sqlx";
+            usesDefaultFeatures = false;
+            features = [ "runtime-tokio" "tls-rustls-aws-lc-rs" "postgres" "chrono" "macros" "migrate" ];
+          }
+          {
             name = "tokio";
             packageId = "tokio";
             features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "macros" "io-util" ];
@@ -12680,7 +12833,7 @@ rec {
         crateName = "gix-imara-diff";
         version = "0.2.2";
         edition = "2024";
-        sha256 = "069c9v042ich1mrr4ybz5pxr0yh9d6wywl27c10yrl2kv903sx8r";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/third_party/gix-imara-diff; };
         libName = "gix_imara_diff";
         license = "Apache-2.0";
         authors = [
