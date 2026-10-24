@@ -9,12 +9,14 @@ export * as OrgTangledActorGetTrending from "./types/org/tangled/actor/getTrendi
 export * as OrgTangledActorProfile from "./types/org/tangled/actor/profile.js";
 export * as OrgTangledActorSearchActorsTypeahead from "./types/org/tangled/actor/searchActorsTypeahead.js";
 export * as OrgTangledBobbinAwaitRecord from "./types/org/tangled/bobbin/awaitRecord.js";
+export * as OrgTangledCiApprovePipeline from "./types/org/tangled/ci/approvePipeline.js";
 export * as OrgTangledCiCancelPipeline from "./types/org/tangled/ci/cancelPipeline.js";
 export * as OrgTangledCiGetPipeline from "./types/org/tangled/ci/getPipeline.js";
 export * as OrgTangledCiGetWorkflowDefinition from "./types/org/tangled/ci/getWorkflowDefinition.js";
 export * as OrgTangledCiListWorkflowDefinitions from "./types/org/tangled/ci/listWorkflowDefinitions.js";
 export * as OrgTangledCiPipeline from "./types/org/tangled/ci/pipeline.js";
 export * as OrgTangledCiQueryPipelines from "./types/org/tangled/ci/queryPipelines.js";
+export * as OrgTangledCiRetryPipeline from "./types/org/tangled/ci/retryPipeline.js";
 export * as OrgTangledCiSubscribePipelineLogs from "./types/org/tangled/ci/subscribePipelineLogs.js";
 export * as OrgTangledCiTriggerManual from "./types/org/tangled/ci/trigger/manual.js";
 export * as OrgTangledCiTriggerSchedule from "./types/org/tangled/ci/trigger/schedule.js";

@@ -21,6 +21,12 @@ const _mainSchema = /*#__PURE__*/ v.object({
    */
   ref: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
   repo: /*#__PURE__*/ v.didString(),
+  /**
+   * Workflow names to run. When not provided, every dispatchable workflow is run.
+   */
+  workflows: /*#__PURE__*/ v.optional(
+    /*#__PURE__*/ v.array(/*#__PURE__*/ v.string()),
+  ),
 });
 const _pairSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(

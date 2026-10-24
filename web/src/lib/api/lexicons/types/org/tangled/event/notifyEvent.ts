@@ -1,7 +1,7 @@
 import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
-import * as OrgTangledEventPullRequest from "./pullRequest.js";
+import * as OrgTangledCiTriggerManual from "../ci/trigger/manual.js";
 import * as OrgTangledEventPush from "./push.js";
 
 const _mainSchema = /*#__PURE__*/ v.procedure("org.tangled.event.notifyEvent", {
@@ -14,7 +14,7 @@ const _mainSchema = /*#__PURE__*/ v.procedure("org.tangled.event.notifyEvent", {
        */
       get event() {
         return /*#__PURE__*/ v.variant([
-          OrgTangledEventPullRequest.mainSchema,
+          OrgTangledCiTriggerManual.mainSchema,
           OrgTangledEventPush.mainSchema,
         ]);
       },

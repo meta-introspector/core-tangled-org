@@ -24,6 +24,8 @@ type CiTriggerManual struct {
 	// ref: Optional ref the commit was resolved from.
 	Ref  *string `json:"ref,omitempty" cborgen:"ref,omitempty"`
 	Repo string  `json:"repo" cborgen:"repo"`
+	// workflows: Workflow names to run. When not provided, every dispatchable workflow is run.
+	Workflows []string `json:"workflows,omitempty" cborgen:"workflows,omitempty"`
 }
 
 // CiTriggerManual_Pair is a "pair" in the org.tangled.ci.trigger.manual schema.

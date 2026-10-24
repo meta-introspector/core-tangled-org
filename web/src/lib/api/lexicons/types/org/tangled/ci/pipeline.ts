@@ -18,7 +18,7 @@ const _mainSchema = /*#__PURE__*/ v.object({
   /**
    * Spindle-local pipeline id
    */
-  id: /*#__PURE__*/ v.string(),
+  id: /*#__PURE__*/ v.recordKeyString(),
   /**
    * Repository DID
    */
@@ -83,11 +83,11 @@ const _workflowSchema = /*#__PURE__*/ v.object({
    * Workflow status
    */
   status: /*#__PURE__*/ v.literalEnum([
+    "blocked",
     "cancelled",
     "failed",
     "pending",
     "running",
-    "scheduled",
     "success",
     "timeout",
   ]),

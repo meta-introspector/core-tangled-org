@@ -26,18 +26,18 @@ type EventNotifyEvent_Input struct {
 
 // Tangled event object
 type EventNotifyEvent_Input_Event struct {
-	EventPush        *EventPush
-	EventPullRequest *EventPullRequest
+	CiTriggerManual *CiTriggerManual
+	EventPush       *EventPush
 }
 
 func (t *EventNotifyEvent_Input_Event) MarshalJSON() ([]byte, error) {
+	if t.CiTriggerManual != nil {
+		t.CiTriggerManual.LexiconTypeID = "org.tangled.ci.trigger.manual"
+		return json.Marshal(t.CiTriggerManual)
+	}
 	if t.EventPush != nil {
 		t.EventPush.LexiconTypeID = "org.tangled.event.push"
 		return json.Marshal(t.EventPush)
-	}
-	if t.EventPullRequest != nil {
-		t.EventPullRequest.LexiconTypeID = "org.tangled.event.pullRequest"
-		return json.Marshal(t.EventPullRequest)
 	}
 	return nil, fmt.Errorf("cannot marshal empty enum")
 }
@@ -48,12 +48,12 @@ func (t *EventNotifyEvent_Input_Event) UnmarshalJSON(b []byte) error {
 	}
 
 	switch typ {
+	case "org.tangled.ci.trigger.manual":
+		t.CiTriggerManual = new(CiTriggerManual)
+		return json.Unmarshal(b, t.CiTriggerManual)
 	case "org.tangled.event.push":
 		t.EventPush = new(EventPush)
 		return json.Unmarshal(b, t.EventPush)
-	case "org.tangled.event.pullRequest":
-		t.EventPullRequest = new(EventPullRequest)
-		return json.Unmarshal(b, t.EventPullRequest)
 
 	default:
 		return nil

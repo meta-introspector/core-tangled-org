@@ -1435,13 +1435,17 @@ func (t *CiTriggerManual) MarshalCBOR(w io.Writer) error {
 	}
 
 	cw := cbg.NewCborWriter(w)
-	fieldCount := 5
+	fieldCount := 6
 
 	if t.Inputs == nil {
 		fieldCount--
 	}
 
 	if t.Ref == nil {
+		fieldCount--
+	}
+
+	if t.Workflows == nil {
 		fieldCount--
 	}
 
@@ -1574,6 +1578,42 @@ func (t *CiTriggerManual) MarshalCBOR(w io.Writer) error {
 
 		}
 	}
+
+	// t.Workflows ([]string) (slice)
+	if t.Workflows != nil {
+
+		if len("workflows") > 1000000 {
+			return xerrors.Errorf("Value in field \"workflows\" was too long")
+		}
+
+		if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("workflows"))); err != nil {
+			return err
+		}
+		if _, err := cw.WriteString(string("workflows")); err != nil {
+			return err
+		}
+
+		if len(t.Workflows) > 8192 {
+			return xerrors.Errorf("Slice value in field t.Workflows was too long")
+		}
+
+		if err := cw.WriteMajorTypeHeader(cbg.MajArray, uint64(len(t.Workflows))); err != nil {
+			return err
+		}
+		for _, v := range t.Workflows {
+			if len(v) > 1000000 {
+				return xerrors.Errorf("Value in field v was too long")
+			}
+
+			if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len(v))); err != nil {
+				return err
+			}
+			if _, err := cw.WriteString(string(v)); err != nil {
+				return err
+			}
+
+		}
+	}
 	return nil
 }
 
@@ -1602,7 +1642,7 @@ func (t *CiTriggerManual) UnmarshalCBOR(r io.Reader) (err error) {
 
 	n := extra
 
-	nameBuf := make([]byte, 6)
+	nameBuf := make([]byte, 9)
 	for i := uint64(0); i < n; i++ {
 		nameLen, ok, err := cbg.ReadFullStringIntoBuf(cr, nameBuf, 1000000)
 		if err != nil {
@@ -1717,6 +1757,46 @@ func (t *CiTriggerManual) UnmarshalCBOR(r io.Reader) (err error) {
 							}
 						}
 
+					}
+
+				}
+			}
+			// t.Workflows ([]string) (slice)
+		case "workflows":
+
+			maj, extra, err = cr.ReadHeader()
+			if err != nil {
+				return err
+			}
+
+			if extra > 8192 {
+				return fmt.Errorf("t.Workflows: array too large (%d)", extra)
+			}
+
+			if maj != cbg.MajArray {
+				return fmt.Errorf("expected cbor array")
+			}
+
+			if extra > 0 {
+				t.Workflows = make([]string, extra)
+			}
+
+			for i := 0; i < int(extra); i++ {
+				{
+					var maj byte
+					var extra uint64
+					var err error
+					_ = maj
+					_ = extra
+					_ = err
+
+					{
+						sval, err := cbg.ReadStringWithMax(cr, 1000000)
+						if err != nil {
+							return err
+						}
+
+						t.Workflows[i] = string(sval)
 					}
 
 				}
