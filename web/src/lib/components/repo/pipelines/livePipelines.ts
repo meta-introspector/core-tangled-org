@@ -21,7 +21,11 @@ const pageVisibility: Visibility = {
 };
 
 const hasLivePipelines = (pipelines: PipelineSummary[]): boolean =>
-	pipelines.some((pipeline) => isLive(aggregateStatus(pipeline)));
+	pipelines.some((pipeline) => {
+		const status = aggregateStatus(pipeline);
+		// approval starts the run without anything else changing on the page
+		return status === "blocked" || isLive(status);
+	});
 
 export const pollPipelineCollection = (
 	initial: PipelineSummary[],

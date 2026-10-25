@@ -4,6 +4,7 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 	import Check from "$icon/check";
 	import CircleDashed from "$icon/circle-dashed";
+	import CirclePause from "$icon/circle-pause";
 	import CircleSlash from "$icon/circle-slash";
 	import ClockAlert from "$icon/clock-alert";
 	import RefreshCw from "$icon/refresh-cw";
@@ -11,6 +12,7 @@
 	import type { PipelineStatus } from "#lib/components/repo/types.ts";
 
 	export const STATUS_ICONS: Record<PipelineStatus, Component<SvelteHTMLElements["svg"]>> = {
+		blocked: CirclePause,
 		pending: CircleDashed,
 		running: RefreshCw,
 		success: Check,
@@ -22,6 +24,7 @@
 	export const pipelineStatusIcon = tv({
 		variants: {
 			status: {
+				blocked: "text-foreground-muted",
 				pending: "text-foreground-muted",
 				running: "animate-[spin_2s_linear_infinite] text-foreground-warning",
 				success: "text-foreground-success",

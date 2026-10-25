@@ -5,11 +5,7 @@ import { publicOnly } from "#lib/publicFetch.ts";
 import type * as GetPipeline from "#lib/api/lexicons/types/org/tangled/ci/getPipeline.ts";
 import type * as Pipeline from "#lib/api/lexicons/types/org/tangled/ci/pipeline.ts";
 import type * as QueryPipelines from "#lib/api/lexicons/types/org/tangled/ci/queryPipelines.ts";
-import type {
-	PipelineStatus,
-	PipelineSummary,
-	PipelineTrigger
-} from "#lib/components/repo/types.ts";
+import type { PipelineSummary, PipelineTrigger } from "#lib/components/repo/types.ts";
 
 const asParams = (params: object): Record<string, QueryValue> =>
 	params as unknown as Record<string, QueryValue>;
@@ -84,7 +80,7 @@ export const toPipelineSummary = (pipeline: Pipeline.Main, repoDid?: string): Pi
 	workflows: (pipeline.workflows ?? []).map((workflow) => ({
 		// id is the key logs and getPipeline go by, name is optional
 		name: workflow.id,
-		status: (workflow.status === "scheduled" ? "pending" : workflow.status) as PipelineStatus,
+		status: workflow.status,
 		duration: durationOf(workflow),
 		error: workflow.error,
 		startedAt: workflow.startedAt,

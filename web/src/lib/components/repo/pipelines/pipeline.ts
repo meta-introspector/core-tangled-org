@@ -25,10 +25,12 @@ export const STATUS_ORDER: PipelineStatus[] = [
 	"timeout",
 	"cancelled",
 	"running",
-	"pending"
+	"pending",
+	"blocked"
 ];
 
 export const STATUS_LABELS: Record<PipelineStatus, string> = {
+	blocked: "Awaiting approval",
 	pending: "Pending",
 	running: "Running",
 	success: "Passed",
@@ -39,6 +41,7 @@ export const STATUS_LABELS: Record<PipelineStatus, string> = {
 
 export const statusCounts = (pipeline: PipelineSummary): Record<PipelineStatus, number> => {
 	const counts = {
+		blocked: 0,
 		pending: 0,
 		running: 0,
 		success: 0,
@@ -56,6 +59,7 @@ export const aggregateStatus = (pipeline: PipelineSummary): PipelineStatus => {
 	const counts = statusCounts(pipeline);
 	if (counts.running > 0) return "running";
 	if (counts.pending > 0) return "pending";
+	if (counts.blocked > 0) return "blocked";
 	if (counts.failed > 0) return "failed";
 	if (counts.timeout > 0) return "timeout";
 	if (counts.cancelled > 0) return "cancelled";

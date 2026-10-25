@@ -80,7 +80,8 @@ export interface PullSummary {
 	moderation?: Moderation;
 }
 
-export type PipelineStatus = "pending" | "running" | "success" | "failed" | "timeout" | "cancelled";
+export type PipelineStatus =
+	"blocked" | "pending" | "running" | "success" | "failed" | "timeout" | "cancelled";
 
 export interface WorkflowSummary {
 	name: string;

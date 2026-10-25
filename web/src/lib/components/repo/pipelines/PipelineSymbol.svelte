@@ -3,6 +3,7 @@
 	import type { PipelineStatus } from "#lib/components/repo/types.ts";
 
 	export const STATUS_STROKES: Record<PipelineStatus, string> = {
+		blocked: "stroke-foreground-muted",
 		pending: "stroke-foreground-placeholder",
 		running: "stroke-foreground-warning",
 		success: "stroke-foreground-success",
