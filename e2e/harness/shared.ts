@@ -4,7 +4,7 @@ import { knotReply, knotRecordFor, labels, ticketRecord, tickets } from "./api";
 import { config, type Account } from "./config";
 import { flow, type Flow } from "./flow";
 import { deleteBranch, lsRemote, pushAnnotatedTag } from "./git";
-import { get, ok, selfUri, sleep, until, xrpc, type Reply, type Written } from "./net";
+import { get, ok, selfUri, until, xrpc, type Reply, type Written } from "./net";
 import {
 	bobbin,
 	gitmirror,
@@ -234,9 +234,10 @@ steps:
 export const workflowPath = ".tangled/workflows/ci.yml";
 
 interface Pipeline {
+	id: string;
 	commit: string;
 	trigger?: { $type?: string };
-	workflows?: { id: string }[];
+	workflows?: { id: string; status: string }[];
 }
 
 export const pullPipelines = async (repoDid: string, sha: string) => {
@@ -249,16 +250,25 @@ export const pullPipelines = async (repoDid: string, sha: string) => {
 	);
 };
 
-// spindle reads the stream within a second or two, so this long without a pipeline means none
-export const runsNothing =
+// a pull from someone who can't push makes pipelines that wait for the collaborator's approval
+export const waitsForApproval =
 	(sha: (ctx: Ctx) => string, repoDid: (ctx: Ctx) => string = (ctx) => ctx.repo.did) =>
-	async (ctx: Ctx) => {
-		await sleep(15_000);
-		expect(
-			await pullPipelines(repoDid(ctx), sha(ctx)),
-			"pull request pipelines for the head"
-		).toEqual([]);
-	};
+	(ctx: Ctx) =>
+		until<Pipeline[]>(
+			`spindle should block the pull pipelines at ${sha(ctx)}`,
+			30_000,
+			async () => {
+				const found = await pullPipelines(repoDid(ctx), sha(ctx));
+				const blocked =
+					found.length > 0 &&
+					found.every((p) => p.workflows?.every((w) => w.status === "blocked"));
+				return [
+					blocked,
+					`it listed ${JSON.stringify(found.map((p) => p.workflows))}`,
+					found
+				];
+			}
+		);
 
 export const pipelineFor =
 	(event: "push" | "pullRequest", sha: (ctx: Ctx) => string) => (ctx: Ctx) =>

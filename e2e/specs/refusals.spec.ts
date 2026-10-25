@@ -106,14 +106,14 @@ flow(
 	.rejects(
 		"running a workflow the repo doesn't have",
 		(ctx) =>
-			spindlePost(ctx.actor, `${CI}.triggerPipeline`, {
+			spindlePost(ctx.actor, "org.tangled.event.notifyEvent", {
 				repo: ctx.repo.did,
-				trigger: {
+				event: {
 					$type: `${CI}.trigger.manual`,
 					repo: ctx.repo.did,
-					commit: ctx.pushed.sha
-				},
-				workflows: ["nope.yml"]
+					commit: ctx.pushed.sha,
+					workflows: ["nope.yml"]
+				}
 			}),
 		400
 	);

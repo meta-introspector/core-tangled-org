@@ -21,7 +21,7 @@ import {
 	onBranches,
 	pipelineFor,
 	pullPipelines,
-	runsNothing,
+	waitsForApproval,
 	workflow,
 	workflowPath
 } from "../harness/shared";
@@ -78,14 +78,14 @@ withDone("closing a pull request whose branch is gone still runs at the old head
 	.changeState(pullId, "closed", testid("requestClose"), testid("changeState"))
 	.step("spindle runs the close workflow at the old head", runs("done.yml", head));
 
-onBranches("a pull from someone who isn't a collaborator runs nothing", { ci: true })
+onBranches("a pull from someone who isn't a collaborator waits for approval", { ci: true })
 	.actor("author")
 	.pull(pullId, patchId, branches)
-	.step("no pipeline for the opened pull", runsNothing(head))
+	.step("the opened pull's pipeline is blocked", waitsForApproval(head))
 	.open(page.pull(pullId))
 	.changeState(pullId, "closed", testid("requestClose"), testid("changeState"))
 	.changeState(pullId, "open", testid("changeState"), testid("requestClose"))
-	.step("no pipeline after the close and the reopen", runsNothing(head))
+	.step("still blocked after the close and the reopen", waitsForApproval(head))
 	.actor("owner")
 	.push({ "e2e/more.txt": "more\n" }, { branch: branches.from })
 	.mirrored()
@@ -94,4 +94,4 @@ onBranches("a pull from someone who isn't a collaborator runs nothing", { ci: tr
 	.click(testid("resubmit"))
 	.sends(patchId, knot, (ctx) => ({ patch: { ticket: rkeyOf(ctx, pullId) } }), "create")
 	.trace(patchId, through(knot, hydrant, bobbin))
-	.step("no pipeline for the resubmitted head", runsNothing(head));
+	.step("the resubmitted head is blocked too", waitsForApproval(head));

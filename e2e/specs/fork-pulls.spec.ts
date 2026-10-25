@@ -22,7 +22,7 @@ import {
 	opensForkPull,
 	reloadsUntil,
 	resubmitsForkPatch,
-	runsNothing,
+	waitsForApproval,
 	targetTookTheFeature,
 	upstreamPull
 } from "../harness/shared";
@@ -108,27 +108,21 @@ forkedAhead("resubmitting a fork pull request after pushing to the fork's branch
 	.sees(not(commitRow(3)));
 
 // spindle has no button for this yet, so it goes through the api
-const runsByHand = async (ctx: Ctx) => {
-	const reply = await spindlePost(ctx.actor, "org.tangled.ci.triggerPipeline", {
-		repo: ctx.upstream.did,
-		trigger: {
-			$type: "org.tangled.event.pullRequest",
-			action: "opened",
-			sourceRepo: ctx.repo.did,
-			sourceBranch: branches.from,
-			targetBranch: branches.into,
-			sourceSha: forkHead(ctx),
-			pull: ctx.get(pullId).uri
-		}
-	});
-	expect(reply.status, `spindle answered ${JSON.stringify(reply.body)}`).toBe(200);
+const approvesByHand = async (ctx: Ctx) => {
+	for (const p of await waitsForApproval(forkHead, upstreamDid)(ctx)) {
+		const reply = await spindlePost(ctx.actor, "org.tangled.ci.approvePipeline", {
+			repo: ctx.upstream.did,
+			pipeline: p.id
+		});
+		expect(reply.status, `spindle answered ${JSON.stringify(reply.body)}`).toBe(200);
+	}
 };
 
-forkedAhead("a fork pull request from someone who isn't a collaborator runs no pipeline", {
+forkedAhead("a fork pull request from someone who isn't a collaborator waits for approval", {
 	ci: true
 })
 	.use(opensForkPull(forkTitle))
-	.step("no pipeline for the opened pull", runsNothing(forkHead, upstreamDid))
+	.step("the opened pull's pipeline is blocked", waitsForApproval(forkHead, upstreamDid))
 	.push({ "e2e/more.txt": "more\n" }, { branch: branches.from })
 	.mirrored()
 	.open(upstreamPull)
@@ -137,14 +131,14 @@ forkedAhead("a fork pull request from someone who isn't a collaborator runs no p
 	.changeState(pullId, "closed", testid("requestClose"), testid("changeState"))
 	.changeState(pullId, "open", testid("changeState"), testid("requestClose"))
 	.step(
-		"no pipeline after the resubmit, the close and the reopen",
-		runsNothing(forkHead, upstreamDid)
+		"still blocked after the resubmit, the close and the reopen",
+		waitsForApproval(forkHead, upstreamDid)
 	)
 
 	.actor("owner")
-	.step("the owner runs the pull's pipeline by hand", runsByHand)
-	.step("spindle has a pull request pipeline at the fork's head", (ctx) =>
-		spindle.hasPipeline(ctx.upstream.did, forkHead(ctx), "pullRequest")
+	.step("the owner approves the pull's pipelines", approvesByHand)
+	.step("spindle runs a workflow at the fork's head", (ctx) =>
+		spindle.finishedWorkflow(ctx.upstream.did, forkHead(ctx))
 	);
 
 // the hook belongs to the upstream, but the flow's repo is the fork
