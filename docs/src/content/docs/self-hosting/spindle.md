@@ -188,6 +188,10 @@ the spindle:
   A spent, expired or unknown code is refused with `InviteNotFound`, and a
   banned account can't redeem.
 
+On NixOS, `services.tangled.spindle.allowList` takes a list of DIDs and adds
+them every time the spindle starts. It never removes anyone, so entries made
+any of the ways above stay.
+
 Spindle learns about records from the Jetstream feed in
 `SPINDLE_SERVER_JETSTREAM_ENDPOINT` (default: Bluesky's public
 Jetstream) and backfills admins', allow-listed owners' and repo owners'

@@ -652,6 +652,17 @@ in
             '';
           };
 
+          allowList = mkOption {
+            type = types.listOf (types.strMatching "did:[a-z0-9]+:[A-Za-z0-9._:-]+");
+            default = [];
+            example = ["did:plc:qfpnj4og54vl56wngdriaxug"];
+            description = ''
+              DIDs added to the allow-list every time the spindle starts, so they can run CI while
+              admission is closed. Entries are never removed, so ones added with
+              {command}`spindle allowlist add`, an invite or the xrpc calls stay.
+            '';
+          };
+
           executor = mkOption {
             type = with types; nullOr dedicatedExecutorType;
             default = null;
@@ -975,6 +986,10 @@ in
               message = "services.tangled.spindle.keyPath must be an absolute path outside the Nix store unless role is executor";
             }
             {
+              assertion = cfg.allowList == [] || cfg.role != "executor";
+              message = "services.tangled.spindle.allowList has no use when role is executor";
+            }
+            {
               assertion = (cfg.role == "executor") == (cfg.executor != null);
               message = "services.tangled.spindle.executor must be set exactly when role is executor";
             }
@@ -1104,6 +1119,7 @@ in
                 EnvironmentFile = mkIf (cfg.environmentFile != null) cfg.environmentFile;
                 Environment = mainEnvironment;
                 LoadCredential = mkIf isDedicatedExecutor "mill-token:${cfg.executor.tokenFile}";
+                ExecStartPre = map (did: "${cfg.package}/bin/spindle allowlist add ${did}") cfg.allowList;
                 ExecStart =
                   if isDedicatedExecutor
                   then executorExecStart "spindle-executor" cfg.package
