@@ -370,14 +370,23 @@ async fn seed_repo<H: HttpTransport, C: Clock>(
                     "that owner and name is already fostered under a different repo DID",
                 ));
             }
-            crate::social::replace_manifest(
+            let actor = AccountDid::from(owner.clone());
+            match crate::social::replace_manifest(
                 state,
-                AccountDid::from(owner.clone()),
+                actor.clone(),
                 existing.clone(),
-                manifest,
+                manifest.clone(),
                 state.now(),
             )
-            .await?;
+            .await
+            {
+                // an interrupted seed can register the repo without ever opening its manifest
+                Err(error) if error.is_not_found() => {
+                    crate::social::open_manifest(state, actor, existing.clone(), manifest, state.now())
+                        .await?
+                }
+                other => other?,
+            }
             let public = state.secrets.public_key(&state.knot_did)?;
             (existing, ActorId::from_secp256k1(public.as_bytes()))
         }

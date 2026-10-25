@@ -34,6 +34,10 @@ impl XrpcError {
         self.error == Self::REPO_NOT_FOUND
     }
 
+    pub(crate) fn is_not_found(&self) -> bool {
+        self.error == "NotFound"
+    }
+
     pub fn invalid_request(message: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, "InvalidRequest", message)
     }
