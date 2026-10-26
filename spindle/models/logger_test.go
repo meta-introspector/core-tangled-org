@@ -157,6 +157,47 @@ func TestDataWriterDoesNotSplitSafeFragmentsIntoLogLines(t *testing.T) {
 	}
 }
 
+func TestDataWriterEmitsShortLinesBeforeClose(t *testing.T) {
+	dir := t.TempDir()
+	wid := testWorkflowId("live")
+	logger, err := NewFileWorkflowLogger(dir, wid, []string{"q7Zp2LmX9vRt4KsW8nYb"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer logger.Close()
+	w := logger.DataWriter(0, "stdout")
+	if _, err := w.Write([]byte("A=42\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := readDataContents(t, filepath.Join(dir, wid.String()+".log")); len(got) != 1 || got[0] != "A=42" {
+		t.Fatalf("a finished line was held back until close: %q", got)
+	}
+}
+
+func TestDataWriterMasksSecretSplitAcrossLines(t *testing.T) {
+	dir := t.TempDir()
+	wid := testWorkflowId("split-lines")
+	logger, err := NewFileWorkflowLogger(dir, wid, []string{"hunter2-super-secret-token", "line-one\nline-two"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := logger.DataWriter(0, "stdout")
+	for _, chunk := range []string{"a hunter2-su", "per-secret-token b\nline-o", "ne\nline-t", "wo\n"} {
+		if _, err := w.Write([]byte(chunk)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := logger.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	got := strings.Join(readDataContents(t, filepath.Join(dir, wid.String()+".log")), "\n")
+	if want := "a *** b\n***\n***"; got != want {
+		t.Fatalf("secret split across writes was not masked: %q", got)
+	}
+}
+
 func TestDataWriterMasksMultilineSecret(t *testing.T) {
 	dir := t.TempDir()
 	secret := "line-one\nline-two"

@@ -164,17 +164,13 @@ func (w *dataWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// emit masks each line alone, so a secret can't span a newline and complete lines needn't wait
 func (w *dataWriter) flushCompleteLines() error {
-	limit := len(w.pending) - w.logger.mask.Window()
-	if limit <= 0 {
-		return nil
-	}
-
 	for {
-		i := bytes.IndexByte(w.pending[w.scanned:limit], '\n')
+		i := bytes.IndexByte(w.pending[w.scanned:], '\n')
 		if i < 0 {
-			if limit < maxLogLine {
-				w.scanned = limit
+			w.scanned = len(w.pending)
+			if len(w.pending)-w.logger.mask.Window() < maxLogLine {
 				return nil
 			}
 			return w.emitLongRun()
@@ -182,7 +178,6 @@ func (w *dataWriter) flushCompleteLines() error {
 		lineEnd := w.scanned + i + 1
 		line := append([]byte(nil), w.pending[:lineEnd]...)
 		w.pending = w.pending[lineEnd:]
-		limit -= lineEnd
 		w.scanned = 0
 		if err := w.emit(line); err != nil {
 			return err
