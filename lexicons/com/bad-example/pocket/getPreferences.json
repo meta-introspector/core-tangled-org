@@ -17,6 +17,10 @@
             "preferences": {
               "type": "ref",
               "ref": "com.bad-example.pocket.defs#preferences"
+            },
+            "rev": {
+              "type": "string",
+              "description": "opaque revision of the stored preferences, pass as swapRev. pockets without compare-and-swap leave it out"
             }
           }
         }

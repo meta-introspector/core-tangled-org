@@ -8,8 +8,19 @@
 	import repoRepoindexviewSkeletonFixture from "#lib/bones/repo-repoindexview--skeleton-fixture.bones.json";
 	import RepoIndexView from "#lib/components/repo/RepoIndexView.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
+	import { trackVisit } from "#lib/components/timeline/recents.svelte.ts";
 
 	let { data } = $props();
+
+	trackVisit(async () => {
+		const repo = await data.repo;
+		return {
+			kind: "repo",
+			ownerHandle: repo.ownerHandle,
+			ownerDid: repo.ownerDid,
+			name: repo.name
+		};
+	});
 
 	const pipelineStatuses = liveCommitStatuses(() =>
 		Promise.all([data.content, data.repo]).then(([content, repo]) => ({

@@ -11,8 +11,23 @@
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { issueCard } from "#lib/seo/og.ts";
+	import { trackVisit } from "#lib/components/timeline/recents.svelte.ts";
 
 	let { data }: { data: PageData } = $props();
+
+	trackVisit(async () => {
+		const [repo, result] = await Promise.all([data.repo, data.page]);
+		if (result.kind !== "ok") return null;
+		const { issue } = result;
+		return {
+			kind: "issue",
+			ownerHandle: repo.ownerHandle,
+			repoName: repo.name,
+			title: issue.moderation === undefined ? issue.title : "Issue",
+			rkey: issue.rkey,
+			open: issue.state === "open"
+		};
+	});
 
 	const synchronousRepo = $derived(data.repo instanceof Promise ? null : data.repo);
 	let asyncRepo = $state<RepoInfo | null>(null);

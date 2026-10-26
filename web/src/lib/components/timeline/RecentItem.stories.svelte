@@ -26,7 +26,7 @@
 		ownerHandle: "tangled.org",
 		repoName: "core",
 		title: "Knot fails to announce itself after a cold restart",
-		issueId: 412,
+		rkey: "412",
 		open
 	});
 
@@ -36,7 +36,7 @@
 		ownerHandle: "alice.tngl.sh",
 		repoName: "spindle",
 		title: "Add a microvm engine to the pipeline runner",
-		pullId: 77,
+		rkey: "77",
 		state
 	});
 </script>

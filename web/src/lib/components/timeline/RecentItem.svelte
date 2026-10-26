@@ -1,19 +1,3 @@
-<script module lang="ts">
-	import type { RecentItemData } from "#lib/components/timeline/types.ts";
-
-	/** the unresolved app path a recent row points at */
-	export const recentPath = (item: RecentItemData): string => {
-		switch (item.kind) {
-			case "repo":
-				return `/${item.ownerHandle}/${item.name}`;
-			case "issue":
-				return `/${item.ownerHandle}/${item.repoName}/issues/${item.issueId}`;
-			case "pull":
-				return `/${item.ownerHandle}/${item.repoName}/pulls/${item.pullId}`;
-		}
-	};
-</script>
-
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import Ban from "$icon/ban";
@@ -24,6 +8,8 @@
 	import { tv } from "tailwind-variants";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import { recentPath } from "#lib/components/timeline/recents.ts";
+	import type { RecentItemData } from "#lib/components/timeline/types.ts";
 
 	let { item }: { item: RecentItemData } = $props();
 
@@ -81,6 +67,8 @@
 
 <a
 	href={resolve(recentPath(item) as "/")}
+	data-testid="recentItem"
+	data-kind={item.kind}
 	class="relative grid grid-cols-[1.75rem_1fr_auto] grid-rows-2 gap-x-sm overflow-hidden rounded-[calc(var(--radius-md)-1px-var(--spacing-2xs))] p-3 typography-paragraph-small no-underline hover:bg-background-canvas hover:no-underline dark:hover:bg-background-inset"
 >
 	{#if item.kind === "repo"}

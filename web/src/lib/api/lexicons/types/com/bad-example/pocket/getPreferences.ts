@@ -13,6 +13,10 @@ const _mainSchema = /*#__PURE__*/ v.query(
         get preferences() {
           return ComBadExamplePocketDefs.preferencesSchema;
         },
+        /**
+         * opaque revision of the stored preferences, pass as swapRev. pockets without compare-and-swap leave it out
+         */
+        rev: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
       }),
     },
   },

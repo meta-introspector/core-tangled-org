@@ -20,15 +20,15 @@
 	import type { RepoCardData } from "#lib/components/profile/types.ts";
 	import OnboardingNudge from "#lib/components/welcome/OnboardingNudge.svelte";
 	import type { NotificationSummary } from "#lib/components/notifications/types.ts";
-	import type { BlogPost, RecentItemData } from "#lib/components/timeline/types.ts";
+	import type { BlogPost } from "#lib/components/timeline/types.ts";
 	import type * as OrgTangledFeedGetTimeline from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
+	import { loadRecents } from "#lib/components/timeline/recents.svelte.ts";
 
 	let {
 		feed,
 		trending = [],
 		announcements = [],
 		notifications,
-		recents,
 		followingOnly = false,
 		signedIn = false,
 		basePath,
@@ -40,13 +40,15 @@
 		trending?: RepoCardData[] | Promise<RepoCardData[]>;
 		announcements?: BlogPost[] | Promise<BlogPost[]>;
 		notifications?: NotificationSummary[] | Promise<NotificationSummary[]>;
-		recents?: RecentItemData[] | Promise<RecentItemData[]>;
 		followingOnly?: boolean;
 		signedIn?: boolean;
 		/** route the global/following toggle stays on, e.g. "/" or "/timeline" */
 		basePath: string;
 		onRefresh?: () => void;
 	} = $props();
+
+	// loads after hydration, the server can't see this browser's storage
+	const recents = loadRecents();
 
 	const pendingFollowing = $derived(
 		navigating.to && navigating.to.url.pathname === page.url.pathname
@@ -82,7 +84,7 @@
 		class="hidden md:sticky md:top-0 md:col-start-1 md:row-start-2 md:flex md:h-screen md:w-full md:max-w-100 md:flex-col md:gap-md md:overflow-y-auto md:p-md"
 	>
 		<NotificationsPreview {signedIn} {notifications} />
-		<RecentsPreview items={recents} />
+		<RecentsPreview items={recents.items} />
 	</div>
 
 	<div

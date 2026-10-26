@@ -1,7 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import RecentsPreview from "#lib/components/timeline/RecentsPreview.svelte";
-	import RecentItem, { recentPath } from "#lib/components/timeline/RecentItem.svelte";
+	import RecentItem from "#lib/components/timeline/RecentItem.svelte";
+	import { recentPath } from "#lib/components/timeline/recents.ts";
 	import type { RecentItemData } from "#lib/components/timeline/types.ts";
 
 	const items: RecentItemData[] = [
@@ -18,7 +19,7 @@
 			ownerHandle: "tangled.org",
 			repoName: "core",
 			title: "Knot fails to announce itself after a cold restart",
-			issueId: 412,
+			rkey: "412",
 			open: true
 		},
 		{
@@ -27,7 +28,7 @@
 			ownerHandle: "alice.tngl.sh",
 			repoName: "spindle",
 			title: "Add a microvm engine to the pipeline runner",
-			pullId: 77,
+			rkey: "77",
 			state: "completed"
 		},
 		{
@@ -36,7 +37,7 @@
 			ownerHandle: "alice.tngl.sh",
 			repoName: "spindle",
 			title: "Runner leaks a tap device per cancelled job",
-			issueId: 9,
+			rkey: "9",
 			open: false
 		},
 		{
@@ -45,7 +46,7 @@
 			ownerHandle: "bob.tngl.sh",
 			repoName: "knot",
 			title: "Refuse a fetch when the owner signature is missing",
-			pullId: 31,
+			rkey: "31",
 			state: "open"
 		}
 	];

@@ -3,8 +3,10 @@ import { createBobbinClient } from "#lib/api/client.ts";
 import {
 	completeOnboarding,
 	dismissOnboardingNudge,
+	editRecents,
 	editSavedServices,
 	getOnboarding,
+	getRecents,
 	getPreferences,
 	hostOf,
 	showsOnboardingNudge,
@@ -222,5 +224,213 @@ describe("onboarding state", () => {
 		expect((await getOnboarding(ctx))?.startedAt).toBe(first);
 		expect(sent).toHaveLength(1);
 		expect(sent[0].preferences).toContainEqual(knots);
+	});
+});
+
+describe("recents", () => {
+	const RECENTS = "org.tangled.temp.actor.defs#recentsPref";
+	const knots = {
+		$type: "org.tangled.temp.actor.defs#savedKnotPref",
+		items: [{ id: "one.example", value: "one.example" }]
+	};
+	const row = {
+		$type: "org.tangled.temp.actor.defs#recentRepo",
+		ownerHandle: "alice.test",
+		name: "core",
+		visited: "2026-10-01T00:00:00.000Z"
+	} as const;
+	const pocket = (body: unknown, status = 200) => {
+		const sent: { preferences: unknown[] }[] = [];
+		const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+			if (String(input).endsWith("putPreferences")) {
+				body = JSON.parse(String(init?.body));
+				sent.push(body as (typeof sent)[number]);
+				return new Response(null, { status: 200 });
+			}
+			return new Response(JSON.stringify(body), {
+				status,
+				headers: { "content-type": "application/json" }
+			});
+		});
+		return {
+			ctx: createBobbinClient({ serviceUrl: "https://bobbin.example.com", fetch }),
+			sent
+		};
+	};
+
+	it("reads the rows saved under the recents preference", async () => {
+		const { ctx } = pocket({ preferences: [knots, { $type: RECENTS, items: [row] }] });
+		await expect(getRecents(ctx)).resolves.toEqual([row]);
+	});
+
+	it("an account that never saved anything has no recents", async () => {
+		const { ctx } = pocket({ error: "NotFound", message: "nothing" }, 400);
+		await expect(getRecents(ctx)).resolves.toEqual([]);
+	});
+
+	it("replaces the recents and sends every other preference back", async () => {
+		const foreign = { $type: "com.example.other#pref", flag: true };
+		const { ctx, sent } = pocket({
+			preferences: [knots, foreign, { $type: RECENTS, items: [] }]
+		});
+
+		await expect(editRecents(ctx, () => [row])).resolves.toEqual([row]);
+
+		expect(sent).toHaveLength(1);
+		expect(sent[0].preferences).toEqual([knots, foreign, { $type: RECENTS, items: [row] }]);
+	});
+
+	it("does not write when the edit hands back the same list", async () => {
+		const { ctx, sent } = pocket({ preferences: [{ $type: RECENTS, items: [row] }] });
+		await editRecents(ctx, (current) => current);
+		expect(sent).toHaveLength(0);
+	});
+});
+
+describe("compare-and-swap writes", () => {
+	const knots = (...hosts: string[]) => ({
+		$type: "org.tangled.temp.actor.defs#savedKnotPref",
+		items: hosts.map((host) => ({ id: host, value: host }))
+	});
+	const ONBOARDING = {
+		$type: "org.tangled.temp.actor.defs#onboardingPref",
+		startedAt: "2026-09-01T00:00:00.000Z"
+	};
+	const json = (body: unknown, status = 200) =>
+		new Response(JSON.stringify(body), {
+			status,
+			headers: { "content-type": "application/json" }
+		});
+	const revOf = (preferences: unknown) => JSON.stringify(preferences);
+
+	// pocket's contract: an absent swapRev writes blind, null only when nothing is stored, a rev only while it is current
+	const swapPocket = (preferences: unknown[] | null, { swaps = true } = {}) => {
+		let stored = preferences;
+		const requests: string[] = [];
+		const swapRevs: unknown[] = [];
+		const hooks = new Map<number, () => void>();
+		const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+			hooks.get(requests.length)?.();
+			if (String(input).endsWith("putPreferences")) {
+				requests.push("put");
+				const body = JSON.parse(String(init?.body)) as {
+					preferences: unknown[];
+					swapRev?: unknown;
+				};
+				swapRevs.push(body.swapRev);
+				const current = stored && revOf(stored);
+				if (swaps && "swapRev" in body && body.swapRev !== current)
+					return json(
+						{ error: "InvalidSwap", message: "stored prefs do not match swapRev" },
+						400
+					);
+				stored = body.preferences;
+				return new Response("saved.", { status: 200 });
+			}
+			requests.push("get");
+			if (!stored)
+				return json({ error: "NotFound", message: "could not find prefs for u" }, 400);
+			return json(
+				swaps ? { preferences: stored, rev: revOf(stored) } : { preferences: stored }
+			);
+		});
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.example.com", fetch });
+		return {
+			ctx,
+			requests,
+			swapRevs,
+			/** runs write right before pocket serves request number n */
+			before: (n: number, write: () => void) => hooks.set(n, write),
+			read: () => structuredClone(stored),
+			write: (next: unknown[]) => (stored = next),
+			knots: async () => (await getPreferences(ctx)).knots
+		};
+	};
+	const adding =
+		(host: string) =>
+		(hosts: string[]): string[] =>
+			hosts.includes(host) ? hosts : [...hosts, host];
+	const addMine = adding("mine.example");
+
+	it("an edit sends the rev it read and costs one read and one write", async () => {
+		const start = [knots("one.example")];
+		const pocket = swapPocket(start);
+
+		await expect(editSavedServices(pocket.ctx, "knots", addMine)).resolves.toEqual([
+			"one.example",
+			"mine.example"
+		]);
+		expect(pocket.requests).toEqual(["get", "put"]);
+		expect(pocket.swapRevs).toEqual([revOf(start)]);
+	});
+
+	it("a first write asks for nothing to be stored yet", async () => {
+		const pocket = swapPocket(null);
+
+		await editSavedServices(pocket.ctx, "knots", addMine);
+
+		expect(pocket.swapRevs).toEqual([null]);
+		expect(await pocket.knots()).toEqual(["mine.example"]);
+	});
+
+	it("a write landing between our read and our put gets ours redone on top, keeping both", async () => {
+		const pocket = swapPocket([knots("one.example")]);
+		pocket.before(1, () => pocket.write([knots("one.example", "other.example")]));
+
+		await expect(editSavedServices(pocket.ctx, "knots", addMine)).resolves.toEqual([
+			"one.example",
+			"other.example",
+			"mine.example"
+		]);
+		expect(pocket.requests).toEqual(["get", "put", "get", "put"]);
+		expect(await pocket.knots()).toEqual(["one.example", "other.example", "mine.example"]);
+	});
+
+	it("two first writers both keep their change", async () => {
+		const pocket = swapPocket(null);
+		await Promise.all([
+			editSavedServices(pocket.ctx, "knots", addMine),
+			editSavedServices(pocket.ctx, "knots", adding("other.example"))
+		]);
+		expect(new Set(await pocket.knots())).toEqual(new Set(["mine.example", "other.example"]));
+	});
+
+	it("a redo keeps the other preferences, including one written meanwhile", async () => {
+		const foreign = { $type: "com.example.other#pref", flag: true };
+		const pocket = swapPocket([knots("one.example"), foreign]);
+		pocket.before(1, () => pocket.write([...(pocket.read() ?? []), ONBOARDING]));
+
+		await editSavedServices(pocket.ctx, "knots", addMine);
+
+		expect(pocket.read()).toEqual(
+			expect.arrayContaining([foreign, ONBOARDING, knots("one.example", "mine.example")])
+		);
+	});
+
+	it("gives up and throws after three swaps in a row are lost", async () => {
+		const pocket = swapPocket([knots("one.example")]);
+		for (const n of [1, 3, 5])
+			pocket.before(n, () => pocket.write([knots("one.example", `other${n}.example`)]));
+
+		await expect(editSavedServices(pocket.ctx, "knots", addMine)).rejects.toThrow(
+			/kept changing/
+		);
+		expect(pocket.requests.slice(0, 6)).toEqual(["get", "put", "get", "put", "get", "put"]);
+	});
+
+	it("an edit that changes nothing does not write", async () => {
+		const pocket = swapPocket([knots("one.example")]);
+		await completeOnboarding(pocket.ctx);
+		expect(pocket.requests).toEqual(["get"]);
+	});
+
+	it("a pocket without swaps gets a blind write", async () => {
+		const pocket = swapPocket([knots("one.example")], { swaps: false });
+
+		await editSavedServices(pocket.ctx, "knots", addMine);
+
+		expect(pocket.requests).toEqual(["get", "put"]);
+		expect(pocket.swapRevs).toEqual([undefined]);
+		expect(await pocket.knots()).toEqual(["one.example", "mine.example"]);
 	});
 });

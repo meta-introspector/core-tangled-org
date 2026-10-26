@@ -13,6 +13,12 @@ const _mainSchema = /*#__PURE__*/ v.procedure(
         get preferences() {
           return ComBadExamplePocketDefs.preferencesSchema;
         },
+        /**
+         * write only if the stored rev is still this one, or only if nothing is stored yet when null. absent means a blind write
+         */
+        swapRev: /*#__PURE__*/ v.optional(
+          /*#__PURE__*/ v.nullable(/*#__PURE__*/ v.string()),
+        ),
       }),
     },
     output: null,

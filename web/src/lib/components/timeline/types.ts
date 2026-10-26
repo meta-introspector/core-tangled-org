@@ -14,14 +14,14 @@ export type RecentItemData =
 			kind: "issue";
 			repoName: string;
 			title: string;
-			issueId: number;
+			rkey: string;
 			open: boolean;
 	  })
 	| (RecentBase & {
 			kind: "pull";
 			repoName: string;
 			title: string;
-			pullId: number;
+			rkey: string;
 			state: PullState;
 	  });
 

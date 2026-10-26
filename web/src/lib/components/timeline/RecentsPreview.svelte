@@ -5,12 +5,13 @@
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import PreviewCard from "#lib/components/timeline/PreviewCard.svelte";
 	import PreviewEmpty from "#lib/components/timeline/PreviewEmpty.svelte";
-	import RecentItem, { recentPath } from "#lib/components/timeline/RecentItem.svelte";
+	import RecentItem from "#lib/components/timeline/RecentItem.svelte";
+	import { recentPath } from "#lib/components/timeline/recents.ts";
 	import timelineRecentspreviewSkeletonFixture from "#lib/bones/timeline-recentspreview--skeleton-fixture.bones.json";
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import type { RecentItemData } from "#lib/components/timeline/types.ts";
 
-	let { items = [] }: { items?: RecentItemData[] | Promise<RecentItemData[]> } = $props();
+	let { items }: { items?: RecentItemData[] | Promise<RecentItemData[]> } = $props();
 </script>
 
 {#snippet content(resolvedItems: RecentItemData[])}
@@ -29,7 +30,9 @@
 {/snippet}
 
 <PreviewCard title="Recents" icon={History}>
-	{#if items instanceof Promise}
+	{#if items === undefined}
+		<Bones capture={timelineRecentspreviewSkeletonFixture} />
+	{:else if items instanceof Promise}
 		<Pending>
 			{#snippet skeleton()}
 				<Bones capture={timelineRecentspreviewSkeletonFixture} />
