@@ -239,6 +239,7 @@
 						size="small"
 						maxlength={256}
 						resizeable
+						class="[&_textarea]:max-h-40"
 						placeholder="Write a reason..."
 						disabled={save.loading}
 					/>
