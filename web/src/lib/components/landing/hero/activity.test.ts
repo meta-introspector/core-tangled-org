@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createBobbinClient } from "#lib/api/client.ts";
 import {
-	facesIn,
 	fromTimeline,
 	initialOf,
 	loadLiveActivity
@@ -51,15 +50,13 @@ const feed = (...items: unknown[]) => items as any;
 
 describe("fromTimeline", () => {
 	it("maps follows, stars and repos to notifications", () => {
-		const avatars = new Map([["did:plc:yukie", "https://cdn/yukie.jpg"]]);
 		const out = fromTimeline(
 			feed(
 				follow("yukie", "oppi"),
 				star("tobyn", "aly", "tg"),
 				created("cris", "naut"),
 				created("bobby", "naut-fork", repo("cris", "naut"))
-			),
-			avatars
+			)
 		);
 		expect(out.map((n) => `${n.actor.name} ${n.verb} ${n.subject.name}`)).toEqual([
 			"yukie.dev followed oppi.dev",
@@ -68,8 +65,10 @@ describe("fromTimeline", () => {
 			"bobby.dev forked naut"
 		]);
 		expect(out[0]).toMatchObject({
-			actor: { href: "/yukie.dev", avatar: "https://cdn/yukie.jpg" },
-			// no Bluesky face: the app's avatar route
+			actor: {
+				href: "/yukie.dev",
+				avatar: expect.stringMatching(/^\/avatar\/did%3Aplc%3Ayukie/)
+			},
 			subject: {
 				href: "/oppi.dev",
 				avatar: expect.stringMatching(/^\/avatar\/did%3Aplc%3Aoppi/)
@@ -112,28 +111,6 @@ describe("fromTimeline", () => {
 	});
 });
 
-describe("facesIn", () => {
-	it("lists everyone shown, once", () => {
-		expect(facesIn(feed(follow("a", "b"), star("a", "c", "r"), created("d", "s")))).toEqual([
-			"did:plc:a",
-			"did:plc:b",
-			"did:plc:c",
-			"did:plc:d"
-		]);
-	});
-
-	it("passes over an event missing a field its type promises", () => {
-		const ownerless = star("a", "c", "r");
-		// @ts-expect-error -- the appview ships apart from this app; the shape isn't guaranteed
-		delete ownerless.event.repo.owner;
-		expect(facesIn(feed(ownerless, follow("b", "c")))).toEqual([
-			"did:plc:a",
-			"did:plc:b",
-			"did:plc:c"
-		]);
-	});
-});
-
 describe("loadLiveActivity", () => {
 	const items = Array.from({ length: 8 }, (_, i) => follow(`u${i}`, "oppi"));
 	const json = (body: unknown, ok = true) =>
@@ -149,17 +126,11 @@ describe("loadLiveActivity", () => {
 			fetch: fetch as unknown as typeof globalThis.fetch
 		});
 
-	it("reads the bobbin's timeline, then the faces", async () => {
-		const fetch = vi.fn((url: string | URL) => {
-			if (String(url).startsWith("https://bobbin.test")) return json({ feed: items });
-			return json({ profiles: [] });
-		});
+	it("reads only the bobbin's timeline", async () => {
+		const fetch = vi.fn((_url: string | URL) => json({ feed: items }));
 		const out = await loadLiveActivity(ctxWith(fetch));
 		expect(out).toHaveLength(8);
-		expect(fetch.mock.calls.map(([u]) => new URL(String(u)).host)).toEqual([
-			"bobbin.test",
-			"public.api.bsky.app"
-		]);
+		expect(fetch.mock.calls.map(([u]) => new URL(String(u)).host)).toEqual(["bobbin.test"]);
 	});
 
 	it("is null when no timeline answers", async () => {
