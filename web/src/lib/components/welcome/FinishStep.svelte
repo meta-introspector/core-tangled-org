@@ -100,19 +100,19 @@
 		{
 			icon: Bluesky,
 			title: "Bluesky",
-			body: "Follow us @tangled.org on Bluesky for updates.",
+			body: "Follow @tangled.org for updates.",
 			href: "https://bsky.app/profile/tangled.org"
 		},
 		{
 			icon: MessageCircle,
 			title: "Discord",
-			body: "Join the community on Discord.",
+			body: "Chat with the community.",
 			href: "https://chat.tangled.org"
 		},
 		{
 			icon: Twitter,
 			title: "X (Twitter)",
-			body: "Follow us @tangled_org on X for updates.",
+			body: "Follow @tangled_org for updates.",
 			href: "https://x.com/tangled_org"
 		}
 	];
