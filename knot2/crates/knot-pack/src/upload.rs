@@ -931,6 +931,7 @@ fn ensure_wanted(repo: &Repo, wants: &WantOids) -> Result<(), PackError> {
     if wants.iter().all(|want| advertised.contains(want)) {
         return Ok(());
     }
+    // commit wants pass on a commit-only walk, cheaper than unioning bitmaps
     let commit_closure = repo.reachable_commits(&tips, selection_budget())?;
     let unresolved: Vec<Oid> = wants
         .iter()
@@ -946,17 +947,27 @@ fn ensure_wanted(repo: &Repo, wants: &WantOids) -> Result<(), PackError> {
             .filter(|record| matches!(RefClass::of(&record.name), RefClass::Cob | RefClass::Tngl))
             .map(|record| record.target),
     );
-    let reachable: HashSet<Oid> = repo
-        .select_pack_objects_filtered(
-            Wants::new(&tips),
-            Haves::new(&[]),
-            Filter::None,
-            selection_budget(),
-        )?
-        .send
-        .into_iter()
-        .collect();
-    match unresolved.iter().find(|want| !reachable.contains(want)) {
+    // trees and blobs: with a bitmap, not a walk of every object
+    let unreachable = match knot_git::unreachable_via_bitmap(repo, &tips, &unresolved)? {
+        Some(unreachable) => unreachable,
+        None => {
+            let reachable: HashSet<Oid> = repo
+                .select_pack_objects_filtered(
+                    Wants::new(&tips),
+                    Haves::new(&[]),
+                    Filter::None,
+                    selection_budget(),
+                )?
+                .send
+                .into_iter()
+                .collect();
+            unresolved
+                .into_iter()
+                .filter(|want| !reachable.contains(want))
+                .collect()
+        }
+    };
+    match unreachable.first() {
         Some(hidden) => Err(PackError::Protocol(format!(
             "want {hidden} isn't reachable from any public, COB or refs/tngl ref"
         ))),

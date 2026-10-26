@@ -210,6 +210,44 @@ fn archive(bencher: Bencher, commits: u32) {
     });
 }
 
+// a tree want isn't advertised or a commit, so ensure_wanted has to prove it reachable:
+// `false` takes the object walk, `true` repacks first and checks against the bitmap
+#[divan::bench(args = GRADES, consts = [false, true])]
+fn tree_want<const BITMAP: bool>(bencher: Bencher, commits: u32) {
+    let history = build_history(spec_for(commits));
+    if BITMAP {
+        let opts = knot_maintenance::Options {
+            repack_max_objects: knot_maintenance::ObjectCount::new(1_000_000),
+            geometric_factor: knot_maintenance::GeometricFactor::full_repack(),
+            loose_threshold: knot_maintenance::ObjectCount::new(0),
+            prune_grace: knot_maintenance::PruneGrace::from_secs(0),
+            full_repack_interval: knot_maintenance::FullRepackInterval::from_secs(432_000),
+            reflog_floor: knot_maintenance::ReflogRetention::from_secs(i64::MAX as u64 / 4),
+            commit_graph: false,
+            multi_pack_index: false,
+            bitmap: true,
+        };
+        let now = knot_types::UnixSeconds::new(1_700_000_000);
+        let report = knot_maintenance::run_repo(history.repo(), now, &opts).unwrap();
+        assert!(report.bitmap, "the repack writes a bitmap");
+    }
+    let tree = history
+        .repo()
+        .git()
+        .find_commit(history.tip().object_id())
+        .unwrap()
+        .tree_id()
+        .unwrap();
+    let want = format!("want {}\n", Oid::from(tree.detach()));
+    let mut body = pkt(b"command=fetch\n");
+    body.extend_from_slice(b"0001");
+    body.extend(pkt(want.as_bytes()));
+    body.extend(pkt(b"filter tree:0\n"));
+    body.extend(pkt(b"done\n"));
+    body.extend_from_slice(b"0000");
+    bencher.bench_local(|| knot_pack::upload_pack(history.repo(), &body).unwrap());
+}
+
 struct FreshTarget {
     _dir: tempfile::TempDir,
     repo: Repo,

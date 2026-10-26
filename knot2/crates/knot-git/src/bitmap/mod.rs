@@ -57,6 +57,26 @@ pub fn reachable_via_bitmap(
     }))
 }
 
+pub fn unreachable_via_bitmap(
+    repo: &Repo,
+    roots: &[Oid],
+    candidates: &[Oid],
+) -> Result<Option<Vec<Oid>>, GitError> {
+    let Some(loaded) = open_bitmap_index(repo)? else {
+        return Ok(None);
+    };
+    let maps = reader::parse(&loaded.bytes, repo.object_format().kind(), loaded.rev.len())?;
+    let reached = reach::reach(repo, &loaded.rev, &maps, roots, None)?;
+    let mut unreachable = Vec::new();
+    for &candidate in candidates {
+        let bit = loaded.rev.locate(candidate)?.map(|(_, bit)| bit);
+        if !reached.has(bit, candidate) {
+            unreachable.push(candidate);
+        }
+    }
+    Ok(Some(unreachable))
+}
+
 /// Commits reachable from `tip` (which must be a commit), or `None` if `deadline` passes first.
 pub fn count_commits(
     repo: &Repo,

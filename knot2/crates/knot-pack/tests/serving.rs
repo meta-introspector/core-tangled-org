@@ -400,3 +400,72 @@ fn the_bitmap_fast_path_serves_the_same_pack_as_the_object_walk() {
             );
         });
 }
+
+fn tree_and_blob(repo: &Repo, commit: Oid) -> (Oid, Oid) {
+    let tree = repo
+        .git()
+        .find_commit(commit.object_id())
+        .unwrap()
+        .tree()
+        .unwrap();
+    let blob = tree.iter().next().unwrap().unwrap().object_id();
+    (Oid::from(tree.id), Oid::from(blob))
+}
+
+#[test]
+fn bitmapped_tree_and_blob_wants_keep_the_walks_visibility() {
+    [ObjectFormat::SHA1, ObjectFormat::SHA256]
+        .into_iter()
+        .for_each(|format| {
+            let (_dir, layout, did, tip) = seed(format);
+            let writer = layout.open(&did).unwrap();
+            let secret = commit_blob(&writer, "secret.txt", b"hidden\n", vec![tip]);
+            create_ref(&writer, "refs/heads/secret", secret);
+            hide_secret_ref(&writer);
+            let cob = commit_blob(&writer, "cob.txt", b"grumble\n", vec![tip]);
+            create_ref(&writer, "refs/cobs/org.tangled.graph.collaborator/x", cob);
+
+            let repo = layout.open(&did).unwrap();
+            let now = UnixSeconds::new(1_700_000_500);
+            assert!(
+                knot_maintenance::run_repo(&repo, now, &maint_opts())
+                    .unwrap()
+                    .bitmap,
+                "{format:?} seed packs a bitmap"
+            );
+            // landed after the repack, so only the walk past the bitmap sees it
+            let late = commit_blob(&writer, "late.txt", b"late\n", vec![tip]);
+            create_ref(&writer, "refs/heads/late", late);
+            // after the repack too, which prunes it otherwise
+            let dangling = commit_blob(&writer, "dangle.txt", b"dangling\n", Vec::new());
+
+            let repo = layout.open(&did).unwrap();
+            assert!(
+                knot_git::unreachable_via_bitmap(&repo, &[tip], &[])
+                    .unwrap()
+                    .is_some(),
+                "{format:?} wants are checked against the bitmap"
+            );
+            [
+                (tip, true),
+                (cob, true),
+                (late, true),
+                (secret, false),
+                (dangling, false),
+            ]
+            .into_iter()
+            .for_each(|(commit, served)| {
+                let (tree, blob) = tree_and_blob(&repo, commit);
+                [("tree", tree), ("blob", blob)]
+                    .into_iter()
+                    .for_each(|(kind, want)| {
+                        let refusal =
+                            refused(knot_pack::upload_pack(&repo, &v2_fetch_body(want, false)));
+                        assert_eq!(
+                            !refusal, served,
+                            "{format:?} {kind} of {commit} served={served}"
+                        );
+                    });
+            });
+        });
+}

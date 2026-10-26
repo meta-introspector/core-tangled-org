@@ -21,7 +21,7 @@ pub(super) struct Reach {
 }
 
 impl Reach {
-    fn has(&self, bit: Option<BitPosition>, oid: Oid) -> bool {
+    pub(super) fn has(&self, bit: Option<BitPosition>, oid: Oid) -> bool {
         match bit {
             Some(bit) => self.bits.get(bit),
             None => self.outside.contains(&oid),
