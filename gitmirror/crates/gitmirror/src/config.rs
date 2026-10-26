@@ -41,7 +41,7 @@ pub struct MirrorConfig {
 pub struct ServerConfig {
     /// Addresses the XRPC server listens on. When using as an env var, comma-separated.
     #[config(
-        env = "GITMIRROR_BIND",
+        env = "KNOTMIRROR_BIND",
         parse_env = parse_binds,
         default = ["127.0.0.1:9001", "[::1]:9001"]
     )]
@@ -50,14 +50,14 @@ pub struct ServerConfig {
     /// Addresses the Prometheus metrics endpoint listens on. When using as an env var,
     /// comma-separated; set it empty to disable the endpoint entirely.
     #[config(
-        env = "GITMIRROR_METRICS_BIND",
+        env = "KNOTMIRROR_METRICS_BIND",
         parse_env = parse_optional_binds,
         default = ["127.0.0.1:9091"]
     )]
     pub metrics_binds: Vec<SocketAddr>,
 
     /// Seconds to let the remaining task drain after the server or ingest stops before aborting it.
-    #[config(env = "GITMIRROR_SHUTDOWN_GRACE_SECS", default = 30)]
+    #[config(env = "KNOTMIRROR_SHUTDOWN_GRACE_SECS", default = 30)]
     pub shutdown_grace_secs: u64,
 }
 
@@ -65,7 +65,7 @@ pub struct ServerConfig {
 
 #[derive(Debug, thiserror::Error)]
 pub enum BindParseError {
-    #[error("GITMIRROR_BIND must list at least one address")]
+    #[error("KNOTMIRROR_BIND must list at least one address")]
     Empty,
     #[error("invalid bind entry `{0}`: {1}")]
     Invalid(String, std::net::AddrParseError),
@@ -89,71 +89,71 @@ fn parse_binds(raw: &str) -> Result<Vec<SocketAddr>, BindParseError> {
 
 #[derive(Debug, Config)]
 pub struct RepoConfig {
-    #[config(env = "GITMIRROR_SCAN_PATH")]
+    #[config(env = "KNOTMIRROR_SCAN_PATH")]
     pub scan_path: PathBuf,
 
     /// Largest blob getBlob will serve. gix cannot stream objects, so this bounds how much
     /// a single request reads into memory.
-    #[config(env = "GITMIRROR_MAX_BLOB_BYTES", default = 26_214_400)]
+    #[config(env = "KNOTMIRROR_MAX_BLOB_BYTES", default = 26_214_400)]
     pub max_blob_bytes: u64,
 
-    #[config(env = "GITMIRROR_MAX_ARCHIVE_BYTES", default = 1_073_741_824)]
+    #[config(env = "KNOTMIRROR_MAX_ARCHIVE_BYTES", default = 1_073_741_824)]
     pub max_archive_bytes: u64,
 }
 
 #[derive(Debug, Config)]
 pub struct ServiceAuthConfig {
     /// This service's own DID, e.g. `did:web:mirror.tangled.network`.
-    #[config(env = "GITMIRROR_SERVICE_DID")]
+    #[config(env = "KNOTMIRROR_SERVICE_DID")]
     pub did: Did,
 }
 
 #[derive(Debug, Config)]
 pub struct IdentityConfig {
-    #[config(env = "GITMIRROR_PLC_URL", default = "https://plc.directory")]
+    #[config(env = "KNOTMIRROR_PLC_URL", default = "https://plc.directory")]
     pub plc_url: String,
 }
 
 #[derive(Debug, Config)]
 pub struct RedisConfig {
-    #[config(env = "GITMIRROR_REDIS_URL")]
+    #[config(env = "KNOTMIRROR_REDIS_URL")]
     pub url: Option<String>,
 }
 
 #[derive(Debug, Config)]
 pub struct KnotConfig {
     /// Allow knot endpoints on private or loopback addresses.
-    #[config(env = "GITMIRROR_KNOT_ALLOW_PRIVATE", default = false)]
+    #[config(env = "KNOTMIRROR_KNOT_ALLOW_PRIVATE", default = false)]
     pub allow_private: bool,
 
     /// Require https on knot endpoints.
-    #[config(env = "GITMIRROR_KNOT_REQUIRE_HTTPS", default = true)]
+    #[config(env = "KNOTMIRROR_KNOT_REQUIRE_HTTPS", default = true)]
     pub require_https: bool,
 }
 
 #[derive(Debug, Config)]
 pub struct LogConfig {
     /// `tracing-subscriber` env-filter directive, e.g. `gitmirror_xrpc=debug,info`.
-    #[config(env = "GITMIRROR_LOG", default = "info")]
+    #[config(env = "KNOTMIRROR_LOG", default = "info")]
     pub filter: String,
 
     /// Full OTLP/HTTP endpoint logs are exported to, e.g.
     /// `http://prometheus:3100/otlp/v1/logs`. Empty disables log export.
-    #[config(env = "GITMIRROR_LOG_ENDPOINT", default = "")]
+    #[config(env = "KNOTMIRROR_LOG_ENDPOINT", default = "")]
     pub endpoint: String,
 
     /// `service.name` carried by exported logs
-    #[config(env = "GITMIRROR_LOG_SERVICE_NAME", default = "gitmirror")]
+    #[config(env = "KNOTMIRROR_LOG_SERVICE_NAME", default = "gitmirror")]
     pub service_name: String,
 }
 
 #[derive(Debug, Config)]
 pub struct DatabaseConfig {
     /// Postgres connection string, e.g. `postgres://user:pass@host/gitmirror`.
-    #[config(env = "GITMIRROR_DATABASE_URL")]
+    #[config(env = "KNOTMIRROR_DATABASE_URL")]
     pub url: String,
 
-    #[config(env = "GITMIRROR_DATABASE_MAX_CONNECTIONS", default = 16)]
+    #[config(env = "KNOTMIRROR_DATABASE_MAX_CONNECTIONS", default = 16)]
     pub max_connections: u32,
 }
 
@@ -162,76 +162,76 @@ pub struct IngestConfig {
     /// Base URL of the hydrant instance - the cursor-replayable /stream lives
     /// under this. Use `ws://` or `wss://` - `http://` and `https://`
     /// are rewritten to the corresponding ws scheme at connection time!
-    #[config(env = "GITMIRROR_HYDRANT_URL", default = "http://127.0.0.1:3000")]
+    #[config(env = "KNOTMIRROR_HYDRANT_URL", default = "http://127.0.0.1:3000")]
     pub hydrant_url: url::Url,
 
     /// Seconds between cursor checkpoints for stretches of events that touched no row.
-    #[config(env = "GITMIRROR_CHECKPOINT_INTERVAL_SECS", default = 10)]
+    #[config(env = "KNOTMIRROR_CHECKPOINT_INTERVAL_SECS", default = 10)]
     pub checkpoint_interval_secs: u64,
 }
 
 #[derive(Debug, Config)]
 pub struct SyncConfig {
     /// How many repositories may be fetched at once.
-    #[config(env = "GITMIRROR_SYNC_CONCURRENCY", default = 8)]
+    #[config(env = "KNOTMIRROR_SYNC_CONCURRENCY", default = 8)]
     pub concurrency: usize,
 
     /// How many of those may target the same knot, so one slow host cannot take every slot.
-    #[config(env = "GITMIRROR_SYNC_PER_KNOT_CONCURRENCY", default = 4)]
+    #[config(env = "KNOTMIRROR_SYNC_PER_KNOT_CONCURRENCY", default = 4)]
     pub per_knot_concurrency: usize,
 
     /// Seconds the sync worker waits before rescanning the queue when it found nothing to do.
     /// Also the resolution at which a repo's `retry_after` comes due.
-    #[config(env = "GITMIRROR_SYNC_POLL_INTERVAL_SECS", default = 5)]
+    #[config(env = "KNOTMIRROR_SYNC_POLL_INTERVAL_SECS", default = 5)]
     pub poll_interval_secs: u64,
 }
 
 #[derive(Debug, Config)]
 pub struct IndexConfig {
     /// How many repositories may be indexed at once.
-    #[config(env = "GITMIRROR_INDEX_CONCURRENCY", default = 4)]
+    #[config(env = "KNOTMIRROR_INDEX_CONCURRENCY", default = 4)]
     pub concurrency: usize,
 
     /// Seconds the index worker waits before rescanning the queue when it found nothing to do.
-    #[config(env = "GITMIRROR_INDEX_POLL_INTERVAL_SECS", default = 5)]
+    #[config(env = "KNOTMIRROR_INDEX_POLL_INTERVAL_SECS", default = 5)]
     pub poll_interval_secs: u64,
 
     /// Seconds a language analysis may run before it stops and keeps what it counted so far.
-    #[config(env = "GITMIRROR_INDEX_LANGS_TIMEOUT_SECS", default = 60)]
+    #[config(env = "KNOTMIRROR_INDEX_LANGS_TIMEOUT_SECS", default = 60)]
     pub langs_timeout_secs: u64,
 
     /// Base URL of the zoekt index server. Code search indexing is skipped when unset.
-    #[config(env = "GITMIRROR_ZOEKT_URL")]
+    #[config(env = "KNOTMIRROR_ZOEKT_URL")]
     pub zoekt_url: Option<String>,
 }
 
 #[derive(Debug, Config)]
 pub struct MaintenanceConfig {
-    #[config(env = "GITMIRROR_MAINTENANCE_ENABLED", default = true)]
+    #[config(env = "KNOTMIRROR_MAINTENANCE_ENABLED", default = true)]
     pub enabled: bool,
 
     /// Seconds between maintenance sweeps. The first sweep runs one interval after startup.
-    #[config(env = "GITMIRROR_MAINTENANCE_INTERVAL_SECS", default = 21600)]
+    #[config(env = "KNOTMIRROR_MAINTENANCE_INTERVAL_SECS", default = 21600)]
     pub interval_secs: u64,
 
     /// Repos whose reachable set exceeds this many objects are not repacked.
-    #[config(env = "GITMIRROR_MAINTENANCE_REPACK_MAX_OBJECTS", default = 16_000_000)]
+    #[config(env = "KNOTMIRROR_MAINTENANCE_REPACK_MAX_OBJECTS", default = 16_000_000)]
     pub repack_max_objects: u64,
 
-    #[config(env = "GITMIRROR_MAINTENANCE_REPACK_GEOMETRIC_FACTOR", default = 2)]
+    #[config(env = "KNOTMIRROR_MAINTENANCE_REPACK_GEOMETRIC_FACTOR", default = 2)]
     pub repack_geometric_factor: u64,
 
     /// Seconds an unreachable object is kept before it is pruned.
-    #[config(env = "GITMIRROR_MAINTENANCE_PRUNE_GRACE_SECS", default = 1_209_600)]
+    #[config(env = "KNOTMIRROR_MAINTENANCE_PRUNE_GRACE_SECS", default = 1_209_600)]
     pub prune_grace_secs: u64,
 
-    #[config(env = "GITMIRROR_MAINTENANCE_COMMIT_GRAPH", default = true)]
+    #[config(env = "KNOTMIRROR_MAINTENANCE_COMMIT_GRAPH", default = true)]
     pub commit_graph: bool,
 
-    #[config(env = "GITMIRROR_MAINTENANCE_MULTI_PACK_INDEX", default = true)]
+    #[config(env = "KNOTMIRROR_MAINTENANCE_MULTI_PACK_INDEX", default = true)]
     pub multi_pack_index: bool,
 
-    #[config(env = "GITMIRROR_MAINTENANCE_BITMAP", default = false)]
+    #[config(env = "KNOTMIRROR_MAINTENANCE_BITMAP", default = false)]
     pub bitmap: bool,
 }
 

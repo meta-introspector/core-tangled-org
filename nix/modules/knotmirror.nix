@@ -183,14 +183,14 @@ in
             LogsDirectory = "knotmirror";
             StateDirectory = "knotmirror";
             Environment = [
-              "GITMIRROR_BIND=${cfg.listenAddr}"
-              "GITMIRROR_DATABASE_URL=${cfg.dbUrl}"
-              "GITMIRROR_HYDRANT_URL=${cfg.hydrantUrl}"
-              "GITMIRROR_SCAN_PATH=/var/lib/knotmirror/repos"
-              "GITMIRROR_PLC_URL=${cfg.atpPlcUrl}"
-              "GITMIRROR_SERVICE_DID=did:web:${cfg.hostname}"
-              "GITMIRROR_LOG_ENDPOINT=${cfg.logging.endpoint}"
-              "GITMIRROR_LOG_SERVICE_NAME=${cfg.logging.serviceName}"
+              "KNOTMIRROR_BIND=${cfg.listenAddr}"
+              "KNOTMIRROR_DATABASE_URL=${cfg.dbUrl}"
+              "KNOTMIRROR_HYDRANT_URL=${cfg.hydrantUrl}"
+              "KNOTMIRROR_SCAN_PATH=/var/lib/knotmirror/repos"
+              "KNOTMIRROR_PLC_URL=${cfg.atpPlcUrl}"
+              "KNOTMIRROR_SERVICE_DID=did:web:${cfg.hostname}"
+              "KNOTMIRROR_LOG_ENDPOINT=${cfg.logging.endpoint}"
+              "KNOTMIRROR_LOG_SERVICE_NAME=${cfg.logging.serviceName}"
             ];
             ExecStart = "${getExe cfg.package} serve";
             Restart = "always";

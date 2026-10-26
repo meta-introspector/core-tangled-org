@@ -2324,14 +2324,14 @@ mod tests {
             &["--all", "--no-merges", "--min-parents=1", "--parents"],
         );
         let mut cases: Vec<(ObjectId, ObjectId)> =
-            sample(&mut rng, &singles, env_knob("GITMIRROR_FUZZ_COMMITS", 500))
+            sample(&mut rng, &singles, env_knob("KNOTMIRROR_FUZZ_COMMITS", 500))
                 .into_iter()
                 .map(|ids| (ids[1], ids[0]))
                 .collect();
         let singles_len = cases.len();
         let repo = gix::open(dir).unwrap();
         let tips = rev_list(dir, &["--all"]);
-        let ranges = env_knob("GITMIRROR_FUZZ_RANGES", 100);
+        let ranges = env_knob("KNOTMIRROR_FUZZ_RANGES", 100);
         for _ in 0..ranges * 4 {
             if cases.len() == singles_len + ranges {
                 break;
@@ -2358,8 +2358,8 @@ mod tests {
 
     /// (cases, how many are single commits, label for the kept dir)
     fn real_cases(dir: &Path) -> (Vec<(ObjectId, ObjectId)>, usize, String) {
-        let Ok(ranges) = std::env::var("GITMIRROR_FUZZ_CASES") else {
-            let seed = env_knob("GITMIRROR_FUZZ_SEED", 1) as u64;
+        let Ok(ranges) = std::env::var("KNOTMIRROR_FUZZ_CASES") else {
+            let seed = env_knob("KNOTMIRROR_FUZZ_SEED", 1) as u64;
             let (cases, singles_len) = sample_cases(dir, seed);
             return (cases, singles_len, seed.to_string());
         };
@@ -2429,15 +2429,15 @@ mod tests {
         }
     }
 
-    /// `GITMIRROR_FUZZ_REPO=<clone> cargo test --release -p gitmirror-xrpc real_history -- --ignored --nocapture`
+    /// `KNOTMIRROR_FUZZ_REPO=<clone> cargo test --release -p gitmirror-xrpc real_history -- --ignored --nocapture`
     /// known drift: hunks imara-diff slides or splits, renames git pairs by bytes and best score first,
     /// messages git re-encodes from `encoding`
     #[test]
     #[ignore]
     #[allow(clippy::print_stderr)]
     fn real_history_reads_like_git() {
-        let Some(path) = std::env::var_os("GITMIRROR_FUZZ_REPO") else {
-            eprintln!("set GITMIRROR_FUZZ_REPO to a clone to compare against git");
+        let Some(path) = std::env::var_os("KNOTMIRROR_FUZZ_REPO") else {
+            eprintln!("set KNOTMIRROR_FUZZ_REPO to a clone to compare against git");
             return;
         };
         let dir = Path::new(&path);

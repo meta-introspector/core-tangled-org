@@ -31,9 +31,9 @@ use gitmirror_xrpc::{AppState, KnotPolicy, router};
 #[command(name = "gitmirror", about = "Git mirror service")]
 struct Cli {
     /// Path to a TOML config file. Environment variables override file values
-    /// for any `GITMIRROR_*` setting; `/etc/gitmirror/config.toml` is consulted as a
+    /// for any `KNOTMIRROR_*` setting; `/etc/gitmirror/config.toml` is consulted as a
     /// final fallback so distro packaging can drop a default in place.
-    #[arg(short, long, value_name = "FILE", env = "GITMIRROR_CONFIG")]
+    #[arg(short, long, value_name = "FILE", env = "KNOTMIRROR_CONFIG")]
     config: Option<PathBuf>,
 
     #[command(subcommand)]
