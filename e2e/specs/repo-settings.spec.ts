@@ -288,6 +288,24 @@ flow("a site config that names the repo something else is refused")
 		expect(reply).toMatchObject({ status: 409, body: { error: "RepoIdentityMismatch" } });
 	});
 
+flow("a deploy from a missing directory says which directory, not where sitesd unpacked it")
+	.actor("owner")
+	.repo()
+	.step("claim a sites domain", claimDomain)
+	.push({ "index.html": "home\n" })
+	.open(sites)
+	.fill(directory, "/does/not/exist")
+	.click(saveButton)
+	.step("the save bar has nothing left to save", saveFinishes)
+	.step("the deploy fails", async (ctx) => {
+		await until("the deploy history should record a failure", 90_000, async () => {
+			const deploys = await sitesApi.history(ctx.actor, ctx.repo.did);
+			return [deploys[0]?.status === "failure", `it has ${JSON.stringify(deploys)}`];
+		});
+	})
+	.reload()
+	.sees(text('deploy directory "/does/not/exist" does not exist'));
+
 const accountSites = where("the account's sites settings", () => "/settings/sites");
 
 flow("the sites service's own label can't be claimed as a domain")

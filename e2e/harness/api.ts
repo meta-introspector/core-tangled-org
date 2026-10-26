@@ -307,6 +307,9 @@ export const sites = {
 		sitesDo(who, "org.tangled.temp.site.claimDomain", { json: { domain } }),
 	config: async (who: Account, repoDid: string) =>
 		(await sitesDo(who, "org.tangled.temp.repo.getSiteConfig", { params: { repoDid } })).config,
+	history: async (who: Account, repoDid: string) =>
+		(await sitesDo(who, "org.tangled.temp.repo.getDeployHistory", { params: { repoDid } }))
+			.deploys as { status: string; error: string }[],
 	// returns the reply instead of throwing on a refusal
 	saveReply: (who: Account, input: object) =>
 		serviceDo(who, config.sitesUrl, config.sitesDid, "org.tangled.temp.repo.updateSiteConfig", {
