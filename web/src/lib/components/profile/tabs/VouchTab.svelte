@@ -56,7 +56,9 @@
 		emptyMessage="No vouches in your network yet."
 		listClass="relative ml-xs mb-xs flex flex-col gap-xl border border-transparent px-md"
 	>
-		<div class="absolute inset-y-8 z-0 w-0.5 bg-border-default"></div>
+		{#if vouches.length > 1}
+			<div class="absolute inset-y-8 z-0 w-0.5 bg-border-default"></div>
+		{/if}
 		{#each vouches as vouch (vouch.uri)}
 			<VouchCard {vouch} {profileLabel} />
 		{/each}
