@@ -151,10 +151,10 @@
 	let preferences = $state<Promise<Preferences>>(Promise.resolve(NOTHING_SAVED));
 	let knotChoice = $state("");
 	let knotAddress = $state("");
-	let rememberKnot = $state(false);
+	let rememberKnot = $state(true);
 	let spindleChoice = $state("");
 	let spindleAddress = $state("");
-	let rememberSpindle = $state(false);
+	let rememberSpindle = $state(true);
 	const selectedKnot = $derived(chosenHost(knotChoice, knotAddress));
 	const selectedSpindle = $derived(chosenHost(spindleChoice, spindleAddress));
 	$effect(() => {

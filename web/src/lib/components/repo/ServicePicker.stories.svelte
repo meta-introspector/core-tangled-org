@@ -11,7 +11,7 @@
 			official: "knot1.tangled.sh",
 			choice: "knot1.tangled.sh",
 			address: "",
-			remember: false
+			remember: true
 		}
 	});
 </script>
