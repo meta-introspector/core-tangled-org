@@ -8,7 +8,7 @@
 			headerSubject: "min-w-0 typography-paragraph-large wrap-break-word",
 			headerBody: "typography-monospace-regular wrap-anywhere whitespace-pre-wrap",
 			commitDetails: "flex flex-col gap-xs typography-paragraph-regular",
-			commitDetailsRow: "inline-flex flex-wrap items-center",
+			commitDetailsRow: "inline-flex min-h-7 flex-wrap items-center",
 			commitDetailsTitle: "w-32 text-foreground-muted select-none"
 		}
 	});
