@@ -4,6 +4,7 @@ import { editCob, sites as sitesApi } from "../harness/api";
 import { config } from "../harness/config";
 import {
 	bobbin,
+	button,
 	component,
 	type Ctx,
 	exactLink,
@@ -13,6 +14,7 @@ import {
 	manifestId,
 	not,
 	page,
+	placeholder,
 	renameForm,
 	saveButton,
 	settingsAt,
@@ -268,6 +270,16 @@ flow("the index site's repo can move to a sub-path and back")
 	.click(saveButton)
 	.step("the save bar has nothing left to save", saveFinishes)
 	.step("the domain root serves it again", servedAtRoot("index.html", 200, "home\n"));
+
+const accountSites = where("the account's sites settings", () => "/settings/sites");
+
+flow("the sites service's own label can't be claimed as a domain")
+	.actor("owner")
+	.open(accountSites)
+	.fill(placeholder("floo"), "sites")
+	.click(button("Claim"))
+	.sees(text(/reserved subdomain/))
+	.sees(testid("settingsEmpty"));
 
 flow("disabling a site takes it off the air and stays off after a reload")
 	.actor("owner")
