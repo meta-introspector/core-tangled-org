@@ -28,6 +28,7 @@
 		commit: CommitSummary;
 		tagsByCommit?: Record<string, string[]> | Promise<Record<string, string[]>>;
 		pipelineStatuses?: Promise<CommitStatuses>;
+		hasCi?: boolean;
 		class?: string;
 	}
 
@@ -37,6 +38,7 @@
 		commit,
 		tagsByCommit,
 		pipelineStatuses,
+		hasCi = false,
 		class: className
 	}: Props = $props();
 
@@ -51,7 +53,7 @@
 </script>
 
 {#snippet author(extra = "")}
-	<span class="relative z-1 flex min-w-0 items-center gap-xs {extra}">
+	<span class="relative z-1 flex min-h-7 min-w-0 items-center gap-xs {extra}">
 		{#if commit.authorHandle}
 			<User did={commit.authorDid} handle={commit.authorHandle} class="min-w-0" link />
 		{:else if commit.authorName && commit.authorEmail && !commit.authorDid}
@@ -169,7 +171,7 @@
 	<span
 		class="contents items-center gap-xs md:col-start-4 md:row-start-1 md:flex md:justify-self-end"
 	>
-		{@render pipeline("max-md:hidden")}
+		{@render pipeline(hasCi ? "max-md:hidden min-w-24 justify-end" : "max-md:hidden")}
 		{@render when()}
 	</span>
 	{#if hasBody && expanded}

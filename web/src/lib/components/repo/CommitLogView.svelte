@@ -50,9 +50,16 @@
 			>
 		</h2>
 
-		<CommitRows class="divide-y divide-border-default border-t border-border-default" {hasCi}>
+		<CommitRows class="divide-y divide-border-default border-t border-border-default">
 			{#each commits as commit (commit.hash)}
-				<CommitRow {ownerHandle} {repoName} {commit} {tagsByCommit} {pipelineStatuses} />
+				<CommitRow
+					{ownerHandle}
+					{repoName}
+					{commit}
+					{tagsByCommit}
+					{pipelineStatuses}
+					{hasCi}
+				/>
 			{/each}
 		</CommitRows>
 	{/if}
