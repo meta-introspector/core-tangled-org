@@ -6,6 +6,7 @@ macro_rules! collection {
     };
 }
 
+pub mod artifact;
 pub mod attachment;
 pub mod blocks;
 pub mod chain;

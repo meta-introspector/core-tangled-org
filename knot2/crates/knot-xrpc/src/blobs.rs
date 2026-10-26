@@ -644,3 +644,67 @@ pub(crate) async fn session_admitting<H: HttpTransport, C: Clock>(
     admit_attachments(state, &session, sent).await?;
     Ok(session)
 }
+
+pub(crate) async fn session_admitting_artifact<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    headers: &HeaderMap,
+    method: &crate::Method,
+    repo: RepoDid,
+    sent: &knot_record::artifact::ArtifactBlob,
+) -> Result<crate::social::Session, XrpcError> {
+    let session = crate::social::session(state, headers, method, repo).await?;
+    let lfs = state.lfs.as_ref().ok_or_else(store_absent)?;
+    let can_contribute = session.permission().contributes();
+    let store = Arc::clone(&lfs.handle.store);
+    let repo = session.repo.clone();
+    let blob = sent.clone();
+    run_blocking(move || {
+        let oid = LfsOid::from_digest(blob.cid().digest());
+        let probed = store
+            .probe(Pool::Attachments, &repo, &oid)
+            .map_err(|error| XrpcError::internal(error.to_string()))?;
+        match probed {
+            Some(size) if size.get() == blob.size() => (),
+            Some(size) => {
+                return Err(XrpcError::invalid_request(format!(
+                    "The blob {} is stored as {} bytes, but the record claims {}. Please \
+                     re-upload it and copy the size `uploadBlob` returned, thanks.",
+                    blob.cid(),
+                    size.get(),
+                    blob.size()
+                )));
+            }
+            None => {
+                return Err(XrpcError::invalid_request(format!(
+                    "The blob {} isn't in this repo's blob store. Please upload it \
+                     with `com.atproto.repo.uploadBlob` before the record that references \
+                     it, thanks.",
+                    blob.cid()
+                )));
+            }
+        }
+        match sniffed_kind(&store, &repo, &oid) {
+            Some(reads) if reads == blob.mime() => (),
+            Some(reads) => {
+                return Err(XrpcError::invalid_request(format!(
+                    "The blob {} reads as {reads} on this knot, but the record claims {}. \
+                     Please use the `mimeType` from the upload, thanks.",
+                    blob.cid(),
+                    blob.mime()
+                )));
+            }
+            None => (),
+        }
+        match can_contribute {
+            Decision::Allow => {
+                store
+                    .touch(Pool::Attachments, &repo, &oid)
+                    .map_err(|error| XrpcError::internal(error.to_string()))?;
+            }
+            Decision::Deny => (),
+        }
+        Ok(())
+    })
+    .await?;
+    Ok(session)
+}

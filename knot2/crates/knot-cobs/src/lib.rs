@@ -1,3 +1,4 @@
+mod artifact;
 mod blocklist;
 mod collaborators;
 mod comment;
@@ -11,6 +12,7 @@ mod reaction;
 mod registry;
 mod social;
 mod ticket;
+pub use artifact::{Artifact, ArtifactChange, ArtifactCob};
 pub use blocklist::{Blocklist, BlocklistChange, BlocklistCob};
 pub use label::{LabelDef, LabelDefChange, LabelDefCob};
 pub use manifest::{Manifest, ManifestChange, ManifestCob};
@@ -53,6 +55,7 @@ pub mod fuzz {
         let _ = crate::LabelDefChange::decode(data);
         let _ = crate::PatchChange::decode(data);
         let _ = crate::ManifestChange::decode(data);
+        let _ = crate::ArtifactChange::decode(data);
     }
 
     pub fn ref_parse(data: &[u8]) {

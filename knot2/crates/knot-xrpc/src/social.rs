@@ -13,13 +13,14 @@ use knot_cob::{
     Approved, ChangePayload, CobError, CobHome, CobStore, Materialized, Record, WriteContext,
 };
 use knot_cobs::{
-    Comment, Creation, Editing, Erasure, LabelDef, LabelDefChange, Manifest, ManifestChange,
-    Opening, Patch, Reaction, ReactionKind, SocialBody, SocialChange, SocialCob, SocialObject,
-    Ticket, TicketChange,
+    Artifact, Comment, Creation, Editing, Erasure, LabelDef, LabelDefChange, Manifest,
+    ManifestChange, Opening, Patch, Reaction, ReactionKind, SocialBody, SocialChange, SocialCob,
+    SocialObject, Ticket, TicketChange,
 };
 use knot_git::{CommitRange, Repo};
 use knot_index::{Resolved, SocialEntry};
 use knot_record::Prose;
+use knot_record::artifact::{ArtifactBlob, ArtifactRecord, artifact_collection};
 use knot_record::chain::{self, RecordOp};
 use knot_record::comment::{
     COMMIT_EMBED_TYPE, CommentMarkup, CommentRecord, CommentRef, comment_collection,
@@ -479,6 +480,25 @@ impl ReactionDraft {
             CommentRef::new(subject.address, self.subject.record("the subject")?),
             self.reaction,
         ))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ArtifactDraft {
+    #[serde(rename = "$type", default)]
+    kind: Option<TypeName>,
+    subject: GitOidInput,
+    name: String,
+    artifact: ArtifactBlob,
+    #[serde(rename = "createdAt")]
+    _created_at: serde::de::IgnoredAny,
+}
+
+impl ArtifactDraft {
+    fn parse(self) -> Result<(String, String, ArtifactBlob), XrpcError> {
+        kind_matches(self.kind.as_ref(), &artifact_collection())?;
+        Ok((self.subject.oid.to_string(), self.name, self.artifact))
     }
 }
 
@@ -1305,6 +1325,7 @@ pub(crate) async fn create_record<H: HttpTransport, C: Clock>(
             ticket_collection(),
             comment_collection(),
             reaction_collection(),
+            artifact_collection(),
         ]
         .contains(&collection)
     {
@@ -1320,6 +1341,8 @@ pub(crate) async fn create_record<H: HttpTransport, C: Clock>(
         reaction_open(&state, &headers, &method, repo, record).await
     } else if collection == label_def_collection() {
         label_def_open(&state, &headers, &method, repo, rkey, record).await
+    } else if collection == artifact_collection() {
+        artifact_open(&state, &headers, &method, repo, record).await
     } else if grant_of(&collection).is_some() {
         grant_open(&state, &headers, &method, repo, collection, rkey, record).await
     } else {
@@ -1729,6 +1752,31 @@ async fn reaction_open<H: HttpTransport, C: Clock>(
     )
     .await
 }
+async fn artifact_open<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    headers: &HeaderMap,
+    method: &crate::Method,
+    repo: RepoDid,
+    record: serde_json::Value,
+) -> Result<Response, XrpcError> {
+    let (oid, name, artifact) =
+        typed::<ArtifactDraft>(record, &artifact_collection())?.parse()?;
+    let session =
+        crate::blobs::session_admitting_artifact(state, headers, method, repo, &artifact).await?;
+    let record =
+        ArtifactRecord::new(oid, name, artifact, session.now, session.actor.clone())?.body()?;
+    open(
+        state,
+        session,
+        artifact_collection(),
+        None,
+        record,
+        Artifact,
+        |_, _| Ok(None),
+    )
+    .await
+}
+
 fn noun_of(collection: &RecordCollection) -> &'static str {
     match collection.as_str() {
         knot_record::ticket::TICKET_COLLECTION => "ticket",
@@ -1740,6 +1788,7 @@ fn noun_of(collection: &RecordCollection) -> &'static str {
         knot_record::grant::COLLABORATOR_COLLECTION => "collaborator",
         knot_record::grant::BLOCK_COLLECTION => "block",
         knot_record::manifest::MANIFEST_COLLECTION => "manifest",
+        knot_record::artifact::ARTIFACT_COLLECTION => "artifact",
         _ => "record",
     }
 }
@@ -1915,6 +1964,9 @@ pub(crate) async fn put_record<H: HttpTransport, C: Clock>(
         knot_record::manifest::MANIFEST_COLLECTION => {
             manifest_put(&state, &headers, &method, swap, record).await
         }
+        knot_record::artifact::ARTIFACT_COLLECTION => Err(XrpcError::invalid_request(
+            "an artifact is never edited; delete it and create a new one",
+        )),
         _ => Err(rejected_collection(&swap.collection)),
     }
 }
@@ -2100,6 +2152,9 @@ pub(crate) async fn delete_record<H: HttpTransport, C: Clock>(
         }
         knot_record::pull::PATCH_COLLECTION => {
             erase_of::<Patch, H, C>(&state, &headers, &method, swap).await
+        }
+        knot_record::artifact::ARTIFACT_COLLECTION => {
+            erase_of::<Artifact, H, C>(&state, &headers, &method, swap).await
         }
         knot_record::grant::MEMBER_COLLECTION
         | knot_record::grant::COLLABORATOR_COLLECTION

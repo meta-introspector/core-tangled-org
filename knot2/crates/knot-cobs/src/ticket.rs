@@ -112,7 +112,8 @@ social_kinds!(
     crate::Reaction,
     crate::LabelDef,
     crate::Patch,
-    crate::Manifest
+    crate::Manifest,
+    crate::Artifact
 );
 
 #[cfg(test)]
