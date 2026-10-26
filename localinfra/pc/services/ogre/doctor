@@ -1,0 +1,1 @@
+if [ -z "${OGRE_CMD:-}" ]; then need bun "$OGRE_BIN"; fi

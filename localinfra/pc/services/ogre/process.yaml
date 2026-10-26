@@ -1,0 +1,14 @@
+version: "0.5"
+processes:
+  ogre:
+    command: offline ${TNGL_PC}/services/ogre/run
+    depends_on:
+      dns:
+        condition: process_healthy
+      caddy:
+        condition: process_healthy
+    readiness_probe:
+      exec:
+        command: tcp-up 127.0.0.1 ${TNGL_OGRE_PORT}
+      period_seconds: 1
+      failure_threshold: 120

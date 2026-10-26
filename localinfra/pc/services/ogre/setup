@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+[ -z "${OGRE_CMD:-}" ] || exit 0
+ogre=$TNGL_ROOT/ogre
+# the fonts only exist as a nix package, the devshell copies them but the stack may run outside it
+fonts=$(cd "$TNGL_ROOT" && nix build .#ogre-fonts --no-link --print-out-paths)
+rm -rf "$ogre/fonts"
+cp -fr --no-preserve=ownership,mode "$fonts" "$ogre/fonts"
+cd "$ogre" && bun install --frozen-lockfile
