@@ -44,6 +44,15 @@
 	{/snippet}
 </Story>
 
+<Story name="Created with a long name" parameters={{ auth: true }}>
+	{#snippet template(args)}
+		<TimelineRepoEvent
+			{...args}
+			items={[event("cool-stuff-indeed-mate-its-pretty-fantastic-to-know-that-this-works-")]}
+		/>
+	{/snippet}
+</Story>
+
 <Story name="Forked" parameters={{ auth: true }}>
 	{#snippet template(args)}
 		<TimelineRepoEvent {...args} items={[event("core-fork", "core")]} />

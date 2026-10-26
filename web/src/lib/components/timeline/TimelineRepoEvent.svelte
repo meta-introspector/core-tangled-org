@@ -22,7 +22,10 @@
 
 {#snippet forkTarget()}
 	<span>to</span>
-	<a href={repoHref(first.repo)} class="text-foreground-default hover:underline"
+	<a
+		href={repoHref(first.repo)}
+		title={first.repo.slug}
+		class="max-w-1/2 min-w-0 truncate text-foreground-default hover:underline"
 		>{first.repo.slug}</a
 	>
 {/snippet}
@@ -36,11 +39,17 @@
 			plural="repositories"
 		>
 			{#if first.source}
-				<a href={repoHref(first.source)} class="text-foreground-default hover:underline"
+				<a
+					href={repoHref(first.source)}
+					title="{first.source.owner.handle}/{first.source.slug}"
+					class="max-w-1/2 min-w-0 truncate text-foreground-default hover:underline"
 					>{first.source.owner.handle}/{first.source.slug}</a
 				>
 			{:else}
-				<a href={repoHref(first.repo)} class="text-foreground-default hover:underline"
+				<a
+					href={repoHref(first.repo)}
+					title={first.repo.slug}
+					class="max-w-1/2 min-w-0 truncate text-foreground-default hover:underline"
 					>{first.repo.slug}</a
 				>
 			{/if}
