@@ -97,7 +97,7 @@ seeded handle such as `alice.pds.tngl.boltless.dev`.
 | Service                                     | URL                                                     | Role                                                            |
 | ------------------------------------------- | ------------------------------------------------------- | --------------------------------------------------------------- |
 | `plc`                                       | plc.tngl.boltless.dev                                   | PLC directory (Postgres-backed)                                 |
-| `pds`                                       | pds.tngl.boltless.dev                                   | Reference PDS for user accounts                                 |
+| `pds`                                       | pds.tngl.boltless.dev                                   | Reference PDS for user accounts, with tangled's signup route    |
 | `tranquil`, `tranquil-gate`                 | tranquil.tngl.boltless.dev, delegates.tngl.boltless.dev | Second PDS for organization accounts, and its provisioning gate |
 | `knot2`                                     | knot2.tngl.boltless.dev (SSH on host port 2223)         | The knot                                                        |
 | `hydrant`                                   | hydrant.tngl.boltless.dev                               | Record indexer feeding bobbin, knotmirror, deliberi and spindle |

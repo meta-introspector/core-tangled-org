@@ -106,6 +106,14 @@ enters an email and passes Cloudflare Turnstile
 with admin credentials, creates the account and returns its DID and
 handle.
 
+The verify page can send an OAuth `request_uri` along with
+`completeSignup`. Tangled's PDS build (`packages.<system>.tangled-pds`)
+has an admin-only route, `POST /_preauthorize`, that authorizes it for
+the new account, so the user lands on `/welcome` signed in without the
+PDS pages. It only does this for client ids listed in
+`TANGLED_PREAUTHORIZE_CLIENTS` on the PDS. With any other PDS, or if the
+route refuses, the user signs in through the PDS as before.
+
 **Notifications.** Deliberi reads hydrant's `/subscribe` for
 `org.tangled.repo.manifest`, `org.tangled.track.ticket`,
 `org.tangled.feed.comment`, `org.tangled.feed.star` and
