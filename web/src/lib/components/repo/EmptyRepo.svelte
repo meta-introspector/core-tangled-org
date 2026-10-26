@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from "svelte";
 	import { resolve } from "$app/paths";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
@@ -52,8 +53,11 @@
 	);
 </script>
 
-{#snippet bullet(n: number)}
-	<StepMarker class="mr-xs inline-flex align-middle">{n}</StepMarker>
+{#snippet step(n: number, text: Snippet)}
+	<p class="flex items-center gap-xs">
+		<StepMarker>{n}</StepMarker>
+		<span class="min-w-0">{@render text()}</span>
+	</p>
 {/snippet}
 
 {#snippet codeBlock(lines: string[])}
@@ -100,26 +104,32 @@
 		<div class="flex w-full place-content-center">
 			<div class="flex w-fit max-w-full min-w-0 flex-col gap-md px-md py-xl">
 				<p data-testid="emptyRepoNote">This is an empty repository. To get started:</p>
-				<p>
-					{@render bullet(1)}First, generate a new
+				{#snippet generateKey()}
+					First, generate a new
 					<a
 						href="https://git-scm.com/book/en/v2/Git-on-the-Server-Generating-Your-SSH-Public-Key"
 						rel="noopener"
 						class="underline">SSH key pair</a
 					>.
-				</p>
-				<p>
-					{@render bullet(2)}Then add the public key from the
+				{/snippet}
+				{#snippet addKey()}
+					Then add the public key from the
 					<a href={resolve("/settings/keys")} class="underline">keys page</a> in your settings.
-				</p>
-				<p>
-					{@render bullet(3)}Configure your remote to
+				{/snippet}
+				{#snippet configureRemote()}
+					Configure your remote to
 					<code
 						class="rounded-md bg-background-inset px-2xs typography-monospace-regular break-all"
 						>{remote}</code
 					>
-				</p>
-				<p>{@render bullet(4)}Push!</p>
+				{/snippet}
+				{#snippet push()}
+					Push!
+				{/snippet}
+				{@render step(1, generateKey)}
+				{@render step(2, addKey)}
+				{@render step(3, configureRemote)}
+				{@render step(4, push)}
 			</div>
 		</div>
 	{/if}
