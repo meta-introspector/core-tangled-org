@@ -22,6 +22,10 @@
             "password": {
               "type": "string",
               "description": "Password for the new account."
+            },
+            "requestUri": {
+              "type": "string",
+              "description": "request_uri of the browser's pushed OAuth authorization request at the PDS. When the PDS supports it, the new account authorizes that request without the PDS sign-in and consent screens."
             }
           }
         }
@@ -40,6 +44,11 @@
             "handle": {
               "type": "string",
               "description": "The assigned handle, <username>.<pds domain>."
+            },
+            "authorization": {
+              "type": "ref",
+              "ref": "#authorization",
+              "description": "Present when the PDS authorized requestUri for the new account. Without it the browser signs in through the PDS."
             }
           }
         }
@@ -52,6 +61,16 @@
         { "name": "InvalidPassword", "description": "The password is not allowed." },
         { "name": "EmailAlreadyRegistered", "description": "An account already exists for this email." }
       ]
+    },
+    "authorization": {
+      "type": "object",
+      "description": "The OAuth authorization response for requestUri, as the PDS would have put it in the redirect.",
+      "required": ["code", "state", "iss"],
+      "properties": {
+        "code": { "type": "string" },
+        "state": { "type": "string" },
+        "iss": { "type": "string" }
+      }
     }
   }
 }

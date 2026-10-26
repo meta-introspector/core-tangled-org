@@ -18,6 +18,10 @@ const _mainSchema = /*#__PURE__*/ v.query(
          * Email address the signup was started with.
          */
         email: /*#__PURE__*/ v.string(),
+        /**
+         * PDS the account will be created on, where the browser starts the OAuth request it passes to completeSignup.
+         */
+        pds: /*#__PURE__*/ v.genericUriString(),
       }),
     },
   },

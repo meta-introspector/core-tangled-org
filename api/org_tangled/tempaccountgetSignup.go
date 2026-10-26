@@ -18,6 +18,8 @@ const (
 type TempAccountGetSignup_Output struct {
 	// email: Email address the signup was started with.
 	Email string `json:"email" cborgen:"email"`
+	// pds: PDS the account will be created on, where the browser starts the OAuth request it passes to completeSignup.
+	Pds string `json:"pds" cborgen:"pds"`
 }
 
 // TempAccountGetSignup calls the XRPC method "org.tangled.temp.account.getSignup".

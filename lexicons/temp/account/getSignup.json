@@ -19,11 +19,16 @@
         "encoding": "application/json",
         "schema": {
           "type": "object",
-          "required": ["email"],
+          "required": ["email", "pds"],
           "properties": {
             "email": {
               "type": "string",
               "description": "Email address the signup was started with."
+            },
+            "pds": {
+              "type": "string",
+              "format": "uri",
+              "description": "PDS the account will be created on, where the browser starts the OAuth request it passes to completeSignup."
             }
           }
         }
