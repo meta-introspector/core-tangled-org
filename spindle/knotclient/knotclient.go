@@ -55,14 +55,18 @@ type Client struct {
 }
 
 // a did doc can point at any host, internal ones included, so refuse special addresses unless dev
-func HTTPClient(dev bool) *http.Client {
+func Dialer(dev bool) *net.Dialer {
 	dialer := &net.Dialer{Timeout: timeout}
 	if !dev {
 		dialer.Control = netguard.RefuseSpecialPurposeAddrs
 	}
+	return dialer
+}
+
+func HTTPClient(dev bool) *http.Client {
 	return &http.Client{
 		Timeout:   timeout,
-		Transport: &http.Transport{DialContext: dialer.DialContext, TLSHandshakeTimeout: tlsTimeout},
+		Transport: &http.Transport{DialContext: Dialer(dev).DialContext, TLSHandshakeTimeout: tlsTimeout},
 	}
 }
 

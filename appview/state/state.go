@@ -32,9 +32,9 @@ import (
 	phnotify "tangled.org/core/appview/notify/posthog"
 	"tangled.org/core/appview/oauth"
 	"tangled.org/core/appview/pages"
-	pipelinessh "tangled.org/core/appview/pipelines/ssh"
 	"tangled.org/core/appview/reporesolver"
 	"tangled.org/core/appview/sitefeed"
+	"tangled.org/core/cilogs"
 	"tangled.org/core/consts"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/jetstream"
@@ -252,8 +252,10 @@ func (s *State) Close() error {
 	return s.db.Close()
 }
 
-func (s *State) NewSSHServer() *pipelinessh.Server {
-	return pipelinessh.New(s.db, s.config, log.SubLogger(s.logger, "pipelinessh"))
+func (s *State) NewSSHServer() *cilogs.Server {
+	cfg := cilogs.Config{ListenAddr: s.config.SSH.ListenAddr, HostKeyPath: s.config.SSH.HostKeyPath}
+	spindles := cilogs.NewSpindles(s.idResolver.Directory(), s.config.Core.Dev)
+	return cilogs.New(cfg, spindles, log.SubLogger(s.logger, "pipelinessh"))
 }
 
 func (s *State) SecurityTxt(w http.ResponseWriter, r *http.Request) {

@@ -1,4 +1,4 @@
-package ssh
+package cilogs
 
 import (
 	tea "github.com/charmbracelet/bubbletea"

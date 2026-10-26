@@ -1,18 +1,14 @@
-package ssh
+package cilogs
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	indigoxrpc "github.com/bluesky-social/indigo/xrpc"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/ssh"
 	wishtea "github.com/charmbracelet/wish/bubbletea"
 	"tangled.org/core/api/tangled"
-	"tangled.org/core/appview/db"
-	"tangled.org/core/hostutil"
-	extlexutil "tangled.org/core/lexutil"
-	"tangled.org/core/orm"
 )
 
 func (s *Server) teaHandler(sess ssh.Session) (tea.Model, []tea.ProgramOption) {
@@ -34,26 +30,22 @@ func (s *Server) teaHandler(sess ssh.Session) (tea.Model, []tea.ProgramOption) {
 
 	l = l.With("repoDID", repoDID, "sha", sha)
 
-	repo, err := db.GetRepo(s.db, orm.FilterEq("repo_did", repoDID))
+	repo, err := syntax.ParseDID(repoDID)
 	if err != nil {
-		l.Warn("repo not found", "err", err)
-		return newErrorModel(renderer, fmt.Sprintf("repo %s not found", repoDID)), wishtea.MakeOptions(sess)
+		l.Warn("bad repo did", "err", err)
+		return newErrorModel(renderer, fmt.Sprintf("%q is not a repo did", repoDID)), wishtea.MakeOptions(sess)
 	}
-	if repo.Spindle == "" {
-		l.Warn("no spindle configured")
-		return newErrorModel(renderer, "no spindle configured for this repo"), wishtea.MakeOptions(sess)
-	}
-
-	l = l.With("spindle", repo.Spindle)
-
-	host, err := hostutil.EnsureHttpScheme(repo.Spindle)
+	xrpcc, err := s.spindles.Of(sess.Context(), repo)
 	if err != nil {
-		l.Warn("invalid spindlie hostname", "err", err)
-		return newErrorModel(renderer, fmt.Sprintf("invalid spindle host %q", repo.Spindle)), wishtea.MakeOptions(sess)
+		l.Warn("no spindle for repo", "err", err)
+		if errors.Is(err, ErrNoSpindle) {
+			return newErrorModel(renderer, fmt.Sprintf("no spindle configured for repo %s", repoDID)), wishtea.MakeOptions(sess)
+		}
+		return newErrorModel(renderer, fmt.Sprintf("could not look up the spindle for repo %s", repoDID)), wishtea.MakeOptions(sess)
 	}
+	l = l.With("spindle", xrpcc.Host)
 
-	xrpcc := extlexutil.Client{Client: indigoxrpc.Client{Host: host}}
-	out, err := tangled.CiQueryPipelines(sess.Context(), &xrpcc, []string{sha}, "", nil, 1, repoDID)
+	out, err := tangled.CiQueryPipelines(sess.Context(), xrpcc, []string{sha}, "", nil, 1, repoDID)
 	if err != nil || len(out.Pipelines) == 0 {
 		l.Warn("pipeline not found", "err", err)
 		return newErrorModel(renderer, fmt.Sprintf("pipeline not found for repo %s @ %s", repoDID, sha)), wishtea.MakeOptions(sess)
@@ -68,5 +60,5 @@ func (s *Server) teaHandler(sess ssh.Session) (tea.Model, []tea.ProgramOption) {
 	l.Info("serving pipeline", "pipeline", pipeline.Id, "workflows", len(pipeline.Workflows))
 	pty, _, _ := sess.Pty()
 	opts := append(wishtea.MakeOptions(sess), tea.WithAltScreen())
-	return newPipelineModel(renderer, &xrpcc, pipeline, pty.Window.Width, pty.Window.Height), opts
+	return newPipelineModel(renderer, xrpcc, pipeline, pty.Window.Width, pty.Window.Height), opts
 }

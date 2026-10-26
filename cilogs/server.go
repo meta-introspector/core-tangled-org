@@ -1,4 +1,4 @@
-package ssh
+package cilogs
 
 import (
 	"context"
@@ -8,31 +8,34 @@ import (
 	"github.com/charmbracelet/ssh"
 	"github.com/charmbracelet/wish"
 	tea "github.com/charmbracelet/wish/bubbletea"
-	"tangled.org/core/appview/config"
-	"tangled.org/core/appview/db"
 )
 
-type Server struct {
-	db     *db.DB
-	config *config.Config
-	logger *slog.Logger
+type Config struct {
+	ListenAddr  string
+	HostKeyPath string
 }
 
-func New(db *db.DB, cfg *config.Config, logger *slog.Logger) *Server {
-	return &Server{db: db, config: cfg, logger: logger}
+type Server struct {
+	config   Config
+	spindles *Spindles
+	logger   *slog.Logger
+}
+
+func New(cfg Config, spindles *Spindles, logger *slog.Logger) *Server {
+	return &Server{config: cfg, spindles: spindles, logger: logger}
 }
 
 func (s *Server) ListenAndServe(ctx context.Context) error {
 	opts := []ssh.Option{
-		wish.WithAddress(s.config.SSH.ListenAddr),
+		wish.WithAddress(s.config.ListenAddr),
 		wish.WithMiddleware(
 			tea.Middleware(s.teaHandler),
 			requirePty,
 		),
 	}
 
-	if s.config.SSH.HostKeyPath != "" {
-		opts = append(opts, wish.WithHostKeyPath(s.config.SSH.HostKeyPath))
+	if s.config.HostKeyPath != "" {
+		opts = append(opts, wish.WithHostKeyPath(s.config.HostKeyPath))
 	}
 
 	srv, err := wish.NewServer(opts...)
@@ -46,7 +49,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		srv.Close()
 	}()
 
-	s.logger.Info("SSH log server listening", "address", s.config.SSH.ListenAddr)
+	s.logger.Info("SSH log server listening", "address", s.config.ListenAddr)
 	if err := srv.ListenAndServe(); err != ssh.ErrServerClosed {
 		return err
 	}
