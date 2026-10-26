@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bobbin_runtime::{Clock, WsConn, WsMessage, WsTransport};
-use gitmirror_db::{Db, DbError, GitRefs, RefsUpsert};
+use knotmirror_db::{Db, DbError, GitRefs, RefsUpsert};
 use jacquard_common::types::collection::Collection as _;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::tid::Tid;
@@ -141,7 +141,7 @@ pub async fn run(config: IngestConfig, rt: IngestRuntime) -> Result<(), IngestEr
         }
         rt.clock.sleep(RECONNECT_DELAY).await;
     }
-    info!("gitmirror-ingest stopped after shutdown signal");
+    info!("knotmirror-ingest stopped after shutdown signal");
     Ok(())
 }
 
@@ -165,7 +165,7 @@ async fn consume(
             biased;
             () = rt.cancel.cancelled() => {
                 let _ = sink
-                    .send(WsMessage::Close { code: 1000, reason: "gitmirror shutdown".to_owned() })
+                    .send(WsMessage::Close { code: 1000, reason: "knotmirror shutdown".to_owned() })
                     .await;
                 break Ok(());
             }

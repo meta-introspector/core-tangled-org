@@ -206,7 +206,7 @@
 #zoekt_auth =
 
 [mirror]
-# Origin of the mirror (gitmirror) XRPC server.
+# Origin of the knotmirror XRPC server.
 #
 # Can also be specified via environment variable `BOBBIN_MIRROR_URL`.
 #url =

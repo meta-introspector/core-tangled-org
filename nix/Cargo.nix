@@ -193,96 +193,6 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
-    "gitmirror" = rec {
-      packageId = "gitmirror";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "gitmirror";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "gitmirror-db" = rec {
-      packageId = "gitmirror-db";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "gitmirror-db";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "gitmirror-git" = rec {
-      packageId = "gitmirror-git";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "gitmirror-git";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "gitmirror-index" = rec {
-      packageId = "gitmirror-index";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "gitmirror-index";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "gitmirror-ingest" = rec {
-      packageId = "gitmirror-ingest";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "gitmirror-ingest";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "gitmirror-maintenance" = rec {
-      packageId = "gitmirror-maintenance";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "gitmirror-maintenance";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "gitmirror-sync" = rec {
-      packageId = "gitmirror-sync";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "gitmirror-sync";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "gitmirror-types" = rec {
-      packageId = "gitmirror-types";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "gitmirror-types";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
-    "gitmirror-xrpc" = rec {
-      packageId = "gitmirror-xrpc";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "gitmirror-xrpc";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
     "gix-chunk" = rec {
       packageId = "gix-chunk";
       build = internal.buildRustCrateWithFeatures {
@@ -647,6 +557,96 @@ rec {
       packageId = "knot-xrpc";
       build = internal.buildRustCrateWithFeatures {
         packageId = "knot-xrpc";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
+    "knotmirror" = rec {
+      packageId = "knotmirror";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "knotmirror";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
+    "knotmirror-db" = rec {
+      packageId = "knotmirror-db";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "knotmirror-db";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
+    "knotmirror-git" = rec {
+      packageId = "knotmirror-git";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "knotmirror-git";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
+    "knotmirror-index" = rec {
+      packageId = "knotmirror-index";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "knotmirror-index";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
+    "knotmirror-ingest" = rec {
+      packageId = "knotmirror-ingest";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "knotmirror-ingest";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
+    "knotmirror-maintenance" = rec {
+      packageId = "knotmirror-maintenance";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "knotmirror-maintenance";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
+    "knotmirror-sync" = rec {
+      packageId = "knotmirror-sync";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "knotmirror-sync";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
+    "knotmirror-types" = rec {
+      packageId = "knotmirror-types";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "knotmirror-types";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
+    "knotmirror-xrpc" = rec {
+      packageId = "knotmirror-xrpc";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "knotmirror-xrpc";
       };
 
       # Debug support which might change between releases.
@@ -10522,789 +10522,6 @@ rec {
         features = {
           "zeroize" = [ "polyval/zeroize" "dep:zeroize" ];
         };
-      };
-      "gitmirror" = rec {
-        crateName = "gitmirror";
-        version = "0.0.1";
-        edition = "2024";
-        crateBin = [
-          {
-            name = "gitmirror";
-            path = "src/main.rs";
-            requiredFeatures = [ ];
-          }
-        ];
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror; };
-        license = "MIT";
-        dependencies = [
-          {
-            name = "anyhow";
-            packageId = "anyhow";
-          }
-          {
-            name = "axum";
-            packageId = "axum";
-            features = [ "macros" ];
-          }
-          {
-            name = "bobbin-runtime";
-            packageId = "bobbin-runtime";
-          }
-          {
-            name = "clap";
-            packageId = "clap";
-            features = [ "derive" "env" ];
-          }
-          {
-            name = "confique";
-            packageId = "confique";
-            usesDefaultFeatures = false;
-            features = [ "toml" ];
-          }
-          {
-            name = "deadpool-redis";
-            packageId = "deadpool-redis";
-          }
-          {
-            name = "futures";
-            packageId = "futures";
-          }
-          {
-            name = "gitmirror-db";
-            packageId = "gitmirror-db";
-          }
-          {
-            name = "gitmirror-git";
-            packageId = "gitmirror-git";
-          }
-          {
-            name = "gitmirror-index";
-            packageId = "gitmirror-index";
-          }
-          {
-            name = "gitmirror-ingest";
-            packageId = "gitmirror-ingest";
-          }
-          {
-            name = "gitmirror-maintenance";
-            packageId = "gitmirror-maintenance";
-          }
-          {
-            name = "gitmirror-sync";
-            packageId = "gitmirror-sync";
-          }
-          {
-            name = "gitmirror-types";
-            packageId = "gitmirror-types";
-          }
-          {
-            name = "gitmirror-xrpc";
-            packageId = "gitmirror-xrpc";
-          }
-          {
-            name = "jacquard-axum";
-            packageId = "jacquard-axum";
-          }
-          {
-            name = "jacquard-common";
-            packageId = "jacquard-common";
-          }
-          {
-            name = "jacquard-identity";
-            packageId = "jacquard-identity";
-            features = [ "cache" ];
-          }
-          {
-            name = "knot-maintenance";
-            packageId = "knot-maintenance";
-          }
-          {
-            name = "knot-pack";
-            packageId = "knot-pack";
-          }
-          {
-            name = "opentelemetry";
-            packageId = "opentelemetry";
-            usesDefaultFeatures = false;
-            features = [ "logs" "metrics" ];
-          }
-          {
-            name = "opentelemetry-appender-tracing";
-            packageId = "opentelemetry-appender-tracing";
-            usesDefaultFeatures = false;
-            features = [ "experimental_span_attributes" ];
-          }
-          {
-            name = "opentelemetry-otlp";
-            packageId = "opentelemetry-otlp";
-            usesDefaultFeatures = false;
-            features = [ "http-proto" "reqwest-blocking-client" "logs" "metrics" ];
-          }
-          {
-            name = "opentelemetry_sdk";
-            packageId = "opentelemetry_sdk";
-            usesDefaultFeatures = false;
-            features = [ "logs" "metrics" ];
-          }
-          {
-            name = "reqwest";
-            packageId = "reqwest 0.13.5";
-            usesDefaultFeatures = false;
-            features = [ "rustls" "http2" "json" "gzip" "stream" ];
-          }
-          {
-            name = "rustls";
-            packageId = "rustls";
-            features = [ "aws_lc_rs" "prefer-post-quantum" ];
-          }
-          {
-            name = "socket2";
-            packageId = "socket2";
-          }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
-          {
-            name = "tokio";
-            packageId = "tokio";
-            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
-          }
-          {
-            name = "tokio-util";
-            packageId = "tokio-util";
-            features = [ "rt" ];
-          }
-          {
-            name = "tracing";
-            packageId = "tracing";
-          }
-          {
-            name = "tracing-subscriber";
-            packageId = "tracing-subscriber";
-            features = [ "env-filter" "fmt" "json" ];
-          }
-          {
-            name = "url";
-            packageId = "url";
-            features = [ "serde" ];
-          }
-        ];
-
-      };
-      "gitmirror-db" = rec {
-        crateName = "gitmirror-db";
-        version = "0.0.1";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-db; };
-        libName = "gitmirror_db";
-        license = "MIT";
-        dependencies = [
-          {
-            name = "jacquard-common";
-            packageId = "jacquard-common";
-          }
-          {
-            name = "sqlx";
-            packageId = "sqlx";
-            usesDefaultFeatures = false;
-            features = [ "runtime-tokio" "tls-rustls-aws-lc-rs" "postgres" "chrono" "macros" "migrate" ];
-          }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
-          {
-            name = "tracing";
-            packageId = "tracing";
-          }
-        ];
-        devDependencies = [
-          {
-            name = "tokio";
-            packageId = "tokio";
-            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "macros" "rt-multi-thread" ];
-          }
-        ];
-
-      };
-      "gitmirror-git" = rec {
-        crateName = "gitmirror-git";
-        version = "0.0.1";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-git; };
-        libName = "gitmirror_git";
-        license = "MIT";
-        dependencies = [
-          {
-            name = "gix";
-            packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
-          }
-          {
-            name = "gix-rebase";
-            packageId = "gix-rebase";
-          }
-          {
-            name = "itertools";
-            packageId = "itertools 0.14.0";
-          }
-          {
-            name = "jacquard-common";
-            packageId = "jacquard-common";
-          }
-          {
-            name = "tempfile";
-            packageId = "tempfile";
-          }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
-        ];
-
-      };
-      "gitmirror-index" = rec {
-        crateName = "gitmirror-index";
-        version = "0.0.1";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-index; };
-        libName = "gitmirror_index";
-        license = "MIT";
-        dependencies = [
-          {
-            name = "bobbin-runtime";
-            packageId = "bobbin-runtime";
-          }
-          {
-            name = "gitmirror-db";
-            packageId = "gitmirror-db";
-          }
-          {
-            name = "gitmirror-git";
-            packageId = "gitmirror-git";
-          }
-          {
-            name = "gitmirror-types";
-            packageId = "gitmirror-types";
-          }
-          {
-            name = "jacquard-common";
-            packageId = "jacquard-common";
-          }
-          {
-            name = "knot-git";
-            packageId = "knot-git";
-          }
-          {
-            name = "knot-langs";
-            packageId = "knot-langs";
-          }
-          {
-            name = "knot-types";
-            packageId = "knot-types";
-          }
-          {
-            name = "reqwest";
-            packageId = "reqwest 0.13.5";
-            usesDefaultFeatures = false;
-            features = [ "rustls" "http2" "json" "gzip" "stream" ];
-          }
-          {
-            name = "scc";
-            packageId = "scc";
-          }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-            features = [ "raw_value" ];
-          }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
-          {
-            name = "tokio";
-            packageId = "tokio";
-            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
-          }
-          {
-            name = "tokio-util";
-            packageId = "tokio-util";
-            features = [ "rt" ];
-          }
-          {
-            name = "tracing";
-            packageId = "tracing";
-          }
-        ];
-
-      };
-      "gitmirror-ingest" = rec {
-        crateName = "gitmirror-ingest";
-        version = "0.0.1";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-ingest; };
-        libName = "gitmirror_ingest";
-        license = "MIT";
-        dependencies = [
-          {
-            name = "bobbin-runtime";
-            packageId = "bobbin-runtime";
-          }
-          {
-            name = "gitmirror-db";
-            packageId = "gitmirror-db";
-          }
-          {
-            name = "jacquard-common";
-            packageId = "jacquard-common";
-          }
-          {
-            name = "lexicons";
-            packageId = "lexicons";
-          }
-          {
-            name = "serde";
-            packageId = "serde";
-            features = [ "derive" ];
-          }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-            features = [ "raw_value" ];
-          }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
-          {
-            name = "tokio";
-            packageId = "tokio";
-            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
-          }
-          {
-            name = "tokio-util";
-            packageId = "tokio-util";
-            features = [ "rt" ];
-          }
-          {
-            name = "tracing";
-            packageId = "tracing";
-          }
-          {
-            name = "url";
-            packageId = "url";
-            features = [ "serde" ];
-          }
-        ];
-
-      };
-      "gitmirror-maintenance" = rec {
-        crateName = "gitmirror-maintenance";
-        version = "0.0.1";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-maintenance; };
-        libName = "gitmirror_maintenance";
-        license = "MIT";
-        dependencies = [
-          {
-            name = "bobbin-runtime";
-            packageId = "bobbin-runtime";
-          }
-          {
-            name = "gitmirror-db";
-            packageId = "gitmirror-db";
-          }
-          {
-            name = "gitmirror-git";
-            packageId = "gitmirror-git";
-          }
-          {
-            name = "jacquard-common";
-            packageId = "jacquard-common";
-          }
-          {
-            name = "knot-git";
-            packageId = "knot-git";
-          }
-          {
-            name = "knot-maintenance";
-            packageId = "knot-maintenance";
-          }
-          {
-            name = "knot-types";
-            packageId = "knot-types";
-          }
-          {
-            name = "tokio";
-            packageId = "tokio";
-            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
-          }
-          {
-            name = "tokio-util";
-            packageId = "tokio-util";
-            features = [ "rt" ];
-          }
-          {
-            name = "tracing";
-            packageId = "tracing";
-          }
-        ];
-
-      };
-      "gitmirror-sync" = rec {
-        crateName = "gitmirror-sync";
-        version = "0.0.1";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-sync; };
-        libName = "gitmirror_sync";
-        license = "MIT";
-        dependencies = [
-          {
-            name = "bobbin-runtime";
-            packageId = "bobbin-runtime";
-          }
-          {
-            name = "gitmirror-db";
-            packageId = "gitmirror-db";
-          }
-          {
-            name = "gitmirror-git";
-            packageId = "gitmirror-git";
-          }
-          {
-            name = "gitmirror-types";
-            packageId = "gitmirror-types";
-          }
-          {
-            name = "gix";
-            packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
-          }
-          {
-            name = "gix-hash";
-            packageId = "gix-hash";
-            features = [ "sha1" "sha256" ];
-          }
-          {
-            name = "gix-negotiate";
-            packageId = "gix-negotiate";
-          }
-          {
-            name = "gix-object";
-            packageId = "gix-object";
-          }
-          {
-            name = "gix-pack";
-            packageId = "gix-pack";
-            usesDefaultFeatures = false;
-            features = [ "generate" "streaming-input" "sha1" "sha256" ];
-          }
-          {
-            name = "gix-protocol";
-            packageId = "gix-protocol";
-            usesDefaultFeatures = false;
-            features = [ "blocking-client" ];
-          }
-          {
-            name = "gix-transport";
-            packageId = "gix-transport";
-            usesDefaultFeatures = false;
-            features = [ "http-client-reqwest-rust-tls" ];
-          }
-          {
-            name = "jacquard-common";
-            packageId = "jacquard-common";
-          }
-          {
-            name = "jacquard-identity";
-            packageId = "jacquard-identity";
-            features = [ "cache" ];
-          }
-          {
-            name = "knot-git";
-            packageId = "knot-git";
-          }
-          {
-            name = "knot-resource";
-            packageId = "knot-resource";
-          }
-          {
-            name = "metrics";
-            packageId = "metrics";
-          }
-          {
-            name = "reqwest";
-            packageId = "reqwest 0.13.5";
-            usesDefaultFeatures = false;
-            features = [ "rustls" "http2" "json" "gzip" "stream" ];
-          }
-          {
-            name = "scc";
-            packageId = "scc";
-          }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
-          {
-            name = "tokio";
-            packageId = "tokio";
-            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
-          }
-          {
-            name = "tokio-util";
-            packageId = "tokio-util";
-            features = [ "rt" ];
-          }
-          {
-            name = "tracing";
-            packageId = "tracing";
-          }
-          {
-            name = "url";
-            packageId = "url";
-            features = [ "serde" ];
-          }
-        ];
-        devDependencies = [
-          {
-            name = "sqlx";
-            packageId = "sqlx";
-            usesDefaultFeatures = false;
-            features = [ "runtime-tokio" "tls-rustls-aws-lc-rs" "postgres" "chrono" "macros" "migrate" ];
-          }
-          {
-            name = "tempfile";
-            packageId = "tempfile";
-          }
-        ];
-
-      };
-      "gitmirror-types" = rec {
-        crateName = "gitmirror-types";
-        version = "0.0.1";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-types; };
-        libName = "gitmirror_types";
-        license = "MIT";
-        dependencies = [
-          {
-            name = "bobbin-knot-proxy";
-            packageId = "bobbin-knot-proxy";
-          }
-          {
-            name = "bobbin-runtime";
-            packageId = "bobbin-runtime";
-          }
-          {
-            name = "jacquard-common";
-            packageId = "jacquard-common";
-          }
-        ];
-
-      };
-      "gitmirror-xrpc" = rec {
-        crateName = "gitmirror-xrpc";
-        version = "0.0.1";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-xrpc; };
-        libName = "gitmirror_xrpc";
-        license = "MIT";
-        dependencies = [
-          {
-            name = "anyhow";
-            packageId = "anyhow";
-          }
-          {
-            name = "axum";
-            packageId = "axum";
-            features = [ "macros" ];
-          }
-          {
-            name = "bobbin-knot-proxy";
-            packageId = "bobbin-knot-proxy";
-          }
-          {
-            name = "bobbin-runtime";
-            packageId = "bobbin-runtime";
-          }
-          {
-            name = "chrono";
-            packageId = "chrono";
-            features = [ "serde" ];
-          }
-          {
-            name = "deadpool-redis";
-            packageId = "deadpool-redis";
-          }
-          {
-            name = "fixedbitset";
-            packageId = "fixedbitset";
-          }
-          {
-            name = "futures-lite";
-            packageId = "futures-lite";
-          }
-          {
-            name = "gitmirror-db";
-            packageId = "gitmirror-db";
-          }
-          {
-            name = "gitmirror-git";
-            packageId = "gitmirror-git";
-          }
-          {
-            name = "gix";
-            packageId = "gix";
-            features = [ "parallel" "blob-diff" "blame" "merge" "sha1" "sha256" "revision" "tree-editor" "worktree-stream" ];
-          }
-          {
-            name = "gix-archive";
-            packageId = "gix-archive";
-          }
-          {
-            name = "gix-pack";
-            packageId = "gix-pack";
-            usesDefaultFeatures = false;
-            features = [ "generate" "streaming-input" "sha1" "sha256" ];
-          }
-          {
-            name = "gix-receive-pack";
-            packageId = "gix-receive-pack";
-          }
-          {
-            name = "gix-transport";
-            packageId = "gix-transport";
-            usesDefaultFeatures = false;
-            features = [ "async-client" ];
-          }
-          {
-            name = "itertools";
-            packageId = "itertools 0.14.0";
-          }
-          {
-            name = "jacquard-axum";
-            packageId = "jacquard-axum";
-          }
-          {
-            name = "jacquard-common";
-            packageId = "jacquard-common";
-          }
-          {
-            name = "jacquard-identity";
-            packageId = "jacquard-identity";
-            features = [ "cache" ];
-          }
-          {
-            name = "knot-cob";
-            packageId = "knot-cob";
-          }
-          {
-            name = "knot-cobs";
-            packageId = "knot-cobs";
-          }
-          {
-            name = "knot-git";
-            packageId = "knot-git";
-          }
-          {
-            name = "knot-langs";
-            packageId = "knot-langs";
-          }
-          {
-            name = "knot-types";
-            packageId = "knot-types";
-          }
-          {
-            name = "lexicons";
-            packageId = "lexicons";
-          }
-          {
-            name = "line-numbers";
-            packageId = "line-numbers";
-          }
-          {
-            name = "metrics";
-            packageId = "metrics";
-          }
-          {
-            name = "metrics-exporter-prometheus";
-            packageId = "metrics-exporter-prometheus";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "quick_cache";
-            packageId = "quick_cache";
-          }
-          {
-            name = "reqwest";
-            packageId = "reqwest 0.13.5";
-            usesDefaultFeatures = false;
-            features = [ "rustls" "http2" "json" "gzip" "stream" ];
-          }
-          {
-            name = "rustc-hash";
-            packageId = "rustc-hash";
-          }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-            features = [ "raw_value" ];
-          }
-          {
-            name = "sha2";
-            packageId = "sha2 0.11.0";
-          }
-          {
-            name = "tangled-axum";
-            packageId = "tangled-axum";
-          }
-          {
-            name = "tempfile";
-            packageId = "tempfile";
-          }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
-          }
-          {
-            name = "tokio";
-            packageId = "tokio";
-            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "net" "rt-multi-thread" "sync" "time" ];
-          }
-          {
-            name = "tracing";
-            packageId = "tracing";
-          }
-        ];
-        devDependencies = [
-          {
-            name = "knot-record";
-            packageId = "knot-record";
-          }
-          {
-            name = "knot-runtime";
-            packageId = "knot-runtime";
-          }
-          {
-            name = "serde_ipld_dagcbor";
-            packageId = "serde_ipld_dagcbor";
-          }
-          {
-            name = "sqlx";
-            packageId = "sqlx";
-            usesDefaultFeatures = false;
-            features = [ "runtime-tokio" "tls-rustls-aws-lc-rs" "postgres" "chrono" "macros" "migrate" ];
-          }
-          {
-            name = "tokio";
-            packageId = "tokio";
-            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "macros" "io-util" ];
-          }
-        ];
-
       };
       "gix" = rec {
         crateName = "gix";
@@ -22197,6 +21414,789 @@ rec {
           {
             name = "tokio-tungstenite";
             packageId = "tokio-tungstenite 0.29.0";
+          }
+        ];
+
+      };
+      "knotmirror" = rec {
+        crateName = "knotmirror";
+        version = "0.0.1";
+        edition = "2024";
+        crateBin = [
+          {
+            name = "knotmirror";
+            path = "src/main.rs";
+            requiredFeatures = [ ];
+          }
+        ];
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror; };
+        license = "MIT";
+        dependencies = [
+          {
+            name = "anyhow";
+            packageId = "anyhow";
+          }
+          {
+            name = "axum";
+            packageId = "axum";
+            features = [ "macros" ];
+          }
+          {
+            name = "bobbin-runtime";
+            packageId = "bobbin-runtime";
+          }
+          {
+            name = "clap";
+            packageId = "clap";
+            features = [ "derive" "env" ];
+          }
+          {
+            name = "confique";
+            packageId = "confique";
+            usesDefaultFeatures = false;
+            features = [ "toml" ];
+          }
+          {
+            name = "deadpool-redis";
+            packageId = "deadpool-redis";
+          }
+          {
+            name = "futures";
+            packageId = "futures";
+          }
+          {
+            name = "jacquard-axum";
+            packageId = "jacquard-axum";
+          }
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "jacquard-identity";
+            packageId = "jacquard-identity";
+            features = [ "cache" ];
+          }
+          {
+            name = "knot-maintenance";
+            packageId = "knot-maintenance";
+          }
+          {
+            name = "knot-pack";
+            packageId = "knot-pack";
+          }
+          {
+            name = "knotmirror-db";
+            packageId = "knotmirror-db";
+          }
+          {
+            name = "knotmirror-git";
+            packageId = "knotmirror-git";
+          }
+          {
+            name = "knotmirror-index";
+            packageId = "knotmirror-index";
+          }
+          {
+            name = "knotmirror-ingest";
+            packageId = "knotmirror-ingest";
+          }
+          {
+            name = "knotmirror-maintenance";
+            packageId = "knotmirror-maintenance";
+          }
+          {
+            name = "knotmirror-sync";
+            packageId = "knotmirror-sync";
+          }
+          {
+            name = "knotmirror-types";
+            packageId = "knotmirror-types";
+          }
+          {
+            name = "knotmirror-xrpc";
+            packageId = "knotmirror-xrpc";
+          }
+          {
+            name = "opentelemetry";
+            packageId = "opentelemetry";
+            usesDefaultFeatures = false;
+            features = [ "logs" "metrics" ];
+          }
+          {
+            name = "opentelemetry-appender-tracing";
+            packageId = "opentelemetry-appender-tracing";
+            usesDefaultFeatures = false;
+            features = [ "experimental_span_attributes" ];
+          }
+          {
+            name = "opentelemetry-otlp";
+            packageId = "opentelemetry-otlp";
+            usesDefaultFeatures = false;
+            features = [ "http-proto" "reqwest-blocking-client" "logs" "metrics" ];
+          }
+          {
+            name = "opentelemetry_sdk";
+            packageId = "opentelemetry_sdk";
+            usesDefaultFeatures = false;
+            features = [ "logs" "metrics" ];
+          }
+          {
+            name = "reqwest";
+            packageId = "reqwest 0.13.5";
+            usesDefaultFeatures = false;
+            features = [ "rustls" "http2" "json" "gzip" "stream" ];
+          }
+          {
+            name = "rustls";
+            packageId = "rustls";
+            features = [ "aws_lc_rs" "prefer-post-quantum" ];
+          }
+          {
+            name = "socket2";
+            packageId = "socket2";
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror 2.0.18";
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
+          }
+          {
+            name = "tokio-util";
+            packageId = "tokio-util";
+            features = [ "rt" ];
+          }
+          {
+            name = "tracing";
+            packageId = "tracing";
+          }
+          {
+            name = "tracing-subscriber";
+            packageId = "tracing-subscriber";
+            features = [ "env-filter" "fmt" "json" ];
+          }
+          {
+            name = "url";
+            packageId = "url";
+            features = [ "serde" ];
+          }
+        ];
+
+      };
+      "knotmirror-db" = rec {
+        crateName = "knotmirror-db";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-db; };
+        libName = "knotmirror_db";
+        license = "MIT";
+        dependencies = [
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "sqlx";
+            packageId = "sqlx";
+            usesDefaultFeatures = false;
+            features = [ "runtime-tokio" "tls-rustls-aws-lc-rs" "postgres" "chrono" "macros" "migrate" ];
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror 2.0.18";
+          }
+          {
+            name = "tracing";
+            packageId = "tracing";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "macros" "rt-multi-thread" ];
+          }
+        ];
+
+      };
+      "knotmirror-git" = rec {
+        crateName = "knotmirror-git";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-git; };
+        libName = "knotmirror_git";
+        license = "MIT";
+        dependencies = [
+          {
+            name = "gix";
+            packageId = "gix";
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
+          }
+          {
+            name = "gix-rebase";
+            packageId = "gix-rebase";
+          }
+          {
+            name = "itertools";
+            packageId = "itertools 0.14.0";
+          }
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "tempfile";
+            packageId = "tempfile";
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror 2.0.18";
+          }
+        ];
+
+      };
+      "knotmirror-index" = rec {
+        crateName = "knotmirror-index";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-index; };
+        libName = "knotmirror_index";
+        license = "MIT";
+        dependencies = [
+          {
+            name = "bobbin-runtime";
+            packageId = "bobbin-runtime";
+          }
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "knot-git";
+            packageId = "knot-git";
+          }
+          {
+            name = "knot-langs";
+            packageId = "knot-langs";
+          }
+          {
+            name = "knot-types";
+            packageId = "knot-types";
+          }
+          {
+            name = "knotmirror-db";
+            packageId = "knotmirror-db";
+          }
+          {
+            name = "knotmirror-git";
+            packageId = "knotmirror-git";
+          }
+          {
+            name = "knotmirror-types";
+            packageId = "knotmirror-types";
+          }
+          {
+            name = "reqwest";
+            packageId = "reqwest 0.13.5";
+            usesDefaultFeatures = false;
+            features = [ "rustls" "http2" "json" "gzip" "stream" ];
+          }
+          {
+            name = "scc";
+            packageId = "scc";
+          }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+            features = [ "raw_value" ];
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror 2.0.18";
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
+          }
+          {
+            name = "tokio-util";
+            packageId = "tokio-util";
+            features = [ "rt" ];
+          }
+          {
+            name = "tracing";
+            packageId = "tracing";
+          }
+        ];
+
+      };
+      "knotmirror-ingest" = rec {
+        crateName = "knotmirror-ingest";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-ingest; };
+        libName = "knotmirror_ingest";
+        license = "MIT";
+        dependencies = [
+          {
+            name = "bobbin-runtime";
+            packageId = "bobbin-runtime";
+          }
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "knotmirror-db";
+            packageId = "knotmirror-db";
+          }
+          {
+            name = "lexicons";
+            packageId = "lexicons";
+          }
+          {
+            name = "serde";
+            packageId = "serde";
+            features = [ "derive" ];
+          }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+            features = [ "raw_value" ];
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror 2.0.18";
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
+          }
+          {
+            name = "tokio-util";
+            packageId = "tokio-util";
+            features = [ "rt" ];
+          }
+          {
+            name = "tracing";
+            packageId = "tracing";
+          }
+          {
+            name = "url";
+            packageId = "url";
+            features = [ "serde" ];
+          }
+        ];
+
+      };
+      "knotmirror-maintenance" = rec {
+        crateName = "knotmirror-maintenance";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-maintenance; };
+        libName = "knotmirror_maintenance";
+        license = "MIT";
+        dependencies = [
+          {
+            name = "bobbin-runtime";
+            packageId = "bobbin-runtime";
+          }
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "knot-git";
+            packageId = "knot-git";
+          }
+          {
+            name = "knot-maintenance";
+            packageId = "knot-maintenance";
+          }
+          {
+            name = "knot-types";
+            packageId = "knot-types";
+          }
+          {
+            name = "knotmirror-db";
+            packageId = "knotmirror-db";
+          }
+          {
+            name = "knotmirror-git";
+            packageId = "knotmirror-git";
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
+          }
+          {
+            name = "tokio-util";
+            packageId = "tokio-util";
+            features = [ "rt" ];
+          }
+          {
+            name = "tracing";
+            packageId = "tracing";
+          }
+        ];
+
+      };
+      "knotmirror-sync" = rec {
+        crateName = "knotmirror-sync";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-sync; };
+        libName = "knotmirror_sync";
+        license = "MIT";
+        dependencies = [
+          {
+            name = "bobbin-runtime";
+            packageId = "bobbin-runtime";
+          }
+          {
+            name = "gix";
+            packageId = "gix";
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
+          }
+          {
+            name = "gix-hash";
+            packageId = "gix-hash";
+            features = [ "sha1" "sha256" ];
+          }
+          {
+            name = "gix-negotiate";
+            packageId = "gix-negotiate";
+          }
+          {
+            name = "gix-object";
+            packageId = "gix-object";
+          }
+          {
+            name = "gix-pack";
+            packageId = "gix-pack";
+            usesDefaultFeatures = false;
+            features = [ "generate" "streaming-input" "sha1" "sha256" ];
+          }
+          {
+            name = "gix-protocol";
+            packageId = "gix-protocol";
+            usesDefaultFeatures = false;
+            features = [ "blocking-client" ];
+          }
+          {
+            name = "gix-transport";
+            packageId = "gix-transport";
+            usesDefaultFeatures = false;
+            features = [ "http-client-reqwest-rust-tls" ];
+          }
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "jacquard-identity";
+            packageId = "jacquard-identity";
+            features = [ "cache" ];
+          }
+          {
+            name = "knot-git";
+            packageId = "knot-git";
+          }
+          {
+            name = "knot-resource";
+            packageId = "knot-resource";
+          }
+          {
+            name = "knotmirror-db";
+            packageId = "knotmirror-db";
+          }
+          {
+            name = "knotmirror-git";
+            packageId = "knotmirror-git";
+          }
+          {
+            name = "knotmirror-types";
+            packageId = "knotmirror-types";
+          }
+          {
+            name = "metrics";
+            packageId = "metrics";
+          }
+          {
+            name = "reqwest";
+            packageId = "reqwest 0.13.5";
+            usesDefaultFeatures = false;
+            features = [ "rustls" "http2" "json" "gzip" "stream" ];
+          }
+          {
+            name = "scc";
+            packageId = "scc";
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror 2.0.18";
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
+          }
+          {
+            name = "tokio-util";
+            packageId = "tokio-util";
+            features = [ "rt" ];
+          }
+          {
+            name = "tracing";
+            packageId = "tracing";
+          }
+          {
+            name = "url";
+            packageId = "url";
+            features = [ "serde" ];
+          }
+        ];
+        devDependencies = [
+          {
+            name = "sqlx";
+            packageId = "sqlx";
+            usesDefaultFeatures = false;
+            features = [ "runtime-tokio" "tls-rustls-aws-lc-rs" "postgres" "chrono" "macros" "migrate" ];
+          }
+          {
+            name = "tempfile";
+            packageId = "tempfile";
+          }
+        ];
+
+      };
+      "knotmirror-types" = rec {
+        crateName = "knotmirror-types";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-types; };
+        libName = "knotmirror_types";
+        license = "MIT";
+        dependencies = [
+          {
+            name = "bobbin-knot-proxy";
+            packageId = "bobbin-knot-proxy";
+          }
+          {
+            name = "bobbin-runtime";
+            packageId = "bobbin-runtime";
+          }
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+        ];
+
+      };
+      "knotmirror-xrpc" = rec {
+        crateName = "knotmirror-xrpc";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-xrpc; };
+        libName = "knotmirror_xrpc";
+        license = "MIT";
+        dependencies = [
+          {
+            name = "anyhow";
+            packageId = "anyhow";
+          }
+          {
+            name = "axum";
+            packageId = "axum";
+            features = [ "macros" ];
+          }
+          {
+            name = "bobbin-knot-proxy";
+            packageId = "bobbin-knot-proxy";
+          }
+          {
+            name = "bobbin-runtime";
+            packageId = "bobbin-runtime";
+          }
+          {
+            name = "chrono";
+            packageId = "chrono";
+            features = [ "serde" ];
+          }
+          {
+            name = "deadpool-redis";
+            packageId = "deadpool-redis";
+          }
+          {
+            name = "fixedbitset";
+            packageId = "fixedbitset";
+          }
+          {
+            name = "futures-lite";
+            packageId = "futures-lite";
+          }
+          {
+            name = "gix";
+            packageId = "gix";
+            features = [ "parallel" "blob-diff" "blame" "merge" "sha1" "sha256" "revision" "tree-editor" "worktree-stream" ];
+          }
+          {
+            name = "gix-archive";
+            packageId = "gix-archive";
+          }
+          {
+            name = "gix-pack";
+            packageId = "gix-pack";
+            usesDefaultFeatures = false;
+            features = [ "generate" "streaming-input" "sha1" "sha256" ];
+          }
+          {
+            name = "gix-receive-pack";
+            packageId = "gix-receive-pack";
+          }
+          {
+            name = "gix-transport";
+            packageId = "gix-transport";
+            usesDefaultFeatures = false;
+            features = [ "async-client" ];
+          }
+          {
+            name = "itertools";
+            packageId = "itertools 0.14.0";
+          }
+          {
+            name = "jacquard-axum";
+            packageId = "jacquard-axum";
+          }
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "jacquard-identity";
+            packageId = "jacquard-identity";
+            features = [ "cache" ];
+          }
+          {
+            name = "knot-cob";
+            packageId = "knot-cob";
+          }
+          {
+            name = "knot-cobs";
+            packageId = "knot-cobs";
+          }
+          {
+            name = "knot-git";
+            packageId = "knot-git";
+          }
+          {
+            name = "knot-langs";
+            packageId = "knot-langs";
+          }
+          {
+            name = "knot-types";
+            packageId = "knot-types";
+          }
+          {
+            name = "knotmirror-db";
+            packageId = "knotmirror-db";
+          }
+          {
+            name = "knotmirror-git";
+            packageId = "knotmirror-git";
+          }
+          {
+            name = "lexicons";
+            packageId = "lexicons";
+          }
+          {
+            name = "line-numbers";
+            packageId = "line-numbers";
+          }
+          {
+            name = "metrics";
+            packageId = "metrics";
+          }
+          {
+            name = "metrics-exporter-prometheus";
+            packageId = "metrics-exporter-prometheus";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "quick_cache";
+            packageId = "quick_cache";
+          }
+          {
+            name = "reqwest";
+            packageId = "reqwest 0.13.5";
+            usesDefaultFeatures = false;
+            features = [ "rustls" "http2" "json" "gzip" "stream" ];
+          }
+          {
+            name = "rustc-hash";
+            packageId = "rustc-hash";
+          }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+            features = [ "raw_value" ];
+          }
+          {
+            name = "sha2";
+            packageId = "sha2 0.11.0";
+          }
+          {
+            name = "tangled-axum";
+            packageId = "tangled-axum";
+          }
+          {
+            name = "tempfile";
+            packageId = "tempfile";
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror 2.0.18";
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "net" "rt-multi-thread" "sync" "time" ];
+          }
+          {
+            name = "tracing";
+            packageId = "tracing";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "knot-record";
+            packageId = "knot-record";
+          }
+          {
+            name = "knot-runtime";
+            packageId = "knot-runtime";
+          }
+          {
+            name = "serde_ipld_dagcbor";
+            packageId = "serde_ipld_dagcbor";
+          }
+          {
+            name = "sqlx";
+            packageId = "sqlx";
+            usesDefaultFeatures = false;
+            features = [ "runtime-tokio" "tls-rustls-aws-lc-rs" "postgres" "chrono" "macros" "migrate" ];
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "macros" "io-util" ];
           }
         ];
 

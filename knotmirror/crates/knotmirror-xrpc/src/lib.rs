@@ -17,7 +17,7 @@ use axum::{
     routing::{get, post},
 };
 use bobbin_runtime::{Clock, ReqwestHttp};
-use gitmirror_git::layout::Layout;
+use knotmirror_git::layout::Layout;
 use jacquard_axum::service_auth::{self, ServiceAuthError};
 use jacquard_common::service_auth::ServiceAuthClaims;
 use jacquard_identity::JacquardResolver;
@@ -27,7 +27,7 @@ pub(crate) type Directory = JacquardResolver<ReqwestHttp>;
 
 #[derive(Clone)]
 pub struct AppState {
-    pub(crate) db: gitmirror_db::Db,
+    pub(crate) db: knotmirror_db::Db,
     pub(crate) layout: Arc<Layout>,
     pub(crate) http: reqwest::Client,
     pub(crate) service_auth: service_auth::ServiceAuthConfig<Arc<Directory>>,
@@ -43,7 +43,7 @@ pub struct AppState {
 impl AppState {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        db: gitmirror_db::Db,
+        db: knotmirror_db::Db,
         repo_base: Arc<PathBuf>,
         http: reqwest::Client,
         service_auth: service_auth::ServiceAuthConfig<Arc<Directory>>,

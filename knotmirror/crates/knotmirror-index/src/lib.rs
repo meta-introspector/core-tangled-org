@@ -3,9 +3,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bobbin_runtime::Clock;
-use gitmirror_db::{Db, DbError, IndexRow};
-use gitmirror_git::layout::Layout;
-use gitmirror_types::{backoff_us, now_us};
+use knotmirror_db::{Db, DbError, IndexRow};
+use knotmirror_git::layout::Layout;
+use knotmirror_types::{backoff_us, now_us};
 use jacquard_common::types::did::Did;
 use thiserror::Error;
 use tokio::sync::{Notify, Semaphore};

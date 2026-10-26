@@ -4,7 +4,7 @@ use anyhow::Context as _;
 use confique::Config;
 use jacquard_common::types::did::Did;
 
-const SYSTEM_CONFIG_PATH: &str = "/etc/gitmirror/config.toml";
+const SYSTEM_CONFIG_PATH: &str = "/etc/knotmirror/config.toml";
 
 #[derive(Debug, Config)]
 pub struct MirrorConfig {
@@ -133,7 +133,7 @@ pub struct KnotConfig {
 
 #[derive(Debug, Config)]
 pub struct LogConfig {
-    /// `tracing-subscriber` env-filter directive, e.g. `gitmirror_xrpc=debug,info`.
+    /// `tracing-subscriber` env-filter directive, e.g. `knotmirror_xrpc=debug,info`.
     #[config(env = "KNOTMIRROR_LOG", default = "info")]
     pub filter: String,
 

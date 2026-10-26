@@ -1,5 +1,5 @@
 [package]
-name = "gitmirror-xrpc"
+name = "knotmirror-xrpc"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,8 +8,8 @@ rust-version.workspace = true
 [dependencies]
 bobbin-knot-proxy = { workspace = true }
 bobbin-runtime = { workspace = true }
-gitmirror-db = { workspace = true }
-gitmirror-git = { workspace = true }
+knotmirror-db = { workspace = true }
+knotmirror-git = { workspace = true }
 gix-receive-pack = { workspace = true }
 knot-cob = { workspace = true }
 knot-cobs = { workspace = true }

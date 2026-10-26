@@ -83,14 +83,14 @@ knot-maintenance = { path = "knot2/crates/knot-maintenance" }
 knot-sim = { path = "knot2/crates/knot-sim" }
 knot-edge = { path = "knot2/crates/knot-edge" }
 
-gitmirror-db = { path = "knotmirror/crates/knotmirror-db" }
-gitmirror-git = { path = "knotmirror/crates/knotmirror-git" }
-gitmirror-index = { path = "knotmirror/crates/knotmirror-index" }
-gitmirror-ingest = { path = "knotmirror/crates/knotmirror-ingest" }
-gitmirror-maintenance = { path = "knotmirror/crates/knotmirror-maintenance" }
-gitmirror-sync = { path = "knotmirror/crates/knotmirror-sync" }
-gitmirror-types = { path = "knotmirror/crates/knotmirror-types" }
-gitmirror-xrpc = { path = "knotmirror/crates/knotmirror-xrpc" }
+knotmirror-db = { path = "knotmirror/crates/knotmirror-db" }
+knotmirror-git = { path = "knotmirror/crates/knotmirror-git" }
+knotmirror-index = { path = "knotmirror/crates/knotmirror-index" }
+knotmirror-ingest = { path = "knotmirror/crates/knotmirror-ingest" }
+knotmirror-maintenance = { path = "knotmirror/crates/knotmirror-maintenance" }
+knotmirror-sync = { path = "knotmirror/crates/knotmirror-sync" }
+knotmirror-types = { path = "knotmirror/crates/knotmirror-types" }
+knotmirror-xrpc = { path = "knotmirror/crates/knotmirror-xrpc" }
 
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "chrono", "macros", "migrate"] }
 

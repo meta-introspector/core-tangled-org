@@ -186,7 +186,7 @@ mod tests {
     #[test]
     fn cross_repo_via_alternates_never_touches_mirrors() {
         // Two separate repos sharing a base commit: `a` holds the target tip, `b` the source
-        // tip. This is the real gitmirror shape (target and source live in different mirrors).
+        // tip. This is the real knotmirror shape (target and source live in different mirrors).
         let a = tempfile::tempdir().unwrap();
         let ap = a.path();
         git(ap, &["init", "-q", "-b", "main"]);

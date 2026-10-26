@@ -34,7 +34,7 @@ const LARGE_BLOB: u64 = 1024 * 1024;
 const ARCHIVE_ETAG_DOMAIN: &str = "gitutil.archive.v1";
 const STREAM_CHUNK: usize = 64 * 1024;
 
-const PATCH_SIGNATURE: &str = concat!("gitmirror ", env!("CARGO_PKG_VERSION"));
+const PATCH_SIGNATURE: &str = concat!("knotmirror ", env!("CARGO_PKG_VERSION"));
 
 const LANGUAGES_BUDGET: Duration = Duration::from_secs(1);
 const TOTAL_COMMITS_BUDGET: Duration = Duration::from_secs(1);
@@ -73,7 +73,7 @@ fn open(state: &AppState, repo: &Did) -> Result<gix::Repository, XrpcError> {
 
 pub(crate) enum Repo {
     Plain(gix::Repository),
-    Scratch(gitmirror_git::scratch::TempRepository),
+    Scratch(knotmirror_git::scratch::TempRepository),
 }
 
 impl std::ops::Deref for Repo {
@@ -1229,7 +1229,7 @@ mod format_patch_tests {
             .connect_lazy("postgres://localhost/unused")
             .unwrap();
         let state = AppState::new(
-            gitmirror_db::Db::from_pool(pool),
+            knotmirror_db::Db::from_pool(pool),
             Arc::new(repos),
             http,
             ServiceAuthConfig::new(

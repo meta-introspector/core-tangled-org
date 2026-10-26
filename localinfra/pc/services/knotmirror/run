@@ -17,8 +17,8 @@ export KNOTMIRROR_ZOEKT_URL=http://127.0.0.1:$TNGL_ZOEKT_TNGL_INDEXSERVER_PORT
 export KNOTMIRROR_KNOT_ALLOW_PRIVATE=true
 export KNOTMIRROR_KNOT_REQUIRE_HTTPS=false
 export SSL_CERT_FILE=$TNGL_CERTS/root.crt
-export RUST_LOG=${RUST_LOG:-gitmirror=debug}
-export KNOTMIRROR_LOG=${KNOTMIRROR_LOG:-gitmirror_ingest=debug,gitmirror_sync=debug}
+export RUST_LOG=${RUST_LOG:-knotmirror=debug}
+export KNOTMIRROR_LOG=${KNOTMIRROR_LOG:-knotmirror_ingest=debug,knotmirror_sync=debug}
 
 default='exec "$KNOTMIRROR_BIN" serve'
 exec sh -c "${KNOTMIRROR_CMD:-$default}"

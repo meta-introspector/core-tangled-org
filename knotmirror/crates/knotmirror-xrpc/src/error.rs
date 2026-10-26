@@ -150,10 +150,10 @@ impl IntoResponse for XrpcError {
     }
 }
 
-impl From<gitmirror_git::layout::Error> for XrpcError {
-    fn from(e: gitmirror_git::layout::Error) -> Self {
+impl From<knotmirror_git::layout::Error> for XrpcError {
+    fn from(e: knotmirror_git::layout::Error) -> Self {
         match e {
-            gitmirror_git::layout::Error::RepoNotFound => Self::RepoNotFound {
+            knotmirror_git::layout::Error::RepoNotFound => Self::RepoNotFound {
                 detail: e.to_string(),
             },
             _ => Self::Internal(e.to_string()),

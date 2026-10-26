@@ -6,9 +6,9 @@ use std::time::{Duration, Instant};
 use bobbin_runtime::Clock;
 
 use crate::admission::BackfillAdmission;
-use gitmirror_db::{Db, DbError};
-use gitmirror_git::layout::Layout;
-use gitmirror_types::{KnotPolicy, backoff_us, now_us};
+use knotmirror_db::{Db, DbError};
+use knotmirror_git::layout::Layout;
+use knotmirror_types::{KnotPolicy, backoff_us, now_us};
 use jacquard_common::types::did::Did;
 use metrics::{gauge, histogram};
 use thiserror::Error;
@@ -269,7 +269,7 @@ async fn woken(
     }
 }
 
-/// Publishes `gitmirror_sync_repos` from the DB until cancelled.
+/// Publishes `knotmirror_sync_repos` from the DB until cancelled.
 pub async fn report_repo_states(db: Db, clock: Arc<dyn Clock>, cancel: CancellationToken) {
     loop {
         match db.repo_state_counts(now_us(&*clock), MAX_RETRY).await {

@@ -347,7 +347,7 @@ pub struct CodeSearchConfig {
 
 #[derive(Debug, Config)]
 pub struct MirrorConfig {
-    /// Origin of the mirror (gitmirror) XRPC server.
+    /// Origin of the knotmirror XRPC server.
     #[config(env = "BOBBIN_MIRROR_URL")]
     pub url: Option<Url>,
 

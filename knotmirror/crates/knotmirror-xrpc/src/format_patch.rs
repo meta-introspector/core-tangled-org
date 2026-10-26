@@ -1631,7 +1631,7 @@ mod tests {
         }
     }
 
-    /// run with `cargo test --release -p gitmirror-xrpc large_diff -- --ignored --nocapture`
+    /// run with `cargo test --release -p knotmirror-xrpc large_diff -- --ignored --nocapture`
     fn large_diff(edit: impl Fn(usize, usize) -> String) {
         for lines in [SMALL, LARGE] {
             let old: String = (0..lines).map(padded_line).collect();
@@ -2429,7 +2429,7 @@ mod tests {
         }
     }
 
-    /// `KNOTMIRROR_FUZZ_REPO=<clone> cargo test --release -p gitmirror-xrpc real_history -- --ignored --nocapture`
+    /// `KNOTMIRROR_FUZZ_REPO=<clone> cargo test --release -p knotmirror-xrpc real_history -- --ignored --nocapture`
     /// known drift: hunks imara-diff slides or splits, renames git pairs by bytes and best score first,
     /// messages git re-encodes from `encoding`
     #[test]
@@ -2449,7 +2449,7 @@ mod tests {
         let wall = started.elapsed();
 
         let name = dir.file_name().unwrap().to_string_lossy();
-        let kept = std::env::temp_dir().join(format!("gitmirror-realfuzz-{name}-{label}"));
+        let kept = std::env::temp_dir().join(format!("knotmirror-realfuzz-{name}-{label}"));
         std::fs::create_dir_all(&kept).unwrap();
         report(dir, &cases, singles_len, &results, &kept, wall);
         let diverged = results

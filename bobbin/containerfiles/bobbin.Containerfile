@@ -32,7 +32,7 @@ RUN sed -i \
       -e 's/, "knotmirror\/crates\/\*"//' \
       -e 's/, "knot2\/crates\/\*"//' \
       -e '/^knot-[a-z0-9-]* = { path = "knot2\/crates\//d' \
-      -e '/^gitmirror-[a-z0-9-]* = { path = "knotmirror\/crates\//d' \
+      -e '/^knotmirror-[a-z0-9-]* = { path = "knotmirror\/crates\//d' \
       -e '/^gix-pack = { path = "knot2\/third_party\/gix-pack" }/d' \
       -e '/^gix-imara-diff = { path = "knot2\/third_party\/gix-imara-diff" }/d' \
       Cargo.toml

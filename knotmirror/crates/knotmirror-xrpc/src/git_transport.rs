@@ -1,4 +1,4 @@
-//! `gix_transport`'s async [`Transport`] over gitmirror's own `reqwest` client, which is what
+//! `gix_transport`'s async [`Transport`] over knotmirror's own `reqwest` client, which is what
 //! [`gix_receive_pack::Session`] talks through.
 //!
 //! Smart HTTP, both halves of it:
@@ -41,7 +41,7 @@ use gix_transport::packetline::async_io::StreamingPeekableIter;
 use gix_transport::{Protocol, Service};
 
 /// The `User-Agent` header, which is not the `agent=` capability — that one is the caller's.
-const USER_AGENT: &str = concat!("gitmirror/", env!("CARGO_PKG_VERSION"));
+const USER_AGENT: &str = concat!("knotmirror/", env!("CARGO_PKG_VERSION"));
 
 /// A v1 advertisement and a v1 report both end at a flush.
 const DELIMITERS: &[PacketLineRef<'static>] = &[PacketLineRef::Flush];

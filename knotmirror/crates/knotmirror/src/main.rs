@@ -22,16 +22,16 @@ use tracing_subscriber::{
 mod config;
 
 use config::MirrorConfig;
-use gitmirror_git::layout::Layout;
-use gitmirror_ingest::{IngestRuntime, run as run_ingest};
-use gitmirror_sync::{BackfillWorker, Directory, SyncRuntime};
-use gitmirror_xrpc::{AppState, KnotPolicy, router};
+use knotmirror_git::layout::Layout;
+use knotmirror_ingest::{IngestRuntime, run as run_ingest};
+use knotmirror_sync::{BackfillWorker, Directory, SyncRuntime};
+use knotmirror_xrpc::{AppState, KnotPolicy, router};
 
 #[derive(Parser)]
-#[command(name = "gitmirror", about = "Git mirror service")]
+#[command(name = "knotmirror", about = "KnotMirror service")]
 struct Cli {
     /// Path to a TOML config file. Environment variables override file values
-    /// for any `KNOTMIRROR_*` setting; `/etc/gitmirror/config.toml` is consulted as a
+    /// for any `KNOTMIRROR_*` setting; `/etc/knotmirror/config.toml` is consulted as a
     /// final fallback so distro packaging can drop a default in place.
     #[arg(short, long, value_name = "FILE", env = "KNOTMIRROR_CONFIG")]
     config: Option<PathBuf>,
@@ -179,7 +179,7 @@ fn directory(http: &reqwest::Client, plc_url: &str) -> anyhow::Result<Arc<Direct
 }
 
 async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
-    let db = gitmirror_db::Db::connect(&cfg.database.url, cfg.database.max_connections)
+    let db = knotmirror_db::Db::connect(&cfg.database.url, cfg.database.max_connections)
         .await
         .context("connect to postgres")?;
     db.migrate().await.context("run migrations")?;
@@ -217,30 +217,30 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
             directory,
             http: http.clone(),
             layout: layout.clone(),
-            knot_policy: gitmirror_types::KnotPolicy {
+            knot_policy: knotmirror_types::KnotPolicy {
                 allow_private: cfg.knot.allow_private,
                 require_https: cfg.knot.require_https,
             },
             index_notify: index_notify.clone(),
             notify: sync_notify.clone(),
         },
-        gitmirror_sync::SyncConfig {
+        knotmirror_sync::SyncConfig {
             concurrency: cfg.sync.concurrency,
             per_knot_concurrency: cfg.sync.per_knot_concurrency,
             poll_interval: Duration::from_secs(cfg.sync.poll_interval_secs),
         },
     );
-    let ingest_cfg = gitmirror_ingest::IngestConfig {
+    let ingest_cfg = knotmirror_ingest::IngestConfig {
         hydrant_url: cfg.ingest.hydrant_url.clone(),
         checkpoint_interval: Duration::from_secs(cfg.ingest.checkpoint_interval_secs),
     };
-    let index_cfg = gitmirror_index::IndexConfig {
+    let index_cfg = knotmirror_index::IndexConfig {
         concurrency: cfg.index.concurrency,
         poll_interval: Duration::from_secs(cfg.index.poll_interval_secs),
         langs_timeout: Duration::from_secs(cfg.index.langs_timeout_secs),
         zoekt_url: cfg.index.zoekt_url.clone(),
     };
-    let index_runtime = gitmirror_index::IndexRuntime {
+    let index_runtime = knotmirror_index::IndexRuntime {
         db: db.clone(),
         clock: clock.clone(),
         cancel: cancel.clone(),
@@ -249,14 +249,14 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         notify: index_notify,
     };
     let maintenance = cfg.maintenance.enabled.then(|| {
-        gitmirror_maintenance::MaintenanceWorker::new(
-            gitmirror_maintenance::MaintenanceRuntime {
+        knotmirror_maintenance::MaintenanceWorker::new(
+            knotmirror_maintenance::MaintenanceRuntime {
                 db: db.clone(),
                 clock: clock.clone(),
                 cancel: cancel.clone(),
                 layout: Layout::new(cfg.repo.scan_path.clone()),
             },
-            gitmirror_maintenance::MaintenanceConfig {
+            knotmirror_maintenance::MaintenanceConfig {
                 interval: Duration::from_secs(cfg.maintenance.interval_secs),
                 options: knot_maintenance::Options {
                     repack_max_objects: knot_maintenance::ObjectCount::new(
@@ -292,7 +292,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     });
     tasks.spawn(async move { ("sync", worker.run().await.map_err(anyhow::Error::from)) });
     tasks.spawn(async move {
-        let res = gitmirror_index::run(index_cfg, index_runtime).await;
+        let res = knotmirror_index::run(index_cfg, index_runtime).await;
         ("index", res.map_err(anyhow::Error::from))
     });
     if let Some(maintenance) = maintenance {
@@ -323,18 +323,18 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     // TODO: add debug routes
 
     let binds = cfg.server.binds.clone();
-    tracing::info!(binds = %bind_display(&binds), "gitmirror listening");
+    tracing::info!(binds = %bind_display(&binds), "knotmirror listening");
     let metrics_binds = cfg.server.metrics_binds.clone();
     if metrics_binds.is_empty() {
         tracing::info!("metrics endpoint disabled");
     } else {
-        gitmirror_xrpc::metrics::init_metrics();
+        knotmirror_xrpc::metrics::init_metrics();
         let (clock, cancel) = (clock.clone(), cancel.clone());
         tasks.spawn(async move {
-            gitmirror_sync::report_repo_states(db, clock, cancel).await;
+            knotmirror_sync::report_repo_states(db, clock, cancel).await;
             ("sync-metrics", Ok(()))
         });
-        tracing::info!(binds = %bind_display(&metrics_binds), "gitmirror metrics listening");
+        tracing::info!(binds = %bind_display(&metrics_binds), "knotmirror metrics listening");
     }
 
     let mut targets: Vec<(SocketAddr, axum::Router)> =
@@ -342,7 +342,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     targets.extend(
         metrics_binds
             .into_iter()
-            .map(|addr| (addr, gitmirror_xrpc::metrics::router())),
+            .map(|addr| (addr, knotmirror_xrpc::metrics::router())),
     );
 
     let server_cancel = cancel.clone();
@@ -390,7 +390,7 @@ async fn serve_all(
         .into_iter()
         .map(|(addr, app)| {
             let listener = bind_listener(addr).with_context(|| format!("bind {addr}"))?;
-            tracing::info!(%addr, "gitmirror listener bound");
+            tracing::info!(%addr, "knotmirror listener bound");
             anyhow::Ok((listener, app))
         })
         .collect::<anyhow::Result<Vec<_>>>()?;

@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use axum::extract::State;
 use bobbin_knot_proxy::KnotHost;
-use gitmirror_git::repo_ext::{MergeError, RepositoryExt as _};
+use knotmirror_git::repo_ext::{MergeError, RepositoryExt as _};
 use gix::ObjectId;
 use gix::bstr::ByteSlice as _;
 use gix::revision::plumbing::Spec as RevSpec;
@@ -35,7 +35,7 @@ use crate::{AppState, KnotPolicy, diff, error::XrpcError, metrics::BlockingKind}
 const DEFAULT_LIMIT: u32 = 50;
 const MAX_LIMIT: u32 = 100;
 
-const AGENT: &str = concat!("gitmirror/", env!("CARGO_PKG_VERSION"));
+const AGENT: &str = concat!("knotmirror/", env!("CARGO_PKG_VERSION"));
 
 const COMMITTER_NAME: &str = "Tangled";
 const COMMITTER_EMAIL: &str = "noreply@tangled.sh";
@@ -1129,7 +1129,7 @@ fn knot_service_did(knot: &KnotHost) -> String {
 }
 
 fn build_pack(
-    scratch: &gitmirror_git::scratch::TempRepository,
+    scratch: &knotmirror_git::scratch::TempRepository,
     advertised: &gix_receive_pack::ReceivePackAdvertisement,
     new_commit_id: gix::ObjectId,
     hidden: Vec<gix::ObjectId>,
@@ -1217,7 +1217,7 @@ fn build_pack(
 #[cfg(test)]
 mod diff_tests {
     use super::*;
-    use gitmirror_git::layout::Layout;
+    use knotmirror_git::layout::Layout;
     use jacquard_common::types::did::Did;
     use std::path::Path;
     use std::process::Command;
@@ -1314,7 +1314,7 @@ mod diff_tests {
         get_diff_inner(&scratch, base, head)
     }
 
-    fn scratch(root: &Path, dids: &[&str]) -> gitmirror_git::scratch::TempRepository {
+    fn scratch(root: &Path, dids: &[&str]) -> knotmirror_git::scratch::TempRepository {
         let dids: Vec<Did> = dids.iter().map(|did| Did::raw((*did).into())).collect();
         Layout::new(root.join("repos"))
             .open_scratch(&dids.iter().collect::<Vec<_>>())
@@ -1616,7 +1616,7 @@ mod merge_commit_tests {
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
 
-    use gitmirror_git::layout::Layout;
+    use knotmirror_git::layout::Layout;
 
     const TARGET_DID: &str = "did:plc:upstream";
     const SOURCE_DID: &str = "did:plc:fork";
@@ -1694,7 +1694,7 @@ mod merge_commit_tests {
         }
     }
 
-    /// Two mirrors sharing a base commit, the real gitmirror shape: the target tip is only in the
+    /// Two mirrors sharing a base commit, the real knotmirror shape: the target tip is only in the
     /// target's mirror and the source tip only in the source's. The source's first commit carries a
     /// hand-written `change-id`, which `git commit` cannot produce.
     fn two_mirrors(target_a: &str, source_a: &str) -> Fixture {
@@ -1792,7 +1792,7 @@ mod merge_commit_tests {
         }
     }
 
-    fn scratch(fixture: &Fixture) -> gitmirror_git::scratch::TempRepository {
+    fn scratch(fixture: &Fixture) -> knotmirror_git::scratch::TempRepository {
         fixture
             .layout
             .open_scratch(&[&Did::raw(TARGET_DID.into()), &Did::raw(SOURCE_DID.into())])

@@ -1,5 +1,5 @@
 [package]
-name = "gitmirror-sync"
+name = "knotmirror-sync"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -7,9 +7,9 @@ rust-version.workspace = true
 
 [dependencies]
 bobbin-runtime = { workspace = true }
-gitmirror-db = { workspace = true }
-gitmirror-git = { workspace = true }
-gitmirror-types = { workspace = true }
+knotmirror-db = { workspace = true }
+knotmirror-git = { workspace = true }
+knotmirror-types = { workspace = true }
 knot-git = { workspace = true }
 knot-resource = { workspace = true }
 

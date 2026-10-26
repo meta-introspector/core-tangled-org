@@ -1,10 +1,10 @@
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
-use gitmirror_db::RepoRow;
-use gitmirror_git::layout::Layout;
-use gitmirror_types::jacquard_ext::DidDocumentExt as _;
-use gitmirror_types::{KnotHost, KnotPolicy};
+use knotmirror_db::RepoRow;
+use knotmirror_git::layout::Layout;
+use knotmirror_types::jacquard_ext::DidDocumentExt as _;
+use knotmirror_types::{KnotHost, KnotPolicy};
 use gix::refs::FullName;
 use gix_hash::ObjectId;
 use jacquard_common::types::did::Did;
@@ -15,7 +15,7 @@ use tracing::debug;
 use crate::Directory;
 use crate::admission::BackfillAdmission;
 
-const AGENT: &str = concat!("gitmirror/", env!("CARGO_PKG_VERSION"));
+const AGENT: &str = concat!("knotmirror/", env!("CARGO_PKG_VERSION"));
 const LISTED_PREFIXES: [&str; 4] = ["refs/heads/", "refs/tags/", "refs/cobs/", "refs/tngl/keep/"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

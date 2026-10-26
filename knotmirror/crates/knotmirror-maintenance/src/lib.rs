@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bobbin_runtime::Clock;
-use gitmirror_db::Db;
-use gitmirror_git::layout::Layout;
+use knotmirror_db::Db;
+use knotmirror_git::layout::Layout;
 use jacquard_common::types::did::Did;
 use knot_maintenance::{RepackStatus, Report};
 use knot_types::UnixSeconds;

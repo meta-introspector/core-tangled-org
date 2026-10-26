@@ -22,5 +22,5 @@
     };
 })
 .workspaceMembers
-.gitmirror
+.knotmirror
 .build

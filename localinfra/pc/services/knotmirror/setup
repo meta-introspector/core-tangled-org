@@ -1,5 +1,5 @@
 #!/bin/sh
 set -eu
 if [ -z "${KNOTMIRROR_CMD:-}" ] && [ "$KNOTMIRROR_BIN" = "$KNOTMIRROR_BUILT" ]; then
-	(cd "$TNGL_ROOT" && cargo build -p gitmirror)
+	(cd "$TNGL_ROOT" && cargo build -p knotmirror)
 fi

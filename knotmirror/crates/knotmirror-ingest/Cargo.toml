@@ -1,5 +1,5 @@
 [package]
-name = "gitmirror-ingest"
+name = "knotmirror-ingest"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -7,7 +7,7 @@ rust-version.workspace = true
 
 [dependencies]
 bobbin-runtime = { workspace = true }
-gitmirror-db = { workspace = true }
+knotmirror-db = { workspace = true }
 lexicons = { workspace = true }
 
 jacquard-common = { workspace = true }

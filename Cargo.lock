@@ -2915,210 +2915,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gitmirror"
-version = "0.0.1"
-dependencies = [
- "anyhow",
- "axum",
- "bobbin-runtime",
- "clap",
- "confique",
- "deadpool-redis",
- "futures",
- "gitmirror-db",
- "gitmirror-git",
- "gitmirror-index",
- "gitmirror-ingest",
- "gitmirror-maintenance",
- "gitmirror-sync",
- "gitmirror-types",
- "gitmirror-xrpc",
- "jacquard-axum",
- "jacquard-common",
- "jacquard-identity",
- "knot-maintenance",
- "knot-pack",
- "opentelemetry",
- "opentelemetry-appender-tracing",
- "opentelemetry-otlp",
- "opentelemetry_sdk",
- "reqwest 0.13.5",
- "rustls",
- "socket2",
- "thiserror 2.0.18",
- "tokio",
- "tokio-util",
- "tracing",
- "tracing-subscriber",
- "url",
-]
-
-[[package]]
-name = "gitmirror-db"
-version = "0.0.1"
-dependencies = [
- "jacquard-common",
- "sqlx",
- "thiserror 2.0.18",
- "tokio",
- "tracing",
-]
-
-[[package]]
-name = "gitmirror-git"
-version = "0.0.1"
-dependencies = [
- "gix",
- "gix-rebase",
- "itertools 0.14.0",
- "jacquard-common",
- "tempfile",
- "thiserror 2.0.18",
-]
-
-[[package]]
-name = "gitmirror-index"
-version = "0.0.1"
-dependencies = [
- "bobbin-runtime",
- "gitmirror-db",
- "gitmirror-git",
- "gitmirror-types",
- "jacquard-common",
- "knot-git",
- "knot-langs",
- "knot-types",
- "reqwest 0.13.5",
- "scc",
- "serde_json",
- "thiserror 2.0.18",
- "tokio",
- "tokio-util",
- "tracing",
-]
-
-[[package]]
-name = "gitmirror-ingest"
-version = "0.0.1"
-dependencies = [
- "bobbin-runtime",
- "gitmirror-db",
- "jacquard-common",
- "lexicons",
- "serde",
- "serde_json",
- "thiserror 2.0.18",
- "tokio",
- "tokio-util",
- "tracing",
- "url",
-]
-
-[[package]]
-name = "gitmirror-maintenance"
-version = "0.0.1"
-dependencies = [
- "bobbin-runtime",
- "gitmirror-db",
- "gitmirror-git",
- "jacquard-common",
- "knot-git",
- "knot-maintenance",
- "knot-types",
- "tokio",
- "tokio-util",
- "tracing",
-]
-
-[[package]]
-name = "gitmirror-sync"
-version = "0.0.1"
-dependencies = [
- "bobbin-runtime",
- "gitmirror-db",
- "gitmirror-git",
- "gitmirror-types",
- "gix",
- "gix-hash",
- "gix-negotiate",
- "gix-object",
- "gix-pack",
- "gix-protocol",
- "gix-transport",
- "jacquard-common",
- "jacquard-identity",
- "knot-git",
- "knot-resource",
- "metrics",
- "reqwest 0.13.5",
- "scc",
- "sqlx",
- "tempfile",
- "thiserror 2.0.18",
- "tokio",
- "tokio-util",
- "tracing",
- "url",
-]
-
-[[package]]
-name = "gitmirror-types"
-version = "0.0.1"
-dependencies = [
- "bobbin-knot-proxy",
- "bobbin-runtime",
- "jacquard-common",
-]
-
-[[package]]
-name = "gitmirror-xrpc"
-version = "0.0.1"
-dependencies = [
- "anyhow",
- "axum",
- "bobbin-knot-proxy",
- "bobbin-runtime",
- "chrono",
- "deadpool-redis",
- "fixedbitset",
- "futures-lite",
- "gitmirror-db",
- "gitmirror-git",
- "gix",
- "gix-archive",
- "gix-pack",
- "gix-receive-pack",
- "gix-transport",
- "itertools 0.14.0",
- "jacquard-axum",
- "jacquard-common",
- "jacquard-identity",
- "knot-cob",
- "knot-cobs",
- "knot-git",
- "knot-langs",
- "knot-record",
- "knot-runtime",
- "knot-types",
- "lexicons",
- "line-numbers",
- "metrics",
- "metrics-exporter-prometheus",
- "quick_cache",
- "reqwest 0.13.5",
- "rustc-hash",
- "serde_ipld_dagcbor",
- "serde_json",
- "sha2 0.11.0",
- "sqlx",
- "tangled-axum",
- "tempfile",
- "thiserror 2.0.18",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "gix"
 version = "0.84.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6013,6 +5809,210 @@ dependencies = [
  "tracing",
  "url",
  "zeroize",
+]
+
+[[package]]
+name = "knotmirror"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "axum",
+ "bobbin-runtime",
+ "clap",
+ "confique",
+ "deadpool-redis",
+ "futures",
+ "jacquard-axum",
+ "jacquard-common",
+ "jacquard-identity",
+ "knot-maintenance",
+ "knot-pack",
+ "knotmirror-db",
+ "knotmirror-git",
+ "knotmirror-index",
+ "knotmirror-ingest",
+ "knotmirror-maintenance",
+ "knotmirror-sync",
+ "knotmirror-types",
+ "knotmirror-xrpc",
+ "opentelemetry",
+ "opentelemetry-appender-tracing",
+ "opentelemetry-otlp",
+ "opentelemetry_sdk",
+ "reqwest 0.13.5",
+ "rustls",
+ "socket2",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+]
+
+[[package]]
+name = "knotmirror-db"
+version = "0.0.1"
+dependencies = [
+ "jacquard-common",
+ "sqlx",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "knotmirror-git"
+version = "0.0.1"
+dependencies = [
+ "gix",
+ "gix-rebase",
+ "itertools 0.14.0",
+ "jacquard-common",
+ "tempfile",
+ "thiserror 2.0.18",
+]
+
+[[package]]
+name = "knotmirror-index"
+version = "0.0.1"
+dependencies = [
+ "bobbin-runtime",
+ "jacquard-common",
+ "knot-git",
+ "knot-langs",
+ "knot-types",
+ "knotmirror-db",
+ "knotmirror-git",
+ "knotmirror-types",
+ "reqwest 0.13.5",
+ "scc",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "knotmirror-ingest"
+version = "0.0.1"
+dependencies = [
+ "bobbin-runtime",
+ "jacquard-common",
+ "knotmirror-db",
+ "lexicons",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "knotmirror-maintenance"
+version = "0.0.1"
+dependencies = [
+ "bobbin-runtime",
+ "jacquard-common",
+ "knot-git",
+ "knot-maintenance",
+ "knot-types",
+ "knotmirror-db",
+ "knotmirror-git",
+ "tokio",
+ "tokio-util",
+ "tracing",
+]
+
+[[package]]
+name = "knotmirror-sync"
+version = "0.0.1"
+dependencies = [
+ "bobbin-runtime",
+ "gix",
+ "gix-hash",
+ "gix-negotiate",
+ "gix-object",
+ "gix-pack",
+ "gix-protocol",
+ "gix-transport",
+ "jacquard-common",
+ "jacquard-identity",
+ "knot-git",
+ "knot-resource",
+ "knotmirror-db",
+ "knotmirror-git",
+ "knotmirror-types",
+ "metrics",
+ "reqwest 0.13.5",
+ "scc",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+]
+
+[[package]]
+name = "knotmirror-types"
+version = "0.0.1"
+dependencies = [
+ "bobbin-knot-proxy",
+ "bobbin-runtime",
+ "jacquard-common",
+]
+
+[[package]]
+name = "knotmirror-xrpc"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "axum",
+ "bobbin-knot-proxy",
+ "bobbin-runtime",
+ "chrono",
+ "deadpool-redis",
+ "fixedbitset",
+ "futures-lite",
+ "gix",
+ "gix-archive",
+ "gix-pack",
+ "gix-receive-pack",
+ "gix-transport",
+ "itertools 0.14.0",
+ "jacquard-axum",
+ "jacquard-common",
+ "jacquard-identity",
+ "knot-cob",
+ "knot-cobs",
+ "knot-git",
+ "knot-langs",
+ "knot-record",
+ "knot-runtime",
+ "knot-types",
+ "knotmirror-db",
+ "knotmirror-git",
+ "lexicons",
+ "line-numbers",
+ "metrics",
+ "metrics-exporter-prometheus",
+ "quick_cache",
+ "reqwest 0.13.5",
+ "rustc-hash",
+ "serde_ipld_dagcbor",
+ "serde_json",
+ "sha2 0.11.0",
+ "sqlx",
+ "tangled-axum",
+ "tempfile",
+ "thiserror 2.0.18",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
