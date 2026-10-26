@@ -60,7 +60,7 @@
 						href="https://docs.tangled.org/{kind}s"
 						target="_blank"
 						rel="external noopener noreferrer"
-						class="typography-paragraph-small text-foreground-subtle transition-colors hover:text-foreground-default"
+						class="typography-paragraph-regular text-foreground-subtle transition-colors hover:text-foreground-default"
 					>
 						Learn more
 					</a>
