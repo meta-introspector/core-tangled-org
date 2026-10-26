@@ -115,10 +115,36 @@
   }: let
     supportedSystems = ["x86_64-linux" "x86_64-darwin" "aarch64-linux" "aarch64-darwin"];
     forAllSystems = nixpkgs.lib.genAttrs supportedSystems;
-    pdsFor = system:
-      nixpkgs-pds.legacyPackages.${system}.bluesky-pds.overrideAttrs (old: {
+    tangledPdsFor = system: let
+      pdsPkgs = nixpkgs-pds.legacyPackages.${system};
+    in
+      pdsPkgs.bluesky-pds.overrideAttrs (old: {
         postInstall =
           (old.postInstall or "")
+          + ''
+            cp ${./pds/preauthorize.mjs} $out/lib/pds/tangled-preauthorize.mjs
+            substituteInPlace $out/lib/pds/index.ts \
+              --replace-fail "import pkg from" "import { mountPreauthorize } from './tangled-preauthorize.mjs'
+            import pkg from" \
+              --replace-fail "onCreated: (pds) => {" "onCreated: (pds) => {
+                mountPreauthorize(pds)"
+          '';
+        # a pds bump that drops what the route calls fails the build, not the pds at startup
+        doInstallCheck = true;
+        installCheckPhase = ''
+          runHook preInstallCheck
+          cd $(mktemp -d)
+          cp ${./pds}/* .
+          ln -s $out/lib/pds/node_modules node_modules
+          TANGLED_PDS_BIN=$out/bin/pds ${pdsPkgs.nodejs_22}/bin/node --test preauthorize.test.mjs
+          runHook postInstallCheck
+        '';
+        __darwinAllowLocalNetworking = true;
+      });
+    pdsFor = system:
+      (tangledPdsFor system).overrideAttrs (old: {
+        postInstall =
+          old.postInstall
           + ''
             node ${./localinfra/pds-patch.mjs} $out/lib/pds ${./localinfra/pds-theme.css} ${timeless-fonts-src}/Sans-Grotesk/TimelessSansVF.woff2
           '';
@@ -429,6 +455,8 @@
         zoekt-tngl-indexserver
         ;
 
+      tangled-pds = tangledPdsFor system;
+
       pkgsStatic-appview = staticPackages.appview;
       pkgsStatic-knot = staticPackages.knot;
       pkgsStatic-knot-unwrapped = staticPackages.knot-unwrapped;
@@ -555,6 +583,10 @@
         tar -S -C ${self.packages.${system}.spindle-almalinux10-image} -h -czf $out .
       '';
     });
+    checks = forAllSystems (system: {
+      tangled-pds = self.packages.${system}.tangled-pds;
+    });
+
     defaultPackage = forAllSystems (system: self.packages.${system}.appview);
     devShells = forAllSystems (system: let
       pkgs = nixpkgsFor.${system};
