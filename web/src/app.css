@@ -26,6 +26,7 @@ html {
 
 	body {
 		@apply flex min-h-screen flex-col bg-background-canvas typography-paragraph-regular text-foreground-default transition-colors duration-150;
+		text-wrap-style: pretty;
 	}
 
 	a {
