@@ -37,6 +37,7 @@ export const config = {
 	// the service is named mirror here, not knotmirror
 	knotmirrorUrl: process.env.E2E_KNOTMIRROR_URL ?? host("mirror"),
 	sitesUrl: process.env.E2E_SITES_URL ?? host("sites"),
+	ogreUrl: process.env.E2E_OGRE_URL ?? host("ogre"),
 	// deliberi follows the bobbin url, so a run pointed at another bobbin gets its own deliberi
 	deliberiUrl:
 		process.env.E2E_DELIBERI_URL ??
