@@ -111,6 +111,7 @@ export interface Auth {
 	hasAccount(did: string): boolean;
 	bobbinUrl: string;
 	refresh(): Promise<void>;
+	adoptHandle(handle: string): void;
 	signIn(identifier: string, returnTo?: string): Promise<void>;
 	addAccount(identifier: string, returnTo?: string): Promise<void>;
 	startAuthorization(serviceUrl: string, returnTo?: string): Promise<string>;
@@ -303,6 +304,20 @@ export const createAuth = (
 		saveAccounts(meta);
 		accounts = reconcileAccounts(listStoredSessions(), meta, loadOrgDids());
 		persistActive(did, nextProfile.handle);
+	};
+
+	const adoptHandle = (handle: string) => {
+		if (state.kind !== "authenticated") return;
+		const did = state.profile.did;
+		state = { ...state, profile: { ...state.profile, handle } };
+		const meta = upsertAccount(loadAccounts(), {
+			did,
+			handle,
+			addedAt: Math.floor(Date.now() / 1000)
+		});
+		saveAccounts(meta);
+		accounts = reconcileAccounts(listStoredSessions(), meta, loadOrgDids());
+		persistActive(did, handle);
 	};
 
 	const adoptSession = (session: OAuthSession) => {
@@ -633,6 +648,7 @@ export const createAuth = (
 		hasAccount: (did: string) => accounts.some((account) => account.did === did),
 		agentFor,
 		refresh,
+		adoptHandle,
 		signIn,
 		addAccount: signIn,
 		startAuthorization,

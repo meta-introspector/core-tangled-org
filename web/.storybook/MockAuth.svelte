@@ -78,6 +78,11 @@
 			return knownAccounts;
 		},
 		hasAccount: (did: string) => knownAccounts.some((account) => account.did === did),
+		adoptHandle: (handle: string) => {
+			knownAccounts = knownAccounts.map((account, index) =>
+				index === 0 ? { ...account, handle } : account
+			);
+		},
 		agentFor: (did: string) => {
 			if (!expired.includes(did)) return Promise.resolve(agent);
 			const handle = knownAccounts.find((account) => account.did === did)?.handle ?? did;
