@@ -91,7 +91,12 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 
-	conn, err := wsUpgrader.Upgrade(w, r, w.Header())
+	upgrader := wsUpgrader
+	// the cors middleware only sets this header for an allowed origin
+	if w.Header().Get("Access-Control-Allow-Origin") != "" {
+		upgrader.CheckOrigin = func(*http.Request) bool { return true }
+	}
+	conn, err := upgrader.Upgrade(w, r, w.Header())
 	if err != nil {
 		l.ErrorContext(r.Context(), "websocket upgrade failed", "err", err)
 		return

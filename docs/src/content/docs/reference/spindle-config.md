@@ -67,7 +67,7 @@ roles.
 | `SPINDLE_SERVER_PRIORITY_KNOTS`      | unset                                             | Comma-separated knots, as hosts or `did:web:` dids, that get their own repo job workers (and notify slots) no other knot can use, on top of their share of the common pool. |
 | `SPINDLE_SERVER_PRIORITY_REPO_JOB_WORKERS` | `0`                                         | Repo job workers only the priority knots use. `0` means a quarter of `SPINDLE_SERVER_REPO_JOB_WORKERS`. Unused when no priority knots are set. |
 | `SPINDLE_SERVER_DOCKER_SOCKET`       | unset                                             | Docker socket exposed to nixery workflow containers.                                                                |
-| `SPINDLE_SERVER_CORS_ORIGINS`        | unset                                             | Comma-separated origins allowed to call the XRPC API from a browser, or `*` for any. Unset means CORS is off.       |
+| `SPINDLE_SERVER_CORS_ORIGINS`        | unset                                             | Comma-separated origins allowed to call the XRPC API and open the log websocket from a browser, or `*` for any. Unset means CORS is off. |
 
 ## Backfill
 

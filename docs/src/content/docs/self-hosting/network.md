@@ -76,8 +76,8 @@ origin.
 - **Knot** answers CORS itself. Don't add headers at the proxy: two
   `Access-Control-Allow-Origin` values make browsers reject the
   response.
-- **Spindle** sends no CORS headers. Add them at the proxy, for every
-  frontend origin your users use.
+- **Spindle** reads `SPINDLE_SERVER_CORS_ORIGINS`, for its XRPC API and
+  the log websocket.
 - **Bobbin** reads `BOBBIN_CORS_ORIGINS`.
 
 ## Trust boundaries
