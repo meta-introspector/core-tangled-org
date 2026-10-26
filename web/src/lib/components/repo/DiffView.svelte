@@ -285,7 +285,7 @@
 							title={allOpen ? "Collapse all" : "Expand all"}
 							onclick={() => setAllOpen(!allOpen)}
 						/>
-						<Toggle bind:checked={wrap} class="ml-auto px-xs text-foreground-muted"
+						<Toggle bind:checked={wrap} class="ml-auto pr-xs"
 							>Wrap</Toggle
 						>
 					</div>
@@ -338,7 +338,7 @@
 						<Toggle
 							bind:checked={wrap}
 							size="small"
-							class="px-xs text-foreground-muted"
+							class="pl-2xs pr-xs"
 						>
 							Wrap
 						</Toggle>
