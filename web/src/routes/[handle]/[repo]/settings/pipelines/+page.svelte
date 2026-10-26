@@ -4,19 +4,21 @@
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import { serviceUrlFor } from "#lib/api/_request.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
-	import { getPreferences } from "#lib/api/preferences.ts";
+	import { editSavedServices, getPreferences } from "#lib/api/preferences.ts";
 	import { editManifest } from "#lib/api/repoSettings.ts";
 	import { serviceDidForHost } from "#lib/auth/agent.ts";
 	import { spindleTargetOf } from "#lib/api/spindlewrite.ts";
 	import { listSecrets, removeSecret, type Secret } from "#lib/api/secrets.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
+	import ServicePicker, {
+		OTHER_SERVICE,
+		chosenHost
+	} from "#lib/components/repo/ServicePicker.svelte";
 	import { guardUnsavedChanges } from "#lib/unsavedChanges.ts";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
-	import Dropdown from "#lib/components/ui/Dropdown.svelte";
-	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
@@ -29,8 +31,6 @@
 	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
 	import SettingsSaveBar from "#lib/components/settings/SettingsSaveBar.svelte";
 	import DocsButton from "#lib/components/settings/DocsButton.svelte";
-	import Check from "$icon/check";
-	import ChevronDown from "$icon/chevron-down";
 	import Plus from "$icon/plus";
 	import Trash from "$icon/trash-2";
 
@@ -44,11 +44,19 @@
 
 	const NO_SPINDLE = "";
 	const current = $derived(repo.spindle ?? repo.spindleNamed ?? NO_SPINDLE);
-	let picked = $state<string>();
-	const chosen = $derived(picked ?? current);
+	let choice = $derived(current);
+	let address = $state("");
+	let remember = $state(true);
+	const chosen = $derived(
+		chosenHost(choice, address) || (choice === OTHER_SERVICE ? current : "")
+	);
 	const dirty = $derived(chosen !== current);
 	guardUnsavedChanges(() => dirty);
-	const reset = () => (picked = undefined);
+	const reset = () => {
+		choice = current;
+		address = "";
+		remember = true;
+	};
 
 	let confirming = $state(false);
 	const requestSave = () => {
@@ -63,6 +71,12 @@
 	const save = createAction(async () => {
 		const agent = auth.agent;
 		if (!agent) return;
+		if (choice === OTHER_SERVICE && remember && address.trim()) {
+			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl, agent });
+			await editSavedServices(ctx, "spindles", (hosts) =>
+				hosts.includes(chosen) ? hosts : [...hosts, chosen]
+			);
+		}
 		// the manifest names the spindle by did, the picker by host
 		await editManifest(agent, data.publicConfig.bobbinUrl, repo, {
 			spindle: chosen
@@ -72,13 +86,20 @@
 				: undefined
 		});
 		await refreshAll();
+		reset();
 	});
 
-	const spindles = createLoad(async (): Promise<string[]> => {
+	const official = $derived(data.publicConfig.primarySpindleHostname);
+	const spindleList = (saved: string[]): string[] => [
+		...new Set([official, current, ...saved].filter(Boolean))
+	];
+	const hosts = $derived.by(() => {
 		const agent = auth.agent;
-		if (!agent) return [];
+		if (!agent) return Promise.resolve(spindleList([]));
 		const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl, agent });
-		return (await getPreferences(ctx)).spindles;
+		return getPreferences(ctx)
+			.then((saved) => spindleList(saved.spindles))
+			.catch(() => spindleList([]));
 	});
 
 	// spindle service auth needs the browser agent, so this cannot load in +page.ts
@@ -132,36 +153,19 @@
 		{/snippet}
 
 		<SettingsList>
-			<SettingsRow title="Spindle" stack>
+			<SettingsRow title="Spindle" align="start" stack>
 				{#if owner}
-					{@const options = [...new Set([current, ...(spindles.data ?? [])])].filter(
-						Boolean
-					)}
-					<Dropdown
-						variant="button"
-						label="Spindle"
-						class="w-full sm:w-80"
-						triggerClass="w-full [&>span]:w-full"
-						matchTriggerWidth
-					>
-						{#snippet trigger()}
-							<span data-testid="chosenSpindle" class="min-w-0 truncate"
-								>{chosen || "No spindle"}</span
-							>
-							<ChevronDown class="ml-auto size-3.5 shrink-0" aria-hidden="true" />
-						{/snippet}
-						{#each [NO_SPINDLE, ...options] as option (option)}
-							<DropdownItem
-								class="[&>span]:w-full [&>span]:justify-start"
-								onclick={() => (picked = option)}
-							>
-								<span class="min-w-0 truncate">{option || "No spindle"}</span>
-								{#if option === chosen}
-									<Check class="ml-auto size-3.5 shrink-0" aria-hidden="true" />
-								{/if}
-							</DropdownItem>
-						{/each}
-					</Dropdown>
+					<div class="w-full sm:w-80">
+						<ServicePicker
+							kind="spindle"
+							{hosts}
+							{official}
+							none="No spindle"
+							bind:choice
+							bind:address
+							bind:remember
+						/>
+					</div>
 				{:else}
 					<span class="typography-monospace-regular font-normal text-foreground-default">
 						{current || "No spindle"}

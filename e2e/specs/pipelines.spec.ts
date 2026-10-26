@@ -391,8 +391,11 @@ const spindleHost = new URL(config.spindleUrl).host;
 
 const saveSpindle = (ctx: Ctx) => saveFor(ctx.actor, { knots: [], spindles: [spindleHost] });
 
-const spindlePicker = within(testid("spindle"), testid("toggleMenu"));
-const spindleOption = (name: string) => within(testid("setPicked"), text(name));
+const spindleOption = (name: string) =>
+	target(`the ${name} spindle option`, (tab) => tab.getByRole("radio", { name }));
+const picked = (name: string) => async (ctx: Ctx) => {
+	await expect(spindleOption(name).locate(ctx.page, ctx)).toBeChecked();
+};
 
 const manifestSpindle = async (ctx: Ctx) => (await manifestOf(ctx)).spindle as string | undefined;
 
@@ -402,8 +405,7 @@ flow("choosing a spindle in the pipeline settings keeps it after a reload")
 	.step("save a spindle for the account", saveSpindle)
 
 	.open(pipelines)
-	.sees(spindlePicker, "No spindle")
-	.click(spindlePicker)
+	.step("no spindle is picked", picked("No spindle"))
 	.click(spindleOption(spindleHost))
 	.click(saveButton)
 	.trace(manifestId, through(knot, hydrant, bobbin))
@@ -412,15 +414,14 @@ flow("choosing a spindle in the pipeline settings keeps it after a reload")
 		expect(await manifestSpindle(ctx)).toBe(config.spindleDid);
 	})
 	.reload()
-	.sees(within(testid("chosenSpindle"), text(spindleHost)));
+	.step("the spindle stays picked", picked(spindleHost));
 
 flow("removing a repo's spindle in the pipeline settings keeps it removed after a reload")
 	.actor("owner")
 	.repo({ spindle: config.spindleDid })
 
 	.open(pipelines)
-	.sees(within(testid("chosenSpindle"), text(spindleHost)))
-	.click(spindlePicker)
+	.step("the spindle is picked", picked(spindleHost))
 	.click(spindleOption("No spindle"))
 	.click(saveButton)
 	.click(within(testid("confirming"), testid("confirm")))
@@ -430,4 +431,4 @@ flow("removing a repo's spindle in the pipeline settings keeps it removed after 
 		expect(await manifestSpindle(ctx)).toBeUndefined();
 	})
 	.reload()
-	.sees(spindlePicker, "No spindle");
+	.step("no spindle stays picked", picked("No spindle"));
