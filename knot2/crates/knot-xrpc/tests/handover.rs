@@ -1140,3 +1140,88 @@ async fn a_seeded_link_and_bytes_encode_as_dag_cbor_not_as_maps() {
     assert_eq!(fetched["value"]["image"]["ref"]["$link"], BLOB);
     assert_eq!(fetched["value"]["nonce"]["$bytes"], "cGVhcmw");
 }
+
+#[tokio::test]
+async fn un_acked_shadow_will_mint_n_erase_via_admin() {
+    let world = fostering();
+    seed_foster_record(&world).await;
+    assert_eq!(
+        world.layout.open(&repo_did()).unwrap().object_format(),
+        knot_types::ObjectFormat::SHA1,
+        "it must shadow in the layout's default format"
+    );
+    let (status, raw) = common::post_raw(
+        &world,
+        "/xrpc/org.tangled.temp.server.reMintShadow",
+        common::basic_auth("admin", FOSTER_SECRET),
+        serde_json::json!({ "repoDid": REPO, "objectFormat": "sha256" }),
+    )
+    .await;
+    assert_eq!(
+        status, StatusCode::OK,
+        "re-mint must succeed: {}",
+        String::from_utf8_lossy(&raw)
+    );
+    assert_eq!(
+        world.layout.open(&repo_did()).unwrap().object_format(),
+        knot_types::ObjectFormat::SHA256,
+        "shadow storage was re-minted in origin's format"
+    );
+    let fetched = common::get_json(&world, &ticket_path()).await;
+    assert_eq!(
+        fetched["value"]["title"]["text"], "a feral pearl",
+        "our feral ahh records survived the re-mint"
+    );
+    let (status, raw) = common::post_raw(
+        &world,
+        "/xrpc/org.tangled.temp.server.seedRepo",
+        common::basic_auth("admin", FOSTER_SECRET),
+        serde_json::json!({
+            "repoDid": REPO,
+            "manifest": {
+                "$type": "org.tangled.repo.manifest",
+                "declaration": { "owner": FOSTER_OWNER, "name": "feralpearl" }
+            },
+            "records": [],
+            "deletes": [{ "collection": COLLECTION, "rkey": RKEY }],
+        }),
+    )
+    .await;
+    assert_eq!(
+        status, StatusCode::OK,
+        "admin-erase must succeed: {}",
+        String::from_utf8_lossy(&raw)
+    );
+    let body: serde_json::Value = serde_json::from_slice(&raw).unwrap_or(serde_json::Value::Null);
+    assert!(body["results"][0]["error"].is_null(), "{body}");
+    let (status, _, gone) = common::get(&world, &ticket_path()).await;
+    assert_eq!(
+        status, StatusCode::BAD_REQUEST,
+        "erased record no longer served: {}",
+        String::from_utf8_lossy(&gone)
+    );
+    let surfaces = std::sync::Arc::clone(&world.state);
+    let failed =
+        tokio::task::spawn_blocking(move || knot_xrpc::materialize::enable_surfaces(&surfaces))
+            .await
+            .unwrap();
+    assert_eq!(failed, 0, "boot pass reconciles state");
+    let (status, _, _) = common::get(&world, &ticket_path()).await;
+    assert_eq!(
+        status, StatusCode::BAD_REQUEST,
+        "restart doesn't resurrect the erased record"
+    );
+    let bounds = knot_events::ReplayBounds::new(
+        knot_events::ReplayEvents::new(1024).unwrap(),
+        knot_events::ReplayBytes::new(16 << 20).unwrap(),
+    );
+    let replayed = world
+        .state
+        .firehose
+        .replay(knot_events::EventCursor::START, bounds);
+    let erased = replayed.events.iter().any(|event| {
+        let frame = String::from_utf8_lossy(&event.frame);
+        frame.contains("delete") && frame.contains(&format!("{COLLECTION}/{RKEY}"))
+    });
+    assert!(erased, "erase announced itself as delete over firehose");
+}

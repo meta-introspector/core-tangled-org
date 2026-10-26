@@ -463,7 +463,26 @@ pub struct SocialConfig {
     /// A write past the budget 429s.
     #[config(env = "KNOT_SOCIAL_REPO_BUDGET_BYTES", default = 1_073_741_824u64)]
     pub repo_budget_bytes: u64,
-    #[config(env = "KNOT_SOCIAL_FOSTER_URL", default = "")]
+    /// The "Foster Knot" from whom this knot will pull "shadowed" records from during a one-time upgrade, at boot time.
+    /// Defaults to the "Tangled production foster knot",
+    /// so there's not much use of it outside this one-time upgrade required
+    /// on 2026-10-28.
+    /// We are sorry for designing our distributed system
+    /// in such a way that warrants what Lewis would call
+    /// "phoning home" but the alternative is that each knot pings
+    /// the entire atproto dataset, trying to hunt down the social records
+    /// that it will be taking on as COBs starting 2026-10-28.
+    /// We have this "Foster Knot" that has not only done this for you
+    /// already, but also shadow-serves these social records on your knot's
+    /// behalf until you upgrade, so there's no perceived incompatibility-time
+    /// for reading on https://tangled.org .
+    /// If you're uncomfortable with this enough that you want to unset this,
+    /// please ping all of atproto to hunt down those social records
+    /// regarding the git repos on this knot, and add them here.
+    /// If this knot is being spun up for the first time and the current
+    /// day is *after* 2026-10-28, please disregard. This
+    /// setting will be gutted once all knots are upgraded.
+    #[config(env = "KNOT_SOCIAL_FOSTER_URL", default = "https://knot2.mock.tangled.org")]
     pub foster_url: String,
 }
 

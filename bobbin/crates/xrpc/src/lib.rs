@@ -34,7 +34,7 @@ use bobbin_resolver::{HydrantClient, IdentityResolveError, IdentityResolver, Rep
 use bobbin_runtime::{ReqwestHttp, UnixMicros};
 use bobbin_search::{ActorIndex, ActorIndexError, SearchReader};
 use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
-use bobbin_types::edges::{REPO_SOURCE_EDGE_KIND, SUBSCRIPTION_IGNORE_KIND};
+use bobbin_types::edges::{REPO_SOURCE_EDGE_KIND, SUBSCRIPTION_IGNORE_KIND, normalize_legacy_titles};
 use bobbin_types::edges::{TICKET_ISSUE_KIND, TICKET_PULL_KIND, ticket_editor};
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
 use bobbin_types::org_tangled::actor::profile::{Profile, ProfileGetRecordOutput, ProfileRecord};
@@ -1456,7 +1456,9 @@ where
 {
     serde_json::from_slice::<V>(bytes).or_else(|canon_err| {
         normalize_record_fields(bytes)
-            .and_then(|normalized| serde_json::from_slice::<V>(&normalized).ok())
+            .into_iter()
+            .chain(normalize_legacy_titles(bytes))
+            .find_map(|normalized| serde_json::from_slice::<V>(&normalized).ok())
             .ok_or_else(|| XrpcError::InvalidRecord(canon_err.to_string()))
     })
 }
@@ -3132,6 +3134,24 @@ mod vouch_pagination_tests {
             )),
             Err(XrpcError::InvalidParams(_))
         ));
+    }
+}
+
+#[cfg(test)]
+mod legacy_title_tests {
+    use super::*;
+
+    #[test]
+    fn an_origin_legacy_title_survives_the_serve_boundary() {
+        use bobbin_types::org_tangled::track::ticket::Ticket;
+        let legacy = br#"{"$type":"org.tangled.track.ticket","title":"Notice to akai","state":"open","createdAt":"2026-10-23T12:04:35+03:00"}"#;
+        let ticket: Ticket<DefaultStr> = deserialize_record(legacy).unwrap();
+        assert_eq!(ticket.title.text.as_str(), "Notice to akai");
+        let err = deserialize_record::<Ticket<DefaultStr>>(
+            br#"{"$type":"org.tangled.track.ticket","title":17,"state":"open","createdAt":"2026-10-23T12:04:35+03:00"}"#,
+        )
+        .unwrap_err();
+        assert!(matches!(err, XrpcError::InvalidRecord(_)));
     }
 }
 

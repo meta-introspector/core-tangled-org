@@ -784,6 +784,21 @@ impl Default for ObjectFormat {
     }
 }
 
+impl<'de> serde::Deserialize<'de> for ObjectFormat {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let token = <&str as serde::Deserialize>::deserialize(deserializer)?;
+        Self::from_capability(token).ok_or_else(|| {
+            <D::Error as serde::de::Error>::invalid_value(
+                serde::de::Unexpected::Str(token),
+                &"\"sha1\" or \"sha256\"",
+            )
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct UnixSeconds(i64);
@@ -1273,6 +1288,11 @@ mod tests {
             Some(ObjectFormat::SHA256)
         );
         assert_eq!(ObjectFormat::from_capability("md5"), None);
+        assert_eq!(
+            serde_json::from_str::<ObjectFormat>("\"sha256\"").unwrap(),
+            ObjectFormat::SHA256
+        );
+        assert!(serde_json::from_str::<ObjectFormat>("\"md5\"").is_err());
         assert_eq!(ObjectFormat::default(), ObjectFormat::SHA1);
     }
 

@@ -47,6 +47,7 @@ use crate::{decode, enforce_pre_auth_limit, run_blocking};
 pub const SEED_ROUTE: &str = "/xrpc/org.tangled.temp.server.seedRepo";
 pub const UPLOAD_BLOB_ROUTE: &str = "/xrpc/org.tangled.temp.server.uploadBlob";
 pub const ACK_ROUTE: &str = "/xrpc/org.tangled.temp.server.ackHandover";
+pub const REMINT_ROUTE: &str = "/xrpc/org.tangled.temp.server.reMintShadow";
 
 pub(crate) const ACK_CONTEXT: &str = "org.tangled.temp.handover.ack.v1";
 
@@ -58,6 +59,14 @@ struct SeedInput {
     repo_did: RepoDid,
     manifest: serde_json::Value,
     records: Vec<SeedRecord>,
+    #[serde(default)]
+    deletes: Vec<SeedDelete>,
+}
+
+#[derive(Deserialize)]
+struct SeedDelete {
+    collection: RecordCollection,
+    rkey: RecordRkey,
 }
 
 #[derive(Deserialize)]
@@ -277,31 +286,53 @@ fn json_to_ipld(value: &serde_json::Value) -> Ipld {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Seeded {
-    address: RecordAddress,
-    author: AccountDid,
-    produces: RecordCid,
-    created_at: UnixSeconds,
+    pub(crate) address: RecordAddress,
+    pub(crate) author: AccountDid,
+    pub(crate) produces: RecordCid,
+    pub(crate) created_at: UnixSeconds,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    number: Option<SubjectNumber>,
+    pub(crate) number: Option<SubjectNumber>,
 }
 
-impl ChangePayload for Seeded {
+#[derive(Clone, Serialize, Deserialize)]
+pub(crate) struct SeedErasure {
+    pub(crate) from: RecordCid,
+    pub(crate) erased_at: UnixSeconds,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum SeedChange {
+    Seed(Seeded),
+    Erase(SeedErasure),
+}
+
+impl ChangePayload for SeedChange {
     const TYPE: &'static str = "org.tangled.temp.seed";
 
     fn address(&self) -> Option<RecordAddress> {
-        Some(self.address.clone())
+        match self {
+            Self::Seed(seed) => Some(seed.address.clone()),
+            Self::Erase(_) => None,
+        }
     }
 
     fn emits(&self) -> Emits {
-        Emits::Version(self.produces)
+        match self {
+            Self::Seed(seed) => Emits::Version(seed.produces),
+            Self::Erase(_) => Emits::Tombstone,
+        }
     }
 
     fn stamped_at(&self) -> Option<UnixSeconds> {
-        Some(self.created_at)
+        match self {
+            Self::Seed(seed) => Some(seed.created_at),
+            Self::Erase(erase) => Some(erase.erased_at),
+        }
     }
 }
 
-impl KnotAuthored for Seeded {}
+impl KnotAuthored for SeedChange {}
 
 struct Foster<H, C> {
     state: Arc<XrpcState<H, C>>,
@@ -313,6 +344,7 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
     Router::new()
         .route(SEED_ROUTE, post(seed_repo::<H, C>))
         .route(ACK_ROUTE, post(ack_handover::<H, C>))
+        .route(REMINT_ROUTE, post(remint_shadow::<H, C>))
         .route(
             UPLOAD_BLOB_ROUTE,
             post(upload_blob::<H, C>).layer(DefaultBodyLimit::max(
@@ -341,6 +373,7 @@ async fn seed_repo<H: HttpTransport, C: Clock>(
         repo_did,
         manifest,
         records,
+        deletes,
     } = input;
     let declared =
         serde_json::from_value::<ManifestDeclaration>(manifest.clone()).map_err(|error| {
@@ -392,10 +425,10 @@ async fn seed_repo<H: HttpTransport, C: Clock>(
         }
         None => {
             seed_check(state, &repo_did).await?;
-            foster_repo(state, owner, name, rkey, repo_did, manifest, policy).await?
+            foster_repo(state, owner, name, rkey, repo_did, manifest, policy, None).await?
         }
     };
-    let results = seed_records(state, &repo_did, records).await?;
+    let results = commit_seeded(state, &repo_did, records, deletes).await?;
     Ok((
         http::StatusCode::OK,
         Json(SeedOutput {
@@ -700,6 +733,7 @@ fn warming() -> XrpcError {
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn foster_repo<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     owner: OwnerDid,
@@ -708,6 +742,7 @@ async fn foster_repo<H: HttpTransport, C: Clock>(
     repo_did: RepoDid,
     manifest: RecordBody,
     policy: Option<ContributionPolicy>,
+    object_format: Option<knot_types::ObjectFormat>,
 ) -> Result<(RepoDid, ActorId), XrpcError> {
     let meta = ManifestMeta {
         contribution_policy: Some(policy.unwrap_or(state.contribution_policy)),
@@ -725,7 +760,10 @@ async fn foster_repo<H: HttpTransport, C: Clock>(
         meta,
         rkey,
         repo_did,
-        crate::repos::Seeding::Fostered { manifest },
+        crate::repos::Seeding::Fostered {
+            manifest,
+            object_format,
+        },
         None,
         None,
         state.now(),
@@ -733,10 +771,31 @@ async fn foster_repo<H: HttpTransport, C: Clock>(
     .await
 }
 
-async fn seed_records<H: HttpTransport, C: Clock>(
+async fn commit_seeded<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     repo_did: &RepoDid,
     records: Vec<SeedRecord>,
+    deletes: Vec<SeedDelete>,
+) -> Result<Vec<RecordResult>, XrpcError> {
+    let now = state.now();
+    let checked = records
+        .into_iter()
+        .map(|record| {
+            let collection = record.collection.clone();
+            let rkey = record.rkey.clone();
+            let outcome =
+                CheckedRecord::new(record, now);
+            (collection, rkey, outcome)
+        })
+        .collect();
+    seed_checked(state, repo_did, checked, deletes).await
+}
+
+async fn seed_checked<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    repo_did: &RepoDid,
+    checked: Vec<(RecordCollection, RecordRkey, Result<CheckedRecord, SeedAdmission>)>,
+    deletes: Vec<SeedDelete>,
 ) -> Result<Vec<RecordResult>, XrpcError> {
     let signer = state.secrets.signer(&state.knot_did)?;
     let state = Arc::clone(state);
@@ -749,12 +808,10 @@ async fn seed_records<H: HttpTransport, C: Clock>(
         let home = CobHome::from(&repo);
         let mut standing = futures::executor::block_on(chain::leaves(&git))?;
         let mut objects = fostered_objects(&store)?;
-        Ok(records
+        let mut results = checked
             .into_iter()
-            .map(|record| {
-                let collection = record.collection.clone();
-                let rkey = record.rkey.clone();
-                let outcome = CheckedRecord::new(record, state.now())
+            .map(|(collection, rkey, outcome)| {
+                let outcome = outcome
                     .map_err(|admission| XrpcError::invalid_request(admission.to_string()))
                     .and_then(|checked| {
                         seed_one(
@@ -775,9 +832,51 @@ async fn seed_records<H: HttpTransport, C: Clock>(
                     error: outcome.err().map(|error| error.to_string()),
                 }
             })
-            .collect())
+            .collect::<Vec<_>>();
+        results.extend(erase_records(
+            &state,
+            &git,
+            &store,
+            &home,
+            &repo,
+            &signer,
+            deletes,
+        )?);
+        Ok(results)
     })
     .await
+}
+
+fn erase_records(
+    state: &XrpcState<impl HttpTransport, impl Clock>,
+    git: &Repo,
+    store: &CobStore,
+    home: &CobHome,
+    repo: &RepoDid,
+    signer: &dyn Signer,
+    deletes: Vec<SeedDelete>,
+) -> Result<Vec<RecordResult>, XrpcError> {
+    if deletes.is_empty() {
+        return Ok(Vec::new());
+    }
+    let standing = futures::executor::block_on(chain::leaves(git))?;
+    let objects = fostered_objects(store)?;
+    let now = state.now();
+    Ok(deletes
+        .into_iter()
+        .map(|delete| {
+            let collection = delete.collection.clone();
+            let address = RecordAddress::new(delete.collection, delete.rkey.clone());
+            let outcome = erase_one(
+                state, git, store, home, repo, signer, &standing, &objects, &address, now,
+            );
+            RecordResult {
+                collection,
+                rkey: delete.rkey,
+                error: outcome.err().map(|error| error.to_string()),
+            }
+        })
+        .collect())
 }
 
 pub(crate) fn fostered_objects(
@@ -785,8 +884,8 @@ pub(crate) fn fostered_objects(
 ) -> Result<BTreeMap<RecordAddress, CobId>, XrpcError> {
     let mut objects = BTreeMap::new();
     for (type_name, object) in store.cobs()? {
-        if type_name.as_str() == Seeded::TYPE
-            && let Some(address) = store.root_address::<Seeded>(object)?
+        if type_name.as_str() == SeedChange::TYPE
+            && let Some(address) = store.root_address::<SeedChange>(object)?
         {
             objects.entry(address).or_insert(object);
         }
@@ -798,10 +897,11 @@ pub(crate) struct SeededVersion {
     pub(crate) address: RecordAddress,
     pub(crate) object: CobId,
     pub(crate) produces: RecordCid,
+    pub(crate) seeded: Seeded,
 }
 
 pub(crate) fn seed_type_name() -> knot_types::TypeName {
-    knot_types::TypeName::new(Seeded::TYPE).expect("the seed type is a valid type name")
+    knot_types::TypeName::new(SeedChange::TYPE).expect("the seed type is a valid type name")
 }
 
 pub(crate) fn seeded_versions(store: &CobStore) -> Result<Vec<SeededVersion>, XrpcError> {
@@ -813,22 +913,28 @@ pub(crate) fn seeded_versions(store: &CobStore) -> Result<Vec<SeededVersion>, Xr
             let tip = changes.changes.last().ok_or_else(|| {
                 XrpcError::internal(format!("the seeded graph for {address:?} has no changes"))
             })?;
-            let seeded = Seeded::decode(tip.payload())
-                .map_err(|error| XrpcError::internal(error.to_string()))?;
-            Ok(SeededVersion {
+            let SeedChange::Seed(seeded) = SeedChange::decode(tip.payload())
+                .map_err(|error| XrpcError::internal(error.to_string()))?
+            else {
+                return Ok(None);
+            };
+            Ok(Some(SeededVersion {
                 address,
                 object,
                 produces: seeded.produces,
-            })
+                seeded,
+            }))
         })
-        .collect()
+        .collect::<Result<Vec<Option<_>>, XrpcError>>()
+        .map(|versions| versions.into_iter().flatten().collect())
 }
 
 pub(crate) fn history_of(type_name: &knot_types::TypeName) -> Option<HistoryModel> {
-    (type_name.as_str() == Seeded::TYPE)
+    (type_name.as_str() == SeedChange::TYPE)
         .then_some(HistoryModel::Convergent)
         .or_else(|| knot_cobs::history_model_of(type_name))
 }
+
 
 #[allow(clippy::too_many_arguments)]
 fn seed_one(
@@ -861,13 +967,13 @@ fn seed_one(
         },
     };
     let materialized = Materialized {
-        change: Seeded {
+        change: SeedChange::Seed(Seeded {
             address: address.clone(),
             author: checked.author.clone(),
             produces,
             created_at: checked.created_at,
             number: checked.number,
-        },
+        }),
         record: Record::version(body.clone()),
     };
     match objects.entry(address.clone()) {
@@ -907,6 +1013,216 @@ fn seed_one(
         ))
     })?;
     Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn erase_one(
+    state: &XrpcState<impl HttpTransport, impl Clock>,
+    git: &Repo,
+    store: &CobStore<'_>,
+    home: &CobHome,
+    repo: &RepoDid,
+    signer: &dyn Signer,
+    leaves: &BTreeMap<MstKey, Cid>,
+    objects: &BTreeMap<RecordAddress, CobId>,
+    address: &RecordAddress,
+    now: UnixSeconds,
+) -> Result<(), XrpcError> {
+    let object = objects.get(address).copied().ok_or_else(|| {
+        XrpcError::not_found("No such seeded record at that address")
+    })?;
+    let from = leaves
+        .get(&address.mst_key())
+        .copied()
+        .and_then(RecordCid::new)
+        .ok_or_else(|| XrpcError::not_found("Seeded record was already erased"))?;
+    store.update_materialized(
+        home,
+        object,
+        &Materialized {
+            change: SeedChange::Erase(SeedErasure { from, erased_at: now }),
+            record: Record::Tombstone,
+        },
+        signer,
+        now,
+    )?;
+    let mut emit = crate::FirehoseEmit::new(&state.firehose, repo, now);
+    futures::executor::block_on(chain::apply(
+        git,
+        repo,
+        &[(address.clone(), chain::RecordOp::Delete { from })],
+        signer,
+        &mut emit,
+        now,
+    ))
+    .map_err(|error| {
+        XrpcError::internal(format!(
+            "Chain apply failed, however we managed to store the erasure, next boot should hopefully materialize it: {error}"
+        ))
+    })?;
+    emit.finish().map_err(|error| {
+        XrpcError::internal(format!(
+            "Firehose announcement unfortunately failed, but erasure got saved: {error}"
+        ))
+    })?;
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct RemintInput {
+    #[serde(rename = "repoDid")]
+    repo_did: RepoDid,
+    #[serde(rename = "objectFormat")]
+    object_format: knot_types::ObjectFormat,
+}
+
+async fn remint_shadow<H: HttpTransport, C: Clock>(
+    State(foster): State<Arc<Foster<H, C>>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, XrpcError> {
+    let state = &foster.state;
+    state.legacy_admin_authorize(&headers)?;
+    let input: RemintInput = decode(&body)?;
+    let Some(record) = read_registry_record(state, &input.repo_did)
+        .await?
+        .filter(|record| record.fostered)
+    else {
+        return Err(XrpcError::not_found("That repo isn't fostered on this knot"));
+    };
+    if record.retired_at.is_some() {
+        return Err(XrpcError::conflict(
+            "That repo's shadow was retired by a handover ack shebang thing, so we're not gonna re-mint",
+        ));
+    }
+    let repo = input.repo_did.clone();
+    let snapshot = {
+        let layout = state.layout.clone();
+        let locks = Arc::clone(&state.cob_locks);
+        let repo = repo.clone();
+        run_blocking(move || {
+            let _guard = locks.repo(&repo);
+            let git = layout.open(&repo)?;
+            let store = CobStore::new(&git);
+            Ok((manifest_body(&store)?, seeded_snapshot(&store)?))
+        })
+        .await?
+    };
+    wipe_shadow(state, &repo, &record).await?;
+    let (repo_did, key) = foster_repo(
+        state,
+        record.owner.clone(),
+        record.name.clone(),
+        record.rkey.clone(),
+        repo,
+        snapshot.0,
+        Some(record.policy),
+        Some(input.object_format),
+    )
+    .await?;
+    let checked = snapshot
+        .1
+        .into_iter()
+        .map(|checked| {
+            (
+                checked.address.collection().clone(),
+                checked.address.rkey().clone(),
+                Ok(checked),
+            )
+        })
+        .collect();
+    let results = seed_checked(state, &repo_did, checked, Vec::new()).await?;
+    Ok((
+        http::StatusCode::OK,
+        Json(SeedOutput {
+            did: repo_did,
+            key,
+            results,
+        }),
+    )
+        .into_response())
+}
+
+fn manifest_body(store: &CobStore) -> Result<RecordBody, XrpcError> {
+    let manifest_type = knot_types::TypeName::new(knot_record::manifest::MANIFEST_COLLECTION)
+        .expect("manifest collection is valid type name");
+    for (type_name, object) in store.cobs()? {
+        if type_name != manifest_type {
+            continue;
+        }
+        let history = knot_cobs::history_model_of(&manifest_type)
+            .unwrap_or(knot_cob::HistoryModel::Convergent);
+        let delta = store.changes_of(&manifest_type, object, history, None)?;
+        if let Some(body) = delta
+            .changes
+            .iter()
+            .rev()
+            .find_map(|change| change.record.clone().into_body())
+        {
+            return Ok(body);
+        }
+    }
+    Err(XrpcError::internal(
+        "Fostered repo's manifest never opened, whoops",
+    ))
+}
+
+fn seeded_snapshot(store: &CobStore) -> Result<Vec<CheckedRecord>, XrpcError> {
+    let seed_type = seed_type_name();
+    seeded_versions(store)?
+        .into_iter()
+        .map(|version| {
+            let body =
+                crate::social::tree_body(store, &seed_type, version.object, version.produces)?
+                    .ok_or_else(|| XrpcError::internal("one record in this seeded recordset hasn't got any body data"))?;
+            Ok(CheckedRecord {
+                address: version.address,
+                author: version.seeded.author,
+                created_at: version.seeded.created_at,
+                number: version.seeded.number,
+                body,
+            })
+        })
+        .collect()
+}
+
+async fn wipe_shadow<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    repo: &RepoDid,
+    record: &knot_cobs::RepoRecord,
+) -> Result<(), XrpcError> {
+    let signer = state.secrets.signer(&state.knot_did)?;
+    let layout = state.layout.clone();
+    let index = Arc::clone(&state.index);
+    let cob_locks = Arc::clone(&state.cob_locks);
+    let meta_path = state.meta_path.clone();
+    let repo = repo.clone();
+    let target = RepoRef {
+        owner: record.owner.clone(),
+        rkey: record.rkey.clone(),
+    };
+    let home = CobHome::from(&state.knot_did);
+    let now = state.now();
+    run_blocking(move || {
+        let _repo_guard = cob_locks.repo(&repo);
+        let _meta_guard = cob_locks.meta();
+        with_registry(&meta_path, |store, object, _| {
+            layout.remove(&repo).map_err(|error| {
+                XrpcError::internal(format!(
+                    "Shadow couldn't be removed from disk, so it'll be tried again next sweep: {error}"
+                ))
+            })?;
+            deregister_repo(store, &home, object, target, repo.clone(), &signer, now)?;
+            index.refresh_registry().map_err(|error| {
+                XrpcError::internal(format!(
+                    "Shadow was de-registered out, but registry projection refresh failed: {error}"
+                ))
+            })?;
+            Ok(())
+        })?
+        .ok_or_else(|| XrpcError::not_found("No git repos registered on this knot"))
+    })
+    .await
 }
 
 pub async fn run_retire_gc<H: HttpTransport, C: Clock>(

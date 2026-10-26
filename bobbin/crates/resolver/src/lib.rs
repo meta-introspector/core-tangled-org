@@ -30,6 +30,7 @@ use tracing::warn;
 
 const REPO_COLLECTION: &str = "sh.tangled.repo";
 const TRANSIENT_TTL: Duration = Duration::from_secs(60);
+const RESOLVE_TIMEOUT: Duration = Duration::from_secs(15);
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Resolution {
@@ -409,7 +410,30 @@ impl RepoIdResolver {
             .clone();
 
         let result = cell
-            .get_or_init(|| async { self.fetch_repo_did(owner, rkey, &key).await })
+            .get_or_init(|| async {
+                match tokio::time::timeout(
+                    RESOLVE_TIMEOUT,
+                    self.fetch_repo_did(owner, rkey, &key),
+                )
+                .await
+                {
+                    Ok(resolution) => resolution,
+                    Err(_elapsed) => {
+                        warn!(
+                            owner = owner.as_ref(),
+                            rkey = rkey.as_ref(),
+                            "repo resolution hung, caching as unresolvable under short TTL",
+                        );
+                        let probe = self.probe.as_ref().expect(
+                            "fetch_repo_did is only called when a probe is present",
+                        );
+                        self.stats.record_miss(MissKind::Transient, Some(RESOLVE_TIMEOUT));
+                        let expires_at = probe.clock.now_instant() + TRANSIENT_TTL;
+                        self.fill_transient(key.clone(), expires_at).await;
+                        Resolution::Unresolvable
+                    }
+                }
+            })
             .await
             .clone();
 
@@ -639,6 +663,43 @@ mod tests {
             )
             .await;
         assert_eq!(claim, RepoClaim::Current { displaced: None });
+    }
+
+    struct HangingHttp;
+
+    impl bobbin_runtime::HttpTransport for HangingHttp {
+        fn execute(&self, _request: bobbin_runtime::HttpRequest) -> bobbin_runtime::HttpResponseFuture {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn resolve_returns_even_if_transport_doesnt() {
+        let client = SlingshotClient::new(
+            url::Url::parse("http://127.0.0.1:9").unwrap(),
+            Arc::new(HangingHttp),
+        )
+        .unwrap();
+        let resolver =
+            RepoIdResolver::with_slingshot(client, test_clock(), RuntimeHasher::default());
+
+        let resolution = tokio::time::timeout(
+            Duration::from_secs(60),
+            resolver.resolve(&did("did:plc:nel"), &rkey("abcabcabcabcz")),
+        )
+        .await
+        .expect("resolve must return even when transport doesn't");
+        assert_eq!(resolution, Resolution::Unresolvable);
+        assert_eq!(resolver.stats().misses_transient, 1);
+
+        let again = resolver
+            .resolve(&did("did:plc:nel"), &rkey("abcabcabcabcz"))
+            .await;
+        assert_eq!(again, Resolution::Unresolvable);
+        assert_eq!(
+            resolver.stats().hits, 1,
+            "transient entry must stop retries during TTL such that wedgy upstream can't stall every frame refing to ident"
+        );
     }
 
     #[tokio::test]

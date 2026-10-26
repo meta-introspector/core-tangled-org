@@ -254,6 +254,7 @@ pub(crate) enum Seeding {
     },
     Fostered {
         manifest: RecordBody,
+        object_format: Option<knot_types::ObjectFormat>,
     },
 }
 #[allow(clippy::too_many_arguments)]
@@ -277,7 +278,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         .contribution_policy
         .unwrap_or(state.contribution_policy);
     let manifest = match &seeding {
-        Seeding::Fostered { manifest } => manifest.clone(),
+        Seeding::Fostered { manifest, .. } => manifest.clone(),
         _ => ManifestRecord::new(owner.clone(), name.clone(), meta, now, actor.clone())?.body()?,
     };
     let registration = Registration {
@@ -292,7 +293,11 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
     };
 
     let lfs_store = state.lfs.as_ref().map(|web| Arc::clone(&web.handle.store));
-    let object_format = fork.as_ref().map(|(fork, _)| fork.refs.object_format);
+    let object_format = match (&seeding, &fork) {
+        (_, Some((fork, _))) => Some(fork.refs.object_format),
+        (Seeding::Fostered { object_format, .. }, None) => *object_format,
+        _ => None,
+    };
     let layout = state.layout.clone();
     let placed = repo_did.clone();
     let lfs = lfs_store.clone();

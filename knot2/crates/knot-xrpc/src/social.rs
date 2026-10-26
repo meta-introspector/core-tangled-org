@@ -930,7 +930,7 @@ fn collection_type(collection: &RecordCollection) -> knot_types::TypeName {
     knot_types::TypeName::new(collection.as_str()).expect("Record collection is a valid type name")
 }
 
-fn tree_body(
+pub(crate) fn tree_body(
     store: &CobStore,
     type_name: &knot_types::TypeName,
     object: CobId,
@@ -990,13 +990,6 @@ impl chain::Records for Kept {
     }
 }
 
-#[derive(Deserialize)]
-struct SeededView {
-    author: AccountDid,
-    created_at: UnixSeconds,
-    #[serde(default)]
-    number: Option<SubjectNumber>,
-}
 
 pub(crate) struct Converted {
     pub(crate) version: crate::foster::SeededVersion,
@@ -1027,15 +1020,14 @@ pub(crate) fn convert_seeded(
         }
     }
     for version in seeded {
-        let changes =
-            store.changes_of(&seed_type, version.object, knot_cob::HistoryModel::Convergent, None)?;
-        let tip = changes
-            .changes
-            .last()
-            .ok_or_else(|| XrpcError::internal("a seeded graph has no changes"))?;
-        let SeededView { author, created_at, number: seeded_number } =
-            serde_ipld_dagcbor::from_slice(tip.payload())
-                .map_err(|error| XrpcError::internal(error.to_string()))?;
+        let (author, created_at, seeded_number) = match &version.seeded {
+            crate::foster::Seeded {
+                author,
+                created_at,
+                number,
+                ..
+            } => (author.clone(), *created_at, *number),
+        };
         let body = tree_body(&store, &seed_type, version.object, version.produces)?
             .ok_or_else(|| XrpcError::internal("a seeded record has no body"))?;
         let taken = spent.entry(version.address.collection().clone()).or_default();
@@ -1160,8 +1152,7 @@ fn fostered_versions(
     store: &CobStore,
     leaves: &BTreeMap<MstKey, Cid>,
 ) -> Result<Vec<(MstKey, RecordCollection, chain::Due)>, XrpcError> {
-    let seed_type = knot_types::TypeName::new(crate::foster::Seeded::TYPE)
-        .expect("The seed type is a valid type name");
+    let seed_type = crate::foster::seed_type_name();
     crate::foster::seeded_versions(store)?
         .into_iter()
         .map(|version| {

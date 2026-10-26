@@ -68,6 +68,36 @@ pub enum Record {
     SnippetString(SnippetString<DefaultStr>),
 }
 
+pub fn normalize_legacy_titles(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    if !upgrade_bare_string_titles(&mut value) {
+        return None;
+    }
+    serde_json::to_vec(&value).ok()
+}
+
+fn upgrade_bare_string_titles(value: &mut serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Object(fields) => {
+            let mut upgraded = false;
+            for (key, field) in fields.iter_mut() {
+                if key == "title"
+                    && let serde_json::Value::String(text) = field
+                {
+                    *field = serde_json::json!({ "text": core::mem::take(text) });
+                    upgraded = true;
+                }
+                upgraded |= upgrade_bare_string_titles(field);
+            }
+            upgraded
+        }
+        serde_json::Value::Array(items) => items
+            .iter_mut()
+            .fold(false, |upgraded, item| upgrade_bare_string_titles(item) | upgraded),
+        _ => false,
+    }
+}
+
 impl Record {
     pub fn from_json_value<S: BosStr + AsRef<str>>(
         collection: &Nsid<S>,
@@ -83,7 +113,13 @@ impl Record {
     ) -> Result<Self, ExtractError> {
         macro_rules! parse {
             ($variant:ident) => {
-                Ok(Self::$variant(serde_json::from_slice(bytes)?))
+                Ok(Self::$variant(
+                    serde_json::from_slice(bytes).or_else(|canon_err| {
+                        normalize_legacy_titles(bytes)
+                            .and_then(|upgraded| serde_json::from_slice(&upgraded).ok())
+                            .ok_or(canon_err)
+                    })?,
+                ))
             };
         }
         match nsid.as_ref() {
@@ -962,6 +998,32 @@ mod tests {
             ticket_editor(&t),
             Some(Did::new_owned("did:plc:nel").unwrap())
         );
+    }
+
+    #[test]
+    fn legacy_titles_rewrite_only_str_lookin_things() {
+        let valid = br#"{"$type":"org.tangled.track.ticket","title":{"$type":"org.tangled.markup.markdown#inline","text":"feature"},"state":"open","createdAt":"2026-05-01T00:00:00Z"}"#;
+        assert!(normalize_legacy_titles(valid).is_none());
+        let legacy = br#"{"$type":"org.tangled.track.ticket","title":"i","state":"open","createdAt":"2026-05-01T00:00:00Z","checks":[{"title":"a"},{"title":"b"}]}"#;
+        let upgraded = serde_json::from_slice::<serde_json::Value>(
+            &normalize_legacy_titles(legacy).expect("titles gotta upgrade"),
+        )
+        .unwrap();
+        assert_eq!(upgraded["title"], json!({ "text": "i" }));
+        assert_eq!(upgraded["checks"][0]["title"], json!({ "text": "a" }));
+        assert_eq!(upgraded["checks"][1]["title"], json!({ "text": "b" }));
+        let Record::Ticket(t) =
+            Record::from_json_bytes(&nsid("org.tangled.track.ticket"), legacy).unwrap()
+        else {
+            panic!("expected ticket")
+        };
+        assert_eq!(t.title.text.as_str(), "i");
+        let err = Record::from_json_bytes(
+            &nsid("org.tangled.track.ticket"),
+            br#"{"$type":"org.tangled.track.ticket","title":17,"state":"open","createdAt":"2026-05-01T00:00:00Z"}"#,
+        )
+        .unwrap_err();
+        assert!(matches!(err, ExtractError::DecodeJson(_)));
     }
 
     #[test]
