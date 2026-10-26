@@ -5,7 +5,7 @@
 	const emphasis = [
 		"[--btn-from:color-mix(in_oklch,var(--btn-brand),white_15%)] [--btn-highlight:color-mix(in_oklch,var(--btn-brand),white_30%)] [--btn-ring:color-mix(in_oklch,var(--btn-brand),black_10%)] [--btn-ring-from:color-mix(in_oklch,var(--btn-from),black_10%)]",
 		"bg-(--btn-highlight) bg-linear-to-b from-(--btn-from) to-(--btn-brand) text-white text-shadow-2xs/25 [&_svg]:drop-shadow-[0_1px_0_rgb(0_0_0/0.25)] shadow-[inset_0_2px_0_0_var(--btn-highlight)] edge-ring-inset inset-ring-transparent",
-		"relative after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:p-px after:bg-linear-to-b after:from-(--btn-ring-from) after:to-(--btn-ring) after:[mask:linear-gradient(#000_0_0)_content-box_exclude,linear-gradient(#000_0_0)] after:transition-[--tw-gradient-from] after:duration-150 after:ease-out-strong",
+		"after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:p-px after:bg-linear-to-b after:from-(--btn-ring-from) after:to-(--btn-ring) after:[mask:linear-gradient(#000_0_0)_content-box_exclude,linear-gradient(#000_0_0)] after:transition-[--tw-gradient-from] after:duration-150 after:ease-out-strong",
 		"hover:from-(--btn-highlight) hover:[--btn-ring-from:color-mix(in_oklch,var(--btn-highlight),black_10%)] aria-expanded:from-(--btn-highlight) aria-expanded:[--btn-ring-from:color-mix(in_oklch,var(--btn-highlight),black_10%)]",
 		"focus-visible:outline-(--btn-brand)",
 		"disabled:opacity-50 aria-disabled:opacity-50"
@@ -13,7 +13,7 @@
 
 	export const button = tv({
 		base: [
-			"inline-flex cursor-pointer items-center justify-center overflow-hidden rounded-l-(--btn-radius-l) rounded-r-(--btn-radius-r) text-center no-underline select-none [--btn-radius-l:var(--btn-radius)] [--btn-radius-r:var(--btn-radius)] [--btn-radius:var(--radius-md)]",
+			"relative inline-flex cursor-pointer items-center justify-center overflow-hidden rounded-l-(--btn-radius-l) rounded-r-(--btn-radius-r) text-center no-underline select-none [--btn-radius-l:var(--btn-radius)] [--btn-radius-r:var(--btn-radius)] [--btn-radius:var(--radius-md)]",
 			"hover:no-underline",
 			"transition-[scale,background-color,color,--tw-gradient-from] duration-150 ease-out-strong",
 			"active:scale-(--btn-press,0.97) motion-reduce:active:scale-100",
@@ -396,25 +396,28 @@
 {#snippet content()}
 	<!-- the transition matches the ::before shadow's so both halves of the press ease together. -->
 	<span
-		class="relative inline-flex min-w-0 items-center justify-center gap-[inherit] transition-transform duration-150 ease-in-out"
+		class={[
+			"inline-flex min-w-0 items-center justify-center gap-[inherit] transition-transform duration-150 ease-in-out",
+			loading && "invisible"
+		]}
 	>
-		{#if loading}
-			<Spinner class="{spinnerClasses} absolute inset-0 m-auto" />
+		{#if Icon && iconSide == "left"}
+			<Icon class={iconClasses} aria-hidden="true" />
 		{/if}
-		<span class={["contents", loading && "invisible"]}>
-			{#if Icon && iconSide == "left"}
-				<Icon class={iconClasses} aria-hidden="true" />
-			{/if}
-			{#if children && Icon && hideLabelOnMobile}
-				<span class="mobile:sr-only">{@render children()}</span>
-			{:else if children}
-				{@render children()}
-			{/if}
-			{#if Icon && iconSide == "right"}
-				<Icon class={iconClasses} aria-hidden="true" />
-			{/if}
-		</span>
+		{#if children && Icon && hideLabelOnMobile}
+			<span class="mobile:sr-only">{@render children()}</span>
+		{:else if children}
+			{@render children()}
+		{/if}
+		{#if Icon && iconSide == "right"}
+			<Icon class={iconClasses} aria-hidden="true" />
+		{/if}
 	</span>
+	{#if loading}
+		<span class="absolute inset-0 flex items-center justify-center">
+			<Spinner class={spinnerClasses} />
+		</span>
+	{/if}
 {/snippet}
 
 {#snippet faces()}
