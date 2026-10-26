@@ -21,6 +21,44 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+describe("handle: legacy redirects", () => {
+	it.each([
+		["/@alice.test", 302, "/alice.test"],
+		["/@alice.test/core/tree/main?x=1", 302, "/alice.test/core/tree/main?x=1"],
+		["/%40alice.test/core", 302, "/alice.test/core"],
+		[
+			"/@tangled.org/core/info/refs?service=git-upload-pack",
+			302,
+			"/tangled.org/core/info/refs?service=git-upload-pack"
+		],
+		["/tangled.sh", 301, "/tangled.org"],
+		["/@tangled.sh", 301, "/tangled.org"],
+		["/tangled.sh/core/issues?state=open", 301, "/tangled.org/core/issues?state=open"],
+		["/@tangled.sh/core", 301, "/tangled.org/core"]
+	])("sends %s to %s %s", async (path, status, location) => {
+		const { res, resolve } = run(path);
+		const out = await res;
+		expect([out.status, out.headers.get("location")]).toEqual([status, location]);
+		expect(resolve).not.toHaveBeenCalled();
+	});
+
+	it.each([
+		"/tangled.shop/core",
+		"/tangled.org/core",
+		"/did:plc:j5hmlfdrwkvtxm7cjmu7j2is/info/refs",
+		"/@did:plc:j5hmlfdrwkvtxm7cjmu7j2is",
+		"/@",
+		"/@not a handle",
+		"/settings",
+		"/login",
+		"/alice.test/@core"
+	])("leaves %s to the routes", async (path) => {
+		const { res, resolve } = run(path);
+		await res;
+		expect(resolve).toHaveBeenCalled();
+	});
+});
+
 describe("handle: sitemaps", () => {
 	it("prefers the worker binding", async () => {
 		config.sitemapUrl = "https://sitemap.test";

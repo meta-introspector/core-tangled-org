@@ -1,3 +1,4 @@
+import { isHandle } from "@atcute/lexicons/syntax";
 import type { Handle } from "@sveltejs/kit/hooks";
 import { getConfig } from "#lib/server/config.ts";
 import { themeAttribute, themeFromCookies } from "#lib/theme.ts";
@@ -38,7 +39,23 @@ const withSecurityHeaders = (res: Response): Response => {
 	}
 };
 
+// links from the old appview: /tangled.sh/x means /tangled.org/x, and a handle
+// may be written with a leading @
+const legacyRedirect = (url: URL): Response | undefined => {
+	const [, first = "", rest = ""] = /^\/([^/]*)(.*)$/.exec(url.pathname) ?? [];
+	const segment = first.replace(/^%40/i, "@");
+	const redirect = (status: number, handle: string) =>
+		new Response(null, { status, headers: { location: `/${handle}${rest}${url.search}` } });
+	if (segment === "tangled.sh" || segment === "@tangled.sh") return redirect(301, "tangled.org");
+	if (segment.startsWith("@") && isHandle(segment.slice(1)))
+		return redirect(302, segment.slice(1));
+	return undefined;
+};
+
 export const handle: Handle = async ({ event, resolve }) => {
+	const legacy = legacyRedirect(event.url);
+	if (legacy) return legacy;
+
 	// Keep bobbin off the public network. In Cloudflare this is a Worker
 	// service binding; the browser only ever sees the web origin.
 	if (event.url.pathname === "/xrpc" || event.url.pathname.startsWith("/xrpc/")) {
