@@ -209,6 +209,18 @@ flow("a published site serves what was pushed and follows the next push")
 	.push({ "index.html": "second\n" })
 	.step("the push redeploys the site", served("index.html", 200, "second\n"));
 
+flow("a published site serves files whose names have spaces or non-ascii characters")
+	.actor("owner")
+	.repo()
+	.step("claim a sites domain", claimDomain)
+	.push({ "index.html": "home\n", "sp ace.txt": "a space\n", "ü.txt": "an umlaut\n" })
+	.open(sites)
+	.click(saveButton)
+	.step("the save bar has nothing left to save", saveFinishes)
+	.step("the site serves index.html", served("index.html", 200, "home\n"))
+	.step("the site serves sp ace.txt", served(encodeURIComponent("sp ace.txt"), 200, "a space\n"))
+	.step("the site serves ü.txt", served(encodeURIComponent("ü.txt"), 200, "an umlaut\n"));
+
 flow("disabling a site takes it off the air and stays off after a reload")
 	.actor("owner")
 	.repo()
