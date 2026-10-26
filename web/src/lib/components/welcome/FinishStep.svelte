@@ -121,72 +121,75 @@
 <div class="flex flex-col gap-xl">
 	<StepHeader title="You're all set!" subtitle="Here are a few things to explore next." />
 
-	<div class="grid grid-cols-1 gap-sm sm:grid-cols-2">
-		<div class={slot.root()} in:fly={tileTransition(0)}>
-			{@render heading(Download, "Migrate your repositories")}
-			<p class={slot.body()}>
-				Point us at your GitHub account and move your repositories to a knot of your choice.
-			</p>
-			<a href={migrateHref} class={slot.action()}>
-				Migrate
-				<ArrowRight class="size-4 shrink-0" aria-hidden="true" />
-			</a>
-		</div>
+	<div class="flex flex-col gap-sm">
+		<div class="grid grid-cols-1 gap-sm sm:grid-cols-2">
+			<div class={slot.root()} in:fly={tileTransition(0)}>
+				{@render heading(Download, "Migrate your repositories")}
+				<p class={slot.body()}>
+					Point us at your GitHub account and move your repositories to a knot of your
+					choice.
+				</p>
+				<a href={migrateHref} class={slot.action()}>
+					Migrate
+					<ArrowRight class="size-4 shrink-0" aria-hidden="true" />
+				</a>
+			</div>
 
-		<div class={slot.root()} in:fly={tileTransition(1)}>
-			{@render heading(BookMarked, "Create a repository")}
-			<p class={slot.body()}>Kick things off by creating your first repository.</p>
-			<a href={newRepoHref} class={slot.action()}>
-				Create
-				<ArrowRight class="size-3.5 shrink-0" aria-hidden="true" />
-			</a>
-		</div>
-
-		<div class={tile({ span: "tall" }).root()} in:fly={tileTransition(1)}>
-			{@render heading(GitPullRequest, "Contribute to the Tangled project")}
-			<p class={slot.body()}>
-				Tangled is fully open-source: open a feature request, or submit a bug-fix!
-				<br /><br />
-				All contributions are welcome.
-			</p>
-			<a href={coreHref} class={slot.action()}>
-				Contribute
-				<ArrowRight class="size-3.5 shrink-0" aria-hidden="true" />
-			</a>
-		</div>
-
-		{#each docs as doc, i (doc.title)}
-			<div class={slot.root()} in:fly={tileTransition(2 + i)}>
-				{@render heading(doc.icon, doc.title)}
-				<p class={slot.body()}>{doc.body}</p>
-				<a
-					href={doc.href}
-					target="_blank"
-					rel="external noopener noreferrer"
-					class={slot.action()}
-				>
-					Read the docs
+			<div class={slot.root()} in:fly={tileTransition(1)}>
+				{@render heading(BookMarked, "Create a repository")}
+				<p class={slot.body()}>Kick things off by creating your first repository.</p>
+				<a href={newRepoHref} class={slot.action()}>
+					Create
 					<ArrowRight class="size-3.5 shrink-0" aria-hidden="true" />
 				</a>
 			</div>
-		{/each}
-	</div>
 
-	<ul class="grid grid-cols-1 gap-sm sm:grid-cols-3">
-		{#each community as link, i (link.title)}
-			<li class="flex" in:fly={tileTransition(4 + i)}>
-				<a
-					href={link.href}
-					target="_blank"
-					rel="external noopener noreferrer"
-					class={tile({ link: true }).root()}
-				>
-					{@render heading(link.icon, link.title)}
-					<span class={slot.body()}>{link.body}</span>
+			<div class={tile({ span: "tall" }).root()} in:fly={tileTransition(1)}>
+				{@render heading(GitPullRequest, "Contribute to the Tangled project")}
+				<p class={slot.body()}>
+					Tangled is fully open-source: open a feature request, or submit a bug-fix!
+					<br /><br />
+					All contributions are welcome.
+				</p>
+				<a href={coreHref} class={slot.action()}>
+					Contribute
+					<ArrowRight class="size-3.5 shrink-0" aria-hidden="true" />
 				</a>
-			</li>
-		{/each}
-	</ul>
+			</div>
+
+			{#each docs as doc, i (doc.title)}
+				<div class={slot.root()} in:fly={tileTransition(2 + i)}>
+					{@render heading(doc.icon, doc.title)}
+					<p class={slot.body()}>{doc.body}</p>
+					<a
+						href={doc.href}
+						target="_blank"
+						rel="external noopener noreferrer"
+						class={slot.action()}
+					>
+						Read the docs
+						<ArrowRight class="size-3.5 shrink-0" aria-hidden="true" />
+					</a>
+				</div>
+			{/each}
+		</div>
+
+		<ul class="grid grid-cols-1 gap-sm sm:grid-cols-3">
+			{#each community as link, i (link.title)}
+				<li class="flex" in:fly={tileTransition(4 + i)}>
+					<a
+						href={link.href}
+						target="_blank"
+						rel="external noopener noreferrer"
+						class={tile({ link: true }).root()}
+					>
+						{@render heading(link.icon, link.title)}
+						<span class={slot.body()}>{link.body}</span>
+					</a>
+				</li>
+			{/each}
+		</ul>
+	</div>
 </div>
 
 {#snippet heading(icon: Component<SvelteHTMLElements["svg"]>, title: string)}
