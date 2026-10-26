@@ -47,7 +47,7 @@ fn claim_error_to_xrpc(err: ClaimError) -> XrpcError {
         ),
         ClaimError::InvalidSubdomain => XrpcError::new(
             "InvalidSubdomain",
-            "Invalid subdomain. Use a lowercase letter/digit label (1-63 chars, no leading or trailing hyphen) under a supported TLD.",
+            "Invalid or reserved subdomain. Use a lowercase letter/digit label (1-63 chars, no leading or trailing hyphen) under a supported TLD.",
             400,
         ),
         ClaimError::DomainPermanent => XrpcError::new(
@@ -84,8 +84,18 @@ fn allowed_tlds(env: &Env) -> Result<Vec<String>, XrpcError> {
     Ok(raw.split(',').map(|s| s.to_string()).collect())
 }
 
-fn tlds_ref(allowed: &[String]) -> Vec<&str> {
-    allowed.iter().map(|s| s.as_str()).collect()
+fn reserved_labels(env: &Env) -> Vec<String> {
+    let audience = env.var("SITES_AUDIENCE_DID").map(|v| v.to_string()).unwrap_or_default();
+    let configured = env
+        .var("SITES_RESERVED_LABELS")
+        .ok()
+        .map(|v| v.to_string())
+        .filter(|v| !v.is_empty());
+    claim::reserved_labels(&audience, configured.as_deref())
+}
+
+fn refs(values: &[String]) -> Vec<&str> {
+    values.iter().map(|s| s.as_str()).collect()
 }
 
 fn query_param(url: &Url, name: &str) -> Option<String> {
@@ -182,13 +192,15 @@ async fn handle_claim_domain(mut req: Request, env: &Env) -> Result<Response, Xr
     let domain = body.domain.trim().to_string();
 
     let allowed = allowed_tlds(env)?;
+    let reserved = reserved_labels(env);
     let store = store(env)?;
     claim::claim_vouched(
         &store,
         Utc::now(),
         &did,
         &domain,
-        &tlds_ref(&allowed),
+        &refs(&allowed),
+        &refs(&reserved),
         claim::resolve_handle,
     )
     .await
@@ -664,13 +676,15 @@ async fn provision_handle_claim(
     };
 
     let allowed = allowed_tlds(env)?;
+    let reserved = reserved_labels(env);
     let vouched = Some(did.to_string());
     match claim::claim_vouched(
         store,
         Utc::now(),
         did,
         &handle,
-        &tlds_ref(&allowed),
+        &refs(&allowed),
+        &refs(&reserved),
         move |_domain| {
             // already verified above, avoid extra fetch
             let vouched = vouched.clone();

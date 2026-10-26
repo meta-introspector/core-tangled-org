@@ -15,6 +15,35 @@ pub fn utc_now_rfc3339() -> String {
 
 pub const HANDLE_TLDS: &[&str] = &["tngl.sh"];
 
+const DEFAULT_RESERVED_LABELS: &[&str] = &["sites"];
+
+// the service's own label is always reserved, whatever the config lists
+pub fn reserved_labels(audience: &str, configured: Option<&str>) -> Vec<String> {
+    let service_label = audience
+        .strip_prefix("did:web:")
+        .and_then(|host| host.split('.').next())
+        .map(str::to_ascii_lowercase);
+    let configured: Vec<String> = match configured {
+        Some(raw) => raw
+            .split(',')
+            .map(|label| label.trim().to_ascii_lowercase())
+            .filter(|label| !label.is_empty())
+            .collect(),
+        None => DEFAULT_RESERVED_LABELS.iter().map(|label| label.to_string()).collect(),
+    };
+    let mut labels: Vec<String> = service_label.into_iter().chain(configured).collect();
+    labels.sort();
+    labels.dedup();
+    labels
+}
+
+fn is_reserved(domain: &str, reserved_labels: &[&str]) -> bool {
+    domain
+        .split('.')
+        .next()
+        .is_some_and(|label| reserved_labels.contains(&label))
+}
+
 pub fn is_handle_domain(domain: &str) -> bool {
     validate_domain(domain, HANDLE_TLDS)
 }
@@ -371,13 +400,14 @@ pub async fn claim_vouched<F, Fut>(
     did: &str,
     domain: &str,
     allowed_tlds: &[&str],
+    reserved_labels: &[&str],
     vouch: F,
 ) -> Result<(), ClaimError>
 where
     F: Fn(String) -> Fut,
     Fut: Future<Output = Result<Option<String>, String>>,
 {
-    if !validate_domain(domain, allowed_tlds) {
+    if !validate_domain(domain, allowed_tlds) || is_reserved(domain, reserved_labels) {
         return Err(ClaimError::InvalidSubdomain);
     }
     if !is_handle_domain(domain) {
@@ -770,6 +800,58 @@ mod tests {
         assert_eq!(row.did, "did:bob");
     }
 
+    #[test]
+    fn reserved_labels_are_the_service_label_plus_the_configured_ones() {
+        let audience = "did:web:sites.next-sites.tngl.sh";
+        assert_eq!(reserved_labels(audience, None), ["sites"]);
+        assert_eq!(reserved_labels(audience, Some(" Blog, ,www ")), ["blog", "sites", "www"]);
+        assert_eq!(reserved_labels(audience, Some("")), ["sites"]);
+        assert_eq!(reserved_labels("did:web:api.example.com", None), ["api", "sites"]);
+        assert_eq!(reserved_labels("did:web:api.example.com", Some("blog")), ["api", "blog"]);
+        assert_eq!(reserved_labels("did:plc:sites", Some("blog")), ["blog"]);
+    }
+
+    #[tokio::test]
+    async fn a_reserved_label_cannot_be_claimed() {
+        let store = SitesStore::mem();
+        let labels = reserved_labels("did:web:sites.next-sites.tngl.io", Some("www"));
+        let reserved: Vec<&str> = labels.iter().map(String::as_str).collect();
+        let tlds = &["tngl.io", "next-sites.tngl.io", "tngl.sh"];
+        for (did, domain) in [
+            ("did:alice", "sites.tngl.io"),
+            ("did:bob", "sites.next-sites.tngl.io"),
+            ("did:carol", "sites.tngl.sh"),
+            ("did:dave", "www.tngl.io"),
+        ] {
+            let err = claim_vouched(
+                &store,
+                t(2026, 1, 1),
+                did,
+                domain,
+                tlds,
+                &reserved,
+                |_domain| async move { Ok(Some(did.to_string())) },
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(err, ClaimError::InvalidSubdomain, "{}", domain);
+            assert_eq!(store.select_claim_by_domain(domain).await.unwrap(), None);
+        }
+
+        claim_vouched(
+            &store,
+            t(2026, 1, 1),
+            "did:erin",
+            "blog.tngl.io",
+            tlds,
+            &reserved,
+            |_domain| async { Ok(None) },
+        )
+        .await
+        .unwrap();
+        assert!(store.select_claim_by_domain("blog.tngl.io").await.unwrap().is_some());
+    }
+
     #[tokio::test]
     async fn a_handle_is_claimed_only_by_the_account_its_zone_resolves_it_to() {
         let store = SitesStore::mem();
@@ -780,6 +862,7 @@ mod tests {
             "did:attacker",
             "alice.tngl.sh",
             TLDS,
+            DEFAULT_RESERVED_LABELS,
             |_domain| async { Ok(Some("did:alice".to_string())) },
         )
         .await
@@ -793,6 +876,7 @@ mod tests {
             "did:attacker",
             "nobody.tngl.sh",
             TLDS,
+            DEFAULT_RESERVED_LABELS,
             |_domain| async { Ok(None) },
         )
         .await
@@ -806,6 +890,7 @@ mod tests {
             "did:alice",
             "alice.tngl.sh",
             TLDS,
+            DEFAULT_RESERVED_LABELS,
             |domain| async move {
                 assert_eq!(domain, "alice.tngl.sh");
                 Ok(Some("did:alice".to_string()))
@@ -833,6 +918,7 @@ mod tests {
             "did:victim",
             "victim.tngl.sh",
             TLDS,
+            DEFAULT_RESERVED_LABELS,
             |domain| async move { Ok(Some(format!("did:victim for {}", domain))) },
         )
         .await
@@ -844,6 +930,7 @@ mod tests {
             "did:victim",
             "victim.tngl.sh",
             TLDS,
+            DEFAULT_RESERVED_LABELS,
             |_domain| async { Ok(Some("did:victim".to_string())) },
         )
         .await
@@ -887,6 +974,7 @@ mod tests {
             "did:alice",
             "alice.tngl.sh",
             TLDS,
+            DEFAULT_RESERVED_LABELS,
             |_domain| async { Ok(Some("did:alice".to_string())) },
         )
         .await
@@ -898,6 +986,7 @@ mod tests {
             "did:alice",
             "bob.tngl.sh",
             TLDS,
+            DEFAULT_RESERVED_LABELS,
             |domain| async move {
                 match domain.as_str() {
                     "bob.tngl.sh" => Ok(Some("did:alice".to_string())),
@@ -918,6 +1007,7 @@ mod tests {
             "did:carol",
             "alice.tngl.sh",
             TLDS,
+            DEFAULT_RESERVED_LABELS,
             |_domain| async { Ok(Some("did:carol".to_string())) },
         )
         .await
@@ -933,6 +1023,7 @@ mod tests {
             "did:alice",
             "alice.tngl.sh",
             TLDS,
+            DEFAULT_RESERVED_LABELS,
             |_domain| async { Ok(Some("did:alice".to_string())) },
         )
         .await
@@ -944,6 +1035,7 @@ mod tests {
             "did:alice",
             "bob.tngl.sh",
             TLDS,
+            DEFAULT_RESERVED_LABELS,
             |_domain| async { Ok(Some("did:alice".to_string())) },
         )
         .await
@@ -988,6 +1080,7 @@ mod tests {
             "did:alice",
             "anything.tngl.io",
             TLDS,
+            DEFAULT_RESERVED_LABELS,
             |domain| async move {
                 panic!("claimed to ask the authority about {}", domain);
             },
@@ -1014,6 +1107,7 @@ mod tests {
             "did:alice",
             "alice.tngl.sh",
             TLDS,
+            DEFAULT_RESERVED_LABELS,
             |_domain| async { Err("connection refused".to_string()) },
         )
         .await

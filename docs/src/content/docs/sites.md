@@ -13,7 +13,7 @@ All users can claim a domain from
 
 If your account is on the PDS we run (`*.tngl.sh`), your sites domain is
 `<handle>.tngl.sh`. Otherwise, claim a `<subdomain>.tngl.io` domain
-under **Settings → Sites**. You can hold one domain at a time. Releasing
+under **Settings → Sites**; `sites` is reserved. You can hold one domain at a time. Releasing
 it disables every site on it, deletes their files, and puts the name in
 a 30-day cooldown before anyone else can claim it.
 

@@ -35,6 +35,10 @@ fn site_path(path: &str) -> Option<String> {
     Some(segments.join("/"))
 }
 
+fn is_service_host(audience: &str, host: &str) -> bool {
+    audience.strip_prefix("did:web:") == Some(host)
+}
+
 fn needs_trailing_slash(path: &str) -> bool {
     if path == "/" || path.ends_with('/') {
         return false;
@@ -153,6 +157,11 @@ async fn fetch_inner(req: Request, env: Env, ctx: Context) -> Result<Response> {
 
     if host.is_empty() {
         return Response::error("Bad Request: missing host", 400);
+    }
+    // the service's own host is its did:web, so no site is served there
+    let audience = env.var("SITES_AUDIENCE_DID").map(|v| v.to_string()).unwrap_or_default();
+    if is_service_host(&audience, &host) {
+        return Response::error("Not Found", 404);
     }
 
     if path == "/.well-known/atproto-did" {
@@ -275,6 +284,15 @@ mod tests {
             let path = site_path(requested).unwrap();
             assert_eq!(r2_key("did", "site", &path), key, "{}", requested);
         }
+    }
+
+    #[test]
+    fn the_service_host_is_not_a_site() {
+        let audience = "did:web:sites.next-sites.tngl.sh";
+        assert!(is_service_host(audience, "sites.next-sites.tngl.sh"));
+        assert!(!is_service_host(audience, "alpha.next-sites.tngl.sh"));
+        assert!(!is_service_host(audience, "next-sites.tngl.sh"));
+        assert!(!is_service_host("did:plc:sites", "sites.next-sites.tngl.sh"));
     }
 
     #[test]
