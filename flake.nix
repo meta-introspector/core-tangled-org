@@ -257,12 +257,12 @@
         };
         dolly = self.callPackage ./nix/pkgs/dolly.nix {};
         tap = self.callPackage ./nix/pkgs/tap.nix {};
-        knotmirror = self.callPackage ./nix/pkgs/knotmirror.nix {};
+        knotmirror-legacy = self.callPackage ./nix/pkgs/knotmirror-legacy.nix {};
         deliberi = self.callPackage ./nix/pkgs/deliberi.nix {};
         migrator = self.callPackage ./nix/pkgs/migrator.nix {};
         sitesd = self.callPackage ./nix/pkgs/sitesd.nix {};
         cilogs = self.callPackage ./nix/pkgs/cilogs.nix {};
-        gitmirror = self.callPackage ./nix/pkgs/gitmirror.nix {
+        knotmirror = self.callPackage ./nix/pkgs/knotmirror.nix {
           inherit (fenix.packages.${pkgs.stdenv.hostPlatform.system}.stable) rustc cargo;
         };
         bobbin = self.callPackage ./nix/pkgs/bobbin.nix {
@@ -353,12 +353,12 @@
         docs
         dolly
         tap
-        knotmirror
+        knotmirror-legacy
         deliberi
         migrator
         sitesd
         cilogs
-        gitmirror
+        knotmirror
         bobbin
         tranquil-gate
         zoekt-webserver
@@ -404,12 +404,12 @@
         shuttle-static
         dolly
         tap
-        knotmirror
+        knotmirror-legacy
         deliberi
         migrator
         sitesd
         cilogs
-        gitmirror
+        knotmirror
         bobbin
         tranquil-gate
         zoekt-webserver
@@ -848,9 +848,9 @@
     }: {
       imports = [./nix/modules/knotmirror.nix];
 
-      services.tangled.knotmirror.tap-package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.tap;
       services.tangled.knotmirror.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.knotmirror;
-      services.tangled.knotmirror.v2.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.gitmirror;
+      services.tangled.knotmirror.legacy.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.knotmirror-legacy;
+      services.tangled.knotmirror.legacy.tap-package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.tap;
     };
     nixosModules.zoekt-tnglserver = {
       lib,
