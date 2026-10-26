@@ -5,10 +5,12 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -46,7 +48,7 @@ func Deploy(
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
 		return fmt.Errorf("deploy directory %q escapes the archive", deployDir)
 	}
-	files, err := collectFiles(deployRoot)
+	files, err := collectFiles(deployRoot, deployDir)
 	if err != nil {
 		return err
 	}
@@ -58,13 +60,17 @@ func Deploy(
 	return nil
 }
 
-func collectFiles(deployRoot string) (map[string][]byte, error) {
+// error text goes to the user's deploy history, so it names deployDir and never the temp deployRoot
+func collectFiles(deployRoot, deployDir string) (map[string][]byte, error) {
 	root, err := os.Stat(deployRoot)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("deploy directory %q does not exist", deployDir)
+	}
 	if err != nil {
-		return nil, fmt.Errorf("opening deploy directory: %w", err)
+		return nil, fmt.Errorf("opening deploy directory %q: %w", deployDir, withoutPath(err))
 	}
 	if !root.IsDir() {
-		return nil, fmt.Errorf("deploy root %q is not a directory", deployRoot)
+		return nil, fmt.Errorf("deploy directory %q is not a directory", deployDir)
 	}
 
 	files := make(map[string][]byte)
@@ -75,27 +81,36 @@ func collectFiles(deployRoot string) (map[string][]byte, error) {
 		if d.IsDir() {
 			return nil
 		}
+		rel, err := filepath.Rel(deployRoot, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
 		if !d.Type().IsRegular() {
-			return fmt.Errorf("deploy entry %q is not a regular file", p)
+			return fmt.Errorf("deploy entry %q is not a regular file", path.Join(deployDir, rel))
 		}
 		content, err := os.ReadFile(p)
 		if err != nil {
 			return err
 		}
-		rel, err := filepath.Rel(deployRoot, p)
-		if err != nil {
-			return err
-		}
-		files[filepath.ToSlash(rel)] = content
+		files[rel] = content
 		return nil
 	})
 	if err != nil {
-		return nil, fmt.Errorf("walking deploy dir: %w", err)
+		return nil, withoutPath(err)
 	}
 	if len(files) == 0 {
-		return nil, fmt.Errorf("deploy directory %q contains no files", deployRoot)
+		return nil, fmt.Errorf("deploy directory %q contains no files", deployDir)
 	}
 	return files, nil
+}
+
+func withoutPath(err error) error {
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		return fmt.Errorf("%s: %w", pathErr.Op, pathErr.Err)
+	}
+	return err
 }
 
 const archiveNSID = "org.tangled.git.getArchive"

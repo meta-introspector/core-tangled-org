@@ -220,20 +220,20 @@ func TestCollectFilesRequiresNonemptyDirectory(t *testing.T) {
 	if err := os.WriteFile(file, []byte("hello"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := collectFiles(file); err == nil || !strings.Contains(err.Error(), "not a directory") {
+	if _, err := collectFiles(file, "/index.html"); err == nil || !strings.Contains(err.Error(), "not a directory") {
 		t.Fatalf("file deploy root error = %v, want rejection before SyncFiles", err)
 	}
 	empty := filepath.Join(root, "empty")
 	if err := os.Mkdir(empty, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := collectFiles(empty); err == nil || !strings.Contains(err.Error(), "contains no files") {
+	if _, err := collectFiles(empty, "/empty"); err == nil || !strings.Contains(err.Error(), "contains no files") {
 		t.Fatalf("empty deploy root error = %v, want rejection before SyncFiles", err)
 	}
 	if err := os.Symlink(file, filepath.Join(empty, "link")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := collectFiles(empty); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+	if _, err := collectFiles(empty, "/empty"); err == nil || !strings.Contains(err.Error(), "not a regular file") {
 		t.Fatalf("symlink deploy entry error = %v, want rejection", err)
 	}
 	valid := filepath.Join(root, "valid")
@@ -243,11 +243,38 @@ func TestCollectFilesRequiresNonemptyDirectory(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(valid, "index.html"), []byte("hello"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	got, err := collectFiles(valid)
+	got, err := collectFiles(valid, "/valid")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if string(got["index.html"]) != "hello" {
 		t.Fatalf("regular file missing: %v", got)
+	}
+}
+
+func TestCollectFilesNamesTheConfiguredDirectory(t *testing.T) {
+	archive := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(archive, "public", "empty"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(archive, "index.html"), []byte("hello"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("index.html", filepath.Join(archive, "public", "link")); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ dir, want string }{
+		{"/does/not/exist", `deploy directory "/does/not/exist" does not exist`},
+		{"/index.html", `deploy directory "/index.html" is not a directory`},
+		{"/public/empty", `deploy directory "/public/empty" contains no files`},
+		{"/public", `deploy entry "/public/link" is not a regular file`},
+	} {
+		_, err := collectFiles(filepath.Join(archive, filepath.FromSlash(tc.dir)), tc.dir)
+		if err == nil || err.Error() != tc.want {
+			t.Errorf("collectFiles(%q) error = %v, want %q", tc.dir, err, tc.want)
+		}
+		if err != nil && strings.Contains(err.Error(), archive) {
+			t.Errorf("collectFiles(%q) error %q names the extraction directory", tc.dir, err)
+		}
 	}
 }
