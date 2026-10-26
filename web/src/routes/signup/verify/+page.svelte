@@ -125,7 +125,7 @@
 				console.error(cause);
 			}
 		}
-		await auth.signIn(account.handle, WELCOME);
+		await auth.signIn(account.did, WELCOME);
 	});
 
 	// same-route SPA navigation across links must not carry an old result
