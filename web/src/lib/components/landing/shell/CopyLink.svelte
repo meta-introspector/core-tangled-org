@@ -1,6 +1,13 @@
 <script lang="ts">
 	import { MediaQuery } from "svelte/reactivity";
+	import { prefersReducedMotion } from "svelte/motion";
 	import Copy from "$icon/copy";
+	import {
+		CROSSFADE_DURATION,
+		CROSSFADE_EASING,
+		DRAW_DURATION,
+		DRAW_EASING
+	} from "#lib/motion/spring.ts";
 	import type { SiteLink } from "#lib/components/landing/shell/links.ts";
 
 	/*
@@ -33,14 +40,36 @@
 	}
 
 	$effect(() => () => clearTimeout(timer));
+
+	const draw = $derived(prefersReducedMotion.current ? 0 : DRAW_DURATION);
 </script>
 
-<span class="cl" class:copied>
+<span
+	class="cl"
+	class:copied
+	style="--swap-duration: {CROSSFADE_DURATION}ms; --swap-easing: {CROSSFADE_EASING}; --cl-draw: {draw}ms; --cl-draw-ease: {DRAW_EASING}"
+>
 	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- a mailto: link -->
 	<a href={link.href} {onclick} aria-describedby={mouse.current ? id : undefined}>{link.label}</a>
 	<span class="cl-tip" {id} role="tooltip">
-		<Copy aria-hidden="true" />
-		<span>{copied ? "Email address copied" : "Copy email address"}</span>
+		<span class="cl-row">
+			<Copy class="cl-icon swap-layer {copied ? 'swap-icon-out' : ''}" aria-hidden="true" />
+			<span class={["swap-layer", copied && "swap-label-out"]}>Copy email address</span>
+		</span>
+		<span class="cl-row" aria-hidden="true">
+			<svg
+				class={["cl-icon swap-layer", !copied && "swap-icon-out"]}
+				viewBox="0 0 24 24"
+				fill="none"
+				stroke="currentColor"
+				stroke-width="2"
+				stroke-linecap="round"
+				stroke-linejoin="round"
+			>
+				<path class="cl-check" pathLength="1" d="M4 12l5 5L20 6" />
+			</svg>
+			<span class={["swap-layer", !copied && "swap-label-out"]}>Email address copied</span>
+		</span>
 	</span>
 	<span class="l-sr" aria-live="polite">{copied ? "Email address copied" : ""}</span>
 </span>
@@ -60,7 +89,6 @@
 		z-index: 5;
 		display: none;
 		align-items: center;
-		gap: 4px;
 		padding: 8px;
 		border: 1px solid var(--line);
 		border-radius: 8px;
@@ -77,18 +105,34 @@
 		translate: -50% -4px;
 		transition:
 			opacity 0.15s ease,
-			translate 0.2s var(--ease-out);
+			translate 0.2s var(--ease-out),
+			color 0.15s ease;
 	}
-	.cl-tip span {
+	.cl-row {
+		display: flex;
+		grid-area: 1 / 1;
+		justify-self: center;
+		align-items: center;
+		gap: 4px;
+	}
+	.cl-row > span {
 		text-box: trim-both cap alphabetic;
 	}
-	.cl-tip :global(svg) {
+	.cl-row > :global(.cl-icon) {
 		width: 14px;
 		height: 14px;
 	}
+	.cl-check {
+		stroke-dasharray: 1;
+		stroke-dashoffset: 1;
+		transition: stroke-dashoffset var(--cl-draw) var(--cl-draw-ease);
+	}
+	.cl.copied .cl-check {
+		stroke-dashoffset: 0;
+	}
 	@media (hover: hover) and (pointer: fine) {
 		.cl-tip {
-			display: flex;
+			display: grid;
 		}
 		.cl:hover .cl-tip,
 		.cl:has(a:focus-visible) .cl-tip,
