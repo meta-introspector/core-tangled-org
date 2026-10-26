@@ -32,7 +32,7 @@ func TestLogStreamRefusesMoreWorkflowsThanItFollows(t *testing.T) {
 		"all of them by name":            "&workflows=" + strings.Join(names, "&workflows="),
 	} {
 		t.Run(name, func(t *testing.T) {
-			conn, resp, err := websocket.DefaultDialer.Dial(url+"/?pipeline="+wide.String()+query, nil)
+			conn, resp, err := websocket.DefaultDialer.Dial(url+"/?repo="+repo+"&pipeline="+wide.String()+query, nil)
 			if err == nil {
 				conn.Close()
 				t.Fatalf("got a stream for %d workflows, want it refused past %d", len(names), maxLogWorkflows)

@@ -42,7 +42,7 @@ func TestOrgCiGetAndQueryPipelines(t *testing.T) {
 	x, id, repo := newOrgPipelineXrpc(t)
 
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "/?pipeline="+id.String(), nil)
+	r := httptest.NewRequest(http.MethodGet, "/?repo="+repo+"&pipeline="+id.String(), nil)
 	x.handleOrgTangledCiGetPipeline(w, r)
 	if w.Code != http.StatusOK {
 		t.Fatalf("get pipeline = %d: %s", w.Code, w.Body.String())
@@ -56,7 +56,7 @@ func TestOrgCiGetAndQueryPipelines(t *testing.T) {
 	}
 
 	w = httptest.NewRecorder()
-	r = httptest.NewRequest(http.MethodGet, "/?pipeline=missing_pipeline", nil)
+	r = httptest.NewRequest(http.MethodGet, "/?repo="+repo+"&pipeline=missing_pipeline", nil)
 	x.handleOrgTangledCiGetPipeline(w, r)
 	if w.Code != http.StatusNotFound {
 		t.Fatalf("missing pipeline = %d", w.Code)
@@ -250,23 +250,22 @@ func TestOrgSecretsAreIsolatedByResolvedRepo(t *testing.T) {
 }
 
 func TestOrgSubscribePipelineLogsValidatesPipelineAndWorkflows(t *testing.T) {
-	x, id, _ := newOrgPipelineXrpc(t)
+	x, id, repo := newOrgPipelineXrpc(t)
 
 	w := httptest.NewRecorder()
-	r := httptest.NewRequest(http.MethodGet, "/?pipeline=3mu2xwiorc2xm", nil)
+	r := httptest.NewRequest(http.MethodGet, "/?repo="+repo+"&pipeline=3mu2xwiorc2xm", nil)
 	x.handleOrgTangledCiSubscribePipelineLogs(w, r)
 	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "PipelineNotFound") {
 		t.Fatalf("missing pipeline = %d: %s", w.Code, w.Body.String())
 	}
 
 	otherID := models.PipelineId("3mu2xwiorc2xn")
-	repo := "did:plc:orgpipelinerepo"
 	createTestPipeline(t, x.Db, otherID, workflow.PipelineSpec{
 		TriggerMetadata: &workflow.TriggerMetadata{Kind: "push", Repo: &workflow.TriggerRepo{RepoDid: &repo}, Push: &workflow.PushTriggerData{NewSha: strings.Repeat("2", 40)}},
 		Workflows:       []*workflow.WorkflowSpec{{Name: "other.yml"}},
 	})
 	w = httptest.NewRecorder()
-	r = httptest.NewRequest(http.MethodGet, "/?pipeline="+id.String()+"&workflows=other.yml", nil)
+	r = httptest.NewRequest(http.MethodGet, "/?repo="+repo+"&pipeline="+id.String()+"&workflows=other.yml", nil)
 	x.handleOrgTangledCiSubscribePipelineLogs(w, r)
 	if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "WorkflowNotFound") {
 		t.Fatalf("missing workflow = %d: %s", w.Code, w.Body.String())

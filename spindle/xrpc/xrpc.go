@@ -2,6 +2,7 @@ package xrpc
 
 import (
 	"context"
+	"database/sql"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -208,6 +209,15 @@ func invalidRequest(err error) xrpcerr.XrpcError {
 
 func pipelineNotFound(err error) xrpcerr.XrpcError {
 	return xrpcerr.NewXrpcError(xrpcerr.WithTag("PipelineNotFound"), xrpcerr.WithError(err))
+}
+
+// pipeline ids are spindle-wide, so a pipeline of another repo reads as missing
+func (x *Xrpc) repoPipeline(ctx context.Context, repo syntax.DID, id models.PipelineId) (*models.PipelineRecord, error) {
+	p, err := x.Db.GetPipeline(ctx, id)
+	if err == nil && p.RepoDID != repo.String() {
+		return nil, sql.ErrNoRows
+	}
+	return p, err
 }
 
 // this is slightly different from http_util::write_error to follow the spec:

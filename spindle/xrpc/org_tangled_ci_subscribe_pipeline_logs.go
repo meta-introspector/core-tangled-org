@@ -11,9 +11,14 @@ import (
 )
 
 func (x *Xrpc) handleOrgTangledCiSubscribePipelineLogs(w http.ResponseWriter, r *http.Request) {
+	repo, xerr, ok := repoDidOf(r.URL.Query().Get("repo"))
+	if !ok {
+		writeRepoRequestError(w, xerr)
+		return
+	}
 	pipeline := r.URL.Query().Get("pipeline")
 	pipelineID := models.PipelineId(pipeline)
-	stored, err := x.Db.GetPipeline(r.Context(), pipelineID)
+	stored, err := x.repoPipeline(r.Context(), repo, pipelineID)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			writeError(w, pipelineNotFound(err), http.StatusNotFound)

@@ -35,9 +35,9 @@ func dialLogs(t *testing.T, url string) *websocket.Conn {
 }
 
 func TestLogSubscriberCannotSendABigMessage(t *testing.T) {
-	x, id, _ := newOrgPipelineXrpc(t)
+	x, id, repo := newOrgPipelineXrpc(t)
 	url, released := serveLogStream(t, x)
-	conn := dialLogs(t, url+"/?pipeline="+id.String()+"&workflows=ci.yml")
+	conn := dialLogs(t, url+"/?repo="+repo+"&pipeline="+id.String()+"&workflows=ci.yml")
 
 	// the server may close mid write, and the error doesn't matter
 	_ = conn.WriteMessage(websocket.BinaryMessage, make([]byte, 1<<20))

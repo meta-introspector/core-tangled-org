@@ -12,7 +12,7 @@ import (
 )
 
 func TestLogSubscriberThatStopsReadingReleasesItsHandler(t *testing.T) {
-	x, id, _ := newOrgPipelineXrpc(t)
+	x, id, repo := newOrgPipelineXrpc(t)
 	url, released := serveLogStream(t, x)
 
 	// backlog has to outrun the socket buffers or the stall never shows
@@ -33,7 +33,7 @@ func TestLogSubscriberThatStopsReadingReleasesItsHandler(t *testing.T) {
 		}
 		return c, err
 	}}
-	conn, _, err := dialer.Dial(url+"/?pipeline="+id.String()+"&workflows=ci.yml", nil)
+	conn, _, err := dialer.Dial(url+"/?repo="+repo+"&pipeline="+id.String()+"&workflows=ci.yml", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

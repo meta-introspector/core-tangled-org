@@ -248,8 +248,9 @@ func tqFileCount(root string) float64 {
 	return float64(len(entries))
 }
 
-func (w *tortureWorld) tqWSURL(nsid, pipeline string, workflows ...string) string {
+func (w *tortureWorld) tqWSURL(nsid string, repo syntax.DID, pipeline string, workflows ...string) string {
 	q := url.Values{}
+	q.Set("repo", repo.String())
 	q.Set("pipeline", pipeline)
 	for _, name := range workflows {
 		q.Add("workflows", name)
@@ -676,8 +677,8 @@ func init() {
 		if !r.waitFor(time.Minute, func() bool { return w.eng.running.Load() >= 2 && logSize(big) >= int64(backlogMB)<<20 }) {
 			r.t.Fatal("the running pipelines never got their logs written")
 		}
-		smallURL := w.tqWSURL(org_tangled.CiSubscribePipelineLogsNSID, string(small), "ci.yaml")
-		bigURL := w.tqWSURL(org_tangled.CiSubscribePipelineLogsNSID, string(big), "ci.yaml")
+		smallURL := w.tqWSURL(org_tangled.CiSubscribePipelineLogsNSID, repo.did, string(small), "ci.yaml")
+		bigURL := w.tqWSURL(org_tangled.CiSubscribePipelineLogsNSID, repo.did, string(big), "ci.yaml")
 		// take the baseline after the first viewer warms lazy state
 		if conn, _, err := tqDialer(false).Dial(smallURL, nil); err == nil {
 			_ = conn.SetReadDeadline(time.Now().Add(10 * time.Second))

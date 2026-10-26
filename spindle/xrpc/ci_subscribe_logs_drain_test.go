@@ -10,7 +10,7 @@ import (
 )
 
 func TestLogStreamDeliversTheWholeLogWhenTheWorkflowFinishesMidStream(t *testing.T) {
-	x, id, _ := newOrgPipelineXrpc(t)
+	x, id, repo := newOrgPipelineXrpc(t)
 	url, _ := serveLogStream(t, x)
 	wid := models.WorkflowId{PipelineId: id, Name: "ci.yml"}
 
@@ -21,7 +21,7 @@ func TestLogStreamDeliversTheWholeLogWhenTheWorkflowFinishesMidStream(t *testing
 		t.Fatal(err)
 	}
 
-	conn := dialLogs(t, url+"/?pipeline="+id.String()+"&workflows=ci.yml")
+	conn := dialLogs(t, url+"/?repo="+repo+"&pipeline="+id.String()+"&workflows=ci.yml")
 
 	// the sleep after the flip has to outlast a 2s status poll
 	time.Sleep(300 * time.Millisecond)
