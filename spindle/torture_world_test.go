@@ -127,17 +127,7 @@ func (k *tortureKnot) middleware(records http.Handler) http.Handler {
 			http.Error(w, "boom", http.StatusInternalServerError)
 			return
 		}
-		if strings.TrimPrefix(r.URL.Path, "/xrpc/") != org_tangled.GitGetBranchNSID {
-			records.ServeHTTP(w, r)
-			return
-		}
-		out, err := exec.Command("git", "-C", filepath.Join(k.root, q.Get("repo")), "rev-parse", "--verify", "refs/heads/"+q.Get("name")).Output()
-		if err != nil {
-			w.WriteHeader(http.StatusBadRequest)
-			json.NewEncoder(w).Encode(map[string]string{"error": "RecordNotFound"})
-			return
-		}
-		json.NewEncoder(w).Encode(map[string]any{"name": q.Get("name"), "hash": strings.TrimSpace(string(out))})
+		records.ServeHTTP(w, r)
 	})
 }
 

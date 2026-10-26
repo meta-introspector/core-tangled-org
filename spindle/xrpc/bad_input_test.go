@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/spindle/knotclient"
+	"tangled.org/core/gitclient"
 	"tangled.org/core/workflow"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
@@ -35,7 +35,7 @@ func TestCallerMistakesAnswer4xx(t *testing.T) {
 	}{
 		{"cancel an unknown pipeline", nil, f.x.handleOrgTangledCiCancelPipeline, http.MethodPost, "/",
 			org_tangled.CiCancelPipeline_Input{Repo: repo, Pipeline: "nonexistent"}, http.StatusNotFound, "PipelineNotFound"},
-		{"list the workflows of an unknown ref", fmt.Errorf("loading pipeline: resolving no-such-branch: %w", knotclient.ErrRefNotFound),
+		{"list the workflows of an unknown ref", fmt.Errorf("loading pipeline: resolving no-such-branch: %w", gitclient.ErrRefNotFound),
 			f.x.handleOrgTangledCiListWorkflowDefinitions, http.MethodGet, "/?repo=" + repo + "&ref=no-such-branch", nil, http.StatusNotFound, "RefNotFound"},
 		{"trigger an unknown workflow", ErrNoMatchingWorkflows, f.x.handleOrgTangledEventNotifyEvent, http.MethodPost, "/",
 			org_tangled.EventNotifyEvent_Input{Repo: repo, Event: &org_tangled.EventNotifyEvent_Input_Event{

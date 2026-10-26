@@ -9,6 +9,7 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
+	"tangled.org/core/gitclient"
 	"tangled.org/core/gitutil"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
@@ -21,7 +22,8 @@ func (s *Spindle) readWorkflowDir(ctx context.Context, repoDid syntax.DID, ref s
 	if err != nil {
 		return nil, "", fmt.Errorf("unknown repoDid %s: %w", repoDid, err)
 	}
-	k := knotclient.Knot{Host: repo.Knot}
+	// one client per read, so the knot is asked for its caps once
+	git := s.knots.Git(knotclient.Knot{Host: repo.Knot}, repoDid)
 
 	admitted := false
 	admit := func() error {
@@ -37,7 +39,7 @@ func (s *Spindle) readWorkflowDir(ctx context.Context, repoDid syntax.DID, ref s
 		if err := admit(); err != nil {
 			return nil, "", err
 		}
-		if commit, err = s.resolveWorkflowRef(ctx, *repo, ref); err != nil {
+		if commit, err = s.resolveWorkflowRef(ctx, git, *repo, ref); err != nil {
 			return nil, "", err
 		}
 	}
@@ -49,36 +51,20 @@ func (s *Spindle) readWorkflowDir(ctx context.Context, repoDid syntax.DID, ref s
 	if err := admit(); err != nil {
 		return nil, "", err
 	}
-	raw, err = s.readKnotWorkflows(ctx, k, repoDid, commit)
+	raw, err = s.readKnotWorkflows(ctx, git, commit)
 	return raw, commit, err
 }
 
-func (s *Spindle) resolveWorkflowRef(ctx context.Context, repo db.Repo, ref string) (string, error) {
+func (s *Spindle) resolveWorkflowRef(ctx context.Context, git *gitclient.Client, repo db.Repo, ref string) (string, error) {
 	if ref == "HEAD" {
-		_, hash, err := s.getRepoDefaultBranch(ctx, repo)
+		_, hash, err := s.getRepoDefaultBranch(ctx, git, repo)
 		return hash, err
 	}
-	k := knotclient.Knot{Host: repo.Knot}
-	var hash string
-	var err error
-	switch tag, isTag := strings.CutPrefix(ref, "refs/tags/"); {
-	case isTag:
-		hash, err = s.knots.GetTag(ctx, k, repo.RepoDid, tag)
-	case strings.HasPrefix(ref, "refs/heads/"):
-		hash, err = s.knots.GetBranch(ctx, k, repo.RepoDid, strings.TrimPrefix(ref, "refs/heads/"))
-	default:
-		// a bare name checks branches before tags, like git does
-		if hash, err = s.knots.GetBranch(ctx, k, repo.RepoDid, ref); errors.Is(err, knotclient.ErrRefNotFound) {
-			hash, err = s.knots.GetTag(ctx, k, repo.RepoDid, ref)
-		}
-	}
+	hash, err := git.Resolve(ctx, ref)
 	if err != nil {
 		return "", fmt.Errorf("resolving %s of %s: %w", ref, repo.RepoDid, err)
 	}
-	if hash == "" {
-		return "", fmt.Errorf("%s of %s has no commit hash", ref, repo.RepoDid)
-	}
-	return hash, nil
+	return string(hash), nil
 }
 
 // no lock, a fetch replacing the clone only makes git fail, which falls back to the knot
@@ -93,27 +79,23 @@ func (s *Spindle) readLocalWorkflows(ctx context.Context, repoPath, commit strin
 	return raw, err == nil, nil
 }
 
-func (s *Spindle) readKnotWorkflows(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, commit string) (workflow.RawPipeline, error) {
-	entries, err := s.knots.GetTree(ctx, k, repoDid, commit, workflow.WorkflowDir)
-	if errors.Is(err, knotclient.ErrPathNotFound) {
+func (s *Spindle) readKnotWorkflows(ctx context.Context, git *gitclient.Client, commit string) (workflow.RawPipeline, error) {
+	files, err := git.ReadDir(ctx, gitclient.Oid(commit), workflow.WorkflowDir)
+	if errors.Is(err, gitclient.ErrPathNotFound) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("listing %s: %w", workflow.WorkflowDir, err)
 	}
 	var raw workflow.RawPipeline
-	for _, entry := range entries {
-		if !isRegularFileMode(entry.Mode) {
+	for _, file := range files {
+		if !isRegularFileMode(file.Mode) {
 			continue
 		}
 		if len(raw) >= maxWorkflowFiles {
 			return nil, fmt.Errorf("%w: more than %d files under %s", errTooManyWorkflowFiles, maxWorkflowFiles, workflow.WorkflowDir)
 		}
-		contents, err := s.knots.GetBlob(ctx, k, repoDid, commit, workflow.WorkflowDir+"/"+entry.Name)
-		if err != nil {
-			return nil, fmt.Errorf("reading raw content of '%s': %w", entry.Name, err)
-		}
-		raw = append(raw, workflow.RawWorkflow{Name: entry.Name, Contents: contents})
+		raw = append(raw, workflow.RawWorkflow{Name: file.Name, Contents: file.Data})
 	}
 	return raw, nil
 }

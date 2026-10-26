@@ -13,6 +13,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/robfig/cron/v3"
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/gitclient"
 	"tangled.org/core/log"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
@@ -657,7 +658,7 @@ func (s *pipelineScheduler) dispatchRepository(ctx context.Context, group dueRep
 }
 
 func (s *Spindle) loadRepoSchedules(ctx context.Context, repo db.Repo, after time.Time) ([]scheduledWorkflow, db.ScheduledRepo, error) {
-	branch, tip, err := s.getRepoDefaultBranch(ctx, repo)
+	branch, tip, err := s.getRepoDefaultBranch(ctx, s.knots.Git(knotclient.Knot{Host: repo.Knot}, repo.RepoDid), repo)
 	if err != nil {
 		return nil, db.ScheduledRepo{}, err
 	}
@@ -733,20 +734,17 @@ func (s *Spindle) loadRepoSchedules(ctx context.Context, repo db.Repo, after tim
 	return entries, scheduledRepo, nil
 }
 
-func (s *Spindle) getRepoDefaultBranch(ctx context.Context, repo db.Repo) (name, hash string, err error) {
+func (s *Spindle) getRepoDefaultBranch(ctx context.Context, git *gitclient.Client, repo db.Repo) (name, hash string, err error) {
 	knot := knotclient.Knot{Host: repo.Knot}
 	name, err = s.defaultBranch(ctx, knot, repo.RepoDid)
 	if err != nil {
 		return "", "", err
 	}
-	hash, err = s.knots.GetBranch(ctx, knot, repo.RepoDid, name)
+	oid, err := git.Resolve(ctx, "refs/heads/"+name)
 	if err != nil {
 		return "", "", fmt.Errorf("resolving branch %s of %s: %w", name, repo.RepoDid, err)
 	}
-	if hash == "" {
-		return "", "", fmt.Errorf("branch %s of %s has no commit hash", name, repo.RepoDid)
-	}
-	return name, hash, nil
+	return name, string(oid), nil
 }
 
 // the knot keeps the default branch in its refs record, the manifest doesn't carry it

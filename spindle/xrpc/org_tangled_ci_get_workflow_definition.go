@@ -6,7 +6,7 @@ import (
 	"net/http"
 
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/spindle/knotclient"
+	"tangled.org/core/gitclient"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
@@ -62,7 +62,7 @@ func (x *Xrpc) handleOrgTangledCiListWorkflowDefinitions(w http.ResponseWriter, 
 		writeError(w, xrpcerr.GenericError(err), http.StatusTooManyRequests)
 		return
 	}
-	if errors.Is(err, knotclient.ErrRefNotFound) {
+	if errors.Is(err, gitclient.ErrRefNotFound) {
 		writeError(w, xrpcerr.NewXrpcError(xrpcerr.WithTag("RefNotFound"), xrpcerr.WithError(err)), http.StatusNotFound)
 		return
 	}

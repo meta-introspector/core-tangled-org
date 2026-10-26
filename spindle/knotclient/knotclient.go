@@ -16,6 +16,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/gitclient"
 	"tangled.org/core/repoident"
 	"tangled.org/core/spindle/netguard"
 	"tangled.org/core/xrpc/serviceauth"
@@ -36,9 +37,6 @@ var (
 	ErrTooManyRecords = errors.New("more records than spindle pages through")
 	ErrNotFound       = errors.New("record not found on the knot")
 	ErrNoKnot         = errors.New("repo did document names no knot")
-	ErrPathNotFound   = errors.New("path not found on the knot")
-	ErrBlobTooLarge   = errors.New("blob is larger than spindle reads")
-	ErrRefNotFound    = errors.New("branch or tag not found on the knot")
 )
 
 type Knot struct {
@@ -231,73 +229,9 @@ func (c *Client) ListRecordVersions(ctx context.Context, k Knot, repo syntax.DID
 	return versions, nil
 }
 
-func (c *Client) GetBranch(ctx context.Context, k Knot, repo syntax.DID, name string) (string, error) {
-	q := url.Values{}
-	q.Set("repo", repo.String())
-	q.Set("name", name)
-	var out org_tangled.GitGetBranch_Output
-	if err := c.get(ctx, k, org_tangled.GitGetBranchNSID, q, &out); err != nil {
-		return "", err
-	}
-	return out.Hash, nil
-}
-
-type TreeEntry struct {
-	Name string
-	Mode string // octal, as the knot sends it
-	Size int64
-}
-
-// GetTree gives ErrPathNotFound when ref has no such directory
-func (c *Client) GetTree(ctx context.Context, k Knot, repo syntax.DID, ref, path string) ([]TreeEntry, error) {
-	q := url.Values{}
-	q.Set("repo", repo.String())
-	q.Set("ref", ref)
-	q.Set("path", path)
-	var out org_tangled.GitGetTree_Output
-	if err := c.get(ctx, k, org_tangled.GitGetTreeNSID, q, &out); err != nil {
-		return nil, err
-	}
-	entries := make([]TreeEntry, 0, len(out.Entries))
-	for _, e := range out.Entries {
-		if e != nil {
-			entries = append(entries, TreeEntry{Name: e.Name, Mode: e.Mode, Size: e.Size})
-		}
-	}
-	return entries, nil
-}
-
-// GetBlob gives ErrPathNotFound when ref has no such file, ErrBlobTooLarge past the response cap
-func (c *Client) GetBlob(ctx context.Context, k Knot, repo syntax.DID, ref, path string) ([]byte, error) {
-	q := url.Values{}
-	q.Set("repo", repo.String())
-	q.Set("ref", ref)
-	q.Set("path", path)
-	body, err := c.fetch(ctx, k, org_tangled.GitGetBlobNSID, q)
-	if err != nil {
-		return nil, err
-	}
-	defer body.Close()
-	data, err := io.ReadAll(io.LimitReader(body, maxResponseBody+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(data) > maxResponseBody {
-		return nil, fmt.Errorf("%s of %s: %w", path, repo, ErrBlobTooLarge)
-	}
-	return data, nil
-}
-
-// the oid of the commit the tag points at, peeled when the tag is annotated
-func (c *Client) GetTag(ctx context.Context, k Knot, repo syntax.DID, name string) (string, error) {
-	q := url.Values{}
-	q.Set("repo", repo.String())
-	q.Set("tag", name)
-	var out org_tangled.GitGetTag_Output
-	if err := c.get(ctx, k, org_tangled.GitGetTagNSID, q, &out); err != nil {
-		return "", err
-	}
-	return out.Oid, nil
+// git reads go over smart http to the clone url, not xrpc
+func (c *Client) Git(k Knot, repo syntax.DID) *gitclient.Client {
+	return gitclient.New(c.http, c.CloneURL(k, repo), maxResponseBody)
 }
 
 func (c *Client) base(k Knot) string {
@@ -350,10 +284,6 @@ func (c *Client) fetch(ctx context.Context, k Knot, method string, q url.Values)
 	switch errorName(body) {
 	case "RecordNotFound", "RepoNotFound":
 		return nil, fmt.Errorf("%s: %w", method, ErrNotFound)
-	case "BranchNotFound", "RefNotFound":
-		return nil, fmt.Errorf("%s: %w", method, ErrRefNotFound)
-	case "PathNotFound", "FileNotFound":
-		return nil, fmt.Errorf("%s: %w", method, ErrPathNotFound)
 	}
 	return nil, fmt.Errorf("%s on %s answered %s: %s", method, k.Host, resp.Status, body)
 }
