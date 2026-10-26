@@ -1,6 +1,7 @@
 import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import * as OrgTangledCiTriggerManual from "./trigger/manual.js";
+import * as OrgTangledCiTriggerSchedule from "./trigger/schedule.js";
 import * as OrgTangledCiWorkflow from "./workflow.js";
 import * as OrgTangledEventPullRequest from "../event/pullRequest.js";
 import * as OrgTangledEventPush from "../event/push.js";
@@ -32,6 +33,7 @@ const _mainSchema = /*#__PURE__*/ v.object({
   get trigger() {
     return /*#__PURE__*/ v.variant([
       OrgTangledCiTriggerManual.mainSchema,
+      OrgTangledCiTriggerSchedule.mainSchema,
       OrgTangledEventPullRequest.mainSchema,
       OrgTangledEventPush.mainSchema,
     ]);

@@ -42,6 +42,7 @@ const _mainSchema = /*#__PURE__*/ v.query("org.tangled.ci.queryPipelines", {
       /*#__PURE__*/ v.array(
         /*#__PURE__*/ v.string<
           | "org.tangled.ci.trigger.manual"
+          | "org.tangled.ci.trigger.schedule"
           | "org.tangled.event.pullRequest"
           | "org.tangled.event.push"
           | (string & {})

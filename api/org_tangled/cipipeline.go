@@ -36,10 +36,11 @@ type CiPipeline struct {
 
 // Trigger event that triggered this pipeline.
 type CiPipeline_Trigger struct {
-	EventPush        *EventPush
-	EventPullRequest *EventPullRequest
-	CiTriggerManual  *CiTriggerManual
-	Unknown          json.RawMessage
+	EventPush         *EventPush
+	EventPullRequest  *EventPullRequest
+	CiTriggerManual   *CiTriggerManual
+	CiTriggerSchedule *CiTriggerSchedule
+	Unknown           json.RawMessage
 }
 
 func (t *CiPipeline_Trigger) MarshalJSON() ([]byte, error) {
@@ -54,6 +55,10 @@ func (t *CiPipeline_Trigger) MarshalJSON() ([]byte, error) {
 	if t.CiTriggerManual != nil {
 		t.CiTriggerManual.LexiconTypeID = "org.tangled.ci.trigger.manual"
 		return json.Marshal(t.CiTriggerManual)
+	}
+	if t.CiTriggerSchedule != nil {
+		t.CiTriggerSchedule.LexiconTypeID = "org.tangled.ci.trigger.schedule"
+		return json.Marshal(t.CiTriggerSchedule)
 	}
 	if t.Unknown != nil {
 		return t.Unknown, nil
@@ -77,6 +82,9 @@ func (t *CiPipeline_Trigger) UnmarshalJSON(b []byte) error {
 	case "org.tangled.ci.trigger.manual":
 		t.CiTriggerManual = new(CiTriggerManual)
 		return json.Unmarshal(b, t.CiTriggerManual)
+	case "org.tangled.ci.trigger.schedule":
+		t.CiTriggerSchedule = new(CiTriggerSchedule)
+		return json.Unmarshal(b, t.CiTriggerSchedule)
 
 	default:
 		t.Unknown = append(t.Unknown[:0], b...)

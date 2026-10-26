@@ -32,7 +32,8 @@
               "knownValues": [
                 "org.tangled.event.push",
                 "org.tangled.event.pullRequest",
-                "org.tangled.ci.trigger.manual"
+                "org.tangled.ci.trigger.manual",
+                "org.tangled.ci.trigger.schedule"
               ]
             },
             "description": "Filter pipelines by trigger kind. When provided, pipelines matching any listed kind are returned; when omitted, every kind is returned."

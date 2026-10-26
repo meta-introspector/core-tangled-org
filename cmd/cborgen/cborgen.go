@@ -92,6 +92,7 @@ func main() {
 		org_tangled.CiSubscribePipelineLogs_Data{},
 		org_tangled.CiTriggerManual{},
 		org_tangled.CiTriggerManual_Pair{},
+		org_tangled.CiTriggerSchedule{},
 		org_tangled.EmbedCommit{},
 		org_tangled.EventPullRequest{},
 		org_tangled.EventPush{},

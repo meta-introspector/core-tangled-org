@@ -12,6 +12,7 @@ const (
 	TriggerNSIDPush        = "org.tangled.event.push"
 	TriggerNSIDPullRequest = "org.tangled.event.pullRequest"
 	TriggerNSIDManual      = "org.tangled.ci.trigger.manual"
+	TriggerNSIDSchedule    = "org.tangled.ci.trigger.schedule"
 )
 
 func FromTangled(id models.PipelineId, createdAt time.Time, raw workflow.PipelineSpec) (*models.PipelineRecord, error) {
@@ -139,6 +140,8 @@ func declaredTriggerNSIDs(definition workflow.Workflow) []string {
 				event = TriggerNSIDPullRequest
 			case string(workflow.TriggerKindManual):
 				event = TriggerNSIDManual
+			case string(workflow.TriggerKindSchedule):
+				event = TriggerNSIDSchedule
 			}
 			out = append(out, event)
 		}

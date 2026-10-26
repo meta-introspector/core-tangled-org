@@ -18,6 +18,7 @@ func TestCiPipelineTriggerJSON(t *testing.T) {
 		{"push", CiPipeline_Trigger{EventPush: &EventPush{}}, EventPushNSID},
 		{"pull_request", CiPipeline_Trigger{EventPullRequest: &EventPullRequest{}}, EventPullRequestNSID},
 		{"manual", CiPipeline_Trigger{CiTriggerManual: &CiTriggerManual{Repo: "did:plc:repo", Commit: strings.Repeat("1", 40)}}, CiTriggerManualNSID},
+		{"schedule", CiPipeline_Trigger{CiTriggerSchedule: &CiTriggerSchedule{Repo: "did:plc:repo", Commit: strings.Repeat("1", 40)}}, CiTriggerScheduleNSID},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -38,7 +39,7 @@ func TestCiPipelineTriggerRoundTripsUnknownType(t *testing.T) {
 	if err := json.Unmarshal(original, &trigger); err != nil {
 		t.Fatal(err)
 	}
-	if trigger.EventPush != nil || trigger.EventPullRequest != nil || trigger.CiTriggerManual != nil || trigger.Unknown == nil {
+	if trigger.EventPush != nil || trigger.EventPullRequest != nil || trigger.CiTriggerManual != nil || trigger.CiTriggerSchedule != nil || trigger.Unknown == nil {
 		t.Fatalf("unknown trigger = %+v", trigger)
 	}
 	encoded, err := json.Marshal(&trigger)
@@ -58,7 +59,7 @@ func TestCiPipelineTriggerRoundTripsUnknownType(t *testing.T) {
 }
 
 func TestCanonicalTriggerTypesAreRegistered(t *testing.T) {
-	for _, typeID := range []string{EventPushNSID, EventPullRequestNSID, CiTriggerManualNSID} {
+	for _, typeID := range []string{EventPushNSID, EventPullRequestNSID, CiTriggerManualNSID, CiTriggerScheduleNSID} {
 		var decoded lexutil.LexiconTypeDecoder
 		if err := json.Unmarshal([]byte(`{"$type":"`+typeID+`","repo":"did:plc:repo","commit":"1111111111111111111111111111111111111111"}`), &decoded); err != nil {
 			t.Fatalf("decode %s: %v", typeID, err)

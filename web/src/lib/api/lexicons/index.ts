@@ -17,6 +17,7 @@ export * as OrgTangledCiPipeline from "./types/org/tangled/ci/pipeline.js";
 export * as OrgTangledCiQueryPipelines from "./types/org/tangled/ci/queryPipelines.js";
 export * as OrgTangledCiSubscribePipelineLogs from "./types/org/tangled/ci/subscribePipelineLogs.js";
 export * as OrgTangledCiTriggerManual from "./types/org/tangled/ci/trigger/manual.js";
+export * as OrgTangledCiTriggerSchedule from "./types/org/tangled/ci/trigger/schedule.js";
 export * as OrgTangledCiTriggerPipeline from "./types/org/tangled/ci/triggerPipeline.js";
 export * as OrgTangledCiWorkflow from "./types/org/tangled/ci/workflow.js";
 export * as OrgTangledEmbedCommit from "./types/org/tangled/embed/commit.js";

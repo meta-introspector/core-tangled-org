@@ -34,7 +34,8 @@
             "knownValues": [
               "org.tangled.event.push",
               "org.tangled.event.pullRequest",
-              "org.tangled.ci.trigger.manual"
+              "org.tangled.ci.trigger.manual",
+              "org.tangled.ci.trigger.schedule"
             ]
           }
         }

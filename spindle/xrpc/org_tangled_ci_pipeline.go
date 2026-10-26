@@ -1,6 +1,7 @@
 package xrpc
 
 import (
+	"context"
 	"fmt"
 
 	"tangled.org/core/api/org_tangled"
@@ -19,6 +20,8 @@ func normalizeOrgTriggerKinds(triggers []string) []string {
 			trigger = string(workflow.TriggerKindPullRequest)
 		case pipelinecodec.TriggerNSIDManual:
 			trigger = string(workflow.TriggerKindManual)
+		case pipelinecodec.TriggerNSIDSchedule:
+			trigger = string(workflow.TriggerKindSchedule)
 		default:
 			trigger = "\x00" + trigger
 		}
@@ -67,11 +70,15 @@ func toOrgPipeline(record *models.PipelineRecord) (*org_tangled.CiPipeline, erro
 	}, nil
 }
 
-func toOrgPipelines(records []*models.PipelineRecord) []*org_tangled.CiPipeline {
+func (x *Xrpc) toOrgPipelines(ctx context.Context, records []*models.PipelineRecord) []*org_tangled.CiPipeline {
 	out := make([]*org_tangled.CiPipeline, 0, len(records))
 	for _, record := range records {
 		pipeline, err := toOrgPipeline(record)
-		if err == nil && pipeline != nil {
+		if err != nil {
+			x.Logger.WarnContext(ctx, "leaving a pipeline out of the list", "pipeline", record.ID, "err", err)
+			continue
+		}
+		if pipeline != nil {
 			out = append(out, pipeline)
 		}
 	}
@@ -132,6 +139,11 @@ func orgPipelineTrigger(record *models.PipelineRecord) (*org_tangled.CiPipeline_
 		}
 		return &org_tangled.CiPipeline_Trigger{CiTriggerManual: &org_tangled.CiTriggerManual{
 			Repo: record.RepoDID, Commit: record.Commit, Ref: manual.Ref, Inputs: inputs,
+		}}, nil
+	case record.Trigger.Schedule != nil:
+		schedule := record.Trigger.Schedule
+		return &org_tangled.CiPipeline_Trigger{CiTriggerSchedule: &org_tangled.CiTriggerSchedule{
+			Repo: record.RepoDID, Commit: record.Commit, Ref: schedule.Ref, ScheduledAt: schedule.ScheduledAt,
 		}}, nil
 	default:
 		return nil, fmt.Errorf("pipeline %s has no supported trigger", record.ID)

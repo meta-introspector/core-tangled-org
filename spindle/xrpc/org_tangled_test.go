@@ -397,8 +397,8 @@ func TestOrgPipelineAdapter(t *testing.T) {
 }
 
 func TestNormalizeOrgTriggerKinds(t *testing.T) {
-	got := normalizeOrgTriggerKinds([]string{"org.tangled.event.push", "org.tangled.event.pullRequest", "org.tangled.ci.trigger.manual", "push"})
-	want := []string{"push", "pull_request", "manual", "\x00push"}
+	got := normalizeOrgTriggerKinds([]string{"org.tangled.event.push", "org.tangled.event.pullRequest", "org.tangled.ci.trigger.manual", "org.tangled.ci.trigger.schedule", "push"})
+	want := []string{"push", "pull_request", "manual", "schedule", "\x00push"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("normalized trigger kinds = %v, want %v", got, want)
 	}
@@ -454,6 +454,9 @@ func TestOrgPipelineTriggerUnion(t *testing.T) {
 		{"manual", func(record *models.PipelineRecord) {
 			record.Trigger = models.PipelineTrigger{Kind: "manual", Manual: &models.PipelineManualTrigger{Ref: &ref, Inputs: []*models.PipelineInputPair{{Key: "target", Value: "all"}}}}
 		}, "org.tangled.ci.trigger.manual"},
+		{"schedule", func(record *models.PipelineRecord) {
+			record.Trigger = models.PipelineTrigger{Kind: "schedule", Schedule: &models.PipelineScheduleTrigger{Ref: ref, ScheduledAt: "2026-10-26T01:30:00Z"}}
+		}, "org.tangled.ci.trigger.schedule"},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
