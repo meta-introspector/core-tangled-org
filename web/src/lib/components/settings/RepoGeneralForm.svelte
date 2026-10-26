@@ -65,7 +65,11 @@
 	});
 
 	let form = $state(draft());
-	const reset = () => (form = draft());
+	let pinDraft = $state<boolean | null>(null);
+	const reset = () => {
+		form = draft();
+		pinDraft = null;
+	};
 
 	const topicList = $derived(form.topics.map((tag) => tag.value));
 	const sameList = (a: readonly string[], b: readonly string[]) =>
@@ -76,7 +80,16 @@
 			!sameList(topicList, saved.topics)
 	);
 	const branchDirty = $derived(form.defaultBranch !== saved.defaultBranch);
-	const dirty = $derived(manifestDirty || branchDirty);
+
+	const pinKey = $derived(repo.repoDid ?? repo.uri);
+	const ownerProfile = createLoad(() =>
+		loadProfile(createBobbinClient({ serviceUrl: bobbinUrl }), repo.ownerDid)
+	);
+	const pinned = $derived(
+		(ownerProfile.data?.pinnedRepositories ?? []).some((key) => key === pinKey)
+	);
+	const pinDirty = $derived(pinDraft !== null && pinDraft !== pinned);
+	const dirty = $derived(manifestDirty || branchDirty || pinDirty);
 
 	const branchOptions = $derived(
 		branches.length > 0 ? branches : [saved.defaultBranch].filter(Boolean)
@@ -103,6 +116,17 @@
 					form.defaultBranch
 				);
 			}
+			if (pinDirty && pinDraft !== null) {
+				const record = await setRepositoryPinned(
+					createBobbinClient({ serviceUrl: bobbinUrl }),
+					agent,
+					repo.ownerDid as Did,
+					pinKey,
+					pinDraft
+				);
+				ownerProfile.update(() => record);
+				pinDraft = null;
+			}
 		} finally {
 			await refreshAll();
 		}
@@ -128,26 +152,6 @@
 		await removeLabel.run(labelPendingDelete);
 		if (!removeLabel.error) labelDeleteOpen = false;
 	};
-
-	const pinKey = $derived(repo.repoDid ?? repo.uri);
-	const ownerProfile = createLoad(() =>
-		loadProfile(createBobbinClient({ serviceUrl: bobbinUrl }), repo.ownerDid)
-	);
-	const pinned = $derived(
-		(ownerProfile.data?.pinnedRepositories ?? []).some((key) => key === pinKey)
-	);
-	const pin = createAction(async (next: boolean) => {
-		const agent = auth.agent;
-		if (!agent) throw new Error("Your session is still loading. Try again.");
-		const record = await setRepositoryPinned(
-			createBobbinClient({ serviceUrl: bobbinUrl }),
-			agent,
-			repo.ownerDid as Did,
-			pinKey,
-			next
-		);
-		ownerProfile.update(() => record);
-	});
 
 	let confirmDelete = $state(false);
 	let confirmName = $state("");
@@ -203,12 +207,12 @@
 				>
 					<div class="flex flex-col items-end gap-xs">
 						<Toggle
-							checked={pinned}
-							disabled={(!ownerProfile.data && ownerProfile.loading) || pin.loading}
+							checked={pinDraft ?? pinned}
+							disabled={(!ownerProfile.data && ownerProfile.loading) || save.loading}
 							aria-label="Pin to profile"
-							onchange={(event) => pin.run(event.currentTarget.checked)}
+							onchange={(event) => (pinDraft = event.currentTarget.checked)}
 						/>
-						<ErrorAlert label={pin.error ?? ownerProfile.error} />
+						<ErrorAlert label={ownerProfile.error} />
 					</div>
 				</SettingsRow>
 			</SettingsList>

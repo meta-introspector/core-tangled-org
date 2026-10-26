@@ -40,6 +40,7 @@
 		organization?: boolean;
 		error?: string;
 		onsave: (record: ProfileRecord) => Promise<void>;
+		extra?: { dirty: boolean; save: () => void | Promise<void>; reset: () => void };
 		handleAction?: Snippet;
 		children?: Snippet;
 	}
@@ -53,6 +54,7 @@
 		organization = false,
 		error,
 		onsave,
+		extra,
 		handleAction,
 		children
 	}: Props = $props();
@@ -71,10 +73,17 @@
 		form = structuredClone(initial);
 	});
 
-	const dirty = $derived(JSON.stringify(form) !== JSON.stringify(initial));
+	const formDirty = $derived(JSON.stringify(form) !== JSON.stringify(initial));
+	const dirty = $derived(formDirty || !!extra?.dirty);
 	guardUnsavedChanges(() => dirty);
-	const reset = () => (form = structuredClone(initial));
-	const save = createAction(() => onsave(profileFromForm($state.snapshot(form), profile)));
+	const reset = () => {
+		form = structuredClone(initial);
+		extra?.reset();
+	};
+	const save = createAction(async () => {
+		if (formDirty) await onsave(profileFromForm($state.snapshot(form), profile));
+		if (extra?.dirty) await extra.save();
+	});
 </script>
 
 <SettingsHeader title="Profile" {description}>

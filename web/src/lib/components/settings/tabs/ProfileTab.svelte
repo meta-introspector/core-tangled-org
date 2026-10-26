@@ -29,8 +29,16 @@
 		profile.update(() => record);
 	};
 
-	let theme = $state<Theme>(browser ? readTheme() : "auto");
-	$effect(() => applyTheme(theme));
+	let savedTheme = $state<Theme>(browser ? readTheme() : "auto");
+	let theme = $state(savedTheme);
+	const themeDraft = $derived({
+		dirty: theme !== savedTheme,
+		save: () => {
+			applyTheme(theme);
+			savedTheme = theme;
+		},
+		reset: () => (theme = savedTheme)
+	});
 </script>
 
 <ProfileSettingsForm
@@ -40,6 +48,7 @@
 	avatarHref="/settings/profile/avatar"
 	error={profile.error}
 	onsave={save}
+	extra={themeDraft}
 >
 	{#snippet handleAction()}
 		<Button variant="ghost" href="/settings/profile/handle">Change</Button>
