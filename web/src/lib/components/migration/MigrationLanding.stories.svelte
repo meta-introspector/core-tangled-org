@@ -14,7 +14,7 @@
 		};
 	};
 
-	const migrate = () => userEvent.click(screen.getByRole("button", { name: /migrate my data/i }));
+	const migrate = () => userEvent.click(screen.getByRole("button", { name: /start migration/i }));
 
 	const { Story } = defineMeta({
 		title: "Migration/MigrationLanding",
