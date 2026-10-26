@@ -31,6 +31,8 @@ declare global {
 		}
 
 		interface Platform {
+			// the worker's execution context, only present on Cloudflare
+			ctx?: { waitUntil(promise: Promise<unknown>): void };
 			// worker service bindings, only present when running on Cloudflare
 			env?: {
 				// diff payloads above this many bytes are not buffered through the

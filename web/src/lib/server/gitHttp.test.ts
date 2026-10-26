@@ -11,7 +11,12 @@ const mocks = vi.hoisted(() => ({
 	getRepoByRepoDid: vi.fn()
 }));
 vi.mock("#lib/server/config.ts", () => ({
-	getConfig: () => ({ bobbinUrl: "https://bobbin.test" })
+	getConfig: () => ({
+		bobbinUrl: "https://bobbin.test",
+		posthogApiKey: "phc_test",
+		posthogHost: "https://posthog.test",
+		posthogEnv: "test"
+	})
 }));
 vi.mock("#lib/api/identity.ts", () => ({
 	resolveMiniDoc: async () => ({ did: OWNER_DID, handle: "tangled.org" })
@@ -37,9 +42,64 @@ const statusOf = (promise: Promise<unknown>) =>
 		(cause) => (isHttpError(cause) ? cause.status : cause)
 	);
 
+const captured = vi.fn<typeof fetch>();
+
 beforeEach(() => {
 	mocks.resolveRepoByName.mockReset().mockResolvedValue(repoView("knot1.tangled.sh"));
 	mocks.getRepoByRepoDid.mockReset().mockResolvedValue(repoView("knot1.tangled.sh"));
+	captured.mockReset().mockResolvedValue(new Response("{}"));
+	vi.stubGlobal("fetch", captured);
+});
+
+const sentEvents = () =>
+	captured.mock.calls.map(
+		([, init]) => JSON.parse(String(init?.body)) as Record<string, unknown>
+	);
+
+describe("clone tracking", () => {
+	it.each([
+		[
+			"by name",
+			() =>
+				redirectToKnot("info/refs")(
+					event(
+						{ handle: "tangled.org", repo: "core" },
+						"/tangled.org/core/info/refs?service=git-upload-pack"
+					)
+				)
+		],
+		[
+			"by repo did",
+			() =>
+				redirectRepoDidToKnot("info/refs")(
+					event({ handle: REPO_DID }, `/${REPO_DID}/info/refs?service=git-upload-pack`)
+				)
+		]
+	])("counts an upload-pack ref advertisement %s against the owner", async (_, run) => {
+		await run();
+		expect(sentEvents()).toEqual([
+			expect.objectContaining({
+				event: "clone",
+				distinct_id: OWNER_DID,
+				properties: {
+					repo: "core",
+					repo_at: `at://${REPO_DID}/org.tangled.repo.manifest/self`,
+					environment: "test"
+				}
+			})
+		]);
+	});
+
+	it.each([
+		["a push", "info/refs", "?service=git-receive-pack"],
+		["the pack itself", "git-upload-pack", ""],
+		["an archive", "info/refs", "?service=git-upload-archive"]
+	])("leaves %s uncounted", async (_, service, search) => {
+		await redirectToKnot(service)(
+			event({ handle: "tangled.org", repo: "core" }, `/tangled.org/core/${service}${search}`)
+		);
+		expect(captured).not.toHaveBeenCalled();
+	});
 });
 
 describe("redirectToKnot", () => {
