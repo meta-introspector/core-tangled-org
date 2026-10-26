@@ -25,14 +25,14 @@ COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY lexicons ./lexicons
 COPY crates ./crates
 COPY bobbin ./bobbin
-# keep image lighter by not copying in shuttle, gitmirror, knot2
+# keep image lighter by not copying in shuttle, knotmirror, knot2
 # does however need some cargo toml patchings
 RUN sed -i \
       -e 's/, "shuttle"//' \
-      -e 's/, "gitmirror\/crates\/\*"//' \
+      -e 's/, "knotmirror\/crates\/\*"//' \
       -e 's/, "knot2\/crates\/\*"//' \
       -e '/^knot-[a-z0-9-]* = { path = "knot2\/crates\//d' \
-      -e '/^gitmirror-[a-z0-9-]* = { path = "gitmirror\/crates\//d' \
+      -e '/^gitmirror-[a-z0-9-]* = { path = "knotmirror\/crates\//d' \
       -e '/^gix-pack = { path = "knot2\/third_party\/gix-pack" }/d' \
       -e '/^gix-imara-diff = { path = "knot2\/third_party\/gix-imara-diff" }/d' \
       Cargo.toml

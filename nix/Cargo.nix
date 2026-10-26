@@ -10534,7 +10534,7 @@ rec {
             requiredFeatures = [ ];
           }
         ];
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../gitmirror/crates/gitmirror; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror; };
         license = "MIT";
         dependencies = [
           {
@@ -10696,7 +10696,7 @@ rec {
         crateName = "gitmirror-db";
         version = "0.0.1";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../gitmirror/crates/gitmirror-db; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-db; };
         libName = "gitmirror_db";
         license = "MIT";
         dependencies = [
@@ -10732,7 +10732,7 @@ rec {
         crateName = "gitmirror-git";
         version = "0.0.1";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../gitmirror/crates/gitmirror-git; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-git; };
         libName = "gitmirror_git";
         license = "MIT";
         dependencies = [
@@ -10768,7 +10768,7 @@ rec {
         crateName = "gitmirror-index";
         version = "0.0.1";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../gitmirror/crates/gitmirror-index; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-index; };
         libName = "gitmirror_index";
         license = "MIT";
         dependencies = [
@@ -10844,7 +10844,7 @@ rec {
         crateName = "gitmirror-ingest";
         version = "0.0.1";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../gitmirror/crates/gitmirror-ingest; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-ingest; };
         libName = "gitmirror_ingest";
         license = "MIT";
         dependencies = [
@@ -10904,7 +10904,7 @@ rec {
         crateName = "gitmirror-maintenance";
         version = "0.0.1";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../gitmirror/crates/gitmirror-maintenance; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-maintenance; };
         libName = "gitmirror_maintenance";
         license = "MIT";
         dependencies = [
@@ -10957,7 +10957,7 @@ rec {
         crateName = "gitmirror-sync";
         version = "0.0.1";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../gitmirror/crates/gitmirror-sync; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-sync; };
         libName = "gitmirror_sync";
         license = "MIT";
         dependencies = [
@@ -11086,7 +11086,7 @@ rec {
         crateName = "gitmirror-types";
         version = "0.0.1";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../gitmirror/crates/gitmirror-types; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-types; };
         libName = "gitmirror_types";
         license = "MIT";
         dependencies = [
@@ -11109,7 +11109,7 @@ rec {
         crateName = "gitmirror-xrpc";
         version = "0.0.1";
         edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../gitmirror/crates/gitmirror-xrpc; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knotmirror/crates/knotmirror-xrpc; };
         libName = "gitmirror_xrpc";
         license = "MIT";
         dependencies = [
