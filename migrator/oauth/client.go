@@ -21,6 +21,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/go-chi/chi/v5"
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/gitclient"
 	"tangled.org/core/migrator/config"
 	"tangled.org/core/migrator/db"
 	"tangled.org/core/netutil"
@@ -288,7 +289,7 @@ func (c *Client) CreateRepo(ctx context.Context, ownerDid, knotDid, name, descri
 	if err != nil {
 		return "", err
 	}
-	endpoint, err := knotEndpoint(knotDid, org_tangled.RepoCreateRepoNSID)
+	base, err := knotBase(knotDid)
 	if err != nil {
 		return "", err
 	}
@@ -304,7 +305,7 @@ func (c *Client) CreateRepo(ctx context.Context, ownerDid, knotDid, name, descri
 	if err != nil {
 		return "", err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/xrpc/"+org_tangled.RepoCreateRepoNSID, bytes.NewReader(body))
 	if err != nil {
 		return "", err
 	}
@@ -333,30 +334,19 @@ func (c *Client) CreateRepo(ctx context.Context, ownerDid, knotDid, name, descri
 
 // the knot has no import status to read, but it only lands refs once the whole pack is in
 func (c *Client) Content(ctx context.Context, knotDid, repoDid string) (string, error) {
-	endpoint, err := knotEndpoint(knotDid, org_tangled.GitListRefsNSID)
+	base, err := knotBase(knotDid)
 	if err != nil {
 		return "", err
 	}
-	query := url.Values{}
-	query.Set("repo", repoDid)
-	query.Set("limit", "1")
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint+"?"+query.Encode(), nil)
+	refs, err := gitclient.New(c.http, base+"/"+repoDid, 64<<10).LsRefs(ctx, gitclient.LsRefsOpts{Prefixes: []string{"refs/heads/", "refs/tags/"}})
+	// the overflow itself means there are more than 64 KiB of ref lines.
+	if errors.Is(err, gitclient.ErrTooLarge) {
+		return "present", nil
+	}
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("listing knot refs: %w", err)
 	}
-	resp, err := c.http.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("calling knot listRefs: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", responseError("knot listRefs", resp)
-	}
-	var out org_tangled.GitListRefs_Output
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&out); err != nil {
-		return "", fmt.Errorf("decoding knot listRefs response: %w", err)
-	}
-	if len(out.Refs) == 0 {
+	if len(refs) == 0 {
 		return "pending", nil
 	}
 	return "present", nil
@@ -463,7 +453,7 @@ func (c *Client) existingRepoRecord(ctx context.Context, session *indigooauth.Cl
 	return out.Value.Repo, true
 }
 
-func knotEndpoint(did, nsid string) (string, error) {
+func knotBase(did string) (string, error) {
 	if !strings.HasPrefix(did, "did:web:") {
 		return "", fmt.Errorf("knot DID must be did:web: %q", did)
 	}
@@ -476,7 +466,7 @@ func knotEndpoint(did, nsid string) (string, error) {
 	if len(parts) > 1 {
 		base += "/" + strings.Join(parts[1:], "/")
 	}
-	return strings.TrimSuffix(base, "/") + "/xrpc/" + nsid, nil
+	return strings.TrimSuffix(base, "/"), nil
 }
 
 func responseError(operation string, resp *http.Response) error {

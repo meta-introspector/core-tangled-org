@@ -7,7 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/cgi"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -37,7 +41,7 @@ type fakeNetwork struct {
 	knotClaims  map[string]map[string]any
 	createInput org_tangled.RepoCreateRepo_Input
 	createCode  int
-	refs        int
+	git         http.Handler
 	declaration string
 	writes      []map[string]any
 }
@@ -99,17 +103,6 @@ func newKnotTestClient(t *testing.T, network *fakeNetwork) (*Client, string) {
 			did := "did:plc:created"
 			_ = json.NewEncoder(w).Encode(org_tangled.RepoCreateRepo_Output{Did: &did})
 
-		case "/xrpc/" + org_tangled.GitListRefsNSID:
-			if r.URL.Query().Get("repo") != "did:plc:created" {
-				http.NotFound(w, r)
-				return
-			}
-			out := org_tangled.GitListRefs_Output{Refs: []*org_tangled.GitListRefs_Ref{}}
-			for range network.refs {
-				out.Refs = append(out.Refs, &org_tangled.GitListRefs_Ref{})
-			}
-			_ = json.NewEncoder(w).Encode(out)
-
 		case "/xrpc/com.atproto.repo.getRecord":
 			if network.declaration == "" {
 				w.WriteHeader(http.StatusNotFound)
@@ -124,6 +117,10 @@ func newKnotTestClient(t *testing.T, network *fakeNetwork) (*Client, string) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"uri": "at://x", "cid": "bafy"})
 
 		default:
+			if network.git != nil {
+				network.git.ServeHTTP(w, r)
+				return
+			}
 			http.NotFound(w, r)
 		}
 	}))
@@ -240,14 +237,40 @@ func TestCreateRepoConflictIsErrRepoExists(t *testing.T) {
 }
 
 func TestContentIsPresentOnceTheKnotListsRefs(t *testing.T) {
-	network := &fakeNetwork{}
-	client, knotDID := newKnotTestClient(t, network)
-	for refs, want := range map[int]string{0: "pending", 2: "present"} {
-		network.refs = refs
-		got, err := client.Content(context.Background(), knotDID, "did:plc:created")
-		if err != nil || got != want {
-			t.Fatalf("content with %d refs = %q, %v; want %q", refs, got, err, want)
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not installed")
+	}
+	git := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command(gitPath, args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
+			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("git %v: %v", args, err)
 		}
+		return strings.TrimSpace(string(out))
+	}
+	root := t.TempDir()
+	repo := filepath.Join(root, "did:plc:created")
+	git(root, "init", "-q", "--bare", "did:plc:created")
+
+	network := &fakeNetwork{git: &cgi.Handler{
+		Path: gitPath,
+		Args: []string{"http-backend"},
+		Env:  []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"},
+	}}
+	client, knotDID := newKnotTestClient(t, network)
+	if got, err := client.Content(context.Background(), knotDID, "did:plc:created"); err != nil || got != "pending" {
+		t.Fatalf("content of an empty repo = %q, %v; want pending", got, err)
+	}
+	// the empty tree, committed straight into the bare repo
+	commit := git(repo, "commit-tree", "-m", "x", "4b825dc642cb6eb9a060e54bf8d69288fbee4904")
+	git(repo, "update-ref", "refs/heads/main", commit)
+	if got, err := client.Content(context.Background(), knotDID, "did:plc:created"); err != nil || got != "present" {
+		t.Fatalf("content with a branch = %q, %v; want present", got, err)
 	}
 	if _, err := client.Content(context.Background(), knotDID, "did:plc:missing"); err == nil {
 		t.Fatal("an unknown repo answered without an error")
