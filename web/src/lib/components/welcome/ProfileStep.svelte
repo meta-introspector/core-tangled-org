@@ -87,9 +87,11 @@
 			<p
 				id={pictureErrorId}
 				role="status"
-				class="mt-xs typography-paragraph-small text-foreground-danger"
+				class="mt-xs text-center typography-paragraph-small {pictureError
+					? 'text-foreground-danger'
+					: 'text-foreground-subtle'}"
 			>
-				{pictureError ?? ""}
+				{pictureError ?? "PNG or JPEG, up to 1 MB."}
 			</p>
 		</div>
 
