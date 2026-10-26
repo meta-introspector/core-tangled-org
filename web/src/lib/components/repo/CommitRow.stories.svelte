@@ -18,9 +18,9 @@
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
 	const cells = async ({ canvas }: PlayContext) => {
-		await expect(canvas.getAllByTitle("Copy SHA")).toHaveLength(1);
-		const chip = canvas.getAllByRole("link", { name: commit.shortHash })[0];
-		await expect(chip).toHaveAttribute("href", `/alice/tangled/commit/${commit.hash}`);
+		await expect(
+			canvas.getAllByRole("button", { name: `Copy SHA ${commit.shortHash}` })
+		).toHaveLength(1);
 		const tree = canvas.getAllByTitle("Browse repository at this commit")[0];
 		await expect(tree).toHaveAttribute("href", `/alice/tangled/tree/${commit.hash}`);
 	};
@@ -30,9 +30,7 @@
 		await expect(canvas.queryByText(/a longer explanation/)).toBeNull();
 		await userEvent.click(toggle);
 		await expect(toggle).toHaveAttribute("aria-expanded", "true");
-		const bodies = canvas.getAllByText(/a longer explanation/);
-		await expect(bodies).toHaveLength(2);
-		await expect(bodies.filter((body) => body.checkVisibility())).toHaveLength(1);
+		await expect(canvas.getByText(/a longer explanation/)).toBeVisible();
 	};
 
 	const { Story } = defineMeta({
@@ -76,5 +74,26 @@
 <Story name="Unresolved author" args={{ commit: { ...commit, authorHandle: undefined, body: "" } }}>
 	{#snippet template(args)}
 		<CommitRows class={frame}><CommitRow {...args} /></CommitRows>
+	{/snippet}
+</Story>
+
+<Story name="Sign-offs">
+	{#snippet template(args)}
+		{@const signOff = "Signed-off-by: alice <alice@tangled.org>"}
+		<CommitRows class={frame}>
+			<CommitRow {...args} commit={{ ...commit, body: `${commit.body}\n\n${signOff}` }} />
+			<CommitRow
+				{...args}
+				commit={{ ...commit, hash: "1".repeat(40), shortHash: "11111111", body: signOff }}
+			/>
+			<CommitRow
+				{...args}
+				commit={{ ...commit, hash: "2".repeat(40), shortHash: "22222222" }}
+			/>
+			<CommitRow
+				{...args}
+				commit={{ ...commit, hash: "3".repeat(40), shortHash: "33333333", body: "" }}
+			/>
+		</CommitRows>
 	{/snippet}
 </Story>

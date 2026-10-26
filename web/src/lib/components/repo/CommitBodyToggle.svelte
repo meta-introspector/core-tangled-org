@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Ellipsis from "$icon/ellipsis";
+	import Button from "#lib/components/ui/Button.svelte";
 
 	interface Props {
 		expanded: boolean;
@@ -10,12 +11,12 @@
 	let { expanded, onclick, class: className }: Props = $props();
 </script>
 
-<button
-	type="button"
-	class="{className} shrink-0 cursor-pointer rounded-md bg-background-inset px-2xs text-foreground-default hover:bg-background-muted"
+<Button
+	variant="ghost"
+	size="small"
+	icon={Ellipsis}
 	aria-expanded={expanded}
 	aria-label="Toggle commit body"
+	class={className}
 	{onclick}
->
-	<Ellipsis class="size-3.5" aria-hidden="true" />
-</button>
+/>

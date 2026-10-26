@@ -26,6 +26,13 @@
 			when: "2026-07-27T09:00:00Z"
 		}
 	];
+	const signOff = "Signed-off-by: alice <alice@tangled.org>";
+	const signedCommits: CommitSummary[] = [
+		{ ...commits[0], body: `${commits[0].body}\n\n${signOff}` },
+		{ ...commits[1], body: signOff },
+		{ ...commits[0], hash: "1".repeat(40), shortHash: "11111111", body: commits[0].body },
+		{ ...commits[1], hash: "2".repeat(40), shortHash: "22222222" }
+	];
 	const minimalCommit = { ...commits[1], authorName: "", when: "", changeId: undefined };
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas" | "userEvent">;
 
@@ -59,3 +66,4 @@
 <Story name="Disclosure body and tag" play={expandBody} />
 <Story name="Missing optional metadata" args={{ commits: [minimalCommit] }} />
 <Story name="No commits" args={{ commits: [] }} />
+<Story name="Sign-offs" args={{ commits: signedCommits, tagsByCommit: {} }} />

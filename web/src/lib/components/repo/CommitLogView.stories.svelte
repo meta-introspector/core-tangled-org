@@ -33,13 +33,13 @@
 		await userEvent.click(next);
 		await expect(onPageChange).toHaveBeenCalledWith(2);
 
-		await expect(canvas.getAllByTitle("Copy SHA")).toHaveLength(commits.length);
+		await expect(canvas.getAllByRole("button", { name: /^Copy SHA / })).toHaveLength(
+			commits.length
+		);
 		await expect(canvas.getAllByTitle("Browse repository at this commit")).toHaveLength(
 			commits.length
 		);
 
-		const chip = canvas.getAllByRole("link", { name: commits[0].shortHash })[0];
-		await expect(chip).toHaveAttribute("href", `/alice/tangled/commit/${commits[0].hash}`);
 		const tree = canvas.getAllByTitle("Browse repository at this commit")[0];
 		await expect(tree).toHaveAttribute("href", `/alice/tangled/tree/${commits[0].hash}`);
 	};

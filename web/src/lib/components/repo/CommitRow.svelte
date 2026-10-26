@@ -3,9 +3,9 @@
 	import Copy from "$icon/copy";
 	import FolderCode from "$icon/folder-code";
 	import CommitBodyToggle from "#lib/components/repo/CommitBodyToggle.svelte";
+	import CommitShaButton from "#lib/components/repo/CommitShaButton.svelte";
 	import CommitSignOff from "#lib/components/repo/CommitSignOff.svelte";
 	import Button, { type ButtonVariants } from "#lib/components/ui/Button.svelte";
-	import CopyButton from "#lib/components/ui/CopyButton.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
@@ -19,7 +19,7 @@
 	import { tv } from "tailwind-variants";
 
 	const row = tv({
-		base: "grid grid-cols-[minmax(0,max-content)_max-content_max-content_1fr] items-center gap-1 p-4 max-md:text-foreground-muted md:col-span-full md:grid-cols-subgrid md:grid-rows-[minmax(3rem,auto)] md:gap-x-[normal] md:gap-y-0 md:py-0"
+		base: "relative grid grid-cols-[minmax(0,max-content)_max-content_max-content_1fr] items-center gap-1 p-4 hover:bg-background-subtle max-md:text-foreground-muted md:col-span-full md:grid-cols-subgrid md:grid-rows-[minmax(3rem,auto)] md:gap-x-[normal] md:gap-y-0 md:py-0"
 	});
 
 	interface Props {
@@ -51,7 +51,7 @@
 </script>
 
 {#snippet author(extra = "")}
-	<span class="flex min-w-0 items-center gap-2xs {extra}">
+	<span class="relative z-1 flex min-w-0 items-center gap-xs {extra}">
 		{#if commit.authorHandle}
 			<User did={commit.authorDid} handle={commit.authorHandle} class="min-w-0" link />
 		{:else if commit.authorName && commit.authorEmail && !commit.authorDid}
@@ -64,28 +64,15 @@
 		{:else}
 			<User did={commit.authorDid} handle={commit.authorName} class="min-w-0" />
 		{/if}
+		{#if signOffs.length > 0}
+			<CommitSignOff {signOffs} />
+		{/if}
 	</span>
-{/snippet}
-
-{#snippet sha()}
-	<a
-		href={commitHref}
-		title={commit.changeId ? `jj change id: ${commit.changeId}` : undefined}
-		class="rounded-md bg-background-inset px-2xs typography-monospace-small text-foreground-default no-underline hover:underline"
-	>
-		{commit.shortHash}
-	</a>
 {/snippet}
 
 {#snippet actions()}
 	<span class="flex items-center gap-xs">
 		<div class="flex flex-row gap-none">
-			<CopyButton
-				value={commit.hash}
-				label="Copy SHA"
-				title="Copy SHA"
-				class="fill-foreground-muted stroke-foreground-muted text-foreground-muted"
-			/>
 			<Button
 				variant="ghost"
 				size="small"
@@ -103,19 +90,16 @@
 	<span class="min-w-0 space-x-xs md:flex md:items-center md:gap-xs md:space-x-0">
 		<a
 			href={commitHref}
-			class="wrap-break-word text-foreground-default no-underline hover:underline md:truncate"
+			class="wrap-break-word text-foreground-default no-underline after:absolute after:inset-0 hover:no-underline md:truncate"
 			title={commit.subject}
 		>
 			{commit.subject}
 		</a>
-		{#if signOffs.length > 0}
-			<CommitSignOff {signOffs} class="align-middle" />
-		{/if}
 		{#if hasBody}
 			<CommitBodyToggle
 				{expanded}
 				onclick={() => (expanded = !expanded)}
-				class="inline-flex align-middle md:inline-block"
+				class="relative z-1 align-middle"
 			/>
 		{/if}
 		{#if tagsByCommit}
@@ -136,7 +120,7 @@
 
 {#snippet pipeline(extra = "", size: ButtonVariants["size"] = "regular")}
 	{#if pipelineStatuses}
-		<span class="flex min-h-9 items-center {extra}">
+		<span class="relative z-1 flex min-h-9 items-center {extra}">
 			<Pending>
 				{@const status = (await pipelineStatuses)[commit.hash]}
 				{#if status}
@@ -159,7 +143,7 @@
 {#snippet when()}
 	<TimeAgo
 		value={commit.when}
-		class="order-5 shrink-0 whitespace-nowrap text-foreground-muted md:order-0"
+		class="relative z-1 order-5 shrink-0 whitespace-nowrap text-foreground-muted md:order-0"
 	/>
 {/snippet}
 
@@ -169,13 +153,17 @@
 -->
 <div class={row({ class: className })}>
 	{@render author("order-3 md:order-none md:col-start-1 md:row-start-1")}
-	<span class="hidden items-center gap-xs md:col-start-2 md:row-start-1 md:flex">
+	<span class="relative z-1 hidden items-center gap-xs md:col-start-2 md:row-start-1 md:flex">
 		{@render actions()}
-		{@render sha()}
+		<CommitShaButton
+			hash={commit.hash}
+			shortHash={commit.shortHash}
+			changeId={commit.changeId}
+		/>
 	</span>
 	<div class="order-1 col-span-full flex min-w-0 items-start md:order-0 md:contents">
 		{@render subject()}
-		<span class="ml-auto shrink-0 md:hidden">{@render mobileMenu()}</span>
+		<span class="relative z-1 ml-auto shrink-0 md:hidden">{@render mobileMenu()}</span>
 	</div>
 	<span class="order-4 shrink-0 md:hidden">committed</span>
 	<span
@@ -186,7 +174,7 @@
 	</span>
 	{#if hasBody && expanded}
 		<p
-			class="order-2 col-span-full pb-xs typography-paragraph-small wrap-anywhere whitespace-pre-wrap text-foreground-muted md:order-0 md:col-span-1 md:col-start-3 md:row-start-2"
+			class="relative z-1 order-2 col-span-full pb-xs typography-paragraph-small wrap-anywhere whitespace-pre-wrap text-foreground-muted md:order-0 md:col-span-1 md:col-start-3 md:row-start-2"
 		>
 			{commit.body}
 		</p>

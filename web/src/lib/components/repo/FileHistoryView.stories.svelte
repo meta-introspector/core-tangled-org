@@ -35,9 +35,9 @@
 		const path = canvas.getByRole("link", { name: "src/lib/index.ts" });
 		await expect(path).toHaveAttribute("href", "/alice/tangled/blob/main/src/lib/index.ts");
 
-		await expect(canvas.getAllByTitle("Copy SHA")).toHaveLength(commits.length);
-		const chip = canvas.getAllByRole("link", { name: commits[0].shortHash })[0];
-		await expect(chip).toHaveAttribute("href", `/alice/tangled/commit/${commits[0].hash}`);
+		await expect(canvas.getAllByRole("button", { name: /^Copy SHA / })).toHaveLength(
+			commits.length
+		);
 	};
 
 	const paged = async ({ canvas }: PlayContext) => {
