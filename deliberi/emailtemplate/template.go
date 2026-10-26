@@ -25,18 +25,9 @@ func Shell(title, bodyHTML, assetsURL string) string {
                   <img src="` + strings.TrimSuffix(assetsURL, "/") + `/dolly.png" width="40" height="40" alt="Tangled" style="display:block;border:0;">
                 </div>
 ` + bodyHTML + `
-                <table align="center" width="100%" border="0" cellpadding="0" cellspacing="0" role="presentation">
-                  <tbody>
-                    <tr>
-                      <td>
-                        <p style="font-size:16px;text-align:center;color:#6b7280;">Tangled Labs Oy. &copy; 2026 All rights reserved.</p>
-                        <p style="font-size:16px;text-align:center;">
-                          <a href="https://tangled.org" style="color:#111827;text-decoration:underline;font-weight:400;">tangled.org</a>
-                        </p>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+                <div style="border-top:1px solid #e5e7eb;margin-top:32px;padding-top:16px;">
+                  <p style="font-size:14px;line-height:20px;margin:0;color:#6b7280;">Tangled Labs Oy. &copy; 2026 &middot; <a href="https://tangled.org" style="color:#6b7280;text-decoration:underline;">tangled.org</a></p>
+                </div>
               </td>
             </tr>
           </tbody>
