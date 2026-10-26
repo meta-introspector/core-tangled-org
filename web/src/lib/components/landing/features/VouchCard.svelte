@@ -15,7 +15,8 @@
 	 * once it's on screen, like a chat — each new line pops in at the bottom and pushes the
 	 * thread up — then it's your call: vouch for oppi.li,
 	 * or denounce them and close the pull request. Once you've picked, a click anywhere on it
-	 * clears the thread, bottom line first, and plays it again.
+	 * clears the thread, bottom line first, and plays it again with the other answer: a good
+	 * one and a careless one, taking turns.
 	 */
 
 	const guest = getGuest();
@@ -26,6 +27,8 @@
 	let step = $state(0);
 	let verdict = $state<"vouched" | "denounced" | null>(null);
 	let clearing = $state(false);
+	const REPLIES = ["off by one, test added", "idk, i just asked AI"];
+	let reply = $state(0);
 	/* It plays once it's well on screen — and on /d, only while its beat is open. */
 	const live = new Live(0.6);
 	$effect(() => {
@@ -57,6 +60,7 @@
 		guest.later(() => {
 			clearing = false;
 			verdict = null;
+			reply = (reply + 1) % REPLIES.length;
 			step = 0;
 		}, 700);
 		guest.later(play, 1000);
@@ -119,7 +123,7 @@
 					style:--o="left bottom"
 				>
 					<div class="vc-b theirs composite glint">
-						<span>idk, i just asked AI</span>
+						<span>{REPLIES[reply]}</span>
 					</div>
 				</div>
 				{#if verdict}

@@ -120,7 +120,7 @@
      through --iso-plane: (0, 4) is local (2.12, 3.86), (0, 3) is (1.59, 2.89), (0, 2) is
      (1.06, 1.93), (0, 1) is (0.53, 0.96). */
 	.vc-b.theirs {
-		width: 152px;
+		width: max-content;
 		height: 42.3px;
 		padding: 16px 12px;
 		border: 1px solid var(--hl-edge);
