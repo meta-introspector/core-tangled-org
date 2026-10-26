@@ -8,14 +8,13 @@ import (
 	"os"
 	"testing"
 
+	"tangled.org/core/spindle/artifactstore"
 	"tangled.org/core/spindle/models"
 )
 
-type fakeLogStores struct{ errs []error }
+type fakeLogStores []artifactstore.PutResult
 
-func (f fakeLogStores) Names() []string { return []string{"disk", "s3"} }
-
-func (f fakeLogStores) PutFile(context.Context, string, string) []error { return f.errs }
+func (f fakeLogStores) PutFile(context.Context, string, string) []artifactstore.PutResult { return f }
 
 func TestLocalLogStaysWhenOnlyOneStoreTookTheArchive(t *testing.T) {
 	d := newTestDB(t)
@@ -28,7 +27,7 @@ func TestLocalLogStaysWhenOnlyOneStoreTookTheArchive(t *testing.T) {
 	}
 
 	l := slog.New(slog.NewTextHandler(io.Discard, nil))
-	archiveLogTo(l, fakeLogStores{errs: []error{errors.New("s3: unreachable")}}, d, logDir, wid, "did:plc:repo")
+	archiveLogTo(l, fakeLogStores{{}, {Err: errors.New("s3: unreachable")}}, d, logDir, wid, "did:plc:repo")
 
 	if _, err := d.GetFinishedLog(wid); err != nil {
 		t.Fatalf("no archive row although one store took the log: %v", err)

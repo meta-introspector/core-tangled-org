@@ -137,8 +137,10 @@ func seedWipeRepo(t *testing.T, s *Spindle, repoDid, owner syntax.DID) {
 		t.Fatal(err)
 	}
 	for _, ref := range []string{"out/l" + sfx + ".bin", "logs/l" + sfx + ".log"} {
-		if err := s.stores.PutFile(ctx, ref, writeTempFile(t, "data")); err != nil && len(err) > 0 {
-			t.Fatal(err)
+		for _, put := range s.stores.PutFile(ctx, ref, writeTempFile(t, "data")) {
+			if put.Err != nil {
+				t.Fatal(put.Err)
+			}
 		}
 	}
 }
@@ -234,8 +236,10 @@ func TestWipeRepoRemovesLocalEngineArtifacts(t *testing.T) {
 	if err := s.db.SaveArtifactRef(wid.String(), repoDid.String(), wid, localRef, "h"); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.stores.PutFile(ctx, localRef, writeTempFile(t, "log")); err != nil && len(err) > 0 {
-		t.Fatal(err)
+	for _, put := range s.stores.PutFile(ctx, localRef, writeTempFile(t, "log")) {
+		if put.Err != nil {
+			t.Fatal(put.Err)
+		}
 	}
 
 	if err := s.WipeRepo(ctx, repoDid, "test"); err != nil {

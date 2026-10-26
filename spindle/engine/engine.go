@@ -804,8 +804,7 @@ func recordMinutes(ctx context.Context, qm *quota.Manager, usageID string, id qu
 }
 
 type logStores interface {
-	Names() []string
-	PutFile(ctx context.Context, ref, sourcePath string) []error
+	PutFile(ctx context.Context, ref, sourcePath string) []artifactstore.PutResult
 }
 
 func archiveWorkflowLog(l *slog.Logger, stores *artifactstore.Stores, database *db.DB, logDir string, wid models.WorkflowId, repoDID string) {
@@ -833,11 +832,17 @@ func archiveLogTo(l *slog.Logger, stores logStores, database *db.DB, logDir stri
 	ref := wid.String() + ".log"
 	uploadCtx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	errs := stores.PutFile(uploadCtx, ref, logPath)
-	for _, err := range errs {
-		l.Error("archive workflow log", "wid", wid, "err", err)
+	stored, keep := false, false
+	for _, result := range stores.PutFile(uploadCtx, ref, logPath) {
+		if result.Err != nil {
+			l.Error("archive workflow log", "wid", wid, "err", result.Err)
+			keep = true
+			continue
+		}
+		stored = true
+		keep = keep || result.InPlace
 	}
-	if len(errs) == len(stores.Names()) {
+	if !stored {
 		return
 	}
 	digest := "sha256:" + hex.EncodeToString(hash.Sum(nil))
@@ -845,8 +850,8 @@ func archiveLogTo(l *slog.Logger, stores logStores, database *db.DB, logDir stri
 		l.Error("save workflow log artifact", "wid", wid, "err", err)
 		return
 	}
-	// keep the local file when a store fails, it may be the only copy
-	if len(errs) > 0 {
+	// a store that failed or holds the file in place leaves the log as the only copy
+	if keep {
 		return
 	}
 	if err := os.Remove(logPath); err != nil {

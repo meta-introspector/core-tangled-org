@@ -120,32 +120,59 @@ func (s *Stores) Open(ctx context.Context, ref string) (io.ReadCloser, error) {
 	return nil, fmt.Errorf("open artifact %q: %w", ref, errors.Join(errs...))
 }
 
-func (s *Stores) PutFile(ctx context.Context, ref, sourcePath string) []error {
-	var errs []error
+// a store with InPlace set holds the source file itself, so deleting it deletes the archive
+type PutResult struct {
+	InPlace bool
+	Err     error
+}
+
+func (s *Stores) PutFile(ctx context.Context, ref, sourcePath string) []PutResult {
+	results := make([]PutResult, 0, len(s.order))
 	for _, name := range s.order {
 		store := s.stores[name]
-		if disk, ok := store.(*diskStore); ok {
-			target, err := disk.target(ref)
-			if err == nil {
-				source, sourceErr := filepath.Abs(sourcePath)
-				targetAbs, targetErr := filepath.Abs(target)
-				if sourceErr == nil && targetErr == nil && source == targetAbs {
-					continue
-				}
-			}
+		inPlace, err := targetIsSource(store, ref, sourcePath)
+		if err == nil && !inPlace {
+			err = putFile(ctx, store, ref, sourcePath)
 		}
-		file, err := os.Open(sourcePath)
 		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: open source: %w", name, err))
-			continue
+			err = fmt.Errorf("%s: %w", name, err)
 		}
-		err = store.Put(ctx, ref, file)
-		_ = file.Close()
-		if err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", name, err))
-		}
+		results = append(results, PutResult{InPlace: inPlace, Err: err})
 	}
-	return errs
+	return results
+}
+
+// compares by inode, so symlinks and relative dirs count
+func targetIsSource(store Store, ref, sourcePath string) (bool, error) {
+	disk, ok := store.(*diskStore)
+	if !ok {
+		return false, nil
+	}
+	target, err := disk.target(ref)
+	if err != nil {
+		return false, err
+	}
+	source, err := os.Stat(sourcePath)
+	if err != nil {
+		return false, fmt.Errorf("open source: %w", err)
+	}
+	existing, err := os.Stat(target)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return os.SameFile(source, existing), nil
+}
+
+func putFile(ctx context.Context, store Store, ref, sourcePath string) error {
+	file, err := os.Open(sourcePath)
+	if err != nil {
+		return fmt.Errorf("open source: %w", err)
+	}
+	defer file.Close()
+	return store.Put(ctx, ref, file)
 }
 
 func (s *Stores) Delete(ctx context.Context, ref string) []error {

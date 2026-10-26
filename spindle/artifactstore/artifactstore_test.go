@@ -46,6 +46,16 @@ func (s *memoryStore) Delete(_ context.Context, ref string) error {
 	return nil
 }
 
+func putErrs(results []PutResult) []error {
+	var errs []error
+	for _, result := range results {
+		if result.Err != nil {
+			errs = append(errs, result.Err)
+		}
+	}
+	return errs
+}
+
 func TestStoresDiskRoundTrip(t *testing.T) {
 	root := t.TempDir()
 	stores, err := NewStores(spindleconfig.ArtifactStores{
@@ -59,7 +69,7 @@ func TestStoresDiskRoundTrip(t *testing.T) {
 	if err := os.WriteFile(source, []byte("hello world log content"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if errs := stores.PutFile(context.Background(), "logs/test.log", source); len(errs) != 0 {
+	if errs := putErrs(stores.PutFile(context.Background(), "logs/test.log", source)); len(errs) != 0 {
 		t.Fatalf("PutFile errors = %v", errs)
 	}
 
@@ -89,7 +99,7 @@ func TestStoresRejectTraversal(t *testing.T) {
 	if err := os.WriteFile(source, []byte("bad"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if errs := stores.PutFile(context.Background(), "../outside", source); len(errs) != 1 {
+	if errs := putErrs(stores.PutFile(context.Background(), "../outside", source)); len(errs) != 1 {
 		t.Fatalf("PutFile errors = %v, want one", errs)
 	}
 	if _, err := stores.Open(context.Background(), "../outside"); err == nil {
@@ -110,7 +120,7 @@ func TestStoresFanOutAndReadFallback(t *testing.T) {
 	if err := os.WriteFile(source, []byte("fallback content"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	errs := stores.PutFile(context.Background(), "logs/test.log", source)
+	errs := putErrs(stores.PutFile(context.Background(), "logs/test.log", source))
 	if len(errs) != 1 || !errors.Is(errs[0], firstErr) {
 		t.Fatalf("PutFile errors = %v", errs)
 	}
