@@ -2,6 +2,7 @@
 	import Guide from "#lib/components/landing/selfhost/electronics/Guide.svelte";
 	import Plate from "#lib/components/landing/selfhost/electronics/Plate.svelte";
 	import Solid from "#lib/components/landing/selfhost/electronics/Solid.svelte";
+	import Gloss from "#lib/components/landing/selfhost/electronics/Gloss.svelte";
 	import Logo from "#lib/components/landing/selfhost/electronics/Logo.svelte";
 	import { Insert } from "#lib/components/landing/selfhost/electronics/insert.svelte.ts";
 	import {
@@ -209,6 +210,7 @@
 	<g class="stroke-foreground-subtle" stroke-width="1.25">
 		<Solid shape={shell} />
 		<path d={caseSeam} fill="none" stroke-width="1" />
+		<Gloss d={caseSeam} width={1} />
 		{#each vents as d, i (i)}
 			<path {d} fill="none" stroke-width="1" />
 		{/each}
@@ -216,7 +218,9 @@
 		{#each drives as drive, i (i)}
 			<Solid shape={drive.box} />
 			<path d={drive.panel} class="sh-side" stroke-width="1" />
+			<Gloss d={drive.panel} width={1} />
 			<path d={drive.slot} class="sh-hole" stroke-width="1" />
+			<Gloss d={drive.slot} width={1} />
 			<path
 				d={drive.led}
 				class={i === 0 && busy ? "fill-drawing-accent" : "sh-hole"}
@@ -226,6 +230,7 @@
 
 		<Solid shape={monitor} />
 		<path d={panel} class="sh-side" stroke-width="1" />
+		<Gloss d={panel} width={1} />
 		{#each panelVents as d, i (i)}
 			<path {d} fill="none" stroke-width="1" />
 		{/each}
@@ -235,8 +240,10 @@
 			<path d={tube} style:fill={screen} stroke-width="1" />
 		</g>
 		<path d={opening} fill="none" />
+		<Gloss d={opening} />
 
 		<path d={well} class="sh-hole" stroke-width="1" />
+		<Gloss d={well} width={1} />
 		<g stroke-width="0.75">
 			{#each keys as shape, i (i)}
 				<Solid {shape} />

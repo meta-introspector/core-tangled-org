@@ -2,6 +2,7 @@
 	import Guide from "#lib/components/landing/selfhost/electronics/Guide.svelte";
 	import Plate from "#lib/components/landing/selfhost/electronics/Plate.svelte";
 	import Solid from "#lib/components/landing/selfhost/electronics/Solid.svelte";
+	import Gloss from "#lib/components/landing/selfhost/electronics/Gloss.svelte";
 	import Logo from "#lib/components/landing/selfhost/electronics/Logo.svelte";
 	import { Insert } from "#lib/components/landing/selfhost/electronics/insert.svelte.ts";
 	import {
@@ -175,6 +176,7 @@
 	<g class="sh-hole stroke-foreground-subtle" stroke-width="0.75">
 		{#each holes as d, i (i)}
 			<path {d} />
+			<Gloss {d} width={0.75} />
 		{/each}
 	</g>
 

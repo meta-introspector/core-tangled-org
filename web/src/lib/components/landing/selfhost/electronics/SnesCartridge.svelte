@@ -2,6 +2,7 @@
 	import Guide from "#lib/components/landing/selfhost/electronics/Guide.svelte";
 	import Plate from "#lib/components/landing/selfhost/electronics/Plate.svelte";
 	import Solid from "#lib/components/landing/selfhost/electronics/Solid.svelte";
+	import Gloss from "#lib/components/landing/selfhost/electronics/Gloss.svelte";
 	import Logo from "#lib/components/landing/selfhost/electronics/Logo.svelte";
 	import { Insert } from "#lib/components/landing/selfhost/electronics/insert.svelte.ts";
 	import {
@@ -141,10 +142,12 @@
 		<Solid shape={plinth} />
 		<Solid shape={body} />
 		<path d={bodySeam} fill="none" stroke-width="1" />
+		<Gloss d={bodySeam} width={1} />
 		{#each grooves as d, i (i)}
 			<path {d} fill="none" stroke-width="1" />
 		{/each}
 		<path d={portFrame} class="sh-side" stroke-width="1" />
+		<Gloss d={portFrame} width={1} />
 		{#each ports as d, i (i)}
 			<path {d} class="sh-hole" stroke-width="1" />
 		{/each}
@@ -159,6 +162,7 @@
 		/>
 		<Solid shape={deck} />
 		<path d={slot} class="sh-hole" />
+		<Gloss d={slot} />
 	</g>
 
 	{#each cart.guides as [from, to], i (i)}

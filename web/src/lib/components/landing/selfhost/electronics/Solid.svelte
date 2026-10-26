@@ -1,14 +1,9 @@
 <svelte:options namespace="svg" />
 
-<script lang="ts" module>
-	import { createContext } from "svelte";
-
-	export const [glintOf, setGlint] = createContext<string>();
-</script>
-
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import type { Prism } from "#lib/components/landing/selfhost/electronics/iso.ts";
+	import Gloss, { glintOf } from "#lib/components/landing/selfhost/electronics/Gloss.svelte";
 
 	interface Props {
 		shape: Prism;
@@ -30,7 +25,4 @@
 <path d={shape.fill} fill="url(#{glint}-sheen)" stroke="none" />
 <path d={shape.top} fill="none" />
 <path d={shape.side} fill="none" />
-<g class="sh-glint" fill="none" stroke="url(#{glint}-glint)">
-	<path d={outline} stroke-width="3" filter="url(#{glint}-glow)" />
-	<path d={outline} />
-</g>
+<Gloss d={outline} />

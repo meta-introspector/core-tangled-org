@@ -50,7 +50,7 @@
 			<div class="flex min-h-8 items-center gap-xs">
 				<Radio value={host} data-value={host} bind:group={choice} name={kind}>
 					{#if host === official}
-						Hosted by Tangled. <span class="sr-only">({host})</span>
+						Hosted by Tangled <span class="sr-only">({host})</span>
 					{:else}
 						{host}
 					{/if}
@@ -60,9 +60,9 @@
 						href="https://docs.tangled.org/{kind}s"
 						target="_blank"
 						rel="external noopener noreferrer"
-						class="underline"
+						class="typography-paragraph-small text-foreground-subtle transition-colors hover:text-foreground-default"
 					>
-						Learn more.
+						Learn more
 					</a>
 				{/if}
 			</div>
