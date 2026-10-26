@@ -1,7 +1,7 @@
 version: "0.5"
 processes:
-  gitmirror:
-    command: offline ${TNGL_PC}/services/gitmirror/run
+  knotmirror:
+    command: offline ${TNGL_PC}/services/knotmirror/run
     depends_on:
       dns:
         condition: process_healthy
@@ -16,6 +16,6 @@ processes:
         host: 127.0.0.1
         scheme: http
         path: /metrics
-        port: ${TNGL_GITMIRROR_METRICS_PORT}
+        port: ${TNGL_KNOTMIRROR_METRICS_PORT}
       period_seconds: 1
       failure_threshold: 60

@@ -1,0 +1,3 @@
+if [ -z "${KNOTMIRROR_CMD:-}" ]; then
+	if [ "$KNOTMIRROR_BIN" = "$KNOTMIRROR_BUILT" ]; then need cargo git; else need "$KNOTMIRROR_BIN" git; fi
+fi

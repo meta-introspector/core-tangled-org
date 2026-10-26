@@ -41,7 +41,7 @@ program and keeps our flags, `FOO_CMD` replaces the whole command as a shell str
 runs after its env is set. names and defaults are in the `commands.env` files.
 
 services run what is already built, so build and restart to pick up edits. knot2, bobbin,
-gitmirror and tranquil-gate build into this checkout's `target/`:
+knotmirror and tranquil-gate build into this checkout's `target/`:
 
 ```sh
 cargo build -p knot-server && bin/pc process restart knot2
