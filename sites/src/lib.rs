@@ -22,6 +22,19 @@ fn r2_key(did: &str, rkey: &str, site_path: &str) -> String {
     }
 }
 
+// decodes per segment so an encoded slash can't start a new path
+fn site_path(path: &str) -> Option<String> {
+    let mut segments = Vec::new();
+    for segment in path.split('/') {
+        let decoded = percent_encoding::percent_decode_str(segment).decode_utf8().ok()?;
+        if decoded == "." || decoded == ".." || decoded.contains(['/', '\\', '\0']) {
+            return None;
+        }
+        segments.push(decoded);
+    }
+    Some(segments.join("/"))
+}
+
 fn needs_trailing_slash(path: &str) -> bool {
     if path == "/" || path.ends_with('/') {
         return false;
@@ -206,7 +219,10 @@ async fn fetch_inner(req: Request, env: Env, ctx: Context) -> Result<Response> {
         }
     }
 
-    let path = url.path();
+    let Some(path) = site_path(url.path()) else {
+        return Response::error("Not Found", 404);
+    };
+    let path = path.as_str();
 
         let first_segment = path
         .trim_start_matches('/')
@@ -241,4 +257,38 @@ async fn fetch_inner(req: Request, env: Env, ctx: Context) -> Result<Response> {
     }
 
     Response::error("Not Found", 404)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_served_path_is_the_uploaded_file_name() {
+        for (requested, key) in [
+            ("/sp%20ace.txt", "did/site/sp ace.txt"),
+            ("/%C3%BC.txt", "did/site/\u{fc}.txt"),
+            ("/a%2520b.txt", "did/site/a%20b.txt"),
+            ("/docs/%E6%97%A5%E6%9C%AC/", "did/site/docs/\u{65e5}\u{672c}/index.html"),
+            ("/plain.txt", "did/site/plain.txt"),
+        ] {
+            let path = site_path(requested).unwrap();
+            assert_eq!(r2_key("did", "site", &path), key, "{}", requested);
+        }
+    }
+
+    #[test]
+    fn a_decoded_path_cannot_leave_its_segment() {
+        for requested in [
+            "/%2e%2e/index.html",
+            "/a/%2E/b",
+            "/x%2f..%2findex.html",
+            "/x%2Fy",
+            "/a%5c..%5cb",
+            "/nul%00.txt",
+            "/bad%ff.txt",
+        ] {
+            assert_eq!(site_path(requested), None, "{}", requested);
+        }
+    }
 }

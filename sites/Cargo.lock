@@ -937,6 +937,7 @@ dependencies = [
  "k256",
  "p256",
  "parking_lot",
+ "percent-encoding",
  "serde",
  "serde_json",
  "sha2",
