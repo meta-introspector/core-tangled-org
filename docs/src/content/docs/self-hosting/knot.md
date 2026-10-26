@@ -377,6 +377,26 @@ rejects objects over `lfs.max_object_bytes` (default 5 GiB). Every
 `lfs.gc_interval_secs` (six hours) it deletes objects no ref points at
 once they are older than `lfs.gc_grace_secs` (two weeks).
 
+## CI logs over SSH
+
+With `[ci] logs_addr` set, push output ends with
+`ssh -t -p <port> <host> <repo DID> <commit>`. The `cilogs` service
+answers that address (`nix build .#cilogs`, or `nixosModules.cilogs`).
+It keeps no state besides its host key: per connection it reads the
+repository's manifest from its knot, takes the spindle from the
+manifest's `did:web`, and follows the run over that spindle's
+`org.tangled.ci` XRPC.
+
+| Env var                | Default                 | Description                                                         |
+| ---------------------- | ----------------------- | ------------------------------------------------------------------- |
+| `CILOGS_LISTEN_ADDR`   | `0.0.0.0:3333`          | SSH listen address                                                  |
+| `CILOGS_HOST_KEY_PATH` | unset                   | Host key, created when missing. Unset means `./id_ed25519`          |
+| `CILOGS_PLC_URL`       | `https://plc.directory` | Resolves repository DIDs                                            |
+| `CILOGS_DEV`           | unset                   | `true` allows HTTP knots and private addresses                      |
+
+The module keeps the host key in `/var/lib/cilogs` and doesn't open the
+firewall.
+
 ## Updates
 
 Stop, replace the binary or image, start. The knot drains on `SIGTERM`,
