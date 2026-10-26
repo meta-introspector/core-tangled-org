@@ -81,10 +81,11 @@ func (xevt *CiSubscribePipelineLogs_Event) Deserialize(r io.Reader) error {
 	return nil
 }
 
-func CiSubscribePipelineLogs(ctx context.Context, c extlexutil.LexClient, pipeline string, workflows []string, sched extlexutil.Scheduler[CiSubscribePipelineLogs_Event]) error {
+func CiSubscribePipelineLogs(ctx context.Context, c extlexutil.LexClient, repo string, pipeline string, workflows []string, sched extlexutil.Scheduler[CiSubscribePipelineLogs_Event]) error {
 	defer sched.Shutdown()
 
 	params := map[string]any{}
+	params["repo"] = repo
 	params["pipeline"] = pipeline
 	params["workflows"] = workflows
 

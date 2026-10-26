@@ -8,7 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/ssh"
 	wishtea "github.com/charmbracelet/wish/bubbletea"
-	"tangled.org/core/api/tangled"
+	"tangled.org/core/api/org_tangled"
 )
 
 func (s *Server) teaHandler(sess ssh.Session) (tea.Model, []tea.ProgramOption) {
@@ -45,14 +45,14 @@ func (s *Server) teaHandler(sess ssh.Session) (tea.Model, []tea.ProgramOption) {
 	}
 	l = l.With("spindle", xrpcc.Host)
 
-	out, err := tangled.CiQueryPipelines(sess.Context(), xrpcc, []string{sha}, "", nil, 1, repoDID)
+	out, err := org_tangled.CiQueryPipelines(sess.Context(), xrpcc, []string{sha}, "", 1, repoDID, nil)
 	if err != nil || len(out.Pipelines) == 0 {
 		l.Warn("pipeline not found", "err", err)
 		return newErrorModel(renderer, fmt.Sprintf("pipeline not found for repo %s @ %s", repoDID, sha)), wishtea.MakeOptions(sess)
 	}
 
 	pipeline := out.Pipelines[0]
-	if _, err := syntax.ParseTID(pipeline.Id); err != nil {
+	if _, err := syntax.ParseRecordKey(pipeline.Id); err != nil {
 		l.Warn("invalid pipeline id", "id", pipeline.Id, "err", err)
 		return newErrorModel(renderer, fmt.Sprintf("invalid pipeline id %q", pipeline.Id)), wishtea.MakeOptions(sess)
 	}

@@ -12,7 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/gorilla/websocket"
-	"tangled.org/core/api/tangled"
+	"tangled.org/core/api/org_tangled"
 	extlexutil "tangled.org/core/lexutil"
 )
 
@@ -25,7 +25,7 @@ var (
 type tickMsg time.Time
 
 type statusUpdateMsg struct {
-	pipeline *tangled.CiPipeline
+	pipeline *org_tangled.CiPipeline
 }
 
 type statusUpdateErrMsg struct{ err error }
@@ -33,7 +33,7 @@ type statusUpdateErrMsg struct{ err error }
 type pipelineModel struct {
 	renderer *lipgloss.Renderer
 	xrpcc    *extlexutil.Client
-	pipeline *tangled.CiPipeline
+	pipeline *org_tangled.CiPipeline
 	selected int
 	logs     map[string]*workflowLogs
 
@@ -55,10 +55,10 @@ type workflowLogs struct {
 	ready     bool
 }
 
-func newPipelineModel(renderer *lipgloss.Renderer, xrpcc *extlexutil.Client, pipeline *tangled.CiPipeline, width, height int) *pipelineModel {
+func newPipelineModel(renderer *lipgloss.Renderer, xrpcc *extlexutil.Client, pipeline *org_tangled.CiPipeline, width, height int) *pipelineModel {
 	logs := make(map[string]*workflowLogs, len(pipeline.Workflows))
 	for _, wf := range pipeline.Workflows {
-		logs[wf.Name] = &workflowLogs{stepIndex: make(map[int64]int)}
+		logs[workflowName(wf)] = &workflowLogs{stepIndex: make(map[int64]int)}
 	}
 	sp := spinner.New(spinner.WithSpinner(spinner.Line))
 	return &pipelineModel{
@@ -93,16 +93,16 @@ func (m *pipelineModel) subscribeCmd() tea.Cmd {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
 
-	pipelineId := m.pipeline.Id
+	repo, pipelineId := m.pipeline.Repo, m.pipeline.Id
 	go func() {
-		err := tangled.CiSubscribePipelineLogs(ctx, m.xrpcc, pipelineId, nil, sched)
+		err := org_tangled.CiSubscribePipelineLogs(ctx, m.xrpcc, repo, pipelineId, nil, sched)
 		done <- err
 	}()
 
 	return readEventCmd(sched.ch, done)
 }
 
-func readEventCmd(events chan *tangled.CiSubscribePipelineLogs_Event, done chan error) tea.Cmd {
+func readEventCmd(events chan *org_tangled.CiSubscribePipelineLogs_Event, done chan error) tea.Cmd {
 	return func() tea.Msg {
 		ev, ok := <-events
 		if !ok {
@@ -114,11 +114,11 @@ func readEventCmd(events chan *tangled.CiSubscribePipelineLogs_Event, done chan 
 
 // fetchStatusCmd re-fetches the pipeline
 func (m *pipelineModel) fetchStatusCmd() tea.Cmd {
-	pipelineId := m.pipeline.Id
+	repo, pipelineId := m.pipeline.Repo, m.pipeline.Id
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		out, err := tangled.CiGetPipeline(ctx, m.xrpcc, pipelineId)
+		out, err := org_tangled.CiGetPipeline(ctx, m.xrpcc, pipelineId, repo)
 		if err != nil {
 			return statusUpdateErrMsg{err: fmt.Errorf("refreshing pipeline: %w", err)}
 		}
@@ -215,7 +215,7 @@ func (m *pipelineModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.pipeline = msg.pipeline
 		known := make(map[string]bool, len(m.pipeline.Workflows))
 		for _, wf := range m.pipeline.Workflows {
-			known[wf.Name] = true
+			known[workflowName(wf)] = true
 		}
 		for name := range m.logs {
 			if !known[name] {
@@ -238,7 +238,7 @@ func (m *pipelineModel) selectedLogs() *workflowLogs {
 	if len(m.pipeline.Workflows) < 1+m.selected {
 		return nil
 	}
-	return m.logs[m.pipeline.Workflows[m.selected].Name]
+	return m.logs[workflowName(m.pipeline.Workflows[m.selected])]
 }
 
 func (m *pipelineModel) initViewport(wl *workflowLogs) {
@@ -295,7 +295,7 @@ func (m *pipelineModel) refreshRunning() {
 }
 
 // applyEvent routes a decoded subscribeLogs event into the matching workflow.
-func (m *pipelineModel) applyEvent(ev *tangled.CiSubscribePipelineLogs_Event) {
+func (m *pipelineModel) applyEvent(ev *org_tangled.CiSubscribePipelineLogs_Event) {
 	switch {
 	case ev.Error != nil:
 		if ev.Error.Message != "" {
@@ -401,7 +401,7 @@ func (m *pipelineModel) topbarView() string {
 	for i, wf := range m.pipeline.Workflows {
 		status := wf.Status
 		elapsed := workflowElapsed(wf, now).Round(time.Second).String()
-		base := " " + statusIcon(status, m.spinner.View()) + " " + wf.Name
+		base := " " + statusIcon(status, m.spinner.View()) + " " + workflowName(wf)
 		if i == m.selected {
 			tab := base
 			if elapsed != "" {
@@ -447,24 +447,20 @@ func shortSha(sha string) string {
 	return sha
 }
 
-func triggerLine(r *lipgloss.Renderer, t *tangled.CiPipeline_Trigger, sha string) string {
+func triggerLine(r *lipgloss.Renderer, t *org_tangled.CiPipeline_Trigger, sha string) string {
 	hash := shortSha(sha)
 	dim := r.NewStyle().Faint(true)
 	if t == nil {
 		return dim.Render(hash)
 	}
-	if t.CiTrigger_Push != nil {
-		return t.CiTrigger_Push.Ref + dim.Render("@"+hash) + dim.Render(" (push)")
-	}
-	if t.CiTrigger_PullRequest != nil {
-		source := ""
-		if t.CiTrigger_PullRequest.SourceBranch != nil {
-			source = *t.CiTrigger_PullRequest.SourceBranch
-		}
-		return t.CiTrigger_PullRequest.TargetBranch + dim.Render(" <- "+source+"@"+hash) + dim.Render(" (pull-request)")
-	}
-	if t.CiTrigger_Schedule != nil {
-		return t.CiTrigger_Schedule.Ref + dim.Render("@"+hash) + dim.Render(" (schedule)")
+	switch {
+	case t.EventPush != nil:
+		return t.EventPush.Ref + dim.Render("@"+hash) + dim.Render(" (push)")
+	case t.EventPullRequest != nil:
+		pr := t.EventPullRequest
+		return derefStr(pr.TargetBranch) + dim.Render(" <- "+derefStr(pr.SourceBranch)+"@"+hash) + dim.Render(" (pull-request)")
+	case t.CiTriggerSchedule != nil:
+		return t.CiTriggerSchedule.Ref + dim.Render("@"+hash) + dim.Render(" (schedule)")
 	}
 	return dim.Render(hash)
 }

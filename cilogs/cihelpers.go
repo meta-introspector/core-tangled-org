@@ -3,12 +3,12 @@ package cilogs
 import (
 	"time"
 
-	"tangled.org/core/api/tangled"
+	"tangled.org/core/api/org_tangled"
 )
 
 // helper functions against generated code
 
-func workflowElapsed(wf *tangled.CiPipeline_Workflow, now time.Time) time.Duration {
+func workflowElapsed(wf *org_tangled.CiPipeline_Workflow, now time.Time) time.Duration {
 	if wf.StartedAt == nil {
 		return 0
 	}
@@ -26,6 +26,13 @@ func workflowElapsed(wf *tangled.CiPipeline_Workflow, now time.Time) time.Durati
 	return finished.Sub(started)
 }
 
+func workflowName(wf *org_tangled.CiPipeline_Workflow) string {
+	if wf.Name != nil {
+		return *wf.Name
+	}
+	return wf.Id
+}
+
 var finishedStatuses = map[string]bool{
 	"failed":    true,
 	"timeout":   true,
@@ -33,7 +40,7 @@ var finishedStatuses = map[string]bool{
 	"success":   true,
 }
 
-func pipelineFinished(p *tangled.CiPipeline) bool {
+func pipelineFinished(p *org_tangled.CiPipeline) bool {
 	for _, wf := range p.Workflows {
 		if !finishedStatuses[wf.Status] {
 			return false

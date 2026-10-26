@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"tangled.org/core/api/tangled"
+	"tangled.org/core/api/org_tangled"
 )
 
 type step struct {
@@ -22,20 +22,20 @@ type logDoneMsg struct {
 }
 
 type logEventMsg struct {
-	ev     *tangled.CiSubscribePipelineLogs_Event
-	events chan *tangled.CiSubscribePipelineLogs_Event
+	ev     *org_tangled.CiSubscribePipelineLogs_Event
+	events chan *org_tangled.CiSubscribePipelineLogs_Event
 	done   chan error
 }
 
 type eventScheduler struct {
-	ch chan *tangled.CiSubscribePipelineLogs_Event
+	ch chan *org_tangled.CiSubscribePipelineLogs_Event
 }
 
 func newEventScheduler() *eventScheduler {
-	return &eventScheduler{ch: make(chan *tangled.CiSubscribePipelineLogs_Event, 1024)}
+	return &eventScheduler{ch: make(chan *org_tangled.CiSubscribePipelineLogs_Event, 1024)}
 }
 
-func (s *eventScheduler) AddWork(ctx context.Context, _ string, v *tangled.CiSubscribePipelineLogs_Event) error {
+func (s *eventScheduler) AddWork(ctx context.Context, _ string, v *org_tangled.CiSubscribePipelineLogs_Event) error {
 	select {
 	case s.ch <- v:
 		return nil
