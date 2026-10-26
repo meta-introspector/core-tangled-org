@@ -157,6 +157,7 @@
 	} from "svelte/elements";
 	import Spinner from "#lib/components/ui/Spinner.svelte";
 	import Check from "$icon/check";
+	import { on } from "svelte/events";
 
 	interface Props extends Omit<
 		HTMLAnchorAttributes & HTMLButtonAttributes,
@@ -218,6 +219,14 @@
 	let progress = $state(0);
 	let holding = $state(false);
 	let confirmed = $state(false);
+
+	function spaceActivates(node: HTMLAnchorElement) {
+		return on(node, "keydown", (event) => {
+			if (event.key !== " " || event.defaultPrevented) return;
+			event.preventDefault();
+			node.click();
+		});
+	}
 
 	function hold(node: HTMLButtonElement) {
 		const unavailable = disabled || loading;
@@ -427,6 +436,7 @@
 		aria-disabled={disabled || loading ? "true" : undefined}
 		tabindex={disabled ? -1 : undefined}
 		{...rest}
+		{@attach spaceActivates}
 	>
 		{@render content()}
 	</a>
