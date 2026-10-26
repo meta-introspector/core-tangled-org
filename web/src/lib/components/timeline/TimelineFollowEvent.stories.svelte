@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { expect, userEvent, within } from "storybook/test";
+	import { expect, within } from "storybook/test";
 	import TimelineFollowEvent from "#lib/components/timeline/TimelineFollowEvent.svelte";
 	import type { TimelineEvent } from "#lib/components/timeline/group.ts";
 	import type { FollowEvent } from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
@@ -73,13 +73,11 @@
 />
 
 <Story
-	name="Collapsed"
+	name="Many follows"
 	args={{ items }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText("7 users")).toBeInTheDocument();
-		await expect(canvas.queryByText("heidi.tngl.sh")).toBeNull();
-		await userEvent.click(canvas.getByRole("button", { name: "Show 4 more users" }));
 		await expect(canvas.getByText("david.tngl.sh")).toBeInTheDocument();
 		await expect(canvas.queryByRole("button", { name: /more/ })).toBeNull();
 	}}

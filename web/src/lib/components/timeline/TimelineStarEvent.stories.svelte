@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { expect, userEvent, within } from "storybook/test";
+	import { expect, within } from "storybook/test";
 	import TimelineStarEvent from "#lib/components/timeline/TimelineStarEvent.svelte";
 	import type { TimelineEvent } from "#lib/components/timeline/group.ts";
 	import type { StarEvent } from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
@@ -49,12 +49,11 @@
 </Story>
 
 <Story
-	name="Collapsed"
+	name="Many stars"
 	args={{ items }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText("4 repositories")).toBeInTheDocument();
-		await userEvent.click(canvas.getByRole("button", { name: "Show 1 more repository" }));
 		await expect(canvas.queryByRole("button", { name: /more/ })).toBeNull();
 	}}
 />
