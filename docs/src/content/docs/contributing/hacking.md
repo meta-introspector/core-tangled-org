@@ -1,41 +1,41 @@
 ---
 title: Local development
 description:
-  Run the whole Tangled stack locally with the localinfra compose setup,
-  and work on web, bobbin, knot2 and spindle.
+  Run the whole Tangled stack locally with localinfra/pc, and work on
+  web, bobbin, knot2 and spindle.
 ---
 
-The repository ships a local copy of the whole network in
-`docker-compose.yml`: a PLC directory, two PDSes, a knot, hydrant,
-bobbin, gitmirror, deliberi, spindle and the web app, all behind Caddy
-on fake public hostnames under `*.tngl.boltless.dev`. Services reach
-each other over those hostnames with real TLS, the same way they would
-in production.
+`localinfra/pc` runs a local copy of the whole network as plain
+processes under [process-compose](https://github.com/F1bonacc1/process-compose):
+a PLC directory, two PDSes, a knot, hydrant, bobbin, knotmirror,
+deliberi, spindle and the web app, all behind Caddy on fake public
+hostnames under `*.tngl.boltless.dev`. Services reach each other over
+those hostnames with real TLS, the same way they would in production.
+Each service is sandboxed so it can only reach loopback.
 
 ```sh
-./localinfra/scripts/make-certs.sh
-podman compose up
+nix run .#localinfra
 ```
+
+`localinfra/pc/README.md` has the full reference.
 
 ## Prerequisites
 
-- Podman with `podman compose` (the cache-warming script calls
-  `podman run` directly; the rest also works with Docker Compose).
-- Nix, to build the spindle microVM images.
-- Linux with `/dev/kvm`, `/dev/vsock` and `/dev/net/tun` for the spindle
-  and ncps services. They sit in the `linux` compose profile; without it
-  the stack runs with no CI.
-- Ports 80 and 443 free on the host. On rootless Podman run
-  `sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80`.
+- Nix. Without it, `localinfra/pc/bin/up` works too, but you have to
+  install the toolchain yourself; `bin/doctor` lists what's missing.
+- Port 443 free on the host, or set `TNGL_HTTPS_PORT` in
+  `localinfra/pc/.env`. On Linux, run
+  `sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443`.
+- On Linux: unprivileged user namespaces and a `/etc/subgid` entry for
+  your user.
 
 ## Setup
 
-1. Generate the dev CA and local secrets. This writes
-   `localinfra/certs/root.crt` plus `github.env`, `migrator.env` and
-   `service-auth.env`, and skips files that already exist.
+1. Start the stack once. The first run fetches and builds everything,
+   and creates the dev CA at `localinfra/certs/root.crt`.
 
    ```sh
-   ./localinfra/scripts/make-certs.sh
+   nix run .#localinfra
    ```
 
 2. Trust the CA. On macOS:
@@ -48,39 +48,28 @@ podman compose up
    Some browsers keep their own trust store; import the certificate
    there too.
 
-3. Build the spindle images into `out/localinfra-spindle-images`:
+3. Make `*.tngl.boltless.dev` resolve on the host, since the PDS checks
+   handles over DNS. On macOS:
 
    ```sh
-   ./localinfra/scripts/prepare-spindle-images.sh
+   sudo mkdir -p /etc/resolver
+   printf 'nameserver 127.0.0.1\nport 5354\n' | sudo tee /etc/resolver/tngl.boltless.dev
    ```
 
-4. Build the images and warm the cargo and pnpm cache volumes. The
-   internal network can't reach crates.io or npm, so containers can't
-   fetch dependencies themselves. Rerun the warm-up after changing
-   `Cargo.lock` or `pnpm-lock.yaml`.
+Useful commands, run from `localinfra/pc`:
 
-   ```sh
-   podman compose build
-   ./localinfra/scripts/warm-caches.sh
-   ```
+```sh
+bin/pc process list            # check running services
+bin/pc process restart knot2   # restart one service
+bin/pc down                    # stop the stack
+```
 
-5. Start the stack:
-
-   ```sh
-   podman compose --profile linux up
-   ```
-
-If your host firewall drops input by default, trust the `11.0.0.0/24`
-subnet (for example
-`firewall-cmd --zone=trusted --add-source=11.0.0.0/24`), or `postgres`
-won't resolve.
-
-`./localinfra/scripts/infra-clear.sh` stops the stack and deletes its
-volumes except the build caches, for a clean reseed.
+State lives in `.localinfra/` at the repository root. Delete it for a
+clean reseed.
 
 ## Seeded data
 
-The one-shot `init-data` service seeds the stack on first start:
+The one-shot `init-data` process seeds the stack on first start:
 
 - Accounts `alice`, `bob`, `charlie` and `david` on
   `pds.tngl.boltless.dev`, password `password`. Deliberi gives each a
@@ -95,16 +84,13 @@ The one-shot `init-data` service seeds the stack on first start:
 
 alice is the knot2 admin.
 
-Open the web app at <https://web.tngl.boltless.dev> (or
-`http://127.0.0.1:5174`) and log in with a seeded handle such as
-`alice.pds.tngl.boltless.dev`.
+Later runs skip seeding while `.localinfra/data/init-data.stamp`
+matches; delete the stamp to reseed. After a failed import, delete
+`.localinfra/data/knot2` too, since a rerun skips repos the knot
+already has.
 
-:::note
-
-Signup doesn't work locally: deliberi checks the Turnstile captcha
-against Cloudflare, which the internal network can't reach.
-
-:::
+Open the web app at <https://web.tngl.boltless.dev> and log in with a
+seeded handle such as `alice.pds.tngl.boltless.dev`.
 
 ## Services
 
@@ -114,64 +100,65 @@ against Cloudflare, which the internal network can't reach.
 | `pds`                                       | pds.tngl.boltless.dev                                   | Reference PDS for user accounts                                 |
 | `tranquil`, `tranquil-gate`                 | tranquil.tngl.boltless.dev, delegates.tngl.boltless.dev | Second PDS for organization accounts, and its provisioning gate |
 | `knot2`                                     | knot2.tngl.boltless.dev (SSH on host port 2223)         | The knot                                                        |
-| `hydrant`                                   | internal `:3000`                                        | Record indexer feeding bobbin, gitmirror, deliberi and spindle  |
-| `bobbin`                                    | bobbin.tngl.boltless.dev, host `:8090`                  | Read API                                                        |
-| `gitmirror`                                 | mirror.tngl.boltless.dev                                | Git mirror                                                      |
-| `pocket`                                    | pocket.tngl.boltless.dev, host `:3100`                  | Preferences store                                               |
+| `hydrant`                                   | hydrant.tngl.boltless.dev                               | Record indexer feeding bobbin, knotmirror, deliberi and spindle |
+| `bobbin`                                    | bobbin.tngl.boltless.dev                                | Read API                                                        |
+| `knotmirror`                                | mirror.tngl.boltless.dev                                | Git mirror                                                      |
+| `pocket`                                    | pocket.tngl.boltless.dev                                | Preferences store                                               |
 | `zoekt-webserver`, `zoekt-tngl-indexserver` | zoekt.tngl.boltless.dev                                 | Code search                                                     |
-| `deliberi`                                  | deliberi.tngl.boltless.dev, host `:6565`                | Notifications, email, signup                                    |
+| `deliberi`                                  | deliberi.tngl.boltless.dev                              | Notifications, email, signup                                    |
+| `ozone`                                     | ozone.tngl.boltless.dev                                 | Moderation                                                      |
 | `migrator`, `github-stub`                   | migrator.tngl.boltless.dev, github.tngl.boltless.dev    | GitHub import against a fake GitHub                             |
-| `spindle`, `ncps`                           | spindle.tngl.boltless.dev                               | CI runner and its Nix cache (`linux` profile)                   |
-| `web`                                       | web.tngl.boltless.dev, host `:5174`                     | SvelteKit frontend, live reloading                              |
+| `web`                                       | web.tngl.boltless.dev                                   | SvelteKit frontend (production build)                           |
 | `camo`, `avatar`                            | camo.tngl.boltless.dev, avatar.tngl.boltless.dev        | Image proxy and avatar workers under wrangler                   |
-| `pdsls`                                     | pdsls.tngl.boltless.dev, host `:8081`                   | PDS browser for inspecting records                              |
 | `caddy`, `dns`, `postgres`, `redis`         |                                                         | Plumbing                                                        |
 
-## Overlays
+Host ports for each service are in `localinfra/pc/ports.env` and
+`localinfra/pc/services/*/ports.env`.
 
-**Mill mode.** `docker-compose.mill.yml` turns the spindle into a mill
-and adds three executors with different labels and images, so you can
-watch job placement:
+## Profiles
 
-```sh
-podman compose -f docker-compose.yml -f docker-compose.mill.yml --profile linux up
-```
-
-**Observability.** The `observability` profile adds Prometheus
-(`127.0.0.1:9090`), Grafana (`127.0.0.1:3001`), Tempo and Loki. Point
-services at them:
+Some services only run under a profile. Pass `--profile <name>` (or set
+`TNGL_PROFILES=a,b`):
 
 ```sh
-SPINDLE_TRACING_ENDPOINT=tempo:4318 SPINDLE_TRACING_INSECURE=true \
-SPINDLE_LOGGING_ENDPOINT=loki:3100 SPINDLE_LOGGING_INSECURE=true \
-BOBBIN_OTLP_ENDPOINT=http://otlp-gateway:4318 \
-podman compose --profile linux --profile observability up
+nix run .#localinfra -- --profile spindle --profile observability
 ```
+
+- `spindle`: spindle with the dummy engine, so no KVM.
+- `ncps`: ncps, the Nix cache spindle uses.
+- `microvm`: Linux only. Spindle with the real microVM engine, implying
+  `spindle` and `ncps`. Needs `/dev/kvm`, `/dev/vhost-vsock` and
+  `/dev/net/tun` writable.
+- `observability`: Prometheus, Loki, Tempo, an OTLP gateway and
+  Grafana.
+- `pdsls`: PDS browser at pdsls.tngl.boltless.dev; needs bun and a CPU
+  with AVX2.
+- `sites`: the sites worker with its local R2 bridge, and sitesd.
 
 ## Working on components
 
-**web.** The `web` container runs `vite dev` on the bind-mounted `web/`
-and reloads on save. To run it on the host instead, set in `web/.env`:
+Services run what is already built, so build and restart to pick up
+edits. `localinfra/pc/.env` can swap a service's program
+(`FOO_BIN`) or its whole command (`FOO_CMD`); see
+`localinfra/pc/README.md`.
+
+**web.** The `web` process serves a production build, rebuilt on the
+next start when `web/` changes. For live reloading, after the first
+run, swap it for the dev server in `localinfra/pc/.env`:
 
 ```sh
-BOBBIN_URL=http://127.0.0.1:8090
-VITE_HANDLE_RESOLVER_URL=https://tranquil.tngl.boltless.dev,https://pds.tngl.boltless.dev
-VITE_PLC_DIRECTORY_URL=https://plc.tngl.boltless.dev
+WEB_CMD='cd "$TNGL_ROOT/web" && exec "$WEB_BIN" dev --host 127.0.0.1 --port "$TNGL_WEB_PORT" --strictPort'
 ```
 
-then `pnpm install && pnpm dev` in `web/`. Checks: `pnpm lint`,
-`pnpm check`, `pnpm test`.
+Checks: `pnpm lint`, `pnpm check`, `pnpm test`.
 
-**bobbin.** The container builds bobbin from the mounted source when it
-starts. Restart it to pick up changes: `podman compose restart bobbin`.
-Tests: `cargo test -p bobbin-xrpc` and friends.
+**bobbin, knot2, knotmirror.** Built with cargo into `target/`.
+Rebuild and restart, for example
+`cargo build -p knot-server && bin/pc process restart knot2`. On macOS
+cargo needs `nix develop`, because `.cargo/config.toml` names a Nix
+linker. Inside `knot2/`, `just checks` runs the lints CI runs.
 
-**knot2.** The knot is built into its image. Rebuild and restart:
-`podman compose up -d --build knot2`. Inside `knot2/`, `just checks`
-runs the lints CI runs.
-
-**spindle.** Also built into its image:
-`podman compose up -d --build spindle`. Go tests:
+**spindle.** Built with `nix build .#spindle` on start. Go tests:
 `go test ./spindle/...`.
 
 ## Regenerating lexicon code

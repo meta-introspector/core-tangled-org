@@ -15,11 +15,12 @@ If you only need a knot or spindle, keep using the index we run instead.
 Because Tangled is [federated](/architecture/federation/), your own index
 also works with knots and spindles run by anyone else.
 
-`docker-compose.yml` in the repository is a complete, working private
-network (PDS, PLC, knot, spindle, hydrant, bobbin, gitmirror, web,
-deliberi, migrator) and the best reference for wiring. Its images are
-for development: they set dev flags and disable signature checks, so
-don't copy them to production unchanged.
+`localinfra/pc` in the repository is a complete, working private
+network (PDS, PLC, knot, spindle, hydrant, bobbin, knotmirror, web,
+deliberi, migrator) and the best reference for wiring: each service's
+environment is in `localinfra/pc/services/<name>/run`. It is for
+development: it sets dev flags and disables signature checks, so don't
+copy it to production unchanged.
 
 ## What to run
 

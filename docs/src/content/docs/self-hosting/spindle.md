@@ -99,8 +99,8 @@ variable without a module option can go there too (for example the
 
 **Elsewhere.** Build with `nix build .#spindle` or
 `go build ./cmd/spindle`, set the environment, and run `spindle` (the
-default command is `run`). `localinfra/spindle.Dockerfile` is a
-development image; to run spindle in a container anyway, pass through
+default command is `run`). There is no container image; to run spindle
+in a container anyway, pass through
 `/dev/kvm`, `/dev/vhost-vsock`, `/dev/vsock`, and `/dev/net/tun`, add
 `NET_ADMIN` and `SYS_ADMIN`, and relax seccomp and SELinux/AppArmor
 enough for `unshare` and `slirp4netns`. Those privileges make the
@@ -246,7 +246,7 @@ host proxy from the `SPINDLE_NIX_CACHE_READ_URLS` (plus any workflow
 `substituters`) and never hold credentials; paths built in a guest are
 uploaded to `SPINDLE_NIX_CACHE_UPLOAD_URL`.
 [ncps](https://github.com/kalbasit/ncps) works well, as in the
-development stack (`localinfra/ncps.yaml`).
+development stack (`localinfra/pc/services/ncps/run`).
 
 **The CI cache** backs the workflow-level
 [`cache`](/spindles/workflows/#cache) field. Set `SPINDLE_CACHE_BACKEND`

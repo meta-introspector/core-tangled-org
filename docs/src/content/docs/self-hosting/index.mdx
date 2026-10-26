@@ -58,23 +58,21 @@ repository gets its own DID, which your knot controls.
 
 ## Support matrix
 
-How each service is packaged today. "Dev only" means the image exists
-for the local development stack (`docker-compose.yml`) and isn't
-published or hardened.
+How each service is packaged today.
 
 | Service                           | Role                             | NixOS module                           | Container                                           | Other                                  |
 | --------------------------------- | -------------------------------- | -------------------------------------- | --------------------------------------------------- | -------------------------------------- |
 | Knot                              | git hosting, repo accounts       | `services.tangled.knot-rs`             | `knot2/Containerfile`, `atcr.io/tangled.org/knot:2` | systemd unit `systemd/knot.service`    |
-| Spindle                           | CI runner                        | `services.tangled.spindle`             | dev only                                            | microVM images from the flake          |
+| Spindle                           | CI runner                        | `services.tangled.spindle`             | none                                                | microVM images from the flake          |
 | Hydrant                           | collects records                 | none                                   | `bobbin/containerfiles/hydrant.Containerfile`       | external project                       |
 | Bobbin                            | read API                         | none                                   | `bobbin/containerfiles/bobbin.Containerfile`        | flake package `bobbin`                 |
 | Web                               | frontend                         | none                                   | `web/Containerfile` (Node)                          | Cloudflare Workers adapter             |
-| Gitmirror                         | git reads, merges                | `services.tangled.knotmirror` (`v2.*`) | dev only                                            |                                        |
-| Zoekt                             | code search                      | `services.tangled.zoekt`               | dev only                                            |                                        |
-| Pocket                            | saved preferences                | none                                   | dev only                                            | third-party (microcosm)                |
-| Deliberi                          | notifications, email, signup     | `services.tangled.deliberi`            | dev only                                            |                                        |
-| Migrator                          | imports from other forges        | `services.tangled.migrator`            | dev only                                            |                                        |
-| Tranquil gate                     | organization accounts            | `services.tangled.tranquil-gate`       | dev only                                            | needs the Tranquil PDS fork            |
+| Gitmirror                         | git reads, merges                | `services.tangled.knotmirror` (`v2.*`) | none                                                |                                        |
+| Zoekt                             | code search                      | `services.tangled.zoekt`               | none                                                |                                        |
+| Pocket                            | saved preferences                | none                                   | none                                                | third-party (microcosm)                |
+| Deliberi                          | notifications, email, signup     | `services.tangled.deliberi`            | none                                                |                                        |
+| Migrator                          | imports from other forges        | `services.tangled.migrator`            | none                                                |                                        |
+| Tranquil gate                     | organization accounts            | `services.tangled.tranquil-gate`       | none                                                | needs the Tranquil PDS fork            |
 | Camo, avatar, ogre                | image proxy, avatars, link cards | none                                   | none                                                | Cloudflare Workers                     |
 | Sites, email-did, status, sitemap | services we run                  | none                                   | none                                                | Cloudflare, not meant for self-hosting |
 
