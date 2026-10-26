@@ -82,7 +82,7 @@
 {/snippet}
 
 <section class="mb-xs px-md py-xs">
-	<div class="mb-xs flex flex-col items-start justify-between gap-md sm:flex-row">
+	<div class="mb-xs flex flex-col items-start justify-between gap-md sm:flex-row sm:items-center">
 		<div class="flex min-w-0 flex-col gap-xs">
 			<OwnerTitle
 				ownerDid={repo.ownerDid}
@@ -96,9 +96,7 @@
 	</div>
 
 	<div class="flex flex-col gap-2xs">
-		<div
-			class="flex flex-wrap items-center gap-x-md gap-y-2xs text-foreground-muted"
-		>
+		<div class="flex flex-wrap items-center gap-x-md gap-y-2xs text-foreground-muted">
 			{#if repo.description}
 				<span data-testid="repoDescription">{repo.description}</span>
 			{/if}

@@ -22,6 +22,7 @@
 	<div class="flex h-lh min-w-0 flex-row-reverse flex-wrap justify-end gap-x-xs overflow-hidden">
 		<a
 			{href}
+			title={name}
 			class="min-w-0 truncate font-bold text-foreground-default no-underline hover:underline"
 		>
 			{name}

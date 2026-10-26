@@ -99,6 +99,17 @@
 	<RepoHeader repo={{ ...repo, source: undefined }} {counts} />
 </Story>
 
+<Story name="Long name" asChild>
+	<RepoHeader
+		repo={{
+			...repo,
+			ownerHandle: "qna2.tngl.sh",
+			name: "cool-stuff-indeed-mate-its-pretty-fantastic-to-know-that-this-works-"
+		}}
+		{counts}
+	/>
+</Story>
+
 <Story name="Large counts" asChild>
 	<RepoHeader {repo} counts={{ stars: 128_400, issues: 1_020, pulls: 3_400, forks: 9_870 }} />
 </Story>
