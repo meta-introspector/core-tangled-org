@@ -1,3 +1,10 @@
+<script module lang="ts">
+	import { SvelteMap } from "svelte/reactivity";
+	import type { ListEmailItem } from "#lib/api/emails.ts";
+
+	const lastLoaded = new SvelteMap<string, ListEmailItem[]>();
+</script>
+
 <script lang="ts">
 	import type { ResolvedPathname } from "$app/types";
 	import { page } from "$app/state";
@@ -11,8 +18,7 @@
 		setPrimaryEmail,
 		markPrimary,
 		removeEmailRow,
-		emailServiceError,
-		type ListEmailItem
+		emailServiceError
 	} from "#lib/api/emails.ts";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import Bones from "#lib/components/ui/Bones.svelte";
@@ -81,7 +87,12 @@
 	};
 
 	const load = createLoad(fetchEmails, emailServiceError);
-	const emails = $derived(load.data ?? initialEmails ?? []);
+	const cacheKey = $derived(`${deliberiUrl}|${auth.currentDid}`);
+	const seed = $derived(initialEmails ?? lastLoaded.get(cacheKey));
+	const emails = $derived(load.data ?? seed ?? []);
+	$effect(() => {
+		if (load.data) lastLoaded.set(cacheKey, load.data);
+	});
 
 	$effect(() => {
 		if (!pollUnverified || !load.data || !hasUnverifiedEmails(load.data)) return;
@@ -225,7 +236,7 @@
 
 	<ErrorAlert label={load.error} />
 
-	{#if load.loading && !initialEmails}
+	{#if load.loading && !seed}
 		<SettingsList>
 			{#each [0, 1, 2] as _, i (i)}
 				<div class="flex w-full items-center justify-between gap-md">

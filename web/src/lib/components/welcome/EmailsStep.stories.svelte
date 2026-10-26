@@ -3,6 +3,11 @@
 	import { expect, waitFor, within } from "storybook/test";
 	import EmailsStep from "#lib/components/welcome/EmailsStep.svelte";
 
+	const slowRows = (async () => {
+		await new Promise((resolve) => setTimeout(resolve, 400));
+		return rows(listed);
+	}) as unknown as typeof fetch;
+
 	const { Story } = defineMeta({
 		title: "Welcome/EmailsStep",
 		component: EmailsStep,
@@ -46,6 +51,28 @@
 					headers: { "content-type": "application/json" }
 				});
 </script>
+
+<script lang="ts">
+	let shown = $state(true);
+</script>
+
+<Story
+	name="Revisiting the step"
+	asChild
+	parameters={{ auth: { respond } }}
+	play={async ({ canvasElement, userEvent }) => {
+		const canvas = within(canvasElement);
+		await waitFor(() => expect(canvas.getByText(listed[0].address)).toBeVisible());
+		await userEvent.click(canvas.getByRole("button", { name: "Toggle step" }));
+		await userEvent.click(canvas.getByRole("button", { name: "Toggle step" }));
+		await expect(canvas.getByText(listed[0].address)).toBeVisible();
+	}}
+>
+	<button type="button" onclick={() => (shown = !shown)}>Toggle step</button>
+	{#if shown}
+		<EmailsStep deliberiUrl="https://deliberi.test" fetcher={slowRows} />
+	{/if}
+</Story>
 
 <Story
 	name="Verified and unverified addresses"
