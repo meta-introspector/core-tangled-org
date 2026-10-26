@@ -16,12 +16,14 @@ export interface ResolvedRepo {
 	view: RecordView<RepoRecord>;
 }
 
-// the handle/repo preamble shared by the raw-content routes, params arrive
-// already decoded
-export const resolveRepoFromParams = async (event: {
+type RepoParamsEvent = {
 	params: { handle?: string; repo?: string };
 	fetch: typeof fetch;
-}): Promise<ResolvedRepo> => {
+};
+
+// the handle/repo preamble shared by the server routes, params arrive already
+// decoded
+export const resolveRepoViewFromParams = async (event: RepoParamsEvent) => {
 	const identifier = event.params.handle ?? "";
 	const name = event.params.repo ?? "";
 
@@ -41,6 +43,11 @@ export const resolveRepoFromParams = async (event: {
 	);
 	if (!view) error(404, `${doc.handle}/${name} does not exist`);
 
+	return { ctx, doc, view, config };
+};
+
+export const resolveRepoFromParams = async (event: RepoParamsEvent): Promise<ResolvedRepo> => {
+	const { ctx, doc, view, config } = await resolveRepoViewFromParams(event);
 	requireGit(view);
 	const git = gitTarget(config, { uri: view.uri, repoDid: didFromUri(view.uri) }, event.fetch);
 
