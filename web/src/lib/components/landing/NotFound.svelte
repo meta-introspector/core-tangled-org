@@ -87,7 +87,8 @@
 		flex-direction: column;
 	}
 	.nf-embedded {
-		min-height: 70svh;
+		flex: 1;
+		min-height: 0;
 	}
 
 	.nf-stage {

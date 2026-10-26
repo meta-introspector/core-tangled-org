@@ -128,7 +128,13 @@
 			<AttestationBanner />
 		{/if}
 
-		<main class={isBareShell ? "flex grow items-center justify-center px-7" : "grow"}>
+		<main
+			class={isBareShell
+				? "flex grow items-center justify-center px-7"
+				: page.status === 404
+					? "flex grow flex-col"
+					: "grow"}
+		>
 			{#if migrating}
 				<MigrationLanding config={data.publicConfig} onSignOut={signOut} />
 			{:else}
