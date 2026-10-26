@@ -137,7 +137,14 @@
 			{/snippet}
 		</Field>
 
-		<Button type="submit" icon={Plus} disabled={!canAdd} loading={adding} class="ml-auto">
+		<Button
+			type="submit"
+			variant={canAdd ? "primary" : "default"}
+			icon={Plus}
+			disabled={!canAdd}
+			loading={adding}
+			class="ml-auto"
+		>
 			Add key
 		</Button>
 	</form>
