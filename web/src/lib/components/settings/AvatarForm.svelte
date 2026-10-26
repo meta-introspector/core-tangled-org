@@ -74,7 +74,7 @@
 	<FormActions>
 		{#snippet start()}
 			<Button
-				variant="destructive"
+				variant="danger"
 				icon={Trash}
 				disabled={!hasAvatar || save.loading}
 				loading={removing}
