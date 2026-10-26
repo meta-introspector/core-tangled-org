@@ -355,7 +355,6 @@ fn state_from(
         secrets,
         entropy: Arc::new(OsEntropy),
         invite_codes: Default::default(),
-        ci_logs: None,
         admins: BTreeSet::from([account(ADMIN_HOST)]),
         admission,
         contribution_policy: knot_types::ContributionPolicy::Anyone,

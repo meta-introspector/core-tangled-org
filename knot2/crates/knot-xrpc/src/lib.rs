@@ -82,7 +82,7 @@ use knot_resource::Slots;
 use knot_runtime::{Clock, Entropy, HttpTransport};
 use knot_secrets::SealedStore;
 use knot_types::{
-    AccountDid, AdmissionPolicy, AppviewEndpoint, CiLogsAddr, ClonePath, ContributionPolicy,
+    AccountDid, AdmissionPolicy, AppviewEndpoint, ClonePath, ContributionPolicy,
     KnotHostname, KnotId, KnotServiceUrl, Nsid, OwnerDid, OwnerRef, RepoDid, UnixSeconds,
 };
 
@@ -194,7 +194,6 @@ pub struct XrpcState<H, C> {
     pub knot_did: KnotId,
     pub knot_repo: RepoDid,
     pub knot_hostname: KnotHostname,
-    pub ci_logs: Option<CiLogsAddr>,
     pub meta_path: PathBuf,
     pub knot_service_url: KnotServiceUrl,
     pub writes: Arc<SubjectLimiter>,

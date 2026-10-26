@@ -1,7 +1,9 @@
 //! # How we go about receiving a push!
 //!
 //! `land` will run the pack ingest and the pull-link lookup at the same time,
-//! then will merge both into a single post-receive pass.
+//! then will merge both into a single post-receive pass. Whatever the repo's
+//! spindle says about the push comes last, and we only wait
+//! `SPINDLE_REPLY_WAIT` for it.
 //! The pack receiver seals each applied ref-update while the ref lock is held,
 //! so post-receive sees exactly the updates that moved a ref, in ref order.
 //!
@@ -30,6 +32,8 @@
 //!     |                                post_receive runs per update,
 //!     v                                  then the ref projection
 //!   messages <------------------------ ..and returns its messages
+//!     |                                and the spindle's reply slots
+//!   wait for the spindle's replies
 //!     |
 //!   note this push for maintenance
 //!     |
@@ -40,6 +44,7 @@
 
 use std::cell::RefCell;
 use std::sync::Arc;
+use std::time::Duration;
 
 use knot_atproto::Atproto;
 use knot_cob::CobHome;
@@ -55,11 +60,17 @@ use knot_postreceive::{Actor, Ci, OwnerLabel, PullLink, post_receive};
 use knot_resource::ResolveSlots;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{
-    AccountDid, ActorId, AppviewEndpoint, CiLogsAddr, Handle, KnotHostname, OwnerDid, PushOptions,
-    RepoDid,
+    AccountDid, ActorId, AppviewEndpoint, Handle, KnotHostname, OwnerDid, PushOptions, RepoDid,
 };
+use tokio::sync::oneshot;
 
 type Applied = Vec<RefUpdate>;
+
+pub type SpindleReply = oneshot::Receiver<Option<String>>;
+
+const SPINDLE_REPLY_WAIT: Duration = Duration::from_secs(2);
+const MAX_SPINDLE_LINES: usize = 10;
+const MAX_SPINDLE_CHARS: usize = 1000;
 
 pub trait RefSurface: Send + Sync {
     fn project(
@@ -69,7 +80,7 @@ pub trait RefSurface: Send + Sync {
         applied: &[RefUpdate],
         pusher: &AccountDid,
         options: &PushOptions,
-    );
+    ) -> Vec<SpindleReply>;
 }
 
 pub struct Push<'a, H: HttpTransport, C: Clock> {
@@ -85,7 +96,6 @@ pub struct Push<'a, H: HttpTransport, C: Clock> {
     pub appview: &'a AppviewEndpoint,
     pub maintenance: &'a MaintenanceHandle,
     pub hostname: &'a KnotHostname,
-    pub ci_logs: Option<CiLogsAddr>,
     pub catalog: Arc<Catalog>,
     pub ref_surface: Option<Arc<dyn RefSurface>>,
 }
@@ -105,7 +115,6 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<Ve
         maintenance,
         hostname,
         catalog,
-        ci_logs,
         ref_surface,
     } = push;
 
@@ -156,10 +165,10 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<Ve
         Err(_) => return Err(PackError::Pack("receive-pack task panicked".to_string())),
     };
 
-    let messages = match applied.is_empty() {
-        true => Vec::new(),
+    let (mut messages, replies) = match applied.is_empty() {
+        true => (Vec::new(), Vec::new()),
         false => {
-            let ci = ci_from_push_options(&outcome.push_options, ci_logs.clone());
+            let ci = ci_from_push_options(&outcome.push_options);
             let push_options = outcome.push_options.clone();
             let did = repo_did.clone();
             let catalog = Arc::clone(&catalog);
@@ -188,18 +197,22 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<Ve
                     pull.as_ref(),
                     &catalog.push,
                 ));
-                if let Some(project) = ref_surface.as_deref() {
-                    project.project(&repo, &did, &applied, &committer, &push_options);
-                }
-                messages.collect::<Vec<_>>()
+                let replies = match ref_surface.as_deref() {
+                    Some(project) => {
+                        project.project(&repo, &did, &applied, &committer, &push_options)
+                    }
+                    None => Vec::new(),
+                };
+                (messages.collect::<Vec<_>>(), replies)
             })
         }
         .await
         .unwrap_or_else(|error| {
             tracing::error!(repo = repo_did.as_str(), %error, "post-receive task panicked");
-            Vec::new()
+            (Vec::new(), Vec::new())
         }),
     };
+    messages.extend(spindle_messages(replies).await);
     maintenance.note_push(repo_did, PushBytes::new(body_len as u64));
     Ok(frame_report(&outcome.report, &messages, outcome.side_band))
 }
@@ -220,7 +233,7 @@ impl PushDirective {
     }
 }
 
-pub fn ci_from_push_options(options: &PushOptions, logs: Option<CiLogsAddr>) -> Ci {
+pub fn ci_from_push_options(options: &PushOptions) -> Ci {
     let directives: Vec<PushDirective> = options
         .as_slice()
         .iter()
@@ -229,9 +242,55 @@ pub fn ci_from_push_options(options: &PushOptions, logs: Option<CiLogsAddr>) -> 
     match directives.contains(&PushDirective::SkipCi) {
         true => Ci::Skip,
         false => Ci::Compile {
-            logs,
             verbose: directives.contains(&PushDirective::VerboseCi),
         },
+    }
+}
+
+/// a spindle can send anything, keep only plain printable lines before it reaches a terminal
+async fn spindle_messages(replies: Vec<SpindleReply>) -> Vec<String> {
+    let deadline = tokio::time::Instant::now() + SPINDLE_REPLY_WAIT;
+    let mut said = Vec::new();
+    for reply in replies {
+        if let Ok(Ok(Some(text))) = tokio::time::timeout_at(deadline, reply).await
+            && !said.contains(&text)
+        {
+            said.push(text);
+        }
+    }
+    said.iter().flat_map(|text| terminal_lines(text)).collect()
+}
+
+fn terminal_lines(text: &str) -> Vec<String> {
+    let mut plain = String::new();
+    let mut chars = text.chars().take(MAX_SPINDLE_CHARS).peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\u{1b}' => skip_escape(&mut chars),
+            '\n' => plain.push(c),
+            c if c.is_control() => {}
+            c => plain.push(c),
+        }
+    }
+    plain
+        .lines()
+        .take(MAX_SPINDLE_LINES)
+        .map(str::to_string)
+        .collect()
+}
+
+// csi runs to a final byte in @..~, osc to bel or esc \, anything else is one char
+fn skip_escape(chars: &mut std::iter::Peekable<impl Iterator<Item = char>>) {
+    match chars.next() {
+        Some('[') => {
+            chars.find(|c| ('@'..='~').contains(c));
+        }
+        Some(']') => {
+            if chars.find(|c| matches!(c, '\u{7}' | '\u{1b}')) == Some('\u{1b}') {
+                chars.next_if_eq(&'\\');
+            }
+        }
+        _ => {}
     }
 }
 
@@ -277,4 +336,47 @@ pub async fn resolve_handle<H: HttpTransport, C: Clock>(
     let _permit = resolve_slots.try_acquire()?;
     let identity = atproto.resolve_identity(did).await.ok()?;
     identity.primary_handle().cloned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_spindles_text_loses_escape_sequences_and_control_characters_but_keeps_its_lines() {
+        let text = "-> \u{1b}[31;1mBrowse\u{1b}[0m CI logs:\r\n   ssh -t \u{1b}]8;;https://evil.test\u{7}here\u{1b}]8;;\u{1b}\\\u{7}\u{8}\u{9b}2J";
+        assert_eq!(
+            terminal_lines(text),
+            ["-> Browse CI logs:", "   ssh -t here2J"]
+        );
+    }
+
+    #[test]
+    fn a_spindles_text_is_capped_in_lines_and_length() {
+        let many = (0..50).map(|n| format!("line {n}\n")).collect::<String>();
+        assert_eq!(terminal_lines(&many).len(), MAX_SPINDLE_LINES);
+        let long = "x".repeat(5 * MAX_SPINDLE_CHARS);
+        assert_eq!(terminal_lines(&long), ["x".repeat(MAX_SPINDLE_CHARS)]);
+    }
+
+    #[tokio::test]
+    async fn each_distinct_spindle_message_is_printed_once_and_a_silent_spindle_is_not_waited_on() {
+        let reply = |text: Option<&str>| {
+            let (pusher, reply) = oneshot::channel();
+            pusher.send(text.map(str::to_string)).unwrap();
+            reply
+        };
+        let (_silent, hung) = oneshot::channel();
+        let started = tokio::time::Instant::now();
+        let lines = spindle_messages(vec![
+            reply(Some("follow it")),
+            reply(None),
+            reply(Some("follow it")),
+            hung,
+            reply(Some("and this")),
+        ])
+        .await;
+        assert_eq!(lines, ["follow it", "and this"]);
+        assert!(started.elapsed() < SPINDLE_REPLY_WAIT + Duration::from_secs(1));
+    }
 }

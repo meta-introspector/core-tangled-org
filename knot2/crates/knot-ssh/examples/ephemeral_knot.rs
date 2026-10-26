@@ -218,7 +218,6 @@ async fn main() {
         admission: AdmissionPolicy::Closed,
         max_pack_bytes: knot_pack::MaxWireBytes::new(1 << 34),
         archive_limit: knot_git::ArchiveLimit::default(),
-        ci_logs: None,
     }));
 
     let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();

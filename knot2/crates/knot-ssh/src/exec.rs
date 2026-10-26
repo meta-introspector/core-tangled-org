@@ -719,7 +719,6 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
         maintenance: &state.maintenance,
         hostname: &state.hostname,
         catalog: Arc::clone(&state.catalog),
-        ci_logs: state.ci_logs.clone(),
         ref_surface: state.ref_surface.clone(),
     })
     .await;

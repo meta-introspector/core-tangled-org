@@ -51,8 +51,6 @@ pub struct KnotConfig {
     pub homepage: HomepageConfig,
 
     #[config(nested)]
-    pub ci: CiConfig,
-    #[config(nested)]
     pub messages: knot_messages::MessagesConfig,
 }
 
@@ -179,12 +177,6 @@ pub struct RepoConfig {
     pub write_burst: u32,
     #[config(env = "KNOT_REPO_WRITE_REFILL_MS", default = 500)]
     pub write_refill_ms: u64,
-}
-
-#[derive(Debug, Config)]
-pub struct CiConfig {
-    #[config(env = "KNOT_CI_LOGS_ADDR")]
-    pub logs_addr: Option<String>,
 }
 
 #[derive(Debug, Config)]
@@ -1414,9 +1406,6 @@ mod tests {
             homepage: HomepageConfig {
                 enabled: true,
                 path: None,
-            },
-            ci: CiConfig {
-                logs_addr: Some("logs.oyster.cafe:3333".to_string()),
             },
         }
     }

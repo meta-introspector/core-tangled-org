@@ -236,12 +236,6 @@ hosts. Git data stays readable.
 | `enabled` | `KNOT_HOMEPAGE_ENABLED` | `true`  | Serve an HTML homepage at `/`.                                     |
 | `path`    | `KNOT_HOMEPAGE_PATH`    | unset   | Custom HTML file for the homepage. Unset serves the built-in page. |
 
-## `[ci]`
-
-| Key         | Env var             | Default | Description                                                                                                |
-| ----------- | ------------------- | ------- | ---------------------------------------------------------------------------------------------------------- |
-| `logs_addr` | `KNOT_CI_LOGS_ADDR` | unset   | `host:port` of an SSH endpoint for browsing CI logs. When set, push output includes an `ssh -t -p …` hint. |
-
 ## `[messages]`
 
 The `[messages.push]`, `[messages.fetch]`, `[messages.reject]`,

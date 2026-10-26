@@ -691,7 +691,6 @@ impl World {
             secrets,
             entropy: Arc::new(OsEntropy),
             invite_codes: Default::default(),
-            ci_logs: None,
             admins,
             admission: knot_types::AdmissionPolicy::Closed,
             contribution_policy: policy,

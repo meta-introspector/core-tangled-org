@@ -490,10 +490,6 @@
 # Can also be specified via environment variable `KNOT_HOMEPAGE_PATH`.
 #path =
 
-[ci]
-# Can also be specified via environment variable `KNOT_CI_LOGS_ADDR`.
-#logs_addr =
-
 [messages]
 [messages.push]
 # Can also be specified via environment variable `KNOT_MESSAGES_PUSH_ACK`.
@@ -511,10 +507,6 @@
 # Can also be specified via environment variable `KNOT_MESSAGES_PUSH_PIPELINE_NONE`.
 # Default value: ["no pipelines to compile"]
 #pipeline_none = ["no pipelines to compile"]
-
-# Can also be specified via environment variable `KNOT_MESSAGES_PUSH_CI_LOGS`.
-# Default value: ["-> Browse CI logs in your terminal:", "   ssh -t -p {port} {host} {repo} {sha}"]
-#ci_logs = ["-> Browse CI logs in your terminal:", "   ssh -t -p {port} {host} {repo} {sha}"]
 
 [messages.fetch]
 # Can also be specified via environment variable `KNOT_MESSAGES_FETCH_MOTD`.

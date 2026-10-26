@@ -28,7 +28,7 @@ use knot_config::HomepageSource;
 use knot_index::Index;
 use knot_runtime::{Clock, HttpTransport, OsEntropy, ReqwestHttp, SystemClock};
 use knot_secrets::{MasterKey, SealedStore};
-use knot_types::{ActorId, BranchName, CiLogsAddr, ObjectCount};
+use knot_types::{ActorId, BranchName, ObjectCount};
 use knot_xrpc::XrpcState;
 use tower_http::services::ServeFile;
 
@@ -555,14 +555,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         ) as usize),
     };
 
-    let ci_logs = config
-        .ci
-        .logs_addr
-        .as_deref()
-        .map(CiLogsAddr::new)
-        .transpose()
-        .context("ci.logs_addr must be host:port")?;
-
     let homepage = config.homepage.source();
     let catalog = Arc::new(
         knot_messages::Catalog::parse(&config.messages).context("parse message templates")?,
@@ -611,7 +603,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         admission,
         max_pack_bytes: byte_limits.pack,
         archive_limit: byte_limits.archive,
-        ci_logs: ci_logs.clone(),
     })
     .with_maintenance(maintenance_handle.clone())
     .with_limits(pack_limits)
@@ -626,7 +617,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         secrets,
         entropy: Arc::new(OsEntropy),
         invite_codes: Default::default(),
-        ci_logs,
         admins,
         admission,
         contribution_policy,

@@ -183,7 +183,6 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
         maintenance: &state.maintenance,
         hostname: &state.knot_hostname,
         catalog: Arc::clone(&state.catalog),
-        ci_logs: state.ci_logs.clone(),
         ref_surface: Some(Arc::new(crate::RefProjection {
             state: Arc::clone(state),
         })),

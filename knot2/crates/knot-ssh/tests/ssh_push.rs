@@ -429,7 +429,6 @@ async fn spawn_server_core(
             secrets,
             entropy: Arc::new(knot_runtime::OsEntropy),
             invite_codes: Default::default(),
-            ci_logs: None,
             admins: std::collections::BTreeSet::new(),
             admission: knot_types::AdmissionPolicy::Closed,
             contribution_policy: knot_types::ContributionPolicy::Anyone,
@@ -500,7 +499,6 @@ async fn spawn_server_core(
         admission: knot_types::AdmissionPolicy::Closed,
         max_pack_bytes,
         archive_limit,
-        ci_logs: None,
     });
     let base = match xrpc_state {
         Some(xrpc) => base.with_ref_surface(Arc::new(knot_xrpc::RefProjection { state: xrpc })),
@@ -1367,7 +1365,6 @@ async fn launch(host_key_dir: &Path, layout: Layout, index: Arc<Index>, accounts
         admission: knot_types::AdmissionPolicy::Closed,
         max_pack_bytes: MaxWireBytes::new(1 << 30),
         archive_limit: ArchiveLimit::default(),
-        ci_logs: None,
     }));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();

@@ -3,8 +3,7 @@ use std::path::Path;
 use knot_git::{Layout, RefUpdate, Repo};
 use knot_postreceive::{Actor, Ci, OwnerLabel, PullLink, post_receive};
 use knot_types::{
-    AccountDid, AppviewEndpoint, BranchName, CiLogsAddr, Handle, Oid, OriginUrl, RefName, RepoDid,
-    RepoRkey,
+    AccountDid, AppviewEndpoint, BranchName, Handle, Oid, OriginUrl, RefName, RepoDid, RepoRkey,
 };
 
 const DID: &str = "did:plc:limpet";
@@ -92,17 +91,7 @@ fn pull() -> PullLink {
 }
 
 fn compile(verbose: bool) -> Ci {
-    Ci::Compile {
-        logs: None,
-        verbose,
-    }
-}
-
-fn compile_with_logs(addr: &str) -> Ci {
-    Ci::Compile {
-        logs: Some(CiLogsAddr::new(addr).unwrap()),
-        verbose: false,
-    }
+    Ci::Compile { verbose }
 }
 
 fn run(world: &World, applied: &[RefUpdate], ci: &Ci, pull: Option<&PullLink>) -> Vec<String> {
@@ -140,48 +129,9 @@ fn create_feature(world: &World) -> Oid {
 }
 
 #[test]
-fn a_configured_logs_address_yields_an_ssh_command_for_compiled_workflows() {
-    let world = world();
-    commit_file(
-        &world.work,
-        ".tangled/workflows/ci.yml",
-        "engine: nixery.dev/x\nwhen:\n  - event: push\n    branch: ['**']\n",
-        "add ci",
-    );
-    push(&world, "main");
-    let head = oid(&world, "HEAD");
-
-    let applied = created("main", head);
-    let messages = run(
-        &world,
-        &applied,
-        &compile_with_logs("logs.oyster.cafe:3333"),
-        None,
-    );
-
-    assert!(
-        messages
-            .iter()
-            .any(|line| line.contains(&format!("ssh -t -p 3333 logs.oyster.cafe {DID} {head}"))),
-        "{messages:?}"
-    );
-}
-
-#[test]
-fn a_push_without_workflows_yields_no_ssh_command_and_verbose_says_so() {
+fn a_push_without_workflows_says_so_when_verbose() {
     let world = world();
     let applied = create(&world, "main");
-    let messages = run(
-        &world,
-        &applied,
-        &compile_with_logs("logs.oyster.cafe:3333"),
-        None,
-    );
-    assert!(
-        messages.iter().all(|line| !line.contains("ssh -t")),
-        "{messages:?}"
-    );
-
     let messages = run(&world, &applied, &compile(true), None);
     assert!(
         messages
@@ -222,61 +172,6 @@ fn verbose_keeps_the_warning_that_explains_why_nothing_compiled() {
             .iter()
             .any(|line| line == "no pipelines to compile"),
         "{messages:?}"
-    );
-}
-
-fn ci_yaml(paths: &str) -> String {
-    format!(
-        "engine: nixery.dev/x\nwhen:\n  - event: push\n    branch: ['**']\n    paths: ['{paths}']\n"
-    )
-}
-
-#[test]
-fn a_push_wider_than_the_record_prints_the_ssh_command_only_on_a_listed_glob_hit() {
-    let world = world();
-    commit_file(
-        &world.work,
-        ".tangled/workflows/ci.yml",
-        &ci_yaml("never/**"),
-        "add ci",
-    );
-    (0..20_000).for_each(|index| {
-        std::fs::write(world.work.join(format!("f{index}.txt")), "x\n").unwrap();
-    });
-    git(&world.work, &["add", "-A"]);
-    git(&world.work, &["commit", "-q", "-m", "many"]);
-    push(&world, "main");
-    let unmatched = oid(&world, "HEAD");
-    commit_file(
-        &world.work,
-        ".tangled/workflows/ci.yml",
-        &ci_yaml("f1.txt"),
-        "aim ci",
-    );
-    push(&world, "main");
-    let matched = oid(&world, "HEAD");
-
-    let messages = run(
-        &world,
-        &created("main", unmatched),
-        &compile_with_logs("logs.oyster.cafe:3333"),
-        None,
-    );
-    assert!(
-        messages.iter().all(|line| !line.contains("ssh -t")),
-        "spindle reads the same truncated listing, rules the globs out, \
-         and skips this run: {messages:?}"
-    );
-
-    let messages = run(
-        &world,
-        &created("main", matched),
-        &compile_with_logs("logs.oyster.cafe:3333"),
-        None,
-    );
-    assert!(
-        messages.iter().any(|line| line.contains("ssh -t -p 3333")),
-        "spindle sees the same listed path and runs this workflow: {messages:?}"
     );
 }
 

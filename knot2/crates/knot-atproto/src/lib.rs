@@ -186,8 +186,11 @@ impl AtprotoError {
 /// What a spindle said back to `notifyEvent`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpindleAnswer {
-    /// The spindle-local id of the pipeline it scheduled.
-    Scheduled(String),
+    /// The spindle-local id of the pipeline it scheduled, and any text it has for the pusher.
+    Scheduled {
+        pipeline: String,
+        message: Option<String>,
+    },
     Nothing,
     Malformed(String),
 }
@@ -811,14 +814,18 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         #[derive(Deserialize)]
         struct NotifyOutput {
             pipeline: Option<String>,
+            message: Option<String>,
         }
-        let output: NotifyOutput = match serde_json::from_slice(&response.body) {
+        let NotifyOutput { pipeline, message } = match serde_json::from_slice(&response.body) {
             Ok(output) => output,
             Err(error) => return Ok(SpindleAnswer::Malformed(error.to_string())),
         };
-        Ok(match output.pipeline {
+        Ok(match pipeline {
             None => SpindleAnswer::Nothing,
-            Some(id) if is_pipeline_id(&id) => SpindleAnswer::Scheduled(id),
+            Some(id) if is_pipeline_id(&id) => SpindleAnswer::Scheduled {
+                pipeline: id,
+                message,
+            },
             Some(id) => SpindleAnswer::Malformed(format!("pipeline id {id:?} isn't usable")),
         })
     }

@@ -309,24 +309,6 @@ fn parse_knot_hostname(value: &str) -> Option<KnotHostname> {
     is_bare_host(value).then(|| KnotHostname(value.to_string()))
 }
 
-fn parse_logs_host(value: &str) -> Option<LogsHost> {
-    is_bare_host(value).then(|| LogsHost(value.to_string()))
-}
-
-fn parse_ci_logs_addr(value: &str) -> Option<CiLogsAddr> {
-    let url = url::Url::parse(&format!("ssh://{value}")).ok()?;
-    (url.path().is_empty()
-        && url.username().is_empty()
-        && url.password().is_none()
-        && url.query().is_none()
-        && url.fragment().is_none())
-    .then_some(())?;
-    Some(CiLogsAddr {
-        host: LogsHost::new(url.host_str()?).ok()?,
-        port: LogsPort::new(url.port()?)?,
-    })
-}
-
 fn parse_branch_name(value: &str) -> Option<BranchName> {
     (value.len() <= 244 && RefName::new(format!("refs/heads/{value}")).is_ok())
         .then(|| BranchName(value.to_string()))
@@ -432,7 +414,6 @@ string_id!(TagName, "tag name", parse_tag_name);
 string_id!(RepoPath, "repository path", parse_repo_path);
 string_id!(AppviewEndpoint, "appview endpoint", parse_appview_endpoint);
 string_id!(KnotServiceUrl, "knot service URL", parse_service_url);
-string_id!(LogsHost, "ci logs host", parse_logs_host);
 string_id!(PushOption, "push option", parse_push_option);
 
 impl RepoDid {
@@ -510,51 +491,6 @@ impl PushOptions {
 
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct LogsPort(std::num::NonZeroU16);
-
-impl LogsPort {
-    pub fn new(value: u16) -> Option<Self> {
-        std::num::NonZeroU16::new(value).map(Self)
-    }
-
-    pub fn get(self) -> u16 {
-        self.0.get()
-    }
-}
-
-impl fmt::Display for LogsPort {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.0, f)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CiLogsAddr {
-    host: LogsHost,
-    port: LogsPort,
-}
-
-impl CiLogsAddr {
-    pub fn new(value: &str) -> Result<Self, ParseError> {
-        parse_ci_logs_addr(value).ok_or_else(|| ParseError::invalid("ci logs address", value))
-    }
-
-    pub fn host(&self) -> &LogsHost {
-        &self.host
-    }
-
-    pub fn port(&self) -> LogsPort {
-        self.port
-    }
-}
-
-impl fmt::Display for CiLogsAddr {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}", self.host, self.port)
     }
 }
 
@@ -1436,33 +1372,6 @@ mod tests {
             RecordRkey::new("did:web:oyster.cafe").is_ok(),
             "an unported did:web stays a subject record key"
         );
-    }
-
-    #[test]
-    fn a_ci_logs_address_splits_into_a_bare_host_and_a_nonzero_port() {
-        let addr = CiLogsAddr::new("logs.oyster.cafe:3333").unwrap();
-        assert_eq!(addr.host().as_str(), "logs.oyster.cafe");
-        assert_eq!(addr.port().get(), 3333);
-        assert_eq!(addr.to_string(), "logs.oyster.cafe:3333");
-
-        [
-            "logs.oyster.cafe",
-            "logs.oyster.cafe:0",
-            ":3333",
-            "::1",
-            "logs.oyster.cafe:+3333",
-            "logs.oyster.cafe:65536",
-            "logs.oyster.cafe: 3333",
-            "logs.oyster.cafe:33:33",
-            "logs.oyster.cafe:3333/logs",
-            "nel@logs.oyster.cafe:3333",
-            "logs.oyster.cafe:3333?tail=1",
-            "logs.oyster.cafe:3333#tail",
-        ]
-        .into_iter()
-        .for_each(|value| {
-            assert!(CiLogsAddr::new(value).is_err(), "{value}");
-        });
     }
 
     #[test]

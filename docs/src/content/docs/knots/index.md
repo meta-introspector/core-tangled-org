@@ -108,7 +108,8 @@ usually from a git credential helper.
 
 After a push, git prints **push messages**: an acknowledgement, an "Open
 pull request" link for new branches, workflow compile diagnostics, and a
-CI-logs SSH hint when `[ci] logs_addr` is set. The text comes from
+whatever the repository's spindle answered about the pipeline it scheduled,
+such as how to follow its logs over SSH. The text comes from
 `[messages.*]` templates. Pass `-o skip-ci` to skip CI for a push.
 
 A Knot won't allow any pushes to the following reserved refs: `refs/cobs/*`,

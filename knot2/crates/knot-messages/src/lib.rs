@@ -126,7 +126,6 @@ keys! {
     KnotKey { Knot = "knot" }
     PushAckKey { Knot = "knot", Refs = "refs" }
     UrlKey { Url = "url" }
-    CiLogsKey { Host = "host", Port = "port", Repo = "repo", Sha = "sha" }
     GreetingKey { User = "user", Knot = "knot" }
     AuthorizedKey { Authorized = "authorized" }
     CountKey { Count = "count" }
@@ -156,10 +155,6 @@ message_group! {
         ],
         pipeline_clean: Lines<NoKeys> @ "KNOT_MESSAGES_PUSH_PIPELINE_CLEAN" = ["pipeline compiled with no diagnostics"],
         pipeline_none: Lines<NoKeys> @ "KNOT_MESSAGES_PUSH_PIPELINE_NONE" = ["no pipelines to compile"],
-        ci_logs: Lines<CiLogsKey> @ "KNOT_MESSAGES_PUSH_CI_LOGS" = [
-            "-> Browse CI logs in your terminal:",
-            "   ssh -t -p {port} {host} {repo} {sha}"
-        ],
     }
 }
 

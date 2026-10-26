@@ -124,10 +124,10 @@ impl<H: HttpTransport, C: Clock> knot_receive::RefSurface for RefProjection<H, C
         applied: &[RefUpdate],
         pusher: &AccountDid,
         options: &PushOptions,
-    ) {
+    ) -> Vec<knot_receive::SpindleReply> {
         sync_refs(&self.state, repo, repo_did, applied);
         // queued, so it doesn't need the signer, the outbox signs per attempt
-        notify_spindle(&self.state, repo, repo_did, applied, pusher, options);
+        let replies = notify_spindle(&self.state, repo, repo_did, applied, pusher, options);
         match self.state.secrets.signer(&self.state.knot_did) {
             Ok(signer) => firehose::publish_push(
                 &self.state.firehose,
@@ -144,6 +144,7 @@ impl<H: HttpTransport, C: Clock> knot_receive::RefSurface for RefProjection<H, C
                 "the signing key wouldn't load, so this push goes unannounced"
             ),
         }
+        replies
     }
 }
 
@@ -154,13 +155,13 @@ fn notify_spindle<H: HttpTransport, C: Clock>(
     applied: &[RefUpdate],
     pusher: &AccountDid,
     options: &PushOptions,
-) {
+) -> Vec<knot_receive::SpindleReply> {
     let spindle = match get_repo_spindle(repo) {
         Ok(Some(spindle)) => spindle,
-        Ok(None) => return,
+        Ok(None) => return Vec::new(),
         Err(error) => {
             tracing::warn!(repo = did.as_str(), %error, "the manifest wouldn't read, so the spindle doesn't hear of this push");
-            return;
+            return Vec::new();
         }
     };
     let events: Vec<_> = applied
@@ -171,7 +172,7 @@ fn notify_spindle<H: HttpTransport, C: Clock>(
             Some((update.name().as_str().to_string(), body))
         })
         .collect();
-    state.outbox.enqueue_all(&spindle, did, events, state.now());
+    state.outbox.enqueue_all(&spindle, did, events, state.now())
 }
 
 /// real events are a few hundred bytes, so this only bites ref names and push options built to bloat the queue

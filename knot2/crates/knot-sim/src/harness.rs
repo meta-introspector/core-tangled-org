@@ -800,7 +800,6 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
         secrets,
         entropy,
         invite_codes: Default::default(),
-        ci_logs: None,
         admins,
         admission,
         contribution_policy: knot_types::ContributionPolicy::Anyone,

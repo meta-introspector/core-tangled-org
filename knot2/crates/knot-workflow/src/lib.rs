@@ -98,29 +98,14 @@ impl Diagnostics {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum PathMatch {
-    Assumed,
-    Listed,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompiledWorkflow {
     pub name: WorkflowName,
-    pub paths: PathMatch,
 }
 
 pub struct Compiled {
     pub workflows: Vec<CompiledWorkflow>,
     pub diagnostics: Diagnostics,
-}
-
-impl Compiled {
-    pub fn any_listed_match(&self) -> bool {
-        self.workflows
-            .iter()
-            .any(|workflow| workflow.paths == PathMatch::Listed)
-    }
 }
 
 pub fn compile(raw: &[RawWorkflow], trigger: &Trigger, changed: &ChangedFiles) -> Compiled {
@@ -163,14 +148,14 @@ fn compile_one(
             return (None, diag);
         }
     };
-    let Some(paths) = matched else {
+    if !matched {
         diag.warning(
             raw.name.as_str(),
             "workflow skipped",
             &format!("didn't match trigger {}", trigger.kind()),
         );
         return (None, diag);
-    };
+    }
     let depth = match CloneDepth::parse(parsed.clone.depth) {
         Ok(depth) => depth,
         Err(error) => {
@@ -187,7 +172,6 @@ fn compile_one(
         Ok(()) => (
             Some(CompiledWorkflow {
                 name: raw.name.clone(),
-                paths,
             }),
             diag,
         ),
@@ -222,21 +206,21 @@ fn workflow_matches(
     when: &[Constraint],
     trigger: &Trigger,
     changed: &ChangedFiles,
-) -> Result<Option<PathMatch>, String> {
+) -> Result<bool, String> {
     if when.is_empty() {
-        return Ok(Some(PathMatch::Listed));
+        return Ok(true);
     }
     when.iter()
         .map(|constraint| constraint_matches(constraint, trigger, changed))
-        .collect::<Result<Vec<Option<PathMatch>>, String>>()
-        .map(|results| results.into_iter().flatten().max())
+        .collect::<Result<Vec<bool>, String>>()
+        .map(|results| results.contains(&true))
 }
 
 fn constraint_matches(
     constraint: &Constraint,
     trigger: &Trigger,
     changed: &ChangedFiles,
-) -> Result<Option<PathMatch>, String> {
+) -> Result<bool, String> {
     match trigger {
         Trigger::Push { ref_name } => {
             let event = constraint.event.0.iter().any(|kind| kind == "push");
@@ -253,12 +237,10 @@ fn constraint_matches(
             // We aren't the one deciding whether this workflow runs, remember,
             // spindles are, and spindles will decide from the
             // atproto record we will emit.
-            let paths = match (constraint.paths.0.is_empty(), listed, changed.listing()) {
-                (true, _, _) | (false, true, _) => Some(PathMatch::Listed),
-                (false, false, Listing::Truncated) => Some(PathMatch::Assumed),
-                (false, false, Listing::Complete) => None,
-            };
-            Ok(paths.filter(|_| event && reference))
+            let paths = constraint.paths.0.is_empty()
+                || listed
+                || matches!(changed.listing(), Listing::Truncated);
+            Ok(paths && event && reference)
         }
     }
 }
@@ -403,10 +385,6 @@ mod tests {
             vec!["test.yml"]
         );
         assert!(
-            compiled.any_listed_match(),
-            "a workflow with no paths constraint never depends on the listing"
-        );
-        assert!(
             compiled.diagnostics.is_empty(),
             "{:?}",
             compiled.diagnostics
@@ -449,7 +427,7 @@ mod tests {
     }
 
     #[test]
-    fn a_truncated_listing_assumes_a_paths_match_and_only_a_listed_hit_promises_the_run() {
+    fn a_truncated_listing_assumes_a_paths_match() {
         let yaml = "engine: nixery.dev/x\nwhen:\n  - event: push\n    branch: ['**']\n    paths: ['src/**']\n";
         assert_eq!(
             compile(
@@ -472,39 +450,6 @@ mod tests {
             assumed.workflows.len(),
             1,
             "a listing the record couldn't hold rules no glob out"
-        );
-        assert_eq!(assumed.workflows[0].paths, PathMatch::Assumed);
-        assert!(
-            !assumed.any_listed_match(),
-            "spindle reads the same truncated listing and skips this run"
-        );
-
-        let mut budget = knot_types::ChangedFilesBudget::new();
-        let _ = budget.admit(knot_types::RepoPath::new("src/deep/main.rs").unwrap());
-        let _ = budget.truncate();
-        let listed = compile(
-            &[raw("ci.yml", yaml)],
-            &push("refs/heads/main"),
-            &budget.finish(),
-        );
-        assert_eq!(listed.workflows[0].paths, PathMatch::Listed);
-        assert!(
-            listed.any_listed_match(),
-            "spindle sees the same listed path and runs this workflow"
-        );
-
-        let strongest = compile(
-            &[raw(
-                "ci.yml",
-                "engine: nixery.dev/x\nwhen:\n  - event: push\n    branch: ['**']\n    paths: ['never/**']\n  - event: push\n    branch: ['**']\n",
-            )],
-            &push("refs/heads/main"),
-            &ChangedFiles::unknown(),
-        );
-        assert_eq!(
-            strongest.workflows[0].paths,
-            PathMatch::Listed,
-            "an assumed constraint never weakens an unconstrained one"
         );
     }
 

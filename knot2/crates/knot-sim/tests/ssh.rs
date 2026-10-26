@@ -202,7 +202,6 @@ async fn spawn(published_line: String) -> Server {
         admission: knot_types::AdmissionPolicy::Closed,
         max_pack_bytes: knot_xrpc::MaxWireBytes::new(1 << 30),
         archive_limit: knot_git::ArchiveLimit::default(),
-        ci_logs: None,
     }));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();

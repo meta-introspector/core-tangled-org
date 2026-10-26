@@ -352,7 +352,6 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
             admission: AdmissionPolicy::Closed,
             max_pack_bytes: knot_xrpc::MaxWireBytes::new(1 << 30),
             archive_limit: knot_git::ArchiveLimit::default(),
-            ci_logs: None,
         })
         .with_lfs(lfs.clone(), 16),
     );
@@ -367,7 +366,6 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
     let xrpc_state = Arc::new(knot_xrpc::XrpcState {
         imports,
         handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
-        ci_logs: None,
         layout: layout.clone(),
         index: Arc::clone(&index),
         atproto,

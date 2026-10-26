@@ -1,8 +1,8 @@
 use knot_git::{EntryKind, RefUpdate, Repo};
-use knot_messages::{CiLogsKey, PushMessages, UrlKey};
+use knot_messages::{PushMessages, UrlKey};
 use knot_types::{
-    AccountDid, AppviewEndpoint, BranchName, ChangedFiles, CiLogsAddr, Handle, Listing, Oid,
-    OriginUrl, OwnerDid, RefName, RefTransition, RepoDid, RepoPath, RepoRkey,
+    AccountDid, AppviewEndpoint, BranchName, ChangedFiles, Handle, Listing, Oid, OriginUrl,
+    OwnerDid, RefName, RefTransition, RepoDid, RepoPath, RepoRkey,
 };
 use knot_workflow::{Compiled, RawWorkflow, Trigger, WorkflowName};
 use url::Url;
@@ -16,10 +16,7 @@ pub struct Actor {
 
 pub enum Ci {
     Skip,
-    Compile {
-        logs: Option<CiLogsAddr>,
-        verbose: bool,
-    },
+    Compile { verbose: bool },
 }
 
 pub enum OwnerLabel {
@@ -230,7 +227,7 @@ fn ci_messages(
     changed: &ChangedFiles,
     context: &PushContext,
 ) -> Vec<String> {
-    let Ci::Compile { logs, verbose } = context.ci else {
+    let Ci::Compile { verbose } = context.ci else {
         return Vec::new();
     };
     let Some(new) = transition.new_oid() else {
@@ -238,18 +235,16 @@ fn ci_messages(
     };
     let templates = context.messages;
     let raws = read_workflows(repo, new);
-    let compiled = knot_workflow::compile(
+    let Compiled {
+        workflows,
+        diagnostics,
+    } = knot_workflow::compile(
         &raws,
         &Trigger::Push {
             ref_name: name.clone(),
         },
         changed,
     );
-    let listed = compiled.any_listed_match();
-    let Compiled {
-        workflows,
-        diagnostics,
-    } = compiled;
     let mut messages = diagnostics.errors;
     if *verbose {
         let clean = messages.is_empty() && diagnostics.warnings.is_empty();
@@ -259,14 +254,6 @@ fn ci_messages(
             (false, true) => messages.extend(templates.pipeline_clean.text_lines()),
             (false, false) => {}
         }
-    }
-    if let Some(addr) = logs.as_ref().filter(|_| listed) {
-        messages.extend(templates.ci_logs.lines(|key| match key {
-            CiLogsKey::Host => addr.host().to_string(),
-            CiLogsKey::Port => addr.port().to_string(),
-            CiLogsKey::Repo => context.actor.repo.to_string(),
-            CiLogsKey::Sha => new.to_hex(),
-        }));
     }
     messages
 }

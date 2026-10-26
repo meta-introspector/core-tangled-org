@@ -379,9 +379,12 @@ once they are older than `lfs.gc_grace_secs` (two weeks).
 
 ## CI logs over SSH
 
-With `[ci] logs_addr` set, push output ends with
-`ssh -t -p <port> <host> <repo DID> <commit>`. The `cilogs` service
-answers that address (`nix build .#cilogs`, or `nixosModules.cilogs`).
+When a push schedules a pipeline, the knot prints what the spindle
+answered to its notification, for example
+`ssh -t -p <port> <host> <repo DID> <commit>` from a spindle with
+`SPINDLE_SERVER_LOGS_ADDR` set. The knot waits at most two seconds for
+that answer. The `cilogs` service answers that address
+(`nix build .#cilogs`, or `nixosModules.cilogs`).
 It keeps no state besides its host key: per connection it reads the
 repository's manifest from its knot, takes the spindle from the
 manifest's `did:web`, and follows the run over that spindle's

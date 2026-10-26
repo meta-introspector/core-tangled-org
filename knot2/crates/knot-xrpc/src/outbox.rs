@@ -8,7 +8,7 @@ use knot_resource::{FileMode, atomic_write_bytes};
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{RepoDid, ServiceDid, UnixSeconds};
 use serde::{Deserialize, Serialize};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, oneshot};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
@@ -58,6 +58,8 @@ struct Inner {
     next_id: u64,
     backoff: HashMap<ServiceDid, Backoff>,
     in_flight: HashSet<ServiceDid>,
+    // only an entry's first attempt answers, a retry lands after the push output is gone
+    pushers: HashMap<u64, oneshot::Sender<Option<String>>>,
     #[cfg(test)]
     writes: usize,
 }
@@ -131,6 +133,7 @@ impl Outbox {
                 next_id,
                 backoff: HashMap::new(),
                 in_flight: HashSet::new(),
+                pushers: HashMap::new(),
                 #[cfg(test)]
                 writes: 0,
             }),
@@ -145,15 +148,20 @@ impl Outbox {
         repo: &RepoDid,
         events: Vec<(String, serde_json::Value)>,
         now: UnixSeconds,
-    ) {
+    ) -> Vec<oneshot::Receiver<Option<String>>> {
         if events.is_empty() {
-            return;
+            return Vec::new();
         }
         let mut inner = self.inner.lock().expect("outbox lock isn't poisoned");
+        inner.pushers.retain(|_, pusher| !pusher.is_closed());
+        let mut replies = Vec::new();
         for (ref_name, body) in events {
             self.make_room(&mut inner, spindle);
             let id = inner.next_id;
             inner.next_id += 1;
+            let (pusher, reply) = oneshot::channel();
+            inner.pushers.insert(id, pusher);
+            replies.push(reply);
             inner.entries.push_back(Entry {
                 id,
                 spindle: spindle.clone(),
@@ -167,6 +175,7 @@ impl Outbox {
         self.persist(&mut inner);
         drop(inner);
         self.wake.notify_one();
+        replies
     }
 
     fn make_room(&self, inner: &mut Inner, spindle: &ServiceDid) {
@@ -278,11 +287,14 @@ impl Outbox {
     }
 
     /// a claimed entry that never settles keeps its spindle blocked for good
-    fn settle(&self, entry: &Entry, result: Result<(), Failure>, now: Instant) {
+    fn settle(&self, entry: &Entry, result: Result<Option<String>, Failure>, now: Instant) {
         let mut inner = self.inner.lock().expect("outbox lock isn't poisoned");
         inner.in_flight.remove(&entry.spindle);
+        if let Some(pusher) = inner.pushers.remove(&entry.id) {
+            let _ = pusher.send(result.as_ref().ok().cloned().flatten());
+        }
         match result {
-            Ok(()) => {
+            Ok(_) => {
                 inner.entries.retain(|queued| queued.id != entry.id);
                 inner.backoff.remove(&entry.spindle);
                 self.persist(&mut inner);
@@ -342,20 +354,20 @@ pub(crate) async fn deliver<H: HttpTransport, C: Clock>(
     atproto: &Atproto<H, C>,
     auth: &dyn PointerAuthorizer,
     entry: &Entry,
-) -> Result<(), AtprotoError> {
+) -> Result<Option<String>, AtprotoError> {
     let answer = atproto
         .notify_spindle(auth, &entry.spindle, entry.body.to_string().into())
         .await?;
-    let pipeline = match &answer {
-        SpindleAnswer::Scheduled(id) => Some(id.as_str()),
-        SpindleAnswer::Nothing => None,
+    let (pipeline, message) = match answer {
+        SpindleAnswer::Scheduled { pipeline, message } => (Some(pipeline), message),
+        SpindleAnswer::Nothing => (None, None),
         SpindleAnswer::Malformed(problem) => {
             tracing::warn!(
                 spindle = entry.spindle.as_str(),
                 problem = problem.as_str(),
                 "the spindle's answer to the push wasn't readable, counting it delivered"
             );
-            None
+            (None, None)
         }
     };
     tracing::info!(
@@ -365,7 +377,7 @@ pub(crate) async fn deliver<H: HttpTransport, C: Clock>(
         pipeline,
         "the spindle heard of the push"
     );
-    Ok(())
+    Ok(message)
 }
 
 async fn attempt<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>, entry: Entry) {
@@ -522,8 +534,9 @@ mod tests {
                 let body: serde_json::Value =
                     serde_json::from_slice(request.body.as_ref().unwrap()).unwrap();
                 let ref_name = body["event"]["ref"].as_str().unwrap().to_string();
+                let answer = serde_json::json!({ "pipeline": "3kabc", "message": format!("follow {ref_name}") });
                 taken.lock().unwrap().push((host, ref_name));
-                Ok(reply(200, "{}".to_string()))
+                Ok(reply(200, answer.to_string()))
             })
         };
         let atproto = Atproto::new(
@@ -567,6 +580,51 @@ mod tests {
             .iter()
             .map(|(_, body)| body["event"]["ref"].as_str().unwrap().to_string())
             .collect()
+    }
+
+    #[tokio::test]
+    async fn the_pusher_hears_what_the_spindle_said_on_the_first_attempt() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = outbox(dir.path());
+        let world = spindles(0, None);
+        let mut replies = outbox.enqueue_all(
+            &spindle(SPINDLE),
+            &RepoDid::new("did:plc:squid").unwrap(),
+            vec![(
+                "refs/heads/main".to_string(),
+                serde_json::json!({ "event": { "ref": "refs/heads/main" } }),
+            )],
+            UnixSeconds::new(START_SECS),
+        );
+        pump(&outbox, &world, Instant::now()).await;
+        assert_eq!(
+            replies.remove(0).await.unwrap(),
+            Some("follow refs/heads/main".to_string())
+        );
+        assert_eq!(world.taken.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn a_failed_first_attempt_tells_the_pusher_nothing_and_the_retry_still_delivers_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = outbox(dir.path());
+        let world = spindles(1, None);
+        let mut replies = outbox.enqueue_all(
+            &spindle(SPINDLE),
+            &RepoDid::new("did:plc:squid").unwrap(),
+            vec![(
+                "refs/heads/main".to_string(),
+                serde_json::json!({ "event": { "ref": "refs/heads/main" } }),
+            )],
+            UnixSeconds::new(START_SECS),
+        );
+        let t0 = Instant::now();
+        pump(&outbox, &world, t0).await;
+        assert_eq!(replies.remove(0).await.unwrap(), None);
+        pump(&outbox, &world, t0 + Duration::from_secs(1)).await;
+        assert_eq!(world.attempts.load(Ordering::SeqCst), 2);
+        assert_eq!(world.taken.lock().unwrap().len(), 1);
+        assert!(outbox.queued().is_empty());
     }
 
     #[test]
@@ -710,7 +768,7 @@ mod tests {
             refs(first.clone()),
             ["refs/heads/slow-1", "refs/heads/fast-1"]
         );
-        outbox.settle(&first[1], Ok(()), t0);
+        outbox.settle(&first[1], Ok(None), t0);
 
         let second = outbox.claim_due(t0, wall);
         assert_eq!(

@@ -17,7 +17,7 @@ use knot_maintenance::MaintenanceHandle;
 use knot_pack::{MaxWireBytes, PackLimits};
 use knot_runtime::{Clock, Entropy, HttpTransport, OsEntropy};
 use knot_types::{
-    AccountDid, ActorId, AdmissionPolicy, AppviewEndpoint, CiLogsAddr, KnotHostname, TrustedProxies,
+    AccountDid, ActorId, AdmissionPolicy, AppviewEndpoint, KnotHostname, TrustedProxies,
 };
 use russh::keys::ssh_key::rand_core;
 use russh::keys::{Algorithm, PrivateKey, ssh_key};
@@ -69,7 +69,6 @@ pub struct SshState<H, C> {
     limits: PackLimits,
     max_pack_bytes: MaxWireBytes,
     archive_limit: ArchiveLimit,
-    ci_logs: Option<CiLogsAddr>,
     slots: Slots,
     lookup_slots: ResolveSlots,
     lookup_peers: Arc<PreAuthLimiter>,
@@ -102,7 +101,6 @@ pub struct SshConfig<H, C> {
     pub admission: AdmissionPolicy,
     pub max_pack_bytes: MaxWireBytes,
     pub archive_limit: ArchiveLimit,
-    pub ci_logs: Option<CiLogsAddr>,
 }
 
 impl<H: HttpTransport, C: Clock> SshState<H, C> {
@@ -118,7 +116,6 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             admission,
             max_pack_bytes,
             archive_limit,
-            ci_logs,
         } = config;
         Self {
             layout,
@@ -132,7 +129,6 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             limits: PackLimits::default(),
             max_pack_bytes,
             archive_limit,
-            ci_logs,
             slots: Slots::for_machine(),
             lookup_slots: ResolveSlots::new(MAX_INFLIGHT_LOOKUPS),
             lookup_peers: Arc::new(PreAuthLimiter::with_config(LimitConfig {
