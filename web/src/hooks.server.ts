@@ -1,5 +1,8 @@
-import { isHandle } from "@atcute/lexicons/syntax";
+import { isDid, isHandle } from "@atcute/lexicons/syntax";
+import { redirect, type RequestEvent } from "@sveltejs/kit";
 import type { Handle } from "@sveltejs/kit/hooks";
+import { createBobbinClient } from "#lib/api/client.ts";
+import { resolveRepoByRepoDid } from "#lib/api/repo.ts";
 import { getConfig } from "#lib/server/config.ts";
 import { themeAttribute, themeFromCookies } from "#lib/theme.ts";
 
@@ -39,10 +42,21 @@ const withSecurityHeaders = (res: Response): Response => {
 	}
 };
 
+// kit answers a malformed uri with a 400 once it routes, so don't throw before that
+const decodeOrEmpty = (segment: string) => {
+	try {
+		return decodeURIComponent(segment);
+	} catch {
+		return "";
+	}
+};
+
+const firstSegment = (url: URL) => /^\/([^/]*)(.*)$/.exec(url.pathname) ?? [];
+
 // links from the old appview: /tangled.sh/x means /tangled.org/x, and a handle
 // may be written with a leading @
 const legacyRedirect = (url: URL): Response | undefined => {
-	const [, first = "", rest = ""] = /^\/([^/]*)(.*)$/.exec(url.pathname) ?? [];
+	const [, first = "", rest = ""] = firstSegment(url);
 	const segment = first.replace(/^%40/i, "@");
 	const redirect = (status: number, handle: string) =>
 		new Response(null, { status, headers: { location: `/${handle}${rest}${url.search}` } });
@@ -52,9 +66,22 @@ const legacyRedirect = (url: URL): Response | undefined => {
 	return undefined;
 };
 
+// a repo did permalink goes to the repo's url with whatever path follows, even one no
+// route matches. thrown, so a client navigation's data request gets it as data
+const repoDidRedirect = async (event: RequestEvent) => {
+	const [, first = "", rest = ""] = firstSegment(event.url);
+	const did = decodeOrEmpty(first);
+	// git clones the permalink, that route sends it to the knot in one hop
+	if (!isDid(did) || event.route.id === "/[handle]/info/refs") return;
+	const ctx = createBobbinClient({ serviceUrl: getConfig().bobbinUrl, fetch: event.fetch });
+	const repo = await resolveRepoByRepoDid(ctx, did);
+	if (repo) redirect(307, `/${repo.owner}/${repo.name}${rest}${event.url.search}`);
+};
+
 export const handle: Handle = async ({ event, resolve }) => {
 	const legacy = legacyRedirect(event.url);
 	if (legacy) return legacy;
+	await repoDidRedirect(event);
 
 	// Keep bobbin off the public network. In Cloudflare this is a Worker
 	// service binding; the browser only ever sees the web origin.

@@ -44,19 +44,9 @@ export const load: LayoutServerLoad = async (event) => {
 
 	// server awaits for 404s and redirects, client navigation streams for instant commit
 	const resolved = (async () => {
-		const doc = await resolveMiniDoc(ctx, identifier).catch(async (cause) => {
-			if (isDid(identifier)) {
-				const repo = await resolveRepoByRepoDid(ctx, identifier);
-				if (repo) {
-					const prefix = `/${event.params.handle}`;
-					const remainder = event.url.pathname.startsWith(prefix)
-						? event.url.pathname.slice(prefix.length)
-						: "";
-					redirect(307, `/${repo.owner}/${repo.name}${remainder}${event.url.search}`);
-				}
-			}
-			return toHttpError(cause, "Could not resolve user");
-		});
+		const doc = await resolveMiniDoc(ctx, identifier).catch((cause) =>
+			toHttpError(cause, "Could not resolve user")
+		);
 		const view = await resolveRepoByName(ctx, doc.did, name).catch((cause) =>
 			toHttpError(cause, "Could not load repository")
 		);

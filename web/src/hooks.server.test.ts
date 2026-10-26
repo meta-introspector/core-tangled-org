@@ -1,14 +1,23 @@
+import { isRedirect } from "@sveltejs/kit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { handle } from "./hooks.server";
 
-const config = vi.hoisted(() => ({ sitemapUrl: "" }));
+const config = vi.hoisted(() => ({ sitemapUrl: "", bobbinUrl: "https://bobbin.test" }));
 vi.mock("#lib/server/config.ts", () => ({ getConfig: () => config }));
+const repos = vi.hoisted(() => ({ resolveRepoByRepoDid: vi.fn() }));
+vi.mock("#lib/api/repo.ts", () => repos);
 
-const run = (path: string, binding?: (request: Request) => Promise<Response>) => {
+const run = (
+	path: string,
+	binding?: (request: Request) => Promise<Response>,
+	routeId: string | null = null
+) => {
 	const resolve = vi.fn(async () => new Response("page"));
 	const url = new URL(`https://next.tangled.org${path}`);
 	const event = {
 		url,
+		route: { id: routeId },
+		fetch: vi.fn(),
 		request: new Request(url),
 		platform: binding ? { env: { SITEMAP: { fetch: binding } } } : undefined
 	};
@@ -17,6 +26,7 @@ const run = (path: string, binding?: (request: Request) => Promise<Response>) =>
 
 beforeEach(() => {
 	config.sitemapUrl = "";
+	repos.resolveRepoByRepoDid.mockReset().mockResolvedValue(null);
 	vi.spyOn(console, "warn").mockImplementation(() => {});
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -51,11 +61,65 @@ describe("handle: legacy redirects", () => {
 		"/@not a handle",
 		"/settings",
 		"/login",
-		"/alice.test/@core"
+		"/alice.test/@core",
+		"/%E0%A4%A/core",
+		"/%zz"
 	])("leaves %s to the routes", async (path) => {
 		const { res, resolve } = run(path);
 		await res;
 		expect(resolve).toHaveBeenCalled();
+	});
+});
+
+describe("handle: repo did permalinks", () => {
+	const repoDid = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
+	const redirected = async (res: ReturnType<typeof handle>) => {
+		try {
+			await res;
+		} catch (thrown) {
+			if (isRedirect(thrown)) return [thrown.status, thrown.location];
+			throw thrown;
+		}
+		return null;
+	};
+
+	beforeEach(() => {
+		repos.resolveRepoByRepoDid.mockImplementation(async (_, did: string) =>
+			did === repoDid ? { owner: "tangled.org", name: "core" } : null
+		);
+	});
+
+	it.each([
+		["", "/tangled.org/core"],
+		["/issues", "/tangled.org/core/issues"],
+		["/issues/12", "/tangled.org/core/issues/12"],
+		["/tree/main/web/src?x=1", "/tangled.org/core/tree/main/web/src?x=1"]
+	])("sends the repo did%s to the repo", async (rest, location) => {
+		const { res, resolve } = run(`/${repoDid}${rest}`);
+		expect(await redirected(res)).toEqual([307, location]);
+		expect(resolve).not.toHaveBeenCalled();
+	});
+
+	it.each(["/did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", "/did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/core"])(
+		"leaves %s, a did that isn't a repo, to the routes",
+		async (path) => {
+			const { res, resolve } = run(path);
+			expect(await redirected(res)).toBeNull();
+			expect(resolve).toHaveBeenCalled();
+		}
+	);
+
+	it("leaves git's info/refs at the permalink to its route without a lookup", async () => {
+		const { res, resolve } = run(`/${repoDid}/info/refs`, undefined, "/[handle]/info/refs");
+		expect(await redirected(res)).toBeNull();
+		expect(resolve).toHaveBeenCalled();
+		expect(repos.resolveRepoByRepoDid).not.toHaveBeenCalled();
+	});
+
+	it("doesn't look up a handle", async () => {
+		const { res } = run("/tangled.org/core");
+		await res;
+		expect(repos.resolveRepoByRepoDid).not.toHaveBeenCalled();
 	});
 });
 

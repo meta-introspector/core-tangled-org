@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
 import { load as handleLayoutLoad } from "#routes/[handle]/+layout.ts";
-import { load as repoLayoutLoad } from "#routes/[handle]/[repo]/+layout.server.ts";
 import { REPO_OWNER_DOCS } from "#lib/api/descriptors.ts";
 import { ACCOUNT_MODERATION, PROFILE_MODERATION } from "#lib/api/moderationLabels.ts";
 import { TYPE_MINIDOC, type LabelsDescriptor, type Sidecar } from "#lib/api/enrich.ts";
@@ -127,25 +126,6 @@ describe("/[handle] repoDID navigation", () => {
 		await expect(handleLayoutLoad(event)).rejects.toMatchObject({
 			status: 307,
 			location: "/tangled.org/core?tab=stars"
-		});
-	});
-
-	it("redirects /[repoDID]/[subpath] to /[ownerHandle]/[repoName]/[subpath]", async () => {
-		const fetchMock = makeMockFetch();
-		const event = {
-			url: new URL(`http://web.test/${REPO_DID}/issues`),
-			params: { handle: REPO_DID, repo: "issues" },
-			fetch: fetchMock,
-			parent: async () => ({
-				publicConfig: { bobbinUrl: "https://bobbin.test" },
-				auth: null
-			}),
-			route: { id: "/[handle]/[repo]/issues" }
-		} as never;
-
-		await expect(repoLayoutLoad(event)).rejects.toMatchObject({
-			status: 307,
-			location: "/tangled.org/core/issues"
 		});
 	});
 });
