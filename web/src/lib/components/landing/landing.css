@@ -85,7 +85,7 @@
 		--text-section: 2.5rem;
 		--gutter: 24px;
 		/* Under the centre of the navbar's logo mark, which starts at the column's edge. */
-		--rail-x: 12px;
+		--rail-x: 16px;
 		/* The content keeps the hero's 980px and ends where the navbar does. */
 		--rail-lane: calc(var(--page-w) - var(--content-w));
 		--rail-end: 0px;

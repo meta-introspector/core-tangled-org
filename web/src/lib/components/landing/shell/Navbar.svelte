@@ -20,7 +20,7 @@
 	<Container class="bar">
 		<div class="left">
 			<a class="brand" href={resolve("/")} aria-label="Tangled home">
-				<AnimatedLogo wordmark class="h-6" />
+				<AnimatedLogo wordmark class="h-8" />
 			</a>
 			<nav class="links" aria-label="Main">
 				{#each NAV as link (link.label)}
@@ -90,6 +90,7 @@
 	.brand {
 		display: flex;
 		align-items: center;
+		translate: 0 1.25px;
 		color: var(--text);
 	}
 

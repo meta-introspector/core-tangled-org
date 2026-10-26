@@ -49,7 +49,7 @@
 	<div class="sheet">
 		<div class="head">
 			<a class="brand" href={resolve("/")} onclick={() => (open = false)}>
-				<Logo wordmark class="h-6" />
+				<Logo wordmark class="h-8" />
 			</a>
 			<Button
 				size="large"
@@ -117,6 +117,7 @@
 	.brand {
 		display: flex;
 		align-items: center;
+		translate: 0 1.25px;
 	}
 	nav {
 		flex: 1;
