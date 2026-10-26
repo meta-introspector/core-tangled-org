@@ -44,8 +44,7 @@ const DEV_REDIRECT_URI = `http://127.0.0.1:${import.meta.env.VITE_DEV_PORT ?? "5
 
 // local dev (localinfra) points these at the local pds/plc; defaults are the public network.
 const HANDLE_RESOLVER_URLS = handleResolverUrls(
-	import.meta.env.VITE_HANDLE_RESOLVER_URL as string | undefined,
-	"https://public.api.bsky.app"
+	import.meta.env.VITE_HANDLE_RESOLVER_URL as string | undefined
 );
 const PLC_DIRECTORY_URL = (import.meta.env.VITE_PLC_DIRECTORY_URL as string | undefined)?.replace(
 	/\/+$/,

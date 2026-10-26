@@ -1,6 +1,10 @@
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import type { HandleResolver } from "@atcute/identity-resolver";
-import { FallbackHandleResolver, handleResolverUrls } from "#lib/auth/handleResolver.ts";
+import {
+	FallbackHandleResolver,
+	handleResolverFor,
+	handleResolverUrls
+} from "#lib/auth/handleResolver.ts";
 
 const answering = (did: string): HandleResolver => ({
 	resolve: vi.fn(async () => did as `did:plc:${string}`)
@@ -14,12 +18,66 @@ const refusing = (message: string): HandleResolver => ({
 
 describe("handleResolverUrls", () => {
 	test.each([
-		[undefined, ["https://public.api.bsky.app"]],
-		["", ["https://public.api.bsky.app"]],
+		[undefined, []],
+		["", []],
 		["https://pds.test/", ["https://pds.test"]],
 		["https://tranquil.test, https://pds.test/", ["https://tranquil.test", "https://pds.test"]]
 	])("reads %j", (raw, expected) => {
-		expect(handleResolverUrls(raw, "https://public.api.bsky.app")).toEqual(expected);
+		expect(handleResolverUrls(raw)).toEqual(expected);
+	});
+});
+
+describe("handleResolverFor without urls", () => {
+	afterEach(() => vi.unstubAllGlobals());
+
+	const network = (routes: Record<string, () => Response>) =>
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async (input: URL) => {
+				const answer = routes[input.hostname];
+				if (!answer) throw new TypeError(`unexpected fetch of ${input}`);
+				return answer();
+			})
+		);
+
+	const notFound = () => new Response("", { status: 404 });
+	const dns =
+		(Status: number, answers: string[] = []) =>
+		() =>
+			Response.json({
+				Status,
+				TC: false,
+				RD: true,
+				RA: true,
+				AD: false,
+				CD: false,
+				Question: [{ name: "_atproto.x", type: 16 }],
+				Answer: answers.map((data) => ({ name: "_atproto.x", type: 16, TTL: 60, data }))
+			});
+
+	test("asks the handle's own host for a handle with no dns record", async () => {
+		network({
+			"cloudflare-dns.com": dns(3),
+			"new.tngl.sh": () => new Response("did:plc:abcdefghijklmnopqrstuvwx\n")
+		});
+		expect(await handleResolverFor([]).resolve("new.tngl.sh")).toBe(
+			"did:plc:abcdefghijklmnopqrstuvwx"
+		);
+	});
+
+	test("reads the dns record when the handle's host answers nothing", async () => {
+		network({
+			"cloudflare-dns.com": dns(0, ["did=did:plc:abcdefghijklmnopqrstuvwx"]),
+			"example.com": notFound
+		});
+		expect(await handleResolverFor([]).resolve("example.com")).toBe(
+			"did:plc:abcdefghijklmnopqrstuvwx"
+		);
+	});
+
+	test("fails when neither answers", async () => {
+		network({ "cloudflare-dns.com": dns(3), "nobody.test": notFound });
+		await expect(handleResolverFor([]).resolve("nobody.test")).rejects.toThrow();
 	});
 });
 
