@@ -206,6 +206,10 @@ func invalidRequest(err error) xrpcerr.XrpcError {
 	return xrpcerr.NewXrpcError(xrpcerr.WithTag("InvalidRequest"), xrpcerr.WithError(err))
 }
 
+func pipelineNotFound(err error) xrpcerr.XrpcError {
+	return xrpcerr.NewXrpcError(xrpcerr.WithTag("PipelineNotFound"), xrpcerr.WithError(err))
+}
+
 // this is slightly different from http_util::write_error to follow the spec:
 //
 // the json object returned must include an "error" and a "message"

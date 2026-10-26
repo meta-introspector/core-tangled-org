@@ -33,7 +33,21 @@
             }
           }
         }
-      }
+      },
+      "errors": [
+        {
+          "name": "InvalidRequest",
+          "description": "Invalid request parameters"
+        },
+        {
+          "name": "RepoNotFound",
+          "description": "Repository not found"
+        },
+        {
+          "name": "PipelineNotFound",
+          "description": "Pipeline not found in this repository"
+        }
+      ]
     }
   }
 }

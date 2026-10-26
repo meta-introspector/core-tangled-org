@@ -1,7 +1,9 @@
 package xrpc
 
 import (
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -28,14 +30,14 @@ func (x *Xrpc) handleOrgTangledCiCancelPipeline(w http.ResponseWriter, r *http.R
 
 	var input org_tangled.CiCancelPipeline_Input
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		fail(xrpcerr.GenericError(err))
+		fail(invalidRequest(err))
 		return
 	}
 
 	// pipeline ids are opaque, any format. the GetPipeline + repo-ownership check
 	// below is the real gate; it also covers existence.
 	if input.Pipeline == "" {
-		fail(xrpcerr.GenericError(fmt.Errorf("pipeline is required")))
+		fail(invalidRequest(fmt.Errorf("pipeline is required")))
 		return
 	}
 
@@ -47,6 +49,10 @@ func (x *Xrpc) handleOrgTangledCiCancelPipeline(w http.ResponseWriter, r *http.R
 	// the actor is only authorized against input.Repo, so make sure the
 	// pipeline actually belongs to it before cancelling anything
 	p, err := x.Db.GetPipeline(r.Context(), models.PipelineId(input.Pipeline))
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(pipelineNotFound(fmt.Errorf("pipeline %s not found", input.Pipeline)))
+		return
+	}
 	if err != nil {
 		fail(xrpcerr.GenericError(fmt.Errorf("failed to get pipeline: %w", err)))
 		return

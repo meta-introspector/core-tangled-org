@@ -24,7 +24,7 @@ func (x *Xrpc) handleOrgTangledCiTriggerPipeline(w http.ResponseWriter, r *http.
 
 	var input org_tangled.CiTriggerPipeline_Input
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		fail(xrpcerr.GenericError(err))
+		fail(invalidRequest(err))
 		return
 	}
 
@@ -42,7 +42,7 @@ func (x *Xrpc) handleOrgTangledCiTriggerPipeline(w http.ResponseWriter, r *http.
 
 	switch {
 	case input.Trigger == nil:
-		fail(xrpcerr.GenericError(fmt.Errorf("trigger is required")))
+		fail(invalidRequest(fmt.Errorf("trigger is required")))
 		return
 
 	case input.Trigger.CiTriggerManual != nil:
@@ -63,13 +63,13 @@ func (x *Xrpc) handleOrgTangledCiTriggerPipeline(w http.ResponseWriter, r *http.
 		sha = deref(pr.SourceSha)
 		parsed, err := parseOptionalDID("sourceRepo", pr.SourceRepo)
 		if err != nil {
-			fail(xrpcerr.GenericError(err))
+			fail(invalidRequest(err))
 			return
 		}
 		sourceRepo = parsed
 
 		if deref(pr.TargetBranch) == "" {
-			fail(xrpcerr.GenericError(fmt.Errorf("pull request trigger targetBranch is required")))
+			fail(invalidRequest(fmt.Errorf("pull request trigger targetBranch is required")))
 			return
 		}
 
@@ -90,7 +90,7 @@ func (x *Xrpc) handleOrgTangledCiTriggerPipeline(w http.ResponseWriter, r *http.
 		}
 
 	default:
-		fail(xrpcerr.GenericError(fmt.Errorf("unsupported trigger variant")))
+		fail(invalidRequest(fmt.Errorf("unsupported trigger variant")))
 		return
 	}
 
@@ -111,7 +111,7 @@ func (x *Xrpc) handleOrgTangledCiTriggerPipeline(w http.ResponseWriter, r *http.
 		return
 	}
 	if errors.Is(err, ErrNoMatchingWorkflows) {
-		fail(xrpcerr.GenericError(err))
+		fail(invalidRequest(err))
 		return
 	}
 	if err != nil {

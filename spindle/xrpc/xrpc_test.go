@@ -32,16 +32,20 @@ type mockTrigger struct {
 	triggered           bool
 	actor               syntax.DID
 	workflowDefinitions []*models.WorkflowDefinition
+	err                 error
 }
 
 func (m *mockTrigger) TriggerManual(ctx context.Context, actor, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull PullContext, inputs []*workflow.TriggerPair) (models.PipelineId, error) {
 	m.triggered = true
 	m.actor = actor
+	if m.err != nil {
+		return "", m.err
+	}
 	return "testrkey", nil
 }
 
 func (m *mockTrigger) ListWorkflowDefinitions(context.Context, syntax.DID, string) ([]*models.WorkflowDefinition, error) {
-	return m.workflowDefinitions, nil
+	return m.workflowDefinitions, m.err
 }
 
 func createTestPipeline(t *testing.T, database *db.DB, id models.PipelineId, raw workflow.PipelineSpec) {

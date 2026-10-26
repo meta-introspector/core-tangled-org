@@ -88,7 +88,7 @@ func repoRequestStatus(xerr xrpcerr.XrpcError) int {
 	switch xerr.Tag {
 	case "InvalidRequest":
 		status = http.StatusBadRequest
-	case "RepoNotFound":
+	case "RepoNotFound", "PipelineNotFound":
 		status = http.StatusNotFound
 	case "MissingActorDid":
 		status = http.StatusUnauthorized

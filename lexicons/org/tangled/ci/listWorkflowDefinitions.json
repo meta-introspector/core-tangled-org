@@ -47,6 +47,10 @@
         {
           "name": "RepoNotFound",
           "description": "Repository not found"
+        },
+        {
+          "name": "RefNotFound",
+          "description": "No branch or tag of the repository has this name"
         }
       ]
     }

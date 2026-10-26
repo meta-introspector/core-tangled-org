@@ -18,7 +18,7 @@ func (x *Xrpc) handleOrgTangledCiGetPipeline(w http.ResponseWriter, r *http.Requ
 	p, err := x.Db.GetPipeline(r.Context(), models.PipelineId(pipeline))
 	if err != nil {
 		if err == sql.ErrNoRows {
-			writeError(w, xrpcerr.NewXrpcError(xrpcerr.WithTag("PipelineNotFound"), xrpcerr.WithError(err)), http.StatusNotFound)
+			writeError(w, pipelineNotFound(err), http.StatusNotFound)
 			return
 		}
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
