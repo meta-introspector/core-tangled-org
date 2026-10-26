@@ -289,7 +289,7 @@
 					{/if}
 					{#if !email.primary}
 						<Button
-							variant="destructive"
+							variant="danger"
 							icon={Trash}
 							disabled={deleteOne.loading}
 							onclick={() => confirmDelete(email.address)}
