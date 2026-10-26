@@ -49,6 +49,7 @@
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Modal from "#lib/components/ui/Modal.svelte";
 	import Textarea from "#lib/components/ui/Textarea.svelte";
+	import Field from "#lib/components/ui/Field.svelte";
 	import NetworkVouches from "#lib/components/profile/NetworkVouches.svelte";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createAction } from "#lib/action.svelte.ts";
@@ -229,15 +230,20 @@
 		</div>
 
 		{#if choice !== "none"}
-			<Textarea
-				bind:value={reason}
-				rows={2}
-				size="small"
-				maxlength={256}
-				resizeable
-				placeholder="Write a reason..."
-				disabled={save.loading}
-			/>
+			<Field subtitle="{[...reason].length}/256 characters">
+				{#snippet children({ id })}
+					<Textarea
+						{id}
+						bind:value={reason}
+						rows={2}
+						size="small"
+						maxlength={256}
+						resizeable
+						placeholder="Write a reason..."
+						disabled={save.loading}
+					/>
+				{/snippet}
+			</Field>
 		{/if}
 
 		<ErrorAlert label={save.error} />
