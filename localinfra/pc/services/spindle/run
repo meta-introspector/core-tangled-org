@@ -19,6 +19,8 @@ export SPINDLE_SERVER_JETSTREAM_ENDPOINT=wss://hydrant.tngl.boltless.dev/subscri
 export SPINDLE_SERVER_DEV=true
 export SPINDLE_SERVER_DEV_EXTRA_HOSTS=knot2.tngl.boltless.dev,mirror.tngl.boltless.dev
 export SPINDLE_SERVER_CORS_ORIGINS='*'
+# schedules default to a 5m minimum, too slow for the cron e2e flow
+export SPINDLE_SCHEDULE_MINIMUM_INTERVAL=1m
 export SSL_CERT_FILE=$TNGL_CERTS/root.crt
 
 # 0 is the off switch for these quotas, compose does the same
