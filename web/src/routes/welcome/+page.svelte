@@ -426,7 +426,6 @@
 		>
 			{#snippet start()}
 				<Button
-					variant={githubImport === "done" ? "default" : "primary"}
 					icon={githubImport === "connecting" || githubImport === "importing"
 						? Spinner
 						: Github}

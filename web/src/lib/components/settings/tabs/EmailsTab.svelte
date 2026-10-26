@@ -209,7 +209,6 @@
 							Cancel
 						</Button>
 						<Button
-							variant="primary"
 							type="submit"
 							icon={Send}
 							disabled={!validNewEmail || addOne.loading}
