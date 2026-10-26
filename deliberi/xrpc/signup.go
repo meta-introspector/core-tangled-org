@@ -282,7 +282,7 @@ func (x *Xrpc) AccountGetSignup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	x.writeJSON(w, &tangled.TempAccountGetSignup_Output{Email: inflight.Email})
+	x.writeJSON(w, &tangled.TempAccountGetSignup_Output{Email: inflight.Email, Pds: x.Config.Pds.Host})
 }
 
 func (x *Xrpc) signupLink(token string) string {
@@ -367,7 +367,17 @@ func (x *Xrpc) AccountCompleteSignup(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	x.writeJSON(w, &tangled.TempAccountCompleteSignup_Output{Did: did, Handle: handle})
+	out := &tangled.TempAccountCompleteSignup_Output{Did: did, Handle: handle}
+	if input.RequestUri != nil && *input.RequestUri != "" {
+		// a stock pds has no such route, and the signup still succeeds
+		authorization, err := x.pdsPreauthorize(did, *input.RequestUri)
+		if err != nil {
+			l.Warn("pds did not authorize the new account", "err", err, "did", did)
+		} else {
+			out.Authorization = authorization
+		}
+	}
+	x.writeJSON(w, out)
 }
 
 func (x *Xrpc) provisionAccount(username, password, emailAddr, code string) (did, handle string, err error) {
@@ -414,12 +424,15 @@ func (x *Xrpc) provisionAccount(username, password, emailAddr, code string) (did
 }
 
 func (x *Xrpc) pdsRequest(endpoint string, body any, useAuth bool) (*http.Response, error) {
+	return x.pdsPost("/xrpc/"+endpoint, body, useAuth)
+}
+
+func (x *Xrpc) pdsPost(path string, body any, useAuth bool) (*http.Response, error) {
 	jsonData, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
-	u := fmt.Sprintf("%s/xrpc/%s", x.Config.Pds.Host, endpoint)
-	req, err := http.NewRequest(http.MethodPost, u, bytes.NewBuffer(jsonData))
+	req, err := http.NewRequest(http.MethodPost, x.Config.Pds.Host+path, bytes.NewBuffer(jsonData))
 	if err != nil {
 		return nil, err
 	}
@@ -502,6 +515,28 @@ func (x *Xrpc) pdsCreateAccount(username, password, emailAddr, code string) (did
 		return "", "", fmt.Errorf("failed to decode create account response: %w", err)
 	}
 	return result.DID, handle, nil
+}
+
+// only tangled's pds build has this route (pds/preauthorize.mjs)
+const pdsPreauthorizePath = "/_preauthorize"
+
+func (x *Xrpc) pdsPreauthorize(did, requestUri string) (*tangled.TempAccountCompleteSignup_Authorization, error) {
+	resp, err := x.pdsPost(pdsPreauthorizePath, map[string]string{"did": did, "requestUri": requestUri}, true)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, pdsError(resp, "preauthorize")
+	}
+	var out tangled.TempAccountCompleteSignup_Authorization
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return nil, fmt.Errorf("failed to decode preauthorize response: %w", err)
+	}
+	if out.Code == "" || out.State == "" || out.Iss == "" {
+		return nil, errors.New("preauthorize response is missing code, state or iss")
+	}
+	return &out, nil
 }
 
 func (x *Xrpc) pdsDeleteAccount(did string) error {

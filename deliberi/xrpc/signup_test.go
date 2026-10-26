@@ -34,6 +34,14 @@ type pdsRecorder struct {
 	createAccount []map[string]any
 	adminDeletes  []string
 	rejectCreate  string
+	preauthorize  []map[string]string
+	noPreauthorize bool
+}
+
+func (p *pdsRecorder) Preauthorizations() []map[string]string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]map[string]string(nil), p.preauthorize...)
 }
 
 func (p *pdsRecorder) InviteMints() int {
@@ -96,6 +104,27 @@ func newPdsStub(t *testing.T, rec *pdsRecorder) *httptest.Server {
 		rec.adminDeletes = append(rec.adminDeletes, body["did"])
 		rec.mu.Unlock()
 		w.WriteHeader(http.StatusOK)
+	})
+	mux.HandleFunc(pdsPreauthorizePath, func(w http.ResponseWriter, r *http.Request) {
+		rec.mu.Lock()
+		missing := rec.noPreauthorize
+		rec.mu.Unlock()
+		if missing {
+			http.NotFound(w, r)
+			return
+		}
+		user, pass, ok := r.BasicAuth()
+		if !ok || user != "admin" || pass != testAdminSecret {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		var body map[string]string
+		json.NewDecoder(r.Body).Decode(&body)
+		rec.mu.Lock()
+		rec.preauthorize = append(rec.preauthorize, body)
+		rec.mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"code":"cod-123","state":"state-456","iss":"https://pds.example"}`)
 	})
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -700,8 +729,80 @@ func TestAccountCompleteSignupRollsBackOnAddEmailConflict(t *testing.T) {
 
 // typed mirror of the generated output so the assertions don't depend on codegen
 type tangledTempAccountCompleteSignupOutput struct {
-	Did    string `json:"did"`
-	Handle string `json:"handle"`
+	Did           string `json:"did"`
+	Handle        string `json:"handle"`
+	Authorization *struct {
+		Code  string `json:"code"`
+		State string `json:"state"`
+		Iss   string `json:"iss"`
+	} `json:"authorization"`
+}
+
+func completeSignupWithRequest(t *testing.T, requestUri string, configure func(*pdsRecorder)) (tangledTempAccountCompleteSignupOutput, *pdsRecorder) {
+	t.Helper()
+	router, d, _, pds := newSignupXrpc(t)
+	if configure != nil {
+		configure(pds)
+	}
+	token, _ := generateVerificationToken()
+	if err := db.AddInflightSignup(d, models.InflightSignup{Email: "lena@example.com", InviteCode: testInviteCode, VerificationToken: token}); err != nil {
+		t.Fatalf("seed inflight: %v", err)
+	}
+	body := map[string]string{"token": token, "username": "lenaa", "password": "password1234"}
+	if requestUri != "" {
+		body["requestUri"] = requestUri
+	}
+	raw, _ := json.Marshal(body)
+	rec := postOpen(t, router, "org.tangled.temp.account.completeSignup", string(raw))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	var out tangledTempAccountCompleteSignupOutput
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v; body=%s", err, rec.Body.String())
+	}
+	if out.Did != testNewDid {
+		t.Fatalf("did = %q, want %q", out.Did, testNewDid)
+	}
+	if deletes := pds.AdminDeletes(); len(deletes) != 0 {
+		t.Fatalf("admin deletes = %v, want the account kept", deletes)
+	}
+	return out, pds
+}
+
+func TestAccountCompleteSignupAuthorizesTheBrowsersRequest(t *testing.T) {
+	const requestUri = "urn:ietf:params:oauth:request_uri:req-abc"
+	out, pds := completeSignupWithRequest(t, requestUri, nil)
+
+	calls := pds.Preauthorizations()
+	if len(calls) != 1 || calls[0]["did"] != testNewDid || calls[0]["requestUri"] != requestUri {
+		t.Fatalf("preauthorize calls = %v, want one for %s with %s", calls, testNewDid, requestUri)
+	}
+	if out.Authorization == nil {
+		t.Fatal("authorization missing from the output")
+	}
+	if out.Authorization.Code != "cod-123" || out.Authorization.State != "state-456" || out.Authorization.Iss != "https://pds.example" {
+		t.Fatalf("authorization = %+v, want the pds's code, state and iss", *out.Authorization)
+	}
+}
+
+func TestAccountCompleteSignupWithoutRequestSkipsThePds(t *testing.T) {
+	out, pds := completeSignupWithRequest(t, "", nil)
+	if calls := pds.Preauthorizations(); len(calls) != 0 {
+		t.Fatalf("preauthorize calls = %v, want none", calls)
+	}
+	if out.Authorization != nil {
+		t.Fatalf("authorization = %+v, want none", *out.Authorization)
+	}
+}
+
+func TestAccountCompleteSignupOnAStockPdsStillCreatesTheAccount(t *testing.T) {
+	out, _ := completeSignupWithRequest(t, "urn:ietf:params:oauth:request_uri:req-abc", func(p *pdsRecorder) {
+		p.noPreauthorize = true
+	})
+	if out.Authorization != nil {
+		t.Fatalf("authorization = %+v, want none from a pds without the route", *out.Authorization)
+	}
 }
 
 func getSignup(t *testing.T, router http.Handler, token string) *httptest.ResponseRecorder {
@@ -712,7 +813,8 @@ func getSignup(t *testing.T, router http.Handler, token string) *httptest.Respon
 }
 
 func TestAccountGetSignupReturnsEmail(t *testing.T) {
-	router, d, kvRec, _ := newSignupXrpc(t)
+	var pdsHost string
+	router, d, kvRec, _ := newSignupXrpc(t, func(x *Xrpc) { pdsHost = x.Config.Pds.Host })
 
 	token, _ := generateVerificationToken()
 	if err := db.AddInflightSignup(d, models.InflightSignup{Email: "fay@example.com", InviteCode: testInviteCode, VerificationToken: token}); err != nil {
@@ -725,12 +827,16 @@ func TestAccountGetSignupReturnsEmail(t *testing.T) {
 	}
 	var out struct {
 		Email string `json:"email"`
+		Pds   string `json:"pds"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 		t.Fatalf("decode: %v; body=%s", err, rec.Body.String())
 	}
 	if out.Email != "fay@example.com" {
 		t.Fatalf("email = %q, want fay@example.com", out.Email)
+	}
+	if out.Pds != pdsHost {
+		t.Fatalf("pds = %q, want %q", out.Pds, pdsHost)
 	}
 	if _, err := db.GetInflightByToken(d, token); err != nil {
 		t.Fatalf("lookup consumed the inflight row: %v", err)
