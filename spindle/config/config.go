@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"net"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,6 +39,7 @@ type Server struct {
 	LogMaxBytes       int64     `env:"LOG_MAX_BYTES, default=33554432"` // size of one workflow's stored jsonl log, envelope included, not raw output. output past it is dropped, 0 means no cap
 	DockerSocket      string    `env:"DOCKER_SOCKET"`                   // path to a docker socket to expose to workflow containers
 	CorsOrigins       []string  `env:"CORS_ORIGINS"`                    // origins browsers may call xrpc from, "*" for any. empty leaves cors off
+	LogsAddr          string    `env:"LOGS_ADDR"`                       // host:port of a cilogs ssh server, sent back to a knot whose push scheduled a pipeline
 
 	PriorityKnots          []string `env:"PRIORITY_KNOTS"`                       // knot dids or hosts whose repos get workers and notify slots no other knot can use
 	PriorityRepoJobWorkers int      `env:"PRIORITY_REPO_JOB_WORKERS, default=0"` // repo job workers only the priority knots use, 0 means a quarter of REPO_JOB_WORKERS
@@ -285,6 +288,9 @@ func (c *Config) validate() error {
 	default:
 		return fmt.Errorf("unknown SPINDLE_ROLE %q (want standalone, mill, or executor)", c.Role)
 	}
+	if c.Server.LogsAddr != "" && !isHostPort(c.Server.LogsAddr) {
+		return fmt.Errorf("SPINDLE_SERVER_LOGS_ADDR %q isn't host:port", c.Server.LogsAddr)
+	}
 	switch c.Server.Admission {
 	case AdmissionClosed, AdmissionOpen:
 	default:
@@ -400,6 +406,12 @@ func (c *Config) validate() error {
 		return fmt.Errorf("repo cache storage limit %d MiB would overflow bytes", c.Quota.Repo.CacheStorageMiB)
 	}
 	return nil
+}
+
+func isHostPort(addr string) bool {
+	host, port, err := net.SplitHostPort(addr)
+	n, perr := strconv.ParseUint(port, 10, 16)
+	return err == nil && perr == nil && host != "" && n > 0
 }
 
 func (c *Config) ToDefaults() (quota.Defaults, error) {

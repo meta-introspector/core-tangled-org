@@ -18,6 +18,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/golang-jwt/jwt/v5"
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/xrpc/serviceauth"
@@ -173,9 +174,38 @@ func TestNotifyEventPassesPushToTheSpindle(t *testing.T) {
 
 func TestNotifyEventAnswersAnObjectWithoutAPipeline(t *testing.T) {
 	f := newNotifyFixture(t)
+	f.x.Config = &config.Config{Server: config.Server{LogsAddr: "logs.spindle.test:3333"}}
 	w := f.post(t, f.goodToken(t), pushBody(notifyRepo))
 	if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != "{}" {
 		t.Fatalf("got %d %q, want 200 {}", w.Code, w.Body.String())
+	}
+}
+
+func TestNotifyEventTellsThePusherHowToFollowTheLogs(t *testing.T) {
+	f := newNotifyFixture(t)
+	f.ev.pipeline = "3kabc"
+	f.x.Config = &config.Config{Server: config.Server{LogsAddr: "logs.spindle.test:3333"}}
+
+	w := f.post(t, f.goodToken(t), pushBody(notifyRepo))
+	var out org_tangled.EventNotifyEvent_Output
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Message == nil {
+		t.Fatalf("body = %s (err %v), want a message", w.Body.String(), err)
+	}
+	want := "-> Browse CI logs in your terminal:\n   ssh -t -p 3333 logs.spindle.test " + notifyRepo.String() + " " + strings.Repeat("2", 40)
+	if *out.Message != want {
+		t.Errorf("message = %q, want %q", *out.Message, want)
+	}
+}
+
+func TestNotifyEventSaysNothingWithoutALogsAddr(t *testing.T) {
+	f := newNotifyFixture(t)
+	f.ev.pipeline = "3kabc"
+	f.x.Config = &config.Config{}
+
+	w := f.post(t, f.goodToken(t), pushBody(notifyRepo))
+	var out org_tangled.EventNotifyEvent_Output
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Pipeline == nil || out.Message != nil {
+		t.Fatalf("body = %s (err %v), want a pipeline and no message", w.Body.String(), err)
 	}
 }
 

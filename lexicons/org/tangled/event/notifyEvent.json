@@ -36,6 +36,11 @@
             "pipeline": {
               "type": "string",
               "description": "Spindle-local id of the scheduled pipeline"
+            },
+            "message": {
+              "type": "string",
+              "maxLength": 1000,
+              "description": "Text returned by the server for this push, like how to follow a started CI."
             }
           }
         }

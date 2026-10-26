@@ -62,6 +62,8 @@ func (t *EventNotifyEvent_Input_Event) UnmarshalJSON(b []byte) error {
 
 // EventNotifyEvent_Output is the output of a org.tangled.event.notifyEvent call.
 type EventNotifyEvent_Output struct {
+	// message: Text returned by the server for this push, like how to follow a started CI.
+	Message *string `json:"message,omitempty" cborgen:"message,omitempty"`
 	// pipeline: Spindle-local id of the scheduled pipeline
 	Pipeline *string `json:"pipeline,omitempty" cborgen:"pipeline,omitempty"`
 }

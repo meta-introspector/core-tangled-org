@@ -652,6 +652,17 @@ in
             '';
           };
 
+          logsAddr = mkOption {
+            type = types.nullOr types.str;
+            default = null;
+            example = "logs.spindle.example.com:3333";
+            description = ''
+              `host:port` of a cilogs SSH server that follows this spindle's runs. When a push schedules a
+              pipeline, the spindle answers the knot with {command}`ssh -t -p <port> <host> <repo> <commit>`,
+              which the knot prints in the push output. Unused when the role is executor.
+            '';
+          };
+
           allowList = mkOption {
             type = types.listOf (types.strMatching "did:[a-z0-9]+:[A-Za-z0-9._:-]+");
             default = [];
@@ -847,6 +858,7 @@ in
           "SPINDLE_MILL_MAX_JUMP_CONNECTIONS=${toString cfg.mill.maxJumpConnections}"
         ]
         ++ optionals (cfg.role != "executor") ["SPINDLE_SERVER_KEY_PATH=${toString cfg.keyPath}"]
+        ++ optionals (cfg.role != "executor" && cfg.logsAddr != null) ["SPINDLE_SERVER_LOGS_ADDR=${cfg.logsAddr}"]
         # only the mill mints tokens; the key must not reach executor environments
         ++ optionals (cfg.role == "mill") [
           "SPINDLE_OIDC_ISSUER=${cfg.oidc.issuer}"

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -152,8 +153,20 @@ func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.R
 	if pipeline != "" {
 		id := pipeline.String()
 		out.Pipeline = &id
+		if push := input.Event.EventPush; push != nil && x.Config != nil {
+			out.Message = pushMessage(x.Config.Server.LogsAddr, push)
+		}
 	}
 	x.writeResponse(w, r, http.StatusOK, out)
+}
+
+func pushMessage(logsAddr string, push *org_tangled.EventPush) *string {
+	host, port, err := net.SplitHostPort(logsAddr)
+	if err != nil {
+		return nil
+	}
+	message := fmt.Sprintf("-> Browse CI logs in your terminal:\n   ssh -t -p %s %s %s %s", port, host, push.Repo, push.NewSha)
+	return &message
 }
 
 func (x *Xrpc) notifyManual(w http.ResponseWriter, r *http.Request, repo string, manual *org_tangled.CiTriggerManual) {

@@ -17,7 +17,7 @@ in
       listenAddr = mkOption {
         type = types.str;
         default = "0.0.0.0:3333";
-        description = "address the ssh server listens on, the host:port a knot's ci.logs_addr names";
+        description = "address the ssh server listens on, the host:port a spindle's logsAddr names";
       };
 
       hostKeyPath = mkOption {

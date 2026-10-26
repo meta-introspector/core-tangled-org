@@ -237,6 +237,13 @@ your own bucket.
 
 :::
 
+To let people follow a run from their terminal, run a `cilogs` SSH
+server (see [CI logs over SSH](/self-hosting/knot/#ci-logs-over-ssh))
+and set `SPINDLE_SERVER_LOGS_ADDR` (NixOS: `logsAddr`) to its
+`host:port`. When a push schedules a pipeline, the spindle answers the
+knot's notification with `ssh -t -p <port> <host> <repo DID> <commit>`,
+and the knot prints it in the push output.
+
 ## Caches
 
 There are two separate caches.
@@ -361,6 +368,7 @@ reference; the settings most operators touch:
 | `SPINDLE_SERVER_ADMINS`              | empty                                             | More admin DIDs, comma-separated                  |
 | `SPINDLE_SERVER_ADMISSION`           | `closed`                                          | Who else gets CI, `closed` or `open`              |
 | `SPINDLE_SERVER_KEY_PATH`            | required for standalone and mill                  | PEM EC P-256 key behind `/.well-known/did.json`   |
+| `SPINDLE_SERVER_LOGS_ADDR`           | empty                                             | `host:port` of a `cilogs` server, shown on push   |
 | `SPINDLE_SERVER_LISTEN_ADDR`         | `0.0.0.0:6555`                                    | HTTP and XRPC                                     |
 | `SPINDLE_SERVER_METRICS_LISTEN_ADDR` | `127.0.0.1:9091`                                  | Prometheus metrics                                |
 | `SPINDLE_SERVER_DB_PATH`             | `spindle.db`                                      | SQLite database                                   |

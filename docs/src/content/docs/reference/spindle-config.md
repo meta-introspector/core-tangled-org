@@ -68,6 +68,7 @@ roles.
 | `SPINDLE_SERVER_PRIORITY_REPO_JOB_WORKERS` | `0`                                         | Repo job workers only the priority knots use. `0` means a quarter of `SPINDLE_SERVER_REPO_JOB_WORKERS`. Unused when no priority knots are set. |
 | `SPINDLE_SERVER_DOCKER_SOCKET`       | unset                                             | Docker socket exposed to nixery workflow containers.                                                                |
 | `SPINDLE_SERVER_CORS_ORIGINS`        | unset                                             | Comma-separated origins allowed to call the XRPC API and open the log websocket from a browser, or `*` for any. Unset means CORS is off. |
+| `SPINDLE_SERVER_LOGS_ADDR`           | unset                                             | `host:port` of a `cilogs` SSH server that follows this spindle's runs. When a push schedules a pipeline, the spindle answers the knot with `ssh -t -p <port> <host> <repo DID> <commit>`, which the knot prints in the push output. Standalone and mill only. |
 
 ## Backfill
 

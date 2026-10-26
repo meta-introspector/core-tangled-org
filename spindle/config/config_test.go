@@ -386,6 +386,21 @@ func TestLoadRejectsUnknownAdmission(t *testing.T) {
 	}
 }
 
+func TestLoadLogsAddrNeedsHostAndPort(t *testing.T) {
+	standaloneEnv(t)
+
+	t.Setenv("SPINDLE_SERVER_LOGS_ADDR", "logs.example.com:3333")
+	if cfg := mustLoad(t); cfg.Server.LogsAddr != "logs.example.com:3333" {
+		t.Fatalf("logs addr = %q", cfg.Server.LogsAddr)
+	}
+	for _, value := range []string{"logs.example.com", ":3333", "logs.example.com:0", "logs.example.com:ssh", "ssh://logs.example.com:3333"} {
+		t.Setenv("SPINDLE_SERVER_LOGS_ADDR", value)
+		if _, err := Load(context.Background()); err == nil {
+			t.Fatalf("Load accepted SPINDLE_SERVER_LOGS_ADDR=%s", value)
+		}
+	}
+}
+
 func TestLoadAdminsIncludeTheOwner(t *testing.T) {
 	standaloneEnv(t)
 	t.Setenv("SPINDLE_SERVER_ADMINS", "did:plc:nel, did:plc:squid,,")
