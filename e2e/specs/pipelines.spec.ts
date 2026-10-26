@@ -17,10 +17,11 @@ import {
 	target,
 	testid,
 	text,
+	where,
 	within
 } from "../harness/flow";
 import { stamp, until } from "../harness/net";
-import { saveFor } from "../harness/services";
+import { saveFor, spindle } from "../harness/services";
 import { WEBHOOKS } from "../harness/webhooks";
 import {
 	acceptConfirm,
@@ -40,6 +41,30 @@ flow("pushing a workflow makes a pipeline for the push")
 		"spindle has a pipeline for the push",
 		pipelineFor("push", (ctx) => ctx.pushed.sha)
 	);
+
+const runs = new WeakMap<Ctx, Awaited<ReturnType<typeof spindle.finishedRun>>>();
+const succeeds = async (ctx: Ctx) => {
+	const run = await spindle.finishedRun(ctx.repo.did, ctx.pushed.sha);
+	runs.set(ctx, run);
+	expect(run.workflow.status, JSON.stringify(run.workflow)).toBe("success");
+};
+const finishedWorkflow = where("the finished workflow", (ctx) => {
+	const { pipeline, workflow } = runs.get(ctx)!;
+	return `${ctx.repo.path}/pipelines/${pipeline}/workflow/${workflow.id}`;
+});
+// the dummy engine prints each step as "$ <command>"
+const loggedCommand = text('$ echo "build ok"');
+
+// without s3 the archive is the log file itself, so removing it loses the log
+flow("a finished workflow's log still shows once spindle has archived it")
+	.actor("owner")
+	.repo({ spindle: config.spindleDid })
+	.push({ [workflowPath]: workflow })
+	.step("spindle runs the workflow to success", succeeds)
+	.open(finishedWorkflow)
+	.sees(loggedCommand)
+	.reload()
+	.sees(loggedCommand);
 
 const hooks = settingsAt("hooks");
 const newHook = settingsAt("hooks/new");
