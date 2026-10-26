@@ -145,7 +145,7 @@
 		<div class={tile({ span: "tall" }).root()} in:fly={tileTransition(1)}>
 			{@render heading(GitPullRequest, "Contribute to the Tangled project")}
 			<p class={slot.body()}>
-				Tangled is fully open-source: Open a feature request, or submit a bug-fix!
+				Tangled is fully open-source: open a feature request, or submit a bug-fix!
 				<br /><br />
 				All contributions are welcome.
 			</p>
