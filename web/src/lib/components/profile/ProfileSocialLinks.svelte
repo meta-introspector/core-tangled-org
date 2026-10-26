@@ -35,7 +35,7 @@
 
 	const INLINE_LINKS = 2;
 	const links = $derived(
-		(profile.links ?? [])
+		[...new Set(profile.links ?? [])]
 			.filter((link) => link.trim().length > 0 && safeHref(link) !== undefined)
 			.map((link) => {
 				const target = profileLinkTarget(link);
