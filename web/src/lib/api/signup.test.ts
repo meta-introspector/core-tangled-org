@@ -109,6 +109,19 @@ describe("getSignup", () => {
 		expect(url.searchParams.get("token")).toBe("tok-123");
 	});
 
+	it("returns the pds the account will live on", async () => {
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+			new Response(JSON.stringify({ email: "alice@example.com", pds: "https://pds.test" }), {
+				status: 200,
+				headers: { "content-type": "application/json" }
+			})
+		);
+		await expect(getSignup("https://deliberi.test", "tok-123", fetchMock)).resolves.toEqual({
+			email: "alice@example.com",
+			pds: "https://pds.test"
+		});
+	});
+
 	it("reports a dead link with its code", async () => {
 		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
 			new Response(
@@ -144,9 +157,7 @@ describe("completeSignup", () => {
 		);
 		const out = await completeSignup(
 			"https://deliberi.test",
-			"tok-123",
-			"alice",
-			"password1234",
+			{ token: "tok-123", username: "alice", password: "password1234" },
 			fetchMock
 		);
 
@@ -160,6 +171,53 @@ describe("completeSignup", () => {
 			password: "password1234"
 		});
 		expect(calledInit(fetchMock).headers).not.toHaveProperty("authorization");
+	});
+
+	it("sends the oauth request and returns the pds's authorization", async () => {
+		const authorization = { code: "cod-1", state: "sid-1", iss: "https://pds.test" };
+		const fetchMock = vi
+			.fn<typeof globalThis.fetch>()
+			.mockResolvedValue(
+				new Response(
+					JSON.stringify({ did: "did:plc:x", handle: "alice.tngl.sh", authorization }),
+					{ status: 200, headers: { "content-type": "application/json" } }
+				)
+			);
+		const out = await completeSignup(
+			"https://deliberi.test",
+			{ token: "tok", username: "alice", password: "password1234", requestUri: "urn:req" },
+			fetchMock
+		);
+
+		expect(out).toEqual({ did: "did:plc:x", handle: "alice.tngl.sh", authorization });
+		expect(JSON.parse(String(calledInit(fetchMock).body))).toMatchObject({
+			requestUri: "urn:req"
+		});
+	});
+
+	it("drops a malformed authorization so the page signs in through the pds", async () => {
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					did: "did:plc:x",
+					handle: "alice.tngl.sh",
+					authorization: { code: "c" }
+				}),
+				{ status: 200, headers: { "content-type": "application/json" } }
+			)
+		);
+		await expect(
+			completeSignup(
+				"https://deliberi.test",
+				{
+					token: "tok",
+					username: "alice",
+					password: "password1234",
+					requestUri: "urn:req"
+				},
+				fetchMock
+			)
+		).resolves.toEqual({ did: "did:plc:x", handle: "alice.tngl.sh" });
 	});
 
 	it("surfaces the server's error message", async () => {
@@ -176,7 +234,11 @@ describe("completeSignup", () => {
 			)
 		);
 		await expect(
-			completeSignup("https://deliberi.test", "bad", "alice", "password1234", fetchMock)
+			completeSignup(
+				"https://deliberi.test",
+				{ token: "bad", username: "alice", password: "password1234" },
+				fetchMock
+			)
 		).rejects.toThrow("Invalid or expired verification link.");
 	});
 
@@ -195,9 +257,7 @@ describe("completeSignup", () => {
 		);
 		const failure = completeSignup(
 			"https://deliberi.test",
-			"tok",
-			"alice",
-			"password1234",
+			{ token: "tok", username: "alice", password: "password1234" },
 			fetchMock
 		);
 		await expect(failure).rejects.toBeInstanceOf(SignupError);
@@ -209,7 +269,11 @@ describe("completeSignup", () => {
 			.fn<typeof globalThis.fetch>()
 			.mockResolvedValue(new Response("bad", { status: 400 }));
 		await expect(
-			completeSignup("https://deliberi.test", "bad", "alice", "password1234", fetchMock)
+			completeSignup(
+				"https://deliberi.test",
+				{ token: "bad", username: "alice", password: "password1234" },
+				fetchMock
+			)
 		).rejects.toThrow("Unable to create the account (HTTP 400). Try again in a moment.");
 	});
 
@@ -236,7 +300,11 @@ describe("completeSignup", () => {
 			})
 		);
 		await expect(
-			completeSignup("https://deliberi.test", "bad", "alice", "password1234", fetchMock)
+			completeSignup(
+				"https://deliberi.test",
+				{ token: "bad", username: "alice", password: "password1234" },
+				fetchMock
+			)
 		).rejects.toThrow("InvalidCode");
 	});
 
@@ -248,7 +316,11 @@ describe("completeSignup", () => {
 			})
 		);
 		await expect(
-			completeSignup("https://deliberi.test", "tok", "alice", "password1234", fetchMock)
+			completeSignup(
+				"https://deliberi.test",
+				{ token: "tok", username: "alice", password: "password1234" },
+				fetchMock
+			)
 		).rejects.toThrow("Unable to create the account. Try again in a moment.");
 	});
 
@@ -257,7 +329,11 @@ describe("completeSignup", () => {
 			.fn<typeof globalThis.fetch>()
 			.mockResolvedValue(new Response("", { status: 200 }));
 		await expect(
-			completeSignup("https://deliberi.test", "tok", "alice", "password1234", fetchMock)
+			completeSignup(
+				"https://deliberi.test",
+				{ token: "tok", username: "alice", password: "password1234" },
+				fetchMock
+			)
 		).rejects.toThrow("Unable to create the account. Try again in a moment.");
 	});
 });

@@ -113,6 +113,8 @@ export interface Auth {
 	refresh(): Promise<void>;
 	signIn(identifier: string, returnTo?: string): Promise<void>;
 	addAccount(identifier: string, returnTo?: string): Promise<void>;
+	startAuthorization(serviceUrl: string, returnTo?: string): Promise<string>;
+	completeAuthorization(did: Did, response: AuthorizationResponse): Promise<void>;
 	completeSignIn(): Promise<string>;
 	completePendingSignIn(hash: string): Promise<void>;
 	switchAccount(did: Did, returnTo?: string): Promise<boolean>;
@@ -121,6 +123,8 @@ export interface Auth {
 	signOut(): Promise<void>;
 	signOutAll(): Promise<void>;
 }
+
+export type AuthorizationResponse = Record<"code" | "state" | "iss", string>;
 
 type MiniDoc = {
 	did: Did;
@@ -452,6 +456,36 @@ export const createAuth = (
 		}
 	};
 
+	const reportSignIn = () => {
+		void fetch("/_internal/analytics/signin", { method: "POST", keepalive: true }).catch(
+			() => {}
+		);
+	};
+
+	const startAuthorization = async (serviceUrl: string, rawReturnTo = "/") => {
+		configure();
+		const url = await createAuthorizationUrl({
+			target: { type: "pds", serviceUrl },
+			scope: OAUTH_SCOPE,
+			state: { returnTo: safeReturnTo(rawReturnTo) }
+		});
+		const requestUri = url.searchParams.get("request_uri");
+		if (!requestUri) throw new Error("The PDS did not return a request_uri.");
+		return requestUri;
+	};
+
+	// the request carried no login hint, so only the token's sub says whose session this is
+	const completeAuthorization = async (did: Did, response: AuthorizationResponse) => {
+		configure();
+		const { session } = await finalizeAuthorization(new SvelteURLSearchParams(response));
+		if (session.info.sub !== did) {
+			deleteStoredSession(session.info.sub);
+			throw new Error("The PDS signed in a different account than the one just created.");
+		}
+		adoptSession(session);
+		reportSignIn();
+	};
+
 	const completeSignIn = async () => {
 		if (!browser) return "/";
 		configure();
@@ -463,9 +497,7 @@ export const createAuth = (
 
 			const { session, state } = await finalizeAuthorization(params);
 			adoptSession(session);
-			void fetch("/_internal/analytics/signin", { method: "POST", keepalive: true }).catch(
-				() => {}
-			);
+			reportSignIn();
 
 			return returnToFromState(state);
 		} catch (cause) {
@@ -484,9 +516,7 @@ export const createAuth = (
 		try {
 			const { session } = await exchange;
 			adoptSession(session);
-			void fetch("/_internal/analytics/signin", { method: "POST", keepalive: true }).catch(
-				() => {}
-			);
+			reportSignIn();
 		} catch (cause) {
 			// the callback already seeded cookies for a login that didn't happen
 			resetLoggedOut();
@@ -605,6 +635,8 @@ export const createAuth = (
 		refresh,
 		signIn,
 		addAccount: signIn,
+		startAuthorization,
+		completeAuthorization,
 		completeSignIn,
 		completePendingSignIn,
 		switchAccount,

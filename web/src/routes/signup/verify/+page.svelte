@@ -3,7 +3,12 @@
 	import { onMount } from "svelte";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
-	import { completeSignup, getSignup, SignupError } from "#lib/api/signup.ts";
+	import {
+		completeSignup,
+		getSignup,
+		SignupError,
+		type CompletedSignup
+	} from "#lib/api/signup.ts";
 	import { createAction } from "#lib/action.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
@@ -13,7 +18,7 @@
 	import UserPlus from "$icon/user-plus";
 	import Link from "$icon/link";
 	import { pingIndexNow } from "#lib/api/indexnow.ts";
-	import { handleResolver } from "#lib/auth.svelte.ts";
+	import { getAuth, handleResolver } from "#lib/auth.svelte.ts";
 	import { DidNotFoundError } from "@atcute/identity-resolver";
 	import type { Handle } from "@atcute/lexicons/syntax";
 	import {
@@ -24,6 +29,8 @@
 	} from "#lib/subdomain.ts";
 
 	const appPath = (path: string) => resolve(path as "/");
+	const auth = getAuth();
+	const WELCOME = "/welcome";
 
 	const deliberiUrl = $derived(page.data.publicConfig?.deliberiUrl as string | undefined);
 
@@ -105,7 +112,21 @@
 		}
 	};
 
-	let done = $state<{ handle: string } | null>(null);
+	let done = $state<CompletedSignup | null>(null);
+
+	const signIn = createAction(async (account: CompletedSignup) => {
+		if (account.authorization) {
+			try {
+				await auth.completeAuthorization(account.did, account.authorization);
+				// a full load, so the layout reads the account from the cookies the session just set
+				location.replace(appPath(WELCOME));
+				return;
+			} catch (cause) {
+				console.error(cause);
+			}
+		}
+		await auth.signIn(account.handle, WELCOME);
+	});
 
 	// same-route SPA navigation across links must not carry an old result
 	const token = $derived(page.url.searchParams.get("token") ?? "");
@@ -115,8 +136,9 @@
 		seenToken = token;
 	});
 
-	let link = $state<{ token: string; email?: string; dead: boolean }>();
+	let link = $state<{ token: string; email?: string; pds?: string; dead: boolean }>();
 	const linkEmail = $derived(link?.token === token ? link.email : undefined);
+	const linkPds = $derived(link?.token === token ? link.pds : undefined);
 	const linkDead = $derived(link?.token === token && link.dead);
 	const differentEmailHref = $derived(
 		appPath(linkEmail ? `/signup?email=${encodeURIComponent(linkEmail)}` : "/signup")
@@ -127,8 +149,8 @@
 		const checking = token;
 		if (!url || !checking) return;
 		getSignup(url, checking).then(
-			({ email }) => {
-				if (token === checking) link = { token: checking, email, dead: false };
+			({ email, pds }) => {
+				if (token === checking) link = { token: checking, email, pds, dead: false };
 			},
 			(cause: unknown) => {
 				if (token !== checking) return;
@@ -148,17 +170,22 @@
 		const publishing = () => page.url.searchParams.get("token") === submitted;
 		const submittedUsername = username;
 		const submittedPassword = password;
+		// if this fails the signup still works and the pds signs the user in
+		const requestUri = linkPds
+			? await auth.startAuthorization(linkPds, WELCOME).catch(() => undefined)
+			: undefined;
 		try {
-			const result = await completeSignup(
-				url,
-				submitted,
-				submittedUsername,
-				submittedPassword
-			);
+			const result = await completeSignup(url, {
+				token: submitted,
+				username: submittedUsername,
+				password: submittedPassword,
+				requestUri
+			});
 			if (publishing()) {
-				done = { handle: result.handle };
+				done = result;
 				// TODO: indexnow send needs to happen after awaitRecord
 				pingIndexNow(`https://tangled.org/${result.handle}`);
+				void signIn.run(result);
 			}
 		} catch (cause) {
 			if (!publishing()) return;
@@ -220,13 +247,21 @@
 						>.
 					</p>
 					<p class="typography-paragraph-regular text-foreground-muted">
-						Sign in to get started — you'll just need to enter your password once more.
+						{signIn.error ? "Sign in to get started." : "Signing you in to Tangled…"}
 					</p>
 				</div>
 			</div>
-			<Button href={appPath("/login")} icon={LogIn} class="w-full typography-paragraph-large">
-				Sign in
-			</Button>
+			{#if signIn.error}
+				<ErrorAlert label={signIn.error} />
+				<Button
+					onclick={() => done && signIn.run({ did: done.did, handle: done.handle })}
+					icon={LogIn}
+					loading={signIn.loading}
+					class="w-full typography-paragraph-large"
+				>
+					Sign in
+				</Button>
+			{/if}
 		</div>
 	{:else if missingToken || linkDead}
 		<div class="flex flex-col gap-xl">

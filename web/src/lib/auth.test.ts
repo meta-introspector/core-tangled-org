@@ -5,6 +5,7 @@ import {
 	OAuthResponseError,
 	OAuthUserAgent,
 	TokenRefreshError,
+	createAuthorizationUrl,
 	deleteStoredSession,
 	finalizeAuthorization,
 	getSession
@@ -54,6 +55,7 @@ const mockedGetSession = vi.mocked(getSession);
 const mockedDeleteStoredSession = vi.mocked(deleteStoredSession);
 const mockedFinalize = vi.mocked(finalizeAuthorization);
 const mockedConsumePending = vi.mocked(consumePendingCallback);
+const mockedCreateAuthorizationUrl = vi.mocked(createAuthorizationUrl);
 
 const alice = "did:plc:alice" as Did;
 const liveSession = (did: Did): Session => ({ info: { sub: did } }) as unknown as Session;
@@ -180,6 +182,51 @@ describe("completePendingSignIn", () => {
 		// the adopted session satisfies agentFor without a storage reload
 		expect((await agentPromise).sub).toBe(alice);
 		expect(mockedGetSession).not.toHaveBeenCalled();
+	});
+});
+
+describe("startAuthorization", () => {
+	it("pushes a request at the pds and hands back its request_uri", async () => {
+		mockedCreateAuthorizationUrl.mockResolvedValue(
+			new URL("https://pds.example/oauth/authorize?client_id=c&request_uri=urn%3Areq")
+		);
+		const auth = createAuth("http://127.0.0.1:1", null);
+
+		await expect(auth.startAuthorization("https://pds.example", "/welcome")).resolves.toBe(
+			"urn:req"
+		);
+		expect(mockedCreateAuthorizationUrl.mock.calls[0][0]).toMatchObject({
+			target: { type: "pds", serviceUrl: "https://pds.example" },
+			state: { returnTo: "/welcome" }
+		});
+	});
+});
+
+describe("completeAuthorization", () => {
+	const response = { code: "c", state: "sid", iss: "https://pds.example" };
+
+	it("adopts the session for the account it was issued for", async () => {
+		mockedFinalize.mockResolvedValue({ session: liveSession(alice), state: null });
+		const auth = createAuth("http://127.0.0.1:1", null);
+
+		await auth.completeAuthorization(alice, response);
+
+		expect(mockedFinalize.mock.calls[0][0].get("code")).toBe("c");
+		expect(auth.currentDid).toBe(alice);
+		expect(mockedDeleteStoredSession).not.toHaveBeenCalled();
+	});
+
+	it("refuses and forgets a session for any other account", async () => {
+		const mallory = "did:plc:mallory" as Did;
+		mockedFinalize.mockResolvedValue({ session: liveSession(mallory), state: null });
+		const auth = createAuth("http://127.0.0.1:1", null);
+
+		await expect(auth.completeAuthorization(alice, response)).rejects.toThrow(
+			/different account/
+		);
+		expect(mockedDeleteStoredSession).toHaveBeenCalledWith(mallory);
+		expect(auth.currentDid).toBeNull();
+		expect(auth.agent).toBeNull();
 	});
 });
 
