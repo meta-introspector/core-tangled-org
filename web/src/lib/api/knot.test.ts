@@ -50,37 +50,7 @@ describe("knotCapabilities", () => {
 			);
 			const served = await load("knot.test");
 			expect(await served.knotCapabilities(knotOf("knot.test"))).toBe(null);
-			expect(await served.writeTarget(ctx, repoDid)).toEqual({ kind: "pds" });
 		}
-	});
-});
-
-describe("writeTarget", () => {
-	it("routes writes to knots only when repos resolve, probes succeed, and social writes are served", async () => {
-		const served = await load("knot.test");
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () => knotPage(["knot-social-writes"]))
-		);
-		expect(await served.writeTarget(ctx, repoDid)).toEqual({
-			kind: "knot",
-			knot: "knot.test",
-			repoDid
-		});
-
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () => knotPage(["knot-acl"]))
-		);
-		const legacy = await load("knot.test");
-		expect(await legacy.writeTarget(ctx, repoDid)).toEqual({ kind: "pds" });
-
-		vi.stubGlobal(
-			"fetch",
-			vi.fn(async () => ({ ok: false }) as unknown as Response)
-		);
-		const offline = await load(undefined);
-		expect(await offline.writeTarget(ctx, repoDid)).toEqual({ kind: "pds" });
 	});
 });
 

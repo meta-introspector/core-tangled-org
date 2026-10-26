@@ -29,9 +29,9 @@ describe("oauth client scope", () => {
 		expect(metadata.scope.split(" ")).toContain("repo:org.tangled.graph.attestation");
 	});
 
-	it("keeps legacy sh.tangled scopes to the collections the client writes", () => {
+	it("requests no sh.tangled scopes", () => {
 		const legacy = metadata.scope.split(" ").filter((scope) => scope.includes("sh.tangled."));
-		expect(legacy).toEqual(["repo:sh.tangled.feed.comment", "repo:sh.tangled.repo.issue"]);
+		expect(legacy).toEqual([]);
 	});
 });
 

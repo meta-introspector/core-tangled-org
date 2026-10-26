@@ -19,24 +19,11 @@ import {
 	type Nsid,
 	type Rkey
 } from "#lib/api/syntax.ts";
-import { rkeyFromUri } from "#lib/api/uri.ts";
 
 export interface CobRef {
 	uri: AtUri;
 	cid: Cid;
 }
-
-export interface Written {
-	uri: AtUri;
-	cid: Cid;
-	rkey: Rkey;
-}
-
-export const withRkey = (saved: { uri: string; cid: string }): Written => ({
-	uri: atUriOf(saved.uri),
-	cid: cidOf(saved.cid),
-	rkey: rkeyFromUri(saved.uri)
-});
 
 const CREATE_NSID = nsidOf("com.atproto.repo.createRecord");
 const PUT_NSID = nsidOf("com.atproto.repo.putRecord");

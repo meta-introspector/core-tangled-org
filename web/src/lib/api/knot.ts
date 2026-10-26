@@ -1,12 +1,6 @@
-import { createBobbinClient, type BobbinContext, type XrpcRequestInit } from "#lib/api/client.ts";
+import { createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
 import { resolveRepoKnot } from "#lib/api/repo.ts";
-import {
-	capabilityOf,
-	knotOf,
-	type Capability,
-	type Did,
-	type KnotOrigin
-} from "#lib/api/syntax.ts";
+import { capabilityOf, type Capability, type Did, type KnotOrigin } from "#lib/api/syntax.ts";
 
 export const SOCIAL_WRITES_CAPABILITY = capabilityOf("knot-social-writes");
 
@@ -54,30 +48,6 @@ export const knotCapabilities = async (
 	probes.set(knot, { at: now(), capabilities });
 	return capabilities;
 };
-
-export type WriteTarget = { kind: "pds" } | { kind: "knot"; knot: KnotOrigin; repoDid: Did };
-
-export const writeTarget = async (
-	ctx: BobbinContext,
-	repoDid: Did,
-	init?: XrpcRequestInit
-): Promise<WriteTarget> => {
-	const host = await resolveRepoKnot(ctx, repoDid, init);
-	if (!host) return { kind: "pds" };
-	const knot = knotOf(host);
-	const capabilities = await knotCapabilities(knot);
-	return capabilities?.includes(SOCIAL_WRITES_CAPABILITY)
-		? { kind: "knot", knot, repoDid }
-		: { kind: "pds" };
-};
-
-export const writeTargetFor = (
-	bobbinUrl: string | undefined,
-	repoDid: Did
-): Promise<WriteTarget> =>
-	bobbinUrl
-		? writeTarget(createBobbinClient({ serviceUrl: bobbinUrl }), repoDid)
-		: Promise.resolve({ kind: "pds" });
 
 export const readTarget = async (
 	ctx: BobbinContext,

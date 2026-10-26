@@ -1,6 +1,6 @@
 import { ok } from "@atcute/client";
-import { ClientResponseError, createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
-import { atUriOf, cidOf, type RawCid, type RawResourceUri } from "#lib/api/syntax.ts";
+import { ClientResponseError, type BobbinContext } from "#lib/api/client.ts";
+import type { RawCid, RawResourceUri } from "#lib/api/syntax.ts";
 import { orNull } from "#lib/api/load.ts";
 import { mainSchema as awaitRecordSchema } from "#lib/api/lexicons/types/org/tangled/bobbin/awaitRecord.ts";
 
@@ -62,22 +62,4 @@ export const awaitDeletedRecord = async (
 		setTimeout(resolve, pollMs);
 		await promise;
 	}
-};
-
-export const awaitReadable = async (
-	bobbinUrl: string | undefined,
-	saved: { uri: RawResourceUri; cid?: RawCid }
-): Promise<void> => {
-	if (!bobbinUrl) return;
-	await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: bobbinUrl }), {
-		uri: atUriOf(saved.uri),
-		...(saved.cid ? { cid: cidOf(saved.cid) } : {})
-	});
-};
-
-export const awaitRemoved = async (
-	bobbinUrl: string | undefined,
-	uri: RawResourceUri
-): Promise<void> => {
-	if (bobbinUrl) await awaitDeletedRecord(createBobbinClient({ serviceUrl: bobbinUrl }), uri);
 };
