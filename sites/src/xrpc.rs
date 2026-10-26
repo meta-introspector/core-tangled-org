@@ -1073,12 +1073,27 @@ fn repo_access(
     }
 }
 
+fn require_repo_did(repo_did: &str) -> Result<(), XrpcError> {
+    let id = repo_did
+        .strip_prefix("did:plc:")
+        .or_else(|| repo_did.strip_prefix("did:web:"));
+    if id.is_some_and(|id| !id.is_empty()) {
+        return Ok(());
+    }
+    Err(XrpcError::new(
+        "InvalidRequest",
+        "'repoDid' must be a did:plc or did:web DID",
+        400,
+    ))
+}
+
 async fn repo_scope(
     env: &Env,
     store: &SitesStore,
     did: &str,
     repo_did: &str,
 ) -> Result<(RepoAccess, Option<sites::RepoRow>, RepoProof), XrpcError> {
+    require_repo_did(repo_did)?;
     let row = store.get_repo(repo_did).await.map_err(internal)?;
     let stored_owner = row.as_ref().map(|row| row.owner_did.as_str());
     let Some(proof) = repo_proof(env, repo_did).await? else {
@@ -1648,6 +1663,16 @@ mod tests {
         for unusable in ["../x", ".hidden", "a/b", "a b", "-lead", "a".repeat(64).as_str(), "..", "a~b", ""] {
             assert_eq!(site_name(unusable), None, "{:?}", unusable);
         }
+    }
+
+    #[test]
+    fn a_repodid_that_is_not_a_did_is_a_bad_request() {
+        for malformed in ["not-a-did", "", "did:plc:", "did:web:", "did:key:z6Mk", "at://did:plc:repo"] {
+            let err = require_repo_did(malformed).unwrap_err();
+            assert_eq!((err.status, err.name), (400, "InvalidRequest"), "{:?}", malformed);
+        }
+        assert!(require_repo_did("did:plc:enmgst7mc62p6r72fukc3x3r").is_ok());
+        assert!(require_repo_did("did:web:knot.example").is_ok());
     }
 
     #[test]
