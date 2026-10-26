@@ -693,36 +693,6 @@
           })
           + "/bin/regenerate-proto";
       };
-      vm = let
-        guestSystem =
-          if pkgs.stdenv.hostPlatform.isAarch64
-          then "aarch64-linux"
-          else "x86_64-linux";
-      in {
-        type = "app";
-        program =
-          (pkgs.writeShellApplication {
-            name = "launch-vm";
-            text = ''
-              rootDir=$(jj --ignore-working-copy root || git rev-parse --show-toplevel) || (echo "error: can't find repo root?"; exit 1)
-              cd "$rootDir"
-
-              # Reset TMPDIR in case it points to a stale nix-shell temp dir
-              export TMPDIR=/tmp
-
-              mkdir -p nix/vm-data/{knot,repos,spindle,spindle-logs}
-
-              export TANGLED_VM_DATA_DIR="$rootDir/nix/vm-data"
-              exec ${pkgs.lib.getExe
-                (import ./nix/vm.nix {
-                  inherit nixpkgs self;
-                  system = guestSystem;
-                  hostSystem = system;
-                }).config.system.build.vm}
-            '';
-          })
-          + /bin/launch-vm;
-      };
       gomod2nix = {
         type = "app";
         program = toString (pkgs.writeShellScript "gomod2nix" ''
