@@ -100,5 +100,5 @@
 		Unable to load the verification check. Check your connection and reload the page.
 	</p>
 {:else}
-	<div bind:this={container} class="min-h-16 w-full"></div>
+	<div bind:this={container} class="min-h-[65px] w-full leading-none"></div>
 {/if}
