@@ -156,7 +156,7 @@ export const push = async (
 		await git(dir, ssh, "add", "-A");
 		await git(dir, ssh, "commit", "-q", "-m", "e2e");
 		const sha = (await git(dir, ssh, "rev-parse", "HEAD")).stdout.trim();
-		await git(
+		const { stderr } = await git(
 			dir,
 			ssh,
 			"push",
@@ -164,7 +164,7 @@ export const push = async (
 			remote,
 			`${branch}:${branch}`
 		);
-		return sha;
+		return { sha, output: stderr };
 	});
 
 export const lsRemote = async (who: Account, repoDid: string, prefix = "") => {

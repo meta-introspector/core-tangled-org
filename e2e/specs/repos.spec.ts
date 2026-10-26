@@ -235,12 +235,12 @@ flow("syncing a fork brings in what the upstream pushed since")
 	.actor("forker")
 	.fork()
 	.step("the upstream moves on", async (ctx) => {
-		upstreamHead = await push(
+		({ sha: upstreamHead } = await push(
 			recall(ctx, "owner"),
 			upstreamOfFork.did,
 			{ "later.txt": "pushed after the fork\n" },
 			{ branch: "main" }
-		);
+		));
 	})
 	.open(page.repo)
 	.sees(syncFork)

@@ -258,12 +258,12 @@ export const pushFiles = async (
 ) => {
 	const { actor, repo } = run;
 	const branch = options.branch ?? repo.defaultBranch;
-	const sha = await push(actor, repo.did, files, {
+	const { sha, output } = await push(actor, repo.did, files, {
 		branch,
 		base: options.base,
 		options: options.options
 	});
-	run.pushed = { sha, branch };
+	run.pushed = { sha, branch, output };
 	repo.heads[branch] = sha;
 	const uri = selfUri(repo.did, refsId.nsid);
 	const stored = await refsNaming(

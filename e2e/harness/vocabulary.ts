@@ -50,7 +50,8 @@ export interface Ctx {
 	page: Page;
 	repo: Repo;
 	upstream: Repo;
-	pushed: { sha: string; branch: string };
+	// output is git push's stderr, where the knot's remote: lines land
+	pushed: { sha: string; branch: string; output: string };
 	get: (slot: Slot) => Written;
 	set: (slot: Slot, written: Written) => void;
 	adopt: (slot: Slot, written: Written) => void;
