@@ -68,6 +68,7 @@ hosts. Git data stays readable.
 | `ssh_listen_addr`                 | `KNOT_SSH_LISTEN_ADDR`                 | `[::]:2222`           | In-process SSH listener for git and LFS. No system `sshd` is involved.                                                                                |
 | `ssh_host_key_file`               | `KNOT_SSH_HOST_KEY_FILE`               | required              | SSH host key path. Created on first start if missing.                                                                                                 |
 | `ssh_max_pack_bytes`              | `KNOT_SSH_MAX_PACK_BYTES`              | `8589934592`          | Largest pack accepted in one SSH push (8 GiB).                                                                                                        |
+| `ssh_proxy_protocol_from`         | `KNOT_SSH_PROXY_PROTOCOL_FROM`         | `[]`                  | IPs or CIDR blocks allowed to send a PROXY protocol v1 header before SSH. SSH limits then key on the header's source address.                         |
 | `appview_endpoint`                | `KNOT_APPVIEW_ENDPOINT`                | `https://tangled.org` | Base URL of the web app, used only to build links in push messages, such as the "Open pull request" link. Set your own frontend's URL if you run one. |
 
 ## `[tls]`
