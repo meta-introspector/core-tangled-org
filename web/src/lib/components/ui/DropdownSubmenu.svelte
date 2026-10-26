@@ -284,8 +284,16 @@
 				flip-inline,
 				flip-block,
 				flip-block flip-inline,
+				--dropdown-submenu-side-clamped,
+				--dropdown-submenu-side-clamped flip-inline,
 				--dropdown-submenu-below-end,
-				--dropdown-submenu-below-start;
+				--dropdown-submenu-below-start,
+				--dropdown-submenu-below-end-clamped,
+				--dropdown-submenu-below-start-clamped,
+				--dropdown-submenu-above-end,
+				--dropdown-submenu-above-start,
+				--dropdown-submenu-above-end-clamped,
+				--dropdown-submenu-above-start-clamped;
 		}
 
 		.dropdown-submenu[data-side="left"] {
@@ -299,6 +307,13 @@
 		}
 	}
 
+	@position-try --dropdown-submenu-side-clamped {
+		top: 0.5rem;
+		bottom: 0.5rem;
+		align-self: end;
+		margin-block: 0;
+	}
+
 	@position-try --dropdown-submenu-below-end {
 		inset: anchor(bottom) anchor(right) auto auto;
 		margin: 0.25rem 0 0;
@@ -307,5 +322,41 @@
 	@position-try --dropdown-submenu-below-start {
 		inset: anchor(bottom) auto auto anchor(left);
 		margin: 0.25rem 0 0;
+	}
+
+	@position-try --dropdown-submenu-below-end-clamped {
+		inset: anchor(bottom) anchor(right) 0.5rem auto;
+		height: auto;
+		min-height: 10rem;
+		margin: 0.25rem 0 0;
+	}
+
+	@position-try --dropdown-submenu-below-start-clamped {
+		inset: anchor(bottom) auto 0.5rem anchor(left);
+		height: auto;
+		min-height: 10rem;
+		margin: 0.25rem 0 0;
+	}
+
+	@position-try --dropdown-submenu-above-end {
+		inset: auto anchor(right) anchor(top) auto;
+		margin: 0 0 0.25rem;
+	}
+
+	@position-try --dropdown-submenu-above-start {
+		inset: auto auto anchor(top) anchor(left);
+		margin: 0 0 0.25rem;
+	}
+
+	@position-try --dropdown-submenu-above-end-clamped {
+		inset: 0.5rem anchor(right) anchor(top) auto;
+		height: auto;
+		margin: 0 0 0.25rem;
+	}
+
+	@position-try --dropdown-submenu-above-start-clamped {
+		inset: 0.5rem auto anchor(top) anchor(left);
+		height: auto;
+		margin: 0 0 0.25rem;
 	}
 </style>
