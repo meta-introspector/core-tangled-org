@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import { spindleGet, spindlePost } from "../harness/api";
 import { config } from "../harness/config";
@@ -105,6 +105,59 @@ flow("a pipeline isn't found under a repo it doesn't belong to")
 	.step("the pipeline is still the first repo's", async (ctx) => {
 		const reply = await pipelineOf(firstRepo.get(ctx)!, runs.get(ctx)!.pipeline);
 		expect(reply.status, JSON.stringify(reply.body)).toBe(200);
+	});
+
+const cron = `engine: dummy
+when:
+  - event: schedule
+    schedule:
+      - cron: "* * * * *"
+steps:
+  - name: tick
+    command: echo tick
+`;
+interface Listed {
+	total: number;
+	pipelines: { id: string; commit: string; trigger?: { $type?: string; scheduledAt?: string } }[];
+}
+const scheduledRun = new WeakMap<Ctx, string>();
+
+// localinfra sets a 1m minimum interval, so one fires within two minutes
+flow("a pipeline a cron schedule started is listed and readable")
+	.actor("owner")
+	.repo({ spindle: config.spindleDid })
+	.push({ ".tangled/workflows/tick.yml": cron })
+	.step("leave room for the schedule to come round", async () => {
+		test.setTimeout(test.info().timeout + 150_000);
+	})
+	.step("spindle lists a scheduled pipeline for the head", async (ctx) => {
+		const found = await until("spindle should list a scheduled pipeline", 150_000, async () => {
+			const { status, body } = await get(
+				xrpc(config.spindleUrl, "org.tangled.ci.queryPipelines", {
+					repo: ctx.repo.did,
+					triggers: "org.tangled.ci.trigger.schedule"
+				})
+			);
+			const listed = body as Listed;
+			const run = (listed.pipelines ?? []).find((p) => p.commit === ctx.pushed.sha);
+			return [
+				Boolean(run),
+				`it answered ${status}, counted ${listed.total} and listed ${listed.pipelines?.length}`,
+				run
+			];
+		});
+		expect(found.trigger?.scheduledAt).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:00Z$/);
+		scheduledRun.set(ctx, found.id);
+	})
+	.step("spindle reads the scheduled pipeline back", async (ctx) => {
+		const reply = await get(
+			xrpc(config.spindleUrl, "org.tangled.ci.getPipeline", {
+				repo: ctx.repo.did,
+				pipeline: scheduledRun.get(ctx)!
+			})
+		);
+		expect(reply.status, JSON.stringify(reply.body)).toBe(200);
+		expect(reply.body.trigger.$type).toBe("org.tangled.ci.trigger.schedule");
 	});
 
 const hooks = settingsAt("hooks");
