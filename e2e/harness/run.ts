@@ -114,6 +114,11 @@ export class Run implements Ctx {
 		this.window = window;
 	}
 
+	async openDevice(window: string) {
+		await this.tabs.openDevice(this.actor, window);
+		this.window = window;
+	}
+
 	get repo() {
 		if (!this.home) throw new Error("this step needs a .repo() before it");
 		return this.home;

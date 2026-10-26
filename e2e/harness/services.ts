@@ -468,27 +468,35 @@ export const settle = async (
 const POCKET_AUD = "did:web:tangled.org";
 const KNOT_PREF = "org.tangled.temp.actor.defs#savedKnotPref";
 const SPINDLE_PREF = "org.tangled.temp.actor.defs#savedSpindlePref";
+const RECENTS_PREF = "org.tangled.temp.actor.defs#recentsPref";
 
 export interface Saved {
 	knots: string[];
 	spindles: string[];
 }
 
-export const savedBy = async (who: Account): Promise<Saved> => {
+type Stored = PocketPreferences["preferences"];
+
+const storedBy = async (who: Account): Promise<Stored> => {
 	const lxm = "com.bad-example.pocket.getPreferences";
 	const reply = await serviceDo(who, config.bobbinUrl, POCKET_AUD, lxm);
 	// a 400 NotFound means the account never saved anything
-	if (reply.status === 400 && reply.body?.error === "NotFound")
-		return { knots: [], spindles: [] };
+	if (reply.status === 400 && reply.body?.error === "NotFound") return [];
 	if (reply.status !== 200) throw new Error(`pocket answered ${JSON.stringify(reply.body)}`);
-	const values = (type: string): string[] =>
-		reply.body.preferences
-			.filter((pref: { $type: string }) => pref.$type === type)
-			.flatMap((pref: { items: { value: string }[] }) =>
-				pref.items.map((item) => item.value)
-			);
-	return { knots: values(KNOT_PREF).sort(), spindles: values(SPINDLE_PREF).sort() };
+	return reply.body.preferences;
 };
+
+export const savedBy = async (who: Account): Promise<Saved> => {
+	const stored = await storedBy(who);
+	const hosts = (items: { value: string }[]) => items.map((item) => item.value).sort();
+	return {
+		knots: hosts(stored.flatMap((pref) => (pref.$type === KNOT_PREF ? pref.items : []))),
+		spindles: hosts(stored.flatMap((pref) => (pref.$type === SPINDLE_PREF ? pref.items : [])))
+	};
+};
+
+export const recentsIn = async (who: Account) =>
+	(await storedBy(who)).flatMap((pref) => (pref.$type === RECENTS_PREF ? pref.items : []));
 
 // a single try, saveFor is the one that retries
 export const putSaved = async (who: Account, saved: Saved): Promise<Reply> => {

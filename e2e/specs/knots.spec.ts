@@ -251,3 +251,29 @@ flow("a knot typed with https and a path is saved as just its host")
 		"pocket keeps the bare host",
 		savedBecomes((ctx) => ({ knots: [named("a")(ctx)], spindles: [] }))
 	);
+
+// another device saves a knot after this page read the list and before its write lands
+const anotherDeviceSavesFirst = (ctx: Ctx) => {
+	let raced = false;
+	return ctx.page.route(/com\.bad-example\.pocket\.putPreferences/, async (route) => {
+		if (!raced && route.request().postData()?.includes(named("a")(ctx))) {
+			raced = true;
+			await saveFor(ctx.actor, { knots: [named("b")(ctx)], spindles: [] });
+		}
+		await route.continue();
+	});
+};
+
+flow("a knot saved on another device while this page saves one keeps both")
+	.actor("owner")
+	.step("pick hosts", pickHosts)
+
+	.open(newKnot)
+	.step("another device saves a knot just before this page's write", anotherDeviceSavesFirst)
+	.fill(testid("address"), named("a"))
+	.click(addKnotButton)
+	.at(knots)
+	.step(
+		"pocket keeps both knots",
+		savedBecomes((ctx) => ({ knots: [named("a")(ctx), named("b")(ctx)], spindles: [] }))
+	);

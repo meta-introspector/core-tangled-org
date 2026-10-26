@@ -148,6 +148,7 @@ interface Tab {
 	windows: Map<string, Page>;
 	writes: Awaited<ReturnType<typeof holdWrites>>;
 	held: Map<Slot, Held>;
+	devices: BrowserContext[];
 }
 
 export class Tabs {
@@ -173,6 +174,18 @@ export class Tabs {
 		if (!tab.windows.has(window)) tab.windows.set(window, await tab.context.newPage());
 	}
 
+	// another browser signed in as the same account, sharing no storage with the first
+	async openDevice(account: Account, window: string) {
+		const tab = this.of(account);
+		if (tab.windows.has(window)) return;
+		const context = await this.browser.newContext({
+			storageState: await this.signedIn(account, false)
+		});
+		watchBrowser(context);
+		tab.devices.push(context);
+		tab.windows.set(window, await context.newPage());
+	}
+
 	private signedIn(account: Account, throughThePage: boolean) {
 		if (isSeeded(account)) return authFile(account);
 		if (throughThePage) return undefined;
@@ -190,7 +203,8 @@ export class Tabs {
 			context,
 			windows: new Map([["", page]]),
 			writes,
-			held: new Map()
+			held: new Map(),
+			devices: []
 		});
 		if (!isSeeded(account) && throughThePage)
 			await test.step("log in through the login page", () => logIn(page, account));
@@ -245,6 +259,9 @@ export class Tabs {
 	}
 
 	async close() {
-		for (const tab of this.tabs.values()) await tab.context.close().catch(() => {});
+		for (const tab of this.tabs.values()) {
+			for (const context of [tab.context, ...tab.devices])
+				await context.close().catch(() => {});
+		}
 	}
 }
