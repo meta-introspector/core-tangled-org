@@ -47,7 +47,9 @@
 	>;
 
 	const fullMetadata = async ({ canvas, canvasElement }: PlayContext) => {
-		await expect(canvas.queryByRole("button")).toBeNull();
+		await expect(
+			canvas.getAllByRole("button").map((b) => b.getAttribute("aria-label"))
+		).toEqual(["Copy SHA 01234567", "Copy change ID kqpuwoxz"]);
 		await expect(canvas.getByText(/the appview shows the body directly/)).toBeVisible();
 		await expect(canvas.getByText(/it keeps line breaks too/)).toBeVisible();
 
@@ -85,7 +87,9 @@
 		await expect(canvas.queryByText("Committer")).toBeNull();
 		await expect(canvas.queryByText("Parent")).toBeNull();
 		await expect(canvas.queryByText("Change ID")).toBeNull();
-		await expect(canvas.queryByRole("button")).toBeNull();
+		await expect(
+			canvas.getAllByRole("button").map((b) => b.getAttribute("aria-label"))
+		).toEqual(["Copy SHA abcdef01"]);
 	};
 
 	const namesStayWithoutMailto = async ({ canvas }: PlayContext) => {

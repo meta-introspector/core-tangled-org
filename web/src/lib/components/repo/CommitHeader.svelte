@@ -26,7 +26,9 @@
 	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
 	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
-	import Link from "#lib/components/ui/Link.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import CopyButton from "#lib/components/ui/CopyButton.svelte";
+	import Tooltip from "#lib/components/ui/Tooltip.svelte";
 
 	interface Props {
 		ownerHandle: string;
@@ -149,40 +151,44 @@
 			</span>
 		{/if}
 
-		{#if commit.hash}
+		{#snippet copyId(label: string, tooltip: string, value: string, short: string)}
 			<span class={styles.commitDetailsRow()}>
-				<span class={styles.commitDetailsTitle()}>Commit</span>
-				<Link
-					href={resolve(`${base}/commit/${commit.hash}` as "/")}
-					class="typography-monospace-regular"
-				>
-					<span class="sm:hidden">{commit.shortHash}</span>
-					<span class="hidden sm:inline">{commit.hash}</span>
-				</Link>
+				<span class={styles.commitDetailsTitle()}>{label}</span>
+				<Tooltip content={tooltip}>
+					<CopyButton
+						{value}
+						feedback="icon"
+						aria-label="{tooltip} {short}"
+						class="-ml-2 typography-monospace-regular"
+					>
+						<span class="sm:hidden">{short}</span>
+						<span class="hidden sm:inline">{value}</span>
+					</CopyButton>
+				</Tooltip>
 			</span>
+		{/snippet}
+
+		{#if commit.hash}
+			{@render copyId("Commit", "Copy SHA", commit.hash, commit.shortHash)}
 		{/if}
 
 		{#if parent}
 			<span class={styles.commitDetailsRow()}>
 				<span class={styles.commitDetailsTitle()}>Parent</span>
-				<Link
+				<Button
+					variant="ghost"
+					size="small"
 					href={resolve(`${base}/commit/${parent}` as "/")}
-					class="typography-monospace-regular"
+					class="-ml-2 typography-monospace-regular"
 				>
 					<span class="sm:hidden">{parentShort}</span>
 					<span class="hidden sm:inline">{parent}</span>
-				</Link>
+				</Button>
 			</span>
 		{/if}
 
 		{#if changeId}
-			<span class={styles.commitDetailsRow()}>
-				<span class={styles.commitDetailsTitle()}>Change ID</span>
-				<span class="typography-monospace-regular break-all">
-					<span class="sm:hidden">{changeIdShort}</span>
-					<span class="hidden sm:inline">{changeId}</span>
-				</span>
-			</span>
+			{@render copyId("Change ID", "Copy change ID", changeId, changeIdShort)}
 		{/if}
 	</div>
 </section>
