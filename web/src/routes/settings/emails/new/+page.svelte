@@ -59,7 +59,7 @@
 					id="email-address"
 					type="email"
 					bind:value={email}
-					placeholder="your@email.com"
+					placeholder="you@example.com"
 					error={!!send.error}
 				/>
 			</FormRow>

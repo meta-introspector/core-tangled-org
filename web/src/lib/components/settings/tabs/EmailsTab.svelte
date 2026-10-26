@@ -198,7 +198,7 @@
 				<div class="flex flex-col gap-2 sm:flex-row sm:items-center">
 					<Input
 						type="email"
-						placeholder="your@email.com"
+						placeholder="you@example.com"
 						bind:value={newEmail}
 						class="flex-1"
 						error={!!addOne.error}
