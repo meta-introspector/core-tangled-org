@@ -158,8 +158,14 @@ const disableForGood = testid("disableSite");
 // a site needs a claimed domain before the panel offers anything to save
 const siteDomain = (ctx: Ctx) => `${ctx.actor.name}.${config.sitesDomain}`;
 const claimDomain = (ctx: Ctx) => sitesApi.claim(ctx.actor, siteDomain(ctx));
-const served = (path: string, want: number, body?: string) => async (ctx: Ctx) => {
-	const url = `https://${siteDomain(ctx)}/${ctx.repo.name}/${path}`;
+const indexSite = target("the index site option", (tab) =>
+	tab.getByRole("radio", { name: "Index site" })
+);
+const subpathSite = target("the sub-path site option", (tab) =>
+	tab.getByRole("radio", { name: "Sub-path site" })
+);
+const servedAt = (at: (ctx: Ctx) => string, want: number, body?: string) => async (ctx: Ctx) => {
+	const url = `https://${siteDomain(ctx)}/${at(ctx)}`;
 	await until(
 		`${url} should answer ${want}${body ? ` with ${JSON.stringify(body)}` : ""}`,
 		90_000,
@@ -170,6 +176,10 @@ const served = (path: string, want: number, body?: string) => async (ctx: Ctx) =
 		}
 	);
 };
+const served = (path: string, want: number, body?: string) =>
+	servedAt((ctx) => `${ctx.repo.name}/${path}`, want, body);
+const servedAtRoot = (path: string, want: number, body?: string) =>
+	servedAt(() => path, want, body);
 
 flow("a repo that never published a site doesn't say it is live")
 	.actor("owner")
@@ -220,6 +230,44 @@ flow("a published site serves files whose names have spaces or non-ascii charact
 	.step("the site serves index.html", served("index.html", 200, "home\n"))
 	.step("the site serves sp ace.txt", served(encodeURIComponent("sp ace.txt"), 200, "a space\n"))
 	.step("the site serves ü.txt", served(encodeURIComponent("ü.txt"), 200, "an umlaut\n"));
+
+flow("a second repo can't take the index site another repo holds")
+	.actor("owner")
+	.repo()
+	.step("claim a sites domain", claimDomain)
+	.push({ "index.html": "first\n" })
+	.open(sites)
+	.click(indexSite)
+	.click(saveButton)
+	.step("the save bar has nothing left to save", saveFinishes)
+	.step("the first repo is the index site", servedAtRoot("index.html", 200, "first\n"))
+	.repo()
+	.push({ "index.html": "second\n" })
+	.open(sites)
+	.click(indexSite)
+	.click(saveButton)
+	.sees(text(/already the index site/))
+	.step("the first repo is still the index site", servedAtRoot("index.html", 200, "first\n"));
+
+flow("the index site's repo can move to a sub-path and back")
+	.actor("owner")
+	.repo()
+	.step("claim a sites domain", claimDomain)
+	.push({ "index.html": "home\n" })
+	.open(sites)
+	.click(indexSite)
+	.click(saveButton)
+	.step("the save bar has nothing left to save", saveFinishes)
+	.step("the domain root serves it", servedAtRoot("index.html", 200, "home\n"))
+	.click(subpathSite)
+	.click(saveButton)
+	.step("the save bar has nothing left to save", saveFinishes)
+	.step("it moves under its name", served("index.html", 200, "home\n"))
+	.step("the domain root has no site", servedAtRoot("index.html", 404))
+	.click(indexSite)
+	.click(saveButton)
+	.step("the save bar has nothing left to save", saveFinishes)
+	.step("the domain root serves it again", servedAtRoot("index.html", 200, "home\n"));
 
 flow("disabling a site takes it off the air and stays off after a reload")
 	.actor("owner")
