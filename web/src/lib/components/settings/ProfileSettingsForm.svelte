@@ -8,6 +8,7 @@
 	import {
 		compactLinks,
 		formFromProfile,
+		normalizeProfileLink,
 		profileFromForm,
 		visibleLinkCount
 	} from "#lib/api/profileSettings.ts";
@@ -76,11 +77,22 @@
 	const formDirty = $derived(JSON.stringify(form) !== JSON.stringify(initial));
 	const dirty = $derived(formDirty || !!extra?.dirty);
 	guardUnsavedChanges(() => dirty);
+	let checkLinks = $state(false);
+	const invalidLink = (link: string) => {
+		try {
+			normalizeProfileLink(link);
+			return false;
+		} catch {
+			return true;
+		}
+	};
 	const reset = () => {
 		form = structuredClone(initial);
+		checkLinks = false;
 		extra?.reset();
 	};
 	const save = createAction(async () => {
+		checkLinks = true;
 		if (formDirty) await onsave(profileFromForm($state.snapshot(form), profile));
 		if (extra?.dirty) await extra.save();
 	});
@@ -150,6 +162,7 @@
 										data-testid="formLink"
 										data-index={i}
 										bind:value={form.links[i]}
+										error={checkLinks && invalidLink(form.links[i])}
 										iconLeft={Link}
 										label="Link {i + 1}"
 										placeholder={form.links[i] === "" && i > 0
