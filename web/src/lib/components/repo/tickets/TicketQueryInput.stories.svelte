@@ -203,6 +203,17 @@
 		await expect(input.value).toBe("is:open ");
 	};
 
+	const tabLeavesAnEmptyToken = async ({ canvas }: PlayContext) => {
+		const input = field(canvas);
+		await userEvent.tab();
+		await waitFor(() => expect(canvas.queryByRole("listbox")).not.toBeNull());
+		await userEvent.tab();
+		await expect(document.activeElement).toBe(
+			canvas.getByRole("button", { name: "Clear search" })
+		);
+		await expect(input.value).toBe("is:open ");
+	};
+
 	const spacedQueriesStayPut = async ({ canvas }: PlayContext) => {
 		const input = field(canvas);
 		await userEvent.click(input);
@@ -295,6 +306,13 @@
 	args={{ value: "is:open" }}
 	template={inForm}
 	play={tabLandsAfterTheQuery}
+/>
+
+<Story
+	name="Tab leaves an empty token"
+	args={{ value: "is:open" }}
+	template={inForm}
+	play={tabLeavesAnEmptyToken}
 />
 
 <Story

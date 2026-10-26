@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import BookMarked from "$icon/book-marked";
+	import GitBranch from "$icon/git-branch";
 	import Star from "$icon/star";
 	import type { FileResult } from "#lib/api/lexicons/types/org/tangled/temp/search/searchCode.ts";
 	import { formatCount } from "#lib/format.ts";
 	import Card from "#lib/components/ui/Card.svelte";
+	import Tag from "#lib/components/ui/Tag.svelte";
 	import FileMatch from "#lib/components/search/FileMatch.svelte";
 
 	interface Props {
@@ -28,10 +30,12 @@
 		</div>
 		<div class="flex min-w-0 flex-wrap gap-2xs">
 			{#each branches as branch (branch)}
-				<span
+				<Tag
+					color="gray"
+					icon={GitBranch}
 					title={branch}
-					class="max-w-48 truncate rounded-md bg-background-canvas px-xs py-2xs typography-paragraph-small text-foreground-muted"
-					>{branch}</span
+					truncate
+					class="mr-sm max-w-48 typography-monospace-small font-normal">{branch}</Tag
 				>
 			{/each}
 		</div>

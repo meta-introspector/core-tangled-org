@@ -182,6 +182,7 @@
 				break;
 			case "Tab":
 				if (!items.length || event.shiftKey) return;
+				if (activeIndex < 0 && suggestions?.from === suggestions?.to) return;
 				void choose(items[Math.max(activeIndex, 0)]);
 				break;
 			case "Enter":

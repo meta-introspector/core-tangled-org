@@ -200,7 +200,7 @@
 	<div bind:this={shell} class:select-none={resizing}>
 		<Card
 			padding="none"
-			class="sticky top-0 flex max-h-[calc(100svh-var(--dock-bottom,0px))] px-xs"
+			class="sticky top-0 flex max-h-[calc(100svh-var(--dock-bottom,0px))] px-xs py-px"
 		>
 			<!-- file tree -->
 			{#if treeOpen && wide.current}
@@ -285,9 +285,7 @@
 							title={allOpen ? "Collapse all" : "Expand all"}
 							onclick={() => setAllOpen(!allOpen)}
 						/>
-						<Toggle bind:checked={wrap} class="ml-auto pr-xs"
-							>Wrap</Toggle
-						>
+						<Toggle bind:checked={wrap} class="ml-auto pr-xs">Wrap</Toggle>
 					</div>
 				</div>
 				<!-- nowrap: a wrapped toolbar grows past the space the file
@@ -335,13 +333,7 @@
 							>
 						</Button>
 						{@render download("small")}
-						<Toggle
-							bind:checked={wrap}
-							size="small"
-							class="pl-2xs pr-xs"
-						>
-							Wrap
-						</Toggle>
+						<Toggle bind:checked={wrap} size="small" class="pr-xs pl-2xs">Wrap</Toggle>
 						{@render styleSwitch("small", iconOnlyNarrow)}
 					</div>
 				</div>

@@ -61,8 +61,8 @@
 	emptyMessage={`No repositories match "${query}".`}
 >
 	{#snippet header()}
-		{#if total !== undefined}
-			<p class="mb-sm typography-paragraph-small text-foreground-muted">
+		{#if total}
+			<p class="px-xs pb-xs typography-paragraph-small text-foreground-muted">
 				{pluralize(total, "result", "results")}
 			</p>
 		{/if}

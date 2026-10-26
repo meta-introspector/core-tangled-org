@@ -10,15 +10,14 @@
 	import Spinner from "#lib/components/ui/Spinner.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
 	import SearchBar from "#lib/components/search/SearchBar.svelte";
-	import SearchSidebar from "#lib/components/search/SearchSidebar.svelte";
+	import SearchLayout from "#lib/components/search/SearchLayout.svelte";
+	import QueryToken from "#lib/components/search/QueryToken.svelte";
 	import CodeResultCard from "#lib/components/search/CodeResultCard.svelte";
 	import FileMatch from "#lib/components/search/FileMatch.svelte";
 	import { searchUrl } from "#lib/components/search/SearchTabs.svelte";
 	import { matchCount } from "#lib/components/search/chunks.ts";
 	import { createCodeSearch } from "#lib/components/search/codeSearch.svelte.ts";
 	import { plural } from "#lib/format.ts";
-
-	const HINT = "rounded-md bg-background-subtle px-2xs py-3xs typography-monospace-small";
 
 	export interface RepoScope {
 		ownerHandle: string;
@@ -82,18 +81,23 @@
 		{#if repo}
 			<EmptyState message="Enter a search term to find files or code in this repository.">
 				<span>
-					Narrow it with <code class={HINT}>lang:go</code>,
-					<code class={HINT}>file:readme</code>, or
-					<code class={HINT}>case:yes</code>.
+					Narrow it with <QueryToken>lang:go</QueryToken>,
+					<QueryToken>file:readme</QueryToken>, or
+					<QueryToken>case:yes</QueryToken>.
 				</span>
 			</EmptyState>
 		{:else}
 			<EmptyState message="Enter a query to search code." />
 		{/if}
 	{:else if search.loading}
-		<div class="flex justify-center p-4xl text-foreground-subtle">
+		<Card
+			padding="none"
+			class="flex items-center justify-center p-4xl text-foreground-subtle"
+			role="status"
+			aria-label="Searching code"
+		>
 			<Spinner class="size-6" />
-		</div>
+		</Card>
 	{:else if search.error}
 		<ErrorBox label={search.error} />
 	{:else}
@@ -144,17 +148,10 @@
 		{@render resultsList()}
 	</Card>
 {:else}
-	<div class="mx-auto flex w-full max-w-page flex-col gap-md px-md py-2xl">
-		<h1 class="mb-md px-xs typography-heading-3 font-semibold">Code Search</h1>
-		<div class="grid grid-cols-1 gap-md px-xs md:grid-cols-4">
-			<div class="col-span-1 space-y-md md:col-span-3">
-				<SearchBar type="code" bind:query={draft} placeholder="Search code..." mono />
-				{@render resultsList()}
-			</div>
-
-			<SearchSidebar bind:query={draft} active="code">
-				{@render matchSummary()}
-			</SearchSidebar>
-		</div>
-	</div>
+	<SearchLayout title="Code Search" query={draft} active="code" aside={matchSummary}>
+		{#snippet bar()}
+			<SearchBar type="code" bind:query={draft} placeholder="Search code..." mono />
+		{/snippet}
+		{@render resultsList()}
+	</SearchLayout>
 {/if}
