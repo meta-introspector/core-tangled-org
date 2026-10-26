@@ -1,15 +1,11 @@
 <script lang="ts">
 	import { invalidateAll } from "$app/navigation";
 	import { page } from "$app/state";
-	import { createBobbinClient } from "#lib/api/client.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
-	import { loadLiveActivity } from "#lib/components/landing/hero/activity.ts";
-	import type { Notification } from "#lib/components/landing/hero/notifications.ts";
-	import { loadLiveUpdates, type Update } from "#lib/components/landing/updates/updates.ts";
+	import { loadFollowingFeed } from "#lib/components/timeline/load.ts";
 	// static, so guests get its chunk and css preloaded with the page rather than fetched
 	// after the load (it's the lcp); the signed-in timeline is the one +page.ts imports
-	import { loadFollowingFeed } from "#lib/components/timeline/load.ts";
-	import Landing from "#lib/components/landing/Landing.svelte";
+	import LiveLanding, { landingMeta } from "#lib/components/landing/LiveLanding.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import type { PageData } from "./$types";
 
@@ -30,41 +26,13 @@
 		if (followingFeed) followingFeed = loadFollowingFeed(auth, data.publicConfig.bobbinUrl);
 		else void invalidateAll();
 	};
-
-	let activity = $state<Notification[] | null>();
-	let updates = $state<Update[] | null>();
-
-	$effect(() => {
-		if (!data.landing) return;
-		const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
-		void loadLiveActivity(ctx).then((live) => (activity = live));
-		void loadLiveUpdates(fetch).then((live) => (updates = live));
-	});
-
-	const DESCRIPTION =
-		"Tangled is your open, federated code forge for the next decade. Host your code anywhere, review in stacks and run CI on your own machines.";
-
-	const webAppJsonLd = {
-		"@context": "https://schema.org",
-		"@type": "WebApplication",
-		name: "Tangled",
-		url: "https://tangled.org",
-		applicationCategory: "DeveloperApplication",
-		operatingSystem: "All",
-		description: DESCRIPTION
-	};
 </script>
 
-<Meta
-	title="Tangled · Your code forge for the next decade"
-	description={DESCRIPTION}
-	canonical="https://tangled.org"
-	jsonLd={webAppJsonLd}
-/>
+<Meta {...landingMeta} />
 
 <!-- keyed off the load's data, which a sign-out's refresh swaps, so the page is never empty -->
 {#if data.landing}
-	<Landing {activity} {updates} />
+	<LiveLanding bobbinUrl={data.publicConfig.bobbinUrl} />
 {:else if data.Timeline}
 	<data.Timeline
 		{feed}

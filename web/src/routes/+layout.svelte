@@ -84,6 +84,7 @@
 	// client auth, so the shell and the page agree while a sign-out's refresh is in flight
 	const isLandingShell = $derived(
 		(page.url.pathname === "/" && page.data.landing === true) ||
+			page.url.pathname === "/home" ||
 			page.url.pathname === "/company" ||
 			page.url.pathname === "/compare" ||
 			page.url.pathname === "/terms" ||
