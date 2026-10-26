@@ -102,11 +102,15 @@
 <Meta noindex title="Sign up" />
 
 <section class="flex w-full max-w-compact min-w-0 flex-col gap-2xl">
-	<div class="flex flex-col items-center">
-		<a href={appPath("/")} class="flex items-center gap-xs no-underline hover:no-underline">
-			<img src="/logos/logotype.svg" alt="tangled" class="h-24 w-48 dark:invert" />
-		</a>
-	</div>
+	<a href={appPath("/")} class="translate-x-[5%] self-center no-underline hover:no-underline">
+		<img
+			src="/logos/logotype.svg"
+			alt="tangled"
+			width="118"
+			height="31"
+			class="block w-48 dark:invert"
+		/>
+	</a>
 
 	{#if sent}
 		<div class="flex flex-col gap-xl">
