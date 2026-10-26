@@ -52,6 +52,9 @@
 	let vouchesLoading = $state(false);
 	let requested = false;
 
+	let hovercard = $state<Hovercard>();
+	export const toggle = () => hovercard?.toggle() ?? false;
+
 	const gate = createAuthorGate(
 		() => card?.moderation,
 		() => card?.did
@@ -107,7 +110,14 @@
 	};
 </script>
 
-<Hovercard {disabled} {openDelay} class={className} cardClass="w-80 p-sm" onIntent={load}>
+<Hovercard
+	bind:this={hovercard}
+	{disabled}
+	{openDelay}
+	class={className}
+	cardClass="w-80 p-sm"
+	onIntent={load}
+>
 	{#snippet content()}
 		{#if status === "loaded" && gate.masked}
 			<ModerationNotice {gate} />

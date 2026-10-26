@@ -129,6 +129,17 @@
 		cardEl.hidePopover();
 	};
 
+	export const toggle = () => {
+		if (inactive) return false;
+		if (cardEl?.matches(":popover-open")) {
+			hide();
+		} else {
+			onIntent?.();
+			show();
+		}
+		return true;
+	};
+
 	const scheduleShow = (event: PointerEvent) => {
 		// touch has no hover; a tap would open the card and swallow the tap's own action
 		if (inactive || event.pointerType === "touch") return;
