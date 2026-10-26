@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { ResolvedPathname } from "$app/types";
 	import { page } from "$app/state";
+	import { SvelteSet } from "svelte/reactivity";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createDeliberiClient } from "#lib/api/deliberi.ts";
 	import {
@@ -66,7 +67,7 @@
 		deliberiUrlProp ?? (page.data.publicConfig?.deliberiUrl as string | undefined)
 	);
 
-	let resendNotice = $state("");
+	const linkSent = new SvelteSet<string>();
 	let addingEmail = $state(false);
 	let newEmail = $state("");
 	const validNewEmail = $derived(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail.trim()));
@@ -96,12 +97,7 @@
 		);
 	});
 
-	const clearNotice = () => {
-		resendNotice = "";
-	};
-
 	const addOne = createAction(async (address: string) => {
-		clearNotice();
 		const agent = auth.agent;
 		const url = deliberiUrl;
 		if (!agent || !url) throw new Error("You need to be signed in to add an email address.");
@@ -109,7 +105,7 @@
 		await addEmail(ctx, address);
 		newEmail = "";
 		addingEmail = false;
-		resendNotice = `A new verification link was sent to ${address}.`;
+		linkSent.add(address);
 		const next = await fetchEmails();
 		if (next) {
 			load.update(() => next);
@@ -117,17 +113,15 @@
 	}, emailServiceError);
 
 	const resendOne = createAction(async (address: string) => {
-		clearNotice();
 		const agent = auth.agent;
 		const url = deliberiUrl;
 		if (!agent || !url) return;
 		const ctx = createDeliberiClient({ deliberiUrl: url, agent, fetch: fetcher });
 		await addEmail(ctx, address);
-		resendNotice = `A new verification link was sent to ${address}.`;
+		linkSent.add(address);
 	}, emailServiceError);
 
 	const setPrimaryOne = createAction(async (address: string) => {
-		clearNotice();
 		const agent = auth.agent;
 		const url = deliberiUrl;
 		if (!agent || !url) return;
@@ -137,7 +131,6 @@
 	}, emailServiceError);
 
 	const deleteOne = createAction(async (address: string) => {
-		clearNotice();
 		const agent = auth.agent;
 		const url = deliberiUrl;
 		if (!agent || !url) return;
@@ -266,7 +259,11 @@
 					{/snippet}
 					{#snippet meta()}
 						<span class="typography-paragraph-regular text-foreground-muted">
-							added <TimeAgo value={email.createdAt} variant="full" />
+							{#if !email.verified && linkSent.has(email.address)}
+								verification link sent, check your inbox
+							{:else}
+								added <TimeAgo value={email.createdAt} variant="full" />
+							{/if}
 						</span>
 					{/snippet}
 					{#if email.verified && !email.primary}
@@ -303,9 +300,6 @@
 	{/if}
 
 	<ErrorAlert label={resendOne.error ?? setPrimaryOne.error ?? deleteOne.error} />
-	{#if resendNotice}
-		<p class="typography-paragraph-regular text-foreground-muted">{resendNotice}</p>
-	{/if}
 </div>
 
 <ConfirmModal

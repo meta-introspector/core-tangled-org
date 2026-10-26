@@ -47,9 +47,7 @@
 	const resending = async ({ canvas }: PlayContext) => {
 		const row = await rowOf(canvas, unverifiedEmail);
 		await userEvent.click(row.getByRole("button", { name: /resend link/i }));
-		await expect(
-			await canvas.findByText(`A new verification link was sent to ${unverifiedEmail}.`)
-		).toBeVisible();
+		await expect(await row.findByText(/verification link sent/)).toBeVisible();
 	};
 
 	const settingPrimary = async ({ canvas }: PlayContext) => {
