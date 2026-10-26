@@ -28,6 +28,9 @@
 		"profile-networkvouches--many-vouches": {
 			"route": "/iframe.html?id=profile-networkvouches--many-vouches&viewMode=story"
 		},
+		"profile-profilechrome--skeleton-fixture": {
+			"route": "/iframe.html?id=profile-profilechrome--skeleton-fixture&viewMode=story"
+		},
 		"profile-overviewtab--skeleton-fixture": {
 			"route": "/iframe.html?id=profile-overviewtab--skeleton-fixture&viewMode=story"
 		},

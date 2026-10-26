@@ -267,6 +267,18 @@
 	/>
 </Story>
 
+<Story name="Skeleton fixture" asChild play={userOverview} parameters={{ auth: true }}>
+	<ProfileChrome
+		{identity}
+		{profile}
+		loadedCounts={counts}
+		notJoined={false}
+		bobbinUrl="https://bobbin.example.test"
+		activeTab="overview"
+		{content}
+	/>
+</Story>
+
 <Story name="Editing your own profile" asChild play={editingPins} parameters={ownProfile}>
 	<ProfileChrome
 		{identity}
