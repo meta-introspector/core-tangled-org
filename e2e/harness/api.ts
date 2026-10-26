@@ -306,7 +306,12 @@ export const sites = {
 	claim: (who: Account, domain: string) =>
 		sitesDo(who, "org.tangled.temp.site.claimDomain", { json: { domain } }),
 	config: async (who: Account, repoDid: string) =>
-		(await sitesDo(who, "org.tangled.temp.repo.getSiteConfig", { params: { repoDid } })).config
+		(await sitesDo(who, "org.tangled.temp.repo.getSiteConfig", { params: { repoDid } })).config,
+	// returns the reply instead of throwing on a refusal
+	saveReply: (who: Account, input: object) =>
+		serviceDo(who, config.sitesUrl, config.sitesDid, "org.tangled.temp.repo.updateSiteConfig", {
+			json: input
+		})
 };
 
 export const decodeRefs = (value: { refs: { $bytes: string } }) =>

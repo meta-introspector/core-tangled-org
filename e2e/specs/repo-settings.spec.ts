@@ -271,6 +271,23 @@ flow("the index site's repo can move to a sub-path and back")
 	.step("the save bar has nothing left to save", saveFinishes)
 	.step("the domain root serves it again", servedAtRoot("index.html", 200, "home\n"));
 
+flow("a site config that names the repo something else is refused")
+	.actor("owner")
+	.repo()
+	.step("claim a sites domain", claimDomain)
+	.push({ "index.html": "home\n" })
+	.step("saving it under another name is refused", async (ctx) => {
+		const reply = await sitesApi.saveReply(ctx.actor, {
+			repoDid: ctx.repo.did,
+			name: "not-the-name",
+			rkey: ctx.repo.name,
+			knot: new URL(config.knotUrl).host,
+			branch: ctx.repo.defaultBranch,
+			dir: "/"
+		});
+		expect(reply).toMatchObject({ status: 409, body: { error: "RepoIdentityMismatch" } });
+	});
+
 const accountSites = where("the account's sites settings", () => "/settings/sites");
 
 flow("the sites service's own label can't be claimed as a domain")
