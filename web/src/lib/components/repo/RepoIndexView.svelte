@@ -124,15 +124,6 @@
 				</RepoSection>
 
 				<div class="hidden flex-col divide-y divide-border-default md:flex">
-					<Pending>
-						{@const languages = await data.languages}
-						{#if languages.length > 0}
-							<RepoSection title="Languages" icon={Code} href={`${base}/languages`}>
-								<LanguageList {languages} />
-							</RepoSection>
-						{/if}
-					</Pending>
-
 					{#if content.commits.length > 0}
 						<RepoSection
 							title="Commits"
@@ -182,6 +173,15 @@
 							/>
 						</RepoSection>
 					{/if}
+
+					<Pending>
+						{@const languages = await data.languages}
+						{#if languages.length > 0}
+							<RepoSection title="Languages" icon={Code} href={`${base}/languages`}>
+								<LanguageList {languages} />
+							</RepoSection>
+						{/if}
+					</Pending>
 				</div>
 			</div>
 		</Card>
