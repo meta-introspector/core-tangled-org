@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from "svelte";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import TimelineRepoEvent from "#lib/components/timeline/TimelineRepoEvent.svelte";
 	import TimelineStarEvent from "#lib/components/timeline/TimelineStarEvent.svelte";
@@ -12,10 +13,12 @@
 	let {
 		feed,
 		emptyMessage = "Nothing here yet.",
+		emptyAction,
 		signedIn = false
 	}: {
 		feed: OrgTangledFeedGetTimeline.$output["feed"];
 		emptyMessage?: string;
+		emptyAction?: Snippet;
 		signedIn?: boolean;
 	} = $props();
 
@@ -50,5 +53,5 @@
 		{/each}
 	</div>
 {:else}
-	<EmptyState message={emptyMessage} />
+	<EmptyState message={emptyMessage} messageDirection="vertical" children={emptyAction} />
 {/if}

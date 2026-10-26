@@ -70,6 +70,10 @@
 	};
 </script>
 
+{#snippet findPeople()}
+	<Button href={toggleHref(false)} icon={Globe}>Find people on the Global timeline</Button>
+{/snippet}
+
 <div
 	class="mx-auto flex w-full max-w-[1920px] flex-col md:grid md:grid-cols-[minmax(0,25rem)_minmax(0,37.5rem)_minmax(0,25rem)] md:items-start md:justify-center"
 >
@@ -143,8 +147,9 @@
 					feed={resolvedFeed}
 					{signedIn}
 					emptyMessage={followingOnly
-						? "Nobody you follow has been busy."
+						? "Activity from people you follow shows up here."
 						: "Nothing here yet."}
+					emptyAction={followingOnly ? findPeople : undefined}
 				/>
 			</Pending>
 		{:else}
@@ -152,8 +157,9 @@
 				{feed}
 				{signedIn}
 				emptyMessage={followingOnly
-					? "Nobody you follow has been busy."
+					? "Activity from people you follow shows up here."
 					: "Nothing here yet."}
+				emptyAction={followingOnly ? findPeople : undefined}
 			/>
 		{/if}
 	</div>
