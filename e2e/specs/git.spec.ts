@@ -229,6 +229,25 @@ flow("the https clone url in the code menu clones through the web app")
 		);
 	});
 
+const atHandle = where(
+	"the repo under its @handle",
+	(ctx) => `/@${ctx.actor.handle}/${ctx.repo.name}`
+);
+
+flow("an old @handle repo link opens the repo and clones over https")
+	.actor("owner")
+	.repo()
+	.push(base)
+	.mirrored()
+	.open(atHandle)
+	.at(page.repo)
+	.step("git lists the repo at the @handle url", async (ctx) => {
+		const url = `${config.webUrl}${atHandle.path(ctx)}`;
+		expect(await lsRemoteOverHttps(url)).toContain(
+			`${ctx.repo.heads["main"]}\trefs/heads/main`
+		);
+	});
+
 const tarFiles = (tgz: Buffer) => {
 	const tar = gunzipSync(tgz);
 	const found: Record<string, string> = {};
