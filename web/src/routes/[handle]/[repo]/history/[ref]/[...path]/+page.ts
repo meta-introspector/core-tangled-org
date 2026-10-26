@@ -3,7 +3,7 @@ import { gitTarget, log, requireGit } from "#lib/api/gitclient.ts";
 import { authorsOf, mockFileHistory } from "#lib/api/fileHistory.ts";
 import { settle, stream } from "#lib/api/load.ts";
 import { withAuthorHandles } from "#lib/api/repoIndex.ts";
-import { toMirrorCommitSummary } from "#lib/api/gitmirror.ts";
+import { toMirrorCommitSummary } from "#lib/api/knotmirror.ts";
 import { pageCount, pageParam } from "#lib/pagination.ts";
 import type { PageLoad } from "./$types";
 

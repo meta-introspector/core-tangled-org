@@ -11,7 +11,7 @@ import {
 	tags as gitTags,
 	tree as gitTree
 } from "#lib/api/gitclient.ts";
-import { toMirrorCommitSummary } from "#lib/api/gitmirror.ts";
+import { toMirrorCommitSummary } from "#lib/api/knotmirror.ts";
 import { orNull, parallel, stream } from "#lib/api/load.ts";
 import {
 	branchSummaries,

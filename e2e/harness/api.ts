@@ -124,7 +124,7 @@ export const importStatus = async (repo: string, who?: Account) =>
 		who ? { token: await tokenFor(who, repo, IMPORT_STATUS) } : {}
 	);
 
-// gitmirror forwards the token to the knot's receive-pack, so it's minted for that
+// knotmirror forwards the token to the knot's receive-pack, so it's minted for that
 export const mirrorMerge = async (
 	who: Account,
 	repo: string,

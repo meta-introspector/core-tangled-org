@@ -90,7 +90,7 @@ const mirrorPush = async (
 ): Promise<void> => {
 	const token = await mintServiceAuth(agent, {
 		aud: serviceDidForHost(knot),
-		// gitmirror forwards this token to the knot's receive-pack
+		// knotmirror forwards this token to the knot's receive-pack
 		lxm: PUSH_NSID
 	});
 	const response = await fetch(buildUrl(bobbin, nsid), {

@@ -1,6 +1,6 @@
 import { ClientResponseError } from "#lib/api/client.ts";
 
-// gitmirror answers this for a fork pull's head until it has resynced the upstream
+// knotmirror answers this for a fork pull's head until it has resynced the upstream
 export const isMirrorBehind = (cause: unknown): boolean =>
 	cause instanceof ClientResponseError && cause.error === "RevisionNotFound";
 

@@ -1,6 +1,6 @@
 import { redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "#lib/api/client.ts";
-import { listLog } from "#lib/api/gitmirror.ts";
+import { listLog } from "#lib/api/knotmirror.ts";
 import { early, orNull, settle, stream } from "#lib/api/load.ts";
 import { isRedirect, parseDiffRoute, parseInterdiffRoute } from "#lib/api/pullRoute.ts";
 import { withAuthorHandles } from "#lib/api/repoIndex.ts";

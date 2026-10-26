@@ -7,7 +7,7 @@ import { deleteBranch, lsRemote, pushAnnotatedTag } from "./git";
 import { get, ok, selfUri, until, xrpc, type Reply, type Written } from "./net";
 import {
 	bobbin,
-	gitmirror,
+	knotmirror,
 	hydrant,
 	knot,
 	openers,
@@ -553,9 +553,9 @@ export const bobbinNamesOpener =
 		});
 	};
 
-export const gitmirrorNamesOpener =
+export const knotmirrorNamesOpener =
 	(slot: Slot, opener: (ctx: Ctx) => Account) => async (ctx: Ctx) =>
-		expect(await gitmirror.openerOf(ctx.get(slot).uri)).toBe(opener(ctx).did);
+		expect(await knotmirror.openerOf(ctx.get(slot).uri)).toBe(opener(ctx).did);
 
 export const theFan = (ctx: Ctx) => recall(ctx, "fan");
 export const theOwner = (ctx: Ctx) => recall(ctx, "owner");

@@ -9,7 +9,7 @@ import {
 	loadDiff,
 	resolveChange
 } from "#lib/api/repoDiff.ts";
-import { emptyTreeOid, type MirrorFileDiff } from "#lib/api/gitmirror.ts";
+import { emptyTreeOid, type MirrorFileDiff } from "#lib/api/knotmirror.ts";
 
 const src = (path: string, extra: Partial<MirrorFileDiff["lhsSrc"]> = {}) => ({
 	path,
@@ -20,7 +20,7 @@ const src = (path: string, extra: Partial<MirrorFileDiff["lhsSrc"]> = {}) => ({
 	...extra
 });
 
-// gitmirror names both sides of an add or delete after the same path and marks the
+// knotmirror names both sides of an add or delete after the same path and marks the
 // side that doesn't exist with a null oid
 const absent = (path: string) => src(path, { oid: "0".repeat(40), size: 0 });
 
@@ -275,7 +275,7 @@ describe("fetchSides", () => {
 					hunks: [{ novelLhs: [0], novelRhs: [0], lines: [{ lhs: 0, rhs: 0 }] }],
 					hasSyntacticChanges: false
 				},
-				// the rebased tree only exists inside one gitmirror request, so a left
+				// the rebased tree only exists inside one knotmirror request, so a left
 				// side with no inline text can never be recovered
 				{
 					lhsSrc: src("b.ts"),

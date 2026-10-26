@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 describe("pull writes on the knot", () => {
-	it("merges through gitmirror with a receive-pack token for the knot", async () => {
+	it("merges through knotmirror with a receive-pack token for the knot", async () => {
 		const { pull, minted, calls } = await load([]);
 		const bobbin = "https://bobbin.example.com";
 

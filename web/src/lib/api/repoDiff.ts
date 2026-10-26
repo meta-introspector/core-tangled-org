@@ -9,7 +9,7 @@ import {
 	listLog,
 	type MirrorFileDiff,
 	type MirrorFileKind
-} from "#lib/api/gitmirror.ts";
+} from "#lib/api/knotmirror.ts";
 import type { FileContents } from "@pierre/diffs";
 import type * as ShTangledGitDefs from "#lib/api/lexicons/types/sh/tangled/git/defs.ts";
 import type { Did } from "@atcute/lexicons/syntax";
@@ -26,7 +26,7 @@ type DiffSrc = ShTangledGitDefs.DiffSrc;
 const HUNK_CHROME_LINES = 2;
 
 // what the page asks for: one version's diff, or the interdiff between two of
-// them. `repo` is the source repo -- gitmirror unions both dids' object dirs
+// them. `repo` is the source repo -- knotmirror unions both dids' object dirs
 // into one scratch repo, so a fork's head and its base share one did here
 export interface DiffSpec {
 	kind: "diff";
@@ -65,7 +65,7 @@ export interface RepoDiffFile {
 	sides?: { lhs: DiffSrc; rhs: DiffSrc };
 }
 
-// where the two sides' text comes from. an interdiff's lhs is a tree gitmirror
+// where the two sides' text comes from. an interdiff's lhs is a tree knotmirror
 // rebased in memory for that one request, reachable by no ref, so its text can
 // only arrive inlined on the payload
 export type ContentsSource =
@@ -142,7 +142,7 @@ const plainDiff = async (deps: RepoDiffDeps, repo: Did, version: Revspec): Promi
 		headRepo: repo,
 		headCommit: version.head
 	});
-	// the left side is read at `base`, while gitmirror diffs from
+	// the left side is read at `base`, while knotmirror diffs from
 	// merge_base(base, head). identical when base is the merge base, which is
 	// what a pull version stores
 	return buildDiff(diffs, { oldRef: version.base, newRef: version.head });

@@ -14,7 +14,7 @@ const xrpcError = (status: number, error: string, message = "") =>
 const behind = () => xrpcError(404, "RevisionNotFound", `commit not found: ${"a".repeat(40)}`);
 
 describe("isMirrorBehind", () => {
-	it("matches gitmirror's missing revision and nothing else", () => {
+	it("matches knotmirror's missing revision and nothing else", () => {
 		expect(isMirrorBehind(behind())).toBe(true);
 		expect(isMirrorBehind(xrpcError(404, "RepoNotFound"))).toBe(false);
 		expect(isMirrorBehind(xrpcError(500, "InternalServerError"))).toBe(false);

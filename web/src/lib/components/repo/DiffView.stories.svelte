@@ -24,7 +24,7 @@
 
 <Story
 	name="Failed to load"
-	args={{ diff: undefined, error: "Failed to load diff: gitmirror returned 500." }}
+	args={{ diff: undefined, error: "Failed to load diff: knotmirror returned 500." }}
 />
 
 <Story name="Loading" args={{ deps, diff: undefined, loading: true }} />

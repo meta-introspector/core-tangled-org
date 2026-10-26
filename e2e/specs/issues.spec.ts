@@ -34,7 +34,7 @@ import {
 	fanOpened,
 	deletesComment,
 	deletesIssue,
-	gitmirrorNamesOpener,
+	knotmirrorNamesOpener,
 	issue,
 	note,
 	onBranches,
@@ -401,11 +401,11 @@ fanOpened("an issue the owner edited still belongs to whoever opened it")
 	.sees(within(testid("ticketTitle"), text(fixedTitle)))
 	.sees(within(component("Ticket"), authorLink(theFan)));
 
-fanOpened("gitmirror lists the fan as the opener of an issue the owner closed")
+fanOpened("knotmirror lists the fan as the opener of an issue the owner closed")
 	.step("the owner closes it through the api", async (ctx) => {
 		await tickets.setState(ctx.actor, ctx.get(ticketId), "closed");
 	})
 	.learn(ticketId)
 	.follow(ticketId, through(knot, hydrant, bobbin))
 	.knotStored(ticketId, "closed")
-	.step("gitmirror names the fan", gitmirrorNamesOpener(ticketId, theFan));
+	.step("knotmirror names the fan", knotmirrorNamesOpener(ticketId, theFan));

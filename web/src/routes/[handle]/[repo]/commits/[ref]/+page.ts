@@ -1,5 +1,5 @@
 import { branch, branches, gitTarget, log, requireGit, tags } from "#lib/api/gitclient.ts";
-import { toMirrorCommitSummary } from "#lib/api/gitmirror.ts";
+import { toMirrorCommitSummary } from "#lib/api/knotmirror.ts";
 import { REF_LIMIT, withAuthorHandles } from "#lib/api/repoIndex.ts";
 import { refNamesByCommitHash, toBranchSummary, toTagSummary } from "#lib/api/repo.ts";
 import { settle, stream } from "#lib/api/load.ts";

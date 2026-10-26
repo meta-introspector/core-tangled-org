@@ -7,9 +7,9 @@ import {
 	languages as knotMirrorLanguages,
 	getRef as knotMirrorGetRef,
 	tags as knotMirrorTags,
-	tree as knotMirrorTree
+	tree as knotMirrorTree,
+	listCommitsByRef
 } from "#lib/api/knotmirror.ts";
-import { listCommitsByRef } from "#lib/api/gitmirror.ts";
 import type { Did } from "@atcute/lexicons";
 import type { GitInfo } from "#lib/api/records.ts";
 

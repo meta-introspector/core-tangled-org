@@ -3,8 +3,7 @@ import type { Did } from "@atcute/lexicons/syntax";
 import type { GitRepoInfo } from "#lib/components/repo/types.ts";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { branches as listBranches, gitTarget, type GitServiceConfig } from "#lib/api/gitclient.ts";
-import { listCommits, toMirrorCommitSummary } from "#lib/api/gitmirror.ts";
-import { getMergeBase } from "#lib/api/knotmirror.ts";
+import { getMergeBase, listCommits, toMirrorCommitSummary } from "#lib/api/knotmirror.ts";
 import { listRepos } from "#lib/api/records.ts";
 import {
 	resolveRepoKnot,

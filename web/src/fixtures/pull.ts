@@ -1,6 +1,6 @@
 import type { CommentView } from "#lib/components/comment/comments.ts";
 import type { CommitSummary } from "#lib/api/repo.ts";
-import type { MirrorFileDiff } from "#lib/api/gitmirror.ts";
+import type { MirrorFileDiff } from "#lib/api/knotmirror.ts";
 import type { Revspec } from "#lib/api/pullRoute.ts";
 
 export const bobbinUrl = "https://bobbin.example.test";
@@ -356,7 +356,7 @@ export const mockPullFetch = (options: PullFetchOptions = {}): typeof fetch =>
 			case "sh.tangled.git.temp2.getDiff":
 			case "sh.tangled.git.temp2.getInterdiff": {
 				if (options.diff === "pending") return new Promise<Response>(() => {});
-				if (options.diff === "error") return failed("gitmirror is unreachable");
+				if (options.diff === "error") return failed("knotmirror is unreachable");
 				if (options.diff === "empty") return json({ diffs: [] });
 				// an interdiff's spans don't map onto one commit range, so it
 				// answers with the whole set

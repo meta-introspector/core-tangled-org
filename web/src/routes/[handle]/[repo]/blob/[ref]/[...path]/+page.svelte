@@ -2,7 +2,7 @@
 	import type { Did } from "@atcute/lexicons/syntax";
 	import { goto } from "$app/navigation";
 	import { gitTarget } from "#lib/api/gitclient.ts";
-	import { commitAtRef } from "#lib/api/gitmirror.ts";
+	import { commitAtRef } from "#lib/api/knotmirror.ts";
 	import { FULL_HASH_RE } from "#lib/api/rawCommit.ts";
 	import { isMarkdownFile } from "#lib/markup/index.ts";
 	import Bones from "#lib/components/ui/Bones.svelte";

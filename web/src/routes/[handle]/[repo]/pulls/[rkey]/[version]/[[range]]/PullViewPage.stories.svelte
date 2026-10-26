@@ -511,7 +511,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	name="Diff failed"
 	parameters={{ auth: asReviewer, pullFetch: { diff: "error" } }}
 	play={async ({ canvas }) => {
-		await expect(await canvas.findByText(/gitmirror is unreachable/)).toBeVisible();
+		await expect(await canvas.findByText(/knotmirror is unreachable/)).toBeVisible();
 	}}
 />
 

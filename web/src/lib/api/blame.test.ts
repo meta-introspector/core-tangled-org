@@ -29,7 +29,7 @@ const blameCall = (ctx: ReturnType<typeof makeCtx>) =>
 	blameFor(ctx, REPO_DID, "main", "src/main.rs");
 
 describe("blameFor", () => {
-	it("requests gitmirror getBlame and maps its one-based runs", async () => {
+	it("requests knotmirror getBlame and maps its one-based runs", async () => {
 		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
 			mirrorResponse({
 				commits: [

@@ -8,7 +8,7 @@ describe("reservedRows", () => {
 		stat: { insertions, deletions }
 	});
 
-	it("takes gitmirror's pair count as the split row count", () => {
+	it("takes knotmirror's pair count as the split row count", () => {
 		expect(reservedRows(file(40, 10, 6), true)).toBe(40);
 	});
 

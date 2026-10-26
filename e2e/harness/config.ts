@@ -34,8 +34,8 @@ export const config = {
 	hydrantUrl: process.env.E2E_HYDRANT_URL ?? host("hydrant"),
 	bobbinUrl: process.env.E2E_BOBBIN_URL ?? host("bobbin"),
 	spindleUrl: process.env.E2E_SPINDLE_URL ?? host("spindle"),
-	// the service is named mirror here, not gitmirror
-	gitmirrorUrl: process.env.E2E_KNOTMIRROR_URL ?? host("mirror"),
+	// the service is named mirror here, not knotmirror
+	knotmirrorUrl: process.env.E2E_KNOTMIRROR_URL ?? host("mirror"),
 	sitesUrl: process.env.E2E_SITES_URL ?? host("sites"),
 	// deliberi follows the bobbin url, so a run pointed at another bobbin gets its own deliberi
 	deliberiUrl:

@@ -23,7 +23,7 @@ import {
 } from "./vocabulary";
 
 export * from "./vocabulary";
-export { bobbin, deliberi, git, gitmirror, hydrant, knot, knotCopy, pds } from "./services";
+export { bobbin, deliberi, git, hydrant, knot, knotCopy, knotmirror, pds } from "./services";
 export { note } from "./record";
 
 interface Place {

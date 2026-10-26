@@ -5,10 +5,10 @@ import { branches, knotMirrorTarget, requireGit, tags } from "#lib/api/gitclient
 import {
 	commitAtRef,
 	emptyTreeOid,
+	formatPatchUrl,
 	mirrorChangeId,
 	toMirrorCommitDetail
-} from "#lib/api/gitmirror.ts";
-import { formatPatchUrl } from "#lib/api/knotmirror.ts";
+} from "#lib/api/knotmirror.ts";
 import { getPatchStream } from "#lib/api/patchStream.ts";
 import { settle, stream, toHttpError } from "#lib/api/load.ts";
 import {

@@ -23,7 +23,6 @@
 	import { httpStatusFor } from "#lib/api/load.ts";
 	import { ensureEntitySubscription } from "#lib/api/graph.ts";
 	import { createComment, editComment, eraseComment } from "#lib/api/comment.ts";
-	import { mergeCheck } from "#lib/api/gitmirror.ts";
 	import { liveCommitStatuses } from "#lib/api/liveCommitStatuses.svelte.ts";
 	import { createPatch, deleteBranch, mergeCommit } from "#lib/api/pull.ts";
 	import { editTicket, eraseTicket, setTicketState } from "#lib/api/ticket.ts";
@@ -44,7 +43,7 @@
 	import type { SelectedLineRange } from "@pierre/diffs";
 	import { diffLineSpan, lineNumbers } from "#lib/components/repo/lineAnchor.ts";
 	import { inlineCode, markdownLink } from "#lib/components/ui/markdownFormat.ts";
-	import { formatPatchUrl, getMergeBase, getRef } from "#lib/api/knotmirror.ts";
+	import { formatPatchUrl, getMergeBase, getRef, mergeCheck } from "#lib/api/knotmirror.ts";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import ResizeHandle from "#lib/components/ui/ResizeHandle.svelte";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -183,7 +182,7 @@
 	let allConflictsShown = $state(false);
 	let conflictsPreviewHeight = $state<number | undefined>(undefined);
 
-	// gitmirror lists one entry per conflict class, so a filename can repeat
+	// knotmirror lists one entry per conflict class, so a filename can repeat
 	const conflicts = $derived(
 		(check.data?.conflicts ?? []).filter(
 			({ filename }, i, all) => all.findIndex((c) => c.filename === filename) === i

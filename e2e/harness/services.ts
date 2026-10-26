@@ -605,13 +605,13 @@ export const deliberi: Hop = {
 };
 
 // the opener is the editor of the first version, read from the knot's git
-export const gitmirror = {
+export const knotmirror = {
 	// the mirror lags the knot a moment, so this polls
 	openerOf: (uri: string) =>
-		until(`gitmirror should list who opened ${uri}`, 30_000, async () => {
+		until(`knotmirror should list who opened ${uri}`, 30_000, async () => {
 			const { repo, collection, rkey } = partsOf(uri);
 			const { status, body } = await get(
-				xrpc(config.gitmirrorUrl, "org.tangled.temp.repo.listRecordOrigins", {
+				xrpc(config.knotmirrorUrl, "org.tangled.temp.repo.listRecordOrigins", {
 					repo,
 					collection,
 					limit: "1000"

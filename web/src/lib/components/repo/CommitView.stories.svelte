@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor } from "storybook/test";
-	import { mirrorChangeId, toMirrorCommitDetail, type MirrorCommit } from "#lib/api/gitmirror.ts";
+	import { mirrorChangeId, toMirrorCommitDetail, type MirrorCommit } from "#lib/api/knotmirror.ts";
 	import type { RepoDiff, RepoDiffDeps } from "#lib/api/repoDiff.ts";
 	import CommitView from "#lib/components/repo/CommitView.svelte";
 
