@@ -74,7 +74,7 @@
 		<span
 			data-testid="unreadCount"
 			data-count={shared.unread}
-			class="pointer-events-none absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-background-info-emphasis px-2xs typography-paragraph-mini text-foreground-on-emphasis"
+			class="pointer-events-none absolute -right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-background-info-emphasis px-2xs typography-paragraph-mini text-foreground-on-emphasis"
 			aria-hidden="true"
 		>
 			{badge}
