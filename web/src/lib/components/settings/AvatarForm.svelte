@@ -4,6 +4,7 @@
 	import { createAction } from "#lib/action.svelte.ts";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
+	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import DrillDown from "#lib/components/settings/DrillDown.svelte";
 	import SettingsList from "#lib/components/settings/SettingsList.svelte";
@@ -41,6 +42,12 @@
 		await goto(resolve(backHref as "/"));
 	});
 	const removing = $derived(save.loading && save.args?.[0] === null);
+
+	let confirmRemove = $state(false);
+	const remove = async () => {
+		await save.run(null);
+		if (!save.error) confirmRemove = false;
+	};
 </script>
 
 <DrillDown
@@ -78,7 +85,7 @@
 				icon={Trash}
 				disabled={!hasAvatar || save.loading}
 				loading={removing}
-				onclick={() => save.run(null)}
+				onclick={() => (confirmRemove = true)}
 			>
 				Remove avatar
 			</Button>
@@ -96,3 +103,12 @@
 		</Button>
 	</FormActions>
 </DrillDown>
+
+<ConfirmModal
+	bind:open={confirmRemove}
+	title="Remove avatar?"
+	description="Your profile will show the default avatar."
+	confirmLabel="Remove"
+	loading={removing}
+	onconfirm={remove}
+/>
