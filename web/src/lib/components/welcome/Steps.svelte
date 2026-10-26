@@ -123,21 +123,22 @@
 >
 	{#each items as item, index (item.key)}
 		{@const state = stateOf(index)}
-		{@const here = !complete && index === current}
+		{@const active = index === current}
+		{@const here = !complete && active}
 		{@const filled = complete || index < current}
 		{@const selectable = index <= furthest}
-		{@const slot = steps({ state, filled, here, clickable: selectable && !here })}
+		{@const slot = steps({ state, filled, here, clickable: selectable && !active })}
 		{@const description = `Step ${index + 1} of ${items.length}: ${item.label}`}
 		<li class={slot.item()}>
 			{#if selectable}
 				<button
 					type="button"
 					class={slot.control()}
-					tabindex={here ? 0 : -1}
-					aria-current={here ? "step" : undefined}
+					tabindex={active ? 0 : -1}
+					aria-current={active ? "step" : undefined}
 					aria-label={description}
 					onclick={() => {
-						if (!here) onSelect(index);
+						if (!active) onSelect(index);
 					}}
 					onkeydown={onKeydown}
 				>
