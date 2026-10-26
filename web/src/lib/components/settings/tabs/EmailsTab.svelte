@@ -187,7 +187,7 @@
 
 		{#if addingEmail}
 			<form
-				class="flex flex-col gap-3 rounded-md border border-border-default bg-background-inset p-3"
+				class="flex flex-col gap-3 rounded-md border border-border-default bg-background-subtle p-xs"
 				onsubmit={(e) => {
 					e.preventDefault();
 					if (validNewEmail && !addOne.loading) {
