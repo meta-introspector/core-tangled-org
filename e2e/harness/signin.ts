@@ -138,9 +138,14 @@ class Jar {
 	}
 }
 
-const authorize = async (account: Account, dpop: typeof fetch, challenge: string) => {
-	const [client, server] = await Promise.all([clientMetadata(), authServer()]);
-	const pds = new URL(server.issuer);
+export interface Client {
+	client_id: string;
+	redirect_uris: string[];
+	scope: string;
+}
+
+const push = async (dpop: typeof fetch, challenge: string, client: Client, loginHint?: string) => {
+	const server = await authServer();
 	const state = randomBytes(18).toString("base64url");
 	const par = ok(
 		"the pds par",
@@ -149,7 +154,7 @@ const authorize = async (account: Account, dpop: typeof fetch, challenge: string
 			code_challenge: challenge,
 			code_challenge_method: "S256",
 			state,
-			login_hint: account.handle,
+			...(loginHint ? { login_hint: loginHint } : {}),
 			response_mode: "fragment",
 			response_type: "code",
 			scope: client.scope,
@@ -157,12 +162,19 @@ const authorize = async (account: Account, dpop: typeof fetch, challenge: string
 		}),
 		201
 	);
+	return { server, state, requestUri: par.request_uri as string };
+};
+
+const authorize = async (account: Account, dpop: typeof fetch, challenge: string) => {
+	const client = await clientMetadata();
+	const { server, state, requestUri } = await push(dpop, challenge, client, account.handle);
+	const pds = new URL(server.issuer);
 
 	// opening the page is what sets the device and csrf cookies the calls need
 	const jar = new Jar(pds.host);
 	const page = `${server.authorization_endpoint}?${new URLSearchParams({
 		client_id: client.client_id,
-		request_uri: par.request_uri
+		request_uri: requestUri
 	})}`;
 	const opened = await send(page, "GET", {
 		"sec-fetch-site": "same-site",
@@ -211,9 +223,8 @@ const authorize = async (account: Account, dpop: typeof fetch, challenge: string
 	return { client, server, code, cookies: jar.all };
 };
 
-export const mintSession = async (account: Account): Promise<StorageState> => {
-	const key = await generateDpopKey(["ES256"]);
-	const dpop = createDpopFetch({
+const dpopFetch = (key: Awaited<ReturnType<typeof generateDpopKey>>) =>
+	createDpopFetch({
 		key,
 		nonces: {
 			get: (origin) => nonces.get(origin),
@@ -235,6 +246,16 @@ export const mintSession = async (account: Account): Promise<StorageState> => {
 			return response as unknown as Response;
 		}
 	});
+
+export const pushedRequest = async (client?: Client) => {
+	const { challenge } = await generatePkce();
+	const dpop = dpopFetch(await generateDpopKey(["ES256"]));
+	return (await push(dpop, challenge, client ?? (await clientMetadata()))).requestUri;
+};
+
+export const mintSession = async (account: Account): Promise<StorageState> => {
+	const key = await generateDpopKey(["ES256"]);
+	const dpop = dpopFetch(key);
 	const { verifier, challenge } = await generatePkce();
 	const { client, server, code, cookies } = await authorize(account, dpop, challenge);
 	const token = ok(

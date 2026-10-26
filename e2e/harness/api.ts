@@ -181,6 +181,13 @@ const admin = async (nsid: string, json: object) => {
 	);
 };
 
+export const preauthorize = (did: string, requestUri: string) =>
+	request(`${config.pdsUrl}/_preauthorize`, {
+		method: "POST",
+		basic: `admin:${config.pdsAdminPassword}`,
+		json: { did, requestUri }
+	});
+
 const slug = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, "-");
 
 // no other test shares an account's stars, tickets or rate limits

@@ -7,8 +7,7 @@ const onPc = process.env.E2E_STACK === "pc";
 
 const stateDir = () => {
 	const state = process.env.E2E_PC_STATE;
-	if (!onPc || !state)
-		throw new Error("stopping services needs the pc stack, run it with E2E_STACK=pc");
+	if (!onPc || !state) throw new Error("this needs the pc stack, run it with E2E_STACK=pc");
 	return state;
 };
 
@@ -62,6 +61,20 @@ export const startProcess = async (name: string, upTo: "started" | "ready" = "re
 };
 
 export const isReady = async (name: string) => (await processOf(name)).is_ready === "Ready";
+
+// deliberi has no resend key here, so the token comes from its db instead of a mail
+export const signupToken = (email: string) => {
+	const db = new DatabaseSync(`${stateDir()}/data/deliberi/deliberi.db`, { readOnly: true });
+	try {
+		const row = db
+			.prepare("select verification_token as token from signups_inflight where email = ?")
+			.get(email);
+		if (typeof row?.token !== "string") throw new Error(`deliberi has no signup for ${email}`);
+		return row.token;
+	} finally {
+		db.close();
+	}
+};
 
 // stop spindle first, it reads this at boot and keeps writing it
 export const rewindJetstreamCursor = (microseconds: number) => {
