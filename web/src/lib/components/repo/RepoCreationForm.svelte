@@ -133,6 +133,7 @@
 	let name = $state(untrack(() => initial.name));
 	let description = $state(untrack(() => initial.description));
 	let defaultBranch = $state(untrack(() => initial.defaultBranch ?? "main"));
+	const nameLength = $derived([...name].length);
 	const nameError = $derived.by(() => {
 		if (!name) return undefined;
 		try {
@@ -234,7 +235,7 @@
 		<div class="space-y-md">
 			<Field
 				label="Repository name"
-				subtitle="Choose a unique, descriptive name. Use letters, numbers, periods, underscores, and hyphens."
+				subtitle="Choose a unique, descriptive name. Use letters, numbers, periods, underscores, and hyphens. {nameLength}/100 characters"
 			>
 				{#snippet children({ id })}
 					<div
