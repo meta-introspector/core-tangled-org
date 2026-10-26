@@ -1,6 +1,6 @@
 /*
  * The landing page's links: the navbar, the mobile menu and the footer. Internal paths are
- * resolved where they're rendered. Pages that don't exist yet (Product, Changelog,
+ * resolved where they're rendered. Pages that don't exist yet (Changelog,
  * Roadmap) point at what's closest until they do.
  */
 
@@ -11,6 +11,7 @@ export interface SiteLink {
 	external?: boolean;
 	/** Copied to the clipboard on click where there's a mouse (CopyLink); touch follows href. */
 	copy?: string;
+	reload?: boolean;
 }
 
 const BLOG = "https://blog.tangled.org";
@@ -18,10 +19,10 @@ const DOCS = "https://docs.tangled.org";
 const CONTACT = "team@tangled.org";
 
 export const NAV: SiteLink[] = [
-	{ label: "Product", href: "/#features" },
-	{ label: "Docs", href: DOCS, external: true },
-	{ label: "Company", href: "/company" },
-	{ label: "Blog", href: BLOG, external: true }
+	{ label: "Explore", href: "/timeline" },
+	{ label: "Blog", href: "/blog", reload: true },
+	{ label: "Docs", href: "/docs", reload: true },
+	{ label: "About", href: "/company" }
 ];
 
 /** This app's own sign-in and sign-up, so dev, staging and previews sign in where they're

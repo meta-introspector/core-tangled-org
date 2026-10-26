@@ -16,7 +16,7 @@
 </script>
 
 {#if internal}
-	<a {...rest} href={resolve(link.href as "/")}
+	<a {...rest} href={resolve(link.href as "/")} data-sveltekit-reload={link.reload || undefined}
 		>{#if children}{@render children()}{:else}{link.label}{/if}</a
 	>
 {:else}

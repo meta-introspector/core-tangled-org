@@ -49,8 +49,7 @@
 	<div class="sheet">
 		<div class="head">
 			<a class="brand" href={resolve("/")} onclick={() => (open = false)}>
-				<Logo class="mark" />
-				<span>Tangled</span>
+				<Logo wordmark class="h-6" />
 			</a>
 			<Button
 				size="large"
@@ -118,16 +117,6 @@
 	.brand {
 		display: flex;
 		align-items: center;
-		gap: 6px;
-		font-family: var(--font-display);
-		font-feature-settings: normal;
-		font-size: 16px;
-		font-weight: 420;
-		letter-spacing: -0.02em;
-	}
-	.brand :global(.mark) {
-		width: 23.7px;
-		height: 22.5px;
 	}
 	nav {
 		flex: 1;

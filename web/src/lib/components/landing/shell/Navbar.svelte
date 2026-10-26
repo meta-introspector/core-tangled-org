@@ -20,8 +20,7 @@
 	<Container class="bar">
 		<div class="left">
 			<a class="brand" href={resolve("/")} aria-label="Tangled home">
-				<Logo class="mark" />
-				<span class="l-trim">Tangled</span>
+				<Logo wordmark class="h-6" />
 			</a>
 			<nav class="links" aria-label="Main">
 				{#each NAV as link (link.label)}
@@ -91,18 +90,7 @@
 	.brand {
 		display: flex;
 		align-items: center;
-		gap: 6px;
 		color: var(--text);
-		font-family: var(--font-display);
-		font-feature-settings: normal;
-		font-size: 16px;
-		font-weight: var(--brand-weight);
-		line-height: 1.3;
-		letter-spacing: -0.02em;
-	}
-	.brand :global(.mark) {
-		width: 23.7px;
-		height: 22.5px;
 	}
 
 	.links {

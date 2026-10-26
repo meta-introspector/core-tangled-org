@@ -177,7 +177,7 @@
 	 * hero's stack runs on a good way down on load. Scrolling, it stays put until the pen
 	 * catches it up.
 	 */
-	const PEN_TOP = 0.8;
+	const PEN_TOP = 0.97;
 
 	let probe: HTMLElement | undefined = $state();
 
@@ -471,7 +471,7 @@
 
 	{#if layout}
 		<svg class="page">
-			<Ribbon line={layout.line} {drawn} seed={7} taper={[0, 0]} />
+			<Ribbon line={layout.line} {drawn} seed={7} taper={[0, 0]} tail={120} />
 		</svg>
 
 		{#each knots as k (k.anchor.id)}

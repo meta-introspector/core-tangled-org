@@ -10,8 +10,8 @@
 
 	/**
 	 * The landing footer: the newsletter on the left, four link columns
-	 * on the right, the legal line under both. Desktop spans the whole page column; below
-	 * that it keeps to the rail's. Tablets keep the two halves side by side with
+	 * on the right, the legal line under both. It spans the navbar's page column at every
+	 * width. Tablets keep the two halves side by side with
 	 * the columns two by two; phones stack them.
 	 */
 	let email = $state("");
@@ -49,7 +49,7 @@
 </script>
 
 <footer class="foot">
-	<Container width="rail" class="foot-in">
+	<Container class="foot-in">
 		<div class="top">
 			<div class="loop">
 				<h2 class="l-trim">Stay in the loop</h2>
@@ -256,14 +256,10 @@
 		opacity: 1;
 	}
 
-	/* Phones: no hairline, 40px under the CTA's button, and one column 40px in from either
-	   edge of the screen, as on the app's footer. */
+	/* Phones: no hairline, 40px under the CTA's button, and one column. */
 	@media (width < 48rem) {
 		.foot {
 			padding-block: 40px calc(43px + env(safe-area-inset-bottom, 0px));
-		}
-		.foot :global(.foot-in) {
-			padding-inline: 40px;
 		}
 		.foot :global(.foot-in)::before {
 			display: none;
@@ -316,12 +312,7 @@
 			left: 0;
 			right: 0;
 		}
-		/* The rail's column, inset by half its lane on both sides: the footer sits clear of
-		   the column's ends rather than flush with the CTA's start and the navbar's end.
-		   The hairline runs on past both of the column's ends where there's room. */
-		.foot :global(.foot-in) {
-			padding-inline: calc(var(--rail-lane) / 2);
-		}
+		/* The hairline runs on past both of the column's ends where there's room. */
 		.foot :global(.foot-in)::before {
 			inset-inline: calc(-1 * min(34px, var(--bleed)));
 		}

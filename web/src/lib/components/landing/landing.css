@@ -41,8 +41,6 @@
 	/* The CTA steps with the breakpoints, as drawn: 32 on phones, 48 on tablets, 72 on desktop. */
 	--text-cta: 3rem;
 	--text-section: 2rem;
-	/* The navbar's wordmark: Regular on dark, Medium on light. */
-	--brand-weight: 420;
 	--text-menu: 2rem;
 	--text-body: 0.9375rem;
 	--text-small: 0.8125rem;
@@ -103,7 +101,6 @@
 	@variant light {
 		/* The page in the brightest white, as the app's own pages are. */
 		--bg: var(--color-background-default);
-		--brand-weight: 500;
 		/* Light-mode headings: both in the muted foreground — the lip 25%, the ledge 12%. */
 		--emboss-inner-color: var(--color-foreground-muted);
 		--emboss-inner: 0.25;

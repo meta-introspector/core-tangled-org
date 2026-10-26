@@ -19,14 +19,25 @@
 		drawn: number;
 		/** Fade the first this-many px in from nothing (the hero's top thread enters so). */
 		fadeIn?: number;
+		tail?: number;
 	}
 
-	let { line, drawn, fadeIn = 0, ...brush }: Props = $props();
+	let { line, drawn, fadeIn = 0, tail = 0, ...brush }: Props = $props();
+
+	const STEPS = 12;
 
 	const uid = $props.id();
 	const outline = $derived(ribbon(line, brush));
 	const centre = $derived(polyline(line));
 	const d = $derived(centre(drawn));
+	const strokes = $derived.by(() => {
+		const t = Math.min(tail, line.total - drawn);
+		if (t <= 0) return [{ d, shade: 1 }];
+		return Array.from({ length: STEPS }, (_, i) => ({
+			d: centre(drawn - (t * i) / STEPS),
+			shade: (i + 1) / STEPS
+		}));
+	});
 	const box = $derived(bounds(line.pts, 8));
 	const fade = $derived.by(() => {
 		if (!fadeIn || line.pts.length < 2) return null;
@@ -48,14 +59,16 @@
 			height={box.height}
 		>
 			{#if drawn > 0}
-				<path
-					{d}
-					fill="none"
-					stroke="#fff"
-					stroke-width={pen}
-					stroke-linecap="round"
-					stroke-linejoin="round"
-				/>
+				{#each strokes as s, i (i)}
+					<path
+						d={s.d}
+						fill="none"
+						stroke="hsl(0 0% {s.shade * 100}%)"
+						stroke-width={pen}
+						stroke-linecap="round"
+						stroke-linejoin="round"
+					/>
+				{/each}
 			{/if}
 		</mask>
 		{#if fade}
