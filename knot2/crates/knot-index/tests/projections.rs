@@ -1895,7 +1895,7 @@ fn reaction_index_answers_live_reactions_only() {
         &acc("nel"),
         1,
         &parent,
-        ReactionKind::Like,
+        ReactionKind::new("👍").unwrap(),
         20,
     );
     let olarens_like = world.reaction(
@@ -1904,7 +1904,7 @@ fn reaction_index_answers_live_reactions_only() {
         &acc("olaren"),
         2,
         &parent,
-        ReactionKind::Like,
+        ReactionKind::new("👍").unwrap(),
         30,
     );
     let nels_heart = world.reaction(
@@ -1913,7 +1913,7 @@ fn reaction_index_answers_live_reactions_only() {
         &acc("nel"),
         3,
         &parent,
-        ReactionKind::Heart,
+        ReactionKind::new("❤️").unwrap(),
         40,
     );
     let index = world.index();
@@ -1922,11 +1922,11 @@ fn reaction_index_answers_live_reactions_only() {
     cold.refresh_social(&repo).unwrap();
 
     for (actor, kind, expected) in [
-        (&acc("nel"), ReactionKind::Like, Some(nels_like)),
-        (&acc("olaren"), ReactionKind::Like, Some(olarens_like)),
-        (&acc("nel"), ReactionKind::Heart, Some(nels_heart)),
-        (&acc("olaren"), ReactionKind::Heart, None),
-        (&acc("nel"), ReactionKind::Eyes, None),
+        (&acc("nel"), ReactionKind::new("👍").unwrap(), Some(nels_like)),
+        (&acc("olaren"), ReactionKind::new("👍").unwrap(), Some(olarens_like)),
+        (&acc("nel"), ReactionKind::new("❤️").unwrap(), Some(nels_heart)),
+        (&acc("olaren"), ReactionKind::new("❤️").unwrap(), None),
+        (&acc("nel"), ReactionKind::new("👀").unwrap(), None),
     ] {
         assert_eq!(
             index.social_live_reaction(&repo, &parent, actor, kind),
@@ -1949,12 +1949,12 @@ fn reaction_index_answers_live_reactions_only() {
     );
     index.refresh_social(&repo).unwrap();
     assert_eq!(
-        index.social_live_reaction(&repo, &parent, &acc("nel"), ReactionKind::Like),
+        index.social_live_reaction(&repo, &parent, &acc("nel"), ReactionKind::new("👍").unwrap()),
         Resolved::Ready(None),
         "a deleted reaction should probably stop being found"
     );
     assert_eq!(
-        index.social_live_reaction(&repo, &parent, &acc("olaren"), ReactionKind::Like),
+        index.social_live_reaction(&repo, &parent, &acc("olaren"), ReactionKind::new("👍").unwrap()),
         Resolved::Ready(Some(olarens_like)),
         "another actor's same-kind reaction should still be found"
     );

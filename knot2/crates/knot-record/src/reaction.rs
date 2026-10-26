@@ -1,5 +1,6 @@
 use knot_types::{AccountDid, RecordBody, RecordBodyError, RepoDid, UnixSeconds};
-use serde::{Deserialize, Serialize, Serializer};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use unicode_segmentation::UnicodeSegmentation;
 
 use crate::comment::{CommentRef, CommentRefEncoding, ref_encoding};
 use crate::{CreatedAt, RecordError, encoded};
@@ -12,24 +13,52 @@ collection!(
     "Reaction collection is valid nsid"
 );
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum ReactionKind {
-    #[serde(rename = "👍")]
-    Like,
-    #[serde(rename = "👎")]
-    Unlike,
-    #[serde(rename = "😆")]
-    Laugh,
-    #[serde(rename = "🎉")]
-    Celebration,
-    #[serde(rename = "🫤")]
-    Confused,
-    #[serde(rename = "❤️")]
-    Heart,
-    #[serde(rename = "🚀")]
-    Rocket,
-    #[serde(rename = "👀")]
-    Eyes,
+pub const MAX_REACTION_BYTES: usize = 64;
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ReactionKind {
+    bytes: [u8; MAX_REACTION_BYTES],
+    len: u8,
+}
+
+impl ReactionKind {
+    pub fn new(value: &str) -> Result<Self, String> {
+        if value.len() > MAX_REACTION_BYTES {
+            return Err(format!("reaction {value:?} is longer than {MAX_REACTION_BYTES} bytes"));
+        }
+        if value.graphemes(true).count() > 1 {
+            return Err(format!("reaction {value:?} is longer than one grapheme"));
+        }
+        let mut bytes = [0; MAX_REACTION_BYTES];
+        bytes[..value.len()].copy_from_slice(value.as_bytes());
+        Ok(Self {
+            bytes,
+            len: value.len() as u8,
+        })
+    }
+
+    pub fn as_str(&self) -> &str {
+        std::str::from_utf8(&self.bytes[..usize::from(self.len)])
+            .expect("A reaction is built from a str")
+    }
+}
+
+impl std::fmt::Debug for ReactionKind {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.as_str().fmt(f)
+    }
+}
+
+impl Serialize for ReactionKind {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for ReactionKind {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::new(&String::deserialize(deserializer)?).map_err(serde::de::Error::custom)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,7 +130,7 @@ mod tests {
         let record = ReactionRecord::new(
             squid(),
             subject(),
-            ReactionKind::Heart,
+            ReactionKind::new("❤️").unwrap(),
             UnixSeconds::new(1),
             editor(),
         )
@@ -117,14 +146,14 @@ mod tests {
     #[test]
     fn every_reaction_kind_serializes_its_lexicon_token() {
         let pairs = [
-            (ReactionKind::Like, "👍"),
-            (ReactionKind::Unlike, "👎"),
-            (ReactionKind::Laugh, "😆"),
-            (ReactionKind::Celebration, "🎉"),
-            (ReactionKind::Confused, "🫤"),
-            (ReactionKind::Heart, "❤️"),
-            (ReactionKind::Rocket, "🚀"),
-            (ReactionKind::Eyes, "👀"),
+            (ReactionKind::new("👍").unwrap(), "👍"),
+            (ReactionKind::new("👎").unwrap(), "👎"),
+            (ReactionKind::new("😆").unwrap(), "😆"),
+            (ReactionKind::new("🎉").unwrap(), "🎉"),
+            (ReactionKind::new("🫤").unwrap(), "🫤"),
+            (ReactionKind::new("❤️").unwrap(), "❤️"),
+            (ReactionKind::new("🚀").unwrap(), "🚀"),
+            (ReactionKind::new("👀").unwrap(), "👀"),
         ];
         for (kind, token) in pairs {
             assert_eq!(
@@ -135,8 +164,10 @@ mod tests {
     }
 
     #[test]
-    fn unknown_token_fails_to_decode() {
-        let decoded: Result<ReactionKind, _> = serde_json::from_value(serde_json::json!("🔥"));
+    fn reaction_is_at_most_one_grapheme() {
+        let decoded: Result<ReactionKind, _> = serde_json::from_value(serde_json::json!("🔥🔥"));
         assert!(decoded.is_err());
+        let decoded: ReactionKind = serde_json::from_value(serde_json::json!("🤍")).unwrap();
+        assert_eq!(decoded.as_str(), "🤍");
     }
 }

@@ -67,14 +67,14 @@ mod tests {
     #[test]
     fn reaction_changes_round_trip_with_their_kind() {
         for kind in [
-            ReactionKind::Like,
-            ReactionKind::Unlike,
-            ReactionKind::Laugh,
-            ReactionKind::Celebration,
-            ReactionKind::Confused,
-            ReactionKind::Heart,
-            ReactionKind::Rocket,
-            ReactionKind::Eyes,
+            ReactionKind::new("👍").unwrap(),
+            ReactionKind::new("👎").unwrap(),
+            ReactionKind::new("😆").unwrap(),
+            ReactionKind::new("🎉").unwrap(),
+            ReactionKind::new("🫤").unwrap(),
+            ReactionKind::new("❤️").unwrap(),
+            ReactionKind::new("🚀").unwrap(),
+            ReactionKind::new("👀").unwrap(),
         ] {
             let change = open(kind);
             assert_eq!(

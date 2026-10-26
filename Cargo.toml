@@ -227,6 +227,7 @@ opentelemetry-otlp = { version = "0.33", default-features = false, features = ["
 opentelemetry-appender-tracing = { version = "0.33", default-features = false, features = ["experimental_span_attributes"] }
 
 thiserror = "2"
+unicode-segmentation = "1"
 
 confique = { version = "0.4", default-features = false, features = ["toml"] }
 clap = { version = "4", features = ["derive", "env"] }
