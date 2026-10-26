@@ -56,8 +56,10 @@ export const load: PageLoad = async (event) => {
 		([commitList, tagRes, branchRes]) =>
 			refNamesByCommitHash(
 				commitList,
-				(tagRes.tags ?? []).map(toTagSummary),
-				(branchRes.branches ?? []).map((b) => toBranchSummary(b))
+				(tagRes.tags ?? []).map(toTagSummary).filter((t) => t.name !== ref),
+				(branchRes.branches ?? [])
+					.map((b) => toBranchSummary(b))
+					.filter((b) => b.name !== ref)
 			)
 	);
 
