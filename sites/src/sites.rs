@@ -89,6 +89,12 @@ struct DeployRowD1 {
 }
 
 pub const ERR_NOT_OWNER: &str = "site config belongs to another owner";
+pub const ERR_INDEX_TAKEN: &str = "another repository is the domain's index site";
+
+// binds go in the order is_index, owner_did, repo_did
+const UNLESS_INDEX_TAKEN: &str = "WHERE NOT (? AND EXISTS (SELECT 1 FROM repo_sites rs \
+     JOIN site_repos sr ON sr.repo_did = rs.repo_did \
+     WHERE sr.owner_did = ? AND rs.is_index = 1 AND rs.repo_did != ?))";
 
 impl SitesStore {
     pub async fn get_repo(&self, repo_did: &str) -> Result<Option<RepoRow>, String> {
@@ -155,39 +161,31 @@ impl SitesStore {
         let now = utc_now_rfc3339();
         let is_index_int = if is_index { 1 } else { 0 };
 
-        let mut stmts = vec![db
-            .prepare(
-                "INSERT INTO site_repos (repo_did, owner_did, name, rkey, knot) VALUES (?, ?, ?, ?, ?) \
+        // the check sits in the writes so a racing save can't slip past it
+        let stmts = vec![
+            db.prepare(format!(
+                "INSERT INTO site_repos (repo_did, owner_did, name, rkey, knot) SELECT ?, ?, ?, ?, ? {} \
                   ON CONFLICT(repo_did) DO UPDATE SET owner_did = excluded.owner_did, \
                   name = excluded.name, rkey = excluded.rkey, knot = excluded.knot",
-            )
+                UNLESS_INDEX_TAKEN
+            ))
             .bind_refs(&[
                 D1Type::Text(repo_did),
                 D1Type::Text(owner_did),
                 D1Type::Text(name),
                 D1Type::Text(rkey),
                 D1Type::Text(knot),
+                D1Type::Integer(is_index_int),
+                D1Type::Text(owner_did),
+                D1Type::Text(repo_did),
             ])
-            .map_err(|e| e.to_string())?];
-
-        if is_index {
-            stmts.push(
-                db.prepare(
-                    "UPDATE repo_sites SET is_index = 0 \
-                     WHERE repo_did IN (SELECT sr.repo_did FROM site_repos sr WHERE sr.owner_did = ?) \
-                     AND repo_did != ?",
-                )
-                .bind_refs(&[D1Type::Text(owner_did), D1Type::Text(repo_did)])
-                .map_err(|e| e.to_string())?,
-            );
-        }
-
-        stmts.push(
-            db.prepare(
-                "INSERT INTO repo_sites (repo_did, branch, dir, is_index, created, updated) VALUES (?, ?, ?, ?, ?, ?) \
+            .map_err(|e| e.to_string())?,
+            db.prepare(format!(
+                "INSERT INTO repo_sites (repo_did, branch, dir, is_index, created, updated) SELECT ?, ?, ?, ?, ?, ? {} \
                  ON CONFLICT(repo_did) DO UPDATE SET branch = excluded.branch, dir = excluded.dir, \
                  is_index = excluded.is_index, updated = excluded.updated",
-            )
+                UNLESS_INDEX_TAKEN
+            ))
             .bind_refs(&[
                 D1Type::Text(repo_did),
                 D1Type::Text(branch),
@@ -195,11 +193,22 @@ impl SitesStore {
                 D1Type::Integer(is_index_int),
                 D1Type::Text(&now),
                 D1Type::Text(&now),
+                D1Type::Integer(is_index_int),
+                D1Type::Text(owner_did),
+                D1Type::Text(repo_did),
             ])
             .map_err(|e| e.to_string())?,
-        );
+        ];
 
-        db.batch(stmts).await.map_err(|e| e.to_string())?;
+        let results = db.batch(stmts).await.map_err(|e| e.to_string())?;
+        let written = results
+            .last()
+            .and_then(|r| r.meta().ok().flatten())
+            .and_then(|m| m.changes)
+            .unwrap_or(0);
+        if is_index && written == 0 {
+            return Err(ERR_INDEX_TAKEN.to_string());
+        }
         Ok(())
     }
 

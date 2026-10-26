@@ -389,6 +389,12 @@ async fn handle_update_site_config(
                     "This repository's site config belongs to another account.",
                     403,
                 )
+            } else if e == sites::ERR_INDEX_TAKEN {
+                XrpcError::new(
+                    "IndexSiteTaken",
+                    "Another repository is already the index site of this domain; save this one as a sub-path site.",
+                    409,
+                )
             } else {
                 internal(e)
             }

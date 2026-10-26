@@ -53,6 +53,7 @@
         { "name": "HandleUnknown", "description": "The handle authority does not know this handle." },
         { "name": "ClaimUnverifiable", "description": "The handle authority could not be reached to verify this claim." },
         { "name": "InvalidDirectory", "description": "The deploy directory path is invalid." },
+        { "name": "IndexSiteTaken", "description": "Another repository is already the index site of the account's domain." },
         { "name": "WorkerUnavailable", "description": "The config was saved but the deploy service is disabled." }
       ]
     }

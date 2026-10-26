@@ -191,11 +191,22 @@ All **service auth**, all unstable:
 | -------------------------------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | `org.tangled.delegation.createAccount` | service auth (`lxm` `farm.tranquil.delegation.createAccount`) | Create a delegated (organization) account on a tranquil PDS for a controller with a verified email. |
 
+## Sites
+
+Served by the `sites` worker.
+
+| Method                                                                                                 | Auth                            | Purpose                                               |
+| ------------------------------------------------------------------------------------------------------ | ------------------------------- | ----------------------------------------------------- |
+| `org.tangled.temp.site.claimDomain`, `releaseDomain`                                                   | service auth                    | Claim or release the account's sites domain.          |
+| `org.tangled.temp.site.getDomainClaim`                                                                 | service auth                    | The account's sites domain.                           |
+| `org.tangled.temp.repo.updateSiteConfig`, `disableSite`                                                | service auth (repository owner) | Save or remove a repository's site settings.          |
+| `org.tangled.temp.repo.getSiteConfig`, `getDeployHistory`                                              | service auth (repository owner) | Read a repository's site settings and recent deploys. |
+| `org.tangled.temp.repo.deploySite`                                                                     | service auth (repository owner) | Redeploy a site.                                      |
+| `org.tangled.temp.site.getDomainClaimForDid`, `org.tangled.temp.repo.getDeployContext`, `recordDeploy` | service auth (`sitesd` only)    | Deploy service lookups and results.                   |
+
 ## Not served by the current stack
 
-The web app calls `org.tangled.temp.site.*` (domain claims) and
-`org.tangled.temp.repo.*` site settings, which only the obsolete appview
-implements. `org.tangled.webhook.*` exists as lexicons with no server.
+`org.tangled.webhook.*` exists as lexicons with no server.
 See [Project Status](/status/).
 
 [Records](/reference/records/) lists the record types these methods read
