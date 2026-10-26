@@ -205,15 +205,6 @@
 					/>
 					<div class="flex items-center gap-2">
 						<Button
-							variant="primary"
-							type="submit"
-							icon={Send}
-							disabled={!validNewEmail || addOne.loading}
-							loading={addOne.loading}
-						>
-							Send verification
-						</Button>
-						<Button
 							variant="ghost"
 							icon={X}
 							disabled={addOne.loading}
@@ -223,6 +214,15 @@
 							}}
 						>
 							Cancel
+						</Button>
+						<Button
+							variant="primary"
+							type="submit"
+							icon={Send}
+							disabled={!validNewEmail || addOne.loading}
+							loading={addOne.loading}
+						>
+							Send verification
 						</Button>
 					</div>
 				</div>
