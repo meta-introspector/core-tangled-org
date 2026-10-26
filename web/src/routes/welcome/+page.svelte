@@ -11,7 +11,11 @@
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 	import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
 	import { fetchGitHubAccount, importGitHubProfile } from "#lib/api/githubImport.ts";
-	import { listMigrationTasks, migrationsUnfinished } from "#lib/api/migrator.ts";
+	import {
+		listMigrationTasks,
+		migratedRepoCount,
+		migrationsUnfinished
+	} from "#lib/api/migrator.ts";
 	import { uploadProfileAvatar, putProfile } from "#lib/api/profile.ts";
 	import { completeOnboarding, startOnboarding } from "#lib/api/preferences.ts";
 	import { normalizeProfileLink } from "#lib/api/profileSettings.ts";
@@ -375,6 +379,7 @@
 
 	let resumeChecked = false;
 	let unfinishedMigration = $state(false);
+	let migrated = $state(0);
 	$effect(() => {
 		const agent = auth.agent;
 		const migratorUrl = data.publicConfig?.migratorUrl;
@@ -384,6 +389,7 @@
 		void listMigrationTasks(agent, migratorUrl)
 			.then((tasks) => {
 				if (migrationsUnfinished(tasks)) unfinishedMigration = true;
+				migrated = migratedRepoCount(tasks);
 			}) // migrator failure must not block onboarding
 			.catch(() => undefined);
 	});
@@ -449,7 +455,7 @@
 				{:else if current === 3}
 					<KeysStep {keys} onAdd={addKey} onDelete={removeKey} />
 				{:else}
-					<FinishStep />
+					<FinishStep {migrated} />
 				{/if}
 			{/snippet}
 		</WelcomeCard>

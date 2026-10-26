@@ -10,3 +10,5 @@
 </script>
 
 <Story name="Default" />
+
+<Story name="After a migration" args={{ migrated: 3 }} />

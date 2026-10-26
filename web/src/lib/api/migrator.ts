@@ -212,6 +212,9 @@ export const migrationsInFlight = (tasks: MigrationTask[]): boolean =>
 	tasks.some((task) => task.jobs.some((job) => migrationRunning(job.status)));
 
 // only newest batch can wait on a grant; older batches are history
+export const migratedRepoCount = (tasks: MigrationTask[]): number =>
+	tasks.flatMap((task) => task.jobs).filter((job) => job.status === "completed").length;
+
 export const migrationsUnfinished = (tasks: MigrationTask[]): boolean =>
 	migrationsInFlight(tasks) ||
 	(tasks[0]?.jobs.some((job) => job.status === "authorization_required") ?? false);

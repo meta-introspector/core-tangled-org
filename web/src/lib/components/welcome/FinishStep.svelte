@@ -46,6 +46,7 @@
 	import { prefersReducedMotion } from "svelte/motion";
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
+	import Check from "$icon/check";
 	import BookMarked from "$icon/book-marked";
 	import Download from "$icon/download";
 	import GitPullRequest from "$icon/git-pull-request";
@@ -55,6 +56,9 @@
 	import Twitter from "$icon/twitter";
 	import Bluesky from "#lib/components/icons/Bluesky.svelte";
 	import StepHeader from "#lib/components/welcome/StepHeader.svelte";
+	import { pluralize } from "#lib/format.ts";
+
+	let { migrated = 0 }: { migrated?: number } = $props();
 
 	const slot = tile();
 
@@ -129,8 +133,16 @@
 					Point us at your GitHub account and move your repositories to a knot of your
 					choice.
 				</p>
+				{#if migrated > 0}
+					<span
+						class="flex items-center gap-2xs typography-paragraph-small text-foreground-success"
+					>
+						<Check class="size-3.5 shrink-0" aria-hidden="true" />
+						{pluralize(migrated, "repository", "repositories")} migrated
+					</span>
+				{/if}
 				<a href={migrateHref} class={slot.action()}>
-					Migrate
+					{migrated > 0 ? "Migrate more" : "Migrate"}
 					<ArrowRight class="size-4 shrink-0" aria-hidden="true" />
 				</a>
 			</div>
