@@ -119,7 +119,7 @@
 </script>
 
 <div class="flex flex-col gap-xl">
-	<StepHeader title="You're all set!" subtitle="Here are a few things to explore next:" />
+	<StepHeader title="You're all set!" subtitle="Here are a few things to explore next." />
 
 	<div class="grid grid-cols-1 gap-sm sm:grid-cols-2">
 		<div class={slot.root()} in:fly={tileTransition(0)}>
