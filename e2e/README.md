@@ -65,7 +65,7 @@ harness/
   firehose.ts           watching the knot and pds for the action and cid of a write
   frames.ts             bounded frame history and waking checks when a frame arrives
   api.ts                writes from node, accounts, repos, tickets, pulls
-  git.ts                pushing and cloning over ssh like a real git client
+  git.ts                pushing and cloning over ssh and https like a real git client
   net.ts                tracing every http request node makes
   tabs.ts               one browser window per account, waiting for a page to go quiet
   signin.ts             signs in, through the login page or with a session made in node

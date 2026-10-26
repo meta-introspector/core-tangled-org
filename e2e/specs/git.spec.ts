@@ -34,7 +34,7 @@ import {
 	where,
 	within
 } from "../harness/flow";
-import { lsRemote, sshAs } from "../harness/git";
+import { cloneOverHttps, lsRemote, lsRemoteOverHttps, sshAs } from "../harness/git";
 import { dispatcher, until } from "../harness/net";
 import { base, deletesBranch, learnRefs, mirrorLists, pushesTag } from "../harness/shared";
 import { type Artifact } from "../harness/lexicons";
@@ -191,6 +191,42 @@ flow("the ssh clone url in the code menu is one git accepts")
 			}
 		});
 		expect(listed).toContain(`${ctx.repo.heads["main"]}\trefs/heads/main`);
+	});
+
+const redirectOf = async (url: string) => {
+	const res = await undiciFetch(url, { dispatcher, redirect: "manual" });
+	await res.arrayBuffer();
+	return { status: res.status, location: res.headers.get("location") };
+};
+
+flow("the https clone url in the code menu clones through the web app")
+	.actor("owner")
+	.repo()
+	.push(base)
+	.mirrored()
+	.open(page.repo)
+	.click(codeMenu)
+	.sees(cloneUrl("HTTPS"))
+	.step("info/refs at that url redirects to the repo did on the knot", async (ctx) => {
+		const url = await cloneUrl("HTTPS").locate(ctx.page, ctx).innerText();
+		const service = "info/refs?service=git-upload-pack";
+		expect(await redirectOf(`${url}/${service}`)).toEqual({
+			status: 307,
+			location: `${config.knotUrl}/${ctx.repo.did}/${service}`
+		});
+	})
+	.step("git lists and clones the repo at that url", async (ctx) => {
+		const url = await cloneUrl("HTTPS").locate(ctx.page, ctx).innerText();
+		expect(await lsRemoteOverHttps(url)).toContain(
+			`${ctx.repo.heads["main"]}\trefs/heads/main`
+		);
+		expect(await cloneOverHttps(`${url}.git`)).toBe(ctx.repo.heads["main"]);
+	})
+	.step("git lists the repo at its did permalink", async (ctx) => {
+		const url = `${config.webUrl}/${ctx.repo.did}`;
+		expect(await lsRemoteOverHttps(url)).toContain(
+			`${ctx.repo.heads["main"]}\trefs/heads/main`
+		);
 	});
 
 const tarFiles = (tgz: Buffer) => {

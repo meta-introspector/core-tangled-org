@@ -180,6 +180,29 @@ export const lsRemote = async (who: Account, repoDid: string, prefix = "") => {
 	) as Record<string, string>;
 };
 
+// git can't resolve the stack's names or trust its dev ca either
+const overHttps = (cwd: string, ...args: string[]) => {
+	const resolve = [config.webUrl, config.knotUrl].flatMap((url) => {
+		const { hostname, port } = new URL(url);
+		return ["-c", `http.curloptResolve=${hostname}:${port || 443}:127.0.0.1`];
+	});
+	return retryWhenBusy(() =>
+		exec("git", ["-c", "http.sslVerify=false", ...resolve, ...args], {
+			cwd,
+			timeout: GIT_TIMEOUT
+		})
+	);
+};
+
+export const lsRemoteOverHttps = async (url: string) =>
+	(await overHttps(tmpdir(), "ls-remote", url)).stdout;
+
+export const cloneOverHttps = (url: string) =>
+	inScratch(async (dir) => {
+		await overHttps(dir, "clone", "-q", url, ".");
+		return (await overHttps(dir, "rev-parse", "HEAD")).stdout.trim();
+	});
+
 export const headOf = async (who: Account, repoDid: string) => {
 	const { ssh, remote } = await gitTo(who, repoDid);
 	const { stdout } = await git(tmpdir(), ssh, "ls-remote", "--symref", remote, "HEAD");
