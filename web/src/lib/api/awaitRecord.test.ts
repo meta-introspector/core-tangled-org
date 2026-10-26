@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Cid, ResourceUri } from "@atcute/lexicons/syntax";
 import type { BobbinContext } from "#lib/api/client.ts";
-import { awaitIndexedRecord, awaitRecord } from "#lib/api/awaitRecord.ts";
+import { awaitIndexedOrSaved, awaitIndexedRecord, awaitRecord } from "#lib/api/awaitRecord.ts";
 
 const revision = {
 	uri: "at://did:plc:alice/sh.tangled.repo/demo" as ResourceUri,
@@ -39,5 +39,16 @@ describe("awaitIndexedRecord", () => {
 		const { ctx } = contextFor({ status: "rejected", detail: "invalid repository" });
 
 		await expect(awaitIndexedRecord(ctx, revision)).rejects.toThrow("invalid repository");
+	});
+});
+
+describe("awaitIndexedOrSaved", () => {
+	it("reports a saved record when bobbin cannot be reached", async () => {
+		const call = vi.fn(async () => {
+			throw new TypeError("NetworkError when attempting to fetch resource.");
+		});
+		const ctx = { xrpc: { call } } as unknown as BobbinContext;
+
+		await expect(awaitIndexedOrSaved(ctx, revision)).rejects.toThrow(/^Saved\./);
 	});
 });

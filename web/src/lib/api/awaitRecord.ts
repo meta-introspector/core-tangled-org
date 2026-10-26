@@ -37,10 +37,8 @@ export const awaitIndexedOrSaved = async (
 	try {
 		await awaitIndexedRecord(ctx, revision);
 	} catch (cause) {
-		if (cause instanceof ClientResponseError) {
-			throw new Error(`Saved, but the appview has not caught up yet (${cause.message}).`, {
-				cause
-			});
+		if (cause instanceof ClientResponseError || cause instanceof TypeError) {
+			throw new Error("Saved. It can take a minute to show up.", { cause });
 		}
 		throw cause;
 	}
