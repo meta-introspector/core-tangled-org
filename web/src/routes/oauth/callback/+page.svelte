@@ -54,15 +54,13 @@
 <Meta noindex title="Signing in" />
 
 {#if auth.state.kind === "failed"}
-	<section
-		class="mx-auto flex max-w-compact flex-col items-center gap-md px-7 py-5xl text-center"
-	>
+	<section class="mx-auto flex max-w-compact flex-col items-center gap-md text-center">
 		<p class="typography-paragraph-large text-foreground-danger">{auth.state.message}</p>
 		<a href={appPath("/login")} class="inline-flex underline">Sign in again</a>
 	</section>
 {:else}
 	<section
-		class="mx-auto flex max-w-compact flex-col items-center gap-md px-7 py-5xl text-center"
+		class="mx-auto flex max-w-compact flex-col items-center gap-md text-center"
 		role="status"
 	>
 		<Spinner class="size-5 text-foreground-muted" />
