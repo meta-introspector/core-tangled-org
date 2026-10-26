@@ -7,7 +7,6 @@
 	import { AuthorizationError } from "@atcute/oauth-browser-client";
 	import { createAuth, resumeSignIn, AUTH_KEY } from "#lib/auth.svelte.ts";
 	import { createNotifications, NOTIFICATIONS_KEY } from "#lib/notifications.svelte.ts";
-	import Footer from "#lib/components/shell/Footer.svelte";
 	import Topbar from "#lib/components/shell/Topbar.svelte";
 	import AttestationBanner from "#lib/components/attestations/AttestationBanner.svelte";
 	import MigrationLanding from "#lib/components/migration/MigrationLanding.svelte";
@@ -133,7 +132,7 @@
 				? "flex grow items-center justify-center px-7"
 				: page.status === 404
 					? "flex grow flex-col"
-					: "grow"}
+					: "grow pb-2xl"}
 		>
 			{#if migrating}
 				<MigrationLanding config={data.publicConfig} onSignOut={signOut} />
@@ -141,10 +140,6 @@
 				{@render children()}
 			{/if}
 		</main>
-
-		{#if !isBareShell && !isWelcomeShell && !migrating}
-			<Footer variant="minimal" />
-		{/if}
 	</div>
 {/if}
 

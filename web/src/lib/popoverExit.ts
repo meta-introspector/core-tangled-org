@@ -7,8 +7,7 @@ import type { Attachment } from "svelte/attachments";
  * popover-transition utility in app.css fades a closing panel out by itself.
  * firefox has no `overlay` yet, so a closing element leaves the top layer right
  * away and the UA's `display: none` for a hidden popover or a closed dialog lands
- * on the same frame — the exit never gets to run. this whole file goes away once
- * firefox ships `overlay`.
+ * on the same frame — the exit never gets to run.
  *
  * holding the open `display` inline is what keeps the panel painting, but on its
  * own it paints in the wrong place. leaving the top layer costs the panel both
@@ -24,6 +23,7 @@ import type { Attachment } from "svelte/attachments";
  */
 
 const fixedOrigin = (parent: HTMLElement) => {
+	if (CSS.supports("overlay", "auto")) return { top: 0, left: 0 };
 	const probe = document.createElement("div");
 	probe.style.cssText = "position:fixed;top:0;left:0;width:0;height:0";
 	parent.appendChild(probe);
@@ -33,7 +33,7 @@ const fixedOrigin = (parent: HTMLElement) => {
 };
 
 export const popoverExit =
-	(onExiting?: (exiting: boolean) => void): Attachment<HTMLElement> =>
+	(onExiting?: (exiting: boolean) => void, pin = false): Attachment<HTMLElement> =>
 	(node) => {
 		let exiting = false;
 		let unpinned: [string, string][] = [];
@@ -88,7 +88,7 @@ export const popoverExit =
 			const still = getComputedStyle(node)
 				.transitionDuration.split(",")
 				.every((duration) => Number.parseFloat(duration) === 0);
-			if (!still && !CSS.supports("overlay", "auto")) freeze();
+			if (!still && (pin || !CSS.supports("overlay", "auto"))) freeze();
 
 			// the exit transition only exists once the state has flipped, so wait a
 			// frame to find it. nothing to wait on — reduced motion, or no transition

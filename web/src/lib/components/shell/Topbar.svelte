@@ -41,15 +41,19 @@
 <script lang="ts">
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { resolve } from "$app/paths";
+	import type { ResolvedPathname } from "$app/types";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
+	import DropdownSubmenu from "#lib/components/ui/DropdownSubmenu.svelte";
+	import DropdownGroup from "#lib/components/ui/DropdownGroup.svelte";
 	import ArrowRight from "$icon/arrow-right";
 	import BookMarked from "$icon/book-marked";
 	import BookBookmark from "$icon/book-bookmark";
 	import Building2 from "$icon/building-2";
 	import Download from "$icon/download";
 	import Cog from "$icon/cog";
+	import Info from "$icon/info";
 	import LineSquiggle from "$icon/line-squiggle";
 	import LogOut from "$icon/log-out";
 	import Plus from "$icon/plus";
@@ -62,6 +66,7 @@
 	import NotificationBell from "#lib/components/notifications/NotificationBell.svelte";
 	import type { AuthAccount, CurrentUser } from "#lib/auth.svelte.ts";
 	import Separator from "#lib/components/ui/Separator.svelte";
+	import { siteLinkSections, type SiteLink } from "#lib/components/shell/siteLinks.ts";
 
 	interface Props {
 		variant: NonNullable<TopbarVariants["variant"]>;
@@ -84,6 +89,9 @@
 	}: Props = $props();
 
 	const appPath = (path: string) => resolve(path as "/");
+
+	const siteLinkHref = (link: SiteLink) =>
+		link.internal ? appPath(link.href) : (link.href as ResolvedPathname);
 
 	const others = $derived(accounts.filter((account) => account.did !== user?.did));
 
@@ -233,6 +241,22 @@
 							<DropdownItem href={resolve("/settings")} icon={Cog}
 								>Settings</DropdownItem
 							>
+							<DropdownSubmenu label="About" icon={Info}>
+								{#each siteLinkSections as section (section.title)}
+									<DropdownGroup label={section.title} icon={section.icon}>
+										{#each section.links as link (link.href)}
+											<DropdownItem
+												href={siteLinkHref(link)}
+												target={link.newTab ? "_blank" : undefined}
+												rel={link.internal
+													? undefined
+													: "external noopener noreferrer"}
+												>{link.label}</DropdownItem
+											>
+										{/each}
+									</DropdownGroup>
+								{/each}
+							</DropdownSubmenu>
 							<DropdownItem danger icon={LogOut} onclick={onSignOut}
 								>Sign out</DropdownItem
 							>

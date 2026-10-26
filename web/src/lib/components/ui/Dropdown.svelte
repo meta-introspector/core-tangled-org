@@ -84,6 +84,7 @@
 <script lang="ts">
 	import { onMount, setContext, tick } from "svelte";
 	import { popoverOrigin } from "#lib/components/ui/popover.svelte.ts";
+	import { menuItems } from "#lib/components/ui/menuItems.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 
 	let {
@@ -123,13 +124,16 @@
 	const focusTrigger = () => {
 		triggerElement?.focus();
 	};
-	let items: HTMLElement[] = [];
+	const items = menuItems();
 
 	const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+	const closeListeners = new SvelteSet<() => void>();
 
 	const close = () => {
 		const menu = menuElement;
 		if (!menu || !open || closing) return;
+		closeListeners.forEach((listener) => listener());
 		if (reducedMotion()) {
 			menu.hidePopover();
 			return;
@@ -201,12 +205,6 @@
 		return false;
 	};
 
-	const focusItem = (index: number) => {
-		if (items.length === 0) return;
-		const wrapped = ((index % items.length) + items.length) % items.length;
-		items[wrapped]?.focus({ preventScroll: true });
-	};
-
 	const onTriggerKeydown = (event: KeyboardEvent) => {
 		if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
 			event.preventDefault();
@@ -215,50 +213,23 @@
 	};
 
 	const onMenuKeydown = (event: KeyboardEvent) => {
-		const currentIndex = items.indexOf(event.target as HTMLElement);
-		switch (event.key) {
-			case "ArrowDown":
-				event.preventDefault();
-				focusItem(currentIndex + 1);
-				break;
-			case "ArrowUp":
-				event.preventDefault();
-				focusItem(currentIndex - 1);
-				break;
-			case "Home":
-				event.preventDefault();
-				focusItem(0);
-				break;
-			case "End":
-				event.preventDefault();
-				focusItem(items.length - 1);
-				break;
-			case "Tab":
-				close();
-				break;
-		}
+		if (items.navigate(event)) return;
+		if (event.key === "Tab") close();
 	};
 
 	$effect(() => {
 		if (open) {
-			tick().then(() => items[0]?.focus({ preventScroll: true }));
+			tick().then(() => items.focus(0));
 		}
 	});
 
 	setContext("dropdown-close", close);
-	setContext("dropdown-register", (el: HTMLElement) => {
-		const index = items.findIndex(
-			(item) => item.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING
-		);
-		if (index === -1) {
-			items.push(el);
-		} else {
-			items.splice(index, 0, el);
-		}
-		return () => {
-			items = items.filter((item) => item !== el);
-		};
+	setContext("dropdown-register", items.register);
+	setContext("dropdown-onclose", (listener: () => void) => {
+		closeListeners.add(listener);
+		return () => closeListeners.delete(listener);
 	});
+	setContext("dropdown-align", () => align);
 
 	onMount(() => {
 		return registerDropdown(group, close);
