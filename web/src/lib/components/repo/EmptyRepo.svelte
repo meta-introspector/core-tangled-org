@@ -73,11 +73,15 @@
 	{:else if ownerHasKey}
 		<div class="flex w-full place-content-center">
 			<div class="flex w-fit max-w-full min-w-0 flex-col gap-lg px-md pt-md pb-xl">
-				<p data-testid="emptyRepoNote">This is an empty repository.</p>
+				<p data-testid="emptyRepoNote">This is an empty repository. You can either:</p>
+				{#snippet createNew()}
+					Create a new repository on the command line
+				{/snippet}
+				{#snippet pushExisting()}
+					Or push an existing repository from the command line
+				{/snippet}
 				<div class="flex flex-col gap-xs">
-					<p class="text-foreground-subtle">
-						…create a new repository on the command line
-					</p>
+					{@render step(1, createNew)}
 					{@render codeBlock([
 						`echo "# ${repo.name}" >> README.md`,
 						"git init",
@@ -89,9 +93,7 @@
 					])}
 				</div>
 				<div class="flex flex-col gap-xs">
-					<p class="text-foreground-subtle">
-						…or push an existing repository from the command line
-					</p>
+					{@render step(2, pushExisting)}
 					{@render codeBlock([
 						`git remote add origin ${remote}`,
 						`git branch -M ${resolvedBranch}`,
