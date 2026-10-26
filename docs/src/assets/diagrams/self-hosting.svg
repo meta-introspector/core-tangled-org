@@ -67,6 +67,6 @@
   <text class="sublabel" x="620" y="291" text-anchor="middle">collects records</text>
 
   <rect class="box" x="530" y="340" width="180" height="56" rx="6" />
-  <text class="label" x="620" y="364" text-anchor="middle">Gitmirror</text>
+  <text class="label" x="620" y="364" text-anchor="middle">Knotmirror</text>
   <text class="sublabel" x="620" y="381" text-anchor="middle">git reads, merges</text>
 </svg>

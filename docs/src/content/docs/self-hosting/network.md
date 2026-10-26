@@ -42,7 +42,7 @@ Open TCP 443 and the knot's SSH port in the firewall, and nothing else.
 | Spindle       | `SPINDLE_MICROVM_PIPELINES_DEBUG_SSH_LISTEN_ADDR` | `0.0.0.0:2222`              | Only if debug SSH is on                               |
 | OpenBao Proxy | its `listener`                                    | your choice                 | Loopback only                                         |
 | Bobbin        | `BOBBIN_BIND`                                     | `127.0.0.1:8090,[::1]:8090` | Public, through the proxy                             |
-| Gitmirror     | `GITMIRROR_BIND`                                  | `:9001`                     | Private; only bobbin calls it                         |
+| Knotmirror    | `KNOTMIRROR_BIND`                                 | `:9001`                     | Private; only bobbin calls it                         |
 
 Spindle's debug SSH and the knot's SSH both default to port 2222. On a
 shared host, move one of them.

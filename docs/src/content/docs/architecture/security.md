@@ -72,9 +72,9 @@ networks:
 - **Spindle webhooks**: deliveries refuse private and reserved addresses
   at connect time, which also covers DNS rebinding, and don't follow
   redirects. `SPINDLE_SERVER_DEV=true` disables the check.
-- **Gitmirror**: refuses knot endpoints that are private IP literals
-  unless `GITMIRROR_KNOT_ALLOW_PRIVATE` is set, and requires HTTPS
-  unless `GITMIRROR_KNOT_REQUIRE_HTTPS=false`.
+- **Knotmirror**: refuses knot endpoints that are private IP literals
+  unless `KNOTMIRROR_KNOT_ALLOW_PRIVATE` is set, and requires HTTPS
+  unless `KNOTMIRROR_KNOT_REQUIRE_HTTPS=false`.
 - **Migrator**: clones private sources itself and hands the knot a
   capability URL on its own git server, so your GitHub token never
   reaches the knot.
@@ -125,7 +125,7 @@ failed microVM requires a key with push rights to the repository.
 Over a limit, the knot answers HTTP 429. Behind a reverse proxy, set
 `xrpc.trusted_proxy_header` and `xrpc.trusted_proxies`, or every client
 shares the proxy's bucket. Bobbin forwards the real client address to
-knots and gitmirror only for peers in its own trusted list, and the knot
+knots and knotmirror only for peers in its own trusted list, and the knot
 must list bobbin in turn.
 
 ## What you trust each operator with

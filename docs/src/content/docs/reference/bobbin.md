@@ -51,7 +51,7 @@ did = "did:web:api.example.com"
 | `server.binds`                        | `BOBBIN_BIND`                                | `127.0.0.1:8090`, `[::1]:8090` | Listen addresses. Env: comma-separated.                                                                             |
 | `server.shutdown_grace_secs`          | `BOBBIN_SHUTDOWN_GRACE_SECS`                 | `30`                           | Drain time after SIGTERM.                                                                                           |
 | `server.debug_bind`                   | `BOBBIN_DEBUG_BIND`                          | empty (off)                    | Loopback address for `/debug/mem` and `/debug/heap`.                                                                |
-| `server.trusted_proxies`              | `BOBBIN_TRUSTED_PROXIES`                     | empty                          | Proxy IPs/CIDRs. From these, bobbin reads `x-forwarded-for` and forwards the client address to knots and gitmirror. |
+| `server.trusted_proxies`              | `BOBBIN_TRUSTED_PROXIES`                     | empty                          | Proxy IPs/CIDRs. From these, bobbin reads `x-forwarded-for` and forwards the client address to knots and knotmirror. |
 | `server.cors_origins`                 | `BOBBIN_CORS_ORIGINS`                        | empty (off)                    | Allowed browser origins, or `*`.                                                                                    |
 | `hydrant.url`                         | `BOBBIN_HYDRANT_URL`                         | `http://127.0.0.1:13010`       | Hydrant base URL. `http(s)` is rewritten to `ws(s)`.                                                                |
 | `hydrant.start_cursor`                | `BOBBIN_START_CURSOR`                        | `0`                            | Cursor for the first connect. Reconnects resume after the last cursor seen.                                         |
@@ -71,7 +71,7 @@ did = "did:web:api.example.com"
 | `search.heap_bytes`                   | `BOBBIN_SEARCH_HEAP_BYTES`                   | `50000000`                     | Full-text index writer heap.                                                                                        |
 | `codesearch.zoekt_url`                | `BOBBIN_CODESEARCH_ZOEKT_URL`                | unset                          | zoekt-webserver origin. Unset disables `searchCode`.                                                                |
 | `codesearch.zoekt_auth`               | `BOBBIN_CODESEARCH_ZOEKT_AUTH`               | unset                          | `user:pass` for zoekt.                                                                                              |
-| `mirror.url`                          | `BOBBIN_MIRROR_URL`                          | unset                          | Gitmirror origin. Unset disables git endpoints.                                                                     |
+| `mirror.url`                          | `BOBBIN_MIRROR_URL`                          | unset                          | Knotmirror origin. Unset disables git endpoints.                                                                     |
 | `mirror.breaker_threshold`            | `BOBBIN_MIRROR_BREAKER_THRESHOLD`            | 3                              | Failures in a row before requests to the mirror stop for the cooldown.                                              |
 | `mirror.breaker_cooldown_secs`        | `BOBBIN_MIRROR_BREAKER_COOLDOWN_SECS`        | 30                             | Seconds requests to the mirror stay stopped after the breaker opens.                                                |
 | `pocket.url`                          | `BOBBIN_POCKET_URL`                          | unset                          | Pocket origin. Unset disables preference endpoints. Missing from `example.toml`.                                    |
@@ -148,7 +148,7 @@ auth with `aud` = `BOBBIN_SERVICE_DID`, and returns
 
 ### Git
 
-Git reads and merge writes are proxied to gitmirror by repository DID:
+Git reads and merge writes are proxied to knotmirror by repository DID:
 
 ```sh
 curl "$BOBBIN/xrpc/org.tangled.temp.git.listBranches?repo=did:plc:repoxyz"
@@ -204,7 +204,7 @@ replay from a populated hydrant takes minutes. A brand-new hydrant first
 has to backfill from PDSes and knots, which takes much longer.
 
 A backfilled ticket only names whoever wrote its latest version, so
-bobbin asks gitmirror (`org.tangled.temp.repo.listRecordOrigins`) who opened each
+bobbin asks knotmirror (`org.tangled.temp.repo.listRecordOrigins`) who opened each
 ticket in that repo, and keeps the ticket out of search until it knows.
 Readiness also waits for those lookups, for at most
 `ingest.author_fill_max_hold_secs`.

@@ -27,11 +27,11 @@ can run all of it, some of it, or none of it. See
 
 ## Common setups
 
-| You want                                                       | Run                               | Guide                                                                    |
-| -------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------ |
-| Your repositories on hardware you control                      | A knot                            | [Run a knot](/self-hosting/knot/)                              |
-| CI on your own machines, or with secrets that never leave them | A spindle                         | [Run a spindle](/self-hosting/spindle/)                        |
-| A Go knot you already run, moved to the current server         | `knot-migrate`, then a knot       | [Upgrading to Knot 2](/upgrading/knot-2/)                       |
+| You want                                                       | Run                               | Guide                                                                                |
+| -------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------ |
+| Your repositories on hardware you control                      | A knot                            | [Run a knot](/self-hosting/knot/)                                                    |
+| CI on your own machines, or with secrets that never leave them | A spindle                         | [Run a spindle](/self-hosting/spindle/)                                              |
+| A Go knot you already run, moved to the current server         | `knot-migrate`, then a knot       | [Upgrading to Knot 2](/upgrading/knot-2/)                                            |
 | A private network, or your own view of the public one          | Hydrant, bobbin, web, and friends | [Run an index](/self-hosting/indexer/) and [Run a frontend](/self-hosting/frontend/) |
 
 A knot and a spindle are independent. You can run either, both, or run
@@ -48,7 +48,7 @@ own, if you run them) provide:
   offered when you create a repository.
 - **Hydrant and bobbin**, which collect records from PDSes and knots and
   serve the read API the frontend uses.
-- **Gitmirror**, which mirrors repositories for code browsing and
+- **Knotmirror**, which mirrors repositories for code browsing and
   computes merges.
 - **Deliberi**, which sends notifications and email.
 
@@ -60,21 +60,21 @@ repository gets its own DID, which your knot controls.
 
 How each service is packaged today.
 
-| Service                           | Role                             | NixOS module                           | Container                                           | Other                                  |
-| --------------------------------- | -------------------------------- | -------------------------------------- | --------------------------------------------------- | -------------------------------------- |
-| Knot                              | git hosting, repo accounts       | `services.tangled.knot-rs`             | `knot2/Containerfile`, `atcr.io/tangled.org/knot:2` | systemd unit `systemd/knot.service`    |
-| Spindle                           | CI runner                        | `services.tangled.spindle`             | none                                                | microVM images from the flake          |
-| Hydrant                           | collects records                 | none                                   | `bobbin/containerfiles/hydrant.Containerfile`       | external project                       |
-| Bobbin                            | read API                         | none                                   | `bobbin/containerfiles/bobbin.Containerfile`        | flake package `bobbin`                 |
-| Web                               | frontend                         | none                                   | `web/Containerfile` (Node)                          | Cloudflare Workers adapter             |
-| Gitmirror                         | git reads, merges                | `services.tangled.knotmirror` (`v2.*`) | none                                                |                                        |
-| Zoekt                             | code search                      | `services.tangled.zoekt`               | none                                                |                                        |
-| Pocket                            | saved preferences                | none                                   | none                                                | third-party (microcosm)                |
-| Deliberi                          | notifications, email, signup     | `services.tangled.deliberi`            | none                                                |                                        |
-| Migrator                          | imports from other forges        | `services.tangled.migrator`            | none                                                |                                        |
-| Tranquil gate                     | organization accounts            | `services.tangled.tranquil-gate`       | none                                                | needs the Tranquil PDS fork            |
-| Camo, avatar, ogre                | image proxy, avatars, link cards | none                                   | none                                                | Cloudflare Workers                     |
-| Sites, email-did, status, sitemap | services we run                  | none                                   | none                                                | Cloudflare, not meant for self-hosting |
+| Service                           | Role                             | NixOS module                     | Container                                           | Other                                  |
+| --------------------------------- | -------------------------------- | ---------------------------------| --------------------------------------------------- | -------------------------------------- |
+| Knot                              | git hosting, repo accounts       | `services.tangled.knot-rs`       | `knot2/Containerfile`, `atcr.io/tangled.org/knot:2` | systemd unit `systemd/knot.service`    |
+| Spindle                           | CI runner                        | `services.tangled.spindle`       | none                                                | microVM images from the flake          |
+| Hydrant                           | collects records                 | none                             | `bobbin/containerfiles/hydrant.Containerfile`       | external project                       |
+| Bobbin                            | read API                         | none                             | `bobbin/containerfiles/bobbin.Containerfile`        | flake package `bobbin`                 |
+| Web                               | frontend                         | none                             | `web/Containerfile` (Node)                          | Cloudflare Workers adapter             |
+| Knotmirror                        | git reads, merges                | `services.tangled.knotmirror`    | none                                                |                                        |
+| Zoekt                             | code search                      | `services.tangled.zoekt`         | none                                                |                                        |
+| Pocket                            | saved preferences                | none                             | none                                                | third-party (microcosm)                |
+| Deliberi                          | notifications, email, signup     | `services.tangled.deliberi`      | none                                                |                                        |
+| Migrator                          | imports from other forges        | `services.tangled.migrator`      | none                                                |                                        |
+| Tranquil gate                     | organization accounts            | `services.tangled.tranquil-gate` | none                                                | needs the Tranquil PDS fork            |
+| Camo, avatar, ogre                | image proxy, avatars, link cards | none                             | none                                                | Cloudflare Workers                     |
+| Sites, email-did, status, sitemap | services we run                  | none                             | none                                                | Cloudflare, not meant for self-hosting |
 
 ## Before going to production
 

@@ -6,7 +6,7 @@ description:
 ---
 
 Tangled is mid-migration from a single Go appview and Go knot to a set
-of smaller services: knot2, hydrant, bobbin, gitmirror, deliberi,
+of smaller services: knot2, hydrant, bobbin, knotmirror, deliberi,
 spindle and the SvelteKit web app. This page lists what you can rely on,
 what may still change, and what doesn't work yet.
 
@@ -31,7 +31,7 @@ Anything with `temp` or `unspecced` in its NSID can change or disappear
 without notice:
 
 - `org.tangled.temp.*`: knot invite and admin routes, git reads on
-  gitmirror, notifications and account APIs on deliberi, migrator,
+  knotmirror, notifications and account APIs on deliberi, migrator,
   spindle webhooks, quotas and moderation, code search, patch listing.
 - `sh.tangled.git.temp.*` and `sh.tangled.git.temp2.*`: git reads
   proxied through bobbin.
@@ -41,7 +41,7 @@ without notice:
   `org.tangled.embed.unspecced.file`.
 
 Bobbin's own read methods are `org.tangled.*`, but the git methods it
-forwards to gitmirror still carry `sh.tangled.git.*` names and may be
+forwards to knotmirror still carry `sh.tangled.git.*` names and may be
 renamed. [XRPC Methods](/reference/xrpc/) marks each one.
 
 ## Known gaps
@@ -51,7 +51,7 @@ renamed. [XRPC Methods](/reference/xrpc/) marks each one.
 | Sites have no backend. The web UI claims domains through `org.tangled.temp.site.*`, which only the obsolete appview implements; repository sites settings are mocked.                                                | Configuring a site in the new UI does nothing. Existing sites are still served.                               |
 | Spindle admission is an allow-list kept by the spindle (`org.tangled.temp.spindle.allowList.*` and invite codes); the web app has no UI for it.                                                                      | Spindle owners manage who may use their spindle over XRPC, not from the web app.                              |
 | Migrator's `retryJob` API has no UI, and imports are a one-time copy.                                                                                                                                                | A failed import job can't be retried from the web app; imported repositories don't keep mirroring the source. |
-| No NixOS module for bobbin, hydrant or web; `services.tangled.knotmirror` still runs the Go knotmirror next to gitmirror.                                                                                            | The read side and frontend run as containers only.                                                            |
+| No NixOS module for bobbin, hydrant or web; `services.tangled.knotmirror` can still run the legacy Go knotmirror next to it (`legacy.*`).                                                                            | The read side and frontend run as containers only.                                                            |
 | Account settings for handle change, password, delete and deactivate are mocked.                                                                                                                                      | Those buttons don't change your account; use your PDS directly.                                               |
 | Fork pull requests can't be opened (the knot needs base and head commits in the target repository), patch-based pull requests are refused, and there are no stacked pull requests.                                   | Push a branch to the target repository to propose changes; fork-PR CI approval is unreachable.                |
 | Resubmitting a pull request and "delete source branch" aren't wired in the web app.                                                                                                                                  | New revisions can't be created from the UI.                                                                   |
@@ -62,18 +62,18 @@ renamed. [XRPC Methods](/reference/xrpc/) marks each one.
 | Commit signature verification only exists in the obsolete appview.                                                                                                                                                   | No current service verifies signed commits or shows a verified badge.                                         |
 | Repository search is a placeholder ("Repository search is coming soon.").                                                                                                                                            | Use code search or the global search instead; actor typeahead works.                                          |
 | Notification settings offer "Issue closed" and "Pull request merged" toggles, but deliberi never emits state-change notifications.                                                                                   | Those toggles do nothing.                                                                                     |
-| Bobbin proxies some git methods (`org.tangled.temp.git.getBranch`, `getTag`, `mergeCommit`, `sh.tangled.git.temp2.getBlob`, `sh.tangled.git.temp.formatPatch`) that gitmirror doesn't serve.                         | Those calls fail unless a legacy knotmirror sits in front of gitmirror.                                       |
+| Bobbin proxies some git methods (`org.tangled.temp.git.getBranch`, `getTag`, `mergeCommit`, `sh.tangled.git.temp2.getBlob`, `sh.tangled.git.temp.formatPatch`) that knotmirror doesn't serve.                        | Those calls fail unless a legacy knotmirror sits in front of knotmirror.                                      |
 
 ## Replaced components
 
 | Obsolete                                                                                      | Replaced by                                                                                                                                                  |
 | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Go appview (`appview/`, `cmd/appview`, `nix/modules/appview.nix`)                             | hydrant (collects records), bobbin (read API), gitmirror (git reads and merges), deliberi (notifications, email, signup), spindle (webhooks), web (frontend) |
+| Go appview (`appview/`, `cmd/appview`, `nix/modules/appview.nix`)                             | hydrant (collects records), bobbin (read API), knotmirror (git reads and merges), deliberi (notifications, email, signup), spindle (webhooks), web (frontend) |
 | Go knot (`knotserver/`, `cmd/knot`, `nix/modules/knot.nix`, `systemd/knotserver.service`)     | knot2 (`knot-server`, `services.tangled.knot-rs`, `systemd/knot.service`). Migrate with `knot-migrate`.                                                      |
 | `sh.tangled.repo` as the repository record                                                    | `org.tangled.repo.manifest` in the repository account plus `org.tangled.repo.declaration` in the owner's PDS                                                 |
 | `sh.tangled.repo.issue`, `sh.tangled.repo.pull` and their comment records in the author's PDS | `org.tangled.track.ticket`, `org.tangled.review.patch` and `org.tangled.feed.comment` in the repository account                                              |
 | `sh.tangled.git.refUpdate` and the knot `/events` stream                                      | `org.tangled.git.pushEvent` on `com.atproto.sync.subscribeRepos`, plus `org.tangled.git.refs`                                                                |
-| Go knotmirror                                                                                 | gitmirror (Rust)                                                                                                                                             |
+| Go knotmirror (now `knotmirror-legacy`)                                                       | knotmirror (Rust)                                                                                                                                            |
 | `sh.tangled.knot.member`, `sh.tangled.repo.collaborator` records                              | Membership and collaborators kept on the knot as collaborative objects                                                                                       |
 
 [Upgrading to Knot 2](/upgrading/knot-2/) and

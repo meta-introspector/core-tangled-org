@@ -67,13 +67,13 @@ SQLite files with `sqlite3 spindle.db ".backup spindle.bak"` rather than
 
 ## Index and frontend
 
-| Service   | State                               | If lost                                                                                           |
-| --------- | ----------------------------------- | ------------------------------------------------------------------------------------------------- |
-| Hydrant   | `HYDRANT_DATABASE_PATH`             | Refetched from PDSes and knots by backfill, slowly. Accounts whose source is offline stay missing |
-| Bobbin    | none                                | Rebuilt from hydrant on every start                                                               |
-| Gitmirror | Postgres plus `GITMIRROR_SCAN_PATH` | Refetched from knots                                                                              |
-| Web       | none                                |                                                                                                   |
-| Deliberi  | `DELIBERI_DB_PATH`                  | Verified emails, notification preferences, and signup state. Not recoverable from the network     |
+| Service    | State                                | If lost                                                                                           |
+| ---------- | -----------------------------------  | ------------------------------------------------------------------------------------------------- |
+| Hydrant    | `HYDRANT_DATABASE_PATH`              | Refetched from PDSes and knots by backfill, slowly. Accounts whose source is offline stay missing |
+| Bobbin     | none                                 | Rebuilt from hydrant on every start                                                               |
+| Knotmirror | Postgres plus `KNOTMIRROR_SCAN_PATH` | Refetched from knots                                                                              |
+| Web        | none                                 |                                                                                                   |
+| Deliberi   | `DELIBERI_DB_PATH`                   | Verified emails, notification preferences, and signup state. Not recoverable from the network     |
 
 Of these, only deliberi holds data that exists nowhere else. Hydrant is
 worth backing up anyway on a large network, since a full backfill takes

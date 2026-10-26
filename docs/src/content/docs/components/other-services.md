@@ -6,7 +6,7 @@ description:
 ---
 
 Around the knot, spindle, [bobbin](/components/bobbin/) and
-[gitmirror](/components/gitmirror/) sit smaller services. Knot and
+[knotmirror](/components/knotmirror/) sit smaller services. Knot and
 spindle operators run none of them; a self-hosted network picks what it
 needs.
 
@@ -39,7 +39,7 @@ the request origin.
 | Feature                                                                               | Talks to                                               |
 | ------------------------------------------------------------------------------------- | ------------------------------------------------------ |
 | Repos, profiles, timeline, issues, pulls, search                                      | Bobbin (`/xrpc/*`, proxied through the web origin)     |
-| Code, commits, diffs, blame, merge checks                                             | Bobbin, forwarded to gitmirror                         |
+| Code, commits, diffs, blame, merge checks                                             | Bobbin, forwarded to knotmirror                        |
 | Profile, follows, stars, vouches, strings, SSH keys, subscriptions, repo declarations | Your PDS                                               |
 | Issues, pulls, patches, comments, reactions, label definitions                        | The repo's knot (`com.atproto.repo.*`, aud = repo DID) |
 | Create, fork, delete repo; collaborators; default branch; merge; knot invites         | The repo's knot                                        |

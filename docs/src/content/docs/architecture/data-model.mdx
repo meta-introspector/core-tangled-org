@@ -98,7 +98,7 @@ Opening a pull writes the ticket and the first patch, version 0. If the
 knot rejects the patch, web deletes the ticket again. Each resubmission
 after the source branch moves adds another patch, a new round, and the
 UI diffs any two rounds against each other. Merging rebases the latest
-patch onto the target branch in gitmirror, which pushes the result to
+patch onto the target branch in knotmirror, which pushes the result to
 the knot with your push token; web then sets the ticket to `completed`.
 
 ## Who wrote it: x-tngl-editor
@@ -110,7 +110,7 @@ it. Deliberi attributes notifications to it, and if it's missing, the
 repo DID is treated as the actor. Every write restamps it, so after a
 maintainer closes your issue the record names the maintainer. Bobbin
 shows a ticket's author as the editor of its first version, which it
-gets from gitmirror's `org.tangled.temp.repo.listRecordOrigins`.
+gets from knotmirror's `org.tangled.temp.repo.listRecordOrigins`.
 
 ## Attestations
 
@@ -149,7 +149,7 @@ Every push produces two things on the knot:
 
 - **`org.tangled.git.refs/self`**, a snapshot of every public ref:
   `defaultBranch` and `refs`, bytes in `<oid> <refname>` lines.
-  Gitmirror re-fetches a repo when this record changes.
+  Knotmirror re-fetches a repo when this record changes.
 - **An `org.tangled.git.pushEvent` frame** on the knot's
   `com.atproto.sync.subscribeRepos` stream. It isn't a record: it
   carries `repo`, `pusher`, up to 200 ref `edits` with `old` and `new`,

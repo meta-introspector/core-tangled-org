@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 316" role="img" aria-labelledby="rp-title">
-  <title id="rp-title">Hydrant collects records from PDS and knot firehoses, bobbin indexes them and serves web, gitmirror copies git from knots</title>
+  <title id="rp-title">Hydrant collects records from PDS and knot firehoses, bobbin indexes them and serves web, knotmirror copies git from knots</title>
   <defs>
     <marker id="rp-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path class="arrowhead" d="M0 0 L10 5 L0 10 z" />
@@ -52,7 +52,7 @@
   <text class="sublabel" x="500" y="81" text-anchor="middle">in-memory index</text>
 
   <rect class="box" x="430" y="200" width="140" height="56" rx="6" />
-  <text class="label" x="500" y="224" text-anchor="middle">Gitmirror</text>
+  <text class="label" x="500" y="224" text-anchor="middle">Knotmirror</text>
   <text class="sublabel" x="500" y="241" text-anchor="middle">copy of every repo</text>
 
   <rect class="box-client" x="620" y="40" width="120" height="56" rx="6" />

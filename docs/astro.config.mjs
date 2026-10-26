@@ -148,7 +148,7 @@ export default defineConfig({
 						{ label: "Knot", slug: "knots" },
 						{ label: "Spindle", slug: "spindles/architecture" },
 						{ label: "Bobbin", slug: "components/bobbin" },
-						{ label: "Gitmirror", slug: "components/gitmirror" },
+						{ label: "Knotmirror", slug: "components/knotmirror" },
 						{ label: "Other services", slug: "components/other-services" },
 					],
 				},

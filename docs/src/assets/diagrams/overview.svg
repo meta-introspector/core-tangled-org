@@ -62,7 +62,7 @@
   <text class="sublabel" x="505" y="237" text-anchor="middle">index, read API</text>
 
   <rect class="chip" x="416" y="282" width="64" height="22" rx="4" />
-  <text class="chip-label" x="448" y="297" text-anchor="middle">gitmirror</text>
+  <text class="chip-label" x="448" y="297" text-anchor="middle">knotmirror</text>
   <rect class="chip" x="486" y="282" width="70" height="22" rx="4" />
   <text class="chip-label" x="521" y="297" text-anchor="middle">code search</text>
   <rect class="chip" x="562" y="282" width="56" height="22" rx="4" />

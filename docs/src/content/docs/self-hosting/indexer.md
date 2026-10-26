@@ -1,12 +1,12 @@
 ---
 title: Run an index
 description:
-  Run hydrant, bobbin, and gitmirror to get your own index of the
+  Run hydrant, bobbin, and knotmirror to get your own index of the
   network, or of a fully private Tangled.
 ---
 
 The index is three services: **hydrant** collects records, **bobbin**
-serves the read API, and **gitmirror** mirrors git data. Running them
+serves the read API, and **knotmirror** mirrors git data. Running them
 gives you your own index of the public network, or, pointed at your own
 PDS, PLC, and knots, a fully independent Tangled network. A
 [frontend](/self-hosting/frontend/) reads from it.
@@ -27,18 +27,18 @@ copy it to production unchanged.
 | Service             | Needs                                       | Talks to                                       |
 | ------------------- | ------------------------------------------- | ---------------------------------------------- |
 | Hydrant             | Persistent volume (`HYDRANT_DATABASE_PATH`) | Relays, PDS and knot firehoses, PLC            |
-| Bobbin              | Memory; no disk                             | Hydrant `/stream`, gitmirror                   |
-| Gitmirror           | Postgres, disk for mirrors                  | Hydrant `/stream`, every knot                  |
+| Bobbin              | Memory; no disk                             | Hydrant `/stream`, knotmirror                  |
+| Knotmirror          | Postgres, disk for mirrors                  | Hydrant `/stream`, every knot                  |
 | Deliberi (optional) | SQLite                                      | Hydrant `/subscribe`, bobbin, Resend for email |
 | Zoekt (optional)    | Disk for the index                          | Bobbin forwards code search                    |
 
-None of these has a NixOS module yet except gitmirror, whose
-`services.tangled.knotmirror` module also runs the Go knotmirror. Use
+None of these has a NixOS module yet except knotmirror, whose
+`services.tangled.knotmirror` module can also run the legacy Go knotmirror. Use
 the Containerfiles in `bobbin/containerfiles/`.
 
 ## Wiring
 
-Start in dependency order: hydrant, then gitmirror and bobbin.
+Start in dependency order: hydrant, then knotmirror and bobbin.
 
 ```sh
 # hydrant
@@ -49,17 +49,17 @@ HYDRANT_FILTER_COLLECTIONS=org.tangled.*
 HYDRANT_FILTER_SIGNALS=org.tangled.actor.profile,org.tangled.repo.manifest,org.tangled.repo.declaration,org.tangled.git.refs
 HYDRANT_BACKFILL_STRATEGY=sparse-filter
 
-# gitmirror
-GITMIRROR_HYDRANT_URL=ws://hydrant:3000
-GITMIRROR_DATABASE_URL=postgres://gitmirror@postgres/gitmirror
-GITMIRROR_SCAN_PATH=/var/lib/gitmirror
-GITMIRROR_SERVICE_DID=did:web:mirror.example.com
+# knotmirror
+KNOTMIRROR_HYDRANT_URL=ws://hydrant:3000
+KNOTMIRROR_DATABASE_URL=postgres://knotmirror@postgres/knotmirror
+KNOTMIRROR_SCAN_PATH=/var/lib/knotmirror
+KNOTMIRROR_SERVICE_DID=did:web:mirror.example.com
 
 # bobbin
 BOBBIN_HYDRANT_URL=http://hydrant:3000
 BOBBIN_SLINGSHOT_URL=http://hydrant:3000
 BOBBIN_SERVICE_DID=did:web:api.example.com
-BOBBIN_MIRROR_URL=http://gitmirror:9001
+BOBBIN_MIRROR_URL=http://knotmirror:9001
 ```
 
 For the public network, relay hosts and crawlers point at the public
@@ -74,7 +74,7 @@ allow CORS from the web origin.
 Bobbin has no database: every start replays hydrant from cursor 0, and
 until it catches up `/_ready` returns 503 and listings are incomplete.
 On a large network that replay takes a while, so plan restarts. Hydrant
-and gitmirror keep state and resume. If gitmirror is down, code browsing
+and knotmirror keep state and resume. If knotmirror is down, code browsing
 and merges fail but issues, pulls, and profiles still load. If hydrant
 is down, nothing new appears, and bobbin can't start.
 
@@ -83,5 +83,5 @@ To have a spindle or deliberi follow your network, point
 hydrant's `wss://<hydrant>/subscribe`.
 
 [Hydrant and Bobbin](/components/bobbin/) and
-[Gitmirror](/components/gitmirror/) list every setting.
+[Knotmirror](/components/knotmirror/) list every setting.
 [Network and Security](/self-hosting/network/) covers proxies and CORS.

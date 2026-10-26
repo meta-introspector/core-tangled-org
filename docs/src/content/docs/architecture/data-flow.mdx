@@ -3,7 +3,7 @@ title: How data moves
 description:
   The write paths into your PDS and the knot, how service auth works,
   how git pushes are authenticated, and how records reach bobbin,
-  gitmirror, deliberi and spindles.
+  knotmirror, deliberi and spindles.
 ---
 
 import Diagram from "../../../components/Diagram.astro";
@@ -66,7 +66,7 @@ upstream is unavailable instead.
 | ----------------------------------------------------------------- | ------------------ | -------------------------------------------------------------------------- |
 | Create a repository                                               | Knot `did:web`     | `org.tangled.repo.createRepo`                                              |
 | Write a ticket, patch, comment, reaction or label                 | Repo DID           | `com.atproto.repo.createRecord`, `putRecord`, `deleteRecord`, `uploadBlob` |
-| HTTPS push; merging a pull or deleting a branch through gitmirror | Knot `did:web`     | `org.tangled.git.receivePack`                                              |
+| HTTPS push; merging a pull or deleting a branch through knotmirror | Knot `did:web`     | `org.tangled.git.receivePack`                                              |
 | Secrets, webhooks, pipeline triggers                              | Spindle `did:web`  | The method's NSID                                                          |
 | Notifications, email addresses                                    | Deliberi `did:web` | The method's NSID                                                          |
 | Code search                                                       | Bobbin `did:web`   | `org.tangled.temp.search.searchCode`                                       |
@@ -100,10 +100,10 @@ declaration step fails, web deletes the repository from the knot again.
 [Identity and Repository DIDs](/architecture/identity/) covers what the
 knot does with the new DID.
 
-Merging a pull request goes through gitmirror, not a knot method. Web
-first asks gitmirror (through bobbin, `sh.tangled.git.temp2.mergeCheck`)
+Merging a pull request goes through knotmirror, not a knot method. Web
+first asks knotmirror (through bobbin, `sh.tangled.git.temp2.mergeCheck`)
 whether the patch applies cleanly, then calls `sh.tangled.git.mergeCommit`
-on bobbin with a push token. Gitmirror rebases the patch onto the target
+on bobbin with a push token. Knotmirror rebases the patch onto the target
 branch and pushes the result to the knot with that token, so the knot
 applies its normal push checks: only the owner and collaborators get
 through. Web then sets the ticket to `completed` with `putRecord`.
@@ -145,7 +145,7 @@ the record outputs.
 
 <Diagram
   svg={readPath}
-  caption="Records flow from firehoses through hydrant into bobbin. Git content comes from gitmirror's copy."
+  caption="Records flow from firehoses through hydrant into bobbin. Git content comes from knotmirror's copy."
 />
 
 Hydrant subscribes to the `com.atproto.sync.subscribeRepos` firehoses of
@@ -161,10 +161,10 @@ return 503 `Warming`. A repository appears only while its
 Web reads everything through bobbin; a deployment typically has the web
 origin forward `/xrpc/*` to it, as ours does.
 
-Gitmirror follows hydrant for changes to `org.tangled.git.refs/self`,
+Knotmirror follows hydrant for changes to `org.tangled.git.refs/self`,
 finds the knot through the repo DID's `#tangled_knot` service, and
 fetches. Bobbin proxies trees, blobs, diffs, blame, archives and merge
-checks to it. The knot stays authoritative; if gitmirror is behind, the
+checks to it. The knot stays authoritative; if knotmirror is behind, the
 UI shows older code until the next fetch.
 
 ### Read-Your-Writes
@@ -178,14 +178,14 @@ succeeded. For deletions, web polls for up to five seconds.
 
 ## Who reacts to what
 
-| Service   | Listens to                                    | Watches                                                                                               | Then                                                                |
-| --------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| Hydrant   | Firehoses of PDSes and knots                  | `org.tangled.*`                                                                                       | Stores records, serves `/stream` and a Jetstream-style `/subscribe` |
-| Bobbin    | Hydrant `/stream`                             | Every Tangled collection it indexes                                                                   | Updates indexes, releases waiting `awaitRecord` calls               |
-| Gitmirror | Hydrant `/stream`                             | `org.tangled.git.refs`                                                                                | Fetches the repo from its knot                                      |
-| Deliberi  | Hydrant's Jetstream-style feed                | Manifests, tickets, comments, stars, follows, @mentions                                               | Notifications and email digests                                     |
-| Spindle   | Knots calling `org.tangled.event.notifyEvent` | Pushes to repos it runs                                                                               | Push pipelines                                                      |
-| Spindle   | Its Jetstream and embedded hydrant            | `org.tangled.repo.declaration`, `repo.manifest`, `graph.collaborator`, `track.ticket`, `review.patch` | Attaching repos, collaborator sync, pull-request pipelines          |
+| Service    | Listens to                                    | Watches                                                                                               | Then                                                                |
+| ---------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| Hydrant    | Firehoses of PDSes and knots                  | `org.tangled.*`                                                                                       | Stores records, serves `/stream` and a Jetstream-style `/subscribe` |
+| Bobbin     | Hydrant `/stream`                             | Every Tangled collection it indexes                                                                   | Updates indexes, releases waiting `awaitRecord` calls               |
+| Knotmirror | Hydrant `/stream`                             | `org.tangled.git.refs`                                                                                | Fetches the repo from its knot                                      |
+| Deliberi   | Hydrant's Jetstream-style feed                | Manifests, tickets, comments, stars, follows, @mentions                                               | Notifications and email digests                                     |
+| Spindle    | Knots calling `org.tangled.event.notifyEvent` | Pushes to repos it runs                                                                               | Push pipelines                                                      |
+| Spindle    | Its Jetstream and embedded hydrant            | `org.tangled.repo.declaration`, `repo.manifest`, `graph.collaborator`, `track.ticket`, `review.patch` | Attaching repos, collaborator sync, pull-request pipelines          |
 
 [Security Model](/architecture/security/) covers what each of these
 checks protects against.

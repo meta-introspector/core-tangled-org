@@ -81,7 +81,7 @@ Location key:
 
 | NSID                          | Stored in    | Record key | Purpose                                                                                                                                                          |
 | ----------------------------- | ------------ | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `org.tangled.git.refs`        | Repo account | `self`     | Snapshot of every ref and the default branch, rewritten by the knot after each push. Gitmirror syncs from it. Spindle reads the default branch from it.          |
+| `org.tangled.git.refs`        | Repo account | `self`     | Snapshot of every ref and the default branch, rewritten by the knot after each push. Knotmirror syncs from it. Spindle reads the default branch from it.         |
 | `org.tangled.git.pushEvent`   | Not a record | —          | Signed push frame `{repo, pusher, edits, options}` on the knot's `com.atproto.sync.subscribeRepos`. Signed with the repository key so relays can renumber `seq`. |
 | `org.tangled.git.receivePack` | Not a record | —          | No-op procedure that exists as the OAuth permission scope for git push.                                                                                          |
 

@@ -81,12 +81,6 @@ A live stream of signed repository changes
 `org.tangled.git.pushEvent` frames. See
 [How Data Moves](/architecture/data-flow/).
 
-## Gitmirror
-
-A read-mostly copy of every repository's git data. It answers git reads
-for bobbin and performs merges and branch deletes by pushing to the
-knot. See [Gitmirror](/components/gitmirror/).
-
 ## Handle
 
 A readable account name such as `alice.example.com` that resolves to a
@@ -95,7 +89,7 @@ DID. Changing it rewrites nothing.
 ## Hydrant
 
 The indexer that collects `org.tangled.*` records from PDSes and knots,
-stores them, and replays them to bobbin, gitmirror, deliberi and
+stores them, and replays them to bobbin, knotmirror, deliberi and
 spindle. See [Hydrant and Bobbin](/components/bobbin/).
 
 ## Interdiff
@@ -109,6 +103,12 @@ reviewers see only what changed since they last looked. See
 A git server that hosts repositories, enforces push access, and acts as
 the PDS for each repository DID it hosts. Anyone can run one. See
 [Knot](/knots/).
+
+## Knotmirror
+
+A read-mostly copy of every repository's git data. It answers git reads
+for bobbin and performs merges and branch deletes by pushing to the
+knot. See [Knotmirror](/components/knotmirror/).
 
 ## lxm
 

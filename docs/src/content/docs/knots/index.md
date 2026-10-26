@@ -122,7 +122,7 @@ are no server-side hooks.
 | [Web](/components/other-services/#web) | in        | `org.tangled.repo.createRepo`, ACL procedures, `com.atproto.repo.*` record writes (aud = repo DID) |
 | [Hydrant](/components/bobbin/#hydrant) | out       | Follows `subscribeRepos` for `#commit`, `#identity` and `#account` frames                          |
 | Spindle                                | out       | Follows `subscribeRepos` for `org.tangled.git.refs` record ops; clones over HTTPS                  |
-| [Gitmirror](/components/gitmirror/)    | in/out    | Fetches packs; pushes merges and branch deletes with your forwarded token                          |
+| [Knotmirror](/components/knotmirror/)  | in/out    | Fetches packs; pushes merges and branch deletes with your forwarded token                          |
 | PLC directory                          | out       | Submits genesis and update ops for repo DIDs, with retries                                         |
 | User PDSes                             | out       | Reads identities and SSH keys                                                                      |
 
