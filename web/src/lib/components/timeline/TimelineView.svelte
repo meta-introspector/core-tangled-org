@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
+	import { navigating, page } from "$app/state";
 	import GalleryVertical from "$icon/gallery-vertical";
 	import Globe from "$icon/globe";
 	import UserRoundGroup from "$icon/user-round-group";
@@ -47,6 +48,16 @@
 		onRefresh?: () => void;
 	} = $props();
 
+	const pendingFollowing = $derived(
+		navigating.to && navigating.to.url.pathname === page.url.pathname
+			? navigating.to.url.searchParams.get("following") === "true"
+			: undefined
+	);
+	const shownFollowing = $derived(pendingFollowing ?? followingOnly);
+	const switching = $derived(
+		pendingFollowing !== undefined && pendingFollowing !== followingOnly
+	);
+
 	const toggleHref = (following: boolean) =>
 		resolve((following ? `${basePath}?following=true` : basePath) as "/");
 
@@ -86,7 +97,7 @@
 					<Button
 						href={toggleHref(false)}
 						onclick={refreshIfActive(false)}
-						variant={followingOnly ? "ghost" : "default"}
+						variant={shownFollowing ? "ghost" : "default"}
 						icon={Globe}
 					>
 						Global
@@ -94,7 +105,7 @@
 					<Button
 						href={toggleHref(true)}
 						onclick={refreshIfActive(true)}
-						variant={followingOnly ? "default" : "ghost"}
+						variant={shownFollowing ? "default" : "ghost"}
 						icon={UserRoundGroup}
 					>
 						Following
@@ -107,7 +118,7 @@
 	<div
 		class="order-3 flex flex-col px-xs pt-md pb-2xl md:order-0 md:col-start-2 md:row-start-2 md:mx-auto md:w-full md:max-w-150 md:px-none"
 	>
-		{#if feed === undefined}
+		{#if feed === undefined || switching}
 			<Bones capture={timelineTimelineSkeletonFixture} />
 		{:else if feed instanceof Promise}
 			<Pending key={feed}>

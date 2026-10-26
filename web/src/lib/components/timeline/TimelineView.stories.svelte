@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { expect } from "storybook/test";
 	import { feed, trending } from "#fixtures/timeline.ts";
 	import TimelineView from "#lib/components/timeline/TimelineView.svelte";
 
@@ -29,6 +30,29 @@
 
 <!-- the homescreen at /, where the toggle has to stay on the root route -->
 <Story name="Homescreen" args={{ basePath: "/" }} />
+
+<Story
+	name="Switching to following"
+	args={{ basePath: "/" }}
+	parameters={{
+		sveltekit_experimental: {
+			state: {
+				page: { url: new URL("http://localhost/") },
+				navigating: { to: { url: new URL("http://localhost/?following=true") } }
+			}
+		}
+	}}
+	play={async ({ canvas }) => {
+		await expect(canvas.getByRole("link", { name: "Following" })).toHaveAttribute(
+			"data-variant",
+			"default"
+		);
+		await expect(canvas.getByRole("link", { name: "Global" })).toHaveAttribute(
+			"data-variant",
+			"ghost"
+		);
+	}}
+/>
 
 <Story name="Empty" args={{ feed: [], trending: [] }} />
 
