@@ -1,9 +1,11 @@
 import { expect } from "@playwright/test";
+import { fetch as undiciFetch } from "undici";
 
 import { config } from "../harness/config";
 import {
 	type Ctx,
 	flow,
+	link,
 	not,
 	page,
 	starId,
@@ -14,7 +16,7 @@ import {
 	where,
 	within
 } from "../harness/flow";
-import { get, stamp, until, xrpc } from "../harness/net";
+import { dispatcher, get, stamp, until, xrpc } from "../harness/net";
 import { bobbin, hydrant, spindle } from "../harness/services";
 import { serviceDo } from "../harness/api";
 import { base, pipelineFor, recall, remember, workflow, workflowPath } from "../harness/shared";
@@ -167,6 +169,48 @@ flow("a user or a repo that doesn't exist answers 404")
 		"a missing repo of a real user 404s",
 		answers(404, (ctx) => `/${ctx.actor.handle}/no-such-repo-${stamp()}`)
 	);
+
+const permalink = (rest: string) =>
+	where(`the repo's did permalink${rest}`, (ctx) => `/${ctx.repo.did}${rest}`);
+const inRepo = (rest: string) => where(`the repo${rest}`, (ctx) => `${ctx.repo.path}${rest}`);
+
+const redirectsOnceToRepo = (rest: string) => async (ctx: Ctx) => {
+	const url = `${config.webUrl}${permalink(rest).path(ctx)}`;
+	const res = await undiciFetch(url, { dispatcher, redirect: "manual" });
+	await res.arrayBuffer();
+	expect([res.status, res.headers.get("location")]).toEqual([307, inRepo(rest).path(ctx)]);
+};
+
+flow("a repo's did permalink opens the repo, with any path after it")
+	.actor("owner")
+	.repo()
+	.push(base)
+	.mirrored()
+	.open(permalink(""))
+	.at(page.repo)
+	.open(permalink("/issues"))
+	.at(page.issues)
+	.open(permalink("/tree/main/e2e"))
+	.at(inRepo("/tree/main/e2e"))
+	.sees(link("base.txt"))
+	.step("the page names the repo url as canonical", async (ctx) => {
+		await expect(ctx.page.locator('link[rel="canonical"]')).toHaveAttribute(
+			"href",
+			`https://tangled.org${ctx.repo.path}/tree/main/e2e`
+		);
+	})
+	.step("the permalink is one redirect to the repo url", redirectsOnceToRepo(""))
+	.step("a path under it is one redirect too", redirectsOnceToRepo("/issues/1"));
+
+flow("an account's did opens its profile, and a did nobody has opens nothing")
+	.actor("owner")
+	.open(where("the actor's did", (ctx) => `/${ctx.actor.did}`))
+	.at(page.profile)
+	.step("a did nobody has doesn't open a page", async (ctx) => {
+		const res = await ctx.page.goto("/did:plc:e2enotarepoanywhereaaaaa");
+		expect(res?.status()).toBeGreaterThanOrEqual(400);
+		expect(ctx.page.url()).toBe(`${config.webUrl}/did:plc:e2enotarepoanywhereaaaaa`);
+	});
 
 const finished = new WeakMap<Ctx, { name?: string; id: string; status: string }>();
 
