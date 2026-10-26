@@ -424,8 +424,8 @@ mod tests {
     #[test]
     fn record_key_parses_as_a_tid_or_a_composed_slug() {
         assert!(
-            RecordRkey::new("3lubrptx57d22").is_ok_and(|rkey| rkey.as_label_key().is_none()),
-            "a knot-minted record key is a TID"
+            RecordRkey::new("3lubrptx57d22").is_ok_and(|rkey| rkey.as_label_key().is_some()),
+            "a TID-shaped record key can still key a label def"
         );
         assert!(
             RecordRkey::new("wont-fix.2").is_ok_and(|rkey| rkey.as_label_key().is_some()),
@@ -446,8 +446,8 @@ mod tests {
         );
         assert!(RecordRkey::new("").is_err());
         assert!(
-            crate::LabelKey::new("3lubrptx57d22").is_err(),
-            "a TID-shaped key parses as a TID, so it never reaches the composed arm"
+            crate::LabelKey::new("documentation").is_ok(),
+            "a TID-shaped key is still a label key"
         );
         let composed = RecordRkey::composed(crate::LabelKey::new("wont-fix.2").unwrap());
         assert!(

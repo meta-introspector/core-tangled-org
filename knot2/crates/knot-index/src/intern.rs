@@ -62,26 +62,32 @@ pub(crate) enum RecordKey {
     Slug(Spur),
 }
 
+fn tid_bytes(value: &RecordRkey) -> Option<[u8; TID_BYTES]> {
+    let tid_shaped = match value {
+        RecordRkey::Minted(_) => true,
+        RecordRkey::Composed(key) => {
+            matches!(RecordRkey::new(key.as_str()), Ok(RecordRkey::Minted(_)))
+        }
+        RecordRkey::Subject(_) => false,
+    };
+    tid_shaped.then(|| {
+        <[u8; TID_BYTES]>::try_from(value.as_str().as_bytes())
+            .expect("A TID-shaped record key is thirteen bytes")
+    })
+}
+
 impl Interner {
     pub(crate) fn key_of(&self, value: &RecordRkey) -> RecordKey {
-        match value {
-            RecordRkey::Minted(tid) => RecordKey::Tid(
-                <[u8; TID_BYTES]>::try_from(tid.as_str().as_bytes())
-                    .expect("A minted record key is a TID of thirteen bytes"),
-            ),
-            RecordRkey::Composed(key) => RecordKey::Slug(self.0.get_or_intern(key.as_str())),
-            RecordRkey::Subject(key) => RecordKey::Slug(self.0.get_or_intern(key.as_str())),
+        match tid_bytes(value) {
+            Some(bytes) => RecordKey::Tid(bytes),
+            None => RecordKey::Slug(self.0.get_or_intern(value.as_str())),
         }
     }
 
     pub(crate) fn known_key(&self, value: &RecordRkey) -> Option<RecordKey> {
-        match value {
-            RecordRkey::Minted(tid) => Some(RecordKey::Tid(
-                <[u8; TID_BYTES]>::try_from(tid.as_str().as_bytes())
-                    .expect("A minted record key is a TID of thirteen bytes"),
-            )),
-            RecordRkey::Composed(key) => self.0.get(key.as_str()).map(RecordKey::Slug),
-            RecordRkey::Subject(key) => self.0.get(key.as_str()).map(RecordKey::Slug),
+        match tid_bytes(value) {
+            Some(bytes) => Some(RecordKey::Tid(bytes)),
+            None => self.0.get(value.as_str()).map(RecordKey::Slug),
         }
     }
 

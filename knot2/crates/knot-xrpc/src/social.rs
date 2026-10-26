@@ -2346,11 +2346,11 @@ async fn label_def_open<H: HttpTransport, C: Clock>(
 ) -> Result<Response, XrpcError> {
     let collection = label_def_collection();
     let slug = rkey
-        .and_then(|rkey| rkey.as_label_key().cloned())
+        .and_then(|rkey| rkey.as_label_key())
         .ok_or_else(|| {
             XrpcError::invalid_request(
                 "a label def's record key is the slug the owner chooses; send that slug \
-                 as the rkey, and a minted TID is refused",
+                 as the rkey",
             )
         })?;
     let def = typed::<LabelDefDraft>(record, &collection)?.parse(&collection)?;

@@ -267,7 +267,6 @@ fn parse_tid(value: &str) -> Option<Tid> {
 fn parse_label_key(value: &str) -> Option<LabelKey> {
     let slug = !value.is_empty()
         && value.len() <= MAX_LABEL_KEY_BYTES
-        && parse_tid(value).is_none()
         && value.bytes().all(|byte| {
             matches!(byte, b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'-' | b'_' | b'~' | b':')
         });
@@ -437,10 +436,11 @@ impl RecordRkey {
         Self::Composed(key)
     }
 
-    pub fn as_label_key(&self) -> Option<&LabelKey> {
+    pub fn as_label_key(&self) -> Option<LabelKey> {
         match self {
-            Self::Composed(key) => Some(key),
-            Self::Minted(_) | Self::Subject(_) => None,
+            Self::Composed(key) => Some(key.clone()),
+            Self::Minted(tid) => Some(LabelKey(tid.as_str().to_owned())),
+            Self::Subject(_) => None,
         }
     }
 }
