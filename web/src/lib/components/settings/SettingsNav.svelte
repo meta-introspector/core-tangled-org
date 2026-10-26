@@ -38,5 +38,5 @@
 	{active}
 	{label}
 	vertical
-	class="hidden shrink-0 md:flex md:w-44 md:self-stretch md:border-r md:border-border-default"
+	class="hidden shrink-0 bg-background-navigation-frame p-xs md:flex md:w-44 md:self-stretch md:border-r md:border-border-default"
 />
