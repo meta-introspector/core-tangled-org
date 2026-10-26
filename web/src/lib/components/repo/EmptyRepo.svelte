@@ -69,10 +69,10 @@
 
 {#if isOwner}
 	{#if loadingKey}
-		<div class="py-xl" aria-hidden="true"></div>
+		<div class="pt-md pb-xl" aria-hidden="true"></div>
 	{:else if ownerHasKey}
 		<div class="flex w-full place-content-center">
-			<div class="flex w-fit max-w-full min-w-0 flex-col gap-lg px-md py-xl">
+			<div class="flex w-fit max-w-full min-w-0 flex-col gap-lg px-md pt-md pb-xl">
 				<p data-testid="emptyRepoNote">This is an empty repository.</p>
 				<div class="flex flex-col gap-xs">
 					<p class="text-foreground-subtle">
@@ -102,7 +102,7 @@
 		</div>
 	{:else}
 		<div class="flex w-full place-content-center">
-			<div class="flex w-fit max-w-full min-w-0 flex-col gap-md px-md py-xl">
+			<div class="flex w-fit max-w-full min-w-0 flex-col gap-md px-md pt-md pb-xl">
 				<p data-testid="emptyRepoNote">This is an empty repository. To get started:</p>
 				{#snippet generateKey()}
 					First, generate a new
