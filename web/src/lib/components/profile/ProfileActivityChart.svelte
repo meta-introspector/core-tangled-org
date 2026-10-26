@@ -5,6 +5,7 @@
 	import { SvelteDate } from "svelte/reactivity";
 	import ArrowDownRight from "$icon/arrow-down-right";
 	import ArrowUpRight from "$icon/arrow-up-right";
+	import Minus from "$icon/minus";
 	import BookPlus from "$icon/book-plus";
 	import CircleDot from "$icon/circle-dot";
 	import GitCommit from "$icon/git-commit-horizontal";
@@ -160,7 +161,12 @@
 						{@const point = layout.points[metric.key][monthIndex]}
 						{@const previous =
 							monthIndex > 0 ? layout.points[metric.key][monthIndex - 1] : null}
-						{@const rising = previous === null || point.value >= previous.value}
+						{@const trend =
+							point.value === (previous?.value ?? 0)
+								? "flat"
+								: point.value > (previous?.value ?? 0)
+									? "up"
+									: "down"}
 						{@const current = monthIndex === 5}
 						<div
 							class="group/stat absolute z-10 flex h-7 -translate-y-1/2 items-center gap-xs rounded-md px-2xs py-3xs typography-paragraph-regular transition-colors duration-150 ease-out hover:z-20 {current
@@ -179,7 +185,9 @@
 									</span>
 								{/if}
 							</span>
-							{#if rising}
+							{#if trend === "flat"}
+								<Minus class="size-3" aria-hidden="true" />
+							{:else if trend === "up"}
 								<ArrowUpRight
 									class="size-3 transition-colors duration-150 ease-out {current
 										? 'text-foreground-success'
