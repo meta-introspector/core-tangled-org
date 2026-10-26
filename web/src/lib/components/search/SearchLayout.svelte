@@ -15,7 +15,7 @@
 </script>
 
 <div class="mx-auto flex w-full max-w-page flex-col gap-md px-md py-2xl">
-	<h1 class="mb-md px-xs typography-heading-3 font-semibold">{title}</h1>
+	<h1 class="sr-only">{title}</h1>
 	<div class="grid grid-cols-1 gap-md px-xs md:grid-cols-4 md:grid-rows-[auto_1fr]">
 		<div class="md:col-span-3">
 			{@render bar()}

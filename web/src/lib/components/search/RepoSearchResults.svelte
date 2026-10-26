@@ -54,19 +54,12 @@
 	{pager}
 	{pages}
 	{total}
-	title="Repositories"
+	title={total ? pluralize(total, "result", "results") : undefined}
 	switchable
 	rowCapture={repoRepocardWithStarButton}
 	key={repoKey}
 	emptyMessage={`No repositories match "${query}".`}
 >
-	{#snippet header()}
-		{#if total}
-			<p class="px-xs pb-xs typography-paragraph-small text-foreground-muted">
-				{pluralize(total, "result", "results")}
-			</p>
-		{/if}
-	{/snippet}
 	{#snippet row(repo)}
 		<RepoCard {repo} uniformHeight layout={listView.current === "cards" ? "card" : "row"} />
 	{/snippet}

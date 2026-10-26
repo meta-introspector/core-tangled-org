@@ -7,7 +7,7 @@
 	import { pagedListClass, switchableListClass } from "#lib/components/profile/PagedList.svelte";
 
 	interface Props {
-		title: string;
+		title?: string;
 		rowCapture: BonesCapture;
 		rows: number;
 		header?: Snippet;

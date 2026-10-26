@@ -27,9 +27,9 @@
 
 <section>
 	{#if actions}
-		<div class="flex items-center justify-between gap-sm px-xs pb-md">
+		<div class="flex items-center justify-end gap-sm px-xs pb-md">
 			{#if title}
-				<h2 class="typography-paragraph-large font-medium">{title}</h2>
+				<h2 class="mr-auto typography-paragraph-large font-medium">{title}</h2>
 			{/if}
 			{@render actions()}
 		</div>

@@ -27,12 +27,7 @@
 </svelte:head>
 
 {#snippet skeleton()}
-	<PagedListSkeleton
-		title="Repositories"
-		rowCapture={repoRepocardWithStarButton}
-		rows={6}
-		switchable
-	/>
+	<PagedListSkeleton rowCapture={repoRepocardWithStarButton} rows={6} switchable />
 {/snippet}
 
 <SearchLayout title="Search" query={draft} active="repo">
