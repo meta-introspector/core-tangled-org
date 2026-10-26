@@ -14,6 +14,7 @@
 	import { guardUnsavedChanges } from "#lib/unsavedChanges.ts";
 	import type { RepoInfo } from "#lib/components/repo/types.ts";
 	import Button from "#lib/components/ui/Button.svelte";
+	import ColorBall from "#lib/components/ui/ColorBall.svelte";
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
@@ -253,7 +254,20 @@
 					{:else}
 						<SettingsList>
 							{#each labels as item (item.uri)}
-								<SettingsRow title={item.value.name}>
+								<SettingsRow>
+									{#snippet label()}
+										<span class="flex min-w-0 items-center gap-xs">
+											<ColorBall
+												color={item.value.color ?? ""}
+												size="small"
+											/>
+											<span
+												data-testid="settingsRowTitle"
+												class="min-w-0 typography-paragraph-regular wrap-anywhere text-foreground-default"
+												>{item.value.name}</span
+											>
+										</span>
+									{/snippet}
 									<Button
 										data-name={item.value.name}
 										variant="ghost"
