@@ -18,7 +18,7 @@
             },
             "name": {
               "type": "string",
-              "description": "Repository name (the first path segment its sub-path site is served under)."
+              "description": "Repository name as its knot reports it (the first path segment its sub-path site is served under)."
             },
             "rkey": {
               "type": "string",

@@ -368,14 +368,14 @@ async fn handle_update_site_config(
     // the knot hosting the repo is the authority on who owns it, not d1
     let (access, _, proof) = repo_scope(env, &store, &did, &body.repo_did).await?;
     // don't let the client redirect the knot or rkey away from the proof
-    if let Err(e) = config_identity(&proof, &body.rkey, &body.knot) {
+    if let Err(e) = config_identity(&proof, &body.name, &body.rkey, &body.knot) {
         console_warn!("updateSiteConfig for {}: {}", body.repo_did, e.message);
         return Err(e);
     }
-    let Some(name) = site_name(&body.name, &proof.rkey) else {
+    let Some(name) = site_name(&proof.name) else {
         return Err(XrpcError::new(
             "InvalidRequest",
-            "'name' must be a single path segment of letters, digits, '-', '_' or '.'",
+            "the repository's name must be a single path segment of letters, digits, '-', '_' or '.' to be served",
             400,
         ));
     };
@@ -853,13 +853,17 @@ fn knot_endpoint_for<'a>(
 #[derive(Clone, Debug, PartialEq)]
 struct RepoProof {
     owner: String,
+    name: String,
     rkey: String,
     knot: String,
 }
 
 impl RepoProof {
-    fn disputed_fields(&self, rkey: &str, knot: &str) -> Vec<&'static str> {
+    fn disputed_fields(&self, name: &str, rkey: &str, knot: &str) -> Vec<&'static str> {
         let mut disputed = Vec::new();
+        if !name.trim().is_empty() && self.name != name.trim() {
+            disputed.push("name");
+        }
         if self.rkey != rkey {
             disputed.push("rkey");
         }
@@ -989,26 +993,21 @@ fn repo_proof_from_answer(
                 knot
             ))
         })?;
-    // the slug, which is the declaration's rkey, is the lowercased name
-    let rkey = field("name")
-        .map(str::to_ascii_lowercase)
-        .filter(|rkey| is_record_key(rkey))
+    let name = field("name")
+        .filter(|name| is_record_key(&name.to_ascii_lowercase()))
         .ok_or_else(|| {
             unverifiable(&format!("the knot {} answered without a usable name", knot))
         })?;
     Ok(RepoProof {
         owner: owner.to_string(),
-        rkey,
+        name: name.to_string(),
+        // the declaration's rkey is the lowercased name
+        rkey: name.to_ascii_lowercase(),
         knot: knot.to_string(),
     })
 }
 
-fn site_name(requested: &str, rkey: &str) -> Option<String> {
-    let name = if requested.trim().is_empty() {
-        rkey
-    } else {
-        requested.trim()
-    };
+fn site_name(name: &str) -> Option<String> {
     let usable = !name.is_empty()
         && name.len() <= 63
         && !name.starts_with(['.', '-'])
@@ -1019,8 +1018,8 @@ fn site_name(requested: &str, rkey: &str) -> Option<String> {
     usable.then(|| name.to_string())
 }
 
-fn config_identity(proof: &RepoProof, rkey: &str, knot: &str) -> Result<(), XrpcError> {
-    let mismatched = proof.disputed_fields(rkey, knot);
+fn config_identity(proof: &RepoProof, name: &str, rkey: &str, knot: &str) -> Result<(), XrpcError> {
+    let mismatched = proof.disputed_fields(name, rkey, knot);
     if mismatched.is_empty() {
         return Ok(());
     }
@@ -1462,6 +1461,7 @@ mod tests {
             repo_proof_from_answer(repo, knot, &answer).unwrap(),
             RepoProof {
                 owner: "did:plc:owner".to_string(),
+                name: "Site".to_string(),
                 rkey: "site".to_string(),
                 knot: knot.to_string(),
             }
@@ -1619,32 +1619,34 @@ mod tests {
     fn a_write_that_restates_the_identity_is_refused() {
         let proof = RepoProof {
             owner: "did:plc:owner".to_string(),
+            name: "Site".to_string(),
             rkey: "site".to_string(),
             knot: "knot.gaze.systems".to_string(),
         };
 
-        for (rkey, knot, why) in [
-            ("evil-rkey", "knot.gaze.systems", "another rkey"),
-            ("site", "evil.example", "a knot it controls"),
-            ("evil-rkey", "evil.example", "everything"),
+        for (name, rkey, knot, why) in [
+            ("Site", "evil-rkey", "knot.gaze.systems", "another rkey"),
+            ("Site", "site", "evil.example", "a knot it controls"),
+            ("not-the-name", "site", "knot.gaze.systems", "another name"),
+            ("site", "site", "knot.gaze.systems", "the name in another case"),
+            ("blog", "evil-rkey", "evil.example", "everything"),
         ] {
-            let err = config_identity(&proof, rkey, knot).unwrap_err();
+            let err = config_identity(&proof, name, rkey, knot).unwrap_err();
             assert_eq!((err.status, err.name), (409, "RepoIdentityMismatch"), "{}", why);
         }
 
-        assert!(config_identity(&proof, "site", "knot.gaze.systems").is_ok());
+        assert!(config_identity(&proof, "Site", "site", "knot.gaze.systems").is_ok());
+        assert!(config_identity(&proof, "", "site", "knot.gaze.systems").is_ok());
     }
 
     #[test]
-    fn a_site_name_is_the_callers_segment_or_the_rkey() {
-        assert_eq!(site_name("", "site").as_deref(), Some("site"));
-        assert_eq!(site_name("  ", "site").as_deref(), Some("site"));
-        assert_eq!(site_name("blog", "site").as_deref(), Some("blog"));
-        assert_eq!(site_name("under_score.ok", "site").as_deref(), Some("under_score.ok"));
-        assert_eq!(site_name(&"a".repeat(63), "site").map(|n| n.len()), Some(63));
+    fn a_site_name_is_a_single_path_segment() {
+        assert_eq!(site_name("site").as_deref(), Some("site"));
+        assert_eq!(site_name("under_score.ok").as_deref(), Some("under_score.ok"));
+        assert_eq!(site_name(&"a".repeat(63)).map(|n| n.len()), Some(63));
 
-        for unusable in ["../x", ".hidden", "a/b", "a b", "-lead", "a".repeat(64).as_str(), ".."] {
-            assert_eq!(site_name(unusable, "site"), None, "{:?}", unusable);
+        for unusable in ["../x", ".hidden", "a/b", "a b", "-lead", "a".repeat(64).as_str(), "..", "a~b", ""] {
+            assert_eq!(site_name(unusable), None, "{:?}", unusable);
         }
     }
 
