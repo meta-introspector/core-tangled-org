@@ -8,7 +8,8 @@ export type Permission =
 			readonly collection: Nsid;
 			readonly actions: readonly RepoAction[];
 	  }
-	| { readonly resource: "rpc"; readonly lxm: Nsid; readonly aud: Did };
+	| { readonly resource: "rpc"; readonly lxm: Nsid; readonly aud: Did }
+	| { readonly resource: "identity"; readonly attr: "handle" };
 
 const ANY = "*";
 
@@ -45,6 +46,9 @@ const nameMatches = (granted: string, wanted: Nsid): boolean =>
 
 const covers = (grant: Grant, wanted: Permission): boolean => {
 	if (grant.resource !== wanted.resource) return false;
+	if (wanted.resource === "identity") {
+		return listOf(grant, "attr").some((attr) => attr === ANY || attr === wanted.attr);
+	}
 	if (wanted.resource === "repo") {
 		const asked = grant.params.getAll("action");
 		const held = asked.length === 0 ? ALL_ACTIONS : asked.filter(isRepoAction);

@@ -17,6 +17,8 @@ const call: Permission = {
 
 const wanted = [write, call];
 
+const handle: Permission = { resource: "identity", attr: "handle" };
+
 const covering: [string, readonly Permission[]][] = [
 	["repo:sh.tangled.repo.collaboratorAcceptance", [write]],
 	["repo?collection=sh.tangled.repo.collaboratorAcceptance", [write]],
@@ -32,6 +34,9 @@ const covering: [string, readonly Permission[]][] = [
 		[{ ...call, aud: `${KNOT}#tangled_knot` }]
 	],
 	[`rpc:*?aud=${KNOT}`, [call]],
+	["identity:handle", [handle]],
+	["identity:*", [handle]],
+	["identity?attr=handle", [handle]],
 	["atproto include:sh.tangled.authKnot", wanted],
 	["atproto transition:generic", wanted]
 ];
@@ -47,6 +52,9 @@ const coveringNothing: [string, readonly Permission[]][] = [
 	["rpc:sh.tangled.knot.*?aud=*", [call]],
 	["rpc:sh.tangled.knot.addMember?aud=*", wanted],
 	["", wanted],
+	["identity", [handle]],
+	["identity:", [handle]],
+	["atproto repo:* rpc:*?aud=*", [handle]],
 	["atproto repo:sh.tangled.knot repo:sh.tangled.knot.member blob:*/*", wanted]
 ];
 
