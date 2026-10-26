@@ -6,7 +6,7 @@ import { SvelteSet } from "svelte/reactivity";
  * context — the visuals write to it (a round reviewed, a vouch given).
  */
 
-export type BeatId = "pr" | "home" | "ci" | "vouch" | "byo";
+export type BeatId = "pr" | "home" | "ci" | "vouch" | "agents" | "byo";
 
 export interface FeedEvent {
 	id: number;

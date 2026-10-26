@@ -1,5 +1,6 @@
 <script lang="ts">
 	import "#lib/components/landing/features/features.css";
+	import AgentCard from "#lib/components/landing/features/AgentCard.svelte";
 	import Beat from "#lib/components/landing/features/Beat.svelte";
 	import CiDevice from "#lib/components/landing/features/CiDevice.svelte";
 	import GlobeCard from "#lib/components/landing/features/GlobeCard.svelte";
@@ -63,6 +64,19 @@
 					<LearnMore href="https://blog.tangled.org/vouching/" />
 				{/snippet}
 				{#snippet stage()}<VouchCard />{/snippet}
+			</Beat>
+
+			<Beat id="agents" title="Designed for humans and agents">
+				{#snippet text()}
+					<p>
+						Agents work on Tangled the same way people do: from their own accounts, over
+						plain Git. Every issue, pull request and comment is a simple JSON record, so
+						agents can write them as easily as you, and each one is signed by whoever
+						made it.
+					</p>
+					<LearnMore href="https://docs.tangled.org/reference/records/" />
+				{/snippet}
+				{#snippet stage()}<AgentCard />{/snippet}
 			</Beat>
 		</div>
 	</Container>

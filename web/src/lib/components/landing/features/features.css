@@ -1,10 +1,10 @@
 @reference "../../../../app.css";
 
 /*
- * "What's in the box": the four beats (Beat), one after another, every one open.
+ * "What's in the box": the beats (Beat), one after another, every one open.
  *
- * Phones: each copy above its visual. Tablets and up: the copy beside its visual, on the
- * left for the first and third beat and on the right for the second and fourth.
+ * Phones: each copy above its visual. Tablets and up: the copy beside its visual, the sides
+ * swapping from one beat to the next.
  */
 .landing {
 	.ft .gh {
