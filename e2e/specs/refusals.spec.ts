@@ -8,6 +8,7 @@ import {
 	knotRecords,
 	knotReply,
 	serviceDo,
+	spindlePost,
 	tickets
 } from "../harness/api";
 import { config, seeded } from "../harness/config";
@@ -31,7 +32,8 @@ import {
 	ticketId
 } from "../harness/flow";
 import { get, partsOf, request, selfUri, stamp, until, xrpc } from "../harness/net";
-import { forgetTheLogin, manifestOf } from "../harness/shared";
+import { spindle } from "../harness/services";
+import { forgetTheLogin, manifestOf, workflow, workflowPath } from "../harness/shared";
 
 // has to match KNOT_LEGACY_ADMIN_SECRET in svc/knot2
 const mintInvite = async () => {
@@ -69,6 +71,52 @@ flow("a knot invite that was already used can't make a second member")
 	.step("the knot has no member record for the second account", async (ctx) => {
 		expect(await memberRecord(ctx.actor.did)).toBeUndefined();
 	});
+
+const CI = "org.tangled.ci";
+
+flow(
+	"asking spindle about a pipeline, branch or workflow the repo doesn't have is the caller's mistake"
+)
+	.actor("owner")
+	.repo({ spindle: config.spindleDid })
+	.push({ [workflowPath]: workflow })
+	.step("spindle has a pipeline for the push", (ctx) =>
+		spindle.hasPipeline(ctx.repo.did, ctx.pushed.sha, "push")
+	)
+	.rejects(
+		"cancelling a pipeline that doesn't exist",
+		(ctx) =>
+			spindlePost(ctx.actor, `${CI}.cancelPipeline`, {
+				repo: ctx.repo.did,
+				pipeline: "nonexistent"
+			}),
+		404
+	)
+	.rejects(
+		"listing the workflows of a branch that doesn't exist",
+		(ctx) =>
+			get(
+				xrpc(config.spindleUrl, `${CI}.listWorkflowDefinitions`, {
+					repo: ctx.repo.did,
+					ref: "no-such-branch"
+				})
+			),
+		404
+	)
+	.rejects(
+		"running a workflow the repo doesn't have",
+		(ctx) =>
+			spindlePost(ctx.actor, `${CI}.triggerPipeline`, {
+				repo: ctx.repo.did,
+				trigger: {
+					$type: `${CI}.trigger.manual`,
+					repo: ctx.repo.did,
+					commit: ctx.pushed.sha
+				},
+				workflows: ["nope.yml"]
+			}),
+		400
+	);
 
 const hooksNew = settingsAt("hooks/new");
 
