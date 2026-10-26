@@ -11,6 +11,9 @@
 	import ShieldIndirectDenounce from "#lib/components/icons/ShieldIndirectDenounce.svelte";
 	import { createVouchBadge } from "#lib/components/profile/vouchBadge.svelte.ts";
 	import type { NetworkVouchItem } from "#lib/api/graph.ts";
+	import { POP_DURATION, popEasing } from "#lib/motion/spring.ts";
+	import { prefersReducedMotion } from "svelte/motion";
+	import { fade, scale } from "svelte/transition";
 	import { twMerge } from "tailwind-merge";
 
 	interface Props {
@@ -48,23 +51,24 @@
 			"indirect-vouch": [ShieldIndirectVouch, "Vouched by your network"],
 			"indirect-denounce": [ShieldIndirectDenounce, "Denounced by your network"]
 		} as const;
-		return badge.state ? states[badge.state] : null;
+		return !badge.loading && badge.state ? states[badge.state] : null;
 	});
+
+	const arrive = (node: Element) =>
+		prefersReducedMotion.current
+			? fade(node, { duration: POP_DURATION })
+			: scale(node, { start: 0.4, duration: POP_DURATION, easing: popEasing });
 </script>
 
 <span class={twMerge("relative inline-flex shrink-0", sizeClass, className)}>
 	<Avatar {did} {src} {handle} size="full" pixels={pixels ?? avatarSizePx[size]} {loading} />
-	{#if badge.loading}
-		<span
-			class="pointer-events-none absolute -right-0.5 -bottom-0.5 size-1/2 animate-pulse rounded-full bg-background-strong"
-			aria-hidden="true"
-		></span>
-	{:else if shown}
+	{#if shown}
 		{@const Icon = shown[0]}
 		<span
 			class="pointer-events-none absolute -right-0.5 -bottom-0.5 size-1/2 text-white dark:text-gray-900"
 			role="img"
 			aria-label={shown[1]}
+			in:arrive
 		>
 			<Icon class="size-full" aria-hidden="true" />
 		</span>

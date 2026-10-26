@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import VouchAvatar from "#lib/components/profile/VouchAvatar.svelte";
+	import VouchArrivalReplay from "#storybook/VouchArrivalReplay.svelte";
 	import type { NetworkVouchItem, VouchKind } from "#lib/api/graph.ts";
 
 	const viewer = "did:plc:alice";
@@ -19,7 +20,8 @@
 		directDenounce: [item(viewer, "denounce")],
 		mixed: [item("did:plc:friend", "vouch"), item("did:plc:critic", "denounce")],
 		indirectVouch: [item("did:plc:friend", "vouch")],
-		indirectDenounce: [item("did:plc:critic", "denounce")]
+		indirectDenounce: [item("did:plc:critic", "denounce")],
+		none: []
 	} satisfies Record<string, NetworkVouchItem[]>;
 
 	const { Story } = defineMeta({
@@ -47,4 +49,20 @@
 	args={{ preview: previews.indirectDenounce }}
 	parameters={{ auth: true }}
 />
-<Story name="None" args={{ preview: [] }} parameters={{ auth: true }} />
+<Story name="None" args={{ preview: previews.none }} parameters={{ auth: true }} />
+<Story name="Arrival" parameters={{ auth: true }}>
+	{#snippet template(args)}
+		<div class="flex flex-wrap items-start gap-lg font-sans typography-paragraph-small">
+			{#each Object.entries(previews) as [name, vouches] (name)}
+				<div class="flex flex-col items-center gap-xs text-foreground-muted">
+					<VouchArrivalReplay {vouches}>
+						{#snippet children({ preview })}
+							<VouchAvatar {...args} {preview} />
+						{/snippet}
+					</VouchArrivalReplay>
+					<span>{name}</span>
+				</div>
+			{/each}
+		</div>
+	{/snippet}
+</Story>
