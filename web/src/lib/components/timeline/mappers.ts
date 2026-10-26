@@ -1,13 +1,17 @@
 import { resolve } from "$app/paths";
+import { profileIdentifier } from "#lib/api/identity.ts";
 import { rkeyFromUri } from "#lib/api/uri.ts";
 import type { RepoCardData, PersonData } from "#lib/components/profile/types.ts";
 import type * as OrgTangledRepoDefs from "#lib/api/lexicons/types/org/tangled/repo/defs.ts";
 import type * as OrgTangledActorDefs from "#lib/api/lexicons/types/org/tangled/actor/defs.ts";
 
+export const repoOwner = (repo: OrgTangledRepoDefs.RepoViewBasic) =>
+	profileIdentifier(repo.owner.handle, repo.owner.did);
+
 export const toRepoCard = (repo: OrgTangledRepoDefs.RepoViewBasic): RepoCardData => ({
 	name: repo.slug,
 	repoDid: repo.did,
-	ownerHandle: repo.owner.handle,
+	ownerHandle: repoOwner(repo),
 	description: repo.description,
 	createdAt: repo.createdAt,
 	stars: repo.starCount,
@@ -27,4 +31,4 @@ export const toPerson = (profile: OrgTangledActorDefs.ProfileViewDetailed): Pers
 });
 
 export const repoHref = (repo: OrgTangledRepoDefs.RepoViewBasic) =>
-	resolve(`/${repo.owner.handle}/${repo.slug}` as "/");
+	resolve(`/${repoOwner(repo)}/${repo.slug}` as "/");

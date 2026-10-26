@@ -2,7 +2,7 @@
 	import RepoCard from "#lib/components/repo/RepoCard.svelte";
 	import TimelineCard from "#lib/components/timeline/TimelineCard.svelte";
 	import TimelineTargetHeader from "#lib/components/timeline/TimelineTargetHeader.svelte";
-	import { toRepoCard, repoHref } from "#lib/components/timeline/mappers.ts";
+	import { toRepoCard, repoHref, repoOwner } from "#lib/components/timeline/mappers.ts";
 	import type { TimelineEvent } from "#lib/components/timeline/group.ts";
 	import type { RepoEvent } from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
 
@@ -20,7 +20,7 @@
 			eventAt={items[0].eventAt}
 		>
 			<a href={repoHref(source)} class="text-foreground-default hover:underline"
-				>{source.owner.handle}/{source.slug}</a
+				>{repoOwner(source)}/{source.slug}</a
 			>
 		</TimelineTargetHeader>
 	{/snippet}

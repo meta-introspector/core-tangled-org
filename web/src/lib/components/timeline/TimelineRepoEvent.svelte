@@ -2,7 +2,7 @@
 	import RepoCard from "#lib/components/repo/RepoCard.svelte";
 	import TimelineGroup from "#lib/components/timeline/TimelineGroup.svelte";
 	import TimelineActorHeader from "#lib/components/timeline/TimelineActorHeader.svelte";
-	import { toRepoCard, repoHref } from "#lib/components/timeline/mappers.ts";
+	import { toRepoCard, repoHref, repoOwner } from "#lib/components/timeline/mappers.ts";
 	import type { TimelineEvent } from "#lib/components/timeline/group.ts";
 	import type * as OrgTangledActorDefs from "#lib/api/lexicons/types/org/tangled/actor/defs.ts";
 	import type { RepoEvent } from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
@@ -41,9 +41,9 @@
 			{#if first.source}
 				<a
 					href={repoHref(first.source)}
-					title="{first.source.owner.handle}/{first.source.slug}"
+					title="{repoOwner(first.source)}/{first.source.slug}"
 					class="max-w-1/2 min-w-0 truncate text-foreground-default hover:underline"
-					>{first.source.owner.handle}/{first.source.slug}</a
+					>{repoOwner(first.source)}/{first.source.slug}</a
 				>
 			{:else}
 				<a

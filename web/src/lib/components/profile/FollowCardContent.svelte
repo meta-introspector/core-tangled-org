@@ -19,7 +19,8 @@
 		followButton?: boolean;
 	} = $props();
 
-	const profilePath = $derived(`/${profileIdentifier(person.handle, person.did)}`);
+	const identifier = $derived(profileIdentifier(person.handle, person.did));
+	const profilePath = $derived(`/${identifier}`);
 
 	const followerCount = createOptimisticCount({
 		key: () => person.did,
@@ -55,7 +56,7 @@
 					href={resolve(profilePath as "/")}
 					class="max-w-full shrink-0 truncate font-semibold text-foreground-default hover:underline"
 				>
-					{person.handle}
+					{identifier}
 				</a>
 				{#if person.pronouns}
 					<span class="min-w-0 truncate text-foreground-muted" title={person.pronouns}
