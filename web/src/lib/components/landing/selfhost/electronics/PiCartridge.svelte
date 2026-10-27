@@ -107,7 +107,7 @@
 		y1={ay}
 		x2={bx}
 		y2={by}
-		class="stroke-foreground-subtle"
+		class="sh-line"
 		stroke-width={PIN_WIDTH * VIEW.scale + 1.2}
 	/>
 	<line
@@ -115,7 +115,7 @@
 		y1={ay}
 		x2={bx}
 		y2={by}
-		class="stroke-background-canvas"
+		class="sh-pin"
 		stroke-width={PIN_WIDTH * VIEW.scale - 0.6}
 	/>
 {/snippet}
@@ -128,7 +128,7 @@
 {/snippet}
 
 {#snippet component(part: Part)}
-	<g class="stroke-foreground-subtle" stroke-width={part.fine ? 0.6 : 1}>
+	<g class="sh-line" stroke-width={part.fine ? 0.6 : 1}>
 		<Solid
 			shape={solidOf(part)}
 			class={lit(part) ? "fill-drawing-accent" : "sh-top"}
@@ -170,10 +170,10 @@
 	{ontoggle}
 	class={className}
 >
-	<g class="stroke-foreground-subtle" stroke-width="1.25">
+	<g class="sh-line" stroke-width="1.25">
 		<Solid shape={slab} />
 	</g>
-	<g class="sh-hole stroke-foreground-subtle" stroke-width="0.75">
+	<g class="sh-hole sh-line" stroke-width="0.75">
 		{#each holes as d, i (i)}
 			<path {d} />
 			<Gloss {d} width={0.75} />

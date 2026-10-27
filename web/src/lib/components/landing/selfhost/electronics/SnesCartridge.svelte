@@ -138,7 +138,7 @@
 	{ontoggle}
 	class={className}
 >
-	<g class="stroke-foreground-subtle" stroke-width="1.25">
+	<g class="sh-line" stroke-width="1.25">
 		<Solid shape={plinth} />
 		<Solid shape={body} />
 		<path d={bodySeam} fill="none" stroke-width="1" />
@@ -176,7 +176,7 @@
 		<Logo transform={cart.logo} />
 	</g>
 
-	<g class="stroke-foreground-subtle" stroke-width="1">
+	<g class="sh-line" stroke-width="1">
 		{#each switches as shape, i (i)}
 			<Solid {shape} />
 		{/each}

@@ -152,44 +152,32 @@
 
 	/* ---- the machines (electronics/) ----
 	   Opaque plates, hairline strokes, lit from above: the tops are the lightest face, so
-	   they read first. In dark the walls and openings are the page itself; light steps
-	   them darker. */
+	   they read first. */
 	.sh-art {
-		--sh-top: color-mix(
-			in srgb,
-			var(--color-background-canvas),
-			var(--color-foreground-subtle) 14%
-		);
-		--sh-side: var(--color-background-canvas);
-		--sh-hole: var(--color-background-canvas);
 		--sh-accent-side: color-mix(in srgb, var(--color-drawing-accent), black 8%);
 		--sh-glint: rgb(255 255 255 / 29%);
 		--sh-sheen: rgb(255 255 255 / 5%);
 
 		@variant light {
-			--sh-top: var(--color-background-default);
-			--sh-side: color-mix(
-				in srgb,
-				var(--color-background-default),
-				var(--color-foreground-subtle) 12%
-			);
-			--sh-hole: color-mix(
-				in srgb,
-				var(--color-background-default),
-				var(--color-foreground-subtle) 22%
-			);
 			--sh-glint: rgb(255 255 255 / 42%);
 			--sh-sheen: rgb(255 255 255 / 34%);
 		}
 	}
+	.sh-art path {
+		vector-effect: non-scaling-stroke;
+	}
+	.sh-line {
+		stroke: var(--hl-edge);
+	}
 	.sh-top {
-		fill: var(--sh-top);
+		fill: var(--hl-plate);
 	}
-	.sh-side {
-		fill: var(--sh-side);
-	}
+	.sh-side,
 	.sh-hole {
-		fill: var(--sh-hole);
+		fill: var(--hl-side);
+	}
+	.sh-pin {
+		stroke: var(--hl-side);
 	}
 	.sh-accent-side {
 		fill: var(--sh-accent-side);

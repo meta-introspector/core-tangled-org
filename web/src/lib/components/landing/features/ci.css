@@ -45,28 +45,6 @@
 		line-height: 1.2;
 		letter-spacing: -0.01em;
 		color: var(--text);
-		/* The box's faces: its top and the cards' faces, the walls below them, the cards'
-		   thickness and the wells the cards stand in. Light steps the walls and wells darker
-		   than the top, as the self-host machines do. */
-		--cd-top: var(--hl-solid);
-		--cd-wall: var(--hl-plate);
-		--cd-card-wall: var(--hl-side);
-		--cd-well: var(--color-background-canvas);
-
-		@variant light {
-			--cd-top: var(--hl-sheen), var(--color-background-default);
-			--cd-wall: color-mix(
-				in srgb,
-				var(--color-background-default),
-				var(--color-foreground-subtle) 12%
-			);
-			--cd-card-wall: var(--cd-wall);
-			--cd-well: color-mix(
-				in srgb,
-				var(--color-background-default),
-				var(--color-foreground-subtle) 22%
-			);
-		}
 	}
 	.cd-at {
 		display: block;
@@ -109,7 +87,7 @@
 	}
 	/* The device: rotated 19°, skewed -43° and squashed to 73% (in that order — each piece's
      transform below follows it, and its box matches only that way). Its thickness is the top
-     face copied 27px straight down the screen, plate-filled — a drop shadow on an
+     face copied 27px straight down the screen — a drop shadow on an
      untransformed box (.cd-slab), not in the tilted plane — and the box's four 1px drops draw
      the silhouette round the whole slab. The end caps, inside it, fill the notches a shifted copy
      leaves at either end. The top face's own border is the crease, dim. */
@@ -126,7 +104,7 @@
 		inset: 0;
 		display: grid;
 		place-items: center;
-		filter: drop-shadow(0 27px 0 var(--cd-wall));
+		filter: drop-shadow(0 27px 0 var(--hl-side));
 	}
 	.cd-top {
 		position: relative;
@@ -136,23 +114,21 @@
 		height: 169.64px;
 		border: 1px solid var(--hl-mid);
 		border-radius: 13.59px;
-		background: var(--cd-top);
+		background: var(--hl-solid);
 		transform: var(--iso-device);
 	}
-	/* The slot openings: dark wells in dim outlines on the top face, each round the foot of
-     its card and the card's thickness. */
 	.cd-groove {
 		width: 7.68px;
 		height: 140.63px;
 		box-sizing: border-box;
-		border: 1px solid var(--hl-mid);
+		border: 1px solid var(--hl-edge);
 		border-radius: 2px;
-		background: var(--cd-well);
+		background: var(--hl-side);
 	}
-	/* The end caps: the notch shapes, plate-filled so they're one with the slab; placed in
+	/* The end caps: the notch shapes, placed in
      .cd-box, from its corner. */
 	.cd-cap {
-		background: var(--cd-wall);
+		background: var(--hl-side);
 		-webkit-mask: var(--cap) center / 100% 100% no-repeat;
 		mask: var(--cap) center / 100% 100% no-repeat;
 	}
@@ -250,7 +226,7 @@
 	.cd-slot-fx {
 		position: absolute;
 		inset: 0;
-		filter: drop-shadow(-3px -2px 0 var(--cd-card-wall)) drop-shadow(-1px 0 0 var(--hl-edge))
+		filter: drop-shadow(-3px -2px 0 var(--hl-side)) drop-shadow(-1px 0 0 var(--hl-edge))
 			drop-shadow(0 -1px 0 var(--hl-edge));
 		pointer-events: none;
 	}
@@ -273,7 +249,7 @@
 		border: 1px solid var(--hl-edge);
 		border-bottom: 0;
 		border-radius: 5px 5px 0 0;
-		background: var(--cd-top);
+		background: var(--hl-solid);
 		translate: 0 110.8px;
 		/* A long ease-out both ways: it leaves quickly and settles slowly, in the groove or up.
        Lengths match PULL and DROP in CiDevice. */

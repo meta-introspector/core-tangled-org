@@ -207,7 +207,7 @@
 		<clipPath id="{uid}-tube"><path d={opening} /></clipPath>
 	</defs>
 
-	<g class="stroke-foreground-subtle" stroke-width="1.25">
+	<g class="sh-line" stroke-width="1.25">
 		<Solid shape={shell} />
 		<path d={caseSeam} fill="none" stroke-width="1" />
 		<Gloss d={caseSeam} width={1} />
