@@ -1,5 +1,6 @@
 import { browser } from "$app/env";
 import { SvelteMap } from "svelte/reactivity";
+import { avatarWidths } from "#lib/avatarWidths.ts";
 
 const VERSIONS_KEY = "tangled.avatarVersions";
 const VERSION_TTL_MS = 12 * 60 * 60 * 1000;
@@ -45,8 +46,6 @@ export const bumpAvatar = (did: string, version: string = String(Date.now())): v
 	);
 	writeStored({ ...kept, [did]: { version, at: now } });
 };
-
-export const avatarWidths = [26, 34, 42, 52, 64, 96, 192, 256, 320] as const;
 
 export const avatarWidthFor = (px: number): number =>
 	avatarWidths.find((width) => width >= px * 2) ?? avatarWidths[avatarWidths.length - 1];

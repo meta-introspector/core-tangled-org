@@ -1,4 +1,5 @@
 import { gradientSvg } from "./gradient.js";
+import { widthFor } from "./size.js";
 
 export default {
   async fetch(request, env) {
@@ -105,15 +106,7 @@ You can't use this directly unfortunately since all requests are signed and may 
       );
     }
 
-    const allowedWidths = [26, 34, 42, 52];
-    const requestedSize = searchParams.get("size");
-
-    let width = null;
-    if (requestedSize === "tiny") {
-      width = 32;
-    } else if (allowedWidths.includes(Number(requestedSize))) {
-      width = Number(requestedSize);
-    }
+    const width = widthFor(searchParams.get("size"));
     const format = searchParams.get("format") || "webp";
     const validFormats = ["webp", "jpeg", "png"];
     const outputFormat = validFormats.includes(format) ? format : "webp";
@@ -215,7 +208,10 @@ You can't use this directly unfortunately since all requests are signed and may 
 
       response = new Response(avatarData, {
         headers: {
-          "Content-Type": contentTypes[outputFormat],
+          "Content-Type": cfOptions.cf
+            ? contentTypes[outputFormat]
+            : (avatarResponse.headers.get("Content-Type") ??
+              contentTypes[outputFormat]),
           "Cache-Control": "public, max-age=43200",
         },
       });
