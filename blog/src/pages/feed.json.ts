@@ -1,5 +1,5 @@
 import type { APIRoute } from "astro";
-import { byline, getPosts, withBase } from "../lib/posts";
+import { getPosts, postAuthors, withBase } from "../lib/posts";
 
 // json feed 1.1, as the go generator wrote it: the web app's timeline reads the
 // posts tagged "announcement" and takes each one's slug from its url, so the
@@ -24,7 +24,7 @@ export const GET: APIRoute = async ({ site }) => {
 				content_text: subtitle,
 				image,
 				date_published: date.toISOString(),
-				authors: [{ name: byline(post) }],
+				authors: postAuthors(post),
 				tags: announce ? ["announcement"] : undefined,
 			};
 		}),
