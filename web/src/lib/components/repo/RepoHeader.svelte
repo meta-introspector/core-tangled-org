@@ -5,12 +5,13 @@
 	import Button from "#lib/components/ui/Button.svelte";
 	import ButtonGroup from "#lib/components/ui/ButtonGroup.svelte";
 	import OwnerTitle from "#lib/components/repo/OwnerTitle.svelte";
+	import KnotUpgradeTag from "#lib/components/repo/KnotUpgradeTag.svelte";
 	import TopicList from "#lib/components/repo/TopicList.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import bonesLoadingprimitivesCount from "#lib/bones/bones-loadingprimitives--count.bones.json";
 	import StarButton from "#lib/components/repo/StarButton.svelte";
-	import type { RepoCounts, RepoInfo, RepoSource } from "#lib/components/repo/types.ts";
+	import type { KnotInfo, RepoCounts, RepoInfo, RepoSource } from "#lib/components/repo/types.ts";
 	import SubscribeButton from "#lib/components/repo/SubscribeButton.svelte";
 	import { formatCount } from "#lib/format.ts";
 	import { safeHref } from "#lib/safeHref.ts";
@@ -20,9 +21,11 @@
 		viewerStarRkey?: string | null | Promise<string | null>;
 		viewerSubscriptionRkey?: string | null | Promise<string | null>;
 		source?: RepoSource | null | Promise<RepoSource | null>;
+		knotInfo?: KnotInfo | Promise<KnotInfo>;
 	}
 
-	let { repo, counts, viewerStarRkey, viewerSubscriptionRkey, source }: Props = $props();
+	let { repo, counts, viewerStarRkey, viewerSubscriptionRkey, source, knotInfo }: Props =
+		$props();
 
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}`);
 	const website = $derived(safeHref(repo.website));
@@ -83,13 +86,19 @@
 
 <section class="mb-xs px-md py-xs">
 	<div class="mb-xs flex flex-col items-start justify-between gap-md sm:flex-row sm:items-center">
-		<div class="flex min-w-0 flex-col gap-xs">
+		<div class="flex w-full min-w-0 flex-col gap-xs sm:flex-1">
 			<OwnerTitle
 				ownerDid={repo.ownerDid}
 				ownerHandle={repo.ownerHandle}
 				name={repo.name}
 				href={resolve(`/${repo.ownerHandle}/${repo.name}` as "/")}
-			/>
+			>
+				{#await knotInfo then info}
+					{#if info?.needsUpgrade}
+						<KnotUpgradeTag reason={info.needsUpgrade} knot={repo.knot} />
+					{/if}
+				{/await}
+			</OwnerTitle>
 		</div>
 
 		{@render repoActions("hidden shrink-0 items-start gap-xs sm:flex", false)}

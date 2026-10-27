@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import type { ResolvedPathname } from "$app/types";
+	import type { Snippet } from "svelte";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 
 	interface Props {
@@ -8,14 +9,15 @@
 		ownerHandle: string;
 		name: string;
 		href: ResolvedPathname;
+		children?: Snippet;
 	}
 
-	let { ownerDid, ownerHandle, name, href }: Props = $props();
+	let { ownerDid, ownerHandle, name, href, children }: Props = $props();
 
 	const profileHref = $derived(resolve(`/${ownerHandle}` as "/"));
 </script>
 
-<div class="flex max-w-full items-center gap-xs typography-paragraph-large font-normal">
+<div class="flex w-full items-center gap-xs typography-paragraph-large font-normal">
 	<a href={profileHref} aria-label={ownerHandle} class="shrink-0">
 		<Avatar did={ownerDid} handle={ownerHandle} size="large" />
 	</a>
@@ -39,4 +41,5 @@
 			<span class="text-foreground-subtle select-none" aria-hidden="true">/</span>
 		</span>
 	</div>
+	{@render children?.()}
 </div>

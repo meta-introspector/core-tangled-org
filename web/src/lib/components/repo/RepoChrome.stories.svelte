@@ -37,6 +37,7 @@
 			viewerStarRkey: null,
 			viewerSubscriptionRkey: null,
 			source: null,
+			knotInfo: { needsUpgrade: null },
 			access: accessFor("owner"),
 			activeTab: "overview"
 		}

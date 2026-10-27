@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { RepoAccess } from "#lib/api/access.ts";
-	import type { RepoCounts, RepoInfo, RepoSource } from "#lib/components/repo/types.ts";
+	import type { KnotInfo, RepoCounts, RepoInfo, RepoSource } from "#lib/components/repo/types.ts";
 	import RepoHeader from "#lib/components/repo/RepoHeader.svelte";
 	import RepoTabs from "#lib/components/repo/RepoTabs.svelte";
 
@@ -11,6 +11,7 @@
 		viewerStarRkey: Promise<string | null> | string | null;
 		viewerSubscriptionRkey: Promise<string | null> | string | null;
 		source: Promise<RepoSource | null> | RepoSource | null;
+		knotInfo: Promise<KnotInfo> | KnotInfo;
 		access: RepoAccess | Promise<RepoAccess>;
 		activeTab: string;
 		showTabs?: boolean;
@@ -22,6 +23,7 @@
 		viewerStarRkey,
 		viewerSubscriptionRkey,
 		source,
+		knotInfo,
 		access,
 		activeTab,
 		showTabs = true
@@ -30,7 +32,7 @@
 	const repo = $derived(await repoField);
 </script>
 
-<RepoHeader {repo} {counts} {viewerStarRkey} {viewerSubscriptionRkey} {source} />
+<RepoHeader {repo} {counts} {viewerStarRkey} {viewerSubscriptionRkey} {source} {knotInfo} />
 {#if showTabs}
 	<RepoTabs {repo} {counts} {access} active={activeTab} />
 {/if}

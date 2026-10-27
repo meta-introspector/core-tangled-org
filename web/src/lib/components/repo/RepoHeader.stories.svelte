@@ -129,3 +129,13 @@
 <Story name="Signed out" asChild play={signedOutStars}>
 	<RepoHeader {repo} {counts} />
 </Story>
+<Story name="Knot needs an upgrade" asChild>
+	<RepoHeader {repo} {counts} knotInfo={{ needsUpgrade: "foster-knot" }} />
+</Story>
+<Story name="Knot needs an upgrade, long name" asChild>
+	<RepoHeader
+		repo={{ ...repo, name: "a-repository-name-long-enough-to-crowd-the-actions-out" }}
+		{counts}
+		knotInfo={{ needsUpgrade: "foster-knot" }}
+	/>
+</Story>
