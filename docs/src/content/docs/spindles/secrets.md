@@ -62,8 +62,7 @@ who can run a workflow can read the secrets.
   withholds secrets, caches and OIDC tokens. Pull requests from forks
   never start runs automatically.
 - **The spindle operator** can read secrets. They're stored in the
-  spindle's database, or in OpenBao if the operator configured it
-  ([Secrets with OpenBao](/docs/self-hosting/openbao/)).
+  spindle's database, or in OpenBao if the operator configured it.
 
 :::note
 

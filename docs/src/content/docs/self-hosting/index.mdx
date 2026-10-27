@@ -1,85 +1,12 @@
 ---
 title: Choosing what to run
-description:
-  Which Tangled services you can self-host, what each one needs, and
-  what you get from the hosted side.
+description: The Tangled services that you can self-host.
 ---
 
-import Diagram from "../../../components/Diagram.astro";
-import selfHosting from "../../../assets/diagrams/self-hosting.svg?raw";
+You can self-host some or all of these services:
 
-You can self-host any part of Tangled, or all of it. Most people start
-with a **knot**, the server that stores your git repositories, and
-optionally a **spindle** to run CI. Your account stays on your PDS, and
-you keep using our website, or your own frontend, to browse, review, and
-merge.
-
-You don't need to run anything to use Tangled: you can host with
-Tangled, or self-host your own. Tangled is federated, so self-hosting is
-pick and choose: services run by different people work together, and you
-can run all of it, some of it, or none of it. See
-[Federation](/docs/architecture/federation/).
-
-<Diagram
-  svg={selfHosting}
-  caption="A typical operator runs a knot and maybe a spindle, and either uses the index and frontend we run or runs their own."
-/>
-
-## Common setups
-
-| You want                                                       | Run                               | Guide                                                                                |
-| -------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------ |
-| Your repositories on hardware you control                      | A knot                            | [Run a knot](/docs/self-hosting/knot/)                                                    |
-| CI on your own machines, or with secrets that never leave them | A spindle                         | [Run a spindle](/docs/self-hosting/spindle/)                                              |
-| A Go knot you already run, moved to the current server         | `knot-migrate`, then a knot       | [Upgrading to Knot 2](/docs/upgrading/knot-2/)                                            |
-| A private network, or your own view of the public one          | Hydrant, bobbin, web, and friends | [Run an index](/docs/self-hosting/indexer/) and [Run a frontend](/docs/self-hosting/frontend/) |
-
-A knot and a spindle are independent. You can run either, both, or run
-CI with Tangled for repositories on your knot. Each one gets its
-identity from its hostname (`did:web:<hostname>`), so pick a hostname
-you intend to keep.
-
-## What the hosted side provides
-
-When you run only a knot and a spindle, the services we run (or your
-own, if you run them) provide:
-
-- **Web**, the frontend. Add your knot under Settings → Knots so it's
-  offered when you create a repository.
-- **Hydrant and bobbin**, which collect records from PDSes and knots and
-  serve the read API the frontend uses.
-- **Knotmirror**, which mirrors repositories for code browsing and
-  computes merges.
-- **Deliberi**, which sends notifications and email.
-
-Your account and its records live on your PDS, wherever that is.
-[Identity and Repository DIDs](/docs/architecture/identity/) explains how a
-repository gets its own DID, which your knot controls.
-
-## Support matrix
-
-How each service is packaged today.
-
-| Service                           | Role                             | NixOS module                     | Container                                           | Other                                  |
-| --------------------------------- | -------------------------------- | ---------------------------------| --------------------------------------------------- | -------------------------------------- |
-| Knot                              | git hosting, repo accounts       | `services.tangled.knot-rs`       | `knot2/Containerfile`, `atcr.io/tangled.org/knot:2` | systemd unit `systemd/knot.service`    |
-| Spindle                           | CI runner                        | `services.tangled.spindle`       | none                                                | microVM images from the flake          |
-| Hydrant                           | collects records                 | none                             | `bobbin/containerfiles/hydrant.Containerfile`       | external project                       |
-| Bobbin                            | read API                         | none                             | `bobbin/containerfiles/bobbin.Containerfile`        | flake package `bobbin`                 |
-| Web                               | frontend                         | none                             | `web/Containerfile` (Node)                          | Cloudflare Workers adapter             |
-| Knotmirror                        | git reads, merges                | `services.tangled.knotmirror`    | none                                                |                                        |
-| Zoekt                             | code search                      | `services.tangled.zoekt`         | none                                                |                                        |
-| Pocket                            | saved preferences                | none                             | none                                                | third-party (microcosm)                |
-| Deliberi                          | notifications, email, signup     | `services.tangled.deliberi`      | none                                                |                                        |
-| Migrator                          | imports from other forges        | `services.tangled.migrator`      | none                                                |                                        |
-| Tranquil gate                     | organization accounts            | `services.tangled.tranquil-gate` | none                                                | needs the Tranquil PDS fork            |
-| Camo, avatar, ogre                | image proxy, avatars, link cards | none                             | none                                                | Cloudflare Workers                     |
-| Sites, email-did, status, sitemap | services we run                  | none                             | none                                                | Cloudflare, not meant for self-hosting |
-
-## Before going to production
-
-Running a service means owning its keys, storage, network exposure, and
-upgrades. Read [Network and Security](/docs/self-hosting/network/) and
-[Backups and Recovery](/docs/self-hosting/backups/) before you point users at
-it, and check [Upgrading knots and spindles](/docs/upgrading/knots-and-spindles/) before each
-upgrade.
+- **[Knot](/docs/self-hosting/knot/)**: Stores your git repositories. This is typically what you want.
+- **[Spindle](/docs/self-hosting/spindle/)**: Runs CI pipelines for your repositories.
+- **[Client](/docs/self-hosting/frontend/)**: Shows repositories, issues, and pull requests in a web browser.
+- **[Index](/docs/self-hosting/indexer/)**: Collects records from PDSes and knots and serves them to the client.
+- **PDS**: Keeps your account, you identity and your social data.

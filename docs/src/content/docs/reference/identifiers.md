@@ -40,8 +40,6 @@ Users and repositories use `did:plc`. Knots and spindles use `did:web`
 derived from their hostname: a knot at `knot.example.com` is
 `did:web:knot.example.com`, and its DID document is served at
 `https://knot.example.com/.well-known/did.json`.
-[Identity and Repository DIDs](/docs/architecture/identity/) explains how
-they fit together.
 
 ## Repository DIDs
 

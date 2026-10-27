@@ -121,7 +121,6 @@ Repo secrets are added through `org.tangled.secret.addSecret` and stored
 by a provider chosen with `SPINDLE_SERVER_SECRETS_PROVIDER`: `sqlite`
 (default, inside the spindle DB) or `openbao` (KV v2 through an OpenBao
 Proxy). Secrets are injected as env vars and masked in logs.
-[Secrets with OpenBao](/docs/self-hosting/openbao/) covers the second.
 
 **Trust** gates secrets, cache and OIDC. A pipeline is trusted only when
 its checkout comes from the target repo. Manual runs of a fork checkout
@@ -144,13 +143,11 @@ There are two separate caches:
 
 - **Quotas** per user and per repo (`SPINDLE_QUOTA_{USER,REPO}_*`:
   workflows, vCPUs, memory, disk, cache storage, webhooks, monthly CI minutes; 0 =
-  unlimited). Override at runtime with `spindle quota` or
-  `org.tangled.temp.spindle.quota.*`.
+  unlimited). Override at runtime with `spindle quota`.
 - **Bans** with `spindle ban`, `unban` and `bans`. A ban wipes the
   repo's state on the spindle.
 - **Allow-list and invites** with `spindle allowlist add|remove|list` and
-  `spindle invite`, or `org.tangled.temp.spindle.allowList.*` and
-  `org.tangled.temp.server.{create,redeem}InviteCode`.
+  `spindle invite`.
 - **Webhooks** for push, `pull_request:*` and `repository:renamed` are
   stored and delivered by the spindle (`org.tangled.webhook.*`),
   with an SSRF-safe client. See [Webhooks](/docs/spindles/webhooks/).

@@ -19,7 +19,6 @@ Records in a repository account are written through the knot
 (`com.atproto.repo.createRecord` and friends, or by the knot itself).
 The knot checks the caller's permission and stamps the record with
 `x-tngl-editor`, the DID of the account that made the change.
-[Data Model](/docs/architecture/data-model/) explains why the split exists.
 
 Location key:
 
@@ -120,6 +119,5 @@ stack. Records under `org.tangled.*` replace them over time.
 | `sh.tangled.repo.artifact`                                                                                                                                                                                                                                                     | User PDS         | CI release recipes                                                                              | Bobbin                                                                                               |
 | `sh.tangled.repo.pull`, `sh.tangled.repo.issue.comment`, `sh.tangled.repo.pull.comment`, `sh.tangled.string`, `sh.tangled.label.op`, `sh.tangled.repo.collaborator`, `sh.tangled.knot.member`, `sh.tangled.spindle.member`, `sh.tangled.git.refUpdate`, `sh.tangled.publicKey` | —                | Obsolete                                                                                        | Not used by current services                                                                         |
 
-[Status](/docs/status/) tracks the remaining gaps, and
-[XRPC Methods](/docs/reference/xrpc/) lists the APIs that read and write
-these records.
+The [API](/docs/api/bobbin/) pages list the methods that read and
+write these records.

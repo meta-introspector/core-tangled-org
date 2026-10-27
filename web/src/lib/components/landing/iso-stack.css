@@ -113,18 +113,9 @@
 		overflow: hidden;
 		text-overflow: ellipsis;
 	}
-	/* The verb, after its icon. */
 	.iv {
-		display: flex;
-		align-items: center;
-		gap: 4px;
 		flex: none;
 		color: var(--text-3);
-	}
-	.iv svg {
-		flex: none;
-		width: 14px;
-		height: 14px;
 	}
 	/* How long ago, pushed to the card's right edge. */
 	.it {

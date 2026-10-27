@@ -1,0 +1,10 @@
+---
+// the shared web logo, so the wordmark has one source
+import Logo from "$lib/components/ui/Logo.svelte";
+
+const { siteTitle, siteTitleHref } = Astro.locals.starlightRoute;
+---
+
+<a href={siteTitleHref} class="site-title sl-flex" aria-label={siteTitle}>
+  <Logo wordmark class="h-7 w-auto" />
+</a>

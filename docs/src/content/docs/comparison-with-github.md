@@ -8,7 +8,7 @@ Most of what you do on GitHub has a direct counterpart on Tangled. Git
 itself is unchanged: commits, branches, tags and remotes work the same.
 What differs is who stores what: your account, your git data, and your
 CI can each live on a different server. Tangled is
-[federated](/docs/architecture/federation/): those servers can be run by
+federated: those servers can be run by
 different people, including you, and still work together.
 
 ## Accounts
@@ -18,8 +18,6 @@ an account provider (a PDS), and Tangled is one app that uses it. If you
 sign up with Tangled you get a handle like `alice.tngl.sh`. If you
 already have an atproto account, sign in with that handle instead; there
 is nothing to link.
-[Identity and repository DIDs](/docs/architecture/identity/) explains handles
-and DIDs.
 
 ## Repositories and hosting
 

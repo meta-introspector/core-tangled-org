@@ -1,9 +1,5 @@
 <script lang="ts">
 	import "#lib/components/landing/iso-stack.css";
-	import BookMarked from "$icon/book-marked";
-	import GitFork from "$icon/git-fork";
-	import Star from "$icon/star";
-	import UserRoundPlus from "$icon/user-round-plus";
 	import { onMount, untrack } from "svelte";
 	import { prefersReducedMotion } from "svelte/motion";
 	import { SvelteSet } from "svelte/reactivity";
@@ -22,7 +18,7 @@
 	 * cards land one by one, top first. Given no notifications it stays empty (the hero never
 	 * passes none: it falls back to hero/mock.ts).
 	 *
-	 * Each card marks its verb with an icon and says on the right how long ago it happened. The
+	 * Each card says on the right how long ago it happened. The
 	 * time is the browser's alone (the server's clock would disagree by the time it hydrates):
 	 * it fills in on mount, while the cards are still landing.
 	 */
@@ -38,13 +34,6 @@
 	}
 
 	let { notifications, shown, replay = false, onlanded }: Props = $props();
-
-	const ICONS: Record<string, typeof Star> = {
-		followed: UserRoundPlus,
-		starred: Star,
-		created: BookMarked,
-		forked: GitFork
-	};
 
 	/** The browser's clock, ticking each second while the stack is live; null until mount. */
 	let now = $state<number | null>(null);
@@ -211,7 +200,6 @@
 		<!-- On load the cards land from the bottom slot up. -->
 		{#if SHOWN - 1 - i < landed || i >= SHOWN}
 			{@const slot = SLOTS[i]}
-			{@const Icon = ICONS[n.verb]}
 			{@const when = ago(n.at)}
 			<li
 				class={["ii at", i >= SHOWN && "gone"]}
@@ -224,9 +212,7 @@
 				<span class="icard composite rim rim-copy" aria-hidden="true"></span>
 				<span class="icard glass composite rim glint">
 					{@render party(n.actor)}
-					<span class="iv"
-						>{#if Icon}<Icon aria-hidden="true" />{/if}{n.verb}</span
-					>
+					<span class="iv">{n.verb}</span>
 					{@render party(n.subject)}
 					{#if when}<time class="it" datetime={n.at}>{when}</time>{/if}
 				</span>

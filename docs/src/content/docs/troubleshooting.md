@@ -36,8 +36,7 @@ web app; if it takes longer than Tangled is willing to wait, it shows
 this message. Reload after a few seconds and the change appears. The
 same applies to "Deleted, but the appview has not caught up yet."
 
-If changes never appear, something is wrong on Tangled's side; check
-[Project status](/docs/status/) or report it.
+If changes never appear, something is wrong on Tangled's side; report it.
 
 ## Push rejected
 

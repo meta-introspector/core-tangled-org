@@ -84,6 +84,9 @@
 /* every ToC entry aligns with the label: no indent for nested headings */
 .right-sidebar-panel nav a {
   padding-inline-start: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sidebar-top {
@@ -91,9 +94,8 @@
   justify-content: space-between;
 }
 
-.sidebar-top .site-title img {
-  height: 1.75rem;
-  width: auto;
+.site-title {
+  color: var(--sl-color-white);
 }
 
 /* search: a pill at the top of the sidebar that opens the search dialog */

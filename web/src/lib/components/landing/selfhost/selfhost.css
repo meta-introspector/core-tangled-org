@@ -175,10 +175,14 @@
 	   they read first. */
 	.sh-art {
 		--sh-accent-side: color-mix(in srgb, var(--color-drawing-accent), black 8%);
+		--sh-top: var(--color-background-inset);
+		--sh-side: var(--color-background-default);
 		--sh-glint: rgb(255 255 255 / 29%);
 		--sh-sheen: rgb(255 255 255 / 5%);
 
 		@variant light {
+			--sh-top: var(--hl-plate);
+			--sh-side: var(--hl-side);
 			--sh-glint: rgb(255 255 255 / 42%);
 			--sh-sheen: rgb(255 255 255 / 34%);
 		}
@@ -190,14 +194,14 @@
 		stroke: var(--hl-edge);
 	}
 	.sh-top {
-		fill: var(--hl-plate);
+		fill: var(--sh-top);
 	}
 	.sh-side,
 	.sh-hole {
-		fill: var(--hl-side);
+		fill: var(--sh-side);
 	}
 	.sh-pin {
-		stroke: var(--hl-side);
+		stroke: var(--sh-side);
 	}
 	.sh-accent-side {
 		fill: var(--sh-accent-side);

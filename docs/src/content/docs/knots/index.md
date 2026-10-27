@@ -24,7 +24,7 @@ git clone https://knot.example.com/did:plc:abc123         # HTTPS, by repo DID
   server is built in: there is no `sshd`, `AuthorizedKeysCommand` or
   `git` unix user to configure.
 - **A PDS for repo accounts.** Every repository has its own `did:plc`
-  [repo DID](/docs/architecture/identity/). The knot holds that DID's
+  repo DID. The knot holds that DID's
   rotation and signing key, and its DID document points `#atproto_pds`
   and `#tangled_knot` at the knot. Issues, pulls, comments, reactions,
   label definitions and patches are records in the repo DID's account on
@@ -57,8 +57,7 @@ env var named by `secrets.master_key_env` (usually `KNOT_MASTER_KEY`).
 
 The knot's key is the sole rotation key for every repo DID it hosts. If
 you lose the master key or the sealed store, git data stays readable but
-you lose control of every repo DID. Keep the master key off the server;
-see [Backups and recovery](/docs/self-hosting/backups/).
+you lose control of every repo DID. Keep the master key off the server.
 
 :::
 
@@ -120,10 +119,10 @@ are no server-side hooks.
 
 | Peer                                   | Direction | What                                                                                               |
 | -------------------------------------- | --------- | -------------------------------------------------------------------------------------------------- |
-| [Web](/docs/components/other-services/#web) | in        | `org.tangled.repo.createRepo`, ACL procedures, `com.atproto.repo.*` record writes (aud = repo DID) |
-| [Hydrant](/docs/components/bobbin/#hydrant) | out       | Follows `subscribeRepos` for `#commit`, `#identity` and `#account` frames                          |
+| Web                                    | in        | `org.tangled.repo.createRepo`, ACL procedures, `com.atproto.repo.*` record writes (aud = repo DID) |
+| Hydrant                                | out       | Follows `subscribeRepos` for `#commit`, `#identity` and `#account` frames                          |
 | Spindle                                | out       | Follows `subscribeRepos` for `org.tangled.git.refs` record ops; clones over HTTPS                  |
-| [Knotmirror](/docs/components/knotmirror/)  | in/out    | Fetches packs; pushes merges and branch deletes with your forwarded token                          |
+| Knotmirror                             | in/out    | Fetches packs; pushes merges and branch deletes with your forwarded token                          |
 | PLC directory                          | out       | Submits genesis and update ops for repo DIDs, with retries                                         |
 | User PDSes                             | out       | Reads identities and SSH keys                                                                      |
 
@@ -168,7 +167,9 @@ New knots default to `[git] object_format = "sha256"`. SHA-256 repos
 can't push to or fetch from SHA-1 repos, and the setting only affects
 newly created repos. Knots migrated with `knot-migrate` keep `sha1`.
 
-::: [Run a knot](/docs/self-hosting/knot/) covers installation,
+:::
+
+[Run a knot](/docs/self-hosting/knot/) covers installation,
 [Knot configuration](/docs/reference/knot-config/) lists every setting, and
 [Upgrading to Knot 2](/docs/upgrading/knot-2/) covers moving from
 the Go knot.

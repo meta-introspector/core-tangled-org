@@ -63,11 +63,6 @@ export default defineConfig({
 					attrs: { rel: "apple-touch-icon", href: "/docs/apple-touch-icon.png" },
 				},
 			],
-			logo: {
-				light: "./src/assets/logotype-light.svg",
-				dark: "./src/assets/logotype-dark.svg",
-				replacesTitle: true,
-			},
 			editLink: {
 				baseUrl: "https://tangled.org/@tangled.org/core/blob/master/docs/",
 			},
@@ -84,6 +79,7 @@ export default defineConfig({
 				MobileMenuFooter: "./src/components/MobileMenuFooter.astro",
 				PageTitle: "./src/components/PageTitle.astro",
 				Sidebar: "./src/components/Sidebar.astro",
+				SiteTitle: "./src/components/SiteTitle.astro",
 				ThemeProvider: "./src/components/ThemeProvider.astro",
 			},
 			expressiveCode: {
@@ -137,6 +133,10 @@ export default defineConfig({
 					],
 				},
 				{
+					label: "Repositories",
+					items: ["knots/repositories", "knots/self-hosting"],
+				},
+				{
 					label: "Running CI",
 					items: [
 						"spindles",
@@ -144,16 +144,7 @@ export default defineConfig({
 						"spindles/workflows",
 						"spindles/secrets",
 						"spindles/webhooks",
-					],
-				},
-				{
-					label: "Components",
-					items: [
-						{ label: "Knot", slug: "knots" },
-						{ label: "Spindle", slug: "spindles/architecture" },
-						{ label: "Bobbin", slug: "components/bobbin" },
-						{ label: "Knotmirror", slug: "components/knotmirror" },
-						{ label: "Other services", slug: "components/other-services" },
+						"spindles/self-hosting",
 					],
 				},
 				{
@@ -164,9 +155,6 @@ export default defineConfig({
 						"self-hosting/spindle",
 						"self-hosting/frontend",
 						"self-hosting/indexer",
-						"self-hosting/openbao",
-						"self-hosting/backups",
-						"self-hosting/network",
 					],
 				},
 				{
@@ -174,36 +162,21 @@ export default defineConfig({
 					items: ["upgrading/knots-and-spindles", "upgrading/knot-2"],
 				},
 				{
-					label: "Architecture",
-					items: [
-						"architecture/overview",
-						"architecture/federation",
-						"architecture/identity",
-						"architecture/data-model",
-						"architecture/data-flow",
-						"architecture/security",
-					],
-				},
-				{
 					label: "API",
-					items: [],
+					items: ["api/knot", "api/spindle", "api/bobbin"],
 				},
 				{
 					label: "Reference",
 					items: [
-						"reference/glossary",
 						"reference/records",
-						"reference/xrpc",
 						"reference/identifiers",
 						"reference/knot-config",
 						"reference/spindle-config",
-						"reference/bobbin",
-						"reference/webhooks",
 					],
 				},
 				{
 					label: "Contributing",
-					items: ["contributing/hacking", "contributing/guide", "status"],
+					items: ["contributing/hacking", "contributing/guide"],
 				},
 			],
 		}),
