@@ -28,6 +28,7 @@ html {
 
     body {
         @apply flex min-h-screen flex-col bg-background-default typography-paragraph-body text-foreground-default;
+        text-wrap-style: pretty;
     }
 
     a {
@@ -49,7 +50,7 @@ html {
 	   subtitle only greyed */
     .title,
     .lede {
-        @apply typography-heading-2 text-pretty;
+        @apply typography-heading-2;
     }
 
     .lede {
@@ -73,7 +74,7 @@ html {
     }
 
     .post :is(h1, h2, h3, h4, h5, h6) {
-        @apply mt-3xl mb-md text-pretty;
+        @apply mt-3xl mb-md;
     }
 
     .post :is(h1, h2, h3, h4, h5, h6) + * {
@@ -98,7 +99,7 @@ html {
     }
 
     .post :is(p, li, dd, blockquote) {
-        @apply text-pretty wrap-break-word;
+        @apply wrap-break-word;
     }
 
     .post a {

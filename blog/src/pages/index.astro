@@ -51,8 +51,8 @@ const jsonLd = {
 						</time>
 					</span>
 					<span class="flex flex-col gap-2xs">
-						<span class="typography-heading-4 leading-tight text-pretty text-foreground-default">{latest.data.title}</span>
-						<span class="typography-paragraph-large leading-tight text-pretty">{latest.data.subtitle}</span>
+						<span class="typography-heading-4 leading-tight text-foreground-default">{latest.data.title}</span>
+						<span class="typography-paragraph-large leading-tight">{latest.data.subtitle}</span>
 					</span>
 				</LayerCardSecondary>
 				{latest.data.image && (
@@ -73,7 +73,7 @@ const jsonLd = {
 						class="flex flex-col gap-xs px-sm py-md transition-colors hover:bg-background-subtle"
 					>
 						<span class="flex items-baseline justify-between gap-md">
-							<span class="typography-paragraph-large leading-tight font-medium text-pretty flex flex-row items-center gap-xs">
+							<span class="typography-paragraph-large leading-tight font-medium flex flex-row items-center gap-xs">
 								{post.data.title}
 								{post.data.draft && <span class="font-normal text-foreground-subtle">· draft</span>}
 							</span>
@@ -84,7 +84,7 @@ const jsonLd = {
 							</span>
 						</span>
 						<span class="flex flex-row justify-between items-center gap-2">
-    						<span class="line-clamp-2 typography-paragraph-large leading-tight text-pretty text-foreground-muted">{post.data.subtitle}</span>
+    						<span class="line-clamp-2 typography-paragraph-large leading-tight text-foreground-muted">{post.data.subtitle}</span>
     						<span class="flex -space-x-1.5">
     							{post.data.authors.map((a) => <Avatar src={avatarSrc(a.handle)} handle={a.handle} size="small" />)}
     						</span>

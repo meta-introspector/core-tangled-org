@@ -104,7 +104,7 @@
 		<p
 			data-vt="fade"
 			class={[
-				"line-clamp-2 pr-24 typography-paragraph-small text-pretty text-foreground-muted",
+				"line-clamp-2 pr-24 typography-paragraph-small text-foreground-muted",
 				uniformHeight && "min-h-[2lh]"
 			]}
 		>

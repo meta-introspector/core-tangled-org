@@ -7,7 +7,7 @@
 
 <Card padding="none" class="relative isolate mt-3xl flex flex-col items-center gap-lg px-lg py-2xl text-center bg-background-subtle/50 dark:bg-background-subtle">
 	<div class="dots" aria-hidden="true"></div>
-	<p class="typography-heading-4 text-pretty"><span class="text-foreground-subtle dark:text-foreground-muted">Your code, your network.</span><br/>Come build with us on Tangled.</p>
+	<p class="typography-heading-4"><span class="text-foreground-subtle dark:text-foreground-muted">Your code, your network.</span><br/>Come build with us on Tangled.</p>
 	<Button variant="primary" href={resolve("/signup")} icon={ArrowRight} iconSide="right">
 		Sign up
 	</Button>

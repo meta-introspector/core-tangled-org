@@ -483,9 +483,7 @@ starlight-menu-button button:focus-visible {
   border-block-end: 0;
 }
 
-/* prose stays left-aligned; just avoid orphans and overlong tokens */
 .markup :is(p, li, dd, blockquote) {
-  text-wrap: pretty;
   overflow-wrap: break-word;
 }
 
@@ -643,4 +641,8 @@ starlight-menu-button button:focus-visible {
 .markup :is(td, th) code {
   overflow-wrap: normal;
   white-space: nowrap;
+}
+
+body {
+  text-wrap-style: pretty;
 }

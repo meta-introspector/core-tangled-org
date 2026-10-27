@@ -28,7 +28,7 @@
 		{#if layout === "card" && entry.description}
 			<p
 				data-vt="fade"
-				class="line-clamp-2 pr-24 typography-paragraph-small text-pretty text-foreground-muted"
+				class="line-clamp-2 pr-24 typography-paragraph-small text-foreground-muted"
 			>
 				{entry.description}
 			</p>
