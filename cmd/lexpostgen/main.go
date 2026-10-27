@@ -7,7 +7,7 @@ import (
 	"os"
 )
 
-const pipelinePath = "api/org_tangled/cipipeline.go"
+const pipelinePath = "api/org_tangled/cidefs.go"
 
 func replaceOnce(source, old, new []byte) []byte {
 	if bytes.Count(source, old) != 1 {
@@ -21,12 +21,19 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	start := []byte("type CiPipeline_Trigger struct {\n")
+	start := []byte("type CiDefs_Pipeline_Trigger struct {\n")
 	if bytes.Count(source, start) != 1 {
-		panic("expected one CiPipeline_Trigger struct")
+		panic("expected one CiDefs_Pipeline_Trigger struct")
 	}
+	// patch only the trigger union and its methods; other unions in the file stay as generated
 	at := bytes.Index(source, start)
-	end := at + bytes.Index(source[at:], []byte("\n}")) + 1
+	stop := len(source)
+	if next := bytes.Index(source[at+len(start):], []byte("\ntype ")); next >= 0 {
+		stop = at + len(start) + next
+	}
+	head, tail := source[:at], source[stop:]
+	source = source[at:stop:stop]
+	end := bytes.Index(source, []byte("\n}")) + 1
 	source = append(source[:end:end], append([]byte("\tUnknown json.RawMessage\n"), source[end:]...)...)
 	source = replaceOnce(source,
 		[]byte("\treturn nil, fmt.Errorf(\"cannot marshal empty enum\")"),
@@ -34,12 +41,13 @@ func main() {
 	)
 	source = replaceOnce(source,
 		[]byte("\ttyp, err := util.TypeExtract(b)\n\tif err != nil {\n\t\treturn err\n\t}\n\n\tswitch typ {"),
-		[]byte("\ttyp, err := util.TypeExtract(b)\n\tif err != nil {\n\t\treturn err\n\t}\n\n\t*t = CiPipeline_Trigger{}\n\tswitch typ {"),
+		[]byte("\ttyp, err := util.TypeExtract(b)\n\tif err != nil {\n\t\treturn err\n\t}\n\n\t*t = CiDefs_Pipeline_Trigger{}\n\tswitch typ {"),
 	)
 	source = replaceOnce(source,
 		[]byte("\tdefault:\n\t\treturn nil\n\t}\n}"),
 		[]byte("\tdefault:\n\t\tt.Unknown = append(t.Unknown[:0], b...)\n\t\treturn nil\n\t}\n}"),
 	)
+	source = append(append(append([]byte{}, head...), source...), tail...)
 	if source, err = format.Source(source); err != nil {
 		panic(err)
 	}

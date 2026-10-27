@@ -26,7 +26,7 @@
         "encoding": "application/json",
         "schema": {
           "type": "ref",
-          "ref": "org.tangled.ci.pipeline"
+          "ref": "org.tangled.ci.defs#pipeline"
         }
       },
       "errors": [

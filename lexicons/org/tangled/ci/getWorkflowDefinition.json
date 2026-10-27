@@ -32,7 +32,7 @@
           "properties": {
             "workflow": {
               "type": "ref",
-              "ref": "org.tangled.ci.workflow"
+              "ref": "org.tangled.ci.defs#workflow"
             }
           }
         }

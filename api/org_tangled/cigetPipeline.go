@@ -18,8 +18,8 @@ const (
 //
 // pipeline: Spindle-local pipeline id
 // repo: Repository DID
-func CiGetPipeline(ctx context.Context, c util.LexClient, pipeline string, repo string) (*CiPipeline, error) {
-	var out CiPipeline
+func CiGetPipeline(ctx context.Context, c util.LexClient, pipeline string, repo string) (*CiDefs_Pipeline, error) {
+	var out CiDefs_Pipeline
 
 	params := map[string]interface{}{}
 	params["pipeline"] = pipeline

@@ -16,7 +16,7 @@ const (
 
 // CiGetWorkflowDefinition_Output is the output of a org.tangled.ci.getWorkflowDefinition call.
 type CiGetWorkflowDefinition_Output struct {
-	Workflow *CiWorkflow `json:"workflow" cborgen:"workflow"`
+	Workflow *CiDefs_Workflow `json:"workflow" cborgen:"workflow"`
 }
 
 // CiGetWorkflowDefinition calls the XRPC method "org.tangled.ci.getWorkflowDefinition".

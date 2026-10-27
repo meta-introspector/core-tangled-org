@@ -16,7 +16,7 @@ const (
 
 // CiListWorkflowDefinitions_Output is the output of a org.tangled.ci.listWorkflowDefinitions call.
 type CiListWorkflowDefinitions_Output struct {
-	Workflows []*CiWorkflow `json:"workflows" cborgen:"workflows"`
+	Workflows []*CiDefs_Workflow `json:"workflows" cborgen:"workflows"`
 }
 
 // CiListWorkflowDefinitions calls the XRPC method "org.tangled.ci.listWorkflowDefinitions".

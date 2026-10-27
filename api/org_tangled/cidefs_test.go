@@ -9,16 +9,16 @@ import (
 	lexutil "github.com/bluesky-social/indigo/lex/util"
 )
 
-func TestCiPipelineTriggerJSON(t *testing.T) {
+func TestCiDefsPipelineTriggerJSON(t *testing.T) {
 	cases := []struct {
 		name    string
-		trigger CiPipeline_Trigger
+		trigger CiDefs_Pipeline_Trigger
 		typeID  string
 	}{
-		{"push", CiPipeline_Trigger{EventPush: &EventPush{}}, EventPushNSID},
-		{"pull_request", CiPipeline_Trigger{EventPullRequest: &EventPullRequest{}}, EventPullRequestNSID},
-		{"manual", CiPipeline_Trigger{CiTriggerManual: &CiTriggerManual{Repo: "did:plc:repo", Commit: strings.Repeat("1", 40)}}, CiTriggerManualNSID},
-		{"schedule", CiPipeline_Trigger{CiTriggerSchedule: &CiTriggerSchedule{Repo: "did:plc:repo", Commit: strings.Repeat("1", 40)}}, CiTriggerScheduleNSID},
+		{"push", CiDefs_Pipeline_Trigger{EventPush: &EventPush{}}, EventPushNSID},
+		{"pull_request", CiDefs_Pipeline_Trigger{EventPullRequest: &EventPullRequest{}}, EventPullRequestNSID},
+		{"manual", CiDefs_Pipeline_Trigger{CiTriggerManual: &CiTriggerManual{Repo: "did:plc:repo", Commit: strings.Repeat("1", 40)}}, CiTriggerManualNSID},
+		{"schedule", CiDefs_Pipeline_Trigger{CiTriggerSchedule: &CiTriggerSchedule{Repo: "did:plc:repo", Commit: strings.Repeat("1", 40)}}, CiTriggerScheduleNSID},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
@@ -33,9 +33,9 @@ func TestCiPipelineTriggerJSON(t *testing.T) {
 	}
 }
 
-func TestCiPipelineTriggerRoundTripsUnknownType(t *testing.T) {
+func TestCiDefsPipelineTriggerRoundTripsUnknownType(t *testing.T) {
 	original := []byte(`{"$type":"org.tangled.event.future","detail":{"value":1}}`)
-	var trigger CiPipeline_Trigger
+	var trigger CiDefs_Pipeline_Trigger
 	if err := json.Unmarshal(original, &trigger); err != nil {
 		t.Fatal(err)
 	}
