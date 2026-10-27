@@ -38,10 +38,18 @@ export const postPath = ({ data }: Post): string => withBase(`/${data.slug}/`);
 
 // a post as plain markdown, for /<slug>.md and llms-full.txt: the source body, with
 // root-relative links made absolute so they still resolve once the text is lifted
-// out of the site
+// out of the site. an .mdx post's imports and component lines (its diagrams) have
+// no markdown form, so they're left out; an inline component that only dresses up
+// some text (<Ripple text="…" />) is left as that text
+const MDX_ONLY = /^(import|export) .*$|^<[A-Z][\w.]*\b[^>]*\/>$/gm;
+const MDX_TEXT = /<[A-Z][\w.]*\s+text="([^"]*)"\s*\/>/g;
 export const postMarkdown = (post: Post, site: URL): string => {
 	const { title, subtitle, date } = post.data;
-	const body = (post.body ?? "").replace(/\]\(\//g, `](${new URL("/", site).href}`);
+	const body = (post.body ?? "")
+		.replace(MDX_ONLY, "")
+		.replace(MDX_TEXT, "$1")
+		.replace(/\n{3,}/g, "\n\n")
+		.replace(/\]\(\//g, `](${new URL("/", site).href}`);
 	const lede = subtitle ? `\n> ${subtitle}\n` : "";
 	return `# ${title}\n${lede}\n${byline(post)} · ${formatDate(date)} · ${new URL(postPath(post), site).href}\n\n${body.trim()}\n`;
 };

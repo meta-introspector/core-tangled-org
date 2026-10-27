@@ -6,7 +6,6 @@
 @import "../../../web/src/markup.css";
 
 @source "../../../web/src/lib/components/ui";
-@source "../../../web/src/lib/components/shell";
 @source "../../posts";
 
 html {

@@ -5,14 +5,19 @@ import { glob } from "astro/loaders";
 // (blog.PostsFS) for the announcements on its home page, and `blog publish`
 // (cmd/blog) mirrors them to the pds as standard.site documents
 const posts = defineCollection({
-	loader: glob({ pattern: "*.md", base: "./posts" }),
+	// .mdx for posts that embed a component (a diagram, say)
+	loader: glob({ pattern: "*.{md,mdx}", base: "./posts" }),
 	schema: z.object({
 		slug: z.string(),
 		// the standard.site document's record key, a TID; `blog publish` requires
 		// it on every published post
 		rkey: z.string().optional(),
 		title: z.string(),
-		subtitle: z.string().default(""),
+		// a bare `subtitle:` in yaml is null: read it as none, as a wip post often has
+		subtitle: z
+			.string()
+			.nullish()
+			.transform((subtitle) => subtitle ?? ""),
 		// tagged "announcement" in feed.json, which the web app's timeline shows
 		announce: z.boolean().default(false),
 		date: z.coerce.date(),

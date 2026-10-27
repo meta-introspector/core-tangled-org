@@ -8,10 +8,12 @@ import sitemap from "@astrojs/sitemap";
 import svelte from "@astrojs/svelte";
 import tailwindcss from "@tailwindcss/vite";
 import Icons from "unplugin-icons/vite";
+import { fontsBase } from "../web/src/fontsBase.mjs";
 
 // the ui components are shared with the web app, imported straight from its
 // source rather than published as a package
 const webLib = fileURLToPath(new URL("../web/src/lib", import.meta.url));
+const base = "/docs";
 
 const svelteStyleFallback = {
 	name: "svelte-style-fallback",
@@ -28,7 +30,7 @@ export default defineConfig({
 	site: "https://tangled.org",
 	// served at tangled.org/docs by the docs worker. the build lands in dist/docs
 	// because static assets on workers are matched against the full request path
-	base: "/docs",
+	base,
 	outDir: "./dist/docs",
 	integrations: [
 		starlight({
@@ -184,7 +186,7 @@ export default defineConfig({
 		svelte(),
 	],
 	vite: {
-		plugins: [svelteStyleFallback, tailwindcss(), Icons({ compiler: "svelte" })],
+		plugins: [svelteStyleFallback, tailwindcss(), Icons({ compiler: "svelte" }), fontsBase(base)],
 		resolve: {
 			// same aliases the web app's components import through
 			alias: {

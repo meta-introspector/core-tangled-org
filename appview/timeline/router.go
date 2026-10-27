@@ -69,7 +69,7 @@ func loadRecentPosts(postsFS fs.FS, logger *slog.Logger) []pages.BlogPost {
 
 	var posts []postMeta
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
+		if entry.IsDir() || !(strings.HasSuffix(entry.Name(), ".md") || strings.HasSuffix(entry.Name(), ".mdx")) {
 			continue
 		}
 		data, err := fs.ReadFile(postsFS, "posts/"+entry.Name())

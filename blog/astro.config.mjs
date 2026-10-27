@@ -1,21 +1,27 @@
 // @ts-check
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "astro/config";
+import mdx from "@astrojs/mdx";
+import { satteri } from "@astrojs/markdown-satteri";
 import sitemap from "@astrojs/sitemap";
 import svelte from "@astrojs/svelte";
 import tailwindcss from "@tailwindcss/vite";
 import Icons from "unplugin-icons/vite";
+import { dashes } from "./src/dashes.mjs";
 import { tangledDark, tangledLight } from "./src/tangled.theme.mjs";
+import { fontsBase } from "../web/src/fontsBase.mjs";
 
 // the ui components are shared with the web app, imported straight from its
 // source rather than published as a package
 const webLib = fileURLToPath(new URL("../web/src/lib", import.meta.url));
+const base = "/blog";
 
 export default defineConfig({
 	site: "https://tangled.org",
-	base: "/blog",
+	base,
 	trailingSlash: "ignore",
-	integrations: [svelte(), sitemap({ filter: (page) => !page.endsWith("/404/") })],
+	// mdx after svelte, so posts can import the blog's svelte diagrams
+	integrations: [svelte(), mdx(), sitemap({ filter: (page) => !page.endsWith("/404/") })],
 	// it floats over the page being tested, and the blog has no islands to inspect
 	devToolbar: { enabled: false },
 	markdown: {
@@ -23,9 +29,15 @@ export default defineConfig({
 			themes: { light: tangledLight, dark: tangledDark },
 			defaultColor: false,
 		},
+		// satteri, astro's default processor, but with tangled's dashes (src/dashes.mjs)
+		// in place of its own
+		processor: satteri({
+			features: { smartPunctuation: { dashes: false } },
+			mdastPlugins: [dashes],
+		}),
 	},
 	vite: {
-		plugins: [tailwindcss(), Icons({ compiler: "svelte" })],
+		plugins: [tailwindcss(), Icons({ compiler: "svelte" }), fontsBase(base)],
 		// web/tsconfig.json extends .svelte-kit/tsconfig.json, which only exists
 		// after `svelte-kit sync`. pointing vite at the blog's own tsconfig keeps it
 		// from looking that one up for the shared .ts files ($lib/avatar)

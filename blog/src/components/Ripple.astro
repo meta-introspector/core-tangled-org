@@ -1,0 +1,57 @@
+---
+// a phrase whose letters ripple when you point at it: each lifts and settles a beat
+// after the one before, left to right. css only; screen readers get the phrase whole
+interface Props {
+	text: string;
+}
+
+const { text } = Astro.props;
+// words stay whole so the line still breaks between them, never inside one
+const words = text.split(" ");
+let index = 0;
+---
+
+<span class="ripple" aria-label={text}
+	>{
+		words.map((word, w) => (
+			<>
+				<span class="word" aria-hidden="true">
+					{[...word].map((char) => (
+						<span class="char" style={`--i: ${index++}`}>
+							{char}
+						</span>
+					))}
+				</span>
+				{w < words.length - 1 && " "}
+			</>
+		))
+	}</span
+>
+
+<style>
+	.ripple {
+		cursor: default;
+	}
+	.word {
+		white-space: nowrap;
+	}
+	.char {
+		display: inline-block;
+	}
+	.ripple:hover .char {
+		animation: ripple 0.5s cubic-bezier(0.3, 0.7, 0.4, 1) calc(var(--i) * 22ms);
+	}
+	@keyframes ripple {
+		30% {
+			translate: 0 -0.22em;
+		}
+		to {
+			translate: 0 0;
+		}
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.ripple:hover .char {
+			animation: none;
+		}
+	}
+</style>

@@ -61,7 +61,7 @@ func Posts(postsDir string) ([]Post, error) {
 
 	var posts []Post
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".md") {
+		if entry.IsDir() || !(strings.HasSuffix(entry.Name(), ".md") || strings.HasSuffix(entry.Name(), ".mdx")) {
 			continue
 		}
 

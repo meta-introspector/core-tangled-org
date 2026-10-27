@@ -10,10 +10,13 @@
     "check:links": "scripts/check-links.sh"
   },
   "dependencies": {
+    "@astrojs/markdown-satteri": "^0.4.5",
+    "@astrojs/mdx": "^8.1.1",
     "@astrojs/sitemap": "^3.7.4",
     "@astrojs/svelte": "^9.1.0",
     "@tailwindcss/vite": "^4.3.3",
     "astro": "^7.4.0",
+    "satteri": "0.10.5",
     "svelte": "^5.57.2",
     "tailwind-merge": "^3.7.0",
     "tailwind-variants": "^3.3.1",
