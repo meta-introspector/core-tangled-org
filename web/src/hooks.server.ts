@@ -4,6 +4,7 @@ import type { Handle } from "@sveltejs/kit/hooks";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { resolveRepoByRepoDid } from "#lib/api/repo.ts";
 import { getConfig } from "#lib/server/config.ts";
+import { setBlobUrl } from "#lib/markup/paths.ts";
 import { themeAttribute, themeFromCookies } from "#lib/theme.ts";
 
 // node's fetch hands back the body decoded but keeps these, which would make the
@@ -79,6 +80,7 @@ const repoDidRedirect = async (event: RequestEvent) => {
 };
 
 export const handle: Handle = async ({ event, resolve }) => {
+	setBlobUrl(getConfig().blobUrl);
 	const legacy = legacyRedirect(event.url);
 	if (legacy) return legacy;
 	await repoDidRedirect(event);

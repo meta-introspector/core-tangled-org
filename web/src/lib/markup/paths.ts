@@ -63,7 +63,16 @@ export const toHex = (value: string): string =>
 		""
 	);
 
+// TODO(post-1.0): remove this once tangled.org serves svfe.
+const BLOB_PREFIX = "https://tangled.org/blob/";
+let blobUrl = "https://tangled.org";
+export const setBlobUrl = (url: string) => {
+	blobUrl = url;
+};
+
 export const mediaUrl = (url: string, ctx: MarkupContext): string => {
+	if (blobUrl !== "https://tangled.org" && url.startsWith(BLOB_PREFIX))
+		url = `${blobUrl}/blob/${url.slice(BLOB_PREFIX.length)}`;
 	if (isRepoRelative(url)) return rawUrl(url, ctx);
 	if (!ctx.camo || !isAbsoluteUrl(url) || hostOf(url) === ctx.host) return url;
 	return `/camo/${toHex(url)}`;

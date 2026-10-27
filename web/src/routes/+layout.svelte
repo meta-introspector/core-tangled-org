@@ -12,10 +12,13 @@
 	import MigrationLanding from "#lib/components/migration/MigrationLanding.svelte";
 	import { lightbox, zoomMarkupImages } from "#lib/lightbox.svelte.ts";
 	import { restoreAvatarVersions } from "#lib/avatar.ts";
+	import { setBlobUrl } from "#lib/markup/paths.ts";
 	import { onMount, setContext, untrack } from "svelte";
 	import "../app.css";
 
 	let { children, data } = $props();
+
+	untrack(() => setBlobUrl(data.publicConfig.blobUrl));
 
 	const auth = untrack(() => createAuth(data.publicConfig.bobbinUrl, data.auth));
 	setContext(AUTH_KEY, auth);
