@@ -26,7 +26,7 @@ you're reading was [built and published using
 spindle](https://tangled.org/tangled.org/core/pipelines).
 
 Tangled is a new social-enabled Git collaboration platform,
-[read our intro](/intro) for more about the project.
+[read our intro](/blog/intro) for more about the project.
 
 ![spindle architecture](https://assets.tangled.network/blog/spindle-arch.png)
 

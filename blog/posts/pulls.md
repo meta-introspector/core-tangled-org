@@ -21,7 +21,7 @@ We've spent the last couple of weeks building out a pull
 request system for Tangled, and today we want to lift the
 hood and show you how it works.
 
-If you're new to Tangled, [read our intro](/intro) for the
+If you're new to Tangled, [read our intro](/blog/intro) for the
 full story!
 
 You have three options to contribute to a repository:

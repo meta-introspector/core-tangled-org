@@ -5,14 +5,14 @@ import LayerCard from "$lib/components/ui/LayerCard.svelte";
 import LayerCardPrimary from "$lib/components/ui/LayerCardPrimary.svelte";
 import LayerCardSecondary from "$lib/components/ui/LayerCardSecondary.svelte";
 import FeedButton from "../components/FeedButton.svelte";
-import { avatarSrc, byline, formatDate, getPosts, postLd, postPath, PUBLICATION_URI } from "../lib/posts";
+import { avatarSrc, byline, formatDate, getPosts, postLd, postPath, PUBLICATION_URI, withBase } from "../lib/posts";
 
 const posts = await getPosts();
 const [latest, ...rest] = posts;
 const jsonLd = {
 	"@type": "Blog",
 	name: "The Tangled Blog",
-	url: Astro.site!.href,
+	url: new URL(withBase("/"), Astro.site).href,
 	blogPost: posts.map((post) => postLd(post, Astro.site!)),
 };
 ---
@@ -20,7 +20,7 @@ const jsonLd = {
 <Base
 	title="The Tangled Blog"
 	description="Announcements, engineering write-ups and newsletters from the team building Tangled, a code forge on the AT Protocol."
-	markdown="/llms.txt"
+	markdown={withBase("/llms.txt")}
 	{jsonLd}
 	standard={{ rel: "site.standard.publication", uri: PUBLICATION_URI }}
 >
@@ -29,7 +29,7 @@ const jsonLd = {
 		<div class="flex items-end justify-between gap-md mt-2xs">
 			<p class="lede">All the ropes and scaffolding.</p>
 			<div class="flex h-[1lh] shrink-0 items-center typography-heading-2">
-				<FeedButton client:load value={new URL("/feed.xml", Astro.site).href} />
+				<FeedButton client:load value={new URL(withBase("/feed.xml"), Astro.site).href} />
 			</div>
 		</div>
 	</header>

@@ -2,6 +2,7 @@
 import "../styles/global.css";
 import Logo from "$lib/components/ui/Logo.svelte";
 import Footer from "../components/Footer.astro";
+import { withBase } from "../lib/posts";
 
 interface Props {
 	title: string;
@@ -38,14 +39,14 @@ const ldJson = jsonLd && JSON.stringify({ "@context": "https://schema.org", ...j
 		<meta name="description" content={description} />
 		<link rel="canonical" href={canonical} />
 		{noindex && <meta name="robots" content="noindex" />}
-		<link rel="alternate" type="application/atom+xml" title="The Tangled Blog" href="/feed.xml" />
-		<link rel="alternate" type="application/feed+json" title="The Tangled Blog" href="/feed.json" />
+		<link rel="alternate" type="application/atom+xml" title="The Tangled Blog" href={withBase("/feed.xml")} />
+		<link rel="alternate" type="application/feed+json" title="The Tangled Blog" href={withBase("/feed.json")} />
 		{standard && <link rel={standard.rel} href={standard.uri} />}
 		{markdown && <link rel="alternate" type="text/markdown" href={markdown} />}
-		<link rel="sitemap" href="/sitemap-index.xml" />
-		<link rel="icon" href="/logos/dolly.ico" sizes="48x48" />
-		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-		<link rel="apple-touch-icon" href="/logos/dolly.png" />
+		<link rel="sitemap" href={withBase("/sitemap-index.xml")} />
+		<link rel="icon" href={withBase("/logos/dolly.ico")} sizes="48x48" />
+		<link rel="icon" href={withBase("/favicon.svg")} type="image/svg+xml" />
+		<link rel="apple-touch-icon" href={withBase("/logos/dolly.png")} />
 		<meta property="og:site_name" content="Tangled" />
 		<meta property="og:type" content={type} />
 		<meta property="og:title" content={title} />
@@ -64,7 +65,7 @@ const ldJson = jsonLd && JSON.stringify({ "@context": "https://schema.org", ...j
 	</head>
 	<body>
 		<header class="px-lg pt-lg md:px-3xl md:pt-2xl">
-			<a href="/" class="inline-flex" aria-label="The Tangled Blog">
+			<a href={withBase("/")} class="inline-flex" aria-label="The Tangled Blog">
 				<Logo wordmark alpha class="h-6" />
 			</a>
 		</header>

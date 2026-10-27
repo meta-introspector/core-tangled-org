@@ -3,6 +3,10 @@ import { getCollection, type CollectionEntry } from "astro:content";
 
 export type Post = CollectionEntry<"posts">;
 
+const BASE = import.meta.env.BASE_URL.replace(/\/$/, "");
+
+export const withBase = (path: string): string => `${BASE}${path}`;
+
 // drafts show up in `astro dev` and nowhere else
 export const getPosts = async (): Promise<Post[]> => {
 	const posts = await getCollection("posts", (post) => import.meta.env.DEV || !post.data.draft);
@@ -24,13 +28,13 @@ export const profileUrl = (handle: string): string => `https://tangled.org/${han
 // fetched once from bluesky's public api into public/avatars: the build is
 // offline and tangled's avatar service needs signed urls
 export const avatarSrc = (handle: string): string | undefined =>
-	existsSync(`public/avatars/${handle}.jpg`) ? `/avatars/${handle}.jpg` : undefined;
+	existsSync(`public/avatars/${handle}.jpg`) ? withBase(`/avatars/${handle}.jpg`) : undefined;
 
 export const byline = ({ data }: Post): string => data.authors.map((author) => author.name).join(", ");
 
 // pages build to <slug>/index.html, and cloudflare redirects /<slug> to /<slug>/, so
 // links and canonical urls take the slash (the feed keeps its old ids, without it)
-export const postPath = ({ data }: Post): string => `/${data.slug}/`;
+export const postPath = ({ data }: Post): string => withBase(`/${data.slug}/`);
 
 // a post as plain markdown, for /<slug>.md and llms-full.txt: the source body, with
 // root-relative links made absolute so they still resolve once the text is lifted
@@ -53,7 +57,7 @@ const publisher = {
 	"@type": "Organization",
 	name: "Tangled",
 	url: "https://tangled.org",
-	logo: "https://blog.tangled.org/logos/dolly.png",
+	logo: "https://tangled.org/blog/logos/dolly.png",
 };
 
 export const postAuthors = ({ data }: Post) =>

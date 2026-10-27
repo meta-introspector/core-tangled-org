@@ -24,7 +24,7 @@ social coding platform. You can host Git repositories, collaborate with
 friends, and self-host your git remotes
 ([knots](https://docs.tangled.org/knot-self-hosting-guide.html)) and CI
 runners (spindles). We recently raised €3,8M ($4.5M) in [seed
-financing](/seed) and have been heads-down building.
+financing](/blog/seed) and have been heads-down building.
 
 With that out of the way, here's what we shipped recently.
 

@@ -1,11 +1,11 @@
 import type { APIRoute } from "astro";
-import { byline, getPosts } from "../lib/posts";
+import { byline, getPosts, withBase } from "../lib/posts";
 
 // json feed 1.1, as the go generator wrote it: the web app's timeline reads the
 // posts tagged "announcement" and takes each one's slug from its url, so the
 // urls keep their old shape, without the trailing slash
 export const GET: APIRoute = async ({ site }) => {
-	const base = site!.href.replace(/\/$/, "");
+	const base = new URL(withBase(""), site).href;
 	const posts = await getPosts();
 	const feed = {
 		version: "https://jsonfeed.org/version/1.1",

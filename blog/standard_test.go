@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"testing"
 
@@ -131,5 +132,20 @@ func TestPostsRejectsInvalidFrontmatter(t *testing.T) {
 		} else {
 			t.Log(err)
 		}
+	}
+}
+
+func TestPublicationURLIsWhereThePostsAreServed(t *testing.T) {
+	config, err := os.ReadFile("astro.config.mjs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	site := regexp.MustCompile(`(?m)^\s*site: "([^"]+)"`).FindSubmatch(config)
+	base := regexp.MustCompile(`(?m)^\s*base: "([^"]+)"`).FindSubmatch(config)
+	if site == nil || base == nil {
+		t.Fatal("astro.config.mjs has no site or base")
+	}
+	if want := string(site[1]) + string(base[1]); publicationRecord()["url"] != want {
+		t.Errorf("publication url %v, want %s", publicationRecord()["url"], want)
 	}
 }

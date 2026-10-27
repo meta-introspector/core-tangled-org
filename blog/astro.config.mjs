@@ -12,7 +12,8 @@ import { tangledDark, tangledLight } from "./src/tangled.theme.mjs";
 const webLib = fileURLToPath(new URL("../web/src/lib", import.meta.url));
 
 export default defineConfig({
-	site: "https://blog.tangled.org",
+	site: "https://tangled.org",
+	base: "/blog",
 	trailingSlash: "ignore",
 	integrations: [svelte(), sitemap({ filter: (page) => !page.endsWith("/404/") })],
 	// it floats over the page being tested, and the blog has no islands to inspect

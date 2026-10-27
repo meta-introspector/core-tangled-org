@@ -1,10 +1,11 @@
 ---
 import Base from "../layouts/Base.astro";
+import { withBase } from "../lib/posts";
 ---
 
 <Base title="Page not found · The Tangled Blog" description="This page does not exist." noindex>
 	<h1 class="title">Page not found</h1>
 	<p class="lede">
-		There's no post here. <a href="/" class="underline">See all posts.</a>
+		There's no post here. <a href={withBase("/")} class="underline">See all posts.</a>
 	</p>
 </Base>

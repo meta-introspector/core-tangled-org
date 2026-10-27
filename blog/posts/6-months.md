@@ -24,7 +24,7 @@ far and what's next.
 If you're new here, here's a quick overview: Tangled is a git hosting
 and collaboration platform built on top of the [AT
 Protocol](https://atproto.com). You can read a bit more about our
-architecture [here](/intro).
+architecture [here](/blog/intro).
 
 ## new logo and mascot: dolly!
 
@@ -38,12 +38,12 @@ With that, let's recap the major platform improvements so far!
 ## pull requests: doubling down on jujutsu
 
 One of the first major features we built was our [pull requests
-system](/pulls), which follows a unique round-based submission & review
+system](/blog/pulls), which follows a unique round-based submission & review
 approach. This was really fun to innovate on -- it remains one of
 Tangled's core differentiators, and one we plan to keep improving.
 
 In the same vein, we're the first ever code forge to support [stacking
-pull requests](/stacking) using Jujutsu! We're big fans of the tool and
+pull requests](/blog/stacking) using Jujutsu! We're big fans of the tool and
 we use it everyday as we hack on
 [tangled.org/core](https://tangled.org/@tangled.org/core).
 
@@ -56,7 +56,7 @@ ideas that make code review and contribution easier!
 CI was our most requested feature, and we spent a *lot* of time debating
 how to approach it. We considered integrating with existing platforms,
 but none were good fits. So we gave in to NIH and [built spindle
-ourselves](/ci)! This allowed us to go in on Nix using Nixery to build
+ourselves](/blog/ci)! This allowed us to go in on Nix using Nixery to build
 CI images on the fly and cache them.
 
 Spindle is still early but designed to be extensible and is AT-native.

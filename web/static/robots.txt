@@ -30,3 +30,4 @@ Disallow: /*/search
 Crawl-delay: 1
 
 Sitemap: https://tangled.org/sitemap.xml
+Sitemap: https://tangled.org/blog/sitemap-index.xml

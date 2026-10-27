@@ -1,4 +1,6 @@
 ---
+import { withBase } from "../lib/posts";
+
 // the app's minimal footer, which the blog shared until the web app dropped it for an
 // about menu; its links point at tangled.org, the blog being a separate site
 const links = [
@@ -22,7 +24,7 @@ const links = [
 	>
 		<div class="order-last flex w-full items-center justify-center gap-x-xs sm:order-first sm:w-auto">
 			<a href="https://tangled.org" class="flex items-center no-underline hover:no-underline">
-				<img src="/logos/dolly.svg" alt="Tangled" class="size-5 opacity-70" />
+				<img src={withBase("/logos/dolly.svg")} alt="Tangled" class="size-5 opacity-70" />
 			</a>
 			<span>© 2026 Tangled Labs Oy.</span>
 		</div>

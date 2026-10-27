@@ -7,7 +7,7 @@
 
 <CopyButton
 	{value}
-	href="/feed.xml"
+	href={value}
 	icon={Rss}
 	label="Feed"
 	aria-label="Copy feed link"

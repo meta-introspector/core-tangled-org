@@ -4,7 +4,7 @@ import Base from "../layouts/Base.astro";
 import Avatar from "$lib/components/ui/Avatar.svelte";
 import MarkupLightbox from "../components/MarkupLightbox.svelte";
 import SignupBanner from "../components/SignupBanner.svelte";
-import { avatarSrc, documentUri, formatDate, getPosts, postAuthors, postLd, profileUrl, type Post } from "../lib/posts";
+import { avatarSrc, documentUri, formatDate, getPosts, postAuthors, postLd, profileUrl, withBase, type Post } from "../lib/posts";
 
 interface Props {
 	post: Post;
@@ -26,7 +26,7 @@ const document = documentUri(post);
 	type="article"
 	published={date}
 	authors={postAuthors(post)}
-	markdown={`/${slug}.md`}
+	markdown={withBase(`/${slug}.md`)}
 	jsonLd={postLd(post, Astro.site!)}
 	noindex={draft}
 	standard={document ? { rel: "site.standard.document", uri: document } : undefined}

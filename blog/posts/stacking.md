@@ -22,7 +22,7 @@ as reviews are addressed. We set out to natively support
 this model of code-review on Tangled.
 
 Tangled is a new social-enabled Git collaboration platform,
-[read our intro](/intro) for more about the project.
+[read our intro](/blog/intro) for more about the project.
 
 For starters, I would like to contrast the two schools of
 code-review, the "diff-soup" model and the interdiff model.

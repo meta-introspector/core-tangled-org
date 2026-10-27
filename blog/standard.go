@@ -13,7 +13,7 @@ import (
 
 const (
 	RepoDID         = "did:plc:wshs7t2adsemcrrd4snkeqli"
-	BaseURL         = "https://blog.tangled.org"
+	BaseURL         = "https://tangled.org/blog"
 	publicationRkey = "3myiuoozs2222"
 
 	publicationNSID = "site.standard.publication"
