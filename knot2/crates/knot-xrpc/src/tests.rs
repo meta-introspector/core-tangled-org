@@ -2523,6 +2523,84 @@ async fn a_served_ticket_round_trips_through_put_record() {
 }
 
 #[tokio::test]
+async fn assignees_belong_to_a_maintainer_and_round_trip() {
+    let (world, repo) = ticket_world().await;
+    let ticket = Ticket::on(&world, &repo);
+    let assigned = |title: &str, assignees: serde_json::Value| {
+        let mut record = ticket_record(&repo, title, "a shoal");
+        record["assignees"] = assignees;
+        record
+    };
+
+    let twice = json!([world.stranger.did, world.stranger.did]);
+    message_contains(
+        &ticket.refused_create(assigned("kelp", twice)).await,
+        &["assignees lists someone twice"],
+    );
+    let crowd: Vec<String> = ('a'..='k')
+        .map(|letter| format!("did:plc:{}", letter.to_string().repeat(24)))
+        .collect();
+    message_contains(
+        &ticket.refused_create(assigned("kelp", json!(crowd))).await,
+        &["11 assignees are over the 10 limit"],
+    );
+
+    let rejected = failed(
+        ticket
+            .create(&world.stranger, assigned("kelp", json!([world.stranger.did])))
+            .await,
+        StatusCode::FORBIDDEN,
+    );
+    assert_eq!(rejected["message"], "Assignees belong to a maintainer");
+
+    let emptied = ok(ticket
+        .create(&world.stranger, assigned("kelp", json!([])))
+        .await);
+    let served = ok(record_at(&world, &repo, &uri_of(&emptied), None).await);
+    assert_eq!(
+        served["value"].get("assignees"),
+        None,
+        "an empty assignee list is stored as absent"
+    );
+
+    let both = json!([world.stranger.did, world.admin.did]);
+    let opened = ok(ticket
+        .create(&world.member, assigned("urchin", both.clone()))
+        .await);
+    let uri = uri_of(&opened);
+    let served = ok(record_at(&world, &repo, &uri, None).await);
+    assert_eq!(served["value"]["assignees"], both);
+
+    let mut echoed = served["value"].clone();
+    echoed["title"]["text"] = json!("urchin, again");
+    echoed["assignees"] = json!([world.admin.did, world.stranger.did]);
+    let retitled = ok(ticket
+        .put(&world.member, &uri, &cid_of(&opened), echoed.clone())
+        .await);
+
+    echoed
+        .as_object_mut()
+        .expect("a ticket record is an object")
+        .remove("assignees");
+    let dropped = failed(
+        ticket
+            .put(&world.stranger, &uri, &cid_of(&retitled), echoed.clone())
+            .await,
+        StatusCode::FORBIDDEN,
+    );
+    assert_eq!(dropped["message"], "Assignees belong to a maintainer");
+
+    ok(ticket
+        .put(&world.member, &uri, &cid_of(&retitled), echoed)
+        .await);
+    assert_eq!(
+        ok(record_at(&world, &repo, &uri, None).await)["value"].get("assignees"),
+        None,
+        "a maintainer can unassign everyone"
+    );
+}
+
+#[tokio::test]
 async fn state_transition_belongs_to_author_or_maintainer_and_a_repeat_gets_409() {
     let (world, repo) = ticket_world().await;
     let ticket = Ticket::on(&world, &repo);
@@ -2668,6 +2746,7 @@ fn ticket_body_bytes(world: &World, actor: &Actor, title: &str, text: &str) -> u
     let record = knot_record::ticket::TicketRecord::new(
         prose,
         knot_record::ticket::TicketState::Open,
+        None,
         None,
         None,
         None,

@@ -379,6 +379,7 @@ impl World {
             knot_cobs::Ticket {
                 state: TicketState::Open,
                 tangled_labels: None,
+                assignees: None,
             },
             text,
             seconds,
@@ -405,6 +406,7 @@ impl World {
             knot_cobs::Ticket {
                 state: TicketState::Open,
                 tangled_labels: Some(labels),
+                assignees: None,
             },
             text,
             seconds,
@@ -713,6 +715,7 @@ pub fn ticket_editing(
         body: knot_cobs::Ticket {
             state: TicketState::Open,
             tangled_labels,
+            assignees: None,
         },
     }
 }

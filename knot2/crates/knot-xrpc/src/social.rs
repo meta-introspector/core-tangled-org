@@ -36,8 +36,8 @@ use knot_record::manifest::{
 use knot_record::pull::{PatchRecord, PatchSource, patch_collection};
 use knot_record::reaction::{ReactionRecord, reaction_collection};
 use knot_record::ticket::{
-    MarkdownBody, TargetBranch, TicketRecord, TicketState, TicketTitle as RecordTicketTitle,
-    ticket_collection,
+    MAX_ASSIGNEES, MarkdownBody, TargetBranch, TicketRecord, TicketState,
+    TicketTitle as RecordTicketTitle, ticket_collection,
 };
 use knot_resource::StructureBytes;
 use knot_runtime::{Clock, HttpTransport, Signer};
@@ -76,6 +76,7 @@ impl RepoMethod {
 pub(crate) const LIST_RECORD_VERSIONS_ROUTE: &str = "/xrpc/org.tangled.repo.listRecordVersions";
 
 const NOT_STATE_AUTHORITY: &str = "State changes belong to the ticket's author or a maintainer";
+const NOT_ASSIGN_AUTHORITY: &str = "Assignees belong to a maintainer";
 
 pub(crate) const COLLABORATE_REMEDY: &str = "Please ask the repo owner to add you as a collaborator, or to open the contribution policy to members or anyone, thanks.";
 
@@ -259,6 +260,8 @@ struct TicketDraft {
     state: Option<TicketState>,
     #[serde(rename = "tangledLabels", default)]
     tangled_labels: Option<Vec<LabelToken>>,
+    #[serde(default)]
+    assignees: Option<Vec<AccountDid>>,
     #[serde(rename = "targetBranch", default)]
     target_branch: Option<TargetBranch>,
     #[serde(default)]
@@ -277,6 +280,7 @@ struct ParsedTicket {
     prose: Prose,
     state: Option<TicketState>,
     tangled_labels: Option<Vec<LabelToken>>,
+    assignees: Option<Vec<AccountDid>>,
     target_branch: Option<TargetBranch>,
     blobs: Option<Vec<knot_record::attachment::Attachment>>,
 }
@@ -298,6 +302,18 @@ impl TicketDraft {
         }
         let title = self.title.parse()?;
         let target_branch = self.target_branch;
+        let assignees = self.assignees.filter(|assignees| !assignees.is_empty());
+        if let Some(assignees) = &assignees {
+            if assignees.len() > MAX_ASSIGNEES {
+                return Err(XrpcError::invalid_request(format!(
+                    "{} assignees are over the {MAX_ASSIGNEES} limit",
+                    assignees.len()
+                )));
+            }
+            if assignees.iter().collect::<BTreeSet<_>>().len() != assignees.len() {
+                return Err(XrpcError::invalid_request("assignees lists someone twice"));
+            }
+        }
         let (body, blobs) = match self.body {
             Some(TicketBody::Text(text)) => (Some(text), None),
             Some(TicketBody::Markup(markup)) => {
@@ -312,6 +328,7 @@ impl TicketDraft {
             prose: prose(title, body, self.mentions, self.references)?,
             state: self.state,
             tangled_labels: self.tangled_labels,
+            assignees,
             target_branch,
             blobs,
         })
@@ -1543,6 +1560,7 @@ fn ticket_body_of(
     prose: Prose,
     state: TicketState,
     tangled_labels: Option<Vec<LabelToken>>,
+    assignees: Option<Vec<AccountDid>>,
     target_branch: Option<TargetBranch>,
     blobs: Option<Vec<knot_record::attachment::Attachment>>,
     created_at: UnixSeconds,
@@ -1555,6 +1573,7 @@ fn ticket_body_of(
         prose,
         state,
         tangled_labels,
+        assignees.clone(),
         target_branch,
         blobs,
         created_at,
@@ -1566,6 +1585,7 @@ fn ticket_body_of(
         Ticket {
             state,
             tangled_labels: keys,
+            assignees,
         },
     ))
 }
@@ -1595,10 +1615,12 @@ async fn ticket_open<H: HttpTransport, C: Clock>(
     .await?;
     let branch = parsed.target_branch.clone();
     let tokens = parsed.tangled_labels.clone();
+    let assigning = parsed.assignees.is_some();
     let (record, ticket) = ticket_body_of(
         parsed.prose,
         wanted,
         parsed.tangled_labels,
+        parsed.assignees,
         parsed.target_branch,
         parsed.blobs,
         session.now,
@@ -1611,7 +1633,10 @@ async fn ticket_open<H: HttpTransport, C: Clock>(
         None,
         record,
         ticket,
-        move |ledger, _| {
+        move |ledger, cx| {
+            if assigning && !cx.permission().moderates().is_allowed() {
+                return Err(XrpcError::forbidden(NOT_ASSIGN_AUTHORITY));
+            }
             vet_ticket_scope(ledger, branch.as_ref(), tokens.as_deref())?;
             Ok(None)
         },
@@ -1991,6 +2016,14 @@ async fn ticket_put<H: HttpTransport, C: Clock>(
         {
             return Err(XrpcError::forbidden(NOT_STATE_AUTHORITY));
         }
+        let assigned = |assignees: &Option<Vec<AccountDid>>| {
+            assignees.iter().flatten().cloned().collect::<BTreeSet<_>>()
+        };
+        if assigned(&parsed.assignees) != assigned(&opened.assignees)
+            && !cx.permission().moderates().is_allowed()
+        {
+            return Err(XrpcError::forbidden(NOT_ASSIGN_AUTHORITY));
+        }
         vet_ticket_scope(
             ledger,
             parsed.target_branch.as_ref(),
@@ -2000,6 +2033,7 @@ async fn ticket_put<H: HttpTransport, C: Clock>(
             parsed.prose,
             wanted,
             parsed.tangled_labels,
+            parsed.assignees,
             parsed.target_branch,
             parsed.blobs,
             live.created_at(),

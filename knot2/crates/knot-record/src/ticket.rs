@@ -48,6 +48,8 @@ pub const MAX_BODY_BYTES: usize = 262_144;
 
 pub const MAX_BODY_GRAPHEMES: usize = 65_536;
 
+pub const MAX_ASSIGNEES: usize = 10;
+
 macro_rules! prose_text {
     (
         text = $name:ident,
@@ -176,6 +178,7 @@ pub struct TicketRecord {
     title: TicketTitle,
     state: TicketState,
     tangled_labels: Option<Vec<crate::label::LabelToken>>,
+    assignees: Option<Vec<AccountDid>>,
     target_branch: Option<TargetBranch>,
     mentions: Option<Vec<AccountDid>>,
     created_at: CreatedAt,
@@ -189,6 +192,7 @@ impl TicketRecord {
         prose: Prose,
         state: TicketState,
         tangled_labels: Option<Vec<crate::label::LabelToken>>,
+        assignees: Option<Vec<AccountDid>>,
         target_branch: Option<TargetBranch>,
         attachments: Option<Vec<crate::attachment::Attachment>>,
         created_at: UnixSeconds,
@@ -199,6 +203,7 @@ impl TicketRecord {
             title: prose.title,
             state,
             tangled_labels,
+            assignees,
             target_branch,
             mentions: prose.mentions,
             created_at: CreatedAt::at(created_at)?,
@@ -230,6 +235,8 @@ struct TicketEncoding<'a> {
     state: &'a TicketState,
     #[serde(skip_serializing_if = "Option::is_none", rename = "tangledLabels")]
     tangled_labels: &'a Option<Vec<crate::label::LabelToken>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    assignees: &'a Option<Vec<AccountDid>>,
     #[serde(skip_serializing_if = "Option::is_none", rename = "targetBranch")]
     target_branch: &'a Option<TargetBranch>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -256,6 +263,7 @@ impl Serialize for TicketRecord {
             },
             state: &self.state,
             tangled_labels: &self.tangled_labels,
+            assignees: &self.assignees,
             target_branch: &self.target_branch,
             mentions: &self.mentions,
             created_at: &self.created_at,
@@ -293,6 +301,7 @@ mod tests {
             None,
             None,
             None,
+            None,
             UnixSeconds::new(1_755_090_096),
             editor(),
         )
@@ -311,6 +320,7 @@ mod tests {
         let record = TicketRecord::new(
             sent,
             TicketState::Open,
+            None,
             None,
             None,
             None,

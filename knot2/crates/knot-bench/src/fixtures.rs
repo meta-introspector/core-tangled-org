@@ -510,6 +510,7 @@ fn ticket_body(owner: &AccountDid, revision: u32) -> knot_types::RecordBody {
         None,
         None,
         None,
+        None,
         UnixSeconds::new(GENESIS_SECONDS),
         owner.clone(),
     )
@@ -532,6 +533,7 @@ fn ticket(state: knot_record::ticket::TicketState) -> knot_cobs::Ticket {
     knot_cobs::Ticket {
         state,
         tangled_labels: None,
+        assignees: None,
     }
 }
 

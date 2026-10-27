@@ -1,6 +1,6 @@
 use knot_record::label::LabelToken;
 use knot_record::ticket::{TICKET_COLLECTION, TicketState};
-use knot_types::{LabelKey, RecordBody};
+use knot_types::{AccountDid, LabelKey, RecordBody};
 use serde::{Deserialize, Serialize};
 
 use crate::Opening;
@@ -10,6 +10,8 @@ pub struct Ticket {
     pub state: TicketState,
     #[serde(default)]
     pub tangled_labels: Option<Vec<LabelKey>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub assignees: Option<Vec<AccountDid>>,
 }
 
 #[derive(Deserialize)]
@@ -17,6 +19,8 @@ struct StoredTicket {
     state: TicketState,
     #[serde(rename = "tangledLabels", default)]
     tangled_labels: Option<Vec<LabelToken>>,
+    #[serde(default)]
+    assignees: Option<Vec<AccountDid>>,
 }
 
 fn decode_stored(body: &RecordBody) -> Result<Ticket, String> {
@@ -30,6 +34,7 @@ fn decode_stored(body: &RecordBody) -> Result<Ticket, String> {
                 .map(|token| token.key().clone())
                 .collect()
         }),
+        assignees: stored.assignees.filter(|assignees| !assignees.is_empty()),
     })
 }
 
@@ -132,6 +137,7 @@ mod tests {
             body: Ticket {
                 state: TicketState::Open,
                 tangled_labels: None,
+                assignees: None,
             },
         };
         assert_eq!(
