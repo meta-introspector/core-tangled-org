@@ -196,12 +196,21 @@ You can't use this directly unfortunately since all requests are signed and may 
         },
       }: {};
 
-      avatarResponse = await fetch(avatarUrl, cfOptions);
+      avatarResponse = await fetch(avatarUrl, cfOptions).catch(() => null);
 
-      if (!avatarResponse.ok) {
-        return new Response(`failed to fetch avatar for ${actor}.`, {
-          status: avatarResponse.status,
+      if (!avatarResponse?.ok) {
+        const status = avatarResponse?.status ?? 502;
+        // a missing blob won't come back soon. an outage or a rate limit might
+        const gone =
+          status >= 400 && status < 500 && status !== 408 && status !== 429;
+        response = new Response(`failed to fetch avatar for ${actor}.`, {
+          status,
+          headers: {
+            "Cache-Control": `public, max-age=${gone ? 3600 : 120}`,
+          },
         });
+        await cache.put(cacheKey, response.clone());
+        return response;
       }
 
       const avatarData = await avatarResponse.arrayBuffer();
