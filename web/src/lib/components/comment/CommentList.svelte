@@ -3,6 +3,7 @@
 	import type { KnotOrigin } from "#lib/api/syntax.ts";
 	import CommentCard from "#lib/components/comment/CommentCard.svelte";
 	import type { CommentThread, ThreadInput } from "#lib/components/comment/comments.ts";
+	import { revealComment } from "#lib/components/comment/reveal.ts";
 
 	interface Props {
 		threads: CommentThread[];
@@ -22,16 +23,18 @@
 {#if threads.length}
 	<div class="flex flex-col gap-md">
 		{#each threads as thread (thread.self.uri)}
-			<CommentCard
-				{thread}
-				{subjectUri}
-				{subjectCid}
-				{markup}
-				{knot}
-				{onsubmitted}
-				{onedited}
-				{ondeleted}
-			/>
+			<div in:revealComment|global={thread.self}>
+				<CommentCard
+					{thread}
+					{subjectUri}
+					{subjectCid}
+					{markup}
+					{knot}
+					{onsubmitted}
+					{onedited}
+					{ondeleted}
+				/>
+			</div>
 		{/each}
 	</div>
 {/if}

@@ -16,6 +16,7 @@
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import { prefersReducedMotion } from "svelte/motion";
 	import { revealHeight } from "#lib/motion/reveal.ts";
+	import { revealComment } from "#lib/components/comment/reveal.ts";
 	import { RAIL_DURATION, railEasing } from "#lib/motion/spring.ts";
 
 	interface PullVersion {
@@ -102,14 +103,16 @@
 					</div>
 				{/if}
 				{#each group.comments as comment (comment.uri)}
-					<PullReviewComment
-						{comment}
-						{markup}
-						{knot}
-						onedit={onUpdateComment}
-						ondelete={onDeleteComment}
-						active={group.version === currentVersion}
-					/>
+					<div in:revealComment={comment}>
+						<PullReviewComment
+							{comment}
+							{markup}
+							{knot}
+							onedit={onUpdateComment}
+							ondelete={onDeleteComment}
+							active={group.version === currentVersion}
+						/>
+					</div>
 				{/each}
 			</div>
 		</div>

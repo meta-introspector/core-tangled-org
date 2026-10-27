@@ -35,6 +35,7 @@
 		CommentView,
 		ThreadInput
 	} from "#lib/components/comment/comments.ts";
+	import { revealComment } from "#lib/components/comment/reveal.ts";
 	import { createAction } from "#lib/action.svelte.ts";
 	import Card from "#lib/components/ui/Card.svelte";
 
@@ -255,7 +256,7 @@
 				{#snippet replyActions()}
 					{@render commentActions(reply, "reply")}
 				{/snippet}
-				<div class="group relative isolate -ml-lg">
+				<div in:revealComment|global={reply} class="group relative isolate -ml-lg">
 					<!-- thread connector; on the last reply it stops at the avatar's centre (h-8) -->
 					<div
 						class={`pointer-events-none absolute top-0 left-4 -z-10 w-px -translate-x-1 bg-border-default ${i === thread.replies.length - 1 ? "h-8" : "bottom-0"}`}
