@@ -256,7 +256,7 @@
 		opacity: 1;
 	}
 
-	/* Phones: no hairline, 40px under the CTA's button, and one column. */
+	/* Phones: no hairline, 40px under the CTA's button. */
 	@media (width < 48rem) {
 		.foot {
 			padding-block: 40px calc(43px + env(safe-area-inset-bottom, 0px));
@@ -273,8 +273,7 @@
 			width: 100%;
 		}
 		.cols {
-			grid-template-columns: minmax(0, 1fr);
-			gap: 32px;
+			grid-template-columns: repeat(auto-fit, minmax(max(120px, (100% - 24px) / 2), 1fr));
 		}
 		.legal {
 			padding: 0;
