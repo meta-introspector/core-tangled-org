@@ -193,7 +193,7 @@ func TestRepoTokenPrincipalShouldAuthorizeRepoRequests(t *testing.T) {
 	if w := f.call(f.x.handleOrgTangledEventNotifyEvent, http.MethodPost, "/"+org_tangled.EventNotifyEventNSID, f.repoDid, triggerInput(f.repoDid)); w.Code != http.StatusOK {
 		t.Fatalf("repo-token trigger = %d: %s", w.Code, w.Body.String())
 	}
-	if w := f.call(f.x.WebhookList, http.MethodGet, "/org.tangled.temp.webhook.listWebhooks?repoDid="+f.repoDid.String(), f.repoDid, nil); w.Code != http.StatusOK {
+	if w := f.call(f.x.WebhookList, http.MethodGet, "/"+org_tangled.WebhookListWebhooksNSID+"?repo="+f.repoDid.String(), f.repoDid, nil); w.Code != http.StatusOK {
 		t.Fatalf("repo-token webhook list = %d: %s", w.Code, w.Body.String())
 	}
 

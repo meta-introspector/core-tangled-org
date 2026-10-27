@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -41,12 +42,12 @@ func TestRetryingADeliveryOfAPausedOwnerSendsNothing(t *testing.T) {
 	if err := f.d.AddWebhookDelivery(delivery); err != nil {
 		t.Fatal(err)
 	}
-	body, err := json.Marshal(org_tangled.TempWebhookRetryDelivery_Input{RepoDid: f.repoDid.String(), WebhookId: hook.Id, DeliveryId: "first"})
+	body, err := json.Marshal(org_tangled.WebhookRetryWebhookDelivery_Input{Repo: f.repoDid.String(), Webhook: strconv.FormatInt(hook.Id, 10), Delivery: "first"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	retry := func() *httptest.ResponseRecorder {
-		return f.call(f.x.WebhookRetryDelivery, http.MethodPost, "/"+org_tangled.TempWebhookRetryDeliveryNSID, f.ownerDid, body)
+		return f.call(f.x.WebhookRetryDelivery, http.MethodPost, "/"+org_tangled.WebhookRetryWebhookDeliveryNSID, f.ownerDid, body)
 	}
 
 	if err := db.AddToAllowlist(f.d, f.ownerDid); err != nil {

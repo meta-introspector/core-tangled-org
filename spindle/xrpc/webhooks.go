@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/org_tangled"
@@ -73,13 +72,13 @@ func validateWebhookEvents(events []string) ([]string, xrpcerr.XrpcError, bool) 
 func (x *Xrpc) WebhookCreate(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger.With("handler", "WebhookCreate")
 
-	var input org_tangled.TempWebhookCreateWebhook_Input
+	var input org_tangled.WebhookCreateWebhook_Input
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusBadRequest)
 		return
 	}
 
-	repoDid, xerr, status := x.resolveSettingsRepo(r, input.RepoDid)
+	repoDid, xerr, status := x.resolveSettingsRepo(r, input.Repo)
 	if status != http.StatusOK {
 		writeError(w, xerr, status)
 		return
@@ -90,7 +89,7 @@ func (x *Xrpc) WebhookCreate(w http.ResponseWriter, r *http.Request) {
 		writeError(w, xrpcerr.GenericError(err), http.StatusBadRequest)
 		return
 	}
-	events, xerr, ok := validateWebhookEvents(input.Events)
+	events, xerr, ok := validateWebhookEvents(derefSlice(input.Events))
 	if !ok {
 		writeError(w, xerr, http.StatusBadRequest)
 		return
@@ -130,25 +129,30 @@ func (x *Xrpc) WebhookCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJson(w, http.StatusOK, org_tangled.TempWebhookCreateWebhook_Output{Id: webhook.Id})
+	writeJson(w, http.StatusOK, org_tangled.WebhookCreateWebhook_Output{Id: strconv.FormatInt(webhook.Id, 10)})
 }
 
 func (x *Xrpc) WebhookUpdate(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger.With("handler", "WebhookUpdate")
 
-	var input org_tangled.TempWebhookUpdateWebhook_Input
+	var input org_tangled.WebhookUpdateWebhook_Input
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusBadRequest)
 		return
 	}
+	webhookId, err := strconv.ParseInt(input.Webhook, 10, 64)
+	if err != nil {
+		writeError(w, xrpcerr.XrpcError{Tag: "InvalidRequest", Message: "invalid webhook id"}, http.StatusBadRequest)
+		return
+	}
 
-	repoDid, xerr, status := x.resolveSettingsRepo(r, input.RepoDid)
+	repoDid, xerr, status := x.resolveSettingsRepo(r, input.Repo)
 	if status != http.StatusOK {
 		writeError(w, xerr, status)
 		return
 	}
 
-	webhook, err := x.Db.GetWebhook(input.Id)
+	webhook, err := x.Db.GetWebhook(webhookId)
 	if err != nil || webhook.RepoDid != repoDid {
 		writeError(w, webhookNotFound(), http.StatusNotFound)
 		return
@@ -171,7 +175,7 @@ func (x *Xrpc) WebhookUpdate(w http.ResponseWriter, r *http.Request) {
 		webhook.Active = *input.Active
 	}
 	if len(input.Events) > 0 {
-		events, xerr, ok := validateWebhookEvents(input.Events)
+		events, xerr, ok := validateWebhookEvents(derefSlice(input.Events))
 		if !ok {
 			writeError(w, xerr, http.StatusBadRequest)
 			return
@@ -191,25 +195,30 @@ func (x *Xrpc) WebhookUpdate(w http.ResponseWriter, r *http.Request) {
 func (x *Xrpc) WebhookDelete(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger.With("handler", "WebhookDelete")
 
-	var input org_tangled.TempWebhookDeleteWebhook_Input
+	var input org_tangled.WebhookDeleteWebhook_Input
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusBadRequest)
 		return
 	}
+	webhookId, err := strconv.ParseInt(input.Webhook, 10, 64)
+	if err != nil {
+		writeError(w, xrpcerr.XrpcError{Tag: "InvalidRequest", Message: "invalid webhook id"}, http.StatusBadRequest)
+		return
+	}
 
-	repoDid, xerr, status := x.resolveSettingsRepo(r, input.RepoDid)
+	repoDid, xerr, status := x.resolveSettingsRepo(r, input.Repo)
 	if status != http.StatusOK {
 		writeError(w, xerr, status)
 		return
 	}
 
-	webhook, err := x.Db.GetWebhook(input.Id)
+	webhook, err := x.Db.GetWebhook(webhookId)
 	if err != nil || webhook.RepoDid != repoDid {
 		writeError(w, webhookNotFound(), http.StatusNotFound)
 		return
 	}
 
-	if err := x.Db.DeleteWebhook(input.Id); err != nil {
+	if err := x.Db.DeleteWebhook(webhook.Id); err != nil {
 		l.Error("failed to delete webhook", "err", err)
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
@@ -218,42 +227,11 @@ func (x *Xrpc) WebhookDelete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-func (x *Xrpc) WebhookToggle(w http.ResponseWriter, r *http.Request) {
-	l := x.Logger.With("handler", "WebhookToggle")
-
-	var input org_tangled.TempWebhookToggleWebhook_Input
-	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
-		writeError(w, xrpcerr.GenericError(err), http.StatusBadRequest)
-		return
-	}
-
-	repoDid, xerr, status := x.resolveSettingsRepo(r, input.RepoDid)
-	if status != http.StatusOK {
-		writeError(w, xerr, status)
-		return
-	}
-
-	webhook, err := x.Db.GetWebhook(input.Id)
-	if err != nil || webhook.RepoDid != repoDid {
-		writeError(w, webhookNotFound(), http.StatusNotFound)
-		return
-	}
-
-	webhook.Active = !webhook.Active
-	if err := x.Db.UpdateWebhook(webhook); err != nil {
-		l.Error("failed to toggle webhook", "err", err)
-		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
-		return
-	}
-
-	writeJson(w, http.StatusOK, org_tangled.TempWebhookToggleWebhook_Output{Active: webhook.Active})
-}
-
 func (x *Xrpc) WebhookList(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger.With("handler", "WebhookList")
 
 	q := r.URL.Query()
-	repoDid, xerr, status := x.resolveSettingsRepo(r, q.Get("repoDid"))
+	repoDid, xerr, status := x.resolveSettingsRepo(r, q.Get("repo"))
 	if status != http.StatusOK {
 		writeError(w, xerr, status)
 		return
@@ -266,25 +244,25 @@ func (x *Xrpc) WebhookList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items := make([]*org_tangled.TempWebhookListWebhooks_Webhook, 0, len(webhooks))
+	items := make([]*org_tangled.WebhookDefs_Webhook, 0, len(webhooks))
 	for i := range webhooks {
 		items = append(items, webhookToXrpc(&webhooks[i]))
 	}
 
-	writeJson(w, http.StatusOK, org_tangled.TempWebhookListWebhooks_Output{Webhooks: items})
+	writeJson(w, http.StatusOK, org_tangled.WebhookListWebhooks_Output{Webhooks: items})
 }
 
 func (x *Xrpc) WebhookGetDeliveriesForWebhooks(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger.With("handler", "WebhookGetDeliveriesForWebhooks")
 
 	q := r.URL.Query()
-	repoDid, xerr, status := x.resolveSettingsRepo(r, q.Get("repoDid"))
+	repoDid, xerr, status := x.resolveSettingsRepo(r, q.Get("repo"))
 	if status != http.StatusOK {
 		writeError(w, xerr, status)
 		return
 	}
 
-	raw := q["ids"]
+	raw := q["webhooks"]
 	if len(raw) == 0 {
 		writeError(w, xrpcerr.XrpcError{Tag: "InvalidRequest", Message: "at least one webhook id is required"}, http.StatusBadRequest)
 		return
@@ -311,7 +289,7 @@ func (x *Xrpc) WebhookGetDeliveriesForWebhooks(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	writeJson(w, http.StatusOK, org_tangled.TempWebhookGetDeliveriesForWebhooks_Output{
+	writeJson(w, http.StatusOK, org_tangled.WebhookListWebhookDeliveries_Output{
 		Deliveries: deliveriesToXrpc(deliveries),
 	})
 }
@@ -330,25 +308,30 @@ func webhookDeliveryLimit(raw string, fallback int) int {
 }
 
 func (x *Xrpc) WebhookRetryDelivery(w http.ResponseWriter, r *http.Request) {
-	var input org_tangled.TempWebhookRetryDelivery_Input
+	var input org_tangled.WebhookRetryWebhookDelivery_Input
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusBadRequest)
 		return
 	}
+	webhookId, err := strconv.ParseInt(input.Webhook, 10, 64)
+	if err != nil {
+		writeError(w, xrpcerr.XrpcError{Tag: "InvalidRequest", Message: "invalid webhook id"}, http.StatusBadRequest)
+		return
+	}
 
-	repoDid, xerr, status := x.resolveSettingsRepo(r, input.RepoDid)
+	repoDid, xerr, status := x.resolveSettingsRepo(r, input.Repo)
 	if status != http.StatusOK {
 		writeError(w, xerr, status)
 		return
 	}
 
-	webhook, err := x.Db.GetWebhook(input.WebhookId)
+	webhook, err := x.Db.GetWebhook(webhookId)
 	if err != nil || webhook.RepoDid != repoDid {
 		writeError(w, webhookNotFound(), http.StatusNotFound)
 		return
 	}
 
-	delivery, err := x.Db.GetWebhookDelivery(input.DeliveryId)
+	delivery, err := x.Db.GetWebhookDelivery(input.Delivery)
 	if err != nil || delivery.WebhookId != webhook.Id {
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			x.Logger.Error("failed to load delivery", "err", err)
@@ -371,35 +354,32 @@ func (x *Xrpc) WebhookRetryDelivery(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-func webhookToXrpc(wh *models.Webhook) *org_tangled.TempWebhookListWebhooks_Webhook {
-	updated := wh.UpdatedAt.UTC().Format(time.RFC3339)
-	return &org_tangled.TempWebhookListWebhooks_Webhook{
-		Id:        wh.Id,
+func webhookToXrpc(wh *models.Webhook) *org_tangled.WebhookDefs_Webhook {
+	updated := wh.UpdatedAt.UTC().Format(syntax.AtprotoDatetimeLayout)
+	return &org_tangled.WebhookDefs_Webhook{
+		Id:        strconv.FormatInt(wh.Id, 10),
 		Url:       wh.Url,
 		Active:    wh.Active,
-		Events:    wh.Events,
-		CreatedAt: wh.CreatedAt.UTC().Format(time.RFC3339),
+		Events:    refSlice(wh.Events),
+		CreatedAt: wh.CreatedAt.UTC().Format(syntax.AtprotoDatetimeLayout),
 		UpdatedAt: &updated,
 	}
 }
 
-func deliveryToXrpc(d *models.WebhookDelivery) *org_tangled.TempWebhookGetDeliveriesForWebhooks_Delivery {
-	item := &org_tangled.TempWebhookGetDeliveriesForWebhooks_Delivery{
-		Id:         d.Id,
-		WebhookId:  d.WebhookId,
-		DeliveryId: d.DeliveryId,
-		Event:      d.Event,
-		Url:        d.Url,
-		Success:    d.Success,
-		CreatedAt:  d.CreatedAt.UTC().Format(time.RFC3339),
+func deliveryToXrpc(d *models.WebhookDelivery) *org_tangled.WebhookDefs_Delivery {
+	item := &org_tangled.WebhookDefs_Delivery{
+		Id:        d.DeliveryId,
+		Webhook:   strconv.FormatInt(d.WebhookId, 10),
+		Event:     &d.Event,
+		Url:       d.Url,
+		Success:   d.Success,
+		CreatedAt: d.CreatedAt.UTC().Format(syntax.AtprotoDatetimeLayout),
 	}
 	if d.RequestBody != "" {
-		rb := d.RequestBody
-		item.RequestBody = &rb
+		item.RequestBody = []byte(d.RequestBody)
 	}
 	if d.ResponseBody != "" {
-		rb := d.ResponseBody
-		item.ResponseBody = &rb
+		item.ResponseBody = []byte(d.ResponseBody)
 	}
 	if d.ResponseCode != 0 {
 		rc := int64(d.ResponseCode)
@@ -408,8 +388,8 @@ func deliveryToXrpc(d *models.WebhookDelivery) *org_tangled.TempWebhookGetDelive
 	return item
 }
 
-func deliveriesToXrpc(deliveries []models.WebhookDelivery) []*org_tangled.TempWebhookGetDeliveriesForWebhooks_Delivery {
-	items := make([]*org_tangled.TempWebhookGetDeliveriesForWebhooks_Delivery, 0, len(deliveries))
+func deliveriesToXrpc(deliveries []models.WebhookDelivery) []*org_tangled.WebhookDefs_Delivery {
+	items := make([]*org_tangled.WebhookDefs_Delivery, 0, len(deliveries))
 	for i := range deliveries {
 		items = append(items, deliveryToXrpc(&deliveries[i]))
 	}
@@ -418,4 +398,22 @@ func deliveriesToXrpc(deliveries []models.WebhookDelivery) []*org_tangled.TempWe
 
 func webhookNotFound() xrpcerr.XrpcError {
 	return xrpcerr.XrpcError{Tag: "WebhookNotFound", Message: "webhook not found"}
+}
+
+func refSlice[T any](in []T) []*T {
+	out := make([]*T, len(in))
+	for i := range in {
+		out[i] = &in[i]
+	}
+	return out
+}
+
+func derefSlice[T any](in []*T) []T {
+	out := make([]T, 0, len(in))
+	for _, s := range in {
+		if s != nil {
+			out = append(out, *s)
+		}
+	}
+	return out
 }
