@@ -20,7 +20,12 @@
 			verb="followed"
 			eventAt={items[0].eventAt}
 		>
-			<User handle={subject.handle} did={subject.did} link />
+			<User
+				handle={subject.handle}
+				did={subject.did}
+				link
+				class="gap-[calc(var(--spacing-word)+1px)]"
+			/>
 		</TimelineTargetHeader>
 	{/snippet}
 

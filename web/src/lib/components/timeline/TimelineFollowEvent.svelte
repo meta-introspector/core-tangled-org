@@ -24,7 +24,12 @@
 <TimelineGroup {items}>
 	{#snippet title()}
 		<TimelineActorHeader {actor} verb="followed" count={items.length} plural="users">
-			<User handle={subject.handle} did={subject.did} link />
+			<User
+				handle={subject.handle}
+				did={subject.did}
+				link
+				class="gap-[calc(var(--spacing-word)+1px)]"
+			/>
 		</TimelineActorHeader>
 	{/snippet}
 	{#snippet row(event)}

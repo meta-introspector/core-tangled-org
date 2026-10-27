@@ -20,7 +20,7 @@
 </script>
 
 <ProfilePopover identifier={actor.did}>
-	<User handle={actor.handle} did={actor.did} link />
+	<User handle={actor.handle} did={actor.did} link class="gap-[calc(var(--spacing-word)+1px)]" />
 </ProfilePopover>
 <span>{verb}</span>
 {#if count === 1}
