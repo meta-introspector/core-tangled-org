@@ -33,7 +33,7 @@
 	let {
 		identifier,
 		disabled = false,
-		openDelay = 200,
+		openDelay = 600,
 		class: className,
 		preview,
 		children
