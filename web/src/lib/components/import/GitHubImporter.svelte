@@ -14,19 +14,10 @@
 		fetcher?: typeof fetch;
 		method?: Snippet;
 		prefix?: Snippet;
-		migrationsNote?: string;
 		onError?: (message: string) => void;
 	}
 
-	let {
-		knots,
-		migratorUrl,
-		fetcher = fetch,
-		method,
-		prefix,
-		migrationsNote,
-		onError
-	}: Props = $props();
+	let { knots, migratorUrl, fetcher = fetch, method, prefix, onError }: Props = $props();
 
 	const importer = createGitHubImporter({
 		knots: () => knots,
@@ -92,7 +83,6 @@
 		running={importer.anyRunning}
 		submitting={importer.submitting}
 		userHandle={importer.userHandle}
-		bannerNote={migrationsNote}
 		onRetry={importer.retry}
 		onAuthorize={importer.grantNeeded ? importer.authorize : undefined}
 	/>

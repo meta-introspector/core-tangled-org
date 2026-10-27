@@ -340,7 +340,7 @@ const stubBranchOnKnot = async (ctx: Ctx) =>
 const migrationFinishes = async (ctx: Ctx) => {
 	test.setTimeout(240_000);
 	await until(`the migration of ${imported} should finish`, 120_000, async () => {
-		const said = (await ctx.page.locator("[aria-live=polite]").allInnerTexts())
+		const said = (await ctx.page.locator("[data-testid=migrationRows]").allInnerTexts())
 			.join(" | ")
 			.replace(/\s+/g, " ");
 		if (/Failed/.test(said))

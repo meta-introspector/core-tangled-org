@@ -10,6 +10,7 @@
 </script>
 
 <script lang="ts">
+	import type { Snippet } from "svelte";
 	import type { ResolvedPathname } from "$app/types";
 	import Check from "$icon/check";
 	import Download from "$icon/download";
@@ -25,9 +26,11 @@
 		eta?: string;
 		href?: ResolvedPathname;
 		logsHref?: ResolvedPathname;
+		error?: Snippet;
+		action?: Snippet;
 	}
 
-	let { label, percent, state, stage, eta, href, logsHref }: Props = $props();
+	let { label, percent, state, stage, eta, href, logsHref, error, action }: Props = $props();
 
 	const barPercent = $derived(
 		percent === undefined ? null : state === "done" ? 100 : Math.max(0, Math.min(100, percent))
@@ -43,7 +46,7 @@
 		{:else}
 			<X class="size-4 shrink-0 text-foreground-danger" aria-hidden="true" />
 		{/if}
-		<strong class="min-w-0 break-all">{label}</strong>
+		<strong class="min-w-0 wrap-anywhere">{label}</strong>
 		{#if state === "running"}
 			{#if stage}
 				<span class="text-foreground-muted">{stage}</span>
@@ -72,25 +75,31 @@
 					</a>
 				{/if}
 			{/if}
+			{@render action?.()}
 		</span>
 	</div>
-	<div
-		class="mt-2 h-1.5 overflow-hidden rounded-full bg-background-inset {barPercent === null &&
-		state === 'running'
-			? 'animate-pulse'
-			: ''}"
-		role="progressbar"
-		aria-valuenow={barPercent ?? undefined}
-		aria-valuemin={0}
-		aria-valuemax={100}
-	>
-		{#if barPercent !== null}
-			<div
-				class="h-full rounded-full {state === 'failed'
-					? 'bg-foreground-danger'
-					: 'bg-foreground-muted'}"
-				style="width: {barPercent}%"
-			></div>
+	{#if state === "failed"}
+		{#if error}
+			<div class="mt-2">{@render error()}</div>
 		{/if}
-	</div>
+	{:else}
+		<div
+			class="mt-2 h-1.5 overflow-hidden rounded-full bg-background-inset {barPercent === null
+				? 'animate-pulse motion-reduce:animate-none'
+				: ''}"
+			role="progressbar"
+			aria-label="{label} migration"
+			aria-valuenow={barPercent ?? undefined}
+			aria-valuetext={state === "done" ? "Done" : (stage ?? "In progress")}
+			aria-valuemin={0}
+			aria-valuemax={100}
+		>
+			{#if barPercent !== null}
+				<div
+					class="h-full rounded-full bg-foreground-muted"
+					style="width: {barPercent}%"
+				></div>
+			{/if}
+		</div>
+	{/if}
 </div>

@@ -32,7 +32,7 @@ export const migrationRows = (
 	const draftList: MigrationRowDraft[] = Array.isArray(drafts)
 		? drafts
 		: drafts && typeof drafts === "object"
-			? Object.values(drafts).filter((d): d is MigrationRowDraft => d !== undefined)
+			? Object.entries(drafts).flatMap(([key, d]) => (d ? [{ ...d, id: d.id ?? key }] : []))
 			: [];
 
 	for (const draft of draftList) {

@@ -21,6 +21,7 @@
 	import RotateCcw from "$icon/rotate-ccw";
 	import UserKey from "$icon/user-key";
 	import { grantRefused, migrationRunning } from "#lib/api/migrator.ts";
+	import { plural } from "#lib/format.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import FormStep from "#lib/components/ui/FormStep.svelte";
 	import MigrationRow, { stageLabel } from "#lib/components/import/MigrationRow.svelte";
@@ -34,9 +35,7 @@
 		running?: boolean;
 		submitting?: boolean;
 		userHandle?: string;
-		bannerNote?: string;
 		onRetry?: (item: MigrationItem) => void;
-		// set while a job needs a new grant, which puts an authorize button in the footer
 		onAuthorize?: () => void;
 	}
 
@@ -48,108 +47,143 @@
 		running,
 		submitting = false,
 		userHandle,
-		bannerNote,
 		onRetry,
 		onAuthorize
 	}: Props = $props();
 
 	let bannerVisible = $state(true);
 
-	const isRunning = $derived(
-		running ??
-			items.some((item) => {
-				const m = item.migration;
-				return (
-					m.status === "submitting" ||
-					(m.status === "success" &&
-						m.jobStatus !== undefined &&
-						migrationRunning(m.jobStatus))
-				);
-			})
-	);
+	const itemRunning = (item: MigrationItem) => {
+		const m = item.migration;
+		return (
+			m.status === "submitting" ||
+			(m.status === "success" && m.jobStatus !== undefined && migrationRunning(m.jobStatus))
+		);
+	};
+
+	const itemFailed = (item: MigrationItem) => {
+		const m = item.migration;
+		return (
+			m.status === "error" ||
+			(m.status === "success" &&
+				(m.jobStatus === "failed" || m.jobStatus === "authorization_required"))
+		);
+	};
+
+	const needsGrant = (item: MigrationItem) =>
+		item.migration.status === "success" &&
+		grantRefused(item.migration.jobStatus, item.migration.jobError);
+
+	const isRunning = $derived(running ?? items.some(itemRunning));
+	const rowAuthorize = $derived(onAuthorize !== undefined && items.some(needsGrant));
+
+	const summary = $derived.by(() => {
+		if (!items.length) return "";
+		const failed = items.filter(itemFailed).length;
+		const active = items.filter(itemRunning).length;
+		const done = items.length - failed - active;
+		return `${items.length} ${plural(items.length, "migration", "migrations")}: ${done} done, ${failed} failed, ${active} in progress.`;
+	});
 </script>
 
 <FormStep
 	step={number}
 	{title}
-	description="Follow the progress of your migrations. They keep running if you leave this page."
+	description="Follow the progress of your migrations."
 	last
 	spacing="none"
 	class={disabled && items.length === 0 ? "pointer-events-none opacity-50" : undefined}
 >
+	<p role="status" class="sr-only">{summary}</p>
 	{#if !items.length}
 		<p class="typography-paragraph-small text-foreground-muted">No migrations started yet.</p>
 	{:else}
-		{#if bannerVisible}
+		{#if bannerVisible && isRunning}
 			<div class="mb-sm">
-				<StartedBanner onDismiss={() => (bannerVisible = false)} note={bannerNote} />
+				<StartedBanner onDismiss={() => (bannerVisible = false)} />
 			</div>
 		{/if}
-		<div class="flex flex-col gap-xs" aria-live="polite">
+		<div class="flex flex-col gap-xs" data-testid="migrationRows">
 			{#each items as item (item.id)}
 				{@const m = item.migration}
-				{@const itemFailed =
-					m.status === "error" ||
-					(m.status === "success" &&
-						(m.jobStatus === "failed" || m.jobStatus === "authorization_required"))}
-				{@const state = itemFailed
-					? "failed"
-					: m.status === "success" && m.jobStatus === "completed"
-						? "done"
-						: "running"}
-				<div>
-					<MigrationRow
-						label={item.name}
-						{state}
-						percent={state === "done" ? 100 : undefined}
-						stage={state === "running" && m.status === "success" && m.jobStatus
-							? stageLabel(m.jobStatus)
-							: undefined}
-						href={userHandle &&
-						m.status === "success" &&
-						m.jobStatus === "completed" &&
-						m.task
-							? resolve(`/${userHandle}/${m.task.name}` as "/")
-							: undefined}
-					/>
-					{#if itemFailed}
-						<div class="mt-3xs flex items-start justify-between gap-xs px-3xs">
-							<p class="typography-paragraph-small break-all text-foreground-danger">
-								{m.status === "error"
-									? m.error
-									: grantRefused(m.jobStatus, m.jobError)
-										? "The migrator lost access to your account or to the source. Authorize it again, then retry."
-										: (m.jobError ?? "The migration failed")}
-							</p>
-							{#if onRetry}
-								<Button
-									size="small"
-									icon={RotateCcw}
-									disabled={submitting}
-									onclick={() => onRetry(item)}
-								>
-									Retry
-								</Button>
+				{@const failed = itemFailed(item)}
+				{@const errorId = `migration-error-${item.id}`}
+				<MigrationRow
+					label={item.name}
+					state={failed
+						? "failed"
+						: m.status === "success" && m.jobStatus === "completed"
+							? "done"
+							: "running"}
+					percent={m.status === "success" && m.jobStatus === "completed"
+						? 100
+						: undefined}
+					stage={!failed && m.status === "success" && m.jobStatus
+						? stageLabel(m.jobStatus)
+						: undefined}
+					href={userHandle &&
+					m.status === "success" &&
+					m.jobStatus === "completed" &&
+					m.task
+						? resolve(`/${userHandle}/${m.task.name}` as "/")
+						: undefined}
+				>
+					{#snippet error()}
+						<div id={errorId} class="flex flex-col gap-3xs">
+							{#if m.status === "error"}
+								<p class="wrap-anywhere text-foreground-danger">{m.error}</p>
+							{:else if needsGrant(item)}
+								<p class="text-foreground-danger">
+									The migrator lost access to your Tangled account or to GitHub.
+									Authorize it again, then retry.
+								</p>
+							{:else}
+								<p class="text-foreground-danger">
+									The migration failed. Retry it.
+								</p>
+								{#if m.jobError}
+									<p class="wrap-anywhere text-foreground-muted">{m.jobError}</p>
+								{/if}
 							{/if}
 						</div>
-					{/if}
-				</div>
+					{/snippet}
+					{#snippet action()}
+						{#if needsGrant(item) && onAuthorize}
+							<Button
+								size="small"
+								icon={UserKey}
+								aria-describedby={errorId}
+								onclick={onAuthorize}
+							>
+								Authorize<span class="sr-only"> the migrator</span>
+							</Button>
+						{:else if failed && onRetry}
+							<Button
+								size="small"
+								icon={RotateCcw}
+								disabled={submitting}
+								aria-describedby={errorId}
+								onclick={() => onRetry(item)}
+							>
+								Retry<span class="sr-only"> {item.name}</span>
+							</Button>
+						{/if}
+					{/snippet}
+				</MigrationRow>
 			{/each}
 		</div>
-		{#if !isRunning}
-			<div class="mt-md flex gap-xs">
-				{#if onAuthorize}
-					<Button icon={UserKey} onclick={onAuthorize}>Authorize the migrator</Button>
-				{/if}
-				<Button
-					href={userHandle
-						? (resolve(`/${userHandle}?tab=repos` as "/") as `/${string}`)
-						: undefined}
-					icon={CircleUserRound}
-				>
-					All my repositories<ArrowRight class="size-4" aria-hidden="true" />
-				</Button>
-			</div>
-		{/if}
+		<div class="mt-md flex flex-wrap gap-xs">
+			{#if onAuthorize && !rowAuthorize}
+				<Button icon={UserKey} onclick={onAuthorize}>Authorize the migrator</Button>
+			{/if}
+			<Button
+				href={userHandle
+					? (resolve(`/${userHandle}?tab=repos` as "/") as `/${string}`)
+					: undefined}
+				icon={CircleUserRound}
+			>
+				All my repositories<ArrowRight class="size-4" aria-hidden="true" />
+			</Button>
+		</div>
 	{/if}
 </FormStep>
