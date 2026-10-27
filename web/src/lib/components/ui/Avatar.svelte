@@ -35,6 +35,7 @@
 <script lang="ts">
 	import UserRound from "$icon/user-round";
 	import { avatarUrl, avatarWidthFor } from "#lib/avatar.ts";
+	import { gradientCss } from "#lib/avatarGradient.ts";
 	import type { Moderation } from "#lib/api/moderationLabels.ts";
 
 	interface Props {
@@ -69,6 +70,11 @@
 						: undefined))
 	);
 
+	// the gradient shows until the image loads and stays when there is none
+	const placeholder = $derived(
+		did && moderation?.level !== "hide" ? gradientCss(did) : undefined
+	);
+
 	// hidden with a style, not state, a page full of 404s would write state mid-render
 	const hide = (event: Event) => {
 		(event.currentTarget as HTMLImageElement).style.display = "none";
@@ -85,8 +91,11 @@
 	role={handle ? "img" : undefined}
 	aria-label={handle ? `${handle}'s avatar` : undefined}
 	aria-hidden={handle ? undefined : "true"}
+	style:background-image={placeholder}
 >
-	<UserRound class="size-1/2" />
+	{#if !placeholder}
+		<UserRound class="size-1/2" />
+	{/if}
 	{#if source}
 		<img
 			src={source}
