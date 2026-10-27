@@ -92,7 +92,8 @@
 	{:else if search.loading}
 		<Card
 			padding="none"
-			class="flex items-center justify-center p-4xl text-foreground-subtle"
+			border={false}
+			class="flex items-center justify-center p-4xl text-foreground-subtle edge-ring-inset"
 			role="status"
 			aria-label="Searching code"
 		>
@@ -143,7 +144,7 @@
 {/snippet}
 
 {#if repo}
-	<Card class="flex flex-col gap-md">
+	<Card border={false} class="flex flex-col gap-md edge-ring-inset">
 		<SearchBar type="code" bind:query={draft} placeholder="Find files or code..." />
 		{@render resultsList()}
 	</Card>

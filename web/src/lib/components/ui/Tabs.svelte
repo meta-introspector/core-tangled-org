@@ -24,7 +24,7 @@
 		variants: {
 			vertical: {
 				true: {
-					nav: "relative flex w-full flex-col gap-2xs",
+					nav: "relative flex w-full flex-col gap-2xs bg-background-navigation-frame p-xs",
 					plate: "rounded-md bg-background-navigation-item edge-ring-inset inset-ring-border-navigation-item-active",
 					item: "min-h-8 w-full gap-1.5 overflow-hidden rounded-md px-sm py-1.5 typography-paragraph-regular text-foreground-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
 					icon: "size-3.5 shrink-0",

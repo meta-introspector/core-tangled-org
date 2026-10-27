@@ -21,4 +21,4 @@
 	]);
 </script>
 
-<Tabs {tabs} {active} label="Search type" vertical />
+<Tabs {tabs} {active} label="Search type" vertical class="bg-transparent p-0" />

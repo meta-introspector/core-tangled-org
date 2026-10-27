@@ -19,7 +19,11 @@
 	const branches = $derived([...new Set(result.branches ?? [])]);
 </script>
 
-<Card padding="none" class="flex flex-col gap-xs p-sm text-foreground-default">
+<Card
+	padding="none"
+	border={false}
+	class="flex flex-col gap-xs p-sm text-foreground-default edge-ring-inset"
+>
 	<div class="flex items-center gap-2xs px-2xs">
 		<div class="flex min-w-0 items-center gap-1.5 font-medium">
 			<BookMarked class="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />

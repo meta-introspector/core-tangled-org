@@ -9,7 +9,7 @@
 				false: ""
 			},
 			border: {
-				true: "edge-ring-inset",
+				true: "edge-ring",
 				false: ""
 			},
 			background: {
