@@ -1,6 +1,6 @@
 <script lang="ts">
 	import History from "$icon/history";
-	import Route from "$icon/route";
+	import RouteOff from "$icon/route-off";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import PreviewCard from "#lib/components/timeline/PreviewCard.svelte";
@@ -23,7 +23,7 @@
 			{/each}
 		</div>
 	{:else}
-		<PreviewEmpty icon={Route}>
+		<PreviewEmpty icon={RouteOff}>
 			<EmptyState size="inline" message="No recent pages yet." class="justify-center" />
 		</PreviewEmpty>
 	{/if}
