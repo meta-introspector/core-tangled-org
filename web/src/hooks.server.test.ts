@@ -1,8 +1,14 @@
 import { isRedirect } from "@sveltejs/kit";
+import type { ResolveOptions } from "@sveltejs/kit/hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { handle } from "./hooks.server";
 
-const config = vi.hoisted(() => ({ sitemapUrl: "", bobbinUrl: "https://bobbin.test" }));
+const config = vi.hoisted(() => ({
+	sitemapUrl: "",
+	bobbinUrl: "https://bobbin.test",
+	avatarUrl: "https://avatar.test",
+	camoUrl: "https://camo.test"
+}));
 vi.mock("#lib/server/config.ts", () => ({ getConfig: () => config }));
 const repos = vi.hoisted(() => ({ resolveRepoByRepoDid: vi.fn() }));
 vi.mock("#lib/api/repo.ts", () => repos);
@@ -203,5 +209,20 @@ describe("handle: security headers", () => {
 		expect(res.status).toBe(302);
 		expect(res.headers.get("location")).toBe("https://cdn.example.com/a");
 		expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+	});
+});
+
+describe("handle: page head", () => {
+	it("preconnects to the configured avatar and camo services", async () => {
+		const url = new URL("https://next.tangled.org/someone/repo");
+		const event = { url, request: new Request(url), platform: undefined };
+		const resolve = vi.fn(async (_: unknown, opts: ResolveOptions) => {
+			const html = '<link href="%tangled.avatar%" /><link href="%tangled.camo%" />';
+			return new Response(await opts.transformPageChunk?.({ html, done: true }));
+		});
+		const res = await handle({ event, resolve } as unknown as Parameters<typeof handle>[0]);
+		await expect(res.text()).resolves.toBe(
+			'<link href="https://avatar.test" /><link href="https://camo.test" />'
+		);
 	});
 });

@@ -114,9 +114,14 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	// stamp the saved theme onto <html> so the first paint is already right
 	const theme = themeAttribute(themeFromCookies(event.request.headers.get("cookie")));
+	const { avatarUrl, camoUrl } = getConfig();
 
 	const response = await resolve(event, {
-		transformPageChunk: ({ html }) => html.replace("%tangled.theme%", theme),
+		transformPageChunk: ({ html }) =>
+			html
+				.replace("%tangled.theme%", theme)
+				.replace("%tangled.avatar%", avatarUrl)
+				.replace("%tangled.camo%", camoUrl),
 		// sveltekit blocks atcute fetch handler from reading headers
 		// because it assumes backend APIs might return sensitive headers.
 		// this happens when during CSR we run a fetch that was the same
