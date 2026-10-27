@@ -37,6 +37,8 @@
 		z-index: 2147483647;
 		display: flex;
 		gap: 2px;
+		max-width: calc(100vw - 16px);
+		overflow-x: auto;
 		padding: 3px;
 		border-radius: 9px;
 		background: #e5e5e5;

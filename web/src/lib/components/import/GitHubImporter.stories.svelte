@@ -2,33 +2,33 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import GitHubImporterFixture from "#lib/components/import/GitHubImporterFixture.svelte";
+	import DatasetToggle from "#storybook/DatasetToggle.svelte";
+	import {
+		githubImportDatasets,
+		type GitHubImportDatasetName
+	} from "#fixtures/githubImportWorstCase.ts";
 
 	const { Story } = defineMeta({
 		title: "Import/GitHubImporter",
 		component: GitHubImporterFixture,
-		tags: ["autodocs"]
+		tags: ["autodocs"],
+		args: githubImportDatasets.demo
 	});
-	const earlierTask = {
-		id: "task-earlier",
-		ownerDid: "did:plc:alice",
-		createdAt: "2026-09-16T00:00:00Z",
-		jobs: [
-			{
-				id: "job-earlier",
-				name: "delta",
-				knotDid: "did:web:knot.example.test",
-				sourceUrl: "https://github.com/ada/delta.git",
-				private: false,
-				status: "completed",
-				attempts: 1
-			}
-		]
-	};
+	const [alpha, beta] = githubImportDatasets.demo.repos;
 	const respond = (pathname: string) => {
 		if (pathname.includes("getServiceAuth")) return Response.json({ token: "fixture-jwt" });
-		if (pathname.includes("listTasks")) return Response.json({ tasks: [earlierTask] });
+		if (pathname.includes("listTasks"))
+			return Response.json({ tasks: githubImportDatasets.demo.tasks });
 		return Promise.reject(new Error("fixture write rejected"));
 	};
+
+	const datasetOptions: { value: GitHubImportDatasetName; label: string }[] = [
+		{ value: "demo", label: "Demo data" },
+		{ value: "worst", label: "Worst case" },
+		{ value: "empty", label: "Empty" },
+		{ value: "one", label: "One" },
+		{ value: "huge", label: "1,284 repos" }
+	];
 </script>
 
 <Story
@@ -37,11 +37,11 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await waitFor(() =>
-			expect(canvas.getByRole("checkbox", { name: "Select ada/alpha" })).toBeEnabled()
+			expect(canvas.getByRole("checkbox", { name: `Select ${alpha.fullName}` })).toBeEnabled()
 		);
-		await expect(canvas.getByTitle("ada/alpha")).toHaveTextContent("alpha");
-		await userEvent.click(canvas.getByRole("checkbox", { name: "Select ada/alpha" }));
-		await userEvent.click(canvas.getByRole("checkbox", { name: "Select ada/beta" }));
+		await expect(canvas.getByTitle(alpha.fullName)).toHaveTextContent("alpha");
+		await userEvent.click(canvas.getByRole("checkbox", { name: `Select ${alpha.fullName}` }));
+		await userEvent.click(canvas.getByRole("checkbox", { name: `Select ${beta.fullName}` }));
 		await waitFor(() =>
 			expect(canvas.getByRole("button", { name: /migrate 2 repositories/i })).toBeEnabled()
 		);
@@ -49,3 +49,23 @@
 		await waitFor(() => expect(canvas.getAllByText("Failed")).toHaveLength(2));
 	}}
 />
+
+<Story
+	name="Break UI"
+	globals={{ a11y: { manual: true } }}
+	args={{ dataset: "worst" } as never}
+	argTypes={{
+		dataset: { control: "inline-radio", options: datasetOptions.map(({ value }) => value) }
+	} as never}
+	parameters={{ auth: { respond } }}
+>
+	{#snippet template(args, context)}
+		{@const name = ((args as { dataset?: GitHubImportDatasetName }).dataset ??
+			"worst") as GitHubImportDatasetName}
+		{@const set = githubImportDatasets[name]}
+		{#key name}
+			<GitHubImporterFixture repos={set.repos} knots={set.knots} tasks={set.tasks} />
+		{/key}
+		<DatasetToggle storyId={context.id} arg="dataset" value={name} options={datasetOptions} />
+	{/snippet}
+</Story>
