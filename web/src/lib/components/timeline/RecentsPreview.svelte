@@ -17,7 +17,7 @@
 {#snippet content(resolvedItems: RecentItemData[])}
 	{#if resolvedItems.length > 0}
 		<div class="relative flex flex-col p-2xs">
-			<div class="absolute inset-y-0 z-1 w-px bg-border-default" style="left: 1.875rem"></div>
+			<div class="absolute inset-y-0 z-1 w-px bg-border-default" style="left: 1.375rem"></div>
 			{#each resolvedItems as item (recentPath(item))}
 				<RecentItem {item} />
 			{/each}

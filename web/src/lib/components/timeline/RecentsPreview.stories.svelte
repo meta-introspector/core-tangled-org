@@ -74,7 +74,7 @@
 >
 	{#snippet template()}
 		<div class="relative flex flex-col rounded-b bg-background-default">
-			<div class="absolute inset-y-0 w-px bg-border-default" style="left: 1.875rem"></div>
+			<div class="absolute inset-y-0 w-px bg-border-default" style="left: 1.125rem"></div>
 			{#each items.slice(0, 5) as item (recentPath(item))}
 				<RecentItem {item} />
 			{/each}
