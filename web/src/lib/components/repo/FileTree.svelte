@@ -3,9 +3,9 @@
 
 	export const fileRow = tv({
 		slots: {
-			root: "group my-3xs grid items-center gap-md rounded-md px-1.5 py-0.75 hover:bg-background-subtle",
-			link: "hit-area-y-1 flex min-w-0 cursor-pointer items-center gap-xs text-foreground-default no-underline",
-			icon: "text-foreground-placeholder group-hover:text-foreground-default",
+			root: "my-3xs grid items-center gap-md rounded-md px-1.5 py-0.75",
+			link: "hit-area-y-1 flex min-w-0 cursor-pointer items-center gap-xs text-foreground-default no-underline hover:underline",
+			icon: "text-foreground-placeholder",
 			message: "hidden min-w-0 md:col-span-6 md:block",
 			time: "text-right text-foreground-subtle"
 		},
@@ -36,7 +36,6 @@
 	import Folder from "$icon/folder";
 	import FolderInput from "$icon/folder-input";
 	import { splitMessage } from "#lib/api/repo.ts";
-	import { navigatingTo } from "#lib/navPulse.ts";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import type { TreeEntrySummary } from "#lib/components/repo/types.ts";
 	import { encodePathSegments } from "#lib/components/repo/urls.ts";
@@ -88,7 +87,7 @@
 	{#each entries as entry (entry.name)}
 		{@const Glyph = iconFor(entry)}
 		{@const href = resolve(linkFor(entry) as "/")}
-		<div class={row.root()} class:row-breathe={navigatingTo(href)}>
+		<div class={row.root()}>
 			<a {href} class={row.link()}>
 				<span class={row.icon()}>
 					<Glyph class={iconClassFor(entry)} aria-hidden="true" />

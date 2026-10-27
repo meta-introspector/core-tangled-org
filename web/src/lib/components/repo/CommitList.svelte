@@ -32,18 +32,18 @@
 	);
 </script>
 
-<div class="flex flex-col gap-2xs">
+<div class="flex flex-col gap-sm">
 	{#each commits as commit (commit.hash)}
-		<div class="group relative rounded-md px-1.5 py-xs hover:bg-background-subtle">
+		<div class="px-1.5">
 			<a
 				href={resolve(`${base}/commit/${commit.hash}` as "/")}
-				class="wrap-break-word text-foreground-default no-underline after:absolute after:inset-0 hover:no-underline"
+				class="wrap-break-word text-foreground-default no-underline hover:underline"
 			>
 				{commit.subject}
 			</a>
 
 			<div
-				class="mt-1.25 flex flex-wrap items-center gap-xs typography-paragraph-small text-foreground-muted group-hover:text-foreground-default"
+				class="mt-1.25 flex flex-wrap items-center gap-xs typography-paragraph-small text-foreground-muted"
 			>
 				{#if commit.authorHandle || commit.authorName || signOffsByCommit[commit.hash].length > 0}
 					<span class="flex items-center gap-xs">

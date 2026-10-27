@@ -15,15 +15,13 @@
 	const base = $derived(`/${ownerHandle}/${repoName}`);
 </script>
 
-<div class="flex flex-col gap-2xs">
+<div class="flex flex-col gap-sm">
 	{#each tags as tag, index (tag.name)}
-		<div
-			class="group relative flex flex-col gap-3xs rounded-md px-1.5 py-xs hover:bg-background-subtle"
-		>
+		<div class="flex flex-col gap-3xs px-1.5">
 			<div class="flex items-center">
 				<a
 					href={resolve(`${base}/tags/${encodeURIComponent(tag.name)}` as "/")}
-					class="truncate text-foreground-default no-underline after:absolute after:inset-0 hover:no-underline"
+					class="truncate text-foreground-default no-underline hover:underline"
 				>
 					{tag.name}
 				</a>
@@ -33,7 +31,7 @@
 					{#if tag.when}
 						<TimeAgo
 							value={tag.when}
-							class="typography-paragraph-regular text-foreground-muted group-hover:text-foreground-default"
+							class="typography-paragraph-regular text-foreground-muted"
 						/>
 					{/if}
 					{#if index === 0}

@@ -16,15 +16,13 @@
 	const base = $derived(`/${ownerHandle}/${repoName}`);
 </script>
 
-<div class="flex flex-col gap-2xs">
+<div class="flex flex-col gap-sm">
 	{#each branches as branch (branch.name)}
-		<div
-			class="group relative flex min-h-8 items-center overflow-hidden rounded-md px-1.5 py-2xs hover:bg-background-subtle"
-		>
+		<div class="flex items-center overflow-hidden px-1.5">
 			<div class="flex min-w-0 flex-1 items-center gap-xs">
 				<a
 					href={resolve(`${base}/tree/${encodeURIComponent(branch.name)}` as "/")}
-					class="truncate text-foreground-default no-underline after:absolute after:inset-0 hover:no-underline"
+					class="truncate text-foreground-default no-underline hover:underline"
 				>
 					{branch.name}
 				</a>
@@ -32,7 +30,7 @@
 					<Separator variant="dot" class="shrink-0 text-foreground-subtle!" />
 					<TimeAgo
 						value={branch.when}
-						class="shrink-0 typography-paragraph-small whitespace-nowrap text-foreground-muted group-hover:text-foreground-default"
+						class="shrink-0 typography-paragraph-small whitespace-nowrap text-foreground-muted"
 					/>
 				{/if}
 				{#if branch.isDefault}

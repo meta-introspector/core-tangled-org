@@ -36,7 +36,7 @@
 {:else}
 	<span class="flex items-center gap-xs font-medium text-foreground-default">
 		<Glyph class="size-3.5 shrink-0" aria-hidden="true" />
-		{title}
+		<span class="group-hover:underline">{title}</span>
 		{#if count !== undefined}
 			<span class="mt-px rounded-md bg-background-inset px-2xs typography-paragraph-small">
 				{formattedCount}
