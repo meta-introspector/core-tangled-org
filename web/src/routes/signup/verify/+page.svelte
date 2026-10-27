@@ -11,6 +11,7 @@
 	} from "#lib/api/signup.ts";
 	import { createAction } from "#lib/action.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
+	import Logo from "#lib/components/ui/Logo.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
 	import Field from "#lib/components/ui/Field.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
@@ -231,13 +232,7 @@
 
 <section class="flex w-full max-w-compact min-w-0 flex-col gap-2xl">
 	<a href={appPath("/")} class="translate-x-[5%] self-center no-underline hover:no-underline">
-		<img
-			src="/logos/logotype.svg"
-			alt="tangled"
-			width="118"
-			height="31"
-			class="block w-48 dark:invert"
-		/>
+		<Logo wordmark class="text-foreground block h-auto w-48" />
 	</a>
 
 	{#if done}

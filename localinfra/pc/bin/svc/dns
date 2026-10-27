@@ -3,4 +3,5 @@
 default='exec "$DNS_BIN" --keep-in-foreground --conf-file=/dev/null --pid-file= --no-hosts --no-resolv \
 	--bind-interfaces --listen-address=127.0.0.1 --port="$TNGL_DNS_PORT" \
 	--address=/tngl.boltless.dev/$TNGL_IP --address=/octostub.dev/$TNGL_IP ${TNGL_DNS_UPSTREAM:+--server=$TNGL_DNS_UPSTREAM}'
+ulimit -n 4096
 exec sh -c "${DNS_CMD:-$default}"
