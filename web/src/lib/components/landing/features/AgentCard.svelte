@@ -16,9 +16,7 @@
 	/*
 	 * Designed for humans and agents: a person's profile and an agent's, as the same plate
 	 * laid flat in iso, each with the profile page's activity chart — a stat per month, the
-	 * months joined by curves, green rising and red falling. The two are told apart only by
-	 * the face and the agent's thread-coloured rim, and a thread with a shield knotted on it
-	 * runs from one to the other: the person vouches for the agent. Pointing at a month (or
+	 * months joined by curves, green rising and red falling. Pointing at a month (or
 	 * tapping it) moves the highlight to it on both charts at once, so they read side by
 	 * side. Once it's on screen the plates rise, the curves draw and the stats land.
 	 */
@@ -125,6 +123,7 @@
 	};
 	let playing = $state(false);
 	const live = new Live(0.5);
+	const reveal = $props.id();
 	$effect(() => {
 		if (live.running) playing = true;
 	});
@@ -205,9 +204,22 @@
 				</section>
 			{/each}
 			<svg class="ag-thread" viewBox="0 0 300 360" aria-hidden="true">
+				<mask id={reveal}>
+					<path
+						class="ag-reveal"
+						d="M -30 180 L -30 240 C -30 270, -30 290, 0 290"
+						pathLength="1"
+					/>
+				</mask>
 				<path
-					d="M 0 70 C -30 70, -30 90, -30 120 L -30 240 C -30 270, -30 290, 0 290"
+					class="ag-tie"
+					d="M 0 70 C -30 70, -30 90, -30 120 L -30 180"
 					pathLength="1"
+				/>
+				<path
+					class="ag-dash"
+					d="M -30 180 L -30 240 C -30 270, -30 290, 0 290"
+					mask="url(#{reveal})"
 				/>
 			</svg>
 			<span class="ag-knot" role="img" aria-label="vouched for"><ShieldCheck /></span>

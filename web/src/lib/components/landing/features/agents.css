@@ -68,10 +68,10 @@
 			translate 1s var(--ease-glide);
 		transition-delay: calc(0.1s + var(--p) * 0.25s);
 	}
-	/* The agent: the same plate, its rim in the thread's colour. */
 	.ag-p.is-agent {
-		--ag-edge: color-mix(in srgb, var(--thread) 55%, var(--hl-edge));
-		--ag-tint: var(--thread);
+		--ag-edge: var(--hl-mid);
+		--ag-sel: var(--hl-side);
+		background: var(--hl-sheen), var(--color-background-subtle);
 	}
 	.ag-plane.on .ag-p {
 		opacity: 1;
@@ -91,9 +91,9 @@
 		width: 28px;
 		height: 28px;
 		border-radius: 50%;
-		background: color-mix(in srgb, var(--ag-tint, var(--ink)) 12%, var(--av-gap));
-		box-shadow: inset 0 0 0 1px var(--ag-edge, var(--hl-mid));
-		color: color-mix(in srgb, var(--ag-tint, var(--ink)) 70%, var(--muted));
+		background: color-mix(in srgb, var(--ink) 6%, var(--av-gap));
+		box-shadow: inset 0 0 0 1px var(--hl-mid);
+		color: color-mix(in srgb, var(--ink) 70%, var(--muted));
 
 		svg {
 			width: 14px;
@@ -111,11 +111,11 @@
 			width: 58px;
 			height: 5px;
 			border-radius: 3px;
-			background: color-mix(in srgb, var(--ink) 55%, transparent);
+			background: color-mix(in srgb, var(--ink) 25%, transparent);
 		}
 		i + i {
 			width: 38px;
-			background: color-mix(in srgb, var(--ink) 20%, transparent);
+			background: color-mix(in srgb, var(--ink) 12%, transparent);
 		}
 	}
 	.ag-title {
@@ -140,7 +140,7 @@
 		position: absolute;
 		inset: 0 auto 0 0;
 		width: 25%;
-		background: var(--glass-solid-hover);
+		background: var(--ag-sel, var(--glass-solid-hover));
 		translate: calc(var(--t) * 100%) 0;
 	}
 	.ag-col {
@@ -263,15 +263,27 @@
 		pointer-events: none;
 
 		path {
-			stroke: var(--thread);
+			stroke: var(--hl-edge);
 			stroke-width: 1.5;
 			stroke-linecap: round;
+		}
+		.ag-dash {
+			stroke-dasharray: 4 4;
+		}
+		.ag-tie,
+		.ag-reveal {
 			stroke-dasharray: 1;
 			stroke-dashoffset: 1;
-			transition: stroke-dashoffset 1.1s var(--ease-in-out) 0.9s;
+		}
+		.ag-tie {
+			transition: stroke-dashoffset 0.55s ease-in 0.9s;
+		}
+		.ag-reveal {
+			stroke: white;
+			transition: stroke-dashoffset 0.55s ease-out 1.45s;
 		}
 	}
-	.ag-plane.on .ag-thread path {
+	.ag-plane.on .ag-thread :is(.ag-tie, .ag-reveal) {
 		stroke-dashoffset: 0;
 	}
 	.ag-knot {
@@ -286,8 +298,8 @@
 		border-radius: 50%;
 		background: var(--hl-plate);
 		box-shadow:
-			0 0 0 1px var(--thread),
-			1.06px 1.93px 0 0 var(--thread);
+			0 0 0 1px var(--hl-edge),
+			1.06px 1.93px 0 0 var(--hl-edge);
 		color: var(--accent-text);
 		opacity: 0;
 		scale: 0.6;
@@ -309,7 +321,7 @@
 		.ag-p,
 		.ag-curves path,
 		.ag-stat,
-		.ag-thread path,
+		.ag-thread :is(.ag-tie, .ag-reveal),
 		.ag-knot {
 			transition-delay: 0s;
 		}
