@@ -3,6 +3,7 @@
 	import { expect } from "storybook/test";
 	import { feed, trending } from "#fixtures/timeline.ts";
 	import TimelineView from "#lib/components/timeline/TimelineView.svelte";
+	import { installPendingOnboarding, mintServiceAuth } from "#storybook/pendingOnboarding.ts";
 
 	const { Story } = defineMeta({
 		title: "Timeline/TimelineView",
@@ -24,6 +25,16 @@
 <Story name="Global" />
 
 <Story name="Following" args={{ followingOnly: true }} />
+
+<Story
+	name="Onboarding nudge"
+	args={{ onboardingNudge: true }}
+	beforeEach={installPendingOnboarding}
+	parameters={{ auth: { respond: mintServiceAuth } }}
+	play={async ({ canvas }) => {
+		await expect(await canvas.findByTestId("onboardingNudge")).toBeVisible();
+	}}
+/>
 
 <!-- signed out drops the toggle, and the inbox rail asks you to log in -->
 <Story name="Signed out" args={{ signedIn: false }} parameters={{ auth: false }} />

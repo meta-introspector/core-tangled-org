@@ -34,6 +34,7 @@
 	announcements={data.announcements}
 	followingOnly={followingOnly && signedIn}
 	{signedIn}
+	onboardingNudge
 	basePath="/timeline"
 	onRefresh={refresh}
 />

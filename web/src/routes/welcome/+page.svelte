@@ -42,7 +42,8 @@
 	import {
 		markOnboardingDone,
 		markProfileImported,
-		profileImported
+		profileImported,
+		rememberNudge
 	} from "#lib/auth/onboarding.ts";
 	import { bumpAvatar } from "#lib/avatar.ts";
 	import type { PageData } from "./$types";
@@ -338,9 +339,13 @@
 		const ctx = pocket();
 		if (!ctx || profileExists || onboardingStarted) return;
 		onboardingStarted = true;
-		void startOnboarding(ctx).catch(() => {
-			onboardingStarted = false;
-		});
+		const did = auth.currentDid;
+		void startOnboarding(ctx).then(
+			(state) => rememberNudge(did, state),
+			() => {
+				onboardingStarted = false;
+			}
+		);
 	});
 
 	let onboardingCompleted = false;
@@ -348,9 +353,13 @@
 		const ctx = pocket();
 		if (!ctx || step !== LAST_STEP || onboardingCompleted) return;
 		onboardingCompleted = true;
-		void completeOnboarding(ctx).catch(() => {
-			onboardingCompleted = false;
-		});
+		const did = auth.currentDid;
+		void completeOnboarding(ctx).then(
+			(state) => rememberNudge(did, state),
+			() => {
+				onboardingCompleted = false;
+			}
+		);
 	});
 
 	onDestroy(() => {

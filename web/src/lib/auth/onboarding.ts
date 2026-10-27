@@ -1,4 +1,5 @@
 import { browser } from "$app/env";
+import { showsOnboardingNudge, type OnboardingState } from "#lib/api/preferences.ts";
 
 const KEY_PREFIX = "tangled.onboarding.";
 
@@ -47,4 +48,14 @@ export const profileImported = (did: string): boolean => read(did).profile !== n
 
 export const markProfileImported = (did: string): void => {
 	write(did, { profile: new Date().toISOString() });
+};
+
+export const NUDGE_COOKIE = "tangled.onboardingNudge";
+
+export const rememberNudge = (did: string | null, state: OnboardingState | null): void => {
+	if (!browser || !did) return;
+	const secure = location.protocol === "https:" ? "; secure" : "";
+	document.cookie = showsOnboardingNudge(state)
+		? `${NUDGE_COOKIE}=${encodeURIComponent(did)}; path=/; max-age=31536000; samesite=lax${secure}`
+		: `${NUDGE_COOKIE}=; path=/; max-age=0; samesite=lax`;
 };

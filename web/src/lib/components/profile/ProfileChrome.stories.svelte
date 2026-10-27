@@ -5,6 +5,7 @@
 	import OrganizationOverviewTab from "#lib/components/profile/organization/OrganizationOverviewTab.svelte";
 	import { clear as clearCache } from "#lib/api/cache.ts";
 	import ProfileChrome from "#lib/components/profile/ProfileChrome.svelte";
+	import { installPendingOnboarding } from "#storybook/pendingOnboarding.ts";
 	import OverviewTab from "#lib/components/profile/tabs/OverviewTab.svelte";
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import type {
@@ -268,6 +269,26 @@
 </Story>
 
 <Story name="Skeleton fixture" asChild play={userOverview} parameters={{ auth: true }}>
+	<ProfileChrome
+		{identity}
+		{profile}
+		loadedCounts={counts}
+		notJoined={false}
+		bobbinUrl="https://bobbin.example.test"
+		activeTab="overview"
+		{content}
+	/>
+</Story>
+
+<Story
+	name="Onboarding nudge on your own profile"
+	asChild
+	beforeEach={installPendingOnboarding}
+	parameters={{ auth: { ...ownProfile.auth, respond: mintServiceAuth } }}
+	play={async ({ canvas }) => {
+		await expect(await canvas.findByTestId("onboardingNudge")).toBeVisible();
+	}}
+>
 	<ProfileChrome
 		{identity}
 		{profile}

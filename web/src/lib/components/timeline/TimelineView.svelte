@@ -31,6 +31,7 @@
 		notifications,
 		followingOnly = false,
 		signedIn = false,
+		onboardingNudge = false,
 		basePath,
 		onRefresh
 	}: {
@@ -42,6 +43,7 @@
 		notifications?: NotificationSummary[] | Promise<NotificationSummary[]>;
 		followingOnly?: boolean;
 		signedIn?: boolean;
+		onboardingNudge?: boolean;
 		/** route the global/following toggle stays on, e.g. "/" or "/timeline" */
 		basePath: string;
 		onRefresh?: () => void;
@@ -79,20 +81,21 @@
 <div
 	class="mx-auto flex w-full max-w-[1920px] flex-col md:grid md:grid-cols-[minmax(0,25rem)_minmax(0,37.5rem)_minmax(0,25rem)] md:items-start md:justify-center"
 >
-	<!-- left rail: desktop only, scrolls independently of the feed -->
 	<div
-		class="hidden md:sticky md:top-0 md:col-start-1 md:row-start-2 md:flex md:h-screen md:w-full md:max-w-100 md:flex-col md:gap-md md:overflow-y-auto md:p-md"
+		class="flex flex-col md:sticky md:top-0 md:col-start-1 md:row-start-2 md:h-screen md:w-full md:max-w-100 md:gap-md md:overflow-y-auto md:p-md"
 	>
-		<NotificationsPreview {signedIn} {notifications} />
-		<RecentsPreview items={recents.items} />
+		{#if signedIn && onboardingNudge}
+			<OnboardingNudge class="max-md:px-xs max-md:pt-md" />
+		{/if}
+		<div class="contents max-md:hidden">
+			<NotificationsPreview {signedIn} {notifications} />
+			<RecentsPreview items={recents.items} />
+		</div>
 	</div>
 
 	<div
 		class="order-2 flex flex-col gap-md px-xs pt-2xl md:order-0 md:col-start-2 md:row-start-1 md:mx-auto md:w-full md:max-w-150 md:px-none"
 	>
-		{#if signedIn}
-			<OnboardingNudge />
-		{/if}
 		<div class="flex items-center justify-between">
 			<h1 class="flex items-center gap-xs pl-xs typography-heading-4">
 				<GalleryVertical class="size-lg" aria-hidden="true" />
