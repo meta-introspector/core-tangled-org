@@ -1,0 +1,85 @@
+---
+import Base from "../layouts/Base.astro";
+import Avatar from "$lib/components/ui/Avatar.svelte";
+import LayerCard from "$lib/components/ui/LayerCard.svelte";
+import LayerCardPrimary from "$lib/components/ui/LayerCardPrimary.svelte";
+import LayerCardSecondary from "$lib/components/ui/LayerCardSecondary.svelte";
+import FeedButton from "../components/FeedButton.svelte";
+import { avatarSrc, formatDate, getPosts, type Post } from "../lib/posts";
+
+const [latest, ...rest] = await getPosts();
+const byline = ({ data }: Post) => data.authors.map((author) => author.name).join(", ");
+---
+
+<Base title="The Tangled Blog" description="All the ropes and scaffolding.">
+	<header class="mb-2xl">
+		<h1 class="title">The Tangled Blog</h1>
+		<div class="flex items-end justify-between gap-md mt-2xs">
+			<p class="lede">All the ropes and scaffolding.</p>
+			<div class="flex h-[1lh] shrink-0 items-center typography-heading-2">
+				<FeedButton client:load value={new URL("/feed.xml", Astro.site).href} />
+			</div>
+		</div>
+	</header>
+
+	{
+		latest && (
+			<LayerCard as="a" href={`/${latest.data.slug}`} class="mb-xl bg-background-default hover:bg-background-subtle transition-colors">
+				<LayerCardSecondary class="flex-col items-stretch gap-xs p-xs!">
+					<span class="meta flex items-center justify-between gap-md">
+						<span class="flex items-center gap-xs">
+							<span class="flex -space-x-1.5">
+								{latest.data.authors.map((a) => <Avatar src={avatarSrc(a.handle)} handle={a.handle} size="small" />)}
+							</span>
+							{byline(latest)}
+							{latest.data.draft && " · draft"}
+						</span>
+						<time datetime={latest.data.date.toISOString()} class="shrink-0 tabular-nums pr-2xs">
+							{formatDate(latest.data.date)}
+						</time>
+					</span>
+					<span class="flex flex-col gap-2xs">
+						<span class="typography-heading-4 leading-tight text-pretty text-foreground-default">{latest.data.title}</span>
+						<span class="typography-paragraph-large leading-tight text-pretty">{latest.data.subtitle}</span>
+					</span>
+				</LayerCardSecondary>
+				{latest.data.image && (
+					<LayerCardPrimary padding="none">
+						<img src={latest.data.image} alt="" class="aspect-[1200/630] w-full bg-background-inset object-cover" />
+					</LayerCardPrimary>
+				)}
+			</LayerCard>
+		)
+	}
+
+	<ul class="panel divide-y divide-border-default overflow-clip">
+		{
+			rest.map((post) => (
+				<li>
+					<a
+						href={`/${post.data.slug}`}
+						class="flex flex-col gap-xs px-sm py-md transition-colors hover:bg-background-subtle"
+					>
+						<span class="flex items-baseline justify-between gap-md">
+							<span class="typography-paragraph-large leading-tight font-medium text-pretty flex flex-row items-center gap-xs">
+								{post.data.title}
+								{post.data.draft && <span class="font-normal text-foreground-subtle">· draft</span>}
+							</span>
+							<span class="flex shrink-0 items-center gap-xs">
+								<time datetime={post.data.date.toISOString()} class="meta tabular-nums">
+									{formatDate(post.data.date)}
+								</time>
+							</span>
+						</span>
+						<span class="flex flex-row justify-between items-center gap-2">
+    						<span class="line-clamp-2 typography-paragraph-large leading-tight text-pretty text-foreground-muted">{post.data.subtitle}</span>
+    						<span class="flex -space-x-1.5">
+    							{post.data.authors.map((a) => <Avatar src={avatarSrc(a.handle)} handle={a.handle} size="small" />)}
+    						</span>
+						</span>
+					</a>
+				</li>
+			))
+		}
+	</ul>
+</Base>

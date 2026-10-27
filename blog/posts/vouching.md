@@ -14,10 +14,6 @@ authors:
 draft: false
 ---
 
-<picture>
-  <img class="h-auto max-w-full" src="https://assets.tangled.network/vouch.png">
-</picture>
-
 Tangled now has native support for
 [vouching](https://github.com/mitchellh/vouch/)! You can
 vouch or denounce users that you interact with. Vouched

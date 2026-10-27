@@ -1,0 +1,6 @@
+node_modules/
+dist/
+.astro/
+# copied from nix/pkgs/web-static-files.nix, same as the docs
+public/fonts/
+public/logos/

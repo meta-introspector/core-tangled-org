@@ -4,6 +4,8 @@ when:
     paths:
       - blog/**
       - cmd/blog/**
+      - web/src/**
+      - nix/pkgs/blog.nix
 
 engine: microvm
 image: nixos
@@ -14,12 +16,12 @@ dependencies:
 steps:
   - name: build blog
     command: |
-      nix build .#blog --impure
+      nix build .#blog
 
   - name: deploy
     command: |
-      npx --yes wrangler pages deploy --branch master --project-name tangled-blog ./result
+      npx --yes wrangler pages deploy --branch master --project-name tangled-blog ./result/
 
   - name: publish standard.site records
     command: |
-      $(nix build .#blog.bin --impure --no-link --print-out-paths)/bin/blog publish
+      $(nix build .#blog.bin --no-link --print-out-paths)/bin/blog publish

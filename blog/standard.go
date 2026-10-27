@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"html/template"
 	"reflect"
 	"strings"
 
@@ -27,10 +26,6 @@ func PublicationURI() string {
 
 func (p Post) DocumentRkey() string {
 	return p.Meta.Rkey
-}
-
-func (p Post) DocumentURI() template.URL {
-	return template.URL(fmt.Sprintf("at://%s/%s/%s", RepoDID, documentNSID, p.DocumentRkey()))
 }
 
 func publicationRecord() map[string]any {

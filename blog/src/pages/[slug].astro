@@ -1,0 +1,47 @@
+---
+import { render } from "astro:content";
+import Base from "../layouts/Base.astro";
+import Avatar from "$lib/components/ui/Avatar.svelte";
+import MarkupLightbox from "../components/MarkupLightbox.svelte";
+import SignupBanner from "../components/SignupBanner.svelte";
+import { avatarSrc, formatDate, getPosts, profileUrl, type Post } from "../lib/posts";
+
+export const getStaticPaths = async () =>
+	(await getPosts()).map((post) => ({ params: { slug: post.data.slug }, props: { post } }));
+
+const { post } = Astro.props as { post: Post };
+const { Content } = await render(post);
+const { title, subtitle, date, authors, image, draft } = post.data;
+---
+
+<Base title={`${title} · The Tangled Blog`} description={subtitle} {image} type="article">
+	<article>
+		<header class="mb-2xl">
+			{image && <img src={image} alt="" width="1200" height="630" class="mb-xl h-auto w-full rounded-md border border-border-default" />}
+			<h1 class="title">{title}</h1>
+			{subtitle && <p class="mt-xs lede">{subtitle}</p>}
+			<p class="meta mt-xl flex flex-wrap items-center gap-x-sm gap-y-2xs">
+				{
+					authors.map((author) => (
+						<a href={profileUrl(author.handle)} class="inline-flex items-center gap-1.5 text-foreground-default hover:underline">
+							<Avatar src={avatarSrc(author.handle)} handle={author.handle} size="large" />
+							{author.name}
+						</a>
+					))
+				}
+				<span>
+					<time datetime={date.toISOString()}>{formatDate(date)}</time>
+					{draft && " · draft"}
+				</span>
+			</p>
+		</header>
+
+		<div class="markup post">
+			<Content />
+		</div>
+
+		<SignupBanner />
+	</article>
+
+	<MarkupLightbox client:load />
+</Base>

@@ -1,0 +1,12 @@
+{
+  "extends": "astro/tsconfigs/strict",
+  "include": [".astro/types.d.ts", "**/*"],
+  "exclude": ["dist"],
+  "compilerOptions": {
+    "types": ["unplugin-icons/types/svelte"],
+    "paths": {
+      "$lib/*": ["../web/src/lib/*"],
+      "$app/paths": ["./src/stubs/app-paths.ts"]
+    }
+  }
+}

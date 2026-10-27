@@ -1,46 +1,42 @@
 {
+  buildNpmPackage,
   buildGoApplication,
-  runCommandLocal,
   modules,
-  appview-static-files,
-  sqlite-lib,
   src,
-}: let
-  blog-bin = buildGoApplication {
+  web-static-files,
+}:
+buildNpmPackage {
+  pname = "tangled-blog";
+  version = "0.0.1";
+
+  # the blog renders the web app's ui components and theme straight from
+  # web/src, so the build needs the repo root too
+  inherit src;
+  sourceRoot = "${src.name}/blog";
+
+  npmDepsHash = "sha256-ZJSs4Iv0aUC6IYk0pJbXIVUaGXrLNrcNmKDGfN8iP0U=";
+
+  env.ASTRO_TELEMETRY_DISABLED = "1";
+
+  # same self-hosted fonts and logos as the web app (web/src/fonts.css)
+  preBuild = ''
+    mkdir -p public/fonts public/logos
+    cp -f ${web-static-files}/fonts/* public/fonts/
+    cp -f ${web-static-files}/logos/* public/logos/
+  '';
+
+  installPhase = ''
+    runHook preInstall
+    cp -r dist $out
+    runHook postInstall
+  '';
+
+  # `blog publish`, which mirrors the posts to the pds as standard.site records
+  passthru.bin = buildGoApplication {
     pname = "blog";
     version = "0.1.0";
     inherit src modules;
-
-    postUnpack = ''
-      pushd source
-      mkdir -p appview/pages/static
-      cp -frv ${appview-static-files}/* appview/pages/static
-      popd
-    '';
-
     doCheck = false;
     subPackages = ["cmd/blog"];
-
-    tags = ["libsqlite3"];
-    env.CGO_CFLAGS = "-I ${sqlite-lib}/include ";
-    env.CGO_LDFLAGS = "-L ${sqlite-lib}/lib";
-    CGO_ENABLED = 1;
   };
-in
-  runCommandLocal "blog" {
-    passthru.bin = blog-bin;
-    TANGLED_AVATAR_SHARED_SECRET = builtins.getEnv "TANGLED_AVATAR_SHARED_SECRET";
-  } ''
-    mkdir -p working
-    cp -r --no-preserve=mode ${src}/blog working/
-    cp -r --no-preserve=mode ${src}/appview working/
-
-    mkdir -p working/appview/pages/static
-    cp -fr --no-preserve=mode ${appview-static-files}/* working/appview/pages/static/
-
-    cd working
-    ${blog-bin}/bin/blog build
-
-    mkdir -p $out
-    cp -r build/. $out/
-  ''
+}

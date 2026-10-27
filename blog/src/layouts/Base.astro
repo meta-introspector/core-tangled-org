@@ -1,0 +1,58 @@
+---
+import "../styles/global.css";
+import Logo from "$lib/components/ui/Logo.svelte";
+import Footer from "$lib/components/shell/Footer.svelte";
+
+interface Props {
+	title: string;
+	description: string;
+	image?: string;
+	type?: "website" | "article";
+}
+
+const { title, description, image, type = "website" } = Astro.props;
+const canonical = new URL(Astro.url.pathname, Astro.site).href;
+const ogImage = image ?? "https://assets.tangled.network/tangled_og.png";
+---
+
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+		<title>{title}</title>
+		<meta name="description" content={description} />
+		<link rel="canonical" href={canonical} />
+		<link rel="alternate" type="application/atom+xml" title="The Tangled Blog" href="/feed.xml" />
+		<link rel="icon" href="/logos/dolly.ico" sizes="48x48" />
+		<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+		<link rel="apple-touch-icon" href="/logos/dolly.png" />
+		<meta property="og:site_name" content="Tangled" />
+		<meta property="og:type" content={type} />
+		<meta property="og:title" content={title} />
+		<meta property="og:description" content={description} />
+		<meta property="og:url" content={canonical} />
+		<meta property="og:image" content={ogImage} />
+		<meta property="og:image:width" content="1200" />
+		<meta property="og:image:height" content="630" />
+		<meta name="twitter:card" content="summary_large_image" />
+		<meta name="twitter:title" content={title} />
+		<meta name="twitter:description" content={description} />
+		<meta name="twitter:image" content={ogImage} />
+	</head>
+	<body>
+		<header class="px-lg pt-lg md:px-3xl md:pt-2xl">
+			<a href="/" class="inline-flex" aria-label="The Tangled Blog">
+				<Logo wordmark alpha class="h-6" />
+			</a>
+		</header>
+
+		<main class="flex-1 px-lg pt-4xl pb-5xl md:pt-5xl">
+			<div class="mx-auto max-w-column">
+				<slot />
+			</div>
+		</main>
+
+		<Footer variant="minimal" />
+	</body>
+</html>

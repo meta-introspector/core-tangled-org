@@ -15,9 +15,6 @@ authors:
 
 *This was originally sent as an email.*
 
-![newsletter
-graphic](https://assets.tangled.network/blog/newsletter-01.png)
-
 Hello Tanglers! We're excited to kick off the first ever issue of our
 newsletter. We haven't settled on a cutesy name for it yet --
 "untangled"? Or simply "tangled weekly"? Let us know!
