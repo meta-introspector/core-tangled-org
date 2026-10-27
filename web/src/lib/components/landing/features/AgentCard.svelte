@@ -113,13 +113,10 @@
 	let width: number | undefined = $state();
 	/** The month highlighted on both charts: the current one, as on the profile page. */
 	let month = $state(3);
-	// the tint follows the pointer across the months on a spring, in columns, and settles on
-	// the chosen month when it leaves
 	const tint = new Spring(3, { stiffness: 0.12, damping: 0.55 });
-	const slide = (to: number) => tint.set(to, { instant: prefersReducedMotion.current });
 	const choose = (c: number) => {
 		month = c;
-		slide(c);
+		tint.set(c, { instant: prefersReducedMotion.current });
 	};
 	let playing = $state(false);
 	const live = new Live(0.5);
@@ -166,12 +163,7 @@
 								style:--c={c}
 								aria-pressed={c === month}
 								aria-label={name}
-								onpointermove={(event) => {
-									month = c;
-									const x = event.offsetX / event.currentTarget.clientWidth;
-									slide(Math.min(3, Math.max(0, c + x - 0.5)));
-								}}
-								onpointerleave={() => slide(month)}
+								onpointerenter={() => choose(c)}
 								onfocus={() => choose(c)}
 								onclick={() => {
 									choose(c);
