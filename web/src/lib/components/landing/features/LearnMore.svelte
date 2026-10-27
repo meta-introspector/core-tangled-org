@@ -10,7 +10,7 @@
 	{href}
 	target="_blank"
 	rel="noopener noreferrer"
-	class="inline-flex w-fit items-center gap-2xs whitespace-nowrap text-foreground-default underline decoration-border-strong underline-offset-4 hover:decoration-foreground-default"
+	class="inline-flex w-fit items-center gap-2xs border-b border-border-strong pb-0.5 whitespace-nowrap text-foreground-default hover:border-foreground-default"
 >
 	{label}
 	<ArrowRight class="size-4" aria-hidden="true" />
