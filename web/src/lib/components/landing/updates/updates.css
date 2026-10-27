@@ -70,10 +70,6 @@
 		@media (width >= 64rem) {
 			--ru-bleed: calc(var(--bleed) + var(--gutter));
 		}
-		/* One card at a time on phones: each keeps its own height. */
-		@media (width < 48rem) {
-			align-items: flex-start;
-		}
 	}
 	.ru-row::-webkit-scrollbar {
 		display: none;
