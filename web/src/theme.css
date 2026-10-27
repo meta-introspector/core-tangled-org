@@ -84,6 +84,7 @@
 	--spacing-3xl: 2.5rem;
 	--spacing-4xl: 3rem;
 	--spacing-5xl: 4rem;
+	--spacing-word: 0.236em;
 
 	--container-*: initial;
 	--container-compact: 28rem;
