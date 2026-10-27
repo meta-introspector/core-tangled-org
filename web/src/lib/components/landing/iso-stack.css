@@ -1,5 +1,11 @@
 @reference "../../../app.css";
 
+@property --lit {
+	syntax: "<number>";
+	inherits: true;
+	initial-value: 1;
+}
+
 /* ---------- The hero's notification stack (IsoStack.svelte) ---------- */
 .landing {
 	.iso {
@@ -20,18 +26,23 @@
 		place-items: center;
 		width: 420px;
 		height: 240px;
-		transition: translate 0.7s var(--ease-glide);
+		transition:
+			translate 0.7s var(--ease-glide),
+			--lit 0.5s ease;
 		pointer-events: none;
 		@starting-style {
 			translate: calc(var(--x) - var(--ax)) calc(var(--y) - var(--ay) - 44px);
 		}
 	}
-	/* The card: a hairline plate on the vouch chat's iso plane, mirrored to rise to the right. Further down the stack its strokes
-     and text dim (--o), but the plate stays opaque, so nothing under it shows through. */
+	/* The card: a hairline plate on the vouch chat's iso plane, mirrored to rise to the right. */
 	.icard {
 		--rim: var(--hl-edge);
 		--rim-inset: -1px;
 		--av: 36px;
+		--fade: linear-gradient(
+			color-mix(in srgb, var(--bg) calc((1 - var(--lit)) * 100%), transparent) 0 0
+		);
+		--glass-bg: var(--fade), var(--glass-fill);
 		position: relative;
 		grid-area: 1 / 1;
 		box-sizing: border-box;
@@ -51,13 +62,9 @@
 		}
 	}
 	.icard::before,
-	.icard::after {
-		transition: opacity 0.5s ease;
-		opacity: var(--o);
-	}
+	.icard::after,
 	.icard > * {
-		transition: opacity 0.5s ease;
-		opacity: var(--o);
+		opacity: var(--lit);
 	}
 	.ii.gone .icard {
 		opacity: 0;
@@ -65,7 +72,7 @@
 	/* The plate's thickness: its silhouette again, --hl-depth straight down the screen. */
 	.icard.rim-copy {
 		translate: 0 var(--hl-depth);
-		background: var(--hl-side);
+		background: var(--fade), var(--hl-side);
 	}
 
 	/* A party shrinks to fit the card and its name ends in an ellipsis, so a long handle or

@@ -72,11 +72,11 @@
 	 *  straight down, so a card keeps its size all the way. One more, under them, is where
 	 *  the oldest fades out. */
 	const SLOTS = [
-		{ x: 162, y: 120, o: 1 },
-		{ x: 162, y: 164, o: 0.75 },
-		{ x: 162, y: 208, o: 0.5 },
-		{ x: 162, y: 252, o: 0.3 },
-		{ x: 162, y: 296, o: 0 }
+		{ x: 162, y: 120, lit: 1 },
+		{ x: 162, y: 164, lit: 0.75 },
+		{ x: 162, y: 208, lit: 0.5 },
+		{ x: 162, y: 252, lit: 0.3 },
+		{ x: 162, y: 296, lit: 0 }
 	];
 	const SHOWN = 4;
 	/** Between the cards landing on load, bottom one first. */
@@ -218,7 +218,7 @@
 				inert={i >= SHOWN}
 				style:--x="{slot.x}px"
 				style:--y="{slot.y}px"
-				style:--o={slot.o}
+				style:--lit={slot.lit}
 				style:z-index={10 - i}
 			>
 				<span class="icard composite rim rim-copy" aria-hidden="true"></span>
