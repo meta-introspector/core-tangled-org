@@ -12,8 +12,6 @@
 	let { updates }: { updates: Update[] } = $props();
 
 	const thread = getThread();
-
-	let scrolled = $state(false);
 </script>
 
 <Section class="ru" id="updates">
@@ -33,8 +31,7 @@
 		<ul
 			class="ru-row"
 			aria-label="Recent updates from Tangled"
-			data-scrolled={scrolled || undefined}
-			onscroll={(e) => (scrolled = e.currentTarget.scrollLeft > 0)}
+			style:--ru-count={updates.length}
 		>
 			{#each updates as u (u.id)}
 				<li><UpdateCard update={u} /></li>

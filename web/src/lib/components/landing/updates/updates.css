@@ -1,12 +1,6 @@
 @reference "../../../../app.css";
 
 /* ---------- Recent updates (RecentUpdates.svelte, UpdateCard.svelte) ---------- */
-@property --ru-scrolled {
-	syntax: "<length>";
-	inherits: false;
-	initial-value: 0px;
-}
-
 .landing {
 	/* The title and lead, with Follow beside them on wider screens and under them on phones. */
 	.ru-head {
@@ -33,50 +27,52 @@
 	}
 
 	/* The cards in a row that scrolls sideways and snaps. It hangs past the column's right
-	   edge to the screen's, fading out there; the left stays on the content's start, clear of
-	   the thread. The few px of padding keep focus rings inside the scroll box. */
+	   edge to the screen's, fading out there. The few px of padding keep focus rings inside
+	   the scroll box. */
 	.ru-row {
 		--ru-bleed: var(--rail-end);
 		--ru-ring: 4px;
-		--ru-fade: 48px;
+		--ru-lead: calc(var(--rail-lane) - var(--rail-x));
+		--ru-card: min(320px, 100% - 24px);
+		--ru-gap: 16px;
+		--ru-pitch: calc(var(--ru-card) + var(--ru-gap));
 		display: flex;
 		align-items: stretch;
-		gap: 16px;
+		gap: var(--ru-gap);
 		margin: calc(-1 * var(--ru-ring)) calc(-1 * var(--ru-bleed)) calc(-1 * var(--ru-ring))
-			calc(-1 * var(--ru-ring));
-		padding: var(--ru-ring) var(--ru-bleed) var(--ru-ring) var(--ru-ring);
+			calc(-1 * var(--ru-lead));
+		padding: var(--ru-ring) var(--ru-bleed) var(--ru-ring) var(--ru-lead);
 		overflow-x: auto;
 		overscroll-behavior-x: contain;
 		scroll-snap-type: x mandatory;
-		scroll-padding-inline: var(--ru-ring);
+		scroll-padding-inline: var(--ru-lead) var(--ru-ring);
 		scrollbar-width: none;
 		list-style: none;
 		--ru-mask: linear-gradient(
 			to right,
 			transparent,
-			#000 var(--ru-scrolled),
+			#000 calc(var(--ru-lead) - var(--ru-ring)),
 			#000 calc(100% - var(--ru-bleed)),
 			transparent
 		);
 		-webkit-mask-image: var(--ru-mask);
 		mask-image: var(--ru-mask);
-		transition: --ru-scrolled 0.1s var(--ease-out);
-
-		&[data-scrolled] {
-			--ru-scrolled: var(--ru-fade);
-			transition-duration: 0.2s;
-		}
 
 		@media (width >= 64rem) {
 			--ru-bleed: calc(var(--bleed) + var(--gutter));
 		}
+	}
+	.ru-row::after {
+		content: "";
+		flex: 0 0 mod(100% + var(--ru-gap) - var(--ru-count) * var(--ru-pitch), var(--ru-pitch));
+		margin-inline-start: calc(-1 * var(--ru-gap));
 	}
 	.ru-row::-webkit-scrollbar {
 		display: none;
 	}
 	.ru-row > li {
 		display: flex;
-		flex: 0 0 min(320px, 100% - 24px);
+		flex: 0 0 var(--ru-card);
 		scroll-snap-align: start;
 	}
 
