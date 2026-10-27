@@ -306,7 +306,7 @@
 			</div>
 		{/if}
 
-		<form onsubmit={save.run} class="flex flex-col pl-sm">
+		<form onsubmit={save.run} class="flex flex-col pl-xl">
 			<section
 				class="relative flex flex-col gap-sm border-l border-border-default pb-3xl pl-xl"
 			>
@@ -332,7 +332,9 @@
 				/>
 			</section>
 
-			<section class="relative flex flex-col gap-sm border-l border-border-default pl-xl">
+			<section
+				class="relative flex flex-col gap-sm border-l border-border-default pl-xl [border-image:linear-gradient(var(--color-border-default),transparent)_1]"
+			>
 				<StepMarker class="absolute top-0 -left-3">2</StepMarker>
 				<h3 class="my-none typography-paragraph-large font-medium text-foreground-default">
 					Details

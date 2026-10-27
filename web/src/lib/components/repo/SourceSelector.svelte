@@ -6,7 +6,7 @@
 		variants: {
 			active: {
 				true: "cursor-default border border-border-default bg-background-default shadow-xs",
-				false: "border border-transparent hover:bg-background-default/60"
+				false: "cursor-pointer border border-transparent hover:bg-background-default/60"
 			}
 		}
 	});
@@ -89,7 +89,7 @@
 
 <div class="flex flex-col gap-3">
 	<div
-		class="flex flex-col justify-stretch gap-1 rounded-md border border-border-default bg-background-subtle p-1.5 sm:flex-row sm:items-center"
+		class="flex flex-col justify-stretch gap-1 rounded-[calc(var(--radius-md)+var(--spacing)*1.5+1px)] border border-border-default bg-background-subtle p-1.5 sm:flex-row sm:items-center"
 	>
 		{#each tabs as tab (tab.mode)}
 			<button
@@ -154,6 +154,10 @@
 					{#snippet children({ id })}
 						<Select
 							{id}
+							rich
+							label="Pull from"
+							searchPlaceholder="Find a fork…"
+							emptyLabel="No fork matches"
 							options={forkOptions}
 							value={fork}
 							placeholder={fork ? undefined : "Select a fork"}
@@ -177,7 +181,9 @@
 						{/snippet}
 					</Field>
 				{:else}
-					<p class="self-end typography-paragraph-small text-foreground-muted">
+					<p
+						class="my-0 flex min-h-8 items-center self-end typography-paragraph-small text-foreground-muted"
+					>
 						Select a fork first to view available branches
 					</p>
 				{/if}
