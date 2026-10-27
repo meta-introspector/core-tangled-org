@@ -3,11 +3,14 @@ import {
 	createRememberedGrant,
 	createRunGuard,
 	isMigratable,
-	matchJobToRepo,
-	resolveKnotOptions
+	resolveKnotOptions,
+	taskStatusPatches,
+	type Draft
 } from "#lib/components/import/gitHubImportState.svelte.ts";
+import type { MigrationTask } from "#lib/api/migrator.ts";
+import { createJobMatcher } from "#lib/components/import/jobMatcher.ts";
 
-describe("matchJobToRepo", () => {
+describe("createJobMatcher", () => {
 	const repos = [
 		{ id: 1, name: "original-name" },
 		{ id: 2, name: "another-repo" }
@@ -19,7 +22,7 @@ describe("matchJobToRepo", () => {
 			2: { name: "another-repo", rkey: "another-repo" }
 		};
 
-		const matched = matchJobToRepo({ name: "renamed-tangled-repo" }, repos, drafts);
+		const matched = createJobMatcher(repos, drafts)({ name: "renamed-tangled-repo" });
 		expect(matched).toEqual({ id: 1, name: "original-name" });
 	});
 
@@ -28,7 +31,7 @@ describe("matchJobToRepo", () => {
 			1: { name: "CamelCaseRepo", rkey: "camelcaserepo" }
 		};
 
-		const matched = matchJobToRepo({ name: "camelcaserepo" }, repos, drafts);
+		const matched = createJobMatcher(repos, drafts)({ name: "camelcaserepo" });
 		expect(matched).toEqual({ id: 1, name: "original-name" });
 	});
 
@@ -40,7 +43,7 @@ describe("matchJobToRepo", () => {
 			}
 		};
 
-		const matched = matchJobToRepo({ id: "job-123", name: "unexpected-name" }, repos, drafts);
+		const matched = createJobMatcher(repos, drafts)({ id: "job-123", name: "unexpected-name" });
 		expect(matched).toEqual({ id: 1, name: "original-name" });
 	});
 
@@ -49,12 +52,12 @@ describe("matchJobToRepo", () => {
 			2: { name: "another-repo" }
 		};
 
-		const matched = matchJobToRepo({ name: "another-repo" }, repos, drafts);
+		const matched = createJobMatcher(repos, drafts)({ name: "another-repo" });
 		expect(matched).toEqual({ id: 2, name: "another-repo" });
 	});
 
 	it("returns undefined when no repository or draft matches", () => {
-		const matched = matchJobToRepo({ name: "unknown-repo" }, repos, {});
+		const matched = createJobMatcher(repos, {})({ name: "unknown-repo" });
 		expect(matched).toBeUndefined();
 	});
 });
@@ -153,5 +156,78 @@ describe("createRememberedGrant", () => {
 		expect(() => latch.confirm()).not.toThrow();
 		expect(() => latch.clear()).not.toThrow();
 		expect(createRememberedGrant(null, "k").restore()).toBe(false);
+	});
+});
+
+describe("taskStatusPatches", () => {
+	const repos = [
+		{ id: 1, name: "alpha" },
+		{ id: 2, name: "beta" }
+	];
+
+	const job = (id: string, name: string, status: string) => ({
+		id,
+		name,
+		status,
+		attempts: 1,
+		knotDid: "did:web:knot.example" as const,
+		private: false,
+		sourceUrl: `https://github.com/acme/${name}` as const
+	});
+
+	const task = (id: string, jobs: ReturnType<typeof job>[]): MigrationTask => ({
+		id,
+		createdAt: "2026-10-01T00:00:00.000Z",
+		ownerDid: "did:plc:owner",
+		jobs
+	});
+
+	const draft = (name: string, taskId: string, jobId: string, jobStatus: string): Draft => ({
+		selected: false,
+		name,
+		description: "",
+		knot: "knot.example",
+		rkey: name,
+		migration: { status: "success", task: { taskId, name }, jobId, jobStatus }
+	});
+
+	it("updates the repos the task is running", () => {
+		const drafts = {
+			1: draft("alpha", "t1", "a", "queued"),
+			2: draft("beta", "t1", "b", "queued")
+		};
+		const patches = taskStatusPatches(
+			task("t1", [job("a", "alpha", "cloning"), job("b", "beta", "failed")]),
+			repos,
+			drafts
+		);
+		expect(patches.map(([id, m]) => [id, m.status === "success" && m.jobStatus])).toEqual([
+			[1, "cloning"],
+			[2, "failed"]
+		]);
+	});
+
+	it("leaves a retried repo to its new task when the old batch reports in", () => {
+		const drafts = {
+			1: draft("alpha", "t2", "a2", "cloning"),
+			2: draft("beta", "t1", "b", "importing")
+		};
+		const patches = taskStatusPatches(
+			task("t1", [job("a", "alpha", "failed"), job("b", "beta", "completed")]),
+			repos,
+			drafts
+		);
+		expect(patches.map(([id]) => id)).toEqual([2]);
+	});
+
+	it("tracks the retried repo from its new task", () => {
+		const drafts = { 1: draft("alpha", "t2", "a2", "queued") };
+		const [[id, migration]] = taskStatusPatches(
+			task("t2", [job("a2", "alpha", "importing")]),
+			repos,
+			drafts
+		);
+		expect(id).toBe(1);
+		expect(migration).toMatchObject({ jobId: "a2", jobStatus: "importing" });
 	});
 });

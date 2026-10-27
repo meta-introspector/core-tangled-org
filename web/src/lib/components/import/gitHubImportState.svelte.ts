@@ -24,6 +24,7 @@ import {
 } from "#lib/api/migrator.ts";
 import type { MigrationItem } from "#lib/components/import/MigrationStep.svelte";
 import { migrationRows } from "#lib/components/import/migrationRows.ts";
+import { createJobMatcher, type JobRef } from "#lib/components/import/jobMatcher.ts";
 
 type Migration =
 	| { status: "idle" }
@@ -55,11 +56,7 @@ interface GitHubImporterOptions {
 	fetcher?: () => typeof fetch | undefined;
 }
 
-type JobRef = { id?: string; name: string };
-
 type MigrationJob = MigrationTask["jobs"][number];
-
-type DraftLookup = { name: string; rkey?: string; migration?: { status: string; jobId?: string } };
 
 type GrantLatch = Pick<Storage, "getItem" | "setItem" | "removeItem"> | null;
 
@@ -88,28 +85,6 @@ export const isMigratable = (m: Migration | undefined): boolean =>
 	(m.status === "success" &&
 		(m.jobStatus === "failed" || m.jobStatus === "authorization_required"));
 
-export const matchJobToRepo = <T extends { id: number; name: string }>(
-	job: JobRef,
-	repos: readonly T[],
-	drafts: Record<number, DraftLookup>
-): T | undefined => {
-	const jobName = job.name.toLowerCase();
-	if (job.id) {
-		const byJobId = repos.find((r) => {
-			const m = drafts[r.id]?.migration;
-			return m?.status === "success" && m.jobId === job.id;
-		});
-		if (byJobId) return byJobId;
-	}
-	const byDraft = repos.find((r) => {
-		const d = drafts[r.id];
-		if (!d) return false;
-		return d.name.toLowerCase() === jobName || d.rkey?.toLowerCase() === jobName;
-	});
-	if (byDraft) return byDraft;
-	return repos.find((r) => r.name.toLowerCase() === jobName);
-};
-
 export const createRunGuard = () => {
 	let current = 0;
 	return {
@@ -133,6 +108,31 @@ export const createRememberedGrant = (storage: GrantLatch, key: string) => ({
 		} catch {}
 	}
 });
+
+export const taskStatusPatches = (
+	task: MigrationTask,
+	repos: readonly { id: number; name: string }[],
+	drafts: Record<number, Draft>
+): [number, Migration][] => {
+	const match = createJobMatcher(repos, drafts);
+	return task.jobs.flatMap((job): [number, Migration][] => {
+		const repo = match(job);
+		const current = repo ? drafts[repo.id]?.migration : undefined;
+		if (!repo || current?.status !== "success" || current.task.taskId !== task.id) return [];
+		return [
+			[
+				repo.id,
+				{
+					...current,
+					jobId: job.id,
+					jobStatus: job.status,
+					...(job.error !== undefined ? { jobError: job.error } : {}),
+					...(job.repoDid !== undefined ? { repoDid: job.repoDid } : {})
+				}
+			]
+		];
+	});
+};
 
 export const createGitHubImporter = (options: GitHubImporterOptions) => {
 	const auth = getAuth();
@@ -267,7 +267,7 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 	const updateDraft = (id: number, patch: Partial<Draft>) => {
 		const next = { ...patch };
 		if (patch.name !== undefined && patch.rkey === undefined) next.rkey = repoRkey(patch.name);
-		drafts = { ...drafts, [id]: { ...drafts[id], ...next } };
+		drafts[id] = { ...drafts[id], ...next };
 	};
 
 	const migrationFromJob = (
@@ -284,12 +284,13 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 	});
 
 	const findRepoForJob = (job: JobRef): GitHubRepo | undefined =>
-		matchJobToRepo(job, repos, drafts);
+		createJobMatcher(repos, drafts)(job);
 
 	const syncTasksToDrafts = (tasks: MigrationTask[]) => {
+		const match = createJobMatcher(repos, drafts);
 		for (const task of tasks) {
 			for (const job of task.jobs) {
-				const repo = findRepoForJob(job);
+				const repo = match(job);
 				if (repo && drafts[repo.id]?.migration.status === "idle") {
 					updateDraft(repo.id, { migration: migrationFromJob(task, job, job.name) });
 				}
@@ -693,19 +694,8 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 
 	const applyTaskStatus = (task: MigrationTask) => {
 		loadedTasks = loadedTasks.map((t) => (t.id === task.id ? task : t));
-		for (const job of task.jobs) {
-			const repo = findRepoForJob(job);
-			const current = repo ? drafts[repo.id]?.migration : undefined;
-			if (!repo || current?.status !== "success") continue;
-			updateDraft(repo.id, {
-				migration: {
-					...current,
-					jobId: job.id,
-					jobStatus: job.status,
-					...(job.error !== undefined ? { jobError: job.error } : {}),
-					...(job.repoDid !== undefined ? { repoDid: job.repoDid } : {})
-				}
-			});
+		for (const [id, migration] of taskStatusPatches(task, repos, drafts)) {
+			updateDraft(id, { migration });
 		}
 	};
 
