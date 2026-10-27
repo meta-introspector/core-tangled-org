@@ -80,6 +80,10 @@
 			1.5
 		)
 	);
+	const rise = $derived(
+		-Math.min(...top.pts.filter((_, i) => top.len[i] >= FADE_TO_LOOP).map(([, y]) => y)) /
+			FRAME_W
+	);
 	const topDrawn = new Tween(0, { duration: 420, easing: cubicInOut });
 
 	const topTied = $derived(thread.intro !== "waiting" && thread.intro !== "top");
@@ -144,7 +148,7 @@
 			/>
 		</div>
 
-		<div class="hero-stage" bind:this={stage}>
+		<div class="hero-stage" style:--rise={rise} bind:this={stage}>
 			<div class="frame" style:--s={scale}>
 				<svg class="top-thread" aria-hidden="true">
 					<Ribbon
@@ -263,7 +267,7 @@
 		position: relative;
 		width: min(100%, 440px);
 		aspect-ratio: 440 / 356;
-		margin: 96px auto 0;
+		margin: calc(min(100%, 440px) * var(--rise) + 40px) auto 0;
 	}
 	.frame {
 		position: absolute;
