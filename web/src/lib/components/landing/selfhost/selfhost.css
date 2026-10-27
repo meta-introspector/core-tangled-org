@@ -26,8 +26,6 @@
 			display: block;
 		}
 	}
-	/* "homelab" in the heading: the aside's colour, with a highlight swept across its glyphs
-	   (a ::before copy of the word, the gradient clipped to its text). */
 	.sh-homelab {
 		position: relative;
 		padding: 0;
@@ -38,22 +36,44 @@
 		color: inherit;
 		cursor: pointer;
 	}
-	.sh-homelab::before {
-		content: attr(data-text);
+	.sh-homelab:focus-visible {
+		border-radius: 4px;
+	}
+	.sh-letter {
+		position: relative;
+		display: inline-block;
+	}
+	.sh-letter::before {
+		content: attr(data-letter);
 		position: absolute;
 		inset: 0;
 		pointer-events: none;
-		background: linear-gradient(90deg, transparent 40%, var(--text) 50%, transparent 60%) 100% 0 /
-			400% 100% no-repeat;
+		background: linear-gradient(90deg, transparent 40%, var(--text) 50%, transparent 60%) no-repeat;
+		background-size: calc(4 * var(--w)) 100%;
 		background-clip: text;
 		color: transparent;
 		animation: sh-shimmer 2s linear infinite;
 	}
-	.sh-homelab:focus-visible {
-		border-radius: 4px;
+	@media (hover: hover) {
+		.sh-homelab:hover {
+			color: color-mix(in oklab, currentColor, var(--text) 50%);
+		}
+	}
+	.sh-homelab {
+		transition:
+			color 0.2s ease,
+			scale 0.15s var(--ease-out-strong);
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.sh-homelab:active {
+			scale: 0.94;
+		}
+		.sh-homelab[data-hop] .sh-letter {
+			animation: sh-hop 0.8s ease-out calc(var(--i) * 30ms);
+		}
 	}
 	@media (prefers-reduced-motion: reduce) {
-		.sh-homelab::before {
+		.sh-letter::before {
 			animation: none;
 		}
 	}
@@ -203,7 +223,21 @@
 }
 
 @keyframes sh-shimmer {
+	from {
+		background-position-x: calc(-3 * var(--w) - var(--x));
+	}
 	to {
-		background-position: 0 0;
+		background-position-x: calc(-1 * var(--x));
+	}
+}
+
+@keyframes sh-hop {
+	20% {
+		translate: 0 -0.14em;
+		animation-timing-function: ease-in-out;
+	}
+	45% {
+		translate: 0 0.07em;
+		animation-timing-function: var(--ease-spring);
 	}
 }

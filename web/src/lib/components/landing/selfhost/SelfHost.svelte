@@ -67,6 +67,26 @@
 		if (index === i) machine = { name, device };
 	}
 
+	let hopping = $state(false);
+
+	function measure(word: HTMLElement) {
+		const letters = [...word.querySelectorAll<HTMLElement>(".sh-letter")];
+		const observer = new ResizeObserver(() => {
+			word.style.setProperty("--w", `${word.offsetWidth}px`);
+			for (const letter of letters) letter.style.setProperty("--x", `${letter.offsetLeft}px`);
+		});
+		observer.observe(word);
+		return () => observer.disconnect();
+	}
+
+	function landed(event: AnimationEvent & { currentTarget: HTMLElement }) {
+		if (
+			event.animationName === "sh-hop" &&
+			event.target === event.currentTarget.lastElementChild
+		)
+			hopping = false;
+	}
+
 	function cycle() {
 		if (index === undefined) return;
 		play("toggle", { theme: "mech" });
@@ -118,9 +138,17 @@
 	On the cloud or in your <button
 		type="button"
 		class="sh-homelab"
-		data-text="homelab"
+		data-hop={hopping || undefined}
 		aria-label="homelab: show another machine"
-		onclick={cycle}>homelab</button
+		onclick={cycle}
+		onpointerenter={() => (hopping = true)}
+		onanimationend={landed}
+		{@attach measure}
+		>{#each [..."homelab"] as letter, i (i)}<span
+				class="sh-letter"
+				data-letter={letter}
+				style:--i={i}>{letter}</span
+			>{/each}</button
 	>.
 {/snippet}
 
