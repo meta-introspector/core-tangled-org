@@ -3,9 +3,11 @@ import { redirect, type RequestEvent } from "@sveltejs/kit";
 import type { Handle } from "@sveltejs/kit/hooks";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { resolveRepoByRepoDid } from "#lib/api/repo.ts";
+import { signAvatarSrcs } from "#lib/server/avatar.ts";
 import { getConfig } from "#lib/server/config.ts";
 import { setBlobUrl } from "#lib/markup/paths.ts";
 import { themeAttribute, themeFromCookies } from "#lib/theme.ts";
+import { decodeOrEmpty } from "#lib/uri.ts";
 
 // node's fetch hands back the body decoded but keeps these, which would make the
 // browser decode it again
@@ -43,15 +45,6 @@ const withSecurityHeaders = (res: Response): Response => {
 	}
 };
 
-// kit answers a malformed uri with a 400 once it routes, so don't throw before that
-const decodeOrEmpty = (segment: string) => {
-	try {
-		return decodeURIComponent(segment);
-	} catch {
-		return "";
-	}
-};
-
 const firstSegment = (url: URL) => /^\/([^/]*)(.*)$/.exec(url.pathname) ?? [];
 
 // links from the old appview: /tangled.sh/x means /tangled.org/x, and a handle
@@ -71,6 +64,7 @@ const legacyRedirect = (url: URL): Response | undefined => {
 // route matches. thrown, so a client navigation's data request gets it as data
 const repoDidRedirect = async (event: RequestEvent) => {
 	const [, first = "", rest = ""] = firstSegment(event.url);
+	// kit answers a malformed uri with a 400 once it routes, so don't throw before that
 	const did = decodeOrEmpty(first);
 	// git clones the permalink, that route sends it to the knot in one hop
 	if (!isDid(did) || event.route.id === "/[handle]/info/refs") return;
@@ -114,14 +108,16 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	// stamp the saved theme onto <html> so the first paint is already right
 	const theme = themeAttribute(themeFromCookies(event.request.headers.get("cookie")));
-	const { avatarUrl, camoUrl } = getConfig();
+	const { avatarUrl, avatarSecret, camoUrl } = getConfig();
 
 	const response = await resolve(event, {
-		transformPageChunk: ({ html }) =>
-			html
+		transformPageChunk: ({ html }) => {
+			const page = html
 				.replace("%tangled.theme%", theme)
 				.replace("%tangled.avatar%", avatarUrl)
-				.replace("%tangled.camo%", camoUrl),
+				.replace("%tangled.camo%", camoUrl);
+			return avatarSecret ? signAvatarSrcs(page, avatarUrl, avatarSecret) : page;
+		},
 		// sveltekit blocks atcute fetch handler from reading headers
 		// because it assumes backend APIs might return sensitive headers.
 		// this happens when during CSR we run a fetch that was the same
