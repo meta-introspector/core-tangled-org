@@ -20308,6 +20308,10 @@ rec {
             packageId = "tracing";
           }
           {
+            name = "unicode-segmentation";
+            packageId = "unicode-segmentation";
+          }
+          {
             name = "url";
             packageId = "url";
             features = [ "serde" ];
