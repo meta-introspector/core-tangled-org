@@ -427,12 +427,9 @@
 	   knot hangs clear of the copy under it. It gives way on narrower screens so the
 	   knot stays on the page. */
 	@media (width < 48rem) {
-		/* Pulled up into the section above's padding; the footer's own 40px top padding
-		   adds to the room under the button. */
 		.cta {
 			--pull-gap: clamp(40px, 100vw - 330px, 72px);
-			margin-top: -84px;
-			padding-block: 0 96px;
+			padding-block: var(--section-y) 96px;
 		}
 		/* Small phones scale it with the screen, so "Tangled" stays clear of "Come"'s end. */
 		.heading {
