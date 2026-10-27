@@ -81,6 +81,8 @@
 		align-items: center;
 	}
 	.left {
+		align-self: stretch;
+		align-items: stretch;
 		gap: 88px;
 	}
 	.right {
@@ -90,13 +92,16 @@
 	.brand {
 		display: flex;
 		align-items: center;
-		translate: 0 1.25px;
+		padding-top: 2.5px;
+		background: var(--bg);
 		color: var(--text);
 	}
 
 	.links {
 		display: flex;
+		align-items: center;
 		gap: 20px;
+		background: var(--bg);
 	}
 	.links :global(.link) {
 		color: var(--muted);
