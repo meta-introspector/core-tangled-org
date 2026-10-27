@@ -289,12 +289,7 @@
 			return;
 		}
 		const returnTo = encodeURIComponent("/welcome?github=import");
-
-		await goto(
-			`${resolve("_internal/github/connect")}?return_to=${returnTo}` as ResolvedPathname
-		).catch(() => {
-			githubImport = "idle";
-		});
+		window.location.assign(`${resolve("_internal/github/connect")}?return_to=${returnTo}`);
 	};
 
 	const leave = async (destination: "/" | "/repo/migrate" = "/") => {
