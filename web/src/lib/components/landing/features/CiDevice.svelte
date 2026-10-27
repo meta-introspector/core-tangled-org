@@ -179,7 +179,6 @@
 	data-held={!live.running || undefined}
 	{@attach live.watch}
 >
-	<!-- Each cable twice: its veil fades into the page, and the page differs by theme. -->
 	<img class="cd-at at cd-cable-in dark-art" src={cableBefore} alt="" width="146" height="59" />
 	<img
 		class="cd-at at cd-cable-in light-art"

@@ -361,8 +361,6 @@
 
 .landing {
 	@variant light {
-		/* The grill is dark art (#111214): inverted, the slab's grey. The cables have light
-       copies, their veils fading into the light page. */
 		.cd-grill {
 			filter: invert(0.88);
 		}
