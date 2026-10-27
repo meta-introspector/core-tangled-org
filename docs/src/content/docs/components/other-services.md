@@ -165,9 +165,9 @@ not move repos between knots.
    token, including LFS, and gives the knot a capability URL on its own
    git server (`<migrator>/git/<capability>/<name>.git`). The GitHub
    token never reaches the knot.
-5. It polls the knot's `org.tangled.git.listRefs` until the import has
-   landed refs, then writes the `org.tangled.repo.declaration` record
-   to the user's PDS, which is what makes the repo show up under them.
+5. It polls the knot's refs over git smart HTTP (`ls-refs`) until the
+   import has landed refs, then writes the `org.tangled.repo.declaration`
+   record to the user's PDS, which is what makes the repo show up under them.
 
 Jobs go `queued` → `cloning` → `importing` → `completed`, `failed` or
 `authorization_required`; `retryJob` retries. Two active jobs per owner;

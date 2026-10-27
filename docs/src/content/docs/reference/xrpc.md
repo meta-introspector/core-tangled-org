@@ -72,12 +72,6 @@ keyed by the subject's DID.
 | `org.tangled.temp.server.handoverRepo` / `cancelHandover`                            | service auth (admin)                                     | Pull a repository's records home from a foster knot, or drop that job. Unstable.                                                                      |
 | `org.tangled.temp.server.seedRepo`, `uploadBlob`                                     | Basic auth (shared secret)                               | Foster another knot's repository. Served only when `acl.legacy_admin_secret_env` is set. Unstable.                                                    |
 
-### Git reads
-
-All **none**: `org.tangled.git.getTree`, `listCommits`, `listBranches`,
-`getBranch`, `listTags`, `getTag`, `getBlob`, `getEntry`, `getBlame`,
-`getDiff`, `getArchive`, `listLanguages`, `listRefs`.
-
 ### Pull requests
 
 | Method                                | Auth              | Purpose                                                                                                           |
