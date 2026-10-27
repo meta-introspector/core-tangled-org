@@ -6,11 +6,10 @@ import { camoUrl } from "#lib/server/camo.ts";
 import { getConfig } from "#lib/server/config.ts";
 import type { RequestHandler } from "./$types";
 
-// markup renders blob+at://<did>/<cid> against this route because resolving the
-// did to a pds needs the network and the renderer is synchronous. the blob is
-// content addressed, so only the pds mapping can go stale
 const MAX_AGE = 3600;
 
+// always redirect, never stream the bytes: an svg served from this origin
+// would run its scripts as us when opened directly
 export const GET: RequestHandler = async ({ params, fetch }) => {
 	const { did, cid } = params;
 	if (!isDid(did) || !isCid(cid)) error(404, "Not found");

@@ -17,6 +17,7 @@ export const variables = defineEnvVars({
 	KNOT_RESOLVER_URL: optional,
 	SITES_DOMAIN: optional,
 	TANGLED_SITES_URL: optional,
+	BLOB_URL: optional,
 	CAMO_URL: optional,
 	CAMO_SHARED_SECRET: optional,
 	AVATAR_URL: optional,
