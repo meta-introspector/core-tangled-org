@@ -26,7 +26,7 @@ export type RecentItemData =
 	  });
 
 export interface BlogPost {
-	slug: string;
+	url: string;
 	title: string;
 	subtitle?: string;
 	date: string;

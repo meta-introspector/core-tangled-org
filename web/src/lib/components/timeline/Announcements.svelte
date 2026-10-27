@@ -1,7 +1,9 @@
 <script lang="ts">
 	import Megaphone from "$icon/megaphone";
 	import { formatCalendarDate } from "#lib/format.ts";
+	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import PreviewCard from "#lib/components/timeline/PreviewCard.svelte";
+	import PreviewEmpty from "#lib/components/timeline/PreviewEmpty.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import type { BlogPost } from "#lib/components/timeline/types.ts";
 
@@ -23,9 +25,10 @@
 {#snippet list(posts: BlogPost[])}
 	{#if posts.length > 0}
 		<div class="flex flex-col p-2xs">
-			{#each posts as post (post.slug)}
+			{#each posts as post (post.url)}
 				<a
-					href="https://blog.tangled.org/{post.slug}"
+					href={post.url}
+					rel="external"
 					class="flex flex-col gap-3xs overflow-hidden rounded-[calc(var(--radius-md)-1px-var(--spacing-2xs))] p-sm typography-paragraph-small no-underline hover:bg-background-canvas hover:no-underline dark:hover:bg-background-inset"
 				>
 					<span class="truncate text-foreground-subtle"
@@ -38,5 +41,9 @@
 				</a>
 			{/each}
 		</div>
+	{:else}
+		<PreviewEmpty icon={Megaphone}>
+			<EmptyState size="inline" message="No announcements yet." class="justify-center" />
+		</PreviewEmpty>
 	{/if}
 {/snippet}

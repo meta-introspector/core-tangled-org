@@ -5,13 +5,13 @@
 
 	const posts: BlogPost[] = [
 		{
-			slug: "spindle-microvm",
+			url: "https://tangled.org/blog/spindle-microvm",
 			title: "Spindle learns to boot microVMs",
 			subtitle: "Containers, Postgres, and non-NixOS images on CI.",
 			date: "2025-05-28T00:00:00Z"
 		},
 		{
-			slug: "vouching",
+			url: "https://tangled.org/blog/vouching",
 			title: "Building a web of trust",
 			date: "2025-04-11T00:00:00Z"
 		}

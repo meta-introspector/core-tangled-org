@@ -138,8 +138,8 @@ describe("loadAnnouncements", () => {
 	};
 
 	const item = (slug: string, date: string, tags?: string[]) => ({
-		id: `https://blog.tangled.org/${slug}`,
-		url: `https://blog.tangled.org/${slug}`,
+		id: `https://tangled.org/blog/${slug}`,
+		url: `https://tangled.org/blog/${slug}`,
 		title: slug,
 		summary: `${slug} summary`,
 		date_published: date,
@@ -147,7 +147,7 @@ describe("loadAnnouncements", () => {
 	});
 
 	const post = (slug: string, date: string) => ({
-		slug,
+		url: `https://tangled.org/blog/${slug}`,
 		title: slug,
 		subtitle: `${slug} summary`,
 		date
@@ -171,7 +171,7 @@ describe("loadAnnouncements", () => {
 			post("c", "2026-08-01T00:00:00Z"),
 			post("d", "2026-07-01T00:00:00Z")
 		]);
-		expect(String(fetch.mock.calls[0][0])).toBe("https://blog.tangled.org/feed.json");
+		expect(String(fetch.mock.calls[0][0])).toBe("https://tangled.org/blog/feed.json");
 	});
 
 	it("skips an item with a malformed url instead of dropping the rest", async () => {
@@ -209,12 +209,29 @@ describe("loadAnnouncements", () => {
 		}
 	});
 
-	it("shows nothing when the blog is down, and asks again next time", async () => {
+	it("falls back to the next blog when the main one is down", async () => {
+		const loadAnnouncements = await fresh();
+		const fetch = vi.fn(async (input: RequestInfo | URL) =>
+			String(input).startsWith("https://tangled.org/blog/")
+				? Response.json({}, { status: 503 })
+				: Response.json({ items: [item("a", "2026-10-01T00:00:00Z", ["announcement"])] })
+		);
+
+		await expect(loadAnnouncements(fetch)).resolves.toEqual([
+			post("a", "2026-10-01T00:00:00Z")
+		]);
+		expect(fetch.mock.calls.map(([input]) => String(input))).toEqual([
+			"https://tangled.org/blog/feed.json",
+			"https://next-dev.tangled.org/blog/feed.json"
+		]);
+	});
+
+	it("shows nothing when every blog is down, and asks again next time", async () => {
 		const loadAnnouncements = await fresh();
 		const fetch = answering(503, {});
 		await expect(loadAnnouncements(fetch)).resolves.toEqual([]);
 		await loadAnnouncements(fetch);
-		expect(fetch).toHaveBeenCalledTimes(2);
+		expect(fetch).toHaveBeenCalledTimes(4);
 	});
 
 	it("shows nothing when the request fails", async () => {

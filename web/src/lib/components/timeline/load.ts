@@ -106,7 +106,7 @@ export const loadTrendingRepos = async (ctx: BobbinContext) => {
 	}
 };
 
-const BLOG_FEED_URL = "https://blog.tangled.org/feed.json";
+const BLOG_URLS = ["https://tangled.org/blog", "https://next-dev.tangled.org/blog"];
 const ANNOUNCEMENT_TAG = "announcement";
 const ANNOUNCEMENT_COUNT = 3;
 
@@ -129,7 +129,11 @@ export const loadAnnouncements = async (
 	timeout = 2500
 ): Promise<BlogPost[]> => {
 	if (announcements && announcements.expires > Date.now()) return announcements.posts;
-	const feed = await fetchJson<BlogFeed>(fetch, BLOG_FEED_URL, timeout);
+	let feed: BlogFeed | null = null;
+	for (const blogUrl of BLOG_URLS) {
+		feed = await fetchJson<BlogFeed>(fetch, `${blogUrl}/feed.json`, timeout);
+		if (Array.isArray(feed?.items)) break;
+	}
 	if (!Array.isArray(feed?.items)) return [];
 	const posts = feed.items
 		.filter((item) => item.tags?.includes(ANNOUNCEMENT_TAG))
@@ -138,7 +142,7 @@ export const loadAnnouncements = async (
 			if (!url) return [];
 			return [
 				{
-					slug: url.pathname.slice(1),
+					url: url.href,
 					title: item.title,
 					subtitle: item.summary,
 					date: item.date_published
