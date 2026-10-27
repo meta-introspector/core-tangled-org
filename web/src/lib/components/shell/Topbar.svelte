@@ -103,7 +103,7 @@
 		<div class={style.brand()}>
 			<a href={resolve("/")} class={style.logo()}>
 				<span class={style.wordmark()}>
-					<Logo wordmark alpha class="h-6" />
+					<Logo wordmark class="h-6" />
 				</span>
 				<span class={style.mark()}>
 					<img src="/logos/dolly.svg" alt="tangled" class="size-8" />

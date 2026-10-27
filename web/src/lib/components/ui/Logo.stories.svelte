@@ -7,12 +7,10 @@
 		component: Logo,
 		tags: ["autodocs"],
 		argTypes: {
-			wordmark: { control: "boolean" },
-			alpha: { control: "boolean" }
+			wordmark: { control: "boolean" }
 		},
 		args: {
-			wordmark: false,
-			alpha: false
+			wordmark: false
 		}
 	});
 </script>
