@@ -30,7 +30,7 @@ func normalizeOrgTriggerKinds(triggers []string) []string {
 	return out
 }
 
-func toOrgPipeline(record *models.PipelineRecord) (*org_tangled.CiPipeline, error) {
+func toOrgPipeline(record *models.PipelineRecord) (*org_tangled.CiDefs_Pipeline, error) {
 	if record == nil {
 		return nil, nil
 	}
@@ -38,7 +38,7 @@ func toOrgPipeline(record *models.PipelineRecord) (*org_tangled.CiPipeline, erro
 	if err != nil {
 		return nil, err
 	}
-	workflows := make([]*org_tangled.CiPipeline_Workflow, 0, len(record.Workflows))
+	workflows := make([]*org_tangled.CiDefs_WorkflowRun, 0, len(record.Workflows))
 	for _, workflow := range record.Workflows {
 		if workflow == nil {
 			continue
@@ -48,7 +48,7 @@ func toOrgPipeline(record *models.PipelineRecord) (*org_tangled.CiPipeline, erro
 			return nil, fmt.Errorf("pipeline %s workflow %q: %w", record.ID, workflow.ID, err)
 		}
 		name := workflow.Name
-		workflows = append(workflows, &org_tangled.CiPipeline_Workflow{
+		workflows = append(workflows, &org_tangled.CiDefs_WorkflowRun{
 			Definition: definition,
 			Error:      workflow.Error,
 			FinishedAt: workflow.FinishedAt,
@@ -59,7 +59,7 @@ func toOrgPipeline(record *models.PipelineRecord) (*org_tangled.CiPipeline, erro
 		})
 	}
 	createdAt := record.CreatedAt
-	return &org_tangled.CiPipeline{
+	return &org_tangled.CiDefs_Pipeline{
 		Commit:     record.Commit,
 		CreatedAt:  &createdAt,
 		Id:         string(record.ID),
@@ -70,8 +70,8 @@ func toOrgPipeline(record *models.PipelineRecord) (*org_tangled.CiPipeline, erro
 	}, nil
 }
 
-func (x *Xrpc) toOrgPipelines(ctx context.Context, records []*models.PipelineRecord) []*org_tangled.CiPipeline {
-	out := make([]*org_tangled.CiPipeline, 0, len(records))
+func (x *Xrpc) toOrgPipelines(ctx context.Context, records []*models.PipelineRecord) []*org_tangled.CiDefs_Pipeline {
+	out := make([]*org_tangled.CiDefs_Pipeline, 0, len(records))
 	for _, record := range records {
 		pipeline, err := toOrgPipeline(record)
 		if err != nil {
@@ -85,32 +85,32 @@ func (x *Xrpc) toOrgPipelines(ctx context.Context, records []*models.PipelineRec
 	return out
 }
 
-func toOrgWorkflowDefinition(definition *models.WorkflowDefinition) (*org_tangled.CiWorkflow, error) {
+func toOrgWorkflowDefinition(definition *models.WorkflowDefinition) (*org_tangled.CiDefs_Workflow, error) {
 	if definition == nil {
 		return nil, fmt.Errorf("missing definition")
 	}
-	var source org_tangled.CiWorkflow_Source
+	var source org_tangled.CiDefs_Workflow_Source
 	switch {
 	case definition.Source.File != nil:
 		file := definition.Source.File
-		mapped := &org_tangled.CiWorkflow_FileSource{
+		mapped := &org_tangled.CiDefs_FileSource{
 			Repo: file.Repo, Commit: file.Commit, Path: file.Path,
 		}
 		if file.Lines != nil {
-			mapped.Lines = &org_tangled.CiWorkflow_LineRange{Start: file.Lines.Start, End: file.Lines.End}
+			mapped.Lines = &org_tangled.CiDefs_LineRange{Start: file.Lines.Start, End: file.Lines.End}
 		}
-		source.CiWorkflow_FileSource = mapped
+		source.CiDefs_FileSource = mapped
 	case definition.Source.External != nil:
 		external := definition.Source.External
-		mapped := &org_tangled.CiWorkflow_ExternalSource{Link: external.Link}
+		mapped := &org_tangled.CiDefs_ExternalSource{Link: external.Link}
 		if external.Name != "" {
 			mapped.Name = &external.Name
 		}
-		source.CiWorkflow_ExternalSource = mapped
+		source.CiDefs_ExternalSource = mapped
 	default:
 		return nil, fmt.Errorf("missing definition source")
 	}
-	mapped := &org_tangled.CiWorkflow{
+	mapped := &org_tangled.CiDefs_Workflow{
 		Hash: definition.Hash, Id: definition.ID, Source: &source,
 		Triggers: append([]string{}, definition.Triggers...),
 	}
@@ -120,15 +120,15 @@ func toOrgWorkflowDefinition(definition *models.WorkflowDefinition) (*org_tangle
 	return mapped, nil
 }
 
-func orgPipelineTrigger(record *models.PipelineRecord) (*org_tangled.CiPipeline_Trigger, error) {
+func orgPipelineTrigger(record *models.PipelineRecord) (*org_tangled.CiDefs_Pipeline_Trigger, error) {
 	switch {
 	case record.Trigger.Push != nil:
 		push := record.Trigger.Push
-		return &org_tangled.CiPipeline_Trigger{EventPush: &org_tangled.EventPush{
+		return &org_tangled.CiDefs_Pipeline_Trigger{EventPush: &org_tangled.EventPush{
 			Repo: record.RepoDID, Ref: push.Ref, OldSha: push.OldCommit, NewSha: push.NewCommit, Actor: push.Actor,
 		}}, nil
 	case record.Trigger.PullRequest != nil:
-		return &org_tangled.CiPipeline_Trigger{EventPullRequest: &org_tangled.EventPullRequest{}}, nil
+		return &org_tangled.CiDefs_Pipeline_Trigger{EventPullRequest: &org_tangled.EventPullRequest{}}, nil
 	case record.Trigger.Manual != nil:
 		manual := record.Trigger.Manual
 		inputs := make([]*org_tangled.CiTriggerManual_Pair, 0, len(manual.Inputs))
@@ -137,12 +137,12 @@ func orgPipelineTrigger(record *models.PipelineRecord) (*org_tangled.CiPipeline_
 				inputs = append(inputs, &org_tangled.CiTriggerManual_Pair{Key: input.Key, Value: input.Value})
 			}
 		}
-		return &org_tangled.CiPipeline_Trigger{CiTriggerManual: &org_tangled.CiTriggerManual{
+		return &org_tangled.CiDefs_Pipeline_Trigger{CiTriggerManual: &org_tangled.CiTriggerManual{
 			Repo: record.RepoDID, Commit: record.Commit, Ref: manual.Ref, Inputs: inputs,
 		}}, nil
 	case record.Trigger.Schedule != nil:
 		schedule := record.Trigger.Schedule
-		return &org_tangled.CiPipeline_Trigger{CiTriggerSchedule: &org_tangled.CiTriggerSchedule{
+		return &org_tangled.CiDefs_Pipeline_Trigger{CiTriggerSchedule: &org_tangled.CiTriggerSchedule{
 			Repo: record.RepoDID, Commit: record.Commit, Ref: schedule.Ref, ScheduledAt: schedule.ScheduledAt,
 		}}, nil
 	default:

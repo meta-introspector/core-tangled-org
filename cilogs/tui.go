@@ -25,7 +25,7 @@ var (
 type tickMsg time.Time
 
 type statusUpdateMsg struct {
-	pipeline *org_tangled.CiPipeline
+	pipeline *org_tangled.CiDefs_Pipeline
 }
 
 type statusUpdateErrMsg struct{ err error }
@@ -33,7 +33,7 @@ type statusUpdateErrMsg struct{ err error }
 type pipelineModel struct {
 	renderer *lipgloss.Renderer
 	xrpcc    *extlexutil.Client
-	pipeline *org_tangled.CiPipeline
+	pipeline *org_tangled.CiDefs_Pipeline
 	selected int
 	logs     map[string]*workflowLogs
 
@@ -55,7 +55,7 @@ type workflowLogs struct {
 	ready     bool
 }
 
-func newPipelineModel(renderer *lipgloss.Renderer, xrpcc *extlexutil.Client, pipeline *org_tangled.CiPipeline, width, height int) *pipelineModel {
+func newPipelineModel(renderer *lipgloss.Renderer, xrpcc *extlexutil.Client, pipeline *org_tangled.CiDefs_Pipeline, width, height int) *pipelineModel {
 	logs := make(map[string]*workflowLogs, len(pipeline.Workflows))
 	for _, wf := range pipeline.Workflows {
 		logs[workflowName(wf)] = &workflowLogs{stepIndex: make(map[int64]int)}
@@ -447,7 +447,7 @@ func shortSha(sha string) string {
 	return sha
 }
 
-func triggerLine(r *lipgloss.Renderer, t *org_tangled.CiPipeline_Trigger, sha string) string {
+func triggerLine(r *lipgloss.Renderer, t *org_tangled.CiDefs_Pipeline_Trigger, sha string) string {
 	hash := shortSha(sha)
 	dim := r.NewStyle().Faint(true)
 	if t == nil {

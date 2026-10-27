@@ -47,7 +47,7 @@ func TestOrgCiGetAndQueryPipelines(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("get pipeline = %d: %s", w.Code, w.Body.String())
 	}
-	var got org_tangled.CiPipeline
+	var got org_tangled.CiDefs_Pipeline
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || got.Id != id.String() || len(got.Workflows) != 1 {
 		t.Fatalf("pipeline = %+v, %v", got, err)
 	}
@@ -380,7 +380,7 @@ func TestOrgPipelineAdapter(t *testing.T) {
 		t.Fatalf("workflows = %+v", pipeline.Workflows)
 	}
 	workflow := pipeline.Workflows[0]
-	sourceFile := workflow.Definition.Source.CiWorkflow_FileSource
+	sourceFile := workflow.Definition.Source.CiDefs_FileSource
 	if workflow.Id != "ci.yml" || sourceFile.Repo != source || !slices.Equal(workflow.Definition.Triggers, []string{"org.tangled.event.push"}) {
 		t.Fatalf("workflow = %+v", workflow)
 	}
@@ -473,7 +473,7 @@ func TestOrgPipelineTriggerUnion(t *testing.T) {
 			if !strings.Contains(string(encoded), `"$type":"`+test.typeID+`"`) {
 				t.Fatalf("pipeline JSON = %s", encoded)
 			}
-			if pipeline.Workflows[0].Definition.Source.CiWorkflow_ExternalSource == nil {
+			if pipeline.Workflows[0].Definition.Source.CiDefs_ExternalSource == nil {
 				t.Fatalf("external source was not preserved: %+v", pipeline.Workflows[0].Definition)
 			}
 		})

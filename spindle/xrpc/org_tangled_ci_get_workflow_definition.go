@@ -70,7 +70,7 @@ func (x *Xrpc) handleOrgTangledCiListWorkflowDefinitions(w http.ResponseWriter, 
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
 	}
-	mapped := make([]*org_tangled.CiWorkflow, 0, len(workflows))
+	mapped := make([]*org_tangled.CiDefs_Workflow, 0, len(workflows))
 	for _, workflow := range workflows {
 		definition, err := toOrgWorkflowDefinition(workflow)
 		if err != nil {

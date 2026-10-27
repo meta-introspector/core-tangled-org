@@ -8,7 +8,7 @@ import (
 
 // helper functions against generated code
 
-func workflowElapsed(wf *org_tangled.CiPipeline_Workflow, now time.Time) time.Duration {
+func workflowElapsed(wf *org_tangled.CiDefs_WorkflowRun, now time.Time) time.Duration {
 	if wf.StartedAt == nil {
 		return 0
 	}
@@ -26,7 +26,7 @@ func workflowElapsed(wf *org_tangled.CiPipeline_Workflow, now time.Time) time.Du
 	return finished.Sub(started)
 }
 
-func workflowName(wf *org_tangled.CiPipeline_Workflow) string {
+func workflowName(wf *org_tangled.CiDefs_WorkflowRun) string {
 	if wf.Name != nil {
 		return *wf.Name
 	}
@@ -40,7 +40,7 @@ var finishedStatuses = map[string]bool{
 	"success":   true,
 }
 
-func pipelineFinished(p *org_tangled.CiPipeline) bool {
+func pipelineFinished(p *org_tangled.CiDefs_Pipeline) bool {
 	for _, wf := range p.Workflows {
 		if !finishedStatuses[wf.Status] {
 			return false

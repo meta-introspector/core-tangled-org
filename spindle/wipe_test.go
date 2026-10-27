@@ -117,10 +117,10 @@ func seedWipeRepo(t *testing.T, s *Spindle, repoDid, owner syntax.DID) {
 	if err := s.vault.AddSecret(ctx, secrets.UnlockedSecret{Key: "api_key", Value: "v", Repo: secrets.RepoIdentifier(repoDid.String()), CreatedBy: owner}); err != nil {
 		t.Fatal(err)
 	}
-	pipeline := &org_tangled.CiPipeline{
+	pipeline := &org_tangled.CiDefs_Pipeline{
 		Id:        "p" + sfx,
 		Repo:      repoDid.String(),
-		Workflows: []*org_tangled.CiPipeline_Workflow{{Id: "w" + sfx, Name: ptr("w" + sfx), Status: "pending"}},
+		Workflows: []*org_tangled.CiDefs_WorkflowRun{{Id: "w" + sfx, Name: ptr("w" + sfx), Status: "pending"}},
 	}
 	payload, err := json.Marshal(pipeline)
 	if err != nil {

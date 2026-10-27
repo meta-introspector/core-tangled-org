@@ -168,7 +168,7 @@ func TestDeletePipelinesByRepo(t *testing.T) {
 	other := "did:plc:repo2"
 
 	insertPipeline := func(rkey, repoDid string) {
-		p := &org_tangled.CiPipeline{Id: rkey, Repo: repoDid}
+		p := &org_tangled.CiDefs_Pipeline{Id: rkey, Repo: repoDid}
 		payload, err := json.Marshal(p)
 		if err != nil {
 			t.Fatal(err)
