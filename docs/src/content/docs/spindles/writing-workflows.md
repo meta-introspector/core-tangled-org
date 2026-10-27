@@ -1,28 +1,27 @@
 ---
 title: Writing workflows
 description:
-  Add a CI workflow to a repository, choose triggers and an engine, and
-  reuse ready-made recipes.
+  A walkthrough of the workflow syntax, one field at a time, with small
+  examples and ready-made recipes.
 ---
 
-A workflow is a YAML file in `.tangled/workflows/` that tells your
-repository's spindle what to run and when. This page walks through a
-first workflow and the choices you'll make; the
-[workflow reference](/docs/spindles/workflows/) lists every field.
+Spindle workflows allow you to write CI/CD pipelines in a simple format.
+They're located in the `.tangled/workflows` directory at the root of
+your repository, and are defined using YAML. This page shows each part
+with a small example. The [workflow reference](/docs/spindles/workflows/)
+lists every field.
 
-Before a workflow can run, the repository needs a spindle: open the
+Before a workflow can run, the repository needs a spindle. Open the
 repository's **Settings → Pipelines** and, under **Spindle**, run CI
-with Tangled or select your own spindle. [What spindles do](/docs/spindles/)
-explains how that works.
+with Tangled or select your own spindle.
 
 ## Your first workflow
 
-Create `.tangled/workflows/check.yml` in a Go repository whose default
-branch is `main`:
+Create `.tangled/workflows/check.yml`:
 
 ```yaml
 when:
-  - event: [push, pull_request]
+  - event: push
     branch: main
 
 engine: microvm
@@ -44,126 +43,233 @@ git commit -m "Add CI workflow"
 git push
 ```
 
-The push itself is the first trigger. The spindle fetches the commit,
-boots a NixOS microVM with Go installed, and runs `go test ./...` from
-the repository root. Open the repository's **Pipelines** tab to watch
-it; see [Runs, logs, and artifacts](/docs/spindles/runs/).
+The push starts the first run. Open the repository's **Pipelines** tab
+to watch it.
 
 If a workflow file has a problem, `git push` prints it. Add
-`-o verbose-ci` to see the report even when everything is fine.
+`-o verbose-ci` to see the report when there is no problem.
 
-## Choosing triggers
+A workflow has four main parts:
 
-`when` is a list of conditions; the workflow runs if any of them
-matches.
+| Part           | Says                     |
+| -------------- | ------------------------ |
+| `when`         | When the workflow runs.  |
+| `engine`       | Where the workflow runs. |
+| `dependencies` | What tools it needs.     |
+| `steps`        | What commands to run.    |
+
+## When it runs
+
+The `when` field is a list of conditions. The workflow runs if any
+condition matches.
+
+Run on every push to `main`:
 
 ```yaml
 when:
   - event: push
-    branch: [main, "release-*"]
-    tag: "v*"
+    branch: main
+```
+
+Run on pull requests that target `main`:
+
+```yaml
+when:
   - event: pull_request
     branch: main
-    types: [opened, synchronize, reopened, merged]
+```
+
+Run when tags matching `v*` are pushed:
+
+```yaml
+when:
+  - event: push
+    tag: "v*"
+```
+
+Run only when files in `docs/` change:
+
+```yaml
+when:
+  - event: push
+    branch: main
+    paths: ["docs/**"]
+```
+
+Run every night, at a stable minute in the 02:00 hour:
+
+```yaml
+when:
   - event: schedule
     schedule:
-      - cron: "H 3 * * *"
-        timezone: Europe/Berlin
+      - cron: "H 2 * * *"
+```
+
+Let people start it by hand:
+
+```yaml
+when:
   - event: manual
 ```
 
-- **Push** needs `branch`, `tag`, or both. Add `paths` to run only when
-  matching files changed.
-- **Pull request** matches on the **target** branch. Only pull requests
-  from a branch of the same repository start runs automatically; fork
-  and patch pull requests don't.
-- **Schedule** runs on the default branch's latest commit. `H` picks a
-  stable, per-repository minute so scheduled jobs across a spindle don't
-  all fire at once. Missed runs while the spindle is down are not
-  replayed.
-- **Manual** runs are started on request, at any commit. See
-  [Manual runs](/docs/spindles/runs/#manual-runs).
+Combine them. This runs on pushes to `main` or `develop`, on pull
+requests that target `main`, and by hand:
 
-To push without starting CI, use `git push -o skip-ci` (or `ci-skip`).
+```yaml
+when:
+  - event: ["push", "manual"]
+    branch: ["main", "develop"]
+  - event: ["pull_request"]
+    branch: ["main"]
+```
 
-## Picking an engine
+To skip CI for a push, pass a Git push option:
 
-|                     | `microvm`                                                         | `nixery`                        |
-| ------------------- | ----------------------------------------------------------------- | ------------------------------- |
-| Isolation           | One VM per workflow                                               | One container per step          |
-| State between steps | Files, packages and services persist                              | Only the workspace persists     |
-| `dependencies`      | List of nixpkgs names or `flake#attr` (NixOS images only)         | Map of Nix registry to packages |
-| Extras              | `image`, `services`, `virtualisation`, `registry`, `substituters` | none                            |
+```sh
+git push -o skip-ci
+```
 
-Pick `microvm` when you need a database, Docker, or a non-Nix
-distribution (`image: alpine` or `almalinux10`). Pick `nixery` for
-short, stateless steps on a spindle that offers it. Which engines and
-images exist is up to the spindle's operator.
+## Where it runs
 
-## Dependencies
+The `engine` field picks the engine:
 
-On a NixOS microVM image, list packages by nixpkgs name, or reference
-any flake:
+```yaml
+engine: microvm
+image: nixos
+```
+
+```yaml
+engine: nixery
+```
+
+- `microvm` runs the whole workflow inside its own microVM. Files,
+  packages and services stay from one step to the next.
+- `nixery` runs each step in a fresh container. Only the workspace
+  stays between steps.
+
+Use `microvm` if you are not sure. With `microvm`, `image` picks the
+image to boot: `nixos`, or a non-NixOS image such as `alpine`.
+
+## Tools
+
+On `microvm` with a NixOS image, `dependencies` is a list of nixpkgs
+packages. You can search for packages on https://search.nixos.org.
 
 ```yaml
 dependencies:
   - nodejs
   - pnpm
-  - github:nixos/nixpkgs/nixos-unstable#bun
 ```
 
-Use `registry` to pin `nixpkgs` once instead of on every entry, and
-`substituters` to pull prebuilt paths from an extra binary cache. On
-non-NixOS images, install packages in a step with the image's package
-manager (`apk add go`, `dnf install -y go`).
+Take a package from any flake with `flakeref#attr`:
 
-## Environment and secrets
+```yaml
+dependencies:
+  - github:nixos/nixpkgs#hello
+```
 
-`environment` sets variables for every step; a step's own `environment`
-overrides it. These values are part of the repository and anyone can
-read them.
+On `nixery`, `dependencies` is a map from registry to packages:
+
+```yaml
+dependencies:
+  nixpkgs:
+    - nodejs
+    - go
+```
+
+On a non-NixOS image, install tools in a step:
+
+```yaml
+steps:
+  - name: "Install go"
+    command: apk add go
+```
+
+## Steps
+
+Each step has a `name` and a `command`. The step runs in a Bash shell.
+Its logs show on the pipelines page.
+
+```yaml
+steps:
+  - name: "Build"
+    command: go build ./...
+  - name: "Test"
+    command: go test ./...
+```
+
+Use `|` for a command with more than one line:
+
+```yaml
+steps:
+  - name: "Lint and test"
+    command: |
+      pnpm run lint
+      pnpm test
+```
+
+## Environment variables
+
+Set variables for every step with `environment`. Set variables for one
+step with that step's `environment`:
 
 ```yaml
 environment:
-  NODE_ENV: production
+  NODE_ENV: "production"
+
+steps:
+  - name: "Build backend"
+    command: "go build"
+    environment:
+      GOOS: "darwin"
+      GOARCH: "arm64"
 ```
 
-For tokens and passwords, add a secret under **Settings → Pipelines →
-Secrets**. Secrets reach every step as environment variables and are
-masked in logs. See [Secrets](/docs/spindles/secrets/). The spindle also sets
-`CI=true` and `TANGLED_*` variables describing the run, such as
-`TANGLED_SHA` and `TANGLED_REF_NAME`.
+Do not put secrets here, these environment variables are visible to
+anyone viewing the repository. Add secrets in the repository's
+**Settings → Pipelines → Secrets**. They reach every step as environment
+variables. See [Secrets](/docs/spindles/secrets/).
+
+The spindle also sets `CI=true` and `TANGLED_*` variables that describe
+the run:
+
+```sh
+echo "$TANGLED_REF_NAME"   # main
+echo "$TANGLED_SHA"        # the commit that triggered the pipeline
+```
 
 ## Caching
 
-Keep dependency downloads between runs with `cache`:
+Keep directories between runs with `cache`:
 
 ```yaml
 cache:
-  - key: pnpm-store
-    hash: [pnpm-lock.yaml]
-    fallback: true
-    paths: [.pnpm-store]
+  - key: go-mod
+    hash: [go.sum]
+    paths: [.gocache]
 ```
 
-`hash` ties the entry to the lockfile's content. `fallback: true`
-restores the previous entry when the lockfile changed, so the run only
-downloads what's new. Caches are only used for trusted runs, and only
-when the spindle operator configured cache storage.
+`hash` folds the content of `go.sum` into the key, so editing `go.sum`
+invalidates the cache. Caches are only used for trusted runs, and only when
+the spindle operator configured cache storage.
 
-## Clone options
+## Cloning
 
-By default the spindle fetches only the triggering commit (depth 1),
-plus tags and submodules. Fetch more history when a tool needs it, such
-as `git describe`:
+By default the spindle fetches only the commit that triggered the
+workflow. Fetch more history when a tool needs it, such as
+`git describe`:
 
 ```yaml
 clone:
   depth: 50
 ```
 
-Set `clone.skip: true` when the workflow doesn't need the repository at
-all.
+Skip the clone when the workflow needs nothing from the repository:
+
+```yaml
+clone:
+  skip: true
+```
 
 ## Recipes
 
@@ -353,6 +459,3 @@ steps:
       export AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/token
       aws s3 sync dist/ s3://my-bucket/
 ```
-
-The [workflow reference](/docs/spindles/workflows/) documents every field
-used above.

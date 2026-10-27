@@ -154,7 +154,7 @@ your profile, stars and follows; a knot is the PDS for its repositories.
 
 One CI run on a spindle for a commit and trigger. Owned by the spindle,
 not stored as a record. See
-[Runs, Logs, and Artifacts](/docs/spindles/runs/).
+[How CI works](/docs/spindles/).
 
 ## PLC
 
@@ -186,7 +186,7 @@ call uses it. See [Security Model](/docs/architecture/security/).
 ## Spindle
 
 Tangled's self-hostable CI runner. A repository chooses one. See
-[What Spindles Do](/docs/spindles/).
+[How CI works](/docs/spindles/).
 
 ## String
 

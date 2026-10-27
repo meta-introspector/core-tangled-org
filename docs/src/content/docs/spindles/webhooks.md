@@ -89,5 +89,4 @@ Webhooks live on the spindle. Switching the repository to another
 spindle makes the old spindle delete the repository's webhooks and
 delivery history; recreate them on the new spindle.
 
-::: [Webhook payloads](/docs/reference/webhooks/) documents the request
-format; [What spindles do](/docs/spindles/) explains the spindle's role.
+:::

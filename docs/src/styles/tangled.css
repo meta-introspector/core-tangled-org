@@ -347,7 +347,7 @@ site-search dialog::backdrop {
   display: none;
 }
 
-/* the mobile menu toggle is a ghost button, like the theme toggle beside it */
+/* the mobile menu toggle is a ghost button */
 starlight-menu-button button {
   background-color: transparent;
   box-shadow: none;
@@ -365,8 +365,7 @@ starlight-menu-button button:focus-visible {
   outline-offset: 2px;
 }
 
-/* on mobile the header reserves room for the fixed menu button: keep the gap
-   between the theme toggle and that button at 0.5rem */
+/* on mobile the header reserves room for the fixed menu button, with a 0.5rem gap */
 @media (max-width: 49.999rem) {
   :root[data-has-sidebar] .header {
     padding-inline-end: calc(0.5rem + var(--sl-nav-pad-x) + var(--sl-menu-button-size));

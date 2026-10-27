@@ -120,10 +120,10 @@
 				icon={LogIn}
 				loading={login.loading}
 				spinnerClass="size-4"
-				aria-label={login.loading ? "Signing in" : undefined}
+				aria-label={login.loading ? "Logging in" : undefined}
 				class="w-full typography-paragraph-large disabled:opacity-100"
 			>
-				Sign in
+				Login
 			</Button>
 			<p class="typography-paragraph-small text-foreground-subtle">
 				Don't have an account?

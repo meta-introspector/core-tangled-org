@@ -2,13 +2,12 @@
 title: Secrets
 description:
   Store tokens and passwords for a repository's workflows on its
-  spindle, and how they reach your steps.
+  spindle, and how they reach your workflows.
 ---
 
 A repository secret is a named value, such as an API token, that your
 workflows can read but that never appears in the repository. Secrets are
-stored on the repository's spindle, not on your knot or with your
-account provider.
+stored on the repository's spindle.
 
 ## Adding a secret
 
@@ -20,8 +19,9 @@ account provider.
 
 The list shows each secret's name, when it was added, and by whom.
 Values are never shown again; to change one, delete it and add it again.
-Delete removes it from the spindle immediately, and runs that start
-afterwards no longer see it.
+In fact, there is no API to read the value of a secret, these are only
+exposed to each workflow at execution time. Delete removes it from the
+spindle immediately.
 
 Names can be 1 to 50 characters. Values can be up to 4096 characters.
 Use names that are valid shell variable names, since that's how steps
@@ -29,8 +29,10 @@ read them.
 
 ## Using a secret in a step
 
-Every secret is set as an environment variable in every step of every
-workflow in the repository:
+Every secret is automatically set as an environment variable in every
+step of every workflow in the repository. So adding a secret with the
+name `CLOUDFLARE_API_TOKEN` will make that environment variable
+available to all steps in the workflow:
 
 ```yaml
 steps:
@@ -38,20 +40,17 @@ steps:
     command: pnpm exec wrangler deploy # reads $CLOUDFLARE_API_TOKEN
 ```
 
-You don't list secrets in the workflow file. There's no per-workflow or
-per-branch scoping: any workflow that runs for the repository gets all
-of its secrets.
+Any workflow that runs for the repository gets all of the configured
+secrets.
 
 ## Masking
 
 The spindle replaces secret values with `***` in stored and streamed
 logs. It also masks the base64 encoding of each value and each line of a
-multi-line value. Masking is a safety net, not a guarantee: a step that
-transforms a value (reverses it, hashes it, prints it one character at a
-time) can still leak it, and anyone who can run a workflow can read the
-secrets.
+multi-line value. Masking is a safety net, not a guarantee and anyone
+who can run a workflow can read the secrets.
 
-## Who can see and use secrets
+## Visibility of secrets
 
 - **Managing** secrets needs settings access to the repository on the
   spindle: the repository owner and collaborators.
@@ -61,16 +60,15 @@ secrets.
 - **Untrusted runs get no secrets.** When a run checks out code from
   another repository, such as a manual run of a fork, the spindle
   withholds secrets, caches and OIDC tokens. Pull requests from forks
-  don't start runs automatically.
+  never start runs automatically.
 - **The spindle operator** can read secrets. They're stored in the
   spindle's database, or in OpenBao if the operator configured it
-  ([Secrets with OpenBao](/docs/self-hosting/openbao/)). On our spindle that is
-  us; run your own spindle if you want to hold them yourself.
+  ([Secrets with OpenBao](/docs/self-hosting/openbao/)).
 
 :::note
 
-Secrets live on one spindle. If you move the repository between our
-spindle and your own, add them again there.
+Secrets live on one spindle and are non-transferrable. If you switch
+from one spindle to another, you will need to add secrets again there.
 
 :::
 
@@ -81,6 +79,3 @@ For cloud providers that accept OpenID Connect, set
 storing a key. The spindle mints a short-lived token per run as
 `TANGLED_ID_TOKEN`, masked like a secret. This needs the spindle
 operator to have enabled OIDC.
-
-[Writing workflows](/docs/spindles/writing-workflows/#recipes) has recipes
-that use secrets for container registries and deployments.

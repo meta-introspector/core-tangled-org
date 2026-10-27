@@ -84,7 +84,7 @@ export default defineConfig({
 				MobileMenuFooter: "./src/components/MobileMenuFooter.astro",
 				PageTitle: "./src/components/PageTitle.astro",
 				Sidebar: "./src/components/Sidebar.astro",
-				ThemeSelect: "./src/components/ThemeToggle.astro",
+				ThemeProvider: "./src/components/ThemeProvider.astro",
 			},
 			expressiveCode: {
 				// same palettes as the web app's syntax tokens
@@ -137,13 +137,12 @@ export default defineConfig({
 					],
 				},
 				{
-					label: "CI",
+					label: "Running CI",
 					items: [
 						"spindles",
 						"spindles/writing-workflows",
 						"spindles/workflows",
 						"spindles/secrets",
-						"spindles/runs",
 						"spindles/webhooks",
 					],
 				},

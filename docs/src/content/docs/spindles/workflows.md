@@ -11,17 +11,60 @@ at the triggering commit and runs the ones whose trigger matches.
 [Writing Workflows](/docs/spindles/writing-workflows/) walks through a first
 workflow; this page lists every field.
 
+## All fields
+
+Every field a workflow file accepts. Each one links to its section
+below.
+
 ```yaml
-# .tangled/workflows/test.yml
-when:
-  - event: [push, pull_request]
-    branch: main
-engine: microvm
-image: nixos
-dependencies: [go]
+# common fields, every engine
+when: # list of conditions, any one matches
+  - event: [push, pull_request, manual, schedule]
+    branch: ["main", "release-*"] # push and pull_request
+    tag: ["v*"] # push only
+    types: [opened, reopened, synchronize, closed, merged] # pull_request only
+    paths: ["src/**"] # changed files
+    schedule: # schedule only
+      - cron: "H 2 * * *"
+        timezone: Europe/London # default UTC
+engine: microvm # microvm, nixery or dummy (required)
+clone:
+  skip: false
+  depth: 1
+  submodules: true
+  tags: true
+environment:
+  KEY: value
+cache:
+  - key: go-mod # required
+    hash: [go.sum]
+    fallback: false
+    paths: [.gocache] # required
+    compression-level: 5 # 1 to 19
+    when: on-success # or always
 steps:
   - name: test
     command: go test ./...
+    environment:
+      KEY: value
+runs_on: [arm64] # executor labels
+audience: sts.amazonaws.com # oidc token audience
+
+# microvm only
+image: nixos
+dependencies: [go, "unstable#zig", "github:nixos/nixpkgs#hello"]
+registry:
+  nixpkgs: github:nixos/nixpkgs/nixos-unstable
+substituters:
+  https://nix-community.cachix.org: "nix-community.cachix.org-1:..."
+services:
+  postgresql: true
+virtualisation:
+  docker: true
+
+# nixery only
+dependencies:
+  nixpkgs: [go]
 ```
 
 ## Pipelines
@@ -65,8 +108,7 @@ condition has these fields:
     See `types`.
   - `manual`: marks the workflow as one you start by hand. The spindle
     doesn't evaluate `when` for manual runs at all: it runs the
-    workflows the caller names, or every workflow. See
-    [Manual Runs](/docs/spindles/runs/#manual-runs).
+    workflows the caller names, or every workflow.
   - `schedule`: the workflow runs according to its `cron` expressions
     using the default-branch name and commit saved when spindle last
     refreshed the repository's schedules.
@@ -332,7 +374,7 @@ paths are archived again and stored.
   workflow file, ref and commit that produced it.
 - `hash`: **optional** list of repo files (lockfiles, manifests) whose
   content is folded into the entry. The entry is stored as
-  `<key>-<hash of those files>`, so editing `go.sum` rotates the cache
+  `<key>-<hash of those files>`, so editing `go.sum` invalidates the cache
   without bumping the key by hand. Paths are relative to the repository
   root, are read from git at the commit being built, and can't contain
   globs.
@@ -652,14 +694,9 @@ virtualisation:
 If the operator enabled debug SSH, a microVM whose step fails is kept
 alive for a grace period (5 minutes by default). The step's log ends
 with a **Debug shell** entry containing the exact `ssh` command. You
-need an SSH key with push access to the repository. See
-[Runs, Logs, and Artifacts](/docs/spindles/runs/#debug-shell).
+need an SSH key with push access to the repository.
 
 ### Dummy engine
 
 `engine: dummy` accepts `steps` and `environment` and doesn't execute
 anything. It exists for testing spindle itself.
-
-Ready-made workflows for Node, Go, Rust, PostgreSQL, Docker, Cloudflare
-and release artifacts are in
-[Writing Workflows](/docs/spindles/writing-workflows/#recipes).

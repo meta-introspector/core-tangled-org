@@ -44,7 +44,7 @@ that repo's account. Its state is git: there is no SQL database. See
 hosting its repos, reads `.tangled/workflows/*.yml` at the pushed
 commit, and runs each workflow in a microVM or container. Pipelines,
 logs, secrets and webhooks live in the spindle's own database, not in
-records. See [What Spindles Do](/docs/spindles/).
+records. See [How CI works](/docs/spindles/).
 
 **Hydrant.** Hydrant subscribes to the `com.atproto.sync.subscribeRepos`
 firehoses of PDSes and knots, backfills by crawling them, keeps the
