@@ -69,7 +69,7 @@
 <span
 	bind:this={row}
 	data-testid="ticketLabels"
-	class="flex min-w-0 items-center gap-xs max-sm:w-full max-sm:overflow-hidden sm:flex-wrap"
+	class="flex min-w-0 items-center gap-2xs max-sm:w-full max-sm:overflow-hidden sm:flex-wrap"
 >
 	{#each labels as label, index (label.key)}
 		<span bind:this={chips[index]} class={["flex shrink-0", index >= shown && "max-sm:hidden"]}>

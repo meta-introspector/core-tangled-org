@@ -85,7 +85,7 @@
 </svelte:head>
 
 <span class="{scope} flex min-w-0 items-center gap-xs">
-	<span data-fit="all" class="hidden items-center gap-xs">
+	<span data-fit="all" class="hidden items-center gap-2xs">
 		{#each labels as label (label.key)}
 			{#if label.href}
 				<Link
@@ -106,7 +106,7 @@
 </span>
 
 {#key `${addable}:${labels.map((label) => label.name).join()}`}
-	<span {@attach measureRow} aria-hidden="true" class="invisible absolute flex gap-xs">
+	<span {@attach measureRow} aria-hidden="true" class="invisible absolute flex gap-2xs">
 		{#each labels as label (label.key)}
 			<span class={labelChip({ class: "whitespace-nowrap" })}>{@render labelFace(label)}</span
 			>
