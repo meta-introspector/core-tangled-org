@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import type { Insert } from "#lib/components/landing/selfhost/electronics/insert.svelte.ts";
-	import { setGlint } from "#lib/components/landing/selfhost/electronics/Gloss.svelte";
+	import { setGlint } from "#lib/components/landing/selfhost/electronics/Solid.svelte";
 
 	interface Props {
 		insert: Insert;
