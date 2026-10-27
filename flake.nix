@@ -365,6 +365,8 @@
         pkgs.corepack
         # e2e needs node 26, whose fetch accepts undici's dispatcher
         pkgs.nodejs_26
+        # the blog's link check (pnpm check:links)
+        pkgs.lychee
       ]
       ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
         pkgs.parted

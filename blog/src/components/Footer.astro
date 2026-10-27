@@ -1,0 +1,42 @@
+---
+// the app's minimal footer, which the blog shared until the web app dropped it for an
+// about menu; its links point at tangled.org, the blog being a separate site
+const links = [
+	{ label: "Tangled", href: "https://tangled.org" },
+	{ label: "Docs", href: "https://docs.tangled.org" },
+	{ label: "Source", href: "https://tangled.org/@tangled.org/core" },
+	{ label: "Brand", href: "https://tangled.org/brand" },
+	{ label: "Discord", href: "https://chat.tangled.org", newTab: true },
+	{ label: "Bluesky", href: "https://bsky.app/profile/tangled.org", newTab: true },
+	{ label: "X/Twitter", href: "https://x.com/tangled_org", newTab: true },
+	{ label: "Terms", href: "https://tangled.org/terms" },
+	{ label: "Privacy", href: "https://tangled.org/privacy" },
+];
+---
+
+<footer
+	class="mt-2xl w-full border-t border-border-default bg-background-default px-xl py-md pb-[calc(env(safe-area-inset-bottom)+1rem)]"
+>
+	<div
+		class="mx-auto flex max-w-page flex-wrap items-center justify-center gap-x-md gap-y-xs typography-paragraph-small text-foreground-muted"
+	>
+		<div class="order-last flex w-full items-center justify-center gap-x-xs sm:order-first sm:w-auto">
+			<a href="https://tangled.org" class="flex items-center no-underline hover:no-underline">
+				<img src="/logos/dolly.svg" alt="Tangled" class="size-5 opacity-70" />
+			</a>
+			<span>© 2026 Tangled Labs Oy.</span>
+		</div>
+		{
+			links.map((link) => (
+				<a
+					href={link.href}
+					rel="external noopener noreferrer"
+					target={link.newTab ? "_blank" : undefined}
+					class="text-foreground-muted hover:text-foreground-default hover:underline"
+				>
+					{link.label}
+				</a>
+			))
+		}
+	</div>
+</footer>

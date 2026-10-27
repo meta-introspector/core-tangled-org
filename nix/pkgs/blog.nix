@@ -1,11 +1,15 @@
 {
-  buildNpmPackage,
+  stdenv,
+  nodejs,
+  pnpm,
+  fetchPnpmDeps,
+  pnpmConfigHook,
   buildGoApplication,
   modules,
   src,
   web-static-files,
 }:
-buildNpmPackage {
+stdenv.mkDerivation (finalAttrs: {
   pname = "tangled-blog";
   version = "0.0.1";
 
@@ -14,7 +18,17 @@ buildNpmPackage {
   inherit src;
   sourceRoot = "${src.name}/blog";
 
-  npmDepsHash = "sha256-ZJSs4Iv0aUC6IYk0pJbXIVUaGXrLNrcNmKDGfN8iP0U=";
+  pnpmDeps = fetchPnpmDeps {
+    inherit (finalAttrs) pname version src sourceRoot;
+    fetcherVersion = 2;
+    hash = "sha256-Xt0NUbeCiz7TKzhtuBZHXw4x5WkWwqmtf3Wlf0g6Nvo=";
+  };
+
+  nativeBuildInputs = [
+    nodejs
+    pnpm
+    pnpmConfigHook
+  ];
 
   env.ASTRO_TELEMETRY_DISABLED = "1";
 
@@ -23,6 +37,12 @@ buildNpmPackage {
     mkdir -p public/fonts public/logos
     cp -f ${web-static-files}/fonts/* public/fonts/
     cp -f ${web-static-files}/logos/* public/logos/
+  '';
+
+  buildPhase = ''
+    runHook preBuild
+    pnpm run build
+    runHook postBuild
   '';
 
   installPhase = ''
@@ -39,4 +59,4 @@ buildNpmPackage {
     doCheck = false;
     subPackages = ["cmd/blog"];
   };
-}
+})

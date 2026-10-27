@@ -62,7 +62,7 @@ and it will work!
 It's quick on the second run, too, because it caches aggressively: your
 dependencies, your services, and any other Nix derivation built inside the
 microVM get pushed to spindle's Nix cache, so the next workflow that needs them
-doesn't rebuild those. More on that [below](#the-nix-cache-both-ways).
+doesn't rebuild those. More on that [below](#nix-cache-both-ways).
 
 And like everything else in Tangled, the whole thing is self-hostable, so you
 can run your own spindle with the microVM engine on your own hardware (see the

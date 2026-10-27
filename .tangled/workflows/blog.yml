@@ -1,0 +1,28 @@
+when:
+  - event: ["push", "pull_request"]
+    branch: master
+    paths:
+      - blog/**
+      - cmd/blog/**
+      - web/src/**
+      - nix/pkgs/blog.nix
+
+engine: microvm
+image: nixos
+
+dependencies:
+  - lychee
+
+steps:
+  - name: build blog
+    command: |
+      nix build .#blog --out-link blog-dist
+
+  # every link between pages and every #fragment, offline: these only break when we do
+  - name: check internal links
+    command: |
+      blog/scripts/check-links.sh blog-dist
+
+  - name: check external links
+    command: |
+      blog/scripts/check-links.sh --external blog-dist

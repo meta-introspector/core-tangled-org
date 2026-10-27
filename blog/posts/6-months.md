@@ -72,7 +72,7 @@ We introduced a complete migration of the knotserver to an
 decoupled the knot from the appview by getting rid of the registration
 secret, which was centralizing. Knots (and spindles) simply declare
 their owner, and any appview can verify ownership. Once we stabilize the
-[lexicon definitions](lexicons) for these XRPC calls, building clients
+[lexicon definitions][lexicons] for these XRPC calls, building clients
 for knots, or alternate implementations should become much simpler.
 
 [lexicons]: https://tangled.org/tangled.org/core/tree/master/lexicons

@@ -1,0 +1,35 @@
+import type { APIRoute } from "astro";
+import { byline, getPosts } from "../lib/posts";
+
+// json feed 1.1, as the go generator wrote it: the web app's timeline reads the
+// posts tagged "announcement" and takes each one's slug from its url, so the
+// urls keep their old shape, without the trailing slash
+export const GET: APIRoute = async ({ site }) => {
+	const base = site!.href.replace(/\/$/, "");
+	const posts = await getPosts();
+	const feed = {
+		version: "https://jsonfeed.org/version/1.1",
+		title: "The Tangled Blog",
+		home_page_url: base,
+		feed_url: `${base}/feed.json`,
+		authors: [{ name: "Tangled" }],
+		items: posts.map((post) => {
+			const { slug, title, subtitle, image, date, announce } = post.data;
+			const url = `${base}/${slug}`;
+			return {
+				id: url,
+				url,
+				title,
+				summary: subtitle,
+				content_text: subtitle,
+				image,
+				date_published: date.toISOString(),
+				authors: [{ name: byline(post) }],
+				tags: announce ? ["announcement"] : undefined,
+			};
+		}),
+	};
+	return new Response(JSON.stringify(feed), {
+		headers: { "content-type": "application/feed+json; charset=utf-8" },
+	});
+};

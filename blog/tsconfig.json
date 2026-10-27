@@ -6,7 +6,9 @@
     "types": ["unplugin-icons/types/svelte"],
     "paths": {
       "$lib/*": ["../web/src/lib/*"],
-      "$app/paths": ["./src/stubs/app-paths.ts"]
+      "#lib/*": ["../web/src/lib/*"],
+      "$app/paths": ["./src/stubs/app-paths.ts"],
+      "$app/env": ["./src/stubs/app-env.ts"]
     }
   }
 }

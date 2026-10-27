@@ -1,6 +1,7 @@
 // @ts-check
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "astro/config";
+import sitemap from "@astrojs/sitemap";
 import svelte from "@astrojs/svelte";
 import tailwindcss from "@tailwindcss/vite";
 import Icons from "unplugin-icons/vite";
@@ -13,7 +14,7 @@ const webLib = fileURLToPath(new URL("../web/src/lib", import.meta.url));
 export default defineConfig({
 	site: "https://blog.tangled.org",
 	trailingSlash: "ignore",
-	integrations: [svelte()],
+	integrations: [svelte(), sitemap({ filter: (page) => !page.endsWith("/404/") })],
 	// it floats over the page being tested, and the blog has no islands to inspect
 	devToolbar: { enabled: false },
 	markdown: {
@@ -25,16 +26,20 @@ export default defineConfig({
 	vite: {
 		plugins: [tailwindcss(), Icons({ compiler: "svelte" })],
 		// web/tsconfig.json extends .svelte-kit/tsconfig.json, which only exists
-		// after `svelte-kit sync`. a string tsconfigRaw keeps esbuild from looking
-		// it up for the shared .ts files ($lib/avatar)
-		esbuild: { tsconfigRaw: '{"compilerOptions":{"verbatimModuleSyntax":true}}' },
+		// after `svelte-kit sync`. pointing vite at the blog's own tsconfig keeps it
+		// from looking that one up for the shared .ts files ($lib/avatar)
+		tsconfig: fileURLToPath(new URL("./tsconfig.json", import.meta.url)),
 		resolve: {
 			// same aliases the web app's components import through
 			alias: {
 				$lib: webLib,
+				// the web app's subpath import for the same directory (web/package.json "imports")
+				"#lib": webLib,
 				"$icon/": "~icons/lucide/",
-				// routing is sveltekit-only; components that build hrefs import it
+				// routing and the environment are sveltekit-only; components that build
+				// hrefs or check for the browser import them
 				"$app/paths": fileURLToPath(new URL("./src/stubs/app-paths.ts", import.meta.url)),
+				"$app/env": fileURLToPath(new URL("./src/stubs/app-env.ts", import.meta.url)),
 			},
 			// web/ has no node_modules in the nix build: resolve the components'
 			// runtime deps (and svelte itself, which must be a single copy) from here

@@ -1,0 +1,12 @@
+# link checking for the built blog, run by scripts/check-links.sh: in ci
+# (.tangled/workflows/blog.yml), or `pnpm check:links` after `pnpm build`
+
+# pages build to <slug>/index.html, linked as /<slug>/
+index_files = ["index.html"]
+max_concurrency = 8
+# rate limiting means the link is there
+accept = ["200..=299", "429"]
+exclude = [
+  # refuses requests without a browser session
+  '^https://bsky\.app/',
+]
