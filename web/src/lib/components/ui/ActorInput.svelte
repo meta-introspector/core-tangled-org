@@ -123,6 +123,11 @@
 		onSelect?.(actor);
 	};
 
+	const revealActive = () =>
+		document
+			.getElementById(`${resultListId}-${activeIndex}`)
+			?.scrollIntoView({ block: "nearest" });
+
 	const handleKeydown: NonNullable<InputProps["onkeydown"]> = (event) => {
 		const key =
 			above && (event.key === "ArrowUp" || event.key === "ArrowDown")
@@ -136,12 +141,14 @@
 				event.preventDefault();
 				open = true;
 				activeIndex = activeIndex < actors.length - 1 ? activeIndex + 1 : 0;
+				revealActive();
 				break;
 			case "ArrowUp":
 				if (actors.length === 0) break;
 				event.preventDefault();
 				open = true;
 				activeIndex = activeIndex > 0 ? activeIndex - 1 : actors.length - 1;
+				revealActive();
 				break;
 			case "Enter": {
 				const actor = actors[activeIndex];
@@ -272,6 +279,11 @@
 			margin-top: 0;
 			margin-bottom: 0.25rem;
 			position-area: block-start span-inline-end;
+			position-try: none;
+			max-height: min(
+				calc(5 * (1.3125rem + 0.75rem) + 2 * var(--spacing-2xs)),
+				calc(100% - 0.25rem - var(--spacing-xs))
+			);
 		}
 	}
 </style>
