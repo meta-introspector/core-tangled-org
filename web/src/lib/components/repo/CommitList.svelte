@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import CommitBodyToggle from "#lib/components/repo/CommitBodyToggle.svelte";
 	import CommitShaButton from "#lib/components/repo/CommitShaButton.svelte";
+	import CommitSubject from "#lib/components/repo/CommitSubject.svelte";
 	import CommitSignOff from "#lib/components/repo/CommitSignOff.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
@@ -35,12 +35,21 @@
 <div class="flex flex-col gap-sm">
 	{#each commits as commit (commit.hash)}
 		<div class="px-1.5">
-			<a
+			<CommitSubject
 				href={resolve(`${base}/commit/${commit.hash}` as "/")}
-				class="wrap-break-word text-foreground-default no-underline hover:underline"
-			>
-				{commit.subject}
-			</a>
+				subject={commit.subject}
+				hasBody={hasBodyBeyondSignOffs(commit.body)}
+				expanded={expanded[commit.hash] === true}
+				ontoggle={() => (expanded[commit.hash] = !expanded[commit.hash])}
+			/>
+
+			{#if hasBodyBeyondSignOffs(commit.body) && expanded[commit.hash]}
+				<p
+					class="relative mt-xs rounded-sm bg-background-inset p-sm typography-paragraph-small wrap-anywhere whitespace-pre-wrap text-foreground-default"
+				>
+					{commit.body}
+				</p>
+			{/if}
 
 			<div
 				class="mt-1.25 flex flex-wrap items-center gap-xs typography-paragraph-small text-foreground-muted"
@@ -118,13 +127,7 @@
 						{/if}
 					</Pending>
 				{/if}
-				<div class="relative ml-auto flex items-center gap-2xs">
-					{#if hasBodyBeyondSignOffs(commit.body)}
-						<CommitBodyToggle
-							expanded={expanded[commit.hash] === true}
-							onclick={() => (expanded[commit.hash] = !expanded[commit.hash])}
-						/>
-					{/if}
+				<div class="relative ml-auto flex items-center">
 					<CommitShaButton
 						hash={commit.hash}
 						shortHash={commit.shortHash}
@@ -132,14 +135,6 @@
 					/>
 				</div>
 			</div>
-
-			{#if hasBodyBeyondSignOffs(commit.body) && expanded[commit.hash]}
-				<p
-					class="relative mt-xs rounded-sm bg-background-inset p-sm typography-paragraph-small wrap-anywhere whitespace-pre-wrap text-foreground-default"
-				>
-					{commit.body}
-				</p>
-			{/if}
 		</div>
 	{/each}
 </div>
