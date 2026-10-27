@@ -19,7 +19,7 @@
 			verb="starred"
 			eventAt={items[0].eventAt}
 		>
-			<a href={repoHref(repo)} class="text-foreground-default"
+			<a href={repoHref(repo)} class="text-foreground-default hover:underline"
 				>{repoOwner(repo)}/{repo.slug}</a
 			>
 		</TimelineTargetHeader>

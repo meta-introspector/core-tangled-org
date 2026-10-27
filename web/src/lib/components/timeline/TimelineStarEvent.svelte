@@ -23,7 +23,7 @@
 <TimelineGroup {items}>
 	{#snippet title()}
 		<TimelineActorHeader {actor} verb="starred" count={items.length} plural="repositories">
-			<a href={repoHref(repo)} class="text-foreground-default"
+			<a href={repoHref(repo)} class="text-foreground-default hover:underline"
 				>{repoOwner(repo)}/{repo.slug}</a
 			>
 		</TimelineActorHeader>
