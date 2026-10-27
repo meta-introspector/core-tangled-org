@@ -59,7 +59,7 @@ Your endpoint should:
 4. Respond with a `2xx` status within 30 seconds. Queue slow work and
    respond first.
 
-[Webhook payloads](/reference/webhooks/) has the headers, every payload
+[Webhook payloads](/docs/reference/webhooks/) has the headers, every payload
 field, and signature verification code.
 
 ## Deliveries and retries
@@ -89,5 +89,5 @@ Webhooks live on the spindle. Switching the repository to another
 spindle makes the old spindle delete the repository's webhooks and
 delivery history; recreate them on the new spindle.
 
-::: [Webhook payloads](/reference/webhooks/) documents the request
-format; [What spindles do](/spindles/) explains the spindle's role.
+::: [Webhook payloads](/docs/reference/webhooks/) documents the request
+format; [What spindles do](/docs/spindles/) explains the spindle's role.

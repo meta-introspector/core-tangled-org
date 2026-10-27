@@ -9,7 +9,7 @@ Knotmirror is a Rust service (`knotmirror/crates/`) that keeps a copy of every
 Tangled repo's git data and answers git read requests, so browsing code
 doesn't hit your knot. It also performs merges and branch deletes on
 your behalf. Knot operators don't need to run it; it is network-wide
-infrastructure behind [bobbin](/components/bobbin/).
+infrastructure behind [bobbin](/docs/components/bobbin/).
 
 ## How it stays in sync
 
@@ -83,5 +83,5 @@ keeps a repo list through tap, crawls knot firehoses, enqueues
 code-search indexing, serves legacy `sh.tangled.git.temp.*` calls and
 proxies the rest to knotmirror.
 
-::: [Bobbin](/components/bobbin/#hydrant) explains the stream knotmirror
+::: [Bobbin](/docs/components/bobbin/#hydrant) explains the stream knotmirror
 follows.

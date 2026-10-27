@@ -18,7 +18,7 @@ You don't need to run anything to use Tangled: you can host with
 Tangled, or self-host your own. Tangled is federated, so self-hosting is
 pick and choose: services run by different people work together, and you
 can run all of it, some of it, or none of it. See
-[Federation](/architecture/federation/).
+[Federation](/docs/architecture/federation/).
 
 <Diagram
   svg={selfHosting}
@@ -29,10 +29,10 @@ can run all of it, some of it, or none of it. See
 
 | You want                                                       | Run                               | Guide                                                                                |
 | -------------------------------------------------------------- | --------------------------------- | ------------------------------------------------------------------------------------ |
-| Your repositories on hardware you control                      | A knot                            | [Run a knot](/self-hosting/knot/)                                                    |
-| CI on your own machines, or with secrets that never leave them | A spindle                         | [Run a spindle](/self-hosting/spindle/)                                              |
-| A Go knot you already run, moved to the current server         | `knot-migrate`, then a knot       | [Upgrading to Knot 2](/upgrading/knot-2/)                                            |
-| A private network, or your own view of the public one          | Hydrant, bobbin, web, and friends | [Run an index](/self-hosting/indexer/) and [Run a frontend](/self-hosting/frontend/) |
+| Your repositories on hardware you control                      | A knot                            | [Run a knot](/docs/self-hosting/knot/)                                                    |
+| CI on your own machines, or with secrets that never leave them | A spindle                         | [Run a spindle](/docs/self-hosting/spindle/)                                              |
+| A Go knot you already run, moved to the current server         | `knot-migrate`, then a knot       | [Upgrading to Knot 2](/docs/upgrading/knot-2/)                                            |
+| A private network, or your own view of the public one          | Hydrant, bobbin, web, and friends | [Run an index](/docs/self-hosting/indexer/) and [Run a frontend](/docs/self-hosting/frontend/) |
 
 A knot and a spindle are independent. You can run either, both, or run
 CI with Tangled for repositories on your knot. Each one gets its
@@ -53,7 +53,7 @@ own, if you run them) provide:
 - **Deliberi**, which sends notifications and email.
 
 Your account and its records live on your PDS, wherever that is.
-[Identity and Repository DIDs](/architecture/identity/) explains how a
+[Identity and Repository DIDs](/docs/architecture/identity/) explains how a
 repository gets its own DID, which your knot controls.
 
 ## Support matrix
@@ -79,7 +79,7 @@ How each service is packaged today.
 ## Before going to production
 
 Running a service means owning its keys, storage, network exposure, and
-upgrades. Read [Network and Security](/self-hosting/network/) and
-[Backups and Recovery](/self-hosting/backups/) before you point users at
-it, and check [Upgrading knots and spindles](/upgrading/knots-and-spindles/) before each
+upgrades. Read [Network and Security](/docs/self-hosting/network/) and
+[Backups and Recovery](/docs/self-hosting/backups/) before you point users at
+it, and check [Upgrading knots and spindles](/docs/upgrading/knots-and-spindles/) before each
 upgrade.

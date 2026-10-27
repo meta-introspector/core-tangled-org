@@ -12,10 +12,10 @@ Bobbin is Tangled's index and read API, fed by hydrant. Together they
 are the read side. Hydrant collects every `org.tangled.*` record from
 PDSes and knots and stores it durably; bobbin replays that stream into
 memory and serves the read API that the web app,
-[deliberi](/components/other-services/#deliberi) and pocket use. The
+[deliberi](/docs/components/other-services/#deliberi) and pocket use. The
 bobbin we run answers at `api.tangled.org`. Run your own to get your own
 index of the network; see
-[Run an index](/self-hosting/indexer/).
+[Run an index](/docs/self-hosting/indexer/).
 
 ```sh
 curl https://api.tangled.org/xrpc/org.tangled.bobbin.getCoverage
@@ -85,7 +85,7 @@ cursor seen.
 - **Claims.** A repo's `org.tangled.repo.manifest` counts only while the
   owner's `org.tangled.repo.declaration/<slug>` points back at the repo
   DID. Unclaimed repos are stored but invisible. This is how renames and
-  transfers work. See [Data model](/architecture/data-model/).
+  transfers work. See [Data model](/docs/architecture/data-model/).
 - **Ticket state, collaborator invites, actor typeahead.**
 - **Full-text search:** a Tantivy index in RAM over profiles, manifests,
   tickets, comments, strings and label definitions.
@@ -98,7 +98,7 @@ ticket views, stars, comments, reactions, follows, vouches, profiles,
 the timeline, trending repos and search, all under `org.tangled.*`. It
 also forwards git reads and writes to knotmirror, some of which keep
 their older `sh.tangled.git.*` names.
-[Tangled API](/reference/bobbin/) lists them all.
+[Tangled API](/docs/reference/bobbin/) lists them all.
 
 Two methods matter for clients:
 
@@ -112,9 +112,9 @@ Bobbin also proxies to other services so clients need one origin:
 
 | Calls                                                                                                                               | Forwarded to                                         | Setting                       |
 | ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | ----------------------------- |
-| `org.tangled.temp.git.*`, `sh.tangled.git.temp2.*`, `sh.tangled.git.temp.{formatPatch,listLanguages}`, `sh.tangled.git.mergeCommit` | [Knotmirror](/components/knotmirror/)                | `BOBBIN_MIRROR_URL`           |
-| `com.bad-example.pocket.{get,put}Preferences`                                                                                       | [Pocket](/components/other-services/#pocket)         | `BOBBIN_POCKET_URL`           |
-| `org.tangled.temp.search.searchCode` (service auth)                                                                                 | [zoekt-webserver](/components/other-services/#zoekt) | `BOBBIN_CODESEARCH_ZOEKT_URL` |
+| `org.tangled.temp.git.*`, `sh.tangled.git.temp2.*`, `sh.tangled.git.temp.{formatPatch,listLanguages}`, `sh.tangled.git.mergeCommit` | [Knotmirror](/docs/components/knotmirror/)                | `BOBBIN_MIRROR_URL`           |
+| `com.bad-example.pocket.{get,put}Preferences`                                                                                       | [Pocket](/docs/components/other-services/#pocket)         | `BOBBIN_POCKET_URL`           |
+| `org.tangled.temp.search.searchCode` (service auth)                                                                                 | [zoekt-webserver](/docs/components/other-services/#zoekt) | `BOBBIN_CODESEARCH_ZOEKT_URL` |
 
 When a setting is unset, the matching methods are disabled.
 
@@ -134,5 +134,5 @@ When a setting is unset, the matching methods are disabled.
 - **Config** comes from TOML (`BOBBIN_CONFIG`) or `BOBBIN_*` env vars;
   unknown `BOBBIN_*` vars log a warning.
 
-[How data moves](/architecture/data-flow/) shows where these fit, and
-[Knotmirror](/components/knotmirror/) covers git reads.
+[How data moves](/docs/architecture/data-flow/) shows where these fit, and
+[Knotmirror](/docs/components/knotmirror/) covers git reads.

@@ -7,7 +7,7 @@ description:
 
 Repository webhooks are delivered by the repository's spindle as an HTTP
 `POST` with a JSON body. This page is the exact format;
-[Webhooks](/spindles/webhooks/) covers setting them up.
+[Webhooks](/docs/spindles/webhooks/) covers setting them up.
 
 ```http
 POST /webhook HTTP/1.1
@@ -244,5 +244,5 @@ app.post(
 );
 ```
 
-[Webhooks](/spindles/webhooks/) explains how to create webhooks and read
+[Webhooks](/docs/spindles/webhooks/) explains how to create webhooks and read
 the delivery log.

@@ -108,7 +108,7 @@ Basic auth on the public listener when `acl.legacy_admin_secret_env` is
 set. Use a long random secret, or leave it unset when you don't need
 them.
 
-[Run a knot](/self-hosting/knot/) and
-[Run a spindle](/self-hosting/spindle/) cover TLS setup, and
-[Security Model](/architecture/security/) explains the protocol-level
+[Run a knot](/docs/self-hosting/knot/) and
+[Run a spindle](/docs/self-hosting/spindle/) cover TLS setup, and
+[Security Model](/docs/architecture/security/) explains the protocol-level
 guarantees.

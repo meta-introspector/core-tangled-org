@@ -79,7 +79,7 @@ spindle until they refetch. Executors don't need one.
 - A public hostname with TLS. Web browsers call the spindle directly for
   pipelines, logs, secrets, and webhooks, so the proxy must send CORS
   headers (spindle doesn't). See
-  [Network and Security](/self-hosting/network/).
+  [Network and Security](/docs/self-hosting/network/).
 
 On NixOS, the module loads the `vhost`, `vsock`, and `vhost_vsock`
 kernel modules, enables Docker, and puts `git`, `qemu`, `e2fsprogs`,
@@ -213,7 +213,7 @@ Repository secrets are stored by the provider in
   database and its backups as secret material.
 - `openbao` stores them in an OpenBao KV mount through a local OpenBao
   Proxy. Spindle refuses to start if the proxy is unreachable.
-  [Secrets With OpenBao](/self-hosting/openbao/) walks through the setup.
+  [Secrets With OpenBao](/docs/self-hosting/openbao/) walks through the setup.
 
 Secrets are injected as environment variables, masked in logs, and
 withheld from untrusted runs (fork checkouts).
@@ -238,7 +238,7 @@ your own bucket.
 :::
 
 To let people follow a run from their terminal, run a `cilogs` SSH
-server (see [CI logs over SSH](/self-hosting/knot/#ci-logs-over-ssh))
+server (see [CI logs over SSH](/docs/self-hosting/knot/#ci-logs-over-ssh))
 and set `SPINDLE_SERVER_LOGS_ADDR` (NixOS: `logsAddr`) to its
 `host:port`. When a push schedules a pipeline, the spindle answers the
 knot's notification with `ssh -t -p <port> <host> <repo DID> <commit>`,
@@ -256,7 +256,7 @@ uploaded to `SPINDLE_NIX_CACHE_UPLOAD_URL`.
 development stack (`localinfra/pc/services/ncps/run`).
 
 **The CI cache** backs the workflow-level
-[`cache`](/spindles/workflows/#cache) field. Set `SPINDLE_CACHE_BACKEND`
+[`cache`](/docs/spindles/workflows/#cache) field. Set `SPINDLE_CACHE_BACKEND`
 to `disk` or `s3`; with it empty, caching is off. Only trusted pipelines
 read or write it. Cache metadata, per-owner usage, and limits live in
 `spindle.db`; objects are namespaced by repository and never listed
@@ -358,7 +358,7 @@ token for you. A dedicated executor host uses `role = "executor"` and
 ## Environment reference
 
 Spindle is configured entirely through environment variables.
-[Spindle Configuration](/reference/spindle-config/) is the full
+[Spindle Configuration](/docs/reference/spindle-config/) is the full
 reference; the settings most operators touch:
 
 | Variable                             | Default                                           | Meaning                                           |
@@ -464,5 +464,5 @@ the usual cause.
 for a slot. Check `SPINDLE_SERVER_MAX_JOB_COUNT`, the microVM budgets,
 and quotas with `spindle quota usage`.
 
-[Writing Workflows](/spindles/writing-workflows/) covers the workflow
-side, and [Backups and Recovery](/self-hosting/backups/) what to keep.
+[Writing Workflows](/docs/spindles/writing-workflows/) covers the workflow
+side, and [Backups and Recovery](/docs/self-hosting/backups/) what to keep.

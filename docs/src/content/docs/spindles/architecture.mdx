@@ -12,8 +12,8 @@ A spindle is Tangled's CI runner: a Go binary, `spindle`, that watches
 repos, compiles `.tangled/workflows/*.yml` when something happens, and
 runs each workflow in a microVM or container. This page covers how it
 works inside. To write workflows, read
-[Writing workflows](/spindles/writing-workflows/); to run one, read
-[Run a spindle](/self-hosting/spindle/).
+[Writing workflows](/docs/spindles/writing-workflows/); to run one, read
+[Run a spindle](/docs/self-hosting/spindle/).
 
 <Diagram
   svg={spindle}
@@ -121,7 +121,7 @@ Repo secrets are added through `org.tangled.secret.addSecret` and stored
 by a provider chosen with `SPINDLE_SERVER_SECRETS_PROVIDER`: `sqlite`
 (default, inside the spindle DB) or `openbao` (KV v2 through an OpenBao
 Proxy). Secrets are injected as env vars and masked in logs.
-[Secrets with OpenBao](/self-hosting/openbao/) covers the second.
+[Secrets with OpenBao](/docs/self-hosting/openbao/) covers the second.
 
 **Trust** gates secrets, cache and OIDC. A pipeline is trusted only when
 its checkout comes from the target repo. Manual runs of a fork checkout
@@ -153,7 +153,7 @@ There are two separate caches:
   `org.tangled.temp.server.{create,redeem}InviteCode`.
 - **Webhooks** for push, `pull_request:*` and `repository:renamed` are
   stored and delivered by the spindle (`org.tangled.temp.webhook.*`),
-  with an SSRF-safe client. See [Webhooks](/spindles/webhooks/).
+  with an SSRF-safe client. See [Webhooks](/docs/spindles/webhooks/).
 - **OIDC:** with `SPINDLE_OIDC_ISSUER`, `KEY_PATH` and `KEY_ID` set, a
   workflow that declares `audience` gets an ES256 ID token (subject
   `repo:ref`) for cloud federation. Spindle serves discovery and JWKS.
@@ -166,6 +166,6 @@ for service-auth calls. It listens on `SPINDLE_SERVER_LISTEN_ADDR`
 `/xrpc/*`, `/mill` (mill role) and OIDC discovery, and serves Prometheus metrics on
 `127.0.0.1:9091`.
 
-[Spindle configuration](/reference/spindle-config/) lists every
-variable, and [Workflow reference](/spindles/workflows/) documents the
+[Spindle configuration](/docs/reference/spindle-config/) lists every
+variable, and [Workflow reference](/docs/spindles/workflows/) documents the
 workflow format.

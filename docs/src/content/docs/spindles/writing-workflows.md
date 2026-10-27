@@ -8,11 +8,11 @@ description:
 A workflow is a YAML file in `.tangled/workflows/` that tells your
 repository's spindle what to run and when. This page walks through a
 first workflow and the choices you'll make; the
-[workflow reference](/spindles/workflows/) lists every field.
+[workflow reference](/docs/spindles/workflows/) lists every field.
 
 Before a workflow can run, the repository needs a spindle: open the
 repository's **Settings → Pipelines** and, under **Spindle**, run CI
-with Tangled or select your own spindle. [What spindles do](/spindles/)
+with Tangled or select your own spindle. [What spindles do](/docs/spindles/)
 explains how that works.
 
 ## Your first workflow
@@ -47,7 +47,7 @@ git push
 The push itself is the first trigger. The spindle fetches the commit,
 boots a NixOS microVM with Go installed, and runs `go test ./...` from
 the repository root. Open the repository's **Pipelines** tab to watch
-it; see [Runs, logs, and artifacts](/spindles/runs/).
+it; see [Runs, logs, and artifacts](/docs/spindles/runs/).
 
 If a workflow file has a problem, `git push` prints it. Add
 `-o verbose-ci` to see the report even when everything is fine.
@@ -82,7 +82,7 @@ when:
   all fire at once. Missed runs while the spindle is down are not
   replayed.
 - **Manual** runs are started on request, at any commit. See
-  [Manual runs](/spindles/runs/#manual-runs).
+  [Manual runs](/docs/spindles/runs/#manual-runs).
 
 To push without starting CI, use `git push -o skip-ci` (or `ci-skip`).
 
@@ -130,7 +130,7 @@ environment:
 
 For tokens and passwords, add a secret under **Settings → Pipelines →
 Secrets**. Secrets reach every step as environment variables and are
-masked in logs. See [Secrets](/spindles/secrets/). The spindle also sets
+masked in logs. See [Secrets](/docs/spindles/secrets/). The spindle also sets
 `CI=true` and `TANGLED_*` variables describing the run, such as
 `TANGLED_SHA` and `TANGLED_REF_NAME`.
 
@@ -354,5 +354,5 @@ steps:
       aws s3 sync dist/ s3://my-bucket/
 ```
 
-The [workflow reference](/spindles/workflows/) documents every field
+The [workflow reference](/docs/spindles/workflows/) documents every field
 used above.

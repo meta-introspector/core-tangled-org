@@ -123,5 +123,5 @@ missing a path, or names a different mount.
 for route", which spindle treats as "no secrets". Check that
 `bao secrets list` shows the mount spindle is configured for.
 
-[Secrets](/spindles/secrets/) covers how workflows receive secrets, and
-[Backups and Recovery](/self-hosting/backups/) what to back up.
+[Secrets](/docs/spindles/secrets/) covers how workflows receive secrets, and
+[Backups and Recovery](/docs/self-hosting/backups/) what to back up.

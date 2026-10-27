@@ -99,6 +99,6 @@ Check where the action happens:
   of owners and collaborators.
 - **Profile, stars, follows**: your PDS.
 
-[Troubleshooting](/troubleshooting/) covers common SSH failures, and
-[Security model](/architecture/security/) explains how these checks fit
+[Troubleshooting](/docs/troubleshooting/) covers common SSH failures, and
+[Security model](/docs/architecture/security/) explains how these checks fit
 together.

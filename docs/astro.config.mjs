@@ -25,7 +25,11 @@ const svelteStyleFallback = {
 };
 
 export default defineConfig({
-	site: "https://docs.tangled.org",
+	site: "https://tangled.org",
+	// served at tangled.org/docs by the docs worker. the build lands in dist/docs
+	// because static assets on workers are matched against the full request path
+	base: "/docs",
+	outDir: "./dist/docs",
 	integrations: [
 		starlight({
 			title: "Tangled Docs",
@@ -55,7 +59,8 @@ export default defineConfig({
 			head: [
 				{
 					tag: "link",
-					attrs: { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
+					// head entries are emitted verbatim; starlight only rebases `favicon`
+					attrs: { rel: "apple-touch-icon", href: "/docs/apple-touch-icon.png" },
 				},
 			],
 			logo: {

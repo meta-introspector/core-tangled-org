@@ -93,7 +93,7 @@ configure.
 | `SPINDLE_SERVER_SECRETS_OPENBAO_PROXY_ADDR` | `http://127.0.0.1:8200` | OpenBao Proxy address.                                                                                     |
 | `SPINDLE_SERVER_SECRETS_OPENBAO_MOUNT`      | `spindle`               | KV v2 mount.                                                                                               |
 
-[Secrets With OpenBao](/self-hosting/openbao/) covers the OpenBao setup.
+[Secrets With OpenBao](/docs/self-hosting/openbao/) covers the OpenBao setup.
 
 ## Nixery engine
 
@@ -167,7 +167,7 @@ Shared Nix binary cache for microVM guests.
 
 ## CI cache
 
-Backs the workflow-level [`cache`](/spindles/workflows/#cache) field.
+Backs the workflow-level [`cache`](/docs/spindles/workflows/#cache) field.
 
 | Variable                              | Default                      | Description                                                                                                                                               |
 | ------------------------------------- | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -269,6 +269,6 @@ and key must be set together.
 | `SPINDLE_LOGGING_SERVICE_NAME` | `spindle` | Service name on logs.                                         |
 | `SPINDLE_LOGGING_INSECURE`     | `false`   | Plain HTTP to the collector.                                  |
 
-[Run a spindle](/self-hosting/spindle/) shows these in a
-working setup, and [Spindle Internals](/spindles/architecture/) explains
+[Run a spindle](/docs/self-hosting/spindle/) shows these in a
+working setup, and [Spindle Internals](/docs/spindles/architecture/) explains
 the mill and executor split.

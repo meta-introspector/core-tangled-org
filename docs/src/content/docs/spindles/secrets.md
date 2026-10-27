@@ -64,7 +64,7 @@ secrets.
   don't start runs automatically.
 - **The spindle operator** can read secrets. They're stored in the
   spindle's database, or in OpenBao if the operator configured it
-  ([Secrets with OpenBao](/self-hosting/openbao/)). On our spindle that is
+  ([Secrets with OpenBao](/docs/self-hosting/openbao/)). On our spindle that is
   us; run your own spindle if you want to hold them yourself.
 
 :::note
@@ -77,10 +77,10 @@ spindle and your own, add them again there.
 ## Avoiding long-lived secrets
 
 For cloud providers that accept OpenID Connect, set
-[`audience`](/spindles/workflows/#audience) in the workflow instead of
+[`audience`](/docs/spindles/workflows/#audience) in the workflow instead of
 storing a key. The spindle mints a short-lived token per run as
 `TANGLED_ID_TOKEN`, masked like a secret. This needs the spindle
 operator to have enabled OIDC.
 
-[Writing workflows](/spindles/writing-workflows/#recipes) has recipes
+[Writing workflows](/docs/spindles/writing-workflows/#recipes) has recipes
 that use secrets for container registries and deployments.

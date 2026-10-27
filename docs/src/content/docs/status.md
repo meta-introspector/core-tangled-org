@@ -21,9 +21,9 @@ what may still change, and what doesn't work yet.
   labels and patches written through the knot with `x-tngl-editor`.
 - **Spindle CI**: workflows, the microVM and nixery engines, secrets,
   caching, scheduled runs, mill/executor deployments.
-- **Knot configuration** ([Knot Configuration](/reference/knot-config/))
+- **Knot configuration** ([Knot Configuration](/docs/reference/knot-config/))
   and **spindle configuration**
-  ([Spindle Configuration](/reference/spindle-config/)).
+  ([Spindle Configuration](/docs/reference/spindle-config/)).
 
 ## Unstable
 
@@ -42,7 +42,7 @@ without notice:
 
 Bobbin's own read methods are `org.tangled.*`, but the git methods it
 forwards to knotmirror still carry `sh.tangled.git.*` names and may be
-renamed. [XRPC Methods](/reference/xrpc/) marks each one.
+renamed. [XRPC Methods](/docs/reference/xrpc/) marks each one.
 
 ## Known gaps
 
@@ -76,6 +76,6 @@ renamed. [XRPC Methods](/reference/xrpc/) marks each one.
 | Go knotmirror (now `knotmirror-legacy`)                                                       | knotmirror (Rust)                                                                                                                                            |
 | `sh.tangled.knot.member`, `sh.tangled.repo.collaborator` records                              | Membership and collaborators kept on the knot as collaborative objects                                                                                       |
 
-[Upgrading to Knot 2](/upgrading/knot-2/) and
-[Upgrading knots and spindles](/upgrading/knots-and-spindles/) cover moving off the old
+[Upgrading to Knot 2](/docs/upgrading/knot-2/) and
+[Upgrading knots and spindles](/docs/upgrading/knots-and-spindles/) cover moving off the old
 components.

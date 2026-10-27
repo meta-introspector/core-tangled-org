@@ -10,7 +10,7 @@ Tangled has no central database to guard. Each write is authorized by
 the service that stores it, and every call that acts on your behalf
 carries a token signed by your PDS. This page covers who can write what,
 how it's checked, and what you trust each operator with. Listener and
-firewall setup is in [Network and Security](/self-hosting/network/).
+firewall setup is in [Network and Security](/docs/self-hosting/network/).
 
 ## Who can write what
 
@@ -34,7 +34,7 @@ administer repositories they don't own.
 
 ## Verifying callers
 
-Services check [service-auth](/architecture/data-flow/#service-auth)
+Services check [service-auth](/docs/architecture/data-flow/#service-auth)
 tokens: signed by the caller's PDS, addressed to one service (`aud`) and
 bound to one method (`lxm`), with a lifetime of at most five minutes. On
 a knot, each token's `jti` is accepted once; the replay store is bounded
@@ -140,13 +140,13 @@ must list bobbin in turn.
 | Deliberi's operator             | See your email addresses and notification history                                                                                                                                                                                           |
 | The migrator's operator         | Hold your GitHub token for up to an hour, encrypted with `MIGRATOR_MASTER_KEY`                                                                                                                                                              |
 
-[Attestations](/architecture/data-model/#attestations) exist to limit a
+[Attestations](/docs/architecture/data-model/#attestations) exist to limit a
 knot's power to put words in your mouth: a record you wrote is backed by
 a record in your own PDS. Nothing checks them yet.
 
 Commit signatures aren't verified. A commit's author name and email are
 whatever the pusher's git client wrote.
 
-[Identity and Repository DIDs](/architecture/identity/) explains who
-holds which key. [Backups and Recovery](/self-hosting/backups/) covers
+[Identity and Repository DIDs](/docs/architecture/identity/) explains who
+holds which key. [Backups and Recovery](/docs/self-hosting/backups/) covers
 protecting a knot's master key.

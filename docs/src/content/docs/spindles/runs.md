@@ -102,6 +102,6 @@ storage.
 Switching a repository to a different spindle drops access to its run
 history, logs and statuses. They stay on the old spindle and don't move.
 
-::: [Workflow reference](/spindles/workflows/) explains triggers and
-statuses in detail; [What spindles do](/spindles/) covers how a push
+::: [Workflow reference](/docs/spindles/workflows/) explains triggers and
+statuses in detail; [What spindles do](/docs/spindles/) covers how a push
 becomes a run.

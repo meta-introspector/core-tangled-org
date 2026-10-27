@@ -8,7 +8,7 @@ description:
 A workflow is a YAML file in `.tangled/workflows/` at the root of your
 repository. Your repository's spindle reads every file in that directory
 at the triggering commit and runs the ones whose trigger matches.
-[Writing Workflows](/spindles/writing-workflows/) walks through a first
+[Writing Workflows](/docs/spindles/writing-workflows/) walks through a first
 workflow; this page lists every field.
 
 ```yaml
@@ -66,7 +66,7 @@ condition has these fields:
   - `manual`: marks the workflow as one you start by hand. The spindle
     doesn't evaluate `when` for manual runs at all: it runs the
     workflows the caller names, or every workflow. See
-    [Manual Runs](/spindles/runs/#manual-runs).
+    [Manual Runs](/docs/spindles/runs/#manual-runs).
   - `schedule`: the workflow runs according to its `cron` expressions
     using the default-branch name and commit saved when spindle last
     refreshed the repository's schedules.
@@ -257,7 +257,7 @@ checkout is detached at the triggering commit.
 The `environment` field defines environment variables available
 throughout the entire workflow. **Do not put secrets here: these values
 are visible to anyone who can read the repository.** Add secrets in the
-repository's settings instead; see [Secrets](/spindles/secrets/).
+repository's settings instead; see [Secrets](/docs/spindles/secrets/).
 
 ```yaml
 environment:
@@ -372,7 +372,7 @@ miss or failure never fails the workflow, but an invalid `cache` entry
 does.
 
 The spindle operator chooses the storage backend and per-owner limits.
-See [Run a spindle](/self-hosting/spindle/). If no backend is
+See [Run a spindle](/docs/self-hosting/spindle/). If no backend is
 configured, `cache` entries are ignored.
 
 ### Steps
@@ -653,7 +653,7 @@ If the operator enabled debug SSH, a microVM whose step fails is kept
 alive for a grace period (5 minutes by default). The step's log ends
 with a **Debug shell** entry containing the exact `ssh` command. You
 need an SSH key with push access to the repository. See
-[Runs, Logs, and Artifacts](/spindles/runs/#debug-shell).
+[Runs, Logs, and Artifacts](/docs/spindles/runs/#debug-shell).
 
 ### Dummy engine
 
@@ -662,4 +662,4 @@ anything. It exists for testing spindle itself.
 
 Ready-made workflows for Node, Go, Rust, PostgreSQL, Docker, Cloudflare
 and release artifacts are in
-[Writing Workflows](/spindles/writing-workflows/#recipes).
+[Writing Workflows](/docs/spindles/writing-workflows/#recipes).

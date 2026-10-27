@@ -19,7 +19,7 @@ Auth column:
 - **service auth**: a short-lived atproto service-auth JWT from the
   caller's PDS (`com.atproto.server.getServiceAuth`), with `aud` = the
   service DID and `lxm` = the method NSID. See
-  [Security Model](/architecture/security/).
+  [Security Model](/docs/architecture/security/).
 - **repo service auth**: as above, but `aud` is the repository DID.
 - **optional**: works anonymously; a token adds viewer-specific data.
 
@@ -114,7 +114,7 @@ and SSH. Push auth uses a token bound to `org.tangled.git.receivePack`.
 
 ## Bobbin
 
-The [Tangled API](/reference/bobbin/), served by bobbin (ours is at
+The [Tangled API](/docs/reference/bobbin/), served by bobbin (ours is at
 `api.tangled.org`). All methods are **none** unless noted.
 
 | Area                               | Methods                                                                                                                                                                                                                                                                                                                               |
@@ -207,7 +207,7 @@ Served by the `sites` worker.
 ## Not served by the current stack
 
 `org.tangled.webhook.*` exists as lexicons with no server.
-See [Project Status](/status/).
+See [Project Status](/docs/status/).
 
-[Records](/reference/records/) lists the record types these methods read
+[Records](/docs/reference/records/) lists the record types these methods read
 and write.

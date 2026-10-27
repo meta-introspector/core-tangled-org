@@ -64,7 +64,7 @@ directory looks like this:
 Both keys are the knot's own signing key, the same one published in its
 `did:web` document. `#atproto_pds` makes the knot the repository's PDS:
 tickets, comments, patches and ref records are stored in the repo's
-account on the knot (see [Data Model](/architecture/data-model/)).
+account on the knot (see [Data Model](/docs/architecture/data-model/)).
 `#tangled_knot` tells knotmirror and other services where to fetch git
 from. A repo DID has no handle.
 
@@ -102,7 +102,7 @@ repo's account. If the knot loses its master key
 (`secrets.master_key_env`) or sealed key store, nobody can update those
 DID documents or sign new records for them; the git data stays readable.
 Keep the master key off the server. See
-[Backups and Recovery](/self-hosting/backups/).
+[Backups and Recovery](/docs/self-hosting/backups/).
 
 :::
 
@@ -175,6 +175,6 @@ the repository from the knot again. If you delete a declaration later,
 the repository disappears from the web app, while git on the knot keeps
 working.
 
-[Data Model](/architecture/data-model/) lists what lives in each
-account. [Security Model](/architecture/security/) covers what a knot
+[Data Model](/docs/architecture/data-model/) lists what lives in each
+account. [Security Model](/docs/architecture/security/) covers what a knot
 operator is trusted with.

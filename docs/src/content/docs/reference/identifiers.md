@@ -40,7 +40,7 @@ Users and repositories use `did:plc`. Knots and spindles use `did:web`
 derived from their hostname: a knot at `knot.example.com` is
 `did:web:knot.example.com`, and its DID document is served at
 `https://knot.example.com/.well-known/did.json`.
-[Identity and Repository DIDs](/architecture/identity/) explains how
+[Identity and Repository DIDs](/docs/architecture/identity/) explains how
 they fit together.
 
 ## Repository DIDs
@@ -99,7 +99,7 @@ Web URLs for issues and pull requests use the ticket's rkey:
 `/alice.example.com/proj/issues/3lzq4w5qk2c2a`. There are no sequential
 numbers.
 
-[Records](/reference/records/) lists every collection.
+[Records](/docs/reference/records/) lists every collection.
 
 ## Git object format
 
@@ -168,5 +168,5 @@ git push -o skip-ci origin main
 | ---------------------- | ------------------------------------------------------------------------- |
 | `skip-ci` or `ci-skip` | Spindle does not start pipelines for this push. Push webhooks still fire. |
 
-[Workflow Reference](/spindles/workflows/) describes how pushes trigger
+[Workflow Reference](/docs/spindles/workflows/) describes how pushes trigger
 pipelines.

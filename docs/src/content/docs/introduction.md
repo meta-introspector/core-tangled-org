@@ -20,10 +20,10 @@ The individual servers talk to each other through public interfaces, so
 you can replace any of them with your own: people have written knots
 that store repositories on code.storage, or Cloudflare Artifacts, and
 spindles that runs CI on Buildkite or Tekton! See [Federation and
-hackability](/architecture/federation/) for more.
+hackability](/docs/architecture/federation/) for more.
 
 That being said, you don't need to run anything to use Tangled. Sign in,
-create a repository, and push. [Quick start](/quick-start/) walks
+create a repository, and push. [Quick start](/docs/quick-start/) walks
 through it.
 
 ## How it is split
@@ -42,7 +42,7 @@ labels are stored next to the code on the knot.
 The web app saves your changes to your account or to the knot, and shows
 everything gathered from across the network. No web app holds a
 privileged copy of your data: it all comes from accounts and knots. The
-[architecture overview](/architecture/overview/) shows how the pieces
+[architecture overview](/docs/architecture/overview/) shows how the pieces
 connect.
 
 ## Hosted and self-hosted
@@ -50,14 +50,14 @@ connect.
 You can host with Tangled, or self-host. Tangled is federated: knots,
 spindles, accounts and web apps run by different people work together,
 so you can run all of it, some of it, or none of it. See
-[Federation](/architecture/federation/).
+[Federation](/docs/architecture/federation/).
 
 | Component         | What we run                                     | You can run your own                                                         |
 | ----------------- | ----------------------------------------------- | -----------------------------------------------------------------------------|
 | Account (PDS)     | Signup gives you a `<name>.tngl.sh` account     | Any atproto PDS works                                                        |
-| Knot              | Shared knots, the default is `knot1.tangled.sh` | See [Run a knot](/self-hosting/knot/)                              |
-| Spindle           | `spindle.tangled.sh`                            | See [Run a spindle](/self-hosting/spindle/)                        |
-| Web app and index | The website at `tangled.org`                    | See [Run an index](/self-hosting/indexer/) and [Run a frontend](/self-hosting/frontend/) |
+| Knot              | Shared knots, the default is `knot1.tangled.sh` | See [Run a knot](/docs/self-hosting/knot/)                              |
+| Spindle           | `spindle.tangled.sh`                            | See [Run a spindle](/docs/self-hosting/spindle/)                        |
+| Web app and index | The website at `tangled.org`                    | See [Run an index](/docs/self-hosting/indexer/) and [Run a frontend](/docs/self-hosting/frontend/) |
 
 Typically, users self-host a knot: your code then lives on a machine you
 control, while the web app still shows it and accepts issues and pull

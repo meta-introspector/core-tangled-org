@@ -76,7 +76,7 @@ Head to the [New Repository](https://tangled.org/repo/new) page and fill in:
 3. **Default branch**: `main` unless you change it.
 4. **Hosting**: by default the repository is hosted with Tangled. If you
    self-host a knot, you can host it there instead; see [Running a
-   knot](/self-hosting/knot/).
+   knot](/docs/self-hosting/knot/).
 5. **CI**: optional, under **Advanced**. Run it with Tangled, or on a
    spindle you self-host.
 
@@ -108,5 +108,5 @@ git push origin --tags
 ```
 
 If you are coming from GitHub, check out the [Migration
-guide](/migrating-from-github/), that walks you through a mass
+guide](/docs/migrating-from-github/), that walks you through a mass
 repository migration tool.

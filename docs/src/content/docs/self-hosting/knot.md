@@ -12,7 +12,7 @@ current implementation is knot 2, a single Rust binary called
 file.
 
 If you already run the Go knot (`knotserver`), follow
-[Upgrading to Knot 2](/upgrading/knot-2/) instead. It reuses
+[Upgrading to Knot 2](/docs/upgrading/knot-2/) instead. It reuses
 your hostname, repositories, and keys.
 
 A minimal config for a knot behind a reverse proxy on the same host:
@@ -133,7 +133,7 @@ configuration is valid
 
 `validate` also checks the paths, permissions, and master key.
 `validate --config-only` skips those checks.
-[Knot Configuration](/reference/knot-config/) lists every key.
+[Knot Configuration](/docs/reference/knot-config/) lists every key.
 
 :::note
 
@@ -283,7 +283,7 @@ trusted_proxies = ["127.0.0.1", "::1"]
 
 The knot answers CORS preflight itself, so don't add CORS headers at the
 proxy; browsers reject a response with two `Access-Control-Allow-Origin`
-values. See [Network and Security](/self-hosting/network/) for how the
+values. See [Network and Security](/docs/self-hosting/network/) for how the
 forwarded chain is read.
 
 **Terminating TLS in the knot.** This is the only way to get HTTP/3,
@@ -406,7 +406,7 @@ Stop, replace the binary or image, start. The knot drains on `SIGTERM`,
 giving in-flight clones and pushes up to 40 seconds. It runs git
 maintenance (commit-graphs, multi-pack indexes, bitmaps, geometric
 repacks) every six hours on its own; set `maintenance.enabled = false`
-to do it yourself. Read [Upgrading knots and spindles](/upgrading/knots-and-spindles/) before
+to do it yourself. Read [Upgrading knots and spindles](/docs/upgrading/knots-and-spindles/) before
 each upgrade.
 
 ## Troubleshooting
@@ -435,5 +435,5 @@ requests to private, loopback, and link-local addresses are always
 refused. Use publicly routable addresses. `KNOT_EXTRA_CA_FILE` adds a CA
 bundle for private TLS.
 
-[Knot Configuration](/reference/knot-config/) lists every setting, and
-[Backups and Recovery](/self-hosting/backups/) lists what to back up.
+[Knot Configuration](/docs/reference/knot-config/) lists every setting, and
+[Backups and Recovery](/docs/self-hosting/backups/) lists what to back up.

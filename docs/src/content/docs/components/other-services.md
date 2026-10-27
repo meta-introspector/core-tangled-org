@@ -5,8 +5,8 @@ description:
   camo/avatar/ogre and sites.
 ---
 
-Around the knot, spindle, [bobbin](/components/bobbin/) and
-[knotmirror](/components/knotmirror/) sit smaller services. Knot and
+Around the knot, spindle, [bobbin](/docs/components/bobbin/) and
+[knotmirror](/docs/components/knotmirror/) sit smaller services. Knot and
 spindle operators run none of them; a self-hosted network picks what it
 needs.
 
@@ -274,7 +274,7 @@ Cloudflare account, as are the other workers only we run: **email-did**
 **status** (status.tangled.org) and **sitemap** (daily sitemaps from
 hydrant).
 
-[Choosing what to run](/self-hosting/) explains which services a
+[Choosing what to run](/docs/self-hosting/) explains which services a
 self-hosted network needs, and
-[Run an index](/self-hosting/indexer/)
+[Run an index](/docs/self-hosting/indexer/)
 walks through a deployment.

@@ -12,7 +12,7 @@ other forge data are **not** imported presently.
 
 You don't need the importer if you have the repository locally: create
 an empty repository and push to it, as shown in
-[Quick start](/quick-start/).
+[Quick start](/docs/quick-start/).
 
 ## Importing from a URL
 
@@ -33,5 +33,5 @@ The GitHub importer handles public and private repositories:
 2. Authorize the importer to grant read access to your GitHub account.
 3. Configure repositories and migrate them!
 
-Read the [Migrating from GitHub](/migrating-from-github/) guide for
+Read the [Migrating from GitHub](/docs/migrating-from-github/) guide for
 more.

@@ -88,7 +88,7 @@ on its knot:
    signs a new commit for the repo account, and publishes it on its
    `com.atproto.sync.subscribeRepos` firehose.
 4. Web waits for bobbin to index the record and queues an
-   [attestation](/architecture/data-model/#attestations) in your PDS.
+   [attestation](/docs/architecture/data-model/#attestations) in your PDS.
 
 If the knot is down, the write fails and nothing is stored anywhere.
 
@@ -97,7 +97,7 @@ declaration with that name, calls `org.tangled.repo.createRepo` on the
 knot (which mints the repo DID and writes the manifest), writes
 `org.tangled.repo.declaration` to your PDS, and waits for bobbin. If the
 declaration step fails, web deletes the repository from the knot again.
-[Identity and Repository DIDs](/architecture/identity/) covers what the
+[Identity and Repository DIDs](/docs/architecture/identity/) covers what the
 knot does with the new DID.
 
 Merging a pull request goes through knotmirror, not a knot method. Web
@@ -138,7 +138,7 @@ banned on the knot. After the knot accepts the pack it:
 3. prints push messages: an acknowledgment, an "Open pull request" link
    for new branches, and workflow diagnostics.
 
-[Data Model](/architecture/data-model/#git-state-as-records) describes
+[Data Model](/docs/architecture/data-model/#git-state-as-records) describes
 the record outputs.
 
 ## Reading
@@ -157,7 +157,7 @@ Bobbin replays hydrant from the start on every boot and builds its
 indexes in memory: repos, tickets, comments, stars, follows, vouches and
 full-text search. Until it catches up, `/_ready` and some listings
 return 503 `Warming`. A repository appears only while its
-[ownership claim](/architecture/identity/#the-ownership-claim) holds.
+[ownership claim](/docs/architecture/identity/#the-ownership-claim) holds.
 Web reads everything through bobbin; a deployment typically has the web
 origin forward `/xrpc/*` to it, as ours does.
 
@@ -187,7 +187,7 @@ succeeded. For deletions, web polls for up to five seconds.
 | Spindle    | Knots calling `org.tangled.event.notifyEvent` | Pushes to repos it runs                                                                               | Push pipelines                                                      |
 | Spindle    | Its Jetstream and embedded hydrant            | `org.tangled.repo.declaration`, `repo.manifest`, `graph.collaborator`, `track.ticket`, `review.patch` | Attaching repos, collaborator sync, pull-request pipelines          |
 
-[Security Model](/architecture/security/) covers what each of these
+[Security Model](/docs/architecture/security/) covers what each of these
 checks protects against.
-[Overview](/architecture/overview/#when-a-service-is-down) lists what
+[Overview](/docs/architecture/overview/#when-a-service-is-down) lists what
 breaks when one of them is down.

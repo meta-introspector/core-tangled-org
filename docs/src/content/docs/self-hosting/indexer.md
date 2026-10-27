@@ -9,10 +9,10 @@ The index is three services: **hydrant** collects records, **bobbin**
 serves the read API, and **knotmirror** mirrors git data. Running them
 gives you your own index of the public network, or, pointed at your own
 PDS, PLC, and knots, a fully independent Tangled network. A
-[frontend](/self-hosting/frontend/) reads from it.
+[frontend](/docs/self-hosting/frontend/) reads from it.
 
 If you only need a knot or spindle, keep using the index we run instead.
-Because Tangled is [federated](/architecture/federation/), your own index
+Because Tangled is [federated](/docs/architecture/federation/), your own index
 also works with knots and spindles run by anyone else.
 
 `localinfra/pc` in the repository is a complete, working private
@@ -82,6 +82,6 @@ To have a spindle or deliberi follow your network, point
 `SPINDLE_SERVER_JETSTREAM_ENDPOINT` and `DELIBERI_JETSTREAM_ENDPOINT` at
 hydrant's `wss://<hydrant>/subscribe`.
 
-[Hydrant and Bobbin](/components/bobbin/) and
-[Knotmirror](/components/knotmirror/) list every setting.
-[Network and Security](/self-hosting/network/) covers proxies and CORS.
+[Hydrant and Bobbin](/docs/components/bobbin/) and
+[Knotmirror](/docs/components/knotmirror/) list every setting.
+[Network and Security](/docs/self-hosting/network/) covers proxies and CORS.

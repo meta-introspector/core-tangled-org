@@ -9,10 +9,10 @@ description:
 The Tangled API is the public API for everything on the network:
 repositories, issues, pull requests, profiles, stars, search.
 Ours is at `https://api.tangled.org`. It's served by
-[bobbin](/components/bobbin/), which you can self-host to run your own.
+[bobbin](/docs/components/bobbin/), which you can self-host to run your own.
 
 Bobbin builds every index in memory by replaying
-[hydrant](/components/bobbin/) on startup, so it has **no database**. It
+[hydrant](/docs/components/bobbin/) on startup, so it has **no database**. It
 never accepts record writes: clients write to the PDS or knot, then ask
 bobbin to confirm the write is indexed.
 
@@ -90,7 +90,7 @@ limit.
 ## Endpoints
 
 All methods are `GET /xrpc/<nsid>` unless noted. Errors are
-`{"error", "message"}` JSON. [XRPC Methods](/reference/xrpc/#bobbin)
+`{"error", "message"}` JSON. [XRPC Methods](/docs/reference/xrpc/#bobbin)
 lists every method.
 
 ### Single lookups
@@ -212,6 +212,6 @@ Readiness also waits for those lookups, for at most
 If hydrant goes away, list and count results stop advancing. If
 slingshot is unreachable, single lookups fail with `502`.
 
-[Hydrant and Bobbin](/components/bobbin/) explains the design, and
-[Run an index](/self-hosting/indexer/)
+[Hydrant and Bobbin](/docs/components/bobbin/) explains the design, and
+[Run an index](/docs/self-hosting/indexer/)
 covers deployment.

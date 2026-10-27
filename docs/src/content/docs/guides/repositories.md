@@ -24,7 +24,7 @@ a repository, you can choose a knot to host the repository on:
 
 - **Host with Tangled** on `knot1.tangled.sh`, the default.
 - **Self-host your own knot** to keep the data on a server you control.
-  See [Run a knot](/self-hosting/knot/).
+  See [Run a knot](/docs/self-hosting/knot/).
 
 Presently, repositories cannot migrate from one knot to another, but
 this is in the works.
@@ -38,7 +38,7 @@ choose a destination knot for the forked repository.
 ## Importing
 
 **Migrate** (`/repo/migrate`) imports a repository from GitHub or from
-any git URL. [Importing repositories](/guides/importing/) guide contains
+any git URL. [Importing repositories](/docs/guides/importing/) guide contains
 more about the importer tool.
 
 ## Clone URLs

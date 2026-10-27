@@ -46,10 +46,10 @@ Below that are tabs:
 - **Starred**: repositories you've starred.
 - **Strings**: code snippets you've shared.
 - **Vouches**: accounts you've vouched for or denounced. See
-  [Vouch network](/guides/vouching/).
+  [Vouch network](/docs/guides/vouching/).
 
 On someone else's profile, **Follow** and **Vouch** take the place of
 **Edit**.
 
-An [organization](/guides/organizations/) has its own profile layout,
+An [organization](/docs/guides/organizations/) has its own profile layout,
 with Overview and Repositories tabs.

@@ -10,7 +10,7 @@ sidebar:
 A spindle is Tangled's CI runner. It watches the knot that hosts your
 repository, and when you push it runs the workflow files in
 `.tangled/workflows/` on that commit. You can use Tangled's hosted
-spindle or [run your own](/self-hosting/spindle/).
+spindle or [run your own](/docs/self-hosting/spindle/).
 
 ```yaml
 # .tangled/workflows/test.yml
@@ -31,7 +31,7 @@ steps:
 
 Dependencies are [nixpkgs](https://search.nixos.org) package names.
 There is no action marketplace and no toolchain setup step.
-[Writing workflows](/spindles/writing-workflows/) walks through a first
+[Writing workflows](/docs/spindles/writing-workflows/) walks through a first
 workflow.
 
 ## Engines at a glance
@@ -46,7 +46,7 @@ Each workflow picks an engine with the `engine` field.
 
 Porting a nixery workflow to microVM is usually a matter of changing
 `engine: nixery` to `engine: microvm`. The
-[workflow reference](/spindles/workflows/#engines) lists what each
+[workflow reference](/docs/spindles/workflows/#engines) lists what each
 engine accepts.
 
 ## From push to run
@@ -61,13 +61,13 @@ engine accepts.
    **Pipelines** tab and the commit show its status and logs.
 
 Push webhooks fire at step 2, even when CI is skipped. See
-[Webhooks](/spindles/webhooks/).
+[Webhooks](/docs/spindles/webhooks/).
 
 Secrets are stored on the spindle, and only people with access to the
 repository's settings can manage them. See
-[Secrets](/spindles/secrets/).
+[Secrets](/docs/spindles/secrets/).
 
-[Workflow reference](/spindles/workflows/) documents every field;
-[Runs, logs, and artifacts](/spindles/runs/) covers watching runs.
-[How data moves](/architecture/data-flow/) explains what happens behind
+[Workflow reference](/docs/spindles/workflows/) documents every field;
+[Runs, logs, and artifacts](/docs/spindles/runs/) covers watching runs.
+[How data moves](/docs/architecture/data-flow/) explains what happens behind
 this.

@@ -79,6 +79,6 @@ Of these, only deliberi holds data that exists nowhere else. Hydrant is
 worth backing up anyway on a large network, since a full backfill takes
 long and depends on every source still being online.
 
-[Run a knot](/self-hosting/knot/) explains the master key, and
-[Upgrading to Knot 2](/upgrading/knot-2/) the snapshot to take
+[Run a knot](/docs/self-hosting/knot/) explains the master key, and
+[Upgrading to Knot 2](/docs/upgrading/knot-2/) the snapshot to take
 before a migration.

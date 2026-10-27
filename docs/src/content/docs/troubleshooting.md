@@ -37,7 +37,7 @@ this message. Reload after a few seconds and the change appears. The
 same applies to "Deleted, but the appview has not caught up yet."
 
 If changes never appear, something is wrong on Tangled's side; check
-[Project status](/status/) or report it.
+[Project status](/docs/status/) or report it.
 
 ## Push rejected
 
@@ -64,7 +64,7 @@ Other messages:
 
 | Message                                                                               | Cause                                                                                                          |
 | ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `knot: you aren't authorized to push to this repository.`                             | Your key matched, but you aren't the owner or a collaborator. See [Access and collaborators](/guides/access/). |
+| `knot: you aren't authorized to push to this repository.`                             | Your key matched, but you aren't the owner or a collaborator. See [Access and collaborators](/docs/guides/access/). |
 | `knot: couldn't read the account records needed to check your ssh key, retry shortly` | The knot couldn't reach an account provider. Retry.                                                            |
 | `knot: repository index is warming, retry shortly`                                    | The knot just started. Retry.                                                                                  |
 | `knot: push exceeds configured size limit`                                            | The pack is larger than the knot allows. Split the push or ask the operator.                                   |
@@ -77,7 +77,7 @@ fails: pushing and cloning from it, creating repositories, opening
 issues, pull requests or comments (stored on the knot), merging, and
 changing collaborators. Recent pushes may not show up until the knot is
 back. Wait for the knot to return, or ask its operator;
-[Run a knot](/self-hosting/knot/) has operator-side checks.
+[Run a knot](/docs/self-hosting/knot/) has operator-side checks.
 
 ## Empty activity or commit heatmap
 
@@ -98,4 +98,4 @@ Same cause as above: the author email isn't verified on your account.
 Verify it, or use your DID as the email.
 
 If you expected a "verified signature" badge: the current frontend
-doesn't show one yet, see [Signing commits](/guides/signing-commits/).
+doesn't show one yet, see [Signing commits](/docs/guides/signing-commits/).

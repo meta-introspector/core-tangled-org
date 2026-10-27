@@ -7,10 +7,10 @@ description:
 
 **Web** is Tangled's frontend: the website at `tangled.org`. It reads
 from an index's bobbin, and talks to PDSes, knots, and spindles directly
-on behalf of the signed-in user. [Run an index](/self-hosting/indexer/)
+on behalf of the signed-in user. [Run an index](/docs/self-hosting/indexer/)
 covers running the bobbin it reads from.
 
-Because Tangled is [federated](/architecture/federation/), your own
+Because Tangled is [federated](/docs/architecture/federation/), your own
 frontend also works with knots and spindles run by anyone else.
 
 ## What to run
@@ -35,7 +35,7 @@ PRIMARY_SPINDLE=spindle.example.com
 Build the web image with your origin baked in (`VITE_OAUTH_CLIENT_ID`,
 `VITE_OAUTH_REDIRECT_URI`, and for a private PLC,
 `VITE_HANDLE_RESOLVER_URL` and `VITE_PLC_DIRECTORY_URL`);
-[Web](/components/other-services/#web) shows the command.
+[Web](/docs/components/other-services/#web) shows the command.
 
 Bobbin, knots, and spindles must allow CORS from the web origin.
-[Network and Security](/self-hosting/network/) covers proxies and CORS.
+[Network and Security](/docs/self-hosting/network/) covers proxies and CORS.

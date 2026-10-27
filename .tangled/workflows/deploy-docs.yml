@@ -15,8 +15,10 @@ dependencies:
 steps:
   - name: build docs
     command: |
-      nix build .#docs
+      # wrangler.jsonc serves docs/dist as the worker's static assets
+      nix build .#docs --out-link docs/dist
 
   - name: deploy
     command: |
-      npx --yes wrangler pages deploy --branch master --project-name tangled-docs ./result/
+      cd docs
+      CLOUDFLARE_API_TOKEN=$CLOUDFLARE_WORKER_DEPLOY_TOKEN npx --yes wrangler deploy

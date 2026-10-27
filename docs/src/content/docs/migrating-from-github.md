@@ -8,7 +8,7 @@ description:
 You can migrate your repositories, associated emails, and SSH keys from
 GitHub to Tangled using the [importer
 tool](https://tangled.org/repo/migrate). You can read more about the
-importer tool [here](/guides/importing/). You may also migrate
+importer tool [here](/docs/guides/importing/). You may also migrate
 repositories without the importer.
 
 ## Using the importer tool
@@ -28,7 +28,7 @@ the tool, you can also migrate without it, as done below.
 
 You can move a repository without the importer. Use a local clone.
 
-1. Create an empty repository on Tangled. [Quick start](/quick-start/)
+1. Create an empty repository on Tangled. [Quick start](/docs/quick-start/)
    shows the procedure.
 2. Open the repository on your computer.
 

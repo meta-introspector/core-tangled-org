@@ -11,7 +11,7 @@ import dataModel from "../../../assets/diagrams/data-model.svg?raw";
 Tangled's public data is atproto records in two kinds of account: yours,
 on your PDS, and each repository's, on the knot that hosts it. CI state,
 private data and access control live outside records.
-[Records](/reference/records/) lists every collection and field; this
+[Records](/docs/reference/records/) lists every collection and field; this
 page explains the shape.
 
 An issue belongs to the repository, not to you, so its address starts
@@ -34,7 +34,7 @@ at://did:plc:r3p0…/org.tangled.track.ticket/3m2zq4c6pmk2a
 | `org.tangled.graph.follow`, `graph.vouch`    | Your PDS     | You                     | Record key is the subject's DID                                                 |
 | `org.tangled.feed.star`, `feed.subscription` | Your PDS     | You                     | Stars; subscriptions that drive notifications                                   |
 | `org.tangled.snippet.string`                 | Your PDS     | You                     | Strings                                                                         |
-| `org.tangled.repo.declaration`               | Your PDS     | You                     | Your half of the [ownership claim](/architecture/identity/#the-ownership-claim) |
+| `org.tangled.repo.declaration`               | Your PDS     | You                     | Your half of the [ownership claim](/docs/architecture/identity/#the-ownership-claim) |
 | `org.tangled.graph.attestation`              | Your PDS     | Web, as you             | Confirms you wrote a record on a knot                                           |
 | `org.tangled.key.sshKey`                     | Your PDS     | You                     | SSH keys; the knot accepts those with the `auth` usage for push                 |
 | `org.tangled.repo.manifest`                  | Repo account | Knot                    | Repo metadata and the other half of the claim (`self`)                          |
@@ -46,7 +46,7 @@ at://did:plc:r3p0…/org.tangled.track.ticket/3m2zq4c6pmk2a
 | `org.tangled.git.refs`                       | Repo account | Knot                    | Snapshot of every ref (`self`)                                                  |
 
 "Through the knot" means you call `com.atproto.repo.createRecord` on the
-knot with a [service-auth](/architecture/data-flow/#service-auth) token,
+knot with a [service-auth](/docs/architecture/data-flow/#service-auth) token,
 and the knot decides whether to accept it. It checks the repo's
 contribution policy (`anyone`, `members` or `collaborators`; default
 `collaborators`), mints the record key for tickets, comments and
@@ -184,5 +184,5 @@ collections are still written or read:
 | `sh.tangled.repo.issue`, `sh.tangled.feed.comment` | Your PDS    | Web's fallback on knots without `knot-social-writes`                       |
 | `sh.tangled.repo.artifact`                         | Your PDS    | Release artifacts; bobbin indexes them                                     |
 
-[How Data Moves](/architecture/data-flow/) follows these records from
+[How Data Moves](/docs/architecture/data-flow/) follows these records from
 the write to every service that reads them.

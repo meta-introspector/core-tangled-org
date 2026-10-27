@@ -43,7 +43,7 @@ Tangled adds two kinds of server. A **knot** hosts git repositories and
 is the PDS for each repository's own account, so issues, pull requests
 and comments live next to the code. A **spindle** runs CI. On the read
 side, hydrant collects the firehoses and bobbin is the index;
-[Overview](/architecture/overview/) shows how they connect.
+[Overview](/docs/architecture/overview/) shows how they connect.
 
 ## How the pieces find each other
 
@@ -53,14 +53,14 @@ DID documents that anyone can read:
 | Piece                  | Found through                                                                                                                                     |
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Your account           | Your DID document names your PDS.                                                                                                                 |
-| A repository's knot    | The repository's DID document names the knot as its PDS (`#atproto_pds`) and git host (`#tangled_knot`). See [Identity](/architecture/identity/). |
+| A repository's knot    | The repository's DID document names the knot as its PDS (`#atproto_pds`) and git host (`#tangled_knot`). See [Identity](/docs/architecture/identity/). |
 | A repository's spindle | The repository record names the spindle's hostname.                                                                                               |
 | An index and frontend  | Nothing: it follows the public firehoses, so every index sees the same network.                                                                   |
 
 ## Bring your own knot
 
 A knot is anything that serves the
-[knot XRPC methods](/reference/xrpc/#knot), git over smart HTTP, and a
+[knot XRPC methods](/docs/reference/xrpc/#knot), git over smart HTTP, and a
 stream of push events. How it stores git is up to you.
 
 <Diagram
@@ -83,15 +83,15 @@ knot serves `org.tangled.*` methods instead (`org.tangled.repo.createRepo`,
 requests in a repo account, and tells spindles about pushes with
 `org.tangled.event.notifyEvent`. The current web app and spindle rely on
 those, so a knot that wants to work with them serves the
-[knot methods](/reference/xrpc/#knot) and the
-[PDS surface](/reference/xrpc/#pds-surface).
+[knot methods](/docs/reference/xrpc/#knot) and the
+[PDS surface](/docs/reference/xrpc/#pds-surface).
 
 :::
 
 ## Bring your own spindle
 
 A spindle is anything that reacts to pushes and serves the
-[spindle XRPC methods](/reference/xrpc/#spindle) for pipelines and logs.
+[spindle XRPC methods](/docs/reference/xrpc/#spindle) for pipelines and logs.
 What runs the build is up to you.
 
 [tack](https://tangled.org/mitchellh.com/tack) is a spindle that runs
@@ -104,8 +104,8 @@ Spindles** like any spindle.
 
 ## Build your own client
 
-Bobbin's [read API](/reference/bobbin/) is public, and writes are
-ordinary [records](/reference/records/) on a PDS or a repository's knot.
+Bobbin's [read API](/docs/reference/bobbin/) is public, and writes are
+ordinary [records](/docs/reference/records/) on a PDS or a repository's knot.
 A client, bot or agent with its own account can read issues and pull
 requests, follow the firehose, and write comments, reviews or patches.
 What it writes shows up on Tangled like anyone else's.
@@ -119,12 +119,12 @@ What it writes shows up on Tangled like anyone else's.
 
 **Notifications** aren't federated, but nothing about them is private to
 us. A notification service reads the public index and decides who to
-tell. Ours is [deliberi](/components/other-services/#deliberi), which
+tell. Ours is [deliberi](/docs/components/other-services/#deliberi), which
 also handles email and signup, and it's fully self-hostable. You can
-also write your own against the [read API](/reference/bobbin/).
+also write your own against the [read API](/docs/reference/bobbin/).
 
 **Sites** aren't federated, and won't be. Static sites are served from
-Cloudflare Workers and R2. See [Sites](/sites/).
+Cloudflare Workers and R2. See [Sites](/docs/sites/).
 
-[Choosing what to run](/self-hosting/) covers what each self-hosted
+[Choosing what to run](/docs/self-hosting/) covers what each self-hosted
 setup needs.
