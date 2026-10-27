@@ -3,7 +3,7 @@
 	import type { Component } from "svelte";
 	import { onMount } from "svelte";
 	import { getGuest } from "#lib/components/landing/guest.svelte.ts";
-	import { Live } from "#lib/components/landing/live.svelte.ts";
+	import { Chain, Live } from "#lib/components/landing/live.svelte.ts";
 	import { play } from "#lib/components/landing/sound.ts";
 	import { getThread } from "#lib/components/landing/thread/thread.svelte.ts";
 	import Container from "#lib/components/landing/ui/Container.svelte";
@@ -68,6 +68,11 @@
 	}
 
 	let hopping = $state(false);
+	const hops = new Chain(() => live.running);
+	function hop() {
+		hopping = true;
+		hops.wait(3000, hop);
+	}
 
 	function measure(word: HTMLElement) {
 		const letters = [...word.querySelectorAll<HTMLElement>(".sh-letter")];
@@ -95,6 +100,7 @@
 
 	onMount(() => {
 		void show(Math.floor(Math.random() * MACHINES.length));
+		hops.wait(3000, hop);
 	});
 </script>
 
