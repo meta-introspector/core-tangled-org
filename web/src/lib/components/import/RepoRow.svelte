@@ -67,12 +67,16 @@
 
 	const confirm = () => onSave({ ...edit, name: edit.name.trim() || name });
 
+	let editButton = $state<HTMLAnchorElement | HTMLButtonElement>();
+
 	const onkeydown = (event: KeyboardEvent) => {
 		if (event.key === "Enter") {
 			event.preventDefault();
 			confirm();
+			editButton?.focus();
 		} else if (event.key === "Escape") {
 			onEdit();
+			editButton?.focus();
 		}
 	};
 
@@ -174,6 +178,7 @@
 		icon={editing ? Check : Pencil}
 		disabled={disabled && !editing}
 		aria-label={editing ? `Save ${repo.fullName}` : `Edit ${repo.fullName}`}
+		bind:ref={editButton}
 		onclick={editing ? confirm : onEdit}
 	/>
 	{#if editing}

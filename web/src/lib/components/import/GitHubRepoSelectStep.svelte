@@ -111,6 +111,14 @@
 		onQuery("");
 	};
 
+	let searchButton = $state<HTMLAnchorElement | HTMLButtonElement>();
+
+	const dismissSearch = async () => {
+		closeSearch();
+		await tick();
+		searchButton?.focus();
+	};
+
 	// the list can shrink under the current page, e.g. a new account loads
 	$effect(() => {
 		if (page > Math.max(pageCount, 1)) page = Math.max(pageCount, 1);
@@ -163,7 +171,7 @@
 							aria-label="Search repositories"
 							oninput={(event) => onQuery(event.currentTarget.value)}
 							onkeydown={(event) => {
-								if (event.key === "Escape") closeSearch();
+								if (event.key === "Escape") void dismissSearch();
 							}}
 							onblur={() => {
 								if (!query.trim()) closeSearch();
@@ -175,7 +183,7 @@
 							square
 							icon={X}
 							aria-label="Clear search"
-							onclick={closeSearch}
+							onclick={dismissSearch}
 						/>
 					{:else}
 						{#if selectedCount > 0}
@@ -195,6 +203,7 @@
 							square
 							icon={Search}
 							aria-label="Search repositories"
+							bind:ref={searchButton}
 							disabled={stepDisabled}
 							onclick={openSearch}
 						/>
