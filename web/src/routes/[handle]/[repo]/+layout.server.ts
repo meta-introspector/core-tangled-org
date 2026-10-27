@@ -11,7 +11,7 @@ import { resolveRepoByName, resolveRepoByRepoDid } from "#lib/api/repo.ts";
 import { loadRepoCounts } from "#lib/api/repoCounts.ts";
 import { didFromUri } from "#lib/api/uri.ts";
 import type { BobbinContext } from "#lib/api/client.ts";
-import type { RepoCounts, RepoInfo, RepoSource } from "#lib/components/repo/types.ts";
+import type { KnotInfo, RepoCounts, RepoInfo, RepoSource } from "#lib/components/repo/types.ts";
 import type { LayoutServerLoad } from "./$types";
 
 const resolveSource = async (
@@ -102,6 +102,21 @@ export const load: LayoutServerLoad = async (event) => {
 		)
 	);
 
+	const { fosterKnotUrl } = parent.publicConfig;
+	const knotInfoPromise = stream(
+		resolved.then(async ({ repo }): Promise<KnotInfo> => {
+			// TODO(pre-1.0): drop once every repo has a did
+			if (!repo.repoDid || !fosterKnotUrl) {
+				return { needsUpgrade: null };
+			}
+			const doc = await resolveMiniDoc(ctx, repo.repoDid).catch(() => null);
+			return {
+				needsUpgrade:
+					doc?.pds && URL.parse(doc.pds)?.host === fosterKnotUrl ? "foster-knot" : null
+			};
+		})
+	);
+
 	const sourcePromise = stream(resolved.then(({ record }) => resolveSource(ctx, record.source)));
 
 	const viewerAccessPromise = stream(
@@ -134,6 +149,7 @@ export const load: LayoutServerLoad = async (event) => {
 		return settle(
 			{
 				repo,
+				knotInfo: knotInfoPromise,
 				counts: counts ?? countsPromise,
 				...viewer,
 				viewerAccess: viewerAccessPromise,
@@ -148,6 +164,7 @@ export const load: LayoutServerLoad = async (event) => {
 	return settle(
 		{
 			repo: repoPromise,
+			knotInfo: knotInfoPromise,
 			counts: countsPromise,
 			viewerStarRkey: viewerStarPromise,
 			viewerSubscriptionRkey: viewerSubscriptionPromise,

@@ -36,6 +36,13 @@ export interface RepoSource {
 	name: string;
 }
 
+export type KnotUpgradeReason = "foster-knot";
+
+export interface KnotInfo {
+	/** foster-knot: the repo still points at the foster knot */
+	needsUpgrade: KnotUpgradeReason | null;
+}
+
 export interface RepoCounts {
 	stars: number;
 	/** open only, same as the appview's tabs. drop the filter for the total */
