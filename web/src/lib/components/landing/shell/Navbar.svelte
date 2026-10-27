@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import MenuIcon from "$icon/menu";
-	import Logo from "#lib/components/ui/Logo.svelte";
+	import AnimatedLogo from "#lib/components/ui/AnimatedLogo.svelte";
 	import MobileMenu from "#lib/components/landing/shell/MobileMenu.svelte";
 	import SiteLink from "#lib/components/landing/shell/SiteLink.svelte";
 	import { LOGIN, NAV, SIGNUP } from "#lib/components/landing/shell/links.ts";
@@ -20,7 +20,7 @@
 	<Container class="bar">
 		<div class="left">
 			<a class="brand" href={resolve("/")} aria-label="Tangled home">
-				<Logo wordmark class="h-6" />
+				<AnimatedLogo wordmark class="h-6" />
 			</a>
 			<nav class="links" aria-label="Main">
 				{#each NAV as link (link.label)}
