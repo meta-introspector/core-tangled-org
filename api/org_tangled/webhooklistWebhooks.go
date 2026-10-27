@@ -16,21 +16,7 @@ const (
 
 // WebhookListWebhooks_Output is the output of a org.tangled.webhook.listWebhooks call.
 type WebhookListWebhooks_Output struct {
-	Webhooks []*WebhookListWebhooks_Webhook `json:"webhooks" cborgen:"webhooks"`
-}
-
-// WebhookListWebhooks_Webhook is a "webhook" in the org.tangled.webhook.listWebhooks schema.
-type WebhookListWebhooks_Webhook struct {
-	// active: Whether the webhook is currently enabled.
-	Active    bool   `json:"active" cborgen:"active"`
-	CreatedAt string `json:"createdAt" cborgen:"createdAt"`
-	// events: Event types this webhook is subscribed to.
-	Events []*string `json:"events" cborgen:"events"`
-	// id: Webhook identifier.
-	Id        string  `json:"id" cborgen:"id"`
-	UpdatedAt *string `json:"updatedAt,omitempty" cborgen:"updatedAt,omitempty"`
-	// url: Endpoint URL that receives webhook payloads.
-	Url string `json:"url" cborgen:"url"`
+	Webhooks []*WebhookDefs_Webhook `json:"webhooks" cborgen:"webhooks"`
 }
 
 // WebhookListWebhooks calls the XRPC method "org.tangled.webhook.listWebhooks".

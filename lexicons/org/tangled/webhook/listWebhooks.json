@@ -26,40 +26,11 @@
               "type": "array",
               "items": {
                 "type": "ref",
-                "ref": "#webhook"
+                "ref": "org.tangled.webhook.defs#webhook"
               }
             }
           }
         }
-      }
-    },
-    "webhook": {
-      "type": "object",
-      "required": ["id", "url", "active", "events", "createdAt"],
-      "properties": {
-        "id": {
-          "type": "string",
-          "description": "Webhook identifier."
-        },
-        "url": {
-          "type": "string",
-          "format": "uri",
-          "description": "Endpoint URL that receives webhook payloads."
-        },
-        "active": {
-          "type": "boolean",
-          "description": "Whether the webhook is currently enabled."
-        },
-        "events": {
-          "type": "array",
-          "description": "Event types this webhook is subscribed to.",
-          "items": {
-            "type": "ref",
-            "ref": "org.tangled.webhook.defs#eventType"
-          }
-        },
-        "createdAt": { "type": "string", "format": "datetime" },
-        "updatedAt": { "type": "string", "format": "datetime" }
       }
     }
   }

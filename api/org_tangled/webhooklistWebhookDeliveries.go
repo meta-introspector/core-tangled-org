@@ -14,30 +14,15 @@ const (
 	WebhookListWebhookDeliveriesNSID = "org.tangled.webhook.listWebhookDeliveries"
 )
 
-// WebhookListWebhookDeliveries_Delivery is a "delivery" in the org.tangled.webhook.listWebhookDeliveries schema.
-type WebhookListWebhookDeliveries_Delivery struct {
-	CreatedAt string `json:"createdAt" cborgen:"createdAt"`
-	// event: Event type that triggered the delivery.
-	Event *string `json:"event" cborgen:"event"`
-	// id: Unique ID for tracking this delivery attempt.
-	Id           string        `json:"id" cborgen:"id"`
-	RequestBody  util.LexBytes `json:"requestBody,omitempty" cborgen:"requestBody,omitempty"`
-	ResponseBody util.LexBytes `json:"responseBody,omitempty" cborgen:"responseBody,omitempty"`
-	ResponseCode *int64        `json:"responseCode,omitempty" cborgen:"responseCode,omitempty"`
-	Success      bool          `json:"success" cborgen:"success"`
-	Url          string        `json:"url" cborgen:"url"`
-}
-
 // WebhookListWebhookDeliveries_Output is the output of a org.tangled.webhook.listWebhookDeliveries call.
 type WebhookListWebhookDeliveries_Output struct {
-	Deliveries []*WebhookListWebhookDeliveries_Delivery `json:"deliveries" cborgen:"deliveries"`
+	Deliveries []*WebhookDefs_Delivery `json:"deliveries" cborgen:"deliveries"`
 }
 
 // WebhookListWebhookDeliveries calls the XRPC method "org.tangled.webhook.listWebhookDeliveries".
 //
 // repo: DID of the repository as minted by the knot.
-// webhook: Webhook ID.
-func WebhookListWebhookDeliveries(ctx context.Context, c util.LexClient, limit int64, repo string, webhook string) (*WebhookListWebhookDeliveries_Output, error) {
+func WebhookListWebhookDeliveries(ctx context.Context, c util.LexClient, limit int64, repo string, webhooks []string) (*WebhookListWebhookDeliveries_Output, error) {
 	var out WebhookListWebhookDeliveries_Output
 
 	params := map[string]interface{}{}
@@ -45,7 +30,7 @@ func WebhookListWebhookDeliveries(ctx context.Context, c util.LexClient, limit i
 		params["limit"] = limit
 	}
 	params["repo"] = repo
-	params["webhook"] = webhook
+	params["webhooks"] = webhooks
 	if err := c.LexDo(ctx, util.Query, "", "org.tangled.webhook.listWebhookDeliveries", params, nil, &out); err != nil {
 		return nil, err
 	}
