@@ -165,7 +165,7 @@
 			onSelect={(value) => (edit.knot = value)}
 		/>
 	{:else}
-		<span class="hidden truncate text-foreground-muted md:block">{knot}</span>
+		<span class="hidden truncate text-foreground-muted md:block" title={knot}>{knot}</span>
 	{/if}
 	<Button
 		size="mini"

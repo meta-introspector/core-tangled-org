@@ -70,6 +70,7 @@
 		onSelectRepo={importer.select}
 		onToggleExpand={importer.toggleExpand}
 		onUpdateDraft={importer.updateDraft}
+		submitting={importer.submitting}
 		onMigrate={importer.migrate}
 	/>
 	<MigrationStep

@@ -30,6 +30,7 @@
 		migratableCount: number;
 		knotOptions: readonly string[];
 		disabled: boolean;
+		submitting?: boolean;
 		onSelectAll: (checked: boolean) => void;
 		onSelectRepo: (id: number, checked: boolean) => void;
 		onToggleExpand: (id: number) => void;
@@ -48,6 +49,7 @@
 		migratableCount,
 		knotOptions,
 		disabled,
+		submitting = false,
 		onSelectAll,
 		onSelectRepo,
 		onToggleExpand,
@@ -177,7 +179,7 @@
 						/>
 					{:else}
 						{#if selectedCount > 0}
-							<span class="md:col-span-5"
+							<span class="tabular-nums md:col-span-5"
 								>{selectedCount}/{repos.length} selected</span
 							>
 						{:else}
@@ -255,10 +257,17 @@
 		</p>
 	{/if}
 	<div class="mt-md flex justify-end">
-		<Button variant="primary" icon={Download} disabled={migrateDisabled} onclick={onMigrate}>
+		<Button
+			variant="primary"
+			icon={Download}
+			class="tabular-nums"
+			disabled={migrateDisabled}
+			loading={submitting}
+			onclick={onMigrate}
+		>
 			{migratableCount === 0
-				? "Migrate repos"
-				: `Migrate ${migratableCount} ${plural(migratableCount, "repo", "repos")}`}
+				? "Migrate repositories"
+				: `Migrate ${migratableCount} ${plural(migratableCount, "repository", "repositories")}`}
 		</Button>
 	</div>
 </FormStep>
