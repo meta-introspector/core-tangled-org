@@ -191,7 +191,7 @@
 							group="topbar"
 							align="right"
 							buttonVariant="ghost"
-							triggerClass="pl-2xs"
+							triggerClass="max-md:w-7 max-md:px-0 md:pl-2xs"
 							variant="button"
 							size="small"
 						>
