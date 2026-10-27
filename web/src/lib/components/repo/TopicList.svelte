@@ -52,7 +52,7 @@
 		>
 			{#each topics as topic, i (topic)}
 				<span bind:this={tagRefs[i]} class="inline-flex shrink-0"
-					><Tag color="gray">{topic}</Tag></span
+					><Tag color="muted">{topic}</Tag></span
 				>
 			{/each}
 			<span bind:this={moreRef} class="inline-flex shrink-0"
@@ -62,7 +62,7 @@
 
 		<div class="flex flex-wrap items-center gap-2xs">
 			{#each topics.slice(0, visibleCount) as topic (topic)}
-				<Tag data-testid="topicChip" data-topic={topic} color="gray">{topic}</Tag>
+				<Tag data-testid="topicChip" data-topic={topic} color="muted">{topic}</Tag>
 			{/each}
 			{#if hiddenCount > 0}
 				<details bind:open={expanded} class="contents">
@@ -71,7 +71,7 @@
 					>
 					<div class="flex basis-full flex-wrap items-center gap-2xs">
 						{#each topics.slice(visibleCount) as topic (topic)}
-							<Tag data-testid="topicChip" data-topic={topic} color="gray"
+							<Tag data-testid="topicChip" data-topic={topic} color="muted"
 								>{topic}</Tag
 							>
 						{/each}

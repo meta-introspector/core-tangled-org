@@ -6,7 +6,8 @@
 		variants: {
 			color: {
 				default: "bg-background-default text-foreground-default edge-ring-inset",
-				gray: "bg-background-inset text-foreground-default",
+				inset: "bg-background-inset text-foreground-default",
+				muted: "bg-alpha-dark-5 text-foreground-default dark:bg-background-inset",
 				highlight: "bg-background-highlight text-foreground-highlight",
 				success: "bg-background-success-subtle text-foreground-success-strong",
 				danger: "bg-background-danger-subtle text-foreground-danger-strong",

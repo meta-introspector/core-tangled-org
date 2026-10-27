@@ -37,7 +37,7 @@
 						/>
 					{/if}
 					{#if index === 0}
-						<Tag color="gray">Latest</Tag>
+						<Tag color="inset">Latest</Tag>
 					{/if}
 				</div>
 			{/if}

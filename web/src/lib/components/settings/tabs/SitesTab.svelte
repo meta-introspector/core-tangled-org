@@ -126,7 +126,7 @@
 				{#snippet tags()}
 					<Tag color="success" icon={Check}>Active</Tag>
 					{#if isPermanent}
-						<Tag color="gray">Permanent</Tag>
+						<Tag color="inset">Permanent</Tag>
 					{/if}
 				{/snippet}
 				{#if !isPermanent}

@@ -347,7 +347,8 @@
 {#snippet tag()}
 	<div class="flex flex-col items-start gap-xs">
 		<Tag>Default</Tag>
-		<Tag color="gray">Gray</Tag>
+		<Tag color="inset">Inset</Tag>
+		<Tag color="muted">Muted</Tag>
 		<Tag color="success">Passed</Tag>
 		<Tag color="danger">Failed</Tag>
 		<Tag color="warning">Timed out</Tag>

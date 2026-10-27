@@ -36,7 +36,7 @@
 					/>
 				{/if}
 				{#if branch.isDefault}
-					<Tag color="gray" class="shrink-0">Default</Tag>
+					<Tag color="inset" class="shrink-0">Default</Tag>
 				{/if}
 			</div>
 		</div>

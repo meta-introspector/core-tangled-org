@@ -51,7 +51,7 @@
 		{:else}
 			<span>Commits</span>
 		{/if}
-		<Tag color="gray">{count}</Tag>
+		<Tag color="inset">{count}</Tag>
 	</div>
 	<div class="flex gap-xs">
 		{@render actions?.()}

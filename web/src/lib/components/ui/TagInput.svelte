@@ -503,7 +503,7 @@
 						data-testid="tag"
 						data-value={tag.value}
 						{size}
-						color={armed === index ? "gray" : tag.color}
+						color={armed === index ? "inset" : tag.color}
 						icon={tag.icon}
 						class={slots.chip({
 							class:

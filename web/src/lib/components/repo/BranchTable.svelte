@@ -58,7 +58,7 @@
 							{branch.name}
 						</a>
 						{#if branch.isDefault}
-							<Tag color="gray" class="typography-monospace-regular">Default</Tag>
+							<Tag color="inset" class="typography-monospace-regular">Default</Tag>
 						{/if}
 					</div>
 					<div class="col-span-2 align-top typography-monospace-regular">
@@ -93,7 +93,7 @@
 							{branch.name}
 						</a>
 						{#if branch.isDefault}
-							<Tag color="gray" class="typography-monospace-regular">Default</Tag>
+							<Tag color="inset" class="typography-monospace-regular">Default</Tag>
 						{/if}
 					</div>
 					<div

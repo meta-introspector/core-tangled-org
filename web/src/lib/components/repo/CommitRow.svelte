@@ -133,7 +133,7 @@
 			<Pending>
 				{#each (await tagsByCommit)[commit.hash] ?? [] as name (name)}
 					<Tag
-						color="gray"
+						color="inset"
 						class="max-w-40 shrink-0 typography-monospace-regular font-normal"
 						truncate
 						title={name}>{name}</Tag

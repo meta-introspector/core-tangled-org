@@ -371,7 +371,7 @@
 													class="typography-monospace-regular text-foreground-default"
 													>{deploy.branch}</span
 												>
-												<Tag color="gray" size="small"
+												<Tag color="inset" size="small"
 													>{triggerLabel(deploy.trigger)}</Tag
 												>
 											</span>

@@ -35,7 +35,7 @@
 		<div class="flex min-w-0 flex-wrap gap-2xs">
 			{#each branches as branch (branch)}
 				<Tag
-					color="gray"
+					color="inset"
 					icon={GitBranch}
 					title={branch}
 					truncate
