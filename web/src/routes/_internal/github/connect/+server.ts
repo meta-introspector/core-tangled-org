@@ -15,15 +15,15 @@ import {
 	sessionToken
 } from "#lib/server/github/index.ts";
 import { CURRENT_DID_KEY } from "#lib/auth/accounts.ts";
+import type { GitHubError } from "#lib/github.ts";
 
 export const GET: RequestHandler = async ({ url, request, cookies, platform, fetch }) => {
 	const landing = landingFrom(url.searchParams.get("return_to"));
-	const failure = (message: string) => redirectTo(landingHref(landing, message));
+	const failure = (error: GitHubError) => redirectTo(landingHref(landing, error));
 	const did = cookies.get(CURRENT_DID_KEY);
-	if (!did) return failure("Sign in before connecting GitHub");
+	if (!did) return failure("signed_out");
 	const env = githubEnv(platform);
-	if (!env.clientId || !env.clientSecret || !env.secret)
-		return failure("GitHub is not configured");
+	if (!env.clientId || !env.clientSecret || !env.secret) return failure("unavailable");
 	const verifier = newVerifier();
 	const state = await sealState(env.secret, { landing, did, verifier });
 	githubCookies(cookies, url, request.headers).state.write(state);

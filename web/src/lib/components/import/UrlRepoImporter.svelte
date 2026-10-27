@@ -79,7 +79,7 @@
 		if (restoredFromStash) return;
 		const oauthError = page.url.searchParams.get("oauth_error");
 		if (oauthError === "grant_failed")
-			urlError = "The migrator could not be authorized. Try starting the migration again.";
+			urlError = "The migrator wasn't authorized. Authorize it again to continue.";
 		const raw = sessionStorage.getItem(stashKey);
 		if (raw) {
 			sessionStorage.removeItem(stashKey);
@@ -186,7 +186,7 @@
 		grantUrl = cause.startUrl;
 		urlError = cause.startUrl
 			? "The migrator needs your authorization before it can import this repository."
-			: "The migrator needs your authorization, but its start URL is unknown. Try again.";
+			: "Unable to open the migrator's authorization page. Reload this page and try again.";
 		migration = { status: "idle" };
 		return true;
 	};

@@ -27,10 +27,7 @@
 
 	const leadingStep = $derived(prefix ?? method);
 	const firstStep = $derived(leadingStep ? 2 : 1);
-	const ownError = $derived(
-		importer.errorMessage ||
-			(importer.connectError ? `GitHub connection failed: ${importer.connectError}` : "")
-	);
+	const ownError = $derived(importer.errorMessage || (importer.connectError ?? ""));
 
 	$effect(() => {
 		onError?.(ownError);

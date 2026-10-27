@@ -1,6 +1,7 @@
 import { seal, sha256Base64Url } from "#lib/server/sealed.ts";
 import { internalUrl } from "#lib/auth/returnTo.ts";
 import type { GitHubEnv } from "#lib/server/github/env.ts";
+import type { GitHubError } from "#lib/github.ts";
 
 export const CALLBACK_PATH = "/_internal/github/callback";
 
@@ -69,7 +70,7 @@ export const HOME_LANDING: Landing = { kind: "home" };
 const HOST_PAGES = new Set(["/repo/import/github", "/repo/migrate", "/repo/new", "/welcome"]);
 
 const NOTICE_PARAM = "github_error";
-const REFUSED = "return_unexpected";
+const REFUSED: GitHubError = "return_unexpected";
 const INTERNAL_ORIGIN = "https://tangled.invalid";
 
 export const landingFrom = (raw: string | null): Landing => {
@@ -80,7 +81,7 @@ export const landingFrom = (raw: string | null): Landing => {
 	return { kind: "page", href: url.pathname + url.search };
 };
 
-export const landingHref = (landing: Landing, notice?: string): string => {
+export const landingHref = (landing: Landing, notice?: GitHubError): string => {
 	const url = new URL(landing.kind === "page" ? landing.href : "/", INTERNAL_ORIGIN);
 	if (landing.kind === "refused") url.searchParams.set(NOTICE_PARAM, REFUSED);
 	if (notice) url.searchParams.set(NOTICE_PARAM, notice);

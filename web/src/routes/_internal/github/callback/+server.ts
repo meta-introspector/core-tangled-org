@@ -17,13 +17,14 @@ import {
 	type Landing
 } from "#lib/server/github/index.ts";
 import { CURRENT_DID_KEY } from "#lib/auth/accounts.ts";
+import type { GitHubError } from "#lib/github.ts";
 
-const failure = (landing: Landing, message: string) => redirectTo(landingHref(landing, message));
+const failure = (landing: Landing, error: GitHubError) => redirectTo(landingHref(landing, error));
 
 export const GET: RequestHandler = async ({ url, request, cookies, platform, fetch }) => {
 	const env = githubEnv(platform);
 	if (!env.clientId || !env.clientSecret || !env.secret)
-		return failure(HOME_LANDING, "GitHub is not configured");
+		return failure(HOME_LANDING, "unavailable");
 	const jar = githubCookies(cookies, url, request.headers);
 	const stateCookie = jar.state.read();
 	const saved = await open<GitHubState>(stateCookie, env.secret);
@@ -39,9 +40,9 @@ export const GET: RequestHandler = async ({ url, request, cookies, platform, fet
 		url.searchParams.get("state") !== stateCookie ||
 		saved.did !== did
 	)
-		return failure(landing, "GitHub authorization expired; reconnect and try again");
+		return failure(landing, "sign_in_expired");
 	const code = url.searchParams.get("code");
-	if (!code) return failure(landing, "GitHub authorization was denied");
+	if (!code) return failure(landing, "denied");
 	try {
 		const origin = requestOrigin(url, request.headers);
 		const token = await tokenFromCode(
@@ -62,7 +63,7 @@ export const GET: RequestHandler = async ({ url, request, cookies, platform, fet
 			return redirectTo(installUrl(env, stateCookie!));
 		}
 	} catch {
-		return failure(landing, "GitHub authorization failed");
+		return failure(landing, "failed");
 	}
 	return redirectTo(landingHref(landing));
 };

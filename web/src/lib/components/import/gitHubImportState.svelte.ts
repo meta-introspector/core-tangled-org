@@ -4,7 +4,7 @@ import { isDid, type Did } from "@atcute/lexicons/syntax";
 import { getAuth } from "#lib/auth.svelte.ts";
 import { hostForServiceDid, serviceDidForHost } from "#lib/auth/agent.ts";
 import { validateRepoName } from "#lib/api/repoCreate.ts";
-import type { GitHubAccount, GitHubRepo } from "#lib/github.ts";
+import { githubErrorMessage, type GitHubAccount, type GitHubRepo } from "#lib/github.ts";
 import { flowReturnPath, returnPathFrom, startUrlFrom } from "#lib/api/migrator.ts";
 import { hasGrantEvidence } from "#lib/components/import/grantEvidence.ts";
 import {
@@ -245,7 +245,7 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 	const connectUrl = $derived(
 		`/_internal/github/connect?return_to=${encodeURIComponent(flowReturnPath(page.url))}`
 	);
-	const connectError = $derived(page.url.searchParams.get("github_error"));
+	const connectError = $derived(githubErrorMessage(page.url.searchParams.get("github_error")));
 
 	const repoRkey = (name: string): string => {
 		try {
@@ -373,7 +373,9 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		}
 		const collisions = collidingNames(picked.map((repo) => drafts[repo.id].name));
 		if (collisions.length)
-			throw new Error(`Imported repository names collide: ${collisions.join(", ")}.`);
+			throw new Error(
+				`These repositories would get the same name: ${collisions.join(", ")}. Rename one of them, then migrate.`
+			);
 	};
 
 	// teardown and account switches both bump the generation, so a run holding an old version can
@@ -485,8 +487,7 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		consumedTransport = true;
 		const oauthError = page.url.searchParams.get("oauth_error");
 		if (oauthError === "grant_failed")
-			errorMessage =
-				"The migrator could not be authorized. Try starting the migration again.";
+			errorMessage = "The migrator wasn't authorized. Authorize it again to continue.";
 		readStashedPicks();
 		settleGrantLatch(oauthError);
 		stripTransportParams(page.url.searchParams);
@@ -531,7 +532,8 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 
 	const redirectToGrant = (startUrl: string | null, picked: GitHubRepo[]) => {
 		if (!startUrl) {
-			const error = "The migrator needs authorization but its start URL is unknown.";
+			const error =
+				"Unable to open the migrator's authorization page. Reload this page and try again.";
 			errorMessage = error;
 			failMigrations(picked, error);
 			return;

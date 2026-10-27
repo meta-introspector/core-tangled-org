@@ -138,8 +138,8 @@ describe("github connection handlers", () => {
 		f.jar.delete("tangled.currentDid");
 		const response = await connect(f.event as Parameters<typeof connect>[0]);
 		expect(response.status).toBe(302);
-		expect(response.headers.get("location")).toMatch(
-			/^\/repo\/import\/github\?github_error=Sign\+in/
+		expect(response.headers.get("location")).toBe(
+			"/repo/import/github?github_error=signed_out"
 		);
 		expect(f.fetch).not.toHaveBeenCalled();
 	});

@@ -15,20 +15,21 @@ import {
 	type Landing
 } from "#lib/server/github/index.ts";
 import { CURRENT_DID_KEY } from "#lib/auth/accounts.ts";
+import type { GitHubError } from "#lib/github.ts";
 
-const failure = (landing: Landing, message: string) => redirectTo(landingHref(landing, message));
+const failure = (landing: Landing, error: GitHubError) => redirectTo(landingHref(landing, error));
 
 export const GET: RequestHandler = async ({ url, request, cookies, platform }) => {
 	const env = githubEnv(platform);
 	if (!env.clientId || !env.clientSecret || !env.secret)
-		return failure(HOME_LANDING, "GitHub is not configured");
+		return failure(HOME_LANDING, "unavailable");
 	const did = cookies.get(CURRENT_DID_KEY);
 	const stateParam = url.searchParams.get("state");
 	const previous = await open<GitHubState>(stateParam ?? "", env.secret);
 	const landing = previous?.landing ?? HOME_LANDING;
-	if (!did) return failure(landing, "Sign in before connecting GitHub");
+	if (!did) return failure(landing, "signed_out");
 	if (stateParam && (!previous || previous.exp <= Date.now() || previous.did !== did))
-		return failure(landing, "GitHub installation expired; reconnect and try again");
+		return failure(landing, "install_expired");
 
 	const verifier = previous?.verifier ?? newVerifier();
 	const state = await sealState(env.secret, { landing, did, verifier });
