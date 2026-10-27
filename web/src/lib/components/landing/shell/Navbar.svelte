@@ -20,7 +20,7 @@
 	<Container class="bar">
 		<div class="left">
 			<a class="brand" href={resolve("/")} aria-label="Tangled home">
-				<AnimatedLogo wordmark class="h-8" />
+				<AnimatedLogo wordmark class="h-8 lg:h-8.75" />
 			</a>
 			<nav class="links" aria-label="Main">
 				{#each NAV as link (link.label)}
