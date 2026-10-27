@@ -309,6 +309,29 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 />
 
 <Story
+	name="Conflicts overlay the discussion"
+	args={{ data: pageData({ viewerCanPush: true }) }}
+	parameters={{ auth: asAuthor, pullFetch: { conflicted: true } }}
+	play={async ({ canvas }) => {
+		const summary = await waitFor(() =>
+			canvas.getAllByTestId("conflictsSummary").find((node) => node.checkVisibility())!
+		);
+		const comment = await waitFor(() => canvas.getAllByTestId("roundGroup")[0]!);
+		const file = summary.closest("details")!.querySelector('[data-testid="conflictedFile"]')!;
+		const top = () => comment.getBoundingClientRect().top;
+		const before = top();
+		await userEvent.click(summary);
+		await waitFor(() => expect(file).toBeVisible());
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		await expect(top()).toBeCloseTo(before, 0);
+		await userEvent.click(summary);
+		await new Promise((resolve) => setTimeout(resolve, 600));
+		await expect(file).not.toBeVisible();
+		await expect(top()).toBeCloseTo(before, 0);
+	}}
+/>
+
+<Story
 	name="With push access"
 	args={{ data: pageData({ viewerCanPush: true, ci: ciReady() }) }}
 	parameters={{ auth: asReviewer }}

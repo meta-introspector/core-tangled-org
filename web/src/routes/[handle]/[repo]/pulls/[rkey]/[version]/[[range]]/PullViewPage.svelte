@@ -655,9 +655,7 @@
 			data.publicConfig.fosterKnotUrl
 		);
 		if (readKnot && readKnot !== knot)
-			throw new Error(
-				"This repo's knot needs an upgrade, so the pull can't be merged yet."
-			);
+			throw new Error("This repo's knot needs an upgrade, so the pull can't be merged yet.");
 		// merges can't be undone, but this check and the merge are two calls, so it's still racy
 		try {
 			await readFresh(knot, cobRefOf(pull));
@@ -867,85 +865,90 @@
 		</Button>
 	{/if}
 	{#if conflicts.length}
-		<details
-			class="conflicts group flex flex-col overflow-hidden rounded-md border border-border-default bg-background-default"
-			style:--rail-duration="{CROSSFADE_DURATION}ms"
-			style:--rail-easing={CROSSFADE_EASING}
-		>
-			<summary
-				class="order-1 flex cursor-pointer flex-row items-center justify-between bg-background-warning-subtle p-xs font-medium text-foreground-warning select-none hover:bg-background-warning-subtle-hover"
+		<div class="relative">
+			<details
+				class="conflicts group overflow-hidden rounded-md border border-border-default bg-background-default"
+				style:--rail-duration="{CROSSFADE_DURATION}ms"
+				style:--rail-easing={CROSSFADE_EASING}
 			>
-				<span class="flex flex-row items-center gap-xs px-3xs">
-					<ChevronUp
-						class="size-3.5 transition-transform duration-150 group-open:rotate-180"
-					/>
-					<TriangleAlert class="size-4 sm:hidden" aria-hidden="true" />
-					<span class="sm:hidden">Merge conflicts detected</span>
-					<span data-testid="conflictsSummary" class="max-sm:hidden">Conflicts</span>
-				</span>
-				<span class="typography-paragraph-regular font-normal"
-					>{conflicts.length}
-					{plural(conflicts.length, "file", "files")}</span
+				<summary
+					class="flex cursor-pointer flex-row items-center justify-between bg-background-warning-subtle p-xs font-medium text-foreground-warning select-none hover:bg-background-warning-subtle-hover"
 				>
-			</summary>
-			<div class="min-h-0 overflow-hidden">
+					<span class="flex flex-row items-center gap-xs px-3xs">
+						<ChevronUp
+							class="size-3.5 transition-transform duration-150 group-open:rotate-180"
+						/>
+						<TriangleAlert class="size-4 sm:hidden" aria-hidden="true" />
+						<span class="sm:hidden">Merge conflicts detected</span>
+						<span data-testid="conflictsSummary" class="max-sm:hidden">Conflicts</span>
+					</span>
+					<span class="typography-paragraph-regular font-normal"
+						>{conflicts.length}
+						{plural(conflicts.length, "file", "files")}</span
+					>
+				</summary>
 				<div
-					bind:clientHeight={conflictsPreviewHeight}
-					class={["h-fit", allConflictsShown && "overflow-auto"]}
-					style={allConflictsShown && conflictsPreviewHeight
-						? `max-height: ${conflictsPreviewHeight}px`
-						: ""}
+					class="conflicts-panel absolute inset-x-0 bottom-full z-20 mb-2xs overflow-hidden rounded-md border border-border-default bg-background-default shadow-regular"
 				>
-					<div class="flex flex-col gap-xs py-xs">
-						{#each shownConflicts as conflict (conflict.filename)}
-							{@const anchor = conflictAnchor(conflict.filename)}
-							{#if anchor}
-								<!-- eslint-disable svelte/no-navigation-without-resolve -->
-								<a
-									data-testid="conflictedFile"
-									data-filename={conflict.filename}
-									href={anchor}
-									onclick={(event) =>
-										jumpToConflict(event, conflict.filename, anchor)}
-									class="block w-max min-w-full cursor-pointer px-xs typography-monospace-small whitespace-nowrap hover:underline"
-									title={conflict.filename}
-								>
-									{conflict.filename}
-								</a>
-								<!-- eslint-enable svelte/no-navigation-without-resolve -->
-							{:else}
-								<span
-									data-testid="conflictedFile"
-									data-filename={conflict.filename}
-									class="block w-max min-w-full px-xs typography-monospace-small whitespace-nowrap"
-									title={conflict.filename}
-								>
-									{conflict.filename}
-								</span>
-							{/if}
-						{/each}
-						{#if hiddenConflictCount > 0}
-							<div class="w-full flex-1 px-xs">
-								<Button
-									variant="ghost"
-									size="small"
-									onclick={() => (allConflictsShown = true)}
-									class="w-full"
-									icon={ArrowDown}
-								>
-									Load {hiddenConflictCount} more {plural(
-										hiddenConflictCount,
-										"conflict",
-										"conflicts"
-									)}
-								</Button>
+					<div class="min-h-0 overflow-hidden">
+						<div
+							bind:clientHeight={conflictsPreviewHeight}
+							class={["h-fit", allConflictsShown && "overflow-auto"]}
+							style={allConflictsShown && conflictsPreviewHeight
+								? `max-height: ${conflictsPreviewHeight}px`
+								: ""}
+						>
+							<div class="flex flex-col gap-xs py-xs">
+								{#each shownConflicts as conflict (conflict.filename)}
+									{@const anchor = conflictAnchor(conflict.filename)}
+									{#if anchor}
+										<!-- eslint-disable svelte/no-navigation-without-resolve -->
+										<a
+											data-testid="conflictedFile"
+											data-filename={conflict.filename}
+											href={anchor}
+											onclick={(event) =>
+												jumpToConflict(event, conflict.filename, anchor)}
+											class="block w-max min-w-full cursor-pointer px-xs typography-monospace-small whitespace-nowrap hover:underline"
+											title={conflict.filename}
+										>
+											{conflict.filename}
+										</a>
+										<!-- eslint-enable svelte/no-navigation-without-resolve -->
+									{:else}
+										<span
+											data-testid="conflictedFile"
+											data-filename={conflict.filename}
+											class="block w-max min-w-full px-xs typography-monospace-small whitespace-nowrap"
+											title={conflict.filename}
+										>
+											{conflict.filename}
+										</span>
+									{/if}
+								{/each}
+								{#if hiddenConflictCount > 0}
+									<div class="w-full flex-1 px-xs">
+										<Button
+											variant="ghost"
+											size="small"
+											onclick={() => (allConflictsShown = true)}
+											class="w-full"
+											icon={ArrowDown}
+										>
+											Load {hiddenConflictCount} more {plural(
+												hiddenConflictCount,
+												"conflict",
+												"conflicts"
+											)}
+										</Button>
+									</div>
+								{/if}
 							</div>
-						{/if}
+						</div>
 					</div>
 				</div>
-				<div class="border-t border-border-default"></div>
-			</div>
-		</details>
+			</details>
+		</div>
 	{/if}
 	{#if isInterdiff || conflicts.length}
 		<Separator class="sm:hidden" />
@@ -1244,20 +1247,26 @@
 	}
 
 	.conflicts::details-content {
-		display: grid;
-		grid-template-rows: 0fr;
-		overflow: clip;
-		transition:
-			grid-template-rows var(--rail-duration) var(--rail-easing),
-			content-visibility var(--rail-duration) allow-discrete;
+		transition: content-visibility var(--rail-duration) allow-discrete;
 	}
 
-	.conflicts[open]::details-content {
+	.conflicts-panel {
+		display: grid;
+		grid-template-rows: 0fr;
+		transition: grid-template-rows var(--rail-duration) var(--rail-easing);
+	}
+
+	.conflicts[open] .conflicts-panel {
 		grid-template-rows: 1fr;
+
+		@starting-style {
+			grid-template-rows: 0fr;
+		}
 	}
 
 	@media (prefers-reduced-motion: reduce) {
-		.conflicts::details-content {
+		.conflicts::details-content,
+		.conflicts-panel {
 			transition: none;
 		}
 	}
