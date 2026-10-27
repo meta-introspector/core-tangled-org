@@ -540,6 +540,8 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	parameters={{ auth: asReviewer }}
 	play={async ({ canvas }) => {
 		await expect(canvas.getByText("Could not load commits.")).toBeVisible();
+		// the segmented tab and the kept commit list header
+		await expect(canvas.getAllByText("Commits")).toHaveLength(2);
 		await expect(canvas.queryByText("/notifications.svelte.ts")).toBeNull();
 	}}
 />

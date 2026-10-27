@@ -1027,14 +1027,10 @@
 				</Segment>
 			{/each}
 		</SegmentedControl>
-		{#if data.commitsFailed}
+		{#if data.versionsFailed}
 			{#if !narrow.current || tab === "commits"}
 				<Card padding="small" class={tab === "commits" ? "" : "max-sm:hidden"}>
-					<ErrorAlert
-						label={data.versionsFailed
-							? "Could not load versions."
-							: "Could not load commits."}
-					/>
+					<ErrorAlert label="Could not load versions." />
 				</Card>
 			{/if}
 		{:else if pull.versions.length}
@@ -1067,24 +1063,28 @@
 						<Separator />
 					</div>
 					<ErrorAlert label={resubmit.error ?? resubmitNote} />
-					<PullCommitList
-						{commits}
-						{pipelineStatuses}
-						commentCount={comments.filter((comment) => !comment.deleted).length}
-						bind:showChangeIds
-						selection={isInterdiff
-							? {
-									mode: "change",
-									changeId: view.mode === "interdiff" ? view.changeId : "",
-									onselect: confirmChangeId
-								}
-							: {
-									mode: "range",
-									range: commitRange,
-									whole: commitWhole,
-									oncommit: confirmCommits
-								}}
-					/>
+					{#if data.commitsFailed}
+						<ErrorAlert label="Could not load commits." />
+					{:else}
+						<PullCommitList
+							{commits}
+							{pipelineStatuses}
+							commentCount={comments.filter((comment) => !comment.deleted).length}
+							bind:showChangeIds
+							selection={isInterdiff
+								? {
+										mode: "change",
+										changeId: view.mode === "interdiff" ? view.changeId : "",
+										onselect: confirmChangeId
+									}
+								: {
+										mode: "range",
+										range: commitRange,
+										whole: commitWhole,
+										oncommit: confirmCommits
+									}}
+						/>
+					{/if}
 				</Card>
 			{/if}
 			<PullVersionSheet
