@@ -117,22 +117,31 @@ describe("ribbon", () => {
 	const line = straight([0, 0], [0, 200]);
 
 	it("is a closed outline, out along one edge and back along the other", () => {
-		const d = ribbon(line);
+		const d = ribbon(line)(0, line.total);
 		expect(d.startsWith("M")).toBe(true);
 		expect(d.endsWith("Z")).toBe(true);
 		expect(d.split("L")).toHaveLength(line.pts.length * 2);
 	});
 
 	it("stays within its width plus the swell and fray", () => {
-		const xs = [...ribbon(line, { width: 2 }).matchAll(/(-?[\d.]+) -?[\d.]+/g)].map((m) =>
-			Math.abs(Number(m[1]))
-		);
+		const xs = [
+			...ribbon(line, { width: 2 })(0, line.total).matchAll(/(-?[\d.]+) -?[\d.]+/g)
+		].map((m) => Math.abs(Number(m[1])));
 		expect(Math.max(...xs)).toBeLessThan(1 * 1.16 + 0.08 + 1e-6);
 	});
 
 	it("is the same brush for the same seed, and another for another", () => {
-		expect(ribbon(line, { seed: 3 })).toBe(ribbon(line, { seed: 3 }));
-		expect(ribbon(line, { seed: 3 })).not.toBe(ribbon(line, { seed: 4 }));
+		expect(ribbon(line, { seed: 3 })(0, line.total)).toBe(
+			ribbon(line, { seed: 3 })(0, line.total)
+		);
+		expect(ribbon(line, { seed: 3 })(0, line.total)).not.toBe(
+			ribbon(line, { seed: 4 })(0, line.total)
+		);
+	});
+
+	it("slices the stretch between two lengths, a sample past each end", () => {
+		const d = ribbon(line)(50, 100);
+		expect(d.split("L")).toHaveLength((100 / 2 - 50 / 2 + 3) * 2);
 	});
 
 	it("weighs the brush along the line by its profile", () => {
@@ -145,14 +154,14 @@ describe("ribbon", () => {
 			// Out along one edge, back along the other: pair each sample with its twin.
 			return xs.slice(0, n).map(([x], i) => Math.abs(x - xs[xs.length - 1 - i][0]));
 		};
-		const plain = widths(ribbon(line, { swell: 0, fray: 0, taper: [0, 0] }));
+		const plain = widths(ribbon(line, { swell: 0, fray: 0, taper: [0, 0] })(0, line.total));
 		const heavyToLight = widths(
 			ribbon(line, {
 				swell: 0,
 				fray: 0,
 				taper: [0, 0],
 				profile: (s, total) => (s < total / 2 ? 2 : 0.5)
-			})
+			})(0, line.total)
 		);
 		const n = plain.length;
 		expect(heavyToLight[2]).toBeCloseTo(plain[2] * 2);
@@ -161,20 +170,26 @@ describe("ribbon", () => {
 });
 
 describe("polyline", () => {
-	const to = polyline(straight([0, 0], [0, 4]));
+	const span = polyline(straight([0, 0], [0, 4]));
 
 	it("draws the samples as one path", () => {
-		expect(to(4)).toBe("M0 0L0 2L0 4");
-		expect(to(10)).toBe("M0 0L0 2L0 4");
+		expect(span(0, 4)).toBe("M0 0L0 2L0 4");
+		expect(span(-2, 10)).toBe("M0 0L0 2L0 4");
 	});
 
-	it("cuts off at the drawn length, between samples", () => {
-		expect(to(3)).toBe("M0 0L0 2L0 3");
-		expect(to(2)).toBe("M0 0L0 2");
-		expect(to(0.5)).toBe("M0 0L0 0.5");
+	it("cuts off at the end, between samples", () => {
+		expect(span(0, 3)).toBe("M0 0L0 2L0 3");
+		expect(span(0, 2)).toBe("M0 0L0 2");
+		expect(span(0, 0.5)).toBe("M0 0L0 0.5");
 	});
 
-	it("draws nothing before it starts", () => {
-		expect(to(0)).toBe("");
+	it("starts at the start, between samples", () => {
+		expect(span(1, 3)).toBe("M0 1L0 2L0 3");
+		expect(span(2.5, 3.5)).toBe("M0 2.5L0 3.5");
+	});
+
+	it("draws nothing for an empty span", () => {
+		expect(span(0, 0)).toBe("");
+		expect(span(3, 3)).toBe("");
 	});
 });

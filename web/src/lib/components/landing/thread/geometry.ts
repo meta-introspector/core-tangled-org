@@ -150,36 +150,38 @@ export function straight(a: Pt, b: Pt, step = 2): Line {
 const fmt = (n: number) => Math.round(n * 100) / 100;
 
 /**
- * The sampled line as an SVG path cut off `drawn` px along — the mask strokes it to draw
- * the ribbon on. Built once per line: each call slices the full path at the sample before
- * the cut and adds the point between, so a frame costs a search and a substring.
- *
  * Not a dash on the whole path: WebKit (iOS Safari) leaks stretches past the dash's end
  * through a mask on a line this long, which shows as the line broken further down.
  */
-export function polyline({ pts, len, total }: Line): (drawn: number) => string {
+export function polyline({ pts, len, total }: Line): (from: number, to: number) => string {
 	const starts: number[] = [];
 	let full = "";
 	pts.forEach(([x, y], i) => {
 		starts.push(full.length);
 		full += `${i ? "L" : "M"}${fmt(x)} ${fmt(y)}`;
 	});
-	return (drawn) => {
-		if (pts.length < 2 || drawn <= 0) return "";
-		if (drawn >= total) return full;
-		// The first sample at or past the cut.
+	const cut = (at: number): [number, string] => {
 		let lo = 1;
 		let hi = pts.length - 1;
 		while (lo < hi) {
 			const mid = (lo + hi) >> 1;
-			if (len[mid] < drawn) lo = mid + 1;
+			if (len[mid] < at) lo = mid + 1;
 			else hi = mid;
 		}
 		const [ax, ay] = pts[lo - 1];
 		const [bx, by] = pts[lo];
 		const span = len[lo] - len[lo - 1];
-		const t = span > 0 ? (drawn - len[lo - 1]) / span : 1;
-		return `${full.slice(0, starts[lo])}L${fmt(ax + (bx - ax) * t)} ${fmt(ay + (by - ay) * t)}`;
+		const t = span > 0 ? (at - len[lo - 1]) / span : 1;
+		return [lo, `${fmt(ax + (bx - ax) * t)} ${fmt(ay + (by - ay) * t)}`];
+	};
+	return (from, to) => {
+		const a = Math.max(0, from);
+		const b = Math.min(total, to);
+		if (pts.length < 2 || b <= a) return "";
+		if (a === 0 && b === total) return full;
+		const [i, p] = cut(a);
+		const [j, q] = cut(b);
+		return `M${p}${full.slice(starts[i], starts[j])}L${q}`;
 	};
 }
 
@@ -249,8 +251,8 @@ export function ribbon(
 		taper = [3, 3],
 		profile
 	}: RibbonOptions = {}
-): string {
-	if (pts.length < 2) return "";
+): (from: number, to: number) => string {
+	if (pts.length < 2) return () => "";
 	const slow = noise(seed);
 	const quickL = noise(seed + 101);
 	const quickR = noise(seed + 211);
@@ -278,7 +280,23 @@ export function ribbon(
 		left.push(`${fmt(x + nx * l)} ${fmt(y + ny * l)}`);
 		right.push(`${fmt(x - nx * r)} ${fmt(y - ny * r)}`);
 	}
-	return `M${left.join("L")}L${right.reverse().join("L")}Z`;
+	const index = (at: number) => {
+		let lo = 0;
+		let hi = pts.length - 1;
+		while (lo < hi) {
+			const mid = (lo + hi) >> 1;
+			if (len[mid] < at) lo = mid + 1;
+			else hi = mid;
+		}
+		return lo;
+	};
+	return (from, to) => {
+		const i = Math.max(0, index(from) - 1);
+		const j = Math.min(pts.length - 1, index(to) + 1);
+		const l = left.slice(i, j + 1);
+		const r = right.slice(i, j + 1).reverse();
+		return `M${l.join("L")}L${r.join("L")}Z`;
+	};
 }
 
 /** The points' bounding box, grown by `pad`. */

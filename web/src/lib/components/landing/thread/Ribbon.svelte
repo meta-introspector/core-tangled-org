@@ -4,6 +4,7 @@
 		polyline,
 		ribbon,
 		type Line,
+		type Pt,
 		type RibbonOptions
 	} from "#lib/components/landing/thread/geometry.ts";
 
@@ -25,20 +26,45 @@
 	let { line, drawn, fadeIn = 0, tail = 0, ...brush }: Props = $props();
 
 	const STEPS = 12;
+	const CHUNK = 400;
 
 	const uid = $props.id();
 	const outline = $derived(ribbon(line, brush));
 	const centre = $derived(polyline(line));
-	const d = $derived(centre(drawn));
-	const strokes = $derived.by(() => {
-		const t = Math.min(tail, line.total - drawn);
-		if (t <= 0) return [{ d, shade: 1 }];
-		return Array.from({ length: STEPS }, (_, i) => ({
-			d: centre(drawn - (t * i) / STEPS),
-			shade: (i + 1) / STEPS
-		}));
-	});
-	const box = $derived(bounds(line.pts, 8));
+	const chunks = $derived(
+		Array.from({ length: Math.ceil(line.total / CHUNK) }, (_, k) => {
+			const from = k * CHUNK;
+			const to = Math.min(line.total, from + CHUNK);
+			const pts = line.pts.filter((_, i) => line.len[i] >= from - 8 && line.len[i] <= to + 8);
+			return { k, from, to, d: outline(from, to), box: bounds(pts, 8) };
+		})
+	);
+	const t = $derived(Math.max(0, Math.min(tail, line.total - drawn)));
+	const shown = $derived(
+		drawn > 0.5
+			? chunks
+					.filter((c) => c.from < drawn)
+					.map((c) => ({ ...c, stroke: centre(c.from, Math.min(c.to, drawn)) }))
+			: []
+	);
+	const solid = $derived(t > 0 ? shown.filter((c) => c.to <= drawn - t) : shown);
+	const tailed = $derived(t > 0 ? shown.filter((c) => c.to > drawn - t) : []);
+	const box = $derived(
+		bounds(
+			tailed.flatMap(({ box: b }): Pt[] => [
+				[b.x, b.y],
+				[b.x + b.width, b.y + b.height]
+			])
+		)
+	);
+	const fading = $derived(
+		tailed.length
+			? Array.from({ length: STEPS }, (_, i) => ({
+					d: centre(drawn - t, drawn - (t * i) / STEPS),
+					shade: (i + 1) / STEPS
+				}))
+			: []
+	);
 	const fade = $derived.by(() => {
 		if (!fadeIn || line.pts.length < 2) return null;
 		const i = line.len.findIndex((l) => l >= fadeIn);
@@ -50,16 +76,36 @@
 
 <g>
 	<defs>
-		<mask
-			id="{uid}-mask"
-			maskUnits="userSpaceOnUse"
-			x={box.x}
-			y={box.y}
-			width={box.width}
-			height={box.height}
-		>
-			{#if drawn > 0}
-				{#each strokes as s, i (i)}
+		{#each shown as c (c.k)}
+			<mask
+				id="{uid}-mask-{c.k}"
+				maskUnits="userSpaceOnUse"
+				x={c.box.x}
+				y={c.box.y}
+				width={c.box.width}
+				height={c.box.height}
+			>
+				<path
+					d={c.stroke}
+					fill="none"
+					stroke="white"
+					stroke-width={pen}
+					stroke-linecap="round"
+					stroke-linejoin="round"
+				/>
+			</mask>
+		{/each}
+		{#if tailed.length}
+			<mask
+				id="{uid}-tail"
+				maskUnits="userSpaceOnUse"
+				x={box.x}
+				y={box.y}
+				width={box.width}
+				height={box.height}
+			>
+				<rect x={box.x} y={box.y} width={box.width} height={box.height} fill="white" />
+				{#each fading as s, i (i)}
 					<path
 						d={s.d}
 						fill="none"
@@ -69,8 +115,8 @@
 						stroke-linejoin="round"
 					/>
 				{/each}
-			{/if}
-		</mask>
+			</mask>
+		{/if}
 		{#if fade}
 			<linearGradient
 				id="{uid}-fade"
@@ -85,11 +131,21 @@
 			</linearGradient>
 		{/if}
 	</defs>
-	{#if drawn > 0.5}
+	{#snippet chunk(c: (typeof shown)[number])}
 		<path
-			d={outline}
-			mask="url(#{uid}-mask)"
+			d={c.d}
+			mask="url(#{uid}-mask-{c.k})"
 			style:fill={fade ? `url(#${uid}-fade)` : "var(--thread)"}
 		/>
+	{/snippet}
+	{#each solid as c (c.k)}
+		{@render chunk(c)}
+	{/each}
+	{#if tailed.length}
+		<g mask="url(#{uid}-tail)">
+			{#each tailed as c (c.k)}
+				{@render chunk(c)}
+			{/each}
+		</g>
 	{/if}
 </g>
