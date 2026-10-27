@@ -46,6 +46,7 @@ export default defineLexiconConfig({
 			"../lexicons/org/tangled/snippet/*.json",
 			"../lexicons/org/tangled/string/*.json",
 			"../lexicons/org/tangled/track/*.json",
+			"../lexicons/org/tangled/webhook/*.json",
 			"../lexicons/org/tangled/temp/actor/*.json",
 			"../lexicons/org/tangled/temp/git/*.json",
 			"../lexicons/org/tangled/temp/server/*.json",

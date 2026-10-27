@@ -57,7 +57,7 @@
 		| { kind: "loading" }
 		| {
 				kind: "editing";
-				id: number;
+				id: string;
 				url: string;
 				secret: SecretChange;
 				activation: WebhookActivation;

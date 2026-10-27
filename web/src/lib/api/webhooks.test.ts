@@ -23,7 +23,6 @@ const {
 	listWebhooks,
 	retryWebhookDelivery,
 	selectedWebhookEvents,
-	toggleWebhook,
 	updateWebhook,
 	webhookActivation,
 	webhookEventSelection,
@@ -58,39 +57,42 @@ afterEach(() => vi.unstubAllGlobals());
 describe("webhook settings", () => {
 	it("lists hooks and deliveries from the repository spindle", async () => {
 		const hook = {
-			id: 7,
+			id: "7",
 			url: "https://hooks.test/tangled",
 			events: ["push"],
 			active: true,
 			createdAt: "2026-09-20T00:00:00Z"
 		};
 		const delivery = {
-			id: 11,
-			webhookId: 7,
-			deliveryId: "attempt",
+			id: "attempt",
+			webhook: "7",
 			event: "push",
 			url: hook.url,
 			success: true,
 			createdAt: hook.createdAt
 		};
-		const fetch = respond({ webhooks: [hook] }, { deliveries: [delivery] });
+		const fetch = respond(
+			{ webhooks: [hook] },
+			// unpadded base64, as spindle encodes lexicon bytes
+			{ deliveries: [{ ...delivery, requestBody: { $bytes: "eyJvayI6dHJ1ZX0" } }] }
+		);
 
 		await expect(listWebhooks(agent, spindle, target)).resolves.toEqual([hook]);
-		await expect(listWebhookDeliveries(agent, spindle, target, [7, 8], 25)).resolves.toEqual([
-			delivery
-		]);
+		await expect(
+			listWebhookDeliveries(agent, spindle, target, ["7", "8"], 25)
+		).resolves.toEqual([{ ...delivery, requestBody: '{"ok":true}', responseBody: undefined }]);
 
 		const listed = requestUrl(fetch);
-		expect(listed.pathname).toBe("/xrpc/org.tangled.temp.webhook.listWebhooks");
-		expect(listed.searchParams.get("repoDid")).toBe(target.repoDid);
+		expect(listed.pathname).toBe("/xrpc/org.tangled.webhook.listWebhooks");
+		expect(listed.searchParams.get("repo")).toBe(target.repoDid);
 		const deliveries = requestUrl(fetch, 1);
-		expect(deliveries.pathname).toBe("/xrpc/org.tangled.temp.webhook.getDeliveriesForWebhooks");
-		expect(deliveries.searchParams.getAll("ids")).toEqual(["7", "8"]);
+		expect(deliveries.pathname).toBe("/xrpc/org.tangled.webhook.listWebhookDeliveries");
+		expect(deliveries.searchParams.getAll("webhooks")).toEqual(["7", "8"]);
 		expect(deliveries.searchParams.get("limit")).toBe("25");
 	});
 
-	it("creates, updates, toggles, retries, and deletes through spindle xrpc", async () => {
-		const fetch = respond({ id: 7 }, {}, { active: false }, {}, {});
+	it("creates, updates, retries, and deletes through spindle xrpc", async () => {
+		const fetch = respond({ id: "7" }, {}, {}, {});
 
 		await expect(
 			createWebhook(agent, spindle, target, {
@@ -99,41 +101,39 @@ describe("webhook settings", () => {
 				secret: "shared",
 				active: true
 			})
-		).resolves.toBe(7);
-		await updateWebhook(agent, spindle, target, 7, {
+		).resolves.toBe("7");
+		await updateWebhook(agent, spindle, target, "7", {
 			url: "https://hooks.test/renamed",
 			events: ["repository:renamed"],
 			secret: ""
 		});
-		await expect(toggleWebhook(agent, spindle, target, 7)).resolves.toBe(false);
-		await retryWebhookDelivery(agent, spindle, target, 7, "attempt");
-		await deleteWebhook(agent, spindle, target, 7);
+		await retryWebhookDelivery(agent, spindle, target, "7", "attempt");
+		await deleteWebhook(agent, spindle, target, "7");
 
 		expect(fetch.mock.calls.map(([input]) => new URL(String(input)).pathname)).toEqual([
-			"/xrpc/org.tangled.temp.webhook.createWebhook",
-			"/xrpc/org.tangled.temp.webhook.updateWebhook",
-			"/xrpc/org.tangled.temp.webhook.toggleWebhook",
-			"/xrpc/org.tangled.temp.webhook.retryDelivery",
-			"/xrpc/org.tangled.temp.webhook.deleteWebhook"
+			"/xrpc/org.tangled.webhook.createWebhook",
+			"/xrpc/org.tangled.webhook.updateWebhook",
+			"/xrpc/org.tangled.webhook.retryWebhookDelivery",
+			"/xrpc/org.tangled.webhook.deleteWebhook"
 		]);
 		expect(requestBody(fetch)).toEqual({
-			repoDid: target.repoDid,
+			repo: target.repoDid,
 			url: "https://hooks.test/tangled",
 			events: ["push"],
 			secret: "shared",
 			active: true
 		});
 		expect(requestBody(fetch, 1)).toEqual({
-			repoDid: target.repoDid,
-			id: 7,
+			repo: target.repoDid,
+			webhook: "7",
 			url: "https://hooks.test/renamed",
 			events: ["repository:renamed"],
 			secret: ""
 		});
-		expect(requestBody(fetch, 3)).toEqual({
-			repoDid: target.repoDid,
-			webhookId: 7,
-			deliveryId: "attempt"
+		expect(requestBody(fetch, 2)).toEqual({
+			repo: target.repoDid,
+			webhook: "7",
+			delivery: "attempt"
 		});
 	});
 
@@ -149,12 +149,12 @@ describe("webhook settings", () => {
 		expect(isWebhookUrl("ftp://hooks.test/tangled")).toBe(false);
 		expect(isWebhookUrl("not a url")).toBe(false);
 		const permissions = webhookPermissions(spindle);
-		expect(permissions).toHaveLength(7);
+		expect(permissions).toHaveLength(6);
 		expect(missingPermissions("atproto", permissions)).toEqual(permissions);
 		expect(missingPermissions(oauthMetadata.scope, permissions)).toEqual([]);
 		expect(permissions).toContainEqual({
 			resource: "rpc",
-			lxm: "org.tangled.temp.webhook.listWebhooks",
+			lxm: "org.tangled.webhook.listWebhooks",
 			aud: "did:web:spindle.test"
 		});
 	});

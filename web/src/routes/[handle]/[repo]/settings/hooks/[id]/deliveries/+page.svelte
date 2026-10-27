@@ -100,7 +100,7 @@
 						<span
 							class="min-w-0 flex-1 truncate typography-monospace-regular text-foreground-muted"
 						>
-							{delivery.deliveryId}
+							{delivery.id}
 						</span>
 						<TimeAgo value={delivery.createdAt} variant="full" />
 					</summary>
@@ -140,13 +140,11 @@
 						{/if}
 						<div>
 							<Button
-								disabled={retries[delivery.deliveryId] !== undefined}
-								loading={retries[delivery.deliveryId] === "retrying"}
-								onclick={() => retry.run(delivery.deliveryId)}
+								disabled={retries[delivery.id] !== undefined}
+								loading={retries[delivery.id] === "retrying"}
+								onclick={() => retry.run(delivery.id)}
 							>
-								{retries[delivery.deliveryId] === "queued"
-									? "Retry queued"
-									: "Retry"}
+								{retries[delivery.id] === "queued" ? "Retry queued" : "Retry"}
 							</Button>
 						</div>
 					</div>

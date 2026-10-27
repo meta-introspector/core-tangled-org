@@ -7,7 +7,7 @@ const _mainSchema = /*#__PURE__*/ v.procedure(
   {
     params: /*#__PURE__*/ v.object({
       /**
-       * The Repo DID that a given blob belongs to
+       * Repo DID hosted on this knot that the blob belongs to.
        */
       repoDid: /*#__PURE__*/ v.didString(),
     }),

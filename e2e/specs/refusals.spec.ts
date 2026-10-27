@@ -139,8 +139,8 @@ flow("a webhook url that isn't http or https is refused and spindle keeps no web
 			ctx.actor,
 			config.spindleUrl,
 			config.spindleDid,
-			"org.tangled.temp.webhook.listWebhooks",
-			{ params: { repoDid: ctx.repo.did } }
+			"org.tangled.webhook.listWebhooks",
+			{ params: { repo: ctx.repo.did } }
 		);
 		expect(reply.body?.webhooks ?? []).toEqual([]);
 	});

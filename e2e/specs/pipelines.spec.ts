@@ -175,7 +175,7 @@ const landsOn = (what: string, at: (ctx: Ctx) => string) => (ctx: Ctx) =>
 const SECRETS = "org.tangled.secret";
 
 let hookUrl = "";
-let hookId = 0;
+let hookId = "";
 const pickHook = async () => {
 	hookUrl = `https://example.com/e2e/${stamp()}`;
 };
@@ -188,13 +188,13 @@ const hookRow = lazily("webhook row", () => testid("webhookRow", { url: hookUrl 
 const hookSwitch = lazily("webhook switch", () => testid("webhookSwitch", { url: hookUrl }));
 
 interface Hook {
-	id: number;
+	id: string;
 	url: string;
 	events: string[];
 	active: boolean;
 }
 const listHooks = (ctx: Ctx) =>
-	spindleGet(ctx.actor, `${WEBHOOKS}.listWebhooks`, { repoDid: ctx.repo.did });
+	spindleGet(ctx.actor, `${WEBHOOKS}.listWebhooks`, { repo: ctx.repo.did });
 const hooksOnSpindle = async (ctx: Ctx) => {
 	const reply = await listHooks(ctx);
 	expect(reply.status, `spindle answered ${JSON.stringify(reply.body)}`).toBe(200);
@@ -212,7 +212,7 @@ const spindleHooks = (what: string, ok: (hooks: Hook[]) => boolean) => async (ct
 };
 const makeHook = async (ctx: Ctx) => {
 	const made = await spindlePost(ctx.actor, `${WEBHOOKS}.createWebhook`, {
-		repoDid: ctx.repo.did,
+		repo: ctx.repo.did,
 		url: hookUrl,
 		events: ["push"],
 		active: true
@@ -222,8 +222,8 @@ const makeHook = async (ctx: Ctx) => {
 };
 const dropHook = async (ctx: Ctx) => {
 	await spindlePost(ctx.actor, `${WEBHOOKS}.deleteWebhook`, {
-		repoDid: ctx.repo.did,
-		id: hookId
+		repo: ctx.repo.did,
+		webhook: hookId
 	});
 };
 

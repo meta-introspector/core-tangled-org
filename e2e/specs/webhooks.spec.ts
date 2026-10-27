@@ -91,7 +91,7 @@ onHookedRepo("a webhook switched off gets nothing", ["push"], { secret })
 	})
 	.step("spindle lists it inactive", async (ctx) => {
 		const listed = await spindleGet(ctx.actor, `${WEBHOOKS}.listWebhooks`, {
-			repoDid: ctx.repo.did
+			repo: ctx.repo.did
 		});
 		expect(listed.body.webhooks).toMatchObject([{ url: hookUrl(ctx), active: false }]);
 	})

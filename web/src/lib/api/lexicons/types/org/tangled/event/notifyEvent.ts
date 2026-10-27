@@ -28,6 +28,15 @@ const _mainSchema = /*#__PURE__*/ v.procedure("org.tangled.event.notifyEvent", {
     type: "lex",
     schema: /*#__PURE__*/ v.object({
       /**
+       * Text returned by the server for this push, like how to follow a started CI.
+       * @maxLength 1000
+       */
+      message: /*#__PURE__*/ v.optional(
+        /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [
+          /*#__PURE__*/ v.stringLength(0, 1000),
+        ]),
+      ),
+      /**
        * Spindle-local id of the scheduled pipeline
        */
       pipeline: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),

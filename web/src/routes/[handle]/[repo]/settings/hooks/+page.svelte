@@ -2,7 +2,7 @@
 	import { resolve } from "$app/paths";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import { serviceUrlFor } from "#lib/api/_request.ts";
-	import { deleteWebhook, listWebhooks, toggleWebhook, type Webhook } from "#lib/api/webhooks.ts";
+	import { deleteWebhook, listWebhooks, updateWebhook, type Webhook } from "#lib/api/webhooks.ts";
 	import { spindleTargetOf } from "#lib/api/spindlewrite.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -39,16 +39,16 @@
 		return listWebhooks(agent, spindle, target);
 	});
 
-	const toggle = createAction(async (id: number) => {
+	const toggle = createAction(async (id: string, active: boolean) => {
 		const agent = auth.agent;
 		if (!agent || !spindle || !target) return;
-		const active = await toggleWebhook(agent, spindle, target, id);
+		await updateWebhook(agent, spindle, target, id, { active });
 		hooks.update(
 			(rows) => rows?.map((hook) => (hook.id === id ? { ...hook, active } : hook)) ?? null
 		);
 	});
 
-	const remove = createAction(async (id: number) => {
+	const remove = createAction(async (id: string) => {
 		const agent = auth.agent;
 		if (!agent || !spindle || !target) return;
 		await deleteWebhook(agent, spindle, target, id);
@@ -121,7 +121,7 @@
 								aria-label="Enable {hook.url}"
 								onclick={(event) => {
 									event.preventDefault();
-									void toggle.run(hook.id);
+									void toggle.run(hook.id, !hook.active);
 								}}
 							/>
 							<div

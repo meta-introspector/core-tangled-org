@@ -11,7 +11,7 @@ import type { Account } from "./config";
 import { sleep, stamp, until } from "./net";
 import { resolve, type Ctx, type Lazy } from "./vocabulary";
 
-export const WEBHOOKS = "org.tangled.temp.webhook";
+export const WEBHOOKS = "org.tangled.webhook";
 
 export interface Delivery {
 	method?: string;
@@ -129,7 +129,7 @@ const serve = () => {
 };
 
 interface Hook {
-	id: number;
+	id: string;
 	url: string;
 	owner: Account;
 	secret?: string;
@@ -151,9 +151,9 @@ export const hookOn =
 		const inbox: Delivery[] = [];
 		inboxes.set(new URL(url).pathname, inbox);
 		// spindle doesn't know a new repo for a bit, so this retries
-		const id = await until<number>("spindle should take the webhook", 15_000, async () => {
+		const id = await until<string>("spindle should take the webhook", 15_000, async () => {
 			const made = await spindlePost(ctx.actor, `${WEBHOOKS}.createWebhook`, {
-				repoDid: ctx.repo.did,
+				repo: ctx.repo.did,
 				url,
 				events,
 				...options
@@ -173,25 +173,25 @@ export const hookId = (ctx: Ctx) => hookOf(ctx).id;
 export const dropsHook = async (ctx: Ctx) => {
 	const hook = hookOf(ctx);
 	await spindlePost(hook.owner, `${WEBHOOKS}.deleteWebhook`, {
-		repoDid: ctx.repo.did,
-		id: hook.id
+		repo: ctx.repo.did,
+		webhook: hook.id
 	});
 };
 
 interface Logged {
-	deliveryId: string;
-	webhookId: number;
+	id: string;
+	webhook: string;
 	event: string;
 	url: string;
 	success: boolean;
-	requestBody?: string;
+	requestBody?: { $bytes: string };
 	responseCode?: number;
 }
 
 const logOf = async (ctx: Ctx, hook: Hook) => {
-	const reply = await spindleGet(hook.owner, `${WEBHOOKS}.getDeliveriesForWebhooks`, {
-		repoDid: ctx.repo.did,
-		ids: String(hook.id),
+	const reply = await spindleGet(hook.owner, `${WEBHOOKS}.listWebhookDeliveries`, {
+		repo: ctx.repo.did,
+		webhooks: hook.id,
 		limit: "100"
 	});
 	expect(reply.status, `spindle answered ${JSON.stringify(reply.body)}`).toBe(200);
@@ -233,18 +233,18 @@ export const delivers =
 			`spindle's delivery log should list ${deliveryId}`,
 			15_000,
 			async () => {
-				const entry = (await logOf(ctx, hook)).find((one) => one.deliveryId === deliveryId);
+				const entry = (await logOf(ctx, hook)).find((one) => one.id === deliveryId);
 				return [Boolean(entry), `it has no such delivery`, entry];
 			}
 		);
 		expect(logged).toMatchObject({
-			webhookId: hook.id,
+			webhook: hook.id,
 			event,
 			url: hook.url,
 			success: true,
-			responseCode: 200,
-			requestBody: got.raw
+			responseCode: 200
 		});
+		expect(Buffer.from(logged.requestBody?.$bytes ?? "", "base64").toString()).toBe(got.raw);
 	};
 
 // a stray duplicate lands within a moment of the first, so sleep 3s first

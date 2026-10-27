@@ -19,8 +19,8 @@ test.afterEach(async () => {
 
 // spindle checks its own stored collaborators here, not the knot's
 const listWebhooks = (who: Account, ctx: Ctx) =>
-	serviceDo(who, config.spindleUrl, config.spindleDid, "org.tangled.temp.webhook.listWebhooks", {
-		params: { repoDid: ctx.repo.did }
+	serviceDo(who, config.spindleUrl, config.spindleDid, "org.tangled.webhook.listWebhooks", {
+		params: { repo: ctx.repo.did }
 	});
 
 const spindleAllows = (label: string, allowed: boolean) => async (ctx: Ctx) => {

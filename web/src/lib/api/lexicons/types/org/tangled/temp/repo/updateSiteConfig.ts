@@ -26,7 +26,7 @@ const _mainSchema = /*#__PURE__*/ v.procedure(
          */
         knot: /*#__PURE__*/ v.string(),
         /**
-         * Repository name (the first path segment its sub-path site is served under).
+         * Repository name as its knot reports it (the first path segment its sub-path site is served under).
          */
         name: /*#__PURE__*/ v.string(),
         /**

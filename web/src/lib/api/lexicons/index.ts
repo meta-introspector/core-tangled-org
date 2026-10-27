@@ -223,6 +223,13 @@ export * as OrgTangledTempWebhookUpdateWebhook from "./types/org/tangled/temp/we
 export * as OrgTangledTrackDefs from "./types/org/tangled/track/defs.js";
 export * as OrgTangledTrackGetTicketView from "./types/org/tangled/track/getTicketView.js";
 export * as OrgTangledTrackTicket from "./types/org/tangled/track/ticket.js";
+export * as OrgTangledWebhookCreateWebhook from "./types/org/tangled/webhook/createWebhook.js";
+export * as OrgTangledWebhookDefs from "./types/org/tangled/webhook/defs.js";
+export * as OrgTangledWebhookDeleteWebhook from "./types/org/tangled/webhook/deleteWebhook.js";
+export * as OrgTangledWebhookListWebhookDeliveries from "./types/org/tangled/webhook/listWebhookDeliveries.js";
+export * as OrgTangledWebhookListWebhooks from "./types/org/tangled/webhook/listWebhooks.js";
+export * as OrgTangledWebhookRetryWebhookDelivery from "./types/org/tangled/webhook/retryWebhookDelivery.js";
+export * as OrgTangledWebhookUpdateWebhook from "./types/org/tangled/webhook/updateWebhook.js";
 export * as ShTangledActorDefs from "./types/sh/tangled/actor/defs.js";
 export * as ShTangledActorProfile from "./types/sh/tangled/actor/profile.js";
 export * as ShTangledCiCancelPipeline from "./types/sh/tangled/ci/cancelPipeline.js";

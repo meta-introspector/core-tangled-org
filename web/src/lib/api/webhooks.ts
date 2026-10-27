@@ -4,22 +4,25 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { spindleXrpc, type SpindleTarget } from "#lib/api/spindlewrite.ts";
 import { serviceDidForHost } from "#lib/auth/agent.ts";
 import type { Permission } from "#lib/auth/scopes.ts";
-import { mainSchema as createWebhookSchema } from "#lib/api/lexicons/types/org/tangled/temp/webhook/createWebhook.ts";
-import { mainSchema as deleteWebhookSchema } from "#lib/api/lexicons/types/org/tangled/temp/webhook/deleteWebhook.ts";
-import {
-	mainSchema as getDeliveriesSchema,
-	type Delivery
-} from "#lib/api/lexicons/types/org/tangled/temp/webhook/getDeliveriesForWebhooks.ts";
-import {
-	mainSchema as listWebhooksSchema,
-	type Webhook
-} from "#lib/api/lexicons/types/org/tangled/temp/webhook/listWebhooks.ts";
-import { mainSchema as retryDeliverySchema } from "#lib/api/lexicons/types/org/tangled/temp/webhook/retryDelivery.ts";
-import { mainSchema as toggleWebhookSchema } from "#lib/api/lexicons/types/org/tangled/temp/webhook/toggleWebhook.ts";
-import { mainSchema as updateWebhookSchema } from "#lib/api/lexicons/types/org/tangled/temp/webhook/updateWebhook.ts";
+import { mainSchema as createWebhookSchema } from "#lib/api/lexicons/types/org/tangled/webhook/createWebhook.ts";
+import type {
+	Delivery as RawDelivery,
+	Webhook
+} from "#lib/api/lexicons/types/org/tangled/webhook/defs.ts";
+import { mainSchema as deleteWebhookSchema } from "#lib/api/lexicons/types/org/tangled/webhook/deleteWebhook.ts";
+import { mainSchema as listDeliveriesSchema } from "#lib/api/lexicons/types/org/tangled/webhook/listWebhookDeliveries.ts";
+import { mainSchema as listWebhooksSchema } from "#lib/api/lexicons/types/org/tangled/webhook/listWebhooks.ts";
+import { mainSchema as retryDeliverySchema } from "#lib/api/lexicons/types/org/tangled/webhook/retryWebhookDelivery.ts";
+import { mainSchema as updateWebhookSchema } from "#lib/api/lexicons/types/org/tangled/webhook/updateWebhook.ts";
 import { didOf } from "#lib/api/syntax.ts";
 
-export type { Delivery, Webhook };
+export type { Webhook };
+
+// request and response bodies arrive as lexicon bytes; the UI shows them as text.
+export interface Delivery extends Omit<RawDelivery, "requestBody" | "responseBody"> {
+	requestBody?: string;
+	responseBody?: string;
+}
 
 export const WEBHOOK_EVENTS = [
 	{ id: "push", label: "Push events" },
@@ -42,10 +45,9 @@ export const webhookIsActive = (activation: WebhookActivation): boolean => activ
 const WEBHOOK_METHODS = [
 	createWebhookSchema.nsid,
 	deleteWebhookSchema.nsid,
-	getDeliveriesSchema.nsid,
+	listDeliveriesSchema.nsid,
 	listWebhooksSchema.nsid,
 	retryDeliverySchema.nsid,
-	toggleWebhookSchema.nsid,
 	updateWebhookSchema.nsid
 ] as const;
 
@@ -87,7 +89,7 @@ export const listWebhooks = async (
 ): Promise<Webhook[]> => {
 	const { webhooks } = await ok(
 		(await spindleXrpc(agent, spindle, target)).call(listWebhooksSchema, {
-			params: { repoDid: target.repoDid }
+			params: { repo: target.repoDid }
 		})
 	);
 	return webhooks ?? [];
@@ -105,10 +107,10 @@ export const createWebhook = async (
 	spindle: URL,
 	target: SpindleTarget,
 	webhook: CreateWebhook
-): Promise<number> => {
+): Promise<string> => {
 	const { id } = await ok(
 		(await spindleXrpc(agent, spindle, target)).call(createWebhookSchema, {
-			input: { ...webhook, repoDid: target.repoDid, url: url(webhook.url) }
+			input: { ...webhook, repo: target.repoDid, url: url(webhook.url) }
 		})
 	);
 	return id;
@@ -125,7 +127,7 @@ export const updateWebhook = async (
 	agent: OAuthUserAgent,
 	spindle: URL,
 	target: SpindleTarget,
-	id: number,
+	id: string,
 	webhook: UpdateWebhook
 ): Promise<void> => {
 	const { url: webhookUrl, ...changes } = webhook;
@@ -133,8 +135,8 @@ export const updateWebhook = async (
 		(await spindleXrpc(agent, spindle, target)).call(updateWebhookSchema, {
 			input: {
 				...changes,
-				repoDid: target.repoDid,
-				id,
+				repo: target.repoDid,
+				webhook: id,
 				...(webhookUrl === undefined ? {} : { url: url(webhookUrl) })
 			}
 		})
@@ -145,54 +147,47 @@ export const deleteWebhook = async (
 	agent: OAuthUserAgent,
 	spindle: URL,
 	target: SpindleTarget,
-	id: number
+	id: string
 ): Promise<void> => {
 	await ok(
 		(await spindleXrpc(agent, spindle, target)).call(deleteWebhookSchema, {
-			input: { repoDid: target.repoDid, id }
+			input: { repo: target.repoDid, webhook: id }
 		})
 	);
-};
-
-export const toggleWebhook = async (
-	agent: OAuthUserAgent,
-	spindle: URL,
-	target: SpindleTarget,
-	id: number
-): Promise<boolean> => {
-	const { active } = await ok(
-		(await spindleXrpc(agent, spindle, target)).call(toggleWebhookSchema, {
-			input: { repoDid: target.repoDid, id }
-		})
-	);
-	return active;
 };
 
 export const listWebhookDeliveries = async (
 	agent: OAuthUserAgent,
 	spindle: URL,
 	target: SpindleTarget,
-	ids: number[],
+	ids: string[],
 	limit = 100
 ): Promise<Delivery[]> => {
 	const { deliveries } = await ok(
-		(await spindleXrpc(agent, spindle, target)).call(getDeliveriesSchema, {
-			params: { repoDid: target.repoDid, ids, limit }
+		(await spindleXrpc(agent, spindle, target)).call(listDeliveriesSchema, {
+			params: { repo: target.repoDid, webhooks: ids, limit }
 		})
 	);
-	return deliveries ?? [];
+	return (deliveries ?? []).map(({ requestBody, responseBody, ...delivery }) => ({
+		...delivery,
+		requestBody: requestBody && text(requestBody),
+		responseBody: responseBody && text(responseBody)
+	}));
 };
+
+const text = ({ $bytes }: { $bytes: string }): string =>
+	new TextDecoder().decode(Uint8Array.from(atob($bytes), (c) => c.charCodeAt(0)));
 
 export const retryWebhookDelivery = async (
 	agent: OAuthUserAgent,
 	spindle: URL,
 	target: SpindleTarget,
-	webhookId: number,
+	webhookId: string,
 	deliveryId: string
 ): Promise<void> => {
 	await ok(
 		(await spindleXrpc(agent, spindle, target)).call(retryDeliverySchema, {
-			input: { repoDid: target.repoDid, webhookId, deliveryId }
+			input: { repo: target.repoDid, webhook: webhookId, delivery: deliveryId }
 		})
 	);
 };
