@@ -135,7 +135,7 @@
 
 			{#if hasBodyBeyondSignOffs(commit.body) && expanded[commit.hash]}
 				<p
-					class="relative mt-xs typography-paragraph-small wrap-anywhere whitespace-pre-wrap text-foreground-muted"
+					class="relative mt-xs rounded-sm bg-background-inset p-sm typography-paragraph-small wrap-anywhere whitespace-pre-wrap text-foreground-default"
 				>
 					{commit.body}
 				</p>
