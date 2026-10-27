@@ -40,7 +40,7 @@ use url::Url;
 
 use crate::XrpcState;
 use crate::error::XrpcError;
-use crate::handover::{advertises, get_json, knot_identity};
+use crate::handover::{get_json, knot_identity};
 use crate::query::ValidatedQuery;
 use crate::{decode, enforce_pre_auth_limit, run_blocking};
 
@@ -423,10 +423,7 @@ async fn seed_repo<H: HttpTransport, C: Clock>(
             let public = state.secrets.public_key(&state.knot_did)?;
             (existing, ActorId::from_secp256k1(public.as_bytes()))
         }
-        None => {
-            seed_check(state, &repo_did).await?;
-            foster_repo(state, owner, name, rkey, repo_did, manifest, policy, None).await?
-        }
+        None => foster_repo(state, owner, name, rkey, repo_did, manifest, policy, None).await?,
     };
     let results = commit_seeded(state, &repo_did, records, deletes).await?;
     Ok((
@@ -517,27 +514,6 @@ async fn ack_handover<H: HttpTransport, C: Clock>(
     spot_check_record(state, &origin, &input.repo_did, &input.superseded).await?;
     retire(state, &input.repo_did, input.acked_at).await?;
     Ok((StatusCode::OK, Json(serde_json::json!({}))).into_response())
-}
-
-async fn seed_check<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    repo_did: &RepoDid,
-) -> Result<(), XrpcError> {
-    let Ok(origin) = origin_knot_url(state, repo_did).await else {
-        return Ok(());
-    };
-    let Ok(url) = origin_url(&origin, "xrpc/org.tangled.knot.describeKnot") else {
-        return Ok(());
-    };
-    let Ok(described) = get_json(state.git_http.as_ref(), url, "origin knot").await else {
-        return Ok(());
-    };
-    if advertises(&described, &Capability::SocialWrites) {
-        return Err(XrpcError::conflict(
-            "the origin knot already serves COBs, so this repo can't be shadowed",
-        ));
-    }
-    Ok(())
 }
 
 async fn origin_knot_url<H: HttpTransport, C: Clock>(
