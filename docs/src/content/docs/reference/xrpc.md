@@ -112,7 +112,7 @@ The [Tangled API](/docs/reference/bobbin/), served by bobbin (ours is at
 `api.tangled.org`). All methods are **none** unless noted.
 
 | Area                               | Methods                                                                                                                                                                                                                                                                                                                               |
-| --------------------------------   | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Repositories                       | `org.tangled.repo.getRepo`, `getRepos`, `getRepoByName`, `getRepoByRepoDid`, `getReposByRepoDids`, `listRepos`, `countRepos`, `listForks`, `countForks`; `org.tangled.temp.repo.getRepoByName` (unstable)                                                                                                                             |
 | Collaborators                      | `org.tangled.repo.listCollaborators`, `countCollaborators`, `listCollaboratorsBy`, `countCollaboratorsBy`, `listCollaboratorInvitesBy`                                                                                                                                                                                                |
 | Tickets                            | `org.tangled.track.getTicket`, `getTickets`, `getTicketView`; `org.tangled.repo.listIssues`, `countIssues`, `listPulls`, `countPulls`                                                                                                                                                                                                 |
@@ -137,28 +137,29 @@ Internal; reached through bobbin. Reads are **none**. Writes forward the
 user's service-auth token, which must be bound to
 `org.tangled.git.receivePack`, and push to the knot.
 
-| Method                                                                                                                    | Auth                     |
-| ------------------------------------------------------------------------------------------------------------------------- | ------------------------ |
+| Method                                                                                                                                                       | Auth                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------ |
 | `org.tangled.temp.git.getTree`, `getBlob`, `getEntry`, `getRef`, `getMergeBase`, `getArchive`, `listBranches`, `listTags`, `listCommits`, `listCommitsByRef` | none                     |
-| `sh.tangled.git.temp2.getBlame`, `getDiff`, `getInterdiff`, `mergeCheck`; `sh.tangled.git.temp.listLanguages`                                                 | none                     |
-| `org.tangled.temp.repo.listRecordOrigins`, `sh.tangled.repo.listCobVersions`                                                                                    | none                     |
-| `sh.tangled.git.mergeCommit`, `org.tangled.temp.git.deleteBranch`, `syncFork`                                                                                   | service auth (forwarded) |
+| `sh.tangled.git.temp2.getBlame`, `getDiff`, `getInterdiff`, `mergeCheck`; `sh.tangled.git.temp.listLanguages`                                                | none                     |
+| `org.tangled.temp.repo.listRecordOrigins`, `sh.tangled.repo.listCobVersions`                                                                                 | none                     |
+| `sh.tangled.git.mergeCommit`, `org.tangled.temp.git.deleteBranch`, `syncFork`                                                                                | service auth (forwarded) |
 
 ## Spindle
 
-| Method                                                                                                                                                   | Auth                                 | Purpose                                                           |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | ----------------------------------------------------------------- |
-| `org.tangled.ci.getPipeline`, `queryPipelines`                                                                                                           | none                                 | Pipeline status.                                                  |
-| `org.tangled.ci.getWorkflowDefinition`, `listWorkflowDefinitions`                                                                                        | none                                 | Workflow definitions.                                             |
-| `org.tangled.ci.subscribePipelineLogs`                                                                                                                   | none                                 | Live logs (WebSocket).                                            |
-| `org.tangled.ci.triggerPipeline` / `cancelPipeline`                                                                                                      | service auth                         | Manual run; cancel.                                               |
-| `org.tangled.secret.addSecret`, `removeSecret`, `listSecrets`                                                                                            | service auth                         | Repository secrets.                                               |
-| `org.tangled.temp.webhook.createWebhook`, `updateWebhook`, `deleteWebhook`, `toggleWebhook`, `listWebhooks`, `retryDelivery`, `getDeliveriesForWebhooks` | service auth                         | Webhooks. Unstable.                                               |
-| `org.tangled.temp.spindle.quota.get`, `list`, `set`, `unset`, `usage`, `releaseNars`                                                                     | service auth                         | Quotas. Unstable.                                                 |
-| `org.tangled.temp.spindle.moderation.ban`, `unban`, `getBan`, `listBans`                                                                                 | service auth                         | Bans. Unstable.                                                   |
-| `org.tangled.temp.spindle.allowList.add`, `remove`, `list`                                                                                               | service auth (admin)                 | Accounts whose repos the spindle accepts. Unstable.               |
-| `org.tangled.temp.server.createInviteCode` (admin) / `redeemInviteCode`                                                                                  | service auth                         | Invite codes; redeeming one adds you to the allow-list. Unstable. |
-| `org.tangled.event.notifyEvent`                                                                                                                          | service auth (the repository's knot) | Push events from a knot.                                          |
+| Method                                                                                                                                 | Auth                                 | Purpose                                                           |
+| -------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ | ----------------------------------------------------------------- |
+| `org.tangled.ci.getPipeline`, `queryPipelines`                                                                                         | none                                 | Pipeline status.                                                  |
+| `org.tangled.ci.getWorkflowDefinition`, `listWorkflowDefinitions`                                                                      | none                                 | Workflow definitions.                                             |
+| `org.tangled.ci.subscribePipelineLogs`                                                                                                 | none                                 | Live logs (WebSocket).                                            |
+| `org.tangled.ci.cancelPipeline`                                                                                                        | service auth                         | Cancel.                                                           |
+| `org.tangled.event.notifyEvent` (event: org.tangled.ci.trigger.manual)                                                                 | service auth                         | Manual run.                                                       |
+| `org.tangled.event.notifyEvent` (event: org.tangled.event.push)                                                                        | service auth (the repository's knot) | Detect push events from a knot.                                   |
+| `org.tangled.secret.addSecret`, `removeSecret`, `listSecrets`                                                                          | service auth                         | Repository secrets.                                               |
+| `org.tangled.webhook.createWebhook`, `updateWebhook`, `deleteWebhook`, `listWebhooks`, `listWebhookDeliveries`, `retryWebhookDelivery` | service auth                         | Webhooks.                                                         |
+| `org.tangled.temp.spindle.quota.get`, `list`, `set`, `unset`, `usage`, `releaseNars`                                                   | service auth                         | Quotas. Unstable.                                                 |
+| `org.tangled.temp.spindle.moderation.ban`, `unban`, `getBan`, `listBans`                                                               | service auth                         | Bans. Unstable.                                                   |
+| `org.tangled.temp.spindle.allowList.add`, `remove`, `list`                                                                             | service auth (admin)                 | Accounts whose repos the spindle accepts. Unstable.               |
+| `org.tangled.temp.server.createInviteCode` (admin) / `redeemInviteCode`                                                                | service auth                         | Invite codes; redeeming one adds you to the allow-list. Unstable. |
 
 ## Deliberi
 
@@ -197,11 +198,6 @@ Served by the `sites` worker.
 | `org.tangled.temp.repo.getSiteConfig`, `getDeployHistory`                                              | service auth (repository owner) | Read a repository's site settings and recent deploys. |
 | `org.tangled.temp.repo.deploySite`                                                                     | service auth (repository owner) | Redeploy a site.                                      |
 | `org.tangled.temp.site.getDomainClaimForDid`, `org.tangled.temp.repo.getDeployContext`, `recordDeploy` | service auth (`sitesd` only)    | Deploy service lookups and results.                   |
-
-## Not served by the current stack
-
-`org.tangled.webhook.*` exists as lexicons with no server.
-See [Project Status](/docs/status/).
 
 [Records](/docs/reference/records/) lists the record types these methods read
 and write.

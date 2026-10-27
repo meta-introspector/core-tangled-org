@@ -152,7 +152,7 @@ There are two separate caches:
   `spindle invite`, or `org.tangled.temp.spindle.allowList.*` and
   `org.tangled.temp.server.{create,redeem}InviteCode`.
 - **Webhooks** for push, `pull_request:*` and `repository:renamed` are
-  stored and delivered by the spindle (`org.tangled.temp.webhook.*`),
+  stored and delivered by the spindle (`org.tangled.webhook.*`),
   with an SSRF-safe client. See [Webhooks](/docs/spindles/webhooks/).
 - **OIDC:** with `SPINDLE_OIDC_ISSUER`, `KEY_PATH` and `KEY_ID` set, a
   workflow that declares `audience` gets an ES256 ID token (subject

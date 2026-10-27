@@ -32,7 +32,7 @@ without notice:
 
 - `org.tangled.temp.*`: knot invite and admin routes, git reads on
   knotmirror, notifications and account APIs on deliberi, migrator,
-  spindle webhooks, quotas and moderation, code search, patch listing.
+  spindle quotas and moderation, code search, patch listing.
 - `sh.tangled.git.temp.*` and `sh.tangled.git.temp2.*`: git reads
   proxied through bobbin.
 - `org.tangled.key.unspecced.gpgKey`,
@@ -66,15 +66,15 @@ renamed. [XRPC Methods](/docs/reference/xrpc/) marks each one.
 
 ## Replaced components
 
-| Obsolete                                                                                      | Replaced by                                                                                                                                                  |
-| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Obsolete                                                                                      | Replaced by                                                                                                                                                   |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Go appview (`appview/`, `cmd/appview`, `nix/modules/appview.nix`)                             | hydrant (collects records), bobbin (read API), knotmirror (git reads and merges), deliberi (notifications, email, signup), spindle (webhooks), web (frontend) |
-| Go knot (`knotserver/`, `cmd/knot`, `nix/modules/knot.nix`, `systemd/knotserver.service`)     | knot2 (`knot-server`, `services.tangled.knot-rs`, `systemd/knot.service`). Migrate with `knot-migrate`.                                                      |
-| `sh.tangled.repo` as the repository record                                                    | `org.tangled.repo.manifest` in the repository account plus `org.tangled.repo.declaration` in the owner's PDS                                                 |
-| `sh.tangled.repo.issue`, `sh.tangled.repo.pull` and their comment records in the author's PDS | `org.tangled.track.ticket`, `org.tangled.review.patch` and `org.tangled.feed.comment` in the repository account                                              |
-| `sh.tangled.git.refUpdate` and the knot `/events` stream                                      | `org.tangled.git.pushEvent` on `com.atproto.sync.subscribeRepos`, plus `org.tangled.git.refs`                                                                |
-| Go knotmirror (now `knotmirror-legacy`)                                                       | knotmirror (Rust)                                                                                                                                            |
-| `sh.tangled.knot.member`, `sh.tangled.repo.collaborator` records                              | Membership and collaborators kept on the knot as collaborative objects                                                                                       |
+| Go knot (`knotserver/`, `cmd/knot`, `nix/modules/knot.nix`, `systemd/knotserver.service`)     | knot2 (`knot-server`, `services.tangled.knot-rs`, `systemd/knot.service`). Migrate with `knot-migrate`.                                                       |
+| `sh.tangled.repo` as the repository record                                                    | `org.tangled.repo.manifest` in the repository account plus `org.tangled.repo.declaration` in the owner's PDS                                                  |
+| `sh.tangled.repo.issue`, `sh.tangled.repo.pull` and their comment records in the author's PDS | `org.tangled.track.ticket`, `org.tangled.review.patch` and `org.tangled.feed.comment` in the repository account                                               |
+| `sh.tangled.git.refUpdate` and the knot `/events` stream                                      | `org.tangled.git.pushEvent` on `com.atproto.sync.subscribeRepos`, plus `org.tangled.git.refs`                                                                 |
+| Go knotmirror (now `knotmirror-legacy`)                                                       | knotmirror (Rust)                                                                                                                                             |
+| `sh.tangled.knot.member`, `sh.tangled.repo.collaborator` records                              | Membership and collaborators kept on the knot as collaborative objects                                                                                        |
 
 [Upgrading to Knot 2](/docs/upgrading/knot-2/) and
 [Upgrading knots and spindles](/docs/upgrading/knots-and-spindles/) cover moving off the old
