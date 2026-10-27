@@ -10,6 +10,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ import (
 var (
 	ErrRefNotFound  = errors.New("branch or tag not found")
 	ErrPathNotFound = errors.New("path not found at the commit")
+	ErrNotDir       = fmt.Errorf("%w: not a directory", ErrPathNotFound)
 	ErrTooLarge     = errors.New("pack exceeds the read limit")
 	ErrUnsupported  = errors.New("server lacks a required v2 capability")
 )
@@ -41,7 +43,6 @@ func New(httpClient *http.Client, repoURL string, maxBytes int64) *Client {
 	return &Client{http: httpClient, url: strings.TrimSuffix(repoURL, "/"), maxBytes: maxBytes}
 }
 
-// from GET info/refs?service=git-upload-pack with Git-Protocol: version=2
 type Caps struct {
 	ObjectFormat string // "sha1" or "sha256"
 	LsRefs       bool
@@ -223,8 +224,7 @@ func (c *Client) Fetch(ctx context.Context, opts FetchOpts) (Objects, error) {
 	return objs, nil
 }
 
-// commit oid for refs/heads/x, refs/tags/x or a bare name (branches before
-// tags, like git), tags peeled; ErrRefNotFound when ls-refs lists none of them
+// branches before tags, like git; tags peeled
 func (c *Client) Resolve(ctx context.Context, ref string) (Oid, error) {
 	if ref == "" || strings.ContainsAny(ref, "\x00\n ") {
 		return "", ErrRefNotFound
@@ -258,85 +258,123 @@ type File struct {
 	Data []byte // nil for subtrees and submodules
 }
 
-// entries of dir at commit with blob contents. knot2 walks its whole repo to
-// check each want that isn't a commit, so these are kept to a minimum: the
-// commit comes with its root tree (deepen 1, tree:1, which every server counts
-// from the commit alike), middle trees come alone (tree:0), and the last tree
-// asks for tree:1, which knot2 answers with its blobs too. filter depth for a
-// wanted tree differs between servers, so blobs still missing are wanted by
-// oid. ErrPathNotFound when a component is missing or isn't a tree
+// one level of dir, blobs filled in
 func (c *Client) ReadDir(ctx context.Context, commit Oid, dir string) ([]File, error) {
-	caps, err := c.Caps(ctx)
+	caps, objs, oid, err := c.walk(ctx, commit, dir)
 	if err != nil {
 		return nil, err
+	}
+	entries, err := c.tree(ctx, caps, objs, oid, "tree:1")
+	if err != nil {
+		return nil, err
+	}
+	files := make([]File, 0, len(entries))
+	for _, e := range entries {
+		files = append(files, File{Name: e.Name, Mode: e.Mode, Oid: e.Oid})
+	}
+	if err := c.fillBlobs(ctx, objs, files); err != nil {
+		return nil, err
+	}
+	return files, nil
+}
+
+// everything under dir, named relative to it; the dir tree is wanted unfiltered
+// so one pack brings it all
+func (c *Client) ReadTree(ctx context.Context, commit Oid, dir string) ([]File, error) {
+	caps, objs, oid, err := c.walk(ctx, commit, dir)
+	if err != nil {
+		return nil, err
+	}
+	var files []File
+	queue := []File{{Oid: oid}}
+	for len(queue) > 0 {
+		t := queue[0]
+		queue = queue[1:]
+		entries, err := c.tree(ctx, caps, objs, t.Oid, "")
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			f := File{Name: path.Join(t.Name, e.Name), Mode: e.Mode, Oid: e.Oid}
+			if isTreeMode(e.Mode) {
+				queue = append(queue, f)
+			}
+			files = append(files, f)
+		}
+	}
+	if err := c.fillBlobs(ctx, objs, files); err != nil {
+		return nil, err
+	}
+	return files, nil
+}
+
+// middle trees come alone (tree:0) so sibling blobs stay on the server; servers
+// differ on filter depth for a wanted tree, hence fillBlobs
+func (c *Client) walk(ctx context.Context, commit Oid, dir string) (Caps, Objects, Oid, error) {
+	caps, err := c.Caps(ctx)
+	if err != nil {
+		return Caps{}, nil, "", err
 	}
 	objs, err := c.Fetch(ctx, FetchOpts{Wants: []Oid{commit}, Deepen: 1, Filter: "tree:1"})
 	if err != nil {
-		return nil, err
+		return Caps{}, nil, "", err
 	}
 	obj, ok := objs[commit]
 	if !ok || obj.Kind != KindCommit {
-		return nil, fmt.Errorf("fetch of commit %s didn't return it", commit)
+		return Caps{}, nil, "", fmt.Errorf("fetch of commit %s didn't return it", commit)
 	}
 	tree, err := commitTree(obj.Data)
 	if err != nil {
-		return nil, err
+		return Caps{}, nil, "", err
 	}
-	var names []string
 	for _, name := range strings.Split(dir, "/") {
-		if name != "" {
-			names = append(names, name)
+		if name == "" {
+			continue
 		}
-	}
-	entries, err := c.tree(ctx, caps, objs, tree, "tree:0")
-	if err != nil {
-		return nil, err
-	}
-	for n, name := range names {
+		entries, err := c.tree(ctx, caps, objs, tree, "tree:0")
+		if err != nil {
+			return Caps{}, nil, "", err
+		}
 		i := slices.IndexFunc(entries, func(e treeEntry) bool { return e.Name == name })
-		if i < 0 || strings.TrimLeft(entries[i].Mode, "0") != "40000" {
-			return nil, fmt.Errorf("%s: %w", dir, ErrPathNotFound)
+		if i < 0 {
+			return Caps{}, nil, "", fmt.Errorf("%s: %w", dir, ErrPathNotFound)
 		}
-		filter := "tree:0"
-		if n == len(names)-1 {
-			filter = "tree:1"
+		if !isTreeMode(entries[i].Mode) {
+			return Caps{}, nil, "", fmt.Errorf("%s: %w", dir, ErrNotDir)
 		}
-		if entries, err = c.tree(ctx, caps, objs, entries[i].Oid, filter); err != nil {
-			return nil, err
-		}
+		tree = entries[i].Oid
 	}
+	return caps, objs, tree, nil
+}
 
+func (c *Client) fillBlobs(ctx context.Context, objs Objects, files []File) error {
 	var missing []Oid
-	for _, e := range entries {
-		if _, ok := objs[e.Oid]; isBlobMode(e.Mode) && !ok && !slices.Contains(missing, e.Oid) {
-			missing = append(missing, e.Oid)
+	for _, f := range files {
+		if _, ok := objs[f.Oid]; isBlobMode(f.Mode) && !ok && !slices.Contains(missing, f.Oid) {
+			missing = append(missing, f.Oid)
 		}
 	}
 	if len(missing) > 0 {
 		// wanted objects pass any filter; it keeps the server on its selective path
 		more, err := c.Fetch(ctx, FetchOpts{Wants: missing, Filter: "tree:0"})
 		if err != nil {
-			return nil, err
+			return err
 		}
 		maps.Copy(objs, more)
 	}
-	files := make([]File, 0, len(entries))
-	for _, e := range entries {
-		f := File{Name: e.Name, Mode: e.Mode, Oid: e.Oid}
-		if isBlobMode(e.Mode) {
-			obj, ok := objs[e.Oid]
-			if !ok || obj.Kind != KindBlob {
-				return nil, fmt.Errorf("fetch of blob %s didn't return it", e.Oid)
-			}
-			f.Data = obj.Data
+	for i, f := range files {
+		if !isBlobMode(f.Mode) {
+			continue
 		}
-		files = append(files, f)
+		obj, ok := objs[f.Oid]
+		if !ok || obj.Kind != KindBlob {
+			return fmt.Errorf("fetch of blob %s didn't return it", f.Oid)
+		}
+		files[i].Data = obj.Data
 	}
-	return files, nil
+	return nil
 }
 
-// entries of tree oid, fetched with filter unless an earlier fetch brought it;
-// whatever else the fetch returns lands in have
 func (c *Client) tree(ctx context.Context, caps Caps, have Objects, oid Oid, filter string) ([]treeEntry, error) {
 	if _, ok := have[oid]; !ok {
 		objs, err := c.Fetch(ctx, FetchOpts{Wants: []Oid{oid}, Filter: filter})
@@ -352,13 +390,15 @@ func (c *Client) tree(ctx context.Context, caps Caps, have Objects, oid Oid, fil
 	return parseTree(obj.Data, caps.ObjectFormat)
 }
 
-// anything but subtrees and submodules
 func isBlobMode(mode string) bool {
 	mode = strings.TrimLeft(mode, "0")
 	return mode != "40000" && mode != "160000"
 }
 
-// one POST git-upload-pack with a v2 command body
+func isTreeMode(mode string) bool {
+	return strings.TrimLeft(mode, "0") == "40000"
+}
+
 func (c *Client) command(ctx context.Context, caps Caps, command string, args []string) (*http.Response, error) {
 	var body bytes.Buffer
 	writePkt(&body, "command="+command+"\n")

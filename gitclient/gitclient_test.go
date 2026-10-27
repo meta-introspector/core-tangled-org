@@ -115,6 +115,30 @@ func TestStockGit(t *testing.T) {
 		}
 	}
 
+	if _, err := c.ReadDir(ctx, Oid(second), ".tangled/workflows/a.yml"); !errors.Is(err, ErrNotDir) {
+		t.Errorf("ReadDir(a.yml) = %v", err)
+	}
+
+	files, err = c.ReadTree(ctx, Oid(second), "/.tangled")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = nil
+	for _, f := range files {
+		got = append(got, f.Mode+" "+f.Name+" "+string(f.Data))
+	}
+	want = []string{"40000 workflows ", "100644 workflows/a.yml when: push\n", "100755 workflows/b.yml when: pr\n",
+		"120000 workflows/link a.yml", "40000 workflows/sub ", "100644 workflows/sub/c.yml nested\n"}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("ReadTree = %q", got)
+	}
+	if _, err := c.ReadTree(ctx, Oid(second), "nope"); !errors.Is(err, ErrPathNotFound) || errors.Is(err, ErrNotDir) {
+		t.Errorf("ReadTree(nope) = %v", err)
+	}
+	if _, err := c.ReadTree(ctx, Oid(second), "README/x"); !errors.Is(err, ErrNotDir) {
+		t.Errorf("ReadTree(README/x) = %v", err)
+	}
+
 	small := New(srv.Client(), srv.URL+"/repo", 64)
 	if _, err := small.ReadDir(ctx, Oid(second), ".tangled/workflows"); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("small ReadDir = %v", err)
