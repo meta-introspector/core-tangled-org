@@ -90,6 +90,7 @@
 		disabled={!importer.account && importer.migrationItems.length === 0}
 		items={importer.migrationItems}
 		running={importer.anyRunning}
+		submitting={importer.submitting}
 		userHandle={importer.userHandle}
 		bannerNote={migrationsNote}
 		onRetry={importer.retry}

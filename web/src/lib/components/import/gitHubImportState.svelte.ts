@@ -766,6 +766,9 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		get disabled() {
 			return disabled;
 		},
+		get submitting() {
+			return running;
+		},
 		get connectUrl() {
 			return connectUrl;
 		},

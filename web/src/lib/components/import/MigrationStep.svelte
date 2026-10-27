@@ -32,6 +32,7 @@
 		disabled?: boolean;
 		items: MigrationItem[];
 		running?: boolean;
+		submitting?: boolean;
 		userHandle?: string;
 		bannerNote?: string;
 		onRetry?: (item: MigrationItem) => void;
@@ -45,6 +46,7 @@
 		disabled = false,
 		items,
 		running,
+		submitting = false,
 		userHandle,
 		bannerNote,
 		onRetry,
@@ -123,7 +125,7 @@
 								<Button
 									size="small"
 									icon={RotateCcw}
-									disabled={isRunning}
+									disabled={submitting}
 									onclick={() => onRetry(item)}
 								>
 									Retry
