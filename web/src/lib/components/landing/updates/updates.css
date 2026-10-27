@@ -1,6 +1,12 @@
 @reference "../../../../app.css";
 
 /* ---------- Recent updates (RecentUpdates.svelte, UpdateCard.svelte) ---------- */
+@property --ru-scrolled {
+	syntax: "<length>";
+	inherits: false;
+	initial-value: 0px;
+}
+
 .landing {
 	/* The title and lead, with Follow beside them on wider screens and under them on phones. */
 	.ru-head {
@@ -26,18 +32,13 @@
 		color: var(--muted);
 	}
 
-	/* Follow: Bluesky's mark and the handle in its blue. */
-	.ru-follow em {
-		font-style: normal;
-		color: #84b6ea;
-	}
-
 	/* The cards in a row that scrolls sideways and snaps. It hangs past the column's right
 	   edge to the screen's, fading out there; the left stays on the content's start, clear of
 	   the thread. The few px of padding keep focus rings inside the scroll box. */
 	.ru-row {
 		--ru-bleed: var(--rail-end);
 		--ru-ring: 4px;
+		--ru-fade: 48px;
 		display: flex;
 		align-items: stretch;
 		gap: 16px;
@@ -50,8 +51,21 @@
 		scroll-padding-inline: var(--ru-ring);
 		scrollbar-width: none;
 		list-style: none;
-		-webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--ru-bleed)), transparent);
-		mask-image: linear-gradient(to right, #000 calc(100% - var(--ru-bleed)), transparent);
+		--ru-mask: linear-gradient(
+			to right,
+			transparent,
+			#000 var(--ru-scrolled),
+			#000 calc(100% - var(--ru-bleed)),
+			transparent
+		);
+		-webkit-mask-image: var(--ru-mask);
+		mask-image: var(--ru-mask);
+		transition: --ru-scrolled 0.1s var(--ease-out);
+
+		&[data-scrolled] {
+			--ru-scrolled: var(--ru-fade);
+			transition-duration: 0.2s;
+		}
 
 		@media (width >= 64rem) {
 			--ru-bleed: calc(var(--bleed) + var(--gutter));
@@ -104,67 +118,5 @@
 	}
 	.ru-text code {
 		color: var(--color-foreground-muted);
-	}
-
-	.ru-img,
-	.ru-link {
-		border-radius: var(--radius-sm);
-		background: var(--color-background-inset);
-	}
-	.ru-img {
-		display: block;
-		width: 100%;
-		max-height: 140px;
-		object-fit: cover;
-	}
-
-	/* A link card: its picture over the host, title and description. */
-	.ru-link {
-		display: flex;
-		flex-direction: column;
-		overflow: hidden;
-		outline: 1px solid var(--color-border-default);
-		outline-offset: -1px;
-	}
-	.ru-link img {
-		display: block;
-		width: 100%;
-		aspect-ratio: 2.4;
-		object-fit: cover;
-	}
-	.ru-link-copy {
-		display: flex;
-		flex-direction: column;
-		gap: 2px;
-		padding: var(--spacing-xs) var(--spacing-sm);
-	}
-	.ru-link-host {
-		@apply typography-paragraph-mini;
-		color: var(--color-foreground-muted);
-	}
-	.ru-link-title {
-		@apply typography-paragraph-small;
-		font-weight: 500;
-		color: var(--color-foreground-default);
-	}
-	.ru-link-desc {
-		@apply typography-paragraph-mini;
-		color: var(--color-foreground-muted);
-	}
-	.ru-link-title,
-	.ru-link-desc {
-		display: -webkit-box;
-		-webkit-box-orient: vertical;
-		-webkit-line-clamp: 2;
-		line-clamp: 2;
-		overflow: hidden;
-	}
-}
-
-.landing {
-	@variant light {
-		.ru-follow em {
-			color: #1185fe;
-		}
 	}
 }

@@ -1,142 +1,91 @@
-import { describe, expect, it } from "vitest";
-import { ago, date, fromBskyFeed, type BskyFeed } from "#lib/components/landing/updates/updates.ts";
+import { describe, expect, it, vi } from "vitest";
+import type { BobbinContext } from "#lib/api/client.ts";
+import type { BlogFeedItem } from "#lib/blog.ts";
+import { date, fromBlogFeed, resolveAuthorDids } from "#lib/components/landing/updates/updates.ts";
 
-const author = {
-	did: "did:plc:wshs7t2adsemcrrd4snkeqli",
-	handle: "tangled.org",
-	displayName: "Tangled",
-	avatar: "https://cdn.bsky.app/avatar.jpg"
-};
+const lookups = new Map<string, PromiseWithResolvers<{ did: string }>>();
 
-const post = (rkey: string, extra: Record<string, unknown> = {}) => ({
-	post: {
-		uri: `at://${author.did}/app.bsky.feed.post/${rkey}`,
-		author,
-		record: { text: `post ${rkey}`, createdAt: "2026-10-01T10:00:00.000Z" },
-		indexedAt: "2026-10-01T10:00:01.000Z",
-		likeCount: 3,
-		repostCount: 2,
-		replyCount: 1,
-		...extra
+vi.mock("#lib/api/identity.ts", () => ({
+	resolveMiniDoc: (_ctx: unknown, handle: string) => {
+		const lookup = Promise.withResolvers<{ did: string }>();
+		lookups.set(handle, lookup);
+		return lookup.promise;
 	}
+}));
+
+const item = (slug: string, extra: Partial<BlogFeedItem> = {}): BlogFeedItem => ({
+	url: `https://tangled.org/blog/${slug}`,
+	title: slug,
+	summary: `${slug} summary`,
+	date_published: "2026-10-01T00:00:00.000Z",
+	...extra
 });
 
-describe("fromBskyFeed", () => {
-	it("maps a post to a social card linking to it on Bluesky", () => {
-		const [card] = fromBskyFeed({ feed: [post("abc")] } as BskyFeed);
-		expect(card).toMatchObject({
-			kind: "social",
-			href: "https://bsky.app/profile/tangled.org/post/abc",
-			name: "Tangled",
-			handle: "tangled.org",
-			text: "post abc",
-			counts: [3, 2, 1]
-		});
-	});
-
-	it("takes a post's first picture, through record-with-media too", () => {
-		const feed = {
-			feed: [
-				post("a", {
-					embed: {
-						$type: "app.bsky.embed.images#view",
-						images: [{ thumb: "https://img/1", alt: "one" }, { thumb: "https://img/2" }]
-					}
-				}),
-				post("b", {
-					embed: {
-						$type: "app.bsky.embed.recordWithMedia#view",
-						media: {
-							$type: "app.bsky.embed.images#view",
-							images: [{ thumb: "https://img/3" }]
-						}
-					}
-				})
-			]
-		} as BskyFeed;
-		const [a, b] = fromBskyFeed(feed);
-		expect(a).toMatchObject({ image: { src: "https://img/1", alt: "one" } });
-		expect(b).toMatchObject({ image: { src: "https://img/3", alt: "" } });
-	});
-
-	it("keeps any other link as the post's link card", () => {
-		const [card] = fromBskyFeed({
-			feed: [
-				post("l", {
-					embed: {
-						$type: "app.bsky.embed.external#view",
-						external: {
-							uri: "https://www.example.com/naut",
-							title: "naut",
-							description: "",
-							thumb: "https://img/naut"
-						}
-					}
-				})
-			]
-		} as BskyFeed);
-		expect(card).toMatchObject({
-			kind: "social",
-			link: { host: "example.com", title: "naut", thumb: "https://img/naut" }
-		});
-		expect(card).toHaveProperty("image", undefined);
-		expect(card).toHaveProperty("link.description", undefined);
-	});
-
-	it("turns a link to the blog into a blog card", () => {
-		const [card] = fromBskyFeed({
-			feed: [
-				post("blog", {
-					embed: {
-						$type: "app.bsky.embed.external#view",
-						external: {
-							uri: "https://blog.tangled.org/bobbin",
-							title: "Introducing Bobbin",
-							description: "A diskless AppView.",
-							thumb: "https://img/bobbin"
-						}
-					}
-				})
-			]
-		} as BskyFeed);
-		expect(card).toMatchObject({
+describe("fromBlogFeed", () => {
+	it("maps a post to a blog card linking to it", () => {
+		const [card] = fromBlogFeed([
+			item("bobbin", {
+				image: "https://img/bobbin",
+				authors: [{ name: "Akshay", url: "https://tangled.org/oppi.li" }, { name: "Guest" }]
+			})
+		]);
+		expect(card).toEqual({
 			kind: "blog",
-			href: "https://blog.tangled.org/bobbin",
-			title: "Introducing Bobbin",
-			summary: "A diskless AppView.",
-			image: { src: "https://img/bobbin" }
+			id: "https://tangled.org/blog/bobbin",
+			href: "https://tangled.org/blog/bobbin",
+			at: "2026-10-01T00:00:00.000Z",
+			title: "bobbin",
+			authors: [
+				{ name: "Akshay", handle: "oppi.li" },
+				{ name: "Guest", handle: undefined }
+			],
+			summary: "bobbin summary",
+			image: { src: "https://img/bobbin", alt: "" }
 		});
 	});
 
-	it("skips bare quote posts and shows a reposted post once", () => {
-		const cards = fromBskyFeed({
-			feed: [
-				post("a"),
-				post("a"),
-				post("q", { embed: { $type: "app.bsky.embed.record#view" } }),
-				post("b")
-			]
-		} as BskyFeed);
-		expect(cards.map((c) => c.id.split("/").pop())).toEqual(["a", "b"]);
+	it("leaves out an empty summary and a missing image", () => {
+		const [card] = fromBlogFeed([item("a", { summary: "" })]);
+		expect(card).toMatchObject({ authors: [], summary: undefined, image: undefined });
 	});
 
-	it("stops at the count", () => {
-		const feed = { feed: ["a", "b", "c"].map((k) => post(k)) } as BskyFeed;
-		expect(fromBskyFeed(feed, 2)).toHaveLength(2);
+	it("keeps every post, tagged or not, up to the count", () => {
+		const items = [item("a", { tags: ["announcement"] }), item("b"), item("c")];
+		expect(fromBlogFeed(items, 2).map((c) => c.id.split("/").pop())).toEqual(["a", "b"]);
 	});
-});
-
-describe("ago", () => {
-	const now = Date.parse("2026-10-15T12:00:00Z");
-	it.each([
-		["2026-10-15T11:58:00Z", "2m"],
-		["2026-10-15T09:00:00Z", "3h"],
-		["2026-10-12T12:00:00Z", "3d"],
-		["2026-09-01T12:00:00Z", "6w"],
-		["2026-07-13T12:00:00Z", "Jul 13, 2026"]
-	])("%s → %s", (at, out) => expect(ago(at, now)).toBe(out));
 });
 
 describe("date", () => {
 	it("pads the day", () => expect(date("2026-10-08T12:00:00Z")).toBe("Oct 08, 2026"));
+});
+
+describe("resolveAuthorDids", () => {
+	it("fills in each author's did as it resolves, leaving the rest as they are", async () => {
+		lookups.clear();
+		const updates = fromBlogFeed([
+			item("a", {
+				authors: [
+					{ name: "Fast", url: "https://tangled.org/fast.example" },
+					{ name: "Slow", url: "https://tangled.org/slow.example" },
+					{ name: "Gone", url: "https://tangled.org/gone.example" },
+					{ name: "Nobody" }
+				]
+			})
+		]);
+
+		resolveAuthorDids({} as BobbinContext, updates);
+		expect([...lookups.keys()]).toEqual(["fast.example", "slow.example", "gone.example"]);
+
+		lookups.get("fast.example")!.resolve({ did: "did:plc:fast" });
+		lookups.get("gone.example")!.reject(new Error("not found"));
+		await new Promise((resolve) => setTimeout(resolve));
+
+		const [card] = updates;
+		expect(card.kind === "blog" && card.authors.map((author) => author.did)).toEqual([
+			"did:plc:fast",
+			undefined,
+			undefined,
+			undefined
+		]);
+	});
 });

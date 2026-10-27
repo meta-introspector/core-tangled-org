@@ -23,7 +23,11 @@
 	import { loadLiveActivity } from "#lib/components/landing/hero/activity.ts";
 	import type { Notification } from "#lib/components/landing/hero/notifications.ts";
 	import Landing from "#lib/components/landing/Landing.svelte";
-	import { loadLiveUpdates, type Update } from "#lib/components/landing/updates/updates.ts";
+	import {
+		loadLiveUpdates,
+		resolveAuthorDids,
+		type Update
+	} from "#lib/components/landing/updates/updates.ts";
 
 	let { bobbinUrl }: { bobbinUrl: string } = $props();
 
@@ -33,7 +37,10 @@
 	$effect(() => {
 		const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
 		void loadLiveActivity(ctx).then((live) => (activity = live));
-		void loadLiveUpdates(fetch).then((live) => (updates = live));
+		void loadLiveUpdates(fetch).then((live) => {
+			updates = live;
+			if (updates) resolveAuthorDids(ctx, updates);
+		});
 	});
 </script>
 

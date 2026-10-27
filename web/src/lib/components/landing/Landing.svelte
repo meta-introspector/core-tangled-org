@@ -27,7 +27,6 @@
 	interface Props {
 		/** The hero stack's live activity, from the public timeline. */
 		activity?: Notification[] | null;
-		/** Recent updates from @tangled.org on Bluesky. */
 		updates?: Update[] | null;
 	}
 

@@ -7,25 +7,11 @@ import type { Update } from "#lib/components/landing/updates/updates.ts";
  * updates cards, one of each kind. Stands in for what the home page fetches.
  */
 
-const DOLLY = "/logos/dolly.svg";
-
 /** The hero stack's sample: the recorded timeline snapshot the hero falls back to. */
 export const activity: Notification[] = mockActivity;
 
 const DAY = 24 * 60 * 60 * 1000;
 const daysAgo = (n: number) => new Date(Date.now() - n * DAY).toISOString();
-
-export const social: Update = {
-	kind: "social",
-	id: "social",
-	href: "https://bsky.app/profile/tangled.org",
-	at: daysAgo(3),
-	name: "Tangled",
-	handle: "tangled.org",
-	avatar: DOLLY,
-	text: "Stacked pull requests are out of beta: push a jj stack, review it round by round.",
-	counts: [128, 24, 9]
-};
 
 export const blog: Update = {
 	kind: "blog",
@@ -33,6 +19,7 @@ export const blog: Update = {
 	href: "https://blog.tangled.org/stacking/",
 	at: daysAgo(12),
 	title: "Stacking pull requests with Jujutsu",
+	authors: [{ name: "Akshay", handle: "oppi.li" }],
 	summary: "Small, reviewable chunks, interdiffs between rounds, and how it works under the hood."
 };
 
@@ -57,9 +44,8 @@ export const announcement: Update = {
 };
 
 export const updates: Update[] = [
-	social,
 	blog,
 	changelog,
 	announcement,
-	{ ...social, id: "social-2", at: daysAgo(40) }
+	{ ...blog, id: "blog-2", at: daysAgo(40) }
 ];

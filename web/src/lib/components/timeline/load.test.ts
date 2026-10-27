@@ -188,6 +188,27 @@ describe("loadAnnouncements", () => {
 		]);
 	});
 
+	it("drops items that link outside the blog", async () => {
+		const loadAnnouncements = await fresh();
+		const fetch = answering(200, {
+			items: [
+				{
+					...item("a", "2026-10-01T00:00:00Z", ["announcement"]),
+					url: "javascript:alert(1)"
+				},
+				{
+					...item("b", "2026-09-01T00:00:00Z", ["announcement"]),
+					url: "https://evil.example/b"
+				},
+				item("c", "2026-08-01T00:00:00Z", ["announcement"])
+			]
+		});
+
+		await expect(loadAnnouncements(fetch)).resolves.toEqual([
+			post("c", "2026-08-01T00:00:00Z")
+		]);
+	});
+
 	it("reuses the feed within five minutes", async () => {
 		vi.useFakeTimers();
 		try {
@@ -199,11 +220,11 @@ describe("loadAnnouncements", () => {
 			await loadAnnouncements(fetch);
 			vi.advanceTimersByTime(4 * 60_000);
 			await loadAnnouncements(fetch);
-			expect(fetch).toHaveBeenCalledTimes(1);
+			expect(fetch).toHaveBeenCalledTimes(2);
 
 			vi.advanceTimersByTime(2 * 60_000);
 			await loadAnnouncements(fetch);
-			expect(fetch).toHaveBeenCalledTimes(2);
+			expect(fetch).toHaveBeenCalledTimes(4);
 		} finally {
 			vi.useRealTimers();
 		}
@@ -221,6 +242,22 @@ describe("loadAnnouncements", () => {
 			post("a", "2026-10-01T00:00:00Z")
 		]);
 		expect(fetch.mock.calls.map(([input]) => String(input))).toEqual([
+			"https://tangled.org/blog/feed.json",
+			"https://next-dev.tangled.org/blog/feed.json"
+		]);
+	});
+
+	it("asks every blog at once", async () => {
+		const loadAnnouncements = await fresh();
+		const asked: string[] = [];
+		const fetch = vi.fn((input: RequestInfo | URL) => {
+			asked.push(String(input));
+			return new Promise<Response>(() => {});
+		});
+
+		void loadAnnouncements(fetch);
+		await Promise.resolve();
+		expect(asked).toEqual([
 			"https://tangled.org/blog/feed.json",
 			"https://next-dev.tangled.org/blog/feed.json"
 		]);
