@@ -1,7 +1,7 @@
 <script module lang="ts">
 	// shared with the table header so the columns line up
 	export const repoTableGrid =
-		"grid grid-cols-[auto_minmax(0,1fr)_1.75rem] items-center gap-x-3 px-3 md:grid-cols-[auto_minmax(0,1fr)_4rem_7rem_minmax(0,1.5fr)_minmax(0,10rem)_1.75rem]";
+		"grid grid-cols-[auto_minmax(0,1fr)_1.75rem] items-center gap-x-3 px-3 md:grid-cols-[auto_minmax(8rem,1fr)_4rem_7rem_minmax(0,1.5fr)_minmax(0,10rem)_1.75rem]";
 </script>
 
 <script lang="ts">
@@ -141,7 +141,7 @@
 				class="size-2 shrink-0 rounded-full"
 				style="background: {languageColor}"
 			></span>
-			<span class="truncate">{language}</span>
+			<span class="truncate" title={language}>{language}</span>
 		{/if}
 	</span>
 	{#if editing}

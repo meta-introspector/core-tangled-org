@@ -1,12 +1,12 @@
 <script module lang="ts">
-	export const stageLabel = (status: string): string | undefined =>
+	export const stageLabel = (status: string): string =>
 		status === "queued"
 			? "Queued"
 			: status === "cloning"
 				? "Cloning"
 				: status === "importing"
 					? "Importing"
-					: undefined;
+					: status.charAt(0).toUpperCase() + status.slice(1).replaceAll("_", " ");
 </script>
 
 <script lang="ts">
@@ -38,23 +38,25 @@
 </script>
 
 <div class="rounded-md border border-border-default p-3 typography-paragraph-small">
-	<div class="flex items-center gap-2">
-		{#if state === "running"}
-			<Download class="size-4 shrink-0 text-foreground-muted" aria-hidden="true" />
-		{:else if state === "done"}
-			<Check class="size-4 shrink-0 text-foreground-success" aria-hidden="true" />
-		{:else}
-			<X class="size-4 shrink-0 text-foreground-danger" aria-hidden="true" />
-		{/if}
-		<strong class="min-w-0 wrap-anywhere">{label}</strong>
-		{#if state === "running"}
-			{#if stage}
-				<span class="text-foreground-muted">{stage}</span>
+	<div class="flex flex-wrap items-center gap-x-2 gap-y-1">
+		<span class="flex min-w-0 grow basis-48 items-center gap-2">
+			{#if state === "running"}
+				<Download class="size-4 shrink-0 text-foreground-muted" aria-hidden="true" />
+			{:else if state === "done"}
+				<Check class="size-4 shrink-0 text-foreground-success" aria-hidden="true" />
+			{:else}
+				<X class="size-4 shrink-0 text-foreground-danger" aria-hidden="true" />
 			{/if}
-			<Spinner class="size-3.5" />
-		{:else if state === "done"}
-			<span class="text-foreground-muted">{barPercent ?? 100}%</span>
-		{/if}
+			<strong class="min-w-0 wrap-anywhere">{label}</strong>
+			{#if state === "running"}
+				{#if stage}
+					<span class="shrink-0 text-foreground-muted">{stage}</span>
+				{/if}
+				<Spinner class="size-3.5 shrink-0" />
+			{:else if state === "done"}
+				<span class="shrink-0 text-foreground-muted">{barPercent ?? 100}%</span>
+			{/if}
+		</span>
 		<span class="ml-auto flex shrink-0 items-center gap-3">
 			{#if state === "running"}
 				{#if eta}

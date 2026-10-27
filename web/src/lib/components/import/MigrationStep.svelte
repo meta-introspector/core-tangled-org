@@ -142,7 +142,12 @@
 									The migration failed. Retry it.
 								</p>
 								{#if m.jobError}
-									<p class="wrap-anywhere text-foreground-muted">{m.jobError}</p>
+									<p
+										class="line-clamp-2 wrap-anywhere text-foreground-muted"
+										title={m.jobError}
+									>
+										{m.jobError}
+									</p>
 								{/if}
 							{/if}
 						</div>
