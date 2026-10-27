@@ -2,7 +2,9 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import type { ComponentProps } from "svelte";
 	import PullDiscussion from "#lib/components/repo/pulls/PullDiscussion.svelte";
-	import { sampleComments, sampleMarkup } from "#fixtures/comments.ts";
+	import PullDiscussionArrivalFixture from "#lib/components/repo/pulls/PullDiscussionArrivalFixture.svelte";
+	import { expectSmoothArrival } from "#storybook/arrival.ts";
+	import { freshComment, sampleComments, sampleMarkup } from "#fixtures/comments.ts";
 	import { pipelinesByCommitHash } from "#fixtures/pipelines.ts";
 	import type { CommentView } from "#lib/components/comment/comments.ts";
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
@@ -216,4 +218,26 @@
 	{#snippet template(args)}
 		{@render frame(args)}
 	{/snippet}
+</Story>
+
+<Story
+	name="New comment arrives"
+	asChild
+	play={({ canvasElement }) =>
+		expectSmoothArrival(canvasElement, {
+			button: "Add comment",
+			item: '[data-testid="roundGroup"] > div',
+			edge: "roundGroup"
+		})}
+>
+	<PullDiscussionArrivalFixture
+		markup={sampleMarkup}
+		currentVersion={1}
+		{versions}
+		{comments}
+		{commits}
+		onUpdateComment={async () => {}}
+		onDeleteComment={async () => {}}
+		create={freshComment}
+	/>
 </Story>

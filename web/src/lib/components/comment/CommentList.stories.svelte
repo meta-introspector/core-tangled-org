@@ -2,14 +2,18 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import CommentList from "#lib/components/comment/CommentList.svelte";
+	import CommentArrivalFixture from "#lib/components/comment/CommentArrivalFixture.svelte";
+	import { expectSmoothArrival } from "#storybook/arrival.ts";
 	import {
+		freshComment,
 		longThread,
 		multiReplyThread,
 		sampleComments,
 		sampleMarkup,
 		sampleSubjectCid,
 		sampleSubjectUri,
-		sampleThreads
+		sampleThreads,
+		soloThread
 	} from "#fixtures/comments.ts";
 
 	const { Story } = defineMeta({
@@ -49,3 +53,60 @@
 		await expect(canvas.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
 	}}
 />
+
+<Story
+	name="New comment arrives"
+	asChild
+	play={({ canvasElement }) =>
+		expectSmoothArrival(canvasElement, {
+			button: "Add comment",
+			item: '[data-testid="arrival-list"] > div > div',
+			edge: "arrival-end"
+		})}
+>
+	<CommentArrivalFixture
+		threads={sampleThreads}
+		subjectUri={sampleSubjectUri}
+		subjectCid={sampleSubjectCid}
+		markup={sampleMarkup}
+		create={freshComment}
+	/>
+</Story>
+
+<Story
+	name="New reply arrives"
+	asChild
+	play={({ canvasElement }) =>
+		expectSmoothArrival(canvasElement, {
+			button: "Reply to thread 1",
+			item: '[data-testid="replies"] > div',
+			edge: "arrival-end"
+		})}
+>
+	<CommentArrivalFixture
+		threads={[multiReplyThread]}
+		subjectUri={sampleSubjectUri}
+		subjectCid={sampleSubjectCid}
+		markup={sampleMarkup}
+		create={freshComment}
+	/>
+</Story>
+
+<Story
+	name="First reply arrives"
+	asChild
+	play={({ canvasElement }) =>
+		expectSmoothArrival(canvasElement, {
+			button: "Reply to thread 1",
+			item: '[data-testid="replies"] > div',
+			edge: "arrival-end"
+		})}
+>
+	<CommentArrivalFixture
+		threads={[soloThread]}
+		subjectUri={sampleSubjectUri}
+		subjectCid={sampleSubjectCid}
+		markup={sampleMarkup}
+		create={freshComment}
+	/>
+</Story>

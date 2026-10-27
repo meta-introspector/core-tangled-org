@@ -149,3 +149,13 @@ export const longThread: CommentThread = {
 		sampleComments.judy
 	]
 };
+
+export const freshComment = (n: number): CommentView =>
+	c(
+		`fresh${n}`,
+		"did:plc:alice",
+		"alice.tngl.sh",
+		new Date().toISOString(),
+		`Fresh comment number ${n}, posted just now.`,
+		`<p>Fresh comment number ${n}, posted just now.</p>`
+	);
