@@ -14,7 +14,7 @@
 	import { POP_DURATION, popEasing } from "#lib/motion/spring.ts";
 	import { prefersReducedMotion } from "svelte/motion";
 	import { fade, scale } from "svelte/transition";
-	import { twMerge } from "tailwind-merge";
+	import { cn } from "tailwind-variants";
 
 	interface Props {
 		did: string;
@@ -60,7 +60,7 @@
 			: scale(node, { start: 0.4, duration: POP_DURATION, easing: popEasing });
 </script>
 
-<span class={twMerge("relative inline-flex shrink-0", sizeClass, className)}>
+<span class={cn("relative inline-flex shrink-0", sizeClass, className)}>
 	<Avatar {did} {src} {handle} size="full" pixels={pixels ?? avatarSizePx[size]} {loading} />
 	{#if shown}
 		{@const Icon = shown[0]}

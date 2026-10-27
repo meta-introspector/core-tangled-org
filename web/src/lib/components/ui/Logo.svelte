@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { twMerge } from "tailwind-merge";
+	import { cn } from "tailwind-variants";
 
 	interface Props {
 		wordmark?: boolean;
@@ -11,7 +11,7 @@
 
 {#if wordmark}
 	<svg
-		class={twMerge("h-8", className)}
+		class={cn("h-8", className)}
 		viewBox="0 0 118 32"
 		fill="currentColor"
 		xmlns="http://www.w3.org/2000/svg"
@@ -53,7 +53,7 @@
 	</svg>
 {:else}
 	<svg
-		class={twMerge("size-8", className)}
+		class={cn("size-8", className)}
 		viewBox="0 0 32 32"
 		fill="currentColor"
 		xmlns="http://www.w3.org/2000/svg"

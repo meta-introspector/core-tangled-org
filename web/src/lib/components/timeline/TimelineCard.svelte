@@ -13,7 +13,7 @@
 </script>
 
 <LayerCard class="defer-render-40">
-	<LayerCardSecondary class="flex-wrap gap-word! px-[calc(var(--spacing-sm)+1px)]">
+	<LayerCardSecondary class="flex-wrap gap-word px-[calc(var(--spacing-sm)+1px)]">
 		{@render header()}
 	</LayerCardSecondary>
 	<LayerCardPrimary padding={padded ? "small" : "none"}>

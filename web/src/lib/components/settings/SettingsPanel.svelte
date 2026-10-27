@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import { twMerge } from "tailwind-merge";
+	import { cn } from "tailwind-variants";
 	import SettingsNav, { type SettingsNavItem } from "#lib/components/settings/SettingsNav.svelte";
 
 	interface Props {
@@ -16,7 +16,7 @@
 </script>
 
 <div
-	class={twMerge(
+	class={cn(
 		"flex w-full flex-col items-stretch gap-md bg-background-default px-sm pt-sm pb-xl md:min-h-150 md:flex-row md:items-start md:overflow-hidden md:p-none",
 		framed && "edge-ring md:rounded-md",
 		className

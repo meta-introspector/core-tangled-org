@@ -1,3 +1,4 @@
+import "#lib/twMergeConfig.ts";
 import type { Preview } from "@storybook/sveltekit";
 import { withThemeByDataAttribute } from "@storybook/addon-themes";
 import MockAuth, { type MockAuthParam } from "./MockAuth.svelte";

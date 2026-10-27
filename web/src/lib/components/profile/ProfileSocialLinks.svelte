@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { profileIdentifier } from "#lib/api/identity.ts";
-	import { twMerge } from "tailwind-merge";
+	import { cn } from "tailwind-variants";
 	import { resolve } from "$app/paths";
 	import LinkIcon from "$icon/link";
 	import MapPin from "$icon/map-pin";
@@ -49,7 +49,7 @@
 </script>
 
 <div
-	class={twMerge(
+	class={cn(
 		"flex max-w-full flex-wrap items-start justify-end-safe gap-2xs typography-paragraph-small",
 		className
 	)}
