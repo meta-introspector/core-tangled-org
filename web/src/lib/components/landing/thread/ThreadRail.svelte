@@ -174,15 +174,14 @@
 
 	/**
 	 * At the top of the page the pen sits lower (a share of the screen), so the line off the
-	 * hero's stack runs on a good way down on load. Scrolling, it stays put until the pen
-	 * catches it up.
+	 * hero's stack runs on a good way down on load.
 	 */
 	const PEN_TOP = 0.97;
 
 	let probe: HTMLElement | undefined = $state();
 
 	/** Measured layout, relative to the landing root. */
-	let layout = $state<{
+	let layout = $state.raw<{
 		/** The line, from under the hero's stack down beside every section. */
 		line: Line;
 		/** Where the line ends and the CTA's lead begins. */
@@ -318,7 +317,8 @@
 	}
 
 	/** Where the pen is on the page at a scroll: PEN down the screen, or PEN_TOP near the top. */
-	const penAt = (scroll: number) => Math.max(scroll + PEN * vh, PEN_TOP * vh);
+	const penAt = (scroll: number) =>
+		scroll + (PEN_TOP - (PEN_TOP - PEN) * Math.min(1, Math.max(0, scroll) / vh)) * vh;
 
 	/** The pen on the page, and how far the line is drawn by the scroll. */
 	const penY = $derived(penAt(s));
@@ -331,6 +331,8 @@
 	 * section) or scrolled past the hero before the intro's done, it's let go there and then.
 	 */
 	let released = $state(false);
+	let drawingIn = $state(false);
+	let drawInLag = 0;
 	const heroGone = $derived(!!layout && layout.knots.length > 0 && s > layout.start);
 	$effect(() => {
 		if (released || !heroGone) return;
@@ -340,6 +342,8 @@
 	$effect(() => {
 		if (thread.intro !== "bottom" || !layout) return;
 		released = true;
+		drawingIn = true;
+		drawInLag = untrack(() => scrolled - ink.current);
 		thread.intro = "done";
 	});
 	const target = $derived(
@@ -402,9 +406,15 @@
 			void ink.set(to, { instant: true });
 			return;
 		}
-		const max = INK_LAG * h;
-		if (Math.abs(lag) > max) void ink.set(to - Math.sign(lag) * max, { instant: true });
+		const max = untrack(() => drawingIn) ? Math.max(INK_LAG * h, drawInLag) : INK_LAG * h;
+		if (Math.abs(lag) > max) {
+			void ink.set(to - Math.sign(lag) * max, { instant: true });
+		}
 		ink.target = to;
+	});
+
+	$effect(() => {
+		if (drawingIn && Math.abs(ink.target - ink.current) <= INK_LAG * vh) drawingIn = false;
 	});
 
 	const drawn = $derived(Math.min(inked, layout?.line.total ?? 0));
