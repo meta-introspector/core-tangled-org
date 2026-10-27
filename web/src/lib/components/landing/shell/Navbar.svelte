@@ -31,9 +31,7 @@
 		<div class="right">
 			<Button variant="ghost" size="large" href={resolve(LOGIN)} class="login">Sign in</Button
 			>
-			<Button variant="primary" size="large" href={resolve(SIGNUP)} class="join"
-				>Join now</Button
-			>
+			<Button size="large" href={resolve(SIGNUP)} class="join">Join now</Button>
 			<Button
 				size="large"
 				icon={MenuIcon}
