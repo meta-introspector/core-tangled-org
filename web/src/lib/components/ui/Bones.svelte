@@ -1,6 +1,4 @@
 <script module lang="ts">
-	import { browser } from "$app/env";
-
 	// each bone is [x%, y, w%, h, radius, container?, borderEdges?, hasBackground?]
 	// json imports widen tuples to arrays, so the type stays loose
 	type RawBone = (number | string | boolean)[];
@@ -14,20 +12,11 @@
 	export interface BonesCapture {
 		breakpoints: Record<string, Shot>;
 	}
-
-	// measuring would write state inside the boundary's suspension batch, which svelte rejects
-	const viewport = () => (browser ? window.innerWidth : 1024);
-
-	export const bonesShot = (capture: BonesCapture): Shot | null => {
-		const widths = Object.keys(capture.breakpoints)
-			.map(Number)
-			.sort((a, b) => a - b);
-		const match = widths.findLast((bp) => viewport() >= bp) ?? widths[0];
-		return capture.breakpoints[String(match)] ?? null;
-	};
 </script>
 
 <script lang="ts">
+	import { browser } from "$app/env";
+
 	interface Props {
 		capture: BonesCapture;
 		class?: string;
@@ -46,8 +35,15 @@
 		fixedRightGap = 0
 	}: Props = $props();
 
-	const width = viewport();
-	const shot = $derived(bonesShot(capture));
+	// measuring would write state inside the boundary's suspension batch, which svelte rejects
+	const width = browser ? window.innerWidth : 1024;
+	const shot = $derived.by(() => {
+		const widths = Object.keys(capture.breakpoints)
+			.map(Number)
+			.sort((a, b) => a - b);
+		const match = widths.findLast((bp) => width >= bp) ?? widths[0];
+		return capture.breakpoints[String(match)] ?? null;
+	});
 
 	const isContainer = (bone: RawBone) => bone[5] === true;
 

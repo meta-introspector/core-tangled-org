@@ -40,6 +40,6 @@
 	<EmptyState
 		size="inline"
 		message="No trending repositories this week"
-		class="flex-1 justify-center rounded-b bg-background-canvas p-xl"
+		class="justify-center rounded-b bg-background-canvas p-xl"
 	/>
 {/if}

@@ -64,12 +64,7 @@
 	{/if}
 {/snippet}
 
-<PreviewCard
-	title="Notifications"
-	icon={Bell}
-	href={path}
-	skeleton={signedIn ? timelineNotificationspreviewSkeletonFixture : undefined}
->
+<PreviewCard title="Notifications" icon={Bell} href={path}>
 	{#snippet action()}
 		<Button
 			href={resolve(path as "/")}

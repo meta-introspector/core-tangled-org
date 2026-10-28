@@ -14,7 +14,7 @@
 	} = $props();
 </script>
 
-<PreviewCard title="Trending" icon={TrendingUp} skeleton={timelineTrendingreposlistSkeletonFixture}>
+<PreviewCard title="Trending" icon={TrendingUp}>
 	{#if repos instanceof Promise}
 		<Pending>
 			{#snippet skeleton()}
