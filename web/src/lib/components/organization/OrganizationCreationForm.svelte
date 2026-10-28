@@ -33,7 +33,7 @@
 
 	let { layout = "stacked", cancelHref, class: className }: Props = $props();
 
-	const NAME_RULES = "Use 4–63 lowercase letters, digits, or hyphens.";
+	const NAME_RULES = `Use ${SUBDOMAIN_MIN_LENGTH}–${SUBDOMAIN_MAX_LENGTH} lowercase letters, digits, or hyphens.`;
 
 	const auth = getAuth();
 	const user = $derived(auth.currentUser);
@@ -135,7 +135,7 @@
 			minlength={SUBDOMAIN_MIN_LENGTH}
 			maxlength={SUBDOMAIN_MAX_LENGTH}
 			pattern={SUBDOMAIN_PATTERN.source}
-			title="Lowercase letters, digits, and hyphens; 4-63 characters; cannot start or end with a hyphen"
+			title={`${NAME_RULES} Start and end with a letter or digit.`}
 			error={!!labelError}
 			aria-describedby="organization-handle-hint"
 			disabled={action.loading || created !== undefined}
@@ -149,7 +149,7 @@
 				class="col-start-1 row-start-1 text-foreground-subtle"
 				class:invisible={labelError}
 			>
-				Lowercase letters, digits, and hyphens; 4-63 characters.
+				{NAME_RULES}
 			</span>
 			<span
 				class="col-start-1 row-start-1 text-foreground-danger"
