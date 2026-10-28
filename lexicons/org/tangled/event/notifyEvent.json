@@ -33,15 +33,7 @@
           "type": "object",
           "required": [],
           "properties": {
-            "pipeline": {
-              "type": "string",
-              "description": "Spindle-local id of the scheduled pipeline"
-            },
-            "message": {
-              "type": "string",
-              "maxLength": 1000,
-              "description": "Text returned by the server for this push, like how to follow a started CI."
-            }
+            "ci": { "type": "ref", "ref": "#ciOutput" }
           }
         }
       },
@@ -51,6 +43,22 @@
           "description": "Invalid request parameters"
         }
       ]
+    },
+    "ciOutput": {
+      "type": "object",
+      "required": [],
+      "properties": {
+        "pipelines": {
+          "type": "array",
+          "items": { "type": "string", "format": "record-key" },
+          "description": "IDs of the scheduled pipelines"
+        },
+        "message": {
+          "type": "string",
+          "maxLength": 1000,
+          "description": "Text returned by the server for this push, like how to follow a started CI."
+        }
+      }
     }
   }
 }
