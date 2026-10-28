@@ -751,10 +751,13 @@
 
 	const canResubmit = $derived(Boolean(sourceHead.data) && sourceHead.data !== head);
 	// TODO(pre-1.0): better ACL here
+	// the source only names a branch. one that moved past the pull isn't the pull's to delete
 	const canDeleteBranch = $derived(
-		Boolean(sourceHead.data) &&
+		Boolean(head) &&
+			sourceHead.data === head &&
 			(isForkBased ? isAuthor : canPush) &&
-			pull.source?.branch !== pull.targetBranch
+			pull.source?.branch !== pull.targetBranch &&
+			(isForkBased || pull.source?.branch !== data.repo.git?.defaultBranch)
 	);
 
 	const resubmit = createAction(async () => {

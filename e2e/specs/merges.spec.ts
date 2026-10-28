@@ -1,9 +1,11 @@
 import { mirrorMerge, pulls } from "../harness/api";
 import {
 	bobbin,
+	button,
 	commitRow,
 	type Ctx,
 	flow,
+	type Flow,
 	knot,
 	link,
 	mergeButton,
@@ -70,6 +72,51 @@ onBranches("the merged branch can be deleted after a merge")
 	.open(page.pull(pullId))
 	.use(merges)
 	.sees(testid("openDeleteConfirm"));
+
+const fanPullsFrom = (name: string, source: string, into: string, base: string) =>
+	onBranches(name)
+		.push({ "e2e/precious.txt": "precious\n" }, { branch: "precious", base: "main" })
+		.mirrored()
+		.actor("fan")
+		.step(`the fan opens a pull from ${source} into ${into}`, async (ctx) => {
+			const opened = await pulls.open(
+				ctx.actor,
+				ctx.repo.did,
+				unique(`a pull from ${source}`),
+				into,
+				{ base: ctx.repo.heads[base], head: ctx.repo.heads[source] },
+				source
+			);
+			ctx.adopt(pullId, opened.ticket);
+			ctx.adopt(patchId, opened.patch);
+			await bobbin.indexed(opened.ticket);
+			await bobbin.indexed(opened.patch);
+		})
+		.actor("owner");
+
+const offersNoDelete = (flow: Flow) =>
+	flow
+		.open(page.pull(pullId))
+		.changeState(pullId, "closed", testid("requestClose"), testid("changeState"))
+		.reload()
+		.sees(not(button("Delete branch")));
+
+fanPullsFrom(
+	"a closed pull doesn't offer to delete a branch that moved past it",
+	"precious",
+	"main",
+	"main"
+)
+	.push({ "e2e/later.txt": "later\n" }, { branch: "precious" })
+	.mirrored()
+	.use(offersNoDelete);
+
+fanPullsFrom(
+	"a closed pull doesn't offer to delete the default branch",
+	"main",
+	"feature",
+	"main"
+).use(offersNoDelete);
 
 onBranches("merging a pull request", { ci: true })
 	.pull(pullId, patchId, branches)
