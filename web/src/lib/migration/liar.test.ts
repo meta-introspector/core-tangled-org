@@ -35,4 +35,19 @@ describe("readLiarRecords", () => {
 			description: "hi"
 		});
 	});
+
+	it("reads every record when two of them are identical and share a block", async () => {
+		const car = await buildRepoCar(
+			did,
+			[
+				{ collection: "org.tangled.feed.star", rkey: "3aaaaaaaaaaaa", value: star },
+				{ collection: "org.tangled.feed.star", rkey: "3bbbbbbbbbbbb", value: star }
+			],
+			{ recordBlocksFirst: true }
+		);
+
+		const records = await readLiarRecords(streamOf(car));
+
+		expect(records.map((r) => r.rkey).sort()).toEqual(["3aaaaaaaaaaaa", "3bbbbbbbbbbbb"]);
+	});
 });

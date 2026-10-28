@@ -1,4 +1,4 @@
-import { fromStream } from "@atcute/repo";
+import { fromUint8Array } from "@atcute/repo";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { jsonGet, rawGet } from "#lib/api/_request.ts";
 import { nsidOf, recordKeyOf, type Nsid, type Rkey } from "#lib/api/syntax.ts";
@@ -64,25 +64,20 @@ export const fetchLiarBlob = async (
 export const readLiarRecords = async (
 	stream: ReadableStream<Uint8Array>
 ): Promise<LiarRecord[]> => {
-	const repo = fromStream(stream);
-	const records: LiarRecord[] = [];
+	// the streamed reader drops a block that two identical records share
+	const car = new Uint8Array(await new Response(stream).arrayBuffer());
+	let entries;
 	try {
-		for await (const entry of repo) {
-			if (!entry.collection.startsWith(IMPORT_PREFIX)) continue;
-			records.push({
-				collection: nsidOf(entry.collection),
-				rkey: recordKeyOf(entry.rkey),
-				value: entry.record as LiarRecord["value"]
-			});
-		}
-	} finally {
-		await repo.dispose();
+		entries = [...fromUint8Array(car)];
+	} catch (cause) {
+		// a truncated car must not end in an unmark over records we never wrote
+		throw new Error("The repo from the liar PDS is incomplete.", { cause });
 	}
-	// without this a truncated car ends in an unmark over records we never wrote
-	if (repo.missingBlocks.length > 0) {
-		throw new Error(
-			`The repo from the liar PDS is incomplete (${repo.missingBlocks.length} blocks missing).`
-		);
-	}
-	return records;
+	return entries
+		.filter((entry) => entry.collection.startsWith(IMPORT_PREFIX))
+		.map((entry) => ({
+			collection: nsidOf(entry.collection),
+			rkey: recordKeyOf(entry.rkey),
+			value: entry.record as LiarRecord["value"]
+		}));
 };

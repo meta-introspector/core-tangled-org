@@ -1,6 +1,6 @@
 import { writeCarStream } from "@atcute/car";
 import { encode, toBytes, toCidLink } from "@atcute/cbor";
-import { CODEC_DCBOR, create, fromString } from "@atcute/cid";
+import { CODEC_DCBOR, create, fromString, toString } from "@atcute/cid";
 import { MemoryBlockStore, NodeStore, NodeWrangler } from "@atcute/mst";
 
 interface CarRecord {
@@ -13,17 +13,20 @@ interface CarRecord {
 export const buildRepoCar = async (
 	did: string,
 	records: readonly CarRecord[],
-	{ dropRecordBlocks = false }: { dropRecordBlocks?: boolean } = {}
+	{
+		dropRecordBlocks = false,
+		recordBlocksFirst = false
+	}: { dropRecordBlocks?: boolean; recordBlocksFirst?: boolean } = {}
 ): Promise<Uint8Array<ArrayBuffer>> => {
 	const store = new MemoryBlockStore();
 	const wrangler = new NodeWrangler(new NodeStore(store));
-	const recordBlocks: { cid: Uint8Array; data: Uint8Array }[] = [];
+	const recordBlocks = new Map<string, { cid: Uint8Array; data: Uint8Array }>();
 
 	let root: string | null = null;
 	for (const { collection, rkey, value } of records) {
 		const data = encode(value);
 		const cid = await create(CODEC_DCBOR, data);
-		recordBlocks.push({ cid: cid.bytes, data });
+		recordBlocks.set(toString(cid), { cid: cid.bytes, data });
 		root = await wrangler.putRecord(root, `${collection}/${rkey}`, toCidLink(cid));
 	}
 
@@ -41,15 +44,11 @@ export const buildRepoCar = async (
 		cid: fromString(cid).bytes,
 		data
 	}));
-	const chunks = await Array.fromAsync(
-		writeCarStream(
-			[toCidLink(commitCid)],
-			[
-				{ cid: commitCid.bytes, data: commit },
-				...treeBlocks,
-				...(dropRecordBlocks ? [] : recordBlocks)
-			]
-		)
-	);
+	const recordList = dropRecordBlocks ? [] : [...recordBlocks.values()];
+	const commitBlock = { cid: commitCid.bytes, data: commit };
+	const blocks = recordBlocksFirst
+		? [...recordList, commitBlock, ...treeBlocks]
+		: [commitBlock, ...treeBlocks, ...recordList];
+	const chunks = await Array.fromAsync(writeCarStream([toCidLink(commitCid)], blocks));
 	return new Uint8Array(await new Blob(chunks).arrayBuffer());
 };
