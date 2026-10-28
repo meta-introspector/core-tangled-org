@@ -234,11 +234,7 @@
 	{#if layout === "row"}
 		<div class="flex w-full flex-col gap-md">
 			<SettingsList padding="small">
-				<FormRow
-					label="Organization name"
-					description={NAME_RULES}
-					for="organization-handle"
-				>
+				<FormRow label="Organization name" for="organization-handle">
 					{@render field()}
 				</FormRow>
 				{#if accounts.length > 1}
@@ -262,7 +258,7 @@
 		</div>
 	{:else}
 		<div class="flex w-full flex-col gap-xs">
-			<Field label="Organization name" subtitle={NAME_RULES} for="organization-handle">
+			<Field label="Organization name" for="organization-handle">
 				{@render field()}
 			</Field>
 			{#if accounts.length > 1}
