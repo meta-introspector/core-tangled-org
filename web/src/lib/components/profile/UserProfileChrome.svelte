@@ -279,7 +279,7 @@
 							profile={shown}
 							followers={counts.followers}
 							following={counts.following}
-							class="max-sm:-ml-2.5 max-sm:flex-col max-sm:items-start max-sm:gap-xs sm:max-w-1/2 sm:shrink-0 sm:self-start"
+							class="max-sm:-ml-2.5 max-sm:flex-col max-sm:items-start max-sm:gap-xs sm:ml-auto sm:max-w-1/2 sm:shrink-0 sm:self-start"
 						/>
 					{/if}
 				{/if}
