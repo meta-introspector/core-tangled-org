@@ -67,6 +67,7 @@
 		icon: Component<SvelteHTMLElements["svg"]>;
 		submit: RepoCreationSubmit;
 		delegationDid?: string;
+		ownerHandle?: string;
 		class?: string;
 	}
 
@@ -77,6 +78,7 @@
 		icon,
 		submit,
 		delegationDid,
+		ownerHandle,
 		class: className
 	}: Props = $props();
 
@@ -91,11 +93,13 @@
 		...organizations.filter((org) => !auth.accounts.some((account) => account.did === org.did))
 	]);
 	const owner = $derived(owners.find((account) => account.did === selectedOwnerDid) ?? user);
+	const requestedOwnerDid = (accounts: AuthAccount[]) =>
+		ownerHandle ? accounts.find((account) => account.handle === ownerHandle)?.did : undefined;
 	$effect(() => {
 		const did = user?.did;
 		const serviceDid = delegationDid;
 		let current = true;
-		selectedOwnerDid = did ?? "";
+		selectedOwnerDid = untrack(() => requestedOwnerDid(auth.accounts)) ?? did ?? "";
 		organizations = [];
 		ownersError = null;
 		ownersLoading = Boolean(did && serviceDid);
@@ -104,12 +108,13 @@
 				.agentFor(did, { relogin: false })
 				.then((agent) => listDelegatedAccounts(agent, serviceDid))
 				.then((accounts) => {
-					if (current)
-						organizations = accounts.map((account) => ({
-							did: account.did,
-							handle: account.handle ?? account.did,
-							addedAt: Date.parse(account.grantedAt) / 1000
-						}));
+					if (!current) return;
+					organizations = accounts.map((account) => ({
+						did: account.did,
+						handle: account.handle ?? account.did,
+						addedAt: Date.parse(account.grantedAt) / 1000
+					}));
+					selectedOwnerDid = requestedOwnerDid(organizations) ?? selectedOwnerDid;
 				})
 				.catch((cause) => {
 					if (current)

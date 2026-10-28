@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
+	import { page } from "$app/state";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import BookPlus from "$icon/book-plus";
 	import { createRepo } from "#lib/api/repoCreate.ts";
@@ -44,6 +45,7 @@
 			class="p-xl"
 			initial={{ name: "", description: "", defaultBranch: "main" }}
 			delegationDid={data.publicConfig.delegationDid}
+			ownerHandle={page.url.searchParams.get("owner") ?? undefined}
 			submitLabel="Create repository"
 			pendingLabel="Creating repository…"
 			icon={BookPlus}

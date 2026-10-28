@@ -72,7 +72,7 @@
 				{#if current === 0}
 					<OrganizationProfileStep {draft} {handle} />
 				{:else}
-					<OrganizationFinishStep />
+					<OrganizationFinishStep {handle} />
 				{/if}
 			{/snippet}
 		</WelcomeCard>

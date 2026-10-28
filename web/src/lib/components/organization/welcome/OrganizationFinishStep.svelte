@@ -30,6 +30,8 @@
 	import Server from "$icon/server";
 	import StepHeader from "#lib/components/welcome/StepHeader.svelte";
 
+	let { handle }: { handle: string } = $props();
+
 	const slot = finishTile();
 
 	function tileTransition(index: number) {
@@ -43,7 +45,9 @@
 		};
 	}
 
-	const newRepoHref = resolve("/repo/new");
+	const newRepoHref = $derived(
+		resolve(`/repo/new?${new URLSearchParams({ owner: handle })}` as "/")
+	);
 
 	const docs: {
 		icon: Component<SvelteHTMLElements["svg"]>;
