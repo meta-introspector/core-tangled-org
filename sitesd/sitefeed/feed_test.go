@@ -264,6 +264,18 @@ func TestFeedSkipsSnapshotsThatDontDeploy(t *testing.T) {
 	}
 }
 
+func TestFeedWithNoKnotsDeploysFromEveryKnot(t *testing.T) {
+	f, d, _ := feedFor(t, nil)
+	f.knots = nil
+	f.fetchCtx = func(context.Context, string) (*worker.DeployContext, error) {
+		return ctxFor(func(dc *worker.DeployContext) { dc.Knot = feedTestOtherHost }), nil
+	}
+	if err := f.handle(context.Background(), snapshot(t, jetstream.CommitOperationUpdate, feedTestSha+" refs/heads/main")); err != nil {
+		t.Fatalf("handle: %v", err)
+	}
+	pollFor(t, "the deploy from another knot", func() bool { return len(d.got()) == 1 })
+}
+
 func TestFeedWaitsOutAWorkerOutage(t *testing.T) {
 	f, d, _ := feedFor(t, nil)
 	var asked int

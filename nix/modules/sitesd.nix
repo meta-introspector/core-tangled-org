@@ -56,7 +56,8 @@ in
 
       knots = mkOption {
         type = types.listOf types.str;
-        description = "knots whose repos may deploy";
+        default = [];
+        description = "knots whose repos may deploy. empty lets every knot deploy";
       };
 
       jetstreamEndpoint = mkOption {

@@ -46,7 +46,7 @@ type Feed struct {
 	locks     *reposync.Registry
 	deployCtx context.Context
 	logger    *slog.Logger
-	// only repos on these knots deploy, the stream itself carries every knot
+	// only repos on these knots deploy. an empty list lets every knot deploy
 	knots map[string]bool
 	retry time.Duration
 
@@ -154,7 +154,7 @@ func (f *Feed) handle(ctx context.Context, evt *jetstream.Event) error {
 		return err
 	}
 	repoKnot, _, err := hostutil.ParseHostname(ctxInfo.Knot)
-	if err != nil || !f.knots[repoKnot] {
+	if err != nil || (len(f.knots) > 0 && !f.knots[repoKnot]) {
 		logger.Info("repo is on a knot sitesd doesn't deploy from, skipping it", "repo_knot", ctxInfo.Knot)
 		return nil
 	}

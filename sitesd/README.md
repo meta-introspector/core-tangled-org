@@ -13,7 +13,7 @@ production starts fail if any R2 credential is missing.
 for production, configure sitesd, the sites worker, Redis, and R2 before
 stopping appview. start sitesd only after appview is down. set
 `SITESD_JETSTREAM_ENDPOINT` (a jetstream that carries knot-hosted repos, like
-hydrant's `/subscribe`), `SITESD_KNOTS` (the knots whose repos may deploy),
+hydrant's `/subscribe`), `SITESD_KNOTS` (the knots whose repos may deploy, empty for every knot),
 `SITESD_REDIS`, Cloudflare R2 credentials and bucket, and a private
 `SITESD_INTERNAL_ADDR`.
 Expose that private `/deploy` listener only to the sites worker. Set the

@@ -61,9 +61,6 @@ func Serve(ctx context.Context, logger *slog.Logger, opts Options) error {
 			knots = append(knots, knot)
 		}
 	}
-	if len(knots) == 0 {
-		return fmt.Errorf("no knots configured (SITESD_KNOTS); push-triggered deploys would never run")
-	}
 	if opts.Jetstream == "" {
 		return fmt.Errorf("no jetstream configured (SITESD_JETSTREAM_ENDPOINT); push-triggered deploys would never run")
 	}
