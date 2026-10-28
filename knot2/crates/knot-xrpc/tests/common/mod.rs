@@ -426,6 +426,7 @@ struct WorldSetup {
     policy: knot_types::ContributionPolicy,
     legacy_admin_secret: Option<knot_xrpc::legacy_admin::LegacyAdminSecret>,
     git_http: Option<Arc<dyn knot_runtime::HttpTransport>>,
+    proxy_trust: knot_types::ProxyTrust,
 }
 
 impl Default for WorldSetup {
@@ -436,6 +437,7 @@ impl Default for WorldSetup {
             policy: knot_types::ContributionPolicy::Anyone,
             legacy_admin_secret: None,
             git_http: None,
+            proxy_trust: knot_types::ProxyTrust::default(),
         }
     }
 }
@@ -546,6 +548,16 @@ impl World {
         })
     }
 
+    pub fn behind_proxy() -> Self {
+        Self::tailored(WorldSetup {
+            proxy_trust: knot_types::ProxyTrust::new(
+                Some(http::HeaderName::from_static("x-forwarded-for")),
+                knot_types::TrustedProxies::default(),
+            ),
+            ..WorldSetup::default()
+        })
+    }
+
     pub fn under(policy: knot_types::ContributionPolicy) -> Self {
         Self::tailored(WorldSetup {
             policy,
@@ -592,6 +604,7 @@ impl World {
             policy,
             legacy_admin_secret,
             git_http,
+            proxy_trust,
         } = setup;
         let dir = tempfile::tempdir().unwrap();
         let scan_path = dir.path().join("repos");
@@ -714,7 +727,7 @@ impl World {
                 PerActorQuota::new(16),
                 GlobalQuota::new(16),
             )),
-            proxy_trust: knot_types::ProxyTrust::default(),
+            proxy_trust,
             byte_limits,
             budgets: Budgets::default(),
             git_http: git_http.unwrap_or_else(|| {

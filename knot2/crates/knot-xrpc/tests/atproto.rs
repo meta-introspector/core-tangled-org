@@ -561,6 +561,37 @@ async fn account_creation_announces_identity_account_and_an_empty_commit() {
     assert_eq!(closed["status"], "deleted");
 }
 #[tokio::test]
+async fn subscribers_behind_a_proxy_are_counted_by_their_own_address() {
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+
+    let world = World::behind_proxy();
+    let addr = common::serve(&world).await;
+    let subscribe = |client: &str| {
+        let mut request = format!("ws://{addr}/xrpc/com.atproto.sync.subscribeRepos")
+            .into_client_request()
+            .unwrap();
+        request
+            .headers_mut()
+            .insert("x-forwarded-for", HeaderValue::from_str(client).unwrap());
+        tokio_tungstenite::connect_async(request)
+    };
+
+    // the test world admits 4 subscribers per address
+    let mut held = Vec::new();
+    for client in 1..=5 {
+        held.push(subscribe(&format!("198.51.100.{client}")).await.unwrap());
+    }
+    for _ in 0..4 {
+        held.push(subscribe("198.51.100.200").await.unwrap());
+    }
+    let refused = match subscribe("198.51.100.200").await.unwrap_err() {
+        tokio_tungstenite::tungstenite::Error::Http(response) => response,
+        other => panic!("the handshake answers http, not {other:?}"),
+    };
+    assert_eq!(refused.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
 async fn a_non_integer_cursor_is_rejected_in_the_xrpc_error_shape() {
     let addr = common::serve(&published_world()).await;
     let error = tokio_tungstenite::connect_async(format!(
