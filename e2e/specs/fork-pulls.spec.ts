@@ -1,7 +1,7 @@
 import { expect } from "@playwright/test";
 
-import { spindlePost } from "../harness/api";
 import {
+	button,
 	commitRow,
 	type Ctx,
 	link,
@@ -10,6 +10,7 @@ import {
 	pullId,
 	target,
 	testid,
+	text,
 	unique,
 	where
 } from "../harness/flow";
@@ -107,16 +108,7 @@ forkedAhead("resubmitting a fork pull request after pushing to the fork's branch
 	.sees(commitRow(2))
 	.sees(not(commitRow(3)));
 
-// spindle has no button for this yet, so it goes through the api
-const approvesByHand = async (ctx: Ctx) => {
-	for (const p of await waitsForApproval(forkHead, upstreamDid)(ctx)) {
-		const reply = await spindlePost(ctx.actor, "org.tangled.ci.approvePipeline", {
-			repo: ctx.upstream.did,
-			pipeline: p.id
-		});
-		expect(reply.status, `spindle answered ${JSON.stringify(reply.body)}`).toBe(200);
-	}
-};
+const approveCi = button("Approve CI");
 
 forkedAhead("a fork pull request from someone who isn't a collaborator waits for approval", {
 	ci: true
@@ -134,9 +126,13 @@ forkedAhead("a fork pull request from someone who isn't a collaborator waits for
 		"still blocked after the resubmit, the close and the reopen",
 		waitsForApproval(forkHead, upstreamDid)
 	)
+	.sees(not(approveCi))
 
 	.actor("owner")
-	.step("the owner approves the pull's pipelines", approvesByHand)
+	.open(upstreamPull)
+	.click(approveCi)
+	.click(button("Approve CI run"))
+	.sees(text("CI approved"))
 	.step("spindle runs a workflow at the fork's head", (ctx) =>
 		spindle.finishedWorkflow(ctx.upstream.did, forkHead(ctx))
 	);

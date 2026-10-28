@@ -66,6 +66,47 @@ flow("a finished workflow's log still shows once spindle has archived it")
 	.reload()
 	.sees(loggedCommand);
 
+const retryButton = testid("retryPipeline");
+// the retry lands on the new run. spindle lists it beside the first for the same commit
+const ranAgain = (ctx: Ctx) =>
+	until("spindle should list the retried run", 30_000, async () => {
+		const { status, body } = await get(
+			xrpc(config.spindleUrl, "org.tangled.ci.queryPipelines", {
+				repo: ctx.repo.did,
+				commits: ctx.pushed.sha
+			})
+		);
+		const ids: string[] = (body.pipelines ?? []).map((p: { id: string }) => p.id);
+		const first = runs.get(ctx)!.pipeline;
+		const landed = ids.find(
+			(id) => id !== first && ctx.page.url().includes(`/pipelines/${id}/`)
+		);
+		return [
+			ids.length === 2 && Boolean(landed),
+			`it answered ${status} with ${ids.join(", ")}`
+		];
+	});
+
+flow("retrying a finished pipeline runs it again and opens the new run")
+	.actor("owner")
+	.repo({ spindle: config.spindleDid })
+	.push({ [workflowPath]: workflow })
+	.step("spindle runs the workflow to success", succeeds)
+	.open(finishedWorkflow)
+	.click(retryButton)
+	.step("the page moves to a second run of the commit", ranAgain)
+	.sees(loggedCommand);
+
+flow("someone without push access can't retry a pipeline")
+	.actor("owner")
+	.repo({ spindle: config.spindleDid })
+	.push({ [workflowPath]: workflow })
+	.step("spindle runs the workflow to success", succeeds)
+	.actor("author")
+	.open(finishedWorkflow)
+	.sees(loggedCommand)
+	.sees(not(retryButton));
+
 const pipelineOf = (repo: string, pipeline: string) =>
 	get(xrpc(config.spindleUrl, "org.tangled.ci.getPipeline", { repo, pipeline }));
 const logsOf = (repo: string, pipeline: string) =>
