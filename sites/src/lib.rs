@@ -93,12 +93,15 @@ async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
         return preflight_response(&origin);
     }
 
-    let mut resp = fetch_inner(req, env, ctx).await?;
-    if let Some(o) = &origin {
-        resp.headers_mut().set("Access-Control-Allow-Origin", o)?;
-        resp.headers_mut().set("Vary", "Origin")?;
-    }
-    Ok(resp)
+    let resp = fetch_inner(req, env, ctx).await?;
+    let Some(o) = &origin else {
+        return Ok(resp);
+    };
+    // a response passed through from a fetch has immutable headers
+    let headers = resp.headers().clone();
+    headers.set("Access-Control-Allow-Origin", o)?;
+    headers.set("Vary", "Origin")?;
+    Ok(resp.with_headers(headers))
 }
 
 fn preflight_response(origin: &Option<String>) -> Result<Response> {
