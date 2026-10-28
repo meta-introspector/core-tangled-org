@@ -85,3 +85,68 @@ func TestCopyNewsletterPreferences(t *testing.T) {
 		t.Errorf("alice after dismiss = %+v, want dismissed keeping Alice@Example.com", got)
 	}
 }
+
+// open dst the way main does, with the source attached
+func migrateWith(t *testing.T, src *appviewdb.DB, dir string, steps ...func(*sql.Tx) error) *deldb.DB {
+	t.Helper()
+	ctx := context.Background()
+	dstPath := filepath.Join(dir, "deliberi.db")
+	dst, err := sqlite.Open(dstPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := dst.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, deliberiSchema); err != nil {
+		t.Fatalf("schema: %v", err)
+	}
+	if _, err := conn.ExecContext(ctx, "attach database ? as appview", filepath.Join(dir, "appview.db")); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range steps {
+		if err := step(tx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	conn.Close()
+	dst.Close()
+
+	migrated, err := deldb.Make(ctx, dstPath)
+	if err != nil {
+		t.Fatalf("deliberi db: %v", err)
+	}
+	t.Cleanup(func() { migrated.Close() })
+	return migrated
+}
+
+func TestCopyNotificationPreferencesKeepsEveryOptOut(t *testing.T) {
+	dir := t.TempDir()
+	src, err := appviewdb.Make(context.Background(), filepath.Join(dir, "appview.db"))
+	if err != nil {
+		t.Fatalf("appview db: %v", err)
+	}
+	defer src.Close()
+	if _, err := src.Exec(`insert into notification_preferences (user_did, pull_merged, issue_closed, user_mentioned, email_notifications) values ('did:plc:alice', 0, 0, 0, 1)`); err != nil {
+		t.Fatal(err)
+	}
+
+	migrated := migrateWith(t, src, dir, func(tx *sql.Tx) error { return copyNotificationPreferences(src.DB, tx) })
+
+	var merged, closed, mentioned, email bool
+	if err := migrated.QueryRow(`select pull_merged, issue_closed, user_mentioned, email_notifications from notification_preferences where user_did = 'did:plc:alice'`).
+		Scan(&merged, &closed, &mentioned, &email); err != nil {
+		t.Fatal(err)
+	}
+	if merged || closed || mentioned || !email {
+		t.Errorf("pull_merged=%v issue_closed=%v user_mentioned=%v email_notifications=%v, want false false false true", merged, closed, mentioned, email)
+	}
+}
