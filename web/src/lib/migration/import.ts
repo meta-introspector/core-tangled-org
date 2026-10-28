@@ -43,8 +43,8 @@ export class MigrationScopeError extends Error {
 	}
 }
 
-interface CreateWrite {
-	$type: "com.atproto.repo.applyWrites#create";
+interface Write {
+	$type: "com.atproto.repo.applyWrites#create" | "com.atproto.repo.applyWrites#update";
 	collection: Nsid;
 	rkey: Rkey;
 	value: LiarRecord["value"];
@@ -52,22 +52,28 @@ interface CreateWrite {
 
 export const missingImportScopes = (
 	scope: string,
-	collections: Iterable<Nsid>,
+	writes: Iterable<Pick<Write, "$type" | "collection">>,
 	bobbinUrl: string
-): readonly Permission[] =>
-	missingPermissions(scope, [
-		...[...new Set(collections)].map((collection): Permission => ({
+): readonly Permission[] => {
+	const actions = new Map<Nsid, Set<"create" | "update">>();
+	for (const write of writes) {
+		const action = write.$type === "com.atproto.repo.applyWrites#update" ? "update" : "create";
+		actions.set(write.collection, (actions.get(write.collection) ?? new Set()).add(action));
+	}
+	return missingPermissions(scope, [
+		...[...actions].map(([collection, held]): Permission => ({
 			resource: "repo",
 			collection,
-			actions: ["create"]
+			actions: [...held]
 		})),
 		{ resource: "rpc", lxm: UNMARK, aud: serviceDidForHost(bobbinUrl) }
 	]);
+};
 
-export const batchWrites = (writes: readonly CreateWrite[]): CreateWrite[][] => {
+export const batchWrites = (writes: readonly Write[]): Write[][] => {
 	const encoder = new TextEncoder();
-	const batches: CreateWrite[][] = [];
-	let current: CreateWrite[] = [];
+	const batches: Write[][] = [];
+	let current: Write[] = [];
 	let bytes = 0;
 	for (const write of writes) {
 		const size = encoder.encode(JSON.stringify(write)).length;
@@ -86,13 +92,18 @@ export const batchWrites = (writes: readonly CreateWrite[]): CreateWrite[][] => 
 	return batches;
 };
 
+// a profile skipped at /welcome holds nothing but its $type
+const isBare = (value: unknown): boolean =>
+	typeof value === "object" && value !== null && Object.keys(value).join() === "$type";
+
+// rkey to whether the record there is bare
 const existingRkeys = async (
 	agent: OAuthUserAgent,
 	collection: Nsid,
 	signal?: AbortSignal
-): Promise<Set<string>> => {
+): Promise<Map<string, boolean>> => {
 	const client = createClient(agent);
-	const rkeys = new Set<string>();
+	const rkeys = new Map<string, boolean>();
 	let cursor: string | undefined;
 	do {
 		const page = await ok(
@@ -102,7 +113,7 @@ const existingRkeys = async (
 			})
 		);
 		for (const record of page.records)
-			rkeys.add(record.uri.slice(record.uri.lastIndexOf("/") + 1));
+			rkeys.set(record.uri.slice(record.uri.lastIndexOf("/") + 1), isBare(record.value));
 		cursor = page.records.length === 0 ? undefined : page.cursor;
 	} while (cursor);
 	return rkeys;
@@ -113,9 +124,9 @@ const writesToMake = async (
 	agent: OAuthUserAgent,
 	records: readonly LiarRecord[],
 	signal?: AbortSignal
-): Promise<CreateWrite[]> => {
+): Promise<Write[]> => {
 	const collections = [...new Set(records.map((record) => record.collection))];
-	const existing = new Map<Nsid, Set<string>>(
+	const existing = new Map<Nsid, Map<string, boolean>>(
 		await Promise.all(
 			collections.map(
 				async (collection) =>
@@ -123,14 +134,21 @@ const writesToMake = async (
 			)
 		)
 	);
-	return records
-		.filter((record) => !existing.get(record.collection)?.has(record.rkey))
-		.map((record) => ({
-			$type: "com.atproto.repo.applyWrites#create",
-			collection: record.collection,
-			rkey: record.rkey,
-			value: record.value
-		}));
+	return records.flatMap((record): Write[] => {
+		const bare = existing.get(record.collection)?.get(record.rkey);
+		if (bare === false) return [];
+		return [
+			{
+				$type:
+					bare === undefined
+						? "com.atproto.repo.applyWrites#create"
+						: "com.atproto.repo.applyWrites#update",
+				collection: record.collection,
+				rkey: record.rkey,
+				value: record.value
+			}
+		];
+	});
 };
 
 // the pds sniffs an upload's type and refuses a ref that names another one
@@ -218,11 +236,7 @@ export const importFromLiar = async (
 
 	const writes = await writesToMake(agent, records, signal);
 
-	const missing = missingImportScopes(
-		agent.session.token.scope,
-		writes.map((write) => write.collection),
-		bobbinUrl
-	);
+	const missing = missingImportScopes(agent.session.token.scope, writes, bobbinUrl);
 	if (missing.length > 0) throw new MigrationScopeError(missing);
 
 	const client = createClient(agent);
@@ -256,7 +270,7 @@ export const importFromLiar = async (
 		signal?.throwIfAborted();
 		const fixed = batch.map((write) => ({
 			...write,
-			value: withStoredMimeTypes(write.value, stored) as CreateWrite["value"]
+			value: withStoredMimeTypes(write.value, stored) as Write["value"]
 		}));
 		await throttled(
 			() =>

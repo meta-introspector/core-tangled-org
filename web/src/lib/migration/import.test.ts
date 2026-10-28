@@ -103,8 +103,15 @@ const fakePds = ({
 						});
 					}
 					batchSizes.push(body.writes.length);
-					for (const write of body.writes)
-						records.set(`${write.collection}/${write.rkey}`, write.value);
+					for (const write of body.writes) {
+						const key = `${write.collection}/${write.rkey}`;
+						if (write.$type.endsWith("#create") && records.has(key))
+							return json(
+								{ error: "InvalidRequest", message: "record already exists" },
+								400
+							);
+						records.set(key, write.value);
+					}
 					return json({});
 				}
 			}
@@ -241,6 +248,21 @@ describe("importFromLiar", () => {
 		});
 	});
 
+	it("fills in a profile that holds nothing but its type", async () => {
+		const pds = fakePds();
+		pds.records.set("org.tangled.actor.profile/self", { $type: "org.tangled.actor.profile" });
+		const profile = { $type: "org.tangled.actor.profile", description: "tangled guy" };
+		const fetch = liarFetchFor([
+			{ collection: "org.tangled.actor.profile", rkey: "self", value: profile }
+		]);
+
+		await expect(importFromLiar(pds.agent, { liarPdsUrl, bobbinUrl, fetch })).resolves.toEqual({
+			written: 1,
+			skipped: 0
+		});
+		expect(pds.records.get("org.tangled.actor.profile/self")).toEqual(profile);
+	});
+
 	it("refuses an incomplete repo instead of unmarking over missing data", async () => {
 		const pds = fakePds();
 		const fetch = liarFetchFor([star(0)], { dropRecordBlocks: true });
@@ -334,9 +356,16 @@ describe("batchWrites", () => {
 describe("missingImportScopes", () => {
 	it("always asks for the unmark rpc too", () => {
 		expect(
-			missingImportScopes("atproto", ["org.tangled.feed.star" as Nsid], bobbinUrl).map((p) =>
-				p.resource === "repo" ? p.collection : p.lxm
-			)
+			missingImportScopes(
+				"atproto",
+				[
+					{
+						$type: "com.atproto.repo.applyWrites#create",
+						collection: "org.tangled.feed.star" as Nsid
+					}
+				],
+				bobbinUrl
+			).map((p) => (p.resource === "repo" ? p.collection : p.lxm))
 		).toEqual(["org.tangled.feed.star", "org.tangled.foster.unmarkLiarAccount"]);
 	});
 });
