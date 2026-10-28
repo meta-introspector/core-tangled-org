@@ -310,7 +310,7 @@ func migrateNotifications(tx *sql.Tx) error {
 func migrateRepoNames(tx *sql.Tx) error {
 	res, err := tx.Exec(`
 		insert or ignore into repo_names (repo_did, name, owner_did)
-		select repo_did, name, did from appview.repos
+		select repo_did, name, did from appview.repos where repo_did is not null
 	`)
 	if err != nil {
 		return fmt.Errorf("migrate repo_names: %w", err)

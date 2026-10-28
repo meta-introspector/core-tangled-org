@@ -150,3 +150,29 @@ func TestCopyNotificationPreferencesKeepsEveryOptOut(t *testing.T) {
 		t.Errorf("pull_merged=%v issue_closed=%v user_mentioned=%v email_notifications=%v, want false false false true", merged, closed, mentioned, email)
 	}
 }
+
+func TestMigrateRepoNamesSkipsReposWithoutARepoDid(t *testing.T) {
+	dir := t.TempDir()
+	src, err := appviewdb.Make(context.Background(), filepath.Join(dir, "appview.db"))
+	if err != nil {
+		t.Fatalf("appview db: %v", err)
+	}
+	defer src.Close()
+	if _, err := src.Exec(`
+		insert into repos (did, name, knot, rkey, at_uri, repo_did) values
+			('did:plc:alice', 'kept', 'knot', 'a', 'at://did:plc:alice/sh.tangled.repo/a', 'did:plc:repo1'),
+			('did:plc:alice', 'old-a', 'knot', 'b', 'at://did:plc:alice/sh.tangled.repo/b', null),
+			('did:plc:alice', 'old-b', 'knot', 'c', 'at://did:plc:alice/sh.tangled.repo/c', null)`); err != nil {
+		t.Fatal(err)
+	}
+
+	migrated := migrateWith(t, src, dir, migrateRepoNames)
+
+	var rows int
+	if err := migrated.QueryRow(`select count(*) from repo_names`).Scan(&rows); err != nil {
+		t.Fatal(err)
+	}
+	if rows != 1 {
+		t.Errorf("repo_names has %d rows, want only the repo with a repo_did", rows)
+	}
+}
