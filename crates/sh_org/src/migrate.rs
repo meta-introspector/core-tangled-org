@@ -543,7 +543,8 @@ fn repo(store: &Store, record: &Record) -> anyhow::Result<Migration> {
                     .as_deref()
                     .map(did_from_hostname)
                     .transpose()?
-                    .unwrap_or(Did::raw("did:web:spindle.tangled.sh".into())),
+                    .filter(|did| did.as_str() != "did:web:spindle.tangled.sh")
+                    .unwrap_or(Did::raw("did:web:spindle.tangled.network".into())),
             ),
             topics: repo.topics,
             source: repo
