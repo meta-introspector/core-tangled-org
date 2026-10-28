@@ -45,7 +45,7 @@
 	const owner = $derived(data.access.canAdminister);
 	// sessions signed in before these methods shipped hold no rpc grant and would 403
 	const ungranted = $derived(
-		auth.agent && sitesUrl
+		auth.agent && sitesUrl && !data.actAs
 			? missingPermissions(
 					auth.agent.session.token.scope,
 					sitesPermissions(new URL(sitesUrl))

@@ -17,7 +17,7 @@
 	const repo = $derived(data.repo);
 	const spindle = $derived(repo.spindle ? new URL(serviceUrlFor(repo.spindle)) : null);
 	const ungranted = $derived(
-		agent && spindle
+		agent && spindle && !data.actAs
 			? missingPermissions(agent.session.token.scope, webhookPermissions(spindle))
 			: []
 	);
