@@ -3,7 +3,7 @@ import type { XrpcRequestInit } from "#lib/api/client.ts";
 import { hostForKnot, jsonGet } from "#lib/api/_request.ts";
 import { publicOnly } from "#lib/publicFetch.ts";
 import type * as GetPipeline from "#lib/api/lexicons/types/org/tangled/ci/getPipeline.ts";
-import type * as Pipeline from "#lib/api/lexicons/types/org/tangled/ci/pipeline.ts";
+import type * as CiDefs from "#lib/api/lexicons/types/org/tangled/ci/defs.ts";
 import type * as QueryPipelines from "#lib/api/lexicons/types/org/tangled/ci/queryPipelines.ts";
 import type { PipelineSummary, PipelineTrigger } from "#lib/components/repo/types.ts";
 
@@ -45,7 +45,7 @@ export const getPipeline = (
 	init?: XrpcRequestInit
 ) => jsonGet<GetPipeline.$output>(ctx, "org.tangled.ci.getPipeline", asParams(params), init);
 
-const toTrigger = (trigger: Pipeline.Main["trigger"], repoDid?: string): PipelineTrigger => {
+const toTrigger = (trigger: CiDefs.Pipeline["trigger"], repoDid?: string): PipelineTrigger => {
 	switch (trigger.$type) {
 		case "org.tangled.event.push":
 			return { kind: "push", targetRef: trigger.ref.replace(/^refs\/(?:heads|tags)\//, "") };
@@ -64,7 +64,7 @@ const toTrigger = (trigger: Pipeline.Main["trigger"], repoDid?: string): Pipelin
 	}
 };
 
-const durationOf = (workflow: Pipeline.Workflow): number => {
+const durationOf = (workflow: CiDefs.WorkflowRun): number => {
 	if (!workflow.startedAt || !workflow.finishedAt) return 0;
 	const started = Date.parse(workflow.startedAt);
 	const finished = Date.parse(workflow.finishedAt);
@@ -72,7 +72,7 @@ const durationOf = (workflow: Pipeline.Workflow): number => {
 	return Math.max(0, finished - started);
 };
 
-export const toPipelineSummary = (pipeline: Pipeline.Main, repoDid?: string): PipelineSummary => ({
+export const toPipelineSummary = (pipeline: CiDefs.Pipeline, repoDid?: string): PipelineSummary => ({
 	id: pipeline.id,
 	sha: pipeline.commit,
 	createdAt: pipeline.createdAt ?? "",

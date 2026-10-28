@@ -1,7 +1,7 @@
 import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
-import * as OrgTangledCiPipeline from "./pipeline.js";
+import * as OrgTangledCiDefs from "./defs.js";
 
 const _mainSchema = /*#__PURE__*/ v.query("org.tangled.ci.getPipeline", {
   params: /*#__PURE__*/ v.object({
@@ -17,7 +17,7 @@ const _mainSchema = /*#__PURE__*/ v.query("org.tangled.ci.getPipeline", {
   output: {
     type: "lex",
     get schema() {
-      return OrgTangledCiPipeline.mainSchema;
+      return OrgTangledCiDefs.pipelineSchema;
     },
   },
 });

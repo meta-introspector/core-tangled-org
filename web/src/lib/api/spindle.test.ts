@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { spindleUrl, toPipelineSummary } from "#lib/api/spindle.ts";
-import type * as Pipeline from "#lib/api/lexicons/types/org/tangled/ci/pipeline.ts";
+import type * as CiDefs from "#lib/api/lexicons/types/org/tangled/ci/defs.ts";
 
 describe("spindleUrl", () => {
 	afterEach(() => vi.unstubAllEnvs());
@@ -28,16 +28,16 @@ describe("spindleUrl", () => {
 	});
 });
 
-const workflow = (over: Partial<Pipeline.Workflow> = {}): Pipeline.Workflow =>
+const workflow = (over: Partial<CiDefs.WorkflowRun> = {}): CiDefs.WorkflowRun =>
 	({
 		id: "build",
 		name: "build",
 		status: "success",
 		...over
-	}) as Pipeline.Workflow;
+	}) as CiDefs.WorkflowRun;
 
 // event.push and pullRequest are still empty in the lexicons, so triggers are loose
-const pipeline = (over: Record<string, unknown>): Pipeline.Main =>
+const pipeline = (over: Record<string, unknown>): CiDefs.Pipeline =>
 	({
 		id: "3lz",
 		commit: "9f2c1ab4d8e7350f6b1c2d9e4a5b6c7d8e9f0a1b",
@@ -48,7 +48,7 @@ const pipeline = (over: Record<string, unknown>): Pipeline.Main =>
 		},
 		workflows: [workflow()],
 		...over
-	}) as unknown as Pipeline.Main;
+	}) as unknown as CiDefs.Pipeline;
 
 describe("toPipelineSummary", () => {
 	it("strips the ref prefix off a push trigger", () => {

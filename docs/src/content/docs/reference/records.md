@@ -89,13 +89,13 @@ Location key:
 Spindle owns these. They are served over the spindle's XRPC and never
 written to a PDS.
 
-| NSID                                                      | Purpose                                                                                                                                                                        |
-| --------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `org.tangled.ci.pipeline`                                 | One CI run: repository DID, trigger, commit, optional fork source, and workflows with status (`pending`, `scheduled`, `running`, `failed`, `timeout`, `cancelled`, `success`). |
-| `org.tangled.ci.workflow`                                 | A workflow definition and the triggers it listens to.                                                                                                                          |
-| `org.tangled.ci.trigger.manual`                           | Manual trigger `{repo, commit, ref, inputs}`.                                                                                                                                  |
-| `org.tangled.ci.trigger.schedule`                         | Cron trigger `{repo, commit, ref, scheduledAt}`, the default branch's head at the scheduled minute.                                                                            |
-| `org.tangled.event.push`, `org.tangled.event.pullRequest` | Trigger type markers.                                                                                                                                                          |
+| NSID                                                      | Purpose                                                                                                                                                                      |
+| --------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `org.tangled.ci.defs#pipeline`                            | One CI run: repository DID, trigger, commit, optional fork source, and workflows with status (`pending`, `blocked`, `running`, `failed`, `timeout`, `cancelled`, `success`). |
+| `org.tangled.ci.defs#workflow`                            | A workflow definition and the triggers it listens to.                                                                                                                        |
+| `org.tangled.ci.trigger.manual`                           | Manual trigger `{repo, commit, ref, inputs}`.                                                                                                                                |
+| `org.tangled.ci.trigger.schedule`                         | Cron trigger `{repo, commit, ref, scheduledAt}`, the default branch's head at the scheduled minute.                                                                          |
+| `org.tangled.event.push`, `org.tangled.event.pullRequest` | Trigger type markers.                                                                                                                                                        |
 
 ## Shared objects
 

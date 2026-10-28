@@ -111,7 +111,7 @@ pull requests don't trigger automatically.
 | CI cache archives                                                                                                | Disk or S3 (`SPINDLE_CACHE_*`); off when unset                                   |
 
 Pipelines are not PDS records. Spindle serves them as
-`org.tangled.ci.pipeline` objects over `org.tangled.ci.queryPipelines`,
+`org.tangled.ci.defs#pipeline` objects over `org.tangled.ci.queryPipelines`,
 `getPipeline` and the `subscribePipelineLogs` websocket. Pipeline IDs
 are local to a spindle.
 

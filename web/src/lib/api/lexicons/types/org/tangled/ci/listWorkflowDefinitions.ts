@@ -1,7 +1,7 @@
 import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
-import * as OrgTangledCiWorkflow from "./workflow.js";
+import * as OrgTangledCiDefs from "./defs.js";
 
 const _mainSchema = /*#__PURE__*/ v.query(
   "org.tangled.ci.listWorkflowDefinitions",
@@ -23,7 +23,7 @@ const _mainSchema = /*#__PURE__*/ v.query(
       type: "lex",
       schema: /*#__PURE__*/ v.object({
         get workflows() {
-          return /*#__PURE__*/ v.array(OrgTangledCiWorkflow.mainSchema);
+          return /*#__PURE__*/ v.array(OrgTangledCiDefs.workflowSchema);
         },
       }),
     },

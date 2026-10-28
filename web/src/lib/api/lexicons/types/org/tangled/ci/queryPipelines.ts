@@ -1,7 +1,7 @@
 import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
-import * as OrgTangledCiPipeline from "./pipeline.js";
+import * as OrgTangledCiDefs from "./defs.js";
 
 const _mainSchema = /*#__PURE__*/ v.query("org.tangled.ci.queryPipelines", {
   params: /*#__PURE__*/ v.object({
@@ -55,7 +55,7 @@ const _mainSchema = /*#__PURE__*/ v.query("org.tangled.ci.queryPipelines", {
     schema: /*#__PURE__*/ v.object({
       cursor: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
       get pipelines() {
-        return /*#__PURE__*/ v.array(OrgTangledCiPipeline.mainSchema);
+        return /*#__PURE__*/ v.array(OrgTangledCiDefs.pipelineSchema);
       },
       /**
        * Number of matching pipelines

@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { load } from "./+page";
-import type * as Pipeline from "#lib/api/lexicons/types/org/tangled/ci/pipeline.ts";
+import type * as CiDefs from "#lib/api/lexicons/types/org/tangled/ci/defs.ts";
 import type { PipelineSummary } from "#lib/components/repo/types.ts";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 
 // event.push and pullRequest are still empty in the lexicons, so triggers are loose
-const pushPipeline = (overrides: Record<string, unknown> = {}): Pipeline.Main =>
+const pushPipeline = (overrides: Record<string, unknown> = {}): CiDefs.Pipeline =>
 	({
 		id: "3mrf4wqyxv22",
 		createdAt: "2026-08-04T09:00:00.000Z",
@@ -28,7 +28,7 @@ const pushPipeline = (overrides: Record<string, unknown> = {}): Pipeline.Main =>
 			}
 		],
 		...overrides
-	}) as unknown as Pipeline.Main;
+	}) as unknown as CiDefs.Pipeline;
 
 const jsonResponse = (body: unknown): Response =>
 	new Response(JSON.stringify(body), {
