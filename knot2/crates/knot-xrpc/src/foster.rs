@@ -336,9 +336,13 @@ impl KnotAuthored for SeedChange {}
 
 struct Foster<H, C> {
     state: Arc<XrpcState<H, C>>,
+    skip_knot_service: bool,
 }
 
-pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router {
+pub fn router<H: HttpTransport, C: Clock>(
+    state: Arc<XrpcState<H, C>>,
+    skip_knot_service: bool,
+) -> Router {
     let limits = state.byte_limits.patch.get();
     let limiter = Arc::clone(&state);
     Router::new()
@@ -353,7 +357,10 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
         )
         .layer(DefaultBodyLimit::max(limits))
         .layer(from_fn_with_state(limiter, enforce_pre_auth_limit::<H, C>))
-        .with_state(Arc::new(Foster { state }))
+        .with_state(Arc::new(Foster {
+            state,
+            skip_knot_service,
+        }))
 }
 
 async fn seed_repo<H: HttpTransport, C: Clock>(
@@ -490,28 +497,30 @@ async fn ack_handover<H: HttpTransport, C: Clock>(
         return Ok((StatusCode::OK, Json(serde_json::json!({}))).into_response());
     }
 
-    let origin = origin_knot_url(state, &input.repo_did).await?;
-    let key = origin_key(state, &origin).await?;
-    let signed = AckSigned {
-        context: ACK_CONTEXT,
-        repo_did: &input.repo_did,
-        records: input.records,
-        acked_at: input.acked_at,
-        superseded: &input.superseded,
-    };
-    let bytes = serde_ipld_dagcbor::to_vec(&signed)
-        .map_err(|error| XrpcError::internal(error.to_string()))?;
-    let signature = Signature::from_bytes(
-        URL_SAFE_NO_PAD
-            .decode(&input.signature)
-            .map_err(|_| XrpcError::invalid_request("the ack signature isn't base64url"))?,
-    );
-    if !knot_runtime::verify(&key, &bytes, &signature) {
-        return Err(XrpcError::forbidden(
-            "the ack signature doesn't verify against the origin knot's key",
-        ));
+    let origin = origin_knot_url(state, &input.repo_did, foster.skip_knot_service).await?;
+    if let Some(origin) = origin {
+        let key = origin_key(state, &origin).await?;
+        let signed = AckSigned {
+            context: ACK_CONTEXT,
+            repo_did: &input.repo_did,
+            records: input.records,
+            acked_at: input.acked_at,
+            superseded: &input.superseded,
+        };
+        let bytes = serde_ipld_dagcbor::to_vec(&signed)
+            .map_err(|error| XrpcError::internal(error.to_string()))?;
+        let signature = Signature::from_bytes(
+            URL_SAFE_NO_PAD
+                .decode(&input.signature)
+                .map_err(|_| XrpcError::invalid_request("the ack signature isn't base64url"))?,
+        );
+        if !knot_runtime::verify(&key, &bytes, &signature) {
+            return Err(XrpcError::forbidden(
+                "the ack signature doesn't verify against the origin knot's key",
+            ));
+        }
+        spot_check_record(state, &origin, &input.repo_did, &input.superseded).await?;
     }
-    spot_check_record(state, &origin, &input.repo_did, &input.superseded).await?;
     retire(state, &input.repo_did, input.acked_at).await?;
     Ok((StatusCode::OK, Json(serde_json::json!({}))).into_response())
 }
@@ -519,22 +528,39 @@ async fn ack_handover<H: HttpTransport, C: Clock>(
 async fn origin_knot_url<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     repo_did: &RepoDid,
-) -> Result<Url, XrpcError> {
-    let url = state
-        .atproto
-        .resolve_knot_endpoint(repo_did)
-        .await
-        .map_err(|error| match error {
-            knot_atproto::AtprotoError::Resolve(_) => XrpcError::invalid_request(error.to_string()),
-            other => other.into(),
-        })?;
+    skip_missing_knot_service: bool,
+) -> Result<Option<Url>, XrpcError> {
+    let url = match state.atproto.resolve_knot_endpoint(repo_did).await {
+        Ok(url) => url,
+        Err(error)
+            if skip_missing_knot_service
+                && matches!(
+                    &error,
+                    knot_atproto::AtprotoError::Resolve(knot_atproto::ResolveError::MissingKnot)
+                ) =>
+        {
+            tracing::warn!(
+                repo = %repo_did,
+                "the repo's did document declares no tangled_knot service endpoint, so the ack retires the shadow without the origin checks"
+            );
+            return Ok(None);
+        }
+        Err(error) => {
+            return Err(match error {
+                knot_atproto::AtprotoError::Resolve(_) => {
+                    XrpcError::invalid_request(error.to_string())
+                }
+                other => other.into(),
+            })
+        }
+    };
     if !crate::handover::url_is_trusted(&url) {
         return Err(XrpcError::invalid_request(format!(
             "the repo's knot endpoint {} must be https, or http on loopback",
             url.as_str()
         )));
     }
-    Ok(url)
+    Ok(Some(url))
 }
 
 async fn origin_key<H: HttpTransport, C: Clock>(

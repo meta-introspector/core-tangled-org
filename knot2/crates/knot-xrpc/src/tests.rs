@@ -3490,7 +3490,7 @@ async fn a_rejected_genesis_stays_queued_and_the_queue_lands_it() {
     repo.fake.lock().reject_posts = false;
     for _ in 0..4 {
         repo.clock.advance(std::time::Duration::from_secs(31));
-        crate::plc::sweep_tick(&repo.state, &mut memory).await;
+        crate::plc::sweep_tick(&repo.state, &mut memory, 1).await;
     }
 
     let snapshot = repo.fake.lock();
@@ -6144,7 +6144,7 @@ async fn sweep_gives_up_on_tombstoned_repository_before_first_post() {
 
     let mut memory = crate::plc::SweepMemory::default();
     repo.clock.advance(std::time::Duration::from_secs(31));
-    crate::plc::sweep_tick(&repo.state, &mut memory).await;
+    crate::plc::sweep_tick(&repo.state, &mut memory, 1).await;
 
     assert_eq!(
         repo.fake.lock().post_count,
@@ -6178,7 +6178,7 @@ async fn sweep_gives_up_on_legacy_rotation_missing_from_sealed_archive() {
 
     let mut memory = crate::plc::SweepMemory::default();
     repo.clock.advance(std::time::Duration::from_secs(31));
-    crate::plc::sweep_tick(&repo.state, &mut memory).await;
+    crate::plc::sweep_tick(&repo.state, &mut memory, 1).await;
 
     assert_eq!(
         repo.fake.lock().post_count,
@@ -6200,7 +6200,7 @@ async fn sweep_gives_up_on_a_permanently_rejected_repository_after_one_post() {
     let mut memory = crate::plc::SweepMemory::default();
     for _ in 0..2 {
         repo.clock.advance(std::time::Duration::from_secs(31));
-        crate::plc::sweep_tick(&repo.state, &mut memory).await;
+        crate::plc::sweep_tick(&repo.state, &mut memory, 1).await;
     }
 
     assert_eq!(
@@ -6210,6 +6210,56 @@ async fn sweep_gives_up_on_a_permanently_rejected_repository_after_one_post() {
     );
     assert_eq!(memory.settled.len(), 0);
     assert!(memory.is_given_up(repo.did.as_str()));
+}
+
+#[tokio::test]
+async fn a_sweep_as_wide_as_the_candidates_lands_every_genesis_in_one_pass() {
+    let admin = actor(1, ADMIN_HOST);
+    let key = admin.signer.public_key().as_bytes().to_vec();
+    let fake = Arc::new(Mutex::new(PlcFake {
+        reject_posts: true,
+        ..PlcFake::default()
+    }));
+    let responder = plc_stage(Arc::clone(&fake), key);
+    let (_dir, state, clock) = build_state_with_clock(responder, true);
+    let owner = OwnerDid::new(format!("did:web:{ADMIN_HOST}")).unwrap();
+    let mut dids = Vec::new();
+    for name in ["anemone", "conch", "scallop"] {
+        let status = into_response(
+            crate::repos::create_repo(
+                State(Arc::clone(&state)),
+                bearer(&mint(&admin, &nsid(CREATE))),
+                crate::Method::from_nsid(CREATE),
+                body(json!({ "name": name })),
+            )
+            .await,
+        )
+        .status();
+        assert_eq!(status, StatusCode::OK, "{name} registers despite the outage");
+        match state.index.resolve_repo(&owner, &RepoRkey::new(name).unwrap()) {
+            Resolved::Ready(Some(did)) => dids.push(did),
+            other => panic!("Repo wasn't registered despite the queue: {other:?}"),
+        }
+    }
+    fake.lock().reject_posts = false;
+    fake.lock().post_count = 0;
+
+    let mut memory = crate::plc::SweepMemory::default();
+    clock.advance(std::time::Duration::from_secs(31));
+    crate::plc::sweep_tick(&state, &mut memory, dids.len()).await;
+    assert_eq!(
+        fake.lock().post_count,
+        dids.len(),
+        "a sweep as wide as the candidates posts every genesis in the first pass"
+    );
+
+    clock.advance(std::time::Duration::from_secs(31));
+    crate::plc::sweep_tick(&state, &mut memory, dids.len()).await;
+    assert_eq!(
+        memory.settled.len(),
+        dids.len(),
+        "every wide-sweep submission settles on the next pass"
+    );
 }
 
 const COMMENT: &str = "org.tangled.feed.comment";

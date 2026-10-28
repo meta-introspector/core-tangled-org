@@ -263,6 +263,9 @@ pub struct HttpConfig {
 pub struct AtprotoConfig {
     #[config(env = "KNOT_PLC_DIRECTORY")]
     pub plc_directory: Url,
+    /// How many PLC documents the reconciler sweep checks against the directory concurrently.
+    #[config(env = "KNOT_PLC_SWEEP_WIDTH", default = 1)]
+    pub plc_sweep_width: u32,
 
     #[config(env = "KNOT_REPO_SIGNING_KEYS")]
     pub repo_signing_keys: Option<std::path::PathBuf>,
@@ -521,6 +524,13 @@ pub struct SocialConfig {
     /// How many handovers that the upgrade of a knot2 at boot-time from a foster knot pull will run concurrently.
     #[config(env = "KNOT_SOCIAL_FOSTER_BOOT_WIDTH", default = 4)]
     pub foster_boot_width: u32,
+    /// Takes a handover ack even when the repo's DID document declares no
+    /// tangled_knot service endpoint, for the one-time 2026-10-28 upgrade, so
+    /// a slow PLC-ops tail can't stall the foster retire. Such an ack skips
+    /// the origin knot's signature and record checks, so leave this off
+    /// outside that upgrade.
+    #[config(env = "KNOT_SOCIAL_FOSTER_ACK_SKIP_KNOT_SERVICE", default = false)]
+    pub foster_ack_skip_knot_service: bool,
 }
 
 #[derive(Debug, Config)]
@@ -748,6 +758,10 @@ impl KnotConfig {
             check(
                 self.atproto.plc_directory.host().is_some(),
                 "atproto.plc_directory must have host",
+            ),
+            check(
+                (1..=MAX_PLC_SWEEP_WIDTH).contains(&self.atproto.plc_sweep_width),
+                "atproto.plc_sweep_width must be between 1 and 64",
             ),
             check(
                 self.atproto
@@ -1199,6 +1213,8 @@ const MAX_WRITE_REFILL_MS: u64 = 60_000;
 
 const MAX_FOSTER_BOOT_WIDTH: u32 = 256;
 
+const MAX_PLC_SWEEP_WIDTH: u32 = 64;
+
 fn verify_writable_dir(field: &'static str, path: &Path) -> Result<(), EnvError> {
     let metadata = std::fs::metadata(path).map_err(|source| EnvError::DirInaccessible {
         field,
@@ -1391,6 +1407,7 @@ mod tests {
             },
             atproto: AtprotoConfig {
                 plc_directory: Url::parse("https://plc.nel.pet/").unwrap(),
+                plc_sweep_width: 1,
                 repo_signing_keys: None,
                 crawlers: Vec::new(),
             },
@@ -1459,6 +1476,7 @@ mod tests {
                 repo_budget_bytes: 1_073_741_824,
                 foster_url: String::new(),
                 foster_boot_width: 4,
+                foster_ack_skip_knot_service: false,
             },
             keyfill: KeyfillConfig {
                 key_budget_mib: 64,
@@ -1531,6 +1549,12 @@ mod tests {
             (
                 "the_widest_foster_boot_width",
                 |config| config.social.foster_boot_width = MAX_FOSTER_BOOT_WIDTH,
+                false,
+                false,
+            ),
+            (
+                "the_widest_plc_sweep_width",
+                |config| config.atproto.plc_sweep_width = MAX_PLC_SWEEP_WIDTH,
                 false,
                 false,
             ),
@@ -1827,6 +1851,16 @@ mod tests {
                     config.atproto.plc_directory = Url::parse("http://plc.nel.pet/").unwrap();
                 },
                 "plc_directory",
+            ),
+            (
+                "a_zero_plc_sweep_width",
+                |config| config.atproto.plc_sweep_width = 0,
+                "atproto.plc_sweep_width must be between 1 and",
+            ),
+            (
+                "an_overly_wide_plc_sweep_width",
+                |config| config.atproto.plc_sweep_width = MAX_PLC_SWEEP_WIDTH + 1,
+                "atproto.plc_sweep_width must be between 1 and",
             ),
             (
                 "an_idle_timeout_below_the_header_timeout",

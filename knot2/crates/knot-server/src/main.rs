@@ -303,6 +303,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     let social_budget = knot_resource::SocialBudgetBytes::new(config.social.repo_budget_bytes);
     let foster = foster_pull(&config)?;
     let boot_width = config.social.foster_boot_width as usize;
+    let sweep_width = config.atproto.plc_sweep_width as usize;
     let service_owner = config
         .server
         .admins
@@ -739,7 +740,10 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             route = knot_xrpc::foster::SEED_ROUTE,
             "serving the foster basic-auth seed route"
         );
-        knot_xrpc::foster::router(Arc::clone(&xrpc_state))
+        knot_xrpc::foster::router(
+            Arc::clone(&xrpc_state),
+            config.social.foster_ack_skip_knot_service,
+        )
     });
     let base_router = write_routes
         .merge(knot_xrpc::router(Arc::clone(&xrpc_state)))
@@ -829,6 +833,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     tokio::spawn(knot_xrpc::plc::run_sweeper(
         Arc::clone(&xrpc_state),
         shutdown.clone(),
+        sweep_width,
     ));
     tokio::spawn(knot_xrpc::foster::run_retire_gc(
         Arc::clone(&xrpc_state),

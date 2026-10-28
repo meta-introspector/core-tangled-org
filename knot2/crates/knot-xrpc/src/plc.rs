@@ -255,6 +255,7 @@ enum Outcome {
 pub async fn run_sweeper(
     state: Arc<XrpcState<impl HttpTransport, impl Clock>>,
     shutdown: tokio_util::sync::CancellationToken,
+    sweep_width: usize,
 ) {
     let mut tick = tokio::time::interval(SWEEP_INTERVAL);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -263,7 +264,7 @@ pub async fn run_sweeper(
     loop {
         tokio::select! {
             () = shutdown.cancelled() => return,
-            _ = tick.tick() => sweep_tick(&state, &mut memory).await,
+            _ = tick.tick() => sweep_tick(&state, &mut memory, sweep_width).await,
         }
     }
 }
@@ -271,6 +272,7 @@ pub async fn run_sweeper(
 pub(crate) async fn sweep_tick(
     state: &XrpcState<impl HttpTransport, impl Clock>,
     memory: &mut SweepMemory,
+    sweep_width: usize,
 ) {
     let now_micros = state.atproto.now().get();
     let candidates: Vec<RepoDid> = state
@@ -295,8 +297,16 @@ pub(crate) async fn sweep_tick(
         }
     };
     let target = RepoTarget::new(&knot_public, &state.knot_service_url);
-    for did in candidates {
-        match reconcile(state, &target, &did).await {
+    let target = &target;
+    use futures::StreamExt as _;
+    let mut reconciles = futures::stream::iter(candidates)
+        .map(|did| async move {
+            let outcome = reconcile(state, target, &did).await;
+            (did, outcome)
+        })
+        .buffered(sweep_width);
+    while let Some((did, outcome)) = reconciles.next().await {
+        match outcome {
             Outcome::Settled => {
                 memory.settle(did.as_str());
                 tracing::info!(repo = %did, "plc document matches the desired account shape");

@@ -182,6 +182,13 @@
 # Required! This value must be specified.
 #plc_directory =
 
+# How many PLC documents the reconciler sweep checks against the directory concurrently.
+#
+# Can also be specified via environment variable `KNOT_PLC_SWEEP_WIDTH`.
+#
+# Default value: 1
+#plc_sweep_width = 1
+
 # Can also be specified via environment variable `KNOT_REPO_SIGNING_KEYS`.
 #repo_signing_keys =
 

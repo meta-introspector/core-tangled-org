@@ -88,6 +88,7 @@ description: knot-server configuration keys, environment variables and defaults.
 | Key                 | Env var                  | Default  | Description                                                                                                  |
 | ------------------- | ------------------------ | -------- | ------------------------------------------------------------------------------------------------------------ |
 | `plc_directory`     | `KNOT_PLC_DIRECTORY`     | required | PLC directory URL. Must be `https`.                                                                          |
+| `plc_sweep_width`   | `KNOT_PLC_SWEEP_WIDTH`   | `1`      | Num of concurrent PLC reconciliations the directory sweep runs, must be between 1 and 64.                     |
 | `repo_signing_keys` | `KNOT_REPO_SIGNING_KEYS` | unset    | Path to a per-repo signing key archive from `knot-migrate`. Its keys are sealed into the key store on start. |
 
 ## `[xrpc]`
