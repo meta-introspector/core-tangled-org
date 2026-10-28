@@ -72,7 +72,6 @@
 
 	const fileName = $derived(baseName(path));
 
-	const showLines = $derived(lines !== null && view === "code");
 	const showWrapToggle = $derived(showWrap && hasTextView(kind) && view === "code");
 	const showBlameToggle = $derived(showBlame && hasTextView(kind) && view === "code");
 	const languageColor = $derived(
@@ -103,14 +102,14 @@
 			{#if sizeLabel}
 				<span>{sizeLabel}</span>
 			{/if}
-			{#if sizeLabel && showLines}
+			{#if sizeLabel && lines !== null}
 				<Separator variant="dot" />
 			{/if}
-			{#if showLines && lines !== null}
+			{#if lines !== null}
 				<span>{lines} {plural(lines, "line", "lines")}</span>
 			{/if}
 			{#if timeLabel}
-				{#if sizeLabel || showLines}
+				{#if sizeLabel || lines !== null}
 					<Separator variant="dot" />
 				{/if}
 				<span>{timeLabel}</span>
