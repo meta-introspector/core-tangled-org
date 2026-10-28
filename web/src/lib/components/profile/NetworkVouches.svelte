@@ -42,7 +42,7 @@
 					class="inline-flex gap-2xs typography-paragraph-small text-green-800 dark:text-green-200"
 				>
 					<Shield />
-					<Link class="text-green-800 dark:text-green-200" {href}>
+					<Link variant="success" class="text-green-800 dark:text-green-200" {href}>
 						Vouched for by {vouchers.length}
 						{plural(vouchers.length, "user", "users")}
 					</Link></span
@@ -55,13 +55,14 @@
 			<div
 				class="flex items-center justify-between gap-sm bg-red-100 p-xs text-red-800 dark:bg-red-900 dark:text-red-200 {denounceBorder}"
 			>
-				<a
+				<Link
+					variant="danger"
+					class="typography-paragraph-regular text-red-800 dark:text-red-200"
 					{href}
-					class="typography-paragraph-regular text-red-800 hover:no-underline dark:text-red-200"
 				>
 					Denounced by {denouncers.length}
 					{plural(denouncers.length, "user", "users")}
-				</a>
+				</Link>
 				<AvatarList people={denouncers} {popover} />
 			</div>
 		{/if}

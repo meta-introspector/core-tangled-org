@@ -149,9 +149,9 @@
 	--color-foreground-link-hover: #5750f1;
 	--color-foreground-link-disabled: #a3a3a3;
 	--color-foreground-link-danger: #e11d48;
-	--color-foreground-link-danger-hover: #f43f5e;
+	--color-foreground-link-danger-hover: #a63f3f;
 	--color-foreground-link-success: #16a34a;
-	--color-foreground-link-success-hover: #22c55e;
+	--color-foreground-link-success-hover: #31814e;
 	--color-foreground-link-warning: #d97706;
 	--color-foreground-link-warning-hover: #f59e0b;
 	--color-foreground-link-info: #5750f1;
@@ -852,9 +852,9 @@
 		--color-foreground-link-hover: #a5acfb;
 		--color-foreground-link-disabled: #737373;
 		--color-foreground-link-danger: #fb7185;
-		--color-foreground-link-danger-hover: #fda4af;
+		--color-foreground-link-danger-hover: #f9ecec;
 		--color-foreground-link-success: #22c55e;
-		--color-foreground-link-success-hover: #4ade80;
+		--color-foreground-link-success-hover: #e0f5e7;
 		--color-foreground-link-warning: #f59e0b;
 		--color-foreground-link-warning-hover: #fbbf24;
 		--color-foreground-link-info: #8b85f7;

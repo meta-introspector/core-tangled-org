@@ -41,7 +41,7 @@
 <div class="inline-flex items-center -space-x-xs {className ?? ''}">
 	{#each shown as person, i (person.did)}
 		<!-- the z-index lives on the flex child so earlier avatars stack on top -->
-		<div class="relative inline-block {Z[i]}">
+		<div class="relative flex {Z[i]}">
 			{#if popover}
 				<ProfilePopover identifier={person.did}>
 					{@render avatarLink(person)}
