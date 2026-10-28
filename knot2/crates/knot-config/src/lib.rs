@@ -518,6 +518,9 @@ pub struct SocialConfig {
     /// setting will be gutted once all knots are upgraded.
     #[config(env = "KNOT_SOCIAL_FOSTER_URL", default = "https://knot2.mock.tangled.org")]
     pub foster_url: String,
+    /// How many handovers that the upgrade of a knot2 at boot-time from a foster knot pull will run concurrently.
+    #[config(env = "KNOT_SOCIAL_FOSTER_BOOT_WIDTH", default = 4)]
+    pub foster_boot_width: u32,
 }
 
 #[derive(Debug, Config)]
@@ -925,6 +928,10 @@ impl KnotConfig {
                 "social.repo_budget_bytes must be at least 1",
             ),
             check(
+                (1..=MAX_FOSTER_BOOT_WIDTH).contains(&self.social.foster_boot_width),
+                "social.foster_boot_width must be between 1 and 256",
+            ),
+            check(
                 self.lfs.max_object_bytes > 0,
                 "lfs.max_object_bytes must be greater than zero",
             ),
@@ -1190,6 +1197,8 @@ const MAX_KEYFILL_BUDGET_MIB: u32 = 1024 * 1024;
 
 const MAX_WRITE_REFILL_MS: u64 = 60_000;
 
+const MAX_FOSTER_BOOT_WIDTH: u32 = 256;
+
 fn verify_writable_dir(field: &'static str, path: &Path) -> Result<(), EnvError> {
     let metadata = std::fs::metadata(path).map_err(|source| EnvError::DirInaccessible {
         field,
@@ -1449,6 +1458,7 @@ mod tests {
             social: SocialConfig {
                 repo_budget_bytes: 1_073_741_824,
                 foster_url: String::new(),
+                foster_boot_width: 4,
             },
             keyfill: KeyfillConfig {
                 key_budget_mib: 64,
@@ -1515,6 +1525,12 @@ mod tests {
             (
                 "one_byte_social_repo_budget",
                 |config| config.social.repo_budget_bytes = 1,
+                false,
+                false,
+            ),
+            (
+                "the_widest_foster_boot_width",
+                |config| config.social.foster_boot_width = MAX_FOSTER_BOOT_WIDTH,
                 false,
                 false,
             ),
@@ -1834,6 +1850,16 @@ mod tests {
                 "a_blank_contact_email",
                 |config| config.contact.email = " ".to_string(),
                 "contact.email must not be empty",
+            ),
+            (
+                "a_zero_foster_boot_width",
+                |config| config.social.foster_boot_width = 0,
+                "social.foster_boot_width must be between 1 and",
+            ),
+            (
+                "an_overly_wide_foster_boot_width",
+                |config| config.social.foster_boot_width = MAX_FOSTER_BOOT_WIDTH + 1,
+                "social.foster_boot_width must be between 1 and",
             ),
             (
                 "trusted_proxies_without_the_header_the_knot_honors",

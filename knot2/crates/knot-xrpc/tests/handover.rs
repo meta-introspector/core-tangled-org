@@ -538,7 +538,13 @@ async fn a_crashed_handover_replays_on_boot() {
         "recover finds the running job in the repo dir and skips the undecodable one"
     );
 
-    knot_xrpc::handover::run_boot(Arc::clone(&upgrade.state), CancellationToken::new(), None).await;
+    knot_xrpc::handover::run_boot(
+        Arc::clone(&upgrade.state),
+        CancellationToken::new(),
+        None,
+        4,
+    )
+    .await;
 
     assert_retired(&upgrade);
     assert_eq!(sink.bodies.lock()[3]["records"], 1);
@@ -944,6 +950,7 @@ async fn a_configured_foster_url_pulls_every_hosted_repo_home_and_never_asks_aga
         Arc::clone(&upgrade.state),
         CancellationToken::new(),
         Some(foster_knot(foster_addr)),
+        4,
     )
     .await;
 
@@ -961,6 +968,7 @@ async fn a_configured_foster_url_pulls_every_hosted_repo_home_and_never_asks_aga
         Arc::clone(&upgrade.state),
         CancellationToken::new(),
         Some(foster_knot(foster_addr)),
+        4,
     )
     .await;
     assert_eq!(
@@ -985,6 +993,7 @@ async fn a_down_foster_knot_stages_no_pull_and_stops_a_replay_quickly() {
         Arc::clone(&upgrade.state),
         CancellationToken::new(),
         Some(foster_knot(dead)),
+        4,
     )
     .await;
     assert!(
@@ -1021,7 +1030,13 @@ async fn a_down_foster_knot_stages_no_pull_and_stops_a_replay_quickly() {
         "the staged jobs decode and belong to this knot"
     );
 
-    knot_xrpc::handover::run_boot(Arc::clone(&upgrade.state), CancellationToken::new(), None).await;
+    knot_xrpc::handover::run_boot(
+        Arc::clone(&upgrade.state),
+        CancellationToken::new(),
+        None,
+        4,
+    )
+    .await;
 
     let failed = repos
         .iter()
@@ -1046,6 +1061,65 @@ async fn a_down_foster_knot_stages_no_pull_and_stops_a_replay_quickly() {
 }
 
 #[tokio::test]
+async fn a_boot_width_as_wide_as_the_queue_attempts_every_repo_in_one_pass() {
+    let upgrade = upgrading();
+    let repos: Vec<_> = ["conch", "scallop", "abalone", "tuna", "winkle", "clam"]
+        .iter()
+        .map(|name| host_extra(&upgrade, &format!("did:plc:{name}"), name))
+        .collect();
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let dead = listener.local_addr().unwrap();
+    drop(listener);
+
+    for repo in &repos {
+        std::fs::write(
+            upgrade
+                .layout
+                .repo_path(repo)
+                .unwrap()
+                .join("tangled.handover.json"),
+            serde_json::json!({
+                "repo": repo.as_str(),
+                "foster": format!("http://{dead}"),
+                "triggered_at": 1100
+            })
+            .to_string(),
+        )
+        .unwrap();
+    }
+
+    knot_xrpc::handover::run_boot(
+        Arc::clone(&upgrade.state),
+        CancellationToken::new(),
+        None,
+        repos.len(),
+    )
+    .await;
+
+    let failed = repos
+        .iter()
+        .filter(|repo| {
+            std::fs::read(
+                upgrade
+                    .layout
+                    .repo_path(repo)
+                    .unwrap()
+                    .join("tangled.handover.json"),
+            )
+            .map(|bytes| {
+                serde_json::from_slice::<serde_json::Value>(&bytes).unwrap()["error"].is_string()
+            })
+            .unwrap_or(false)
+        })
+        .count();
+    assert_eq!(
+        failed,
+        repos.len(),
+        "a boot width as wide as the queue sweeps every repo into the first pass"
+    );
+}
+
+#[tokio::test]
 async fn a_foster_url_without_the_foster_capability_stages_no_pull() {
     let upgrade = upgrading();
     let hosted = host_extra(&upgrade, "did:plc:conch", "conch");
@@ -1064,6 +1138,7 @@ async fn a_foster_url_without_the_foster_capability_stages_no_pull() {
         Arc::clone(&upgrade.state),
         CancellationToken::new(),
         Some(foster_knot(plain)),
+        4,
     )
     .await;
 

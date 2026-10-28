@@ -39,7 +39,7 @@ pub(crate) const SIDECAR: &str = "tangled.handover.json";
 pub(crate) const SETTLED: &str = "tangled.handover.done";
 
 const COBS_PREFIX: &str = "refs/cobs/";
-const BOOT_WIDTH: usize = 4;
+
 const FOSTER_DOWN_AFTER: usize = 3;
 const FOSTER_DOWN_BACKOFF_SECS: [u64; 3] = [15, 60, 300];
 const ACK_BACKOFF_SECS: [u64; 3] = [1, 4, 0];
@@ -1033,6 +1033,7 @@ pub async fn run_boot<H: HttpTransport, C: Clock>(
     state: Arc<XrpcState<H, C>>,
     shutdown: CancellationToken,
     auto: Option<FosterKnot>,
+    boot_width: usize,
 ) {
     let identities: IdentityCache = Arc::new(std::sync::Mutex::new(BTreeMap::new()));
     if let Some(foster) = &auto {
@@ -1060,7 +1061,15 @@ pub async fn run_boot<H: HttpTransport, C: Clock>(
         repos = pending.len(),
         "handover jobs that a crash left half-finished will now replay"
     );
-    replay(pending, Drain::default(), &state, &identities, &shutdown).await
+    replay(
+        pending,
+        Drain::default(),
+        &state,
+        &identities,
+        &shutdown,
+        boot_width,
+    )
+    .await
 }
 
 #[derive(Default)]
@@ -1076,12 +1085,13 @@ async fn replay<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     identities: &IdentityCache,
     shutdown: &CancellationToken,
+    boot_width: usize,
 ) {
     if queue.is_empty() || drain.parked || shutdown.is_cancelled() {
         return;
     }
-    let (next, drain) = drain_pass(queue, drain, state, identities, shutdown).await;
-    Box::pin(replay(next, drain, state, identities, shutdown)).await
+    let (next, drain) = drain_pass(queue, drain, state, identities, shutdown, boot_width).await;
+    Box::pin(replay(next, drain, state, identities, shutdown, boot_width)).await
 }
 
 async fn drain_pass<H: HttpTransport, C: Clock>(
@@ -1090,9 +1100,10 @@ async fn drain_pass<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     identities: &IdentityCache,
     shutdown: &CancellationToken,
+    boot_width: usize,
 ) -> (Vec<RepoDid>, Drain) {
     use futures::StreamExt as _;
-    futures::stream::iter(queue.chunks(BOOT_WIDTH))
+    futures::stream::iter(queue.chunks(boot_width))
         .fold(
             (Vec::new(), drain),
             |(mut unfinished, drain), batch| async move {

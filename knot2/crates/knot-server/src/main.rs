@@ -302,6 +302,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     };
     let social_budget = knot_resource::SocialBudgetBytes::new(config.social.repo_budget_bytes);
     let foster = foster_pull(&config)?;
+    let boot_width = config.social.foster_boot_width as usize;
     let service_owner = config
         .server
         .admins
@@ -792,6 +793,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         Arc::clone(&xrpc_state),
         shutdown.clone(),
         foster.clone(),
+        boot_width,
     ));
     tokio::spawn(allocator::govern_decay(shutdown.clone()));
     let keyfill_task = knot_keyfill::spawn(

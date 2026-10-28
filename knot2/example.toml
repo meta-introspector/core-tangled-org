@@ -484,6 +484,13 @@
 # Default value: "https://knot2.mock.tangled.org"
 #foster_url = "https://knot2.mock.tangled.org"
 
+# How many handovers that the upgrade of a knot2 at boot-time from a foster knot pull will run concurrently.
+#
+# Can also be specified via environment variable `KNOT_SOCIAL_FOSTER_BOOT_WIDTH`.
+#
+# Default value: 4
+#foster_boot_width = 4
+
 [keyfill]
 # Can also be specified via environment variable `KNOT_KEYFILL_KEY_BUDGET_MIB`.
 # Default value: 64

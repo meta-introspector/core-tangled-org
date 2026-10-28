@@ -172,6 +172,7 @@ description: knot-server configuration keys, environment variables and defaults.
 | ------------------- | ------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `repo_budget_bytes` | `KNOT_SOCIAL_REPO_BUDGET_BYTES` | `1073741824`                     | Byte budget over the live record versions of one repository, across all collections. A write past the budget gets `429`.       |
 | `foster_url`        | `KNOT_SOCIAL_FOSTER_URL`        | `https://knot2.mock.tangled.org` | Foster knot the knot pulls shadowed social records from at boot, for the one-time 2026-10-28 upgrade. Empty disables the pull. |
+| `foster_boot_width` | `KNOT_SOCIAL_FOSTER_BOOT_WIDTH` | `4`                              | Num of concurrent handovers the boot-time foster pull will do, must be between 1 and 256.                                      |
 
 ## `[keyfill]`
 
