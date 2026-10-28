@@ -4,6 +4,7 @@
 	import { serviceUrlFor } from "#lib/api/_request.ts";
 	import { deleteWebhook, listWebhooks, updateWebhook, type Webhook } from "#lib/api/webhooks.ts";
 	import { spindleTargetOf } from "#lib/api/spindlewrite.ts";
+	import { agentActingAs } from "#lib/api/actAs.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Toggle from "#lib/components/ui/Toggle.svelte";
@@ -33,14 +34,14 @@
 	const path = (value: string) => resolve(value as "/");
 
 	const hooks = createLoad(async (): Promise<Webhook[] | null> => {
-		const agent = auth.agent;
+		const agent = await agentActingAs(auth.agent, data.actAs);
 		if (!agent || !spindle) return null;
 		if (!target) throw new Error("This repository has no DID on its spindle yet.");
 		return listWebhooks(agent, spindle, target);
 	});
 
 	const toggle = createAction(async (id: string, active: boolean) => {
-		const agent = auth.agent;
+		const agent = await agentActingAs(auth.agent, data.actAs);
 		if (!agent || !spindle || !target) return;
 		await updateWebhook(agent, spindle, target, id, { active });
 		hooks.update(
@@ -49,7 +50,7 @@
 	});
 
 	const remove = createAction(async (id: string) => {
-		const agent = auth.agent;
+		const agent = await agentActingAs(auth.agent, data.actAs);
 		if (!agent || !spindle || !target) return;
 		await deleteWebhook(agent, spindle, target, id);
 		hooks.update((rows) => rows?.filter((hook) => hook.id !== id) ?? null);

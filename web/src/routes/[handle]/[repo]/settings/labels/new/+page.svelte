@@ -5,6 +5,7 @@
 	import { createRepoLabel } from "#lib/api/labels.ts";
 	import { knotFor } from "#lib/api/repo.ts";
 	import { didOf } from "#lib/api/syntax.ts";
+	import { agentActingAs } from "#lib/api/actAs.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
@@ -46,7 +47,7 @@
 	const valid = $derived(name.trim().length > 0);
 
 	const create = createAction(async () => {
-		const agent = auth.agent;
+		const agent = await agentActingAs(auth.agent, data.actAs);
 		if (!agent || !valid) return;
 		if (!repo.repoDid) throw new Error("This repository has no DID on its knot yet.");
 		await createRepoLabel(

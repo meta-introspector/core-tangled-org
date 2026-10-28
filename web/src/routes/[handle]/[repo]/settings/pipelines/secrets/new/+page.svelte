@@ -5,6 +5,7 @@
 	import { serviceUrlFor } from "#lib/api/_request.ts";
 	import { addSecret } from "#lib/api/secrets.ts";
 	import { spindleTargetOf } from "#lib/api/spindlewrite.ts";
+	import { agentActingAs } from "#lib/api/actAs.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
@@ -28,7 +29,7 @@
 	const valid = $derived(name.trim().length > 0 && value.length > 0);
 
 	const add = createAction(async () => {
-		const agent = auth.agent;
+		const agent = await agentActingAs(auth.agent, data.actAs);
 		if (!agent || !valid) return;
 		if (!repo.spindle) throw new Error("This repository has no spindle to store secrets on.");
 		const target = spindleTargetOf(repo);

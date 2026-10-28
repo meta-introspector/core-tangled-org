@@ -17,6 +17,7 @@
 		type WebhookActivation,
 		type WebhookEventSelection
 	} from "#lib/api/webhooks.ts";
+	import { agentActingAs } from "#lib/api/actAs.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
@@ -42,7 +43,7 @@
 	const target = $derived(spindleTargetOf(repo));
 
 	const webhook = createLoad(async (): Promise<Webhook> => {
-		const agent = auth.agent;
+		const agent = await agentActingAs(auth.agent, data.actAs);
 		if (!agent) throw new Error("Sign in to edit this webhook.");
 		if (!spindle) throw new Error("This repository has no spindle configured.");
 		if (!target) throw new Error("This repository has no DID on its spindle yet.");
@@ -103,7 +104,7 @@
 	};
 
 	const save = createAction(async () => {
-		const agent = auth.agent;
+		const agent = await agentActingAs(auth.agent, data.actAs);
 		if (!agent || !valid || editor.kind !== "editing") return;
 		if (!spindle) throw new Error("This repository has no spindle configured.");
 		if (!target) throw new Error("This repository has no DID on its spindle yet.");

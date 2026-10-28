@@ -10,6 +10,7 @@
 	import { knotFor } from "#lib/api/repo.ts";
 	import type { RecordView, RepoRecord } from "#lib/api/records.ts";
 	import { deleteRepo, editManifest, setDefaultBranch } from "#lib/api/repoSettings.ts";
+	import { agentActingAs } from "#lib/api/actAs.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { guardUnsavedChanges } from "#lib/unsavedChanges.ts";
 	import type { RepoInfo } from "#lib/components/repo/types.ts";
@@ -42,9 +43,10 @@
 		labels: LabelView[];
 		owner: boolean;
 		bobbinUrl: string;
+		actAs?: Did | null;
 	}
 
-	let { repo, record, branches, labels, owner, bobbinUrl }: Props = $props();
+	let { repo, record, branches, labels, owner, bobbinUrl, actAs }: Props = $props();
 
 	const auth = getAuth();
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}/settings`);
@@ -96,7 +98,7 @@
 	);
 
 	const save = createAction(async () => {
-		const agent = auth.agent;
+		const agent = await agentActingAs(auth.agent, actAs);
 		if (!agent) return;
 		try {
 			if (manifestDirty) {
@@ -139,7 +141,7 @@
 		labelDeleteOpen = true;
 	};
 	const removeLabel = createAction(async (label: LabelView) => {
-		const agent = auth.agent;
+		const agent = await agentActingAs(auth.agent, actAs);
 		if (!agent) return;
 		try {
 			await deleteRepoLabel(agent, knotFor(repo.knot), bobbinUrl, label.uri);
@@ -159,7 +161,7 @@
 		if (!confirmDelete) confirmName = "";
 	});
 	const destroy = createAction(async () => {
-		const agent = auth.agent;
+		const agent = await agentActingAs(auth.agent, actAs);
 		if (!agent) return;
 		await deleteRepo(agent, bobbinUrl, repo);
 		confirmDelete = false;

@@ -7,6 +7,7 @@
 		retryWebhookDelivery,
 		type Delivery
 	} from "#lib/api/webhooks.ts";
+	import { agentActingAs } from "#lib/api/actAs.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
@@ -27,7 +28,7 @@
 	const target = $derived(spindleTargetOf(repo));
 
 	const deliveries = createLoad(async (): Promise<Delivery[]> => {
-		const agent = auth.agent;
+		const agent = await agentActingAs(auth.agent, data.actAs);
 		if (!agent) throw new Error("Sign in to inspect webhook deliveries.");
 		if (!spindle) throw new Error("This repository has no spindle configured.");
 		if (!target) throw new Error("This repository has no DID on its spindle yet.");
@@ -37,7 +38,7 @@
 	type RetryState = "retrying" | "queued";
 	let retries = $state<Record<string, RetryState>>({});
 	const retry = createAction(async (deliveryId: string) => {
-		const agent = auth.agent;
+		const agent = await agentActingAs(auth.agent, data.actAs);
 		if (!agent) throw new Error("Sign in to retry this delivery.");
 		if (!spindle) throw new Error("This repository has no spindle configured.");
 		if (!target) throw new Error("This repository has no DID on its spindle yet.");

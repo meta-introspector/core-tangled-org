@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import { guardUnsavedChanges } from "#lib/unsavedChanges.ts";
+	import { agentActingAs } from "#lib/api/actAs.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { missingPermissions } from "#lib/auth/scopes.ts";
 	import { createAppviewClient } from "#lib/api/appview.ts";
@@ -80,7 +81,7 @@
 
 	const loaded = createLoad(
 		async (): Promise<SitesState | null> => {
-			const agent = auth.agent;
+			const agent = await agentActingAs(auth.agent, data.actAs);
 			const url = sitesUrl;
 			const repo = await data.repo;
 			if (!agent || !url || !repo.repoDid) return null;
@@ -120,7 +121,7 @@
 
 	const save = createAction(
 		async () => {
-			const agent = auth.agent;
+			const agent = await agentActingAs(auth.agent, data.actAs);
 			const url = sitesUrl;
 			const repo = await data.repo;
 			const branch = form.branch.trim();
@@ -143,7 +144,7 @@
 
 	const disable = createAction(
 		async () => {
-			const agent = auth.agent;
+			const agent = await agentActingAs(auth.agent, data.actAs);
 			const url = sitesUrl;
 			const repo = await data.repo;
 			if (!agent || !url || !repo.repoDid) return;
@@ -159,7 +160,7 @@
 	// the deploy only queues; outcomes land in the deploy history
 	const redeploy = createAction(
 		async (): Promise<boolean> => {
-			const agent = auth.agent;
+			const agent = await agentActingAs(auth.agent, data.actAs);
 			const url = sitesUrl;
 			const repo = await data.repo;
 			if (!agent || !url || !repo.repoDid) return false;

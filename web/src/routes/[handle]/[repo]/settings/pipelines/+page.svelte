@@ -9,6 +9,7 @@
 	import { serviceDidForHost } from "#lib/auth/agent.ts";
 	import { spindleTargetOf } from "#lib/api/spindlewrite.ts";
 	import { listSecrets, removeSecret, type Secret } from "#lib/api/secrets.ts";
+	import { agentActingAs } from "#lib/api/actAs.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import ServicePicker, {
 		OTHER_SERVICE,
@@ -69,7 +70,7 @@
 	};
 
 	const save = createAction(async () => {
-		const agent = auth.agent;
+		const agent = await agentActingAs(auth.agent, data.actAs);
 		if (!agent) return;
 		if (choice === OTHER_SERVICE && remember && address.trim()) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl, agent });
@@ -104,7 +105,7 @@
 
 	// spindle service auth needs the browser agent, so this cannot load in +page.ts
 	const secrets = createLoad(async (): Promise<Secret[] | null> => {
-		const agent = auth.agent;
+		const agent = await agentActingAs(auth.agent, data.actAs);
 		const spindle = repo.spindle ? new URL(serviceUrlFor(repo.spindle)) : null;
 		const target = spindleTargetOf(repo);
 		if (!agent || !spindle || !target) return null;
@@ -112,7 +113,7 @@
 	});
 
 	const drop = createAction(async (key: string) => {
-		const agent = auth.agent;
+		const agent = await agentActingAs(auth.agent, data.actAs);
 		const spindle = repo.spindle ? new URL(serviceUrlFor(repo.spindle)) : null;
 		const target = spindleTargetOf(repo);
 		if (!agent || !spindle || !target) return;

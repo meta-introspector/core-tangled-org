@@ -4,6 +4,7 @@
 	import { createAction } from "#lib/action.svelte.ts";
 	import { validateRepoName } from "#lib/api/repoCreate.ts";
 	import { renameRepo } from "#lib/api/repoSettings.ts";
+	import { agentActingAs } from "#lib/api/actAs.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import CopyButton from "#lib/components/ui/CopyButton.svelte";
@@ -28,7 +29,7 @@
 	const valid = $derived(name.trim().length > 0 && name.trim() !== repo.name);
 
 	const rename = createAction(async () => {
-		const agent = auth.agent;
+		const agent = await agentActingAs(auth.agent, data.actAs);
 		if (!agent) return;
 		const next = validateRepoName(name.trim());
 		await renameRepo(agent, data.publicConfig.bobbinUrl, repo, next);

@@ -22,6 +22,7 @@
 			{labels}
 			owner={data.access.canAdminister}
 			bobbinUrl={data.publicConfig.bobbinUrl}
+			actAs={data.actAs}
 		/>
 	{/key}
 </Pending>

@@ -15,6 +15,7 @@
 		type WebhookActivation,
 		type WebhookEventSelection
 	} from "#lib/api/webhooks.ts";
+	import { agentActingAs } from "#lib/api/actAs.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
@@ -59,7 +60,7 @@
 	const valid = $derived(isWebhookUrl(draft.url) && selected.length > 0);
 
 	const add = createAction(async () => {
-		const agent = auth.agent;
+		const agent = await agentActingAs(auth.agent, data.actAs);
 		if (!agent || !valid) return;
 		if (!spindle) throw new Error("Choose a spindle before adding a webhook.");
 		if (!target) throw new Error("This repository has no DID on its spindle yet.");

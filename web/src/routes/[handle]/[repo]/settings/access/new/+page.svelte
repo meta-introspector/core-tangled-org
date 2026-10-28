@@ -4,6 +4,7 @@
 	import { createAction } from "#lib/action.svelte.ts";
 	import { addCollaborator } from "#lib/api/repoSettings.ts";
 	import type { ActorSuggestion } from "#lib/api/search.ts";
+	import { agentActingAs } from "#lib/api/actAs.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ActorInput from "#lib/components/ui/ActorInput.svelte";
@@ -24,7 +25,7 @@
 	let actor = $state<ActorSuggestion>();
 
 	const invite = createAction(async () => {
-		const agent = auth.agent;
+		const agent = await agentActingAs(auth.agent, data.actAs);
 		if (!agent || !actor) return;
 		if (!repo.repoDid) throw new Error("This repository has no DID on its knot yet.");
 		await addCollaborator(agent, repo.knot, repo.repoDid, actor.did);

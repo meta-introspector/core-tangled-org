@@ -4,6 +4,7 @@
 	import { createAction } from "#lib/action.svelte.ts";
 	import type { CollaboratorView } from "#lib/api/collaborators.ts";
 	import { removeCollaborator } from "#lib/api/repoSettings.ts";
+	import { agentActingAs } from "#lib/api/actAs.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -31,7 +32,7 @@
 	};
 
 	const remove = createAction(async (subject: string) => {
-		const agent = auth.agent;
+		const agent = await agentActingAs(auth.agent, data.actAs);
 		if (!agent || !repo.repoDid) return;
 		await removeCollaborator(agent, repo.knot, repo.repoDid, subject);
 		await refreshAll();
