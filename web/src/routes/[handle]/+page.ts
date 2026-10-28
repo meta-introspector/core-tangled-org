@@ -95,11 +95,7 @@ export const load: PageLoad = async (event) => {
 			return { tab: "settings" as const };
 		case "starred": {
 			const stars = identity.then(({ did }) =>
-				cached(`profile:${viewerDid}:${did}:starred:${page}`, 30_000, () =>
-					fetchStarredPage(ctx, { did: did as Did, viewerDid, offset }).then(
-						(page) => page.items
-					)
-				)
+				fetchStarredPage(ctx, { did, viewerDid, page })
 			);
 			return settle({ tab: "starred" as const, page, stars: stream(stars) });
 		}

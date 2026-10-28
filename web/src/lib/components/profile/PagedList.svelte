@@ -17,7 +17,7 @@
 	import ListViewSwitch from "#lib/components/profile/ListViewSwitch.svelte";
 	import { listView } from "#lib/components/profile/listView.svelte.ts";
 	import { pageRows, type OffsetPager } from "#lib/components/profile/pagination.svelte.ts";
-	import { currentPage, pushPage } from "#lib/pagination.svelte.ts";
+	import { currentPage, pushPage, replacePage } from "#lib/pagination.svelte.ts";
 
 	interface Props {
 		pager: OffsetPager<T>;
@@ -60,6 +60,14 @@
 	$effect(() => {
 		const target = currentPage();
 		untrack(() => void follow(target));
+	});
+
+	$effect(() => {
+		const { state, items } = pager;
+		if (state.kind === "at-page" && items.length === 0 && state.page > pages) {
+			const last = pages;
+			untrack(() => replacePage(last));
+		}
 	});
 
 	const select = async (target: number) => {

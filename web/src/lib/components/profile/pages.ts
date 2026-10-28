@@ -30,6 +30,8 @@ import {
 	profileModeration
 } from "#lib/api/moderationLabels.ts";
 import { fetchPage } from "#lib/api/pagination.ts";
+import { cached } from "#lib/api/cache.ts";
+import { offsetFor } from "#lib/pagination.ts";
 import {
 	IdentityCache,
 	INVALID_HANDLE,
@@ -349,22 +351,73 @@ export const fetchStringsPage = async (
 export interface StarredPageOptions {
 	did: string;
 	viewerDid?: string;
-	offset?: number;
-	limit?: number;
+	page?: number;
 }
 
-export const fetchStarredPage = async (
+export interface StarredPage {
+	items: StarData[];
+	dropped: number;
+}
+
+interface StarredWindow {
+	items: StarData[];
+	scanned: number;
+}
+
+const fetchStarredWindow = async (
 	ctx: BobbinContext,
-	{ did, viewerDid, offset, limit = PROFILE_PAGE_LIMIT }: StarredPageOptions
-): Promise<ListPage<StarData>> => {
+	did: string,
+	viewerDid: string | undefined,
+	index: number
+): Promise<StarredWindow> => {
 	const page = await enrich<RecordPage<OrgTangledFeedStar.Main>>(ctx, {
 		xrpc: "org.tangled.feed.listStarsBy",
-		params: { subject: did, limit, offset },
+		params: {
+			subject: did,
+			limit: PROFILE_PAGE_LIMIT,
+			offset: offsetFor(index + 1, PROFILE_PAGE_LIMIT)
+		},
 		enrich: [target(STAR_SUBJECT_DOCS, ["items[].value.subject.record.uri"])]
 	});
 	return {
 		items: await resolveStars(ctx, page.data, page.output.items, viewerDid),
-		cursor: page.output.cursor
+		scanned: page.output.items.length
+	};
+};
+
+const starredWindow = (
+	ctx: BobbinContext,
+	did: string,
+	viewerDid: string | undefined,
+	index: number
+) =>
+	cached(`profile:${viewerDid}:${did}:starred:${index}`, 30_000, () =>
+		fetchStarredWindow(ctx, did, viewerDid, index)
+	);
+
+// temporary fix: bobbin keeps listing and counting stars whose repo or string
+// was deleted, so those stars resolve to nothing and raw offset pages come up
+// short. pages are cut from the resolved stars instead, reading further
+// windows to fill each page. the real fix belongs in bobbin: listStarsBy and
+// countStarsBy should skip stars whose subject is gone, and this can go once
+// that lands
+export const fetchStarredPage = async (
+	ctx: BobbinContext,
+	{ did, viewerDid, page = 1 }: StarredPageOptions
+): Promise<StarredPage> => {
+	const end = page * PROFILE_PAGE_LIMIT;
+	const windows = await Promise.all(
+		Array.from({ length: page }, (_, index) => starredWindow(ctx, did, viewerDid, index))
+	);
+	const resolved = () => windows.reduce((sum, window) => sum + window.items.length, 0);
+	while (windows.at(-1)?.scanned === PROFILE_PAGE_LIMIT && resolved() < end) {
+		windows.push(await starredWindow(ctx, did, viewerDid, windows.length));
+	}
+	const items = windows.flatMap((window) => window.items);
+	const scanned = windows.reduce((sum, window) => sum + window.scanned, 0);
+	return {
+		items: items.slice(end - PROFILE_PAGE_LIMIT, end),
+		dropped: scanned - items.length
 	};
 };
 

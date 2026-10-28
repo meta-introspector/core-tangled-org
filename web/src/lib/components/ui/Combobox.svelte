@@ -82,6 +82,7 @@
 		origin?: PopoverOrigin;
 		freezePosition?: boolean;
 		checkboxes?: boolean;
+		matchTriggerWidth?: boolean;
 	}
 
 	let {
@@ -112,7 +113,8 @@
 		filter = true,
 		origin,
 		freezePosition = false,
-		checkboxes = false
+		checkboxes = false,
+		matchTriggerWidth = false
 	}: Props = $props();
 
 	const panelId = $props.id();
@@ -360,6 +362,7 @@
 		bind:this={panelEl}
 		id={panelId}
 		data-align={align}
+		data-match-trigger={matchTriggerWidth ? "" : undefined}
 		popover="auto"
 		ontoggle={onPanelToggle}
 		style={frozenPosition
@@ -482,6 +485,10 @@
 
 		.combobox-panel[data-align="right"] {
 			position-area: block-end span-inline-start;
+		}
+
+		.combobox-panel[data-match-trigger] {
+			width: anchor-size(width);
 		}
 	}
 </style>

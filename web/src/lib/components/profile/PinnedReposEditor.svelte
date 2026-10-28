@@ -282,6 +282,7 @@
 					searchPlaceholder="Search your repositories…"
 					emptyLabel={searching ? "Searching…" : "No repositories found"}
 					class="h-full"
+					matchTriggerWidth
 				/>
 			</li>
 		{/if}

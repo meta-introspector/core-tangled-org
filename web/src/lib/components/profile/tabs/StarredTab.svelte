@@ -7,13 +7,16 @@
 	import PagedList from "#lib/components/profile/PagedList.svelte";
 	import { listView } from "#lib/components/profile/listView.svelte.ts";
 	import { createOffsetPager, pageCount } from "#lib/components/profile/pagination.svelte.ts";
-	import { PROFILE_PAGE_LIMIT, fetchStarredPage } from "#lib/components/profile/pages.ts";
+	import {
+		PROFILE_PAGE_LIMIT,
+		fetchStarredPage,
+		type StarredPage
+	} from "#lib/components/profile/pages.ts";
 	import repoRepocardWithStarButton from "#lib/bones/repo-repocard--with-star-button.bones.json";
-	import type { StarData } from "#lib/components/profile/types.ts";
 
 	interface Props {
 		initialPage: number;
-		initial: StarData[];
+		initial: StarredPage;
 		total: number;
 		did: string;
 	}
@@ -22,25 +25,30 @@
 
 	const auth = getAuth();
 
+	let dropped = $state(untrack(() => initial.dropped));
+
 	const pager = createOffsetPager(
-		untrack(() => ({ page: initialPage, items: initial })),
+		untrack(() => ({ page: initialPage, items: initial.items })),
 		PROFILE_PAGE_LIMIT,
-		(offset) => {
+		async (offset) => {
 			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
-			return fetchStarredPage(ctx, {
+			const page = await fetchStarredPage(ctx, {
 				did,
 				viewerDid: auth.currentDid ?? undefined,
-				offset
-			}).then((p) => p.items);
+				page: offset / PROFILE_PAGE_LIMIT + 1
+			});
+			dropped = Math.max(dropped, page.dropped);
+			return page.items;
 		}
 	);
-	const pages = $derived(pageCount(total, PROFILE_PAGE_LIMIT));
+	const listed = $derived(Math.max(total - dropped, 0));
+	const pages = $derived(pageCount(listed, PROFILE_PAGE_LIMIT));
 </script>
 
 <PagedList
 	{pager}
 	{pages}
-	{total}
+	total={listed}
 	title="Starred"
 	switchable
 	emptyMessage="No stars yet."

@@ -75,6 +75,48 @@ const requestBody = (fetchMock: ReturnType<typeof vi.fn>, index = 0) => {
 };
 
 describe("fetchStarredPage", () => {
+	it("fills a page past stars whose repo is gone", async () => {
+		const ids = Array.from({ length: 70 }, (_, index) => `r${index}`);
+		const gone = new Set(["r5", "r40"]);
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockImplementation(async (_, init) => {
+			const { xrpc, params } = JSON.parse(String(init?.body)) as {
+				xrpc: string;
+				params: { offset?: number; limit: number; dids?: string[] };
+			};
+			if (xrpc === "org.tangled.repo.getReposByRepoDids") {
+				const items = (params.dids ?? [])
+					.filter((did) => !gone.has(did.split(":").at(-1) ?? ""))
+					.map((did) => ({
+						uri: `at://${did}/org.tangled.repo.manifest/self`,
+						value: {
+							declaration: { owner: "did:plc:bob", name: did },
+							createdAt: "2026-08-01T00:00:00Z"
+						}
+					}));
+				return Response.json({ output: { items }, data: {} });
+			}
+			const offset = params.offset ?? 0;
+			const items = ids
+				.slice(offset, offset + params.limit)
+				.map((id) =>
+					star(id, { $type: "org.tangled.feed.star#repo", identity: `did:plc:${id}` })
+				);
+			return Response.json({ output: { items }, data: {} });
+		});
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
+
+		const first = await fetchStarredPage(ctx, { did: "did:plc:alice" });
+		const second = await fetchStarredPage(ctx, { did: "did:plc:alice", page: 2 });
+		const third = await fetchStarredPage(ctx, { did: "did:plc:alice", page: 3 });
+
+		const live = ids.filter((id) => !gone.has(id));
+		const rkeys = (page: typeof first) => page.items.map((item) => item.uri.split("/").at(-1));
+		expect(rkeys(first)).toEqual(live.slice(0, 30));
+		expect(rkeys(second)).toEqual(live.slice(30, 60));
+		expect(rkeys(third)).toEqual(live.slice(60));
+		expect(third.dropped).toBe(2);
+	});
+
 	it("only requests minidocs for string URI subjects", async () => {
 		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
 			Response.json({

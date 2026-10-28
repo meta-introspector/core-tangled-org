@@ -20,3 +20,6 @@ export const currentPage = () => pageParam(currentUrl());
 export const gotoPage = (nextPage: number) => void goto(pageHref(nextPage));
 
 export const pushPage = (nextPage: number) => void goto(pageHref(nextPage), { shallow: true });
+
+export const replacePage = (nextPage: number) =>
+	void goto(pageHref(nextPage), { shallow: true, replace: true });
