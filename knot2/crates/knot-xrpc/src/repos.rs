@@ -522,36 +522,45 @@ pub(crate) async fn populate<H: HttpTransport, C: Clock>(
     kind: crate::forks::SourceKind,
 ) -> Result<Vec<knot_lfs::LfsOid>, XrpcError> {
     let tips = fork.refs.tips();
-    let scratch = state.layout.scratch_dir().to_path_buf();
-    std::fs::create_dir_all(&scratch).map_err(|error| XrpcError::internal(error.to_string()))?;
-    let staged_tips = tips.clone();
-    let pack = tempfile::Builder::new()
-        .prefix("import-pack.")
-        .tempfile_in(&scratch)
-        .map_err(|error| XrpcError::internal(error.to_string()))?;
-    crate::forks::fetch_pack_into(
-        state,
-        &fork.upstream,
-        knot_pack::WantOids::new(tips.clone()),
-        knot_pack::HaveOids::default(),
-        fork.refs.object_format,
-        state.byte_limits.import_pack.get(),
-        pack.path(),
-    )
-    .await?;
+    let pack = match tips.is_empty() {
+        true => None,
+        false => {
+            let scratch = state.layout.scratch_dir().to_path_buf();
+            std::fs::create_dir_all(&scratch)
+                .map_err(|error| XrpcError::internal(error.to_string()))?;
+            let pack = tempfile::Builder::new()
+                .prefix("import-pack.")
+                .tempfile_in(&scratch)
+                .map_err(|error| XrpcError::internal(error.to_string()))?;
+            crate::forks::fetch_pack_into(
+                state,
+                &fork.upstream,
+                knot_pack::WantOids::new(tips.clone()),
+                knot_pack::HaveOids::default(),
+                fork.refs.object_format,
+                state.byte_limits.import_pack.get(),
+                pack.path(),
+            )
+            .await?;
+            Some(pack)
+        }
+    };
     let layout = state.layout.clone();
     let index = Arc::clone(&state.index);
     let cob_locks = Arc::clone(&state.cob_locks);
     let placed = repo_did.clone();
     let origin = fork.origin.clone();
     let refs = fork.refs.clone();
+    let staged_tips = tips.clone();
     run_blocking(move || {
         let _guard = cob_locks.repo(&placed);
         if !matches!(index.owner_of(&placed), Resolved::Ready(Some(_))) {
             return Err(XrpcError::conflict("repository was deleted during import"));
         }
         let repo = layout.open(&placed)?;
-        crate::forks::ingest_pack(&repo, pack.path(), &staged_tips, &[])?;
+        if let Some(pack) = &pack {
+            crate::forks::ingest_pack(&repo, pack.path(), &staged_tips, &[])?;
+        }
         crate::forks::apply_source_refs(&repo, &refs, &origin, kind)
     })
     .await?;

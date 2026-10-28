@@ -4933,6 +4933,55 @@ mod fork_endpoints {
     }
 
     #[tokio::test]
+    async fn an_import_of_a_source_without_commits_lands_present_and_empty() {
+        let world = import_world();
+        let _ = kelp_source(&world, &[]).await;
+        let did = import_of(&world, &source_url(&RepoRkey::new("kelp").unwrap())).await;
+
+        crate::imports::run_one(&world.state, &did).await;
+        assert_eq!(
+            import_status_for(&world, &world.member, &did).await,
+            json!({ "status": "present" })
+        );
+        let imported = world.layout.open(&did).unwrap();
+        assert_eq!(imported.find_ref(&main_ref()).unwrap(), None);
+        knot_pack::advertise_upload_v0(&imported).unwrap();
+        knot_pack::advertise_upload(&imported).unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_import_of_lfs_pointers_into_a_knot_without_an_lfs_store_is_partial() {
+        let world = import_world();
+        let pointer = |digit: char| {
+            format!(
+                "version https://git-lfs.github.com/spec/v1\noid sha256:{}\nsize 12\n",
+                digit.to_string().repeat(64)
+            )
+        };
+        let (first, second) = (pointer('a'), pointer('b'));
+        let (_, tips) = kelp_source(&world, &[("reef.bin", &first), ("tide.bin", &second)]).await;
+        let did = import_of(&world, &source_url(&RepoRkey::new("kelp").unwrap())).await;
+
+        crate::imports::run_one(&world.state, &did).await;
+        assert_eq!(
+            world
+                .layout
+                .open(&did)
+                .unwrap()
+                .find_ref(&main_ref())
+                .unwrap(),
+            Some(tips[1])
+        );
+        assert_eq!(
+            import_status_for(&world, &world.member, &did).await,
+            json!({
+                "status": "partial",
+                "reason": "this knot doesn't store lfs objects; 2 lfs objects weren't imported"
+            })
+        );
+    }
+
+    #[tokio::test]
     async fn import_status_omits_both_for_a_repo_not_made_from_a_source() {
         let world = import_world();
         let did = create_repo_helper(&world, "kelp").await;

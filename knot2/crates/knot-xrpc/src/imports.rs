@@ -396,7 +396,13 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
                 job.error = None;
             } else {
                 job.state = ImportState::Partial;
-                job.error = Some(format!("{} lfs objects are still missing", missing.len()));
+                job.error = Some(match state.lfs {
+                    Some(_) => format!("{} lfs objects are still missing", missing.len()),
+                    None => format!(
+                        "this knot doesn't store lfs objects; {} lfs objects weren't imported",
+                        missing.len()
+                    ),
+                });
             }
             persist(&job, &repo_path);
             true
