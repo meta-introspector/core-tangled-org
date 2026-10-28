@@ -4,22 +4,24 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sort"
-	"strings"
 	"sync"
 	"testing"
 )
 
 // fakeKV is a minimal in-memory stand-in for the Cloudflare KV REST API:
-// PUT /values/<key> stores, GET /keys lists (with cursor pagination).
+// PUT /bulk stores a batch, GET /keys lists (with cursor pagination).
 type fakeKV struct {
 	mu      sync.Mutex
 	values  map[string]string
 	fail429 int // number of PUTs to fail with 429 before succeeding
 	puts    int // total PUTs seen
+	batches []int
 }
 
 func newFakeKV(fail429 int) *fakeKV {
@@ -28,7 +30,7 @@ func newFakeKV(fail429 int) *fakeKV {
 
 func (f *fakeKV) handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/values/") {
+		if r.Method == http.MethodPut && r.URL.Path == "/bulk" {
 			f.mu.Lock()
 			f.puts++
 			if f.puts <= f.fail429 {
@@ -36,9 +38,17 @@ func (f *fakeKV) handler() http.Handler {
 				http.Error(w, `{"success":false,"errors":[{"code":8000013,"message":"rate limited"}]}`, http.StatusTooManyRequests)
 				return
 			}
-			key := strings.TrimPrefix(r.URL.Path, "/values/")
-			body, _ := io.ReadAll(r.Body)
-			f.values[key] = string(body)
+			var pairs []kvPair
+			err := json.NewDecoder(r.Body).Decode(&pairs)
+			if err != nil || len(pairs) > bulkMax {
+				f.mu.Unlock()
+				http.Error(w, "bad bulk body", http.StatusBadRequest)
+				return
+			}
+			for _, p := range pairs {
+				f.values[p.Key] = p.Value
+			}
+			f.batches = append(f.batches, len(pairs))
 			f.mu.Unlock()
 			io.WriteString(w, `{"success":true}`)
 			return
@@ -193,7 +203,7 @@ func TestPutRetriesTransientFailure(t *testing.T) {
 	db := openTestDB(t, [][4]any{
 		{"did:plc:alice", "alice@example.com", 1, 1},
 	})
-	kv := newFakeKV(1) // first PUT 429s, then succeeds
+	kv := newFakeKV(1) // first bulk PUT 429s, then succeeds
 	runAgainst(t, kv, db)
 
 	kv.mu.Lock()
@@ -203,5 +213,23 @@ func TestPutRetriesTransientFailure(t *testing.T) {
 	}
 	if got := kv.values["__primary:did:plc:alice"]; got != "alice@example.com" {
 		t.Errorf("primary after retry = %q, want alice@example.com", got)
+	}
+}
+
+func TestWritesSplitIntoBulkBatches(t *testing.T) {
+	var rows [][4]any
+	for i := range bulkMax + 5 {
+		rows = append(rows, [4]any{fmt.Sprintf("did:plc:u%d", i), fmt.Sprintf("u%d@example.com", i), 1, 0})
+	}
+	kv := newFakeKV(0)
+	runAgainst(t, kv, openTestDB(t, rows))
+
+	kv.mu.Lock()
+	defer kv.mu.Unlock()
+	if want := []int{bulkMax, 5}; !slices.Equal(kv.batches, want) {
+		t.Errorf("batches = %v, want %v", kv.batches, want)
+	}
+	if len(kv.values) != bulkMax+5 {
+		t.Errorf("stored %d keys, want %d", len(kv.values), bulkMax+5)
 	}
 }

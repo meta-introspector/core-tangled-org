@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -27,11 +28,15 @@ import (
 // lowercased keys) → did; phase 2 writes `__primary:<did>` → primary email.
 // writes are idempotent, so a failed run can simply be re-run.
 
-var httpClient = &http.Client{Timeout: 30 * time.Second}
+var httpClient = &http.Client{Timeout: 2 * time.Minute}
 
-// ~20 writes/s keeps us comfortably inside the KV REST write quota
-// (~1200/min) over a multi-minute run.
-const writeDelay = 50 * time.Millisecond
+// the kv bulk endpoint takes at most 10,000 pairs per request
+const bulkMax = 10_000
+
+type kvPair struct {
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
 
 func main() {
 	flag.Parse()
@@ -104,27 +109,21 @@ func run(ctx context.Context, db *sql.DB, apiToken, baseURL string) error {
 
 	fmt.Printf("  %d verified emails (%d distinct keys), %d primary\n", len(verified), len(emailKeys), len(primaryKeys))
 
+	emailPairs := make([]kvPair, 0, len(emailKeys))
 	for _, key := range emailKeys {
-		if err := putValue(ctx, apiToken, baseURL, key, byKey[key].did); err != nil {
-			return fmt.Errorf("phase 1: %w", err)
-		}
-		select {
-		case <-time.After(writeDelay):
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+		emailPairs = append(emailPairs, kvPair{key, byKey[key].did})
+	}
+	if err := putBulk(ctx, apiToken, baseURL, emailPairs); err != nil {
+		return fmt.Errorf("phase 1: %w", err)
 	}
 	fmt.Printf("  wrote %d email → did\n", len(emailKeys))
 
+	primaryPairs := make([]kvPair, 0, len(primaryKeys))
 	for _, key := range primaryKeys {
-		if err := putValue(ctx, apiToken, baseURL, key, primaryByKey[key]); err != nil {
-			return fmt.Errorf("phase 2: %w", err)
-		}
-		select {
-		case <-time.After(writeDelay):
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+		primaryPairs = append(primaryPairs, kvPair{key, primaryByKey[key]})
+	}
+	if err := putBulk(ctx, apiToken, baseURL, primaryPairs); err != nil {
+		return fmt.Errorf("phase 2: %w", err)
 	}
 	fmt.Printf("  wrote %d __primary:did → email\n", len(primaryKeys))
 
@@ -196,30 +195,42 @@ func attempt(ctx context.Context, fn func() error) error {
 	return err
 }
 
-func putValue(ctx context.Context, apiToken, baseURL, key, value string) error {
-	target := baseURL + "values/" + url.PathEscape(key)
-	return attempt(ctx, func() error {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPut, target, strings.NewReader(value))
+func putBulk(ctx context.Context, apiToken, baseURL string, pairs []kvPair) error {
+	for start := 0; start < len(pairs); start += bulkMax {
+		batch := pairs[start:min(start+bulkMax, len(pairs))]
+		body, err := json.Marshal(batch)
 		if err != nil {
 			return err
 		}
-		req.Header.Set("Authorization", "Bearer "+apiToken)
-		req.Header.Set("Content-Type", "text/plain")
-		resp, err := httpClient.Do(req)
+		err = attempt(ctx, func() error { return putBatch(ctx, apiToken, baseURL+"bulk", body) })
 		if err != nil {
-			return &retryableError{err}
+			return fmt.Errorf("pairs %d-%d: %w", start, start+len(batch), err)
 		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-			return nil
-		}
-		err = fmt.Errorf("put %q: %s: %s", key, resp.Status, body)
-		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
-			return &retryableError{err}
-		}
+	}
+	return nil
+}
+
+func putBatch(ctx context.Context, apiToken, target string, body []byte) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, target, bytes.NewReader(body))
+	if err != nil {
 		return err
-	})
+	}
+	req.Header.Set("Authorization", "Bearer "+apiToken)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return &retryableError{err}
+	}
+	defer resp.Body.Close()
+	msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return nil
+	}
+	err = fmt.Errorf("bulk put: %s: %s", resp.Status, msg)
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+		return &retryableError{err}
+	}
+	return err
 }
 
 func listKeyCount(ctx context.Context, apiToken, baseURL string) (int, error) {
