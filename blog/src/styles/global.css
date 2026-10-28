@@ -72,8 +72,9 @@ html {
         @apply my-lg;
     }
 
+    /* markup.css rules h1 and h2 off like a readme; a post's headings stand alone */
     .post :is(h1, h2, h3, h4, h5, h6) {
-        @apply mt-3xl mb-md;
+        @apply mt-3xl mb-md border-b-0 pb-0;
     }
 
     .post :is(h1, h2, h3, h4, h5, h6) + * {

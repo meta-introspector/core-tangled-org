@@ -30,8 +30,7 @@ each other. Forges offered convenience in exchange for centralisation.
 But the centralised forge is crumbling. Relying on someone else for uptime, for
 features, and to be a good steward of your code hasn't played out well. What
 *has* stood the test of time is email: Git to move the code, and email -- an
-open protocol -- to talk about it. At the cost of user experience, if that's
-need mentioning.
+open protocol -- to talk about it. At the cost of user experience, however.
 
 <ForgeTimeline client:visible={{ rootMargin: "200px" }} />
 
@@ -48,9 +47,15 @@ else.
 Owning your infrastructure also means you can hack on, extend and customise
 your forge as you see fit. Because Tangled is built on the AT Protocol, you can
 build your own extensions, subscribe to the firehose, or even write entirely
-custom knots, spindles and UIs. In an age of hyper-personalised software, it
-only makes sense that the place you build software can be personalised too.
-Tangled is incredibly [agent
+custom knots, like [this one](https://tangled.org/anirudh.fi/csk) that runs on
+Cloudflare Workers and uses Pierre's [code.storage](https://code.storage) for
+git storage. Or an entirely custom spindle such as
+[mitchellh.com/tack](https://tangled.org/mitchellh.com/tack). Go even further
+and host our ultralight API server and build your own custom forge.
+
+Agents have made building such hyper-personalized software trivial, and
+especially so when software is designed with hackability in mind from the
+get-go. Tangled is incredibly [agent
 friendly](https://tangled.org/docs/api/bobbin/).
 
 The future of software engineering may be a moving target, but our bets
