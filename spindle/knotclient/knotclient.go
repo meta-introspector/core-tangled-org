@@ -79,7 +79,10 @@ func (c *Client) KnotOf(ctx context.Context, repo syntax.DID) (Knot, error) {
 	}
 	svc, ok := ident.Services[repoident.KnotServiceID]
 	if !ok || svc.Type != repoident.KnotServiceType {
-		return Knot{}, fmt.Errorf("%s: %w", repo, ErrNoKnot)
+		svc, ok = ident.Services[repoident.LegacyKnotServiceID]
+		if !ok || svc.Type != repoident.LegacyKnotServiceType {
+			return Knot{}, fmt.Errorf("%s: %w", repo, ErrNoKnot)
+		}
 	}
 	u, err := url.Parse(svc.URL)
 	if err != nil || u.Host == "" || (u.Scheme != "https" && !(u.Scheme == "http" && c.dev)) {

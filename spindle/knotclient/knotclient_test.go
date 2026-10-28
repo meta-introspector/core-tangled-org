@@ -52,8 +52,9 @@ func TestKnotOf(t *testing.T) {
 
 func TestKnotOfWithoutService(t *testing.T) {
 	for name, services := range map[string]map[string]identity.ServiceEndpoint{
-		"none":       {},
-		"wrong type": {"tangled_knot": {Type: "Other", URL: "https://knot.test"}},
+		"none":              {},
+		"wrong type":        {"tangled_knot": {Type: "Other", URL: "https://knot.test"}},
+		"legacy wrong type": {"atproto_pds": {Type: "Other", URL: "https://knot.test"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, _ := testClient(t, http.NotFoundHandler(), services)
@@ -61,6 +62,17 @@ func TestKnotOfWithoutService(t *testing.T) {
 				t.Errorf("err = %v, want ErrNoKnot", err)
 			}
 		})
+	}
+}
+
+func TestKnotOfFallsBackToTheLegacyPdsService(t *testing.T) {
+	dir := identity.NewMockDirectory()
+	dir.Insert(identity.Identity{DID: testRepo, Services: map[string]identity.ServiceEndpoint{
+		"atproto_pds": {Type: "AtprotoPersonalDataServer", URL: "https://knot1.test"},
+	}})
+	k, err := New(dir, nil, false).KnotOf(context.Background(), testRepo)
+	if err != nil || k.Host != "knot1.test" {
+		t.Errorf("knot = %+v, err %v, want the legacy pds endpoint", k, err)
 	}
 }
 

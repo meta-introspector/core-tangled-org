@@ -58,10 +58,13 @@ struct DescribedService {
 }
 
 fn knot_host(did: &Did<DefaultStr>, services: &[DescribedService]) -> Option<String> {
-    let service = services.iter().find(|service| {
-        service.id == "#tangled_knot"
-            || service.id.strip_prefix(did.as_str()) == Some("#tangled_knot")
-    })?;
+    let find = |id: &str| {
+        services
+            .iter()
+            .find(|service| service.id == id || service.id.strip_prefix(did.as_str()) == Some(id))
+    };
+    // TODO(post-1.0): remove legacy `#atproto_pds` fallback
+    let service = find("#tangled_knot").or_else(|| find("#atproto_pds"))?;
     let url = Url::parse(service.endpoint.as_str()?).ok()?;
     Some(url[url::Position::BeforeHost..url::Position::AfterPort].to_owned())
 }
@@ -622,7 +625,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn repo_knot_is_none_for_a_doc_with_only_a_pds() {
+    async fn repo_knot_falls_back_to_the_legacy_pds_service() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/xrpc/com.atproto.repo.describeRepo"))
@@ -635,6 +638,6 @@ mod tests {
             .await;
 
         let knot = client(&server).await.repo_knot(&did("did:plc:kelp")).await;
-        assert_eq!(knot.unwrap(), None);
+        assert_eq!(knot.unwrap().as_deref(), Some("pds.example.com"));
     }
 }
