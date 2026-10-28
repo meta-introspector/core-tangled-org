@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { expect } from "storybook/test";
 	import PipelineCard from "#lib/components/repo/pipelines/PipelineCard.svelte";
 	import { pipelines } from "#fixtures/pipelines.ts";
 
@@ -25,6 +26,13 @@
 	args={{
 		pipeline: mixed,
 		forkLabels: Promise.resolve({ "did:plc:mockfork": "alice.tngl.sh/core" })
+	}}
+	play={async ({ canvas }) => {
+		await expect(await canvas.findByRole("link", { name: "Open PR" })).toHaveAttribute(
+			"href",
+			"/tangled.org/core/pulls/42"
+		);
+		await expect(canvas.getByText("master")).toBeVisible();
 	}}
 />
 <Story

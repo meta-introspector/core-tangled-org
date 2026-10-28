@@ -1,6 +1,7 @@
 import { createBobbinClient, type BobbinContext, type QueryValue } from "#lib/api/client.ts";
 import type { XrpcRequestInit } from "#lib/api/client.ts";
 import { hostForKnot, jsonGet } from "#lib/api/_request.ts";
+import { didFromUri, rkeyFromUri } from "#lib/api/uri.ts";
 import { publicOnly } from "#lib/publicFetch.ts";
 import type * as GetPipeline from "#lib/api/lexicons/types/org/tangled/ci/getPipeline.ts";
 import type * as CiDefs from "#lib/api/lexicons/types/org/tangled/ci/defs.ts";
@@ -51,12 +52,17 @@ const toTrigger = (trigger: CiDefs.Pipeline["trigger"], repoDid?: string): Pipel
 			return { kind: "push", targetRef: trigger.ref.replace(/^refs\/(?:heads|tags)\//, "") };
 		case "org.tangled.event.pullRequest": {
 			const sourceRepo = trigger.sourceRepo ?? "";
+			const pull = trigger.pull;
 			return {
 				kind: "pull_request",
 				targetRef: trigger.targetBranch ?? "",
 				// fork ci labels are handled by the page resolving the name of the fork first
 				sourceLabel: trigger.sourceBranch ?? "",
-				...(sourceRepo && sourceRepo !== repoDid ? { sourceRepo } : {})
+				...(sourceRepo && sourceRepo !== repoDid ? { sourceRepo } : {}),
+				// a pull lives in the repo it targets, whose did path redirects to owner/name
+				...(pull && repoDid && didFromUri(pull) === repoDid
+					? { pullPath: `/${repoDid}/pulls/${rkeyFromUri(pull)}` }
+					: {})
 			};
 		}
 		default:

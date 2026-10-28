@@ -1,3 +1,5 @@
+import { expect } from "@playwright/test";
+
 import { config } from "../harness/config";
 import {
 	type Ctx,
@@ -5,12 +7,14 @@ import {
 	flow,
 	hydrant,
 	knot,
+	link,
 	page,
 	patchId,
 	pullId,
 	rkeyOf,
 	testid,
-	through
+	through,
+	where
 } from "../harness/flow";
 import { until } from "../harness/net";
 import {
@@ -60,6 +64,28 @@ const withDone = (name: string) =>
 onBranches("opening a pull request runs a pull_request pipeline for its head", { ci: true })
 	.pull(pullId, patchId, branches)
 	.step("spindle has a pull request pipeline for the head", pipelineFor("pullRequest", head));
+
+const pullRuns = new WeakMap<Ctx, { id: string; workflow: string }>();
+const pullRun = where("the pull request run", (ctx) => {
+	const run = pullRuns.get(ctx)!;
+	return `${ctx.repo.path}/pipelines/${run.id}/workflow/${run.workflow}`;
+});
+
+onBranches("a pull request run links back to its pull", { ci: true })
+	.pull(pullId, patchId, branches)
+	.step("spindle runs the default workflow for the opened pull", runs("ci.yml", head))
+	.step("remember the run", async (ctx) => {
+		const [run] = await pullPipelines(ctx.repo.did, head(ctx));
+		pullRuns.set(ctx, { id: run.id, workflow: run.workflows![0].id });
+	})
+	.open(pullRun)
+	.sees(link("Open PR"))
+	.click(link("Open PR"))
+	.step("the link lands on the pull", (ctx) =>
+		expect
+			.poll(() => new URL(ctx.page.url()).pathname)
+			.toMatch(new RegExp(`^${ctx.repo.path}/pulls/${rkeyOf(ctx, pullId)}(/|$)`))
+	);
 
 withDone("closing a pull request runs its types: [closed] workflow")
 	.open(page.pull(pullId))

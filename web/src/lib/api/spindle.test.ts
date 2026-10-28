@@ -83,6 +83,39 @@ describe("toPipelineSummary", () => {
 		});
 	});
 
+	it("links a pull request run to its pull", () => {
+		const summary = toPipelineSummary(
+			pipeline({
+				trigger: {
+					$type: "org.tangled.event.pullRequest",
+					targetBranch: "main",
+					pull: "at://did:plc:thisrepo/org.tangled.track.ticket/3mpull"
+				}
+			}),
+			"did:plc:thisrepo"
+		);
+		expect(summary.trigger).toEqual({
+			kind: "pull_request",
+			targetRef: "main",
+			sourceLabel: "",
+			pullPath: "/did:plc:thisrepo/pulls/3mpull"
+		});
+	});
+
+	it("doesn't link a pull that lives in another repo", () => {
+		const summary = toPipelineSummary(
+			pipeline({
+				trigger: {
+					$type: "org.tangled.event.pullRequest",
+					targetBranch: "main",
+					pull: "at://did:plc:someoneelse/org.tangled.track.ticket/3mpull"
+				}
+			}),
+			"did:plc:thisrepo"
+		);
+		expect(summary.trigger).not.toHaveProperty("pullPath");
+	});
+
 	it("keeps a fork's repo did so the page can upgrade the label", () => {
 		const summary = toPipelineSummary(
 			pipeline({
