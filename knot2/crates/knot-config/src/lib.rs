@@ -266,6 +266,19 @@ pub struct AtprotoConfig {
 
     #[config(env = "KNOT_REPO_SIGNING_KEYS")]
     pub repo_signing_keys: Option<std::path::PathBuf>,
+
+    /// Relays that get a com.atproto.sync.requestCrawl for this knot on startup.
+    #[config(env = "KNOT_CRAWLERS", parse_env = comma_separated, default = [
+        "https://relay.fire.hose.cam",
+        "https://relay3.fr.hose.cam",
+        "https://bsky.network",
+        "https://northamerica.firehose.network",
+        "https://europe.firehose.network",
+        "https://asia.firehose.network",
+        "https://atproto.africa",
+        "https://relay.upcloud.world",
+    ])]
+    pub crawlers: Vec<String>,
 }
 
 #[derive(Debug, Config)]
@@ -1370,6 +1383,7 @@ mod tests {
             atproto: AtprotoConfig {
                 plc_directory: Url::parse("https://plc.nel.pet/").unwrap(),
                 repo_signing_keys: None,
+                crawlers: Vec::new(),
             },
             xrpc: XrpcConfig {
                 max_body_bytes: 65_536,

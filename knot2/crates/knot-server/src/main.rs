@@ -832,6 +832,27 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         Arc::clone(&xrpc_state),
         shutdown.clone(),
     ));
+    let config = knot_config::get();
+    for crawler in &config.atproto.crawlers {
+        let url = format!(
+            "{}/xrpc/com.atproto.sync.requestCrawl",
+            crawler.trim_end_matches('/')
+        );
+        let body = serde_json::json!({ "hostname": config.server.hostname });
+        tokio::spawn(async move {
+            let response = reqwest::Client::new()
+                .post(&url)
+                .timeout(Duration::from_secs(30))
+                .json(&body)
+                .send()
+                .await
+                .and_then(reqwest::Response::error_for_status);
+            match response {
+                Ok(_) => tracing::info!(crawler = %url, "requested crawl"),
+                Err(error) => tracing::warn!(crawler = %url, %error, "requestCrawl failed"),
+            }
+        });
+    }
     let mut edge_task = tokio::spawn(knot_edge::serve(
         edge_config,
         app,

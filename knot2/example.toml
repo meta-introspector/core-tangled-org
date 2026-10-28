@@ -185,6 +185,13 @@
 # Can also be specified via environment variable `KNOT_REPO_SIGNING_KEYS`.
 #repo_signing_keys =
 
+# Relays that get a com.atproto.sync.requestCrawl for this knot on startup.
+#
+# Can also be specified via environment variable `KNOT_CRAWLERS`.
+#
+# Default value: ["https://relay.fire.hose.cam", "https://relay3.fr.hose.cam", "https://bsky.network", "https://northamerica.firehose.network", "https://europe.firehose.network", "https://asia.firehose.network", "https://atproto.africa", "https://relay.upcloud.world"]
+#crawlers = ["https://relay.fire.hose.cam", "https://relay3.fr.hose.cam", "https://bsky.network", "https://northamerica.firehose.network", "https://europe.firehose.network", "https://asia.firehose.network", "https://atproto.africa", "https://relay.upcloud.world"]
+
 [xrpc]
 # Can also be specified via environment variable `KNOT_XRPC_MAX_BODY_BYTES`.
 # Default value: 65536
