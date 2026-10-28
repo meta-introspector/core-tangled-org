@@ -188,6 +188,8 @@ type StoredPipeline struct {
 	Spec       *workflow.PipelineSpec
 	SourceRepo *workflow.TriggerRepo
 	Blocked    bool
+	// it was blocked when it was created, approved since or not
+	NeededApproval bool
 }
 
 // an unknown pipeline comes back as sql.ErrNoRows
@@ -212,12 +214,19 @@ func (d *DB) GetStoredPipeline(id models.PipelineId) (*StoredPipeline, error) {
 		}
 	}
 	blocked, err := blockedWorkflows(d, id)
+	if err != nil {
+		return nil, err
+	}
 	out.Blocked = len(blocked) > 0
+	err = d.QueryRow(
+		`select exists(select 1 from workflow_statuses where pipeline_id = ? and status = ?)`, id, models.StatusKindBlocked,
+	).Scan(&out.NeededApproval)
 	return &out, err
 }
 
 // queues a blocked pipeline from the spec it stored. only the workflows still blocked turn
-// pending, one cancelled meanwhile stays cancelled and the runner skips it
+// pending, one cancelled meanwhile stays cancelled and the runner skips it. a pull that
+// needed approval loses its source branch. that branch is what would make it trusted
 func (d *DB) ApprovePipeline(
 	ctx context.Context,
 	repoDid string,
@@ -249,7 +258,7 @@ func (d *DB) ApprovePipeline(
 			repo_did, pipeline_id, source_repo, tpl,
 			traceparent, tracestate, created_at, created_at_ns
 		)
-		select repo_did, pipeline_id, source_repo, spec, ?, ?, ?, ?
+		select repo_did, pipeline_id, source_repo, json_replace(spec, '$.triggerMetadata.pullRequest.sourceBranch', ''), ?, ?, ?, ?
 		from pipelines where pipeline_id = ? and repo_did = ? and spec is not null
 	`, traceparent, tracestate, time.Unix(0, createdAtNS).Unix(), createdAtNS, id, repoDid)
 	if err != nil {

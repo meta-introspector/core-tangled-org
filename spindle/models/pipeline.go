@@ -34,6 +34,10 @@ func TrustedPipelineSource(metadata *workflow.TriggerMetadata, target string) bo
 			return false
 		}
 	}
+	// a pull's head only counts as the repo's code with a source branch of the repo, and approving clears it
+	if metadata.Kind == string(workflow.TriggerKindPullRequest) {
+		return metadata.PullRequest != nil && metadata.PullRequest.SourceBranch != ""
+	}
 	return true
 }
 

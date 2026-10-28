@@ -1450,6 +1450,11 @@ func (s *Spindle) RetryPipeline(ctx context.Context, actor, repoDid syntax.DID, 
 	tpl := *stored.Spec
 	trigger := *tpl.TriggerMetadata
 	trigger.Actor = (*string)(&actor)
+	if stored.NeededApproval && trigger.PullRequest != nil {
+		pull := *trigger.PullRequest
+		pull.SourceBranch = ""
+		trigger.PullRequest = &pull
+	}
 	tpl.TriggerMetadata = &trigger
 	if len(workflows) > 0 {
 		tpl.Workflows = filterWorkflows(tpl.Workflows, workflows)

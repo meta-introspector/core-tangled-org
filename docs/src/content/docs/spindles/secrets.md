@@ -57,10 +57,12 @@ who can run a workflow can read the secrets.
 - **Using** secrets only needs a run. Anyone who can push a branch or
   tag that matches a workflow can make a step print or send them
   somewhere. Treat push access as secret access.
-- **Untrusted runs get no secrets.** When a run checks out code from
-  another repository, such as a manual run of a fork, the spindle
-  withholds secrets, caches and OIDC tokens. Pull requests from forks
-  never start runs automatically.
+- **Untrusted runs get no secrets.** The spindle withholds secrets,
+  caches and OIDC tokens from every run whose code isn't a branch of
+  this repository: manual runs of a fork, pull requests from forks or
+  patches, and any pull request run a collaborator had to approve,
+  retries included. Approving a run lets it run untrusted, nothing
+  more.
 - **The spindle operator** can read secrets. They're stored in the
   spindle's database, or in OpenBao if the operator configured it.
 

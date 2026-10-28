@@ -32,3 +32,28 @@ func TestTrustedPipelineSourceRequiresConsistentCheckoutMetadata(t *testing.T) {
 		})
 	}
 }
+
+// the mill executor decides caches from the spec alone. a pull's trust has to be in it
+func TestTrustedPipelineSourceOnlyTrustsAPullFromABranchOfTheRepo(t *testing.T) {
+	target := "did:web:target.example"
+	for _, tc := range []struct {
+		name    string
+		pull    *workflow.PullRequestTriggerData
+		trusted bool
+	}{
+		{name: "branch of the repo", pull: &workflow.PullRequestTriggerData{SourceBranch: "feature"}, trusted: true},
+		{name: "fork or approved pull", pull: &workflow.PullRequestTriggerData{}},
+		{name: "no pull data"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			metadata := &workflow.TriggerMetadata{
+				Kind:        string(workflow.TriggerKindPullRequest),
+				Repo:        &workflow.TriggerRepo{RepoDid: &target},
+				PullRequest: tc.pull,
+			}
+			if got := TrustedPipelineSource(metadata, target); got != tc.trusted {
+				t.Fatalf("TrustedPipelineSource() = %t, want %t", got, tc.trusted)
+			}
+		})
+	}
+}

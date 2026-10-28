@@ -187,12 +187,15 @@ when:
 
 #### Pull request triggers
 
-Automatic `pull_request` runs only happen for pull requests whose source
-branch lives in the same repository. Pull requests from forks and
-patch-based pull requests don't start a run on their own, because they
-would run code the repository's collaborators haven't pushed. The
-checkout is the pull request's source commit; `branch` matches the
-**target** branch.
+A `pull_request` run starts on its own when the pull request's author
+has push access to the repository. Any other pull request's run waits,
+blocked, until a collaborator approves it. The checkout is the pull
+request's source commit; `branch` matches the **target** branch.
+
+Only a run of a branch of this repository that needed no approval gets
+the repository's secrets, caches and ID token. Runs of fork and
+patch-based pull requests, and every approved run and its retries, get
+none of them: approving lets the code run, untrusted.
 
 #### Schedule triggers
 
