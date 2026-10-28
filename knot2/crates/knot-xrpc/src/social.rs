@@ -1021,7 +1021,8 @@ pub(crate) fn convert_seeded(
     let seed_type = crate::foster::seed_type_name();
     let mut settled = Vec::with_capacity(seeded.len());
     let mut numbers: BTreeMap<RecordCollection, SubjectNumber> = BTreeMap::new();
-    let mut spent: BTreeMap<RecordCollection, BTreeSet<SubjectNumber>> = BTreeMap::new();
+    let mut spent: BTreeMap<RecordCollection, BTreeMap<SubjectNumber, RecordAddress>> =
+        BTreeMap::new();
     for (type_name, object) in store.cobs()? {
         if let Some((state, _)) = knot_cobs::social_state(&store, &type_name, object)?
             && let Some(live) = state.object()
@@ -1029,7 +1030,7 @@ pub(crate) fn convert_seeded(
             spent
                 .entry(live.address().collection().clone())
                 .or_default()
-                .insert(live.number());
+                .insert(live.number(), live.address().clone());
         }
     }
     for version in seeded {
@@ -1060,7 +1061,9 @@ pub(crate) fn convert_seeded(
         let body = tree_body(&store, &seed_type, version.object, version.produces)?
             .ok_or_else(|| XrpcError::internal("a seeded record has no body"))?;
         let taken = spent.entry(version.address.collection().clone()).or_default();
-        let number = match seeded_number.filter(|number| !taken.contains(number)) {
+        let number = match seeded_number
+            .filter(|number| !taken.get(number).is_some_and(|at| at != &version.address))
+        {
             _ if version.address.collection() == &ticket_collection() => {
                 let rkey = version.address.rkey().as_str();
                 let number = rkey
@@ -1073,7 +1076,7 @@ pub(crate) fn convert_seeded(
                             "a seeded ticket's rkey {rkey} isn't its subject number"
                         ))
                     })?;
-                if taken.contains(&number) {
+                if taken.get(&number).is_some_and(|at| at != &version.address) {
                     return Err(XrpcError::conflict(format!(
                         "a seeded ticket at rkey {rkey} wants {number}, which is already spent"
                     )));
@@ -1086,7 +1089,7 @@ pub(crate) fn convert_seeded(
                     .get(version.address.collection())
                     .copied()
                     .unwrap_or(SubjectNumber::FIRST);
-                while taken.contains(&number) {
+                while taken.contains_key(&number) {
                     number = number.after().ok_or_else(|| {
                         XrpcError::internal("a collection has numbered past what fits")
                     })?;
@@ -1100,7 +1103,7 @@ pub(crate) fn convert_seeded(
                 number
             }
         };
-        taken.insert(number);
+        taken.insert(number, version.address.clone());
         let collection = version.address.collection().clone();
         let parent = seeded_parent(&version.address, repo, &first_body)?;
         let creation = Creation {
@@ -1188,25 +1191,23 @@ pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
                 None => kept,
             })
         })?;
-    if matches!(state.index.is_fostered(repo), Resolved::Ready(true)) {
-        let (fostered, extras) = fostered_state(&store, git, &leaves)?;
-        let missing: Vec<RecordCollection> = fostered
-            .iter()
-            .map(|(_, collection, _)| collection.clone())
-            .filter(|collection| !collections.contains(collection))
-            .collect();
-        collections.extend(missing);
-        let unheld: Vec<_> = fostered
-            .into_iter()
-            .filter(|(key, _, _)| !records.due.contains_key(key))
-            .collect();
-        records = unheld
-            .into_iter()
-            .fold(records, |records, (key, _, due)| records.taking(key, due));
-        records = extras
-            .into_iter()
-            .fold(records, |records, (cid, bytes)| records.holding(cid, bytes));
-    }
+    let (fostered, extras) = fostered_state(&store, git, &leaves)?;
+    let missing: Vec<RecordCollection> = fostered
+        .iter()
+        .map(|(_, collection, _)| collection.clone())
+        .filter(|collection| !collections.contains(collection))
+        .collect();
+    collections.extend(missing);
+    let unheld: Vec<_> = fostered
+        .into_iter()
+        .filter(|(key, _, _)| !records.due.contains_key(key))
+        .collect();
+    records = unheld
+        .into_iter()
+        .fold(records, |records, (key, _, due)| records.taking(key, due));
+    records = extras
+        .into_iter()
+        .fold(records, |records, (cid, bytes)| records.holding(cid, bytes));
     if chain::tip(git)?.is_none() && chain::Records::due(&records).is_empty() {
         return Ok(Reconciled { commits: 0 });
     }
