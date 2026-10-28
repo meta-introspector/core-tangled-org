@@ -34,6 +34,7 @@
 	import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { listDelegatedAccounts } from "#lib/api/delegation.ts";
+	import { addMembersAsCollaborators } from "#lib/api/orgMembers.ts";
 	import {
 		BRANCH_NAME_MAX_BYTES,
 		branchNameProblem,
@@ -216,7 +217,16 @@
 			},
 			{ user: selectedOwner, agent }
 		);
-		await goto(resolve(`/${repo.ownerHandle}/${repo.name.toLowerCase()}` as "/"));
+		const home = `/${repo.ownerHandle}/${repo.name.toLowerCase()}`;
+		const ownedByOrganization = organizations.some((org) => org.did === selectedOwner.did);
+		// the repo exists by now, so a failed grant goes to access settings instead of failing the form
+		const destination = ownedByOrganization
+			? await addMembersAsCollaborators(agent, selectedKnot, repo.repoDid).then(
+					() => home,
+					() => `${home}/settings/access`
+				)
+			: home;
+		await goto(resolve(destination as "/"));
 	});
 
 	const makeKnotList = (knots: string[] = []): string[] => [
