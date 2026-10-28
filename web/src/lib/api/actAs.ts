@@ -199,3 +199,9 @@ export const getOrCreateDelegatedSession = async (
 	markOrgDid(delegatedDid, controllerDid);
 	return agent;
 };
+
+export const agentActingAs = async (
+	agent: OAuthUserAgent | null,
+	actAs: Did | null | undefined
+): Promise<OAuthUserAgent | null> =>
+	agent && actAs ? getOrCreateDelegatedSession(agent, actAs) : agent;
