@@ -134,12 +134,12 @@
 								<p class="wrap-anywhere text-foreground-danger">{m.error}</p>
 							{:else if needsGrant(item)}
 								<p class="text-foreground-danger">
-									The migrator lost access to your Tangled account or to GitHub.
-									Authorize it again, then retry.
+									The migrator lost access to your Tangled or GitHub account.
+									Authorize it again, then retry this migration.
 								</p>
 							{:else}
 								<p class="text-foreground-danger">
-									The migration failed. Retry it.
+									Unable to migrate this repository. Retry the migration.
 								</p>
 								{#if m.jobError}
 									<p

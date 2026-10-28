@@ -255,7 +255,7 @@
 		</LayerCard>
 	{:else}
 		<p class="typography-paragraph-small text-foreground-muted">
-			No repositories yet, connect your account first.
+			No repositories yet. Connect your GitHub account to list them.
 		</p>
 	{/if}
 	{#if knotOptions.length === 0}

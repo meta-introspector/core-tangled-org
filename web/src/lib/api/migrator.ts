@@ -47,7 +47,7 @@ export type MigrationJobStatus =
 export class MigrationGrantRequired extends Error {
 	readonly startUrl: string | null;
 	constructor(startUrl: string | null) {
-		super("The migrator needs your authorization before it can migrate anything.");
+		super("Authorize the migrator to start migrating.");
 		this.name = "MigrationGrantRequired";
 		this.startUrl = startUrl;
 	}

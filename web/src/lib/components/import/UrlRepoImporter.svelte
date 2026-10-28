@@ -79,7 +79,7 @@
 		if (restoredFromStash) return;
 		const oauthError = page.url.searchParams.get("oauth_error");
 		if (oauthError === "grant_failed")
-			urlError = "The migrator wasn't authorized. Authorize it again to continue.";
+			urlError = "Authorization didn't complete. Authorize the migrator to continue.";
 		const raw = sessionStorage.getItem(stashKey);
 		if (raw) {
 			sessionStorage.removeItem(stashKey);
@@ -159,7 +159,7 @@
 			urlError = "";
 			grantUrl = null;
 			const user = auth.currentUser;
-			if (!user) throw new Error("Sign in first.");
+			if (!user) throw new Error("Sign in to Tangled to import a repository.");
 			const agent = await auth.agentFor(user.did);
 			if (missingDescribeSourceScope(agent, migratorUrl).length > 0) {
 				stashDraft();
@@ -185,7 +185,7 @@
 		if (!(cause instanceof MigrationGrantRequired)) return false;
 		grantUrl = cause.startUrl;
 		urlError = cause.startUrl
-			? "The migrator needs your authorization before it can import this repository."
+			? "Authorize the migrator to import this repository."
 			: "Unable to open the migrator's authorization page. Reload this page and try again.";
 		migration = { status: "idle" };
 		return true;

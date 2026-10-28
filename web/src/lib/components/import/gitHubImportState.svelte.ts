@@ -488,7 +488,7 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		consumedTransport = true;
 		const oauthError = page.url.searchParams.get("oauth_error");
 		if (oauthError === "grant_failed")
-			errorMessage = "The migrator wasn't authorized. Authorize it again to continue.";
+			errorMessage = "Authorization didn't complete. Authorize the migrator to continue.";
 		readStashedPicks();
 		settleGrantLatch(oauthError);
 		stripTransportParams(page.url.searchParams);
@@ -507,7 +507,7 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		try {
 			const fetchFn = options.fetcher?.() ?? fetch;
 			const response = await fetchFn("/_internal/github", { method: "DELETE" });
-			if (!response.ok) throw new Error("Could not disconnect GitHub. Try again.");
+			if (!response.ok) throw new Error("Unable to disconnect GitHub. Try again.");
 			invalidateGitHubAccount(options.fetcher?.());
 			grantLatch.clear();
 			generation++;
@@ -559,7 +559,7 @@ export const createGitHubImporter = (options: GitHubImporterOptions) => {
 		if (running) return;
 		const did = auth.currentUser?.did;
 		if (!did) {
-			errorMessage = "Sign in first.";
+			errorMessage = "Sign in to Tangled to authorize the migrator.";
 			return;
 		}
 		redirectToGrant(startUrlFrom(options.migratorUrl(), did), migratable);

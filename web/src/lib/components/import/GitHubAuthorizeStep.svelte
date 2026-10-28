@@ -24,7 +24,7 @@
 >
 	{#if again}
 		<p class="mb-sm typography-paragraph-small text-foreground-danger">
-			It lost access to your account, so authorize it again before migrating.
+			The migrator lost access to your account. Authorize it again to keep migrating.
 		</p>
 	{/if}
 	<div class="flex flex-wrap items-center gap-md" aria-disabled={disabled && !authorized}>
