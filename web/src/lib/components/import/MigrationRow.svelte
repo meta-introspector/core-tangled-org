@@ -12,10 +12,12 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import type { ResolvedPathname } from "$app/types";
+	import ArrowUpRight from "$icon/arrow-up-right";
 	import Check from "$icon/check";
 	import Download from "$icon/download";
 	import ExternalLink from "$icon/external-link";
 	import X from "$icon/x";
+	import Button from "#lib/components/ui/Button.svelte";
 	import Spinner from "#lib/components/ui/Spinner.svelte";
 
 	interface Props {
@@ -65,9 +67,7 @@
 			{:else if state === "done"}
 				<span>Done</span>
 				{#if href}
-					<a class="flex items-center gap-1" {href}>
-						Open<ExternalLink class="size-3.5" aria-hidden="true" />
-					</a>
+					<Button icon={ArrowUpRight} iconSide="right" {href}>Open</Button>
 				{/if}
 			{:else}
 				<span class="text-foreground-danger">Failed</span>
