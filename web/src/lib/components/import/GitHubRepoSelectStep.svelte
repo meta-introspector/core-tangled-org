@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import Download from "$icon/download";
+	import Lock from "$icon/lock";
 	import Search from "$icon/search";
 	import X from "$icon/x";
 	import Fuse from "fuse.js";
@@ -125,6 +126,14 @@
 	});
 
 	const selectedCount = $derived(repos.filter((repo) => drafts[repo.id]?.selected).length);
+	const privateCount = $derived(
+		repos.filter(
+			(repo) =>
+				repo.private &&
+				drafts[repo.id]?.selected &&
+				isMigratable(drafts[repo.id]?.migration)
+		).length
+	);
 
 	const stepDisabled = $derived(isRepoSelectGated({ account, authorized, disabled }));
 	const migrateDisabled = $derived(
@@ -243,7 +252,7 @@
 					<p class="p-sm typography-paragraph-small text-foreground-muted">
 						{query.trim()
 							? "No repositories match your search."
-							: "No public repositories found."}
+							: "No repositories found."}
 					</p>
 				{/each}
 			</LayerCardPrimary>
@@ -263,6 +272,18 @@
 			No knots are available yet. <a class="underline" href={resolve("/settings/knots")}
 				>Manage your knots</a
 			>.
+		</p>
+	{/if}
+	{#if privateCount > 0}
+		<p
+			class="mt-md flex items-center justify-end gap-xs typography-paragraph-small text-foreground-muted"
+		>
+			<Lock class="size-3.5 shrink-0" aria-hidden="true" />
+			{plural(
+				privateCount,
+				"1 private repository will be public on Tangled, and anyone can read it.",
+				`${privateCount} private repositories will be public on Tangled, and anyone can read them.`
+			)}
 		</p>
 	{/if}
 	<div class="mt-md flex justify-end">

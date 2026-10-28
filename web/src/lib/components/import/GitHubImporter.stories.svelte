@@ -57,7 +57,12 @@
 	argTypes={{
 		dataset: { control: "inline-radio", options: datasetOptions.map(({ value }) => value) }
 	} as never}
-	parameters={{ auth: { respond } }}
+	parameters={{
+		auth: { respond },
+		sveltekit_experimental: {
+			state: { page: { url: new URL("http://localhost/iframe.html?migrator=granted") } }
+		}
+	}}
 >
 	{#snippet template(args, context)}
 		{@const name = ((args as { dataset?: GitHubImportDatasetName }).dataset ??
