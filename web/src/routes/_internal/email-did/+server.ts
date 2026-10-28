@@ -1,17 +1,10 @@
 import { json } from "@sveltejs/kit";
-import { isDid } from "@atcute/lexicons/syntax";
 import type { RequestHandler } from "./$types";
-import { CURRENT_DID_KEY } from "#lib/auth/accounts.ts";
 import { getConfig } from "#lib/server/config.ts";
 
 // the email-did worker holds the mapping; this keeps its token server-side. best-effort:
 // unconfigured or failing, it answers {} and the frontend keeps the mailto link
-export const GET: RequestHandler = async ({ cookies, url, fetch }) => {
-	const did = cookies.get(CURRENT_DID_KEY);
-	if (!did || !isDid(did)) {
-		return json({ error: "unauthorized" }, { status: 401 });
-	}
-
+export const GET: RequestHandler = async ({ url, fetch }) => {
 	const { emailDidUrl, emailDidToken } = getConfig();
 	const emails = url.searchParams.getAll("emails").filter(Boolean);
 	if (!emailDidUrl || !emailDidToken || emails.length === 0) return json({});
