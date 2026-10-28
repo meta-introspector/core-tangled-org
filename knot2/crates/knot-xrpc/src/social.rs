@@ -2663,49 +2663,6 @@ fn stored_manifest_of<H: HttpTransport, C: Clock>(
         .map_err(|error| XrpcError::internal(format!("The manifest record doesn't parse: {error}")))
 }
 
-/// A handover imports the manifest as refs, which skips the settings write that keeps
-/// the registry's contribution policy in step with it. Returns the policy it replaced.
-pub(crate) fn sync_registry_policy<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    git: &Repo,
-    repo: &RepoDid,
-    signer: &dyn Signer,
-) -> Result<Option<(ContributionPolicy, ContributionPolicy)>, XrpcError> {
-    let body = crate::foster::manifest_body(&CobStore::new(git))?;
-    let stored: StoredManifest = serde_ipld_dagcbor::from_slice(body.as_bytes())
-        .map_err(|error| XrpcError::internal(format!("The manifest record doesn't parse: {error}")))?;
-    let Some(wanted) = stored.contribution_policy else {
-        return Ok(None);
-    };
-    let had = ready(state.index.contribution_policy(repo), "registry")?
-        .ok_or_else(|| XrpcError::not_found("no such repository on this knot"))?
-        .policy();
-    if had == wanted {
-        return Ok(None);
-    }
-    let owner = ready(state.index.owner_of(repo), "registry")?
-        .ok_or_else(|| XrpcError::not_found("no such repository on this knot"))?;
-    {
-        let _meta_guard = state.cob_locks.meta();
-        let meta = Repo::open(&state.meta_path)?;
-        crate::repos::set_policy_in_registry(
-            &meta,
-            &CobHome::from(&state.knot_did),
-            owner,
-            repo,
-            wanted,
-            signer,
-            state.now(),
-        )?;
-    }
-    state.index.refresh_registry().map_err(|error| {
-        XrpcError::internal(format!(
-            "repo {repo} took the manifest's policy but registry projection refresh failed: {error}"
-        ))
-    })?;
-    Ok(Some((had, wanted)))
-}
-
 const SETTINGS_DENIED: &str = "settings belong to the repository's owner alone";
 
 pub(crate) fn settings_authority(permission: ContributionPermission) -> Result<(), XrpcError> {
