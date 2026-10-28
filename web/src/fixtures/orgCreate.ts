@@ -9,12 +9,12 @@ export const delegationConfig = {
 	delegationHandleDomain: handleDomain
 };
 
-export type Answer = () => Promise<Response>;
+export type Answer = (handle: string) => Promise<Response>;
 
 export const created =
 	(did: string, controllerDid = "did:plc:alice"): Answer =>
-	() =>
-		Promise.resolve(Response.json({ did, handle: `acme.${handleDomain}`, controllerDid }));
+	(handle) =>
+		Promise.resolve(Response.json({ did, handle, controllerDid }));
 
 export const refused =
 	(status: number, error: string, message?: string): Answer =>
@@ -40,12 +40,19 @@ export const pdsAnswers =
 		return new Response(null, { status: 404 });
 	};
 
+export const orgNameOf = (parameters: Record<string, unknown>): string =>
+	(parameters.orgName as string | undefined) ?? "acme";
+
 export const installGateFetch = ({ parameters }: { parameters: Record<string, unknown> }) => {
 	const answer = parameters.gate as Answer | undefined;
+	const handle = `${orgNameOf(parameters)}.${handleDomain}`;
 	const original = window.fetch;
 	window.fetch = (input, init) => {
 		const url = String(input instanceof Request ? input.url : input);
-		if (answer && url.includes(GATE_CREATE_DELEGATE_NSID)) return answer();
+		const requested = url.includes(GATE_CREATE_DELEGATE_NSID)
+			? (JSON.parse(String(init?.body)) as { handle?: string }).handle
+			: undefined;
+		if (answer && requested === handle) return answer(handle);
 		return original(input, init);
 	};
 	return () => {

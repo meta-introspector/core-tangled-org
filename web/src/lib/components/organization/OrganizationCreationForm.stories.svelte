@@ -7,25 +7,25 @@
 	import {
 		created,
 		delegationConfig,
+		handleDomain,
 		installGateFetch,
 		offline,
+		orgNameOf,
 		pdsAnswers,
 		refused
 	} from "#fixtures/orgCreate.ts";
 
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
+	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas" | "parameters">;
 
-	const submit = async ({ canvas }: PlayContext, name = "acme") => {
-		await userEvent.type(canvas.getByLabelText("Organization name"), name);
+	const submit = async ({ canvas, parameters }: PlayContext) => {
+		await userEvent.type(canvas.getByLabelText("Organization name"), orgNameOf(parameters));
 		await userEvent.click(canvas.getByRole("button", { name: "Create organization" }));
 	};
 
-	const failsWith =
-		(message: string) =>
-		async ({ canvas }: PlayContext) => {
-			await submit({ canvas });
-			await expect(await canvas.findByRole("alert")).toHaveTextContent(message);
-		};
+	const failsWith = (message: string) => async (context: PlayContext) => {
+		await submit(context);
+		await expect(await context.canvas.findByRole("alert")).toHaveTextContent(message);
+	};
 
 	const invalidName = async ({ canvas }: PlayContext) => {
 		await userEvent.type(canvas.getByLabelText("Organization name"), "Acme Corp");
@@ -37,11 +37,11 @@
 
 	const setupUnfinished =
 		(reason: string | RegExp) =>
-		async ({ canvas }: PlayContext) => {
-			await submit({ canvas });
+		async ({ canvas, parameters }: PlayContext) => {
+			await submit({ canvas, parameters });
 			const status = await canvas.findByRole("status");
 			await expect(status).toHaveTextContent(
-				"acme.orgs.example.test was created, but its setup didn't finish. Retry setup to complete it."
+				`${orgNameOf(parameters)}.${handleDomain} was created, but its setup didn't finish. Retry setup to complete it.`
 			);
 			await expect(status).toHaveTextContent(reason);
 			await expect(canvas.getByRole("button", { name: "Retry setup" })).toBeEnabled();
@@ -58,7 +58,8 @@
 			auth: { accounts: 3, respond: pdsAnswers() },
 			sveltekit_experimental: {
 				state: { page: { data: { publicConfig: delegationConfig } } }
-			}
+			},
+			docs: { story: { autoplay: true } }
 		},
 		beforeEach: installGateFetch
 	});
@@ -102,21 +103,24 @@
 <Story
 	name="Name taken"
 	template={stacked}
-	parameters={{ gate: refused(400, "HandleNotAvailable", "Handle already taken") }}
+	parameters={{
+		gate: refused(400, "HandleNotAvailable", "Handle already taken"),
+		orgName: "taken"
+	}}
 	play={failsWith("This organization name is taken. Choose another one.")}
 />
 
 <Story
 	name="Name not allowed"
 	template={stacked}
-	parameters={{ gate: refused(400, "InvalidHandle") }}
+	parameters={{ gate: refused(400, "InvalidHandle"), orgName: "banned" }}
 	play={failsWith("This organization name isn't allowed. Choose another one.")}
 />
 
 <Story
 	name="Email not verified"
 	template={stacked}
-	parameters={{ gate: refused(403, "VerifiedEmailRequired") }}
+	parameters={{ gate: refused(403, "VerifiedEmailRequired"), orgName: "unverified" }}
 	play={failsWith(
 		"Verify an email address in Settings → Emails before creating an organization."
 	)}
@@ -125,7 +129,7 @@
 <Story
 	name="Service unavailable"
 	template={stacked}
-	parameters={{ gate: refused(502, "UpstreamUnavailable") }}
+	parameters={{ gate: refused(502, "UpstreamUnavailable"), orgName: "outage" }}
 	play={failsWith(
 		"Organization creation is temporarily unavailable. Try again in a few minutes."
 	)}
@@ -139,7 +143,8 @@
 			400,
 			"InvalidDelegation",
 			"Invite-only registration requires an existing account on this PDS"
-		)
+		),
+		orgName: "invite"
 	}}
 	play={failsWith("Invite-only registration requires an existing account on this PDS.")}
 />
@@ -147,7 +152,7 @@
 <Story
 	name="Refused without a message"
 	template={stacked}
-	parameters={{ gate: refused(429, "RateLimitExceeded") }}
+	parameters={{ gate: refused(429, "RateLimitExceeded"), orgName: "ratelimited" }}
 	play={failsWith("Unable to create the organization. Try again.")}
 />
 
@@ -168,14 +173,14 @@
 <Story
 	name="Offline"
 	template={stacked}
-	parameters={{ gate: offline }}
+	parameters={{ gate: offline, orgName: "offline" }}
 	play={failsWith("Unable to reach Tangled. Check your connection and try again.")}
 />
 
 <Story
 	name="Different owner"
 	template={stacked}
-	parameters={{ gate: created("did:plc:org", "did:plc:mallory") }}
+	parameters={{ gate: created("did:plc:org", "did:plc:mallory"), orgName: "elsewhere" }}
 	play={failsWith(
 		"The organization was created under a different account than the one you chose. Sign out, sign back in, and try again."
 	)}
@@ -186,7 +191,8 @@
 	template={stacked}
 	parameters={{
 		auth: { accounts: 3, respond: pdsAnswers({ getRecord: 500 }) },
-		gate: created("did:plc:alice")
+		gate: created("did:plc:alice"),
+		orgName: "profile"
 	}}
 	play={setupUnfinished("Unable to save the organization's profile (Repo is not ready yet).")}
 />
@@ -194,6 +200,6 @@
 <Story
 	name="Setup unfinished: session"
 	template={stacked}
-	parameters={{ gate: created("did:plc:org") }}
+	parameters={{ gate: created("did:plc:org"), orgName: "session" }}
 	play={setupUnfinished(/Unable to sign in to the organization account \(.+\)\./)}
 />
