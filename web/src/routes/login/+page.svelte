@@ -54,8 +54,8 @@
 		<img
 			src="/logos/logotype.svg"
 			alt="tangled"
-			width="118"
-			height="31"
+			width="117"
+			height="32"
 			class="block w-48 dark:invert"
 		/>
 	</a>

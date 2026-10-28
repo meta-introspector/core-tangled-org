@@ -13,7 +13,7 @@
 {#if wordmark}
 	<svg
 		class={cn("h-8", className)}
-		viewBox="0 0 117 31"
+		viewBox="0 0 117 32"
 		fill="currentColor"
 		xmlns="http://www.w3.org/2000/svg"
 		role="img"
