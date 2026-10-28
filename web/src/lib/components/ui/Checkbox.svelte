@@ -10,11 +10,11 @@
 			label: "inline-flex items-center gap-xs",
 			input: [
 				"peer size-4 shrink-0 appearance-none rounded-sm border border-border-default bg-background-default",
-				"hover:cursor-pointer hover:bg-background-inset",
-				"checked:border-foreground-default checked:bg-foreground-default checked:hover:bg-foreground-default",
-				"indeterminate:border-foreground-default indeterminate:bg-foreground-default indeterminate:hover:bg-foreground-default",
+				"hover:cursor-pointer enabled:hover:bg-background-inset",
+				"checked:border-foreground-default checked:bg-foreground-default checked:enabled:hover:bg-foreground-default",
+				"indeterminate:border-foreground-default indeterminate:bg-foreground-default indeterminate:enabled:hover:bg-foreground-default",
 				"focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground-default",
-				"disabled:hover:pointer-events-none disabled:hover:bg-background-default"
+				"disabled:pointer-events-none disabled:border-border-disabled disabled:bg-background-inset"
 			],
 			check: [
 				"pointer-events-none absolute inset-0 m-auto hidden size-3.5 text-background-default",
@@ -29,7 +29,7 @@
 		},
 		variants: {
 			disabled: {
-				true: { label: "text-foreground-disabled hover:pointer-events-none" },
+				true: { label: "cursor-not-allowed text-foreground-disabled" },
 				false: { label: "cursor-pointer" }
 			}
 		}

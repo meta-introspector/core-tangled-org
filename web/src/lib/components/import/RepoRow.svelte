@@ -96,10 +96,11 @@
 <!-- the checkbox carries the keyboard path, the row click is a pointer shortcut -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
-	class="{repoTableGrid} min-h-11 gap-y-xs border-b border-border-default py-2 typography-paragraph-regular last:border-b-0 {editing ||
-	disabled
+	class="{repoTableGrid} min-h-11 gap-y-xs border-b border-border-default py-2 typography-paragraph-regular last:border-b-0 {editing
 		? ''
-		: 'cursor-pointer hover:bg-background-subtle'}"
+		: disabled
+			? 'cursor-not-allowed text-foreground-disabled'
+			: 'cursor-pointer hover:bg-background-subtle'}"
 	onclick={onRowClick}
 >
 	<Checkbox
