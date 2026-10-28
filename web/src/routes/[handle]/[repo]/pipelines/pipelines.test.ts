@@ -139,6 +139,38 @@ describe("pipelines load", () => {
 		expect(await data.spindleError).toBe("Could not reach spindle.tangled.sh");
 	});
 
+	it("says the spindle hasn't indexed the repo when it answers RepoNotFound", async () => {
+		const { event, fetchMock } = makeEvent();
+		fetchMock.mockResolvedValue(
+			new Response(
+				JSON.stringify({ error: "RepoNotFound", message: "failed to access repository" }),
+				{
+					status: 404,
+					headers: { "content-type": "application/json" }
+				}
+			)
+		);
+		const data = await runLoad(event);
+		expect(await data.pipelines).toEqual([]);
+		expect(await data.spindleError).toBe(
+			"spindle.tangled.sh has not indexed this repository yet"
+		);
+	});
+
+	it("tells a spindle error apart from an unreachable spindle", async () => {
+		const { event, fetchMock } = makeEvent();
+		fetchMock.mockResolvedValue(
+			new Response(JSON.stringify({ error: "InternalServerError", message: "boom" }), {
+				status: 500,
+				headers: { "content-type": "application/json" }
+			})
+		);
+		const data = await runLoad(event);
+		expect(await data.spindleError).toBe(
+			"spindle.tangled.sh couldn't list this repository's pipelines"
+		);
+	});
+
 	it("streams fork labels for pulls that came from another repo", async () => {
 		const { event, fetchMock } = makeEvent();
 		fetchMock

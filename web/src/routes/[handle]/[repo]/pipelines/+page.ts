@@ -10,6 +10,7 @@ import { settle, stream } from "#lib/api/load.ts";
 import { matchesQuery, type PipelineFilter } from "#lib/components/repo/pipelines/pipeline.ts";
 import type { PipelineSummary } from "#lib/components/repo/types.ts";
 import { pageCount, pageParam } from "#lib/pagination.ts";
+import { ClientResponseError } from "@atcute/client";
 import type { Did } from "@atcute/lexicons";
 import type { PageLoad } from "./$types";
 
@@ -18,6 +19,12 @@ const FILTERS: PipelineFilter[] = ["all", "push", "pull_request"];
 
 const PIPELINE_LIMIT = 30;
 const MAX_FETCH = 250;
+
+const spindleErrorOf = (cause: unknown, spindle: string): string => {
+	if (!(cause instanceof ClientResponseError)) return `Could not reach ${spindle}`;
+	if (cause.error === "RepoNotFound") return `${spindle} has not indexed this repository yet`;
+	return `${spindle} couldn't list this repository's pipelines`;
+};
 
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
@@ -41,8 +48,8 @@ export const load: PageLoad = async (event) => {
 				limit: fetchLimit
 			});
 			return { page: spindlePage, spindleError: null };
-		} catch {
-			return { page: null, spindleError: `Could not reach ${spindle}` };
+		} catch (cause) {
+			return { page: null, spindleError: spindleErrorOf(cause, spindle) };
 		}
 	});
 
