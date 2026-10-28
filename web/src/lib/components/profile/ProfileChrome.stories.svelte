@@ -6,6 +6,7 @@
 	import { clear as clearCache } from "#lib/api/cache.ts";
 	import ProfileChrome from "#lib/components/profile/ProfileChrome.svelte";
 	import { installPendingOnboarding } from "#storybook/pendingOnboarding.ts";
+	import { expectSteady, frame } from "#storybook/arrival.ts";
 	import OverviewTab from "#lib/components/profile/tabs/OverviewTab.svelte";
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import type {
@@ -160,6 +161,55 @@
 		};
 	};
 
+	const vouchers = [
+		{ did: "did:plc:erin", handle: "erin.tngl.sh" },
+		{ did: "did:plc:frank", handle: "frank.tngl.sh" }
+	];
+	const VOUCH_DELAY = 400;
+	const installLateVouches = () => {
+		const restore = installFetchMock();
+		const original = window.fetch;
+		window.fetch = async (input, init) => {
+			const url = new URL(String(input instanceof Request ? input.url : input));
+			if (url.pathname === "/xrpc/org.tangled.graph.listNetworkVouches") {
+				await new Promise((resolve) => setTimeout(resolve, VOUCH_DELAY));
+				return Response.json({
+					items: vouchers.map((voucher, index) => ({
+						actor: identity.did,
+						uri: `at://${voucher.did}/sh.tangled.graph.vouch/3mv${index}`,
+						value: {
+							kind: "vouch",
+							subject: identity.did,
+							createdAt: "2026-10-01T00:00:00Z"
+						}
+					}))
+				});
+			}
+			if (url.pathname === "/xrpc/blue.microcosm.identity.resolveMiniDoc") {
+				const voucher = vouchers.find((v) => v.did === url.searchParams.get("identifier"));
+				if (voucher) return Response.json({ ...voucher, pds: "https://pds.example.test" });
+			}
+			return original(input, init);
+		};
+		return () => {
+			window.fetch = original;
+			restore();
+		};
+	};
+	const vouchesArrive = async ({ canvas }: PlayContext) => {
+		await Promise.all([...document.fonts].map((font) => font.load()));
+		const activity = await canvas.findByRole("heading", { name: "Activity" });
+		const tops: number[] = [];
+		const start = performance.now();
+		while (performance.now() - start < VOUCH_DELAY + 800) {
+			await frame();
+			tops.push(activity.getBoundingClientRect().top);
+		}
+		await expect(canvas.getByRole("link", { name: /Vouched for by 2 users/ })).toBeVisible();
+		expect(tops.at(-1)).toBeGreaterThan(tops[0]!);
+		expectSteady(tops);
+	};
+
 	const ownProfile = { auth: { accounts: [{ did: identity.did, handle: identity.handle }] } };
 	const pinnedOrder = (canvas: PlayContext["canvas"]) =>
 		canvas.getAllByTestId("pinnedRepo").map((item) => item.getAttribute("data-key"));
@@ -257,6 +307,24 @@
 {/snippet}
 
 <Story name="User overview" asChild play={userOverview} parameters={{ auth: true }}>
+	<ProfileChrome
+		{identity}
+		{profile}
+		loadedCounts={counts}
+		notJoined={false}
+		bobbinUrl="https://bobbin.example.test"
+		activeTab="overview"
+		{content}
+	/>
+</Story>
+
+<Story
+	name="Network vouches arrive"
+	asChild
+	beforeEach={installLateVouches}
+	parameters={{ auth: { respond: mintServiceAuth } }}
+	play={vouchesArrive}
+>
 	<ProfileChrome
 		{identity}
 		{profile}

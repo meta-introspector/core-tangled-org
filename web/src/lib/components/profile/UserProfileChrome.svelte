@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import type { Snippet } from "svelte";
+	import { prefersReducedMotion } from "svelte/motion";
 	import Camera from "$icon/camera";
 	import Check from "$icon/check";
 	import Pencil from "$icon/pencil";
@@ -34,6 +35,8 @@
 	import LayerCard from "#lib/components/ui/LayerCard.svelte";
 	import LayerCardPrimary from "#lib/components/ui/LayerCardPrimary.svelte";
 	import { lightbox } from "#lib/lightbox.svelte.ts";
+	import { revealHeight } from "#lib/motion/reveal.ts";
+	import { RAIL_DURATION, railEasing } from "#lib/motion/spring.ts";
 
 	interface Props {
 		identity: { did: string; handle: string };
@@ -291,8 +294,15 @@
 			</div>
 
 			{#if networkVouches.length > 0 && !gate.masked}
-				<div class="px-xl py-md sm:ml-39 sm:px-md sm:pt-none">
-					<NetworkVouches subject={actor} vouches={networkVouches} />
+				<div
+					in:revealHeight={{
+						duration: prefersReducedMotion.current ? 0 : RAIL_DURATION,
+						easing: railEasing
+					}}
+				>
+					<div class="px-xl py-md sm:ml-39 sm:px-md sm:pt-none">
+						<NetworkVouches subject={actor} vouches={networkVouches} />
+					</div>
 				</div>
 			{/if}
 			{#if isSelf}

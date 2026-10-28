@@ -6,9 +6,9 @@ interface Arrival {
 	edge: string;
 }
 
-const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+export const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
 
-const expectSteady = (values: number[]) => {
+export const expectSteady = (values: number[]) => {
 	const direction = Math.sign(values.at(-1)! - values[0]!);
 	const steps = values.slice(1).map((value, i) => value - values[i]!);
 	for (const step of steps) expect(step * direction).toBeGreaterThanOrEqual(-0.5);

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
+	import { prefersReducedMotion } from "svelte/motion";
 	import { resolve } from "$app/paths";
 	import Hovercard from "#lib/components/ui/Hovercard.svelte";
 	import VouchAvatar from "#lib/components/profile/VouchAvatar.svelte";
@@ -15,6 +16,8 @@
 	import { fetchProfileCard, resolveVouches } from "#lib/components/profile/pages.ts";
 	import { networkVouchesFor } from "#lib/components/profile/vouchBadge.svelte.ts";
 	import { directVouch } from "#lib/components/profile/vouchRelationship.ts";
+	import { revealItem } from "#lib/motion/reveal.ts";
+	import { RAIL_DURATION, railEasing } from "#lib/motion/spring.ts";
 	import type {
 		DirectVouch,
 		ProfileCardData,
@@ -49,7 +52,6 @@
 	let card = $state<ProfileCardData | null>(null);
 	let networkVouches = $state<NetworkVouch[]>([]);
 	let viewerVouch = $state<DirectVouch | null>(null);
-	let vouchesLoading = $state(false);
 	let requested = false;
 
 	let hovercard = $state<Hovercard>();
@@ -67,7 +69,6 @@
 			requested = true;
 			card = preview.card;
 			networkVouches = preview.networkVouches ?? [];
-			vouchesLoading = false;
 			status = "loaded";
 			return;
 		}
@@ -93,7 +94,6 @@
 		if (!agent || card.isSelf || !viewerDid) return;
 		const cache = new IdentityCache(createBobbinClient({ serviceUrl: bobbinUrl }));
 		const subjectDid = card.did;
-		vouchesLoading = true;
 		networkVouchesFor(auth, subjectDid)
 			.then(async (items) => {
 				viewerVouch = directVouch({ viewer: viewerDid, actor: subjectDid, vouches: items });
@@ -103,9 +103,6 @@
 			})
 			.catch(() => {
 				networkVouches = [];
-			})
-			.finally(() => {
-				vouchesLoading = false;
 			});
 	};
 </script>
@@ -180,10 +177,19 @@
 					</div>
 				{/if}
 
-				{#if vouchesLoading}
-					<div class="h-9 animate-pulse rounded-md bg-background-subtle"></div>
-				{:else if networkVouches.length > 0}
-					<NetworkVouches subject={cardPath} vouches={networkVouches} popover={false} />
+				{#if networkVouches.length > 0}
+					<div
+						in:revealItem={{
+							duration: prefersReducedMotion.current ? 0 : RAIL_DURATION,
+							easing: railEasing
+						}}
+					>
+						<NetworkVouches
+							subject={cardPath}
+							vouches={networkVouches}
+							popover={false}
+						/>
+					</div>
 				{/if}
 			</div>
 		{:else if status === "error"}
