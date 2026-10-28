@@ -187,9 +187,10 @@ type StoredPipeline struct {
 	RepoDid    string
 	Spec       *workflow.PipelineSpec
 	SourceRepo *workflow.TriggerRepo
-	Blocked    bool
 	// it was blocked when it was created, approved since or not
 	NeededApproval bool
+	// approving turns every blocked workflow pending at once. a cancel never does
+	Approved bool
 }
 
 // an unknown pipeline comes back as sql.ErrNoRows
@@ -213,14 +214,12 @@ func (d *DB) GetStoredPipeline(id models.PipelineId) (*StoredPipeline, error) {
 			return nil, err
 		}
 	}
-	blocked, err := blockedWorkflows(d, id)
-	if err != nil {
-		return nil, err
-	}
-	out.Blocked = len(blocked) > 0
-	err = d.QueryRow(
-		`select exists(select 1 from workflow_statuses where pipeline_id = ? and status = ?)`, id, models.StatusKindBlocked,
-	).Scan(&out.NeededApproval)
+	err := d.QueryRow(
+		`select
+			exists(select 1 from workflow_statuses where pipeline_id = ? and status = ?),
+			exists(select 1 from workflow_statuses where pipeline_id = ? and status = ?)`,
+		id, models.StatusKindBlocked, id, models.StatusKindPending,
+	).Scan(&out.NeededApproval, &out.Approved)
 	return &out, err
 }
 

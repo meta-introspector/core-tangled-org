@@ -43,7 +43,7 @@ var (
 	// anonymous reads can reach the knot, they're limited per repo for that
 	ErrDefinitionsBusy = errors.New("too many workflow definition reads for this repo, try again shortly")
 	ErrOwnerPaused     = errors.New("this owner isn't admitted on this spindle right now, so nothing runs or is sent for their repos")
-	ErrNotRetryable    = errors.New("the pipeline is still blocked or was stored without a spec to rerun")
+	ErrNotRetryable    = errors.New("the pipeline was never approved or was stored without a spec to rerun")
 )
 
 func writeOwnerPaused(w http.ResponseWriter) {

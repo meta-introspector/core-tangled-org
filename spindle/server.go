@@ -1437,14 +1437,14 @@ func (s *Spindle) idTokenMinter(job *db.JobRow, trustedSource bool) func(time.Du
 	}
 }
 
-// reruns the spec a pipeline was enqueued with under a new id, on behalf of actor. a blocked
-// pipeline has to be approved instead, since a retry would skip that
+// reruns the spec a pipeline was enqueued with under a new id, on behalf of actor. a pipeline
+// that was blocked has to be approved first, even once cancelled. a retry would skip the approval
 func (s *Spindle) RetryPipeline(ctx context.Context, actor, repoDid syntax.DID, id models.PipelineId, workflows []string) (models.PipelineId, error) {
 	stored, err := s.db.GetStoredPipeline(id)
 	if err != nil {
 		return "", err
 	}
-	if stored.Spec == nil || stored.Spec.TriggerMetadata == nil || stored.Blocked {
+	if stored.Spec == nil || stored.Spec.TriggerMetadata == nil || stored.NeededApproval && !stored.Approved {
 		return "", xrpc.ErrNotRetryable
 	}
 	tpl := *stored.Spec
