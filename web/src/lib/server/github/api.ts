@@ -218,7 +218,7 @@ export const account = async (
 			const parsed = key(row);
 			return parsed === null ? [] : [parsed];
 		}),
-		repos: [...unique.values()],
+		repos: [...unique.values()].sort((a, b) => a.name.localeCompare(b.name)),
 		publicOrigin: env.publicOrigin
 	};
 };

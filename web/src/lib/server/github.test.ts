@@ -138,6 +138,27 @@ describe("github oauth boundaries", () => {
 		expect(result.emails).toEqual([]);
 	});
 
+	it("sorts owned and granted repositories into one list by name", async () => {
+		const named = (id: number, name: string, base = publicRepo) => ({
+			...base(id),
+			name,
+			full_name: `ada/${name}`
+		});
+		const fetcher = vi.fn(async (input: RequestInfo | URL) => {
+			const u = new URL(String(input));
+			if (u.pathname === "/user")
+				return Response.json({ login: "ada", avatar_url: "https://a" });
+			if (u.pathname === "/users/ada/repos")
+				return linked([named(1, "webring"), named(2, "dots")]);
+			if (u.pathname === "/user/installations") return linked({ installations: [{ id: 7 }] });
+			if (u.pathname === "/user/installations/7/repositories")
+				return linked({ repositories: [named(3, "migtest", privateRepo)] });
+			return linked([]);
+		});
+		const result = await account(env, "secret", fetcher);
+		expect(result.repos.map((r) => r.name)).toEqual(["dots", "migtest", "webring"]);
+	});
+
 	it("carries the profile fields the welcome form can prefill", async () => {
 		const fetcher = vi.fn(async (input: RequestInfo | URL) => {
 			const u = new URL(String(input));
