@@ -47,6 +47,9 @@ export const createOrgAccount = async (
 	return { did: account.did, handle: account.handle };
 };
 
+const messageOf = (cause: unknown): string =>
+	cause instanceof Error ? cause.message : String(cause);
+
 export const createOrg = async (
 	controllerAgent: OAuthUserAgent,
 	rawHandle: string,
@@ -54,13 +57,20 @@ export const createOrg = async (
 	existingOrg?: OrgAccount
 ): Promise<CreatedOrg> => {
 	const org = existingOrg ?? (await createOrgAccount(controllerAgent, rawHandle, service));
+	let step = "organization session";
 	try {
-		const orgAgent = await getOrCreateDelegatedSession(controllerAgent, org.did);
+		const orgAgent = await getOrCreateDelegatedSession(controllerAgent, org.did).catch(() =>
+			getOrCreateDelegatedSession(controllerAgent, org.did)
+		);
+		step = "profile write";
 		await ensureProfile(orgAgent, ORG_PROFILE_MARKER);
-	} catch {
+	} catch (cause) {
+		console.error(`organization setup failed at ${step}`, org.did, cause);
 		return {
 			...org,
-			warnings: ["Unable to set up the organization's profile. Try again later."]
+			warnings: [
+				`Unable to set up the organization's profile: ${step} failed (${messageOf(cause)}). Try again later.`
+			]
 		};
 	}
 	return { ...org, warnings: [] };

@@ -73,17 +73,53 @@ describe("createOrg", () => {
 		expect(org).toEqual({ did: orgDid, handle: fullHandle, warnings: [] });
 	});
 
-	it("keeps the account and warns when the profile cannot be written", async () => {
-		vi.mocked(getOrCreateDelegatedSession).mockRejectedValue(new Error("grant unavailable"));
+	it("retries the organization session once before giving up", async () => {
+		vi.mocked(getOrCreateDelegatedSession)
+			.mockRejectedValueOnce(new Error("grant unavailable"))
+			.mockResolvedValueOnce(orgAgent);
 
 		const org = await createOrg(controller, orgLabel, service);
 
+		expect(getOrCreateDelegatedSession).toHaveBeenCalledTimes(2);
+		expect(ensureProfile).toHaveBeenCalledWith(orgAgent, ORG_PROFILE_MARKER);
+		expect(org.warnings).toEqual([]);
+	});
+
+	it("keeps the account and names the failed session step in the warning", async () => {
+		const cause = new Error("grant unavailable");
+		vi.mocked(getOrCreateDelegatedSession).mockRejectedValue(cause);
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		const org = await createOrg(controller, orgLabel, service);
+
+		expect(getOrCreateDelegatedSession).toHaveBeenCalledTimes(2);
 		expect(org).toEqual({
 			did: orgDid,
 			handle: fullHandle,
-			warnings: ["Unable to set up the organization's profile. Try again later."]
+			warnings: [
+				"Unable to set up the organization's profile: organization session failed (grant unavailable). Try again later."
+			]
 		});
 		expect(ensureProfile).not.toHaveBeenCalled();
+		expect(log).toHaveBeenCalledWith(
+			expect.stringContaining("organization session"),
+			orgDid,
+			cause
+		);
+	});
+
+	it("names the profile write when that is what failed, without redoing the session", async () => {
+		const cause = new Error("scope missing");
+		vi.mocked(ensureProfile).mockRejectedValue(cause);
+		const log = vi.spyOn(console, "error").mockImplementation(() => {});
+
+		const org = await createOrg(controller, orgLabel, service);
+
+		expect(getOrCreateDelegatedSession).toHaveBeenCalledTimes(1);
+		expect(org.warnings).toEqual([
+			"Unable to set up the organization's profile: profile write failed (scope missing). Try again later."
+		]);
+		expect(log).toHaveBeenCalledWith(expect.stringContaining("profile write"), orgDid, cause);
 	});
 
 	it("retries with the existing account without consuming another quota slot", async () => {
