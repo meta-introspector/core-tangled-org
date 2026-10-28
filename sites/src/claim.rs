@@ -450,7 +450,7 @@ pub async fn resolve_handle(domain: String) -> Result<Option<String>, String> {
         if !zone_denies_handle(status) {
             return Err(format!("handle {} answered HTTP {}", domain, status));
         }
-        return Ok(None);
+        return resolve_handle_by_dns(&domain).await;
     }
 
     let body = resp
@@ -462,6 +462,71 @@ pub async fn resolve_handle(domain: String) -> Result<Option<String>, String> {
         return Err(format!("handle {} answered something that isn't a did", domain));
     }
     Ok(Some(did.to_string()))
+}
+
+async fn resolve_handle_by_dns(domain: &str) -> Result<Option<String>, String> {
+    let url = format!(
+        "https://cloudflare-dns.com/dns-query?name=_atproto.{}&type=TXT",
+        domain
+    );
+    let mut req = RequestInit::new();
+    req.with_headers(Headers::from_iter([("Accept", "application/dns-json")]));
+    let request = Request::new_with_init(&url, &req).map_err(|e| format!("bad dns url: {}", e))?;
+    let mut resp = Fetch::Request(request)
+        .send()
+        .await
+        .map_err(|e| format!("dns for {} unreachable: {}", domain, e))?;
+    let status = resp.status_code();
+    if status != 200 {
+        return Err(format!("dns for {} answered HTTP {}", domain, status));
+    }
+    let body = resp
+        .text()
+        .await
+        .map_err(|e| format!("dns for {} answered an unreadable body: {}", domain, e))?;
+    did_from_dns_json(&body).map_err(|e| format!("dns for {}: {}", domain, e))
+}
+
+// the did of a lone `did=` txt value, none when absent or ambiguous
+fn did_from_dns_json(json: &str) -> Result<Option<String>, String> {
+    #[derive(serde::Deserialize)]
+    struct Reply {
+        #[serde(rename = "Status")]
+        status: u32,
+        #[serde(rename = "Answer", default)]
+        answer: Vec<Record>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Record {
+        r#type: u16,
+        data: String,
+    }
+
+    let reply: Reply = serde_json::from_str(json).map_err(|e| format!("bad dns json: {}", e))?;
+    match reply.status {
+        0 => {}
+        3 => return Ok(None),
+        status => return Err(format!("dns status {}", status)),
+    }
+    let mut dids = reply
+        .answer
+        .iter()
+        .filter(|record| record.r#type == 16)
+        .filter_map(|record| {
+            // long txt values arrive as several quoted chunks
+            let value: String = match record.data.starts_with('"') {
+                true => record.data.split('"').skip(1).step_by(2).collect(),
+                false => record.data.clone(),
+            };
+            value
+                .strip_prefix("did=")
+                .filter(|did| did.starts_with("did:"))
+                .map(str::to_string)
+        });
+    match (dids.next(), dids.next()) {
+        (Some(did), None) => Ok(Some(did)),
+        _ => Ok(None),
+    }
 }
 
 pub fn self_claimed_handle(
@@ -1122,6 +1187,68 @@ mod tests {
             let err = resolve_handle(not_a_handle.to_string()).await.unwrap_err();
             assert!(err.contains("not a handle domain"), "{}: {}", not_a_handle, err);
         }
+    }
+
+    const DNS_ONE: &str = r#"{"Status":0,"TC":false,"RD":true,"RA":true,"AD":false,"CD":false,"Question":[{"name":"_atproto.alecsargent.tngl.sh","type":16}],"Answer":[{"name":"_atproto.alecsargent.tngl.sh","type":16,"TTL":6400,"data":"\"did=did:plc:uvmg3kbhaohojdcdcsmbtz3u\""}]}"#;
+    const DNS_NONE: &str = r#"{"Status":0,"TC":false,"RD":true,"RA":true,"AD":false,"CD":false,"Question":[{"name":"_atproto.linh.tngl.sh","type":16}],"Authority":[{"name":"tngl.sh","type":6,"TTL":1800,"data":"barbara.ns.cloudflare.com. dns.cloudflare.com. 2418454135 10000 2400 604800 1800"}]}"#;
+
+    fn dns_answer(data: &[&str]) -> String {
+        let answer: Vec<_> = data
+            .iter()
+            .map(|d| serde_json::json!({"name": "_atproto.x.tngl.sh", "type": 16, "data": d}))
+            .collect();
+        serde_json::json!({"Status": 0, "Answer": answer}).to_string()
+    }
+
+    #[test]
+    fn a_lone_did_txt_record_proves_the_handle() {
+        assert_eq!(
+            did_from_dns_json(DNS_ONE).unwrap().as_deref(),
+            Some("did:plc:uvmg3kbhaohojdcdcsmbtz3u")
+        );
+        let chunked = dns_answer(&[r#""did=did:plc:" "abc""#]);
+        assert_eq!(
+            did_from_dns_json(&chunked).unwrap().as_deref(),
+            Some("did:plc:abc")
+        );
+    }
+
+    #[test]
+    fn two_did_txt_records_prove_nothing() {
+        let two = dns_answer(&[r#""did=did:plc:aaa""#, r#""did=did:plc:bbb""#]);
+        assert_eq!(did_from_dns_json(&two).unwrap(), None);
+        let repeated = dns_answer(&[r#""did=did:plc:aaa""#, r#""did=did:plc:aaa""#]);
+        assert_eq!(did_from_dns_json(&repeated).unwrap(), None);
+    }
+
+    #[test]
+    fn txt_values_that_are_not_a_did_are_ignored() {
+        let other = dns_answer(&[r#""did=nope""#, r#""v=spf1 -all""#, r#""did=did:plc:aaa""#]);
+        assert_eq!(
+            did_from_dns_json(&other).unwrap().as_deref(),
+            Some("did:plc:aaa")
+        );
+        assert_eq!(
+            did_from_dns_json(&dns_answer(&[r#""did=nope""#])).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn a_dns_name_without_a_txt_record_is_unknown() {
+        assert_eq!(did_from_dns_json(DNS_NONE).unwrap(), None);
+        assert_eq!(did_from_dns_json(r#"{"Status":3}"#).unwrap(), None);
+        assert_eq!(
+            did_from_dns_json(r#"{"Status":0,"Answer":[]}"#).unwrap(),
+            None
+        );
+    }
+
+    #[test]
+    fn a_dns_failure_is_not_a_denial() {
+        assert!(did_from_dns_json(r#"{"Status":2}"#).is_err());
+        assert!(did_from_dns_json("<html>").is_err());
+        assert!(did_from_dns_json("").is_err());
     }
 
     #[test]
