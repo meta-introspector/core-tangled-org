@@ -4,6 +4,10 @@
 	import GitPullRequest from "$icon/git-pull-request";
 	import Layers2 from "$icon/layers-2";
 	import Settings from "$icon/settings";
+	import { page } from "$app/state";
+	import { createLoad } from "#lib/action.svelte.ts";
+	import { viewerOwnsOrganization } from "#lib/api/organizations.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
 	import Tabs, { type TabDef } from "#lib/components/ui/Tabs.svelte";
 	import type { RepoAccess } from "#lib/api/access.ts";
 	import type { RepoCounts, RepoInfo } from "#lib/components/repo/types.ts";
@@ -18,6 +22,14 @@
 	let { repo, counts, access: accessField, active }: Props = $props();
 
 	const access = $derived(await accessField);
+
+	const auth = getAuth();
+	const ownsOrganization = createLoad(async () => {
+		const agent = auth.agent;
+		const serviceDid = page.data.publicConfig?.delegationDid;
+		if (access.canPush || !agent || !serviceDid) return false;
+		return viewerOwnsOrganization(agent, serviceDid, repo.ownerDid).catch(() => false);
+	});
 
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}`);
 
@@ -45,7 +57,7 @@
 			href: `${base}/pulls`
 		},
 		{ id: "pipelines", label: "Pipelines", icon: Layers2, href: `${base}/pipelines` },
-		...(access.canPush
+		...(access.canPush || ownsOrganization.data === true
 			? [{ id: "settings", label: "Settings", icon: Settings, href: `${base}/settings` }]
 			: [])
 	]);
