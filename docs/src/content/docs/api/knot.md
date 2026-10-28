@@ -73,20 +73,9 @@ Standard atproto method, see the [atproto lexicons](https://github.com/bluesky-s
 
 ## com.atproto.sync.subscribeRepos
 
-WebSocket. Repository event stream, aka Firehose endpoint. Outputs repo commits with diff data, and identity update events, for all repositories on the current server. See the atproto specifications for details around stream sequencing, repo versioning, CAR diff format, and more. Public and does not require auth; implemented by PDS and Relay.
+Standard atproto method, see the [atproto lexicons](https://github.com/bluesky-social/atproto/tree/main/lexicons/com/atproto).
 
-Params:
-
-- `cursor` (integer): The last known event seq number to backfill from.
-
-Messages:
-
-- `commit` or `sync` or `identity` or `account` or `info` or `org.tangled.git.pushEvent`
-
-Errors:
-
-- `FutureCursor`
-- `ConsumerTooSlow`: If the consumer of the stream can not keep up with events, and a backlog gets too large, the server will drop the connection.
+<!-- NOTE: These endpoints are not used in any service. Most of them can be replaced by git itself and thus deprecated.
 
 ## org.tangled.git.getArchive
 
@@ -375,6 +364,8 @@ Errors:
 - `RepoNotFound`: Repository not found or access denied
 - `InvalidRequest`: Invalid request parameters
 
+-->
+
 ## org.tangled.git.receivePack
 
 `POST`. No-op xrpc endpoint for `git-push` permission scope.
@@ -504,6 +495,8 @@ Output:
 - `repoDid` (string, did, required)
 - `key` (string, required): Multibase-encoded public signing key the knot holds for this repo identity
 
+<!-- NOTE: These endpoints are not used in any service. Most of them can be replaced by git itself and thus deprecated.
+
 ## org.tangled.review.submitPatch
 
 `POST`. Create a patch record, fetching its head from the source repository first. The only way to write org.tangled.review.patch records.
@@ -517,3 +510,5 @@ Output:
 
 - `uri` (string, at-uri, required): AT-URI of created org.tangled.review.patch record.
 - `cid` (string, cid, required): CID of created org.tangled.review.patch record.
+
+-->
