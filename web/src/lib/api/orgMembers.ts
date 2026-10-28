@@ -2,6 +2,7 @@ import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 import { organizationRole, type OrganizationRole } from "#lib/api/organizations.ts";
+import { addCollaborator } from "#lib/api/repoSettings.ts";
 import {
 	addController,
 	getScopePresets,
@@ -52,4 +53,20 @@ export const removeOrganizationMember = async (
 ): Promise<void> => {
 	const orgAgent = await getOrCreateDelegatedSession(controllerAgent, orgDid);
 	await removeController(orgAgent, memberDid);
+};
+
+export const addMembersAsCollaborators = async (
+	orgAgent: OAuthUserAgent,
+	knot: string,
+	repoDid: Did
+): Promise<void> => {
+	const controllers = await listControllers(orgAgent);
+	const results = await Promise.allSettled(
+		controllers
+			.filter((controller) => controller.isActive && controller.did !== orgAgent.sub)
+			.map((controller) => addCollaborator(orgAgent, knot, repoDid, controller.did))
+	);
+	const failed = results.filter((result) => result.status === "rejected").length;
+	if (failed > 0)
+		throw new Error(`Could not add ${failed} organization member(s) as collaborators.`);
 };
