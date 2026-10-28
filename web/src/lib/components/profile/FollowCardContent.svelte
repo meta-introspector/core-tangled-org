@@ -47,7 +47,13 @@
 			aria-hidden="true"
 			class="flex size-24 shrink-0 items-center justify-center"
 		>
-			<Avatar did={person.did} handle={person.handle} size="full" pixels={96} />
+			<Avatar
+				did={person.did}
+				avatarCid={person.avatarCid}
+				handle={person.handle}
+				size="full"
+				pixels={96}
+			/>
 		</a>
 
 		<div class="flex min-w-0 flex-1 flex-col justify-around">

@@ -25,6 +25,7 @@ export const toRepoCard = (repo: OrgTangledRepoDefs.RepoViewBasic): RepoCardData
 export const toPerson = (profile: OrgTangledActorDefs.ProfileViewDetailed): PersonData => ({
 	did: profile.did,
 	handle: profile.handle,
+	avatarCid: profile.avatarCid ?? null,
 	followers: profile.followersCount,
 	following: profile.followsCount,
 	viewerFollowRkey: profile.viewer?.following ? rkeyFromUri(profile.viewer.following) : null

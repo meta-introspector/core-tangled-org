@@ -56,6 +56,8 @@ export interface StarChange {
 export interface PersonData {
 	did: string;
 	handle: string;
+	// null means no avatar, undefined means unknown
+	avatarCid?: string | null;
 	description?: string;
 	pronouns?: string;
 	followers?: number;

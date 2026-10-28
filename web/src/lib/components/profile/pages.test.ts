@@ -369,6 +369,65 @@ describe("fetchStarredPage", () => {
 		expect(page.items[0].handle).toBe("handle.invalid");
 	});
 
+	it("tells people with an avatar from people without one", async () => {
+		const follows = ["alice", "bob"].map((name) => ({
+			uri: `at://did:plc:${name}/org.tangled.graph.follow/did:plc:me`,
+			subject: "did:plc:me",
+			value: { createdAt: "2026-08-01T00:00:00Z" }
+		}));
+		const picture = {
+			$type: "blob",
+			ref: { $link: "bafkreigh2akiscaildc7gnvtklbsfhdgwz72eolmpckbqr5ej26byp3uli" },
+			mimeType: "image/png",
+			size: 10
+		};
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
+			const url = new URL(String(input instanceof Request ? input.url : input));
+			if (url.pathname !== "/xrpc/org.tangled.actor.getProfiles") {
+				return Response.json({ output: { items: follows }, data: {} });
+			}
+			return Response.json({
+				items: [
+					{
+						uri: "at://did:plc:alice/org.tangled.actor.profile/self",
+						value: { avatar: picture }
+					},
+					{ uri: "at://did:plc:bob/org.tangled.actor.profile/self", value: {} }
+				]
+			});
+		});
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
+
+		const page = await fetchPeoplePage(ctx, { did: "did:plc:me", direction: "followers" });
+
+		expect(page.items.map((person) => person.avatarCid)).toEqual([picture.ref.$link, null]);
+	});
+
+	it("leaves the avatar unknown when the profile records could not be read", async () => {
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
+			const url = new URL(String(input instanceof Request ? input.url : input));
+			if (url.pathname === "/xrpc/org.tangled.actor.getProfiles") {
+				return new Response("down", { status: 500 });
+			}
+			return Response.json({
+				output: {
+					items: [
+						{
+							uri: "at://did:plc:alice/org.tangled.graph.follow/did:plc:me",
+							value: { createdAt: "2026-08-01T00:00:00Z" }
+						}
+					]
+				},
+				data: {}
+			});
+		});
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
+
+		const page = await fetchPeoplePage(ctx, { did: "did:plc:me", direction: "followers" });
+
+		expect(page.items[0].avatarCid).toBeUndefined();
+	});
+
 	it("targets repo dids for both pinned repo queries", async () => {
 		const fetchMock = vi
 			.fn<typeof globalThis.fetch>()

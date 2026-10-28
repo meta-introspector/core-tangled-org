@@ -142,6 +142,7 @@ const resolvePeople = (
 		return {
 			did,
 			handle: handleOf(data, did, docs),
+			avatarCid: profiles && (isBlob(profile?.avatar) ? profile.avatar.ref.$link : null),
 			description: profile?.description,
 			pronouns: profile?.pronouns,
 			followers: countOf(data, did, FOLLOWER_COUNT),
@@ -406,7 +407,7 @@ export const fetchPeoplePage = async (
 						(list) =>
 							new Map(list.items.map((item) => [didFromUri(item.uri), item.value]))
 					)
-					.catch(() => new Map<string, ProfileRecord>())
+					.catch(() => undefined)
 			: new Map<string, ProfileRecord>();
 	return {
 		items: resolvePeople(dids, enriched.data, docs, viewerDid, profiles),

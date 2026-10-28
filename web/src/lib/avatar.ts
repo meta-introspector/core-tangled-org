@@ -55,9 +55,11 @@ export const avatarWidthFor = (px: number): number =>
 export const avatarUrl = (
 	did: string,
 	width?: number,
-	format?: "webp" | "jpeg" | "png"
+	format?: "webp" | "jpeg" | "png",
+	cid?: string
 ): string => {
-	const version = versions.get(did);
+	// cids all start the same way. the end tells them apart
+	const version = versions.get(did) ?? cid?.slice(-12);
 	const query = new URLSearchParams({
 		...(width ? { size: String(width) } : {}),
 		...(format ? { format } : {}),

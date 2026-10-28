@@ -40,6 +40,8 @@
 
 	interface Props {
 		did?: string;
+		// null means the account has no avatar. undefined means nobody knows yet
+		avatarCid?: string | null;
 		src?: string;
 		handle?: string;
 		size?: AvatarSize;
@@ -51,6 +53,7 @@
 
 	let {
 		did,
+		avatarCid,
 		src,
 		handle,
 		size = "regular",
@@ -65,8 +68,13 @@
 		moderation?.level === "hide"
 			? undefined
 			: (src ??
-					(did
-						? avatarUrl(did, px === undefined ? undefined : avatarWidthFor(px))
+					(did && avatarCid !== null
+						? avatarUrl(
+								did,
+								px === undefined ? undefined : avatarWidthFor(px),
+								undefined,
+								avatarCid
+							)
 						: undefined))
 	);
 

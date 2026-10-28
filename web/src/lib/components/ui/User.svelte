@@ -62,6 +62,7 @@
 	interface Props {
 		handle?: string;
 		did?: string;
+		avatarCid?: string | null;
 		size?: UserVariants["size"];
 		showImage?: boolean;
 		showText?: boolean;
@@ -77,6 +78,7 @@
 	let {
 		handle,
 		did,
+		avatarCid,
 		size = "regular",
 		showImage = true,
 		showText = true,
@@ -97,9 +99,23 @@
 {#snippet body()}
 	{#if showImage}
 		{#if vouchBadge && did}
-			<VouchAvatar {did} {handle} size={avatarSize[size]} {loading} class={avatarClass} />
+			<VouchAvatar
+				{did}
+				{avatarCid}
+				{handle}
+				size={avatarSize[size]}
+				{loading}
+				class={avatarClass}
+			/>
 		{:else}
-			<Avatar {did} {handle} size={avatarSize[size]} {loading} class={avatarClass} />
+			<Avatar
+				{did}
+				{avatarCid}
+				{handle}
+				size={avatarSize[size]}
+				{loading}
+				class={avatarClass}
+			/>
 		{/if}
 	{/if}
 	{#if showText && handle}

@@ -18,6 +18,7 @@
 
 	interface Props {
 		did: string;
+		avatarCid?: string | null;
 		src?: string;
 		handle?: string;
 		size?: AvatarSize;
@@ -29,6 +30,7 @@
 
 	let {
 		did,
+		avatarCid,
 		src,
 		handle,
 		size = "regular",
@@ -61,7 +63,15 @@
 </script>
 
 <span class={cn("relative inline-flex shrink-0", sizeClass, className)}>
-	<Avatar {did} {src} {handle} size="full" pixels={pixels ?? avatarSizePx[size]} {loading} />
+	<Avatar
+		{did}
+		{avatarCid}
+		{src}
+		{handle}
+		size="full"
+		pixels={pixels ?? avatarSizePx[size]}
+		{loading}
+	/>
 	{#if shown}
 		{@const Icon = shown[0]}
 		<span
