@@ -61,7 +61,12 @@
 
 	const auth = getAuth();
 	const isSelf = $derived(auth.currentDid === identity.did);
-	const pins = setPinnedEdit(new PinnedEdit(() => identity));
+	const pins = setPinnedEdit(
+		new PinnedEdit(
+			() => identity,
+			() => isSelf
+		)
+	);
 	const editing = $derived(pins.editing);
 	let saved = $state<ProfileRecord | null>(null);
 	const shown = $derived(saved ?? profile);
@@ -100,7 +105,7 @@
 
 	const startEditing = () => {
 		save = saveAction();
-		pins.keys = [...new Set(shown?.pinnedRepositories)];
+		pins.keys = [...new Set(pins.saved ?? shown?.pinnedRepositories)];
 		pins.editing = true;
 	};
 

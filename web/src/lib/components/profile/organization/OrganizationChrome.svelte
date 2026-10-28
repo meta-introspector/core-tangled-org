@@ -12,6 +12,7 @@
 	import ModerationNotice from "#lib/components/moderation/ModerationNotice.svelte";
 	import { createModerationGate } from "#lib/components/moderation/gate.svelte.ts";
 	import FollowButton from "#lib/components/profile/FollowButton.svelte";
+	import { PinnedEdit, setPinnedEdit } from "#lib/components/profile/pinnedEdit.svelte.ts";
 	import ProfileBio from "#lib/components/profile/ProfileBio.svelte";
 	import ProfileMoreMenu from "#lib/components/profile/ProfileMoreMenu.svelte";
 	import ProfileSocialLinks from "#lib/components/profile/ProfileSocialLinks.svelte";
@@ -54,9 +55,18 @@
 		return viewerControlsOrganization(agent, delegationDid, identity.did);
 	});
 
+	const controlled = $derived(auth.currentDid === identity.did || controls.data === true);
+
+	setPinnedEdit(
+		new PinnedEdit(
+			() => identity,
+			() => controlled
+		)
+	);
+
 	const gate = createModerationGate(
 		() => moderation,
-		() => auth.currentDid === identity.did || controls.data === true
+		() => controlled
 	);
 
 	const blurLayers = [1.5, 2, 4, 6];

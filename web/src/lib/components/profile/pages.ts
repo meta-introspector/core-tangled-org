@@ -517,6 +517,30 @@ export const fetchPinned = async (ctx: BobbinContext, options: PinnedOptions) =>
 		.filter((card): card is RepoCardData => card !== undefined);
 };
 
+export interface PinSuggestionOptions {
+	did: string;
+	handle: string;
+	viewerDid?: string;
+	limit: number;
+}
+
+export const fetchPinSuggestions = async (
+	ctx: BobbinContext,
+	{ did, handle, viewerDid, limit }: PinSuggestionOptions
+): Promise<RepoCardData[]> => {
+	const [own, collaborations] = await Promise.all([
+		fetchReposPage(ctx, { did, handle, viewerDid, limit }),
+		fetchPage(ctx, "org.tangled.repo.listCollaboratorsBy", { subject: did as Did, limit })
+	]);
+	const keys = [
+		...new Set(collaborations.items.flatMap((item) => (item.uri ? [didFromUri(item.uri)] : [])))
+	];
+	const shared = keys.length > 0 ? await fetchPinned(ctx, { keys, did, handle, viewerDid }) : [];
+	const cards = new Map<string, RepoCardData>();
+	for (const card of [...own.items, ...shared]) cards.set(repoKey(card), card);
+	return [...cards.values()].slice(0, limit);
+};
+
 const PROFILE_ACTIVITY_MONTHS = 7;
 
 const monthOffset = (value: string, now: Date): number | null => {

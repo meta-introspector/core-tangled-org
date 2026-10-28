@@ -5,9 +5,9 @@
 	import { PINNED_LIMIT } from "#lib/api/pinning.ts";
 	import { getPinnedEdit } from "#lib/components/profile/pinnedEdit.svelte.ts";
 	import PinnedReposEditor from "#lib/components/profile/PinnedReposEditor.svelte";
+	import PinSuggestions from "#lib/components/profile/PinSuggestions.svelte";
 	import RepoCard from "#lib/components/repo/RepoCard.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
-	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import { repoKey, type RepoCardData } from "#lib/components/profile/types.ts";
 
 	interface Props {
@@ -24,33 +24,35 @@
 	const shown = $derived(edit ? edit.shown(repositories) : repositories);
 </script>
 
-<section class="@container space-y-xs">
-	<h2 class="px-xs typography-paragraph-regular font-medium">Pinned repositories</h2>
-	{#if edit?.editing}
-		<PinnedReposEditor
-			bind:keys={edit.keys}
-			bind:cards={edit.cards}
-			did={edit.did}
-			handle={edit.handle}
-			{showOwner}
-		/>
-	{:else if shown.length > 0}
-		<div class="grid gap-xs @min-[42rem]:grid-cols-2">
-			{#each shown.slice(0, PINNED_LIMIT) as repo (repoKey(repo))}
-				<RepoCard {repo} starButton={false} {showOwner} uniformHeight />
-			{/each}
-		</div>
-		<div class="flex justify-end pt-xs">
-			<Button
-				variant="ghost"
-				href={resolve((href ?? `/${actor}?tab=repos`) as "/")}
-				icon={ArrowRight}
-				iconSide="right"
-			>
-				View all repositories
-			</Button>
-		</div>
-	{:else}
-		<EmptyState message="No pinned repositories." />
-	{/if}
-</section>
+{#if edit?.canPin && !edit.editing && (shown.length === 0 || edit.suggesting)}
+	<PinSuggestions {edit} />
+{:else if edit?.editing || shown.length > 0}
+	<section class="@container space-y-xs">
+		<h2 class="px-xs typography-paragraph-regular font-medium">Pinned repositories</h2>
+		{#if edit?.editing}
+			<PinnedReposEditor
+				bind:keys={edit.keys}
+				bind:cards={edit.cards}
+				did={edit.did}
+				handle={edit.handle}
+				{showOwner}
+			/>
+		{:else}
+			<div class="grid gap-xs @min-[42rem]:grid-cols-2">
+				{#each shown.slice(0, PINNED_LIMIT) as repo (repoKey(repo))}
+					<RepoCard {repo} starButton={false} {showOwner} uniformHeight />
+				{/each}
+			</div>
+			<div class="flex justify-end pt-xs">
+				<Button
+					variant="ghost"
+					href={resolve((href ?? `/${actor}?tab=repos`) as "/")}
+					icon={ArrowRight}
+					iconSide="right"
+				>
+					View all repositories
+				</Button>
+			</div>
+		{/if}
+	</section>
+{/if}

@@ -9,8 +9,16 @@ export class PinnedEdit {
 	keys = $state<PinnedKey[]>([]);
 	cards = $state<Record<string, RepoCardData>>({});
 	saved = $state<PinnedKey[]>();
+	suggesting = $state(false);
 
-	constructor(private readonly identity: () => { did: string; handle: string }) {}
+	constructor(
+		private readonly identity: () => { did: string; handle: string },
+		private readonly access: () => boolean
+	) {}
+
+	get canPin() {
+		return this.access();
+	}
 
 	get did() {
 		return this.identity().did;
