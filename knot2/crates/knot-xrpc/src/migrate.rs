@@ -39,14 +39,38 @@ pub fn legacy_state<H: HttpTransport, C: Clock>(
     let meta = Repo::open(&state.meta_path)?;
     let mut swept = knot_cob::migrate_legacy_refs(&meta)?;
     swept += sweep_legacy_records(state, &meta, &state.knot_repo)?;
-    for repo in state.index.hosted_repos() {
-        let git = state.layout.open(&repo)?;
-        swept += knot_cob::migrate_legacy_refs(&git)?;
-        swept += normalize_keep_refs(&git)?;
-        swept += drop_hidden_refs(&git)?;
-        swept += sweep_legacy_records(state, &git, &repo)?;
-    }
+    swept += state
+        .index
+        .hosted_repos()
+        .into_iter()
+        .map(|repo| noted(state, repo))
+        .sum::<usize>();
     Ok(swept)
+}
+
+fn noted<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>, repo: RepoDid) -> usize {
+    match swept_repo(state, &repo) {
+        Ok(count) => count,
+        Err(error) => {
+            tracing::warn!(
+                repo = %repo,
+                %error,
+                "the legacy sweep left this repo alone; its records and refs stay as they are"
+            );
+            0
+        }
+    }
+}
+
+fn swept_repo<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    repo: &RepoDid,
+) -> Result<usize, MigrateError> {
+    let git = state.layout.open(repo)?;
+    Ok(knot_cob::migrate_legacy_refs(&git)?
+        + normalize_keep_refs(&git)?
+        + drop_hidden_refs(&git)?
+        + sweep_legacy_records(state, &git, repo)?)
 }
 
 fn sweep_legacy_records<H: HttpTransport, C: Clock>(

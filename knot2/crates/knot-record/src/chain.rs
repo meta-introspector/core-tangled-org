@@ -145,7 +145,6 @@ pub struct CommitChunk {
     pub blocks: BTreeMap<Cid, Bytes>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Due {
     Keep(RecordCid),
     Write(RecordBody),
@@ -153,6 +152,9 @@ pub enum Due {
 
 pub trait Records {
     fn due(&self) -> &BTreeMap<MstKey, Due>;
+    fn extra_blocks(&self) -> BTreeMap<Cid, Bytes> {
+        BTreeMap::new()
+    }
 }
 
 pub struct InTree {
@@ -520,6 +522,7 @@ pub async fn materialize(
         tree: mst::empty(),
         parent: None,
         blocks_tree: None,
+        extra_blocks: records.extra_blocks(),
         now,
     };
     plan_chunks(&mut plan, records, ops).await
@@ -584,7 +587,8 @@ pub async fn sync(
                 prev: *prev,
             }),
     );
-    if ops.is_empty() {
+    let extra_blocks = records.extra_blocks();
+    if ops.is_empty() && extra_blocks.is_empty() {
         return Ok(Vec::new());
     }
     let mut plan = Plan {
@@ -597,6 +601,7 @@ pub async fn sync(
         tree: before,
         parent: Some(tip.git),
         blocks_tree: Some(tip.blocks),
+        extra_blocks,
         now,
     };
     plan_chunks(&mut plan, records, ops).await
@@ -755,6 +760,7 @@ pub async fn apply(
         tree: before,
         parent: Some(tip.git),
         blocks_tree: Some(tip.blocks),
+        extra_blocks: records.extra_blocks(),
         now,
     };
     plan_chunks(&mut plan, &records, verified).await
@@ -798,6 +804,7 @@ struct Plan<'a, S> {
     tree: Mst<S>,
     parent: Option<Oid>,
     blocks_tree: Option<Oid>,
+    extra_blocks: BTreeMap<Cid, Bytes>,
     now: UnixSeconds,
 }
 
@@ -835,14 +842,54 @@ async fn plan_chunks<S: BlockStore + Sync + 'static>(
         .await
         .map(|_| ());
     match (planned, out.is_empty()) {
-        (Ok(()), _) => Ok(out),
-        (Err(error), true) => Err(error),
-        (Err(error), false) => Err(ChainError::PartlyApplied {
-            written: out.len(),
-            planned: intended,
-            reason: Box::new(error),
-        }),
+        (Ok(()), _) => {}
+        (Err(error), true) => return Err(error),
+        (Err(error), false) => {
+            return Err(ChainError::PartlyApplied {
+                written: out.len(),
+                planned: intended,
+                reason: Box::new(error),
+            });
+        }
     }
+    drain_extras(plan, records, &mut out).await?;
+    Ok(out)
+}
+
+async fn drain_extras<S: BlockStore + Sync + 'static>(
+    plan: &mut Plan<'_, S>,
+    records: &dyn Records,
+    out: &mut Vec<CommitChunk>,
+) -> Result<(), ChainError> {
+    if plan.extra_blocks.is_empty() {
+        return Ok(());
+    }
+    let before = plan.extra_blocks.len();
+    emit_chunk(plan, records, Vec::new(), out).await?;
+    if plan.extra_blocks.len() == before {
+        return Err(ChainError::ChunkTooLarge);
+    }
+    Box::pin(drain_extras(plan, records, out)).await
+}
+
+fn take_extra_blocks<S>(plan: &mut Plan<'_, S>, draft: &mut ChunkDraft<S>) {
+    let mut budget = MAX_COMMIT_BLOCKS_BYTES
+        .saturating_sub(draft.blocks.values().map(Bytes::len).sum::<usize>());
+    let taken: Vec<Cid> = plan
+        .extra_blocks
+        .iter()
+        .take_while(|(_, bytes)| {
+            let fits = bytes.len() <= budget;
+            budget = budget.saturating_sub(bytes.len().min(budget));
+            fits
+        })
+        .map(|(cid, _)| *cid)
+        .collect();
+    draft
+        .blocks
+        .extend(taken.into_iter().filter_map(|cid| {
+            plan.extra_blocks.remove(&cid).map(|bytes| (cid, bytes))
+        }));
 }
 
 async fn emit_chunk<S: BlockStore + Sync + 'static>(
@@ -851,7 +898,8 @@ async fn emit_chunk<S: BlockStore + Sync + 'static>(
     slice: Vec<VerifiedWriteOp>,
     out: &mut Vec<CommitChunk>,
 ) -> Result<(), ChainError> {
-    let draft = draft_chunk(plan, records, &slice).await?;
+    let mut draft = draft_chunk(plan, records, &slice).await?;
+    take_extra_blocks(plan, &mut draft);
     if !draft.over_limits() {
         let chunk = sign_chunk(plan, draft).await?;
         write_chunk(plan, &chunk)?;
@@ -1176,6 +1224,122 @@ mod tests {
             tip(&repo).unwrap().map(|tip| tip.data),
             first.last().map(|chunk| chunk.data),
             "the refusal leaves the first chain as it was"
+        );
+    }
+
+    struct WithExtras {
+        due: BTreeMap<MstKey, Due>,
+        extras: BTreeMap<Cid, Bytes>,
+    }
+
+    impl WithExtras {
+        fn writing(records: &BTreeMap<MstKey, RecordBody>, extras: BTreeMap<Cid, Bytes>) -> Self {
+            Self {
+                due: records
+                    .iter()
+                    .map(|(key, body)| (key.clone(), Due::Write(body.clone())))
+                    .collect(),
+                extras,
+            }
+        }
+
+        fn keeping(leaves: &BTreeMap<MstKey, Cid>, extras: BTreeMap<Cid, Bytes>) -> Self {
+            Self {
+                due: leaves
+                    .iter()
+                    .filter_map(|(key, cid)| {
+                        Some((key.clone(), Due::Keep(RecordCid::new(*cid)?)))
+                    })
+                    .collect(),
+                extras,
+            }
+        }
+    }
+
+    impl Records for WithExtras {
+        fn due(&self) -> &BTreeMap<MstKey, Due> {
+            &self.due
+        }
+
+        fn extra_blocks(&self) -> BTreeMap<Cid, Bytes> {
+            self.extras.clone()
+        }
+    }
+
+    #[tokio::test]
+    async fn extra_blocks_merge_into_the_chain_and_stay_servable() {
+        let (_dir, repo) = repo();
+        let historical: BTreeMap<Cid, Bytes> = [body(50), body(51)]
+            .into_iter()
+            .map(|body| (body.cid().cid(), Bytes::from(body.as_bytes().to_vec())))
+            .collect();
+        let chunks = materialize(
+            &repo,
+            &repo_did(),
+            &WithExtras::writing(&records(2), historical),
+            &key(),
+            &mut Ticker::new(),
+            UnixSeconds::new(1),
+        )
+        .await
+        .unwrap();
+        let served: BTreeSet<Cid> = chunks
+            .iter()
+            .flat_map(|chunk| chunk.blocks.keys().copied())
+            .collect();
+        let blocks_at_tip = tip(&repo).unwrap().unwrap().blocks;
+        futures::stream::iter([
+            (body(50).cid().cid(), Bytes::from(body(50).as_bytes().to_vec())),
+            (body(51).cid().cid(), Bytes::from(body(51).as_bytes().to_vec())),
+        ])
+        .for_each(|(cid, bytes)| {
+            let repo = &repo;
+            let served = &served;
+            async move {
+                assert!(served.contains(&cid), "the chunk blocks name {cid}");
+                assert_eq!(
+                    blocks::GitBlocks::at(repo, blocks_at_tip).get(&cid).await.unwrap(),
+                    Some(bytes),
+                    "the block tree holds the historical body by its own cid"
+                );
+            }
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn extras_without_ops_are_committed_on_their_own() {
+        let (_dir, repo) = repo();
+        enable(&repo, &records(1), &key()).await.unwrap();
+        let extra = body(99);
+        let cid = extra.cid().cid();
+        let chunks = sync(
+            &repo,
+            &repo_did(),
+            &[collection()],
+            &WithExtras::keeping(
+                &leaves_of(&repo).await,
+                BTreeMap::from([(cid, Bytes::from(extra.as_bytes().to_vec()))]),
+            ),
+            &key(),
+            &mut Ticker::new(),
+            UnixSeconds::new(2),
+        )
+        .await
+        .unwrap();
+        assert_eq!(chunks.len(), 1, "one commit is written for the extra blocks");
+        assert!(
+            chunks[0].ops.is_empty(),
+            "the commit has no record ops, only the extra blocks"
+        );
+        let tip = tip(&repo).unwrap().unwrap();
+        assert_eq!(
+            blocks::GitBlocks::at(&repo, tip.blocks)
+                .get(&cid)
+                .await
+                .unwrap(),
+            Some(Bytes::from(body(99).as_bytes().to_vec())),
+            "a sync without record ops still writes the historical body"
         );
     }
 

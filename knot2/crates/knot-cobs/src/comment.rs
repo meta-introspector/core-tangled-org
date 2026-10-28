@@ -40,6 +40,17 @@ fn stored_ref(reference: StoredRef) -> Result<CommentRef, String> {
 }
 
 #[derive(Deserialize)]
+struct StoredSubject {
+    subject: StoredRef,
+}
+
+pub fn stored_subject(body: &RecordBody) -> Result<CommentRef, String> {
+    let stored: StoredSubject =
+        serde_ipld_dagcbor::from_slice(body.as_bytes()).map_err(|error| error.to_string())?;
+    stored_ref(stored.subject)
+}
+
+#[derive(Deserialize)]
 struct StoredComment {
     subject: StoredRef,
     #[serde(rename = "replyTo", default)]
@@ -107,6 +118,43 @@ mod tests {
             CommentChange::decode(&change.encode().unwrap()).unwrap(),
             change,
             "returned refs ought to be the exact same ones the write path signed"
+        );
+    }
+}
+
+#[cfg(test)]
+mod stored_subject_tests {
+    use super::*;
+    use knot_record::ticket::ticket_collection;
+    use knot_types::{AccountDid, RecordAddress, RecordRkey, RepoDid, dag_cbor_cid};
+
+    #[test]
+    fn stored_subject_reads_the_address_a_comment_was_opened_on() {
+        let repo = RepoDid::new("did:plc:squid").unwrap();
+        let subject = CommentRef::new(
+            RecordAddress::new(ticket_collection(), RecordRkey::new("288").unwrap()),
+            RecordCid::new(dag_cbor_cid(b"subject")).unwrap(),
+        );
+        let markup = knot_record::comment::CommentMarkup::new(
+            knot_record::ticket::MarkdownBody::new("kelp".to_owned()).unwrap(),
+            None,
+        );
+        let record = knot_record::comment::CommentRecord::new(
+            repo,
+            subject.clone(),
+            markup,
+            None,
+            None,
+            knot_types::UnixSeconds::new(1),
+            AccountDid::new("did:plc:nel").unwrap(),
+        )
+        .unwrap()
+        .body()
+        .unwrap();
+        assert_eq!(
+            stored_subject(&record).unwrap().address(),
+            subject.address(),
+            "the subject the foster stored is the subject the converter recovers"
         );
     }
 }

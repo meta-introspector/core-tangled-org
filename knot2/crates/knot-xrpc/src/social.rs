@@ -979,11 +979,17 @@ fn resolve_due(
 #[derive(Default)]
 struct Kept {
     due: BTreeMap<MstKey, chain::Due>,
+    extras: BTreeMap<Cid, Bytes>,
 }
 
 impl Kept {
     fn taking(mut self, key: MstKey, due: chain::Due) -> Self {
         self.due.insert(key, due);
+        self
+    }
+
+    fn holding(mut self, cid: Cid, bytes: Bytes) -> Self {
+        self.extras.insert(cid, bytes);
         self
     }
 }
@@ -992,8 +998,11 @@ impl chain::Records for Kept {
     fn due(&self) -> &BTreeMap<MstKey, chain::Due> {
         &self.due
     }
-}
 
+    fn extra_blocks(&self) -> BTreeMap<Cid, Bytes> {
+        self.extras.clone()
+    }
+}
 
 pub(crate) struct Converted {
     pub(crate) version: crate::foster::SeededVersion,
@@ -1093,11 +1102,12 @@ pub(crate) fn convert_seeded(
         };
         taken.insert(number);
         let collection = version.address.collection().clone();
+        let parent = seeded_parent(&version.address, repo, &first_body)?;
         let creation = Creation {
             address: version.address.clone(),
             author,
             number,
-            parent: None,
+            parent,
             created_at,
             produces: first.produces,
         };
@@ -1124,6 +1134,25 @@ pub(crate) fn convert_seeded(
     }
     Ok(settled)
 }
+fn seeded_parent(
+    address: &RecordAddress,
+    repo: &RepoDid,
+    body: &RecordBody,
+) -> Result<Option<RecordAddress>, XrpcError> {
+    match address.collection() {
+        collection if *collection == comment_collection() || *collection == reaction_collection() => {
+            let subject = knot_cobs::stored_subject(body).map_err(|error| {
+                XrpcError::bad_gateway(format!(
+                    "the foster knot serves {} whose subject won't decode: {error}",
+                    address.at_uri(repo)
+                ))
+            })?;
+            Ok(Some(subject.address().clone()))
+        }
+        _ => Ok(None),
+    }
+}
+
 
 pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
@@ -1160,14 +1189,23 @@ pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
             })
         })?;
     if matches!(state.index.is_fostered(repo), Resolved::Ready(true)) {
-        for (key, collection, due) in fostered_versions(&store, &leaves)? {
-            if !collections.contains(&collection) {
-                collections.push(collection);
-            }
-            if !records.due.contains_key(&key) {
-                records = records.taking(key, due);
-            }
-        }
+        let (fostered, extras) = fostered_state(&store, git, &leaves)?;
+        let missing: Vec<RecordCollection> = fostered
+            .iter()
+            .map(|(_, collection, _)| collection.clone())
+            .filter(|collection| !collections.contains(collection))
+            .collect();
+        collections.extend(missing);
+        let unheld: Vec<_> = fostered
+            .into_iter()
+            .filter(|(key, _, _)| !records.due.contains_key(key))
+            .collect();
+        records = unheld
+            .into_iter()
+            .fold(records, |records, (key, _, due)| records.taking(key, due));
+        records = extras
+            .into_iter()
+            .fold(records, |records, (cid, bytes)| records.holding(cid, bytes));
     }
     if chain::tip(git)?.is_none() && chain::Records::due(&records).is_empty() {
         return Ok(Reconciled { commits: 0 });
@@ -1188,27 +1226,75 @@ pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
     })
 }
 
-fn fostered_versions(
+fn fostered_state(
     store: &CobStore,
+    git: &Repo,
     leaves: &BTreeMap<MstKey, Cid>,
-) -> Result<Vec<(MstKey, RecordCollection, chain::Due)>, XrpcError> {
+) -> Result<(Vec<(MstKey, RecordCollection, chain::Due)>, BTreeMap<Cid, Bytes>), XrpcError> {
     let seed_type = crate::foster::seed_type_name();
-    crate::foster::seeded_versions(store)?
+    let held = chain::tip(git)?
+        .map(|tip| knot_record::blocks::GitBlocks::at(git, tip.blocks));
+    let graphs = crate::foster::seeded_versions(store)?
         .into_iter()
-        .map(|version| {
-            let key = version.address.mst_key();
-            let due = resolve_due(
-                store,
-                &seed_type,
-                version.object,
-                version.produces,
-                leaves.get(&key).copied(),
-                None,
-            )?;
-            Ok::<_, XrpcError>(due.map(|due| (key, version.address.collection().clone(), due)))
-        })
-        .collect::<Result<Vec<_>, XrpcError>>()
-        .map(|dues| dues.into_iter().flatten().collect())
+        .map(|version| fostered_graph(store, &seed_type, held.as_ref(), leaves, version))
+        .collect::<Result<Vec<_>, XrpcError>>()?;
+    Ok(graphs.into_iter().fold(
+        (Vec::new(), BTreeMap::new()),
+        |(mut dues, mut extras), (due, graph_extras)| {
+            dues.extend(due);
+            extras.extend(graph_extras);
+            (dues, extras)
+        },
+    ))
+}
+
+fn fostered_graph(
+    store: &CobStore,
+    seed_type: &knot_types::TypeName,
+    held: Option<&knot_record::blocks::GitBlocks>,
+    leaves: &BTreeMap<MstKey, Cid>,
+    version: crate::foster::SeededVersion,
+) -> Result<
+    (
+        Option<(MstKey, RecordCollection, chain::Due)>,
+        BTreeMap<Cid, Bytes>,
+    ),
+    XrpcError,
+> {
+    let key = version.address.mst_key();
+    let bodies: Vec<RecordBody> = store
+        .changes_of(seed_type, version.object, knot_cob::HistoryModel::Convergent, None)?
+        .changes
+        .into_iter()
+        .filter_map(|change| change.record.into_body())
+        .collect();
+    let leaf = leaves.get(&key).copied();
+    let due = if leaf == Some(version.produces.cid()) {
+        Some(chain::Due::Keep(version.produces))
+    } else {
+        bodies
+            .iter()
+            .find(|body| body.cid() == version.produces)
+            .map(|body| chain::Due::Write(body.clone()))
+            .or_else(|| leaf.and_then(RecordCid::new).map(chain::Due::Keep))
+    };
+    let extras = bodies
+        .into_iter()
+        .filter(|body| body.cid() != version.produces)
+        .map(|body| (body.cid().cid(), Bytes::copy_from_slice(body.as_bytes())))
+        .filter(|(cid, _)| !already_held(held, cid))
+        .collect();
+    Ok((
+        due.map(|due| (key, version.address.collection().clone(), due)),
+        extras,
+    ))
+}
+
+fn already_held(held: Option<&knot_record::blocks::GitBlocks>, cid: &Cid) -> bool {
+    use jacquard_repo::BlockStore as _;
+    held.is_some_and(|blocks| {
+        futures::executor::block_on(async { blocks.has(cid).await }).unwrap_or(false)
+    })
 }
 
 enum Doing<'a> {

@@ -18,7 +18,7 @@ pub use label::{LabelDef, LabelDefChange, LabelDefCob};
 pub use manifest::{Manifest, ManifestChange, ManifestCob};
 
 pub use collaborators::{Collaborators, CollaboratorsChange, CollaboratorsCob};
-pub use comment::{Comment, CommentChange, CommentCob};
+pub use comment::{Comment, CommentChange, CommentCob, stored_subject};
 pub use grant::{Accept, Effect, Entry, Grant, GrantChange, GrantList, Invite, Removal};
 pub use import::{ImportError, verify_cob_ref};
 pub use members::{Members, MembersChange, MembersCob};

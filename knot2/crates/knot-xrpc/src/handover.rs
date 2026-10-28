@@ -41,6 +41,7 @@ pub(crate) const SETTLED: &str = "tangled.handover.done";
 const COBS_PREFIX: &str = "refs/cobs/";
 const BOOT_WIDTH: usize = 4;
 const FOSTER_DOWN_AFTER: usize = 3;
+const FOSTER_DOWN_BACKOFF_SECS: [u64; 3] = [15, 60, 300];
 const ACK_BACKOFF_SECS: [u64; 3] = [1, 4, 0];
 const KNOT_DOC_POLLS: usize = 12;
 const CONFIRM_PAGES_AT_MOST: usize = 1_000;
@@ -1059,47 +1060,155 @@ pub async fn run_boot<H: HttpTransport, C: Clock>(
         repos = pending.len(),
         "handover jobs that a crash left half-finished will now replay"
     );
-    let mut foster_down_streak = 0usize;
-    for batch in pending.chunks(BOOT_WIDTH) {
-        if shutdown.is_cancelled() {
-            return;
-        }
-        let running = batch
-            .iter()
-            .filter_map(|repo| {
-                let lease = state.handover_sessions.acquire(repo)?;
-                Some(tokio::spawn(drive(
-                    Arc::clone(&state),
-                    repo.clone(),
-                    lease,
-                    Arc::clone(&identities),
-                )))
-            })
-            .collect::<Vec<_>>();
-        let mut foster_down = 0usize;
-        let mut otherwise = false;
-        for outcome in futures::future::join_all(running).await {
-            match outcome {
-                Ok(Err(error)) if error.status() == StatusCode::BAD_GATEWAY => foster_down += 1,
-                Ok(_) => otherwise = true,
-                Err(error) => {
-                    otherwise = true;
-                    tracing::error!(%error, "a handover replay task died");
+    replay(pending, Drain::default(), &state, &identities, &shutdown).await
+}
+
+#[derive(Default)]
+struct Drain {
+    streak: usize,
+    pauses: usize,
+    parked: bool,
+}
+
+async fn replay<H: HttpTransport, C: Clock>(
+    queue: Vec<RepoDid>,
+    drain: Drain,
+    state: &Arc<XrpcState<H, C>>,
+    identities: &IdentityCache,
+    shutdown: &CancellationToken,
+) {
+    if queue.is_empty() || drain.parked || shutdown.is_cancelled() {
+        return;
+    }
+    let (next, drain) = drain_pass(queue, drain, state, identities, shutdown).await;
+    Box::pin(replay(next, drain, state, identities, shutdown)).await
+}
+
+async fn drain_pass<H: HttpTransport, C: Clock>(
+    queue: Vec<RepoDid>,
+    drain: Drain,
+    state: &Arc<XrpcState<H, C>>,
+    identities: &IdentityCache,
+    shutdown: &CancellationToken,
+) -> (Vec<RepoDid>, Drain) {
+    use futures::StreamExt as _;
+    futures::stream::iter(queue.chunks(BOOT_WIDTH))
+        .fold(
+            (Vec::new(), drain),
+            |(mut unfinished, drain), batch| async move {
+                if drain.parked || shutdown.is_cancelled() {
+                    return (unfinished, drain);
                 }
+                let (mut batch_unfinished, drain) =
+                    drain_batch(batch, drain, state, identities, shutdown).await;
+                unfinished.append(&mut batch_unfinished);
+                (unfinished, drain)
+            },
+        )
+        .await
+}
+
+async fn drain_batch<H: HttpTransport, C: Clock>(
+    batch: &[RepoDid],
+    drain: Drain,
+    state: &Arc<XrpcState<H, C>>,
+    identities: &IdentityCache,
+    shutdown: &CancellationToken,
+) -> (Vec<RepoDid>, Drain) {
+    let running = batch
+        .iter()
+        .filter_map(|repo| {
+            let lease = state.handover_sessions.acquire(repo)?;
+            Some(tokio::spawn(drive(
+                Arc::clone(state),
+                repo.clone(),
+                lease,
+                Arc::clone(identities),
+            )))
+        })
+        .collect::<Vec<_>>();
+    let folded = batch
+        .iter()
+        .cloned()
+        .zip(futures::future::join_all(running).await)
+        .fold(BatchFold::default(), |fold, (repo, outcome)| {
+            fold.absorbing(repo, outcome)
+        });
+    let streak = if folded.otherwise {
+        0
+    } else {
+        drain.streak + folded.foster_down
+    };
+    if streak < FOSTER_DOWN_AFTER {
+        return (folded.unfinished, Drain { streak, ..drain });
+    }
+    let Some(pause) = FOSTER_DOWN_BACKOFF_SECS.get(drain.pauses) else {
+        tracing::error!(
+            streak,
+            "the foster knot keeps answering with gateway errors, so the remaining handovers wait for the next boot"
+        );
+        return (
+            folded.unfinished,
+            Drain {
+                streak,
+                parked: true,
+                ..drain
+            },
+        );
+    };
+    tracing::error!(
+        streak,
+        pause_secs = pause,
+        "the foster knot keeps answering with gateway errors; the handovers pause before they resume"
+    );
+    tokio::select! {
+        () = tokio::time::sleep(std::time::Duration::from_secs(*pause)) => {}
+        () = shutdown.cancelled() => {
+            return (
+                folded.unfinished,
+                Drain {
+                    streak,
+                    parked: true,
+                    ..drain
+                },
+            )
+        }
+    }
+    (
+        folded.unfinished,
+        Drain {
+            streak: 0,
+            pauses: drain.pauses + 1,
+            ..drain
+        },
+    )
+}
+
+#[derive(Default)]
+struct BatchFold {
+    unfinished: Vec<RepoDid>,
+    foster_down: usize,
+    otherwise: bool,
+}
+
+impl BatchFold {
+    fn absorbing(
+        mut self,
+        repo: RepoDid,
+        outcome: Result<Result<crate::foster::RecordCount, XrpcError>, tokio::task::JoinError>,
+    ) -> Self {
+        match outcome {
+            Ok(Err(error)) if error.status() == StatusCode::BAD_GATEWAY => {
+                self.foster_down += 1;
+                self.unfinished.push(repo);
+            }
+            Ok(_) => self.otherwise = true,
+            Err(error) => {
+                self.otherwise = true;
+                tracing::error!(%error, "a handover replay task died");
             }
         }
-        foster_down_streak = if otherwise {
-            0
-        } else {
-            foster_down_streak + foster_down
-        };
-        if foster_down_streak >= FOSTER_DOWN_AFTER {
-            tracing::error!(
-                streak = foster_down_streak,
-                "the foster knot keeps answering with gateway errors, so the remaining handovers wait for the next boot"
-            );
-            return;
-        }
+        self
     }
 }
 
