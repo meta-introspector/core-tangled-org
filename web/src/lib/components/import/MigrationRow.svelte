@@ -65,7 +65,7 @@
 					<span class="text-foreground-muted">{eta}</span>
 				{/if}
 			{:else if state === "done"}
-				<span>Done</span>
+				<span class="text-foreground-muted">Done</span>
 				{#if href}
 					<Button icon={ArrowUpRight} iconSide="right" {href}>Open</Button>
 				{/if}
@@ -98,7 +98,9 @@
 		>
 			{#if barPercent !== null}
 				<div
-					class="h-full rounded-full bg-foreground-muted"
+					class="h-full rounded-full {state === 'done'
+						? 'bg-foreground-success'
+						: 'bg-foreground-muted'}"
 					style="width: {barPercent}%"
 				></div>
 			{/if}
