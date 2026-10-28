@@ -33,7 +33,7 @@
 		<CommitBodyToggle
 			{expanded}
 			onclick={ontoggle}
-			class="ml-1 h-5 min-h-5 align-top [--btn-radius:9999px] in-data-truncated:absolute in-data-truncated:right-0 in-data-truncated:bottom-0 in-data-truncated:ml-0"
+			class="ml-1 align-top in-data-truncated:absolute in-data-truncated:right-0 in-data-truncated:bottom-0 in-data-truncated:ml-0"
 		/>
 	{/if}
 </div>

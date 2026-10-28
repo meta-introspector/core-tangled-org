@@ -17,6 +17,6 @@
 	icon={Ellipsis}
 	aria-expanded={expanded}
 	aria-label="Toggle commit body"
-	class={className}
+	class="h-5 min-h-5 rounded-full {className ?? ''}"
 	{onclick}
 />
