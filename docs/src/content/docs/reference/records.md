@@ -24,9 +24,6 @@ Location key:
 
 - **User PDS**: the author's own account.
 - **Repo account**: the repository DID's account, hosted by its knot.
-- **Knot account**: the Knot has an overarching DID, hosting the Knot-level records such as membership (offers).
-- **Not a record**: a schema for an object or event that is never stored
-  in a PDS.
 
 ## Repositories
 
@@ -37,18 +34,12 @@ Location key:
 | `org.tangled.graph.collaborator` | Repo account     | Invitee DID     | Collaboration offer. Indexed by bobbin. The repo owner will create it by sending a request to `com.atproto.repo.createRecord` with this NSID, conversely removing it with `deleteRecord`; the knot grants collaborator access from the record's presence. |
 | `org.tangled.label.definition`   | Repo account     | any             | A label in the repository's catalogue: `{name, color}`.                                                                                                                                                                                                   |
 
-## Knots
-
-- **`org.tangled.knot.member`**: a membership offer record, under the holistic Knot-level "account", where the rkey is the member's DID. An admin will create it using our generic `com.atproto.repo.createRecord` XRPC API and conversely removing it with `deleteRecord`; the knot grants member access from the record's presence.
-
 ## Issues and pull requests
 
-| NSID                                      | Stored in           | Record key               | Purpose                                                                                                                                                                                      |
-| ----------------------------------------- | ------------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `org.tangled.track.ticket`                | Repo account        | TID (minted by the knot) | An issue, or a pull request when `targetBranch` is set. Holds title, body, state (`open`, `closed`, `completed`) and labels. Only the author or a maintainer can change state.               |
-| `org.tangled.review.patch`                | Repo account        | The record's own CID     | One immutable revision of a pull request: `{ticket, base, head}` commit IDs, plus an optional `source` naming the repo DID and branch it came from. Each resubmission adds a patch.          |
-| `org.tangled.repo.review.unspecced.round` | User PDS (reviewer) | TID                      | A review verdict on a pull: `commented`, `approved`, `changes-required` or `dismissed`. Unstable; its NSID doesn't match its file path (`lexicons/org/tangled/review/unspecced/round.json`). |
-| `org.tangled.track.unspecced.milestone`   | —                   | TID                      | Placeholder with no fields.                                                                                                                                                                  |
+| NSID                       | Stored in    | Record key               | Purpose                                                                                                                                                                             |
+| -------------------------- | ------------ | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `org.tangled.track.ticket` | Repo account | TID (minted by the knot) | An issue, or a pull request when `targetBranch` is set. Holds title, body, state (`open`, `closed`, `completed`) and labels. Only the author or a maintainer can change state.      |
+| `org.tangled.review.patch` | Repo account | The record's own CID     | One immutable revision of a pull request: `{ticket, base, head}` commit IDs, plus an optional `source` naming the repo DID and branch it came from. Each resubmission adds a patch. |
 
 ## Discussion and reactions
 
@@ -70,20 +61,18 @@ Location key:
 
 ## Keys and strings
 
-| NSID                               | Stored in | Record key          | Purpose                                                                                                                                                                                                        |
-| ---------------------------------- | --------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `org.tangled.key.sshKey`           | User PDS  | TID                 | SSH public key with `usages` `auth` and/or `sign`. Written by web key settings and GitHub import. The knot authenticates pushes with keys whose `usages` include `auth` (or omit `usages`); bobbin indexes it. |
-| `org.tangled.key.unspecced.gpgKey` | User PDS  | TID                 | GPG public key. Unstable.                                                                                                                                                                                      |
-| `org.tangled.snippet.string`       | User PDS  | any (TID preferred) | A string (gist): description plus one text file blob up to 1 MB.                                                                                                                                               |
+| NSID                         | Stored in | Record key          | Purpose                                                                                                                                                                                                        |
+| ---------------------------- | --------- | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `org.tangled.key.sshKey`     | User PDS  | TID                 | SSH public key with `usages` `auth` and/or `sign`. Written by web key settings and GitHub import. The knot authenticates pushes with keys whose `usages` include `auth` (or omit `usages`); bobbin indexes it. |
+| `org.tangled.snippet.string` | User PDS  | any (TID preferred) | A string (gist): description plus one text file blob up to 1 MB.                                                                                                                                               |
 
 ## Git
 
-| NSID                          | Stored in    | Record key | Purpose                                                                                                                                                          |
-| ----------------------------- | ------------ | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `org.tangled.git.refs`        | Repo account | `self`     | Snapshot of every ref and the default branch, rewritten by the knot after each push. Knotmirror syncs from it. Spindle reads the default branch from it.         |
-| `org.tangled.git.pushEvent`   | Not a record | —          | Signed push frame `{repo, pusher, edits, options}` on the knot's `com.atproto.sync.subscribeRepos`. Signed with the repository key so relays can renumber `seq`. |
-| `org.tangled.git.receivePack` | Not a record | —          | No-op procedure that exists as the OAuth permission scope for git push.                                                                                          |
+| NSID                   | Stored in    | Record key | Purpose                                                                                                                                                          |
+| ---------------------- | ------------ | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `org.tangled.git.refs` | Repo account | `self`     | Snapshot of every ref and the default branch, rewritten by the knot after each push. Knotmirror syncs from it. Spindle reads the default branch from it.         |
 
+<!-- TODO: uncomment and rewrite when spindle has space records
 ## CI
 
 Spindle owns these. They are served over the spindle's XRPC and never
@@ -96,28 +85,15 @@ written to a PDS.
 | `org.tangled.ci.trigger.manual`                           | Manual trigger `{repo, commit, ref, inputs}`.                                                                                                                                |
 | `org.tangled.ci.trigger.schedule`                         | Cron trigger `{repo, commit, ref, scheduledAt}`, the default branch's head at the scheduled minute.                                                                          |
 | `org.tangled.event.push`, `org.tangled.event.pullRequest` | Trigger type markers.                                                                                                                                                        |
+-->
 
 ## Shared objects
 
 Embedded in other records, never stored alone: `org.tangled.git.oid`,
-`org.tangled.embed.commit`, `org.tangled.embed.unspecced.file`,
+`org.tangled.embed.commit`, 
 `org.tangled.markup.markdown` (text up to 256 KiB plus blobs),
 `org.tangled.markup.embed.image`, `org.tangled.markup.embed.video`,
 `org.tangled.label.defs`, `org.tangled.repo.defs`.
-
-## Legacy `sh.tangled.*` records
-
-These older collections are still written or read by part of the current
-stack. Records under `org.tangled.*` replace them over time.
-
-| NSID                                                                                                                                                                                                                                                                           | Stored in        | Written by                                                                                      | Read by                                                                                              |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `sh.tangled.repo`                                                                                                                                                                                                                                                              | User PDS (owner) | No current writer; replaced by `org.tangled.repo.manifest` and `declaration`                    | The knot's `org.tangled.repo.deleteRepo`, which refuses while one exists under the repository's name |
-| `sh.tangled.git.ref`                                                                                                                                                                                                                                                           | Repo account     | Obsolete; the knot deletes old ones and writes the `org.tangled.git.refs/self` snapshot instead | Not used by current services                                                                         |
-| `sh.tangled.repo.issue`                                                                                                                                                                                                                                                        | User PDS         | Web, when the repository's knot lacks the `knot-social-writes` capability                       | Not indexed by bobbin (hydrant filters `org.tangled.*`)                                              |
-| `sh.tangled.feed.comment`                                                                                                                                                                                                                                                      | User PDS         | Web, same fallback                                                                              | Not indexed by bobbin                                                                                |
-| `sh.tangled.repo.artifact`                                                                                                                                                                                                                                                     | User PDS         | CI release recipes                                                                              | Bobbin                                                                                               |
-| `sh.tangled.repo.pull`, `sh.tangled.repo.issue.comment`, `sh.tangled.repo.pull.comment`, `sh.tangled.string`, `sh.tangled.label.op`, `sh.tangled.repo.collaborator`, `sh.tangled.knot.member`, `sh.tangled.spindle.member`, `sh.tangled.git.refUpdate`, `sh.tangled.publicKey` | —                | Obsolete                                                                                        | Not used by current services                                                                         |
 
 The [API](/docs/api/bobbin/) pages list the methods that read and
 write these records.
