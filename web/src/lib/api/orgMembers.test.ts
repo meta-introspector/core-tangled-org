@@ -7,6 +7,7 @@ import {
 	listOrganizationMembers,
 	removeOrganizationMember
 } from "#lib/api/orgMembers.ts";
+import { removeCollaborator } from "#lib/api/repoSettings.ts";
 import {
 	addController,
 	getScopePresets,
@@ -15,6 +16,10 @@ import {
 } from "#lib/api/tranquil.ts";
 
 vi.mock("#lib/api/actAs.ts", () => ({ getOrCreateDelegatedSession: vi.fn() }));
+vi.mock("#lib/api/repoSettings.ts", () => ({
+	addCollaborator: vi.fn(),
+	removeCollaborator: vi.fn()
+}));
 vi.mock("#lib/api/tranquil.ts", () => ({
 	addController: vi.fn(),
 	getScopePresets: vi.fn(),
@@ -115,5 +120,23 @@ describe("removeOrganizationMember", () => {
 		await removeOrganizationMember(controller, orgDid, bobDid);
 
 		expect(removeController).toHaveBeenCalledWith(orgAgent, bobDid);
+		expect(removeCollaborator).not.toHaveBeenCalled();
+	});
+
+	it("removes the member as a collaborator and returns the repos that failed", async () => {
+		const kept = { repoDid: "did:plc:kept" as Did, name: "kept", knot: "knot.test" };
+		const failing = { repoDid: "did:plc:failing" as Did, name: "failing", knot: "knot.test" };
+		vi.mocked(removeCollaborator).mockImplementation(async (_agent, _knot, repoDid) => {
+			if (repoDid === failing.repoDid) throw new Error("knot unavailable");
+		});
+
+		const failed = await removeOrganizationMember(controller, orgDid, bobDid, [kept, failing]);
+
+		expect(removeController).toHaveBeenCalledWith(orgAgent, bobDid);
+		expect(vi.mocked(removeCollaborator).mock.calls).toEqual([
+			[orgAgent, "knot.test", kept.repoDid, bobDid],
+			[orgAgent, "knot.test", failing.repoDid, bobDid]
+		]);
+		expect(failed).toEqual([failing]);
 	});
 });

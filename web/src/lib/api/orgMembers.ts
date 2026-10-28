@@ -1,8 +1,13 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
+import type { BobbinContext } from "#lib/api/client.ts";
 import { organizationRole, type OrganizationRole } from "#lib/api/organizations.ts";
-import { addCollaborator } from "#lib/api/repoSettings.ts";
+import { collect } from "#lib/api/pagination.ts";
+import { getRepoByRepoDid } from "#lib/api/records.ts";
+import { addCollaborator, removeCollaborator } from "#lib/api/repoSettings.ts";
+import { didOf } from "#lib/api/syntax.ts";
+import { didFromUri } from "#lib/api/uri.ts";
 import {
 	addController,
 	getScopePresets,
@@ -46,13 +51,54 @@ export const inviteOrganizationMembers = async (
 	}
 };
 
+export interface MemberCollaboration {
+	repoDid: Did;
+	name: string;
+	knot: string;
+}
+
+export const listMemberCollaborations = async (
+	ctx: BobbinContext,
+	orgDid: Did,
+	memberDid: Did
+): Promise<MemberCollaboration[]> => {
+	const repos = await collect(ctx, "org.tangled.repo.listRepos", { subject: orgDid, limit: 100 });
+	const found = await Promise.all(
+		repos.map(async (item): Promise<MemberCollaboration | null> => {
+			const repoDid = didOf(didFromUri(item.uri));
+			const collaborators = await collect(ctx, "org.tangled.repo.listCollaborators", {
+				subject: repoDid,
+				limit: 100
+			});
+			if (!collaborators.some((collaborator) => collaborator.subject === memberDid))
+				return null;
+			const repo = await getRepoByRepoDid(ctx, repoDid);
+			if (!repo.knot) return null;
+			return { repoDid, name: repo.value.declaration.name, knot: repo.knot };
+		})
+	);
+	return found.filter((collaboration) => collaboration !== null);
+};
+
+// remove the member first, then each grant; a failed grant comes back to the caller
 export const removeOrganizationMember = async (
 	controllerAgent: OAuthUserAgent,
 	orgDid: Did,
-	memberDid: Did
-): Promise<void> => {
+	memberDid: Did,
+	collaborations: readonly MemberCollaboration[] = []
+): Promise<MemberCollaboration[]> => {
 	const orgAgent = await getOrCreateDelegatedSession(controllerAgent, orgDid);
 	await removeController(orgAgent, memberDid);
+	const failed: MemberCollaboration[] = [];
+	for (const collaboration of collaborations) {
+		await removeCollaborator(
+			orgAgent,
+			collaboration.knot,
+			collaboration.repoDid,
+			memberDid
+		).catch(() => failed.push(collaboration));
+	}
+	return failed;
 };
 
 export const addMembersAsCollaborators = async (
