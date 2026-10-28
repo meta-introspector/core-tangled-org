@@ -177,7 +177,7 @@
 				</MigrationRow>
 			{/each}
 		</div>
-		<div class="mt-md flex flex-wrap gap-xs">
+		<div class="mt-md flex flex-wrap justify-end gap-xs">
 			{#if onAuthorize && !rowAuthorize}
 				<Button icon={UserKey} onclick={onAuthorize}>Authorize the migrator</Button>
 			{/if}

@@ -10,7 +10,7 @@
 </script>
 
 <div
-	class="flex items-start justify-between gap-sm rounded-md bg-background-inset p-sm typography-paragraph-small"
+	class="flex items-center justify-between gap-sm rounded-md bg-background-inset p-sm typography-paragraph-small"
 >
 	<p data-testid="migrationStartedText">
 		Migration started. You can close this page and come back to check progress.
