@@ -1,11 +1,3 @@
-<script module lang="ts">
-	export interface PullCiApproval {
-		hasPipeline: boolean;
-		changedWorkflows: string[];
-		approve: () => Promise<void>;
-	}
-</script>
-
 <script lang="ts">
 	import FileWarning from "$icon/file-warning";
 	import ShieldCheck from "$icon/shield-check";
@@ -50,10 +42,10 @@
 	title={approved ? "CI approved" : "Approve CI"}
 	titleIcon={approved ? ShieldCheck : TriangleAlert}
 	description={approved
-		? "The pipeline is queued. It shows up under the repository's pipelines once the spindle picks it up."
+		? "The pipeline is starting. Its status shows on the pull's commits."
 		: changed
 			? "Workflow files changed in this round, so the patch under review is also the code about to run."
-			: "This fork-based pull request needs approval to run CI."}
+			: "This pull request needs approval to run CI."}
 >
 	{#if !approved}
 		<p class="flex items-center gap-xs text-foreground-warning">

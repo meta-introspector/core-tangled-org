@@ -2,6 +2,7 @@ import type { CommentView } from "#lib/components/comment/comments.ts";
 import type { CommitSummary } from "#lib/api/repo.ts";
 import type { MirrorFileDiff } from "#lib/api/knotmirror.ts";
 import type { Revspec } from "#lib/api/pullRoute.ts";
+import type { PipelineSummary } from "#lib/components/repo/types.ts";
 
 export const bobbinUrl = "https://bobbin.example.test";
 
@@ -119,7 +120,7 @@ export interface FixtureFile {
 	binary?: boolean;
 }
 
-const files: FixtureFile[] = [
+export const pullFiles: FixtureFile[] = [
 	{
 		path: "src/lib/notifications.svelte.ts",
 		row: 0,
@@ -266,6 +267,9 @@ export interface PullFetchOptions {
 	diff?: DiffOutcome;
 	// a whole other pull to answer for, so a story can swap its dataset at the fetch boundary
 	dataset?: PullFetchDataset;
+	/** the head's pipeline. an approval moves its blocked workflows to running */
+	pipeline?: PipelineSummary;
+	refuseApproval?: boolean;
 }
 
 export interface PullFetchDataset {
@@ -295,16 +299,41 @@ const mirrorCommit = (commit: CommitSummary) => ({
  * reads behind each file card. Install it before the page mounts -- the page
  * captures `globalThis.fetch` when it builds its clients.
  */
-export const mockPullFetch = (options: PullFetchOptions = {}): typeof fetch =>
-	(async (input: RequestInfo | URL) => {
-		const url = new URL(String(input instanceof Request ? input.url : input));
+export const mockPullFetch = (options: PullFetchOptions = {}): typeof fetch => {
+	let approved = false;
+	return (async (input: RequestInfo | URL) => {
+		const url = new URL(String(input instanceof Request ? input.url : input), location.href);
 		const nsid = url.pathname.replace(/^\/xrpc\//, "");
 		const param = (name: string) => url.searchParams.get(name) ?? "";
 		const commits = options.dataset?.commits ?? pullCommits;
 		const head = options.dataset?.head ?? pullHead;
-		const shown = options.dataset?.files ?? files;
+		const shown = options.dataset?.files ?? pullFiles;
+
+		if (url.pathname.endsWith("/commit-statuses")) {
+			const pipeline = options.pipeline;
+			if (!pipeline) return json({});
+			const workflows = pipeline.workflows.map((workflow) =>
+				approved && workflow.status === "blocked"
+					? { ...workflow, status: "running" as const }
+					: workflow
+			);
+			return json({ [pipeline.sha]: { ...pipeline, workflows } });
+		}
 
 		switch (nsid) {
+			case "org.tangled.ci.approvePipeline":
+				if (options.refuseApproval) {
+					return Response.json(
+						{
+							error: "PipelineNotBlocked",
+							message: "the pipeline has no blocked workflow"
+						},
+						{ status: 400 }
+					);
+				}
+				approved = true;
+				return new Response(null, { status: 200 });
+
 			case "org.tangled.feed.subscription.getForActor":
 				switch (options.subscription ?? "none") {
 					case "active":
@@ -395,3 +424,4 @@ export const mockPullFetch = (options: PullFetchOptions = {}): typeof fetch =>
 		}
 		return notFound();
 	}) as typeof fetch;
+};

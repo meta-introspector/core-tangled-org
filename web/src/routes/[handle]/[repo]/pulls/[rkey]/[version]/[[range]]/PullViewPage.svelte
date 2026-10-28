@@ -24,6 +24,10 @@
 	import { ensureEntitySubscription } from "#lib/api/graph.ts";
 	import { createComment, editComment, eraseComment } from "#lib/api/comment.ts";
 	import { liveCommitStatuses } from "#lib/api/liveCommitStatuses.svelte.ts";
+	import { approvePipeline } from "#lib/api/pipelineActions.ts";
+	import { serviceUrlFor } from "#lib/api/_request.ts";
+	import { spindleTargetOf } from "#lib/api/spindlewrite.ts";
+	import { statusCounts } from "#lib/components/repo/pipelines/pipeline.ts";
 	import { createPatch, deleteBranch, mergeCommit } from "#lib/api/pull.ts";
 	import { editTicket, eraseTicket, setTicketState } from "#lib/api/ticket.ts";
 	import { gitTarget, hasGit } from "#lib/api/gitclient.ts";
@@ -80,9 +84,7 @@
 		mirrorWait,
 		retryWhileMirrorBehind
 	} from "#lib/components/repo/pulls/mirrorBehind.ts";
-	import PullApproveCi, {
-		type PullCiApproval
-	} from "#lib/components/repo/pulls/PullApproveCi.svelte";
+	import PullApproveCi from "#lib/components/repo/pulls/PullApproveCi.svelte";
 	import PullCommitListHeader from "#lib/components/repo/pulls/PullCommitListHeader.svelte";
 	import PullCommitList from "#lib/components/repo/pulls/PullCommitList.svelte";
 	import PullVersionSheet from "#lib/components/repo/pulls/PullVersionSheet.svelte";
@@ -101,9 +103,6 @@
 		Exclude<Awaited<PageData["page"]>, { redirectTo: string }> & {
 			view: PullRouteView;
 			uri: string;
-			// the spindle reads behind this aren't wired yet, so the CI approval stays
-			// hidden until the load starts filling it in
-			ci?: PullCiApproval;
 		};
 
 	interface Props {
@@ -704,16 +703,34 @@
 		sourceHead.update(() => undefined);
 	});
 
-	const ciApproval = $derived(
-		canPush &&
-			pullState === "open" &&
-			isForkBased &&
-			data.repo.spindle &&
-			data.ci &&
-			!data.ci.hasPipeline
-			? data.ci
-			: null
+	const statuses = $derived(await pipelineStatuses);
+	// stays set after approving. the confirmation outlives the poll that sees the run start
+	let approvedPipeline = $state<string>();
+	const blockedPipeline = $derived.by(() => {
+		const pipeline = head ? statuses[head] : undefined;
+		if (!canPush || pullState !== "open" || !pipeline) return undefined;
+		return statusCounts(pipeline).blocked > 0 || pipeline.id === approvedPipeline
+			? pipeline
+			: undefined;
+	});
+	// only the whole latest round says which workflow files the run would take from the pull
+	const changedWorkflows = $derived(
+		view.mode === "diff" && view.version === pull.versions.length - 1 && commitWhole
+			? (diff.data?.files ?? [])
+					.map((file) => file.name)
+					.filter((name) => name.startsWith(".tangled/workflows/"))
+			: []
 	);
+	const approveCi = async () => {
+		const agent = auth.agent;
+		const spindle = data.repo.spindle;
+		const target = spindleTargetOf(data.repo);
+		if (!agent) throw new Error("Sign in to approve CI.");
+		if (!spindle || !target || !blockedPipeline)
+			throw new Error("This pull has no blocked CI run.");
+		await approvePipeline(agent, new URL(serviceUrlFor(spindle)), target, blockedPipeline.id);
+		approvedPipeline = blockedPipeline.id;
+	};
 
 	// the branch tip lives outside the record, so it has to be resolved live
 	const sourceHead = createLoad(async () => {
@@ -846,11 +863,8 @@
 			Resubmit
 		</Button>
 	{/if}
-	{#if ciApproval}
-		<PullApproveCi
-			changedWorkflows={ciApproval.changedWorkflows}
-			approve={ciApproval.approve}
-		/>
+	{#if blockedPipeline}
+		<PullApproveCi {changedWorkflows} approve={approveCi} />
 	{/if}
 {/snippet}
 

@@ -11,6 +11,7 @@
 		pullCollaborator,
 		pullComments,
 		pullCommits,
+		pullFiles,
 		pullHead,
 		pullRkey,
 		pullUri,
@@ -30,7 +31,8 @@
 	import type { Did } from "#lib/api/syntax.ts";
 	import type { PullView } from "#lib/api/pullRoute.ts";
 	import type { CommentView } from "#lib/components/comment/comments.ts";
-	import type { PullCiApproval } from "#lib/components/repo/pulls/PullApproveCi.svelte";
+	import type { PipelineSummary } from "#lib/components/repo/types.ts";
+	import { serviceAuth } from "#fixtures/emails.ts";
 
 	type PullViewRouteData = ComponentProps<typeof PullViewRoute>["data"];
 
@@ -95,7 +97,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		view?: PullView;
 		comments?: CommentView[];
 		viewerCanPush?: boolean;
-		ci?: PullCiApproval;
 		versionsFailed?: boolean;
 		commitsFailed?: boolean;
 		commentsFailed?: boolean;
@@ -107,7 +108,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		view = latest,
 		comments = pullComments,
 		viewerCanPush = false,
-		ci,
 		versionsFailed = false,
 		commitsFailed = versionsFailed,
 		commentsFailed = false,
@@ -125,7 +125,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 			commits,
 			comments,
 			view,
-			ci,
 			versionsFailed,
 			commitsFailed,
 			commentsFailed
@@ -164,14 +163,29 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		);
 	};
 
-	const ciReady = (over: Partial<PullCiApproval> = {}): PullCiApproval => ({
-		hasPipeline: false,
-		changedWorkflows: [],
-		approve: () => Promise.resolve(),
-		...over
+	const headPipeline = (
+		status: PipelineSummary["workflows"][number]["status"]
+	): PipelineSummary => ({
+		id: "3mpipeline",
+		sha: pullHead,
+		createdAt: "2026-08-18T14:20:00Z",
+		trigger: { kind: "pull_request", targetRef: targetBranch, sourceLabel: sourceBranch },
+		workflows: [{ name: "ci.yml", status, duration: 0 }]
 	});
+	const blocked = headPipeline("blocked");
+	const workflowRow = (status: string) => `[data-testid="workflowName"][data-status="${status}"]`;
+	// the approval mints a service token through the reviewer's pds
+	const asApprover = { accounts: [pullCollaborator], respond: serviceAuth };
 
 	const changedWorkflows = [".tangled/workflows/ci.yml", ".tangled/workflows/release.yml"];
+	const workflowsChanged = {
+		commits: pullCommits,
+		head: pullHead,
+		files: [
+			...pullFiles,
+			...changedWorkflows.map((path) => ({ path, row: 0, next: "engine: dummy\n" }))
+		]
+	};
 
 	const openApproval = async ({ canvas }: PlayContext) => {
 		await userEvent.click(await canvas.findByRole("button", { name: "Approve CI" }));
@@ -333,20 +347,32 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 
 <Story
 	name="With push access"
-	args={{ data: pageData({ viewerCanPush: true, ci: ciReady() }) }}
-	parameters={{ auth: asReviewer }}
+	args={{ data: pageData({ viewerCanPush: true }) }}
+	parameters={{ auth: asReviewer, pullFetch: { pipeline: blocked } }}
 	play={async ({ canvas }) => {
 		await expect(await canvas.findByRole("button", { name: "Approve CI" })).toBeEnabled();
 	}}
 />
 
 <Story
-	name="CI already ran"
-	args={{ data: pageData({ viewerCanPush: true, ci: ciReady({ hasPipeline: true }) }) }}
-	parameters={{ auth: asReviewer }}
-	play={async ({ canvas }) => {
+	name="CI approval needs push access"
+	args={{ data: pageData() }}
+	parameters={{ auth: asReviewer, pullFetch: { pipeline: blocked } }}
+	play={async ({ canvas, canvasElement }) => {
 		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: /subscribe/i })).toBeEnabled()
+			expect(canvasElement.querySelector(workflowRow("blocked"))).not.toBeNull()
+		);
+		await expect(canvas.queryByRole("button", { name: "Approve CI" })).toBeNull();
+	}}
+/>
+
+<Story
+	name="CI already ran"
+	args={{ data: pageData({ viewerCanPush: true }) }}
+	parameters={{ auth: asReviewer, pullFetch: { pipeline: headPipeline("success") } }}
+	play={async ({ canvas, canvasElement }) => {
+		await waitFor(() =>
+			expect(canvasElement.querySelector(workflowRow("success"))).not.toBeNull()
 		);
 		await expect(canvas.queryByRole("button", { name: "Approve CI" })).toBeNull();
 	}}
@@ -354,8 +380,8 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 
 <Story
 	name="CI approval"
-	args={{ data: pageData({ viewerCanPush: true, ci: ciReady() }) }}
-	parameters={{ auth: asReviewer }}
+	args={{ data: pageData({ viewerCanPush: true }) }}
+	parameters={{ auth: asReviewer, pullFetch: { pipeline: blocked } }}
 	play={async (context) => {
 		const dialog = await openApproval(context);
 		await expect(within(dialog).getByText("Workflow needs approval")).toBeVisible();
@@ -366,9 +392,13 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 
 <Story
 	name="CI approval, workflows changed"
-	args={{ data: pageData({ viewerCanPush: true, ci: ciReady({ changedWorkflows }) }) }}
-	parameters={{ auth: asReviewer }}
+	args={{ data: pageData({ viewerCanPush: true }) }}
+	parameters={{
+		auth: asReviewer,
+		pullFetch: { pipeline: blocked, dataset: workflowsChanged }
+	}}
 	play={async (context) => {
+		await context.canvas.findByText("/ci.yml", {}, { timeout: 5000 });
 		const dialog = await openApproval(context);
 		await expect(within(dialog).getByText("Workflow files changed")).toBeVisible();
 		for (const path of changedWorkflows) {
@@ -379,8 +409,8 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 
 <Story
 	name="CI approved"
-	args={{ data: pageData({ viewerCanPush: true, ci: ciReady() }) }}
-	parameters={{ auth: asReviewer }}
+	args={{ data: pageData({ viewerCanPush: true }) }}
+	parameters={{ auth: asApprover, pullFetch: { pipeline: blocked } }}
 	play={async (context) => {
 		const dialog = await openApproval(context);
 		await userEvent.click(within(dialog).getByRole("button", { name: "Approve CI run" }));
@@ -389,25 +419,24 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		await waitFor(() =>
 			expect(context.canvas.queryByRole("button", { name: "Approve CI" })).toBeNull()
 		);
+		// the commit's pipeline polls every five seconds
+		await waitFor(
+			() =>
+				expect(context.canvasElement.querySelector(workflowRow("running"))).not.toBeNull(),
+			{ timeout: 8000 }
+		);
 	}}
 />
 
 <Story
 	name="CI approval fails"
-	args={{
-		data: pageData({
-			viewerCanPush: true,
-			ci: ciReady({
-				approve: () => Promise.reject(new Error("spindle rejected the trigger"))
-			})
-		})
-	}}
-	parameters={{ auth: asReviewer }}
+	args={{ data: pageData({ viewerCanPush: true }) }}
+	parameters={{ auth: asApprover, pullFetch: { pipeline: blocked, refuseApproval: true } }}
 	play={async (context) => {
 		const dialog = await openApproval(context);
 		await userEvent.click(within(dialog).getByRole("button", { name: "Approve CI run" }));
 		await waitFor(() =>
-			expect(within(dialog).getByText("spindle rejected the trigger")).toBeVisible()
+			expect(within(dialog).getByText(/the pipeline has no blocked workflow/)).toBeVisible()
 		);
 		await expect(within(dialog).getByRole("button", { name: "Approve CI run" })).toBeVisible();
 	}}
