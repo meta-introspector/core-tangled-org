@@ -13,7 +13,12 @@ use bobbin_types::{
 };
 use jacquard_common::{
     DefaultStr,
-    types::{aturi::AtUri, did::Did, string::Handle},
+    types::{
+        aturi::AtUri,
+        cid::{Cid, IpldCid},
+        did::Did,
+        string::Handle,
+    },
     xrpc::XrpcResp as _,
 };
 use tracing::error;
@@ -27,6 +32,7 @@ pub(crate) async fn build_profile_basic(
 ) -> actor::ProfileViewBasic {
     let handle = resolve_handle(state, did);
     let avatar = None; // state.avatar.as_ref().and_then(|s| s.url(did));
+    let avatar_cid = avatar_cid(state, did);
     let viewer_state = viewer
         .filter(|viewer| *viewer != did)
         .map(|viewer| build_actor_viewer_state(&state.edges, viewer, did));
@@ -34,8 +40,14 @@ pub(crate) async fn build_profile_basic(
         .did(did.clone())
         .handle(handle)
         .maybe_avatar(avatar)
+        .maybe_avatar_cid(avatar_cid)
         .maybe_viewer(viewer_state)
         .build()
+}
+
+pub(crate) fn avatar_cid(state: &AppState, did: &Did) -> Option<Cid> {
+    let cid = IpldCid::try_from(state.avatars.get(did)?.as_bytes()).ok()?;
+    Some(Cid::from(cid.to_string()))
 }
 
 pub(crate) async fn build_profile_detailed(
@@ -58,6 +70,7 @@ pub(crate) async fn build_profile_detailed(
         .followers_count(followers)
         .follows_count(follows)
         .maybe_avatar(basic.avatar)
+        .maybe_avatar_cid(basic.avatar_cid)
         .maybe_viewer(basic.viewer)
         .build()
 }

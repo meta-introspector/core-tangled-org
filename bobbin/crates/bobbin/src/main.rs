@@ -7,8 +7,8 @@ use std::time::Duration;
 
 use anyhow::{Context, anyhow};
 use bobbin_edge_index::{
-    ClaimIndex, CoverageWatch, EdgeStore, HydrantCursor, InviteIndex, LabelIndex, Settlements,
-    StreamHealth,
+    AvatarIndex, ClaimIndex, CoverageWatch, EdgeStore, HydrantCursor, InviteIndex, LabelIndex,
+    Settlements, StreamHealth,
 };
 use bobbin_ingest::{
     IngestConfig, IngestRuntime, RepoIdResolver, TicketAuthorship, WarmingBuffer, run as run_ingest,
@@ -243,6 +243,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     ));
     let edges = Arc::new(EdgeStore::new(hasher.clone()));
     let invites = Arc::new(InviteIndex::new());
+    let avatars = Arc::new(AvatarIndex::new(&edges));
     let claims = Arc::new(ClaimIndex::new());
     let coverage = Arc::new(CoverageWatch::new());
     let stream_health = Arc::new(StreamHealth::new());
@@ -455,6 +456,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
             cfg.ingest.author_held_docs_max,
         )),
         heads,
+        avatars: Some(avatars.clone()),
     };
     let mut ingest_handle = tokio::spawn(run_ingest(ingest_cfg, ingest_runtime));
     let _identity_warmer = tokio::spawn(identity.clone().run_warming(cancel.clone()));
@@ -515,6 +517,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     .with_ticket_authors(ticket_authors)
     .with_hydrant(Some(hydrant))
     .with_languages(languages)
+    .with_avatars(avatars)
     .with_stream_health(stream_health)
     .with_moderation(moderation);
     let app = router(state).layer(axum::middleware::from_fn(metrics::xrpc));

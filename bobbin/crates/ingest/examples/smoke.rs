@@ -55,6 +55,7 @@ async fn main() {
         analytics: None,
         ticket_authorship: None,
         heads: None,
+        avatars: None,
     };
     let task = tokio::spawn(async move {
         let _ = run(cfg, runtime).await;

@@ -25,7 +25,7 @@ use jacquard_common::types::string::{AtUri, Datetime, Did, Handle};
 use jacquard_common::xrpc::XrpcResp;
 use jacquard_common::{DefaultStr, IntoStatic as _};
 
-use crate::view::{build_repo_view_basic, build_repo_view_basic_from_record};
+use crate::view::{avatar_cid, build_repo_view_basic, build_repo_view_basic_from_record};
 use crate::{
     AppState, HasSubject, HitProvenance, RecordView, SubjectQuery, XrpcError, XrpcQuery, fetch,
     hydrate_record_stream, json_stream, paged_tail, parse_cursor, parse_limit, parse_start,
@@ -335,11 +335,13 @@ async fn build_profile_basic(
 ) -> ProfileViewBasic<DefaultStr> {
     let handle = resolve_handle(state, did);
     let avatar = None; // state.avatar.as_ref().and_then(|s| s.url(did));
+    let avatar_cid = avatar_cid(state, did);
     let viewer_state = build_actor_viewer_state(&state.edges, viewer, did);
     ProfileViewBasic::new()
         .did(did.clone())
         .handle(handle)
         .maybe_avatar(avatar)
+        .maybe_avatar_cid(avatar_cid)
         .maybe_viewer(viewer_state)
         .build()
 }
@@ -351,6 +353,7 @@ async fn build_profile_detailed(
 ) -> ProfileViewDetailed<DefaultStr> {
     let handle = resolve_handle(state, did);
     let avatar = None; // state.avatar.as_ref().and_then(|s| s.url(did));
+    let avatar_cid = avatar_cid(state, did);
     let viewer_state = build_actor_viewer_state(&state.edges, viewer, did);
     let followers = state.edges.count(&EdgeKey::new(
         nsid_static(FOLLOW_NSID),
@@ -366,6 +369,7 @@ async fn build_profile_detailed(
         .followers_count(followers)
         .follows_count(follows)
         .maybe_avatar(avatar)
+        .maybe_avatar_cid(avatar_cid)
         .maybe_viewer(viewer_state)
         .build()
 }

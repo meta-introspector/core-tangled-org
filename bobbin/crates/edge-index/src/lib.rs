@@ -64,6 +64,7 @@ impl BucketKey {
     }
 }
 
+pub mod avatars;
 pub mod claims;
 pub mod coverage;
 pub mod invites;
@@ -73,6 +74,7 @@ mod sorted_blocks;
 pub mod state_index;
 mod state_view;
 pub mod stream;
+pub use avatars::{AvatarCid, AvatarIndex};
 pub use claims::{ClaimDelta, ClaimIndex, RepoTransition, Rewrite};
 pub use coverage::{Coverage, CoverageWatch, HydrantCursor, PromotionSignal};
 pub use invites::{InviteIndex, InviteScope, Offer};

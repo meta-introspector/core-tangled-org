@@ -8,17 +8,21 @@ const ()
 
 // ActorDefs_ProfileViewBasic is a "profileViewBasic" in the org.tangled.actor.defs schema.
 type ActorDefs_ProfileViewBasic struct {
-	Avatar *string                `json:"avatar,omitempty" cborgen:"avatar,omitempty"`
-	Did    string                 `json:"did" cborgen:"did"`
-	Handle string                 `json:"handle" cborgen:"handle"`
-	Viewer *ActorDefs_ViewerState `json:"viewer,omitempty" cborgen:"viewer,omitempty"`
+	Avatar *string `json:"avatar,omitempty" cborgen:"avatar,omitempty"`
+	// avatarCid: The cid of the avatar blob in the account's profile record. Absent when the record has no avatar or bobbin couldn't read it.
+	AvatarCid *string                `json:"avatarCid,omitempty" cborgen:"avatarCid,omitempty"`
+	Did       string                 `json:"did" cborgen:"did"`
+	Handle    string                 `json:"handle" cborgen:"handle"`
+	Viewer    *ActorDefs_ViewerState `json:"viewer,omitempty" cborgen:"viewer,omitempty"`
 }
 
 // ActorDefs_ProfileViewDetailed is a "profileViewDetailed" in the org.tangled.actor.defs schema.
 //
 // profileViewBasic + follow counts
 type ActorDefs_ProfileViewDetailed struct {
-	Avatar         *string                `json:"avatar,omitempty" cborgen:"avatar,omitempty"`
+	Avatar *string `json:"avatar,omitempty" cborgen:"avatar,omitempty"`
+	// avatarCid: The cid of the avatar blob in the account's profile record. Absent when the record has no avatar or bobbin couldn't read it.
+	AvatarCid      *string                `json:"avatarCid,omitempty" cborgen:"avatarCid,omitempty"`
 	Did            string                 `json:"did" cborgen:"did"`
 	FollowersCount *int64                 `json:"followersCount,omitempty" cborgen:"followersCount,omitempty"`
 	FollowsCount   *int64                 `json:"followsCount,omitempty" cborgen:"followsCount,omitempty"`

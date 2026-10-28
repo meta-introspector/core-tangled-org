@@ -5,9 +5,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use bobbin_edge_index::{
-    ClaimIndex, Coverage, CoverageWatch, EdgeStore, HydrantCursor, ParsedCid, PromotionSignal,
-    RecordOutcome, Rejection, RepoTransition, Settlement, Settlements, StreamHealth,
-    delete_record_indexes, upsert_record_indexes,
+    AvatarCid, AvatarIndex, ClaimIndex, Coverage, CoverageWatch, EdgeStore, HydrantCursor,
+    ParsedCid, PromotionSignal, RecordOutcome, Rejection, RepoTransition, Settlement, Settlements,
+    StreamHealth, delete_record_indexes, upsert_record_indexes,
 };
 use bobbin_languages::{RepoHeads, default_branch_head};
 use bobbin_record_lru::RecordStore;
@@ -20,6 +20,7 @@ use bobbin_runtime::{
 };
 use bobbin_types::edges::{Edge, ExtractError, Record, ticket_edge, ticket_editor};
 use bobbin_types::ids::{RepoIdent, SubjectRef, owner_did_from_aturi};
+use bobbin_types::org_tangled::actor::profile::{Profile, ProfileRecord};
 use bobbin_types::org_tangled::git::refs::{Refs, RefsRecord};
 use bobbin_types::org_tangled::repo::manifest::Manifest;
 use bobbin_types::record::RecordBody;
@@ -272,6 +273,7 @@ pub struct IngestRuntime<S: SearchSink + 'static> {
     pub analytics: Option<Arc<Analytics>>,
     pub ticket_authorship: Option<Arc<TicketAuthorship>>,
     pub heads: Option<Arc<RepoHeads>>,
+    pub avatars: Option<Arc<AvatarIndex>>,
 }
 
 impl<S: SearchSink + 'static> Clone for IngestRuntime<S> {
@@ -297,6 +299,7 @@ impl<S: SearchSink + 'static> Clone for IngestRuntime<S> {
             analytics: self.analytics.clone(),
             ticket_authorship: self.ticket_authorship.clone(),
             heads: self.heads.clone(),
+            avatars: self.avatars.clone(),
         }
     }
 }
@@ -317,6 +320,7 @@ impl<S: SearchSink + 'static> IngestRuntime<S> {
             analytics: self.analytics.as_deref(),
             authorship: self.ticket_authorship.as_deref(),
             heads: self.heads.as_deref(),
+            avatars: self.avatars.as_deref(),
         }
     }
 }
@@ -335,6 +339,7 @@ struct PipelineCtx<'a, S: SearchSink + 'static> {
     analytics: Option<&'a Analytics>,
     authorship: Option<&'a TicketAuthorship>,
     heads: Option<&'a RepoHeads>,
+    avatars: Option<&'a AvatarIndex>,
 }
 
 pub async fn run<S: SearchSink + 'static>(
@@ -1573,6 +1578,9 @@ async fn finalize_drained<S: SearchSink + 'static>(
         cache_body(ctx.records, &source, cid, bytes);
         // parked records wait on legacy repo at-uris, so they are never manifests or declarations
         upsert_record_indexes(ctx.store, ctx.claims, &source, edges, &parsed);
+        if let (Some(avatars), Record::Profile(profile)) = (ctx.avatars, &parsed) {
+            observe_profile(avatars, &source, Some(profile));
+        }
         index_upsert(ctx, &source, parsed, false, None).await;
         let settled = Settlement {
             source,
@@ -1638,6 +1646,13 @@ async fn commit_pending<S: SearchSink + 'static>(
             outcome,
         } => {
             records.remove(&source);
+            if let Some(avatars) = ctx.avatars
+                && source
+                    .collection()
+                    .is_some_and(|collection| collection.as_ref() == ProfileRecord::NSID)
+            {
+                observe_profile(avatars, &source, None);
+            }
             Some(Settlement {
                 source,
                 cid: settle_cid(cid.as_ref()),
@@ -1662,6 +1677,9 @@ async fn commit_pending<S: SearchSink + 'static>(
             if let (Some(heads), Record::GitRefs(refs)) = (ctx.heads, &parsed) {
                 observe_head(heads, &source, Some(refs));
             }
+            if let (Some(avatars), Record::Profile(profile)) = (ctx.avatars, &parsed) {
+                observe_profile(avatars, &source, Some(profile));
+            }
             index_upsert(ctx, &source, parsed, first_version, origin_edge).await;
             Some(Settlement {
                 source,
@@ -1674,6 +1692,11 @@ async fn commit_pending<S: SearchSink + 'static>(
                 && nsid.as_str() == RefsRecord::NSID
             {
                 observe_head(heads, &source, None);
+            }
+            if let Some(avatars) = ctx.avatars
+                && nsid.as_str() == ProfileRecord::NSID
+            {
+                observe_profile(avatars, &source, None);
             }
             delete_record_indexes(store, claims, &source, &nsid);
             records.remove(&source);
@@ -1713,6 +1736,29 @@ fn observe_head(heads: &RepoHeads, source: &AtUri<DefaultStr>, refs: Option<&Ref
     }
     let head = refs.and_then(|refs| default_branch_head(refs.default_branch.as_str(), &refs.refs));
     heads.observe(repo, head);
+}
+
+fn observe_profile(
+    avatars: &AvatarIndex,
+    source: &AtUri<DefaultStr>,
+    profile: Option<&Profile<DefaultStr>>,
+) {
+    let Some(did) = owner_did_from_aturi(source) else {
+        return;
+    };
+    if source.rkey().is_none_or(|rkey| rkey.as_ref() != "self") {
+        return;
+    }
+    let avatar = profile
+        .and_then(|profile| profile.avatar.as_ref())
+        .and_then(|avatar| avatar.blob().cid().to_ipld().ok())
+        .and_then(|cid| AvatarCid::from_ipld(&cid));
+    match avatar {
+        Some(cid) => avatars.apply(&did, cid),
+        None => {
+            avatars.remove(&did);
+        }
+    }
 }
 
 async fn index_upsert<S: SearchSink + 'static>(
@@ -1772,6 +1818,7 @@ async fn handle_frame<S: SearchSink + 'static>(
         analytics: None,
         authorship: None,
         heads: None,
+        avatars: None,
     };
     let pending = claim_pending(prepare_frame(frame, &ctx, now).await, &ctx).await;
     let pending = resolve_pending(pending, &ctx, None).await;
@@ -2217,6 +2264,7 @@ mod tests {
             analytics: None,
             authorship: None,
             heads: None,
+            avatars: None,
         };
         let mk = |live: bool| -> HydrantFrame {
             parse_frame(json!({
@@ -2892,6 +2940,7 @@ mod tests {
             analytics: None,
             authorship: None,
             heads: None,
+            avatars: None,
         };
         let apply = async |frame: HydrantFrame| {
             let pending = prepare_frame(frame, &ctx, now()).await;
@@ -2957,6 +3006,7 @@ mod tests {
             analytics: None,
             authorship: None,
             heads: Some(&heads),
+            avatars: None,
         };
         let apply = async |frame: HydrantFrame| {
             let pending = prepare_frame(frame, &ctx, now()).await;
@@ -3008,6 +3058,120 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn profile_records_keep_the_avatar_index() {
+        let (store, claims, coverage, resolver) = fresh();
+        let identity = detached_identity();
+        let (records, search) = (NoopRecordStore, NoopSearchSink);
+        let avatars = AvatarIndex::new(&store);
+        let ctx = PipelineCtx {
+            resolver: &resolver,
+            identity: &identity,
+            store: &store,
+            claims: &claims,
+            coverage: &coverage,
+            records: &records,
+            search: &search,
+            shadow: None,
+            buffer: None,
+            settlements: None,
+            analytics: None,
+            authorship: None,
+            heads: None,
+            avatars: Some(&avatars),
+        };
+        let apply = async |frame: HydrantFrame| {
+            let pending = prepare_frame(frame, &ctx, now()).await;
+            let pending = resolve_pending(pending, &ctx, None).await;
+            commit_pending(pending, &ctx).await;
+        };
+        const PNG: &str = "bafkreigh2akiscaildc7gnvtklbsfhdgwz72eolmpckbqr5ej26byp3uli";
+        const JPEG: &str = "bafkreiedx5qqvn3xuvybdystmk5mgjvfokzfwvz7syhmtjmrb27opaotym";
+        let profile = |id: u64, action: &str, value: serde_json::Value| {
+            parse_frame(json!({
+                "id": id,
+                "type": "record",
+                "record": {
+                    "live": true,
+                    "did": "did:plc:pic",
+                    "rev": fresh_tid().as_str(),
+                    "collection": "org.tangled.actor.profile",
+                    "rkey": "self",
+                    "action": action,
+                    "cid": VALID_CID,
+                    "record": value
+                }
+            }))
+        };
+        let with_avatar = |cid: &str| {
+            json!({
+                "$type": "org.tangled.actor.profile",
+                "avatar": {
+                    "$type": "blob",
+                    "ref": { "$link": cid },
+                    "mimeType": "image/png",
+                    "size": 1234
+                }
+            })
+        };
+        let pic = Did::new_static("did:plc:pic").unwrap();
+        let held = || {
+            avatars.get(&pic).map(|cid| {
+                Cid::<DefaultStr>::new_owned(cid.as_bytes())
+                    .unwrap()
+                    .as_str()
+                    .to_owned()
+            })
+        };
+
+        apply(profile(1, "create", with_avatar(PNG))).await;
+        assert_eq!(held().as_deref(), Some(PNG));
+
+        apply(profile(2, "update", with_avatar(JPEG))).await;
+        assert_eq!(held().as_deref(), Some(JPEG));
+
+        apply(profile(
+            3,
+            "update",
+            json!({ "$type": "org.tangled.actor.profile", "description": "no picture" }),
+        ))
+        .await;
+        assert_eq!(held(), None);
+
+        apply(profile(4, "update", with_avatar(PNG))).await;
+        apply(profile(
+            5,
+            "update",
+            json!({
+                "$type": "org.tangled.actor.profile",
+                "avatar": { "cid": JPEG, "mimeType": "image/png" }
+            }),
+        ))
+        .await;
+        assert_eq!(
+            held(),
+            None,
+            "a legacy blob without $type counts as no avatar"
+        );
+
+        apply(profile(6, "update", with_avatar(PNG))).await;
+        apply(parse_frame(json!({
+            "id": 7,
+            "type": "record",
+            "record": {
+                "live": true,
+                "did": "did:plc:pic",
+                "rev": fresh_tid().as_str(),
+                "collection": "org.tangled.actor.profile",
+                "rkey": "self",
+                "action": "delete"
+            }
+        })))
+        .await;
+        assert_eq!(held(), None);
+        assert!(avatars.is_empty());
+    }
+
+    #[tokio::test]
     async fn identity_and_account_frames_drive_the_identity_resolver() {
         let (store, claims, coverage, resolver) = fresh();
         let identity = detached_identity();
@@ -3027,6 +3191,7 @@ mod tests {
             analytics: None,
             authorship: None,
             heads: None,
+            avatars: None,
         };
         let olaren = Did::new_static("did:plc:olaren").unwrap();
         let apply = async |frame: HydrantFrame| {
@@ -3104,6 +3269,7 @@ mod tests {
             analytics: None,
             authorship: None,
             heads: None,
+            avatars: None,
         };
         let star = |id: u64, rkey: &str| {
             parse_frame(json!({
@@ -3196,6 +3362,7 @@ mod tests {
             analytics: None,
             authorship: None,
             heads: None,
+            avatars: None,
         };
         let pending = prepare_frame(
             parse_frame(json!({
@@ -3290,6 +3457,7 @@ mod tests {
             analytics: None,
             ticket_authorship: None,
             heads: None,
+            avatars: None,
         }
     }
 
@@ -4221,6 +4389,7 @@ mod tests {
             analytics: None,
             ticket_authorship: None,
             heads: None,
+            avatars: None,
         };
 
         let parallelism = 4usize;
@@ -4297,6 +4466,7 @@ mod tests {
             analytics: None,
             ticket_authorship: None,
             heads: None,
+            avatars: None,
             ..fresh_runtime(CancellationToken::new())
         }
     }
@@ -4657,6 +4827,7 @@ mod tests {
                     max_held,
                 )),
                 heads: None,
+                avatars: None,
             };
             Self {
                 rt,

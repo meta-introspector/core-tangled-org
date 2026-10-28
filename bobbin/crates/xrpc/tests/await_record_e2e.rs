@@ -117,6 +117,7 @@ async fn a_record_off_the_stream_answers_an_await() {
         analytics: None,
         ticket_authorship: None,
         heads: None,
+        avatars: None,
     };
 
     let state = AppState::new(

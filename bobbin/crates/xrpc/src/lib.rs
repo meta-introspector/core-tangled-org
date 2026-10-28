@@ -22,9 +22,9 @@ use axum::{
 };
 pub use bobbin_codesearch::{CodeSearch, CodeSearchError};
 use bobbin_edge_index::{
-    ClaimIndex, Coverage, CoverageWatch, CursorParseError, EdgeItem, EdgePage, EdgeStore,
-    InviteIndex, InviteScope, Offer, PageCursor, PageLimit, PageOffset, PageStart, PageToken,
-    ParsedCid, Rejection, Settlement, Settlements, SortDir, StateKind, StreamHealth,
+    AvatarIndex, ClaimIndex, Coverage, CoverageWatch, CursorParseError, EdgeItem, EdgePage,
+    EdgeStore, InviteIndex, InviteScope, Offer, PageCursor, PageLimit, PageOffset, PageStart,
+    PageToken, ParsedCid, Rejection, Settlement, Settlements, SortDir, StateKind, StreamHealth,
     StreamHealthSnapshot, TicketStateKind, TotalCount, Watch,
 };
 use bobbin_knot_proxy::{FillConfig, KnotProxyError, MirrorProxy, ProxyResponse, TicketAuthors};
@@ -218,6 +218,7 @@ pub struct AppState {
     pub claims: Arc<ClaimIndex>,
     pub ticket_authors: Arc<TicketAuthors>,
     pub languages: Arc<LanguageIndex>,
+    pub avatars: Arc<AvatarIndex>,
     /// the ingest stream's liveness, absent when nothing publishes it
     pub stream_health: Option<Arc<StreamHealth>>,
     pub moderation: Option<Moderation>,
@@ -246,6 +247,7 @@ impl AppState {
             Arc::new(bobbin_runtime::SystemClock::new()),
             bobbin_runtime::RuntimeHasher::default(),
         ));
+        let avatars = Arc::new(AvatarIndex::new(&edges));
         Self {
             records,
             slingshot,
@@ -272,6 +274,7 @@ impl AppState {
                 FillConfig::default(),
             ),
             languages: Arc::new(LanguageIndex::new()),
+            avatars,
             stream_health: None,
             moderation: None,
             hydrant: None,
@@ -348,6 +351,11 @@ impl AppState {
 
     pub fn with_languages(mut self, languages: Arc<LanguageIndex>) -> Self {
         self.languages = languages;
+        self
+    }
+
+    pub fn with_avatars(mut self, avatars: Arc<AvatarIndex>) -> Self {
+        self.avatars = avatars;
         self
     }
 

@@ -6,6 +6,10 @@ const _profileViewBasicSchema = /*#__PURE__*/ v.object({
     /*#__PURE__*/ v.literal("org.tangled.actor.defs#profileViewBasic"),
   ),
   avatar: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.genericUriString()),
+  /**
+   * The cid of the avatar blob in the account's profile record. Absent when the record has no avatar or bobbin couldn't read it.
+   */
+  avatarCid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
   did: /*#__PURE__*/ v.didString(),
   handle: /*#__PURE__*/ v.handleString(),
   get viewer() {
@@ -17,6 +21,10 @@ const _profileViewDetailedSchema = /*#__PURE__*/ v.object({
     /*#__PURE__*/ v.literal("org.tangled.actor.defs#profileViewDetailed"),
   ),
   avatar: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.genericUriString()),
+  /**
+   * The cid of the avatar blob in the account's profile record. Absent when the record has no avatar or bobbin couldn't read it.
+   */
+  avatarCid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
   did: /*#__PURE__*/ v.didString(),
   followersCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
   followsCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
