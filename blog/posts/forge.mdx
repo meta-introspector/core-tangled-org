@@ -48,7 +48,7 @@ build your own extensions, subscribe to the firehose, or even write entirely
 custom knots, spindles and UIs. In an age of hyper-personalised software, it
 only makes sense that the place you build software can be personalised too.
 Tangled is incredibly [agent
-friendly](https://tangled.org/docs/architecture/data-flow/).
+friendly](https://tangled.org/docs/api/bobbin/).
 
 The future of software engineering may be a moving target, but our bets
 on open protocols and developer agency give us the agility to move with
@@ -119,8 +119,17 @@ Two-way verification!
 
 ## Organisations
 
-- How orgs work with Tranquil
-- Existing "org" accounts will need to wait
+Organization accounts are here! An organisation on Tangled is a real AT
+Protocol account, with its own DID and handle, hosted on a [Tranquil
+PDS](https://tangled.org/tranquil.farm/tranquil-pds) instance. They're
+passwordless, delegated accounts: you create one from the [New
+Organization](https://tangled.org/organizations/new) page, and you get
+`<name>.tngl.sh` with yourself as its owner. Owners can invite members, and
+anyone in the organisation can act as it when creating or forking repositories.
+Like any other account, you can swap the handle out for a domain you own. If
+you've been running a regular account as a stand-in "org", hang tight -- we're
+working on a way to move those over. Read more in the
+[docs](https://tangled.org/docs/guides/organizations).
 
 <OrganizationsEmbed client:visible={{ rootMargin: "200px" }} />
 
