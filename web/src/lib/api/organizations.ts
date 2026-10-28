@@ -76,6 +76,17 @@ export const viewerControlsOrganization = async (
 	return accounts.some((account) => account.did === orgDid);
 };
 
+export const viewerOwnsOrganization = async (
+	agent: OAuthUserAgent,
+	serviceDid: string,
+	orgDid: string
+): Promise<boolean> => {
+	const accounts = await controlledAccounts(agent, serviceDid);
+	return accounts.some(
+		(account) => account.did === orgDid && organizationRole(account.grantedScopes) === "owner"
+	);
+};
+
 export const leaveOrganization = async (
 	controllerAgent: OAuthUserAgent,
 	orgDid: Did,
