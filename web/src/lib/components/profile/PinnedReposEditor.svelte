@@ -25,6 +25,12 @@
 
 	const SEARCH_DELAY = 150;
 	const SEARCH_LIMIT = 20;
+	const PLACEHOLDER: RepoCardData = {
+		name: "placeholder",
+		repoDid: "",
+		ownerHandle: "",
+		createdAt: ""
+	};
 
 	interface Props {
 		keys: PinnedKey[];
@@ -197,21 +203,55 @@
 	};
 </script>
 
+{#snippet placeholderAction()}
+	<div class="-mt-2xs -mr-2xs size-7 shrink-0"></div>
+{/snippet}
+
 {#snippet tile({ props }: { props: Record<string, unknown> })}
-	<button
-		type="button"
-		data-testid="trigger"
-		class="flex size-full min-h-16 cursor-pointer items-center justify-center gap-xs rounded-md border border-dashed border-border-default text-foreground-muted hover:bg-background-subtle hover:text-foreground-default focus-visible:outline-2"
-		{...props}
-	>
-		<Plus class="size-3.5" aria-hidden="true" />
-		Pin a repository
-	</button>
+	<div class="grid h-full">
+		<div class="invisible col-start-1 row-start-1" inert aria-hidden="true">
+			<RepoCard
+				repo={PLACEHOLDER}
+				starButton={false}
+				showOwner={false}
+				uniformHeight
+				action={placeholderAction}
+				class="h-full"
+			/>
+		</div>
+		<button
+			type="button"
+			data-testid="trigger"
+			class="col-start-1 row-start-1 flex size-full cursor-pointer items-center justify-center gap-xs rounded-md border border-dashed border-border-default text-foreground-muted hover:bg-background-subtle hover:text-foreground-default focus-visible:outline-2"
+			{...props}
+		>
+			<Plus class="size-3.5" aria-hidden="true" />
+			Pin a repository
+		</button>
+	</div>
 {/snippet}
 
 <div class="@container flex w-full flex-col gap-xs" data-testid="pinnedReposEditor">
 	<ErrorAlert label={loadError} />
 	<ul class="grid gap-xs @min-[42rem]:grid-cols-2" aria-label="Pinned repositories">
+		{#if !full}
+			<li>
+				<Combobox
+					testid="pinPicker"
+					{options}
+					bind:value={picked}
+					onSelect={pin}
+					onSearch={search}
+					loading={searching}
+					trigger={tile}
+					label="Pin a repository"
+					searchPlaceholder="Search your repositories…"
+					emptyLabel={searching ? "Searching…" : "No repositories found"}
+					class="h-full"
+					matchTriggerWidth
+				/>
+			</li>
+		{/if}
 		{#each keys as key, index (key)}
 			{@const card = cards[key]}
 			<li
@@ -268,32 +308,12 @@
 				{/if}
 			</li>
 		{/each}
-		{#if !full}
-			<li>
-				<Combobox
-					testid="pinPicker"
-					{options}
-					bind:value={picked}
-					onSelect={pin}
-					onSearch={search}
-					loading={searching}
-					trigger={tile}
-					label="Pin a repository"
-					searchPlaceholder="Search your repositories…"
-					emptyLabel={searching ? "Searching…" : "No repositories found"}
-					class="h-full"
-					matchTriggerWidth
-				/>
-			</li>
-		{/if}
 	</ul>
-	<p class="px-xs typography-paragraph-small text-foreground-muted">
-		{#if keys.length > 0}
+	{#if keys.length > 0}
+		<p class="sr-only">
 			Drag a handle to reorder, or focus it and use the arrow keys. {keys.length} of {PINNED_LIMIT}
 			pinned.
-		{:else}
-			Nothing pinned yet. Pin up to {PINNED_LIMIT} repositories to show them on your profile.
-		{/if}
-	</p>
+		</p>
+	{/if}
 	<span class="sr-only" role="status" aria-live="polite">{status}</span>
 </div>
