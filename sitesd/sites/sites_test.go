@@ -2,6 +2,7 @@ package sites
 
 import (
 	"context"
+	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
 	"os"
@@ -12,7 +13,9 @@ import (
 	"strings"
 	"testing"
 
+	"tangled.org/core/appview/models"
 	"tangled.org/core/gitclient"
+	"tangled.org/core/sitesd/config"
 )
 
 // a repo served by git http-backend, as the knot serves it over smart http
@@ -132,5 +135,19 @@ func TestReadDeployDirNamesTheConfiguredDirectory(t *testing.T) {
 		if err == nil || err.Error() != tc.want {
 			t.Errorf("readDeployDir(%q) error = %v, want %q", tc.dir, err, tc.want)
 		}
+	}
+}
+
+func TestDeployRefusesAKnotOnAnInternalAddress(t *testing.T) {
+	var asked bool
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked = true }))
+	defer srv.Close()
+	repo := &models.Repo{Knot: strings.TrimPrefix(srv.URL, "https://"), RepoDid: "did:plc:repo1"}
+	err := Deploy(context.Background(), nil, &config.Config{}, repo, "main", "/")
+	if err == nil || !strings.Contains(err.Error(), "refusing to dial 127.0.0.1") {
+		t.Fatalf("Deploy = %v, want the dial to the loopback knot refused", err)
+	}
+	if asked {
+		t.Error("the knot was asked anyway")
 	}
 }

@@ -4,13 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/http"
 	"path"
 	"strings"
+	"time"
 
 	"tangled.org/core/appview/models"
 	"tangled.org/core/gitclient"
 	"tangled.org/core/sitesd/cloudflare"
 	"tangled.org/core/sitesd/config"
+	"tangled.org/core/spindle/netguard"
 )
 
 func prefix(repoDid, rkey string) string {
@@ -20,6 +24,11 @@ func prefix(repoDid, rkey string) string {
 // cap on one fetch's pack, which is normally the whole deploy directory
 const maxPackBytes = 256 << 20
 
+// a repo's knot comes from records its owner controls. outside dev the fetch refuses internal addresses
+var knotHTTP = &http.Client{Transport: &http.Transport{
+	DialContext: (&net.Dialer{Timeout: 10 * time.Second, Control: netguard.RefuseSpecialPurposeAddrs}).DialContext,
+}}
+
 func Deploy(
 	ctx context.Context,
 	cf *cloudflare.Client,
@@ -28,8 +37,12 @@ func Deploy(
 	branch string,
 	deployDir string,
 ) error {
+	var client *http.Client
+	if !config.Core.Dev {
+		client = knotHTTP
+	}
 	// plain http to a dev knot only reaches caddy's redirect, so always ask over https
-	git := gitclient.New(nil, "https://"+f.Knot+"/"+f.RepoDid, maxPackBytes)
+	git := gitclient.New(client, "https://"+f.Knot+"/"+f.RepoDid, maxPackBytes)
 	commit, err := git.Resolve(ctx, branch)
 	if errors.Is(err, gitclient.ErrRefNotFound) {
 		return fmt.Errorf("branch %q does not exist", branch)
