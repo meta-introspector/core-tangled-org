@@ -220,14 +220,9 @@
 		color: var(--muted);
 		transform: rotate(-28deg) skewX(-29deg) scale(1, 0.87);
 	}
-	/* Each card's thickness: the card copied 3px left and 2px up, wall-filled, and the
-     silhouette drawn round what shows of it past the card's left and top — cast in screen
-     space (see .cd-box), on a wrapper, since the slot itself is transformed. */
 	.cd-slot-fx {
 		position: absolute;
 		inset: 0;
-		filter: drop-shadow(-3px -2px 0 var(--hl-side)) drop-shadow(-1px 0 0 var(--hl-edge))
-			drop-shadow(0 -1px 0 var(--hl-edge));
 		pointer-events: none;
 	}
 	/* A slot: the full 161.45px card, its bottom-centre on its groove, under the slot
@@ -239,7 +234,7 @@
 		height: 161.45px;
 		transform-origin: 50% 100%;
 		transform: var(--iso-slot);
-		clip-path: inset(-4px -4px -8px -4px);
+		clip-path: inset(-6px -4px -8px -6px);
 	}
 	.cd-card {
 		position: absolute;
@@ -250,6 +245,11 @@
 		border-bottom: 0;
 		border-radius: 5px 5px 0 0;
 		background: var(--hl-solid);
+		box-shadow:
+			-3.33px -3.57px 0 var(--hl-side),
+			-4.45px -4.09px 0 var(--hl-edge),
+			-3.31px -4.56px 0 var(--hl-edge),
+			-4.43px -5.09px 0 var(--hl-edge);
 		translate: 0 110.8px;
 		/* A long ease-out both ways: it leaves quickly and settles slowly, in the groove or up.
        Lengths match PULL and DROP in CiDevice. */
@@ -323,13 +323,15 @@
 	}
 	@media (width < 64rem) {
 		.cd {
-			zoom: 0.66;
+			--z: 0.66;
+			scale: var(--z);
+			margin: calc((var(--z) - 1) * 291px / 2) calc((var(--z) - 1) * 547px / 2);
 		}
 	}
 	/* Phones: a size up, the art having the column to itself. */
 	@media (width < 48rem) {
 		.cd {
-			zoom: 0.78;
+			--z: 0.78;
 		}
 	}
 	/* Small phones: the box is wider than the column. Sized to the stage, the grid track no

@@ -60,7 +60,7 @@
 	/*
 	 * What shows above a groove, for the slot whose bottom-centre is (x, y): above the card's
 	 * foot, along the groove, and left of the card above its thickness's foot, 3px left and 2px
-	 * up (as .cd-slot-fx casts it).
+	 * up.
 	 */
 	const SLANT = Math.tan((28 * Math.PI) / 180);
 	const FOOT = 59.8;
@@ -211,9 +211,6 @@
 	<!-- Back to front: slot 8 (leftmost) is painted first. -->
 	{#each GROOVES.toReversed() as [x, y], r (r)}
 		{@const i = GROOVES.length - 1 - r}
-		<!-- The card's thickness is a drop shadow in screen space — so it's on an
-         untransformed wrapper, cut along the groove so the card and its thickness both end
-         there. -->
 		<div class="cd-slot-fx" style:clip-path={groove(x, y)}>
 			<div class="cd-slot at" style:--x="{x - 67.78}px" style:--y="{y - 161.45}px">
 				<button
