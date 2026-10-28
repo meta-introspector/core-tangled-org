@@ -164,22 +164,20 @@ func TestMigratePhasesAndVerification(t *testing.T) {
 	}
 }
 
-func TestCollidingEmailKeysPreferPrimary(t *testing.T) {
-	// the appview schema allows the same address (case variants included) to
-	// be verified for several dids; they collapse onto one lowercased kv key.
-	// the primary account must win and the verification count stays exact.
+func TestCollidingEmailKeysPreferNewestRow(t *testing.T) {
+	// a shared address goes to the account of the newest row, primary or not
 	db := openTestDB(t, [][4]any{
-		{"did:plc:nonprimary", "A@Example.com", 1, 0},
-		{"did:plc:primary", "a@example.com", 1, 1},
+		{"did:plc:older", "A@Example.com", 1, 1},
+		{"did:plc:newer", "a@example.com", 1, 0},
 		{"did:plc:solo", "solo@example.com", 1, 0},
 	})
 	kv := newFakeKV(0)
 	runAgainst(t, kv, db)
 
 	want := map[string]string{
-		"a@example.com":             "did:plc:primary", // primary wins the shared key
-		"solo@example.com":          "did:plc:solo",
-		"__primary:did:plc:primary": "a@example.com",
+		"a@example.com":           "did:plc:newer",
+		"solo@example.com":        "did:plc:solo",
+		"__primary:did:plc:older": "A@Example.com",
 	}
 	kv.mu.Lock()
 	defer kv.mu.Unlock()
@@ -194,7 +192,7 @@ func TestCollidingEmailKeysPreferPrimary(t *testing.T) {
 	if _, ok := kv.values["A@example.com"]; ok {
 		t.Error("non-normalized duplicate key was written")
 	}
-	if _, ok := kv.values["__primary:did:plc:nonprimary"]; ok {
+	if _, ok := kv.values["__primary:did:plc:newer"]; ok {
 		t.Error("non-primary did must not get a __primary key")
 	}
 }

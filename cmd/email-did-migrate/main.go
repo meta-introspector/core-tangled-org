@@ -72,7 +72,7 @@ type emailRow struct {
 }
 
 func run(ctx context.Context, db *sql.DB, apiToken, baseURL string) error {
-	verified, err := queryEmails(ctx, db, `select email, did, is_primary from emails where verified = true order by email, did`)
+	verified, err := queryEmails(ctx, db, `select email, did, is_primary from emails where verified = true order by rowid`)
 	if err != nil {
 		return fmt.Errorf("phase 1 query: %w", err)
 	}
@@ -81,21 +81,13 @@ func run(ctx context.Context, db *sql.DB, apiToken, baseURL string) error {
 		return fmt.Errorf("phase 2 query: %w", err)
 	}
 
-	// the worker reads lowercased keys, but the appview schema only forbids
-	// exact-case duplicates per did — `A@x.com` and `a@x.com` can both be
-	// verified for different accounts. one address only ever answers with one
-	// did, so resolve collisions up front: the account that marked the address
-	// primary wins, else the first row in (email, did) order, and warn.
+	// the appview answered a shared address with its newest row. rows come oldest first
 	byKey := make(map[string]*emailRow, len(verified))
 	for i := range verified {
 		r := verified[i]
 		key := strings.ToLower(r.email)
-		if prev, ok := byKey[key]; ok {
-			if r.primary && !prev.primary {
-				byKey[key] = &r
-			}
-			fmt.Printf("  warning: %q verified by %s and %s, keeping %s\n", key, prev.did, r.did, byKey[key].did)
-			continue
+		if prev, ok := byKey[key]; ok && prev.did != r.did {
+			fmt.Printf("  warning: %q verified by %s and %s, keeping %s\n", key, prev.did, r.did, r.did)
 		}
 		byKey[key] = &r
 	}
