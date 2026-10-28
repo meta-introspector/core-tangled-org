@@ -157,7 +157,7 @@
 		<LayerCard>
 			{#if repos.length}
 				<div
-					class="{repoTableGrid} min-h-9 py-1 typography-paragraph-regular text-foreground-muted"
+					class="{repoTableGrid} min-h-10 py-1 typography-paragraph-regular text-foreground-muted"
 				>
 					<Checkbox
 						class="hit-area-x-3 hit-area-y-1.5"
@@ -172,8 +172,7 @@
 					{#if searching}
 						<Input
 							bind:element={searchInput}
-							size="small"
-							class="md:col-span-5"
+							class="-mr-2xs md:col-span-5"
 							iconLeft={Search}
 							value={query}
 							placeholder="Search repositories"
@@ -187,7 +186,6 @@
 							}}
 						/>
 						<Button
-							size="mini"
 							variant="ghost"
 							square
 							icon={X}
@@ -207,7 +205,6 @@
 							<span class="hidden md:block">Destination</span>
 						{/if}
 						<Button
-							size="mini"
 							variant="ghost"
 							square
 							icon={Search}

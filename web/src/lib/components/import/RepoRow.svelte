@@ -1,7 +1,7 @@
 <script module lang="ts">
 	// shared with the table header so the columns line up
 	export const repoTableGrid =
-		"grid grid-cols-[auto_minmax(0,1fr)_1.75rem] items-center gap-x-3 px-3 md:grid-cols-[auto_minmax(8rem,1fr)_4rem_7rem_minmax(0,1.5fr)_minmax(0,10rem)_1.75rem]";
+		"grid grid-cols-[auto_minmax(0,1fr)_2rem] items-center gap-x-3 px-3 md:grid-cols-[auto_minmax(8rem,1fr)_4rem_7rem_minmax(0,1.5fr)_minmax(0,10rem)_2rem]";
 </script>
 
 <script lang="ts">
@@ -96,7 +96,7 @@
 <!-- the checkbox carries the keyboard path, the row click is a pointer shortcut -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
-	class="{repoTableGrid} min-h-11 gap-y-xs border-b border-border-default py-2 typography-paragraph-regular last:border-b-0 {editing
+	class="{repoTableGrid} min-h-11 gap-y-xs border-b border-border-default py-1.5 typography-paragraph-regular last:border-b-0 {editing
 		? ''
 		: disabled
 			? 'cursor-not-allowed text-foreground-disabled'
@@ -114,7 +114,6 @@
 	/>
 	{#if editing}
 		<Input
-			size="small"
 			value={edit.name}
 			maxlength={100}
 			aria-label="Name"
@@ -147,7 +146,6 @@
 	</span>
 	{#if editing}
 		<Input
-			size="small"
 			class="hidden md:flex"
 			value={edit.description}
 			maxlength={140}
@@ -173,7 +171,6 @@
 		<span class="hidden truncate text-foreground-muted md:block" title={knot}>{knot}</span>
 	{/if}
 	<Button
-		size="mini"
 		variant="ghost"
 		square
 		icon={editing ? Check : Pencil}
@@ -186,7 +183,6 @@
 		<!-- below md the description and knot columns are hidden, so edit them underneath -->
 		<div class="col-start-2 col-end-3 flex flex-col gap-xs md:hidden">
 			<Input
-				size="small"
 				value={edit.description}
 				maxlength={140}
 				placeholder="Description"
