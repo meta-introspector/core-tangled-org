@@ -1,3 +1,4 @@
+import { ClientResponseError } from "@atcute/client";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -47,7 +48,7 @@ describe("createOrgAccount", () => {
 	it("refuses to guess a handle domain the deployment does not set", async () => {
 		await expect(
 			createOrgAccount(controller, orgLabel, { serviceUrl: "https://gate.example" })
-		).rejects.toThrow(/not configured/);
+		).rejects.toThrow("Organization creation isn't set up on this server.");
 		expect(provisionDelegate).not.toHaveBeenCalled();
 	});
 
@@ -96,9 +97,7 @@ describe("createOrg", () => {
 		expect(org).toEqual({
 			did: orgDid,
 			handle: fullHandle,
-			warnings: [
-				"Unable to set up the organization's profile: organization session failed (grant unavailable). Try again later."
-			]
+			warnings: ["Unable to sign in to the organization account (grant unavailable)."]
 		});
 		expect(ensureProfile).not.toHaveBeenCalled();
 		expect(log).toHaveBeenCalledWith(
@@ -109,7 +108,7 @@ describe("createOrg", () => {
 	});
 
 	it("names the profile write when that is what failed, without redoing the session", async () => {
-		const cause = new Error("scope missing");
+		const cause = new Error("scope missing.");
 		vi.mocked(ensureProfile).mockRejectedValue(cause);
 		const log = vi.spyOn(console, "error").mockImplementation(() => {});
 
@@ -117,9 +116,25 @@ describe("createOrg", () => {
 
 		expect(getOrCreateDelegatedSession).toHaveBeenCalledTimes(1);
 		expect(org.warnings).toEqual([
-			"Unable to set up the organization's profile: profile write failed (scope missing). Try again later."
+			"Unable to save the organization's profile (scope missing)."
 		]);
 		expect(log).toHaveBeenCalledWith(expect.stringContaining("profile write"), orgDid, cause);
+	});
+
+	it("shows a PDS error's description rather than its code", async () => {
+		vi.mocked(ensureProfile).mockRejectedValue(
+			new ClientResponseError({
+				status: 500,
+				data: { error: "InternalServerError", message: "Repo is not ready yet" }
+			})
+		);
+		vi.spyOn(console, "error").mockImplementation(() => {});
+
+		const org = await createOrg(controller, orgLabel, service);
+
+		expect(org.warnings).toEqual([
+			"Unable to save the organization's profile (Repo is not ready yet)."
+		]);
 	});
 
 	it("retries with the existing account without consuming another quota slot", async () => {

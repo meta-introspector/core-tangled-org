@@ -29,6 +29,7 @@
 
 	let { layout = "stacked", cancelHref, class: className }: Props = $props();
 
+	const NAME_RULES = "Use 4–63 lowercase letters, digits, or hyphens.";
 	const SUFFIX_EXPLANATION =
 		"Tangled hosts organization accounts on this domain, so every handle ends with it. You choose the part before it, and the ending stays fixed.";
 
@@ -65,17 +66,25 @@
 	const enter = (org: { handle: string }) =>
 		goto(resolve(`/organizations/${org.handle}/welcome` as "/"));
 
-	const action = createAction(async () => {
-		const owner = accounts.find((account) => account.did === accountDid);
-		if (!owner) throw new Error("Sign in to create an organization.");
-		const agent = await auth.agentFor(owner.did);
-		const org = await createOrg(agent, handle, delegation, created);
-		if (org.warnings.length > 0) {
-			created = org;
-			return;
-		}
-		await enter(org);
-	});
+	const action = createAction(
+		async () => {
+			const owner = accounts.find((account) => account.did === accountDid);
+			if (!owner) throw new Error("Sign in to create an organization.");
+			const agent = await auth.agentFor(owner.did);
+			const org = await createOrg(agent, handle, delegation, created);
+			if (org.warnings.length > 0) {
+				created = org;
+				return;
+			}
+			await enter(org);
+		},
+		(cause) =>
+			cause instanceof TypeError
+				? "Unable to reach Tangled. Check your connection and try again."
+				: cause instanceof Error
+					? cause.message
+					: String(cause)
+	);
 
 	const submit = () => {
 		if (!action.loading) void action.run();
@@ -139,7 +148,10 @@
 					aria-hidden="true"
 				/>
 				<div class="min-w-0">
-					<p>Organization {created.handle} was created, but some setup did not finish:</p>
+					<p>
+						{created.handle} was created, but its setup didn't finish. Retry setup to complete
+						it.
+					</p>
 					<ul class="mt-2xs list-disc pl-lg">
 						{#each created.warnings as warning, index (index)}
 							<li>{warning}</li>
@@ -182,7 +194,11 @@
 	{#if layout === "row"}
 		<div class="flex w-full flex-col gap-md">
 			<SettingsList padding="small">
-				<FormRow label="Organization name" for="organization-handle">
+				<FormRow
+					label="Organization name"
+					description={NAME_RULES}
+					for="organization-handle"
+				>
 					{@render field()}
 				</FormRow>
 				{#if accounts.length > 1}
@@ -206,11 +222,7 @@
 		</div>
 	{:else}
 		<div class="flex w-full flex-col gap-xs">
-			<Field
-				label="Organization name"
-				subtitle="Pick a name for your organization."
-				for="organization-handle"
-			>
+			<Field label="Organization name" subtitle={NAME_RULES} for="organization-handle">
 				{@render field()}
 			</Field>
 			{#if accounts.length > 1}

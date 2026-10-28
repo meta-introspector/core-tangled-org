@@ -4,6 +4,7 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { hostForServiceDid, mintServiceAuth } from "#lib/auth/agent.ts";
 import { buildUrl, toResponseError } from "#lib/api/_request.ts";
 import { didOf, nsidOf } from "#lib/api/syntax.ts";
+import { sentence } from "#lib/format.ts";
 import {
 	CREATE_DELEGATE_NSID,
 	LIST_DELEGATES_ENDPOINT,
@@ -31,13 +32,29 @@ export interface DelegationService {
 	fetch?: typeof globalThis.fetch;
 }
 
+const GATE_ERRORS: Record<string, string> = {
+	VerifiedEmailRequired:
+		"Verify an email address in Settings → Emails before creating an organization.",
+	UpstreamUnavailable:
+		"Organization creation is temporarily unavailable. Try again in a few minutes.",
+	HandleNotAvailable: "This organization name is taken. Choose another one.",
+	InvalidHandle: "This organization name isn't allowed. Choose another one."
+};
+
+const gateError = (cause: ClientResponseError): string => {
+	const known = GATE_ERRORS[cause.error];
+	if (known) return known;
+	if (cause.description) return sentence(cause.description);
+	return "Unable to create the organization. Try again.";
+};
+
 export const provisionDelegate = async (
 	agent: OAuthUserAgent,
 	handle: string,
 	service: DelegationService
 ): Promise<CreatedDelegate> => {
 	if (!service.serviceUrl || !service.serviceDid)
-		throw new Error("Organization creation is not configured.");
+		throw new Error("Organization creation isn't set up on this server.");
 	let token: string;
 	try {
 		token = await mintServiceAuth(agent, {
@@ -45,10 +62,13 @@ export const provisionDelegate = async (
 			lxm: CREATE_DELEGATE_NSID
 		});
 	} catch (cause) {
-		if (cause instanceof ClientResponseError && cause.status === 403) {
-			throw new Error("Sign in again to grant Tangled permission to create organizations.", {
-				cause
-			});
+		if (cause instanceof ClientResponseError) {
+			throw new Error(
+				cause.status === 401 || cause.status === 403
+					? "Sign in again to grant Tangled permission to create organizations."
+					: "Unable to confirm your account with your PDS. Try again.",
+				{ cause }
+			);
 		}
 		throw cause;
 	}
@@ -61,18 +81,14 @@ export const provisionDelegate = async (
 		}
 	);
 	if (!response.ok) {
-		const error = await toResponseError(response);
-		const messages: Record<string, string> = {
-			VerifiedEmailRequired:
-				"Verify an email address in Settings → Emails before creating an organization.",
-			UpstreamUnavailable:
-				"Organization creation is temporarily unavailable. Please try again later."
-		};
-		throw new Error(messages[error.error] ?? error.message);
+		const cause = await toResponseError(response);
+		throw new Error(gateError(cause), { cause });
 	}
 	const account = v.parse(createdDelegateSchema, await response.json());
 	if (account.controllerDid !== agent.sub)
-		throw new Error("The organization was assigned to an unexpected owner.");
+		throw new Error(
+			"The organization was created under a different account than the one you chose. Sign out, sign back in, and try again."
+		);
 	return account;
 };
 

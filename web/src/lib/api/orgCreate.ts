@@ -1,3 +1,4 @@
+import { ClientResponseError } from "@atcute/client";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
@@ -21,16 +22,16 @@ export interface CreatedOrg extends OrgAccount {
 }
 
 const validateOrgHandle = (raw: string, handleDomain: string | undefined): string => {
-	if (!handleDomain) throw new Error("Organization creation is not configured.");
+	if (!handleDomain) throw new Error("Organization creation isn't set up on this server.");
 	const label = raw.trim().toLowerCase();
 	if (label.length < SUBDOMAIN_MIN_LENGTH || label.length > SUBDOMAIN_MAX_LENGTH) {
 		throw new Error(
-			`Organization name must be ${SUBDOMAIN_MIN_LENGTH}-${SUBDOMAIN_MAX_LENGTH} characters.`
+			`Use ${SUBDOMAIN_MIN_LENGTH}–${SUBDOMAIN_MAX_LENGTH} characters for the organization name.`
 		);
 	}
 	if (!isValidSubdomain(label)) {
 		throw new Error(
-			"Organization name can only contain lowercase letters, digits, and hyphens, and cannot start or end with a hyphen."
+			"Use only lowercase letters, digits, and hyphens in the organization name, and start and end it with a letter or digit."
 		);
 	}
 	return `${label}.${handleDomain}`;
@@ -47,8 +48,20 @@ export const createOrgAccount = async (
 	return { did: account.did, handle: account.handle };
 };
 
-const messageOf = (cause: unknown): string =>
-	cause instanceof Error ? cause.message : String(cause);
+const SETUP_FAILURES = {
+	"organization session": "Unable to sign in to the organization account",
+	"profile write": "Unable to save the organization's profile"
+} as const;
+
+const detailOf = (cause: unknown): string => {
+	const detail =
+		cause instanceof ClientResponseError
+			? (cause.description ?? cause.error)
+			: cause instanceof Error
+				? cause.message
+				: String(cause);
+	return detail.trim().replace(/\.$/, "");
+};
 
 export const createOrg = async (
 	controllerAgent: OAuthUserAgent,
@@ -57,7 +70,7 @@ export const createOrg = async (
 	existingOrg?: OrgAccount
 ): Promise<CreatedOrg> => {
 	const org = existingOrg ?? (await createOrgAccount(controllerAgent, rawHandle, service));
-	let step = "organization session";
+	let step: keyof typeof SETUP_FAILURES = "organization session";
 	try {
 		const orgAgent = await getOrCreateDelegatedSession(controllerAgent, org.did).catch(() =>
 			getOrCreateDelegatedSession(controllerAgent, org.did)
@@ -68,9 +81,7 @@ export const createOrg = async (
 		console.error(`organization setup failed at ${step}`, org.did, cause);
 		return {
 			...org,
-			warnings: [
-				`Unable to set up the organization's profile: ${step} failed (${messageOf(cause)}). Try again later.`
-			]
+			warnings: [`${SETUP_FAILURES[step]} (${detailOf(cause)}).`]
 		};
 	}
 	return { ...org, warnings: [] };

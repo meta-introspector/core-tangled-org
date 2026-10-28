@@ -53,32 +53,54 @@ describe("delegate provisioning", () => {
 		).toBe("did:web:tranquil.example");
 	});
 	it.each([
-		["VerifiedEmailRequired", /Verify an email/],
-		["UpstreamUnavailable", /temporarily unavailable/]
-	])("explains %s", async (error, message) => {
-		const { agent } = makeAgent();
-		await expect(
-			provisionDelegate(agent, "org.example", {
-				serviceUrl: "https://gate.example",
-				serviceDid: "did:web:tranquil.example",
-				fetch: vi.fn(async () => Response.json({ error }, { status: 403 }))
-			})
-		).rejects.toThrow(message);
-	});
-	it("shows Tranquil's own message for errors it does not recognize", async () => {
+		[
+			"VerifiedEmailRequired",
+			403,
+			"Verify an email address in Settings → Emails before creating an organization."
+		],
+		[
+			"UpstreamUnavailable",
+			502,
+			"Organization creation is temporarily unavailable. Try again in a few minutes."
+		],
+		["HandleNotAvailable", 400, "This organization name is taken. Choose another one."],
+		["InvalidHandle", 400, "This organization name isn't allowed. Choose another one."]
+	])("explains %s", async (error, status, message) => {
 		const { agent } = makeAgent();
 		await expect(
 			provisionDelegate(agent, "org.example", {
 				serviceUrl: "https://gate.example",
 				serviceDid: "did:web:tranquil.example",
 				fetch: vi.fn(async () =>
-					Response.json(
-						{ error: "HandleNotAvailable", message: "Handle already taken" },
-						{ status: 400 }
-					)
+					Response.json({ error, message: "Handle already taken" }, { status })
 				)
 			})
-		).rejects.toThrow(/Handle already taken/);
+		).rejects.toThrow(message);
+	});
+	it("falls back to a plain sentence when an unknown error has no message", async () => {
+		const { agent } = makeAgent();
+		const error = provisionDelegate(agent, "org.example", {
+			serviceUrl: "https://gate.example",
+			serviceDid: "did:web:tranquil.example",
+			fetch: vi.fn(async () => Response.json({ error: "RateLimitExceeded" }, { status: 429 }))
+		});
+		await expect(error).rejects.toThrow("Unable to create the organization. Try again.");
+		await expect(error).rejects.not.toThrow(/unspecified description/);
+	});
+	it.each([
+		[401, "Sign in again to grant Tangled permission to create organizations."],
+		[403, "Sign in again to grant Tangled permission to create organizations."],
+		[500, "Unable to confirm your account with your PDS. Try again."]
+	])("explains a %i from the user's PDS while minting service auth", async (status, message) => {
+		const { agent, handle } = makeAgent();
+		handle.mockResolvedValue(Response.json({ error: "Whatever" }, { status }));
+		await expect(
+			provisionDelegate(agent, "org.example", {
+				serviceUrl: "https://gate.example",
+				serviceDid: "did:web:tranquil.example",
+				fetch: vi.fn()
+			})
+		).rejects.toThrow(message);
 	});
 	it("shows Tranquil's reason for InvalidDelegation, which is not only the delegate cap", async () => {
 		const { agent } = makeAgent();
@@ -96,7 +118,7 @@ describe("delegate provisioning", () => {
 	it("does not request a token when the sidecar is not configured", async () => {
 		const { agent, handle } = makeAgent();
 		await expect(provisionDelegate(agent, "org.example", { serviceUrl: "" })).rejects.toThrow(
-			/not configured/
+			"Organization creation isn't set up on this server."
 		);
 		expect(handle).not.toHaveBeenCalled();
 	});
@@ -110,7 +132,7 @@ describe("delegate provisioning", () => {
 					Response.json({ ...account, controllerDid: "did:plc:other" })
 				)
 			})
-		).rejects.toThrow(/unexpected owner/);
+		).rejects.toThrow(/different account than the one you chose/);
 	});
 	it("requests the permission needed to mint delegation service auth", () => {
 		expect(metadata.scope.split(" ")).toContain(`rpc:${CREATE_DELEGATE_NSID}?aud=*`);
