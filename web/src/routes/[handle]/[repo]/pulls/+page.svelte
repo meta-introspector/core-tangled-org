@@ -35,7 +35,8 @@
 				openCount={data.openCount}
 				closedCount={data.closedCount}
 				completedCount={data.completedCount}
-				newDisabled={!repo.git}
+				newDisabled={!repo.git ||
+					Promise.resolve(data.knotInfo).then((info) => info.needsUpgrade !== null)}
 			/>
 		{/snippet}
 

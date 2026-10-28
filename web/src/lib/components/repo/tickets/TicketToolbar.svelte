@@ -28,7 +28,7 @@
 		openCount: number | Promise<number>;
 		closedCount: number | Promise<number>;
 		completedCount?: number | Promise<number>;
-		newDisabled?: boolean;
+		newDisabled?: boolean | Promise<boolean>;
 	}
 
 	let {
@@ -48,11 +48,13 @@
 	const active = $derived<TicketState | "">(activeState(query) ?? "");
 	let labelNames = $state<readonly string[]>([]);
 	let error = $state<string | null>(null);
+	let newBlocked = $state(false);
 	$effect(() => {
 		let live = true;
 		error = null;
 		void Promise.resolve(labels).then((next) => live && (labelNames = next));
 		void Promise.resolve(queryError).then((next) => live && (error = next));
+		void Promise.resolve(newDisabled).then((next) => live && (newBlocked = next));
 		return () => {
 			live = false;
 		};
@@ -95,7 +97,7 @@
 			variant="primary"
 			icon={Plus}
 			class="h-full"
-			disabled={newDisabled}>New</Button
+			disabled={newBlocked}>New</Button
 		>
 	{/snippet}
 </ListToolbar>
