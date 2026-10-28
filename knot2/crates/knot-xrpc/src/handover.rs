@@ -1132,12 +1132,73 @@ fn stage_all(state: &XrpcState<impl HttpTransport, impl Clock>, foster: &FosterK
         .count()
 }
 
+const SWEEP_PROGRESS_EVERY: usize = 250;
+
+/// Handovers that settled before the handover synced the registry's contribution
+/// policy left it at the knot's default, whatever the imported manifest says.
+async fn sweep_settled_policies<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    shutdown: &CancellationToken,
+) -> Result<(), XrpcError> {
+    let state = Arc::clone(state);
+    let shutdown = shutdown.clone();
+    run_blocking(move || {
+        let settled: Vec<RepoDid> = state
+            .index
+            .native_repos()
+            .into_iter()
+            .filter(|repo| {
+                state
+                    .layout
+                    .repo_path(repo)
+                    .is_ok_and(|path| path.join(SETTLED).exists())
+            })
+            .collect();
+        let total = settled.len();
+        tracing::info!(repos = total, "policy sweep: checking settled handovers against their manifests");
+        let signer = state.secrets.signer(&state.knot_did)?;
+        let (mut changed, mut failed) = (0usize, 0usize);
+        for (done, repo) in settled.iter().enumerate() {
+            if shutdown.is_cancelled() {
+                tracing::warn!(checked = done, total, changed, failed, "policy sweep: stopped by shutdown");
+                return Ok(());
+            }
+            let synced = {
+                let _guard = state.cob_locks.repo(repo);
+                state.layout.open(repo).map_err(XrpcError::from).and_then(|git| {
+                    crate::social::sync_registry_policy(&state, &git, repo, &signer)
+                })
+            };
+            match synced {
+                Ok(Some((had, took))) => {
+                    changed += 1;
+                    tracing::info!(repo = %repo, %had, %took, "policy sweep: the registry took the manifest's contribution policy");
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    failed += 1;
+                    tracing::warn!(repo = %repo, %error, "policy sweep: couldn't sync this repo's contribution policy");
+                }
+            }
+            if (done + 1) % SWEEP_PROGRESS_EVERY == 0 {
+                tracing::info!(checked = done + 1, total, changed, failed, "policy sweep: progress");
+            }
+        }
+        tracing::info!(checked = total, changed, failed, "policy sweep: done");
+        Ok(())
+    })
+    .await
+}
+
 pub async fn run_boot<H: HttpTransport, C: Clock>(
     state: Arc<XrpcState<H, C>>,
     shutdown: CancellationToken,
     auto: Option<FosterKnot>,
     boot_width: usize,
 ) {
+    if let Err(error) = sweep_settled_policies(&state, &shutdown).await {
+        tracing::error!(%error, "the contribution policy sweep over settled handovers stopped");
+    }
     let identities: IdentityCache = Arc::new(std::sync::Mutex::new(BTreeMap::new()));
     if let Some(foster) = &auto {
         match foster_key(&state, foster, &identities).await {
