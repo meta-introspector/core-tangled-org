@@ -130,6 +130,23 @@ const writesToMake = async (
 		}));
 };
 
+// the pds sniffs an upload's type and refuses a ref that names another one
+const withStoredMimeTypes = (value: unknown, stored: ReadonlyMap<string, string>): unknown => {
+	if (Array.isArray(value)) return value.map((item) => withStoredMimeTypes(item, stored));
+	if (value === null || typeof value !== "object") return value;
+	// cid links and bytes are class instances that serialize themselves
+	if (Object.getPrototypeOf(value) !== Object.prototype) return value;
+	const object = value as Record<string, unknown>;
+	if (object.$type === "blob") {
+		const link = (object.ref as { $link?: string } | undefined)?.$link;
+		const mimeType = link === undefined ? undefined : stored.get(link);
+		return mimeType === undefined ? object : { ...object, mimeType };
+	}
+	return Object.fromEntries(
+		Object.entries(object).map(([key, item]) => [key, withStoredMimeTypes(item, stored)])
+	);
+};
+
 // goes after the import, hydrant drops the user from liar as soon as this lands
 export const unmarkLiarAccount = async (
 	agent: OAuthUserAgent,
@@ -190,10 +207,12 @@ export const importFromLiar = async (
 	const report = (phase: "blobs" | "importing", done: number, total: number) =>
 		onProgress?.({ phase, done, total, overall: { ...overall } });
 
+	const stored = new Map<string, string>();
 	report("blobs", 0, blobs.length);
 	for (const [i, cid] of blobs.entries()) {
 		const input = await fetchLiarBlob(liarPdsUrl, agent.sub, cid, { fetch, signal });
-		await ok(client.call(uploadBlobSchema, { input, signal }));
+		const { blob } = await ok(client.call(uploadBlobSchema, { input, signal }));
+		stored.set(blob.ref.$link, blob.mimeType);
 		overall.done++;
 		report("blobs", i + 1, blobs.length);
 	}
@@ -202,8 +221,12 @@ export const importFromLiar = async (
 	report("importing", done, writes.length);
 	for (const batch of batches) {
 		signal?.throwIfAborted();
+		const fixed = batch.map((write) => ({
+			...write,
+			value: withStoredMimeTypes(write.value, stored) as CreateWrite["value"]
+		}));
 		await ok(
-			client.call(applyWritesSchema, { input: { repo: agent.sub, writes: batch }, signal })
+			client.call(applyWritesSchema, { input: { repo: agent.sub, writes: fixed }, signal })
 		);
 		done += batch.length;
 		overall.done++;

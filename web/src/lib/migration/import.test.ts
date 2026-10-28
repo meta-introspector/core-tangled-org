@@ -6,6 +6,8 @@ import {
 	missingImportScopes,
 	MigrationScopeError
 } from "#lib/migration/import.ts";
+import { toBytes, toCidLink } from "@atcute/cbor";
+import { CODEC_RAW, create, fromString, toString } from "@atcute/cid";
 import { buildRepoCar } from "#lib/migration/repoCar.ts";
 import type { Nsid, Rkey } from "#lib/api/syntax.ts";
 
@@ -37,8 +39,9 @@ const liarFetchFor = (
 const fakePds = ({
 	scope = `atproto repo:org.tangled.feed.star repo:org.tangled.actor.profile ${unmark}`,
 	aud = "https://pds.test",
-	failApplyOnCall
-}: { scope?: string; aud?: string; failApplyOnCall?: number } = {}) => {
+	failApplyOnCall,
+	sniffedMimeType = "application/octet-stream"
+}: { scope?: string; aud?: string; failApplyOnCall?: number; sniffedMimeType?: string } = {}) => {
 	const records = new Map<string, unknown>();
 	let applyCalls = 0;
 	const batchSizes: number[] = [];
@@ -53,7 +56,7 @@ const fakePds = ({
 		session: { info: { aud }, token: { scope } },
 		handle: async (pathname: string, init?: RequestInit) => {
 			const url = new URL(pathname, "https://pds.test");
-			const body = init?.body ? JSON.parse(init.body as string) : undefined;
+			const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
 			switch (url.pathname) {
 				case "/xrpc/com.atproto.repo.listRecords": {
 					const collection = url.searchParams.get("collection");
@@ -66,6 +69,17 @@ const fakePds = ({
 							cid: CID,
 							value: records.get(key)
 						}))
+					});
+				}
+				case "/xrpc/com.atproto.repo.uploadBlob": {
+					const bytes = new Uint8Array(await new Response(init?.body).arrayBuffer());
+					return json({
+						blob: {
+							$type: "blob",
+							ref: { $link: toString(await create(CODEC_RAW, bytes)) },
+							mimeType: sniffedMimeType,
+							size: bytes.length
+						}
 					});
 				}
 				case "/xrpc/com.atproto.repo.applyWrites": {
@@ -193,6 +207,51 @@ describe("importFromLiar", () => {
 			"incomplete"
 		);
 		expect(pds.records.size).toBe(0);
+	});
+
+	it("points blob refs at the type the pds sniffed from the upload", async () => {
+		const script = new TextEncoder().encode("#!/usr/bin/env bash\necho hi\n");
+		const blobCid = toString(await create(CODEC_RAW, script));
+		const pds = fakePds({
+			scope: `atproto repo:org.tangled.snippet.string ${unmark}`,
+			sniffedMimeType: "text/x-shellscript"
+		});
+		const snippet = {
+			$type: "org.tangled.snippet.string",
+			content: {
+				$type: "blob",
+				ref: toCidLink(fromString(blobCid)),
+				mimeType: "text/plain",
+				size: script.length
+			},
+			digest: toBytes(new Uint8Array([1, 2, 3]))
+		};
+		const car = await buildRepoCar(did, [
+			{ collection: "org.tangled.snippet.string", rkey: "3snippet00000", value: snippet }
+		]);
+		const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+			const url = new URL(input instanceof Request ? input.url : String(input));
+			switch (url.pathname) {
+				case "/xrpc/com.atproto.sync.listBlobs":
+					return Response.json({ cids: [blobCid] });
+				case "/xrpc/com.atproto.sync.getBlob":
+					return new Response(script, { headers: { "content-type": "text/plain" } });
+			}
+			return new Response(car);
+		});
+
+		await importFromLiar(pds.agent, { liarPdsUrl, bobbinUrl, fetch });
+
+		const written = JSON.parse(
+			JSON.stringify(pds.records.get("org.tangled.snippet.string/3snippet00000"))
+		);
+		expect(written.content).toEqual({
+			$type: "blob",
+			ref: { $link: blobCid },
+			mimeType: "text/x-shellscript",
+			size: script.length
+		});
+		expect(written.digest).toEqual({ $bytes: "AQID" });
 	});
 
 	it("refuses to import into the liar pds itself", async () => {
