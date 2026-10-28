@@ -548,17 +548,8 @@ struct OidDraft {
     oid: Oid,
 }
 
-fn deserialize_tid<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Tid, D::Error> {
-    let raw = String::deserialize(deserializer)?;
-    Tid::new(&raw).map_err(|_| {
-        serde::de::Error::custom(format!(
-            "a patch's ticket is the TID of the ticket it patches, and {raw} isn't one"
-        ))
-    })
-}
-
 struct ParsedPatch {
-    ticket: Tid,
+    ticket: RecordRkey,
     range: CommitRange,
     source: Option<PatchSource>,
 }
@@ -1597,18 +1588,52 @@ where
         + Send
         + 'static,
 {
-    let produces = record.cid();
     let collection = address.collection().clone();
+    open_keyed(
+        state,
+        session,
+        collection,
+        |_| Ok(address),
+        parent,
+        record,
+        body,
+        admit,
+    )
+    .await
+}
+
+async fn open_keyed<B, H, C, F, K>(
+    state: &Arc<XrpcState<H, C>>,
+    session: Session,
+    collection: RecordCollection,
+    key: K,
+    parent: Option<RecordAddress>,
+    record: RecordBody,
+    body: B,
+    admit: F,
+) -> Result<Response, XrpcError>
+where
+    B: SocialBody + Send + 'static,
+    H: HttpTransport,
+    C: Clock,
+    F: FnOnce(&Ledger<'_, H, C>, &WriteContext<'_>) -> Result<Option<Written>, XrpcError>
+        + Send
+        + 'static,
+    K: FnOnce(SubjectNumber) -> Result<RecordAddress, XrpcError> + Send + 'static,
+{
+    let produces = record.cid();
     on_repo(state, session, move |ledger, cx| {
         if let Some(answered) = admit(ledger, cx)? {
             return Ok(answered);
         }
 
+        let number = next_number(ledger.state, ledger.repo, &collection)?;
+        let address = key(number)?;
         let change = SocialChange::Open {
             creation: Creation {
                 address: address.clone(),
                 author: cx.actor().clone(),
-                number: next_number(ledger.state, ledger.repo, &collection)?,
+                number,
                 parent,
                 created_at: ledger.now,
                 produces,
@@ -1736,10 +1761,17 @@ async fn ticket_open<H: HttpTransport, C: Clock>(
         session.now,
         session.actor.clone(),
     )?;
-    open(
+    open_keyed(
         state,
         session,
-        collection,
+        collection.clone(),
+        move |number| {
+            RecordRkey::new(number.get().to_string())
+                .map(|rkey| RecordAddress::new(collection, rkey))
+                .map_err(|error| {
+                    XrpcError::internal(format!("a ticket number isn't a record key: {error}"))
+                })
+        },
         None,
         record,
         ticket,
@@ -2955,10 +2987,7 @@ async fn open_patch<H: HttpTransport, C: Clock>(
     parsed: ParsedPatch,
 ) -> Result<Response, XrpcError> {
     let collection = patch_collection();
-    let ticket_address = RecordAddress::new(
-        ticket_collection(),
-        RecordRkey::minted(parsed.ticket.clone()),
-    );
+    let ticket_address = RecordAddress::new(ticket_collection(), parsed.ticket.clone());
     let record = PatchRecord::new(
         parsed.ticket.clone(),
         parsed.range,
@@ -3034,8 +3063,7 @@ struct SubmitPatchInput {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct SubmitPatchDraft {
-    #[serde(deserialize_with = "deserialize_tid")]
-    ticket: Tid,
+    ticket: RecordRkey,
     base: OidDraft,
     head: OidDraft,
     source_repo: RepoDid,
@@ -3062,10 +3090,7 @@ pub(crate) async fn submit_patch<H: HttpTransport, C: Clock>(
         base: patch.base.oid,
         head: patch.head.oid,
     };
-    let ticket_address = RecordAddress::new(
-        ticket_collection(),
-        RecordRkey::minted(patch.ticket.clone()),
-    );
+    let ticket_address = RecordAddress::new(ticket_collection(), patch.ticket.clone());
     let same_repo = patch.source_repo == repo;
     let source_branch = patch.source_branch.clone();
     let should_fetch = in_ledger(&state, session.clone(), move |ledger, _| {

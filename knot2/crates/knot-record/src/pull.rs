@@ -1,6 +1,6 @@
 use knot_git::CommitRange;
 use knot_types::{
-    AccountDid, BranchName, Oid, RecordBody, RecordBodyError, RepoDid, Tid, UnixSeconds,
+    AccountDid, BranchName, Oid, RecordBody, RecordBodyError, RecordRkey, RepoDid, UnixSeconds,
 };
 use serde::{Deserialize, Serialize, Serializer};
 
@@ -23,7 +23,7 @@ pub struct PatchSource {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PatchRecord {
-    ticket: Tid,
+    ticket: RecordRkey,
     range: CommitRange,
     source: Option<PatchSource>,
     created_at: CreatedAt,
@@ -32,7 +32,7 @@ pub struct PatchRecord {
 
 impl PatchRecord {
     pub fn new(
-        ticket: Tid,
+        ticket: RecordRkey,
         range: CommitRange,
         source: Option<PatchSource>,
         created_at: UnixSeconds,
@@ -61,7 +61,7 @@ struct OidEncoding<'a> {
 struct PatchEncoding<'a> {
     #[serde(rename = "$type")]
     record_type: knot_types::RecordCollection,
-    ticket: &'a Tid,
+    ticket: &'a RecordRkey,
     base: OidEncoding<'a>,
     head: OidEncoding<'a>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -116,7 +116,7 @@ mod tests {
     #[test]
     fn patch_record_bytes_frozen() {
         let record = PatchRecord::new(
-            Tid::new("3lubrptx57d22").unwrap(),
+            RecordRkey::new("3lubrptx57d22").unwrap(),
             range(),
             None,
             UnixSeconds::new(1),
@@ -134,7 +134,7 @@ mod tests {
     #[test]
     fn patch_embeds_ticket_and_oid_pair() {
         let record = PatchRecord::new(
-            Tid::new("3lubrptx57d22").unwrap(),
+            RecordRkey::new("3lubrptx57d22").unwrap(),
             range(),
             None,
             UnixSeconds::new(1),
@@ -158,7 +158,7 @@ mod tests {
             branch: BranchName::new("feat/kelp").unwrap(),
         };
         let record = PatchRecord::new(
-            Tid::new("3lubrptx57d22").unwrap(),
+            RecordRkey::new("3lubrptx57d22").unwrap(),
             range(),
             Some(source),
             UnixSeconds::new(1),
