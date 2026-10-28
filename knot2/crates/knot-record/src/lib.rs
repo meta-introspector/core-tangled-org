@@ -21,10 +21,10 @@ pub mod pull;
 pub mod reaction;
 pub mod ticket;
 
-use crate::ticket::{MAX_MENTIONS, MAX_REFERENCES, MarkdownBody, ProseError, TicketTitle};
+use crate::ticket::{MarkdownBody, TicketTitle};
 use bytes::Bytes;
 use cid::Cid;
-use knot_types::{AccountDid, AtUri, RecordBody, RecordBodyError, RecordCid, UnixSeconds};
+use knot_types::{RecordBody, RecordBodyError, RecordCid, UnixSeconds};
 use serde::{Deserialize, Serialize, Serializer};
 #[derive(Debug, thiserror::Error)]
 pub enum RecordError {
@@ -71,29 +71,11 @@ impl Serialize for CidString {
 pub struct Prose {
     pub(crate) title: TicketTitle,
     pub(crate) body: Option<MarkdownBody>,
-    pub(crate) mentions: Option<Vec<AccountDid>>,
-    pub(crate) references: Option<Vec<AtUri<String>>>,
 }
 
 impl Prose {
-    pub fn new(
-        title: TicketTitle,
-        body: Option<MarkdownBody>,
-        mentions: Option<Vec<AccountDid>>,
-        references: Option<Vec<AtUri<String>>>,
-    ) -> Result<Self, ProseError> {
-        let mentioned = mentions.as_ref().map_or(0, Vec::len);
-        let referenced = references.as_ref().map_or(0, Vec::len);
-        match (mentioned > MAX_MENTIONS, referenced > MAX_REFERENCES) {
-            (true, _) => Err(ProseError::TooManyMentions(mentioned)),
-            (_, true) => Err(ProseError::TooManyReferences(referenced)),
-            (false, false) => Ok(Self {
-                title,
-                body,
-                mentions,
-                references,
-            }),
-        }
+    pub fn new(title: TicketTitle, body: Option<MarkdownBody>) -> Self {
+        Self { title, body }
     }
 }
 

@@ -500,10 +500,7 @@ fn ticket_body(owner: &AccountDid, revision: u32) -> knot_types::RecordBody {
     let prose = Prose::new(
         TicketTitle::new(format!("revision {revision}")).expect("a numbered title"),
         None,
-        None,
-        None,
-    )
-    .expect("prose without lists");
+    );
     TicketRecord::new(
         prose,
         TicketState::Open,

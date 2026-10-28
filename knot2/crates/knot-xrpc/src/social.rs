@@ -184,25 +184,17 @@ fn kind_matches(
     }
 }
 
-fn prose(
-    title: String,
-    body: Option<String>,
-    mentions: Option<Vec<AccountDid>>,
-    references: Option<Vec<AtUri<String>>>,
-) -> Result<Prose, XrpcError> {
+fn prose(title: String, body: Option<String>) -> Result<Prose, XrpcError> {
     let unusable = |what: &'static str| {
         move |error| XrpcError::invalid_request(format!("{what} is unusable: {error}"))
     };
-    Prose::new(
+    Ok(Prose::new(
         RecordTicketTitle::new(title).map_err(unusable("title"))?,
         body.filter(|body| !body.trim().is_empty())
             .map(MarkdownBody::new)
             .transpose()
             .map_err(unusable("body"))?,
-        mentions,
-        references,
-    )
-    .map_err(unusable("prose"))
+    ))
 }
 
 #[derive(Deserialize)]
@@ -266,10 +258,6 @@ struct TicketDraft {
     target_branch: Option<TargetBranch>,
     #[serde(default)]
     labels: Option<serde::de::IgnoredAny>,
-    #[serde(default)]
-    mentions: Option<Vec<AccountDid>>,
-    #[serde(default)]
-    references: Option<Vec<AtUri<String>>>,
     #[serde(rename = "createdAt")]
     _created_at: serde::de::IgnoredAny,
     #[serde(rename = "x-tngl-editor", default)]
@@ -325,7 +313,7 @@ impl TicketDraft {
             None => (None, None),
         };
         Ok(ParsedTicket {
-            prose: prose(title, body, self.mentions, self.references)?,
+            prose: prose(title, body)?,
             state: self.state,
             tangled_labels: self.tangled_labels,
             assignees,

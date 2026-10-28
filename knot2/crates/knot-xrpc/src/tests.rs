@@ -2739,10 +2739,7 @@ fn ticket_body_bytes(world: &World, actor: &Actor, title: &str, text: &str) -> u
     let prose = knot_record::Prose::new(
         knot_record::ticket::TicketTitle::new(title).unwrap(),
         Some(knot_record::ticket::MarkdownBody::new(text).unwrap()),
-        None,
-        None,
-    )
-    .unwrap();
+    );
     let record = knot_record::ticket::TicketRecord::new(
         prose,
         knot_record::ticket::TicketState::Open,

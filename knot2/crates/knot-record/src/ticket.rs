@@ -34,10 +34,6 @@ pub enum ProseError {
     BodyTooLong(usize),
     #[error("body of {0} graphemes is over the {MAX_BODY_GRAPHEMES} grapheme limit")]
     BodyTooDense(usize),
-    #[error("{0} mentions are over the {MAX_MENTIONS} limit")]
-    TooManyMentions(usize),
-    #[error("{0} references are over the {MAX_REFERENCES} limit")]
-    TooManyReferences(usize),
 }
 
 pub const MAX_TITLE_BYTES: usize = 1_024;
@@ -109,10 +105,6 @@ prose_text!(
     dense = BodyTooDense
 );
 
-pub const MAX_MENTIONS: usize = 64;
-
-pub const MAX_REFERENCES: usize = 64;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum TicketState {
     #[serde(rename = "open")]
@@ -180,7 +172,6 @@ pub struct TicketRecord {
     tangled_labels: Option<Vec<crate::label::LabelToken>>,
     assignees: Option<Vec<AccountDid>>,
     target_branch: Option<TargetBranch>,
-    mentions: Option<Vec<AccountDid>>,
     created_at: CreatedAt,
     references: Option<Vec<AtUri<String>>>,
     attachments: Option<Vec<crate::attachment::Attachment>>,
@@ -205,9 +196,7 @@ impl TicketRecord {
             tangled_labels,
             assignees,
             target_branch,
-            mentions: prose.mentions,
             created_at: CreatedAt::at(created_at)?,
-            references: prose.references,
             attachments,
             editor,
         })
@@ -239,12 +228,8 @@ struct TicketEncoding<'a> {
     assignees: &'a Option<Vec<AccountDid>>,
     #[serde(skip_serializing_if = "Option::is_none", rename = "targetBranch")]
     target_branch: &'a Option<TargetBranch>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    mentions: &'a Option<Vec<AccountDid>>,
     #[serde(rename = "createdAt")]
     created_at: &'a CreatedAt,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    references: &'a Option<Vec<AtUri<String>>>,
     #[serde(rename = "x-tngl-editor")]
     editor: &'a AccountDid,
 }
@@ -265,9 +250,7 @@ impl Serialize for TicketRecord {
             tangled_labels: &self.tangled_labels,
             assignees: &self.assignees,
             target_branch: &self.target_branch,
-            mentions: &self.mentions,
             created_at: &self.created_at,
-            references: &self.references,
             editor: &self.editor,
         }
         .serialize(serializer)
@@ -283,20 +266,17 @@ mod tests {
 
     use crate::test_support::editor;
 
-    fn prose(body: Option<&str>, mentions: Option<Vec<AccountDid>>) -> Prose {
+    fn prose(body: Option<&str>) -> Prose {
         Prose::new(
             TicketTitle::new("kelp").unwrap(),
             body.map(|text| MarkdownBody::new(text).unwrap()),
-            mentions,
-            None,
         )
-        .unwrap()
     }
 
     #[test]
     fn ticket_record_bytes_frozen() {
         let record = TicketRecord::new(
-            prose(Some("forest"), None),
+            prose(Some("forest")),
             TicketState::Open,
             None,
             None,
@@ -331,8 +311,6 @@ mod tests {
         let bytes = record.body().unwrap();
         let value: serde_json::Value = serde_ipld_dagcbor::from_slice(bytes.as_bytes()).unwrap();
         assert_eq!(value.get("body"), None);
-        assert_eq!(value["mentions"], serde_json::json!([]));
-        assert_eq!(value.get("references"), None);
     }
 
     #[test]
