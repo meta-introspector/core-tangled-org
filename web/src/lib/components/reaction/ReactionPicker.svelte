@@ -43,7 +43,7 @@
 
 	const auth = getAuth();
 
-	let panel = $state<HTMLElement>();
+	let dropdown = $state<ReturnType<typeof Dropdown>>();
 
 	const pick = createAction(async (kind: ReactionKind) => {
 		const agent = auth?.agent;
@@ -76,7 +76,7 @@
 				);
 			}
 		}
-		panel?.hidePopover();
+		dropdown?.hideMenu();
 	});
 
 	const handlePick = (kind: ReactionKind) => {
@@ -85,6 +85,7 @@
 </script>
 
 <Dropdown
+	bind:this={dropdown}
 	square
 	variant="button"
 	buttonVariant="ghost"
