@@ -40,6 +40,8 @@ alice_resolves() {
 if [ "$stack" = pc ]; then
 	log="$state/up.log"
 	launcher=0
+	# a live stack only rebuilds the web. its other services have to come from this tree
+	backend="$(git log -1 --format=%H -- . ':(exclude)web' ':(exclude)e2e')"
 	# setup writes the source hash first, then the env checksum
 	built="$(cut -d ' ' -f 1 "$state/data/web/built" 2>/dev/null || true)"
 
@@ -50,6 +52,10 @@ if [ "$stack" = pc ]; then
 	fi
 
 	if pc_running; then
+		if [ "$(cat "$state/backend" 2>/dev/null)" != "$backend" ]; then
+			echo "the running stack's services are not from this tree, stop it with: curl --unix-socket $sock -X POST http://localhost/project/stop" >&2
+			exit 1
+		fi
 		if [ "$built" != "$E2E_WEB_SRC" ]; then
 			(here="$pcdir" && . "$pcdir/bin/env.sh" && sh "$pcdir/services/web/setup")
 			pc -X POST http://localhost/process/restart/web >/dev/null
@@ -63,6 +69,7 @@ if [ "$stack" = pc ]; then
 		fi
 	else
 		mkdir -p "$state"
+		echo "$backend" >"$state/backend"
 		# pipeline specs need a spindle, and compose always runs one. the sites specs need the worker and sitesd
 		for profile in spindle sites; do
 			case ",${TNGL_PROFILES:-}," in
