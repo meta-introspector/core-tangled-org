@@ -291,7 +291,7 @@ curl -s https://knot.oyster.cafe/xrpc/org.tangled.knot.describeKnot
 curl -s https://knot.oyster.cafe/.well-known/did.json
 ```
 
-`_health` reports the version, and if LFS is on it returns an error status when the LFS store isn't writable. `org.tangled.knot.describeKnot` describes the knot, returning its DID, version and capabilities. `did.json` is the knot's own `did:web` document, served at the hostname it was configured with.
+`_health` reports the version, and if LFS is on it returns an error status when the LFS store isn't writable. `org.tangled.knot.describeKnot` describes the knot, returning its DID, version, capabilities, policy links and contact email. `did.json` is the knot's own `did:web` document, served at the hostname it was configured with.
 
 If any of the above endpoints doesn't pong, check out the stderr logs, `podman logs -f knot-oyster` in my case.
 

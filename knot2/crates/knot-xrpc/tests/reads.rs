@@ -1755,6 +1755,8 @@ async fn service_metadata_endpoints_answer() {
     ]
     .map(Capability::token);
     assert_eq!(described["capabilities"], serde_json::json!(served));
+    assert_eq!(described["links"], serde_json::json!({}));
+    assert_eq!(described["contact"], serde_json::json!({ "email": "" }));
 }
 
 async fn serve_router(world: &World) -> std::net::SocketAddr {

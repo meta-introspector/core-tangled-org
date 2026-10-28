@@ -5,6 +5,7 @@ data=$TNGL_STATE/data/knot2
 mkdir -p "$data/repositories"
 export KNOT_HOSTNAME=knot2.tngl.boltless.dev
 export KNOT_ADMINS=did:plc:igzuueb63dytyy3tpaweofuu
+export KNOT_CONTACT_EMAIL=admin@knot2.tngl.boltless.dev
 export KNOT_LISTEN_ADDR=127.0.0.1:$TNGL_KNOT_PORT
 export KNOT_INTERNAL_LISTEN_ADDR=127.0.0.1:$TNGL_KNOT_INTERNAL_PORT
 export KNOT_SSH_LISTEN_ADDR=127.0.0.1:$TNGL_KNOT_SSH_PORT

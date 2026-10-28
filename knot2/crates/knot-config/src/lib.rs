@@ -49,6 +49,10 @@ pub struct KnotConfig {
     pub resources: ResourcesConfig,
     #[config(nested)]
     pub homepage: HomepageConfig,
+    #[config(nested)]
+    pub links: LinksConfig,
+    #[config(nested)]
+    pub contact: ContactConfig,
 
     #[config(nested)]
     pub messages: knot_messages::MessagesConfig,
@@ -186,6 +190,23 @@ pub struct HomepageConfig {
 
     #[config(env = "KNOT_HOMEPAGE_PATH")]
     pub path: Option<PathBuf>,
+}
+
+/// Policy documents `org.tangled.knot.describeKnot` points to.
+#[derive(Debug, Config)]
+pub struct LinksConfig {
+    #[config(env = "KNOT_LINKS_PRIVACY_POLICY")]
+    pub privacy_policy: Option<Url>,
+
+    #[config(env = "KNOT_LINKS_TERMS_OF_SERVICE")]
+    pub terms_of_service: Option<Url>,
+}
+
+/// How to reach the knot operator, served by `org.tangled.knot.describeKnot`.
+#[derive(Debug, Config)]
+pub struct ContactConfig {
+    #[config(env = "KNOT_CONTACT_EMAIL")]
+    pub email: String,
 }
 
 #[derive(Debug)]
@@ -929,6 +950,10 @@ impl KnotConfig {
                     "acl.legacy_admin_secret_env must be valid environment variable name"
                         .to_string()
                 }),
+            check(
+                !self.contact.email.trim().is_empty(),
+                "contact.email must not be empty",
+            ),
             match self.homepage.source() {
                 HomepageSource::File(path) => absolute(Field::HomepagePath, Some(&path)),
                 _ => None,
@@ -1426,6 +1451,13 @@ mod tests {
                 enabled: true,
                 path: None,
             },
+            links: LinksConfig {
+                privacy_policy: None,
+                terms_of_service: None,
+            },
+            contact: ContactConfig {
+                email: "knot@nel.pet".to_string(),
+            },
         }
     }
 
@@ -1783,6 +1815,11 @@ mod tests {
                 "a_relative_homepage_path",
                 |config| config.homepage.path = Some(PathBuf::from("homepage.html")),
                 "homepage.path must be absolute path",
+            ),
+            (
+                "a_blank_contact_email",
+                |config| config.contact.email = " ".to_string(),
+                "contact.email must not be empty",
             ),
             (
                 "trusted_proxies_without_the_header_the_knot_honors",

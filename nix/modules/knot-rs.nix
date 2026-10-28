@@ -232,6 +232,12 @@ in {
             description = "atproto PLC directory. This has no default so that the plcdir is an explicit choice.";
           };
 
+          contact.email = mkOption {
+            type = types.str;
+            example = "admin@knot.example.com";
+            description = "Operator contact email, served by `org.tangled.knot.describeKnot`.";
+          };
+
           xrpc.trusted_proxy_header = mkOption {
             type = types.nullOr types.str;
             default = null;

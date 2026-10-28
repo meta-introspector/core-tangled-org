@@ -560,6 +560,15 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         knot_messages::Catalog::parse(&config.messages).context("parse message templates")?,
     );
     let legacy_admin = legacy_admin_secret(&config);
+    let description = knot_xrpc::KnotDescription {
+        links: knot_xrpc::Links {
+            privacy_policy: config.links.privacy_policy.clone(),
+            terms_of_service: config.links.terms_of_service.clone(),
+        },
+        contact: knot_xrpc::Contact {
+            email: config.contact.email.clone(),
+        },
+    };
     let ssh_proxy_protocol_from = config.ssh_proxy_protocol_from()?;
 
     let outbox = knot_xrpc::Outbox::open(&meta_path, Default::default());
@@ -637,6 +646,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         pack_limits,
         service_owner,
         legacy_admin_secret: legacy_admin.clone(),
+        description,
         subscriber_gate,
         maintenance: maintenance_handle,
         appview: appview_endpoint,

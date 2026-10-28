@@ -463,6 +463,7 @@ async fn spawn_server_core(
             pack_limits: knot_pack::PackLimits::default(),
             service_owner: owner(),
             legacy_admin_secret: None,
+            description: Default::default(),
             subscriber_gate: Arc::new(knot_events::SubscriberGate::new(
                 knot_events::GlobalSubscriberLimit::new(16),
                 knot_events::PerPeerSubscriberLimit::new(4),

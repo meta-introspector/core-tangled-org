@@ -196,6 +196,19 @@ description: knot-server configuration keys, environment variables and defaults.
 | `enabled` | `KNOT_HOMEPAGE_ENABLED` | `true`  | Serve an HTML homepage at `/`.                                              |
 | `path`    | `KNOT_HOMEPAGE_PATH`    | unset   | HTML file served as the homepage. Absolute. Unset serves the built-in page. |
 
+## `[links]`
+
+| Key                | Env var                       | Default | Description                                                     |
+| ------------------ | ----------------------------- | ------- | --------------------------------------------------------------- |
+| `privacy_policy`   | `KNOT_LINKS_PRIVACY_POLICY`   | unset   | Privacy policy URL, served by `org.tangled.knot.describeKnot`.  |
+| `terms_of_service` | `KNOT_LINKS_TERMS_OF_SERVICE` | unset   | Terms of service URL, served by `org.tangled.knot.describeKnot`. |
+
+## `[contact]`
+
+| Key     | Env var              | Default  | Description                                                     |
+| ------- | -------------------- | -------- | --------------------------------------------------------------- |
+| `email` | `KNOT_CONTACT_EMAIL` | required | Operator contact email, served by `org.tangled.knot.describeKnot`. |
+
 ## `[messages.*]`
 
 Text the knot sends to git clients. Placeholders in braces are filled in at runtime. Multi-line keys take a list of lines or one newline-separated string.
@@ -322,6 +335,7 @@ Text the knot sends to git clients. Placeholders in braces are filled in at runt
 | `settings.secrets.sealed_key_file`     | `"${stateDir}/sealed-keys"`  | `secrets.sealed_key_file`.                                                                                |
 | `settings.secrets.master_key_env`      | `"KNOT_MASTER_KEY"`          | `secrets.master_key_env`.                                                                                 |
 | `settings.atproto.plc_directory`       | none                         | `atproto.plc_directory`.                                                                                  |
+| `settings.contact.email`               | none                         | `contact.email`.                                                                                          |
 | `settings.xrpc.trusted_proxy_header`   | `null`                       | `xrpc.trusted_proxy_header`.                                                                              |
 | `settings.lfs.store_path`              | `null`                       | `lfs.store_path`.                                                                                         |
 | `settings.tls.cert_path`               | `null`                       | `tls.cert_path`.                                                                                          |

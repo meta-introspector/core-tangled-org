@@ -50,6 +50,7 @@ pub use outbox::{Outbox, OutboxLimits};
 pub use receive::advertiser as receive_advertiser;
 pub use refrecords::RefProjection;
 pub use reservations::{GlobalQuota, PerActorQuota, ReservationTtl, Reservations};
+pub use service::{Contact, KnotDescription, Links};
 pub use social::{RecordKeys, RepoMethod};
 
 use std::collections::BTreeSet;
@@ -208,6 +209,7 @@ pub struct XrpcState<H, C> {
     pub pack_limits: knot_pack::PackLimits,
     pub service_owner: AccountDid,
     pub legacy_admin_secret: Option<LegacyAdminSecret>,
+    pub description: KnotDescription,
     pub subscriber_gate: Arc<SubscriberGate>,
     pub maintenance: MaintenanceHandle,
     pub appview: AppviewEndpoint,

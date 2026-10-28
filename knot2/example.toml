@@ -511,6 +511,18 @@
 # Can also be specified via environment variable `KNOT_HOMEPAGE_PATH`.
 #path =
 
+[links]
+# Can also be specified via environment variable `KNOT_LINKS_PRIVACY_POLICY`.
+#privacy_policy =
+
+# Can also be specified via environment variable `KNOT_LINKS_TERMS_OF_SERVICE`.
+#terms_of_service =
+
+[contact]
+# Can also be specified via environment variable `KNOT_CONTACT_EMAIL`.
+# Required! This value must be specified.
+#email =
+
 [messages]
 [messages.push]
 # Can also be specified via environment variable `KNOT_MESSAGES_PUSH_ACK`.
