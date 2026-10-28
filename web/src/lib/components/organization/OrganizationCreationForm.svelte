@@ -9,14 +9,18 @@
 	import { createAction } from "#lib/action.svelte.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createOrg, type CreatedOrg } from "#lib/api/orgCreate.ts";
-	import { isValidSubdomain } from "#lib/subdomain.ts";
+	import {
+		isValidSubdomain,
+		SUBDOMAIN_MAX_LENGTH,
+		SUBDOMAIN_MIN_LENGTH,
+		SUBDOMAIN_PATTERN
+	} from "#lib/subdomain.ts";
 	import AccountSelector from "#lib/components/auth/AccountSelector.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Field from "#lib/components/ui/Field.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
 	import Spinner from "#lib/components/ui/Spinner.svelte";
-	import Tooltip from "#lib/components/ui/Tooltip.svelte";
 	import FormActions from "#lib/components/settings/FormActions.svelte";
 	import FormRow from "#lib/components/settings/FormRow.svelte";
 	import SettingsList from "#lib/components/settings/SettingsList.svelte";
@@ -30,8 +34,6 @@
 	let { layout = "stacked", cancelHref, class: className }: Props = $props();
 
 	const NAME_RULES = "Use 4–63 lowercase letters, digits, or hyphens.";
-	const SUFFIX_EXPLANATION =
-		"Tangled hosts organization accounts on this domain, so every handle ends with it. You choose the part before it, and the ending stays fixed.";
 
 	const auth = getAuth();
 	const user = $derived(auth.currentUser);
@@ -52,8 +54,31 @@
 					"")
 	);
 	let label = $state("");
-	const valid = $derived(isValidSubdomain(label.trim()) && accountDid !== "");
-	const handle = $derived(label.trim());
+	let labelTouched = $state(false);
+	const valid = $derived(isValidSubdomain(label) && accountDid !== "");
+	const handle = $derived(label);
+	const labelProblem = $derived.by(() => {
+		if (!label) return "Choose a name.";
+		if (/[^a-z0-9-]/.test(label)) return "Use only lowercase letters, digits, and hyphens.";
+		if (label.startsWith("-") || label.endsWith("-"))
+			return "Start and end with a letter or digit.";
+		if (label.length < SUBDOMAIN_MIN_LENGTH)
+			return `Use at least ${SUBDOMAIN_MIN_LENGTH} characters.`;
+		if (!isValidSubdomain(label)) return `Use at most ${SUBDOMAIN_MAX_LENGTH} characters.`;
+		return null;
+	});
+	const labelError = $derived(labelTouched ? labelProblem : null);
+
+	const lowercaseLabel = (event: Event & { currentTarget: HTMLInputElement }) => {
+		const input = event.currentTarget;
+		const lowered = input.value.toLowerCase();
+		if (input.value !== lowered) {
+			const { selectionStart, selectionEnd } = input;
+			input.value = lowered;
+			input.setSelectionRange(selectionStart, selectionEnd);
+		}
+		label = lowered;
+	};
 
 	const delegation = $derived({
 		serviceUrl: (page.data.publicConfig?.delegationUrl as string | undefined) ?? "",
@@ -96,28 +121,43 @@
 </script>
 
 {#snippet field()}
-	<div
-		class="flex w-full items-stretch rounded-md border border-border-default bg-background-default transition-colors focus-within:border-border-strong focus-within:ring-1 focus-within:ring-border-strong"
-	>
+	<div class="flex w-full flex-col gap-2xs">
 		<Input
 			id="organization-handle"
-			bind:value={label}
+			type="text"
+			value={label}
+			oninput={lowercaseLabel}
+			onblur={() => (labelTouched ||= Boolean(label))}
 			placeholder="acme"
+			autocapitalize="none"
 			autocomplete="off"
 			spellcheck="false"
+			minlength={SUBDOMAIN_MIN_LENGTH}
+			maxlength={SUBDOMAIN_MAX_LENGTH}
+			pattern={SUBDOMAIN_PATTERN.source}
+			title="Lowercase letters, digits, and hyphens; 4-63 characters; cannot start or end with a hyphen"
+			error={!!labelError}
+			aria-describedby="organization-handle-hint"
 			disabled={action.loading || created !== undefined}
-			class="min-w-0 flex-1 rounded-none border-0 bg-transparent focus-within:ring-0"
+			class="w-full"
+			suffix={delegation.handleDomain ? `.${delegation.handleDomain}` : undefined}
+			suffixInline
+			suffixClass="-ml-2.5 text-foreground-muted"
 		/>
-		{#if delegation.handleDomain}
-			<Tooltip content={SUFFIX_EXPLANATION} class="shrink-0">
-				<button
-					type="button"
-					class="flex items-center border-l border-border-default px-xs text-foreground-muted"
-				>
-					<span class="truncate">.{delegation.handleDomain}</span>
-				</button>
-			</Tooltip>
-		{/if}
+		<p id="organization-handle-hint" class="grid typography-paragraph-small">
+			<span
+				class="col-start-1 row-start-1 text-foreground-subtle"
+				class:invisible={labelError}
+			>
+				Lowercase letters, digits, and hyphens; 4-63 characters.
+			</span>
+			<span
+				class="col-start-1 row-start-1 text-foreground-danger"
+				class:invisible={!labelError}
+			>
+				{labelError}
+			</span>
+		</p>
 	</div>
 {/snippet}
 
