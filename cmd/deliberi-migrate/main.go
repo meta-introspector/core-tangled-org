@@ -11,15 +11,10 @@ import (
 )
 
 func main() {
-	cursorUs := flag.Int64("cursor-us", 0,
-		"jetstream cursor (microsecond timestamp) at handoff cutoff. "+
-			"The ingester skips events before this. Capture from a running "+
-			"deliberi's jetstream_cursor table at snapshot time, or omit to "+
-			"let the ingester start from its own current time on first run.")
 	flag.Parse()
 
 	if flag.NArg() != 2 {
-		fmt.Fprintf(os.Stderr, "usage: %s [--cursor-us <timestamp>] <appview.db> <deliberi.db>\n", os.Args[0])
+		fmt.Fprintf(os.Stderr, "usage: %s <appview.db> <deliberi.db>\n", os.Args[0])
 		os.Exit(1)
 	}
 	srcPath, dstPath := flag.Arg(0), flag.Arg(1)
@@ -94,20 +89,6 @@ func main() {
 		fatal("entity_titles: %v", err)
 	}
 	fmt.Println("migrated entity_titles")
-
-	// Optionally seed the jetstream cursor so the ingester skips historical
-	// events and doesn't create real-URI duplicates of migrated rows. Capture
-	// the cursor from a running instance's jetstream_cursor at handoff time;
-	// omit to let the ingester start from its own current time on first run.
-	if *cursorUs != 0 {
-		if _, err := tx.Exec(
-			`insert or replace into jetstream_cursor (id, last_time_us) values (0, ?)`,
-			*cursorUs,
-		); err != nil {
-			fatal("seed cursor: %v", err)
-		}
-		fmt.Printf("seeded jetstream cursor at %d\n", *cursorUs)
-	}
 
 	if err := tx.Commit(); err != nil {
 		fatal("commit: %v", err)
