@@ -16,6 +16,8 @@
 
 <script lang="ts">
 	import { browser } from "$app/env";
+	import type { TransitionConfig } from "svelte/transition";
+	import { CROSSFADE_DURATION, crossfadeEasing } from "#lib/motion/spring.ts";
 
 	interface Props {
 		capture: BonesCapture;
@@ -44,6 +46,16 @@
 		const match = widths.findLast((bp) => width >= bp) ?? widths[0];
 		return capture.breakpoints[String(match)] ?? null;
 	});
+
+	const exit = (node: HTMLElement): TransitionConfig => {
+		const { width } = node.getBoundingClientRect();
+		return {
+			duration: CROSSFADE_DURATION,
+			easing: crossfadeEasing,
+			css: (t) =>
+				`position: absolute; z-index: 1; width: ${width}px; pointer-events: none; opacity: ${t}`
+		};
+	};
 
 	const isContainer = (bone: RawBone) => bone[5] === true;
 
@@ -153,7 +165,7 @@
 </script>
 
 {#if shot}
-	<div class={className} aria-hidden="true">
+	<div class={className} aria-hidden="true" out:exit|global>
 		{#each Array(repeat).keys() as index (index)}
 			<div class="relative w-full" style="height:{shot.height}px">
 				{#each layers as layer, l (l)}
