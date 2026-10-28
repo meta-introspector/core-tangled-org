@@ -504,3 +504,28 @@ func TestOrgPipelineTriggerCarriesThePush(t *testing.T) {
 		t.Fatalf("a record from before actors were kept gave %+v (err %v), want no actor", trigger.EventPush, err)
 	}
 }
+
+func TestOrgPipelineTriggerCarriesThePullRequest(t *testing.T) {
+	action, pull, branch, fork := "opened", "at://did:plc:repo/org.tangled.track.ticket/3mpull", "feature", ""
+	record := &models.PipelineRecord{
+		RepoDID: "did:plc:repo",
+		Trigger: models.PipelineTrigger{Kind: "pull_request", PullRequest: &models.PipelinePullRequestTrigger{
+			Action: &action, Pull: &pull, SourceBranch: &branch, SourceCommit: strings.Repeat("1", 40), TargetBranch: "main",
+		}},
+	}
+	trigger, err := orgPipelineTrigger(record)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := trigger.EventPullRequest
+	if got == nil || got.Action == nil || *got.Action != action || got.Pull == nil || *got.Pull != pull ||
+		got.SourceBranch == nil || *got.SourceBranch != branch || got.SourceSha == nil || *got.SourceSha != strings.Repeat("1", 40) ||
+		got.TargetBranch == nil || *got.TargetBranch != "main" {
+		t.Fatalf("pull request trigger = %+v, want the recorded pull", got)
+	}
+
+	record.Trigger.PullRequest.SourceBranch = &fork
+	if trigger, err = orgPipelineTrigger(record); err != nil || trigger.EventPullRequest.SourceBranch != nil {
+		t.Fatalf("a fork pull gave %+v (err %v), want no source branch", trigger.EventPullRequest, err)
+	}
+}

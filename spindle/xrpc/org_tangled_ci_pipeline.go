@@ -128,7 +128,16 @@ func orgPipelineTrigger(record *models.PipelineRecord) (*org_tangled.CiDefs_Pipe
 			Repo: record.RepoDID, Ref: push.Ref, OldSha: push.OldCommit, NewSha: push.NewCommit, Actor: push.Actor,
 		}}, nil
 	case record.Trigger.PullRequest != nil:
-		return &org_tangled.CiDefs_Pipeline_Trigger{EventPullRequest: &org_tangled.EventPullRequest{}}, nil
+		pull := record.Trigger.PullRequest
+		// a fork's branch is stored as "", which isn't a branch of this repo
+		var sourceBranch *string
+		if pull.SourceBranch != nil {
+			sourceBranch = strptrOrNil(*pull.SourceBranch)
+		}
+		return &org_tangled.CiDefs_Pipeline_Trigger{EventPullRequest: &org_tangled.EventPullRequest{
+			Action: pull.Action, Pull: pull.Pull, SourceRepo: pull.SourceRepo, SourceBranch: sourceBranch,
+			SourceSha: strptrOrNil(pull.SourceCommit), TargetBranch: strptrOrNil(pull.TargetBranch),
+		}}, nil
 	case record.Trigger.Manual != nil:
 		manual := record.Trigger.Manual
 		inputs := make([]*org_tangled.CiTriggerManual_Pair, 0, len(manual.Inputs))
