@@ -13,7 +13,7 @@
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 	import { getProfileCounts } from "#lib/components/profile/counts.svelte.ts";
 	import type { FollowChange } from "#lib/components/profile/types.ts";
-	import { createOptimisticRelation } from "#lib/optimistic.svelte.ts";
+	import { createOptimisticRelation, resetFailureSoon } from "#lib/optimistic.svelte.ts";
 
 	interface Props {
 		profileDid: string;
@@ -34,13 +34,10 @@
 
 	const following = $derived(relation.active);
 	const failed = $derived(relation.failed);
-	$effect(() => {
-		if (!failed) return;
-		const timer = setTimeout(() => {
-			relation.resetFailure();
-		}, 2000);
-		return () => clearTimeout(timer);
-	});
+	resetFailureSoon(
+		() => failed,
+		() => relation.resetFailure()
+	);
 
 	const commit = (change: FollowChange) => {
 		profileCounts?.adjust(change.subjectDid, "followers", change.delta);

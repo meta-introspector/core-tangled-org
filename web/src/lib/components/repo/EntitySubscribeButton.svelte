@@ -13,6 +13,7 @@
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import ToggleFaces from "#lib/components/ui/ToggleFaces.svelte";
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
+	import { resetFailureSoon } from "#lib/optimistic.svelte.ts";
 
 	interface Props {
 		entityUri: string;
@@ -73,13 +74,10 @@
 		return () => window.removeEventListener(ENTITY_SUBSCRIBED, onSubscribed);
 	});
 
-	$effect(() => {
-		if (!error) return;
-		const timer = setTimeout(() => {
-			error = null;
-		}, 2000);
-		return () => clearTimeout(timer);
-	});
+	resetFailureSoon(
+		() => error !== null,
+		() => (error = null)
+	);
 
 	// unsubscribing sets ignore on the record, it never deletes it
 	const toggle = async () => {

@@ -10,6 +10,7 @@
 	import ReactorList from "#lib/components/reaction/ReactorList.svelte";
 	import { createOptimisticReactions } from "#lib/components/reaction/reactions.svelte.ts";
 	import Modal from "#lib/components/ui/Modal.svelte";
+	import { resetFailureSoon } from "#lib/optimistic.svelte.ts";
 	import {
 		toggleReaction,
 		type ReactionGroup,
@@ -57,11 +58,10 @@
 		onchange?.(next);
 	};
 
-	$effect(() => {
-		if (!failed.size) return;
-		const timer = setTimeout(() => failed.clear(), 2000);
-		return () => clearTimeout(timer);
-	});
+	resetFailureSoon(
+		() => failed.size > 0,
+		() => failed.clear()
+	);
 
 	const toggle = async (kind: ReactionKind) => {
 		const agent = auth.agent;

@@ -12,7 +12,11 @@
 	import ButtonGroup from "#lib/components/ui/ButtonGroup.svelte";
 	import ToggleFaces from "#lib/components/ui/ToggleFaces.svelte";
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
-	import { createOptimisticRelation, seededValue } from "#lib/optimistic.svelte.ts";
+	import {
+		createOptimisticRelation,
+		resetFailureSoon,
+		seededValue
+	} from "#lib/optimistic.svelte.ts";
 
 	interface Props {
 		repoDid: string;
@@ -38,11 +42,10 @@
 	const subscribed = $derived(relation.active);
 	const error = $derived(relation.failed ? "Failed to update subscription" : null);
 
-	$effect(() => {
-		if (!relation.failed) return;
-		const timer = setTimeout(() => relation.resetFailure(), 2000);
-		return () => clearTimeout(timer);
-	});
+	resetFailureSoon(
+		() => relation.failed,
+		() => relation.resetFailure()
+	);
 
 	const toggle = async () => {
 		const agent = auth.agent;

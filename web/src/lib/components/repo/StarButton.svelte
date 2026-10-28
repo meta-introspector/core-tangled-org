@@ -15,6 +15,7 @@
 	import {
 		createOptimisticCount,
 		createOptimisticRelation,
+		resetFailureSoon,
 		seededValue
 	} from "#lib/optimistic.svelte.ts";
 	import { formatCount } from "#lib/format.ts";
@@ -79,14 +80,13 @@
 	});
 	const starred = $derived(relation.active);
 	const failed = $derived(relation.failed || starCount.failed);
-	$effect(() => {
-		if (!failed) return;
-		const timer = setTimeout(() => {
+	resetFailureSoon(
+		() => failed,
+		() => {
 			relation.resetFailure();
 			starCount.resetFailure();
-		}, 2000);
-		return () => clearTimeout(timer);
-	});
+		}
+	);
 	const loginHref = $derived(loginHrefFor(page.url));
 	const starsHref = $derived(
 		subject.kind === "repo" && subject.ownerHandle && subject.name

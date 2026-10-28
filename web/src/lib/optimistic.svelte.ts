@@ -170,3 +170,12 @@ export const createOptimisticRelation = (
 		}
 	};
 };
+
+// call during component init: runs `reset` two seconds after `failed` turns true
+export const resetFailureSoon = (failed: () => boolean, reset: () => void): void => {
+	$effect(() => {
+		if (!failed()) return;
+		const timer = setTimeout(reset, 2000);
+		return () => clearTimeout(timer);
+	});
+};

@@ -15,6 +15,7 @@
 	import Dropdown, { type DropdownVariants } from "#lib/components/ui/Dropdown.svelte";
 	import type { PopoverOrigin } from "#lib/components/ui/popover.svelte.ts";
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
+	import { resetFailureSoon } from "#lib/optimistic.svelte.ts";
 
 	interface Props {
 		subjectUri: string;
@@ -43,11 +44,10 @@
 	let dropdown = $state<ReturnType<typeof Dropdown>>();
 	let failed = $state(false);
 
-	$effect(() => {
-		if (!failed) return;
-		const timer = setTimeout(() => (failed = false), 2000);
-		return () => clearTimeout(timer);
-	});
+	resetFailureSoon(
+		() => failed,
+		() => (failed = false)
+	);
 
 	const pick = createAction(async (kind: ReactionKind) => {
 		const agent = auth?.agent;
