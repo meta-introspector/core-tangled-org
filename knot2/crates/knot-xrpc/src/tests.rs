@@ -4463,15 +4463,43 @@ mod patch_endpoints {
             })
         };
 
+        let branch_at = |name: &str, tip: Oid| {
+            world
+                .layout
+                .open(&repo)
+                .unwrap()
+                .update_ref(&RefUpdate::Create {
+                    name: RefName::new(format!("refs/heads/{name}")).unwrap(),
+                    new: tip,
+                })
+                .unwrap();
+        };
+        branch_at("feat/kelp", head);
         let written = ok(submit_patch_as(&world, &world.member, &repo, patch("feat/kelp")).await);
         let record = ok(record_at(&world, &repo, &uri_of(&written), None).await);
         assert_eq!(record["value"]["source"]["repo"], repo.as_str());
         assert_eq!(record["value"]["source"]["branch"], "feat/kelp");
 
-        failed(
-            submit_patch_as(&world, &world.member, &repo, patch("a..b")).await,
-            StatusCode::BAD_REQUEST,
+        branch_at(
+            "feat/moved-on",
+            advance(&world, &repo, head, "reef.txt", "newer line\n"),
         );
+        ok(submit_patch_as(&world, &world.member, &repo, patch("feat/moved-on")).await);
+
+        for (branch, wants) in [
+            ("a..b", "branch"),
+            ("feat/nowhere", "isn't a branch of this repository"),
+            ("main", "isn't on its source branch"),
+        ] {
+            let refused = failed(
+                submit_patch_as(&world, &world.member, &repo, patch(branch)).await,
+                StatusCode::BAD_REQUEST,
+            );
+            assert!(
+                refused["message"].as_str().unwrap().contains(wants),
+                "{branch}: expected {wants}, got {refused}"
+            );
+        }
     }
 
     #[tokio::test]
