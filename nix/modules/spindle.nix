@@ -652,6 +652,27 @@ in
             '';
           };
 
+          contact.email = mkOption {
+            type = types.nullOr types.str;
+            default = null;
+            example = "admin@spindle.example.com";
+            description = "Operator contact email, served by `org.tangled.spindle.describeSpindle`. Required unless the role is executor.";
+          };
+
+          links = {
+            privacyPolicy = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              description = "Privacy policy URL, served by `org.tangled.spindle.describeSpindle`.";
+            };
+
+            termsOfService = mkOption {
+              type = types.nullOr types.str;
+              default = null;
+              description = "Terms of service URL, served by `org.tangled.spindle.describeSpindle`.";
+            };
+          };
+
           logsAddr = mkOption {
             type = types.nullOr types.str;
             default = null;
@@ -857,7 +878,12 @@ in
           "SPINDLE_MILL_DEBUG_EXECUTOR_PORT=${toString cfg.mill.debugExecutorPort}"
           "SPINDLE_MILL_MAX_JUMP_CONNECTIONS=${toString cfg.mill.maxJumpConnections}"
         ]
-        ++ optionals (cfg.role != "executor") ["SPINDLE_SERVER_KEY_PATH=${toString cfg.keyPath}"]
+        ++ optionals (cfg.role != "executor") [
+          "SPINDLE_SERVER_KEY_PATH=${toString cfg.keyPath}"
+          "SPINDLE_CONTACT_EMAIL=${toString cfg.contact.email}"
+          "SPINDLE_LINKS_PRIVACY_POLICY=${optionalString (cfg.links.privacyPolicy != null) cfg.links.privacyPolicy}"
+          "SPINDLE_LINKS_TERMS_OF_SERVICE=${optionalString (cfg.links.termsOfService != null) cfg.links.termsOfService}"
+        ]
         ++ optionals (cfg.role != "executor" && cfg.logsAddr != null) ["SPINDLE_SERVER_LOGS_ADDR=${cfg.logsAddr}"]
         # only the mill mints tokens; the key must not reach executor environments
         ++ optionals (cfg.role == "mill") [
@@ -996,6 +1022,10 @@ in
             {
               assertion = cfg.role == "executor" || (cfg.keyPath != null && hasPrefix "/" cfg.keyPath && !hasPrefix "/nix/store/" cfg.keyPath);
               message = "services.tangled.spindle.keyPath must be an absolute path outside the Nix store unless role is executor";
+            }
+            {
+              assertion = cfg.role == "executor" || cfg.contact.email != null;
+              message = "services.tangled.spindle.contact.email must be set unless role is executor";
             }
             {
               assertion = cfg.allowList == [] || cfg.role != "executor";

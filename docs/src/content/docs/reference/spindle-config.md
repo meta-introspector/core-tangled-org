@@ -42,6 +42,16 @@ syntax (`5m`, `720h`) and lists are comma-separated.
 | `SPINDLE_SERVER_CORS_ORIGINS`              | unset                                             | Origins allowed to call XRPC from a browser, or `*` for any. Unset disables CORS.                                         |
 | `SPINDLE_SERVER_LOGS_ADDR`                 | unset                                             | `host:port` of a cilogs SSH server, returned to a knot whose push scheduled a pipeline.                                   |
 
+## Contact and links
+
+Served by `org.tangled.spindle.describeSpindle`.
+
+| Variable                         | Default                         | Description                       |
+| -------------------------------- | ------------------------------- | --------------------------------- |
+| `SPINDLE_CONTACT_EMAIL`          | required in standalone and mill | Operator contact email.           |
+| `SPINDLE_LINKS_PRIVACY_POLICY`   | unset                           | Privacy policy URL. Absolute.     |
+| `SPINDLE_LINKS_TERMS_OF_SERVICE` | unset                           | Terms of service URL. Absolute.   |
+
 ## Backfill
 
 | Variable                     | Default   | Description                                                                        |

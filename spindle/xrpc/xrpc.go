@@ -149,6 +149,7 @@ func (x *Xrpc) Router() http.Handler {
 
 	r.Use(limitBody)
 
+	r.Get("/"+org_tangled.SpindleDescribeSpindleNSID, x.handleOrgTangledSpindleDescribeSpindle)
 	r.Get("/"+org_tangled.CiGetWorkflowDefinitionNSID, x.handleOrgTangledCiGetWorkflowDefinition)
 	r.Get("/"+org_tangled.CiListWorkflowDefinitionsNSID, x.handleOrgTangledCiListWorkflowDefinitions)
 	r.Get("/"+org_tangled.CiSubscribePipelineLogsNSID, x.handleOrgTangledCiSubscribePipelineLogs)

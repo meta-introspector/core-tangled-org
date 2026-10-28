@@ -42,6 +42,7 @@ Import `nixosModules.spindle` from the Tangled flake:
       owner = "did:plc:yourdid";
     };
     keyPath = "/var/lib/secrets/spindle-key.pem";
+    contact.email = "admin@spindle.example.com";
     artifactStores.s3.bucket = "";
   };
 

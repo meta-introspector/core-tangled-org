@@ -14,6 +14,7 @@ func standaloneEnv(t *testing.T) {
 	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
 	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
 	t.Setenv("SPINDLE_SERVER_KEY_PATH", "/keys/spindle.pem")
+	t.Setenv("SPINDLE_CONTACT_EMAIL", "ops@spindle.example.com")
 }
 
 func mustLoad(t *testing.T) *Config {
@@ -49,6 +50,31 @@ func TestLoadRequiresOwnerForCoordinatorRoles(t *testing.T) {
 				t.Fatalf("Load accepted SPINDLE_ROLE=%s without an owner", role)
 			}
 		})
+	}
+}
+
+func TestLoadRequiresContactEmailForCoordinatorRoles(t *testing.T) {
+	standaloneEnv(t)
+	t.Setenv("SPINDLE_CONTACT_EMAIL", " ")
+
+	for _, role := range []string{"standalone", "mill"} {
+		t.Run(role, func(t *testing.T) {
+			t.Setenv("SPINDLE_ROLE", role)
+			_, err := Load(context.Background())
+			if err == nil || !strings.Contains(err.Error(), "SPINDLE_CONTACT_EMAIL") {
+				t.Fatalf("Load without a contact email under SPINDLE_ROLE=%s = %v, want a SPINDLE_CONTACT_EMAIL error", role, err)
+			}
+		})
+	}
+}
+
+func TestLoadRejectsRelativePolicyLinks(t *testing.T) {
+	standaloneEnv(t)
+	t.Setenv("SPINDLE_LINKS_TERMS_OF_SERVICE", "/tos")
+
+	_, err := Load(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "SPINDLE_LINKS_TERMS_OF_SERVICE") {
+		t.Fatalf("Load with a relative terms of service link = %v, want a SPINDLE_LINKS_TERMS_OF_SERVICE error", err)
 	}
 }
 

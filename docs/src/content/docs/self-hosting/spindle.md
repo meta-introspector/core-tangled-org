@@ -48,6 +48,7 @@ Add the Tangled flake and enable the `spindle` module:
       owner = "did:plc:yourdid";
     };
     keyPath = "/var/lib/secrets/spindle-key.pem";
+    contact.email = "admin@spindle.example.com";
     artifactStores.s3.bucket = "";
   };
 

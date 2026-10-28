@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"net"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -44,6 +45,17 @@ type Server struct {
 	PriorityKnots          []string `env:"PRIORITY_KNOTS"`                       // knot dids or hosts whose repos get workers and notify slots no other knot can use
 	PriorityRepoJobWorkers int      `env:"PRIORITY_REPO_JOB_WORKERS, default=0"` // repo job workers only the priority knots use, 0 means a quarter of REPO_JOB_WORKERS
 	PriorityNotifySlots    int      `env:"PRIORITY_NOTIFY_SLOTS, default=0"`     // notify slots only the priority knots use, 0 means a quarter of NOTIFY_SLOTS
+}
+
+// policy documents org.tangled.spindle.describeSpindle points to
+type Links struct {
+	PrivacyPolicy  string `env:"PRIVACY_POLICY"`
+	TermsOfService string `env:"TERMS_OF_SERVICE"`
+}
+
+// how to reach the spindle operator, served by org.tangled.spindle.describeSpindle
+type Contact struct {
+	Email string `env:"EMAIL"`
 }
 
 type Hydrant struct {
@@ -264,6 +276,8 @@ type Config struct {
 	Logging          Logging          `env:",prefix=SPINDLE_LOGGING_"`
 	Cache            Cache            `env:",prefix=SPINDLE_CACHE_"`
 	Schedule         Schedule         `env:",prefix=SPINDLE_SCHEDULE_"`
+	Links            Links            `env:",prefix=SPINDLE_LINKS_"`
+	Contact          Contact          `env:",prefix=SPINDLE_CONTACT_"`
 }
 
 func (c *Config) validate() error {
@@ -277,6 +291,17 @@ func (c *Config) validate() error {
 		}
 		if c.Server.KeyPath == "" {
 			return fmt.Errorf("SPINDLE_SERVER_KEY_PATH is required when SPINDLE_ROLE=%s (the signing key behind /.well-known/did.json, spindle never generates it: openssl ecparam -name prime256v1 -genkey -noout -out spindle-key.pem)", c.Role)
+		}
+		if strings.TrimSpace(c.Contact.Email) == "" {
+			return fmt.Errorf("SPINDLE_CONTACT_EMAIL is required when SPINDLE_ROLE=%s", c.Role)
+		}
+		for name, link := range map[string]string{
+			"SPINDLE_LINKS_PRIVACY_POLICY":   c.Links.PrivacyPolicy,
+			"SPINDLE_LINKS_TERMS_OF_SERVICE": c.Links.TermsOfService,
+		} {
+			if u, err := url.Parse(link); link != "" && (err != nil || !u.IsAbs()) {
+				return fmt.Errorf("%s %q isn't an absolute url", name, link)
+			}
 		}
 	case RoleExecutor:
 		if c.Mill.URL == "" {
