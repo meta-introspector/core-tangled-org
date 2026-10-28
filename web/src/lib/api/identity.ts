@@ -6,10 +6,7 @@ import { jsonGet } from "#lib/api/_request.ts";
 
 export type MiniDoc = BlueMicrocosmIdentityResolveMiniDoc.$output;
 
-export const INVALID_HANDLE = "handle.invalid";
-
-export const profileIdentifier = (handle: string | undefined, did: string): string =>
-	handle && handle !== INVALID_HANDLE ? handle : did;
+export { INVALID_HANDLE, profileIdentifier } from "#lib/api/profileIdentifier.ts";
 
 export const fetchMiniDoc = (
 	ctx: BobbinContext,

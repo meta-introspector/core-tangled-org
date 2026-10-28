@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import { profileIdentifier } from "#lib/api/identity.ts";
+	import { profileIdentifier } from "#lib/api/profileIdentifier.ts";
 	import ArrowUpRight from "$icon/arrow-up-right";
 	import ArrowDownLeft from "$icon/arrow-down-left";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";

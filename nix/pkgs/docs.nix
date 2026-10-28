@@ -12,7 +12,7 @@ buildNpmPackage {
   inherit src;
   sourceRoot = "${src.name}/docs";
 
-  npmDepsHash = "sha256-R2yi4AMZc2LV7voo5VWWSOVG5agPCTAqi8oeShrKvSo=";
+  npmDepsHash = "sha256-wEX2Y2r97d/1ycKknUbL5ea/PuDSwIO/hFGdULtG9KU=";
 
   env.ASTRO_TELEMETRY_DISABLED = "1";
 
@@ -20,6 +20,11 @@ buildNpmPackage {
   preBuild = ''
     mkdir -p public/fonts
     cp -f ${web-static-files}/fonts/* public/fonts/
+
+    # web/tsconfig.json extends this file, which svelte-kit sync writes in a dev checkout
+    chmod u+w ../web
+    mkdir -p '../web/node_modules/$app'
+    echo '{"compilerOptions":{"target":"esnext","verbatimModuleSyntax":true}}' > '../web/node_modules/$app/tsconfig.json'
   '';
 
   installPhase = ''
