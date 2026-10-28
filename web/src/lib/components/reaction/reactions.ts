@@ -1,6 +1,12 @@
-import { authorDidOf } from "#lib/api/uri.ts";
-import type { ReactionRecord, ViewerReaction } from "#lib/api/reaction.ts";
+import type { ResourceUri } from "@atcute/lexicons/syntax";
+import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
+import type { BobbinContext } from "#lib/api/client.ts";
+import { cobRefOf, type CobRef } from "#lib/api/cob.ts";
+import { react, unreact, type ReactionRecord, type ViewerReaction } from "#lib/api/reaction.ts";
 import type { RecordView } from "#lib/api/records.ts";
+import type { KnotOrigin } from "#lib/api/syntax.ts";
+import { authorDidOf } from "#lib/api/uri.ts";
 
 export const ORDERED_REACTION_KINDS = ["👍", "👎", "😆", "🎉", "🫤", "❤️", "🚀", "👀"] as const;
 export type ReactionKind = (typeof ORDERED_REACTION_KINDS)[number];
@@ -49,18 +55,11 @@ export function buildReactions(
 	return ORDERED_REACTION_KINDS.filter((k) => groups.has(k)).map((k) => groups.get(k)!);
 }
 
-export const viewerReactions = (groups: ReactionGroup[]): Map<ReactionKind, ViewerReaction> =>
-	new Map(
-		groups.flatMap((g) =>
-			g.isReacted && g.viewerReaction ? [[g.kind, g.viewerReaction] as const] : []
-		)
-	);
-
 // optimistic addition for a reaction group
 export function withViewerReaction(
 	group: ReactionGroup,
 	viewer: Reactor,
-	mine: ViewerReaction
+	mine?: ViewerReaction
 ): ReactionGroup {
 	return {
 		...group,
@@ -91,7 +90,7 @@ export function upsertViewerReaction(
 	groups: ReactionGroup[],
 	kind: ReactionKind,
 	viewer: Reactor,
-	mine: ViewerReaction
+	mine?: ViewerReaction
 ): ReactionGroup[] {
 	const exists = groups.some((g) => g.kind === kind);
 	const next = exists
@@ -109,4 +108,123 @@ export function upsertViewerReaction(
 	return ORDERED_REACTION_KINDS.filter((k) => next.some((g) => g.kind === k)).map((k) =>
 		next.find((g) => g.kind === k)!
 	);
+}
+
+// the viewer's own reactions kept over a loaded list that may be older than their last click
+export type HeldReactions = Partial<
+	Record<ReactionKind, { reacted: boolean; mine?: ViewerReaction }>
+>;
+
+const reactedIn = (groups: ReactionGroup[], kind: ReactionKind) =>
+	groups.find((g) => g.kind === kind)?.isReacted ?? false;
+
+// remembers the kinds the viewer changed between what was shown and what is committed
+export function holdReactions(
+	held: HeldReactions,
+	shown: ReactionGroup[],
+	next: ReactionGroup[]
+): HeldReactions {
+	const out = { ...held };
+	for (const kind of ORDERED_REACTION_KINDS) {
+		const was = shown.find((g) => g.kind === kind);
+		const now = next.find((g) => g.kind === kind);
+		if (
+			(was?.isReacted ?? false) !== (now?.isReacted ?? false) ||
+			was?.viewerReaction?.uri !== now?.viewerReaction?.uri
+		) {
+			out[kind] = { reacted: now?.isReacted ?? false, mine: now?.viewerReaction };
+		}
+	}
+	return out;
+}
+
+export function applyHeldReactions(
+	loaded: ReactionGroup[],
+	held: HeldReactions,
+	viewer: Reactor
+): ReactionGroup[] {
+	let out = loaded;
+	for (const kind of ORDERED_REACTION_KINDS) {
+		const mark = held[kind];
+		if (!mark || mark.reacted === reactedIn(loaded, kind)) continue;
+		out = mark.reacted
+			? upsertViewerReaction(out, kind, viewer, mark.mine)
+			: removeViewerReaction(out, kind, viewer.did);
+	}
+	return out;
+}
+
+export function pruneHeldReactions(loaded: ReactionGroup[], held: HeldReactions): HeldReactions {
+	const out: HeldReactions = {};
+	for (const kind of ORDERED_REACTION_KINDS) {
+		const mark = held[kind];
+		if (mark && mark.reacted !== reactedIn(loaded, kind)) out[kind] = mark;
+	}
+	return out;
+}
+
+export const removeViewerReaction = (
+	groups: ReactionGroup[],
+	kind: ReactionKind,
+	viewerDid: string
+): ReactionGroup[] =>
+	groups
+		.map((g) => (g.kind === kind ? withoutViewerReaction(g, viewerDid) : g))
+		.filter((g) => g.count > 0);
+
+interface ToggleReaction {
+	agent: OAuthUserAgent;
+	knot?: KnotOrigin;
+	subject: { uri: string; cid?: string };
+	kind: ReactionKind;
+	viewer: Reactor;
+	bobbin: BobbinContext | null;
+	groups: () => ReactionGroup[];
+	commit: (next: ReactionGroup[]) => void;
+}
+
+// commits the change before the write and puts it back if the write throws
+export async function toggleReaction({
+	agent,
+	knot,
+	subject,
+	kind,
+	viewer,
+	bobbin,
+	groups,
+	commit
+}: ToggleReaction): Promise<void> {
+	const existing = groups().find((g) => g.kind === kind)?.viewerReaction;
+	if (existing) {
+		commit(removeViewerReaction(groups(), kind, viewer.did));
+		try {
+			await unreact(agent, knot, existing);
+		} catch (cause) {
+			commit(upsertViewerReaction(groups(), kind, viewer, existing));
+			throw cause;
+		}
+		if (bobbin) {
+			awaitDeletedRecord(bobbin, existing.uri as ResourceUri).catch((cause) =>
+				console.error("failed to wait for unreaction index", cause)
+			);
+		}
+		return;
+	}
+
+	const ref = cobRefOf(subject);
+	commit(upsertViewerReaction(groups(), kind, viewer));
+	let mine: CobRef;
+	try {
+		mine = await react(agent, knot, ref, kind);
+	} catch (cause) {
+		commit(removeViewerReaction(groups(), kind, viewer.did));
+		throw cause;
+	}
+	commit(groups().map((g) => (g.kind === kind ? { ...g, viewerReaction: mine } : g)));
+	if (bobbin) {
+		// todo: needs a design pass for surfacing index wait failures
+		awaitIndexedOrSaved(bobbin, mine).catch((cause) =>
+			console.error("failed to wait for reaction index", cause)
+		);
+	}
 }

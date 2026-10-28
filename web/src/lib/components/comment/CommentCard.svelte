@@ -6,7 +6,6 @@
 	import { deleteComment, eraseComment } from "#lib/api/comment.ts";
 	import { cobRefOf } from "#lib/api/cob.ts";
 	import { atUriOf, recordKeyOf, type KnotOrigin } from "#lib/api/syntax.ts";
-	import type { ViewerReaction } from "#lib/api/reaction.ts";
 	import { awaitDeletedRecord } from "#lib/api/awaitRecord.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -20,13 +19,8 @@
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
 	import ReactionPicker from "#lib/components/reaction/ReactionPicker.svelte";
-	import {
-		upsertViewerReaction,
-		viewerReactions,
-		withoutViewerReaction,
-		type ReactionGroup,
-		type ReactionKind
-	} from "#lib/components/reaction/reactions.ts";
+	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
+	import { createOptimisticReactions } from "#lib/components/reaction/reactions.svelte.ts";
 	import Comment from "#lib/components/comment/Comment.svelte";
 	import CommentBox from "#lib/components/comment/CommentBox.svelte";
 	import CommentEditor from "#lib/components/comment/CommentEditor.svelte";
@@ -64,33 +58,17 @@
 
 	let editingUri = $state<string | null>(null);
 
-	let reactionsByUri = $derived.by(() => {
+	const reactionsByUri = $derived.by(() => {
 		const map: Record<string, ReactionGroup[]> = {};
 		map[thread.self.uri] = thread.self.reactions ?? [];
 		for (const reply of thread.replies) map[reply.uri] = reply.reactions ?? [];
 		return map;
 	});
 
-	const setReactions = (uri: string, next: ReactionGroup[]) => {
-		reactionsByUri = { ...reactionsByUri, [uri]: next };
-	};
-
-	const onReacted = (uri: string) => (kind: ReactionKind, mine: ViewerReaction) => {
-		const viewer = currentUser;
-		if (!viewer) return;
-		setReactions(uri, upsertViewerReaction(reactionsByUri[uri] ?? [], kind, viewer, mine));
-	};
-
-	const onUnreacted = (uri: string) => (kind: ReactionKind) => {
-		const viewer = currentUser;
-		if (!viewer) return;
-		setReactions(
-			uri,
-			(reactionsByUri[uri] ?? [])
-				.map((g) => (g.kind === kind ? withoutViewerReaction(g, viewer.did) : g))
-				.filter((g) => g.count > 0)
-		);
-	};
+	const held = createOptimisticReactions({
+		loaded: (uri) => reactionsByUri[uri],
+		viewer: () => currentUser
+	});
 
 	const deleteSelected = createAction(async (comment: CommentView) => {
 		if (!auth) return;
@@ -133,9 +111,8 @@
 				subjectUri={comment.uri}
 				subjectCid={comment.cid}
 				{knot}
-				reacted={viewerReactions(reactionsByUri[comment.uri] ?? [])}
-				onreacted={onReacted(comment.uri)}
-				onunreacted={onUnreacted(comment.uri)}
+				groups={held.of(comment.uri)}
+				onchange={(next) => held.set(comment.uri, next)}
 				dropdownOrigin="tr"
 				dropdownAlign="right"
 				triggerClass="hit-area-x-0.5 overflow-visible"
@@ -237,11 +214,11 @@
 			bodyHtml={thread.self.bodyHtml}
 			variant="top"
 			deleted={thread.self.deleted}
-			reactions={reactionsByUri[thread.self.uri]}
+			reactions={held.of(thread.self.uri)}
 			subjectUri={thread.self.uri}
 			subjectCid={thread.self.cid}
 			{knot}
-			onreactionschange={(next) => setReactions(thread.self.uri, next)}
+			onreactionschange={(next) => held.set(thread.self.uri, next)}
 			editor={editingUri === thread.self.uri ? selfEditor : undefined}
 			actions={thread.self.deleted ? undefined : selfActions}
 		/>
@@ -270,11 +247,11 @@
 						body={reply.body}
 						bodyHtml={reply.bodyHtml}
 						variant="reply"
-						reactions={reactionsByUri[reply.uri]}
+						reactions={held.of(reply.uri)}
 						subjectUri={reply.uri}
 						subjectCid={reply.cid}
 						{knot}
-						onreactionschange={(next) => setReactions(reply.uri, next)}
+						onreactionschange={(next) => held.set(reply.uri, next)}
 						editor={editingUri === reply.uri ? replyEditor : undefined}
 						actions={replyActions}
 					/>

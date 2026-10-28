@@ -19,10 +19,11 @@
 		viewerDid?: string;
 		ontoggle?: (kind: ReactionKind) => void;
 		pending: ReadonlySet<ReactionKind>;
+		failed: ReadonlySet<ReactionKind>;
 		canAdd?: boolean;
 	}
 
-	let { reactions, viewerDid, ontoggle, pending, canAdd = false }: Props = $props();
+	let { reactions, viewerDid, ontoggle, pending, failed, canAdd = false }: Props = $props();
 
 	let dropdown = $state<ReturnType<typeof Dropdown>>();
 	let mode = $state<"list" | "pick">("list");
@@ -128,6 +129,7 @@
 							{reaction}
 							ontoggle={ontoggle ? () => ontoggle(reaction.kind) : undefined}
 							pending={pending.has(reaction.kind)}
+							failed={failed.has(reaction.kind)}
 						/>
 					{/each}
 				</div>

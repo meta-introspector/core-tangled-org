@@ -4,14 +4,8 @@
 	import Trash2 from "$icon/trash-2";
 	import type { KnotOrigin } from "#lib/api/syntax.ts";
 	import type { CommentView } from "#lib/components/comment/comments.ts";
-	import type { ViewerReaction } from "#lib/api/reaction.ts";
-	import {
-		upsertViewerReaction,
-		viewerReactions,
-		withoutViewerReaction,
-		type ReactionGroup,
-		type ReactionKind
-	} from "#lib/components/reaction/reactions.ts";
+	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
+	import { createOptimisticReactions } from "#lib/components/reaction/reactions.svelte.ts";
 	import ReactionPicker from "#lib/components/reaction/ReactionPicker.svelte";
 	import Reactions from "#lib/components/reaction/Reactions.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
@@ -62,26 +56,15 @@
 	const currentUser = $derived(auth?.currentUser ?? null);
 	const reporting = createReporting();
 
-	let groups = $derived(reactions ?? comment.reactions ?? []);
+	const held = createOptimisticReactions({
+		loaded: (uri) => (uri === comment.uri ? (reactions ?? comment.reactions ?? []) : undefined),
+		viewer: () => currentUser
+	});
+	const groups = $derived(held.of(comment.uri));
 
 	const setGroups = (next: ReactionGroup[]) => {
-		groups = next;
+		held.set(comment.uri, next);
 		onreactionschange?.(next);
-	};
-
-	const onReacted = (kind: ReactionKind, mine: ViewerReaction) => {
-		if (!currentUser) return;
-		setGroups(upsertViewerReaction(groups, kind, currentUser, mine));
-	};
-
-	const onUnreacted = (kind: ReactionKind) => {
-		const viewer = currentUser;
-		if (!viewer) return;
-		setGroups(
-			groups
-				.map((g) => (g.kind === kind ? withoutViewerReaction(g, viewer.did) : g))
-				.filter((g) => g.count > 0)
-		);
 	};
 
 	async function submit(body: string) {
@@ -159,9 +142,8 @@
 						subjectUri={comment.uri}
 						subjectCid={comment.cid}
 						{knot}
-						reacted={viewerReactions(groups)}
-						onreacted={onReacted}
-						onunreacted={onUnreacted}
+						{groups}
+						onchange={setGroups}
 						dropdownOrigin="tr"
 						dropdownAlign="right"
 						triggerClass="hit-area-x-0.5 overflow-visible"

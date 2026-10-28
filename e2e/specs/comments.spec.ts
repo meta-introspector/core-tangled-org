@@ -138,7 +138,7 @@ flow("reacting to an issue and taking the reaction back")
 		}),
 		"create"
 	)
-	.sees(not(chip))
+	.sees(chipSaying(1))
 	.trace(reaction, through(knot, hydrant, bobbin))
 	.sees(chipSaying(1))
 	.reload()
@@ -146,7 +146,7 @@ flow("reacting to an issue and taking the reaction back")
 
 	.click(chip)
 	.sends(reaction, knot, replacing(reaction), "delete")
-	.sees(chipSaying(1))
+	.sees(not(chip))
 	.trace(reaction, through(knot, hydrant, bobbin))
 	.sees(not(chip))
 	.reload()

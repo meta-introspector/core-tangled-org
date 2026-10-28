@@ -54,6 +54,53 @@
 		replies: []
 	};
 
+	const respond = (): Response =>
+		Response.json({
+			uri: "at://did:plc:alice/org.tangled.feed.reaction/3lknew",
+			cid: sampleSubjectCid
+		});
+
+	const thumbed = {
+		...sampleComments.erin,
+		reactions: [
+			{
+				kind: "👍" as const,
+				count: 3,
+				users: [
+					{ did: "did:plc:bob", handle: "bob.tngl.sh" },
+					{ did: "did:plc:charlie", handle: "charlie.tngl.sh" },
+					{ did: "did:plc:david", handle: "david.tngl.sh" }
+				],
+				isReacted: false
+			}
+		]
+	};
+
+	const chipCount = (canvas: ReturnType<typeof within>, kind: string, count: number) =>
+		waitFor(() =>
+			expect(canvas.getByRole("button", { name: new RegExp(`^${kind}`) })).toHaveAttribute(
+				"data-count",
+				String(count)
+			)
+		);
+
+	const staleAfterChip = async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(await canvas.findByRole("button", { name: /^👍/ }));
+		await chipCount(canvas, "👍", 4);
+		await userEvent.click(canvas.getByRole("button", { name: "Re-read" }));
+		await chipCount(canvas, "👍", 4);
+	};
+
+	const staleAfterPicker = async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(await canvas.findByRole("button", { name: "React" }));
+		await userEvent.click(await canvas.findByRole("button", { name: "React with 🎉" }));
+		await chipCount(canvas, "🎉", 1);
+		await userEvent.click(canvas.getByRole("button", { name: "Re-read" }));
+		await chipCount(canvas, "🎉", 1);
+	};
+
 	const { Story } = defineMeta({
 		title: "Comment/CommentCard",
 		component: CommentCard,
@@ -65,6 +112,11 @@
 			markup: sampleMarkup
 		}
 	});
+</script>
+
+<script lang="ts">
+	let read = $state({ self: thumbed, replies: [] });
+	let readBare = $state(soloThread);
 </script>
 
 <!-- logged out: the reply affordance is a login prompt -->
@@ -222,3 +274,36 @@
 		await expect(canvas.getByText("This comment has been flagged.")).toBeInTheDocument();
 	}}
 />
+
+<!-- the parent hands back what bobbin had before the write landed -->
+<Story
+	name="A stale re-read keeps a chip reaction"
+	parameters={{ auth: { respond } }}
+	play={staleAfterChip}
+	asChild
+>
+	<CommentCard
+		thread={read}
+		subjectUri={sampleSubjectUri}
+		subjectCid={sampleSubjectCid}
+		markup={sampleMarkup}
+	/>
+	<button onclick={() => (read = { self: { ...thumbed }, replies: [] })}>Re-read</button>
+</Story>
+
+<Story
+	name="A stale re-read keeps a picker reaction"
+	parameters={{ auth: { respond } }}
+	play={staleAfterPicker}
+	asChild
+>
+	<CommentCard
+		thread={readBare}
+		subjectUri={sampleSubjectUri}
+		subjectCid={sampleSubjectCid}
+		markup={sampleMarkup}
+	/>
+	<button onclick={() => (readBare = { ...soloThread, self: { ...soloThread.self } })}
+		>Re-read</button
+	>
+</Story>
