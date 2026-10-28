@@ -37,7 +37,7 @@
 
 <script lang="ts" generics="T extends string">
 	import type { Snippet } from "svelte";
-	import { navigating } from "$app/state";
+	import { afterNavigate, beforeNavigate } from "$app/navigation";
 	import { prefersReducedMotion } from "svelte/motion";
 	import { RAIL_DURATION, RAIL_EASING } from "#lib/motion/spring.ts";
 
@@ -54,19 +54,12 @@
 	let pending = $state<T>();
 	const current = $derived(pending ?? value);
 
-	$effect(() => {
-		void value;
-		pending = undefined;
+	let latest: string | undefined;
+	beforeNavigate(({ to }) => {
+		latest = to?.url.href;
 	});
-
-	let navigated = false;
-	$effect(() => {
-		if (navigating.to) {
-			navigated = true;
-		} else if (navigated) {
-			navigated = false;
-			pending = undefined;
-		}
+	afterNavigate(({ to }) => {
+		if (to?.url.href === latest) pending = undefined;
 	});
 
 	let group = $state<HTMLElement>();
@@ -113,8 +106,10 @@
 			return href as ((value: string) => ResolvedPathname) | undefined;
 		},
 		select: (next) => {
-			if (href) pending = next as T;
-			else value = next as T;
+			if (href) {
+				latest = undefined;
+				pending = next as T;
+			} else value = next as T;
 		}
 	});
 

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { page } from "$app/state";
 	import { withoutStates } from "#lib/ticketQuery.ts";
 	import TicketList from "#lib/components/repo/tickets/TicketList.svelte";
 	import TicketToolbar from "#lib/components/repo/tickets/TicketToolbar.svelte";
@@ -37,17 +36,16 @@
 			/>
 		{/snippet}
 
-		<Pending key={page.url.search}>
-			{#snippet skeleton()}
-				<Bones capture={repoTicketsTicketlistIssues} repeat={17} class={listRows} />
-			{/snippet}
+		{#await data.issues}
+			<Bones capture={repoTicketsTicketlistIssues} repeat={17} class={listRows} />
+		{:then issues}
 			<TicketList
 				ownerHandle={repo.ownerHandle}
 				repoName={repo.name}
-				tickets={await data.issues}
+				tickets={issues}
 				filtered={withoutStates(data.query) !== ""}
 			/>
 			<RoutePagination page={data.page} pageCount={data.pageCount} />
-		</Pending>
+		{/await}
 	</ListPanel>
 </Pending>
