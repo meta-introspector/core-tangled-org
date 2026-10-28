@@ -424,6 +424,11 @@ async fn handover<H: HttpTransport, C: Clock>(
         let converted = crate::social::convert_seeded(&git, &target, &signer)?;
         crate::social::reconcile(&settled, &git, &target, &signer, settled.now())?;
         confirm_local_leaves(&git, &converted)?;
+        if let Some((had, took)) =
+            crate::social::sync_registry_policy(&settled, &git, &target, &signer)?
+        {
+            tracing::info!(repo = %target, %had, %took, "the registry took the handed-over manifest's contribution policy");
+        }
         Ok((converted, crate::foster::seeded_versions(&store)?))
     })
     .await?;

@@ -1173,7 +1173,7 @@ async fn remint_shadow<H: HttpTransport, C: Clock>(
         .into_response())
 }
 
-fn manifest_body(store: &CobStore) -> Result<RecordBody, XrpcError> {
+pub(crate) fn manifest_body(store: &CobStore) -> Result<RecordBody, XrpcError> {
     let manifest_type = knot_types::TypeName::new(knot_record::manifest::MANIFEST_COLLECTION)
         .expect("manifest collection is valid type name");
     for (type_name, object) in store.cobs()? {
