@@ -19,8 +19,7 @@ site=$(readlink -f "${1:-$here/dist}")
 
 copy=$(mktemp -d)
 trap 'rm -rf "$copy"' EXIT
-mkdir "$copy/blog"
-cp -R "$site/." "$copy/blog"
+cp -R "$site/." "$copy"
 chmod -R u+w "$copy"
 find "$copy" -name '*.html' -exec sed -i.bak -E 's#<link rel="site\.standard\.[a-z]+" href="at://[^"]*">##g' {} +
 find "$copy" -name '*.bak' -delete

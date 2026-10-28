@@ -18,7 +18,10 @@ const base = "/blog";
 
 export default defineConfig({
 	site: "https://tangled.org",
+	// served at tangled.org/blog from the pages project. the build lands in
+	// dist/blog because pages matches files against the full request path
 	base,
+	outDir: "./dist/blog",
 	trailingSlash: "ignore",
 	// mdx after svelte, so posts can import the blog's svelte diagrams
 	integrations: [svelte(), mdx(), sitemap({ filter: (page) => !page.endsWith("/404/") })],
