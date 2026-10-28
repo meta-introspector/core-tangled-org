@@ -10,7 +10,7 @@ const _mainSchema = /*#__PURE__*/ v.procedure("org.tangled.repo.reserveKey", {
       /**
        * The caller-minted DID to reserve
        */
-      repoDid: /*#__PURE__*/ v.didString(),
+      repo: /*#__PURE__*/ v.didString(),
     }),
   },
   output: {
@@ -20,7 +20,7 @@ const _mainSchema = /*#__PURE__*/ v.procedure("org.tangled.repo.reserveKey", {
        * Multibase-encoded public signing key the knot holds for this repo identity
        */
       key: /*#__PURE__*/ v.string(),
-      repoDid: /*#__PURE__*/ v.didString(),
+      repo: /*#__PURE__*/ v.didString(),
     }),
   },
 });

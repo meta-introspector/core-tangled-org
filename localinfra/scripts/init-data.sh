@@ -162,7 +162,7 @@ knot_create() {
     cr_resp=$(curl -sS -w '\n%{http_code}' \
       -H "Content-Type: application/json" \
       -H "Authorization: Bearer $(service_token "$cr_jwt" org.tangled.repo.reserveKey did:web:knot2.tngl.boltless.dev)" \
-      -d "{\"repoDid\":\"$2\"}" \
+      -d "{\"repo\":\"$2\"}" \
       "${KNOT_URL}/xrpc/org.tangled.repo.reserveKey")
     cr_status=$(printf '%s\n' "$cr_resp" | tail -n1)
     [ "$cr_status" = 503 ] && [ "$cr_attempt" -lt 30 ] || break

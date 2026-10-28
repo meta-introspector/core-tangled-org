@@ -1103,7 +1103,7 @@ async fn reserve_status(world: &World, actor: &Actor, did: &RepoDid) -> StatusCo
         crate::repos::reserve_key,
         actor,
         &nsid(RESERVE),
-        json!({ "repoDid": did }),
+        json!({ "repo": did }),
     )
     .await
     .status()
@@ -1114,7 +1114,7 @@ async fn reserve_repo_key(world: &World, did: &RepoDid) -> String {
         world,
         crate::repos::reserve_key,
         &nsid(RESERVE),
-        json!({ "repoDid": did }),
+        json!({ "repo": did }),
     )
     .await;
     assert_eq!(response.status(), StatusCode::OK);
@@ -3645,7 +3645,7 @@ async fn concurrent_reserve_key_calls_all_succeed() {
         .map(|i| {
             let state = world.state();
             let token = mint(&world.member, &nsid(RESERVE));
-            let payload = body(json!({ "repoDid": format!("did:web:r{i}.olaren.dev") }));
+            let payload = body(json!({ "repo": format!("did:web:r{i}.olaren.dev") }));
             tokio::spawn(async move {
                 into_response(
                     crate::repos::reserve_key(

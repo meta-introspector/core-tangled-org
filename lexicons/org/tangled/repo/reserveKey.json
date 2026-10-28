@@ -9,9 +9,9 @@
         "encoding": "application/json",
         "schema": {
           "type": "object",
-          "required": ["repoDid"],
+          "required": ["repo"],
           "properties": {
-            "repoDid": {
+            "repo": {
               "type": "string",
               "format": "did",
               "description": "The caller-minted DID to reserve"
@@ -23,9 +23,9 @@
         "encoding": "application/json",
         "schema": {
           "type": "object",
-          "required": ["repoDid", "key"],
+          "required": ["repo", "key"],
           "properties": {
-            "repoDid": {
+            "repo": {
               "type": "string",
               "format": "did"
             },

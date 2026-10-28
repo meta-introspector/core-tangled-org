@@ -16,15 +16,15 @@ const (
 
 // RepoReserveKey_Input is the input argument to a org.tangled.repo.reserveKey call.
 type RepoReserveKey_Input struct {
-	// repoDid: The caller-minted DID to reserve
-	RepoDid string `json:"repoDid" cborgen:"repoDid"`
+	// repo: The caller-minted DID to reserve
+	Repo string `json:"repo" cborgen:"repo"`
 }
 
 // RepoReserveKey_Output is the output of a org.tangled.repo.reserveKey call.
 type RepoReserveKey_Output struct {
 	// key: Multibase-encoded public signing key the knot holds for this repo identity
-	Key     string `json:"key" cborgen:"key"`
-	RepoDid string `json:"repoDid" cborgen:"repoDid"`
+	Key  string `json:"key" cborgen:"key"`
+	Repo string `json:"repo" cborgen:"repo"`
 }
 
 // RepoReserveKey calls the XRPC method "org.tangled.repo.reserveKey".

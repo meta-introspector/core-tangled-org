@@ -488,11 +488,11 @@ Output:
 
 Input:
 
-- `repoDid` (string, did, required): The caller-minted DID to reserve
+- `repo` (string, did, required): The caller-minted DID to reserve
 
 Output:
 
-- `repoDid` (string, did, required)
+- `repo` (string, did, required)
 - `key` (string, required): Multibase-encoded public signing key the knot holds for this repo identity
 
 <!-- NOTE: These endpoints are not used in any service. Most of them can be replaced by git itself and thus deprecated.

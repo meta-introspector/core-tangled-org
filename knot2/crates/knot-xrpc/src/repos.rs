@@ -60,13 +60,13 @@ struct DeleteInput {
 
 #[derive(Deserialize)]
 struct ReserveInput {
-    #[serde(rename = "repoDid")]
+    #[serde(rename = "repo")]
     repo_did: RepoDid,
 }
 
 #[derive(Serialize)]
 struct ReserveOutput {
-    #[serde(rename = "repoDid")]
+    #[serde(rename = "repo")]
     repo_did: RepoDid,
     key: ActorId,
 }
@@ -87,7 +87,7 @@ pub(crate) async fn reserve_key<H: HttpTransport, C: Clock>(
     let ReserveInput { repo_did } = decode(&body)?;
     if repo_did == state.knot_repo {
         return Err(XrpcError::invalid_request(
-            "repoDid mustn't be knot's own identity",
+            "repo mustn't be knot's own identity",
         ));
     }
     match state.index.owner_of(&repo_did) {
@@ -620,7 +620,7 @@ async fn provision_repo_did<H: HttpTransport, C: Clock>(
             }
             if !state.reservations.holder_is(&did, actor, state.now()) {
                 return Err(XrpcError::invalid_request(
-                    "reserve this repoDid for your own account via org.tangled.repo.reserveKey before creating it",
+                    "reserve this did for your own account via org.tangled.repo.reserveKey before creating it",
                 ));
             }
             let knot_public = state.secrets.public_key(&state.knot_did)?;
