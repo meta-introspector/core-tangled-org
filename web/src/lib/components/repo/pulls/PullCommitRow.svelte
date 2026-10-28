@@ -12,6 +12,8 @@
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
 
 	interface Props {
+		ownerHandle: string;
+		repoName: string;
 		commit: CommitSummary;
 		pipelineStatuses?: Promise<CommitStatuses>;
 		showAvatar?: boolean;
@@ -23,6 +25,8 @@
 	}
 
 	let {
+		ownerHandle,
+		repoName,
 		commit,
 		pipelineStatuses,
 		showAvatar = true,
@@ -136,8 +140,8 @@
 				{#if statuses[commit.hash]}
 					<div class="pointer-events-auto hidden shrink-0 sm:block">
 						<PipelineWorkflows
-							ownerHandle="tangled.org"
-							repoName="core"
+							{ownerHandle}
+							{repoName}
 							size="mini"
 							variant="symbol"
 							pipeline={statuses[commit.hash]}

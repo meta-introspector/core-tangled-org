@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { expect, waitFor } from "storybook/test";
 	import type { ComponentProps } from "svelte";
 	import PullCommitList from "#lib/components/repo/pulls/PullCommitList.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
@@ -59,6 +60,8 @@
 		component: PullCommitList,
 		tags: ["autodocs"],
 		args: {
+			ownerHandle: "tangled.org",
+			repoName: "core",
 			commits,
 			selection: {
 				mode: "range",
@@ -170,9 +173,23 @@
 <Story
 	name="With pipeline statuses"
 	args={{
+		ownerHandle: "alice.tngl.sh",
+		repoName: "dotfiles",
 		pipelineStatuses: Promise.resolve(
 			pipelinesByCommitHash(commits.map((commit) => commit.hash))
 		)
+	}}
+	play={async ({ canvasElement }) => {
+		await waitFor(() =>
+			expect(canvasElement.querySelectorAll('a[href*="/pipelines/"]').length).toBeGreaterThan(
+				0
+			)
+		);
+		for (const link of canvasElement.querySelectorAll('a[href*="/pipelines/"]')) {
+			await expect(link.getAttribute("href")).toMatch(
+				/^\/alice\.tngl\.sh\/dotfiles\/pipelines\//
+			);
+		}
 	}}
 >
 	{#snippet template(args)}

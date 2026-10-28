@@ -24,6 +24,8 @@
 	import type { LineStat } from "#lib/api/diff.ts";
 
 	interface Props {
+		ownerHandle: string;
+		repoName: string;
 		commits: CommitSummary[];
 		pipelineStatuses?: Promise<CommitStatuses>;
 		selection: PullCommitSelection;
@@ -33,6 +35,8 @@
 	}
 
 	let {
+		ownerHandle,
+		repoName,
 		commits,
 		pipelineStatuses,
 		selection,
@@ -98,6 +102,8 @@
 
 {#snippet rangeRow(_i: number, commit: CommitSummary, actions: RowActions)}
 	<PullCommitRow
+		{ownerHandle}
+		{repoName}
 		{commit}
 		{pipelineStatuses}
 		showAvatar={showAvatars}
@@ -145,8 +151,8 @@
 					{#if statuses[tip]}
 						<div class="relative hidden shrink-0 sm:block">
 							<PipelineWorkflows
-								ownerHandle="tangled.org"
-								repoName="core"
+								{ownerHandle}
+								{repoName}
 								size="mini"
 								variant="symbol"
 								pipeline={statuses[tip]}
@@ -205,6 +211,8 @@
 					/>
 				</div>
 				<PullCommitRow
+					{ownerHandle}
+					{repoName}
 					{commit}
 					{pipelineStatuses}
 					showAvatar={showAvatars}

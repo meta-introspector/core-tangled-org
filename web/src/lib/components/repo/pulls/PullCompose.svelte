@@ -413,6 +413,8 @@
 			{:else}
 				<PullCommitListHeader {commits} bind:showChangeIds />
 				<PullCommitList
+					{ownerHandle}
+					{repoName}
 					{commits}
 					bind:showChangeIds
 					selection={{

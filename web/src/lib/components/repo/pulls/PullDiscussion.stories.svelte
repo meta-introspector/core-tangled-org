@@ -131,6 +131,8 @@
 		component: PullDiscussion,
 		tags: ["autodocs"],
 		args: {
+			ownerHandle: "tangled.org",
+			repoName: "core",
 			markup: sampleMarkup,
 			currentVersion: 1,
 			versions,
@@ -231,6 +233,8 @@
 		})}
 >
 	<PullDiscussionArrivalFixture
+		ownerHandle="tangled.org"
+		repoName="core"
 		markup={sampleMarkup}
 		currentVersion={1}
 		{versions}

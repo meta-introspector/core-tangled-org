@@ -1089,6 +1089,8 @@
 						<ErrorAlert label="Could not load commits." />
 					{:else}
 						<PullCommitList
+							ownerHandle={data.repo.ownerHandle}
+							repoName={data.repo.name}
 							{commits}
 							{pipelineStatuses}
 							commentCount={comments.filter((comment) => !comment.deleted).length}
@@ -1220,6 +1222,8 @@
 									<ErrorAlert label="Could not load comments." class="m-xs" />
 								{:else}
 									<PullDiscussion
+										ownerHandle={data.repo.ownerHandle}
+										repoName={data.repo.name}
 										markup={data.markup}
 										currentVersion={view.version}
 										versions={pull.versions}

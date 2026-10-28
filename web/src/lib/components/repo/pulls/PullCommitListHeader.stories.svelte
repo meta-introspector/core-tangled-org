@@ -126,6 +126,8 @@
 		<Card padding="small" class="w-150 space-y-xs">
 			<PullCommitListHeader {...args} bind:showChangeIds />
 			<PullCommitList
+				ownerHandle="tangled.org"
+				repoName="core"
 				commits={args.commits}
 				selection={{ mode: "change", changeId: "", onselect: () => {} }}
 				bind:showChangeIds

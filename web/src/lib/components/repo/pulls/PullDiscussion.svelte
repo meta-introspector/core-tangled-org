@@ -26,6 +26,8 @@
 	}
 
 	interface Props {
+		ownerHandle: string;
+		repoName: string;
 		markup: MarkupContext;
 		knot?: KnotOrigin;
 		currentVersion: number;
@@ -40,6 +42,8 @@
 	}
 
 	let {
+		ownerHandle,
+		repoName,
 		markup,
 		knot,
 		currentVersion,
@@ -91,8 +95,8 @@
 							{#await pipelineStatuses then statuses}
 								{#if statuses[version.head]}
 									<PipelineWorkflows
-										ownerHandle="tangled.org"
-										repoName="core"
+										{ownerHandle}
+										{repoName}
 										size="mini"
 										variant="symbol"
 										pipeline={statuses[version.head]}
