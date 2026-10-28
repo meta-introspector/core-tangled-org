@@ -131,8 +131,8 @@
 #default_branch = "main"
 
 # Can also be specified via environment variable `KNOT_CONTRIBUTION_POLICY`.
-# Default value: "collaborators"
-#contribution_policy = "collaborators"
+# Default value: "anyone"
+#contribution_policy = "anyone"
 
 # Can also be specified via environment variable `KNOT_REPO_WRITE_BURST`.
 # Default value: 30

@@ -174,7 +174,7 @@ pub struct RepoConfig {
     #[config(env = "KNOT_DEFAULT_BRANCH", default = "main")]
     pub default_branch: String,
 
-    #[config(env = "KNOT_CONTRIBUTION_POLICY", default = "collaborators")]
+    #[config(env = "KNOT_CONTRIBUTION_POLICY", default = "anyone")]
     pub contribution_policy: ContributionPolicy,
 
     #[config(env = "KNOT_REPO_WRITE_BURST", default = 30)]
