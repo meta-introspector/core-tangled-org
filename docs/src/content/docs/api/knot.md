@@ -495,8 +495,6 @@ Output:
 - `repo` (string, did, required)
 - `key` (string, required): Multibase-encoded public signing key the knot holds for this repo identity
 
-<!-- NOTE: These endpoints are not used in any service. Most of them can be replaced by git itself and thus deprecated.
-
 ## org.tangled.review.submitPatch
 
 `POST`. Create a patch record, fetching its head from the source repository first. The only way to write org.tangled.review.patch records.
@@ -510,5 +508,3 @@ Output:
 
 - `uri` (string, at-uri, required): AT-URI of created org.tangled.review.patch record.
 - `cid` (string, cid, required): CID of created org.tangled.review.patch record.
-
--->
