@@ -1036,6 +1036,25 @@ pub(crate) fn convert_seeded(
             .ok_or_else(|| XrpcError::internal("a seeded record has no body"))?;
         let taken = spent.entry(version.address.collection().clone()).or_default();
         let number = match seeded_number.filter(|number| !taken.contains(number)) {
+            _ if version.address.collection() == &ticket_collection() => {
+                let rkey = version.address.rkey().as_str();
+                let number = rkey
+                    .parse()
+                    .ok()
+                    .and_then(SubjectNumber::new)
+                    .filter(|number| number.get().to_string() == rkey)
+                    .ok_or_else(|| {
+                        XrpcError::bad_gateway(format!(
+                            "a seeded ticket's rkey {rkey} isn't its subject number"
+                        ))
+                    })?;
+                if taken.contains(&number) {
+                    return Err(XrpcError::conflict(format!(
+                        "a seeded ticket at rkey {rkey} wants {number}, which is already spent"
+                    )));
+                }
+                number
+            }
             Some(number) => number,
             None => {
                 let mut number = numbers
