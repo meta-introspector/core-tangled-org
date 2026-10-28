@@ -13,16 +13,16 @@
 {#if wordmark}
 	<svg
 		class={cn("h-8", className)}
-		viewBox="0 0 129 32"
+		viewBox="0 0 117 31"
 		fill="currentColor"
 		xmlns="http://www.w3.org/2000/svg"
 		role="img"
 		aria-label="tangled"
 	>
 		{#each WORDMARK as d (d)}
-			<path {d} />
+			<path {d} fill-rule="evenodd" />
 		{/each}
-		<path d={DOLLY} />
+		<path d={DOLLY} fill-rule="evenodd" />
 	</svg>
 {:else}
 	<svg
@@ -33,6 +33,6 @@
 		role="img"
 		aria-label="tangled"
 	>
-		<path d={DOLLY} />
+		<path d={DOLLY} fill-rule="evenodd" />
 	</svg>
 {/if}

@@ -27,7 +27,7 @@
 
 <svg
 	class={cn(wordmark ? "h-8" : "size-8", "overflow-visible", className)}
-	viewBox={wordmark ? "0 0 129 32" : "0 0 32 32"}
+	viewBox={wordmark ? "0 0 117 31" : "0 0 32 32"}
 	fill="currentColor"
 	xmlns="http://www.w3.org/2000/svg"
 	role="img"
@@ -47,7 +47,7 @@
 	</g>
 	{#if wordmark}
 		{#each WORDMARK as d (d)}
-			<path {d} />
+			<path {d} fill-rule="evenodd" />
 		{/each}
 	{/if}
 </svg>
