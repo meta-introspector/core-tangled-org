@@ -7,6 +7,7 @@ title: Combat LLM spam by building a web of trust
 subtitle: Vouching on Tangled!
 image: https://assets.tangled.network/vouch.png
 date: 2026-05-01
+announce: true
 authors:
   - name: Akshay
     email: akshay@tangled.org

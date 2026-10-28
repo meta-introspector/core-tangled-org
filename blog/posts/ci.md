@@ -6,6 +6,7 @@ rkey: 3lvow4ttk22b3
 title: Introducing spindle
 subtitle: Tangled's new CI runner is now generally available
 date: 2025-08-06
+announce: true
 authors:
   - name: Anirudh
     email: anirudh@tangled.org

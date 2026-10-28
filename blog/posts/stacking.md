@@ -6,6 +6,7 @@ rkey: 3lqlhsyus22bt
 title: Jujutsu on Tangled
 subtitle: Tangled now supports Jujutsu change-ids!
 date: 2025-06-02
+announce: true
 image: https://assets.tangled.network/blog/interdiff_difference.jpeg
 authors:
   - name: Akshay

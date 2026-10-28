@@ -7,6 +7,7 @@ title: Introducing Bobbin
 subtitle: A diskless, API-only AppView for Tangled
 image: https://assets.tangled.network/blog/bobbin.png
 date: 2026-07-13
+announce: true
 authors:
   - name: Lewis
     email: lewis@tangled.org

@@ -6,6 +6,7 @@ rkey: 3moeijwl222kc
 title: Tangled CI runs on microVMs
 subtitle: How we built spindle's new QEMU-based microVM engine
 date: 2026-06-16
+announce: true
 image: https://assets.tangled.network/blog/microvm.png
 authors:
   - name: dawn

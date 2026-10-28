@@ -6,6 +6,7 @@ rkey: 3lje4wchs227l
 title: Introducing Tangled
 subtitle: A Git collaboration platform, built on AT Protocol
 date: 2025-03-02
+announce: true
 authors:
   - name: Anirudh
     email: anirudh@tangled.org

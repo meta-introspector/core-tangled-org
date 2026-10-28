@@ -7,6 +7,7 @@ title: Tail CI logs over SSH
 subtitle: Never leave your terminal to check on CI!
 image: https://assets.tangled.network/blog/pty/astral-projection.webp
 date: 2026-05-28
+announce: true
 authors:
   - name: Akshay
     email: akshay@tangled.org
