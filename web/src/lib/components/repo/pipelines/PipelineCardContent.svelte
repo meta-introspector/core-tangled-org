@@ -49,6 +49,7 @@
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import bonesLoadingprimitivesShortText from "#lib/bones/bones-loadingprimitives--short-text.bones.json";
 	import Button from "#lib/components/ui/Button.svelte";
+	import type { Snippet } from "svelte";
 
 	interface Props {
 		ownerHandle: string;
@@ -57,9 +58,10 @@
 		/** fork repo did -> `owner/name`, streams in behind the list */
 		forkLabels?: Record<string, string> | Promise<Record<string, string>>;
 		link?: boolean;
+		actions?: Snippet;
 	}
 
-	let { ownerHandle, repoName, pipeline, forkLabels, link = false }: Props = $props();
+	let { ownerHandle, repoName, pipeline, forkLabels, link = false, actions }: Props = $props();
 
 	const duration = $derived(totalDuration(pipeline));
 
@@ -131,6 +133,7 @@
 				variant="ghost">Open PR</Button
 			>
 		{/if}
+		{@render actions?.()}
 	</div>
 
 	{#if pipeline.sha}

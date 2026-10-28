@@ -5,8 +5,26 @@
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { pipelineCard } from "#lib/seo/og.ts";
 	import repoPipelinesWorkflowrunviewSkeletonFixture from "#lib/bones/repo-pipelines-workflowrunview--skeleton-fixture.bones.json";
+	import { serviceUrlFor } from "#lib/api/_request.ts";
+	import { retryPipeline } from "#lib/api/pipelineActions.ts";
+	import { spindleTargetOf } from "#lib/api/spindlewrite.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
 
 	let { data } = $props();
+
+	const auth = getAuth();
+
+	const retry = async (
+		repo: { repoDid?: string; knot?: string },
+		spindle: string,
+		id: string
+	) => {
+		const agent = auth.agent;
+		const target = spindleTargetOf(repo);
+		if (!agent) throw new Error("Sign in to retry this pipeline.");
+		if (!target) throw new Error("This repository has no DID on its spindle yet.");
+		return retryPipeline(agent, new URL(serviceUrlFor(spindle)), target, id);
+	};
 </script>
 
 <Pending>
@@ -17,6 +35,7 @@
 	{@const pipeline = await data.pipeline}
 	{@const workflow = await data.workflow}
 	{@const spindle = await data.spindle}
+	{@const access = await data.viewerAccess}
 	<Meta
 		title="{workflow.name} · Pipeline {pipeline.id} · {repo.ownerHandle}/{repo.name} · Tangled"
 		description={`Workflow ${workflow.name} (${workflow.status}) in ${repo.ownerHandle}/${repo.name} on Tangled.`}
@@ -29,5 +48,6 @@
 		repoDid={repo.repoDid!}
 		{pipeline}
 		{workflow}
+		retry={access.canPush ? () => retry(repo, spindle, pipeline.id) : undefined}
 	/>
 </Pending>

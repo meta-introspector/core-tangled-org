@@ -1,8 +1,11 @@
 <script lang="ts">
 	import type { PipelineSummary, WorkflowSummary } from "#lib/components/repo/types.ts";
+	import { goto } from "$app/navigation";
+	import { resolve } from "$app/paths";
 	import PipelineCardContent from "#lib/components/repo/pipelines/PipelineCardContent.svelte";
+	import PipelineRetryButton from "#lib/components/repo/pipelines/PipelineRetryButton.svelte";
 	import WorkflowView from "#lib/components/repo/pipelines/WorkflowView.svelte";
-	import { isLive } from "#lib/components/repo/pipelines/pipeline.ts";
+	import { isFinished, isLive } from "#lib/components/repo/pipelines/pipeline.ts";
 	import { LogStream } from "#lib/components/repo/pipelines/logStream.svelte.ts";
 	import Card from "#lib/components/ui/Card.svelte";
 	import { createSpindleClient, getPipeline, toPipelineSummary } from "#lib/api/spindle.ts";
@@ -18,9 +21,11 @@
 		repoDid: string;
 		pipeline: PipelineSummary;
 		workflow: WorkflowSummary;
+		/** resolves to the new run's id */
+		retry?: () => Promise<string>;
 	}
 
-	let { ownerHandle, repoName, spindle, repoDid, pipeline, workflow }: Props = $props();
+	let { ownerHandle, repoName, spindle, repoDid, pipeline, workflow, retry }: Props = $props();
 
 	let currentPipeline = $state.raw(untrack(() => pipeline));
 	const currentWorkflow = $derived(
@@ -55,6 +60,16 @@
 		})
 	);
 
+	const retryToNewRun = async () => {
+		if (!retry) return;
+		const id = await retry();
+		await goto(
+			resolve(
+				`/${ownerHandle}/${repoName}/pipelines/${id}/workflow/${encodeURIComponent(workflow.name)}` as "/"
+			)
+		);
+	};
+
 	$effect(() => {
 		const current = stream;
 		current.open();
@@ -63,7 +78,13 @@
 </script>
 
 <Card padding="none" class="flex flex-col gap-xs p-md">
-	<PipelineCardContent {ownerHandle} {repoName} pipeline={currentPipeline} link={true} />
+	<PipelineCardContent {ownerHandle} {repoName} pipeline={currentPipeline} link={true}>
+		{#snippet actions()}
+			{#if retry && isFinished(currentPipeline)}
+				<PipelineRetryButton retry={retryToNewRun} />
+			{/if}
+		{/snippet}
+	</PipelineCardContent>
 </Card>
 
 <div class="mt-xs">

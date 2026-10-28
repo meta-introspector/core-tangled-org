@@ -1,0 +1,50 @@
+<script module lang="ts">
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { expect, fn, screen, userEvent, waitFor, within } from "storybook/test";
+	import { holdErrorReset } from "#storybook/holdErrorReset.ts";
+	import PipelineRetryButton from "#lib/components/repo/pipelines/PipelineRetryButton.svelte";
+
+	const { Story } = defineMeta({
+		title: "Repo/Pipelines/PipelineRetryButton",
+		component: PipelineRetryButton
+	});
+
+	const retryButton = (canvas: ReturnType<typeof within>) => canvas.getByTestId("retryPipeline");
+</script>
+
+<Story
+	name="Retrying"
+	args={{ retry: fn(() => new Promise<void>(() => {})) }}
+	play={async ({ canvas, args }) => {
+		await userEvent.click(retryButton(canvas));
+		await expect(args.retry).toHaveBeenCalledOnce();
+		await waitFor(() => expect(retryButton(canvas)).toBeDisabled());
+	}}
+/>
+
+<Story
+	name="Retry failed"
+	args={{ retry: () => Promise.reject(new Error("PipelineNotRetryable")) }}
+	beforeEach={holdErrorReset}
+	play={async ({ canvas }) => {
+		await userEvent.click(retryButton(canvas));
+		await waitFor(() => expect(retryButton(canvas)).toHaveAttribute("data-variant", "danger"));
+		await expect(retryButton(canvas)).toBeEnabled();
+		await userEvent.hover(retryButton(canvas));
+		await waitFor(() =>
+			expect(screen.getByRole("tooltip")).toHaveTextContent("Something went wrong")
+		);
+	}}
+/>
+
+<Story
+	name="Retry failure clears"
+	args={{ retry: () => Promise.reject(new Error("PipelineNotRetryable")) }}
+	play={async ({ canvas }) => {
+		await userEvent.click(retryButton(canvas));
+		await waitFor(() => expect(retryButton(canvas)).toHaveAttribute("data-variant", "danger"));
+		await waitFor(() => expect(retryButton(canvas)).toHaveAttribute("data-variant", "ghost"), {
+			timeout: 3000
+		});
+	}}
+/>

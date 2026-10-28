@@ -13,7 +13,7 @@ vi.mock("#lib/api/knot.ts", () => ({
 	knotCapabilities: async () => null
 }));
 
-const { approvePipeline } = await import("#lib/api/pipelineActions.ts");
+const { approvePipeline, retryPipeline } = await import("#lib/api/pipelineActions.ts");
 const agent = { sub: "did:plc:nel" } as unknown as OAuthUserAgent;
 const target = { repoDid: didOf("did:plc:repoproof") };
 const spindle = new URL("https://spindle.test");
@@ -53,5 +53,19 @@ describe("pipeline actions", () => {
 		await expect(approvePipeline(agent, spindle, target, "3mypipeline")).rejects.toThrow(
 			"the pipeline has no blocked workflow"
 		);
+	});
+
+	it("retries a pipeline and hands back the new run", async () => {
+		const fetch = answer(200, { pipeline: "3mretried" });
+
+		await expect(retryPipeline(agent, spindle, target, "3mpipeline")).resolves.toBe(
+			"3mretried"
+		);
+		const [url, init] = fetch.mock.calls[0];
+		expect(String(url)).toBe("https://spindle.test/xrpc/org.tangled.ci.retryPipeline");
+		expect(JSON.parse(String(init?.body))).toEqual({
+			repo: target.repoDid,
+			pipeline: "3mpipeline"
+		});
 	});
 });
