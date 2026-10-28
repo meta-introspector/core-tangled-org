@@ -708,7 +708,9 @@
 	let approvedPipeline = $state<string>();
 	const blockedPipeline = $derived.by(() => {
 		const pipeline = head ? statuses[head] : undefined;
-		if (!canPush || pullState !== "open" || !pipeline) return undefined;
+		// the run is the latest round's. an older round can't vouch for it
+		const latestRound = view.version === pull.versions.length - 1;
+		if (!canPush || pullState !== "open" || !pipeline || !latestRound) return undefined;
 		return statusCounts(pipeline).blocked > 0 || pipeline.id === approvedPipeline
 			? pipeline
 			: undefined;

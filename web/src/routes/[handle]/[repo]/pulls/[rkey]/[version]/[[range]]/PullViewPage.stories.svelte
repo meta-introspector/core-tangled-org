@@ -391,6 +391,23 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 />
 
 <Story
+	name="CI approval, older round"
+	args={{
+		data: pageData({
+			viewerCanPush: true,
+			view: { mode: "diff", version: 0, ...pullVersions[0]! }
+		})
+	}}
+	parameters={{ auth: asReviewer, pullFetch: { pipeline: blocked } }}
+	play={async ({ canvas, canvasElement }) => {
+		await waitFor(() =>
+			expect(canvasElement.querySelector(workflowRow("blocked"))).not.toBeNull()
+		);
+		await expect(canvas.queryByRole("button", { name: "Approve CI" })).toBeNull();
+	}}
+/>
+
+<Story
 	name="CI approval, workflows changed"
 	args={{ data: pageData({ viewerCanPush: true }) }}
 	parameters={{
