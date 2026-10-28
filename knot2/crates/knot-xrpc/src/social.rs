@@ -77,6 +77,8 @@ pub(crate) const LIST_RECORD_VERSIONS_ROUTE: &str = "/xrpc/org.tangled.repo.list
 
 const NOT_STATE_AUTHORITY: &str = "State changes belong to the ticket's author or a maintainer";
 const NOT_ASSIGN_AUTHORITY: &str = "Assignees belong to a maintainer";
+const STILL_MOVING: &str =
+    "This repository is still moving to this knot, so it can't take new issues or pulls yet. Please try again in a few minutes.";
 
 pub(crate) const COLLABORATE_REMEDY: &str = "Please ask the repo owner to add you as a collaborator, or to open the contribution policy to members or anyone, thanks.";
 
@@ -1779,6 +1781,10 @@ async fn ticket_open<H: HttpTransport, C: Clock>(
         record,
         ticket,
         move |ledger, cx| {
+            // a ticket opened before the foster's tickets come home would take a number one of them holds
+            if crate::handover::pending(ledger.state, ledger.repo) {
+                return Err(XrpcError::conflict(STILL_MOVING));
+            }
             if assigning && !cx.permission().moderates().is_allowed() {
                 return Err(XrpcError::forbidden(NOT_ASSIGN_AUTHORITY));
             }

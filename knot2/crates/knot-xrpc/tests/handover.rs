@@ -1300,3 +1300,52 @@ async fn un_acked_shadow_will_mint_n_erase_via_admin() {
     });
     assert!(erased, "erase announced itself as delete over firehose");
 }
+
+#[tokio::test]
+async fn a_repo_still_moving_refuses_new_tickets_until_the_fostered_ones_are_home() {
+    let mut fostered = ticket_record("the fostered pearl");
+    fostered["rkey"] = serde_json::json!("1");
+    let (_foster, foster_addr, _, upgrade) = handover_pair(serde_json::json!([fostered]), 0).await;
+    let state = Arc::clone(&upgrade.state);
+    tokio::task::spawn_blocking(move || knot_xrpc::materialize::enable_surfaces(&state))
+        .await
+        .unwrap();
+    std::fs::write(
+        sidecar_path(&upgrade),
+        serde_json::to_vec(&serde_json::json!({
+            "repo": REPO, "foster": format!("http://{foster_addr}/"), "triggered_at": 0,
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let open = |title: &'static str| {
+        let upgrade = &upgrade;
+        async move {
+            common::post_as(
+                upgrade,
+                &nsid("com.atproto.repo.createRecord"),
+                &owner(),
+                &ServiceDid::new(REPO).unwrap(),
+                serde_json::json!({
+                    "repo": REPO,
+                    "collection": COLLECTION,
+                    "record": {"$type": COLLECTION, "repo": REPO, "title": title, "body": "",
+                        "state": "open", "createdAt": "2026-09-11T00:00:00Z"},
+                }),
+            )
+            .await
+        }
+    };
+
+    let (status, body) = open("too early").await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+
+    let outcome = trigger(&upgrade, foster_addr).await;
+    assert_eq!(outcome["state"], "done", "{outcome}");
+    let (status, body) = open("after the move").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body["uri"].as_str().unwrap().ends_with("/2"),
+        "the new ticket numbers after the fostered one: {body}"
+    );
+}

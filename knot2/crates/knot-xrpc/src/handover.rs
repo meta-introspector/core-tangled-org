@@ -90,6 +90,10 @@ impl Drop for HandoverLease {
     }
 }
 
+pub(crate) fn pending<H: HttpTransport, C: Clock>(state: &XrpcState<H, C>, repo: &RepoDid) -> bool {
+    state.layout.repo_path(repo).is_ok_and(|path| path.join(SIDECAR).exists())
+}
+
 fn mark_settled(repo_path: &Path) -> std::io::Result<()> {
     std::fs::write(repo_path.join(SETTLED), b"")
 }
