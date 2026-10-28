@@ -52,6 +52,9 @@
 	import Field from "#lib/components/ui/Field.svelte";
 	import NetworkVouches from "#lib/components/profile/NetworkVouches.svelte";
 	import { getAuth } from "#lib/auth.svelte.ts";
+	import { prefersReducedMotion } from "svelte/motion";
+	import { revealItem } from "#lib/motion/reveal.ts";
+	import { RAIL_DURATION, railEasing } from "#lib/motion/spring.ts";
 	import { createAction } from "#lib/action.svelte.ts";
 	import { putVouch, deleteVouch, type VouchKind } from "#lib/api/graph.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
@@ -178,7 +181,13 @@
 		href={signedIn ? undefined : loginHref}
 		onclick={signedIn ? start : undefined}
 	>
-		<span class={hideLabelOnMobile ? "max-sm:hidden" : undefined}>{trigger.text}</span>
+		<span class={["grid justify-items-center", hideLabelOnMobile && "max-sm:hidden"]}>
+			{#each ["Vouch", "Vouched", "Denounced"] as text (text)}
+				<span class={["col-start-1 row-start-1", text !== trigger.text && "invisible"]}>
+					{text}
+				</span>
+			{/each}
+		</span>
 	</Button>
 
 	<Modal bind:open testid="vouch" title="Vouch for {label}" titleIcon={trigger.icon}>
@@ -201,7 +210,13 @@
 		</p>
 
 		{#if networkVouches.length > 0}
-			<div class="space-y-2xs">
+			<div
+				class="space-y-2xs"
+				in:revealItem={{
+					duration: prefersReducedMotion.current ? 0 : RAIL_DURATION,
+					easing: railEasing
+				}}
+			>
 				<p class="typography-paragraph-small font-semibold">From your network</p>
 				<NetworkVouches
 					subject={profileIdentifier(profileLabel, profileDid)}

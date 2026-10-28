@@ -18,10 +18,14 @@
 
 	const installNetwork = ({ parameters }: { parameters: Record<string, unknown> }) => {
 		const items = (parameters.vouches as ReturnType<typeof vouch>[] | undefined) ?? [];
+		const delay = (parameters.delay as number | undefined) ?? 0;
 		const original = window.fetch;
 		window.fetch = async (input, init) => {
 			const url = input instanceof Request ? input.url : String(input);
-			if (url.includes("listNetworkVouches")) return Response.json({ items });
+			if (url.includes("listNetworkVouches")) {
+				await new Promise((resolve) => setTimeout(resolve, delay));
+				return Response.json({ items });
+			}
 			if (url.includes("/xrpc/"))
 				return Response.json({ error: "NotFound" }, { status: 404 });
 			return original(input, init);
@@ -73,3 +77,12 @@
 <Story name="Single vouch" play={noConnector} parameters={{ vouches: single }} />
 
 <Story name="Several vouches" play={withConnector} parameters={{ vouches: several }} />
+
+<Story
+	name="Loading vouches"
+	parameters={{ vouches: several, delay: 400 }}
+	play={async ({ canvas, canvasElement }) => {
+		await expect(canvasElement.querySelector("[aria-hidden=true]")).not.toBeNull();
+		await canvas.findByText("Great collaborator.");
+	}}
+/>

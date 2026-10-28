@@ -233,15 +233,13 @@
 									initialRkey={viewerFollowRkey}
 								/>
 							</div>
-							<div class="sm:min-w-22.5">
-								<VouchButton
-									profileDid={identity.did}
-									profileLabel={identity.handle}
-									initialVouch={viewerVouch}
-									{networkVouches}
-									hideLabelOnMobile
-								/>
-							</div>
+							<VouchButton
+								profileDid={identity.did}
+								profileLabel={identity.handle}
+								initialVouch={viewerVouch}
+								{networkVouches}
+								hideLabelOnMobile
+							/>
 						{/if}
 					</div>
 					<ProfileMoreMenu {identity} />

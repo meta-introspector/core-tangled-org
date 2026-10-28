@@ -162,8 +162,9 @@
 	};
 
 	const vouchers = [
-		{ did: "did:plc:erin", handle: "erin.tngl.sh" },
-		{ did: "did:plc:frank", handle: "frank.tngl.sh" }
+		{ did: "did:plc:erin", handle: "erin.tngl.sh", kind: "vouch" },
+		{ did: "did:plc:frank", handle: "frank.tngl.sh", kind: "vouch" },
+		{ did: "did:plc:alice", handle: "alice.tngl.sh", kind: "denounce" }
 	];
 	const VOUCH_DELAY = 400;
 	const installLateVouches = () => {
@@ -174,11 +175,11 @@
 			if (url.pathname === "/xrpc/org.tangled.graph.listNetworkVouches") {
 				await new Promise((resolve) => setTimeout(resolve, VOUCH_DELAY));
 				return Response.json({
-					items: vouchers.map((voucher, index) => ({
+					items: vouchers.map((voucher) => ({
 						actor: identity.did,
-						uri: `at://${voucher.did}/sh.tangled.graph.vouch/3mv${index}`,
+						uri: `at://${voucher.did}/sh.tangled.graph.vouch/${identity.did}`,
 						value: {
-							kind: "vouch",
+							kind: voucher.kind,
 							subject: identity.did,
 							createdAt: "2026-10-01T00:00:00Z"
 						}
@@ -198,14 +199,23 @@
 	};
 	const vouchesArrive = async ({ canvas }: PlayContext) => {
 		await Promise.all([...document.fonts].map((font) => font.load()));
+		await expect(window.innerWidth).toBeGreaterThanOrEqual(640);
 		const activity = await canvas.findByRole("heading", { name: "Activity" });
+		const follow = canvas.getByRole("button", { name: "Follow" });
 		const tops: number[] = [];
+		const lefts: number[] = [];
 		const start = performance.now();
 		while (performance.now() - start < VOUCH_DELAY + 800) {
 			await frame();
 			tops.push(activity.getBoundingClientRect().top);
+			lefts.push(follow.getBoundingClientRect().left);
 		}
 		await expect(canvas.getByRole("link", { name: /Vouched for by 2 users/ })).toBeVisible();
+		await expect(canvas.getByTestId("vouchTrigger")).toHaveAttribute(
+			"data-standing",
+			"denounce"
+		);
+		expect(Math.max(...lefts) - Math.min(...lefts)).toBeLessThan(0.5);
 		expect(tops.at(-1)).toBeGreaterThan(tops[0]!);
 		expectSteady(tops);
 	};
