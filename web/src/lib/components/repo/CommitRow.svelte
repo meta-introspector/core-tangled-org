@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import Copy from "$icon/copy";
 	import FolderCode from "$icon/folder-code";
+	import CommitAuthor from "#lib/components/repo/CommitAuthor.svelte";
 	import CommitBodyToggle from "#lib/components/repo/CommitBodyToggle.svelte";
 	import CommitShaButton from "#lib/components/repo/CommitShaButton.svelte";
 	import CommitSignOff from "#lib/components/repo/CommitSignOff.svelte";
@@ -12,9 +12,6 @@
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
-	import User from "#lib/components/ui/User.svelte";
-	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
-	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { hasBodyBeyondSignOffs, signOffsFrom } from "#lib/api/repo.ts";
 	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
 	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
@@ -50,47 +47,18 @@
 	const treeHref = $derived(resolve(`${base}/tree/${commit.hash}` as "/"));
 
 	let expanded = $state(false);
-	let profilePopover = $state<ProfilePopover>();
-
-	const openAuthor = (did: string, handle: string) => {
-		if (!profilePopover?.toggle()) goto(resolve(`/${profileIdentifier(handle, did)}` as "/"));
-	};
-
 	const signOffs = $derived(signOffsFrom(commit.body));
 	const hasBody = $derived(hasBodyBeyondSignOffs(commit.body));
 </script>
 
 {#snippet author(extra = "")}
 	<span class="relative z-1 flex min-h-7 min-w-0 items-center gap-xs {extra}">
-		{#if commit.authorHandle && commit.authorDid}
-			{@const did = commit.authorDid}
-			{@const handle = commit.authorHandle}
-			<ProfilePopover
-				bind:this={profilePopover}
-				identifier={did}
-				class="-ml-2 max-w-[calc(100%+0.5rem)]"
-			>
-				<Button
-					variant="ghost"
-					size="small"
-					class="min-w-0 text-foreground-default"
-					onclick={() => openAuthor(did, handle)}
-				>
-					<User {did} {handle} class="min-w-0" />
-				</Button>
-			</ProfilePopover>
-		{:else if commit.authorHandle}
-			<User did={commit.authorDid} handle={commit.authorHandle} class="min-w-0" link />
-		{:else if commit.authorName && commit.authorEmail && !commit.authorDid}
-			<a
-				href="mailto:{commit.authorEmail}"
-				class="inline-flex min-w-0 items-center text-inherit hover:underline"
-			>
-				<User handle={commit.authorName} class="min-w-0" />
-			</a>
-		{:else}
-			<User did={commit.authorDid} handle={commit.authorName} class="min-w-0" />
-		{/if}
+		<CommitAuthor
+			name={commit.authorName}
+			email={commit.authorEmail}
+			did={commit.authorDid}
+			handle={commit.authorHandle}
+		/>
 		{#if signOffs.length > 0}
 			<CommitSignOff {signOffs} />
 		{/if}

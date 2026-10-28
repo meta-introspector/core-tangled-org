@@ -20,7 +20,7 @@
 	import { resolve } from "$app/paths";
 	import type { CommitDetail } from "#lib/api/repo.ts";
 	import Pending from "#lib/components/ui/Pending.svelte";
-	import User from "#lib/components/ui/User.svelte";
+	import CommitAuthor from "#lib/components/repo/CommitAuthor.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import { formatDateTime } from "#lib/format.ts";
 	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
@@ -115,11 +115,7 @@
 		)}
 			<span class={styles.commitDetailsRow()}>
 				<span class={styles.commitDetailsTitle()}>{label}</span>
-				{#if handle}
-					<User {did} {handle} size="regular" link />
-				{:else}
-					<User size="regular" handle={name} link {email} />
-				{/if}
+				<CommitAuthor {name} {email} {did} {handle} />
 			</span>
 		{/snippet}
 

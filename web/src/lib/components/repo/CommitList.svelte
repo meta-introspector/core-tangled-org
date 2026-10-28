@@ -1,13 +1,12 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
+	import CommitAuthor from "#lib/components/repo/CommitAuthor.svelte";
 	import CommitShaButton from "#lib/components/repo/CommitShaButton.svelte";
 	import CommitSubject from "#lib/components/repo/CommitSubject.svelte";
 	import CommitSignOff from "#lib/components/repo/CommitSignOff.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
-	import User from "#lib/components/ui/User.svelte";
-	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
@@ -56,38 +55,14 @@
 			>
 				{#if commit.authorHandle || commit.authorName || signOffsByCommit[commit.hash].length > 0}
 					<span class="flex items-center gap-xs">
-						{#if commit.authorHandle && commit.authorDid}
-							<ProfilePopover identifier={commit.authorDid} class="relative">
-								<User
-									did={commit.authorDid}
-									handle={commit.authorHandle}
-									size="small"
-									link
-								/>
-							</ProfilePopover>
-						{:else if commit.authorHandle}
-							<User
-								did={commit.authorDid}
-								handle={commit.authorHandle}
-								size="small"
-								link
-								class="relative"
-							/>
-						{:else if commit.authorName && commit.authorEmail && !commit.authorDid}
-							<a
-								href="mailto:{commit.authorEmail}"
-								class="relative inline-flex items-center text-inherit hover:underline"
-							>
-								<User handle={commit.authorName} size="small" link={false} />
-							</a>
-						{:else if commit.authorName}
-							<User
-								did={commit.authorDid}
-								handle={commit.authorName}
-								size="small"
-								link={false}
-							/>
-						{/if}
+						<CommitAuthor
+							name={commit.authorName}
+							email={commit.authorEmail}
+							did={commit.authorDid}
+							handle={commit.authorHandle}
+							size="small"
+							class="relative"
+						/>
 						{#if signOffsByCommit[commit.hash].length > 0}
 							<CommitSignOff
 								signOffs={signOffsByCommit[commit.hash]}
