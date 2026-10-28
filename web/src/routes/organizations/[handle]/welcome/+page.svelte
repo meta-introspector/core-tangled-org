@@ -5,7 +5,6 @@
 	import { page } from "$app/state";
 	import X from "$icon/x";
 	import OrganizationFinishStep from "#lib/components/organization/welcome/OrganizationFinishStep.svelte";
-	import OrganizationMembersStep from "#lib/components/organization/welcome/OrganizationMembersStep.svelte";
 	import OrganizationProfileStep, {
 		type OrganizationProfileDraft
 	} from "#lib/components/organization/welcome/OrganizationProfileStep.svelte";
@@ -16,7 +15,6 @@
 
 	const ORGANIZATION_STEPS = [
 		{ key: "profile", label: "Profile" },
-		{ key: "members", label: "Members" },
 		{ key: "finish", label: "Finish" }
 	] as const;
 	const LAST = ORGANIZATION_STEPS.length - 1;
@@ -36,7 +34,7 @@
 		draft.avatarFile !== null &&
 			[draft.description, draft.website].every((value) => value.trim() !== "")
 	);
-	const nextReady = $derived([profileComplete, true, true][step] ?? false);
+	const nextReady = $derived([profileComplete, true][step] ?? false);
 
 	const go = (to: number) => {
 		if (to < 0 || to > LAST) return;
@@ -73,8 +71,6 @@
 			{#snippet children(current)}
 				{#if current === 0}
 					<OrganizationProfileStep {draft} {handle} />
-				{:else if current === 1}
-					<OrganizationMembersStep />
 				{:else}
 					<OrganizationFinishStep />
 				{/if}
