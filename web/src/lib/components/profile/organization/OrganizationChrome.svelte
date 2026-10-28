@@ -18,10 +18,12 @@
 	import ProfileTabs from "#lib/components/profile/ProfileTabs.svelte";
 	import type { ProfileCounts } from "#lib/components/profile/types.ts";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import { avatarUrl } from "#lib/avatar.ts";
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
 	import LayerCard from "#lib/components/ui/LayerCard.svelte";
 	import LayerCardPrimary from "#lib/components/ui/LayerCardPrimary.svelte";
+	import { lightbox } from "#lib/lightbox.svelte.ts";
 
 	interface Props {
 		identity: { did: string; handle: string };
@@ -106,15 +108,37 @@
 				{/each}
 			</div>
 
-			<Avatar
-				did={identity.did}
-				handle={identity.handle}
-				moderation={gate.moderation}
-				size="full"
-				pixels={136}
-				loading="eager"
-				class="absolute top-20 left-1/2 z-10 size-34 -translate-x-1/2 bg-background-default sm:top-14.25"
-			/>
+			<button
+				type="button"
+				class={[
+					"absolute top-20 left-1/2 z-10 size-34 -translate-x-1/2 rounded-full sm:top-14.25",
+					!gate.masked && "cursor-zoom-in"
+				]}
+				aria-label="View {identity.handle}'s avatar"
+				disabled={gate.masked}
+				onclick={(event) =>
+					lightbox.show(
+						[
+							{
+								src: avatarUrl(identity.did),
+								alt: `${identity.handle}'s avatar`,
+								origin: event.currentTarget,
+								class: "aspect-square object-cover rounded-full!"
+							}
+						],
+						0
+					)}
+			>
+				<Avatar
+					did={identity.did}
+					handle={identity.handle}
+					moderation={gate.moderation}
+					size="full"
+					pixels={136}
+					loading="eager"
+					class="bg-background-default"
+				/>
+			</button>
 		</div>
 
 		<LayerCardPrimary padding="none" class="static overflow-visible">
