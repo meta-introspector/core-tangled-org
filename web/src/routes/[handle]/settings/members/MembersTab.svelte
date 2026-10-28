@@ -4,13 +4,17 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
 	import { leaveOrganization } from "#lib/api/organizations.ts";
 	import {
+		listMemberCollaborations,
 		listOrganizationMembers,
 		removeOrganizationMember,
+		type MemberCollaboration,
 		type OrganizationMember
 	} from "#lib/api/orgMembers.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
+	import { pluralize } from "#lib/format.ts";
 	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -18,7 +22,9 @@
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
+	import Modal from "#lib/components/ui/Modal.svelte";
 	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
+	import Spinner from "#lib/components/ui/Spinner.svelte";
 	import User from "#lib/components/ui/User.svelte";
 	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
 	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
@@ -49,12 +55,27 @@
 		return listOrganizationMembers(agent, did as Did);
 	});
 
-	const remove = createAction(async (member: OrganizationMember) => {
-		const agent = auth.agent;
-		if (!agent) return;
-		await removeOrganizationMember(agent, did as Did, member.did);
-		members.update((list) => list.filter((candidate) => candidate.did !== member.did));
-	});
+	const collaborations = createAction((member: OrganizationMember) =>
+		listMemberCollaborations(
+			createBobbinClient({ serviceUrl: auth.bobbinUrl }),
+			did as Did,
+			member.did
+		)
+	);
+
+	const remove = createAction(
+		async (
+			member: OrganizationMember,
+			repos: readonly MemberCollaboration[]
+		): Promise<string | null> => {
+			const agent = auth.agent;
+			if (!agent) return null;
+			const failed = await removeOrganizationMember(agent, did as Did, member.did, repos);
+			members.update((list) => list.filter((candidate) => candidate.did !== member.did));
+			if (failed.length === 0) return null;
+			return `${nameOf(member)} is still a collaborator on ${failed.map((repo) => repo.name).join(", ")}. Remove them in the access settings of each repository.`;
+		}
+	);
 
 	const leave = createAction(async () => {
 		const agent = auth.agent;
@@ -82,16 +103,22 @@
 	let removeConfirmOpen = $state(false);
 	let memberPendingRemoval = $state<OrganizationMember | null>(null);
 
+	const pendingCollaborations = $derived(collaborations.data ?? []);
+	const removingMemberOnly = $derived(
+		pendingCollaborations.length > 0 && remove.args?.[1].length === 0
+	);
+
 	const confirmRemove = (member: OrganizationMember) => {
 		if (remove.loading) return;
 		memberPendingRemoval = member;
 		removeConfirmOpen = true;
+		void collaborations.run(member);
 	};
 
-	const removeSelected = async () => {
+	const removeSelected = async (repos: readonly MemberCollaboration[]) => {
 		const pending = memberPendingRemoval;
 		if (!pending) return;
-		await remove.run(pending);
+		await remove.run(pending, repos);
 		if (!remove.error) removeConfirmOpen = false;
 	};
 </script>
@@ -116,7 +143,7 @@
 	</SettingsToolbar>
 
 	<ErrorAlert label={members.error} />
-	<ErrorAlert label={remove.error} />
+	<ErrorAlert label={remove.data ?? undefined} />
 	<ErrorAlert label={leave.error} />
 
 	{#if members.loading}
@@ -161,16 +188,69 @@
 	{/if}
 </div>
 
-<ConfirmModal
+<Modal
 	bind:open={removeConfirmOpen}
+	size={pendingCollaborations.length > 0 ? "wide" : "regular"}
 	title="Remove member?"
 	description={memberPendingRemoval
-		? `${nameOf(memberPendingRemoval)} will lose access to the repositories of this organization. An owner has to invite them back.`
+		? `${nameOf(memberPendingRemoval)} will no longer be able to act on behalf of this organization. An owner has to invite them back.`
 		: undefined}
-	confirmLabel="Remove"
-	loading={remove.loading}
-	onconfirm={removeSelected}
-/>
+>
+	{#if collaborations.loading}
+		<p class="flex items-center gap-xs typography-paragraph-small text-foreground-muted">
+			<Spinner class="size-4" />
+			Checking the repositories of this organization…
+		</p>
+	{:else if pendingCollaborations.length > 0 && memberPendingRemoval}
+		<div class="flex flex-col gap-xs">
+			<p class="text-foreground-muted">
+				{nameOf(memberPendingRemoval)} is also a collaborator on {pluralize(
+					pendingCollaborations.length,
+					"repository",
+					"repositories"
+				)} of this organization:
+			</p>
+			<ul class="flex max-h-40 flex-col gap-2xs overflow-y-auto">
+				{#each pendingCollaborations as repo (repo.repoDid)}
+					<li class="truncate font-medium">{repo.name}</li>
+				{/each}
+			</ul>
+		</div>
+	{/if}
+	<ErrorAlert label={collaborations.error} />
+	<ErrorAlert label={remove.error} />
+	{#snippet footer()}
+		{#if pendingCollaborations.length > 0}
+			<Button
+				class="flex-1"
+				loading={removingMemberOnly}
+				disabled={remove.loading}
+				onclick={() => removeSelected([])}
+			>
+				Continue without removal
+			</Button>
+		{:else}
+			<Button
+				class="flex-1"
+				disabled={remove.loading}
+				onclick={() => (removeConfirmOpen = false)}
+			>
+				Cancel
+			</Button>
+		{/if}
+		<Button
+			variant="destructive"
+			class="flex-1"
+			loading={remove.loading && !removingMemberOnly}
+			disabled={collaborations.loading || remove.loading}
+			onclick={() => removeSelected(pendingCollaborations)}
+		>
+			{pendingCollaborations.length > 0
+				? `Remove collaborator from ${pluralize(pendingCollaborations.length, "repo", "repos")}`
+				: "Remove"}
+		</Button>
+	{/snippet}
+</Modal>
 
 <ConfirmModal
 	bind:open={leaveConfirmOpen}
