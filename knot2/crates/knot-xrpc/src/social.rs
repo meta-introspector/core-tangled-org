@@ -647,7 +647,10 @@ pub(crate) async fn permission<H: HttpTransport, C: Clock>(
     actor: &AccountDid,
     repo: &RepoDid,
 ) -> Result<ContributionPermission, XrpcError> {
+    // HACK(boltless): REMOVE THIS!!!
+    // sweep repositories on startup instead
     let policy = ready(state.index.contribution_policy(repo), "registry")?
+        .map(|_| knot_types::RepoPolicy::new(repo.clone(), ContributionPolicy::Anyone))
         .ok_or_else(|| XrpcError::not_found("No such repository on this knot"))?;
     project_collaborators(state, repo).await?;
     let collaboration = state.index.collaboration_consent(repo, actor);
