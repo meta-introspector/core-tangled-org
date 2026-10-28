@@ -3,7 +3,7 @@ use std::str::FromStr;
 
 use jacquard_common::deps::codegen::unicode_segmentation::UnicodeSegmentation;
 use knot_types::{
-    AccountDid, AtUri, BranchName, RecordBody, RecordBodyError, RefName, UnixSeconds,
+    AccountDid, BranchName, RecordBody, RecordBodyError, RefName, UnixSeconds,
 };
 use serde::{Deserialize, Serialize, Serializer};
 
@@ -28,8 +28,6 @@ pub enum ProseError {
     TitleTooLong(usize),
     #[error("title of {0} graphemes is over the {MAX_TITLE_GRAPHEMES} grapheme limit")]
     TitleTooDense(usize),
-    #[error("body is empty")]
-    EmptyBody,
     #[error("body of {0} bytes is over the {MAX_BODY_BYTES} byte limit")]
     BodyTooLong(usize),
     #[error("body of {0} graphemes is over the {MAX_BODY_GRAPHEMES} grapheme limit")]
@@ -51,7 +49,7 @@ macro_rules! prose_text {
         text = $name:ident,
         limit = $limit:expr,
         graphemes = $graphemes:expr,
-        empty = $empty:ident,
+        $(empty = $empty:ident,)?
         long = $long:ident,
         dense = $dense:ident
     ) => {
@@ -62,11 +60,12 @@ macro_rules! prose_text {
         impl $name {
             pub fn new(text: impl Into<String>) -> Result<Self, ProseError> {
                 let text = text.into();
-                match (text.trim().is_empty(), text.len()) {
-                    (true, _) => Err(ProseError::$empty),
-                    (false, len) if len > $limit => Err(ProseError::$long(len)),
-                    (false, _) => match UnicodeSegmentation::graphemes(text.as_str(), true).count()
-                    {
+                $(if text.trim().is_empty() {
+                    return Err(ProseError::$empty);
+                })?
+                match text.len() {
+                    len if len > $limit => Err(ProseError::$long(len)),
+                    _ => match UnicodeSegmentation::graphemes(text.as_str(), true).count() {
                         counted if counted > $graphemes => Err(ProseError::$dense(counted)),
                         _ => Ok(Self(text)),
                     },
@@ -100,7 +99,6 @@ prose_text!(
     text = MarkdownBody,
     limit = MAX_BODY_BYTES,
     graphemes = MAX_BODY_GRAPHEMES,
-    empty = EmptyBody,
     long = BodyTooLong,
     dense = BodyTooDense
 );
@@ -173,7 +171,6 @@ pub struct TicketRecord {
     assignees: Option<Vec<AccountDid>>,
     target_branch: Option<TargetBranch>,
     created_at: CreatedAt,
-    references: Option<Vec<AtUri<String>>>,
     attachments: Option<Vec<crate::attachment::Attachment>>,
     editor: AccountDid,
 }
@@ -295,8 +292,8 @@ mod tests {
     }
 
     #[test]
-    fn absent_body_is_omitted_but_sent_empty_list_is_kept() {
-        let sent = prose(None, Some(Vec::new()));
+    fn absent_body_is_omitted() {
+        let sent = prose(None);
         let record = TicketRecord::new(
             sent,
             TicketState::Open,
@@ -326,10 +323,7 @@ mod tests {
             TicketTitle::new("  "),
             Err(ProseError::EmptyTitle)
         ));
-        assert!(matches!(
-            MarkdownBody::new("\n"),
-            Err(ProseError::EmptyBody)
-        ));
+        assert!(MarkdownBody::new("\n").is_ok());
         assert!(matches!(
             TicketTitle::new("k".repeat(MAX_TITLE_BYTES + 1)),
             Err(ProseError::TitleTooLong(_))

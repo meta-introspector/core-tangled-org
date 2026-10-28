@@ -190,8 +190,7 @@ fn prose(title: String, body: Option<String>) -> Result<Prose, XrpcError> {
     };
     Ok(Prose::new(
         RecordTicketTitle::new(title).map_err(unusable("title"))?,
-        body.filter(|body| !body.trim().is_empty())
-            .map(MarkdownBody::new)
+        body.map(MarkdownBody::new)
             .transpose()
             .map_err(unusable("body"))?,
     ))
