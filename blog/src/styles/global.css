@@ -26,7 +26,7 @@ html {
     }
 
     body {
-        @apply flex min-h-screen flex-col bg-background-default typography-paragraph-body text-foreground-default;
+        @apply flex min-h-screen flex-col bg-background-canvas typography-paragraph-body text-foreground-default;
         text-wrap-style: pretty;
     }
 
@@ -42,7 +42,7 @@ html {
 
 @layer components {
     .panel {
-        @apply rounded-md border border-border-default;
+        @apply rounded-md border border-border-default bg-background-default;
     }
 
     /* superlogical's masthead: title and subtitle read as one block, the
