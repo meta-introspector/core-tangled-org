@@ -8,6 +8,7 @@ interface Props {
 	title: string;
 	description: string;
 	image?: string;
+	video?: string;
 	type?: "website" | "article";
 	// a post's publication date and authors, for the article meta
 	published?: Date;
@@ -22,8 +23,9 @@ interface Props {
 	standard?: { rel: "site.standard.publication" | "site.standard.document"; uri: string };
 }
 
-const { title, description, image, type = "website", published, authors, markdown, jsonLd, noindex, standard } =
+const { title, description, image, video, type = "website", published, authors, markdown, jsonLd, noindex, standard } =
 	Astro.props;
+const ogType = video ? "video.other" : type;
 const canonical = new URL(Astro.url.pathname, Astro.site).href;
 const ogImage = image ?? "https://assets.tangled.network/tangled_og.png";
 // `<` escaped so a title can't close the script tag
@@ -48,13 +50,15 @@ const ldJson = jsonLd && JSON.stringify({ "@context": "https://schema.org", ...j
 		<link rel="icon" href={withBase("/favicon.svg")} type="image/svg+xml" />
 		<link rel="apple-touch-icon" href={withBase("/logos/dolly.png")} />
 		<meta property="og:site_name" content="Tangled" />
-		<meta property="og:type" content={type} />
+		<meta property="og:type" content={ogType} />
 		<meta property="og:title" content={title} />
 		<meta property="og:description" content={description} />
 		<meta property="og:url" content={canonical} />
 		<meta property="og:image" content={ogImage} />
 		<meta property="og:image:width" content="1200" />
 		<meta property="og:image:height" content="630" />
+		{video && <meta property="og:video" content={video} />}
+		{video && <meta property="og:video:secure_url" content={video} />}
 		<meta name="twitter:card" content="summary_large_image" />
 		<meta name="twitter:title" content={title} />
 		<meta name="twitter:description" content={description} />

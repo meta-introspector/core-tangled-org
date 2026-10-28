@@ -22,6 +22,7 @@ const posts = defineCollection({
 		announce: z.boolean().default(false),
 		date: z.coerce.date(),
 		image: z.string().url().optional(),
+		video: z.string().url().optional(),
 		draft: z.boolean().default(false),
 		authors: z
 			.array(

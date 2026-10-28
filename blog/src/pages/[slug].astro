@@ -15,7 +15,7 @@ export const getStaticPaths = async () =>
 
 const { post } = Astro.props;
 const { Content } = await render(post);
-const { title, subtitle, date, authors, image, draft, slug } = post.data;
+const { title, subtitle, date, authors, image, video, draft, slug } = post.data;
 const document = documentUri(post);
 ---
 
@@ -23,6 +23,7 @@ const document = documentUri(post);
 	title={`${title} · The Tangled Blog`}
 	description={subtitle}
 	{image}
+	{video}
 	type="article"
 	published={date}
 	authors={postAuthors(post)}
