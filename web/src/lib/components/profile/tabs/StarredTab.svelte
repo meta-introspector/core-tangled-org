@@ -12,17 +12,18 @@
 	import type { StarData } from "#lib/components/profile/types.ts";
 
 	interface Props {
+		initialPage: number;
 		initial: StarData[];
 		total: number;
 		did: string;
 	}
 
-	let { initial, total, did }: Props = $props();
+	let { initialPage, initial, total, did }: Props = $props();
 
 	const auth = getAuth();
 
 	const pager = createOffsetPager(
-		untrack(() => initial),
+		untrack(() => ({ page: initialPage, items: initial })),
 		PROFILE_PAGE_LIMIT,
 		(offset) => {
 			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });

@@ -8,8 +8,10 @@ import {
 	fetchStarredPage,
 	fetchPeoplePage,
 	fetchPinned,
-	fetchProfileActivity
+	fetchProfileActivity,
+	PROFILE_PAGE_LIMIT
 } from "#lib/components/profile/pages.ts";
+import { offsetFor, pageParam } from "#lib/pagination.ts";
 import type { PageLoad } from "./$types";
 
 const TABS = [
@@ -39,40 +41,48 @@ export const load: PageLoad = async (event) => {
 	const identity = Promise.resolve(parent.identity);
 	const profile = Promise.resolve(parent.profile);
 	const viewerDid = parent.auth?.did;
+	const page = pageParam(event.url);
+	const offset = offsetFor(page, PROFILE_PAGE_LIMIT);
 
 	switch (tab) {
 		case "repos": {
 			const q = event.url.searchParams.get("q")?.trim();
 			const repos = identity.then(({ did, handle }) =>
-				cached(`profile:${viewerDid}:${did}:repos:${q ?? ""}`, 30_000, () =>
+				cached(`profile:${viewerDid}:${did}:repos:${q ?? ""}:${page}`, 30_000, () =>
 					fetchReposPage(ctx, {
 						did: did as Did,
 						handle,
 						viewerDid,
-						q: q || undefined
+						q: q || undefined,
+						offset
 					}).then((page) => page.items)
 				)
 			);
-			return settle({ tab: "repos" as const, repos: stream(repos) });
+			return settle({ tab: "repos" as const, page, repos: stream(repos) });
 		}
 		case "strings": {
 			const strings = identity.then(({ did, handle }) =>
-				cached(`profile:${viewerDid}:${did}:strings`, 30_000, () =>
-					fetchStringsPage(ctx, { did: did as Did, handle }).then((page) => page.items)
-				)
-			);
-			return settle({ tab: "strings" as const, strings: stream(strings) });
-		}
-		case "followers":
-		case "following": {
-			const people = identity.then(({ did }) =>
-				cached(`profile:${viewerDid}:${did}:${tab}`, 30_000, () =>
-					fetchPeoplePage(ctx, { did: did as Did, viewerDid, direction: tab }).then(
+				cached(`profile:${viewerDid}:${did}:strings:${page}`, 30_000, () =>
+					fetchStringsPage(ctx, { did: did as Did, handle, offset }).then(
 						(page) => page.items
 					)
 				)
 			);
-			return settle({ tab, people: stream(people) });
+			return settle({ tab: "strings" as const, page, strings: stream(strings) });
+		}
+		case "followers":
+		case "following": {
+			const people = identity.then(({ did }) =>
+				cached(`profile:${viewerDid}:${did}:${tab}:${page}`, 30_000, () =>
+					fetchPeoplePage(ctx, {
+						did: did as Did,
+						viewerDid,
+						direction: tab,
+						offset
+					}).then((page) => page.items)
+				)
+			);
+			return settle({ tab, page, people: stream(people) });
 		}
 		case "vouches": {
 			// network vouches require viewer auth, fetched client-side in VouchTab
@@ -85,11 +95,13 @@ export const load: PageLoad = async (event) => {
 			return { tab: "settings" as const };
 		case "starred": {
 			const stars = identity.then(({ did }) =>
-				cached(`profile:${viewerDid}:${did}:starred`, 30_000, () =>
-					fetchStarredPage(ctx, { did: did as Did, viewerDid }).then((page) => page.items)
+				cached(`profile:${viewerDid}:${did}:starred:${page}`, 30_000, () =>
+					fetchStarredPage(ctx, { did: did as Did, viewerDid, offset }).then(
+						(page) => page.items
+					)
 				)
 			);
-			return settle({ tab: "starred" as const, stars: stream(stars) });
+			return settle({ tab: "starred" as const, page, stars: stream(stars) });
 		}
 		case "overview":
 		default: {

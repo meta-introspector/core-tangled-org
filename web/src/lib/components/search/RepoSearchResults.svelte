@@ -21,15 +21,16 @@
 
 	interface Props {
 		query: string;
+		initialPage: number;
 		initial: RepoSearchPage;
 	}
 
-	let { query, initial }: Props = $props();
+	let { query, initialPage, initial }: Props = $props();
 
 	const auth = getAuth();
 
 	const pager = createOffsetPager(
-		untrack(() => initial.items),
+		untrack(() => ({ page: initialPage, items: initial.items })),
 		REPO_SEARCH_LIMIT,
 		async (offset) => {
 			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });

@@ -14,10 +14,11 @@
 
 	interface Props {
 		query: string;
+		page: number;
 		results: RepoSearchOutcome | Promise<RepoSearchOutcome> | null;
 	}
 
-	let { query, results }: Props = $props();
+	let { query, page, results }: Props = $props();
 
 	let draft = $derived(query);
 </script>
@@ -48,7 +49,7 @@
 		<Pending key={results} {skeleton}>
 			{@const outcome = await results}
 			{#if outcome.result}
-				<RepoSearchResults {query} initial={outcome.result} />
+				<RepoSearchResults {query} initialPage={page} initial={outcome.result} />
 			{:else}
 				<EmptyState message={outcome.error} />
 			{/if}

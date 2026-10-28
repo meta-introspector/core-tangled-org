@@ -107,7 +107,7 @@
 				{#if args.type === "code"}
 					<CodeSearchTab query={args.query} />
 				{:else}
-					<RepoSearchTab query={args.query} results={args.repos ?? null} />
+					<RepoSearchTab query={args.query} page={1} results={args.repos ?? null} />
 				{/if}
 			</main>
 		</div>

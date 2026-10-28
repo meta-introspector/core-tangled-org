@@ -18,12 +18,12 @@ export const pageRows = (page: number, limit: number, total?: number): number =>
 	total === undefined ? limit : Math.min(limit, Math.max(1, total - (page - 1) * limit));
 
 export const createOffsetPager = <T>(
-	initial: T[],
+	initial: { page: number; items: T[] },
 	limit: number,
 	load: (offset: number) => Promise<T[]>
 ): OffsetPager<T> => {
-	let state = $state<PagerState>({ kind: "at-page", page: 1 });
-	let pages = $state<Record<number, T[]>>({ 1: initial });
+	let state = $state<PagerState>({ kind: "at-page", page: initial.page });
+	let pages = $state<Record<number, T[]>>({ [initial.page]: initial.items });
 
 	// point to the target page immediately so the skeleton and footer follow the click
 	const select = async (target: number) => {

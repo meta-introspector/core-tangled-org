@@ -1,4 +1,4 @@
-export const pageParam = (url: URL): number => {
+export const pageParam = (url: { searchParams: Pick<URLSearchParams, "get"> }): number => {
 	const raw = url.searchParams.get("page") ?? "";
 	const parsed = /^\d+$/.test(raw) ? Number(raw) : 1;
 	return parsed >= 1 ? parsed : 1;

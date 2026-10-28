@@ -17,19 +17,20 @@
 	import { repoKey, type RepoCardData } from "#lib/components/profile/types.ts";
 
 	interface Props {
+		initialPage: number;
 		initial: RepoCardData[];
 		total: number;
 		did: string;
 		handle: string;
 	}
 
-	let { initial, total, did, handle }: Props = $props();
+	let { initialPage, initial, total, did, handle }: Props = $props();
 
 	const auth = getAuth();
 
 	const searchQuery = $derived(page.url.searchParams.get("q") ?? "");
 	const pager = createOffsetPager(
-		untrack(() => initial),
+		untrack(() => ({ page: initialPage, items: initial })),
 		PROFILE_PAGE_LIMIT,
 		(offset) => {
 			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });

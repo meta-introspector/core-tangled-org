@@ -9,7 +9,7 @@
 </script>
 
 <script lang="ts" generics="T">
-	import type { Snippet } from "svelte";
+	import { untrack, type Snippet } from "svelte";
 	import Bones, { type BonesCapture } from "#lib/components/ui/Bones.svelte";
 	import Error from "#lib/components/ui/Error.svelte";
 	import Pagination from "#lib/components/ui/Pagination.svelte";
@@ -17,6 +17,7 @@
 	import ListViewSwitch from "#lib/components/profile/ListViewSwitch.svelte";
 	import { listView } from "#lib/components/profile/listView.svelte.ts";
 	import { pageRows, type OffsetPager } from "#lib/components/profile/pagination.svelte.ts";
+	import { currentPage, pushPage } from "#lib/pagination.svelte.ts";
 
 	interface Props {
 		pager: OffsetPager<T>;
@@ -49,6 +50,25 @@
 	}: Props = $props();
 
 	const loading = $derived(pager.state.kind === "loading");
+
+	const follow = async (target: number): Promise<void> => {
+		await pager.select(target);
+		const next = currentPage();
+		if (next !== target) return follow(next);
+	};
+
+	$effect(() => {
+		const target = currentPage();
+		untrack(() => void follow(target));
+	});
+
+	const select = async (target: number) => {
+		const from = currentPage();
+		await pager.select(target);
+		if (currentPage() !== from) return follow(currentPage());
+		if (target !== from && pager.state.kind === "at-page" && pager.state.page === target)
+			pushPage(target);
+	};
 </script>
 
 {#snippet actions()}
@@ -83,7 +103,7 @@
 					total={pages}
 					labels
 					disabled={loading}
-					onchange={pager.select}
+					onchange={(target) => void select(target)}
 					class="gap-lg"
 				/>
 			</div>

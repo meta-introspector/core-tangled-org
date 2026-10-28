@@ -28,7 +28,7 @@ describe("profile pagination counts", () => {
 
 	it("jumps to a page in one fetch", async () => {
 		const requested: number[] = [];
-		const pager = createOffsetPager(["first"], 30, async (offset) => {
+		const pager = createOffsetPager({ page: 1, items: ["first"] }, 30, async (offset) => {
 			requested.push(offset);
 			return [`page at ${offset}`];
 		});
@@ -47,7 +47,7 @@ describe("profile pagination counts", () => {
 	it("keeps pager lifecycle in one state", async () => {
 		let release!: (items: string[]) => void;
 		const pager = createOffsetPager(
-			["first"],
+			{ page: 1, items: ["first"] },
 			30,
 			() => new Promise<string[]>((resolve) => (release = resolve))
 		);
@@ -61,7 +61,7 @@ describe("profile pagination counts", () => {
 		await loading;
 		expect(pager.state).toEqual({ kind: "at-page", page: 2 });
 
-		const failing = createOffsetPager(["first"], 30, async () => {
+		const failing = createOffsetPager({ page: 1, items: ["first"] }, 30, async () => {
 			throw new Error("nope");
 		});
 		await failing.select(2);

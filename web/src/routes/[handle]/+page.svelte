@@ -65,6 +65,7 @@
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}
 		<RepoListTab
+			initialPage={data.page}
 			initial={await data.repos}
 			total={counts.repos}
 			did={identity.did}
@@ -83,7 +84,12 @@
 		{/snippet}
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}
-		<StarredTab initial={await data.stars} total={counts.stars} did={identity.did} />
+		<StarredTab
+			initialPage={data.page}
+			initial={await data.stars}
+			total={counts.stars}
+			did={identity.did}
+		/>
 	</Pending>
 {:else if data.tab === "strings"}
 	<Pending>
@@ -98,6 +104,7 @@
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}
 		<StringListTab
+			initialPage={data.page}
 			initial={await data.strings}
 			total={counts.strings}
 			did={identity.did}
@@ -112,6 +119,7 @@
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}
 		<PeopleTab
+			initialPage={data.page}
 			initial={await data.people}
 			total={counts.followers}
 			did={identity.did}
@@ -128,6 +136,7 @@
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}
 		<PeopleTab
+			initialPage={data.page}
 			initial={await data.people}
 			total={counts.following}
 			did={identity.did}

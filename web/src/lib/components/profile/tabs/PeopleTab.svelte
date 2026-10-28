@@ -10,6 +10,7 @@
 	import type { PersonData } from "#lib/components/profile/types.ts";
 
 	interface Props {
+		initialPage: number;
 		initial: PersonData[];
 		total: number;
 		did: string;
@@ -18,12 +19,12 @@
 		emptyMessage: string;
 	}
 
-	let { initial, total, did, direction, title, emptyMessage }: Props = $props();
+	let { initialPage, initial, total, did, direction, title, emptyMessage }: Props = $props();
 
 	const auth = getAuth();
 
 	const pager = createOffsetPager(
-		untrack(() => initial),
+		untrack(() => ({ page: initialPage, items: initial })),
 		PROFILE_PAGE_LIMIT,
 		(offset) => {
 			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });

@@ -104,6 +104,7 @@
 		component: RepoListTab,
 		tags: ["autodocs"],
 		args: {
+			initialPage: 1,
 			initial: repos,
 			total: repos.length,
 			did: "did:plc:david",
