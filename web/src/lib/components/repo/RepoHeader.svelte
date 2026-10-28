@@ -125,8 +125,6 @@
 							{resolvedSource.ownerHandle}/{resolvedSource.name}
 						</a>
 					</span>
-				{:else if !repo.description && !website && topics.length === 0}
-					<span class="italic">This repository has no description</span>
 				{/if}
 			</Pending>
 

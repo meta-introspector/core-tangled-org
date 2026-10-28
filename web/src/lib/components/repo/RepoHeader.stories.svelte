@@ -44,16 +44,6 @@
 
 	const manyTopics = Array.from({ length: 20 }, (_, i) => `topic-${i + 1}`);
 
-	const noPlaceholderWhenForked = async ({ canvas }: PlayContext) => {
-		await canvas.findByText("forked from");
-		expect(canvas.queryByText("This repository has no description")).toBe(null);
-	};
-
-	const placeholderWhenTrulyEmpty = async ({ canvas }: PlayContext) => {
-		const placeholder = await canvas.findByText("This repository has no description");
-		expect(placeholder).toBeTruthy();
-	};
-
 	const signedOutStars = async ({
 		canvas
 	}: Pick<StoryContext<Record<string, unknown>>, "canvas">) => {
@@ -74,13 +64,13 @@
 <Story name="Full metadata" asChild play={groupsShareAHeight}>
 	<RepoHeader {repo} {counts} />
 </Story>
-<Story name="No description or website, still a fork" asChild play={noPlaceholderWhenForked}>
+<Story name="No description or website, still a fork" asChild>
 	<RepoHeader
 		repo={{ ...repo, description: undefined, website: undefined, topics: [] }}
 		{counts}
 	/>
 </Story>
-<Story name="No metadata at all" asChild play={placeholderWhenTrulyEmpty}>
+<Story name="No metadata at all" asChild>
 	<RepoHeader
 		repo={{
 			...repo,
