@@ -51,6 +51,20 @@
 		}
 	];
 
+	const repos: RecentItemData[] = [
+		["tangled.org", "core"],
+		["okami.mom", "albedo"],
+		["oppi.li", "tarp"],
+		["alice.tngl.sh", "spindle"],
+		["bob.tngl.sh", "knot"]
+	].map(([ownerHandle, name], index) => ({
+		kind: "repo",
+		visited: `2025-06-0${5 - index}T09:00:00Z`,
+		ownerHandle,
+		ownerDid: "did:plc:3p7ejjxnufohsygt5vbyxb2i",
+		name
+	}));
+
 	const { Story } = defineMeta({
 		title: "Timeline/RecentsPreview",
 		component: RecentsPreview,
@@ -65,7 +79,7 @@
 
 <Story
 	name="Skeleton fixture"
-	args={{ items: items.slice(0, 5) }}
+	args={{ items: repos }}
 	parameters={{
 		bones: {
 			class: "w-full max-w-100"
@@ -73,9 +87,9 @@
 	}}
 >
 	{#snippet template()}
-		<div class="relative flex flex-col rounded-b bg-background-default">
-			<div class="absolute inset-y-0 w-px bg-border-default" style="left: 1.125rem"></div>
-			{#each items.slice(0, 5) as item (recentPath(item))}
+		<div class="relative flex flex-col rounded-b bg-background-default p-2xs">
+			<div class="absolute inset-y-0 w-px bg-border-default" style="left: 1.375rem"></div>
+			{#each repos as item (recentPath(item))}
 				<RecentItem {item} />
 			{/each}
 		</div>
