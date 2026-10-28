@@ -109,7 +109,7 @@
 					</p>
 					<p>
 						<a
-							href="https://docs.tangled.org"
+							href="https://tangled.org/docs/"
 							target="_blank"
 							rel="noopener noreferrer"
 							class="inline-flex items-center gap-2xs"

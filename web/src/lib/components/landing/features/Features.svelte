@@ -23,7 +23,7 @@
 						top of each other and ship faster with interdiff code-reviews. Tangled
 						natively supports stacking using Jujutsu.
 					</p>
-					<LearnMore href="https://blog.tangled.org/stacking/" />
+					<LearnMore href="https://tangled.org/blog/stacking/" />
 				{/snippet}
 				{#snippet stage()}<PrCard />{/snippet}
 			</Beat>
@@ -35,9 +35,7 @@
 						own machines with spindles. Don't want to self-host? All are welcome on our
 						hosted instances.
 					</p>
-					<LearnMore
-						href="https://docs.tangled.org/knot-self-hosting-guide#knot-self-hosting-guide"
-					/>
+					<LearnMore href="https://tangled.org/docs/knots/self-hosting/" />
 				{/snippet}
 				{#snippet stage()}<GlobeCard />{/snippet}
 			</Beat>
@@ -49,7 +47,7 @@
 						up services like Postgres and Redis. Inputs are cached, making subsequent
 						runs quick.
 					</p>
-					<LearnMore href="https://blog.tangled.org/spindle-microvm/" />
+					<LearnMore href="https://tangled.org/blog/spindle-microvm/" />
 				{/snippet}
 				{#snippet stage()}<CiDevice />{/snippet}
 			</Beat>
@@ -61,7 +59,7 @@
 						contributor, vouch for them. A shield icon is shown against their profile to
 						let your circle know that you trust them.
 					</p>
-					<LearnMore href="https://blog.tangled.org/vouching/" />
+					<LearnMore href="https://tangled.org/blog/vouching/" />
 				{/snippet}
 				{#snippet stage()}<VouchCard />{/snippet}
 			</Beat>
@@ -74,7 +72,7 @@
 						agents can write them as easily as you, and each one is signed by whoever
 						made it.
 					</p>
-					<LearnMore href="https://docs.tangled.org/reference/records/" />
+					<LearnMore href="https://tangled.org/docs/reference/records/" />
 				{/snippet}
 				{#snippet stage()}<AgentCard />{/snippet}
 			</Beat>

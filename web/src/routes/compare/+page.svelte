@@ -147,7 +147,7 @@
 		no: "Not supported"
 	};
 
-	const DOCS = "https://docs.tangled.org";
+	const DOCS = "https://tangled.org/docs";
 </script>
 
 <Meta

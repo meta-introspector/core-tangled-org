@@ -14,8 +14,8 @@ export interface SiteLink {
 	reload?: boolean;
 }
 
-const BLOG = "https://blog.tangled.org";
-const DOCS = "https://docs.tangled.org";
+const BLOG = "https://tangled.org/blog";
+const DOCS = "https://tangled.org/docs";
 const CONTACT = "team@tangled.org";
 
 export const NAV: SiteLink[] = [

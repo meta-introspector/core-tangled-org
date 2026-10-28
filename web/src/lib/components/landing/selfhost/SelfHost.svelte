@@ -166,9 +166,9 @@
 {#snippet step1()}
 	You can self-host any part of Tangled: repository hosting using {@render em(
 		"knots",
-		"https://docs.tangled.org/quick-start-guide#create-a-repository"
+		"https://tangled.org/docs/knots/self-hosting/"
 	)}, CI using
-	{@render em("spindles", "https://docs.tangled.org/spindles#spindles")}, or custom clients.
+	{@render em("spindles", "https://tangled.org/docs/spindles/self-hosting/")}, or custom clients.
 {/snippet}
 
 {#snippet step2()}
