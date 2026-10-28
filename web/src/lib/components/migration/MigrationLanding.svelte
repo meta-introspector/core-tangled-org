@@ -98,6 +98,13 @@
 
 	const status = $derived.by(() => {
 		if (waiting) return "Waiting for Tangled to switch you over…";
+		if (progress?.resumesAt) {
+			const at = new Date(progress.resumesAt).toLocaleTimeString([], {
+				hour: "numeric",
+				minute: "2-digit"
+			});
+			return `Your PDS limits how fast records can be written. Continuing at ${at}…`;
+		}
 		if (progress?.phase === "reading") return "Reading records…";
 		if (progress?.phase === "blobs") {
 			return `Copying files (${progress.done} of ${progress.total})`;

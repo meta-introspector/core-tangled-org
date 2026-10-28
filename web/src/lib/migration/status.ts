@@ -34,7 +34,7 @@ export const migrationPending = async (
 	return sameOrigin(doc.pds, config.liarPdsUrl);
 };
 
-const sleep = (ms: number, signal?: AbortSignal) =>
+export const sleep = (ms: number, signal?: AbortSignal) =>
 	new Promise<void>((done, fail) => {
 		if (signal?.aborted) return fail(signal.reason);
 		const onAbort = () => {

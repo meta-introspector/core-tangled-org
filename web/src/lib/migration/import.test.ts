@@ -40,8 +40,15 @@ const fakePds = ({
 	scope = `atproto repo:org.tangled.feed.star repo:org.tangled.actor.profile ${unmark}`,
 	aud = "https://pds.test",
 	failApplyOnCall,
+	rateLimit,
 	sniffedMimeType = "application/octet-stream"
-}: { scope?: string; aud?: string; failApplyOnCall?: number; sniffedMimeType?: string } = {}) => {
+}: {
+	scope?: string;
+	aud?: string;
+	failApplyOnCall?: number;
+	rateLimit?: { onCall: number; resetSeconds: number };
+	sniffedMimeType?: string;
+} = {}) => {
 	const records = new Map<string, unknown>();
 	let applyCalls = 0;
 	const batchSizes: number[] = [];
@@ -86,6 +93,15 @@ const fakePds = ({
 					applyCalls++;
 					if (applyCalls === failApplyOnCall)
 						return json({ error: "InternalServerError" }, 500);
+					if (applyCalls === rateLimit?.onCall) {
+						return new Response(JSON.stringify({ error: "RateLimitExceeded" }), {
+							status: 429,
+							headers: {
+								"content-type": "application/json",
+								"ratelimit-reset": String(rateLimit.resetSeconds)
+							}
+						});
+					}
 					batchSizes.push(body.writes.length);
 					for (const write of body.writes)
 						records.set(`${write.collection}/${write.rkey}`, write.value);
@@ -153,6 +169,32 @@ describe("importFromLiar", () => {
 		expect(pds.records.get(`org.tangled.feed.star/${records[0]!.rkey}`)).toEqual({
 			edited: true
 		});
+	});
+
+	it("waits until the pds's rate limit resets and carries on", async () => {
+		vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+		try {
+			const resetSeconds = Math.ceil(Date.now() / 1000) + 60;
+			const pds = fakePds({ rateLimit: { onCall: 2, resetSeconds } });
+			const fetch = liarFetchFor(Array.from({ length: 150 }, (_, index) => star(index)));
+			const waits: number[] = [];
+			const running = importFromLiar(pds.agent, {
+				liarPdsUrl,
+				bobbinUrl,
+				fetch,
+				onProgress: ({ resumesAt }) => void (resumesAt && waits.push(resumesAt))
+			});
+
+			await vi.waitFor(() => expect(waits).toEqual([resetSeconds * 1000]));
+			await vi.advanceTimersByTimeAsync(resetSeconds * 1000 - Date.now() - 1);
+			expect(pds.records.size).toBe(100);
+			await vi.advanceTimersByTimeAsync(1);
+
+			expect(await running).toEqual({ written: 150, skipped: 0 });
+			expect(pds.batchSizes).toEqual([100, 50]);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("stops before writing anything when the grant misses a collection", async () => {

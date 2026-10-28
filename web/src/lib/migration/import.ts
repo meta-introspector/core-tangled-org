@@ -1,4 +1,4 @@
-import { ok } from "@atcute/client";
+import { ClientResponseError, ok } from "@atcute/client";
 import { mainSchema as applyWritesSchema } from "@atcute/atproto/types/repo/applyWrites";
 import { mainSchema as listRecordsSchema } from "@atcute/atproto/types/repo/listRecords";
 import { mainSchema as uploadBlobSchema } from "@atcute/atproto/types/repo/uploadBlob";
@@ -16,12 +16,13 @@ import {
 	readLiarRecords,
 	type LiarRecord
 } from "#lib/migration/liar.ts";
-import { sameOrigin } from "#lib/migration/status.ts";
+import { sameOrigin, sleep } from "#lib/migration/status.ts";
 
 // xrpc-server's default json body limit is 100 kb
 const MAX_WRITES = 100;
 const MAX_BATCH_BYTES = 90 * 1024;
 const LIST_PAGE = 100;
+const MIN_RATE_LIMIT_WAIT = 10_000;
 const UNMARK = nsidOf("org.tangled.foster.unmarkLiarAccount");
 
 export interface ImportProgress {
@@ -29,6 +30,8 @@ export interface ImportProgress {
 	done: number;
 	total: number;
 	overall: { done: number; total: number };
+	// set while the pds holds the import back
+	resumesAt?: number;
 }
 
 export class MigrationScopeError extends Error {
@@ -147,6 +150,28 @@ const withStoredMimeTypes = (value: unknown, stored: ReadonlyMap<string, string>
 	);
 };
 
+// a pds caps writes per hour, so a big import waits out the window instead of failing
+const throttled = async <T>(
+	call: () => Promise<T>,
+	onWait: (resumesAt: number) => void,
+	signal?: AbortSignal
+): Promise<T> => {
+	for (;;) {
+		try {
+			return await call();
+		} catch (cause) {
+			if (!(cause instanceof ClientResponseError) || cause.status !== 429) throw cause;
+			const reset = Number(cause.headers.get("ratelimit-reset")) * 1000;
+			const resumesAt = Math.max(
+				Number.isFinite(reset) ? reset : 0,
+				Date.now() + MIN_RATE_LIMIT_WAIT
+			);
+			onWait(resumesAt);
+			await sleep(resumesAt - Date.now(), signal);
+		}
+	}
+};
+
 // goes after the import, hydrant drops the user from liar as soon as this lands
 export const unmarkLiarAccount = async (
 	agent: OAuthUserAgent,
@@ -204,14 +229,22 @@ export const importFromLiar = async (
 	const blobs = await listLiarBlobs(liarPdsUrl, agent.sub, { fetch, signal });
 	const batches = batchWrites(writes);
 	const overall = { done: 0, total: blobs.length + batches.length };
-	const report = (phase: "blobs" | "importing", done: number, total: number) =>
-		onProgress?.({ phase, done, total, overall: { ...overall } });
+	const report = (
+		phase: "blobs" | "importing",
+		done: number,
+		total: number,
+		resumesAt?: number
+	) => onProgress?.({ phase, done, total, overall: { ...overall }, resumesAt });
 
 	const stored = new Map<string, string>();
 	report("blobs", 0, blobs.length);
 	for (const [i, cid] of blobs.entries()) {
 		const input = await fetchLiarBlob(liarPdsUrl, agent.sub, cid, { fetch, signal });
-		const { blob } = await ok(client.call(uploadBlobSchema, { input, signal }));
+		const { blob } = await throttled(
+			() => ok(client.call(uploadBlobSchema, { input, signal })),
+			(resumesAt) => report("blobs", i, blobs.length, resumesAt),
+			signal
+		);
 		stored.set(blob.ref.$link, blob.mimeType);
 		overall.done++;
 		report("blobs", i + 1, blobs.length);
@@ -225,8 +258,16 @@ export const importFromLiar = async (
 			...write,
 			value: withStoredMimeTypes(write.value, stored) as CreateWrite["value"]
 		}));
-		await ok(
-			client.call(applyWritesSchema, { input: { repo: agent.sub, writes: fixed }, signal })
+		await throttled(
+			() =>
+				ok(
+					client.call(applyWritesSchema, {
+						input: { repo: agent.sub, writes: fixed },
+						signal
+					})
+				),
+			(resumesAt) => report("importing", done, writes.length, resumesAt),
+			signal
 		);
 		done += batch.length;
 		overall.done++;
