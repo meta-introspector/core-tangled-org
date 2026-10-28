@@ -99,10 +99,11 @@ macro_rules! social_kinds {
             collection: &knot_types::RecordCollection,
             creation: $crate::Creation,
             record: knot_types::RecordBody,
+            edits: Vec<($crate::Editing, knot_types::RecordBody)>,
         ) -> Result<Option<$crate::Settled>, $crate::SettleError> {
             match collection.as_str() {
                 $(<$body as $crate::SocialBody>::COLLECTION => $crate::social::settle::<$body>(
-                    store, home, repo, signer, creation, record,
+                    store, home, repo, signer, creation, record, edits,
                 )
                 .map(Some),)+
                 _ => Ok(None),

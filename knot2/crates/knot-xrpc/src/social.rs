@@ -1024,14 +1024,30 @@ pub(crate) fn convert_seeded(
         }
     }
     for version in seeded {
-        let (author, created_at, seeded_number) = match &version.seeded {
-            crate::foster::Seeded {
-                author,
-                created_at,
-                number,
-                ..
-            } => (author.clone(), *created_at, *number),
-        };
+        let seeds = crate::foster::seeds_of(&store, version.object)?;
+        let first = seeds
+            .first()
+            .ok_or_else(|| XrpcError::internal("a seeded record has no seed"))?;
+        let (author, created_at, seeded_number) =
+            (first.author.clone(), first.created_at, first.number);
+        let first_body = tree_body(&store, &seed_type, version.object, first.produces)?
+            .ok_or_else(|| XrpcError::internal("a seeded record has no body"))?;
+        let edits = seeds
+            .windows(2)
+            .map(|pair| {
+                let body = tree_body(&store, &seed_type, version.object, pair[1].produces)?
+                    .ok_or_else(|| XrpcError::internal("a seeded record has no body"))?;
+                Ok((
+                    Editing {
+                        author: pair[1].author.clone(),
+                        from: pair[0].produces,
+                        produces: pair[1].produces,
+                        edited_at: pair[1].created_at,
+                    },
+                    body,
+                ))
+            })
+            .collect::<Result<Vec<_>, XrpcError>>()?;
         let body = tree_body(&store, &seed_type, version.object, version.produces)?
             .ok_or_else(|| XrpcError::internal("a seeded record has no body"))?;
         let taken = spent.entry(version.address.collection().clone()).or_default();
@@ -1083,7 +1099,7 @@ pub(crate) fn convert_seeded(
             number,
             parent: None,
             created_at,
-            produces: version.produces,
+            produces: first.produces,
         };
         let outcome = knot_cobs::settle_stored(
             &store,
@@ -1092,7 +1108,8 @@ pub(crate) fn convert_seeded(
             signer,
             &collection,
             creation,
-            body.clone(),
+            first_body,
+            edits,
         )?
         .ok_or_else(|| {
             XrpcError::bad_gateway(format!(

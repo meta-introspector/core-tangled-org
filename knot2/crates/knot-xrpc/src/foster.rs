@@ -905,6 +905,19 @@ pub(crate) fn seeded_versions(store: &CobStore) -> Result<Vec<SeededVersion>, Xr
         .map(|versions| versions.into_iter().flatten().collect())
 }
 
+pub(crate) fn seeds_of(store: &CobStore, object: CobId) -> Result<Vec<Seeded>, XrpcError> {
+    store
+        .changes_of(&seed_type_name(), object, HistoryModel::Convergent, None)?
+        .changes
+        .iter()
+        .filter_map(|change| match SeedChange::decode(change.payload()) {
+            Ok(SeedChange::Seed(seeded)) => Some(Ok(seeded)),
+            Ok(SeedChange::Erase(_)) => None,
+            Err(error) => Some(Err(XrpcError::internal(error.to_string()))),
+        })
+        .collect()
+}
+
 pub(crate) fn history_of(type_name: &knot_types::TypeName) -> Option<HistoryModel> {
     (type_name.as_str() == SeedChange::TYPE)
         .then_some(HistoryModel::Convergent)

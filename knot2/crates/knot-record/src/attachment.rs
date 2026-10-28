@@ -262,8 +262,8 @@ struct BlobInput {
 
 #[derive(Serialize)]
 struct AttachmentEncoding {
-    #[serde(rename = "$type", skip_serializing_if = "Option::is_none")]
-    kind: Option<&'static str>,
+    #[serde(rename = "$type")]
+    kind: &'static str,
     r#ref: BlobCid,
     #[serde(rename = "mimeType")]
     mime: String,
@@ -273,7 +273,7 @@ struct AttachmentEncoding {
 impl Serialize for Attachment {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         AttachmentEncoding {
-            kind: Some("blob"),
+            kind: "blob",
             r#ref: self.cid,
             mime: self.mime.as_str().to_owned(),
             size: self.size,
@@ -293,7 +293,7 @@ impl Serialize for EmbedRef<'_> {
         map.serialize_entry(
             kind.field(),
             &AttachmentEncoding {
-                kind: None,
+                kind: "blob",
                 r#ref: self.0.cid,
                 mime: self.0.mime.as_str().to_owned(),
                 size: self.0.size,

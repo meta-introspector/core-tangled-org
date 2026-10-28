@@ -114,6 +114,7 @@ pub(crate) fn settle<B: SocialBody>(
     signer: &dyn Signer,
     creation: Creation,
     record: RecordBody,
+    edits: Vec<(Editing, RecordBody)>,
 ) -> Result<Settled, SettleError> {
     let created_at = creation.created_at;
     let body = B::from_stored(&record).map_err(SettleError::Stored)?;
@@ -131,26 +132,45 @@ pub(crate) fn settle<B: SocialBody>(
         })
         .find_map(Result::transpose)
         .transpose()?;
-    match existing {
+    let versions: Vec<RecordCid> = std::iter::once(creation.produces)
+        .chain(edits.iter().map(|(editing, _)| editing.produces))
+        .collect();
+    let object = match existing {
         None => {
             let materialized = Materialized {
                 change: SocialChange::Open { creation, body },
                 record: Record::version(record),
             };
             let approved = Approved::signed_by(&cx, materialized)?;
-            store.create_approved::<SocialCob<B>>(home, &approved, signer, created_at)?;
-            Ok(Settled::AtSeed)
+            store
+                .create_approved::<SocialCob<B>>(home, &approved, signer, created_at)?
+                .object
         }
-        Some(object) => {
-            let state = store.get::<SocialCob<B>>(object)?;
-            let current = state.state().object().and_then(|live| live.version());
-            if current != Some(creation.produces) {
-                Ok(Settled::Superseded)
-            } else {
-                Ok(Settled::AtSeed)
-            }
-        }
+        Some(object) => object,
+    };
+    let current = store
+        .get::<SocialCob<B>>(object)?
+        .state()
+        .object()
+        .and_then(|live| live.version());
+    let Some(at) = versions.iter().rposition(|version| Some(*version) == current) else {
+        return Ok(Settled::Superseded);
+    };
+    for (editing, record) in edits.into_iter().skip(at) {
+        let edited_at = editing.edited_at;
+        let editor = editing.author.clone();
+        let cx = WriteContext::new(&editor, repo, permission);
+        let materialized = Materialized {
+            change: SocialChange::Edit {
+                editing,
+                body: B::from_stored(&record).map_err(SettleError::Stored)?,
+            },
+            record: Record::version(record),
+        };
+        let approved = Approved::signed_by(&cx, materialized)?;
+        store.append_approved::<SocialCob<B>>(home, object, &approved, signer, edited_at)?;
     }
+    Ok(Settled::AtSeed)
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", content = "data", rename_all = "snake_case")]
