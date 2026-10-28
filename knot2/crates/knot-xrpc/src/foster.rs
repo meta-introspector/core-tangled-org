@@ -337,11 +337,13 @@ impl KnotAuthored for SeedChange {}
 struct Foster<H, C> {
     state: Arc<XrpcState<H, C>>,
     skip_knot_service: bool,
+    skip_origin_checks: bool,
 }
 
 pub fn router<H: HttpTransport, C: Clock>(
     state: Arc<XrpcState<H, C>>,
     skip_knot_service: bool,
+    skip_origin_checks: bool,
 ) -> Router {
     let limits = state.byte_limits.patch.get();
     let limiter = Arc::clone(&state);
@@ -360,6 +362,7 @@ pub fn router<H: HttpTransport, C: Clock>(
         .with_state(Arc::new(Foster {
             state,
             skip_knot_service,
+            skip_origin_checks,
         }))
 }
 
@@ -497,7 +500,15 @@ async fn ack_handover<H: HttpTransport, C: Clock>(
         return Ok((StatusCode::OK, Json(serde_json::json!({}))).into_response());
     }
 
-    let origin = origin_knot_url(state, &input.repo_did, foster.skip_knot_service).await?;
+    let origin = if foster.skip_origin_checks {
+        tracing::warn!(
+            repo = %input.repo_did,
+            "the foster_ack_skip_origin_checks knob is set, so the ack retires the shadow without the origin checks"
+        );
+        None
+    } else {
+        origin_knot_url(state, &input.repo_did, foster.skip_knot_service).await?
+    };
     if let Some(origin) = origin {
         let key = origin_key(state, &origin).await?;
         let signed = AckSigned {
@@ -560,7 +571,11 @@ async fn origin_knot_url<H: HttpTransport, C: Clock>(
             url.as_str()
         )));
     }
-    Ok(Some(url))
+    let mut origin = url;
+    origin.set_path("/");
+    origin.set_query(None);
+    origin.set_fragment(None);
+    Ok(Some(origin))
 }
 
 async fn origin_key<H: HttpTransport, C: Clock>(

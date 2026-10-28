@@ -531,6 +531,8 @@ pub struct SocialConfig {
     /// outside that upgrade.
     #[config(env = "KNOT_SOCIAL_FOSTER_ACK_SKIP_KNOT_SERVICE", default = false)]
     pub foster_ack_skip_knot_service: bool,
+    #[config(env = "KNOT_SOCIAL_FOSTER_ACK_SKIP_ORIGIN_CHECKS", default = false)]
+    pub foster_ack_skip_origin_checks: bool,
 }
 
 #[derive(Debug, Config)]
@@ -1477,6 +1479,7 @@ mod tests {
                 foster_url: String::new(),
                 foster_boot_width: 4,
                 foster_ack_skip_knot_service: false,
+                foster_ack_skip_origin_checks: false,
             },
             keyfill: KeyfillConfig {
                 key_budget_mib: 64,

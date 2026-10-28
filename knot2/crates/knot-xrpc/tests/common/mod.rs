@@ -755,7 +755,7 @@ impl World {
         );
         let router = match fostering {
             true => knot_xrpc::router(Arc::clone(&state))
-                .merge(knot_xrpc::foster::router(Arc::clone(&state), false)),
+                .merge(knot_xrpc::foster::router(Arc::clone(&state), false, false)),
             false => knot_xrpc::router(Arc::clone(&state)),
         }
         .route(

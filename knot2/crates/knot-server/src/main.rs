@@ -573,6 +573,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     };
     let ssh_proxy_protocol_from = config.ssh_proxy_protocol_from()?;
     let foster_ack_skip_knot_service = config.social.foster_ack_skip_knot_service;
+    let foster_ack_skip_origin_checks = config.social.foster_ack_skip_origin_checks;
 
     let outbox = knot_xrpc::Outbox::open(&meta_path, Default::default());
     knot_config::init(config);
@@ -744,6 +745,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         knot_xrpc::foster::router(
             Arc::clone(&xrpc_state),
             foster_ack_skip_knot_service,
+            foster_ack_skip_origin_checks,
         )
     });
     let base_router = write_routes
