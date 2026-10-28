@@ -186,9 +186,9 @@ impl AtprotoError {
 /// What a spindle said back to `notifyEvent`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SpindleAnswer {
-    /// The spindle-local id of the pipeline it scheduled, and any text it has for the pusher.
+    /// The spindle-local ids of the pipelines it scheduled, and any text it has for the pusher.
     Scheduled {
-        pipeline: String,
+        pipelines: Vec<String>,
         message: Option<String>,
     },
     Nothing,
@@ -813,20 +813,27 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         }
         #[derive(Deserialize)]
         struct NotifyOutput {
-            pipeline: Option<String>,
+            ci: Option<CiOutput>,
+        }
+        #[derive(Deserialize)]
+        struct CiOutput {
+            #[serde(default)]
+            pipelines: Vec<String>,
             message: Option<String>,
         }
-        let NotifyOutput { pipeline, message } = match serde_json::from_slice(&response.body) {
-            Ok(output) => output,
+        let ci = match serde_json::from_slice(&response.body) {
+            Ok(NotifyOutput { ci }) => ci,
             Err(error) => return Ok(SpindleAnswer::Malformed(error.to_string())),
         };
-        Ok(match pipeline {
+        Ok(match ci {
             None => SpindleAnswer::Nothing,
-            Some(id) if is_pipeline_id(&id) => SpindleAnswer::Scheduled {
-                pipeline: id,
-                message,
-            },
-            Some(id) => SpindleAnswer::Malformed(format!("pipeline id {id:?} isn't usable")),
+            Some(CiOutput { pipelines, .. }) if pipelines.is_empty() => SpindleAnswer::Nothing,
+            Some(CiOutput { pipelines, .. }) if !pipelines.iter().all(|id| is_pipeline_id(id)) => {
+                SpindleAnswer::Malformed(format!("pipeline ids {pipelines:?} aren't usable"))
+            }
+            Some(CiOutput { pipelines, message }) => {
+                SpindleAnswer::Scheduled { pipelines, message }
+            }
         })
     }
 

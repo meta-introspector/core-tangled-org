@@ -16,6 +16,14 @@ const (
 	EventNotifyEventNSID = "org.tangled.event.notifyEvent"
 )
 
+// EventNotifyEvent_CiOutput is a "ciOutput" in the org.tangled.event.notifyEvent schema.
+type EventNotifyEvent_CiOutput struct {
+	// message: Text returned by the server for this push, like how to follow a started CI.
+	Message *string `json:"message,omitempty" cborgen:"message,omitempty"`
+	// pipelines: IDs of the scheduled pipelines
+	Pipelines []string `json:"pipelines,omitempty" cborgen:"pipelines,omitempty"`
+}
+
 // EventNotifyEvent_Input is the input argument to a org.tangled.event.notifyEvent call.
 type EventNotifyEvent_Input struct {
 	// event: Tangled event object
@@ -62,10 +70,7 @@ func (t *EventNotifyEvent_Input_Event) UnmarshalJSON(b []byte) error {
 
 // EventNotifyEvent_Output is the output of a org.tangled.event.notifyEvent call.
 type EventNotifyEvent_Output struct {
-	// message: Text returned by the server for this push, like how to follow a started CI.
-	Message *string `json:"message,omitempty" cborgen:"message,omitempty"`
-	// pipeline: Spindle-local id of the scheduled pipeline
-	Pipeline *string `json:"pipeline,omitempty" cborgen:"pipeline,omitempty"`
+	Ci *EventNotifyEvent_CiOutput `json:"ci,omitempty" cborgen:"ci,omitempty"`
 }
 
 // EventNotifyEvent calls the XRPC method "org.tangled.event.notifyEvent".

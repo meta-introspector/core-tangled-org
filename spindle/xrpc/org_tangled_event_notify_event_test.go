@@ -155,7 +155,7 @@ func TestNotifyEventPassesPushToTheSpindle(t *testing.T) {
 		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
 	}
 	var out org_tangled.EventNotifyEvent_Output
-	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Pipeline == nil || *out.Pipeline != string(f.ev.pipeline) {
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Ci == nil || len(out.Ci.Pipelines) != 1 || out.Ci.Pipelines[0] != string(f.ev.pipeline) {
 		t.Fatalf("body = %s (err %v), want the pipeline id", w.Body.String(), err)
 	}
 
@@ -188,12 +188,12 @@ func TestNotifyEventTellsThePusherHowToFollowTheLogs(t *testing.T) {
 
 	w := f.post(t, f.goodToken(t), pushBody(notifyRepo))
 	var out org_tangled.EventNotifyEvent_Output
-	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Message == nil {
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Ci == nil || out.Ci.Message == nil {
 		t.Fatalf("body = %s (err %v), want a message", w.Body.String(), err)
 	}
 	want := "-> Browse CI logs in your terminal:\n   ssh -t -p 3333 logs.spindle.test " + notifyRepo.String() + " " + strings.Repeat("2", 40)
-	if *out.Message != want {
-		t.Errorf("message = %q, want %q", *out.Message, want)
+	if *out.Ci.Message != want {
+		t.Errorf("message = %q, want %q", *out.Ci.Message, want)
 	}
 }
 
@@ -204,7 +204,7 @@ func TestNotifyEventSaysNothingWithoutALogsAddr(t *testing.T) {
 
 	w := f.post(t, f.goodToken(t), pushBody(notifyRepo))
 	var out org_tangled.EventNotifyEvent_Output
-	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Pipeline == nil || out.Message != nil {
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || out.Ci == nil || len(out.Ci.Pipelines) != 1 || out.Ci.Message != nil {
 		t.Fatalf("body = %s (err %v), want a pipeline and no message", w.Body.String(), err)
 	}
 }

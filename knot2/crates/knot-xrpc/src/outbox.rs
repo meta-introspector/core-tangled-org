@@ -358,23 +358,23 @@ pub(crate) async fn deliver<H: HttpTransport, C: Clock>(
     let answer = atproto
         .notify_spindle(auth, &entry.spindle, entry.body.to_string().into())
         .await?;
-    let (pipeline, message) = match answer {
-        SpindleAnswer::Scheduled { pipeline, message } => (Some(pipeline), message),
-        SpindleAnswer::Nothing => (None, None),
+    let (pipelines, message) = match answer {
+        SpindleAnswer::Scheduled { pipelines, message } => (pipelines, message),
+        SpindleAnswer::Nothing => (Vec::new(), None),
         SpindleAnswer::Malformed(problem) => {
             tracing::warn!(
                 spindle = entry.spindle.as_str(),
                 problem = problem.as_str(),
                 "the spindle's answer to the push wasn't readable, counting it delivered"
             );
-            (None, None)
+            (Vec::new(), None)
         }
     };
     tracing::info!(
         repo = entry.repo.as_str(),
         ref_name = entry.ref_name.as_str(),
         spindle = entry.spindle.as_str(),
-        pipeline,
+        ?pipelines,
         "the spindle heard of the push"
     );
     Ok(message)
@@ -534,7 +534,7 @@ mod tests {
                 let body: serde_json::Value =
                     serde_json::from_slice(request.body.as_ref().unwrap()).unwrap();
                 let ref_name = body["event"]["ref"].as_str().unwrap().to_string();
-                let answer = serde_json::json!({ "pipeline": "3kabc", "message": format!("follow {ref_name}") });
+                let answer = serde_json::json!({ "ci": { "pipelines": ["3kabc"], "message": format!("follow {ref_name}") } });
                 taken.lock().unwrap().push((host, ref_name));
                 Ok(reply(200, answer.to_string()))
             })

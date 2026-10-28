@@ -151,10 +151,9 @@ func (x *Xrpc) handleOrgTangledEventNotifyEvent(w http.ResponseWriter, r *http.R
 	}
 	var out org_tangled.EventNotifyEvent_Output
 	if pipeline != "" {
-		id := pipeline.String()
-		out.Pipeline = &id
+		out.Ci = &org_tangled.EventNotifyEvent_CiOutput{Pipelines: []string{pipeline.String()}}
 		if push := input.Event.EventPush; push != nil && x.Config != nil {
-			out.Message = pushMessage(x.Config.Server.LogsAddr, push)
+			out.Ci.Message = pushMessage(x.Config.Server.LogsAddr, push)
 		}
 	}
 	x.writeResponse(w, r, http.StatusOK, out)
@@ -212,6 +211,7 @@ func (x *Xrpc) notifyManual(w http.ResponseWriter, r *http.Request, repo string,
 		writeRepoRequestError(w, xrpcerr.GenericError(fmt.Errorf("failed to trigger pipeline: %w", err)))
 		return
 	}
-	id := pipeline.String()
-	x.writeResponse(w, r, http.StatusOK, org_tangled.EventNotifyEvent_Output{Pipeline: &id})
+	x.writeResponse(w, r, http.StatusOK, org_tangled.EventNotifyEvent_Output{
+		Ci: &org_tangled.EventNotifyEvent_CiOutput{Pipelines: []string{pipeline.String()}},
+	})
 }

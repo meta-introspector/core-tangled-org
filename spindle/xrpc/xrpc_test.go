@@ -164,8 +164,8 @@ func TestTriggerPipeline_RBAC(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 		t.Fatalf("decode trigger response: %v", err)
 	}
-	if want := "testrkey"; out.Pipeline == nil || *out.Pipeline != want {
-		t.Errorf("pipeline = %v, want %q", out.Pipeline, want)
+	if want := "testrkey"; out.Ci == nil || len(out.Ci.Pipelines) != 1 || out.Ci.Pipelines[0] != want {
+		t.Errorf("ci = %+v, want pipeline %q", out.Ci, want)
 	}
 
 	trigger.triggered = false
