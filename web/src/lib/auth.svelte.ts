@@ -599,7 +599,7 @@ export const createAuth = (
 		resetLoggedOut();
 	};
 
-	return {
+	const auth: Auth = {
 		get state() {
 			return state;
 		},
@@ -659,7 +659,14 @@ export const createAuth = (
 		signOut,
 		signOutAll
 	};
+	if (browser) browserAuth = auth;
+	return auth;
 };
+
+// load functions run outside component context, the browser only ever has one auth
+let browserAuth: Auth | null = null;
+
+export const getBrowserAuth = (): Auth | null => browserAuth;
 
 export const getAuth = () => getContext<Auth>(AUTH_KEY);
 
