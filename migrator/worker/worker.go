@@ -31,11 +31,16 @@ const MaxAttempts = 5
 
 var jobDirPattern = regexp.MustCompile(`^job-[0-9]+$`)
 
+var errImportFailed = errors.New("the knot couldn't import the repository from its source")
+
+const (
+	partialImportMessage = "the repository was imported, but its Git LFS files weren't, so files tracked with Git LFS are missing on the knot"
+	unsourcedRepoMessage = "the knot has no import record for this repository, so the migrator can't tell whether its content arrived"
+)
+
 type KnotClient interface {
 	CreateRepo(ctx context.Context, ownerDid, knotDid, name, description, sourceURL string) (string, error)
-	// "present" once the import has landed refs, "pending" before that. the knot reports no import
-	// failures, so a broken import only shows as pending until the job times out
-	Content(ctx context.Context, knotDid, repoDid string) (content string, err error)
+	ImportStatus(ctx context.Context, knotDid, repoDid string) (string, error)
 	PutRepoRecord(ctx context.Context, ownerDid, name, repoDid string) error
 }
 
@@ -184,19 +189,15 @@ func (p *WorkerPool) executeJob(ctx context.Context, job *db.Job, batch *db.Batc
 			p.handleJobFailure(ctx, job, batch, err, "resuming", githubToken, capability)
 			return
 		}
-		content, err := p.knot.Content(jobCtx, job.KnotDid, job.RepoDid)
+		status, err := p.knot.ImportStatus(jobCtx, job.KnotDid, job.RepoDid)
 		if err != nil {
 			p.handleJobFailure(ctx, job, batch, err, "resuming", githubToken, capability)
 			return
 		}
-		if content != "present" {
-			if err := p.waitUntilPresent(jobCtx, job.KnotDid, job.RepoDid); err != nil {
-				p.handleJobFailure(ctx, job, batch, err, "waiting", githubToken, capability)
-				return
-			}
+		if status != migratoroauth.ImportFailed {
+			p.settleImport(jobCtx, ctx, job, batch, status, githubToken, capability)
+			return
 		}
-		p.recordCompleted(jobCtx, ctx, job, batch, githubToken, capability)
-		return
 	}
 
 	// credentials must never reach the knot; private repositories mirror locally
@@ -270,11 +271,7 @@ func (p *WorkerPool) executeJob(ctx context.Context, job *db.Job, batch *db.Batc
 	}
 	job.RepoDid = repoDid
 
-	if err := p.waitUntilPresent(jobCtx, job.KnotDid, job.RepoDid); err != nil {
-		p.handleJobFailure(ctx, job, batch, err, "waiting", githubToken, capability)
-		return
-	}
-	p.recordCompleted(jobCtx, ctx, job, batch, githubToken, capability)
+	p.settleImport(jobCtx, ctx, job, batch, migratoroauth.ImportFetching, githubToken, capability)
 }
 
 func (p *WorkerPool) adoptableRepoDid(ctx context.Context, ownerDid string, job *db.Job) (string, bool, error) {
@@ -300,23 +297,20 @@ func (p *WorkerPool) settleExistingRepo(ctx, jobCtx context.Context, job *db.Job
 			return false
 		}
 	}
-	content, err := p.knot.Content(jobCtx, job.KnotDid, repoDid)
+	status, err := p.knot.ImportStatus(jobCtx, job.KnotDid, repoDid)
 	if err != nil {
 		p.handleJobFailure(ctx, job, batch, err, "checking", githubToken, capability)
 		return true
+	}
+	if status == migratoroauth.ImportFailed {
+		return false
 	}
 	if err := p.db.SetJobRepoDid(ctx, job.ID, repoDid); err != nil {
 		p.handleJobFailure(ctx, job, batch, err, "recording", githubToken, capability)
 		return true
 	}
 	job.RepoDid = repoDid
-	if content != "present" {
-		if err := p.waitUntilPresent(jobCtx, job.KnotDid, repoDid); err != nil {
-			p.handleJobFailure(ctx, job, batch, err, "waiting", githubToken, capability)
-			return true
-		}
-	}
-	p.recordCompleted(jobCtx, ctx, job, batch, githubToken, capability)
+	p.settleImport(jobCtx, ctx, job, batch, status, githubToken, capability)
 	return true
 }
 
@@ -336,7 +330,7 @@ func (p *WorkerPool) settleConflictRepo(ctx, jobCtx context.Context, job *db.Job
 			return true
 		}
 	}
-	content, err := p.knot.Content(jobCtx, job.KnotDid, repoDid)
+	status, err := p.knot.ImportStatus(jobCtx, job.KnotDid, repoDid)
 	if err != nil {
 		return false
 	}
@@ -345,14 +339,34 @@ func (p *WorkerPool) settleConflictRepo(ctx, jobCtx context.Context, job *db.Job
 		return true
 	}
 	job.RepoDid = repoDid
-	if content != "present" {
-		if err := p.waitUntilPresent(jobCtx, job.KnotDid, repoDid); err != nil {
+	p.settleImport(jobCtx, ctx, job, batch, status, githubToken, capability)
+	return true
+}
+
+func (p *WorkerPool) settleImport(jobCtx, ctx context.Context, job *db.Job, batch *db.Batch, status, githubToken, capability string) {
+	if status == migratoroauth.ImportFetching {
+		var err error
+		if status, err = p.waitForImport(jobCtx, job.KnotDid, job.RepoDid); err != nil {
 			p.handleJobFailure(ctx, job, batch, err, "waiting", githubToken, capability)
-			return true
+			return
 		}
 	}
-	p.recordCompleted(jobCtx, ctx, job, batch, githubToken, capability)
-	return true
+	switch status {
+	case migratoroauth.ImportPresent:
+		p.recordCompleted(jobCtx, ctx, job, batch, githubToken, capability)
+	case migratoroauth.ImportPartial:
+		if err := p.knot.PutRepoRecord(jobCtx, batch.OwnerDid, job.Name, job.RepoDid); err != nil {
+			p.handleJobFailure(ctx, job, batch, err, "recording", githubToken, capability)
+			return
+		}
+		p.terminal(ctx, job, batch, db.StatusFailed, strPtr(partialImportMessage))
+	case migratoroauth.ImportFailed:
+		p.handleJobFailure(ctx, job, batch, errImportFailed, "importing", githubToken, capability)
+	case "":
+		p.terminal(ctx, job, batch, db.StatusFailed, strPtr(unsourcedRepoMessage))
+	default:
+		p.handleJobFailure(ctx, job, batch, fmt.Errorf("knot reported unknown import status %q", status), "waiting", githubToken, capability)
+	}
 }
 
 func (p *WorkerPool) recordCompleted(jobCtx, ctx context.Context, job *db.Job, batch *db.Batch, githubToken, capability string) {
@@ -502,23 +516,23 @@ func mirrorPackBytes(mirror string) (int64, error) {
 	return total, nil
 }
 
-func (p *WorkerPool) waitUntilPresent(ctx context.Context, knotDid, repoDid string) error {
+func (p *WorkerPool) waitForImport(ctx context.Context, knotDid, repoDid string) (string, error) {
 	var lastErr error
 	for {
-		content, err := p.knot.Content(ctx, knotDid, repoDid)
+		status, err := p.knot.ImportStatus(ctx, knotDid, repoDid)
 		switch {
 		case err != nil:
 			lastErr = err
-		case content == "present":
-			return nil
+		case status != migratoroauth.ImportFetching:
+			return status, nil
 		default:
 			lastErr = nil
 		}
 		if !wait(ctx, p.pollInterval) {
 			if lastErr != nil {
-				return fmt.Errorf("waiting for knot content: %w (last answer: %v)", ctx.Err(), lastErr)
+				return "", fmt.Errorf("waiting for the knot import: %w (last answer: %v)", ctx.Err(), lastErr)
 			}
-			return fmt.Errorf("waiting for knot content: %w", ctx.Err())
+			return "", fmt.Errorf("waiting for the knot import: %w", ctx.Err())
 		}
 	}
 }

@@ -67,13 +67,13 @@ func (f *fakeRunner) Run(_ context.Context, _ string, _ []string, name string, a
 }
 
 type fakeKnot struct {
-	createURL    string
-	createErr    error
-	repoDid      string
-	contents     []string
-	describeErrs []error
-	describes    int
-	onCreate     func(string)
+	createURL string
+	createErr error
+	repoDid   string
+	statuses  []string
+	pollErrs  []error
+	polls     int
+	onCreate  func(string)
 
 	records   []string
 	recordErr error
@@ -95,23 +95,23 @@ func (f *fakeKnot) PutRepoRecord(_ context.Context, ownerDid, name, repoDid stri
 		return f.recordErr
 	}
 	// counts polls so the test can tell the content landed before the declaration
-	f.records = append(f.records, fmt.Sprintf("%s/%s %s describes=%d", ownerDid, name, repoDid, f.describes))
+	f.records = append(f.records, fmt.Sprintf("%s/%s %s polls=%d", ownerDid, name, repoDid, f.polls))
 	return nil
 }
 
-func (f *fakeKnot) Content(_ context.Context, _, _ string) (string, error) {
-	if len(f.describeErrs) > 0 {
-		err := f.describeErrs[0]
-		f.describeErrs = f.describeErrs[1:]
-		f.describes++
+func (f *fakeKnot) ImportStatus(_ context.Context, _, _ string) (string, error) {
+	if len(f.pollErrs) > 0 {
+		err := f.pollErrs[0]
+		f.pollErrs = f.pollErrs[1:]
+		f.polls++
 		return "", err
 	}
-	if len(f.contents) == 0 {
-		return "present", nil
+	if len(f.statuses) == 0 {
+		return migratoroauth.ImportPresent, nil
 	}
-	index := min(f.describes, len(f.contents)-1)
-	f.describes++
-	return f.contents[index], nil
+	index := min(f.polls, len(f.statuses)-1)
+	f.polls++
+	return f.statuses[index], nil
 }
 
 func setupTestWorker(t *testing.T, runner git.CommandRunner, knot KnotClient) (*WorkerPool, *db.DB, *config.Config) {
@@ -191,7 +191,7 @@ func claimOne(t *testing.T, database *db.DB, in db.CreateBatchInput) (*db.Job, *
 
 func TestJobPublishesCapabilityWaitsAndCleansUp(t *testing.T) {
 	runner := &fakeRunner{}
-	knot := &fakeKnot{contents: []string{"pending", "present"}}
+	knot := &fakeKnot{statuses: []string{"fetching", "present"}}
 	pool, database, cfg := setupTestWorker(t, runner, knot)
 	job, batch := createAndClaimPrivate(t, database, cfg)
 	knot.onCreate = func(sourceURL string) {
@@ -230,12 +230,12 @@ func TestJobPublishesCapabilityWaitsAndCleansUp(t *testing.T) {
 	if !strings.Contains(knot.records[0], "did:plc:alice/repo ") {
 		t.Fatalf("record written for the wrong owner or rkey: %s", knot.records[0])
 	}
-	if strings.Contains(knot.records[0], "describes=0") {
+	if strings.Contains(knot.records[0], "polls=0") {
 		t.Fatalf("the record was written before the knot held the content: %s", knot.records[0])
 	}
 
-	if knot.describes != 2 {
-		t.Fatalf("describeRepo calls = %d, want 2", knot.describes)
+	if knot.polls != 2 {
+		t.Fatalf("getImportStatus calls = %d, want 2", knot.polls)
 	}
 }
 
@@ -309,7 +309,7 @@ func existingRepoRetry(t *testing.T, database *db.DB, repoDid string) (*db.Job, 
 
 func TestPresentRepoRetryOnlyWritesTheMissingPDSRecord(t *testing.T) {
 	runner := &fakeRunner{}
-	knot := &fakeKnot{contents: []string{"present"}, repoDid: "did:plc:created"}
+	knot := &fakeKnot{statuses: []string{"present"}, repoDid: "did:plc:created"}
 	creates := 0
 	knot.onCreate = func(string) { creates++ }
 	pool, database, _ := setupTestWorker(t, runner, knot)
@@ -327,7 +327,7 @@ func TestPresentRepoRetryOnlyWritesTheMissingPDSRecord(t *testing.T) {
 
 func TestFetchingRepoRetryKeepsPollingWithoutRecreating(t *testing.T) {
 	runner := &fakeRunner{}
-	knot := &fakeKnot{contents: []string{"fetching", "present"}, repoDid: "did:plc:created"}
+	knot := &fakeKnot{statuses: []string{"fetching", "present"}, repoDid: "did:plc:created"}
 	creates := 0
 	knot.onCreate = func(string) { creates++ }
 	pool, database, _ := setupTestWorker(t, runner, knot)
@@ -381,7 +381,7 @@ func TestLFSFetchIsKeptButNoLFSPushRuns(t *testing.T) {
 
 func TestAPublicRepoIsHandedToTheKnotUncloned(t *testing.T) {
 	runner := &fakeRunner{}
-	knot := &fakeKnot{contents: []string{"pending", "present"}}
+	knot := &fakeKnot{statuses: []string{"fetching", "present"}}
 	pool, database, cfg := setupTestWorker(t, runner, knot)
 	job, batch := createAndClaim(t, database)
 	knot.onCreate = func(string) {
@@ -486,19 +486,19 @@ func TestTerminalFailureRevokesDeletesAndRedactsCapability(t *testing.T) {
 	}
 }
 
-func TestWaitUntilPresentHonorsContext(t *testing.T) {
-	knot := &fakeKnot{contents: []string{"pending"}}
+func TestWaitForImportHonorsContext(t *testing.T) {
+	knot := &fakeKnot{statuses: []string{"fetching"}}
 	pool, _, _ := setupTestWorker(t, &fakeRunner{}, knot)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Millisecond)
 	defer cancel()
-	err := pool.waitUntilPresent(ctx, "did:web:knot.example", "did:plc:repo")
+	_, err := pool.waitForImport(ctx, "did:web:knot.example", "did:plc:repo")
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("error = %v, want deadline exceeded", err)
 	}
 }
 
 func TestWaitingSurvivesATransientKnotAnswer(t *testing.T) {
-	knot := &fakeKnot{describeErrs: []error{errors.New("503 service unavailable")}}
+	knot := &fakeKnot{pollErrs: []error{errors.New("503 service unavailable")}}
 	pool, database, _ := setupTestWorker(t, &fakeRunner{}, knot)
 	job, batch := createAndClaim(t, database)
 
@@ -514,10 +514,10 @@ func TestWaitingSurvivesATransientKnotAnswer(t *testing.T) {
 }
 
 type conflictKnot struct {
-	createErr   error
-	contents    []string
-	describeErr []error
-	creates     int
+	createErr error
+	statuses  []string
+	pollErrs  []error
+	creates   int
 }
 
 func (k *conflictKnot) CreateRepo(context.Context, string, string, string, string, string) (string, error) {
@@ -529,18 +529,18 @@ func (conflictKnot) PutRepoRecord(context.Context, string, string, string) error
 	return nil
 }
 
-func (k *conflictKnot) Content(_ context.Context, _, _ string) (string, error) {
-	if len(k.describeErr) > 0 {
-		err := k.describeErr[0]
-		k.describeErr = k.describeErr[1:]
+func (k *conflictKnot) ImportStatus(_ context.Context, _, _ string) (string, error) {
+	if len(k.pollErrs) > 0 {
+		err := k.pollErrs[0]
+		k.pollErrs = k.pollErrs[1:]
 		return "", err
 	}
-	if len(k.contents) == 0 {
-		return "present", nil
+	if len(k.statuses) == 0 {
+		return migratoroauth.ImportPresent, nil
 	}
-	content := k.contents[0]
-	k.contents = k.contents[1:]
-	return content, nil
+	status := k.statuses[0]
+	k.statuses = k.statuses[1:]
+	return status, nil
 }
 
 func seedEarlierAttempt(t *testing.T, database *db.DB, repoDid string) {
@@ -587,7 +587,7 @@ func conflictErr() error {
 }
 
 func TestAConflictWithAContentBearingRepoCompletesTheJob(t *testing.T) {
-	knot := &conflictKnot{createErr: conflictErr(), contents: []string{"present"}}
+	knot := &conflictKnot{createErr: conflictErr(), statuses: []string{"present"}}
 	pool, database, _ := setupTestWorker(t, &fakeRunner{}, knot)
 	seedEarlierAttempt(t, database, "did:plc:candidate")
 	job, batch := conflictBatch(t, database)
@@ -610,7 +610,7 @@ func TestAConflictWithAContentBearingRepoCompletesTheJob(t *testing.T) {
 }
 
 func TestAConflictFromADifferentSourceIsNotAdopted(t *testing.T) {
-	knot := &conflictKnot{createErr: conflictErr(), contents: []string{"present"}}
+	knot := &conflictKnot{createErr: conflictErr(), statuses: []string{"present"}}
 	pool, database, _ := setupTestWorker(t, &fakeRunner{}, knot)
 	seedEarlierAttemptFrom(t, database, "did:plc:other", "https://github.com/someone-else/tool.git")
 	job, batch := conflictBatch(t, database)
@@ -649,7 +649,7 @@ func TestAConflictWithNoEarlierAttemptIsDistinct(t *testing.T) {
 }
 
 func TestAConflictSurvivesATransientContentCheck(t *testing.T) {
-	knot := &conflictKnot{createErr: conflictErr(), describeErr: []error{errors.New("503 service unavailable")}}
+	knot := &conflictKnot{createErr: conflictErr(), pollErrs: []error{errors.New("503 service unavailable")}}
 	pool, database, _ := setupTestWorker(t, &fakeRunner{}, knot)
 	seedEarlierAttempt(t, database, "did:plc:candidate")
 	job, batch := conflictBatch(t, database)
@@ -711,7 +711,7 @@ type strictKnot struct {
 	repoExists bool
 	createdDid string
 	creates    int
-	contents   []string
+	statuses   []string
 	records    []string
 	t          *testing.T
 }
@@ -724,11 +724,11 @@ func (s *strictKnot) CreateRepo(_ context.Context, _, _, _, _, _ string) (string
 	return s.createdDid, nil
 }
 
-func (s *strictKnot) Content(_ context.Context, _, _ string) (string, error) {
-	if len(s.contents) == 0 {
-		return "present", nil
+func (s *strictKnot) ImportStatus(_ context.Context, _, _ string) (string, error) {
+	if len(s.statuses) == 0 {
+		return migratoroauth.ImportPresent, nil
 	}
-	return s.contents[0], nil
+	return s.statuses[0], nil
 }
 
 func (s *strictKnot) PutRepoRecord(_ context.Context, _, _, repoDid string) error {
@@ -741,7 +741,7 @@ func TestExistingRepoPathAvoidsSecondKnotCreate(t *testing.T) {
 	// fake knot fails test if CreateRepo is called when repo already exists.
 	knot := &strictKnot{
 		repoExists: true,
-		contents:   []string{"present"},
+		statuses:   []string{"present"},
 		t:          t,
 	}
 	pool, database, _ := setupTestWorker(t, &fakeRunner{}, knot)
@@ -770,7 +770,7 @@ func TestMissingRepoFallbackCallsCreateRepo(t *testing.T) {
 	knot := &strictKnot{
 		repoExists: false,
 		createdDid: "did:plc:fallback-created",
-		contents:   []string{"present"},
+		statuses:   []string{"present"},
 		t:          t,
 	}
 	pool, database, _ := setupTestWorker(t, &fakeRunner{}, knot)
@@ -790,5 +790,107 @@ func TestMissingRepoFallbackCallsCreateRepo(t *testing.T) {
 	}
 	if len(knot.records) != 1 || knot.records[0] != "did:plc:fallback-created" {
 		t.Fatalf("records = %v, want exactly 1 record naming did:plc:fallback-created", knot.records)
+	}
+}
+
+func TestAnEmptySourceCompletesOnceTheKnotReportsPresent(t *testing.T) {
+	knot := &fakeKnot{statuses: []string{"fetching", "present"}}
+	pool, database, _ := setupTestWorker(t, &fakeRunner{}, knot)
+	job, batch := createAndClaim(t, database)
+
+	pool.executeJob(context.Background(), job, batch)
+
+	reloaded, _, err := database.GetJob(context.Background(), job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Status != db.StatusCompleted || reloaded.RepoDid != "did:plc:created" {
+		t.Fatalf("job = %+v, want an empty source completed without waiting for refs", reloaded)
+	}
+	if len(knot.records) != 1 {
+		t.Fatalf("repo record writes = %v, want exactly one", knot.records)
+	}
+}
+
+func TestAPartialImportPutsTheRecordAndFailsWithTheLFSMessage(t *testing.T) {
+	knot := &fakeKnot{statuses: []string{"fetching", "partial"}}
+	pool, database, _ := setupTestWorker(t, &fakeRunner{}, knot)
+	job, batch := createAndClaim(t, database)
+
+	pool.executeJob(context.Background(), job, batch)
+
+	reloaded, _, err := database.GetJob(context.Background(), job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Status != db.StatusFailed || reloaded.Error == nil || !strings.Contains(*reloaded.Error, "Git LFS") {
+		t.Fatalf("job = %+v, want a terminal failure naming the missing LFS files", reloaded)
+	}
+	if reloaded.Attempts != 1 {
+		t.Fatalf("attempts = %d, want no retry of a partial import", reloaded.Attempts)
+	}
+	if len(knot.records) != 1 || !strings.Contains(knot.records[0], "did:plc:alice/repo did:plc:created") {
+		t.Fatalf("repo record writes = %v, want the partial repo declared under the owner", knot.records)
+	}
+}
+
+func TestAFailedImportRetriesThroughTheKnotAndThenFails(t *testing.T) {
+	knot := &fakeKnot{statuses: []string{"failed"}}
+	creates := 0
+	knot.onCreate = func(string) { creates++ }
+	pool, database, _ := setupTestWorker(t, &fakeRunner{}, knot)
+	job, batch := createAndClaim(t, database)
+
+	pool.executeJob(context.Background(), job, batch)
+
+	reloaded, _, err := database.GetJob(context.Background(), job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Status != db.StatusQueued || reloaded.RepoDid != "did:plc:created" {
+		t.Fatalf("job = %+v, want a queued retry that keeps the repo", reloaded)
+	}
+
+	for reloaded.Status == db.StatusQueued {
+		if _, err := database.Exec("update jobs set next_attempt_at = '2000-01-01T00:00:00Z' where id = ?", job.ID); err != nil {
+			t.Fatal(err)
+		}
+		retry, retryBatch, err := database.ClaimNextQueuedJob(context.Background())
+		if err != nil || retry == nil {
+			t.Fatalf("claim retry: job=%v err=%v", retry, err)
+		}
+		pool.executeJob(context.Background(), retry, retryBatch)
+		if reloaded, _, err = database.GetJob(context.Background(), job.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if reloaded.Status != db.StatusFailed || reloaded.Error == nil || !strings.Contains(*reloaded.Error, errImportFailed.Error()) {
+		t.Fatalf("job = %+v, want a terminal import failure", reloaded)
+	}
+	if reloaded.Attempts != MaxAttempts || creates != MaxAttempts {
+		t.Fatalf("attempts = %d, creates = %d; want each of the %d attempts to ask the knot to fetch again", reloaded.Attempts, creates, MaxAttempts)
+	}
+	if len(knot.records) != 0 {
+		t.Fatalf("a failed import wrote a repo record: %v", knot.records)
+	}
+}
+
+func TestARepoWithoutAnImportRecordFailsWithoutWaiting(t *testing.T) {
+	knot := &fakeKnot{statuses: []string{""}, repoDid: "did:plc:created"}
+	pool, database, _ := setupTestWorker(t, &fakeRunner{}, knot)
+	job, batch := existingRepoRetry(t, database, "did:plc:created")
+
+	pool.executeJob(context.Background(), job, batch)
+
+	reloaded, _, err := database.GetJob(context.Background(), job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reloaded.Status != db.StatusFailed || reloaded.Error == nil || *reloaded.Error != unsourcedRepoMessage {
+		t.Fatalf("job = %+v, want a terminal failure for a repo the knot isn't importing", reloaded)
+	}
+	if knot.polls != 1 || len(knot.records) != 0 {
+		t.Fatalf("polls = %d, records = %v; want one read and no record", knot.polls, knot.records)
 	}
 }

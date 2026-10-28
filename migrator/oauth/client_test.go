@@ -7,11 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"net/http/cgi"
 	"net/http/httptest"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -41,7 +37,8 @@ type fakeNetwork struct {
 	knotClaims  map[string]map[string]any
 	createInput org_tangled.RepoCreateRepo_Input
 	createCode  int
-	git         http.Handler
+	statuses    map[string]org_tangled.RepoGetImportStatus_Output
+	statusAuth  []string
 	declaration string
 	writes      []map[string]any
 }
@@ -103,6 +100,16 @@ func newKnotTestClient(t *testing.T, network *fakeNetwork) (*Client, string) {
 			did := "did:plc:created"
 			_ = json.NewEncoder(w).Encode(org_tangled.RepoCreateRepo_Output{Did: &did})
 
+		case "/xrpc/" + org_tangled.RepoGetImportStatusNSID:
+			network.statusAuth = append(network.statusAuth, r.Header.Get("Authorization"))
+			out, ok := network.statuses[r.URL.Query().Get("repo")]
+			if !ok {
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"error":"RepoNotFound"}`))
+				return
+			}
+			_ = json.NewEncoder(w).Encode(out)
+
 		case "/xrpc/com.atproto.repo.getRecord":
 			if network.declaration == "" {
 				w.WriteHeader(http.StatusNotFound)
@@ -117,10 +124,6 @@ func newKnotTestClient(t *testing.T, network *fakeNetwork) (*Client, string) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"uri": "at://x", "cid": "bafy"})
 
 		default:
-			if network.git != nil {
-				network.git.ServeHTTP(w, r)
-				return
-			}
 			http.NotFound(w, r)
 		}
 	}))
@@ -236,44 +239,31 @@ func TestCreateRepoConflictIsErrRepoExists(t *testing.T) {
 	}
 }
 
-func TestContentIsPresentOnceTheKnotListsRefs(t *testing.T) {
-	gitPath, err := exec.LookPath("git")
-	if err != nil {
-		t.Skip("git not installed")
-	}
-	git := func(dir string, args ...string) string {
-		t.Helper()
-		cmd := exec.Command(gitPath, args...)
-		cmd.Dir = dir
-		cmd.Env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null",
-			"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
-		out, err := cmd.Output()
-		if err != nil {
-			t.Fatalf("git %v: %v", args, err)
-		}
-		return strings.TrimSpace(string(out))
-	}
-	root := t.TempDir()
-	repo := filepath.Join(root, "did:plc:created")
-	git(root, "init", "-q", "--bare", "did:plc:created")
-
-	network := &fakeNetwork{git: &cgi.Handler{
-		Path: gitPath,
-		Args: []string{"http-backend"},
-		Env:  []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"},
+func TestImportStatusReadsTheKnotsAnswer(t *testing.T) {
+	present, partial := ImportPresent, ImportPartial
+	reason := "the import from the source didn't finish; the repo owner can see details"
+	network := &fakeNetwork{statuses: map[string]org_tangled.RepoGetImportStatus_Output{
+		"did:plc:empty":     {Status: &present},
+		"did:plc:partial":   {Status: &partial, Reason: &reason},
+		"did:plc:unsourced": {},
 	}}
 	client, knotDID := newKnotTestClient(t, network)
-	if got, err := client.Content(context.Background(), knotDID, "did:plc:created"); err != nil || got != "pending" {
-		t.Fatalf("content of an empty repo = %q, %v; want pending", got, err)
+
+	for repo, want := range map[string]string{"did:plc:empty": ImportPresent, "did:plc:partial": ImportPartial, "did:plc:unsourced": ""} {
+		if got, err := client.ImportStatus(context.Background(), knotDID, repo); err != nil || got != want {
+			t.Fatalf("import status of %s = %q, %v; want %q", repo, got, err, want)
+		}
 	}
-	// the empty tree, committed straight into the bare repo
-	commit := git(repo, "commit-tree", "-m", "x", "4b825dc642cb6eb9a060e54bf8d69288fbee4904")
-	git(repo, "update-ref", "refs/heads/main", commit)
-	if got, err := client.Content(context.Background(), knotDID, "did:plc:created"); err != nil || got != "present" {
-		t.Fatalf("content with a branch = %q, %v; want present", got, err)
-	}
-	if _, err := client.Content(context.Background(), knotDID, "did:plc:missing"); err == nil {
+	if _, err := client.ImportStatus(context.Background(), knotDID, "did:plc:missing"); err == nil {
 		t.Fatal("an unknown repo answered without an error")
+	}
+	for _, header := range network.statusAuth {
+		if header != "" {
+			t.Fatalf("getImportStatus sent authorization %q, want an anonymous read", header)
+		}
+	}
+	if len(network.tokenCalls) != 0 {
+		t.Fatalf("getServiceAuth calls = %+v, want none for a status read", network.tokenCalls)
 	}
 }
 

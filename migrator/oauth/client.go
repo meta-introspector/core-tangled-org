@@ -21,7 +21,6 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/go-chi/chi/v5"
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/gitclient"
 	"tangled.org/core/migrator/config"
 	"tangled.org/core/migrator/db"
 	"tangled.org/core/netutil"
@@ -332,24 +331,40 @@ func (c *Client) CreateRepo(ctx context.Context, ownerDid, knotDid, name, descri
 	return *out.Did, nil
 }
 
-// the knot has no import status to read, but it only lands refs once the whole pack is in
-func (c *Client) Content(ctx context.Context, knotDid, repoDid string) (string, error) {
+const (
+	ImportFetching = "fetching"
+	ImportPresent  = "present"
+	ImportPartial  = "partial"
+	ImportFailed   = "failed"
+)
+
+func (c *Client) ImportStatus(ctx context.Context, knotDid, repoDid string) (string, error) {
 	base, err := knotBase(knotDid)
 	if err != nil {
 		return "", err
 	}
-	refs, err := gitclient.New(c.http, base+"/"+repoDid, 64<<10).LsRefs(ctx, gitclient.LsRefsOpts{Prefixes: []string{"refs/heads/", "refs/tags/"}})
-	// the overflow itself means there are more than 64 KiB of ref lines.
-	if errors.Is(err, gitclient.ErrTooLarge) {
-		return "present", nil
-	}
+	query := url.Values{}
+	query.Set("repo", repoDid)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/xrpc/"+org_tangled.RepoGetImportStatusNSID+"?"+query.Encode(), nil)
 	if err != nil {
-		return "", fmt.Errorf("listing knot refs: %w", err)
+		return "", err
 	}
-	if len(refs) == 0 {
-		return "pending", nil
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("calling knot getImportStatus: %w", err)
 	}
-	return "present", nil
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return "", responseError("knot getImportStatus", resp)
+	}
+	var out org_tangled.RepoGetImportStatus_Output
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out); err != nil {
+		return "", fmt.Errorf("decoding knot getImportStatus response: %w", err)
+	}
+	if out.Status == nil {
+		return "", nil
+	}
+	return *out.Status, nil
 }
 
 // the declaration is what makes the knot's repo show up under the owner, so it goes last
