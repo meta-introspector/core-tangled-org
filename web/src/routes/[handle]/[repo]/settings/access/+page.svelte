@@ -84,7 +84,7 @@
 							</span>
 						</span>
 					{/snippet}
-					{#if person.standing !== "owner"}
+					{#if person.standing !== "owner" && person.did !== auth.currentDid}
 						<Button
 							data-handle={person.handle}
 							data-standing={person.standing}
