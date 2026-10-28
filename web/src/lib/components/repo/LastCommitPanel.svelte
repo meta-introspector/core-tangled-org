@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import User from "#lib/components/ui/User.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
 
@@ -20,10 +20,11 @@
 	class="mb-sm hidden flex-wrap items-center justify-between gap-xs typography-paragraph-small md:flex"
 >
 	<div class="flex min-w-0 flex-wrap items-center gap-xs">
-		{#if commit.authorName}
-			<!-- no email→did mapping yet, always the placeholder -->
-			<Avatar size="regular" />
-			<span class="truncate text-foreground-default">{commit.authorName}</span>
+		{#if commit.authorHandle}
+			<User did={commit.authorDid} handle={commit.authorHandle} class="min-w-0" link />
+			<Separator variant="dot" class="text-foreground-subtle!" />
+		{:else if commit.authorName}
+			<User handle={commit.authorName} email={commit.authorEmail} class="min-w-0" link />
 			<Separator variant="dot" class="text-foreground-subtle!" />
 		{/if}
 		<a {href} class="min-w-0 truncate text-foreground-default no-underline hover:underline">

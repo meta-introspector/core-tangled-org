@@ -14,6 +14,7 @@ import { ClientResponseError } from "#lib/api/client.ts";
 import { blob as gitBlob, gitTarget, requireGit } from "#lib/api/gitclient.ts";
 import { orNull, toHttpError } from "#lib/api/load.ts";
 import { toTreeCommitSummary } from "#lib/api/repo.ts";
+import { withAuthorHandles } from "#lib/api/repoIndex.ts";
 import type { StringRecord } from "#lib/api/records.ts";
 import { isMarkdownFile, type MarkupContext } from "#lib/markup/index.ts";
 import { renderDocument } from "#lib/markup/render.ts";
@@ -89,7 +90,7 @@ export const loadRepoBlob = async (
 	// renderReadme gives up over its source limit, fall back to code
 	const viewKind = kind === "markup" && renderedHtml === null ? "code" : kind;
 
-	const lastCommit = output.lastCommit
+	const summary = output.lastCommit
 		? toTreeCommitSummary({
 				hash: output.lastCommit.hash,
 				message: output.lastCommit.message,
@@ -97,6 +98,9 @@ export const loadRepoBlob = async (
 				author: output.lastCommit.author
 			})
 		: null;
+	const [lastCommit = null] = summary
+		? await withAuthorHandles([summary], parent.publicConfig.bobbinUrl, fetch)
+		: [];
 
 	return {
 		ref,
