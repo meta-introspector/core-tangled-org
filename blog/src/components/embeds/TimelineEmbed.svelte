@@ -154,7 +154,7 @@
 	}
 	.bar.strong {
 		height: 0.5rem;
-		background: color-mix(in srgb, var(--color-foreground-default) 45%, transparent);
+		background: color-mix(in srgb, var(--color-foreground-default) 28%, transparent);
 	}
 	.bar.dim {
 		background: color-mix(in srgb, var(--color-foreground-default) 10%, transparent);
