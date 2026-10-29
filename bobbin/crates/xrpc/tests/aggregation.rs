@@ -2164,7 +2164,20 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
             "months": [{
                 "start": Utc::now().format("%Y-%m-01T00:00:00Z").to_string(),
                 "commits": 3,
-            }]
+            }],
+            "days": [
+                {
+                    "start": (Utc::now() + chrono::Months::new(1))
+                        .format("%Y-%m-01T00:00:00Z")
+                        .to_string(),
+                    "commits": 4,
+                },
+                {
+                    "start": Utc::now().format("%Y-%m-%dT00:00:00Z").to_string(),
+                    "commits": 3,
+                },
+                {"start": "2020-01-15T00:00:00Z", "commits": 9},
+            ]
         })))
         .expect(1)
         .mount(&h.server)
@@ -2220,6 +2233,16 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
     assert_eq!(months[0]["repos"][0]["repo"]["name"], "fresh");
     assert_eq!(months[0]["issues"], json!([]), "tickets are repo-owned");
     assert_eq!(months[0]["pulls"], json!([]), "tickets are repo-owned");
+    assert_eq!(
+        months[0]["days"],
+        json!([{
+            "start": Utc::now().format("%Y-%m-%dT00:00:00.000000Z").to_string(),
+            "commits": 3,
+            "repos": 1,
+            "issues": 0,
+            "pulls": 0,
+        }])
+    );
 }
 
 #[tokio::test]

@@ -2,9 +2,10 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
+use chrono::NaiveDate;
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
 use jacquard_common::types::string::Datetime;
-use knotmirror_db::{ACTIVITY_MONTHS, MonthWindow};
+use knotmirror_db::{ACTIVITY_MONTHS, MonthWindow, month_start};
 use knotmirror_types::now_us;
 use lexicons::sh_tangled::git::temp2::get_commit_stats;
 
@@ -30,22 +31,43 @@ pub(crate) async fn get_commit_stats(
         .committers
         .resolve(&state.http, &*state.clock, &args.actor)
         .await;
-    let counts = state
+    let days = state
         .db
-        .commit_counts(&committers, window.since, window.before, i64::from(months))
+        .commit_counts(&committers, window.since, window.before)
         .await
         .map_err(|e| XrpcError::Internal(e.to_string()))?;
+    let mut months: Vec<(NaiveDate, i64)> = Vec::new();
+    for &(day, commits) in &days {
+        let month = month_start(day);
+        match months.last_mut() {
+            Some((last, total)) if *last == month => *total += commits,
+            _ => months.push((month, commits)),
+        }
+    }
     Ok(XrpcResponse(get_commit_stats::GetCommitStatsOutput {
-        months: counts
+        months: months
             .into_iter()
             .map(|(month, commits)| get_commit_stats::Month {
                 commits,
-                start: Datetime::new(month.and_time(Default::default()).and_utc().fixed_offset()),
+                start: start_of(month),
                 extra_data: Default::default(),
             })
             .collect(),
+        days: Some(
+            days.into_iter()
+                .map(|(day, commits)| get_commit_stats::Day {
+                    commits,
+                    start: start_of(day),
+                    extra_data: Default::default(),
+                })
+                .collect(),
+        ),
         extra_data: Default::default(),
     }))
+}
+
+fn start_of(date: NaiveDate) -> Datetime {
+    Datetime::new(date.and_time(Default::default()).and_utc().fixed_offset())
 }
 
 pub(crate) async fn did_document(State(state): State<AppState>) -> Response {
@@ -65,7 +87,7 @@ mod tests {
     use axum::http::{HeaderMap, StatusCode};
     use axum::routing::post;
     use bobbin_runtime::{ReqwestHttp, SystemClock};
-    use chrono::{Months, Utc};
+    use chrono::{Days, Months, NaiveDate, Utc};
     use jacquard_axum::service_auth::ServiceAuthConfig;
     use jacquard_common::service_auth::{PublicKey, parse_jwt, verify_signature};
     use jacquard_common::types::did::Did;
@@ -235,60 +257,82 @@ mod tests {
         }
     }
 
-    async fn seed(db: &Db) -> [String; 2] {
+    struct Seeded {
+        this_month: String,
+        last_month: String,
+        first_day: String,
+        second_day: String,
+    }
+
+    async fn seed(db: &Db) -> Seeded {
         let window = MonthWindow::ending_at(Utc::now().timestamp_micros(), ACTIVITY_MONTHS);
         let current = window.before - Months::new(1);
-        let commit = |oid: u8, committer: &str, months_back| CommitActivity {
+        let commit = |oid: u8, committer: &str, day: NaiveDate| CommitActivity {
             oid: vec![oid; 20],
             committer: committer.to_owned(),
-            month: current - Months::new(months_back),
+            day,
         };
         db.save_commit_activity(&[
-            commit(1, ACTOR, 0),
-            commit(2, "person@example.com", 0),
-            commit(3, "person@example.com", 1),
-            commit(4, "person@example.com", 3),
-            commit(5, "someone@else.example", 0),
+            commit(1, ACTOR, current),
+            commit(2, "person@example.com", current + Days::new(1)),
+            commit(3, "person@example.com", current - Months::new(1)),
+            commit(4, "person@example.com", current - Months::new(3)),
+            commit(5, "someone@else.example", current),
         ])
         .await
         .unwrap();
-        let start =
-            |months_back| format!("{}T00:00:00.000000Z", current - Months::new(months_back));
-        [start(0), start(1)]
+        let start = |day: NaiveDate| format!("{day}T00:00:00.000000Z");
+        Seeded {
+            this_month: start(current),
+            last_month: start(current - Months::new(1)),
+            first_day: start(current),
+            second_day: start(current + Days::new(1)),
+        }
     }
 
     #[tokio::test]
     async fn stats_count_the_did_and_verified_emails() {
         let Some(db) = test_db().await else { return };
-        let [this_month, last_month] = seed(&db).await;
+        let seeded = seed(&db).await;
         let mirror = mirror(db, StatusCode::OK).await;
 
         let (status, body) = mirror.stats(&[("actor", ACTOR), ("months", "2")]).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(
             body,
-            json!({"months": [
-                {"start": this_month, "commits": 2},
-                {"start": last_month, "commits": 1},
-            ]})
+            json!({
+                "months": [
+                    {"start": seeded.this_month, "commits": 2},
+                    {"start": seeded.last_month, "commits": 1},
+                ],
+                "days": [
+                    {"start": seeded.second_day, "commits": 1},
+                    {"start": seeded.first_day, "commits": 1},
+                    {"start": seeded.last_month, "commits": 1},
+                ],
+            })
         );
 
         let (status, body) = mirror.stats(&[("actor", ACTOR)]).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(body["months"].as_array().unwrap().len(), 3);
+        assert_eq!(body["days"].as_array().unwrap().len(), 4);
         assert_eq!(mirror.deliberi_calls.load(Ordering::SeqCst), 1);
     }
 
     #[tokio::test]
     async fn stats_fall_back_to_the_did_when_deliberi_fails() {
         let Some(db) = test_db().await else { return };
-        let [this_month, _] = seed(&db).await;
+        let seeded = seed(&db).await;
         let mirror = mirror(db, StatusCode::INTERNAL_SERVER_ERROR).await;
         let (status, body) = mirror.stats(&[("actor", ACTOR), ("months", "2")]).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(
             body,
-            json!({"months": [{"start": this_month, "commits": 1}]})
+            json!({
+                "months": [{"start": seeded.this_month, "commits": 1}],
+                "days": [{"start": seeded.first_day, "commits": 1}],
+            })
         );
     }
 

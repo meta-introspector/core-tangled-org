@@ -3,7 +3,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use bobbin_knot_proxy::MirrorProxy;
-use chrono::{DateTime, Datelike, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use futures::StreamExt;
 use http::HeaderMap;
 use jacquard_common::DefaultStr;
@@ -14,7 +14,8 @@ use tokio::sync::{Notify, Semaphore};
 
 const COMMIT_STATS_NSID: &str = "sh.tangled.git.temp2.getCommitStats";
 const FETCH_MONTHS: u32 = 24;
-const MAX_RESPONSE_BYTES: usize = 64 * 1024;
+const MAX_RESPONSE_BYTES: usize = 256 * 1024;
+const MAX_DAYS: usize = FETCH_MONTHS as usize * 31;
 const DEFAULT_CAPACITY: usize = 4_096;
 const DEFAULT_FRESHNESS: Duration = Duration::from_secs(30);
 const FAILURE_RETRY: Duration = Duration::from_secs(5);
@@ -26,14 +27,28 @@ struct CommitMonth {
     commits: i64,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+struct CommitDay {
+    start: String,
+    commits: i64,
+}
+
 #[derive(Debug, Deserialize)]
 struct CommitStats {
     months: Vec<CommitMonth>,
+    #[serde(default)]
+    days: Vec<CommitDay>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct CommitCounts {
+    pub(crate) months: BTreeMap<i32, i64>,
+    pub(crate) days: BTreeMap<NaiveDate, i64>,
 }
 
 #[derive(Clone)]
 struct Entry {
-    counts: BTreeMap<i32, i64>,
+    counts: CommitCounts,
     refresh_after: Option<Instant>,
     refreshing: bool,
     loaded: bool,
@@ -78,9 +93,9 @@ impl CommitStatsCache {
         self: &Arc<Self>,
         mirror: Option<Arc<MirrorProxy>>,
         actor: &Did<DefaultStr>,
-    ) -> BTreeMap<i32, i64> {
+    ) -> CommitCounts {
         let Some(mirror) = mirror else {
-            return BTreeMap::new();
+            return CommitCounts::default();
         };
         let key = actor.to_string();
 
@@ -97,7 +112,7 @@ impl CommitStatsCache {
                         state.entries.insert(
                             key.clone(),
                             Entry {
-                                counts: BTreeMap::new(),
+                                counts: CommitCounts::default(),
                                 refresh_after: None,
                                 refreshing: false,
                                 loaded: false,
@@ -113,13 +128,13 @@ impl CommitStatsCache {
                     None
                 };
                 if let Some(waiter) = capacity_waiter {
-                    (BTreeMap::new(), false, false, Some(waiter))
+                    (CommitCounts::default(), false, false, Some(waiter))
                 } else {
                     let entry = state.entries.get_mut(&key).expect("entry inserted above");
                     entry.access = access;
                     if !entry.loaded && entry.refreshing {
                         (
-                            BTreeMap::new(),
+                            CommitCounts::default(),
                             false,
                             false,
                             Some(Arc::clone(&entry.notify).notified_owned()),
@@ -173,7 +188,7 @@ impl CommitStatsCache {
             let Ok(permit) = Arc::clone(&self.refreshes).acquire_owned().await else {
                 self.finish(key, None);
                 guard.disarm();
-                return BTreeMap::new();
+                return CommitCounts::default();
             };
             let result = fetch_commit_stats(&mirror, &key).await;
             drop(permit);
@@ -187,13 +202,13 @@ impl CommitStatsCache {
                     tracing::warn!(actor = %key, %error, "loading commit stats failed");
                     self.finish(key, None);
                     guard.disarm();
-                    BTreeMap::new()
+                    CommitCounts::default()
                 }
             };
         }
     }
 
-    fn finish(&self, key: String, counts: Option<BTreeMap<i32, i64>>) {
+    fn finish(&self, key: String, counts: Option<CommitCounts>) {
         let mut state = self
             .state
             .lock()
@@ -235,7 +250,7 @@ impl CommitStatsCache {
     }
 
     #[cfg(test)]
-    fn seed(&self, actor: &str, counts: BTreeMap<i32, i64>, refresh_after: Option<Instant>) {
+    fn seed(&self, actor: &str, counts: CommitCounts, refresh_after: Option<Instant>) {
         self.state
             .lock()
             .expect("commit stats cache mutex poisoned")
@@ -298,10 +313,7 @@ fn evict_one(entries: &mut HashMap<String, Entry>, capacity: usize) -> bool {
     true
 }
 
-async fn fetch_commit_stats(
-    mirror: &MirrorProxy,
-    actor: &str,
-) -> Result<BTreeMap<i32, i64>, String> {
+async fn fetch_commit_stats(mirror: &MirrorProxy, actor: &str) -> Result<CommitCounts, String> {
     let nsid = Nsid::new_static(COMMIT_STATS_NSID).expect("commit stats NSID is valid");
     let months = FETCH_MONTHS.to_string();
     let response = mirror
@@ -331,22 +343,38 @@ async fn fetch_commit_stats(
     if output.months.len() > FETCH_MONTHS as usize {
         return Err("mirror returned too many commit stat months".to_owned());
     }
-    output
-        .months
-        .into_iter()
-        .try_fold(BTreeMap::new(), |mut counts, month| -> Result<_, String> {
-            let start = DateTime::parse_from_rfc3339(&month.start)
-                .map_err(|error| format!("invalid month start: {error}"))?
-                .with_timezone(&Utc);
-            if month.commits < 0 {
-                return Err("mirror returned a negative commit count".to_owned());
-            }
-            counts.insert(month_number(start), month.commits);
-            Ok(counts)
-        })
+    if output.days.len() > MAX_DAYS {
+        return Err("mirror returned too many commit stat days".to_owned());
+    }
+    let mut counts = CommitCounts::default();
+    for month in output.months {
+        counts.months.insert(
+            month_number(parse_start(&month.start)?),
+            commits(month.commits)?,
+        );
+    }
+    for day in output.days {
+        counts
+            .days
+            .insert(parse_start(&day.start)?.date_naive(), commits(day.commits)?);
+    }
+    Ok(counts)
 }
 
-pub(crate) fn month_number(value: DateTime<Utc>) -> i32 {
+fn parse_start(value: &str) -> Result<DateTime<Utc>, String> {
+    DateTime::parse_from_rfc3339(value)
+        .map(|start| start.with_timezone(&Utc))
+        .map_err(|error| format!("invalid commit stat start: {error}"))
+}
+
+fn commits(value: i64) -> Result<i64, String> {
+    if value < 0 {
+        return Err("mirror returned a negative commit count".to_owned());
+    }
+    Ok(value)
+}
+
+pub(crate) fn month_number(value: impl Datelike) -> i32 {
     value.year() * 12 + value.month0() as i32
 }
 
@@ -381,7 +409,11 @@ mod tests {
             .and(query_param("actor", actor().as_ref()))
             .and(query_param("months", "24"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "months": [{"start": "2026-09-01T00:00:00Z", "commits": 7}]
+                "months": [{"start": "2026-09-01T00:00:00Z", "commits": 7}],
+                "days": [
+                    {"start": "2026-09-30T00:00:00Z", "commits": 5},
+                    {"start": "2026-09-01T00:00:00Z", "commits": 2},
+                ]
             })))
             .expect(1)
             .mount(&server)
@@ -389,11 +421,19 @@ mod tests {
 
         let cache = Arc::new(CommitStatsCache::new(4, Duration::from_secs(60)));
         let counts = cache.get(Some(mirror(&server)), &actor()).await;
-        assert_eq!(counts.get(&(2026 * 12 + 8)), Some(&7));
+        assert_eq!(counts.months.get(&(2026 * 12 + 8)), Some(&7));
+        assert_eq!(
+            counts.days,
+            BTreeMap::from([
+                (NaiveDate::from_ymd_opt(2026, 9, 1).unwrap(), 2),
+                (NaiveDate::from_ymd_opt(2026, 9, 30).unwrap(), 5),
+            ])
+        );
         assert_eq!(
             cache
                 .get(Some(mirror(&server)), &actor())
                 .await
+                .months
                 .get(&(2026 * 12 + 8)),
             Some(&7),
         );
@@ -423,6 +463,62 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn rejects_more_days_than_requested() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/sh.tangled.git.temp2.getCommitStats"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "months": [],
+                "days": (0..=MAX_DAYS)
+                    .map(|_| json!({"start": "2026-09-01T00:00:00Z", "commits": 1}))
+                    .collect::<Vec<_>>()
+            })))
+            .mount(&server)
+            .await;
+
+        let error = fetch_commit_stats(&mirror(&server), actor().as_ref())
+            .await
+            .unwrap_err();
+        assert!(error.contains("too many commit stat days"));
+    }
+
+    #[tokio::test]
+    async fn rejects_a_negative_day() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/sh.tangled.git.temp2.getCommitStats"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "months": [{"start": "2026-09-01T00:00:00Z", "commits": 1}],
+                "days": [{"start": "2026-09-01T00:00:00Z", "commits": -1}]
+            })))
+            .mount(&server)
+            .await;
+
+        let error = fetch_commit_stats(&mirror(&server), actor().as_ref())
+            .await
+            .unwrap_err();
+        assert!(error.contains("negative commit count"));
+    }
+
+    #[tokio::test]
+    async fn a_mirror_without_days_still_counts_months() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/sh.tangled.git.temp2.getCommitStats"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "months": [{"start": "2026-09-01T00:00:00Z", "commits": 7}]
+            })))
+            .mount(&server)
+            .await;
+
+        let counts = fetch_commit_stats(&mirror(&server), actor().as_ref())
+            .await
+            .unwrap();
+        assert_eq!(counts.months.get(&(2026 * 12 + 8)), Some(&7));
+        assert!(counts.days.is_empty());
+    }
+
+    #[tokio::test]
     async fn concurrent_cold_reads_share_one_request() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
@@ -443,8 +539,8 @@ mod tests {
         let second = cache.get(Some(mirror(&server)), &actor);
 
         let (first, second) = tokio::join!(first, second);
-        assert_eq!(first.get(&(2026 * 12 + 8)), Some(&7));
-        assert_eq!(second.get(&(2026 * 12 + 8)), Some(&7));
+        assert_eq!(first.months.get(&(2026 * 12 + 8)), Some(&7));
+        assert_eq!(second.months.get(&(2026 * 12 + 8)), Some(&7));
         server.verify().await;
     }
 
@@ -492,7 +588,7 @@ mod tests {
         );
         assert!(server.received_requests().await.unwrap().is_empty());
         drop(permits);
-        assert!(read.await.unwrap().is_empty());
+        assert_eq!(read.await.unwrap(), CommitCounts::default());
         server.verify().await;
     }
 
@@ -602,7 +698,11 @@ mod tests {
     #[test]
     fn dropping_a_refresh_guard_clears_stale_refresh_state() {
         let cache = Arc::new(CommitStatsCache::new(1, Duration::ZERO));
-        cache.seed(actor().as_ref(), BTreeMap::new(), Some(Instant::now()));
+        cache.seed(
+            actor().as_ref(),
+            CommitCounts::default(),
+            Some(Instant::now()),
+        );
         cache
             .state
             .lock()
@@ -637,11 +737,14 @@ mod tests {
         let cache = Arc::new(CommitStatsCache::new(4, Duration::ZERO));
         cache.seed(
             actor().as_ref(),
-            BTreeMap::from([(2026 * 12 + 8, 5)]),
+            CommitCounts {
+                months: BTreeMap::from([(2026 * 12 + 8, 5)]),
+                days: BTreeMap::new(),
+            },
             Some(Instant::now()),
         );
         let counts = cache.get(Some(mirror(&server)), &actor()).await;
-        assert_eq!(counts.get(&(2026 * 12 + 8)), Some(&5));
+        assert_eq!(counts.months.get(&(2026 * 12 + 8)), Some(&5));
         for _ in 0..50 {
             let refreshing = cache
                 .state
@@ -659,6 +762,7 @@ mod tests {
             cache
                 .get(Some(mirror(&server)), &actor())
                 .await
+                .months
                 .get(&(2026 * 12 + 8)),
             Some(&5),
         );

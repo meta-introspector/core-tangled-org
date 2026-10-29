@@ -1,16 +1,16 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select month, sum(commits)::bigint as \"commits!\"\n               from commit_counts\n               where committer = any($1) and month >= $2 and month < $3\n               group by month\n               order by month desc\n               limit $4",
+  "query": "select day, sum(commits)::bigint as \"commits!\"\n               from commit_counts\n               where committer = any($1) and day >= $2 and day < $3\n               group by day\n               order by day desc",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "month",
+        "name": "day",
         "type_info": "Date",
         "origin": {
           "Table": {
             "table": "commit_counts",
-            "name": "month"
+            "name": "day"
           }
         }
       },
@@ -25,8 +25,7 @@
       "Left": [
         "TextArray",
         "Date",
-        "Date",
-        "Int8"
+        "Date"
       ]
     },
     "nullable": [
@@ -34,5 +33,5 @@
       null
     ]
   },
-  "hash": "e680cd589b5830abdbf1eaad8be5f0ea4a5d3323784cd4f261efb99aa02679fc"
+  "hash": "90eeb2bb107536b00acf24f04a210ad9a89813b40a940682c5c964d4770ca777"
 }

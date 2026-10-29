@@ -7,12 +7,12 @@ use bobbin_types::edges::{
 };
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
 use bobbin_types::org_tangled::actor::get_profile_activity::{
-    ActivityMonth, GetProfileActivityOutput, IssueActivity, PullActivity, RepoActivity,
-    RepoActivityKind, RepoRef,
+    ActivityDay, ActivityMonth, GetProfileActivityOutput, IssueActivity, PullActivity,
+    RepoActivity, RepoActivityKind, RepoRef,
 };
 use bobbin_types::org_tangled::repo::manifest::{Manifest, ManifestRecord};
 use bobbin_types::org_tangled::track::ticket::{Ticket, TicketRecord};
-use chrono::{DateTime, TimeZone, Utc};
+use chrono::{DateTime, Datelike, TimeZone, Utc};
 use futures::{StreamExt, stream};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::string::{AtUri, Datetime, Did};
@@ -21,7 +21,7 @@ use serde::Deserialize;
 
 use crate::{
     AppState, XrpcError, XrpcQuery,
-    commit_stats::month_number,
+    commit_stats::{CommitCounts, month_number},
     fetch, source_authority_did,
     view::{build_profile_basic, manifest_uri},
 };
@@ -38,27 +38,38 @@ pub(crate) struct GetProfileActivityQuery {
     months: Option<u32>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Slot {
+    months_ago: usize,
+    day: u32,
+}
+
 #[derive(Clone, Debug)]
 struct SkeletonItem {
     edge: EdgeItem,
-    months_ago: usize,
+    slot: Slot,
+}
+
+#[derive(Default)]
+struct DayTally {
+    commits: i64,
+    repos: i64,
+    issues: i64,
+    pulls: i64,
 }
 
 enum RawActivity {
     Repo {
-        months_ago: usize,
         repo: RepoRef<DefaultStr>,
         kind: RepoActivityKind<DefaultStr>,
     },
     Issue {
-        months_ago: usize,
         uri: AtUri<DefaultStr>,
         title: DefaultStr,
         state: DefaultStr,
         repo_did: Did<DefaultStr>,
     },
     Pull {
-        months_ago: usize,
         uri: AtUri<DefaultStr>,
         title: DefaultStr,
         state: DefaultStr,
@@ -166,7 +177,10 @@ fn collect_skeleton(
             }
             items.push(SkeletonItem {
                 edge,
-                months_ago: (current_month - event_month) as usize,
+                slot: Slot {
+                    months_ago: (current_month - event_month) as usize,
+                    day: at.day(),
+                },
             });
         }
         let Some(next) = page.next else {
@@ -180,7 +194,7 @@ fn collect_skeleton(
 async fn hydrate_activity(
     state: &AppState,
     item: SkeletonItem,
-) -> Result<RawActivity, (AtUri<DefaultStr>, XrpcError)> {
+) -> Result<(Slot, RawActivity), (AtUri<DefaultStr>, XrpcError)> {
     let uri = item.edge.uri;
     let collection = uri.collection();
     let result: Result<RawActivity, XrpcError> = async {
@@ -194,11 +208,7 @@ async fn hydrate_activity(
                     RepoActivityKind::Created
                 };
                 let repo = repo_ref_from_record(state, &uri, &record).await?;
-                Ok(RawActivity::Repo {
-                    months_ago: item.months_ago,
-                    repo,
-                    kind,
-                })
+                Ok(RawActivity::Repo { repo, kind })
             }
             Some(TicketRecord::NSID) => {
                 let (_, record) = fetch::<TicketRecord, Ticket<DefaultStr>>(state, &uri).await?;
@@ -208,7 +218,6 @@ async fn hydrate_activity(
                 let title = record.title.text.clone();
                 Ok(if ticket_kind(&record) == TICKET_PULL_KIND {
                     RawActivity::Pull {
-                        months_ago: item.months_ago,
                         uri: uri.clone(),
                         title,
                         state: record.state.clone(),
@@ -216,7 +225,6 @@ async fn hydrate_activity(
                     }
                 } else {
                     RawActivity::Issue {
-                        months_ago: item.months_ago,
                         uri: uri.clone(),
                         title,
                         state: record.state.clone(),
@@ -233,26 +241,28 @@ async fn hydrate_activity(
         }
     }
     .await;
-    result.map_err(|error| (uri, error))
+    result
+        .map(|activity| (item.slot, activity))
+        .map_err(|error| (uri, error))
 }
 
 async fn assemble_months(
     state: &AppState,
-    activity: Vec<RawActivity>,
-    commit_counts: &BTreeMap<i32, i64>,
+    activity: Vec<(Slot, RawActivity)>,
+    commit_counts: &CommitCounts,
     now: DateTime<Utc>,
     count: u32,
 ) -> Vec<ActivityMonth<DefaultStr>> {
     let mut refs = HashMap::<String, RepoRef<DefaultStr>>::new();
     let mut targets = BTreeMap::<String, Did<DefaultStr>>::new();
-    for item in &activity {
+    for (_, item) in &activity {
         if let RawActivity::Repo { repo, .. } = item
             && let Some(did) = &repo.did
         {
             refs.insert(did.to_string(), repo.clone());
         }
     }
-    for item in &activity {
+    for (_, item) in &activity {
         if let RawActivity::Issue { repo_did, .. } | RawActivity::Pull { repo_did, .. } = item
             && !refs.contains_key(repo_did.as_ref())
         {
@@ -284,28 +294,40 @@ async fn assemble_months(
             let month = current_month - months_ago as i32;
             ActivityMonth {
                 start: Datetime::from(month_start(month).fixed_offset()),
-                commits: commit_counts.get(&month).copied().unwrap_or(0),
+                commits: commit_counts.months.get(&month).copied().unwrap_or(0),
                 repos: Vec::new(),
                 issues: Vec::new(),
                 pulls: Vec::new(),
+                days: None,
                 extra_data: None,
             }
         })
         .collect::<Vec<_>>();
+    let mut days = (0..count)
+        .map(|_| BTreeMap::<u32, DayTally>::new())
+        .collect::<Vec<_>>();
 
-    for item in activity {
+    for (&date, &commits) in &commit_counts.days {
+        if let Ok(months_ago) = usize::try_from(current_month - month_number(date))
+            && let Some(month) = days.get_mut(months_ago)
+        {
+            month.entry(date.day()).or_default().commits += commits;
+        }
+    }
+
+    for (slot, item) in activity {
+        let month = &mut months[slot.months_ago];
+        let tally = days[slot.months_ago].entry(slot.day).or_default();
         match item {
-            RawActivity::Repo {
-                months_ago,
-                repo,
-                kind,
-            } => months[months_ago].repos.push(RepoActivity {
-                repo,
-                kind,
-                extra_data: None,
-            }),
+            RawActivity::Repo { repo, kind } => {
+                month.repos.push(RepoActivity {
+                    repo,
+                    kind,
+                    extra_data: None,
+                });
+                tally.repos += 1;
+            }
             RawActivity::Issue {
-                months_ago,
                 uri,
                 title,
                 state,
@@ -314,16 +336,16 @@ async fn assemble_months(
                 let Some(repo) = refs.get(repo_did.as_ref()) else {
                     continue;
                 };
-                months[months_ago].issues.push(IssueActivity {
+                month.issues.push(IssueActivity {
                     uri,
                     title,
                     state,
                     repo: repo.clone(),
                     extra_data: None,
                 });
+                tally.issues += 1;
             }
             RawActivity::Pull {
-                months_ago,
                 uri,
                 title,
                 state,
@@ -332,15 +354,37 @@ async fn assemble_months(
                 let Some(repo) = refs.get(repo_did.as_ref()) else {
                     continue;
                 };
-                months[months_ago].pulls.push(PullActivity {
+                month.pulls.push(PullActivity {
                     uri,
                     title,
                     state,
                     repo: repo.clone(),
                     extra_data: None,
                 });
+                tally.pulls += 1;
             }
         }
+    }
+
+    for (months_ago, (month, tallies)) in months.iter_mut().zip(days).enumerate() {
+        let start = month_start(current_month - months_ago as i32);
+        month.days = Some(
+            tallies
+                .into_iter()
+                .rev()
+                .filter(|(_, tally)| tally.commits + tally.repos + tally.issues + tally.pulls > 0)
+                .filter_map(|(day, tally)| {
+                    Some(ActivityDay {
+                        start: Datetime::from(start.with_day(day)?.fixed_offset()),
+                        commits: tally.commits,
+                        repos: tally.repos,
+                        issues: tally.issues,
+                        pulls: tally.pulls,
+                        extra_data: None,
+                    })
+                })
+                .collect(),
+        );
     }
 
     months.retain(|month| {
@@ -404,17 +448,17 @@ mod tests {
             (
                 ManifestRecord::NSID,
                 ManifestRecord::NSID,
-                "2026-09-01T00:00:00Z",
+                "2026-09-14T23:59:59Z",
             ),
             (
                 TICKET_ISSUE_BY_KIND,
                 "org.tangled.track.ticket",
-                "2026-08-01T00:00:00Z",
+                "2026-08-31T00:00:00Z",
             ),
             (
                 TICKET_PULL_BY_KIND,
                 "org.tangled.track.ticket",
-                "2026-03-01T00:00:00Z",
+                "2026-03-03T12:00:00Z",
             ),
         ];
         for (index, (kind, collection, at)) in samples.into_iter().enumerate() {
@@ -431,8 +475,11 @@ mod tests {
         let (items, truncated) = collect_skeleton(&store, &actor, now, 7);
         assert!(!truncated);
         assert_eq!(
-            items.iter().map(|item| item.months_ago).collect::<Vec<_>>(),
-            vec![0, 1, 6],
+            items
+                .iter()
+                .map(|item| (item.slot.months_ago, item.slot.day))
+                .collect::<Vec<_>>(),
+            vec![(0, 14), (1, 31), (6, 3)],
         );
     }
     #[test]

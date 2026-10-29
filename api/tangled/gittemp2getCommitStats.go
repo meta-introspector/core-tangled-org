@@ -14,6 +14,14 @@ const (
 	GitTemp2GetCommitStatsNSID = "sh.tangled.git.temp2.getCommitStats"
 )
 
+// GitTemp2GetCommitStats_Day is a "day" in the sh.tangled.git.temp2.getCommitStats schema.
+type GitTemp2GetCommitStats_Day struct {
+	// commits: Commits attributed to the actor during this day.
+	Commits int64 `json:"commits" cborgen:"commits"`
+	// start: Start of this UTC day.
+	Start string `json:"start" cborgen:"start"`
+}
+
 // GitTemp2GetCommitStats_Month is a "month" in the sh.tangled.git.temp2.getCommitStats schema.
 type GitTemp2GetCommitStats_Month struct {
 	// commits: Commits attributed to the actor during this month.
@@ -24,6 +32,8 @@ type GitTemp2GetCommitStats_Month struct {
 
 // GitTemp2GetCommitStats_Output is the output of a sh.tangled.git.temp2.getCommitStats call.
 type GitTemp2GetCommitStats_Output struct {
+	// days: Days with at least one commit, most recent first, covering the same months.
+	Days   []*GitTemp2GetCommitStats_Day   `json:"days,omitempty" cborgen:"days,omitempty"`
 	Months []*GitTemp2GetCommitStats_Month `json:"months" cborgen:"months"`
 }
 

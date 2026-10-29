@@ -88,6 +88,48 @@
             "type": "ref",
             "ref": "#pullActivity"
           }
+        },
+        "days": {
+          "type": "array",
+          "maxLength": 31,
+          "description": "UTC days of this month with any activity, most recent first.",
+          "items": {
+            "type": "ref",
+            "ref": "#activityDay"
+          }
+        }
+      }
+    },
+    "activityDay": {
+      "type": "object",
+      "required": [
+        "start",
+        "commits",
+        "repos",
+        "issues",
+        "pulls"
+      ],
+      "properties": {
+        "start": {
+          "type": "string",
+          "format": "datetime",
+          "description": "Start of this UTC day."
+        },
+        "commits": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "repos": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "issues": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "pulls": {
+          "type": "integer",
+          "minimum": 0
         }
       }
     },

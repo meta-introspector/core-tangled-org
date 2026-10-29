@@ -14,12 +14,24 @@ const (
 	ActorGetProfileActivityNSID = "org.tangled.actor.getProfileActivity"
 )
 
+// ActorGetProfileActivity_ActivityDay is a "activityDay" in the org.tangled.actor.getProfileActivity schema.
+type ActorGetProfileActivity_ActivityDay struct {
+	Commits int64 `json:"commits" cborgen:"commits"`
+	Issues  int64 `json:"issues" cborgen:"issues"`
+	Pulls   int64 `json:"pulls" cborgen:"pulls"`
+	Repos   int64 `json:"repos" cborgen:"repos"`
+	// start: Start of this UTC day.
+	Start string `json:"start" cborgen:"start"`
+}
+
 // ActorGetProfileActivity_ActivityMonth is a "activityMonth" in the org.tangled.actor.getProfileActivity schema.
 type ActorGetProfileActivity_ActivityMonth struct {
-	Commits int64                                    `json:"commits" cborgen:"commits"`
-	Issues  []*ActorGetProfileActivity_IssueActivity `json:"issues" cborgen:"issues"`
-	Pulls   []*ActorGetProfileActivity_PullActivity  `json:"pulls" cborgen:"pulls"`
-	Repos   []*ActorGetProfileActivity_RepoActivity  `json:"repos" cborgen:"repos"`
+	Commits int64 `json:"commits" cborgen:"commits"`
+	// days: UTC days of this month with any activity, most recent first.
+	Days   []*ActorGetProfileActivity_ActivityDay   `json:"days,omitempty" cborgen:"days,omitempty"`
+	Issues []*ActorGetProfileActivity_IssueActivity `json:"issues" cborgen:"issues"`
+	Pulls  []*ActorGetProfileActivity_PullActivity  `json:"pulls" cborgen:"pulls"`
+	Repos  []*ActorGetProfileActivity_RepoActivity  `json:"repos" cborgen:"repos"`
 	// start: Start of this UTC calendar month.
 	Start string `json:"start" cborgen:"start"`
 }

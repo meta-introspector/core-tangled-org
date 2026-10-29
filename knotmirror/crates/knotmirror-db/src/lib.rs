@@ -113,15 +113,13 @@ impl MonthWindow {
         }
     }
 
-    pub fn month_of(&self, seconds: i64) -> Option<NaiveDate> {
+    pub fn day_of(&self, seconds: i64) -> Option<NaiveDate> {
         let date = DateTime::from_timestamp(seconds, 0)?.date_naive();
-        (self.since..self.before)
-            .contains(&date)
-            .then(|| month_start(date))
+        (self.since..self.before).contains(&date).then_some(date)
     }
 }
 
-fn month_start(date: NaiveDate) -> NaiveDate {
+pub fn month_start(date: NaiveDate) -> NaiveDate {
     date.with_day(1).expect("every month has a first day")
 }
 
@@ -138,7 +136,7 @@ pub struct ActivityRow {
 pub struct CommitActivity {
     pub oid: Vec<u8>,
     pub committer: String,
-    pub month: NaiveDate,
+    pub day: NaiveDate,
 }
 
 #[derive(Debug)]
@@ -621,31 +619,31 @@ impl Db {
 
     /// returns how many commits no repo had shown before
     pub async fn save_commit_activity(&self, commits: &[CommitActivity]) -> Result<u64, DbError> {
-        let (oids, committers, months): (Vec<&[u8]>, Vec<&str>, Vec<NaiveDate>) = commits
+        let (oids, committers, days): (Vec<&[u8]>, Vec<&str>, Vec<NaiveDate>) = commits
             .iter()
-            .map(|c| (c.oid.as_slice(), c.committer.as_str(), c.month))
+            .map(|c| (c.oid.as_slice(), c.committer.as_str(), c.day))
             .collect();
         let inserted = sqlx::query_scalar!(
             r#"with input as (
-                   select distinct on (oid) oid, committer, month
-                   from unnest($1::bytea[], $2::text[], $3::date[]) as t(oid, committer, month)
+                   select distinct on (oid) oid, committer, day
+                   from unnest($1::bytea[], $2::text[], $3::date[]) as t(oid, committer, day)
                ), inserted as (
-                   insert into seen_commits (oid, month)
-                   select oid, month from input
+                   insert into seen_commits (oid, day)
+                   select oid, day from input
                    on conflict (oid) do nothing
                    returning oid
                ), counted as (
-                   insert into commit_counts (committer, month, commits)
-                   select committer, month, count(*)
+                   insert into commit_counts (committer, day, commits)
+                   select committer, day, count(*)
                    from input join inserted using (oid)
-                   group by committer, month
-                   on conflict (committer, month) do update
+                   group by committer, day
+                   on conflict (committer, day) do update
                        set commits = commit_counts.commits + excluded.commits
                )
                select count(*) as "count!" from inserted"#,
             &oids as &[&[u8]],
             &committers as &[&str],
-            &months,
+            &days,
         )
         .fetch_one(&self.0)
         .await?;
@@ -700,10 +698,10 @@ impl Db {
 
     pub async fn prune_commit_activity(&self, before: NaiveDate) -> Result<(), DbError> {
         let mut tx = self.0.begin().await?;
-        sqlx::query!("delete from seen_commits where month < $1", before)
+        sqlx::query!("delete from seen_commits where day < $1", before)
             .execute(&mut *tx)
             .await?;
-        sqlx::query!("delete from commit_counts where month < $1", before)
+        sqlx::query!("delete from commit_counts where day < $1", before)
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
@@ -715,22 +713,19 @@ impl Db {
         committers: &[String],
         since: NaiveDate,
         before: NaiveDate,
-        limit: i64,
     ) -> Result<Vec<(NaiveDate, i64)>, DbError> {
         let rows = sqlx::query!(
-            r#"select month, sum(commits)::bigint as "commits!"
+            r#"select day, sum(commits)::bigint as "commits!"
                from commit_counts
-               where committer = any($1) and month >= $2 and month < $3
-               group by month
-               order by month desc
-               limit $4"#,
+               where committer = any($1) and day >= $2 and day < $3
+               group by day
+               order by day desc"#,
             committers,
             since,
             before,
-            limit,
         )
         .fetch_all(&self.0)
         .await?;
-        Ok(rows.into_iter().map(|r| (r.month, r.commits)).collect())
+        Ok(rows.into_iter().map(|r| (r.day, r.commits)).collect())
     }
 }

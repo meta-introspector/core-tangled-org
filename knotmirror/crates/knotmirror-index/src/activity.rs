@@ -141,10 +141,10 @@ pub fn scan(
             let info = info.map_err(|e| e.to_string())?;
             let commit = info.object().map_err(|e| e.to_string())?;
             let committer = commit.committer().map_err(|e| e.to_string())?;
-            let Some(month) = committer
+            let Some(day) = committer
                 .time()
                 .ok()
-                .and_then(|time| window.month_of(time.seconds))
+                .and_then(|time| window.day_of(time.seconds))
             else {
                 continue;
             };
@@ -154,7 +154,7 @@ pub fn scan(
             commits.push(CommitActivity {
                 oid: info.id.as_bytes().to_vec(),
                 committer,
-                month,
+                day,
             });
         }
     }
@@ -222,13 +222,17 @@ mod tests {
         window: MonthWindow,
     }
 
+    fn day_in(current: NaiveDate, months: u32) -> NaiveDate {
+        current - Months::new(months) + Days::new(1)
+    }
+
     impl Fixture {
         fn new() -> Self {
             let dir = tempfile::tempdir().unwrap();
             let now = Utc::now();
             let window = MonthWindow::ending_at(now.timestamp_micros(), ACTIVITY_MONTHS);
             let current = window.before - Months::new(1);
-            let day = |months| current - Months::new(months) + Days::new(1);
+            let day = |months| day_in(current, months);
             let path = dir.path();
             git(path, &[], &["init", "-q", "-b", "main"]);
             commit(path, "base", "did:plc:alice", day(2));
@@ -262,23 +266,23 @@ mod tests {
         let mut counted: Vec<_> = scan
             .commits
             .iter()
-            .map(|c| (c.committer.clone(), c.month))
+            .map(|c| (c.committer.clone(), c.day))
             .collect();
         counted.sort();
         counted
     }
 
     #[test]
-    fn every_branch_counts_under_its_committer_and_utc_month() {
+    fn every_branch_counts_under_its_committer_and_utc_day() {
         let fixture = Fixture::new();
         let scan = fixture.scan(&[]);
-        let month = |months| fixture.current - Months::new(months);
+        let day = |months| day_in(fixture.current, months);
         assert_eq!(
             counted(&scan),
             [
-                ("did:plc:alice".to_owned(), month(2)),
-                ("did:plc:alice".to_owned(), month(0)),
-                ("did:plc:bob".to_owned(), month(1)),
+                ("did:plc:alice".to_owned(), day(2)),
+                ("did:plc:alice".to_owned(), day(0)),
+                ("did:plc:bob".to_owned(), day(1)),
             ]
         );
         assert_eq!(scan.tips.len(), 2);
@@ -292,7 +296,7 @@ mod tests {
         let scan = fixture.scan(&before.tips);
         assert_eq!(
             counted(&scan),
-            [("did:plc:carol".to_owned(), fixture.current)]
+            [("did:plc:carol".to_owned(), fixture.current + Days::new(2))]
         );
     }
 
@@ -324,7 +328,10 @@ mod tests {
         );
         let scan = fixture.scan(&[]);
         assert!(
-            counted(&scan).contains(&("person@example.com".to_owned(), fixture.current)),
+            counted(&scan).contains(&(
+                "person@example.com".to_owned(),
+                fixture.current + Days::new(2)
+            )),
             "{scan:?}"
         );
         assert_eq!(scan.commits.len(), 4);

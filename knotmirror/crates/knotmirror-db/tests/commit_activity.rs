@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use chrono::{Months, NaiveDate};
+use chrono::{Days, Months, NaiveDate};
 use jacquard_common::deps::bytes::Bytes;
 use jacquard_common::types::did::Did;
 use knotmirror_db::{CommitActivity, Db, GitRefs, MonthWindow, RefsUpsert};
@@ -33,11 +33,11 @@ async fn test_db() -> Option<Db> {
     Some(db)
 }
 
-fn commit(oid: u8, committer: &str, month: NaiveDate) -> CommitActivity {
+fn commit(oid: u8, committer: &str, day: NaiveDate) -> CommitActivity {
     CommitActivity {
         oid: vec![oid; 20],
         committer: committer.to_owned(),
-        month,
+        day,
     }
 }
 
@@ -70,25 +70,47 @@ async fn sync_pending(db: &Db, did: &Did) {
 async fn a_commit_counts_once_however_often_it_is_seen() {
     let Some(db) = test_db().await else { return };
     let month = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
+    let later = NaiveDate::from_ymd_opt(2026, 9, 14).unwrap();
     let commits = [
         commit(0xaa, ACTOR, month),
         commit(0xbb, "person@example.com", month),
-        commit(0xcc, "person@example.com", month),
+        commit(0xcc, "person@example.com", later),
+        commit(0xcc, "person@example.com", later),
     ];
     assert_eq!(db.save_commit_activity(&commits).await.unwrap(), 3);
     assert_eq!(db.save_commit_activity(&commits).await.unwrap(), 0);
 
     let committers = [ACTOR.to_owned(), "person@example.com".to_owned()];
     let counts = db
-        .commit_counts(&committers, month, month + Months::new(1), 24)
+        .commit_counts(&committers, month, month + Months::new(1))
         .await
         .unwrap();
-    assert_eq!(counts, [(month, 3)]);
+    assert_eq!(counts, [(later, 1), (month, 2)]);
     let counts = db
-        .commit_counts(&committers[1..], month, month + Months::new(1), 24)
+        .commit_counts(&committers[1..], month, month + Months::new(1))
         .await
         .unwrap();
-    assert_eq!(counts, [(month, 2)]);
+    assert_eq!(counts, [(later, 1), (month, 1)]);
+}
+
+#[tokio::test]
+async fn counts_stay_inside_the_requested_days() {
+    let Some(db) = test_db().await else { return };
+    let since = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
+    let before = NaiveDate::from_ymd_opt(2026, 10, 1).unwrap();
+    db.save_commit_activity(&[
+        commit(0x01, ACTOR, since - Days::new(1)),
+        commit(0x02, ACTOR, since),
+        commit(0x03, ACTOR, before - Days::new(1)),
+        commit(0x04, ACTOR, before),
+    ])
+    .await
+    .unwrap();
+    let counts = db
+        .commit_counts(&[ACTOR.to_owned()], since, before)
+        .await
+        .unwrap();
+    assert_eq!(counts, [(before - Days::new(1), 1), (since, 1)]);
 }
 
 #[tokio::test]
@@ -126,16 +148,17 @@ async fn a_failed_count_waits_out_its_backoff() {
 }
 
 #[tokio::test]
-async fn pruning_drops_months_before_the_window() {
+async fn pruning_drops_days_before_the_window() {
     let Some(db) = test_db().await else { return };
     let current = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
-    let old = current - Months::new(24);
-    db.save_commit_activity(&[commit(0xee, ACTOR, old), commit(0xff, ACTOR, current)])
-        .await
-        .unwrap();
-    db.prune_commit_activity(current - Months::new(23))
-        .await
-        .unwrap();
+    let since = current - Months::new(23);
+    db.save_commit_activity(&[
+        commit(0xee, ACTOR, since - Days::new(1)),
+        commit(0xff, ACTOR, since),
+    ])
+    .await
+    .unwrap();
+    db.prune_commit_activity(since).await.unwrap();
 
     for query in [
         "select count(*) from seen_commits",
@@ -170,13 +193,18 @@ fn the_window_ends_with_the_current_utc_month() {
 
     let seconds = |s: &str| at(s) / 1_000_000;
     assert_eq!(
-        window.month_of(seconds("2026-04-30T23:59:59Z")),
-        Some(day(2026, 4, 1))
+        window.day_of(seconds("2026-04-30T23:59:59Z")),
+        Some(day(2026, 4, 30))
     );
-    assert_eq!(window.month_of(seconds("2026-05-01T00:00:00Z")), None);
+    assert_eq!(window.day_of(seconds("2026-05-01T00:00:00Z")), None);
+    assert_eq!(window.day_of(seconds("2026-04-30T23:30:00-05:00")), None);
     assert_eq!(
-        window.month_of(seconds("2024-05-01T00:00:00Z")),
+        window.day_of(seconds("2026-04-12T21:00:00-05:00")),
+        Some(day(2026, 4, 13))
+    );
+    assert_eq!(
+        window.day_of(seconds("2024-05-01T00:00:00Z")),
         Some(day(2024, 5, 1))
     );
-    assert_eq!(window.month_of(seconds("2024-04-30T23:59:59Z")), None);
+    assert_eq!(window.day_of(seconds("2024-04-30T23:59:59Z")), None);
 }
