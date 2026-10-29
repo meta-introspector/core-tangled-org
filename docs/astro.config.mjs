@@ -61,6 +61,16 @@ export default defineConfig({
 			head: [
 				{
 					tag: "link",
+					attrs: {
+						rel: "preload",
+						href: `${base}/fonts/TimelessSansVF.woff2`,
+						as: "font",
+						type: "font/woff2",
+						crossorigin: "anonymous",
+					},
+				},
+				{
+					tag: "link",
 					// head entries are emitted verbatim; starlight only rebases `favicon`
 					attrs: { rel: "apple-touch-icon", href: "/docs/apple-touch-icon.png" },
 				},
