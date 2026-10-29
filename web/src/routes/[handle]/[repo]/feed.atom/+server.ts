@@ -1,9 +1,9 @@
+import { Feed, type Item } from "feed";
 import { TICKET_AUTHOR_DOCS } from "#lib/api/descriptors.ts";
 import { authorOf, target } from "#lib/api/enrich.ts";
 import { log, tags } from "#lib/api/gitclient.ts";
 import { searchTickets } from "#lib/api/ticketSearch.ts";
 import { rkeyFromUri } from "#lib/api/uri.ts";
-import { renderAtom, type AtomEntry } from "#lib/server/atom.ts";
 import { resolveRepoFromParams } from "#lib/server/repo.ts";
 import type { RequestHandler } from "./$types";
 
@@ -36,7 +36,7 @@ export const GET: RequestHandler = async (event) => {
 	const base = `${event.url.origin}/${slug}`;
 	const signal = event.request.signal;
 
-	const ticketEntries = async (kind: "issue" | "pull"): Promise<AtomEntry[]> => {
+	const ticketEntries = async (kind: "issue" | "pull"): Promise<Item[]> => {
 		const { output, data } = await searchTickets(
 			ctx,
 			{
@@ -59,24 +59,24 @@ export const GET: RequestHandler = async (event) => {
 				title: `[${label}] ${title}`,
 				content: `@${handle} ${verb} ${noun} "${title}" in ${slug}`,
 				link: `${base}/${path}/${rkeyFromUri(hit.uri)}`,
-				updated: hit.value.createdAt,
-				author: { name: handle }
+				date: new Date(hit.value.createdAt),
+				author: [{ name: handle }]
 			};
 		});
 	};
 
-	const commitEntries = async (): Promise<AtomEntry[]> => {
+	const commitEntries = async (): Promise<Item[]> => {
 		const { commits } = await log(git, { ref: "HEAD", limit: PER_KIND });
 		return commits.map((commit) => ({
 			title: `[Commit ${commit.oid.slice(0, 7)}] ${firstLine(commit.message)}`,
 			content: commit.message,
 			link: `${base}/commit/${commit.oid}`,
-			updated: commit.author.when,
-			author: { name: commit.author.name, email: commit.author.email }
+			date: new Date(commit.author.when),
+			author: [{ name: commit.author.name, email: commit.author.email }]
 		}));
 	};
 
-	const tagEntries = async (): Promise<AtomEntry[]> => {
+	const tagEntries = async (): Promise<Item[]> => {
 		const response = await tags(git, PER_KIND);
 		return response.tags.flatMap((tag) => {
 			const tagger = tag.annotation?.tagger;
@@ -90,33 +90,37 @@ export const GET: RequestHandler = async (event) => {
 						? `Tag ${name} created by ${tagger.name}:\n\n${message}`
 						: `Tag ${name} created by ${tagger.name}`,
 					link: `${base}/tags/${encodeURIComponent(name)}`,
-					updated: tagger.when,
-					author: { name: tagger.name, email: tagger.email }
+					date: new Date(tagger.when),
+					author: [{ name: tagger.name, email: tagger.email }]
 				}
 			];
 		});
 	};
 
-	const sources: Record<Kind, () => Promise<AtomEntry[]>> = {
+	const sources: Record<Kind, () => Promise<Item[]>> = {
 		issues: () => ticketEntries("issue"),
 		pulls: () => ticketEntries("pull"),
 		commits: commitEntries,
 		tags: tagEntries
 	};
 
-	const entries = (
-		await Promise.all([...include].map((kind) => sources[kind]().catch((): AtomEntry[] => [])))
+	const items = (
+		await Promise.all([...include].map((kind) => sources[kind]().catch((): Item[] => [])))
 	)
 		.flat()
-		.sort((a, b) => Date.parse(b.updated) - Date.parse(a.updated))
+		.filter((item) => !Number.isNaN(item.date.getTime()))
+		.sort((a, b) => b.date.getTime() - a.date.getTime())
 		.slice(0, MAX_ENTRIES);
 
-	const body = renderAtom({
+	const feed = new Feed({
 		title: `activity feed for @${slug}`,
+		id: base,
 		link: base,
-		updated: entries[0]?.updated ?? new Date(0).toISOString(),
-		entries
+		updated: items[0]?.date ?? new Date(0),
+		generator: false
 	});
+	items.forEach((item) => feed.addItem(item));
+	const body = feed.atom1();
 
 	return new Response(body, {
 		headers: { "content-type": "application/atom+xml; charset=utf-8" }
