@@ -184,6 +184,7 @@ pub trait HttpTransport: Send + Sync + 'static {
     }
 }
 
+#[derive(Clone, Debug)]
 pub struct ReqwestHttp {
     client: reqwest::Client,
     max_response_bytes: u64,

@@ -26,7 +26,7 @@ use knot_git::Repo;
 use knot_index::Resolved;
 use knot_record::chain;
 use knot_record::manifest::ManifestMeta;
-use knot_runtime::{Clock, HttpRequest, HttpTransport, PublicKeyBytes, Signature, Signer};
+use knot_runtime::{Clock, HttpLimits, HttpRequest, HttpTransport, PublicKeyBytes, ReqwestHttp, Signature, Signer};
 use knot_types::crypto::{KeyCodec, PublicKey as CryptoKey};
 use knot_types::{
     AccountDid, ActorId, CobId, ContributionPolicy, MstKey, Nsid, OwnerDid, RecordAddress,
@@ -55,7 +55,10 @@ const LIAR_UNMARK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
 const LIAR_RELEASED: &str = "tangled.handover.unmarked";
 
 #[derive(Clone, Debug)]
-pub struct LiarHydrant(Url);
+pub struct LiarHydrant {
+    url: Url,
+    http: ReqwestHttp,
+}
 
 impl LiarHydrant {
     pub fn new(raw: &str) -> Result<Self, String> {
@@ -66,11 +69,16 @@ impl LiarHydrant {
                  only reports its retires over tls, or over a network it shares with the hydrant"
             ));
         }
-        Ok(Self(url))
+        let http = ReqwestHttp::new(HttpLimits {
+            block_private_addresses: false,
+            ..HttpLimits::default()
+        })
+        .map_err(|error| format!("the liar hydrant client wouldn't build: {error}"))?;
+        Ok(Self { url, http })
     }
 
     fn unmark_url(&self) -> Url {
-        let mut url = self.0.clone();
+        let mut url = self.url.clone();
         url.path_segments_mut()
             .expect("an http url always has segments")
             .extend(LIAR_UNMARK_ROUTE.trim_start_matches('/').split('/'));
@@ -78,9 +86,9 @@ impl LiarHydrant {
     }
 
     fn audience(&self) -> ServiceDid {
-        let host = self.0.host_str().unwrap_or_default();
+        let host = self.url.host_str().unwrap_or_default();
         let port = self
-            .0
+            .url
             .port()
             .map(|port| format!("%3A{port}"))
             .unwrap_or_default();
@@ -1443,8 +1451,8 @@ async fn release_liar<H: HttpTransport, C: Clock>(
     let value = HeaderValue::from_str(&format!("Bearer {token}"))
         .map_err(|error| format!("the unmark token wouldn't become a header: {error}"))?;
     request.headers.insert(http::header::AUTHORIZATION, value);
-    let response = state
-        .git_http
+    let response = liar
+        .http
         .execute(request)
         .await
         .map_err(|error| format!("the liar hydrant is unreachable: {error}"))?;
