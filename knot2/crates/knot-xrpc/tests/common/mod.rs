@@ -195,7 +195,8 @@ use knot_atproto::Atproto;
 use knot_cob::{ChangePayload, CobHome, CobStore, Evaluate};
 use knot_cobs::{
     BlocklistChange, BlocklistCob, CollaboratorsChange, CollaboratorsCob, Grant, MembersChange,
-    MembersCob, Registration, RegistryChange, Removal, RepoRegistryCob, register_repo,
+    MembersCob, Policy, Registration, RegistryChange, Removal, RepoRegistryCob, register_repo,
+    set_repo_policy,
 };
 use knot_git::{Layout, Repo};
 use knot_index::Index;
@@ -204,9 +205,9 @@ use knot_runtime::{
 };
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
-    AccountDid, ActorId, AtUri, Did, DidRkey, KnotHostname, KnotId, KnotServiceUrl, Nsid,
-    ObjectFormat, Oid, OwnerDid, RecordAddress, RecordCid, RecordCollection, RecordRkey, RepoDid,
-    RepoName, RepoRkey, ServiceDid, UnixSeconds,
+    AccountDid, ActorId, AtUri, ContributionPolicy, Did, DidRkey, KnotHostname, KnotId,
+    KnotServiceUrl, Nsid, ObjectFormat, Oid, OwnerDid, RecordAddress, RecordCid, RecordCollection,
+    RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
 };
 use knot_xrpc::{
     ArchiveLimit, Budgets, ByteLimits, CobLocks, GlobalQuota, LimitConfig, PerActorQuota,
@@ -852,6 +853,33 @@ impl World {
                     &home,
                     *object,
                     registration,
+                    &signer,
+                    UnixSeconds::new(1_000),
+                )
+                .unwrap();
+            }
+            many => panic!("{} registry objects", many.len()),
+        }
+        self.state.index.refresh_registry().unwrap();
+    }
+
+    pub fn set_policy(&self, did: &RepoDid, policy: ContributionPolicy) {
+        let meta = Repo::open(&self.state.meta_path).unwrap();
+        let store = CobStore::new(&meta);
+        let home = CobHome::from(&self.state.knot_did);
+        let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
+        match store.list::<RepoRegistryCob>().unwrap().as_slice() {
+            [] => panic!("policy is set on registries that register no repos"),
+            [object] => {
+                set_repo_policy(
+                    &store,
+                    &home,
+                    *object,
+                    Policy {
+                        owner: owner_did(),
+                        repo: did.clone(),
+                        policy,
+                    },
                     &signer,
                     UnixSeconds::new(1_000),
                 )

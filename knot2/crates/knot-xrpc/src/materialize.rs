@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
+use knot_cob::CobHome;
 use knot_git::Repo;
+use knot_index::Resolved;
 use knot_record::chain::{self, ChainError};
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{RepoDid, UnixSeconds};
@@ -38,6 +40,7 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
     let knot_did = state.knot_repo.clone();
     let mut commits = 0;
     let mut failed = 0;
+    let mut policies = 0;
     {
         let _guard = state.cob_locks.meta();
         match Repo::open(&state.meta_path) {
@@ -66,6 +69,10 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
                     let (round, failure) = reconcile_social(state, &git, &did, &signer, now);
                     commits += round;
                     failed += failure;
+                    match reconcile_policy(state, &git, &did, &signer) {
+                        Ok(appended) => policies += usize::from(appended),
+                        Err(()) => failed += 1,
+                    }
                     crate::grants::noted(
                         crate::grants::sync_collaborators(state, &git, &did),
                         knot_record::grant::GrantCollection::Collaborator,
@@ -80,7 +87,19 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
             }
         }
     }
-    tracing::info!(commits, failed, "atproto surfaces enabled");
+    if policies > 0 {
+        match state.index.refresh_registry() {
+            Ok(()) => {}
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    "the registry projection wouldn't refresh after policy rows were reconciled"
+                );
+                failed += 1;
+            }
+        }
+    }
+    tracing::info!(commits, failed, policies, "atproto surfaces enabled");
     failed
 }
 
@@ -109,6 +128,88 @@ fn reconcile_social<H: HttpTransport, C: Clock>(
                 "social records wouldn't reconcile at boot; the next restart retries"
             );
             (0, 1)
+        }
+    }
+}
+
+fn reconcile_policy<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    git: &Repo,
+    did: &RepoDid,
+    signer: &dyn Signer,
+) -> Result<bool, ()> {
+    let declared = match crate::social::declared_policy(state, git, did, signer) {
+        Ok(declared) => declared.unwrap_or(state.contribution_policy),
+        Err(error) => {
+            tracing::warn!(
+                repo = did.as_str(),
+                %error,
+                "the manifest record wouldn't read at boot, so the registry's policy row stays put"
+            );
+            return Ok(false);
+        }
+    };
+    let (owner, row) = match (
+        state.index.owner_of(did),
+        state.index.contribution_policy(did),
+    ) {
+        (Resolved::Ready(Some(owner)), Resolved::Ready(Some(row))) => (owner, row),
+        (Resolved::Warming, _) | (_, Resolved::Warming) => {
+            tracing::warn!(
+                repo = did.as_str(),
+                "the registry projection is still warming at boot, so the policy row stays put"
+            );
+            return Ok(false);
+        }
+        _ => {
+            tracing::warn!(
+                repo = did.as_str(),
+                "the registry row for this repo went missing, so the policy row stays put"
+            );
+            return Ok(false);
+        }
+    };
+    let current = row.policy();
+    if current == declared {
+        return Ok(false);
+    }
+    let meta = match Repo::open(&state.meta_path) {
+        Ok(meta) => meta,
+        Err(error) => {
+            tracing::warn!(
+                repo = did.as_str(),
+                %error,
+                "the meta repo wouldn't open, so the policy row stays put"
+            );
+            return Err(());
+        }
+    };
+    let _guard = state.cob_locks.meta();
+    match crate::repos::set_policy_in_registry(
+        &meta,
+        &CobHome::from(&state.knot_did),
+        owner,
+        did,
+        declared,
+        signer,
+        state.now(),
+    ) {
+        Ok(()) => {
+            tracing::info!(
+                repo = did.as_str(),
+                from = current.name(),
+                to = declared.name(),
+                "the registry's contribution policy row now follows the manifest record"
+            );
+            Ok(true)
+        }
+        Err(error) => {
+            tracing::warn!(
+                repo = did.as_str(),
+                %error,
+                "the registry's contribution policy row wouldn't follow the manifest record"
+            );
+            Err(())
         }
     }
 }

@@ -773,15 +773,27 @@ mod tests {
         let state = fold(vec![decoded]);
         assert_eq!(
             state.record_of(&repo("squid")).unwrap().policy,
-            ContributionPolicy::Collaborators,
-            "Repository registered before this field existed takes the safe policy, not the open one"
+            ContributionPolicy::Anyone,
+            "repositories registered before this field existed take Anyone, like every policy nobody chose"
         );
     }
 
     #[test]
     fn only_the_owner_moves_the_policy_and_a_repeat_doesnt_write_a_change() {
+        let registered = || {
+            RegistryChange::Register(Registration {
+                owner: owner("nel"),
+                rkey: rkey("anemone"),
+                name: name("anemone"),
+                repo: repo("squid"),
+                created_at: UnixSeconds::new(5),
+                policy: ContributionPolicy::Members,
+                fostered: false,
+                retired_at: None,
+            })
+        };
         let opened = fold(vec![
-            register("nel", "anemone", "squid", 5),
+            registered(),
             RegistryChange::SetPolicy(Policy {
                 owner: owner("nel"),
                 repo: repo("squid"),
@@ -793,7 +805,7 @@ mod tests {
             ContributionPolicy::Anyone
         );
         let stranger = fold(vec![
-            register("nel", "anemone", "squid", 5),
+            registered(),
             RegistryChange::SetPolicy(Policy {
                 owner: owner("olaren"),
                 repo: repo("squid"),
@@ -802,7 +814,7 @@ mod tests {
         ]);
         assert_eq!(
             stranger.record_of(&repo("squid")).unwrap().policy,
-            ContributionPolicy::Collaborators,
+            ContributionPolicy::Members,
             "Fold answers to the owner the registry has on file, not to what the change claims"
         );
     }

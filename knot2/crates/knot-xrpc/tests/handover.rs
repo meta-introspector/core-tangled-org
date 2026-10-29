@@ -10,7 +10,9 @@ use http::StatusCode;
 use knot_cob::{ChangePayload, CobHome, CobStore, KnotAuthored};
 use knot_git::RefUpdate;
 use knot_runtime::{HttpLimits, ReqwestHttp, Signature, Signer as _};
-use knot_types::{AccountDid, Oid, RefName, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds};
+use knot_types::{
+    AccountDid, Oid, RefName, RepoDid, RepoName, RepoRkey, ServiceDid, Tid, UnixSeconds,
+};
 use parking_lot::Mutex;
 use tokio_util::sync::CancellationToken;
 
@@ -69,6 +71,27 @@ fn did_edge(document: serde_json::Value) -> axum::Router {
 
 async fn serve_foster(world: &World, sink: AckSink) -> std::net::SocketAddr {
     serve_router(ack_edge(sink).fallback_service(pack_edge(world))).await
+}
+
+fn latest_commit_edge(rev: Tid) -> axum::Router {
+    axum::Router::new().route(
+        "/xrpc/com.atproto.sync.getLatestCommit",
+        axum::routing::get(move || async move {
+            axum::Json(serde_json::json!({
+                "cid": "bafyreigbotv7hck4dnibcnf7oqny3je5yl7mlmoynqunmxm4naq6vcl5e",
+                "rev": rev.to_string(),
+            }))
+        }),
+    )
+}
+
+async fn serve_foster_with_rev(world: &World, sink: AckSink, rev: Tid) -> std::net::SocketAddr {
+    serve_router(
+        ack_edge(sink)
+            .merge(latest_commit_edge(rev))
+            .fallback_service(pack_edge(world)),
+    )
+    .await
 }
 
 async fn serve_stuck_foster(world: &World, sink: AckSink) -> std::net::SocketAddr {
@@ -183,6 +206,14 @@ async fn handover_pair(
     records: serde_json::Value,
     refuse_first: usize,
 ) -> (World, std::net::SocketAddr, AckSink, World) {
+    handover_pair_with_rev(records, refuse_first, None).await
+}
+
+async fn handover_pair_with_rev(
+    records: serde_json::Value,
+    refuse_first: usize,
+    foster_rev: Option<Tid>,
+) -> (World, std::net::SocketAddr, AckSink, World) {
     let foster = fostering();
     let origin_addr = serve_router(fake_origin_edge()).await;
     foster.publish_plc_knot(REPO, &format!("http://{origin_addr}"));
@@ -192,7 +223,10 @@ async fn handover_pair(
         refuse_first,
         ..ok_sink()
     };
-    let foster_addr = serve_foster(&foster, sink.clone()).await;
+    let foster_addr = match foster_rev {
+        Some(rev) => serve_foster_with_rev(&foster, sink.clone(), rev).await,
+        None => serve_foster(&foster, sink.clone()).await,
+    };
     let upgrade = upgrading();
     host_locally(&upgrade);
     (foster, foster_addr, sink, upgrade)
@@ -788,6 +822,35 @@ async fn edit_to_pulled_ticket_succeeds() {
     assert_eq!(outcome["state"], "done", "{outcome}");
 
     edit_ticket(&upgrade).await;
+}
+
+#[tokio::test]
+async fn pulled_back_repos_mint_revs_above_foster_era() {
+    let fostered = Tid::from_time(2_000_000_000_000_000, 0);
+    let (_foster, foster_addr, _, upgrade) = handover_pair_with_rev(
+        serde_json::json!([ticket_record("a feral pearl")]),
+        0,
+        Some(fostered.clone()),
+    )
+    .await;
+    let outcome = trigger(&upgrade, foster_addr).await;
+    assert_eq!(outcome["state"], "done", "{outcome}");
+
+    edit_ticket(&upgrade).await;
+
+    let latest = common::get_json(
+        &upgrade,
+        &format!(
+            "/xrpc/com.atproto.sync.getLatestCommit?did={}",
+            common::percent_encode(REPO),
+        ),
+    )
+    .await;
+    let minted: Tid = latest["rev"].as_str().unwrap().parse().unwrap();
+    assert!(
+        minted.timestamp() > fostered.timestamp(),
+        "home knot minted {minted} at or below foster rev {fostered}"
+    );
 }
 
 #[tokio::test]

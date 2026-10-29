@@ -335,6 +335,33 @@ async fn reseeding_under_a_different_repo_did_is_refused() {
     );
 }
 
+#[tokio::test]
+async fn fostered_manifests_are_stored_open_whatever_they_declared() {
+    let world = World::fostering(FOSTER_SECRET);
+    let credentials = common::basic_auth("admin", FOSTER_SECRET);
+    let mut seed = foster_seed_body(FOSTER_REPO_DID);
+    seed["manifest"]["contributionPolicy"] = serde_json::json!("collaborators");
+    let (status, body) = common::post_raw(
+        &world,
+        "/xrpc/org.tangled.temp.server.seedRepo",
+        credentials,
+        seed,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{}", String::from_utf8_lossy(&body));
+    let manifest = common::get_json(
+        &world,
+        &format!(
+            "/xrpc/com.atproto.repo.getRecord?repo={FOSTER_REPO_DID}&collection=org.tangled.repo.manifest&rkey=self"
+        ),
+    )
+    .await;
+    assert_eq!(
+        manifest["value"]["contributionPolicy"], "anyone",
+        "fostered shadows open their doors no matter what seeds declared"
+    );
+}
+
 #[derive(serde::Deserialize)]
 struct FirehoseOp {
     action: String,

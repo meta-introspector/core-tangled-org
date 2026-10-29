@@ -21,7 +21,7 @@ use knot_record::chain;
 use knot_runtime::{Clock, HttpRequest, HttpTransport, Signer};
 use knot_types::{
     ActorId, BlobCid, ChangeId, CobId, ObjectFormat, Oid, RecordAddress, RecordCid, RepoDid,
-    Sha256Digest, TypeName, UnixSeconds,
+    Sha256Digest, Tid, TypeName, UnixMicros, UnixSeconds,
 };
 use serde::{Deserialize, Serialize};
 use tokio_util::sync::CancellationToken;
@@ -415,6 +415,7 @@ async fn handover<H: HttpTransport, C: Clock>(
     if !wants.is_empty() {
         forks::pull_objects(state, &upstream, repo, wants, haves, object_format).await?;
     }
+    raise_floor_to_foster_rev(state, foster, repo).await;
     let settled = Arc::clone(state);
     let target = repo.clone();
     let graphs = advertised.clone();
@@ -445,6 +446,7 @@ async fn handover<H: HttpTransport, C: Clock>(
         let converted = crate::social::convert_seeded(&git, &target, &signer)?;
         crate::social::reconcile(&settled, &git, &target, &signer, settled.now())?;
         confirm_local_leaves(&git, &converted)?;
+        announce_rebuilt(&settled, &git, &target, settled.now());
         Ok((converted, crate::foster::seeded_versions(&store)?))
     })
     .await?;
@@ -585,6 +587,29 @@ fn confirm_local_leaves(
     )
 }
 
+fn announce_rebuilt<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    git: &Repo,
+    did: &RepoDid,
+    now: UnixSeconds,
+) {
+    let rebuilt = chain::tip(git).and_then(|tip| match tip {
+        Some(tip) => chain::commit_bytes(git, &tip).map(|commit| Some((tip, commit))),
+        None => Ok(None),
+    });
+    match rebuilt {
+        Ok(Some((tip, commit))) => {
+            crate::firehose::publish_sync(&state.firehose, did, &tip.rev, &commit, now)
+        }
+        Ok(None) => {}
+        Err(error) => tracing::warn!(
+            repo = did.as_str(),
+            %error,
+            "the rebuilt tip wouldn't read, so its sync frame is skipped"
+        ),
+    }
+}
+
 pub(crate) fn advertises(described: &serde_json::Value, capability: &Capability) -> bool {
     described["capabilities"]
         .as_array()
@@ -664,6 +689,39 @@ async fn foster_key<H: HttpTransport, C: Clock>(
                 .insert(foster.0.clone(), actor.clone());
             Ok(actor)
         }
+    }
+}
+
+async fn foster_latest_rev<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    foster: &FosterKnot,
+    repo: &RepoDid,
+) -> Result<Tid, XrpcError> {
+    let mut url = crate::foster::origin_url(&foster.0, "xrpc/com.atproto.sync.getLatestCommit")?;
+    url.query_pairs_mut().append_pair("did", repo.as_str());
+    let served = get_json(state.git_http.as_ref(), url, "foster knot").await?;
+    served["rev"]
+        .as_str()
+        .and_then(|rev| rev.parse::<Tid>().ok())
+        .ok_or_else(|| {
+            XrpcError::bad_gateway(
+                "the foster knot serves getLatestCommit without a rev it can name",
+            )
+        })
+}
+
+async fn raise_floor_to_foster_rev<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    foster: &FosterKnot,
+    repo: &RepoDid,
+) {
+    match foster_latest_rev(state, foster, repo).await {
+        Ok(rev) => state.firehose.raise_floor(UnixMicros::new(rev.timestamp())),
+        Err(error) => tracing::warn!(
+            repo = repo.as_str(),
+            %error,
+            "the foster knot's latest rev wouldn't learn, so revs minted after the pull back may sit at or below the foster era"
+        ),
     }
 }
 

@@ -1564,6 +1564,27 @@ pub(crate) async fn replace_manifest<H: HttpTransport, C: Clock>(
     .await
 }
 
+pub(crate) fn declared_policy<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    git: &Repo,
+    repo: &RepoDid,
+    signer: &dyn Signer,
+) -> Result<Option<ContributionPolicy>, XrpcError> {
+    let ledger = Ledger {
+        state,
+        git,
+        repo,
+        signer,
+        now: state.now(),
+    };
+    let address = RecordAddress::new(
+        manifest_collection(),
+        RecordRkey::new(MANIFEST_RKEY).expect("Manifest rkey is a valid record key"),
+    );
+    let (object, live) = standing(&ledger, &address)?;
+    Ok(stored_manifest_of(&ledger, &address, object, &live)?.contribution_policy)
+}
+
 async fn open<B, H, C, F>(
     state: &Arc<XrpcState<H, C>>,
     session: Session,

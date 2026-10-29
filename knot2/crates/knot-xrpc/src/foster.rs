@@ -26,7 +26,9 @@ use knot_git::Repo;
 use knot_index::Resolved;
 use knot_record::chain;
 use knot_record::manifest::ManifestMeta;
-use knot_runtime::{Clock, HttpLimits, HttpRequest, HttpTransport, PublicKeyBytes, ReqwestHttp, Signature, Signer};
+use knot_runtime::{
+    Clock, HttpLimits, HttpRequest, HttpTransport, PublicKeyBytes, ReqwestHttp, Signature, Signer,
+};
 use knot_types::crypto::{KeyCodec, PublicKey as CryptoKey};
 use knot_types::{
     AccountDid, ActorId, CobId, ContributionPolicy, MstKey, Nsid, OwnerDid, RecordAddress,
@@ -442,10 +444,16 @@ async fn seed_repo<H: HttpTransport, C: Clock>(
     }
     let SeedInput {
         repo_did,
-        manifest,
+        mut manifest,
         records,
         deletes,
     } = input;
+    if let serde_json::Value::Object(fields) = &mut manifest {
+        fields.insert(
+            "contributionPolicy".to_owned(),
+            serde_json::Value::String(ContributionPolicy::Anyone.name().to_owned()),
+        );
+    }
     let declared =
         serde_json::from_value::<ManifestDeclaration>(manifest.clone()).map_err(|error| {
             XrpcError::invalid_request(format!(

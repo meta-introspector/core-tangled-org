@@ -15,8 +15,8 @@ pub enum AdmissionPolicy {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ContributionPolicy {
-    Anyone,
     #[default]
+    Anyone,
     Collaborators,
     Members,
 }
@@ -256,11 +256,11 @@ mod tests {
     }
 
     #[test]
-    fn the_default_policy_declines_strangers_text() {
+    fn default_policy_accepts_strangers_text() {
         assert_eq!(
             ContributionPolicy::default(),
-            ContributionPolicy::Collaborators,
-            "Self-hoster mustn't become publisher of strangers' text by accident"
+            ContributionPolicy::Anyone,
+            "policies nobody chose open repos rather than walling them off"
         );
     }
 
