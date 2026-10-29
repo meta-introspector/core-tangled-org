@@ -143,7 +143,9 @@
 				{#if isAuthor && (onedit || ondelete)}
 					<Separator />
 				{/if}
-				{@render menuItems?.()}
+				{#if menuItems}
+					{@render menuItems()}
+				{/if}
 				<DropdownItem
 					icon={Globe}
 					onclick={() => navigator.clipboard.writeText(ticket.uri)}
@@ -219,7 +221,9 @@
 						class="shrink-0"
 					/>
 				{/if}
-				{@render actionTrail?.()}
+				{#if actionTrail}
+					{@render actionTrail()}
+				{/if}
 			</div>
 		{/if}
 		<ErrorAlert label={remove.error} />
