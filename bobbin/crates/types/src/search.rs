@@ -98,6 +98,7 @@ impl SearchableRecord {
             | Record::Vouch(_)
             | Record::SshKey(_)
             | Record::Artifact(_)
+            | Record::RepoArtifact(_)
             | Record::Collaborator(_)
             | Record::Declaration(_)
             | Record::GitRefs(_)

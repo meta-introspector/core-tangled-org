@@ -98,6 +98,7 @@ use bobbin_types::org_tangled::graph::follow::Follow;
 use bobbin_types::org_tangled::graph::vouch::Vouch;
 use bobbin_types::org_tangled::key::ssh_key::SshKey;
 use bobbin_types::org_tangled::label::definition::Definition as LabelDefinition;
+use bobbin_types::org_tangled::repo::artifact::Artifact as RepoArtifact;
 use bobbin_types::org_tangled::repo::declaration::Declaration;
 use bobbin_types::org_tangled::repo::manifest::Manifest;
 use bobbin_types::org_tangled::review::patch::Patch;
@@ -120,4 +121,5 @@ identity_normalize!(
     Ticket<DefaultStr>,
     Patch<DefaultStr>,
     SnippetString<DefaultStr>,
+    RepoArtifact<DefaultStr>,
 );

@@ -24,7 +24,6 @@ use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
-const TAG_BYTES: &str = "AAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 const ARTIFACT_LINK: &str = "bafkreigh2akiscaildc7gnvtklbsfhdgwz72eolmpckbqr5ej26byp3uli";
 
 fn at(s: &str) -> AtUri<DefaultStr> {
@@ -155,13 +154,12 @@ fn label_definition_body(name: &str) -> Value {
     })
 }
 
-fn artifact_body(repo_did: &Did<DefaultStr>, name: &str) -> Value {
+fn artifact_body(oid: &str, name: &str) -> Value {
     json!({
-        "$type": "sh.tangled.repo.artifact",
+        "$type": "org.tangled.repo.artifact",
         "createdAt": "2026-05-01T00:00:00Z",
         "name": name,
-        "repoDid": repo_did.as_ref(),
-        "tag": {"$bytes": TAG_BYTES},
+        "subject": {"$type": "org.tangled.git.oid", "oid": oid},
         "artifact": {
             "$type": "blob",
             "ref": {"$link": ARTIFACT_LINK},
@@ -267,22 +265,22 @@ async fn list_artifacts_keys_on_repo_did() {
     let h = Harness::new().await;
     let repo_did = did("did:plc:abalone");
     let subject = at(&format!("at://{}", repo_did.as_ref()));
-    let owner = did("did:plc:nel");
     let rk = rkey("a1");
+    let oid = "0123456789abcdef0123456789abcdef01234567";
     h.add_edge(
-        &nsid("sh.tangled.repo.artifact"),
+        &nsid("org.tangled.repo.artifact"),
         &subject,
         &at(&format!(
-            "at://{}/sh.tangled.repo.artifact/{}",
-            owner.as_ref(),
+            "at://{}/org.tangled.repo.artifact/{}",
+            repo_did.as_ref(),
             rk.as_ref()
         )),
     );
     h.mount(
-        &owner,
-        &nsid("sh.tangled.repo.artifact"),
+        &repo_did,
+        &nsid("org.tangled.repo.artifact"),
         &rk,
-        artifact_body(&repo_did, "out.bin"),
+        artifact_body(oid, "out.bin"),
     )
     .await;
 
@@ -301,7 +299,7 @@ async fn list_artifacts_keys_on_repo_did() {
     let items = body["items"].as_array().unwrap();
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["value"]["name"], json!("out.bin"));
-    assert_eq!(items[0]["value"]["repoDid"], json!(repo_did.as_ref()));
+    assert_eq!(items[0]["value"]["subject"]["oid"], json!(oid));
 }
 
 #[tokio::test]

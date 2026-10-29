@@ -59,9 +59,9 @@ use bobbin_types::org_tangled::review::patch::{Patch, PatchRecord};
 use bobbin_types::org_tangled::snippet::string::{
     SnippetString, SnippetStringGetRecordOutput, SnippetStringRecord,
 };
+use bobbin_types::org_tangled::repo::artifact::{Artifact, ArtifactRecord};
 use bobbin_types::org_tangled::track::ticket::{Ticket, TicketGetRecordOutput, TicketRecord};
 use bobbin_types::record::RecordBody;
-use bobbin_types::sh_tangled::repo::artifact::{Artifact, ArtifactRecord};
 
 use futures::Stream;
 use futures::stream::{self, StreamExt, TryStreamExt};
@@ -701,7 +701,6 @@ const MIRROR_PROXIED_NSIDS: &[&str] = &[
     "org.tangled.temp.git.listBranches",
     "org.tangled.temp.git.listCommits",
     "org.tangled.temp.git.listCommitsByRef",
-    "org.tangled.temp.git.listTags",
     // TODO: remove legacy endpoint support
     "sh.tangled.git.temp.formatPatch",
     "sh.tangled.git.temp.listLanguages",
@@ -735,6 +734,7 @@ type ProxyParams = Vec<(String, String)>;
 
 fn mirror_routes() -> Router<AppState> {
     let reads = register_proxied(Router::new(), MIRROR_PROXIED_NSIDS, proxy_mirror_handler);
+    let reads = register_proxied(reads, &[LIST_TAGS], list_tags_with_artifacts);
     register_mirror_writes(reads)
 }
 
@@ -1255,7 +1255,7 @@ edge_kinds! {
     "org.tangled.label.definition" => LabelDefinitionRecord, SubjectShape::BareDid;
     "org.tangled.key.sshKey" => SshKeyRecord, SubjectShape::BareDid;
     "org.tangled.repo.manifest" => ManifestRecord, SubjectShape::BareDid;
-    "sh.tangled.repo.artifact" => ArtifactRecord, SubjectShape::BareDid, mirror ArtifactBy;
+    "org.tangled.repo.artifact" => ArtifactRecord, SubjectShape::BareDid, mirror ArtifactBy;
     "org.tangled.graph.collaborator" => CollaboratorRecord, SubjectShape::BareDid, mirror CollaboratorBy;
     "org.tangled.snippet.string" => SnippetStringRecord, SubjectShape::BareDid;
     "org.tangled.feed.subscription" => SubscriptionRecord, SubjectShape::BareDidOrAnyAtUri;
@@ -3675,20 +3675,117 @@ async fn proxy_mirror_handler(
     params: ProxyParams,
     nsid: Nsid<DefaultStr>,
 ) -> Result<Response, XrpcError> {
+    forward_to_mirror(&state, &headers, socket, &params, &nsid)
+        .await
+        .map(upstream_to_axum)
+}
+
+async fn forward_to_mirror(
+    state: &AppState,
+    headers: &HeaderMap,
+    socket: SocketPeer,
+    params: &ProxyParams,
+    nsid: &Nsid<DefaultStr>,
+) -> Result<ProxyResponse, XrpcError> {
     let mirror = state
         .mirror
         .as_ref()
         .ok_or_else(|| XrpcError::UpstreamUnavailable("mirror.url is unset".into()))?;
-    let allowed = filter_request_headers(&headers, socket, &state.client_address);
+    let allowed = filter_request_headers(headers, socket, &state.client_address);
     let forward: Vec<(&str, &str)> = params
         .iter()
         .map(|(k, v)| (k.as_str(), v.as_str()))
         .collect();
     mirror
-        .forward_raw(&nsid, &forward, allowed)
+        .forward_raw(nsid, &forward, allowed)
         .await
-        .map(upstream_to_axum)
         .map_err(map_proxy_error)
+}
+
+const LIST_TAGS: &str = "org.tangled.temp.git.listTags";
+const MAX_TAGS_BYTES: usize = 4 * 1024 * 1024;
+
+async fn list_tags_with_artifacts(
+    state: AppState,
+    headers: HeaderMap,
+    socket: SocketPeer,
+    params: ProxyParams,
+    nsid: Nsid<DefaultStr>,
+) -> Result<Response, XrpcError> {
+    let repo = params
+        .iter()
+        .find(|(k, _)| k == "repo")
+        .and_then(|(_, v)| Did::<DefaultStr>::new_owned(v).ok());
+    let upstream = forward_to_mirror(&state, &headers, socket, &params, &nsid).await?;
+    let Some(repo) = repo.filter(|_| upstream.status().is_success()) else {
+        return Ok(upstream_to_axum(upstream));
+    };
+    let mut body: serde_json::Value = read_upstream_json(upstream, MAX_TAGS_BYTES).await?;
+    let mut artifacts = artifacts_by_oid(&state, repo).await;
+    if let Some(tags) = body.get_mut("tags").and_then(serde_json::Value::as_array_mut) {
+        for tag in tags {
+            let Some(views) = tag
+                .get("oid")
+                .and_then(serde_json::Value::as_str)
+                .and_then(|oid| artifacts.remove(oid))
+            else {
+                continue;
+            };
+            if let (Some(tag), Ok(views)) = (tag.as_object_mut(), serde_json::to_value(views)) {
+                tag.insert("artifacts".into(), views);
+            }
+        }
+    }
+    Ok(Json(body).into_response())
+}
+
+async fn artifacts_by_oid(
+    state: &AppState,
+    repo: Did<DefaultStr>,
+) -> std::collections::HashMap<String, Vec<RecordView<Artifact<DefaultStr>>>> {
+    let kind = <ArtifactRecord as XrpcResp>::NSID;
+    let key = EdgeKey::new(nsid_static(kind), SubjectRef::Did(repo));
+    let limit = PageLimit::new(PageLimit::MAX).expect("the maximum is a valid limit");
+    let page = state
+        .edges
+        .list(&key, PageCursor::Start, limit, SortDir::Desc);
+    hydrate_record_stream::<Artifact<DefaultStr>>(
+        state,
+        nsid_static(kind),
+        page.items,
+        HitProvenance::Indexed,
+    )
+    .filter_map(|view| async move { view.ok() })
+    .fold(
+        std::collections::HashMap::<String, Vec<RecordView<Artifact<DefaultStr>>>>::new(),
+        |mut by_oid, view: RecordView<Artifact<DefaultStr>>| async move {
+            by_oid
+                .entry(AsRef::<str>::as_ref(&view.value.subject.oid).to_owned())
+                .or_default()
+                .push(view);
+            by_oid
+        },
+    )
+    .await
+}
+
+async fn read_upstream_json(
+    response: ProxyResponse,
+    limit: usize,
+) -> Result<serde_json::Value, XrpcError> {
+    let mut body = response.into_body_stream();
+    let mut bytes = Vec::new();
+    while let Some(chunk) = body.next().await {
+        let chunk = chunk.map_err(|e| XrpcError::UpstreamUnavailable(format!("mirror: {e}")))?;
+        if bytes.len().saturating_add(chunk.len()) > limit {
+            return Err(XrpcError::UpstreamUnavailable(format!(
+                "mirror response is over {limit} bytes"
+            )));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    serde_json::from_slice(&bytes)
+        .map_err(|e| XrpcError::UpstreamUnavailable(format!("mirror: {e}")))
 }
 
 const UNMARK_LIAR_ACCOUNT: &str = "org.tangled.foster.unmarkLiarAccount";

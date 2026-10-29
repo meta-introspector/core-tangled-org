@@ -22,6 +22,7 @@ use crate::org_tangled::graph::follow::Follow;
 use crate::org_tangled::graph::vouch::Vouch;
 use crate::org_tangled::key::ssh_key::SshKey;
 use crate::org_tangled::label::definition::Definition as LabelDefinitionRecord;
+use crate::org_tangled::repo::artifact::Artifact as RepoArtifact;
 use crate::org_tangled::repo::declaration::Declaration;
 use crate::org_tangled::repo::manifest::{Manifest, ManifestSource};
 use crate::org_tangled::review::patch::Patch;
@@ -62,6 +63,7 @@ pub enum Record {
     Declaration(Declaration<DefaultStr>),
     GitRefs(Refs<DefaultStr>),
     Artifact(Artifact<DefaultStr>),
+    RepoArtifact(RepoArtifact<DefaultStr>),
     Collaborator(Collaborator<DefaultStr>),
     Ticket(Ticket<DefaultStr>),
     Patch(Patch<DefaultStr>),
@@ -137,6 +139,7 @@ impl Record {
             "org.tangled.git.refs" => parse!(GitRefs),
             "org.tangled.graph.collaborator" => parse!(Collaborator),
             "sh.tangled.repo.artifact" => parse!(Artifact),
+            "org.tangled.repo.artifact" => parse!(RepoArtifact),
             "org.tangled.track.ticket" => parse!(Ticket),
             "org.tangled.review.patch" => parse!(Patch),
             "org.tangled.snippet.string" => parse!(SnippetString),
@@ -160,6 +163,7 @@ impl Record {
             Self::GitRefs(_) => "org.tangled.git.refs",
             Self::Collaborator(_) => "org.tangled.graph.collaborator",
             Self::Artifact(_) => "sh.tangled.repo.artifact",
+            Self::RepoArtifact(_) => "org.tangled.repo.artifact",
             Self::Ticket(_) => "org.tangled.track.ticket",
             Self::Patch(_) => "org.tangled.review.patch",
             Self::SnippetString(_) => "org.tangled.snippet.string",
@@ -209,6 +213,7 @@ impl Record {
             Self::Repo(r) => Some(&r.created_at),
             Self::Declaration(r) => Some(&r.created_at),
             Self::Artifact(r) => Some(&r.created_at),
+            Self::RepoArtifact(r) => Some(&r.created_at),
             Self::Collaborator(r) => Some(&r.created_at),
             Self::Ticket(r) => Some(&r.created_at),
             Self::Patch(r) => Some(&r.created_at),
@@ -221,6 +226,7 @@ impl Record {
         editor_in(match self {
             Self::FeedComment(r) => r.extra_data.as_ref(),
             Self::Reaction(r) => r.extra_data.as_ref(),
+            Self::RepoArtifact(r) => r.extra_data.as_ref(),
             _ => None,
         })
     }
@@ -233,6 +239,7 @@ impl Record {
             Self::Reaction(r) => reaction_edges(source, r),
             Self::Follow(r) => follow_edges(source, r),
             Self::Artifact(r) => artifact_edges(source, r),
+            Self::RepoArtifact(_) => Ok(owner_self_edges("org.tangled.repo.artifact", source)),
             Self::Collaborator(_) => Ok(collaborator_edges(source)),
             // owned by the repo, so the repo is the authority
             Self::Ticket(r) => Ok(owner_self_edges(ticket_kind(r), source)),
@@ -321,6 +328,7 @@ const MIRROR_KINDS: &[(&str, &str)] = &[
     ("org.tangled.graph.follow", "org.tangled.graph.follow.by"),
     ("org.tangled.graph.vouch", "org.tangled.graph.vouch.by"),
     ("sh.tangled.repo.artifact", "sh.tangled.repo.artifact.by"),
+    ("org.tangled.repo.artifact", "org.tangled.repo.artifact.by"),
     (
         "org.tangled.graph.collaborator",
         "org.tangled.graph.collaborator.by",
