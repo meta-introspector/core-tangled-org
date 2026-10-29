@@ -79,9 +79,9 @@
 	{href}
 	class={classes}
 	{icon}
-	role="menuitem"
+	role={registerItem ? "menuitem" : undefined}
 	{disabled}
-	tabindex={-1}
+	tabindex={registerItem ? -1 : undefined}
 	onclick={handleClick}
 	{size}
 >

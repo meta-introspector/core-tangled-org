@@ -19,7 +19,10 @@
 			switchHeader:
 				"border-b-0 px-xs py-1.5 typography-paragraph-small text-foreground-muted",
 			addBall:
-				"flex size-5.25 shrink-0 items-center justify-center rounded-full bg-background-muted text-foreground-default"
+				"flex size-5.25 shrink-0 items-center justify-center rounded-full bg-background-muted text-foreground-default",
+			sheet: "flex flex-col [&>hr]:my-1",
+			panes: "-mx-md grid overflow-clip transition-[height] duration-250 ease-out-strong motion-reduce:transition-none",
+			pane: "col-start-1 row-start-1 self-start px-md"
 		},
 		variants: {
 			variant: {
@@ -44,7 +47,9 @@
 	import type { ResolvedPathname } from "$app/types";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
-	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
+	import DropdownItem, { dropdownItem } from "#lib/components/ui/DropdownItem.svelte";
+	import Modal from "#lib/components/ui/Modal.svelte";
+	import { mobile } from "#lib/mobile.svelte.ts";
 	import DropdownSubmenu from "#lib/components/ui/DropdownSubmenu.svelte";
 	import DropdownGroup from "#lib/components/ui/DropdownGroup.svelte";
 	import ArrowRight from "$icon/arrow-right";
@@ -66,6 +71,13 @@
 	import NotificationBell from "#lib/components/notifications/NotificationBell.svelte";
 	import type { AuthAccount, CurrentUser } from "#lib/auth.svelte.ts";
 	import Separator from "#lib/components/ui/Separator.svelte";
+	import { setContext, type Snippet } from "svelte";
+	import { quintOut } from "svelte/easing";
+	import { prefersReducedMotion } from "svelte/motion";
+	import { fly } from "svelte/transition";
+	import ChevronLeft from "$icon/chevron-left";
+	import ChevronRight from "$icon/chevron-right";
+	import { buttonIcon } from "#lib/components/ui/Button.svelte";
 	import { siteLinkSections, type SiteLink } from "#lib/components/shell/siteLinks.ts";
 
 	interface Props {
@@ -92,6 +104,31 @@
 
 	const siteLinkHref = (link: SiteLink) =>
 		link.internal ? appPath(link.href) : (link.href as ResolvedPathname);
+
+	let newSheetOpen = $state(false);
+	let profileSheetOpen = $state(false);
+	let aboutOpen = $state(false);
+	let mainHeight = $state<number>();
+	let aboutHeight = $state<number>();
+	const paneHeight = $derived(
+		aboutOpen ? (aboutHeight ?? mainHeight) : (mainHeight ?? aboutHeight)
+	);
+
+	setContext("dropdown-close", () => {
+		newSheetOpen = false;
+		profileSheetOpen = false;
+	});
+
+	const slide = (x: string) => ({
+		x: prefersReducedMotion.current ? 0 : x,
+		duration: 250,
+		easing: quintOut
+	});
+
+	const openProfileSheet = () => {
+		aboutOpen = false;
+		profileSheetOpen = true;
+	};
 
 	const others = $derived(accounts.filter((account) => account.did !== user?.did));
 
@@ -130,18 +167,7 @@
 					</div>
 
 					<div class={style.action({ class: "order-1 md:order-3" })}>
-						<Dropdown
-							size="small"
-							id="new-menu"
-							group="topbar"
-							variant="button"
-							align="right"
-							label="New"
-						>
-							{#snippet trigger()}
-								<Plus class="size-3.5" aria-hidden="true" />
-								<span class="hidden md:inline" aria-hidden="true">New</span>
-							{/snippet}
+						{#snippet newItems()}
 							<DropdownItem href={resolve("/repo/new")} icon={BookBookmark}
 								>New repository</DropdownItem
 							>
@@ -156,7 +182,36 @@
 							<DropdownItem href={resolve("/organizations/new")} icon={Building2}
 								>New organization</DropdownItem
 							>
-						</Dropdown>
+						{/snippet}
+						{#if mobile.current}
+							<Button
+								size="small"
+								aria-label="New"
+								aria-haspopup="dialog"
+								aria-expanded={newSheetOpen}
+								onclick={() => (newSheetOpen = true)}
+							>
+								<Plus class="size-3.5" aria-hidden="true" />
+							</Button>
+							<Modal drawer bind:open={newSheetOpen}>
+								<div class={style.sheet()}>{@render newItems()}</div>
+							</Modal>
+						{:else}
+							<Dropdown
+								size="small"
+								id="new-menu"
+								group="topbar"
+								variant="button"
+								align="right"
+								label="New"
+							>
+								{#snippet trigger()}
+									<Plus class="size-3.5" aria-hidden="true" />
+									<span class="hidden md:inline" aria-hidden="true">New</span>
+								{/snippet}
+								{@render newItems()}
+							</Dropdown>
+						{/if}
 					</div>
 
 					<div class={style.action({ class: "order-2 md:order-4" })}>
@@ -186,23 +241,23 @@
 							<span class={style.bar()} aria-hidden="true"></span>
 						</div>
 					{:else if user}
-						<Dropdown
-							id="profile-menu"
-							group="topbar"
-							align="right"
-							buttonVariant="ghost"
-							triggerClass="max-md:w-7 max-md:px-0 md:pl-2xs"
-							variant="button"
-							size="small"
-						>
-							{#snippet trigger()}
-								<User
-									did={user.did}
-									handle={user.handle}
-									handleClass="hidden md:inline"
-									loading="eager"
-								/>
-							{/snippet}
+						{#snippet aboutLinks()}
+							{#each siteLinkSections as section (section.title)}
+								<DropdownGroup label={section.title} icon={section.icon}>
+									{#each section.links as link (link.href)}
+										<DropdownItem
+											href={siteLinkHref(link)}
+											target={link.newTab ? "_blank" : undefined}
+											rel={link.internal
+												? undefined
+												: "external noopener noreferrer"}
+											>{link.label}</DropdownItem
+										>
+									{/each}
+								</DropdownGroup>
+							{/each}
+						{/snippet}
+						{#snippet profileItems(current: CurrentUser, about: Snippet)}
 							{#if others.length > 0}
 								<div class={style.switchHeader()}>Switch account</div>
 								{#each others as account (account.did)}
@@ -219,12 +274,12 @@
 							</DropdownItem>
 							<Separator />
 							<DropdownItem
-								href={appPath(`/${profileIdentifier(user.handle, user.did)}`)}
+								href={appPath(`/${profileIdentifier(current.handle, current.did)}`)}
 								icon={UserIcon}>Profile</DropdownItem
 							>
 							<DropdownItem
 								href={appPath(
-									`/${profileIdentifier(user.handle, user.did)}?tab=repos`
+									`/${profileIdentifier(current.handle, current.did)}?tab=repos`
 								)}
 								icon={BookMarked}
 							>
@@ -232,7 +287,7 @@
 							</DropdownItem>
 							<DropdownItem
 								href={appPath(
-									`/${profileIdentifier(user.handle, user.did)}?tab=strings`
+									`/${profileIdentifier(current.handle, current.did)}?tab=strings`
 								)}
 								icon={LineSquiggle}
 							>
@@ -241,26 +296,97 @@
 							<DropdownItem href={resolve("/settings")} icon={Cog}
 								>Settings</DropdownItem
 							>
-							<DropdownSubmenu label="About" icon={Info}>
-								{#each siteLinkSections as section (section.title)}
-									<DropdownGroup label={section.title} icon={section.icon}>
-										{#each section.links as link (link.href)}
-											<DropdownItem
-												href={siteLinkHref(link)}
-												target={link.newTab ? "_blank" : undefined}
-												rel={link.internal
-													? undefined
-													: "external noopener noreferrer"}
-												>{link.label}</DropdownItem
-											>
-										{/each}
-									</DropdownGroup>
-								{/each}
-							</DropdownSubmenu>
+							{@render about()}
 							<DropdownItem danger icon={LogOut} onclick={onSignOut}
 								>Sign out</DropdownItem
 							>
-						</Dropdown>
+						{/snippet}
+						{#snippet aboutSubmenu()}
+							<DropdownSubmenu label="About" icon={Info}
+								>{@render aboutLinks()}</DropdownSubmenu
+							>
+						{/snippet}
+						{#snippet aboutDrillIn()}
+							<Button
+								variant="ghost"
+								icon={Info}
+								class={dropdownItem({ class: "[&>span]:w-full" })}
+								onclick={() => (aboutOpen = true)}
+							>
+								<span class="grow">About</span>
+								<ChevronRight class={buttonIcon()} aria-hidden="true" />
+							</Button>
+						{/snippet}
+						{#if mobile.current}
+							<Button
+								variant="ghost"
+								size="small"
+								class="w-7 px-0"
+								aria-label="Account"
+								aria-haspopup="dialog"
+								aria-expanded={profileSheetOpen}
+								onclick={openProfileSheet}
+							>
+								<User
+									did={user.did}
+									handle={user.handle}
+									handleClass="hidden"
+									loading="eager"
+								/>
+							</Button>
+							<Modal drawer bind:open={profileSheetOpen}>
+								<div
+									class={style.panes()}
+									style:height={paneHeight === undefined
+										? undefined
+										: `${paneHeight}px`}
+								>
+									{#if aboutOpen}
+										<div
+											class={style.sheet({ class: style.pane() })}
+											transition:fly={slide("100%")}
+											bind:offsetHeight={aboutHeight}
+										>
+											<Button
+												variant="ghost"
+												icon={ChevronLeft}
+												class={dropdownItem()}
+												onclick={() => (aboutOpen = false)}>About</Button
+											>
+											{@render aboutLinks()}
+										</div>
+									{:else}
+										<div
+											class={style.sheet({ class: style.pane() })}
+											transition:fly={slide("-100%")}
+											bind:offsetHeight={mainHeight}
+										>
+											{@render profileItems(user, aboutDrillIn)}
+										</div>
+									{/if}
+								</div>
+							</Modal>
+						{:else}
+							<Dropdown
+								id="profile-menu"
+								group="topbar"
+								align="right"
+								buttonVariant="ghost"
+								triggerClass="max-md:w-7 max-md:px-0 md:pl-2xs"
+								variant="button"
+								size="small"
+							>
+								{#snippet trigger()}
+									<User
+										did={user.did}
+										handle={user.handle}
+										handleClass="hidden md:inline"
+										loading="eager"
+									/>
+								{/snippet}
+								{@render profileItems(user, aboutSubmenu)}
+							</Dropdown>
+						{/if}
 					{:else}
 						<div class={style.identity({ class: "gap-xs" })}>
 							<Button
