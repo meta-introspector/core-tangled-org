@@ -17,6 +17,11 @@
 		view-transition-name: match-element;
 		view-transition-class: list-fade;
 	}
+
+	& [data-vt-skip],
+	& [data-vt-skip] [data-vt] {
+		view-transition-name: none;
+	}
 }
 
 ::view-transition {

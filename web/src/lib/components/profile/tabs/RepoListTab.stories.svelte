@@ -99,6 +99,33 @@
 		}
 	};
 
+	const switchSkipsOffscreen = async ({ canvas, canvasElement }: PlayContext) => {
+		const items = () => [...canvasElement.querySelectorAll<HTMLElement>(".list-morph > *")];
+		const original = document.startViewTransition.bind(document);
+		const skipped: boolean[][] = [];
+		const transitions: ViewTransition[] = [];
+		document.startViewTransition = ((update: ViewTransitionUpdateCallback) => {
+			skipped.push(items().map((el) => el.hasAttribute("data-vt-skip")));
+			const transition = original(update);
+			transitions.push(transition);
+			return transition;
+		}) as typeof document.startViewTransition;
+		try {
+			for (const name of ["List view", "Cards view"]) {
+				await userEvent.click(canvas.getByRole("radio", { name }));
+				await transitions.at(-1)!.finished;
+				const marks = skipped.at(-1)!;
+				expect(marks).toHaveLength(30);
+				expect(marks[0]).toBe(false);
+				expect(marks[29]).toBe(true);
+				expect(canvasElement.querySelectorAll("[data-vt-skip]")).toHaveLength(0);
+			}
+			expect(canvasElement.querySelector(".list-morph")).toHaveClass("grid");
+		} finally {
+			document.startViewTransition = original;
+		}
+	};
+
 	const { Story } = defineMeta({
 		title: "Profile/RepoListTab",
 		component: RepoListTab,
@@ -134,6 +161,17 @@
 	name="Page change paints the incoming page's skeleton"
 	play={pageChangeSkeleton}
 	args={{ initial: manyRepos, total: 41 }}
+	parameters={{ auth: true }}
+>
+	{#snippet template(args)}
+		<RepoListTab {...args} />
+	{/snippet}
+</Story>
+
+<Story
+	name="Layout switch only morphs cards near the viewport"
+	play={switchSkipsOffscreen}
+	args={{ initial: manyRepos, total: 30 }}
 	parameters={{ auth: true }}
 >
 	{#snippet template(args)}
