@@ -49,6 +49,8 @@
 	let expanded = $state(false);
 	const signOffs = $derived(signOffsFrom(commit.body));
 	const hasBody = $derived(hasBodyBeyondSignOffs(commit.body));
+	const lead = $derived(commit.subject.slice(0, commit.subject.lastIndexOf(" ") + 1));
+	const last = $derived(commit.subject.slice(lead.length));
 </script>
 
 {#snippet author(extra = "")}
@@ -83,19 +85,27 @@
 
 {#snippet subject()}
 	<span class="min-w-0 space-x-xs md:flex md:items-center md:gap-xs md:space-x-0">
-		<a
-			href={commitHref}
-			class="wrap-break-word text-foreground-default no-underline after:absolute after:inset-0 hover:no-underline md:truncate"
-			title={commit.subject}
-		>
-			{commit.subject}
-		</a>
 		{#if hasBody}
-			<CommitBodyToggle
-				{expanded}
-				onclick={() => (expanded = !expanded)}
-				class="relative z-1 align-middle"
-			/>
+			<a
+				href={commitHref}
+				class="wrap-break-word text-foreground-default no-underline after:absolute after:inset-0 hover:no-underline max-md:me-0 md:truncate"
+				title={commit.subject}>{lead}<span class="max-md:sr-only">{last}</span></a
+			><span class="whitespace-nowrap"
+				><span class="text-foreground-default md:hidden" aria-hidden="true">{last}</span>
+				<CommitBodyToggle
+					{expanded}
+					onclick={() => (expanded = !expanded)}
+					class="relative z-1 ml-xs align-middle md:ml-0"
+				/></span
+			>
+		{:else}
+			<a
+				href={commitHref}
+				class="wrap-break-word text-foreground-default no-underline after:absolute after:inset-0 hover:no-underline md:truncate"
+				title={commit.subject}
+			>
+				{commit.subject}
+			</a>
 		{/if}
 		{#if tagsByCommit}
 			<Pending>
