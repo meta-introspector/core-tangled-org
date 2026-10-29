@@ -31,6 +31,7 @@ const dtfFull = new Intl.DateTimeFormat("en", {
 export const relativeTime = (input: string | Date, now: Date = new Date()): string => {
 	const date = typeof input === "string" ? new Date(input) : input;
 	if (Number.isNaN(date.getTime())) return "";
+	if (date.getTime() === 0) return "at the beginning of time";
 	let duration = Math.min(date.getTime() - now.getTime(), 0) / 1000;
 	for (const division of DIVISIONS) {
 		if (Math.abs(duration) < division.amount)
