@@ -224,6 +224,12 @@
 {/if}
 <svelte:head>
 	{#if repoMeta}
+		<link
+			rel="alternate"
+			type="application/atom+xml"
+			title={`activity feed for ${metaFullName}`}
+			href={`${metaUrl}/feed.atom`}
+		/>
 		<meta name="vcs:clone" content={metaUrl} />
 		<meta name="forge:summary" content={metaUrl} />
 		<meta name="forge:dir" content={`${metaUrl}/tree/{ref}/{path}`} />
