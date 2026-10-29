@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
 	notificationHref,
+	notificationPhrase,
 	notificationTarget
 } from "#lib/components/notifications/notification.ts";
 import type { NotificationSummary } from "#lib/components/notifications/types.ts";
@@ -43,9 +44,31 @@ describe("notificationHref", () => {
 	});
 });
 
+describe("notificationPhrase", () => {
+	it("ends without a preposition when the repo sits elsewhere", () => {
+		expect(notificationPhrase(summary())).toBe("opened an issue");
+	});
+
+	it("leads into the repo when it follows", () => {
+		expect(notificationPhrase(summary(), true)).toBe("opened an issue on");
+		expect(notificationPhrase(summary({ type: "repo_starred" }), true)).toBe("starred");
+		expect(notificationPhrase(summary({ type: "user_mentioned" }), true)).toBe(
+			"mentioned you on an issue in"
+		);
+	});
+
+	it("adds no preposition without a repo", () => {
+		expect(notificationPhrase(summary({ repo: undefined }), true)).toBe("opened an issue");
+	});
+});
+
 describe("notificationTarget", () => {
 	it("titles a row with owner/repo", () => {
 		expect(notificationTarget(summary())).toBe("alice.test/core");
+	});
+
+	it("drops the owner when asked", () => {
+		expect(notificationTarget(summary(), false)).toBe("core");
 	});
 
 	it("leaves a repo-less row untitled", () => {

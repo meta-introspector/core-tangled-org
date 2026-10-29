@@ -85,20 +85,20 @@ const TONES: Record<NotificationType, string> = {
 const PHRASES: Record<NotificationType, string> = {
 	repo_starred: "starred",
 	followed: "followed you",
-	issue_created: "opened an issue on",
-	issue_commented: "commented on an issue on",
-	issue_closed: "closed an issue on",
-	issue_reopen: "reopened an issue on",
-	issue_assigned: "assigned you to an issue on",
-	issue_unassigned: "unassigned you from an issue on",
-	pull_created: "created a PR on",
-	pull_commented: "commented on a PR on",
-	pull_merged: "merged a PR on",
-	pull_closed: "closed a PR on",
-	pull_reopen: "reopened a PR on",
-	pull_assigned: "assigned you to a PR on",
-	pull_unassigned: "unassigned you from a PR on",
-	user_mentioned: "mentioned you in"
+	issue_created: "opened an issue",
+	issue_commented: "commented on an issue",
+	issue_closed: "closed an issue",
+	issue_reopen: "reopened an issue",
+	issue_assigned: "assigned you to an issue",
+	issue_unassigned: "unassigned you from an issue",
+	pull_created: "created a PR",
+	pull_commented: "commented on a PR",
+	pull_merged: "merged a PR",
+	pull_closed: "closed a PR",
+	pull_reopen: "reopened a PR",
+	pull_assigned: "assigned you to a PR",
+	pull_unassigned: "unassigned you from a PR",
+	user_mentioned: "mentioned you"
 };
 
 export const notificationCategory = (type: NotificationType): NotificationCategory =>
@@ -108,17 +108,36 @@ export const notificationIcon = (type: NotificationType): IconComponent => ICONS
 
 export const notificationTone = (type: NotificationType): string => TONES[type];
 
-export const notificationPhrase = (notification: NotificationSummary): string => {
+const basePhrase = (notification: NotificationSummary): string => {
 	if (notification.type === "user_mentioned" && notification.subject) {
 		return notification.subject.kind === "issue"
-			? "mentioned you on an issue in"
-			: "mentioned you on a pull request in";
+			? "mentioned you on an issue"
+			: "mentioned you on a pull request";
 	}
 	return PHRASES[notification.type];
 };
 
-export const notificationTarget = (notification: NotificationSummary): string =>
-	notification.repo ? `${notification.repo.ownerHandle}/${notification.repo.name}` : "";
+const preposition = (type: NotificationType): string => {
+	if (type === "repo_starred") return "";
+	return type === "user_mentioned" ? " in" : " on";
+};
+
+export const notificationPhrase = (
+	notification: NotificationSummary,
+	leadingRepo = false
+): string => {
+	const phrase = basePhrase(notification);
+	return leadingRepo && notification.repo ? phrase + preposition(notification.type) : phrase;
+};
+
+export const notificationTarget = (
+	notification: NotificationSummary,
+	includingOwner = true
+): string => {
+	const repo = notification.repo;
+	if (!repo) return "";
+	return includingOwner ? `${repo.ownerHandle}/${repo.name}` : repo.name;
+};
 
 export const notificationHref = (notification: NotificationSummary): string => {
 	if (notification.type === "followed")
