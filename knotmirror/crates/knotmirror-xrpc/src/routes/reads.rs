@@ -46,16 +46,15 @@ const MAX_REFS_LIMIT: i64 = 100;
 const DEFAULT_INDEXED_LANGUAGES_LIMIT: i64 = 500;
 const MAX_INDEXED_LANGUAGES_LIMIT: i64 = 1000;
 
-fn cache_control(refs: &[&str]) -> &'static str {
-    if !refs.is_empty()
+fn pinned(refs: &[&str]) -> bool {
+    !refs.is_empty()
         && refs
             .iter()
             .all(|r| ObjectId::from_hex(r.as_bytes()).is_ok())
-    {
-        IMMUTABLE
-    } else {
-        MUTABLE
-    }
+}
+
+fn cache_control(refs: &[&str]) -> &'static str {
+    if pinned(refs) { IMMUTABLE } else { MUTABLE }
 }
 
 fn cache_header(value: &'static str) -> [(header::HeaderName, &'static str); 1] {
@@ -950,6 +949,12 @@ pub(crate) async fn get_archive(
     let prefix = args.prefix.to_string();
     archive::validate_prefix(&prefix)?;
     let refspec = args.r#ref.to_string();
+    // a commit never changes. a branch revalidates against the etag
+    let cache = if pinned(&[&refspec]) {
+        IMMUTABLE
+    } else {
+        "no-cache"
+    };
     let limit = state.max_archive_bytes;
 
     let (repo, commit, tree, time) = crate::metrics::blocking(BlockingKind::Git, move || {
@@ -971,7 +976,7 @@ pub(crate) async fn get_archive(
             StatusCode::NOT_MODIFIED,
             [
                 (header::ETAG, etag),
-                (header::CACHE_CONTROL, "no-cache".to_owned()),
+                (header::CACHE_CONTROL, cache.to_owned()),
             ],
         )
             .into_response());
@@ -995,7 +1000,7 @@ pub(crate) async fn get_archive(
             (header::CONTENT_TYPE, content_type.to_owned()),
             (header::CONTENT_DISPOSITION, content_disposition(&filename)),
             (header::ETAG, etag),
-            (header::CACHE_CONTROL, "no-cache".to_owned()),
+            (header::CACHE_CONTROL, cache.to_owned()),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
         ],
         body,
@@ -1257,13 +1262,19 @@ mod format_patch_tests {
     }
 
     impl Mirror {
-        async fn get(&self, params: &[(&str, &str)]) -> reqwest::Response {
-            let url = reqwest::Url::parse_with_params(
-                &format!("{}/xrpc/org.tangled.temp.git.formatPatch", self.url),
-                params,
-            )
-            .unwrap();
+        async fn call(&self, nsid: &str, params: &[(&str, &str)]) -> reqwest::Response {
+            let url = reqwest::Url::parse_with_params(&format!("{}/xrpc/{nsid}", self.url), params)
+                .unwrap();
             reqwest::Client::new().get(url).send().await.unwrap()
+        }
+
+        async fn get(&self, params: &[(&str, &str)]) -> reqwest::Response {
+            self.call("org.tangled.temp.git.formatPatch", params).await
+        }
+
+        async fn archive(&self, rev: &str) -> reqwest::Response {
+            let params = [("repo", REPO), ("ref", rev), ("prefix", "src")];
+            self.call("org.tangled.temp.git.getArchive", &params).await
         }
 
         async fn patch(&self, from: &str, to: &str) -> reqwest::Response {
@@ -1340,6 +1351,23 @@ mod format_patch_tests {
             let response = mirror.patch(from, to).await;
             assert_eq!(response.status(), 404);
             assert_eq!(error_name(response).await, "RevisionNotFound");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_archive_of_a_commit_is_immutable_and_of_a_branch_revalidates() {
+        let mirror = mirror().await;
+        for (rev, cache) in [
+            (
+                mirror.commits[2].as_str(),
+                "public, max-age=31536000, immutable",
+            ),
+            ("main", "no-cache"),
+        ] {
+            let response = mirror.archive(rev).await;
+            assert_eq!(response.status(), 200);
+            assert_eq!(response.headers()["cache-control"], cache, "{rev}");
+            assert_eq!(response.headers()["content-type"], "application/gzip");
         }
     }
 
