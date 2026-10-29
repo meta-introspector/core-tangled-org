@@ -223,13 +223,22 @@ export const loadRepoTree = (
 		}
 
 		const readme = readmeOf(result);
+		// the same author resolution the blob page and commit log give their commits, so
+		// the panel shows the account's avatar and handle rather than the raw git name
+		const [lastCommit = null] = result.lastCommit
+			? await withAuthorHandles(
+					[toTreeCommitSummary(result.lastCommit)],
+					parent.publicConfig.bobbinUrl,
+					fetch
+				)
+			: [];
 
 		return {
 			readme,
 			tree: {
 				files,
 				readme: readme && { filename: readme.filename },
-				lastCommit: result.lastCommit ? toTreeCommitSummary(result.lastCommit) : null
+				lastCommit
 			}
 		};
 	});
