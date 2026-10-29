@@ -1,6 +1,6 @@
 import { isDid, isHandle } from "@atcute/lexicons/syntax";
 import { redirect, type RequestEvent } from "@sveltejs/kit";
-import type { Handle } from "@sveltejs/kit/hooks";
+import type { Handle, HandleFetch } from "@sveltejs/kit/hooks";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { resolveRepoByRepoDid } from "#lib/api/repo.ts";
 import { signAvatarSrcs } from "#lib/server/avatar.ts";
@@ -71,6 +71,30 @@ const repoDidRedirect = async (event: RequestEvent) => {
 	const ctx = createBobbinClient({ serviceUrl: getConfig().bobbinUrl, fetch: event.fetch });
 	const repo = await resolveRepoByRepoDid(ctx, did);
 	if (repo) redirect(307, `/${repo.owner}/${repo.name}${rest}${event.url.search}`);
+};
+
+// a stalled upstream would hold the page and an instance's request slot until cloud run
+// gives up at 300 s. only the wait for headers is bounded. big bodies still stream
+export const handleFetch: HandleFetch = async ({ request, fetch }) => {
+	const { upstreamTimeoutMs } = getConfig();
+	if (request.method !== "GET" || upstreamTimeoutMs === 0) return fetch(request);
+	const timeout = new AbortController();
+	const timer = setTimeout(() => timeout.abort(), upstreamTimeoutMs);
+	try {
+		return await fetch(
+			new Request(request, { signal: AbortSignal.any([request.signal, timeout.signal]) })
+		);
+	} catch (error) {
+		if (timeout.signal.aborted) {
+			const url = new URL(request.url);
+			console.warn(
+				`[hooks.server] ${url.host}${url.pathname} gave no answer in ${upstreamTimeoutMs} ms`
+			);
+		}
+		throw error;
+	} finally {
+		clearTimeout(timer);
+	}
 };
 
 export const handle: Handle = async ({ event, resolve }) => {

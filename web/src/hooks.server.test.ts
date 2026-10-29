@@ -1,13 +1,14 @@
 import { isRedirect } from "@sveltejs/kit";
 import type { ResolveOptions } from "@sveltejs/kit/hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { handle } from "./hooks.server";
+import { handle, handleFetch } from "./hooks.server";
 
 const config = vi.hoisted(() => ({
 	sitemapUrl: "",
 	bobbinUrl: "https://bobbin.test",
 	avatarUrl: "https://avatar.test",
-	camoUrl: "https://camo.test"
+	camoUrl: "https://camo.test",
+	upstreamTimeoutMs: 15_000
 }));
 vi.mock("#lib/server/config.ts", () => ({ getConfig: () => config }));
 const repos = vi.hoisted(() => ({ resolveRepoByRepoDid: vi.fn() }));
@@ -224,5 +225,68 @@ describe("handle: page head", () => {
 		await expect(res.text()).resolves.toBe(
 			'<link href="https://avatar.test" /><link href="https://camo.test" />'
 		);
+	});
+});
+
+describe("handleFetch", () => {
+	beforeEach(() => vi.useFakeTimers());
+	afterEach(() => {
+		vi.useRealTimers();
+		config.upstreamTimeoutMs = 15_000;
+	});
+
+	const call = async (request: Request, fetch: (request: Request) => Promise<Response>) =>
+		handleFetch({ request, fetch } as unknown as Parameters<typeof handleFetch>[0]);
+
+	const hanging = (request: Request) =>
+		new Promise<Response>((_, reject) =>
+			request.signal.addEventListener("abort", () => reject(request.signal.reason))
+		);
+
+	it("gives up on a get that has no answer in time", async () => {
+		const out = call(new Request("https://bobbin.test/xrpc/x"), hanging);
+		const failed = expect(out).rejects.toThrow();
+		await vi.advanceTimersByTimeAsync(15_000);
+		await failed;
+		expect(console.warn).toHaveBeenCalledWith(
+			"[hooks.server] bobbin.test/xrpc/x gave no answer in 15000 ms"
+		);
+	});
+
+	it("leaves a body that is still streaming once the headers came", async () => {
+		let signal: AbortSignal | undefined;
+		const out = await call(new Request("https://bobbin.test/xrpc/x"), async (request) => {
+			signal = request.signal;
+			return new Response("ok");
+		});
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(signal?.aborted).toBe(false);
+		expect(await out.text()).toBe("ok");
+	});
+
+	it("doesn't bound a push or clone post", async () => {
+		const out = call(
+			new Request("https://knot.test/git-receive-pack", { method: "POST" }),
+			hanging
+		);
+		let settled = false;
+		void out.then(
+			() => (settled = true),
+			() => (settled = true)
+		);
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(settled).toBe(false);
+	});
+
+	it("waits as long as it takes when the timeout is 0", async () => {
+		config.upstreamTimeoutMs = 0;
+		const out = call(new Request("https://bobbin.test/xrpc/x"), hanging);
+		let settled = false;
+		void out.then(
+			() => (settled = true),
+			() => (settled = true)
+		);
+		await vi.advanceTimersByTimeAsync(60_000);
+		expect(settled).toBe(false);
 	});
 });

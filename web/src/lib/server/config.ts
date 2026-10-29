@@ -12,7 +12,7 @@ const list = (value: string | undefined): string[] => {
 };
 
 // accepts "0" to disable a limit; non-numeric values fall back
-const bytes = (value: string | undefined, fallback: number) => {
+const limit = (value: string | undefined, fallback: number) => {
 	const raw = value?.trim();
 	if (!raw) return fallback;
 	const parsed = Number(raw);
@@ -76,6 +76,8 @@ export type WebConfig = {
 	turnstileSiteKey: string;
 	/** see SSR_DIFF_MAX_BYTES */
 	ssrDiffMaxBytes: number;
+	/** see UPSTREAM_TIMEOUT_MS */
+	upstreamTimeoutMs: number;
 	migratorUrl: string;
 	googleSiteVerification: string[];
 	/** empty turns the migration off */
@@ -152,6 +154,8 @@ type WebConfigEnv = {
 	/** diff payloads above this many bytes are not buffered through the ssr
 	 * worker; the page refetches them from the browser instead. "0" disables */
 	SSR_DIFF_MAX_BYTES?: string;
+	/** how long a server side GET waits for an upstream's headers. "0" turns it off */
+	UPSTREAM_TIMEOUT_MS?: string;
 };
 
 export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
@@ -177,7 +181,8 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	primaryKnotHostname: values.PRIMARY_KNOT?.trim() ?? "knot1.tangled.sh",
 	primarySpindleHostname: values.PRIMARY_SPINDLE?.trim() ?? "spindle.tangled.sh",
 	turnstileSiteKey: values.TURNSTILE_SITE_KEY?.trim() ?? "",
-	ssrDiffMaxBytes: bytes(values.SSR_DIFF_MAX_BYTES, 5 * 1024 * 1024),
+	ssrDiffMaxBytes: limit(values.SSR_DIFF_MAX_BYTES, 5 * 1024 * 1024),
+	upstreamTimeoutMs: limit(values.UPSTREAM_TIMEOUT_MS, 15_000),
 	googleSiteVerification: list(values.GOOGLE_SITE_VERIFICATION),
 	liarPdsUrl: liarPdsUrl(values.LIAR_PDS_URL),
 	fosterKnotUrl: fosterKnotOrigin(values.FOSTER_KNOT_URL),
