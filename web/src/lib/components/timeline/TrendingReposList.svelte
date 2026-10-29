@@ -4,6 +4,11 @@
 	import { formatCount } from "#lib/format.ts";
 	import { repoKey, type RepoCardData } from "#lib/components/profile/types.ts";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
+	import ColorBall from "#lib/components/ui/ColorBall.svelte";
+	import {
+		LANGUAGE_COLOR_FALLBACK,
+		LANGUAGE_COLORS
+	} from "#lib/components/repo/languageColors.ts";
 
 	let { repos }: { repos: RepoCardData[] } = $props();
 </script>
@@ -30,6 +35,17 @@
 							class="line-clamp-1 block typography-paragraph-small text-foreground-muted"
 						>
 							{repo.description}
+						</span>
+					{/if}
+					{#if repo.language}
+						<span
+							class="flex items-center gap-xs typography-paragraph-small text-foreground-muted"
+						>
+							<ColorBall
+								color={LANGUAGE_COLORS[repo.language] ?? LANGUAGE_COLOR_FALLBACK}
+								class="size-2.5"
+							/>
+							<span class="truncate">{repo.language}</span>
 						</span>
 					{/if}
 				</span>
