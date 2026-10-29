@@ -26,7 +26,9 @@ pub(crate) enum XrpcError {
     BlobTooLarge { limit: u64 },
     ArchiveTooLarge { limit: u64 },
     PatchTooLarge { limit: usize },
+    DiffTooLarge { limit: usize },
     BlameTimeout,
+    DiffTimeout,
     MergeConflict(Vec<String>),
     PushRejected(String),
     Unauthorized(String),
@@ -107,6 +109,11 @@ impl IntoResponse for XrpcError {
                 "PatchTooLarge",
                 format!("patch is too large to serve, limit is {limit} commits"),
             ),
+            Self::DiffTooLarge { limit } => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "DiffTooLarge",
+                format!("diff has more than {limit} files, too many to show"),
+            ),
             Self::BlameTooLarge => (
                 StatusCode::PAYLOAD_TOO_LARGE,
                 "BlameTooLarge",
@@ -116,6 +123,11 @@ impl IntoResponse for XrpcError {
                 StatusCode::GATEWAY_TIMEOUT,
                 "BlameTimeout",
                 "blame computation timed out".to_owned(),
+            ),
+            Self::DiffTimeout => (
+                StatusCode::GATEWAY_TIMEOUT,
+                "DiffTimeout",
+                "diff took too long to compute".to_owned(),
             ),
             Self::MergeConflict(paths) => (
                 StatusCode::CONFLICT,

@@ -45,6 +45,47 @@ const MAX_BLAME_OBJECT_BYTES: u64 = 1024 * 1024;
 const MAX_BLAME_RUNS: usize = 50_000;
 const BLAME_TIMEOUT: Duration = Duration::from_secs(5);
 
+// a compare across years of a big repo can touch tens of thousands of files and run for minutes
+const MAX_DIFF_FILES: usize = 3_000;
+const DIFF_TIMEOUT: Duration = Duration::from_secs(10);
+
+#[derive(Clone, Copy)]
+struct DiffLimits {
+    files: usize,
+    deadline: Instant,
+}
+
+impl DiffLimits {
+    fn starting_now() -> Self {
+        Self {
+            files: MAX_DIFF_FILES,
+            deadline: Instant::now() + DIFF_TIMEOUT,
+        }
+    }
+}
+
+fn collect_diffs(
+    diffs: impl Iterator<Item = anyhow::Result<diff::Diff>>,
+    limits: DiffLimits,
+) -> Result<Vec<sh_tangled::git::FileDiff>, XrpcError> {
+    let mut out = Vec::new();
+    for d in diffs {
+        if out.len() == limits.files {
+            return Err(XrpcError::DiffTooLarge {
+                limit: limits.files,
+            });
+        }
+        if Instant::now() > limits.deadline {
+            return Err(XrpcError::DiffTimeout);
+        }
+        out.push(
+            d.map_err(|e| XrpcError::CompareError(e.to_string()))?
+                .into(),
+        );
+    }
+    Ok(out)
+}
+
 enum MergeStyle {
     Rebase,
     // TODO(post-1.0): support more merge strategies
@@ -499,8 +540,9 @@ fn get_diff_inner(
     repo: &gix::Repository,
     base: Option<gix::ObjectId>,
     head: gix::ObjectId,
+    limits: DiffLimits,
 ) -> Result<Vec<sh_tangled::git::FileDiff>, XrpcError> {
-    let compare = || -> anyhow::Result<Vec<sh_tangled::git::FileDiff>> {
+    let trees = || -> anyhow::Result<_> {
         let old = match base {
             Some(base) => {
                 let merge_base = repo.merge_base(base, head)?.detach();
@@ -509,11 +551,12 @@ fn get_diff_inner(
             None => repo.empty_tree(),
         };
         let new = repo.find_tree(repo.find_commit(head)?.tree_id()?)?;
-        diff::diff(repo, &old, &new, false)?
-            .map(|d| d.map(Into::into))
-            .collect()
+        Ok((old, new))
     };
-    compare().map_err(|e| XrpcError::CompareError(e.to_string()))
+    let (old, new) = trees().map_err(|e| XrpcError::CompareError(e.to_string()))?;
+    let diffs =
+        diff::diff(repo, &old, &new, false).map_err(|e| XrpcError::CompareError(e.to_string()))?;
+    collect_diffs(diffs, limits)
 }
 
 #[axum::debug_handler]
@@ -530,23 +573,27 @@ pub(crate) async fn get_diff(
     let base = find_diff_base(&scratch, args.base_commit.as_ref())?;
     let head = find_commit(&scratch, args.head_commit.as_ref())?;
 
-    crate::metrics::blocking(BlockingKind::Git, move || {
-        get_diff_inner(&scratch, base, head)
-    })
-    .await
-    .map_err(|e| XrpcError::Internal(e.to_string()))?
-    .map(|diffs| {
-        XrpcResponse(get_diff::GetDiffOutput {
-            diffs,
-            extra_data: Default::default(),
+    let limits = DiffLimits::starting_now();
+    let task = crate::metrics::blocking(BlockingKind::Git, move || {
+        get_diff_inner(&scratch, base, head, limits)
+    });
+    timeout(DIFF_TIMEOUT, task)
+        .await
+        .map_err(|_| XrpcError::DiffTimeout)?
+        .map_err(|e| XrpcError::Internal(e.to_string()))?
+        .map(|diffs| {
+            XrpcResponse(get_diff::GetDiffOutput {
+                diffs,
+                extra_data: Default::default(),
+            })
         })
-    })
 }
 
 fn get_interdiff_inner(
     repo: &gix::Repository,
     (from_base_id, from_head_id): (ObjectId, ObjectId),
     (to_base_id, to_head_id): (ObjectId, ObjectId),
+    limits: DiffLimits,
 ) -> Result<Vec<sh_tangled::git::FileDiff>, XrpcError> {
     let to_head = repo
         .find_commit(to_head_id)
@@ -556,12 +603,9 @@ fn get_interdiff_inner(
         .map_err(|e| XrpcError::Internal(e.to_string()))?;
     let rebased_tree = diff::prepare_interdiff(repo, (from_base_id, from_head_id), to_base_id)
         .map_err(|e| XrpcError::Internal(e.to_string()))?;
-    let compare = || -> anyhow::Result<Vec<sh_tangled::git::FileDiff>> {
-        diff::diff(repo, &rebased_tree, &to_head_tree, true)?
-            .map(|d| d.map(Into::into))
-            .collect()
-    };
-    compare().map_err(|e| XrpcError::CompareError(e.to_string()))
+    let diffs = diff::diff(repo, &rebased_tree, &to_head_tree, true)
+        .map_err(|e| XrpcError::CompareError(e.to_string()))?;
+    collect_diffs(diffs, limits)
 }
 
 #[axum::debug_handler]
@@ -585,21 +629,25 @@ pub(crate) async fn get_interdiff(
         .layout
         .open_scratch(&[&args.head_repo, &args.base_repo])?;
 
-    crate::metrics::blocking(BlockingKind::Git, move || {
+    let limits = DiffLimits::starting_now();
+    let task = crate::metrics::blocking(BlockingKind::Git, move || {
         get_interdiff_inner(
             &scratch,
             (from_base_id, from_head_id),
             (to_base_id, to_head_id),
+            limits,
         )
-    })
-    .await
-    .map_err(|e| XrpcError::Internal(e.to_string()))?
-    .map(|diffs| {
-        XrpcResponse(get_interdiff::GetInterdiffOutput {
-            diffs,
-            extra_data: Default::default(),
+    });
+    timeout(DIFF_TIMEOUT, task)
+        .await
+        .map_err(|_| XrpcError::DiffTimeout)?
+        .map_err(|e| XrpcError::Internal(e.to_string()))?
+        .map(|diffs| {
+            XrpcResponse(get_interdiff::GetInterdiffOutput {
+                diffs,
+                extra_data: Default::default(),
+            })
         })
-    })
 }
 
 fn commit_log_walk<'repo>(
@@ -1306,12 +1354,21 @@ mod diff_tests {
         base_commit: &str,
         head_commit: &str,
     ) -> Result<Vec<sh_tangled::git::FileDiff>, XrpcError> {
+        diff_fixture_within(root, base_commit, head_commit, DiffLimits::starting_now())
+    }
+
+    fn diff_fixture_within(
+        root: &Path,
+        base_commit: &str,
+        head_commit: &str,
+        limits: DiffLimits,
+    ) -> Result<Vec<sh_tangled::git::FileDiff>, XrpcError> {
         let repo_base = root.join("repos");
         let scratch = Layout::new(repo_base)
             .open_scratch(&[&Did::raw(HEAD_DID.into()), &Did::raw(BASE_DID.into())])?;
         let base = find_diff_base(&scratch, base_commit)?;
         let head = find_commit(&scratch, head_commit)?;
-        get_diff_inner(&scratch, base, head)
+        get_diff_inner(&scratch, base, head, limits)
     }
 
     fn scratch(root: &Path, dids: &[&str]) -> knotmirror_git::scratch::TempRepository {
@@ -1455,6 +1512,40 @@ mod diff_tests {
                 extra_data: Default::default(),
             })
         );
+    }
+
+    #[test]
+    fn a_diff_with_more_files_than_the_limit_is_refused() {
+        let (root, base, _head) = fork_fixture();
+        let within = |files| DiffLimits {
+            files,
+            ..DiffLimits::starting_now()
+        };
+
+        assert!(matches!(
+            diff_fixture_within(root.path(), &empty_tree(), &base, within(2)),
+            Err(XrpcError::DiffTooLarge { limit: 2 })
+        ));
+        assert_eq!(
+            diff_fixture_within(root.path(), &empty_tree(), &base, within(3))
+                .unwrap()
+                .len(),
+            3
+        );
+    }
+
+    #[test]
+    fn a_diff_still_running_at_its_deadline_is_refused() {
+        let (root, base, _head) = fork_fixture();
+        let late = DiffLimits {
+            deadline: Instant::now() - Duration::from_secs(1),
+            ..DiffLimits::starting_now()
+        };
+
+        assert!(matches!(
+            diff_fixture_within(root.path(), &empty_tree(), &base, late),
+            Err(XrpcError::DiffTimeout)
+        ));
     }
 
     #[test]
