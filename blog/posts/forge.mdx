@@ -5,7 +5,7 @@ slug: forge
 rkey: 3myvay62j2u22
 title: The federated code forge
 subtitle: 
-date: 2026-10-28
+date: 2026-10-29
 announce: true
 image: https://assets.tangled.network/blog/forge/og.png
 video: https://assets.tangled.network/blog/forge/og.mp4
@@ -57,8 +57,8 @@ custom forge.
 
 Agents have made building such hyper-personalized software trivial, and
 especially so when software is designed with hackability in mind from the
-get-go. Tangled is incredibly [agent
-friendly](https://tangled.org/docs/api/bobbin/).
+get-go. Tangled is incredibly [agent](https://tangled.org/docs/api/bobbin/)
+[friendly](https://atproto.com/guides/identity).
 
 The future of software engineering may be a moving target, but our bets
 on open protocols and developer agency give us the agility to move with
@@ -92,7 +92,7 @@ the world get the best API and UI performance.
 
 The astute reader might've noticed: bobbin is purely read-only and only
 deals with AT Protocol data. What of the rest? That functionality (and
-more) has been delegated to a new set of [supporting services](https://tangled.org/docs/components/other-services).
+more) has been delegated to a new set of supporting services.
 
 ## The new data model and repo-owned data
 
@@ -125,18 +125,18 @@ Two-way verification!
 
 <TicketsEmbed client:visible={{ rootMargin: "200px" }} />
 
-Self-hosters will have to upgrade their knots by [following the upgrade guide](
-https://tangled.org/docs/upgrading/knots-and-spindles/).
+Self-hosters will have to upgrade their knots to the v1.20.0 by [following the
+upgrade guide]( https://tangled.org/docs/upgrading/knots-and-spindles/).
 
-## Organisations
+## Organizations
 
-Organization accounts are here! An organisation on Tangled is a real AT
+Organization accounts are here! An Organization on Tangled is a real AT
 Protocol account, with its own DID and handle, hosted on a [Tranquil
 PDS](https://tangled.org/tranquil.farm/tranquil-pds) instance. They're
 passwordless, delegated accounts: you create one from the [New
 Organization](https://tangled.org/organizations/new) page, and you get
 `<name>.tngl.sh` with yourself as its owner. Owners can invite members, and
-anyone in the organisation can act as it when creating or forking repositories.
+anyone in the Organization can act as it when creating or forking repositories.
 Like any other account, you can swap the handle out for a domain you own. If
 you've been running a regular account as a stand-in "org", hang tight -- we're
 working on a way to move those over. Read more in the
