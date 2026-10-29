@@ -68,6 +68,7 @@
 	);
 
 	let availableWidth = $state(982);
+	let focused = $state<number | null>(null);
 	let measured = $state(false);
 	const layout = $derived(layoutActivityChart(values, availableWidth));
 	const viewport: Action<HTMLDivElement> = (node) => {
@@ -77,10 +78,28 @@
 			cancelAnimationFrame(frame);
 			frame = requestAnimationFrame(() => {
 				if (followsCurrent) node.scrollLeft = node.scrollWidth - node.clientWidth;
+				findFocused();
 			});
+		};
+		const findFocused = () => {
+			const scrollable = node.scrollWidth - node.clientWidth;
+			if (scrollable <= 1) {
+				focused = null;
+				return;
+			}
+			if (node.scrollLeft <= 1) {
+				focused = 0;
+				return;
+			}
+			const middle = node.scrollLeft + node.clientWidth / 2;
+			const index = layout.columns.findIndex(
+				(column) => middle >= column.left && middle < column.left + column.width
+			);
+			focused = index < 0 ? null : Math.min(index, layout.columns.length - 2);
 		};
 		const onScroll = () => {
 			followsCurrent = node.scrollWidth - node.clientWidth - node.scrollLeft <= 1;
+			findFocused();
 		};
 		const observer = new ResizeObserver(([entry]) => {
 			availableWidth = Math.floor(entry.contentRect.width);
@@ -147,7 +166,7 @@
 								d={segment.d}
 								class="transition-[stroke-opacity] duration-200 ease-out {segment.rising
 									? 'stroke-foreground-success'
-									: 'stroke-foreground-danger'}"
+									: 'stroke-foreground-subtle'}"
 								stroke-width="1"
 								stroke-opacity={hoveredMetric === null
 									? 0.25
@@ -190,11 +209,14 @@
 									: "down"}
 						{@const current = monthIndex === 5}
 						{@const revealed =
-							current || hoveredMetric === metric.key || (pointerInside && shiftHeld)}
+							current ||
+							focused === monthIndex ||
+							hoveredMetric === metric.key ||
+							(pointerInside && shiftHeld)}
 						<div
 							class="absolute z-10 flex h-7 -translate-y-1/2 cursor-default items-center rounded-md px-2xs py-3xs typography-paragraph-regular transition-colors duration-150 ease-out hover:z-20 {current
-								? 'bg-background-subtle text-foreground-default'
-								: `bg-background-default select-none ${revealed ? 'text-foreground-default' : 'text-foreground-muted'}`}"
+								? 'bg-background-subtle text-foreground-default shadow-[0_0_var(--spacing-xs)_var(--spacing-2xs)_var(--color-background-subtle)]'
+								: `bg-background-default shadow-[0_0_var(--spacing-xs)_var(--spacing-2xs)_var(--color-background-default)] select-none ${revealed ? 'text-foreground-default' : 'text-foreground-muted'}`}"
 							style={`left:${point.x}px;top:${point.y}px`}
 							data-metric={metric.key}
 							data-month={monthIndex}
@@ -229,12 +251,7 @@
 									aria-hidden="true"
 								/>
 							{:else}
-								<ArrowDownRight
-									class="ml-xs size-3 shrink-0 transition-colors duration-150 ease-out {revealed
-										? 'text-foreground-danger'
-										: ''}"
-									aria-hidden="true"
-								/>
+								<ArrowDownRight class="ml-xs size-3 shrink-0" aria-hidden="true" />
 							{/if}
 						</div>
 					{/each}
