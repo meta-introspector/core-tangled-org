@@ -8,6 +8,7 @@
 		type?: "website" | "profile" | "article";
 		card?: "summary" | "summary_large_image";
 		image?: string;
+		video?: string;
 		noindex?: boolean;
 		jsonLd?: Record<string, unknown> | Array<Record<string, unknown>>;
 	}
@@ -19,6 +20,7 @@
 		type = "website",
 		card = "summary_large_image",
 		image,
+		video,
 		noindex = false,
 		jsonLd
 	}: Props = $props();
@@ -59,6 +61,13 @@
 	<meta property="og:image:width" content="1200" />
 	<meta property="og:image:height" content="630" />
 	<meta name="twitter:image" content={image || "https://assets.tangled.network/og-image.jpg"} />
+	{#if video}
+		<meta property="og:video" content={video} />
+		<meta property="og:video:secure_url" content={video} />
+		<meta property="og:video:type" content="video/mp4" />
+		<meta property="og:video:width" content="1200" />
+		<meta property="og:video:height" content="630" />
+	{/if}
 	{#if noindex}
 		<meta name="robots" content="noindex, nofollow" />
 	{/if}

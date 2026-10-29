@@ -6,6 +6,8 @@
 		title: "Tangled · Your code forge for the next decade",
 		description: DESCRIPTION,
 		canonical: "https://tangled.org",
+		image: "https://assets.tangled.network/og-landing.png",
+		video: "https://assets.tangled.network/blog/forge/og.mp4",
 		jsonLd: {
 			"@context": "https://schema.org",
 			"@type": "WebApplication",
