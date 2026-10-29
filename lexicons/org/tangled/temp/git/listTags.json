@@ -82,6 +82,11 @@
           "type": "ref",
           "ref": "#annotation",
           "description": "Present only for annotated tags"
+        },
+        "artifacts": {
+          "type": "array",
+          "description": "org.tangled.repo.artifact records whose subject is this tag's oid",
+          "items": { "type": "ref", "ref": "org.tangled.repo.listArtifacts#listItem" }
         }
       }
     },

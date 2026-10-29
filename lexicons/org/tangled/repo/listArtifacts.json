@@ -62,7 +62,7 @@
         "cid": { "type": "string", "format": "cid" },
         "value": {
           "type": "unknown",
-          "description": "Embedded sh.tangled.repo.artifact record"
+          "description": "Embedded org.tangled.repo.artifact record"
         }
       }
     }
