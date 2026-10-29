@@ -9,6 +9,8 @@
 export interface Revspec {
 	base: string;
 	head: string;
+	// a pull version's source repo, when it isn't the target repo
+	repo?: string;
 }
 
 // parses `<base>..<head>`, where either side may be missing
@@ -29,6 +31,7 @@ export interface PullDiffView {
 	version: number;
 	base: string;
 	head: string;
+	repo?: string;
 }
 
 export interface PullInterdiffView {
@@ -102,6 +105,7 @@ export const parseDiffRoute = (
 		mode: "diff",
 		version,
 		base: isDiffBase ? (versions[version]?.base ?? "") : spec.base,
-		head: isDiffHead ? (versions[version]?.head ?? "") : spec.head
+		head: isDiffHead ? (versions[version]?.head ?? "") : spec.head,
+		repo: versions[version]?.repo
 	};
 };

@@ -139,7 +139,7 @@ const plainDiff = async (deps: RepoDiffDeps, repo: Did, version: Revspec): Promi
 	const { diffs } = await getDiff(deps.ctx, {
 		baseRepo: repo,
 		baseCommit: version.base,
-		headRepo: repo,
+		headRepo: (version.repo ?? repo) as Did,
 		headCommit: version.head
 	});
 	// the left side is read at `base`, while knotmirror diffs from
@@ -157,10 +157,10 @@ const interdiff = async (
 	version: Revspec
 ): Promise<RepoDiff> => {
 	const { diffs } = await getInterdiff(deps.ctx, {
-		baseRepo: repo,
+		baseRepo: (oldVersion.repo ?? repo) as Did,
 		baseCommit1: oldVersion.base,
 		baseCommit2: oldVersion.head,
-		headRepo: repo,
+		headRepo: (version.repo ?? repo) as Did,
 		headCommit1: version.base,
 		headCommit2: version.head
 	});
@@ -217,9 +217,10 @@ export type ChangeTarget =
 
 // a root commit has no parent to diff against, so it falls back to the base of
 // the version it belongs to
-const single = (commit: CommitSummary, fallbackBase: string): Revspec => ({
-	base: commit.parent ?? fallbackBase,
-	head: commit.hash
+const single = (commit: CommitSummary, version: Revspec): Revspec => ({
+	base: commit.parent ?? version.base,
+	head: commit.hash,
+	repo: version.repo
 });
 
 export const resolveChange = (
@@ -235,12 +236,12 @@ export const resolveChange = (
 	if (!to) return { kind: "missing" };
 
 	const from = find(oldCommits);
-	if (!from) return { kind: "diff", version: single(to, bases.version.base) };
+	if (!from) return { kind: "diff", version: single(to, bases.version) };
 
 	return {
 		kind: "interdiff",
-		oldVersion: single(from, bases.oldVersion.base),
-		version: single(to, bases.version.base)
+		oldVersion: single(from, bases.oldVersion),
+		version: single(to, bases.version)
 	};
 };
 

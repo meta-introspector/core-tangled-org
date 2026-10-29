@@ -138,6 +138,7 @@ export const load: LayoutServerLoad = async (event) => {
 						uri,
 						base: value.base.oid,
 						head: value.head.oid,
+						repo: value.source?.repo,
 						createdAt: value.createdAt
 					})),
 					body,

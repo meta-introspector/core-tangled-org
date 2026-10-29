@@ -164,7 +164,7 @@
 				mergeCheck(bobbin, {
 					targetRepo: data.repo.repoDid as Did,
 					targetCommit: target.oid,
-					sourceRepo: data.repo.repoDid as Did,
+					sourceRepo: (pull.versions.at(-1)?.repo ?? data.repo.repoDid) as Did,
 					sourceCommit: head
 				}),
 			{
@@ -358,7 +358,7 @@
 			? {
 					kind: "diff",
 					repo: data.repo.repoDid as Did,
-					version: { base: view.base, head: view.head }
+					version: { base: view.base, head: view.head, repo: view.repo }
 				}
 			: {
 					kind: "interdiff",
@@ -376,7 +376,10 @@
 		}),
 		git: gitTarget(
 			data.publicConfig,
-			{ uri: data.repo.uri, repoDid: data.repo.repoDid },
+			{
+				uri: data.repo.uri,
+				repoDid: (view.mode === "diff" ? view.repo : view.to.repo) ?? data.repo.repoDid
+			},
 			globalThis.fetch
 		)
 	});
@@ -389,7 +392,7 @@
 	const patchUrl = $derived(
 		!data.commitsFailed && diffSpec.kind === "diff" && data.repo.repoDid
 			? formatPatchUrl(diffDeps.git.ctx.serviceUrl, {
-					repo: data.repo.repoDid as Did,
+					repo: (diffSpec.version.repo ?? data.repo.repoDid) as Did,
 					from: diffSpec.version.base,
 					to: diffSpec.version.head
 				})
@@ -794,7 +797,13 @@
 			...pull,
 			versions: [
 				...pull.versions,
-				{ uri: saved.uri, base, head: oid, createdAt: new Date().toISOString() }
+				{
+					uri: saved.uri,
+					base,
+					head: oid,
+					repo: didOf(source.repo),
+					createdAt: new Date().toISOString()
+				}
 			]
 		};
 		void syncPull();

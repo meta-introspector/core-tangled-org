@@ -302,7 +302,12 @@ export const listLog = async (
 ): Promise<CommitSummary[]> => {
 	const page = await listCommits(
 		ctx,
-		{ repos: [repo], ranges: [`${range.base}..${range.head}`], limit: LOG_LIMIT, includeStats },
+		{
+			repos: range.repo && range.repo !== repo ? [repo, range.repo as Did] : [repo],
+			ranges: [`${range.base}..${range.head}`],
+			limit: LOG_LIMIT,
+			includeStats
+		},
 		init
 	);
 	return page.commits.map(toMirrorCommitSummary);
