@@ -58,6 +58,13 @@ in
             description = "PDS holding the records of accounts that haven't moved them to their own PDS yet, read for a repo declaration their own PDS doesn't have";
           };
 
+          fosterKnot = mkOption {
+            type = types.str;
+            default = "";
+            example = "https://knot2.mock.tangled.org";
+            description = "Knot holding the manifests of repos whose own knot doesn't have them yet, read before treating a missing manifest as the repo being gone";
+          };
+
           jetstreamEndpoint = mkOption {
             type = types.str;
             default = "wss://jetstream1.us-west.bsky.network/subscribe";
@@ -799,6 +806,7 @@ in
         "SPINDLE_SERVER_HOSTNAME=${instance.server.hostname}"
         "SPINDLE_SERVER_PLC_URL=${instance.server.plcUrl}"
         "SPINDLE_SERVER_LIAR_PDS=${instance.server.liarPds}"
+        "SPINDLE_SERVER_FOSTER_KNOT=${instance.server.fosterKnot}"
         "SPINDLE_SERVER_JETSTREAM_ENDPOINT=${instance.server.jetstreamEndpoint}"
         "SPINDLE_SERVER_DEV=${lib.boolToString instance.server.dev}"
         "SPINDLE_SERVER_OWNER=${instance.server.owner}"

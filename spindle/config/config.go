@@ -26,7 +26,8 @@ type Server struct {
 	JetstreamEndpoint string    `env:"JETSTREAM_ENDPOINT, default=wss://jetstream1.us-west.bsky.network/subscribe"`
 	Hydrant           Hydrant   `env:",prefix=HYDRANT_"`
 	PlcUrl            string    `env:"PLC_URL, default=https://plc.directory"`
-	LiarPds           string    `env:"LIAR_PDS"` // holds the records of accounts that haven't moved them to their own pds yet
+	LiarPds           string    `env:"LIAR_PDS"`    // holds the records of accounts that haven't moved them to their own pds yet
+	FosterKnot        string    `env:"FOSTER_KNOT"` // holds the manifests of repos whose knot doesn't have them yet
 	Dev               bool      `env:"DEV, default=false"`
 	DevExtraHosts     []string  `env:"DEV_EXTRA_HOSTS"`
 	Owner             string    `env:"OWNER"`

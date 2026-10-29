@@ -43,7 +43,16 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 	}
 
 	var manifest org_tangled.RepoManifest
+	src := k
 	err = s.knots.GetRecord(ctx, k, repoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, &manifest)
+	if errors.Is(err, knotclient.ErrNotFound) && s.cfg.Server.FosterKnot != "" {
+		foster, ok := knotAt(s.cfg.Server.FosterKnot)
+		if !ok {
+			return nil, fmt.Errorf("foster knot %q isn't a usable url", s.cfg.Server.FosterKnot)
+		}
+		src = foster
+		err = s.knots.GetRecord(ctx, foster, repoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, &manifest)
+	}
 	if errors.Is(err, knotclient.ErrNotFound) {
 		return settle(func() (func() error, error) { return s.wipeIfStoredKnot(ctx, k, repoDid) })
 	}
@@ -115,7 +124,7 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 	case !applied:
 		return s.servedRepo(repoDid)
 	}
-	desired, err := s.fetchCollaborators(ctx, k, repoDid)
+	desired, err := s.fetchCollaborators(ctx, src, repoDid)
 	if err != nil {
 		return repo, err
 	}

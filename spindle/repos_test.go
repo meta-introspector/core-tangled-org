@@ -519,6 +519,64 @@ func TestEnsureRepoWipesARepoWhoseManifestIsGone(t *testing.T) {
 	}
 }
 
+func TestEnsureRepoReadsTheManifestOffTheFosterKnotWhenTheRepoKnotHasNone(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+	env.ensure(t)
+	env.addSecret(t)
+	foster := newFakeKnot(t)
+	foster.put(testRepoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, manifestRecord(testOwner, "repo", env.spindleDid()))
+	foster.put(testRepoDid, org_tangled.GraphCollaboratorNSID, testBob.String(), map[string]string{"createdAt": "2026-01-01T00:00:00Z"})
+	env.s.cfg.Server.FosterKnot = foster.srv.URL
+
+	env.knot.erase(testRepoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey)
+	repo := env.ensure(t)
+	if repo == nil || repo.Knot != env.knot.host() {
+		t.Fatalf("repo = %+v, want it served from the foster knot's manifest", repo)
+	}
+	if env.secrets(t) != 1 {
+		t.Error("a manifest on the foster knot didn't keep the secrets")
+	}
+	if !env.collaborator(t, testBob) {
+		t.Error("collaborators weren't read off the foster knot")
+	}
+}
+
+func TestEnsureRepoWipesARepoNeitherKnotHasAManifestFor(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+	env.ensure(t)
+	env.addSecret(t)
+	env.s.cfg.Server.FosterKnot = newFakeKnot(t).srv.URL
+
+	env.knot.erase(testRepoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey)
+	if env.ensure(t) != nil {
+		t.Fatal("repo served without a manifest")
+	}
+	env.wantNoRows(t)
+	if env.secrets(t) != 0 {
+		t.Error("secrets of a repo both knots say is gone were kept")
+	}
+}
+
+func TestEnsureRepoKeepsTheRepoWhenTheFosterKnotIsDown(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+	env.ensure(t)
+	env.addSecret(t)
+	foster := newFakeKnot(t)
+	foster.failing = true
+	env.s.cfg.Server.FosterKnot = foster.srv.URL
+
+	env.knot.erase(testRepoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey)
+	if _, err := env.s.ensureRepo(context.Background(), env.k, testRepoDid); err == nil {
+		t.Fatal("a failing foster knot was read as an answer")
+	}
+	if rows := env.rows(t); len(rows) != 1 || env.secrets(t) != 1 {
+		t.Fatalf("a failing foster knot wiped the repo, rows = %+v", rows)
+	}
+}
+
 func TestEnsureRepoKeepsARepoWhenAnotherKnotLosesTheManifest(t *testing.T) {
 	env := newEnsureEnv(t)
 	env.serve("repo")
