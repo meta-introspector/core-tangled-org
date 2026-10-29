@@ -210,7 +210,7 @@
 				<div
 					class="absolute inset-x-4 top-39.25 flex items-center justify-between gap-2xs sm:static sm:shrink-0 sm:justify-end"
 				>
-					<div class={["flex items-center gap-2xs", isSelf && "ml-auto"]}>
+					<div class={["flex items-center", isSelf ? "ml-auto gap-2xs" : "gap-xs"]}>
 						{#if isSelf && editing}
 							<Button icon={X} disabled={save.loading} onclick={stopEditing}
 								>Cancel</Button
