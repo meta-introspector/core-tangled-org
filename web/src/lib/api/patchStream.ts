@@ -5,6 +5,10 @@ import { streamPatchInWorker } from "#lib/components/repo/diffRpc.ts";
  * A patch being parsed in the worker while it downloads. Starting one does not
  * wait for anything else on the page: the file list and the patch describe the
  * same commit, and fetching them one after the other costs the sum of both.
+ *
+ * Only ever for a single commit: format-patch serves one patch per commit and
+ * files are keyed by name, so over a longer range a file several commits touch
+ * keeps one commit's hunks. Longer ranges take the combined diff instead.
  */
 export interface PatchStream {
 	/** parsed files, keyed by current name and by previous name for renames */

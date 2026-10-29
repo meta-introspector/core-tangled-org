@@ -389,8 +389,12 @@
 	);
 
 	// Interdiff left trees exist only in mirror memory; format-patch requires a ref.
+	// One commit only, see PatchStream.
 	const patchUrl = $derived(
-		!data.commitsFailed && diffSpec.kind === "diff" && data.repo.repoDid
+		!data.commitsFailed &&
+			diffSpec.kind === "diff" &&
+			commitRange.end === commitRange.start &&
+			data.repo.repoDid
 			? formatPatchUrl(diffDeps.git.ctx.serviceUrl, {
 					repo: (diffSpec.version.repo ?? data.repo.repoDid) as Did,
 					from: diffSpec.version.base,

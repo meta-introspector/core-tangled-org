@@ -226,8 +226,9 @@
 		return await loadDiff(diffDeps, diffSpec);
 	});
 
+	// one commit only, see PatchStream
 	const patchUrl = $derived(
-		hasChanges && diffSpec.version.base
+		hasChanges && diffSpec.version.base && commitRange.end === commitRange.start
 			? formatPatchUrl(diffDeps.git.ctx.serviceUrl, {
 					repo: view.sourceRepoDid,
 					from: diffSpec.version.base,

@@ -52,11 +52,20 @@ export const load: PageLoad = async (event) => {
 			// downloads alongside the file list instead of after it - the component
 			// picks up whichever files have already parsed by the time it mounts.
 			// an interdiff's left side is a tree the mirror rebases in memory,
-			// reachable by no ref, so only a plain version diff has a patch to stream
+			// reachable by no ref, so only a plain version diff has a patch to stream,
+			// and only for one commit (see PatchStream)
+			const rowOf = (hash: string, missing: number) => {
+				const row = commits.findIndex((commit) => commit.hash === hash);
+				return row === -1 ? missing : row;
+			};
+			const oneCommit =
+				route.mode === "diff" &&
+				rowOf(route.base, commits.length) - rowOf(route.head, 0) === 1;
 			if (
 				browser &&
 				!versionPage.commitsFailed &&
 				route.mode === "diff" &&
+				oneCommit &&
 				route.base &&
 				route.head &&
 				repo.repoDid
