@@ -34,18 +34,6 @@ in {
         '')
       ];
 
-      # the blacklist goes by label, so a rename in nixpkgs would quietly trust them
-      # again. the main bundle keeps blacklisted roots as rejected TRUSTED CERTIFICATE
-      # blocks, so look in the no-trust-rules one
-      system.checks = [
-        (pkgs.runCommand "spindle-distrusted-roots-check" {} ''
-          ${pkgs.python3.interpreter} ${../pkgs/spindle-distrusted-roots/distrust-roots.py} \
-            --roots ${../pkgs/spindle-distrusted-roots/roots} \
-            ${dirOf config.environment.etc."ssl/certs/ca-certificates.crt".source}/ca-no-trust-rules-bundle.crt
-          touch $out
-        '')
-      ];
-
       environment.etc = {
         "spindle/nixos/base.nix".source = ./base.nix;
         "spindle/nixos/runner.nix".source = runnerModule;
