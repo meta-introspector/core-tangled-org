@@ -293,12 +293,12 @@ const signupLinkNotice = "This link expires in 24 hours. If you didn't request i
 
 func signupLinkEmail(link, assetsURL string) (text, html string) {
 	text = "Finish signing up for Tangled: " + link + "\n\n" + signupLinkNotice
-	body := `<p style="font-size:16px;padding:16px 0;margin:0;">Finish signing up for Tangled by clicking the link below:</p>
-<p style="font-size:16px;padding:0 0 16px 0;margin:0;">
-  <a href="` + link + `" style="color:#111827;text-decoration:underline;font-weight:400;">Finish signing up</a>
+	body := `<p style="font-size:15px;line-height:24px;margin:0 0 16px 0;">Finish signing up for Tangled with the link below.</p>
+<p style="font-size:15px;line-height:24px;margin:0 0 16px 0;">
+  <a href="` + link + `" style="color:#0a0a0a;text-decoration:underline;">Finish signing up</a>
 </p>
-<p style="font-size:16px;padding:0 0 16px 0;margin:0;color:#6b7280;">or open: ` + link + `</p>
-<p style="font-size:16px;padding:0;margin:0;color:#6b7280;">` + signupLinkNotice + `</p>`
+<p style="font-size:13px;line-height:20px;margin:0 0 8px 0;color:#737373;word-break:break-all;">Or open ` + link + `</p>
+<p style="font-size:13px;line-height:20px;margin:0;color:#737373;">` + signupLinkNotice + `</p>`
 	return text, emailtemplate.Shell("Finish signing up for Tangled", body, assetsURL)
 }
 

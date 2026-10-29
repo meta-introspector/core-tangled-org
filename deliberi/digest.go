@@ -20,34 +20,32 @@ import (
 
 const digestTextTmpl = `Hi {{.RecipientHandle}},
 
-You have {{.Count}} new notification(s) on Tangled:
+You have {{.Count}} new {{if eq .Count 1}}notification{{else}}notifications{{end}} on Tangled:
 
 {{range .Groups}}- {{wrap 70 "  " .Header}}{{if .EntityRef}}
   {{wrap 70 "  " .EntityRef}}{{end}}
   {{.URL}}
 {{end}}{{if .HasMore}}
-View more notifications: {{.NotificationsURL}}
+View all {{.Count}} notifications: {{.NotificationsURL}}
 {{end}}---
-Manage notifications: {{.SettingsURL}}
+Manage notification settings: {{.SettingsURL}}
 `
 
-const digestBodyHTMLTmpl = `<p style="font-size:16px;padding:16px 0;">Hi {{.RecipientHandle}},</p>
-<p style="font-size:16px;padding:0 0 16px 0;margin:0;">
-  You have {{.Count}} new notification{{if gt .Count 1}}s{{end}}:
-</p>
-<table width="100%" cellpadding="0" cellspacing="0" role="presentation">
+const digestBodyHTMLTmpl = `<p style="font-size:15px;line-height:24px;margin:0 0 8px 0;">Hi {{.RecipientHandle}},</p>
+<p style="font-size:15px;line-height:24px;margin:0 0 16px 0;">You have {{.Count}} new {{if eq .Count 1}}notification{{else}}notifications{{end}} on Tangled:</p>
+<table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="border-top:1px solid #e5e5e5;">
   {{range .Groups}}
   <tr>
-    <td style="padding:12px 0;border-bottom:1px solid #eaeaea;">
-      <a href="{{.URL}}" style="text-decoration:none;color:inherit;display:block;">
+    <td style="padding:12px 0;border-bottom:1px solid #e5e5e5;">
+      <a href="{{.URL}}" style="text-decoration:none;color:#0a0a0a;display:block;">
         <table cellpadding="0" cellspacing="0" width="100%" role="presentation">
           <tr>
-            <td style="width:20px;vertical-align:top;padding-top:1px;">
+            <td style="width:16px;vertical-align:top;padding-top:2px;">
               <img src="{{.IconURL}}" width="16" height="16" alt="" style="display:block;border:0;">
             </td>
             <td style="padding-left:8px;">
-              <p style="margin:0 0 3px 0;font-size:14px;color:#374151;">{{.HeaderHTML}}</p>
-              {{if .EntityRef}}<p style="margin:0;font-size:13px;color:#6b7280;">{{.EntityRef}}</p>{{end}}
+              <p style="margin:0;font-size:13px;line-height:20px;color:#0a0a0a;"><span style="font-weight:500;">{{.Actor}}</span> {{.Phrase}}</p>
+              {{if .EntityRef}}<p style="margin:0;font-size:13px;line-height:20px;color:#737373;">{{.EntityRef}}</p>{{end}}
             </td>
           </tr>
         </table>
@@ -57,22 +55,23 @@ const digestBodyHTMLTmpl = `<p style="font-size:16px;padding:16px 0;">Hi {{.Reci
   {{end}}
 </table>
 {{if .HasMore}}
-<p style="font-size:14px;padding:16px 0 0 0;margin:0;">
-  <a href="{{.NotificationsURL}}" style="color:#111827;text-decoration:underline;font-weight:400;">View more notifications</a>
+<p style="font-size:13px;line-height:20px;margin:16px 0 0 0;">
+  <a href="{{.NotificationsURL}}" style="color:#0a0a0a;text-decoration:underline;">View all {{.Count}} notifications</a>
 </p>
 {{end}}
-<p style="font-size:16px;padding:32px 0 16px 0;text-align:center;">
-  <a href="{{.SettingsURL}}" style="color:#111827;text-decoration:underline;font-weight:400;">Manage notification settings</a>
+<p style="font-size:13px;line-height:20px;margin:24px 0 0 0;">
+  <a href="{{.SettingsURL}}" style="color:#525252;text-decoration:underline;">Manage notification settings</a>
 </p>`
 
 const digestMaxGroups = 10
 
 type digestGroup struct {
-	IconURL    string
-	Header     string
-	HeaderHTML template.HTML
-	EntityRef  string
-	URL        string
+	IconURL   string
+	Actor     string
+	Phrase    string
+	Header    string
+	EntityRef string
+	URL       string
 }
 
 type digestData struct {
@@ -84,33 +83,33 @@ type digestData struct {
 	SettingsURL      string
 }
 
-func notifHeader(n *models.Notification, actor, repo string) string {
+func notifPhrase(n *models.Notification, repo string) string {
 	switch n.Type {
 	case models.NotificationTypeIssueCreated:
-		return actor + " opened an issue on " + repo
+		return "opened an issue on " + repo
 	case models.NotificationTypeIssueCommented:
-		return actor + " commented on an issue on " + repo
+		return "commented on an issue on " + repo
 	case models.NotificationTypePullCreated:
-		return actor + " created a PR on " + repo
+		return "created a PR on " + repo
 	case models.NotificationTypePullCommented:
-		return actor + " commented on a PR on " + repo
+		return "commented on a PR on " + repo
 	case models.NotificationTypeIssueClosed:
-		return actor + " closed an issue on " + repo
+		return "closed an issue on " + repo
 	case models.NotificationTypeIssueReopen:
-		return actor + " reopened an issue on " + repo
+		return "reopened an issue on " + repo
 	case models.NotificationTypePullMerged:
-		return actor + " merged a PR on " + repo
+		return "merged a PR on " + repo
 	case models.NotificationTypePullClosed:
-		return actor + " closed a PR on " + repo
+		return "closed a PR on " + repo
 	case models.NotificationTypePullReopen:
-		return actor + " reopened a PR on " + repo
+		return "reopened a PR on " + repo
 	case models.NotificationTypeUserMentioned:
 		if n.EntityKind == models.EntityKindPull {
-			return actor + " mentioned you on a pull request in " + repo
+			return "mentioned you on a pull request in " + repo
 		}
-		return actor + " mentioned you on an issue in " + repo
+		return "mentioned you on an issue in " + repo
 	default:
-		return actor + " updated " + repo
+		return "updated " + repo
 	}
 }
 
@@ -276,14 +275,14 @@ func (d *Dispatcher) renderDigest(ctx context.Context, recipientHandle string, n
 			}
 		}
 
-		header := notifHeader(n, actorHandle, repoStr)
-		headerHTML := template.HTML(strings.Replace(header, actorHandle, "<strong>"+actorHandle+"</strong>", 1))
+		phrase := notifPhrase(n, repoStr)
 		groups = append(groups, digestGroup{
-			IconURL:    d.assetsURL + n.Icon() + ".png",
-			Header:     header,
-			HeaderHTML: headerHTML,
-			EntityRef:  notifEntityRef(n),
-			URL:        d.baseURL + n.URL(d.resolver),
+			IconURL:   d.assetsURL + n.Icon() + ".png",
+			Actor:     actorHandle,
+			Phrase:    phrase,
+			Header:    actorHandle + " " + phrase,
+			EntityRef: notifEntityRef(n),
+			URL:       d.baseURL + n.URL(d.resolver),
 		})
 	}
 
@@ -296,10 +295,13 @@ func (d *Dispatcher) renderDigest(ctx context.Context, recipientHandle string, n
 		SettingsURL:      d.baseURL + "/settings/notifications",
 	}
 
-	if count > digestMaxGroups {
+	switch {
+	case count > digestMaxGroups:
 		subject = fmt.Sprintf("[%s] %d+ notifications", recipientHandle, digestMaxGroups)
-	} else {
-		subject = fmt.Sprintf("[%s] %d notification(s)", recipientHandle, count)
+	case count == 1:
+		subject = fmt.Sprintf("[%s] 1 notification", recipientHandle)
+	default:
+		subject = fmt.Sprintf("[%s] %d notifications", recipientHandle, count)
 	}
 
 	var textBuf bytes.Buffer
