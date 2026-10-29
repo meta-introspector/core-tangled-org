@@ -23,4 +23,4 @@
 	</Card>
 </Pending>
 
-<RoutePagination page={data.page} pageCount={data.pageCount} labels class="gap-lg" />
+<RoutePagination page={data.page} pageCount={data.pageCount} labels class="mt-md" />

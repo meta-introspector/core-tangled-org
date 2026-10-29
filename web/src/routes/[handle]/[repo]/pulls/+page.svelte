@@ -50,7 +50,7 @@
 				tickets={pulls}
 				filtered={withoutStates(data.query) !== ""}
 			/>
-			<RoutePagination page={data.page} pageCount={data.pageCount} />
+			<RoutePagination page={data.page} pageCount={data.pageCount} class="p-sm" />
 		{/await}
 	</ListPanel>
 </Pending>

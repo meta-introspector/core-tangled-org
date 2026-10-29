@@ -16,10 +16,15 @@
 			selected: {
 				true: { page: "font-medium text-foreground-default hover:bg-transparent" },
 				false: { page: "text-foreground-muted hover:text-foreground-default" }
+			},
+			labels: {
+				true: { nav: "gap-lg" },
+				false: {}
 			}
 		},
 		defaultVariants: {
-			selected: false
+			selected: false,
+			labels: false
 		}
 	});
 
@@ -117,7 +122,7 @@
 
 	const spent = (can: boolean) => (disabled || !can ? "true" : undefined);
 
-	const style = $derived(pagination());
+	const style = $derived(pagination({ labels }));
 </script>
 
 <nav

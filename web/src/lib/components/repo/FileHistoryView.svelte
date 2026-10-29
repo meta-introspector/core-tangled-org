@@ -90,6 +90,6 @@
 
 {#if pageCount > 1}
 	<div class="mt-md flex justify-center">
-		<Pagination {page} total={pageCount} labels onchange={onPageChange} class="gap-lg" />
+		<Pagination {page} total={pageCount} labels onchange={onPageChange} />
 	</div>
 {/if}

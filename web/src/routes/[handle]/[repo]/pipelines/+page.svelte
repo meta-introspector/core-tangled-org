@@ -55,7 +55,7 @@
 					filtered={await data.filtered}
 					forkLabels={data.forkLabels}
 				/>
-				<RoutePagination page={data.page} pageCount={data.pageCount} />
+				<RoutePagination page={data.page} pageCount={data.pageCount} class="p-sm" />
 			{/if}
 		</Pending>
 	</ListPanel>

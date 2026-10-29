@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { cn } from "tailwind-variants";
 	import Pagination from "#lib/components/ui/Pagination.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import { gotoPage } from "#lib/pagination.svelte.ts";
@@ -16,14 +17,8 @@
 <Pending>
 	{@const count = await pageCount}
 	{#if count > 1}
-		<div class="mt-md flex justify-center">
-			<Pagination
-				page={currentPage}
-				total={count}
-				{labels}
-				class={className}
-				onchange={gotoPage}
-			/>
+		<div class={cn("flex justify-center", className)}>
+			<Pagination page={currentPage} total={count} {labels} onchange={gotoPage} />
 		</div>
 	{/if}
 </Pending>

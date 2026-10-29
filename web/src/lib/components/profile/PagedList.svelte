@@ -112,7 +112,6 @@
 					labels
 					disabled={loading}
 					onchange={(target) => void select(target)}
-					class="gap-lg"
 				/>
 			</div>
 		{/if}
