@@ -25,7 +25,7 @@
 				default: [
 					"bg-background-default text-foreground-default edge-ring-inset",
 					"hover:bg-background-inset aria-expanded:bg-background-subtle",
-					"focus-visible:outline-border-default",
+					"focus-visible:outline-border-focus",
 					"disabled:bg-background-subtle disabled:text-foreground-subtle disabled:inset-ring-transparent",
 					"aria-disabled:bg-background-subtle aria-disabled:text-foreground-subtle aria-disabled:inset-ring-transparent"
 				],
@@ -34,7 +34,7 @@
 				ghost: [
 					"bg-transparent",
 					"hover:bg-background-inset aria-expanded:bg-background-inset",
-					"focus-visible:outline-border-default",
+					"focus-visible:outline-border-focus",
 					"disabled:text-foreground-disabled aria-disabled:text-foreground-disabled"
 				],
 				danger: [

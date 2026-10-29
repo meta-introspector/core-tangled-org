@@ -33,7 +33,7 @@ export const inputField = tv({
 			large: "min-h-9 gap-2.5 typography-paragraph-large"
 		},
 		error: {
-			false: "focus-within:ring-1 focus-within:ring-border-strong focus-within:inset-ring-border-strong",
+			false: "focus-within:ring-1 focus-within:ring-border-focus focus-within:inset-ring-border-focus",
 			true: "bg-background-danger-subtle text-foreground-danger inset-ring-border-danger focus-within:ring-1 focus-within:ring-border-focus-danger focus-within:inset-ring-border-focus-danger"
 		},
 		disabled: {

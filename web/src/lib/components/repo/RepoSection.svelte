@@ -22,7 +22,7 @@
 		{#if href}
 			<a
 				href={resolve(href as "/")}
-				class="group no-underline hover:no-underline focus-visible:outline-2 focus-visible:outline-border-default"
+				class="group no-underline hover:no-underline focus-visible:outline-2 focus-visible:outline-border-focus"
 			>
 				<PanelHeader {title} {icon} {count} />
 			</a>

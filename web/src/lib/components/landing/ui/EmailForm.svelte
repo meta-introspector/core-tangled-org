@@ -75,7 +75,7 @@
 		transition: border-color 0.15s ease;
 	}
 	.email:focus-within {
-		border-color: color-mix(in srgb, var(--ink) 30%, transparent);
+		border-color: var(--color-border-focus);
 	}
 	.email input {
 		flex: 1;
@@ -118,7 +118,7 @@
 			transition: border-color 0.15s ease;
 		}
 		.email input:focus {
-			border-color: color-mix(in srgb, var(--ink) 30%, transparent);
+			border-color: var(--color-border-focus);
 		}
 	}
 

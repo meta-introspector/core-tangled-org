@@ -21,7 +21,9 @@
 				unsized: { textarea: "" }
 			},
 			error: {
-				false: {},
+				false: {
+					root: "focus-within:ring-1 focus-within:ring-border-focus focus-within:inset-ring-border-focus"
+				},
 				true: {
 					root: "bg-background-danger-subtle text-foreground-danger inset-ring-border-danger",
 					textarea: "placeholder:text-foreground-danger"

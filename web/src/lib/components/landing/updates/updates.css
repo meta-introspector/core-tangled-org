@@ -83,7 +83,7 @@
 		color: var(--color-foreground-muted);
 	}
 	.ru-card:focus-visible {
-		outline: 2px solid var(--color-border-default);
+		outline: 2px solid var(--color-border-focus);
 		outline-offset: 2px;
 	}
 	.ru-card .ru-body {

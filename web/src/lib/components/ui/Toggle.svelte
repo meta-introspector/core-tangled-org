@@ -10,7 +10,7 @@
 				"peer absolute inset-0 size-full cursor-pointer appearance-none rounded-full bg-background-muted",
 				"checked:bg-foreground-default",
 				"enabled:hover:bg-background-strong checked:enabled:hover:bg-foreground-muted",
-				"focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:outline-none",
+				"focus-visible:ring-2 focus-visible:ring-border-focus focus-visible:outline-none",
 				"disabled:cursor-not-allowed disabled:bg-background-inset checked:disabled:bg-foreground-disabled"
 			],
 			thumb: [

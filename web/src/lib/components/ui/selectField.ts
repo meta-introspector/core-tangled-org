@@ -22,7 +22,7 @@ export const selectField = tv({
 	variants: {
 		error: {
 			false: {
-				box: "text-foreground-default focus-visible:ring-1 focus-visible:ring-border-strong focus-visible:inset-ring-border-strong aria-expanded:ring-1 aria-expanded:ring-border-strong aria-expanded:inset-ring-border-strong"
+				box: "text-foreground-default focus-visible:ring-1 focus-visible:ring-border-focus focus-visible:inset-ring-border-focus aria-expanded:ring-1 aria-expanded:ring-border-focus aria-expanded:inset-ring-border-focus"
 			},
 			true: {
 				box: "bg-background-danger-subtle text-foreground-danger inset-ring-border-danger focus-visible:ring-1 focus-visible:ring-border-focus-danger focus-visible:inset-ring-border-focus-danger aria-expanded:ring-1 aria-expanded:ring-border-focus-danger aria-expanded:inset-ring-border-focus-danger",
