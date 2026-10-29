@@ -43,14 +43,3 @@ html {
 p > a {
 	line-break: anywhere;
 }
-
-/* disable rubber bounce on desktop but keep it enabled for mobile devices */
-html {
-	overscroll-behavior-y: none;
-}
-
-@media (any-pointer: coarse) {
-	html {
-		overscroll-behavior-y: auto;
-	}
-}
