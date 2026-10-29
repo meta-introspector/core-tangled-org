@@ -7,7 +7,8 @@
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import RefreshCw from "$icon/refresh-cw";
-	import ButtonGroup from "#lib/components/ui/ButtonGroup.svelte";
+	import Segment from "#lib/components/ui/Segment.svelte";
+	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
 	import Announcements from "#lib/components/timeline/Announcements.svelte";
 	import NewsletterCard from "#lib/components/timeline/NewsletterCard.svelte";
 	import NotificationsPreview from "#lib/components/timeline/NotificationsPreview.svelte";
@@ -57,7 +58,6 @@
 			? navigating.to.url.searchParams.get("following") === "true"
 			: undefined
 	);
-	const shownFollowing = $derived(pendingFollowing ?? followingOnly);
 	const switching = $derived(
 		pendingFollowing !== undefined && pendingFollowing !== followingOnly
 	);
@@ -102,24 +102,22 @@
 				<span class="max-[24rem]:sr-only">Timeline</span>
 			</h1>
 			{#if signedIn}
-				<ButtonGroup>
-					<Button
-						href={toggleHref(false)}
-						onclick={refreshIfActive(false)}
-						variant={shownFollowing ? "ghost" : "default"}
-						icon={Globe}
-					>
+				<SegmentedControl
+					value={followingOnly ? "following" : "global"}
+					href={(value) => toggleHref(value === "following")}
+					label="Timeline"
+				>
+					<Segment value="global" onclick={refreshIfActive(false)} icon={Globe}>
 						Global
-					</Button>
-					<Button
-						href={toggleHref(true)}
+					</Segment>
+					<Segment
+						value="following"
 						onclick={refreshIfActive(true)}
-						variant={shownFollowing ? "default" : "ghost"}
 						icon={UserRoundGroup}
 					>
 						Following
-					</Button>
-				</ButtonGroup>
+					</Segment>
+				</SegmentedControl>
 			{/if}
 		</div>
 	</div>
