@@ -17,7 +17,7 @@ const config: StorybookConfig = {
 	framework: "@storybook/sveltekit",
 	// the framework aliases $app/navigation to its own mock; route that through
 	// mocks/navigation.ts, which fills in the kit 3 exports the mock lacks
-	viteFinal: (config) => ({
+	viteFinal: ({ base: _base, ...config }) => ({
 		...config,
 		plugins: [
 			{
