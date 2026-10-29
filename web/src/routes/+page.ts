@@ -28,13 +28,11 @@ export const load: PageLoad = async (event) => {
 	if (missingProfile) redirect(307, "/welcome");
 	const { default: Timeline } = await timeline;
 
-	const followingOnly = event.url.searchParams.get("following") === "true";
-
 	return settle({
 		landing: false as const,
 		Timeline,
 		// following loads in the browser, it needs the viewer's agent
-		feed: followingOnly ? undefined : loadFeed({ ctx, followingOnly, viewer }),
+		feed: loadFeed({ ctx, followingOnly: false, viewer }),
 		trending: loadTrendingRepos(ctx),
 		announcements: loadAnnouncements(event.fetch)
 	});

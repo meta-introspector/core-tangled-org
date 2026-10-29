@@ -21,7 +21,7 @@
 				? loadFollowingFeed(auth, data.publicConfig.bobbinUrl)
 				: undefined;
 	});
-	const feed = $derived(followingFeed ?? data.feed);
+	const feed = $derived(followingOnly && signedIn ? followingFeed : data.feed);
 	const refresh = () => {
 		if (followingFeed) followingFeed = loadFollowingFeed(auth, data.publicConfig.bobbinUrl);
 		else void invalidateAll();
