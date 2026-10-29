@@ -528,7 +528,7 @@ pub struct SocialConfig {
     #[config(env = "KNOT_SOCIAL_FOSTER_BOOT_WIDTH", default = 4)]
     pub foster_boot_width: u32,
 
-    // The following are for the "foster knot", you don't need to touch.
+    /// The following are for the "foster knot", you don't need to touch.
     #[config(env = "KNOT_SOCIAL_FOSTER_ACK_SKIP_KNOT_SERVICE", default = false)]
     pub foster_ack_skip_knot_service: bool,
     #[config(env = "KNOT_SOCIAL_FOSTER_ACK_SKIP_ORIGIN_CHECKS", default = false)]

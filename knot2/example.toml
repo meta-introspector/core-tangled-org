@@ -498,7 +498,10 @@
 # Default value: 4
 #foster_boot_width = 4
 
+# The following are for the "foster knot", you don't need to touch.
+#
 # Can also be specified via environment variable `KNOT_SOCIAL_FOSTER_ACK_SKIP_KNOT_SERVICE`.
+#
 # Default value: false
 #foster_ack_skip_knot_service = false
 

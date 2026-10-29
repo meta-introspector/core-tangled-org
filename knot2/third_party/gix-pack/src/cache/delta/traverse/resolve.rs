@@ -150,7 +150,7 @@ where
     loop {
         if stack.len() > 1 {
             if let Ok(initial_threads) =
-                threads_left.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |threads_available| {
+                threads_left.try_update(Ordering::SeqCst, Ordering::SeqCst, |threads_available| {
                     (threads_available > 0).then_some(0)
                 })
             {
@@ -368,7 +368,7 @@ where
                 threads.push(thread);
             }
             if threads_left
-                .fetch_update(
+                .try_update(
                     Ordering::SeqCst,
                     Ordering::SeqCst,
                     |threads_available: isize| {
