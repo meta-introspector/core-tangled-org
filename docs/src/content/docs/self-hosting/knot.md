@@ -7,7 +7,7 @@ A knot stores your git repositories. You can run it on NixOS or in a
 container.
 
 If you already run the Go knot, follow
-[Upgrading to Knot 2](/docs/upgrading/knot-2/) instead.
+[Golang to Rust knot migration guide](/docs/upgrading/knot-2/) instead.
 
 ## Before you start
 
@@ -136,6 +136,6 @@ Then, in the Tangled web app, go to Settings → Knots and add your knot.
 You can now make a repository on it and push to it.
 
 Users clone over SSH on port 2222. To use port 22, see the
-[knot 2 README](https://tangled.org/did:plc:j5hmlfdrwkvtxm7cjmu7j2is/blob/master/knot2/README.md).
+[Rust based knot README](https://tangled.org/did:plc:j5hmlfdrwkvtxm7cjmu7j2is/blob/master/knot2/README.md).
 [Self-hosting](/docs/knots/self-hosting/) explains a knot in detail. [Knot Configuration](/docs/reference/knot-config/) lists
 all settings.

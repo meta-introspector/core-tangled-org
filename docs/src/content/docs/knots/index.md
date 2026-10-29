@@ -171,5 +171,5 @@ newly created repos. Knots migrated with `knot-migrate` keep `sha1`.
 
 [Run a knot](/docs/self-hosting/knot/) covers installation,
 [Knot configuration](/docs/reference/knot-config/) lists every setting, and
-[Upgrading to Knot 2](/docs/upgrading/knot-2/) covers moving from
+[Golang to Rust knot migration guide](/docs/upgrading/knot-2/) covers moving from
 the Go knot.

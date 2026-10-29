@@ -1,15 +1,15 @@
 ---
-title: Upgrading to Knot 2
+title: Golang to Rust knot migration guide
 description:
-  Switch an existing knot over to knot 2 with the offline knot-migrate
+  Move from the Golang knot to the Rust based knot with the offline knot-migrate
   tool.
 ---
 
-Knot 2 is a second implementation of the knot concept.
+The Rust based knot is a second implementation of the knot concept.
 It serves the same repositories under the same hostname and the same `did:web`,
 and every clone URL and every `at://` reference will keep on working.
 You'll move to it by running one offline tool while the knot is stopped.
-Upgrading the old knot won't do a magic upgrade to knot 2 for you.
+Upgrading the old knot won't magically move you from the Golang knot to the Rust based knot.
 This is intentional; we don't want to give anyone a nasty surprise
 if we'd switch out implementations under you or accidentally
 brick someone's janky-but-working setup by attempting to shift
@@ -27,16 +27,16 @@ Here's what a switchover involves:
 
 What do you get for upgrading?
 
-- Knot 2 doesn't have a SQLite database. Git is the only database,
+- The Rust based knot doesn't have a SQLite database. Git is the only database,
   so your members, collaborators, & repository owners will be stored in git itself.
-- Knot 2 will serve SSH in-process, so you no longer need `sshd`,
+- The Rust based knot will serve SSH in-process, so you no longer need `sshd`,
   the `AuthorizedKeysCommand`, or the unix `git` account.
-- Knot 2 will read SSH keys live from each user's PDS.
+- The Rust based knot will read SSH keys live from each user's PDS.
 - Repositories created from now on will stay SHA-1, matching what you already have.
   Pass `--object-format sha256` to the migration if you'd rather modernize.
 
 The repo directories will come across whole, hooks and commit-graphs included.
-Knot 2 doesn't do repo hooks,
+The Rust based knot doesn't do repo hooks,
 and it will rewrite commit-graphs on its own maintenance schedule.
 
 ## Before we begin
@@ -56,7 +56,7 @@ so read [Upgrading on NixOS](#upgrading-on-nixos) alongside this guide.
 Run `./result/bin/knot-migrate` straight out of `nix build` instead of installing it.
 The knot never runs the migrator, so the module leaves it off the system entirely.
 
-Make the dir that knot 2 will use, owned by the same user that the old knot runs as,
+Make the dir that the Rust based knot will use, owned by the same user that the old knot runs as,
 then write a master key for unsealing the per-repository signing keys:
 
 ```
@@ -218,7 +218,7 @@ so your repos never end up split across two trees.
 ## Doing the thing
 
 **Step 1.** Stop the knot and disable it,
-so SQLite checkpoints its WAL and no restart of the machine can take port 5555 back from knot 2.
+so SQLite checkpoints its WAL and no restart of the machine can take port 5555 back from the Rust based knot.
 Leave it installed though, for "Going back":
 
 ```
@@ -254,7 +254,7 @@ to `/etc/systemd/system/`, so step 5 is only a start.
 
 **Step 4.** Give port 22 to the knot,
 if you want SSH clone URLs to keep working without a port number in them.
-The order to do that in is under "Ports, Taylor's version" in the [knot 2 README](https://tangled.org/did:plc:j5hmlfdrwkvtxm7cjmu7j2is/blob/master/knot2/README.md),
+The order to do that in is under "Ports, Taylor's version" in the [Rust based knot README](https://tangled.org/did:plc:j5hmlfdrwkvtxm7cjmu7j2is/blob/master/knot2/README.md),
 since getting it wrong will lock you out of your own server.
 Two moves there are migration-only:
 move `/etc/ssh/sshd_config.d/authorized_keys_command.conf` outside `sshd_config.d`,
@@ -294,7 +294,7 @@ and keep 5555 off the public internet either way.
 > I have of course tested this, but still, a boy gets paranoid.
 
 Steps 1 and 2 read the same, and the `knot-rs` module replaces the rest,
-so configure it as the [knot 2 README](https://tangled.org/did:plc:j5hmlfdrwkvtxm7cjmu7j2is/blob/master/knot2/README.md) describes.
+so configure it as the [Rust based knot README](https://tangled.org/did:plc:j5hmlfdrwkvtxm7cjmu7j2is/blob/master/knot2/README.md) describes.
 Set `settings.git.object_format` to whatever you passed `--object-format`,
 since the module defaults to `sha256` where the migration defaults to `sha1`.
 
@@ -314,7 +314,7 @@ Migrate, `chown`, run `systemctl start knot-rs`, and delete the line at your nex
 
 If the knot already started once, `--force-host-key` writes the imported key over the one it generated.
 The fingerprint everybody cached under the old knot is the one that comes back,
-so it only surprises whoever connected while knot 2 was serving a key of its own.
+so it only surprises whoever connected while the Rust based knot was serving a key of its own.
 The `config.toml` that `knot-migrate` writes is only a record of what it chose,
 because the file the knot reads is the module's.
 
@@ -358,7 +358,7 @@ Then clone a repository anonymously, and push to a repository that you own.
 
 > 🦪
 >
-> knot 2 will take SSH keys from each user's PDS on an hour's lease,
+> The Rust based knot will take SSH keys from each user's PDS on an hour's lease,
 > where the old knot kept a copy that could outlive the record.
 > So when someone's push stops working: is their key record still in their PDS?
 > Have they re-added the key in their Tangled settings, which writes it back?

@@ -14,6 +14,49 @@ This document is laid out in reverse-chronological order.
 Newer migration guides are listed first, and older guides
 are further down the page.
 
+## Upgrading to v1.2.0
+
+This section assumes your knot already runs the Rust based
+knot. If you're still on the Go knot, follow the [Golang to
+Rust knot migration guide](/docs/upgrading/knot-2/) instead.
+
+This release moves repository data into the knot. Issues, pull requests,
+comments, labels and collaborator grants are now stored on the knot,
+rather than in each author's PDS. This release also makes use of the
+newly stabilized `org.tangled.*` lexicons.
+
+To upgrade:
+
+- Set an operator contact email, this is now mandatory and is served by
+  `org.tangled.knot.describeKnot`:
+  * Set `contact.email` in your config
+  * or `KNOT_CONTACT_EMAIL` in the environment
+  * or `services.tangled.knot-rs.settings.contact.email` in the nix module
+- Update the event stream proxy:
+  * The event stream has moved from `/events` to `/xrpc/com.atproto.sync.subscribeRepos`
+  * Modify your reverse proxy setup to behave accordingly
+
+  ```nginx
+  location = /xrpc/com.atproto.sync.subscribeRepos {
+      proxy_pass http://127.0.0.1:5555;
+      proxy_http_version 1.1;
+      proxy_set_header Host $host;
+      proxy_set_header Upgrade $http_upgrade;
+      proxy_set_header Connection "upgrade";
+      proxy_read_timeout 1h;
+      proxy_buffering off;
+  }
+  ```
+
+- You may also give the indexer a kick to get things
+  moving:
+
+  ```
+  curl -X POST https://index.tangled.network/xrpc/com.atproto.sync.requestCrawl \
+    -H 'Content-Type: application/json' \
+    -d '{"hostname":"knot.example.com"}'
+  ```
+
 ## Upgrading to v1.16.0-alpha
 
 Starting with v1.16.0-alpha, spindles own CI pipeline data

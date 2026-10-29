@@ -13,7 +13,7 @@ key file. [Run a knot](/docs/self-hosting/knot/) is the short version of
 this page.
 
 If you already run the Go knot, follow
-[Upgrading to Knot 2](/docs/upgrading/knot-2/) instead.
+[Golang to Rust knot migration guide](/docs/upgrading/knot-2/) instead.
 
 ## Requirements
 
@@ -43,7 +43,7 @@ control of every repository's identity.
 
 The knot runs its own SSH server on port 2222. To use port 22, move the
 system `sshd` first, or bind the knot to a second IP address. The
-[knot 2 README](https://tangled.org/did:plc:j5hmlfdrwkvtxm7cjmu7j2is/blob/master/knot2/README.md)
+[Rust based knot README](https://tangled.org/did:plc:j5hmlfdrwkvtxm7cjmu7j2is/blob/master/knot2/README.md)
 shows how.
 
 ## Configuration
