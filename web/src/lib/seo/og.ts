@@ -1,5 +1,6 @@
 import { page } from "$app/state";
 import { avatarUrl } from "#lib/avatar.ts";
+import type { DiffStat } from "#lib/api/diff.ts";
 import type { ProfileActivityData } from "#lib/components/profile/types.ts";
 import type {
 	PipelineStatus,
@@ -65,6 +66,10 @@ export interface OgPullPayload {
 	avatarUrl?: string;
 	authorAvatarUrl?: string;
 	commentCount?: number;
+	filesChanged?: number;
+	additions?: number;
+	deletions?: number;
+	rounds?: number;
 	createdAt: string;
 }
 
@@ -241,8 +246,10 @@ export function pullCard(
 		state?: "open" | "closed" | "completed";
 		createdAt: string;
 		author?: { handle?: string; did?: string };
+		versions: readonly unknown[];
 	},
 	commentCount?: number,
+	stat?: DiffStat,
 	baseUrl?: string,
 	appUrl?: string
 ): string {
@@ -258,7 +265,11 @@ export function pullCard(
 			createdAt: pull.createdAt,
 			avatarUrl: ogAvatarUrl(repo.ownerDid, appUrl),
 			authorAvatarUrl: ogAvatarUrl(pull.author?.did, appUrl),
-			commentCount
+			commentCount,
+			filesChanged: stat?.files_changed,
+			additions: stat?.insertions,
+			deletions: stat?.deletions,
+			rounds: pull.versions.length || undefined
 		},
 		baseUrl
 	);

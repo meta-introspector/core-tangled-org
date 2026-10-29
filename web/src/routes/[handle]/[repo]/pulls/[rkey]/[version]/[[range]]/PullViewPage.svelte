@@ -126,6 +126,7 @@
 	const canPush = $derived((await data.viewerAccess).canPush);
 	const canAdminister = $derived((await data.viewerAccess).canAdminister);
 	const labels = $derived(await data.labels);
+	const ogStat = $derived(await data.ogStat);
 	const hasLabels = $derived(
 		labels.definitions.some((definition) => labels.applied[definition.uri]?.length)
 	);
@@ -827,7 +828,7 @@
 	description={pullDesc}
 	canonical={`https://tangled.org/${data.repo.ownerHandle}/${data.repo.name}/pulls/${pull.rkey}`}
 	type="article"
-	image={pullCard(data.repo, pull, data.comments?.length, data.publicConfig?.ogreUrl)}
+	image={pullCard(data.repo, pull, data.comments?.length, ogStat, data.publicConfig?.ogreUrl)}
 />
 
 {#snippet labelTrail()}

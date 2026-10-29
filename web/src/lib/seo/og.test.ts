@@ -65,9 +65,11 @@ describe("og card URL generation", () => {
 				rkey: "3lbqabc",
 				state: "open",
 				createdAt: "2026-03-01T00:00:00Z",
-				author: { handle: "bob.tangled.org", did: "did:plc:bob" }
+				author: { handle: "bob.tangled.org", did: "did:plc:bob" },
+				versions: [{}]
 			},
 			3,
+			undefined,
 			"https://ogre.tangled.network",
 			"https://next.tangled.org"
 		);
@@ -77,6 +79,37 @@ describe("og card URL generation", () => {
 		expect(decoded.authorAvatarUrl).toBe(
 			"https://next.tangled.org/avatar/did%3Aplc%3Abob?size=256&format=jpeg"
 		);
+	});
+
+	it("sends the rounds and the latest round's diff stats on a pull card", () => {
+		const url = pullCard(
+			{ name: "core", ownerHandle: "tangled.org" },
+			{ rkey: "87", createdAt: "2026-03-01T00:00:00Z", versions: [{}, {}, {}] },
+			0,
+			{ insertions: 860, deletions: 7, files_changed: 11 },
+			"https://ogre.tangled.network"
+		);
+		const decoded = decode(url);
+		expect(decoded.rounds).toBe(3);
+		expect(decoded.filesChanged).toBe(11);
+		expect(decoded.additions).toBe(860);
+		expect(decoded.deletions).toBe(7);
+	});
+
+	it("leaves the stats and rounds off a pull card that has neither", () => {
+		const decoded = decode(
+			pullCard(
+				{ name: "core", ownerHandle: "tangled.org" },
+				{ rkey: "87", createdAt: "2026-03-01T00:00:00Z", versions: [] },
+				0,
+				undefined,
+				"https://ogre.tangled.network"
+			)
+		);
+		expect(decoded).not.toHaveProperty("rounds");
+		expect(decoded).not.toHaveProperty("filesChanged");
+		expect(decoded).not.toHaveProperty("additions");
+		expect(decoded).not.toHaveProperty("deletions");
 	});
 
 	it("omits empty and null properties from encoded payload", () => {

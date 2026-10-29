@@ -1,5 +1,5 @@
 import { MAX_INLINE_SIZE } from "#lib/api/blob.ts";
-import { blob } from "#lib/api/gitclient.ts";
+import { blob, knotMirrorTarget, type GitServiceConfig } from "#lib/api/gitclient.ts";
 import {
 	diffFileKind,
 	diffFileStat,
@@ -165,6 +165,28 @@ const interdiff = async (
 		headCommit2: version.head
 	});
 	return buildDiff(diffs, { inlineOld: true, newRef: version.head });
+};
+
+// counts for the og card, which leaves them out rather than wait on a slow or oversized diff
+export const loadDiffStat = (
+	config: GitServiceConfig & { ssrDiffMaxBytes: number },
+	repo: Did,
+	version: Revspec,
+	fetch: typeof globalThis.fetch,
+	timeoutMs: number
+): Promise<DiffStat | undefined> => {
+	const signal = AbortSignal.timeout(timeoutMs);
+	const git = knotMirrorTarget(config, { repoDid: repo }, (input, init) =>
+		fetch(input, { ...init, signal })
+	);
+	const ctx =
+		config.ssrDiffMaxBytes > 0
+			? { ...git.ctx, fetch: cappedFetch(git.ctx.fetch, config.ssrDiffMaxBytes) }
+			: git.ctx;
+	return plainDiff({ ctx, git }, repo, version).then(
+		({ stat }) => stat,
+		() => undefined
+	);
 };
 
 // a change id names the same logical commit in both versions, so narrowing to it

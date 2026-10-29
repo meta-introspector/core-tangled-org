@@ -7,6 +7,7 @@ import {
 	isDiffTooLarge,
 	fetchSides,
 	loadDiff,
+	loadDiffStat,
 	resolveChange
 } from "#lib/api/repoDiff.ts";
 import { emptyTreeOid, type MirrorFileDiff } from "#lib/api/knotmirror.ts";
@@ -392,6 +393,53 @@ describe("emptyTreeOid", () => {
 		expect(emptyTreeOid("a".repeat(64))).toBe(
 			"6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
 		);
+	});
+});
+
+describe("loadDiffStat", () => {
+	const config = { bobbinUrl: "https://bobbin.test", ssrDiffMaxBytes: 1 << 20 };
+	const version = { base: "base", head: "head" };
+	const diffs: MirrorFileDiff[] = [
+		{
+			lhsSrc: src("a.ts"),
+			rhsSrc: src("a.ts"),
+			hunks: [{ novelLhs: [0], novelRhs: [0, 1], lines: [{ lhs: 0, rhs: 0 }, { rhs: 1 }] }],
+			hasSyntacticChanges: false
+		}
+	];
+
+	it("counts the files and lines of the diff", async () => {
+		const fetch = vi.fn<typeof globalThis.fetch>(async () => json({ diffs }));
+		await expect(loadDiffStat(config, REPO, version, fetch, 1000)).resolves.toEqual({
+			insertions: 2,
+			deletions: 1,
+			files_changed: 1
+		});
+		expect(new URL(String(fetch.mock.calls[0][0])).pathname).toMatch(/temp2\.getDiff$/);
+	});
+
+	it("gives up on a diff over the byte cap", async () => {
+		const fetch = vi.fn<typeof globalThis.fetch>(async () => json({ diffs }));
+		await expect(
+			loadDiffStat({ ...config, ssrDiffMaxBytes: 16 }, REPO, version, fetch, 1000)
+		).resolves.toBeUndefined();
+	});
+
+	it("gives up on a diff slower than its time budget", async () => {
+		const fetch = vi.fn<typeof globalThis.fetch>(
+			(_, init) =>
+				new Promise((_, reject) =>
+					init?.signal?.addEventListener("abort", () => reject(init.signal?.reason))
+				)
+		);
+		await expect(loadDiffStat(config, REPO, version, fetch, 20)).resolves.toBeUndefined();
+	});
+
+	it("gives up when the mirror fails", async () => {
+		const fetch = vi.fn<typeof globalThis.fetch>(
+			async () => new Response("no", { status: 500 })
+		);
+		await expect(loadDiffStat(config, REPO, version, fetch, 1000)).resolves.toBeUndefined();
 	});
 });
 

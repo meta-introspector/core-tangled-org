@@ -1,10 +1,11 @@
-import { isRecordKey } from "@atcute/lexicons/syntax";
+import { isRecordKey, type Did } from "@atcute/lexicons/syntax";
 import { error } from "@sveltejs/kit";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { REACTION_AUTHOR_DOCS } from "#lib/api/descriptors.ts";
 import { enrich, miniDocOf, target } from "#lib/api/enrich.ts";
 import { INVALID_HANDLE } from "#lib/api/identity.ts";
 import { loadSubjectLabels, NO_SUBJECT_LABELS } from "#lib/api/labels.ts";
+import { loadDiffStat } from "#lib/api/repoDiff.ts";
 import { getTicketView, listPatches } from "#lib/api/records.ts";
 import { rkeyFromUri } from "#lib/api/uri.ts";
 import { early, httpStatusFor, settle, stream, toHttpError } from "#lib/api/load.ts";
@@ -20,6 +21,8 @@ import {
 	type CommentView
 } from "#lib/components/comment/comments.ts";
 import type { LayoutServerLoad } from "./$types";
+
+const OG_STAT_TIMEOUT_MS = 1_500;
 
 export const load: LayoutServerLoad = async (event) => {
 	const parent = await event.parent();
@@ -154,5 +157,22 @@ export const load: LayoutServerLoad = async (event) => {
 		.then(({ repoDid, tangledLabels }) => loadSubjectLabels(ctx, repoDid, tangledLabels))
 		.catch(() => NO_SUBJECT_LABELS);
 
-	return settle({ pullPage, labels: stream(labels) }, event);
+	// the og card describes the latest round, and only a full page load renders it for crawlers
+	const ogStat = event.isDataRequest
+		? undefined
+		: stream(
+				loaded.then(({ repoDid, pullPage }) => {
+					const latest = pullPage.pull.versions.at(-1);
+					if (!latest) return undefined;
+					return loadDiffStat(
+						parent.publicConfig,
+						repoDid as Did,
+						latest,
+						event.fetch,
+						OG_STAT_TIMEOUT_MS
+					);
+				})
+			);
+
+	return settle({ pullPage, labels: stream(labels), ogStat }, event);
 };
