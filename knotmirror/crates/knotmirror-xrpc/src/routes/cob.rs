@@ -328,13 +328,11 @@ mod tests {
         let prose = Prose::new(
             TicketTitle::new(format!("revision {revision}")).unwrap(),
             None,
-            None,
-            None,
-        )
-        .unwrap();
+        );
         TicketRecord::new(
             prose,
             TicketState::Open,
+            None,
             None,
             None,
             None,
@@ -350,6 +348,7 @@ mod tests {
         knot_cobs::Ticket {
             state,
             tangled_labels: None,
+            assignees: None,
         }
     }
 
