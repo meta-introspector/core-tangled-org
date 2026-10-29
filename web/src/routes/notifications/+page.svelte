@@ -42,7 +42,7 @@
 		data.categoryFilter === "all" ? visible : ofCategory(visible, data.categoryFilter)
 	);
 
-	const showSocial = $derived(data.readFilter !== "unread" || social.length > 0);
+	const showSocial = $derived(social.length > 0);
 </script>
 
 <Meta noindex title="Notifications" />
@@ -71,8 +71,8 @@
 		<NotificationList
 			{loading}
 			notifications={work}
-			title="work"
-			unreadCount={unread(ofCategory(all, "work"))}
+			title={showSocial ? "work" : undefined}
+			unreadCount={showSocial ? unread(ofCategory(all, "work")) : 0}
 			readFilter={data.readFilter}
 			onToggleRead={shared.setRead}
 		/>
