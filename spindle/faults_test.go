@@ -137,7 +137,7 @@ func TestLongOutageCatchUpBringsBackWhatChangedWhileDown(t *testing.T) {
 		{
 			name: "repo deleted",
 			change: func(w *world) {
-				w.knot.erase(testRepoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey)
+				w.knot.deleteRepo(testRepoDid)
 				w.removeCollaborator(testRepoDid, testBob)
 				w.removeCollaborator(testRepoDid, testCarol)
 				w.undeclare("repo")

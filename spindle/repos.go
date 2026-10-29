@@ -54,7 +54,11 @@ func (s *Spindle) ensureRepo(ctx context.Context, k knotclient.Knot, repoDid syn
 		err = s.knots.GetRecord(ctx, foster, repoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey, &manifest)
 	}
 	if errors.Is(err, knotclient.ErrNotFound) {
-		return settle(func() (func() error, error) { return s.wipeIfStoredKnot(ctx, k, repoDid) })
+		deleted, err := s.knots.RepoDeleted(ctx, k, repoDid)
+		if err != nil && !errors.Is(err, knotclient.ErrNotFound) {
+			return nil, fmt.Errorf("reading status of %s: %w", repoDid, err)
+		}
+		return settle(func() (func() error, error) { return s.dropIfStoredKnot(ctx, k, repoDid, deleted) })
 	}
 	if err != nil {
 		return nil, fmt.Errorf("reading manifest of %s: %w", repoDid, err)
@@ -302,8 +306,9 @@ func (s *Spindle) forgetRepo(ctx context.Context, repoDid syntax.DID, reason str
 	}, nil
 }
 
-// a knot without the repo yet also says not found, so only the stored knot counts
-func (s *Spindle) wipeIfStoredKnot(ctx context.Context, k knotclient.Knot, repoDid syntax.DID) (cleanup func() error, err error) {
+// a knot without the repo yet also says not found, so only the stored knot counts.
+// secrets only go once that knot says the repo was deleted
+func (s *Spindle) dropIfStoredKnot(ctx context.Context, k knotclient.Knot, repoDid syntax.DID, deleted bool) (cleanup func() error, err error) {
 	rows, err := s.db.ReposByDid(repoDid)
 	if err != nil {
 		return nil, fmt.Errorf("looking up repo rows: %w", err)
@@ -314,7 +319,10 @@ func (s *Spindle) wipeIfStoredKnot(ctx context.Context, k knotclient.Knot, repoD
 		}
 		return nil, nil
 	}
-	return s.claimWipeIfRows(ctx, repoDid, "manifest gone from the knot")
+	if !deleted {
+		return s.forgetRepo(ctx, repoDid, "manifest missing on the knot")
+	}
+	return s.claimWipeIfRows(ctx, repoDid, "repo deleted on the knot")
 }
 
 // a missing declaration comes back as knotclient.ErrNotFound

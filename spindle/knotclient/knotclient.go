@@ -122,6 +122,20 @@ func (c *Client) GetRecordAt(ctx context.Context, k Knot, repo syntax.DID, colle
 	return nil
 }
 
+// a repo the knot never had comes back as ErrNotFound
+func (c *Client) RepoDeleted(ctx context.Context, k Knot, repo syntax.DID) (bool, error) {
+	q := url.Values{}
+	q.Set("did", repo.String())
+	var res struct {
+		Active bool   `json:"active"`
+		Status string `json:"status"`
+	}
+	if err := c.get(ctx, k, "com.atproto.sync.getRepoStatus", q, &res); err != nil {
+		return false, err
+	}
+	return !res.Active && res.Status == "deleted", nil
+}
+
 func (c *Client) ListRecordKeys(ctx context.Context, k Knot, repo syntax.DID, collection syntax.NSID) ([]string, error) {
 	var keys []string
 	cursor := ""

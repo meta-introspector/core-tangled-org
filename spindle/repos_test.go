@@ -50,10 +50,13 @@ type fakeKnot struct {
 	// runs before the lock, otherwise a stalled hook would block the other requests
 	beforeAnswer func(r *http.Request)
 	failVersions bool
+	failStatus   bool
 
 	// who wrote each version of a record, oldest first, keyed like records
 	editors map[string][]syntax.DID
 	bodies  map[string][]map[string]any
+
+	deleted map[syntax.DID]bool
 }
 
 func newFakeKnot(t *testing.T) *fakeKnot {
@@ -107,6 +110,21 @@ func (k *fakeKnot) erase(repo syntax.DID, collection, rkey string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	delete(k.records, repo.String()+"|"+collection+"|"+rkey)
+}
+
+// like knot2, keeps saying a deleted repo was deleted
+func (k *fakeKnot) deleteRepo(repo syntax.DID) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for key := range k.records {
+		if strings.HasPrefix(key, repo.String()+"|") {
+			delete(k.records, key)
+		}
+	}
+	if k.deleted == nil {
+		k.deleted = map[syntax.DID]bool{}
+	}
+	k.deleted[repo] = true
 }
 
 func (k *fakeKnot) declare(owner syntax.DID, rkey string, repo syntax.DID) {
@@ -185,6 +203,24 @@ func (k *fakeKnot) serve(w http.ResponseWriter, r *http.Request) {
 			res["cursor"] = strconv.Itoa(end)
 		}
 		json.NewEncoder(w).Encode(res)
+	case "com.atproto.sync.getRepoStatus":
+		if k.failStatus {
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
+		did := q.Get("did")
+		if k.deleted[syntax.DID(did)] {
+			json.NewEncoder(w).Encode(map[string]any{"did": did, "active": false, "status": "deleted"})
+			return
+		}
+		for key := range k.records {
+			if strings.HasPrefix(key, did+"|") {
+				json.NewEncoder(w).Encode(map[string]any{"did": did, "active": true})
+				return
+			}
+		}
+		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(map[string]string{"error": "RepoNotFound"})
 	case "org.tangled.repo.listRecordVersions":
 		if k.failVersions {
 			http.Error(w, "boom", http.StatusInternalServerError)
@@ -503,19 +539,72 @@ func TestEnsureRepoForgetsARepoThatMoved(t *testing.T) {
 	}
 }
 
-func TestEnsureRepoWipesARepoWhoseManifestIsGone(t *testing.T) {
+func TestEnsureRepoWipesARepoDeletedOnItsKnot(t *testing.T) {
 	env := newEnsureEnv(t)
 	env.serve("repo")
 	env.ensure(t)
 	env.addSecret(t)
 
-	env.knot.erase(testRepoDid, org_tangled.RepoManifestNSID, "self")
+	env.knot.deleteRepo(testRepoDid)
 	if env.ensure(t) != nil {
 		t.Fatal("repo served without a manifest")
 	}
 	env.wantNoRows(t)
 	if env.secrets(t) != 0 {
-		t.Error("secrets of a repo the knot says is gone were kept")
+		t.Error("secrets of a repo the knot says is deleted were kept")
+	}
+}
+
+func TestEnsureRepoKeepsTheSecretsOfARepoWhoseManifestIsMissing(t *testing.T) {
+	tests := map[string]func(*fakeKnot){
+		"the knot still has the repo": func(k *fakeKnot) {
+			k.erase(testRepoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey)
+		},
+		"the knot never heard of the repo": func(k *fakeKnot) {
+			k.erase(testRepoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey)
+			k.erase(testRepoDid, org_tangled.GraphCollaboratorNSID, testBob.String())
+		},
+	}
+	for name, lose := range tests {
+		t.Run(name, func(t *testing.T) {
+			env := newEnsureEnv(t)
+			env.serve("repo", testBob)
+			env.ensure(t)
+			env.addSecret(t)
+
+			lose(env.knot)
+			if env.ensure(t) != nil {
+				t.Fatal("repo served without a manifest")
+			}
+			env.wantNoRows(t)
+			if env.secrets(t) != 1 {
+				t.Error("a missing manifest dropped the secrets of a repo the knot didn't say was deleted")
+			}
+
+			env.serve("repo", testBob)
+			if repo := env.ensure(t); repo == nil {
+				t.Fatal("repo not served again once its manifest came back")
+			}
+			if env.secrets(t) != 1 {
+				t.Error("secrets gone after the repo came back")
+			}
+		})
+	}
+}
+
+func TestEnsureRepoKeepsTheRepoWhenTheKnotCantSayWhetherItWasDeleted(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.serve("repo")
+	env.ensure(t)
+	env.addSecret(t)
+
+	env.knot.erase(testRepoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey)
+	env.knot.failStatus = true
+	if _, err := env.s.ensureRepo(context.Background(), env.k, testRepoDid); err == nil {
+		t.Fatal("a failing repo status was read as an answer")
+	}
+	if rows := env.rows(t); len(rows) != 1 || env.secrets(t) != 1 {
+		t.Fatalf("a failing repo status changed the repo, rows = %+v", rows)
 	}
 }
 
@@ -542,20 +631,20 @@ func TestEnsureRepoReadsTheManifestOffTheFosterKnotWhenTheRepoKnotHasNone(t *tes
 	}
 }
 
-func TestEnsureRepoWipesARepoNeitherKnotHasAManifestFor(t *testing.T) {
+func TestEnsureRepoWipesARepoDeletedOnItsKnotThatTheFosterKnotDoesntHave(t *testing.T) {
 	env := newEnsureEnv(t)
 	env.serve("repo")
 	env.ensure(t)
 	env.addSecret(t)
 	env.s.cfg.Server.FosterKnot = newFakeKnot(t).srv.URL
 
-	env.knot.erase(testRepoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey)
+	env.knot.deleteRepo(testRepoDid)
 	if env.ensure(t) != nil {
 		t.Fatal("repo served without a manifest")
 	}
 	env.wantNoRows(t)
 	if env.secrets(t) != 0 {
-		t.Error("secrets of a repo both knots say is gone were kept")
+		t.Error("secrets of a repo deleted on its knot were kept")
 	}
 }
 

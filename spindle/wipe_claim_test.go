@@ -6,8 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/spindle/knotclient"
 	"tangled.org/core/spindle/secrets"
 )
 
@@ -48,7 +46,7 @@ func TestAWipeFromARefreshHoldsNoLockWhileItsCleanupRuns(t *testing.T) {
 	env.s.vault = vault
 	defer vault.open()
 
-	env.knot.erase(testRepoDid, org_tangled.RepoManifestNSID, knotclient.ManifestRkey)
+	env.knot.deleteRepo(testRepoDid)
 	done := ensureAsync(env)
 	vault.waitEntered(t)
 
