@@ -9,7 +9,7 @@
 		slots: {
 			label: "inline-flex items-center gap-xs",
 			input: [
-				"peer size-4 shrink-0 appearance-none rounded-sm border border-border-default bg-background-default",
+				"peer size-4 shrink-0 appearance-none rounded-sm border border-shadow-ring bg-background-default",
 				"hover:cursor-pointer enabled:hover:bg-background-inset",
 				"checked:border-foreground-default checked:bg-foreground-default checked:enabled:hover:bg-foreground-default",
 				"indeterminate:border-foreground-default indeterminate:bg-foreground-default indeterminate:enabled:hover:bg-foreground-default",
