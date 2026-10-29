@@ -29,7 +29,7 @@
 	--diffs-light-bg: var(--color-background-default);
 	--diffs-dark-bg: var(--color-background-default);
 	--diffs-bg-separator-override: var(--color-background-inset);
-	--diffs-fg-number-override: var(--color-foreground-placeholder);
+	--diffs-fg-number-override: var(--color-foreground-subtle);
 
 	--diffs-bg-gutter: var(--color-background-subtle);
 	--diffs-bg-gutter-wash: transparent;

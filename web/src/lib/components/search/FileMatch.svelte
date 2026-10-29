@@ -167,7 +167,7 @@
 	<tr class="border-y border-border-default bg-background-inset select-none">
 		<td
 			colspan={2}
-			class="py-3xs text-center typography-monospace-small text-foreground-placeholder"
+			class="py-3xs text-center typography-monospace-small text-foreground-subtle"
 		>
 			···
 		</td>
@@ -179,7 +179,7 @@
 	{#each lines as line (line.num)}
 		<tr class="hover:bg-background-subtle">
 			<td
-				class="w-px border-r border-border-default bg-background-default px-sm py-3xs text-right typography-monospace-regular whitespace-nowrap text-foreground-placeholder tabular-nums select-none"
+				class="w-px border-r border-border-default bg-background-default px-sm py-3xs text-right typography-monospace-regular whitespace-nowrap text-foreground-subtle tabular-nums select-none"
 			>
 				<a
 					href={lineHref(line.num)}

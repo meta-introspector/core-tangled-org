@@ -44,7 +44,7 @@
 			{/if}
 			<TimeAgo
 				value={vouch.createdAt}
-				class="typography-paragraph-small text-foreground-placeholder"
+				class="typography-paragraph-small text-foreground-subtle"
 			/>
 		</div>
 		{#if vouch.reason}

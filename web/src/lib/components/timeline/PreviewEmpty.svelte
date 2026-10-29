@@ -9,7 +9,7 @@
 </script>
 
 <div
-	class="rounded-b bg-background-default px-md py-2xl text-center typography-paragraph-small text-foreground-placeholder"
+	class="rounded-b bg-background-default px-md py-2xl text-center typography-paragraph-small text-foreground-subtle"
 >
 	<Icon class="mx-auto mb-sm size-10 text-foreground-disabled" aria-hidden="true" />
 	{@render children()}
