@@ -25,8 +25,7 @@ export const siteLinkSections: SiteLinkSection[] = [
 		links: [
 			{ label: "Blog", href: "https://blog.tangled.org" },
 			{ label: "Docs", href: "https://docs.tangled.org" },
-			{ label: "Source", href: "https://tangled.org/@tangled.org/core" },
-			{ label: "Brand", href: "https://tangled.org/brand" }
+			{ label: "Source", href: "https://tangled.org/@tangled.org/core" }
 		]
 	},
 	{

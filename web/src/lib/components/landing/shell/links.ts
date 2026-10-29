@@ -55,7 +55,6 @@ export const FOOTER: { title: string; links: SiteLink[] }[] = [
 		title: "Company",
 		links: [
 			{ label: "About", href: "/company" },
-			{ label: "Brand Guidelines", href: "https://tangled.org/brand", external: true },
 			{ label: "Contact", href: `mailto:${CONTACT}`, copy: CONTACT }
 		]
 	},
