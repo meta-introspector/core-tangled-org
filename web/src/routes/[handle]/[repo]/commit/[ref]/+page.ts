@@ -10,7 +10,7 @@ import {
 	toMirrorCommitDetail
 } from "#lib/api/knotmirror.ts";
 import { getPatchStream } from "#lib/api/patchStream.ts";
-import { settle, stream, toHttpError } from "#lib/api/load.ts";
+import { errorMessage, settle, stream, toHttpError } from "#lib/api/load.ts";
 import {
 	cappedFetch,
 	isDiffTooLarge,
@@ -73,13 +73,12 @@ export const load: PageLoad = async (event) => {
 		};
 		let diff;
 		let diffSpec: RepoDiffSpec | undefined;
+		let diffError: string | undefined;
 		try {
 			diff = await loadDiff(diffDeps, spec);
 		} catch (cause) {
-			if (!isDiffTooLarge(cause)) {
-				toHttpError(cause, "Could not load commit diff from the mirror");
-			}
-			diffSpec = spec;
+			if (isDiffTooLarge(cause)) diffSpec = spec;
+			else diffError = errorMessage(cause, "Could not load commit diff from the mirror");
 		}
 		return {
 			repoDid,
@@ -87,7 +86,8 @@ export const load: PageLoad = async (event) => {
 			parent: parentRef ?? "",
 			changeId: mirrorChangeId(wire) ?? "",
 			diff,
-			diffSpec
+			diffSpec,
+			diffError
 		};
 	});
 

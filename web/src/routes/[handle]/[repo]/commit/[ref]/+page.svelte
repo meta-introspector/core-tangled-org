@@ -49,6 +49,7 @@
 			: undefined}
 	{@const mirror = {
 		diff: commitPage.diff,
+		error: commitPage.diffError,
 		pendingSpec: commitPage.diffSpec,
 		deps: {
 			ctx: createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl }),

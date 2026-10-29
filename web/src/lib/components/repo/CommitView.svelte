@@ -11,6 +11,8 @@
 	} from "#lib/api/repoDiff.ts";
 	import { browser } from "$app/env";
 	import { formatPatchUrl } from "#lib/api/knotmirror.ts";
+	import { errorMessage } from "#lib/api/load.ts";
+	import { sentence } from "#lib/format.ts";
 	import { getPatchStream } from "#lib/api/patchStream.ts";
 	import type { CommitDetail } from "#lib/api/repo.ts";
 	import { FULL_HASH_RE } from "#lib/api/repo.ts";
@@ -79,9 +81,12 @@
 			(diff) => {
 				if (deferred.spec === spec) deferred = { spec, diff };
 			},
-			() => {
+			(cause) => {
 				if (deferred.spec === spec) {
-					deferred = { spec, error: "Could not load commit diff from the mirror" };
+					deferred = {
+						spec,
+						error: errorMessage(cause, "Could not load commit diff from the mirror")
+					};
 				}
 			}
 		);
@@ -89,9 +94,13 @@
 	const mirrorDiff = $derived(
 		mirror.pendingSpec && deferred.spec === mirror.pendingSpec ? deferred.diff : mirror.diff
 	);
-	const mirrorError = $derived(
-		mirror.pendingSpec && deferred.spec === mirror.pendingSpec ? deferred.error : mirror.error
-	);
+	const mirrorError = $derived.by(() => {
+		const error =
+			mirror.pendingSpec && deferred.spec === mirror.pendingSpec
+				? deferred.error
+				: mirror.error;
+		return error && sentence(error);
+	});
 	const mirrorLoading = $derived(Boolean(mirror.pendingSpec) && !mirrorDiff && !mirrorError);
 
 	// the raw commit route only accepts full sha1/sha256 hex, anything shorter 404s
