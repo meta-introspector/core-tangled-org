@@ -2,7 +2,7 @@
 set -eu
 data=$TNGL_STATE/data/knot2
 # the knot makes keys on demand but expects the scan dir to already exist
-mkdir -p "$data/repositories"
+mkdir -p "$data/repositories" "$data/lfs"
 export KNOT_HOSTNAME=knot2.tngl.boltless.dev
 export KNOT_ADMINS=did:plc:igzuueb63dytyy3tpaweofuu
 export KNOT_CONTACT_EMAIL=admin@knot2.tngl.boltless.dev
@@ -10,6 +10,7 @@ export KNOT_LISTEN_ADDR=127.0.0.1:$TNGL_KNOT_PORT
 export KNOT_INTERNAL_LISTEN_ADDR=127.0.0.1:$TNGL_KNOT_INTERNAL_PORT
 export KNOT_SSH_LISTEN_ADDR=127.0.0.1:$TNGL_KNOT_SSH_PORT
 export KNOT_SCAN_PATH=$data/repositories
+export KNOT_LFS_STORE_PATH=$data/lfs
 export KNOT_SSH_HOST_KEY_FILE=$data/keys/host_key
 export KNOT_SEALED_KEY_FILE=$data/keys/sealed.bin
 export KNOT_MASTER_KEY_ENV=KNOT_MASTER_KEY
