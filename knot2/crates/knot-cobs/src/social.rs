@@ -2,8 +2,8 @@ use std::fmt::Debug;
 use std::marker::PhantomData;
 
 use knot_cob::{
-    Approved, Append, Authored, Authorize, ChangePayload, Checkpoint, CobHome, CobStore, Emits,
-    Evaluate, HistoryModel, Materialized, Record, SnapshotStride, StateSize, WriteContext,
+    Approved, Append, Authored, Authorize, ChangePayload, Checkpoint, CobHome, CobId, CobStore,
+    Emits, Evaluate, HistoryModel, Materialized, Record, SnapshotStride, StateSize, WriteContext,
 };
 use knot_runtime::Signer;
 use knot_types::{
@@ -107,11 +107,13 @@ pub enum SettleError {
     Stored(String),
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn settle<B: SocialBody>(
     store: &CobStore,
     home: &CobHome,
     repo: &RepoDid,
     signer: &dyn Signer,
+    existing: Option<CobId>,
     creation: Creation,
     record: RecordBody,
     edits: Vec<(Editing, RecordBody)>,
@@ -122,16 +124,6 @@ pub(crate) fn settle<B: SocialBody>(
         ContributionPermission::new(Blocked::No, RepoRole::Owner, ContributionPolicy::Anyone);
     let author = creation.author.clone();
     let cx = WriteContext::new(&author, repo, permission);
-    let existing = store
-        .list::<SocialCob<B>>()?
-        .into_iter()
-        .map(|object| {
-            store
-                .root_address::<SocialChange<B>>(object)
-                .map(|found| found.filter(|found| found == &creation.address).map(|_| object))
-        })
-        .find_map(Result::transpose)
-        .transpose()?;
     let versions: Vec<RecordCid> = std::iter::once(creation.produces)
         .chain(edits.iter().map(|(editing, _)| editing.produces))
         .collect();

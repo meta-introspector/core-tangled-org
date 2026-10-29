@@ -1019,7 +1019,11 @@ pub(crate) fn convert_seeded(
     let mut numbers: BTreeMap<RecordCollection, SubjectNumber> = BTreeMap::new();
     let mut spent: BTreeMap<RecordCollection, BTreeMap<SubjectNumber, RecordAddress>> =
         BTreeMap::new();
+    let mut homes: BTreeMap<RecordAddress, CobId> = BTreeMap::new();
     for (type_name, object) in store.cobs()? {
+        if let Some(address) = knot_cobs::social_root_address(&store, &type_name, object)? {
+            homes.entry(address).or_insert(object);
+        }
         if let Some((state, _)) = knot_cobs::social_state(&store, &type_name, object)?
             && let Some(live) = state.object()
         {
@@ -1116,6 +1120,7 @@ pub(crate) fn convert_seeded(
             repo,
             signer,
             &collection,
+            homes.get(&version.address).copied(),
             creation,
             first_body,
             edits,

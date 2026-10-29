@@ -80,6 +80,18 @@ macro_rules! social_kinds {
             }
         }
 
+        pub fn social_root_address(
+            store: &knot_cob::CobStore,
+            type_name: &knot_types::TypeName,
+            object: knot_cob::CobId,
+        ) -> Result<Option<knot_types::RecordAddress>, knot_cob::CobError> {
+            match type_name.as_str() {
+                $(<$body as $crate::SocialBody>::COLLECTION =>
+                    store.root_address::<$crate::SocialChange<$body>>(object),)+
+                _ => Ok(None),
+            }
+        }
+
         pub fn validate_stored(
             collection: &knot_types::RecordCollection,
             record: &knot_types::RecordBody,
@@ -91,19 +103,21 @@ macro_rules! social_kinds {
             }
         }
 
+        #[allow(clippy::too_many_arguments)]
         pub fn settle_stored(
             store: &knot_cob::CobStore,
             home: &knot_cob::CobHome,
             repo: &knot_types::RepoDid,
             signer: &dyn knot_runtime::Signer,
             collection: &knot_types::RecordCollection,
+            existing: Option<knot_cob::CobId>,
             creation: $crate::Creation,
             record: knot_types::RecordBody,
             edits: Vec<($crate::Editing, knot_types::RecordBody)>,
         ) -> Result<Option<$crate::Settled>, $crate::SettleError> {
             match collection.as_str() {
                 $(<$body as $crate::SocialBody>::COLLECTION => $crate::social::settle::<$body>(
-                    store, home, repo, signer, creation, record, edits,
+                    store, home, repo, signer, existing, creation, record, edits,
                 )
                 .map(Some),)+
                 _ => Ok(None),

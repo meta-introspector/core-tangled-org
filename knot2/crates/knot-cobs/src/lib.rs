@@ -35,7 +35,7 @@ pub use social::{
 };
 pub use ticket::{
     Ticket, TicketChange, TicketCob, history_model_of, settle_stored, social_collections,
-    social_state, validate_stored,
+    social_root_address, social_state, validate_stored,
 };
 
 #[doc(hidden)]
