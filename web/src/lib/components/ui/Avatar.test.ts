@@ -16,10 +16,10 @@ describe("an avatar", () => {
 		).toContain("<img");
 	});
 
-	it("requests nothing for an account without one and keeps the gradient", () => {
+	it("still requests the image of an account without one and keeps the gradient", () => {
 		const html = markup({ avatarCid: null });
 
-		expect(html).not.toContain("<img");
+		expect(html).toContain("<img");
 		expect(html).toContain("linear-gradient");
 	});
 });

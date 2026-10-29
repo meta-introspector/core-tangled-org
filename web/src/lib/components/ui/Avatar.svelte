@@ -40,7 +40,7 @@
 
 	interface Props {
 		did?: string;
-		// null means the account has no avatar. undefined means nobody knows yet
+		// null means the tangled profile has no avatar. the worker still tries bluesky
 		avatarCid?: string | null;
 		src?: string;
 		handle?: string;
@@ -68,12 +68,12 @@
 		moderation?.level === "hide"
 			? undefined
 			: (src ??
-					(did && avatarCid !== null
+					(did
 						? avatarUrl(
 								did,
 								px === undefined ? undefined : avatarWidthFor(px),
 								undefined,
-								avatarCid
+								avatarCid ?? undefined
 							)
 						: undefined))
 	);

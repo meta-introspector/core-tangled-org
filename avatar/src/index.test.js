@@ -26,6 +26,24 @@ const upstream = (
     return blob();
   });
 
+// a tangled profile whose avatar blob no pds has, next to a bluesky profile
+const blueskyFallback = ({ tangledAvatar = true, bluesky = true } = {}) =>
+  vi.fn(async (url) => {
+    if (url.includes("resolveMiniDoc"))
+      return Response.json({ did, pds: "https://pds.test" });
+    if (url.includes("getRecord"))
+      return Response.json({
+        value: tangledAvatar ? { avatar: { ref: { $link: "bafygone" } } } : {},
+      });
+    if (url.includes("app.bsky.actor.getProfile"))
+      return Response.json(
+        bluesky ? { avatar: "https://cdn.bsky.test/avatar.jpg" } : {},
+      );
+    if (url.includes("cdn.bsky.test"))
+      return new Response("bsky", { headers: { "Content-Type": "image/jpeg" } });
+    return new Response("Blob not found", { status: 400 });
+  });
+
 const serve = async (query, fetch, put = async () => {}) => {
   vi.stubGlobal("fetch", fetch);
   vi.stubGlobal("caches", { default: { match: async () => undefined, put } });
@@ -84,6 +102,44 @@ describe("fetch", () => {
       expect(res.status).toBe(status);
       expect(res.headers.get("Cache-Control")).toBe(`public, max-age=${ttl}`);
       expect(put).toHaveBeenCalledOnce();
+    });
+  });
+
+  describe("bluesky fallback", () => {
+    it("shows the bluesky avatar when the tangled blob is gone", async () => {
+      const fetch = blueskyFallback();
+      const res = await serve("?size=64", fetch);
+      expect(res.status).toBe(200);
+      expect(await res.text()).toBe("bsky");
+      expect(fetch.mock.calls.at(-1)).toEqual([
+        "https://cdn.bsky.test/avatar.jpg",
+        { cf: { image: { format: "webp", width: 64, height: 64, fit: "cover" } } },
+      ]);
+    });
+
+    it("shows the bluesky avatar when the tangled profile has none", async () => {
+      const res = await serve("", blueskyFallback({ tangledAvatar: false }));
+      expect(await res.text()).toBe("bsky");
+    });
+
+    it("draws the gradient when neither has an avatar", async () => {
+      const res = await serve(
+        "",
+        blueskyFallback({ tangledAvatar: false, bluesky: false }),
+      );
+      expect(res.headers.get("Content-Type")).toBe("image/svg+xml");
+    });
+
+    it("keeps the tangled error when bluesky has no avatar either", async () => {
+      const res = await serve("", blueskyFallback({ bluesky: false }));
+      expect(res.status).toBe(400);
+    });
+
+    it("doesn't swap in bluesky while the tangled pds is rate limited", async () => {
+      const fetch = upstream("image/png", () => new Response("", { status: 429 }));
+      const res = await serve("", fetch);
+      expect(res.status).toBe(429);
+      expect(fetch.mock.calls.some(([url]) => url.includes("bsky"))).toBe(false);
     });
   });
 });

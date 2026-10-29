@@ -96,6 +96,19 @@ export default {
       }
     };
 
+    // the old site showed the bluesky avatar when the tangled profile had none
+    const getBlueskyAvatar = async (actor) => {
+      try {
+        const profileResponse = await fetch(
+          `https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${encodeURIComponent(actor)}`,
+        );
+        if (!profileResponse.ok) return null;
+        return (await profileResponse.json()).avatar ?? null;
+      } catch {
+        return null;
+      }
+    };
+
     const url = new URL(request.url);
     const { pathname, searchParams } = url;
 
@@ -160,11 +173,32 @@ You can't use this directly unfortunately since all requests are signed and may 
     }
 
     try {
-      const avatarUrl = await getTangledAvatarFromPDS(actor);
+      const cfOptions = outputFormat !== "webp" || width ? {
+        cf: {
+          image: {
+            format: outputFormat,
+            ...(width ? { width, height: width, fit: "cover" } : {}),
+          },
+        },
+      }: {};
+      const fetchAvatar = (avatarUrl) =>
+        fetch(avatarUrl, cfOptions).catch(() => null);
 
-      if (!avatarUrl) {
-        // No avatar anywhere, so generate an atmospheric gradient placeholder
-        // that is deterministic for this actor.
+      const tangledUrl = await getTangledAvatarFromPDS(actor);
+      let avatarResponse = tangledUrl ? await fetchAvatar(tangledUrl) : null;
+      const status = avatarResponse?.status ?? 502;
+      // a missing blob won't come back soon. an outage or a rate limit might
+      const gone =
+        !tangledUrl ||
+        (status >= 400 && status < 500 && status !== 408 && status !== 429);
+
+      // liar profiles can name a blob that no pds ever stored
+      if (!avatarResponse?.ok && gone) {
+        const blueskyUrl = await getBlueskyAvatar(actor);
+        if (blueskyUrl) avatarResponse = await fetchAvatar(blueskyUrl);
+      }
+
+      if (!avatarResponse?.ok && !tangledUrl) {
         console.log({
           level: "debug",
           message: "no avatar found, generating placeholder",
@@ -185,24 +219,7 @@ You can't use this directly unfortunately since all requests are signed and may 
         return response;
       }
 
-      // Fetch and optionally resize the avatar
-      let avatarResponse;
-      const cfOptions = outputFormat !== "webp" || width ? {
-        cf: {
-          image: {
-            format: outputFormat,
-            ...(width ? { width, height: width, fit: "cover" } : {}),
-          },
-        },
-      }: {};
-
-      avatarResponse = await fetch(avatarUrl, cfOptions).catch(() => null);
-
       if (!avatarResponse?.ok) {
-        const status = avatarResponse?.status ?? 502;
-        // a missing blob won't come back soon. an outage or a rate limit might
-        const gone =
-          status >= 400 && status < 500 && status !== 408 && status !== 429;
         response = new Response(`failed to fetch avatar for ${actor}.`, {
           status,
           headers: {
