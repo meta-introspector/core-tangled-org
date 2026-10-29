@@ -553,6 +553,22 @@ describe("fetchProfileActivity", () => {
 					{
 						start: "2026-09-01T00:00:00Z",
 						commits: 3,
+						days: [
+							{
+								start: "2026-09-01T00:00:00Z",
+								commits: 3,
+								repos: 1,
+								issues: 1,
+								pulls: 1
+							},
+							{
+								start: "2026-08-31T00:00:00Z",
+								commits: 9,
+								repos: 0,
+								issues: 0,
+								pulls: 0
+							}
+						],
 						repos: [
 							{
 								kind: "created",
@@ -666,6 +682,10 @@ describe("fetchProfileActivity", () => {
 		]);
 		expect(activity.months[0].pulls).toMatchObject([{ rkey: "merged", state: "merged" }]);
 		expect(activity.months[2].issues).toMatchObject([{ rkey: "closed", state: "closed" }]);
+		expect(activity.months[0].days).toEqual([
+			{ day: 1, commits: 3, repos: 1, issues: 1, pulls: 1 }
+		]);
+		expect(activity.months[1].days).toEqual([]);
 	});
 });
 

@@ -35,6 +35,7 @@ const PLOT_BOTTOM = 196;
 const POINT_GAP = 30;
 const POINT_INSET = 12;
 const COLUMN_WEIGHTS = [146, 146, 146, 146, 146, 258];
+const NARROW_PAST_GROWTH = 1.5;
 
 const normalizedY = (values: number[]): number[] => {
 	const min = Math.min(...values);
@@ -88,12 +89,16 @@ export const layoutActivityChart = (
 	values: Record<ActivityMetric, number[]>,
 	availableWidth: number
 ): ActivityChartLayout => {
-	const width = Math.max(MIN_WIDTH, availableWidth);
-	const scale = width / DESIGN_WIDTH;
+	const narrow = availableWidth < MIN_WIDTH;
+	const scale = Math.max(MIN_WIDTH, availableWidth) / DESIGN_WIDTH;
+	const weights = COLUMN_WEIGHTS.map((weight, index) =>
+		narrow && index < COLUMN_WEIGHTS.length - 1 ? weight * NARROW_PAST_GROWTH : weight
+	);
+	const width = weights.reduce((sum, weight) => sum + weight * scale, 0);
 	const columns: ActivityChartColumn[] = [];
 	let left = 0;
-	for (const [index, weight] of COLUMN_WEIGHTS.entries()) {
-		const columnWidth = index === COLUMN_WEIGHTS.length - 1 ? width - left : weight * scale;
+	for (const [index, weight] of weights.entries()) {
+		const columnWidth = index === weights.length - 1 ? width - left : weight * scale;
 		columns.push({ left, width: columnWidth, divider: index > 0 });
 		left += columnWidth;
 	}

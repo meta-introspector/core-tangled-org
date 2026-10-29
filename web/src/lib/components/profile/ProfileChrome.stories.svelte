@@ -7,6 +7,7 @@
 	import ProfileChrome from "#lib/components/profile/ProfileChrome.svelte";
 	import { installPendingOnboarding } from "#storybook/pendingOnboarding.ts";
 	import { expectSteady, frame } from "#storybook/arrival.ts";
+	import { activityDays } from "#fixtures/profileActivity.ts";
 	import OverviewTab from "#lib/components/profile/tabs/OverviewTab.svelte";
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import type {
@@ -93,7 +94,8 @@
 					title: "Derive activity geometry from the measured width",
 					state: pull % 4 === 3 ? ("open" as const) : ("merged" as const),
 					repo: { repoDid: "did:plc:core", ownerHandle: "tangled.org", name: "core" }
-				}))
+				})),
+				days: activityDays(month, monthsAgo)
 			};
 		}),
 		truncated: true
@@ -104,7 +106,7 @@
 			canvas.getByRole("heading", { name: `${identity.handle} ${profile.pronouns}` })
 		).toBeVisible();
 		await expect(canvas.getByRole("heading", { name: "Activity" })).toBeVisible();
-		await expect(canvas.getByText("1.3k")).toHaveTextContent("1.3k commits");
+		await expect(canvas.getByText(/1\.3k commits/)).toBeInTheDocument();
 		await expect(canvas.getByRole("heading", { name: "Pinned repositories" })).toBeVisible();
 	};
 	const organizationOverview = async ({ canvas }: PlayContext) => {

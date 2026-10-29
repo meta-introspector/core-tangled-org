@@ -66,6 +66,7 @@ import type {
 	ActivityPull,
 	ActivityRepoRef,
 	ProfileActivityData,
+	ProfileActivityDay,
 	ProfileActivityMonth
 } from "#lib/components/profile/types.ts";
 import { repoKey } from "#lib/components/profile/types.ts";
@@ -663,7 +664,20 @@ export const fetchProfileActivity = async (
 						title: item.title,
 						state: activityPullState(item.state),
 						repo: activityRepoRef(item.repo, did, profileHandle)
-					}))
+					})),
+					days: (month.days ?? []).flatMap((day): ProfileActivityDay[] =>
+						monthOffset(day.start, now) === monthsAgo
+							? [
+									{
+										day: new Date(day.start).getUTCDate(),
+										commits: Math.max(0, day.commits),
+										repos: Math.max(0, day.repos),
+										issues: Math.max(0, day.issues),
+										pulls: Math.max(0, day.pulls)
+									}
+								]
+							: []
+					)
 				}
 			];
 		}),

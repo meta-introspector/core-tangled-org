@@ -2,6 +2,22 @@ import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
 
+const _daySchema = /*#__PURE__*/ v.object({
+  $type: /*#__PURE__*/ v.optional(
+    /*#__PURE__*/ v.literal("sh.tangled.git.temp2.getCommitStats#day"),
+  ),
+  /**
+   * Commits attributed to the actor during this day.
+   * @minimum 1
+   */
+  commits: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [
+    /*#__PURE__*/ v.integerRange(1),
+  ]),
+  /**
+   * Start of this UTC day.
+   */
+  start: /*#__PURE__*/ v.datetimeString(),
+});
 const _mainSchema = /*#__PURE__*/ v.query(
   "sh.tangled.git.temp2.getCommitStats",
   {
@@ -25,6 +41,17 @@ const _mainSchema = /*#__PURE__*/ v.query(
     output: {
       type: "lex",
       schema: /*#__PURE__*/ v.object({
+        /**
+         * Days with at least one commit, most recent first, covering the same months.
+         * @maxLength 744
+         */
+        get days() {
+          return /*#__PURE__*/ v.optional(
+            /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.array(daySchema), [
+              /*#__PURE__*/ v.arrayLength(0, 744),
+            ]),
+          );
+        },
         /**
          * @maxLength 24
          */
@@ -52,15 +79,19 @@ const _monthSchema = /*#__PURE__*/ v.object({
   start: /*#__PURE__*/ v.datetimeString(),
 });
 
+type day$schematype = typeof _daySchema;
 type main$schematype = typeof _mainSchema;
 type month$schematype = typeof _monthSchema;
 
+export interface daySchema extends day$schematype {}
 export interface mainSchema extends main$schematype {}
 export interface monthSchema extends month$schematype {}
 
+export const daySchema = _daySchema as daySchema;
 export const mainSchema = _mainSchema as mainSchema;
 export const monthSchema = _monthSchema as monthSchema;
 
+export interface Day extends v.InferInput<typeof daySchema> {}
 export interface Month extends v.InferInput<typeof monthSchema> {}
 
 export interface $params extends v.InferInput<mainSchema["params"]> {}

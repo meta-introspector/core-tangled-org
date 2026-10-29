@@ -34,8 +34,15 @@ describe("layoutActivityChart", () => {
 
 	it("keeps a scrollable minimum width and omits the first divider", () => {
 		const layout = layoutActivityChart(values, 320);
+		const design = layoutActivityChart(values, 720);
 
-		expect(layout.width).toBe(720);
+		expect(layout.columns[0].width).toBeCloseTo(design.columns[0].width * 1.5);
+		expect(layout.columns.at(-1)!.width).toBeCloseTo(design.columns.at(-1)!.width);
+		expect(layout.columns[0].width).toBeLessThan(layout.columns.at(-1)!.width);
+		expect(layout.columns.at(-1)!.left + layout.columns.at(-1)!.width).toBeCloseTo(
+			layout.width
+		);
+		expect(design.width).toBe(720);
 		expect(layout.columns[0].divider).toBe(false);
 		expect(layout.columns.slice(1).every((column) => column.divider)).toBe(true);
 	});

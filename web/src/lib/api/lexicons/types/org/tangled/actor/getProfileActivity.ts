@@ -2,6 +2,31 @@ import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
 
+const _activityDaySchema = /*#__PURE__*/ v.object({
+  $type: /*#__PURE__*/ v.optional(
+    /*#__PURE__*/ v.literal("org.tangled.actor.getProfileActivity#activityDay"),
+  ),
+  /**
+   * @minimum 0
+   */
+  commits: /*#__PURE__*/ v.integer(),
+  /**
+   * @minimum 0
+   */
+  issues: /*#__PURE__*/ v.integer(),
+  /**
+   * @minimum 0
+   */
+  pulls: /*#__PURE__*/ v.integer(),
+  /**
+   * @minimum 0
+   */
+  repos: /*#__PURE__*/ v.integer(),
+  /**
+   * Start of this UTC day.
+   */
+  start: /*#__PURE__*/ v.datetimeString(),
+});
 const _activityMonthSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.literal(
@@ -12,6 +37,17 @@ const _activityMonthSchema = /*#__PURE__*/ v.object({
    * @minimum 0
    */
   commits: /*#__PURE__*/ v.integer(),
+  /**
+   * UTC days of this month with any activity, most recent first.
+   * @maxLength 31
+   */
+  get days() {
+    return /*#__PURE__*/ v.optional(
+      /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.array(activityDaySchema), [
+        /*#__PURE__*/ v.arrayLength(0, 31),
+      ]),
+    );
+  },
   get issues() {
     return /*#__PURE__*/ v.array(issueActivitySchema);
   },
@@ -109,6 +145,7 @@ const _repoRefSchema = /*#__PURE__*/ v.object({
   uri: /*#__PURE__*/ v.resourceUriString(),
 });
 
+type activityDay$schematype = typeof _activityDaySchema;
 type activityMonth$schematype = typeof _activityMonthSchema;
 type issueActivity$schematype = typeof _issueActivitySchema;
 type main$schematype = typeof _mainSchema;
@@ -116,6 +153,7 @@ type pullActivity$schematype = typeof _pullActivitySchema;
 type repoActivity$schematype = typeof _repoActivitySchema;
 type repoRef$schematype = typeof _repoRefSchema;
 
+export interface activityDaySchema extends activityDay$schematype {}
 export interface activityMonthSchema extends activityMonth$schematype {}
 export interface issueActivitySchema extends issueActivity$schematype {}
 export interface mainSchema extends main$schematype {}
@@ -123,6 +161,7 @@ export interface pullActivitySchema extends pullActivity$schematype {}
 export interface repoActivitySchema extends repoActivity$schematype {}
 export interface repoRefSchema extends repoRef$schematype {}
 
+export const activityDaySchema = _activityDaySchema as activityDaySchema;
 export const activityMonthSchema = _activityMonthSchema as activityMonthSchema;
 export const issueActivitySchema = _issueActivitySchema as issueActivitySchema;
 export const mainSchema = _mainSchema as mainSchema;
@@ -130,6 +169,7 @@ export const pullActivitySchema = _pullActivitySchema as pullActivitySchema;
 export const repoActivitySchema = _repoActivitySchema as repoActivitySchema;
 export const repoRefSchema = _repoRefSchema as repoRefSchema;
 
+export interface ActivityDay extends v.InferInput<typeof activityDaySchema> {}
 export interface ActivityMonth extends v.InferInput<
   typeof activityMonthSchema
 > {}

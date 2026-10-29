@@ -1,8 +1,9 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
-	import { expect } from "storybook/test";
+	import { expect, userEvent, waitFor } from "storybook/test";
 	import OverviewTab from "#lib/components/profile/tabs/OverviewTab.svelte";
 	import type { ProfileActivityData, RepoCardData } from "#lib/components/profile/types.ts";
+	import { activityDays } from "#fixtures/profileActivity.ts";
 	const pinned: RepoCardData[] = Array.from({ length: 6 }, (_, index) => ({
 		name: `pinned-${index}`,
 		repoDid: `did:plc:repo${index}`,
@@ -65,7 +66,8 @@
 				commits: month.commits,
 				repos: repoRefs(monthsAgo, month.repos),
 				issues: issueRefs(monthsAgo, month.issues),
-				pulls: pullRefs(monthsAgo, month.pulls)
+				pulls: pullRefs(monthsAgo, month.pulls),
+				days: activityDays(month, monthsAgo)
 			};
 		}),
 		truncated: true
@@ -96,12 +98,25 @@
 
 <Story
 	name="Activity integration"
-	play={async ({ canvasElement }) => {
-		const current = (metric: string) =>
-			canvasElement.querySelector(`[data-metric="${metric}"][data-month="5"]`);
-		await expect(current("commits")).toHaveTextContent("523 commits");
-		await expect(current("repos")).toHaveTextContent("1 new repository");
-		await expect(current("issues")).toHaveTextContent("3 issues");
-		await expect(current("pulls")).toHaveTextContent("14 pull requests");
+	play={async ({ canvas, canvasElement }) => {
+		await userEvent.click(canvas.getByRole("radio", { name: "Punchcard" }));
+		await waitFor(() => expect(canvasElement.querySelector("[data-metric]")).toBeNull());
+		const months = canvasElement.querySelectorAll("section ul.sr-only li");
+		await expect(months).toHaveLength(6);
+		await expect(months[5]).toHaveTextContent(
+			"523 commits, 14 pull requests, 3 issues, 1 new repository"
+		);
+		const today = new Date().toISOString().slice(0, 10);
+		const active = activityDays(activityShape[5], 0).map(
+			({ day }) => `${today.slice(0, 8)}${String(day).padStart(2, "0")}`
+		);
+		const dots = [...canvasElement.querySelectorAll<SVGCircleElement>("circle[data-day]")];
+		await expect(
+			dots
+				.filter((dot) => dot.getAttribute("fill")!.includes("success"))
+				.map((dot) => dot.dataset.day)
+				.filter((day) => day!.startsWith(today.slice(0, 8)))
+		).toEqual(active);
+		localStorage.removeItem("tangled.activityView");
 	}}
 />

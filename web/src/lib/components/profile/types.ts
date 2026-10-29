@@ -133,12 +133,21 @@ export interface ActivityPull {
 	repo: ActivityRepoRef;
 }
 
+export interface ProfileActivityDay {
+	day: number;
+	commits: number;
+	repos: number;
+	issues: number;
+	pulls: number;
+}
+
 export interface ProfileActivityMonth {
 	monthsAgo: number;
 	commits: number;
 	repos: ActivityRepo[];
 	issues: ActivityIssue[];
 	pulls: ActivityPull[];
+	days: ProfileActivityDay[];
 }
 
 export interface ProfileActivityData {
