@@ -52,7 +52,10 @@
 	let { value = $bindable(), href, label, class: className, children }: Props = $props();
 
 	let pending = $state<T>();
-	const current = $derived(pending ?? value);
+	const current = $derived.by(() => {
+		const settled = value;
+		return pending ?? settled;
+	});
 
 	let latest: string | undefined;
 	beforeNavigate(({ to }) => {
