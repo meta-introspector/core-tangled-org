@@ -5052,6 +5052,7 @@ mod tests {
         t.wait_for_upserts(1).await;
         assert_eq!(t.sink.ops(), vec![upsert("t1", MAINTAINER, "open")]);
         assert!(t.authors.get(&ticket_uri("t1")).is_none());
+        assert_eq!(listed_under(&t, MAINTAINER), 1, "listed under its editor");
         flusher.abort();
     }
 
@@ -5070,6 +5071,11 @@ mod tests {
         t.feed("t1", Frames::backfilled_create(MAINTAINER)).await;
         t.feed("t2", Frames::backfilled_create(MAINTAINER)).await;
         assert_eq!(t.sink.ops(), vec![upsert("t2", MAINTAINER, "open")]);
+        assert_eq!(
+            listed_under(&t, MAINTAINER),
+            1,
+            "t2 under its editor, t1 still held"
+        );
     }
 
     fn warming_head_frame(rkey: &str) -> HydrantFrame {

@@ -17,6 +17,7 @@ use tokio::time::Instant;
 struct HeldDoc {
     doc: SearchDoc,
     origin_edge: Option<Edge>,
+    editor: Did<DefaultStr>,
 }
 
 #[derive(Default)]
@@ -104,20 +105,29 @@ impl TicketAuthorship {
             search.upsert(doc).await;
             return;
         }
-        if editor.is_none() {
+        let Some(editor) = editor else {
             // without an editor the repo did is the only author we have
             self.list_under(origin_edge.as_ref(), repo);
             search.upsert(doc).await;
             return;
-        }
+        };
         let filling = self.authors.kick(repo.as_ref());
         if filling && self.held_count.load(Ordering::Acquire) < self.max_held {
             held.by_repo
                 .entry(repo.as_ref().to_owned())
                 .or_default()
-                .insert(uri.to_owned(), HeldDoc { doc, origin_edge });
+                .insert(
+                    uri.to_owned(),
+                    HeldDoc {
+                        doc,
+                        origin_edge,
+                        editor,
+                    },
+                );
             self.held_count.fetch_add(1, Ordering::AcqRel);
         } else {
+            // the latest editor stands in for an opener the mirror doesn't know
+            self.list_under(origin_edge.as_ref(), editor);
             search.upsert(doc).await;
         }
     }
@@ -154,12 +164,16 @@ impl TicketAuthorship {
             HeldDoc {
                 mut doc,
                 origin_edge,
+                editor,
             },
         ) in docs
         {
-            if let Some(author) = self.authors.get(&uri) {
-                self.list_under(origin_edge.as_ref(), author.clone());
-                doc.author = Some(author);
+            match self.authors.get(&uri) {
+                Some(author) => {
+                    self.list_under(origin_edge.as_ref(), author.clone());
+                    doc.author = Some(author);
+                }
+                None => self.list_under(origin_edge.as_ref(), editor),
             }
             search.upsert(doc).await;
         }
