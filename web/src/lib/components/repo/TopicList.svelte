@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from "svelte";
+	import { resolve } from "$app/paths";
 	import Tag from "#lib/components/ui/Tag.svelte";
 
 	interface Props {
@@ -42,7 +43,19 @@
 	});
 
 	const hiddenCount = $derived(topics.length - visibleCount);
+
+	const searchHref = (topic: string) =>
+		resolve(`/search?${new URLSearchParams({ q: topic })}` as "/search");
 </script>
+
+{#snippet chip(topic: string)}
+	<a
+		href={searchHref(topic)}
+		class="inline-flex no-underline hover:no-underline hover:opacity-80"
+	>
+		<Tag data-testid="topicChip" data-topic={topic} color="muted">{topic}</Tag>
+	</a>
+{/snippet}
 
 {#if topics.length}
 	<div class="relative min-w-0" bind:clientWidth={containerWidth}>
@@ -62,7 +75,7 @@
 
 		<div class="flex flex-wrap items-center gap-2xs">
 			{#each topics.slice(0, visibleCount) as topic (topic)}
-				<Tag data-testid="topicChip" data-topic={topic} color="muted">{topic}</Tag>
+				{@render chip(topic)}
 			{/each}
 			{#if hiddenCount > 0}
 				<details bind:open={expanded} class="contents">
@@ -71,9 +84,7 @@
 					>
 					<div class="flex basis-full flex-wrap items-center gap-2xs">
 						{#each topics.slice(visibleCount) as topic (topic)}
-							<Tag data-testid="topicChip" data-topic={topic} color="muted"
-								>{topic}</Tag
-							>
+							{@render chip(topic)}
 						{/each}
 					</div>
 				</details>
