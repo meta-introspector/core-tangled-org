@@ -73,7 +73,7 @@
 	import ChevronDown from "$icon/chevron-down";
 	import Code from "$icon/code";
 	import Eye from "$icon/eye";
-	import ImageUp from "$icon/image-up";
+	import Image from "$icon/image";
 	import Italic from "$icon/italic";
 	import Link from "$icon/link";
 	import List from "$icon/list";
@@ -139,7 +139,7 @@
 		},
 		{ label: "Code", icon: Code, key: "e", format: code },
 		{ label: "Link", icon: Link, key: "k", format: link },
-		{ label: "Image", icon: ImageUp, format: image }
+		{ label: "Image", icon: Image, format: image }
 	];
 
 	const BLOCK_TOOLS: Tool[] = [
