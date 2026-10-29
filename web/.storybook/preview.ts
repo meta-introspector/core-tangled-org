@@ -42,6 +42,10 @@ const preview: Preview = {
 			}
 		},
 
+		sveltekit_experimental: {
+			navigation: { afterNavigate: {} }
+		},
+
 		controls: {
 			matchers: {
 				color: /(background|color)$/i,
