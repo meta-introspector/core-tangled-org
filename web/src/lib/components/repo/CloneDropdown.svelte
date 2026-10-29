@@ -9,6 +9,7 @@
 	import { mobile } from "#lib/mobile.svelte.ts";
 	import { buttonIcon } from "#lib/components/ui/Button.svelte";
 	import type { RepoInfo } from "#lib/components/repo/types.ts";
+	import { archiveUrl, defaultArchivePrefix, type ArchiveFormat } from "#lib/api/archive.ts";
 
 	interface Props {
 		repo: RepoInfo;
@@ -43,14 +44,13 @@
 		}
 	]);
 
-	const archiveUrl = (format: "tar.gz" | "zip") => {
-		const url = new URL("/xrpc/org.tangled.temp.git.getArchive", `${bobbinUrl}/`);
-		url.searchParams.set("repo", repo.repoDid ?? "");
-		url.searchParams.set("ref", ref);
-		url.searchParams.set("format", format);
-		url.searchParams.set("prefix", `${repo.name}-${ref.replaceAll("/", "-")}`);
-		return url.toString();
-	};
+	const downloadUrl = (format: ArchiveFormat) =>
+		archiveUrl(bobbinUrl, {
+			repo: repo.repoDid ?? "",
+			ref,
+			format,
+			prefix: defaultArchivePrefix(repo.name, ref)
+		});
 </script>
 
 {#snippet trigger()}
@@ -108,7 +108,7 @@
 			<a
 				data-testid="downloadArchiveLink"
 				data-format={archive.format}
-				href={archiveUrl(archive.format)}
+				href={downloadUrl(archive.format)}
 				rel="external noopener noreferrer"
 				class="flex flex-1 items-center justify-center gap-xs rounded-md border border-border-default px-xs py-1.5 typography-paragraph-small text-foreground-default no-underline hover:bg-background-subtle hover:no-underline"
 			>
