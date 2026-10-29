@@ -200,6 +200,7 @@ func GetPendingNotificationsForEmailDigest(e Execer, recipientDid string, olderT
 		// repo names are not stored on the row: resolve them here, where the
 		// digest needs them, so a rename shows up in the next email.
 		n.RepoName = GetRepoName(e, n.RepoDid)
+		n.RepoOwner = GetRepoOwner(e, n.RepoDid)
 		out = append(out, n)
 	}
 	return out, rows.Err()

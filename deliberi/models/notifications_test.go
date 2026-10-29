@@ -3,6 +3,11 @@ package models
 import (
 	"slices"
 	"testing"
+
+	"github.com/bluesky-social/indigo/atproto/identity"
+	"github.com/bluesky-social/indigo/atproto/syntax"
+
+	"tangled.org/core/idresolver"
 )
 
 func TestStateTypesFollowLegacyPreferences(t *testing.T) {
@@ -45,5 +50,26 @@ func TestStateTypesAreWorkEmailAndHaveIcons(t *testing.T) {
 		if !inWork || !inEmail {
 			t.Errorf("%s work=%v email=%v, want both", typ, inWork, inEmail)
 		}
+	}
+}
+
+func TestRepoIsNamedByItsOwnersHandle(t *testing.T) {
+	dir := identity.NewMockDirectory()
+	dir.Insert(identity.Identity{DID: syntax.DID("did:plc:owner"), Handle: syntax.Handle("tangled.org")})
+	res := idresolver.NewMockResolver(dir)
+
+	n := &Notification{
+		Type:       NotificationTypeIssueCreated,
+		RepoDid:    "did:plc:repo",
+		RepoOwner:  "did:plc:owner",
+		RepoName:   "core",
+		EntityAt:   "749",
+		EntityKind: EntityKindIssue,
+	}
+	if got := n.RepoOwnerHandle(res); got != "tangled.org" {
+		t.Errorf("RepoOwnerHandle = %q, want tangled.org", got)
+	}
+	if got := n.URL(res); got != "/tangled.org/core/issues/749" {
+		t.Errorf("URL = %q, want /tangled.org/core/issues/749", got)
 	}
 }

@@ -79,6 +79,7 @@ type Notification struct {
 	RepoDid      string
 	KnotDid      string
 	RepoName     string // not stored; filled from the repo cache when the digest reads
+	RepoOwner    string // not stored; filled from the repo cache when the digest reads
 	EntityAt     string // related ticket at-uri (for links); source itself for tickets
 	EntityKind   EntityKind
 	EntityTitle  string
@@ -114,22 +115,30 @@ func (n *Notification) Icon() string {
 	}
 }
 
-func (n *Notification) URL(res *idresolver.Resolver) string {
-	resolve := func(did string) string {
-		if id, err := res.ResolveIdent(context.Background(), did); err == nil && !id.Handle.IsInvalidHandle() {
-			return id.Handle.String()
-		}
-		return did
+func resolveHandle(res *idresolver.Resolver, did string) string {
+	if id, err := res.ResolveIdent(context.Background(), did); err == nil && !id.Handle.IsInvalidHandle() {
+		return id.Handle.String()
 	}
+	return did
+}
 
+// a repo did has no handle of its own, so a repo is named by its owner
+func (n *Notification) RepoOwnerHandle(res *idresolver.Resolver) string {
+	if n.RepoOwner == "" {
+		return n.RepoDid
+	}
+	return resolveHandle(res, n.RepoOwner)
+}
+
+func (n *Notification) URL(res *idresolver.Resolver) string {
 	switch n.Type {
 	case NotificationTypeFollowed:
-		return "/" + resolve(n.ActorDid)
+		return "/" + resolveHandle(res, n.ActorDid)
 	}
 	if n.RepoDid == "" || n.RepoName == "" {
 		return ""
 	}
-	repoHandle := resolve(n.RepoDid)
+	repoHandle := n.RepoOwnerHandle(res)
 	slug := strings.ToLower(n.RepoName)
 	switch {
 	case n.EntityAt == "":

@@ -268,10 +268,7 @@ func (d *Dispatcher) renderDigest(ctx context.Context, recipientHandle string, n
 
 		repoStr := ""
 		if n.RepoDid != "" {
-			repoHandle := n.RepoDid
-			if id, err2 := d.resolver.ResolveIdent(ctx, n.RepoDid); err2 == nil && !id.Handle.IsInvalidHandle() {
-				repoHandle = id.Handle.String()
-			}
+			repoHandle := n.RepoOwnerHandle(d.resolver)
 			if n.RepoName != "" {
 				repoStr = repoHandle + "/" + n.RepoName
 			} else {

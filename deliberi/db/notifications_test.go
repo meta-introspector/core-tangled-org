@@ -157,3 +157,31 @@ func TestCreateNotificationKeepsSuppliedCreated(t *testing.T) {
 		t.Fatalf("created = %s, want %s (offer's own timestamp)", rows[0].Created, made)
 	}
 }
+
+func TestDigestNotificationsCarryTheRepoOwner(t *testing.T) {
+	d := testDB(t)
+	if err := PutRepoName(d, "did:plc:repo", "did:plc:owner", "core"); err != nil {
+		t.Fatalf("PutRepoName: %v", err)
+	}
+	if err := CreateNotification(d, &models.Notification{
+		RecipientDid: "did:plc:alice",
+		AtUri:        "at://did:plc:repo/org.tangled.track.ticket/749",
+		Type:         models.NotificationTypeIssueCreated,
+		ActorDid:     "did:plc:author",
+		RepoDid:      "did:plc:repo",
+		Created:      time.Date(2026, 8, 24, 9, 30, 15, 0, time.UTC),
+	}); err != nil {
+		t.Fatalf("CreateNotification: %v", err)
+	}
+
+	rows, err := GetPendingNotificationsForEmailDigest(d, "did:plc:alice", time.Date(2026, 8, 25, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatalf("GetPendingNotificationsForEmailDigest: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("row count = %d, want 1", len(rows))
+	}
+	if rows[0].RepoOwner != "did:plc:owner" || rows[0].RepoName != "core" {
+		t.Fatalf("repo owner %q name %q, want did:plc:owner core", rows[0].RepoOwner, rows[0].RepoName)
+	}
+}
