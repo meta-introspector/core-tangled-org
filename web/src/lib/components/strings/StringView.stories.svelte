@@ -8,15 +8,53 @@
 		content: { $type: "blob" as const, ref: { $link }, mimeType: "text/plain", size }
 	});
 
-	const codeContents = 'fn main() {\n\tprintln!("hello from tangled strings!");\n}';
+	const codeContents = `use std::collections::HashMap;
+use std::io::{self, BufRead};
+
+#[derive(Debug, Default)]
+struct Tally {
+	words: usize,
+	lines: usize,
+	counts: HashMap<String, usize>,
+}
+
+impl Tally {
+	fn add_line(&mut self, line: &str) {
+		self.lines += 1;
+		for word in line.split_whitespace() {
+			self.words += 1;
+			*self.counts.entry(word.to_lowercase()).or_default() += 1;
+		}
+	}
+
+	fn top(&self, n: usize) -> Vec<(&str, usize)> {
+		let mut pairs: Vec<_> = self.counts.iter().map(|(w, c)| (w.as_str(), *c)).collect();
+		pairs.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+		pairs.truncate(n);
+		pairs
+	}
+}
+
+fn main() -> io::Result<()> {
+	let mut tally = Tally::default();
+	for line in io::stdin().lock().lines() {
+		tally.add_line(&line?);
+	}
+	println!("{} lines, {} words", tally.lines, tally.words);
+	for (word, count) in tally.top(10) {
+		println!("{count:>6} {word}");
+	}
+	Ok(())
+}
+`;
 	const codeRecord = {
 		$type: "org.tangled.snippet.string" as const,
 		snippet: textFile(
 			"main.rs",
 			"bafkreifqrrwn3ioqkrquhibb3csu6i3kogd76uk6ktptc7s5exim6rfu6u",
-			54
+			codeContents.length
 		),
-		description: "A fast greeting snippet written in Rust",
+		description: "Word frequency counter for stdin",
 		createdAt: "2026-05-01T12:00:00Z"
 	};
 
@@ -24,8 +62,8 @@
 		ref: "3l7abc",
 		path: "main.rs",
 		kind: "code" as const,
-		sizeLabel: "54 B",
-		lines: 3,
+		sizeLabel: `${codeContents.length} B`,
+		lines: codeContents.trimEnd().split("\n").length,
 		contents: codeContents,
 		renderedHtml: null,
 		fileTooLarge: false,
@@ -81,13 +119,10 @@
 	});
 </script>
 
-<Story name="CodeFile">
-	{#snippet template(args)}
-		<div class="mx-auto w-full max-w-page py-xl">
-			<StringView {...args} />
-		</div>
-	{/snippet}
-</Story>
+<Story
+	name="CodeFile"
+	parameters={{ layout: "fullscreen", bones: { class: "mx-auto w-full max-w-page" } }}
+/>
 
 <Story
 	name="MarkdownSkeletonFixture"
