@@ -8,9 +8,9 @@ use jacquard_axum::{ExtractXrpc, XrpcResponse};
 use jacquard_common::ToSmolStr as _;
 use jacquard_common::types::ident::AtIdentifier;
 use jacquard_common::types::string::{Cid, Datetime, Did, RecordKey, Rkey};
-use knot_cob::{ChangeId, CobId, CobStore, HistoryModel, TypeName};
+use knot_cob::{CobStore, HistoryModel};
 use knot_cobs::{Social as _, SocialChange};
-use knot_types::{Oid, SubjectNumber, UnixSeconds};
+use knot_types::{ChangeId, CobId, Oid, SubjectNumber, TypeName, UnixSeconds};
 use lexicons::org_tangled::temp::repo::list_record_origins;
 use lexicons::sh_tangled::repo::list_cob_versions;
 

@@ -21413,7 +21413,7 @@ rec {
           {
             name = "tokio";
             packageId = "tokio";
-            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "process" ];
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "process" "test-util" ];
           }
           {
             name = "tokio-tungstenite";
@@ -21488,6 +21488,10 @@ rec {
           {
             name = "knot-pack";
             packageId = "knot-pack";
+          }
+          {
+            name = "knot-types";
+            packageId = "knot-types";
           }
           {
             name = "knotmirror-db";

@@ -280,13 +280,13 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
             knotmirror_maintenance::MaintenanceConfig {
                 interval: Duration::from_secs(cfg.maintenance.interval_secs),
                 options: knot_maintenance::Options {
-                    repack_max_objects: knot_maintenance::ObjectCount::new(
+                    repack_max_objects: knot_types::ObjectCount::new(
                         cfg.maintenance.repack_max_objects as usize,
                     ),
                     geometric_factor: knot_maintenance::GeometricFactor::new(
                         cfg.maintenance.repack_geometric_factor,
                     ),
-                    loose_threshold: knot_maintenance::ObjectCount::new(6700),
+                    loose_threshold: knot_types::ObjectCount::new(6700),
                     prune_grace: knot_maintenance::PruneGrace::from_secs(
                         cfg.maintenance.prune_grace_secs,
                     ),

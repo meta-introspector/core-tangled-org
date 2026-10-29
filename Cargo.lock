@@ -5828,6 +5828,7 @@ dependencies = [
  "jacquard-identity",
  "knot-maintenance",
  "knot-pack",
+ "knot-types",
  "knotmirror-db",
  "knotmirror-git",
  "knotmirror-index",

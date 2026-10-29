@@ -21,6 +21,7 @@ knotmirror-types = { workspace = true }
 knotmirror-xrpc = { workspace = true }
 knot-maintenance = { workspace = true }
 knot-pack = { workspace = true }
+knot-types = { workspace = true }
 
 anyhow = { workspace = true }
 deadpool-redis = { workspace = true }
