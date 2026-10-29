@@ -47,7 +47,7 @@
 		extraInfo
 	}: Props = $props();
 
-	const row = "flex flex-wrap items-center gap-x-sm gap-y-1.5 sm:contents";
+	const row = "flex flex-wrap items-center gap-x-xs gap-y-1.5 sm:contents";
 	const assignedToAuthor = $derived(assignee?.did !== undefined && assignee.did === authorDid);
 </script>
 
@@ -84,14 +84,14 @@
 
 <div
 	class={[
-		"flex flex-wrap items-center gap-x-sm gap-y-1.5 text-foreground-muted max-sm:flex-col max-sm:items-start max-sm:gap-y-sm",
+		"flex flex-wrap items-center gap-x-xs gap-y-1.5 text-foreground-muted max-sm:flex-col max-sm:items-start max-sm:gap-y-sm",
 		stacked && "max-sm:hidden"
 	]}
 >
 	<span class={row}>
 		<TicketStatePill {isPull} {state} />
 
-		<span class="ml-2xs flex max-w-full min-w-0 flex-wrap items-center gap-1.5">
+		<span class="flex max-w-full min-w-0 flex-wrap items-center gap-1.5">
 			{#if openedBy}
 				<span class="whitespace-nowrap">
 					{assignee && assignedToAuthor ? "opened by and assigned to" : "opened by"}
