@@ -45,7 +45,9 @@
 			`/${identity.handle}?tab=settings&section=avatar`
 		);
 		await expect(canvas.getByRole("textbox", { name: "Bio" })).toBeVisible();
-		await expect(canvas.getByRole("button", { name: "Delete organization" })).toBeVisible();
+		await expect(
+			canvas.queryByRole("button", { name: "Delete organization" })
+		).not.toBeInTheDocument();
 		for (const removed of [
 			"Pronouns",
 			"Vanity stats",
