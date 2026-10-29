@@ -756,6 +756,7 @@ fn tag_info(
             message,
             author,
             annotation,
+            artifacts: None,
             extra_data: Default::default(),
         },
     )))
