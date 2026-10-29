@@ -6,6 +6,7 @@
 	import RoutePagination from "#lib/components/ui/RoutePagination.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
+	import TagArtifacts from "#lib/components/repo/TagArtifacts.svelte";
 
 	let { data } = $props();
 </script>
@@ -16,9 +17,19 @@
 	{/snippet}
 	{@const repo = await data.repo}
 	{@const tags = await data.tags}
-	<Card class="flex flex-col gap-md">
+	{@const access = await data.viewerAccess}
+	<Card padding="none" class="flex flex-col">
 		{#each tags as tag (tag.name)}
-			<TagCard ownerHandle={repo.ownerHandle} repoName={repo.name} {tag} />
+			<TagCard ownerHandle={repo.ownerHandle} repoName={repo.name} {tag}>
+				<TagArtifacts
+					artifacts={tag.artifacts ?? []}
+					oid={tag.commitHash}
+					base={`/${repo.ownerHandle}/${repo.name}`}
+					repoDid={repo.repoDid}
+					knot={repo.knot}
+					canPush={access.canPush}
+				/>
+			</TagCard>
 		{/each}
 	</Card>
 </Pending>

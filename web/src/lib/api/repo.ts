@@ -19,6 +19,7 @@ import { didFromUri } from "#lib/api/uri.ts";
 import type { RepoTreeEntry } from "#lib/api/knotmirror.ts";
 import type * as ListBranches from "#lib/api/lexicons/types/org/tangled/temp/git/listBranches.ts";
 import type * as ListTags from "#lib/api/lexicons/types/org/tangled/temp/git/listTags.ts";
+import { toArtifactSummary, type ArtifactSummary } from "#lib/api/artifact.ts";
 
 export interface GitSignature {
 	Name: string;
@@ -286,6 +287,7 @@ export interface TagSummary {
 	message?: string;
 	// annotated tags carry their tagger
 	taggerName?: string;
+	artifacts?: ArtifactSummary[];
 }
 
 export const toTagSummary = (tag: ListTags.TagInfo): TagSummary => ({
@@ -293,7 +295,8 @@ export const toTagSummary = (tag: ListTags.TagInfo): TagSummary => ({
 	commitHash: tag.oid,
 	when: tag.annotation?.tagger?.when,
 	message: tag.annotation?.message,
-	taggerName: tag.annotation?.tagger?.name
+	taggerName: tag.annotation?.tagger?.name,
+	artifacts: tag.artifacts?.flatMap(toArtifactSummary)
 });
 
 export type TreeEntryKind = "file" | "directory" | "symlink" | "submodule";

@@ -4,18 +4,22 @@
 	import tagCard from "#lib/bones/repo-tagcard--annotated.bones.json";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
+	import Card from "#lib/components/ui/Card.svelte";
+	import TagArtifacts from "#lib/components/repo/TagArtifacts.svelte";
 	import { tagCard as tagOgCard } from "#lib/seo/og.ts";
 
 	let { data } = $props();
 </script>
 
-<section class="rounded-md bg-background-default px-xl py-md">
+<Card padding="none">
 	<Pending>
 		{#snippet skeleton()}
 			<Bones capture={tagCard} />
 		{/snippet}
 		{@const repo = await data.repo}
 		{@const tag = await data.tag}
+		{@const artifacts = await data.artifacts}
+		{@const access = await data.viewerAccess}
 		<Meta
 			title="{tag.name} · {repo.ownerHandle}/{repo.name} · Tangled"
 			description={tag.message?.trim() ||
@@ -23,8 +27,15 @@
 			type="article"
 			image={tagOgCard(repo, tag, data.publicConfig.ogreUrl)}
 		/>
-		<div class="flex flex-col py-xs">
-			<TagCard ownerHandle={repo.ownerHandle} repoName={repo.name} {tag} />
-		</div>
+		<TagCard ownerHandle={repo.ownerHandle} repoName={repo.name} {tag}>
+			<TagArtifacts
+				{artifacts}
+				oid={tag.commitHash}
+				base={`/${repo.ownerHandle}/${repo.name}`}
+				repoDid={repo.repoDid}
+				knot={repo.knot}
+				canPush={access.canPush}
+			/>
+		</TagCard>
 	</Pending>
-</section>
+</Card>

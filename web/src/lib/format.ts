@@ -10,6 +10,7 @@ const DIVISIONS: { amount: number; unit: Intl.RelativeTimeFormatUnit }[] = [
 
 const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 const dtf = new Intl.DateTimeFormat("en", { year: "numeric", month: "short", day: "numeric" });
+const dtfMonthDay = new Intl.DateTimeFormat("en", { month: "short", day: "numeric" });
 const dtfUtc = new Intl.DateTimeFormat("en", {
 	year: "numeric",
 	month: "short",
@@ -80,6 +81,12 @@ export const formatDuration = (ms: number): string => {
 export const formatDate = (input: string | Date): string => {
 	const date = typeof input === "string" ? new Date(input) : input;
 	return Number.isNaN(date.getTime()) ? "" : dtf.format(date);
+};
+
+export const formatShortDate = (input: string | Date, now: Date = new Date()): string => {
+	const date = typeof input === "string" ? new Date(input) : input;
+	if (Number.isNaN(date.getTime())) return "";
+	return date.getFullYear() === now.getFullYear() ? dtfMonthDay.format(date) : dtf.format(date);
 };
 
 export const formatCalendarDate = (input: string): string => {
