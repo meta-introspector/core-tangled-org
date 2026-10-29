@@ -6,12 +6,12 @@
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import type { Moderation } from "#lib/api/moderationLabels.ts";
 	import type { ProfileRecord } from "#lib/api/records.ts";
-	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import {
 		createProfileCounts,
 		PROFILE_COUNTS_KEY
 	} from "#lib/components/profile/counts.svelte.ts";
 	import { resolveVouches } from "#lib/components/profile/pages.ts";
+	import NotJoinedProfile from "#lib/components/profile/NotJoinedProfile.svelte";
 	import { networkVouchesFor } from "#lib/components/profile/vouchBadge.svelte.ts";
 	import { directVouch } from "#lib/components/profile/vouchRelationship.ts";
 	import OrganizationChrome from "#lib/components/profile/organization/OrganizationChrome.svelte";
@@ -91,7 +91,7 @@
 </script>
 
 {#if notJoined}
-	<EmptyState message={`${identity.handle} hasn't joined Tangled yet.`} />
+	<NotJoinedProfile {identity} {viewerFollowRkey} />
 {:else}
 	{#if profile?.isOrganization}
 		<OrganizationChrome

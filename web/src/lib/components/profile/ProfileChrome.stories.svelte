@@ -374,6 +374,18 @@
 	/>
 </Story>
 
+<Story name="Not joined Tangled" asChild parameters={{ auth: true }}>
+	<ProfileChrome
+		{identity}
+		profile={null}
+		loadedCounts={{ ...counts, repos: 0, strings: 0, stars: 0, following: 0 }}
+		notJoined
+		bobbinUrl="https://bobbin.example.test"
+		activeTab="overview"
+		{content}
+	/>
+</Story>
+
 <Story name="Skeleton fixture" asChild play={userOverview} parameters={{ auth: true }}>
 	<ProfileChrome
 		{identity}
