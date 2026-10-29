@@ -2,6 +2,7 @@ import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
 import * as OrgTangledGitDefs from "../../git/defs.js";
+import * as OrgTangledRepoListArtifacts from "../../repo/listArtifacts.js";
 
 const _annotationSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
@@ -61,6 +62,14 @@ const _tagInfoSchema = /*#__PURE__*/ v.object({
    */
   get annotation() {
     return /*#__PURE__*/ v.optional(annotationSchema);
+  },
+  /**
+   * org.tangled.repo.artifact records whose subject is this tag's oid
+   */
+  get artifacts() {
+    return /*#__PURE__*/ v.optional(
+      /*#__PURE__*/ v.array(OrgTangledRepoListArtifacts.listItemSchema),
+    );
   },
   get author() {
     return OrgTangledGitDefs.signatureSchema;

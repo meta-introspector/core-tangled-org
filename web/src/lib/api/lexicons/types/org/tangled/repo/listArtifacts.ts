@@ -9,7 +9,7 @@ const _listItemSchema = /*#__PURE__*/ v.object({
   cid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
   uri: /*#__PURE__*/ v.resourceUriString(),
   /**
-   * Embedded sh.tangled.repo.artifact record
+   * Embedded org.tangled.repo.artifact record
    */
   value: /*#__PURE__*/ v.unknown(),
 });
