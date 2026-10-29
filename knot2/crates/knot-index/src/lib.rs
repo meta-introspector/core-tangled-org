@@ -19,11 +19,11 @@ use knot_cobs::{
     MembersCob, RegistryChange, RepoRef, RepoRegistryCob,
 };
 use knot_git::{Layout, Repo};
+use knot_resource::StructureBytes;
 use knot_types::{
     AccountDid, ClonePath, CobId, OfferedKey, OwnerDid, RecordAddress, RecordCollection, RepoDid,
     RepoPolicy, RepoRkey, SubjectNumber, TypeName, UnixSeconds,
 };
-use knot_resource::StructureBytes;
 use tokio::sync::watch;
 
 use intern::{Interner, RepoKey};

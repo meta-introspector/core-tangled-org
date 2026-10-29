@@ -49,7 +49,9 @@ impl<'de> Deserialize<'de> for ArtifactBlob {
         let mime = match AttachmentMime::new(&blob.mime) {
             Ok(mime) => mime,
             Err(MimeRefused::Empty) => {
-                return Err(serde::de::Error::custom("An artifact's `mimeType` is missing."));
+                return Err(serde::de::Error::custom(
+                    "An artifact's `mimeType` is missing.",
+                ));
             }
             Err(MimeRefused::Html(mime)) => {
                 return Err(serde::de::Error::custom(format!(

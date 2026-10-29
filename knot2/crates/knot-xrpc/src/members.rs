@@ -75,11 +75,13 @@ pub(crate) async fn commit_members<H: HttpTransport, C: Clock>(
     .await
 }
 
+type SyncFn<H, C> = fn(&Arc<XrpcState<H, C>>, &Repo) -> Result<usize, SyncError>;
+
 pub(crate) async fn commit_grant_list<H: HttpTransport, C: Clock, E>(
     state: &Arc<XrpcState<H, C>>,
     change: Authorized<E::Change>,
     refresh: fn(&Index) -> Result<(), IndexError>,
-    sync: fn(&Arc<XrpcState<H, C>>, &Repo) -> Result<usize, SyncError>,
+    sync: SyncFn<H, C>,
     collection: GrantCollection,
     now: UnixSeconds,
 ) -> Result<Response, XrpcError>

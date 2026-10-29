@@ -68,6 +68,10 @@ impl SocialEntryState {
             Self::Erased | Self::Contested => None,
         }
     }
+
+    pub const fn erased(self) -> bool {
+        matches!(self, Self::Erased)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -260,9 +264,7 @@ impl RepoSocial {
         }
     }
 
-    fn reaction_key(
-        objected: &Objected,
-    ) -> Option<(Slot, AccountKey, knot_cobs::ReactionKind)> {
+    fn reaction_key(objected: &Objected) -> Option<(Slot, AccountKey, knot_cobs::ReactionKind)> {
         Some((
             objected.parent?,
             objected.reacted?.actor,

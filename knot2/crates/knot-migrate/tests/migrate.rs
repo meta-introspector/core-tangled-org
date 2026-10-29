@@ -652,6 +652,7 @@ fn rendered_config_loads() {
     let config = emit::render_config(&ConfigValues {
         hostname: KnotHostname::new("knot.oyster.cafe").unwrap(),
         admins: vec![acc("bailey")],
+        contact_email: "ops@oyster.cafe".to_string(),
         scan_path: scan_path.clone(),
         ssh_host_key_file: dir.path().join("ssh_host_key"),
         sealed_key_file: dir.path().join("sealed-keys"),
@@ -664,6 +665,7 @@ fn rendered_config_loads() {
     assert!(config.contains("admins = [\"did:plc:bailey\"]"));
     assert!(config.contains("admission = \"closed\""));
     assert!(config.contains("object_format = \"sha1\""));
+    assert!(config.contains("email = \"ops@oyster.cafe\""));
     let path = dir.path().join("config.toml");
     std::fs::write(&path, &config).unwrap();
     knot_config::load(Some(&path)).unwrap();
@@ -1675,6 +1677,8 @@ fn run_migrate(fx: &Fixture, host_key: &Path, extra: &[&str]) -> std::process::O
             "knot.oyster.cafe",
             "--plc-url",
             "https://plc.directory",
+            "--contact-email",
+            "ops@oyster.cafe",
             "--target",
             fx.target.to_str().unwrap(),
         ])

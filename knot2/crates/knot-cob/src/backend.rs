@@ -59,11 +59,7 @@ fn prefixed_ref_name(
     type_name: &TypeName,
     object: CobId,
 ) -> Result<RefName, CobError> {
-    let raw = format!(
-        "{prefix}{}/{}",
-        type_name.as_str(),
-        object.oid().to_hex()
-    );
+    let raw = format!("{prefix}{}/{}", type_name.as_str(), object.oid().to_hex());
     RefName::new(raw.as_str()).map_err(|_| CobError::RefName(raw))
 }
 

@@ -302,8 +302,7 @@ fn a_forked_social_history_written_outside_the_knot_replays_through_the_converge
     .unwrap();
 
     let replayed = CobStore::new(&repo).get::<NoteCob>(object).unwrap();
-    let knot_cob::Emits::Version(left_version) =
-        edited(&nel, opened_at, "left", 2).change.emits()
+    let knot_cob::Emits::Version(left_version) = edited(&nel, opened_at, "left", 2).change.emits()
     else {
         panic!("an edit emits a version")
     };

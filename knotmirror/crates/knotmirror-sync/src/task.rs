@@ -1,14 +1,14 @@
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
-use knotmirror_db::RepoRow;
-use knotmirror_git::layout::Layout;
-use knotmirror_types::jacquard_ext::DidDocumentExt as _;
-use knotmirror_types::{KnotHost, KnotPolicy};
 use gix::refs::FullName;
 use gix_hash::ObjectId;
 use jacquard_common::types::did::Did;
 use jacquard_identity::resolver::IdentityResolver as _;
+use knotmirror_db::RepoRow;
+use knotmirror_git::layout::Layout;
+use knotmirror_types::jacquard_ext::DidDocumentExt as _;
+use knotmirror_types::{KnotHost, KnotPolicy};
 use thiserror::Error;
 use tracing::debug;
 

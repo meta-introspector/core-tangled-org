@@ -8,10 +8,10 @@ use knot_record::grant::GrantCollection;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{AccountDid, UnixSeconds};
 
+use crate::XrpcState;
 use crate::cob::Authorized;
 use crate::error::XrpcError;
 use crate::members::{commit_grant_list, require_admin};
-use crate::XrpcState;
 
 pub(crate) async fn block_add<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,

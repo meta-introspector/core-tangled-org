@@ -1924,9 +1924,21 @@ fn reaction_index_answers_live_reactions_only() {
     cold.refresh_social(&repo).unwrap();
 
     for (actor, kind, expected) in [
-        (&acc("nel"), ReactionKind::new("👍").unwrap(), Some(nels_like)),
-        (&acc("olaren"), ReactionKind::new("👍").unwrap(), Some(olarens_like)),
-        (&acc("nel"), ReactionKind::new("❤️").unwrap(), Some(nels_heart)),
+        (
+            &acc("nel"),
+            ReactionKind::new("👍").unwrap(),
+            Some(nels_like),
+        ),
+        (
+            &acc("olaren"),
+            ReactionKind::new("👍").unwrap(),
+            Some(olarens_like),
+        ),
+        (
+            &acc("nel"),
+            ReactionKind::new("❤️").unwrap(),
+            Some(nels_heart),
+        ),
         (&acc("olaren"), ReactionKind::new("❤️").unwrap(), None),
         (&acc("nel"), ReactionKind::new("👀").unwrap(), None),
     ] {
@@ -1951,12 +1963,22 @@ fn reaction_index_answers_live_reactions_only() {
     );
     index.refresh_social(&repo).unwrap();
     assert_eq!(
-        index.social_live_reaction(&repo, &parent, &acc("nel"), ReactionKind::new("👍").unwrap()),
+        index.social_live_reaction(
+            &repo,
+            &parent,
+            &acc("nel"),
+            ReactionKind::new("👍").unwrap()
+        ),
         Resolved::Ready(None),
         "a deleted reaction should probably stop being found"
     );
     assert_eq!(
-        index.social_live_reaction(&repo, &parent, &acc("olaren"), ReactionKind::new("👍").unwrap()),
+        index.social_live_reaction(
+            &repo,
+            &parent,
+            &acc("olaren"),
+            ReactionKind::new("👍").unwrap()
+        ),
         Resolved::Ready(Some(olarens_like)),
         "another actor's same-kind reaction should still be found"
     );

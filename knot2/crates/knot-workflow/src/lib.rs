@@ -247,7 +247,6 @@ fn constraint_matches(
     }
 }
 
-
 fn glob_set(patterns: &[String]) -> Result<GlobSet, String> {
     patterns
         .iter()

@@ -4,11 +4,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bobbin_runtime::Clock;
-use knotmirror_db::Db;
-use knotmirror_git::layout::Layout;
 use jacquard_common::types::did::Did;
 use knot_maintenance::{RepackStatus, Report};
 use knot_types::UnixSeconds;
+use knotmirror_db::Db;
+use knotmirror_git::layout::Layout;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 

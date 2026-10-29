@@ -1,7 +1,7 @@
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BinaryHeap};
 #[cfg(test)]
 use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BinaryHeap};
 
 use knot_types::{ChangeId, CobId, UnixSeconds};
 

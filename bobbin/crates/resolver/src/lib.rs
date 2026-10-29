@@ -411,11 +411,8 @@ impl RepoIdResolver {
 
         let result = cell
             .get_or_init(|| async {
-                match tokio::time::timeout(
-                    RESOLVE_TIMEOUT,
-                    self.fetch_repo_did(owner, rkey, &key),
-                )
-                .await
+                match tokio::time::timeout(RESOLVE_TIMEOUT, self.fetch_repo_did(owner, rkey, &key))
+                    .await
                 {
                     Ok(resolution) => resolution,
                     Err(_elapsed) => {
@@ -424,10 +421,12 @@ impl RepoIdResolver {
                             rkey = rkey.as_ref(),
                             "repo resolution hung, caching as unresolvable under short TTL",
                         );
-                        let probe = self.probe.as_ref().expect(
-                            "fetch_repo_did is only called when a probe is present",
-                        );
-                        self.stats.record_miss(MissKind::Transient, Some(RESOLVE_TIMEOUT));
+                        let probe = self
+                            .probe
+                            .as_ref()
+                            .expect("fetch_repo_did is only called when a probe is present");
+                        self.stats
+                            .record_miss(MissKind::Transient, Some(RESOLVE_TIMEOUT));
                         let expires_at = probe.clock.now_instant() + TRANSIENT_TTL;
                         self.fill_transient(key.clone(), expires_at).await;
                         Resolution::Unresolvable
@@ -668,7 +667,10 @@ mod tests {
     struct HangingHttp;
 
     impl bobbin_runtime::HttpTransport for HangingHttp {
-        fn execute(&self, _request: bobbin_runtime::HttpRequest) -> bobbin_runtime::HttpResponseFuture {
+        fn execute(
+            &self,
+            _request: bobbin_runtime::HttpRequest,
+        ) -> bobbin_runtime::HttpResponseFuture {
             Box::pin(std::future::pending())
         }
     }
@@ -697,7 +699,8 @@ mod tests {
             .await;
         assert_eq!(again, Resolution::Unresolvable);
         assert_eq!(
-            resolver.stats().hits, 1,
+            resolver.stats().hits,
+            1,
             "transient entry must stop retries during TTL such that wedgy upstream can't stall every frame refing to ident"
         );
     }

@@ -882,11 +882,11 @@ fn take_extra_blocks<S>(plan: &mut Plan<'_, S>, draft: &mut ChunkDraft<S>) {
         })
         .map(|(cid, _)| *cid)
         .collect();
-    draft
-        .blocks
-        .extend(taken.into_iter().filter_map(|cid| {
-            plan.extra_blocks.remove(&cid).map(|bytes| (cid, bytes))
-        }));
+    draft.blocks.extend(
+        taken
+            .into_iter()
+            .filter_map(|cid| plan.extra_blocks.remove(&cid).map(|bytes| (cid, bytes))),
+    );
 }
 
 async fn emit_chunk<S: BlockStore + Sync + 'static>(
@@ -1244,9 +1244,7 @@ mod tests {
             Self {
                 due: leaves
                     .iter()
-                    .filter_map(|(key, cid)| {
-                        Some((key.clone(), Due::Keep(RecordCid::new(*cid)?)))
-                    })
+                    .filter_map(|(key, cid)| Some((key.clone(), Due::Keep(RecordCid::new(*cid)?))))
                     .collect(),
                 extras,
             }
@@ -1286,8 +1284,14 @@ mod tests {
             .collect();
         let blocks_at_tip = tip(&repo).unwrap().unwrap().blocks;
         futures::stream::iter([
-            (body(50).cid().cid(), Bytes::from(body(50).as_bytes().to_vec())),
-            (body(51).cid().cid(), Bytes::from(body(51).as_bytes().to_vec())),
+            (
+                body(50).cid().cid(),
+                Bytes::from(body(50).as_bytes().to_vec()),
+            ),
+            (
+                body(51).cid().cid(),
+                Bytes::from(body(51).as_bytes().to_vec()),
+            ),
         ])
         .for_each(|(cid, bytes)| {
             let repo = &repo;
@@ -1295,7 +1299,10 @@ mod tests {
             async move {
                 assert!(served.contains(&cid), "the chunk blocks name {cid}");
                 assert_eq!(
-                    blocks::GitBlocks::at(repo, blocks_at_tip).get(&cid).await.unwrap(),
+                    blocks::GitBlocks::at(repo, blocks_at_tip)
+                        .get(&cid)
+                        .await
+                        .unwrap(),
                     Some(bytes),
                     "the block tree holds the historical body by its own cid"
                 );
@@ -1324,7 +1331,11 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(chunks.len(), 1, "one commit is written for the extra blocks");
+        assert_eq!(
+            chunks.len(),
+            1,
+            "one commit is written for the extra blocks"
+        );
         assert!(
             chunks[0].ops.is_empty(),
             "the commit has no record ops, only the extra blocks"

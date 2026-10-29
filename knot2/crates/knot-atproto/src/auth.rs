@@ -58,4 +58,3 @@ impl PointerAuthorizer for ServiceAuth<'_> {
         Ok(())
     }
 }
-

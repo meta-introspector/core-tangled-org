@@ -4,10 +4,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bobbin_runtime::{Clock, WsConn, WsMessage, WsTransport};
-use knotmirror_db::{Db, DbError, GitRefs, RefsUpsert};
 use jacquard_common::types::collection::Collection as _;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::tid::Tid;
+use knotmirror_db::{Db, DbError, GitRefs, RefsUpsert};
 use lexicons::org_tangled::git::refs::{Refs, RefsRecord};
 use serde::Deserialize;
 use serde_json::value::RawValue;

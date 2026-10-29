@@ -24,8 +24,8 @@ struct StoredTicket {
 }
 
 fn decode_stored(body: &RecordBody) -> Result<Ticket, String> {
-    let stored: StoredTicket = serde_ipld_dagcbor::from_slice(body.as_bytes())
-        .map_err(|error| error.to_string())?;
+    let stored: StoredTicket =
+        serde_ipld_dagcbor::from_slice(body.as_bytes()).map_err(|error| error.to_string())?;
     Ok(Ticket {
         state: stored.state,
         tangled_labels: stored.tangled_labels.map(|tokens| {

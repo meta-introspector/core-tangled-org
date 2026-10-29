@@ -1,6 +1,6 @@
 mod common;
 
-use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use common::{World, basic_auth, get_json, serve_router};
 use http::StatusCode;
 use knot_cob::CobStore;
@@ -57,7 +57,7 @@ fn json_get(payload: serde_json::Value) -> axum::routing::MethodRouter {
     })
 }
 
-fn knot_social_origin(signer: &K256Signer) -> axum::Router {
+fn knot_origin(signer: &K256Signer, capabilities: &[&str]) -> axum::Router {
     let document = knot_atproto::knot_did_document(
         &KnotId::new(ORIGIN_DID).unwrap(),
         &signer.public_key(),
@@ -66,18 +66,27 @@ fn knot_social_origin(signer: &K256Signer) -> axum::Router {
     axum::Router::new()
         .route(
             "/xrpc/org.tangled.knot.describeKnot",
-            json_get(serde_json::json!({"did": ORIGIN_DID, "capabilities": ["knot-social-writes"]})),
+            json_get(serde_json::json!({"did": ORIGIN_DID, "capabilities": capabilities})),
         )
         .route("/.well-known/did.json", json_get(document))
 }
 
+fn knot_social_origin(signer: &K256Signer) -> axum::Router {
+    knot_origin(signer, &["knot-social-writes"])
+}
+
 async fn serve_origin(world: &World, signer: &K256Signer) -> String {
-    let path = format!("/xrpc/com.atproto.repo.getRecord?repo={REPO}&collection={COLLECTION}&rkey={RKEY}");
+    let path =
+        format!("/xrpc/com.atproto.repo.getRecord?repo={REPO}&collection={COLLECTION}&rkey={RKEY}");
     let fetched = get_json(world, &path).await;
     let cid = fetched["cid"].as_str().unwrap().to_string();
-    let origin = knot_social_origin(signer).route("/xrpc/com.atproto.repo.getRecord",
-        json_get(serde_json::json!({"uri": format!("at://{REPO}/{COLLECTION}/{RKEY}"),
-            "cid": cid, "value": fetched["value"].clone()})));
+    let origin = knot_social_origin(signer).route(
+        "/xrpc/com.atproto.repo.getRecord",
+        json_get(
+            serde_json::json!({"uri": format!("at://{REPO}/{COLLECTION}/{RKEY}"),
+            "cid": cid, "value": fetched["value"].clone()}),
+        ),
+    );
     format!("http://{}", serve_router(origin).await)
 }
 
@@ -92,7 +101,12 @@ struct AckSignedView<'a> {
 }
 
 fn signed_ack(signer: &K256Signer, acked_at: i64) -> serde_json::Value {
-    let view = AckSignedView { context: ACK_CONTEXT, repo_did: REPO, records: 1, acked_at };
+    let view = AckSignedView {
+        context: ACK_CONTEXT,
+        repo_did: REPO,
+        records: 1,
+        acked_at,
+    };
     let bytes = serde_ipld_dagcbor::to_vec(&view).unwrap();
     let signature = URL_SAFE_NO_PAD.encode(signer.sign(&bytes).as_bytes());
     serde_json::json!({"context": ACK_CONTEXT, "repoDid": REPO, "records": 1,
@@ -110,7 +124,9 @@ fn retired_at(world: &World) -> Option<i64> {
     let store = CobStore::new(&meta);
     let object = store.list::<RepoRegistryCob>().unwrap()[0];
     let (registry, _) = store.materialize::<RepoRegistryCob>(object).unwrap();
-    registry.record_of(&repo_did()).and_then(|record| record.retired_at.map(UnixSeconds::get))
+    registry
+        .record_of(&repo_did())
+        .and_then(|record| record.retired_at.map(UnixSeconds::get))
 }
 
 async fn seeded_origin() -> (World, K256Signer, String) {
@@ -128,7 +144,11 @@ async fn valid_ack_retires_shadow() {
 
     let (status, body) = post_ack(&foster, signed_ack(&signer, 1100)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(retired_at(&foster), Some(1100), "retiredAt follows the ack's ackedAt");
+    assert_eq!(
+        retired_at(&foster),
+        Some(1100),
+        "retiredAt follows the ack's ackedAt"
+    );
 }
 
 #[tokio::test]
@@ -137,7 +157,11 @@ async fn retired_shadow_returns_409_to_further_seeds() {
     let (status, body) = post_ack(&foster, signed_ack(&signer, 1100)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
 
-    let (status, body) = post_seed(&foster, serde_json::json!([ticket_record("a second pearl")])).await;
+    let (status, body) = post_seed(
+        &foster,
+        serde_json::json!([ticket_record("a second pearl")]),
+    )
+    .await;
     assert_eq!(status, StatusCode::CONFLICT, "{body}");
 }
 
@@ -147,8 +171,16 @@ async fn forged_ack_rejected() {
 
     let stranger = K256Signer::generate(&OsEntropy);
     let (status, _) = post_ack(&foster, signed_ack(&stranger, 1100)).await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "the ack's signer isn't the foster key");
-    assert_eq!(retired_at(&foster), None, "a rejected ack doesn't retire the repo");
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "the ack's signer isn't the foster key"
+    );
+    assert_eq!(
+        retired_at(&foster),
+        None,
+        "a rejected ack doesn't retire the repo"
+    );
 }
 
 #[tokio::test]
@@ -159,7 +191,11 @@ async fn plain_http_origin_off_loopback_rejected() {
 
     let (status, body) = post_ack(&foster, signed_ack(&signer, 1100)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-    assert_eq!(retired_at(&foster), None, "no retire over plain http off loopback");
+    assert_eq!(
+        retired_at(&foster),
+        None,
+        "no retire over plain http off loopback"
+    );
 }
 
 #[tokio::test]
@@ -171,7 +207,11 @@ async fn data_url_origin_rejected() {
 
     let (status, body) = post_ack(&foster, signed_ack(&signer, 1100)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-    assert_eq!(retired_at(&foster), None, "a data url origin doesn't retire the shadow or panic the knot");
+    assert_eq!(
+        retired_at(&foster),
+        None,
+        "a data url origin doesn't retire the shadow or panic the knot"
+    );
 }
 
 #[tokio::test]
@@ -180,7 +220,11 @@ async fn pre_epoch_ack_rejected() {
 
     let (status, body) = post_ack(&foster, signed_ack(&signer, -1)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-    assert_eq!(retired_at(&foster), None, "a pre-epoch ackedAt can't retire anything");
+    assert_eq!(
+        retired_at(&foster),
+        None,
+        "a pre-epoch ackedAt can't retire anything"
+    );
 }
 
 #[tokio::test]
@@ -188,11 +232,23 @@ async fn old_ack_after_newer_is_no_op() {
     let (foster, signer, _) = seeded_origin().await;
 
     let (status, body) = post_ack(&foster, signed_ack(&signer, 20)).await;
-    assert_eq!(status, StatusCode::OK, "the newer ack retires first: {body}");
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the newer ack retires first: {body}"
+    );
 
     let (status, _) = post_ack(&foster, signed_ack(&signer, 10)).await;
-    assert_eq!(status, StatusCode::OK, "an old ack is a no-op, not an error");
-    assert_eq!(retired_at(&foster), Some(20), "an old ack can't retire a fresh shadow");
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "an old ack is a no-op, not an error"
+    );
+    assert_eq!(
+        retired_at(&foster),
+        Some(20),
+        "an old ack can't retire a fresh shadow"
+    );
 }
 
 #[tokio::test]
@@ -201,23 +257,63 @@ async fn replay_after_retire_returns_200() {
 
     let ack = signed_ack(&signer, 1100);
     let (status, body) = post_ack(&foster, ack.clone()).await;
-    assert_eq!(status, StatusCode::OK, "the first ack retires the shadow: {body}");
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the first ack retires the shadow: {body}"
+    );
 
     let (status, _) = post_ack(&foster, ack).await;
-    assert_eq!(status, StatusCode::OK, "a replay after retire is a 200, not an error");
-    assert_eq!(retired_at(&foster), Some(1100), "the replay doesn't move the retired state");
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "a replay after retire is a 200, not an error"
+    );
+    assert_eq!(
+        retired_at(&foster),
+        Some(1100),
+        "the replay doesn't move the retired state"
+    );
 }
 
 #[tokio::test]
-async fn seed_from_knot_social_origin_gets_409() {
+async fn seed_from_knot_social_origin_is_welcome() {
     let foster = World::fostering_with_grace(FOSTER_SECRET);
     let signer = K256Signer::generate(&OsEntropy);
     let origin = serve_router(knot_social_origin(&signer)).await;
     foster.publish_plc_knot(REPO, &format!("http://{origin}"));
 
-    let (status, body) = post_seed(&foster, serde_json::json!([ticket_record("a feral pearl")])).await;
-    assert_eq!(status, StatusCode::CONFLICT,
-        "the origin already serves COBs: {body}");
+    let (status, body) =
+        post_seed(&foster, serde_json::json!([ticket_record("a feral pearl")])).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the PLC flip can point at the knot-social origin before the seed drain ends, so \
+         seeding mustn't mind it: {body}"
+    );
+}
+
+#[tokio::test]
+async fn ack_from_origin_without_cobs_is_refused() {
+    let foster = World::fostering_with_grace(FOSTER_SECRET);
+    seed_foster_record(&foster).await;
+    let signer = K256Signer::generate(&OsEntropy);
+    let origin = serve_router(knot_origin(&signer, &[])).await;
+    foster.publish_plc_knot(REPO, &format!("http://{origin}"));
+
+    let (status, body) = post_ack(&foster, signed_ack(&signer, 1100)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        body["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("doesn't serve COBs")),
+        "the retire check lives at the ack, not the seed: {body}"
+    );
+    assert_eq!(
+        retired_at(&foster),
+        None,
+        "a knot that can't serve the records can't retire the shadow"
+    );
 }
 
 #[tokio::test]
@@ -225,7 +321,11 @@ async fn gc_takes_retired_repo_past_grace_window() {
     let (foster, signer, _) = seeded_origin().await;
 
     let (status, body) = post_ack(&foster, signed_ack(&signer, 0)).await;
-    assert_eq!(status, StatusCode::OK, "retire before the grace window: {body}");
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "retire before the grace window: {body}"
+    );
 
     foster.advance(std::time::Duration::from_secs(3_601));
     knot_xrpc::foster::gc_tick(&foster.state, &None).await;
@@ -234,11 +334,19 @@ async fn gc_takes_retired_repo_past_grace_window() {
     let store = CobStore::new(&meta);
     let object = store.list::<RepoRegistryCob>().unwrap()[0];
     let (registry, _) = store.materialize::<RepoRegistryCob>(object).unwrap();
-    assert!(registry.record_of(&repo_did()).is_none(), "the retired shadow is deregistered");
-    assert!(!foster.layout.repo_path(&repo_did()).unwrap().exists(), "the on-disk shadow is removed");
+    assert!(
+        registry.record_of(&repo_did()).is_none(),
+        "the retired shadow is deregistered"
+    );
+    assert!(
+        !foster.layout.repo_path(&repo_did()).unwrap().exists(),
+        "the on-disk shadow is removed"
+    );
     let tombstones = knot_xrpc::plc::deleted_dids(&meta).unwrap();
-    assert!(!tombstones.contains(&repo_did()),
-        "the repo is alive on the origin, so the retire GC writes no PLC tombstone");
+    assert!(
+        !tombstones.contains(&repo_did()),
+        "the repo is alive on the origin, so the retire GC writes no PLC tombstone"
+    );
 }
 
 #[derive(Default)]
@@ -251,23 +359,21 @@ fn liar_hydrant(calls: &std::sync::Arc<LiarCalls>) -> axum::Router {
     let calls = std::sync::Arc::clone(calls);
     axum::Router::new().route(
         "/xrpc/org.tangled.foster.adminUnmarkLiarAccount",
-        axum::routing::post(
-            move |headers: http::HeaderMap, body: String| {
-                let calls = std::sync::Arc::clone(&calls);
-                async move {
-                    let auth = headers
-                        .get(http::header::AUTHORIZATION)
-                        .and_then(|value| value.to_str().ok())
-                        .map(str::to_owned);
-                    let payload = serde_json::from_str(&body).unwrap_or(serde_json::Value::Null);
-                    calls.seen.lock().unwrap().push((auth, payload));
-                    match calls.failing.load(std::sync::atomic::Ordering::SeqCst) {
-                        true => (StatusCode::INTERNAL_SERVER_ERROR, String::new()),
-                        false => (StatusCode::OK, r#"{"unmarked":1}"#.to_owned()),
-                    }
+        axum::routing::post(move |headers: http::HeaderMap, body: String| {
+            let calls = std::sync::Arc::clone(&calls);
+            async move {
+                let auth = headers
+                    .get(http::header::AUTHORIZATION)
+                    .and_then(|value| value.to_str().ok())
+                    .map(str::to_owned);
+                let payload = serde_json::from_str(&body).unwrap_or(serde_json::Value::Null);
+                calls.seen.lock().unwrap().push((auth, payload));
+                match calls.failing.load(std::sync::atomic::Ordering::SeqCst) {
+                    true => (StatusCode::INTERNAL_SERVER_ERROR, String::new()),
+                    false => (StatusCode::OK, r#"{"unmarked":1}"#.to_owned()),
                 }
-            },
-        ),
+            }
+        }),
     )
 }
 
@@ -329,7 +435,10 @@ async fn ack_releases_the_liar_resolution_and_gc_wipes_the_shadow() {
     foster.advance(std::time::Duration::from_secs(3_601));
     knot_xrpc::foster::gc_tick(&foster.state, &Some(liar)).await;
 
-    assert!(!registry_still_serves(&foster), "the unmarked shadow is deregistered");
+    assert!(
+        !registry_still_serves(&foster),
+        "the unmarked shadow is deregistered"
+    );
     assert!(
         !foster.layout.repo_path(&repo_did()).unwrap().exists(),
         "the unmarked shadow leaves disk"
@@ -350,7 +459,10 @@ async fn gc_keeps_the_shadow_until_the_liar_takes_the_unmark() {
     foster.advance(std::time::Duration::from_secs(3_601));
     knot_xrpc::foster::gc_tick(&foster.state, &Some(liar.clone())).await;
 
-    assert!(registry_still_serves(&foster), "a shadow the liar still points at survives its grace window");
+    assert!(
+        registry_still_serves(&foster),
+        "a shadow the liar still points at survives its grace window"
+    );
     assert!(
         foster.layout.repo_path(&repo_did()).unwrap().exists(),
         "a shadow the liar still points at stays on disk"
@@ -360,8 +472,13 @@ async fn gc_keeps_the_shadow_until_the_liar_takes_the_unmark() {
         "the ack and the sweep both asked the liar hydrant"
     );
 
-    calls.failing.store(false, std::sync::atomic::Ordering::SeqCst);
+    calls
+        .failing
+        .store(false, std::sync::atomic::Ordering::SeqCst);
     knot_xrpc::foster::gc_tick(&foster.state, &Some(liar)).await;
 
-    assert!(!registry_still_serves(&foster), "the shadow goes once the liar takes the unmark");
+    assert!(
+        !registry_still_serves(&foster),
+        "the shadow goes once the liar takes the unmark"
+    );
 }

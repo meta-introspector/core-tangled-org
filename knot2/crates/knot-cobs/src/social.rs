@@ -2,7 +2,7 @@ use std::fmt::Debug;
 use std::marker::PhantomData;
 
 use knot_cob::{
-    Approved, Append, Authored, Authorize, ChangePayload, Checkpoint, CobHome, CobStore, Emits,
+    Append, Approved, Authored, Authorize, ChangePayload, Checkpoint, CobHome, CobStore, Emits,
     Evaluate, HistoryModel, Materialized, Record, SnapshotStride, StateSize, WriteContext,
 };
 use knot_runtime::Signer;
@@ -145,7 +145,10 @@ pub(crate) fn settle<B: SocialBody>(
         .state()
         .object()
         .and_then(|live| live.version());
-    let Some(at) = versions.iter().rposition(|version| Some(*version) == current) else {
+    let Some(at) = versions
+        .iter()
+        .rposition(|version| Some(*version) == current)
+    else {
         return Ok(Settled::Superseded);
     };
     for (editing, record) in edits.into_iter().skip(at) {

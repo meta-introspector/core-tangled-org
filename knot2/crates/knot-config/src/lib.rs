@@ -519,16 +519,16 @@ pub struct SocialConfig {
     /// If this knot is being spun up for the first time and the current
     /// day is *after* 2026-10-28, please disregard. This
     /// setting will be gutted once all knots are upgraded.
-    #[config(env = "KNOT_SOCIAL_FOSTER_URL", default = "https://knot2.mock.tangled.org")]
+    #[config(
+        env = "KNOT_SOCIAL_FOSTER_URL",
+        default = "https://knot2.mock.tangled.org"
+    )]
     pub foster_url: String,
     /// How many handovers that the upgrade of a knot2 at boot-time from a foster knot pull will run concurrently.
     #[config(env = "KNOT_SOCIAL_FOSTER_BOOT_WIDTH", default = 4)]
     pub foster_boot_width: u32,
-    /// Takes a handover ack even when the repo's DID document declares no
-    /// tangled_knot service endpoint, for the one-time 2026-10-28 upgrade, so
-    /// a slow PLC-ops tail can't stall the foster retire. Such an ack skips
-    /// the origin knot's signature and record checks, so leave this off
-    /// outside that upgrade.
+
+    // The following are for the "foster knot", you don't need to touch.
     #[config(env = "KNOT_SOCIAL_FOSTER_ACK_SKIP_KNOT_SERVICE", default = false)]
     pub foster_ack_skip_knot_service: bool,
     #[config(env = "KNOT_SOCIAL_FOSTER_ACK_SKIP_ORIGIN_CHECKS", default = false)]
@@ -1043,7 +1043,7 @@ fn is_http_token(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&byte))
 }
 
-fn is_contact_email(value: &str) -> bool {
+pub fn is_contact_email(value: &str) -> bool {
     let mut parts = value.splitn(2, '@');
     matches!(
         (parts.next(), parts.next()),
@@ -1095,16 +1095,16 @@ pub struct Validated {
 impl Validated {
     fn new(config: KnotConfig) -> Result<Self, ConfigError> {
         config.validate()?;
-        let catalog = knot_messages::Catalog::parse(&config.messages)
-            .map_err(|error| ConfigError { errors: vec![error.to_string()] })?;
+        let catalog =
+            knot_messages::Catalog::parse(&config.messages).map_err(|error| ConfigError {
+                errors: vec![error.to_string()],
+            })?;
         let trusted_proxies = TrustedProxies::parse(
-            config
-                .xrpc
-                .trusted_proxies
-                .iter()
-                .map(String::as_str),
+            config.xrpc.trusted_proxies.iter().map(String::as_str),
         )
-        .map_err(|error| ConfigError { errors: vec![format!("xrpc.trusted_proxies: {error}")] })?;
+        .map_err(|error| ConfigError {
+            errors: vec![format!("xrpc.trusted_proxies: {error}")],
+        })?;
         let ssh_proxy_protocol_from = TrustedProxies::parse(
             config
                 .server
@@ -1112,10 +1112,8 @@ impl Validated {
                 .iter()
                 .map(String::as_str),
         )
-        .map_err(|error| {
-            ConfigError {
-                errors: vec![format!("server.ssh_proxy_protocol_from: {error}")],
-            }
+        .map_err(|error| ConfigError {
+            errors: vec![format!("server.ssh_proxy_protocol_from: {error}")],
         })?;
         let crawlers = config
             .atproto
@@ -1123,7 +1121,9 @@ impl Validated {
             .iter()
             .map(|raw| KnotServiceUrl::new(raw.as_str()))
             .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| ConfigError { errors: vec![format!("atproto.crawlers: {error}")] })?;
+            .map_err(|error| ConfigError {
+                errors: vec![format!("atproto.crawlers: {error}")],
+            })?;
         Ok(Self {
             config,
             crawlers,

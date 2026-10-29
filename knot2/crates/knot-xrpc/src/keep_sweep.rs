@@ -96,20 +96,30 @@ pub(crate) async fn sweep_repo<H: HttpTransport, C: Clock>(
                     "the keep sweep pinned a patch head"
                 );
             }
-            Err(error) => {
+            Err(PinError::Retry(error)) => {
                 failed += 1;
-            tracing::warn!(
-                repo = %repo,
-                patch = %patch.address.rkey().as_str(),
-                head = %patch.head,
-                %error,
-                "the keep sweep couldn't pin a patch head, so it won't try that head again"
-            );
-            remember_failure(state, repo, &patch)
-                .inspect_err(|error| {
-                    tracing::error!(repo = %repo, %error, "the keep sweep couldn't record a failed head")
-                })
-                .ok();
+                tracing::warn!(
+                    repo = %repo,
+                    patch = %patch.address.rkey().as_str(),
+                    head = %patch.head,
+                    %error,
+                    "the keep sweep couldn't pin a patch head, so it'll try again on the next boot"
+                );
+            }
+            Err(PinError::Gone(error)) => {
+                failed += 1;
+                tracing::warn!(
+                    repo = %repo,
+                    patch = %patch.address.rkey().as_str(),
+                    head = %patch.head,
+                    %error,
+                    "the keep sweep can never pin this head, so it won't try again"
+                );
+                remember_failure(state, repo, &patch)
+                    .inspect_err(|error| {
+                        tracing::error!(repo = %repo, %error, "the keep sweep couldn't record a failed head")
+                    })
+                    .ok();
             }
         }
     }
@@ -168,24 +178,33 @@ async fn unpinned<H: HttpTransport, C: Clock>(
     .await
 }
 
+enum PinError {
+    Gone(XrpcError),
+    Retry(XrpcError),
+}
+
 async fn pin<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     repo: &RepoDid,
     patch: &Unpinned,
-) -> Result<bool, XrpcError> {
+) -> Result<bool, PinError> {
     let head = patch.head;
     let local = {
         let state = Arc::clone(state);
         let repo = repo.clone();
-        run_blocking(move || Ok(state.layout.open(&repo)?.contains(head))).await?
+        run_blocking(move || Ok(state.layout.open(&repo)?.contains(head)))
+            .await
+            .map_err(PinError::Retry)?
     };
     if !local {
         let Some(fork) = &patch.fork else {
-            return Err(XrpcError::not_found(format!(
+            return Err(PinError::Gone(XrpcError::not_found(format!(
                 "the head {head} isn't in this repo and the patch has no fork to fetch it from"
-            )));
+            ))));
         };
-        crate::forks::fetch_commit(state, repo, fork, head).await?;
+        crate::forks::fetch_commit(state, repo, fork, head)
+            .await
+            .map_err(PinError::Retry)?;
     }
     let state = Arc::clone(state);
     let repo = repo.clone();
@@ -198,6 +217,7 @@ async fn pin<H: HttpTransport, C: Clock>(
         Ok(!local)
     })
     .await
+    .map_err(PinError::Retry)
 }
 
 fn remember_failure<H: HttpTransport, C: Clock>(

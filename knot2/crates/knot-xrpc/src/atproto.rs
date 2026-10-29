@@ -264,16 +264,14 @@ pub(crate) async fn sync_get_repo<H: HttpTransport, C: Clock>(
 ) -> Result<Response, XrpcError> {
     let found = resolve(&state, &params.did)?;
     let response_limit = state.byte_limits.response;
-    serve_car(
-        found,
-        response_limit,
-        move |found, tip| match &params.since {
+    serve_car(found, response_limit, move |found, tip| {
+        match &params.since {
             Some(since) => {
                 frames_since_blocks(found, tip, since.tid().clone(), response_limit.get())
             }
             None => whole_tree_blocks(found, tip),
-        },
-    )
+        }
+    })
     .await
 }
 
@@ -572,13 +570,7 @@ pub(crate) async fn sync_list_repos<H: HttpTransport, C: Clock>(
                     .ok()
             })
             .collect();
-        crate::reads::json(
-            ListReposOut {
-                repos,
-                cursor,
-            },
-            response_limit,
-        )
+        crate::reads::json(ListReposOut { repos, cursor }, response_limit)
     })
     .await
 }

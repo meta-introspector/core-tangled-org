@@ -21,14 +21,12 @@ use knot_capability::Capability;
 use knot_cob::{
     ChangePayload, CobHome, CobStore, Emits, HistoryModel, KnotAuthored, Materialized, Record,
 };
-use knot_cobs::{
-    Registry, RepoRef, RepoRegistryCob, Retired, deregister_repo, retire_repo,
-};
+use knot_cobs::{Registry, RepoRef, RepoRegistryCob, Retired, deregister_repo, retire_repo};
 use knot_git::Repo;
 use knot_index::Resolved;
 use knot_record::chain;
 use knot_record::manifest::ManifestMeta;
-use knot_runtime::{Clock, HttpTransport, HttpRequest, PublicKeyBytes, Signature, Signer};
+use knot_runtime::{Clock, HttpRequest, HttpTransport, PublicKeyBytes, Signature, Signer};
 use knot_types::crypto::{KeyCodec, PublicKey as CryptoKey};
 use knot_types::{
     AccountDid, ActorId, CobId, ContributionPolicy, MstKey, Nsid, OwnerDid, RecordAddress,
@@ -246,15 +244,16 @@ impl CheckedRecord {
             return Err(SeedAdmission::Stamp(record.created_at));
         }
         if record.record["$type"].as_str() != Some(record.collection.as_str()) {
-            return Err(SeedAdmission::TypeMismatch(record.collection.as_str().to_owned()));
+            return Err(SeedAdmission::TypeMismatch(
+                record.collection.as_str().to_owned(),
+            ));
         }
         if contains_nul(&record.record) {
             return Err(SeedAdmission::Nul);
         }
         if record.collection.as_str() == knot_record::ticket::TICKET_COLLECTION
             && record.record["title"]["$type"].as_str() == Some(knot_record::ticket::INLINE_MARKUP)
-            && record
-                .record["title"]["text"]
+            && record.record["title"]["text"]
                 .as_str()
                 .is_some_and(|text| text.trim().is_empty())
         {
@@ -265,7 +264,7 @@ impl CheckedRecord {
             None => {
                 return Err(SeedAdmission::Unsettleable(
                     record.collection.as_str().to_owned(),
-                ))
+                ));
             }
             Some(Err(why)) => return Err(SeedAdmission::Undecodable(why)),
             Some(Ok(())) => {}
@@ -479,8 +478,14 @@ async fn seed_repo<H: HttpTransport, C: Clock>(
             {
                 // an interrupted seed can register the repo without ever opening its manifest
                 Err(error) if error.is_not_found() => {
-                    crate::social::open_manifest(state, actor, existing.clone(), manifest, state.now())
-                        .await?
+                    crate::social::open_manifest(
+                        state,
+                        actor,
+                        existing.clone(),
+                        manifest,
+                        state.now(),
+                    )
+                    .await?
                 }
                 other => other?,
             }
@@ -624,7 +629,7 @@ async fn origin_knot_url<H: HttpTransport, C: Clock>(
                     XrpcError::invalid_request(error.to_string())
                 }
                 other => other.into(),
-            })
+            });
         }
     };
     if !crate::handover::url_is_trusted(&url) {
@@ -645,14 +650,19 @@ async fn origin_key<H: HttpTransport, C: Clock>(
     origin: &Url,
 ) -> Result<PublicKeyBytes, XrpcError> {
     let multibase = knot_identity(
-        state, origin, "origin knot", &Capability::SocialWrites,
+        state,
+        origin,
+        "origin knot",
+        &Capability::SocialWrites,
         "doesn't serve COBs, so it can't be the origin of a retired shadow",
     )
     .await?;
     let key = CryptoKey::decode_owned(multibase)
         .map_err(|_| XrpcError::bad_gateway("the origin knot's multikey doesn't parse as a key"))?;
     if key.codec != KeyCodec::Secp256k1 {
-        return Err(XrpcError::bad_gateway("the origin knot's #atproto key isn't secp256k1"));
+        return Err(XrpcError::bad_gateway(
+            "the origin knot's #atproto key isn't secp256k1",
+        ));
     }
     Ok(PublicKeyBytes::from_bytes(key.bytes.as_ref().to_vec()))
 }
@@ -686,9 +696,12 @@ async fn spot_check_record<H: HttpTransport, C: Clock>(
         .append_pair("collection", version.address.collection().as_str())
         .append_pair("rkey", version.address.rkey().as_str());
     let served = get_json(state.git_http.as_ref(), url, "origin knot").await?;
-    let cid = served["cid"].as_str().and_then(RecordCid::parse).ok_or_else(|| {
-        XrpcError::bad_gateway("the origin knot served getRecord without a cid it can name")
-    })?;
+    let cid = served["cid"]
+        .as_str()
+        .and_then(RecordCid::parse)
+        .ok_or_else(|| {
+            XrpcError::bad_gateway("the origin knot served getRecord without a cid it can name")
+        })?;
     if cid != version.produces {
         return Err(XrpcError::bad_gateway(format!(
             "the origin knot serves {} at {cid} while the shadow recorded {}",
@@ -847,8 +860,7 @@ async fn commit_seeded<H: HttpTransport, C: Clock>(
         .map(|record| {
             let collection = record.collection.clone();
             let rkey = record.rkey.clone();
-            let outcome =
-                CheckedRecord::new(record, now);
+            let outcome = CheckedRecord::new(record, now);
             (collection, rkey, outcome)
         })
         .collect();
@@ -858,7 +870,11 @@ async fn commit_seeded<H: HttpTransport, C: Clock>(
 async fn seed_checked<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     repo_did: &RepoDid,
-    checked: Vec<(RecordCollection, RecordRkey, Result<CheckedRecord, SeedAdmission>)>,
+    checked: Vec<(
+        RecordCollection,
+        RecordRkey,
+        Result<CheckedRecord, SeedAdmission>,
+    )>,
     deletes: Vec<SeedDelete>,
 ) -> Result<Vec<RecordResult>, XrpcError> {
     let signer = state.secrets.signer(&state.knot_did)?;
@@ -898,13 +914,7 @@ async fn seed_checked<H: HttpTransport, C: Clock>(
             })
             .collect::<Vec<_>>();
         results.extend(erase_records(
-            &state,
-            &git,
-            &store,
-            &home,
-            &repo,
-            &signer,
-            deletes,
+            &state, &git, &store, &home, &repo, &signer, deletes,
         )?);
         Ok(results)
     })
@@ -1012,7 +1022,6 @@ pub(crate) fn history_of(type_name: &knot_types::TypeName) -> Option<HistoryMode
         .or_else(|| knot_cobs::history_model_of(type_name))
 }
 
-
 #[allow(clippy::too_many_arguments)]
 fn seed_one(
     state: &XrpcState<impl HttpTransport, impl Clock>,
@@ -1105,9 +1114,10 @@ fn erase_one(
     address: &RecordAddress,
     now: UnixSeconds,
 ) -> Result<(), XrpcError> {
-    let object = objects.get(address).copied().ok_or_else(|| {
-        XrpcError::not_found("No such seeded record at that address")
-    })?;
+    let object = objects
+        .get(address)
+        .copied()
+        .ok_or_else(|| XrpcError::not_found("No such seeded record at that address"))?;
     let from = leaves
         .get(&address.mst_key())
         .copied()
@@ -1117,7 +1127,10 @@ fn erase_one(
         home,
         object,
         &Materialized {
-            change: SeedChange::Erase(SeedErasure { from, erased_at: now }),
+            change: SeedChange::Erase(SeedErasure {
+                from,
+                erased_at: now,
+            }),
             record: Record::Tombstone,
         },
         signer,
@@ -1165,7 +1178,9 @@ async fn remint_shadow<H: HttpTransport, C: Clock>(
         .await?
         .filter(|record| record.fostered)
     else {
-        return Err(XrpcError::not_found("That repo isn't fostered on this knot"));
+        return Err(XrpcError::not_found(
+            "That repo isn't fostered on this knot",
+        ));
     };
     if record.retired_at.is_some() {
         return Err(XrpcError::conflict(
@@ -1251,7 +1266,11 @@ fn seeded_snapshot(store: &CobStore) -> Result<Vec<CheckedRecord>, XrpcError> {
         .map(|version| {
             let body =
                 crate::social::tree_body(store, &seed_type, version.object, version.produces)?
-                    .ok_or_else(|| XrpcError::internal("one record in this seeded recordset hasn't got any body data"))?;
+                    .ok_or_else(|| {
+                        XrpcError::internal(
+                            "one record in this seeded recordset hasn't got any body data",
+                        )
+                    })?;
             Ok(CheckedRecord {
                 address: version.address,
                 author: version.seeded.author,

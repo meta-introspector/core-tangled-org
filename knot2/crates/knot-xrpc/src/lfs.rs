@@ -281,27 +281,23 @@ async fn serve_batch<H: HttpTransport, C: Clock>(
     }
     let base = &state.knot_service_url;
     let objects: Result<Vec<BatchResponseObject>, Box<Response>> = match request.operation {
-        BatchOperation::Upload => match crate::receive::authorized_pusher(
-            state,
-            peer,
-            headers,
-            &repo,
-            PUSH_DENIED,
-        )
-        .await
-        .map_err(|error| Box::new(challenge(error)))
-        {
-            Ok(_actor) => match probe_all(lfs, &repo, &request.objects).await {
-                Ok(stored) => request
-                    .objects
-                    .iter()
-                    .zip(stored)
-                    .map(|(object, present)| upload_action(base, path_prefix, object, present))
-                    .collect(),
-                Err(response) => Err(response),
-            },
-            Err(response) => return *response,
-        },
+        BatchOperation::Upload => {
+            match crate::receive::authorized_pusher(state, peer, headers, &repo, PUSH_DENIED)
+                .await
+                .map_err(|error| Box::new(challenge(error)))
+            {
+                Ok(_actor) => match probe_all(lfs, &repo, &request.objects).await {
+                    Ok(stored) => request
+                        .objects
+                        .iter()
+                        .zip(stored)
+                        .map(|(object, present)| upload_action(base, path_prefix, object, present))
+                        .collect(),
+                    Err(response) => Err(response),
+                },
+                Err(response) => return *response,
+            }
+        }
         BatchOperation::Download => match probe_all(lfs, &repo, &request.objects).await {
             Ok(stored) => request
                 .objects
@@ -612,15 +608,10 @@ async fn serve_object_upload<H: HttpTransport, C: Clock>(
     let Ok(oid) = LfsOid::new(oid_raw.as_str()) else {
         return fail(StatusCode::NOT_FOUND, "object not found");
     };
-    let denied = crate::receive::authorized_pusher(
-        state,
-        peer,
-        request.headers(),
-        &repo,
-        PUSH_DENIED,
-    )
-    .await
-    .map_err(|error| Box::new(challenge(error)));
+    let denied =
+        crate::receive::authorized_pusher(state, peer, request.headers(), &repo, PUSH_DENIED)
+            .await
+            .map_err(|error| Box::new(challenge(error)));
     if let Err(response) = denied {
         return *response;
     }

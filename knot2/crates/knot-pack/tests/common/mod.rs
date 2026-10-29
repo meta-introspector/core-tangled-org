@@ -227,7 +227,6 @@ pub fn object_set(dir: &Path) -> BTreeSet<String> {
     .collect()
 }
 
-
 pub fn serve_dids() -> Arc<dyn RepoResolver> {
     Arc::new(|target: &RepoTarget| match target {
         RepoTarget::Did(did) => RepoLookup::Hosted(did.clone()),

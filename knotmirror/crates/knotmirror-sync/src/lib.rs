@@ -6,10 +6,10 @@ use std::time::{Duration, Instant};
 use bobbin_runtime::Clock;
 
 use crate::admission::BackfillAdmission;
+use jacquard_common::types::did::Did;
 use knotmirror_db::{Db, DbError};
 use knotmirror_git::layout::Layout;
 use knotmirror_types::{KnotPolicy, backoff_us, now_us};
-use jacquard_common::types::did::Did;
 use metrics::{gauge, histogram};
 use thiserror::Error;
 use tokio::sync::{Notify, Semaphore};

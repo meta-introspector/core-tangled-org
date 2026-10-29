@@ -93,9 +93,10 @@ impl Drop for HandoverLease {
 }
 
 pub(crate) fn pending<H: HttpTransport, C: Clock>(state: &XrpcState<H, C>, repo: &RepoDid) -> bool {
-    state.layout.repo_path(repo).is_ok_and(|path| {
-        path.join(SIDECAR).exists() && !path.join(SETTLED).exists()
-    })
+    state
+        .layout
+        .repo_path(repo)
+        .is_ok_and(|path| path.join(SIDECAR).exists() && !path.join(SETTLED).exists())
 }
 
 fn mark_settled(repo_path: &Path) -> std::io::Result<()> {
@@ -396,8 +397,7 @@ async fn handover<H: HttpTransport, C: Clock>(
         let missing: BTreeSet<Oid> = wanted
             .iter()
             .filter(|(type_name, object, tip)| {
-                let name =
-                    cob_ref_name(type_name, *object).expect("a served cob ref name parses");
+                let name = cob_ref_name(type_name, *object).expect("a served cob ref name parses");
                 local.get(name.as_str()) != Some(tip)
             })
             .map(|(_, _, tip)| *tip)
@@ -489,7 +489,9 @@ fn seeded_ref_delete(
     object: CobId,
 ) -> Result<Option<RefUpdate>, XrpcError> {
     let name = cob_ref_name(seed_type, object).expect("a served cob ref name parses");
-    Ok(git.find_ref(&name)?.map(|old| RefUpdate::Delete { name, old }))
+    Ok(git
+        .find_ref(&name)?
+        .map(|old| RefUpdate::Delete { name, old }))
 }
 
 enum Shadow {
@@ -533,10 +535,7 @@ fn apply_cob_refs(
         .filter_map(|(type_name, object, tip)| {
             let name = cob_ref_name(type_name, *object).expect("a served cob ref name parses");
             match placed.get(name.as_str()) {
-                None => Some(Ok(RefUpdate::Create {
-                    name,
-                    new: *tip,
-                })),
+                None => Some(Ok(RefUpdate::Create { name, new: *tip })),
                 Some(&old) if old == *tip => None,
                 Some(&old) => Some(git.merge_base(old, *tip).map_err(XrpcError::from).and_then(
                     |base| match base {
@@ -565,27 +564,35 @@ fn confirm_local_leaves(
     converted: &[crate::social::Converted],
 ) -> Result<(), XrpcError> {
     let leaves = futures::executor::block_on(chain::leaves(git))?;
-    converted.iter().try_for_each(|crate::social::Converted { version, settled, .. }| {
-        if matches!(settled, knot_cobs::Settled::Superseded) {
-            return Ok(());
-        }
-        (leaves.get(&version.address.mst_key()) == Some(&version.produces.cid()))
-            .then_some(())
-            .ok_or_else(|| {
-                XrpcError::internal(format!(
-                    "the rebuilt chain doesn't serve {} at {} the way the foster knot's \
+    converted.iter().try_for_each(
+        |crate::social::Converted {
+             version, settled, ..
+         }| {
+            if matches!(settled, knot_cobs::Settled::Superseded) {
+                return Ok(());
+            }
+            (leaves.get(&version.address.mst_key()) == Some(&version.produces.cid()))
+                .then_some(())
+                .ok_or_else(|| {
+                    XrpcError::internal(format!(
+                        "the rebuilt chain doesn't serve {} at {} the way the foster knot's \
                      last change recorded it",
-                    version.address.mst_key().as_str(),
-                    version.produces.cid()
-                ))
-            })
-    })
+                        version.address.mst_key().as_str(),
+                        version.produces.cid()
+                    ))
+                })
+        },
+    )
 }
 
 pub(crate) fn advertises(described: &serde_json::Value, capability: &Capability) -> bool {
-    described["capabilities"].as_array().is_some_and(|capabilities| {
-        capabilities.iter().any(|token| token.as_str() == Some(capability.token()))
-    })
+    described["capabilities"]
+        .as_array()
+        .is_some_and(|capabilities| {
+            capabilities
+                .iter()
+                .any(|token| token.as_str() == Some(capability.token()))
+        })
 }
 
 pub(crate) async fn knot_identity<H: HttpTransport, C: Clock>(
@@ -612,14 +619,18 @@ pub(crate) async fn knot_identity<H: HttpTransport, C: Clock>(
         )));
     }
     let wanted = format!("{did}#{}", knot_atproto::ATPROTO_METHOD);
-    let multibase = document["verificationMethod"].as_array().and_then(|methods| {
-        methods.iter().find(|method| method["id"].as_str() == Some(wanted.as_str()))
-    })
-    .and_then(|method| method["publicKeyMultibase"].as_str())
-    .ok_or_else(|| {
-        XrpcError::bad_gateway(format!("{did} publishes no multikey under #atproto"))
-    })?
-    .to_owned();
+    let multibase = document["verificationMethod"]
+        .as_array()
+        .and_then(|methods| {
+            methods
+                .iter()
+                .find(|method| method["id"].as_str() == Some(wanted.as_str()))
+        })
+        .and_then(|method| method["publicKeyMultibase"].as_str())
+        .ok_or_else(|| {
+            XrpcError::bad_gateway(format!("{did} publishes no multikey under #atproto"))
+        })?
+        .to_owned();
     Ok(multibase)
 }
 
@@ -637,7 +648,11 @@ async fn foster_key<H: HttpTransport, C: Clock>(
         Some(actor) => Ok(actor),
         None => {
             let multibase = knot_identity(
-                state, &foster.0, "foster knot", &Capability::Foster, "doesn't take fostered repos",
+                state,
+                &foster.0,
+                "foster knot",
+                &Capability::Foster,
+                "doesn't take fostered repos",
             )
             .await?;
             let actor = ActorId::new(multibase).map_err(|_| {
@@ -715,7 +730,10 @@ async fn confirm_foster_serving<H: HttpTransport, C: Clock>(
             if cursor.is_none() || empty {
                 break;
             }
-            if cursor.as_deref().is_some_and(|at| !asked.insert(at.to_owned())) {
+            if cursor
+                .as_deref()
+                .is_some_and(|at| !asked.insert(at.to_owned()))
+            {
                 return Err(XrpcError::bad_gateway(format!(
                     "the foster knot keeps returning the same page of {collection} records, so \
                      its shadow can't be confirmed"
@@ -749,9 +767,13 @@ fn collect_blob_cids(value: &Ipld, found: &mut BTreeSet<BlobCid>) -> Result<(), 
             {
                 found.insert(BlobCid::new(*link).ok_or_else(|| link.to_string())?);
             }
-            fields.values().try_for_each(|field| collect_blob_cids(field, found))?;
+            fields
+                .values()
+                .try_for_each(|field| collect_blob_cids(field, found))?;
         }
-        Ipld::List(items) => items.iter().try_for_each(|item| collect_blob_cids(item, found))?,
+        Ipld::List(items) => items
+            .iter()
+            .try_for_each(|item| collect_blob_cids(item, found))?,
         _ => {}
     }
     Ok(())
@@ -768,11 +790,13 @@ async fn transfer_blobs<H: HttpTransport, C: Clock>(
         if matches!(converted.settled, knot_cobs::Settled::Superseded) {
             continue;
         }
-        let body: Ipld = serde_ipld_dagcbor::from_slice(converted.body.as_bytes()).map_err(
-            |error| XrpcError::internal(format!("a settled record body wouldn't decode: {error}")),
-        )?;
-        collect_blob_cids(&body, &mut wanted)
-            .map_err(|cid| XrpcError::bad_gateway(format!("a blob ref the store can't take: {cid}")))?;
+        let body: Ipld =
+            serde_ipld_dagcbor::from_slice(converted.body.as_bytes()).map_err(|error| {
+                XrpcError::internal(format!("a settled record body wouldn't decode: {error}"))
+            })?;
+        collect_blob_cids(&body, &mut wanted).map_err(|cid| {
+            XrpcError::bad_gateway(format!("a blob ref the store can't take: {cid}"))
+        })?;
     }
     if wanted.is_empty() {
         return Ok(());
@@ -793,19 +817,15 @@ async fn transfer_blobs<H: HttpTransport, C: Clock>(
         let bytes = fetch_blob(state, &url, &cid).await?;
         let claimed = ClaimedSize::new(bytes.len() as u64);
         let permit = lfs.handle.admission.admit(claimed).map_err(|error| {
-            XrpcError::internal(format!("the blob store can't take the transferred bytes: {error}"))
+            XrpcError::internal(format!(
+                "the blob store can't take the transferred bytes: {error}"
+            ))
         })?;
         let stored = Arc::clone(&lfs.handle.store);
         let target = repo.clone();
         let owned = oid.clone();
         run_blocking(move || {
-            let outcome = stored.put(
-                Pool::Attachments,
-                &target,
-                &owned,
-                claimed,
-                &mut &bytes[..],
-            );
+            let outcome = stored.put(Pool::Attachments, &target, &owned, claimed, &mut &bytes[..]);
             drop(permit);
             outcome.map_err(|error| XrpcError::internal(error.to_string()))
         })
@@ -962,10 +982,7 @@ async fn knot_doc_is_ours<H: HttpTransport, C: Clock>(
         })
 }
 
-async fn await_knot_doc<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    repo: &RepoDid,
-) {
+async fn await_knot_doc<H: HttpTransport, C: Clock>(state: &XrpcState<H, C>, repo: &RepoDid) {
     for _ in 0..KNOT_DOC_POLLS {
         if knot_doc_is_ours(state, repo).await {
             return;
@@ -983,11 +1000,14 @@ pub(crate) async fn get_json(
     url: Url,
     who: &str,
 ) -> Result<serde_json::Value, XrpcError> {
-    let response = http.execute(HttpRequest::get(url)).await.map_err(|error| {
-        XrpcError::bad_gateway(format!("the {who} is unreachable: {error}"))
-    })?;
+    let response = http
+        .execute(HttpRequest::get(url))
+        .await
+        .map_err(|error| XrpcError::bad_gateway(format!("the {who} is unreachable: {error}")))?;
     if response.status == StatusCode::TOO_MANY_REQUESTS {
-        return Err(XrpcError::throttled(format!("the {who} is rate-limiting the handover")));
+        return Err(XrpcError::throttled(format!(
+            "the {who} is rate-limiting the handover"
+        )));
     }
     if !response.status.is_success() {
         return Err(XrpcError::bad_gateway(format!(
@@ -1206,7 +1226,13 @@ async fn drain_batch<H: HttpTransport, C: Clock>(
             foster_down = drain.foster_down,
             "the foster knot keeps answering with gateway errors, so the remaining handovers wait for the next boot"
         );
-        return (folded.unfinished, Drain { parked: true, ..drain });
+        return (
+            folded.unfinished,
+            Drain {
+                parked: true,
+                ..drain
+            },
+        );
     };
     tracing::error!(
         attempts = drain.attempts,

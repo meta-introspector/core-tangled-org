@@ -3,7 +3,7 @@ use std::ops::ControlFlow;
 use std::time::Instant;
 
 use gix::bstr::ByteSlice;
-use knot_types::{BranchName, OriginUrl, Oid, RepoPath, TagName, UnixSeconds};
+use knot_types::{BranchName, Oid, OriginUrl, RepoPath, TagName, UnixSeconds};
 
 use crate::error::{GitError, backend};
 use crate::objects::{Commit, CommitRange, EntryKind, Identity, identity, map_kind};

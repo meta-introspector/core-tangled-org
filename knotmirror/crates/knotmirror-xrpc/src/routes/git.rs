@@ -4,7 +4,6 @@ use std::time::{Duration, Instant};
 
 use axum::extract::State;
 use bobbin_knot_proxy::KnotHost;
-use knotmirror_git::repo_ext::{MergeError, RepositoryExt as _};
 use gix::ObjectId;
 use gix::bstr::ByteSlice as _;
 use gix::revision::plumbing::Spec as RevSpec;
@@ -16,6 +15,7 @@ use jacquard_common::service_auth::ServiceAuthClaims;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::string::Datetime;
 use jacquard_identity::resolver::IdentityResolver as _;
+use knotmirror_git::repo_ext::{MergeError, RepositoryExt as _};
 use lexicons::org_tangled::temp::git::{
     delete_branch, list_commits, list_commits_by_ref, sync_fork,
 };
@@ -1217,8 +1217,8 @@ fn build_pack(
 #[cfg(test)]
 mod diff_tests {
     use super::*;
-    use knotmirror_git::layout::Layout;
     use jacquard_common::types::did::Did;
+    use knotmirror_git::layout::Layout;
     use std::path::Path;
     use std::process::Command;
 

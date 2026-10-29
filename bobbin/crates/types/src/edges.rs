@@ -93,9 +93,9 @@ fn upgrade_bare_string_titles(value: &mut serde_json::Value) -> bool {
             }
             upgraded
         }
-        serde_json::Value::Array(items) => items
-            .iter_mut()
-            .fold(false, |upgraded, item| upgrade_bare_string_titles(item) | upgraded),
+        serde_json::Value::Array(items) => items.iter_mut().fold(false, |upgraded, item| {
+            upgrade_bare_string_titles(item) | upgraded
+        }),
         _ => false,
     }
 }
@@ -115,13 +115,13 @@ impl Record {
     ) -> Result<Self, ExtractError> {
         macro_rules! parse {
             ($variant:ident) => {
-                Ok(Self::$variant(
-                    serde_json::from_slice(bytes).or_else(|canon_err| {
+                Ok(Self::$variant(serde_json::from_slice(bytes).or_else(
+                    |canon_err| {
                         normalize_legacy_titles(bytes)
                             .and_then(|upgraded| serde_json::from_slice(&upgraded).ok())
                             .ok_or(canon_err)
-                    })?,
-                ))
+                    },
+                )?))
             };
         }
         match nsid.as_ref() {

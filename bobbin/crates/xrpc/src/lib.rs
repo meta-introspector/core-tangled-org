@@ -34,7 +34,9 @@ use bobbin_resolver::{HydrantClient, IdentityResolveError, IdentityResolver, Rep
 use bobbin_runtime::{ReqwestHttp, UnixMicros};
 use bobbin_search::{ActorIndex, ActorIndexError, SearchReader};
 use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
-use bobbin_types::edges::{REPO_SOURCE_EDGE_KIND, SUBSCRIPTION_IGNORE_KIND, normalize_legacy_titles};
+use bobbin_types::edges::{
+    REPO_SOURCE_EDGE_KIND, SUBSCRIPTION_IGNORE_KIND, normalize_legacy_titles,
+};
 use bobbin_types::edges::{TICKET_ISSUE_KIND, TICKET_PULL_KIND, ticket_editor};
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
 use bobbin_types::org_tangled::actor::profile::{Profile, ProfileGetRecordOutput, ProfileRecord};
@@ -52,6 +54,7 @@ use bobbin_types::org_tangled::key::ssh_key::{SshKey, SshKeyGetRecordOutput, Ssh
 use bobbin_types::org_tangled::label::definition::{
     Definition as LabelDefinition, DefinitionRecord as LabelDefinitionRecord,
 };
+use bobbin_types::org_tangled::repo::artifact::{Artifact, ArtifactRecord};
 use bobbin_types::org_tangled::repo::manifest::{
     Manifest, ManifestGetRecordOutput, ManifestRecord,
 };
@@ -59,7 +62,6 @@ use bobbin_types::org_tangled::review::patch::{Patch, PatchRecord};
 use bobbin_types::org_tangled::snippet::string::{
     SnippetString, SnippetStringGetRecordOutput, SnippetStringRecord,
 };
-use bobbin_types::org_tangled::repo::artifact::{Artifact, ArtifactRecord};
 use bobbin_types::org_tangled::track::ticket::{Ticket, TicketGetRecordOutput, TicketRecord};
 use bobbin_types::record::RecordBody;
 
@@ -3722,7 +3724,10 @@ async fn list_tags_with_artifacts(
     };
     let mut body: serde_json::Value = read_upstream_json(upstream, MAX_TAGS_BYTES).await?;
     let mut artifacts = artifacts_by_oid(&state, repo).await;
-    if let Some(tags) = body.get_mut("tags").and_then(serde_json::Value::as_array_mut) {
+    if let Some(tags) = body
+        .get_mut("tags")
+        .and_then(serde_json::Value::as_array_mut)
+    {
         for tag in tags {
             let Some(views) = tag
                 .get("oid")

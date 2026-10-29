@@ -764,20 +764,12 @@ async fn addressing_variants_land_for_rkey_and_tid_repos() {
     let tid_target = tid_repo_did();
     let rkey_variants = [
         format!("ssh://git@127.0.0.1:{port}/{}/{}", owner(), repo_name()),
-        format!(
-            "ssh://git@127.0.0.1:{port}/{}/{}.git",
-            owner(),
-            repo_name()
-        ),
+        format!("ssh://git@127.0.0.1:{port}/{}/{}.git", owner(), repo_name()),
         format!("ssh://git@127.0.0.1:{port}/nel.pet/{}", repo_name()),
         format!("ssh://git@127.0.0.1:{port}/{}", repo_did()),
     ];
     let tid_variants = [
-        format!(
-            "ssh://git@127.0.0.1:{port}/{}/{}",
-            owner(),
-            tid_repo_name()
-        ),
+        format!("ssh://git@127.0.0.1:{port}/{}/{}", owner(), tid_repo_name()),
         format!(
             "ssh://git@127.0.0.1:{port}/{}/{}.git",
             owner(),

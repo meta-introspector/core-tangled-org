@@ -90,12 +90,15 @@ sudo sh -c 'set -a; . /etc/knot/knot.env; set +a; exec knot-migrate \
   --env-file  /home/git/.knot.env \
   --host-key  /etc/ssh/ssh_host_ed25519_key \
   --plc-url   https://plc.directory \
+  --contact-email  ops@oyster.cafe \
   --target    /var/lib/knot \
   --dry-run'
 ```
 
 The `--env-file` gives your hostname and repository scan path,
 so you don't have to repeat them.
+The contact email lands in the rendered config's `[contact]` section,
+and comes out of `KNOT_CONTACT_EMAIL` in the env file when the flag stays off.
 `--dry-run` won't touch the target,
 though SQLite will still add `knotserver.db-shm` and `knotserver.db-wal`
 beside a write-ahead-log database even to read it.

@@ -233,7 +233,10 @@ pub struct MaintenanceConfig {
     pub interval_secs: u64,
 
     /// Repos whose reachable set exceeds this many objects are not repacked.
-    #[config(env = "KNOTMIRROR_MAINTENANCE_REPACK_MAX_OBJECTS", default = 16_000_000)]
+    #[config(
+        env = "KNOTMIRROR_MAINTENANCE_REPACK_MAX_OBJECTS",
+        default = 16_000_000
+    )]
     pub repack_max_objects: u64,
 
     #[config(env = "KNOTMIRROR_MAINTENANCE_REPACK_GEOMETRIC_FACTOR", default = 2)]

@@ -108,7 +108,9 @@ fn names_reserved(refspec: &str) -> bool {
 }
 
 pub(crate) fn warming_for(projection: &str) -> XrpcError {
-    XrpcError::warming(format!("{projection} projection is still warming, please retry shortly"))
+    XrpcError::warming(format!(
+        "{projection} projection is still warming, please retry shortly"
+    ))
 }
 
 pub(crate) fn warming() -> XrpcError {
@@ -1494,11 +1496,7 @@ fn pinned_modified(modified_secs: i64) -> std::time::SystemTime {
     std::time::UNIX_EPOCH + std::time::Duration::from_secs(modified_secs.max(0) as u64)
 }
 
-pub(crate) fn reconcile_if_range(
-    request: &mut Request,
-    etag: &str,
-    modified_secs: Option<i64>,
-) {
+pub(crate) fn reconcile_if_range(request: &mut Request, etag: &str, modified_secs: Option<i64>) {
     let Some(value) = request
         .headers()
         .get(header::IF_RANGE)
@@ -1508,10 +1506,14 @@ pub(crate) fn reconcile_if_range(
     else {
         return;
     };
-    let resumes = match (value.starts_with('"') || value.starts_with("W/"), modified_secs) {
+    let resumes = match (
+        value.starts_with('"') || value.starts_with("W/"),
+        modified_secs,
+    ) {
         (true, _) => value.starts_with('"') && value == etag,
-        (false, Some(secs)) => httpdate::parse_http_date(&value)
-            .is_ok_and(|client| client == pinned_modified(secs)),
+        (false, Some(secs)) => {
+            httpdate::parse_http_date(&value).is_ok_and(|client| client == pinned_modified(secs))
+        }
         (false, None) => false,
     };
     let headers = request.headers_mut();

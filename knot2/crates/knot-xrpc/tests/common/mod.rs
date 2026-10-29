@@ -659,7 +659,12 @@ impl World {
                     let knot = knots_of.lock().unwrap().get(&did).cloned();
                     did_doc_at(
                         &did,
-                        &pds_of.lock().unwrap().get(&did).cloned().unwrap_or_else(default_pds),
+                        &pds_of
+                            .lock()
+                            .unwrap()
+                            .get(&did)
+                            .cloned()
+                            .unwrap_or_else(default_pds),
                         knot.as_deref(),
                     )
                 }
@@ -786,8 +791,12 @@ impl World {
             &state.knot_service_url,
         );
         let router = match fostering {
-            true => knot_xrpc::router(Arc::clone(&state))
-                .merge(knot_xrpc::foster::router(Arc::clone(&state), false, false, liar)),
+            true => knot_xrpc::router(Arc::clone(&state)).merge(knot_xrpc::foster::router(
+                Arc::clone(&state),
+                false,
+                false,
+                liar,
+            )),
             false => knot_xrpc::router(Arc::clone(&state)),
         }
         .route(

@@ -34,6 +34,7 @@ options:
   --target <dir>          knot data directory to create
   --hostname <host>       knot hostname, defaults to KNOT_SERVER_HOSTNAME
   --plc-url <url>         PLC directory, defaults to KNOT_SERVER_PLC_URL
+  --contact-email <addr>  knot contact email, defaults to KNOT_CONTACT_EMAIL
   --object-format <fmt>   sha1 or sha256 for repos knot creates, default sha1
   --master-key-env <name> env var holding the base64 master key, default KNOT_MASTER_KEY
   --consume-source        move the source repos into place instead of copying them,
@@ -78,9 +79,7 @@ enum MigrateError {
     Refused(Refusals),
     #[error("the rehearsal lists what the migration still needs")]
     RehearsalIncomplete,
-    #[error(
-        "the migration skipped {count} repos, each with its reason in the skip list above"
-    )]
+    #[error("the migration skipped {count} repos, each with its reason in the skip list above")]
     SkippedRepos { count: usize },
     #[error("{context}: {source}")]
     Io {
@@ -146,6 +145,7 @@ struct Args {
     target: PathBuf,
     hostname: Option<String>,
     plc_url: Option<String>,
+    contact_email: Option<String>,
     object_format: ObjectFormat,
     master_key_env: MasterKeyEnv,
     source_policy: SourcePolicy,
@@ -162,7 +162,7 @@ struct Switches {
     force_host_key: bool,
 }
 
-const KNOWN_FLAGS: [&str; 9] = [
+const KNOWN_FLAGS: [&str; 10] = [
     "source-db",
     "source-repos",
     "env-file",
@@ -170,6 +170,7 @@ const KNOWN_FLAGS: [&str; 9] = [
     "target",
     "hostname",
     "plc-url",
+    "contact-email",
     "object-format",
     "master-key-env",
 ];
@@ -260,6 +261,7 @@ fn parse_args(args: &[String]) -> Result<Args, MigrateError> {
         target: required("target", take("target"))?.into(),
         hostname: take("hostname"),
         plc_url: take("plc-url"),
+        contact_email: take("contact-email"),
         object_format,
         master_key_env: take("master-key-env")
             .map_or_else(|| MasterKeyEnv::new("KNOT_MASTER_KEY"), MasterKeyEnv::new)
@@ -342,6 +344,20 @@ fn run(args: &[String]) -> Result<(), MigrateError> {
         .ok_or_else(|| {
             MigrateError::Usage(format!("PLC directory {plc_url} isn't an https URL"))
         })?;
+    let contact_email = args
+        .contact_email
+        .clone()
+        .or_else(|| env.get("KNOT_CONTACT_EMAIL").map(str::to_string))
+        .ok_or_else(|| {
+            MigrateError::Usage(
+                "--contact-email is required when the env file specifies none".to_string(),
+            )
+        })?;
+    if !knot_config::is_contact_email(&contact_email) {
+        return Err(MigrateError::Usage(format!(
+            "--contact-email must be a contact email, not {contact_email}"
+        )));
+    }
     let source_repos = args
         .source_repos
         .clone()
@@ -432,7 +448,14 @@ fn run(args: &[String]) -> Result<(), MigrateError> {
             Err(MigrateError::Refused(refusals))
         }
         (false, true) => {
-            let written = materialize(&args, &hostname, &plc_directory, &source_repos, &mapping)?;
+            let written = materialize(
+                &args,
+                &hostname,
+                &plc_directory,
+                &contact_email,
+                &source_repos,
+                &mapping,
+            )?;
             report(
                 &mapping,
                 orphan_alias_count,
@@ -511,6 +534,7 @@ fn materialize(
     args: &Args,
     hostname: &KnotHostname,
     plc_directory: &Url,
+    contact_email: &str,
     source_repos: &Path,
     mapping: &Mapping,
 ) -> Result<Written, MigrateError> {
@@ -567,6 +591,7 @@ fn materialize(
     let config = emit::render_config(&ConfigValues {
         hostname: hostname.clone(),
         admins: vec![mapping.knot_owner.clone()],
+        contact_email: contact_email.to_string(),
         scan_path,
         ssh_host_key_file: host_key_destination,
         sealed_key_file,
@@ -620,6 +645,7 @@ mod tests {
     fn every_switch_is_off_until_it_is_named() {
         let off = parse(&["--source-db=/db", "--target=/t"]).unwrap();
         assert!(!off.dry_run);
+        assert_eq!(off.contact_email, None);
         assert!(!off.skip_unreadable);
         assert_eq!(off.source_policy, SourcePolicy::Preserve);
         assert_eq!(

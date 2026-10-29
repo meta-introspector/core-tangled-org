@@ -149,7 +149,6 @@ impl KeyMaterial {
 #[serde(transparent)]
 struct EncodedSecret(String);
 
-
 #[derive(Serialize, Deserialize)]
 struct VaultFile {
     version: u32,

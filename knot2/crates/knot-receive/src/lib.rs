@@ -285,10 +285,8 @@ fn skip_escape(chars: &mut std::iter::Peekable<impl Iterator<Item = char>>) {
         Some('[') => {
             chars.find(|c| ('@'..='~').contains(c));
         }
-        Some(']') => {
-            if chars.find(|c| matches!(c, '\u{7}' | '\u{1b}')) == Some('\u{1b}') {
-                chars.next_if_eq(&'\\');
-            }
+        Some(']') if chars.find(|c| matches!(c, '\u{7}' | '\u{1b}')) == Some('\u{1b}') => {
+            chars.next_if_eq(&'\\');
         }
         _ => {}
     }

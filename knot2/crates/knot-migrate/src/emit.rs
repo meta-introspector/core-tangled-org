@@ -661,6 +661,7 @@ impl std::fmt::Display for MasterKeyEnv {
 pub struct ConfigValues {
     pub hostname: KnotHostname,
     pub admins: Vec<AccountDid>,
+    pub contact_email: String,
     pub scan_path: PathBuf,
     pub ssh_host_key_file: PathBuf,
     pub sealed_key_file: PathBuf,
@@ -705,6 +706,10 @@ pub fn render_config(values: &ConfigValues) -> Result<String, EmitError> {
         (
             ("atproto", "plc_directory"),
             quote(values.plc_directory.as_str()),
+        ),
+        (
+            ("contact", "email"),
+            quote(&values.contact_email),
         ),
     ]
     .into_iter()

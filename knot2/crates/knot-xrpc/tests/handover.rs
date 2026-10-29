@@ -352,7 +352,11 @@ async fn an_upgrading_knot_pulls_its_records_back_and_goes_green() {
         !local_cob_refs(&upgrade).is_empty(),
         "the cob refs came over with the objects"
     );
-    assert_eq!(sink.len(), 2, "a transiently rejected ack is retried in the session, which still ends green");
+    assert_eq!(
+        sink.len(),
+        2,
+        "a transiently rejected ack is retried in the session, which still ends green"
+    );
     let ack = &sink.bodies.lock()[0];
     assert_eq!(ack["repoDid"], REPO);
     assert_eq!(ack["records"], 1);
@@ -476,7 +480,11 @@ async fn a_repo_the_foster_knot_doesnt_host_settles_without_an_ack() {
             .exists(),
         "an real, non-shadowed repo is happily in the right place forever, like never queried for again"
     );
-    assert_eq!(sink.len(), 0, "lack of records returned back to us, so we don't ack");
+    assert_eq!(
+        sink.len(),
+        0,
+        "lack of records returned back to us, so we don't ack"
+    );
     let git = upgrade.layout.open(&repo_did()).unwrap();
     assert_eq!(
         CobStore::new(&git).cobs().unwrap().len(),
@@ -664,7 +672,11 @@ async fn empty_seed_still_fosters_manifest() {
     let (status, body) = post_seed(&foster, serde_json::json!([])).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["did"], REPO, "the shadow hosts the supplied repo DID");
-    assert_eq!(body["results"], serde_json::json!([]), "no records, no results");
+    assert_eq!(
+        body["results"],
+        serde_json::json!([]),
+        "no records, no results"
+    );
 }
 
 #[tokio::test]
@@ -718,7 +730,11 @@ async fn a_social_write_onto_a_shadow_repo_is_refused() {
 }
 
 async fn ticketed_pair(refuse_first: usize) -> (World, std::net::SocketAddr, AckSink, World) {
-    handover_pair(serde_json::json!([ticket_record("a feral pearl")]), refuse_first).await
+    handover_pair(
+        serde_json::json!([ticket_record("a feral pearl")]),
+        refuse_first,
+    )
+    .await
 }
 
 fn ticket_path() -> String {
@@ -726,7 +742,10 @@ fn ticket_path() -> String {
 }
 
 async fn ticket_cid(world: &World) -> String {
-    common::get_json(world, &ticket_path()).await["cid"].as_str().unwrap().to_string()
+    common::get_json(world, &ticket_path()).await["cid"]
+        .as_str()
+        .unwrap()
+        .to_string()
 }
 
 async fn delete_ticket(world: &World) {
@@ -781,7 +800,9 @@ async fn deleted_pulled_ticket_stays_deleted_through_reconcile() {
 
     let state = std::sync::Arc::clone(&upgrade.state);
     let surfaces = knot_xrpc::materialize::enable_surfaces;
-    let failed = tokio::task::spawn_blocking(move || surfaces(&state)).await.unwrap();
+    let failed = tokio::task::spawn_blocking(move || surfaces(&state))
+        .await
+        .unwrap();
     assert_eq!(failed, 0, "the reconcile pass after a delete stays green");
 
     let (status, error) = common::get_error(&upgrade, &ticket_path()).await;
@@ -793,39 +814,58 @@ async fn deleted_pulled_ticket_stays_deleted_through_reconcile() {
 async fn delete_during_crashed_handover_doesnt_wedge_replay() {
     let (_foster, foster_addr, sink, upgrade) = ticketed_pair(3).await;
     let first = trigger(&upgrade, foster_addr).await;
-    assert_eq!(first["state"], "running", "the rejected ack leaves it pending");
+    assert_eq!(
+        first["state"], "running",
+        "the rejected ack leaves it pending"
+    );
 
     delete_ticket(&upgrade).await;
 
     let second = trigger(&upgrade, foster_addr).await;
-    assert_eq!(second["state"], "done", "the replay converges past the delete: {second}");
+    assert_eq!(
+        second["state"], "done",
+        "the replay converges past the delete: {second}"
+    );
     assert_eq!(sink.len(), 4, "the ack goes out once the delete settles");
     assert_retired(&upgrade);
 
     let (status, error) = common::get_error(&upgrade, &ticket_path()).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
-    assert_eq!(error, "RecordNotFound", "the origin's delete outlives the handover");
+    assert_eq!(
+        error, "RecordNotFound",
+        "the origin's delete outlives the handover"
+    );
 }
 
 #[tokio::test]
 async fn edit_during_crashed_handover_survives_replay() {
     let (foster, foster_addr, sink, upgrade) = ticketed_pair(3).await;
     let first = trigger(&upgrade, foster_addr).await;
-    assert_eq!(first["state"], "running", "the rejected ack leaves it pending");
+    assert_eq!(
+        first["state"], "running",
+        "the rejected ack leaves it pending"
+    );
 
     edit_ticket(&upgrade).await;
 
     let second = trigger(&upgrade, foster_addr).await;
-    assert_eq!(second["state"], "done", "the replay goes green over the edit: {second}");
+    assert_eq!(
+        second["state"], "done",
+        "the replay goes green over the edit: {second}"
+    );
     assert_eq!(sink.len(), 4, "the ack goes out once the edit settles");
     assert_retired(&upgrade);
 
     let fetched = common::get_json(&upgrade, &ticket_path()).await;
-    assert_eq!(fetched["value"]["title"]["text"], "an edited pearl",
-        "the origin's edit outlives the handover");
+    assert_eq!(
+        fetched["value"]["title"]["text"], "an edited pearl",
+        "the origin's edit outlives the handover"
+    );
     let shadow = common::get_json(&foster, &ticket_path()).await;
-    assert_ne!(fetched["cid"], shadow["cid"],
-        "the origin serves the edit, not the shadow's version");
+    assert_ne!(
+        fetched["cid"], shadow["cid"],
+        "the origin serves the edit, not the shadow's version"
+    );
 }
 
 #[tokio::test]
@@ -836,9 +876,14 @@ async fn finished_handover_drops_seed_refs() {
     assert_cid_parity(&foster, &upgrade, COLLECTION, RKEY).await;
 
     let refs = local_cob_refs(&upgrade);
-    assert!(refs.keys().all(|name| !name.contains("temp.seed")),
-        "the transport refs go away once the handover is green: {refs:?}");
-    assert!(!refs.is_empty(), "the repo's own manifest and ticket cobs stay behind");
+    assert!(
+        refs.keys().all(|name| !name.contains("temp.seed")),
+        "the transport refs go away once the handover is green: {refs:?}"
+    );
+    assert!(
+        !refs.is_empty(),
+        "the repo's own manifest and ticket cobs stay behind"
+    );
 }
 
 fn regress_foster_refs(world: &World, prior: &BTreeMap<String, String>) {
@@ -885,11 +930,20 @@ async fn a_regressed_foster_ref_cant_pull_the_local_ref_backwards() {
     std::fs::remove_file(settled_path(&upgrade, &repo_did())).unwrap();
     let outcome = trigger(&upgrade, foster_addr).await;
     assert_eq!(outcome["state"], "running", "{outcome}");
-    assert!(outcome["error"].as_str().unwrap().contains("while the knot's graph recorded"),
-        "the green check catches the regressed foster ref: {outcome}");
-    assert!(after_second.iter().filter(|(name, _)| !name.contains("temp.seed"))
-        .all(|(name, target)| local_cob_refs(&upgrade).get(name) == Some(target)),
-        "the local refs keep the newer tips");
+    assert!(
+        outcome["error"]
+            .as_str()
+            .unwrap()
+            .contains("while the knot's graph recorded"),
+        "the green check catches the regressed foster ref: {outcome}"
+    );
+    assert!(
+        after_second
+            .iter()
+            .filter(|(name, _)| !name.contains("temp.seed"))
+            .all(|(name, target)| local_cob_refs(&upgrade).get(name) == Some(target)),
+        "the local refs keep the newer tips"
+    );
 }
 
 fn hanging_ack_edge() -> axum::Router {
@@ -1233,7 +1287,8 @@ async fn un_acked_shadow_will_mint_n_erase_via_admin() {
     )
     .await;
     assert_eq!(
-        status, StatusCode::OK,
+        status,
+        StatusCode::OK,
         "re-mint must succeed: {}",
         String::from_utf8_lossy(&raw)
     );
@@ -1263,7 +1318,8 @@ async fn un_acked_shadow_will_mint_n_erase_via_admin() {
     )
     .await;
     assert_eq!(
-        status, StatusCode::OK,
+        status,
+        StatusCode::OK,
         "admin-erase must succeed: {}",
         String::from_utf8_lossy(&raw)
     );
@@ -1271,7 +1327,8 @@ async fn un_acked_shadow_will_mint_n_erase_via_admin() {
     assert!(body["results"][0]["error"].is_null(), "{body}");
     let (status, _, gone) = common::get(&world, &ticket_path()).await;
     assert_eq!(
-        status, StatusCode::BAD_REQUEST,
+        status,
+        StatusCode::BAD_REQUEST,
         "erased record no longer served: {}",
         String::from_utf8_lossy(&gone)
     );
@@ -1283,7 +1340,8 @@ async fn un_acked_shadow_will_mint_n_erase_via_admin() {
     assert_eq!(failed, 0, "boot pass reconciles state");
     let (status, _, _) = common::get(&world, &ticket_path()).await;
     assert_eq!(
-        status, StatusCode::BAD_REQUEST,
+        status,
+        StatusCode::BAD_REQUEST,
         "restart doesn't resurrect the erased record"
     );
     let bounds = knot_events::ReplayBounds::new(

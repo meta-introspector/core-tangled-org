@@ -14,8 +14,8 @@ use knot_cob::{
 };
 use knot_cobs::{
     Artifact, Comment, Creation, Editing, Erasure, LabelDef, LabelDefChange, Manifest,
-    ManifestChange, Opening, Patch, Reaction, SocialBody, SocialChange, SocialCob,
-    SocialObject, Ticket, TicketChange,
+    ManifestChange, Opening, Patch, Reaction, SocialBody, SocialChange, SocialCob, SocialObject,
+    Ticket, TicketChange,
 };
 use knot_git::{CommitRange, Repo};
 use knot_index::{Resolved, SocialEntry};
@@ -44,8 +44,7 @@ use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
     AccountDid, AtUri, BranchName, ChangeId, CobId, ContributionPermission, ContributionPolicy,
     Decision, MstKey, Oid, OwnerDid, RecordAddress, RecordBody, RecordCid, RecordCollection,
-    RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, SubjectNumber, Tid, TypeName,
-    UnixSeconds,
+    RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, SubjectNumber, Tid, TypeName, UnixSeconds,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -77,8 +76,7 @@ pub(crate) const LIST_RECORD_VERSIONS_ROUTE: &str = "/xrpc/org.tangled.repo.list
 
 const NOT_STATE_AUTHORITY: &str = "State changes belong to the ticket's author or a maintainer";
 const NOT_ASSIGN_AUTHORITY: &str = "Assignees belong to a maintainer";
-const STILL_MOVING: &str =
-    "This repository is still moving to this knot, so it can't take new issues or pulls yet. Please try again in a few minutes.";
+const STILL_MOVING: &str = "This repository is still moving to this knot, so it can't take new issues or pulls yet. Please try again in a few minutes.";
 
 pub(crate) const COLLABORATE_REMEDY: &str = "Please ask the repo owner to add you as a collaborator, or to open the contribution policy to members or anyone, thanks.";
 
@@ -377,6 +375,13 @@ impl MarkupInput {
         let unusable = |what: &'static str| {
             move |error| XrpcError::invalid_request(format!("{whose} {what} is unusable: {error}"))
         };
+        let bare =
+            self.text.trim().is_empty() && self.blobs.as_ref().is_none_or(|blobs| blobs.is_empty());
+        if bare {
+            return Err(XrpcError::invalid_request(format!(
+                "{whose} text is unusable: empty, with no attachments"
+            )));
+        }
         let text = MarkdownBody::new(self.text).map_err(unusable("text"))?;
         Ok(CommentMarkup::new(text, self.blobs))
     }
@@ -1057,7 +1062,9 @@ pub(crate) fn convert_seeded(
             .collect::<Result<Vec<_>, XrpcError>>()?;
         let body = tree_body(&store, &seed_type, version.object, version.produces)?
             .ok_or_else(|| XrpcError::internal("a seeded record has no body"))?;
-        let taken = spent.entry(version.address.collection().clone()).or_default();
+        let taken = spent
+            .entry(version.address.collection().clone())
+            .or_default();
         let number = match seeded_number
             .filter(|number| !taken.get(number).is_some_and(|at| at != &version.address))
         {
@@ -1141,7 +1148,9 @@ fn seeded_parent(
     body: &RecordBody,
 ) -> Result<Option<RecordAddress>, XrpcError> {
     match address.collection() {
-        collection if *collection == comment_collection() || *collection == reaction_collection() => {
+        collection
+            if *collection == comment_collection() || *collection == reaction_collection() =>
+        {
             let subject = knot_cobs::stored_subject(body).map_err(|error| {
                 XrpcError::bad_gateway(format!(
                     "the foster knot serves {} whose subject won't decode: {error}",
@@ -1153,7 +1162,6 @@ fn seeded_parent(
         _ => Ok(None),
     }
 }
-
 
 pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
@@ -1196,9 +1204,14 @@ pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
         .filter(|collection| !collections.contains(collection))
         .collect();
     collections.extend(missing);
+    let erased: Vec<MstKey> = entries
+        .iter()
+        .filter(|entry| entry.state.erased())
+        .map(|entry| entry.address.mst_key())
+        .collect();
     let unheld: Vec<_> = fostered
         .into_iter()
-        .filter(|(key, _, _)| !records.due.contains_key(key))
+        .filter(|(key, _, _)| !records.due.contains_key(key) && !erased.contains(key))
         .collect();
     records = unheld
         .into_iter()
@@ -1225,14 +1238,17 @@ pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
     })
 }
 
+type FosteredDue = (MstKey, RecordCollection, chain::Due);
+type FosteredState = (Vec<FosteredDue>, BTreeMap<Cid, Bytes>);
+type FosteredGraph = (Option<FosteredDue>, BTreeMap<Cid, Bytes>);
+
 fn fostered_state(
     store: &CobStore,
     git: &Repo,
     leaves: &BTreeMap<MstKey, Cid>,
-) -> Result<(Vec<(MstKey, RecordCollection, chain::Due)>, BTreeMap<Cid, Bytes>), XrpcError> {
+) -> Result<FosteredState, XrpcError> {
     let seed_type = crate::foster::seed_type_name();
-    let held = chain::tip(git)?
-        .map(|tip| knot_record::blocks::GitBlocks::at(git, tip.blocks));
+    let held = chain::tip(git)?.map(|tip| knot_record::blocks::GitBlocks::at(git, tip.blocks));
     let graphs = crate::foster::seeded_versions(store)?
         .into_iter()
         .map(|version| fostered_graph(store, &seed_type, held.as_ref(), leaves, version))
@@ -1253,16 +1269,15 @@ fn fostered_graph(
     held: Option<&knot_record::blocks::GitBlocks>,
     leaves: &BTreeMap<MstKey, Cid>,
     version: crate::foster::SeededVersion,
-) -> Result<
-    (
-        Option<(MstKey, RecordCollection, chain::Due)>,
-        BTreeMap<Cid, Bytes>,
-    ),
-    XrpcError,
-> {
+) -> Result<FosteredGraph, XrpcError> {
     let key = version.address.mst_key();
     let bodies: Vec<RecordBody> = store
-        .changes_of(seed_type, version.object, knot_cob::HistoryModel::Convergent, None)?
+        .changes_of(
+            seed_type,
+            version.object,
+            knot_cob::HistoryModel::Convergent,
+            None,
+        )?
         .changes
         .into_iter()
         .filter_map(|change| change.record.into_body())
@@ -1609,6 +1624,7 @@ where
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn open_keyed<B, H, C, F, K>(
     state: &Arc<XrpcState<H, C>>,
     session: Session,
@@ -1698,6 +1714,7 @@ fn vet_ticket_scope<H: HttpTransport, C: Clock>(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn ticket_body_of(
     prose: Prose,
     state: TicketState,
@@ -1928,8 +1945,7 @@ async fn artifact_open<H: HttpTransport, C: Clock>(
     repo: RepoDid,
     record: serde_json::Value,
 ) -> Result<Response, XrpcError> {
-    let (oid, name, artifact) =
-        typed::<ArtifactDraft>(record, &artifact_collection())?.parse()?;
+    let (oid, name, artifact) = typed::<ArtifactDraft>(record, &artifact_collection())?.parse()?;
     let session =
         crate::blobs::session_admitting_artifact(state, headers, method, repo, &artifact).await?;
     let record =
@@ -2523,14 +2539,12 @@ async fn label_def_open<H: HttpTransport, C: Clock>(
     record: serde_json::Value,
 ) -> Result<Response, XrpcError> {
     let collection = label_def_collection();
-    let slug = rkey
-        .and_then(|rkey| rkey.as_label_key())
-        .ok_or_else(|| {
-            XrpcError::invalid_request(
-                "a label def's record key is the slug the owner chooses; send that slug \
+    let slug = rkey.and_then(|rkey| rkey.as_label_key()).ok_or_else(|| {
+        XrpcError::invalid_request(
+            "a label def's record key is the slug the owner chooses; send that slug \
                  as the rkey",
-            )
-        })?;
+        )
+    })?;
     let def = typed::<LabelDefDraft>(record, &collection)?.parse(&collection)?;
     let session = session(state, headers, method, repo).await?;
     if !Opening::Ownership.decide(session.permission).is_allowed() {

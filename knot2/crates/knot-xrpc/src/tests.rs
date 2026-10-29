@@ -2548,7 +2548,10 @@ async fn assignees_belong_to_a_maintainer_and_round_trip() {
 
     let rejected = failed(
         ticket
-            .create(&world.stranger, assigned("kelp", json!([world.stranger.did])))
+            .create(
+                &world.stranger,
+                assigned("kelp", json!([world.stranger.did])),
+            )
             .await,
         StatusCode::FORBIDDEN,
     );
@@ -6235,8 +6238,15 @@ async fn a_sweep_as_wide_as_the_candidates_lands_every_genesis_in_one_pass() {
             .await,
         )
         .status();
-        assert_eq!(status, StatusCode::OK, "{name} registers despite the outage");
-        match state.index.resolve_repo(&owner, &RepoRkey::new(name).unwrap()) {
+        assert_eq!(
+            status,
+            StatusCode::OK,
+            "{name} registers despite the outage"
+        );
+        match state
+            .index
+            .resolve_repo(&owner, &RepoRkey::new(name).unwrap())
+        {
             Resolved::Ready(Some(did)) => dids.push(did),
             other => panic!("Repo wasn't registered despite the queue: {other:?}"),
         }

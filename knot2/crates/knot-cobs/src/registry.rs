@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use knot_cob::{
-    ChangePayload, Checkpoint, CobError, CobHome, CobStore, Evaluate, HistoryModel,
-    KnotAuthored, SnapshotStride, StateSize,
+    ChangePayload, Checkpoint, CobError, CobHome, CobStore, Evaluate, HistoryModel, KnotAuthored,
+    SnapshotStride, StateSize,
 };
 use knot_runtime::Signer;
 use knot_types::{

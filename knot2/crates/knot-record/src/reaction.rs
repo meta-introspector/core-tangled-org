@@ -24,7 +24,9 @@ pub struct ReactionKind {
 impl ReactionKind {
     pub fn new(value: &str) -> Result<Self, String> {
         if value.len() > MAX_REACTION_BYTES {
-            return Err(format!("reaction {value:?} is longer than {MAX_REACTION_BYTES} bytes"));
+            return Err(format!(
+                "reaction {value:?} is longer than {MAX_REACTION_BYTES} bytes"
+            ));
         }
         if value.graphemes(true).count() > 1 {
             return Err(format!("reaction {value:?} is longer than one grapheme"));

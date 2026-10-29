@@ -7,9 +7,7 @@ use std::path::Path;
 use knot_git::{
     EntryKind, Identity, Layout, NewCommit, RefUpdate, Repo, StagedAction, StagedChange,
 };
-use knot_maintenance::{
-    FullRepackInterval, GeometricFactor, Options, PruneGrace, ReflogRetention,
-};
+use knot_maintenance::{FullRepackInterval, GeometricFactor, Options, PruneGrace, ReflogRetention};
 use knot_types::{
     AuthorName, BranchName, Email, ObjectCount, ObjectFormat, Oid, RefName, RepoDid, UnixSeconds,
 };

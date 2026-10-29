@@ -35,7 +35,8 @@ impl StoredCid {
 }
 
 fn stored_ref(reference: StoredRef) -> Result<CommentRef, String> {
-    let (_, address) = RecordAddress::parse_at_uri(&reference.uri).map_err(|error| error.to_string())?;
+    let (_, address) =
+        RecordAddress::parse_at_uri(&reference.uri).map_err(|error| error.to_string())?;
     Ok(CommentRef::new(address, reference.cid.resolve()?))
 }
 
@@ -58,8 +59,8 @@ struct StoredComment {
 }
 
 fn decode_stored(body: &RecordBody) -> Result<Comment, String> {
-    let stored: StoredComment = serde_ipld_dagcbor::from_slice(body.as_bytes())
-        .map_err(|error| error.to_string())?;
+    let stored: StoredComment =
+        serde_ipld_dagcbor::from_slice(body.as_bytes()).map_err(|error| error.to_string())?;
     Ok(Comment {
         subject: stored.subject.cid.resolve()?,
         reply: stored.reply_to.map(stored_ref).transpose()?,

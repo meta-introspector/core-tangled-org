@@ -332,8 +332,9 @@ pub(crate) fn open_pack_file(
     let signature_len = std::fs::File::open(path)?.read(&mut signature).unwrap_or(0);
     match (signature_len, signature.as_slice()) {
         (0, _) => Err(PackError::Pack("packfile is empty".to_string())),
-        (_, b"PACK") => gix_pack::data::File::at(path, kind)
-            .map_err(|error| PackError::Pack(error.to_string())),
+        (_, b"PACK") => {
+            gix_pack::data::File::at(path, kind).map_err(|error| PackError::Pack(error.to_string()))
+        }
         _ => Err(PackError::Pack(
             "packfile is missing its PACK signature".to_string(),
         )),

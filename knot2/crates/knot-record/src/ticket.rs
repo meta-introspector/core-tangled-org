@@ -2,9 +2,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use jacquard_common::deps::codegen::unicode_segmentation::UnicodeSegmentation;
-use knot_types::{
-    AccountDid, BranchName, RecordBody, RecordBodyError, RefName, UnixSeconds,
-};
+use knot_types::{AccountDid, BranchName, RecordBody, RecordBodyError, RefName, UnixSeconds};
 use serde::{Deserialize, Serialize, Serializer};
 
 use crate::comment::{MarkdownEncoding, markdown_encoding};
@@ -176,6 +174,7 @@ pub struct TicketRecord {
 }
 
 impl TicketRecord {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         prose: Prose,
         state: TicketState,

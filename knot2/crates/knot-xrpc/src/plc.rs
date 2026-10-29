@@ -136,14 +136,18 @@ pub fn record_deletion(
     did: &RepoDid,
     deleted_at: UnixMicros,
 ) -> Result<(), XrpcError> {
-    edit_list(meta, &deleted_ref(), |accounts: &mut Vec<DeletedAccount>| {
-        accounts.retain(|account| account.did != did.as_str());
-        accounts.push(DeletedAccount {
-            did: did.as_str().to_owned(),
-            deleted_at_micros: deleted_at.get(),
-        });
-        true
-    })
+    edit_list(
+        meta,
+        &deleted_ref(),
+        |accounts: &mut Vec<DeletedAccount>| {
+            accounts.retain(|account| account.did != did.as_str());
+            accounts.push(DeletedAccount {
+                did: did.as_str().to_owned(),
+                deleted_at_micros: deleted_at.get(),
+            });
+            true
+        },
+    )
 }
 
 pub fn deleted_dids(meta: &Repo) -> Result<BTreeSet<RepoDid>, XrpcError> {
@@ -226,19 +230,18 @@ impl SweepMemory {
     }
 
     fn schedule(&mut self, did: &RepoDid, now_micros: UnixMicros) -> u32 {
-        let waiter = self
-            .waiting
-            .entry(did.clone())
-            .or_insert(Waiter {
-                attempts: 0,
-                due_at_micros: UnixMicros::new(0),
-            });
+        let waiter = self.waiting.entry(did.clone()).or_insert(Waiter {
+            attempts: 0,
+            due_at_micros: UnixMicros::new(0),
+        });
         waiter.attempts = waiter.attempts.saturating_add(1);
-        waiter.due_at_micros = UnixMicros::new(now_micros.get().saturating_add(
-            BACKOFF_BASE_MICROS
-                .saturating_mul(1u64 << waiter.attempts.saturating_sub(1).min(7))
-                .min(BACKOFF_CAP_MICROS),
-        ));
+        waiter.due_at_micros = UnixMicros::new(
+            now_micros.get().saturating_add(
+                BACKOFF_BASE_MICROS
+                    .saturating_mul(1u64 << waiter.attempts.saturating_sub(1).min(7))
+                    .min(BACKOFF_CAP_MICROS),
+            ),
+        );
         let attempts = waiter.attempts;
         if attempts >= MAX_ATTEMPTS {
             tracing::error!(
