@@ -115,7 +115,10 @@
 			: "flex min-h-screen flex-col bg-background-canvas text-foreground-default"}
 	>
 		{#if !isBareShell && !isWelcomeShell && !migrating}
-			<header class="top-0 z-20 w-full bg-background-default pt-[env(safe-area-inset-top)]">
+			<header
+				data-topbar
+				class="top-0 z-20 w-full bg-background-default pt-[env(safe-area-inset-top)]"
+			>
 				<Topbar
 					user={auth.currentUser}
 					accounts={auth.accounts}
