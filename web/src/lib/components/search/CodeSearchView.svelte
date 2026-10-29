@@ -2,6 +2,7 @@
 	import type { Did } from "@atcute/lexicons";
 	import { untrack } from "svelte";
 	import { resolve } from "$app/paths";
+	import ArrowLeft from "$icon/arrow-left";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { loginWithReturn } from "#lib/auth/guards.ts";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -102,7 +103,7 @@
 	{:else if search.error}
 		<ErrorBox label={search.error} />
 	{:else}
-		<div class="grid grid-cols-1 gap-md">
+		<div class="grid grid-cols-1 gap-sm">
 			{#each search.results as result (`${result.repo.did}/${result.commit}/${result.path}`)}
 				{#if repo}
 					<FileMatch {result} />
@@ -144,8 +145,13 @@
 {/snippet}
 
 {#if repo}
-	<Card border={false} class="flex flex-col gap-md edge-ring-inset">
-		<SearchBar type="code" bind:query={draft} placeholder="Find files or code..." />
+	<Card class="flex flex-col gap-sm">
+		<div class="grid grid-cols-[auto_1fr] items-center gap-sm">
+			<Button href={resolve(`/${repo.ownerHandle}/${repo.repoName}` as "/")} icon={ArrowLeft}>
+				Back
+			</Button>
+			<SearchBar type="code" bind:query={draft} placeholder="Find files or code..." />
+		</div>
 		{@render resultsList()}
 	</Card>
 {:else}
