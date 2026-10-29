@@ -21,7 +21,7 @@ const MAX_SYMREF_DEPTH: usize = 5;
 const ADVERT_BYTES_PER_REF: u64 = 128;
 
 fn tuned(mut git: gix::Repository) -> gix::Repository {
-    git.object_cache_size_if_unset(knot_resource::object_cache_bytes());
+    git.object_cache_size_if_unset(knot_resource::object_cache_bytes().get() as usize);
     pin_reflog_identity(&mut git);
     git
 }
@@ -98,7 +98,7 @@ fn advert_cache() -> &'static Arc<AdvertCache> {
     static CACHE: OnceLock<Arc<AdvertCache>> = OnceLock::new();
     CACHE.get_or_init(|| {
         let cache = Arc::new(Moka::by_weight(
-            Weight::new(knot_resource::advert_cache_bytes()),
+            Weight::new(knot_resource::advert_cache_bytes().get()),
             |refs: &Arc<Vec<RefRecord>>| {
                 Weight::new(
                     (refs.len() as u64)
@@ -118,10 +118,6 @@ fn safe_component(part: &str) -> bool {
 
 pub fn repo_shard(did: &RepoDid) -> Result<PathBuf, GitError> {
     shard_components(did.as_str())
-}
-
-pub fn knot_shard(knot: &KnotId) -> Result<PathBuf, GitError> {
-    shard_components(knot.as_str())
 }
 
 fn shard_components(did: &str) -> Result<PathBuf, GitError> {
@@ -276,10 +272,14 @@ pub(crate) fn init_bare_with_format(
     .map_err(|error| error.to_string())
 }
 
-fn staging_path(parent: &Path) -> PathBuf {
+pub(crate) fn nonce_dir(parent: &Path, prefix: &str) -> PathBuf {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nonce = COUNTER.fetch_add(1, Ordering::Relaxed);
-    parent.join(format!(".knot-staging.{}.{}", std::process::id(), nonce))
+    parent.join(format!("{prefix}{}.{nonce}", std::process::id()))
+}
+
+fn staging_path(parent: &Path) -> PathBuf {
+    nonce_dir(parent, ".knot-staging.")
 }
 
 fn init_bare_idempotent(path: PathBuf) -> Result<Repo, GitError> {
@@ -322,17 +322,15 @@ pub struct RefRecord {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PackHash(String);
+pub struct PackHash(Oid);
 
 impl PackHash {
-    pub fn new(value: impl Into<String>) -> Option<Self> {
-        let value = value.into();
-        (matches!(value.len(), 40 | 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
-            .then_some(Self(value))
+    pub fn new(value: &str) -> Option<Self> {
+        Oid::from_hex(value).ok().map(Self)
     }
 
-    pub fn as_str(&self) -> &str {
-        &self.0
+    pub fn to_hex(&self) -> String {
+        self.0.to_hex()
     }
 }
 

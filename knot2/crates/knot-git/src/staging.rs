@@ -1,15 +1,12 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::error::GitError;
-use crate::repo::{Repo, init_bare_with_format};
+use crate::repo::{Repo, init_bare_with_format, nonce_dir};
 
 pub const INCOMING_PREFIX: &str = ".knot-incoming.";
 
 fn incoming_path(git_dir: &Path) -> PathBuf {
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let nonce = COUNTER.fetch_add(1, Ordering::Relaxed);
-    git_dir.join(format!("{INCOMING_PREFIX}{}.{nonce}", std::process::id()))
+    nonce_dir(git_dir, INCOMING_PREFIX)
 }
 
 pub struct Staging {

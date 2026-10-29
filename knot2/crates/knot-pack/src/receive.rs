@@ -22,16 +22,10 @@ fn stage_pack_bytes(
     if pack.is_empty() {
         return Ok(None);
     }
-    if !pack.starts_with(b"PACK") {
-        return Err(PackError::Pack(
-            "packfile is missing its PACK signature".to_string(),
-        ));
-    }
     let mut tmp = tempfile::NamedTempFile::new_in(dir)?;
     tmp.write_all(pack)?;
     tmp.flush()?;
-    let file = gix_pack::data::File::at(tmp.path(), kind)
-        .map_err(|error| PackError::Pack(error.to_string()))?;
+    let file = objects::open_pack_file(tmp.path(), kind)?;
     Ok(Some((tmp, file)))
 }
 
@@ -420,7 +414,7 @@ pub(crate) fn ingest(
             pack,
             limits,
             kind,
-            knot_resource::ingest_base_budget(),
+            knot_resource::ingest_base_budget().map(|budget| budget.get() as usize),
             false,
         ) {
             Ok(Some(closure)) => return (Ok(()), Some(closure)),

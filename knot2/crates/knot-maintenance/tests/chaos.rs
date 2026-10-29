@@ -6,10 +6,11 @@ use knot_git::{
     EntryKind, Identity, Layout, NewCommit, RefUpdate, Repo, StagedAction, StagedChange,
 };
 use knot_maintenance::{
-    FullRepackInterval, GeometricFactor, ObjectCount, Options, PruneGrace, ReflogRetention,
-    run_repo,
+    FullRepackInterval, GeometricFactor, Options, PruneGrace, ReflogRetention, run_repo,
 };
-use knot_types::{AuthorName, BranchName, Email, Oid, RefName, RepoDid, UnixSeconds};
+use knot_types::{
+    AuthorName, BranchName, Email, ObjectCount, Oid, RefName, RepoDid, UnixSeconds,
+};
 
 const DID: &str = "did:plc:squid";
 const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";

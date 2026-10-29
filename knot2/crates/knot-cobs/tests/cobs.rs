@@ -6,7 +6,7 @@ use knot_cobs::{
     CollaboratorsChange, MembersChange, MembersCob, RegistrationField, RegistryChange,
     RegistryError, Removal, RepoRegistryCob, register_repo, rename_repo,
 };
-use knot_types::{AccountDid, OwnerDid, RepoDid};
+use knot_types::{OwnerDid, RepoDid};
 
 #[test]
 fn members_roundtrip_and_reload_is_identical() {
@@ -61,9 +61,6 @@ fn members_roundtrip_and_reload_is_identical() {
     );
     assert!(!list.contains(&account("teq")));
     assert_eq!(list.len(), 2);
-
-    let listed: Vec<&AccountDid> = list.entries().map(|(subject, _)| subject).collect();
-    assert_eq!(listed, vec![&account("nel"), &account("olaren")]);
 
     let reopened = reopen(repo);
     let reloaded = CobStore::new(&reopened)

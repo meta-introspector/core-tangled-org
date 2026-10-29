@@ -6,25 +6,24 @@ mod social;
 
 pub use coverage::{Coverage, Resolved};
 pub use error::IndexError;
-pub use knot_types::OfferedKey;
 pub use social::{SocialEntry, SocialEntryState, SocialGuard, SocialResidencyBytes};
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use knot_cob::{ChangePayload, CobId, CobStore};
+use knot_cob::{ChangePayload, CobStore};
 pub use knot_cobs::Entry;
 use knot_cobs::{
     BlocklistChange, BlocklistCob, CollaboratorsChange, CollaboratorsCob, MembersChange,
     MembersCob, RegistryChange, RepoRef, RepoRegistryCob,
 };
 use knot_git::{Layout, Repo};
-use knot_resource::StructureBytes;
 use knot_types::{
-    AccountDid, ClonePath, OwnerDid, RecordAddress, RecordCollection, RepoDid, RepoPolicy,
-    RepoRkey, SubjectNumber, TypeName, UnixSeconds,
+    AccountDid, ClonePath, CobId, OfferedKey, OwnerDid, RecordAddress, RecordCollection, RepoDid,
+    RepoPolicy, RepoRkey, SubjectNumber, TypeName, UnixSeconds,
 };
+use knot_resource::StructureBytes;
 use tokio::sync::watch;
 
 use intern::{Interner, RepoKey};

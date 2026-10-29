@@ -773,7 +773,7 @@ fn repo_get(method: &str, repo: &RepoDid) -> Request {
     Request::get(format!("/xrpc/{method}?repo={}", enc(repo)))
 }
 
-fn nsid(name: &str) -> Nsid {
+pub(crate) fn nsid(name: &str) -> Nsid {
     Nsid::new_owned(name).expect("the xrpc method is an NSID")
 }
 

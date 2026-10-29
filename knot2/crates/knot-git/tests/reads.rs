@@ -1,5 +1,5 @@
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use knot_git::{
     BinaryBudget, BinaryDiff, CommitRange, EntryKind, FileChange, FilePatch, GitError, Layout,
@@ -598,7 +598,7 @@ fn extended_history_reads() {
     assert_eq!(submodules.len(), 2);
     assert_eq!(submodules[0].name, "kelp");
     assert_eq!(submodules[0].path.as_str(), "libs/kelp");
-    assert_eq!(submodules[0].url, "https://oyster.cafe/kelp.git");
+    assert_eq!(submodules[0].url.as_str(), "https://oyster.cafe/kelp.git");
     assert_eq!(
         submodules[0].branch,
         Some(knot_types::BranchName::new("main").unwrap())
@@ -824,8 +824,12 @@ fn blame_object_limit_applies_to_large_history_loose_and_packed() {
     let exact = rp("exact.txt");
     let large = rp("large.txt");
     let check = |repo: &Repo| {
-        assert!(repo.blame_file_limited(head, &exact, 1024 * 1024).is_ok());
-        let result = repo.blame_file_limited(head, &large, 1024 * 1024);
+        let far_future = Instant::now() + Duration::from_secs(3600);
+        assert!(
+            repo.blame_file_bounded(head, &exact, 1024 * 1024, far_future)
+                .is_ok()
+        );
+        let result = repo.blame_file_bounded(head, &large, 1024 * 1024, far_future);
         assert!(
             matches!(
                 result,

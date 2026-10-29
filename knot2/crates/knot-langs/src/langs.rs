@@ -11,7 +11,7 @@ use crate::linguist;
 const READ_LIMIT: usize = 16 * 1024;
 const SIZE_LIMIT: u64 = 1024 * 1024;
 
-pub use knot_types::LanguageName;
+use knot_types::LanguageName;
 
 fn looks_binary(content: &[u8]) -> bool {
     content.contains(&0)

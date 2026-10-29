@@ -1,15 +1,17 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use knot_cob::{ChangePayload, CobHome, CobId, CobStore, KnotAuthored, Record};
+use knot_cob::{ChangePayload, CobHome, CobStore, KnotAuthored, Record};
 use knot_cobs::{CollaboratorsChange, MembersChange, RegistryChange, Removal, Rename, RepoRef};
 use knot_git::{RefUpdate, Repo};
 use knot_index::{
     Coverage, HostedCoverage, IndexError, KeptAccounts, KeyBudget, KeyRecord, KeyReprieve,
-    KeyReprieved, KeyTtl, OfferedKey, Resolved, SocialEntryState, SocialResidencyBytes,
-    SweepInterval,
+    KeyReprieved, KeyTtl, Resolved, SocialEntryState, SocialResidencyBytes, SweepInterval,
 };
-use knot_types::{ClonePath, RecordAddress, RecordCid, RefName, RepoDid, RepoName, SubjectNumber};
+use knot_types::{
+    ClonePath, CobId, OfferedKey, RecordAddress, RecordCid, RefName, RepoDid, RepoName,
+    SubjectNumber,
+};
 use serde::{Deserialize, Serialize};
 
 mod common;
@@ -20,7 +22,7 @@ use common::{
     registration, registration_with_name, repo_did, rkey, ticket_at, ticket_collection,
     ticket_type_name, tid,
 };
-use knot_cobs::ReactionKind;
+use knot_record::reaction::ReactionKind;
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "op", content = "data", rename_all = "snake_case")]
@@ -2125,33 +2127,29 @@ fn git_rebuild_and_lone_rebuilds_agree_with_incremental_replay() {
 }
 
 #[test]
-fn ticket_labels_serve_the_tangled_set() {
+fn ticket_labels_serve_the_tangled_set_and_an_unlabeled_ticket_serves_none() {
     let world = World::new();
     let repo = repo_did("squid");
-    let labels = label_set(&["wontfix", "reviewer"]);
-    world.labeled_ticket(&repo, "3lubrptx57d22", &acc("nel"), 1, labels, "kelp", 10);
+    world.labeled_ticket(
+        &repo,
+        "3lubrptx57d22",
+        &acc("nel"),
+        1,
+        label_set(&["wontfix", "reviewer"]),
+        "kelp",
+        10,
+    );
+    world.ticket(&repo, "3lubrptx57d22z", &acc("nel"), 2, "kelp", 11);
 
-    let subject = ticket_at("3lubrptx57d22");
     let index = world.index();
     index.refresh_social(&repo).unwrap();
     assert_eq!(
-        index.social_labels_of(&repo, &subject),
+        index.social_labels_of(&repo, &ticket_at("3lubrptx57d22")),
         Resolved::Ready(label_set(&["wontfix", "reviewer"])),
         "the ticket's tangledLabels is the live set"
     );
-}
-
-#[test]
-fn an_unlabeled_ticket_serves_no_labels() {
-    let world = World::new();
-    let repo = repo_did("squid");
-    world.ticket(&repo, "3lubrptx57d22", &acc("nel"), 1, "kelp", 10);
-
-    let subject = ticket_at("3lubrptx57d22");
-    let index = world.index();
-    index.refresh_social(&repo).unwrap();
     assert_eq!(
-        index.social_labels_of(&repo, &subject),
+        index.social_labels_of(&repo, &ticket_at("3lubrptx57d22z")),
         Resolved::Ready(Vec::new()),
         "a ticket without tangledLabels serves an empty set"
     );

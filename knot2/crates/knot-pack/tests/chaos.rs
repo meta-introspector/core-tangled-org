@@ -136,7 +136,6 @@ fn kill9_during_receive_pack_leaves_a_consistent_repo() {
         .chain(std::iter::once(Duration::from_millis(5)))
         .chain(fractions.iter().map(|fraction| full.mul_f64(*fraction)))
         .chain(std::iter::once(full.mul_f64(2.0)))
-        .chain(std::iter::once(full.mul_f64(2.0)))
         .collect();
 
     let outcomes: Vec<Oid> = delays

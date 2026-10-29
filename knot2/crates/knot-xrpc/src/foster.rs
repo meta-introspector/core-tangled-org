@@ -13,14 +13,13 @@ use axum::routing::post;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use cid::Cid;
-use http::{HeaderMap, StatusCode};
+use http::{HeaderMap, HeaderValue, StatusCode};
 use ipld_core::ipld::Ipld;
 use serde::{Deserialize, Serialize};
 
 use knot_capability::Capability;
 use knot_cob::{
-    ChangePayload, CobHome, CobId, CobStore, Emits, HistoryModel, KnotAuthored, Materialized,
-    Record,
+    ChangePayload, CobHome, CobStore, Emits, HistoryModel, KnotAuthored, Materialized, Record,
 };
 use knot_cobs::{
     Registry, RepoRef, RepoRegistryCob, Retired, deregister_repo, retire_repo,
@@ -29,12 +28,12 @@ use knot_git::Repo;
 use knot_index::Resolved;
 use knot_record::chain;
 use knot_record::manifest::ManifestMeta;
-use knot_runtime::{Clock, HttpTransport, PublicKeyBytes, Signature, Signer};
+use knot_runtime::{Clock, HttpTransport, HttpRequest, PublicKeyBytes, Signature, Signer};
 use knot_types::crypto::{KeyCodec, PublicKey as CryptoKey};
 use knot_types::{
-    AccountDid, ActorId, ContributionPolicy, MstKey, OwnerDid, RecordAddress, RecordBody,
-    RecordBodyError, RecordCid, RecordCollection, RecordRkey, RepoDid, RepoName, RepoRkey,
-    SubjectNumber, UnixSeconds,
+    AccountDid, ActorId, CobId, ContributionPolicy, MstKey, Nsid, OwnerDid, RecordAddress,
+    RecordBody, RecordBodyError, RecordCid, RecordCollection, RecordRkey, RepoDid, RepoName,
+    RepoRkey, ServiceDid, SubjectNumber, UnixSeconds,
 };
 use url::Url;
 
@@ -52,6 +51,58 @@ pub const REMINT_ROUTE: &str = "/xrpc/org.tangled.temp.server.reMintShadow";
 pub(crate) const ACK_CONTEXT: &str = "org.tangled.temp.handover.ack.v1";
 
 const MAX_RECORDS_PER_REQUEST: usize = 200;
+const LIAR_UNMARK_ROUTE: &str = "/xrpc/org.tangled.foster.adminUnmarkLiarAccount";
+const LIAR_UNMARK_LXM: &str = "org.tangled.foster.adminUnmarkLiarAccount";
+const LIAR_UNMARK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+const LIAR_RELEASED: &str = "tangled.handover.unmarked";
+
+#[derive(Clone, Debug)]
+pub struct LiarHydrant(Url);
+
+impl LiarHydrant {
+    pub fn new(raw: &str) -> Result<Self, String> {
+        let url = Url::parse(raw).map_err(|_| format!("liar hydrant url {raw} isn't a url"))?;
+        if !hydrant_is_trusted(&url) {
+            return Err(format!(
+                "liar hydrant url {raw} must be https, or http to a private address. a foster \
+                 only reports its retires over tls, or over a network it shares with the hydrant"
+            ));
+        }
+        Ok(Self(url))
+    }
+
+    fn unmark_url(&self) -> Url {
+        let mut url = self.0.clone();
+        url.path_segments_mut()
+            .expect("an http url always has segments")
+            .extend(LIAR_UNMARK_ROUTE.trim_start_matches('/').split('/'));
+        url
+    }
+
+    fn audience(&self) -> ServiceDid {
+        let host = self.0.host_str().unwrap_or_default();
+        let port = self
+            .0
+            .port()
+            .map(|port| format!("%3A{port}"))
+            .unwrap_or_default();
+        ServiceDid::new(format!("did:web:{host}{port}"))
+            .expect("a url host mints a did:web service did")
+    }
+}
+
+fn hydrant_is_trusted(url: &Url) -> bool {
+    match url.scheme() {
+        "https" => true,
+        "http" => match url.host() {
+            Some(url::Host::Domain(name)) => name.eq_ignore_ascii_case("localhost"),
+            Some(url::Host::Ipv4(ip)) => ip.is_loopback() || ip.is_private(),
+            Some(url::Host::Ipv6(ip)) => ip.is_loopback() || ip.is_unique_local(),
+            None => false,
+        },
+        _ => false,
+    }
+}
 
 #[derive(Deserialize)]
 struct SeedInput {
@@ -338,12 +389,14 @@ struct Foster<H, C> {
     state: Arc<XrpcState<H, C>>,
     skip_knot_service: bool,
     skip_origin_checks: bool,
+    liar: Option<LiarHydrant>,
 }
 
 pub fn router<H: HttpTransport, C: Clock>(
     state: Arc<XrpcState<H, C>>,
     skip_knot_service: bool,
     skip_origin_checks: bool,
+    liar: Option<LiarHydrant>,
 ) -> Router {
     let limits = state.byte_limits.patch.get();
     let limiter = Arc::clone(&state);
@@ -363,6 +416,7 @@ pub fn router<H: HttpTransport, C: Clock>(
             state,
             skip_knot_service,
             skip_origin_checks,
+            liar,
         }))
 }
 
@@ -533,6 +587,14 @@ async fn ack_handover<H: HttpTransport, C: Clock>(
         spot_check_record(state, &origin, &input.repo_did, &input.superseded).await?;
     }
     retire(state, &input.repo_did, input.acked_at).await?;
+    if let Some(liar) = &foster.liar
+        && !liar_released(state, liar, &input.repo_did).await
+    {
+        tracing::warn!(
+            repo = %input.repo_did,
+            "the ack retired the shadow but the liar hydrant wouldn't take the unmark, so the retire GC retries it"
+        );
+    }
     Ok((StatusCode::OK, Json(serde_json::json!({}))).into_response())
 }
 
@@ -690,26 +752,11 @@ fn with_registry<T>(
 ) -> Result<Option<T>, XrpcError> {
     let meta = Repo::open(meta_path)?;
     let store = CobStore::new(&meta);
-    let Some(object) = registry_object(&store)? else {
+    let Some(object) = crate::repos::registry_object(&store)? else {
         return Ok(None);
     };
     let (registry, _) = store.materialize::<RepoRegistryCob>(object)?;
     f(&store, object, &registry).map(Some)
-}
-
-fn registry_object(store: &CobStore) -> Result<Option<CobId>, XrpcError> {
-    match store
-        .list::<RepoRegistryCob>()
-        .map_err(XrpcError::from)?
-        .as_slice()
-    {
-        [] => Ok(None),
-        [object] => Ok(Some(*object)),
-        many => Err(XrpcError::internal(format!(
-            "{} repo registry objects share meta-repo",
-            many.len()
-        ))),
-    }
 }
 
 pub(crate) fn origin_url(base: &Url, path: &str) -> Result<Url, XrpcError> {
@@ -1258,6 +1305,7 @@ async fn wipe_shadow<H: HttpTransport, C: Clock>(
 pub async fn run_retire_gc<H: HttpTransport, C: Clock>(
     state: Arc<XrpcState<H, C>>,
     shutdown: tokio_util::sync::CancellationToken,
+    liar: Option<LiarHydrant>,
 ) {
     let mut tick = tokio::time::interval(std::time::Duration::from_secs(5));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -1265,12 +1313,15 @@ pub async fn run_retire_gc<H: HttpTransport, C: Clock>(
     loop {
         tokio::select! {
             () = shutdown.cancelled() => return,
-            _ = tick.tick() => gc_tick(&state).await,
+            _ = tick.tick() => gc_tick(&state, &liar).await,
         }
     }
 }
 
-pub async fn gc_tick<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>) {
+pub async fn gc_tick<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    liar: &Option<LiarHydrant>,
+) {
     let now = state.now();
     const RETIRE_GRACE_SECS: u64 = 3_600;
     let meta_path = state.meta_path.clone();
@@ -1295,10 +1346,94 @@ pub async fn gc_tick<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>) {
     })
     .unwrap_or_default();
     for repo in candidates {
+        if let Some(liar) = liar
+            && !liar_released(state, liar, &repo).await
+        {
+            continue;
+        }
         if let Err(error) = gc_repo(state, &repo).await {
             tracing::error!(repo = %repo, %error, "retire GC couldn't remove the shadow");
         }
     }
+}
+
+async fn liar_released<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    liar: &LiarHydrant,
+    repo: &RepoDid,
+) -> bool {
+    if state
+        .layout
+        .repo_path(repo)
+        .is_ok_and(|path| path.join(LIAR_RELEASED).exists())
+    {
+        return true;
+    }
+    match tokio::time::timeout(LIAR_UNMARK_TIMEOUT, release_liar(state, liar, repo)).await {
+        Ok(Ok(())) => {
+            if let Ok(path) = state.layout.repo_path(repo)
+                && let Err(error) = std::fs::write(path.join(LIAR_RELEASED), b"")
+            {
+                tracing::warn!(
+                    repo = %repo,
+                    %error,
+                    "the liar release marker wouldn't write, so the next sweep asks the liar hydrant again"
+                );
+            }
+            true
+        }
+        Ok(Err(error)) => {
+            tracing::warn!(
+                repo = %repo,
+                %error,
+                "the liar hydrant refused the unmark, so this shadow outlives its grace window"
+            );
+            false
+        }
+        Err(_) => {
+            tracing::warn!(
+                repo = %repo,
+                "the liar hydrant unmark timed out, so this shadow outlives its grace window"
+            );
+            false
+        }
+    }
+}
+
+async fn release_liar<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    liar: &LiarHydrant,
+    repo: &RepoDid,
+) -> Result<(), String> {
+    let signer = state
+        .secrets
+        .signer(&state.knot_did)
+        .map_err(|error| error.to_string())?;
+    let method = Nsid::new_static(LIAR_UNMARK_LXM).expect("the unmark nsid is a literal nsid");
+    let token = knot_atproto::mint_service_jwt(
+        &signer,
+        &state.knot_did,
+        &liar.audience(),
+        &method,
+        state.now(),
+    );
+    let body = serde_json::json!({"dids": [repo.as_str()]})
+        .to_string()
+        .into_bytes();
+    let mut request = HttpRequest::post(liar.unmark_url(), Bytes::from(body));
+    let value = HeaderValue::from_str(&format!("Bearer {token}"))
+        .map_err(|error| format!("the unmark token wouldn't become a header: {error}"))?;
+    request.headers.insert(http::header::AUTHORIZATION, value);
+    let response = state
+        .git_http
+        .execute(request)
+        .await
+        .map_err(|error| format!("the liar hydrant is unreachable: {error}"))?;
+    response
+        .status
+        .is_success()
+        .then_some(())
+        .ok_or_else(|| format!("the liar hydrant returned {}", response.status))
 }
 
 async fn gc_repo<H: HttpTransport, C: Clock>(

@@ -224,10 +224,12 @@ fn constraint_matches(
     match trigger {
         Trigger::Push { ref_name } => {
             let event = constraint.event.0.iter().any(|kind| kind == "push");
-            let reference = match ref_kind(ref_name.as_str()) {
-                Some((RefKind::Branch, short)) => glob_set(&constraint.branch.0)?.is_match(short),
-                Some((RefKind::Tag, short)) => glob_set(&constraint.tag.0)?.is_match(short),
-                None => false,
+            let reference = if let Some(branch) = ref_name.branch_name() {
+                glob_set(&constraint.branch.0)?.is_match(branch.as_str())
+            } else if let Some(tag) = ref_name.tag_name() {
+                glob_set(&constraint.tag.0)?.is_match(tag.as_str())
+            } else {
+                false
             };
             let globs = glob_set(&constraint.paths.0)?;
             let listed = changed
@@ -245,21 +247,6 @@ fn constraint_matches(
     }
 }
 
-enum RefKind {
-    Branch,
-    Tag,
-}
-
-fn ref_kind(reference: &str) -> Option<(RefKind, &str)> {
-    reference
-        .strip_prefix("refs/heads/")
-        .map(|short| (RefKind::Branch, short))
-        .or_else(|| {
-            reference
-                .strip_prefix("refs/tags/")
-                .map(|short| (RefKind::Tag, short))
-        })
-}
 
 fn glob_set(patterns: &[String]) -> Result<GlobSet, String> {
     patterns

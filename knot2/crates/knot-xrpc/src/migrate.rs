@@ -7,6 +7,7 @@ use knot_runtime::{Clock, HttpTransport};
 use knot_types::{RefName, RepoDid, UnixSeconds};
 
 use crate::XrpcState;
+use crate::git::KEEP_PREFIX;
 
 #[derive(Debug, thiserror::Error)]
 pub enum MigrateError {
@@ -133,7 +134,6 @@ fn drop_hidden_refs(git: &Repo) -> Result<usize, MigrateError> {
 }
 
 fn normalized_keep_name(name: &RefName) -> Option<RefName> {
-    const KEEP_PREFIX: &str = "refs/tngl/keep/";
     let rest = name.as_str().strip_prefix(KEEP_PREFIX)?;
     let components: Vec<_> = rest
         .split('/')

@@ -60,7 +60,11 @@ async fn serve_advertisement<H: HttpTransport, C: Clock>(
     peer: SocketPeer,
     headers: &HeaderMap,
 ) -> Response {
-    if let Err(response) = authorized_pusher(state, peer, headers, &repo).await {
+    let denied = state.catalog.http.push_denied.text();
+    if let Err(response) = authorized_pusher(state, peer, headers, &repo, &denied)
+        .await
+        .map_err(|error| Box::new(challenge(error)))
+    {
         return *response;
     }
     let layout = state.layout.clone();
@@ -114,7 +118,11 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
     headers: &HeaderMap,
     body: Body,
 ) -> Response {
-    let pusher = match authorized_pusher(state, peer, headers, &repo_did).await {
+    let denied = state.catalog.http.push_denied.text();
+    let pusher = match authorized_pusher(state, peer, headers, &repo_did, &denied)
+        .await
+        .map_err(|error| Box::new(challenge(error)))
+    {
         Ok(pusher) => pusher,
         Err(response) => return *response,
     };
@@ -227,16 +235,14 @@ fn drain_pack<R: Read>(
         .map_err(|error| map_receive_read(error, messages))
 }
 
-async fn authorized_pusher<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
+pub(crate) async fn authorized_pusher<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
     peer: SocketPeer,
     headers: &HeaderMap,
     repo: &RepoDid,
-) -> Result<AccountDid, Box<Response>> {
-    let denied = state.catalog.http.push_denied.text();
-    authenticate_and_authorize_push(state, peer, headers, repo, &denied)
-        .await
-        .map_err(|error| Box::new(challenge(error)))
+    denied: &str,
+) -> Result<AccountDid, XrpcError> {
+    authenticate_and_authorize_push(state, peer, headers, repo, denied).await
 }
 
 fn challenge(error: XrpcError) -> Response {

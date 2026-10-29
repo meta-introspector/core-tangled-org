@@ -13,14 +13,14 @@ use http::{HeaderMap, StatusCode};
 use ipld_core::ipld::Ipld;
 use knot_acl::{KnotAcl, can_admin_knot};
 use knot_capability::Capability;
-use knot_cob::{ChangeId, CobHome, CobStore, parse_cob_ref};
+use knot_cob::{COBS_PREFIX, CobHome, CobStore, cob_ref_name, parse_cob_ref};
 use knot_git::{RefUpdate, Repo};
 use knot_index::Resolved;
 use knot_lfs::{ClaimedSize, LfsOid, LfsStore, Pool, UploadAdmission};
 use knot_record::chain;
 use knot_runtime::{Clock, HttpRequest, HttpTransport, Signer};
 use knot_types::{
-    ActorId, BlobCid, CobId, ObjectFormat, Oid, RecordAddress, RecordCid, RefName, RepoDid,
+    ActorId, BlobCid, ChangeId, CobId, ObjectFormat, Oid, RecordAddress, RecordCid, RepoDid,
     Sha256Digest, TypeName, UnixSeconds,
 };
 use serde::{Deserialize, Serialize};
@@ -37,8 +37,6 @@ pub const ACK_ROUTE: &str = "/xrpc/org.tangled.temp.server.ackHandover";
 pub const CANCEL_ROUTE: &str = "/xrpc/org.tangled.temp.server.cancelHandover";
 pub(crate) const SIDECAR: &str = "tangled.handover.json";
 pub(crate) const SETTLED: &str = "tangled.handover.done";
-
-const COBS_PREFIX: &str = "refs/cobs/";
 
 const FOSTER_DOWN_PARK_MIN_ATTEMPTS: usize = 20;
 const FOSTER_DOWN_PARK_DENOMINATOR: usize = 2;
@@ -392,7 +390,11 @@ async fn handover<H: HttpTransport, C: Clock>(
             .collect();
         let missing: BTreeSet<Oid> = wanted
             .iter()
-            .filter(|(type_name, object, tip)| local.get(&cob_ref(type_name, *object)) != Some(tip))
+            .filter(|(type_name, object, tip)| {
+                let name =
+                    cob_ref_name(type_name, *object).expect("a served cob ref name parses");
+                local.get(name.as_str()) != Some(tip)
+            })
             .map(|(_, _, tip)| *tip)
             .collect();
         Ok::<_, XrpcError>((git.object_format(), local, missing))
@@ -481,12 +483,8 @@ fn seeded_ref_delete(
     seed_type: &TypeName,
     object: CobId,
 ) -> Result<Option<RefUpdate>, XrpcError> {
-    let name = RefName::new(cob_ref(seed_type, object)).expect("a served cob ref name parses");
+    let name = cob_ref_name(seed_type, object).expect("a served cob ref name parses");
     Ok(git.find_ref(&name)?.map(|old| RefUpdate::Delete { name, old }))
-}
-
-fn cob_ref(type_name: &TypeName, object: CobId) -> String {
-    format!("{COBS_PREFIX}{type_name}/{object}")
 }
 
 enum Shadow {
@@ -509,7 +507,7 @@ async fn advertised_cobs(
         .refs
         .iter()
         .filter(|record| record.name.as_str().starts_with(COBS_PREFIX))
-        .map(|record| match parse_cob_ref(record.name.as_str()) {
+        .map(|record| match parse_cob_ref(&record.name) {
             Some((type_name, object)) => Ok((type_name, object, record.target)),
             None => Err(XrpcError::bad_gateway(format!(
                 "the foster knot serves a ref outside the cob ref rules: {}",
@@ -528,28 +526,24 @@ fn apply_cob_refs(
     let updates = graphs
         .iter()
         .filter_map(|(type_name, object, tip)| {
-            let name = cob_ref(type_name, *object);
-            let parsed = RefName::new(&name).expect("a served cob ref name parses");
-            match placed.get(&name) {
+            let name = cob_ref_name(type_name, *object).expect("a served cob ref name parses");
+            match placed.get(name.as_str()) {
                 None => Some(Ok(RefUpdate::Create {
-                    name: parsed,
+                    name,
                     new: *tip,
                 })),
                 Some(&old) if old == *tip => None,
                 Some(&old) => Some(git.merge_base(old, *tip).map_err(XrpcError::from).and_then(
-                    |base| {
-                        (base == Some(old))
-                            .then_some(RefUpdate::Update {
-                                name: parsed,
-                                old,
-                                new: *tip,
-                            })
-                            .ok_or_else(|| {
-                                XrpcError::bad_gateway(format!(
-                                    "the foster knot serves {name} at {tip}, which isn't \
-                                         ahead of the local {old}"
-                                ))
-                            })
+                    |base| match base {
+                        Some(base) if base == old => Ok(RefUpdate::Update {
+                            name,
+                            old,
+                            new: *tip,
+                        }),
+                        _ => Err(XrpcError::bad_gateway(format!(
+                            "the foster knot serves {name} at {tip}, which isn't \
+                                 ahead of the local {old}"
+                        ))),
                     },
                 )),
             }

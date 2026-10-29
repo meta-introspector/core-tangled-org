@@ -515,31 +515,34 @@ fn resolve_commitish(repo: &Repo, spec: &str) -> Result<Oid, PackError> {
         .ok_or_else(|| PackError::Protocol(format!("deepen-not {spec}: unknown ref")))
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct V0Caps {
+    side_band: bool,
+    no_progress: bool,
+    thin_pack: bool,
+    multi_ack_detailed: bool,
+    no_done: bool,
+}
+
+fn parse_v0_caps(caps: Option<&str>) -> V0Caps {
+    let caps = caps.unwrap_or_default();
+    let has = |needle: &str| caps.split(' ').any(|cap| cap == needle);
+    V0Caps {
+        side_band: has("side-band-64k") || has("side-band"),
+        no_progress: has("no-progress"),
+        thin_pack: has("thin-pack"),
+        multi_ack_detailed: has("multi_ack_detailed"),
+        no_done: has("no-done"),
+    }
+}
+
 fn plan_v0(repo: &Repo, body: &[u8]) -> Result<UploadOutcome, PackError> {
     let lines = pkt::data_payloads_all(body)?;
     let wants = parse_wants(&lines)?;
     ensure_wanted(repo, &wants)?;
     let haves = HaveOids::new(parse_oids(&lines, b"have "));
     let done = lines.iter().any(|line| line.starts_with(b"done"));
-    let caps = first_caps(&lines);
-    let side_band = caps
-        .map(|caps| {
-            caps.split(' ')
-                .any(|cap| cap == "side-band-64k" || cap == "side-band")
-        })
-        .unwrap_or(false);
-    let no_progress = caps
-        .map(|caps| caps.split(' ').any(|cap| cap == "no-progress"))
-        .unwrap_or(false);
-    let thin = caps
-        .map(|caps| caps.split(' ').any(|cap| cap == "thin-pack"))
-        .unwrap_or(false);
-    let multi_ack_detailed = caps
-        .map(|caps| caps.split(' ').any(|cap| cap == "multi_ack_detailed"))
-        .unwrap_or(false);
-    let no_done = caps
-        .map(|caps| caps.split(' ').any(|cap| cap == "no-done"))
-        .unwrap_or(false);
+    let caps = parse_v0_caps(first_caps(&lines));
     let filter = parse_filter(&lines)?;
     let deepen = parse_deepen(repo, &lines)?;
     let client_shallow = parse_oids(&lines, b"shallow ");
@@ -572,7 +575,7 @@ fn plan_v0(repo: &Repo, body: &[u8]) -> Result<UploadOutcome, PackError> {
         return Ok(UploadOutcome::Buffered(preamble));
     }
 
-    let ready = multi_ack_detailed
+    let ready = caps.multi_ack_detailed
         && !done
         && !common.is_empty()
         && common.len() == haves.len()
@@ -583,10 +586,10 @@ fn plan_v0(repo: &Repo, body: &[u8]) -> Result<UploadOutcome, PackError> {
         wants,
         haves: common,
         opts: StreamOpts {
-            side_band,
+            side_band: caps.side_band,
             sideband_all: false,
-            no_progress,
-            thin,
+            no_progress: caps.no_progress,
+            thin: caps.thin_pack,
             filter,
             shallow_commits,
             packfile_uris: Vec::new(),
@@ -594,7 +597,7 @@ fn plan_v0(repo: &Repo, body: &[u8]) -> Result<UploadOutcome, PackError> {
         },
     };
 
-    if multi_ack_detailed {
+    if caps.multi_ack_detailed {
         common.iter().try_for_each(|oid| {
             pkt::write_data(&mut preamble, format!("ACK {oid} common\n").as_bytes())
         })?;
@@ -612,7 +615,7 @@ fn plan_v0(repo: &Repo, body: &[u8]) -> Result<UploadOutcome, PackError> {
             (true, Some(oid)) => {
                 pkt::write_data(&mut preamble, format!("ACK {oid} ready\n").as_bytes())?;
                 pkt::write_data(&mut preamble, b"NAK\n")?;
-                if no_done {
+                if caps.no_done {
                     pkt::write_data(&mut preamble, format!("ACK {oid}\n").as_bytes())?;
                     return Ok(stream(preamble, common));
                 }
@@ -805,7 +808,7 @@ fn offload_packfile_uris(
             sideband_all,
             format!(
                 "{} {}\n",
-                candidate.pack_hash.as_str(),
+                candidate.pack_hash.to_hex(),
                 candidate.uri.as_str()
             )
             .as_bytes(),
@@ -834,16 +837,11 @@ fn stream_verbatim_pack(
     let count = ObjectCount::from(u32::from_be_bytes([
         header[8], header[9], header[10], header[11],
     ]));
-    emit_preamble(progress, messages, knot, count, sink)?;
-    {
-        let mut pack_sink = PackSink {
-            side_band: opts.side_band,
-            sink: &mut *sink,
-        };
+    stream_pack_body(opts, progress, messages, knot, count, sink, |pack_sink| {
         pack_sink.write_all(&header)?;
-        io::copy(&mut file, &mut pack_sink)?;
-    }
-    emit_total(progress, messages, count, sink)
+        io::copy(&mut file, pack_sink)?;
+        Ok(())
+    })
 }
 
 fn stream_object_set(
@@ -856,21 +854,15 @@ fn stream_object_set(
     sink: &mut dyn FnMut(&[u8]) -> io::Result<()>,
 ) -> Result<(), PackError> {
     let count = ObjectCount::new(oids.len());
-    emit_preamble(progress, messages, knot, count, sink)?;
-    {
-        let mut pack_sink = PackSink {
-            side_band: opts.side_band,
-            sink: &mut *sink,
-        };
+    stream_pack_body(opts, progress, messages, knot, count, sink, |pack_sink| {
         objects::write_pack(
             &repo.objects_dir(),
             oids,
             None,
-            &mut pack_sink,
+            pack_sink,
             repo.object_format().kind(),
-        )?;
-    }
-    emit_total(progress, messages, count, sink)
+        )
+    })
 }
 
 fn stream_full_clone(
@@ -893,13 +885,27 @@ fn stream_full_clone(
         repo.object_format().kind(),
     )?;
     let count = ObjectCount::new(pack.len());
+    stream_pack_body(opts, progress, messages, knot, count, sink, |pack_sink| {
+        objects::write_expanded(pack, pack_sink)
+    })
+}
+
+fn stream_pack_body(
+    opts: &StreamOpts,
+    progress: bool,
+    messages: &FetchMessages,
+    knot: &KnotHostname,
+    count: ObjectCount,
+    sink: &mut dyn FnMut(&[u8]) -> io::Result<()>,
+    body: impl FnOnce(&mut PackSink<'_>) -> Result<(), PackError>,
+) -> Result<(), PackError> {
     emit_preamble(progress, messages, knot, count, sink)?;
     {
         let mut pack_sink = PackSink {
             side_band: opts.side_band,
             sink: &mut *sink,
         };
-        objects::write_expanded(pack, &mut pack_sink)?;
+        body(&mut pack_sink)?;
     }
     emit_total(progress, messages, count, sink)
 }

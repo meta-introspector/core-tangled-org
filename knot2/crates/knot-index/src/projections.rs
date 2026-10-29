@@ -4,13 +4,14 @@ use std::marker::PhantomData;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
-use knot_cob::{Change, ChangeId, ChangePayload, Checkpoint, CobId, CobStore, Evaluate};
+use knot_cob::{Change, ChangePayload, Checkpoint, CobStore, Evaluate};
 use knot_cobs::{
     CollaboratorsChange, CollaboratorsCob, Effect, Entry, Grant, GrantChange, GrantList, Policy,
     Registration, Registry, RegistryChange, Rename, RepoRef, RepoRegistryCob,
 };
 use knot_types::{
-    AccountDid, ClonePath, ContributionPolicy, OfferedKey, OwnerDid, RepoDid, RepoRkey, UnixSeconds,
+    AccountDid, ChangeId, ClonePath, CobId, ContributionPolicy, OfferedKey, OwnerDid, RepoDid,
+    RepoRkey, UnixSeconds,
 };
 
 use crate::coverage::{Coverage, CoverageCell, Resolved};

@@ -139,7 +139,9 @@ fn a_social_object_opens_edits_and_erases_through_the_approved_doors_only() {
     let opened_at = live(state.state());
 
     let edit = edited(&nel, opened_at, "kelp forest", 2);
-    let produced = edit.change.emits().version().unwrap();
+    let knot_cob::Emits::Version(produced) = edit.change.emits() else {
+        panic!("an edit emits a version")
+    };
     store
         .append_approved::<NoteCob>(
             &home(),
@@ -268,11 +270,13 @@ fn a_forked_social_history_written_outside_the_knot_replays_through_the_converge
     let actor = owner_of(33);
     let nel = account("nel");
     let root_change = opened(&nel, "kelp", 1);
-    let opened_at = root_change.change.emits().version().unwrap();
+    let knot_cob::Emits::Version(opened_at) = root_change.change.emits() else {
+        panic!("an opened note emits a version")
+    };
     let enc = |change: &NoteChange| change.encode().unwrap();
 
     let root = write_cob_commit(&repo, &nsid, &enc(&root_change.change), &[], &actor, 1);
-    let object = knot_cob::CobId::new(root);
+    let object = knot_types::CobId::new(root);
     let left = write_cob_commit(
         &repo,
         &nsid,
@@ -298,11 +302,11 @@ fn a_forked_social_history_written_outside_the_knot_replays_through_the_converge
     .unwrap();
 
     let replayed = CobStore::new(&repo).get::<NoteCob>(object).unwrap();
-    let left_version = edited(&nel, opened_at, "left", 2)
-        .change
-        .emits()
-        .version()
-        .unwrap();
+    let knot_cob::Emits::Version(left_version) =
+        edited(&nel, opened_at, "left", 2).change.emits()
+    else {
+        panic!("an edit emits a version")
+    };
     assert_eq!(
         live(replayed.state()),
         left_version,

@@ -498,6 +498,25 @@
 # Default value: 4
 #foster_boot_width = 4
 
+# Takes a handover ack even when the repo's DID document declares no
+# tangled_knot service endpoint, for the one-time 2026-10-28 upgrade, so
+# a slow PLC-ops tail can't stall the foster retire. Such an ack skips
+# the origin knot's signature and record checks, so leave this off
+# outside that upgrade.
+#
+# Can also be specified via environment variable `KNOT_SOCIAL_FOSTER_ACK_SKIP_KNOT_SERVICE`.
+#
+# Default value: false
+#foster_ack_skip_knot_service = false
+
+# Can also be specified via environment variable `KNOT_SOCIAL_FOSTER_ACK_SKIP_ORIGIN_CHECKS`.
+# Default value: false
+#foster_ack_skip_origin_checks = false
+
+# Can also be specified via environment variable `KNOT_SOCIAL_FOSTER_LIAR_HYDRANT_URL`.
+# Default value: ""
+#foster_liar_hydrant_url = ""
+
 [keyfill]
 # Can also be specified via environment variable `KNOT_KEYFILL_KEY_BUDGET_MIB`.
 # Default value: 64

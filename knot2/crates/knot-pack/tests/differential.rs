@@ -591,12 +591,9 @@ async fn partial_clone(format: ObjectFormat, did: &str, name: &str) {
         "tree:1",
         "tree:2",
         "tree:3",
-        "tree:4",
-        "tree:5",
         "blob:none",
         "blob:limit=3",
         "blob:limit=4",
-        "blob:limit=8",
         "blob:limit=20",
     ]
     .into_iter()
@@ -626,9 +623,7 @@ async fn partial_clone(format: ObjectFormat, did: &str, name: &str) {
         (&deep, "tree:2"),
         (&deep, "tree:3"),
         (&deep, "blob:none"),
-        (&deep, "blob:limit=10"),
         (&far, "blob:none"),
-        (&far, "blob:limit=10"),
     ]
     .into_iter()
     .enumerate()

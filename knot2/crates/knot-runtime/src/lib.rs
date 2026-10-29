@@ -19,6 +19,7 @@ pub use signer::{
 #[cfg(test)]
 mod contract {
     use super::*;
+    use knot_types::UnixMicros;
 
     fn clock_contract(clock: &dyn Clock) {
         let first = clock.now_unix_micros();

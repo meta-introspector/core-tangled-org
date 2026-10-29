@@ -8,6 +8,7 @@ use tokio_stream::StreamExt;
 use url::Url;
 
 use crate::error::PackError;
+use crate::ids::MaxWireBytes;
 use crate::pkt;
 use crate::{HaveOids, WantOids};
 
@@ -23,8 +24,8 @@ pub enum FetchError {
     Protocol(String),
     #[error("upstream reported: {0}")]
     Remote(String),
-    #[error("fetched pack exceeds {limit} bytes")]
-    PackTooLarge { limit: u64 },
+    #[error("fetched pack exceeds {} bytes", limit.get())]
+    PackTooLarge { limit: MaxWireBytes },
     #[error(transparent)]
     Pack(#[from] PackError),
 }
@@ -212,16 +213,16 @@ pub fn fetch_request(
 pub struct PackDemux {
     pending: Vec<u8>,
     in_packfile: bool,
-    written: u64,
-    limit: u64,
+    written: MaxWireBytes,
+    limit: MaxWireBytes,
 }
 
 impl PackDemux {
-    pub fn new(max_pack_bytes: u64) -> Self {
+    pub fn new(max_pack_bytes: MaxWireBytes) -> Self {
         Self {
             pending: Vec::new(),
             in_packfile: false,
-            written: 0,
+            written: MaxWireBytes::new(0),
             limit: max_pack_bytes,
         }
     }
@@ -276,12 +277,13 @@ impl PackDemux {
     }
 
     fn admit(&mut self, data: &[u8], out: &mut dyn Write) -> Result<(), FetchError> {
-        if self.written + data.len() as u64 > self.limit {
+        let next = self.written.get() + data.len();
+        if next > self.limit.get() {
             return Err(FetchError::PackTooLarge { limit: self.limit });
         }
         out.write_all(data)
             .map_err(|error| FetchError::Pack(error.into()))?;
-        self.written += data.len() as u64;
+        self.written = MaxWireBytes::new(next);
         Ok(())
     }
 
@@ -334,7 +336,7 @@ pub async fn remote_pack(
     wants: &WantOids,
     haves: &HaveOids,
     object_format: ObjectFormat,
-    max_pack_bytes: u64,
+    max_pack_bytes: MaxWireBytes,
 ) -> Result<Vec<u8>, FetchError> {
     let mut pack = Vec::new();
     remote_pack_streamed(
@@ -357,7 +359,7 @@ pub async fn remote_pack_streamed<W: Write + Send>(
     wants: &WantOids,
     haves: &HaveOids,
     object_format: ObjectFormat,
-    max_pack_bytes: u64,
+    max_pack_bytes: MaxWireBytes,
     out: &mut W,
 ) -> Result<(), FetchError> {
     if wants.is_empty() {
@@ -429,7 +431,7 @@ pub fn local_pack_to<W: Write>(
     source: &Repo,
     wants: &WantOids,
     haves: &HaveOids,
-    max_pack_bytes: u64,
+    max_pack_bytes: MaxWireBytes,
     out: &mut W,
 ) -> Result<(), FetchError> {
     if wants.is_empty() {
@@ -446,7 +448,7 @@ pub fn local_pack_to<W: Write>(
         .send;
     let mut out = BoundedPack {
         out,
-        limit: max_pack_bytes,
+        limit: max_pack_bytes.get() as u64,
         written: 0,
         overflowed: false,
     };
@@ -469,7 +471,7 @@ pub fn local_pack(
     source: &Repo,
     wants: &WantOids,
     haves: &HaveOids,
-    max_pack_bytes: u64,
+    max_pack_bytes: MaxWireBytes,
 ) -> Result<Vec<u8>, FetchError> {
     let mut buf = Vec::new();
     local_pack_to(source, wants, haves, max_pack_bytes, &mut buf)?;
@@ -620,7 +622,7 @@ mod tests {
     }
 
     fn fed(body: &[u8], split: usize) -> Result<Vec<u8>, FetchError> {
-        let mut demux = PackDemux::new(1024);
+        let mut demux = PackDemux::new(MaxWireBytes::new(1024));
         let mut pack = Vec::new();
         let (head, tail) = body.split_at(split.min(body.len()));
         demux.feed(head, &mut pack)?;
@@ -658,11 +660,11 @@ mod tests {
         data(&mut big, b"packfile\n");
         data(&mut big, b"\x01PACKDATA");
         pkt::write_flush(&mut big).unwrap();
-        let mut demux = PackDemux::new(4);
+        let mut demux = PackDemux::new(MaxWireBytes::new(4));
         let mut pack = Vec::new();
         assert!(matches!(
             demux.feed(&big, &mut pack),
-            Err(FetchError::PackTooLarge { limit: 4 })
+            Err(FetchError::PackTooLarge { limit }) if limit == MaxWireBytes::new(4)
         ));
     }
 
@@ -682,7 +684,7 @@ mod tests {
         let mut body = Vec::new();
         data(&mut body, b"packfile\n");
         data(&mut body, b"\x01PACKDATA");
-        let mut demux = PackDemux::new(1024);
+        let mut demux = PackDemux::new(MaxWireBytes::new(1024));
         let mut pack = Vec::new();
         demux.feed(&body[..body.len() - 2], &mut pack).unwrap();
         assert!(matches!(demux.finish(), Err(FetchError::Protocol(_))));

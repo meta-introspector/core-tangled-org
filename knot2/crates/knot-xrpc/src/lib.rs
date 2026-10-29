@@ -794,9 +794,7 @@ pub(crate) fn resolve_repo_did<H: HttpTransport, C: Clock>(
     match state.index.owner_of(&did) {
         Resolved::Ready(Some(_)) => Ok(did),
         Resolved::Ready(None) => Err(XrpcError::not_found("Repository not found")),
-        Resolved::Warming => Err(XrpcError::warming(
-            "Registry projection is still warming, retry shortly",
-        )),
+        Resolved::Warming => Err(crate::reads::warming()),
     }
 }
 
@@ -811,9 +809,7 @@ pub(crate) async fn resolve_repo_named<H: HttpTransport, C: Clock>(
     match state.index.resolve_clone_path(&owner, &path) {
         Resolved::Ready(Some(did)) => Ok(did),
         Resolved::Ready(None) => Err(XrpcError::not_found("Repository not found")),
-        Resolved::Warming => Err(XrpcError::warming(
-            "Registry projection is still warming, retry shortly",
-        )),
+        Resolved::Warming => Err(crate::reads::warming()),
     }
 }
 

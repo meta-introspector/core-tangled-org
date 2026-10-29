@@ -2,12 +2,12 @@ use std::fmt::Debug;
 use std::marker::PhantomData;
 
 use knot_cob::{
-    Approved, Append, Authored, Authorize, ChangePayload, Checkpoint, CobHome, CobId, CobStore,
-    Emits, Evaluate, HistoryModel, Materialized, Record, SnapshotStride, StateSize, WriteContext,
+    Approved, Append, Authored, Authorize, ChangePayload, Checkpoint, CobHome, CobStore, Emits,
+    Evaluate, HistoryModel, Materialized, Record, SnapshotStride, StateSize, WriteContext,
 };
 use knot_runtime::Signer;
 use knot_types::{
-    AccountDid, ActorId, Blocked, ContributionPermission, ContributionPolicy, Decision,
+    AccountDid, ActorId, Blocked, CobId, ContributionPermission, ContributionPolicy, Decision,
     RecordAddress, RecordBody, RecordCid, RecordCollection, RepoDid, RepoRole, SubjectNumber,
     UnixSeconds,
 };

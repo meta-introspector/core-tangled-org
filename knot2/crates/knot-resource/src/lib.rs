@@ -20,11 +20,11 @@ pub use fsio::{
     fsync_path, staging_nonce,
 };
 pub use mem::{
-    AvailableBytes, BudgetSource, ChurnBytes, ConnectivityObjects, DecayMs, MemoryBudget,
-    MemoryHighBytes, PayloadBytes, WorkingSetBytes, advert_cache_bytes, available_bytes,
-    cache_shed_warranted, decay_warrants_apply, externalize_connectivity, ingest_admits,
-    ingest_admits_churn, ingest_base_budget, ingest_thread_limit, object_cache_bytes,
-    pack_cache_bytes, target_decay,
+    AvailableBytes, BudgetSource, CacheBytes, ChurnBytes, ConnectivityObjects, DecayMs,
+    MemoryBudget, MemoryHighBytes, PayloadBytes, WorkingSetBytes, advert_cache_bytes,
+    available_bytes, cache_shed_warranted, decay_warrants_apply, externalize_connectivity,
+    ingest_admits, ingest_admits_churn, ingest_base_budget, ingest_thread_limit,
+    object_cache_bytes, pack_cache_bytes, target_decay,
 };
 pub use slots::{PackSlots, ReceiveSlots, ResolveSlots, SlotPermit, Slots};
 

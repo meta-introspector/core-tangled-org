@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use knot_cob::{CobError, CobHome, CobId, CobStore};
+use knot_cob::{CobError, CobHome, CobStore};
 use knot_cobs::{
     CollaboratorsChange, Grant, MembersChange, MembersCob, Registration, RegistryChange,
     RepoRegistryCob, register_repo,
@@ -11,8 +11,8 @@ use knot_git::{
 use knot_index::Index;
 use knot_runtime::{K256Signer, SeededEntropy};
 use knot_types::{
-    AccountDid, AuthorName, Email, KnotId, Oid, OwnerDid, RecordCollection, RefName, RepoDid,
-    RepoName, RepoRkey, UnixSeconds,
+    AccountDid, AuthorName, CobId, Email, KnotId, Oid, OwnerDid, RecordCollection, RefName,
+    RepoDid, RepoName, RepoRkey, UnixSeconds,
 };
 use tempfile::TempDir;
 
@@ -448,8 +448,8 @@ impl BuiltTracker {
         let owner = synthetic_account(0);
         let cx = owner_context(&owner, &self.repo);
         let stride = <knot_cobs::TicketCob as knot_cob::Checkpoint>::SNAPSHOT_STRIDE.get() as u32;
-        (1..=stride).fold(ticket_body(&owner, 0).cid(), |from, step| {
-            let produces = ticket_body(&owner, step).cid();
+        (1..=stride).fold(ticket_body(&owner, Revision::new(0)).cid(), |from, step| {
+            let produces = ticket_body(&owner, Revision::new(step)).cid();
             let change = knot_cobs::TicketChange::Edit {
                 editing: knot_cobs::Editing {
                     author: owner.clone(),
@@ -494,11 +494,11 @@ fn owner_context<'a>(owner: &'a AccountDid, repo: &'a RepoDid) -> knot_cob::Writ
     )
 }
 
-fn ticket_body(owner: &AccountDid, revision: u32) -> knot_types::RecordBody {
+fn ticket_body(owner: &AccountDid, revision: Revision) -> knot_types::RecordBody {
     use knot_record::Prose;
     use knot_record::ticket::{TicketRecord, TicketState, TicketTitle};
     let prose = Prose::new(
-        TicketTitle::new(format!("revision {revision}")).expect("a numbered title"),
+        TicketTitle::new(format!("revision {}", revision.get())).expect("a numbered title"),
         None,
     );
     TicketRecord::new(
@@ -568,7 +568,7 @@ pub fn build_issue_tracker(issues: IssueCount) -> BuiltTracker {
     let store = CobStore::new(&git);
     let owner = synthetic_account(0);
     let cx = owner_context(&owner, &repo);
-    let ticket_body = ticket_body(&owner, 0);
+    let ticket_body = ticket_body(&owner, Revision::new(0));
     let opened: Vec<CobId> = (0..issues.get())
         .map(|index| {
             let number = knot_types::SubjectNumber::new(index + 1).expect("nonzero");

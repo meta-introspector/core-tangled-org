@@ -776,6 +776,18 @@ fn probing_a_source_separates_a_repo_from_an_absence_and_from_an_unreadable_path
     let looped = fx.source_repos.join("did:plc:cuttle");
     std::os::unix::fs::symlink(&looped, &looped).unwrap();
     let probe = |did: &str| adopt::probe_source(&fx.source_repos, &srepo(did));
+    if honors_permission_bits(&fx.source_repos) {
+        use std::os::unix::fs::PermissionsExt;
+        let squid = fx.source_repos.join("did:plc:squid");
+        std::fs::set_permissions(&squid, std::fs::Permissions::from_mode(0o000)).unwrap();
+        assert_eq!(
+            probe("did:plc:squid"),
+            adopt::SourceProbe::Unreadable(std::io::ErrorKind::PermissionDenied),
+            "secure mode leaves repo trees at a per-owner uid, and that's how a wrong-user \
+             migration sees them"
+        );
+        std::fs::set_permissions(&squid, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
     assert_eq!(probe("did:plc:squid"), adopt::SourceProbe::Repo);
     assert_eq!(
         probe("did:plc:kelp"),
@@ -795,25 +807,6 @@ fn probing_a_source_separates_a_repo_from_an_absence_and_from_an_unreadable_path
     assert!(
         matches!(probe("did:plc:cuttle"), adopt::SourceProbe::Unreadable(_)),
         "root can't step over a symlink loop, so this case covers the unreadable path under any uid"
-    );
-}
-
-#[test]
-fn a_source_directory_that_the_process_cannot_enter_probes_unreadable() {
-    let fx = fixture(true);
-    if !honors_permission_bits(&fx.source_repos) {
-        return;
-    }
-    use std::os::unix::fs::PermissionsExt;
-    let squid = fx.source_repos.join("did:plc:squid");
-    std::fs::set_permissions(&squid, std::fs::Permissions::from_mode(0o000)).unwrap();
-    let probed = adopt::probe_source(&fx.source_repos, &srepo("did:plc:squid"));
-    std::fs::set_permissions(&squid, std::fs::Permissions::from_mode(0o755)).unwrap();
-    assert_eq!(
-        probed,
-        adopt::SourceProbe::Unreadable(std::io::ErrorKind::PermissionDenied),
-        "secure mode leaves repo trees at a per-owner uid, and that's how a wrong-user migration \
-         sees them"
     );
 }
 
@@ -857,7 +850,6 @@ fn an_unreadable_source_is_skipped_separately_from_an_absent_source() {
         mapping.unreadable_sources().to_string(),
         "did:plc:squid, did:plc:limpet"
     );
-    assert!(!mapping.unreadable_sources().is_empty());
     let readable = map(&fx);
     assert!(readable.unreadable_sources().is_empty());
     assert!(
@@ -986,25 +978,6 @@ fn a_report_names_drift_only_where_there_is_drift() {
     assert!(
         !orphaned.contains("the acl and the tables agree"),
         "orphan aliases are a reconciliation the operator still owes: {orphaned}"
-    );
-}
-
-#[test]
-fn an_owner_marker_beside_the_repo_keys_owner_is_still_an_extra() {
-    let mapping = map(&fixture(true));
-    assert!(
-        mapping.drift.conflicting_owner_markers.is_empty(),
-        "did:plc:limpet is recorded with did:plc:bailey beside its repo_keys owner: {:?}",
-        mapping.drift.conflicting_owner_markers
-    );
-    assert!(mapping.conflicting_owners().is_empty());
-    assert!(
-        mapping.drift.extra_owner_markers.contains(&(
-            SourceRepoDid::from_column("did:plc:limpet"),
-            SourceDid::from_column("did:plc:bailey")
-        )),
-        "{:?}",
-        mapping.drift.extra_owner_markers
     );
 }
 

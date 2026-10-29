@@ -6,9 +6,9 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use bytes::Bytes;
 use http::StatusCode;
 use k256::ecdsa::{Signature, SigningKey, signature::Signer};
-use knot_runtime::{HttpResponse, K256Signer, ManualClock, SeededEntropy, UnixMicros};
+use knot_runtime::{HttpResponse, K256Signer, ManualClock, SeededEntropy};
 use knot_types::crypto::{KeyCodec, PublicKey as CryptoKey};
-use knot_types::{AccountDid, KnotId, Nsid, OwnerDid, RepoDid, RepoRkey};
+use knot_types::{AccountDid, KnotId, Nsid, OwnerDid, RepoDid, RepoRkey, UnixMicros};
 use serde_json::Value;
 use url::Url;
 

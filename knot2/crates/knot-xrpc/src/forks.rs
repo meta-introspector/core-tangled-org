@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use knot_git::{Filter, Haves, RefUpdate, Repo, Wants};
-use knot_pack::{FetchError, HaveOids, UpstreamRefs, WantOids};
+use knot_pack::{FetchError, HaveOids, MaxWireBytes, UpstreamRefs, WantOids};
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{ObjectFormat, Oid, OriginUrl, OwnerDid, RefName, RepoDid, RepoName, RepoRkey};
 
@@ -18,20 +18,6 @@ use crate::{XrpcState, run_blocking};
 pub(crate) enum Upstream {
     Local(HostedRepo),
     Remote(Url),
-}
-
-fn url_authority(url: &Url) -> String {
-    let host = url.host_str().unwrap_or_default();
-    match url.port() {
-        Some(port) => format!("{host}:{port}"),
-        None => host.to_string(),
-    }
-}
-
-fn path_segments(url: &Url) -> Vec<&str> {
-    url.path_segments()
-        .map(|segments| segments.filter(|segment| !segment.is_empty()).collect())
-        .unwrap_or_default()
 }
 
 pub(crate) enum LocalPath {
@@ -85,8 +71,21 @@ pub(crate) fn resolve_upstream<H: HttpTransport, C: Clock>(
     source: &SourceUrl,
 ) -> Result<Upstream, XrpcError> {
     let url = source.as_url();
-    if url_authority(url) == state.knot_authority() {
-        return LocalPath::from_segments(&path_segments(url))
+    let authority = state.knot_authority();
+    let host = url.host_str().unwrap_or_default();
+    let same_knot = match url.port() {
+        None => authority == host,
+        Some(port) => authority.strip_prefix(host).is_some_and(|rest| {
+            rest.strip_prefix(':')
+                .is_some_and(|digits| digits.parse::<u16>().is_ok_and(|parsed| parsed == port))
+        }),
+    };
+    if same_knot {
+        let segments: Vec<&str> = url
+            .path_segments()
+            .map(|segments| segments.filter(|segment| !segment.is_empty()).collect())
+            .unwrap_or_default();
+        return LocalPath::from_segments(&segments)
             .map_err(|reason| XrpcError::invalid_request(format!("fork source {reason}")))
             .and_then(|path| resolve_local(state, &path))
             .map(Upstream::Local);
@@ -122,7 +121,8 @@ impl ForkSource {
 pub(crate) fn map_fetch(error: FetchError) -> XrpcError {
     match error {
         FetchError::PackTooLarge { limit } => XrpcError::request_too_large(format!(
-            "upstream exceeded this knot's limit of {limit} bytes"
+            "upstream exceeded this knot's limit of {} bytes",
+            limit.get()
         )),
         FetchError::Pack(inner) => {
             XrpcError::bad_gateway(format!("upstream sent an unusable pack: {inner}"))
@@ -131,9 +131,10 @@ pub(crate) fn map_fetch(error: FetchError) -> XrpcError {
     }
 }
 
-fn pack_too_large(byte_limit: u64) -> XrpcError {
+fn pack_too_large(byte_limit: MaxWireBytes) -> XrpcError {
     XrpcError::request_too_large(format!(
-        "upstream pack exceeds this knot's limit of {byte_limit} bytes"
+        "upstream pack exceeds this knot's limit of {} bytes",
+        byte_limit.get()
     ))
 }
 
@@ -169,7 +170,7 @@ pub(crate) async fn fetch_pack_into<H: HttpTransport, C: Clock>(
     haves: HaveOids,
     // must be what the upstream advertised, or a sha256 source refuses the request
     object_format: ObjectFormat,
-    byte_limit: u64,
+    byte_limit: MaxWireBytes,
     pack_path: &Path,
 ) -> Result<(), XrpcError> {
     match upstream {
@@ -263,7 +264,7 @@ pub(crate) async fn pull_objects<H: HttpTransport, C: Clock>(
         WantOids::new(wants.clone()),
         HaveOids::new(haves.clone()),
         object_format,
-        state.byte_limits.import_pack.get(),
+        MaxWireBytes::new(state.byte_limits.import_pack.get() as usize),
         pack.path(),
     )
     .await?;

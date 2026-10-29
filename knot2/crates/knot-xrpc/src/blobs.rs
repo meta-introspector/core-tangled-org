@@ -164,7 +164,7 @@ pub(crate) async fn store_upload<H: HttpTransport, C: Clock>(
     let response = json!({
         "blob": serde_json::to_value(uploaded.attachment()).expect("an attachment serializes")
     });
-    crate::reads::json(response, state.byte_limits.response.get())
+    crate::reads::json(response, state.byte_limits.response)
 }
 
 #[derive(Deserialize)]
@@ -262,7 +262,7 @@ pub(crate) async fn list_blobs<H: HttpTransport, C: Clock>(
         "cids": page,
         "cursor": (taken < total).then(|| taken.to_string()),
     });
-    crate::reads::json(response, state.byte_limits.response.get())
+    crate::reads::json(response, state.byte_limits.response)
 }
 
 fn index_refused(shortness: Shortness) -> XrpcError {

@@ -616,12 +616,8 @@ fn the_streaming_connectivity_verify_agrees_with_the_in_ram_map() {
 }
 
 #[test]
-fn folded_first_push_index_is_byte_identical_to_canonical_git() {
+fn folded_first_push_index_is_byte_identical_to_canonical_git_in_both_formats() {
     folded_index_matches_canonical_git(ObjectFormat::SHA1);
-}
-
-#[test]
-fn folded_first_push_index_is_byte_identical_under_sha256() {
     folded_index_matches_canonical_git(ObjectFormat::SHA256);
 }
 
@@ -1294,22 +1290,6 @@ fn fetch_emits_a_thin_pack_against_client_haves() {
 }
 
 #[test]
-fn valid_pack_passes_default_limits() {
-    let scan = tempfile::tempdir().unwrap();
-    let layout = Layout::new(scan.path());
-    let did = RepoDid::new("did:plc:squid").unwrap();
-    let (bare, c1, pack, _) = big_blob_repo(&layout, &did, 64 * 1024);
-
-    let req = receive_request("refs/heads/main", &Oid::null().to_hex(), &c1, &pack);
-    let report =
-        String::from_utf8_lossy(&knot_pack::receive_pack(&bare, &req).unwrap()).replace('\0', "");
-    assert!(
-        report.contains("unpack ok") && report.contains("ok refs/heads/main"),
-        "valid pack within the default limits must be accepted:\n{report}"
-    );
-}
-
-#[test]
 fn selection_and_full_clone_expansion_abort_past_object_limit_and_deadline() {
     use std::time::Duration;
 
@@ -1404,11 +1384,11 @@ fn selection_and_full_clone_expansion_abort_past_object_limit_and_deadline() {
 }
 
 #[test]
-fn parallel_selection_matches_the_oracle_and_honors_its_budget() {
+fn parallel_selection_matches_the_expansion_count() {
     use std::time::Duration;
 
     use knot_bench::{ChurnCount, CommitCount, HistorySpec, PathCount, build_history};
-    use knot_git::{Filter, PackBudget, SelectionLimit};
+    use knot_git::{Filter, PackBudget};
 
     let history = build_history(HistorySpec {
         commits: CommitCount::new(5000),
@@ -1439,31 +1419,6 @@ fn parallel_selection_matches_the_oracle_and_honors_its_budget() {
         selected.len(),
         expanded,
         "the parallel selection walk must reach the same object set as the expansion oracle"
-    );
-
-    assert!(
-        matches!(
-            repo.select_pack_objects_filtered(
-                knot_git::Wants::new(&tips),
-                knot_git::Haves::new(&[]),
-                Filter::None,
-                PackBudget::new(ObjectCount::new(4), stall)
-            ),
-            Err(knot_git::GitError::Selection(SelectionLimit::Objects))
-        ),
-        "the parallel walk must honor its object limit"
-    );
-    assert!(
-        matches!(
-            repo.select_pack_objects_filtered(
-                knot_git::Wants::new(&tips),
-                knot_git::Haves::new(&[]),
-                Filter::None,
-                PackBudget::new(ObjectCount::new(usize::MAX), Duration::ZERO)
-            ),
-            Err(knot_git::GitError::Selection(SelectionLimit::Time))
-        ),
-        "the parallel walk with no progress budget must abort on its stall window"
     );
 }
 

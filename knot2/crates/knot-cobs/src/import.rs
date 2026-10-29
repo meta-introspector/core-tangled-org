@@ -1,7 +1,5 @@
-use knot_cob::{
-    ActorId, ChangePayload, CobError, CobHome, CobId, CobStore, TypeName, parse_cob_ref,
-};
-use knot_types::RefName;
+use knot_cob::{ChangePayload, CobError, CobHome, CobStore, parse_cob_ref};
+use knot_types::{ActorId, CobId, RefName, TypeName};
 
 use crate::collaborators::{CollaboratorsChange, CollaboratorsCob};
 use crate::members::{MembersChange, MembersCob};
@@ -47,7 +45,7 @@ pub fn verify_cob_ref(
     refname: &RefName,
     owner: &ActorId,
 ) -> Result<CobId, ImportError> {
-    let (type_name, object) = parse_cob_ref(refname.as_str())
+    let (type_name, object) = parse_cob_ref(refname)
         .ok_or_else(|| ImportError::NotCobRef(refname.as_str().to_string()))?;
     let type_name = knot_cob::modernized_type_of(&type_name).unwrap_or(type_name);
     let verifier = verifier_for(&type_name).ok_or(ImportError::UnknownType(type_name))?;

@@ -1,5 +1,4 @@
-use knot_runtime::UnixMicros;
-use knot_types::{AccountDid, HttpStatus, RepoDid};
+use knot_types::{AccountDid, HttpStatus, RepoDid, UnixMicros};
 use serde::Serialize;
 
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;

@@ -1,6 +1,6 @@
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use knot_runtime::{SignatureScheme, Signer};
+use knot_runtime::{Entropy, OsEntropy, SignatureScheme, Signer};
 use knot_types::crypto::{KeyCodec, PublicKey as CryptoKey};
 use knot_types::service_auth::{
     JwtHeader, ParsedJwt, PublicKey as VerifyKey, ServiceAuthClaims, ServiceAuthError, parse_jwt,
@@ -156,6 +156,24 @@ pub(crate) fn mint(
         lxm: Some(method.clone()),
     };
     sign_jwt(signer, &claims)
+}
+pub fn mint_service_jwt(
+    signer: &dyn Signer,
+    issuer: &KnotId,
+    audience: &ServiceDid,
+    method: &Nsid,
+    now_unix: UnixSeconds,
+) -> ServiceJwt {
+    let mut entropy = [0u8; 16];
+    OsEntropy.fill(&mut entropy);
+    mint(
+        signer,
+        issuer,
+        audience,
+        method,
+        JwtNonce::from_entropy(entropy),
+        now_unix,
+    )
 }
 
 #[derive(Serialize)]

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use knot_acl::{KnotAcl, can_admin_knot, can_delete_repo};
 use knot_atproto::{PreparedRepoDid, RecordPresence};
-use knot_cob::{CobHome, CobId, CobStore};
+use knot_cob::{CobHome, CobStore};
 use knot_cobs::{
     Registration, RegistryChange, Rename, RepoRef, RepoRegistryCob, deregister_repo, register_repo,
 };
@@ -20,8 +20,8 @@ use knot_record::manifest::{
 };
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
-    AccountDid, ActorId, BranchName, ContributionPolicy, OwnerDid, RecordBody, RefName, RepoDid,
-    RepoName, RepoRkey, ServiceDid, UnixSeconds,
+    AccountDid, ActorId, BranchName, CobId, ContributionPolicy, OwnerDid, RecordBody, RefName,
+    RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
 };
 
 use crate::error::XrpcError;
@@ -174,7 +174,7 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
         source: input.source,
     };
 
-    let owner = OwnerDid::new(actor.as_str()).expect("account DID is always a valid owner DID");
+    let owner = OwnerDid::from(actor.clone());
     match state.index.resolve_repo(&owner, &rkey) {
         Resolved::Ready(Some(existing)) => match state.index.rkey_of(&existing) {
             Resolved::Ready(Some(canonical)) if canonical == rkey => {
@@ -538,7 +538,7 @@ pub(crate) async fn populate<H: HttpTransport, C: Clock>(
                 knot_pack::WantOids::new(tips.clone()),
                 knot_pack::HaveOids::default(),
                 fork.refs.object_format,
-                state.byte_limits.import_pack.get(),
+                knot_pack::MaxWireBytes::new(state.byte_limits.import_pack.get() as usize),
                 pack.path(),
             )
             .await?;
@@ -639,8 +639,7 @@ async fn provision_repo_did<H: HttpTransport, C: Clock>(
         }
         None => {
             let knot_signer = state.secrets.signer(&state.knot_did)?;
-            let owner =
-                OwnerDid::new(actor.as_str()).expect("account DID is always a valid owner DID");
+            let owner = OwnerDid::from(actor.clone());
             let nonce = knot_atproto::MintNonce::mint(&*state.entropy, &owner, rkey);
             let prepared =
                 knot_atproto::prepare_repo_did(&knot_signer, &state.knot_service_url, &nonce)
@@ -657,7 +656,7 @@ fn stage_repo(repo: &Repo, head: Option<&RefName>) -> Result<(), XrpcError> {
     Ok(())
 }
 
-fn registry_object(store: &CobStore) -> Result<Option<CobId>, XrpcError> {
+pub(crate) fn registry_object(store: &CobStore) -> Result<Option<CobId>, XrpcError> {
     match store
         .list::<RepoRegistryCob>()
         .map_err(XrpcError::from)?

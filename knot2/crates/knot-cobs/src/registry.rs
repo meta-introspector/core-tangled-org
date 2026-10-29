@@ -2,11 +2,14 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use knot_cob::{
-    ChangeId, ChangePayload, Checkpoint, CobError, CobHome, CobId, CobStore, Evaluate,
-    HistoryModel, KnotAuthored, SnapshotStride, StateSize,
+    ChangePayload, Checkpoint, CobError, CobHome, CobStore, Evaluate, HistoryModel,
+    KnotAuthored, SnapshotStride, StateSize,
 };
 use knot_runtime::Signer;
-use knot_types::{ActorId, ContributionPolicy, OwnerDid, RepoDid, RepoName, RepoRkey, UnixSeconds};
+use knot_types::{
+    ActorId, ChangeId, CobId, ContributionPolicy, OwnerDid, RepoDid, RepoName, RepoRkey,
+    UnixSeconds,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

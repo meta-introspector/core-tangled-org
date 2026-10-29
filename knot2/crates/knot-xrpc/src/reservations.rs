@@ -1,6 +1,5 @@
 use knot_cache::{Admitted, Expiring, GroupQuota, Quotas, Rejected, TotalQuota};
-use knot_runtime::UnixMicros;
-use knot_types::{AccountDid, RepoDid, UnixSeconds};
+use knot_types::{AccountDid, RepoDid, UnixMicros, UnixSeconds};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ReserveDecision {

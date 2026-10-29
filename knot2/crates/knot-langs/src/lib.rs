@@ -1,4 +1,4 @@
 mod langs;
 mod linguist;
 
-pub use langs::{LanguageName, analyze};
+pub use langs::analyze;

@@ -17,13 +17,15 @@ pub(crate) fn encode_ref_component(raw: &str) -> String {
     out
 }
 
+pub(crate) const KEEP_PREFIX: &str = "refs/tngl/keep/";
+
 pub(crate) fn keep_ref(
     record_did: &RepoDid,
     address: &knot_types::RecordAddress,
     commit: Oid,
 ) -> Result<RefName, XrpcError> {
     RefName::new(format!(
-        "refs/tngl/keep/{}/{}/{}/{}",
+        "{KEEP_PREFIX}{}/{}/{}/{}",
         encode_ref_component(record_did.as_str()),
         address.collection().as_str(),
         encode_ref_component(address.rkey().as_str()),

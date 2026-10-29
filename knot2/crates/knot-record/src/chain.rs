@@ -107,13 +107,13 @@ pub struct ChainTip {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Op {
-    Create { key: String, cid: Cid },
-    Update { key: String, cid: Cid, prev: Cid },
-    Delete { key: String, prev: Cid },
+    Create { key: MstKey, cid: Cid },
+    Update { key: MstKey, cid: Cid, prev: Cid },
+    Delete { key: MstKey, prev: Cid },
 }
 
 impl Op {
-    pub fn key(&self) -> &str {
+    pub fn key(&self) -> &MstKey {
         match self {
             Op::Create { key, .. } | Op::Update { key, .. } | Op::Delete { key, .. } => key,
         }
@@ -776,20 +776,17 @@ fn op_key(op: &VerifiedWriteOp) -> &str {
 
 fn ops_of(ops: &[VerifiedWriteOp]) -> Vec<Op> {
     ops.iter()
-        .map(|op| match op {
-            VerifiedWriteOp::Create { key, cid } => Op::Create {
-                key: key.as_str().to_owned(),
-                cid: *cid,
-            },
-            VerifiedWriteOp::Update { key, cid, prev } => Op::Update {
-                key: key.as_str().to_owned(),
-                cid: *cid,
-                prev: *prev,
-            },
-            VerifiedWriteOp::Delete { key, prev } => Op::Delete {
-                key: key.as_str().to_owned(),
-                prev: *prev,
-            },
+        .map(|op| {
+            let key = MstKey::new(op_key(op).to_owned()).expect("verified op keys fit the mst");
+            match op {
+                VerifiedWriteOp::Create { cid, .. } => Op::Create { key, cid: *cid },
+                VerifiedWriteOp::Update { cid, prev, .. } => Op::Update {
+                    key,
+                    cid: *cid,
+                    prev: *prev,
+                },
+                VerifiedWriteOp::Delete { prev, .. } => Op::Delete { key, prev: *prev },
+            }
         })
         .collect()
 }
@@ -1444,7 +1441,7 @@ mod tests {
             chunk
                 .ops
                 .iter()
-                .map(|op| op.key().to_owned())
+                .map(|op| op.key().as_str().to_owned())
                 .collect::<BTreeSet<_>>(),
             BTreeSet::from([
                 format!("{COLLECTION}/record0"),
@@ -1596,7 +1593,7 @@ mod tests {
         assert!(
             !chunks
                 .iter()
-                .any(|chunk| chunk.ops.iter().any(|op| op.key() == foreign)),
+                .any(|chunk| chunk.ops.iter().any(|op| op.key().as_str() == foreign)),
             "the foreign record rides no op"
         );
 
@@ -2191,7 +2188,7 @@ mod tests {
         chunks
             .iter()
             .flat_map(|chunk| chunk.ops.iter())
-            .map(|op| (op.key().to_owned(), (op.cid(), op.prev())))
+            .map(|op| (op.key().as_str().to_owned(), (op.cid(), op.prev())))
             .collect()
     }
 

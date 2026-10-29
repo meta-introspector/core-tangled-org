@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{Accept, CollaboratorsChange, CollaboratorsCob, Invite, MembersChange};
 use knot_git::Repo;
-use knot_index::{Coverage, Entry, IndexCoverage, IndexError, OfferedKey, Resolved};
-use knot_types::AccountDid;
+use knot_index::{Coverage, Entry, IndexCoverage, IndexError, Resolved};
+use knot_types::{AccountDid, OfferedKey};
 
 mod common;
 use common::{World, acc, at, grant, meta_home, own, repo_did, rkey};
@@ -20,6 +20,19 @@ fn rebuild_materializes_members_and_registry_and_collaborators_materialize_on_ac
 
     let index = world.index();
     index.rebuild().unwrap();
+
+    let empty = World::new();
+    let empty_index = empty.index();
+    empty_index.rebuild().unwrap();
+    assert_eq!(
+        empty_index.effective_member(&acc("nel")),
+        Resolved::Ready(false),
+        "a boot over a meta repo with no cobs reads empty, not warming"
+    );
+    assert_eq!(
+        empty_index.resolve_repo(&own("nel"), &rkey("anemone")),
+        Resolved::Ready(None)
+    );
 
     assert_eq!(index.effective_member(&acc("nel")), Resolved::Ready(true));
     assert_eq!(

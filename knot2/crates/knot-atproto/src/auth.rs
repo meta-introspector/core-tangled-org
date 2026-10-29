@@ -59,15 +59,3 @@ impl PointerAuthorizer for ServiceAuth<'_> {
     }
 }
 
-pub struct OauthAuthorizer;
-
-impl PointerAuthorizer for OauthAuthorizer {
-    fn authorize(
-        &self,
-        _request: &mut HttpRequest,
-        _ctx: &PointerAuth<'_>,
-    ) -> Result<(), AtprotoError> {
-        todo!("OAuth+DPoP authorizer is waiting on an OAuth client")
-        // one day...
-    }
-}

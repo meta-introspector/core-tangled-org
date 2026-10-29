@@ -324,6 +324,22 @@ fn restrict_thin_base(
     output::Entry::from_data(&count, &object).map_err(|error| PackError::Pack(error.to_string()))
 }
 
+pub(crate) fn open_pack_file(
+    path: &Path,
+    kind: gix::hash::Kind,
+) -> Result<gix_pack::data::File, PackError> {
+    let mut signature = [0u8; 4];
+    let signature_len = std::fs::File::open(path)?.read(&mut signature).unwrap_or(0);
+    match (signature_len, signature.as_slice()) {
+        (0, _) => Err(PackError::Pack("packfile is empty".to_string())),
+        (_, b"PACK") => gix_pack::data::File::at(path, kind)
+            .map_err(|error| PackError::Pack(error.to_string())),
+        _ => Err(PackError::Pack(
+            "packfile is missing its PACK signature".to_string(),
+        )),
+    }
+}
+
 pub fn index_pack(
     objects_dir: &Path,
     pack: &[u8],
@@ -333,17 +349,11 @@ pub fn index_pack(
     if pack.is_empty() {
         return Ok(());
     }
-    if !pack.starts_with(b"PACK") {
-        return Err(PackError::Pack(
-            "packfile is missing its PACK signature".to_string(),
-        ));
-    }
     std::fs::create_dir_all(objects_dir)?;
     let mut tmp = tempfile::NamedTempFile::new_in(objects_dir)?;
     tmp.write_all(pack)?;
     tmp.flush()?;
-    let file = gix_pack::data::File::at(tmp.path(), kind)
-        .map_err(|error| PackError::Pack(error.to_string()))?;
+    let file = open_pack_file(tmp.path(), kind)?;
     index_pack_bounded(objects_dir, &file, limits, kind)
 }
 
@@ -353,20 +363,7 @@ pub fn ingest_pack_file(
     limits: &PackLimits,
     kind: gix::hash::Kind,
 ) -> Result<(), PackError> {
-    let mut signature = [0u8; 4];
-    let signature_len = std::fs::File::open(pack_path)?
-        .read(&mut signature)
-        .unwrap_or(0);
-    if signature_len == 0 {
-        return Err(PackError::Pack("packfile is empty".to_string()));
-    }
-    if signature != *b"PACK" {
-        return Err(PackError::Pack(
-            "packfile is missing its PACK signature".to_string(),
-        ));
-    }
-    let file = gix_pack::data::File::at(pack_path, kind)
-        .map_err(|error| PackError::Pack(error.to_string()))?;
+    let file = open_pack_file(pack_path, kind)?;
     index_pack_bounded(objects_dir, &file, limits, kind)
 }
 
@@ -421,7 +418,7 @@ fn inline_and_index(
         &pack_path,
         nodes,
         kind,
-        knot_resource::ingest_base_budget(),
+        knot_resource::ingest_base_budget().map(|budget| budget.get() as usize),
         limits.max_object_bytes,
         None,
     )?;
@@ -680,7 +677,9 @@ pub(crate) fn ingest_and_close(
     drop(base_of);
     let entry_count = nodes.len();
 
-    let base_cache = knot_resource::ingest_base_budget().unwrap_or(0) as u64;
+    let base_cache = knot_resource::ingest_base_budget()
+        .unwrap_or(knot_resource::CacheBytes::new(0))
+        .get();
     let working_set = (entry_count as u64)
         .saturating_mul(INGEST_BYTES_PER_OBJECT)
         .saturating_add(base_cache)
@@ -953,7 +952,7 @@ where
         gix_pack::cache::delta::traverse::Options {
             object_progress: Box::new(Discard),
             size_progress: &mut Discard,
-            thread_limit: Some(knot_resource::ingest_thread_limit()),
+            thread_limit: Some(knot_resource::ingest_thread_limit().get()),
             should_interrupt: interrupt,
             object_hash: kind,
             base_spill,

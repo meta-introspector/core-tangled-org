@@ -28,7 +28,7 @@ use knot_config::HomepageSource;
 use knot_index::Index;
 use knot_runtime::{Clock, HttpTransport, OsEntropy, ReqwestHttp, SystemClock};
 use knot_secrets::{MasterKey, SealedStore};
-use knot_types::{ActorId, BranchName, ObjectCount};
+use knot_types::{ActorId, ObjectCount};
 use knot_xrpc::XrpcState;
 use tower_http::services::ServeFile;
 
@@ -219,15 +219,10 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     );
     allocator::install();
 
-    // I made the hostname stay aa string in the config,
-    // so that confique can layer env-over-file.
-    // Here's where it becomes a real type,
-    // and the DID + the service url stack on this.
     let hostname = config.knot_hostname().clone();
     let knot_did = hostname.knot_did();
-    let object_format = config.object_format().context("parse git.object_format")?;
-    let default_branch =
-        BranchName::new(config.repo.default_branch.as_str()).context("parse default branch")?;
+    let object_format = config.git.object_format;
+    let default_branch = config.repo.default_branch.clone();
     let layout = knot_git::Layout::new(&config.repo.scan_path)
         .with_default_branch(default_branch)
         .with_object_format(object_format)
@@ -302,6 +297,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     };
     let social_budget = knot_resource::SocialBudgetBytes::new(config.social.repo_budget_bytes);
     let foster = foster_pull(&config)?;
+    let liar_hydrant = liar_pull(&config)?;
     let boot_width = config.social.foster_boot_width as usize;
     let sweep_width = config.atproto.plc_sweep_width as usize;
     let service_owner = config
@@ -347,8 +343,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         .context("seal knot's own signing key")?;
     let knot_actor = ActorId::from_secp256k1(knot_signing_key.as_bytes());
     let appview_endpoint = config.server.appview_endpoint.clone();
-    let knot_service_url = knot_types::KnotServiceUrl::new(format!("https://{hostname}"))
-        .context("server.hostname doesn't form a valid knot service URL")?;
+    let knot_service_url = hostname.service_url();
     let did_document =
         knot_atproto::knot_did_document(&knot_did, &knot_signing_key, &knot_service_url);
 
@@ -377,7 +372,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         .map(|header| axum::http::HeaderName::from_bytes(header.as_bytes()))
         .transpose()
         .context("xrpc.trusted_proxy_header isn't a valid HTTP header name")?;
-    let proxy_trust = knot_types::ProxyTrust::new(trusted_proxy_header, config.trusted_proxies()?);
+    let proxy_trust = knot_types::ProxyTrust::new(trusted_proxy_header, config.trusted_proxies());
     if proxy_trust.trusts_any_peer() && !http_addr.ip().is_loopback() {
         tracing::warn!(
             bind = %http_addr,
@@ -552,15 +547,13 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         enabled: config.pack_cache.enabled,
         ttl: Duration::from_secs(config.pack_cache.ttl_secs),
         max_entry_bytes: knot_pack::MaxEntryBytes::new(config.pack_cache.max_entry_bytes as usize),
-        max_total_bytes: knot_pack::MaxCacheBytes::new(knot_resource::pack_cache_bytes(
-            config.pack_cache.max_total_bytes,
-        ) as usize),
+        max_total_bytes: knot_pack::MaxCacheBytes::new(
+            knot_resource::pack_cache_bytes(config.pack_cache.max_total_bytes).get() as usize,
+        ),
     };
 
     let homepage = config.homepage.source();
-    let catalog = Arc::new(
-        knot_messages::Catalog::parse(&config.messages).context("parse message templates")?,
-    );
+    let catalog = config.catalog();
     let legacy_admin = legacy_admin_secret(&config);
     let description = knot_xrpc::KnotDescription {
         links: knot_xrpc::Links {
@@ -571,13 +564,11 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             email: config.contact.email.clone(),
         },
     };
-    let ssh_proxy_protocol_from = config.ssh_proxy_protocol_from()?;
+    let ssh_proxy_protocol_from = config.ssh_proxy_protocol_from();
     let foster_ack_skip_knot_service = config.social.foster_ack_skip_knot_service;
     let foster_ack_skip_origin_checks = config.social.foster_ack_skip_origin_checks;
 
     let outbox = knot_xrpc::Outbox::open(&meta_path, Default::default());
-    knot_config::init(config);
-
     let blob_views = Arc::new(knot_xrpc::BlobViews::default());
     let (maintenance_scheduler, maintenance_handle) = if maintenance_enabled {
         let (scheduler, handle) = knot_maintenance::Scheduler::new(
@@ -742,10 +733,16 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             route = knot_xrpc::foster::SEED_ROUTE,
             "serving the foster basic-auth seed route"
         );
+        if liar_hydrant.is_none() {
+            tracing::warn!(
+                "social.foster_liar_hydrant_url is empty, so every shadow this foster retires keeps the liar hydrant resolving these repos here"
+            );
+        }
         knot_xrpc::foster::router(
             Arc::clone(&xrpc_state),
             foster_ack_skip_knot_service,
             foster_ack_skip_origin_checks,
+            liar_hydrant.clone(),
         )
     });
     let base_router = write_routes
@@ -841,14 +838,11 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     tokio::spawn(knot_xrpc::foster::run_retire_gc(
         Arc::clone(&xrpc_state),
         shutdown.clone(),
+        liar_hydrant,
     ));
-    let config = knot_config::get();
-    for crawler in &config.atproto.crawlers {
-        let url = format!(
-            "{}/xrpc/com.atproto.sync.requestCrawl",
-            crawler.trim_end_matches('/')
-        );
-        let body = serde_json::json!({ "hostname": config.server.hostname });
+    for crawler in config.crawlers() {
+        let url = format!("{}/xrpc/com.atproto.sync.requestCrawl", crawler.as_str());
+        let body = serde_json::json!({ "hostname": config.knot_hostname().as_str() });
         tokio::spawn(async move {
             let response = reqwest::Client::new()
                 .post(&url)
@@ -977,6 +971,16 @@ fn foster_pull(
         .then(|| knot_xrpc::handover::FosterKnot::new(raw))
         .transpose()
         .map_err(|error| anyhow::anyhow!(error).context("social.foster_url"))
+}
+
+fn liar_pull(
+    config: &knot_config::Validated,
+) -> anyhow::Result<Option<knot_xrpc::foster::LiarHydrant>> {
+    let raw = config.social.foster_liar_hydrant_url.trim();
+    (!raw.is_empty())
+        .then(|| knot_xrpc::foster::LiarHydrant::new(raw))
+        .transpose()
+        .map_err(|error| anyhow::anyhow!(error).context("social.foster_liar_hydrant_url"))
 }
 
 fn build_tls_setup(

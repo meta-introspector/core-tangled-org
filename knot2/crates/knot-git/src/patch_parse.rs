@@ -48,7 +48,6 @@ pub struct ParsedFile {
 pub struct MailPatch {
     pub author_name: AuthorName,
     pub author_email: Email,
-    pub date: String,
     pub subject: String,
     pub body: String,
     pub change_id: Option<CommitChangeId>,
@@ -205,13 +204,16 @@ fn unquote(raw: &str) -> Result<String, PatchParseError> {
     }
 }
 
+#[cfg(test)]
 const PRINTABLE_ASCII: std::ops::Range<u8> = 0x20..0x7f;
 
+#[cfg(test)]
 fn needs_quoting(byte: u8) -> bool {
     !PRINTABLE_ASCII.contains(&byte) || matches!(byte, b'"' | b'\\')
 }
 
-pub fn quote_path(path: &str) -> String {
+#[cfg(test)]
+fn quote_path(path: &str) -> String {
     match path.bytes().any(needs_quoting) {
         false => path.to_string(),
         true => {
@@ -866,7 +868,6 @@ fn parse_mail(chunk: &str, budget: &mut Budget) -> Result<MailPatch, PatchParseE
     Ok(MailPatch {
         author_name,
         author_email,
-        date: header("Date").unwrap_or_default(),
         subject: strip_subject_prefix(&decode_rfc2047(&header("Subject").unwrap_or_default())),
         body,
         change_id: header("Change-Id").and_then(|raw| CommitChangeId::new(raw).ok()),

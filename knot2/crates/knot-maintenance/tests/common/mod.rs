@@ -8,9 +8,11 @@ use knot_git::{
     EntryKind, Identity, Layout, NewCommit, RefUpdate, Repo, StagedAction, StagedChange,
 };
 use knot_maintenance::{
-    FullRepackInterval, GeometricFactor, ObjectCount, Options, PruneGrace, ReflogRetention,
+    FullRepackInterval, GeometricFactor, Options, PruneGrace, ReflogRetention,
 };
-use knot_types::{AuthorName, BranchName, Email, ObjectFormat, Oid, RefName, RepoDid, UnixSeconds};
+use knot_types::{
+    AuthorName, BranchName, Email, ObjectCount, ObjectFormat, Oid, RefName, RepoDid, UnixSeconds,
+};
 
 pub const EMPTY_TREE_SHA1: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 pub const EMPTY_TREE_SHA256: &str =

@@ -23,19 +23,18 @@ const PLC_MAX_OPERATION_BYTES: usize = 7500;
 
 pub struct RepoTarget {
     knot_did_key: String,
-    pds_endpoint: String,
+    service_url: KnotServiceUrl,
     home_origin: String,
 }
 
 impl RepoTarget {
     pub fn new(knot_public: &PublicKeyBytes, service_url: &KnotServiceUrl) -> Self {
-        let pds_endpoint = service_url.as_str().trim_end_matches('/').to_owned();
         let home_origin = url::Url::parse(service_url.as_str())
             .map(|url| url.origin().ascii_serialization())
-            .unwrap_or_else(|_| pds_endpoint.clone());
+            .unwrap_or_else(|_| service_url.as_str().to_owned());
         Self {
             knot_did_key: did_key_for(knot_public),
-            pds_endpoint,
+            service_url: service_url.clone(),
             home_origin,
         }
     }
@@ -115,14 +114,14 @@ fn desired_operation(target: &RepoTarget, current: &Operation) -> Operation {
     );
     desired.services.insert(
         ATPROTO_PDS_SERVICE.to_owned(),
-        json!({ "type": PDS_SERVICE_TYPE, "endpoint": target.pds_endpoint }),
+        json!({ "type": PDS_SERVICE_TYPE, "endpoint": target.service_url.as_str() }),
     );
     desired.services.insert(KNOT_HOME_SERVICE.to_owned(), home);
     desired
 }
 
 fn fresh_home(target: &RepoTarget) -> Value {
-    json!({ "type": KNOT_HOME_TYPE, "endpoint": target.pds_endpoint })
+    json!({ "type": KNOT_HOME_TYPE, "endpoint": target.service_url.as_str() })
 }
 
 fn encode_unsigned_cbor(op: &Value) -> Result<Vec<u8>, IdentityError> {

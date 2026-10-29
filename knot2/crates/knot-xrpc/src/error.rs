@@ -549,7 +549,7 @@ mod tests {
         let body =
             knot_types::RecordBody::new(serde_ipld_dagcbor::to_vec(&"kelp").unwrap()).unwrap();
         let stale = XrpcError::from(knot_cob::CobError::StaleRecord {
-            object: knot_cob::CobId::new(knot_types::Oid::null()),
+            object: knot_types::CobId::new(knot_types::Oid::null()),
             uri: uri.clone(),
             current: body.cid(),
         })

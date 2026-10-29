@@ -13,10 +13,10 @@ use knot_keyfill::{
 use knot_resource::{Burst, HostKey, HostPacer, RateLimit, RefillMicros, Slots};
 use knot_runtime::{
     FakeHttp, HttpRequest, HttpResponse, K256Signer, ManualClock, NetworkError, SeededEntropy,
-    Signer, UnixMicros,
+    Signer,
 };
 use knot_types::{
-    AccountDid, KnotId, OfferedKey, OwnerDid, RepoDid, RepoName, RepoRkey, UnixSeconds,
+    AccountDid, KnotId, OfferedKey, OwnerDid, RepoDid, RepoName, RepoRkey, UnixMicros, UnixSeconds,
 };
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;

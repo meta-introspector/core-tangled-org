@@ -101,7 +101,7 @@ async fn post(
         !secret.is_empty(),
         "the environment variable {name} is unset or empty"
     );
-    let url = format!("https://{}{route}", config.server.hostname);
+    let url = format!("https://{}{route}", config.knot_hostname().as_str());
     let request = reqwest::Client::new()
         .post(&url)
         .basic_auth("admin", Some(secret));

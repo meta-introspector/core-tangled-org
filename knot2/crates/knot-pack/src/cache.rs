@@ -309,7 +309,8 @@ impl Capture {
 
 #[cfg(test)]
 mod tests {
-    use knot_runtime::{ManualClock, SystemClock, UnixMicros};
+    use knot_runtime::{ManualClock, SystemClock};
+    use knot_types::UnixMicros;
 
     use super::*;
 

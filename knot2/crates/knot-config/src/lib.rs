@@ -1,15 +1,15 @@
 use std::fmt;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine;
 use confique::Config;
 use knot_runtime::HttpLimits;
 use knot_types::{
-    AccountDid, AdmissionPolicy, AppviewEndpoint, ContributionPolicy, ProxyNetError,
-    TrustedProxies, comma_separated,
+    AccountDid, AdmissionPolicy, AppviewEndpoint, BranchName, ContributionPolicy, KnotHostname,
+    KnotServiceUrl, ObjectFormat, TrustedProxies, comma_separated,
 };
 use url::Url;
 
@@ -103,7 +103,7 @@ pub struct TlsConfig {
 #[derive(Debug, Config)]
 pub struct ServerConfig {
     #[config(env = "KNOT_HOSTNAME")]
-    pub hostname: String,
+    pub hostname: KnotHostname,
 
     #[config(env = "KNOT_ADMINS", parse_env = parse_admins)]
     pub admins: Vec<AccountDid>,
@@ -172,7 +172,7 @@ pub struct RepoConfig {
     pub scan_path: PathBuf,
 
     #[config(env = "KNOT_DEFAULT_BRANCH", default = "main")]
-    pub default_branch: String,
+    pub default_branch: BranchName,
 
     #[config(env = "KNOT_CONTRIBUTION_POLICY", default = "anyone")]
     pub contribution_policy: ContributionPolicy,
@@ -229,7 +229,7 @@ impl HomepageConfig {
 #[derive(Debug, Config)]
 pub struct GitConfig {
     #[config(env = "KNOT_GIT_OBJECT_FORMAT", default = "sha256")]
-    pub object_format: String,
+    pub object_format: ObjectFormat,
 }
 
 #[derive(Debug, Config)]
@@ -533,6 +533,8 @@ pub struct SocialConfig {
     pub foster_ack_skip_knot_service: bool,
     #[config(env = "KNOT_SOCIAL_FOSTER_ACK_SKIP_ORIGIN_CHECKS", default = false)]
     pub foster_ack_skip_origin_checks: bool,
+    #[config(env = "KNOT_SOCIAL_FOSTER_LIAR_HYDRANT_URL", default = "")]
+    pub foster_liar_hydrant_url: String,
 }
 
 #[derive(Debug, Config)]
@@ -568,23 +570,6 @@ fn parse_admins(raw: &str) -> Result<Vec<AccountDid>, knot_types::ParseError> {
 }
 
 impl KnotConfig {
-    pub fn object_format(&self) -> Option<knot_types::ObjectFormat> {
-        knot_types::ObjectFormat::from_capability(&self.git.object_format)
-    }
-
-    pub fn trusted_proxies(&self) -> Result<TrustedProxies, ProxyNetError> {
-        TrustedProxies::parse(self.xrpc.trusted_proxies.iter().map(String::as_str))
-    }
-
-    pub fn ssh_proxy_protocol_from(&self) -> Result<TrustedProxies, ProxyNetError> {
-        TrustedProxies::parse(
-            self.server
-                .ssh_proxy_protocol_from
-                .iter()
-                .map(String::as_str),
-        )
-    }
-
     pub fn tls_enabled(&self) -> bool {
         self.static_cert_enabled() || self.tls.acme_enabled
     }
@@ -619,16 +604,6 @@ impl KnotConfig {
 
     pub fn validate(&self) -> Result<(), ConfigError> {
         let errors: Vec<String> = [
-            check(
-                !self.server.hostname.is_empty(),
-                "server.hostname mustn't be empty",
-            ),
-            knot_messages::Catalog::parse(&self.messages)
-                .err()
-                .map(|error| error.to_string()),
-            knot_types::KnotHostname::new(self.server.hostname.clone())
-                .err()
-                .map(|_| "server.hostname isn't a valid bare hostname".to_string()),
             check(
                 !self.server.admins.is_empty(),
                 "server.admins must list at least one DID",
@@ -734,9 +709,6 @@ impl KnotConfig {
                 self.server.listen_write_request_timeout_ms > 0,
                 "server.listen_write_request_timeout_ms must be greater than zero",
             ),
-            knot_types::RefName::new(format!("refs/heads/{}", self.repo.default_branch))
-                .err()
-                .map(|_| "repo.default_branch isn't valid branch name".to_string()),
             check(
                 self.http.connect_timeout_ms > 0,
                 "http.connect_timeout_ms must be greater than zero",
@@ -811,10 +783,6 @@ impl KnotConfig {
             check(
                 self.xrpc.fork_fetch_timeout_ms > 0,
                 "xrpc.fork_fetch_timeout_ms must be greater than zero",
-            ),
-            check(
-                self.object_format().is_some(),
-                "git.object_format must be \"sha1\" or \"sha256\"",
             ),
             check(
                 self.xrpc.preauth_burst > 0,
@@ -972,12 +940,6 @@ impl KnotConfig {
                 self.xrpc.trusted_proxy_header.is_some() || self.xrpc.trusted_proxies.is_empty(),
                 "xrpc.trusted_proxies needs xrpc.trusted_proxy_header, the header the knot honors from those addresses",
             ),
-            self.trusted_proxies()
-                .err()
-                .map(|error| format!("xrpc.trusted_proxies: {error}")),
-            self.ssh_proxy_protocol_from()
-                .err()
-                .map(|error| format!("server.ssh_proxy_protocol_from: {error}")),
             self.acl
                 .legacy_admin_secret_env
                 .as_deref()
@@ -987,8 +949,8 @@ impl KnotConfig {
                         .to_string()
                 }),
             check(
-                !self.contact.email.trim().is_empty(),
-                "contact.email must not be empty",
+                is_contact_email(&self.contact.email),
+                "contact.email must be a contact email",
             ),
             match self.homepage.source() {
                 HomepageSource::File(path) => absolute(Field::HomepagePath, Some(&path)),
@@ -1124,19 +1086,71 @@ impl fmt::Display for ConfigError {
 
 pub struct Validated {
     config: KnotConfig,
-    hostname: knot_types::KnotHostname,
+    crawlers: Vec<KnotServiceUrl>,
+    catalog: Arc<knot_messages::Catalog>,
+    trusted_proxies: TrustedProxies,
+    ssh_proxy_protocol_from: TrustedProxies,
 }
 
 impl Validated {
     fn new(config: KnotConfig) -> Result<Self, ConfigError> {
         config.validate()?;
-        let hostname = knot_types::KnotHostname::new(config.server.hostname.clone())
-            .expect("validate() is supposed to reject an unparsable server.hostname");
-        Ok(Self { config, hostname })
+        let catalog = knot_messages::Catalog::parse(&config.messages)
+            .map_err(|error| ConfigError { errors: vec![error.to_string()] })?;
+        let trusted_proxies = TrustedProxies::parse(
+            config
+                .xrpc
+                .trusted_proxies
+                .iter()
+                .map(String::as_str),
+        )
+        .map_err(|error| ConfigError { errors: vec![format!("xrpc.trusted_proxies: {error}")] })?;
+        let ssh_proxy_protocol_from = TrustedProxies::parse(
+            config
+                .server
+                .ssh_proxy_protocol_from
+                .iter()
+                .map(String::as_str),
+        )
+        .map_err(|error| {
+            ConfigError {
+                errors: vec![format!("server.ssh_proxy_protocol_from: {error}")],
+            }
+        })?;
+        let crawlers = config
+            .atproto
+            .crawlers
+            .iter()
+            .map(|raw| KnotServiceUrl::new(raw.as_str()))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| ConfigError { errors: vec![format!("atproto.crawlers: {error}")] })?;
+        Ok(Self {
+            config,
+            crawlers,
+            catalog: Arc::new(catalog),
+            trusted_proxies,
+            ssh_proxy_protocol_from,
+        })
     }
 
-    pub fn knot_hostname(&self) -> &knot_types::KnotHostname {
-        &self.hostname
+    pub fn knot_hostname(&self) -> &KnotHostname {
+        &self.config.server.hostname
+    }
+
+    pub fn crawlers(&self) -> &[KnotServiceUrl] {
+        &self.crawlers
+    }
+
+    pub fn catalog(&self) -> Arc<knot_messages::Catalog> {
+        Arc::clone(&self.catalog)
+    }
+
+    pub fn trusted_proxies(&self) -> TrustedProxies {
+        self.trusted_proxies.clone()
+    }
+
+    pub fn ssh_proxy_protocol_from(&self) -> TrustedProxies {
+        self.ssh_proxy_protocol_from.clone()
     }
 
     pub fn verify_environment(&self) -> Result<(), EnvError> {
@@ -1148,10 +1162,6 @@ impl Validated {
             .map_or(Ok(()), |path| verify_writable_dir("lfs.store_path", path))?;
         verify_homepage(self.config.homepage.source())?;
         verify_master_key(&self.config.secrets.master_key_env)
-    }
-
-    pub fn into_inner(self) -> KnotConfig {
-        self.config
     }
 }
 
@@ -1289,8 +1299,6 @@ fn validate_master_key(name: &str, value: Option<&str>) -> Result<(), EnvError> 
         })
 }
 
-static CONFIG: OnceLock<KnotConfig> = OnceLock::new();
-
 #[derive(Debug, thiserror::Error)]
 pub enum LoadError {
     #[error("config file not found: {0}")]
@@ -1319,22 +1327,6 @@ pub fn template() -> String {
     confique::toml::template::<KnotConfig>(confique::toml::FormatOptions::default())
 }
 
-pub fn init(config: Validated) {
-    CONFIG
-        .set(config.into_inner())
-        .expect("knot-config: configuration already initialized");
-}
-
-pub fn get() -> &'static KnotConfig {
-    CONFIG
-        .get()
-        .expect("knot-config: not initialized, call knot_config::init first")
-}
-
-pub fn try_get() -> Option<&'static KnotConfig> {
-    CONFIG.get()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1351,7 +1343,7 @@ mod tests {
     fn sample() -> KnotConfig {
         KnotConfig {
             server: ServerConfig {
-                hostname: "oyster.cafe".to_string(),
+                hostname: KnotHostname::new("oyster.cafe").unwrap(),
                 admins: vec![AccountDid::new("did:plc:nel").unwrap()],
                 listen_addr: "[::]:5555".parse().unwrap(),
                 listen_header_timeout_ms: 10_000,
@@ -1388,13 +1380,13 @@ mod tests {
             },
             repo: RepoConfig {
                 scan_path: PathBuf::from("/srv/git"),
-                default_branch: "main".to_string(),
+                default_branch: BranchName::new("main").unwrap(),
                 contribution_policy: ContributionPolicy::Collaborators,
                 write_burst: 30,
                 write_refill_ms: 500,
             },
             git: GitConfig {
-                object_format: "sha1".to_string(),
+                object_format: ObjectFormat::SHA1,
             },
             secrets: SecretsConfig {
                 sealed_key_file: PathBuf::from("/var/lib/knot/keys.sealed"),
@@ -1480,6 +1472,7 @@ mod tests {
                 foster_boot_width: 4,
                 foster_ack_skip_knot_service: false,
                 foster_ack_skip_origin_checks: false,
+                foster_liar_hydrant_url: String::new(),
             },
             keyfill: KeyfillConfig {
                 key_budget_mib: 64,
@@ -1886,7 +1879,7 @@ mod tests {
             (
                 "a_blank_contact_email",
                 |config| config.contact.email = " ".to_string(),
-                "contact.email must not be empty",
+                "contact.email must be a contact email",
             ),
             (
                 "a_zero_foster_boot_width",
@@ -1979,9 +1972,9 @@ mod tests {
             config.xrpc.trusted_proxies = entries.iter().map(|&e| e.to_owned()).collect();
             config
         };
-        let config = listing(&["127.0.0.1", "173.245.48.0/20", "2400:cb00::/32"]);
-        assert!(config.validate().is_ok());
-        let proxies = config.trusted_proxies().unwrap();
+        let proxies = Validated::new(listing(&["127.0.0.1", "173.245.48.0/20", "2400:cb00::/32"]))
+            .unwrap()
+            .trusted_proxies();
         assert!(proxies.contains("173.245.48.7".parse().unwrap()));
         assert!(proxies.contains("2400:cb00::1".parse().unwrap()));
 
@@ -1999,7 +1992,7 @@ mod tests {
         ]
         .iter()
         .for_each(|&(entry, quoted, why)| {
-            let report = listing(&[entry]).validate().unwrap_err().to_string();
+            let report = Validated::new(listing(&[entry])).err().unwrap().to_string();
             assert!(report.contains(quoted), "{why}: {report}");
         });
     }

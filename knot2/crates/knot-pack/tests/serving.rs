@@ -8,7 +8,9 @@ use knot_git::{
     EntryKind, Identity, Layout, NewCommit, RefUpdate, Repo, StagedAction, StagedChange,
 };
 use knot_pack::{PackError, PackLimits, RepoLookup, RepoResolver, RepoTarget, ingest_pack};
-use knot_types::{AuthorName, BranchName, Email, ObjectFormat, Oid, RefName, RepoDid, UnixSeconds};
+use knot_types::{
+    AuthorName, BranchName, Email, ObjectCount, ObjectFormat, Oid, RefName, RepoDid, UnixSeconds,
+};
 use tempfile::TempDir;
 use tower::ServiceExt;
 
@@ -331,9 +333,9 @@ async fn the_pack_cache_replays_then_invalidates_when_a_ref_is_hidden() {
 
 fn maint_opts() -> knot_maintenance::Options {
     knot_maintenance::Options {
-        repack_max_objects: knot_maintenance::ObjectCount::new(1_000_000),
+        repack_max_objects: ObjectCount::new(1_000_000),
         geometric_factor: knot_maintenance::GeometricFactor::full_repack(),
-        loose_threshold: knot_maintenance::ObjectCount::new(0),
+        loose_threshold: ObjectCount::new(0),
         prune_grace: knot_maintenance::PruneGrace::from_secs(0),
         full_repack_interval: knot_maintenance::FullRepackInterval::from_secs(432_000),
         reflog_floor: knot_maintenance::ReflogRetention::from_secs(i64::MAX as u64 / 4),

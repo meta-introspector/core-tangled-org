@@ -40,10 +40,6 @@ impl DiskGovernor {
         }))
     }
 
-    pub fn reserved_bytes(&self) -> u64 {
-        self.0.reserved.load(Ordering::SeqCst)
-    }
-
     pub fn reserve_against(
         &self,
         free: FreeBytes,
@@ -95,18 +91,18 @@ mod tests {
     fn a_reservation_holds_bytes_until_it_drops() {
         let free = FreeBytes::new(1 << 20);
         let governor = DiskGovernor::new(DiskFloorBytes::new(0));
-        assert_eq!(governor.reserved_bytes(), 0);
+        assert_eq!(governor.0.reserved.load(Ordering::SeqCst), 0);
         {
             let _held = governor
                 .reserve_against(free, ReserveBytes::new(4_096))
                 .unwrap();
-            assert_eq!(governor.reserved_bytes(), 4_096);
+            assert_eq!(governor.0.reserved.load(Ordering::SeqCst), 4_096);
             let _also = governor
                 .reserve_against(free, ReserveBytes::new(1_024))
                 .unwrap();
-            assert_eq!(governor.reserved_bytes(), 5_120);
+            assert_eq!(governor.0.reserved.load(Ordering::SeqCst), 5_120);
         }
-        assert_eq!(governor.reserved_bytes(), 0);
+        assert_eq!(governor.0.reserved.load(Ordering::SeqCst), 0);
     }
 
     #[test]
@@ -121,9 +117,9 @@ mod tests {
             denied.is_err(),
             "the second reservation must see the first still held"
         );
-        assert_eq!(governor.reserved_bytes(), 4_096);
+        assert_eq!(governor.0.reserved.load(Ordering::SeqCst), 4_096);
         drop(first);
-        assert_eq!(governor.reserved_bytes(), 0);
+        assert_eq!(governor.0.reserved.load(Ordering::SeqCst), 0);
         assert!(
             governor
                 .reserve_against(free, ReserveBytes::new(4_096))
@@ -139,7 +135,7 @@ mod tests {
         let refused = governor.reserve_against(FreeBytes::new(4_096), ReserveBytes::new(1));
         assert!(refused.is_err());
         assert_eq!(
-            governor.reserved_bytes(),
+            governor.0.reserved.load(Ordering::SeqCst),
             0,
             "a refusal that left its bytes on the ledger would deny every later upload too"
         );

@@ -8,7 +8,7 @@ use serde_json::json;
 
 use knot_runtime::{K256Signer, SeededEntropy};
 use knot_types::{
-    AccountDid, HttpStatus, KnotHostname, Nsid, OwnerDid, RecordCollection, RecordRkey, RepoDid,
+    AccountDid, HttpStatus, KnotHostname, OwnerDid, RecordCollection, RecordRkey, RepoDid,
 };
 
 use crate::harness::{Harness, SocialProgress, SocialStage};
@@ -16,7 +16,8 @@ use crate::trace::{OperationIndex, Outcome, RoundNumber, Snapshot, Step, Trace, 
 use crate::workload::OpSlot;
 use crate::workload::{
     Request, Rng, block_collection, body_digest, collaborator_collection, drive_kill, enc,
-    grant_body, http_call, iso_utc, maintain_outcome, member_collection, repo_did_of, signed_post,
+    grant_body, http_call, iso_utc, maintain_outcome, member_collection, nsid, repo_did_of,
+    signed_post,
 };
 
 pub(crate) const SAMPLE_TAG: u64 = 0x5a3d_e005;
@@ -29,10 +30,6 @@ const TICKET_COLLECTION: &str = "org.tangled.track.ticket";
 const CREATE_RECORD_NSID: &str = "com.atproto.repo.createRecord";
 const DELETE_RECORD_NSID: &str = "com.atproto.repo.deleteRecord";
 const SUBMIT_PATCH_NSID: &str = "org.tangled.review.submitPatch";
-
-fn nsid(name: &str) -> Nsid {
-    Nsid::new_owned(name).expect("the xrpc method is an NSID")
-}
 
 fn ticket_collection() -> RecordCollection {
     RecordCollection::new(TICKET_COLLECTION).unwrap()

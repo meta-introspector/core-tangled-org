@@ -149,11 +149,6 @@ impl KeyMaterial {
 #[serde(transparent)]
 struct EncodedSecret(String);
 
-impl EncodedSecret {
-    fn new(value: String) -> Self {
-        Self(value)
-    }
-}
 
 #[derive(Serialize, Deserialize)]
 struct VaultFile {
@@ -365,7 +360,7 @@ fn encode_vault(entries: &BTreeMap<SealedKeyId, SecretScalar>) -> Zeroizing<Vec<
             .map(|(id, scalar)| {
                 (
                     id.clone(),
-                    EncodedSecret::new(STANDARD.encode(scalar.0.as_slice())),
+                    EncodedSecret(STANDARD.encode(scalar.0.as_slice())),
                 )
             })
             .collect(),

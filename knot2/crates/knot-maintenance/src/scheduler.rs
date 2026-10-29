@@ -425,8 +425,8 @@ mod tests {
     use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     use knot_lfs::{ClaimedSize, DiskStore, LfsOid, LfsStore, LfsStorePath, Pool};
-    use knot_runtime::{ManualClock, SystemClock, UnixMicros};
-    use knot_types::{BranchName, RefName, RepoDid};
+    use knot_runtime::{ManualClock, SystemClock};
+    use knot_types::{BranchName, RefName, RepoDid, UnixMicros};
 
     use super::{
         MIN_ATTACHMENT_GRACE, MaintenanceHandle, PushBytes, RepoSource, Scheduler, attachment_grace,
@@ -479,7 +479,8 @@ mod tests {
         use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
         use knot_lfs::{DiskStore, LfsOid, LfsStore, LfsStorePath, Pool};
-        use knot_runtime::{ManualClock, UnixMicros};
+        use knot_runtime::ManualClock;
+        use knot_types::UnixMicros;
 
         let scan = tempfile::tempdir().unwrap();
         let lfs_dir = tempfile::tempdir().unwrap();
@@ -540,7 +541,8 @@ mod tests {
         use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
         use knot_lfs::{DiskStore, LfsOid, LfsStore, LfsStorePath, Pool};
-        use knot_runtime::{ManualClock, UnixMicros};
+        use knot_runtime::ManualClock;
+        use knot_types::UnixMicros;
 
         let scan = tempfile::tempdir().unwrap();
         let lfs_dir = tempfile::tempdir().unwrap();

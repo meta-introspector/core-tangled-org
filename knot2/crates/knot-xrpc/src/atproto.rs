@@ -5,7 +5,7 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use bytes::Bytes;
 use cid::Cid;
 use futures::{StreamExt, TryStreamExt};
@@ -25,6 +25,7 @@ use knot_types::{Handle, KnotHostname, RecordCid, RecordCollection, RepoDid, Uri
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::ResponseLimit;
 use crate::XrpcState;
 use crate::error::XrpcError;
 use crate::query::{Limit, Offset};
@@ -176,9 +177,7 @@ pub(crate) fn resolve<H: HttpTransport, C: Clock>(
             repo: state.layout.open(did)?,
         }),
         Resolved::Ready(None) => Err(repo_not_found(subject.as_str())),
-        Resolved::Warming => Err(XrpcError::warming(
-            "registry projection is still warming, please retry shortly",
-        )),
+        Resolved::Warming => Err(crate::reads::warming()),
     }
 }
 
@@ -186,12 +185,12 @@ fn tip_of(repo: &Repo, did: &RepoDid) -> Result<ChainTip, XrpcError> {
     chain::tip(repo)?.ok_or_else(|| repo_not_found(did.as_str()))
 }
 
-fn car(response_limit: usize, bytes: Vec<u8>) -> Result<Response, XrpcError> {
-    if bytes.len() > response_limit {
+fn car(response_limit: ResponseLimit, bytes: Vec<u8>) -> Result<Response, XrpcError> {
+    if bytes.len() > response_limit.get() {
         return Err(XrpcError::request_too_large(format!(
             "the repository export is {} bytes over the {} byte response limit",
             bytes.len(),
-            response_limit
+            response_limit.get()
         )));
     }
     let mut response = Response::new(Body::from(bytes));
@@ -202,22 +201,9 @@ fn car(response_limit: usize, bytes: Vec<u8>) -> Result<Response, XrpcError> {
     Ok(response)
 }
 
-fn json(value: impl serde::Serialize, limit: usize) -> Result<Response, XrpcError> {
-    let bytes =
-        serde_json::to_vec(&value).map_err(|error| XrpcError::internal(error.to_string()))?;
-    if bytes.len() > limit {
-        return Err(XrpcError::request_too_large(format!(
-            "the response is {} bytes over the {} byte limit",
-            bytes.len(),
-            limit
-        )));
-    }
-    Ok(([(header::CONTENT_TYPE, "application/json")], bytes).into_response())
-}
-
 async fn serve_car<R>(
     found: AtprotoRepo,
-    response_limit: usize,
+    response_limit: ResponseLimit,
     collect: R,
 ) -> Result<Response, XrpcError>
 where
@@ -250,12 +236,14 @@ pub(crate) async fn sync_get_repo<H: HttpTransport, C: Clock>(
     ValidatedQuery(params): ValidatedQuery<RepoExportParams>,
 ) -> Result<Response, XrpcError> {
     let found = resolve(&state, &params.did)?;
-    let response_limit = state.byte_limits.response.get();
+    let response_limit = state.byte_limits.response;
     serve_car(
         found,
-        state.byte_limits.response.get(),
+        response_limit,
         move |found, tip| match &params.since {
-            Some(since) => frames_since_blocks(found, tip, since.tid().clone(), response_limit),
+            Some(since) => {
+                frames_since_blocks(found, tip, since.tid().clone(), response_limit.get())
+            }
             None => whole_tree_blocks(found, tip),
         },
     )
@@ -353,11 +341,11 @@ pub(crate) async fn sync_get_latest_commit<H: HttpTransport, C: Clock>(
     axum::extract::Query(params): axum::extract::Query<DidParams>,
 ) -> Result<Response, XrpcError> {
     let found = resolve(&state, &params.did)?;
-    let response_limit = state.byte_limits.response.get();
+    let response_limit = state.byte_limits.response;
     run_blocking(move || {
         let tip = tip_of(&found.repo, &found.did)?;
         let cid = chain::commit_cid(&chain::commit_bytes(&found.repo, &tip)?)?;
-        json(
+        crate::reads::json(
             serde_json::json!({ "cid": cid.to_string(), "rev": tip.rev.to_string() }),
             response_limit,
         )
@@ -378,7 +366,7 @@ pub(crate) async fn sync_get_record<H: HttpTransport, C: Clock>(
 ) -> Result<Response, XrpcError> {
     let found = resolve(&state, &params.did)?;
     let key = format!("{}/{}", params.collection, params.rkey);
-    serve_car(found, state.byte_limits.response.get(), |found, tip| {
+    serve_car(found, state.byte_limits.response, |found, tip| {
         let tree = chain::load_tree(&found.repo, tip);
         let store = found.blocks(tip);
         futures::executor::block_on(async move {
@@ -482,7 +470,7 @@ pub(crate) async fn sync_get_blocks<H: HttpTransport, C: Clock>(
 ) -> Result<Response, XrpcError> {
     let found = resolve(&state, &params.did)?;
     let wanted = params.cids;
-    serve_car(found, state.byte_limits.response.get(), |found, tip| {
+    serve_car(found, state.byte_limits.response, |found, tip| {
         let store = found.blocks(tip);
         futures::executor::block_on(async move {
             let mut blocks = BTreeMap::new();
@@ -514,20 +502,22 @@ pub(crate) async fn sync_list_repos<H: HttpTransport, C: Clock>(
         state.index.coverage().registry,
         knot_index::Coverage::Warming
     ) {
-        return Err(XrpcError::warming(
-            "registry projection is still warming, please retry shortly",
-        ));
+        return Err(crate::reads::warming());
     }
     let dids: Vec<RepoSubject> = std::iter::once(RepoSubject::Did(state.knot_repo.clone()))
         .chain(state.index.hosted_repos().into_iter().map(RepoSubject::Did))
         .collect();
-    let cursor = next_offset(params.cursor.get(), params.limit.get(), dids.len());
+    let cursor = crate::query::next_cursor(
+        params.cursor,
+        params.limit,
+        crate::query::Total::new(dids.len()),
+    );
     let page: Vec<RepoSubject> = dids
         .into_iter()
         .skip(params.cursor.get())
         .take(params.limit.get())
         .collect();
-    let response_limit = state.byte_limits.response.get();
+    let response_limit = state.byte_limits.response;
     run_blocking(move || {
         let repos: Vec<Value> = page
             .iter()
@@ -555,10 +545,10 @@ pub(crate) async fn sync_list_repos<H: HttpTransport, C: Clock>(
                     .ok()
             })
             .collect();
-        json(
+        crate::reads::json(
             ListReposOut {
                 repos,
-                cursor: cursor.map(crate::query::Cursor::new),
+                cursor,
             },
             response_limit,
         )
@@ -583,21 +573,16 @@ struct RepoStatusOut {
     rev: Option<String>,
 }
 
-fn next_offset(offset: usize, limit: usize, total: usize) -> Option<usize> {
-    let taken = offset + limit;
-    (taken < total).then_some(taken)
-}
-
 pub(crate) async fn sync_get_repo_status<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     axum::extract::Query(params): axum::extract::Query<DidParams>,
 ) -> Result<Response, XrpcError> {
-    let response_limit = state.byte_limits.response.get();
+    let response_limit = state.byte_limits.response;
     match resolve(&state, &params.did) {
         Ok(found) => {
             run_blocking(move || {
                 let rev = chain::tip(&found.repo)?.map(|tip| tip.rev.to_string());
-                json(
+                crate::reads::json(
                     RepoStatusOut {
                         did: found.did,
                         active: true,
@@ -614,7 +599,7 @@ pub(crate) async fn sync_get_repo_status<H: HttpTransport, C: Clock>(
                 return Err(error);
             };
             if crate::plc::is_deleted(&state, did).await? {
-                json(
+                crate::reads::json(
                     RepoStatusOut {
                         did: did.clone(),
                         active: false,
@@ -648,7 +633,7 @@ pub(crate) async fn repo_get_record<H: HttpTransport, C: Clock>(
     let key = format!("{}/{}", params.collection, params.rkey);
     let uri = format!("at://{}/{key}", found.did);
     let wanted = params.cid;
-    let response_limit = state.byte_limits.response.get();
+    let response_limit = state.byte_limits.response;
     run_blocking(move || {
         let tip = tip_of(&found.repo, &found.did)?;
         let tree = chain::load_tree(&found.repo, &tip);
@@ -678,7 +663,7 @@ pub(crate) async fn repo_get_record<H: HttpTransport, C: Clock>(
             let value = record_value(&bytes)?;
             Result::<(Cid, Value), XrpcError>::Ok((cid, value))
         })?;
-        json(
+        crate::reads::json(
             serde_json::json!({
                 "uri": uri,
                 "cid": cid.to_string(),
@@ -710,7 +695,7 @@ pub(crate) async fn repo_list_records<H: HttpTransport, C: Clock>(
     let limit = params.limit;
     let reverse = params.reverse;
     let after = params.cursor;
-    let response_limit = state.byte_limits.response.get();
+    let response_limit = state.byte_limits.response;
     run_blocking(move || {
         let tip = tip_of(&found.repo, &found.did)?;
         let tree = chain::load_tree(&found.repo, &tip);
@@ -786,7 +771,7 @@ pub(crate) async fn repo_list_records<H: HttpTransport, C: Clock>(
                 })
             })
             .collect();
-        json(
+        crate::reads::json(
             serde_json::json!({ "records": items, "cursor": next }),
             response_limit,
         )
@@ -817,7 +802,7 @@ pub(crate) async fn repo_describe_repo<H: HttpTransport, C: Clock>(
         // todo: decide if this should be filled in, the lexicon requires the field so it is {} for now
         serde_json::json!({})
     };
-    let response_limit = state.byte_limits.response.get();
+    let response_limit = state.byte_limits.response;
     run_blocking(move || {
         let collections = chain::tip(&found.repo)?
             .map(|tip| chain::load_tree(&found.repo, &tip))
@@ -842,7 +827,7 @@ pub(crate) async fn repo_describe_repo<H: HttpTransport, C: Clock>(
             "collections": collections,
             "didDoc": did_doc,
         });
-        json(body, response_limit)
+        crate::reads::json(body, response_limit)
     })
     .await
 }
@@ -850,12 +835,12 @@ pub(crate) async fn repo_describe_repo<H: HttpTransport, C: Clock>(
 pub(crate) async fn describe_server<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
 ) -> Result<Response, XrpcError> {
-    json(
+    crate::reads::json(
         serde_json::json!({
             "did": state.knot_did.as_str(),
             "availableUserDomains": [],
         }),
-        state.byte_limits.response.get(),
+        state.byte_limits.response,
     )
 }
 
@@ -871,9 +856,9 @@ pub(crate) async fn resolve_handle<H: HttpTransport, C: Clock>(
     let text = params.handle;
     let handle = Handle::new(text.clone()).map_err(|_| handle_not_found(&text))?;
     if handle.as_str() == KnotHostname::as_str(&state.knot_hostname) {
-        return json(
+        return crate::reads::json(
             serde_json::json!({ "did": state.knot_did.as_str() }),
-            state.byte_limits.response.get(),
+            state.byte_limits.response,
         );
     }
     Err(handle_not_found(handle.as_str()))

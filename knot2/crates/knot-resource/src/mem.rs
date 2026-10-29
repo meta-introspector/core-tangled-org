@@ -125,6 +125,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use crate::cpu::ThreadCount;
+
 const CGROUP_V2_ROOT: &str = "/sys/fs/cgroup";
 const PROC_SELF_CGROUP: &str = "/proc/self/cgroup";
 const MEMORY_V1_LIMIT_PATH: &str = "/sys/fs/cgroup/memory/memory.limit_in_bytes";
@@ -340,27 +342,31 @@ fn clamp_to_budget(
     }
 }
 
-pub fn object_cache_bytes() -> usize {
-    let sized = clamp_to_budget(
+pub fn object_cache_bytes() -> CacheBytes {
+    CacheBytes::new(clamp_to_budget(
         resolved(),
         OBJECT_CACHE_CEILING,
         OBJECT_CACHE_PERCENT,
         OBJECT_CACHE_FLOOR,
-    );
-    usize::try_from(sized).unwrap_or(usize::MAX)
+    ))
 }
 
-pub fn pack_cache_bytes(configured: u64) -> u64 {
-    clamp_to_budget(resolved(), configured, PACK_CACHE_PERCENT, PACK_CACHE_FLOOR)
+pub fn pack_cache_bytes(configured: u64) -> CacheBytes {
+    CacheBytes::new(clamp_to_budget(
+        resolved(),
+        configured,
+        PACK_CACHE_PERCENT,
+        PACK_CACHE_FLOOR,
+    ))
 }
 
-pub fn advert_cache_bytes() -> u64 {
-    clamp_to_budget(
+pub fn advert_cache_bytes() -> CacheBytes {
+    CacheBytes::new(clamp_to_budget(
         resolved(),
         ADVERT_CACHE_CEILING,
         ADVERT_CACHE_PERCENT,
         ADVERT_CACHE_FLOOR,
-    )
+    ))
 }
 
 pub fn cache_shed_warranted() -> bool {
@@ -376,12 +382,11 @@ fn shed_warranted_at(available: Option<AvailableBytes>, budget: Option<MemoryBud
     }
 }
 
-fn ingest_base_budget_for(budget: MemoryBudget) -> usize {
-    let sized = budget.get() / 100 * INGEST_BASE_PERCENT;
-    usize::try_from(sized).unwrap_or(usize::MAX)
+fn ingest_base_budget_for(budget: MemoryBudget) -> CacheBytes {
+    CacheBytes::new(budget.get() / 100 * INGEST_BASE_PERCENT)
 }
 
-pub fn ingest_base_budget() -> Option<usize> {
+pub fn ingest_base_budget() -> Option<CacheBytes> {
     resolved().map(ingest_base_budget_for)
 }
 
@@ -471,8 +476,8 @@ fn ingest_admits_for(
     }
 }
 
-pub fn ingest_thread_limit() -> usize {
-    ingest_threads_for(crate::cpu::ceiling(), available_bytes())
+pub fn ingest_thread_limit() -> ThreadCount {
+    ThreadCount::new(ingest_threads_for(crate::cpu::ceiling(), available_bytes()))
 }
 
 pub fn ingest_admits(payload: PayloadBytes) -> bool {
@@ -486,6 +491,7 @@ knot_types::scalar_newtype! {
     pub struct PayloadBytes(u64);
     pub struct ConnectivityObjects(u64);
     pub struct MemoryHighBytes(u64);
+    pub struct CacheBytes(u64);
 }
 
 fn ingest_admits_churn_for(
@@ -682,11 +688,11 @@ mod tests {
     fn the_base_spill_budget_stays_a_fraction_so_it_can_bound_a_small_host() {
         assert_eq!(
             ingest_base_budget_for(MemoryBudget::new(64 * GIB)),
-            (64 * GIB / 100 * INGEST_BASE_PERCENT) as usize,
+            CacheBytes::new(64 * GIB / 100 * INGEST_BASE_PERCENT),
             "a roomy host spills only after the working set passes 40% of its RAM"
         );
         assert!(
-            (ingest_base_budget_for(MemoryBudget::new(300 * MIB)) as u64) < 300 * MIB,
+            ingest_base_budget_for(MemoryBudget::new(300 * MIB)).get() < 300 * MIB,
             "a squeezed host keeps the spill threshold under its total, or it OOMs before paging"
         );
     }

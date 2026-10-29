@@ -13,7 +13,7 @@ const BOB_DID: &str = "did:plc:bobfixture";
 const ATTESTATION_RKEY: &str = "self";
 const FOSTER_SECRET: &str = "foster-pearl";
 const FOSTER_OWNER: &str = "did:plc:boltfulboy";
-const FOSTER_RKEY: &str = "the-feral-pearl-ledger";
+const FOSTER_RKEY: &str = "1";
 const FOSTER_REPO_DID: &str = "did:plc:feralpearl";
 const FOSTER_CREATED_AT: &str = "1970-01-01T00:18:20Z";
 

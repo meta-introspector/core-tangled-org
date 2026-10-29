@@ -86,9 +86,7 @@ pub(crate) async fn redeem_invite_code<H: HttpTransport, C: Clock>(
 
     match current_member(&state, &actor).await? {
         Resolved::Warming => {
-            return Err(XrpcError::warming(
-                "member projection is still warming, please retry shortly",
-            ));
+            return Err(crate::reads::warming_for("member"));
         }
         Resolved::Ready(true) => return Ok(ok_empty()),
         Resolved::Ready(false) => {}

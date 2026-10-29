@@ -1,6 +1,7 @@
-use knot_types::{AccountDid, BlobCid, RecordBody, RecordBodyError, UnixSeconds};
+use knot_types::{AccountDid, BlobCid, Oid, RecordBody, RecordBodyError, UnixSeconds};
 use serde::{Deserialize, Serialize, Serializer};
 
+use crate::attachment::{AttachmentMime, BlobInput, MimeRefused};
 use crate::{CreatedAt, RecordError, encoded};
 
 pub const ARTIFACT_COLLECTION: &str = "org.tangled.repo.artifact";
@@ -18,7 +19,7 @@ pub const GIT_OID_TYPE: &str = "org.tangled.git.oid";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArtifactBlob {
     cid: BlobCid,
-    mime: String,
+    mime: AttachmentMime,
     size: u64,
 }
 
@@ -28,20 +29,12 @@ impl ArtifactBlob {
     }
 
     pub fn mime(&self) -> &str {
-        &self.mime
+        self.mime.as_str()
     }
 
     pub const fn size(&self) -> u64 {
         self.size
     }
-}
-
-#[derive(Deserialize)]
-struct BlobInput {
-    r#ref: BlobCid,
-    #[serde(rename = "mimeType")]
-    mime: String,
-    size: u64,
 }
 
 impl<'de> Deserialize<'de> for ArtifactBlob {
@@ -53,19 +46,21 @@ impl<'de> Deserialize<'de> for ArtifactBlob {
                 blob.size
             )));
         }
-        if blob.mime.is_empty() {
-            return Err(serde::de::Error::custom("An artifact's `mimeType` is missing."));
-        }
-        if blob.mime.starts_with("text/html") || blob.mime.starts_with("application/xhtml") {
-            return Err(serde::de::Error::custom(format!(
-                "An artifact's `mimeType` is never html, and this one is {}. Please use \
-                 `application/octet-stream` instead.",
-                blob.mime
-            )));
-        }
+        let mime = match AttachmentMime::new(&blob.mime) {
+            Ok(mime) => mime,
+            Err(MimeRefused::Empty) => {
+                return Err(serde::de::Error::custom("An artifact's `mimeType` is missing."));
+            }
+            Err(MimeRefused::Html(mime)) => {
+                return Err(serde::de::Error::custom(format!(
+                    "An artifact's `mimeType` is never html, and this one is {mime}. Please use \
+                     `application/octet-stream` instead."
+                )));
+            }
+        };
         Ok(Self {
             cid: blob.r#ref,
-            mime: blob.mime,
+            mime,
             size: blob.size,
         })
     }
@@ -86,7 +81,7 @@ impl Serialize for ArtifactBlob {
         BlobEncoding {
             kind: "blob",
             r#ref: self.cid,
-            mime: &self.mime,
+            mime: self.mime.as_str(),
             size: self.size,
         }
         .serialize(serializer)
@@ -95,7 +90,7 @@ impl Serialize for ArtifactBlob {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArtifactRecord {
-    oid: String,
+    oid: Oid,
     name: String,
     artifact: ArtifactBlob,
     created_at: CreatedAt,
@@ -104,7 +99,7 @@ pub struct ArtifactRecord {
 
 impl ArtifactRecord {
     pub fn new(
-        oid: String,
+        oid: Oid,
         name: String,
         artifact: ArtifactBlob,
         created_at: UnixSeconds,
@@ -128,7 +123,7 @@ impl ArtifactRecord {
 struct OidEncoding<'a> {
     #[serde(rename = "$type")]
     kind: &'static str,
-    oid: &'a str,
+    oid: &'a Oid,
 }
 
 #[derive(Serialize)]

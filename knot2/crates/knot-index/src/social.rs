@@ -4,10 +4,10 @@ use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::sync::{LazyLock, Mutex};
 
-use knot_cob::{Change, ChangePayload, CobId, CobStore, Delta, HistoryModel};
+use knot_cob::{Change, ChangePayload, CobStore, Delta, HistoryModel};
 use knot_resource::StructureBytes;
 use knot_types::{
-    AccountDid, ChangeId, RecordAddress, RecordCid, RecordCollection, RecordRkey, RepoDid,
+    AccountDid, ChangeId, CobId, RecordAddress, RecordCid, RecordCollection, RecordRkey, RepoDid,
     SubjectNumber, TypeName, UnixSeconds,
 };
 
@@ -260,7 +260,9 @@ impl RepoSocial {
         }
     }
 
-    fn reaction_key(objected: &Objected) -> Option<(Slot, AccountKey, knot_cobs::ReactionKind)> {
+    fn reaction_key(
+        objected: &Objected,
+    ) -> Option<(Slot, AccountKey, knot_cobs::ReactionKind)> {
         Some((
             objected.parent?,
             objected.reacted?.actor,

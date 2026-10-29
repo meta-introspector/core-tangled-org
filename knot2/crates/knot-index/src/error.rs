@@ -1,6 +1,6 @@
-use knot_cob::{ChangeId, CobError};
+use knot_cob::CobError;
 use knot_git::GitError;
-use knot_types::TypeName;
+use knot_types::{ChangeId, TypeName};
 
 #[derive(Debug, thiserror::Error)]
 pub enum IndexError {

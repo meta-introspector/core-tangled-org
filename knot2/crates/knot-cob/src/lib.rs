@@ -9,13 +9,15 @@ mod object;
 pub use change::{Change, ChangePayload, CobHome, Emits, Payload, Record, decode_payload};
 pub use error::{AddressMove, CobError, PayloadError};
 pub use graph::{ChangeGraph, History};
-pub use knot_types::{ActorId, ChangeId, CobId, TypeName};
+use knot_types::{ActorId, ChangeId, CobId, TypeName};
 pub use object::{
     Append, Authored, Authorize, Checkpoint, Evaluate, HistoryModel, KnotAuthored, Object,
     SnapshotStride, StateSize, WriteContext,
 };
 
-pub use backend::{CHECKPOINTS_PREFIX, migrate_legacy_refs, parse_cob_ref};
+pub use backend::{
+    CHECKPOINTS_PREFIX, COBS_PREFIX, cob_ref_name, migrate_legacy_refs, parse_cob_ref,
+};
 
 const LEGACY_TYPE_ALIASES: [(&str, &str); 4] = [
     ("sh.tangled.knot.member", "org.tangled.knot.member"),
@@ -169,10 +171,6 @@ pub struct CobStore<'r> {
 impl<'r> CobStore<'r> {
     pub fn new(repo: &'r Repo) -> Self {
         Self { repo }
-    }
-
-    pub fn repo(&self) -> &'r Repo {
-        self.repo
     }
 
     pub fn create<P: KnotAuthored>(
@@ -615,6 +613,7 @@ impl<'r> CobStore<'r> {
             .collect())
     }
 
+    #[cfg(test)]
     pub fn update_with<E, D>(
         &self,
         home: &CobHome,
@@ -634,6 +633,7 @@ impl<'r> CobStore<'r> {
         .map(|tip| tip.expect("update_with always yields change to append"))
     }
 
+    #[cfg(test)]
     pub fn update_maybe<E, D>(
         &self,
         home: &CobHome,
@@ -675,6 +675,7 @@ impl<'r> CobStore<'r> {
             .unwrap_or_else(|| Err(D::from(CobError::Contended(object))))
     }
 
+    #[cfg(test)]
     pub fn graph<E: Evaluate>(&self, object: CobId) -> Result<ChangeGraph, CobError> {
         Ok(backend::load_graph(
             self.repo,
@@ -1922,12 +1923,11 @@ mod tests {
         let object = CobId::new(knot_types::Oid::from_hex(&"a".repeat(40)).unwrap());
         let name = backend::cob_ref_name(&nsid, object).unwrap();
 
-        assert_eq!(parse_cob_ref(name.as_str()), Some((nsid, object)));
-        assert_eq!(parse_cob_ref("refs/heads/main"), None);
-        assert_eq!(
-            parse_cob_ref("refs/cobs/org.tangled.test.tag/not-an-oid"),
-            None
-        );
+        assert_eq!(parse_cob_ref(&name), Some((nsid, object)));
+        let branch = knot_types::RefName::new("refs/heads/main").unwrap();
+        assert_eq!(parse_cob_ref(&branch), None);
+        let stray = knot_types::RefName::new("refs/cobs/org.tangled.test.tag/not-an-oid").unwrap();
+        assert_eq!(parse_cob_ref(&stray), None);
     }
 
     fn loose_commits(repo: &Repo) -> BTreeSet<knot_types::Oid> {
@@ -2667,7 +2667,9 @@ mod tests {
     fn opened_note(seed: u64) -> (TempDir, Repo, Created, RecordCid) {
         let (dir, repo) = fixture();
         let first = opened("nel", "3lubrptx57d22", "kelp");
-        let live = first.change.emits().version().unwrap();
+        let Emits::Version(live) = first.change.emits() else {
+            panic!("an opened note emits a version")
+        };
         let created = CobStore::new(&repo)
             .open(&cob_home(), &first, &signer(seed), at(1))
             .unwrap();
@@ -2851,7 +2853,9 @@ mod tests {
 
         let author = context(&nel, &repo_did, RepoRole::Stranger);
         let first = opened("nel", "3lubrptx57d22", "kelp");
-        let live = first.change.emits().version().unwrap();
+        let Emits::Version(live) = first.change.emits() else {
+            panic!("an opened note emits a version")
+        };
         let created = store
             .create_approved::<Notes>(
                 &cob_home(),
@@ -2899,7 +2903,9 @@ mod tests {
         let nel = who("nel");
         let cx = context(&nel, &did, RepoRole::Stranger);
         let first = opened("nel", "3lubrptx57d22", "kelp");
-        let live = first.change.emits().version().unwrap();
+        let Emits::Version(live) = first.change.emits() else {
+            panic!("an opened note emits a version")
+        };
         let object = CobStore::new(&repo)
             .create_approved::<Notes>(
                 &cob_home(),
@@ -2986,7 +2992,9 @@ mod tests {
         let key = signer(16);
         let store = CobStore::new(&repo);
         let root_change = opened("nel", "3lubrptx57d22", "kelp");
-        let live = root_change.change.emits().version().unwrap();
+        let Emits::Version(live) = root_change.change.emits() else {
+            panic!("an opened note emits a version")
+        };
         let root = note_change(&repo, &key, &root_change, &[], None, at(1));
         let object = CobId::new(root.oid());
 
@@ -3015,9 +3023,12 @@ mod tests {
             vec!["kelp", "left", "right", "merged"],
             "Causal order puts fork's branches in timestamp order under merge"
         );
+        let Emits::Version(merged) = merge_change.change.emits() else {
+            panic!("an edit emits a version")
+        };
         assert_eq!(
             replayed.state().version,
-            merge_change.change.emits().version(),
+            Some(merged),
             "the current version is the merge's, which replay order reaches last"
         );
         let again = store.get::<Notes>(object).unwrap();
@@ -3032,7 +3043,9 @@ mod tests {
         let (dir, repo) = fixture();
         let key = signer(600);
         let root_change = opened("nel", "3lubrptx57d22", "kelp");
-        let live = root_change.change.emits().version().unwrap();
+        let Emits::Version(live) = root_change.change.emits() else {
+            panic!("an opened note emits a version")
+        };
         let root = note_change(&repo, &key, &root_change, &[], None, at(1));
         let object = CobId::new(root.oid());
         let edit = |index: usize| {
@@ -3111,7 +3124,10 @@ mod tests {
         let object = created.object;
         let below = (2..=Notes::SNAPSHOT_STRIDE.get() as i64).fold(created.tip, |_, step| {
             let edit = edited("nel", live, &format!("step{step}"));
-            live = edit.change.emits().version().unwrap();
+            let Emits::Version(next) = edit.change.emits() else {
+                panic!("an edit emits a version")
+            };
+            live = next;
             note_append(&store, object, &key, edit, at(step))
                 .unwrap()
                 .expect("Edit is stored")

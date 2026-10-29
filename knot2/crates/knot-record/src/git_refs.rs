@@ -2,14 +2,13 @@ use std::collections::BTreeMap;
 
 use crate::chain::ChainError;
 use knot_git::Repo;
-use knot_types::{MstKey, RecordBody, RecordBodyError};
+use knot_types::{BranchName, MstKey, RecordBody, RecordBodyError};
 use serde::Serialize;
 
 pub const GIT_REFS_COLLECTION: &str = "org.tangled.git.refs";
 
 pub const SELF_RKEY: &str = "self";
 
-const HEADS_PREFIX: &str = "refs/heads/";
 const DEFAULT_DEFAULT_BRANCH: &str = "main";
 
 collection!(
@@ -23,13 +22,13 @@ pub struct RefsRecord {
     #[serde(rename = "$type")]
     record_type: &'static str,
     #[serde(rename = "defaultBranch")]
-    default_branch: String,
+    default_branch: BranchName,
     #[serde(with = "serde_bytes")]
     refs: Vec<u8>,
 }
 
 impl RefsRecord {
-    pub fn new(default_branch: String, refs: Vec<u8>) -> Self {
+    pub fn new(default_branch: BranchName, refs: Vec<u8>) -> Self {
         Self {
             record_type: GIT_REFS_COLLECTION,
             default_branch,
@@ -45,8 +44,15 @@ impl RefsRecord {
 pub fn desired_record(repo: &Repo) -> Result<BTreeMap<MstKey, RecordBody>, ChainError> {
     let default_branch = repo
         .default_branch()
-        .and_then(|name| name.as_str().strip_prefix(HEADS_PREFIX).map(str::to_owned))
-        .unwrap_or_else(|| DEFAULT_DEFAULT_BRANCH.to_string());
+        .and_then(|name| {
+            name.as_str()
+                .strip_prefix("refs/heads/")
+                .and_then(|short| BranchName::new(short).ok())
+        })
+        .unwrap_or_else(|| {
+            BranchName::new(DEFAULT_DEFAULT_BRANCH)
+                .expect("the default default branch is a valid branch name")
+        });
     let mut served = repo.public_refs()?;
     served.sort_by(|left, right| left.name.as_str().cmp(right.name.as_str()));
     let refs = served

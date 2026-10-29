@@ -227,17 +227,6 @@ pub fn object_set(dir: &Path) -> BTreeSet<String> {
     .collect()
 }
 
-pub fn incompressible(seed: u64, len: usize) -> Vec<u8> {
-    let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15).wrapping_add(1);
-    (0..len)
-        .map(|_| {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            (state & 0xff) as u8
-        })
-        .collect()
-}
 
 pub fn serve_dids() -> Arc<dyn RepoResolver> {
     Arc::new(|target: &RepoTarget| match target {

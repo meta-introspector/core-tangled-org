@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use knot_git::{PackRefsReport, RefClass, ReflogReport, Repo};
-use knot_types::{Oid, UnixSeconds};
+use knot_types::{ObjectCount, Oid, UnixSeconds};
 
 use policy::{Snapshot, Task};
 
@@ -46,8 +46,6 @@ impl From<knot_resource::FsError> for MaintError {
         }
     }
 }
-
-pub use knot_types::ObjectCount;
 
 knot_types::scalar_newtype! {
     pub struct FileCount(usize);

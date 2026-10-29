@@ -11,8 +11,8 @@ fn zoned(seconds: i64, offset_seconds: i32) -> chrono::DateTime<chrono::FixedOff
         .with_timezone(&offset)
 }
 
-pub(crate) fn rfc3339(seconds: i64, offset_seconds: i32) -> String {
-    zoned(seconds, offset_seconds).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+pub(crate) fn rfc3339(at: UnixSeconds, offset_seconds: i32) -> String {
+    zoned(at.get(), offset_seconds).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
 pub(crate) fn datetime_of(at: UnixSeconds) -> Datetime {
@@ -83,8 +83,9 @@ pub(crate) fn fold_subject(message: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::rfc3339;
+    use knot_types::UnixSeconds;
 
-    const A_JUNE_INSTANT: i64 = 1_717_236_600;
+    const A_JUNE_INSTANT: UnixSeconds = UnixSeconds::new(1_717_236_600);
 
     #[test]
     fn rfc3339_renders_the_commits_own_offset_independent_of_the_host_zone() {

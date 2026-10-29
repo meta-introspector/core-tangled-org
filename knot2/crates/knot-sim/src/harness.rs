@@ -24,8 +24,8 @@ use knot_runtime::{
 };
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
-    AccountDid, AdmissionPolicy, AuthorName, BranchName, Email, KnotHostname, KnotId,
-    KnotServiceUrl, Oid, OwnerDid, RecordRkey, RefName, RepoDid, RepoName, RepoRkey, UnixSeconds,
+    AccountDid, AdmissionPolicy, AuthorName, Email, KnotHostname, KnotId, KnotServiceUrl, Oid,
+    OwnerDid, RecordRkey, RefName, RepoDid, RepoName, RepoRkey, UnixSeconds,
 };
 use knot_xrpc::{
     BlobReadBudget, BodyLimit, Budgets, ByteLimits, CobLocks, GlobalInflight, GlobalQuota,
@@ -177,8 +177,7 @@ impl Harness {
             .expect("sealed store"),
         );
         let knot_pubkey = secrets.ensure(&knot).expect("seal knot key");
-        let knot_service_url =
-            KnotServiceUrl::new(format!("https://{}", knot_host())).expect("knot service url");
+        let knot_service_url = knot_host().service_url();
 
         let admin = actor(ADMIN_HOST, 1);
         let strangers: Vec<Actor> = (0..stranger_pool)
@@ -251,12 +250,10 @@ impl Harness {
     pub fn open(target: &Path, seed: u64) -> Result<(Self, RealActors), OpenError> {
         let config =
             knot_config::load(Some(&target.join("config.toml"))).map_err(OpenError::Config)?;
-        let hostname =
-            KnotHostname::new(config.server.hostname.clone()).map_err(|_| OpenError::Hostname)?;
+        let hostname = config.knot_hostname().clone();
         let knot = hostname.knot_did();
-        let object_format = config.object_format().ok_or(OpenError::ObjectFormat)?;
-        let default_branch = BranchName::new(config.repo.default_branch.as_str())
-            .map_err(|_| OpenError::DefaultBranch)?;
+        let object_format = config.git.object_format;
+        let default_branch = config.repo.default_branch.clone();
         let admin_did = config
             .server
             .admins
@@ -289,8 +286,7 @@ impl Harness {
             Box::new(SeededEntropy::new(seed ^ 0x5ec0)),
         )?);
         let knot_pubkey = secrets.ensure(&knot)?;
-        let knot_service_url =
-            KnotServiceUrl::new(format!("https://{hostname}")).map_err(|_| OpenError::Hostname)?;
+        let knot_service_url = hostname.service_url();
 
         let index = Arc::new(Index::new(meta_path.clone(), layout.clone()));
         index.rebuild()?;
@@ -732,9 +728,9 @@ fn distinct_members(index: &Index) -> Vec<AccountDid> {
 
 fn maintenance_options() -> knot_maintenance::Options {
     knot_maintenance::Options {
-        repack_max_objects: knot_maintenance::ObjectCount::new(1_000_000),
+        repack_max_objects: knot_types::ObjectCount::new(1_000_000),
         geometric_factor: knot_maintenance::GeometricFactor::full_repack(),
-        loose_threshold: knot_maintenance::ObjectCount::new(0),
+        loose_threshold: knot_types::ObjectCount::new(0),
         prune_grace: knot_maintenance::PruneGrace::from_secs(NO_PRUNE_EXPIRY_GRACE_SECS),
         full_repack_interval: knot_maintenance::FullRepackInterval::from_secs(432_000),
         reflog_floor: knot_maintenance::ReflogRetention::from_secs(
@@ -904,9 +900,6 @@ pub enum OpenError {
     MasterKeyDecode,
     NoAdmin,
     NoRepos,
-    Hostname,
-    ObjectFormat,
-    DefaultBranch,
     Config(knot_config::LoadError),
     Git(knot_git::GitError),
     Secrets(knot_secrets::SecretsError),
@@ -920,11 +913,6 @@ impl std::fmt::Display for OpenError {
             Self::MasterKeyDecode => write!(f, "master key is not valid base64"),
             Self::NoAdmin => write!(f, "config lists no admin"),
             Self::NoRepos => write!(f, "target hosts no repos to sample"),
-            Self::Hostname => write!(f, "config hostname is not a valid knot hostname"),
-            Self::ObjectFormat => {
-                write!(f, "config git.object_format is not a valid object format")
-            }
-            Self::DefaultBranch => write!(f, "config default branch is not a valid branch name"),
             Self::Config(error) => write!(f, "read config: {error}"),
             Self::Git(error) => write!(f, "open target repos: {error}"),
             Self::Secrets(error) => write!(f, "open sealed key store: {error}"),

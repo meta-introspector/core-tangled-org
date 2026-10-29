@@ -333,15 +333,16 @@ pub(crate) fn document_publishes_account_shape(
     if !published {
         return Err(ResolveError::ExpectedKeyAbsent { did: did.clone() });
     }
-    let endpoint = document
+    let sent = document
         .pds_endpoint()
         .ok_or(ResolveError::MissingPds)?
-        .as_ref()
-        .trim_end_matches('/')
-        .to_owned();
-    match endpoint == expected_pds.as_str().trim_end_matches('/') {
-        true => Ok(()),
-        false => Err(ResolveError::BadPds { value: endpoint }),
+        .as_str();
+    if knot_types::KnotServiceUrl::new(sent).is_ok_and(|endpoint| endpoint == *expected_pds) {
+        Ok(())
+    } else {
+        Err(ResolveError::BadPds {
+            value: sent.to_string(),
+        })
     }
 }
 

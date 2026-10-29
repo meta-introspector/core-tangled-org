@@ -8,7 +8,8 @@ use std::hash::Hash;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Duration;
 
-use knot_runtime::{Clock, UnixMicros};
+use knot_runtime::Clock;
+use knot_types::UnixMicros;
 
 knot_types::scalar_newtype! {
     pub struct EntryCount(u64);

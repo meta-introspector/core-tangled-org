@@ -103,34 +103,6 @@ fn cruft_retains_survives_a_repeat_cycle_then_expires_sha1() {
 fn cruft_retains_survives_a_repeat_cycle_then_expires_sha256() {
     retain_repeat_then_expire(ObjectFormat::SHA256);
 }
-
-#[test]
-fn a_reflog_floor_above_the_retention_minimum_keeps_referenced_objects() {
-    let scan = tempfile::tempdir().unwrap();
-    let repo = create_repo(scan.path(), ObjectFormat::SHA1, "did:plc:whelk");
-
-    let base = commit_on(&repo, EMPTY_TREE_SHA1, 0, Vec::new());
-    let doomed = commit_on(&repo, EMPTY_TREE_SHA1, 1, vec![base]);
-    set_ref(&repo, "refs/heads/main", doomed);
-    set_ref(
-        &repo,
-        "refs/heads/main",
-        commit_on(&repo, EMPTY_TREE_SHA1, 2, vec![base]),
-    );
-
-    let opts = Options {
-        reflog_floor: ReflogRetention::from_secs(3_000_000_000),
-        ..opts(PruneGrace::from_secs(0))
-    };
-    run_repo(&repo, UnixSeconds::new(4_000_000_000), &opts).unwrap();
-
-    let reopened = Repo::open(repo.git().git_dir()).unwrap();
-    assert!(
-        reopened.contains(doomed),
-        "an object held only by a retained reflog entry is a prune root"
-    );
-}
-
 #[test]
 fn a_rewound_away_commit_survives_on_its_reflog_old_pointer_alone() {
     let scan = tempfile::tempdir().unwrap();

@@ -16,7 +16,7 @@ use knot_lfs::{
 };
 use knot_pack::{HaveOids, SocketPeer, WantOids};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{AccountDid, HttpStatus, KnotServiceUrl, RepoDid};
+use knot_types::{HttpStatus, KnotServiceUrl, RepoDid};
 use serde_json::json;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tower::ServiceExt;
@@ -31,6 +31,8 @@ pub const MAX_BATCH_BYTES: usize = 1024 * 1024;
 const IMMUTABLE_CACHE: &str = "public, max-age=31536000, immutable";
 
 const READINESS_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+
+const PUSH_DENIED: &str = "you aren't authorized to push to this repository";
 
 struct Readiness {
     result: watch::Sender<Option<bool>>,
@@ -279,7 +281,16 @@ async fn serve_batch<H: HttpTransport, C: Clock>(
     }
     let base = &state.knot_service_url;
     let objects: Result<Vec<BatchResponseObject>, Box<Response>> = match request.operation {
-        BatchOperation::Upload => match authorized_pusher(state, peer, headers, &repo).await {
+        BatchOperation::Upload => match crate::receive::authorized_pusher(
+            state,
+            peer,
+            headers,
+            &repo,
+            PUSH_DENIED,
+        )
+        .await
+        .map_err(|error| Box::new(challenge(error)))
+        {
             Ok(_actor) => match probe_all(lfs, &repo, &request.objects).await {
                 Ok(stored) => request
                     .objects
@@ -319,23 +330,6 @@ async fn serve_batch<H: HttpTransport, C: Clock>(
         serde_json::to_string(&response).expect("batch response always serializes"),
     )
         .into_response()
-}
-
-async fn authorized_pusher<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    peer: SocketPeer,
-    headers: &HeaderMap,
-    repo: &RepoDid,
-) -> Result<AccountDid, Box<Response>> {
-    crate::authenticate_and_authorize_push(
-        state,
-        peer,
-        headers,
-        repo,
-        "you aren't authorized to push to this repository",
-    )
-    .await
-    .map_err(|error| Box::new(challenge(error)))
 }
 
 fn challenge(error: crate::XrpcError) -> Response {
@@ -505,7 +499,7 @@ async fn serve_object<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     repo: RepoDid,
     oid_raw: &OidSegment,
-    request: Request,
+    mut request: Request,
 ) -> Response {
     let Some(lfs) = state.lfs.as_ref() else {
         return not_enabled();
@@ -529,10 +523,10 @@ async fn serve_object<H: HttpTransport, C: Clock>(
         Err(_) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "store read failed"),
     };
     let etag = format!("\"{oid}\"");
-    if client_holds_current(request.headers().get(header::IF_NONE_MATCH), &etag) {
+    if crate::reads::etag_matches(request.headers(), &etag) {
         return not_modified(&etag);
     }
-    let request = honor_if_range(request, &etag);
+    crate::reads::reconcile_if_range(&mut request, &etag, None);
     let permit = match Arc::clone(&lfs.downloads).acquire_owned().await {
         Ok(permit) => permit,
         Err(_) => {
@@ -618,7 +612,16 @@ async fn serve_object_upload<H: HttpTransport, C: Clock>(
     let Ok(oid) = LfsOid::new(oid_raw.as_str()) else {
         return fail(StatusCode::NOT_FOUND, "object not found");
     };
-    if let Err(response) = authorized_pusher(state, peer, request.headers(), &repo).await {
+    let denied = crate::receive::authorized_pusher(
+        state,
+        peer,
+        request.headers(),
+        &repo,
+        PUSH_DENIED,
+    )
+    .await
+    .map_err(|error| Box::new(challenge(error)));
+    if let Err(response) = denied {
         return *response;
     }
     let Some(size) = content_length(request.headers()) else {
@@ -692,17 +695,6 @@ fn store_fault(repo: &RepoDid, oid: &LfsOid, error: LfsError) -> Response {
     fail(status, &error.to_string())
 }
 
-fn client_holds_current(if_none_match: Option<&HeaderValue>, etag: &str) -> bool {
-    if_none_match
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| {
-            value
-                .split(',')
-                .map(str::trim)
-                .any(|candidate| candidate == "*" || candidate.trim_start_matches("W/") == etag)
-        })
-}
-
 fn not_modified(etag: &str) -> Response {
     let mut response = StatusCode::NOT_MODIFIED.into_response();
     let headers = response.headers_mut();
@@ -714,22 +706,6 @@ fn not_modified(etag: &str) -> Response {
         headers.insert(header::ETAG, value);
     }
     response
-}
-
-fn honor_if_range(mut request: Request, etag: &str) -> Request {
-    let Some(if_range) = request.headers().get(header::IF_RANGE) else {
-        return request;
-    };
-    let matches = if_range
-        .to_str()
-        .map(|value| value == etag)
-        .unwrap_or(false);
-    let headers = request.headers_mut();
-    headers.remove(header::IF_RANGE);
-    if !matches {
-        headers.remove(header::RANGE);
-    }
-    request
 }
 
 pub(crate) fn mirror_fork_objects<H: HttpTransport, C: Clock>(
@@ -1131,27 +1107,27 @@ mod tests {
         use axum::http::Request as HttpRequest;
         let etag = "\"6c17f2007cbe934aee6e309b28b2fba3c119d98be6ea4156da3aa3173456ad16\"";
 
-        let matching = HttpRequest::builder()
+        let mut matching = HttpRequest::builder()
             .header(header::IF_RANGE, etag)
             .header(header::RANGE, "bytes=0-9")
             .body(Body::empty())
             .unwrap();
-        let kept = honor_if_range(matching, etag);
-        assert!(kept.headers().get(header::IF_RANGE).is_none());
+        crate::reads::reconcile_if_range(&mut matching, etag, None);
+        assert!(matching.headers().get(header::IF_RANGE).is_none());
         assert!(
-            kept.headers().get(header::RANGE).is_some(),
+            matching.headers().get(header::RANGE).is_some(),
             "a matching validator keeps the range for a 206"
         );
 
-        let stale = HttpRequest::builder()
+        let mut stale = HttpRequest::builder()
             .header(header::IF_RANGE, "\"stale\"")
             .header(header::RANGE, "bytes=0-9")
             .body(Body::empty())
             .unwrap();
-        let full = honor_if_range(stale, etag);
-        assert!(full.headers().get(header::IF_RANGE).is_none());
+        crate::reads::reconcile_if_range(&mut stale, etag, None);
+        assert!(stale.headers().get(header::IF_RANGE).is_none());
         assert!(
-            full.headers().get(header::RANGE).is_none(),
+            stale.headers().get(header::RANGE).is_none(),
             "a stale validator drops the range so the client gets the whole object"
         );
     }
@@ -1159,13 +1135,17 @@ mod tests {
     #[test]
     fn revalidation_matches_the_oid_etag() {
         let etag = "\"6c17f2007cbe934aee6e309b28b2fba3c119d98be6ea4156da3aa3173456ad16\"";
-        let holds =
-            |value: &str| client_holds_current(Some(&HeaderValue::from_str(value).unwrap()), etag);
+        let holds = |value: &str| {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::IF_NONE_MATCH, HeaderValue::from_str(value).unwrap());
+            crate::reads::etag_matches(&headers, etag)
+        };
         assert!(holds(etag));
         assert!(holds(&format!("W/{etag}")));
         assert!(holds(&format!("\"other\", {etag}")));
         assert!(holds("*"));
         assert!(!holds("\"other\""));
-        assert!(!client_holds_current(None, etag));
+        let absent = HeaderMap::new();
+        assert!(!crate::reads::etag_matches(&absent, etag));
     }
 }

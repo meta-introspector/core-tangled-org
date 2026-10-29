@@ -8,13 +8,13 @@ mod resolve;
 #[cfg(test)]
 mod test_support;
 
-pub use auth::{OauthAuthorizer, PointerAuth, PointerAuthorizer, ServiceAuth};
+pub use auth::{PointerAuth, PointerAuthorizer, ServiceAuth};
 pub use identity::{
     ATPROTO_METHOD, IdentityError, MintNonce, PreparedRepoDid, knot_did_document, prepare_repo_did,
 };
 pub use jwt::{
     JwtError, JwtNonce, MintExpiryError, RepoTokenExpiry, RepoTokenRequest, ServiceJwt,
-    mint_repo_token, token_audience,
+    mint_repo_token, mint_service_jwt, token_audience,
 };
 pub use plc::{PDS_SERVICE_TYPE, RepoTarget, update_operation};
 pub use pointer::PointerReceipt;
@@ -66,11 +66,10 @@ use knot_cache::{
 };
 use knot_runtime::{
     Clock, DnsTxtResolver, HttpRequest, HttpTransport, NetworkError, PublicKeyBytes, SystemDns,
-    UnixMicros,
 };
 use knot_types::{
     AccountDid, Collection, Handle, HttpStatus, KnotId, Nsid, OfferedKey, RepoDid, RepoRkey, Rkey,
-    ServiceDid, UnixSeconds,
+    ServiceDid, UnixMicros, UnixSeconds,
 };
 use pubkeys::Cursor;
 use serde::{Deserialize, Serialize};
@@ -612,12 +611,12 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         rkey: &RepoRkey,
     ) -> Result<RecordPresence, AtprotoError> {
         match self
-            .read_record(identity, owner, &repo_collection(), rkey.as_str())
+            .read_record(identity, owner, &repo_collection(), rkey)
             .await?
         {
             RecordPresence::Present => Ok(RecordPresence::Present),
             RecordPresence::Absent => {
-                self.read_record(identity, owner, &legacy_repo_collection(), rkey.as_str())
+                self.read_record(identity, owner, &legacy_repo_collection(), rkey)
                     .await
             }
         }
@@ -628,9 +627,9 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         identity: &Identity,
         owner: &AccountDid,
         collection: &Nsid,
-        rkey: &str,
+        rkey: &RepoRkey,
     ) -> Result<RecordPresence, AtprotoError> {
-        let url = get_record_url(&identity.pds, owner, collection, rkey)?;
+        let url = get_record_url(&identity.pds, owner, collection, rkey.as_str())?;
         resolve::guard_fetch_url(&url)?;
         let response = self.http.execute(HttpRequest::get(url)).await?;
         match response.status {
@@ -842,9 +841,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         spindle: &ServiceDid,
         method: &Nsid,
     ) -> Result<Url, AtprotoError> {
-        let did = AccountDid::new(spindle.as_str()).map_err(|_| ResolveError::Unresolvable {
-            value: spindle.as_str().to_string(),
-        })?;
+        let did = AccountDid::from(spindle.clone());
         let url = self.document_url(&did)?;
         resolve::guard_fetch_url(&url)?;
         let response = self

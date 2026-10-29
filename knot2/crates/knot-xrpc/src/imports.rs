@@ -194,7 +194,7 @@ pub(crate) async fn import_status<H: HttpTransport, C: Clock>(
             false => GENERIC_REASON.to_string(),
         }),
     };
-    json(out, state.byte_limits.response.get())
+    json(out, state.byte_limits.response)
 }
 pub struct ImportQueue {
     wake: mpsc::UnboundedSender<RepoDid>,

@@ -3,7 +3,7 @@ use std::ops::ControlFlow;
 use std::time::Instant;
 
 use gix::bstr::ByteSlice;
-use knot_types::{BranchName, Oid, RepoPath, TagName, UnixSeconds};
+use knot_types::{BranchName, OriginUrl, Oid, RepoPath, TagName, UnixSeconds};
 
 use crate::error::{GitError, backend};
 use crate::objects::{Commit, CommitRange, EntryKind, Identity, identity, map_kind};
@@ -89,7 +89,7 @@ pub struct TagInfo {
 pub struct Submodule {
     pub name: String,
     pub path: RepoPath,
-    pub url: String,
+    pub url: OriginUrl,
     pub branch: Option<BranchName>,
 }
 
@@ -510,21 +510,6 @@ impl Repo {
         })
     }
 
-    pub fn blame_file_limited(
-        &self,
-        commit: Oid,
-        path: &RepoPath,
-        max_object_bytes: u64,
-    ) -> Result<Vec<BlameHunk>, GitError> {
-        blame_file(
-            &self.blame_repo(max_object_bytes)?,
-            commit,
-            path,
-            Some(max_object_bytes),
-            None,
-        )
-    }
-
     pub fn blame_file_bounded(
         &self,
         commit: Oid,
@@ -784,7 +769,7 @@ fn parse_gitmodules(content: &str) -> Vec<Submodule> {
         Some(Submodule {
             name: partial.name,
             path: RepoPath::new(partial.path?).ok()?,
-            url: partial.url?,
+            url: OriginUrl::new(partial.url?),
             branch: partial
                 .branch
                 .and_then(|branch| BranchName::new(branch).ok()),

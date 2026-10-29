@@ -756,14 +756,28 @@ async fn incremental_fetch_over_ssh_completes() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_display_name_addresses_a_repo_whose_record_key_is_a_tid() {
+async fn addressing_variants_land_for_rkey_and_tid_repos() {
     let fx = fixture().await;
     let head = seed_work(&fx.work);
     let head_oid = Oid::from_hex(&head).unwrap();
     let port = fx.server.port;
-    let target = tid_repo_did();
-    let variants = [
-        format!("ssh://git@127.0.0.1:{port}/{}/{}", owner(), tid_repo_name()),
+    let tid_target = tid_repo_did();
+    let rkey_variants = [
+        format!("ssh://git@127.0.0.1:{port}/{}/{}", owner(), repo_name()),
+        format!(
+            "ssh://git@127.0.0.1:{port}/{}/{}.git",
+            owner(),
+            repo_name()
+        ),
+        format!("ssh://git@127.0.0.1:{port}/nel.pet/{}", repo_name()),
+        format!("ssh://git@127.0.0.1:{port}/{}", repo_did()),
+    ];
+    let tid_variants = [
+        format!(
+            "ssh://git@127.0.0.1:{port}/{}/{}",
+            owner(),
+            tid_repo_name()
+        ),
         format!(
             "ssh://git@127.0.0.1:{port}/{}/{}.git",
             owner(),
@@ -773,8 +787,20 @@ async fn a_display_name_addresses_a_repo_whose_record_key_is_a_tid() {
         format!("ssh://git@127.0.0.1:{port}/{}/{}", owner(), tid_rkey()),
     ];
     let fx = &fx;
-    let target = &target;
-    futures::stream::iter(variants)
+    let rkey_target = &fx.server.repo_did;
+    futures::stream::iter(rkey_variants)
+        .for_each(|url| async move {
+            let (ok, out) = push(&fx.work, &url, &fx.key_path, &["main"]).await;
+            assert!(ok, "addressing {url} must resolve and push:\n{out}");
+            assert_eq!(
+                main_tip(&fx.server.layout, rkey_target),
+                Some(head_oid),
+                "{url}: pushed commit must be the repository's main tip"
+            );
+        })
+        .await;
+    let tid_target = &tid_target;
+    futures::stream::iter(tid_variants)
         .for_each(|url| async move {
             let (ok, out) = push(&fx.work, &url, &fx.key_path, &["main"]).await;
             assert!(
@@ -783,9 +809,9 @@ async fn a_display_name_addresses_a_repo_whose_record_key_is_a_tid() {
                  path, so {url} must resolve and push:\n{out}"
             );
             assert_eq!(
-                main_tip(&fx.server.layout, target),
+                main_tip(&fx.server.layout, tid_target),
                 Some(head_oid),
-                "{url}: pushed commit must be the named repository's main tip"
+                "{url}: pushed commit must be that repository's main tip"
             );
         })
         .await;
@@ -799,34 +825,8 @@ async fn a_display_name_addresses_a_repo_whose_record_key_is_a_tid() {
     .await;
     assert!(
         !ok,
-        "a segment matching neither a record key nor a name stays unresolvable:\n{out}"
+        "a segment that matches no record key and no name stays unresolvable:\n{out}"
     );
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn addressing_variants_land() {
-    let fx = fixture().await;
-    let head = seed_work(&fx.work);
-    let head_oid = Oid::from_hex(&head).unwrap();
-    let port = fx.server.port;
-    let variants = [
-        format!("ssh://git@127.0.0.1:{port}/{}/{}", owner(), repo_name()),
-        format!("ssh://git@127.0.0.1:{port}/{}/{}.git", owner(), repo_name()),
-        format!("ssh://git@127.0.0.1:{port}/nel.pet/{}", repo_name()),
-        format!("ssh://git@127.0.0.1:{port}/{}", repo_did()),
-    ];
-    let fx = &fx;
-    futures::stream::iter(variants)
-        .for_each(|url| async move {
-            let (ok, out) = push(&fx.work, &url, &fx.key_path, &["main"]).await;
-            assert!(ok, "addressing {url} must resolve and push:\n{out}");
-            assert_eq!(
-                main_tip(&fx.server.layout, &fx.server.repo_did),
-                Some(head_oid),
-                "{url}: pushed commit must be the repository's main tip"
-            );
-        })
-        .await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

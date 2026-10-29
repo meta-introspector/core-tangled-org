@@ -5,7 +5,9 @@ use std::sync::Arc;
 
 use axum::http;
 use knot_git::{Layout, Repo, Staging};
-use knot_pack::{FetchError, HaveOids, PackLimits, WantOids, ingest_pack, local_pack, local_refs};
+use knot_pack::{
+    FetchError, HaveOids, MaxWireBytes, PackLimits, WantOids, ingest_pack, local_pack, local_refs,
+};
 use knot_runtime::{FakeHttp, HttpRequest, HttpResponse, HttpTransport};
 use knot_types::{Oid, RefName, RepoDid};
 use url::Url;
@@ -133,7 +135,7 @@ fn base_url() -> Url {
     Url::parse("https://kelp.oyster.cafe/did:plc:squid/uni").unwrap()
 }
 
-const CAP: u64 = 64 * 1024 * 1024;
+const CAP: MaxWireBytes = MaxWireBytes::new(64 * 1024 * 1024);
 
 fn refnames(records: &[knot_git::RefRecord]) -> Vec<&str> {
     records.iter().map(|record| record.name.as_str()).collect()
@@ -299,16 +301,24 @@ async fn a_tiny_pack_limit_refuses_both_remote_and_local_transfers() {
         &WantOids::new(tips.clone()),
         &HaveOids::default(),
         source.object_format(),
-        16,
+        MaxWireBytes::new(16),
     )
     .await;
     assert!(matches!(
         remote,
-        Err(FetchError::PackTooLarge { limit: 16 })
+        Err(FetchError::PackTooLarge { limit }) if limit == MaxWireBytes::new(16)
     ));
 
-    let local = local_pack(&source, &WantOids::new(tips), &HaveOids::default(), 16);
-    assert!(matches!(local, Err(FetchError::PackTooLarge { limit: 16 })));
+    let local = local_pack(
+        &source,
+        &WantOids::new(tips),
+        &HaveOids::default(),
+        MaxWireBytes::new(16),
+    );
+    assert!(matches!(
+        local,
+        Err(FetchError::PackTooLarge { limit }) if limit == MaxWireBytes::new(16)
+    ));
 }
 
 #[test]

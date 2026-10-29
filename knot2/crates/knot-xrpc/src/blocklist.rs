@@ -2,26 +2,23 @@ use std::sync::Arc;
 
 use axum::response::Response;
 
-use knot_acl::{KnotAcl, can_admin_knot};
-use knot_cob::{CobHome, CobStore};
 use knot_cobs::{BlocklistChange, BlocklistCob, Grant, Removal};
-use knot_git::Repo;
+use knot_index::Index;
+use knot_record::grant::GrantCollection;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{AccountDid, UnixSeconds};
 
-use crate::cob::{Authorized, grant_list_apply};
+use crate::cob::Authorized;
 use crate::error::XrpcError;
-use crate::{XrpcState, ok_empty, run_blocking};
+use crate::members::{commit_grant_list, require_admin};
+use crate::XrpcState;
 
 pub(crate) async fn block_add<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     actor: &AccountDid,
     subject: AccountDid,
 ) -> Result<(), XrpcError> {
-    let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
-    if !can_admin_knot(&acl, actor).is_allowed() {
-        return Err(XrpcError::forbidden("only knot admin may ban accounts"));
-    }
+    require_admin(state, actor, "only knot admin may ban accounts")?;
 
     ban_account(state, subject, actor.clone()).await.map(|_| ())
 }
@@ -49,10 +46,7 @@ pub(crate) async fn block_remove<H: HttpTransport, C: Clock>(
     actor: &AccountDid,
     subject: AccountDid,
 ) -> Result<(), XrpcError> {
-    let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
-    if !can_admin_knot(&acl, actor).is_allowed() {
-        return Err(XrpcError::forbidden("only knot admin may unban accounts"));
-    }
+    require_admin(state, actor, "only knot admin may unban accounts")?;
 
     unban_account(state, subject).await.map(|_| ())
 }
@@ -74,30 +68,13 @@ async fn commit_blocklist<H: HttpTransport, C: Clock>(
     change: BlocklistChange,
     now: UnixSeconds,
 ) -> Result<Response, XrpcError> {
-    let signer = state.secrets.signer(&state.knot_did)?;
-    let meta_path = state.meta_path.clone();
-    let index = Arc::clone(&state.index);
-    let cob_locks = Arc::clone(&state.cob_locks);
-    let home = CobHome::from(&state.knot_did);
-    let surfaces = Arc::clone(state);
-    run_blocking(move || {
-        let _guard = cob_locks.meta();
-        let meta = Repo::open(&meta_path)?;
-        grant_list_apply::<BlocklistCob>(
-            &CobStore::new(&meta),
-            &home,
-            Authorized::by_decree(change),
-            &signer,
-            now,
-        )?;
-        index.refresh_blocklist().map_err(XrpcError::from)?;
-        crate::grants::noted(
-            crate::grants::sync_blocks(&surfaces, &meta),
-            knot_record::grant::GrantCollection::Block,
-        );
-        Ok(())
-    })
-    .await?;
-
-    Ok(ok_empty())
+    commit_grant_list::<H, C, BlocklistCob>(
+        state,
+        Authorized::by_decree(change),
+        Index::refresh_blocklist,
+        crate::grants::sync_blocks,
+        GrantCollection::Block,
+        now,
+    )
+    .await
 }

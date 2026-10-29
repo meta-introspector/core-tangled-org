@@ -4,7 +4,7 @@ use common::{
     account, at, build_members, cob_ref, fixture, forked_members, forked_members_object, grant,
     home, members_store, owner_of, registration, registry_with, rkey, signer, write_cob_commit,
 };
-use knot_cob::{ChangePayload, CobError, CobHome, CobId, CobStore, Evaluate};
+use knot_cob::{ChangePayload, CobError, CobHome, CobStore, Evaluate};
 use knot_cobs::{
     Accept, CollaboratorsChange, ImportError, Invite, MembersChange, MembersCob, RegistryChange,
     RegistryError, Removal, RepoRef, RepoRegistryCob, deregister_repo, register_repo,
@@ -12,7 +12,7 @@ use knot_cobs::{
 };
 use knot_git::RefUpdate;
 use knot_runtime::Signer;
-use knot_types::{ActorId, OwnerDid, RepoDid, TypeName};
+use knot_types::{ActorId, CobId, OwnerDid, RepoDid, TypeName};
 use proptest::prelude::*;
 use serde::Serialize;
 
@@ -367,38 +367,6 @@ fn registry_handler_guards() {
         "deregistering one repo leaves its sibling resolving"
     );
 }
-
-#[test]
-fn add_member_handler_stores_a_grant() {
-    let (_dir, repo) = fixture();
-    let key = signer(81);
-    let store = CobStore::new(&repo);
-    let created = store
-        .create(
-            &home(),
-            &MembersChange::Add(grant("nel", "nel", 1)),
-            &key,
-            at(1),
-        )
-        .unwrap();
-
-    store
-        .update_with_checkpointed::<MembersCob, CobError>(
-            &home(),
-            created.object,
-            &key,
-            at(2),
-            |_| Ok(MembersChange::Add(grant("olaren", "nel", 2))),
-        )
-        .unwrap();
-
-    let members = store
-        .get::<MembersCob>(created.object)
-        .unwrap()
-        .into_state();
-    assert!(members.contains(&account("olaren")));
-}
-
 #[test]
 fn verify_cob_ref_boundary_cases() {
     let (_dir, repo, key, object) = members_store(

@@ -1,11 +1,12 @@
 #![allow(dead_code)]
 
-use knot_cob::{ChangePayload, CobError, CobHome, CobId, CobStore};
+use knot_cob::{ChangePayload, CobError, CobHome, CobStore};
 use knot_cobs::{Grant, Members, MembersChange, MembersCob, Registration, RegistryChange, Rename};
 use knot_git::{Layout, RefUpdate, Repo};
 use knot_runtime::{K256Signer, SeededEntropy, Signer};
 use knot_types::{
-    AccountDid, ActorId, Oid, OwnerDid, RefName, RepoDid, RepoName, RepoRkey, TypeName, UnixSeconds,
+    AccountDid, ActorId, CobId, Oid, OwnerDid, RefName, RepoDid, RepoName, RepoRkey, TypeName,
+    UnixSeconds,
 };
 use tempfile::TempDir;
 

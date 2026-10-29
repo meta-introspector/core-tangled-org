@@ -182,7 +182,7 @@ pub(super) fn selected_entries<R: Order>(
     let tips: HashSet<Oid> = repo
         .references()?
         .into_iter()
-        .filter_map(|record| peel_to_commit(repo, record.target))
+        .filter_map(|record| repo.peel_to_commit(record.target).ok())
         .filter(|commit| rev.index_of(*commit).is_some())
         .collect();
     let commits: Vec<Oid> = categories
@@ -285,18 +285,6 @@ fn next_commit_index(at: usize) -> usize {
         return (at - MUST_REGION).min(MIN_COMMITS);
     }
     (at - MIN_REGION).clamp(MIN_COMMITS, MAX_COMMITS)
-}
-
-fn peel_to_commit(repo: &Repo, oid: Oid) -> Option<Oid> {
-    let object = repo.git().find_object(oid.object_id()).ok()?;
-    match object.kind {
-        gix::object::Kind::Commit => Some(oid),
-        gix::object::Kind::Tag => {
-            let target = object.try_into_tag().ok()?.target_id().ok()?.detach();
-            peel_to_commit(repo, Oid::from(target))
-        }
-        _ => None,
-    }
 }
 
 fn closure_bits<R: Order>(

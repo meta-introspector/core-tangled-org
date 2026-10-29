@@ -36,7 +36,7 @@ pub use patch_apply::{
 };
 pub use patch_parse::{
     FileIntent, MailPatch, ParsedFile, PatchParseError, PatchPayload, is_format_patch,
-    parse_mailbox, parse_mailbox_bounded, parse_patch, parse_patch_bounded, quote_path,
+    parse_mailbox, parse_mailbox_bounded, parse_patch, parse_patch_bounded,
 };
 pub use reads::{
     AnnotatedTag, BlameHunk, BranchInfo, BranchTip, LastCommit, LogLimit, LogSkip, PathEntry,
@@ -44,7 +44,7 @@ pub use reads::{
 };
 pub use repo::{
     AdvertScope, HeadRef, Layout, PackHash, PackfileUri, PackfileUrl, RefClass, RefRecord, RefTxn,
-    RefUpdate, ReflogUpdate, Repo, is_branch, knot_shard, repo_shard,
+    RefUpdate, ReflogUpdate, Repo, is_branch, repo_shard,
 };
 pub use staging::{INCOMING_PREFIX, Staging};
 

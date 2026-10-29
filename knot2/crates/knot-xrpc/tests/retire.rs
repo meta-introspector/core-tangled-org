@@ -12,7 +12,7 @@ const FOSTER_SECRET: &str = "foster-pearl";
 const FOSTER_OWNER: &str = "did:plc:boltfulboy";
 const REPO: &str = "did:plc:feralpearl";
 const COLLECTION: &str = "org.tangled.track.ticket";
-const RKEY: &str = "the-feral-pearl-ledger";
+const RKEY: &str = "1";
 const ACK_PATH: &str = "/xrpc/org.tangled.temp.server.ackHandover";
 const ORIGIN_DID: &str = "did:web:origin.test";
 const ACK_CONTEXT: &str = "org.tangled.temp.handover.ack.v1";
@@ -228,7 +228,7 @@ async fn gc_takes_retired_repo_past_grace_window() {
     assert_eq!(status, StatusCode::OK, "retire before the grace window: {body}");
 
     foster.advance(std::time::Duration::from_secs(3_601));
-    knot_xrpc::foster::gc_tick(&foster.state).await;
+    knot_xrpc::foster::gc_tick(&foster.state, &None).await;
 
     let meta = knot_git::Repo::open(&foster.state.meta_path).unwrap();
     let store = CobStore::new(&meta);
@@ -239,4 +239,129 @@ async fn gc_takes_retired_repo_past_grace_window() {
     let tombstones = knot_xrpc::plc::deleted_dids(&meta).unwrap();
     assert!(!tombstones.contains(&repo_did()),
         "the repo is alive on the origin, so the retire GC writes no PLC tombstone");
+}
+
+#[derive(Default)]
+struct LiarCalls {
+    failing: std::sync::atomic::AtomicBool,
+    seen: std::sync::Mutex<Vec<(Option<String>, serde_json::Value)>>,
+}
+
+fn liar_hydrant(calls: &std::sync::Arc<LiarCalls>) -> axum::Router {
+    let calls = std::sync::Arc::clone(calls);
+    axum::Router::new().route(
+        "/xrpc/org.tangled.foster.adminUnmarkLiarAccount",
+        axum::routing::post(
+            move |headers: http::HeaderMap, body: String| {
+                let calls = std::sync::Arc::clone(&calls);
+                async move {
+                    let auth = headers
+                        .get(http::header::AUTHORIZATION)
+                        .and_then(|value| value.to_str().ok())
+                        .map(str::to_owned);
+                    let payload = serde_json::from_str(&body).unwrap_or(serde_json::Value::Null);
+                    calls.seen.lock().unwrap().push((auth, payload));
+                    match calls.failing.load(std::sync::atomic::Ordering::SeqCst) {
+                        true => (StatusCode::INTERNAL_SERVER_ERROR, String::new()),
+                        false => (StatusCode::OK, r#"{"unmarked":1}"#.to_owned()),
+                    }
+                }
+            },
+        ),
+    )
+}
+
+async fn seeded_liar_origin(
+    calls: &std::sync::Arc<LiarCalls>,
+) -> (World, K256Signer, knot_xrpc::foster::LiarHydrant) {
+    let addr = serve_router(liar_hydrant(calls)).await;
+    let liar = knot_xrpc::foster::LiarHydrant::new(&format!("http://{addr}"))
+        .expect("a loopback hydrant url is trusted");
+    let secret = knot_xrpc::legacy_admin::LegacyAdminSecret::new(FOSTER_SECRET)
+        .expect("the test secret parses");
+    let foster = World::fostering_liar(secret, liar.clone());
+    seed_foster_record(&foster).await;
+    let signer = K256Signer::generate(&OsEntropy);
+    let origin_url = serve_origin(&foster, &signer).await;
+    foster.publish_plc_knot(REPO, &origin_url);
+    (foster, signer, liar)
+}
+
+fn registry_still_serves(world: &World) -> bool {
+    let meta = knot_git::Repo::open(&world.state.meta_path).unwrap();
+    let store = CobStore::new(&meta);
+    let object = store.list::<RepoRegistryCob>().unwrap()[0];
+    let (registry, _) = store.materialize::<RepoRegistryCob>(object).unwrap();
+    registry.record_of(&repo_did()).is_some()
+}
+
+#[tokio::test]
+async fn ack_releases_the_liar_resolution_and_gc_wipes_the_shadow() {
+    let calls = std::sync::Arc::new(LiarCalls::default());
+    let (foster, signer, liar) = seeded_liar_origin(&calls).await;
+
+    let (status, body) = post_ack(&foster, signed_ack(&signer, 0)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let seen = calls.seen.lock().unwrap().clone();
+    assert_eq!(seen.len(), 1, "the retiring ack sends exactly one unmark");
+    let (auth, payload) = &seen[0];
+    assert_eq!(payload["dids"][0].as_str(), Some(REPO));
+    let claims = auth
+        .as_deref()
+        .unwrap_or_default()
+        .strip_prefix("Bearer ")
+        .and_then(|token| token.split('.').nth(1))
+        .and_then(|encoded| URL_SAFE_NO_PAD.decode(encoded).ok())
+        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
+        .unwrap_or_default();
+    assert_eq!(
+        claims["lxm"].as_str(),
+        Some("org.tangled.foster.adminUnmarkLiarAccount"),
+        "the unmark token references its method"
+    );
+    assert_eq!(
+        claims["iss"].as_str(),
+        Some(foster.state.knot_did.as_str()),
+        "the foster signs the unmark as itself"
+    );
+
+    foster.advance(std::time::Duration::from_secs(3_601));
+    knot_xrpc::foster::gc_tick(&foster.state, &Some(liar)).await;
+
+    assert!(!registry_still_serves(&foster), "the unmarked shadow is deregistered");
+    assert!(
+        !foster.layout.repo_path(&repo_did()).unwrap().exists(),
+        "the unmarked shadow leaves disk"
+    );
+}
+
+#[tokio::test]
+async fn gc_keeps_the_shadow_until_the_liar_takes_the_unmark() {
+    let calls = std::sync::Arc::new(LiarCalls {
+        failing: std::sync::atomic::AtomicBool::new(true),
+        ..LiarCalls::default()
+    });
+    let (foster, signer, liar) = seeded_liar_origin(&calls).await;
+
+    let (status, body) = post_ack(&foster, signed_ack(&signer, 0)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    foster.advance(std::time::Duration::from_secs(3_601));
+    knot_xrpc::foster::gc_tick(&foster.state, &Some(liar.clone())).await;
+
+    assert!(registry_still_serves(&foster), "a shadow the liar still points at survives its grace window");
+    assert!(
+        foster.layout.repo_path(&repo_did()).unwrap().exists(),
+        "a shadow the liar still points at stays on disk"
+    );
+    assert!(
+        calls.seen.lock().unwrap().len() >= 2,
+        "the ack and the sweep both asked the liar hydrant"
+    );
+
+    calls.failing.store(false, std::sync::atomic::Ordering::SeqCst);
+    knot_xrpc::foster::gc_tick(&foster.state, &Some(liar)).await;
+
+    assert!(!registry_still_serves(&foster), "the shadow goes once the liar takes the unmark");
 }

@@ -1,5 +1,7 @@
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, BinaryHeap};
+use std::collections::{BTreeMap, BinaryHeap};
+#[cfg(test)]
+use std::collections::BTreeSet;
 
 use knot_types::{ChangeId, CobId, UnixSeconds};
 
@@ -28,6 +30,7 @@ impl ChangeGraph {
         self.changes.is_empty()
     }
 
+    #[cfg(test)]
     pub fn causal_order(&self) -> Vec<ChangeId> {
         order(&self.changes)
     }
@@ -117,10 +120,12 @@ impl History {
         self.changes.is_empty()
     }
 
+    #[cfg(test)]
     pub fn traverse<A, F: FnMut(A, &Change) -> A>(&self, init: A, f: F) -> A {
         self.changes.iter().fold(init, f)
     }
 
+    #[cfg(test)]
     pub fn tips(&self) -> Vec<ChangeId> {
         let referenced: BTreeSet<ChangeId> = self
             .changes

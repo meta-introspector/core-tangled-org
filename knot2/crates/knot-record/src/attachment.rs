@@ -253,11 +253,11 @@ struct EmbedInput {
 }
 
 #[derive(Deserialize)]
-struct BlobInput {
-    r#ref: BlobCid,
+pub(crate) struct BlobInput {
+    pub(crate) r#ref: BlobCid,
     #[serde(rename = "mimeType")]
-    mime: String,
-    size: u64,
+    pub(crate) mime: String,
+    pub(crate) size: u64,
 }
 
 #[derive(Serialize)]

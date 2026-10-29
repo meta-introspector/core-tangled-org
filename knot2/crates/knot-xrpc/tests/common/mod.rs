@@ -426,6 +426,7 @@ struct WorldSetup {
     policy: knot_types::ContributionPolicy,
     legacy_admin_secret: Option<knot_xrpc::legacy_admin::LegacyAdminSecret>,
     git_http: Option<Arc<dyn knot_runtime::HttpTransport>>,
+    liar: Option<knot_xrpc::foster::LiarHydrant>,
     proxy_trust: knot_types::ProxyTrust,
 }
 
@@ -437,6 +438,7 @@ impl Default for WorldSetup {
             policy: knot_types::ContributionPolicy::Anyone,
             legacy_admin_secret: None,
             git_http: None,
+            liar: None,
             proxy_trust: knot_types::ProxyTrust::default(),
         }
     }
@@ -540,6 +542,22 @@ impl World {
         })
     }
 
+    pub fn fostering_liar(
+        secret: knot_xrpc::legacy_admin::LegacyAdminSecret,
+        liar: knot_xrpc::foster::LiarHydrant,
+    ) -> Self {
+        let limits = knot_runtime::HttpLimits {
+            block_private_addresses: false,
+            ..knot_runtime::HttpLimits::default()
+        };
+        Self::tailored(WorldSetup {
+            legacy_admin_secret: Some(secret),
+            git_http: Some(Arc::new(knot_runtime::ReqwestHttp::new(limits).unwrap())),
+            liar: Some(liar),
+            ..WorldSetup::default()
+        })
+    }
+
     pub fn pulling(git_http: Arc<dyn knot_runtime::HttpTransport>) -> Self {
         Self::tailored(WorldSetup {
             admins: BTreeSet::from([owner()]),
@@ -604,6 +622,7 @@ impl World {
             policy,
             legacy_admin_secret,
             git_http,
+            liar,
             proxy_trust,
         } = setup;
         let dir = tempfile::tempdir().unwrap();
@@ -768,7 +787,7 @@ impl World {
         );
         let router = match fostering {
             true => knot_xrpc::router(Arc::clone(&state))
-                .merge(knot_xrpc::foster::router(Arc::clone(&state), false, false)),
+                .merge(knot_xrpc::foster::router(Arc::clone(&state), false, false, liar)),
             false => knot_xrpc::router(Arc::clone(&state)),
         }
         .route(

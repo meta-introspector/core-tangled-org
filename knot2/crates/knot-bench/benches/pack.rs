@@ -5,8 +5,8 @@ use divan::counter::{BytesCount, ItemsCount};
 use knot_bench::{ChurnCount, CommitCount, HistorySpec, PathCount, build_history};
 use knot_git::{Filter, Haves, PackBudget, Repo, Wants};
 use knot_pack::{
-    HaveOids, PackLimits, ReceiveCommand, ReceiveGuard, RefDecision, WantOids, count_expanded,
-    local_pack, receive_pack_guarded, upload_archive, write_expanded, write_pack,
+    HaveOids, MaxWireBytes, PackLimits, ReceiveCommand, ReceiveGuard, RefDecision, WantOids,
+    count_expanded, local_pack, receive_pack_guarded, upload_archive, write_expanded, write_pack,
 };
 use knot_types::{ObjectCount, Oid};
 
@@ -14,7 +14,7 @@ use knot_types::{ObjectCount, Oid};
 static ALLOC: divan::AllocProfiler = divan::AllocProfiler::system();
 
 const GRADES: &[u32] = &[64, 256, 1024];
-const CAP: u64 = 512 * 1024 * 1024;
+const CAP: MaxWireBytes = MaxWireBytes::new(512 * 1024 * 1024);
 
 fn spec_for(commits: u32) -> HistorySpec {
     HistorySpec {
@@ -217,9 +217,9 @@ fn tree_want<const BITMAP: bool>(bencher: Bencher, commits: u32) {
     let history = build_history(spec_for(commits));
     if BITMAP {
         let opts = knot_maintenance::Options {
-            repack_max_objects: knot_maintenance::ObjectCount::new(1_000_000),
+            repack_max_objects: ObjectCount::new(1_000_000),
             geometric_factor: knot_maintenance::GeometricFactor::full_repack(),
-            loose_threshold: knot_maintenance::ObjectCount::new(0),
+            loose_threshold: ObjectCount::new(0),
             prune_grace: knot_maintenance::PruneGrace::from_secs(0),
             full_repack_interval: knot_maintenance::FullRepackInterval::from_secs(432_000),
             reflog_floor: knot_maintenance::ReflogRetention::from_secs(i64::MAX as u64 / 4),

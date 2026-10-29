@@ -528,6 +528,11 @@ impl KnotHostname {
     pub fn knot_did(&self) -> KnotId {
         KnotId::new(format!("did:web:{}", self.0)).expect("Validated knot hostname forms did:web")
     }
+
+    pub fn service_url(&self) -> KnotServiceUrl {
+        KnotServiceUrl::new(format!("https://{}", self.0))
+            .expect("Validated knot hostname forms a knot service URL")
+    }
 }
 
 impl BranchName {
@@ -603,6 +608,11 @@ impl From<AccountDid> for OwnerDid {
 impl From<RepoDid> for AccountDid {
     fn from(repo: RepoDid) -> Self {
         AccountDid(repo.0)
+    }
+}
+impl From<ServiceDid> for AccountDid {
+    fn from(service: ServiceDid) -> Self {
+        AccountDid(service.0)
     }
 }
 
@@ -789,10 +799,10 @@ impl<'de> serde::Deserialize<'de> for ObjectFormat {
     where
         D: serde::Deserializer<'de>,
     {
-        let token = <&str as serde::Deserialize>::deserialize(deserializer)?;
-        Self::from_capability(token).ok_or_else(|| {
+        let token = String::deserialize(deserializer)?;
+        Self::from_capability(token.as_str()).ok_or_else(|| {
             <D::Error as serde::de::Error>::invalid_value(
-                serde::de::Unexpected::Str(token),
+                serde::de::Unexpected::Str(&token),
                 &"\"sha1\" or \"sha256\"",
             )
         })

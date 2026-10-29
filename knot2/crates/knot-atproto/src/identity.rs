@@ -150,14 +150,6 @@ fn derive_did_plc(signed_cbor: &[u8]) -> Result<RepoDid, IdentityError> {
 }
 
 pub fn knot_did_document(
-    knot: &KnotId,
-    signing_key: &PublicKeyBytes,
-    service_url: &KnotServiceUrl,
-) -> serde_json::Value {
-    did_web_document(knot, signing_key, service_url)
-}
-
-fn did_web_document(
     id: &KnotId,
     signing_key: &PublicKeyBytes,
     service_url: &KnotServiceUrl,

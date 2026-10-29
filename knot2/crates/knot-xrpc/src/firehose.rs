@@ -17,9 +17,9 @@ use knot_events::{
 };
 use knot_git::{Layout, RefUpdate, Repo};
 use knot_record::chain::{self, CommitChunk, Emit, MAX_COMMIT_BLOCKS_BYTES, Op, blocks_bytes};
-use knot_runtime::{Clock, HttpTransport, Signer, UnixMicros};
+use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
-    AccountDid, Datetime, Oid, PushOption, PushOptions, RefName, RepoDid, UnixSeconds,
+    AccountDid, Datetime, Oid, PushOption, PushOptions, RefName, RepoDid, UnixMicros, UnixSeconds,
 };
 use serde::{Deserialize, Serialize};
 
@@ -518,7 +518,7 @@ fn commit_frame(
                         Op::Update { .. } => RepoAction::Update,
                         Op::Delete { .. } => RepoAction::Delete,
                     },
-                    path: op.key().to_owned(),
+                    path: op.key().as_str().to_owned(),
                     cid: op.cid(),
                     prev: op.prev(),
                 })
@@ -1037,6 +1037,10 @@ async fn close_with(socket: WebSocket, frame: Bytes) {
 
 pub const SEQ_REF: &str = "refs/atproto/seq";
 
+fn seq_ref() -> RefName {
+    RefName::new(SEQ_REF).expect("the seq ref name is a valid ref name")
+}
+
 pub fn replay_floor(meta: &Repo, layout: &Layout, hosted: &[RepoDid]) -> UnixMicros {
     let mut floor = read_seq(meta).unwrap_or_else(|error| {
         tracing::warn!(%error, "the seq floor wouldn't read, so the firehose starts at the chains");
@@ -1083,13 +1087,7 @@ pub fn persist_seq<C: Clock>(log: &EventLog<C>, meta_path: &Path) {
     if issued <= persisted {
         return;
     }
-    let name = match RefName::new(SEQ_REF) {
-        Ok(name) => name,
-        Err(error) => {
-            tracing::warn!(%error, "the seq floor ref name won't parse");
-            return;
-        }
-    };
+    let name = seq_ref();
     let blob = match meta.git().write_blob(issued.get().to_string().as_bytes()) {
         Ok(blob) => blob.detach(),
         Err(error) => {
@@ -1118,9 +1116,8 @@ pub fn persist_seq<C: Clock>(log: &EventLog<C>, meta_path: &Path) {
 }
 
 fn read_seq(meta: &Repo) -> Result<UnixMicros, String> {
-    let name = RefName::new(SEQ_REF).map_err(|error| error.to_string())?;
     let oid = meta
-        .find_ref(&name)
+        .find_ref(&seq_ref())
         .map_err(|error| error.to_string())?
         .ok_or("no seq ref yet")?;
     let object = meta

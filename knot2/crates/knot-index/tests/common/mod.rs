@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use knot_cob::{
-    Approved, Authored, Authorize, ChangePayload, Checkpoint, CobHome, CobId, CobStore,
-    KnotAuthored, Materialized, Record, WriteContext,
+    Approved, Authored, Authorize, ChangePayload, Checkpoint, CobHome, CobStore, KnotAuthored,
+    Materialized, Record, WriteContext,
 };
 use knot_cobs::{
     CollaboratorsChange, Creation, Editing, Erasure, Grant, MembersChange, Registration,
@@ -18,7 +18,7 @@ use knot_record::reaction::ReactionRecord;
 use knot_record::ticket::TicketState;
 use knot_runtime::{K256Signer, SeededEntropy};
 use knot_types::{
-    AccountDid, Blocked, ContributionPermission, ContributionPolicy, KnotId, LabelKey, Oid,
+    AccountDid, Blocked, CobId, ContributionPermission, ContributionPolicy, KnotId, LabelKey, Oid,
     OwnerDid, RecordAddress, RecordBody, RecordCid, RecordCollection, RecordRkey, RepoDid,
     RepoName, RepoRkey, RepoRole, SubjectNumber, TypeName, UnixSeconds, dag_cbor_cid,
 };
@@ -136,13 +136,6 @@ impl World {
 
     pub fn index_within(&self, budget: KeyBudget) -> Index {
         Index::with_key_budget(&self.meta_path, self.layout.clone(), budget)
-    }
-
-    pub fn on_meta<P: KnotAuthored>(&self, object: CobId, change: &P, t: i64) {
-        let meta = Repo::open(&self.meta_path).unwrap();
-        CobStore::new(&meta)
-            .update(&meta_home(), object, change, &self.signer, at(t))
-            .unwrap();
     }
 
     pub fn on_repo<P: KnotAuthored>(&self, repo: &RepoDid, object: CobId, change: &P, t: i64) {
@@ -481,7 +474,7 @@ impl World {
         author: &AccountDid,
         number: u32,
         parent: &RecordAddress,
-        kind: knot_cobs::ReactionKind,
+        kind: knot_record::reaction::ReactionKind,
         seconds: i64,
     ) -> CobId {
         let subject = CommentRef::new(
@@ -523,11 +516,8 @@ impl World {
         parent: &RecordAddress,
         seconds: i64,
     ) -> CobId {
-        let knot_types::RecordRkey::Minted(ticket) = parent.rkey() else {
-            panic!("a patch's parent is a ticket, keyed by a TID");
-        };
         let record = PatchRecord::new(
-            ticket.clone(),
+            parent.rkey().clone(),
             knot_git::CommitRange {
                 base: Oid::from_hex(&"1".repeat(40)).unwrap(),
                 head: Oid::from_hex(&"2".repeat(40)).unwrap(),
@@ -618,8 +608,7 @@ addressed! {
         ticket_type_name of TicketChange
     comment_collection of knot_record::comment::comment_collection(), comment_address,
         comment_type_name of knot_cobs::CommentChange
-    reaction_collection of knot_record::reaction::reaction_collection(), reaction_address,
-        reaction_type_name of knot_cobs::ReactionChange
+    reaction_collection of knot_record::reaction::reaction_collection(), reaction_address
     label_def_collection of knot_record::label::label_def_collection(),
         label_def_address
     patch_collection of knot_record::pull::patch_collection(), patch_address,

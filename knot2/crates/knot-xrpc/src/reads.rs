@@ -20,7 +20,9 @@ use knot_git::{
 };
 use knot_index::Resolved;
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{AuthorName, BranchName, Email, Oid, RefName, RepoDid, RepoPath, TagName};
+use knot_types::{
+    AuthorName, BranchName, Email, Oid, RefName, RepoDid, RepoPath, TagName, UnixSeconds,
+};
 
 use crate::error::XrpcError;
 use crate::out::{fold_subject, rfc3339};
@@ -28,7 +30,7 @@ use crate::query::{
     BranchArg, Limit, Offset, RepoArg, Revspec, TagArg, Total, TreePath, ValidatedQuery,
     next_cursor,
 };
-use crate::{XrpcState, run_blocking};
+use crate::{ResponseLimit, XrpcState, run_blocking};
 
 pub(crate) const TREE_ROUTE: &str = "/xrpc/org.tangled.git.getTree";
 pub(crate) const LOG_ROUTE: &str = "/xrpc/org.tangled.git.listCommits";
@@ -105,8 +107,12 @@ fn names_reserved(refspec: &str) -> bool {
     }
 }
 
+pub(crate) fn warming_for(projection: &str) -> XrpcError {
+    XrpcError::warming(format!("{projection} projection is still warming, please retry shortly"))
+}
+
 pub(crate) fn warming() -> XrpcError {
-    XrpcError::warming("registry projection is still warming, please retry shortly")
+    warming_for("registry")
 }
 
 #[derive(Clone)]
@@ -201,10 +207,10 @@ impl std::io::Write for LimitWriter {
     }
 }
 
-pub(crate) fn json(value: impl Serialize, limit: usize) -> Result<Response, XrpcError> {
+pub(crate) fn json(value: impl Serialize, limit: ResponseLimit) -> Result<Response, XrpcError> {
     let mut writer = LimitWriter {
         buf: Vec::new(),
-        limit,
+        limit: limit.get(),
     };
     match serde_json::to_writer(&mut writer, &value) {
         Ok(()) => Ok((
@@ -234,7 +240,7 @@ impl SignatureOut {
         Self {
             name: identity.name.clone(),
             email: identity.email.clone(),
-            when: rfc3339(identity.time.get(), identity.offset_seconds),
+            when: rfc3339(identity.time, identity.offset_seconds),
         }
     }
 
@@ -242,7 +248,7 @@ impl SignatureOut {
         Self {
             name: AuthorName::new(""),
             email: Email::new(""),
-            when: rfc3339(0, 0),
+            when: rfc3339(UnixSeconds::new(0), 0),
         }
     }
 }
@@ -306,7 +312,7 @@ pub(crate) async fn repo_tree<H: HttpTransport, C: Clock>(
 ) -> Result<Response, XrpcError> {
     let did = require_hosted(&state, params.repo)?;
     let layout = state.layout.clone();
-    let limit = state.byte_limits.response.get();
+    let limit = state.byte_limits.response;
     let tree_deadline = state.budgets.tree_last_commit.get().deadline();
     run_blocking(move || {
         let repo = open(&layout, &did)?;
@@ -424,7 +430,7 @@ pub(crate) async fn repo_log<H: HttpTransport, C: Clock>(
     let did = require_hosted(&state, params.repo)?;
     let limit = params.limit.get();
     let layout = state.layout.clone();
-    let response_limit = state.byte_limits.response.get();
+    let response_limit = state.byte_limits.response;
     run_blocking(move || {
         let repo = open(&layout, &did)?;
         let start = commit_for(&repo, &params.refspec)?;
@@ -525,7 +531,7 @@ pub(crate) async fn repo_branches<H: HttpTransport, C: Clock>(
     let offset = params.cursor;
     let limit = params.limit;
     let layout = state.layout.clone();
-    let response_limit = state.byte_limits.response.get();
+    let response_limit = state.byte_limits.response;
     run_blocking(move || {
         let repo = open(&layout, &did)?;
         let mut branches = repo.branch_list()?;
@@ -582,7 +588,7 @@ pub(crate) async fn repo_branch<H: HttpTransport, C: Clock>(
         return Err(XrpcError::invalid_request("missing name parameter"));
     };
     let layout = state.layout.clone();
-    let limit = state.byte_limits.response.get();
+    let limit = state.byte_limits.response;
     run_blocking(move || {
         let repo = open(&layout, &did)?;
         let branch_not_found =
@@ -683,7 +689,7 @@ pub(crate) async fn repo_tags<H: HttpTransport, C: Clock>(
     let offset = params.cursor;
     let limit = params.limit;
     let layout = state.layout.clone();
-    let response_limit = state.byte_limits.response.get();
+    let response_limit = state.byte_limits.response;
     run_blocking(move || {
         let repo = open(&layout, &did)?;
         let mut tags = repo.tag_list()?;
@@ -727,7 +733,7 @@ pub(crate) async fn repo_tag<H: HttpTransport, C: Clock>(
         return Err(XrpcError::invalid_request("missing tag parameter"));
     };
     let layout = state.layout.clone();
-    let limit = state.byte_limits.response.get();
+    let limit = state.byte_limits.response;
     run_blocking(move || {
         let repo = open(&layout, &did)?;
         let info = repo
@@ -749,7 +755,7 @@ pub(crate) struct BlobParams {
     path: TreePath,
 }
 
-fn etag_matches(headers: &HeaderMap, etag: &str) -> bool {
+pub(crate) fn etag_matches(headers: &HeaderMap, etag: &str) -> bool {
     headers
         .get_all(header::IF_NONE_MATCH)
         .iter()
@@ -873,7 +879,7 @@ pub(crate) async fn repo_entry<H: HttpTransport, C: Clock>(
         return Err(XrpcError::invalid_request("missing path parameter"));
     }
     let layout = state.layout.clone();
-    let limit = state.byte_limits.response.get();
+    let limit = state.byte_limits.response;
     let entry_deadline = state.budgets.blob_last_commit.get().deadline();
     run_blocking(move || {
         let repo = open(&layout, &did)?;
@@ -901,7 +907,7 @@ pub(crate) async fn repo_entry<H: HttpTransport, C: Clock>(
                     },
                     Some(SubmoduleOut {
                         name: submodule.name,
-                        url: submodule.url,
+                        url: submodule.url.to_string(),
                         branch: submodule.branch,
                     }),
                 )
@@ -992,7 +998,7 @@ pub(crate) async fn repo_blame<H: HttpTransport, C: Clock>(
         return Err(XrpcError::invalid_request("missing path parameter"));
     }
     let layout = state.layout.clone();
-    let limit = state.byte_limits.response.get();
+    let limit = state.byte_limits.response;
     let blame_slots = state.slots.blame.clone();
     let deadline = Instant::now() + BLAME_TIMEOUT;
     let task = async move {
@@ -1045,10 +1051,7 @@ pub(crate) async fn repo_blame<H: HttpTransport, C: Clock>(
                     Ok(BlameCommitOut {
                         sha: commit.id,
                         subject: fold_subject(&commit.message),
-                        authored_at: rfc3339(
-                            commit.author.time.get(),
-                            commit.author.offset_seconds,
-                        ),
+                        authored_at: rfc3339(commit.author.time, commit.author.offset_seconds),
                         author: BlameAuthorOut {
                             name: commit.author.name,
                             email: commit.author.email,
@@ -1293,7 +1296,7 @@ pub(crate) async fn repo_diff<H: HttpTransport, C: Clock>(
     }
     let did = require_hosted(&state, params.repo)?;
     let layout = state.layout.clone();
-    let limit = state.byte_limits.response.get();
+    let limit = state.byte_limits.response;
     run_blocking(move || {
         let repo = open(&layout, &did)?;
         let base = commit_for(&repo, &params.base)?;
@@ -1491,7 +1494,11 @@ fn pinned_modified(modified_secs: i64) -> std::time::SystemTime {
     std::time::UNIX_EPOCH + std::time::Duration::from_secs(modified_secs.max(0) as u64)
 }
 
-fn reconcile_if_range(request: &mut Request, etag: &str, modified_secs: i64) {
+pub(crate) fn reconcile_if_range(
+    request: &mut Request,
+    etag: &str,
+    modified_secs: Option<i64>,
+) {
     let Some(value) = request
         .headers()
         .get(header::IF_RANGE)
@@ -1501,10 +1508,11 @@ fn reconcile_if_range(request: &mut Request, etag: &str, modified_secs: i64) {
     else {
         return;
     };
-    let resumes = match value.starts_with('"') || value.starts_with("W/") {
-        true => value.starts_with('"') && value == etag,
-        false => httpdate::parse_http_date(&value)
-            .is_ok_and(|client| client == pinned_modified(modified_secs)),
+    let resumes = match (value.starts_with('"') || value.starts_with("W/"), modified_secs) {
+        (true, _) => value.starts_with('"') && value == etag,
+        (false, Some(secs)) => httpdate::parse_http_date(&value)
+            .is_ok_and(|client| client == pinned_modified(secs)),
+        (false, None) => false,
     };
     let headers = request.headers_mut();
     headers.remove(header::IF_RANGE);
@@ -1615,7 +1623,7 @@ pub(crate) async fn repo_archive<H: HttpTransport, C: Clock>(
 
     let content_type = format.content_type();
 
-    reconcile_if_range(&mut request, &etag, modified_secs);
+    reconcile_if_range(&mut request, &etag, Some(modified_secs));
     let serve_response = ServeFile::new(temp.path())
         .oneshot(request)
         .await
@@ -1666,7 +1674,7 @@ pub(crate) async fn repo_languages<H: HttpTransport, C: Clock>(
 ) -> Result<Response, XrpcError> {
     let did = require_hosted(&state, params.repo)?;
     let layout = state.layout.clone();
-    let limit = state.byte_limits.response.get();
+    let limit = state.byte_limits.response;
     let languages_deadline = state.budgets.languages.get().deadline();
     run_blocking(move || {
         let repo = open(&layout, &did)?;
@@ -1738,7 +1746,7 @@ pub(crate) async fn git_list_refs<H: HttpTransport, C: Clock>(
     let limit = params.limit;
     let did = require_hosted(&state, params.repo)?;
     let layout = state.layout.clone();
-    let response_limit = state.byte_limits.response.get();
+    let response_limit = state.byte_limits.response;
     run_blocking(move || {
         let repo = open(&layout, &did)?;
         let mut refs: Vec<_> = repo

@@ -3,7 +3,7 @@ use std::collections::hash_map::Entry as Slot;
 use std::hash::Hash;
 use std::sync::Mutex;
 
-use knot_runtime::UnixMicros;
+use knot_types::UnixMicros;
 
 knot_types::scalar_newtype! {
     pub struct GroupQuota(usize);

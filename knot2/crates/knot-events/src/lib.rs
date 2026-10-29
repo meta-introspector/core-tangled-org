@@ -4,7 +4,8 @@ use std::sync::{Arc, Mutex};
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 
-use knot_runtime::{Clock, UnixMicros};
+use knot_runtime::Clock;
+use knot_types::UnixMicros;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct EventCursor(i64);
@@ -383,7 +384,8 @@ impl Drop for SubscriberPermit {
 mod tests {
     use super::*;
 
-    use knot_runtime::{ManualClock, UnixMicros};
+    use knot_runtime::ManualClock;
+    use knot_types::UnixMicros;
 
     fn bounds(events: usize, bytes: usize) -> ReplayBounds {
         ReplayBounds::new(

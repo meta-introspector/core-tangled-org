@@ -14,7 +14,7 @@ use crate::error::CobError;
 use crate::graph::ChangeGraph;
 use crate::object::HistoryModel;
 
-const COBS_PREFIX: &str = "refs/cobs/";
+pub const COBS_PREFIX: &str = "refs/cobs/";
 pub const CHECKPOINTS_PREFIX: &str = "refs/cob-checkpoints/";
 const TYPE_HEADER: &str = "cob-type";
 const SIG_HEADER: &str = "cob-sig";
@@ -43,29 +43,35 @@ pub(crate) fn rebuild_graph_limit() -> usize {
     rebuild_change_limit_for(knot_resource::available_bytes())
 }
 
-pub(crate) fn cob_ref_name(type_name: &TypeName, object: CobId) -> Result<RefName, CobError> {
-    let raw = format!(
-        "{COBS_PREFIX}{}/{}",
-        type_name.as_str(),
-        object.oid().to_hex()
-    );
-    RefName::new(raw.as_str()).map_err(|_| CobError::RefName(raw))
+pub fn cob_ref_name(type_name: &TypeName, object: CobId) -> Result<RefName, CobError> {
+    prefixed_ref_name(COBS_PREFIX, type_name, object)
 }
 
 pub(crate) fn checkpoint_ref_name(
     type_name: &TypeName,
     object: CobId,
 ) -> Result<RefName, CobError> {
+    prefixed_ref_name(CHECKPOINTS_PREFIX, type_name, object)
+}
+
+fn prefixed_ref_name(
+    prefix: &str,
+    type_name: &TypeName,
+    object: CobId,
+) -> Result<RefName, CobError> {
     let raw = format!(
-        "{CHECKPOINTS_PREFIX}{}/{}",
+        "{prefix}{}/{}",
         type_name.as_str(),
         object.oid().to_hex()
     );
     RefName::new(raw.as_str()).map_err(|_| CobError::RefName(raw))
 }
 
-pub fn parse_cob_ref(refname: &str) -> Option<(TypeName, CobId)> {
-    let (nsid, oid) = refname.strip_prefix(COBS_PREFIX)?.rsplit_once('/')?;
+pub fn parse_cob_ref(refname: &RefName) -> Option<(TypeName, CobId)> {
+    let (nsid, oid) = refname
+        .as_str()
+        .strip_prefix(COBS_PREFIX)?
+        .rsplit_once('/')?;
     let type_name = TypeName::new(nsid).ok()?;
     let object = Oid::from_hex(oid).ok().map(CobId::new)?;
     Some((type_name, object))
@@ -81,14 +87,12 @@ pub(crate) fn resolve_tip(
 }
 
 pub(crate) fn list_objects(repo: &Repo, type_name: &TypeName) -> Result<Vec<CobId>, CobError> {
-    let prefix = format!("{COBS_PREFIX}{}/", type_name.as_str());
     Ok(repo
         .references()?
         .into_iter()
-        .filter_map(|record| {
-            let rest = record.name.as_str().strip_prefix(&prefix)?;
-            Oid::from_hex(rest).ok().map(CobId::new)
-        })
+        .filter_map(|record| parse_cob_ref(&record.name))
+        .filter(|(found, _)| found == type_name)
+        .map(|(_, object)| object)
         .collect())
 }
 
@@ -96,7 +100,7 @@ pub(crate) fn list_cobs(repo: &Repo) -> Result<Vec<(TypeName, CobId)>, CobError>
     Ok(repo
         .references()?
         .into_iter()
-        .filter_map(|record| parse_cob_ref(record.name.as_str()))
+        .filter_map(|record| parse_cob_ref(&record.name))
         .collect())
 }
 

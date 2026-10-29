@@ -9,15 +9,25 @@ use serde_json::Value;
 use knot_atproto::AtprotoError;
 use knot_atproto::RepoTarget;
 use knot_git::Repo;
-use knot_runtime::{Clock, HttpTransport, UnixMicros};
+use knot_runtime::{Clock, HttpTransport};
 use knot_types::RefName;
 use knot_types::RepoDid;
+use knot_types::UnixMicros;
 
 use crate::XrpcState;
 use crate::error::XrpcError;
 
 const PENDING_REF: &str = "refs/atproto/plc/pending";
 const DELETED_REF: &str = "refs/atproto/deleted";
+
+fn pending_ref() -> RefName {
+    RefName::new(PENDING_REF).expect("the pending queue's ref name parses")
+}
+
+fn deleted_ref() -> RefName {
+    RefName::new(DELETED_REF).expect("the tombstone list's ref name parses")
+}
+
 pub const STATUS_DELETED: &str = "deleted";
 const PLC_TOMBSTONE_TYPE: &str = "plc_tombstone";
 const SWEEP_INTERVAL: Duration = Duration::from_secs(5);
@@ -38,9 +48,8 @@ struct DeletedAccount {
     deleted_at_micros: u64,
 }
 
-fn load<T: for<'de> Deserialize<'de>>(repo: &Repo, name: &str) -> Result<Option<T>, XrpcError> {
-    let name = RefName::new(name).map_err(|error| XrpcError::internal(error.to_string()))?;
-    let Some(oid) = repo.find_ref(&name).map_err(XrpcError::from)? else {
+fn load<T: for<'de> Deserialize<'de>>(repo: &Repo, name: &RefName) -> Result<Option<T>, XrpcError> {
+    let Some(oid) = repo.find_ref(name).map_err(XrpcError::from)? else {
         return Ok(None);
     };
     let object = repo
@@ -52,8 +61,7 @@ fn load<T: for<'de> Deserialize<'de>>(repo: &Repo, name: &str) -> Result<Option<
         .map_err(|error| XrpcError::internal(error.to_string()))
 }
 
-fn store<T: Serialize>(repo: &Repo, name: &str, value: Option<&T>) -> Result<(), XrpcError> {
-    let name = RefName::new(name).map_err(|error| XrpcError::internal(error.to_string()))?;
+fn store<T: Serialize>(repo: &Repo, name: &RefName, value: Option<&T>) -> Result<(), XrpcError> {
     let new = value
         .map(|value| {
             serde_json::to_vec(value)
@@ -66,16 +74,26 @@ fn store<T: Serialize>(repo: &Repo, name: &str, value: Option<&T>) -> Result<(),
                 })
         })
         .transpose()?;
-    let update = match (new, repo.find_ref(&name).map_err(XrpcError::from)?) {
-        (Some(new), Some(old)) => knot_git::RefUpdate::Update { name, old, new },
-        (Some(new), None) => knot_git::RefUpdate::Create { name, new },
+    let update = match (new, repo.find_ref(name).map_err(XrpcError::from)?) {
+        (Some(new), Some(old)) => knot_git::RefUpdate::Update {
+            name: name.clone(),
+            old,
+            new,
+        },
+        (Some(new), None) => knot_git::RefUpdate::Create {
+            name: name.clone(),
+            new,
+        },
         (None, None) => return Ok(()),
-        (None, Some(old)) => knot_git::RefUpdate::Delete { name, old },
+        (None, Some(old)) => knot_git::RefUpdate::Delete {
+            name: name.clone(),
+            old,
+        },
     };
     repo.update_ref(&update).map_err(XrpcError::from)
 }
 
-fn edit_list<T, F>(repo: &Repo, name: &str, edit: F) -> Result<(), XrpcError>
+fn edit_list<T, F>(repo: &Repo, name: &RefName, edit: F) -> Result<(), XrpcError>
 where
     T: for<'de> Deserialize<'de> + Serialize + Default,
     F: FnOnce(&mut T) -> bool,
@@ -89,13 +107,13 @@ where
 }
 
 pub fn pending_entries(meta: &Repo) -> Result<Vec<PendingGenesis>, XrpcError> {
-    Ok(load(meta, PENDING_REF)?.unwrap_or_default())
+    Ok(load(meta, &pending_ref())?.unwrap_or_default())
 }
 
 pub fn enqueue_pending_genesis(meta: &Repo, entry: PendingGenesis) -> Result<(), XrpcError> {
     edit_list(
         meta,
-        PENDING_REF,
+        &pending_ref(),
         move |entries: &mut Vec<PendingGenesis>| {
             entries.retain(|existing| existing.did != entry.did);
             entries.push(entry);
@@ -105,7 +123,7 @@ pub fn enqueue_pending_genesis(meta: &Repo, entry: PendingGenesis) -> Result<(),
 }
 
 pub fn drop_pending_genesis(meta: &Repo, did: &RepoDid) -> Result<bool, XrpcError> {
-    edit_list(meta, PENDING_REF, |entries: &mut Vec<PendingGenesis>| {
+    edit_list(meta, &pending_ref(), |entries: &mut Vec<PendingGenesis>| {
         let before = entries.len();
         entries.retain(|entry| entry.did != *did);
         entries.len() != before
@@ -118,7 +136,7 @@ pub fn record_deletion(
     did: &RepoDid,
     deleted_at: UnixMicros,
 ) -> Result<(), XrpcError> {
-    edit_list(meta, DELETED_REF, |accounts: &mut Vec<DeletedAccount>| {
+    edit_list(meta, &deleted_ref(), |accounts: &mut Vec<DeletedAccount>| {
         accounts.retain(|account| account.did != did.as_str());
         accounts.push(DeletedAccount {
             did: did.as_str().to_owned(),
@@ -129,7 +147,7 @@ pub fn record_deletion(
 }
 
 pub fn deleted_dids(meta: &Repo) -> Result<BTreeSet<RepoDid>, XrpcError> {
-    load::<Vec<DeletedAccount>>(meta, DELETED_REF)?
+    load::<Vec<DeletedAccount>>(meta, &deleted_ref())?
         .unwrap_or_default()
         .into_iter()
         .map(|account| RepoDid::new(account.did))
@@ -138,7 +156,7 @@ pub fn deleted_dids(meta: &Repo) -> Result<BTreeSet<RepoDid>, XrpcError> {
 }
 
 pub fn deleted_accounts(meta: &Repo) -> Result<Vec<(RepoDid, UnixMicros)>, XrpcError> {
-    load::<Vec<DeletedAccount>>(meta, DELETED_REF)?
+    load::<Vec<DeletedAccount>>(meta, &deleted_ref())?
         .unwrap_or_default()
         .into_iter()
         .map(|account| {
@@ -181,20 +199,20 @@ pub(crate) async fn is_deleted(
     .await
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub(crate) struct Waiter {
     attempts: u32,
-    due_at_micros: u64,
+    due_at_micros: UnixMicros,
 }
 
 #[derive(Default)]
 pub(crate) struct SweepMemory {
-    pub(crate) settled: HashSet<String>,
-    pub(crate) waiting: HashMap<String, Waiter>,
+    pub(crate) settled: HashSet<RepoDid>,
+    pub(crate) waiting: HashMap<RepoDid, Waiter>,
 }
 
 impl SweepMemory {
-    fn is_due(&self, did: &str, now_micros: u64) -> bool {
+    fn is_due(&self, did: &RepoDid, now_micros: UnixMicros) -> bool {
         self.waiting
             .get(did)
             .is_none_or(|waiter| now_micros >= waiter.due_at_micros)
@@ -202,45 +220,51 @@ impl SweepMemory {
 
     #[cfg(test)]
     pub(crate) fn is_given_up(&self, did: &str) -> bool {
-        self.waiting
-            .get(did)
-            .is_some_and(|waiter| waiter.due_at_micros == u64::MAX)
+        self.waiting.iter().any(|(key, waiter)| {
+            key.as_str() == did && waiter.due_at_micros == UnixMicros::new(u64::MAX)
+        })
     }
 
-    fn schedule(&mut self, did: &str, now_micros: u64) -> u32 {
-        let waiter = self.waiting.entry(did.to_owned()).or_default();
+    fn schedule(&mut self, did: &RepoDid, now_micros: UnixMicros) -> u32 {
+        let waiter = self
+            .waiting
+            .entry(did.clone())
+            .or_insert(Waiter {
+                attempts: 0,
+                due_at_micros: UnixMicros::new(0),
+            });
         waiter.attempts = waiter.attempts.saturating_add(1);
-        waiter.due_at_micros = now_micros.saturating_add(
+        waiter.due_at_micros = UnixMicros::new(now_micros.get().saturating_add(
             BACKOFF_BASE_MICROS
                 .saturating_mul(1u64 << waiter.attempts.saturating_sub(1).min(7))
                 .min(BACKOFF_CAP_MICROS),
-        );
+        ));
         let attempts = waiter.attempts;
         if attempts >= MAX_ATTEMPTS {
             tracing::error!(
-                repo = did,
+                repo = %did,
                 "plc reconciler gave up on this repository, after {MAX_ATTEMPTS} failed attempts"
             );
             self.give_up_on(did);
         }
         attempts
     }
-    fn give_up_on(&mut self, did: &str) {
+    fn give_up_on(&mut self, did: &RepoDid) {
         self.waiting.insert(
-            did.to_owned(),
+            did.clone(),
             Waiter {
                 attempts: MAX_ATTEMPTS + 1,
-                due_at_micros: u64::MAX,
+                due_at_micros: UnixMicros::new(u64::MAX),
             },
         );
     }
 
-    fn settle(&mut self, did: &str) {
-        self.settled.insert(did.to_owned());
+    fn settle(&mut self, did: &RepoDid) {
+        self.settled.insert(did.clone());
         self.waiting.remove(did);
     }
 
-    fn clear(&mut self, did: &str) {
+    fn clear(&mut self, did: &RepoDid) {
         self.waiting.remove(did);
     }
 }
@@ -274,14 +298,14 @@ pub(crate) async fn sweep_tick(
     memory: &mut SweepMemory,
     sweep_width: usize,
 ) {
-    let now_micros = state.atproto.now().get();
+    let now_micros = state.atproto.now();
     let candidates: Vec<RepoDid> = state
         .index
         .native_repos()
         .into_iter()
         .filter(RepoDid::is_plc)
-        .filter(|did| !memory.settled.contains(did.as_str()))
-        .filter(|did| memory.is_due(did.as_str(), now_micros))
+        .filter(|did| !memory.settled.contains(did))
+        .filter(|did| memory.is_due(did, now_micros))
         .collect();
     if candidates.is_empty() {
         return;
@@ -308,23 +332,23 @@ pub(crate) async fn sweep_tick(
     while let Some((did, outcome)) = reconciles.next().await {
         match outcome {
             Outcome::Settled => {
-                memory.settle(did.as_str());
+                memory.settle(&did);
                 tracing::info!(repo = %did, "plc document matches the desired account shape");
             }
             Outcome::Submitted => {
-                memory.clear(did.as_str());
+                memory.clear(&did);
                 tracing::info!(
                     repo = %did,
                     "plc operation accepted; verification lands on the next pass"
                 );
             }
             Outcome::Retriable(message) => {
-                if memory.schedule(did.as_str(), now_micros) <= 2 {
+                if memory.schedule(&did, now_micros) <= 2 {
                     tracing::warn!(repo = %did, %message, "plc submission will retry");
                 }
             }
             Outcome::GivenUp(message) => {
-                memory.give_up_on(did.as_str());
+                memory.give_up_on(&did);
                 tracing::error!(repo = %did, %message, "plc reconciler gave up on this repository");
             }
         }
@@ -490,14 +514,17 @@ mod backoff_tests {
     #[test]
     fn backoff_doubles_to_3600_seconds_and_the_sweep_gives_up_on_the_twelfth_failure() {
         let mut memory = SweepMemory::default();
-        let did = "did:plc:nelpet";
+        let did = RepoDid::new("did:plc:nelpet").unwrap();
         for want_seconds in [30u64, 60, 120, 240, 480, 960, 1920, 3600, 3600, 3600, 3600] {
-            memory.schedule(did, 0);
-            assert_eq!(memory.waiting[did].due_at_micros / 1_000_000, want_seconds);
+            memory.schedule(&did, UnixMicros::new(0));
+            assert_eq!(
+                memory.waiting[&did].due_at_micros.get() / 1_000_000,
+                want_seconds
+            );
         }
-        memory.schedule(did, 0);
+        memory.schedule(&did, UnixMicros::new(0));
         assert!(
-            memory.is_given_up(did),
+            memory.is_given_up(did.as_str()),
             "Sweep gives up on repository at twelfth failure"
         );
     }
@@ -505,19 +532,22 @@ mod backoff_tests {
     #[test]
     fn the_sweep_gives_up_on_a_repository_after_five_hours_of_failing_at_every_due_time() {
         let mut memory = SweepMemory::default();
-        let did = "did:plc:nelpet";
-        let due_at_last_retry = (1..MAX_ATTEMPTS).fold(0u64, |now, _| {
-            memory.schedule(did, now);
-            memory.waiting[did].due_at_micros
+        let did = RepoDid::new("did:plc:nelpet").unwrap();
+        let due_at_last_retry = (1..MAX_ATTEMPTS).fold(UnixMicros::new(0), |now, _| {
+            memory.schedule(&did, now);
+            memory.waiting[&did].due_at_micros
         });
         assert_eq!(
-            (memory.is_given_up(did), due_at_last_retry / 1_000_000),
+            (
+                memory.is_given_up(did.as_str()),
+                due_at_last_retry.get() / 1_000_000
+            ),
             (false, 18_210),
             "the eleven delays sum to five hours, so the test asserts the arithmetic instead of sleeping"
         );
-        memory.schedule(did, due_at_last_retry);
+        memory.schedule(&did, due_at_last_retry);
         assert!(
-            memory.is_given_up(did),
+            memory.is_given_up(did.as_str()),
             "Twelfth failure is where sweep gives up on repo"
         );
     }

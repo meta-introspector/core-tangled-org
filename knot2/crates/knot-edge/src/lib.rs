@@ -47,70 +47,43 @@ pub mod fuzz {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CertChainPath(PathBuf);
+macro_rules! path_wrapper {
+    ($($name:ident),+ $(,)?) => {$(
+        #[derive(Debug, Clone, PartialEq, Eq)]
+        pub struct $name(PathBuf);
 
-impl CertChainPath {
-    pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self(path.into())
-    }
+        impl $name {
+            pub fn new(path: impl Into<PathBuf>) -> Self {
+                Self(path.into())
+            }
 
-    pub fn as_path(&self) -> &Path {
-        &self.0
-    }
+            pub fn as_path(&self) -> &Path {
+                &self.0
+            }
+        }
+    )+};
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PrivateKeyPath(PathBuf);
+path_wrapper!(CertChainPath, ClientCaPath, PrivateKeyPath);
 
-impl PrivateKeyPath {
-    pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self(path.into())
-    }
+macro_rules! bind_wrapper {
+    ($($name:ident),+ $(,)?) => {$(
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub struct $name(SocketAddr);
 
-    pub fn as_path(&self) -> &Path {
-        &self.0
-    }
+        impl $name {
+            pub const fn new(addr: SocketAddr) -> Self {
+                Self(addr)
+            }
+
+            pub const fn get(self) -> SocketAddr {
+                self.0
+            }
+        }
+    )+};
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ClientCaPath(PathBuf);
-
-impl ClientCaPath {
-    pub fn new(path: impl Into<PathBuf>) -> Self {
-        Self(path.into())
-    }
-
-    pub fn as_path(&self) -> &Path {
-        &self.0
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PublicBind(SocketAddr);
-
-impl PublicBind {
-    pub const fn new(addr: SocketAddr) -> Self {
-        Self(addr)
-    }
-
-    pub const fn get(self) -> SocketAddr {
-        self.0
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct InternalBind(SocketAddr);
-
-impl InternalBind {
-    pub const fn new(addr: SocketAddr) -> Self {
-        Self(addr)
-    }
-
-    pub const fn get(self) -> SocketAddr {
-        self.0
-    }
-}
+bind_wrapper!(InternalBind, PublicBind);
 
 pub struct StaticCertPaths {
     pub cert_path: CertChainPath,

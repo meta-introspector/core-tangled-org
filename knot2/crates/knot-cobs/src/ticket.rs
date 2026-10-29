@@ -61,7 +61,7 @@ macro_rules! social_kinds {
         pub fn social_state(
             store: &knot_cob::CobStore,
             type_name: &knot_types::TypeName,
-            object: knot_cob::CobId,
+            object: knot_types::CobId,
         ) -> Result<Option<(crate::SocialState, knot_types::ChangeId)>, knot_cob::CobError> {
             match type_name.as_str() {
                 $(<$body as $crate::SocialBody>::COLLECTION =>
@@ -83,7 +83,7 @@ macro_rules! social_kinds {
         pub fn social_root_address(
             store: &knot_cob::CobStore,
             type_name: &knot_types::TypeName,
-            object: knot_cob::CobId,
+            object: knot_types::CobId,
         ) -> Result<Option<knot_types::RecordAddress>, knot_cob::CobError> {
             match type_name.as_str() {
                 $(<$body as $crate::SocialBody>::COLLECTION =>
@@ -110,7 +110,7 @@ macro_rules! social_kinds {
             repo: &knot_types::RepoDid,
             signer: &dyn knot_runtime::Signer,
             collection: &knot_types::RecordCollection,
-            existing: Option<knot_cob::CobId>,
+            existing: Option<knot_types::CobId>,
             creation: $crate::Creation,
             record: knot_types::RecordBody,
             edits: Vec<($crate::Editing, knot_types::RecordBody)>,

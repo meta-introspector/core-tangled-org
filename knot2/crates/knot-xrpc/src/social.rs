@@ -14,7 +14,7 @@ use knot_cob::{
 };
 use knot_cobs::{
     Artifact, Comment, Creation, Editing, Erasure, LabelDef, LabelDefChange, Manifest,
-    ManifestChange, Opening, Patch, Reaction, ReactionKind, SocialBody, SocialChange, SocialCob,
+    ManifestChange, Opening, Patch, Reaction, SocialBody, SocialChange, SocialCob,
     SocialObject, Ticket, TicketChange,
 };
 use knot_git::{CommitRange, Repo};
@@ -34,7 +34,7 @@ use knot_record::manifest::{
     manifest_collection,
 };
 use knot_record::pull::{PatchRecord, PatchSource, patch_collection};
-use knot_record::reaction::{ReactionRecord, reaction_collection};
+use knot_record::reaction::{ReactionKind, ReactionRecord, reaction_collection};
 use knot_record::ticket::{
     MAX_ASSIGNEES, MarkdownBody, TargetBranch, TicketRecord, TicketState,
     TicketTitle as RecordTicketTitle, ticket_collection,
@@ -502,9 +502,9 @@ struct ArtifactDraft {
 }
 
 impl ArtifactDraft {
-    fn parse(self) -> Result<(String, String, ArtifactBlob), XrpcError> {
+    fn parse(self) -> Result<(Oid, String, ArtifactBlob), XrpcError> {
         kind_matches(self.kind.as_ref(), &artifact_collection())?;
-        Ok((self.subject.oid.to_string(), self.name, self.artifact))
+        Ok((self.subject.oid, self.name, self.artifact))
     }
 }
 
@@ -649,10 +649,7 @@ pub(crate) async fn permission<H: HttpTransport, C: Clock>(
     actor: &AccountDid,
     repo: &RepoDid,
 ) -> Result<ContributionPermission, XrpcError> {
-    // HACK(boltless): REMOVE THIS!!!
-    // sweep repositories on startup instead
     let policy = ready(state.index.contribution_policy(repo), "registry")?
-        .map(|_| knot_types::RepoPolicy::new(repo.clone(), ContributionPolicy::Anyone))
         .ok_or_else(|| XrpcError::not_found("No such repository on this knot"))?;
     project_collaborators(state, repo).await?;
     let collaboration = state.index.collaboration_consent(repo, actor);
@@ -2727,8 +2724,6 @@ fn manifest_plan<H: HttpTransport, C: Clock>(
     let mut effects = ManifestEffects::default();
     if stored.declaration.name != draft.declaration.name {
         let name = draft.declaration.name.clone();
-        RepoRkey::new(name.as_str())
-            .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
         let rkey = RepoRkey::new(name.as_str().to_lowercase())
             .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
         match ready(
@@ -3207,7 +3202,7 @@ pub(crate) async fn list_record_versions<H: HttpTransport, C: Clock>(
     let object = object_at(&state, &repo, &address)?;
     let index_state = Arc::clone(&state);
     let listing = address.at_uri(&repo);
-    let response_limit = state.byte_limits.response.get();
+    let response_limit = state.byte_limits.response;
     let (limit, cursor) = (query.limit, query.cursor);
     let newest_first = query.order == VersionOrder::NewestFirst;
     let type_name = knot_types::TypeName::new(collection.as_str())

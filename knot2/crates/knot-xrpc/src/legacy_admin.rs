@@ -87,12 +87,6 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
         .with_state(Arc::new(LegacyAdmin { state }))
 }
 
-fn rfc3339(at: knot_types::UnixSeconds) -> Result<String, XrpcError> {
-    chrono::DateTime::from_timestamp(at.get(), 0)
-        .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
-        .ok_or_else(|| XrpcError::internal("invite expiry is outside the rfc3339 range"))
-}
-
 async fn create_invite_code<H: HttpTransport, C: Clock>(
     State(admin): State<Arc<LegacyAdmin<H, C>>>,
     headers: HeaderMap,
@@ -108,7 +102,7 @@ async fn create_invite_code<H: HttpTransport, C: Clock>(
     Ok(Json(json!({
         "code": code,
         "url": invite_url(&state.knot_hostname, &code),
-        "expiresAt": rfc3339(expires_at)?,
+        "expiresAt": crate::out::rfc3339(expires_at, 0),
     }))
     .into_response())
 }

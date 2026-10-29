@@ -59,6 +59,8 @@ pub mod fuzz {
     }
 
     pub fn ref_parse(data: &[u8]) {
-        let _ = knot_cob::parse_cob_ref(&String::from_utf8_lossy(data));
+        let _ = knot_types::RefName::new(String::from_utf8_lossy(data))
+            .ok()
+            .and_then(|name| knot_cob::parse_cob_ref(&name));
     }
 }

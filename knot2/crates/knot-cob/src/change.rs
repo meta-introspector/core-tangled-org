@@ -98,15 +98,6 @@ pub enum Emits {
     Tombstone,
 }
 
-impl Emits {
-    pub const fn version(self) -> Option<RecordCid> {
-        match self {
-            Self::Version(cid) => Some(cid),
-            Self::Unclaimed | Self::Tombstone => None,
-        }
-    }
-}
-
 pub trait ChangePayload: Serialize + DeserializeOwned + Sized {
     const TYPE: &'static str;
 

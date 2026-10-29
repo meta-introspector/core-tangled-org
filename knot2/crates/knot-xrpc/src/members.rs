@@ -3,25 +3,37 @@ use std::sync::Arc;
 use axum::response::Response;
 
 use knot_acl::{KnotAcl, can_admin_knot};
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{Grant, MembersChange, MembersCob};
+use knot_cob::{Checkpoint, CobHome, CobStore, Evaluate, KnotAuthored};
+use knot_cobs::{Grant, GrantChange, GrantList, MembersChange, MembersCob};
 use knot_git::Repo;
+use knot_index::{Index, IndexError};
+use knot_record::grant::GrantCollection;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{AccountDid, UnixSeconds};
 
 use crate::cob::{Authorized, grant_list_apply};
 use crate::error::XrpcError;
+use crate::grants::SyncError;
 use crate::{XrpcState, ok_empty, run_blocking};
+
+pub(crate) fn require_admin<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    actor: &AccountDid,
+    denied: &'static str,
+) -> Result<(), XrpcError> {
+    let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
+    match can_admin_knot(&acl, actor).is_allowed() {
+        true => Ok(()),
+        false => Err(XrpcError::forbidden(denied)),
+    }
+}
 
 pub(crate) async fn member_add<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     actor: &AccountDid,
     subject: AccountDid,
 ) -> Result<(), XrpcError> {
-    let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
-    if !can_admin_knot(&acl, actor).is_allowed() {
-        return Err(XrpcError::forbidden("only knot admin may add members"));
-    }
+    require_admin(state, actor, "only knot admin may add members")?;
 
     offer_membership(
         state,
@@ -52,6 +64,29 @@ pub(crate) async fn commit_members<H: HttpTransport, C: Clock>(
     change: Authorized<MembersChange>,
     now: UnixSeconds,
 ) -> Result<Response, XrpcError> {
+    commit_grant_list::<H, C, MembersCob>(
+        state,
+        change,
+        Index::refresh_members,
+        crate::grants::sync_members,
+        GrantCollection::Member,
+        now,
+    )
+    .await
+}
+
+pub(crate) async fn commit_grant_list<H: HttpTransport, C: Clock, E>(
+    state: &Arc<XrpcState<H, C>>,
+    change: Authorized<E::Change>,
+    refresh: fn(&Index) -> Result<(), IndexError>,
+    sync: fn(&Arc<XrpcState<H, C>>, &Repo) -> Result<usize, SyncError>,
+    collection: GrantCollection,
+    now: UnixSeconds,
+) -> Result<Response, XrpcError>
+where
+    E: Checkpoint + Evaluate<State = GrantList>,
+    E::Change: KnotAuthored + Clone + GrantChange + Send + 'static,
+{
     let signer = state.secrets.signer(&state.knot_did)?;
     let meta_path = state.meta_path.clone();
     let index = Arc::clone(&state.index);
@@ -61,12 +96,9 @@ pub(crate) async fn commit_members<H: HttpTransport, C: Clock>(
     run_blocking(move || {
         let _guard = cob_locks.meta();
         let meta = Repo::open(&meta_path)?;
-        grant_list_apply::<MembersCob>(&CobStore::new(&meta), &home, change, &signer, now)?;
-        index.refresh_members()?;
-        crate::grants::noted(
-            crate::grants::sync_members(&surfaces, &meta),
-            knot_record::grant::GrantCollection::Member,
-        );
+        grant_list_apply::<E>(&CobStore::new(&meta), &home, change, &signer, now)?;
+        refresh(&index)?;
+        crate::grants::noted(sync(&surfaces, &meta), collection);
         Ok(())
     })
     .await?;
@@ -79,10 +111,7 @@ pub(crate) async fn member_remove<H: HttpTransport, C: Clock>(
     actor: &AccountDid,
     subject: AccountDid,
 ) -> Result<(), XrpcError> {
-    let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
-    if !can_admin_knot(&acl, actor).is_allowed() {
-        return Err(XrpcError::forbidden("only knot admin may remove members"));
-    }
+    require_admin(state, actor, "only knot admin may remove members")?;
 
     commit_members(
         state,
