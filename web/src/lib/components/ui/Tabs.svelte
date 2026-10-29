@@ -13,13 +13,13 @@
 
 	export const tabs = tv({
 		slots: {
-			nav: "",
-			plate: "pointer-events-none absolute top-0 left-0",
-			item: "group/item relative flex items-center no-underline hover:no-underline",
+			nav: "isolate",
+			plate: "pointer-events-none absolute top-0 left-0 z-1 transition-[translate,width,height]",
+			item: "group/item relative flex items-center no-underline transition-colors *:relative *:z-2 hover:no-underline",
 			icon: "size-3.5",
 			label: "",
 			ghost: "invisible h-0 overflow-hidden font-medium select-none",
-			count: "rounded-md px-2xs typography-paragraph-small"
+			count: "rounded-md px-2xs typography-paragraph-small transition-colors"
 		},
 		variants: {
 			vertical: {
@@ -117,7 +117,9 @@
 	import { resolve } from "$app/paths";
 	import { navigating, page } from "$app/state";
 	import type { ResolvedPathname } from "$app/types";
-	import { Spring, prefersReducedMotion } from "svelte/motion";
+	import { untrack } from "svelte";
+	import { prefersReducedMotion } from "svelte/motion";
+	import { RAIL_DURATION, RAIL_EASING, railEasing } from "#lib/motion/spring.ts";
 	import NumberFlip from "#lib/components/ui/NumberFlip.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import { formatCount } from "#lib/format.ts";
@@ -183,64 +185,83 @@
 	let nav = $state<HTMLElement>();
 	let nodes = $state<(HTMLElement | undefined)[]>([]);
 	let box = $state<{ top: number; left: number; width: number; height: number }>();
-	let ready = $state(false);
+	let animate = $state(false);
+	let moving = $state(false);
+	let shown = $state<string>();
 
-	const plate = new Spring(
-		{ pos: 0, size: 0 },
-		{ stiffness: 0.145, damping: 0.65, precision: 0.1 }
-	);
+	const railTime = (share: number) => {
+		let progress = 0;
+		while (railEasing(progress) < share) progress += 0.01;
+		return Math.round(progress * RAIL_DURATION);
+	};
+	const landing = railTime(0.98);
 
-	const measure = () => {
+	let placed: string | undefined;
+
+	const measure = (animated: boolean) => {
 		const node = nodes[items.findIndex((item) => item.id === selected)];
-		if (!node?.offsetParent) return;
-		box = {
+		if (!node?.offsetParent) return false;
+		const next = {
 			top: node.offsetTop,
 			left: node.offsetLeft,
 			width: node.offsetWidth,
 			height: node.offsetHeight
 		};
+		const previous = untrack(() => box);
+		if (
+			previous?.top === next.top &&
+			previous.left === next.left &&
+			previous.width === next.width &&
+			previous.height === next.height
+		)
+			return true;
+		animate =
+			previous !== undefined &&
+			(animated || untrack(() => moving)) &&
+			!prefersReducedMotion.current;
+		moving = animate;
+		shown = selected;
+		box = next;
+		return true;
 	};
 
 	$effect(() => {
-		measure();
+		placed = measure(placed !== undefined && placed !== selected) ? selected : undefined;
 	});
 
 	// watch every tab, not just the row: a preceding tab changing width (a count
 	// arriving, a webfont landing) shifts the plate without resizing the row
 	$effect(() => {
 		if (!nav) return;
-		const observer = new ResizeObserver(measure);
+		const observer = new ResizeObserver(() => measure(false));
 		observer.observe(nav);
 		for (const node of nodes) if (node) observer.observe(node);
 		return () => observer.disconnect();
 	});
 
-	let placed = false;
-	$effect(() => {
-		if (!box) return;
-		plate.set(
-			vertical ? { pos: box.top, size: box.height } : { pos: box.left, size: box.width },
-			{
-				instant: !placed || prefersReducedMotion.current
-			}
-		);
-		placed = true;
-		ready = true;
-	});
+	const settle = (event: TransitionEvent & { currentTarget: HTMLElement }) => {
+		if (event.type === "transitionend" || !event.currentTarget.getAnimations().length)
+			moving = false;
+	};
 
-	const style = $derived(tabs({ vertical, ready, layered }));
-
-	const plateStyle = $derived(
-		vertical
-			? `translate: ${box?.left ?? 0}px ${plate.current.pos}px; width: ${box?.width ?? 0}px; height: ${plate.current.size}px`
-			: `translate: ${plate.current.pos}px; width: ${plate.current.size}px; height: ${box?.height ?? 0}px`
-	);
+	const style = $derived(tabs({ vertical, ready: box !== undefined, layered }));
 </script>
 
 <nav class={style.nav({ class: navClass })} aria-label={label} bind:this={nav}>
-	<span aria-hidden="true" class={style.plate()} style={plateStyle}></span>
+	<span
+		aria-hidden="true"
+		class={style.plate()}
+		style:translate="{box?.left ?? 0}px {box?.top ?? 0}px"
+		style:width="{box?.width ?? 0}px"
+		style:height="{box?.height ?? 0}px"
+		style:transition-duration="{animate ? RAIL_DURATION : 0}ms"
+		style:transition-timing-function={RAIL_EASING}
+		ontransitionend={settle}
+		ontransitioncancel={settle}
+	></span>
 	{#each items as tab, i (tab.id)}
-		{@const isSelected = selected === tab.id}
+		{@const isSelected = (box ? shown : selected) === tab.id}
+		{@const arriving = moving && shown === tab.id}
 		{@const Glyph = tab.icon}
 		<a
 			data-testid="tab"
@@ -249,6 +270,7 @@
 			href={tab.url}
 			aria-current={selected === tab.id ? "page" : undefined}
 			class={style.item({ selected: isSelected })}
+			style:transition-duration="{arriving ? landing : 0}ms"
 		>
 			{#if Glyph}
 				<Glyph class={style.icon()} aria-hidden="true" />
@@ -272,13 +294,17 @@
 						{/snippet}
 						{@const count = await tab.count}
 						{#if count}
-							<span class={style.count({ selected: isSelected })}
+							<span
+								class={style.count({ selected: isSelected })}
+								style:transition-duration="{arriving ? landing : 0}ms"
 								><NumberFlip value={count} format={formatCount} /></span
 							>
 						{/if}
 					</Pending>
 				{:else if tab.count}
-					<span class={style.count({ selected: isSelected })}
+					<span
+						class={style.count({ selected: isSelected })}
+						style:transition-duration="{arriving ? landing : 0}ms"
 						><NumberFlip value={tab.count} format={formatCount} /></span
 					>
 				{/if}
