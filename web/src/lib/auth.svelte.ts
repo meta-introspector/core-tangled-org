@@ -51,7 +51,10 @@ const PLC_DIRECTORY_URL = (import.meta.env.VITE_PLC_DIRECTORY_URL as string | un
 	""
 );
 
-export const handleResolver = handleResolverFor(HANDLE_RESOLVER_URLS);
+// set by createAuth from the web config
+let handleBobbinUrl = "";
+
+export const handleResolver = handleResolverFor(HANDLE_RESOLVER_URLS, () => handleBobbinUrl);
 
 const identityResolver = new LocalActorResolver({
 	handleResolver,
@@ -243,6 +246,7 @@ export const createAuth = (
 ): Auth => {
 	const seed = initial ?? null;
 	const bobbinUrlValue = bobbinUrl;
+	handleBobbinUrl = bobbinUrl;
 	let state = $state<AuthState>(
 		seed
 			? {

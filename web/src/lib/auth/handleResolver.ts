@@ -1,10 +1,14 @@
 import {
 	CompositeHandleResolver,
 	DohJsonHandleResolver,
+	FailedHandleResolutionError,
 	WellKnownHandleResolver,
 	XrpcHandleResolver,
 	type HandleResolver
 } from "@atcute/identity-resolver";
+import type { AtprotoDid } from "@atcute/lexicons/syntax";
+import { createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
+import { fetchMiniDoc } from "#lib/api/identity.ts";
 
 export const handleResolverUrls = (raw: string | undefined): string[] =>
 	(raw ?? "")
@@ -12,14 +16,36 @@ export const handleResolverUrls = (raw: string | undefined): string[] =>
 		.map((url) => url.trim().replace(/\/+$/, ""))
 		.filter(Boolean);
 
-// no appview cache in the way. a brand new handle resolves right away
-const handleResolverFromTheNetwork = (): HandleResolver =>
-	new CompositeHandleResolver({
-		methods: {
-			dns: new DohJsonHandleResolver({ dohUrl: "https://cloudflare-dns.com/dns-query" }),
-			http: new WellKnownHandleResolver()
-		}
-	});
+const handleResolverFromTheNetwork = (bobbinUrl: () => string): HandleResolver =>
+	new FallbackHandleResolver([
+		new CompositeHandleResolver({
+			methods: {
+				dns: new DohJsonHandleResolver({ dohUrl: "https://cloudflare-dns.com/dns-query" }),
+				http: new WellKnownHandleResolver()
+			}
+		}),
+		bobbinHandleResolver(bobbinUrl)
+	]);
+
+const fetchHandleDid = async (
+	ctx: BobbinContext,
+	handle: string,
+	signal?: AbortSignal
+): Promise<AtprotoDid> => {
+	const doc = await fetchMiniDoc(ctx, handle, { signal });
+	return doc.did as AtprotoDid;
+};
+
+const bobbinHandleResolver = (bobbinUrl: () => string): HandleResolver => ({
+	resolve: (handle, options) =>
+		fetchHandleDid(
+			createBobbinClient({ serviceUrl: bobbinUrl() }),
+			handle,
+			options?.signal
+		).catch((cause: unknown) => {
+			throw new FailedHandleResolutionError(handle, { cause });
+		})
+});
 
 export class FallbackHandleResolver implements HandleResolver {
 	readonly #resolvers: HandleResolver[];
@@ -42,14 +68,14 @@ export class FallbackHandleResolver implements HandleResolver {
 	}
 }
 
-export const handleResolverFor = (urls: string[]): HandleResolver =>
+export const handleResolverFor = (urls: string[], bobbinUrl: () => string): HandleResolver =>
 	urls.length === 0
-		? handleResolverFromTheNetwork()
+		? handleResolverFromTheNetwork(bobbinUrl)
 		: urls.length === 1
 			? new XrpcHandleResolver({ serviceUrl: urls[0] as `${string}:${string}` })
 			: new FallbackHandleResolver(
-					urls.map(
-						(url) =>
-							new XrpcHandleResolver({ serviceUrl: url as `${string}:${string}` })
-					)
-				);
+				urls.map(
+					(url) =>
+						new XrpcHandleResolver({ serviceUrl: url as `${string}:${string}` })
+				)
+			);

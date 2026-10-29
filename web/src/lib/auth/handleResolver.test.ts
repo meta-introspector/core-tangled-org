@@ -28,6 +28,7 @@ describe("handleResolverUrls", () => {
 });
 
 describe("handleResolverFor without urls", () => {
+	const bobbinUrl = () => "https://bobbin.test";
 	afterEach(() => vi.unstubAllGlobals());
 
 	const network = (routes: Record<string, () => Response>) =>
@@ -60,7 +61,7 @@ describe("handleResolverFor without urls", () => {
 			"cloudflare-dns.com": dns(3),
 			"new.tngl.sh": () => new Response("did:plc:abcdefghijklmnopqrstuvwx\n")
 		});
-		expect(await handleResolverFor([]).resolve("new.tngl.sh")).toBe(
+		expect(await handleResolverFor([], bobbinUrl).resolve("new.tngl.sh")).toBe(
 			"did:plc:abcdefghijklmnopqrstuvwx"
 		);
 	});
@@ -70,14 +71,36 @@ describe("handleResolverFor without urls", () => {
 			"cloudflare-dns.com": dns(0, ["did=did:plc:abcdefghijklmnopqrstuvwx"]),
 			"example.com": notFound
 		});
-		expect(await handleResolverFor([]).resolve("example.com")).toBe(
+		expect(await handleResolverFor([], bobbinUrl).resolve("example.com")).toBe(
 			"did:plc:abcdefghijklmnopqrstuvwx"
 		);
 	});
 
-	test("fails when neither answers", async () => {
-		network({ "cloudflare-dns.com": dns(3), "nobody.test": notFound });
-		await expect(handleResolverFor([]).resolve("nobody.test")).rejects.toThrow();
+	test("asks bobbin when the handle's host hides its answer behind cors", async () => {
+		network({
+			"cloudflare-dns.com": dns(3),
+			"crashkeys.dev": () => {
+				throw new TypeError("Failed to fetch");
+			},
+			"bobbin.test": () =>
+				Response.json({
+					did: "did:plc:abcdefghijklmnopqrstuvwx",
+					handle: "crashkeys.dev",
+					pds: "https://pds.crashkeys.dev"
+				})
+		});
+		expect(await handleResolverFor([], bobbinUrl).resolve("crashkeys.dev")).toBe(
+			"did:plc:abcdefghijklmnopqrstuvwx"
+		);
+	});
+
+	test("fails when nobody answers", async () => {
+		network({
+			"cloudflare-dns.com": dns(3),
+			"nobody.test": notFound,
+			"bobbin.test": () => Response.json({ error: "UpstreamFailed" }, { status: 502 })
+		});
+		await expect(handleResolverFor([], bobbinUrl).resolve("nobody.test")).rejects.toThrow();
 	});
 });
 
