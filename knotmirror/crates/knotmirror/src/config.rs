@@ -17,6 +17,8 @@ pub struct MirrorConfig {
     pub service_auth: ServiceAuthConfig,
     #[config(nested)]
     pub identity: IdentityConfig,
+    #[config(nested)]
+    pub deliberi: DeliberiConfig,
 
     #[config(nested)]
     pub redis: RedisConfig,
@@ -106,6 +108,22 @@ pub struct ServiceAuthConfig {
     /// This service's own DID, e.g. `did:web:mirror.tangled.network`.
     #[config(env = "KNOTMIRROR_SERVICE_DID")]
     pub did: Did,
+
+    /// multibase secp256k1 private key (`z...`) for outgoing service auth and `/.well-known/did.json`.
+    /// needed to call deliberi.
+    #[config(env = "KNOTMIRROR_SERVICE_PRIVATE_KEY")]
+    pub private_key: Option<String>,
+}
+
+#[derive(Debug, Config)]
+pub struct DeliberiConfig {
+    /// deliberi base url for verified emails. unset counts only commits whose committer email is the did.
+    #[config(env = "KNOTMIRROR_DELIBERI_URL")]
+    pub url: Option<String>,
+
+    /// audience of the service auth sent to deliberi.
+    #[config(env = "KNOTMIRROR_DELIBERI_DID")]
+    pub did: Option<Did>,
 }
 
 #[derive(Debug, Config)]

@@ -21600,6 +21600,11 @@ rec {
         license = "MIT";
         dependencies = [
           {
+            name = "chrono";
+            packageId = "chrono";
+            features = [ "serde" ];
+          }
+          {
             name = "jacquard-common";
             packageId = "jacquard-common";
           }
@@ -21623,6 +21628,11 @@ rec {
             name = "tokio";
             packageId = "tokio";
             features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "macros" "rt-multi-thread" ];
+          }
+          {
+            name = "url";
+            packageId = "url";
+            features = [ "serde" ];
           }
         ];
 
@@ -21674,6 +21684,11 @@ rec {
           {
             name = "bobbin-runtime";
             packageId = "bobbin-runtime";
+          }
+          {
+            name = "gix";
+            packageId = "gix";
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
           }
           {
             name = "jacquard-common";
@@ -21735,6 +21750,17 @@ rec {
           {
             name = "tracing";
             packageId = "tracing";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "chrono";
+            packageId = "chrono";
+            features = [ "serde" ];
+          }
+          {
+            name = "tempfile";
+            packageId = "tempfile";
           }
         ];
 
@@ -22022,12 +22048,20 @@ rec {
             features = [ "macros" ];
           }
           {
+            name = "base64";
+            packageId = "base64 0.22.1";
+          }
+          {
             name = "bobbin-knot-proxy";
             packageId = "bobbin-knot-proxy";
           }
           {
             name = "bobbin-runtime";
             packageId = "bobbin-runtime";
+          }
+          {
+            name = "bs58";
+            packageId = "bs58";
           }
           {
             name = "chrono";
@@ -22089,6 +22123,11 @@ rec {
             features = [ "cache" ];
           }
           {
+            name = "k256";
+            packageId = "k256";
+            features = [ "ecdsa" ];
+          }
+          {
             name = "knot-cob";
             packageId = "knot-cob";
           }
@@ -22117,6 +22156,10 @@ rec {
             packageId = "knotmirror-git";
           }
           {
+            name = "knotmirror-types";
+            packageId = "knotmirror-types";
+          }
+          {
             name = "lexicons";
             packageId = "lexicons";
           }
@@ -22132,6 +22175,11 @@ rec {
             name = "metrics-exporter-prometheus";
             packageId = "metrics-exporter-prometheus";
             usesDefaultFeatures = false;
+          }
+          {
+            name = "moka";
+            packageId = "moka";
+            features = [ "sync" "future" ];
           }
           {
             name = "quick_cache";

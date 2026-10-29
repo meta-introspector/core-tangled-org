@@ -25,7 +25,7 @@ use config::MirrorConfig;
 use knotmirror_git::layout::Layout;
 use knotmirror_ingest::{IngestRuntime, run as run_ingest};
 use knotmirror_sync::{BackfillWorker, Directory, SyncRuntime};
-use knotmirror_xrpc::{AppState, KnotPolicy, router};
+use knotmirror_xrpc::{AppState, Deliberi, KnotPolicy, ServiceSigner, router};
 
 #[derive(Parser)]
 #[command(name = "knotmirror", about = "KnotMirror service")]
@@ -192,6 +192,21 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     let directory = directory(&http, &cfg.identity.plc_url)?;
     let service_auth = ServiceAuthConfig::new(cfg.service_auth.did.clone(), directory.clone())
         .disable_replay_protection();
+    let signer = cfg
+        .service_auth
+        .private_key
+        .as_deref()
+        .map(|key| ServiceSigner::new(cfg.service_auth.did.clone(), key))
+        .transpose()
+        .map_err(|e| anyhow!(e))?;
+    let deliberi = match (cfg.deliberi.url, cfg.deliberi.did) {
+        (Some(url), Some(did)) => Some(Deliberi { url, did }),
+        (None, None) => None,
+        _ => return Err(anyhow!("deliberi url and did must be set together")),
+    };
+    if signer.is_none() && deliberi.is_some() {
+        return Err(anyhow!("calling deliberi needs a service private key"));
+    }
     let redis = cfg
         .redis
         .url
@@ -245,8 +260,14 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         clock: clock.clone(),
         cancel: cancel.clone(),
         http: http.clone(),
-        layout,
+        layout: layout.clone(),
         notify: index_notify,
+    };
+    let activity_runtime = knotmirror_index::activity::ActivityRuntime {
+        db: db.clone(),
+        clock: clock.clone(),
+        cancel: cancel.clone(),
+        layout,
     };
     let maintenance = cfg.maintenance.enabled.then(|| {
         knotmirror_maintenance::MaintenanceWorker::new(
@@ -291,9 +312,14 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         ("ingest", res.map_err(anyhow::Error::from))
     });
     tasks.spawn(async move { ("sync", worker.run().await.map_err(anyhow::Error::from)) });
+    let activity_poll = index_cfg.poll_interval;
     tasks.spawn(async move {
         let res = knotmirror_index::run(index_cfg, index_runtime).await;
         ("index", res.map_err(anyhow::Error::from))
+    });
+    tasks.spawn(async move {
+        let res = knotmirror_index::activity::run(activity_poll, activity_runtime).await;
+        ("activity", res.map_err(anyhow::Error::from))
     });
     if let Some(maintenance) = maintenance {
         tasks.spawn(async move {
@@ -304,7 +330,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
 
     let max_blob_bytes = cfg.repo.max_blob_bytes;
     let max_archive_bytes = cfg.repo.max_archive_bytes;
-    let state = AppState::new(
+    let mut state = AppState::new(
         db.clone(),
         Arc::new(cfg.repo.scan_path),
         http,
@@ -318,6 +344,9 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         max_blob_bytes,
         max_archive_bytes,
     );
+    if let Some(signer) = signer {
+        state = state.with_signer(signer, deliberi);
+    }
     let app = router(state);
 
     // TODO: add debug routes

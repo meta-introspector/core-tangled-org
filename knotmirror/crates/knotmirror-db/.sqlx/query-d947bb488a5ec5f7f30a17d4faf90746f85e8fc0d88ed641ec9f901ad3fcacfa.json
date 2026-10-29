@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from seen_commits where month < $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Date"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d947bb488a5ec5f7f30a17d4faf90746f85e8fc0d88ed641ec9f901ad3fcacfa"
+}

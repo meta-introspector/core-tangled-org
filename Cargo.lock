@@ -5855,11 +5855,13 @@ dependencies = [
 name = "knotmirror-db"
 version = "0.0.1"
 dependencies = [
+ "chrono",
  "jacquard-common",
  "sqlx",
  "thiserror 2.0.18",
  "tokio",
  "tracing",
+ "url",
 ]
 
 [[package]]
@@ -5879,6 +5881,8 @@ name = "knotmirror-index"
 version = "0.0.1"
 dependencies = [
  "bobbin-runtime",
+ "chrono",
+ "gix",
  "jacquard-common",
  "knot-git",
  "knot-langs",
@@ -5889,6 +5893,7 @@ dependencies = [
  "reqwest 0.13.5",
  "scc",
  "serde_json",
+ "tempfile",
  "thiserror 2.0.18",
  "tokio",
  "tokio-util",
@@ -5974,8 +5979,10 @@ version = "0.0.1"
 dependencies = [
  "anyhow",
  "axum",
+ "base64 0.22.1",
  "bobbin-knot-proxy",
  "bobbin-runtime",
+ "bs58",
  "chrono",
  "deadpool-redis",
  "fixedbitset",
@@ -5989,6 +5996,7 @@ dependencies = [
  "jacquard-axum",
  "jacquard-common",
  "jacquard-identity",
+ "k256",
  "knot-cob",
  "knot-cobs",
  "knot-git",
@@ -5998,10 +6006,12 @@ dependencies = [
  "knot-types",
  "knotmirror-db",
  "knotmirror-git",
+ "knotmirror-types",
  "lexicons",
  "line-numbers",
  "metrics",
  "metrics-exporter-prometheus",
+ "moka",
  "quick_cache",
  "reqwest 0.13.5",
  "rustc-hash",

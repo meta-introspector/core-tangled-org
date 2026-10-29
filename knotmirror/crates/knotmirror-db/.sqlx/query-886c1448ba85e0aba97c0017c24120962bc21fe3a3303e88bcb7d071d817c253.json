@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update repos\n             set activity_synced_at = $2, activity_tips = $3, activity_error = null,\n                 activity_retry_count = 0, activity_retry_after_us = null\n             where did = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Timestamptz",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "886c1448ba85e0aba97c0017c24120962bc21fe3a3303e88bcb7d071d817c253"
+}

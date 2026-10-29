@@ -1,4 +1,5 @@
 mod archive;
+mod committers;
 mod did_ext;
 mod diff;
 mod error;
@@ -8,6 +9,7 @@ mod last_commit;
 mod merge;
 pub mod metrics;
 mod routes;
+mod signer;
 mod sniff;
 
 use std::{path::PathBuf, sync::Arc};
@@ -22,6 +24,10 @@ use jacquard_axum::service_auth::{self, ServiceAuthError};
 use jacquard_common::service_auth::ServiceAuthClaims;
 use jacquard_identity::JacquardResolver;
 use tangled_axum::atproto::{AtprotoService, ClaimsPolicy, Verified};
+
+use crate::committers::Committers;
+pub use crate::committers::Deliberi;
+pub use crate::signer::ServiceSigner;
 
 pub(crate) type Directory = JacquardResolver<ReqwestHttp>;
 
@@ -38,6 +44,8 @@ pub struct AppState {
     pub(crate) redis: Option<deadpool_redis::Pool>,
     pub(crate) max_blob_bytes: u64,
     pub(crate) max_archive_bytes: u64,
+    pub(crate) signer: Option<Arc<ServiceSigner>>,
+    pub(crate) committers: Arc<Committers>,
 }
 
 impl AppState {
@@ -65,7 +73,18 @@ impl AppState {
             redis,
             max_blob_bytes,
             max_archive_bytes,
+            signer: None,
+            committers: Arc::new(Committers::new(None)),
         }
+    }
+
+    pub fn with_signer(mut self, signer: ServiceSigner, deliberi: Option<Deliberi>) -> Self {
+        let signer = Arc::new(signer);
+        self.committers = Arc::new(Committers::new(
+            deliberi.map(|deliberi| (deliberi, signer.clone())),
+        ));
+        self.signer = Some(signer);
+        self
     }
 }
 
@@ -91,7 +110,9 @@ impl AtprotoService for AppState {
 pub fn router(state: AppState) -> Router {
     use routes::*;
     Router::new()
+        .route("/.well-known/did.json", get(activity::did_document))
         .route("/xrpc/sh.tangled.git.temp2.getBlame", get(git::get_blame))
+        .route("/xrpc/sh.tangled.git.temp2.getCommitStats", get(activity::get_commit_stats))
         .route("/xrpc/sh.tangled.git.temp2.getDiff", get(git::get_diff))
         .route("/xrpc/sh.tangled.git.temp2.getInterdiff", get(git::get_interdiff))
         .route("/xrpc/sh.tangled.git.temp2.mergeCheck", get(git::merge_check))

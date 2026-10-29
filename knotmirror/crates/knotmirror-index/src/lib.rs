@@ -12,6 +12,8 @@ use tokio::sync::{Notify, Semaphore};
 use tokio_util::sync::CancellationToken;
 use tracing::{Instrument as _, debug, error, info, warn};
 
+pub mod activity;
+
 const BATCH_SIZE: i64 = 64;
 
 #[derive(Clone, Debug)]
@@ -141,13 +143,6 @@ impl Job {
                 .in_current_span(),
             );
         }
-
-        // TODO: index user commit activity (skip when repo is fork)
-        //    from previous index being `<previous>` and updated HEAD being `<head>`,
-        //    1. discard activity indicies between <head>..<previous> (all commits reachable from
-        //       previous and not from head)
-        //    2. index user activity between <previous>..<head> (all commits reachable from head and
-        //       not from previous)
 
         let langs = match commit {
             Some(commit) => {

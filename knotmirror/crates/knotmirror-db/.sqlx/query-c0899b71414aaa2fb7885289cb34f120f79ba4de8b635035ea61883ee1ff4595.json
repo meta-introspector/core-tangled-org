@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update repos\n             set activity_error = $2, activity_retry_count = activity_retry_count + 1,\n                 activity_retry_after_us = $3\n             where did = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c0899b71414aaa2fb7885289cb34f120f79ba4de8b635035ea61883ee1ff4595"
+}

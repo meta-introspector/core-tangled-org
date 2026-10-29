@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 
+use chrono::{DateTime, Datelike as _, Months, NaiveDate, Utc};
 use jacquard_common::deps::bytes::Bytes;
 use jacquard_common::deps::smol_str::SmolStr;
 use jacquard_common::types::did::Did;
@@ -86,6 +87,58 @@ pub struct IndexedLanguages {
 pub struct IndexedLanguagesPage {
     pub repos: Vec<IndexedLanguages>,
     pub next: Option<String>,
+}
+
+/// also the most months `getCommitStats` accepts
+pub const ACTIVITY_MONTHS: u32 = 24;
+
+/// utc months, `before` excluded
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MonthWindow {
+    pub since: NaiveDate,
+    pub before: NaiveDate,
+}
+
+impl MonthWindow {
+    /// the last `months` months, counting the one `now_us` is in
+    pub fn ending_at(now_us: i64, months: u32) -> Self {
+        let current = month_start(
+            DateTime::from_timestamp_micros(now_us)
+                .unwrap_or_default()
+                .date_naive(),
+        );
+        Self {
+            since: current - Months::new(months.saturating_sub(1)),
+            before: current + Months::new(1),
+        }
+    }
+
+    pub fn month_of(&self, seconds: i64) -> Option<NaiveDate> {
+        let date = DateTime::from_timestamp(seconds, 0)?.date_naive();
+        (self.since..self.before)
+            .contains(&date)
+            .then(|| month_start(date))
+    }
+}
+
+fn month_start(date: NaiveDate) -> NaiveDate {
+    date.with_day(1).expect("every month has a first day")
+}
+
+#[derive(Debug)]
+pub struct ActivityRow {
+    pub did: Did,
+    pub synced_at: DateTime<Utc>,
+    /// branch tips already counted
+    pub tips: Vec<String>,
+    pub retry_count: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CommitActivity {
+    pub oid: Vec<u8>,
+    pub committer: String,
+    pub month: NaiveDate,
 }
 
 #[derive(Debug)]
@@ -529,5 +582,155 @@ impl Db {
         Ok(Some(
             rows.into_iter().map(|r| (r.language, r.size)).collect(),
         ))
+    }
+
+    pub async fn pending_activity(
+        &self,
+        now_us: i64,
+        limit: i64,
+    ) -> Result<Vec<ActivityRow>, DbError> {
+        let rows = sqlx::query!(
+            "select did, updated_at, activity_tips, activity_retry_count
+             from repos
+             where deleted_at is null
+               and state = 'active'
+               and activity_synced_at is distinct from updated_at
+               and (activity_retry_after_us is null or activity_retry_after_us <= $1)
+             order by activity_retry_after_us nulls first, updated_at
+             limit $2",
+            now_us,
+            limit,
+        )
+        .fetch_all(&self.0)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|r| {
+                let did = Did::new_owned(&r.did)
+                    .inspect_err(|e| warn!(did = %r.did, error = %e, "unparseable did in repos"))
+                    .ok()?;
+                Some(ActivityRow {
+                    did,
+                    synced_at: r.updated_at,
+                    tips: r.activity_tips,
+                    retry_count: r.activity_retry_count,
+                })
+            })
+            .collect())
+    }
+
+    /// returns how many commits no repo had shown before
+    pub async fn save_commit_activity(&self, commits: &[CommitActivity]) -> Result<u64, DbError> {
+        let (oids, committers, months): (Vec<&[u8]>, Vec<&str>, Vec<NaiveDate>) = commits
+            .iter()
+            .map(|c| (c.oid.as_slice(), c.committer.as_str(), c.month))
+            .collect();
+        let inserted = sqlx::query_scalar!(
+            r#"with input as (
+                   select distinct on (oid) oid, committer, month
+                   from unnest($1::bytea[], $2::text[], $3::date[]) as t(oid, committer, month)
+               ), inserted as (
+                   insert into seen_commits (oid, month)
+                   select oid, month from input
+                   on conflict (oid) do nothing
+                   returning oid
+               ), counted as (
+                   insert into commit_counts (committer, month, commits)
+                   select committer, month, count(*)
+                   from input join inserted using (oid)
+                   group by committer, month
+                   on conflict (committer, month) do update
+                       set commits = commit_counts.commits + excluded.commits
+               )
+               select count(*) as "count!" from inserted"#,
+            &oids as &[&[u8]],
+            &committers as &[&str],
+            &months,
+        )
+        .fetch_one(&self.0)
+        .await?;
+        Ok(inserted as u64)
+    }
+
+    pub async fn finish_activity(
+        &self,
+        did: &Did,
+        synced_at: DateTime<Utc>,
+        tips: &[String],
+    ) -> Result<(), DbError> {
+        sqlx::query!(
+            "update repos
+             set activity_synced_at = $2, activity_tips = $3, activity_error = null,
+                 activity_retry_count = 0, activity_retry_after_us = null
+             where did = $1",
+            did.as_str(),
+            synced_at,
+            tips,
+        )
+        .execute(&self.0)
+        .await?;
+        Ok(())
+    }
+
+    pub async fn mark_activity_failed(
+        &self,
+        did: &Did,
+        error: &str,
+        retry_after_us: i64,
+    ) -> Result<(), DbError> {
+        let error = if error.contains('\0') {
+            Cow::Owned(error.replace('\0', ""))
+        } else {
+            Cow::Borrowed(error)
+        };
+        sqlx::query!(
+            "update repos
+             set activity_error = $2, activity_retry_count = activity_retry_count + 1,
+                 activity_retry_after_us = $3
+             where did = $1",
+            did.as_str(),
+            &*error,
+            retry_after_us,
+        )
+        .execute(&self.0)
+        .await?;
+        warn!(%did, retry_after_us, error = %error, "counting commits failed, backing off");
+        Ok(())
+    }
+
+    pub async fn prune_commit_activity(&self, before: NaiveDate) -> Result<(), DbError> {
+        let mut tx = self.0.begin().await?;
+        sqlx::query!("delete from seen_commits where month < $1", before)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query!("delete from commit_counts where month < $1", before)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn commit_counts(
+        &self,
+        committers: &[String],
+        since: NaiveDate,
+        before: NaiveDate,
+        limit: i64,
+    ) -> Result<Vec<(NaiveDate, i64)>, DbError> {
+        let rows = sqlx::query!(
+            r#"select month, sum(commits)::bigint as "commits!"
+               from commit_counts
+               where committer = any($1) and month >= $2 and month < $3
+               group by month
+               order by month desc
+               limit $4"#,
+            committers,
+            since,
+            before,
+            limit,
+        )
+        .fetch_all(&self.0)
+        .await?;
+        Ok(rows.into_iter().map(|r| (r.month, r.commits)).collect())
     }
 }

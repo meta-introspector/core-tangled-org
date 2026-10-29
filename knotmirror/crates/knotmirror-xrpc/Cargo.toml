@@ -10,6 +10,7 @@ bobbin-knot-proxy = { workspace = true }
 bobbin-runtime = { workspace = true }
 knotmirror-db = { workspace = true }
 knotmirror-git = { workspace = true }
+knotmirror-types = { workspace = true }
 gix-receive-pack = { workspace = true }
 knot-cob = { workspace = true }
 knot-cobs = { workspace = true }
@@ -21,6 +22,8 @@ tangled-axum = { workspace = true }
 
 anyhow = { workspace = true }
 axum = { workspace = true }
+base64 = { workspace = true }
+bs58 = { workspace = true }
 chrono = { workspace = true }
 deadpool-redis = { workspace = true }
 jacquard-axum = { workspace = true }
@@ -36,6 +39,8 @@ line-numbers = "0.4.0"
 rustc-hash = "2.1.2"
 fixedbitset = "0.5"
 itertools = { workspace = true }
+k256 = { workspace = true }
+moka = { workspace = true }
 gix = { version = "0.84", features = ["parallel", "blob-diff", "blame", "merge", "sha1", "sha256", "revision", "tree-editor", "worktree-stream"] }
 gix-archive = { workspace = true }
 gix-pack = { workspace = true }

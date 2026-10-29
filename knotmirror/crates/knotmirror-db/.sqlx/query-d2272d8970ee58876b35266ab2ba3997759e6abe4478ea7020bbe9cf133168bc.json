@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select did, updated_at, activity_tips, activity_retry_count\n             from repos\n             where deleted_at is null\n               and state = 'active'\n               and activity_synced_at is distinct from updated_at\n               and (activity_retry_after_us is null or activity_retry_after_us <= $1)\n             order by activity_retry_after_us nulls first, updated_at\n             limit $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "did",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "repos",
+            "name": "did"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "repos",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "activity_tips",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "repos",
+            "name": "activity_tips"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "activity_retry_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "repos",
+            "name": "activity_retry_count"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "d2272d8970ee58876b35266ab2ba3997759e6abe4478ea7020bbe9cf133168bc"
+}
