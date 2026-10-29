@@ -41,17 +41,20 @@ const fakePds = ({
 	aud = "https://pds.test",
 	failApplyOnCall,
 	rateLimit,
-	sniffedMimeType = "application/octet-stream"
+	sniffedMimeType = "application/octet-stream",
+	lostBlobs = []
 }: {
 	scope?: string;
 	aud?: string;
 	failApplyOnCall?: number;
 	rateLimit?: { onCall: number; resetSeconds: number };
 	sniffedMimeType?: string;
+	lostBlobs?: string[];
 } = {}) => {
 	const records = new Map<string, unknown>();
 	let applyCalls = 0;
 	const batchSizes: number[] = [];
+	const validated: unknown[] = [];
 	const json = (body: unknown, status = 200) =>
 		new Response(JSON.stringify(body), {
 			status,
@@ -102,6 +105,14 @@ const fakePds = ({
 							}
 						});
 					}
+					const lost = lostBlobs.find((cid) => JSON.stringify(body.writes).includes(cid));
+					if (lost) {
+						return json(
+							{ error: "BlobNotFound", message: `Could not find blob: ${lost}` },
+							400
+						);
+					}
+					validated.push(body.validate);
 					batchSizes.push(body.writes.length);
 					for (const write of body.writes) {
 						const key = `${write.collection}/${write.rkey}`;
@@ -118,7 +129,7 @@ const fakePds = ({
 			return json({ error: "MethodNotImplemented" }, 501);
 		}
 	};
-	return { agent: agent as unknown as OAuthUserAgent, records, batchSizes };
+	return { agent: agent as unknown as OAuthUserAgent, records, batchSizes, validated };
 };
 
 describe("importFromLiar", () => {
@@ -146,7 +157,7 @@ describe("importFromLiar", () => {
 			onProgress: ({ phase }) => void (phases.at(-1) === phase || phases.push(phase))
 		});
 
-		expect(result).toEqual({ written: 251, skipped: 0 });
+		expect(result).toEqual({ written: 251, skipped: 0, lostBlobs: [] });
 		expect(pds.batchSizes).toEqual([100, 100, 51]);
 		expect(pds.records.get("org.tangled.actor.profile/self")).toEqual({
 			$type: "org.tangled.actor.profile",
@@ -172,7 +183,7 @@ describe("importFromLiar", () => {
 		pds.records.set(`org.tangled.feed.star/${records[0]!.rkey}`, { edited: true });
 		const result = await importFromLiar(pds.agent, { liarPdsUrl, bobbinUrl, fetch });
 
-		expect(result).toEqual({ written: 50, skipped: 100 });
+		expect(result).toEqual({ written: 50, skipped: 100, lostBlobs: [] });
 		expect(pds.records.get(`org.tangled.feed.star/${records[0]!.rkey}`)).toEqual({
 			edited: true
 		});
@@ -197,7 +208,7 @@ describe("importFromLiar", () => {
 			expect(pds.records.size).toBe(100);
 			await vi.advanceTimersByTimeAsync(1);
 
-			expect(await running).toEqual({ written: 150, skipped: 0 });
+			expect(await running).toEqual({ written: 150, skipped: 0, lostBlobs: [] });
 			expect(pds.batchSizes).toEqual([100, 50]);
 		} finally {
 			vi.useRealTimers();
@@ -244,7 +255,8 @@ describe("importFromLiar", () => {
 
 		await expect(importFromLiar(pds.agent, { liarPdsUrl, bobbinUrl, fetch })).resolves.toEqual({
 			written: 1,
-			skipped: 1
+			skipped: 1,
+			lostBlobs: []
 		});
 	});
 
@@ -258,7 +270,8 @@ describe("importFromLiar", () => {
 
 		await expect(importFromLiar(pds.agent, { liarPdsUrl, bobbinUrl, fetch })).resolves.toEqual({
 			written: 1,
-			skipped: 0
+			skipped: 0,
+			lostBlobs: []
 		});
 		expect(pds.records.get("org.tangled.actor.profile/self")).toEqual(profile);
 	});
@@ -316,6 +329,42 @@ describe("importFromLiar", () => {
 			size: script.length
 		});
 		expect(written.digest).toEqual({ $bytes: "AQID" });
+	});
+
+	it("migrates a record without a blob that no pds has and says which", async () => {
+		const gone = "bafkreidfir3gpv7hnpzzilr2fenaqswqqd2bazegq3nx5ix4vpfo4xbooi";
+		const pds = fakePds({ lostBlobs: [gone] });
+		const profile = {
+			$type: "org.tangled.actor.profile",
+			description: "hi",
+			avatar: {
+				$type: "blob",
+				ref: toCidLink(fromString(gone)),
+				mimeType: "image/jpeg",
+				size: 10
+			}
+		};
+		const fetch = liarFetchFor([
+			star(0),
+			{ collection: "org.tangled.actor.profile", rkey: "self", value: profile }
+		]);
+
+		const result = await importFromLiar(pds.agent, { liarPdsUrl, bobbinUrl, fetch });
+
+		expect(result.lostBlobs).toEqual([
+			{ collection: "org.tangled.actor.profile", rkey: "self", field: "avatar" }
+		]);
+		expect(pds.records.get("org.tangled.actor.profile/self")).toEqual({
+			$type: "org.tangled.actor.profile",
+			description: "hi"
+		});
+		expect(pds.records.has(`org.tangled.feed.star/${star(0).rkey}`)).toBe(true);
+	});
+
+	it("asks the pds not to validate records it may not know", async () => {
+		const pds = fakePds();
+		await importFromLiar(pds.agent, { liarPdsUrl, bobbinUrl, fetch: liarFetchFor([star(0)]) });
+		expect(pds.validated).toEqual([false]);
 	});
 
 	it("refuses to import into the liar pds itself", async () => {

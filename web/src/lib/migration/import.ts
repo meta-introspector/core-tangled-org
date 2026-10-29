@@ -34,6 +34,19 @@ export interface ImportProgress {
 	resumesAt?: number;
 }
 
+// a record whose blob is gone from every pds still moves, without that blob
+export interface LostBlob {
+	collection: Nsid;
+	rkey: Rkey;
+	field: string;
+}
+
+export interface ImportResult {
+	written: number;
+	skipped: number;
+	lostBlobs: LostBlob[];
+}
+
 export class MigrationScopeError extends Error {
 	readonly missing: readonly Permission[];
 	constructor(missing: readonly Permission[]) {
@@ -168,6 +181,50 @@ const withStoredMimeTypes = (value: unknown, stored: ReadonlyMap<string, string>
 	);
 };
 
+const blobLink = (value: unknown): string | undefined =>
+	typeof value === "object" && value !== null && (value as { $type?: unknown }).$type === "blob"
+		? (value as { ref?: { $link?: string } }).ref?.$link
+		: undefined;
+
+const isPlain = (value: unknown): value is Record<string, unknown> =>
+	typeof value === "object" &&
+	value !== null &&
+	Object.getPrototypeOf(value) === Object.prototype;
+
+// the pds names one missing blob per refusal
+const missingBlob = (cause: unknown): string | undefined =>
+	cause instanceof ClientResponseError && cause.error === "BlobNotFound"
+		? /blob: (\S+)/.exec(cause.description ?? "")?.[1]
+		: undefined;
+
+const blobFields = (write: Write, cid: string): LostBlob[] => {
+	const found: LostBlob[] = [];
+	const walk = (value: unknown, path: string) => {
+		if (blobLink(value) === cid) {
+			found.push({ collection: write.collection, rkey: write.rkey, field: path });
+		} else if (Array.isArray(value)) {
+			value.forEach((item) => walk(item, path));
+		} else if (isPlain(value)) {
+			for (const [key, item] of Object.entries(value))
+				walk(item, path ? `${path}.${key}` : key);
+		}
+	};
+	walk(write.value, "");
+	return found;
+};
+
+const withoutBlob = (value: unknown, cid: string): unknown => {
+	if (Array.isArray(value)) {
+		return value.filter((item) => blobLink(item) !== cid).map((item) => withoutBlob(item, cid));
+	}
+	if (!isPlain(value)) return value;
+	return Object.fromEntries(
+		Object.entries(value)
+			.filter(([, item]) => blobLink(item) !== cid)
+			.map(([key, item]) => [key, withoutBlob(item, cid)])
+	);
+};
+
 // a pds caps writes per hour, so a big import waits out the window instead of failing
 const throttled = async <T>(
 	call: () => Promise<T>,
@@ -222,7 +279,7 @@ export const importFromLiar = async (
 		signal?: AbortSignal;
 		onProgress?: (progress: ImportProgress) => void;
 	}
-): Promise<{ written: number; skipped: number }> => {
+): Promise<ImportResult> => {
 	if (sameOrigin(agent.session.info.aud, liarPdsUrl)) {
 		throw new Error(
 			"Your account's PDS is the migration source, so there is nowhere to move your data."
@@ -264,30 +321,46 @@ export const importFromLiar = async (
 		report("blobs", i + 1, blobs.length);
 	}
 
+	const lostBlobs: LostBlob[] = [];
 	let done = 0;
 	report("importing", done, writes.length);
 	for (const batch of batches) {
 		signal?.throwIfAborted();
-		const fixed = batch.map((write) => ({
+		let fixed = batch.map((write) => ({
 			...write,
 			value: withStoredMimeTypes(write.value, stored) as Write["value"]
 		}));
-		await throttled(
-			() =>
-				ok(
-					client.call(applyWritesSchema, {
-						input: { repo: agent.sub, writes: fixed },
-						signal
-					})
-				),
-			(resumesAt) => report("importing", done, writes.length, resumesAt),
-			signal
-		);
+		for (;;) {
+			try {
+				await throttled(
+					() =>
+						ok(
+							client.call(applyWritesSchema, {
+								input: { repo: agent.sub, writes: fixed, validate: false },
+								signal
+							})
+						),
+					(resumesAt) => report("importing", done, writes.length, resumesAt),
+					signal
+				);
+				break;
+			} catch (cause) {
+				const cid = missingBlob(cause);
+				if (cid === undefined) throw cause;
+				const lost = fixed.flatMap((write) => blobFields(write, cid));
+				if (lost.length === 0) throw cause;
+				lostBlobs.push(...lost);
+				fixed = fixed.map((write) => ({
+					...write,
+					value: withoutBlob(write.value, cid) as Write["value"]
+				}));
+			}
+		}
 		done += batch.length;
 		overall.done++;
 		report("importing", done, writes.length);
 	}
 
 	clear();
-	return { written: writes.length, skipped: records.length - writes.length };
+	return { written: writes.length, skipped: records.length - writes.length, lostBlobs };
 };

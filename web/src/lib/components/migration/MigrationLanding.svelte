@@ -17,7 +17,8 @@
 		importFromLiar,
 		MigrationScopeError,
 		unmarkLiarAccount,
-		type ImportProgress
+		type ImportProgress,
+		type LostBlob
 	} from "#lib/migration/import.ts";
 	import { waitForMigration, type MigrationConfig } from "#lib/migration/status.ts";
 
@@ -34,6 +35,8 @@
 	let waiting = $state(false);
 	let needsGrant = $state(false);
 	let confirmSkip = $state(false);
+	let lostBlobs = $state<LostBlob[]>([]);
+	let migrated = $state(false);
 	// a retry skips whatever already went through
 	let imported = false;
 	let unmarked = false;
@@ -49,12 +52,12 @@
 				? (await import("#lib/migration/mock.ts")).mockLiarFetch
 				: undefined;
 			if (!imported && !skip) {
-				await importFromLiar(agent, {
+				({ lostBlobs } = await importFromLiar(agent, {
 					liarPdsUrl: config.liarPdsUrl,
 					bobbinUrl: config.bobbinUrl,
 					fetch,
 					onProgress: (next) => (progress = next)
-				});
+				}));
 				imported = true;
 			}
 			if (!unmarked) {
@@ -80,7 +83,8 @@
 					"Your data is migrated, but Tangled hasn't switched you over yet. Try again in a minute."
 				);
 			}
-			await refreshAll();
+			if (lostBlobs.length > 0) migrated = true;
+			else await refreshAll();
 		} catch (cause) {
 			needsGrant = cause instanceof MigrationScopeError;
 			throw cause;
@@ -138,39 +142,63 @@
 
 	<ErrorAlert label={reauthorize.error ?? migrate.error} />
 
-	<div class="flex flex-wrap items-center gap-sm">
-		{#if needsGrant}
-			<Button
-				variant="primary"
-				icon={LogIn}
-				loading={reauthorize.loading}
-				onclick={reauthorize.run}
-			>
-				Sign in again to grant permission
-			</Button>
-		{:else}
-			<Button
-				variant={migrate.error ? "danger" : "primary"}
-				icon={migrate.error ? RotateCcw : ArrowRight}
-				loading={migrate.loading}
-				disabled={!auth.agent}
-				onclick={() => migrate.run()}
-			>
-				{migrate.error ? "Try again" : "Start migration"}
-			</Button>
-		{/if}
-		<Button
-			variant="ghost"
-			icon={X}
-			disabled={!auth.agent || migrate.loading}
-			onclick={() => (confirmSkip = true)}
+	{#if migrated}
+		<div
+			class="flex flex-col gap-xs rounded-md border border-border-default bg-background-warning-subtle px-sm py-xs typography-paragraph-small text-foreground-warning-strong"
+			role="status"
 		>
-			Skip migration
-		</Button>
-		<Button variant="ghost" icon={LogOut} disabled={migrate.loading} onclick={onSignOut}>
-			Sign out
-		</Button>
-	</div>
+			<p>
+				Your data is migrated, but some files couldn't be copied because they no longer
+				exist anywhere. These records were migrated without them:
+			</p>
+			<ul class="list-disc pl-md">
+				{#each lostBlobs as lost (`${lost.collection}/${lost.rkey}/${lost.field}`)}
+					<li class="typography-monospace-regular">
+						{lost.collection}/{lost.rkey} ({lost.field})
+					</li>
+				{/each}
+			</ul>
+		</div>
+		<div>
+			<Button variant="primary" icon={ArrowRight} onclick={() => refreshAll()}
+				>Continue</Button
+			>
+		</div>
+	{:else}
+		<div class="flex flex-wrap items-center gap-sm">
+			{#if needsGrant}
+				<Button
+					variant="primary"
+					icon={LogIn}
+					loading={reauthorize.loading}
+					onclick={reauthorize.run}
+				>
+					Sign in again to grant permission
+				</Button>
+			{:else}
+				<Button
+					variant={migrate.error ? "danger" : "primary"}
+					icon={migrate.error ? RotateCcw : ArrowRight}
+					loading={migrate.loading}
+					disabled={!auth.agent}
+					onclick={() => migrate.run()}
+				>
+					{migrate.error ? "Try again" : "Start migration"}
+				</Button>
+			{/if}
+			<Button
+				variant="ghost"
+				icon={X}
+				disabled={!auth.agent || migrate.loading}
+				onclick={() => (confirmSkip = true)}
+			>
+				Skip migration
+			</Button>
+			<Button variant="ghost" icon={LogOut} disabled={migrate.loading} onclick={onSignOut}>
+				Sign out
+			</Button>
+		</div>
+	{/if}
 
 	{#if status}
 		<div class="flex flex-col gap-xs" role="status">
