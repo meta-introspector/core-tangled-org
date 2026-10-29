@@ -1,3 +1,5 @@
+import { normalizeHandle } from "#lib/handle.ts";
+
 export type TicketState = "open" | "closed" | "completed";
 
 export interface QueryValue {
@@ -211,7 +213,7 @@ export const resolveAuthors = async (
 		.flatMap((token) =>
 			token.kind === "qualifier" && token.key === "author" ? token.values : []
 		)
-		.map((value) => ({ value, handle: value.text.trim().replace(/^@/, "") }))
+		.map((value) => ({ value, handle: normalizeHandle(value.text) }))
 		.filter(({ handle }) => handle !== "" && !handle.startsWith("did:"));
 	const dids = await Promise.all(handles.map(({ handle }) => resolve(handle)));
 	const unresolved: string[] = [];

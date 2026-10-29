@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { searchActorsTypeahead, type ActorSuggestion } from "#lib/api/search.ts";
+	import { normalizeHandle } from "#lib/handle.ts";
 	import { onDestroy, type ComponentProps } from "svelte";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
@@ -103,7 +104,7 @@
 		request?.abort();
 		activeIndex = -1;
 
-		const query = value.trim();
+		const query = normalizeHandle(value);
 		if (query === "") {
 			actors = [];
 			status = "idle";

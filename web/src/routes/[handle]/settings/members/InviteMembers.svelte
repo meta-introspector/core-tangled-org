@@ -17,6 +17,7 @@
 	import type { InputTag } from "#lib/components/ui/inputField.ts";
 	import User from "#lib/components/ui/User.svelte";
 	import { plural } from "#lib/format.ts";
+	import { normalizeHandle } from "#lib/handle.ts";
 	import Plus from "$icon/plus";
 	import X from "$icon/x";
 
@@ -38,7 +39,6 @@
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	let request: AbortController | undefined;
 
-	const cleanHandle = (value: string) => value.replace(/^@/, "").toLowerCase();
 	const self = $derived(auth.currentUser?.handle.toLowerCase());
 
 	const search = async (query: string) => {
@@ -64,7 +64,7 @@
 	const onSearch = (query: string) => {
 		if (timer !== undefined) clearTimeout(timer);
 		request?.abort();
-		const q = cleanHandle(query);
+		const q = normalizeHandle(query);
 		if (q === "") {
 			suggestions = [];
 			searching = false;
@@ -75,7 +75,7 @@
 	};
 
 	const validate = (value: string) => {
-		const invitee = cleanHandle(value);
+		const invitee = normalizeHandle(value);
 		if (!isHandle(invitee)) return "Not a valid handle";
 		if (invitee === self) return "You are already a member";
 		return true;
@@ -86,7 +86,7 @@
 		if (!agent || tags.length === 0) return;
 		const invitees = await Promise.all(
 			tags.map(async (tag) => {
-				const invitee = cleanHandle(tag.value);
+				const invitee = normalizeHandle(tag.value);
 				return dids[invitee] ?? ((await resolveMiniDoc(bobbin, invitee)).did as Did);
 			})
 		);
@@ -121,8 +121,8 @@
 	>
 		{#snippet tag(t)}
 			<User
-				handle={cleanHandle(t.value)}
-				did={dids[cleanHandle(t.value)]}
+				handle={normalizeHandle(t.value)}
+				did={dids[normalizeHandle(t.value)]}
 				size="small"
 				avatarClass="size-4"
 			/>

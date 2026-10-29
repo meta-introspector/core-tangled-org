@@ -38,6 +38,7 @@ import { safeReturnTo } from "#lib/auth/returnTo.ts";
 import { isDeadSessionError } from "#lib/auth/session.ts";
 import { handleResolverFor, handleResolverUrls } from "#lib/auth/handleResolver.ts";
 import { sentence } from "#lib/format.ts";
+import { normalizeHandle } from "#lib/handle.ts";
 
 export const AUTH_KEY = Symbol("auth");
 const DEV_REDIRECT_URI = `http://127.0.0.1:${import.meta.env.VITE_DEV_PORT ?? "5173"}/oauth/callback`;
@@ -196,7 +197,7 @@ const resolveProfile = async (
 			const profile = (await response.json()) as MiniDoc;
 			return {
 				did: profile.did,
-				handle: profile.handle
+				handle: normalizeHandle(profile.handle)
 			};
 		}
 	} catch {
@@ -207,7 +208,7 @@ const resolveProfile = async (
 		const identity = await identityResolver.resolve(identifier as ActorIdentifier);
 		return {
 			did: identity.did as Did,
-			handle: identity.handle
+			handle: normalizeHandle(identity.handle)
 		};
 	} catch {
 		return null;
@@ -436,7 +437,8 @@ export const createAuth = (
 		configure();
 
 		const returnTo = safeReturnTo(rawReturnTo);
-		const trimmed = identifier.trim();
+		// what people paste from bsky.app carries bidi marks and an `@`
+		const trimmed = normalizeHandle(identifier);
 		if (!trimmed) {
 			state = failureState("Enter a handle or DID.");
 			return;

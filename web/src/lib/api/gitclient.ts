@@ -27,7 +27,9 @@ export const knotMirrorTarget = (
 	repo: { repoDid: string },
 	fetch: typeof globalThis.fetch
 ): GitTarget => ({
-	ctx: createBobbinClient({ serviceUrl: config.bobbinUrl, fetch }),
+	// git json (diffs, trees) carries no handles and can run to megabytes, so the ssr
+	// diff cap has to see it stream
+	ctx: createBobbinClient({ serviceUrl: config.bobbinUrl, fetch, normalizeHandles: false }),
 	repo: repo.repoDid as Did
 });
 
