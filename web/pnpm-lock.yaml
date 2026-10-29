@@ -106,6 +106,9 @@ importers:
       textarea-caret:
         specifier: ^3.1.0
         version: 3.1.0
+      undici:
+        specifier: ^7.29.0
+        version: 7.29.0
     devDependencies:
       '@atcute/car':
         specifier: ^6.0.2

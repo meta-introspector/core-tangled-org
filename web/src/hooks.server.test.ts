@@ -1,7 +1,10 @@
 import { isRedirect } from "@sveltejs/kit";
 import type { ResolveOptions } from "@sveltejs/kit/hooks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { handle, handleFetch } from "./hooks.server";
+import { createSecureServer, type Http2Session } from "node:http2";
+import type { AddressInfo } from "node:net";
+import { Agent, fetch as undiciFetch } from "undici";
+import { handle, handleFetch, upstreamPool } from "./hooks.server";
 
 const config = vi.hoisted(() => ({
 	sitemapUrl: "",
@@ -288,5 +291,89 @@ describe("handleFetch", () => {
 		);
 		await vi.advanceTimersByTimeAsync(60_000);
 		expect(settled).toBe(false);
+	});
+});
+
+// self-signed for 127.0.0.1, only ever served inside this test
+const TEST_CERT = `-----BEGIN CERTIFICATE-----
+MIIBmzCCAUGgAwIBAgIUfes5w7WyBUNKaPeKwxWOEvao70IwCgYIKoZIzj0EAwIw
+FDESMBAGA1UEAwwJbG9jYWxob3N0MCAXDTI2MTAyOTIyMzEzNVoYDzIxMjYxMDA1
+MjIzMTM1WjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwWTATBgcqhkjOPQIBBggqhkjO
+PQMBBwNCAASIWcZ5H+k949hDyfpHuWzsHPhx29HL/vLL0G7DMGPIDZ2A00D/Dkl6
+1xoFynaNvcMkGTCDSTniIg1R3XIAbSuWo28wbTAdBgNVHQ4EFgQU0cTqOs5nXWSo
+m1T+lGfPXCk7HMwwHwYDVR0jBBgwFoAU0cTqOs5nXWSom1T+lGfPXCk7HMwwDwYD
+VR0TAQH/BAUwAwEB/zAaBgNVHREEEzARgglsb2NhbGhvc3SHBH8AAAEwCgYIKoZI
+zj0EAwIDSAAwRQIgIeV3oKSwakMNd+bG3H3XCAU9cJeX6B/t9yoOJd6pWPYCIQCA
+bgl5XnEX5+i6Sa42SS3HW4bY+vz6nFDK2lDu2MLI8w==
+-----END CERTIFICATE-----`;
+const TEST_KEY = `-----BEGIN PRIVATE KEY-----
+MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgoxzF7/Ony88kSNqq
+Ap1tbQjKUE2/fYeUqDlFVUBzXeuhRANCAASIWcZ5H+k949hDyfpHuWzsHPhx29HL
+/vLL0G7DMGPIDZ2A00D/Dkl61xoFynaNvcMkGTCDSTniIg1R3XIAbSuW
+-----END PRIVATE KEY-----`;
+
+describe("upstreamPool", () => {
+	const ourOrigin = (port: number) => `https://127.0.0.1:${port}`;
+
+	// counts connections and the most requests one connection carried at once
+	const h2Server = async () => {
+		const sessions = new Map<Http2Session, number>();
+		let most = 0;
+		const server = createSecureServer({ cert: TEST_CERT, key: TEST_KEY }, (req, res) => {
+			const session = req.stream.session!;
+			const now = (sessions.get(session) ?? 0) + 1;
+			sessions.set(session, now);
+			most = Math.max(most, now);
+			setTimeout(() => {
+				sessions.set(session, sessions.get(session)! - 1);
+				res.end("ok");
+			}, 50);
+		});
+		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+		const port = (server.address() as AddressInfo).port;
+		return {
+			port,
+			stats: () => ({ connections: sessions.size, most }),
+			close: () => server.close()
+		};
+	};
+
+	const burst = async (agent: Agent, url: string, count: number) => {
+		const out = await Promise.all(
+			Array.from({ length: count }, () =>
+				undiciFetch(url, { dispatcher: agent }).then((res) => res.text())
+			)
+		);
+		expect(out.every((body) => body === "ok")).toBe(true);
+	};
+
+	const agentFor = (ours: string[]) =>
+		new Agent({ factory: upstreamPool(new Set(ours)), connect: { rejectUnauthorized: false } });
+
+	// a cold burst still opens a connection per request, since none knows it got http/2 yet
+	it("spreads an http/2 host that isn't ours over streams once it's connected", async () => {
+		const server = await h2Server();
+		const agent = agentFor([]);
+		try {
+			await burst(agent, ourOrigin(server.port), 1);
+			await burst(agent, ourOrigin(server.port), 50);
+			expect(server.stats().connections).toBe(1);
+			expect(server.stats().most).toBeGreaterThan(1);
+		} finally {
+			await agent.close();
+			server.close();
+		}
+	});
+
+	it("keeps our own services to a few http/2 connections", async () => {
+		const server = await h2Server();
+		const agent = agentFor([ourOrigin(server.port)]);
+		try {
+			await burst(agent, ourOrigin(server.port), 300);
+			expect(server.stats().connections).toBeLessThanOrEqual(8);
+		} finally {
+			await agent.close();
+			server.close();
+		}
 	});
 });

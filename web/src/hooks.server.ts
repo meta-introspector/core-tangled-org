@@ -1,6 +1,7 @@
 import { isDid, isHandle } from "@atcute/lexicons/syntax";
 import { redirect, type RequestEvent } from "@sveltejs/kit";
-import type { Handle, HandleFetch } from "@sveltejs/kit/hooks";
+import type { Handle, HandleFetch, ServerInit } from "@sveltejs/kit/hooks";
+import { Agent, Client, Pool, setGlobalDispatcher } from "undici";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { resolveRepoByRepoDid } from "#lib/api/repo.ts";
 import { signAvatarSrcs } from "#lib/server/avatar.ts";
@@ -71,6 +72,42 @@ const repoDidRedirect = async (event: RequestEvent) => {
 	const ctx = createBobbinClient({ serviceUrl: getConfig().bobbinUrl, fetch: event.fetch });
 	const repo = await resolveRepoByRepoDid(ctx, did);
 	if (repo) redirect(307, `/${repo.owner}/${repo.name}${rest}${event.url.search}`);
+};
+
+// our own services get a few shared http/2 connections instead of one per call in flight.
+// undici only multiplexes up to pipelining streams per connection
+export const upstreamPool =
+	(ours: ReadonlySet<string>) => (origin: string | URL, options: Pool.Options) =>
+		ours.has(new URL(origin).origin)
+			? new Pool(origin, { ...options, allowH2: true, connections: 8, pipelining: 100 })
+			: new Pool(origin, { ...options, allowH2: true, factory: multiplexOverH2Only });
+
+// null brings back undici's per protocol default, which the constructor overwrites with 1:
+// as many streams as the server allows over http/2, one request at a time over http/1.1.
+// knots and pdses sit behind whatever their owners chose and may not survive pipelining
+const multiplexOverH2Only = (origin: URL, options: object) => {
+	const client = new Client(origin, options);
+	client.pipelining = null as unknown as number;
+	return client;
+};
+
+export const init: ServerInit = () => {
+	const config = getConfig();
+	const ours = new Set(
+		[
+			config.bobbinUrl,
+			config.deliberiUrl,
+			config.delegationUrl,
+			config.migratorUrl,
+			config.emailDidUrl,
+			config.sitemapUrl,
+			config.ogreUrl,
+			config.sitesUrl
+		]
+			.filter(Boolean)
+			.map((url) => new URL(url).origin)
+	);
+	setGlobalDispatcher(new Agent({ factory: upstreamPool(ours) }));
 };
 
 // a stalled upstream would hold the page and an instance's request slot until cloud run
