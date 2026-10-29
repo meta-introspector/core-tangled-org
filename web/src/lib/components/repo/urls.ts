@@ -1,9 +1,13 @@
 import { resolve } from "$app/paths";
 
 // rest params arrive decoded, re-encode per segment or `#`/`?`/`%` corrupt
-// the url
+// the url. `(` and `)` too, which encodeURIComponent leaves: resolve() reads a
+// `(name)` segment as a route group and drops it (sveltekit route groups)
 export const encodePathSegments = (path: string): string =>
-	path.split("/").map(encodeURIComponent).join("/");
+	path
+		.split("/")
+		.map((segment) => encodeURIComponent(segment).replace(/\(/g, "%28").replace(/\)/g, "%29"))
+		.join("/");
 
 export const baseName = (path: string): string => path.split("/").pop() ?? path;
 

@@ -14,6 +14,7 @@
 	import Button from "#lib/components/ui/Button.svelte";
 	import ColorBall from "#lib/components/ui/ColorBall.svelte";
 	import FileCardHeader from "#lib/components/repo/FileCardHeader.svelte";
+	import { encodePathSegments } from "#lib/components/repo/urls.ts";
 	import { chunkLines, type ThemedToken } from "#lib/components/search/chunks.ts";
 	import { highlightChunks, resolveLanguage } from "#lib/components/search/highlight.ts";
 	import { plural } from "#lib/format.ts";
@@ -53,7 +54,7 @@
 	);
 
 	const filePath = $derived(
-		`/${result.repo.owner.handle}/${result.repo.slug}/blob/${encodeURIComponent(result.commit)}/${result.path}`
+		`/${result.repo.owner.handle}/${result.repo.slug}/blob/${encodeURIComponent(result.commit)}/${encodePathSegments(result.path)}`
 	);
 	const fileHref = $derived(resolve(filePath as "/"));
 	const lineHref = (num: number) => resolve(`${filePath}#L${num}` as "/");
