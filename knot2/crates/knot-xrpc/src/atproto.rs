@@ -185,6 +185,33 @@ fn tip_of(repo: &Repo, did: &RepoDid) -> Result<ChainTip, XrpcError> {
     chain::tip(repo)?.ok_or_else(|| repo_not_found(did.as_str()))
 }
 
+pub(crate) fn records_in(
+    found: &AtprotoRepo,
+    collection: &str,
+) -> Result<Vec<(UriRkey, Value)>, XrpcError> {
+    let tip = tip_of(&found.repo, &found.did)?;
+    let tree = chain::load_tree(&found.repo, &tip);
+    let store = found.blocks(&tip);
+    let prefix = format!("{collection}/");
+    futures::executor::block_on(async {
+        let mut records = Vec::new();
+        for (key, cid) in tree.leaves().await.map_err(storage)? {
+            let Some(rkey) = key
+                .as_str()
+                .strip_prefix(&prefix)
+                .and_then(|rkey| UriRkey::new(rkey.to_owned()).ok())
+            else {
+                continue;
+            };
+            let Some(bytes) = store.get(&cid).await.map_err(storage)? else {
+                continue;
+            };
+            records.push((rkey, record_value(&bytes)?));
+        }
+        Ok(records)
+    })
+}
+
 fn car(response_limit: ResponseLimit, bytes: Vec<u8>) -> Result<Response, XrpcError> {
     if bytes.len() > response_limit.get() {
         return Err(XrpcError::request_too_large(format!(
