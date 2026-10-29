@@ -62,11 +62,12 @@
 	};
 
 	// lucide puts fill="none" on the path itself, which beats anything inherited
-	// from the svg, so the class has to reach the path
-	const iconClassFor = (entry: TreeEntrySummary) =>
+	// from the svg, so the class has to reach the path, and only the last svg so
+	// icon extensions that copy its classes onto an icon put before it keep their fills
+	const iconWrapClassFor = (entry: TreeEntrySummary) =>
 		entry.kind === "directory"
-			? "size-3.5 shrink-0 [&_path]:fill-current"
-			: "size-3.5 shrink-0";
+			? [row.icon(), "[&>svg:last-child_path]:fill-current"]
+			: row.icon();
 
 	const iconFor = (entry: TreeEntrySummary) => {
 		switch (entry.kind) {
@@ -83,16 +84,16 @@
 </script>
 
 <!-- the divider belongs to whatever column the tree is sat in -->
-<div class="min-w-0">
+<div class="file-tree min-w-0">
 	{#each entries as entry (entry.name)}
 		{@const Glyph = iconFor(entry)}
 		{@const href = resolve(linkFor(entry) as "/")}
-		<div class={row.root()}>
-			<a {href} class={row.link()}>
-				<span class={row.icon()}>
-					<Glyph class={iconClassFor(entry)} aria-hidden="true" />
+		<div class={["tree-entry", `tree-${entry.kind}`, row.root()]} data-kind={entry.kind}>
+			<a {href} class={["tree-link", row.link()]}>
+				<span class={iconWrapClassFor(entry)}>
+					<Glyph class="tree-icon size-3.5 shrink-0" aria-hidden="true" />
 				</span>
-				<span class="truncate">{entry.name}</span>
+				<span class="tree-name truncate">{entry.name}</span>
 			</a>
 
 			{#if withMessage}
