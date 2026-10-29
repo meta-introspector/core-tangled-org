@@ -113,6 +113,7 @@ export const pasteLink = ({ value, start, end }: Selection, pasted: string): Edi
 	const selected = value.slice(start, end);
 	const url = pasted.trim();
 	if (selected.trim() === "" || selected.includes("\n")) return null;
+	if (value.slice(start - 2, start) === "](" && value[end] === ")") return null;
 	if (!URL_PATTERN.test(url) || URL_PATTERN.test(selected)) return null;
 	const insert = `[${selected}](${url})`;
 	return {

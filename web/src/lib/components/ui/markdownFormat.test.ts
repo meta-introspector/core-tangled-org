@@ -104,6 +104,11 @@ describe("pasteLink", () => {
 	it("leaves multi-line selections alone", () => {
 		expect(paste("«one\ntwo»", "https://tangled.org")).toBeNull();
 	});
+
+	it("leaves a selected link destination alone", () => {
+		expect(paste("![](«url»)", "https://tangled.org")).toBeNull();
+		expect(paste("[docs](«url»)", "https://tangled.org")).toBeNull();
+	});
 });
 
 describe("separator", () => {
