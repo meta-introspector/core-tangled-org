@@ -978,8 +978,8 @@ async fn a_configured_foster_url_pulls_every_hosted_repo_home_and_never_asks_aga
     );
 }
 
-#[tokio::test]
-async fn a_down_foster_knot_stages_no_pull_and_stops_a_replay_quickly() {
+#[tokio::test(start_paused = true)]
+async fn a_down_foster_knot_records_every_repo_and_bounds_the_replay() {
     let upgrade = upgrading();
     let repos: Vec<_> = ["conch", "scallop", "abalone", "tuna", "winkle", "clam"]
         .iter()
@@ -1055,8 +1055,8 @@ async fn a_down_foster_knot_stages_no_pull_and_stops_a_replay_quickly() {
         })
         .count();
     assert_eq!(
-        failed, 4,
-        "one width of repos records the gateway error, the rest wait for the next boot"
+        failed, 6,
+        "every repo records the gateway error and the retry rounds bound the boot without parking"
     );
 }
 

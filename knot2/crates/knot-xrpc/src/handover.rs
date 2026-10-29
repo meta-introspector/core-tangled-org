@@ -40,7 +40,11 @@ pub(crate) const SETTLED: &str = "tangled.handover.done";
 
 const COBS_PREFIX: &str = "refs/cobs/";
 
-const FOSTER_DOWN_AFTER: usize = 3;
+const FOSTER_DOWN_PARK_MIN_ATTEMPTS: usize = 20;
+const FOSTER_DOWN_PARK_DENOMINATOR: usize = 2;
+const QUARANTINE_AFTER_FAILURES: usize = 3;
+const RETRY_ROUNDS: usize = 3;
+const RETRY_PAUSE_SECS: u64 = 30;
 const FOSTER_DOWN_BACKOFF_SECS: [u64; 3] = [15, 60, 300];
 const ACK_BACKOFF_SECS: [u64; 3] = [1, 4, 0];
 const KNOT_DOC_POLLS: usize = 12;
@@ -91,7 +95,9 @@ impl Drop for HandoverLease {
 }
 
 pub(crate) fn pending<H: HttpTransport, C: Clock>(state: &XrpcState<H, C>, repo: &RepoDid) -> bool {
-    state.layout.repo_path(repo).is_ok_and(|path| path.join(SIDECAR).exists())
+    state.layout.repo_path(repo).is_ok_and(|path| {
+        path.join(SIDECAR).exists() && !path.join(SETTLED).exists()
+    })
 }
 
 fn mark_settled(repo_path: &Path) -> std::io::Result<()> {
@@ -141,6 +147,8 @@ pub(crate) struct HandoverJob {
     triggered_at: UnixSeconds,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     error: Option<String>,
+    #[serde(default)]
+    consecutive_failures: usize,
 }
 
 impl HandoverJob {
@@ -208,6 +216,7 @@ pub(crate) async fn trigger<H: HttpTransport, C: Clock>(
         foster: foster.clone(),
         triggered_at: state.now(),
         error: None,
+        consecutive_failures: 0,
     }
     .write(&repo_path)
     .map_err(|error| XrpcError::internal(format!("writing the handover job: {error}")))?;
@@ -332,6 +341,7 @@ pub(crate) async fn finish<H: HttpTransport, C: Clock>(
         }
         Err(error) => {
             HandoverJob {
+                consecutive_failures: job.consecutive_failures + 1,
                 error: Some(error.to_string()),
                 ..job
             }
@@ -996,9 +1006,20 @@ pub fn recover(state: &XrpcState<impl HttpTransport, impl Clock>) -> Vec<RepoDid
         .into_iter()
         .flat_map(|method| crate::imports::child_dirs(&method))
         .flat_map(|shard| crate::imports::child_dirs(&shard))
+        .filter(|repo_path| !repo_path.join(SETTLED).exists())
         .filter_map(|repo_path| match HandoverJob::read(&repo_path) {
-            Some(Ok(job)) => matches!(state.index.owner_of(&job.repo), Resolved::Ready(Some(_)))
-                .then_some(job.repo),
+            Some(Ok(job)) => {
+                if job.consecutive_failures >= QUARANTINE_AFTER_FAILURES {
+                    tracing::info!(
+                        repo = %job.repo,
+                        consecutive_failures = job.consecutive_failures,
+                        "the handover keeps failing, so its repo sits out this boot's replay; an admin trigger still drives it"
+                    );
+                    return None;
+                }
+                matches!(state.index.owner_of(&job.repo), Resolved::Ready(Some(_)))
+                    .then_some(job.repo)
+            }
             Some(Err(error)) => {
                 tracing::error!(path = %repo_path.display(), %error, "couldn't decode the handover sidecar; leaving it alone");
                 None
@@ -1023,6 +1044,7 @@ fn stage_all(state: &XrpcState<impl HttpTransport, impl Clock>, foster: &FosterK
                 foster: foster.clone(),
                 triggered_at: state.now(),
                 error: None,
+                consecutive_failures: 0,
             }
             .write(path)
             .map_err(
@@ -1078,8 +1100,10 @@ pub async fn run_boot<H: HttpTransport, C: Clock>(
 
 #[derive(Default)]
 struct Drain {
-    streak: usize,
+    attempts: usize,
+    foster_down: usize,
     pauses: usize,
+    rounds: usize,
     parked: bool,
 }
 
@@ -1095,7 +1119,25 @@ async fn replay<H: HttpTransport, C: Clock>(
         return;
     }
     let (next, drain) = drain_pass(queue, drain, state, identities, shutdown, boot_width).await;
-    Box::pin(replay(next, drain, state, identities, shutdown, boot_width)).await
+    if drain.parked || next.is_empty() || drain.rounds >= RETRY_ROUNDS {
+        return;
+    }
+    tokio::select! {
+        () = tokio::time::sleep(std::time::Duration::from_secs(RETRY_PAUSE_SECS)) => {}
+        () = shutdown.cancelled() => return,
+    }
+    Box::pin(replay(
+        next,
+        Drain {
+            rounds: drain.rounds + 1,
+            ..drain
+        },
+        state,
+        identities,
+        shutdown,
+        boot_width,
+    ))
+    .await
 }
 
 async fn drain_pass<H: HttpTransport, C: Clock>(
@@ -1149,50 +1191,39 @@ async fn drain_batch<H: HttpTransport, C: Clock>(
         .fold(BatchFold::default(), |fold, (repo, outcome)| {
             fold.absorbing(repo, outcome)
         });
-    let streak = if folded.otherwise {
-        0
-    } else {
-        drain.streak + folded.foster_down
+    let drain = Drain {
+        attempts: drain.attempts + folded.attempts,
+        foster_down: drain.foster_down + folded.foster_down,
+        ..drain
     };
-    if streak < FOSTER_DOWN_AFTER {
-        return (folded.unfinished, Drain { streak, ..drain });
+    if drain.attempts < FOSTER_DOWN_PARK_MIN_ATTEMPTS
+        || drain.foster_down * FOSTER_DOWN_PARK_DENOMINATOR <= drain.attempts
+    {
+        return (folded.unfinished, drain);
     }
     let Some(pause) = FOSTER_DOWN_BACKOFF_SECS.get(drain.pauses) else {
         tracing::error!(
-            streak,
+            attempts = drain.attempts,
+            foster_down = drain.foster_down,
             "the foster knot keeps answering with gateway errors, so the remaining handovers wait for the next boot"
         );
-        return (
-            folded.unfinished,
-            Drain {
-                streak,
-                parked: true,
-                ..drain
-            },
-        );
+        return (folded.unfinished, Drain { parked: true, ..drain });
     };
     tracing::error!(
-        streak,
+        attempts = drain.attempts,
+        foster_down = drain.foster_down,
         pause_secs = pause,
         "the foster knot keeps answering with gateway errors; the handovers pause before they resume"
     );
     tokio::select! {
         () = tokio::time::sleep(std::time::Duration::from_secs(*pause)) => {}
         () = shutdown.cancelled() => {
-            return (
-                folded.unfinished,
-                Drain {
-                    streak,
-                    parked: true,
-                    ..drain
-                },
-            )
+            return (folded.unfinished, Drain { parked: true, ..drain });
         }
     }
     (
         folded.unfinished,
         Drain {
-            streak: 0,
             pauses: drain.pauses + 1,
             ..drain
         },
@@ -1202,8 +1233,8 @@ async fn drain_batch<H: HttpTransport, C: Clock>(
 #[derive(Default)]
 struct BatchFold {
     unfinished: Vec<RepoDid>,
+    attempts: usize,
     foster_down: usize,
-    otherwise: bool,
 }
 
 impl BatchFold {
@@ -1213,13 +1244,15 @@ impl BatchFold {
         outcome: Result<Result<crate::foster::RecordCount, XrpcError>, tokio::task::JoinError>,
     ) -> Self {
         match outcome {
-            Ok(Err(error)) if error.status() == StatusCode::BAD_GATEWAY => {
-                self.foster_down += 1;
+            Ok(Ok(_)) => self.attempts += 1,
+            Ok(Err(error)) => {
+                if error.status() == StatusCode::BAD_GATEWAY {
+                    self.foster_down += 1;
+                }
+                self.attempts += 1;
                 self.unfinished.push(repo);
             }
-            Ok(_) => self.otherwise = true,
             Err(error) => {
-                self.otherwise = true;
                 tracing::error!(%error, "a handover replay task died");
             }
         }
