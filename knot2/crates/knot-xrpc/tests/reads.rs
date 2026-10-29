@@ -1743,7 +1743,7 @@ async fn a_banned_member_keeps_its_entry_on_the_members_grant_list() {
 async fn service_metadata_endpoints_answer() {
     let world = World::new();
     let described = get_json(&world, "/xrpc/org.tangled.knot.describeKnot").await;
-    assert_eq!(described["version"], "v1.15.0");
+    assert_eq!(described["version"], "v1.2.0");
     assert_eq!(described["did"], world.state.knot_did.as_str());
     let served = [
         Capability::Tangled1,
