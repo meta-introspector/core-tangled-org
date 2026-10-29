@@ -91,7 +91,7 @@
 </script>
 
 {#if notJoined}
-	<NotJoinedProfile {identity} {viewerFollowRkey} />
+	<NotJoinedProfile handle={identity.handle} />
 {:else}
 	{#if profile?.isOrganization}
 		<OrganizationChrome
