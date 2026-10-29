@@ -97,14 +97,14 @@ If you've identified a security issue in Tangled, please email
 ## Contributing
 
 PRs welcome! But please file a [proposal for bigger
-changes](https://docs.tangled.org/contribution-guide#proposals-for-bigger-changes).
+changes](https://tangled.org/docs/contributing/guide/#proposals-for-bigger-changes).
 We have strict [rules for commit
-messages](https://docs.tangled.org/contribution-guide#commit-guidelines) (or
+messages](https://tangled.org/docs/contributing/guide/#commit-guidelines) (or
 skim \`git log\`).
 
 We require a Developer Certificate of Origin (DCO) \`Signed-off-by:\` line in
 commits. [Read more
-here](https://docs.tangled.org/contribution-guide#developer-certificate-of-origin-dco).
+here](https://tangled.org/docs/contributing/guide/#developer-certificate-of-origin-dco).
 
 ## Legal
 
@@ -139,13 +139,13 @@ tracker</a>. You may also use our
 <p>If you've identified a security issue in Tangled, please email
 <a href="mailto:security@tangled.org" rel="nofollow noopener noreferrer">security@tangled.org</a> with the details!</p>
 <h2 id="contributing">Contributing <a class="anchor" href="#contributing">#</a></h2>
-<p>PRs welcome! But please file a <a href="https://docs.tangled.org/contribution-guide#proposals-for-bigger-changes" rel="nofollow noopener noreferrer">proposal for bigger
+<p>PRs welcome! But please file a <a href="https://tangled.org/docs/contributing/guide/#proposals-for-bigger-changes" rel="nofollow noopener noreferrer">proposal for bigger
 changes</a>.
-We have strict <a href="https://docs.tangled.org/contribution-guide#commit-guidelines" rel="nofollow noopener noreferrer">rules for commit
+We have strict <a href="https://tangled.org/docs/contributing/guide/#commit-guidelines" rel="nofollow noopener noreferrer">rules for commit
 messages</a> (or
 skim <code>git log</code>).</p>
 <p>We require a Developer Certificate of Origin (DCO) <code>Signed-off-by:</code> line in
-commits. <a href="https://docs.tangled.org/contribution-guide#developer-certificate-of-origin-dco" rel="nofollow noopener noreferrer">Read more
+commits. <a href="https://tangled.org/docs/contributing/guide/#developer-certificate-of-origin-dco" rel="nofollow noopener noreferrer">Read more
 here</a>.</p>
 <h2 id="legal">Legal <a class="anchor" href="#legal">#</a></h2>
 <p>The contents of this repository are licensed under MIT.</p>`,
