@@ -140,9 +140,17 @@ func (s *Spindle) pdsOf(ctx context.Context, did syntax.DID) (knotclient.Knot, e
 	if err != nil {
 		return knotclient.Knot{}, fmt.Errorf("resolving %s: %w", did, err)
 	}
-	endpoint, err := url.Parse(ident.PDSEndpoint())
-	if err != nil || endpoint.Host == "" {
+	pds, ok := knotAt(ident.PDSEndpoint())
+	if !ok {
 		return knotclient.Knot{}, fmt.Errorf("%s has no usable pds endpoint", did)
 	}
-	return knotclient.Knot{Host: endpoint.Host, Scheme: endpoint.Scheme}, nil
+	return pds, nil
+}
+
+func knotAt(endpoint string) (knotclient.Knot, bool) {
+	u, err := url.Parse(endpoint)
+	if err != nil || u.Host == "" {
+		return knotclient.Knot{}, false
+	}
+	return knotclient.Knot{Host: u.Host, Scheme: u.Scheme}, true
 }

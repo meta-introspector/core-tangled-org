@@ -400,6 +400,35 @@ func TestEnsureRepoKeepsAKnownRepoWhoseDeclarationIsMissing(t *testing.T) {
 	}
 }
 
+func TestEnsureRepoReadsTheDeclarationOffTheLiarPdsWhenTheOwnersPdsHasNone(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.manifest("repo", env.spindleDid())
+	liar := newFakeKnot(t)
+	liar.declare(testOwner, "repo", testRepoDid)
+
+	if env.ensure(t) != nil {
+		t.Fatal("served with no declaration on the owner's pds and no liar pds set")
+	}
+	env.s.cfg.Server.LiarPds = liar.srv.URL
+	if repo := env.ensure(t); repo == nil || repo.Owner != testOwner {
+		t.Fatalf("repo = %+v, want it served from the liar pds declaration", repo)
+	}
+}
+
+func TestEnsureRepoTrustsTheOwnersPdsOverTheLiarPds(t *testing.T) {
+	env := newEnsureEnv(t)
+	env.manifest("repo", env.spindleDid())
+	env.knot.declare(testOwner, "repo", "did:plc:otherrepo")
+	liar := newFakeKnot(t)
+	liar.declare(testOwner, "repo", testRepoDid)
+	env.s.cfg.Server.LiarPds = liar.srv.URL
+
+	if env.ensure(t) != nil {
+		t.Fatal("the liar pds outvoted the owner's own declaration")
+	}
+	env.wantNoRows(t)
+}
+
 func TestEnsureRepoDeclarationErrorsAreNotAnAnswer(t *testing.T) {
 	env := newEnsureEnv(t)
 	env.serve("repo")

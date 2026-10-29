@@ -51,6 +51,13 @@ in
             description = "atproto PLC directory";
           };
 
+          liarPds = mkOption {
+            type = types.str;
+            default = "";
+            example = "https://pds2.mock.tangled.org";
+            description = "PDS holding the records of accounts that haven't moved them to their own PDS yet, read for a repo declaration their own PDS doesn't have";
+          };
+
           jetstreamEndpoint = mkOption {
             type = types.str;
             default = "wss://jetstream1.us-west.bsky.network/subscribe";
@@ -791,6 +798,7 @@ in
         "SPINDLE_SERVER_REPO_DIR=${instance.server.repoDir}"
         "SPINDLE_SERVER_HOSTNAME=${instance.server.hostname}"
         "SPINDLE_SERVER_PLC_URL=${instance.server.plcUrl}"
+        "SPINDLE_SERVER_LIAR_PDS=${instance.server.liarPds}"
         "SPINDLE_SERVER_JETSTREAM_ENDPOINT=${instance.server.jetstreamEndpoint}"
         "SPINDLE_SERVER_DEV=${lib.boolToString instance.server.dev}"
         "SPINDLE_SERVER_OWNER=${instance.server.owner}"

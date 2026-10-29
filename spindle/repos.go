@@ -314,6 +314,18 @@ func (s *Spindle) pdsDeclaredRepo(ctx context.Context, owner syntax.DID, rkey st
 	if err != nil {
 		return "", err
 	}
+	declared, err := s.declaredRepoAt(ctx, pds, owner, rkey)
+	if errors.Is(err, knotclient.ErrNotFound) && s.cfg.Server.LiarPds != "" {
+		liar, ok := knotAt(s.cfg.Server.LiarPds)
+		if !ok {
+			return "", fmt.Errorf("liar pds %q isn't a usable url", s.cfg.Server.LiarPds)
+		}
+		return s.declaredRepoAt(ctx, liar, owner, rkey)
+	}
+	return declared, err
+}
+
+func (s *Spindle) declaredRepoAt(ctx context.Context, pds knotclient.Knot, owner syntax.DID, rkey string) (syntax.DID, error) {
 	var declaration org_tangled.RepoDeclaration
 	if err := s.knots.GetRecord(ctx, pds, owner, org_tangled.RepoDeclarationNSID, rkey, &declaration); err != nil {
 		return "", err
