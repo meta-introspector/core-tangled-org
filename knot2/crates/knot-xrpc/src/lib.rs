@@ -14,6 +14,7 @@ pub mod grants;
 pub mod handover;
 pub mod imports;
 pub mod invite_codes;
+pub mod keep_sweep;
 pub mod legacy_admin;
 mod lfs;
 mod locks;

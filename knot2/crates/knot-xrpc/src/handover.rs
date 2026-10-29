@@ -337,6 +337,11 @@ pub(crate) async fn finish<H: HttpTransport, C: Clock>(
             mark_settled(&repo_path).map_err(|error| {
                 XrpcError::internal(format!("settling the finished handover: {error}"))
             })?;
+            let state = Arc::clone(state);
+            let repo = repo.clone();
+            tokio::spawn(async move {
+                crate::keep_sweep::sweep_repo(&state, &repo).await;
+            });
             Ok(records)
         }
         Err(error) => {

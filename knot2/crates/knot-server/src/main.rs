@@ -796,12 +796,16 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         ));
         tracing::info!("import worker running");
     }
-    tokio::spawn(knot_xrpc::handover::run_boot(
-        Arc::clone(&xrpc_state),
-        shutdown.clone(),
-        foster.clone(),
-        boot_width,
-    ));
+    {
+        let state = Arc::clone(&xrpc_state);
+        let shutdown = shutdown.clone();
+        let foster = foster.clone();
+        tokio::spawn(async move {
+            knot_xrpc::handover::run_boot(Arc::clone(&state), shutdown.clone(), foster, boot_width)
+                .await;
+            knot_xrpc::keep_sweep::run(state, shutdown, boot_width).await;
+        });
+    }
     tokio::spawn(allocator::govern_decay(shutdown.clone()));
     let keyfill_task = knot_keyfill::spawn(
         Arc::clone(&index),
