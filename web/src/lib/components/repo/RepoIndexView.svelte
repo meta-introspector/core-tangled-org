@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Code from "$icon/code";
+	import FileText from "$icon/file-text";
 	import FolderTree from "$icon/folder-tree";
 	import GitBranch from "$icon/git-branch";
 	import Logs from "$icon/logs";
@@ -12,6 +13,7 @@
 	import LanguageList from "#lib/components/repo/LanguageList.svelte";
 	import RepoSection from "#lib/components/repo/RepoSection.svelte";
 	import Readme from "#lib/components/repo/Readme.svelte";
+	import ReadmeBody from "#lib/components/repo/ReadmeBody.svelte";
 	import RepoIndexPanelSkeleton from "#lib/components/repo/RepoIndexPanelSkeleton.svelte";
 	import RepoReadmeSkeleton from "#lib/components/repo/RepoReadmeSkeleton.svelte";
 	import TagList from "#lib/components/repo/TagList.svelte";
@@ -21,7 +23,7 @@
 	import Card from "#lib/components/ui/Card.svelte";
 	import type { Settled } from "#lib/api/load.ts";
 	import { hasGit } from "#lib/api/gitclient.ts";
-	import { withImportAvailability } from "#lib/api/repoIndex.ts";
+	import { sidebarOutgrowsFiles, withImportAvailability } from "#lib/api/repoIndex.ts";
 	import type { loadRepoIndex } from "#lib/server/repoIndex.ts";
 	import type { ImportState } from "#lib/api/repo.ts";
 	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
@@ -38,6 +40,13 @@
 	let { repo, data, bobbinUrl, pipelineStatuses, importStatus = null }: Props = $props();
 
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}`);
+
+	const readmePlacement = (content: Awaited<Props["data"]["content"]>) => {
+		if (!content?.readme) return null;
+		const loaded =
+			hasGit(repo) && withImportAvailability(content.availability, importStatus) === "ok";
+		return loaded && sidebarOutgrowsFiles(content) ? "beside-files" : "below";
+	};
 </script>
 
 <Pending>
@@ -109,19 +118,27 @@
 			<div
 				class="grid grid-cols-1 border-t border-border-default md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]"
 			>
-				<RepoSection
-					class="pb-2 md:border-r md:border-border-default"
-					title="Files"
-					icon={FolderTree}
-					bodyClass="-mx-1.5"
+				<div
+					class="flex min-w-0 flex-col divide-y divide-border-default md:border-r md:border-border-default"
 				>
-					<FileTree
-						ownerHandle={repo.ownerHandle}
-						repoName={repo.name}
-						ref={content.ref}
-						entries={content.files}
-					/>
-				</RepoSection>
+					<RepoSection class="pb-2" title="Files" icon={FolderTree} bodyClass="-mx-1.5">
+						<FileTree
+							ownerHandle={repo.ownerHandle}
+							repoName={repo.name}
+							ref={content.ref}
+							entries={content.files}
+						/>
+					</RepoSection>
+
+					{#if readmePlacement(content) === "beside-files" && content.readme}
+						<RepoSection title={content.readme.filename} icon={FileText}>
+							<Pending>
+								{@const body = await data.readmeBody}
+								<ReadmeBody contents={body.contents} html={body.html} />
+							</Pending>
+						</RepoSection>
+					{/if}
+				</div>
 
 				<div class="hidden flex-col divide-y divide-border-default md:flex">
 					{#if content.commits.length > 0}
@@ -193,8 +210,9 @@
 		<RepoReadmeSkeleton />
 	{/snippet}
 
-	{@const readme = (await data.content)?.readme}
-	{#if readme}
+	{@const content = await data.content}
+	{@const readme = content?.readme}
+	{#if readme && readmePlacement(content) === "below"}
 		{@const body = await data.readmeBody}
 		<Readme filename={readme.filename} contents={body.contents} html={body.html} />
 	{/if}

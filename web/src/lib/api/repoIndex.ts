@@ -4,7 +4,13 @@ import { resolveMiniDoc } from "#lib/api/identity.ts";
 import { branches as gitBranches, type GitTarget } from "#lib/api/gitclient.ts";
 import { orNull } from "#lib/api/load.ts";
 import { branchSummaries, type ImportState } from "#lib/api/repo.ts";
-import type { CommitSummary, LanguageSlice } from "#lib/components/repo/types.ts";
+import type {
+	BranchSummary,
+	CommitSummary,
+	LanguageSlice,
+	TagSummary,
+	TreeEntrySummary
+} from "#lib/components/repo/types.ts";
 
 export const COMMIT_LIMIT = 10;
 export const BRANCH_LIMIT = 5;
@@ -67,6 +73,41 @@ export const toLanguageSlices = (languages: { name: string; size: number }[]): L
 		});
 
 	return slices.sort((a, b) => b.share - a.share);
+};
+
+const FILES_CHROME = 54;
+const FILE_ROW = 28;
+const SECTION_CHROME = 54;
+const COMMIT_ROW = 65;
+const WRAPPED_SUBJECT = 20;
+const SUBJECT_WRAP_LENGTH = 60;
+const BRANCH_ROW = 32;
+const TAG_ROW = 32;
+const TAG_DETAIL_ROW = 54;
+const SIDEBAR_OVERHANG = 1.5;
+
+const sidebarSection = (rowsHeight: number) => (rowsHeight > 0 ? SECTION_CHROME + rowsHeight : 0);
+
+export const sidebarOutgrowsFiles = (content: {
+	files: TreeEntrySummary[];
+	commits: CommitSummary[];
+	branches: BranchSummary[];
+	tags: TagSummary[];
+}): boolean => {
+	const commits = content.commits.reduce(
+		(sum, commit) =>
+			sum + COMMIT_ROW + (commit.subject.length > SUBJECT_WRAP_LENGTH ? WRAPPED_SUBJECT : 0),
+		0
+	);
+	const tags = content.tags.reduce(
+		(sum, tag, index) => sum + (tag.when || index === 0 ? TAG_DETAIL_ROW : TAG_ROW),
+		0
+	);
+	const sidebar =
+		sidebarSection(commits) +
+		sidebarSection(content.branches.length * BRANCH_ROW) +
+		sidebarSection(tags);
+	return sidebar > (FILES_CHROME + content.files.length * FILE_ROW) * SIDEBAR_OVERHANG;
 };
 
 export const repoBranches = async (git: GitTarget) =>

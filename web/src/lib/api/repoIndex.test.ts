@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ClientResponseError } from "#lib/api/client.ts";
 import {
 	classifyRepoAvailability,
+	sidebarOutgrowsFiles,
 	withAuthorHandles,
 	withImportAvailability,
 	type RepoAvailability
@@ -9,8 +10,7 @@ import {
 import type { ImportState } from "#lib/api/repo.ts";
 import type { CommitSummary } from "#lib/components/repo/types.ts";
 
-const notSynced = () =>
-	new ClientResponseError({ status: 404, data: { error: "RepoNotFound" } });
+const notSynced = () => new ClientResponseError({ status: 404, data: { error: "RepoNotFound" } });
 
 describe("classifyRepoAvailability", () => {
 	it("recognizes a repo the mirror has not synced yet", () => {
@@ -172,5 +172,50 @@ describe("withAuthorHandles", () => {
 		);
 		expect(out[0]).toMatchObject({ authorDid: "did:plc:alice" });
 		expect(out[0].authorHandle).toBeUndefined();
+	});
+});
+
+describe("sidebarOutgrowsFiles", () => {
+	const files = (count: number) =>
+		Array.from({ length: count }, (_, index) => ({
+			name: `file${index}`,
+			kind: "file" as const,
+			size: 1
+		}));
+	const commits = (count: number, subject = "s") =>
+		Array.from({ length: count }, (_, index) => commit({ hash: `h${index}`, subject }));
+	const branches = [
+		{ name: "main", hash: "h0", isDefault: true },
+		{ name: "dev", hash: "h1", isDefault: false }
+	];
+	const tags = [{ name: "v0.1.0", commitHash: "h0" }];
+
+	it("moves the readme up for a small repo with a full sidebar", () => {
+		expect(
+			sidebarOutgrowsFiles({ files: files(8), commits: commits(10), branches, tags })
+		).toBe(true);
+	});
+
+	it("keeps the layout once the file list nears the sidebar height", () => {
+		expect(
+			sidebarOutgrowsFiles({ files: files(28), commits: commits(10), branches, tags })
+		).toBe(false);
+	});
+
+	it("keeps the layout for a young repo with a short sidebar", () => {
+		expect(
+			sidebarOutgrowsFiles({
+				files: files(8),
+				commits: commits(3),
+				branches: branches.slice(0, 1),
+				tags: []
+			})
+		).toBe(false);
+	});
+
+	it("counts wrapping commit subjects as taller rows", () => {
+		const input = { files: files(22), branches, tags };
+		expect(sidebarOutgrowsFiles({ ...input, commits: commits(10) })).toBe(false);
+		expect(sidebarOutgrowsFiles({ ...input, commits: commits(10, "x".repeat(70)) })).toBe(true);
 	});
 });
