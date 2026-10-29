@@ -293,6 +293,9 @@
 							>
 								Strings
 							</DropdownItem>
+							<DropdownItem href={resolve("/settings/organizations")} icon={Building2}
+								>Organizations</DropdownItem
+							>
 							<DropdownItem href={resolve("/settings")} icon={Cog}
 								>Settings</DropdownItem
 							>
