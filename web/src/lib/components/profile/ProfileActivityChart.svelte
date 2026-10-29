@@ -98,7 +98,20 @@
 			}
 		};
 	};
+
+	let pointerInside = $state(false);
+	let shiftHeld = $state(false);
+	let hoveredMetric = $state<ActivityMetric | null>(null);
+	const trackPointer = (event: PointerEvent) => {
+		pointerInside = true;
+		shiftHeld = event.shiftKey;
+	};
+	const trackShift = (event: KeyboardEvent) => {
+		shiftHeld = event.shiftKey;
+	};
 </script>
+
+<svelte:window onkeydown={trackShift} onkeyup={trackShift} onblur={() => (shiftHeld = false)} />
 
 <section class="space-y-xs">
 	<h2 class="px-xs typography-paragraph-regular font-medium">Activity</h2>
@@ -114,13 +127,16 @@
 			<div
 				class="relative bg-background-default"
 				style={`width:${layout.width}px;height:${layout.height}px`}
+				role="presentation"
+				onpointermove={trackPointer}
+				onpointerleave={() => (pointerInside = false)}
 			>
 				<div
 					class="absolute top-0 right-0 h-full bg-background-subtle"
 					style={`width:${layout.columns.at(-1)!.width}px`}
 				></div>
 				<svg
-					class="pointer-events-none absolute inset-0 size-full opacity-25"
+					class="pointer-events-none absolute inset-0 size-full"
 					viewBox={`0 0 ${layout.width} ${layout.height}`}
 					fill="none"
 					aria-hidden="true"
@@ -129,10 +145,15 @@
 						{#each layout.segments[metric.key] as segment, index (index)}
 							<path
 								d={segment.d}
-								class={segment.rising
-									? "stroke-foreground-success"
-									: "stroke-foreground-danger"}
+								class="transition-[stroke-opacity] duration-200 ease-out {segment.rising
+									? 'stroke-foreground-success'
+									: 'stroke-foreground-danger'}"
 								stroke-width="1"
+								stroke-opacity={hoveredMetric === null
+									? 0.25
+									: hoveredMetric === metric.key
+										? 0.9
+										: 0.08}
 							/>
 						{/each}
 					{/each}
@@ -147,7 +168,7 @@
 						style={`left:${column.left}px;width:${column.width}px`}
 					>
 						<span
-							class="absolute bottom-2 left-2 rounded-md px-xs py-3xs typography-paragraph-regular {monthIndex ===
+							class="absolute bottom-2 left-2 cursor-default rounded-md px-xs py-3xs typography-paragraph-regular {monthIndex ===
 							5
 								? 'border border-border-subtle bg-background-default text-foreground-default'
 								: 'text-foreground-muted'}"
@@ -168,37 +189,50 @@
 									? "up"
 									: "down"}
 						{@const current = monthIndex === 5}
+						{@const revealed =
+							current || hoveredMetric === metric.key || (pointerInside && shiftHeld)}
 						<div
-							class="group/stat absolute z-10 flex h-7 -translate-y-1/2 items-center gap-xs rounded-md px-2xs py-3xs typography-paragraph-regular transition-colors duration-150 ease-out hover:z-20 {current
+							class="absolute z-10 flex h-7 -translate-y-1/2 cursor-default items-center rounded-md px-2xs py-3xs typography-paragraph-regular transition-colors duration-150 ease-out hover:z-20 {current
 								? 'bg-background-subtle text-foreground-default'
-								: 'bg-background-default text-foreground-muted hover:text-foreground-default'}"
+								: `bg-background-default select-none ${revealed ? 'text-foreground-default' : 'text-foreground-muted'}`}"
 							style={`left:${point.x}px;top:${point.y}px`}
 							data-metric={metric.key}
 							data-month={monthIndex}
+							role="presentation"
+							onpointerenter={() => (hoveredMetric = metric.key)}
+							onpointerleave={() => (hoveredMetric = null)}
 						>
 							<Icon class="size-3.5 shrink-0" aria-hidden="true" />
-							<span class="flex items-center whitespace-nowrap">
-								{formatCount(point.value)}
-								{#if current}
-									<span class="whitespace-pre">
-										{` ${nameOf(point.value, metric)}`}
+							<span
+								class="grid transition-[grid-template-columns,opacity] duration-200 ease-out {revealed
+									? 'grid-cols-[1fr] opacity-100'
+									: 'grid-cols-[0fr] opacity-0'}"
+							>
+								<span class="min-w-0 overflow-hidden">
+									<span class="flex items-center pl-xs whitespace-nowrap">
+										{formatCount(point.value)}
+										{#if current}
+											<span class="whitespace-pre">
+												{` ${nameOf(point.value, metric)}`}
+											</span>
+										{/if}
 									</span>
-								{/if}
+								</span>
 							</span>
 							{#if trend === "flat"}
-								<Minus class="size-3" aria-hidden="true" />
+								<Minus class="ml-xs size-3 shrink-0" aria-hidden="true" />
 							{:else if trend === "up"}
 								<ArrowUpRight
-									class="size-3 transition-colors duration-150 ease-out {current
+									class="ml-xs size-3 shrink-0 transition-colors duration-150 ease-out {revealed
 										? 'text-foreground-success'
-										: 'group-hover/stat:text-foreground-success'}"
+										: ''}"
 									aria-hidden="true"
 								/>
 							{:else}
 								<ArrowDownRight
-									class="size-3 transition-colors duration-150 ease-out {current
+									class="ml-xs size-3 shrink-0 transition-colors duration-150 ease-out {revealed
 										? 'text-foreground-danger'
-										: 'group-hover/stat:text-foreground-danger'}"
+										: ''}"
 									aria-hidden="true"
 								/>
 							{/if}
