@@ -227,7 +227,7 @@
 								>Edit profile</Button
 							>
 						{:else}
-							<div class="min-w-23">
+							<div class="min-w-23 shrink-0">
 								<FollowButton
 									profileDid={identity.did}
 									initialRkey={viewerFollowRkey}

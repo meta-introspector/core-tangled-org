@@ -161,13 +161,13 @@
 		};
 	};
 
-	const vouchers = [
-		{ did: "did:plc:erin", handle: "erin.tngl.sh", kind: "vouch" },
-		{ did: "did:plc:frank", handle: "frank.tngl.sh", kind: "vouch" },
-		{ did: "did:plc:alice", handle: "alice.tngl.sh", kind: "denounce" }
-	];
 	const VOUCH_DELAY = 400;
-	const installLateVouches = () => {
+	const installLateVouches = (viewerKind: "vouch" | "denounce") => () => {
+		const vouchers = [
+			{ did: "did:plc:erin", handle: "erin.tngl.sh", kind: "vouch" },
+			{ did: "did:plc:frank", handle: "frank.tngl.sh", kind: "vouch" },
+			{ did: "did:plc:alice", handle: "alice.tngl.sh", kind: viewerKind }
+		];
 		const restore = installFetchMock();
 		const original = window.fetch;
 		window.fetch = async (input, init) => {
@@ -218,6 +218,15 @@
 		expect(Math.max(...lefts) - Math.min(...lefts)).toBeLessThan(0.5);
 		expect(tops.at(-1)).toBeGreaterThan(tops[0]!);
 		expectSteady(tops);
+	};
+	const followAndVouchApart = async ({ canvas }: PlayContext) => {
+		await Promise.all([...document.fonts].map((font) => font.load()));
+		const vouch = canvas.getByTestId("vouchTrigger");
+		await waitFor(() => expect(vouch).toHaveAttribute("data-standing", "vouch"));
+		const follow = canvas.getByRole("button", { name: "Unfollow" });
+		expect(follow.getBoundingClientRect().right).toBeLessThanOrEqual(
+			vouch.getBoundingClientRect().left
+		);
 	};
 
 	const ownProfile = { auth: { accounts: [{ did: identity.did, handle: identity.handle }] } };
@@ -331,7 +340,7 @@
 <Story
 	name="Network vouches arrive"
 	asChild
-	beforeEach={installLateVouches}
+	beforeEach={installLateVouches("denounce")}
 	parameters={{ auth: { respond: mintServiceAuth } }}
 	play={vouchesArrive}
 >
@@ -340,6 +349,25 @@
 		{profile}
 		loadedCounts={counts}
 		notJoined={false}
+		bobbinUrl="https://bobbin.example.test"
+		activeTab="overview"
+		{content}
+	/>
+</Story>
+
+<Story
+	name="Following and vouched"
+	asChild
+	beforeEach={installLateVouches("vouch")}
+	parameters={{ auth: { respond: mintServiceAuth } }}
+	play={followAndVouchApart}
+>
+	<ProfileChrome
+		{identity}
+		{profile}
+		loadedCounts={counts}
+		notJoined={false}
+		viewerFollowRkey="3lfollow"
 		bobbinUrl="https://bobbin.example.test"
 		activeTab="overview"
 		{content}
