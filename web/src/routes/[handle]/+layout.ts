@@ -114,7 +114,8 @@ export const load: LayoutLoad = async (event) => {
 
 	const notJoinedPromise = stream(
 		Promise.all([profilePromise, countsPromise]).then(
-			([profile, counts]) => !profile && Object.values(counts).every((n) => n === 0)
+			([profile, { repos, strings, stars, following }]) =>
+				!profile && repos + strings + stars + following === 0
 		)
 	);
 
