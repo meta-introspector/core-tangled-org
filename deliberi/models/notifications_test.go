@@ -73,3 +73,26 @@ func TestRepoIsNamedByItsOwnersHandle(t *testing.T) {
 		t.Errorf("URL = %q, want /tangled.org/core/issues/749", got)
 	}
 }
+
+func TestIssueAndPullLinksUseTheRecordKeyOfAnAtURI(t *testing.T) {
+	dir := identity.NewMockDirectory()
+	dir.Insert(identity.Identity{DID: syntax.DID("did:plc:owner"), Handle: syntax.Handle("tangled.org")})
+	res := idresolver.NewMockResolver(dir)
+
+	for kind, want := range map[EntityKind]string{
+		EntityKindIssue: "/tangled.org/core/issues/4604",
+		EntityKindPull:  "/tangled.org/core/pulls/4604",
+	} {
+		n := &Notification{
+			Type:       NotificationTypeIssueCreated,
+			RepoDid:    "did:plc:repo",
+			RepoOwner:  "did:plc:owner",
+			RepoName:   "core",
+			EntityAt:   "at://did:plc:j5hmlfdrwkvtxm7cjmu7j2is/org.tangled.track.ticket/4604",
+			EntityKind: kind,
+		}
+		if got := n.URL(res); got != want {
+			t.Errorf("URL = %q, want %q", got, want)
+		}
+	}
+}

@@ -143,11 +143,20 @@ func (n *Notification) URL(res *idresolver.Resolver) string {
 	switch {
 	case n.EntityAt == "":
 	case n.EntityKind == EntityKindIssue:
-		return fmt.Sprintf("/%s/%s/issues/%s", repoHandle, slug, n.EntityAt)
+		return fmt.Sprintf("/%s/%s/issues/%s", repoHandle, slug, entityID(n.EntityAt))
 	case n.EntityKind == EntityKindPull:
-		return fmt.Sprintf("/%s/%s/pulls/%s", repoHandle, slug, n.EntityAt)
+		return fmt.Sprintf("/%s/%s/pulls/%s", repoHandle, slug, entityID(n.EntityAt))
 	}
 	return fmt.Sprintf("/%s/%s", repoHandle, slug)
+}
+
+// the web app routes issues and pulls by their record key, but the entity is
+// often stored as the record's full at-uri
+func entityID(entity string) string {
+	if uri, err := syntax.ParseATURI(entity); err == nil && uri.RecordKey() != "" {
+		return uri.RecordKey().String()
+	}
+	return entity
 }
 
 func Category(t NotificationType) string {
