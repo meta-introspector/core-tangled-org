@@ -1,3 +1,5 @@
+import { untrack } from "svelte";
+
 type ActionState<T> =
 	| { kind: "idle" }
 	| { kind: "loading" }
@@ -19,7 +21,7 @@ const create = <T, Args extends unknown[] = []>(
 	const run: Operation<void, Args> = async (...nextArgs) => {
 		const currentRevision = ++revision;
 		args = nextArgs;
-		state = { kind: "loading" };
+		if (untrack(() => state.kind) !== "loading") state = { kind: "loading" };
 		try {
 			const value = await operation(...nextArgs);
 			if (currentRevision !== revision) return;
