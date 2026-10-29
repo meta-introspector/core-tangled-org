@@ -1,10 +1,10 @@
 <script lang="ts">
 	import FileText from "$icon/file-text";
 	import PanelHeader from "#lib/components/repo/PanelHeader.svelte";
-	import ReadmeBody from "#lib/components/repo/ReadmeBody.svelte";
 	import LayerCard from "#lib/components/ui/LayerCard.svelte";
 	import LayerCardPrimary from "#lib/components/ui/LayerCardPrimary.svelte";
 	import LayerCardSecondary from "#lib/components/ui/LayerCardSecondary.svelte";
+	import { mermaidDiagrams } from "#lib/components/ui/mermaidDiagrams.ts";
 
 	interface Props {
 		filename: string;
@@ -20,6 +20,20 @@
 		<PanelHeader title={filename} icon={FileText} />
 	</LayerCardSecondary>
 	<LayerCardPrimary padding="none">
-		<ReadmeBody {contents} {html} class="px-xl py-md" />
+		{#if html}
+			<div
+				data-testid="renderedMarkdownBody"
+				class="markup overflow-x-auto px-xl py-md"
+				use:mermaidDiagrams={html}
+			>
+				<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
+				{@html html}
+			</div>
+		{:else}
+			<div class="overflow-x-auto px-xl py-md">
+				<pre
+					class="typography-monospace-small whitespace-pre text-foreground-default">{contents}</pre>
+			</div>
+		{/if}
 	</LayerCardPrimary>
 </LayerCard>
