@@ -124,6 +124,47 @@ async fn a_mirror_procedure_without_a_bearer_never_reaches_the_mirror() {
     assert!(paths(&h.mirror).await.is_empty());
 }
 
+async fn get_archive(h: &Harness, rev: &str) -> http::Response<Body> {
+    let uri = format!(
+        "/xrpc/org.tangled.temp.git.getArchive?repo={REPO_DID}&ref={rev}&format=zip&prefix=src%2Fkelp"
+    );
+    router(h.state.clone())
+        .oneshot(
+            Request::builder()
+                .uri(uri)
+                .extension(ConnectInfo(SOCKET))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .expect("router infallible")
+}
+
+#[tokio::test]
+async fn an_archive_redirects_to_the_mirror_without_passing_through() {
+    let h = Harness::new().await;
+    let commit = "6f1d3a2b4c5d6e7f8091a2b3c4d5e6f708192a3b";
+    for (rev, cache) in [(commit, "public, max-age=86400"), ("main", "no-cache")] {
+        let resp = get_archive(&h, rev).await;
+        assert_eq!(resp.status(), StatusCode::FOUND, "{rev}");
+        let location = Url::parse(resp.headers()["location"].to_str().unwrap()).unwrap();
+        assert_eq!(
+            location.as_str().split('?').next().unwrap(),
+            format!("{}/xrpc/org.tangled.temp.git.getArchive", h.mirror.uri()),
+        );
+        let query: Vec<(String, String)> = location.query_pairs().into_owned().collect();
+        let want = [
+            ("repo", REPO_DID),
+            ("ref", rev),
+            ("format", "zip"),
+            ("prefix", "src/kelp"),
+        ];
+        assert_eq!(query, want.map(|(k, v)| (k.to_owned(), v.to_owned())));
+        assert_eq!(resp.headers()["cache-control"], cache, "{rev}");
+    }
+    assert!(paths(&h.mirror).await.is_empty());
+}
+
 #[tokio::test]
 async fn a_cross_repo_mirror_query_forwards_every_repo() {
     let h = Harness::new().await;

@@ -12,7 +12,7 @@ use axum::{
         header::{
             ACCEPT_RANGES, AUTHORIZATION, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_ENCODING,
             CONTENT_LENGTH, CONTENT_RANGE, CONTENT_SECURITY_POLICY, CONTENT_TYPE, ETAG,
-            IF_MODIFIED_SINCE, IF_NONE_MATCH, IF_RANGE, LAST_MODIFIED, RANGE,
+            IF_MODIFIED_SINCE, IF_NONE_MATCH, IF_RANGE, LAST_MODIFIED, LOCATION, RANGE,
             X_CONTENT_TYPE_OPTIONS,
         },
         request::Parts,
@@ -692,7 +692,6 @@ const MIRROR_PROXIED_NSIDS: &[&str] = &[
     "sh.tangled.git.temp2.getInterdiff",
     "sh.tangled.git.temp2.mergeCheck",
     "org.tangled.temp.git.formatPatch",
-    "org.tangled.temp.git.getArchive",
     "org.tangled.temp.git.getBlob",
     "org.tangled.temp.git.getBranch",
     "org.tangled.temp.git.getEntry",
@@ -737,6 +736,7 @@ type ProxyParams = Vec<(String, String)>;
 fn mirror_routes() -> Router<AppState> {
     let reads = register_proxied(Router::new(), MIRROR_PROXIED_NSIDS, proxy_mirror_handler);
     let reads = register_proxied(reads, &[LIST_TAGS], list_tags_with_artifacts);
+    let reads = register_proxied(reads, &[GET_ARCHIVE], redirect_to_mirror);
     register_mirror_writes(reads)
 }
 
@@ -3682,6 +3682,13 @@ async fn proxy_mirror_handler(
         .map(upstream_to_axum)
 }
 
+fn configured_mirror(state: &AppState) -> Result<&MirrorProxy, XrpcError> {
+    state
+        .mirror
+        .as_deref()
+        .ok_or_else(|| XrpcError::UpstreamUnavailable("mirror.url is unset".into()))
+}
+
 async fn forward_to_mirror(
     state: &AppState,
     headers: &HeaderMap,
@@ -3689,10 +3696,7 @@ async fn forward_to_mirror(
     params: &ProxyParams,
     nsid: &Nsid<DefaultStr>,
 ) -> Result<ProxyResponse, XrpcError> {
-    let mirror = state
-        .mirror
-        .as_ref()
-        .ok_or_else(|| XrpcError::UpstreamUnavailable("mirror.url is unset".into()))?;
+    let mirror = configured_mirror(state)?;
     let allowed = filter_request_headers(headers, socket, &state.client_address);
     let forward: Vec<(&str, &str)> = params
         .iter()
@@ -3702,6 +3706,40 @@ async fn forward_to_mirror(
         .forward_raw(nsid, &forward, allowed)
         .await
         .map_err(map_proxy_error)
+}
+
+const GET_ARCHIVE: &str = "org.tangled.temp.git.getArchive";
+// the archive behind the redirect never changes. only the mirror's url can
+const PINNED_REDIRECT_CACHE: &str = "public, max-age=86400";
+
+fn is_object_id(rev: &str) -> bool {
+    matches!(rev.len(), 40 | 64) && rev.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+// archives can run to a gigabyte. the client fetches them from the mirror itself
+async fn redirect_to_mirror(
+    state: AppState,
+    _headers: HeaderMap,
+    _socket: SocketPeer,
+    params: ProxyParams,
+    nsid: Nsid<DefaultStr>,
+) -> Result<Response, XrpcError> {
+    let mut location = configured_mirror(&state)?.host().xrpc_url(&nsid);
+    location.query_pairs_mut().extend_pairs(&params);
+    let pinned = params.iter().any(|(k, v)| k == "ref" && is_object_id(v));
+    let cache = if pinned {
+        PINNED_REDIRECT_CACHE
+    } else {
+        "no-cache"
+    };
+    Ok((
+        StatusCode::FOUND,
+        [
+            (LOCATION, location.to_string()),
+            (CACHE_CONTROL, cache.to_owned()),
+        ],
+    )
+        .into_response())
 }
 
 const LIST_TAGS: &str = "org.tangled.temp.git.listTags";
@@ -3839,10 +3877,7 @@ async fn proxy_mirror_write_handler(
     body: Bytes,
     nsid: Nsid<DefaultStr>,
 ) -> Result<Response, XrpcError> {
-    let mirror = state
-        .mirror
-        .as_ref()
-        .ok_or_else(|| XrpcError::UpstreamUnavailable("mirror.url is unset".into()))?;
+    let mirror = configured_mirror(&state)?;
     let token = headers
         .get(AUTHORIZATION)
         .ok_or_else(|| XrpcError::AuthRequired("the mirror needs a service-auth token".into()))?;
