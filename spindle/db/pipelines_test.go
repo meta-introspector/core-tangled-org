@@ -27,6 +27,12 @@ func seedPipeline(t *testing.T, d *DB, rkey, repoDid, kind string) {
 		tm.PullRequest = &workflow.PullRequestTriggerData{SourceSha: "sha-" + rkey, SourceBranch: "feature", TargetBranch: "main"}
 	case "manual":
 		tm.Manual = &workflow.ManualTriggerData{Sha: "sha-" + rkey}
+	case "schedule":
+		tm.Schedule = &workflow.ScheduleTriggerData{
+			Sha:         "sha-" + rkey,
+			Ref:         "refs/heads/main",
+			ScheduledAt: "2026-08-10T09:00:00Z",
+		}
 	}
 	raw := workflow.PipelineSpec{
 		TriggerMetadata: tm,
@@ -49,16 +55,18 @@ func TestQueryPipelines_FilterByKind(t *testing.T) {
 	seedPipeline(t, d, "p-push", repo, "push")
 	seedPipeline(t, d, "p-pull", repo, "pull_request")
 	seedPipeline(t, d, "p-manual", repo, "manual")
+	seedPipeline(t, d, "p-schedule", repo, "schedule")
 
 	cases := []struct {
 		kinds     []string
 		wantTotal int64
 		wantKinds []string
 	}{
-		{nil, 3, []string{"manual", "pull_request", "push"}},
+		{nil, 4, []string{"manual", "pull_request", "push", "schedule"}},
 		{[]string{"push"}, 1, []string{"push"}},
 		{[]string{"pull_request"}, 1, []string{"pull_request"}},
 		{[]string{"manual"}, 1, []string{"manual"}},
+		{[]string{"schedule"}, 1, []string{"schedule"}},
 		{[]string{"push", "pull_request"}, 2, []string{"pull_request", "push"}},
 	}
 

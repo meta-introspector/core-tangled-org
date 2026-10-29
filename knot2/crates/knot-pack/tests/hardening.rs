@@ -929,15 +929,9 @@ fn v2_sideband_all_band_frames_negotiation_and_packfile_uris() {
     .unwrap();
     let plain_uri_payloads = pkt_payloads(&plain_uris);
     assert!(
-        plain(&plain_uri_payloads, b"packfile-uris\n"),
-        "without sideband-all packfile-uris header is a plain pkt-line, not band 1"
-    );
-    assert!(
-        plain(
-            &plain_uri_payloads,
-            format!("{packhash} {uri}\n").as_bytes()
-        ),
-        "configured blob uri must be advertised verbatim"
+        !plain(&plain_uri_payloads, b"packfile-uris\n")
+            && !banded(&plain_uri_payloads, b"packfile-uris\n"),
+        "packfile-uris are ignored without sideband-all"
     );
 
     let banded_uris = knot_pack::upload_pack(

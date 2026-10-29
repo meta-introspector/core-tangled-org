@@ -52,6 +52,10 @@ Import `nixosModules.spindle` from the Tangled flake:
 }
 ```
 
+The module enables the `vhost`, `vsock` and `vhost_vsock` kernel
+modules and puts `qemu`, `e2fsprogs`, `slirp4netns`, `iproute2` and
+`util-linux` on the service's `PATH`.
+
 Put it behind an HTTPS reverse proxy to port 6555 that passes websocket
 upgrades and sends CORS headers. State lives in `/var/lib/spindle`, and
 secrets such as AWS credentials go in `environmentFile`.

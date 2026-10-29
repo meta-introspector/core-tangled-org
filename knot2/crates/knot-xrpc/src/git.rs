@@ -85,4 +85,13 @@ mod tests {
     fn every_reserved_byte_in_a_component_is_percent_encoded() {
         assert_eq!(encode_ref_component("a:b~c%d"), "a%3ab%7ec%25d");
     }
+    #[test]
+    fn encoding_is_injective() {
+        assert_ne!(
+            encode_ref_component("did:web:knot:conch"),
+            encode_ref_component("did:web:knot-conch")
+        );
+        assert_ne!(encode_ref_component("a%3ab"), encode_ref_component("a:b"));
+        assert_eq!(encode_ref_component("a%3ab"), "a%253ab");
+    }
 }
