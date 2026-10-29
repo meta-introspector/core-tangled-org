@@ -1,6 +1,6 @@
 import { describe, it, expect } from "bun:test";
 import worker, { decodePayload } from "../index";
-import { formatAvatarUrl } from "../components/shared/avatar";
+import { avatarDid, formatAvatarUrl } from "../components/shared/avatar";
 
 describe("worker fetch and GET payload decoding", () => {
   it("decodes JSON payload directly", () => {
@@ -56,6 +56,25 @@ describe("worker fetch and GET payload decoding", () => {
     ).toBe("data:image/jpeg;base64,123");
 
     expect(formatAvatarUrl(undefined)).toBeUndefined();
+  });
+
+  it("reads the did out of tangled avatar URLs", () => {
+    expect(
+      avatarDid("https://tangled.org/avatar/did%3Aplc%3A123?size=256&format=jpeg"),
+    ).toBe("did:plc:123");
+    expect(avatarDid("https://next.tangled.org/avatar/did%3Aweb%3Aa.b?size=256")).toBe(
+      "did:web:a.b",
+    );
+    expect(avatarDid("https://avatar.tangled.sh/sig/did:plc:123?size=256")).toBe(
+      "did:plc:123",
+    );
+    expect(avatarDid("https://avatar-dev.tangled.org/sig/did:plc:123")).toBe(
+      "did:plc:123",
+    );
+    expect(avatarDid("https://example.com/did:plc:123")).toBeUndefined();
+    expect(avatarDid("https://tangled.org/avatar/")).toBeUndefined();
+    expect(avatarDid("data:image/jpeg;base64,123")).toBeUndefined();
+    expect(avatarDid(undefined)).toBeUndefined();
   });
 
   it("accepts payloads without optional avatarUrl or createdAt", async () => {

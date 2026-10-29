@@ -59,8 +59,11 @@ export const gradientFor = (seed: string): Gradient => {
 	return { angle, stops, glow };
 };
 
-const rgb = (hex: string) =>
-	[1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16)).join(" ");
+// ogre's satori reads rgb(r g b / 0) as opaque black but handles hex alpha
+const alpha = (opacity: number) =>
+	Math.round(opacity * 255)
+		.toString(16)
+		.padStart(2, "0");
 
 // the same picture as the worker's svg, as a css background-image
 export const gradientCss = (seed: string): string => {
@@ -72,10 +75,9 @@ export const gradientCss = (seed: string): string => {
 		.map((s) => `${s.color} ${round(50 + (s.offset - 50) * scale)}%`)
 		.join(", ");
 	const radius = round(glow.r * 100);
-	const color = rgb(glow.color);
 	return (
 		`radial-gradient(${radius}% ${radius}% at ${round(glow.x * 100)}% ${round(glow.y * 100)}%, ` +
-		`rgb(${color} / ${glow.opacity}), rgb(${color} / 0)), ` +
+		`${glow.color}${alpha(glow.opacity)}, ${glow.color}00), ` +
 		`linear-gradient(${(angle + 135) % 360}deg, ${linear})`
 	);
 };

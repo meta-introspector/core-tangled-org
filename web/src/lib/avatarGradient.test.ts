@@ -37,7 +37,7 @@ describe("gradientFor", () => {
 describe("gradientCss", () => {
 	it.each(dids)("is a radial glow over a linear gradient for %s", (did) => {
 		expect(gradientCss(did)).toMatch(
-			/^radial-gradient\(\d+(\.\d+)?% \d+(\.\d+)?% at [\d.]+% [\d.]+%, rgb\(\d+ \d+ \d+ \/ [\d.]+\), rgb\(\d+ \d+ \d+ \/ 0\)\), linear-gradient\(\d+deg, (#[0-9a-f]{6} -?[\d.]+%(, )?)+\)$/
+			/^radial-gradient\(\d+(\.\d+)?% \d+(\.\d+)?% at [\d.]+% [\d.]+%, #[0-9a-f]{8}, #[0-9a-f]{6}00\), linear-gradient\(\d+deg, (#[0-9a-f]{6} -?[\d.]+%(, )?)+\)$/
 		);
 	});
 

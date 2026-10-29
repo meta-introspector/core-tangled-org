@@ -85,11 +85,13 @@ export function PullRequestCard(data: PullRequestCardData) {
         </Col>
 
         <Row style={{ gap: 16 }}>
-          <FilesChangedPill
-            filesChanged={data.filesChanged}
-            additions={data.additions}
-            deletions={data.deletions}
-          />
+          {data.filesChanged !== undefined ? (
+            <FilesChangedPill
+              filesChanged={data.filesChanged}
+              additions={data.additions ?? 0}
+              deletions={data.deletions ?? 0}
+            />
+          ) : null}
           <IconChip Icon={RefreshCw}>
             {data.rounds} {data.rounds <= 1 ? "round" : "rounds"}
           </IconChip>

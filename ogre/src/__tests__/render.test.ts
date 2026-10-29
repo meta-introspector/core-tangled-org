@@ -1,4 +1,4 @@
-import { test, describe, beforeAll } from "bun:test";
+import { test, describe, beforeAll, expect, spyOn } from "bun:test";
 import { writeFileSync, mkdirSync, readFileSync } from "fs";
 import { join } from "path";
 import { h, type VNode } from "preact";
@@ -12,6 +12,8 @@ import { CommitCard } from "../components/cards/commit";
 import { FileCard } from "../components/cards/file";
 import { TagCard } from "../components/cards/tag";
 import { PipelineCard } from "../components/cards/pipeline";
+import { Avatar } from "../components/shared/avatar";
+import { COLORS } from "../components/shared/constants";
 import {
   repositoryCardSchema,
   issueCardSchema,
@@ -69,6 +71,7 @@ const renderAndSave = async <P>(component: VNode<P>, filename: string) => {
   const { svg, png } = await renderCard(component as VNode);
   saveSvg(filename.replace(".png", ".svg"), svg);
   savePng(filename, png);
+  return svg;
 };
 
 describe("repository card", () => {
@@ -153,6 +156,29 @@ describe("pull request cards", () => {
     );
   });
 
+  test("renders pull request without diff stats", async () => {
+    const { filesChanged, additions, deletions, ...data } =
+      createPullRequestData(avatarDataUri, { rounds: 1 });
+    const validated = pullRequestCardSchema.parse(data);
+    expect(validated.filesChanged).toBeUndefined();
+    const svg = await renderAndSave(
+      h(PullRequestCard, validated),
+      "pull-request-card-no-diff.png",
+    );
+    expect(svg).not.toContain(COLORS.diff.additions.text);
+  });
+
+  test("renders pull request with diff stats", async () => {
+    const validated = pullRequestCardSchema.parse(
+      createPullRequestData(avatarDataUri),
+    );
+    const svg = await renderAndSave(
+      h(PullRequestCard, validated),
+      "pull-request-card-diff.png",
+    );
+    expect(svg).toContain(COLORS.diff.additions.text);
+  });
+
   test("renders pull request with long title", async () => {
     const data = createLongTitlePullRequestData(avatarDataUri, {
       pullRequestNumber: 42,
@@ -173,6 +199,29 @@ describe("pull request cards", () => {
       h(PullRequestCard, validated),
       "pull-request-card-long-handle.png",
     );
+  });
+});
+
+describe("avatar", () => {
+  test("shows the did's gradient when the image fails to load", async () => {
+    const fetch = spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("blob not found", { status: 400 }),
+    );
+    const svg = await renderAndSave(
+      h(Avatar, {
+        src: "https://avatar.tangled.sh/sig/did:plc:3rwz3xfw2crswgifqgc3g7zh?size=256",
+        size: 120,
+      }),
+      "avatar-failed.png",
+    ).finally(() => fetch.mockRestore());
+    expect(svg).toContain("<linearGradient");
+    expect(svg).toContain("<radialGradient");
+    expect(svg).not.toMatch(/stop-color="rgb\(\d+ /);
+  });
+
+  test("draws no gradient without a did", async () => {
+    const svg = await renderAndSave(h(Avatar, { size: 120 }), "avatar-none.png");
+    expect(svg).not.toContain("Gradient");
   });
 });
 
