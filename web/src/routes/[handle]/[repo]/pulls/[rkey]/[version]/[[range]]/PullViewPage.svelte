@@ -453,9 +453,24 @@
 	const DISCUSSION_WIDTH = 336;
 	const DISCUSSION_MIN_WIDTH = 336;
 	const DISCUSSION_MAX_WIDTH = 800;
+	const DISCUSSION_WIDTH_KEY = "tangled.pullDiscussionWidth";
 	let discussionWidth = $state(DISCUSSION_WIDTH);
-	let discussionSized = $state(false);
-	let discussionColumn = $state<HTMLElement>();
+
+	$effect(() => {
+		const stored = Number(localStorage.getItem(DISCUSSION_WIDTH_KEY));
+		if (stored >= DISCUSSION_MIN_WIDTH && stored <= DISCUSSION_MAX_WIDTH) {
+			discussionWidth = stored;
+		}
+	});
+
+	const setDiscussionWidth = (width: number) => {
+		discussionWidth = width;
+		try {
+			localStorage.setItem(DISCUSSION_WIDTH_KEY, String(width));
+		} catch {
+			return;
+		}
+	};
 	let showChangeIds = $state(true);
 	let formHeight = $state(0);
 
@@ -479,12 +494,6 @@
 		const root = document.documentElement;
 		root.style.setProperty("--pull-dock", `${formHeight}px`);
 		return () => root.style.removeProperty("--pull-dock");
-	});
-
-	$effect(() => {
-		if (discussionSized || narrow.current || !discussionColumn) return;
-		discussionWidth = Math.round(discussionColumn.getBoundingClientRect().width);
-		discussionSized = true;
 	});
 
 	const JUMP_MIN_COMMENTS = 10;
@@ -1181,7 +1190,7 @@
 			<div class="flex shrink-0 px-2xs pt-11.25 max-sm:hidden">
 				<div class="sticky top-0 flex h-screen">
 					<ResizeHandle
-						bind:width={discussionWidth}
+						bind:width={() => discussionWidth, setDiscussionWidth}
 						min={DISCUSSION_MIN_WIDTH}
 						max={DISCUSSION_MAX_WIDTH}
 						resetTo={DISCUSSION_WIDTH}
@@ -1194,13 +1203,11 @@
 			<!-- discussion sidebar -->
 			{#if !narrow.current || tab === "comments"}
 				<div
-					bind:this={discussionColumn}
 					class={[
 						"relative shrink-0 pt-11.25 max-sm:w-full! max-sm:pt-0",
-						tab !== "comments" && "max-sm:hidden",
-						!discussionSized && "sm:w-[33vw] sm:max-w-200 sm:min-w-84"
+						tab !== "comments" && "max-sm:hidden"
 					]}
-					style:width={discussionSized ? `${discussionWidth}px` : undefined}
+					style:width={`${discussionWidth}px`}
 				>
 					<aside
 						class="flex h-full min-h-screen flex-col items-stretch rounded-l-md border-y border-l border-border-default bg-background-default text-foreground-default max-sm:min-h-0 max-sm:rounded-md max-sm:border"
