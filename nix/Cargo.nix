@@ -18622,7 +18622,7 @@ rec {
       };
       "knot-acl" = rec {
         crateName = "knot-acl";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-acl; };
         libName = "knot_acl";
@@ -18673,7 +18673,7 @@ rec {
       };
       "knot-atproto" = rec {
         crateName = "knot-atproto";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-atproto; };
         libName = "knot_atproto";
@@ -18771,7 +18771,7 @@ rec {
       };
       "knot-bench" = rec {
         crateName = "knot-bench";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         crateBin = [
           {
@@ -18843,7 +18843,7 @@ rec {
       };
       "knot-cache" = rec {
         crateName = "knot-cache";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-cache; };
         libName = "knot_cache";
@@ -18876,7 +18876,7 @@ rec {
       };
       "knot-cob" = rec {
         crateName = "knot-cob";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-cob; };
         libName = "knot_cob";
@@ -18947,7 +18947,7 @@ rec {
       };
       "knot-cobs" = rec {
         crateName = "knot-cobs";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-cobs; };
         libName = "knot_cobs";
@@ -19014,7 +19014,7 @@ rec {
       };
       "knot-config" = rec {
         crateName = "knot-config";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-config; };
         libName = "knot_config";
@@ -19060,7 +19060,7 @@ rec {
       };
       "knot-edge" = rec {
         crateName = "knot-edge";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-edge; };
         libName = "knot_edge";
@@ -19216,7 +19216,7 @@ rec {
       };
       "knot-events" = rec {
         crateName = "knot-events";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-events; };
         libName = "knot_events";
@@ -19244,7 +19244,7 @@ rec {
       };
       "knot-fixtures" = rec {
         crateName = "knot-fixtures";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-fixtures; };
         libName = "knot_fixtures";
@@ -19259,7 +19259,7 @@ rec {
       };
       "knot-git" = rec {
         crateName = "knot-git";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-git; };
         libName = "knot_git";
@@ -19346,7 +19346,7 @@ rec {
       };
       "knot-index" = rec {
         crateName = "knot-index";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-index; };
         libName = "knot_index";
@@ -19428,7 +19428,7 @@ rec {
       };
       "knot-keyfill" = rec {
         crateName = "knot-keyfill";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-keyfill; };
         libName = "knot_keyfill";
@@ -19513,7 +19513,7 @@ rec {
       };
       "knot-langs" = rec {
         crateName = "knot-langs";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-langs; };
         libName = "knot_langs";
@@ -19540,7 +19540,7 @@ rec {
       };
       "knot-lexicons" = rec {
         crateName = "knot-lexicons";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-lexicons; };
         libName = "knot_lexicons";
@@ -19619,7 +19619,7 @@ rec {
       };
       "knot-lfs" = rec {
         crateName = "knot-lfs";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-lfs; };
         libName = "knot_lfs";
@@ -19692,7 +19692,7 @@ rec {
       };
       "knot-maintenance" = rec {
         crateName = "knot-maintenance";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-maintenance; };
         libName = "knot_maintenance";
@@ -19778,7 +19778,7 @@ rec {
       };
       "knot-messages" = rec {
         crateName = "knot-messages";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-messages; };
         libName = "knot_messages";
@@ -19799,7 +19799,7 @@ rec {
       };
       "knot-migrate" = rec {
         crateName = "knot-migrate";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         crateBin = [
           {
@@ -19908,7 +19908,7 @@ rec {
       };
       "knot-pack" = rec {
         crateName = "knot-pack";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-pack; };
         libName = "knot_pack";
@@ -20110,7 +20110,7 @@ rec {
       };
       "knot-postreceive" = rec {
         crateName = "knot-postreceive";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-postreceive; };
         libName = "knot_postreceive";
@@ -20165,7 +20165,7 @@ rec {
       };
       "knot-receive" = rec {
         crateName = "knot-receive";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-receive; };
         libName = "knot_receive";
@@ -20229,7 +20229,7 @@ rec {
       };
       "knot-record" = rec {
         crateName = "knot-record";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-record; };
         libName = "knot_record";
@@ -20336,7 +20336,7 @@ rec {
       };
       "knot-resource" = rec {
         crateName = "knot-resource";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-resource; };
         libName = "knot_resource";
@@ -20376,7 +20376,7 @@ rec {
       };
       "knot-runtime" = rec {
         crateName = "knot-runtime";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-runtime; };
         libName = "knot_runtime";
@@ -20452,7 +20452,7 @@ rec {
       };
       "knot-secrets" = rec {
         crateName = "knot-secrets";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-secrets; };
         libName = "knot_secrets";
@@ -20521,7 +20521,7 @@ rec {
       };
       "knot-server" = rec {
         crateName = "knot-server";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         crateBin = [
           {
@@ -20710,7 +20710,7 @@ rec {
       };
       "knot-sim" = rec {
         crateName = "knot-sim";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         crateBin = [
           {
@@ -20771,6 +20771,10 @@ rec {
           {
             name = "knot-index";
             packageId = "knot-index";
+          }
+          {
+            name = "knot-lfs";
+            packageId = "knot-lfs";
           }
           {
             name = "knot-maintenance";
@@ -20856,10 +20860,6 @@ rec {
             packageId = "knot-fixtures";
           }
           {
-            name = "knot-lfs";
-            packageId = "knot-lfs";
-          }
-          {
             name = "knot-record";
             packageId = "knot-record";
           }
@@ -20898,7 +20898,7 @@ rec {
       };
       "knot-ssh" = rec {
         crateName = "knot-ssh";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-ssh; };
         libName = "knot_ssh";
@@ -21060,7 +21060,7 @@ rec {
       };
       "knot-types" = rec {
         crateName = "knot-types";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-types; };
         libName = "knot_types";
@@ -21130,7 +21130,7 @@ rec {
       };
       "knot-workflow" = rec {
         crateName = "knot-workflow";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-workflow; };
         libName = "knot_workflow";
@@ -21165,7 +21165,7 @@ rec {
       };
       "knot-xrpc" = rec {
         crateName = "knot-xrpc";
-        version = "2.0.0";
+        version = "1.20.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-xrpc; };
         libName = "knot_xrpc";
@@ -22207,6 +22207,12 @@ rec {
           {
             name = "sha2";
             packageId = "sha2 0.11.0";
+          }
+          {
+            name = "ssh-key";
+            packageId = "ssh-key";
+            usesDefaultFeatures = false;
+            features = [ "std" "ed25519" "p256" "p384" "p521" ];
           }
           {
             name = "tangled-axum";
