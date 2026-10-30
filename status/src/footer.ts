@@ -1,8 +1,3 @@
-// Site footer, copied from the canonical appview fragment
-// appview/pages/templates/layouts/fragments/footer.html (the Svelte repo-view
-// footer was removed from this working tree; this is the same product footer —
-// same columns, links, and styles). Icons are omitted; all links are absolute
-// since the status worker only serves this origin.
 import { LOGOTYPE_SVG } from './logotype';
 
 const linkClass =

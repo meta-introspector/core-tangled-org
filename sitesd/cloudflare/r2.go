@@ -69,7 +69,6 @@ func (cl *Client) Enabled() bool {
 	return cl != nil && cl.bucket != "" && (cl.bridgeURL != "" || cl.cfAcct != "")
 }
 
-// SyncFiles makes prefix match files. appview/cloudflare/r2.go is the sibling copy.
 func (cl *Client) SyncFiles(ctx context.Context, prefix string, files map[string][]byte) error {
 	if cl.bridgeURL != "" {
 		return cl.syncBridge(ctx, prefix, files)
