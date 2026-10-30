@@ -17,6 +17,7 @@
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { repoCard } from "#lib/seo/og.ts";
+	import { toLanguageSlices } from "#lib/api/repoIndex.ts";
 	import type { RepoCounts, RepoInfo } from "#lib/components/repo/types.ts";
 
 	const CUSTOM_OG_ROUTES = [
@@ -69,12 +70,12 @@
 	const resolvedRepo = $derived(asyncRepo ?? synchronousRepo);
 
 	const resolvedCounts = $derived(data.counts instanceof Promise ? null : data.counts);
-	// og languages live in the overview page load, other tabs have none
 	const ogLanguages = $derived(
 		(
 			(page.data.languages instanceof Promise
 				? []
-				: (page.data.languages ?? [])) as LanguageSlice[]
+				: (page.data.languages ??
+					toLanguageSlices(resolvedRepo?.git?.languages ?? []))) as LanguageSlice[]
 		)
 			.slice(0, 5)
 			.map((language) => ({
