@@ -1166,6 +1166,8 @@ async fn claim_pending<S: SearchSink + 'static>(
 ) -> Pending {
     match &pending.op {
         PendingOp::Upsert(pieces) => {
+            // source ids follow intern order, which has to match cursor order
+            let _ = ctx.store.intern_source(&pieces.source);
             evict_from_buffer(ctx.buffer, &pieces.source).await;
             // visibility is the ClaimIndex's call now, the resolver only serves legacy at-uri lookups
             if let Record::Repo(repo) = &pieces.parsed {
@@ -1378,56 +1380,21 @@ async fn prepare_record<S: SearchSink + 'static>(
             return PendingOp::Noop;
         }
     };
-    let cid = record.cid.clone();
     match record.action {
         RecordAction::Create | RecordAction::Update => {
-            let Some(raw) = record.record else {
-                debug!(collection = %nsid, "create/update missing record body, clearing cache");
-                return rejected(source, cid, Rejection::MissingBody, None);
-            };
-            let raw_bytes = Bytes::copy_from_slice(raw.get().as_bytes());
-            let bytes = match fallback_rfc3339(&record.rkey, &record.rev)
-                .and_then(|fallback| synthesize_created_at(&raw_bytes, &fallback))
-            {
-                Some(patched) => Bytes::from(patched),
-                None => raw_bytes,
-            };
-            let parsed = match decode_record(&record.collection, &bytes) {
-                Ok(parsed) => parsed,
-                Err(ExtractError::UnknownCollection(name)) => {
-                    debug!(collection = %name, "unknown sh.tangled.* collection, clearing cache");
-                    return rejected(source, cid, Rejection::UnknownCollection, Some(&name));
-                }
-                Err(e) => {
-                    warn!(?e, collection = %record.collection, "record decode failed, clearing cache");
-                    return rejected(source, cid, Rejection::Undecodable, Some(&e.to_string()));
-                }
-            };
-            let edges = match parsed.extract_edges(&source) {
-                Ok(es) => es,
-                Err(e) => {
-                    warn!(?e, "edge extraction failed, clearing cache");
-                    return rejected(source, cid, Rejection::Undecodable, Some(&e.to_string()));
-                }
-            };
-            for edge in &edges {
-                if let SubjectRef::Did(did) = &edge.subject
-                    && PERSON_EDGES.contains(&edge.kind.as_ref())
-                {
-                    ctx.identity.warm(did);
+            let op = tokio::spawn(async move { decode_upsert(record, source) })
+                .await
+                .unwrap_or_else(|join| std::panic::resume_unwind(join.into_panic()));
+            if let PendingOp::Upsert(pieces) = &op {
+                for edge in &pieces.edges {
+                    if let SubjectRef::Did(did) = &edge.subject
+                        && PERSON_EDGES.contains(&edge.kind.as_ref())
+                    {
+                        ctx.identity.warm(did);
+                    }
                 }
             }
-            let _ = ctx.store.intern_source(&source);
-            PendingOp::Upsert(Box::new(UpsertPieces {
-                source,
-                nsid,
-                parsed,
-                bytes,
-                cid: record.cid,
-                rev: record.rev,
-                edges,
-                first_version: record.action == RecordAction::Create && record.live,
-            }))
+            op
         }
         RecordAction::Delete => PendingOp::Delete {
             source,
@@ -1440,6 +1407,49 @@ async fn prepare_record<S: SearchSink + 'static>(
             PendingOp::Noop
         }
     }
+}
+
+fn decode_upsert(mut record: RecordFrame, source: AtUri<DefaultStr>) -> PendingOp {
+    let cid = record.cid.clone();
+    let Some(raw) = record.record.take() else {
+        debug!(collection = %record.collection, "create/update missing record body, clearing cache");
+        return rejected(source, cid, Rejection::MissingBody, None);
+    };
+    let raw_bytes = Bytes::copy_from_slice(raw.get().as_bytes());
+    let bytes = match fallback_rfc3339(&record.rkey, &record.rev)
+        .and_then(|fallback| synthesize_created_at(&raw_bytes, &fallback))
+    {
+        Some(patched) => Bytes::from(patched),
+        None => raw_bytes,
+    };
+    let parsed = match decode_record(&record.collection, &bytes) {
+        Ok(parsed) => parsed,
+        Err(ExtractError::UnknownCollection(name)) => {
+            debug!(collection = %name, "unknown sh.tangled.* collection, clearing cache");
+            return rejected(source, cid, Rejection::UnknownCollection, Some(&name));
+        }
+        Err(e) => {
+            warn!(?e, collection = %record.collection, "record decode failed, clearing cache");
+            return rejected(source, cid, Rejection::Undecodable, Some(&e.to_string()));
+        }
+    };
+    let edges = match parsed.extract_edges(&source) {
+        Ok(es) => es,
+        Err(e) => {
+            warn!(?e, "edge extraction failed, clearing cache");
+            return rejected(source, cid, Rejection::Undecodable, Some(&e.to_string()));
+        }
+    };
+    PendingOp::Upsert(Box::new(UpsertPieces {
+        source,
+        nsid: record.collection,
+        parsed,
+        bytes,
+        cid: record.cid,
+        rev: record.rev,
+        edges,
+        first_version: record.action == RecordAction::Create && record.live,
+    }))
 }
 
 fn rejected(
