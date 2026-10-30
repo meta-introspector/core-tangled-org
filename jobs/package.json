@@ -3,7 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
+    "predev": "mkdir -p static/fonts && cp -f ../web/static/fonts/TimelessSansVF.woff2 static/fonts/",
     "dev": "wrangler dev",
+    "predeploy": "mkdir -p static/fonts && cp -f ../web/static/fonts/TimelessSansVF.woff2 static/fonts/",
     "deploy": "wrangler deploy"
   },
   "dependencies": {

@@ -6,6 +6,11 @@ compatibility_date = "2026-04-28"
 type = "Text"
 globs = ["**/*.md"]
 
+[[rules]]
+type = "Data"
+globs = ["**/*.woff2"]
+fallthrough = true
+
 [vars]
 LINEAR_TEAM_ID = "4be92e1b-1c19-4d37-ab9f-38c7484a00af"
 
