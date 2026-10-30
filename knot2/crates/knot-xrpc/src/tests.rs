@@ -5071,7 +5071,7 @@ mod fork_endpoints {
     }
 
     #[tokio::test]
-    async fn an_import_of_lfs_pointers_into_a_knot_without_an_lfs_store_is_partial() {
+    async fn an_import_of_lfs_pointers_the_source_cant_serve_is_partial() {
         let world = import_world();
         let pointer = |digit: char| {
             format!(
@@ -5097,7 +5097,7 @@ mod fork_endpoints {
             import_status_for(&world, &world.member, &did).await,
             json!({
                 "status": "partial",
-                "reason": "this knot doesn't store lfs objects; 2 lfs objects weren't imported"
+                "reason": "2 lfs objects are still missing"
             })
         );
     }

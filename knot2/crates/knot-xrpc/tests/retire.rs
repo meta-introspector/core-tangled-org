@@ -5,8 +5,8 @@ use common::{World, basic_auth, get_json, serve_router};
 use http::StatusCode;
 use knot_cob::CobStore;
 use knot_cobs::RepoRegistryCob;
+use knot_types::{KnotId, KnotServiceUrl, ObjectFormat, RepoDid, UnixSeconds};
 use knot_runtime::{K256Signer, OsEntropy, Signer as _};
-use knot_types::{KnotId, KnotServiceUrl, RepoDid, UnixSeconds};
 
 const FOSTER_SECRET: &str = "foster-pearl";
 const FOSTER_OWNER: &str = "did:plc:boltfulboy";
@@ -88,6 +88,25 @@ async fn serve_origin(world: &World, signer: &K256Signer) -> String {
         ),
     );
     format!("http://{}", serve_router(origin).await)
+}
+
+#[tokio::test]
+async fn a_seed_declaring_sha256_mints_a_sha256_shadow_on_a_sha1_knot() {
+    let world = World::fostering(FOSTER_SECRET);
+    let (status, body) = common::post_raw(
+        &world,
+        "/xrpc/org.tangled.temp.server.seedRepo",
+        basic_auth("admin", FOSTER_SECRET),
+        serde_json::json!({
+            "repoDid": REPO, "records": [], "objectFormat": "sha256",
+            "manifest": {"$type": "org.tangled.repo.manifest",
+                "declaration": { "owner": FOSTER_OWNER, "name": "feralpearl" }},
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "seed failed: {body:?}");
+    let shadow = world.layout.open(&repo_did()).unwrap();
+    assert_eq!(shadow.object_format(), ObjectFormat::SHA256);
 }
 
 #[derive(serde::Serialize)]
