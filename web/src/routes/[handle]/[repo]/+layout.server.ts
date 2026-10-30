@@ -129,10 +129,8 @@ export const load: LayoutServerLoad = async (event) => {
 			const suffix = event.url.pathname.split("/").slice(2).join("/");
 			redirect(307, `/${canonical}/${suffix}${event.url.search}`);
 		}
-		// race stats for the crawler og card without blocking ssr on cold knots,
-		// and untrack the route read so tab switches don't re-run this layout
+		// race stats for the crawler og card without blocking ssr on cold knots
 		const raceCounts = async (): Promise<RepoCounts | null> => {
-			if (!event.untrack(() => event.route.id === "/[handle]/[repo]")) return null;
 			const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 300));
 			return Promise.race([orNull(countsPromise), timeout]);
 		};
