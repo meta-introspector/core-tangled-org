@@ -20,12 +20,25 @@ export interface ArtifactSummary {
 	createdAt: string;
 }
 
+const GIT_OID_TYPE = "org.tangled.git.oid";
+
+// the lexicon makes subject a union, thus the schema needs subject.$type
+// the old artifact migration did not write $type into subject
+// without this function, the schema refuses those records and the ui shows no artifacts
+// remove this function when all records on the knots have subject.$type
+const withSubjectType = (value: unknown): unknown => {
+	if (typeof value !== "object" || value === null || !("subject" in value)) return value;
+	const { subject } = value;
+	if (typeof subject !== "object" || subject === null || "$type" in subject) return value;
+	return { ...value, subject: { $type: GIT_OID_TYPE, ...subject } };
+};
+
 export const toArtifactSummary = ({
 	uri,
 	cid,
 	value
 }: ListArtifacts.ListItem): ArtifactSummary[] => {
-	const parsed = v.safeParse(RepoArtifact.mainSchema, value);
+	const parsed = v.safeParse(RepoArtifact.mainSchema, withSubjectType(value));
 	if (!parsed.ok) return [];
 	const { name, artifact, createdAt, subject } = parsed.value;
 	return [
@@ -71,7 +84,7 @@ export const uploadArtifact = async (
 	);
 	const record: RepoArtifact.Main = {
 		$type: "org.tangled.repo.artifact",
-		subject: { $type: "org.tangled.git.oid", oid },
+		subject: { $type: GIT_OID_TYPE, oid },
 		name: file.name,
 		artifact: blob,
 		createdAt: datetimeOf(new Date().toISOString())
