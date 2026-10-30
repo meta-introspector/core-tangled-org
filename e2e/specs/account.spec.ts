@@ -177,12 +177,6 @@ const dangers = [
 		path: "password"
 	},
 	{
-		open: testid("deactivate"),
-		title: "Deactivate account",
-		submit: testid("deactivateButton"),
-		path: "deactivate"
-	},
-	{
 		open: testid("delete"),
 		title: "Delete account",
 		submit: testid("sendDeletionCodeButton"),
@@ -263,30 +257,6 @@ flow("changing the password sends a reset code")
 	.step(
 		"the page asks for a reset code",
 		pageSends("a password reset request", /requestPasswordReset/)
-	);
-
-const signedInAs = (ctx: Ctx) =>
-	ctx.page.evaluate(() => localStorage.getItem("tangled.currentDid"));
-
-const repoStatus = async (did: string) =>
-	(await get(xrpc(config.pdsUrl, "com.atproto.sync.getRepoStatus", { did }))).body;
-
-flow("deactivating an account deactivates it on the pds and signs the browser out")
-	.actor("leaver", { login: "ui" })
-	.open(settingsPage("deactivate"))
-	.fill(testid("password"), config.password)
-	.click(testid("deactivateButton"))
-	.step("the pds says the account is not active", (ctx) =>
-		until(`the pds should deactivate ${ctx.actor.handle}`, 10_000, async () => {
-			const status = await repoStatus(ctx.actor.did);
-			return [status?.active === false, `it says ${JSON.stringify(status)}`];
-		})
-	)
-	.step("the browser has forgotten the account", (ctx) =>
-		until("the browser should be signed out", 10_000, async () => {
-			const did = await signedInAs(ctx);
-			return [did === null, `it is signed in as ${did}`];
-		})
 	);
 
 flow("deleting an account asks the pds to mail a deletion code and asks for it")

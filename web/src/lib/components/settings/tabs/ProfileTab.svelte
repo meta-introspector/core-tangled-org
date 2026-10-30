@@ -13,7 +13,6 @@
 	import ThemePicker from "#lib/components/settings/ThemePicker.svelte";
 	import { applyTheme, readTheme, type Theme } from "#lib/theme.ts";
 	import Key from "$icon/key";
-	import Pause from "$icon/pause";
 	import Trash from "$icon/trash-2";
 
 	const auth = getAuth();
@@ -65,11 +64,6 @@
 	<SettingsSection title="Danger zone">
 		<SettingsRow title="Password">
 			<Button icon={Key} href="/settings/profile/password">Change password</Button>
-		</SettingsRow>
-		<SettingsRow title="Deactivate">
-			<Button variant="warning" icon={Pause} href="/settings/profile/deactivate">
-				Deactivate account
-			</Button>
 		</SettingsRow>
 		<SettingsRow title="Delete">
 			<Button variant="danger" icon={Trash} href="/settings/profile/delete"
