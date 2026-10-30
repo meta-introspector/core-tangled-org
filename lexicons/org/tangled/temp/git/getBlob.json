@@ -21,6 +21,11 @@
           "path": {
             "type": "string",
             "description": "Path within the repository tree"
+          },
+          "download": {
+            "type": "boolean",
+            "description": "Serve the blob as an attachment named after the file",
+            "default": false
           }
         }
       },

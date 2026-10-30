@@ -17,13 +17,17 @@ const (
 
 // TempGitGetBlob calls the XRPC method "org.tangled.temp.git.getBlob".
 //
+// download: Serve the blob as an attachment named after the file
 // path: Path within the repository tree
 // ref: Git reference (branch, tag, or commit SHA)
 // repo: DID of the repository
-func TempGitGetBlob(ctx context.Context, c util.LexClient, path string, ref string, repo string) ([]byte, error) {
+func TempGitGetBlob(ctx context.Context, c util.LexClient, download bool, path string, ref string, repo string) ([]byte, error) {
 	buf := new(bytes.Buffer)
 
 	params := map[string]interface{}{}
+	if download {
+		params["download"] = download
+	}
 	params["path"] = path
 	if ref != "" {
 		params["ref"] = ref

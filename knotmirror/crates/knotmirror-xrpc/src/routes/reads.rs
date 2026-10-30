@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
-use axum::response::{IntoResponse as _, Response};
+use axum::response::{AppendHeaders, IntoResponse as _, Response};
 use gix::ObjectId;
 use gix::bstr::{BString, ByteSlice as _};
 use gix::objs::tree::EntryKind;
@@ -520,6 +520,10 @@ pub(crate) async fn get_blob(
         ));
     }
 
+    let disposition = args
+        .download
+        .unwrap_or(false)
+        .then(|| content_disposition(path.rsplit('/').next().unwrap_or(&path)));
     let lookup = path.clone();
     let contents = crate::metrics::blocking(BlockingKind::Git, move || {
         let head = resolve_commit(&repo, &refspec)?;
@@ -552,6 +556,7 @@ pub(crate) async fn get_blob(
     .await
     .map_err(|e| XrpcError::Internal(e.to_string()))??;
 
+    let disposition = disposition.map(|value| (header::CONTENT_DISPOSITION, value));
     if contents.len() as u64 > LARGE_BLOB {
         return Ok((
             StatusCode::OK,
@@ -561,6 +566,7 @@ pub(crate) async fn get_blob(
                 (header::CONTENT_LENGTH, contents.len().to_string()),
                 (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
             ],
+            AppendHeaders(disposition),
             contents,
         )
             .into_response());
@@ -589,6 +595,7 @@ pub(crate) async fn get_blob(
             (header::CONTENT_LENGTH, contents.len().to_string()),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
         ],
+        AppendHeaders(disposition),
         contents,
     )
         .into_response())
@@ -863,12 +870,14 @@ fn archive_etag(repo: &str, commit: ObjectId, format: &str, prefix: &str) -> Str
 }
 
 fn content_disposition(filename: &str) -> String {
-    let plain = filename
-        .bytes()
-        .all(|byte| (0x20..0x7f).contains(&byte) && byte != b'"');
-    if plain {
+    let plain = |c: char| (' '..='~').contains(&c) && c != '"' && c != '\\';
+    if filename.chars().all(plain) {
         return format!("attachment; filename=\"{filename}\"");
     }
+    let fallback: String = filename
+        .chars()
+        .map(|c| if plain(c) { c } else { '_' })
+        .collect();
     let encoded: String = filename
         .bytes()
         .map(|byte| match byte {
@@ -890,7 +899,7 @@ fn content_disposition(filename: &str) -> String {
             _ => format!("%{byte:02X}"),
         })
         .collect();
-    format!("attachment; filename*=utf-8''{encoded}")
+    format!("attachment; filename=\"{fallback}\"; filename*=utf-8''{encoded}")
 }
 
 struct ChannelWriter(tokio::sync::mpsc::Sender<std::io::Result<Vec<u8>>>);
@@ -1209,6 +1218,8 @@ mod format_patch_tests {
             .enumerate()
         {
             std::fs::write(work.join("file.txt"), format!("{n}\n")).unwrap();
+            std::fs::create_dir_all(work.join("dir")).unwrap();
+            std::fs::write(work.join("dir/odd \"na\\me\u{e9}.txt"), "odd\n").unwrap();
             git(&work, &["add", "."]);
             git(&work, &["commit", "-q", "-m", subject]);
             commits.push(git(&work, &["rev-parse", "HEAD"]));
@@ -1275,6 +1286,12 @@ mod format_patch_tests {
         async fn archive(&self, rev: &str) -> reqwest::Response {
             let params = [("repo", REPO), ("ref", rev), ("prefix", "src")];
             self.call("org.tangled.temp.git.getArchive", &params).await
+        }
+
+        async fn blob(&self, path: &str, download: Option<&str>) -> reqwest::Response {
+            let mut params = vec![("repo", REPO), ("ref", "main"), ("path", path)];
+            params.extend(download.map(|value| ("download", value)));
+            self.call("org.tangled.temp.git.getBlob", &params).await
         }
 
         async fn patch(&self, from: &str, to: &str) -> reqwest::Response {
@@ -1369,6 +1386,38 @@ mod format_patch_tests {
             assert_eq!(response.headers()["cache-control"], cache, "{rev}");
             assert_eq!(response.headers()["content-type"], "application/gzip");
         }
+    }
+
+    #[tokio::test]
+    async fn a_blob_is_only_named_for_saving_when_asked_to_download() {
+        let mirror = mirror().await;
+        let response = mirror.blob("file.txt", None).await;
+        assert_eq!(response.status(), 200);
+        assert!(response.headers().get("content-disposition").is_none());
+
+        let response = mirror.blob("file.txt", Some("true")).await;
+        assert_eq!(response.status(), 200);
+        assert_eq!(
+            response.headers()["content-disposition"],
+            "attachment; filename=\"file.txt\""
+        );
+        assert_eq!(response.text().await.unwrap(), "2\n");
+
+        let response = mirror.blob("file.txt", Some("false")).await;
+        assert!(response.headers().get("content-disposition").is_none());
+    }
+
+    #[tokio::test]
+    async fn a_downloaded_blob_is_named_by_its_basename_with_an_encoded_form() {
+        let mirror = mirror().await;
+        let response = mirror
+            .blob("dir/odd \"na\\me\u{e9}.txt", Some("true"))
+            .await;
+        assert_eq!(response.status(), 200);
+        assert_eq!(
+            response.headers()["content-disposition"],
+            "attachment; filename=\"odd _na_me_.txt\"; filename*=utf-8''odd%20%22na%5Cme%C3%A9.txt"
+        );
     }
 
     #[tokio::test]
