@@ -45,6 +45,7 @@ use url::Url;
 
 mod analytics;
 mod authorship;
+mod chunks;
 mod frame;
 mod metrics;
 pub mod moderation;
@@ -87,6 +88,7 @@ pub const DEFAULT_IDLE_PROMOTE_MIN_EVENTS: NonZeroU64 = match NonZeroU64::new(25
 
 pub use analytics::{Analytics, PosthogConfig};
 pub use authorship::TicketAuthorship;
+pub use chunks::chunk_frames;
 
 #[derive(Clone, Debug)]
 pub struct IngestConfig {
@@ -94,6 +96,7 @@ pub struct IngestConfig {
     pub start_cursor: HydrantCursor,
     pub parallelism: NonZeroUsize,
     pub idle_promote_min_events: NonZeroU64,
+    pub chunks: bool,
 }
 
 impl IngestConfig {
@@ -103,15 +106,20 @@ impl IngestConfig {
             start_cursor: HydrantCursor::new(0),
             parallelism: DEFAULT_INGEST_PARALLELISM,
             idle_promote_min_events: DEFAULT_IDLE_PROMOTE_MIN_EVENTS,
+            chunks: false,
         }
     }
 
-    fn stream_url(&self, cursor: HydrantCursor) -> Result<Url, IngestError> {
+    /// hydrant refuses a cursor from another stream
+    fn stream_url(&self, cursor: HydrantCursor, stream: Option<&str>) -> Result<Url, IngestError> {
         let mut url = websocket_url(&self.hydrant_base)?;
         url.set_path("/stream");
         url.query_pairs_mut()
             .clear()
             .append_pair("cursor", &cursor.raw().to_string());
+        if let Some(stream) = stream {
+            url.query_pairs_mut().append_pair("stream", stream);
+        }
         Ok(url)
     }
 }
@@ -373,6 +381,14 @@ async fn run_inner<S: SearchSink + 'static>(
     let mut backoff = RECONNECT_INITIAL_DELAY;
     let mut connect_timeout = CONNECT_TIMEOUT;
     let mut replay_head = None;
+    let mut stream = None;
+    if config.chunks
+        && runtime.coverage.snapshot().events_processed() == 0
+        && config.start_cursor.raw() == 0
+    {
+        replay_head = fetch_replay_head(runtime).await;
+        stream = chunks::load(&config, runtime, replay_head).await;
+    }
     loop {
         let cursor = next_connect_cursor(runtime.coverage.snapshot(), config.start_cursor);
         let opened = runtime.clock.now_instant();
@@ -382,8 +398,16 @@ async fn run_inner<S: SearchSink + 'static>(
         if replay_head.is_none() && !runtime.coverage.snapshot().is_ready() {
             replay_head = fetch_replay_head(runtime).await;
         }
-        let SessionEnd { outcome, error } =
-            run_session(&config, cursor, replay_head, connect_timeout, runtime, frames).await;
+        let SessionEnd { outcome, error } = run_session(
+            &config,
+            cursor,
+            stream.as_deref(),
+            replay_head,
+            connect_timeout,
+            runtime,
+            frames,
+        )
+        .await;
         let open_for = runtime.clock.now_instant().duration_since(opened);
         if runtime.cancel.is_cancelled() {
             info!(
@@ -427,6 +451,12 @@ async fn run_inner<S: SearchSink + 'static>(
             runtime.clock.now_unix_micros(),
             error.as_ref().map(|err| err.to_string()).as_deref(),
         );
+        // only a cold start gets past a stream mismatch
+        if let Some(err) = error.filter(
+            |err| matches!(err, IngestError::HydrantStream { code, .. } if code == "StreamMismatch"),
+        ) {
+            return Err(err);
+        }
         connect_timeout = CONNECT_TIMEOUT;
         match outcome {
             SessionOutcome::Progressed => backoff = RECONNECT_INITIAL_DELAY,
@@ -688,12 +718,13 @@ fn jittered(base: Duration, entropy: &dyn Entropy) -> Duration {
 async fn run_session<S: SearchSink + 'static>(
     config: &IngestConfig,
     cursor: HydrantCursor,
+    stream: Option<&str>,
     replay_head: Option<HydrantCursor>,
     connect_timeout: Duration,
     runtime: &IngestRuntime<S>,
     frames: &FrameCounter,
 ) -> SessionEnd {
-    let url = match config.stream_url(cursor) {
+    let url = match config.stream_url(cursor, stream) {
         Ok(u) => u,
         Err(e) => {
             return SessionEnd {
@@ -729,33 +760,7 @@ async fn run_session<S: SearchSink + 'static>(
         .stream_health
         .connected(runtime.clock.now_unix_micros());
 
-    let (frame_tx, frame_rx) = tokio::sync::mpsc::channel::<HydrantFrame>(FRAME_CHANNEL_DEPTH);
-    let parallelism = config.parallelism.get();
-    let processor_runtime = runtime.clone();
-    let processor = tokio::spawn(async move {
-        let cancel = processor_runtime.cancel.clone();
-        let prep_rt = processor_runtime.clone();
-        let claim_rt = processor_runtime.clone();
-        let resolve_rt = processor_runtime.clone();
-        let commit_rt = processor_runtime;
-
-        let pipeline = ReceiverStream::new(frame_rx)
-            .map(move |frame| prep_stage(frame, prep_rt.clone()))
-            .buffered(parallelism)
-            // then not buffered, resolve reads what this stage writes
-            .then(move |staged| claim_stage(staged, claim_rt.clone()))
-            .map(move |staged| resolve_stage(staged, resolve_rt.clone(), replay_head))
-            .buffered(parallelism)
-            .for_each(move |staged| {
-                commit_stage(staged, commit_rt.clone(), parallelism, replay_head)
-            });
-
-        tokio::select! {
-            biased;
-            _ = cancel.cancelled() => {},
-            _ = pipeline => {},
-        }
-    });
+    let (frame_tx, processor) = spawn_pipeline(config, runtime, replay_head);
 
     let (control_tx, mut control_rx) = tokio::sync::mpsc::channel::<WsEvent>(CONTROL_CHANNEL_DEPTH);
     let session_cancel = runtime.cancel.child_token();
@@ -829,6 +834,44 @@ async fn run_session<S: SearchSink + 'static>(
         outcome: reader_end.outcome,
         error: writer_error.or(reader_end.error),
     }
+}
+
+/// frames prep in parallel and buffered keeps them in cursor order
+fn spawn_pipeline<S: SearchSink + 'static>(
+    config: &IngestConfig,
+    runtime: &IngestRuntime<S>,
+    replay_head: Option<HydrantCursor>,
+) -> (
+    tokio::sync::mpsc::Sender<HydrantFrame>,
+    tokio::task::JoinHandle<()>,
+) {
+    let (frame_tx, frame_rx) = tokio::sync::mpsc::channel::<HydrantFrame>(FRAME_CHANNEL_DEPTH);
+    let parallelism = config.parallelism.get();
+    let processor_runtime = runtime.clone();
+    let processor = tokio::spawn(async move {
+        let cancel = processor_runtime.cancel.clone();
+        let prep_rt = processor_runtime.clone();
+        let claim_rt = processor_runtime.clone();
+        let resolve_rt = processor_runtime.clone();
+        let commit_rt = processor_runtime;
+
+        let pipeline = ReceiverStream::new(frame_rx)
+            .map(move |frame| prep_stage(frame, prep_rt.clone()))
+            .buffered(parallelism)
+            .then(move |staged| claim_stage(staged, claim_rt.clone()))
+            .map(move |staged| resolve_stage(staged, resolve_rt.clone(), replay_head))
+            .buffered(parallelism)
+            .for_each(move |staged| {
+                commit_stage(staged, commit_rt.clone(), parallelism, replay_head)
+            });
+
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => {},
+            _ = pipeline => {},
+        }
+    });
+    (frame_tx, processor)
 }
 
 async fn timed_send(
@@ -3651,6 +3694,7 @@ mod tests {
                 &cfg,
                 HydrantCursor::new(0),
                 None,
+                None,
                 CONNECT_TIMEOUT,
                 &runtime,
                 &FrameCounter::default(),
@@ -3776,6 +3820,252 @@ mod tests {
         replay.cancel.cancel();
         let outcome = replay.task.await.expect("ingest panicked");
         assert!(matches!(outcome, Ok(())), "got {outcome:?}");
+    }
+
+    struct TestChunk {
+        first: u64,
+        last: u64,
+        body: Bytes,
+        sha256: String,
+        latency: Duration,
+    }
+
+    fn test_chunk(first: u64, last: u64, ids: std::ops::RangeInclusive<u64>) -> TestChunk {
+        let events: Vec<(u64, Vec<u8>)> = ids
+            .map(|id| {
+                let event = json!({
+                    "did": "did:plc:abalone", "rev": "3mabcdefghijk", "live": false,
+                    "rkey": "3mabcdefghijk", "action": "delete", "collection": "app.bsky.feed.post",
+                });
+                (id, serde_ipld_dagcbor::to_vec(&event).unwrap())
+            })
+            .collect();
+        let body = crate::chunks::star_chunk("s1", first, last, &events);
+        let sha256 = {
+            use sha2::Digest as _;
+            sha2::Sha256::digest(&body)
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+        };
+        TestChunk {
+            first,
+            last,
+            body,
+            sha256,
+            latency: Duration::ZERO,
+        }
+    }
+
+    struct ChunkResponder {
+        head: u64,
+        chunks: Vec<TestChunk>,
+        /// per chunk, not total
+        failures: usize,
+        fetches: std::sync::Mutex<std::collections::HashMap<String, usize>>,
+    }
+
+    impl bobbin_runtime::MemHttpResponder for ChunkResponder {
+        fn respond(
+            &self,
+            request: &bobbin_runtime::HttpRequest,
+        ) -> bobbin_runtime::MemHttpResponse {
+            let path = request.url.path();
+            let json = |value: serde_json::Value| {
+                bobbin_runtime::MemHttpBody::ok_json(value.to_string().into())
+            };
+            let mut latency = Duration::ZERO;
+            let body = match path {
+                "/stream/head" => json(json!({ "id": self.head })),
+                "/stream/manifest" => json(json!({
+                    "stream": "s1",
+                    "generation": 1,
+                    "through": self.chunks.last().map(|c| c.last),
+                    "chunks": self.chunks.iter().map(|c| json!({
+                        "first": c.first,
+                        "last": c.last,
+                        "events": 0,
+                        "bytes": c.body.len(),
+                        "sha256": c.sha256,
+                    })).collect::<Vec<_>>(),
+                })),
+                _ => match path
+                    .strip_prefix("/stream/chunk/")
+                    .and_then(|sha| self.chunks.iter().find(|c| c.sha256 == sha))
+                {
+                    Some(chunk) => {
+                        latency = chunk.latency;
+                        let mut fetches = self.fetches.lock().unwrap();
+                        let fetched = fetches.entry(chunk.sha256.clone()).or_default();
+                        *fetched += 1;
+                        if *fetched > self.failures {
+                            bobbin_runtime::MemHttpBody::ok_json(chunk.body.clone())
+                        } else {
+                            bobbin_runtime::MemHttpBody::status_only(
+                                http::StatusCode::SERVICE_UNAVAILABLE,
+                            )
+                        }
+                    }
+                    // a wrong hash still serves the first chunk's bytes and the ingest has to catch it
+                    None if path.starts_with("/stream/chunk/") => {
+                        bobbin_runtime::MemHttpBody::ok_json(self.chunks[0].body.clone())
+                    }
+                    None => bobbin_runtime::MemHttpBody::status_only(http::StatusCode::NOT_FOUND),
+                },
+            };
+            bobbin_runtime::MemHttpResponse {
+                latency,
+                result: Ok(body),
+            }
+        }
+    }
+
+    struct RecordingWs {
+        urls: std::sync::Mutex<Vec<Url>>,
+        inner: Arc<dyn WsTransport>,
+    }
+
+    impl WsTransport for RecordingWs {
+        fn connect(&self, url: Url) -> WsConnectFuture {
+            self.urls.lock().unwrap().push(url.clone());
+            self.inner.connect(url)
+        }
+    }
+
+    struct ChunkedStart {
+        coverage: Arc<CoverageWatch>,
+        ws: Arc<RecordingWs>,
+        cancel: CancellationToken,
+        task: tokio::task::JoinHandle<Result<(), IngestError>>,
+    }
+
+    fn chunked_start(
+        chunks: Vec<TestChunk>,
+        failures: usize,
+        head: u64,
+        live: Vec<Result<WsMessage, NetworkError>>,
+    ) -> ChunkedStart {
+        let (ws, ws_rx) = tokio::sync::mpsc::channel(16);
+        live.into_iter()
+            .for_each(|msg| ws.try_send(msg).expect("room for the stream"));
+        let cancel = CancellationToken::new();
+        let mut runtime = fresh_runtime(cancel.clone());
+        let recording = Arc::new(RecordingWs {
+            urls: std::sync::Mutex::new(Vec::new()),
+            inner: ScriptedWs::dialing(WsConn {
+                sink: Box::new(PongingSink {
+                    ws,
+                    backlog: Backlog::Drained,
+                }),
+                stream: Box::new(ChannelWsStream { rx: ws_rx }),
+            }),
+        });
+        runtime.ws = recording.clone();
+        let responder = Arc::new(ChunkResponder {
+            head,
+            chunks,
+            failures,
+            fetches: std::sync::Mutex::default(),
+        });
+        let http = bobbin_runtime::MemHttpTransport::shared(responder, runtime.clock.clone());
+        runtime.hydrant = Some(
+            HydrantClient::new(Url::parse("ws://127.0.0.1:1").expect("hydrant url"), http)
+                .expect("hydrant client"),
+        );
+        let coverage = runtime.coverage.clone();
+        let mut cfg = IngestConfig::new(Url::parse("ws://127.0.0.1:1").expect("hydrant url"));
+        cfg.chunks = true;
+        let task = tokio::spawn(async move { run(cfg, runtime).await });
+        ChunkedStart {
+            coverage,
+            ws: recording,
+            cancel,
+            task,
+        }
+    }
+
+    impl ChunkedStart {
+        async fn ready_at(self, cursor: u64) -> (u64, Vec<String>) {
+            self.coverage
+                .subscribe()
+                .wait_for(|c| c.is_ready() && c.last_cursor() == HydrantCursor::new(cursor))
+                .await
+                .expect("coverage watch outlives the ingest");
+            let events = self.coverage.snapshot().events_processed();
+            let queries = self
+                .ws
+                .urls
+                .lock()
+                .unwrap()
+                .iter()
+                .map(|url| url.query().unwrap_or_default().to_owned())
+                .collect();
+            self.cancel.cancel();
+            assert!(matches!(self.task.await.unwrap(), Ok(())));
+            (events, queries)
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_cold_start_streams_on_from_where_the_chunks_end() {
+        let chunks = vec![test_chunk(0, 5, 1..=3)];
+        let start = chunked_start(chunks, 0, 7, vec![other_frame(6), other_frame(7)]);
+        let (_, connected) = start.ready_at(7).await;
+        assert_eq!(connected, vec!["cursor=6&stream=s1"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_chunk_that_fails_its_hash_leaves_the_replay_to_the_stream() {
+        let live = (1..=7).map(other_frame).collect();
+        let mut chunk = test_chunk(0, 5, 1..=3);
+        chunk.sha256 = "not the hash".to_owned();
+        let start = chunked_start(vec![chunk], 0, 7, live);
+        assert_eq!(start.ready_at(7).await, (7, vec!["cursor=0".to_owned()]));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn chunks_fetched_at_once_apply_in_order() {
+        let chunks = (0..8u64)
+            .map(|n| TestChunk {
+                latency: Duration::from_millis(10 * (8 - n)),
+                ..test_chunk(n * 4, n * 4 + 3, n * 4 + 1..=n * 4 + 3)
+            })
+            .collect();
+        let started = tokio::time::Instant::now();
+        let start = chunked_start(chunks, 0, 33, vec![other_frame(32), other_frame(33)]);
+        let (events, connected) = start.ready_at(33).await;
+        // one at a time would take 360ms, over the 150ms bound
+        assert!(started.elapsed() < Duration::from_millis(150));
+        // 3 per chunk, 2 live, and 1 step to where the chunks end
+        assert_eq!(events, 8 * 3 + 2 + 1);
+        assert_eq!(connected, vec!["cursor=32&stream=s1"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_chunk_that_fails_a_fetch_is_fetched_again() {
+        let chunks = vec![test_chunk(0, 3, 1..=3), test_chunk(4, 5, 4..=5)];
+        let start = chunked_start(chunks, 2, 7, vec![other_frame(6), other_frame(7)]);
+        let (_, connected) = start.ready_at(7).await;
+        assert_eq!(connected, vec!["cursor=6&stream=s1"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stream_that_isnt_the_chunks_ends_the_ingest() {
+        let refusal = json!({
+            "type": "error",
+            "error": "StreamMismatch",
+            "message": "cursor is from stream s1, this is s2",
+        });
+        let chunks = vec![test_chunk(0, 5, 1..=3)];
+        let start = chunked_start(chunks, 0, 7, vec![Ok(WsMessage::Text(refusal.to_string()))]);
+        let outcome = tokio::time::timeout(RECONNECT_INITIAL_DELAY * 64, start.task)
+            .await
+            .expect("the ingest kept reconnecting to a stream that isn't its own")
+            .expect("ingest panicked");
+        assert!(
+            matches!(&outcome, Err(IngestError::HydrantStream { code, .. }) if code == "StreamMismatch"),
+            "got {outcome:?}"
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -4349,6 +4639,7 @@ mod tests {
             run_session(
                 &cfg,
                 HydrantCursor::new(0),
+                None,
                 None,
                 CONNECT_TIMEOUT,
                 &runtime,

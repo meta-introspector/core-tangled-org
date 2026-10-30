@@ -25,6 +25,7 @@ const KNOWN_KEYS: &[&str] = &[
     "server.cors_origins",
     "hydrant.url",
     "hydrant.start_cursor",
+    "hydrant.chunks",
     "ingest.parallelism",
     "ingest.idle_promote_min_events",
     "ingest.author_fill_concurrency",
@@ -66,6 +67,7 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_CORS_ORIGINS",
     "BOBBIN_HYDRANT_URL",
     "BOBBIN_START_CURSOR",
+    "BOBBIN_HYDRANT_CHUNKS",
     "BOBBIN_INGEST_PARALLELISM",
     "BOBBIN_INGEST_IDLE_PROMOTE_MIN_EVENTS",
     "BOBBIN_INGEST_AUTHOR_FILL_CONCURRENCY",
@@ -231,6 +233,10 @@ pub struct HydrantConfig {
     /// strictly after the last cursor seen internally.
     #[config(env = "BOBBIN_START_CURSOR", default = 0)]
     pub start_cursor: u64,
+
+    /// cold start loads hydrant's sealed /stream chunks, or replays /stream from 0 when there are none
+    #[config(env = "BOBBIN_HYDRANT_CHUNKS", default = true)]
+    pub chunks: bool,
 }
 
 #[derive(Debug, Config)]

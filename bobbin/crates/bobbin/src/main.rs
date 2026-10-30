@@ -336,6 +336,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         start_cursor: HydrantCursor::new(cfg.hydrant.start_cursor),
         parallelism,
         idle_promote_min_events,
+        chunks: cfg.hydrant.chunks,
     };
     let cancel = CancellationToken::new();
     let analytics = if cfg.posthog.api_key.is_empty() {

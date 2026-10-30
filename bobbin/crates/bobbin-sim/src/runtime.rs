@@ -136,6 +136,7 @@ impl Sim {
             start_cursor: bobbin_edge_index::HydrantCursor::new(0),
             parallelism,
             idle_promote_min_events: DEFAULT_IDLE_PROMOTE_MIN_EVENTS,
+            chunks: false,
         };
         let mut ingest_handle = tokio::spawn(async move {
             let _ = run_ingest(ingest_config, ingest_runtime).await;
