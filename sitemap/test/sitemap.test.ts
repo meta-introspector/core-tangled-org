@@ -1,6 +1,6 @@
 import type { JetstreamEvent } from '@atcute/jetstream';
 import { describe, expect, it, vi } from 'vitest';
-import { extractUrlAction } from '../src/hydrant';
+import { extractDeclaration, extractUrlAction } from '../src/hydrant';
 import { hydrantRepos, withHandle } from '../src/identity';
 import { formatShardFilename, getStaticUrls } from '../src/sitemap';
 import type { ShardInfo, UrlEntry } from '../src/types';
@@ -85,6 +85,7 @@ describe('Hydrant Event Processing', () => {
       uri: 'at://did:plc:repo1/org.tangled.repo.manifest/self',
       did: 'did:plc:alice123',
       url: 'https://tangled.org/did:plc:alice123/cool-tool',
+      claim: 'at://did:plc:alice123/org.tangled.repo.declaration/cool-tool',
       entry: {
         loc: 'https://tangled.org/did:plc:alice123/cool-tool',
         lastmod: '2026-07-15',
@@ -100,6 +101,16 @@ describe('Hydrant Event Processing', () => {
       type: 'delete',
       uri: 'at://did:plc:repo1/org.tangled.repo.manifest/self',
     });
+  });
+
+  it('reads which repo a declaration claims', () => {
+    const uri = 'at://did:plc:alice123/org.tangled.repo.declaration/cool-tool';
+    expect(extractDeclaration(commit(101, 'did:plc:alice123', 'org.tangled.repo.declaration', 'cool-tool', 'create', { repo: 'did:plc:repo1' }))).toEqual({
+      uri,
+      repo: 'did:plc:repo1',
+    });
+    expect(extractDeclaration(commit(102, 'did:plc:alice123', 'org.tangled.repo.declaration', 'cool-tool', 'delete'))).toEqual({ uri, repo: null });
+    expect(extractDeclaration(commit(103, 'did:plc:alice123', 'org.tangled.actor.profile', 'self'))).toBeNull();
   });
 
   it('extracts profile creation event', () => {

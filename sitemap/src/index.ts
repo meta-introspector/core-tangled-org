@@ -7,10 +7,11 @@ import {
   markSynced,
   putState,
   saveAccounts,
+  saveDeclarations,
   saveHandles,
   staleOwners,
 } from './db';
-import { COLLECTION_SPECS, extractUrlAction } from './hydrant';
+import { COLLECTION_SPECS, DECLARATION, extractDeclaration, extractUrlAction } from './hydrant';
 import { hydrantRepos, type RepoHandle, type Repos } from './identity';
 import { readJetstream, subscribeJetstream, type Subscribe } from './jetstream';
 import { getStaticUrls, renderShards, resetSitemap } from './sitemap';
@@ -217,7 +218,7 @@ export async function syncFromHydrant(
         {
           url: hydrantUrl(env),
           cursor,
-          collections: Object.keys(COLLECTION_SPECS),
+          collections: [...Object.keys(COLLECTION_SPECS), DECLARATION],
           maxEvents: batchSize,
           idleMs: deps.idleMs,
           closeMs: deps.closeMs,
@@ -235,6 +236,7 @@ export async function syncFromHydrant(
       // before the cursor moves, so a retried batch can't skip it
       await markStale(db, read.events.flatMap((evt) => (evt.kind === 'identity' ? [evt.did] : [])));
       await saveAccounts(db, read.events.flatMap((evt) => (evt.kind === 'account' ? [evt.account] : [])));
+      await saveDeclarations(db, read.events.flatMap((evt) => extractDeclaration(evt) ?? []));
       const mutations = await applyChanges(db, changes, limits, String(read.cursor), now);
       return { events: read.events.length, mutations, more: read.full && !read.error };
     });

@@ -4,7 +4,9 @@ import type { UrlEntry } from './types';
 import { buildUrlsetXml, measureXmlBytes } from './xml';
 
 // static urls have no record behind them
-export type Change = ExtractedAction | { type: 'upsert'; uri?: undefined; did?: undefined; url: string; entry: UrlEntry };
+export type Change =
+  | ExtractedAction
+  | { type: 'upsert'; uri?: undefined; did?: undefined; claim?: undefined; url: string; entry: UrlEntry };
 
 export interface ShardLimits {
   maxUrls: number;
@@ -118,7 +120,7 @@ export async function applyChanges(
   const active = await activeShard(db);
   const upserts = new Map<
     string,
-    UrlEntry & { did: string | null; record_did: string | null; shard: number; bytes: number }
+    UrlEntry & { did: string | null; record_did: string | null; claim: string | null; shard: number; bytes: number }
   >();
   const records = new Map<string, string | null>();
   const dirty = new Set<number>();
@@ -169,6 +171,7 @@ export async function applyChanges(
       ...change.entry,
       did: change.did ?? null,
       record_did: change.uri ? didOfUri(change.uri) : null,
+      claim: change.claim ?? null,
       shard,
       bytes,
     });
@@ -181,12 +184,13 @@ export async function applyChanges(
     ...chunked([...upserts.values()]).map((json) =>
       db
         .prepare(
-          `INSERT INTO urls (url, shard, lastmod, changefreq, priority, bytes, did, record_did)
+          `INSERT INTO urls (url, shard, lastmod, changefreq, priority, bytes, did, record_did, claim)
            SELECT value ->> 'loc', value ->> 'shard', value ->> 'lastmod', value ->> 'changefreq',
-                  value ->> 'priority', value ->> 'bytes', value ->> 'did', value ->> 'record_did'
+                  value ->> 'priority', value ->> 'bytes', value ->> 'did', value ->> 'record_did', value ->> 'claim'
            FROM json_each(?1) WHERE true
            ON CONFLICT (url) DO UPDATE SET shard = excluded.shard, lastmod = excluded.lastmod, changefreq = excluded.changefreq,
-             priority = excluded.priority, bytes = excluded.bytes, did = excluded.did, record_did = excluded.record_did`,
+             priority = excluded.priority, bytes = excluded.bytes, did = excluded.did, record_did = excluded.record_did,
+             claim = excluded.claim`,
         )
         .bind(json),
     ),
@@ -229,6 +233,7 @@ export async function shardEntries(db: D1Database, shard: number): Promise<UrlEn
       `SELECT u.url AS loc, u.did, h.handle, u.lastmod, u.changefreq, u.priority
        FROM urls u LEFT JOIN handles h ON h.did = u.did
        WHERE u.shard = ?1 AND NOT EXISTS (SELECT 1 FROM inactive i WHERE i.did IN (u.did, u.record_did))
+         AND (u.claim IS NULL OR EXISTS (SELECT 1 FROM declarations d WHERE d.uri = u.claim AND d.repo = u.record_did))
        ORDER BY u.url`,
     )
     .bind(shard)
@@ -369,10 +374,40 @@ export async function saveAccounts(db: D1Database, accounts: AccountStatus[]): P
   if (statements.length > 0) await db.batch(statements);
 }
 
+// a declaration can show or hide a repo url, and that shard has to rerender
+export async function saveDeclarations(db: D1Database, declarations: { uri: string; repo: string | null }[]): Promise<void> {
+  const latest = new Map(declarations.map((declaration) => [declaration.uri, declaration.repo]));
+  if (latest.size === 0) return;
+  const kept = [...latest].filter(([, repo]) => repo !== null);
+  const gone = [...latest].filter(([, repo]) => repo === null).map(([uri]) => uri);
+  const statements: D1PreparedStatement[] = [
+    ...chunked(kept).map((json) =>
+      db
+        .prepare(
+          `INSERT INTO declarations (uri, repo) SELECT value ->> 0, value ->> 1 FROM json_each(?1) WHERE true
+           ON CONFLICT (uri) DO UPDATE SET repo = excluded.repo`,
+        )
+        .bind(json),
+    ),
+    ...chunked(gone).map((json) =>
+      db.prepare('DELETE FROM declarations WHERE uri IN (SELECT value FROM json_each(?1))').bind(json),
+    ),
+    ...chunked([...latest.keys()]).map((json) =>
+      db
+        .prepare(
+          `UPDATE shards SET dirty = dirty + 1
+           WHERE shard IN (SELECT shard FROM urls WHERE claim IN (SELECT value FROM json_each(?1)))`,
+        )
+        .bind(json),
+    ),
+  ];
+  await db.batch(statements);
+}
+
 export async function markSynced(db: D1Database, now: Date): Promise<void> {
   await setState(db, 'last_sync_at', now.toISOString()).run();
 }
 
 export async function clearDb(db: D1Database): Promise<void> {
-  await db.batch(['urls', 'records', 'handles', 'shards', 'state', 'inactive'].map((table) => db.prepare(`DELETE FROM ${table}`)));
+  await db.batch(['urls', 'records', 'handles', 'shards', 'state', 'inactive', 'declarations'].map((table) => db.prepare(`DELETE FROM ${table}`)));
 }

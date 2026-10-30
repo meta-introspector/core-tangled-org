@@ -34,6 +34,10 @@ export function manifest(
   });
 }
 
+export function declaration(seconds: number, owner: string, slug: string, repoDid: string): JetstreamEvent {
+  return commit(seconds, owner, 'org.tangled.repo.declaration', slug, 'create', { repo: repoDid });
+}
+
 export function identity(seconds: number, did: string, handle: string): JetstreamEvent {
   return {
     did,

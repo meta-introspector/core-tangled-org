@@ -5,21 +5,30 @@ import { sanitizeLastmod } from './xml';
 // deletes carry no record and only the at-uri finds the url
 export type ExtractedAction =
   | { type: 'delete'; uri: string }
-  | { type: 'upsert'; uri: string; did: string; url: string; entry: UrlEntry };
+  | { type: 'upsert'; uri: string; did: string; url: string; entry: UrlEntry; claim?: string };
+
+interface Located {
+  owner: string;
+  path: string;
+  // the url only shows once a declaration at this uri points at the record's did
+  claim?: string;
+}
 
 interface CollectionSpec {
-  locate: (did: string, rkey: string, record: RecordValue) => { owner: string; path: string } | null;
+  locate: (did: string, rkey: string, record: RecordValue) => Located | null;
   changefreq: UrlEntry['changefreq'];
   priority: number;
 }
 
+export const DECLARATION = 'org.tangled.repo.declaration';
+
 export const COLLECTION_SPECS: Record<string, CollectionSpec> = {
-  // lives in the repo's own did, and the web finds it by owner and name
+  // owner comes from the record, not the did the record lives in
   'org.tangled.repo.manifest': {
     locate: (_did, _rkey, record) => {
       const { owner, name } = (record.declaration ?? {}) as { owner?: unknown; name?: unknown };
       return typeof owner === 'string' && typeof name === 'string' && owner.startsWith('did:') && name
-        ? { owner, path: `${owner}/${name}` }
+        ? { owner, path: `${owner}/${name}`, claim: `at://${owner}/${DECLARATION}/${name.toLowerCase()}` }
         : null;
     },
     changefreq: 'daily',
@@ -72,6 +81,7 @@ export function extractUrlAction(
     uri,
     did: located.owner,
     url,
+    ...(located.claim && { claim: located.claim }),
     entry: {
       loc: url,
       lastmod,
@@ -79,4 +89,16 @@ export function extractUrlAction(
       priority: spec.priority,
     },
   };
+}
+
+export function extractDeclaration(event: JetstreamEvent): { uri: string; repo: string | null } | null {
+  if (event.kind !== 'commit' || event.commit.collection !== DECLARATION) {
+    return null;
+  }
+  const uri = `at://${event.did}/${DECLARATION}/${event.commit.rkey}`;
+  if (event.commit.operation === 'delete') {
+    return { uri, repo: null };
+  }
+  const { repo } = event.commit.record as RecordValue;
+  return { uri, repo: typeof repo === 'string' ? repo : null };
 }
