@@ -7,6 +7,9 @@ pub fn decode_record<S: BosStr + AsRef<str>>(
     bytes: &[u8],
 ) -> Result<Record, ExtractError> {
     Record::from_json_bytes(nsid, bytes).or_else(|canon_err| {
+        if matches!(canon_err, ExtractError::UnknownCollection(_)) {
+            return Err(canon_err);
+        }
         normalize_record_fields(bytes)
             .and_then(|normalized| Record::from_json_bytes(nsid, &normalized).ok())
             .ok_or(canon_err)
@@ -19,7 +22,21 @@ pub fn normalize_record_fields(bytes: &[u8]) -> Option<alloc::vec::Vec<u8>> {
     (reserialized.as_slice() != bytes).then_some(reserialized)
 }
 
+#[derive(serde::Deserialize)]
+struct CreatedAt<'a> {
+    #[serde(rename = "createdAt", borrow)]
+    created_at: Option<&'a serde_json::value::RawValue>,
+}
+
 pub fn synthesize_created_at(bytes: &[u8], fallback_rfc3339: &str) -> Option<alloc::vec::Vec<u8>> {
+    // a repeated or absent createdAt falls through to the full parse
+    if let Ok(CreatedAt {
+        created_at: Some(raw),
+    }) = serde_json::from_slice(bytes)
+        && raw.get() != "\"\""
+    {
+        return None;
+    }
     let mut value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
     let obj = value.as_object_mut()?;
     let needs_fill = match obj.get("createdAt") {
@@ -123,6 +140,31 @@ mod tests {
     fn synthesize_returns_none_for_non_string_created_at() {
         let json = br#"{"$type":"sh.tangled.repo.issue","createdAt":null}"#;
         assert!(synthesize_created_at(json, "2026-04-01T00:00:00Z").is_none());
+    }
+
+    #[test]
+    fn synthesize_keeps_the_last_of_repeated_created_at() {
+        let json = br#"{"createdAt":"2026-05-01T00:00:00Z","createdAt":""}"#;
+        let patched = synthesize_created_at(json, "2026-04-01T00:00:00Z")
+            .expect("the last createdAt is empty");
+        assert_eq!(patched, br#"{"createdAt":"2026-04-01T00:00:00Z"}"#);
+        let json = br#"{"createdAt":"","createdAt":"2026-05-01T00:00:00Z"}"#;
+        assert!(synthesize_created_at(json, "2026-04-01T00:00:00Z").is_none());
+    }
+
+    #[test]
+    fn synthesize_returns_none_for_a_non_object() {
+        assert!(synthesize_created_at(b"[1]", "2026-04-01T00:00:00Z").is_none());
+        assert!(synthesize_created_at(b"{not json", "2026-04-01T00:00:00Z").is_none());
+    }
+
+    #[test]
+    fn an_unknown_collection_is_unknown_after_normalizing_too() {
+        let json = br#"{"$type":"sh.tangled.repo","$type":"sh.tangled.repo"}"#;
+        assert!(matches!(
+            decode_record(&nsid("sh.tangled.repo"), json),
+            Err(ExtractError::UnknownCollection(_))
+        ));
     }
 
     #[test]
