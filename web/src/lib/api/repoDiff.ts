@@ -98,35 +98,26 @@ export const isDiffTooLarge = (cause: unknown): boolean =>
 	cause instanceof DiffTooLargeError ||
 	(cause instanceof Error && cause.message === DIFF_TOO_LARGE_MESSAGE);
 
-// Aborts streamed response when body exceeds maxBytes to trigger client-side fetch.
+// sveltekit base64s a read of `body` but not `text()` on a clone
 export const cappedFetch =
 	(fetch: typeof globalThis.fetch, maxBytes: number): typeof globalThis.fetch =>
 	async (input, init) => {
-		const response = await fetch(input, init);
-		const body = response.body;
-		if (!response.ok || !body) return response;
-		const reader = body.getReader();
+		const abort = new AbortController();
+		const signal = init?.signal ? AbortSignal.any([init.signal, abort.signal]) : abort.signal;
+		const response = await fetch(input, { ...init, signal });
+		if (!response.ok) return response;
+		const reader = response.clone().body?.getReader();
+		if (!reader) return response;
 		let total = 0;
-		const stream = new ReadableStream<Uint8Array>({
-			async pull(controller) {
-				const { done, value } = await reader.read();
-				if (done) {
-					controller.close();
-					return;
-				}
-				total += value.byteLength;
-				if (total > maxBytes) {
-					await reader.cancel().catch(() => undefined);
-					controller.error(new DiffTooLargeError());
-					return;
-				}
-				controller.enqueue(value);
-			},
-			cancel: () => {
-				void reader.cancel().catch(() => undefined);
+		for (;;) {
+			const { done, value } = await reader.read();
+			if (done) return response;
+			total += value.byteLength;
+			if (total > maxBytes) {
+				abort.abort();
+				throw new DiffTooLargeError();
 			}
-		});
-		return new Response(stream, { status: response.status, headers: response.headers });
+		}
 	};
 
 export const loadDiff = (deps: RepoDiffDeps, spec: RepoDiffSpec): Promise<RepoDiff> => {

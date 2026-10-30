@@ -464,8 +464,7 @@ describe("cappedFetch", () => {
 			vi.fn(async () => bigJson(4096)),
 			1024
 		);
-		const res = await capped("https://mirror.test/xrpc/nsid");
-		await expect(res.json()).rejects.toThrow(DiffTooLargeError);
+		await expect(capped("https://mirror.test/xrpc/nsid")).rejects.toThrow(DiffTooLargeError);
 	});
 
 	it("is detectable through isDiffTooLarge", async () => {
@@ -473,8 +472,41 @@ describe("cappedFetch", () => {
 			vi.fn(async () => bigJson(4096)),
 			1024
 		);
+		await expect(capped("https://mirror.test/xrpc/nsid").catch(isDiffTooLarge)).resolves.toBe(
+			true
+		);
+	});
+
+	it("aborts the request once the body passes the cap", async () => {
+		let signal: AbortSignal | null | undefined;
+		const capped = cappedFetch(
+			vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+				signal = init?.signal;
+				return bigJson(4096);
+			}),
+			1024
+		);
+		await capped("https://mirror.test/xrpc/nsid").catch(() => undefined);
+		expect(signal?.aborted).toBe(true);
+	});
+
+	it("leaves the body unread for the caller", async () => {
+		const touched: PropertyKey[] = [];
+		const response = json({ ok: true });
+		const watched = new Proxy(response, {
+			get(target, key) {
+				touched.push(key);
+				const value = Reflect.get(target, key, target);
+				return typeof value === "function" ? value.bind(target) : value;
+			}
+		});
+		const capped = cappedFetch(
+			vi.fn(async () => watched),
+			1 << 20
+		);
 		const res = await capped("https://mirror.test/xrpc/nsid");
-		await expect(res.json().catch(isDiffTooLarge)).resolves.toBe(true);
+		expect(touched).not.toContain("body");
+		await expect(res.json()).resolves.toEqual({ ok: true });
 	});
 
 	it("does not touch non-ok responses", async () => {
