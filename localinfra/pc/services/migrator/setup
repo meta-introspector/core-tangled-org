@@ -15,7 +15,7 @@ if [ -s "$data/migrator.env" ]; then
 fi
 
 if [ ! -s "$TNGL_CERTS/migrator.env" ] && [ "$has_key" = 0 ]; then
-	key=$( (cd "$TNGL_ROOT" && go run ./cmd/knotmirror generate-service-auth-key) | sed 's/^MIRROR_SERVICE_PRIVATE_KEY=//' | tr -d '\r\n' )
+	key=$(goat key generate -t K-256 --terse | tr -d '\r\n')
 	[ -n "$key" ] || { echo "error: failed to generate migrator private key" >&2; exit 1; }
 	master=$(head -c 32 /dev/urandom | base64)
 	token=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')

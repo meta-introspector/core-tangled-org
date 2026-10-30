@@ -247,10 +247,6 @@
         knot-rs = self.crateBin self.cargoNix "knot-server";
         knot-migrate = self.crateBin self.cargoNix "knot-migrate";
         dolly = self.callPackage ./nix/pkgs/dolly.nix {};
-        tap = self.callPackage ./nix/pkgs/tap.nix {};
-        knotmirror-legacy = self.callPackage ./nix/pkgs/knotmirror-legacy.nix {
-          src = self.mkGoSrc "cmd/knotmirror";
-        };
         deliberi = self.callPackage ./nix/pkgs/deliberi.nix {
           src = self.mkGoSrc "cmd/deliberi";
         };
@@ -321,8 +317,8 @@
         ])
         pkgs.coreutils # for those of us who are on systems that use busybox (alpine)
         packages'.lexgen
+        packages'.goat
         packages'.treefmt-wrapper
-        packages'.tap
         pkgs.e2fsprogs
         pkgs.util-linux
         pkgs.pnpm
@@ -355,8 +351,6 @@
         knot-migrate
         docs
         dolly
-        tap
-        knotmirror-legacy
         deliberi
         migrator
         sitesd
@@ -402,8 +396,6 @@
         shuttle
         shuttle-static
         dolly
-        tap
-        knotmirror-legacy
         deliberi
         migrator
         sitesd
@@ -815,8 +807,6 @@
       imports = [./nix/modules/knotmirror.nix];
 
       services.tangled.knotmirror.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.knotmirror;
-      services.tangled.knotmirror.legacy.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.knotmirror-legacy;
-      services.tangled.knotmirror.legacy.tap-package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.tap;
     };
     nixosModules.zoekt-tnglserver = {
       lib,
