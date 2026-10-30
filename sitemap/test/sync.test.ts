@@ -4,8 +4,21 @@ import { parseConfigLimits, syncFromHydrant, type SyncDeps } from '../src/index'
 import type { Repos } from '../src/identity';
 import type { Env } from '../src/types';
 import { TestD1 } from './d1';
-import { commit, deadJetstream, fakeJetstream, identity } from './events';
+import { commit, deadJetstream, fakeJetstream, identity, manifest } from './events';
 import { buildUrlsetXml, gzipDecompress, measureXmlBytes } from '../src/xml';
+
+function repo(
+  seconds: number,
+  owner: string,
+  key: string,
+  operation: 'create' | 'update' | 'delete' = 'create',
+  record: Record<string, unknown> = {},
+): JetstreamEvent {
+  const repoDid = `${owner}-${key}`;
+  if (operation === 'delete') return commit(seconds, repoDid, 'org.tangled.repo.manifest', 'self', 'delete');
+  const { name = key, ...rest } = record;
+  return manifest(seconds, repoDid, owner, name as string, operation, rest);
+}
 
 class MockR2Object {
   constructor(private buffer: ArrayBuffer, public httpMetadata?: any) {}
@@ -122,13 +135,13 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
     // ==========================================
     const sync1Events: JetstreamEvent[] = [
       identity(1, 'did:plc:dawn', 'dawn.tngl.sh'),
-      commit(2, 'did:plc:dawn', 'sh.tangled.actor.profile', 'self', 'create', { createdAt: '2026-08-01T00:00:00Z' }),
+      commit(2, 'did:plc:dawn', 'org.tangled.actor.profile', 'self', 'create', { createdAt: '2026-08-01T00:00:00Z' }),
     ];
 
     // 58 repo events -> 61 total URLs (2 static + 1 profile + 58 repos)
     for (let i = 1; i <= 58; i++) {
       sync1Events.push(
-        commit(10 + i, 'did:plc:dawn', 'sh.tangled.repo', `repo-${i}`, 'create', {
+        repo(10 + i, 'did:plc:dawn', `repo-${i}`, 'create', {
           name: `repo-${i}`,
           createdAt: '2026-08-15T00:00:00Z',
         }),
@@ -159,9 +172,9 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
     // - Asserts delete against historical sealed shard 1 (repo-1)
     // ==========================================
     currentMockEvents = [
-      commit(100, 'did:plc:dawn', 'sh.tangled.repo', 'new-tool', 'create', { createdAt: '2026-09-01T00:00:00Z' }),
-      commit(101, 'did:plc:dawn', 'sh.tangled.repo', 'repo-1', 'delete'),
-      commit(102, 'did:plc:dawn', 'sh.tangled.repo', 'repo-2', 'update', { createdAt: '2026-09-05T00:00:00Z' }),
+      repo(100, 'did:plc:dawn', 'new-tool', 'create', { createdAt: '2026-09-01T00:00:00Z' }),
+      repo(101, 'did:plc:dawn', 'repo-1', 'delete'),
+      repo(102, 'did:plc:dawn', 'repo-2', 'update', { createdAt: '2026-09-05T00:00:00Z' }),
     ];
     const r2PutsBeforeSync2 = bucket.putCount;
     const res2 = await syncFromHydrant(env, deps(jetstream.subscribe));
@@ -215,18 +228,18 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
     const db = new TestD1();
     const bucket = new MockR2Bucket();
     let events = [
-      commit(1, 'did:plc:alice', 'sh.tangled.repo', '3mtid1', 'create', { name: 'old-name' }),
-      commit(2, 'did:plc:alice', 'sh.tangled.repo', '3mtid2', 'create', { name: 'doomed' }),
+      repo(1, 'did:plc:alice', '3mtid1', 'create', { name: 'old-name' }),
+      repo(2, 'did:plc:alice', '3mtid2', 'create', { name: 'doomed' }),
     ];
     const jetstream = fakeJetstream(() => events);
     const env: Env = { SITEMAP_DB: db.asD1(), SITEMAP_BUCKET: bucket as any, BASE_URL: 'https://tangled.org' };
 
     await syncFromHydrant(env, deps(jetstream.subscribe));
-    expect(recordUrl(db, 'at://did:plc:alice/sh.tangled.repo/3mtid2')).toBe('https://tangled.org/did:plc:alice/doomed');
+    expect(recordUrl(db, 'at://did:plc:alice-3mtid2/org.tangled.repo.manifest/self')).toBe('https://tangled.org/did:plc:alice/doomed');
 
     events = [
-      commit(20, 'did:plc:alice', 'sh.tangled.repo', '3mtid1', 'update', { name: 'new-name' }),
-      commit(21, 'did:plc:alice', 'sh.tangled.repo', '3mtid2', 'delete'),
+      repo(20, 'did:plc:alice', '3mtid1', 'update', { name: 'new-name' }),
+      repo(21, 'did:plc:alice', '3mtid2', 'delete'),
     ];
     await syncFromHydrant(env, deps(jetstream.subscribe));
 
@@ -236,7 +249,26 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
     expect(shard).not.toContain('doomed');
     expect(shardOf(db, 'https://tangled.org/did:plc:alice/old-name')).toBeUndefined();
     expect(shardOf(db, 'https://tangled.org/did:plc:alice/doomed')).toBeUndefined();
-    expect(recordUrl(db, 'at://did:plc:alice/sh.tangled.repo/3mtid2')).toBeUndefined();
+    expect(recordUrl(db, 'at://did:plc:alice-3mtid2/org.tangled.repo.manifest/self')).toBeUndefined();
+  });
+
+  it('moves a repo whose manifest names a new owner', async () => {
+    const db = new TestD1();
+    const bucket = new MockR2Bucket();
+    let events = [manifest(1, 'did:plc:repo1', 'did:plc:alice', 'tool')];
+    const jetstream = fakeJetstream(() => events);
+    const repos = hydrant({ 'did:plc:alice': 'alice.test', 'did:plc:org': 'org.test' });
+    const env: Env = { SITEMAP_DB: db.asD1(), SITEMAP_BUCKET: bucket as any, BASE_URL: 'https://tangled.org' };
+
+    await syncFromHydrant(env, deps(jetstream.subscribe, repos));
+    expect(await shardXml(bucket, 1)).toContain('<loc>https://tangled.org/alice.test/tool</loc>');
+
+    events = [manifest(20, 'did:plc:repo1', 'did:plc:org', 'tool', 'update')];
+    await syncFromHydrant(env, deps(jetstream.subscribe, repos));
+    const xml = await shardXml(bucket, 1);
+    expect(xml).toContain('<loc>https://tangled.org/org.test/tool</loc>');
+    expect(xml).not.toContain('alice');
+    expect(recordUrl(db, 'at://did:plc:repo1/org.tangled.repo.manifest/self')).toBe('https://tangled.org/did:plc:org/tool');
   });
 
   it('paginates across multiple batches to catch up in a single sync run', async () => {
@@ -246,7 +278,7 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
     const allEvents = [
       identity(0, 'did:plc:multi', 'multi-user'),
       ...Array.from({ length: 15 }, (_, i) =>
-        commit(i + 1, 'did:plc:multi', 'sh.tangled.repo', `repo-${i + 1}`, 'create', {
+        repo(i + 1, 'did:plc:multi', `repo-${i + 1}`, 'create', {
           createdAt: '2026-08-01T00:00:00Z',
         }),
       ),
@@ -275,7 +307,7 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
     const bucket = new MockR2Bucket();
     const jetstream = fakeJetstream(() => [
       identity(1, 'did:plc:alice', 'alice'),
-      commit(2, 'did:plc:alice', 'sh.tangled.repo', 'long-repository-name-to-consume-bytes'),
+      repo(2, 'did:plc:alice', 'long-repository-name-to-consume-bytes'),
     ]);
 
     // Tiny 350-byte max cap -> will force rollover after ~2 URLs
@@ -298,14 +330,14 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
   it('starts over from an empty sitemap on reset', async () => {
     const db = new TestD1();
     const bucket = new MockR2Bucket();
-    let events = [1, 2, 3].map((i) => commit(i, 'did:plc:alice', 'sh.tangled.repo', `old-repo-${i}`));
+    let events = [1, 2, 3].map((i) => repo(i, 'did:plc:alice', `old-repo-${i}`));
     const jetstream = fakeJetstream(() => events);
     const env: Env = { SITEMAP_DB: db.asD1(), SITEMAP_BUCKET: bucket as any, BASE_URL: 'https://tangled.org', SHARD_MAX_URLS: '2' };
 
     await syncFromHydrant(env, deps(jetstream.subscribe));
     expect(bucket.store.has('sitemaps/sitemap-0003.xml.gz')).toBe(true);
 
-    events = [commit(5, 'did:plc:alice', 'sh.tangled.repo', 'new-repo')];
+    events = [repo(5, 'did:plc:alice', 'new-repo')];
     const res = await syncFromHydrant(env, deps(jetstream.subscribe), undefined, { reset: true });
     expect(jetstream.cursors.at(-1)).toBe(0);
     expect(res.totalUrls).toBe(3);
@@ -356,10 +388,10 @@ describe('handles', () => {
     const db = new TestD1();
     const bucket = new MockR2Bucket();
     const jetstream = fakeJetstream(() => [
-      commit(1, 'did:plc:alice', 'sh.tangled.actor.profile', 'self'),
-      commit(2, 'did:plc:alice', 'sh.tangled.repo', '3mtid1', 'create', { name: 'tool' }),
-      commit(3, 'did:plc:alice', 'sh.tangled.string', '3mtid2'),
-      commit(4, 'did:plc:bob', 'sh.tangled.repo', 'thing'),
+      commit(1, 'did:plc:alice', 'org.tangled.actor.profile', 'self'),
+      repo(2, 'did:plc:alice', '3mtid1', 'create', { name: 'tool' }),
+      commit(3, 'did:plc:alice', 'org.tangled.snippet.string', '3mtid2'),
+      repo(4, 'did:plc:bob', 'thing'),
     ]);
     const repos = hydrant({ 'did:plc:alice': 'alice.test' });
 
@@ -385,8 +417,8 @@ describe('handles', () => {
     const bucket = new MockR2Bucket();
     const handles = users(2500);
     const jetstream = fakeJetstream(() => [
-      commit(1, 'did:plc:user0042', 'sh.tangled.repo', 'tool'),
-      commit(2, 'did:plc:user2499', 'sh.tangled.repo', 'tool'),
+      repo(1, 'did:plc:user0042', 'tool'),
+      repo(2, 'did:plc:user2499', 'tool'),
     ]);
     const repos = hydrant(handles);
 
@@ -408,7 +440,7 @@ describe('handles', () => {
   it('carries on a walk that broke off from where it got to', async () => {
     const db = new TestD1();
     const bucket = new MockR2Bucket();
-    const jetstream = fakeJetstream(() => [commit(1, 'did:plc:user2000', 'sh.tangled.repo', 'tool')]);
+    const jetstream = fakeJetstream(() => [repo(1, 'did:plc:user2000', 'tool')]);
     const repos = hydrant(users(2500));
     let calls = 0;
     const flaky: Repos = {
@@ -433,11 +465,11 @@ describe('handles', () => {
     const db = new TestD1();
     const bucket = new MockR2Bucket();
     let events = [
-      commit(1, 'did:plc:alice', 'sh.tangled.repo', 'alice-1'),
-      commit(2, 'did:plc:bob', 'sh.tangled.repo', 'bob-1'),
-      commit(3, 'did:plc:bob', 'sh.tangled.repo', 'bob-2'),
-      commit(4, 'did:plc:bob', 'sh.tangled.repo', 'bob-3'),
-      commit(5, 'did:plc:alice', 'sh.tangled.repo', 'alice-2'),
+      repo(1, 'did:plc:alice', 'alice-1'),
+      repo(2, 'did:plc:bob', 'bob-1'),
+      repo(3, 'did:plc:bob', 'bob-2'),
+      repo(4, 'did:plc:bob', 'bob-3'),
+      repo(5, 'did:plc:alice', 'alice-2'),
     ];
     const jetstream = fakeJetstream(() => events);
     const vars = { SHARD_MAX_URLS: '3' };
@@ -465,7 +497,7 @@ describe('handles', () => {
   it('keeps the old handle when a read fails and tries again next run', async () => {
     const db = new TestD1();
     const bucket = new MockR2Bucket();
-    let events = [commit(1, 'did:plc:alice', 'sh.tangled.repo', 'tool')];
+    let events = [repo(1, 'did:plc:alice', 'tool')];
     const jetstream = fakeJetstream(() => events);
     const handles: Record<string, string> = { 'did:plc:alice': 'alice.test' };
     const repos = hydrant(handles);
@@ -487,7 +519,7 @@ describe('handles', () => {
     const db = new TestD1();
     const bucket = new MockR2Bucket();
     const owners = Object.keys(users(450));
-    const jetstream = fakeJetstream(() => owners.map((did, i) => commit(i + 1, did, 'sh.tangled.actor.profile', 'self')));
+    const jetstream = fakeJetstream(() => owners.map((did, i) => commit(i + 1, did, 'org.tangled.actor.profile', 'self')));
     const repos = hydrant();
     const asked: string[] = [];
     const broken: Repos = {
@@ -509,7 +541,7 @@ describe('handles', () => {
     const db = new TestD1();
     const bucket = new MockR2Bucket();
     const owners = Object.keys(users(250));
-    const jetstream = fakeJetstream(() => owners.map((did, i) => commit(i + 1, did, 'sh.tangled.actor.profile', 'self')));
+    const jetstream = fakeJetstream(() => owners.map((did, i) => commit(i + 1, did, 'org.tangled.actor.profile', 'self')));
     const asked: string[] = [];
     const flaky: Repos = {
       list: async () => [],
@@ -530,13 +562,13 @@ describe('handles', () => {
     const db = new TestD1();
     const bucket = new MockR2Bucket();
     const handle = 'a-very-long-handle-that-takes-up-a-lot-of-room.example.com';
-    let events = [commit(1, 'did:plc:alice', 'sh.tangled.actor.profile', 'self')];
+    let events = [commit(1, 'did:plc:alice', 'org.tangled.actor.profile', 'self')];
     const jetstream = fakeJetstream(() => events);
     const repos = hydrant({ 'did:plc:alice': handle });
     const vars = { SHARD_MAX_BYTES: '700' };
     await syncFromHydrant(env(db, bucket, vars), deps(jetstream.subscribe, repos), undefined, { startedAt });
 
-    events = [1, 2, 3, 4].map((i) => commit(10 + i, 'did:plc:alice', 'sh.tangled.repo', `repo-${i}`));
+    events = [1, 2, 3, 4].map((i) => repo(10 + i, 'did:plc:alice', `repo-${i}`));
     await syncFromHydrant(env(db, bucket, vars), deps(jetstream.subscribe, repos), undefined, { startedAt });
 
     expect(shardCounts(db).length).toBeGreaterThan(2);

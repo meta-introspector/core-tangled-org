@@ -20,6 +20,20 @@ export function commit(
   } as JetstreamEvent;
 }
 
+export function manifest(
+  seconds: number,
+  repoDid: string,
+  owner: string,
+  name: string,
+  operation: 'create' | 'update' = 'create',
+  record: Record<string, unknown> = {},
+): JetstreamEvent {
+  return commit(seconds, repoDid, 'org.tangled.repo.manifest', 'self', operation, {
+    declaration: { owner, name },
+    ...record,
+  });
+}
+
 export function identity(seconds: number, did: string, handle: string): JetstreamEvent {
   return {
     did,

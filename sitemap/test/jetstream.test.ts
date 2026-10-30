@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { readJetstream, REWIND_US, type ReadOptions } from '../src/jetstream';
 import { commit, deadJetstream, fakeJetstream } from './events';
 
-const events = Array.from({ length: 30 }, (_, i) => commit(100 + i, 'did:plc:alice', 'sh.tangled.repo', `repo-${i}`));
+const events = Array.from({ length: 30 }, (_, i) => commit(100 + i, 'did:plc:alice', 'org.tangled.repo.manifest', `repo-${i}`));
 
 function options(overrides: Partial<ReadOptions> = {}): ReadOptions {
   return {
     url: 'https://index.tangled.network',
     cursor: 0,
-    collections: ['sh.tangled.repo'],
+    collections: ['org.tangled.repo.manifest'],
     maxEvents: 1000,
     idleMs: 5,
     closeMs: 5,

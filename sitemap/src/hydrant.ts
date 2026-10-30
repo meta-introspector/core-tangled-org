@@ -2,30 +2,36 @@ import type { JetstreamEvent } from '@atcute/jetstream';
 import type { RecordValue, UrlEntry } from './types';
 import { sanitizeLastmod } from './xml';
 
-// uri is the record's at-uri, deletes carry no record so it's what finds their url
+// deletes carry no record and only the at-uri finds the url
 export type ExtractedAction =
-  | { type: 'delete'; uri: string; did: string; url: string }
+  | { type: 'delete'; uri: string }
   | { type: 'upsert'; uri: string; did: string; url: string; entry: UrlEntry };
 
 interface CollectionSpec {
-  buildPath: (owner: string, rkey: string, record?: RecordValue) => string;
+  locate: (did: string, rkey: string, record: RecordValue) => { owner: string; path: string } | null;
   changefreq: UrlEntry['changefreq'];
   priority: number;
 }
 
 export const COLLECTION_SPECS: Record<string, CollectionSpec> = {
-  'sh.tangled.repo': {
-    buildPath: (owner, rkey, record) => `${owner}/${(record?.name as string) || rkey}`,
+  // lives in the repo's own did, and the web finds it by owner and name
+  'org.tangled.repo.manifest': {
+    locate: (_did, _rkey, record) => {
+      const { owner, name } = (record.declaration ?? {}) as { owner?: unknown; name?: unknown };
+      return typeof owner === 'string' && typeof name === 'string' && owner.startsWith('did:') && name
+        ? { owner, path: `${owner}/${name}` }
+        : null;
+    },
     changefreq: 'daily',
     priority: 0.8,
   },
-  'sh.tangled.actor.profile': {
-    buildPath: (owner) => owner,
+  'org.tangled.actor.profile': {
+    locate: (did) => ({ owner: did, path: did }),
     changefreq: 'daily',
     priority: 0.8,
   },
-  'sh.tangled.string': {
-    buildPath: (owner, rkey) => `strings/${owner}/${rkey}`,
+  'org.tangled.snippet.string': {
+    locate: (did, rkey) => ({ owner: did, path: `strings/${did}/${rkey}` }),
     changefreq: 'weekly',
     priority: 0.6,
   },
@@ -42,27 +48,29 @@ export function extractUrlAction(
     return null;
   }
 
-  const { collection, rkey, operation } = event.commit;
+  const { collection, rkey } = event.commit;
   const spec = COLLECTION_SPECS[collection];
   if (!spec) {
     return null;
   }
 
-  const record = event.commit.operation === 'delete' ? undefined : (event.commit.record as RecordValue);
   const uri = `at://${event.did}/${collection}/${rkey}`;
-  const normalizedBase = baseUrl.replace(/\/+$/, '');
-  const path = spec.buildPath(event.did, rkey, record);
-  const url = `${normalizedBase}/${path}`;
-
-  if (operation === 'delete') {
-    return { type: 'delete', uri, did: event.did, url };
+  if (event.commit.operation === 'delete') {
+    return { type: 'delete', uri };
   }
 
-  const lastmod = sanitizeLastmod(record?.createdAt as string | undefined, now);
+  const record = event.commit.record as RecordValue;
+  const located = spec.locate(event.did, rkey, record);
+  if (!located) {
+    return { type: 'delete', uri };
+  }
+
+  const url = `${baseUrl.replace(/\/+$/, '')}/${located.path}`;
+  const lastmod = sanitizeLastmod(record.createdAt as string | undefined, now);
   return {
     type: 'upsert',
     uri,
-    did: event.did,
+    did: located.owner,
     url,
     entry: {
       loc: url,

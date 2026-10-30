@@ -12,7 +12,6 @@ export interface Env {
 }
 
 export interface RecordValue {
-  name?: string;
   createdAt?: string;
   [key: string]: unknown;
 }

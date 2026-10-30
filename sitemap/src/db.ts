@@ -99,7 +99,7 @@ export async function applyChanges(
     (await lookup<{ url: string; shard: number }>(
       db,
       'SELECT url, shard FROM urls WHERE url IN (SELECT value FROM json_each(?1))',
-      [...changes.map((change) => change.url), ...recordUrl.values()],
+      [...changes.flatMap((change) => (change.type === 'upsert' ? [change.url] : [])), ...recordUrl.values()],
     )).map((row) => [row.url, row.shard]),
   );
 
@@ -107,7 +107,7 @@ export async function applyChanges(
     (await lookup<RepoHandle>(
       db,
       'SELECT did, handle FROM handles WHERE did IN (SELECT value FROM json_each(?1))',
-      changes.flatMap((change) => (change.did ? [change.did] : [])),
+      changes.flatMap((change) => (change.type === 'upsert' && change.did ? [change.did] : [])),
     )).map((row) => [row.did, row.handle]),
   );
 
@@ -132,7 +132,7 @@ export async function applyChanges(
     if (change.type === 'delete') {
       recordUrl.delete(change.uri);
       records.set(change.uri, null);
-      if (remove(previous ?? change.url)) mutations++;
+      if (previous && remove(previous)) mutations++;
       continue;
     }
 
