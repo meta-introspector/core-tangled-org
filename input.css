@@ -3,36 +3,20 @@
 @tailwind utilities;
 @layer base {
     @font-face {
-        font-family: "InterVariable";
-        src: url("/static/fonts/InterVariable.woff2") format("woff2-variations");
-        font-weight: 100 600;
+        font-family: "TimelessSans";
+        src: url("/static/fonts/TimelessSansVF.woff2") format("woff2-variations");
+        font-weight: 300 800;
         font-style: normal;
         font-display: swap;
     }
 
     @font-face {
-        font-family: "InterVariable";
-        src: url("/static/fonts/InterVariable-Italic.woff2")
-            format("woff2-variations");
-        font-weight: 100 600;
-        font-style: italic;
-        font-display: swap;
-    }
-
-    @font-face {
-        font-family: "InterVariable";
-        src: url("/static/fonts/InterDisplay-Bold.woff2") format("woff2");
-        font-weight: bold;
-        font-style: normal;
-        font-display: swap;
-    }
-
-    @font-face {
-        font-family: "InterVariable";
-        src: url("/static/fonts/InterDisplay-BoldItalic.woff2") format("woff2");
-        font-weight: bold;
-        font-style: italic;
-        font-display: swap;
+        font-family: "TimelessSans Fallback";
+        src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Arimo");
+        size-adjust: 102.91%;
+        ascent-override: 93.55%;
+        descent-override: 24.14%;
+        line-gap-override: 0%;
     }
 
     @font-face {

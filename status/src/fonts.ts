@@ -3,20 +3,14 @@
 // NOT deployed as static assets (the assets upload skips gitignored files);
 // instead wrangler bundles them via the `Data` rule for **/*.woff2 and the
 // worker serves them at /static/fonts/<name>.
-import InterVariable from '../static/fonts/InterVariable.woff2';
-import InterVariableItalic from '../static/fonts/InterVariable-Italic.woff2';
-import InterDisplayBold from '../static/fonts/InterDisplay-Bold.woff2';
-import InterDisplayBoldItalic from '../static/fonts/InterDisplay-BoldItalic.woff2';
+import TimelessSans from '../static/fonts/TimelessSansVF.woff2';
 import IBMPlexMonoRegular from '../static/fonts/IBMPlexMono-Regular.woff2';
 import IBMPlexMonoItalic from '../static/fonts/IBMPlexMono-Italic.woff2';
 import IBMPlexMonoBold from '../static/fonts/IBMPlexMono-Bold.woff2';
 import IBMPlexMonoBoldItalic from '../static/fonts/IBMPlexMono-BoldItalic.woff2';
 
 const FONT_MAP: Record<string, ArrayBuffer> = {
-  'InterVariable.woff2': InterVariable,
-  'InterVariable-Italic.woff2': InterVariableItalic,
-  'InterDisplay-Bold.woff2': InterDisplayBold,
-  'InterDisplay-BoldItalic.woff2': InterDisplayBoldItalic,
+  'TimelessSansVF.woff2': TimelessSans,
   'IBMPlexMono-Regular.woff2': IBMPlexMonoRegular,
   'IBMPlexMono-Italic.woff2': IBMPlexMonoItalic,
   'IBMPlexMono-Bold.woff2': IBMPlexMonoBold,
