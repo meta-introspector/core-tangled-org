@@ -14,7 +14,7 @@ This document is laid out in reverse-chronological order.
 Newer migration guides are listed first, and older guides
 are further down the page.
 
-## Upgrading to v1.2.0
+## Upgrading to v1.20.0
 
 This section assumes your knot already runs the Rust based
 knot. If you're still on the Go knot, follow the [Golang to
