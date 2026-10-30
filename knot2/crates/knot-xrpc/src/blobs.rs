@@ -33,14 +33,6 @@ const INDEX_FRAME_WINDOW: usize = 50_000;
 const LIST_BLOBS_DEFAULT: usize = 500;
 const LIST_BLOBS_MAX: usize = 1000;
 
-pub(crate) fn store_absent() -> XrpcError {
-    XrpcError::named(
-        StatusCode::SERVICE_UNAVAILABLE,
-        "BlobStoreUnavailable",
-        "This knot has no blob store; please set `lfs.store_path` to enable one, thanks.",
-    )
-}
-
 fn blob_not_found() -> XrpcError {
     XrpcError::named(
         StatusCode::NOT_FOUND,
@@ -119,7 +111,7 @@ pub(crate) async fn store_upload<H: HttpTransport, C: Clock>(
     headers: &HeaderMap,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let lfs = state.lfs.as_ref().ok_or_else(store_absent)?;
+    let lfs = &state.lfs;
     let hint = headers
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
@@ -178,7 +170,7 @@ pub(crate) async fn get_blob<H: HttpTransport, C: Clock>(
     ValidatedQuery(params): ValidatedQuery<GetBlobParams>,
 ) -> Result<Response, XrpcError> {
     let found = crate::atproto::resolve(&state, &params.did)?;
-    let lfs = state.lfs.as_ref().ok_or_else(store_absent)?;
+    let lfs = &state.lfs;
     let oid = LfsOid::from_digest(params.cid.digest());
     let stored = Arc::clone(&lfs.handle.store);
     let repo = found.did.clone();
@@ -576,7 +568,7 @@ async fn admit_attachments<H: HttpTransport, C: Clock>(
     if sent.is_empty() {
         return Ok(());
     }
-    let lfs = state.lfs.as_ref().ok_or_else(store_absent)?;
+    let lfs = &state.lfs;
     let can_contribute = session.permission().contributes();
     let store = Arc::clone(&lfs.handle.store);
     let repo = session.repo.clone();
@@ -653,7 +645,7 @@ pub(crate) async fn session_admitting_artifact<H: HttpTransport, C: Clock>(
     sent: &knot_record::artifact::ArtifactBlob,
 ) -> Result<crate::social::Session, XrpcError> {
     let session = crate::social::session(state, headers, method, repo).await?;
-    let lfs = state.lfs.as_ref().ok_or_else(store_absent)?;
+    let lfs = &state.lfs;
     let can_contribute = session.permission().contributes();
     let store = Arc::clone(&lfs.handle.store);
     let repo = session.repo.clone();

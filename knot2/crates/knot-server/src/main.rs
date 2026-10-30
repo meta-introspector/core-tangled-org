@@ -513,22 +513,15 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     let maintenance_large_push =
         knot_maintenance::PushBytes::new(config.maintenance.large_push_bytes);
 
-    let lfs_handle = config
-        .lfs
-        .store_path
-        .as_ref()
-        .map(|path| {
-            knot_lfs::LfsHandle::open(
-                knot_lfs::LfsStorePath::new(path),
-                knot_lfs::LfsSize::new(config.lfs.max_object_bytes),
-                knot_lfs::FreeSpaceFloor::new(config.lfs.free_space_floor_bytes),
-            )
-            .inspect(|_| {
-                tracing::info!(store = %path.display(), "git-lfs capability enabled");
-            })
-        })
-        .transpose()
-        .context("open LFS object store")?;
+    let lfs_handle = knot_lfs::LfsHandle::open(
+        knot_lfs::LfsStorePath::new(&config.lfs.store_path),
+        knot_lfs::LfsSize::new(config.lfs.max_object_bytes),
+        knot_lfs::FreeSpaceFloor::new(config.lfs.free_space_floor_bytes),
+    )
+    .inspect(|_| {
+        tracing::info!(store = %config.lfs.store_path.display(), "git-lfs store opened");
+    })
+    .context("open LFS object store")?;
     let lfs_max_ssh_transfers = config.lfs.max_ssh_transfers as usize;
     let lfs_max_http_downloads = config.lfs.max_http_downloads as usize;
     let lfs_gc_grace = knot_maintenance::lfs_grace(
@@ -537,9 +530,9 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     );
     let lfs_gc_interval =
         knot_maintenance::SweepInterval::new(Duration::from_secs(config.lfs.gc_interval_secs));
-    if lfs_handle.is_some() && !maintenance_enabled {
+    if !maintenance_enabled {
         tracing::warn!(
-            "LFS store configured but maintenance is disabled. Unreferenced LFS objects will accumulate with no garbage collection or orphan sweep."
+            "maintenance is disabled, so unreferenced LFS objects and attachments will accumulate with no garbage collection or orphan sweep."
         );
     }
 
@@ -578,16 +571,16 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             maintenance_options,
             maintenance_interval,
             maintenance_large_push,
+            knot_maintenance::LfsGc::new(
+                Arc::clone(&lfs_handle.store),
+                lfs_gc_grace,
+                lfs_gc_interval,
+            ),
         );
-        let scheduler = match &lfs_handle {
-            Some(lfs) => scheduler
-                .with_lfs_gc(Arc::clone(&lfs.store), lfs_gc_grace, lfs_gc_interval)
-                .with_attachment_roots(Arc::new(knot_xrpc::RepoAttachments::new(
-                    layout.clone(),
-                    Arc::clone(&blob_views),
-                ))),
-            None => scheduler,
-        };
+        let scheduler = scheduler.with_attachment_roots(Arc::new(knot_xrpc::RepoAttachments::new(
+            layout.clone(),
+            Arc::clone(&blob_views),
+        )));
         (Some(scheduler), handle)
     } else {
         (None, knot_maintenance::MaintenanceHandle::disabled())
@@ -607,6 +600,8 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         admission,
         max_pack_bytes: byte_limits.pack,
         archive_limit: byte_limits.archive,
+        lfs: lfs_handle.clone(),
+        lfs_max_transfers: lfs_max_ssh_transfers,
     })
     .with_maintenance(maintenance_handle.clone())
     .with_limits(pack_limits)
@@ -651,21 +646,17 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         firehose: Arc::new(
             knot_events::EventLog::new(SystemClock, replay_bounds).with_boot_floor(firehose_floor),
         ),
-        lfs: lfs_handle
-            .clone()
-            .map(|handle| knot_xrpc::LfsWeb::new(handle, lfs_max_http_downloads)),
+        lfs: knot_xrpc::LfsWeb::new(lfs_handle.clone(), lfs_max_http_downloads),
         blobs: Arc::clone(&blob_views),
         catalog: Arc::clone(&catalog),
         rkeys: Default::default(),
         outbox,
     });
-    let ssh_base = ssh_base.with_ref_surface(Arc::new(knot_xrpc::RefProjection {
-        state: Arc::clone(&xrpc_state),
-    }));
-    let ssh_state = Arc::new(match &lfs_handle {
-        Some(handle) => ssh_base.with_lfs(handle.clone(), lfs_max_ssh_transfers),
-        None => ssh_base,
-    });
+    let ssh_state = Arc::new(
+        ssh_base.with_ref_surface(Arc::new(knot_xrpc::RefProjection {
+            state: Arc::clone(&xrpc_state),
+        })),
+    );
     let (maintenance_shutdown, maintenance_task) = maintenance_scheduler
         .map(|scheduler| {
             let scheduler =

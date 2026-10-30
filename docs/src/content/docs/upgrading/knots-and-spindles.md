@@ -32,6 +32,12 @@ To upgrade:
   * Set `contact.email` in your config
   * or `KNOT_CONTACT_EMAIL` in the environment
   * or `services.tangled.knot-rs.settings.contact.email` in the nix module
+- The LFS store (path) is now mandatory, since we now store atproto
+  record attachments on the knot itself. Please choose/`mkdir` a good path
+  on disk for LFS/blobs/LOPs and set `lfs.store_path`/`KNOT_LFS_STORE_PATH`
+  in the environment you have. We recommend putting it alongside the git
+  repos path, like say `/var/lib/knot/lfs` beside `/var/lib/knot/repos`.
+  If you had already set up LFS, nothing needed from you.
 - Update the event stream proxy:
   * The event stream has moved from `/events` to `/xrpc/com.atproto.sync.subscribeRepos`
   * Modify your reverse proxy setup to behave accordingly

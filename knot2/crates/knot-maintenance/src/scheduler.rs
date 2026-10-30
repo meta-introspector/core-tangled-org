@@ -17,11 +17,22 @@ pub trait RepoSource: Send + Sync + 'static {
 
 // "Grace" means how old an unreferenced object can get before we reap it,
 // and the "interval" is how often we look.
-struct LfsGc {
+pub struct LfsGc {
     store: Arc<DiskStore>,
     grace: LfsGrace,
     interval: SweepInterval,
     attachments: Option<Arc<dyn AttachmentRoots>>,
+}
+
+impl LfsGc {
+    pub fn new(store: Arc<DiskStore>, grace: LfsGrace, interval: SweepInterval) -> Self {
+        Self {
+            store,
+            grace,
+            interval,
+            attachments: None,
+        }
+    }
 }
 
 pub trait AttachmentRoots: Send + Sync {
@@ -90,7 +101,7 @@ pub struct Scheduler<C> {
     options: Options,
     interval: Duration,
     triggers: mpsc::Receiver<RepoDid>,
-    lfs: Option<LfsGc>,
+    lfs: LfsGc,
     grants: Option<Arc<dyn GrantSync>>,
 }
 
@@ -102,6 +113,7 @@ impl<C: Clock> Scheduler<C> {
         options: Options,
         interval: Duration,
         large_push: PushBytes,
+        lfs: LfsGc,
     ) -> (Self, MaintenanceHandle) {
         let (trigger, triggers) = mpsc::channel(TRIGGER_CAPACITY);
         let handle = MaintenanceHandle {
@@ -115,25 +127,10 @@ impl<C: Clock> Scheduler<C> {
             options,
             interval,
             triggers,
-            lfs: None,
+            lfs,
             grants: None,
         };
         (scheduler, handle)
-    }
-
-    pub fn with_lfs_gc(
-        mut self,
-        store: Arc<DiskStore>,
-        grace: LfsGrace,
-        interval: SweepInterval,
-    ) -> Self {
-        self.lfs = Some(LfsGc {
-            store,
-            grace,
-            interval,
-            attachments: None,
-        });
-        self
     }
 
     pub fn with_grant_sync(mut self, grants: Arc<dyn GrantSync>) -> Self {
@@ -142,13 +139,7 @@ impl<C: Clock> Scheduler<C> {
     }
 
     pub fn with_attachment_roots(mut self, roots: Arc<dyn AttachmentRoots>) -> Self {
-        match &mut self.lfs {
-            Some(lfs) => lfs.attachments = Some(roots),
-            None => tracing::warn!(
-                "Attachment roots were offered without an LFS store, so unreferenced \
-                 attachments are never swept."
-            ),
-        }
+        self.lfs.attachments = Some(roots);
         self
     }
 
@@ -161,11 +152,8 @@ impl<C: Clock> Scheduler<C> {
     }
 
     async fn gc_repo(&self, repo: &RepoDid) -> knot_lfs::GcReport {
-        let Some(lfs) = &self.lfs else {
-            return knot_lfs::GcReport::default();
-        };
-        let report = self.sweep_lfs_objects(lfs, repo).await;
-        self.sweep_unreferenced_attachments(lfs, repo).await;
+        let report = self.sweep_lfs_objects(&self.lfs, repo).await;
+        self.sweep_unreferenced_attachments(&self.lfs, repo).await;
         report
     }
 
@@ -257,9 +245,7 @@ impl<C: Clock> Scheduler<C> {
     }
 
     async fn sweep_orphans(&self) {
-        let Some(lfs) = &self.lfs else {
-            return;
-        };
+        let lfs = &self.lfs;
         let Some(hosted) = self.source.ready_repos() else {
             return;
         };
@@ -286,21 +272,16 @@ impl<C: Clock> Scheduler<C> {
         let mut tick = tokio::time::interval(self.interval);
         tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         tick.tick().await;
-        let mut lfs_tick = self.lfs.as_ref().map(|lfs| {
-            let mut lfs_tick = tokio::time::interval(lfs.interval.get());
-            lfs_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            lfs_tick
-        });
-        if let Some(lfs_tick) = &mut lfs_tick {
-            lfs_tick.tick().await;
-        }
+        let mut lfs_tick = tokio::time::interval(self.lfs.interval.get());
+        lfs_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        lfs_tick.tick().await;
         let probe = shutdown.clone();
         loop {
             tokio::select! {
                 biased;
                 _ = shutdown.changed() => break,
                 _ = tick.tick() => self.sweep_all(&probe).await,
-                _ = tick_lfs(&mut lfs_tick) => self.lfs_sweep_all(&probe).await,
+                _ = lfs_tick.tick() => self.lfs_sweep_all(&probe).await,
                 Some(repo) = self.triggers.recv() => self.maintain_batch(repo).await,
             }
         }
@@ -327,9 +308,6 @@ impl<C: Clock> Scheduler<C> {
     }
 
     async fn lfs_sweep_all(&self, shutdown: &watch::Receiver<bool>) {
-        if self.lfs.is_none() {
-            return;
-        }
         let started = std::time::Instant::now();
         let mut totals = knot_lfs::GcReport::default();
         let mut repos = 0usize;
@@ -388,15 +366,6 @@ impl<C: Clock> Scheduler<C> {
     }
 }
 
-async fn tick_lfs(tick: &mut Option<tokio::time::Interval>) {
-    match tick {
-        Some(tick) => {
-            tick.tick().await;
-        }
-        None => std::future::pending::<()>().await,
-    }
-}
-
 fn report_skips(repo: &RepoDid, report: &Report) {
     match report.repack.status {
         RepackStatus::SkippedTooLarge => {
@@ -429,7 +398,8 @@ mod tests {
     use knot_types::{BranchName, RefName, RepoDid, UnixMicros};
 
     use super::{
-        MIN_ATTACHMENT_GRACE, MaintenanceHandle, PushBytes, RepoSource, Scheduler, attachment_grace,
+        LfsGc, MIN_ATTACHMENT_GRACE, MaintenanceHandle, PushBytes, RepoSource, Scheduler,
+        attachment_grace,
     };
     use crate::test_support::{commit_on, empty_tree, options};
 
@@ -509,14 +479,14 @@ mod tests {
             options(),
             std::time::Duration::from_secs(3_600),
             PushBytes::new(1_000),
-        );
-        let scheduler = scheduler.with_lfs_gc(
-            Arc::clone(&store),
-            crate::lfs_grace(
-                crate::GcGrace::from_secs(86_400),
-                crate::ReflogRetention::from_secs(90 * 86_400),
+            LfsGc::new(
+                Arc::clone(&store),
+                crate::lfs_grace(
+                    crate::GcGrace::from_secs(86_400),
+                    crate::ReflogRetention::from_secs(90 * 86_400),
+                ),
+                crate::SweepInterval::new(Duration::from_millis(40)),
             ),
-            crate::SweepInterval::new(Duration::from_millis(40)),
         );
         let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
         let task = tokio::spawn(scheduler.run(shutdown_rx));
@@ -571,14 +541,14 @@ mod tests {
             options(),
             std::time::Duration::from_secs(3_600),
             PushBytes::new(1_000),
-        );
-        let scheduler = scheduler.with_lfs_gc(
-            Arc::clone(&store),
-            crate::lfs_grace(
-                crate::GcGrace::from_secs(86_400),
-                crate::ReflogRetention::from_secs(90 * 86_400),
+            LfsGc::new(
+                Arc::clone(&store),
+                crate::lfs_grace(
+                    crate::GcGrace::from_secs(86_400),
+                    crate::ReflogRetention::from_secs(90 * 86_400),
+                ),
+                crate::SweepInterval::new(Duration::from_secs(3_600)),
             ),
-            crate::SweepInterval::new(Duration::from_secs(3_600)),
         );
         let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
         let task = tokio::spawn(scheduler.run(shutdown_rx));
@@ -651,17 +621,16 @@ mod tests {
             options(),
             Duration::from_secs(3_600),
             PushBytes::new(1_000),
-        );
-        let scheduler = scheduler
-            .with_lfs_gc(
+            LfsGc::new(
                 Arc::clone(&store),
                 crate::lfs_grace(
                     crate::GcGrace::from_secs(grace_secs),
                     crate::ReflogRetention::from_secs(90 * 86_400),
                 ),
                 crate::SweepInterval::new(Duration::from_millis(40)),
-            )
-            .with_attachment_roots(roots);
+            ),
+        );
+        let scheduler = scheduler.with_attachment_roots(roots);
         let (shutdown, shutdown_rx) = tokio::sync::watch::channel(false);
         let task = tokio::spawn(scheduler.run(shutdown_rx));
         Sweeping {
@@ -779,6 +748,8 @@ mod tests {
         let did = RepoDid::new("did:plc:limpet").unwrap();
         seed_repo(&layout, &did);
 
+        let lfs_dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(DiskStore::open(LfsStorePath::new(lfs_dir.path())).unwrap());
         let (scheduler, handle) = Scheduler::new(
             layout.clone(),
             Arc::new(Fixed(vec![did.clone()])),
@@ -786,6 +757,14 @@ mod tests {
             options(),
             std::time::Duration::from_secs(3_600),
             PushBytes::new(1_000),
+            LfsGc::new(
+                Arc::clone(&store),
+                crate::lfs_grace(
+                    crate::GcGrace::from_secs(86_400),
+                    crate::ReflogRetention::from_secs(90 * 86_400),
+                ),
+                crate::SweepInterval::new(Duration::from_secs(3_600)),
+            ),
         );
         let (shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
         let task = tokio::spawn(scheduler.run(shutdown_rx));

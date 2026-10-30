@@ -208,7 +208,6 @@ message_group! {
         too_many_operations: Line<NoKeys> @ "KNOT_MESSAGES_SSH_TOO_MANY_OPERATIONS" = "knot: too many concurrent operations from your address, try again shortly",
         repo_not_found: Line<NoKeys> @ "KNOT_MESSAGES_SSH_REPO_NOT_FOUND" = "knot: repository not found",
         index_warming: Line<NoKeys> @ "KNOT_MESSAGES_SSH_INDEX_WARMING" = "knot: repository index is warming, retry shortly",
-        lfs_disabled: Line<NoKeys> @ "KNOT_MESSAGES_SSH_LFS_DISABLED" = "knot: LFS isn't enabled on this knot",
         key_not_registered: Line<AuthorizedKey> @ "KNOT_MESSAGES_SSH_KEY_NOT_REGISTERED" = "knot: this ssh key doesn't match any key published by the accounts that may push here. Authorized: {authorized}. If your agent offers several keys, add -o IdentitiesOnly=yes so it offers your registered key.",
         identity_unavailable: Line<NoKeys> @ "KNOT_MESSAGES_SSH_IDENTITY_UNAVAILABLE" = "knot: couldn't read the account records needed to check your ssh key, retry shortly",
         push_denied: Line<NoKeys> @ "KNOT_MESSAGES_SSH_PUSH_DENIED" = "knot: you aren't authorized to push to this repository.",

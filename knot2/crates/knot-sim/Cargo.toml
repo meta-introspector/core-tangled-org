@@ -1,6 +1,6 @@
 [package]
 name = "knot-sim"
-version = "1.2.0"
+version = "1.20.0"
 edition = { workspace = true }
 rust-version = { workspace = true }
 license = { workspace = true }
@@ -37,12 +37,12 @@ serde_json = { workspace = true }
 base64 = { workspace = true }
 futures = { workspace = true }
 tempfile = { workspace = true }
+knot-lfs = { workspace = true }
 
 [dev-dependencies]
 knot-fixtures = { workspace = true }
 knot-ssh = { workspace = true }
 knot-edge = { workspace = true }
-knot-lfs = { workspace = true }
 knot-record = { workspace = true }
 jacquard-common = { workspace = true }
 sha2 = { workspace = true }

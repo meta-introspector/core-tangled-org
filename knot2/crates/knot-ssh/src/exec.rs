@@ -135,10 +135,7 @@ pub(crate) async fn run_exec<H: HttpTransport, C: Clock>(
         return;
     };
     let peer_limiter = match &service {
-        Service::Lfs(_) => state
-            .lfs
-            .as_ref()
-            .map_or(&state.peer_slots, |lfs| &lfs.peer_slots),
+        Service::Lfs(_) => &state.lfs.peer_slots,
         _ => &state.peer_slots,
     };
     let _peer_guard = match peer_limiter.admit(peer, state.atproto.now()) {
@@ -213,9 +210,7 @@ async fn serve_lfs<H: HttpTransport, C: Clock>(
     op: TransferOp,
     peer: Option<IpAddr>,
 ) {
-    let Some(lfs) = state.lfs.clone() else {
-        return fail(channel, &state.catalog.ssh.lfs_disabled.text()).await;
-    };
+    let lfs = state.lfs.clone();
     if op == TransferOp::Upload
         && let PushAuth::Refused { reason, message } =
             authorize_push(&state, &credential, &repo_did, peer).await

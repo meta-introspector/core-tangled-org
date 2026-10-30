@@ -297,6 +297,7 @@ struct Server {
     _scan: TempDir,
     layout: Layout,
     repo_did: RepoDid,
+    lfs: knot_lfs::LfsHandle,
     port: u16,
 }
 
@@ -317,7 +318,6 @@ async fn spawn_server_with(
         max_pack_bytes,
         ArchiveLimit::default(),
         warm,
-        None,
         false,
     )
     .await;
@@ -329,7 +329,6 @@ async fn spawn_server_core(
     max_pack_bytes: MaxWireBytes,
     archive_limit: ArchiveLimit,
     warm: bool,
-    lfs: Option<knot_lfs::LfsHandle>,
     projection: bool,
 ) -> (
     Server,
@@ -339,6 +338,16 @@ async fn spawn_server_core(
     Option<Arc<knot_events::EventLog<ManualClock>>>,
 ) {
     let scan = tempfile::tempdir().unwrap();
+    let lfs = {
+        let lfs_dir = scan.path().join("lfs");
+        std::fs::create_dir_all(&lfs_dir).unwrap();
+        knot_lfs::LfsHandle::open(
+            knot_lfs::LfsStorePath::new(&lfs_dir),
+            knot_lfs::LfsSize::new(1 << 30),
+            knot_lfs::FreeSpaceFloor::new(0),
+        )
+        .unwrap()
+    };
     let meta_path = scan.path().join("meta");
     Repo::create(&meta_path).unwrap();
     let layout = Layout::new(scan.path().join("repos"));
@@ -471,7 +480,7 @@ async fn spawn_server_core(
             maintenance: knot_maintenance::MaintenanceHandle::disabled(),
             appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
             slots: knot_resource::Slots::testing(8),
-            lfs: None,
+            lfs: knot_xrpc::LfsWeb::new(lfs.clone(), 8),
             blobs: Default::default(),
             catalog: Arc::new(knot_messages::Catalog::defaults()),
             firehose: Arc::new(knot_events::EventLog::new(
@@ -500,15 +509,14 @@ async fn spawn_server_core(
         admission: knot_types::AdmissionPolicy::Closed,
         max_pack_bytes,
         archive_limit,
+        lfs: lfs.clone(),
+        lfs_max_transfers: 2,
     });
     let base = match xrpc_state {
         Some(xrpc) => base.with_ref_surface(Arc::new(knot_xrpc::RefProjection { state: xrpc })),
         None => base,
     };
-    let state = Arc::new(match lfs {
-        Some(handle) => base.with_lfs(handle, 2),
-        None => base,
-    });
+    let state = Arc::new(base);
 
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -525,6 +533,7 @@ async fn spawn_server_core(
             _scan: scan,
             layout,
             repo_did,
+            lfs,
             port,
         },
         index,
@@ -657,7 +666,6 @@ async fn fixture_with_archive_limit(archive_limit: ArchiveLimit) -> Fixture {
         MaxWireBytes::new(1 << 30),
         archive_limit,
         true,
-        None,
         false,
     )
     .await;
@@ -1347,6 +1355,16 @@ async fn launch(host_key_dir: &Path, layout: Layout, index: Arc<Index>, accounts
     ));
     std::fs::create_dir_all(host_key_dir).unwrap();
     let host_key = knot_ssh::load_or_create_host_key(&host_key_dir.join("host")).unwrap();
+    let lfs = {
+        let lfs_dir = host_key_dir.join("lfs");
+        std::fs::create_dir_all(&lfs_dir).unwrap();
+        knot_lfs::LfsHandle::open(
+            knot_lfs::LfsStorePath::new(&lfs_dir),
+            knot_lfs::LfsSize::new(64 * 1024 * 1024),
+            knot_lfs::FreeSpaceFloor::new(0),
+        )
+        .unwrap()
+    };
     let state = Arc::new(knot_ssh::SshState::new(knot_ssh::SshConfig {
         layout,
         index,
@@ -1358,6 +1376,8 @@ async fn launch(host_key_dir: &Path, layout: Layout, index: Arc<Index>, accounts
         admission: knot_types::AdmissionPolicy::Closed,
         max_pack_bytes: MaxWireBytes::new(1 << 30),
         archive_limit: ArchiveLimit::default(),
+        lfs,
+        lfs_max_transfers: 2,
     }));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -2228,20 +2248,11 @@ async fn shutdown_drains_an_in_flight_lfs_transfer_before_exit() {
     use knot_lfs::{LfsStore, Pool};
     let scratch = tempfile::tempdir().unwrap();
     let (key_path, public_line) = keygen(scratch.path(), "drain");
-    let lfs_dir = scratch.path().join("lfs");
-    std::fs::create_dir_all(&lfs_dir).unwrap();
-    let handle = knot_lfs::LfsHandle::open(
-        knot_lfs::LfsStorePath::new(&lfs_dir),
-        knot_lfs::LfsSize::new(1 << 30),
-        knot_lfs::FreeSpaceFloor::new(0),
-    )
-    .unwrap();
     let (server, _index, shutdown, serve_task, _) = spawn_server_core(
         public_line,
         MaxWireBytes::new(1 << 20),
         ArchiveLimit::default(),
         true,
-        Some(handle.clone()),
         false,
     )
     .await;
@@ -2291,7 +2302,8 @@ async fn shutdown_drains_an_in_flight_lfs_transfer_before_exit() {
 
     let repo_did = repo_did();
     assert_eq!(
-        handle
+        server
+            .lfs
             .store
             .probe(Pool::Lfs, &repo_did, &oid)
             .unwrap()
@@ -2346,7 +2358,6 @@ async fn an_authorized_ssh_push_projects_the_ref_records_the_http_push_projects(
         MaxWireBytes::new(1 << 30),
         ArchiveLimit::default(),
         true,
-        None,
         true,
     )
     .await;

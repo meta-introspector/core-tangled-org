@@ -196,6 +196,19 @@ impl Harness {
         index.rebuild().expect("rebuild index");
         index.warm_collaborators();
 
+        let lfs = {
+            let lfs_dir = dir.path().join("lfs");
+            std::fs::create_dir_all(&lfs_dir).expect("sim lfs dir");
+            knot_xrpc::LfsWeb::new(
+                knot_lfs::LfsHandle::open(
+                    knot_lfs::LfsStorePath::new(&lfs_dir),
+                    knot_lfs::LfsSize::new(64 * 1024 * 1024),
+                    knot_lfs::FreeSpaceFloor::new(0),
+                )
+                .expect("sim lfs store"),
+                8,
+            )
+        };
         let clock = Arc::new(ManualClock::new(UnixMicros::new(START_MICROS)));
         let pubkeys = pubkey_map(&admin, &strangers);
         let faults = Arc::new(Faults::default());
@@ -223,6 +236,7 @@ impl Harness {
             knot_service_url,
             service_owner: admin.did.clone(),
             clock: Arc::clone(&clock),
+            lfs,
             plc,
             did_document,
         });
@@ -343,6 +357,14 @@ impl Harness {
             plc_signer().public_key(),
         );
         let entropy = Arc::new(SeededEntropy::new(seed ^ 0x5eed_0050));
+        let lfs = knot_xrpc::LfsWeb::new(
+            knot_lfs::LfsHandle::open(
+                knot_lfs::LfsStorePath::new(root.join("lfs")),
+                knot_lfs::LfsSize::new(64 * 1024 * 1024),
+                knot_lfs::FreeSpaceFloor::new(0),
+            )?,
+            8,
+        );
         let knot_aud = knot.clone();
         let did_document = knot_did_document(&knot, &knot_pubkey, &knot_service_url);
         let (router, boot_state) = assemble_router(StateParts {
@@ -359,6 +381,7 @@ impl Harness {
             knot_service_url,
             service_owner: admin_did.clone(),
             clock: Arc::clone(&clock),
+            lfs,
             plc,
             did_document,
         });
@@ -756,6 +779,7 @@ struct StateParts {
     knot_service_url: KnotServiceUrl,
     service_owner: AccountDid,
     clock: Arc<ManualClock>,
+    lfs: knot_xrpc::LfsWeb,
     plc: Url,
     did_document: serde_json::Value,
 }
@@ -777,6 +801,7 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
         knot_service_url,
         service_owner,
         clock,
+        lfs,
         plc,
         did_document,
     } = parts;
@@ -857,7 +882,7 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
         maintenance: knot_maintenance::MaintenanceHandle::disabled(),
         appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
         slots: knot_resource::Slots::testing(8),
-        lfs: None,
+        lfs,
         blobs: Default::default(),
         catalog: Arc::new(knot_messages::Catalog::defaults()),
         rkeys: Default::default(),
@@ -903,6 +928,7 @@ pub enum OpenError {
     Config(knot_config::LoadError),
     Git(knot_git::GitError),
     Secrets(knot_secrets::SecretsError),
+    Lfs(knot_lfs::LfsError),
     Index(knot_index::IndexError),
 }
 
@@ -917,6 +943,7 @@ impl std::fmt::Display for OpenError {
             Self::Git(error) => write!(f, "open target repos: {error}"),
             Self::Secrets(error) => write!(f, "open sealed key store: {error}"),
             Self::Index(error) => write!(f, "rebuild index: {error}"),
+            Self::Lfs(error) => write!(f, "open lfs store: {error}"),
         }
     }
 }
@@ -935,6 +962,11 @@ impl From<knot_secrets::SecretsError> for OpenError {
     }
 }
 
+impl From<knot_lfs::LfsError> for OpenError {
+    fn from(error: knot_lfs::LfsError) -> Self {
+        Self::Lfs(error)
+    }
+}
 impl From<knot_index::IndexError> for OpenError {
     fn from(error: knot_index::IndexError) -> Self {
         Self::Index(error)

@@ -207,6 +207,16 @@ async fn main() {
             .public_key()
             .as_bytes(),
     );
+    let lfs = {
+        let lfs_dir = scan.path().join("lfs");
+        std::fs::create_dir_all(&lfs_dir).unwrap();
+        knot_lfs::LfsHandle::open(
+            knot_lfs::LfsStorePath::new(&lfs_dir),
+            knot_lfs::LfsSize::new(u64::MAX),
+            knot_lfs::FreeSpaceFloor::new(0),
+        )
+        .unwrap()
+    };
     let state = Arc::new(knot_ssh::SshState::new(knot_ssh::SshConfig {
         layout,
         index,
@@ -218,6 +228,8 @@ async fn main() {
         admission: AdmissionPolicy::Closed,
         max_pack_bytes: knot_pack::MaxWireBytes::new(1 << 34),
         archive_limit: knot_git::ArchiveLimit::default(),
+        lfs,
+        lfs_max_transfers: 16,
     }));
 
     let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();

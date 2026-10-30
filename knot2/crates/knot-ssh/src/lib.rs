@@ -78,7 +78,7 @@ pub struct SshState<H, C> {
     peer_slots: Arc<PreAuthLimiter>,
     proxy_protocol_from: TrustedProxies,
     maintenance: MaintenanceHandle,
-    lfs: Option<LfsRuntime>,
+    lfs: LfsRuntime,
     catalog: Arc<knot_messages::Catalog>,
     ref_surface: Option<Arc<dyn knot_receive::RefSurface>>,
 }
@@ -101,6 +101,8 @@ pub struct SshConfig<H, C> {
     pub admission: AdmissionPolicy,
     pub max_pack_bytes: MaxWireBytes,
     pub archive_limit: ArchiveLimit,
+    pub lfs: knot_lfs::LfsHandle,
+    pub lfs_max_transfers: usize,
 }
 
 impl<H: HttpTransport, C: Clock> SshState<H, C> {
@@ -116,6 +118,8 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             admission,
             max_pack_bytes,
             archive_limit,
+            lfs: handle,
+            lfs_max_transfers,
         } = config;
         Self {
             layout,
@@ -153,7 +157,13 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             ))),
             proxy_protocol_from: TrustedProxies::default(),
             maintenance: MaintenanceHandle::disabled(),
-            lfs: None,
+            lfs: LfsRuntime {
+                handle,
+                slots: Arc::new(Semaphore::new(lfs_max_transfers)),
+                peer_slots: Arc::new(PreAuthLimiter::with_config(LimitConfig::per_peer_only(
+                    PerPeerInflight::new(lfs_max_transfers),
+                ))),
+            },
             catalog: Arc::new(knot_messages::Catalog::defaults()),
             ref_surface: None,
         }
@@ -186,17 +196,6 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
 
     pub fn with_maintenance(mut self, maintenance: MaintenanceHandle) -> Self {
         self.maintenance = maintenance;
-        self
-    }
-
-    pub fn with_lfs(mut self, handle: knot_lfs::LfsHandle, max_transfers: usize) -> Self {
-        self.lfs = Some(LfsRuntime {
-            handle,
-            slots: Arc::new(Semaphore::new(max_transfers)),
-            peer_slots: Arc::new(PreAuthLimiter::with_config(LimitConfig::per_peer_only(
-                PerPeerInflight::new(max_transfers),
-            ))),
-        });
         self
     }
 

@@ -654,6 +654,7 @@ fn rendered_config_loads() {
         admins: vec![acc("bailey")],
         contact_email: "ops@oyster.cafe".to_string(),
         scan_path: scan_path.clone(),
+        lfs_store_path: dir.path().join("lfs"),
         ssh_host_key_file: dir.path().join("ssh_host_key"),
         sealed_key_file: dir.path().join("sealed-keys"),
         master_key_env: MasterKeyEnv::new("KNOT_MASTER_KEY").unwrap(),
@@ -666,6 +667,7 @@ fn rendered_config_loads() {
     assert!(config.contains("admission = \"closed\""));
     assert!(config.contains("object_format = \"sha1\""));
     assert!(config.contains("email = \"ops@oyster.cafe\""));
+    assert!(config.contains("store_path"));
     let path = dir.path().join("config.toml");
     std::fs::write(&path, &config).unwrap();
     knot_config::load(Some(&path)).unwrap();

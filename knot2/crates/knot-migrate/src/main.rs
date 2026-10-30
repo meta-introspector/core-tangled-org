@@ -564,6 +564,7 @@ fn materialize(
             source,
         })?;
     let scan_path = repos_dir(&target);
+    let lfs_store_path = target.join("lfs");
     let sealed_key_file = target.join("sealed-keys");
     let host_key_destination = host_key_file(&target);
     let archive_file = target.join("repo-signing-keys.json");
@@ -587,14 +588,19 @@ fn materialize(
     })?;
     emit::write_key_archive(&archive_file, &mapping.repos)?;
     host_key.write_to(&host_key_destination)?;
+    std::fs::create_dir_all(&lfs_store_path).map_err(|source| MigrateError::Io {
+        context: format!("create {}", lfs_store_path.display()),
+        source,
+    })?;
 
     let config = emit::render_config(&ConfigValues {
         hostname: hostname.clone(),
         admins: vec![mapping.knot_owner.clone()],
         contact_email: contact_email.to_string(),
         scan_path,
-        ssh_host_key_file: host_key_destination,
+        lfs_store_path,
         sealed_key_file,
+        ssh_host_key_file: host_key_destination,
         master_key_env: args.master_key_env.clone(),
         object_format: args.object_format,
         plc_directory: plc_directory.clone(),

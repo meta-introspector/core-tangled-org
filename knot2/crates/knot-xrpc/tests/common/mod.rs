@@ -423,7 +423,6 @@ pub struct World {
 
 struct WorldSetup {
     admins: BTreeSet<AccountDid>,
-    lfs_enabled: bool,
     policy: knot_types::ContributionPolicy,
     legacy_admin_secret: Option<knot_xrpc::legacy_admin::LegacyAdminSecret>,
     git_http: Option<Arc<dyn knot_runtime::HttpTransport>>,
@@ -435,7 +434,6 @@ impl Default for WorldSetup {
     fn default() -> Self {
         Self {
             admins: BTreeSet::new(),
-            lfs_enabled: true,
             policy: knot_types::ContributionPolicy::Anyone,
             legacy_admin_secret: None,
             git_http: None,
@@ -588,13 +586,6 @@ impl World {
         Self::build_with_limits(rebuilt, byte_limits, object_format, LimitConfig::default())
     }
 
-    pub fn lfs_less() -> Self {
-        Self::tailored(WorldSetup {
-            lfs_enabled: false,
-            ..WorldSetup::default()
-        })
-    }
-
     fn build_with_limits(
         rebuilt: bool,
         byte_limits: ByteLimits,
@@ -619,7 +610,6 @@ impl World {
     ) -> Self {
         let WorldSetup {
             admins,
-            lfs_enabled,
             policy,
             legacy_admin_secret,
             git_http,
@@ -696,7 +686,7 @@ impl World {
         secrets.ensure(&knot).unwrap();
 
         let lfs_store = dir.path().join("lfs");
-        let lfs = lfs_enabled.then(|| {
+        let lfs = {
             std::fs::create_dir_all(&lfs_store).unwrap();
             knot_xrpc::LfsWeb::new(
                 knot_lfs::LfsHandle::open(
@@ -707,7 +697,7 @@ impl World {
                 .unwrap(),
                 8,
             )
-        });
+        };
 
         let (imports, import_jobs) = knot_xrpc::imports::ImportQueue::channel();
         let shutdown = tokio::sync::watch::channel(false);

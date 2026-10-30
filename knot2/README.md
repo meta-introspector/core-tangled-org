@@ -58,7 +58,7 @@ The most important values have no default and thus the knot won't start without 
 - `secrets.master_key_env`: Name of the env var holding the master key.
 - `atproto.plc_directory`: PLC directory URL, which is "normally" `https://plc.directory`. There is deliberately no default here because I don't want Bluesky-defaultism. The operator chooses their own if they please.
 
-Some of those can denote files that don't exist yet, because it's more like *where* to put them, since a knot can for sure create files but won't choose paths for the operator. The host key and the sealed store both get created on demand, parent directories and all. Directories are a little different in that `repo.scan_path` and `lfs.store_path` (if the operator sets that) have to already exist and be writable, or the knot won't start. After that, `scan_path` gets filled out as repos arrive.
+Some of those can denote files that don't exist yet, because it's more like *where* to put them, since a knot can for sure create files but won't choose paths for the operator. The host key and the sealed store both get created on demand, parent directories and all. Directories are a little different in that `repo.scan_path` and `lfs.store_path` have to already exist and be writable, or the knot won't start. After that, `scan_path` gets filled out as repos arrive.
 
 Every key outside the `[messages]` block can also come from an environment variable, as one can see in the `example.toml`. Environment variables win over the file if both are specified btw.
 
@@ -193,7 +193,7 @@ The `mkdir` is necessary, since the knot won't start unless the repo and LFS dir
 
 The knot creates the SSH host key on the first run at mode 600, aaand the sealed store on that same first run, because the knot's own signing key needs sealing before any repo exists. The knot purposefully won't load a host key that is group or other readable, so don't loosen those please.
 
-Note that this (my) config turns LFS on, since `lfs.store_path` is set. One can drop that whole `[lfs]` block if one doesn't want it. The floor of 30GiB is what I have judged for my disk (of 500GiB, doing other things at the same time), so pick something that suits one's own instead of copying mine.
+Note that `store_path` there is mandatory these days. The floor of 30GiB is what I have judged for my disk (of 500GiB, doing other things at the same time), so pick something that suits one's own instead of copying mine.
 
 Speaking of LFS, I made the directory different in the first place so that we could specify a whole separate storage medium if wanted. For example, let's say I want my actual git repos to be wicked fast, so everything *else* is on an SSD, and *only* LFS is on a massive-but-relatively-cheap HDD cluster. Wouldn't want terabytes and terabytes of massive files taking up precious SSD space in this economy!
 
@@ -291,7 +291,7 @@ curl -s https://knot.oyster.cafe/xrpc/org.tangled.knot.describeKnot
 curl -s https://knot.oyster.cafe/.well-known/did.json
 ```
 
-`_health` reports the version, and if LFS is on it returns an error status when the LFS store isn't writable. `org.tangled.knot.describeKnot` describes the knot, returning its DID, version, capabilities, policy links and contact email. `did.json` is the knot's own `did:web` document, served at the hostname it was configured with.
+`_health` reports the version, and returns an error status when the LFS store isn't writable. `org.tangled.knot.describeKnot` describes the knot, returning its DID, version, capabilities, policy links and contact email. `did.json` is the knot's own `did:web` document, served at the hostname it was configured with.
 
 If any of the above endpoints doesn't pong, check out the stderr logs, `podman logs -f knot-oyster` in my case.
 
@@ -350,9 +350,9 @@ Yeah, sorry, let's modernize.
 
 `git.object_format` defaults to `sha256`, and it applies to repos at creation time. A SHA-256 repo cannot be pushed to or fetched from a SHA-1 repo, so if one expects users mirroring in from elsewhere, set `object_format = "sha1"` before anyone creates anything. Changing it later only affects new repos.
 
-### LFS is off until one supplies a path
+### LFS is always on
 
-LFS turns on for both transports when `lfs.store_path` is set. `free_space_floor_bytes` is the disk headroom below which the knot starts refusing uploads, defaulting to 1GiB, so set it to the amount of free space one actually wants to keep.
+LFS is required and works on both SSH and HTTP, `lfs.store_path` defines where exactly the LFS objects and atproto record attachments go. Ensure this is outside `repo.scan_path`. `free_space_floor_bytes` is the disk headroom below which the knot starts refusing uploads, defaulting to 1GiB, so set it to the amount of free space one actually wants to keep.
 
 ### Resources tune themselves
 
@@ -373,7 +373,7 @@ Back these things up or don't come cryin' to me!
 1. The master key, wherever one keeps it.
 2. `secrets/sealed.bin`, the sealed key store. It's useless without the master key & the master key is useless without it, so treat them as a pair.
 3. `repos/`, which is every repo plus the knot's own ACL data. Git is the database, so that one directory is the knot's entire state.
-4. `lfs/`, if one enables it.
+4. `lfs/`, the LFS/LOPs/ atproto record attachments.
 5. I guess the SSH host key, though much less dire if it is lost and has to be changed.
 
 ## Updating

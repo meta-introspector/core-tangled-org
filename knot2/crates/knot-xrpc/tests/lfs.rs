@@ -17,8 +17,6 @@ fn seeded_object(world: &World, repo: &RepoDid) -> (LfsOid, usize) {
     world
         .state
         .lfs
-        .as_ref()
-        .unwrap()
         .handle
         .store
         .put(

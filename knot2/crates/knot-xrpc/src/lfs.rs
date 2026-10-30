@@ -146,10 +146,6 @@ fn fail(status: StatusCode, message: &str) -> Response {
         .into_response()
 }
 
-fn not_enabled() -> Response {
-    fail(StatusCode::NOT_FOUND, "LFS isn't enabled on this knot")
-}
-
 fn lfs_error(error: crate::XrpcError) -> Box<Response> {
     Box::new(fail(error.status(), &error.to_string()))
 }
@@ -238,9 +234,7 @@ async fn serve_batch<H: HttpTransport, C: Clock>(
     headers: &HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> Response {
-    let Some(lfs) = state.lfs.as_ref() else {
-        return not_enabled();
-    };
+    let lfs = &state.lfs;
     let body = match body {
         Ok(body) => body,
         Err(rejection) => return fail(rejection.status(), &rejection.body_text()),
@@ -497,9 +491,7 @@ async fn serve_object<H: HttpTransport, C: Clock>(
     oid_raw: &OidSegment,
     mut request: Request,
 ) -> Response {
-    let Some(lfs) = state.lfs.as_ref() else {
-        return not_enabled();
-    };
+    let lfs = &state.lfs;
     let Ok(oid) = LfsOid::new(oid_raw.as_str()) else {
         return fail(StatusCode::NOT_FOUND, "object not found");
     };
@@ -602,9 +594,7 @@ async fn serve_object_upload<H: HttpTransport, C: Clock>(
     peer: SocketPeer,
     request: Request,
 ) -> Response {
-    let Some(lfs) = state.lfs.as_ref() else {
-        return not_enabled();
-    };
+    let lfs = &state.lfs;
     let Ok(oid) = LfsOid::new(oid_raw.as_str()) else {
         return fail(StatusCode::NOT_FOUND, "object not found");
     };
@@ -724,21 +714,16 @@ async fn mirror_fork_objects_inner<H: HttpTransport, C: Clock>(
     let needed = {
         let layout = state.layout.clone();
         let fork = fork.clone();
-        let store = state.lfs.as_ref().map(|lfs| Arc::clone(&lfs.handle.store));
+        let store = Arc::clone(&state.lfs.handle.store);
         tokio::task::spawn_blocking(move || -> Result<Vec<(LfsOid, ClaimedSize)>, String> {
             let repo = layout.open(&fork).map_err(|error| error.to_string())?;
             knot_lfs::scan_pointers(&repo, wants.wants(), haves.haves())
                 .map_err(|error| error.to_string())?
                 .into_iter()
-                .map(|(oid, size)| {
-                    match store
-                        .as_ref()
-                        .map(|store| store.probe(Pool::Lfs, &fork, &oid))
-                    {
-                        None | Some(Ok(None)) => Ok(Some((oid, size))),
-                        Some(Ok(Some(_))) => Ok(None),
-                        Some(Err(fault)) => Err(fault.to_string()),
-                    }
+                .map(|(oid, size)| match store.probe(Pool::Lfs, &fork, &oid) {
+                    Ok(None) => Ok(Some((oid, size))),
+                    Ok(Some(_)) => Ok(None),
+                    Err(fault) => Err(fault.to_string()),
                 })
                 .filter_map(Result::transpose)
                 .collect()
@@ -759,9 +744,7 @@ async fn mirror_fork_objects_inner<H: HttpTransport, C: Clock>(
             return Err(crate::XrpcError::internal("lfs pointer scan task died"));
         }
     };
-    let Some(lfs) = state.lfs.as_ref() else {
-        return Ok(needed.into_iter().map(|(oid, _)| oid).collect());
-    };
+    let lfs = &state.lfs;
     if needed.is_empty() {
         return Ok(Vec::new());
     }

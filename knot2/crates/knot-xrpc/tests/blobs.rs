@@ -123,7 +123,7 @@ async fn create_with_blob(
 
 fn aged_blob_path(world: &World, repo: &RepoDid, body: &[u8]) -> std::path::PathBuf {
     let oid = knot_lfs::LfsOid::from_digest(knot_types::Sha256Digest::hash(body));
-    let store = &world.state.lfs.as_ref().unwrap().handle.store;
+    let store = &world.state.lfs.handle.store;
     store
         .object_file(knot_lfs::Pool::Attachments, repo, &oid)
         .unwrap()
@@ -220,33 +220,6 @@ async fn attachment_round_trips_from_upload_to_getblob_and_listblobs() {
         }
     })
     .await;
-}
-
-#[tokio::test]
-async fn uploads_without_lfs_store_return_503_with_the_setting() {
-    let world = World::lfs_less();
-    let (did, _bare, _work) = empty_repo(&world, &RepoName::new("anemone").unwrap());
-    let (status, refused) = upload(&world, &did, PNG).await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{refused}");
-    assert!(
-        refused["message"]
-            .as_str()
-            .unwrap()
-            .contains("lfs.store_path"),
-        "The 503 includes `lfs.store_path`: {refused}"
-    );
-
-    enable_chain(&world, &did);
-    let referenced = blob_ref_json(blob_cid_link(PNG), "image/png", PNG.len() as u64);
-    let (status, refused) = create_with_blob(&world, Some(&owner()), &did, referenced).await;
-    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{refused}");
-    assert!(
-        refused["message"]
-            .as_str()
-            .unwrap()
-            .contains("lfs.store_path"),
-        "Creating a record with an attachment is refused like the upload: {refused}"
-    );
 }
 
 #[tokio::test]

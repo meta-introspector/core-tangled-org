@@ -663,6 +663,7 @@ pub struct ConfigValues {
     pub admins: Vec<AccountDid>,
     pub contact_email: String,
     pub scan_path: PathBuf,
+    pub lfs_store_path: PathBuf,
     pub ssh_host_key_file: PathBuf,
     pub sealed_key_file: PathBuf,
     pub master_key_env: MasterKeyEnv,
@@ -691,6 +692,7 @@ pub fn render_config(values: &ConfigValues) -> Result<String, EmitError> {
         ),
         (("acl", "admission"), quote("closed")),
         (("repo", "scan_path"), quote_path(&values.scan_path)),
+        (("lfs", "store_path"), quote_path(&values.lfs_store_path)),
         (
             ("git", "object_format"),
             quote(values.object_format.capability()),
@@ -707,10 +709,7 @@ pub fn render_config(values: &ConfigValues) -> Result<String, EmitError> {
             ("atproto", "plc_directory"),
             quote(values.plc_directory.as_str()),
         ),
-        (
-            ("contact", "email"),
-            quote(&values.contact_email),
-        ),
+        (("contact", "email"), quote(&values.contact_email)),
     ]
     .into_iter()
     .collect();

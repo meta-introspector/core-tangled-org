@@ -344,6 +344,19 @@ fn state_from(
         .unwrap(),
     );
     secrets.ensure(&knot).unwrap();
+    let lfs = {
+        let lfs_dir = dir.path().join("lfs");
+        std::fs::create_dir_all(&lfs_dir).unwrap();
+        crate::LfsWeb::new(
+            knot_lfs::LfsHandle::open(
+                knot_lfs::LfsStorePath::new(&lfs_dir),
+                knot_lfs::LfsSize::new(64 * 1024 * 1024),
+                knot_lfs::FreeSpaceFloor::new(0),
+            )
+            .unwrap(),
+            8,
+        )
+    };
     let outbox = crate::Outbox::open(&meta_path, Default::default());
     let state = Arc::new(XrpcState {
         blobs: Default::default(),
@@ -383,7 +396,7 @@ fn state_from(
         maintenance: knot_maintenance::MaintenanceHandle::disabled(),
         appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
         slots: knot_resource::Slots::testing(8),
-        lfs: None,
+        lfs,
         catalog: Arc::new(knot_messages::Catalog::defaults()),
         firehose: Arc::new(knot_events::EventLog::new(
             Arc::clone(&clock),

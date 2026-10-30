@@ -472,7 +472,7 @@ pub struct PackConfig {
 #[derive(Debug, Config)]
 pub struct LfsConfig {
     #[config(env = "KNOT_LFS_STORE_PATH")]
-    pub store_path: Option<PathBuf>,
+    pub store_path: PathBuf,
 
     #[config(env = "KNOT_LFS_MAX_OBJECT_BYTES", default = 5_368_709_120u64)]
     pub max_object_bytes: u64,
@@ -900,10 +900,10 @@ impl KnotConfig {
                 self.pack.selection_time_budget_secs > 0,
                 "pack.selection_time_budget_secs must be greater than zero",
             ),
-            absolute(Field::LfsStorePath, self.lfs.store_path.as_deref()),
+            absolute(Field::LfsStorePath, Some(&self.lfs.store_path)),
             disjoint(
                 Field::LfsStorePath,
-                self.lfs.store_path.as_deref(),
+                &self.lfs.store_path,
                 Field::RepoScanPath,
                 &self.repo.scan_path,
             ),
@@ -1031,9 +1031,9 @@ fn absolute(field: Field, path: Option<&Path>) -> Option<String> {
         .map(|_| format!("{} must be absolute path", field.as_str()))
 }
 
-fn disjoint(field: Field, a: Option<&Path>, other: Field, b: &Path) -> Option<String> {
-    a.filter(|a| a.starts_with(b) || b.starts_with(*a))
-        .map(|_| format!("{} mustn't overlap {}", field.as_str(), other.as_str()))
+fn disjoint(field: Field, a: &Path, other: Field, b: &Path) -> Option<String> {
+    (a.starts_with(b) || b.starts_with(a))
+        .then(|| format!("{} mustn't overlap {}", field.as_str(), other.as_str()))
 }
 
 fn is_http_token(value: &str) -> bool {
@@ -1155,11 +1155,7 @@ impl Validated {
 
     pub fn verify_environment(&self) -> Result<(), EnvError> {
         verify_writable_dir("repo.scan_path", &self.config.repo.scan_path)?;
-        self.config
-            .lfs
-            .store_path
-            .as_deref()
-            .map_or(Ok(()), |path| verify_writable_dir("lfs.store_path", path))?;
+        verify_writable_dir("lfs.store_path", &self.config.lfs.store_path)?;
         verify_homepage(self.config.homepage.source())?;
         verify_master_key(&self.config.secrets.master_key_env)
     }
@@ -1458,7 +1454,7 @@ mod tests {
                 selection_time_budget_secs: 600,
             },
             lfs: LfsConfig {
-                store_path: None,
+                store_path: PathBuf::from("/srv/lfs"),
                 max_object_bytes: 5_368_709_120,
                 free_space_floor_bytes: 1_073_741_824,
                 gc_grace_secs: 1_209_600,
@@ -1719,18 +1715,18 @@ mod tests {
             ),
             (
                 "a_relative_lfs_store_path",
-                |config| config.lfs.store_path = Some(PathBuf::from("relative/lfs")),
+                |config| config.lfs.store_path = PathBuf::from("relative/lfs"),
                 "lfs.store_path must be absolute path",
             ),
             (
                 "an_lfs_store_inside_the_scan_path",
-                |config| config.lfs.store_path = Some(config.repo.scan_path.join("lfs")),
+                |config| config.lfs.store_path = config.repo.scan_path.join("lfs"),
                 "lfs.store_path mustn't overlap repo.scan_path",
             ),
             (
                 "a_scan_path_inside_the_lfs_store",
                 |config| {
-                    config.lfs.store_path = Some(PathBuf::from("/srv/media"));
+                    config.lfs.store_path = PathBuf::from("/srv/media");
                     config.repo.scan_path = PathBuf::from("/srv/media/git");
                 },
                 "lfs.store_path mustn't overlap repo.scan_path",

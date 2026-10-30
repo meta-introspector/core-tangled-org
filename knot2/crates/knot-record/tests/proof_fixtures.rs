@@ -20,6 +20,13 @@ fn interop_dir() -> PathBuf {
         })
 }
 
+fn fixtures_available() -> bool {
+    std::env::var_os("KNOT_ATPROTO_INTEROP_DIR").is_some()
+        || interop_dir()
+            .join("firehose/commit-proof-fixtures.json")
+            .is_file()
+}
+
 fn fixtures() -> Vec<Value> {
     let path = interop_dir().join("firehose/commit-proof-fixtures.json");
     let raw = std::fs::read_to_string(&path)
@@ -64,6 +71,10 @@ fn ops(vector: &Value, leaf: Cid) -> Vec<VerifiedWriteOp> {
 
 #[tokio::test]
 async fn the_covering_set_is_a_superset_that_inverts_cold_with_a_bounded_size() {
+    if !fixtures_available() {
+        eprintln!("skipping covering-set fixture proof: atproto interop fixtures unavailable");
+        return;
+    }
     futures::stream::iter(fixtures().iter())
         .for_each(|vector| async {
             let comment = vector["comment"].as_str().unwrap();
@@ -120,6 +131,10 @@ async fn the_covering_set_is_a_superset_that_inverts_cold_with_a_bounded_size() 
 
 #[tokio::test]
 async fn mst_diff_alone_under_emits_on_neighbor_two_layers_down() {
+    if !fixtures_available() {
+        eprintln!("skipping mst diff under-emission proof: atproto interop fixtures unavailable");
+        return;
+    }
     let all = fixtures();
     let vector = all
         .iter()

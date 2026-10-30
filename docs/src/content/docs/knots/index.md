@@ -19,10 +19,9 @@ git clone https://knot.example.com/did:plc:abc123         # HTTPS, by repo DID
 ## What a knot does
 
 - **Git hosting.** Clone, fetch and push over SSH (`git-upload-pack`,
-  `git-receive-pack`, `git-upload-archive`) and smart HTTP. Git LFS
-  works over both transports when `[lfs] store_path` is set. The SSH
-  server is built in: there is no `sshd`, `AuthorizedKeysCommand` or
-  `git` unix user to configure.
+  `git-receive-pack`, `git-upload-archive`), smart HTTP, and Git LFS.
+  The SSH server is built in: there is no `sshd`,
+  `AuthorizedKeysCommand` or `git` unix user to configure.
 - **A PDS for repo accounts.** Every repository has its own `did:plc`
   repo DID. The knot holds that DID's
   rotation and signing key, and its DID document points `#atproto_pds`

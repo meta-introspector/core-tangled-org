@@ -217,7 +217,7 @@ pub struct XrpcState<H, C> {
     pub slots: Slots,
     pub imports: Arc<imports::ImportQueue>,
     pub handover_sessions: Arc<handover::HandoverSessions>,
-    pub lfs: Option<LfsWeb>,
+    pub lfs: LfsWeb,
     pub blobs: Arc<BlobViews>,
     pub catalog: Arc<knot_messages::Catalog>,
     pub firehose: Arc<EventLog<C>>,

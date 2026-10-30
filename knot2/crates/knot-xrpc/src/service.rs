@@ -55,9 +55,7 @@ struct HealthWire {
 pub(crate) async fn health<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
 ) -> Response {
-    if let Some(lfs) = state.lfs.as_ref()
-        && !lfs.ready().await
-    {
+    if !state.lfs.ready().await {
         return (
             axum::http::StatusCode::SERVICE_UNAVAILABLE,
             "lfs store is unreachable or not writable",

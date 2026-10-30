@@ -127,7 +127,15 @@ knot-server --config config.toml admin create-invite-code
 
 ## Git LFS
 
-Set `lfs.store_path` to turn on Git LFS over SSH and HTTPS.
+We use the now-required `lfs.store_path` to have the knot save
+LFS objects, atproto record attachments (from issues and pulls, say)
+and soon LOPs objects too. Suggestion: choose a directory that's
+alongside the repos folder, like `/var/lib/knot/lfs` beside
+`/var/lib/knot/repos` for example. If you don't plan to have actual
+git repos using this for massive files, then it'll be fine on the
+same disk as the git repos; if you *do* plan to have massive files,
+consider putting the LFS folder on a different disk entirely like an
+HDD. Wherever you put the folder, keep it out of the `repo.scan_path`.
 
 ## Updates
 

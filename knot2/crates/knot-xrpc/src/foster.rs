@@ -1480,7 +1480,7 @@ async fn gc_repo<H: HttpTransport, C: Clock>(
     let index = Arc::clone(&state.index);
     let cob_locks = Arc::clone(&state.cob_locks);
     let meta_path = state.meta_path.clone();
-    let lfs_store = state.lfs.as_ref().map(|lfs| Arc::clone(&lfs.handle.store));
+    let lfs_store = Arc::clone(&state.lfs.handle.store);
     let deleted = repo.clone();
     let home = CobHome::from(&state.knot_did);
     let now = state.now();
@@ -1504,9 +1504,7 @@ async fn gc_repo<H: HttpTransport, C: Clock>(
                     "repo {deleted} was deregistered but registry projection refresh failed: {error}"
                 ))
             })?;
-            if let Some(lfs) = &lfs_store
-                && let Err(error) = lfs.remove_repo(&deleted)
-            {
+            if let Err(error) = lfs_store.remove_repo(&deleted) {
                 tracing::warn!(
                     repo = %deleted,
                     %error,

@@ -191,6 +191,16 @@ async fn spawn(published_line: String) -> Server {
     let key_dir = scan.path().join("hostkey");
     std::fs::create_dir_all(&key_dir).unwrap();
     let host_key = knot_ssh::load_or_create_host_key(&key_dir.join("host")).unwrap();
+    let lfs = {
+        let lfs_dir = scan.path().join("lfs");
+        std::fs::create_dir_all(&lfs_dir).unwrap();
+        knot_lfs::LfsHandle::open(
+            knot_lfs::LfsStorePath::new(&lfs_dir),
+            knot_lfs::LfsSize::new(64 * 1024 * 1024),
+            knot_lfs::FreeSpaceFloor::new(0),
+        )
+        .unwrap()
+    };
     let state = Arc::new(knot_ssh::SshState::new(knot_ssh::SshConfig {
         layout: layout.clone(),
         index,
@@ -202,6 +212,8 @@ async fn spawn(published_line: String) -> Server {
         admission: knot_types::AdmissionPolicy::Closed,
         max_pack_bytes: knot_xrpc::MaxWireBytes::new(1 << 30),
         archive_limit: knot_git::ArchiveLimit::default(),
+        lfs,
+        lfs_max_transfers: 2,
     }));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();

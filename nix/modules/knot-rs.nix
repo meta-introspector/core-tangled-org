@@ -38,8 +38,7 @@
     ([sshPort listenPort] ++ lib.optional tls.mtls_enabled internalPort);
 
   stateDirs = lib.unique (
-    [cfg.stateDir cfg.settings.repo.scan_path]
-    ++ lib.optional (cfg.settings.lfs.store_path != null) cfg.settings.lfs.store_path
+    [cfg.stateDir cfg.settings.repo.scan_path cfg.settings.lfs.store_path]
     ++ lib.optional tls.acme_enabled tls.acme_cache_dir
   );
 
@@ -251,9 +250,8 @@ in {
           };
 
           lfs.store_path = mkOption {
-            type = types.nullOr absPathType;
-            default = null;
-            description = "Directory for Git LFS objects. The knot won't serve LFS while this is null.";
+            type = absPathType;
+            description = "Directory for the Git LFS/LOPs/blob store. Required as of v1.20.0!";
           };
 
           tls = {

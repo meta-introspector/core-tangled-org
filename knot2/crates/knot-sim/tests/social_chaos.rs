@@ -87,11 +87,13 @@ fn build_target(root: &Path) {
         .unwrap();
 
     let config = format!(
-        "[server]\nhostname = \"{KNOT_HOST}\"\nadmins = [\"{ADMIN_DID}\"]\nssh_host_key_file = \"{keyfile}\"\n\n[repo]\nscan_path = \"{repos}\"\n\n[secrets]\nsealed_key_file = \"{sealed}\"\nmaster_key_env = \"KNOT_MASTER_KEY\"\n\n[atproto]\nplc_directory = \"https://plc.directory\"\n\n[contact]\nemail = \"knot@{KNOT_HOST}\"\n\n[git]\nobject_format = \"sha1\"\n",
+        "[server]\nhostname = \"{KNOT_HOST}\"\nadmins = [\"{ADMIN_DID}\"]\nssh_host_key_file = \"{keyfile}\"\n\n[repo]\nscan_path = \"{repos}\"\n\n[lfs]\nstore_path = \"{lfs}\"\n\n[secrets]\nsealed_key_file = \"{sealed}\"\nmaster_key_env = \"KNOT_MASTER_KEY\"\n\n[atproto]\nplc_directory = \"https://plc.directory\"\n\n[contact]\nemail = \"knot@{KNOT_HOST}\"\n\n[git]\nobject_format = \"sha1\"\n",
         keyfile = root.join("ssh_host_key").display(),
         repos = root.join("repos").display(),
+        lfs = root.join("lfs").display(),
         sealed = root.join("sealed-keys").display(),
     );
+    std::fs::create_dir_all(root.join("lfs")).unwrap();
     std::fs::write(root.join("config.toml"), config).unwrap();
 }
 

@@ -430,6 +430,7 @@
 
 [lfs]
 # Can also be specified via environment variable `KNOT_LFS_STORE_PATH`.
+# Required! This value must be specified.
 #store_path =
 
 # Can also be specified via environment variable `KNOT_LFS_MAX_OBJECT_BYTES`.
@@ -691,10 +692,6 @@
 # Can also be specified via environment variable `KNOT_MESSAGES_SSH_INDEX_WARMING`.
 # Default value: "knot: repository index is warming, retry shortly"
 #index_warming = "knot: repository index is warming, retry shortly"
-
-# Can also be specified via environment variable `KNOT_MESSAGES_SSH_LFS_DISABLED`.
-# Default value: "knot: LFS isn't enabled on this knot"
-#lfs_disabled = "knot: LFS isn't enabled on this knot"
 
 # Can also be specified via environment variable `KNOT_MESSAGES_SSH_KEY_NOT_REGISTERED`.
 # Default value: "knot: this ssh key doesn't match any key published by the accounts that may push here. Authorized: {authorized}. If your agent offers several keys, add -o IdentitiesOnly=yes so it offers your registered key."

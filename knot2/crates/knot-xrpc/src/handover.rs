@@ -859,7 +859,7 @@ async fn transfer_blobs<H: HttpTransport, C: Clock>(
     if wanted.is_empty() {
         return Ok(());
     }
-    let lfs = state.lfs.as_ref().ok_or_else(crate::blobs::store_absent)?;
+    let lfs = &state.lfs;
     for cid in wanted {
         let oid = LfsOid::from_digest(cid.digest());
         if probe_blob(Arc::clone(&lfs.handle.store), repo, &oid)

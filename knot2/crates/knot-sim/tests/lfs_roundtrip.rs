@@ -340,21 +340,20 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
     let key_dir = scan.path().join("hostkey");
     std::fs::create_dir_all(&key_dir).unwrap();
     let host_key = knot_ssh::load_or_create_host_key(&key_dir.join("host")).unwrap();
-    let ssh_state = Arc::new(
-        knot_ssh::SshState::new(knot_ssh::SshConfig {
-            layout: layout.clone(),
-            index: Arc::clone(&index),
-            atproto: Arc::clone(&atproto),
-            knot_actor: knot_types::ActorId::from_secp256k1(actor_signer().public_key().as_bytes()),
-            hostname: KnotHostname::new("nel.pet").unwrap(),
-            appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
-            admins: BTreeSet::from([owner()]),
-            admission: AdmissionPolicy::Closed,
-            max_pack_bytes: knot_xrpc::MaxWireBytes::new(1 << 30),
-            archive_limit: knot_git::ArchiveLimit::default(),
-        })
-        .with_lfs(lfs.clone(), 16),
-    );
+    let ssh_state = Arc::new(knot_ssh::SshState::new(knot_ssh::SshConfig {
+        layout: layout.clone(),
+        index: Arc::clone(&index),
+        atproto: Arc::clone(&atproto),
+        knot_actor: knot_types::ActorId::from_secp256k1(actor_signer().public_key().as_bytes()),
+        hostname: KnotHostname::new("nel.pet").unwrap(),
+        appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
+        admins: BTreeSet::from([owner()]),
+        admission: AdmissionPolicy::Closed,
+        max_pack_bytes: knot_xrpc::MaxWireBytes::new(1 << 30),
+        archive_limit: knot_git::ArchiveLimit::default(),
+        lfs: lfs.clone(),
+        lfs_max_transfers: 16,
+    }));
     let ssh_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let ssh_port = ssh_listener.local_addr().unwrap().port();
     tokio::spawn(async move {
@@ -423,7 +422,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         maintenance: knot_maintenance::MaintenanceHandle::disabled(),
         appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
         slots: knot_resource::Slots::testing(8),
-        lfs: Some(knot_xrpc::LfsWeb::new(lfs.clone(), 8)),
+        lfs: knot_xrpc::LfsWeb::new(lfs.clone(), 8),
         blobs: Default::default(),
         catalog: Arc::new(knot_messages::Catalog::defaults()),
         rkeys: Default::default(),
