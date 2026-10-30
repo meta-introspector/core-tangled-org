@@ -43,6 +43,15 @@ export function identity(seconds: number, did: string, handle: string): Jetstrea
   } as JetstreamEvent;
 }
 
+export function account(seconds: number, did: string, active: boolean, status?: string): JetstreamEvent {
+  return {
+    did,
+    time_us: seconds * SECOND,
+    kind: 'account',
+    account: { did, active, status, seq: seconds, time: new Date(0).toISOString() },
+  } as JetstreamEvent;
+}
+
 const parked = () => new Promise<never>(() => {});
 
 // replays whatever source() holds from the cursor on, then goes quiet like a

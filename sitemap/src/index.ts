@@ -6,6 +6,7 @@ import {
   markStale,
   markSynced,
   putState,
+  saveAccounts,
   saveHandles,
   staleOwners,
 } from './db';
@@ -233,6 +234,7 @@ export async function syncFromHydrant(
       const changes = read.events.flatMap((evt) => extractUrlAction(evt, baseUrl, now) ?? []);
       // before the cursor moves, so a retried batch can't skip it
       await markStale(db, read.events.flatMap((evt) => (evt.kind === 'identity' ? [evt.did] : [])));
+      await saveAccounts(db, read.events.flatMap((evt) => (evt.kind === 'account' ? [evt.account] : [])));
       const mutations = await applyChanges(db, changes, limits, String(read.cursor), now);
       return { events: read.events.length, mutations, more: read.full && !read.error };
     });

@@ -4,7 +4,7 @@ import { parseConfigLimits, syncFromHydrant, type SyncDeps } from '../src/index'
 import type { Repos } from '../src/identity';
 import type { Env } from '../src/types';
 import { TestD1 } from './d1';
-import { commit, deadJetstream, fakeJetstream, identity, manifest } from './events';
+import { account, commit, deadJetstream, fakeJetstream, identity, manifest } from './events';
 import { buildUrlsetXml, gzipDecompress, measureXmlBytes } from '../src/xml';
 
 function repo(
@@ -269,6 +269,52 @@ describe('Full syncFromHydrant workflow with Sharding & Multi-Sync', () => {
     expect(xml).toContain('<loc>https://tangled.org/org.test/tool</loc>');
     expect(xml).not.toContain('alice');
     expect(recordUrl(db, 'at://did:plc:repo1/org.tangled.repo.manifest/self')).toBe('https://tangled.org/did:plc:org/tool');
+  });
+
+  it('leaves out what deleted, deactivated and taken down accounts hold, until they come back', async () => {
+    const db = new TestD1();
+    const bucket = new MockR2Bucket();
+    let events = [
+      commit(1, 'did:plc:alice', 'org.tangled.actor.profile', 'self'),
+      commit(2, 'did:plc:alice', 'org.tangled.snippet.string', '3mtid1'),
+      manifest(3, 'did:plc:repo1', 'did:plc:alice', 'tool'),
+      manifest(4, 'did:plc:repo2', 'did:plc:bob', 'gone'),
+      manifest(5, 'did:plc:repo3', 'did:plc:bob', 'kept'),
+      account(6, 'did:plc:alice', false, 'takendown'),
+      account(7, 'did:plc:repo2', false, 'deleted'),
+      account(8, 'did:plc:bob', true),
+    ];
+    const jetstream = fakeJetstream(() => events);
+    const env: Env = { SITEMAP_DB: db.asD1(), SITEMAP_BUCKET: bucket as any, BASE_URL: 'https://tangled.org' };
+
+    await syncFromHydrant(env, deps(jetstream.subscribe));
+    let xml = await shardXml(bucket, 1);
+    expect(xml).not.toContain('did:plc:alice');
+    expect(xml).not.toContain('gone');
+    expect(xml).toContain('<loc>https://tangled.org/did:plc:bob/kept</loc>');
+
+    events = [account(20, 'did:plc:alice', true)];
+    await syncFromHydrant(env, deps(jetstream.subscribe));
+    xml = await shardXml(bucket, 1);
+    expect(xml).toContain('<loc>https://tangled.org/did:plc:alice</loc>');
+    expect(xml).toContain('<loc>https://tangled.org/strings/did:plc:alice/3mtid1</loc>');
+    expect(xml).toContain('<loc>https://tangled.org/did:plc:alice/tool</loc>');
+    expect(xml).not.toContain('gone');
+  });
+
+  it('rerenders nothing for an account status it already had', async () => {
+    const db = new TestD1();
+    const bucket = new MockR2Bucket();
+    let events = [manifest(1, 'did:plc:repo1', 'did:plc:alice', 'tool'), account(2, 'did:plc:repo1', false, 'deleted')];
+    const jetstream = fakeJetstream(() => events);
+    const env: Env = { SITEMAP_DB: db.asD1(), SITEMAP_BUCKET: bucket as any, BASE_URL: 'https://tangled.org' };
+    await syncFromHydrant(env, deps(jetstream.subscribe));
+    expect(await shardXml(bucket, 1)).not.toContain('tool');
+
+    events = [account(20, 'did:plc:repo1', false, 'deleted'), account(21, 'did:plc:carol', true)];
+    const puts = bucket.putCount;
+    await syncFromHydrant(env, deps(jetstream.subscribe));
+    expect(bucket.putCount).toBe(puts);
   });
 
   it('paginates across multiple batches to catch up in a single sync run', async () => {
