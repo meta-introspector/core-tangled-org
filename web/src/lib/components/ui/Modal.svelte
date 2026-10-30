@@ -3,7 +3,7 @@
 
 	export const modal = tv({
 		slots: {
-			panel: "modal-panel m-auto w-[95%] flex-col gap-md overscroll-none rounded-xl bg-background-default p-md text-foreground-default shadow-lg edge-ring",
+			panel: "modal-panel m-auto w-[95%] flex-col gap-md overscroll-none rounded-xl bg-background-default p-md text-foreground-default shadow-lg edge-ring focus:outline-hidden",
 			title: "flex flex-row items-center gap-xs px-3xs typography-paragraph-large font-medium",
 			titleIcon: "size-4 shrink-0 text-foreground-muted",
 			titleText: "min-w-0 wrap-anywhere",
