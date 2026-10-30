@@ -67,7 +67,8 @@
 		initialVouch?: DirectVouch | null;
 		networkVouches?: NetworkVouch[];
 		bordered?: boolean;
-		hideLabelOnMobile?: boolean;
+		class?: string;
+		labelClass?: string;
 	}
 
 	let {
@@ -76,7 +77,8 @@
 		initialVouch = null,
 		networkVouches = [],
 		bordered = true,
-		hideLabelOnMobile = false
+		class: className,
+		labelClass
 	}: Props = $props();
 
 	const auth = getAuth();
@@ -176,12 +178,12 @@
 		data-testid="vouchTrigger"
 		data-standing={current?.kind ?? "none"}
 		variant={trigger.variant}
-		class="w-full gap-xs {trigger.colorClass}"
+		class="w-full gap-xs {trigger.colorClass} {className ?? ''}"
 		icon={trigger.icon}
 		href={signedIn ? undefined : loginHref}
 		onclick={signedIn ? start : undefined}
 	>
-		<span class={["grid justify-items-center", hideLabelOnMobile && "max-sm:hidden"]}>
+		<span class={["grid justify-items-center", labelClass]}>
 			{#each ["Vouch", "Vouched", "Denounced"] as text (text)}
 				<span class={["col-start-1 row-start-1", text !== trigger.text && "invisible"]}>
 					{text}

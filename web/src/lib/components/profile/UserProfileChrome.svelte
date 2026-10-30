@@ -208,9 +208,14 @@
 					{/if}
 				</h1>
 				<div
-					class="absolute inset-x-4 top-39.25 flex items-center justify-between gap-2xs sm:static sm:shrink-0 sm:justify-end"
+					class="absolute inset-x-4 top-39.25 flex items-center justify-between gap-2xs max-sm:@container/actions sm:static sm:shrink-0 sm:justify-end"
 				>
-					<div class={["flex items-center", isSelf ? "ml-auto gap-2xs" : "gap-xs"]}>
+					<div
+						class={[
+							"flex items-center",
+							isSelf ? "ml-auto gap-2xs" : "gap-xs max-sm:contents"
+						]}
+					>
 						{#if isSelf && editing}
 							<Button icon={X} disabled={save.loading} onclick={stopEditing}
 								>Cancel</Button
@@ -233,13 +238,16 @@
 									initialRkey={viewerFollowRkey}
 								/>
 							</div>
-							<VouchButton
-								profileDid={identity.did}
-								profileLabel={identity.handle}
-								initialVouch={viewerVouch}
-								{networkVouches}
-								hideLabelOnMobile
-							/>
+							<div class="max-sm:order-first max-sm:mr-auto">
+								<VouchButton
+									profileDid={identity.did}
+									profileLabel={identity.handle}
+									initialVouch={viewerVouch}
+									{networkVouches}
+									class="@max-[18rem]/actions:w-8 @max-[18rem]/actions:min-w-0 @max-[18rem]/actions:px-0"
+									labelClass="@max-[18rem]/actions:sr-only"
+								/>
+							</div>
 						{/if}
 					</div>
 					<ProfileMoreMenu {identity} />
