@@ -1,5 +1,6 @@
 import { marked } from 'marked';
 import { getEmojiFlag, countries } from 'countries-list';
+import timelessSans from '../static/fonts/TimelessSansVF.woff2';
 
 export interface Env {
 	LINEAR_API_KEY: string;
@@ -78,8 +79,6 @@ function page(title: string, body: string): string {
   <meta property="og:image" content="https://assets.tangled.network/jobs-og.png">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:image" content="https://assets.tangled.network/jobs-og.png">
-  <link rel="preconnect" href="https://rsms.me/">
-  <link rel="stylesheet" href="https://rsms.me/inter/inter.css">
   <script src="https://cdn.tailwindcss.com?plugins=typography"></script>
   <script>
     tailwind.config = {
@@ -87,7 +86,7 @@ function page(title: string, body: string): string {
       theme: {
         extend: {
           fontFamily: {
-            sans: ['"InterVariable"', '"Inter"', 'system-ui', 'sans-serif'],
+            sans: ['"TimelessSans"', '"TimelessSans Fallback"', 'ui-sans-serif', 'system-ui', 'sans-serif'],
             mono: ['"IBM Plex Mono"', 'ui-monospace', 'monospace'],
           }
         }
@@ -95,6 +94,21 @@ function page(title: string, body: string): string {
     }
   </script>
   <style>
+    @font-face {
+      font-family: "TimelessSans";
+      src: url("/static/fonts/TimelessSansVF.woff2") format("woff2-variations");
+      font-weight: 300 800;
+      font-style: normal;
+      font-display: swap;
+    }
+    @font-face {
+      font-family: "TimelessSans Fallback";
+      src: local("Arial"), local("ArialMT"), local("Liberation Sans"), local("Arimo");
+      size-adjust: 102.91%;
+      ascent-override: 93.55%;
+      descent-override: 24.14%;
+      line-gap-override: 0%;
+    }
     html { font-size: 14px; }
     ::selection { background-color: rgba(250,204,21,0.3); }
     @media (prefers-color-scheme: dark) {
@@ -490,6 +504,12 @@ export default {
 		// GET /favicon.svg
 		if (request.method === 'GET' && url.pathname === '/favicon.svg') {
 			return new Response(DOLLY_SVG, { headers: { 'Content-Type': 'image/svg+xml' } });
+		}
+
+		if (request.method === 'GET' && url.pathname === '/static/fonts/TimelessSansVF.woff2') {
+			return new Response(timelessSans, {
+				headers: { 'Content-Type': 'font/woff2', 'Cache-Control': 'public, max-age=86400' },
+			});
 		}
 
 		// GET / — listings
