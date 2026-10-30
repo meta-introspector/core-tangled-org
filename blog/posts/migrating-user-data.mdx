@@ -1,0 +1,37 @@
+---
+atroot: true
+template:
+slug: migrating
+rkey: tbd
+title: Migrating Decentralized User Data
+subtitle: How we are migrating data we don't own.
+date: 2026-10-30
+announce: false
+image: https://assets.tangled.network/blog/forge/og.png
+video: https://assets.tangled.network/blog/forge/og.mp4
+authors:
+  - name: Seongmin
+    email: seongmin@tangled.org
+    handle: boltless.me
+draft: false
+---
+
+From our [recent launch], we revisited all our `sh.tangled.*` lexicons and
+redesigned them as `org.tangled.*` lexicons. Some of them remained in author's
+PDS, but some of them moved to git repository's PDS (the Knot.) Now, all our
+services; bobbin, svelte app, knot and spindle all doesn't know about legacy
+`sh.tangled.*` lexicons and only work with new `org.tangled.*` lexicons. But
+there is a problem: How can we migrate the data?
+
+# We don't own the data
+
+For traditional centralized applications, data migration is pretty easy. They
+can just rewrite everything all at once from their own data store. But since
+Tangled is built on top of [AT-Protocol], the data is stored on users PDS and we
+don't always have active user session to modify the data.
+
+
+[recent launch]: https://tangled.org/blog/forge/
+[AT-Protocol]: https://atproto.com
+
+{/* vim:set tw=80 cc=+1: */}
