@@ -4,7 +4,7 @@ import (
 	"net/url"
 
 	"github.com/bluekeyes/go-gitdiff/gitdiff"
-	"tangled.org/core/appview/filetree"
+	"tangled.org/core/filetree"
 )
 
 type DiffOpts struct {

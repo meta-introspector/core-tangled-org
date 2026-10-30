@@ -1,6 +1,6 @@
 package types
 
-import "tangled.org/core/appview/filetree"
+import "tangled.org/core/filetree"
 
 type DiffRenderer interface {
 	// list of file affected by these diffs

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 
-	appviewemail "tangled.org/core/appview/email"
+	appviewemail "tangled.org/core/deliberi/email"
 	"tangled.org/core/deliberi/config"
 )
 

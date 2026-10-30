@@ -10,7 +10,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/atclient"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/tangled"
-	"tangled.org/core/knotserver/git"
+	"tangled.org/core/git"
 )
 
 // TODO: maybe rename to `sh.tangled.repo.temp.getCommit`?

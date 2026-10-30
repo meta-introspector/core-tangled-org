@@ -12,7 +12,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"tangled.org/core/gitutil"
-	"tangled.org/core/knotserver/git"
+	"tangled.org/core/git"
 	"tangled.org/core/types"
 )
 

@@ -13,10 +13,10 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/atcrypto"
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"tangled.org/core/appview/cache"
-	"tangled.org/core/appview/models"
+	"tangled.org/core/sitesd/cache"
 	"tangled.org/core/sitesd/cloudflare"
 	"tangled.org/core/sitesd/config"
+	"tangled.org/core/sitesd/models"
 	"tangled.org/core/sitesd/reposync"
 	"tangled.org/core/sitesd/sitefeed"
 	"tangled.org/core/sitesd/sites"

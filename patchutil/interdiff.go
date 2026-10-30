@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/bluekeyes/go-gitdiff/gitdiff"
-	"tangled.org/core/appview/filetree"
+	"tangled.org/core/filetree"
 	"tangled.org/core/types"
 )
 

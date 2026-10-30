@@ -7,7 +7,7 @@ import (
 	"net/http"
 
 	tangled "tangled.org/core/api/org_tangled"
-	appviewemail "tangled.org/core/appview/email"
+	appviewemail "tangled.org/core/deliberi/email"
 	db "tangled.org/core/deliberi/db"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )

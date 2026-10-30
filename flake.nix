@@ -23,44 +23,8 @@
       url = "github:oppiliappan/indigo";
       flake = false;
     };
-    htmx-src = {
-      url = "https://cdn.jsdelivr.net/npm/htmx.org@2.0.10/dist/htmx.min.js";
-      flake = false;
-    };
-    htmx-ws-src = {
-      url = "https://cdn.jsdelivr.net/npm/htmx-ext-ws@2.0.4";
-      flake = false;
-    };
-    lucide-src = {
-      url = "https://github.com/lucide-icons/lucide/releases/download/0.536.0/lucide-icons-0.536.0.zip";
-      flake = false;
-    };
-    inter-fonts-src = {
-      url = "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip";
-      flake = false;
-    };
     timeless-fonts-src = {
       url = "https://media.timeless.co/type/Timeless-Type-Family-1.094.zip";
-      flake = false;
-    };
-    actor-typeahead-src = {
-      url = "git+https://tangled.org/@jakelazaroff.com/actor-typeahead";
-      flake = false;
-    };
-    mermaid-src = {
-      url = "https://cdn.jsdelivr.net/npm/mermaid@11.12.3/dist/mermaid.min.js";
-      flake = false;
-    };
-    hls-src = {
-      url = "https://cdn.jsdelivr.net/npm/hls.js@1.5.13/dist/hls.min.js";
-      flake = false;
-    };
-    mathjax-src = {
-      url = "https://cdn.jsdelivr.net/npm/mathjax@4.1.2/tex-svg.js";
-      flake = false;
-    };
-    tailwindcss-animated-src = {
-      url = "https://registry.npmjs.org/tailwindcss-animated/-/tailwindcss-animated-1.1.2.tgz";
       flake = false;
     };
     ibm-plex-mono-src = {
@@ -94,20 +58,11 @@
     fenix,
     gomod2nix,
     indigo,
-    htmx-src,
-    htmx-ws-src,
-    lucide-src,
-    inter-fonts-src,
     timeless-fonts-src,
     sqlite-lib-src,
     ibm-plex-mono-src,
-    actor-typeahead-src,
-    mermaid-src,
-    hls-src,
     microvm,
     fetch-tangled,
-    mathjax-src,
-    tailwindcss-animated-src,
     hydrant,
     hydrant-dev,
     nixpkgs-pds,
@@ -252,16 +207,12 @@
         };
         lexgen = self.callPackage ./nix/pkgs/lexgen.nix {inherit indigo;};
         goat = self.callPackage ./nix/pkgs/goat.nix {inherit indigo;};
-        appview-static-files = self.callPackage ./nix/pkgs/appview-static-files.nix {
-          inherit htmx-src htmx-ws-src lucide-src inter-fonts-src ibm-plex-mono-src actor-typeahead-src mermaid-src hls-src mathjax-src tailwindcss-animated-src;
-        };
         web-static-files = self.callPackage ./nix/pkgs/web-static-files.nix {
           inherit timeless-fonts-src ibm-plex-mono-src;
         };
         ogre-fonts = self.callPackage ./nix/pkgs/ogre-fonts.nix {
           inherit timeless-fonts-src;
         };
-        appview = self.callPackage ./nix/pkgs/appview.nix {};
         blog = self.callPackage ./nix/pkgs/blog.nix {};
         docs = self.callPackage ./nix/pkgs/docs.nix {};
         hydrant-ffi = self.callPackage ./nix/pkgs/hydrant-ffi.nix {
@@ -284,8 +235,6 @@
           src = self.mkRustSrc "shuttle";
           rustPlatform = self.rustPlatformStatic;
         };
-        knot-unwrapped = self.callPackage ./nix/pkgs/knot-unwrapped.nix {};
-        knot = self.callPackage ./nix/pkgs/knot.nix {};
         knot-rs = self.callPackage ./nix/pkgs/knot-crate.nix {
           src = self.mkRustSrc "knot2/crates/knot-server";
           crate = "knot-server";
@@ -386,11 +335,8 @@
         sqlite-lib
         spindle
         shuttle
-        knot-unwrapped
-        knot
         knot-rs
         knot-migrate
-        appview
         docs
         dolly
         tap
@@ -425,8 +371,6 @@
     in {
       inherit
         (packages)
-        appview
-        appview-static-files
         web-static-files
         ogre-fonts
         blog
@@ -435,8 +379,6 @@
         spindle
         hydrant-ffi
         hydrant-bin
-        knot
-        knot-unwrapped
         knot-rs
         knot-migrate
         sqlite-lib
@@ -459,16 +401,10 @@
 
       tangled-pds = tangledPdsFor system;
 
-      pkgsStatic-appview = staticPackages.appview;
-      pkgsStatic-knot = staticPackages.knot;
-      pkgsStatic-knot-unwrapped = staticPackages.knot-unwrapped;
       pkgsStatic-spindle = staticPackages.spindle;
       pkgsStatic-sqlite-lib = staticPackages.sqlite-lib;
       pkgsStatic-dolly = staticPackages.dolly;
 
-      pkgsCross-gnu64-pkgsStatic-appview = crossPackages.appview;
-      pkgsCross-gnu64-pkgsStatic-knot = crossPackages.knot;
-      pkgsCross-gnu64-pkgsStatic-knot-unwrapped = crossPackages.knot-unwrapped;
       pkgsCross-gnu64-pkgsStatic-spindle = crossPackages.spindle;
       pkgsCross-gnu64-pkgsStatic-dolly = crossPackages.dolly;
 
@@ -589,16 +525,9 @@
       tangled-pds = self.packages.${system}.tangled-pds;
     });
 
-    defaultPackage = forAllSystems (system: self.packages.${system}.appview);
     devShells = forAllSystems (system: let
       pkgs = nixpkgsFor.${system};
       packages' = self.packages.${system};
-      tailwindcss-plugins = pkgs.linkFarm "tailwindcss-plugins" [
-        {
-          name = "tailwindcss-animated";
-          path = tailwindcss-animated-src;
-        }
-      ];
       staticShell = args:
         (pkgs.mkShell.override {
           stdenv = pkgs.pkgsStatic.stdenv;
@@ -616,14 +545,8 @@
         shellHook = ''
           export CC=${pkgs.stdenv.cc}/bin/cc
           export SQLX_OFFLINE=true
-          export NODE_PATH=${tailwindcss-plugins}''${NODE_PATH:+:$NODE_PATH}
           (
             cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
-            mkdir -p appview/pages/static
-            # temporary self-heal for workspaces that copied static assets as read-only
-            [ -d appview/pages/static/icons ] && [ ! -w appview/pages/static/icons ] && chmod -R u+rwX appview/pages/static
-            # no preserve is needed because watch-tailwind will want to be able to overwrite
-            cp -fr --no-preserve=ownership,mode ${packages'.appview-static-files}/* appview/pages/static
             mkdir -p web/static
             rm -rf web/static/fonts web/static/logos
             cp -fr --no-preserve=ownership,mode ${packages'.web-static-files}/* web/static
@@ -653,12 +576,6 @@
     apps = forAllSystems (system: let
       pkgs = nixpkgsFor."${system}";
       packages' = self.packages.${system};
-      tailwindcss-plugins = pkgs.linkFarm "tailwindcss-plugins" [
-        {
-          name = "tailwindcss-animated";
-          path = tailwindcss-animated-src;
-        }
-      ];
       air-watcher = name: arg:
         pkgs.writeShellScriptBin "run"
         ''
@@ -666,27 +583,7 @@
           ${pkgs.air}/bin/air -c ./.air/${name}.toml \
             -build.args_bin "${arg}"
         '';
-      tailwind-watcher =
-        pkgs.writeShellScriptBin "run"
-        ''
-          export BROWSERSLIST_IGNORE_OLD_DATA=true
-          export NODE_PATH=${tailwindcss-plugins}
-          ${pkgs.tailwindcss}/bin/tailwindcss --watch=always -i input.css -o ./appview/pages/static/tw.css
-        '';
     in {
-      watch-appview = {
-        type = "app";
-        program = toString (pkgs.writeShellScript "watch-appview" ''
-          echo "copying static files to appview/pages/static..."
-          mkdir -p appview/pages/static
-          ${pkgs.coreutils}/bin/cp -fr --no-preserve=ownership,mode ${packages'.appview-static-files}/* appview/pages/static
-          ${air-watcher "appview" ""}/bin/run
-        '');
-      };
-      watch-knot = {
-        type = "app";
-        program = ''${air-watcher "knot" "server"}/bin/run'';
-      };
       watch-spindle = {
         type = "app";
         program = ''${air-watcher "spindle" ""}/bin/run'';
@@ -699,10 +596,6 @@
           [ -d node_modules ] || ${pkgs.nodejs}/bin/npm install
           exec ${pkgs.nodejs}/bin/npm run dev -- --host 0.0.0.0 --port 3001
         '');
-      };
-      watch-tailwind = {
-        type = "app";
-        program = ''${tailwind-watcher}/bin/run'';
       };
       serve-docs = {
         type = "app";
@@ -835,15 +728,6 @@
       };
     });
 
-    nixosModules.appview = {
-      lib,
-      pkgs,
-      ...
-    }: {
-      imports = [./nix/modules/appview.nix];
-
-      services.tangled.appview.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.appview;
-    };
     nixosModules.deliberi = {
       lib,
       pkgs,
@@ -909,15 +793,6 @@
 
       services.tangled.zoekt.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.zoekt-tngl-indexserver;
       services.tangled.zoekt.zoekt-webserver-package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.zoekt-webserver;
-    };
-    nixosModules.knot = {
-      lib,
-      pkgs,
-      ...
-    }: {
-      imports = [./nix/modules/knot.nix];
-
-      services.tangled.knot.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.knot;
     };
     nixosModules.knot-rs = {
       lib,

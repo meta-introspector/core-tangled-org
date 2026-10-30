@@ -6,8 +6,6 @@ module.exports = {
     { pattern: /^term-/ },
   ],
   content: [
-    "./appview/pages/templates/**/*.html",
-    "./appview/pages/chroma.go",
     "./docs/*.html",
     "./blog/templates/**/*.html",
     "./blog/posts/**/*.md",

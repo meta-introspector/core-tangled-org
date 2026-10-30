@@ -14,9 +14,6 @@ build/
 localinfra/certs/*.key
 localinfra/ncps-secret-key
 
-appview/pages/static/tw.css
-appview/pages/static/x
-
 sites/target
 sites/.wrangler
 target

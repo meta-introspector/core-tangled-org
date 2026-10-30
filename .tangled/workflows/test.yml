@@ -13,10 +13,6 @@ environment:
   CGO_ENABLED: 1
 
 steps:
-  - name: patch static dir
-    command: |
-      mkdir -p appview/pages/static; touch appview/pages/static/x
-
   - name: run linter
     command: |
       go vet -v ./...

@@ -7,7 +7,7 @@ import (
 	"fmt"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"tangled.org/core/appview/pagination"
+	"tangled.org/core/pagination"
 	"tangled.org/core/knotmirror/models"
 )
 

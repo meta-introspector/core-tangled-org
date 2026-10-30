@@ -13,9 +13,9 @@ import (
 	"strings"
 	"testing"
 
-	"tangled.org/core/appview/models"
 	"tangled.org/core/gitclient"
 	"tangled.org/core/sitesd/config"
+	"tangled.org/core/sitesd/models"
 )
 
 // a repo served by git http-backend, as the knot serves it over smart http

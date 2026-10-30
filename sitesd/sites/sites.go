@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	"tangled.org/core/appview/models"
 	"tangled.org/core/gitclient"
 	"tangled.org/core/sitesd/cloudflare"
 	"tangled.org/core/sitesd/config"
+	"tangled.org/core/sitesd/models"
 	"tangled.org/core/spindle/netguard"
 )
 

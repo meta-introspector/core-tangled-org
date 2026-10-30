@@ -14,7 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"tangled.org/core/cmd/sites-migrate/emit"
+	"tangled.org/core/cmd/claimer/emit"
 	tlog "tangled.org/core/log"
 )
 

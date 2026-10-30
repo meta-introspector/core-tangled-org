@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"tangled.org/core/appview/models"
 	"tangled.org/core/jetstream"
 	"tangled.org/core/log"
 	"tangled.org/core/sitesd/cloudflare"
 	"tangled.org/core/sitesd/config"
+	"tangled.org/core/sitesd/models"
 	"tangled.org/core/sitesd/reposync"
 	"tangled.org/core/sitesd/worker"
 )

@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	kgit "tangled.org/core/knotserver/git"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/mill/executor"
@@ -58,7 +57,7 @@ func TestHasSkipCIPushOption(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := kgit.HasSkipCIPushOption(tt.pushOptions)
+			got := hasSkipCIPushOption(tt.pushOptions)
 			if got != tt.want {
 				t.Fatalf("hasSkipCIPushOption(%v) = %v, want %v", tt.pushOptions, got, tt.want)
 			}

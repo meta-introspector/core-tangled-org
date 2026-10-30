@@ -16,7 +16,6 @@ import (
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/gitutil"
 	"tangled.org/core/knotfeed"
-	kgit "tangled.org/core/knotserver/git"
 	"tangled.org/core/log"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/knotclient"
@@ -447,11 +446,21 @@ func (s *Spindle) admitPush(l *slog.Logger, repo *db.Repo, push *org_tangled.Eve
 		return existing, true, nil
 	}
 	// skip ci only skips the pipeline, the webhook already fired
-	if kgit.HasSkipCIPushOption(push.PushOptions) {
+	if hasSkipCIPushOption(push.PushOptions) {
 		l.Info("push requested ci skip, skipping the event")
 		return "", true, nil
 	}
 	return "", false, nil
+}
+
+func hasSkipCIPushOption(pushOptions []string) bool {
+	for _, opt := range pushOptions {
+		switch opt {
+		case "skip-ci", "ci-skip":
+			return true
+		}
+	}
+	return false
 }
 
 func pushTrigger(repo *workflow.TriggerRepo, push *org_tangled.EventPush, oldSha, newSha knotfeed.ObjectID) workflow.TriggerMetadata {

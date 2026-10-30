@@ -10,8 +10,7 @@
       ../../go.mod
       ../../ico
       ../../cmd/dolly/main.go
-      ../../appview/pages/templates/fragments/dolly/logo.html
-      ../../appview/pages/templates/fragments/dolly/logotype.html
+      ../../cmd/dolly/templates
     ];
   };
   dolly-unwrapped = buildGoApplication {
@@ -24,6 +23,6 @@
 in
   writeShellScriptBin "dolly" ''
     exec ${dolly-unwrapped}/bin/dolly \
-    -template ${src}/appview/pages/templates/fragments/dolly \
+    -template ${src}/cmd/dolly/templates \
     "$@"
   ''
