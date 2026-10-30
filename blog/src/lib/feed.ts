@@ -25,9 +25,7 @@ export const postHtml = async (post: Post, site: URL): Promise<string> => {
 	const html = await (await getContainer()).renderToString(Content);
 	const url = new URL(postPath(post), site).href;
 	const { image } = post.data;
-	const hero = image
-		? `<p><img src="${image}" alt="" width="1200" height="630"></p>\n`
-		: "";
+	const hero = image ? `<p><img src="${image}" alt=""></p>\n` : "";
 	const body = html
 		.replace(
 			/<astro-island\b[\s\S]*?<\/astro-island>/g,
