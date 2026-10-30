@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bobbin_runtime::{HttpRequest, HttpResponseHead, HttpTransport, NetworkError};
-use bytes::BytesMut;
+use bytes::{Bytes, BytesMut};
 use futures::TryStreamExt;
 use http::{HeaderMap, StatusCode};
 use jacquard_common::DefaultStr;
@@ -9,6 +9,7 @@ use jacquard_common::types::crypto::PublicKey;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::string::Handle;
 use serde::Deserialize;
+use sha2::{Digest, Sha256};
 use std::borrow::Cow;
 use thiserror::Error;
 use tracing::debug;
@@ -30,6 +31,8 @@ pub enum HydrantError {
     BodyTooLarge { limit: u64 },
     #[error("decode response: {0}")]
     Decode(#[from] serde_json::Error),
+    #[error("stream chunk {0} doesn't match its hash")]
+    ChunkMismatch(String),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -126,6 +129,22 @@ struct StreamHead {
     id: Option<u64>,
 }
 
+/// pick up `/stream` after `through` to end where a replay from 0 does
+#[derive(Clone, Debug, Deserialize)]
+pub struct StreamManifest {
+    pub stream: String,
+    pub through: Option<u64>,
+    pub chunks: Vec<StreamChunk>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct StreamChunk {
+    pub first: u64,
+    pub last: u64,
+    pub bytes: u64,
+    pub sha256: String,
+}
+
 #[derive(Clone)]
 pub struct HydrantClient {
     http: Arc<dyn HttpTransport>,
@@ -189,8 +208,48 @@ impl HydrantClient {
         if resp.status != StatusCode::OK {
             return Err(HydrantError::Upstream(resp.status));
         }
-        let bytes = read_bounded(resp).await?;
+        let bytes = read_bounded(resp, MAX_BODY_BYTES).await?;
         Ok(serde_json::from_slice::<StreamHead>(&bytes)?.id)
+    }
+
+    /// a 404 means hydrant isn't building stream chunks
+    pub async fn stream_manifest(&self) -> Result<Option<StreamManifest>, HydrantError> {
+        let url = self.endpoint(["stream", "manifest"])?;
+        let resp = self
+            .http
+            .execute(HttpRequest {
+                url,
+                headers: HeaderMap::new(),
+            })
+            .await?;
+        match resp.status {
+            StatusCode::OK => {}
+            StatusCode::NOT_FOUND => return Ok(None),
+            other => return Err(HydrantError::Upstream(other)),
+        }
+        let bytes = read_bounded(resp, MAX_BODY_BYTES).await?;
+        Ok(Some(serde_json::from_slice(&bytes)?))
+    }
+
+    /// still zstd compressed
+    pub async fn stream_chunk(&self, chunk: &StreamChunk) -> Result<Bytes, HydrantError> {
+        let resp = self
+            .http
+            .execute(HttpRequest {
+                url: self.endpoint(["stream", "chunk", &chunk.sha256])?,
+                headers: HeaderMap::new(),
+            })
+            .await?;
+        if resp.status != StatusCode::OK {
+            return Err(HydrantError::Upstream(resp.status));
+        }
+        let bytes = read_bounded(resp, chunk.bytes).await?.freeze();
+        let digest = Sha256::digest(&bytes);
+        let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+        if hex != chunk.sha256 {
+            return Err(HydrantError::ChunkMismatch(chunk.sha256.clone()));
+        }
+        Ok(bytes)
     }
 
     /// the host in a did's `#tangled_knot` service, `None` when its doc names no knot
@@ -208,7 +267,7 @@ impl HydrantClient {
         if resp.status != StatusCode::OK {
             return Err(HydrantError::Upstream(resp.status));
         }
-        let bytes = read_bounded(resp).await?;
+        let bytes = read_bounded(resp, MAX_BODY_BYTES).await?;
         let described = serde_json::from_slice::<DescribedRepo>(&bytes)?;
         Ok(knot_host(did, &described.did_doc.service))
     }
@@ -233,7 +292,7 @@ impl HydrantClient {
             other => return Err(HydrantError::Upstream(other)),
         }
 
-        let bytes = read_bounded(resp).await?;
+        let bytes = read_bounded(resp, MAX_BODY_BYTES).await?;
         let info = serde_json::from_slice::<RepoInfo>(&bytes)?;
         if let Some(RepoStatus::Unknown(status)) = info.status.as_ref() {
             debug!(did = did.as_str(), status, "unknown hydrant repo status");
@@ -252,19 +311,15 @@ impl HydrantClient {
     }
 }
 
-async fn read_bounded(resp: HttpResponseHead) -> Result<BytesMut, HydrantError> {
-    if resp.content_length.is_some_and(|len| len > MAX_BODY_BYTES) {
-        return Err(HydrantError::BodyTooLarge {
-            limit: MAX_BODY_BYTES,
-        });
+async fn read_bounded(resp: HttpResponseHead, limit: u64) -> Result<BytesMut, HydrantError> {
+    if resp.content_length.is_some_and(|len| len > limit) {
+        return Err(HydrantError::BodyTooLarge { limit });
     }
     resp.body
         .map_err(HydrantError::Network)
         .try_fold(BytesMut::new(), |mut acc, chunk| async move {
-            if (acc.len() as u64).saturating_add(chunk.len() as u64) > MAX_BODY_BYTES {
-                return Err(HydrantError::BodyTooLarge {
-                    limit: MAX_BODY_BYTES,
-                });
+            if (acc.len() as u64).saturating_add(chunk.len() as u64) > limit {
+                return Err(HydrantError::BodyTooLarge { limit });
             }
             acc.extend_from_slice(&chunk);
             Ok(acc)
