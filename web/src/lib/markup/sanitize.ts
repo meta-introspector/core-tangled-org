@@ -4,9 +4,6 @@ import type { MarkupContext } from "#lib/markup/paths.ts";
 
 const HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"];
 
-// mirrors appview/pages/markup/sanitizer, which is bluemonday's UGC policy plus
-// the elements our own extensions emit. markdown renders with raw html enabled,
-// so anything hand written in a readme lands here too
 const ALLOWED_TAGS = [
 	...HEADINGS,
 	"p",
