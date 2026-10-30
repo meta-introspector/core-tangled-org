@@ -1502,6 +1502,15 @@ impl EdgeStore {
         }
     }
 
+    pub fn edge_keys(&self) -> Vec<EdgeKey> {
+        let mut keys = Vec::new();
+        self.keys.iter_sync(|_, key| {
+            keys.push(key.clone());
+            true
+        });
+        keys
+    }
+
     pub fn key_count(&self) -> usize {
         self.forward.len()
     }
