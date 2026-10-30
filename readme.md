@@ -9,10 +9,9 @@ The next-generation social coding platform.
 This monorepo contains the majority of Tangled's open source code. Notably, it
 includes:
 
-* the primary [appview](https://tangled.org/tangled.org/core/tree/master/appview) service,
-* [knotserver](https://tangled.org/tangled.org/core/tree/master/knotserver) for git hosting and operations,
+* [knot](https://tangled.org/tangled.org/core/tree/master/knot2) for git hosting and operations,
 * [spindle](https://tangled.org/tangled.org/core/tree/master/spindle) for continuous integration,
-* [bobbin](https://tangled.org/tangled.org/core/tree/master/bobbin), the API service,
+* [bobbin](https://tangled.org/tangled.org/core/tree/master/bobbin), the indexing service,
 
 ... and more.
 
@@ -30,14 +29,14 @@ If you've identified a security issue in Tangled, please email
 ## Contributing
 
 PRs welcome! But please file a [proposal for bigger
-changes](https://docs.tangled.org/contribution-guide#proposals-for-bigger-changes).
+changes](https://tangled.org/docs/contributing/guide/#proposals-for-bigger-changes).
 We have strict [rules for commit
-messages](https://docs.tangled.org/contribution-guide#commit-guidelines) (or
+messages](https://tangled.org/docs/contributing/guide/#commit-guidelines) (or
 skim `git log`).
 
 We require a Developer Certificate of Origin (DCO) `Signed-off-by:` line in
 commits. [Read more
-here](https://docs.tangled.org/contribution-guide#developer-certificate-of-origin-dco).
+here](https://tangled.org/docs/contributing/guide/#developer-certificate-of-origin-dco).
 
 ## Legal
 
