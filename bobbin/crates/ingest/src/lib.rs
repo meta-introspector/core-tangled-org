@@ -65,6 +65,8 @@ const RECONNECT_MAX_DELAY: Duration = Duration::from_secs(30);
 const PING_INTERVAL: Duration = Duration::from_secs(20);
 const PONG_TIMEOUT: Duration = Duration::from_secs(15);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+// a socket-activated hydrant holds the connect while it restarts, which can take minutes
+const RESTART_CONNECT_TIMEOUT: Duration = Duration::from_secs(300);
 const HEAD_TIMEOUT: Duration = Duration::from_secs(5);
 const READY_SKEW: Duration = Duration::from_secs(60);
 const FRAME_CHANNEL_DEPTH: usize = 256;
@@ -72,6 +74,7 @@ const CONTROL_CHANNEL_DEPTH: usize = 16;
 const READER_HOLD_LIMIT: usize = 64;
 const SEND_TIMEOUT: Duration = Duration::from_secs(10);
 const NORMAL_CLOSE: u16 = 1000;
+const SERVICE_RESTART_CLOSE: u16 = 1012;
 const WARMING_FLUSH_PARALLELISM: usize = 64;
 pub const DEFAULT_INGEST_PARALLELISM: NonZeroUsize = match NonZeroUsize::new(16) {
     Some(n) => n,
@@ -244,6 +247,7 @@ impl DisconnectSink {
 enum SessionOutcome {
     Progressed,
     Empty,
+    Restarting,
 }
 
 #[derive(Debug)]
@@ -367,6 +371,7 @@ async fn run_inner<S: SearchSink + 'static>(
     frames: &FrameCounter,
 ) -> Result<(), IngestError> {
     let mut backoff = RECONNECT_INITIAL_DELAY;
+    let mut connect_timeout = CONNECT_TIMEOUT;
     let mut replay_head = None;
     loop {
         let cursor = next_connect_cursor(runtime.coverage.snapshot(), config.start_cursor);
@@ -378,7 +383,7 @@ async fn run_inner<S: SearchSink + 'static>(
             replay_head = fetch_replay_head(runtime).await;
         }
         let SessionEnd { outcome, error } =
-            run_session(&config, cursor, replay_head, runtime, frames).await;
+            run_session(&config, cursor, replay_head, connect_timeout, runtime, frames).await;
         let open_for = runtime.clock.now_instant().duration_since(opened);
         if runtime.cancel.is_cancelled() {
             info!(
@@ -395,6 +400,10 @@ async fn run_inner<S: SearchSink + 'static>(
             (SessionOutcome::Empty, None) => warn!(
                 open_secs = open_for.as_secs(),
                 "hydrant stream closed without delivering frames"
+            ),
+            (SessionOutcome::Restarting, None) => info!(
+                open_secs = open_for.as_secs(),
+                "hydrant is restarting, reconnecting"
             ),
             (_, Some(err)) => warn!(
                 ?err,
@@ -418,16 +427,21 @@ async fn run_inner<S: SearchSink + 'static>(
             runtime.clock.now_unix_micros(),
             error.as_ref().map(|err| err.to_string()).as_deref(),
         );
-        let made_progress = matches!(outcome, SessionOutcome::Progressed);
-        if made_progress {
-            backoff = RECONNECT_INITIAL_DELAY;
-        } else {
-            tokio::select! {
-                biased;
-                _ = runtime.cancel.cancelled() => return Ok(()),
-                _ = runtime.clock.sleep(jittered(backoff, &*runtime.entropy)) => {}
+        connect_timeout = CONNECT_TIMEOUT;
+        match outcome {
+            SessionOutcome::Progressed => backoff = RECONNECT_INITIAL_DELAY,
+            SessionOutcome::Restarting => {
+                backoff = RECONNECT_INITIAL_DELAY;
+                connect_timeout = RESTART_CONNECT_TIMEOUT;
             }
-            backoff = (backoff * 2).min(RECONNECT_MAX_DELAY);
+            SessionOutcome::Empty => {
+                tokio::select! {
+                    biased;
+                    _ = runtime.cancel.cancelled() => return Ok(()),
+                    _ = runtime.clock.sleep(jittered(backoff, &*runtime.entropy)) => {}
+                }
+                backoff = (backoff * 2).min(RECONNECT_MAX_DELAY);
+            }
         }
     }
 }
@@ -675,6 +689,7 @@ async fn run_session<S: SearchSink + 'static>(
     config: &IngestConfig,
     cursor: HydrantCursor,
     replay_head: Option<HydrantCursor>,
+    connect_timeout: Duration,
     runtime: &IngestRuntime<S>,
     frames: &FrameCounter,
 ) -> SessionEnd {
@@ -694,8 +709,8 @@ async fn run_session<S: SearchSink + 'static>(
             return SessionEnd { outcome: SessionOutcome::Empty, error: None };
         }
         res = runtime.ws.connect(url) => res.map_err(IngestError::Network),
-        _ = runtime.clock.sleep(CONNECT_TIMEOUT) => {
-            Err(IngestError::ConnectTimeout(CONNECT_TIMEOUT))
+        _ = runtime.clock.sleep(connect_timeout) => {
+            Err(IngestError::ConnectTimeout(connect_timeout))
         }
     };
     let WsConn {
@@ -919,6 +934,9 @@ async fn reader_loop(
                     }
                     WsMessage::Close { code, reason } => {
                         debug!(code, %reason, "hydrant closed stream");
+                        if code == SERVICE_RESTART_CLOSE {
+                            outcome = SessionOutcome::Restarting;
+                        }
                         break None;
                     }
                 }
@@ -3530,6 +3548,84 @@ mod tests {
         assert!(matches!(outcome, Ok(Ok(()))), "got {outcome:?}");
     }
 
+    /// connects wait in the listen backlog until back_at, like socket activation
+    struct RestartingHydrant {
+        dials: std::sync::atomic::AtomicUsize,
+        back_at: tokio::time::Instant,
+        connected: Arc<std::sync::atomic::AtomicBool>,
+    }
+
+    struct QuietStream;
+
+    impl WsStream for QuietStream {
+        fn next<'a>(&'a mut self) -> bobbin_runtime::WsMessageFuture<'a> {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    impl WsTransport for RestartingHydrant {
+        fn connect(&self, _url: Url) -> WsConnectFuture {
+            let first = self.dials.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0;
+            let (back_at, connected) = (self.back_at, self.connected.clone());
+            Box::pin(async move {
+                if first {
+                    let close = WsMessage::Close {
+                        code: SERVICE_RESTART_CLOSE,
+                        reason: "hydrant is restarting".to_owned(),
+                    };
+                    return Ok(WsConn {
+                        sink: Box::new(OkSink),
+                        stream: Box::new(ScriptedWsStream {
+                            messages: VecDeque::from([Ok(close)]),
+                        }),
+                    });
+                }
+                tokio::time::sleep_until(back_at).await;
+                connected.store(true, std::sync::atomic::Ordering::SeqCst);
+                Ok(WsConn {
+                    sink: Box::new(OkSink),
+                    stream: Box::new(QuietStream),
+                })
+            })
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_restart_close_waits_out_a_slow_hydrant_on_one_connect() {
+        let cfg = IngestConfig::new(Url::parse("ws://127.0.0.1:1").expect("hydrant url"));
+        let cancel = CancellationToken::new();
+        let mut runtime = fresh_runtime(cancel.clone());
+        let down = CONNECT_TIMEOUT * 4;
+        let hydrant = Arc::new(RestartingHydrant {
+            dials: Default::default(),
+            back_at: tokio::time::Instant::now() + down,
+            connected: Default::default(),
+        });
+        runtime.ws = hydrant.clone();
+        let disconnects = Arc::new(DisconnectSink::new());
+        runtime.disconnects = Some(disconnects.clone());
+        let task = tokio::spawn(async move { run(cfg, runtime).await });
+        tokio::task::yield_now().await;
+
+        advance_secs(down.as_secs() + 2).await;
+        assert!(
+            hydrant.connected.load(std::sync::atomic::Ordering::SeqCst),
+            "the reconnect must reach hydrant once it's back"
+        );
+        assert_eq!(
+            hydrant.dials.load(std::sync::atomic::Ordering::SeqCst),
+            2,
+            "the reconnect after a restart close must wait, not time out and dial again",
+        );
+        assert_eq!(disconnects.count(), 0);
+
+        cancel.cancel();
+        let outcome = tokio::time::timeout(Duration::from_secs(1), task)
+            .await
+            .expect("ingest must stop within timeout once cancel fires");
+        assert!(matches!(outcome, Ok(Ok(()))), "got {outcome:?}");
+    }
+
     struct Keepalives {
         coverage: Arc<CoverageWatch>,
         cancel: CancellationToken,
@@ -3555,6 +3651,7 @@ mod tests {
                 &cfg,
                 HydrantCursor::new(0),
                 None,
+                CONNECT_TIMEOUT,
                 &runtime,
                 &FrameCounter::default(),
             )
@@ -4253,6 +4350,7 @@ mod tests {
                 &cfg,
                 HydrantCursor::new(0),
                 None,
+                CONNECT_TIMEOUT,
                 &runtime,
                 &FrameCounter::default(),
             ),
