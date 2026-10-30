@@ -144,6 +144,11 @@ export interface CommitSummary {
 	authorEmail: string;
 	authorDid?: string;
 	authorHandle?: string;
+	committerEmail?: string; // TODO: make these required after refining the km lexicons to always include 'committer'
+	committerDid?: string;
+	committerHandle?: string;
+	signatureFingerprint?: string;
+	signature?: "verified" | "unverified";
 	when: string;
 	changeId?: string;
 	// first parent, only filled in where a caller needs to link a commit range
@@ -216,6 +221,7 @@ export interface CommitDetail {
 	committerEmail: string;
 	committerWhen: string;
 	coAuthors: { name: string; email: string }[];
+	signatureFingerprint?: string;
 	// filled in by the loader when the author's email resolves to an account
 	authorDid?: string;
 	authorHandle?: string;

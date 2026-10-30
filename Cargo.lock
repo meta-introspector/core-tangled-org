@@ -6020,6 +6020,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.0",
  "sqlx",
+ "ssh-key",
  "tangled-axum",
  "tempfile",
  "thiserror 2.0.18",

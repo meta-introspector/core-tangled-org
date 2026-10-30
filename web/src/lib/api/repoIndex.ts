@@ -1,9 +1,10 @@
-import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
+import { type BobbinContext, ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
 import { resolveEmailToDid } from "#lib/api/emailDid.ts";
 import { resolveMiniDoc } from "#lib/api/identity.ts";
 import { branches as gitBranches, type GitTarget } from "#lib/api/gitclient.ts";
 import { orNull } from "#lib/api/load.ts";
-import { branchSummaries, type ImportState } from "#lib/api/repo.ts";
+import { branchSummaries, didFromSignature, type ImportState } from "#lib/api/repo.ts";
+import { listPubKeys, sshFingerprint } from "#lib/api/settings.ts";
 import type { CommitSummary, LanguageSlice } from "#lib/components/repo/types.ts";
 
 export const COMMIT_LIMIT = 10;
@@ -80,33 +81,88 @@ export const withAuthorHandles = async (
 	bobbinUrl: string,
 	fetch: typeof globalThis.fetch
 ): Promise<CommitSummary[]> => {
-	let hydrated = commits;
 	const emails = [
-		...new Set(commits.flatMap((commit) => (commit.authorDid ? [] : [commit.authorEmail])))
+		...new Set(
+			commits.flatMap((commit) => [
+				...(commit.authorDid ? [] : [commit.authorEmail]),
+				...(commit.committerEmail && !didFromSignature(commit.committerEmail)
+					? [commit.committerEmail]
+					: [])
+			])
+		)
 	];
+	let emailDids = new Map<string, string>();
 	if (emails.length > 0) {
 		// the lookups are best-effort: a kv/route failure keeps plain emails
-		const emailDids = (await orNull(resolveEmailToDid(fetch, emails))) ?? new Map();
-		if (emailDids.size > 0) {
-			hydrated = commits.map((commit) => {
-				if (commit.authorDid) return commit;
-				const did = emailDids.get(commit.authorEmail);
-				return did ? { ...commit, authorDid: did } : commit;
-			});
-		}
+		emailDids = (await orNull(resolveEmailToDid(fetch, emails))) ?? new Map();
 	}
-
-	const dids = [...new Set(hydrated.flatMap((commit) => commit.authorDid ?? []))];
-	if (dids.length === 0) return hydrated;
+	const hydrated = commits.map((commit) => {
+		const authorDid = commit.authorDid ?? emailDids.get(commit.authorEmail);
+		const committerDid =
+			commit.committerEmail &&
+			(didFromSignature(commit.committerEmail) ?? emailDids.get(commit.committerEmail));
+		return {
+			...commit,
+			...(authorDid && { authorDid }),
+			...(committerDid && { committerDid })
+		};
+	});
 
 	const ctx = createBobbinClient({ serviceUrl: bobbinUrl, fetch });
-	const docs = await Promise.all(dids.map((did) => orNull(resolveMiniDoc(ctx, did))));
+	const dids = [
+		...new Set(
+			hydrated
+				.flatMap((commit) => [commit.authorDid, commit.committerDid])
+				.filter((did) => did !== undefined)
+		)
+	];
+	const [docs, verified] = await Promise.all([
+		Promise.all(dids.map((did) => orNull(resolveMiniDoc(ctx, did)))),
+		withVerifiedSignatures(hydrated, ctx)
+	]);
 	const handles = new Map<string, string>();
 	for (const doc of docs) {
 		if (doc && !doc.handle.endsWith(".invalid")) handles.set(doc.did, doc.handle);
 	}
 
-	return hydrated.map((commit) =>
-		commit.authorDid ? { ...commit, authorHandle: handles.get(commit.authorDid) } : commit
+	return verified.map((commit) => ({
+		...commit,
+		...(commit.authorDid && { authorHandle: handles.get(commit.authorDid) }),
+		...(commit.committerDid && { committerHandle: handles.get(commit.committerDid) })
+	}));
+};
+
+// knotmirror only says the signature is intact. it counts as the committer's once the
+// key is one of the signing keys on the committer's account
+const withVerifiedSignatures = async (
+	commits: CommitSummary[],
+	ctx: BobbinContext
+): Promise<CommitSummary[]> => {
+	const dids = [
+		...new Set(
+			commits.flatMap((commit) =>
+				commit.signatureFingerprint && commit.committerDid ? [commit.committerDid] : []
+			)
+		)
+	];
+	const keys = new Map(
+		await Promise.all(dids.map(async (did) => [did, await signingKeys(ctx, did)] as const))
 	);
+	return commits.map((commit) => {
+		if (!commit.signatureFingerprint) return commit;
+		const verified =
+			commit.committerDid !== undefined &&
+			!!keys.get(commit.committerDid)?.has(commit.signatureFingerprint);
+		return { ...commit, signature: verified ? "verified" : "unverified" };
+	});
+};
+
+const signingKeys = async (ctx: BobbinContext, did: string): Promise<Set<string>> => {
+	const records = (await orNull(listPubKeys(ctx, did))) ?? [];
+	const fingerprints = await Promise.all(
+		records
+			.filter(({ value }) => !value.usages || value.usages.includes("sign"))
+			.map(({ value }) => sshFingerprint(value.publicKey))
+	);
+	return new Set(fingerprints.filter((fingerprint) => fingerprint !== null));
 };

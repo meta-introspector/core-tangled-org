@@ -7,10 +7,10 @@ import {
 	type RepoAvailability
 } from "#lib/api/repoIndex.ts";
 import type { ImportState } from "#lib/api/repo.ts";
+import { sshFingerprint } from "#lib/api/settings.ts";
 import type { CommitSummary } from "#lib/components/repo/types.ts";
 
-const notSynced = () =>
-	new ClientResponseError({ status: 404, data: { error: "RepoNotFound" } });
+const notSynced = () => new ClientResponseError({ status: 404, data: { error: "RepoNotFound" } });
 
 describe("classifyRepoAvailability", () => {
 	it("recognizes a repo the mirror has not synced yet", () => {
@@ -172,5 +172,75 @@ describe("withAuthorHandles", () => {
 		);
 		expect(out[0]).toMatchObject({ authorDid: "did:plc:alice" });
 		expect(out[0].authorHandle).toBeUndefined();
+	});
+});
+
+describe("withAuthorHandles signatures", () => {
+	const signKey =
+		"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHEisipfUi+zRyW1reo72Rt4+EUbM5mKZrI9/PkyHMpR";
+	const authKey =
+		"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBKTt0Ub2mIVQbZG0DL1fB6vk1PB8iI5bmNTe7IfBnMO";
+
+	const keysFetch = vi.fn(async (input: string | URL, init?: RequestInit) => {
+		if (!String(input).includes("org.tangled.publicKey.listKeys"))
+			return fetchMock(input, init);
+		const subject = new URL(String(input)).searchParams.get("subject");
+		const items =
+			subject === "did:plc:alice"
+				? [
+						{ value: { publicKey: signKey } },
+						{ value: { publicKey: authKey, usages: ["auth"] } }
+					].map((item, i) => ({
+						uri: `at://${subject}/org.tangled.key.sshKey/${i}`,
+						...item
+					}))
+				: [];
+		return new Response(JSON.stringify({ items }));
+	});
+
+	const verifiedFor = async (
+		committerEmail: string,
+		key: string | null,
+		authorEmail = "bob@example.com"
+	) => {
+		const [out] = await withAuthorHandles(
+			[commit({ authorEmail, committerEmail, signatureFingerprint: key ?? undefined })],
+			"https://bobbin.test",
+			keysFetch as typeof globalThis.fetch
+		);
+		return out;
+	};
+
+	it("verifies a signature made with one of the committer's signing keys", async () => {
+		const out = await verifiedFor("alice@example.com", await sshFingerprint(signKey));
+		expect(out).toMatchObject({
+			authorDid: "did:plc:bob",
+			committerDid: "did:plc:alice",
+			committerHandle: "alice.test",
+			signature: "verified"
+		});
+	});
+
+	it("still maps the author when the signature does not verify", async () => {
+		for (const key of ["SHA256:someoneelse", await sshFingerprint(authKey)]) {
+			const out = await verifiedFor("alice@example.com", key);
+			expect(out).toMatchObject({
+				authorDid: "did:plc:bob",
+				committerDid: "did:plc:alice",
+				signature: "unverified"
+			});
+		}
+		const notTheirs = await verifiedFor("bob@example.com", await sshFingerprint(signKey));
+		expect(notTheirs.signature).toBe("unverified");
+	});
+
+	it("leaves unsigned commits without a signature state", async () => {
+		const out = await verifiedFor("alice@example.com", null);
+		expect(out).toMatchObject({
+			authorDid: "did:plc:bob",
+			committerDid: "did:plc:alice",
+			committerHandle: "alice.test"
+		});
+		expect(out.signature).toBeUndefined();
 	});
 });

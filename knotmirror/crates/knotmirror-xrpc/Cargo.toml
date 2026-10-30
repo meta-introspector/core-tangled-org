@@ -49,6 +49,7 @@ quick_cache = { workspace = true }
 futures-lite = { workspace = true }
 reqwest = { workspace = true }
 sha2 = { workspace = true }
+ssh-key = { version = "0.7.0-rc.10", default-features = false, features = ["std", "ed25519", "p256", "p384", "p521"] }
 tempfile = "3"
 
 [dev-dependencies]

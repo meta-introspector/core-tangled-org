@@ -383,6 +383,8 @@ export const toMirrorCommitSummary = (commit: MirrorCommit): CommitSummary => {
 		authorName: commit.author.name,
 		authorEmail: commit.author.email,
 		authorDid: didFromSignature(commit.author.email),
+		committerEmail: commit.committer.email,
+		signatureFingerprint: commit.signature?.fingerprint,
 		when: commit.committer.when ?? commit.author.when,
 		// the pull page links a commit row as `firstParent..commit`
 		parent: commit.parents[0],
@@ -410,6 +412,7 @@ export const toMirrorCommitDetail = (commit: MirrorCommit): CommitDetail => {
 		committerName: commit.committer.name,
 		committerEmail: commit.committer.email,
 		committerWhen,
+		signatureFingerprint: commit.signature?.fingerprint,
 		coAuthors: coAuthorsFrom(commit.message, committerWhen).map(({ Name, Email }) => ({
 			name: Name,
 			email: Email

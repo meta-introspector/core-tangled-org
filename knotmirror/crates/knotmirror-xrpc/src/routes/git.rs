@@ -171,9 +171,69 @@ impl TryFrom<GixCommit<'_>> for list_commits::Commit {
                 .collect(),
             message: decoded.message.to_smolstr(),
             stat: None,
+            signature: ssh_signature(commit),
             extra_data: Default::default(),
         })
     }
+}
+
+/// verifies the commit's ssh signature against the key embedded in it, so it only proves
+/// the commit is intact.
+fn ssh_signature(commit: &gix::Commit<'_>) -> Option<list_commits::SshSignature> {
+    ssh_signature_of(&commit.data, commit.id.kind())
+}
+
+fn ssh_signature_of(raw: &[u8], kind: gix::hash::Kind) -> Option<list_commits::SshSignature> {
+    let (signature, payload) = split_signature(raw, kind)?;
+    let signature = ssh_key::SshSig::from_pem(signature).ok()?;
+    let key = ssh_key::PublicKey::from(signature.public_key().clone());
+    key.verify("git", &payload, &signature).ok()?;
+    Some(list_commits::SshSignature {
+        fingerprint: key.fingerprint(ssh_key::HashAlg::Sha256).to_smolstr(),
+        // HACK: jacquard doesn't encode `$type` in single-variant union
+        extra_data: Some(
+            [(
+                "$type".into(),
+                "org.tangled.temp.git.listCommits#sshSignature".into(),
+            )]
+            .into(),
+        ),
+    })
+}
+
+// HACK: `Commit::signature` doesn't handle `gpgsig-sha256` case
+fn split_signature(raw: &[u8], kind: gix::hash::Kind) -> Option<(Vec<u8>, Vec<u8>)> {
+    let ours: &[u8] = match kind {
+        gix::hash::Kind::Sha1 => b"gpgsig",
+        gix::hash::Kind::Sha256 => b"gpgsig-sha256",
+        _ => return None,
+    };
+    let end = raw.find(b"\n\n")? + 1;
+    let mut signature: Option<Vec<u8>> = None;
+    let mut payload = Vec::with_capacity(raw.len());
+    // while inside a signature header: whether it is the one we verify
+    let mut inside: Option<bool> = None;
+    for line in raw[..end].split_inclusive(|&b| b == b'\n') {
+        if let (Some(is_ours), Some(rest)) = (inside, line.strip_prefix(b" ")) {
+            if is_ours {
+                signature.as_mut()?.extend_from_slice(rest);
+            }
+            continue;
+        }
+        inside = None;
+        let name = line.split(|&b| b == b' ').next().unwrap_or_default();
+        if name == b"gpgsig" || name == b"gpgsig-sha256" {
+            let is_ours = name == ours;
+            if is_ours {
+                signature = Some(line[name.len() + 1..].to_vec());
+            }
+            inside = Some(is_ours);
+            continue;
+        }
+        payload.extend_from_slice(line);
+    }
+    payload.extend_from_slice(&raw[end..]);
+    Some((signature?, payload))
 }
 
 impl From<diff::Stat> for org_tangled::git::DiffStat {
@@ -2128,5 +2188,89 @@ mod merge_commit_tests {
             "{err:?}"
         );
         drop(fixture.root);
+    }
+}
+
+#[cfg(test)]
+mod ssh_signature_tests {
+    use super::*;
+    use gix::hash::Kind;
+
+    const TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+
+    fn key() -> ssh_key::PrivateKey {
+        ssh_key::private::Ed25519Keypair::from_seed(&[7; 32]).into()
+    }
+
+    /// `git commit -S` with `gpg.format=ssh`: sign everything but the header, then splice the
+    /// armored signature in after `committer` as a continued `header`
+    fn signed_commit(payload: &str, signed_as: &str, namespace: &str, header: &str) -> String {
+        let sig = ssh_key::SshSig::sign(
+            &key(),
+            namespace,
+            ssh_key::HashAlg::Sha512,
+            signed_as.as_bytes(),
+        )
+        .unwrap()
+        .to_pem(ssh_key::LineEnding::LF)
+        .unwrap();
+        let header = format!("{header} {}\n", sig.trim_end().replace('\n', "\n "));
+        let (head, message) = payload.split_once("\n\n").unwrap();
+        format!("{head}\n{header}\n{message}")
+    }
+
+    fn payload(message: &str) -> String {
+        format!(
+            "tree {TREE}\nauthor a <a@a> 1700000000 +0000\ncommitter a <a@a> 1700000000 +0000\n\n{message}\n"
+        )
+    }
+
+    #[test]
+    fn verifies_against_the_embedded_key() {
+        let unsigned = payload("signed");
+        for (kind, header) in [(Kind::Sha1, "gpgsig"), (Kind::Sha256, "gpgsig-sha256")] {
+            let raw = signed_commit(&unsigned, &unsigned, "git", header);
+            let got = ssh_signature_of(raw.as_bytes(), kind).unwrap();
+            assert_eq!(
+                serde_json::to_value(&got).unwrap()["$type"],
+                "org.tangled.temp.git.listCommits#sshSignature"
+            );
+            assert_eq!(
+                got.fingerprint,
+                key()
+                    .public_key()
+                    .fingerprint(ssh_key::HashAlg::Sha256)
+                    .to_smolstr()
+            );
+        }
+    }
+
+    #[test]
+    fn rejects_tampered_wrong_namespace_wrong_header_and_unsigned() {
+        let unsigned = payload("signed");
+        let check = |raw: String, kind| ssh_signature_of(raw.as_bytes(), kind);
+        assert!(
+            check(
+                signed_commit(&payload("tampered"), &unsigned, "git", "gpgsig"),
+                Kind::Sha1
+            )
+            .is_none()
+        );
+        assert!(
+            check(
+                signed_commit(&unsigned, &unsigned, "file", "gpgsig"),
+                Kind::Sha1
+            )
+            .is_none()
+        );
+        // a sha256 commit is signed under its own header, `gpgsig` alone doesn't count
+        assert!(
+            check(
+                signed_commit(&unsigned, &unsigned, "git", "gpgsig"),
+                Kind::Sha256
+            )
+            .is_none()
+        );
+        assert!(check(unsigned, Kind::Sha1).is_none());
     }
 }

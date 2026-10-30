@@ -102,6 +102,8 @@ export const load: PageLoad = async (event) => {
 					authorName: commit.authorName,
 					authorEmail: commit.authorEmail,
 					authorDid: commit.authorDid,
+					committerEmail: commit.committerEmail,
+					signatureFingerprint: commit.signatureFingerprint,
 					when: commit.authorWhen
 				}
 			],

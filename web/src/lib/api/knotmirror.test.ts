@@ -290,6 +290,7 @@ describe("knotmirror.toMirrorCommitSummary", () => {
 			body: "the lexicon has no range param",
 			authorName: "alice",
 			authorEmail: "alice@example.com",
+			committerEmail: "alice@example.com",
 			// the committer date wins, like the other commit converters
 			when: "2025-09-22T10:44:00+09:00",
 			changeId: "kmzwvxqouwxnvzsnvtwyprxlpuoymqrt"

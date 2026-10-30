@@ -6,6 +6,7 @@
 	import CommitBodyToggle from "#lib/components/repo/CommitBodyToggle.svelte";
 	import CommitShaButton from "#lib/components/repo/CommitShaButton.svelte";
 	import CommitSignOff from "#lib/components/repo/CommitSignOff.svelte";
+	import CommitSignature from "#lib/components/repo/CommitSignature.svelte";
 	import Button, { type ButtonVariants } from "#lib/components/ui/Button.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
@@ -65,6 +66,16 @@
 			<CommitSignOff {signOffs} />
 		{/if}
 	</span>
+{/snippet}
+
+{#snippet signature()}
+	{#if commit.signature === "verified" && commit.signatureFingerprint}
+		<CommitSignature
+			fingerprint={commit.signatureFingerprint}
+			committerDid={commit.committerDid}
+			committerHandle={commit.committerHandle}
+		/>
+	{/if}
 {/snippet}
 
 {#snippet actions()}
@@ -160,6 +171,7 @@
 	{@render author("order-3 md:order-none md:col-start-1 md:row-start-1")}
 	<span class="relative z-1 hidden items-center gap-xs md:col-start-2 md:row-start-1 md:flex">
 		{@render actions()}
+		{@render signature()}
 		<CommitShaButton
 			hash={commit.hash}
 			shortHash={commit.shortHash}

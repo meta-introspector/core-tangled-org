@@ -71,6 +71,26 @@
 	{/snippet}
 </Story>
 
+<Story
+	name="Verified signature"
+	args={{
+		commit: {
+			...commit,
+			signature: "verified",
+			signatureFingerprint: "SHA256:nl3punQPD868Sq8Stum715YJLLlFFcWmV0oBprNGyes",
+			committerDid: "did:plc:alice",
+			committerHandle: "alice.tngl.sh"
+		}
+	}}
+	play={async ({ canvas }) => {
+		await expect(canvas.getByRole("img", { name: "Verified signature" })).toBeVisible();
+	}}
+>
+	{#snippet template(args)}
+		<CommitRows class={frame}><CommitRow {...args} /></CommitRows>
+	{/snippet}
+</Story>
+
 <Story name="Unresolved author" args={{ commit: { ...commit, authorHandle: undefined, body: "" } }}>
 	{#snippet template(args)}
 		<CommitRows class={frame}><CommitRow {...args} /></CommitRows>
