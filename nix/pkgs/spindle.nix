@@ -7,7 +7,7 @@
 }:
 buildGoApplication {
   pname = "spindle";
-  version = "1.16.0-alpha";
+  version = "1.20.0";
   inherit src modules;
 
   doCheck = false;
