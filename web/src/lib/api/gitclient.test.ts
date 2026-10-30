@@ -118,5 +118,17 @@ describe("endpoint routing", () => {
 		expect(url.pathname).toBe("/xrpc/org.tangled.temp.git.getBlob");
 		expect(url.searchParams.get("repo")).toBe(repo.repoDid);
 		expect(url.searchParams.has("raw")).toBe(false);
+		expect(url.searchParams.has("download")).toBe(false);
+	});
+
+	it("asks the mirror to name the file when downloading", () => {
+		const url = new URL(
+			blobRawUrl(mirrorTarget(globalThis.fetch), {
+				ref: "main",
+				path: "a/b.txt",
+				download: true
+			})
+		);
+		expect(url.searchParams.get("download")).toBe("true");
 	});
 });

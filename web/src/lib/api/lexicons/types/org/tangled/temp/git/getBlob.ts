@@ -5,6 +5,11 @@ import type {} from "@atcute/lexicons/ambient";
 const _mainSchema = /*#__PURE__*/ v.query("org.tangled.temp.git.getBlob", {
   params: /*#__PURE__*/ v.object({
     /**
+     * Serve the blob as an attachment named after the file
+     * @default false
+     */
+    download: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.boolean(), false),
+    /**
      * Path within the repository tree
      */
     path: /*#__PURE__*/ v.string(),

@@ -52,7 +52,7 @@ export const entry = (
 
 export const blobRawUrl = (
 	serviceUrl: string,
-	params: { repo: string; ref: string; path: string }
+	params: { repo: string; ref: string; path: string; download?: boolean }
 ): string => buildUrl(serviceUrl, BLOB_NSID, params).toString();
 
 // the mirror streams `git format-patch --stdout` for a range, which is the only

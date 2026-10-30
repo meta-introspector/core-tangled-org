@@ -13,7 +13,8 @@ export const GET: RequestHandler = async (event) => {
 	const { git } = await resolveRepoFromParams(event);
 
 	// a branch points at a new commit after every push, so this cannot cache
-	const location = blobRawUrl(git, { ref, path });
+	const download = event.url.searchParams.has("download") || undefined;
+	const location = blobRawUrl(git, { ref, path, download });
 
 	return new Response(null, {
 		status: 302,

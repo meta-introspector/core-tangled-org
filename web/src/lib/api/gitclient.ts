@@ -79,5 +79,7 @@ export const languages = (target: GitTarget, ref: string) =>
 export const blob = (target: GitTarget, params: { ref: string; path: string }, maxBytes: number) =>
 	knotMirrorBlob(target.ctx, { repo: target.repo, ...params }, maxBytes);
 
-export const blobRawUrl = (target: GitTarget, params: { ref: string; path: string }): string =>
-	knotMirrorBlobRawUrl(target.ctx.serviceUrl, { repo: target.repo, ...params });
+export const blobRawUrl = (
+	target: GitTarget,
+	params: { ref: string; path: string; download?: boolean }
+): string => knotMirrorBlobRawUrl(target.ctx.serviceUrl, { repo: target.repo, ...params });

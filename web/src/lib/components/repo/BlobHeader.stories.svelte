@@ -19,6 +19,10 @@
 
 		const download = canvas.getByRole("link", { name: "Download" });
 		await expect(download).toHaveAttribute("download", "BlobView.svelte");
+		await expect(download).toHaveAttribute(
+			"href",
+			"/alice/tangled/raw/main/web/src/lib/components/repo/BlobView.svelte?download"
+		);
 	};
 
 	const linksToRaw = async ({ canvas }: PlayContext) => {

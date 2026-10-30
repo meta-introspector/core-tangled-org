@@ -71,6 +71,8 @@
 	}: Props = $props();
 
 	const fileName = $derived(baseName(path));
+	// the raw redirect lands on another origin, where only the server can name the file
+	const downloadHref = $derived(repo ? (`${rawHref}?download` as ResolvedPathname) : rawHref);
 
 	const showWrapToggle = $derived(showWrap && hasTextView(kind) && view === "code");
 	const showBlameToggle = $derived(showBlame && hasTextView(kind) && view === "code");
@@ -195,7 +197,7 @@
 					{/if}
 					<Button
 						size="small"
-						href={rawHref}
+						href={downloadHref}
 						download={fileName}
 						title="Download"
 						aria-label="Download"
