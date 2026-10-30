@@ -459,3 +459,77 @@ steps:
       export AWS_WEB_IDENTITY_TOKEN_FILE=/tmp/token
       aws s3 sync dist/ s3://my-bucket/
 ```
+
+### Attach a release artifact on tag
+
+This workflow runs when you push a tag. It builds a file and attaches
+it to the tag. The file shows with the tag on the repo page.
+
+The workflow uses [goat](https://github.com/bluesky-social/goat) to get
+service tokens from your PDS. Add two secrets under **Settings →
+Pipelines → Secrets**: `RELEASE_HANDLE`, the handle of a repo owner or
+collaborator, and `RELEASE_APP_PASSWORD`, an app password for that
+account.
+
+```yaml
+# .tangled/workflows/release.yml
+when:
+  - event: ["push"]
+    tag: ["v*"]
+
+engine: microvm
+image: nixos
+
+dependencies:
+  - git
+  - curl
+  - jq
+  - unstable#atproto-goat
+
+steps:
+  - name: "Build the artifact"
+    command: |
+      set -euo pipefail
+      # Replace this with your build. The limit is 50 MiB.
+      mkdir -p dist
+      git archive --format=tar.gz -o "dist/$TANGLED_REPO_NAME-$TANGLED_REF_NAME.tar.gz" \
+        --prefix="$TANGLED_REPO_NAME-$TANGLED_REF_NAME/" HEAD
+
+  - name: "Upload the artifact"
+    command: |
+      set -euo pipefail
+      goat account login -u "$RELEASE_HANDLE" -p "$RELEASE_APP_PASSWORD"
+      file="dist/$TANGLED_REPO_NAME-$TANGLED_REF_NAME.tar.gz"
+      xrpc="https://$TANGLED_REPO_KNOT/xrpc"
+
+      # Each knot write needs a new token.
+      token() {
+        goat account service-auth --aud "$TANGLED_REPO_REPO_DID" --lxm "$1"
+      }
+
+      # Send the file to the knot first.
+      blob=$(curl -fsS "$xrpc/com.atproto.repo.uploadBlob" \
+        -H "Authorization: Bearer $(token com.atproto.repo.uploadBlob)" \
+        -H "Content-Type: application/gzip" \
+        --data-binary "@$file" | jq -c .blob)
+
+      # Then make the record using createRecord
+      # The subject is the commit of the tag (which is HEAD).
+      jq -n \
+        --arg repo "$TANGLED_REPO_REPO_DID" \
+        --arg oid "$(git rev-parse HEAD)" \
+        --arg name "$(basename "$file")" \
+        --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+        --argjson blob "$blob" \
+        '{repo: $repo, collection: "org.tangled.repo.artifact", record: {
+            "$type": "org.tangled.repo.artifact",
+            subject: {"$type": "org.tangled.git.oid", oid: $oid},
+            name: $name,
+            createdAt: $now,
+            artifact: $blob
+        }}' |
+      curl -fsS "$xrpc/com.atproto.repo.createRecord" \
+        -H "Authorization: Bearer $(token com.atproto.repo.createRecord)" \
+        -H "Content-Type: application/json" \
+        --data-binary @-
+```
