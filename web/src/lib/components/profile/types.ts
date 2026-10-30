@@ -109,12 +109,26 @@ export type StarData =
 
 export interface ActivityRepoRef {
 	repoDid: string;
+	ownerDid: string;
 	ownerHandle: string;
 	name: string;
 }
 
 export interface ActivityRepo extends ActivityRepoRef {
 	forked: boolean;
+	description?: string;
+}
+
+export interface ActivityCommit {
+	sha: string;
+	subject: string;
+	committedAt: string;
+}
+
+export interface ActivityCommitRepo {
+	repo: ActivityRepoRef;
+	commits: number;
+	recent: ActivityCommit[];
 }
 
 export interface ActivityIssue {
@@ -136,6 +150,7 @@ export interface ActivityPull {
 export interface ProfileActivityMonth {
 	monthsAgo: number;
 	commits: number;
+	commitRepos: ActivityCommitRepo[];
 	repos: ActivityRepo[];
 	issues: ActivityIssue[];
 	pulls: ActivityPull[];

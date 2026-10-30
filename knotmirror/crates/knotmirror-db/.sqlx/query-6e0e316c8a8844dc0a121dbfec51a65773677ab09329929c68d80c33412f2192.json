@@ -1,0 +1,79 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select month as \"month!\", repo_did as \"repo_did!\", oid as \"oid!\",\n                      subject as \"subject!\", committed_at as \"committed_at!\"\n               from (\n                   select month, repo_did, oid, subject, committed_at,\n                          row_number() over (partition by month order by committed_at desc, oid) as rank\n                   from seen_commits\n                   where committer = any($1) and month >= $2 and month < $3\n                     and repo_did is not null\n               ) ranked\n               where rank <= $4\n               order by month desc, committed_at desc, oid",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "month!",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "seen_commits",
+            "name": "month"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "repo_did!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "seen_commits",
+            "name": "repo_did"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "oid!",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "seen_commits",
+            "name": "oid"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "subject!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "seen_commits",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "committed_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "seen_commits",
+            "name": "committed_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "Date",
+        "Date",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "6e0e316c8a8844dc0a121dbfec51a65773677ab09329929c68d80c33412f2192"
+}

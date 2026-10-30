@@ -17,6 +17,7 @@
 	const repoRefs = (monthsAgo: number, count: number) =>
 		Array.from({ length: count }, (_, index) => ({
 			repoDid: `did:plc:repo-${monthsAgo}-${index}`,
+			ownerDid: "did:plc:alice",
 			ownerHandle: "alice.tngl.sh",
 			name: `${["knot", "spindle", "bobbin", "loom"][index % 4]}-${monthsAgo}${index}`,
 			forked: index % 3 === 2
@@ -33,7 +34,12 @@
 				"OAuth session refresh races on slow networks"
 			][index % 5],
 			state: index % 3 === 0 ? ("closed" as const) : ("open" as const),
-			repo: { repoDid: "did:plc:core", ownerHandle: "tangled.org", name: "core" }
+			repo: {
+				repoDid: "did:plc:core",
+				ownerDid: "did:plc:tangled",
+				ownerHandle: "tangled.org",
+				name: "core"
+			}
 		}));
 	const pullRefs = (monthsAgo: number, count: number) =>
 		Array.from({ length: count }, (_, index) => ({
@@ -47,7 +53,12 @@
 				"Reuse pinned repository grid across profiles"
 			][index % 5],
 			state: index % 4 === 3 ? ("open" as const) : ("merged" as const),
-			repo: { repoDid: "did:plc:core", ownerHandle: "tangled.org", name: "core" }
+			repo: {
+				repoDid: "did:plc:core",
+				ownerDid: "did:plc:tangled",
+				ownerHandle: "tangled.org",
+				name: "core"
+			}
 		}));
 	const activityShape = [
 		{ commits: 341, repos: 2, issues: 4, pulls: 9 },
@@ -63,6 +74,7 @@
 			return {
 				monthsAgo,
 				commits: month.commits,
+				commitRepos: [],
 				repos: repoRefs(monthsAgo, month.repos),
 				issues: issueRefs(monthsAgo, month.issues),
 				pulls: pullRefs(monthsAgo, month.pulls)
