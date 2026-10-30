@@ -331,8 +331,8 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         )
         .context("open sealed key store")?,
     );
-    if let Some(archive) = &config.atproto.repo_signing_keys {
-        knot_xrpc::plc::ingest_legacy_keys(&secrets, archive)
+    if let Some(archive) = config.repo_signing_keys() {
+        knot_xrpc::plc::ingest_legacy_keys(&secrets, &archive)
             .map_err(|error| anyhow::anyhow!(error.to_string()).context("sealing the migration per-repo signing keys"))
             .map(|count| {
                 tracing::info!(count, path = %archive.display(), "sealed migrated per-repo signing keys")

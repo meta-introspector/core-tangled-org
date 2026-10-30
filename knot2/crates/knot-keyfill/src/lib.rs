@@ -68,7 +68,7 @@ impl Cursor {
             0 => 0,
             len => self
                 .0
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |seen| {
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |seen| {
                     Some((seen % len).wrapping_add(by) % len)
                 })
                 .map_or(0, |seen| seen % len),

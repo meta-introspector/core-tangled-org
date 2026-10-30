@@ -189,6 +189,12 @@
 # Default value: 1
 #plc_sweep_width = 1
 
+# An archive of the per-repo signing keys,
+# that gotta get squished into the canonical key store here
+# at knot start time.
+# If unset, the knot will attempt just `repo-signing-keys.json`
+# next to `secrets.sealed_key_file` if that file exists too.
+#
 # Can also be specified via environment variable `KNOT_REPO_SIGNING_KEYS`.
 #repo_signing_keys =
 

@@ -267,6 +267,11 @@ pub struct AtprotoConfig {
     #[config(env = "KNOT_PLC_SWEEP_WIDTH", default = 1)]
     pub plc_sweep_width: u32,
 
+    /// An archive of the per-repo signing keys,
+    /// that gotta get squished into the canonical key store here
+    /// at knot start time.
+    /// If unset, the knot will attempt just `repo-signing-keys.json`
+    /// next to `secrets.sealed_key_file` if that file exists too.
     #[config(env = "KNOT_REPO_SIGNING_KEYS")]
     pub repo_signing_keys: Option<std::path::PathBuf>,
 
@@ -600,6 +605,18 @@ impl KnotConfig {
                 .saturating_add(1_048_576),
             block_private_addresses: self.http.block_private_addresses,
         }
+    }
+
+    pub fn repo_signing_keys(&self) -> Option<std::path::PathBuf> {
+        if let Some(archive) = &self.atproto.repo_signing_keys {
+            return Some(archive.clone());
+        }
+        let archive = self
+            .secrets
+            .sealed_key_file
+            .parent()?
+            .join("repo-signing-keys.json");
+        archive.exists().then_some(archive)
     }
 
     pub fn validate(&self) -> Result<(), ConfigError> {
@@ -2072,5 +2089,27 @@ mod tests {
         config.homepage.enabled = false;
         config.homepage.path = Some(PathBuf::from("homepage.html"));
         assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn migration_key_archive_auto_discovered_beside__sealed_key_store_if_unset() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut config = sample();
+        config.secrets.sealed_key_file = dir.path().join("sealed-keys");
+        assert_eq!(
+            config.repo_signing_keys(),
+            None,
+            "knots that never needed an archive in the first place won't have the signing keys set anyway"
+        );
+
+        let archive = dir.path().join("repo-signing-keys.json");
+        std::fs::write(&archive, "[]").unwrap();
+        assert_eq!(config.repo_signing_keys(), Some(archive));
+
+        config.atproto.repo_signing_keys = Some(dir.path().join("elsewhere.json"));
+        assert_eq!(
+            config.repo_signing_keys(),
+            Some(dir.path().join("elsewhere.json"))
+        );
     }
 }
