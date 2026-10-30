@@ -28,6 +28,13 @@ const config: StorybookConfig = {
 	// mocks/navigation.ts, which fills in the kit 3 exports the mock lacks
 	viteFinal: async ({ base: _base, ...config }) => ({
 		...config,
+		server: {
+			...config.server,
+			hmr: {
+				...(typeof config.server?.hmr === "object" ? config.server.hmr : {}),
+				overlay: false
+			}
+		},
 		plugins: [
 			{
 				name: "tangled:kit3-navigation-mock",
