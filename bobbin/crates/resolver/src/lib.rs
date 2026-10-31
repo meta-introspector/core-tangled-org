@@ -4,7 +4,7 @@ mod identity;
 mod normalize;
 
 pub use decode::{decode_record, normalize_record_fields, synthesize_created_at};
-pub use hydrant::{HydrantClient, HydrantError, RepoIdentity, StreamChunk, StreamManifest};
+pub use hydrant::{HydrantClient, HydrantError, StreamChunk, StreamManifest};
 pub use identity::{
     IdentityResolveError, IdentityResolver, IdentityResolverStatsSnapshot, MiniDoc,
 };

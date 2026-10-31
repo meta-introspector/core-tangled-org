@@ -1704,10 +1704,10 @@ async fn commit_pending<S: SearchSink + 'static>(
             None
         }
         PendingOp::Account(account) => {
-            if let Some(account) = account
-                && !account.active
-            {
-                identity.deactivate(account.did);
+            match account {
+                Some(account) if account.active => identity.reactivate(&account.did),
+                Some(account) => identity.deactivate(account.did),
+                None => {}
             }
             None
         }
@@ -3310,6 +3310,57 @@ mod tests {
             Err(bobbin_resolver::IdentityResolveError::NotFound),
             "an inactive account frame is the only liveness signal hydrant sends",
         );
+    }
+
+    #[tokio::test]
+    async fn an_active_account_frame_reverifies_the_did() {
+        let (store, claims, coverage, resolver) = fresh();
+        let identity = IdentityResolver::with_slingshot(
+            bobbin_slingshot_client::SlingshotClient::with_default_http(
+                url::Url::parse("http://127.0.0.1:1/").unwrap(),
+            )
+            .unwrap(),
+            Arc::new(SystemClock::new()),
+            RuntimeHasher::default(),
+        );
+        let records = NoopRecordStore;
+        let search = NoopSearchSink;
+        let ctx = PipelineCtx {
+            resolver: &resolver,
+            identity: &identity,
+            store: &store,
+            claims: &claims,
+            coverage: &coverage,
+            records: &records,
+            search: &search,
+            shadow: None,
+            buffer: None,
+            settlements: None,
+            analytics: None,
+            authorship: None,
+            heads: None,
+            avatars: None,
+        };
+        let apply = async |frame: HydrantFrame| {
+            let pending = prepare_frame(frame, &ctx, now()).await;
+            let pending = resolve_pending(pending, &ctx, None).await;
+            commit_pending(pending, &ctx).await;
+        };
+
+        apply(parse_frame(json!({
+            "id": 1,
+            "type": "account",
+            "account": {"did": "did:plc:olaren", "active": false, "status": "takendown"}
+        })))
+        .await;
+        assert_eq!(identity.stats().warm_queued, 0);
+        apply(parse_frame(json!({
+            "id": 2,
+            "type": "account",
+            "account": {"did": "did:plc:olaren", "active": true}
+        })))
+        .await;
+        assert_eq!(identity.stats().warm_queued, 1);
     }
 
     #[tokio::test]

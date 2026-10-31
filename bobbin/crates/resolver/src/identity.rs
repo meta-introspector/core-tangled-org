@@ -22,7 +22,7 @@ use tracing::debug;
 use url::Url;
 
 use crate::SlingshotProbe;
-use crate::hydrant::{HydrantClient, RepoIdentity};
+use crate::hydrant::HydrantClient;
 
 const WARM_CONCURRENCY: usize = 32;
 // how long a failed lookup suppresses another attempt for that did
@@ -31,13 +31,10 @@ const WARM_RETRY_AFTER: Duration = Duration::from_secs(300);
 // expire on their own too
 const KNOT_TTL: Duration = Duration::from_secs(3600);
 
-#[derive(Clone, Copy)]
-enum WarmKind {
-    Fill,
-    Refresh,
+enum Upstream {
+    Live(MiniDoc),
+    Gone(Did<DefaultStr>),
 }
-
-type WarmItem = (Did<DefaultStr>, WarmKind);
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct MiniDoc {
@@ -191,8 +188,8 @@ pub struct IdentityResolver {
     // dids whose last warm failed, mapped to when we may try again
     cooldown: SccMap<Did<DefaultStr>, Instant, RuntimeHasher>,
     knots: SccMap<Did<DefaultStr>, KnotEntry, RuntimeHasher>,
-    warm_tx: mpsc::UnboundedSender<WarmItem>,
-    warm_rx: Mutex<Option<mpsc::UnboundedReceiver<WarmItem>>>,
+    warm_tx: mpsc::UnboundedSender<Did<DefaultStr>>,
+    warm_rx: Mutex<Option<mpsc::UnboundedReceiver<Did<DefaultStr>>>>,
     hydrant: Option<HydrantClient>,
     probe: Option<SlingshotProbe>,
     clock: Option<Arc<dyn Clock>>,
@@ -259,19 +256,17 @@ impl IdentityResolver {
     }
 
     pub fn warm(&self, did: &Did<DefaultStr>) {
-        let kind = match self.by_did.get_sync(did).as_deref() {
-            Some(IdentityState::Cached(_)) => return,
-            Some(IdentityState::Inactive { .. } | IdentityState::Revalidating { .. }) => {
-                WarmKind::Refresh
-            }
-            None => WarmKind::Fill,
-        };
-        self.enqueue(did, kind);
+        if !matches!(
+            self.by_did.get_sync(did).as_deref(),
+            Some(IdentityState::Cached(_))
+        ) {
+            self.enqueue(did);
+        }
     }
 
     pub fn refresh(&self, did: &Did<DefaultStr>) {
         self.knots.remove_sync(did);
-        self.enqueue(did, WarmKind::Refresh);
+        self.enqueue(did);
     }
 
     /// the knot host a repo did names, `None` when it names none or hydrant can't say
@@ -304,14 +299,14 @@ impl IdentityResolver {
         knot
     }
 
-    fn enqueue(&self, did: &Did<DefaultStr>, kind: WarmKind) {
+    fn enqueue(&self, did: &Did<DefaultStr>) {
         if self.cooling_down(did) {
             return;
         }
         if self.queued.insert_sync(did.clone()).is_err() {
             return;
         }
-        if self.warm_tx.send((did.clone(), kind)).is_err() {
+        if self.warm_tx.send(did.clone()).is_err() {
             self.queued.remove_sync(did);
             self.stats.warm_dropped.fetch_add(1, Ordering::Relaxed);
             return;
@@ -346,7 +341,7 @@ impl IdentityResolver {
         };
         let permits = Arc::new(Semaphore::new(WARM_CONCURRENCY));
         loop {
-            let (did, kind) = tokio::select! {
+            let did = tokio::select! {
                 biased;
                 _ = cancel.cancelled() => break,
                 next = rx.recv() => match next {
@@ -360,28 +355,20 @@ impl IdentityResolver {
             let resolver = self.clone();
             tokio::spawn(async move {
                 let _permit = permit;
-                resolver.warm_one(did, kind).await;
+                resolver.warm_one(did).await;
             });
         }
     }
 
-    async fn warm_one(&self, did: Did<DefaultStr>, kind: WarmKind) {
+    async fn warm_one(&self, did: Did<DefaultStr>) {
         let _queued = WarmQueueGuard {
             queued: &self.queued,
             did: &did,
         };
-        let (outcome, arm_on_error) = match kind {
-            _ if self.needs_revalidation(&did) => {
-                (self.revalidate_did(&did).await.map(drop), false)
-            }
-            WarmKind::Refresh => (
-                match self.fetch_upstream(&AtIdentifier::Did(did.clone())).await {
-                    Ok(doc) => self.accept_fetched(doc, true).await.map(drop),
-                    Err(error) => Err(error),
-                },
-                true,
-            ),
-            WarmKind::Fill => (self.fill_one(&did).await, true),
+        let (outcome, arm_on_error) = if self.needs_revalidation(&did) {
+            (self.revalidate_did(&did).await.map(drop), false)
+        } else {
+            (self.fill_one(&did).await, true)
         };
 
         match outcome {
@@ -400,23 +387,12 @@ impl IdentityResolver {
     }
 
     async fn fill_one(&self, did: &Did<DefaultStr>) -> Result<(), IdentityResolveError> {
-        let known = match self.hydrant.as_ref() {
-            Some(hydrant) => hydrant.repo_identity(did).await.unwrap_or_else(|error| {
-                debug!(did = did.as_ref(), %error, "hydrant warm failed");
-                None
-            }),
-            None => None,
-        };
-        match known {
-            Some(RepoIdentity::Live(doc)) => self.accept_fetched(doc, true).await.map(drop),
-            Some(RepoIdentity::Dead) => {
-                self.deactivate(did.clone());
+        match self.fetch_upstream(&AtIdentifier::Did(did.clone())).await? {
+            Upstream::Live(doc) => self.accept_fetched(doc, true).await.map(drop),
+            Upstream::Gone(did) => {
+                self.deactivate(did);
                 Ok(())
             }
-            None => self
-                .resolve_minidoc(&AtIdentifier::Did(did.clone()))
-                .await
-                .map(drop),
         }
     }
 
@@ -478,6 +454,11 @@ impl IdentityResolver {
         if let Some(sink) = self.sink.as_ref() {
             sink.identity_changed(&did, previous_handle.as_ref(), &handle);
         }
+    }
+
+    pub fn reactivate(&self, did: &Did<DefaultStr>) {
+        self.cooldown.remove_sync(did);
+        self.warm(did);
     }
 
     pub fn deactivate(&self, did: Did<DefaultStr>) {
@@ -673,24 +654,57 @@ impl IdentityResolver {
     async fn fetch_upstream(
         &self,
         identifier: &AtIdentifier<DefaultStr>,
-    ) -> Result<MiniDoc, IdentityResolveError> {
+    ) -> Result<Upstream, IdentityResolveError> {
         let probe = self.probe.as_ref().ok_or(IdentityResolveError::NotFound)?;
         self.stats.upstream_requests.fetch_add(1, Ordering::Relaxed);
-        let bytes = probe
-            .client
-            .resolve_mini_doc(identifier)
-            .await
-            .map_err(IdentityResolveError::from)?;
-        serde_json::from_slice::<MiniDoc>(&bytes)
-            .map_err(|error| IdentityResolveError::Decode(error.to_string()))
+        let resolve = async {
+            let bytes = probe.client.resolve_mini_doc(identifier).await?;
+            serde_json::from_slice::<MiniDoc>(&bytes)
+                .map_err(|error| IdentityResolveError::Decode(error.to_string()))
+        };
+        let (doc, inactive) = match identifier {
+            AtIdentifier::Did(did) => {
+                let (doc, inactive) = tokio::join!(resolve, self.inactive_on_hydrant(did));
+                (doc?, inactive)
+            }
+            AtIdentifier::Handle(_) => {
+                let doc = resolve.await?;
+                let inactive = self.inactive_on_hydrant(&doc.did).await;
+                (doc, inactive)
+            }
+        };
+        Ok(if inactive {
+            Upstream::Gone(doc.did)
+        } else {
+            Upstream::Live(doc)
+        })
+    }
+
+    // no status from hydrant, or an error, counts as live
+    async fn inactive_on_hydrant(&self, did: &Did<DefaultStr>) -> bool {
+        let Some(hydrant) = self.hydrant.as_ref() else {
+            return false;
+        };
+        match hydrant.repo_active(did).await {
+            Ok(active) => active == Some(false),
+            Err(error) => {
+                debug!(did = did.as_ref(), %error, "hydrant repo status failed");
+                false
+            }
+        }
     }
 
     async fn fetch_minidoc(
         &self,
         identifier: &AtIdentifier<DefaultStr>,
     ) -> Result<MiniDoc, IdentityResolveError> {
-        let doc = self.fetch_upstream(identifier).await?;
-        self.accept_fetched(doc, false).await
+        match self.fetch_upstream(identifier).await? {
+            Upstream::Live(doc) => self.accept_fetched(doc, false).await,
+            Upstream::Gone(did) => {
+                self.deactivate(did);
+                Err(IdentityResolveError::NotFound)
+            }
+        }
     }
 
     async fn accept_fetched(
@@ -752,7 +766,11 @@ impl IdentityResolver {
                 let owner = cell.clone();
                 // share whether the fetch was accepted, not just what it returned
                 cell.get_or_init(|| async {
-                    let result = self.fetch_upstream(&AtIdentifier::Did(did.clone())).await;
+                    let result = match self.fetch_upstream(&AtIdentifier::Did(did.clone())).await {
+                        Ok(Upstream::Live(doc)) => Ok(doc),
+                        Ok(Upstream::Gone(_)) => Err(IdentityResolveError::NotFound),
+                        Err(error) => Err(error),
+                    };
                     self.finish_revalidation(did, &owner, result)
                 })
                 .await
@@ -1118,7 +1136,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn warming_prefers_hydrant_over_slingshot() {
+    async fn warming_takes_the_verified_handle_not_hydrants_repo_row() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/repos/did:plc:dawn"))
@@ -1126,31 +1144,32 @@ mod tests {
                 "did": "did:plc:dawn",
                 "status": "synced",
                 "tracked": true,
-                "handle": "ptr.pet",
+                "handle": "unverified.example.com",
             })))
-            .expect(1)
+            .expect(0)
             .mount(&server)
             .await;
         Mock::given(method("GET"))
             .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
-            .respond_with(ResponseTemplate::new(500))
-            .expect(0)
+            .and(query_param("identifier", "did:plc:dawn"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "did": "did:plc:dawn",
+                "handle": "ptr.pet",
+                "pds": "https://pds.example.com"
+            })))
+            .expect(1)
             .mount(&server)
             .await;
 
         let resolver = hydrant_backed(&server);
         let identity = did("did:plc:dawn");
-        assert_eq!(
-            resolver.get_by_did(&identity),
-            Err(IdentityResolveError::NotFound)
-        );
-
+        resolver.warm(&identity);
         drain_warming(&resolver, &identity).await;
+
         assert_eq!(
             resolver.get_by_did(&identity).unwrap().handle,
             handle("ptr.pet")
         );
-        assert_eq!(resolver.stats().upstream_requests, 0);
     }
 
     #[tokio::test]
@@ -1185,70 +1204,6 @@ mod tests {
         assert_eq!(
             resolver.repo_knot(&repo).await.as_deref(),
             Some("knot.example.com")
-        );
-    }
-
-    #[tokio::test]
-    async fn warming_falls_back_to_slingshot_for_dids_hydrant_lacks() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/repos/did:plc:stranger"))
-            .respond_with(ResponseTemplate::new(404))
-            .expect(1)
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
-            .and(query_param("identifier", "did:plc:stranger"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "did": "did:plc:stranger",
-                "handle": "stranger.example.com",
-                "pds": "https://pds.example.com"
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let resolver = hydrant_backed(&server);
-        let identity = did("did:plc:stranger");
-        resolver.warm(&identity);
-        drain_warming(&resolver, &identity).await;
-
-        assert_eq!(
-            resolver.get_by_did(&identity).unwrap().handle,
-            handle("stranger.example.com")
-        );
-        assert_eq!(resolver.stats().warm_resolved, 1);
-    }
-
-    #[tokio::test]
-    async fn warming_falls_back_when_hydrant_errors() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/repos/did:plc:dawn"))
-            .respond_with(ResponseTemplate::new(500))
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
-            .and(query_param("identifier", "did:plc:dawn"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "did": "did:plc:dawn",
-                "handle": "ptr.pet",
-                "pds": "https://pds.example.com"
-            })))
-            .expect(1)
-            .mount(&server)
-            .await;
-
-        let resolver = hydrant_backed(&server);
-        let identity = did("did:plc:dawn");
-        resolver.warm(&identity);
-        drain_warming(&resolver, &identity).await;
-
-        assert_eq!(
-            resolver.get_by_did(&identity).unwrap().handle,
-            handle("ptr.pet")
         );
     }
 
@@ -1524,19 +1479,13 @@ mod tests {
     async fn warming_a_dead_repo_caches_no_handle() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/repos/did:plc:gone"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "did": "did:plc:gone",
-                "status": "deleted",
-                "tracked": true,
-                "handle": "gone.example.com",
-            })))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+            .respond_with(resolves_upstream())
             .mount(&server)
             .await;
         Mock::given(method("GET"))
-            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
-            .respond_with(ResponseTemplate::new(500))
-            .expect(0)
+            .and(path("/xrpc/com.atproto.sync.getRepoStatus"))
+            .respond_with(inactive_on_hydrant("deleted"))
             .mount(&server)
             .await;
 
@@ -1551,6 +1500,227 @@ mod tests {
         );
         resolver.warm(&identity);
         assert_eq!(resolver.stats().warm_queued, 1);
+    }
+
+    fn inactive_on_hydrant(status: &str) -> ResponseTemplate {
+        ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "did": "did:plc:gone",
+            "active": false,
+            "status": status,
+        }))
+    }
+
+    fn active_on_hydrant() -> ResponseTemplate {
+        ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "did": "did:plc:gone",
+            "active": true,
+        }))
+    }
+
+    fn resolves_upstream() -> ResponseTemplate {
+        ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "did": "did:plc:gone",
+            "handle": "gone.example.com",
+            "pds": "https://pds.example.com"
+        }))
+    }
+
+    #[tokio::test]
+    async fn a_deactivated_did_hydrant_calls_gone_stays_gone() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+            .respond_with(resolves_upstream())
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/com.atproto.sync.getRepoStatus"))
+            .respond_with(inactive_on_hydrant("takendown"))
+            .mount(&server)
+            .await;
+
+        let resolver = hydrant_backed(&server);
+        let identity = did("did:plc:gone");
+        resolver.deactivate(identity.clone());
+
+        assert_eq!(
+            resolver
+                .resolve_minidoc(&AtIdentifier::Did(identity.clone()))
+                .await,
+            Err(IdentityResolveError::NotFound)
+        );
+        assert_eq!(
+            resolver.get_by_did(&identity),
+            Err(IdentityResolveError::NotFound)
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unseen_did_hydrant_calls_gone_does_not_resolve() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+            .respond_with(resolves_upstream())
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/com.atproto.sync.getRepoStatus"))
+            .respond_with(inactive_on_hydrant("deleted"))
+            .mount(&server)
+            .await;
+
+        let resolver = hydrant_backed(&server);
+        let identity = did("did:plc:gone");
+        assert_eq!(
+            resolver
+                .resolve_minidoc(&AtIdentifier::Did(identity.clone()))
+                .await,
+            Err(IdentityResolveError::NotFound)
+        );
+        assert_eq!(
+            resolver
+                .resolve_minidoc(&AtIdentifier::Handle(handle("gone.example.com")))
+                .await,
+            Err(IdentityResolveError::NotFound)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_reactivated_did_resolves_again_inside_the_cooldown() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+            .respond_with(resolves_upstream())
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/com.atproto.sync.getRepoStatus"))
+            .respond_with(inactive_on_hydrant("takendown"))
+            .up_to_n_times(1)
+            .with_priority(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/com.atproto.sync.getRepoStatus"))
+            .respond_with(active_on_hydrant())
+            .mount(&server)
+            .await;
+
+        let resolver = hydrant_backed(&server);
+        let identity = did("did:plc:gone");
+        resolver.deactivate(identity.clone());
+        assert_eq!(
+            resolver
+                .resolve_minidoc(&AtIdentifier::Did(identity.clone()))
+                .await,
+            Err(IdentityResolveError::NotFound)
+        );
+
+        resolver.reactivate(&identity);
+        drain_warming(&resolver, &identity).await;
+        assert_eq!(
+            resolver.get_by_did(&identity).unwrap().handle,
+            handle("gone.example.com")
+        );
+    }
+
+    #[tokio::test]
+    async fn an_active_account_reverifies_only_a_did_not_cached_as_live() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+            .respond_with(resolves_upstream())
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/com.atproto.sync.getRepoStatus"))
+            .respond_with(active_on_hydrant())
+            .mount(&server)
+            .await;
+        let calls = async || server.received_requests().await.unwrap().len();
+
+        let resolver = hydrant_backed(&server);
+        let identity = did("did:plc:gone");
+        resolver
+            .resolve_minidoc(&AtIdentifier::Did(identity.clone()))
+            .await
+            .unwrap();
+        assert_eq!(calls().await, 2);
+        resolver.reactivate(&identity);
+        assert_eq!(resolver.stats().warm_queued, 0);
+        assert_eq!(calls().await, 2);
+
+        resolver.deactivate(identity.clone());
+        resolver.reactivate(&identity);
+        drain_warming(&resolver, &identity).await;
+        assert_eq!(calls().await, 4);
+        assert_eq!(
+            resolver.get_by_did(&identity).unwrap().handle,
+            handle("gone.example.com")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cold_resolve_asks_hydrant_once_each_and_a_cached_one_not_at_all() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+            .respond_with(resolves_upstream())
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/com.atproto.sync.getRepoStatus"))
+            .and(query_param("did", "did:plc:gone"))
+            .respond_with(active_on_hydrant())
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/repos/did:plc:gone"))
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&server)
+            .await;
+
+        let resolver = hydrant_backed(&server);
+        let identifier = AtIdentifier::Did(did("did:plc:gone"));
+        for _ in 0..2 {
+            assert_eq!(
+                resolver.resolve_minidoc(&identifier).await.unwrap().handle,
+                handle("gone.example.com")
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_did_hydrant_doesnt_track_or_cant_answer_for_stays_live() {
+        for repo_status in [
+            ResponseTemplate::new(404).set_body_json(serde_json::json!({"error": "RepoNotFound"})),
+            ResponseTemplate::new(503),
+        ] {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+                .respond_with(resolves_upstream())
+                .mount(&server)
+                .await;
+            Mock::given(method("GET"))
+                .and(path("/xrpc/com.atproto.sync.getRepoStatus"))
+                .respond_with(repo_status)
+                .mount(&server)
+                .await;
+
+            let resolver = hydrant_backed(&server);
+            assert_eq!(
+                resolver
+                    .resolve_minidoc(&AtIdentifier::Did(did("did:plc:gone")))
+                    .await
+                    .unwrap()
+                    .handle,
+                handle("gone.example.com")
+            );
+        }
     }
 
     #[tokio::test]
@@ -1734,22 +1904,32 @@ mod tests {
     async fn hydrant_results_are_sent_to_identity_sink() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/repos/did:plc:live"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+            .and(query_param("identifier", "did:plc:live"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
                 "did": "did:plc:live",
-                "status": "active",
-                "tracked": true,
                 "handle": "live.example.com",
+                "pds": "https://pds.example.com",
             })))
             .mount(&server)
             .await;
         Mock::given(method("GET"))
-            .and(path("/repos/did:plc:dead"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+            .and(query_param("identifier", "did:plc:dead"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
                 "did": "did:plc:dead",
-                "status": "deleted",
-                "tracked": true,
                 "handle": "dead.example.com",
+                "pds": "https://pds.example.com",
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/com.atproto.sync.getRepoStatus"))
+            .and(query_param("did", "did:plc:dead"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "did": "did:plc:dead",
+                "active": false,
+                "status": "deleted",
             })))
             .mount(&server)
             .await;
