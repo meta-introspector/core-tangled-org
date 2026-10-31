@@ -37,10 +37,15 @@ const readStored = async (ctx: BobbinContext) => {
 
 const itemsOf = (hosts: string[]) => hosts.map((host) => ({ id: host, value: host }));
 
-const valuesOf = (stored: StoredPreferences, type: string): string[] =>
-	stored
-		.filter((pref) => pref.$type === type)
-		.flatMap((pref) => pref.items.map((item) => item.value));
+const valuesOf = (
+	stored: StoredPreferences,
+	type: typeof KNOT_PREF | typeof SPINDLE_PREF
+): string[] =>
+	stored.flatMap((pref) =>
+		pref.$type === type && (pref.$type === KNOT_PREF || pref.$type === SPINDLE_PREF)
+			? pref.items.map((item) => item.value)
+			: []
+	);
 
 const servicesOf = (stored: StoredPreferences): Preferences => ({
 	knots: valuesOf(stored, KNOT_PREF),

@@ -414,7 +414,13 @@ describe("missingImportScopes", () => {
 					}
 				],
 				bobbinUrl
-			).map((p) => (p.resource === "repo" ? p.collection : p.lxm))
-		).toEqual(["org.tangled.feed.star", "org.tangled.foster.unmarkLiarAccount"]);
+			)
+		).toEqual([
+			expect.objectContaining({ resource: "repo", collection: "org.tangled.feed.star" }),
+			expect.objectContaining({
+				resource: "rpc",
+				lxm: "org.tangled.foster.unmarkLiarAccount"
+			})
+		]);
 	});
 });

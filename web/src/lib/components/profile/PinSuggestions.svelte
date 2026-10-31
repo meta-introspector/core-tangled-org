@@ -4,7 +4,7 @@
 	import PinOff from "$icon/pin-off";
 	import { createLoad } from "#lib/action.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
-	import { pinKeyOf, setRepositoryPinned } from "#lib/api/pinning.ts";
+	import { pinKeyOf, setRepositoryPinned, type PinnedKey } from "#lib/api/pinning.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import repoRepocardWithStarButton from "#lib/bones/repo-repocard--with-star-button.bones.json";
 	import { fetchPinSuggestions } from "#lib/components/profile/pages.ts";
@@ -39,7 +39,7 @@
 	let error = $state<string>();
 	let writes: Promise<void> = Promise.resolve();
 
-	const isPinned = (key: string) => pending[key] ?? edit.saved?.includes(key) ?? false;
+	const isPinned = (key: PinnedKey) => pending[key] ?? edit.saved?.includes(key) ?? false;
 
 	const toggle = (repo: RepoCardData) => {
 		const agent = auth.agent;
