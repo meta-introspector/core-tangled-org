@@ -21,6 +21,12 @@ cache:
     fallback: true
     paths:
       - web/.pnpm-store
+  - key: web-lint
+    hash:
+      - web/pnpm-lock.yaml
+    paths:
+      - web/.eslintcache
+      - web/node_modules/.cache/prettier
 
 steps:
   - name: install web deps and static assets
