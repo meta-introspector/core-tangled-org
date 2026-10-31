@@ -24,6 +24,7 @@ dependencies:
     - just
     - git-lfs
     - openssh
+    - go
   github:nix-community/fenix/f6670530f53e69cc284f7aef818eb0f08fe81905:
     - stable.minimalToolchain
 
