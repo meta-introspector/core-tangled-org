@@ -2092,7 +2092,7 @@ mod tests {
     }
 
     #[test]
-    fn migration_key_archive_auto_discovered_beside__sealed_key_store_if_unset() {
+    fn migration_key_archive_auto_discovered_beside_sealed_key_store_if_unset() {
         let dir = tempfile::tempdir().unwrap();
         let mut config = sample();
         config.secrets.sealed_key_file = dir.path().join("sealed-keys");
