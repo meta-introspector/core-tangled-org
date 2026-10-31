@@ -157,13 +157,6 @@
 
     mkPackageSet = pkgs:
       pkgs.lib.makeScope pkgs.newScope (self: {
-        src = let
-          fs = pkgs.lib.fileset;
-        in
-          fs.toSource {
-            root = ./.;
-            fileset = fs.difference (fs.intersection (fs.gitTracked ./.) (fs.fileFilter (file: !(file.hasExt "nix")) ./.)) (fs.maybeMissing ./.jj);
-          };
         # docs and blog render web/src's components and theme
         mkSiteSrc = dir:
           pkgs.lib.fileset.toSource {
@@ -173,12 +166,6 @@
         mkGoSrc = import ./nix/go-src.nix {
           inherit (pkgs) lib;
           root = ./.;
-        };
-        mkRustSrc = import ./nix/rust-src.nix {
-          inherit pkgs;
-          inherit (pkgs) lib;
-          root = ./.;
-          src = self.src;
         };
         go = goFor pkgs.buildPackages;
         buildGoModule = pkgs.buildGoModule.override {inherit (self) go;};
@@ -198,19 +185,30 @@
         rustPlatform = pkgs.makeRustPlatform {
           inherit (fenix.packages.${pkgs.stdenv.hostPlatform.system}.stable) rustc cargo;
         };
-        rustPlatformStatic = let
+        rustToolchainStatic = let
           system = pkgs.stdenv.hostPlatform.system;
           muslTarget = pkgs.pkgsStatic.stdenv.hostPlatform.rust.rustcTarget;
-          toolchain = fenix.packages.${system}.combine [
+        in
+          fenix.packages.${system}.combine [
             fenix.packages.${system}.stable.cargo
             fenix.packages.${system}.stable.rustc
             fenix.packages.${system}.targets.${muslTarget}.stable.rust-std
           ];
-        in
-          pkgs.pkgsStatic.makeRustPlatform {
-            cargo = toolchain;
-            rustc = toolchain;
-          };
+        rustPlatformStatic = pkgs.pkgsStatic.makeRustPlatform {
+          cargo = self.rustToolchainStatic;
+          rustc = self.rustToolchainStatic;
+        };
+        cargoNix = self.callPackage ./nix/cargo-nix.nix {
+          inherit (fenix.packages.${pkgs.stdenv.hostPlatform.system}.stable) rustc cargo;
+        };
+        cargoNixStatic = pkgs.pkgsStatic.callPackage ./nix/cargo-nix.nix {
+          rustc = self.rustToolchainStatic;
+          cargo = self.rustToolchainStatic;
+        };
+        crateBin = cargoNix: crate:
+          cargoNix.workspaceMembers.${crate}.build.overrideAttrs (old: {
+            meta = (old.meta or {}) // {mainProgram = crate;};
+          });
         modules = ./nix/gomod2nix.toml;
         sqlite-lib = self.callPackage ./nix/pkgs/sqlite-lib.nix {
           inherit sqlite-lib-src;
@@ -244,21 +242,10 @@
         spindle = self.callPackage ./nix/pkgs/spindle.nix {
           src = self.mkGoSrc "cmd/spindle";
         };
-        shuttle = self.callPackage ./nix/pkgs/shuttle.nix {
-          src = self.mkRustSrc "shuttle";
-        };
-        shuttle-static = self.callPackage ./nix/pkgs/shuttle.nix {
-          src = self.mkRustSrc "shuttle";
-          rustPlatform = self.rustPlatformStatic;
-        };
-        knot-rs = self.callPackage ./nix/pkgs/knot-crate.nix {
-          src = self.mkRustSrc "knot2/crates/knot-server";
-          crate = "knot-server";
-        };
-        knot-migrate = self.callPackage ./nix/pkgs/knot-crate.nix {
-          src = self.mkRustSrc "knot2/crates/knot-migrate";
-          crate = "knot-migrate";
-        };
+        shuttle = self.crateBin self.cargoNix "shuttle";
+        shuttle-static = self.crateBin self.cargoNixStatic "shuttle";
+        knot-rs = self.crateBin self.cargoNix "knot-server";
+        knot-migrate = self.crateBin self.cargoNix "knot-migrate";
         dolly = self.callPackage ./nix/pkgs/dolly.nix {};
         tap = self.callPackage ./nix/pkgs/tap.nix {};
         knotmirror-legacy = self.callPackage ./nix/pkgs/knotmirror-legacy.nix {
@@ -276,15 +263,9 @@
         cilogs = self.callPackage ./nix/pkgs/cilogs.nix {
           src = self.mkGoSrc "cmd/cilogs";
         };
-        knotmirror = self.callPackage ./nix/pkgs/knotmirror.nix {
-          inherit (fenix.packages.${pkgs.stdenv.hostPlatform.system}.stable) rustc cargo;
-        };
-        bobbin = self.callPackage ./nix/pkgs/bobbin.nix {
-          src = self.mkRustSrc "bobbin/crates/bobbin";
-        };
-        tranquil-gate = self.callPackage ./nix/pkgs/tranquil-gate.nix {
-          src = self.mkRustSrc "crates/tranquil-gate";
-        };
+        knotmirror = self.cargoNix.workspaceMembers.knotmirror.build;
+        bobbin = self.crateBin self.cargoNix "bobbin";
+        tranquil-gate = self.crateBin self.cargoNix "tranquil-gate";
         zoekt-webserver = self.callPackage ./nix/pkgs/zoekt-webserver.nix {};
         zoekt-tngl-indexserver = self.callPackage ./nix/pkgs/zoekt-tngl-indexserver.nix {
           src = self.mkGoSrc "cmd/zoekt-tngl-indexserver";
