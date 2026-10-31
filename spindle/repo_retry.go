@@ -1,6 +1,7 @@
 package spindle
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"math/rand/v2"
@@ -25,6 +26,7 @@ var errRetryTableFull = errors.New("repo retry table is full")
 type repoRetries struct {
 	mu   sync.Mutex
 	now  func() time.Time
+	tick time.Duration
 	jobs repoJobs
 }
 
@@ -121,7 +123,7 @@ func (s *Spindle) retryFailedRepos(ctx context.Context) {
 	}
 	defer pool.Wait()
 
-	ticker := time.NewTicker(repoRetryTick)
+	ticker := time.NewTicker(cmp.Or(s.retries.tick, repoRetryTick))
 	defer ticker.Stop()
 	var lastPrune time.Time
 	// after a crash there can be untried marks, kick now instead of waiting a tick

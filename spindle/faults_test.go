@@ -261,6 +261,8 @@ func TestSecretsSurviveEveryWayTheWorldCanLookBroken(t *testing.T) {
 		eventually(t, 10*time.Second, "spindle to look at the repo", func() bool { return w.traffic() > before })
 		w.quiet()
 		f.set(false)
+		// skip the backoff the failed refresh left behind
+		w.skew.Add(int64(2 * time.Hour))
 
 		// events run in order, so the marker landing means the broken one is done
 		marker := syntax.DID("did:plc:marker" + strings.Repeat("x", i+1))
