@@ -26,6 +26,10 @@ cache:
       - .cache/go-mod
 
 steps:
+  - name: probe disk
+    command: |
+      df -m / /persist /workspace; nix config show build-dir; nproc; free -m
+
   - name: run linter
     command: |
       go vet -v ./...
@@ -37,3 +41,7 @@ steps:
       export CGO_LDFLAGS="-L$ffi/lib"
       go test -v ./...
       go build -o /tmp/bin/ ./cmd/spindle ./cmd/migrator
+
+  - name: probe disk after
+    command: |
+      df -m / /persist; du -sm .cache/go-build .cache/go-mod; ls /workspace/.nix-build || true
