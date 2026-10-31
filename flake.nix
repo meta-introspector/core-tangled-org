@@ -265,7 +265,13 @@
         };
         knotmirror = self.cargoNix.workspaceMembers.knotmirror.build;
         bobbin = self.crateBin self.cargoNix "bobbin";
-        tranquil-gate = self.crateBin self.cargoNix "tranquil-gate";
+        # no ci workflow runs these, so the package build does
+        tranquil-gate = (self.crateBin self.cargoNix "tranquil-gate").override {
+          runTests = true;
+          testPreRun = "export SSL_CERT_FILE=${pkgs.cacert}/etc/ssl/certs/ca-bundle.crt";
+          # these clear the env, so they need CA roots in /etc, which the sandbox lacks
+          testCrateFlags = ["--skip" "toml_and_environment_overrides" "--skip" "existing_environment_only_configuration_works"];
+        };
         zoekt-webserver = self.callPackage ./nix/pkgs/zoekt-webserver.nix {};
         zoekt-tngl-indexserver = self.callPackage ./nix/pkgs/zoekt-tngl-indexserver.nix {
           src = self.mkGoSrc "cmd/zoekt-tngl-indexserver";
