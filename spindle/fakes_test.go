@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
@@ -25,6 +26,7 @@ import (
 
 	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/jetstream"
+	"tangled.org/core/log"
 	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
@@ -328,14 +330,7 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	// plc is on loopback, the did resolver refuses that outside dev
-	t.Setenv("IDRESOLVER_DEV", "1")
-	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
-	t.Setenv("GIT_CONFIG_SYSTEM", os.DevNull)
-	t.Setenv("GIT_AUTHOR_NAME", "spindle")
-	t.Setenv("GIT_AUTHOR_EMAIL", "spindle@tangled.org")
-	t.Setenv("GIT_COMMITTER_NAME", "spindle")
-	t.Setenv("GIT_COMMITTER_EMAIL", "spindle@tangled.org")
+	t.Parallel()
 
 	w := &world{t: t, dir: t.TempDir(), hydDir: shortTempDir(t), hydFailing: map[syntax.DID]bool{}}
 	w.js = newFakeJetstream(t)
@@ -593,7 +588,7 @@ func (w *world) boot() *node {
 	t := w.t
 	t.Helper()
 	connects := w.js.connects()
-	ctx := context.Background()
+	ctx := log.IntoContext(context.Background(), slog.Default().With("test", t.Name()))
 	d, err := db.Make(ctx, w.dbPath())
 	if err != nil {
 		t.Fatal(err)
