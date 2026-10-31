@@ -5,6 +5,7 @@
   fetchPnpmDeps,
   pnpmConfigHook,
   buildGoApplication,
+  mkGoSrc,
   modules,
   src,
   web-static-files,
@@ -55,7 +56,8 @@ stdenv.mkDerivation (finalAttrs: {
   passthru.bin = buildGoApplication {
     pname = "blog";
     version = "0.1.0";
-    inherit src modules;
+    inherit modules;
+    src = mkGoSrc "cmd/blog";
     doCheck = false;
     subPackages = ["cmd/blog"];
   };
