@@ -1,4 +1,3 @@
-
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
@@ -25,7 +24,7 @@ impl RepoEntry {
         }
     }
 
-            pub fn rkey<'a>(&'a self, name: &'a str) -> &'a str {
+    pub fn rkey<'a>(&'a self, name: &'a str) -> &'a str {
         match self {
             RepoEntry::New { rkey, .. } => rkey.as_str(),
             RepoEntry::Legacy(_) => name,
@@ -37,12 +36,12 @@ impl RepoEntry {
 pub struct DomainMapping {
     #[serde(default)]
     pub did: String,
-        #[serde(default)]
+    #[serde(default)]
     pub repos: HashMap<String, RepoEntry>,
 }
 
 impl DomainMapping {
-        pub fn index_repo(&self) -> Option<(&str, &RepoEntry)> {
+    pub fn index_repo(&self) -> Option<(&str, &RepoEntry)> {
         self.repos.iter().find_map(|(name, entry)| {
             if entry.is_index() {
                 Some((name.as_str(), entry))

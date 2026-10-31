@@ -511,7 +511,19 @@ async fn seed_repo<H: HttpTransport, C: Clock>(
             let public = state.secrets.public_key(&state.knot_did)?;
             (existing, ActorId::from_secp256k1(public.as_bytes()))
         }
-        None => foster_repo(state, owner, name, rkey, repo_did, manifest, policy, object_format).await?,
+        None => {
+            foster_repo(
+                state,
+                owner,
+                name,
+                rkey,
+                repo_did,
+                manifest,
+                policy,
+                object_format,
+            )
+            .await?
+        }
     };
     let results = commit_seeded(state, &repo_did, records, deletes).await?;
     Ok((

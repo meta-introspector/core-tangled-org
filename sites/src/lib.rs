@@ -26,7 +26,9 @@ fn r2_key(did: &str, rkey: &str, site_path: &str) -> String {
 fn site_path(path: &str) -> Option<String> {
     let mut segments = Vec::new();
     for segment in path.split('/') {
-        let decoded = percent_encoding::percent_decode_str(segment).decode_utf8().ok()?;
+        let decoded = percent_encoding::percent_decode_str(segment)
+            .decode_utf8()
+            .ok()?;
         if decoded == "." || decoded == ".." || decoded.contains(['/', '\\', '\0']) {
             return None;
         }
@@ -89,7 +91,7 @@ fn response_from_object(obj: Object) -> Result<Response> {
 async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     let origin = req.headers().get("Origin")?.filter(|o| !o.is_empty());
 
-            if req.method() == Method::Options {
+    if req.method() == Method::Options {
         return preflight_response(&origin);
     }
 
@@ -108,7 +110,8 @@ fn preflight_response(origin: &Option<String>) -> Result<Response> {
     let mut resp = Response::empty()?.with_status(204);
     if let Some(o) = origin {
         resp.headers_mut().set("Access-Control-Allow-Origin", o)?;
-        resp.headers_mut().set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")?;
+        resp.headers_mut()
+            .set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")?;
         resp.headers_mut().set(
             "Access-Control-Allow-Headers",
             "authorization, content-type, accept",
@@ -155,14 +158,17 @@ async fn fetch_inner(req: Request, env: Env, ctx: Context) -> Result<Response> {
     let kv = env.kv("SITES")?;
     let bucket = env.bucket("SITES_BUCKET")?;
 
-        let host = req.headers().get("host")?.unwrap_or_default();
+    let host = req.headers().get("host")?.unwrap_or_default();
     let host = host.split(':').next().unwrap_or("").to_string();
 
     if host.is_empty() {
         return Response::error("Bad Request: missing host", 400);
     }
     // the service's own host is its did:web, so no site is served there
-    let audience = env.var("SITES_AUDIENCE_DID").map(|v| v.to_string()).unwrap_or_default();
+    let audience = env
+        .var("SITES_AUDIENCE_DID")
+        .map(|v| v.to_string())
+        .unwrap_or_default();
     if is_service_host(&audience, &host) {
         return Response::error("Not Found", 404);
     }
@@ -195,12 +201,12 @@ async fn fetch_inner(req: Request, env: Env, ctx: Context) -> Result<Response> {
         };
     }
 
-        if needs_trailing_slash(path) {
+    if needs_trailing_slash(path) {
         let redirect_url = with_trailing_slash(&url);
         return Response::redirect_with_status(redirect_url.parse()?, 308);
     }
 
-            let mapping = match kv.get(&host).text().await? {
+    let mapping = match kv.get(&host).text().await? {
         Some(raw) => {
             let trimmed = raw.trim();
             if trimmed.is_empty() || trimmed == "{}" {
@@ -236,17 +242,17 @@ async fn fetch_inner(req: Request, env: Env, ctx: Context) -> Result<Response> {
     };
     let path = path.as_str();
 
-        let first_segment = path
+    let first_segment = path
         .trim_start_matches('/')
         .split('/')
         .next()
         .unwrap_or("")
         .to_string();
 
-            if !first_segment.is_empty() {
+    if !first_segment.is_empty() {
         if let Some(entry) = mapping.repos.get(&first_segment) {
             if !entry.is_index() {
-                                let site_path = path
+                let site_path = path
                     .trim_start_matches('/')
                     .trim_start_matches(&first_segment)
                     .to_string();
@@ -260,7 +266,7 @@ async fn fetch_inner(req: Request, env: Env, ctx: Context) -> Result<Response> {
         }
     }
 
-            if let Some((name, entry)) = mapping.index_repo() {
+    if let Some((name, entry)) = mapping.index_repo() {
         let key = r2_key(&mapping.did, entry.rkey(name), path);
         return match fetch_from_r2(&bucket, &key).await? {
             Some(obj) => response_from_object(obj),
@@ -281,7 +287,10 @@ mod tests {
             ("/sp%20ace.txt", "did/site/sp ace.txt"),
             ("/%C3%BC.txt", "did/site/\u{fc}.txt"),
             ("/a%2520b.txt", "did/site/a%20b.txt"),
-            ("/docs/%E6%97%A5%E6%9C%AC/", "did/site/docs/\u{65e5}\u{672c}/index.html"),
+            (
+                "/docs/%E6%97%A5%E6%9C%AC/",
+                "did/site/docs/\u{65e5}\u{672c}/index.html",
+            ),
             ("/plain.txt", "did/site/plain.txt"),
         ] {
             let path = site_path(requested).unwrap();
@@ -295,7 +304,10 @@ mod tests {
         assert!(is_service_host(audience, "sites.next-sites.tngl.sh"));
         assert!(!is_service_host(audience, "alpha.next-sites.tngl.sh"));
         assert!(!is_service_host(audience, "next-sites.tngl.sh"));
-        assert!(!is_service_host("did:plc:sites", "sites.next-sites.tngl.sh"));
+        assert!(!is_service_host(
+            "did:plc:sites",
+            "sites.next-sites.tngl.sh"
+        ));
     }
 
     #[test]

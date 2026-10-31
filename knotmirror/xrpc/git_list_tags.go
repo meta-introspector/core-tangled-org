@@ -11,8 +11,8 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
-	"tangled.org/core/gitutil"
 	"tangled.org/core/git"
+	"tangled.org/core/gitutil"
 	"tangled.org/core/types"
 )
 

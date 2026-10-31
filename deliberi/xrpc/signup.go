@@ -14,8 +14,8 @@ import (
 	"time"
 
 	tangled "tangled.org/core/api/org_tangled"
-	appviewemail "tangled.org/core/deliberi/email"
 	db "tangled.org/core/deliberi/db"
+	appviewemail "tangled.org/core/deliberi/email"
 	"tangled.org/core/deliberi/emailtemplate"
 	"tangled.org/core/deliberi/models"
 )

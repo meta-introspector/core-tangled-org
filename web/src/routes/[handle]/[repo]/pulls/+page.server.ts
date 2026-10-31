@@ -31,9 +31,7 @@ export const load: PageServerLoad = async (event) => {
 					query,
 					limit: PULL_LIMIT,
 					offset,
-					enrich: [
-						target(TICKET_AUTHOR_DOCS, ["hits[].author", "hits[].uri"])
-					]
+					enrich: [target(TICKET_AUTHOR_DOCS, ["hits[].author", "hits[].uri"])]
 				})
 			: { result: null }
 	);

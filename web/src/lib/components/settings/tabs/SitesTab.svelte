@@ -32,11 +32,7 @@
 
 	const subdomainValid = $derived.by(() => {
 		const sub = subdomain.trim();
-		return (
-			sub.length >= 1 &&
-			sub.length <= 63 &&
-			/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(sub)
-		);
+		return sub.length >= 1 && sub.length <= 63 && /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(sub);
 	});
 
 	// prefer the xrpc error's message/name over a generic client error string.

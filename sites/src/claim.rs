@@ -1,4 +1,3 @@
-
 use std::future::Future;
 
 use parking_lot::Mutex;
@@ -29,7 +28,10 @@ pub fn reserved_labels(audience: &str, configured: Option<&str>) -> Vec<String> 
             .map(|label| label.trim().to_ascii_lowercase())
             .filter(|label| !label.is_empty())
             .collect(),
-        None => DEFAULT_RESERVED_LABELS.iter().map(|label| label.to_string()).collect(),
+        None => DEFAULT_RESERVED_LABELS
+            .iter()
+            .map(|label| label.to_string())
+            .collect(),
     };
     let mut labels: Vec<String> = service_label.into_iter().chain(configured).collect();
     labels.sort();
@@ -50,7 +52,7 @@ pub fn is_handle_domain(domain: &str) -> bool {
 
 pub fn validate_domain(domain: &str, allowed_tlds: &[&str]) -> bool {
     for tld in allowed_tlds {
-                        let Some(label) = domain.strip_suffix(tld) else {
+        let Some(label) = domain.strip_suffix(tld) else {
             continue;
         };
         let Some(label) = label.strip_suffix('.') else {
@@ -77,7 +79,7 @@ pub fn validate_domain(domain: &str, allowed_tlds: &[&str]) -> bool {
 pub struct ClaimRow {
     pub did: String,
     pub domain: String,
-        pub deleted: Option<String>,
+    pub deleted: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Clone)]
@@ -162,16 +164,18 @@ impl SitesStore {
                         deleted: r.deleted,
                     }))
             }
-            StoreInner::Mem(mem) => Ok(mem
-                .lock()
-                .claims
-                .iter()
-                .find(|c| c.domain == domain)
-                .map(|c| ClaimRow {
-                    did: c.did.clone(),
-                    domain: c.domain.clone(),
-                    deleted: c.deleted.clone(),
-                })),
+            StoreInner::Mem(mem) => {
+                Ok(mem
+                    .lock()
+                    .claims
+                    .iter()
+                    .find(|c| c.domain == domain)
+                    .map(|c| ClaimRow {
+                        did: c.did.clone(),
+                        domain: c.domain.clone(),
+                        deleted: c.deleted.clone(),
+                    }))
+            }
         }
     }
 
@@ -198,16 +202,18 @@ impl SitesStore {
                         deleted: r.deleted,
                     }))
             }
-            StoreInner::Mem(mem) => Ok(mem
-                .lock()
-                .claims
-                .iter()
-                .find(|c| c.did == did)
-                .map(|c| ClaimRow {
-                    did: c.did.clone(),
-                    domain: c.domain.clone(),
-                    deleted: c.deleted.clone(),
-                })),
+            StoreInner::Mem(mem) => {
+                Ok(mem
+                    .lock()
+                    .claims
+                    .iter()
+                    .find(|c| c.did == did)
+                    .map(|c| ClaimRow {
+                        did: c.did.clone(),
+                        domain: c.domain.clone(),
+                        deleted: c.deleted.clone(),
+                    }))
+            }
         }
     }
 
@@ -244,19 +250,20 @@ impl SitesStore {
     pub async fn undelete_claim(&self, did: &str, domain: &str) -> Result<(), String> {
         match &self.inner {
             StoreInner::D1(db) => {
-                db.prepare(
-                    "UPDATE domain_claims SET deleted = NULL WHERE did = ? AND domain = ?",
-                )
-                .bind_refs(&[D1Type::Text(did), D1Type::Text(domain)])
-                .map_err(|e| e.to_string())?
-                .run()
-                .await
-                .map_err(|e| e.to_string())?;
+                db.prepare("UPDATE domain_claims SET deleted = NULL WHERE did = ? AND domain = ?")
+                    .bind_refs(&[D1Type::Text(did), D1Type::Text(domain)])
+                    .map_err(|e| e.to_string())?
+                    .run()
+                    .await
+                    .map_err(|e| e.to_string())?;
                 Ok(())
             }
             StoreInner::Mem(mem) => {
                 let mut mem = mem.lock();
-                if let Some(c) = mem.claims.iter_mut().find(|c| c.did == did && c.domain == domain)
+                if let Some(c) = mem
+                    .claims
+                    .iter_mut()
+                    .find(|c| c.did == did && c.domain == domain)
                 {
                     c.deleted = None;
                 }
@@ -320,7 +327,7 @@ impl SitesStore {
         }
     }
 
-        pub async fn mark_domain_released(
+    pub async fn mark_domain_released(
         &self,
         did: &str,
         domain: &str,
@@ -333,7 +340,11 @@ impl SitesStore {
                         "UPDATE domain_claims SET deleted = ? \
                          WHERE did = ? AND domain = ? AND deleted IS NULL",
                     )
-                    .bind_refs(&[D1Type::Text(deleted), D1Type::Text(did), D1Type::Text(domain)])
+                    .bind_refs(&[
+                        D1Type::Text(deleted),
+                        D1Type::Text(did),
+                        D1Type::Text(domain),
+                    ])
                     .map_err(|e| e.to_string())?
                     .run()
                     .await
@@ -359,7 +370,7 @@ impl SitesStore {
         }
     }
 
-        pub async fn active_domain_for_did(&self, did: &str) -> Result<Option<String>, String> {
+    pub async fn active_domain_for_did(&self, did: &str) -> Result<Option<String>, String> {
         match &self.inner {
             StoreInner::D1(db) => {
                 let stmt = db
@@ -414,14 +425,27 @@ where
         return claim(store, now, did, domain, allowed_tlds, Rights::Open).await;
     }
 
-    titled(did, vouch(domain.to_string()).await.map_err(ClaimError::Store)?)?;
+    titled(
+        did,
+        vouch(domain.to_string()).await.map_err(ClaimError::Store)?,
+    )?;
 
     // a renamed account's leftover handle shouldn't block claiming their new one
-    let rights = match store.select_claim_by_did(did).await.map_err(ClaimError::Store)? {
+    let rights = match store
+        .select_claim_by_did(did)
+        .await
+        .map_err(ClaimError::Store)?
+    {
         Some(row) if row.deleted.is_none() && row.domain != domain => {
             let still_held = is_handle_domain(&row.domain)
-                && title_of(did, vouch(row.domain.clone()).await.map_err(ClaimError::Store)?.as_deref())
-                    .holds();
+                && title_of(
+                    did,
+                    vouch(row.domain.clone())
+                        .await
+                        .map_err(ClaimError::Store)?
+                        .as_deref(),
+                )
+                .holds();
             if still_held {
                 Rights::Vouched
             } else {
@@ -459,7 +483,10 @@ pub async fn resolve_handle(domain: String) -> Result<Option<String>, String> {
         .map_err(|e| format!("handle {} answered an unreadable body: {}", domain, e))?;
     let did = body.trim();
     if !did.starts_with("did:") {
-        return Err(format!("handle {} answered something that isn't a did", domain));
+        return Err(format!(
+            "handle {} answered something that isn't a did",
+            domain
+        ));
     }
     Ok(Some(did.to_string()))
 }
@@ -598,7 +625,7 @@ async fn claim(
         }
     }
 
-        if let Some(row) = store
+    if let Some(row) = store
         .select_claim_by_domain(domain)
         .await
         .map_err(ClaimError::Store)?
@@ -679,11 +706,20 @@ async fn claim_once(
         }
     }
 
-    if let Some(did_row) = store.select_claim_by_did(did).await.map_err(ClaimError::Store)? {
+    if let Some(did_row) = store
+        .select_claim_by_did(did)
+        .await
+        .map_err(ClaimError::Store)?
+    {
         // switching overwrites the tombstone, so cooldown has to finish first
         let Some(released) = did_row.deleted.as_deref() else {
             if rights == Rights::VouchedReplacingStale {
-                if store.switch_claim(did, domain).await.map_err(ClaimError::Store)? == 0 {
+                if store
+                    .switch_claim(did, domain)
+                    .await
+                    .map_err(ClaimError::Store)?
+                    == 0
+                {
                     return Err(ClaimError::Store(format!(
                         "the row for {} changed while it was being replaced",
                         did
@@ -696,14 +732,22 @@ async fn claim_once(
         if now.signed_duration_since(parse_deleted(released)?) < cooldown {
             return Err(ClaimError::DomainCooldown);
         }
-        if store.switch_claim(did, domain).await.map_err(ClaimError::Store)? == 0 {
+        if store
+            .switch_claim(did, domain)
+            .await
+            .map_err(ClaimError::Store)?
+            == 0
+        {
             return Err(ClaimError::Store(format!(
                 "the row for {} changed while it was switching domains",
                 did
             )));
         }
     } else {
-        store.insert_claim(did, domain).await.map_err(ClaimError::Store)?;
+        store
+            .insert_claim(did, domain)
+            .await
+            .map_err(ClaimError::Store)?;
     }
     Ok(())
 }
@@ -752,11 +796,19 @@ mod tests {
         claim_site_name(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io", TLDS)
             .await
             .unwrap();
-        let row = store.select_claim_by_did("did:alice").await.unwrap().unwrap();
+        let row = store
+            .select_claim_by_did("did:alice")
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(row.domain, "alice.tngl.io");
         assert_eq!(row.deleted, None);
         assert_eq!(
-            store.active_domain_for_did("did:alice").await.unwrap().as_deref(),
+            store
+                .active_domain_for_did("did:alice")
+                .await
+                .unwrap()
+                .as_deref(),
             Some("alice.tngl.io")
         );
     }
@@ -770,7 +822,11 @@ mod tests {
         claim_site_name(&store, t(2026, 1, 2), "did:alice", "alice.tngl.io", TLDS)
             .await
             .unwrap();
-        let row = store.select_claim_by_did("did:alice").await.unwrap().unwrap();
+        let row = store
+            .select_claim_by_did("did:alice")
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(row.domain, "alice.tngl.io");
         assert_eq!(row.deleted, None);
     }
@@ -805,10 +861,12 @@ mod tests {
         claim_site_name(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io", TLDS)
             .await
             .unwrap();
-        assert!(release(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io")
-            .await
-            .unwrap());
-                let err = claim_site_name(&store, t(2026, 1, 11), "did:alice", "alice.tngl.io", TLDS)
+        assert!(
+            release(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io")
+                .await
+                .unwrap()
+        );
+        let err = claim_site_name(&store, t(2026, 1, 11), "did:alice", "alice.tngl.io", TLDS)
             .await
             .unwrap_err();
         assert_eq!(err, ClaimError::DomainCooldown);
@@ -820,15 +878,21 @@ mod tests {
         claim_site_name(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io", TLDS)
             .await
             .unwrap();
-        assert!(release(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io")
-            .await
-            .unwrap());
+        assert!(
+            release(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io")
+                .await
+                .unwrap()
+        );
 
         let err = claim_site_name(&store, t(2026, 1, 3), "did:alice", "blog.tngl.io", TLDS)
             .await
             .unwrap_err();
         assert_eq!(err, ClaimError::DomainCooldown);
-        let row = store.select_claim_by_did("did:alice").await.unwrap().unwrap();
+        let row = store
+            .select_claim_by_did("did:alice")
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(row.domain, "alice.tngl.io");
         assert!(row.deleted.is_some());
 
@@ -844,13 +908,19 @@ mod tests {
         claim_site_name(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io", TLDS)
             .await
             .unwrap();
-        assert!(release(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io")
-            .await
-            .unwrap());
+        assert!(
+            release(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io")
+                .await
+                .unwrap()
+        );
         claim_site_name(&store, t(2026, 2, 1), "did:alice", "blog.tngl.io", TLDS)
             .await
             .unwrap();
-        let row = store.select_claim_by_did("did:alice").await.unwrap().unwrap();
+        let row = store
+            .select_claim_by_did("did:alice")
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(row.domain, "blog.tngl.io");
         assert_eq!(row.deleted, None);
 
@@ -869,10 +939,19 @@ mod tests {
     fn reserved_labels_are_the_service_label_plus_the_configured_ones() {
         let audience = "did:web:sites.next-sites.tngl.sh";
         assert_eq!(reserved_labels(audience, None), ["sites"]);
-        assert_eq!(reserved_labels(audience, Some(" Blog, ,www ")), ["blog", "sites", "www"]);
+        assert_eq!(
+            reserved_labels(audience, Some(" Blog, ,www ")),
+            ["blog", "sites", "www"]
+        );
         assert_eq!(reserved_labels(audience, Some("")), ["sites"]);
-        assert_eq!(reserved_labels("did:web:api.example.com", None), ["api", "sites"]);
-        assert_eq!(reserved_labels("did:web:api.example.com", Some("blog")), ["api", "blog"]);
+        assert_eq!(
+            reserved_labels("did:web:api.example.com", None),
+            ["api", "sites"]
+        );
+        assert_eq!(
+            reserved_labels("did:web:api.example.com", Some("blog")),
+            ["api", "blog"]
+        );
         assert_eq!(reserved_labels("did:plc:sites", Some("blog")), ["blog"]);
     }
 
@@ -914,7 +993,13 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(store.select_claim_by_domain("blog.tngl.io").await.unwrap().is_some());
+        assert!(
+            store
+                .select_claim_by_domain("blog.tngl.io")
+                .await
+                .unwrap()
+                .is_some()
+        );
     }
 
     #[tokio::test]
@@ -933,7 +1018,10 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(taken, ClaimError::HandleNotOwned);
-        assert_eq!(store.select_claim_by_domain("alice.tngl.sh").await.unwrap(), None);
+        assert_eq!(
+            store.select_claim_by_domain("alice.tngl.sh").await.unwrap(),
+            None
+        );
 
         let unknown = claim_vouched(
             &store,
@@ -947,7 +1035,13 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(unknown, ClaimError::HandleUnknown);
-        assert_eq!(store.select_claim_by_domain("nobody.tngl.sh").await.unwrap(), None);
+        assert_eq!(
+            store
+                .select_claim_by_domain("nobody.tngl.sh")
+                .await
+                .unwrap(),
+            None
+        );
 
         claim_vouched(
             &store,
@@ -975,7 +1069,10 @@ mod tests {
     #[tokio::test]
     async fn a_vouched_owner_takes_over_a_squatted_handle_row() {
         let store = SitesStore::mem();
-        store.insert_claim("did:squatter", "victim.tngl.sh").await.unwrap();
+        store
+            .insert_claim("did:squatter", "victim.tngl.sh")
+            .await
+            .unwrap();
 
         claim_vouched(
             &store,
@@ -1008,13 +1105,19 @@ mod tests {
             .unwrap();
         assert_eq!(row.did, "did:victim");
         assert_eq!(row.deleted, None);
-        assert_eq!(store.select_claim_by_did("did:squatter").await.unwrap(), None);
+        assert_eq!(
+            store.select_claim_by_did("did:squatter").await.unwrap(),
+            None
+        );
     }
 
     #[tokio::test]
     async fn a_foreign_site_name_row_is_not_taken_over() {
         let store = SitesStore::mem();
-        store.insert_claim("did:squatter", "victim.tngl.io").await.unwrap();
+        store
+            .insert_claim("did:squatter", "victim.tngl.io")
+            .await
+            .unwrap();
         let err = claim_site_name(&store, t(2026, 1, 1), "did:victim", "victim.tngl.io", TLDS)
             .await
             .unwrap_err();
@@ -1062,10 +1165,17 @@ mod tests {
         .await
         .unwrap();
 
-        let row = store.select_claim_by_did("did:alice").await.unwrap().unwrap();
+        let row = store
+            .select_claim_by_did("did:alice")
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(row.domain, "bob.tngl.sh");
         assert_eq!(row.deleted, None);
-        assert_eq!(store.select_claim_by_domain("alice.tngl.sh").await.unwrap(), None);
+        assert_eq!(
+            store.select_claim_by_domain("alice.tngl.sh").await.unwrap(),
+            None
+        );
         claim_vouched(
             &store,
             t(2026, 1, 2),
@@ -1107,7 +1217,12 @@ mod tests {
         .unwrap_err();
         assert_eq!(err, ClaimError::AlreadyClaimed);
         assert_eq!(
-            store.select_claim_by_did("did:alice").await.unwrap().unwrap().domain,
+            store
+                .select_claim_by_did("did:alice")
+                .await
+                .unwrap()
+                .unwrap()
+                .domain,
             "alice.tngl.sh"
         );
     }
@@ -1115,7 +1230,10 @@ mod tests {
     #[tokio::test]
     async fn a_claim_row_is_only_deleted_while_it_is_still_the_observed_owner() {
         let store = SitesStore::mem();
-        store.insert_claim("did:squatter", "victim.tngl.sh").await.unwrap();
+        store
+            .insert_claim("did:squatter", "victim.tngl.sh")
+            .await
+            .unwrap();
 
         assert_eq!(
             store
@@ -1124,7 +1242,13 @@ mod tests {
                 .unwrap(),
             0
         );
-        assert!(store.select_claim_by_domain("victim.tngl.sh").await.unwrap().is_some());
+        assert!(
+            store
+                .select_claim_by_domain("victim.tngl.sh")
+                .await
+                .unwrap()
+                .is_some()
+        );
 
         assert_eq!(
             store
@@ -1133,7 +1257,13 @@ mod tests {
                 .unwrap(),
             1
         );
-        assert_eq!(store.select_claim_by_domain("victim.tngl.sh").await.unwrap(), None);
+        assert_eq!(
+            store
+                .select_claim_by_domain("victim.tngl.sh")
+                .await
+                .unwrap(),
+            None
+        );
     }
 
     #[tokio::test]
@@ -1178,14 +1308,22 @@ mod tests {
         .await
         .unwrap_err();
         assert!(matches!(err, ClaimError::Store(_)));
-        assert_eq!(store.select_claim_by_domain("alice.tngl.sh").await.unwrap(), None);
+        assert_eq!(
+            store.select_claim_by_domain("alice.tngl.sh").await.unwrap(),
+            None
+        );
     }
 
     #[tokio::test]
     async fn resolving_a_domain_that_is_not_a_handle_is_refused() {
         for not_a_handle in ["alice.tngl.io", "example.com", "tngl.sh", ""] {
             let err = resolve_handle(not_a_handle.to_string()).await.unwrap_err();
-            assert!(err.contains("not a handle domain"), "{}: {}", not_a_handle, err);
+            assert!(
+                err.contains("not a handle domain"),
+                "{}: {}",
+                not_a_handle,
+                err
+            );
         }
     }
 
@@ -1276,7 +1414,10 @@ mod tests {
         assert_eq!(title_of(did, Some("did:plc:attacker")), Title::Squatted);
         assert_eq!(title_of(did, None), Title::Unknown);
         assert_ne!(title_of(did, Some("did:plc:alice")), Title::Unverifiable);
-        assert_eq!(titled(did, Some("did:plc:attacker".to_string())), Err(ClaimError::HandleNotOwned));
+        assert_eq!(
+            titled(did, Some("did:plc:attacker".to_string())),
+            Err(ClaimError::HandleNotOwned)
+        );
         assert_eq!(titled(did, None), Err(ClaimError::HandleUnknown));
         assert_eq!(titled(did, Some(did.to_string())), Ok(()));
     }
@@ -1288,10 +1429,19 @@ mod tests {
             self_claimed_handle(did, Some("alice.tngl.sh"), Some(did)).as_deref(),
             Some("alice.tngl.sh")
         );
-        assert_eq!(self_claimed_handle(did, Some("victim.tngl.sh"), Some("did:plc:victim")), None);
+        assert_eq!(
+            self_claimed_handle(did, Some("victim.tngl.sh"), Some("did:plc:victim")),
+            None
+        );
         assert_eq!(self_claimed_handle(did, Some("alice.tngl.sh"), None), None);
-        assert_eq!(self_claimed_handle(did, Some("alice.tngl.sh"), Some("did:plc:bob")), None);
-        assert_eq!(self_claimed_handle(did, Some("alice.tngl.io"), Some(did)), None);
+        assert_eq!(
+            self_claimed_handle(did, Some("alice.tngl.sh"), Some("did:plc:bob")),
+            None
+        );
+        assert_eq!(
+            self_claimed_handle(did, Some("alice.tngl.io"), Some(did)),
+            None
+        );
         assert_eq!(self_claimed_handle(did, None, Some(did)), None);
     }
 
@@ -1329,13 +1479,19 @@ mod tests {
         claim_site_name(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io", TLDS)
             .await
             .unwrap();
-        assert!(release(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io")
-            .await
-            .unwrap());
-                claim_site_name(&store, t(2026, 2, 1), "did:bob", "alice.tngl.io", TLDS)
+        assert!(
+            release(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io")
+                .await
+                .unwrap()
+        );
+        claim_site_name(&store, t(2026, 2, 1), "did:bob", "alice.tngl.io", TLDS)
             .await
             .unwrap();
-        let row = store.select_claim_by_domain("alice.tngl.io").await.unwrap().unwrap();
+        let row = store
+            .select_claim_by_domain("alice.tngl.io")
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(row.did, "did:bob");
         assert_eq!(row.deleted, None);
     }
@@ -1350,16 +1506,26 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err, ClaimError::DomainPermanent);
-                let row = store.select_claim_by_did("did:alice").await.unwrap().unwrap();
+        let row = store
+            .select_claim_by_did("did:alice")
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(row.deleted, None);
     }
 
     #[tokio::test]
     async fn invalid_tld_is_invalid_subdomain() {
         let store = SitesStore::mem();
-        let err = claim_site_name(&store, t(2026, 1, 1), "did:alice", "alice.example.com", TLDS)
-            .await
-            .unwrap_err();
+        let err = claim_site_name(
+            &store,
+            t(2026, 1, 1),
+            "did:alice",
+            "alice.example.com",
+            TLDS,
+        )
+        .await
+        .unwrap_err();
         assert_eq!(err, ClaimError::InvalidSubdomain);
     }
 

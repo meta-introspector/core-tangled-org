@@ -22,7 +22,7 @@ impl XrpcError {
         }
     }
 
-        pub fn auth(message: impl Into<String>) -> Self {
+    pub fn auth(message: impl Into<String>) -> Self {
         Self::new("AuthError", message, 403)
     }
 
@@ -151,7 +151,11 @@ fn parse_jwt(
         (Some(h), Some(p), Some(s), None) if !h.is_empty() && !p.is_empty() && !s.is_empty() => {
             (h, p, s)
         }
-        _ => return Err(XrpcError::auth("malformed JWT: expected header.payload.signature")),
+        _ => {
+            return Err(XrpcError::auth(
+                "malformed JWT: expected header.payload.signature",
+            ));
+        }
     };
 
     let header: JwtHeader = serde_json::from_slice(&base64url_decode(header_b64)?)
@@ -166,7 +170,9 @@ fn parse_jwt(
         return Err(XrpcError::auth("JWT audience does not match this service"));
     }
     if claims.lxm.as_deref() != Some(nsid) {
-        return Err(XrpcError::auth("JWT lexicon method does not match this endpoint"));
+        return Err(XrpcError::auth(
+            "JWT lexicon method does not match this endpoint",
+        ));
     }
     if claims.exp <= now_unix - 60 {
         return Err(XrpcError::auth("JWT has expired"));
@@ -261,9 +267,7 @@ impl DidDoc {
         let endpoint = |(id, kind): (&str, &str)| {
             self.service
                 .iter()
-                .find(|service| {
-                    service.id.trim_start_matches('#') == id && service.kind == kind
-                })
+                .find(|service| service.id.trim_start_matches('#') == id && service.kind == kind)
                 .and_then(|service| service.endpoint.as_str())
                 .filter(|endpoint| !endpoint.is_empty())
         };
@@ -333,7 +337,9 @@ fn valid_did_web_authority(authority: &str) -> bool {
         let bytes = label.as_bytes();
         if !bytes[0].is_ascii_alphanumeric()
             || !bytes[bytes.len() - 1].is_ascii_alphanumeric()
-            || !bytes.iter().all(|b| b.is_ascii_alphanumeric() || *b == b'-')
+            || !bytes
+                .iter()
+                .all(|b| b.is_ascii_alphanumeric() || *b == b'-')
         {
             return false;
         }
@@ -387,7 +393,10 @@ async fn fetch_did_doc(url: &str, iss: &str) -> Result<DidDoc, XrpcError> {
     .map_err(|_| XrpcError::auth(format!("failed to resolve DID document for {}", iss)))?;
     let status = resp.status_code();
     if !(200..300).contains(&status) {
-        return Err(XrpcError::auth(format!("unreadable DID document for {}", iss)));
+        return Err(XrpcError::auth(format!(
+            "unreadable DID document for {}",
+            iss
+        )));
     }
     let content_len = resp
         .headers()
@@ -396,14 +405,20 @@ async fn fetch_did_doc(url: &str, iss: &str) -> Result<DidDoc, XrpcError> {
         .flatten()
         .and_then(|v| v.trim().parse::<usize>().ok());
     if content_len.map_or(false, |len| len > MAX_DID_DOC_BYTES) {
-        return Err(XrpcError::auth(format!("oversized DID document for {}", iss)));
+        return Err(XrpcError::auth(format!(
+            "oversized DID document for {}",
+            iss
+        )));
     }
     let bytes = resp
         .bytes()
         .await
         .map_err(|_| XrpcError::auth(format!("unreadable DID document for {}", iss)))?;
     if bytes.len() > MAX_DID_DOC_BYTES {
-        return Err(XrpcError::auth(format!("oversized DID document for {}", iss)));
+        return Err(XrpcError::auth(format!(
+            "oversized DID document for {}",
+            iss
+        )));
     }
     let doc: DidDoc = serde_json::from_slice(&bytes)
         .map_err(|_| XrpcError::auth(format!("unreadable DID document for {}", iss)))?;
@@ -433,8 +448,9 @@ async fn resolve_issuer_key(env: &Env, kv: &KvStore, iss: &str) -> Result<String
     } else {
         let url = did_doc_url_for(env, iss)?;
         let doc = fetch_did_doc(&url, iss).await?;
-        signing_key_from_doc(&doc)
-            .ok_or_else(|| XrpcError::auth(format!("DID document for {} has no signing key", iss)))?
+        signing_key_from_doc(&doc).ok_or_else(|| {
+            XrpcError::auth(format!("DID document for {} has no signing key", iss))
+        })?
     };
 
     key_from_multibase(&multibase)
@@ -488,7 +504,10 @@ fn verify_signature(
             vk.verify_strict(signing_input.as_bytes(), &sig)
                 .map_err(|_| XrpcError::auth("signature verification failed"))
         }
-        _ => Err(XrpcError::auth(format!("unsupported JWT algorithm {:?}", alg))),
+        _ => Err(XrpcError::auth(format!(
+            "unsupported JWT algorithm {:?}",
+            alg
+        ))),
     }
 }
 
@@ -549,19 +568,25 @@ where
     let parsed = parse_jwt(token, nsid, audience, Utc::now().timestamp())?;
     let multibase = resolve(parsed.iss.clone()).await?;
     let (key_alg, key_bytes) = key_from_multibase(&multibase)?;
-    verify_signature(&parsed.alg, key_alg, &key_bytes, &parsed.signing_input, &parsed.signature)?;
+    verify_signature(
+        &parsed.alg,
+        key_alg,
+        &key_bytes,
+        &parsed.signing_input,
+        &parsed.signature,
+    )?;
     Ok(parsed.iss)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use p256::ecdsa::signature::Signer;
     use p256::ecdsa::SigningKey;
+    use p256::ecdsa::signature::Signer;
 
-            fn mint_jwt(signing_key: &SigningKey, iss: &str, aud: &str, lxm: &str, exp: i64) -> String {
-        let header =
-            base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(r#"{"alg":"ES256","typ":"JWT"}"#);
+    fn mint_jwt(signing_key: &SigningKey, iss: &str, aud: &str, lxm: &str, exp: i64) -> String {
+        let header = base64::engine::general_purpose::URL_SAFE_NO_PAD
+            .encode(r#"{"alg":"ES256","typ":"JWT"}"#);
         let payload_obj = format!(
             r#"{{"iss":"{}","aud":"{}","lxm":"{}","exp":{}}}"#,
             iss, aud, lxm, exp
@@ -587,7 +612,7 @@ mod tests {
         SigningKey::from_slice(&[0x42; 32]).unwrap()
     }
 
-            fn resolve_did_key(iss: String) -> impl Future<Output = Result<String, XrpcError>> + 'static {
+    fn resolve_did_key(iss: String) -> impl Future<Output = Result<String, XrpcError>> + 'static {
         async move { Ok(iss.trim_start_matches("did:key:").to_string()) }
     }
 
@@ -643,7 +668,9 @@ mod tests {
     fn varint_ten_byte_overflow_is_rejected() {
         let bytes = vec![0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f];
         assert!(parse_varint(&bytes).is_none());
-        let mut ok = vec![0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01, 0x00];
+        let mut ok = vec![
+            0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01, 0x00,
+        ];
         let (code, rest) = parse_varint(&ok).unwrap();
         assert_eq!(code, u64::MAX);
         assert_eq!(rest.len(), 1);
@@ -808,7 +835,9 @@ mod tests {
 
     #[test]
     fn a_did_key_issuer_is_not_an_account() {
-        assert!(!is_account_did("did:key:zQ3shokFTS3brHcDQrn82RUDfCZESWL1ZdCEJwekUDPQiYBme"));
+        assert!(!is_account_did(
+            "did:key:zQ3shokFTS3brHcDQrn82RUDfCZESWL1ZdCEJwekUDPQiYBme"
+        ));
         assert!(is_account_did("did:plc:abc123"));
         assert!(is_account_did("did:web:sitesd.tangled.network"));
         assert!(!is_account_did("alice.tngl.sh"));

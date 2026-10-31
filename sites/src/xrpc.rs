@@ -1,4 +1,3 @@
-
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -8,7 +7,6 @@ use crate::claim::{self, ClaimError, SitesStore};
 use crate::kvmap;
 use crate::serviceauth::{self, XrpcError};
 use crate::sites;
-
 
 fn render_error(e: XrpcError) -> Result<Response> {
     if e.name == "Internal" {
@@ -21,7 +19,8 @@ fn render_error(e: XrpcError) -> Result<Response> {
 }
 
 fn ok_json(value: serde_json::Value) -> Result<Response, XrpcError> {
-    Response::from_json(&value).map_err(|e| XrpcError::internal(format!("failed to encode response: {}", e)))
+    Response::from_json(&value)
+        .map_err(|e| XrpcError::internal(format!("failed to encode response: {}", e)))
 }
 
 fn internal(msg: String) -> XrpcError {
@@ -85,7 +84,10 @@ fn allowed_tlds(env: &Env) -> Result<Vec<String>, XrpcError> {
 }
 
 fn reserved_labels(env: &Env) -> Vec<String> {
-    let audience = env.var("SITES_AUDIENCE_DID").map(|v| v.to_string()).unwrap_or_default();
+    let audience = env
+        .var("SITES_AUDIENCE_DID")
+        .map(|v| v.to_string())
+        .unwrap_or_default();
     let configured = env
         .var("SITES_RESERVED_LABELS")
         .ok()
@@ -138,7 +140,6 @@ async fn verify_sd(req: &Request, env: &Env, nsid: &str) -> Result<String, XrpcE
     Ok(did)
 }
 
-
 #[derive(Deserialize)]
 struct ClaimDomainBody {
     domain: String,
@@ -181,7 +182,6 @@ struct RecordDeployBody {
     #[serde(default)]
     error: String,
 }
-
 
 async fn handle_claim_domain(mut req: Request, env: &Env) -> Result<Response, XrpcError> {
     let did = verify_caller(&req, env, "org.tangled.temp.site.claimDomain").await?;
@@ -250,14 +250,14 @@ async fn handle_release_domain(mut req: Request, env: &Env) -> Result<Response, 
 
     let store = store(env)?;
 
-                let active = match store.active_domain_for_did(&did).await {
+    let active = match store.active_domain_for_did(&did).await {
         Ok(Some(d)) => d,
         Ok(None) => {
             return Err(XrpcError::new(
                 "DomainNotFound",
                 "No active claim on this domain for this account.",
                 404,
-            ))
+            ));
         }
         Err(e) => return Err(internal(e)),
     };
@@ -280,7 +280,7 @@ async fn handle_release_domain(mut req: Request, env: &Env) -> Result<Response, 
                 "DomainNotFound",
                 "No active claim on this domain for this account.",
                 404,
-            ))
+            ));
         }
         Ok(true) => {}
     }
@@ -306,7 +306,11 @@ async fn handle_release_domain(mut req: Request, env: &Env) -> Result<Response, 
             if let Err(e) =
                 kvmap::delete_r2_prefix(&bucket, &format!("{}/{}/", row.owner_did, row.rkey)).await
             {
-                console_warn!("releaseDomain: R2 cleanup for {} failed: {}", row.repo_did, e);
+                console_warn!(
+                    "releaseDomain: R2 cleanup for {} failed: {}",
+                    row.repo_did,
+                    e
+                );
             }
         }
     }
@@ -314,10 +318,7 @@ async fn handle_release_domain(mut req: Request, env: &Env) -> Result<Response, 
     ok_json(json!({}))
 }
 
-async fn handle_get_domain_claim_for_did(
-    req: Request,
-    env: &Env,
-) -> Result<Response, XrpcError> {
+async fn handle_get_domain_claim_for_did(req: Request, env: &Env) -> Result<Response, XrpcError> {
     let _did = verify_sd(&req, env, "org.tangled.temp.site.getDomainClaimForDid").await?;
     let url = req.url().map_err(|e| internal(e.to_string()))?;
     let Some(target) = query_param(&url, "did") else {
@@ -362,7 +363,11 @@ async fn handle_update_site_config(
         ));
     };
     let Some(dir) = sites::normalize_dir(&body.dir) else {
-        return Err(XrpcError::new("InvalidDirectory", "Invalid directory path.", 400));
+        return Err(XrpcError::new(
+            "InvalidDirectory",
+            "Invalid directory path.",
+            400,
+        ));
     };
 
     // the knot hosting the repo is the authority on who owns it, not d1
@@ -412,7 +417,7 @@ async fn handle_update_site_config(
             }
         })?;
 
-            let kv = env
+    let kv = env
         .kv("SITES")
         .map_err(|_| XrpcError::internal("SITES KV is not configured"))?;
     let mut rebuild_err = None;
@@ -520,7 +525,13 @@ fn trigger_deploy(
             .with_headers(headers)
             .with_body(Some(wasm_bindgen::JsValue::from_str(&payload)));
         let Ok(request) = Request::new_with_init(&url, &init) else {
-            record_unreached(&store, &target, trigger, "the deploy service address is not a URL").await;
+            record_unreached(
+                &store,
+                &target,
+                trigger,
+                "the deploy service address is not a URL",
+            )
+            .await;
             return;
         };
         let sent = match &sitesd {
@@ -584,7 +595,11 @@ async fn record_unreached(
     }
 }
 
-async fn handle_deploy_site(mut req: Request, env: &Env, ctx: &Context) -> Result<Response, XrpcError> {
+async fn handle_deploy_site(
+    mut req: Request,
+    env: &Env,
+    ctx: &Context,
+) -> Result<Response, XrpcError> {
     let did = verify_caller(&req, env, "org.tangled.temp.repo.deploySite").await?;
     let body: RepoDidBody = req
         .json()
@@ -593,7 +608,11 @@ async fn handle_deploy_site(mut req: Request, env: &Env, ctx: &Context) -> Resul
 
     let store = store(env)?;
     let _ = verified_repo(env, &store, &did, &body.repo_did).await?;
-    let Some(dc) = store.deploy_context(&body.repo_did).await.map_err(internal)? else {
+    let Some(dc) = store
+        .deploy_context(&body.repo_did)
+        .await
+        .map_err(internal)?
+    else {
         return Err(XrpcError::new(
             "SiteNotFound",
             "no site configuration for this repository",
@@ -646,7 +665,10 @@ async fn usable_claim(
         )),
         claim::Title::Unverifiable => Err(XrpcError::new(
             "ClaimUnverifiable",
-            format!("the zone that owns {} could not be asked, so this claim cannot be used", domain),
+            format!(
+                "the zone that owns {} could not be asked, so this claim cannot be used",
+                domain
+            ),
             503,
         )),
     }
@@ -660,10 +682,18 @@ async fn verified_signup_handle(env: &Env, did: &str) -> Result<Option<String>, 
     if !claim::is_handle_domain(&declared) {
         return Ok(None);
     }
-    let resolved = claim::resolve_handle(declared.clone())
-        .await
-        .map_err(|e| XrpcError::new("ClaimUnverifiable", format!("handle authority lookup failed: {}", e), 503))?;
-    Ok(claim::self_claimed_handle(did, Some(&declared), resolved.as_deref()))
+    let resolved = claim::resolve_handle(declared.clone()).await.map_err(|e| {
+        XrpcError::new(
+            "ClaimUnverifiable",
+            format!("handle authority lookup failed: {}", e),
+            503,
+        )
+    })?;
+    Ok(claim::self_claimed_handle(
+        did,
+        Some(&declared),
+        resolved.as_deref(),
+    ))
 }
 
 async fn provision_handle_claim(
@@ -794,7 +824,10 @@ async fn authoritative_get(url: &str) -> Result<Response, String> {
     init.with_method(Method::Get)
         .with_redirect(RequestRedirect::Manual);
     let request = Request::new_with_init(url.as_str(), &init).map_err(|e| e.to_string())?;
-    Fetch::Request(request).send().await.map_err(|e| e.to_string())
+    Fetch::Request(request)
+        .send()
+        .await
+        .map_err(|e| e.to_string())
 }
 
 const MAX_DOC_BYTES: u64 = 1024 * 1024;
@@ -810,10 +843,7 @@ fn oversized(what: &str, len: u64) -> XrpcError {
     ))
 }
 
-async fn bounded_json(
-    resp: &mut Response,
-    what: &str,
-) -> Result<serde_json::Value, XrpcError> {
+async fn bounded_json(resp: &mut Response, what: &str) -> Result<serde_json::Value, XrpcError> {
     if let Some(declared) = resp
         .headers()
         .get("content-length")
@@ -887,7 +917,10 @@ async fn repo_proof(env: &Env, repo_did: &str) -> Result<Option<RepoProof>, Xrpc
     }
 
     let mut resp = authoritative_get(&doc_url).await.map_err(|e| {
-        unverifiable(&format!("the DID document for {} could not be read: {}", repo_did, e))
+        unverifiable(&format!(
+            "the DID document for {} could not be read: {}",
+            repo_did, e
+        ))
     })?;
     let status = resp.status_code();
     if status == 404 {
@@ -919,18 +952,15 @@ async fn repo_proof(env: &Env, repo_did: &str) -> Result<Option<RepoProof>, Xrpc
         )));
     };
 
-    let mut url = Url::parse(&format!(
-        "https://{}/xrpc/com.atproto.repo.getRecord",
-        knot
-    ))
-    .map_err(|e| XrpcError::internal(format!("bad knot url: {}", e)))?;
+    let mut url = Url::parse(&format!("https://{}/xrpc/com.atproto.repo.getRecord", knot))
+        .map_err(|e| XrpcError::internal(format!("bad knot url: {}", e)))?;
     url.query_pairs_mut()
         .append_pair("repo", repo_did)
         .append_pair("collection", MANIFEST_COLLECTION)
         .append_pair("rkey", "self");
-    let mut resp = authoritative_get(url.as_str()).await.map_err(|e| {
-        unverifiable(&format!("the knot {} could not be asked: {}", knot, e))
-    })?;
+    let mut resp = authoritative_get(url.as_str())
+        .await
+        .map_err(|e| unverifiable(&format!("the knot {} could not be asked: {}", knot, e)))?;
     let status = resp.status_code();
     if status == 404 {
         return Ok(None);
@@ -968,13 +998,13 @@ fn repo_proof_from_answer(
             return Err(unverifiable(&format!(
                 "the knot {} answered with {} instead of the manifest of {}",
                 knot, uri, repo_did
-            )))
+            )));
         }
         None => {
             return Err(unverifiable(&format!(
                 "the knot {} answered without a record uri",
                 knot
-            )))
+            )));
         }
     }
     let declaration = answer.pointer("/value/declaration");
@@ -1036,10 +1066,7 @@ fn config_identity(proof: &RepoProof, name: &str, rkey: &str, knot: &str) -> Res
 fn unverifiable(message: &str) -> XrpcError {
     XrpcError::new(
         "OwnershipUnverifiable",
-        format!(
-            "{}; refusing to act on the caller's word alone",
-            message
-        ),
+        format!("{}; refusing to act on the caller's word alone", message),
         503,
     )
 }
@@ -1207,7 +1234,7 @@ async fn handle_get_deploy_history(req: Request, env: &Env) -> Result<Response, 
                 "SiteNotFound",
                 "no site configuration for this repository",
                 404,
-            ))
+            ));
         }
     }
 
@@ -1325,14 +1352,14 @@ async fn handle_get_deploy_context(req: Request, env: &Env) -> Result<Response, 
                     "HandleNotOwned",
                     "The domain this site would be published on is not held by the account that owns the repository.",
                     403,
-                ))
+                ));
             }
             claim::Title::Unverifiable => {
                 return Err(XrpcError::new(
                     "ClaimUnverifiable",
                     format!("the zone that owns {} could not be asked", dc.domain),
                     503,
-                ))
+                ));
             }
         }
     }
@@ -1388,7 +1415,6 @@ async fn handle_record_deploy(mut req: Request, env: &Env) -> Result<Response, X
     ok_json(json!({}))
 }
 
-
 pub async fn route(req: Request, env: Env, ctx: Context) -> Result<Response> {
     let url = req.url()?;
     let path = url.path().to_string();
@@ -1397,7 +1423,7 @@ pub async fn route(req: Request, env: Env, ctx: Context) -> Result<Response> {
         return render_error(XrpcError::new("MethodNotFound", "unknown xrpc method", 404));
     }
 
-        let is_query = matches!(
+    let is_query = matches!(
         nsid.as_str(),
         "org.tangled.temp.site.getDomainClaim"
             | "org.tangled.temp.site.getDomainClaimForDid"
@@ -1405,11 +1431,7 @@ pub async fn route(req: Request, env: Env, ctx: Context) -> Result<Response> {
             | "org.tangled.temp.repo.getDeployContext"
             | "org.tangled.temp.repo.getDeployHistory"
     );
-    let want = if is_query {
-        Method::Get
-    } else {
-        Method::Post
-    };
+    let want = if is_query { Method::Get } else { Method::Post };
     if req.method() != want {
         return render_error(XrpcError::new(
             "MethodNotAllowed",
@@ -1425,7 +1447,9 @@ pub async fn route(req: Request, env: Env, ctx: Context) -> Result<Response> {
         "org.tangled.temp.site.getDomainClaimForDid" => {
             handle_get_domain_claim_for_did(req, &env).await
         }
-        "org.tangled.temp.repo.updateSiteConfig" => handle_update_site_config(req, &env, &ctx).await,
+        "org.tangled.temp.repo.updateSiteConfig" => {
+            handle_update_site_config(req, &env, &ctx).await
+        }
         "org.tangled.temp.repo.getSiteConfig" => handle_get_site_config(req, &env).await,
         "org.tangled.temp.repo.getDeployHistory" => handle_get_deploy_history(req, &env).await,
         "org.tangled.temp.repo.deploySite" => handle_deploy_site(req, &env, &ctx).await,
@@ -1449,7 +1473,13 @@ pub async fn route(req: Request, env: Env, ctx: Context) -> Result<Response> {
 mod tests {
     use super::*;
 
-    fn err_name(status: u16, name: &str, caller: &str, stored: Option<&str>, resolved: Option<&str>) {
+    fn err_name(
+        status: u16,
+        name: &str,
+        caller: &str,
+        stored: Option<&str>,
+        resolved: Option<&str>,
+    ) {
         let err = repo_access(caller, stored, resolved).unwrap_err();
         assert_eq!((err.status, err.name), (status, name));
     }
@@ -1471,7 +1501,10 @@ mod tests {
         let repo = "did:plc:repo";
         let knot = "knot1.tangled.sh";
         let uri = "at://did:plc:repo/org.tangled.repo.manifest/self";
-        let answer = manifest(uri, serde_json::json!({"owner": "did:plc:owner", "name": "Site"}));
+        let answer = manifest(
+            uri,
+            serde_json::json!({"owner": "did:plc:owner", "name": "Site"}),
+        );
         assert_eq!(
             repo_proof_from_answer(repo, knot, &answer).unwrap(),
             RepoProof {
@@ -1499,10 +1532,22 @@ mod tests {
                 serde_json::json!({"owner": "did:key:zQ3shokFTS3brHcDQrn82RUDfCZESWL1ZdCEJwekUDPQiYBme", "name": "site"}),
             ),
             manifest(uri, serde_json::json!({"owner": "did:plc:owner"})),
-            manifest(uri, serde_json::json!({"owner": "did:plc:owner", "name": ""})),
-            manifest(uri, serde_json::json!({"owner": "did:plc:owner", "name": "a/b"})),
-            manifest(uri, serde_json::json!({"owner": "did:plc:owner", "name": ".."})),
-            manifest(uri, serde_json::json!({"owner": "did:plc:owner", "name": 7})),
+            manifest(
+                uri,
+                serde_json::json!({"owner": "did:plc:owner", "name": ""}),
+            ),
+            manifest(
+                uri,
+                serde_json::json!({"owner": "did:plc:owner", "name": "a/b"}),
+            ),
+            manifest(
+                uri,
+                serde_json::json!({"owner": "did:plc:owner", "name": ".."}),
+            ),
+            manifest(
+                uri,
+                serde_json::json!({"owner": "did:plc:owner", "name": 7}),
+            ),
             manifest(uri, serde_json::json!("site")),
             serde_json::json!([repo, "did:plc:owner", "site"]),
             serde_json::json!("site"),
@@ -1559,14 +1604,23 @@ mod tests {
         let err = knot_endpoint_for(&doc, "did:plc:other").unwrap_err();
         assert_eq!((err.status, err.name), (503, "OwnershipUnverifiable"));
 
-        let empty = serde_json::from_str::<serviceauth::DidDoc>(r##"{"id":"did:plc:other"}"##).unwrap();
-        assert_eq!(knot_endpoint_for(&empty, "did:plc:repo").unwrap_err().status, 503);
+        let empty =
+            serde_json::from_str::<serviceauth::DidDoc>(r##"{"id":"did:plc:other"}"##).unwrap();
+        assert_eq!(
+            knot_endpoint_for(&empty, "did:plc:repo")
+                .unwrap_err()
+                .status,
+            503
+        );
 
         let no_service = serde_json::from_str::<serviceauth::DidDoc>(
             r##"{"id":"did:plc:repo","service":[{"id":"#other","type":"Other","serviceEndpoint":"https://knot.example"}]}"##,
         )
         .unwrap();
-        assert_eq!(knot_endpoint_for(&no_service, "did:plc:repo").unwrap(), None);
+        assert_eq!(
+            knot_endpoint_for(&no_service, "did:plc:repo").unwrap(),
+            None
+        );
     }
 
     #[test]
@@ -1643,11 +1697,21 @@ mod tests {
             ("Site", "evil-rkey", "knot.gaze.systems", "another rkey"),
             ("Site", "site", "evil.example", "a knot it controls"),
             ("not-the-name", "site", "knot.gaze.systems", "another name"),
-            ("site", "site", "knot.gaze.systems", "the name in another case"),
+            (
+                "site",
+                "site",
+                "knot.gaze.systems",
+                "the name in another case",
+            ),
             ("blog", "evil-rkey", "evil.example", "everything"),
         ] {
             let err = config_identity(&proof, name, rkey, knot).unwrap_err();
-            assert_eq!((err.status, err.name), (409, "RepoIdentityMismatch"), "{}", why);
+            assert_eq!(
+                (err.status, err.name),
+                (409, "RepoIdentityMismatch"),
+                "{}",
+                why
+            );
         }
 
         assert!(config_identity(&proof, "Site", "site", "knot.gaze.systems").is_ok());
@@ -1657,19 +1721,44 @@ mod tests {
     #[test]
     fn a_site_name_is_a_single_path_segment() {
         assert_eq!(site_name("site").as_deref(), Some("site"));
-        assert_eq!(site_name("under_score.ok").as_deref(), Some("under_score.ok"));
+        assert_eq!(
+            site_name("under_score.ok").as_deref(),
+            Some("under_score.ok")
+        );
         assert_eq!(site_name(&"a".repeat(63)).map(|n| n.len()), Some(63));
 
-        for unusable in ["../x", ".hidden", "a/b", "a b", "-lead", "a".repeat(64).as_str(), "..", "a~b", ""] {
+        for unusable in [
+            "../x",
+            ".hidden",
+            "a/b",
+            "a b",
+            "-lead",
+            "a".repeat(64).as_str(),
+            "..",
+            "a~b",
+            "",
+        ] {
             assert_eq!(site_name(unusable), None, "{:?}", unusable);
         }
     }
 
     #[test]
     fn a_repodid_that_is_not_a_did_is_a_bad_request() {
-        for malformed in ["not-a-did", "", "did:plc:", "did:web:", "did:key:z6Mk", "at://did:plc:repo"] {
+        for malformed in [
+            "not-a-did",
+            "",
+            "did:plc:",
+            "did:web:",
+            "did:key:z6Mk",
+            "at://did:plc:repo",
+        ] {
             let err = require_repo_did(malformed).unwrap_err();
-            assert_eq!((err.status, err.name), (400, "InvalidRequest"), "{:?}", malformed);
+            assert_eq!(
+                (err.status, err.name),
+                (400, "InvalidRequest"),
+                "{:?}",
+                malformed
+            );
         }
         assert!(require_repo_did("did:plc:enmgst7mc62p6r72fukc3x3r").is_ok());
         assert!(require_repo_did("did:web:knot.example").is_ok());
@@ -1677,8 +1766,20 @@ mod tests {
 
     #[test]
     fn a_foreign_repodid_is_not_writable_by_its_namer() {
-        err_name(403, "NotOwner", "did:plc:attacker", None, Some("did:plc:victim"));
-        err_name(403, "NotOwner", "did:plc:attacker", Some("did:plc:attacker"), Some("did:plc:victim"));
+        err_name(
+            403,
+            "NotOwner",
+            "did:plc:attacker",
+            None,
+            Some("did:plc:victim"),
+        );
+        err_name(
+            403,
+            "NotOwner",
+            "did:plc:attacker",
+            Some("did:plc:attacker"),
+            Some("did:plc:victim"),
+        );
         err_name(404, "RepoNotFound", "did:plc:attacker", None, None);
     }
 
@@ -1688,7 +1789,10 @@ mod tests {
             |stored: Option<&str>| repo_access("did:plc:alice", stored, Some("did:plc:alice"));
         assert_eq!(access(None).unwrap(), RepoAccess::Owned);
         assert_eq!(access(Some("did:plc:alice")).unwrap(), RepoAccess::Owned);
-        assert_eq!(access(Some("did:plc:attacker")).unwrap(), RepoAccess::Disputed);
+        assert_eq!(
+            access(Some("did:plc:attacker")).unwrap(),
+            RepoAccess::Disputed
+        );
     }
 
     #[test]
@@ -1711,13 +1815,24 @@ mod tests {
             Some("did:plc:victim"),
         );
         assert_eq!(
-            repo_access("did:plc:victim", Some("did:plc:attacker"), Some("did:plc:victim")).unwrap(),
+            repo_access(
+                "did:plc:victim",
+                Some("did:plc:attacker"),
+                Some("did:plc:victim")
+            )
+            .unwrap(),
             RepoAccess::Disputed
         );
         assert_eq!(
             repo_access("did:plc:victim", None, Some("did:plc:victim")).unwrap(),
             RepoAccess::Owned
         );
-        err_name(404, "RepoNotFound", "did:plc:victim", Some("did:plc:victim"), None);
+        err_name(
+            404,
+            "RepoNotFound",
+            "did:plc:victim",
+            Some("did:plc:victim"),
+            None,
+        );
     }
 }

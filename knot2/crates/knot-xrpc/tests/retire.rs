@@ -5,8 +5,8 @@ use common::{World, basic_auth, get_json, serve_router};
 use http::StatusCode;
 use knot_cob::CobStore;
 use knot_cobs::RepoRegistryCob;
-use knot_types::{KnotId, KnotServiceUrl, ObjectFormat, RepoDid, UnixSeconds};
 use knot_runtime::{K256Signer, OsEntropy, Signer as _};
+use knot_types::{KnotId, KnotServiceUrl, ObjectFormat, RepoDid, UnixSeconds};
 
 const FOSTER_SECRET: &str = "foster-pearl";
 const FOSTER_OWNER: &str = "did:plc:boltfulboy";

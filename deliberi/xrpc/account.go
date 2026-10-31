@@ -10,8 +10,8 @@ import (
 	"strings"
 
 	tangled "tangled.org/core/api/org_tangled"
-	appviewemail "tangled.org/core/deliberi/email"
 	db "tangled.org/core/deliberi/db"
+	appviewemail "tangled.org/core/deliberi/email"
 	"tangled.org/core/deliberi/emailtemplate"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )

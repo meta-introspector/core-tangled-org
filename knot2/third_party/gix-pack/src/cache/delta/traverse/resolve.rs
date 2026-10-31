@@ -535,8 +535,7 @@ where
             &delta_bytes[header_ofs..],
         )?;
 
-        let ref_children =
-            forest.claim_ref_children(object_kind, fully_resolved_delta_bytes)?;
+        let ref_children = forest.claim_ref_children(object_kind, fully_resolved_delta_bytes)?;
         if forest.children(child_id).is_empty() && ref_children.is_empty() {
             let mut child_data = forest.data[child_id as usize].clone();
             apply_base(

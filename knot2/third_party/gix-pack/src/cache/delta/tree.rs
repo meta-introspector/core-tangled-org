@@ -156,7 +156,10 @@ impl<T> Tree<T> {
             }
         }
         ref_children.sort_unstable();
-        let claimed = ref_children.iter().map(|_| AtomicBool::new(false)).collect();
+        let claimed = ref_children
+            .iter()
+            .map(|_| AtomicBool::new(false))
+            .collect();
         for index in 0..num_nodes {
             child_start[index + 1] += child_start[index];
         }
@@ -261,7 +264,9 @@ impl<T: Clone> Forest<T> {
         let mut waiting: Vec<Option<Parent>> = (0..self.offsets.len()).map(|_| None).collect();
         let mut stack = Vec::new();
         for (base_id, id) in &self.ref_children {
-            let group_start = self.ref_children.partition_point(|(base, _)| base < base_id);
+            let group_start = self
+                .ref_children
+                .partition_point(|(base, _)| base < base_id);
             if !self.claimed[group_start].load(Ordering::Relaxed) {
                 waiting[*id as usize] = Some(Parent::Ref(*base_id));
                 stack.push(*id);

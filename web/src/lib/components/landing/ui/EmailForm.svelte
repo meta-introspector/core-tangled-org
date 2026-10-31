@@ -55,7 +55,7 @@
 		type="submit"
 		{variant}
 		size="large"
-		class={wide ? "text-shadow-none" : "text-shadow-none typography-paragraph-regular"}
+		class={wide ? "text-shadow-none" : "typography-paragraph-regular text-shadow-none"}
 		{icon}
 		{disabled}>{label}</Button
 	>

@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"log/slog"
 
-	appviewemail "tangled.org/core/deliberi/email"
 	"tangled.org/core/deliberi/config"
+	appviewemail "tangled.org/core/deliberi/email"
 )
 
 type Sender struct {

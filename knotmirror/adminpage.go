@@ -14,11 +14,11 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/go-chi/chi/v5"
-	"tangled.org/core/pagination"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/knotmirror/db"
 	"tangled.org/core/knotmirror/models"
 	"tangled.org/core/knotmirror/xrpc"
+	"tangled.org/core/pagination"
 )
 
 //go:embed templates/*.html

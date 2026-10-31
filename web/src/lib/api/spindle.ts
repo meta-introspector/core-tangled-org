@@ -78,7 +78,10 @@ const durationOf = (workflow: CiDefs.WorkflowRun): number => {
 	return Math.max(0, finished - started);
 };
 
-export const toPipelineSummary = (pipeline: CiDefs.Pipeline, repoDid?: string): PipelineSummary => ({
+export const toPipelineSummary = (
+	pipeline: CiDefs.Pipeline,
+	repoDid?: string
+): PipelineSummary => ({
 	id: pipeline.id,
 	sha: pipeline.commit,
 	createdAt: pipeline.createdAt ?? "",

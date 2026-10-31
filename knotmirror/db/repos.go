@@ -7,8 +7,8 @@ import (
 	"fmt"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"tangled.org/core/pagination"
 	"tangled.org/core/knotmirror/models"
+	"tangled.org/core/pagination"
 )
 
 func UpsertRepo(ctx context.Context, e DBTX, repo *models.Repo) error {

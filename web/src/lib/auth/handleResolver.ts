@@ -74,8 +74,8 @@ export const handleResolverFor = (urls: string[], bobbinUrl: () => string): Hand
 		: urls.length === 1
 			? new XrpcHandleResolver({ serviceUrl: urls[0] as `${string}:${string}` })
 			: new FallbackHandleResolver(
-				urls.map(
-					(url) =>
-						new XrpcHandleResolver({ serviceUrl: url as `${string}:${string}` })
-				)
-			);
+					urls.map(
+						(url) =>
+							new XrpcHandleResolver({ serviceUrl: url as `${string}:${string}` })
+					)
+				);

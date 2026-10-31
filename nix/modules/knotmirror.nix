@@ -231,9 +231,9 @@ in
             Restart = "always";
           };
         };
-        }
+      }
 
-        (mkIf cfg.legacy.enable {
+      (mkIf cfg.legacy.enable {
         assertions = [
           {
             assertion = (cfg.legacy.deliberiUrl == "") == (cfg.legacy.deliberiDid == "");

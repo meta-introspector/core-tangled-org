@@ -16,5 +16,5 @@ export const fontsBase = (base) => ({
 		if (!id.split("?")[0].endsWith(".css") || !code.includes("/fonts/")) return;
 		// in dev the css reaches here already wrapped in a js string, its quotes escaped
 		return code.replace(/url\((\\?["']?)\/fonts\//g, `url($1${base.replace(/\/$/, "")}/fonts/`);
-	},
+	}
 });

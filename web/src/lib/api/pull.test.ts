@@ -50,7 +50,12 @@ describe("pull writes on the knot", () => {
 
 		expect(calls[0].url).toBe(`${bobbin}/xrpc/sh.tangled.git.mergeCommit`);
 		expect(calls[0].body).toEqual({
-			target: { $type: "sh.tangled.git.mergeCommit#target", repo, branch: "main", commit: range.base },
+			target: {
+				$type: "sh.tangled.git.mergeCommit#target",
+				repo,
+				branch: "main",
+				commit: range.base
+			},
 			source: { $type: "sh.tangled.git.mergeCommit#source", repo, commit: range.head },
 			style: "rebase"
 		});

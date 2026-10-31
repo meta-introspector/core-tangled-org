@@ -1,8 +1,7 @@
-
 use serde::Deserialize;
 use worker::*;
 
-use crate::claim::{utc_now_rfc3339, SitesStore};
+use crate::claim::{SitesStore, utc_now_rfc3339};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct RepoRow {
@@ -140,7 +139,7 @@ impl SitesStore {
             }))
     }
 
-                pub async fn update_site_config(
+    pub async fn update_site_config(
         &self,
         repo_did: &str,
         owner_did: &str,
@@ -212,7 +211,7 @@ impl SitesStore {
         Ok(())
     }
 
-            pub async fn delete_repo_and_config(&self, repo_did: &str) -> Result<Option<RepoRow>, String> {
+    pub async fn delete_repo_and_config(&self, repo_did: &str) -> Result<Option<RepoRow>, String> {
         let db = self.d1_db()?;
         let repo = self.get_repo(repo_did).await?;
         let stmts = vec![
@@ -227,7 +226,7 @@ impl SitesStore {
         Ok(repo)
     }
 
-            pub async fn delete_repos_for_owner(&self, owner_did: &str) -> Result<Vec<RepoRow>, String> {
+    pub async fn delete_repos_for_owner(&self, owner_did: &str) -> Result<Vec<RepoRow>, String> {
         let db = self.d1_db()?;
         let stmt = db
             .prepare(
@@ -268,7 +267,7 @@ impl SitesStore {
         Ok(rows)
     }
 
-                pub async fn deploy_context(&self, repo_did: &str) -> Result<Option<DeployContext>, String> {
+    pub async fn deploy_context(&self, repo_did: &str) -> Result<Option<DeployContext>, String> {
         let db = self.d1_db()?;
         #[derive(Deserialize)]
         struct Row {
@@ -307,7 +306,7 @@ impl SitesStore {
             }))
     }
 
-                pub async fn mapping_rows_for_domain(
+    pub async fn mapping_rows_for_domain(
         &self,
         domain: &str,
     ) -> Result<Option<(String, Vec<(String, String, bool)>)>, String> {

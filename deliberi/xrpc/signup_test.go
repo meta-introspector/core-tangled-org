@@ -29,12 +29,12 @@ const testAdminSecret = "test-admin-secret"
 
 // pdsRecorder stubs the PDS endpoints the signup handlers call and records them.
 type pdsRecorder struct {
-	mu            sync.Mutex
-	inviteMints   int
-	createAccount []map[string]any
-	adminDeletes  []string
-	rejectCreate  string
-	preauthorize  []map[string]string
+	mu             sync.Mutex
+	inviteMints    int
+	createAccount  []map[string]any
+	adminDeletes   []string
+	rejectCreate   string
+	preauthorize   []map[string]string
 	noPreauthorize bool
 }
 
