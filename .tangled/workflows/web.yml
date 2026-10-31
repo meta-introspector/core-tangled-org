@@ -14,6 +14,14 @@ image: nixos
 dependencies:
   - nodejs
 
+cache:
+  - key: web-pnpm-store
+    hash:
+      - web/pnpm-lock.yaml
+    fallback: true
+    paths:
+      - web/.pnpm-store
+
 steps:
   - name: install web deps and static assets
     command: |
@@ -21,7 +29,7 @@ steps:
       nix build .#web-static-files --out-link web-static-files &
       nix=$!
       cd web
-      corepack pnpm install --frozen-lockfile
+      corepack pnpm install --frozen-lockfile --store-dir .pnpm-store
       wait "$nix"
       mkdir -p static
       rm -rf static/fonts static/logos
