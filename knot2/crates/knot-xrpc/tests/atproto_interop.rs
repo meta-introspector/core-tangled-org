@@ -21,6 +21,7 @@ async fn go_test(run: &str, env: &[(&str, String)]) {
     let mut command = tokio::process::Command::new("go");
     command
         .arg("test")
+        .arg("-tags=interop")
         .arg("./knot2/interop/")
         .arg("-run")
         .arg(run)
