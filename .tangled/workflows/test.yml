@@ -11,6 +11,8 @@ dependencies:
 
 environment:
   CGO_ENABLED: 1
+  # the image builds on its 2 GiB tmpfs root by default, too small for hydrant-ffi
+  NIX_CONFIG: build-dir = /workspace/.nix-build
 
 steps:
   - name: run linter
