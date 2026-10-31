@@ -42,6 +42,16 @@ environment:
   GIT_CONFIG_KEY_1: "maintenance.auto"
   GIT_CONFIG_VALUE_1: "false"
 
+cache:
+  - key: cargo
+    hash:
+      - Cargo.lock
+    fallback: true
+    paths:
+      - /tangled/home/.cargo/registry/index
+      - /tangled/home/.cargo/registry/cache
+      - target
+
 steps:
   - name: user database for ssh-keygen and ssh
     command: |
@@ -57,3 +67,7 @@ steps:
     command: |
       ulimit -n "$(ulimit -Hn)" &&
       cd knot2 && just instrument-tests
+
+  - name: drop test executables before caching
+    command: |
+      find target/debug/deps -maxdepth 1 -type f -perm -u+x ! -name '*.so' -delete
