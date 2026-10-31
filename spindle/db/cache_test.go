@@ -164,6 +164,55 @@ func TestMarkCacheEntryReadyRefusesWhatCannotFitTheTotal(t *testing.T) {
 	}
 }
 
+func TestRefusedSaveInBatchKeepsOldCache(t *testing.T) {
+	for _, tt := range []struct {
+		name               string
+		maxBytes, maxTotal int64
+		size               int64
+	}{
+		{name: "over the owner cap", maxBytes: 30, size: 40},
+		{name: "over the total cap", maxBytes: 30, maxTotal: 50, size: 25},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			d := newTestDB(t)
+			base := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+			victim := testCacheEntry("victim", "v", "ready", base)
+			old := testCacheEntry("old", "a", "ready", base.Add(time.Minute))
+			pinned := testCacheEntry("pinned", "p", "ready", base)
+			pinned.OwnerDID, pinned.RestoreCount, pinned.SizeBytes = "did:plc:other", 1, 45
+			pending := testCacheEntry("pending", "a", "pending", base.Add(2*time.Minute))
+			pending.SizeBytes = 0
+			for _, entry := range []CacheEntry{victim, old, pinned, pending} {
+				insertTestCacheEntry(t, d, entry)
+			}
+
+			if err := d.ApplyEventBatch(nil, func(tx *EventBatchTx) error {
+				superseded, ready, err := tx.MarkCacheEntryReadyWithChecksum(ctx, pending.ID, tt.size, "", tt.maxBytes, tt.maxTotal, base.Add(3*time.Minute))
+				if err != nil {
+					return err
+				}
+				if ready || len(superseded) != 0 {
+					t.Fatalf("refused save = (%v, %t), want nothing ready or superseded", superseded, ready)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			for id, want := range map[string]string{victim.ID: "ready", old.ID: "ready", pinned.ID: "ready", pending.ID: "pending"} {
+				if got := cacheEntryState(t, d, id); got != want {
+					t.Fatalf("%s state = %q, want %q", id, got, want)
+				}
+			}
+			found, err := d.FindCacheEntry(ctx, old.RepoDID, old.Engine, old.CacheKey, old.CacheHash)
+			if err != nil || found.ID != old.ID {
+				t.Fatalf("restore lookup = %+v, %v; want %q", found, err, old.ID)
+			}
+		})
+	}
+}
+
 func TestCacheEntryLookup(t *testing.T) {
 	ctx := context.Background()
 	d := newTestDB(t)

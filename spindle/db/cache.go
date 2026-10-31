@@ -219,7 +219,7 @@ func markCacheEntryReady(ctx context.Context, tx cacheEntryTx, id string, sizeBy
 				}
 			}
 			if need > 0 {
-				return nil, false, nil
+				return nil, false, unmarkCacheEntries(ctx, tx, superseded)
 			}
 		}
 	}
@@ -230,7 +230,7 @@ func markCacheEntryReady(ctx context.Context, tx cacheEntryTx, id string, sizeBy
 			return nil, false, err
 		}
 		if !fits {
-			return nil, false, nil
+			return nil, false, unmarkCacheEntries(ctx, tx, superseded)
 		}
 		superseded = append(superseded, evicted...)
 	}
@@ -246,6 +246,16 @@ func markCacheEntryReady(ctx context.Context, tx cacheEntryTx, id string, sizeBy
 	ready := updated.Next()
 	updated.Close()
 	return superseded, ready, nil
+}
+
+// a refused save still commits inside the mill's batch tx
+func unmarkCacheEntries(ctx context.Context, tx cacheEntryTx, entries []CacheEntry) error {
+	for _, entry := range entries {
+		if _, err := tx.ExecContext(ctx, `update cache_entries set state = 'ready' where id = ? and state = 'deleting'`, entry.ID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 const (
