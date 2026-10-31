@@ -656,15 +656,15 @@ pub fn build_registry_checkpointed(repos: RepoCount) -> BuiltRegistryWriter {
         .object;
     (1..repos.get()).for_each(|index| {
         let index = RepoIndex::new(index);
-        store
-            .update(
-                &knot_home(),
-                object,
-                &RegistryChange::Register(registration(index)),
-                &signer,
-                UnixSeconds::new(GENESIS_SECONDS + index.get() as i64),
-            )
-            .expect("register repo");
+        register_repo(
+            &store,
+            &knot_home(),
+            object,
+            registration(index),
+            &signer,
+            UnixSeconds::new(GENESIS_SECONDS + index.get() as i64),
+        )
+        .expect("register repo");
     });
 
     BuiltRegistryWriter {
