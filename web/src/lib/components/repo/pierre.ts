@@ -2,6 +2,7 @@
 
 import type { FileDiffOptions, FileOptions, VirtualFileMetrics } from "@pierre/diffs";
 import { browser } from "$app/env";
+import { textCheck } from "#lib/api/blob.ts";
 import diffShadowCSS from "#lib/components/repo/pierreDiff.css?raw";
 import { getSharedHighlighter, SYNTAX_HIGHLIGHTER, SYNTAX_THEME_NAME } from "#lib/syntax.ts";
 import type { WorkerPoolManager } from "@pierre/diffs/worker";
@@ -30,6 +31,27 @@ const PIERRE_BASE_OPTIONS = {
 export const clearPierreRender = (host: HTMLElement): void => {
 	for (const node of [...(host.shadowRoot?.children ?? [])])
 		if (node instanceof HTMLPreElement) node.remove();
+};
+
+// pierre's empty lines hold a lone newline, hence the "" case
+const renderedText = (host: HTMLElement): string =>
+	Array.from(host.shadowRoot?.querySelectorAll("[data-content] > [data-line]") ?? [], (line) =>
+		line.textContent === "\n" ? "" : (line.textContent ?? "")
+	).join("\n");
+
+export const pageText = async (
+	host: HTMLElement,
+	check: string,
+	rawHref: string,
+	fetch: typeof globalThis.fetch = globalThis.fetch
+): Promise<string> => {
+	const text = renderedText(host);
+	if (textCheck(text) === check) return text;
+	const response = await fetch(rawHref);
+	const raw = response.ok ? await response.text() : null;
+	// raw follows the ref, which can move after render, hence the check
+	if (raw === null || textCheck(raw) !== check) throw new Error("file text unavailable");
+	return raw;
 };
 
 // Pierre's CodeView accepts only a strict subset of Diff options.

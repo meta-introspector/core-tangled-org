@@ -1,3 +1,4 @@
+import type { Transporter } from "@sveltejs/kit/hooks";
 import type { CommitSummary } from "#lib/api/repo.ts";
 import { isMarkdownFile } from "#lib/markup/index.ts";
 
@@ -17,7 +18,41 @@ export interface RepoBlobView {
 	defaultView: BlobViewMode;
 	submodule: { name: string; url: string } | null;
 	lastCommit: CommitSummary | null;
+	// only set when contents is null. the browser checks its read-back against it
+	contentsCheck?: string;
 }
+
+// not crypto, a collision only buys the text that is already on screen
+export const textCheck = (text: string): string => {
+	let h1 = 0xdeadbeef;
+	let h2 = 0x41c6ce57;
+	for (let i = 0; i < text.length; i++) {
+		const c = text.charCodeAt(i);
+		h1 = Math.imul(h1 ^ c, 2654435761);
+		h2 = Math.imul(h2 ^ c, 1597334677);
+	}
+	h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+	h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+	return `${text.length}:${(4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)}`;
+};
+
+const inPage = new WeakSet<RepoBlobView>();
+
+// text with \r or NUL never survives pierre's markup
+export const renderedInPage = (blob: RepoBlobView): RepoBlobView => {
+	if (blob.defaultView === "code" && blob.contents !== null && !/[\r\0]/.test(blob.contents))
+		inPage.add(blob);
+	return blob;
+};
+
+export const blobTransport: Transporter<RepoBlobView, [RepoBlobView]> = {
+	encode: (blob) =>
+		inPage.has(blob) &&
+		blob.contents !== null && [
+			{ ...blob, contents: null, contentsCheck: textCheck(blob.contents) }
+		],
+	decode: ([blob]) => blob
+};
 
 // same 1MiB inline cap as the appview's maxBlobSize
 export const MAX_INLINE_SIZE = 1 << 20;

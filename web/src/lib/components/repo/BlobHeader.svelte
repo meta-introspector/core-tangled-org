@@ -47,7 +47,7 @@
 		blame?: boolean;
 		blameLoading?: boolean;
 		blameError?: string | null;
-		copyText?: string | null;
+		copyText?: string | (() => string) | null;
 	}
 
 	let {

@@ -15,7 +15,8 @@
 	interface Props {
 		// used for the header and to infer the highlighting language
 		name: string;
-		contents: string;
+		// null keeps the server markup up, unhydrated, until the text arrives
+		contents: string | null;
 		// pierre's native overflow: wrap keeps highlighting instead of scrolling
 		wrap?: boolean;
 		// forwarded to pierre, fires after every (async-safe) render pass
@@ -58,23 +59,29 @@
 	});
 
 	let instance: File | undefined;
+	// the async re-render reads this and it has to match what's on screen
+	let shown: { name: string; contents: string } | undefined;
+	const file = $derived(contents === null ? undefined : { name, contents });
+	const ready = $derived(file !== undefined);
 
 	// same manual updates as PierreDiff, this effect owns the instance,
 	// a contents swap re-renders in place instead of a shadow dom teardown
 	$effect(() => {
 		const host = element;
-		if (!host) return;
+		const current = ready ? untrack(() => file) : undefined;
+		if (!host || !current) return;
 		// scroll and wrap lay out differently enough in grid to re-hydrate on
 		// toggle, and the toggle is rare
 		const dehydrated = host.shadowRoot?.querySelector("[data-dehydrated]") != null;
 		if (!dehydrated) clearPierreRender(host);
+		shown = current;
 		// pierre hands its re-renders (a finished highlight) to the owner
 		const created: File = new File(options(wrap), undefined, () =>
-			created.render({ file: untrack(() => ({ name, contents })), forceRender: true })
+			created.render({ file: shown ?? current, forceRender: true })
 		);
 		// untracked, the render effect below owns updates
 		untrack(() => {
-			created.hydrate({ file: { name, contents }, fileContainer: host });
+			created.hydrate({ file: current, fileContainer: host });
 			created.setSelectedLines(selectedLines, { notify: false });
 		});
 		instance = created;
@@ -87,14 +94,11 @@
 
 	// hydrate paints the initial file, this pass covers later name/contents
 	// changes
-	let firstRender = true;
 	$effect(() => {
-		const file = { name, contents };
-		if (firstRender) {
-			firstRender = false;
-			return;
-		}
-		untrack(() => instance?.render({ file, forceRender: true }));
+		const next = file;
+		if (!next || (next.name === shown?.name && next.contents === shown.contents)) return;
+		shown = next;
+		untrack(() => instance?.render({ file: next, forceRender: true }));
 	});
 
 	$effect(() => {

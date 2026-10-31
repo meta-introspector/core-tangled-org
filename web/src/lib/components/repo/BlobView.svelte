@@ -9,6 +9,7 @@
 	import { languageForPath } from "#lib/components/repo/languageColors.ts";
 	import LastCommitPanel from "#lib/components/repo/LastCommitPanel.svelte";
 	import PierreFile from "#lib/components/repo/PierreFile.svelte";
+	import { pageText } from "#lib/components/repo/pierre.ts";
 	import { lineAnchor, parseLineAnchor } from "#lib/components/repo/lineAnchor.ts";
 	import { baseName, fileHistoryHref } from "#lib/components/repo/urls.ts";
 	import { createBlame, type BlameSource } from "#lib/components/repo/blame/request.svelte.ts";
@@ -141,6 +142,26 @@
 
 	let codeHost: HTMLElement | undefined = $state();
 
+	// keyed on the blob object so a new file never shows the last one's text
+	let readBack = $state.raw<{ blob: RepoBlobView; text: string } | null>(null);
+	const contents = $derived(blob.contents ?? (readBack?.blob === blob ? readBack.text : null));
+
+	$effect(() => {
+		const host = codeHost?.querySelector<HTMLElement>("diffs-container");
+		const check = blob.contentsCheck;
+		if (!host || !check || contents !== null) return;
+		const read = blob;
+		pageText(host, check, rawHref).then(
+			(text) => (readBack = { blob: read, text }),
+			() => undefined
+		);
+	});
+
+	const copyChecked = (): string => {
+		if (contents === null) throw new Error("file text unavailable");
+		return contents;
+	};
+
 	$effect(() => {
 		const host = codeHost;
 		if (!host || wrap) return;
@@ -170,7 +191,7 @@
 		showBlame={blameSource !== undefined}
 		blameLoading={blameRequest.loading}
 		blameError={blameRequest.error}
-		copyText={blob.contents}
+		copyText={blob.contentsCheck ? copyChecked : blob.contents}
 	/>
 
 	{#if blameRequest.error}
@@ -231,11 +252,11 @@
 			<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
 			{@html blob.renderedHtml}
 		</div>
-	{:else if blob.contents !== null}
+	{:else if contents !== null || blob.contentsCheck}
 		<div bind:this={codeHost}>
 			<PierreFile
 				name={fileName}
-				contents={blob.contents}
+				{contents}
 				{wrap}
 				{onPostRender}
 				blame={blame ? blameRequest.runs : undefined}
