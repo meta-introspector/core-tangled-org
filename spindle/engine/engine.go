@@ -681,8 +681,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 						trackedStore = nil
 					}
 				}
-				// dont save on timeouts, their context is already dead
-				saveCaches := func(failed bool) {
+				saveCaches := func(ctx context.Context, failed bool) {
 					if trackedStore == nil || !cachesSupported {
 						return
 					}
@@ -696,7 +695,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 						return
 					}
 					wfLogger.ControlWriter(CacheSaveStepIdx, CacheSaveStep, models.StepStatusStart).Write([]byte{0})
-					if err := cacheRunner.SaveCache(wfCtx, wid, &w, trackedStore, toSave, wfLogger); err != nil {
+					if err := cacheRunner.SaveCache(ctx, wid, &w, trackedStore, toSave, wfLogger); err != nil {
 						l.Warn("cache save failed", "wid", wid, "err", err)
 					}
 					wfLogger.ControlWriter(CacheSaveStepIdx, CacheSaveStep, models.StepStatusEnd).Write([]byte{0})
@@ -755,8 +754,14 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					}
 
 					if err != nil {
-						if !errors.Is(err, ErrTimedOut) && !errors.Is(wfCtx.Err(), context.DeadlineExceeded) && !isCanceled(wfCtx) {
-							saveCaches(true)
+						switch stepResult {
+						case "failure":
+							saveCaches(wfCtx, true)
+						case "timeout":
+							// wfCtx is at or past its deadline
+							saveCtx, cancelSave := context.WithTimeout(context.WithoutCancel(wfCtx), CacheSaveTimeout)
+							saveCaches(saveCtx, true)
+							cancelSave()
 						}
 						cleanupCaches()
 						if !remoteStatus {
@@ -766,7 +771,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					}
 				}
 
-				saveCaches(false)
+				saveCaches(wfCtx, false)
 				cleanupCaches()
 
 				if isCanceled(wfCtx) {

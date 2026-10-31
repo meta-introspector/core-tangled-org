@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -829,6 +830,128 @@ func TestHandleCommitRejectsCachesAndSecretsForForkSource(t *testing.T) {
 	}
 	if got := <-inner.secrets; len(got) != 0 {
 		t.Fatalf("fork secrets = %+v, want none", got)
+	}
+}
+
+type timeoutCacheEngine struct {
+	*fakeEngine
+	events []string
+}
+
+func (e *timeoutCacheEngine) DestroyWorkflow(context.Context, models.WorkflowId) error {
+	e.events = append(e.events, "destroy")
+	return nil
+}
+
+func (e *timeoutCacheEngine) WorkflowTimeout() time.Duration { return 100 * time.Millisecond }
+
+func (e *timeoutCacheEngine) RunStep(ctx context.Context, _ models.WorkflowId, _ *models.Workflow, _ int, _ []secrets.UnlockedSecret, _ models.WorkflowLogger) error {
+	<-ctx.Done()
+	return engine.ErrTimedOut
+}
+
+func (e *timeoutCacheEngine) RestoreCache(context.Context, models.WorkflowId, *models.Workflow, storage.Storage, []models.CacheBinding, models.WorkflowLogger) error {
+	return nil
+}
+
+func (e *timeoutCacheEngine) SaveCache(ctx context.Context, _ models.WorkflowId, _ *models.Workflow, store storage.Storage, caches []models.CacheBinding, _ models.WorkflowLogger) error {
+	for _, c := range caches {
+		if err := store.Put(ctx, c.SaveKey, strings.NewReader("archive")); err != nil {
+			return err
+		}
+	}
+	e.events = append(e.events, "save")
+	return nil
+}
+
+func TestCommittedWorkflowSavesAlwaysCacheAfterTimeout(t *testing.T) {
+	d := testDB(t)
+	n := notifier.New()
+	cache, err := storage.NewDisk(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc := newCaptureEncoder()
+	e := &Executor{
+		db:             d,
+		n:              &n,
+		l:              slog.New(slog.NewTextHandler(io.Discard, nil)),
+		active:         make(map[string]*reservation),
+		maxOutboxBytes: 10 * 1024 * 1024,
+		cfg:            &config.Config{Server: config.Server{LogDir: t.TempDir()}},
+		cache:          cache,
+		enc:            enc,
+	}
+	if err := e.initOutbox(); err != nil {
+		t.Fatal(err)
+	}
+	e.lifecycleCtx = context.Background()
+
+	repoDid, err := syntax.ParseDID("did:plc:target")
+	if err != nil {
+		t.Fatal(err)
+	}
+	alwaysID := "11111111-1111-4111-8111-111111111111"
+	onSuccessID := "22222222-2222-4222-8222-222222222222"
+	inner := &timeoutCacheEngine{fakeEngine: &fakeEngine{}}
+	res := &reservation{
+		leaseID:    "lease-1",
+		wid:        models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"},
+		realEngine: inner,
+		slot:       &fakeSlot{},
+		wf: &models.Workflow{
+			Name:  "build",
+			Steps: []models.Step{fakeStep{}},
+			Caches: []models.CacheEntry{
+				{Key: "always", Paths: []string{"a"}, When: "always"},
+				{Key: "on-success", Paths: []string{"b"}},
+			},
+		},
+		pipeline: &models.Pipeline{RepoDid: repoDid, TrustedSource: true},
+	}
+	e.active[res.leaseID] = res
+
+	e.handleCommit(context.Background(), &millv1.CommitLease{
+		LeaseId: res.leaseID,
+		CacheBindings: []*millv1.CacheBinding{
+			{EntryIndex: 0, SaveId: alwaysID, SaveKey: "objects/" + repoDid.String() + "/" + alwaysID},
+			{EntryIndex: 1, SaveId: onSuccessID, SaveKey: "objects/" + repoDid.String() + "/" + onSuccessID},
+		},
+	})
+	if got := (<-enc.messages).GetCommitted().GetLeaseId(); got != res.leaseID {
+		t.Fatalf("Committed lease = %q, want %q", got, res.leaseID)
+	}
+	go func() {
+		for range enc.messages {
+		}
+	}()
+	e.jobsWG.Wait()
+
+	if status, err := d.GetStatus(res.wid); err != nil || status != models.StatusKindTimeout {
+		t.Fatalf("status = %s, %v, want timeout", status, err)
+	}
+	if !slices.Equal(inner.events, []string{"save", "destroy"}) {
+		t.Fatalf("events = %v, want save then a single destroy", inner.events)
+	}
+	rows, err := d.ListOutboxRows()
+	if err != nil {
+		t.Fatal(err)
+	}
+	updates := map[string]millv1.CacheUpdateAction{}
+	for _, row := range rows {
+		ev, err := decodeEvent(row.Payload, row.Seqno)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if u := ev.GetCacheUpdate(); u != nil {
+			updates[u.GetId()] = u.GetAction()
+		}
+	}
+	if updates[alwaysID] != millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_STORED {
+		t.Fatalf("always cache update = %v, want stored", updates[alwaysID])
+	}
+	if updates[onSuccessID] == millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_STORED {
+		t.Fatal("on-success cache was stored after a timeout")
 	}
 }
 

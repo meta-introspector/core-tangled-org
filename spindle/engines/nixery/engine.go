@@ -363,7 +363,7 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 		extraHosts = append(extraHosts, h+":host-gateway")
 	}
 
-	keepaliveTimeout := e.WorkflowTimeout() + 5*time.Minute
+	keepaliveTimeout := e.WorkflowTimeout() + engine.CacheSaveTimeout
 	if keepaliveTimeout <= 0 {
 		keepaliveTimeout = 2 * time.Hour
 	}

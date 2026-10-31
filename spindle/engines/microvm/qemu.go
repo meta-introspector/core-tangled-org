@@ -244,7 +244,8 @@ func StartQEMU(ctx context.Context, cfg QEMUConfig, logger *slog.Logger) (VMHand
 		return nil, err
 	}
 
-	cmd, slirpNet, err := qemuCommand(ctx, qemuBinary, args, cfg.Image, workDir, cfg.Dev, qmpFile)
+	// only Close stops qemu: a timed-out run still saves its caches through the guest
+	cmd, slirpNet, err := qemuCommand(context.WithoutCancel(ctx), qemuBinary, args, cfg.Image, workDir, cfg.Dev, qmpFile)
 	if err != nil {
 		return nil, err
 	}
