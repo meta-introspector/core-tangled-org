@@ -1066,7 +1066,7 @@ pub(crate) fn convert_seeded(
             .entry(version.address.collection().clone())
             .or_default();
         let number = match seeded_number
-            .filter(|number| !taken.get(number).is_some_and(|at| at != &version.address))
+            .filter(|number| taken.get(number).is_none_or(|at| at == &version.address))
         {
             _ if version.address.collection() == &ticket_collection() => {
                 let rkey = version.address.rkey().as_str();
