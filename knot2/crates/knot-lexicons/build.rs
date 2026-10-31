@@ -12,15 +12,20 @@ const GENERATED_ROOT_FILE: &str = "_lex_root.rs";
 const SKIPPED_SEGMENTS: [&str; 2] = ["temp", "legacy"];
 
 fn main() -> Result<()> {
-    let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
-    let workspace_root = manifest_dir
-        .parent()
-        .and_then(Path::parent)
-        .and_then(Path::parent)
-        .context("resolve workspace root from manifest dir")?
-        .to_path_buf();
-    let lexicons_dir = workspace_root.join(LEXICONS_SUBDIR);
+    let lexicons_dir = match std::env::var("TANGLED_LEXICONS_DIR") {
+        Ok(dir) => PathBuf::from(dir),
+        Err(_) => {
+            let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
+            manifest_dir
+                .parent()
+                .and_then(Path::parent)
+                .and_then(Path::parent)
+                .context("resolve workspace root from manifest dir")?
+                .join(LEXICONS_SUBDIR)
+        }
+    };
 
+    println!("cargo:rerun-if-env-changed=TANGLED_LEXICONS_DIR");
     println!("cargo:rerun-if-changed={}", lexicons_dir.display());
     println!("cargo:rerun-if-changed=build.rs");
 
