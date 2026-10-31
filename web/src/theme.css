@@ -346,76 +346,76 @@
 
 @utility typography-heading-0 {
 	font-size: 5rem;
-	line-height: 5rem;
+	line-height: 1;
 	font-weight: 600;
 	letter-spacing: -0.25px;
 }
 
 @utility typography-heading-1 {
 	font-size: 3rem;
-	line-height: 3.5rem;
+	line-height: 1.1667;
 	font-weight: 500;
 }
 
 @utility typography-heading-2 {
 	font-size: 1.875rem;
-	line-height: 2.25rem;
+	line-height: 1.2;
 	font-weight: 600;
 }
 
 @utility typography-heading-3 {
 	font-size: 1.5rem;
-	line-height: 1.875rem;
+	line-height: 1.25;
 	font-weight: 500;
 }
 
 @utility typography-heading-4 {
 	font-size: 1.25rem;
-	line-height: 1.75rem;
+	line-height: 1.4;
 	font-weight: 500;
 }
 
 @utility typography-paragraph-large {
 	font-size: 1rem;
-	line-height: 1.625rem;
+	line-height: 1.625;
 }
 
 @utility typography-paragraph-body {
 	font-size: 0.9375rem;
-	line-height: 1.5rem;
+	line-height: 1.6;
 }
 
 @utility typography-paragraph-regular {
 	font-size: 0.8125rem;
-	line-height: 1.25rem;
+	line-height: 1.5385;
 }
 
 @utility typography-paragraph-small {
 	font-size: 0.75rem;
-	line-height: 1rem;
+	line-height: 1.3333;
 }
 
 @utility typography-paragraph-mini {
 	font-size: 0.625rem;
-	line-height: 1rem;
+	line-height: 1.6;
 }
 
 @utility typography-monospace-large {
 	@apply font-mono;
 	font-size: 1rem;
-	line-height: 1.5rem;
+	line-height: 1.5;
 }
 
 @utility typography-monospace-regular {
 	@apply font-mono;
 	font-size: 0.8125rem;
-	line-height: 1.25rem;
+	line-height: 1.5385;
 }
 
 @utility typography-monospace-small {
 	@apply font-mono;
 	font-size: 0.75rem;
-	line-height: 1rem;
+	line-height: 1.3333;
 }
 
 @utility popover-transition {

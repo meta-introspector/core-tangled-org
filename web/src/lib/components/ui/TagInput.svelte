@@ -32,7 +32,7 @@
 				mini: {
 					icon: "ml-0.5",
 					spinner: "m-0.5",
-					chip: "h-4 gap-1 pr-px pl-1 text-[10px]/3",
+					chip: "h-4 gap-1 pr-px pl-1 text-[0.625rem]/[1.2]",
 					remove: "size-3",
 					list: "gap-2xs",
 					draftItem: "basis-16",
