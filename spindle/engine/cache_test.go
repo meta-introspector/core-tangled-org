@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -602,3 +603,183 @@ func TestCacheBindingSaveOn(t *testing.T) {
 }
 
 var _ storage.Storage = (*fakeStorage)(nil)
+
+// commits files into the repo the controller reads for did and returns the new sha
+func cacheTestCommitter(t *testing.T, repoDir, did string) func(map[string]string) string {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not available")
+	}
+	dir := filepath.Join(repoDir, did)
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.email=t@t", "-c", "user.name=t"}, args...)...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git("init", "-q")
+	return func(files map[string]string) string {
+		t.Helper()
+		for name, content := range files {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		git("add", ".")
+		git("commit", "-qm", "c")
+		return git("rev-parse", "HEAD")
+	}
+}
+
+func planRun(t *testing.T, controller CacheController, repoDid syntax.DID, workflowName, ref, sha string, caches []models.CacheEntry) []models.CacheBinding {
+	t.Helper()
+	trigger := &workflow.TriggerMetadata{Kind: "push", Push: &workflow.PushTriggerData{Ref: ref, NewSha: sha}}
+	if strings.HasPrefix(ref, "at://") {
+		trigger = &workflow.TriggerMetadata{Kind: "pull_request", PullRequest: &workflow.PullRequestTriggerData{Pull: &ref, SourceSha: sha}}
+	}
+	bindings, err := controller.Plan(context.Background(), &models.Pipeline{RepoDid: repoDid, TriggerMetadata: trigger},
+		&models.Workflow{Name: workflowName, Engine: "microvm", Caches: caches})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bindings
+}
+
+func saveCaches(t *testing.T, base *fakeStorage, controller CacheController, bindings []models.CacheBinding) {
+	t.Helper()
+	store := newTrackedCacheStore(base, controller, discardLogger, bindings)
+	for _, b := range bindings {
+		if b.SaveKey == "" {
+			t.Fatalf("no save reserved for %q", b.Key)
+		}
+		if err := store.Put(context.Background(), b.SaveKey, strings.NewReader(b.Key)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// one pipeline run with a single cache entry; commit is what lands in the repo before it runs
+type cacheRun struct {
+	repo     string
+	workflow string
+	ref      string
+	key      string
+	fallback bool
+	commit   map[string]string
+}
+
+func TestCacheLookupAcrossRuns(t *testing.T) {
+	const (
+		repoA = "did:plc:repo"
+		repoB = "did:plc:other"
+		main  = "refs/heads/main"
+		pullA = "at://did:plc:repo/org.tangled.track.ticket/3kpull0000001"
+		pullB = "at://did:plc:repo/org.tangled.track.ticket/3kpull0000002"
+		miss  = -1
+	)
+	deps := cacheRun{repo: repoA, workflow: "build.yml", ref: main, key: "deps"}
+	with := func(r cacheRun, edit func(*cacheRun)) cacheRun { edit(&r); return r }
+	nextCommit := map[string]string{"main.go": "changed"}
+	bumped := map[string]string{"go.sum": "v2"}
+
+	for _, c := range []struct {
+		name  string
+		saves []cacheRun
+		next  cacheRun
+		want  int
+	}{
+		{"rerun of the same commit", []cacheRun{deps}, deps, 0},
+		{"next commit, same lockfile", []cacheRun{deps}, with(deps, func(r *cacheRun) { r.commit = nextCommit }), 0},
+		{"lockfile changed, no fallback", []cacheRun{deps}, with(deps, func(r *cacheRun) { r.commit = bumped }), miss},
+		{"lockfile changed, fallback", []cacheRun{deps}, with(deps, func(r *cacheRun) { r.commit, r.fallback = bumped, true }), 0},
+		{"fallback skips a newer entry of another key",
+			[]cacheRun{deps, with(deps, func(r *cacheRun) { r.key = "tools" })},
+			with(deps, func(r *cacheRun) { r.commit, r.fallback = bumped, true }), 0},
+		{"fallback never takes another key",
+			[]cacheRun{with(deps, func(r *cacheRun) { r.key = "tools" })},
+			with(deps, func(r *cacheRun) { r.commit, r.fallback = bumped, true }), miss},
+		{"other workflow", []cacheRun{deps}, with(deps, func(r *cacheRun) { r.workflow, r.commit = "test.yml", nextCommit }), miss},
+		{"other workflow, fallback", []cacheRun{deps}, with(deps, func(r *cacheRun) { r.workflow, r.commit, r.fallback = "test.yml", bumped, true }), miss},
+		{"other ref", []cacheRun{deps}, with(deps, func(r *cacheRun) { r.ref, r.commit = "refs/heads/dev", nextCommit }), miss},
+		{"other ref, fallback", []cacheRun{deps}, with(deps, func(r *cacheRun) { r.ref, r.commit, r.fallback = "refs/heads/dev", bumped, true }), miss},
+		{"other repo", []cacheRun{deps}, with(deps, func(r *cacheRun) { r.repo, r.commit = repoB, nextCommit }), miss},
+		{"other repo, fallback", []cacheRun{deps}, with(deps, func(r *cacheRun) { r.repo, r.commit, r.fallback = repoB, bumped, true }), miss},
+		{"pull without a source branch, next commit",
+			[]cacheRun{with(deps, func(r *cacheRun) { r.ref = pullA })},
+			with(deps, func(r *cacheRun) { r.ref, r.commit = pullA, nextCommit }), 0},
+		{"another pull without a source branch",
+			[]cacheRun{with(deps, func(r *cacheRun) { r.ref = pullA })},
+			with(deps, func(r *cacheRun) { r.ref, r.commit = pullB, nextCommit }), miss},
+		{"branch push after a pull without a source branch",
+			[]cacheRun{with(deps, func(r *cacheRun) { r.ref = pullA })},
+			with(deps, func(r *cacheRun) { r.ref, r.commit = "refs/heads/", nextCommit }), miss},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			d := newCacheTestDB(t)
+			repoDir := t.TempDir()
+			commits := map[string]func(map[string]string) string{}
+			heads := map[string]string{}
+			for i, did := range []string{repoA, repoB} {
+				if err := d.AddRepo(db.Repo{Knot: "knot.example", Owner: "did:plc:owner", Rkey: syntax.RecordKey(fmt.Sprint("repo", i)), RepoDid: syntax.DID(did)}); err != nil {
+					t.Fatal(err)
+				}
+				commits[did] = cacheTestCommitter(t, repoDir, did)
+				heads[did] = commits[did](map[string]string{"go.sum": "v1"})
+			}
+			base := &fakeStorage{objects: make(map[string][]byte)}
+			controller := NewLocalCacheController(d, base, repoDir, 0, 0, 0, discardLogger)
+			plan := func(r cacheRun) models.CacheBinding {
+				if r.commit != nil {
+					heads[r.repo] = commits[r.repo](r.commit)
+				}
+				entry := models.CacheEntry{Key: r.key, Hash: []string{"go.sum"}, Fallback: r.fallback, Paths: []string{r.key}}
+				return planRun(t, controller, syntax.DID(r.repo), r.workflow, r.ref, heads[r.repo], []models.CacheEntry{entry})[0]
+			}
+
+			var saved []models.CacheBinding
+			for _, r := range c.saves {
+				b := plan(r)
+				saveCaches(t, base, controller, []models.CacheBinding{b})
+				saved = append(saved, b)
+			}
+			got := plan(c.next)
+			if c.want == miss {
+				if got.RestoreID != "" {
+					t.Fatalf("restored %q (%s), want a miss", got.RestoreID, base.objects[got.RestoreKey])
+				}
+				return
+			}
+			want := saved[c.want]
+			wantName := ""
+			if want.Hash != got.Hash {
+				wantName = want.Key + "-" + want.Hash
+			}
+			if got.RestoreID != want.SaveID || got.RestoreName != wantName {
+				t.Fatalf("restore = %q %q (%s), want %q %q", got.RestoreID, got.RestoreName, base.objects[got.RestoreKey], want.SaveID, wantName)
+			}
+		})
+	}
+}
+
+func TestCacheSaveSupersedesThePreviousCommit(t *testing.T) {
+	d := newCacheTestDB(t)
+	repoDid, _ := addCacheTestRepo(t, d)
+	repoDir := t.TempDir()
+	commit := cacheTestCommitter(t, repoDir, repoDid.String())
+	base := &fakeStorage{objects: make(map[string][]byte)}
+	controller := NewLocalCacheController(d, base, repoDir, 0, 0, 0, discardLogger)
+	caches := []models.CacheEntry{{Key: "deps", Hash: []string{"go.sum"}, Paths: []string{"deps"}}}
+
+	first := planRun(t, controller, repoDid, "build.yml", "refs/heads/main", commit(map[string]string{"go.sum": "v1", "main.go": "a"}), caches)
+	saveCaches(t, base, controller, first)
+	saveCaches(t, base, controller, planRun(t, controller, repoDid, "build.yml", "refs/heads/main", commit(map[string]string{"main.go": "b"}), caches))
+	if cacheTestEntryExists(t, d, first[0].SaveID) || base.has(first[0].SaveKey) {
+		t.Fatal("a save on the next commit kept the previous generation")
+	}
+}

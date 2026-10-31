@@ -397,13 +397,6 @@ func (d *DB) FindFallbackCacheEntry(ctx context.Context, repoDID, engine, key, e
 		order by created_at desc
 		limit 1`, repoDID, engine, key, excludeHash))
 }
-func (d *DB) FindFallbackCacheEntryForIdentity(ctx context.Context, repoDID, engine, prefix, excludeHash string) (*CacheEntry, error) {
-	return scanCacheEntry(d.QueryRowContext(ctx, `
-		select `+cacheEntryColumns+` from cache_entries
-		where repo_did = ? and engine = ? and cache_key like ? || '%'
-			and cache_hash <> ? and cache_hash <> '' and state = 'ready'
-		order by created_at desc limit 1`, repoDID, engine, prefix, excludeHash))
-}
 
 func (d *DB) BeginCacheRestore(ctx context.Context, id string) (bool, error) {
 	result, err := d.ExecContext(ctx, `update cache_entries set restore_count = restore_count + 1 where id = ? and state = 'ready'`, id)

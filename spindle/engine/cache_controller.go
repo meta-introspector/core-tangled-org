@@ -154,8 +154,8 @@ func gitBlobId(ctx context.Context, repoPath, rev, path string) (string, error) 
 	}
 	return strings.TrimSpace(string(out)), nil
 }
-func cacheIdentityKey(workflowName, ref, rev, key string) string {
-	return url.PathEscape(workflowName) + ":" + url.PathEscape(ref) + ":" + url.PathEscape(rev) + ":" + key
+func cacheIdentityKey(workflowName, ref, key string) string {
+	return url.PathEscape(workflowName) + ":" + url.PathEscape(ref) + ":" + key
 }
 
 func pipelineRef(metadata *workflow.TriggerMetadata) string {
@@ -188,11 +188,11 @@ func resolveCachesIdentity(ctx context.Context, l *slog.Logger, index *db.DB, re
 		if len(entry.Hash) > 0 && repoPath != "" {
 			hash, _ = hashKeyFiles(ctx, repoPath, rev, entry.Hash)
 		}
-		lookupKey := cacheIdentityKey(workflowName, ref, rev, entry.Key)
+		lookupKey := cacheIdentityKey(workflowName, ref, entry.Key)
 		b := models.CacheBinding{EntryIndex: i, Paths: entry.Paths, Key: entry.Key, Hash: hash, CompressionLevel: entry.CompressionLevel, When: entry.When}
 		found, err := index.FindCacheEntry(ctx, repoDID, engine, lookupKey, hash)
 		if errors.Is(err, sql.ErrNoRows) && entry.Fallback && hash != "" {
-			found, err = index.FindFallbackCacheEntryForIdentity(ctx, repoDID, engine, url.PathEscape(workflowName)+":"+url.PathEscape(ref)+":", hash)
+			found, err = index.FindFallbackCacheEntry(ctx, repoDID, engine, lookupKey, hash)
 			if err == nil {
 				b.RestoreName = entry.Key + "-" + found.CacheHash
 			}
@@ -248,7 +248,7 @@ func (c *localCacheController) Plan(ctx context.Context, pipeline *models.Pipeli
 		id := uuid.NewString()
 		cacheKey := bindings[i].Key
 		if workflow.Name != "" || pipeline.TriggerMetadata != nil {
-			cacheKey = cacheIdentityKey(workflow.Name, pipelineRef(pipeline.TriggerMetadata), rev, cacheKey)
+			cacheKey = cacheIdentityKey(workflow.Name, pipelineRef(pipeline.TriggerMetadata), cacheKey)
 		}
 		saveKey, err := models.CacheObjectKey(pipeline.RepoDid.String(), id)
 		if err != nil {

@@ -373,8 +373,8 @@ paths are archived again and stored.
 - `key`: **required**. Name the cache is saved under: letters, digits,
   `.`, `_` and `-`, starting with a letter or digit, at most 128
   characters. Keys must be unique within a workflow. Entries are scoped
-  to the repository and engine, and each saved entry is tagged with the
-  workflow file, ref and commit that produced it.
+  to the repository, engine, workflow file and ref, and carry over from
+  one commit to the next.
 - `hash`: **optional** list of repo files (lockfiles, manifests) whose
   content is folded into the entry. The entry is stored as
   `<key>-<hash of those files>`, so editing `go.sum` invalidates the cache
