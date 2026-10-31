@@ -19,5 +19,7 @@ steps:
 
   - name: run all tests
     command: |
-      export CGO_LDFLAGS="-L$(nix build .#hydrant-ffi --no-link --print-out-paths)/lib"
+      set -e
+      ffi=$(nix build .#hydrant-ffi --no-link --print-out-paths)
+      export CGO_LDFLAGS="-L$ffi/lib"
       go test -v ./...
