@@ -1,5 +1,4 @@
-# Regenerate nix/Cargo.nix after Cargo.lock changes:
-#   nix run github:nix-community/crate2nix -- generate -f ./Cargo.toml -o ./nix/Cargo.nix
+# Regenerate nix/Cargo.nix after Cargo.lock changes: nix run .#cargo-nix
 {
   callPackage,
   rustc,
