@@ -34,7 +34,21 @@ environment:
   CARGO_PROFILE_TEST_DEBUG: "0"
   RUST_BACKTRACE: "1"
 
+cache:
+  - key: cargo
+    hash:
+      - Cargo.lock
+    fallback: true
+    paths:
+      - /tangled/home/.cargo/registry/index
+      - /tangled/home/.cargo/registry/cache
+      - target
+
 steps:
   - name: bobbin and shuttle tests
     command: |
       cargo test --locked -p 'bobbin*' -p shuttle
+
+  - name: drop test executables before caching
+    command: |
+      find target/debug/deps -maxdepth 1 -type f -perm -u+x ! -name '*.so' -delete
