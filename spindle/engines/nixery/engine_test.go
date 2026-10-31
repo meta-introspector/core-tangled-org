@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/client"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/models"
 )
@@ -118,5 +120,98 @@ func TestAwaitExecReturnsStreamErrors(t *testing.T) {
 	broken := errors.New("stream broke")
 	if err := awaitExec(context.Background(), failingStream{err: broken}, func() {}); !errors.Is(err, broken) {
 		t.Fatalf("awaitExec() = %v, want %v", err, broken)
+	}
+}
+
+type fakeContainers struct {
+	client.APIClient
+	stopErr error
+	removed chan removeCall
+	release chan struct{}
+}
+
+type removeCall struct {
+	id       string
+	opts     container.RemoveOptions
+	deadline time.Time
+}
+
+func newFakeContainers() *fakeContainers {
+	return &fakeContainers{removed: make(chan removeCall, 8), release: make(chan struct{})}
+}
+
+func (d *fakeContainers) ContainerStop(context.Context, string, container.StopOptions) error {
+	return d.stopErr
+}
+
+func (d *fakeContainers) ContainerRemove(ctx context.Context, id string, opts container.RemoveOptions) error {
+	deadline, _ := ctx.Deadline()
+	d.removed <- removeCall{id: id, opts: opts, deadline: deadline}
+	select {
+	case <-d.release:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func waitRemove(t *testing.T, d *fakeContainers) removeCall {
+	t.Helper()
+	select {
+	case c := <-d.removed:
+		return c
+	case <-time.After(5 * time.Second):
+		t.Fatal("container was never removed")
+		return removeCall{}
+	}
+}
+
+func TestDestroyWorkflowRemovesTheContainerWhenStopFails(t *testing.T) {
+	e, err := New(context.Background(), &config.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	docker := newFakeContainers()
+	close(docker.release)
+	docker.stopErr = context.DeadlineExceeded
+	e.docker = docker
+
+	wid := models.WorkflowId{PipelineId: "pipeline", Name: "build.yml"}
+	e.registerContainerCleanup(wid, "abc")
+	if err := e.DestroyWorkflow(context.Background(), wid); err != nil {
+		t.Fatal(err)
+	}
+
+	if c := waitRemove(t, docker); c.id != "abc" || !c.opts.Force {
+		t.Fatalf("removed %q with force=%v, want abc forced", c.id, c.opts.Force)
+	}
+}
+
+func TestDestroyWorkflowDoesNotWaitOnASlowRemove(t *testing.T) {
+	e, err := New(context.Background(), &config.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	docker := newFakeContainers()
+	defer close(docker.release)
+	e.docker = docker
+
+	wid := models.WorkflowId{PipelineId: "pipeline", Name: "build.yml"}
+	e.registerContainerCleanup(wid, "abc")
+
+	destroyed := make(chan struct{})
+	go func() {
+		e.DestroyWorkflow(context.Background(), wid)
+		close(destroyed)
+	}()
+
+	c := waitRemove(t, docker)
+	if left := time.Until(c.deadline); left <= teardownTimeout {
+		t.Fatalf("remove has %v left, want more than the %v stop budget", left, teardownTimeout)
+	}
+	select {
+	case <-destroyed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("DestroyWorkflow is waiting on the container removal")
 	}
 }

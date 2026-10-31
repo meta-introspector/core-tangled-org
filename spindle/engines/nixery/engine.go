@@ -34,6 +34,8 @@ const (
 	// how long a workflow's container gets to stop after the workflow ends,
 	// docker's own stop grace included
 	teardownTimeout = 30 * time.Second
+	// deleting a multi-gigabyte writable layer on a busy disk takes minutes
+	removeTimeout = 15 * time.Minute
 	// how long the reader gets to notice the stream was closed
 	closeGrace = 5 * time.Second
 )
@@ -371,22 +373,7 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 		return fmt.Errorf("creating container: %w", err)
 	}
 
-	e.registerCleanup(wid, func(ctx context.Context) error {
-		if err := e.docker.ContainerStop(ctx, resp.ID, container.StopOptions{}); err != nil {
-			return fmt.Errorf("stopping container: %w", err)
-		}
-
-		err := e.docker.ContainerRemove(ctx, resp.ID, container.RemoveOptions{
-			RemoveVolumes: true,
-			RemoveLinks:   false,
-			Force:         false,
-		})
-		if err != nil {
-			return fmt.Errorf("removing container: %w", err)
-		}
-
-		return nil
-	})
+	e.registerContainerCleanup(wid, resp.ID)
 
 	/// -------------------------CONTAINER START----------------------------------------
 	wfLogger.DataWriter(setupStepIdx, "stdout").Write([]byte("Starting container..."))
@@ -602,6 +589,29 @@ func (e *Engine) DestroyWorkflow(ctx context.Context, wid models.WorkflowId) err
 		}
 	}
 	return nil
+}
+
+func (e *Engine) registerContainerCleanup(wid models.WorkflowId, id string) {
+	e.registerCleanup(wid, func(ctx context.Context) error {
+		if err := e.docker.ContainerStop(ctx, id, container.StopOptions{}); err != nil {
+			e.l.Warn("failed to stop workflow container, removing it anyway", "workflowId", wid, "container", id, "error", err)
+		}
+		go e.removeContainer(id)
+		return nil
+	})
+}
+
+func (e *Engine) removeContainer(id string) {
+	ctx, cancel := context.WithTimeout(context.Background(), removeTimeout)
+	defer cancel()
+
+	err := e.docker.ContainerRemove(ctx, id, container.RemoveOptions{
+		RemoveVolumes: true,
+		Force:         true,
+	})
+	if err != nil && !client.IsErrNotFound(err) {
+		e.l.Error("failed to remove workflow container", "container", id, "error", err)
+	}
 }
 
 func (e *Engine) registerCleanup(wid models.WorkflowId, fn cleanupFunc) {
