@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/storage"
@@ -38,6 +39,9 @@ type CacheRunner interface {
 }
 
 const CacheExitNoPaths = 42
+
+// how long a timed-out workflow keeps its vm or container to save caches
+var CacheSaveTimeout = 5 * time.Minute
 
 // avoids storing an empty archive when zstd is missing
 const CacheExitNoCompressor = 43

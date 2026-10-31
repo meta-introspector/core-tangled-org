@@ -396,7 +396,7 @@ paths are archived again and stored.
   (smallest). Defaults to `5`. Saving needs `zstd` in the image; without
   it the cache isn't saved.
 - `when`: **optional** save policy: `on-success` (the default) or
-  `always`, which also saves after a failed run.
+  `always`, which also saves after a failed or timed-out run.
 
 ```yaml
 cache:
@@ -412,7 +412,7 @@ cache:
 Caches are only restored and saved for trusted pipelines (pushes and
 same-repository pull requests). Pipelines building untrusted code, like
 manual runs of a fork, skip the cache entirely. Saving follows each
-entry's `when` policy, except on timeout, when nothing is saved. A cache
+entry's `when` policy, and a timed-out run counts as failed. A cache
 miss or failure never fails the workflow, but an invalid `cache` entry
 does.
 

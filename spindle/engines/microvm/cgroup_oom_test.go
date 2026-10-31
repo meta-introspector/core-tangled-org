@@ -20,6 +20,10 @@ func TestMain(m *testing.M) {
 		runMemhogChild()
 		return
 	}
+	if status := os.Getenv(fakeQEMUEnv); status != "" {
+		runFakeQEMU(status)
+		return
+	}
 	os.Exit(m.Run())
 }
 

@@ -25,6 +25,7 @@ import (
 	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
+	"tangled.org/core/spindle/storage"
 	"tangled.org/core/workflow"
 )
 
@@ -535,6 +536,198 @@ func TestSetupTimeout_ReportsTimeout(t *testing.T) {
 
 	if len(eng.runStepCalls) != 0 {
 		t.Fatalf("expected no steps to run after setup timeout, got %d", len(eng.runStepCalls))
+	}
+}
+
+type cacheSave struct {
+	keys     []string
+	ctxErr   error
+	deadline time.Time
+}
+
+type cacheMockEngine struct {
+	*mockEngine
+	blockSave bool
+	mu        sync.Mutex
+	saves     []cacheSave
+	events    []string
+}
+
+func (e *cacheMockEngine) record(event string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.events = append(e.events, event)
+}
+
+func (e *cacheMockEngine) RestoreCache(context.Context, models.WorkflowId, *models.Workflow, storage.Storage, []models.CacheBinding, models.WorkflowLogger) error {
+	return nil
+}
+
+func (e *cacheMockEngine) SaveCache(ctx context.Context, _ models.WorkflowId, _ *models.Workflow, _ storage.Storage, caches []models.CacheBinding, _ models.WorkflowLogger) error {
+	save := cacheSave{ctxErr: ctx.Err()}
+	save.deadline, _ = ctx.Deadline()
+	for _, c := range caches {
+		save.keys = append(save.keys, c.Key)
+	}
+	if e.blockSave {
+		<-ctx.Done()
+	}
+	e.mu.Lock()
+	e.saves = append(e.saves, save)
+	e.mu.Unlock()
+	e.record("save")
+	return ctx.Err()
+}
+
+type cachedRun struct {
+	status models.StatusKind
+	saves  []cacheSave
+	events []string
+	log    string
+}
+
+func runCachedWorkflow(t *testing.T, pipelineID models.PipelineId, blockSave bool, runStep func(ctx context.Context, wid models.WorkflowId) error) cachedRun {
+	t.Helper()
+	eng := &cacheMockEngine{blockSave: blockSave}
+	eng.mockEngine = &mockEngine{
+		timeout: 100 * time.Millisecond,
+		runStepFunc: func(ctx context.Context, wid models.WorkflowId, _ int, _ models.WorkflowLogger) error {
+			return runStep(ctx, wid)
+		},
+		destroyFunc: func(context.Context, models.WorkflowId) error {
+			eng.record("destroy")
+			return nil
+		},
+	}
+	wid := models.WorkflowId{PipelineId: pipelineID, Name: "cached"}
+	pipeline := &models.Pipeline{
+		RepoDid:       "did:plc:cached",
+		TrustedSource: true,
+		Workflows: map[models.Engine][]models.Workflow{
+			eng: {{
+				Name:  wid.Name,
+				Steps: []models.Step{mockStep{name: "build"}},
+				Caches: []models.CacheEntry{
+					{Key: "always", Paths: []string{"a"}, When: "always"},
+					{Key: "on-success", Paths: []string{"b"}},
+				},
+			}},
+		},
+	}
+	controller := staticCacheController{bindings: []models.CacheBinding{
+		{EntryIndex: 0, Key: "always", SaveKey: "objects/always", When: "always"},
+		{EntryIndex: 1, Key: "on-success", SaveKey: "objects/on-success"},
+	}}
+	testDB := newTestDB(t)
+	cfg := &config.Config{Server: config.Server{LogDir: t.TempDir()}}
+	StartWorkflows(discardLogger, emptyVault{}, cfg, nil, nil, testDB, nil, &fakeStorage{objects: map[string][]byte{}}, controller, context.Background(), pipeline, pipelineID)
+
+	status, err := testDB.GetStatus(wid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, err := os.ReadFile(models.LogFilePath(cfg.Server.LogDir, wid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng.mu.Lock()
+	defer eng.mu.Unlock()
+	return cachedRun{status: status, saves: eng.saves, events: eng.events, log: string(log)}
+}
+
+var timeoutSteps = map[string]func(context.Context, models.WorkflowId) error{
+	"deadline passed": func(ctx context.Context, _ models.WorkflowId) error {
+		<-ctx.Done()
+		return ErrTimedOut
+	},
+	"engine reported": func(context.Context, models.WorkflowId) error {
+		return ErrTimedOut
+	},
+}
+
+func timeoutPipelineID(prefix, name string) models.PipelineId {
+	return models.PipelineId(prefix + "-" + strings.ReplaceAll(name, " ", "-"))
+}
+
+func TestStartWorkflowsSavesAlwaysCachesAfterTimeout(t *testing.T) {
+	t.Parallel()
+	for name, runStep := range timeoutSteps {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			start := time.Now()
+			run := runCachedWorkflow(t, timeoutPipelineID("timeout", name), false, runStep)
+			if run.status != models.StatusKindTimeout {
+				t.Fatalf("status = %s, want timeout", run.status)
+			}
+			if len(run.saves) != 1 || !slices.Equal(run.saves[0].keys, []string{"always"}) {
+				t.Fatalf("saves = %+v, want only the always cache", run.saves)
+			}
+			if run.saves[0].ctxErr != nil {
+				t.Fatalf("save context already done: %v", run.saves[0].ctxErr)
+			}
+			if run.saves[0].deadline.IsZero() || run.saves[0].deadline.After(time.Now().Add(CacheSaveTimeout)) || run.saves[0].deadline.Before(start.Add(CacheSaveTimeout)) {
+				t.Fatalf("save deadline = %v, want %s after the timeout", run.saves[0].deadline, CacheSaveTimeout)
+			}
+			if !slices.Equal(run.events, []string{"save", "destroy"}) {
+				t.Fatalf("events = %v, want save then a single destroy", run.events)
+			}
+			if !strings.Contains(run.log, CacheSaveStep.Name()) {
+				t.Fatalf("log has no %q step: %s", CacheSaveStep.Name(), run.log)
+			}
+		})
+	}
+}
+
+func TestStartWorkflowsDestroysAfterABlockedSave(t *testing.T) {
+	saveTimeout := CacheSaveTimeout
+	CacheSaveTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { CacheSaveTimeout = saveTimeout })
+
+	for name, runStep := range timeoutSteps {
+		t.Run(name, func(t *testing.T) {
+			start := time.Now()
+			run := runCachedWorkflow(t, timeoutPipelineID("blocked", name), true, runStep)
+			if run.status != models.StatusKindTimeout {
+				t.Fatalf("status = %s, want timeout", run.status)
+			}
+			if !slices.Equal(run.events, []string{"save", "destroy"}) {
+				t.Fatalf("events = %v, want save then a single destroy", run.events)
+			}
+			if took := time.Since(start); took > 5*time.Second {
+				t.Fatalf("workflow took %v with a blocked save", took)
+			}
+		})
+	}
+}
+
+func TestStartWorkflowsSavesNothingAfterCancel(t *testing.T) {
+	t.Parallel()
+	run := runCachedWorkflow(t, "cancel-cached", false, func(ctx context.Context, wid models.WorkflowId) error {
+		CancelWorkflow(wid)
+		<-ctx.Done()
+		return ErrWorkflowCanceled
+	})
+	if run.status != models.StatusKindCancelled {
+		t.Fatalf("status = %s, want cancelled", run.status)
+	}
+	if !slices.Equal(run.events, []string{"destroy"}) {
+		t.Fatalf("events = %v, want only a destroy", run.events)
+	}
+}
+
+func TestStartWorkflowsSavesAlwaysCachesAfterFailure(t *testing.T) {
+	t.Parallel()
+	run := runCachedWorkflow(t, "failed-cached", false, func(context.Context, models.WorkflowId) error {
+		return errors.New("exited with code 1")
+	})
+	if run.status != models.StatusKindFailed {
+		t.Fatalf("status = %s, want failed", run.status)
+	}
+	if len(run.saves) != 1 || !slices.Equal(run.saves[0].keys, []string{"always"}) {
+		t.Fatalf("saves = %+v, want only the always cache", run.saves)
+	}
+	if !slices.Equal(run.events, []string{"save", "destroy"}) {
+		t.Fatalf("events = %v, want save then a single destroy", run.events)
 	}
 }
 

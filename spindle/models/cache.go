@@ -18,7 +18,7 @@ type CacheEntry struct {
 	Fallback bool     `yaml:"fallback"`
 	// 1 is fastest, 19 is smallest, 0 is the zstd default
 	CompressionLevel int `yaml:"compression-level"`
-	// on-success is the default, always also saves on failed runs
+	// on-success is the default, always also saves on failed and timed-out runs
 	When string `yaml:"when"`
 }
 
