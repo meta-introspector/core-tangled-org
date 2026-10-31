@@ -10,7 +10,7 @@
 		"preview": "vite preview --host 0.0.0.0",
 		"deploy:cloudflare-preview": "./scripts/deploy-cloudflare-preview.sh",
 		"check": "svelte-kit sync && tsc --noEmit -p scripts/tsconfig.json && svelte-check --tsconfig ./tsconfig.json",
-		"lint": "prettier --check --cache . && eslint . --cache && node scripts/testids-check.ts",
+		"lint": "prettier --check --cache --cache-strategy content . && eslint . --cache --cache-strategy content && node scripts/testids-check.ts",
 		"lint:cached": "prettier --check --cache . && eslint . --cache && node scripts/testids-check.ts",
 		"format": "prettier --write .",
 		"test": "vitest --run --project server",
