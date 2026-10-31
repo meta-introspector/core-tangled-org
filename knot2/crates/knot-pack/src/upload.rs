@@ -3,6 +3,8 @@ use std::io::{self, Read, Write};
 use std::sync::OnceLock;
 use std::time::Duration;
 
+#[cfg(feature = "instrument")]
+use knot_git::instrument::{add_odb_reads as credit, measure as counted};
 use knot_git::{
     CommitDepth, Deepen, Filter, Haves, PackBudget, PackfileUri, RefClass, Repo, ShallowCommits,
     Wants,
@@ -931,7 +933,7 @@ fn with_keepalive<T: Send>(
                     .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))
             };
             // knot_git::Repo is not thread-safe.
-            work(&Repo::open(path)?, &mut send)
+            counted(|| work(&Repo::open(path)?, &mut send))
         });
         let forwarded = loop {
             let sent = match rx.recv_timeout(interval) {
@@ -945,13 +947,23 @@ fn with_keepalive<T: Send>(
         };
         // unblocks the worker if the client went away
         drop(rx);
-        let out = worker
+        let (out, reads) = worker
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+        // the read counter is per thread
+        credit(reads);
         forwarded?;
         out
     })
 }
+
+#[cfg(not(feature = "instrument"))]
+fn counted<T>(work: impl FnOnce() -> T) -> (T, ()) {
+    (work(), ())
+}
+
+#[cfg(not(feature = "instrument"))]
+fn credit((): ()) {}
 
 struct PackSink<'a> {
     side_band: bool,

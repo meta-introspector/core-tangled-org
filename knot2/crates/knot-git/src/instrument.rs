@@ -1,1 +1,8 @@
-knot_types::read_counter!(OdbReads, record_read, odb_reads, reset_odb_reads, measure);
+knot_types::read_counter!(
+    OdbReads,
+    record_read,
+    odb_reads,
+    reset_odb_reads,
+    add_odb_reads,
+    measure
+);

@@ -7,7 +7,7 @@ license = { workspace = true }
 publish = false
 
 [features]
-instrument = ["knot-git/instrument", "knot-cob/instrument"]
+instrument = ["knot-git/instrument", "knot-cob/instrument", "knot-pack/instrument"]
 
 [dependencies]
 knot-types = { workspace = true }

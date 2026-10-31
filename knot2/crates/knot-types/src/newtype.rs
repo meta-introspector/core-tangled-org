@@ -139,7 +139,7 @@ macro_rules! text_newtype {
 
 #[macro_export]
 macro_rules! read_counter {
-    ($name:ident, $record:ident, $read:ident, $reset:ident, $measure:ident) => {
+    ($name:ident, $record:ident, $read:ident, $reset:ident, $add:ident, $measure:ident) => {
         $crate::scalar_newtype! {
             pub struct $name(u64) => sealed;
         }
@@ -161,6 +161,10 @@ macro_rules! read_counter {
 
         pub fn $reset() {
             count().with(|cell| cell.set(0));
+        }
+
+        pub fn $add(reads: $name) {
+            count().with(|cell| cell.set(cell.get().wrapping_add(reads.get())));
         }
 
         pub fn $measure<T>(work: impl FnOnce() -> T) -> (T, $name) {
