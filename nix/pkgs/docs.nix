@@ -7,8 +7,6 @@ buildNpmPackage {
   pname = "tangled-docs";
   version = "0.0.1";
 
-  # the docs site renders the web app's ui components and theme straight
-  # from web/src, so the build needs the repo root too
   inherit src;
   sourceRoot = "${src.name}/docs";
 
