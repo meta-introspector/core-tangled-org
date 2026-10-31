@@ -164,6 +164,10 @@
             root = ./.;
             fileset = fs.difference (fs.intersection (fs.gitTracked ./.) (fs.fileFilter (file: !(file.hasExt "nix")) ./.)) (fs.maybeMissing ./.jj);
           };
+        mkGoSrc = import ./nix/go-src.nix {
+          inherit (pkgs) lib;
+          root = ./.;
+        };
         mkRustSrc = import ./nix/rust-src.nix {
           inherit pkgs;
           inherit (pkgs) lib;
@@ -227,7 +231,9 @@
           hydrant = hydrant-dev;
           inherit (self) rustPlatform;
         };
-        spindle = self.callPackage ./nix/pkgs/spindle.nix {};
+        spindle = self.callPackage ./nix/pkgs/spindle.nix {
+          src = self.mkGoSrc "cmd/spindle";
+        };
         shuttle = self.callPackage ./nix/pkgs/shuttle.nix {
           src = self.mkRustSrc "shuttle";
         };
@@ -245,11 +251,21 @@
         };
         dolly = self.callPackage ./nix/pkgs/dolly.nix {};
         tap = self.callPackage ./nix/pkgs/tap.nix {};
-        knotmirror-legacy = self.callPackage ./nix/pkgs/knotmirror-legacy.nix {};
-        deliberi = self.callPackage ./nix/pkgs/deliberi.nix {};
-        migrator = self.callPackage ./nix/pkgs/migrator.nix {};
-        sitesd = self.callPackage ./nix/pkgs/sitesd.nix {};
-        cilogs = self.callPackage ./nix/pkgs/cilogs.nix {};
+        knotmirror-legacy = self.callPackage ./nix/pkgs/knotmirror-legacy.nix {
+          src = self.mkGoSrc "cmd/knotmirror";
+        };
+        deliberi = self.callPackage ./nix/pkgs/deliberi.nix {
+          src = self.mkGoSrc "cmd/deliberi";
+        };
+        migrator = self.callPackage ./nix/pkgs/migrator.nix {
+          src = self.mkGoSrc "cmd/migrator";
+        };
+        sitesd = self.callPackage ./nix/pkgs/sitesd.nix {
+          src = self.mkGoSrc "cmd/sitesd";
+        };
+        cilogs = self.callPackage ./nix/pkgs/cilogs.nix {
+          src = self.mkGoSrc "cmd/cilogs";
+        };
         knotmirror = self.callPackage ./nix/pkgs/knotmirror.nix {
           inherit (fenix.packages.${pkgs.stdenv.hostPlatform.system}.stable) rustc cargo;
         };
@@ -260,7 +276,9 @@
           src = self.mkRustSrc "crates/tranquil-gate";
         };
         zoekt-webserver = self.callPackage ./nix/pkgs/zoekt-webserver.nix {};
-        zoekt-tngl-indexserver = self.callPackage ./nix/pkgs/zoekt-tngl-indexserver.nix {};
+        zoekt-tngl-indexserver = self.callPackage ./nix/pkgs/zoekt-tngl-indexserver.nix {
+          src = self.mkGoSrc "cmd/zoekt-tngl-indexserver";
+        };
       });
 
     spindleNixosFor = system:
