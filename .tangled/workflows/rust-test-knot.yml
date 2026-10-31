@@ -25,6 +25,7 @@ dependencies:
     - git-lfs
     - openssh
     - go
+    - cargo-nextest
   github:nix-community/fenix/f6670530f53e69cc284f7aef818eb0f08fe81905:
     - stable.minimalToolchain
 
@@ -61,7 +62,7 @@ steps:
   - name: knot tests
     command: |
       ulimit -n "$(ulimit -Hn)" &&
-      cargo test --locked -p 'knot-*'
+      cargo nextest run --locked --profile ci -p 'knot-*'
 
   - name: knot instrumented tests
     command: |
