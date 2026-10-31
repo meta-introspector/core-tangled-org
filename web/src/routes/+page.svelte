@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { browser } from "$app/env";
 	import { invalidateAll } from "$app/navigation";
 	import { page } from "$app/state";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -14,13 +15,11 @@
 	const auth = getAuth();
 	const signedIn = $derived(Boolean(auth.currentUser));
 	const followingOnly = $derived(page.url.searchParams.get("following") === "true");
-	let followingFeed = $state<ReturnType<typeof loadFollowingFeed>>();
-	$effect(() => {
-		followingFeed =
-			followingOnly && signedIn
-				? loadFollowingFeed(auth, data.publicConfig.bobbinUrl)
-				: undefined;
-	});
+	let followingFeed = $derived(
+		browser && followingOnly && signedIn
+			? loadFollowingFeed(auth, data.publicConfig.bobbinUrl)
+			: undefined
+	);
 	const feed = $derived(followingOnly && signedIn ? followingFeed : data.feed);
 	const refresh = () => {
 		if (followingFeed) followingFeed = loadFollowingFeed(auth, data.publicConfig.bobbinUrl);
