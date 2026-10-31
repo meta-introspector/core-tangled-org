@@ -634,6 +634,19 @@
           })
           + "/bin/regenerate-proto";
       };
+      cargo-nix = {
+        type = "app";
+        program =
+          (pkgs.writeShellApplication {
+            name = "cargo-nix";
+            runtimeInputs = [pkgs.crate2nix pkgs.git fenix.packages.${system}.stable.cargo];
+            text = ''
+              cd "$(git rev-parse --show-toplevel)"
+              crate2nix generate -f ./Cargo.toml -o ./nix/Cargo.nix -h ./nix/crate-hashes.json
+            '';
+          })
+          + "/bin/cargo-nix";
+      };
       gomod2nix = {
         type = "app";
         program = toString (pkgs.writeShellScript "gomod2nix" ''
