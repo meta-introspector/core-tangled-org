@@ -117,7 +117,8 @@ Run a `cilogs` server (`nixosModules.cilogs`) and set
   past it evicts the least recently used entries, and the pruner trims
   back under it after the cap is lowered. Saves still being written can
   go over it for a while. The cap is kept by the spindle holding the
-  cache index, the mill in a mill fleet, so set it there.
+  cache index, the mill in a mill fleet, so set it there. On NixOS, the
+  `cache` options set these for the spindle and its local executors.
 
 ## Quotas
 

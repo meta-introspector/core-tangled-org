@@ -179,6 +179,33 @@ in
           };
         };
 
+        cache = {
+          backend = mkOption {
+            type = with types; nullOr (enum ["disk" "s3"]);
+            default = null;
+            description = "Backend of the CI cache. Null leaves SPINDLE_CACHE_* to the environment.";
+          };
+
+          diskDir = mkOption {
+            type = with types; nullOr str;
+            default = null;
+            description = "Directory of the disk backend. A mill and its local executors sharing a store must all set the same one.";
+          };
+
+          storeId = mkOption {
+            type = with types; nullOr str;
+            default = null;
+            description = "Identity of a cache store shared by a mill and its executors.";
+          };
+
+          maxBytes = mkOption {
+            type = with types; nullOr ints.unsigned;
+            default = null;
+            example = 100 * 1000 * 1000 * 1000;
+            description = "Bytes kept across the whole CI cache. Least recently used entries are evicted past it. Zero is unlimited.";
+          };
+        };
+
         pipelines = {
           workflowTimeout = mkOption {
             type = types.str;
@@ -569,6 +596,7 @@ in
               package = mkDefault cfg.package;
               server = mkDefault cfg.server;
               artifactStores = mkDefault cfg.artifactStores;
+              cache = mkDefault cfg.cache;
               pipelines = mkDefault cfg.pipelines;
               environmentFile = mkDefault cfg.environmentFile;
               tracing = mkDefault cfg.tracing;
@@ -879,6 +907,13 @@ in
         "SPINDLE_LOGGING_INSECURE=${lib.boolToString instance.logging.insecure}"
       ];
 
+      # unset options stay out so SPINDLE_CACHE_* set elsewhere still applies
+      cacheEnvironment = instance:
+        optional (instance.cache.backend != null) "SPINDLE_CACHE_BACKEND=${instance.cache.backend}"
+        ++ optional (instance.cache.diskDir != null) "SPINDLE_CACHE_DISK_DIR=${instance.cache.diskDir}"
+        ++ optional (instance.cache.storeId != null) "SPINDLE_CACHE_STORE_ID=${instance.cache.storeId}"
+        ++ optional (instance.cache.maxBytes != null) "SPINDLE_CACHE_MAX_BYTES=${toString instance.cache.maxBytes}";
+
       connectionEnvironment = executor: [
         "SPINDLE_MILL_URL=${executor.millUrl}"
         "SPINDLE_MILL_SEATS=${toString executor.seats}"
@@ -887,6 +922,7 @@ in
 
       mainEnvironment =
         processEnvironment cfg
+        ++ cacheEnvironment cfg
         ++ [
           "SPINDLE_ROLE=${cfg.role}"
           "SPINDLE_MILL_JUMP_LISTEN_ADDR=${cfg.mill.jumpListenAddr}"
@@ -911,6 +947,7 @@ in
 
       localExecutorEnvironment = executor:
         processEnvironment executor.localService
+        ++ cacheEnvironment executor.localService
         ++ [
           "SPINDLE_ROLE=executor"
           "SPINDLE_SERVER_LOG_DIR=/var/log/${executor.localService.stateDirectory}"
@@ -1120,6 +1157,14 @@ in
                   )
                   (attrValues localServices);
               message = "services.tangled.spindle.mill.executors must use the main spindle's configured artifact store";
+            }
+            {
+              assertion =
+                cfg.cache.backend
+                != "disk"
+                || cfg.cache.storeId == null
+                || all (service: service.cache.storeId != cfg.cache.storeId || (cfg.cache.diskDir != null && service.cache.diskDir == cfg.cache.diskDir)) (attrValues localServices);
+              message = "services.tangled.spindle.mill.executors sharing the main spindle's disk cache.storeId must use its cache.diskDir, set explicitly";
             }
           ];
 
