@@ -19,6 +19,13 @@ steps:
       cd web
       corepack pnpm install --frozen-lockfile
 
+  - name: sync web static assets
+    command: |
+      out=$(nix build .#web-static-files --no-link --print-out-paths)
+      mkdir -p web/static
+      rm -rf web/static/fonts web/static/logos
+      cp -fr --no-preserve=ownership,mode "$out"/* web/static
+
   - name: lint web
     command: |
       cd web
@@ -33,13 +40,6 @@ steps:
     command: |
       cd web
       corepack pnpm run test
-
-  - name: sync web static assets
-    command: |
-      out=$(nix build .#web-static-files --no-link --print-out-paths)
-      mkdir -p web/static
-      rm -rf web/static/fonts web/static/logos
-      cp -fr --no-preserve=ownership,mode "$out"/* web/static
 
   - name: build web
     command: |
