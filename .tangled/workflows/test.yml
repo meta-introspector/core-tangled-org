@@ -13,6 +13,17 @@ environment:
   CGO_ENABLED: 1
   # the image builds on its 2 GiB tmpfs root by default, too small for hydrant-ffi
   NIX_CONFIG: build-dir = /workspace/.nix-build
+  GOCACHE: /workspace/repo/.cache/go-build
+  GOMODCACHE: /workspace/repo/.cache/go-mod
+
+cache:
+  - key: go
+    hash:
+      - go.sum
+    fallback: true
+    paths:
+      - .cache/go-build
+      - .cache/go-mod
 
 steps:
   - name: run linter
