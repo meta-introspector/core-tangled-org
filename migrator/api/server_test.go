@@ -222,8 +222,8 @@ func TestXrpcRequiresATokenScopedToTheMethod(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rec := ts.do(t, http.MethodPost, createPath, unknown, body); rec.Code != http.StatusForbidden {
-		t.Fatalf("unknown issuer: want 403, got %d", rec.Code)
+	if rec := ts.do(t, http.MethodPost, createPath, unknown, body); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unknown issuer: want 503, got %d", rec.Code)
 	}
 
 	token := ts.token(t, ts.alice, org_tangled.TempMigratorCreateTaskNSID)
