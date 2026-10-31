@@ -20,6 +20,8 @@ dependencies:
 
 environment:
   CARGO_INCREMENTAL: "0"
+  # cargo's built-in git client takes 10 minutes to clone jacquard here
+  CARGO_NET_GIT_FETCH_WITH_CLI: "true"
   CARGO_PROFILE_DEV_DEBUG: "0"
 
 steps:
