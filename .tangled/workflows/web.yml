@@ -6,6 +6,7 @@ when:
       - flake.nix
       - flake.lock
       - nix/pkgs/web-static-files.nix
+      - .tangled/workflows/web.yml
 
 engine: microvm
 image: nixos
