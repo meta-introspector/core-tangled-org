@@ -1177,7 +1177,7 @@ async fn a_down_foster_knot_records_every_repo_and_bounds_the_replay() {
     );
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_boot_width_as_wide_as_the_queue_attempts_every_repo_in_one_pass() {
     let upgrade = upgrading();
     let repos: Vec<_> = ["conch", "scallop", "abalone", "tuna", "winkle", "clam"]
