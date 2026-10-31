@@ -39,6 +39,7 @@ func TestLoadRequiresCompleteDeliberiServiceAuth(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			t.Setenv("MIRROR_DB_URL", "postgresql://test")
+			t.Setenv("MIRROR_GITMIRROR_DB_URL", "postgresql://gitmirror")
 			t.Setenv("MIRROR_REDIS_ADDR", "127.0.0.1:6379")
 			t.Setenv("MIRROR_HOSTNAME", "mirror.test")
 			t.Setenv("MIRROR_DELIBERI_URL", test.url)
