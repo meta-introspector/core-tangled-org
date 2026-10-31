@@ -36,10 +36,10 @@
 
 	// initial row heights, measurement corrects wrapped lines after mount
 	const ROW_HEIGHT: Record<LogRow["kind"], number> = {
-		step: 44,
-		command: 22,
-		line: 22,
-		gap: 8
+		step: remToPx(2.75),
+		command: remToPx(1.375),
+		line: remToPx(1.375),
+		gap: remToPx(0.5)
 	};
 
 	const END_SLACK = 8;
@@ -66,6 +66,7 @@
 	import ChevronDown from "$icon/chevron-down";
 	import ChevronRight from "$icon/chevron-right";
 	import TriangleAlert from "$icon/triangle-alert";
+	import { remToPx } from "#lib/rem.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Error from "#lib/components/ui/Error.svelte";
 	import ShimmerText from "#lib/components/ui/ShimmerText.svelte";
@@ -437,7 +438,7 @@
 					stepStatus: statusById.get(stickyInfo.step.id)
 				})}
 				<!-- the negative margin is one whole step row, so this copy lands exactly over
-				     the real one. it only stays right while ROW_HEIGHT.step is 44 -->
+				     the real one. it only stays right while ROW_HEIGHT.step is 2.75rem -->
 				<div
 					class="pointer-events-auto sticky top-0 z-20 -mb-11 w-full"
 					style="transform: translateY({stickyInfo.offset}px)"

@@ -18,6 +18,7 @@
 		PIERRE_LINE_HEIGHT,
 		type DiffStyle
 	} from "#lib/components/repo/pierre.ts";
+	import { remToPx } from "#lib/rem.ts";
 	import DiffFileHeader from "#lib/components/repo/DiffFileHeader.svelte";
 	import LineHandles from "#lib/components/repo/LineHandles.svelte";
 	import { SvelteMap } from "svelte/reactivity";
@@ -80,7 +81,7 @@
 		onQuoteLines
 	}: Props = $props();
 
-	const HEADER_HEIGHT = 38;
+	const HEADER_HEIGHT = remToPx(2.25) + 2;
 	const DIFF_BOTTOM_BORDER = 1;
 	const LOOKAHEAD_ITEMS = 8;
 
