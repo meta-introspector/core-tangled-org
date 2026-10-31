@@ -25,7 +25,7 @@ dependencies:
     - git-lfs
     - openssh
   github:nix-community/fenix/f6670530f53e69cc284f7aef818eb0f08fe81905:
-    - stable.defaultToolchain
+    - stable.minimalToolchain
 
 environment:
   CARGO_INCREMENTAL: "0"
