@@ -29,6 +29,7 @@ cache:
     hash:
       - Cargo.lock
     fallback: true
+    when: always
     paths:
       - /tangled/home/.cargo/registry/index
       - /tangled/home/.cargo/registry/cache
