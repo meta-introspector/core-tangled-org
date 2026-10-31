@@ -115,16 +115,15 @@ fn spawn_worker(target: &Path) -> std::process::Child {
 
 fn boot_target(target: &Path) {
     let master_key = STANDARD.encode(MASTER_KEY);
-    let status =
-        Command::new(std::env::var("CARGO_BIN_EXE_knot-sim").expect("cargo sets bin path"))
-            .args(["--target", target.to_str().unwrap(), "--in-place", "1", "0"])
-            .env("KNOT_MASTER_KEY", master_key)
-            .stdout(Stdio::null())
-            .stderr(Stdio::inherit())
-            .spawn()
-            .expect("spawn boot")
-            .wait()
-            .expect("boot process reap");
+    let status = Command::new(env!("CARGO_BIN_EXE_knot-sim"))
+        .args(["--target", target.to_str().unwrap(), "--in-place", "1", "0"])
+        .env("KNOT_MASTER_KEY", master_key)
+        .stdout(Stdio::null())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .expect("spawn boot")
+        .wait()
+        .expect("boot process reap");
     assert!(status.success(), "boot command must exit clean");
 }
 
