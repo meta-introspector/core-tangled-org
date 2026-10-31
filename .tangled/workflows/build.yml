@@ -15,6 +15,7 @@ environment:
 steps:
   - name: build spindle
     command: |
+      export CGO_LDFLAGS="-L$(nix build .#hydrant-ffi --no-link --print-out-paths)/lib"
       go build -o spindle.out ./cmd/spindle
 
   - name: build migrator
