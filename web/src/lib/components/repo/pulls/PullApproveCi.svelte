@@ -69,7 +69,7 @@
 
 	{#snippet footer()}
 		{#if approved}
-			<Button class="flex-1" icon={ShieldCheck} onclick={() => (open = false)}>Done</Button>
+			<Button class="flex-1" onclick={() => (open = false)}>Close</Button>
 		{:else}
 			<Button class="flex-1" icon={X} disabled={run.loading} onclick={() => (open = false)}>
 				Cancel

@@ -432,7 +432,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		const dialog = await openApproval(context);
 		await userEvent.click(within(dialog).getByRole("button", { name: "Approve CI run" }));
 		await waitFor(() => expect(within(dialog).getByText("CI approved")).toBeVisible());
-		await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
+		await userEvent.click(within(dialog).getByRole("button", { name: "Close" }));
 		await waitFor(() =>
 			expect(context.canvas.queryByRole("button", { name: "Approve CI" })).toBeNull()
 		);
