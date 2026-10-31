@@ -141,7 +141,7 @@ func TestPublicationURLIsWhereThePostsAreServed(t *testing.T) {
 		t.Fatal(err)
 	}
 	site := regexp.MustCompile(`(?m)^\s*site: "([^"]+)"`).FindSubmatch(config)
-	base := regexp.MustCompile(`(?m)^\s*base: "([^"]+)"`).FindSubmatch(config)
+	base := regexp.MustCompile(`(?m)^\s*(?:const )?base(?::| =) "([^"]+)"`).FindSubmatch(config)
 	if site == nil || base == nil {
 		t.Fatal("astro.config.mjs has no site or base")
 	}
