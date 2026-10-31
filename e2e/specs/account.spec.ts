@@ -281,7 +281,7 @@ flow("changing the handle gives the account the new handle")
 	.actor("renmr")
 	.step("pick a handle", pickHandle)
 	.open(settingsPage("handle"))
-	.click(testid("ownDomain"))
+	.click(testid("ownDomainChosen"))
 	.fill(testid("handle"), newHandle)
 	.click(testid("submit"))
 	.step("the pds knows the account by the new handle", (ctx) =>

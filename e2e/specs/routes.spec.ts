@@ -336,7 +336,7 @@ flow("a new organization gets its own account, and deleting it takes the account
 		orgs.set(ctx, `org${stamp()}`.slice(0, 20));
 	})
 	.open(where("the new organization form", () => "/organizations/new"))
-	.fill(testid("label"), (ctx) => orgs.get(ctx)!)
+	.fill(testid("organizationHandle"), (ctx) => orgs.get(ctx)!)
 	.click(testid("submit"))
 	.step("the form lands on the org's welcome", async (ctx) => {
 		await expect(ctx.page).toHaveURL(new RegExp(`/organizations/${orgHandle(ctx)}/welcome`), {

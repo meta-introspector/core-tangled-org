@@ -24,7 +24,7 @@ const reposOf = (query: string) =>
 
 let firstRepo = "";
 
-const searchBox = testid("queryValue");
+const searchBox = testid("q");
 // search matches any word, so the stamp is what tells two flow repos apart
 const stampOf = (ctx: Ctx) => ctx.repo.name.replace(/^e2e-/, "");
 const searchedFor = (name: (ctx: Ctx) => string) =>
@@ -60,7 +60,7 @@ twoRepos("typing in the profile's repo search narrows the list")
 twoRepos("clearing the profile's repo search brings the whole list back")
 	.open(searchedFor(stampOf))
 	.sees(not(exactLink(() => firstRepo)))
-	.click(testid("clearSearch"))
+	.click(testid("clear"))
 	.at(reposOf(""))
 	.sees(exactLink((ctx) => ctx.repo.name))
 	.sees(exactLink(() => firstRepo));

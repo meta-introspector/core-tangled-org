@@ -319,7 +319,7 @@ flow("a signup with a token the server never sent is refused and makes no accoun
 		await ctx.page.goto("/signup/verify");
 	})
 	.fill(testid("token"), "not-a-real-token")
-	.fill(testid("username"), (ctx) => fresh.get(ctx)!)
+	.fill(testid("signupUsername"), (ctx) => fresh.get(ctx)!)
 	.fill(testid("password"), config.password)
 	.click(testid("submit"))
 	.sees(refusal)
