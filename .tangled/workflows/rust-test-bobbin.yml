@@ -4,6 +4,7 @@ when:
     paths:
       - bobbin/crates/**
       - shuttle/**
+      - crates/trusted-proxies/**
       - lexicons/**
       - Cargo.toml
       - Cargo.lock
@@ -46,9 +47,9 @@ cache:
       - target
 
 steps:
-  - name: bobbin and shuttle tests
+  - name: bobbin, shuttle and trusted-proxies tests
     command: |
-      cargo test --locked -p 'bobbin*' -p shuttle
+      cargo test --locked -p 'bobbin*' -p shuttle -p trusted-proxies
 
   - name: drop test executables before caching
     command: |
