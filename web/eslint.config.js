@@ -59,7 +59,8 @@ export default defineConfig(
 						".storybook/WorkflowRunReplay.svelte",
 						".storybook/SimulatedRepoSettings.svelte",
 						".storybook/DatasetToggle.svelte",
-						".storybook/MockFetch.svelte"
+						".storybook/MockFetch.svelte",
+						".storybook/VouchArrivalReplay.svelte"
 					]
 				},
 				extraFileExtensions: [".svelte"],
