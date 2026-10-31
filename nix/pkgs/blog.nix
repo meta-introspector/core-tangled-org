@@ -14,8 +14,6 @@ stdenv.mkDerivation (finalAttrs: {
   pname = "tangled-blog";
   version = "0.0.1";
 
-  # the blog renders the web app's ui components and theme straight from
-  # web/src, so the build needs the repo root too
   inherit src;
   sourceRoot = "${src.name}/blog";
 

@@ -164,6 +164,12 @@
             root = ./.;
             fileset = fs.difference (fs.intersection (fs.gitTracked ./.) (fs.fileFilter (file: !(file.hasExt "nix")) ./.)) (fs.maybeMissing ./.jj);
           };
+        # docs and blog render web/src's components and theme
+        mkSiteSrc = dir:
+          pkgs.lib.fileset.toSource {
+            root = ./.;
+            fileset = pkgs.lib.fileset.unions [(./. + "/${dir}") ./web/src ./web/tsconfig.json];
+          };
         mkGoSrc = import ./nix/go-src.nix {
           inherit (pkgs) lib;
           root = ./.;
@@ -217,8 +223,12 @@
         ogre-fonts = self.callPackage ./nix/pkgs/ogre-fonts.nix {
           inherit timeless-fonts-src;
         };
-        blog = self.callPackage ./nix/pkgs/blog.nix {};
-        docs = self.callPackage ./nix/pkgs/docs.nix {};
+        blog = self.callPackage ./nix/pkgs/blog.nix {
+          src = self.mkSiteSrc "blog";
+        };
+        docs = self.callPackage ./nix/pkgs/docs.nix {
+          src = self.mkSiteSrc "docs";
+        };
         hydrant-ffi = self.callPackage ./nix/pkgs/hydrant-ffi.nix {
           inherit hydrant;
           # spindle's static builds link this too, and fenix's default toolchain has no musl std
