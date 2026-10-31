@@ -15,17 +15,17 @@ dependencies:
   - nodejs
 
 steps:
-  - name: install web deps
+  - name: install web deps and static assets
     command: |
+      set -e
+      nix build .#web-static-files --out-link web-static-files &
+      nix=$!
       cd web
       corepack pnpm install --frozen-lockfile
-
-  - name: sync web static assets
-    command: |
-      out=$(nix build .#web-static-files --no-link --print-out-paths)
-      mkdir -p web/static
-      rm -rf web/static/fonts web/static/logos
-      cp -fr --no-preserve=ownership,mode "$out"/* web/static
+      wait "$nix"
+      mkdir -p static
+      rm -rf static/fonts static/logos
+      cp -fr --no-preserve=ownership,mode ../web-static-files/* static
 
   - name: lint web
     command: |
