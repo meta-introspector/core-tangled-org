@@ -217,6 +217,8 @@ in {
       ];
       trusted-users = ["root" "spindle-workflow"];
       allowed-users = ["spindle-workflow"];
+      # the root is a 2 GiB tmpfs, too small for a real build
+      build-dir = "/workspace/.nix/build";
     };
     registry.nixpkgs.to = {
       type = "path";
