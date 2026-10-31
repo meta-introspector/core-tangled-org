@@ -137,9 +137,10 @@ Served by `org.tangled.spindle.describeSpindle`.
 | `SPINDLE_CACHE_S3_PREFIX`             | `spindle/cache`              | Key prefix in the bucket.                                                                                                                   |
 | `SPINDLE_CACHE_STORE_ID`              | unset                        | Identity of a shared cache store. A mill places cached workflows only on executors with the same value; unset on a mill disables the cache. |
 | `SPINDLE_CACHE_RETENTION`             | `720h`                       | Time since last use after which an entry is deleted. `0` keeps entries forever.                                                             |
-| `SPINDLE_CACHE_PRUNE_INTERVAL`        | `1h`                         | Interval between prunes of expired entries.                                                                                                 |
+| `SPINDLE_CACHE_PRUNE_INTERVAL`        | `1h`                         | Interval between prunes of expired entries and of entries past `SPINDLE_CACHE_MAX_BYTES`.                                                   |
 | `SPINDLE_CACHE_MAX_BYTES_PER_OWNER`   | `10737418240`                | Bytes stored across all repos of one owner. `0` means unlimited.                                                                            |
 | `SPINDLE_CACHE_MAX_ENTRIES_PER_OWNER` | `1000`                       | Entries across all repos of one owner. `0` means unlimited.                                                                                 |
+| `SPINDLE_CACHE_MAX_BYTES`             | `0`                          | Bytes stored across the whole cache. Past it, the least recently used entries not being restored are evicted. `0` means unlimited.          |
 
 ## Artifact stores
 

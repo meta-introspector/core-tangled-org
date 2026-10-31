@@ -56,6 +56,7 @@ type Config struct {
 	ReconnectGrace        time.Duration
 	CacheStoreID          string
 	CacheMaxBytesPerOwner int64
+	CacheMaxBytes         int64
 	JobTimeout            time.Duration
 	BidTimeout            time.Duration
 	TopK                  int
@@ -1652,6 +1653,7 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 							actualSize,
 							update.GetChecksum(),
 							m.cfg.CacheMaxBytesPerOwner,
+							m.cfg.CacheMaxBytes,
 							at,
 						)
 						if err != nil {

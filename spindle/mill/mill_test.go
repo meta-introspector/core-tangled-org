@@ -904,6 +904,68 @@ func TestCacheUpdatesCommitWithStreamCursor(t *testing.T) {
 		t.Fatalf("cursor = %d, %v; want 2", cursor, err)
 	}
 }
+func TestCacheStoredEvictsColdEntryOverTotal(t *testing.T) {
+	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute, CacheMaxBytes: 10})
+	cache, err := storage.NewDisk(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.AttachCache(cache)
+
+	at := time.Date(2026, 8, 11, 20, 0, 0, 0, time.UTC)
+	cold := db.CacheEntry{
+		ID: "cold", StorageKey: "objects/cold", OwnerDID: "did:plc:other",
+		RepoDID: "did:plc:other-repo", Engine: "dummy", CacheKey: "deps", CacheHash: "hash",
+		SizeBytes: 6, State: "ready", CreatedAt: at.Add(-time.Hour), LastUsedAt: at.Add(-time.Hour),
+	}
+	pending := db.CacheEntry{
+		ID: "pending", StorageKey: "objects/pending", OwnerDID: "did:plc:owner",
+		RepoDID: "did:plc:repo", Engine: "dummy", CacheKey: "deps", CacheHash: "hash",
+		State: "pending", CreatedAt: at, LastUsedAt: at,
+	}
+	for _, entry := range []db.CacheEntry{cold, pending} {
+		if err := bdb.InsertCacheEntry(context.Background(), entry); err != nil {
+			t.Fatal(err)
+		}
+		if err := cache.Put(context.Background(), entry.StorageKey, bytes.NewReader([]byte(entry.ID))); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	sess := newSession("node-1", "inc-1", nil, nopEncoder(), discardLogger())
+	m.attachSession(sess)
+	owned := newLease("lease-1", "node-1", "inc-1", "dummy")
+	owned.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
+	if err := m.persistLease(owned, leaseRowRunning); err != nil {
+		t.Fatal(err)
+	}
+	if err := bdb.SaveMillCacheCapabilities(owned.id, []db.MillCacheCapability{
+		{Action: "save", CacheID: pending.ID, StorageKey: pending.StorageKey},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	m.leases[owned.id] = owned
+	m.mu.Unlock()
+
+	if err := m.onEventBatch(sess, &millv1.EventBatch{
+		Epoch: sess.epoch,
+		Events: []*millv1.Event{{
+			Seqno: 1, LeaseId: owned.id,
+			Payload: &millv1.Event_CacheUpdate{CacheUpdate: &millv1.CacheUpdate{
+				Action: millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_STORED, Id: pending.ID,
+			}},
+		}},
+	}); err != nil {
+		t.Fatalf("onEventBatch: %v", err)
+	}
+
+	ready, err := bdb.FindCacheEntry(context.Background(), pending.RepoDID, pending.Engine, pending.CacheKey, pending.CacheHash)
+	if err != nil || ready.ID != pending.ID {
+		t.Fatalf("ready cache = %+v, %v", ready, err)
+	}
+	waitForCacheDeletion(t, cache, nil, cold.StorageKey)
+}
 func TestCacheUpdateCannotDeleteUnplannedObject(t *testing.T) {
 	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
 	cache, err := storage.NewDisk(t.TempDir())

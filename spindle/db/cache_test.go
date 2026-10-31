@@ -87,6 +87,83 @@ func TestMarkCacheEntryReadyEvictsOverQuotaOwner(t *testing.T) {
 	}
 }
 
+func cacheEntryState(t *testing.T, d *DB, id string) string {
+	t.Helper()
+	var state string
+	if err := d.QueryRow(`select state from cache_entries where id = ?`, id).Scan(&state); err != nil {
+		t.Fatal(err)
+	}
+	return state
+}
+
+func TestMarkCacheEntryReadyEvictsLeastRecentlyUsedOverTotal(t *testing.T) {
+	ctx := context.Background()
+	d := newTestDB(t)
+	base := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+
+	pinned := testCacheEntry("pinned", "p", "ready", base)
+	pinned.OwnerDID, pinned.RestoreCount, pinned.SizeBytes = "did:plc:a", 1, 10
+	cold := testCacheEntry("cold", "c", "ready", base.Add(time.Minute))
+	cold.OwnerDID, cold.SizeBytes = "did:plc:b", 40
+	warm := testCacheEntry("warm", "w", "ready", base.Add(2*time.Minute))
+	warm.OwnerDID, warm.SizeBytes = "did:plc:c", 40
+	reserved := testCacheEntry("reserved", "r", "pending", base.Add(3*time.Minute))
+	reserved.OwnerDID, reserved.SizeBytes = "did:plc:d", 1000
+	pending := testCacheEntry("pending", "n", "pending", base.Add(3*time.Minute))
+	pending.OwnerDID, pending.SizeBytes = "did:plc:e", 0
+	for _, entry := range []CacheEntry{pinned, cold, warm, reserved, pending} {
+		insertTestCacheEntry(t, d, entry)
+	}
+
+	evicted, err := d.MarkCacheEntryReadyWithChecksum(ctx, pending.ID, 30, "", 0, 100, base.Add(4*time.Minute))
+	if err != nil {
+		t.Fatalf("save over the total should evict instead of failing: %v", err)
+	}
+	if len(evicted) != 1 || evicted[0].ID != cold.ID {
+		t.Fatalf("evicted %v, want only %q", evicted, cold.ID)
+	}
+	for id, want := range map[string]string{
+		pinned.ID: "ready", cold.ID: "deleting", warm.ID: "ready", reserved.ID: "pending", pending.ID: "ready",
+	} {
+		if got := cacheEntryState(t, d, id); got != want {
+			t.Fatalf("%s state = %q, want %q", id, got, want)
+		}
+	}
+}
+
+func TestMarkCacheEntryReadyRefusesWhatCannotFitTheTotal(t *testing.T) {
+	for _, tt := range []struct {
+		name     string
+		restores int64
+		size     int64
+	}{
+		{name: "larger than the total", size: 60},
+		{name: "room held by a restore", restores: 1, size: 20},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			d := newTestDB(t)
+			now := time.Now()
+			existing := testCacheEntry("existing", "a", "ready", now)
+			existing.OwnerDID, existing.RestoreCount, existing.SizeBytes = "did:plc:other", tt.restores, 40
+			insertTestCacheEntry(t, d, existing)
+			pending := testCacheEntry("pending", "b", "pending", now)
+			pending.SizeBytes = 0
+			insertTestCacheEntry(t, d, pending)
+
+			if _, err := d.MarkCacheEntryReadyWithChecksum(ctx, pending.ID, tt.size, "", 0, 50, now); !errors.Is(err, sql.ErrNoRows) {
+				t.Fatalf("MarkCacheEntryReady error = %v, want sql.ErrNoRows", err)
+			}
+			if got := cacheEntryState(t, d, existing.ID); got != "ready" {
+				t.Fatalf("refused save left existing entry %q, want ready", got)
+			}
+			if got := cacheEntryState(t, d, pending.ID); got != "pending" {
+				t.Fatalf("refused save state = %q, want pending", got)
+			}
+		})
+	}
+}
+
 func TestCacheEntryLookup(t *testing.T) {
 	ctx := context.Background()
 	d := newTestDB(t)

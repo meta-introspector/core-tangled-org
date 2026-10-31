@@ -113,6 +113,11 @@ Run a `cilogs` server (`nixosModules.cilogs`) and set
   `SPINDLE_NIX_CACHE_UPLOAD_URL`.
 - **CI cache:** backs the workflow [`cache`](/docs/spindles/workflows/#cache)
   field. Set `SPINDLE_CACHE_BACKEND` to `disk` or `s3`.
+  `SPINDLE_CACHE_MAX_BYTES` caps the whole cache: a save that would go
+  past it evicts the least recently used entries, and the pruner trims
+  back under it after the cap is lowered. Saves still being written can
+  go over it for a while. The cap is kept by the spindle holding the
+  cache index, the mill in a mill fleet, so set it there.
 
 ## Quotas
 

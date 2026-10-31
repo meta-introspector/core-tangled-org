@@ -416,7 +416,8 @@ entry's `when` policy, except on timeout, when nothing is saved. A cache
 miss or failure never fails the workflow, but an invalid `cache` entry
 does.
 
-The spindle operator chooses the storage backend and per-owner limits.
+The spindle operator chooses the storage backend and size limits. Past
+them, the least recently used caches are evicted first.
 See [Run a spindle](/docs/self-hosting/spindle/). If no backend is
 configured, `cache` entries are ignored.
 

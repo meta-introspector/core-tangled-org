@@ -134,8 +134,8 @@ patch pull requests, and approved runs get none of them.
 There are two separate caches:
 
 - **CI cache** (`cache:` in a workflow): archives of paths keyed by
-  lockfile hashes, stored in disk or S3, with per-owner limits and a
-  pruner (`SPINDLE_CACHE_RETENTION`, default 720h).
+  lockfile hashes, stored in disk or S3, with per-owner and total limits
+  and a pruner (`SPINDLE_CACHE_RETENTION`, default 720h).
 - **Nix cache:** a read proxy fans out to `SPINDLE_NIX_CACHE_READ_URLS`
   plus the workflow's `substituters`, and built paths are uploaded to
   `SPINDLE_NIX_CACHE_UPLOAD_URL`. Guests reach both through host proxies

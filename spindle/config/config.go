@@ -138,6 +138,7 @@ type Cache struct {
 	PruneInterval      time.Duration `env:"PRUNE_INTERVAL, default=1h"`
 	MaxBytesPerOwner   int64         `env:"MAX_BYTES_PER_OWNER, default=10737418240"`
 	MaxEntriesPerOwner int64         `env:"MAX_ENTRIES_PER_OWNER, default=1000"`
+	MaxBytes           int64         `env:"MAX_BYTES, default=0"`
 }
 
 type MicroVMPipelines struct {
@@ -363,6 +364,9 @@ func (c *Config) validate() error {
 	}
 	if c.NixCache.MaxStagedMiB <= 0 || c.NixCache.MaxStagedMiB > math.MaxInt64>>20 {
 		return fmt.Errorf("SPINDLE_NIX_CACHE_MAX_STAGED_MIB must be greater than zero and fit in bytes")
+	}
+	if c.Cache.MaxBytes < 0 {
+		return fmt.Errorf("SPINDLE_CACHE_MAX_BYTES cannot be negative, got %d", c.Cache.MaxBytes)
 	}
 	if c.NixCache.MaxStagedObjects <= 0 {
 		return fmt.Errorf("SPINDLE_NIX_CACHE_MAX_STAGED_OBJECTS must be greater than zero")

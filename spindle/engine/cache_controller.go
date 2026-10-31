@@ -52,16 +52,18 @@ type localCacheController struct {
 	repoDir            string
 	maxBytesPerOwner   int64
 	maxEntriesPerOwner int64
+	maxBytes           int64
 	logger             *slog.Logger
 }
 
-func NewLocalCacheController(index *db.DB, store storage.Storage, repoDir string, maxBytesPerOwner, maxEntriesPerOwner int64, logger *slog.Logger) CacheController {
+func NewLocalCacheController(index *db.DB, store storage.Storage, repoDir string, maxBytesPerOwner, maxEntriesPerOwner, maxBytes int64, logger *slog.Logger) CacheController {
 	return &localCacheController{
 		index:              index,
 		store:              store,
 		repoDir:            repoDir,
 		maxBytesPerOwner:   maxBytesPerOwner,
 		maxEntriesPerOwner: maxEntriesPerOwner,
+		maxBytes:           maxBytes,
 		logger:             logger,
 	}
 }
@@ -294,7 +296,15 @@ type cacheByteReserver interface {
 }
 
 func (c *localCacheController) reserveBytes(ctx context.Context, binding models.CacheBinding) (int64, error) {
-	return c.index.ReserveCacheEntryBytes(ctx, binding.SaveID, c.maxBytesPerOwner)
+	limit, err := c.index.ReserveCacheEntryBytes(ctx, binding.SaveID, c.maxBytesPerOwner)
+	if err != nil {
+		return 0, err
+	}
+	// an archive bigger than the whole cache could never be kept
+	if c.maxBytes > 0 && (limit == 0 || limit > c.maxBytes) {
+		limit = c.maxBytes
+	}
+	return limit, nil
 }
 
 func (c *localCacheController) Apply(ctx context.Context, update CacheUpdate) error {
@@ -303,7 +313,7 @@ func (c *localCacheController) Apply(ctx context.Context, update CacheUpdate) er
 	case CacheUsed:
 		return c.index.TouchCacheEntry(ctx, update.ID, now)
 	case CacheStored:
-		superseded, err := c.index.MarkCacheEntryReadyWithChecksum(ctx, update.ID, update.SizeBytes, update.Checksum, c.maxBytesPerOwner, now)
+		superseded, err := c.index.MarkCacheEntryReadyWithChecksum(ctx, update.ID, update.SizeBytes, update.Checksum, c.maxBytesPerOwner, c.maxBytes, now)
 		if err != nil {
 			_ = c.store.Delete(context.WithoutCancel(ctx), update.Ref)
 			return err
@@ -556,7 +566,7 @@ func (s *trackedCacheStore) cleanup(ctx context.Context) {
 	}
 }
 
-var ErrCacheObjectTooLarge = errors.New("cache object exceeds owner byte quota")
+var ErrCacheObjectTooLarge = errors.New("cache object exceeds a cache byte limit")
 
 type countingReader struct {
 	r     io.Reader

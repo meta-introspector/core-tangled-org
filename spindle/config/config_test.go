@@ -361,6 +361,21 @@ func TestLoadCacheStoreID(t *testing.T) {
 	}
 }
 
+func TestLoadCacheMaxBytes(t *testing.T) {
+	standaloneEnv(t)
+	if cfg := mustLoad(t); cfg.Cache.MaxBytes != 0 {
+		t.Fatalf("default cache max bytes = %d, want 0", cfg.Cache.MaxBytes)
+	}
+	t.Setenv("SPINDLE_CACHE_MAX_BYTES", "100000000000")
+	if cfg := mustLoad(t); cfg.Cache.MaxBytes != 100000000000 {
+		t.Fatalf("cache max bytes = %d, want 100000000000", cfg.Cache.MaxBytes)
+	}
+	t.Setenv("SPINDLE_CACHE_MAX_BYTES", "-1")
+	if _, err := Load(context.Background()); err == nil {
+		t.Fatal("negative cache max bytes accepted")
+	}
+}
+
 func TestLoadRequiresSigningKeyForCoordinatorRoles(t *testing.T) {
 	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
 	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")

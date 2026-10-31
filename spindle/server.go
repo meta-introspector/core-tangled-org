@@ -226,7 +226,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		logger.Warn("SPINDLE_S3_LOG_BUCKET is deprecated; use SPINDLE_ARTIFACT_STORES_S3_BUCKET")
 	}
 	if cfg.Role != config.RoleExecutor {
-		engine.StartCachePruner(ctx, logger, d, cacheStore, cfg.Cache.Retention, cfg.Cache.PruneInterval)
+		engine.StartCachePruner(ctx, logger, d, cacheStore, cfg.Cache.Retention, cfg.Cache.PruneInterval, cfg.Cache.MaxBytes)
 	}
 	if cfg.Role == config.RoleStandalone {
 		spindle.reader = stores
@@ -713,6 +713,7 @@ func Run(ctx context.Context) error {
 			CancelTeardownTimeout: cfg.Mill.CancelTeardownTimeout,
 			CacheStoreID:          cfg.Cache.StoreID,
 			CacheMaxBytesPerOwner: cfg.Cache.MaxBytesPerOwner,
+			CacheMaxBytes:         cfg.Cache.MaxBytes,
 		})
 		engines = map[string]models.Engine{
 			"nixery":  mill.NewEngine("nixery", m),

@@ -63,7 +63,7 @@ func TestPruneCachesExpiryPolicies(t *testing.T) {
 				keys[e.id] = entry.StorageKey
 			}
 
-			pruned, err := PruneCaches(ctx, d, store, now, tt.retention, tt.pendingMax, 10)
+			pruned, err := PruneCaches(ctx, d, store, now, tt.retention, tt.pendingMax, 0, 10)
 			if err != nil {
 				t.Fatalf("PruneCaches: %v", err)
 			}
@@ -101,7 +101,7 @@ func TestPruneCachesSkipsEntryRefreshedAfterScan(t *testing.T) {
 		}
 	}
 
-	pruned, err := PruneCaches(ctx, d, store, now, time.Hour, time.Hour, 10)
+	pruned, err := PruneCaches(ctx, d, store, now, time.Hour, time.Hour, 0, 10)
 	if err != nil {
 		t.Fatalf("PruneCaches: %v", err)
 	}
@@ -127,7 +127,7 @@ func TestPruneCachesDeleteFailureRemainsRetryable(t *testing.T) {
 				deleteErr: deleteErr,
 			}
 
-			pruned, err := PruneCaches(ctx, d, store, now, time.Hour, time.Hour, 10)
+			pruned, err := PruneCaches(ctx, d, store, now, time.Hour, time.Hour, 0, 10)
 			if !errors.Is(err, deleteErr) {
 				t.Fatalf("first PruneCaches error = %v, want %v", err, deleteErr)
 			}
@@ -142,7 +142,7 @@ func TestPruneCachesDeleteFailureRemainsRetryable(t *testing.T) {
 				t.Fatal("failed delete removed object")
 			}
 
-			pruned, err = PruneCaches(ctx, d, store, now, time.Hour, time.Hour, 10)
+			pruned, err = PruneCaches(ctx, d, store, now, time.Hour, time.Hour, 0, 10)
 			if err != nil {
 				t.Fatalf("retry PruneCaches: %v", err)
 			}
@@ -168,7 +168,7 @@ func TestPruneCachesRetriesQueuedObjectDeletion(t *testing.T) {
 		objects:   map[string][]byte{key: []byte("archive")},
 		deleteErr: deleteErr,
 	}
-	if _, err := PruneCaches(ctx, d, store, now, time.Hour, time.Hour, 10); !errors.Is(err, deleteErr) {
+	if _, err := PruneCaches(ctx, d, store, now, time.Hour, time.Hour, 0, 10); !errors.Is(err, deleteErr) {
 		t.Fatalf("first prune error = %v, want %v", err, deleteErr)
 	}
 	pending, err := d.PendingCacheObjectDeletions(ctx, 10)
@@ -178,11 +178,42 @@ func TestPruneCachesRetriesQueuedObjectDeletion(t *testing.T) {
 	if len(pending) != 1 || pending[0] != key {
 		t.Fatalf("pending object deletions = %v", pending)
 	}
-	pruned, err := PruneCaches(ctx, d, store, now, time.Hour, time.Hour, 10)
+	pruned, err := PruneCaches(ctx, d, store, now, time.Hour, time.Hour, 0, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if pruned != 1 || store.has(key) {
 		t.Fatalf("retry pruned %d, object remains %t", pruned, store.has(key))
+	}
+}
+
+func TestPruneCachesEvictsLeastRecentlyUsedOverTotal(t *testing.T) {
+	ctx := context.Background()
+	d := newCacheTestDB(t)
+	now := time.Date(2026, 5, 6, 7, 8, 9, 0, time.UTC)
+	store := &fakeStorage{objects: map[string][]byte{}}
+	add := func(id, state string, age time.Duration, size, restores int64) {
+		entry := cacheTestEntry(id, "did:plc:repo", "microvm", id, "hash", state, now.Add(-age))
+		entry.SizeBytes, entry.RestoreCount = size, restores
+		insertCacheTestEntry(t, d, entry)
+		store.objects[entry.StorageKey] = []byte(id)
+	}
+	add("pinned", "ready", 4*time.Hour, 40, 1)
+	add("oldest", "ready", 3*time.Hour, 40, 0)
+	add("older", "ready", 2*time.Hour, 40, 0)
+	add("newest", "ready", time.Hour, 40, 0)
+	add("reserved", "pending", time.Minute, 1000, 0)
+
+	pruned, err := PruneCaches(ctx, d, store, now, 0, 24*time.Hour, 90, 10)
+	if err != nil {
+		t.Fatalf("PruneCaches: %v", err)
+	}
+	if pruned != 2 {
+		t.Fatalf("pruned %d entries, want 2", pruned)
+	}
+	for id, survives := range map[string]bool{"pinned": true, "oldest": false, "older": false, "newest": true, "reserved": true} {
+		if store.has("objects/"+id) != survives || cacheTestEntryExists(t, d, id) != survives {
+			t.Fatalf("entry %q survived = %v, want %v", id, !survives, survives)
+		}
 	}
 }

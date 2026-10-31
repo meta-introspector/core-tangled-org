@@ -14,7 +14,7 @@ const (
 	cachePendingMaxAge = time.Hour
 )
 
-func StartCachePruner(ctx context.Context, l *slog.Logger, index *db.DB, store storage.Storage, retention, interval time.Duration) {
+func StartCachePruner(ctx context.Context, l *slog.Logger, index *db.DB, store storage.Storage, retention, interval time.Duration, maxBytes int64) {
 	if store == nil || interval <= 0 {
 		return
 	}
@@ -22,7 +22,7 @@ func StartCachePruner(ctx context.Context, l *slog.Logger, index *db.DB, store s
 		prune := func() {
 			total := 0
 			for {
-				n, err := PruneCaches(ctx, index, store, time.Now(), retention, cachePendingMaxAge, cachePruneBatch)
+				n, err := PruneCaches(ctx, index, store, time.Now(), retention, cachePendingMaxAge, maxBytes, cachePruneBatch)
 				total += n
 				if err != nil {
 					l.Warn("cache prune failed", "count", total, "err", err)
@@ -50,7 +50,7 @@ func StartCachePruner(ctx context.Context, l *slog.Logger, index *db.DB, store s
 	}()
 }
 
-func PruneCaches(ctx context.Context, index *db.DB, store storage.Storage, now time.Time, retention, pendingMaxAge time.Duration, limit int) (int, error) {
+func PruneCaches(ctx context.Context, index *db.DB, store storage.Storage, now time.Time, retention, pendingMaxAge time.Duration, maxBytes int64, limit int) (int, error) {
 	deletions, err := index.PendingCacheObjectDeletions(ctx, limit)
 	if err != nil {
 		return 0, err
@@ -95,21 +95,50 @@ func PruneCaches(ctx context.Context, index *db.DB, store storage.Storage, now t
 		return pruned, err
 	}
 	for _, entry := range entries {
-		claimed, err := index.ClaimCacheEntry(ctx, entry.ID, entry.State, entry.LastUsedAt)
+		deleted, err := pruneCacheEntry(ctx, index, store, entry)
 		if err != nil {
 			return pruned, err
 		}
-		if !claimed {
-			continue
+		if deleted {
+			pruned++
 		}
-		if err := store.Delete(ctx, entry.StorageKey); err != nil {
-			_ = index.RestoreCacheEntryState(context.WithoutCancel(ctx), entry.ID, entry.State)
+	}
+	if maxBytes <= 0 || pruned == limit {
+		return pruned, nil
+	}
+
+	used, err := index.ReadyCacheBytes(ctx)
+	if err != nil || used <= maxBytes {
+		return pruned, err
+	}
+	entries, err = index.EvictableCacheEntries(ctx, limit-pruned)
+	if err != nil {
+		return pruned, err
+	}
+	for _, entry := range entries {
+		if used <= maxBytes {
+			break
+		}
+		deleted, err := pruneCacheEntry(ctx, index, store, entry)
+		if err != nil {
 			return pruned, err
 		}
-		if err := index.DeleteCacheEntry(ctx, entry.ID); err != nil {
-			return pruned, err
+		if deleted {
+			used -= entry.SizeBytes
+			pruned++
 		}
-		pruned++
 	}
 	return pruned, nil
+}
+
+func pruneCacheEntry(ctx context.Context, index *db.DB, store storage.Storage, entry db.CacheEntry) (bool, error) {
+	claimed, err := index.ClaimCacheEntry(ctx, entry.ID, entry.State, entry.LastUsedAt)
+	if err != nil || !claimed {
+		return false, err
+	}
+	if err := store.Delete(ctx, entry.StorageKey); err != nil {
+		_ = index.RestoreCacheEntryState(context.WithoutCancel(ctx), entry.ID, entry.State)
+		return false, err
+	}
+	return true, index.DeleteCacheEntry(ctx, entry.ID)
 }

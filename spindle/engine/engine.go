@@ -241,6 +241,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 			cfg.Server.RepoDir,
 			cfg.Cache.MaxBytesPerOwner,
 			cfg.Cache.MaxEntriesPerOwner,
+			cfg.Cache.MaxBytes,
 			l,
 		)
 	}

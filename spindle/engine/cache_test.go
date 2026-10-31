@@ -181,6 +181,7 @@ func TestCachePlanPreservesRestoreAtEntryQuota(t *testing.T) {
 		"",
 		0,
 		1,
+		0,
 		discardLogger,
 	)
 	bindings, err := controller.Plan(ctx, &models.Pipeline{RepoDid: repoDid}, &models.Workflow{
@@ -200,7 +201,7 @@ func TestScheduledCacheRestoresPushCacheOnSameRef(t *testing.T) {
 	d := newCacheTestDB(t)
 	repoDid, _ := addCacheTestRepo(t, d)
 	base := &fakeStorage{objects: make(map[string][]byte)}
-	controller := NewLocalCacheController(d, base, "", 0, 0, discardLogger)
+	controller := NewLocalCacheController(d, base, "", 0, 0, 0, discardLogger)
 	wf := &models.Workflow{
 		Name: "build.yml", Engine: "microvm",
 		Caches: []models.CacheEntry{{Key: "deps", Paths: []string{"deps"}}},
@@ -276,6 +277,7 @@ func TestCachePlanKeepsPendingEntryThroughWorkflowDeadline(t *testing.T) {
 		d,
 		&fakeStorage{objects: make(map[string][]byte)},
 		"",
+		0,
 		0,
 		0,
 		discardLogger,
@@ -396,7 +398,7 @@ func TestTrackedCacheStoreSaveLifecycle(t *testing.T) {
 	pending := cacheTestEntry("save", "did:plc:repo", "microvm", "deps", "hash", "pending", time.Now())
 	insertCacheTestEntry(t, d, pending)
 	base := &fakeStorage{objects: map[string][]byte{old.StorageKey: []byte("old")}}
-	controller := NewLocalCacheController(d, base, "", 0, 0, discardLogger)
+	controller := NewLocalCacheController(d, base, "", 0, 0, 0, discardLogger)
 	store := newTrackedCacheStore(base, controller, discardLogger, []models.CacheBinding{{
 		Key: "deps", Hash: "hash", SaveID: pending.ID, SaveKey: pending.StorageKey,
 	}})
@@ -432,7 +434,7 @@ func TestTrackedCacheStoreRejectsOverQuotaSave(t *testing.T) {
 	insertCacheTestEntry(t, d, pending)
 
 	base := &fakeStorage{objects: map[string][]byte{existing.StorageKey: []byte("kept")}}
-	controller := NewLocalCacheController(d, base, "", 4, 0, discardLogger)
+	controller := NewLocalCacheController(d, base, "", 4, 0, 0, discardLogger)
 	store := newTrackedCacheStore(base, controller, discardLogger, []models.CacheBinding{{
 		Key: "deps", SaveID: pending.ID, SaveKey: pending.StorageKey,
 	}})
@@ -449,6 +451,25 @@ func TestTrackedCacheStoreRejectsOverQuotaSave(t *testing.T) {
 	}
 }
 
+func TestTrackedCacheStoreStopsSaveLargerThanTotal(t *testing.T) {
+	ctx := context.Background()
+	d := newCacheTestDB(t)
+	pending := cacheTestEntry("save", "did:plc:repo", "microvm", "deps", "new", "pending", time.Now())
+	insertCacheTestEntry(t, d, pending)
+	base := &fakeStorage{objects: map[string][]byte{}}
+	controller := NewLocalCacheController(d, base, "", 0, 0, 4, discardLogger)
+	store := newTrackedCacheStore(base, controller, discardLogger, []models.CacheBinding{{
+		Key: "deps", SaveID: pending.ID, SaveKey: pending.StorageKey,
+	}})
+
+	if err := store.Put(ctx, pending.StorageKey, strings.NewReader("too large")); !errors.Is(err, ErrCacheObjectTooLarge) {
+		t.Fatalf("Put error = %v, want %v", err, ErrCacheObjectTooLarge)
+	}
+	if base.has(pending.StorageKey) {
+		t.Fatal("save over the total left an object")
+	}
+}
+
 func TestTrackedCacheStoreRestoreTouchesEntry(t *testing.T) {
 	ctx := context.Background()
 	d := newCacheTestDB(t)
@@ -456,7 +477,7 @@ func TestTrackedCacheStoreRestoreTouchesEntry(t *testing.T) {
 	entry := cacheTestEntry("restore", "did:plc:repo", "microvm", "deps", "hash", "ready", old)
 	insertCacheTestEntry(t, d, entry)
 	base := &fakeStorage{objects: map[string][]byte{entry.StorageKey: []byte("archive")}}
-	controller := NewLocalCacheController(d, base, "", 0, 0, discardLogger)
+	controller := NewLocalCacheController(d, base, "", 0, 0, 0, discardLogger)
 	store := newTrackedCacheStore(base, controller, discardLogger, []models.CacheBinding{{
 		RestoreID: entry.ID, RestoreKey: entry.StorageKey,
 	}})
@@ -488,7 +509,7 @@ func TestTrackedCacheStoreFailedPutCleanup(t *testing.T) {
 	base := &fakeStorage{objects: make(map[string][]byte), putErr: putErr}
 	pending := cacheTestEntry("save", "did:plc:repo", "microvm", "deps", "", "pending", time.Now())
 	insertCacheTestEntry(t, d, pending)
-	controller := NewLocalCacheController(d, base, "", 0, 0, discardLogger)
+	controller := NewLocalCacheController(d, base, "", 0, 0, 0, discardLogger)
 	store := newTrackedCacheStore(base, controller, discardLogger, []models.CacheBinding{{
 		Key: "deps", SaveID: pending.ID, SaveKey: pending.StorageKey,
 	}})
