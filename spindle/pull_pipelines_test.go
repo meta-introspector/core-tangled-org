@@ -313,7 +313,7 @@ func TestPullRequestPipelineSkipsBannedRepo(t *testing.T) {
 	expectPRPipelines(t, e.n, 0)
 }
 
-// the retry loop only looks every repoRetryTick, so move the clock past the backoff and wait for it
+// the retry loop only looks every tick, so move the clock past the backoff and wait for it
 func (e *prPipelineEnv) skipBackoff() {
 	e.skew.Add(int64(2 * time.Hour))
 }
@@ -336,7 +336,7 @@ func TestPullRequestEventSurvivesAKnotOutage(t *testing.T) {
 
 	// another round of the retry loop finds nothing left to do
 	e.skipBackoff()
-	time.Sleep(repoRetryTick + time.Second)
+	time.Sleep(5 * testRetryTick)
 	expectPRPipelines(t, e.n, 1)
 	e.sink.expect(t, 1)
 }

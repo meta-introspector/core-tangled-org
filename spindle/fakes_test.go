@@ -36,6 +36,8 @@ import (
 
 const faultOtherRepoDid = syntax.DID("did:plc:repotwo")
 
+const testRetryTick = 50 * time.Millisecond
+
 type jsEvent struct {
 	timeUS int64
 	wire   []byte
@@ -627,6 +629,7 @@ func (w *world) boot() *node {
 	s.backfill.poll = 10 * time.Millisecond
 	s.backfill.retryBase = time.Millisecond
 	s.retries.now = func() time.Time { return time.Now().Add(time.Duration(w.skew.Load())) }
+	s.retries.tick = testRetryTick
 
 	runCtx, cancel := context.WithCancel(ctx)
 	n := &node{t: t, s: s, cancel: cancel, done: make(chan error, 1)}
