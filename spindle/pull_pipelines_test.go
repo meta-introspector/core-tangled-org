@@ -46,12 +46,12 @@ func (e *prPipelineEnv) head(t *testing.T) string {
 
 func (e *prPipelineEnv) ticketAs(rkey, state string, editor syntax.DID, op string) {
 	e.putTicket(testRepoDid, rkey, state, editor, true)
-	e.n.consumed(e.emitTicket(testRepoDid, rkey, op))
+	e.n.applied(testRepoDid, e.emitTicket(testRepoDid, rkey, op))
 }
 
 func (e *prPipelineEnv) patchAs(rkey, ticket, head string, editor syntax.DID) {
 	e.putPatch(testRepoDid, rkey, ticket, head, editor)
-	e.n.consumed(e.emitPatch(testRepoDid, rkey, opCreate))
+	e.n.applied(testRepoDid, e.emitPatch(testRepoDid, rkey, opCreate))
 }
 
 func prPipelines(t *testing.T, n *node) []*models.PipelineRecord {
@@ -380,7 +380,7 @@ func TestPullRequestEventHangingKnotDoesNotStallIngest(t *testing.T) {
 
 	// the next event is for another repo, so the stuck fetch can't be what it waits on
 	e.putTicket(faultOtherRepoDid, pullRkey, "open", testBob, true)
-	e.n.consumed(e.emitTicket(faultOtherRepoDid, pullRkey, opCreate))
+	e.n.applied(faultOtherRepoDid, e.emitTicket(faultOtherRepoDid, pullRkey, opCreate))
 	if _, err := e.n.s.db.GetPullTicket(faultOtherRepoDid, pullRkey); err != nil {
 		t.Fatalf("the other repo's ticket wasn't stored: %v", err)
 	}

@@ -153,12 +153,12 @@ func newPullEnv(t *testing.T) *pullEnv {
 
 func (e *pullEnv) ticket(state string, editor syntax.DID, op string) {
 	e.putTicket(testRepoDid, pullRkey, state, editor, true)
-	e.n.consumed(e.emitTicket(testRepoDid, pullRkey, op))
+	e.n.applied(testRepoDid, e.emitTicket(testRepoDid, pullRkey, op))
 }
 
 func (e *pullEnv) patch(rkey, head string, editor syntax.DID) {
 	e.putPatch(testRepoDid, rkey, pullRkey, head, editor)
-	e.n.consumed(e.emitPatch(testRepoDid, rkey, opCreate))
+	e.n.applied(testRepoDid, e.emitPatch(testRepoDid, rkey, opCreate))
 }
 
 func pullPayload(t *testing.T, d delivery) models.WebhookPullRequestPayload {

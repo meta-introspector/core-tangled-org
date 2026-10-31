@@ -761,6 +761,21 @@ func (n *node) consumed(us int64) {
 	eventually(n.t, 15*time.Second, "spindle to finish the jetstream events", func() bool { return n.s.jc.LastSeenUs() > us })
 }
 
+// spindle reads an event before it acts on it. this waits until it has acted, or failed and scheduled a retry
+func (n *node) applied(repo syntax.DID, us int64) {
+	n.t.Helper()
+	n.consumed(us)
+	eventually(n.t, 15*time.Second, "the repo job to try its marks", func() bool {
+		now := n.s.retries.clock()
+		_, due, err := n.s.db.RepoRetryDue(repo, now)
+		if err != nil || due {
+			return false
+		}
+		marks, err := n.s.db.DueRecordMarksOf(repo, now)
+		return err == nil && len(marks) == 0
+	})
+}
+
 func (n *node) cursor() int64 {
 	n.t.Helper()
 	us, err := n.s.db.GetLastTimeUs()

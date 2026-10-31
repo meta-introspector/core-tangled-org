@@ -23,7 +23,7 @@ var (
 	opDelete = jetstream.CommitOperationDelete
 )
 
-// waits for the owner backfill, or a restart finds hydrant with work left
+// waits until spindle has finished the setup work, so a restart doesn't find some of it left over
 func (w *world) seed(n *node, collaborators ...syntax.DID) {
 	t := w.t
 	t.Helper()
@@ -35,7 +35,7 @@ func (w *world) seed(n *node, collaborators ...syntax.DID) {
 		eventually(t, 15*time.Second, "the collaborators to be synced", func() bool { return isCollaborator(t, n.s, testRepoDid, c) })
 	}
 	eventually(t, 15*time.Second, "hydrant to backfill the owner", func() bool { return w.hyd.repoStatus(testOwner) == synced(testOwner).Status })
-	n.consumed(last)
+	n.applied(testRepoDid, last)
 }
 
 // a restart rewinds the cursor a second, so push it past everything first
@@ -339,15 +339,18 @@ func TestPartlyFailedCatchUpIsRetriedOnTheNextBoot(t *testing.T) {
 
 	n2 := w.boot()
 	eventually(t, 20*time.Second, "hydrant to give up on the repo", func() bool { return w.hyd.repoStatus(testRepoDid) == failedWith(testRepoDid, "transport", 0).Status })
-	if rows := repoRows(t, n2.s, testRepoDid); len(rows) != 1 || rows[0].Owner != testOwner {
-		t.Fatalf("setup: the move was noticed without the repo's backfill, rows = %s", describeRows(rows))
-	}
+	// wait until the catch-up is done with everything but the repo, which is left for the next boot
+	eventually(t, 20*time.Second, "the catch-up to keep only the repo pending", func() bool {
+		pending, err := n2.s.db.PendingCatchUp()
+		return err == nil && slices.Equal(pending, []syntax.DID{testRepoDid})
+	})
 	w.pushCursorPast(n2)
 
 	w.setHydrantFailing(testRepoDid, false)
 	erased := len(w.hyd.erasedDids())
 	n3 := w.boot()
-	eventually(t, 40*time.Second, "the repo to be backfilled on the next boot", func() bool {
+	eventually(t, 40*time.Second, "the repo's backfill to be retried on the next boot", func() bool { return w.hyd.repoStatus(testRepoDid) == synced(testRepoDid).Status })
+	eventually(t, 40*time.Second, "the repo to have moved", func() bool {
 		rows := repoRows(t, n3.s, testRepoDid)
 		return len(rows) == 1 && rows[0].Owner == testNewOwner
 	})
