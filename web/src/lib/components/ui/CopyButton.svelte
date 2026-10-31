@@ -19,7 +19,8 @@
 	import Button, { buttonIcon, type ButtonVariants } from "#lib/components/ui/Button.svelte";
 
 	interface Props {
-		value: string;
+		// a function gets called on click, not when the button renders
+		value: string | (() => string);
 		href?: ResolvedPathname;
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		label?: string;
@@ -68,9 +69,10 @@
 
 	const copy = async () => {
 		try {
-			await navigator.clipboard.writeText(value);
+			const text = typeof value === "function" ? value() : value;
+			await navigator.clipboard.writeText(text);
 			status = "copied";
-			onCopy?.(value);
+			onCopy?.(text);
 		} catch (reason) {
 			status = "error";
 			onError?.(reason);
@@ -176,7 +178,9 @@
 		{#if showLabel}
 			<span
 				class="relative grid justify-items-center transition-[width] duration-(--swap-duration) ease-(--swap-easing)"
-				style:width={labelWidths[status] === undefined ? undefined : `${labelWidths[status]}px`}
+				style:width={labelWidths[status] === undefined
+					? undefined
+					: `${labelWidths[status]}px`}
 				aria-hidden="true"
 			>
 				{#each labels as [key, text] (key)}
