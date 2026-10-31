@@ -25,3 +25,4 @@ steps:
       ffi=$(nix build .#hydrant-ffi --no-link --print-out-paths)
       export CGO_LDFLAGS="-L$ffi/lib"
       go test -v ./...
+      go build -o /tmp/bin/ ./cmd/spindle ./cmd/migrator
