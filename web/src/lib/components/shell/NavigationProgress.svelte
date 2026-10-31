@@ -21,7 +21,7 @@
 		aria-label="Loading page"
 		class="pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 overflow-hidden"
 	>
-		<div class="slider h-full w-1/3 bg-background-info-emphasis"></div>
+		<div class="slider h-full w-1/3 bg-foreground-placeholder"></div>
 	</div>
 {/if}
 
