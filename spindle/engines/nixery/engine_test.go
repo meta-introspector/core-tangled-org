@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"slices"
 	"testing"
 	"time"
 
@@ -126,6 +127,7 @@ func TestAwaitExecReturnsStreamErrors(t *testing.T) {
 type fakeContainers struct {
 	client.APIClient
 	stopErr error
+	listed  []listedContainer
 	removed chan removeCall
 	release chan struct{}
 }
@@ -213,5 +215,51 @@ func TestDestroyWorkflowDoesNotWaitOnASlowRemove(t *testing.T) {
 	case <-destroyed:
 	case <-time.After(5 * time.Second):
 		t.Fatal("DestroyWorkflow is waiting on the container removal")
+	}
+}
+
+type listedContainer struct {
+	id     string
+	state  string
+	labels map[string]string
+}
+
+func (d *fakeContainers) ContainerList(_ context.Context, opts container.ListOptions) ([]container.Summary, error) {
+	var out []container.Summary
+	for _, c := range d.listed {
+		if !opts.Filters.MatchKVList("label", c.labels) || !opts.Filters.ExactMatch("status", c.state) {
+			continue
+		}
+		out = append(out, container.Summary{ID: c.id, State: c.state, Labels: c.labels})
+	}
+	return out, nil
+}
+
+func TestSweepRemovesOnlyExitedWorkflowContainers(t *testing.T) {
+	e, err := New(context.Background(), &config.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	docker := newFakeContainers()
+	close(docker.release)
+	workflow := map[string]string{workflowLabel: "pipeline-build.yml"}
+	docker.listed = []listedContainer{
+		{id: "exited", state: "exited", labels: workflow},
+		{id: "dead", state: "dead", labels: workflow},
+		{id: "running", state: "running", labels: workflow},
+		{id: "creating", state: "created", labels: workflow},
+		{id: "someone-elses", state: "exited", labels: map[string]string{"app": "db"}},
+	}
+	e.docker = docker
+
+	e.sweepContainers(context.Background())
+
+	close(docker.removed)
+	var removed []string
+	for c := range docker.removed {
+		removed = append(removed, c.id)
+	}
+	if want := []string{"exited", "dead"}; !slices.Equal(removed, want) {
+		t.Fatalf("swept %v, want %v", removed, want)
 	}
 }

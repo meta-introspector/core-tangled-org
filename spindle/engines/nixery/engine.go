@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/client"
@@ -37,7 +38,10 @@ const (
 	// deleting a multi-gigabyte writable layer on a busy disk takes minutes
 	removeTimeout = 15 * time.Minute
 	// how long the reader gets to notice the stream was closed
-	closeGrace = 5 * time.Second
+	closeGrace    = 5 * time.Second
+	sweepInterval = 10 * time.Minute
+
+	workflowLabel = "org.tangled.pipeline/workflow_id"
 )
 
 type cleanupFunc func(context.Context) error
@@ -45,8 +49,10 @@ type cleanupFunc func(context.Context) error
 type Engine struct {
 	dockerMu sync.Mutex
 	docker   client.APIClient
-	l        *slog.Logger
-	cfg      *config.Config
+	// the sweeper lives as long as the engine's caller
+	life context.Context
+	l    *slog.Logger
+	cfg  *config.Config
 
 	slotter engine.WorkflowSlotter
 	seats   *seatNetworks
@@ -208,6 +214,7 @@ func New(ctx context.Context, cfg *config.Config) (*Engine, error) {
 	l := log.FromContext(ctx).With("component", "spindle")
 
 	e := &Engine{
+		life:    ctx,
 		l:       l,
 		cfg:     cfg,
 		slotter: engine.NewSemaphoreSlotter(cfg.NixeryPipelines.MaxConcurrentWorkflows),
@@ -236,7 +243,41 @@ func (e *Engine) ensureDocker() (client.APIClient, error) {
 		return nil, err
 	}
 	e.docker = dcli
+	go e.sweepLoop()
 	return dcli, nil
+}
+
+func (e *Engine) sweepLoop() {
+	ticker := time.NewTicker(sweepInterval)
+	defer ticker.Stop()
+	for {
+		e.sweepContainers(e.life)
+		select {
+		case <-e.life.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+// an exited workflow container outlived its keepalive and no executor on this daemon still owns it
+func (e *Engine) sweepContainers(ctx context.Context) {
+	leftover, err := e.docker.ContainerList(ctx, container.ListOptions{
+		All: true,
+		Filters: filters.NewArgs(
+			filters.Arg("label", workflowLabel),
+			filters.Arg("status", "exited"),
+			filters.Arg("status", "dead"),
+		),
+	})
+	if err != nil {
+		e.l.Warn("failed to list leftover workflow containers", "error", err)
+		return
+	}
+	for _, c := range leftover {
+		e.l.Info("removing leftover workflow container", "container", c.ID, "workflowId", c.Labels[workflowLabel])
+		e.removeContainer(c.ID)
+	}
 }
 
 func (e *Engine) AcquireWorkflowSlot(
@@ -336,7 +377,7 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 		Hostname:   "spindle",
 		WorkingDir: workspaceDir,
 		Labels: map[string]string{
-			"org.tangled.pipeline/workflow_id": wid.String(),
+			workflowLabel: wid.String(),
 		},
 		// TODO(winter): investigate whether environment variables passed here
 		// get propagated to ContainerExec processes
