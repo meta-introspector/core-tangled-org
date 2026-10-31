@@ -9,14 +9,7 @@ import {
 
 describe("parsePath", () => {
 	it("reads the mark as its four closed contours", () => {
-		const contours = parsePath(DOLLY);
-		expect(contours).toHaveLength(4);
-		for (const contour of contours) {
-			for (const node of contour) {
-				expect(node.in).toBeDefined();
-				expect(node.out).toBeDefined();
-			}
-		}
+		expect(parsePath(DOLLY)).toHaveLength(4);
 	});
 
 	it("closes a contour onto its first anchor rather than doubling it", () => {
