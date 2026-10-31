@@ -8,6 +8,7 @@
 	import { createAuth, resumeSignIn, AUTH_KEY } from "#lib/auth.svelte.ts";
 	import { createNotifications, NOTIFICATIONS_KEY } from "#lib/notifications.svelte.ts";
 	import Topbar from "#lib/components/shell/Topbar.svelte";
+	import NavigationProgress from "#lib/components/shell/NavigationProgress.svelte";
 	import AttestationBanner from "#lib/components/attestations/AttestationBanner.svelte";
 	import MigrationLanding from "#lib/components/migration/MigrationLanding.svelte";
 	import { lightbox, zoomMarkupImages } from "#lib/lightbox.svelte.ts";
@@ -107,6 +108,8 @@
 		<meta name="google-site-verification" content={token} />
 	{/each}
 </svelte:head>
+
+<NavigationProgress />
 
 {#if isShowcaseShell || isLandingShell || isNotFoundShell}
 	{@render children()}
