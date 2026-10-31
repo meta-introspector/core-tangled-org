@@ -114,11 +114,12 @@ describe("fromTimeline", () => {
 describe("loadLiveActivity", () => {
 	const items = Array.from({ length: 8 }, (_, i) => follow(`u${i}`, "oppi"));
 	const json = (body: unknown, ok = true) =>
-		Promise.resolve({
-			ok,
-			status: ok ? 200 : 500,
-			json: () => Promise.resolve(body)
-		} as Response);
+		Promise.resolve(
+			new Response(JSON.stringify(body), {
+				status: ok ? 200 : 500,
+				headers: { "content-type": "application/json" }
+			})
+		);
 
 	const ctxWith = (fetch: (url: string | URL) => Promise<Response>) =>
 		createBobbinClient({
