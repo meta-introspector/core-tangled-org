@@ -145,8 +145,8 @@ There are two separate caches:
 ## Quotas, bans, webhooks and OIDC
 
 - **Quotas** per user and per repo (`SPINDLE_QUOTA_{USER,REPO}_*`:
-  workflows, vCPUs, memory, disk, cache storage, webhooks, monthly CI minutes; 0 =
-  unlimited). Override at runtime with `spindle quota`.
+  workflows, vCPUs, memory, disk, cache storage, webhooks, monthly CI minutes,
+  and the vCPUs, memory and disk of a single workflow; 0 = unlimited). Override at runtime with `spindle quota`.
 - **Bans** with `spindle ban`, `unban` and `bans`. A ban wipes the
   repo's state on the spindle.
 - **Allow-list and invites** with `spindle allowlist add|remove|list` and
