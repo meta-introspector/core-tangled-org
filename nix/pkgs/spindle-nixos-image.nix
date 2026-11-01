@@ -2,6 +2,8 @@
   pkgs,
   lib,
   nixosSystem,
+  vcpus ? nixosSystem.config.microvm.vcpu,
+  memoryMiB ? nixosSystem.config.microvm.mem,
 }: let
   guest = nixosSystem.pkgs.stdenv.hostPlatform;
   system = guest.qemuArch;
@@ -25,10 +27,10 @@
         arch = system;
         machine = microvm.qemu.machine;
       };
-      memoryMiB = microvm.mem;
+      inherit memoryMiB;
       storeDisk = "store-disk";
       storeDiskType = microvm.storeDiskType;
-      vcpus = microvm.vcpu;
+      inherit vcpus;
       shell = "/run/current-system/sw/bin/bash";
       baseConfigHash = baseConfigHash;
       networkInterfaces =
