@@ -65,6 +65,19 @@ pub async fn configure(
     let cache_json = serde_json::to_vec_pretty(&cfg)?;
     write_file_atomic(SPINDLE_CACHE_CONFIG, &cache_json, 0o600)?;
 
+    let nix_conf = render_nix_conf(&cfg);
+    write_file_atomic(SPINDLE_NIX_CONFIG, nix_conf.as_bytes(), 0o644)?;
+    restart_nix_daemon().await;
+    info!(
+        read_urls = ?cfg.read_urls,
+        trusted_public_keys = cfg.trusted_public_keys.len(),
+        "configured nix cache"
+    );
+
+    Ok(cfg)
+}
+
+fn render_nix_conf(cfg: &RuntimeCacheConfig) -> String {
     let mut nix_conf = String::new();
     // not extra-substituters, so nix drops its default cache.nixos.org and
     // every fetch goes through the proxy
@@ -79,21 +92,9 @@ pub async fn configure(
         )
         .unwrap();
     }
-
-    if nix_conf.is_empty() {
-        remove_if_exists(SPINDLE_NIX_CONFIG)?;
-        return Ok(cfg);
-    }
-
-    write_file_atomic(SPINDLE_NIX_CONFIG, nix_conf.as_bytes(), 0o644)?;
-    restart_nix_daemon().await;
-    info!(
-        read_urls = ?cfg.read_urls,
-        trusted_public_keys = cfg.trusted_public_keys.len(),
-        "configured nix cache"
-    );
-
-    Ok(cfg)
+    // a failed substitute (5xx, truncated nar, hash mismatch) builds locally
+    nix_conf.push_str("fallback = true\n");
+    nix_conf
 }
 
 pub fn clean_strings(values: &[String]) -> Vec<String> {
@@ -253,5 +254,24 @@ fn remove_if_exists(path: impl AsRef<Path>) -> Result<()> {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(error) => Err(error).with_context(|| format!("remove {}", path.display())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nix_conf_builds_when_a_substitute_fails() {
+        let cfg = RuntimeCacheConfig {
+            read_urls: vec!["http://127.0.0.1:1".to_owned()],
+            trusted_public_keys: vec!["cache-1:abc=".to_owned()],
+        };
+        assert_eq!(
+            render_nix_conf(&cfg),
+            "substituters = http://127.0.0.1:1\n\
+             extra-trusted-public-keys = cache-1:abc=\n\
+             fallback = true\n"
+        );
     }
 }
