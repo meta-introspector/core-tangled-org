@@ -11,7 +11,7 @@ import (
 	"tangled.org/core/spindle/quota"
 )
 
-// how long the issuer's own token for creating a cache and reading its key lives
+// how long the issuer's own token for setting up a cache and reading its key lives
 const setupTokenTTL = time.Minute
 
 // Limits treats a nil limit from LimitFor as unlimited.
@@ -87,12 +87,16 @@ func (i *Issuer) ensureCache(ctx context.Context, cache string) (string, error) 
 		return publicKey, nil
 	}
 
-	token, err := MintToken(i.Key, "spindle", cache, Grant{Create: true, Pull: true}, time.Now().Add(setupTokenTTL))
+	token, err := MintToken(i.Key, "spindle", cache, Grant{Create: true, Pull: true, ConfigureCache: true, ConfigureRetention: true}, time.Now().Add(setupTokenTTL))
 	if err != nil {
 		return "", err
 	}
 	if err := i.Client.CreateCache(ctx, token, cache); err != nil {
 		return "", fmt.Errorf("creating attic cache %s: %w", cache, err)
+	}
+	// keep attic's gc off, since the spindle index decides what leaves a repo's cache
+	if err := i.Client.SetRetention(ctx, token, cache, 0); err != nil {
+		return "", fmt.Errorf("turning off attic gc for cache %s: %w", cache, err)
 	}
 	publicKey, err = i.Client.PublicKey(ctx, token, cache)
 	if err != nil {
