@@ -49,3 +49,28 @@ func TestLoadRejectsBadKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadRSAReadsPKCS1AndPKCS8(t *testing.T) {
+	for name, pkcs8 := range map[string]bool{"pkcs1": false, "pkcs8": true} {
+		path, key := pemkeytest.WriteRSA(t, pkcs8)
+		got, err := LoadRSA(path, "test key")
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !got.Equal(key) {
+			t.Fatalf("%s: loaded a different key", name)
+		}
+	}
+}
+
+func TestLoadRSARejectsECKeys(t *testing.T) {
+	ecPath, ecKey := pemkeytest.WriteP256(t)
+	for name, tc := range map[string]struct{ path, want string }{
+		"sec1 ec":      {ecPath, "parsing test key"},
+		"pkcs8 ec key": {pemkeytest.Write(t, ecKey, true), "is not an RSA key"},
+	} {
+		if _, err := LoadRSA(tc.path, "test key"); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%s: err = %v, want it to contain %q", name, err, tc.want)
+		}
+	}
+}

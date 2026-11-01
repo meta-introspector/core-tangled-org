@@ -194,6 +194,9 @@ type NixCache struct {
 	RequireSignedUploads bool     `env:"REQUIRE_SIGNED_UPLOADS, default=false"`
 	MaxStagedMiB         int64    `env:"MAX_STAGED_MIB, default=5120"`
 	MaxStagedObjects     int      `env:"MAX_STAGED_OBJECTS, default=1024"`
+	AtticURL             string   `env:"ATTIC_URL"`
+	// rs256 key the mill and a standalone spindle use to mint attic tokens
+	AtticKeyPath string `env:"ATTIC_KEY_PATH"`
 }
 
 type ScopeQuota struct {
@@ -368,6 +371,12 @@ func (c *Config) validate() error {
 	}
 	if c.NixCache.MaxStagedMiB <= 0 || c.NixCache.MaxStagedMiB > math.MaxInt64>>20 {
 		return fmt.Errorf("SPINDLE_NIX_CACHE_MAX_STAGED_MIB must be greater than zero and fit in bytes")
+	}
+	if c.Role != RoleExecutor && (c.NixCache.AtticURL == "") != (c.NixCache.AtticKeyPath == "") {
+		return fmt.Errorf("SPINDLE_NIX_CACHE_ATTIC_URL and SPINDLE_NIX_CACHE_ATTIC_KEY_PATH must be set together")
+	}
+	if c.NixCache.AtticURL != "" && c.NixCache.UploadURL != "" {
+		return fmt.Errorf("SPINDLE_NIX_CACHE_ATTIC_URL and SPINDLE_NIX_CACHE_UPLOAD_URL can't both be set, a spindle has one nix cache backend")
 	}
 	if c.Cache.MaxBytes < 0 {
 		return fmt.Errorf("SPINDLE_CACHE_MAX_BYTES cannot be negative, got %d", c.Cache.MaxBytes)

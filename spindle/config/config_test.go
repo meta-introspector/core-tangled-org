@@ -625,3 +625,42 @@ func TestLoadPriorityNotifySlotsDefaultsAndIsRead(t *testing.T) {
 		t.Fatal("Load accepted a negative number of priority notify slots")
 	}
 }
+
+func TestLoadValidatesAtticCache(t *testing.T) {
+	const keyPath = "/keys/attic.pem"
+
+	tests := []struct {
+		name    string
+		role    string
+		env     map[string]string
+		wantErr string
+	}{
+		{"pkcs1 key", "standalone", map[string]string{"ATTIC_URL": "http://attic", "ATTIC_KEY_PATH": keyPath}, ""},
+		{"no key", "standalone", map[string]string{"ATTIC_URL": "http://attic"}, "ATTIC_KEY_PATH"},
+		{"second upload backend", "standalone", map[string]string{"ATTIC_URL": "http://attic", "ATTIC_KEY_PATH": keyPath, "UPLOAD_URL": "ssh-ng://cache"}, "one nix cache backend"},
+		{"executor needs no key", "executor", map[string]string{"ATTIC_URL": "http://attic"}, ""},
+		{"executor with two backends", "executor", map[string]string{"ATTIC_URL": "http://attic", "UPLOAD_URL": "ssh-ng://cache"}, "one nix cache backend"},
+		{"key without url", "standalone", map[string]string{"ATTIC_KEY_PATH": keyPath}, "must be set together"},
+		{"executor ignores a key", "executor", map[string]string{"ATTIC_KEY_PATH": keyPath}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			standaloneEnv(t)
+			t.Setenv("SPINDLE_ROLE", tt.role)
+			if tt.role == "executor" {
+				t.Setenv("SPINDLE_MILL_URL", "http://mill")
+				t.Setenv("SPINDLE_MILL_SHARED_SECRET", "secret")
+			}
+			for k, v := range tt.env {
+				t.Setenv("SPINDLE_NIX_CACHE_"+k, v)
+			}
+			_, err := Load(context.Background())
+			if tt.wantErr == "" && err != nil {
+				t.Fatalf("Load: %v", err)
+			}
+			if tt.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tt.wantErr)) {
+				t.Fatalf("err = %v, want it to contain %q", err, tt.wantErr)
+			}
+		})
+	}
+}
