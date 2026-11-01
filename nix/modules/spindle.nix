@@ -489,6 +489,21 @@ in
               default = 0;
               description = "Default CI minutes per calendar month (UTC) for users. Zero is unlimited.";
             };
+            workflowVCPUs = mkOption {
+              type = types.int;
+              default = 0;
+              description = "Default vCPUs a single workflow of a user may ask for, checked against the workflow alone and never summed. Zero is unlimited.";
+            };
+            workflowMemoryMiB = mkOption {
+              type = types.int;
+              default = 0;
+              description = "Default memory in MiB a single workflow of a user may ask for, checked against the workflow alone and never summed. Zero is unlimited.";
+            };
+            workflowDiskMiB = mkOption {
+              type = types.int;
+              default = 0;
+              description = "Default disk in MiB a single workflow of a user may ask for, checked against the workflow alone and never summed. Zero is unlimited.";
+            };
           };
           repo = {
             cacheStorageMiB = mkOption {
@@ -520,6 +535,21 @@ in
               type = types.int;
               default = 0;
               description = "Default CI minutes per calendar month (UTC) for repositories. Zero is unlimited.";
+            };
+            workflowVCPUs = mkOption {
+              type = types.int;
+              default = 0;
+              description = "Default vCPUs a single workflow of a repository may ask for, checked against the workflow alone and never summed. Zero is unlimited.";
+            };
+            workflowMemoryMiB = mkOption {
+              type = types.int;
+              default = 0;
+              description = "Default memory in MiB a single workflow of a repository may ask for, checked against the workflow alone and never summed. Zero is unlimited.";
+            };
+            workflowDiskMiB = mkOption {
+              type = types.int;
+              default = 0;
+              description = "Default disk in MiB a single workflow of a repository may ask for, checked against the workflow alone and never summed. Zero is unlimited.";
             };
           };
         };
@@ -886,12 +916,18 @@ in
         "SPINDLE_QUOTA_USER_MEMORY_MIB=${toString instance.quota.user.memoryMiB}"
         "SPINDLE_QUOTA_USER_DISK_MIB=${toString instance.quota.user.diskMiB}"
         "SPINDLE_QUOTA_USER_CI_MINUTES_MONTHLY=${toString instance.quota.user.ciMinutesMonthly}"
+        "SPINDLE_QUOTA_USER_WORKFLOW_VCPUS=${toString instance.quota.user.workflowVCPUs}"
+        "SPINDLE_QUOTA_USER_WORKFLOW_MEMORY_MIB=${toString instance.quota.user.workflowMemoryMiB}"
+        "SPINDLE_QUOTA_USER_WORKFLOW_DISK_MIB=${toString instance.quota.user.workflowDiskMiB}"
         "SPINDLE_QUOTA_REPO_CACHE_STORAGE_MIB=${toString instance.quota.repo.cacheStorageMiB}"
         "SPINDLE_QUOTA_REPO_WORKFLOWS=${toString instance.quota.repo.workflows}"
         "SPINDLE_QUOTA_REPO_VCPUS=${toString instance.quota.repo.vCPUs}"
         "SPINDLE_QUOTA_REPO_MEMORY_MIB=${toString instance.quota.repo.memoryMiB}"
         "SPINDLE_QUOTA_REPO_DISK_MIB=${toString instance.quota.repo.diskMiB}"
         "SPINDLE_QUOTA_REPO_CI_MINUTES_MONTHLY=${toString instance.quota.repo.ciMinutesMonthly}"
+        "SPINDLE_QUOTA_REPO_WORKFLOW_VCPUS=${toString instance.quota.repo.workflowVCPUs}"
+        "SPINDLE_QUOTA_REPO_WORKFLOW_MEMORY_MIB=${toString instance.quota.repo.workflowMemoryMiB}"
+        "SPINDLE_QUOTA_REPO_WORKFLOW_DISK_MIB=${toString instance.quota.repo.workflowDiskMiB}"
         "SPINDLE_ARTIFACT_STORES_DISK_DIR=${instance.artifactStores.disk.dir}"
         "SPINDLE_ARTIFACT_STORES_S3_BUCKET=${instance.artifactStores.s3.bucket}"
         "SPINDLE_ARTIFACT_STORES_S3_REGION=${instance.artifactStores.s3.region}"
