@@ -8,6 +8,23 @@
 in
   with lib; {
     options = let
+      limitOption = description:
+        mkOption {
+          type = types.int;
+          default = 0;
+          description = "${description} Zero is unlimited.";
+        };
+      quotaOptions = plural: one: {
+        cacheStorageMiB = limitOption "Default cache storage limit for ${plural} in MiB.";
+        workflows = limitOption "Default concurrent workflows limit for ${plural}.";
+        vCPUs = limitOption "Default vCPU limit for ${plural}.";
+        memoryMiB = limitOption "Default memory limit for ${plural} in MiB.";
+        diskMiB = limitOption "Default disk limit for ${plural} in MiB.";
+        ciMinutesMonthly = limitOption "Default CI minutes per calendar month (UTC) for ${plural}.";
+        workflowVCPUs = limitOption "Default vCPUs a single workflow of ${one} may ask for, checked against the workflow alone and never summed.";
+        workflowMemoryMiB = limitOption "Default memory in MiB a single workflow of ${one} may ask for, checked against the workflow alone and never summed.";
+        workflowDiskMiB = limitOption "Default disk in MiB a single workflow of ${one} may ask for, checked against the workflow alone and never summed.";
+      };
       processOptions = {
         package = mkOption {
           type = types.package;
@@ -458,100 +475,8 @@ in
         };
 
         quota = {
-          user = {
-            cacheStorageMiB = mkOption {
-              type = types.int;
-              default = 0;
-              description = "Default cache storage limit for users in MiB. Zero is unlimited.";
-            };
-            workflows = mkOption {
-              type = types.int;
-              default = 0;
-              description = "Default concurrent workflows limit for users. Zero is unlimited.";
-            };
-            vCPUs = mkOption {
-              type = types.int;
-              default = 0;
-              description = "Default vCPU limit for users. Zero is unlimited.";
-            };
-            memoryMiB = mkOption {
-              type = types.int;
-              default = 0;
-              description = "Default memory limit for users in MiB. Zero is unlimited.";
-            };
-            diskMiB = mkOption {
-              type = types.int;
-              default = 0;
-              description = "Default disk limit for users in MiB. Zero is unlimited.";
-            };
-            ciMinutesMonthly = mkOption {
-              type = types.int;
-              default = 0;
-              description = "Default CI minutes per calendar month (UTC) for users. Zero is unlimited.";
-            };
-            workflowVCPUs = mkOption {
-              type = types.int;
-              default = 0;
-              description = "Default vCPUs a single workflow of a user may ask for, checked against the workflow alone and never summed. Zero is unlimited.";
-            };
-            workflowMemoryMiB = mkOption {
-              type = types.int;
-              default = 0;
-              description = "Default memory in MiB a single workflow of a user may ask for, checked against the workflow alone and never summed. Zero is unlimited.";
-            };
-            workflowDiskMiB = mkOption {
-              type = types.int;
-              default = 0;
-              description = "Default disk in MiB a single workflow of a user may ask for, checked against the workflow alone and never summed. Zero is unlimited.";
-            };
-          };
-          repo = {
-            cacheStorageMiB = mkOption {
-              type = types.int;
-              default = 0;
-              description = "Default cache storage limit for repositories in MiB. Zero is unlimited.";
-            };
-            workflows = mkOption {
-              type = types.int;
-              default = 0;
-              description = "Default concurrent workflows limit for repositories. Zero is unlimited.";
-            };
-            vCPUs = mkOption {
-              type = types.int;
-              default = 0;
-              description = "Default vCPU limit for repositories. Zero is unlimited.";
-            };
-            memoryMiB = mkOption {
-              type = types.int;
-              default = 0;
-              description = "Default memory limit for repositories in MiB. Zero is unlimited.";
-            };
-            diskMiB = mkOption {
-              type = types.int;
-              default = 0;
-              description = "Default disk limit for repositories in MiB. Zero is unlimited.";
-            };
-            ciMinutesMonthly = mkOption {
-              type = types.int;
-              default = 0;
-              description = "Default CI minutes per calendar month (UTC) for repositories. Zero is unlimited.";
-            };
-            workflowVCPUs = mkOption {
-              type = types.int;
-              default = 0;
-              description = "Default vCPUs a single workflow of a repository may ask for, checked against the workflow alone and never summed. Zero is unlimited.";
-            };
-            workflowMemoryMiB = mkOption {
-              type = types.int;
-              default = 0;
-              description = "Default memory in MiB a single workflow of a repository may ask for, checked against the workflow alone and never summed. Zero is unlimited.";
-            };
-            workflowDiskMiB = mkOption {
-              type = types.int;
-              default = 0;
-              description = "Default disk in MiB a single workflow of a repository may ask for, checked against the workflow alone and never summed. Zero is unlimited.";
-            };
-          };
+          user = quotaOptions "users" "a user";
+          repo = quotaOptions "repositories" "a repository";
         };
 
         environmentFile = mkOption {

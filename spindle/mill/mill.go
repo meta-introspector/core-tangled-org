@@ -677,7 +677,7 @@ func (m *Mill) quotaIdentity(wf *models.Workflow) (quota.Identity, bool) {
 	if repo.RepoDid != nil && *repo.RepoDid != "" {
 		id.RepoDID = *repo.RepoDid
 	}
-	if !strings.HasPrefix(id.OwnerDID, "did:") || !strings.HasPrefix(id.RepoDID, "did:") {
+	if !id.Valid() {
 		return quota.Identity{}, false
 	}
 	return id, true
