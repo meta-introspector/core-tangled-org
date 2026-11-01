@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { atUriOf, cidOf, knotOf, labelKeyOf } from "#lib/api/syntax.ts";
+import type { Blob } from "@atcute/lexicons/interfaces";
 import type * as Ticket from "#lib/api/ticket.ts";
 
 const agent = { sub: "did:plc:limpet" } as unknown as OAuthUserAgent;
@@ -9,11 +10,21 @@ const uri = atUriOf("at://did:plc:barnacle/org.tangled.track.ticket/3lk");
 const storedCid = "bafyreistored" + "a".repeat(46);
 const nextCid = "bafyreinext" + "a".repeat(48);
 const from = { uri, cid: cidOf(storedCid) };
+const sealCid = "bafkreiseal" + "a".repeat(48);
+const otterCid = "bafkreiotter" + "a".repeat(47);
+const imageOf = (cid: string) => ({
+	$type: "org.tangled.markup.embed.image",
+	image: { $type: "blob", ref: { $link: cid }, mimeType: "image/png", size: 3 }
+});
 
 const stored = {
 	$type: "org.tangled.track.ticket",
 	title: { $type: "org.tangled.markup.markdown#inline", text: "kelp" },
-	body: { $type: "org.tangled.markup.markdown", text: "forest", blobs: [{ alt: "seal" }] },
+	body: {
+		$type: "org.tangled.markup.markdown",
+		text: `forest ![seal](/blob/${sealCid})`,
+		blobs: [imageOf(sealCid)]
+	},
 	state: "open",
 	targetBranch: "main",
 	tangledLabels: [{ key: "bug" }],
@@ -46,14 +57,28 @@ describe("ticket writes on the knot", () => {
 	it("edits the prose and keeps everything the form doesn't show", async () => {
 		const { ticket, sent } = await load();
 
-		await ticket.editTicket(agent, knot, from, { title: "kelp bed", body: "deeper forest" });
+		const body = `deeper ${kept.body.text}`;
+		await ticket.editTicket(agent, knot, from, { title: "kelp bed", body });
 
 		expect(sent[0]).toMatchObject({ swapRecord: storedCid });
 		expect(sent[0].record).toEqual({
 			...kept,
 			title: { ...kept.title, text: "kelp bed" },
-			body: { ...kept.body, text: "deeper forest" }
+			body: { ...kept.body, text: body }
 		});
+	});
+
+	it("pins the images the body links and lets the rest go", async () => {
+		const { ticket, sent } = await load();
+		const otter = imageOf(otterCid).image as Blob;
+
+		await ticket.editTicket(agent, knot, from, {
+			title: "kelp",
+			body: `![otter](/blob/${otterCid}) ![otter again](/blob/${otterCid})`,
+			blobs: [otter, otter]
+		});
+
+		expect(sent[0].record).toMatchObject({ body: { blobs: [imageOf(otterCid)] } });
 	});
 
 	it("leaves a blank body out, because the knot refuses an empty one", async () => {

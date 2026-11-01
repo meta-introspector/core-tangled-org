@@ -1,5 +1,7 @@
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createCob, eraseCob, updateCob, type CobRecord, type CobRef } from "#lib/api/cob.ts";
+import { filterBlobsFromMarkdown } from "#lib/api/markupBlobs.ts";
+import type { Blob } from "@atcute/lexicons/interfaces";
 import { datetimeOf, nsidOf, type Did, type KnotOrigin, type LabelKey } from "#lib/api/syntax.ts";
 import type { TicketRecord, TicketState } from "#lib/api/records.ts";
 
@@ -11,6 +13,7 @@ export interface TicketProse {
 	body: string;
 	targetBranch?: string;
 	tangledLabels?: readonly LabelKey[];
+	blobs?: readonly Blob[];
 }
 
 const titleOf = (text: string): TicketRecord["title"] => ({
@@ -19,8 +22,19 @@ const titleOf = (text: string): TicketRecord["title"] => ({
 });
 
 // the knot refuses an empty markdown body, so leave a blank one out
-const bodyOf = (text: string, current?: TicketRecord["body"]): TicketRecord["body"] =>
-	text.trim() ? { ...current, $type: "org.tangled.markup.markdown", text } : undefined;
+const bodyOf = (
+	text: string,
+	blobs?: readonly Blob[],
+	current?: TicketRecord["body"]
+): TicketRecord["body"] =>
+	text.trim()
+		? {
+				...current,
+				$type: "org.tangled.markup.markdown",
+				text,
+				blobs: filterBlobsFromMarkdown(current?.blobs, blobs, text)
+			}
+		: undefined;
 
 const labelsOf = (keys: readonly LabelKey[]) =>
 	keys.length
@@ -31,12 +45,12 @@ export const createTicket = async (
 	agent: OAuthUserAgent,
 	knot: KnotOrigin,
 	repo: Did,
-	{ title, body, targetBranch, tangledLabels }: TicketProse
+	{ title, body, blobs, targetBranch, tangledLabels }: TicketProse
 ): Promise<CobRecord<TicketRecord>> => {
 	const record: TicketRecord = {
 		$type: "org.tangled.track.ticket",
 		title: titleOf(title),
-		body: bodyOf(body),
+		body: bodyOf(body, blobs),
 		state: "open",
 		targetBranch,
 		...(tangledLabels ? { tangledLabels: labelsOf(tangledLabels) } : {}),
@@ -50,12 +64,12 @@ export const editTicket = (
 	agent: OAuthUserAgent,
 	knot: KnotOrigin,
 	from: CobRef,
-	{ title, body, targetBranch, tangledLabels }: TicketProse
+	{ title, body, blobs, targetBranch, tangledLabels }: TicketProse
 ): Promise<CobRecord<TicketRecord>> =>
 	updateCob<TicketRecord>(agent, knot, from, (current) => ({
 		...current,
 		title: titleOf(title),
-		body: bodyOf(body, current.body),
+		body: bodyOf(body, blobs, current.body),
 		targetBranch: targetBranch ?? current.targetBranch,
 		...(tangledLabels ? { tangledLabels: labelsOf(tangledLabels) } : {})
 	}));

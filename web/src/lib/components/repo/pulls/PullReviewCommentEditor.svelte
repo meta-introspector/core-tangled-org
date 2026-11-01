@@ -2,6 +2,7 @@
 	import { untrack } from "svelte";
 	import { createAction } from "#lib/action.svelte.ts";
 	import { type MarkupContext } from "#lib/markup/index.ts";
+	import type { PendingImage } from "#lib/api/markupBlobs.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import MarkdownEditor from "#lib/components/ui/MarkdownEditor.svelte";
@@ -12,7 +13,8 @@
 		markup: MarkupContext;
 		placeholder?: string;
 		submitLabel: string;
-		onsubmit: (body: string) => Promise<void>;
+		owner?: string;
+		onsubmit: (body: string, pending: PendingImage[]) => Promise<void>;
 		oncancel?: () => void;
 	}
 
@@ -21,17 +23,20 @@
 		markup,
 		placeholder,
 		submitLabel,
+		owner,
 		onsubmit,
 		oncancel
 	}: Props = $props();
 
 	let body = $state(untrack(() => initialBody));
+	let pending = $state<PendingImage[]>([]);
 
 	const publish = createAction(async (event: SubmitEvent) => {
 		event.preventDefault();
 		if (body.trim() === "") return;
-		await onsubmit(body);
+		await onsubmit(body, pending);
 		body = "";
+		pending = [];
 	});
 	const canSubmit = $derived(body.trim() !== "" && !publish.loading);
 </script>
@@ -45,6 +50,8 @@
 		fit
 		toolbar={false}
 		bind:value={body}
+		{owner}
+		bind:pending
 		disabled={publish.loading}
 	/>
 

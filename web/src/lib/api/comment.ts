@@ -15,14 +15,9 @@ import { parseCanonicalResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
 import { jsonGet } from "#lib/api/_request.ts";
-import {
-	createCob,
-	eraseCob,
-	updateCob,
-	type CobRecord,
-	type CobRef,
-	type KnotBlobReceipt
-} from "#lib/api/cob.ts";
+import { createCob, eraseCob, updateCob, type CobRecord, type CobRef } from "#lib/api/cob.ts";
+import { filterBlobsFromMarkdown } from "#lib/api/markupBlobs.ts";
+import type { Blob } from "@atcute/lexicons/interfaces";
 import type { RecordView } from "#lib/api/records.ts";
 import { deleteRecord, putRecord } from "#lib/api/write.ts";
 import type * as OrgTangledFeedComment from "#lib/api/lexicons/types/org/tangled/feed/comment.ts";
@@ -37,12 +32,9 @@ export interface CommentDraft {
 	subject: CobRef;
 	replyTo?: CobRef;
 	text: string;
-	blobs?: KnotBlobReceipt[];
+	blobs?: readonly Blob[];
 	embed?: { repo: Did; commit: GitOid };
 }
-
-const imageEmbeds = (blobs: readonly KnotBlobReceipt[]) =>
-	blobs.map((image) => ({ $type: "org.tangled.markup.embed.image" as const, image }));
 
 const commentRecord = (
 	{ subject, replyTo, text, blobs, embed }: CommentDraft,
@@ -54,7 +46,7 @@ const commentRecord = (
 	body: {
 		$type: "org.tangled.markup.markdown",
 		text,
-		...(blobs?.length ? { blobs: imageEmbeds(blobs) } : {})
+		blobs: filterBlobsFromMarkdown(undefined, blobs, text)
 	},
 	...(embed
 		? {
@@ -102,11 +94,16 @@ export const editComment = (
 	agent: OAuthUserAgent,
 	knot: KnotOrigin,
 	from: CobRef,
-	text: string
+	text: string,
+	blobs?: readonly Blob[]
 ): Promise<CobRecord<CommentRecord>> =>
 	updateCob<CommentRecord>(agent, knot, from, (current) => ({
 		...current,
-		body: { ...current.body, text }
+		body: {
+			...current.body,
+			text,
+			blobs: filterBlobsFromMarkdown(current.body.blobs, blobs, text),
+		}
 	}));
 
 export const eraseComment = (

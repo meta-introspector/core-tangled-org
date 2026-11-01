@@ -2,7 +2,11 @@
 	import Globe from "$icon/globe";
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
-	import type { KnotOrigin } from "#lib/api/syntax.ts";
+	import { didOf, type KnotOrigin } from "#lib/api/syntax.ts";
+	import type { Blob } from "@atcute/lexicons/interfaces";
+	import { uploadPending, type PendingImage } from "#lib/api/markupBlobs.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { didFromUri } from "#lib/api/uri.ts";
 	import type { CommentView } from "#lib/components/comment/comments.ts";
 	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
 	import { createOptimisticReactions } from "#lib/components/reaction/reactions.svelte.ts";
@@ -32,7 +36,7 @@
 		reactions?: ReactionGroup[];
 		knot?: KnotOrigin;
 		markup: MarkupContext;
-		onedit: (edited: CommentView) => Promise<void>;
+		onedit: (edited: CommentView, blobs: Blob[]) => Promise<void>;
 		ondelete: (comment: CommentView) => Promise<void>;
 		onreactionschange?: (next: ReactionGroup[]) => void;
 	}
@@ -55,6 +59,8 @@
 	const auth = getAuth();
 	const currentUser = $derived(auth?.currentUser ?? null);
 	const reporting = createReporting();
+	// the comment lives in the repo's account, so its images do too
+	const owner = $derived(didOf(didFromUri(comment.uri)));
 
 	const held = createOptimisticReactions({
 		loaded: (uri) => (uri === comment.uri ? (reactions ?? comment.reactions ?? []) : undefined),
@@ -67,9 +73,19 @@
 		onreactionschange?.(next);
 	};
 
-	async function submit(body: string) {
+	async function submit(body: string, pending: PendingImage[]) {
+		const blobs =
+			pending.length && auth?.agent
+				? await uploadPending(
+						auth.agent,
+						createBobbinClient({ serviceUrl: auth.bobbinUrl }),
+						owner,
+						pending,
+						body
+					)
+				: [];
 		const bodyHtml = await renderPreview(body, markup);
-		await onedit({ ...comment, body, bodyHtml, reactions: groups });
+		await onedit({ ...comment, body, bodyHtml, reactions: groups }, blobs);
 		editing = false;
 	}
 
@@ -195,6 +211,7 @@
 			<PullReviewCommentEditor
 				body={comment.body}
 				{markup}
+				{owner}
 				submitLabel="Save"
 				onsubmit={submit}
 				oncancel={() => (editing = false)}

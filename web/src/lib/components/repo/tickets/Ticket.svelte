@@ -1,6 +1,10 @@
 <script lang="ts">
 	import Pencil from "$icon/pencil";
-	import type { KnotOrigin } from "#lib/api/syntax.ts";
+	import { didOf, type KnotOrigin } from "#lib/api/syntax.ts";
+	import type { Blob } from "@atcute/lexicons/interfaces";
+	import { uploadPending } from "#lib/api/markupBlobs.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { didFromUri } from "#lib/api/uri.ts";
 	import Trash2 from "$icon/trash-2";
 	import Globe from "$icon/globe";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
@@ -52,7 +56,12 @@
 		assigneeOptions?: Person[];
 		canEditAssignee?: boolean;
 		onAssigneeChange?: (assignee: Person) => unknown;
-		onedit?: (input: { title: string; body: string; targetBranch?: string }) => Promise<void>;
+		onedit?: (input: {
+			title: string;
+			body: string;
+			targetBranch?: string;
+			blobs: Blob[];
+		}) => Promise<void>;
 		ondelete?: () => Promise<void>;
 		canDelete?: boolean;
 		extraActions?: Snippet;
@@ -85,6 +94,8 @@
 	}: Props = $props();
 
 	const auth = getAuth();
+	// the ticket lives in the repo's account, so its images do too
+	const owner = $derived(didOf(didFromUri(ticket.uri)));
 	const reporting = createReporting();
 	const isAuthor = $derived(auth.currentDid === ticket.author.did);
 	const isPull = $derived(ticket.targetBranch !== undefined);
@@ -191,6 +202,7 @@
 		{#if editing && onedit}
 			<TicketForm
 				{markup}
+				{owner}
 				mode="edit"
 				title={ticket.title}
 				body={ticket.body}
@@ -200,8 +212,18 @@
 				{assignee}
 				{assigneeOptions}
 				{canEditAssignee}
-				onsubmit={async ({ assignee: picked, ...input }) => {
-					await onedit(input);
+				onsubmit={async ({ assignee: picked, pending, ...input }) => {
+					const blobs =
+						pending.length && auth.agent
+							? await uploadPending(
+									auth.agent,
+									createBobbinClient({ serviceUrl: auth.bobbinUrl }),
+									owner,
+									pending,
+									input.body
+								)
+							: [];
+					await onedit({ ...input, blobs });
 					if (picked?.did && picked.did !== assignee?.did)
 						await onAssigneeChange?.(picked);
 					editing = false;

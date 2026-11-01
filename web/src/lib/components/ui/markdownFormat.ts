@@ -140,6 +140,9 @@ export const image = ({ value, start, end }: Selection): Edit => {
 export const separator = (selection: Selection): Edit =>
 	insertBlock({ ...selection, start: selection.end }, "---", [3, 3]);
 
+export const block = (selection: Selection, text: string): Edit =>
+	insertBlock(selection, text, [text.length, text.length]);
+
 export const table = (selection: Selection): Edit =>
 	insertBlock(
 		{ ...selection, start: selection.end },

@@ -29,6 +29,7 @@
 	import CircleDot from "$icon/circle-dot";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { cobRefOf } from "#lib/api/cob.ts";
+	import type { Blob } from "@atcute/lexicons/interfaces";
 	import StaleReload from "#lib/components/ui/StaleReload.svelte";
 	import {
 		editTicket,
@@ -125,10 +126,18 @@
 		labels.definitions.some((definition) => labels.applied[definition.uri]?.length)
 	);
 
-	const updateIssue = async ({ title, body }: { title: string; body: string }) => {
+	const updateIssue = async ({
+		title,
+		body,
+		blobs
+	}: {
+		title: string;
+		body: string;
+		blobs: Blob[];
+	}) => {
 		const agent = auth.agent;
 		if (!agent) throw new Error("Sign in to edit this issue.");
-		const written = await editTicket(agent, knot, cobRefOf(issue), { title, body });
+		const written = await editTicket(agent, knot, cobRefOf(issue), { title, body, blobs });
 		if (props.bobbinUrl) {
 			await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: props.bobbinUrl }), written);
 		}

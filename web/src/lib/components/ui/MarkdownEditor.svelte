@@ -66,6 +66,7 @@
 	import type { Attachment } from "svelte/attachments";
 	import type {
 		ClipboardEventHandler,
+		DragEventHandler,
 		KeyboardEventHandler,
 		SvelteHTMLElements
 	} from "svelte/elements";
@@ -95,6 +96,7 @@
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
 	import {
 		applyEdit,
+		block,
 		code,
 		codeBlock,
 		image,
@@ -114,7 +116,14 @@
 		scrollEditorToLine,
 		scrollPreviewToLine
 	} from "#lib/components/ui/markdownScroll.ts";
-	import { loadMarkup, renderPreview, type MarkupContext } from "#lib/markup/index.ts";
+	import {
+		blobLink,
+		loadMarkup,
+		mediaUrl,
+		renderPreview,
+		type MarkupContext
+	} from "#lib/markup/index.ts";
+	import { blobCidOf, type PendingImage } from "#lib/api/markupBlobs.ts";
 	import { codeblockToolbars } from "#lib/components/ui/codeblockToolbars.ts";
 	import { mermaidDiagrams } from "#lib/components/ui/mermaidDiagrams.ts";
 	import { isMac, keyLabel } from "#lib/components/ui/keyLabels.ts";
@@ -190,6 +199,10 @@
 		layered?: boolean;
 		trailing?: Snippet;
 		testid?: string;
+		// the did that will own the record, dropping images only works where it's set
+		owner?: string;
+		// pending images, uploaded to owner when the record is saved
+		pending?: PendingImage[];
 	}
 
 	let {
@@ -208,7 +221,9 @@
 		fit = false,
 		layered = false,
 		trailing,
-		testid
+		testid,
+		owner,
+		pending = $bindable([])
 	}: Props = $props();
 
 	const uid = $props.id();
@@ -272,6 +287,7 @@
 
 	onMount(() => {
 		mac = isMac();
+		return () => objectUrls.forEach((url) => URL.revokeObjectURL(url));
 	});
 
 	$effect(() => {
@@ -343,6 +359,51 @@
 		if (!edit) return;
 		event.preventDefault();
 		applyEdit(event.currentTarget, edit);
+	};
+
+	const MAX_IMAGE_BYTES = 1_000_000;
+	const objectUrls: string[] = [];
+
+	const addImage = async (file: File) => {
+		if (!owner) return;
+		if (file.size > MAX_IMAGE_BYTES) {
+			apply((s) => block(s, `<!-- "${file.name}" is too large (max 1MB) -->`));
+			return;
+		}
+		const cid = await blobCidOf(file);
+		const url = URL.createObjectURL(file);
+		objectUrls.push(url);
+		pending = [...pending, { cid, file, url }];
+		apply((s) => block(s, `![Image](${blobLink(owner, cid)})`));
+	};
+
+	const addImages = async (files: File[]) => {
+		for (const file of files) await addImage(file);
+	};
+
+	// a dropped image isn't served until a saved record references it, so preview shows the local copy
+	const localImages =
+		(html: string | null): Attachment<HTMLElement> =>
+		(node) => {
+			if (!owner || !html) return;
+			for (const image of pending) {
+				const src = mediaUrl(blobLink(owner, image.cid), markup);
+				for (const img of node.querySelectorAll("img"))
+					if (img.getAttribute("src") === src) img.src = image.url;
+			}
+		};
+
+	const handleDragover: DragEventHandler<HTMLTextAreaElement> = (event) => {
+		if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+	};
+
+	const handleDrop: DragEventHandler<HTMLTextAreaElement> = (event) => {
+		const images = [...(event.dataTransfer?.files ?? [])].filter(
+			(file) => file.type.startsWith("image/") && file.size > 0
+		);
+		if (images.length === 0) return;
+		event.preventDefault();
+		void addImages(images);
 	};
 
 	let previewShown = untrack(() => preview);
@@ -446,6 +507,8 @@
 			onkeydown={handleKeydown}
 			onkeyup={handleKeyup}
 			onpaste={handlePaste}
+			ondragover={owner ? handleDragover : undefined}
+			ondrop={owner ? handleDrop : undefined}
 			oninput={() => typeahead?.refresh()}
 			onclick={() => typeahead?.refresh()}
 			onscroll={() => typeahead?.refresh()}
@@ -480,6 +543,7 @@
 						use:codeblockToolbars={html}
 						use:mermaidDiagrams={html}
 						{@attach alignPreview}
+						{@attach localImages(html)}
 					>
 						<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
 						{@html html}

@@ -7,9 +7,10 @@
 	import { page } from "$app/state";
 	import { createComment, editComment, putComment } from "#lib/api/comment.ts";
 	import { cobRefOf } from "#lib/api/cob.ts";
+	import { uploadPending, type PendingImage } from "#lib/api/markupBlobs.ts";
 	import StaleReload from "#lib/components/ui/StaleReload.svelte";
-	import { datetimeOf, recordKeyOf, type KnotOrigin } from "#lib/api/syntax.ts";
-	import { rkeyFromUri } from "#lib/api/uri.ts";
+	import { datetimeOf, didOf, recordKeyOf, type KnotOrigin } from "#lib/api/syntax.ts";
+	import { didFromUri, rkeyFromUri } from "#lib/api/uri.ts";
 	import { awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { ensureEntitySubscription } from "#lib/api/graph.ts";
@@ -93,6 +94,11 @@
 
 	let body = $state(untrack(() => initialBody));
 	let preview = $state(false);
+	let pending = $state<PendingImage[]>([]);
+	// whose account the comment lives in: the repo's on a ticket, the author's on a string
+	const owner = $derived(
+		didOf(uri ? didFromUri(uri) : knot ? didFromUri(subjectUri) : acting.did)
+	);
 
 	const publish = createAction(async (event: SubmitEvent) => {
 		event.preventDefault();
@@ -101,15 +107,23 @@
 		// the knot checks permission itself, so a maintainer edits as themselves
 		const agent = knot && uri ? auth.agent : await auth.agentFor(acting.did as Did);
 		if (!agent) return;
+		const blobs = await uploadPending(
+			agent,
+			createBobbinClient({ serviceUrl: auth.bobbinUrl }),
+			owner,
+			pending,
+			body
+		);
 		const createdAtValue = datetimeOf(createdAt ?? new Date().toISOString());
 		const subject = { uri: subjectUri, cid: subjectCid };
 		const replyTo = replyToUri && replyToCid ? { uri: replyToUri, cid: replyToCid } : undefined;
 		const write = () => {
-			if (knot && uri) return editComment(agent, knot, cobRefOf({ uri, cid }), body);
+			if (knot && uri) return editComment(agent, knot, cobRefOf({ uri, cid }), body, blobs);
 			const draft = {
 				subject: cobRefOf(subject),
 				replyTo: replyTo && cobRefOf(replyTo),
-				text: body
+				text: body,
+				blobs
 			};
 			if (knot) return createComment(agent, knot, draft);
 			return putComment(agent, recordKeyOf(rkey || tidNow()), draft, createdAtValue);
@@ -144,6 +158,7 @@
 		// keep the prefilled body when editing; reset when composing a fresh comment
 		if (!rkey) {
 			body = "";
+			pending = [];
 			preview = false;
 		}
 	});
@@ -185,6 +200,8 @@
 		toolbar={!editing}
 		bind:value={body}
 		bind:preview
+		{owner}
+		bind:pending
 		disabled={publish.loading}
 		{compact}
 		trailing={compact && body.trim() !== "" ? submit : undefined}

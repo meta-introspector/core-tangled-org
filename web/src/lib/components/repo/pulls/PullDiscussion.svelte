@@ -7,6 +7,7 @@
 	} from "#lib/components/comment/comments.ts";
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
 	import type { KnotOrigin } from "#lib/api/syntax.ts";
+	import type { Blob } from "@atcute/lexicons/interfaces";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import type { MarkupContext } from "#lib/markup/index.ts";
@@ -37,7 +38,7 @@
 		commits: CommitSummary[];
 		pipelineStatuses?: Promise<CommitStatuses>;
 		filter?: (commit: CommitSummary) => boolean;
-		onUpdateComment: (edited: CommentView) => Promise<void>;
+		onUpdateComment: (edited: CommentView, blobs: Blob[]) => Promise<void>;
 		onDeleteComment: (comment: CommentView) => Promise<void>;
 	}
 

@@ -13,10 +13,12 @@
 	import type { Person } from "#lib/components/repo/tickets/TicketInfoBar.svelte";
 	import { type MarkupContext } from "#lib/markup/index.ts";
 	import { createAction } from "#lib/action.svelte.ts";
+	import type { PendingImage } from "#lib/api/markupBlobs.ts";
 	import StaleReload from "#lib/components/ui/StaleReload.svelte";
 
 	interface Props {
 		markup: MarkupContext;
+		owner?: string;
 		mode?: "create" | "edit";
 		title?: string;
 		body?: string;
@@ -33,12 +35,14 @@
 			body: string;
 			targetBranch?: string;
 			assignee?: Person;
+			pending: PendingImage[];
 		}) => Promise<void>;
 		oncancel: () => void;
 	}
 
 	let {
 		markup,
+		owner,
 		mode = "create",
 		title: initialTitle = "",
 		body: initialBody = "",
@@ -56,6 +60,7 @@
 
 	let title = $state(untrack(() => initialTitle));
 	let body = $state(untrack(() => initialBody));
+	let pending = $state<PendingImage[]>([]);
 	let targetBranch = $state(untrack(() => initialTargetBranch));
 	let assignee = $state(untrack(() => initialAssignee));
 	const submitText = $derived(submitLabel ?? (mode === "edit" ? "Save" : "Create ticket"));
@@ -64,7 +69,7 @@
 	const save = createAction(async (event: SubmitEvent) => {
 		event.preventDefault();
 		if (title.trim() === "") return;
-		await onsubmit({ title, body, targetBranch, assignee });
+		await onsubmit({ title, body, targetBranch, assignee, pending });
 	});
 	const canSubmit = $derived(title.trim() !== "" && !save.loading);
 </script>
@@ -119,6 +124,8 @@
 			placeholder={bodyPlaceholder}
 			{markup}
 			bind:value={body}
+			{owner}
+			bind:pending
 			disabled={save.loading}
 		/>
 	</div>

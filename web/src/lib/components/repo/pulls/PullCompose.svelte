@@ -13,6 +13,7 @@
 	import { formatPatchUrl } from "#lib/api/knotmirror.ts";
 	import { getPatchStream } from "#lib/api/patchStream.ts";
 	import { openPull } from "#lib/api/pull.ts";
+	import { uploadPending, type PendingImage } from "#lib/api/markupBlobs.ts";
 	import { didOf, gitOidOf } from "#lib/api/syntax.ts";
 	import { rkeyFromUri } from "#lib/api/uri.ts";
 	import { pingIndexNow } from "#lib/api/indexnow.ts";
@@ -109,6 +110,7 @@
 
 	let title = $state("");
 	let body = $state("");
+	let pending = $state<PendingImage[]>([]);
 	// a new source branch brings a new top commit, so the fields follow it
 	const topHash = $derived(commits[0]?.hash);
 	$effect(() => {
@@ -250,12 +252,19 @@
 			throw new Error(view.commitsError || "Could not compare source and target.");
 		}
 		const agent = await auth.agentFor(acting.did as Did);
+		const blobs = await uploadPending(
+			agent,
+			createBobbinClient({ serviceUrl: auth.bobbinUrl }),
+			didOf(repoDid),
+			pending,
+			body
+		);
 
 		const saved = await openPull(
 			agent,
 			knotFor(repo.knot),
 			didOf(repoDid),
-			{ title, body },
+			{ title, body, blobs },
 			view.targetBranch,
 			{ base: gitOidOf(view.mergeBase), head: gitOidOf(view.sourceHead) },
 			{ repo: didOf(view.sourceRepoDid), branch: view.sourceBranch }
@@ -367,6 +376,8 @@
 									placeholder="Describe your change. Markdown is supported."
 									{markup}
 									bind:value={body}
+									owner={repoDid}
+									bind:pending
 									disabled={save.loading}
 								/>
 							{/snippet}

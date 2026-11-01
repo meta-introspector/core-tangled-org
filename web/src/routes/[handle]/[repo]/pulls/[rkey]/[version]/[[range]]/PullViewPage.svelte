@@ -59,6 +59,7 @@
 	import Card from "#lib/components/ui/Card.svelte";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import { cobRefOf, readFresh, StaleEditError } from "#lib/api/cob.ts";
+	import type { Blob } from "@atcute/lexicons/interfaces";
 	import StaleReload from "#lib/components/ui/StaleReload.svelte";
 	import type { TicketState } from "#lib/api/records.ts";
 	import { atUriOf, didOf, gitOidOf } from "#lib/api/syntax.ts";
@@ -586,11 +587,11 @@
 		}
 	};
 
-	const updateComment = async (edited: CommentView) => {
+	const updateComment = async (edited: CommentView, blobs: Blob[]) => {
 		const agent = auth.agent;
 		const user = auth.currentUser;
 		if (!agent || !user) return;
-		const saved = await editComment(agent, knot, cobRefOf(edited), edited.body);
+		const saved = await editComment(agent, knot, cobRefOf(edited), edited.body, blobs);
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
@@ -613,15 +614,22 @@
 	const updatePull = async ({
 		title,
 		body,
-		targetBranch
+		targetBranch,
+		blobs
 	}: {
 		title: string;
 		body: string;
 		targetBranch?: string;
+		blobs: Blob[];
 	}) => {
 		const agent = auth.agent;
 		if (!agent) return;
-		const saved = await editTicket(agent, knot, cobRefOf(pull), { title, body, targetBranch });
+		const saved = await editTicket(agent, knot, cobRefOf(pull), {
+			title,
+			body,
+			targetBranch,
+			blobs
+		});
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });

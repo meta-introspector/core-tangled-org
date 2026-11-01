@@ -9,6 +9,7 @@
 	import { knotFor } from "#lib/api/repo.ts";
 	import { didOf } from "#lib/api/syntax.ts";
 	import { cobRefOf, type CobRecord } from "#lib/api/cob.ts";
+	import { uploadPending, type PendingImage } from "#lib/api/markupBlobs.ts";
 	import { rkeyFromUri } from "#lib/api/uri.ts";
 	import { awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
@@ -79,6 +80,7 @@
 
 	let title = $state(untrack(() => initialTitle));
 	let body = $state(untrack(() => initialBody));
+	let pending = $state<PendingImage[]>([]);
 	const submitText = $derived(submitLabel ?? (mode === "edit" ? "Save" : "Create issue"));
 	const submitIcon = $derived(mode === "edit" ? Pencil : CirclePlus);
 
@@ -94,12 +96,28 @@
 		const agent = await auth.agentFor(actingDid as Did);
 		const knotOrigin = knotFor(knot);
 		const editing = uri ? cobRefOf({ uri, cid }) : created?.saved;
+		const upload = () =>
+			uploadPending(
+				agent,
+				createBobbinClient({ serviceUrl: auth.bobbinUrl }),
+				didOf(repoDid),
+				pending,
+				body
+			);
 		const saved =
 			created && created.title === title && created.body === body
 				? created.saved
 				: editing
-					? await editTicket(agent, knotOrigin, editing, { title, body })
-					: await createTicket(agent, knotOrigin, didOf(repoDid), { title, body });
+					? await editTicket(agent, knotOrigin, editing, {
+							title,
+							body,
+							blobs: await upload()
+						})
+					: await createTicket(agent, knotOrigin, didOf(repoDid), {
+							title,
+							body,
+							blobs: await upload()
+						});
 		if (!uri) created = { saved, title, body };
 		if (bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
@@ -144,6 +162,8 @@
 			placeholder={bodyPlaceholder}
 			{markup}
 			bind:value={body}
+			owner={repoDid}
+			bind:pending
 			disabled={save.loading}
 		/>
 	</Field>
