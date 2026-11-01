@@ -48,6 +48,28 @@ func testPipelineIdentity() workflow.PipelineSpec {
 	}
 }
 
+func TestShouldCommitToplevel(t *testing.T) {
+	const cached = "/nix/store/aaa-nixos-system"
+	const built = "/nix/store/bbb-nixos-system"
+	tests := []struct {
+		name               string
+		cached, built, key string
+		want               bool
+	}{
+		{"fresh build", "", built, "key", true},
+		{"cached toplevel realised", cached, cached, "key", false},
+		{"cached toplevel rebuilt", cached, built, "key", true},
+		{"no config key", "", built, "", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := shouldCommitToplevel(tt.cached, tt.built, tt.key); got != tt.want {
+				t.Fatalf("shouldCommitToplevel(%q, %q, %q) = %v, want %v", tt.cached, tt.built, tt.key, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestWorkflowUploadURLOnlyForTrustedWorkflows(t *testing.T) {
 	e := testEngine(t, t.TempDir())
 	e.cfg.NixCache.UploadURL = " ssh-ng://cache "

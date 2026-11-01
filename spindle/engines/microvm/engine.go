@@ -737,14 +737,12 @@ func (e *Engine) activateConfig(ctx context.Context, wid models.WorkflowId, stat
 	}
 	fmt.Fprintf(out, "activated NixOS config toplevel %s\n", result.Toplevel)
 
-	if cachedToplevel != "" || configKey == "" {
-		return nil
-	}
 	if state.SubstituterUpload == nil {
 		e.l.Debug("not committing toplevel metadata: no upload proxy for this run", "workflow", wid, "configKey", configKey, "toplevel", result.Toplevel)
 		return nil
 	}
 
+	// drain even on a cached toplevel because activation can still build paths
 	if err := e.drainNixCache(ctx, state); err != nil {
 		// a partial upload would leave the cache unable to realize this toplevel,
 		// so skip the metadata commit rather than poison it with an un-realizable
@@ -752,11 +750,18 @@ func (e *Engine) activateConfig(ctx context.Context, wid models.WorkflowId, stat
 		e.l.Warn("substituter upload drain failed; skipping toplevel metadata commit", "workflow", wid, "configKey", configKey, "toplevel", result.Toplevel, "error", err)
 		return nil
 	}
+	if !shouldCommitToplevel(cachedToplevel, result.Toplevel, configKey) {
+		return nil
+	}
 	if err := state.NixOSToplevels.Commit(configKey, result.Toplevel); err != nil {
 		return err
 	}
 	fmt.Fprintf(out, "committed toplevel metadata %s -> %s\n", configKey, result.Toplevel)
 	return nil
+}
+
+func shouldCommitToplevel(cached, built, configKey string) bool {
+	return configKey != "" && built != cached
 }
 
 func (e *Engine) anySubstituterHasPath(ctx context.Context, state *workflowState, storePath string) bool {
