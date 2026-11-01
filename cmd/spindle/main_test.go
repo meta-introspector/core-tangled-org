@@ -269,6 +269,28 @@ func TestCLIInviteMintsARedeemableCode(t *testing.T) {
 	}
 }
 
+func TestCLIListsPerWorkflowLimits(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "spindle.db")
+	for _, set := range [][]string{
+		{"--resource", quota.ResourceWorkflowVCPUs, "--limit", "6"},
+		{"--resource", quota.ResourceWorkflowMemoryMiB, "--limit", "8192"},
+		{"--resource", quota.ResourceWorkflowDiskMiB, "--limit", "20480"},
+	} {
+		if out, code := runCLI(t, dbPath, append([]string{"quota", "set", "did:web:alice"}, set...)...); code != 0 {
+			t.Fatalf("quota set %v exited %d: %s", set, code, out)
+		}
+	}
+	out, code := runCLI(t, dbPath, "quota", "list")
+	if code != 0 {
+		t.Fatalf("quota list exited %d: %s", code, out)
+	}
+	for _, want := range []string{"6 vCPUs", "8192 MiB", "20480 MiB"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("quota list = %q, want %q", out, want)
+		}
+	}
+}
+
 func TestNormalizeDefaultLimit(t *testing.T) {
 	if got := normalizeDefaultLimit(0); got != -1 {
 		t.Fatalf("zero configured limit = %d, want -1", got)
