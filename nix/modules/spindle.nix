@@ -419,6 +419,22 @@ in
               default = false;
               description = "Require uploaded narinfos to have a signature from a configured trusted public key.";
             };
+
+            attic = {
+              url = mkOption {
+                type = types.str;
+                default = "";
+                example = "http://127.0.0.1:8080";
+                description = "atticd URL. Every repository gets its own cache there. Cannot be combined with uploadUrl. Executors need it too, to reach attic.";
+              };
+
+              keyPath = mkOption {
+                type = types.nullOr types.str;
+                default = null;
+                example = "/var/lib/secrets/spindle-attic.pem";
+                description = "PEM file holding the RSA private key that signs attic tokens. atticd only needs the public half. Set together with url, except on executors.";
+              };
+            };
           };
         };
 
@@ -835,6 +851,7 @@ in
         "SPINDLE_NIX_CACHE_TRUSTED_PUBLIC_KEYS=${concatStringsSep "," instance.pipelines.nixCache.trustedPublicKeys}"
         "SPINDLE_NIX_CACHE_UPLOAD_URL=${instance.pipelines.nixCache.uploadUrl}"
         "SPINDLE_NIX_CACHE_REQUIRE_SIGNED_UPLOADS=${lib.boolToString instance.pipelines.nixCache.requireSignedUploads}"
+        "SPINDLE_NIX_CACHE_ATTIC_URL=${instance.pipelines.nixCache.attic.url}"
         "SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB=${toString instance.quota.user.cacheStorageMiB}"
         "SPINDLE_QUOTA_USER_WORKFLOWS=${toString instance.quota.user.workflows}"
         "SPINDLE_QUOTA_USER_VCPUS=${toString instance.quota.user.vCPUs}"
@@ -896,6 +913,9 @@ in
           "SPINDLE_CONTACT_EMAIL=${toString cfg.contact.email}"
           "SPINDLE_LINKS_PRIVACY_POLICY=${optionalString (cfg.links.privacyPolicy != null) cfg.links.privacyPolicy}"
           "SPINDLE_LINKS_TERMS_OF_SERVICE=${optionalString (cfg.links.termsOfService != null) cfg.links.termsOfService}"
+        ]
+        ++ optionals (cfg.role != "executor" && cfg.pipelines.nixCache.attic.url != "") [
+          "SPINDLE_NIX_CACHE_ATTIC_KEY_PATH=${toString cfg.pipelines.nixCache.attic.keyPath}"
         ]
         ++ optionals (cfg.role != "executor" && cfg.logsAddr != null) ["SPINDLE_SERVER_LOGS_ADDR=${cfg.logsAddr}"]
         # only the mill mints tokens; the key must not reach executor environments
@@ -1036,6 +1056,18 @@ in
             {
               assertion = cfg.role == "executor" || (cfg.keyPath != null && hasPrefix "/" cfg.keyPath && !hasPrefix "/nix/store/" cfg.keyPath);
               message = "services.tangled.spindle.keyPath must be an absolute path outside the Nix store unless role is executor";
+            }
+            {
+              assertion = cfg.role == "executor" || (cfg.pipelines.nixCache.attic.url == "") == (cfg.pipelines.nixCache.attic.keyPath == null);
+              message = "services.tangled.spindle.pipelines.nixCache.attic.url and keyPath must be set together unless role is executor";
+            }
+            {
+              assertion = cfg.pipelines.nixCache.attic.keyPath == null || (hasPrefix "/" cfg.pipelines.nixCache.attic.keyPath && !hasPrefix "/nix/store/" cfg.pipelines.nixCache.attic.keyPath);
+              message = "services.tangled.spindle.pipelines.nixCache.attic.keyPath must be an absolute path outside the Nix store";
+            }
+            {
+              assertion = cfg.pipelines.nixCache.attic.url == "" || cfg.pipelines.nixCache.uploadUrl == "";
+              message = "services.tangled.spindle.pipelines.nixCache.attic.url and uploadUrl cannot both be set";
             }
             {
               assertion = cfg.role == "executor" || cfg.contact.email != null;
