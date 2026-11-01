@@ -637,11 +637,14 @@ func cacheTestCommitter(t *testing.T, repoDir, did string) func(map[string]strin
 	}
 }
 
-func planRun(t *testing.T, controller CacheController, repoDid syntax.DID, workflowName, ref, sha string, caches []models.CacheEntry) []models.CacheBinding {
+func planRun(t *testing.T, controller CacheController, repoDid syntax.DID, workflowName, ref, defaultBranch, sha string, caches []models.CacheEntry) []models.CacheBinding {
 	t.Helper()
 	trigger := &workflow.TriggerMetadata{Kind: "push", Push: &workflow.PushTriggerData{Ref: ref, NewSha: sha}}
 	if strings.HasPrefix(ref, "at://") {
 		trigger = &workflow.TriggerMetadata{Kind: "pull_request", PullRequest: &workflow.PullRequestTriggerData{Pull: &ref, SourceSha: sha}}
+	}
+	if defaultBranch != "" {
+		trigger.Repo = &workflow.TriggerRepo{DefaultBranch: defaultBranch}
 	}
 	bindings, err := controller.Plan(context.Background(), &models.Pipeline{RepoDid: repoDid, TriggerMetadata: trigger},
 		&models.Workflow{Name: workflowName, Engine: "microvm", Caches: caches})
@@ -669,6 +672,7 @@ type cacheRun struct {
 	repo     string
 	workflow string
 	ref      string
+	def      string
 	key      string
 	fallback bool
 	commit   map[string]string
@@ -679,11 +683,13 @@ func TestCacheLookupAcrossRuns(t *testing.T) {
 		repoA = "did:plc:repo"
 		repoB = "did:plc:other"
 		main  = "refs/heads/main"
+		dev   = "refs/heads/dev"
 		pullA = "at://did:plc:repo/org.tangled.track.ticket/3kpull0000001"
 		pullB = "at://did:plc:repo/org.tangled.track.ticket/3kpull0000002"
 		miss  = -1
 	)
-	deps := cacheRun{repo: repoA, workflow: "build.yml", ref: main, key: "deps"}
+	deps := cacheRun{repo: repoA, workflow: "build.yml", ref: main, def: "main", key: "deps"}
+	onDev := func(r *cacheRun) { r.ref = dev }
 	with := func(r cacheRun, edit func(*cacheRun)) cacheRun { edit(&r); return r }
 	nextCommit := map[string]string{"main.go": "changed"}
 	bumped := map[string]string{"go.sum": "v2"}
@@ -706,13 +712,21 @@ func TestCacheLookupAcrossRuns(t *testing.T) {
 			with(deps, func(r *cacheRun) { r.commit, r.fallback = bumped, true }), miss},
 		{"other workflow", []cacheRun{deps}, with(deps, func(r *cacheRun) { r.workflow, r.commit = "test.yml", nextCommit }), miss},
 		{"other workflow, fallback", []cacheRun{deps}, with(deps, func(r *cacheRun) { r.workflow, r.commit, r.fallback = "test.yml", bumped, true }), miss},
-		{"other ref", []cacheRun{deps}, with(deps, func(r *cacheRun) { r.ref, r.commit = "refs/heads/dev", nextCommit }), miss},
-		{"other ref, fallback", []cacheRun{deps}, with(deps, func(r *cacheRun) { r.ref, r.commit, r.fallback = "refs/heads/dev", bumped, true }), miss},
+		{"branch with no cache of its own", []cacheRun{deps}, with(deps, func(r *cacheRun) { r.ref, r.commit = dev, nextCommit }), 0},
+		{"branch with no cache of its own, fallback", []cacheRun{deps}, with(deps, func(r *cacheRun) { r.ref, r.commit, r.fallback = dev, bumped, true }), 0},
+		{"branch prefers its own cache", []cacheRun{deps, with(deps, onDev)}, with(deps, func(r *cacheRun) { r.ref, r.commit = dev, nextCommit }), 1},
+		{"branch prefers its own older cache", []cacheRun{deps, with(deps, onDev)}, with(deps, func(r *cacheRun) { r.ref, r.commit, r.fallback = dev, bumped, true }), 1},
+		{"default branch never restores a branch's cache", []cacheRun{with(deps, onDev)}, with(deps, func(r *cacheRun) { r.commit = nextCommit }), miss},
+		{"branch never restores another branch's cache",
+			[]cacheRun{with(deps, onDev)},
+			with(deps, func(r *cacheRun) { r.ref, r.commit = "refs/heads/feature", nextCommit }), miss},
+		{"default branch unknown", []cacheRun{deps}, with(deps, func(r *cacheRun) { r.ref, r.def, r.commit = dev, "", nextCommit }), miss},
 		{"other repo", []cacheRun{deps}, with(deps, func(r *cacheRun) { r.repo, r.commit = repoB, nextCommit }), miss},
 		{"other repo, fallback", []cacheRun{deps}, with(deps, func(r *cacheRun) { r.repo, r.commit, r.fallback = repoB, bumped, true }), miss},
 		{"pull without a source branch, next commit",
 			[]cacheRun{with(deps, func(r *cacheRun) { r.ref = pullA })},
 			with(deps, func(r *cacheRun) { r.ref, r.commit = pullA, nextCommit }), 0},
+		{"pull without a source branch, no cache of its own", []cacheRun{deps}, with(deps, func(r *cacheRun) { r.ref, r.commit = pullA, nextCommit }), 0},
 		{"another pull without a source branch",
 			[]cacheRun{with(deps, func(r *cacheRun) { r.ref = pullA })},
 			with(deps, func(r *cacheRun) { r.ref, r.commit = pullB, nextCommit }), miss},
@@ -739,7 +753,7 @@ func TestCacheLookupAcrossRuns(t *testing.T) {
 					heads[r.repo] = commits[r.repo](r.commit)
 				}
 				entry := models.CacheEntry{Key: r.key, Hash: []string{"go.sum"}, Fallback: r.fallback, Paths: []string{r.key}}
-				return planRun(t, controller, syntax.DID(r.repo), r.workflow, r.ref, heads[r.repo], []models.CacheEntry{entry})[0]
+				return planRun(t, controller, syntax.DID(r.repo), r.workflow, r.ref, r.def, heads[r.repo], []models.CacheEntry{entry})[0]
 			}
 
 			var saved []models.CacheBinding
@@ -776,9 +790,9 @@ func TestCacheSaveSupersedesThePreviousCommit(t *testing.T) {
 	controller := NewLocalCacheController(d, base, repoDir, 0, 0, 0, discardLogger)
 	caches := []models.CacheEntry{{Key: "deps", Hash: []string{"go.sum"}, Paths: []string{"deps"}}}
 
-	first := planRun(t, controller, repoDid, "build.yml", "refs/heads/main", commit(map[string]string{"go.sum": "v1", "main.go": "a"}), caches)
+	first := planRun(t, controller, repoDid, "build.yml", "refs/heads/main", "main", commit(map[string]string{"go.sum": "v1", "main.go": "a"}), caches)
 	saveCaches(t, base, controller, first)
-	saveCaches(t, base, controller, planRun(t, controller, repoDid, "build.yml", "refs/heads/main", commit(map[string]string{"main.go": "b"}), caches))
+	saveCaches(t, base, controller, planRun(t, controller, repoDid, "build.yml", "refs/heads/main", "main", commit(map[string]string{"main.go": "b"}), caches))
 	if cacheTestEntryExists(t, d, first[0].SaveID) || base.has(first[0].SaveKey) {
 		t.Fatal("a save on the next commit kept the previous generation")
 	}

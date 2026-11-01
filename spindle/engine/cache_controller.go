@@ -181,24 +181,39 @@ func pipelineRef(metadata *workflow.TriggerMetadata) string {
 	return ""
 }
 
-func resolveCachesIdentity(ctx context.Context, l *slog.Logger, index *db.DB, repoDID, engine, repoPath, rev, workflowName, ref string, entries []models.CacheEntry) []models.CacheBinding {
+func defaultBranchRef(metadata *workflow.TriggerMetadata) string {
+	if metadata == nil || metadata.Repo == nil || metadata.Repo.DefaultBranch == "" {
+		return ""
+	}
+	return "refs/heads/" + metadata.Repo.DefaultBranch
+}
+
+func findCache(ctx context.Context, index *db.DB, repoDID, engine, key, hash string, fallback bool) (*db.CacheEntry, error) {
+	found, err := index.FindCacheEntry(ctx, repoDID, engine, key, hash)
+	if errors.Is(err, sql.ErrNoRows) && fallback && hash != "" {
+		return index.FindFallbackCacheEntry(ctx, repoDID, engine, key, hash)
+	}
+	return found, err
+}
+
+// a ref with no cache of its own restores the default branch's, but only ever saves under itself
+func resolveCachesIdentity(ctx context.Context, l *slog.Logger, index *db.DB, repoDID, engine, repoPath, rev, workflowName, ref, defaultRef string, entries []models.CacheEntry) []models.CacheBinding {
 	resolved := make([]models.CacheBinding, 0, len(entries))
 	for i, entry := range entries {
 		hash := ""
 		if len(entry.Hash) > 0 && repoPath != "" {
 			hash, _ = hashKeyFiles(ctx, repoPath, rev, entry.Hash)
 		}
-		lookupKey := cacheIdentityKey(workflowName, ref, entry.Key)
 		b := models.CacheBinding{EntryIndex: i, Paths: entry.Paths, Key: entry.Key, Hash: hash, CompressionLevel: entry.CompressionLevel, When: entry.When}
-		found, err := index.FindCacheEntry(ctx, repoDID, engine, lookupKey, hash)
-		if errors.Is(err, sql.ErrNoRows) && entry.Fallback && hash != "" {
-			found, err = index.FindFallbackCacheEntry(ctx, repoDID, engine, lookupKey, hash)
-			if err == nil {
-				b.RestoreName = entry.Key + "-" + found.CacheHash
-			}
+		found, err := findCache(ctx, index, repoDID, engine, cacheIdentityKey(workflowName, ref, entry.Key), hash, entry.Fallback)
+		if errors.Is(err, sql.ErrNoRows) && defaultRef != "" && defaultRef != ref {
+			found, err = findCache(ctx, index, repoDID, engine, cacheIdentityKey(workflowName, defaultRef, entry.Key), hash, entry.Fallback)
 		}
 		if err == nil {
 			b.RestoreID, b.RestoreKey, b.Checksum, b.SizeBytes = found.ID, found.StorageKey, found.Checksum, found.SizeBytes
+			if found.CacheHash != hash {
+				b.RestoreName = entry.Key + "-" + found.CacheHash
+			}
 		}
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			l.Warn("cache lookup failed; entry will save but not restore", "key", entry.Key, "err", err)
@@ -236,7 +251,7 @@ func (c *localCacheController) Plan(ctx context.Context, pipeline *models.Pipeli
 	if workflow.Name == "" && pipeline.TriggerMetadata == nil {
 		bindings = resolveCaches(ctx, c.logger, c.index, pipeline.RepoDid.String(), cacheEngine, repoPath, rev, workflow.Caches)
 	} else {
-		bindings = resolveCachesIdentity(ctx, c.logger, c.index, pipeline.RepoDid.String(), cacheEngine, repoPath, rev, workflow.Name, pipelineRef(pipeline.TriggerMetadata), workflow.Caches)
+		bindings = resolveCachesIdentity(ctx, c.logger, c.index, pipeline.RepoDid.String(), cacheEngine, repoPath, rev, workflow.Name, pipelineRef(pipeline.TriggerMetadata), defaultBranchRef(pipeline.TriggerMetadata), workflow.Caches)
 	}
 	now := time.Now()
 	pendingUntil := now
