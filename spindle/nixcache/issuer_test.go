@@ -26,6 +26,7 @@ type fakeAttic struct {
 	mu         sync.Mutex
 	creates    map[string]int
 	retentions map[string]string
+	setupPerms []map[string]map[string]any
 }
 
 func newIssuer(t *testing.T) (*Issuer, *fakeAttic, *rsa.PrivateKey) {
@@ -40,8 +41,10 @@ func newIssuer(t *testing.T) (*Issuer, *fakeAttic, *rsa.PrivateKey) {
 			http.Error(w, err.Error(), http.StatusUnauthorized)
 			return
 		}
+		perms := atticPerms(t, key, token)
 		fake.mu.Lock()
 		defer fake.mu.Unlock()
+		fake.setupPerms = append(fake.setupPerms, perms)
 		switch r.Method {
 		case http.MethodPost:
 			fake.creates[name]++
@@ -65,7 +68,7 @@ func atticPerms(t *testing.T, key *rsa.PrivateKey, token string) map[string]map[
 	return perms
 }
 
-func TestIssuerGrantsTrustedRunPullAndPush(t *testing.T) {
+func TestIssuerGrantTokens(t *testing.T) {
 	issuer, _, key := newIssuer(t)
 	exp := time.Now().Add(time.Hour).Truncate(time.Second)
 
@@ -94,20 +97,16 @@ func TestIssuerGrantsTrustedRunPullAndPush(t *testing.T) {
 	if p := atticPerms(t, key, grant.PushToken)[grant.Cache]; len(p) != 2 || p["r"] != 1.0 || p["w"] != 1.0 {
 		t.Errorf("push token perms = %v, want r and w", p)
 	}
-}
 
-func TestIssuerGivesUntrustedRunNoPushToken(t *testing.T) {
-	issuer, _, key := newIssuer(t)
-
-	grant, err := issuer.Grant(context.Background(), testRepoDID, testOwnerDID, testRun, false, time.Now().Add(time.Hour))
+	untrusted, err := issuer.Grant(context.Background(), testRepoDID, testOwnerDID, testRun, false, exp)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if grant.PushToken != "" {
+	if untrusted.PushToken != "" {
 		t.Error("untrusted grant carries a push token")
 	}
-	if p := atticPerms(t, key, grant.PullToken)[grant.Cache]; len(p) != 1 || p["r"] != 1.0 {
-		t.Errorf("pull token perms = %v, want r only", p)
+	if p := atticPerms(t, key, untrusted.PullToken)[untrusted.Cache]; len(p) != 1 || p["r"] != 1.0 {
+		t.Errorf("untrusted pull token perms = %v, want r only", p)
 	}
 }
 
@@ -118,6 +117,38 @@ func (l scopedLimits) LimitFor(_ context.Context, scope quota.Scope, did, resour
 		return &limit, nil
 	}
 	return nil, nil
+}
+
+type recordedGrants struct {
+	liveGrants
+	expires []time.Time
+	lives   []time.Duration
+}
+
+func (g *recordedGrants) RecordNixGrant(_ context.Context, expires time.Time, life time.Duration) error {
+	g.expires = append(g.expires, expires)
+	g.lives = append(g.lives, life)
+	return nil
+}
+
+func TestIssuerRecordsEachGrantsLife(t *testing.T) {
+	issuer, _, _ := newIssuer(t)
+	grants := &recordedGrants{}
+	issuer.Grants = grants
+	exp := time.Now().Add(20 * time.Minute)
+	for _, trusted := range []bool{true, false} {
+		if _, err := issuer.Grant(context.Background(), testRepoDID, testOwnerDID, testRun, trusted, exp); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(grants.expires) != 2 {
+		t.Fatalf("recorded %d grants, want one per token pair", len(grants.expires))
+	}
+	for i, life := range grants.lives {
+		if !grants.expires[i].Equal(exp) || life <= 19*time.Minute || life > 20*time.Minute {
+			t.Errorf("grant %d recorded as expiring %s with life %s, want %s and about 20m", i, grants.expires[i], life, exp)
+		}
+	}
 }
 
 func TestIssuerCapsATrustedRunsUploads(t *testing.T) {
@@ -154,59 +185,37 @@ func TestIssuerCapsATrustedRunsUploads(t *testing.T) {
 	}
 }
 
-func TestIssuerTurnsOffAtticGCForANewCache(t *testing.T) {
-	issuer, fake, _ := newIssuer(t)
-
-	if _, err := issuer.Grant(context.Background(), testRepoDID, testOwnerDID, testRun, false, time.Now().Add(time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	if got, want := fake.retentions["plc-z72i7hdynmk6r22z27h6tvur"], `{"retention_period":{"Period":0}}`; got != want {
-		t.Errorf("retention patch = %q, want %q", got, want)
-	}
-}
-
 func TestIssuerCreatesEachCacheOnce(t *testing.T) {
 	issuer, fake, _ := newIssuer(t)
 	ctx := context.Background()
 	exp := time.Now().Add(time.Hour)
+	const target = "plc-z72i7hdynmk6r22z27h6tvur"
 
 	for _, trusted := range []bool{true, false, true} {
 		if _, err := issuer.Grant(ctx, testRepoDID, testOwnerDID, testRun, trusted, exp); err != nil {
 			t.Fatal(err)
 		}
 	}
+	if len(fake.setupPerms) != 3 {
+		t.Fatalf("saw %d setup requests, want create, retention and read", len(fake.setupPerms))
+	}
+	for _, p := range fake.setupPerms {
+		got := p[target]
+		if len(p) != 1 || got["cc"] != 1.0 || got["r"] != 1.0 || got["cr"] != 1.0 || got["cq"] != 1.0 || len(got) != 4 {
+			t.Errorf("setup token perms = %v, want cc+r+cr+cq on the target cache only", p)
+		}
+	}
+	if got, want := fake.retentions[target], `{"retention_period":{"Period":0}}`; got != want {
+		t.Errorf("retention patch = %q, want %q", got, want)
+	}
 	if _, err := issuer.Grant(ctx, "did:plc:abcdefghijklmnopqrstuvwx", testOwnerDID, testRun, false, exp); err != nil {
 		t.Fatal(err)
 	}
-	if got := fake.creates["plc-z72i7hdynmk6r22z27h6tvur"]; got != 1 {
+	if got := fake.creates[target]; got != 1 {
 		t.Errorf("target cache created %d times, want 1", got)
 	}
 	if got := len(fake.creates); got != 2 {
 		t.Errorf("created %v, want one cache per repo", fake.creates)
-	}
-}
-
-func TestIssuerSetupTokenCoversOnlyTheTargetCache(t *testing.T) {
-	key := testKey(t)
-	var perms []map[string]map[string]any
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		perms = append(perms, atticPerms(t, key, strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")))
-		io.WriteString(w, `{"public_key":"k:AAAA="}`)
-	}))
-	t.Cleanup(srv.Close)
-	issuer := &Issuer{Client: Client{BaseURL: srv.URL}, Key: key}
-
-	if _, err := issuer.Grant(context.Background(), testRepoDID, testOwnerDID, testRun, false, time.Now().Add(time.Hour)); err != nil {
-		t.Fatal(err)
-	}
-	if len(perms) != 3 {
-		t.Fatalf("saw %d requests, want create, retention and read", len(perms))
-	}
-	for _, p := range perms {
-		got := p["plc-z72i7hdynmk6r22z27h6tvur"]
-		if len(p) != 1 || got["cc"] != 1.0 || got["r"] != 1.0 || got["cr"] != 1.0 || got["cq"] != 1.0 || len(got) != 4 {
-			t.Errorf("setup token perms = %v, want cc+r+cr+cq on the target cache only", p)
-		}
 	}
 }
 

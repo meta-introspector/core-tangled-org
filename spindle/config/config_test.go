@@ -665,3 +665,27 @@ func TestLoadValidatesAtticCache(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadNixCacheEvictionSettings(t *testing.T) {
+	standaloneEnv(t)
+
+	cfg, err := Load(context.Background())
+	if err != nil || cfg.NixCache.MaxMiB != 0 || cfg.NixCache.Retention != 14*24*time.Hour {
+		t.Fatalf("defaults = %d MiB, %v, %v; want no cap and 14 days", cfg.NixCache.MaxMiB, cfg.NixCache.Retention, err)
+	}
+
+	t.Setenv("SPINDLE_NIX_CACHE_MAX_MIB", "2048")
+	t.Setenv("SPINDLE_NIX_CACHE_RETENTION", "0")
+	cfg, err = Load(context.Background())
+	if err != nil || cfg.NixCache.MaxMiB != 2048 || cfg.NixCache.Retention != 0 {
+		t.Fatalf("read = %d MiB, %v, %v; want 2048 and retention off", cfg.NixCache.MaxMiB, cfg.NixCache.Retention, err)
+	}
+
+	for k, negative := range map[string]string{"MAX_MIB": "-1", "RETENTION": "-1h"} {
+		t.Setenv("SPINDLE_NIX_CACHE_"+k, negative)
+		if _, err := Load(context.Background()); err == nil {
+			t.Errorf("Load accepted a negative %s", k)
+		}
+		t.Setenv("SPINDLE_NIX_CACHE_"+k, "0")
+	}
+}

@@ -1371,6 +1371,20 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	// in seconds. the seeded row stands in for tokens from older spindles, which lived up to 6h05m
+	if err := orm.RunMigration(conn, logger, "nix-grants", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			create table if not exists nix_grants (
+				expires_at integer not null,
+				life integer not null
+			);
+			create index if not exists idx_nix_grants_expires on nix_grants(expires_at);
+			insert into nix_grants (expires_at, life) values (unixepoch() + 21900, 21900);
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 
