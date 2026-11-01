@@ -26,7 +26,18 @@ const (
 	ResourceMemoryMiB         = "memory_mib"
 	ResourceDiskMiB           = "disk_mib"
 	ResourceWebhooks          = "webhooks"
+
+	ResourceWorkflowVCPUs     = "workflow_vcpus"
+	ResourceWorkflowMemoryMiB = "workflow_memory_mib"
+	ResourceWorkflowDiskMiB   = "workflow_disk_mib"
 )
+
+// a per-workflow limit caps how much one workflow can ask for. it's never added up across workflows or reserved
+var WorkflowLimits = map[string]string{
+	ResourceWorkflowVCPUs:     ResourceVCPUs,
+	ResourceWorkflowMemoryMiB: ResourceMemoryMiB,
+	ResourceWorkflowDiskMiB:   ResourceDiskMiB,
+}
 
 const (
 	MaxResourcePairs    = 16
@@ -77,6 +88,17 @@ type Reservation struct {
 	Temporary bool
 	Reason    string
 	Resource  string
+	// filled in when the request alone is bigger than the limit
+	Scope     Scope
+	Requested int64
+	Limit     int64
+}
+
+func (r Reservation) Err() error {
+	if r.Limit <= 0 {
+		return fmt.Errorf("%w: %s", ErrDenied, r.Reason)
+	}
+	return &LimitDenial{Scope: r.Scope, Resource: r.Resource, Requested: r.Requested, Limit: r.Limit}
 }
 
 // the read half of Reserve, for polling waiters that shouldn't write

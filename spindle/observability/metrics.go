@@ -501,7 +501,8 @@ func quotaScope(scope string) (string, bool) {
 
 func quotaResource(resource string) (string, bool) {
 	switch resource {
-	case "cache_storage_bytes", "workflows", "vcpus", "memory_mib", "disk_mib":
+	case "cache_storage_bytes", "workflows", "vcpus", "memory_mib", "disk_mib",
+		"workflow_vcpus", "workflow_memory_mib", "workflow_disk_mib":
 		return resource, true
 	default:
 		return "unknown", false
