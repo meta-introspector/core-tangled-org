@@ -282,6 +282,11 @@ type Config struct {
 	Contact          Contact          `env:",prefix=SPINDLE_CONTACT_"`
 }
 
+// executors don't know the mill's admission
+func (c *Config) SharesNixUploadWithOpenAdmission() bool {
+	return c.Role != RoleExecutor && c.Server.OpenAdmission() && strings.TrimSpace(c.NixCache.UploadURL) != ""
+}
+
 func (c *Config) validate() error {
 	switch c.Role {
 	case RoleStandalone, RoleMill:

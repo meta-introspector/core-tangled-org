@@ -118,14 +118,14 @@ Served by `org.tangled.spindle.describeSpindle`.
 
 ## Nix cache
 
-| Variable                                   | Default | Description                                                 |
-| ------------------------------------------ | ------- | ----------------------------------------------------------- |
-| `SPINDLE_NIX_CACHE_READ_URLS`              | unset   | Binary caches microVM guests read from.                     |
-| `SPINDLE_NIX_CACHE_TRUSTED_PUBLIC_KEYS`    | unset   | Trusted public keys for those caches.                       |
-| `SPINDLE_NIX_CACHE_UPLOAD_URL`             | unset   | Binary cache that paths built in the guest are uploaded to. |
-| `SPINDLE_NIX_CACHE_REQUIRE_SIGNED_UPLOADS` | `false` | Require uploaded narinfos to be signed by a trusted key.    |
-| `SPINDLE_NIX_CACHE_MAX_STAGED_MIB`         | `5120`  | Upload staging limit, in MiB. Must be greater than zero.    |
-| `SPINDLE_NIX_CACHE_MAX_STAGED_OBJECTS`     | `1024`  | Upload staging object limit. Must be greater than zero.     |
+| Variable                                   | Default | Description                                                                                                                                    |
+| ------------------------------------------ | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SPINDLE_NIX_CACHE_READ_URLS`              | unset   | Binary caches microVM guests read from.                                                                                                        |
+| `SPINDLE_NIX_CACHE_TRUSTED_PUBLIC_KEYS`    | unset   | Trusted public keys for those caches.                                                                                                          |
+| `SPINDLE_NIX_CACHE_UPLOAD_URL`             | unset   | Shared binary cache that guest builds are uploaded to. Safe only with trusted owners; see [Self-hosting](/docs/spindles/self-hosting/#caches). |
+| `SPINDLE_NIX_CACHE_REQUIRE_SIGNED_UPLOADS` | `false` | Require uploaded narinfos to be signed by a trusted key. The key must reach only repositories you trust.                                       |
+| `SPINDLE_NIX_CACHE_MAX_STAGED_MIB`         | `5120`  | Upload staging limit, in MiB. Must be greater than zero.                                                                                       |
+| `SPINDLE_NIX_CACHE_MAX_STAGED_OBJECTS`     | `1024`  | Upload staging object limit. Must be greater than zero.                                                                                        |
 
 ## CI cache
 

@@ -698,6 +698,10 @@ func Run(ctx context.Context) error {
 
 	logger := log.FromContext(ctx)
 
+	if cfg.SharesNixUploadWithOpenAdmission() {
+		logger.Warn("SPINDLE_NIX_CACHE_UPLOAD_URL is shared by every repository and admission is open; any workflow can poison it")
+	}
+
 	var engines map[string]models.Engine
 	var m *mill.Mill
 	var quotaClient *executor.QuotaClient
