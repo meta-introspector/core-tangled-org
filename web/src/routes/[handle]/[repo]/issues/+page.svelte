@@ -39,9 +39,12 @@
 			/>
 		{/snippet}
 
-		{#await data.issues}
-			<Bones capture={repoTicketsTicketlistIssues} repeat={17} class={listRows} />
-		{:then issues}
+		<!-- not {#await}: a promise that already settled runs {:then} before the navigation lands, with the old page's data -->
+		<Pending>
+			{#snippet skeleton()}
+				<Bones capture={repoTicketsTicketlistIssues} repeat={17} class={listRows} />
+			{/snippet}
+			{@const issues = await data.issues}
 			<TicketList
 				ownerHandle={repo.ownerHandle}
 				repoName={repo.name}
@@ -49,6 +52,6 @@
 				filtered={withoutStates(data.query) !== ""}
 			/>
 			<RoutePagination page={data.page} pageCount={data.pageCount} class="p-sm" />
-		{/await}
+		</Pending>
 	</ListPanel>
 </Pending>
