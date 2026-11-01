@@ -1,12 +1,3 @@
-Warning: Refused to snapshot some files:
-  appview/pages/static/mathjax.min.js: 1.8MiB (1846372 bytes); the maximum size allowed is 1.0MiB (1048576 bytes)
-  appview/pages/static/mermaid.min.js: 2.8MiB (2887239 bytes); the maximum size allowed is 1.0MiB (1048576 bytes)
-Hint: This is to prevent large files from being added by accident. To fix this:
-  * Add the file(s) to `.gitignore`
-  * Run `jj config set --repo snapshot.max-new-file-size 2887239`
-    This will increase the maximum file size allowed for new files, in this repository only.
-  * Run `jj --config snapshot.max-new-file-size=2887239 status`
-    This will increase the maximum file size allowed for new files, for this command only.
 package quota_test
 
 import (
@@ -20,6 +11,19 @@ import (
 	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/quota"
 )
+
+type depthObserver struct{ queued chan struct{} }
+
+func (o depthObserver) RecordDecision(string, string, bool, bool, string) {}
+func (o depthObserver) RecordWait(string, string, time.Duration)          {}
+func (o depthObserver) SetWaitDepth(_ string, depth int64) {
+	if depth > 0 {
+		select {
+		case o.queued <- struct{}{}:
+		default:
+		}
+	}
+}
 
 func workflowLimitManager(t *testing.T, defaults quota.Resources, observer quota.Observer) *quota.Manager {
 	t.Helper()
@@ -63,6 +67,43 @@ func TestAcquireRefusesWorkflowOverItsLimit(t *testing.T) {
 	defer cancel()
 	_, err := mgr.Acquire(ctx, workflowRequest("big", 6))
 	wantWorkflowLimitError(t, err)
+}
+
+func TestAcquireRefusesWorkflowOverItsLimitBehindAQueue(t *testing.T) {
+	observer := depthObserver{queued: make(chan struct{}, 1)}
+	mgr := workflowLimitManager(t, quota.Resources{quota.ResourceWorkflows: 1, quota.ResourceWorkflowVCPUs: 2}, observer)
+
+	first, err := mgr.Acquire(context.Background(), workflowRequest("first", 2))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	queued := make(chan error, 1)
+	go func() {
+		lease, err := mgr.Acquire(ctx, workflowRequest("second", 2))
+		if err == nil {
+			lease.Release()
+		}
+		queued <- err
+	}()
+	select {
+	case <-observer.queued:
+	case <-ctx.Done():
+		t.Fatal("second workflow never queued")
+	}
+	big := make(chan error, 1)
+	go func() {
+		_, err := mgr.Acquire(ctx, workflowRequest("big", 6))
+		big <- err
+	}()
+
+	wantWorkflowLimitError(t, <-big)
+	first.Release()
+	if err := <-queued; err != nil {
+		t.Fatalf("queued workflow within its limit failed: %v", err)
+	}
 }
 
 func TestAcquireRecordsTheRefusingLimit(t *testing.T) {
