@@ -88,6 +88,12 @@ func TestCLIQuotaCommands(t *testing.T) {
 			wantError:    "must specify either --limit or --unlimited",
 		},
 		{
+			name:         "zero limit",
+			args:         []string{"quota", "set", "did:web:alice", "--resource", "workflows", "--limit", "0"},
+			wantExitCode: 255,
+			wantError:    "--unlimited",
+		},
+		{
 			name:         "cache storage limit overflow",
 			args:         []string{"quota", "set", "did:web:alice", "--resource", "cache_storage_bytes", "--limit", "9223372036854775807"},
 			wantExitCode: 255,

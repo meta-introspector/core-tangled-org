@@ -453,6 +453,9 @@ func quotaCommand() *cli.Command {
 						if limitInt < 0 {
 							return fmt.Errorf("limit cannot be negative: %d", limitInt)
 						}
+						if limitInt == 0 {
+							return fmt.Errorf("--limit must be at least 1. use --unlimited to remove a limit, or spindle ban to block a repo or user")
+						}
 
 						if resource == quota.ResourceCacheStorageBytes {
 							if limitInt > math.MaxInt64/1048576 {
