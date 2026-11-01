@@ -418,7 +418,7 @@ func quotaCommand() *cli.Command {
 					},
 					&cli.IntFlag{
 						Name:  "limit",
-						Usage: "new limit (MiB for cache_storage_bytes, memory_mib, and disk_mib)",
+						Usage: "new limit (MiB for cache_storage_bytes and every *_mib resource)",
 					},
 					&cli.BoolFlag{
 						Name:  "unlimited",
@@ -533,13 +533,11 @@ func formatLimit(resource string, limit int64) string {
 			return fmt.Sprintf("%d MiB", limit/(1024*1024))
 		}
 		return fmt.Sprintf("%d B", limit)
-	case quota.ResourceMemoryMiB:
-		return fmt.Sprintf("%d MiB", limit)
-	case quota.ResourceDiskMiB:
+	case quota.ResourceMemoryMiB, quota.ResourceWorkflowMemoryMiB, quota.ResourceDiskMiB, quota.ResourceWorkflowDiskMiB:
 		return fmt.Sprintf("%d MiB", limit)
 	case quota.ResourceWorkflows:
 		return fmt.Sprintf("%d workflows", limit)
-	case quota.ResourceVCPUs:
+	case quota.ResourceVCPUs, quota.ResourceWorkflowVCPUs:
 		return fmt.Sprintf("%d vCPUs", limit)
 	case quota.ResourceWebhooks:
 		return fmt.Sprintf("%d webhooks", limit)
