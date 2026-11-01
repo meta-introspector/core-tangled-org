@@ -54,9 +54,7 @@
 	{/snippet}
 
 	<SettingsSection title="Interface">
-		<SettingsRow title="Theme" align="start" stack>
-			<ThemePicker bind:value={theme} />
-		</SettingsRow>
+		<ThemePicker bind:value={theme} />
 	</SettingsSection>
 
 	<Separator />

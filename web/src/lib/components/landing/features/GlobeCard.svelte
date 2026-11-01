@@ -52,7 +52,7 @@
 		};
 		read();
 		const mo = new MutationObserver(read);
-		mo.observe(document.documentElement, { attributeFilter: ["data-theme"] });
+		mo.observe(document.documentElement, { attributeFilter: ["data-theme", "data-palette"] });
 		const off = on(matchMedia("(prefers-color-scheme: dark)"), "change", read);
 		return () => {
 			mo.disconnect();

@@ -4,6 +4,7 @@
 	import { browser } from "$app/env";
 	import {
 		clearPierreRender,
+		PIERRE_SELECTION_CSS,
 		pierreFileOptions,
 		prerenderFile
 	} from "#lib/components/repo/pierre.ts";
@@ -44,6 +45,7 @@
 
 	const options = (forWrap: boolean): FileOptions<undefined, undefined> => ({
 		...pierreFileOptions(forWrap),
+		unsafeCSS: PIERRE_SELECTION_CSS,
 		onPostRender,
 		enableLineSelection: onLineSelected !== undefined,
 		onLineSelected: (range) => onLineSelected?.(range),
@@ -112,7 +114,7 @@
 		data-testid="fileContents"
 		data-filename={name}
 		bind:this={element}
-		class="diffs-container [--diffs-gap-style:none] [--diffs-selection-base:var(--color-indigo-500)]"
+		class="diffs-container [--diffs-gap-style:none] [--diffs-selection-base:var(--color-border-focus)]"
 	>
 		{#if !browser}
 			{@const prerenderedHTML = await prerenderFile(name, contents)}

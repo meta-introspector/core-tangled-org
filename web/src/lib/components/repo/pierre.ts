@@ -65,6 +65,9 @@ export const pierreCodeViewOptions = (style: DiffStyle, wrap: boolean = false) =
 	unsafeCSS: diffShadowCSS
 });
 
+export const PIERRE_SELECTION_CSS =
+	"::selection { background-color: var(--color-background-info-subtle-hover); }";
+
 export const pierreFileOptions = (wrap: boolean): FileOptions<undefined, undefined> => ({
 	...PIERRE_BASE_OPTIONS,
 	disableFileHeader: true,

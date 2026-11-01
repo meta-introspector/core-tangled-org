@@ -53,7 +53,7 @@
 	const BLINK_RATE = 9;
 	const TIMING = { drop: 520, lift: 700, on: 700, off: 220 };
 	const SCREEN = {
-		off: "color-mix(in srgb, var(--color-foreground-subtle) 30%, black)",
+		off: "var(--color-background-muted)",
 		on: "var(--color-drawing-accent)"
 	};
 

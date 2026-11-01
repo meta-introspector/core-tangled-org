@@ -6,7 +6,12 @@
 	/* we render our own file header, pierre's is disabled */
 	--diffs-gap-block: 0;
 	--diffs-overflow-override: auto;
-	--diffs-selection-base: var(--color-indigo-500);
+	--diffs-selection-base: var(--color-border-focus);
+}
+
+/* page styles do not go into the shadow root */
+::selection {
+	background-color: var(--color-background-info-subtle-hover);
 }
 
 [data-line],

@@ -1,8 +1,10 @@
 <script lang="ts">
-	import Radio from "#lib/components/ui/Radio.svelte";
-	import ThemePreview from "#lib/components/settings/ThemePreview.svelte";
-	import SunMoon from "$icon/sun-moon";
-	import type { Theme } from "#lib/theme.ts";
+	import Dropdown from "#lib/components/ui/Dropdown.svelte";
+	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
+	import ThemeChip from "#lib/components/settings/ThemeChip.svelte";
+	import ThemeOption from "#lib/components/settings/ThemeOption.svelte";
+	import ChevronDown from "$icon/chevron-down";
+	import { PRESET_NAMES, themeLabel, type Theme } from "#lib/theme.ts";
 
 	interface Props {
 		value?: Theme;
@@ -10,27 +12,20 @@
 
 	let { value = $bindable("auto") }: Props = $props();
 
-	const name = $props.id();
+	const select = (theme: Theme) => (value = theme);
 </script>
 
-<div class="grid w-full grid-cols-1 gap-md min-[24rem]:grid-cols-3 sm:flex sm:w-auto sm:flex-wrap">
-	<label class="flex w-full cursor-pointer flex-col gap-xs sm:w-33.75">
-		<span
-			class="flex aspect-135/84 w-full items-center justify-center rounded-md border border-border-default bg-background-default"
-			aria-hidden="true"
-		>
-			<SunMoon class="size-6 text-foreground-muted" />
-		</span>
-		<Radio value="auto" bind:group={value} {name}>Auto</Radio>
-	</label>
-
-	<label class="flex w-full cursor-pointer flex-col gap-xs sm:w-33.75">
-		<ThemePreview palette="light" />
-		<Radio value="light" bind:group={value} {name}>Light</Radio>
-	</label>
-
-	<label class="flex w-full cursor-pointer flex-col gap-xs sm:w-33.75">
-		<ThemePreview palette="dark" />
-		<Radio value="dark" bind:group={value} {name}>Dark</Radio>
-	</label>
-</div>
+<SettingsRow title="Interface theme" description="Select a color scheme for the interface.">
+	<Dropdown variant="button" align="right" label="Interface theme" menuClass="w-56">
+		{#snippet trigger()}
+			<ThemeChip theme={value} />
+			<span>{themeLabel(value)}</span>
+			<ChevronDown class="size-3.5 text-foreground-subtle" aria-hidden="true" />
+		{/snippet}
+		<ThemeOption theme="auto" selected={value === "auto"} onselect={select} />
+		<hr class="border-border-default" />
+		{#each PRESET_NAMES as theme (theme)}
+			<ThemeOption {theme} selected={value === theme} onselect={select} />
+		{/each}
+	</Dropdown>
+</SettingsRow>

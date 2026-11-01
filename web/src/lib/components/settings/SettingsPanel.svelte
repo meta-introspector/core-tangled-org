@@ -18,7 +18,7 @@
 <div
 	class={cn(
 		"flex w-full flex-col items-stretch gap-md bg-background-default px-sm pt-sm pb-xl md:min-h-150 md:flex-row md:items-start md:overflow-hidden md:p-none",
-		framed && "edge-ring md:rounded-md",
+		framed && "edge-ring ring-border-default md:rounded-md",
 		className
 	)}
 >
