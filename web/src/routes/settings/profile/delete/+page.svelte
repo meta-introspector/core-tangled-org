@@ -97,6 +97,7 @@
 				>
 					<Input
 						id="delete-confirmation"
+						autocomplete="off"
 						autocapitalize="none"
 						spellcheck="false"
 						placeholder={CONFIRMATION}
