@@ -3,14 +3,16 @@ use crate::nix_config::{SPINDLE_RUN_DIR, nix_executable};
 use crate::protocol::{self, Message, v1};
 use anyhow::{Context, Result};
 use std::fs;
+use std::future::Future;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::mpsc::Sender;
-use tracing::info;
+use tracing::{info, warn};
 
 const USER_CONFIG_DIR: &str = "/run/spindle/user-config";
 const DEVSHELL_ENV_PATH: &str = "/run/spindle/devshell-env.sh";
 const DEVSHELL_DRV: &str = "/etc/spindle/devshell-drv";
+const MIN_BUILD_TIME: Duration = Duration::from_secs(1);
 
 pub async fn run(id: String, req: v1::ActivateConfig, out: Sender<Message>) {
     let config_key = req.config_key.clone();
@@ -31,15 +33,25 @@ pub async fn run(id: String, req: v1::ActivateConfig, out: Sender<Message>) {
 
 async fn activate(id: &str, req: &v1::ActivateConfig, out: &Sender<Message>) -> Result<PathBuf> {
     let need_build = req.toplevel.is_empty();
-    let timeout = (req.timeout_seconds > 0)
-        .then(|| Duration::from_secs(u64::from(req.timeout_seconds)))
-        .or_else(|| need_build.then_some(Duration::from_secs(10 * 60)))
-        .unwrap_or(Duration::from_secs(2 * 60));
+    let requested =
+        (req.timeout_seconds > 0).then(|| Duration::from_secs(req.timeout_seconds.into()));
+    let build_timeout = requested.unwrap_or(Duration::from_secs(10 * 60));
+    let build_deadline = Instant::now() + build_timeout;
+    let timeout = if need_build {
+        build_timeout
+    } else {
+        requested.unwrap_or(Duration::from_secs(2 * 60))
+    };
 
     let toplevel = if need_build {
         build_toplevel(id, req, timeout, out).await?
     } else {
-        realise_toplevel(id, &req.toplevel, timeout, out).await?
+        realise_or_build(
+            realise_toplevel(id, &req.toplevel, timeout, out),
+            build_deadline,
+            |left| build_toplevel(id, req, left, out),
+        )
+        .await?
     };
 
     if !toplevel.starts_with("/nix/store/") {
@@ -55,6 +67,27 @@ async fn activate(id: &str, req: &v1::ActivateConfig, out: &Sender<Message>) -> 
         "activated NixOS config"
     );
     Ok(toplevel)
+}
+
+// the cache can evict part of the closure, so a failed realise falls back to building
+async fn realise_or_build<B: Future<Output = Result<PathBuf>>>(
+    realise: impl Future<Output = Result<PathBuf>>,
+    build_deadline: Instant,
+    build: impl FnOnce(Duration) -> B,
+) -> Result<PathBuf> {
+    match realise.await {
+        Ok(toplevel) => Ok(toplevel),
+        Err(error) => {
+            let left = build_deadline.saturating_duration_since(Instant::now());
+            if left < MIN_BUILD_TIME {
+                return Err(
+                    error.context("no time left to build the config after realising failed")
+                );
+            }
+            warn!("realising cached config failed, building it: {error:#}");
+            build(left).await
+        }
+    }
 }
 
 async fn write_devshell_env(timeout: Duration) -> Result<()> {
@@ -237,4 +270,57 @@ async fn switch_to_configuration(toplevel: &Path, timeout: Duration) -> Result<(
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn keeps_the_cached_toplevel_when_it_realises() {
+        let toplevel = realise_or_build(
+            async { Ok(PathBuf::from("/nix/store/cached-nixos-system")) },
+            Instant::now() + Duration::from_secs(60),
+            |_| async { anyhow::bail!("must not build") },
+        )
+        .await
+        .unwrap();
+        assert_eq!(toplevel, PathBuf::from("/nix/store/cached-nixos-system"));
+    }
+
+    #[tokio::test]
+    async fn builds_the_config_with_the_time_the_realise_left() {
+        let total = Duration::from_secs(5);
+        let mut given = Duration::ZERO;
+        let toplevel = realise_or_build(
+            async {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                anyhow::bail!("realise cached config failed")
+            },
+            Instant::now() + total,
+            |left| {
+                given = left;
+                async { Ok(PathBuf::from("/nix/store/built-nixos-system")) }
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(toplevel, PathBuf::from("/nix/store/built-nixos-system"));
+        assert!(given <= total - Duration::from_millis(300), "{given:?}");
+        assert!(given > Duration::from_secs(3), "{given:?}");
+    }
+
+    #[tokio::test]
+    async fn fails_without_building_when_the_realise_used_the_deadline() {
+        let error = realise_or_build(
+            async { anyhow::bail!("realise cached config failed") },
+            Instant::now(),
+            |_| async { anyhow::bail!("must not build") },
+        )
+        .await
+        .unwrap_err();
+        let error = format!("{error:#}");
+        assert!(error.contains("no time left"), "{error}");
+        assert!(error.contains("realise cached config failed"), "{error}");
+    }
 }
