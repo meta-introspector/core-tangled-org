@@ -368,7 +368,7 @@ func init() {
 				r.t.Fatal(err)
 			}
 		}
-		recoverErr := qs.Recover(ctx, nil)
+		_, recoverErr := qs.Recover(ctx, nil)
 		var after int
 		if err := d.QueryRow(`select count(*) from quota_reservations`).Scan(&after); err != nil {
 			r.t.Fatal(err)

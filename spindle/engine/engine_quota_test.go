@@ -50,7 +50,6 @@ func (s *spyStore) ListUsage(ctx context.Context) ([]quota.Usage, error)  { retu
 func (s *spyStore) MetricsSnapshot(ctx context.Context) (quota.MetricsSnapshot, error) {
 	return quota.MetricsSnapshot{}, nil
 }
-func (s *spyStore) Recover(ctx context.Context, liveIDs []string) error { return nil }
 func (s *spyStore) SetLimit(ctx context.Context, scope quota.Scope, did string, resource string, limit int64) error {
 	return nil
 }

@@ -226,7 +226,7 @@ func TestRecoverKeepsTheCommittedAmountOverAnInterruptedRepublish(t *testing.T) 
 	if err := qs.BeginCommit(context.Background(), interrupted.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := qs.Recover(context.Background(), nil); err != nil {
+	if _, err := qs.Recover(context.Background(), nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -259,7 +259,7 @@ func TestRecoveryPhases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := qs.Recover(ctx, []string{res3.ID}); err != nil {
+	if _, err := qs.Recover(ctx, []string{res3.ID}); err != nil {
 		t.Fatal(err)
 	}
 

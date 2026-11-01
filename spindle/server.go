@@ -694,6 +694,7 @@ func Run(ctx context.Context) error {
 
 	var qs *db.QuotaStore
 	var qm *quota.Manager
+	var publishing []db.NixPublishing
 	if cfg.Role != config.RoleExecutor {
 		defaults, err := cfg.ToDefaults()
 		if err != nil {
@@ -709,7 +710,8 @@ func Run(ctx context.Context) error {
 		defer qm.Close()
 
 		if cfg.Role != config.RoleMill {
-			if err := qs.Recover(ctx, nil); err != nil {
+			publishing, err = qs.Recover(ctx, nil)
+			if err != nil {
 				return fmt.Errorf("failed to recover quota reservations: %w", err)
 			}
 		}
@@ -814,8 +816,15 @@ func Run(ctx context.Context) error {
 		for i := range liveIDs {
 			liveIDs[i] = quota.StorageReservationID(liveIDs[i])
 		}
-		if err := qs.Recover(ctx, liveIDs); err != nil {
+		publishing, err = qs.Recover(ctx, liveIDs)
+		if err != nil {
 			return fmt.Errorf("failed to recover mill quota reservations: %w", err)
+		}
+	}
+	// without attic nothing can settle them
+	for _, row := range publishing {
+		if err := qm.Release(ctx, row.ReservationID); err != nil {
+			return fmt.Errorf("releasing interrupted attic upload %s: %w", row.ReservationID, err)
 		}
 	}
 	if cfg.Role == config.RoleExecutor {

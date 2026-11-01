@@ -360,30 +360,6 @@ func (m *mockStore) ListLimits(ctx context.Context) ([]quota.Limit, error) {
 func (m *mockStore) ListUsage(ctx context.Context) ([]quota.Usage, error) {
 	return nil, errors.New("unimplemented")
 }
-func (m *mockStore) Recover(ctx context.Context, liveIDs []string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	liveMap := make(map[string]bool)
-	for _, id := range liveIDs {
-		liveMap[id] = true
-	}
-
-	for id, req := range m.reservations {
-		if liveMap[id] {
-			continue
-		}
-		if m.phases[id] == "publishing" {
-			for res, amt := range req.Resources {
-				allocKey := req.Identity.RepoDID + "/" + res + "/" + string(req.Kind) + "/" + req.Key
-				m.allocations[allocKey] = amt
-			}
-		}
-		delete(m.reservations, id)
-		delete(m.phases, id)
-	}
-	return nil
-}
 
 func TestManagerValidation(t *testing.T) {
 	req := quota.ReserveRequest{

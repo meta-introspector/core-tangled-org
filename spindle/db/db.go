@@ -1335,6 +1335,42 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	// last_used_at is unix seconds. seq is commit order.
+	if err := orm.RunMigration(conn, logger, "nix-cache-index", func(tx *sql.Tx) error {
+		if err := addColumnIfMissing(tx, "quota_reservations", "nix_object", "text"); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`
+			create table if not exists nix_objects (
+				cache text not null,
+				store_hash text not null,
+				repo_did text not null,
+				owner_did text not null,
+				store_path text not null,
+				nar_size integer not null check (nar_size >= 0),
+				seq integer not null,
+				last_used_at integer not null,
+				state text not null check (state in ('live', 'evicting')),
+				gen integer not null,
+				primary key (cache, store_hash)
+			);
+			create unique index if not exists idx_nix_objects_seq on nix_objects(seq);
+			create index if not exists idx_nix_objects_repo on nix_objects(repo_did, state, last_used_at);
+			create index if not exists idx_nix_objects_owner on nix_objects(owner_did, state, last_used_at);
+			create index if not exists idx_nix_objects_state_used on nix_objects(state, last_used_at);
+
+			create table if not exists nix_refs (
+				cache text not null,
+				from_hash text not null,
+				to_hash text not null,
+				primary key (cache, from_hash, to_hash)
+			);
+			create index if not exists idx_nix_refs_to on nix_refs(cache, to_hash, from_hash);
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 
