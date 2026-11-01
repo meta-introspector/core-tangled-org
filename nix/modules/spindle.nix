@@ -434,6 +434,27 @@ in
                 example = "/var/lib/secrets/spindle-attic.pem";
                 description = "PEM file holding the RSA private key that signs attic tokens. atticd only needs the public half. Set together with url, except on executors.";
               };
+
+              maxMiB = mkOption {
+                type = types.ints.unsigned;
+                default = 0;
+                example = 512000;
+                description = "MiB all repository caches may hold together, counted by uncompressed size. Least recently used paths nothing else in the cache references are evicted past it. Zero is no cap.";
+              };
+
+              runUploadMiB = mkOption {
+                type = types.ints.unsigned;
+                default = 32768;
+                example = 4096;
+                description = "Raw NAR MiB one run may upload to a repository cache without a limit; with one, twice the limit. Zero is no cap.";
+              };
+
+              retention = mkOption {
+                type = types.str;
+                default = "336h";
+                example = "720h";
+                description = "Paths unused for this long are evicted from repository caches. Zero turns it off.";
+              };
             };
           };
         };
@@ -916,6 +937,9 @@ in
         ]
         ++ optionals (cfg.role != "executor" && cfg.pipelines.nixCache.attic.url != "") [
           "SPINDLE_NIX_CACHE_ATTIC_KEY_PATH=${toString cfg.pipelines.nixCache.attic.keyPath}"
+          "SPINDLE_NIX_CACHE_MAX_MIB=${toString cfg.pipelines.nixCache.attic.maxMiB}"
+          "SPINDLE_NIX_CACHE_RUN_UPLOAD_MIB=${toString cfg.pipelines.nixCache.attic.runUploadMiB}"
+          "SPINDLE_NIX_CACHE_RETENTION=${cfg.pipelines.nixCache.attic.retention}"
         ]
         ++ optionals (cfg.role != "executor" && cfg.logsAddr != null) ["SPINDLE_SERVER_LOGS_ADDR=${cfg.logsAddr}"]
         # only the mill mints tokens; the key must not reach executor environments
