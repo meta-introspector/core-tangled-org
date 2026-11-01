@@ -471,11 +471,8 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					}
 				}()
 
-				timeoutCtx, timeoutCancel := context.WithTimeout(wfCtx, workflowTimeout)
-				defer timeoutCancel()
-
 				var userCancel context.CancelCauseFunc
-				wfCtx, userCancel = context.WithCancelCause(timeoutCtx)
+				wfCtx, userCancel = context.WithCancelCause(wfCtx)
 				defer userCancel(nil)
 
 				// allow wf context to be cancelled properly by manual cancel
@@ -586,6 +583,11 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					}
 				}
 				runStart = time.Now()
+
+				// the timeout measures the run, not the queue wait above
+				var timeoutCancel context.CancelFunc
+				wfCtx, timeoutCancel = context.WithTimeout(wfCtx, workflowTimeout)
+				defer timeoutCancel()
 
 				// the run's ID token is a credential for this workflow alone: it is
 				// minted now, with the workflow holding its slot, and handed to the
