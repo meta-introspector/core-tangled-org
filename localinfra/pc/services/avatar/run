@@ -3,7 +3,6 @@ set -eu
 export AVATAR_SHARED_SECRET=${AVATAR_SHARED_SECRET:-localinfra-avatar-secret}
 export BOBBIN_URL=${BOBBIN_URL:-https://bobbin.tngl.boltless.dev}
 export WRANGLER_SEND_METRICS=false
-export TNGL_AVATAR_INSPECTOR_PORT=${TNGL_AVATAR_INSPECTOR_PORT:-9230}
 export SSL_CERT_FILE=$TNGL_CERTS/root.crt
 export NODE_EXTRA_CA_CERTS=$TNGL_CERTS/root.crt
 
