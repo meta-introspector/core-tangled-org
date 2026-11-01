@@ -11,23 +11,24 @@ when:
       - rust-toolchain.toml
       - .tangled/workflows/rust-test-bobbin.yml
 
-engine: nixery
+engine: microvm
+image: nixos-large
 
 dependencies:
-  nixpkgs:
-    - gcc
-    - gnumake
-    - cmake
-    - perl
-    - gawk
-    - gnused
-    - gnugrep
-    - findutils
-    - protobuf
-  github:nix-community/fenix/f6670530f53e69cc284f7aef818eb0f08fe81905:
-    - stable.minimalToolchain
+  - gcc
+  - gnumake
+  - cmake
+  - perl
+  - gawk
+  - gnused
+  - gnugrep
+  - findutils
+  - protobuf
+  - git
+  - "github:nix-community/fenix/f6670530f53e69cc284f7aef818eb0f08fe81905#stable.minimalToolchain"
 
 environment:
+  CARGO_HOME: /workspace/repo/.cache/cargo
   CARGO_INCREMENTAL: "0"
   # cargo's built-in git client takes 10 minutes to clone jacquard here
   CARGO_NET_GIT_FETCH_WITH_CLI: "true"
@@ -36,14 +37,14 @@ environment:
   RUST_BACKTRACE: "1"
 
 cache:
-  - key: cargo
+  - key: cargo-bobbin
     hash:
       - Cargo.lock
     fallback: true
     when: always
     paths:
-      - /tangled/home/.cargo/registry/index
-      - /tangled/home/.cargo/registry/cache
+      - .cache/cargo/registry/index
+      - .cache/cargo/registry/cache
       - target
 
 steps:
