@@ -103,6 +103,7 @@ pub(crate) async fn get_ticket_view(
             body: ticket.body,
             state: ticket.state,
             tangled_labels: ticket.tangled_labels,
+            assignees: ticket.assignees,
             target_branch: ticket.target_branch,
             created_at: ticket.created_at,
             extra_data: Default::default(),

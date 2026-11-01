@@ -14,6 +14,9 @@ const _ticketViewDetailedSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.literal("org.tangled.track.defs#ticketViewDetailed"),
   ),
+  assignees: /*#__PURE__*/ v.optional(
+    /*#__PURE__*/ v.array(/*#__PURE__*/ v.didString()),
+  ),
   /**
    * The account that opened the ticket, the editor of its first version. Not the account that last edited or closed it.
    */
