@@ -98,9 +98,10 @@ func (e *Engine) QuotaResources(wf *models.Workflow) quota.Resources {
 		return quota.Resources{quota.ResourceWorkflows: 1}
 	}
 	req := resourcesForImage(state.ImageSpec)
+	// the runner's extra memory is the host's cost, not the repo's, and only the host budget counts it
 	return quota.Resources{
 		quota.ResourceWorkflows: 1,
-		quota.ResourceMemoryMiB: req.MemoryMiB,
+		quota.ResourceMemoryMiB: int64(state.ImageSpec.MemoryMiB),
 		quota.ResourceVCPUs:     req.VCPUs,
 		quota.ResourceDiskMiB:   req.DiskMiB,
 	}

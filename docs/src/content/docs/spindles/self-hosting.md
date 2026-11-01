@@ -131,6 +131,9 @@ spindle quota usage
 spindle ban did:plc:spammer
 ```
 
+A microVM workflow counts its image's memory. The runner's extra memory
+only counts against `SPINDLE_MICROVM_PIPELINES_MAX_TOTAL_MEMORY_MIB`.
+
 ## OIDC tokens for workflows
 
 Set `SPINDLE_OIDC_ISSUER` and `SPINDLE_OIDC_KEY_PATH` (an EC P-256 key)
