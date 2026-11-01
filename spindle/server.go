@@ -44,8 +44,10 @@ import (
 	"tangled.org/core/spindle/mill/executor"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/netguard"
+	"tangled.org/core/spindle/nixcache"
 	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/oidc"
+	"tangled.org/core/spindle/pemkey"
 	pipelinecodec "tangled.org/core/spindle/pipeline"
 	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
@@ -65,6 +67,8 @@ const (
 	executorShutdownTimeout = 8 * time.Minute
 	serverShutdownTimeout   = 10 * time.Second
 	dequeueRetryDelay       = time.Second
+	// attic checks the token per request, and the last upload can land after the budget
+	nixCacheTokenGrace = 5 * time.Minute
 
 	// sparse-checkout wants a leading slash to anchor the pattern at the root
 	sparseWorkflowDir = "/" + workflow.WorkflowDir
@@ -108,6 +112,7 @@ type Spindle struct {
 	// set only when this spindle hosts the mill or joins one as an executor
 	mill      *mill.Mill
 	oidc      *oidc.Issuer
+	nixCache  *nixcache.Issuer
 	identity  http.HandlerFunc
 	exec      executorClient
 	repoLocks stripedLocks
@@ -183,6 +188,19 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		logger.Info("minting CI ID tokens", "issuer", cfg.OIDC.Issuer, "kid", issuer.KeyID())
 	}
 
+	var nixIssuer *nixcache.Issuer
+	if cfg.Role != config.RoleExecutor && cfg.NixCache.AtticURL != "" {
+		key, err := pemkey.LoadRSA(cfg.NixCache.AtticKeyPath, "attic key")
+		if err != nil {
+			return nil, fmt.Errorf("setting up attic cache tokens: %w", err)
+		}
+		nixIssuer = &nixcache.Issuer{
+			Client: nixcache.Client{BaseURL: cfg.NixCache.AtticURL},
+			Key:    key,
+		}
+		logger.Info("minting attic cache tokens", "url", cfg.NixCache.AtticURL)
+	}
+
 	var id http.HandlerFunc
 	if cfg.Role != config.RoleExecutor && cfg.Server.KeyPath != "" {
 		id, err = identity.Load(cfg.Server.Hostname, cfg.Server.KeyPath)
@@ -207,6 +225,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		jobWake:    make(chan struct{}, 1),
 		qm:         qm,
 		oidc:       issuer,
+		nixCache:   nixIssuer,
 		identity:   id,
 	}
 	metrics.AttachDB(ctx, d)
@@ -1410,7 +1429,19 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 		TrustedSource:   trustedSource,
 		TriggerMetadata: job.Tpl.TriggerMetadata,
 		MintIDToken:     s.idTokenMinter(job, trustedSource),
+		GrantNixCache:   s.nixCacheGranter(job, trustedSource),
 	}, pipelineId)
+}
+
+// only trusted source runs push to the repo's cache, and attic records the run as the uploader
+func (s *Spindle) nixCacheGranter(job *db.JobRow, trustedSource bool) func(context.Context, models.WorkflowId, time.Duration) (*models.NixCacheGrant, error) {
+	if s.nixCache == nil {
+		return nil
+	}
+	return func(ctx context.Context, wid models.WorkflowId, workflowTimeBudget time.Duration) (*models.NixCacheGrant, error) {
+		sub := string(wid.PipelineId) + "/" + wid.Name
+		return s.nixCache.Grant(ctx, job.RepoDid, sub, trustedSource, time.Now().Add(workflowTimeBudget+nixCacheTokenGrace))
+	}
 }
 
 // only trusted source runs receive a token. unrecordable identities withhold

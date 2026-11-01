@@ -65,6 +65,7 @@ type echoEngine struct {
 	ran       map[string]chan struct{}
 	ranClosed map[string]bool
 	order     []string
+	nixCache  map[string]*models.NixCacheGrant
 }
 
 func newEchoEngine() *echoEngine {
@@ -72,6 +73,7 @@ func newEchoEngine() *echoEngine {
 		secrets:   map[string][]secrets.UnlockedSecret{},
 		ran:       map[string]chan struct{}{},
 		ranClosed: map[string]bool{},
+		nixCache:  map[string]*models.NixCacheGrant{},
 	}
 }
 
@@ -111,8 +113,17 @@ type budgetSlot time.Duration
 func (budgetSlot) Release()                   {}
 func (s budgetSlot) RunBudget() time.Duration { return time.Duration(s) }
 
-func (e *echoEngine) SetupWorkflow(context.Context, models.WorkflowId, *models.Workflow, models.WorkflowLogger) error {
+func (e *echoEngine) SetupWorkflow(_ context.Context, wid models.WorkflowId, wf *models.Workflow, _ models.WorkflowLogger) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.nixCache[wid.Name] = wf.NixCache
 	return nil
+}
+
+func (e *echoEngine) nixCacheOf(name string) *models.NixCacheGrant {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.nixCache[name]
 }
 
 func (e *echoEngine) WorkflowTimeout() time.Duration {
@@ -483,5 +494,56 @@ func TestWorkflowsWithoutAnAudienceGetNoIDToken(t *testing.T) {
 	}
 	if value := secretValue(eng.runSecrets("build"), "VAULT_SECRET"); value != "vault-value" {
 		t.Fatalf("VAULT_SECRET = %q, want the run to keep its other credentials", value)
+	}
+}
+
+func nixCacheGrant() *models.NixCacheGrant {
+	return &models.NixCacheGrant{Cache: "plc-boltless", PublicKey: "plc-boltless:AAAA=", PullToken: "pull", PushToken: "push"}
+}
+
+func TestNixCacheGrantLivesAsLongAsTheSlotsRunBudget(t *testing.T) {
+	eng := newEchoEngine()
+	eng.timeout = time.Hour
+	eng.slotBudget = 15 * time.Minute
+	var budget time.Duration
+	var run models.WorkflowId
+	runEchoPipelineRecords(t, eng, &models.Pipeline{
+		RepoDid:       "did:plc:boltless",
+		TrustedSource: true,
+		GrantNixCache: func(_ context.Context, wid models.WorkflowId, b time.Duration) (*models.NixCacheGrant, error) {
+			run, budget = wid, b
+			return nixCacheGrant(), nil
+		},
+	}, audienceRecord("build", "vault"))
+
+	got := eng.nixCacheOf("build")
+	if got == nil || got.Cache != "plc-boltless" || got.PullToken != "pull" || got.PushToken != "push" {
+		t.Fatalf("trusted run's cache = %+v, want pull and push", got)
+	}
+	if budget != 15*time.Minute {
+		t.Fatalf("grant asked for a %s budget, want the slot's 15m", budget)
+	}
+	if run.Name != "build" || run.PipelineId == "" {
+		t.Errorf("grant asked for run %+v, want the build workflow's id", run)
+	}
+}
+
+func TestWorkflowRunsWithoutACacheWhenTheGrantFails(t *testing.T) {
+	eng := newEchoEngine()
+	runEchoPipelineRecords(t, eng, &models.Pipeline{
+		RepoDid:       "did:plc:boltless",
+		TrustedSource: true,
+		GrantNixCache: func(context.Context, models.WorkflowId, time.Duration) (*models.NixCacheGrant, error) {
+			return nil, errors.New("attic is down")
+		},
+	}, audienceRecord("build", "vault"))
+
+	if got := eng.nixCacheOf("build"); got != nil {
+		t.Fatalf("cache = %+v, want none", got)
+	}
+	select {
+	case <-eng.ranWorkflow("build"):
+	default:
+		t.Fatal("the workflow never ran its steps")
 	}
 }

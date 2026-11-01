@@ -1,6 +1,7 @@
 package models
 
 import (
+	"context"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
@@ -17,6 +18,8 @@ type Pipeline struct {
 	TriggerMetadata *workflow.TriggerMetadata
 	// mint after slot acquisition, unrecordable runs return ("", nil), errors abort the workflow
 	MintIDToken func(workflowTimeBudget time.Duration, audience string) (string, error)
+	// minted after the slot is taken, like MintIDToken. nil when the spindle has no attic
+	GrantNixCache func(ctx context.Context, wid WorkflowId, workflowTimeBudget time.Duration) (*NixCacheGrant, error)
 }
 
 func TrustedPipelineSource(metadata *workflow.TriggerMetadata, target string) bool {
@@ -71,4 +74,13 @@ type Workflow struct {
 	Audience       string
 	// whether the code being run was checked out from RepoDID itself
 	TrustedSource bool
+	NixCache      *NixCacheGrant
+}
+
+type NixCacheGrant struct {
+	Cache     string
+	PublicKey string
+	PullToken string
+	// empty for untrusted runs
+	PushToken string
 }

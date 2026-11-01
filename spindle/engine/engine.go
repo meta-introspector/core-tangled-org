@@ -617,6 +617,16 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					}
 				}
 
+				// attic being down costs the run its cache, not its result
+				if pipeline.GrantNixCache != nil {
+					grant, grantErr := pipeline.GrantNixCache(wfCtx, wid, runBudget)
+					if grantErr != nil {
+						wl.WarnContext(wfCtx, "running without a nix cache, the attic grant failed", "wid", wid, "err", grantErr)
+					} else if grant != nil {
+						w.NixCache = grant
+					}
+				}
+
 				if !remoteStatus {
 					err = db.StatusRunning(wid, n)
 					if err != nil {
