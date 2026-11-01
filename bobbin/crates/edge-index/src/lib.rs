@@ -1,3 +1,5 @@
+#![allow(clippy::obfuscated_if_else)]
+
 use std::collections::{HashMap, HashSet};
 use std::marker::PhantomData;
 use std::num::NonZeroU32;

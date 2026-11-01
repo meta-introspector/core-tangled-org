@@ -58,6 +58,11 @@ enum ConfiguredCommand {
 }
 
 #[tokio::main]
+#[allow(
+    clippy::print_stdout,
+    clippy::print_stderr,
+    reason = "the cli prints its results and any error from before tracing starts"
+)]
 async fn main() -> ExitCode {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 

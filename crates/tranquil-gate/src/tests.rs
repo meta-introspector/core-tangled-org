@@ -11,7 +11,6 @@ use wiremock::{
 const ACTOR: &str = "did:plc:abcdefghijklmnopqrstuvwx";
 const GATE: &str = "did:web:gate.example";
 const CREATE: &str = "farm.tranquil.delegation.createAccount";
-const LIST: &str = "farm.tranquil.delegation.listControlledAccounts";
 const RESOLVE: &str = "sh.tangled.identity.resolveCommitters";
 
 async fn setup() -> (App, MockServer) {

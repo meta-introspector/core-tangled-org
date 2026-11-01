@@ -1,4 +1,8 @@
 //! sync git repository objects (packfile)
+#![allow(
+    clippy::result_large_err,
+    reason = "gix's own error types are this large"
+)]
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
