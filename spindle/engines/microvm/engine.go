@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -389,7 +388,12 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 	}
 	state.WorkDir = workDir
 
-	upstreams, err := BuildSubstituterUpstreams(e.cfg.NixCache.ReadURLs, state.SubstituterReadURLs)
+	operatorURLs, err := e.operatorReadURLs(wf)
+	if err != nil {
+		return err
+	}
+	state.OperatorReadURLs = operatorURLs
+	upstreams, err := BuildSubstituterUpstreams(operatorURLs, state.SubstituterReadURLs)
 	if err != nil {
 		return err
 	}
@@ -460,7 +464,7 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 	defer cancelInit()
 	if err := agentSession.Init(initCtx, &agentv1.Init{
 		JobId:                  wid.String(),
-		CacheTrustedPublicKeys: append(slices.Clone(e.cfg.NixCache.TrustedPublicKeys), state.SubstituterTrustedPublicKeys...),
+		CacheTrustedPublicKeys: e.guestTrustedPublicKeys(wf, state),
 		CacheReadProxyPort:     substituter.Port(),
 		CacheUploadProxyPort:   substituterUpload.Port(),
 		DnsProxyPort:           dnsProxy.Port(),
@@ -765,7 +769,7 @@ func shouldCommitToplevel(cached, built, configKey string) bool {
 }
 
 func (e *Engine) anySubstituterHasPath(ctx context.Context, state *workflowState, storePath string) bool {
-	upstreams, err := BuildSubstituterUpstreams(e.cfg.NixCache.ReadURLs, nil)
+	upstreams, err := BuildSubstituterUpstreams(state.OperatorReadURLs, nil)
 	if err != nil {
 		e.l.Warn("toplevel check: build upstreams failed; treating as absent", "path", storePath, "error", err)
 		return false

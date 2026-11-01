@@ -211,6 +211,7 @@ type workflowState struct {
 	Config                       manifestConfig
 	ConfigKey                    string
 	Image                        string
+	OperatorReadURLs             []string
 	SubstituterReadURLs          []string
 	SubstituterTrustedPublicKeys []string
 	VM                           VMHandle
