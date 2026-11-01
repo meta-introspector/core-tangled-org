@@ -23,16 +23,17 @@ const (
 )
 
 type fakeAttic struct {
-	mu      sync.Mutex
-	creates map[string]int
+	mu         sync.Mutex
+	creates    map[string]int
+	retentions map[string]string
 }
 
 func newIssuer(t *testing.T) (*Issuer, *fakeAttic, *rsa.PrivateKey) {
 	t.Helper()
 	key := testKey(t)
-	fake := &fakeAttic{creates: map[string]int{}}
+	fake := &fakeAttic{creates: map[string]int{}, retentions: map[string]string{}}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		io.Copy(io.Discard, r.Body)
+		body, _ := io.ReadAll(r.Body)
 		name := strings.TrimPrefix(r.URL.Path, "/_api/v1/cache-config/")
 		token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if _, err := jwt.Parse(token, func(*jwt.Token) (any, error) { return &key.PublicKey, nil }); err != nil {
@@ -44,6 +45,8 @@ func newIssuer(t *testing.T) (*Issuer, *fakeAttic, *rsa.PrivateKey) {
 		switch r.Method {
 		case http.MethodPost:
 			fake.creates[name]++
+		case http.MethodPatch:
+			fake.retentions[name] = string(body)
 		case http.MethodGet:
 			io.WriteString(w, `{"public_key":"`+name+`:AAAA="}`)
 		}
@@ -151,6 +154,17 @@ func TestIssuerCapsATrustedRunsUploads(t *testing.T) {
 	}
 }
 
+func TestIssuerTurnsOffAtticGCForANewCache(t *testing.T) {
+	issuer, fake, _ := newIssuer(t)
+
+	if _, err := issuer.Grant(context.Background(), testRepoDID, testOwnerDID, testRun, false, time.Now().Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := fake.retentions["plc-z72i7hdynmk6r22z27h6tvur"], `{"retention_period":{"Period":0}}`; got != want {
+		t.Errorf("retention patch = %q, want %q", got, want)
+	}
+}
+
 func TestIssuerCreatesEachCacheOnce(t *testing.T) {
 	issuer, fake, _ := newIssuer(t)
 	ctx := context.Background()
@@ -185,13 +199,13 @@ func TestIssuerSetupTokenCoversOnlyTheTargetCache(t *testing.T) {
 	if _, err := issuer.Grant(context.Background(), testRepoDID, testOwnerDID, testRun, false, time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if len(perms) != 2 {
-		t.Fatalf("saw %d requests, want create and read", len(perms))
+	if len(perms) != 3 {
+		t.Fatalf("saw %d requests, want create, retention and read", len(perms))
 	}
 	for _, p := range perms {
 		got := p["plc-z72i7hdynmk6r22z27h6tvur"]
-		if len(p) != 1 || got["cc"] != 1.0 || got["r"] != 1.0 || len(got) != 2 {
-			t.Errorf("setup token perms = %v, want cc+r on the target cache only", p)
+		if len(p) != 1 || got["cc"] != 1.0 || got["r"] != 1.0 || got["cr"] != 1.0 || got["cq"] != 1.0 || len(got) != 4 {
+			t.Errorf("setup token perms = %v, want cc+r+cr+cq on the target cache only", p)
 		}
 	}
 }

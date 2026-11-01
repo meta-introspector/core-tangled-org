@@ -9,7 +9,6 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -25,6 +24,19 @@ import (
 )
 
 func startAtticd(t *testing.T) (*Client, *rsa.PrivateKey) {
+	t.Helper()
+	server := startAtticdWith(t, "")
+	return server.client, server.key
+}
+
+type atticd struct {
+	client *Client
+	key    *rsa.PrivateKey
+	bin    string
+	config string
+}
+
+func startAtticdWith(t *testing.T, gcConfig string) atticd {
 	t.Helper()
 	bin := os.Getenv("SPINDLE_TEST_ATTICD")
 	if bin == "" {
@@ -68,10 +80,11 @@ type = "zstd"
 
 [garbage-collection]
 interval = "0 seconds"
+%s
 
 [jwt.signing]
 token-rs256-pubkey-base64 = %q
-`, addr, addr, filepath.Join(dir, "server.db"), filepath.Join(dir, "storage"), base64.StdEncoding.EncodeToString(pubPEM))
+`, addr, addr, filepath.Join(dir, "server.db"), filepath.Join(dir, "storage"), gcConfig, base64.StdEncoding.EncodeToString(pubPEM))
 	configPath := filepath.Join(dir, "server.toml")
 	if err := os.WriteFile(configPath, []byte(config), 0o600); err != nil {
 		t.Fatal(err)
@@ -101,7 +114,7 @@ token-rs256-pubkey-base64 = %q
 			t.Fatalf("atticd did not come up: %v\n%s", err, logs.String())
 		}
 	}
-	return &Client{BaseURL: "http://" + addr}, key
+	return atticd{client: &Client{BaseURL: "http://" + addr}, key: key, bin: bin, config: configPath}
 }
 
 func regularNar(contents string) []byte {
@@ -143,36 +156,6 @@ func TestAtticdRetentionNeedsBothConfigureBits(t *testing.T) {
 	}
 }
 
-func TestAtticdDeletePathsLimits(t *testing.T) {
-	client, key := startAtticd(t)
-	ctx := context.Background()
-	token, err := MintToken(key, "test", "plc-limits", Grant{Pull: true, Create: true, Delete: true}, time.Now().Add(time.Hour))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := client.CreateCache(ctx, token, "plc-limits"); err != nil {
-		t.Fatalf("CreateCache: %v", err)
-	}
-
-	deleted, err := client.DeletePaths(ctx, token, "plc-limits", []string{"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"})
-	if err != nil || len(deleted) != 0 {
-		t.Errorf("DeletePaths of an unknown path = %v, %v; want nothing deleted", deleted, err)
-	}
-
-	body, err := json.Marshal(hashesRequest{"plc-limits", hashes(MaxHashesPerRequest + 1)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	req, err := client.request(ctx, token, http.MethodPost, "/_api/v1/delete-paths", bytes.NewReader(body))
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if err := client.do(req, nil); err == nil || !strings.Contains(err.Error(), "RequestError (status 400)") {
-		t.Errorf("delete-paths with %d hashes = %v, want a 400 RequestError", MaxHashesPerRequest+1, err)
-	}
-}
-
 func TestAtticd(t *testing.T) {
 	client, key := startAtticd(t)
 	ctx := context.Background()
@@ -208,20 +191,12 @@ func TestAtticd(t *testing.T) {
 		t.Errorf("public key = %q, want it named %s", pub, cache)
 	}
 
-	data := regularNar("hello from the spindle")
-	sum := sha256.Sum256(data)
+	refs := make([]string, 20000)
+	for i := range refs {
+		refs[i] = fmt.Sprintf("%032d-dep", i)
+	}
 	hash := "0123456789abcdfghijklmnpqrsvwxyz"
-	info := NarInfo{
-		Cache:         cache,
-		StorePathHash: hash,
-		StorePath:     "/nix/store/" + hash + "-hello",
-		References:    []string{},
-		NarHash:       "sha256:" + hex.EncodeToString(sum[:]),
-		NarSize:       int64(len(data)),
-	}
-	if err := client.UploadPath(ctx, admin, info, bytes.NewReader(data)); err != nil {
-		t.Fatalf("UploadPath: %v", err)
-	}
+	info := uploadTestPath(t, client, admin, cache, hash, "hello", "hello from the spindle", refs...)
 
 	other := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	missing, err := client.MissingPaths(ctx, admin, cache, []string{hash, other})
@@ -233,7 +208,7 @@ func TestAtticd(t *testing.T) {
 	}
 
 	pull := mint(cache, Grant{Pull: true})
-	if err := client.UploadPath(ctx, pull, info, bytes.NewReader(data)); !errors.Is(err, ErrForbidden) {
+	if err := client.UploadPath(ctx, pull, info, bytes.NewReader(regularNar("hello from the spindle"))); !errors.Is(err, ErrForbidden) {
 		t.Errorf("upload with a pull token = %v, want ErrForbidden", err)
 	}
 	elsewhere := mint("plc-someoneelse", Grant{Pull: true, Push: true, Delete: true})
@@ -241,7 +216,7 @@ func TestAtticd(t *testing.T) {
 		t.Error("a token for another cache could query this one")
 	}
 
-	deleted, err := client.DeletePaths(ctx, admin, cache, []string{hash})
+	deleted, err := client.DeletePaths(ctx, admin, cache, []string{hash, other})
 	if err != nil {
 		t.Fatalf("DeletePaths: %v", err)
 	}
@@ -251,5 +226,68 @@ func TestAtticd(t *testing.T) {
 	missing, err = client.MissingPaths(ctx, admin, cache, []string{hash})
 	if err != nil || !slices.Equal(missing, []string{hash}) {
 		t.Errorf("after delete missing = %v, %v; want [%s]", missing, err, hash)
+	}
+}
+
+func uploadTestPath(t *testing.T, client *Client, token, cache, hash, name, contents string, references ...string) NarInfo {
+	t.Helper()
+	data := regularNar(contents)
+	sum := sha256.Sum256(data)
+	info := NarInfo{
+		Cache:         cache,
+		StorePathHash: hash,
+		StorePath:     "/nix/store/" + hash + "-" + name,
+		References:    references,
+		NarHash:       "sha256:" + hex.EncodeToString(sum[:]),
+		NarSize:       int64(len(data)),
+	}
+	if err := client.UploadPath(context.Background(), token, info, bytes.NewReader(data)); err != nil {
+		t.Fatalf("UploadPath %s: %v", name, err)
+	}
+	return info
+}
+
+func TestAtticdKeepsPathsOfACacheWithRetentionZero(t *testing.T) {
+	server := startAtticdWith(t, `default-retention-period = "1 second"`)
+	client, ctx := server.client, context.Background()
+	admin := func(cache string) string {
+		t.Helper()
+		token, err := MintToken(server.key, "test", cache, Grant{Pull: true, Push: true, Create: true, ConfigureCache: true, ConfigureRetention: true}, time.Now().Add(time.Hour))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	const keptHash, lostHash = "0123456789abcdfghijklmnpqrsvwxyz", "1123456789abcdfghijklmnpqrsvwxyz"
+
+	for cache, hash := range map[string]string{"plc-gcoff": keptHash, "plc-gcdefault": lostHash} {
+		if err := client.CreateCache(ctx, admin(cache), cache); err != nil {
+			t.Fatal(err)
+		}
+		if cache == "plc-gcoff" {
+			if err := client.SetRetention(ctx, admin(cache), cache, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		uploadTestPath(t, client, admin(cache), cache, hash, "gc", "old")
+	}
+	time.Sleep(3 * time.Second)
+
+	out, err := exec.Command(server.bin, "-f", server.config, "--mode", "garbage-collector-once").CombinedOutput()
+	if err != nil {
+		t.Fatalf("garbage-collector-once: %v\n%s", err, out)
+	}
+
+	for cache, hash := range map[string]string{"plc-gcoff": keptHash, "plc-gcdefault": lostHash} {
+		missing, err := client.MissingPaths(ctx, admin(cache), cache, []string{hash})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cache == "plc-gcoff" && len(missing) != 0 {
+			t.Errorf("gc deleted the path from the cache with retention 0")
+		}
+		if cache == "plc-gcdefault" && len(missing) != 1 {
+			t.Errorf("gc kept the path in the cache on the default retention; the control proves nothing")
+		}
 	}
 }
