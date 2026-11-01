@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
-	"math"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -980,9 +979,8 @@ func TestStartWorkflows_ResourceTracking(t *testing.T) {
 	}
 	duration, _ := getAttr(finishedLog, "duration_seconds").(float64)
 	waited, _ := getAttr(finishedLog, "wait_seconds").(float64)
-	ran, _ := getAttr(finishedLog, "run_seconds").(float64)
-	if waited < 0 || ran < 0 || math.Abs(waited+ran-duration) > 1e-6 {
-		t.Errorf("finished log wait %v + run %v, want both >= 0 adding up to duration %v", waited, ran, duration)
+	if waited < 0 || duration < 0 {
+		t.Errorf("finished log wait %v, duration %v, want both >= 0", waited, duration)
 	}
 
 	spans := recorder.Ended()

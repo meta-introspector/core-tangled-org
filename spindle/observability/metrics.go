@@ -289,7 +289,7 @@ func newMetricsWithClock(clock clock) *Metrics {
 
 		workflowDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "spindle_workflow_duration_seconds",
-			Help:    "Duration of completed workflows by engine and result.",
+			Help:    "Time completed workflows spent running, not waiting for quota or a slot, by engine and result.",
 			Buckets: workflowDurationBuckets,
 		}, []string{"engine", "result"}),
 

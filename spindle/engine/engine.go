@@ -404,6 +404,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					if !runStart.IsZero() {
 						waited = runStart.Sub(startTime)
 					}
+					ran := duration - waited
 					failureClass, failureReason := FailureAttribution(resStr, err)
 					var errMsg string
 					if err != nil {
@@ -415,9 +416,8 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 						"failure_class", failureClass,
 						"failure_reason", failureReason,
 						"error", errMsg,
-						"duration_seconds", duration.Seconds(),
+						"duration_seconds", ran.Seconds(),
 						"wait_seconds", waited.Seconds(),
-						"run_seconds", (duration - waited).Seconds(),
 						"requested_workflows", reqWorkflows,
 						"requested_vcpus", reqVCPUs,
 						"requested_memory_mib", reqMemoryMiB,
@@ -456,9 +456,9 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					}
 
 					if observability.NotifyWorkflowTerminal(wfCtx, engName, resStr, failureClass, failureReason) {
-						metrics.RecordWorkflowExecutionEnd(wfCtx, engName, resStr, duration)
+						metrics.RecordWorkflowExecutionEnd(wfCtx, engName, resStr, ran)
 					} else {
-						metrics.RecordWorkflowEnd(wfCtx, engName, resStr, failureClass, failureReason, duration)
+						metrics.RecordWorkflowEnd(wfCtx, engName, resStr, failureClass, failureReason, ran)
 					}
 				}()
 

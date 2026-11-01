@@ -3,18 +3,27 @@ package engine
 import (
 	"context"
 	"log/slog"
-	"os"
 	"sync"
 	"testing"
 	"time"
 
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/observability"
 )
 
-// runQueued starts workflows a and b behind a single slot and returns the db to inspect them in
-func runQueued(t *testing.T, timeout time.Duration, runStep func(ctx context.Context, wid models.WorkflowId) error, during func(holder, waiter models.WorkflowId)) (statuses map[string]models.StatusKind) {
+type queueRun struct {
+	statuses map[string]models.StatusKind
+	finished []slog.Record
+	metrics  *observability.Metrics
+}
+
+// runQueued starts workflows a and b behind a single slot
+func runQueued(t *testing.T, timeout time.Duration, runStep func(ctx context.Context, wid models.WorkflowId) error, during func(holder, waiter models.WorkflowId)) queueRun {
 	t.Helper()
+	var records []slog.Record
+	logger := slog.New(&captureHandler{records: &records, mu: &sync.Mutex{}})
+	metrics := observability.NewMetrics()
 	testDB := newTestDB(t)
 	eng := &slottedEngine{mockEngine: &mockEngine{timeout: timeout}, slots: NewSemaphoreSlotter(1)}
 	first := make(chan models.WorkflowId, 1)
@@ -33,7 +42,7 @@ func runQueued(t *testing.T, timeout time.Duration, runStep func(ctx context.Con
 
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		StartWorkflows(slog.New(slog.NewTextHandler(os.Stderr, nil)), nil, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
+		StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, nil, nil, observability.WithMetrics(context.Background(), metrics), pipeline, pipelineId)
 	})
 	if during != nil {
 		holder := <-first
@@ -45,15 +54,20 @@ func runQueued(t *testing.T, timeout time.Duration, runStep func(ctx context.Con
 	}
 	wg.Wait()
 
-	statuses = map[string]models.StatusKind{}
+	run := queueRun{statuses: map[string]models.StatusKind{}, metrics: metrics}
 	for _, name := range []string{"a", "b"} {
 		st, err := testDB.GetStatus(models.WorkflowId{PipelineId: pipelineId, Name: name})
 		if err != nil {
 			t.Fatalf("GetStatus(%s) error = %v", name, err)
 		}
-		statuses[name] = st
+		run.statuses[name] = st
 	}
-	return statuses
+	for _, r := range records {
+		if r.Message == "workflow finished" {
+			run.finished = append(run.finished, r)
+		}
+	}
+	return run
 }
 
 func TestQueueWaitDoesNotCountAgainstTheWorkflowTimeout(t *testing.T) {
@@ -65,7 +79,7 @@ func TestQueueWaitDoesNotCountAgainstTheWorkflowTimeout(t *testing.T) {
 		case <-ctx.Done():
 			return ctx.Err()
 		}
-	}, nil)
+	}, nil).statuses
 	for name, st := range statuses {
 		if st != models.StatusKindSuccess {
 			t.Errorf("workflow %s status = %s, want success", name, st)
@@ -93,7 +107,7 @@ func TestWorkflowThatRunsPastItsTimeoutAfterQueueingStillTimesOut(t *testing.T) 
 		ran = time.Since(start)
 		mu.Unlock()
 		return ctx.Err()
-	}, nil)
+	}, nil).statuses
 
 	timedOut := 0
 	for _, st := range statuses {
@@ -129,7 +143,7 @@ func TestCancelInterruptsAQueuedWorkflow(t *testing.T) {
 		CancelWorkflow(waiter)
 		time.Sleep(100 * time.Millisecond)
 		close(release)
-	})
+	}).statuses
 
 	if len(ranSteps) != 1 {
 		t.Errorf("steps ran for %v, want only the slot holder", ranSteps)
@@ -142,5 +156,40 @@ func TestCancelInterruptsAQueuedWorkflow(t *testing.T) {
 	}
 	if cancelled != 1 {
 		t.Errorf("statuses = %v, want exactly one cancelled", statuses)
+	}
+}
+
+func TestQueueWaitIsLeftOutOfTheWorkflowDuration(t *testing.T) {
+	// each run takes 250ms and the second one waits about 250ms for the slot first
+	run := runQueued(t, 5*time.Second, func(context.Context, models.WorkflowId) error {
+		time.Sleep(250 * time.Millisecond)
+		return nil
+	}, nil)
+
+	if len(run.finished) != 2 {
+		t.Fatalf("got %d workflow finished logs, want 2", len(run.finished))
+	}
+	for _, r := range run.finished {
+		r.Attrs(func(a slog.Attr) bool {
+			if a.Key == "duration_seconds" && a.Value.Float64() > 0.4 {
+				t.Errorf("logged duration %vs, want about 0.25s of running", a.Value.Float64())
+			}
+			return true
+		})
+	}
+
+	families, err := run.metrics.Registry().Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, family := range families {
+		if family.GetName() != "spindle_workflow_duration_seconds" {
+			continue
+		}
+		for _, m := range family.GetMetric() {
+			if sum := m.GetHistogram().GetSampleSum(); sum > 0.65 {
+				t.Errorf("recorded %vs for two 250ms runs, want about 0.5s", sum)
+			}
+		}
 	}
 }
