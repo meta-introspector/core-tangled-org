@@ -176,6 +176,7 @@ type SubstituterUpstream struct {
 	// guarded upstreams come from the workflow file
 	// requests to them are refused for special-purpose address ranges
 	guarded bool
+	onHit   func(storeHash string)
 }
 
 func BuildSubstituterUpstreams(rawTrusted, rawGuarded []string) ([]SubstituterUpstream, error) {
@@ -456,6 +457,9 @@ func (t *parallelRacingTransport) RoundTrip(req *http.Request) (*http.Response, 
 			if i != res.idx {
 				cancel()
 			}
+		}
+		if hit := t.upstreams[res.idx].onHit; hit != nil && res.resp.StatusCode == http.StatusOK && readNarinfoPathRe.MatchString(req.URL.Path) {
+			hit(strings.TrimSuffix(strings.TrimPrefix(req.URL.Path, "/"), ".narinfo"))
 		}
 		return res.resp, nil
 	}

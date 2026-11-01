@@ -4,10 +4,12 @@ package microvm
 
 import (
 	"fmt"
+	"log/slog"
 	"slices"
 
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/nixcache"
+	"tangled.org/core/spindle/quota"
 )
 
 func (e *Engine) atticGrant(wf *models.Workflow) *models.NixCacheGrant {
@@ -25,18 +27,37 @@ func (e *Engine) atticPushGrant(wf *models.Workflow) *models.NixCacheGrant {
 	return grant
 }
 
-// operatorReadURLs are the unguarded read upstreams: the operator's and the run's own attic cache.
-func (e *Engine) operatorReadURLs(wf *models.Workflow) ([]string, error) {
-	urls := slices.Clone(e.cfg.NixCache.ReadURLs)
+func (e *Engine) operatorReadURLs(wf *models.Workflow) (urls []string, atticURL string, err error) {
+	urls = slices.Clone(e.cfg.NixCache.ReadURLs)
 	grant := e.atticGrant(wf)
 	if grant == nil {
-		return urls, nil
+		return urls, "", nil
 	}
-	atticURL, err := nixcache.ReadURL(e.cfg.NixCache.AtticURL, grant.Cache, grant.PullToken)
+	atticURL, err = nixcache.ReadURL(e.cfg.NixCache.AtticURL, grant.Cache, grant.PullToken)
 	if err != nil {
-		return nil, fmt.Errorf("attic read url: %w", err)
+		return urls, "", fmt.Errorf("attic read url: %w", err)
 	}
-	return append(urls, atticURL), nil
+	return append(urls, atticURL), atticURL, nil
+}
+
+func (e *Engine) newNixUseBatcher(wf *models.Workflow, store quota.ReservationStore, logger *slog.Logger) *nixcache.UseBatcher {
+	grant := e.atticGrant(wf)
+	recorder, ok := store.(quota.NixUseRecorder)
+	if grant == nil || !ok {
+		return nil
+	}
+	return nixcache.NewUseBatcher(grant.Cache, recorder.RecordNixUse, logger)
+}
+
+func trackAtticUse(upstreams []SubstituterUpstream, atticURL string, batcher *nixcache.UseBatcher) {
+	if batcher == nil || atticURL == "" {
+		return
+	}
+	for i := range upstreams {
+		if !upstreams[i].guarded && upstreams[i].url.String() == atticURL {
+			upstreams[i].onHit = batcher.Add
+		}
+	}
 }
 
 func (e *Engine) guestTrustedPublicKeys(wf *models.Workflow, state *workflowState) []string {

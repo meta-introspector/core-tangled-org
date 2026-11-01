@@ -25,6 +25,7 @@ import (
 
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/nixcache"
 	"tangled.org/core/spindle/quota"
 )
 
@@ -212,12 +213,14 @@ type workflowState struct {
 	ConfigKey                    string
 	Image                        string
 	OperatorReadURLs             []string
+	AtticReadURL                 string
 	SubstituterReadURLs          []string
 	SubstituterTrustedPublicKeys []string
 	VM                           VMHandle
 	CID                          uint32
 	Agent                        *AgentSession
 	Substituter                  *SubstituterProxy
+	NixUse                       *nixcache.UseBatcher
 	SubstituterUpload            *SubstituterUploadProxy
 	DNSProxy                     *DNSProxy
 	WorkDir                      string
@@ -252,6 +255,7 @@ func (e *Engine) cleanupState(ctx context.Context, wid models.WorkflowId, state 
 	err = errors.Join(err, e.shutdownVM(ctx, wid, state))
 	err = errors.Join(err, closeIO(&state.Agent))
 	err = errors.Join(err, closeIO(&state.Substituter))
+	err = errors.Join(err, closeIO(&state.NixUse))
 	err = errors.Join(err, closeIO(&state.SubstituterUpload))
 	err = errors.Join(err, closeIO(&state.DNSProxy))
 	err = errors.Join(err, removeWorkDir(state))

@@ -388,15 +388,18 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 	}
 	state.WorkDir = workDir
 
-	operatorURLs, err := e.operatorReadURLs(wf)
+	operatorURLs, atticURL, err := e.operatorReadURLs(wf)
 	if err != nil {
 		return err
 	}
 	state.OperatorReadURLs = operatorURLs
+	state.AtticReadURL = atticURL
+	state.NixUse = e.newNixUseBatcher(wf, state.QuotaStore, l)
 	upstreams, err := BuildSubstituterUpstreams(operatorURLs, state.SubstituterReadURLs)
 	if err != nil {
 		return err
 	}
+	trackAtticUse(upstreams, state.AtticReadURL, state.NixUse)
 	substituter, err := StartSubstituterProxy(ctx, cid, upstreams, l)
 	if err != nil {
 		return err
@@ -771,7 +774,11 @@ func shouldCommitToplevel(cached, built, configKey string) bool {
 	return configKey != "" && built != cached
 }
 
+var toplevelProbeTimeout = 10 * time.Second
+
 func (e *Engine) anySubstituterHasPath(ctx context.Context, state *workflowState, storePath string) bool {
+	ctx, cancel := context.WithTimeout(ctx, toplevelProbeTimeout)
+	defer cancel()
 	upstreams, err := BuildSubstituterUpstreams(state.OperatorReadURLs, nil)
 	if err != nil {
 		e.l.Warn("toplevel check: build upstreams failed; treating as absent", "path", storePath, "error", err)
@@ -780,6 +787,7 @@ func (e *Engine) anySubstituterHasPath(ctx context.Context, state *workflowState
 	if len(upstreams) == 0 {
 		return false
 	}
+	trackAtticUse(upstreams, state.AtticReadURL, state.NixUse)
 	hash, _, err := parseStorePath(storePath)
 	if err != nil {
 		e.l.Warn("toplevel check: invalid toplevel path; treating as absent", "path", storePath, "error", err)
