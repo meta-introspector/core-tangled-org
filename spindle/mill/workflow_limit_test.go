@@ -43,3 +43,7 @@ func TestPlaceRefusesWorkflowOverItsLimit(t *testing.T) {
 		t.Errorf("executor seat releases = %d, want 1", released)
 	}
 }
+
+func TestPlaceRefusesWorkflowOverItsLimitBehindAQueue(t *testing.T) {
+	placeBigWorkflow(t, quota.Reservation{Temporary: true, Reason: quota.ReasonRepoLimit}, bigWorkflowRefusal)
+}

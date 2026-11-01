@@ -380,6 +380,11 @@ func (m *Manager) Acquire(ctx context.Context, req ReserveRequest) (Lease, error
 	}
 
 	if m.hasConflict(req) {
+		if res, denied := m.deniedForGood(ctx, req); denied {
+			m.mu.Unlock()
+			m.recordDecision(string(req.Kind), res.Resource, false, false, res.Reason)
+			return nil, res.Err()
+		}
 		w := &waiter{
 			ctx:       ctx,
 			req:       req,
@@ -745,6 +750,16 @@ func (m *Manager) processQueue() {
 		}
 		m.mu.Unlock()
 	}
+}
+
+// a request over a limit is refused here instead of waiting behind its owner's other workflows
+func (m *Manager) deniedForGood(ctx context.Context, req ReserveRequest) (Reservation, bool) {
+	c, ok := m.store.(DenialChecker)
+	if !ok {
+		return Reservation{}, false
+	}
+	res, denied, err := c.CheckDenied(ctx, req)
+	return res, err == nil && denied && !res.Temporary
 }
 
 // check denial first, a waiter still over its limit never reaches the write lock

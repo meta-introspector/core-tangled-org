@@ -558,10 +558,10 @@ func (m *Mill) admit(ctx context.Context, engineName string, wid models.Workflow
 	m.releaseSeat(lease)
 
 	qlease, err = m.qm.Acquire(ctx, req)
+	if errors.Is(err, quota.ErrDenied) {
+		return nil, false, engine.ClassifiedFailure(engine.FailureClassPolicy, engine.FailureReasonQuotaDenied, err)
+	}
 	if err != nil {
-		if errors.Is(err, quota.ErrDenied) {
-			err = engine.ClassifiedFailure(engine.FailureClassPolicy, engine.FailureReasonQuotaDenied, err)
-		}
 		return nil, false, fmt.Errorf("wait for workflow quota: %w", err)
 	}
 
