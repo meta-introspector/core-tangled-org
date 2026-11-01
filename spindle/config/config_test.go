@@ -243,6 +243,8 @@ func TestLoadQuotaLimitsValidation(t *testing.T) {
 	vars := []string{
 		"SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB", "SPINDLE_QUOTA_USER_WORKFLOWS", "SPINDLE_QUOTA_USER_VCPUS", "SPINDLE_QUOTA_USER_MEMORY_MIB", "SPINDLE_QUOTA_USER_DISK_MIB", "SPINDLE_QUOTA_USER_CI_MINUTES_MONTHLY",
 		"SPINDLE_QUOTA_REPO_CACHE_STORAGE_MIB", "SPINDLE_QUOTA_REPO_WORKFLOWS", "SPINDLE_QUOTA_REPO_VCPUS", "SPINDLE_QUOTA_REPO_MEMORY_MIB", "SPINDLE_QUOTA_REPO_DISK_MIB", "SPINDLE_QUOTA_REPO_CI_MINUTES_MONTHLY",
+		"SPINDLE_QUOTA_USER_WORKFLOW_VCPUS", "SPINDLE_QUOTA_USER_WORKFLOW_MEMORY_MIB", "SPINDLE_QUOTA_USER_WORKFLOW_DISK_MIB",
+		"SPINDLE_QUOTA_REPO_WORKFLOW_VCPUS", "SPINDLE_QUOTA_REPO_WORKFLOW_MEMORY_MIB", "SPINDLE_QUOTA_REPO_WORKFLOW_DISK_MIB",
 	}
 	const overflow = "9223372036854775807"
 	zeros := map[string]string{}
@@ -341,6 +343,42 @@ func TestLoadQuotaDefaultsCarriesMonthlyCIMinutes(t *testing.T) {
 	}
 	if got := defaults[quota.ScopeRepo][quota.ResourceCIMinutesMonthly]; got != 500 {
 		t.Fatalf("repo monthly ci minutes = %d, want 500", got)
+	}
+}
+
+func TestLoadQuotaDefaultsCarriesPerWorkflowLimits(t *testing.T) {
+	defaults, err := LoadQuotaDefaults(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, scope := range []quota.Scope{quota.ScopeUser, quota.ScopeRepo} {
+		for limit := range quota.WorkflowLimits {
+			if got := defaults[scope][limit]; got != 0 {
+				t.Fatalf("default %s %s = %d, want 0 (unlimited)", scope, limit, got)
+			}
+		}
+	}
+
+	t.Setenv("SPINDLE_QUOTA_REPO_WORKFLOW_VCPUS", "2")
+	t.Setenv("SPINDLE_QUOTA_REPO_WORKFLOW_MEMORY_MIB", "4096")
+	t.Setenv("SPINDLE_QUOTA_USER_WORKFLOW_DISK_MIB", "10240")
+	defaults, err = LoadQuotaDefaults(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []struct {
+		scope quota.Scope
+		limit string
+		value int64
+	}{
+		{quota.ScopeRepo, quota.ResourceWorkflowVCPUs, 2},
+		{quota.ScopeRepo, quota.ResourceWorkflowMemoryMiB, 4096},
+		{quota.ScopeUser, quota.ResourceWorkflowDiskMiB, 10240},
+		{quota.ScopeUser, quota.ResourceWorkflowVCPUs, 0},
+	} {
+		if got := defaults[want.scope][want.limit]; got != want.value {
+			t.Errorf("%s %s = %d, want %d", want.scope, want.limit, got, want.value)
+		}
 	}
 }
 
