@@ -14,8 +14,8 @@ import (
 	"tangled.org/core/spindle/db"
 )
 
-// v2 keys are scoped by repo did in v1 keys were global
-const nixosToplevelSchemaVersion = 2
+// bumping this retires every cached toplevel
+const nixosToplevelSchemaVersion = 3
 
 type nixosToplevelRecord struct {
 	ConfigKey string    `json:"config_key"`
