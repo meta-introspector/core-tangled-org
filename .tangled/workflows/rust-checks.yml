@@ -1,6 +1,17 @@
 when:
   - event: ["push", "pull_request"]
     branch: master
+    paths:
+      - bobbin/**
+      - crates/**
+      - knot2/**
+      - knotmirror/**
+      - shuttle/**
+      - lexicons/**
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .tangled/workflows/rust-checks.yml
 
 engine: microvm
 image: nixos-large
@@ -14,6 +25,7 @@ dependencies:
   - gnused
   - gnugrep
   - findutils
+  - protobuf
   - just
   - git
   - "github:nix-community/fenix/f6670530f53e69cc284f7aef818eb0f08fe81905#stable.defaultToolchain"
@@ -41,6 +53,6 @@ steps:
     command: |
       cd knot2 && just checks
 
-  - name: knot lints
+  - name: lints
     command: |
-      cd knot2 && just clippy
+      cargo clippy --locked --workspace --all-targets -- -D warnings
