@@ -2097,8 +2097,19 @@ mod merge_commit_tests {
             .rebase(fixture.source, fixture.onto, committer())
             .expect("a clean rebase");
         let tree = repo.find_commit(rebased).unwrap().tree_id().unwrap();
+        let sig = committer();
+        let (mut committed, mut authored) = (
+            gix::date::parse::TimeBuf::default(),
+            gix::date::parse::TimeBuf::default(),
+        );
         let merge = repo
-            .new_commit("merge", tree, [fixture.onto, fixture.source])
+            .new_commit_as(
+                sig.to_ref(&mut committed),
+                sig.to_ref(&mut authored),
+                "merge",
+                tree,
+                [fixture.onto, fixture.source],
+            )
             .unwrap()
             .id;
 
