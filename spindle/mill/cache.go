@@ -55,9 +55,10 @@ func nixCacheToProto(grant *models.NixCacheGrant) *millv1.NixCacheGrant {
 		return nil
 	}
 	return &millv1.NixCacheGrant{
-		Cache:     grant.Cache,
-		PublicKey: grant.PublicKey,
-		PullToken: grant.PullToken,
-		PushToken: grant.PushToken,
+		Cache:          grant.Cache,
+		PublicKey:      grant.PublicKey,
+		PullToken:      grant.PullToken,
+		PushToken:      grant.PushToken,
+		MaxUploadBytes: grant.MaxUploadBytes,
 	}
 }

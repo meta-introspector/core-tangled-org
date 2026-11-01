@@ -245,7 +245,7 @@ func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.Re
 			}
 			repoBound, repoAdditional := *repoLimit, amount
 			if soft {
-				repoBound = softCeiling(*repoLimit)
+				repoBound = quota.SoftCeiling(*repoLimit)
 				if existsRepo {
 					repoAdditional = 0
 				}
@@ -288,7 +288,7 @@ func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.Re
 			}
 			userBound := *userLimit
 			if soft {
-				userBound = softCeiling(userBound)
+				userBound = quota.SoftCeiling(userBound)
 			}
 			if additional > 0 && additional > userBound-currentUserUsage {
 				return deny(quota.ReasonUserLimit, resource), nil
@@ -359,14 +359,6 @@ func (d *QuotaStore) LimitFor(ctx context.Context, scope quota.Scope, did, resou
 	}
 	defer conn.Close()
 	return d.limitFor(ctx, conn, scope, did, resource)
-}
-
-// a soft limit holds off at twice its size, for when eviction can't free anything
-func softCeiling(limit int64) int64 {
-	if limit > math.MaxInt64/2 {
-		return math.MaxInt64
-	}
-	return 2 * limit
 }
 
 // a null override means unlimited, not the default

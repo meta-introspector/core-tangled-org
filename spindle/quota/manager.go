@@ -850,6 +850,14 @@ func (m *Manager) Commit(ctx context.Context, reservationID string) error {
 	return err
 }
 
+func (m *Manager) RecordNixUse(ctx context.Context, cache string, storeHashes []string) error {
+	recorder, ok := m.store.(NixUseRecorder)
+	if !ok {
+		return errors.New("quota store does not index nix cache objects")
+	}
+	return recorder.RecordNixUse(ctx, cache, storeHashes)
+}
+
 func (m *Manager) BeginCommit(ctx context.Context, reservationID string) error {
 	m.lifecycleMu.Lock()
 	defer m.lifecycleMu.Unlock()

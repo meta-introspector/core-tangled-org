@@ -195,8 +195,9 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 			return nil, fmt.Errorf("setting up attic cache tokens: %w", err)
 		}
 		nixIssuer = &nixcache.Issuer{
-			Client: nixcache.Client{BaseURL: cfg.NixCache.AtticURL},
-			Key:    key,
+			Client:         nixcache.Client{BaseURL: cfg.NixCache.AtticURL},
+			Key:            key,
+			RunUploadBytes: cfg.NixCache.RunUploadMiB << 20,
 		}
 		logger.Info("minting attic cache tokens", "url", cfg.NixCache.AtticURL)
 	}
@@ -739,6 +740,7 @@ func Run(ctx context.Context) error {
 			CacheStoreID:          cfg.Cache.StoreID,
 			CacheMaxBytesPerOwner: cfg.Cache.MaxBytesPerOwner,
 			CacheMaxBytes:         cfg.Cache.MaxBytes,
+			NixCaches:             cfg.NixCache.AtticURL != "",
 		})
 		engines = map[string]models.Engine{
 			"nixery":  mill.NewEngine("nixery", m),
@@ -766,6 +768,9 @@ func Run(ctx context.Context) error {
 	// an executor's workflows carry a check that asks the mill instead
 	if cfg.Role != config.RoleExecutor {
 		attachDebugAuthorizer(engines, s)
+	}
+	if s.nixCache != nil {
+		s.nixCache.Limits = qs
 	}
 
 	if cfg.Role == config.RoleMill || cfg.Role == config.RoleStandalone {
@@ -1449,7 +1454,7 @@ func (s *Spindle) nixCacheGranter(job *db.JobRow, trustedSource bool) func(conte
 	}
 	return func(ctx context.Context, wid models.WorkflowId, workflowTimeBudget time.Duration) (*models.NixCacheGrant, error) {
 		sub := string(wid.PipelineId) + "/" + wid.Name
-		return s.nixCache.Grant(ctx, job.RepoDid, sub, trustedSource, time.Now().Add(workflowTimeBudget+nixCacheTokenGrace))
+		return s.nixCache.Grant(ctx, job.RepoDid, job.Owner, sub, trustedSource, time.Now().Add(workflowTimeBudget+nixCacheTokenGrace))
 	}
 }
 

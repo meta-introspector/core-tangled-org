@@ -299,7 +299,7 @@ func TestCommitCarriesTheWorkflowsNixCacheGrant(t *testing.T) {
 	l := slog.New(slog.NewTextHandler(io.Discard, nil))
 	m := New(l, Config{BidTimeout: time.Second})
 	wf := testWorkflow("build")
-	wf.NixCache = &models.NixCacheGrant{Cache: "plc-target", PublicKey: "plc-target:AAAA=", PullToken: "pull", PushToken: "push"}
+	wf.NixCache = &models.NixCacheGrant{Cache: "plc-target", PublicKey: "plc-target:AAAA=", PullToken: "pull", PushToken: "push", MaxUploadBytes: 200}
 	lease := newLease("lease-1", "node-1", "inc-1", "dummy")
 	lease.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	wf.Data.(*millWorkflowState).Lease = lease
@@ -335,7 +335,7 @@ func TestCommitCarriesTheWorkflowsNixCacheGrant(t *testing.T) {
 		t.Fatalf("commitAndWait() error = %v", err)
 	}
 	got := sent.GetNixCache()
-	if got.GetCache() != "plc-target" || got.GetPublicKey() != "plc-target:AAAA=" || got.GetPullToken() != "pull" || got.GetPushToken() != "push" {
+	if got.GetCache() != "plc-target" || got.GetPublicKey() != "plc-target:AAAA=" || got.GetPullToken() != "pull" || got.GetPushToken() != "push" || got.GetMaxUploadBytes() != 200 {
 		t.Fatalf("CommitLease nix cache = %+v", got)
 	}
 }

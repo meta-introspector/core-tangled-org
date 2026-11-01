@@ -4,6 +4,7 @@ package microvm
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -172,6 +173,33 @@ func TestAtticUploadReadsTheStorePathLikeNix(t *testing.T) {
 	}
 }
 
+type storePathRecordingStore struct {
+	*mockQuotaStore
+	recorded []string
+}
+
+func (s *storePathRecordingStore) RecordNixStorePath(_ context.Context, _, key, _ string) error {
+	s.recorded = append(s.recorded, key)
+	return nil
+}
+
+func TestAtticUploadDoesNotRecordAStorePathUnderTheNarKey(t *testing.T) {
+	attic, _ := fakeAtticUpload(t, http.StatusOK)
+	store := &storePathRecordingStore{mockQuotaStore: newMockQuotaStore(true, "")}
+	h := atticQuotaWrapper(t, attic, store, nil)
+
+	rec := putStaged(t, h, atticUploadNarPath, "/"+atticUploadHash+".narinfo", atticUploadNarinfo(), zstdNar(t, atticUploadRawNar))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT narinfo = %d %s", rec.Code, rec.Body)
+	}
+	if len(store.commitCalls) != 1 {
+		t.Fatalf("commits = %v, want the upload committed", store.commitCalls)
+	}
+	if len(store.recorded) != 0 {
+		t.Fatalf("recorded store paths under %v, want none: attic allocations are keyed by cache and hash", store.recorded)
+	}
+}
+
 func TestAtticUploadRefusesANarPastTheStagingLimit(t *testing.T) {
 	attic, uploads := fakeAtticUpload(t, http.StatusOK)
 	h := atticUploadWrapper(t, attic, nil)
@@ -198,25 +226,109 @@ func TestAtticUploadFailsANarPastItsNarSize(t *testing.T) {
 	}
 }
 
-func TestAtticUploadChargesTheRawNarSize(t *testing.T) {
+func TestAtticUploadReservesTheObjectUnderTheCacheKey(t *testing.T) {
 	attic, _ := fakeAtticUpload(t, http.StatusOK)
 	store := newMockQuotaStore(true, "")
-	backend := newAtticUploadBackend(attic.URL, atticTestGrant("plc-a"), nil, slog.Default())
-	h := NewStagingWrapper(backend, t.TempDir(), store, "owner", "repo", "", slog.Default(), nil)
+	h := atticQuotaWrapper(t, attic, store, nil)
 
-	nar := zstdNar(t, atticUploadRawNar)
-	rec := putStaged(t, h, atticUploadNarPath, "/"+atticUploadHash+".narinfo", atticUploadNarinfo(), nar)
+	rec := putStaged(t, h, atticUploadNarPath, "/"+atticUploadHash+".narinfo", atticUploadNarinfo(), zstdNar(t, atticUploadRawNar))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("PUT narinfo = %d %s", rec.Code, rec.Body)
 	}
-	if len(store.reserveCalls) != 2 || len(store.releaseCalls) != 1 {
-		t.Fatalf("reserve calls %d, release calls %d; want the staged size swapped for the raw one", len(store.reserveCalls), len(store.releaseCalls))
+
+	if len(store.reserveCalls) != 1 || len(store.releaseCalls) != 0 {
+		t.Fatalf("reserve calls %d, release calls %d; want one charge, made at the narinfo", len(store.reserveCalls), len(store.releaseCalls))
 	}
-	if got := store.reserveCalls[0].Resources[quota.ResourceCacheStorageBytes]; got != int64(len(nar)) {
-		t.Errorf("staged nar charged %d, want %d", got, len(nar))
+	got := store.reserveCalls[0]
+	if charged := got.Resources[quota.ResourceCacheStorageBytes]; charged != int64(len(atticUploadRawNar)) {
+		t.Errorf("published nar charged %d, want the raw size %d", charged, len(atticUploadRawNar))
 	}
-	if got := store.reserveCalls[1].Resources[quota.ResourceCacheStorageBytes]; got != int64(len(atticUploadRawNar)) {
-		t.Errorf("published nar charged %d, want the raw size %d", got, len(atticUploadRawNar))
+	want := &quota.NixObject{
+		Cache:      "plc-a",
+		StoreHash:  atticUploadHash,
+		StorePath:  "/nix/store/" + atticUploadHash + "-abc",
+		NarSize:    int64(len(atticUploadRawNar)),
+		References: []string{atticTestHash + "-dep"},
+	}
+	if !reflect.DeepEqual(got.NixObject, want) {
+		t.Errorf("object = %+v, want %+v", got.NixObject, want)
+	}
+	if got.Key != "plc-a/"+atticUploadHash {
+		t.Errorf("key = %q, want the cache and store hash", got.Key)
+	}
+}
+
+func TestAtticUploadSkipsAPathWithTooManyReferences(t *testing.T) {
+	attic, uploads := fakeAtticUpload(t, http.StatusOK)
+	store := newMockQuotaStore(true, "")
+	var logs bytes.Buffer
+	h := atticQuotaWrapper(t, attic, store, &logs)
+
+	for _, n := range []int{quota.MaxNixReferences, quota.MaxNixReferences + 1} {
+		refs := strings.Repeat(atticTestHash+"-dep ", n)
+		narinfo := strings.Replace(atticUploadNarinfo(), "References: "+atticTestHash+"-dep", "References: "+refs, 1)
+		rec := putStaged(t, h, atticUploadNarPath, "/"+atticUploadHash+".narinfo", narinfo, zstdNar(t, atticUploadRawNar))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("refs=%d: PUT narinfo = %d %s, want 200", n, rec.Code, rec.Body)
+		}
+	}
+	if got := uploads(); len(got) != 1 || len(got[0].info.References) != quota.MaxNixReferences {
+		t.Fatalf("attic got %d uploads, want only the %d-ref path", len(got), quota.MaxNixReferences)
+	}
+	if len(store.reserveCalls) != 1 || len(store.releaseCalls) != 0 {
+		t.Fatalf("reserve calls %d, release calls %d; want 1 and 0", len(store.reserveCalls), len(store.releaseCalls))
+	}
+	if out := logs.String(); !strings.Contains(out, "too many references") || !strings.Contains(out, "references=1025") {
+		t.Fatalf("log = %q, want a warning with the count", out)
+	}
+}
+
+func TestAtticUploadChargesOnlyAtTheNarinfoSoThePutNarIsNeverRefused(t *testing.T) {
+	attic, uploads := fakeAtticUpload(t, http.StatusOK)
+	store := newMockQuotaStore(false, quota.ReasonRepoLimit)
+	var logs bytes.Buffer
+	h := atticQuotaWrapper(t, attic, store, &logs)
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, atticUploadNarPath, bytes.NewReader(zstdNar(t, atticUploadRawNar))))
+
+	if rec.Code != http.StatusOK || len(store.reserveCalls) != 0 {
+		t.Fatalf("PUT nar = %d with %d reservations, want 200 and none (the hard check would skip the soft one)", rec.Code, len(store.reserveCalls))
+	}
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/"+atticUploadHash+".narinfo", strings.NewReader(atticUploadNarinfo())))
+	if rec.Code != http.StatusOK || len(store.reserveCalls) != 1 || store.reserveCalls[0].NixObject == nil {
+		t.Fatalf("PUT narinfo = %d with reservations %+v, want the soft one reserved", rec.Code, store.reserveCalls)
+	}
+	if len(uploads()) != 0 {
+		t.Fatal("a denied reservation still uploaded")
+	}
+	if out := logs.String(); !strings.Contains(out, "over its cache quota") || !strings.Contains(out, "reason="+string(quota.ReasonRepoLimit)) {
+		t.Fatalf("log = %q, want a warning with the reason", out)
+	}
+}
+
+func TestAtticUploadStopsAtTheRunsUploadCap(t *testing.T) {
+	attic, uploads := fakeAtticUpload(t, http.StatusOK)
+	grant := atticTestGrant("plc-a")
+	grant.MaxUploadBytes = int64(len(atticUploadRawNar)) + 1
+	var logs bytes.Buffer
+	backend := newAtticUploadBackend(attic.URL, grant, nil, slog.New(slog.NewTextHandler(&logs, nil)))
+	h := NewStagingWrapper(backend, t.TempDir(), nil, "", "", "", slog.Default(), nil)
+
+	for i, hash := range []string{atticUploadHash, "11111111111111111111111111111111", "22222222222222222222222222222222"} {
+		narinfo := strings.ReplaceAll(atticUploadNarinfo(), atticUploadHash, hash)
+		narinfo = strings.Replace(narinfo, "nar/abc.nar.zst", "nar/"+hash+".nar.zst", 1)
+		rec := putStaged(t, h, "/nar/"+hash+".nar.zst", "/"+hash+".narinfo", narinfo, zstdNar(t, atticUploadRawNar))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("PUT narinfo %d = %d %s, want 200 past the cap too", i, rec.Code, rec.Body)
+		}
+	}
+	if got := uploads(); len(got) != 1 || got[0].info.StorePathHash != atticUploadHash {
+		t.Fatalf("attic got %d uploads, want only the first path under the cap", len(got))
+	}
+	if n := strings.Count(logs.String(), "upload cap"); n != 1 {
+		t.Fatalf("logged the cap %d times, want once: %q", n, logs.String())
 	}
 }
 

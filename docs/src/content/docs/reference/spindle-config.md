@@ -126,6 +126,7 @@ Served by `org.tangled.spindle.describeSpindle`.
 | `SPINDLE_NIX_CACHE_REQUIRE_SIGNED_UPLOADS` | `false` | Require uploaded narinfos to be signed by a trusted key. The key must reach only repositories you trust.                                       |
 | `SPINDLE_NIX_CACHE_ATTIC_URL`              | unset   | atticd URL. Every repository gets its own cache there. Cannot be set with the upload URL. Executors set it too. Reach it over loopback or TLS. |
 | `SPINDLE_NIX_CACHE_ATTIC_KEY_PATH`         | unset   | PEM file with the RSA private key that signs attic tokens. Set with the attic URL on a standalone spindle or mill; executors ignore it.        |
+| `SPINDLE_NIX_CACHE_RUN_UPLOAD_MIB`         | `32768` | Raw NAR MiB one run may upload to a repository cache without a limit; with one, twice the limit. Zero is no cap.                               |
 | `SPINDLE_NIX_CACHE_MAX_STAGED_MIB`         | `5120`  | Upload staging limit, in MiB. Must be greater than zero.                                                                                       |
 | `SPINDLE_NIX_CACHE_MAX_STAGED_OBJECTS`     | `1024`  | Upload staging object limit. Must be greater than zero.                                                                                        |
 

@@ -1036,9 +1036,11 @@ type NixCacheGrant struct {
 	PublicKey string                 `protobuf:"bytes,2,opt,name=public_key,json=publicKey,proto3" json:"public_key,omitempty"`
 	PullToken string                 `protobuf:"bytes,3,opt,name=pull_token,json=pullToken,proto3" json:"pull_token,omitempty"`
 	// empty for untrusted runs
-	PushToken     string `protobuf:"bytes,4,opt,name=push_token,json=pushToken,proto3" json:"push_token,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	PushToken string `protobuf:"bytes,4,opt,name=push_token,json=pushToken,proto3" json:"push_token,omitempty"`
+	// raw nar bytes the run may upload, zero means no cap
+	MaxUploadBytes int64 `protobuf:"varint,5,opt,name=max_upload_bytes,json=maxUploadBytes,proto3" json:"max_upload_bytes,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *NixCacheGrant) Reset() {
@@ -1097,6 +1099,13 @@ func (x *NixCacheGrant) GetPushToken() string {
 		return x.PushToken
 	}
 	return ""
+}
+
+func (x *NixCacheGrant) GetMaxUploadBytes() int64 {
+	if x != nil {
+		return x.MaxUploadBytes
+	}
+	return 0
 }
 
 type Committed struct {
@@ -1929,6 +1938,7 @@ type Message struct {
 	QuotaResp     *QuotaResponse         `protobuf:"bytes,15,opt,name=quota_resp,json=quotaResp,proto3" json:"quota_resp,omitempty"`
 	DebugKeyReq   *DebugKeyRequest       `protobuf:"bytes,16,opt,name=debug_key_req,json=debugKeyReq,proto3" json:"debug_key_req,omitempty"`
 	DebugKeyResp  *DebugKeyResponse      `protobuf:"bytes,17,opt,name=debug_key_resp,json=debugKeyResp,proto3" json:"debug_key_resp,omitempty"`
+	NixCacheUsed  *NixCacheUsed          `protobuf:"bytes,22,opt,name=nix_cache_used,json=nixCacheUsed,proto3" json:"nix_cache_used,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2082,6 +2092,13 @@ func (x *Message) GetDebugKeyResp() *DebugKeyResponse {
 	return nil
 }
 
+func (x *Message) GetNixCacheUsed() *NixCacheUsed {
+	if x != nil {
+		return x.NixCacheUsed
+	}
+	return nil
+}
+
 type QuotaRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
@@ -2091,6 +2108,7 @@ type QuotaRequest struct {
 	Kind          string                 `protobuf:"bytes,5,opt,name=kind,proto3" json:"kind,omitempty"`
 	Key           string                 `protobuf:"bytes,6,opt,name=key,proto3" json:"key,omitempty"`
 	Resources     map[string]int64       `protobuf:"bytes,7,rep,name=resources,proto3" json:"resources,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	NixObject     *NixObject             `protobuf:"bytes,8,opt,name=nix_object,json=nixObject,proto3" json:"nix_object,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2174,6 +2192,151 @@ func (x *QuotaRequest) GetResources() map[string]int64 {
 	return nil
 }
 
+func (x *QuotaRequest) GetNixObject() *NixObject {
+	if x != nil {
+		return x.NixObject
+	}
+	return nil
+}
+
+// references are store path basenames, not full paths
+type NixObject struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Cache         string                 `protobuf:"bytes,1,opt,name=cache,proto3" json:"cache,omitempty"`
+	StoreHash     string                 `protobuf:"bytes,2,opt,name=store_hash,json=storeHash,proto3" json:"store_hash,omitempty"`
+	StorePath     string                 `protobuf:"bytes,3,opt,name=store_path,json=storePath,proto3" json:"store_path,omitempty"`
+	NarSize       int64                  `protobuf:"varint,4,opt,name=nar_size,json=narSize,proto3" json:"nar_size,omitempty"`
+	References    []string               `protobuf:"bytes,5,rep,name=references,proto3" json:"references,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NixObject) Reset() {
+	*x = NixObject{}
+	mi := &file_spindle_mill_v1_mill_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NixObject) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NixObject) ProtoMessage() {}
+
+func (x *NixObject) ProtoReflect() protoreflect.Message {
+	mi := &file_spindle_mill_v1_mill_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NixObject.ProtoReflect.Descriptor instead.
+func (*NixObject) Descriptor() ([]byte, []int) {
+	return file_spindle_mill_v1_mill_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *NixObject) GetCache() string {
+	if x != nil {
+		return x.Cache
+	}
+	return ""
+}
+
+func (x *NixObject) GetStoreHash() string {
+	if x != nil {
+		return x.StoreHash
+	}
+	return ""
+}
+
+func (x *NixObject) GetStorePath() string {
+	if x != nil {
+		return x.StorePath
+	}
+	return ""
+}
+
+func (x *NixObject) GetNarSize() int64 {
+	if x != nil {
+		return x.NarSize
+	}
+	return 0
+}
+
+func (x *NixObject) GetReferences() []string {
+	if x != nil {
+		return x.References
+	}
+	return nil
+}
+
+// best effort, the mill never answers this
+type NixCacheUsed struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	LeaseId       string                 `protobuf:"bytes,1,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
+	Cache         string                 `protobuf:"bytes,2,opt,name=cache,proto3" json:"cache,omitempty"`
+	StoreHashes   []string               `protobuf:"bytes,3,rep,name=store_hashes,json=storeHashes,proto3" json:"store_hashes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NixCacheUsed) Reset() {
+	*x = NixCacheUsed{}
+	mi := &file_spindle_mill_v1_mill_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NixCacheUsed) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NixCacheUsed) ProtoMessage() {}
+
+func (x *NixCacheUsed) ProtoReflect() protoreflect.Message {
+	mi := &file_spindle_mill_v1_mill_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NixCacheUsed.ProtoReflect.Descriptor instead.
+func (*NixCacheUsed) Descriptor() ([]byte, []int) {
+	return file_spindle_mill_v1_mill_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *NixCacheUsed) GetLeaseId() string {
+	if x != nil {
+		return x.LeaseId
+	}
+	return ""
+}
+
+func (x *NixCacheUsed) GetCache() string {
+	if x != nil {
+		return x.Cache
+	}
+	return ""
+}
+
+func (x *NixCacheUsed) GetStoreHashes() []string {
+	if x != nil {
+		return x.StoreHashes
+	}
+	return nil
+}
+
 type QuotaResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
@@ -2189,7 +2352,7 @@ type QuotaResponse struct {
 
 func (x *QuotaResponse) Reset() {
 	*x = QuotaResponse{}
-	mi := &file_spindle_mill_v1_mill_proto_msgTypes[25]
+	mi := &file_spindle_mill_v1_mill_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2201,7 +2364,7 @@ func (x *QuotaResponse) String() string {
 func (*QuotaResponse) ProtoMessage() {}
 
 func (x *QuotaResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_spindle_mill_v1_mill_proto_msgTypes[25]
+	mi := &file_spindle_mill_v1_mill_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2214,7 +2377,7 @@ func (x *QuotaResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QuotaResponse.ProtoReflect.Descriptor instead.
 func (*QuotaResponse) Descriptor() ([]byte, []int) {
-	return file_spindle_mill_v1_mill_proto_rawDescGZIP(), []int{25}
+	return file_spindle_mill_v1_mill_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *QuotaResponse) GetRequestId() string {
@@ -2280,7 +2443,7 @@ type DebugKeyRequest struct {
 
 func (x *DebugKeyRequest) Reset() {
 	*x = DebugKeyRequest{}
-	mi := &file_spindle_mill_v1_mill_proto_msgTypes[26]
+	mi := &file_spindle_mill_v1_mill_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2292,7 +2455,7 @@ func (x *DebugKeyRequest) String() string {
 func (*DebugKeyRequest) ProtoMessage() {}
 
 func (x *DebugKeyRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_spindle_mill_v1_mill_proto_msgTypes[26]
+	mi := &file_spindle_mill_v1_mill_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2305,7 +2468,7 @@ func (x *DebugKeyRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DebugKeyRequest.ProtoReflect.Descriptor instead.
 func (*DebugKeyRequest) Descriptor() ([]byte, []int) {
-	return file_spindle_mill_v1_mill_proto_rawDescGZIP(), []int{26}
+	return file_spindle_mill_v1_mill_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *DebugKeyRequest) GetRequestId() string {
@@ -2340,7 +2503,7 @@ type DebugKeyResponse struct {
 
 func (x *DebugKeyResponse) Reset() {
 	*x = DebugKeyResponse{}
-	mi := &file_spindle_mill_v1_mill_proto_msgTypes[27]
+	mi := &file_spindle_mill_v1_mill_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2352,7 +2515,7 @@ func (x *DebugKeyResponse) String() string {
 func (*DebugKeyResponse) ProtoMessage() {}
 
 func (x *DebugKeyResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_spindle_mill_v1_mill_proto_msgTypes[27]
+	mi := &file_spindle_mill_v1_mill_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2365,7 +2528,7 @@ func (x *DebugKeyResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DebugKeyResponse.ProtoReflect.Descriptor instead.
 func (*DebugKeyResponse) Descriptor() ([]byte, []int) {
-	return file_spindle_mill_v1_mill_proto_rawDescGZIP(), []int{27}
+	return file_spindle_mill_v1_mill_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *DebugKeyResponse) GetRequestId() string {
@@ -2473,7 +2636,7 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"\x1dmill_records_terminal_metrics\x18\x05 \x01(\bR\x1amillRecordsTerminalMetrics\x12D\n" +
 	"\x0ecache_bindings\x18\x06 \x03(\v2\x1d.spindle.mill.v1.CacheBindingR\rcacheBindings\x126\n" +
 	"\x17accepts_attempt_outcome\x18\a \x01(\bR\x15acceptsAttemptOutcome\x12;\n" +
-	"\tnix_cache\x18\b \x01(\v2\x1e.spindle.mill.v1.NixCacheGrantR\bnixCache\"\x82\x01\n" +
+	"\tnix_cache\x18\b \x01(\v2\x1e.spindle.mill.v1.NixCacheGrantR\bnixCache\"\xac\x01\n" +
 	"\rNixCacheGrant\x12\x14\n" +
 	"\x05cache\x18\x01 \x01(\tR\x05cache\x12\x1d\n" +
 	"\n" +
@@ -2481,7 +2644,8 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"\n" +
 	"pull_token\x18\x03 \x01(\tR\tpullToken\x12\x1d\n" +
 	"\n" +
-	"push_token\x18\x04 \x01(\tR\tpushToken\"/\n" +
+	"push_token\x18\x04 \x01(\tR\tpushToken\x12(\n" +
+	"\x10max_upload_bytes\x18\x05 \x01(\x03R\x0emaxUploadBytes\"/\n" +
 	"\tCommitted\x12\"\n" +
 	"\blease_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aleaseId\"2\n" +
 	"\fReleaseLease\x12\"\n" +
@@ -2537,7 +2701,8 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"\x06events\x18\x02 \x03(\v2\x16.spindle.mill.v1.EventB\b\xbaH\x05\x92\x01\x02\b\x01R\x06events\"D\n" +
 	"\x03Ack\x12\x1d\n" +
 	"\x05epoch\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x05epoch\x12\x1e\n" +
-	"\vup_to_seqno\x18\x02 \x01(\x04R\tupToSeqno\"\xfe\t\n" +
+	"\vup_to_seqno\x18\x02 \x01(\x04R\tupToSeqno\"\xd3\n" +
+	"\n" +
 	"\aMessage\x12,\n" +
 	"\x05hello\x18\x01 \x01(\v2\x16.spindle.mill.v1.HelloR\x05hello\x12/\n" +
 	"\x06resume\x18\x02 \x01(\v2\x17.spindle.mill.v1.ResumeR\x06resume\x12B\n" +
@@ -2559,7 +2724,8 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"\n" +
 	"quota_resp\x18\x0f \x01(\v2\x1e.spindle.mill.v1.QuotaResponseR\tquotaResp\x12D\n" +
 	"\rdebug_key_req\x18\x10 \x01(\v2 .spindle.mill.v1.DebugKeyRequestR\vdebugKeyReq\x12G\n" +
-	"\x0edebug_key_resp\x18\x11 \x01(\v2!.spindle.mill.v1.DebugKeyResponseR\fdebugKeyResp:\xdb\x01\xbaH\xd7\x01\"\xd4\x01\n" +
+	"\x0edebug_key_resp\x18\x11 \x01(\v2!.spindle.mill.v1.DebugKeyResponseR\fdebugKeyResp\x12C\n" +
+	"\x0enix_cache_used\x18\x16 \x01(\v2\x1d.spindle.mill.v1.NixCacheUsedR\fnixCacheUsed:\xeb\x01\xbaH\xe7\x01\"\xe4\x01\n" +
 	"\x05hello\n" +
 	"\x06resume\n" +
 	"\rnode_snapshot\n" +
@@ -2578,7 +2744,8 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"\n" +
 	"quota_resp\n" +
 	"\rdebug_key_req\n" +
-	"\x0edebug_key_resp\x10\x01J\x04\b\x12\x10\x16\"\xc2\x03\n" +
+	"\x0edebug_key_resp\n" +
+	"\x0enix_cache_used\x10\x01J\x04\b\x12\x10\x16\"\xfd\x03\n" +
 	"\fQuotaRequest\x12)\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tB\n" +
@@ -2590,10 +2757,29 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"\x0ereservation_id\x18\x04 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\rreservationId\x12\x1c\n" +
 	"\x04kind\x18\x05 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\x04kind\x12\x1a\n" +
 	"\x03key\x18\x06 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x04R\x03key\x12l\n" +
-	"\tresources\x18\a \x03(\v2,.spindle.mill.v1.QuotaRequest.ResourcesEntryB \xbaH\x1d\x9a\x01\x1a\x10\x10\"\x06r\x04 \x01(@*\x0e\"\f\x18\x80\x80\x80\x80\x80\x80\x80\x80@(\x00R\tresources\x1a<\n" +
+	"\tresources\x18\a \x03(\v2,.spindle.mill.v1.QuotaRequest.ResourcesEntryB \xbaH\x1d\x9a\x01\x1a\x10\x10\"\x06r\x04 \x01(@*\x0e\"\f\x18\x80\x80\x80\x80\x80\x80\x80\x80@(\x00R\tresources\x129\n" +
+	"\n" +
+	"nix_object\x18\b \x01(\v2\x1a.spindle.mill.v1.NixObjectR\tnixObject\x1a<\n" +
 	"\x0eResourcesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\x8a\x02\n" +
+	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\xe2\x01\n" +
+	"\tNixObject\x12 \n" +
+	"\x05cache\x18\x01 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\x05cache\x12(\n" +
+	"\n" +
+	"store_hash\x18\x02 \x01(\tB\t\xbaH\x06r\x04\x10\x01\x18@R\tstoreHash\x12'\n" +
+	"\n" +
+	"store_path\x18\x03 \x01(\tB\b\xbaH\x05r\x03\x18\x80\bR\tstorePath\x12,\n" +
+	"\bnar_size\x18\x04 \x01(\x03B\x11\xbaH\x0e\"\f\x18\x80\x80\x80\x80\x80\x80\x80\x80@(\x00R\anarSize\x122\n" +
+	"\n" +
+	"references\x18\x05 \x03(\tB\x12\xbaH\x0f\x92\x01\f\x10\x80\b\"\ar\x05\x10\x01\x18\x80\x02R\n" +
+	"references\"\x8f\x01\n" +
+	"\fNixCacheUsed\x12%\n" +
+	"\blease_id\x18\x01 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\aleaseId\x12 \n" +
+	"\x05cache\x18\x02 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\x05cache\x126\n" +
+	"\fstore_hashes\x18\x03 \x03(\tB\x13\xbaH\x10\x92\x01\r\b\x01\x10\x80\x04\"\x06r\x04\x10\x01\x18@R\vstoreHashes\"\x8a\x02\n" +
 	"\rQuotaResponse\x12)\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tB\n" +
@@ -2657,7 +2843,7 @@ func file_spindle_mill_v1_mill_proto_rawDescGZIP() []byte {
 }
 
 var file_spindle_mill_v1_mill_proto_enumTypes = make([]protoimpl.EnumInfo, 5)
-var file_spindle_mill_v1_mill_proto_msgTypes = make([]protoimpl.MessageInfo, 32)
+var file_spindle_mill_v1_mill_proto_msgTypes = make([]protoimpl.MessageInfo, 34)
 var file_spindle_mill_v1_mill_proto_goTypes = []any{
 	(RejectClass)(0),           // 0: spindle.mill.v1.RejectClass
 	(NonterminalStatus)(0),     // 1: spindle.mill.v1.NonterminalStatus
@@ -2689,19 +2875,21 @@ var file_spindle_mill_v1_mill_proto_goTypes = []any{
 	(*Ack)(nil),                // 27: spindle.mill.v1.Ack
 	(*Message)(nil),            // 28: spindle.mill.v1.Message
 	(*QuotaRequest)(nil),       // 29: spindle.mill.v1.QuotaRequest
-	(*QuotaResponse)(nil),      // 30: spindle.mill.v1.QuotaResponse
-	(*DebugKeyRequest)(nil),    // 31: spindle.mill.v1.DebugKeyRequest
-	(*DebugKeyResponse)(nil),   // 32: spindle.mill.v1.DebugKeyResponse
-	nil,                        // 33: spindle.mill.v1.EngineAvailability.LoadEntry
-	nil,                        // 34: spindle.mill.v1.NodeSnapshot.EnginesEntry
-	nil,                        // 35: spindle.mill.v1.ReserveResult.QuotaResourcesEntry
-	nil,                        // 36: spindle.mill.v1.QuotaRequest.ResourcesEntry
+	(*NixObject)(nil),          // 30: spindle.mill.v1.NixObject
+	(*NixCacheUsed)(nil),       // 31: spindle.mill.v1.NixCacheUsed
+	(*QuotaResponse)(nil),      // 32: spindle.mill.v1.QuotaResponse
+	(*DebugKeyRequest)(nil),    // 33: spindle.mill.v1.DebugKeyRequest
+	(*DebugKeyResponse)(nil),   // 34: spindle.mill.v1.DebugKeyResponse
+	nil,                        // 35: spindle.mill.v1.EngineAvailability.LoadEntry
+	nil,                        // 36: spindle.mill.v1.NodeSnapshot.EnginesEntry
+	nil,                        // 37: spindle.mill.v1.ReserveResult.QuotaResourcesEntry
+	nil,                        // 38: spindle.mill.v1.QuotaRequest.ResourcesEntry
 }
 var file_spindle_mill_v1_mill_proto_depIdxs = []int32{
-	33, // 0: spindle.mill.v1.EngineAvailability.load:type_name -> spindle.mill.v1.EngineAvailability.LoadEntry
-	34, // 1: spindle.mill.v1.NodeSnapshot.engines:type_name -> spindle.mill.v1.NodeSnapshot.EnginesEntry
+	35, // 0: spindle.mill.v1.EngineAvailability.load:type_name -> spindle.mill.v1.EngineAvailability.LoadEntry
+	36, // 1: spindle.mill.v1.NodeSnapshot.engines:type_name -> spindle.mill.v1.NodeSnapshot.EnginesEntry
 	0,  // 2: spindle.mill.v1.ReserveResult.reject_class:type_name -> spindle.mill.v1.RejectClass
-	35, // 3: spindle.mill.v1.ReserveResult.quota_resources:type_name -> spindle.mill.v1.ReserveResult.QuotaResourcesEntry
+	37, // 3: spindle.mill.v1.ReserveResult.quota_resources:type_name -> spindle.mill.v1.ReserveResult.QuotaResourcesEntry
 	11, // 4: spindle.mill.v1.CommitLease.secrets:type_name -> spindle.mill.v1.Secret
 	12, // 5: spindle.mill.v1.CommitLease.cache_bindings:type_name -> spindle.mill.v1.CacheBinding
 	14, // 6: spindle.mill.v1.CommitLease.nix_cache:type_name -> spindle.mill.v1.NixCacheGrant
@@ -2729,17 +2917,19 @@ var file_spindle_mill_v1_mill_proto_depIdxs = []int32{
 	27, // 28: spindle.mill.v1.Message.ack:type_name -> spindle.mill.v1.Ack
 	24, // 29: spindle.mill.v1.Message.live_log:type_name -> spindle.mill.v1.LiveLog
 	29, // 30: spindle.mill.v1.Message.quota_req:type_name -> spindle.mill.v1.QuotaRequest
-	30, // 31: spindle.mill.v1.Message.quota_resp:type_name -> spindle.mill.v1.QuotaResponse
-	31, // 32: spindle.mill.v1.Message.debug_key_req:type_name -> spindle.mill.v1.DebugKeyRequest
-	32, // 33: spindle.mill.v1.Message.debug_key_resp:type_name -> spindle.mill.v1.DebugKeyResponse
-	4,  // 34: spindle.mill.v1.QuotaRequest.operation:type_name -> spindle.mill.v1.QuotaOperation
-	36, // 35: spindle.mill.v1.QuotaRequest.resources:type_name -> spindle.mill.v1.QuotaRequest.ResourcesEntry
-	7,  // 36: spindle.mill.v1.NodeSnapshot.EnginesEntry.value:type_name -> spindle.mill.v1.EngineAvailability
-	37, // [37:37] is the sub-list for method output_type
-	37, // [37:37] is the sub-list for method input_type
-	37, // [37:37] is the sub-list for extension type_name
-	37, // [37:37] is the sub-list for extension extendee
-	0,  // [0:37] is the sub-list for field type_name
+	32, // 31: spindle.mill.v1.Message.quota_resp:type_name -> spindle.mill.v1.QuotaResponse
+	33, // 32: spindle.mill.v1.Message.debug_key_req:type_name -> spindle.mill.v1.DebugKeyRequest
+	34, // 33: spindle.mill.v1.Message.debug_key_resp:type_name -> spindle.mill.v1.DebugKeyResponse
+	31, // 34: spindle.mill.v1.Message.nix_cache_used:type_name -> spindle.mill.v1.NixCacheUsed
+	4,  // 35: spindle.mill.v1.QuotaRequest.operation:type_name -> spindle.mill.v1.QuotaOperation
+	38, // 36: spindle.mill.v1.QuotaRequest.resources:type_name -> spindle.mill.v1.QuotaRequest.ResourcesEntry
+	30, // 37: spindle.mill.v1.QuotaRequest.nix_object:type_name -> spindle.mill.v1.NixObject
+	7,  // 38: spindle.mill.v1.NodeSnapshot.EnginesEntry.value:type_name -> spindle.mill.v1.EngineAvailability
+	39, // [39:39] is the sub-list for method output_type
+	39, // [39:39] is the sub-list for method input_type
+	39, // [39:39] is the sub-list for extension type_name
+	39, // [39:39] is the sub-list for extension extendee
+	0,  // [0:39] is the sub-list for field type_name
 }
 
 func init() { file_spindle_mill_v1_mill_proto_init() }
@@ -2759,7 +2949,7 @@ func file_spindle_mill_v1_mill_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_spindle_mill_v1_mill_proto_rawDesc), len(file_spindle_mill_v1_mill_proto_rawDesc)),
 			NumEnums:      5,
-			NumMessages:   32,
+			NumMessages:   34,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

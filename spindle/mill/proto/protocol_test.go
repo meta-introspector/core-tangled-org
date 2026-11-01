@@ -385,6 +385,49 @@ func TestQuotaResourceMapBounds(t *testing.T) {
 	}
 }
 
+func TestNixCacheMessageBounds(t *testing.T) {
+	hashes := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = "hash"
+		}
+		return out
+	}
+	used := func(hashes []string) *Message {
+		return &Message{NixCacheUsed: &millv1.NixCacheUsed{LeaseId: "lease-1", Cache: "cache", StoreHashes: hashes}}
+	}
+	reserve := func(obj *millv1.NixObject) *Message {
+		return &Message{QuotaReq: &millv1.QuotaRequest{
+			RequestId: "req-1",
+			Operation: millv1.QuotaOperation_QUOTA_OPERATION_RESERVE,
+			LeaseId:   "lease-1",
+			Kind:      "nix_cache",
+			Key:       "cache/abc",
+			Resources: map[string]int64{"cache_storage_bytes": 100},
+			NixObject: obj,
+		}}
+	}
+	object := func(refs []string) *millv1.NixObject {
+		return &millv1.NixObject{Cache: "cache", StoreHash: "abc", StorePath: "/nix/store/abc-x", NarSize: 100, References: refs}
+	}
+
+	for name, tc := range map[string]struct {
+		msg     *Message
+		wantErr bool
+	}{
+		"use":                  {used(hashes(512)), false},
+		"use without hashes":   {used(nil), true},
+		"use over the batch":   {used(hashes(513)), true},
+		"object":               {reserve(object(hashes(1024))), false},
+		"object too many refs": {reserve(object(hashes(1025))), true},
+		"object negative size": {reserve(&millv1.NixObject{Cache: "cache", StoreHash: "abc", NarSize: -1}), true},
+	} {
+		if err := validator.Validate(tc.msg); (err != nil) != tc.wantErr {
+			t.Errorf("%s: err = %v, wantErr %v", name, err, tc.wantErr)
+		}
+	}
+}
+
 func TestProtocolVersion(t *testing.T) {
 	if ProtocolVersion != 5 {
 		t.Fatalf("ProtocolVersion = %d, want 5", ProtocolVersion)

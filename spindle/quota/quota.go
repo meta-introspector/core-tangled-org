@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 	"unicode"
@@ -85,7 +86,14 @@ type NixObject struct {
 	References []string
 }
 
-// NixCacheKey is the quota key of a cache object
+// SoftCeiling is the hard stop behind a soft limit, for when eviction can't free anything
+func SoftCeiling(limit int64) int64 {
+	if limit > math.MaxInt64/2 {
+		return math.MaxInt64
+	}
+	return 2 * limit
+}
+
 func NixCacheKey(cache, storeHash string) string {
 	return cache + "/" + storeHash
 }

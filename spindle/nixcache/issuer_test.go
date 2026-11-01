@@ -12,11 +12,14 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+
+	"tangled.org/core/spindle/quota"
 )
 
 const (
-	testRepoDID = "did:plc:z72i7hdynmk6r22z27h6tvur"
-	testRun     = "3m2abc/build"
+	testRepoDID  = "did:plc:z72i7hdynmk6r22z27h6tvur"
+	testOwnerDID = "did:plc:ownerxxxxxxxxxxxxxxxxxxx"
+	testRun      = "3m2abc/build"
 )
 
 type fakeAttic struct {
@@ -63,7 +66,7 @@ func TestIssuerGrantsTrustedRunPullAndPush(t *testing.T) {
 	issuer, _, key := newIssuer(t)
 	exp := time.Now().Add(time.Hour).Truncate(time.Second)
 
-	grant, err := issuer.Grant(context.Background(), testRepoDID, testRun, true, exp)
+	grant, err := issuer.Grant(context.Background(), testRepoDID, testOwnerDID, testRun, true, exp)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +96,7 @@ func TestIssuerGrantsTrustedRunPullAndPush(t *testing.T) {
 func TestIssuerGivesUntrustedRunNoPushToken(t *testing.T) {
 	issuer, _, key := newIssuer(t)
 
-	grant, err := issuer.Grant(context.Background(), testRepoDID, testRun, false, time.Now().Add(time.Hour))
+	grant, err := issuer.Grant(context.Background(), testRepoDID, testOwnerDID, testRun, false, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,17 +108,60 @@ func TestIssuerGivesUntrustedRunNoPushToken(t *testing.T) {
 	}
 }
 
+type scopedLimits map[quota.Scope]map[string]int64
+
+func (l scopedLimits) LimitFor(_ context.Context, scope quota.Scope, did, resource string) (*int64, error) {
+	if limit, ok := l[scope][did]; ok && resource == quota.ResourceCacheStorageBytes {
+		return &limit, nil
+	}
+	return nil, nil
+}
+
+func TestIssuerCapsATrustedRunsUploads(t *testing.T) {
+	issuer, _, _ := newIssuer(t)
+	issuer.RunUploadBytes = 1000
+	limitedOwner, otherRepo := "did:plc:limitedownerxxxxxxxxxxxx", "did:plc:abcdefghijklmnopqrstuvwx"
+	issuer.Limits = scopedLimits{
+		quota.ScopeRepo: {testRepoDID: 100},
+		quota.ScopeUser: {limitedOwner: 30},
+	}
+	exp := time.Now().Add(time.Hour)
+
+	tests := []struct {
+		name    string
+		repoDID string
+		owner   string
+		trusted bool
+		want    int64
+	}{
+		{"repo with a limit: twice it", testRepoDID, testOwnerDID, true, 200},
+		{"owner with a lower limit: twice that", testRepoDID, limitedOwner, true, 60},
+		{"only the owner has a limit", otherRepo, limitedOwner, true, 60},
+		{"neither has one: the default", otherRepo, testOwnerDID, true, 1000},
+		{"untrusted run: nothing to cap", testRepoDID, testOwnerDID, false, 0},
+	}
+	for _, tt := range tests {
+		grant, err := issuer.Grant(context.Background(), tt.repoDID, tt.owner, testRun, tt.trusted, exp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if grant.MaxUploadBytes != tt.want {
+			t.Errorf("%s: upload cap = %d, want %d", tt.name, grant.MaxUploadBytes, tt.want)
+		}
+	}
+}
+
 func TestIssuerCreatesEachCacheOnce(t *testing.T) {
 	issuer, fake, _ := newIssuer(t)
 	ctx := context.Background()
 	exp := time.Now().Add(time.Hour)
 
 	for _, trusted := range []bool{true, false, true} {
-		if _, err := issuer.Grant(ctx, testRepoDID, testRun, trusted, exp); err != nil {
+		if _, err := issuer.Grant(ctx, testRepoDID, testOwnerDID, testRun, trusted, exp); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := issuer.Grant(ctx, "did:plc:abcdefghijklmnopqrstuvwx", testRun, false, exp); err != nil {
+	if _, err := issuer.Grant(ctx, "did:plc:abcdefghijklmnopqrstuvwx", testOwnerDID, testRun, false, exp); err != nil {
 		t.Fatal(err)
 	}
 	if got := fake.creates["plc-z72i7hdynmk6r22z27h6tvur"]; got != 1 {
@@ -136,7 +182,7 @@ func TestIssuerSetupTokenCoversOnlyTheTargetCache(t *testing.T) {
 	t.Cleanup(srv.Close)
 	issuer := &Issuer{Client: Client{BaseURL: srv.URL}, Key: key}
 
-	if _, err := issuer.Grant(context.Background(), testRepoDID, testRun, false, time.Now().Add(time.Hour)); err != nil {
+	if _, err := issuer.Grant(context.Background(), testRepoDID, testOwnerDID, testRun, false, time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if len(perms) != 2 {
@@ -164,11 +210,11 @@ func TestIssuerRetriesAfterAtticFails(t *testing.T) {
 	issuer := &Issuer{Client: Client{BaseURL: srv.URL}, Key: key}
 	exp := time.Now().Add(time.Hour)
 
-	if _, err := issuer.Grant(context.Background(), testRepoDID, testRun, true, exp); err == nil {
+	if _, err := issuer.Grant(context.Background(), testRepoDID, testOwnerDID, testRun, true, exp); err == nil {
 		t.Fatal("grant succeeded with attic down")
 	}
 	fail = false
-	if _, err := issuer.Grant(context.Background(), testRepoDID, testRun, true, exp); err != nil {
+	if _, err := issuer.Grant(context.Background(), testRepoDID, testOwnerDID, testRun, true, exp); err != nil {
 		t.Fatalf("grant after recovery: %v", err)
 	}
 }
@@ -199,14 +245,14 @@ func TestIssuerSlowCacheDoesNotBlockOtherGrants(t *testing.T) {
 
 	slowDone := make(chan error, 1)
 	go func() {
-		_, err := issuer.Grant(context.Background(), slowRepo, testRun, true, exp)
+		_, err := issuer.Grant(context.Background(), slowRepo, testOwnerDID, testRun, true, exp)
 		slowDone <- err
 	}()
 	<-entered
 
 	granted := make(chan error, 1)
 	go func() {
-		_, err := issuer.Grant(context.Background(), testRepoDID, testRun, true, exp)
+		_, err := issuer.Grant(context.Background(), testRepoDID, testOwnerDID, testRun, true, exp)
 		granted <- err
 	}()
 	select {
