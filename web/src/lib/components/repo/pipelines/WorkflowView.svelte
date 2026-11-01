@@ -5,6 +5,7 @@
 	import WorkflowSidebar from "#lib/components/repo/pipelines/WorkflowSidebar.svelte";
 	import WorkflowSteps from "#lib/components/repo/pipelines/WorkflowSteps.svelte";
 	import { errorDetails, errorMessage } from "#lib/components/repo/pipelines/pipeline.ts";
+	import { sentence } from "#lib/format.ts";
 	import type { LogStep } from "#lib/components/repo/pipelines/logs.ts";
 	import type { LogStreamStatus } from "#lib/components/repo/pipelines/logStream.svelte.ts";
 
@@ -64,7 +65,7 @@
 				<TriangleAlert class="mt-3xs size-3.5 shrink-0" aria-hidden="true" />
 				<div class="min-w-0 flex-1">
 					<div class="wrap-break-word whitespace-pre-wrap">
-						{errorMessage(workflow.error)}
+						{sentence(errorMessage(workflow.error))}
 					</div>
 					{#if errorDetails(workflow.error)}
 						<div class="typography-monospace-small wrap-break-word whitespace-pre-wrap">
