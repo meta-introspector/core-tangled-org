@@ -61,3 +61,19 @@ func cacheBindingsFromProto(repoDid string, entries []models.CacheEntry, binding
 	}
 	return result, nil
 }
+
+// an untrusted run never keeps a push token, even if the mill sent one
+func nixCacheFromProto(grant *millv1.NixCacheGrant, trusted bool) *models.NixCacheGrant {
+	if grant == nil {
+		return nil
+	}
+	result := &models.NixCacheGrant{
+		Cache:     grant.GetCache(),
+		PublicKey: grant.GetPublicKey(),
+		PullToken: grant.GetPullToken(),
+	}
+	if trusted {
+		result.PushToken = grant.GetPushToken()
+	}
+	return result
+}

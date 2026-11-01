@@ -1037,6 +1037,7 @@ func (m *Mill) commitAndWait(ctx context.Context, wf *models.Workflow, unlocked 
 		MillRecordsTerminalMetrics: lease.millRecordsTerminalMetrics,
 		CacheBindings:              cacheBindingsToProto(wf.CacheBindings),
 		AcceptsAttemptOutcome:      true,
+		NixCache:                   nixCacheToProto(wf.NixCache),
 	}}
 
 	// commit retries ride reconnects, a reservation outlives one

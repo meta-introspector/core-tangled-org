@@ -107,6 +107,16 @@ message CommitLease {
   // older mills drop the session on an unknown event payload, so executors only
   // send AttemptOutcome when this is set
   bool accepts_attempt_outcome = 7;
+  // the grant's tokens never reach the guest
+  NixCacheGrant nix_cache = 8;
+}
+
+message NixCacheGrant {
+  string cache = 1;
+  string public_key = 2;
+  string pull_token = 3;
+  // empty for untrusted runs
+  string push_token = 4;
 }
 
 message Committed {
