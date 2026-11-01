@@ -374,7 +374,8 @@ paths are archived again and stored.
   `.`, `_` and `-`, starting with a letter or digit, at most 128
   characters. Keys must be unique within a workflow. Entries are scoped
   to the repository, engine, workflow file and ref, and carry over from
-  one commit to the next.
+  one commit to the next. A branch or pull with no entry of its own
+  restores the default branch's, but saves only under its own ref.
 - `hash`: **optional** list of repo files (lockfiles, manifests) whose
   content is folded into the entry. The entry is stored as
   `<key>-<hash of those files>`, so editing `go.sum` invalidates the cache
@@ -383,7 +384,7 @@ paths are archived again and stored.
   globs.
 - `fallback`: **optional**, default `false`. With `hash` set, when no
   entry matches the current hash, restore the newest entry for the same
-  workflow and ref whose hash differs. This is how you start from
+  workflow and ref whose hash differs, then the default branch's. This is how you start from
   yesterday's dependencies after a lockfile change.
 - `paths`: **required**, at least one. Paths to archive. Relative paths
   are anchored at the repository checkout, the directory steps start in
