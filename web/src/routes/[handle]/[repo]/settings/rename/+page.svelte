@@ -68,7 +68,7 @@
 
 	<SettingsList padding="small">
 		<FormRow label="Name" for="repo-name">
-			<Input id="repo-name" bind:value={name} placeholder={repo.name} />
+			<Input id="repo-name" bind:value={name} placeholder={repo.name} autocomplete="off" />
 		</FormRow>
 	</SettingsList>
 

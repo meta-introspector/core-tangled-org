@@ -151,6 +151,7 @@
 					<Input
 						id="hook-secret"
 						type="password"
+						autocomplete="new-password"
 						bind:value={secretValue, setSecretValue}
 						disabled={editor.secret.kind === "remove"}
 						placeholder="A replacement secret"

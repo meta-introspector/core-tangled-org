@@ -101,6 +101,7 @@
 			<Input
 				id="hook-secret"
 				type="password"
+				autocomplete="new-password"
 				bind:value={secretValue, setSecretValue}
 				placeholder="A secret for signed webhooks"
 			/>

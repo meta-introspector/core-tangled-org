@@ -332,7 +332,7 @@
 	description="This removes the repository from {repo.knot} and deletes its record. Type the repository name to confirm."
 >
 	<ErrorAlert label={destroy.error} />
-	<Input bind:value={confirmName} placeholder={repo.name} />
+	<Input bind:value={confirmName} placeholder={repo.name} autocomplete="off" />
 	{#snippet footer()}
 		<Button icon={X} onclick={() => (confirmDelete = false)}>Cancel</Button>
 		<Button
