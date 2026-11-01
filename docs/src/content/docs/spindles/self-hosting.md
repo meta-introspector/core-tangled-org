@@ -110,7 +110,16 @@ Run a `cilogs` server (`nixosModules.cilogs`) and set
 
 - **Nix binary cache:** microVM guests read from
   `SPINDLE_NIX_CACHE_READ_URLS` and upload to
-  `SPINDLE_NIX_CACHE_UPLOAD_URL`.
+  `SPINDLE_NIX_CACHE_UPLOAD_URL`. An upload URL (`http(s)://`, `ssh://`,
+  `ssh-ng://`, `local` or `daemon`) is one cache shared by every
+  repository, and a workflow can upload any content under any store path
+  it names. Every later workflow that reads that cache trusts it, and a
+  `local`, `daemon`, `ssh` or `ssh-ng` upload lands in that host's Nix
+  store. Only set an upload URL when everyone whose workflows run on the
+  spindle is trusted: `SPINDLE_SERVER_ADMISSION=closed` with an
+  allow-list of owners you trust. Untrusted runs (forks, patch pulls and
+  approved runs) never upload. The spindle logs a warning at startup when
+  admission is open and an upload URL is set.
 - **CI cache:** backs the workflow [`cache`](/docs/spindles/workflows/#cache)
   field. Set `SPINDLE_CACHE_BACKEND` to `disk` or `s3`.
   `SPINDLE_CACHE_MAX_BYTES` caps the whole cache: a save that would go

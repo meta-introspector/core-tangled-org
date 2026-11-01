@@ -139,8 +139,12 @@ There are two separate caches:
 - **Nix cache:** a read proxy fans out to `SPINDLE_NIX_CACHE_READ_URLS`
   plus the workflow's `substituters`, and built paths are uploaded to
   `SPINDLE_NIX_CACHE_UPLOAD_URL`. Guests reach both through host proxies
-  over vsock. `SPINDLE_NIX_CACHE_REQUIRE_SIGNED_UPLOADS` rejects
-  unsigned uploads.
+  over vsock. Untrusted runs get no upload proxy. The upload cache is
+  shared by every repository on the spindle, so it is only safe when
+  every admitted owner is trusted. `SPINDLE_NIX_CACHE_REQUIRE_SIGNED_UPLOADS`
+  accepts only uploads signed by `SPINDLE_NIX_CACHE_TRUSTED_PUBLIC_KEYS`,
+  which helps only if the signing key reaches just the repositories you
+  trust, for example as a repository secret.
 
 ## Quotas, bans, webhooks and OIDC
 

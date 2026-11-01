@@ -454,6 +454,31 @@ func TestLoadAdmissionParsesOpenAndClosed(t *testing.T) {
 	}
 }
 
+func TestSharesNixUploadWithOpenAdmission(t *testing.T) {
+	tests := []struct {
+		name string
+		role Role
+		adm  Admission
+		url  string
+		want bool
+	}{
+		{"open with upload url", RoleStandalone, AdmissionOpen, "ssh-ng://cache", true},
+		{"open mill with upload url", RoleMill, AdmissionOpen, "https://cache", true},
+		{"closed with upload url", RoleStandalone, AdmissionClosed, "ssh-ng://cache", false},
+		{"open without upload url", RoleStandalone, AdmissionOpen, "", false},
+		{"open with blank upload url", RoleStandalone, AdmissionOpen, " ", false},
+		{"executor never knows admission", RoleExecutor, AdmissionOpen, "ssh-ng://cache", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := Config{Role: tt.role, Server: Server{Admission: tt.adm}, NixCache: NixCache{UploadURL: tt.url}}
+			if got := cfg.SharesNixUploadWithOpenAdmission(); got != tt.want {
+				t.Fatalf("SharesNixUploadWithOpenAdmission() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestLoadRejectsUnknownAdmission(t *testing.T) {
 	standaloneEnv(t)
 
