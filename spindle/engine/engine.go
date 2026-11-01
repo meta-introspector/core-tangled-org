@@ -315,8 +315,8 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 				}
 
 				requestedResources := quota.Resources{}
-				_, hasQuotaReporter := eng.(WorkflowQuotaReporter)
-				if reporter, ok := eng.(WorkflowQuotaReporter); ok {
+				reporter, hasQuotaReporter := eng.(WorkflowQuotaReporter)
+				if hasQuotaReporter {
 					for resource, amount := range reporter.QuotaResources(&w) {
 						if amount != 0 {
 							requestedResources[resource] = amount

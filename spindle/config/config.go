@@ -3,6 +3,7 @@ package config
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"net"
 	"net/url"
@@ -195,33 +196,23 @@ type NixCache struct {
 	MaxStagedObjects     int      `env:"MAX_STAGED_OBJECTS, default=1024"`
 }
 
+type ScopeQuota struct {
+	CacheStorageMiB  int64 `env:"CACHE_STORAGE_MIB, default=0"`
+	Workflows        int64 `env:"WORKFLOWS, default=0"`
+	VCPUs            int64 `env:"VCPUS, default=0"`
+	MemoryMiB        int64 `env:"MEMORY_MIB, default=0"`
+	DiskMiB          int64 `env:"DISK_MIB, default=0"`
+	Webhooks         int64 `env:"WEBHOOKS, default=0"`
+	CIMinutesMonthly int64 `env:"CI_MINUTES_MONTHLY, default=0"`
+
+	WorkflowVCPUs     int64 `env:"WORKFLOW_VCPUS, default=0"`
+	WorkflowMemoryMiB int64 `env:"WORKFLOW_MEMORY_MIB, default=0"`
+	WorkflowDiskMiB   int64 `env:"WORKFLOW_DISK_MIB, default=0"`
+}
+
 type Quota struct {
-	User struct {
-		CacheStorageMiB  int64 `env:"CACHE_STORAGE_MIB, default=0"`
-		Workflows        int64 `env:"WORKFLOWS, default=0"`
-		VCPUs            int64 `env:"VCPUS, default=0"`
-		MemoryMiB        int64 `env:"MEMORY_MIB, default=0"`
-		DiskMiB          int64 `env:"DISK_MIB, default=0"`
-		Webhooks         int64 `env:"WEBHOOKS, default=0"`
-		CIMinutesMonthly int64 `env:"CI_MINUTES_MONTHLY, default=0"`
-
-		WorkflowVCPUs     int64 `env:"WORKFLOW_VCPUS, default=0"`
-		WorkflowMemoryMiB int64 `env:"WORKFLOW_MEMORY_MIB, default=0"`
-		WorkflowDiskMiB   int64 `env:"WORKFLOW_DISK_MIB, default=0"`
-	} `env:",prefix=USER_"`
-	Repo struct {
-		CacheStorageMiB  int64 `env:"CACHE_STORAGE_MIB, default=0"`
-		Workflows        int64 `env:"WORKFLOWS, default=0"`
-		VCPUs            int64 `env:"VCPUS, default=0"`
-		MemoryMiB        int64 `env:"MEMORY_MIB, default=0"`
-		DiskMiB          int64 `env:"DISK_MIB, default=0"`
-		Webhooks         int64 `env:"WEBHOOKS, default=0"`
-		CIMinutesMonthly int64 `env:"CI_MINUTES_MONTHLY, default=0"`
-
-		WorkflowVCPUs     int64 `env:"WORKFLOW_VCPUS, default=0"`
-		WorkflowMemoryMiB int64 `env:"WORKFLOW_MEMORY_MIB, default=0"`
-		WorkflowDiskMiB   int64 `env:"WORKFLOW_DISK_MIB, default=0"`
-	} `env:",prefix=REPO_"`
+	User ScopeQuota `env:",prefix=USER_"`
+	Repo ScopeQuota `env:",prefix=REPO_"`
 }
 
 type quotaEnvironment struct {
@@ -409,85 +400,43 @@ func isHostPort(addr string) bool {
 	return err == nil && perr == nil && host != "" && n > 0
 }
 
+func (s ScopeQuota) resources(scope string) (quota.Resources, error) {
+	res := quota.Resources{
+		quota.ResourceWorkflows:         s.Workflows,
+		quota.ResourceVCPUs:             s.VCPUs,
+		quota.ResourceMemoryMiB:         s.MemoryMiB,
+		quota.ResourceDiskMiB:           s.DiskMiB,
+		quota.ResourceWebhooks:          s.Webhooks,
+		quota.ResourceCIMinutesMonthly:  s.CIMinutesMonthly,
+		quota.ResourceWorkflowVCPUs:     s.WorkflowVCPUs,
+		quota.ResourceWorkflowMemoryMiB: s.WorkflowMemoryMiB,
+		quota.ResourceWorkflowDiskMiB:   s.WorkflowDiskMiB,
+	}
+	for _, resource := range slices.Sorted(maps.Keys(res)) {
+		if res[resource] < 0 {
+			return nil, fmt.Errorf("%s %s limit cannot be negative, got %d", scope, resource, res[resource])
+		}
+	}
+	switch {
+	case s.CacheStorageMiB < 0:
+		return nil, fmt.Errorf("%s cache storage limit cannot be negative, got %d", scope, s.CacheStorageMiB)
+	case s.CacheStorageMiB > math.MaxInt64>>20:
+		return nil, fmt.Errorf("%s cache storage limit %d MiB would overflow bytes", scope, s.CacheStorageMiB)
+	}
+	res[quota.ResourceCacheStorageBytes] = s.CacheStorageMiB << 20
+	return res, nil
+}
+
 func (c *Config) ToDefaults() (quota.Defaults, error) {
-	mibToBytes := func(mib int64) (int64, error) {
-		if mib < 0 {
-			return 0, fmt.Errorf("limit cannot be negative, got %d", mib)
-		}
-		if mib == 0 {
-			return 0, nil
-		}
-		if mib > 8796093022207 {
-			return 0, fmt.Errorf("limit %d MiB would overflow bytes", mib)
-		}
-		return mib * 1024 * 1024, nil
-	}
-
-	limits := []struct {
-		scope    string
-		resource string
-		limit    int64
-	}{
-		{scope: "user", resource: quota.ResourceWorkflows, limit: c.Quota.User.Workflows},
-		{scope: "user", resource: quota.ResourceVCPUs, limit: c.Quota.User.VCPUs},
-		{scope: "user", resource: quota.ResourceMemoryMiB, limit: c.Quota.User.MemoryMiB},
-		{scope: "user", resource: quota.ResourceDiskMiB, limit: c.Quota.User.DiskMiB},
-		{scope: "repo", resource: quota.ResourceWorkflows, limit: c.Quota.Repo.Workflows},
-		{scope: "repo", resource: quota.ResourceWebhooks, limit: c.Quota.Repo.Webhooks},
-		{scope: "user", resource: quota.ResourceWebhooks, limit: c.Quota.User.Webhooks},
-		{scope: "repo", resource: quota.ResourceVCPUs, limit: c.Quota.Repo.VCPUs},
-		{scope: "repo", resource: quota.ResourceMemoryMiB, limit: c.Quota.Repo.MemoryMiB},
-		{scope: "repo", resource: quota.ResourceDiskMiB, limit: c.Quota.Repo.DiskMiB},
-		{scope: "user", resource: quota.ResourceCIMinutesMonthly, limit: c.Quota.User.CIMinutesMonthly},
-		{scope: "repo", resource: quota.ResourceCIMinutesMonthly, limit: c.Quota.Repo.CIMinutesMonthly},
-		{scope: "user", resource: quota.ResourceWorkflowVCPUs, limit: c.Quota.User.WorkflowVCPUs},
-		{scope: "user", resource: quota.ResourceWorkflowMemoryMiB, limit: c.Quota.User.WorkflowMemoryMiB},
-		{scope: "user", resource: quota.ResourceWorkflowDiskMiB, limit: c.Quota.User.WorkflowDiskMiB},
-		{scope: "repo", resource: quota.ResourceWorkflowVCPUs, limit: c.Quota.Repo.WorkflowVCPUs},
-		{scope: "repo", resource: quota.ResourceWorkflowMemoryMiB, limit: c.Quota.Repo.WorkflowMemoryMiB},
-		{scope: "repo", resource: quota.ResourceWorkflowDiskMiB, limit: c.Quota.Repo.WorkflowDiskMiB},
-	}
-	for _, item := range limits {
-		if item.limit < 0 {
-			return nil, fmt.Errorf("%s %s limit cannot be negative, got %d", item.scope, item.resource, item.limit)
-		}
-	}
-
-	userCacheBytes, err := mibToBytes(c.Quota.User.CacheStorageMiB)
+	user, err := c.Quota.User.resources("user")
 	if err != nil {
-		return nil, fmt.Errorf("user cache storage %w", err)
+		return nil, err
 	}
-	repoCacheBytes, err := mibToBytes(c.Quota.Repo.CacheStorageMiB)
+	repo, err := c.Quota.Repo.resources("repo")
 	if err != nil {
-		return nil, fmt.Errorf("repo cache storage %w", err)
+		return nil, err
 	}
-
-	return quota.Defaults{
-		quota.ScopeUser: quota.Resources{
-			quota.ResourceCacheStorageBytes: userCacheBytes,
-			quota.ResourceWorkflows:         c.Quota.User.Workflows,
-			quota.ResourceVCPUs:             c.Quota.User.VCPUs,
-			quota.ResourceMemoryMiB:         c.Quota.User.MemoryMiB,
-			quota.ResourceDiskMiB:           c.Quota.User.DiskMiB,
-			quota.ResourceWebhooks:          c.Quota.User.Webhooks,
-			quota.ResourceCIMinutesMonthly:  c.Quota.User.CIMinutesMonthly,
-			quota.ResourceWorkflowVCPUs:     c.Quota.User.WorkflowVCPUs,
-			quota.ResourceWorkflowMemoryMiB: c.Quota.User.WorkflowMemoryMiB,
-			quota.ResourceWorkflowDiskMiB:   c.Quota.User.WorkflowDiskMiB,
-		},
-		quota.ScopeRepo: quota.Resources{
-			quota.ResourceCacheStorageBytes: repoCacheBytes,
-			quota.ResourceWorkflows:         c.Quota.Repo.Workflows,
-			quota.ResourceVCPUs:             c.Quota.Repo.VCPUs,
-			quota.ResourceMemoryMiB:         c.Quota.Repo.MemoryMiB,
-			quota.ResourceDiskMiB:           c.Quota.Repo.DiskMiB,
-			quota.ResourceWebhooks:          c.Quota.Repo.Webhooks,
-			quota.ResourceCIMinutesMonthly:  c.Quota.Repo.CIMinutesMonthly,
-			quota.ResourceWorkflowVCPUs:     c.Quota.Repo.WorkflowVCPUs,
-			quota.ResourceWorkflowMemoryMiB: c.Quota.Repo.WorkflowMemoryMiB,
-			quota.ResourceWorkflowDiskMiB:   c.Quota.Repo.WorkflowDiskMiB,
-		},
-	}, nil
+	return quota.Defaults{quota.ScopeUser: user, quota.ScopeRepo: repo}, nil
 }
 
 func LoadQuotaDefaults(ctx context.Context) (quota.Defaults, error) {
