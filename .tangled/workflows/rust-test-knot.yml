@@ -9,33 +9,36 @@ when:
       - rust-toolchain.toml
       - .tangled/workflows/rust-test-knot.yml
 
-engine: nixery
+engine: microvm
+image: nixos-large
 
 dependencies:
-  nixpkgs:
-    - gcc
-    - gnumake
-    - cmake
-    - perl
-    - gawk
-    - gnused
-    - gnugrep
-    - findutils
-    - just
-    - git-lfs
-    - openssh
-    - go
-    - cargo-nextest
-  github:nix-community/fenix/f6670530f53e69cc284f7aef818eb0f08fe81905:
-    - stable.minimalToolchain
+  - gcc
+  - gnumake
+  - cmake
+  - perl
+  - gawk
+  - gnused
+  - gnugrep
+  - findutils
+  - just
+  - git-lfs
+  - openssh
+  - go
+  - cargo-nextest
+  - git
+  - "github:nix-community/fenix/f6670530f53e69cc284f7aef818eb0f08fe81905#stable.minimalToolchain"
 
 environment:
+  CARGO_HOME: /workspace/repo/.cache/cargo
   CARGO_INCREMENTAL: "0"
   # cargo's built-in git client takes 10 minutes to clone jacquard here
   CARGO_NET_GIT_FETCH_WITH_CLI: "true"
   CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_PROFILE_TEST_DEBUG: "0"
   RUST_BACKTRACE: "1"
+  # the vm's disk makes every fsync in the tests slow
+  TMPDIR: /dev/shm
   KNOT_LFS_CONFORMANCE: "skip"
   GIT_CONFIG_COUNT: "2"
   GIT_CONFIG_KEY_0: "gc.autoDetach"
@@ -44,22 +47,17 @@ environment:
   GIT_CONFIG_VALUE_1: "false"
 
 cache:
-  - key: cargo
+  - key: cargo-knot
     hash:
       - Cargo.lock
     fallback: true
     when: always
     paths:
-      - /tangled/home/.cargo/registry/index
-      - /tangled/home/.cargo/registry/cache
+      - .cache/cargo/registry/index
+      - .cache/cargo/registry/cache
       - target
 
 steps:
-  - name: user database for ssh-keygen and ssh
-    command: |
-      printf 'root:x:0:0::/tangled/home:/bin/bash\n' > /etc/passwd &&
-      printf 'root:x:0:\n' > /etc/group
-
   - name: knot tests
     command: |
       ulimit -n "$(ulimit -Hn)" &&
