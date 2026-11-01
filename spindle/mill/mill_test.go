@@ -295,6 +295,51 @@ func TestCommitRetriesAfterSessionCloseBeforeCommitted(t *testing.T) {
 	}
 }
 
+func TestCommitCarriesTheWorkflowsNixCacheGrant(t *testing.T) {
+	l := slog.New(slog.NewTextHandler(io.Discard, nil))
+	m := New(l, Config{BidTimeout: time.Second})
+	wf := testWorkflow("build")
+	wf.NixCache = &models.NixCacheGrant{Cache: "plc-target", PublicKey: "plc-target:AAAA=", PullToken: "pull", PushToken: "push"}
+	lease := newLease("lease-1", "node-1", "inc-1", "dummy")
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
+	wf.Data.(*millWorkflowState).Lease = lease
+
+	m.mu.Lock()
+	m.leases[lease.id] = lease
+	m.mu.Unlock()
+
+	var sent *millv1.CommitLease
+	var sess *millSession
+	sess = newSession("node-1", "inc-1", nil, scriptedEncoder(func(msg *millproto.Message) error {
+		if msg.GetCommitLease() == nil {
+			return nil
+		}
+		sent = msg.GetCommitLease()
+		sess.deliver(sent.GetLeaseId(), &millproto.Message{Committed: &millv1.Committed{LeaseId: sent.GetLeaseId()}})
+		_ = m.onEventBatch(sess, &millv1.EventBatch{
+			Epoch: sess.epoch,
+			Events: []*millv1.Event{{
+				Seqno:   1,
+				LeaseId: sent.GetLeaseId(),
+				Payload: &millv1.Event_AttemptResult{AttemptResult: &millv1.AttemptResult{Status: millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS}},
+			}},
+		})
+		return nil
+	}), l)
+	m.attachSession(sess)
+	m.sessionReady(sess)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := m.commitAndWait(ctx, wf, nil); err != nil {
+		t.Fatalf("commitAndWait() error = %v", err)
+	}
+	got := sent.GetNixCache()
+	if got.GetCache() != "plc-target" || got.GetPublicKey() != "plc-target:AAAA=" || got.GetPullToken() != "pull" || got.GetPushToken() != "push" {
+		t.Fatalf("CommitLease nix cache = %+v", got)
+	}
+}
+
 func TestDestroyRunningLeaseDoesNotDropCancelledTerminal(t *testing.T) {
 	l := slog.New(slog.NewTextHandler(io.Discard, nil))
 	m := New(l, Config{})

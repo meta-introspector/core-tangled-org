@@ -49,3 +49,15 @@ func cacheCapabilities(repoDid string, bindings []models.CacheBinding) ([]db.Mil
 	}
 	return capabilities, nil
 }
+
+func nixCacheToProto(grant *models.NixCacheGrant) *millv1.NixCacheGrant {
+	if grant == nil {
+		return nil
+	}
+	return &millv1.NixCacheGrant{
+		Cache:     grant.Cache,
+		PublicKey: grant.PublicKey,
+		PullToken: grant.PullToken,
+		PushToken: grant.PushToken,
+	}
+}

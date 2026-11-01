@@ -653,6 +653,7 @@ func (e *Executor) handleCommit(ctx context.Context, cl *millv1.CommitLease) {
 		}
 	}
 	res.wf.CacheBindings = bindings
+	res.wf.NixCache = nixCacheFromProto(cl.GetNixCache(), res.pipeline.TrustedSource)
 	res.committed = true
 	res.millRecordsTerminalMetrics = cl.GetMillRecordsTerminalMetrics()
 	res.millAcceptsOutcome = cl.GetAcceptsAttemptOutcome()

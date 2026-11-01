@@ -80,6 +80,7 @@ func (s *fakeSlot) Release() {
 type fakeEngine struct {
 	setupCalled    bool
 	setupTrusted   bool
+	setupNixCache  *models.NixCacheGrant
 	runCalled      bool
 	destroyCalled  bool
 	acquireCalled  bool
@@ -100,6 +101,7 @@ func (e *fakeEngine) InitWorkflow(twf workflow.WorkflowSpec, tpl workflow.Pipeli
 func (e *fakeEngine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *models.Workflow, l models.WorkflowLogger) error {
 	e.setupCalled = true
 	e.setupTrusted = wf.TrustedSource
+	e.setupNixCache = wf.NixCache
 	return nil
 }
 func (e *fakeEngine) WorkflowTimeout() time.Duration { return 7 * time.Minute }
@@ -1771,5 +1773,55 @@ func TestStructuredShutdown(t *testing.T) {
 	case <-inner.done:
 	default:
 		t.Fatal("shutdown returned but running job did not finish")
+	}
+}
+
+func TestHandleCommitHandsTheRunItsRepoCacheTokens(t *testing.T) {
+	lease := &millv1.NixCacheGrant{Cache: "plc-target", PublicKey: "plc-target:AAAA=", PullToken: "pull", PushToken: "push"}
+	for _, tt := range []struct {
+		name     string
+		trusted  bool
+		wantPush string
+	}{
+		{"trusted run gets pull and push", true, "push"},
+		{"fork run gets pull only", false, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			n := notifier.New()
+			enc := newCaptureEncoder()
+			e := testExecutor(t)
+			e.cfg = &config.Config{Server: config.Server{LogDir: t.TempDir()}}
+			e.n = &n
+			e.enc = enc
+			e.lifecycleCtx = context.Background()
+
+			inner := &fakeEngine{done: make(chan struct{})}
+			res := &reservation{
+				leaseID:    "lease-1",
+				wid:        models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"},
+				realEngine: inner,
+				slot:       &fakeSlot{},
+				wf:         &models.Workflow{Name: "build", Steps: []models.Step{fakeStep{}}},
+				pipeline:   &models.Pipeline{RepoDid: "did:plc:target", TrustedSource: tt.trusted},
+			}
+			e.active[res.leaseID] = res
+
+			e.handleCommit(context.Background(), &millv1.CommitLease{LeaseId: res.leaseID, NixCache: lease})
+			<-enc.messages
+			select {
+			case <-inner.done:
+			case <-time.After(2 * time.Second):
+				t.Fatal("workflow did not run")
+			}
+			if res.stopTail != nil {
+				res.stopTail()
+			}
+			e.jobsWG.Wait()
+
+			got := inner.setupNixCache
+			if got == nil || got.Cache != "plc-target" || got.PublicKey != lease.PublicKey || got.PullToken != "pull" || got.PushToken != tt.wantPush {
+				t.Fatalf("engine's cache = %+v, want plc-target with pull and push token %q", got, tt.wantPush)
+			}
+		})
 	}
 }
