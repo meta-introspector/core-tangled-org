@@ -25,6 +25,7 @@ func init() {
 // RECORDTYPE: TrackTicket
 type TrackTicket struct {
 	LexiconTypeID string            `json:"$type,const=org.tangled.track.ticket" cborgen:"$type,const=org.tangled.track.ticket"`
+	Assignees     []string          `json:"assignees,omitempty" cborgen:"assignees,omitempty"`
 	Body          *TrackTicket_Body `json:"body,omitempty" cborgen:"body,omitempty"`
 	CreatedAt     string            `json:"createdAt" cborgen:"createdAt"`
 	// labels: Self-label values for this record.
