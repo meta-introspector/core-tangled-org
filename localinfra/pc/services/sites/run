@@ -19,6 +19,6 @@ sed -e "s|^main = .*|main = \"$sites/build/index.js\"|" \
 default='"$SITES_BIN" d1 migrations apply tangled-sites --local --config "$SITES_STATE/wrangler.toml" --persist-to "$SITES_STATE" \
 	&& exec "$SITES_BIN" dev --local \
 		--config "$TNGL_ROOT/localinfra/sites-r2-bridge/wrangler.toml" --config "$SITES_STATE/wrangler.toml" \
-		--persist-to "$SITES_STATE" --ip 127.0.0.1 --port "$TNGL_SITES_PORT" \
+		--persist-to "$SITES_STATE" --ip 127.0.0.1 --port "$TNGL_SITES_PORT" --inspector-port "$TNGL_SITES_INSPECTOR_PORT" \
 		--var "SITES_LOCAL_R2_TOKEN:$SITES_LOCAL_R2_TOKEN"'
 exec sh -c "${SITES_CMD:-$default}"
