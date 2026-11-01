@@ -642,6 +642,7 @@ func TestLoadValidatesAtticCache(t *testing.T) {
 		{"executor with two backends", "executor", map[string]string{"ATTIC_URL": "http://attic", "UPLOAD_URL": "ssh-ng://cache"}, "one nix cache backend"},
 		{"key without url", "standalone", map[string]string{"ATTIC_KEY_PATH": keyPath}, "must be set together"},
 		{"executor ignores a key", "executor", map[string]string{"ATTIC_KEY_PATH": keyPath}, ""},
+		{"negative run upload cap", "standalone", map[string]string{"ATTIC_URL": "http://attic", "ATTIC_KEY_PATH": keyPath, "RUN_UPLOAD_MIB": "-1"}, "RUN_UPLOAD_MIB"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

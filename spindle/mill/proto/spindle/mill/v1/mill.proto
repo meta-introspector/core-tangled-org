@@ -117,6 +117,8 @@ message NixCacheGrant {
   string pull_token = 3;
   // empty for untrusted runs
   string push_token = 4;
+  // raw nar bytes the run may upload, zero means no cap
+  int64 max_upload_bytes = 5;
 }
 
 message Committed {
@@ -246,7 +248,8 @@ message Message {
       "hello", "resume", "node_snapshot", "reserve_seat", "reserve_result",
       "commit_lease", "committed", "release_lease", "cancel_attempt",
       "cancel_ack", "event_batch", "ack", "live_log",
-      "quota_req", "quota_resp", "debug_key_req", "debug_key_resp"
+      "quota_req", "quota_resp", "debug_key_req", "debug_key_resp",
+      "nix_cache_used"
     ],
     required: true
   };
@@ -272,6 +275,8 @@ message Message {
   DebugKeyResponse debug_key_resp = 17;
 
   reserved 18 to 21;
+
+  NixCacheUsed nix_cache_used = 22;
 }
 
 enum QuotaOperation {
@@ -296,6 +301,30 @@ message QuotaRequest {
     max_pairs: 16,
     keys: {string: {min_bytes: 1, max_bytes: 64}},
     values: {int64: {gte: 0, lte: 4611686018427387904}}
+  }];
+  NixObject nix_object = 8;
+}
+
+// references are store path basenames, not full paths
+message NixObject {
+  string cache = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string store_hash = 2 [(buf.validate.field).string = {min_len: 1, max_len: 64}];
+  string store_path = 3 [(buf.validate.field).string.max_len = 1024];
+  int64 nar_size = 4 [(buf.validate.field).int64 = {gte: 0, lte: 4611686018427387904}];
+  repeated string references = 5 [(buf.validate.field).repeated = {
+    max_items: 1024,
+    items: {string: {min_len: 1, max_len: 256}}
+  }];
+}
+
+// best effort, the mill never answers this
+message NixCacheUsed {
+  string lease_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string cache = 2 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  repeated string store_hashes = 3 [(buf.validate.field).repeated = {
+    min_items: 1,
+    max_items: 512,
+    items: {string: {min_len: 1, max_len: 64}}
   }];
 }
 

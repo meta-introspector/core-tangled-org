@@ -19,16 +19,34 @@ type atticUploadBackend struct {
 	pushToken string
 	exists    http.RoundTripper
 	logger    *slog.Logger
+
+	maxUploadBytes int64
+	admitted       int64
+	capped         bool
 }
 
 func newAtticUploadBackend(atticURL string, grant *models.NixCacheGrant, operatorUpstreams []SubstituterUpstream, logger *slog.Logger) *atticUploadBackend {
 	return &atticUploadBackend{
-		client:    &nixcache.Client{BaseURL: atticURL, HTTP: &http.Client{Transport: proxyTransport}},
-		cache:     grant.Cache,
-		pushToken: grant.PushToken,
-		exists:    newNarinfoExistenceTransport(operatorUpstreams, logger),
-		logger:    logger,
+		client:         &nixcache.Client{BaseURL: atticURL, HTTP: &http.Client{Transport: proxyTransport}},
+		cache:          grant.Cache,
+		pushToken:      grant.PushToken,
+		exists:         newNarinfoExistenceTransport(operatorUpstreams, logger),
+		logger:         logger,
+		maxUploadBytes: grant.MaxUploadBytes,
 	}
+}
+
+// the caller holds the staging lock
+func (b *atticUploadBackend) admit(narSize int64) bool {
+	if b.maxUploadBytes > 0 && narSize > b.maxUploadBytes-b.admitted {
+		if !b.capped {
+			b.capped = true
+			b.logger.Warn("run reached its attic upload cap, not caching the rest", "cache", b.cache, "max_bytes", b.maxUploadBytes)
+		}
+		return false
+	}
+	b.admitted += narSize
+	return true
 }
 
 func (b *atticUploadBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {

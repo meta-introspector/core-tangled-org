@@ -1777,7 +1777,7 @@ func TestStructuredShutdown(t *testing.T) {
 }
 
 func TestHandleCommitHandsTheRunItsRepoCacheTokens(t *testing.T) {
-	lease := &millv1.NixCacheGrant{Cache: "plc-target", PublicKey: "plc-target:AAAA=", PullToken: "pull", PushToken: "push"}
+	lease := &millv1.NixCacheGrant{Cache: "plc-target", PublicKey: "plc-target:AAAA=", PullToken: "pull", PushToken: "push", MaxUploadBytes: 200}
 	for _, tt := range []struct {
 		name     string
 		trusted  bool
@@ -1819,8 +1819,8 @@ func TestHandleCommitHandsTheRunItsRepoCacheTokens(t *testing.T) {
 			e.jobsWG.Wait()
 
 			got := inner.setupNixCache
-			if got == nil || got.Cache != "plc-target" || got.PublicKey != lease.PublicKey || got.PullToken != "pull" || got.PushToken != tt.wantPush {
-				t.Fatalf("engine's cache = %+v, want plc-target with pull and push token %q", got, tt.wantPush)
+			if got == nil || got.Cache != "plc-target" || got.PublicKey != lease.PublicKey || got.PullToken != "pull" || got.PushToken != tt.wantPush || got.MaxUploadBytes != 200 {
+				t.Fatalf("engine's cache = %+v, want plc-target with pull, push token %q and the upload cap", got, tt.wantPush)
 			}
 		})
 	}

@@ -241,8 +241,10 @@ func (s *stagingWrapper) handlePutNar(w http.ResponseWriter, r *http.Request, re
 		s.stagedBytes -= old.size
 	}
 
+	// attic charges at the narinfo instead, so nothing is reserved here
+	_, usesAttic := s.backend.(*atticUploadBackend)
 	reservationID := ""
-	if s.quotaStore != nil {
+	if s.quotaStore != nil && !usesAttic {
 		reservation, reserveErr := s.quotaStore.Reserve(r.Context(), quota.ReserveRequest{
 			Kind: quota.KindNixCache,
 			Key:  relPath,
@@ -312,6 +314,14 @@ func canonicalNarKey(raw string) (string, error) {
 		return "", fmt.Errorf("invalid nar URL %q", raw)
 	}
 	return key, nil
+}
+
+// the guest still gets a 200 and can't tell the path was dropped
+func (s *stagingWrapper) skipNarinfo(w http.ResponseWriter, narPath, dst, narKey string) {
+	s.removeStagedNar(narPath)
+	_ = os.Remove(dst)
+	s.skippedNARs[narKey] = true
+	w.WriteHeader(http.StatusOK)
 }
 
 func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request, relPath string) {
@@ -410,15 +420,22 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 	if usesAttic {
 		// charge NarSize because attic stores the raw nar, not the compressed upload
 		chargedBytes = info.NarSize
-		if staged.reservationID != "" {
-			s.releaseOrTrack(staged.reservationID)
-			staged.reservationID = ""
-			s.stagedNARs[narPath] = staged
-		}
+	}
+
+	if s.quotaStore != nil && usesAttic && len(info.References) > quota.MaxNixReferences {
+		s.logger.Warn("not caching a path with too many references",
+			"store_path", sanitizeExternalText(info.StorePath), "references", len(info.References), "max", quota.MaxNixReferences)
+		s.skipNarinfo(w, narPath, dst, narKey)
+		return
+	}
+
+	if usesAttic && !atticBackend.admit(info.NarSize) {
+		s.skipNarinfo(w, narPath, dst, narKey)
+		return
 	}
 
 	if s.quotaStore != nil && staged.reservationID == "" {
-		reservation, reserveErr := s.quotaStore.Reserve(r.Context(), quota.ReserveRequest{
+		req := quota.ReserveRequest{
 			Kind: quota.KindNixCache,
 			Key:  narKey,
 			Identity: quota.Identity{
@@ -428,7 +445,18 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 			Resources: quota.Resources{
 				quota.ResourceCacheStorageBytes: chargedBytes,
 			},
-		})
+		}
+		if usesAttic {
+			req.Key = quota.NixCacheKey(atticBackend.cache, storePathHash)
+			req.NixObject = &quota.NixObject{
+				Cache:      atticBackend.cache,
+				StoreHash:  storePathHash,
+				StorePath:  info.StorePath,
+				NarSize:    info.NarSize,
+				References: info.References,
+			}
+		}
+		reservation, reserveErr := s.quotaStore.Reserve(r.Context(), req)
 		if reserveErr != nil {
 			s.logger.Error("quota reservation failed", "error", reserveErr)
 			_ = os.Remove(dst)
@@ -439,10 +467,9 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 			s.metrics.RecordQuotaDecision(string(quota.KindNixCache), quota.ResourceCacheStorageBytes, reservation.Allowed, reservation.Temporary, reservation.Reason)
 		}
 		if !reservation.Allowed {
-			s.removeStagedNar(narPath)
-			_ = os.Remove(dst)
-			s.skippedNARs[narKey] = true
-			w.WriteHeader(http.StatusOK)
+			s.logger.Warn("not caching a path over its cache quota",
+				"store_path", sanitizeExternalText(info.StorePath), "bytes", chargedBytes, "reason", reservation.Reason)
+			s.skipNarinfo(w, narPath, dst, narKey)
 			return
 		}
 		staged.reservationID = reservation.ID
@@ -523,7 +550,7 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 		if err != nil {
 			s.logger.Error("quota commit failed, retaining publishing reservation", "reservation_id", resID.ID, "error", err)
 			s.trackCommit(resID.ID)
-		} else if recorder, ok := s.quotaStore.(storePathRecorder); ok {
+		} else if recorder, ok := s.quotaStore.(storePathRecorder); ok && !usesAttic {
 			if err := recorder.RecordNixStorePath(r.Context(), s.repoDID, narKey, info.StorePath); err != nil {
 				s.logger.Warn("recording the store path of a committed nar failed", "nar", sanitizeExternalText(narKey), "error", err)
 			}

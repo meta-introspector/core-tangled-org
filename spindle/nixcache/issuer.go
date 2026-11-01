@@ -8,21 +8,29 @@ import (
 	"time"
 
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/quota"
 )
 
 // how long the issuer's own token for creating a cache and reading its key lives
 const setupTokenTTL = time.Minute
 
-// Issuer hands each run tokens for its repo's cache, and no other.
+// Limits treats a nil limit from LimitFor as unlimited.
+type Limits interface {
+	LimitFor(ctx context.Context, scope quota.Scope, did, resource string) (*int64, error)
+}
+
 type Issuer struct {
 	Client Client
 	Key    *rsa.PrivateKey
+	// a trusted run may upload 2x the lower of its repo and owner cache limits, else RunUploadBytes
+	Limits         Limits
+	RunUploadBytes int64
 
 	mu         sync.Mutex
 	publicKeys map[string]string
 }
 
-func (i *Issuer) Grant(ctx context.Context, repoDID, sub string, trusted bool, expires time.Time) (*models.NixCacheGrant, error) {
+func (i *Issuer) Grant(ctx context.Context, repoDID, ownerDID, sub string, trusted bool, expires time.Time) (*models.NixCacheGrant, error) {
 	cache, err := CacheName(repoDID)
 	if err != nil {
 		return nil, err
@@ -40,8 +48,34 @@ func (i *Issuer) Grant(ctx context.Context, repoDID, sub string, trusted bool, e
 		if grant.PushToken, err = MintToken(i.Key, sub, cache, Grant{Pull: true, Push: true}, expires); err != nil {
 			return nil, err
 		}
+		if grant.MaxUploadBytes, err = i.runUploadBytes(ctx, repoDID, ownerDID); err != nil {
+			return nil, err
+		}
 	}
 	return grant, nil
+}
+
+func (i *Issuer) runUploadBytes(ctx context.Context, repoDID, ownerDID string) (int64, error) {
+	if i.Limits == nil {
+		return i.RunUploadBytes, nil
+	}
+	var lowest *int64
+	for _, s := range []struct {
+		scope quota.Scope
+		did   string
+	}{{quota.ScopeRepo, repoDID}, {quota.ScopeUser, ownerDID}} {
+		limit, err := i.Limits.LimitFor(ctx, s.scope, s.did, quota.ResourceCacheStorageBytes)
+		if err != nil {
+			return 0, err
+		}
+		if limit != nil && (lowest == nil || *limit < *lowest) {
+			lowest = limit
+		}
+	}
+	if lowest == nil {
+		return i.RunUploadBytes, nil
+	}
+	return quota.SoftCeiling(*lowest), nil
 }
 
 // attic isn't called under the lock; creating a cache is idempotent

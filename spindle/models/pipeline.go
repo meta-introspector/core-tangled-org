@@ -83,4 +83,6 @@ type NixCacheGrant struct {
 	PullToken string
 	// empty for untrusted runs
 	PushToken string
+	// raw nar bytes the run may upload. zero means no cap
+	MaxUploadBytes int64
 }

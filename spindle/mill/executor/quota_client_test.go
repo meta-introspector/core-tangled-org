@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -701,4 +702,58 @@ func TestQuotaClientConcurrentCorrelations(t *testing.T) {
 	}
 
 	wg.Wait()
+}
+
+func TestQuotaClientSendsTheNixObjectWithTheReservation(t *testing.T) {
+	client := NewQuotaClient()
+	store := client.ForLease("lease-1")
+	var sent *millv1.QuotaRequest
+	client.SetSendFn(func(msg *millproto.Message) error {
+		sent = msg.GetQuotaReq()
+		go client.HandleResponse(sent.GetRequestId(), &millv1.QuotaResponse{RequestId: sent.GetRequestId(), ReservationId: "res-1", Allowed: true})
+		return nil
+	})
+	req := validReserveRequest(quota.KindNixCache, quota.NixCacheKey("cache", "abc"), quota.ResourceCacheStorageBytes, 4096)
+	req.NixObject = &quota.NixObject{Cache: "cache", StoreHash: "abc", StorePath: "/nix/store/abc-pkg", NarSize: 4096, References: []string{"def-dep"}}
+
+	if _, err := store.Reserve(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+
+	obj := sent.GetNixObject()
+	if obj.GetCache() != "cache" || obj.GetStoreHash() != "abc" || obj.GetStorePath() != "/nix/store/abc-pkg" || obj.GetNarSize() != 4096 || !slices.Equal(obj.GetReferences(), []string{"def-dep"}) {
+		t.Fatalf("nix object = %+v", obj)
+	}
+}
+
+func TestQuotaClientReportsNixUseInBoundedBatches(t *testing.T) {
+	client := NewQuotaClient()
+	recorder := client.ForLease("lease-1").(quota.NixUseRecorder)
+	if err := recorder.RecordNixUse(context.Background(), "cache", []string{"a"}); err == nil {
+		t.Fatal("report without a connection succeeded")
+	}
+
+	var sent []*millv1.NixCacheUsed
+	client.SetSendFn(func(msg *millproto.Message) error {
+		sent = append(sent, msg.GetNixCacheUsed())
+		return nil
+	})
+	hashes := make([]string, nixUseBatch+3)
+	for i := range hashes {
+		hashes[i] = fmt.Sprintf("hash%d", i)
+	}
+	if err := recorder.RecordNixUse(context.Background(), "cache", hashes); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 2 || len(sent[0].GetStoreHashes()) != nixUseBatch || len(sent[1].GetStoreHashes()) != 3 {
+		t.Fatalf("batches = %d, want %d then 3 hashes", len(sent), nixUseBatch)
+	}
+	for _, msg := range sent {
+		if msg.GetLeaseId() != "lease-1" || msg.GetCache() != "cache" {
+			t.Fatalf("message = %+v", msg)
+		}
+	}
+	if sent[1].GetStoreHashes()[2] != hashes[len(hashes)-1] {
+		t.Fatal("hashes lost or reordered")
+	}
 }

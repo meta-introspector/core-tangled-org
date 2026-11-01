@@ -152,16 +152,20 @@ func cacheReservationID(t *testing.T, lease *RemoteLease) string {
 
 func quotaMill(t *testing.T, store quota.Store) (*Mill, *db.DB) {
 	t.Helper()
+	return quotaMillWith(t, store, Config{})
+}
+
+func quotaMillWith(t *testing.T, store quota.Store, cfg Config) (*Mill, *db.DB) {
+	t.Helper()
+	cfg.BidTimeout = time.Second
+	cfg.ReconnectGrace = time.Minute
 	bdb, err := db.Make(context.Background(), filepath.Join(t.TempDir(), "mill.db"))
 	if err != nil {
 		t.Fatalf("db.Make: %v", err)
 	}
 	t.Cleanup(func() { bdb.Close() })
 	n := notifier.New()
-	m := New(slog.New(slog.NewTextHandler(io.Discard, nil)), Config{
-		BidTimeout:     time.Second,
-		ReconnectGrace: time.Minute,
-	})
+	m := New(slog.New(slog.NewTextHandler(io.Discard, nil)), cfg)
 	qm := quota.NewManager(store, 10*time.Millisecond, nil)
 	t.Cleanup(qm.Close)
 	m.Attach(bdb, &n, qm)

@@ -171,6 +171,8 @@ func (s *millSession) dispatch(m *Mill, msg *millproto.Message) error {
 		return m.onLiveLog(s, msg.GetLiveLog())
 	case msg.GetQuotaReq() != nil:
 		go m.handleQuotaRequest(s, msg.GetQuotaReq())
+	case msg.GetNixCacheUsed() != nil:
+		m.startNixCacheUsed(s, msg.GetNixCacheUsed())
 	case msg.GetDebugKeyReq() != nil:
 		go m.handleDebugKeyRequest(s, msg.GetDebugKeyReq())
 	default:

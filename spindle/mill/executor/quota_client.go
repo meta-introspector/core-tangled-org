@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"sync"
 
 	"github.com/google/uuid"
@@ -68,7 +69,48 @@ type leaseQuotaStore struct {
 	leaseID string
 }
 
-var _ quota.ReservationStore = (*leaseQuotaStore)(nil)
+var (
+	_ quota.ReservationStore = (*leaseQuotaStore)(nil)
+	_ quota.NixUseRecorder   = (*leaseQuotaStore)(nil)
+)
+
+const nixUseBatch = 512
+
+func nixObjectToProto(obj *quota.NixObject) *millv1.NixObject {
+	if obj == nil {
+		return nil
+	}
+	return &millv1.NixObject{
+		Cache:      obj.Cache,
+		StoreHash:  obj.StoreHash,
+		StorePath:  obj.StorePath,
+		NarSize:    obj.NarSize,
+		References: obj.References,
+	}
+}
+
+// the mill doesn't reply, so nil only means the report was sent
+func (s *leaseQuotaStore) RecordNixUse(ctx context.Context, cache string, storeHashes []string) error {
+	if s.leaseID == "" {
+		return errors.New("empty workflow lease")
+	}
+	s.client.mu.Lock()
+	send := s.client.sendFn
+	s.client.mu.Unlock()
+	if send == nil {
+		return errors.New("quota client not connected")
+	}
+	for batch := range slices.Chunk(storeHashes, nixUseBatch) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		msg := &millproto.Message{NixCacheUsed: &millv1.NixCacheUsed{LeaseId: s.leaseID, Cache: cache, StoreHashes: batch}}
+		if err := send(msg); err != nil {
+			return fmt.Errorf("send nix cache use: %w", err)
+		}
+	}
+	return nil
+}
 
 func (s *leaseQuotaStore) Reserve(ctx context.Context, req quota.ReserveRequest) (quota.Reservation, error) {
 	if err := quota.Validate(req); err != nil {
@@ -84,6 +126,7 @@ func (s *leaseQuotaStore) Reserve(ctx context.Context, req quota.ReserveRequest)
 		Kind:      string(req.Kind),
 		Key:       req.Key,
 		Resources: maps.Clone(req.Resources),
+		NixObject: nixObjectToProto(req.NixObject),
 	})
 	if err != nil {
 		return quota.Reservation{}, err

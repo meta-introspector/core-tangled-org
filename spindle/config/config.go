@@ -197,6 +197,8 @@ type NixCache struct {
 	AtticURL             string   `env:"ATTIC_URL"`
 	// rs256 key the mill and a standalone spindle use to mint attic tokens
 	AtticKeyPath string `env:"ATTIC_KEY_PATH"`
+	// raw nar MiB a run can upload when its repo has no limit. zero is no cap
+	RunUploadMiB int64 `env:"RUN_UPLOAD_MIB, default=32768"`
 }
 
 type ScopeQuota struct {
@@ -377,6 +379,9 @@ func (c *Config) validate() error {
 	}
 	if c.NixCache.AtticURL != "" && c.NixCache.UploadURL != "" {
 		return fmt.Errorf("SPINDLE_NIX_CACHE_ATTIC_URL and SPINDLE_NIX_CACHE_UPLOAD_URL can't both be set, a spindle has one nix cache backend")
+	}
+	if c.NixCache.RunUploadMiB < 0 || c.NixCache.RunUploadMiB > math.MaxInt64>>20 {
+		return fmt.Errorf("SPINDLE_NIX_CACHE_RUN_UPLOAD_MIB must not be negative and must fit in bytes")
 	}
 	if c.Cache.MaxBytes < 0 {
 		return fmt.Errorf("SPINDLE_CACHE_MAX_BYTES cannot be negative, got %d", c.Cache.MaxBytes)

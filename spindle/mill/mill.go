@@ -67,6 +67,7 @@ type Config struct {
 	CacheDeleteTimeout time.Duration
 	// how many protocol-violating session deaths in a row quarantine the node
 	QuarantineStrikes int
+	NixCaches         bool
 }
 
 type cacheDeletion struct {
@@ -102,6 +103,8 @@ type Mill struct {
 	cacheDeleteMu    sync.Mutex
 	cacheDeleteQueue []cacheDeletion
 	cacheDeleteWake  chan struct{}
+
+	nixUseSlots chan struct{}
 
 	leaseSeq uint64
 }
@@ -141,6 +144,7 @@ func New(l *slog.Logger, cfg Config) *Mill {
 		changeCh:     make(chan struct{}),
 		quotaLeases:  make(map[string]*RemoteLease),
 		waiters:      make(map[*placeWaiter]struct{}),
+		nixUseSlots:  make(chan struct{}, nixUseConcurrency),
 	}
 	m.startCacheDeletionWorker()
 	return m
@@ -2283,6 +2287,10 @@ func (m *Mill) reserveRemoteQuota(s *millSession, req *millv1.QuotaRequest) (quo
 	if id.OwnerDID == "" || id.RepoDID == "" {
 		return quota.Reservation{}, errors.New("lease has no charged subject")
 	}
+	nixObject, err := nixObjectFromProto(req.GetNixObject(), kind, m.leaseNixCache(id.RepoDID))
+	if err != nil {
+		return quota.Reservation{}, err
+	}
 
 	lease.finishMu.Lock()
 	defer lease.finishMu.Unlock()
@@ -2322,6 +2330,7 @@ func (m *Mill) reserveRemoteQuota(s *millSession, req *millv1.QuotaRequest) (quo
 		Key:       req.GetKey(),
 		Identity:  id,
 		Resources: resources,
+		NixObject: nixObject,
 	})
 	if err != nil {
 		return quota.Reservation{}, err

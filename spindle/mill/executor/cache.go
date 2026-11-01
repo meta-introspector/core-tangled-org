@@ -68,9 +68,10 @@ func nixCacheFromProto(grant *millv1.NixCacheGrant, trusted bool) *models.NixCac
 		return nil
 	}
 	result := &models.NixCacheGrant{
-		Cache:     grant.GetCache(),
-		PublicKey: grant.GetPublicKey(),
-		PullToken: grant.GetPullToken(),
+		Cache:          grant.GetCache(),
+		PublicKey:      grant.GetPublicKey(),
+		PullToken:      grant.GetPullToken(),
+		MaxUploadBytes: grant.GetMaxUploadBytes(),
 	}
 	if trusted {
 		result.PushToken = grant.GetPushToken()
