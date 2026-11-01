@@ -134,6 +134,21 @@ spindle ban did:plc:spammer
 A microVM workflow counts its image's memory. The runner's extra memory
 only counts against `SPINDLE_MICROVM_PIPELINES_MAX_TOTAL_MEMORY_MIB`.
 
+The `WORKFLOW_VCPUS`, `WORKFLOW_MEMORY_MIB` and `WORKFLOW_DISK_MIB` limits
+cap each workflow on its own and don't change how many run at once. A
+workflow has to fit both its repo's and its owner's limits, or it fails
+right away. To keep everyone on the 2 vCPU, 4 GiB images and let one repo
+use a 6 vCPU, 8 GiB image:
+
+```sh
+SPINDLE_QUOTA_REPO_WORKFLOW_VCPUS=2
+SPINDLE_QUOTA_REPO_WORKFLOW_MEMORY_MIB=4096
+spindle quota set did:plc:bigrepo --resource workflow_vcpus --limit 6
+spindle quota set did:plc:bigrepo --resource workflow_memory_mib --limit 8192
+```
+
+Set the default on one scope and override that same scope.
+
 ## OIDC tokens for workflows
 
 Set `SPINDLE_OIDC_ISSUER` and `SPINDLE_OIDC_KEY_PATH` (an EC P-256 key)

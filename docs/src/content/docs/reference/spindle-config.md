@@ -153,15 +153,18 @@ Served by `org.tangled.spindle.describeSpindle`.
 
 ## Quotas
 
-| Variable                                       | Default | Description                                                                                                         |
-| ---------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------- |
-| `SPINDLE_QUOTA_{USER,REPO}_WORKFLOWS`          | `0`     | Concurrent workflows. `0` means unlimited, negative is rejected.                                                    |
-| `SPINDLE_QUOTA_{USER,REPO}_VCPUS`              | `0`     | Concurrent vCPUs. `0` means unlimited, negative is rejected.                                                        |
-| `SPINDLE_QUOTA_{USER,REPO}_MEMORY_MIB`         | `0`     | Concurrent memory, in MiB. A microVM workflow counts its image's memory. `0` means unlimited, negative is rejected. |
-| `SPINDLE_QUOTA_{USER,REPO}_DISK_MIB`           | `0`     | Concurrent disk, in MiB. `0` means unlimited, negative is rejected.                                                 |
-| `SPINDLE_QUOTA_{USER,REPO}_CACHE_STORAGE_MIB`  | `0`     | CI cache storage, in MiB. `0` means unlimited, negative is rejected.                                                |
-| `SPINDLE_QUOTA_{USER,REPO}_WEBHOOKS`           | `0`     | Webhooks. `0` means unlimited, negative is rejected.                                                                |
-| `SPINDLE_QUOTA_{USER,REPO}_CI_MINUTES_MONTHLY` | `0`     | CI minutes per calendar month. `0` means unlimited, negative is rejected.                                           |
+| Variable                                        | Default | Description                                                                                                                          |
+| ----------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `SPINDLE_QUOTA_{USER,REPO}_WORKFLOWS`           | `0`     | Concurrent workflows. `0` means unlimited, negative is rejected.                                                                     |
+| `SPINDLE_QUOTA_{USER,REPO}_VCPUS`               | `0`     | Concurrent vCPUs. `0` means unlimited, negative is rejected.                                                                         |
+| `SPINDLE_QUOTA_{USER,REPO}_MEMORY_MIB`          | `0`     | Concurrent memory, in MiB. A microVM workflow counts its image's memory. `0` means unlimited, negative is rejected.                  |
+| `SPINDLE_QUOTA_{USER,REPO}_DISK_MIB`            | `0`     | Concurrent disk, in MiB. `0` means unlimited, negative is rejected.                                                                  |
+| `SPINDLE_QUOTA_{USER,REPO}_CACHE_STORAGE_MIB`   | `0`     | CI cache storage, in MiB. `0` means unlimited, negative is rejected.                                                                 |
+| `SPINDLE_QUOTA_{USER,REPO}_WEBHOOKS`            | `0`     | Webhooks. `0` means unlimited, negative is rejected.                                                                                 |
+| `SPINDLE_QUOTA_{USER,REPO}_CI_MINUTES_MONTHLY`  | `0`     | CI minutes per calendar month. `0` means unlimited, negative is rejected.                                                            |
+| `SPINDLE_QUOTA_{USER,REPO}_WORKFLOW_VCPUS`      | `0`     | vCPUs a single workflow may request. A bigger one is refused rather than queued. `0` means unlimited, negative is rejected.          |
+| `SPINDLE_QUOTA_{USER,REPO}_WORKFLOW_MEMORY_MIB` | `0`     | Memory a single workflow may request, in MiB. A bigger one is refused rather than queued. `0` means unlimited, negative is rejected. |
+| `SPINDLE_QUOTA_{USER,REPO}_WORKFLOW_DISK_MIB`   | `0`     | Disk a single workflow may request, in MiB. A bigger one is refused rather than queued. `0` means unlimited, negative is rejected.   |
 
 ## OIDC
 
