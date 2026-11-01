@@ -590,10 +590,11 @@ mod tests {
             }
             tokio::task::yield_now().await;
         }
-        let state = cache.state.lock().unwrap();
-        assert_eq!(state.entries.len(), 1);
-        assert!(state.entries.contains_key("did:plc:secondcoldactor"));
-        drop(state);
+        {
+            let state = cache.state.lock().unwrap();
+            assert_eq!(state.entries.len(), 1);
+            assert!(state.entries.contains_key("did:plc:secondcoldactor"));
+        }
         second.abort();
         assert!(second.await.unwrap_err().is_cancelled());
         drop(permits);

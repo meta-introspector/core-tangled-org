@@ -1,4 +1,5 @@
 #![cfg(target_os = "linux")]
+#![allow(clippy::obfuscated_if_else)]
 
 mod activation;
 mod cache;

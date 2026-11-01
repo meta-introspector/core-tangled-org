@@ -156,7 +156,7 @@ pub(crate) async fn get_timeline(
         let viewer = viewer.as_ref().ok_or_else(|| {
             XrpcError::AuthRequired("followingOnly requires an authenticated viewer".into())
         })?;
-        let followed = followed_dids(&state, &viewer).await;
+        let followed = followed_dids(&state, viewer).await;
         following_skeleton(&state, &followed, cursor, limit)
     } else {
         global_skeleton(&state, cursor, limit)

@@ -1,3 +1,5 @@
+#![allow(clippy::obfuscated_if_else)]
+
 mod decode;
 mod hydrant;
 mod identity;

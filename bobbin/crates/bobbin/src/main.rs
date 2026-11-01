@@ -220,13 +220,15 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
             .with_hydrant(hydrant.clone())
             .with_sink(actors.clone()),
     );
-    let mut resolver_opts = ResolverOptions::default();
-    // NOTE: see https://tangled.org/nonbinary.computer/jacquard/issues/39.
-    resolver_opts.did_order = vec![
-        DidStep::DidWebHttps,
-        // DidStep::PlcHttp,
-        DidStep::PdsResolveDid,
-    ];
+    let resolver_opts = ResolverOptions {
+        // NOTE: see https://tangled.org/nonbinary.computer/jacquard/issues/39.
+        did_order: vec![
+            DidStep::DidWebHttps,
+            // DidStep::PlcHttp,
+            DidStep::PdsResolveDid,
+        ],
+        ..Default::default()
+    };
     let directory = Arc::new(
         JacquardResolver::new(ReqwestHttp::new(default_http_client()?), resolver_opts)
             .with_plc_source(PlcSource::Slingshot {

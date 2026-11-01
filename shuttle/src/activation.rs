@@ -63,7 +63,7 @@ async fn write_devshell_env(timeout: Duration) -> Result<()> {
         let _ = fs::remove_file(DEVSHELL_ENV_PATH);
         return Ok(());
     }
-    let drv = fs::read_to_string(&pointer)
+    let drv = fs::read_to_string(pointer)
         .with_context(|| format!("read {pointer:?}"))?
         .trim()
         .to_owned();

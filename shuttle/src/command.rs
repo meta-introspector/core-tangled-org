@@ -169,12 +169,11 @@ fn read_oom_kill_count() -> u32 {
     };
     for line in content.lines() {
         let mut parts = line.split_whitespace();
-        if parts.next() == Some("oom_kill") {
-            if let Some(count_str) = parts.next() {
-                if let Ok(count) = count_str.parse::<u32>() {
-                    return count;
-                }
-            }
+        if parts.next() == Some("oom_kill")
+            && let Some(count_str) = parts.next()
+            && let Ok(count) = count_str.parse::<u32>()
+        {
+            return count;
         }
     }
     0

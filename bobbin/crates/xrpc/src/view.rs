@@ -144,15 +144,14 @@ pub(crate) async fn build_repo_view_basic_from_record(
     };
     let open_issue_count = open_count(TICKET_ISSUE_KIND);
     let open_pull_count = open_count(TICKET_PULL_KIND);
-    let viewer = viewer.map(|v| {
-        let mut viewer = repo::ViewerState::default();
-        viewer.star = state.edges.viewer_source(&star_key, v.as_str());
-        viewer
+    let viewer = viewer.map(|v| repo::ViewerState {
+        star: state.edges.viewer_source(&star_key, v.as_str()),
+        ..Default::default()
     });
     let primary_language = state
         .languages
         .primary(&repo_did)
-        .map(|language| language.name.into());
+        .map(|language| language.name);
     Ok(repo::RepoViewBasic::new()
         .did(repo_did)
         .owner(owner)

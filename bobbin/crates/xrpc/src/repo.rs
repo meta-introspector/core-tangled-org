@@ -68,7 +68,7 @@ fn repo_languages(state: &AppState, repo_did: &Did) -> Option<Vec<Language>> {
         languages
             .into_iter()
             .map(|(language, size)| Language {
-                name: language.name.into(),
+                name: language.name,
                 size,
                 extra_data: Default::default(),
             })
