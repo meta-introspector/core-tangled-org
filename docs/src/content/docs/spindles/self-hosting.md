@@ -120,6 +120,13 @@ Run a `cilogs` server (`nixosModules.cilogs`) and set
   allow-list of owners you trust. Untrusted runs (forks, patch pulls and
   approved runs) never upload. The spindle logs a warning at startup when
   admission is open and an upload URL is set.
+  `SPINDLE_NIX_CACHE_ATTIC_URL` points at an [attic](https://github.com/zhaofengli/attic)
+  instead, and gives every repository its own cache there. That is the
+  safe choice with open admission. The spindle signs short-lived tokens
+  for the repository's cache with the RSA key in
+  `SPINDLE_NIX_CACHE_ATTIC_KEY_PATH`, which atticd needs only the public
+  half of. Only runs of the repository's own code may push to it. Set it
+  or an upload URL, not both.
 - **CI cache:** backs the workflow [`cache`](/docs/spindles/workflows/#cache)
   field. Set `SPINDLE_CACHE_BACKEND` to `disk` or `s3`.
   `SPINDLE_CACHE_MAX_BYTES` caps the whole cache: a save that would go
