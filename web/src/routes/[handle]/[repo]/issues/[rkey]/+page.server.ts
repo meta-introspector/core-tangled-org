@@ -1,5 +1,5 @@
 import { isRecordKey } from "@atcute/lexicons/syntax";
-import { error, isHttpError } from "@sveltejs/kit";
+import { error, isHttpError, redirect } from "@sveltejs/kit";
 import { createBobbinClient, ClientResponseError, type BobbinContext } from "#lib/api/client.ts";
 import { REACTIONS, TICKET_AUTHOR_DOCS } from "#lib/api/descriptors.ts";
 import { enrich, handleOf, target, type Enriched } from "#lib/api/enrich.ts";
@@ -9,7 +9,7 @@ import { moderationTargets, subjectModeration } from "#lib/api/moderationLabels.
 import { TICKET_COLLECTION } from "#lib/api/ticket.ts";
 import type { TicketViewDetailed } from "#lib/api/records.ts";
 import { rkeyFromUri } from "#lib/api/uri.ts";
-import { httpStatusFor, settle, stream } from "#lib/api/load.ts";
+import { httpStatusFor, settle, stream, toHttpError } from "#lib/api/load.ts";
 import { summarize } from "#lib/markup/text.ts";
 import type { MarkupContext } from "#lib/markup/paths.ts";
 import {
@@ -50,8 +50,7 @@ const loadThread = async (
 ): Promise<IssueThreadResult> => {
 	try {
 		const [enriched, resolvedRepo] = await Promise.all([ticket, repoPromise]);
-		// a ticket with a target branch is a PR
-		if (!enriched || enriched.output.targetBranch) return { kind: "not-found" };
+		if (!enriched) return { kind: "not-found" };
 		const record = enriched.output;
 
 		const markupOpts: MarkupContext = {
@@ -145,6 +144,18 @@ export const load: PageServerLoad = async (event) => {
 			}
 			throw cause;
 		});
+
+	// Resolve the ticket type before returning any streamed data.
+	const resolvedTicket = await ticket.catch((cause) =>
+		toHttpError(cause, "Could not load issue")
+	);
+	if (!resolvedTicket) error(404, "Issue not found");
+	if (resolvedTicket.output.targetBranch) {
+		redirect(
+			307,
+			`/${event.params.handle}/${event.params.repo}/pulls/${rkey}/latest${event.url.search}`
+		);
+	}
 
 	const page = loadThread(
 		ctx,

@@ -1,5 +1,5 @@
 import { isRecordKey, type Did } from "@atcute/lexicons/syntax";
-import { error } from "@sveltejs/kit";
+import { error, redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { REACTIONS, REPO_VIEW } from "#lib/api/descriptors.ts";
 import { enrich, repoViewOf, target } from "#lib/api/enrich.ts";
@@ -33,12 +33,31 @@ export const load: LayoutServerLoad = async (event) => {
 		fetch: event.fetch
 	});
 
-	const loaded = (async () => {
-		const repo = await parent.repo;
-		const repoDid = repo.repoDid;
-		if (!repoDid) error(404, "Pull request not found");
-		const uri = `at://${repoDid}/org.tangled.track.ticket/${rkey}`;
+	const repo = await parent.repo;
+	const repoDid = repo.repoDid;
+	if (!repoDid) error(404, "Pull request not found");
+	const uri = `at://${repoDid}/org.tangled.track.ticket/${rkey}`;
+	// Resolve the ticket type before returning any streamed data.
+	const enriched = await enrich<TicketViewDetailed>(ctx, {
+		xrpc: "org.tangled.track.getTicketView",
+		params: { uri },
+		enrich: [target(REACTIONS, ["uri"])],
+		viewer: parent.auth?.did
+	}).catch((cause) =>
+		httpStatusFor(cause) === 404 ? null : toHttpError(cause, "Could not load pull request")
+	);
+	if (!enriched) error(404, "Pull request not found");
+	const ticket = enriched.output;
+	const targetBranch = ticket.targetBranch;
+	if (!targetBranch) {
+		redirect(
+			307,
+			`/${event.params.handle}/${event.params.repo}/issues/${rkey}${event.url.search}`
+		);
+	}
+	const reactions = reactionGroupsOf(enriched.data, uri);
 
+	const loaded = (async () => {
 		const markup: MarkupContext = {
 			repo: `${repo.ownerHandle}/${repo.name}`,
 			ref: "main", // TODO: we don't need ref to render non-git markup
@@ -46,17 +65,7 @@ export const load: LayoutServerLoad = async (event) => {
 			camo: parent.publicConfig.camoEnabled
 		};
 
-		const [enriched, patchPage, page] = await Promise.all([
-			enrich<TicketViewDetailed>(ctx, {
-				xrpc: "org.tangled.track.getTicketView",
-				params: { uri },
-				enrich: [target(REACTIONS, ["uri"])],
-				viewer: parent.auth?.did
-			}).catch((cause) =>
-				httpStatusFor(cause) === 404
-					? null
-					: toHttpError(cause, "Could not load pull request")
-			),
+		const [patchPage, page] = await Promise.all([
 			enrich<RecordList<PatchRecord>>(ctx, {
 				xrpc: "org.tangled.temp.review.listPatches",
 				params: { ticket: uri, order: "asc", limit: 500 },
@@ -64,19 +73,12 @@ export const load: LayoutServerLoad = async (event) => {
 			}).catch(() => null),
 			loadCommentPage(ctx, uri, parent.auth?.did).catch(() => null)
 		]);
-		const ticket = enriched?.output;
-		const reactions = enriched ? reactionGroupsOf(enriched.data, uri) : [];
-
 		const patches = patchPage?.output ?? null;
 		const source = patches?.items.at(-1)?.value.source;
 		const fork =
 			patchPage && source && source.repo !== repoDid
 				? repoViewOf(patchPage.data, source.repo, REPO_VIEW)
 				: undefined;
-
-		// a ticket without a target branch is an issue
-		// TODO: redirect to issue page
-		if (!ticket?.targetBranch) error(404, "Pull request not found");
 
 		return {
 			repoDid,
@@ -97,7 +99,7 @@ export const load: LayoutServerLoad = async (event) => {
 					state: ticket.state,
 					author: ticket.author,
 					createdAt: ticket.createdAt,
-					targetBranch: ticket.targetBranch,
+					targetBranch,
 					source,
 					sourceFork:
 						fork &&
