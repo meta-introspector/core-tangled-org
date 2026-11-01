@@ -31,6 +31,8 @@ dependencies:
 
 environment:
   CARGO_HOME: /workspace/repo/.cache/cargo
+  GOCACHE: /workspace/repo/.cache/go-build
+  GOMODCACHE: /workspace/repo/.cache/go-mod
   CARGO_INCREMENTAL: "0"
   # cargo's built-in git client takes 10 minutes to clone jacquard here
   CARGO_NET_GIT_FETCH_WITH_CLI: "true"
@@ -56,6 +58,14 @@ cache:
       - .cache/cargo/registry/index
       - .cache/cargo/registry/cache
       - target
+  - key: go
+    hash:
+      - go.sum
+    fallback: true
+    when: always
+    paths:
+      - .cache/go-build
+      - .cache/go-mod
 
 steps:
   - name: knot tests
