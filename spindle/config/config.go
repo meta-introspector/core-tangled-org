@@ -199,6 +199,10 @@ type NixCache struct {
 	AtticKeyPath string `env:"ATTIC_KEY_PATH"`
 	// raw nar MiB a run can upload when its repo has no limit. zero is no cap
 	RunUploadMiB int64 `env:"RUN_UPLOAD_MIB, default=32768"`
+	// total for all repo caches, counted in logical nar sizes. zero is no cap
+	MaxMiB int64 `env:"MAX_MIB, default=0"`
+	// paths unused this long get evicted. zero keeps them until a cache limit needs the room
+	Retention time.Duration `env:"RETENTION, default=336h"`
 }
 
 type ScopeQuota struct {
@@ -385,6 +389,12 @@ func (c *Config) validate() error {
 	}
 	if c.Cache.MaxBytes < 0 {
 		return fmt.Errorf("SPINDLE_CACHE_MAX_BYTES cannot be negative, got %d", c.Cache.MaxBytes)
+	}
+	if c.NixCache.MaxMiB < 0 || c.NixCache.MaxMiB > math.MaxInt64>>20 {
+		return fmt.Errorf("SPINDLE_NIX_CACHE_MAX_MIB must not be negative and must fit in bytes")
+	}
+	if c.NixCache.Retention < 0 {
+		return fmt.Errorf("SPINDLE_NIX_CACHE_RETENTION must not be negative")
 	}
 	if c.NixCache.MaxStagedObjects <= 0 {
 		return fmt.Errorf("SPINDLE_NIX_CACHE_MAX_STAGED_OBJECTS must be greater than zero")

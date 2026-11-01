@@ -771,6 +771,7 @@ func Run(ctx context.Context) error {
 	}
 	if s.nixCache != nil {
 		s.nixCache.Limits = qs
+		s.nixCache.Grants = qs
 	}
 
 	if cfg.Role == config.RoleMill || cfg.Role == config.RoleStandalone {
@@ -826,10 +827,26 @@ func Run(ctx context.Context) error {
 			return fmt.Errorf("failed to recover mill quota reservations: %w", err)
 		}
 	}
-	// without attic nothing can settle them
-	for _, row := range publishing {
-		if err := qm.Release(ctx, row.ReservationID); err != nil {
-			return fmt.Errorf("releasing interrupted attic upload %s: %w", row.ReservationID, err)
+	if s.nixCache != nil {
+		pruner := &nixcache.Pruner{
+			Index:        qs,
+			Attic:        s.nixCache,
+			Limits:       qs,
+			MaxBytes:     cfg.NixCache.MaxMiB << 20,
+			Retention:    cfg.NixCache.Retention,
+			Grace:        nixCacheTokenGrace,
+			Grants:       qs,
+			Publishing:   publishing,
+			Reservations: qm,
+			Log:          logger,
+		}
+		pruner.Start(ctx, cfg.Cache.PruneInterval)
+	} else {
+		// without attic nothing else settles these uploads
+		for _, row := range publishing {
+			if err := qm.Release(ctx, row.ReservationID); err != nil {
+				return fmt.Errorf("releasing interrupted attic upload %s: %w", row.ReservationID, err)
+			}
 		}
 	}
 	if cfg.Role == config.RoleExecutor {

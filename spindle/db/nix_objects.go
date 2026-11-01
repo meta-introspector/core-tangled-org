@@ -246,3 +246,22 @@ func (d *QuotaStore) FinishNixEviction(ctx context.Context, cache string, gone [
 func placeholders(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?,", n), ",")
 }
+
+func (d *QuotaStore) RecordNixGrant(ctx context.Context, expires time.Time, life time.Duration) error {
+	return d.withTx(ctx, func(conn *sql.Conn) error {
+		if _, err := conn.ExecContext(ctx, `DELETE FROM nix_grants WHERE expires_at <= ?`, d.now().Unix()); err != nil {
+			return err
+		}
+		_, err := conn.ExecContext(ctx, `INSERT INTO nix_grants (expires_at, life) VALUES (?, ?)`,
+			expires.Add(time.Second-1).Unix(), int64((life+time.Second-1)/time.Second))
+		return err
+	})
+}
+
+func (d *QuotaStore) LongestLiveNixGrant(ctx context.Context, now time.Time) (time.Duration, error) {
+	var life int64
+	err := d.withReadTx(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, `SELECT coalesce(max(life), 0) FROM nix_grants WHERE expires_at > ?`, now.Unix()).Scan(&life)
+	})
+	return time.Duration(life) * time.Second, err
+}
