@@ -344,7 +344,12 @@ mod tests {
             .body(())
             .unwrap();
         let mut stream = send_request.send_request(request).await.unwrap();
-        stream.finish().await.unwrap();
+        // a server may stop reading a request it doesn't need with H3_NO_ERROR, rfc 9114 section 4.1
+        match stream.finish().await {
+            Err(h3::error::StreamError::RemoteTerminate { code, .. })
+                if code == h3::error::Code::H3_NO_ERROR => {}
+            other => other.unwrap(),
+        }
         let status = stream.recv_response().await.unwrap().status();
         let chunks: Vec<Bytes> = futures::stream::unfold(stream, |mut stream| async move {
             stream
