@@ -19,6 +19,7 @@
 	import type { KeyboardEventHandler } from "svelte/elements";
 	import { onMount } from "svelte";
 	import Code from "$icon/code";
+	import Reply from "$icon/reply";
 	import X from "$icon/x";
 	import { applyEdit, insertInline } from "#lib/components/ui/markdownFormat.ts";
 	import { createAction } from "#lib/action.svelte.ts";
@@ -114,27 +115,42 @@
 			size="unsized"
 			rows={3}
 			onkeydown={handleKeydown}
-			class="pb-5 pointer-coarse:pb-0"
+			class="pb-10 pointer-coarse:pb-0"
 		/>
-		<p
-			aria-hidden={value === ""}
+		<div
 			class={[
-				"pointer-events-none absolute bottom-1.5 left-2.5 flex items-center gap-md typography-paragraph-mini text-foreground-subtle transition-opacity duration-150 ease-out motion-reduce:transition-none pointer-coarse:hidden",
-				value === "" && "opacity-0"
+				"pointer-events-none absolute inset-x-0 bottom-1.5 flex items-center justify-between gap-md pr-1.5 pl-2.5 transition-[opacity,visibility] duration-150 ease-out motion-reduce:transition-none pointer-coarse:hidden",
+				value === "" && "invisible opacity-0"
 			]}
 		>
-			<span class="flex items-center gap-2xs">
-				<Kbd>{keyLabel("enter", mac)}</Kbd>
-				Newline
-			</span>
-			<span class="flex items-center gap-2xs">
-				<span class="flex items-center gap-3xs">
-					<Kbd>{keyLabel("mod", mac)}</Kbd>
+			<p
+				aria-hidden={value === ""}
+				class="flex items-center gap-md typography-paragraph-mini text-foreground-subtle"
+			>
+				<span class="flex items-center gap-2xs">
 					<Kbd>{keyLabel("enter", mac)}</Kbd>
+					Newline
 				</span>
-				Send
-			</span>
-		</p>
+				<span class="flex items-center gap-2xs">
+					<span class="flex items-center gap-3xs">
+						<Kbd>{keyLabel("mod", mac)}</Kbd>
+						<Kbd>{keyLabel("enter", mac)}</Kbd>
+					</span>
+					Send
+				</span>
+			</p>
+			<Button
+				type="submit"
+				variant="primary"
+				size="small"
+				icon={Reply}
+				class="pointer-events-auto"
+				loading={publish.loading}
+				disabled={inert}
+			>
+				Reply
+			</Button>
+		</div>
 	</div>
 	<Button
 		type="submit"
