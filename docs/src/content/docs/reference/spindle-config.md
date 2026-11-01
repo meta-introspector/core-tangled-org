@@ -127,6 +127,8 @@ Served by `org.tangled.spindle.describeSpindle`.
 | `SPINDLE_NIX_CACHE_ATTIC_URL`              | unset   | atticd URL. Every repository gets its own cache there. Cannot be set with the upload URL. Executors set it too. Reach it over loopback or TLS. |
 | `SPINDLE_NIX_CACHE_ATTIC_KEY_PATH`         | unset   | PEM file with the RSA private key that signs attic tokens. Set with the attic URL on a standalone spindle or mill; executors ignore it.        |
 | `SPINDLE_NIX_CACHE_RUN_UPLOAD_MIB`         | `32768` | Raw NAR MiB one run may upload to a repository cache without a limit; with one, twice the limit. Zero is no cap.                               |
+| `SPINDLE_NIX_CACHE_MAX_MIB`                | `0`     | MiB all repository caches in attic may hold together, by uncompressed size. Past it, least recently used paths are evicted. Zero is no cap.    |
+| `SPINDLE_NIX_CACHE_RETENTION`              | `336h`  | Evict repository cache paths unused for this long. Zero turns it off.                                                                          |
 | `SPINDLE_NIX_CACHE_MAX_STAGED_MIB`         | `5120`  | Upload staging limit, in MiB. Must be greater than zero.                                                                                       |
 | `SPINDLE_NIX_CACHE_MAX_STAGED_OBJECTS`     | `1024`  | Upload staging object limit. Must be greater than zero.                                                                                        |
 
@@ -140,7 +142,7 @@ Served by `org.tangled.spindle.describeSpindle`.
 | `SPINDLE_CACHE_S3_PREFIX`             | `spindle/cache`              | Key prefix in the bucket.                                                                                                                   |
 | `SPINDLE_CACHE_STORE_ID`              | unset                        | Identity of a shared cache store. A mill places cached workflows only on executors with the same value; unset on a mill disables the cache. |
 | `SPINDLE_CACHE_RETENTION`             | `720h`                       | Time since last use after which an entry is deleted. `0` keeps entries forever.                                                             |
-| `SPINDLE_CACHE_PRUNE_INTERVAL`        | `1h`                         | Interval between prunes of expired entries and of entries past `SPINDLE_CACHE_MAX_BYTES`.                                                   |
+| `SPINDLE_CACHE_PRUNE_INTERVAL`        | `1h`                         | Interval between prunes of expired entries, of entries past `SPINDLE_CACHE_MAX_BYTES`, and of repository nix caches.                        |
 | `SPINDLE_CACHE_MAX_BYTES_PER_OWNER`   | `10737418240`                | Bytes stored across all repos of one owner. `0` means unlimited.                                                                            |
 | `SPINDLE_CACHE_MAX_ENTRIES_PER_OWNER` | `1000`                       | Entries across all repos of one owner. `0` means unlimited.                                                                                 |
 | `SPINDLE_CACHE_MAX_BYTES`             | `0`                          | Bytes stored across the whole cache. Past it, the least recently used entries not being restored are evicted. `0` means unlimited.          |
