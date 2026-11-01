@@ -275,6 +275,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 
 		for _, w := range wfs {
 			w := w
+			w.TrustedSource = isTrustedRepo
 			wid := models.WorkflowId{
 				PipelineId: pipelineId,
 				Name:       w.Name,

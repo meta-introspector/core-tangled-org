@@ -69,4 +69,6 @@ type Workflow struct {
 	CacheNamespace string
 	Engine         string
 	Audience       string
+	// whether the code being run was checked out from RepoDID itself
+	TrustedSource bool
 }

@@ -398,14 +398,15 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 		return err
 	}
 	state.Substituter = substituter
-	if strings.TrimSpace(e.cfg.NixCache.UploadURL) != "" {
+	uploadURL := e.workflowUploadURL(wf)
+	if uploadURL != "" {
 		if state.OwnerDID == "" || state.RepoDID == "" {
 			return fmt.Errorf("missing owner or repo identity for upload cache quota")
 		}
 	}
 	stagingDir := filepath.Join(workDir, "substituter-upload")
 
-	substituterUpload, err := StartSubstituterUploadProxy(ctx, cid, e.cfg.NixCache.UploadURL, upstreams, stagingDir, l, state.QuotaStore, state.OwnerDID, state.RepoDID, UploadCacheOptions{
+	substituterUpload, err := StartSubstituterUploadProxy(ctx, cid, uploadURL, upstreams, stagingDir, l, state.QuotaStore, state.OwnerDID, state.RepoDID, UploadCacheOptions{
 		TrustedPublicKeys:    e.cfg.NixCache.TrustedPublicKeys,
 		RequireSignedUploads: e.cfg.NixCache.RequireSignedUploads,
 		MaxStagedBytes:       e.cfg.NixCache.MaxStagedMiB << 20,
@@ -507,6 +508,13 @@ func stepEnvironment(w *models.Workflow, step models.Step, unlocked []secrets.Un
 		}
 	}
 	return env
+}
+
+func (e *Engine) workflowUploadURL(wf *models.Workflow) string {
+	if !wf.TrustedSource {
+		return ""
+	}
+	return strings.TrimSpace(e.cfg.NixCache.UploadURL)
 }
 
 func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.Workflow, idx int, secrets []secrets.UnlockedSecret, wfLogger models.WorkflowLogger) error {
@@ -732,8 +740,8 @@ func (e *Engine) activateConfig(ctx context.Context, wid models.WorkflowId, stat
 	if cachedToplevel != "" || configKey == "" {
 		return nil
 	}
-	if e.cfg.NixCache.UploadURL == "" {
-		e.l.Warn("not committing toplevel metadata: no upload URL configured", "workflow", wid, "configKey", configKey, "toplevel", result.Toplevel)
+	if state.SubstituterUpload == nil {
+		e.l.Debug("not committing toplevel metadata: no upload proxy for this run", "workflow", wid, "configKey", configKey, "toplevel", result.Toplevel)
 		return nil
 	}
 

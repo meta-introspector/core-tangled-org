@@ -79,6 +79,7 @@ func (s *fakeSlot) Release() {
 
 type fakeEngine struct {
 	setupCalled    bool
+	setupTrusted   bool
 	runCalled      bool
 	destroyCalled  bool
 	acquireCalled  bool
@@ -98,6 +99,7 @@ func (e *fakeEngine) InitWorkflow(twf workflow.WorkflowSpec, tpl workflow.Pipeli
 }
 func (e *fakeEngine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *models.Workflow, l models.WorkflowLogger) error {
 	e.setupCalled = true
+	e.setupTrusted = wf.TrustedSource
 	return nil
 }
 func (e *fakeEngine) WorkflowTimeout() time.Duration { return 7 * time.Minute }
@@ -831,6 +833,9 @@ func TestHandleCommitRejectsCachesAndSecretsForForkSource(t *testing.T) {
 	if got := <-inner.secrets; len(got) != 0 {
 		t.Fatalf("fork secrets = %+v, want none", got)
 	}
+	if !inner.setupCalled || inner.setupTrusted {
+		t.Fatalf("fork setup = called %t, trusted %t, want called and untrusted", inner.setupCalled, inner.setupTrusted)
+	}
 }
 
 type timeoutCacheEngine struct {
@@ -929,6 +934,9 @@ func TestCommittedWorkflowSavesAlwaysCacheAfterTimeout(t *testing.T) {
 
 	if status, err := d.GetStatus(res.wid); err != nil || status != models.StatusKindTimeout {
 		t.Fatalf("status = %s, %v, want timeout", status, err)
+	}
+	if !inner.setupCalled || !inner.setupTrusted {
+		t.Fatalf("setup = called %t, trusted %t, want called and trusted", inner.setupCalled, inner.setupTrusted)
 	}
 	if !slices.Equal(inner.events, []string{"save", "destroy"}) {
 		t.Fatalf("events = %v, want save then a single destroy", inner.events)

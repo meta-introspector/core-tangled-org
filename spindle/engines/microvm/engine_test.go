@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"tangled.org/core/spindle/config"
+	"tangled.org/core/spindle/models"
 	"tangled.org/core/workflow"
 )
 
@@ -44,6 +45,18 @@ func testPipelineIdentity() workflow.PipelineSpec {
 		TriggerMetadata: &workflow.TriggerMetadata{
 			Repo: &workflow.TriggerRepo{Did: "did:web:owner"},
 		},
+	}
+}
+
+func TestWorkflowUploadURLOnlyForTrustedWorkflows(t *testing.T) {
+	e := testEngine(t, t.TempDir())
+	e.cfg.NixCache.UploadURL = " ssh-ng://cache "
+
+	if got := e.workflowUploadURL(&models.Workflow{TrustedSource: true}); got != "ssh-ng://cache" {
+		t.Fatalf("trusted upload URL = %q, want ssh-ng://cache", got)
+	}
+	if got := e.workflowUploadURL(&models.Workflow{}); got != "" {
+		t.Fatalf("untrusted upload URL = %q, want none", got)
 	}
 }
 
