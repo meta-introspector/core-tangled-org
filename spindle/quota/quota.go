@@ -43,6 +43,7 @@ const (
 	MaxResourcePairs    = 16
 	MaxResourceKeyBytes = 64
 	MaxResourceAmount   = int64(1 << 62)
+	MaxNixReferences    = 1024
 )
 
 type Kind string
@@ -74,12 +75,33 @@ type Resources = map[string]int64
 
 type Defaults map[Scope]Resources
 
+// NixObject is indexed when its reservation commits, not when it reserves
+type NixObject struct {
+	Cache     string
+	StoreHash string
+	StorePath string
+	NarSize   int64
+	// store path basenames
+	References []string
+}
+
+// NixCacheKey is the quota key of a cache object
+func NixCacheKey(cache, storeHash string) string {
+	return cache + "/" + storeHash
+}
+
 type ReserveRequest struct {
 	ID        string
 	Kind      Kind
 	Key       string
 	Identity  Identity
 	Resources Resources
+	// soft limits when set: an object over a limit is refused, and nothing new goes past twice a limit
+	NixObject *NixObject
+}
+
+type NixUseRecorder interface {
+	RecordNixUse(ctx context.Context, cache string, storeHashes []string) error
 }
 
 type Reservation struct {
@@ -146,7 +168,6 @@ type Observer interface {
 
 type Store interface {
 	ReservationStore
-	Recover(ctx context.Context, liveIDs []string) error
 	SetLimit(ctx context.Context, did string, resource string, limit int64) error
 	GetLimit(ctx context.Context, did string, resource string) (*Limit, error)
 	UnsetLimit(ctx context.Context, did string, resource string) error
@@ -168,6 +189,9 @@ func Validate(req ReserveRequest) error {
 	if err := ValidateResources(req.Resources); err != nil {
 		return err
 	}
+	if err := validateNixObject(req); err != nil {
+		return err
+	}
 	if req.Identity.OwnerDID == "" {
 		return errors.New("empty owner DID")
 	}
@@ -179,6 +203,29 @@ func Validate(req ReserveRequest) error {
 			return fmt.Errorf("invalid owner DID format: %s", req.Identity.OwnerDID)
 		}
 		return fmt.Errorf("invalid repo DID format: %s", req.Identity.RepoDID)
+	}
+	return nil
+}
+
+func validateNixObject(req ReserveRequest) error {
+	obj := req.NixObject
+	if obj == nil {
+		return nil
+	}
+	if req.Kind != KindNixCache {
+		return fmt.Errorf("nix object on a %s reservation", req.Kind)
+	}
+	if obj.Cache == "" || obj.StoreHash == "" || req.Key != NixCacheKey(obj.Cache, obj.StoreHash) {
+		return fmt.Errorf("nix object %s/%s does not match key %q", obj.Cache, obj.StoreHash, req.Key)
+	}
+	if obj.NarSize < 0 || obj.NarSize > MaxResourceAmount {
+		return fmt.Errorf("invalid nix object size: %d", obj.NarSize)
+	}
+	if len(req.Resources) != 1 || req.Resources[ResourceCacheStorageBytes] != obj.NarSize {
+		return errors.New("nix object must reserve exactly its nar size of cache storage")
+	}
+	if len(obj.References) > MaxNixReferences {
+		return fmt.Errorf("too many nix references: %d (max %d)", len(obj.References), MaxNixReferences)
 	}
 	return nil
 }

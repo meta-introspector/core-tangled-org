@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -179,7 +180,8 @@ func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.Re
 	if err != nil {
 		return quota.Reservation{}, err
 	}
-	if sameAmounts(allocated[""], req.Resources) {
+	// a nix object reserves again even when already charged
+	if req.NixObject == nil && sameAmounts(allocated[""], req.Resources) {
 		return quota.Reservation{Allowed: true, Reason: quota.ReasonUnlimited}, nil
 	}
 
@@ -191,6 +193,7 @@ func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.Re
 	}
 
 	sortedResources := slices.Sorted(maps.Keys(req.Resources))
+	soft := req.NixObject != nil
 
 	// this runs before the limits on running workflows, because a workflow that can never fit should fail right away instead of waiting in the queue
 	for _, limitName := range slices.Sorted(maps.Keys(quota.WorkflowLimits)) {
@@ -223,7 +226,7 @@ func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.Re
 		if err != nil {
 			return quota.Reservation{}, err
 		}
-		currentRepoUsage, _, err := sumQuotaUsage(ctx, conn, string(req.Kind), req.Key, amount, `
+		currentRepoUsage, existsRepo, err := sumQuotaUsage(ctx, conn, string(req.Kind), req.Key, amount, `
 			SELECT kind, key, amount FROM (
 				SELECT kind, key, amount FROM quota_allocations WHERE repo_did = ? AND resource = ?
 				UNION
@@ -240,7 +243,14 @@ func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.Re
 			if amount > *repoLimit {
 				return refuse(quota.ScopeRepo, quota.ReasonRepoLimit, resource, amount, *repoLimit), nil
 			}
-			if amount > *repoLimit-currentRepoUsage {
+			repoBound, repoAdditional := *repoLimit, amount
+			if soft {
+				repoBound = softCeiling(*repoLimit)
+				if existsRepo {
+					repoAdditional = 0
+				}
+			}
+			if !(soft && repoAdditional == 0) && repoAdditional > repoBound-currentRepoUsage {
 				return deny(quota.ReasonRepoLimit, resource), nil
 			}
 		}
@@ -276,7 +286,11 @@ func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.Re
 			if additional > *userLimit {
 				return refuse(quota.ScopeUser, quota.ReasonUserLimit, resource, additional, *userLimit), nil
 			}
-			if additional > 0 && additional > *userLimit-currentUserUsage {
+			userBound := *userLimit
+			if soft {
+				userBound = softCeiling(userBound)
+			}
+			if additional > 0 && additional > userBound-currentUserUsage {
 				return deny(quota.ReasonUserLimit, resource), nil
 			}
 		}
@@ -300,11 +314,20 @@ func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.Re
 		phase = "active"
 	}
 
+	var nixObject any
+	if req.NixObject != nil {
+		encoded, err := json.Marshal(req.NixObject)
+		if err != nil {
+			return quota.Reservation{}, err
+		}
+		nixObject = string(encoded)
+	}
+
 	for _, resource := range sortedResources {
 		_, err = conn.ExecContext(ctx, `
-			INSERT INTO quota_reservations (id, resource, kind, key, amount, repo_did, owner_did, phase, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-		`, resID, resource, string(req.Kind), req.Key, req.Resources[resource], req.Identity.RepoDID, req.Identity.OwnerDID, phase, time.Now().Unix())
+			INSERT INTO quota_reservations (id, resource, kind, key, amount, repo_did, owner_did, phase, created_at, nix_object)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`, resID, resource, string(req.Kind), req.Key, req.Resources[resource], req.Identity.RepoDID, req.Identity.OwnerDID, phase, time.Now().Unix(), nixObject)
 		if err != nil {
 			return quota.Reservation{}, err
 		}
@@ -326,6 +349,24 @@ func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.Re
 		}
 	}
 	return quota.Reservation{ID: resID, Allowed: true, Reason: reason}, nil
+}
+
+// LimitFor is nil when the resource is unlimited
+func (d *QuotaStore) LimitFor(ctx context.Context, scope quota.Scope, did, resource string) (*int64, error) {
+	conn, err := d.db.Conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	return d.limitFor(ctx, conn, scope, did, resource)
+}
+
+// a soft limit holds off at twice its size, for when eviction can't free anything
+func softCeiling(limit int64) int64 {
+	if limit > math.MaxInt64/2 {
+		return math.MaxInt64
+	}
+	return 2 * limit
 }
 
 // a null override means unlimited, not the default
@@ -415,7 +456,7 @@ func (d *QuotaStore) Commit(ctx context.Context, reservationID string) error {
 	}
 	return d.withTx(ctx, func(conn *sql.Conn) error {
 		rows, err := conn.QueryContext(ctx, `
-			SELECT resource, kind, key, amount, repo_did FROM quota_reservations WHERE id = ?
+			SELECT resource, kind, key, amount, repo_did, owner_did, nix_object FROM quota_reservations WHERE id = ?
 		`, reservationID)
 		if err != nil {
 			return err
@@ -428,11 +469,13 @@ func (d *QuotaStore) Commit(ctx context.Context, reservationID string) error {
 			key      string
 			amount   int64
 			repo     string
+			owner    string
 		}
 		var items []resItem
+		var nixObject sql.NullString
 		for rows.Next() {
 			var item resItem
-			if err := rows.Scan(&item.resource, &item.kind, &item.key, &item.amount, &item.repo); err != nil {
+			if err := rows.Scan(&item.resource, &item.kind, &item.key, &item.amount, &item.repo, &item.owner, &nixObject); err != nil {
 				return err
 			}
 			items = append(items, item)
@@ -450,6 +493,12 @@ func (d *QuotaStore) Commit(ctx context.Context, reservationID string) error {
 				DO UPDATE SET amount = excluded.amount
 			`, item.repo, item.resource, item.kind, item.key, item.amount)
 			if err != nil {
+				return err
+			}
+		}
+
+		if nixObject.Valid {
+			if err := d.upsertNixObject(ctx, conn, items[0].repo, items[0].owner, nixObject.String); err != nil {
 				return err
 			}
 		}
@@ -811,11 +860,47 @@ func classifyStatus(used, limit int64) string {
 	return "under_limit"
 }
 
-// drop publishing rows too, since nothing at boot can tell if the object landed
-func (d *QuotaStore) Recover(ctx context.Context, liveIDs []string) error {
-	return d.withTx(ctx, func(conn *sql.Conn) error {
-		_, err := conn.ExecContext(ctx, `
-			DELETE FROM quota_reservations WHERE phase IN ('reserved', 'publishing')
+// NixPublishing is an attic upload a restart cut off. it may already be in attic
+type NixPublishing struct {
+	ReservationID string
+	Cache         string
+	StoreHash     string
+	CreatedAt     time.Time
+}
+
+// Recover returns the publishing attic uploads because only attic can say if they landed
+func (d *QuotaStore) Recover(ctx context.Context, liveIDs []string) (publishing []NixPublishing, err error) {
+	err = d.withTx(ctx, func(conn *sql.Conn) error {
+		publishing = nil
+		rows, err := conn.QueryContext(ctx, `
+			SELECT DISTINCT id, nix_object, created_at FROM quota_reservations
+			WHERE phase = 'publishing' AND nix_object IS NOT NULL
+			ORDER BY created_at, id
+		`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id, encoded string
+			var createdAt int64
+			if err := rows.Scan(&id, &encoded, &createdAt); err != nil {
+				return err
+			}
+			var obj quota.NixObject
+			if err := json.Unmarshal([]byte(encoded), &obj); err != nil {
+				return fmt.Errorf("decoding the attic object of reservation %s: %w", id, err)
+			}
+			publishing = append(publishing, NixPublishing{ReservationID: id, Cache: obj.Cache, StoreHash: obj.StoreHash, CreatedAt: time.Unix(createdAt, 0)})
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows.Close()
+
+		_, err = conn.ExecContext(ctx, `
+			DELETE FROM quota_reservations
+			WHERE phase = 'reserved' OR (phase = 'publishing' AND nix_object IS NULL)
 		`)
 		if err != nil {
 			return err
@@ -842,6 +927,7 @@ func (d *QuotaStore) Recover(ctx context.Context, liveIDs []string) error {
 		_, err = conn.ExecContext(ctx, query, args...)
 		return err
 	})
+	return publishing, err
 }
 
 // keep the path to match on later, since gc reports store paths, not nar files
@@ -896,6 +982,8 @@ func (d *DB) DeleteQuotaStateForRepo(ctx context.Context, repoDid string) error 
 		query string
 		args  []any
 	}{
+		{`delete from nix_refs where (cache, from_hash) in (select cache, store_hash from nix_objects where repo_did = ?)`, []any{repoDid}},
+		{`delete from nix_objects where repo_did = ?`, []any{repoDid}},
 		{`delete from quota_reservations where repo_did = ?`, []any{repoDid}},
 		{`delete from quota_allocations where repo_did = ?`, []any{repoDid}},
 		{`delete from quota_limits where did = ?`, []any{repoDid}},

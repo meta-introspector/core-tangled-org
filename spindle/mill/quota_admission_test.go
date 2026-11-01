@@ -74,7 +74,6 @@ func (s *scriptedStore) Release(_ context.Context, id string) error {
 	return nil
 }
 
-func (s *scriptedStore) Recover(context.Context, []string) error { return nil }
 func (s *scriptedStore) SetLimit(context.Context, string, string, int64) error {
 	return nil
 }

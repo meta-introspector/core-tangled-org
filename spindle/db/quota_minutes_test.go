@@ -295,7 +295,7 @@ func TestRecoverBillsNothingForOrphanedWorkflows(t *testing.T) {
 	if err != nil || !res.Allowed {
 		t.Fatalf("Reserve = %+v, %v", res, err)
 	}
-	if err := qs.Recover(ctx, nil); err != nil {
+	if _, err := qs.Recover(ctx, nil); err != nil {
 		t.Fatal(err)
 	}
 
