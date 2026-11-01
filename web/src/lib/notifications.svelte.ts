@@ -1,4 +1,4 @@
-import { getContext } from "svelte";
+import { getContext, untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { createDeliberiClient, type DeliberiContext } from "#lib/api/deliberi.ts";
@@ -80,12 +80,15 @@ export const createNotifications = (
 	bobbinUrl: string
 ): Notifications => {
 	const state = createReadState(0);
+	const viewerDid = $derived(auth.currentDid);
 
 	const client = async (): Promise<DeliberiContext | null> => {
-		const did = auth.currentDid;
+		const did = viewerDid;
 		if (!did || !deliberiUrl) return null;
-		const agent =
-			auth.agent ?? (await auth.agentFor(did, { relogin: false }).catch(() => null));
+		// auth initialization replaces state without changing which viewer we're loading for
+		const agent = await untrack(
+			() => auth.agent ?? auth.agentFor(did, { relogin: false }).catch(() => null)
+		);
 		return agent ? createDeliberiClient({ deliberiUrl, agent }) : null;
 	};
 
