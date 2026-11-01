@@ -1,8 +1,8 @@
 import { isRecordKey } from "@atcute/lexicons/syntax";
 import { error, isHttpError } from "@sveltejs/kit";
 import { createBobbinClient, ClientResponseError, type BobbinContext } from "#lib/api/client.ts";
-import { REACTION_AUTHOR_DOCS } from "#lib/api/descriptors.ts";
-import { enrich, miniDocOf, target, type Enriched } from "#lib/api/enrich.ts";
+import { REACTION_AUTHOR_DOCS, TICKET_AUTHOR_DOCS } from "#lib/api/descriptors.ts";
+import { enrich, handleOf, miniDocOf, target, type Enriched } from "#lib/api/enrich.ts";
 import { INVALID_HANDLE, type MiniDoc } from "#lib/api/identity.ts";
 import { loadSubjectLabels, NO_SUBJECT_LABELS } from "#lib/api/labels.ts";
 import type { ReactionListPage, ReactionRecord } from "#lib/api/reaction.ts";
@@ -126,6 +126,10 @@ const loadThread = async (
 				authorDid: record.author.did,
 				authorHandle: record.author.handle ?? INVALID_HANDLE,
 				createdAt: record.createdAt,
+				assignees: (record.assignees ?? []).map((did) => ({
+					did,
+					handle: handleOf(enriched.data, did, TICKET_AUTHOR_DOCS)
+				})),
 				reactions: reactionsFor(record.uri),
 				moderation: subjectModeration(enriched.data, TICKET_COLLECTION, {
 					uri: record.uri,
@@ -171,10 +175,13 @@ export const load: PageServerLoad = async (event) => {
 			return enrich<TicketViewDetailed>(ctx, {
 				xrpc: "org.tangled.track.getTicketView",
 				params: { uri: `at://${repo.repoDid}/${TICKET_COLLECTION}/${rkey}` },
-				enrich: moderationTargets(TICKET_COLLECTION, {
-					records: ["uri"],
-					authors: ["author.did"]
-				})
+				enrich: [
+					target(TICKET_AUTHOR_DOCS, ["assignees[]"]),
+					...moderationTargets(TICKET_COLLECTION, {
+						records: ["uri"],
+						authors: ["author.did"]
+					})
+				]
 			});
 		})
 		.catch((cause: unknown) => {

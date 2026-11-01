@@ -22,6 +22,7 @@
 		authorDid: ISSUE_AUTHOR,
 		authorHandle: "bob.tngl.sh",
 		createdAt: "2026-08-19T12:00:00Z",
+		assignees: [],
 		reactions: []
 	};
 	const repo: RepoInfo = {

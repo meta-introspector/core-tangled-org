@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import type { Moderation } from "#lib/api/moderationLabels.ts";
 	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
+	import type { Person } from "#lib/components/repo/tickets/TicketInfoBar.svelte";
 
 	export interface IssueData {
 		uri: string;
@@ -13,6 +14,7 @@
 		authorDid: string;
 		authorHandle: string;
 		createdAt: string;
+		assignees: Person[];
 		reactions: ReactionGroup[];
 		moderation?: Moderation;
 	}
@@ -28,7 +30,13 @@
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { cobRefOf } from "#lib/api/cob.ts";
 	import StaleReload from "#lib/components/ui/StaleReload.svelte";
-	import { editTicket, eraseTicket, setTicketState } from "#lib/api/ticket.ts";
+	import {
+		editTicket,
+		eraseTicket,
+		setTicketAssignees,
+		setTicketState
+	} from "#lib/api/ticket.ts";
+	import { didOf } from "#lib/api/syntax.ts";
 	import { knotFor } from "#lib/api/repo.ts";
 	import { createAction } from "#lib/action.svelte.ts";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
@@ -41,6 +49,9 @@
 	import { NO_SUBJECT_LABELS, type SubjectLabels } from "#lib/api/labels.ts";
 	import SubjectLabelPanel from "#lib/components/repo/SubjectLabelPanel.svelte";
 	import Ticket from "#lib/components/repo/tickets/Ticket.svelte";
+	import AssigneeField from "#lib/components/repo/tickets/AssigneeField.svelte";
+	import User from "#lib/components/ui/User.svelte";
+	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
 	import EntitySubscribeButton from "#lib/components/repo/EntitySubscribeButton.svelte";
 	import type { RepoInfo } from "#lib/components/repo/types.ts";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -125,6 +136,20 @@
 		issue = { ...issue, cid: written.cid, title, body, bodyHtml };
 	};
 
+	const assign = async (person: Person) => {
+		const agent = auth.agent;
+		if (!agent) throw new Error("Sign in to assign this issue.");
+		const written = await setTicketAssignees(agent, knot, cobRefOf(issue), [
+			didOf(person.did ?? "")
+		]);
+		issue = { ...issue, cid: written.cid, assignees: [person] };
+		if (props.bobbinUrl) {
+			await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: props.bobbinUrl }), written);
+		}
+	};
+
+	const assigning = createAction(assign);
+
 	const canChangeState = $derived(
 		Boolean(auth.currentDid) && (auth.currentDid === issue.authorDid || Boolean(props.canPush))
 	);
@@ -143,6 +168,7 @@
 
 	const baseId = $props.id();
 	const actionsHeadingId = `${baseId}-actions`;
+	const assigneeHeadingId = `${baseId}-assignee`;
 
 	let closeConfirmOpen = $state(false);
 
@@ -253,6 +279,10 @@
 					knot={props.repo.knot ? knot : undefined}
 					reactions={issue.reactions}
 					reactionsAlwaysShow
+					assignee={issue.assignees[0]}
+					assigneeOptions={participants}
+					canEditAssignee={props.canPush && narrow.current}
+					onAssigneeChange={assign}
 					onedit={updateIssue}
 					ondelete={removeIssue}
 					actionTrail={narrow.current ? trail : undefined}
@@ -281,6 +311,45 @@
 		class="flex flex-col gap-lg pt-xs max-[45.0625rem]:hidden min-[45.0625rem]:sticky min-[45.0625rem]:top-md min-[45.0625rem]:w-60 min-[45.0625rem]:shrink-0"
 	>
 		{@render labelPanel(false)}
+		<section aria-labelledby={assigneeHeadingId} class="flex w-full flex-col gap-xs">
+			<h3
+				id={assigneeHeadingId}
+				class="pr-xs typography-paragraph-small font-medium text-foreground-muted"
+			>
+				Assignee
+			</h3>
+			{#if props.canPush}
+				<AssigneeField
+					bind:value={
+						() => issue.assignees[0],
+						(person) =>
+							person?.did !== issue.assignees[0]?.did &&
+							person &&
+							assigning.run(person)
+					}
+					people={participants}
+					disabled={assigning.loading}
+				/>
+				{#if assigning.error}
+					<span role="status" class="typography-paragraph-small text-foreground-danger"
+						>{assigning.error}</span
+					>
+				{/if}
+				<StaleReload cause={assigning.cause} />
+			{:else if issue.assignees[0]?.did}
+				<ProfilePopover identifier={issue.assignees[0].did}>
+					<User
+						handle={issue.assignees[0].handle}
+						did={issue.assignees[0].did}
+						link
+						class="max-w-full"
+					/>
+				</ProfilePopover>
+			{:else}
+				<span class="typography-paragraph-small text-foreground-muted">No one assigned</span
+				>
+			{/if}
+		</section>
 		{#if canChangeState || auth.currentDid}
 			<section aria-labelledby={actionsHeadingId} class="flex w-full flex-col gap-xs">
 				<h3
