@@ -7,8 +7,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -182,15 +183,38 @@ func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.Re
 		return quota.Reservation{Allowed: true, Reason: quota.ReasonUnlimited}, nil
 	}
 
-	deny := func(reason, resource string, temporary bool) quota.Reservation {
-		return quota.Reservation{Allowed: false, Temporary: temporary, Reason: reason, Resource: resource}
+	deny := func(reason, resource string) quota.Reservation {
+		return quota.Reservation{Temporary: true, Reason: reason, Resource: resource}
+	}
+	refuse := func(scope quota.Scope, reason, resource string, requested, limit int64) quota.Reservation {
+		return quota.Reservation{Reason: reason, Resource: resource, Scope: scope, Requested: requested, Limit: limit}
 	}
 
-	var sortedResources []string
-	for r := range req.Resources {
-		sortedResources = append(sortedResources, r)
+	sortedResources := slices.Sorted(maps.Keys(req.Resources))
+
+	// this runs before the limits on running workflows, because a workflow that can never fit should fail right away instead of waiting in the queue
+	for _, limitName := range slices.Sorted(maps.Keys(quota.WorkflowLimits)) {
+		amount, ok := req.Resources[quota.WorkflowLimits[limitName]]
+		if !ok {
+			continue
+		}
+		for _, subject := range []struct {
+			scope  quota.Scope
+			did    string
+			reason string
+		}{
+			{quota.ScopeRepo, req.Identity.RepoDID, quota.ReasonRepoLimit},
+			{quota.ScopeUser, req.Identity.OwnerDID, quota.ReasonUserLimit},
+		} {
+			limit, err := d.limitFor(ctx, conn, subject.scope, subject.did, limitName)
+			if err != nil {
+				return quota.Reservation{}, err
+			}
+			if limit != nil && amount > *limit {
+				return refuse(subject.scope, subject.reason, limitName, amount, *limit), nil
+			}
+		}
 	}
-	sort.Strings(sortedResources)
 
 	for _, resource := range sortedResources {
 		amount := req.Resources[resource]
@@ -210,10 +234,15 @@ func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.Re
 			return quota.Reservation{}, err
 		}
 		if amount > math.MaxInt64-currentRepoUsage {
-			return deny(quota.ReasonRepoLimit, resource, true), nil
+			return deny(quota.ReasonRepoLimit, resource), nil
 		}
-		if repoLimit != nil && *repoLimit >= 0 && amount > *repoLimit-currentRepoUsage {
-			return deny(quota.ReasonRepoLimit, resource, amount <= *repoLimit), nil
+		if repoLimit != nil && *repoLimit >= 0 {
+			if amount > *repoLimit {
+				return refuse(quota.ScopeRepo, quota.ReasonRepoLimit, resource, amount, *repoLimit), nil
+			}
+			if amount > *repoLimit-currentRepoUsage {
+				return deny(quota.ReasonRepoLimit, resource), nil
+			}
 		}
 
 		userLimit, err := d.limitFor(ctx, conn, quota.ScopeUser, req.Identity.OwnerDID, resource)
@@ -241,10 +270,15 @@ func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.Re
 			additional = amount
 		}
 		if additional > math.MaxInt64-currentUserUsage {
-			return deny(quota.ReasonUserLimit, resource, true), nil
+			return deny(quota.ReasonUserLimit, resource), nil
 		}
-		if userLimit != nil && *userLimit >= 0 && additional > 0 && additional > *userLimit-currentUserUsage {
-			return deny(quota.ReasonUserLimit, resource, additional <= *userLimit), nil
+		if userLimit != nil && *userLimit >= 0 {
+			if additional > *userLimit {
+				return refuse(quota.ScopeUser, quota.ReasonUserLimit, resource, additional, *userLimit), nil
+			}
+			if additional > 0 && additional > *userLimit-currentUserUsage {
+				return deny(quota.ReasonUserLimit, resource), nil
+			}
 		}
 	}
 
@@ -752,6 +786,12 @@ func (d *QuotaStore) MetricsSnapshot(ctx context.Context) (quota.MetricsSnapshot
 		}
 	}
 
+	// per-workflow limits are left out because nothing is ever counted against them
+	for _, scope := range scopes {
+		for limit := range quota.WorkflowLimits {
+			delete(snapshot.Subjects[scope], limit)
+		}
+	}
 	return snapshot, nil
 }
 

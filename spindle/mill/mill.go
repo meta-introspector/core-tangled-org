@@ -551,11 +551,7 @@ func (m *Mill) admit(ctx context.Context, engineName string, wid models.Workflow
 
 	case !res.Temporary:
 		m.releaseSeat(lease)
-		return nil, false, engine.ClassifiedFailure(
-			engine.FailureClassPolicy,
-			engine.FailureReasonQuotaDenied,
-			fmt.Errorf("%w: workflow quota denied: %s", engine.ErrWorkflowFailed, res.Reason),
-		)
+		return nil, false, engine.ClassifiedFailure(engine.FailureClassPolicy, engine.FailureReasonQuotaDenied, res.Err())
 	}
 
 	// don't hold fleet capacity while waiting for quota

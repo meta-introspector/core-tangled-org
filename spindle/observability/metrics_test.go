@@ -127,7 +127,7 @@ func TestQuotaMetricsAreBounded(t *testing.T) {
 
 	allowed := map[string]map[string]bool{
 		"scope":    {"user": true, "repo": true},
-		"resource": {"cache_storage_bytes": true, "workflows": true, "vcpus": true, "memory_mib": true, "disk_mib": true, "unknown": true},
+		"resource": {"cache_storage_bytes": true, "workflows": true, "vcpus": true, "memory_mib": true, "disk_mib": true, "workflow_vcpus": true, "workflow_memory_mib": true, "workflow_disk_mib": true, "unknown": true},
 		"status":   {"unlimited": true, "under_limit": true, "near_limit": true, "at_limit": true, "over_limit": true},
 		"kind":     {"workflow": true, "nix_cache": true, "generic_cache": true, "unknown": true},
 		"decision": {"allowed": true, "rejected": true, "deferred": true},

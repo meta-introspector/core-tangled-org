@@ -458,7 +458,7 @@ func (m *Manager) Acquire(ctx context.Context, req ReserveRequest) (Lease, error
 		m.mu.Unlock()
 		m.lifecycleMu.Unlock()
 		m.recordDecision(string(req.Kind), res.Resource, false, false, res.Reason)
-		return nil, fmt.Errorf("%w: %s", ErrDenied, res.Reason)
+		return nil, res.Err()
 	}
 
 	w := &waiter{
@@ -706,7 +706,7 @@ func (m *Manager) processQueue() {
 		} else {
 			if !res.Temporary {
 				select {
-				case w.errChan <- fmt.Errorf("%w: %s", ErrDenied, res.Reason):
+				case w.errChan <- res.Err():
 				default:
 				}
 				m.recordDecision(string(w.req.Kind), res.Resource, false, false, res.Reason)
