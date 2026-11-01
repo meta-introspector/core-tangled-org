@@ -17,6 +17,14 @@ func (e *Engine) atticGrant(wf *models.Workflow) *models.NixCacheGrant {
 	return wf.NixCache
 }
 
+func (e *Engine) atticPushGrant(wf *models.Workflow) *models.NixCacheGrant {
+	grant := e.atticGrant(wf)
+	if grant == nil || grant.PushToken == "" || !wf.TrustedSource {
+		return nil
+	}
+	return grant
+}
+
 // operatorReadURLs are the unguarded read upstreams: the operator's and the run's own attic cache.
 func (e *Engine) operatorReadURLs(wf *models.Workflow) ([]string, error) {
 	urls := slices.Clone(e.cfg.NixCache.ReadURLs)

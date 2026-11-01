@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/mdlayher/vsock"
+	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/quota"
 )
@@ -28,6 +29,8 @@ type UploadCacheOptions struct {
 	RequireSignedUploads bool
 	MaxStagedBytes       int64
 	MaxStagedObjects     int
+	AtticURL             string
+	AtticGrant           *models.NixCacheGrant
 }
 
 type SubstituterUploadProxy struct {
@@ -39,12 +42,12 @@ type SubstituterUploadProxy struct {
 }
 
 func StartSubstituterUploadProxy(ctx context.Context, cid uint32, uploadURL string, readUpstreams []SubstituterUpstream, stagingDir string, logger *slog.Logger, quotaStore quota.ReservationStore, ownerDID, repoDID string, options ...UploadCacheOptions) (*SubstituterUploadProxy, error) {
-	if strings.TrimSpace(uploadURL) == "" {
-		return nil, nil
-	}
 	var opts UploadCacheOptions
 	if len(options) > 0 {
 		opts = options[0]
+	}
+	if strings.TrimSpace(uploadURL) == "" && opts.AtticGrant == nil {
+		return nil, nil
 	}
 	if opts.RequireSignedUploads && len(opts.TrustedPublicKeys) == 0 {
 		return nil, errors.New("signed cache uploads require operator-configured trusted public keys")
@@ -53,11 +56,22 @@ func StartSubstituterUploadProxy(ctx context.Context, cid uint32, uploadURL stri
 	if logger == nil {
 		logger = slog.Default()
 	}
-	logger = logger.With("where", "upload_cache_proxy", "cid", cid, "uploadURL", cacheURLForLog(uploadURL))
+	target := cacheURLForLog(uploadURL)
+	if opts.AtticGrant != nil {
+		target = cacheURLForLog(strings.TrimSuffix(opts.AtticURL, "/") + "/" + opts.AtticGrant.Cache)
+	}
+	logger = logger.With("where", "upload_cache_proxy", "cid", cid, "uploadURL", target)
 
-	backend, err := newSubstituterUploadBackend(uploadURL, operatorSubstituterUpstreams(readUpstreams), stagingDir, logger, opts.TrustedPublicKeys...)
-	if err != nil {
-		return nil, err
+	operatorUpstreams := operatorSubstituterUpstreams(readUpstreams)
+	var backend SubstituterUploadBackend
+	if opts.AtticGrant != nil {
+		backend = newAtticUploadBackend(opts.AtticURL, opts.AtticGrant, operatorUpstreams, logger)
+	} else {
+		var err error
+		backend, err = newSubstituterUploadBackend(uploadURL, operatorUpstreams, stagingDir, logger, opts.TrustedPublicKeys...)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	metrics := observability.GetMetrics(ctx)
@@ -103,7 +117,7 @@ func StartSubstituterUploadProxy(ctx context.Context, cid uint32, uploadURL stri
 		}
 	}()
 
-	logger.Info("started upload cache proxy", "port", port, "target", cacheURLForLog(uploadURL), "readUpstreams", len(readUpstreams))
+	logger.Info("started upload cache proxy", "port", port, "target", target, "readUpstreams", len(readUpstreams))
 	return proxy, nil
 }
 

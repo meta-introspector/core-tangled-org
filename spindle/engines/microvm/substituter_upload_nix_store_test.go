@@ -496,6 +496,25 @@ func TestParseNarinfoAcceptsLargeReferencesLine(t *testing.T) {
 	}
 }
 
+func TestParseNarinfoReadsKeysLikeNix(t *testing.T) {
+	base := "StorePath: " + testStorePath + "\nURL: nar/x.nar\nNarHash: sha256:abc\nNarSize: 1\n"
+	tests := map[string]string{
+		"duplicate key":           base + "NarSize: 2\n",
+		"no space after colon":    "StorePath:" + testStorePath + "\nURL: nar/x.nar\nNarHash: sha256:abc\nNarSize: 1\n",
+		"leading space is no key": strings.Replace(base, "NarHash: sha256:abc\n", " NarHash: sha256:abc\n", 1),
+	}
+	for name, body := range tests {
+		if info, err := parseNarinfo(strings.NewReader(body)); err == nil {
+			t.Errorf("%s: parsed, want refusal (NarHash %q)", name, info.NarHash)
+		}
+	}
+
+	info, err := parseNarinfo(strings.NewReader(base + " NarHash: sha256:evil\n"))
+	if err == nil && info.NarHash != "sha256:abc" {
+		t.Errorf("leading-space NarHash honoured: %q", info.NarHash)
+	}
+}
+
 func TestNixStoreBackendUnsignedCompatibilityMode(t *testing.T) {
 	runner := &fakeRunner{}
 	staging := t.TempDir()
