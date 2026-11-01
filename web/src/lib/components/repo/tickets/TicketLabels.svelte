@@ -6,9 +6,10 @@
 
 	interface Props {
 		labels: Label[];
+		compact?: boolean;
 	}
 
-	let { labels }: Props = $props();
+	let { labels, compact = false }: Props = $props();
 
 	let row = $state<HTMLElement>();
 	let more = $state<HTMLElement>();
@@ -69,7 +70,11 @@
 <span
 	bind:this={row}
 	data-testid="ticketLabels"
-	class="flex min-w-0 items-center gap-2xs max-sm:w-full max-sm:overflow-hidden sm:flex-wrap"
+	style:--labels-min="calc({labels.length} * 0.375rem + 2.75rem)"
+	class={[
+		"flex min-w-0 items-center gap-2xs max-sm:overflow-hidden sm:flex-wrap",
+		compact ? "max-sm:min-w-(--labels-min) max-sm:flex-1" : "max-sm:w-full"
+	]}
 >
 	{#each labels as label, index (label.key)}
 		<span bind:this={chips[index]} class={["flex shrink-0", index >= shown && "max-sm:hidden"]}>

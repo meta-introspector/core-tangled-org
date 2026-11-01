@@ -2,7 +2,8 @@
 	import { resolve } from "$app/paths";
 	import TicketInfoBar from "#lib/components/repo/tickets/TicketInfoBar.svelte";
 	import type { IssueSummary, PullSummary } from "#lib/components/repo/types.ts";
-	import { pluralize } from "#lib/format.ts";
+	import MessageSquare from "$icon/message-square";
+	import { formatCount, plural } from "#lib/format.ts";
 
 	interface Props {
 		ownerHandle: string;
@@ -38,14 +39,18 @@
 	authorDid={ticket.authorDid}
 	createdAt={ticket.createdAt}
 	labels={ticket.labels}
+	compact
 >
 	{#snippet extraInfo()}
 		<span
 			data-testid="commentCount"
 			data-count={ticket.commentCount}
-			class="text-foreground-muted"
+			class="flex shrink-0 items-center gap-2xs whitespace-nowrap text-foreground-muted"
 		>
-			{pluralize(ticket.commentCount, "comment", "comments")}
+			<MessageSquare class="size-3.5 sm:hidden" aria-hidden="true" />
+			{formatCount(ticket.commentCount)}<span class="max-sm:sr-only"
+				>{` ${plural(ticket.commentCount, "comment", "comments")}`}</span
+			>
 		</span>
 	{/snippet}
 </TicketInfoBar>

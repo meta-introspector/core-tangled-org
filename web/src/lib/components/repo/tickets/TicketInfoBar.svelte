@@ -28,6 +28,7 @@
 		assignee?: Person;
 		openedBy?: boolean;
 		stacked?: boolean;
+		compact?: boolean;
 		labels?: Label[];
 		extraInfo?: Snippet;
 	}
@@ -43,21 +44,30 @@
 		assignee,
 		openedBy = false,
 		stacked = false,
+		compact = false,
 		labels = [],
 		extraInfo
 	}: Props = $props();
 
-	const row = "flex flex-wrap items-center gap-x-xs gap-y-1.5 sm:contents";
+	const row = $derived(
+		compact ? "contents" : "flex flex-wrap items-center gap-x-xs gap-y-1.5 sm:contents"
+	);
 	const assignedToAuthor = $derived(assignee?.did !== undefined && assignee.did === authorDid);
 </script>
 
 {#snippet person(who: Person)}
 	{#if who.did}
-		<ProfilePopover identifier={who.did}>
-			<User handle={who.handle} did={who.did} link vouchBadge={who.did === authorDid} />
+		<ProfilePopover identifier={who.did} class="min-w-0">
+			<User
+				handle={who.handle}
+				did={who.did}
+				link
+				vouchBadge={who.did === authorDid}
+				class="max-w-full"
+			/>
 		</ProfilePopover>
 	{:else}
-		<User handle={who.handle} link />
+		<User handle={who.handle} link class="max-w-full" />
 	{/if}
 {/snippet}
 
@@ -84,14 +94,20 @@
 
 <div
 	class={[
-		"flex flex-wrap items-center gap-x-xs gap-y-1.5 text-foreground-muted max-sm:flex-col max-sm:items-start max-sm:gap-y-sm",
+		"flex flex-wrap items-center gap-x-xs gap-y-1.5 text-foreground-muted",
+		compact ? "max-sm:flex-nowrap" : "max-sm:flex-col max-sm:items-start max-sm:gap-y-sm",
 		stacked && "max-sm:hidden"
 	]}
 >
 	<span class={row}>
-		<TicketStatePill {isPull} {state} />
+		<span class="flex shrink-0"><TicketStatePill {isPull} {state} /></span>
 
-		<span class="flex max-w-full min-w-0 flex-wrap items-center gap-1.5">
+		<span
+			class={[
+				"flex max-w-full min-w-0 items-center gap-1.5",
+				compact ? "sm:flex-wrap" : "flex-wrap"
+			]}
+		>
 			{#if openedBy}
 				<span class="whitespace-nowrap">
 					{assignee && assignedToAuthor ? "opened by and assigned to" : "opened by"}
@@ -113,7 +129,7 @@
 	{/if}
 
 	<span class={row}>
-		<TimeAgo value={createdAt} />
+		<TimeAgo value={createdAt} class="shrink-0 whitespace-nowrap" />
 
 		{#if targetBranch}
 			<span class="inline-flex max-w-full min-w-0 items-center gap-1.5">
@@ -128,6 +144,6 @@
 	</span>
 
 	{#if labels.length > 0}
-		<TicketLabels {labels} />
+		<TicketLabels {labels} {compact} />
 	{/if}
 </div>
