@@ -68,7 +68,8 @@ async fn the_same_seed_produces_an_identical_whole_system_trace() {
 async fn concurrent_execution_stays_stable_across_fifty_repeats() {
     let baseline = knot_sim::run(7, 18).await.digest();
     let digests: Vec<u64> = futures::stream::iter(0..50)
-        .then(|_| knot_sim::run(7, 18))
+        .map(|_| knot_sim::run(7, 18))
+        .buffer_unordered(8)
         .map(|trace| trace.digest())
         .collect()
         .await;
