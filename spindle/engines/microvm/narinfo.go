@@ -18,7 +18,10 @@ type narinfo struct {
 	NarHash   string
 	NarSize   int64
 	// paths this path depends on
-	References []string
+	References  []string
+	Compression string
+	Deriver     string
+	CA          string
 }
 
 const (
@@ -29,29 +32,24 @@ const (
 
 var nixStorePathBaseRe = regexp.MustCompile(`^[0-9abcdfghijklmnpqrsvwxyz]{32}-[^/]+$`)
 
-// parseNarinfo parses and validates a narinfo body.
-//   - required fields must be present
-//   - StorePath must be under /nix/store/
-//   - URL must be a relative, traversal-safe path referencing a NAR in the
-//     same staging cache
-//   - NarSize must be a non-negative integer
+// parseNarinfo matches nix, which skips two bytes after the colon even when there's no space.
 func parseNarinfo(r io.Reader) (*narinfo, error) {
 	lr := io.LimitReader(r, maxNarinfoSize+1)
 	scanner := bufio.NewScanner(lr)
 	scanner.Buffer(make([]byte, 4096), maxNarinfoLineLen)
 
 	var info narinfo
+	seen := map[string]bool{}
 	for scanner.Scan() {
 		line := scanner.Text()
 		if line == "" {
 			continue
 		}
-		key, value, ok := strings.Cut(line, ":")
-		if !ok {
+		colon := strings.Index(line, ":")
+		if colon < 0 || len(line) < colon+2 {
 			return nil, fmt.Errorf("invalid narinfo line %q", line)
 		}
-		key = strings.TrimSpace(key)
-		value = strings.TrimSpace(value)
+		key, value := line[:colon], line[colon+2:]
 
 		switch key {
 		case "StorePath":
@@ -68,7 +66,19 @@ func parseNarinfo(r io.Reader) (*narinfo, error) {
 			info.NarSize = n
 		case "References":
 			info.References = strings.Fields(value)
+		case "Compression":
+			info.Compression = value
+		case "Deriver":
+			info.Deriver = value
+		case "CA":
+			info.CA = value
+		default:
+			continue
 		}
+		if seen[key] {
+			return nil, fmt.Errorf("narinfo sets %s twice", key)
+		}
+		seen[key] = true
 	}
 	if err := scanner.Err(); err != nil {
 		return nil, fmt.Errorf("read narinfo: %w", err)

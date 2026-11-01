@@ -377,6 +377,11 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 		http.Error(w, "staged nar size mismatch", http.StatusBadRequest)
 		return
 	}
+	if info.NarSize > s.maxStagedBytes {
+		s.abortCleanup(staged.reservationID, narPath, "")
+		http.Error(w, "nar too large", http.StatusRequestEntityTooLarge)
+		return
+	}
 
 	dst, err := s.stagingObjectPath(relPath)
 	if err != nil {
@@ -400,6 +405,18 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 		}
 	}
 
+	atticBackend, usesAttic := s.backend.(*atticUploadBackend)
+	chargedBytes := narSize
+	if usesAttic {
+		// charge NarSize because attic stores the raw nar, not the compressed upload
+		chargedBytes = info.NarSize
+		if staged.reservationID != "" {
+			s.releaseOrTrack(staged.reservationID)
+			staged.reservationID = ""
+			s.stagedNARs[narPath] = staged
+		}
+	}
+
 	if s.quotaStore != nil && staged.reservationID == "" {
 		reservation, reserveErr := s.quotaStore.Reserve(r.Context(), quota.ReserveRequest{
 			Kind: quota.KindNixCache,
@@ -409,7 +426,7 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 				RepoDID:  s.repoDID,
 			},
 			Resources: quota.Resources{
-				quota.ResourceCacheStorageBytes: narSize,
+				quota.ResourceCacheStorageBytes: chargedBytes,
 			},
 		})
 		if reserveErr != nil {
@@ -433,8 +450,11 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 	}
 
 	backendName := "http"
-	if _, ok := s.backend.(*NixStoreUploadBackend); ok {
+	switch s.backend.(type) {
+	case *NixStoreUploadBackend:
 		backendName = "nix_store"
+	case *atticUploadBackend:
+		backendName = "attic"
 	}
 	resID := quota.Reservation{ID: staged.reservationID, Allowed: true}
 	metrics := s.metrics
@@ -466,10 +486,14 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 
 	var pubErr error
 	var narPublished bool
-	if usesNixStore {
+	switch {
+	case usesNixStore:
 		pubErr = nixBackend.importStorePath(r.Context(), info.StorePath)
 		narPublished = pubErr == nil
-	} else {
+	case usesAttic:
+		pubErr = atticBackend.publish(r.Context(), info, storePathHash, fNar)
+		narPublished = pubErr == nil
+	default:
 		pubErr = s.publishHTTP(r.Context(), narKey, fNar, narSize)
 		if pubErr == nil {
 			narPublished = true

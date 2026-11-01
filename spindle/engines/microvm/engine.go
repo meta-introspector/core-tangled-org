@@ -403,7 +403,8 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 	}
 	state.Substituter = substituter
 	uploadURL := e.workflowUploadURL(wf)
-	if uploadURL != "" {
+	atticGrant := e.atticPushGrant(wf)
+	if uploadURL != "" || atticGrant != nil {
 		if state.OwnerDID == "" || state.RepoDID == "" {
 			return fmt.Errorf("missing owner or repo identity for upload cache quota")
 		}
@@ -415,6 +416,8 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 		RequireSignedUploads: e.cfg.NixCache.RequireSignedUploads,
 		MaxStagedBytes:       e.cfg.NixCache.MaxStagedMiB << 20,
 		MaxStagedObjects:     e.cfg.NixCache.MaxStagedObjects,
+		AtticURL:             e.cfg.NixCache.AtticURL,
+		AtticGrant:           atticGrant,
 	})
 	if err != nil {
 		return err
