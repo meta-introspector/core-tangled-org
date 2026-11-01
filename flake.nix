@@ -273,6 +273,7 @@
           testCrateFlags = ["--skip" "toml_and_environment_overrides" "--skip" "existing_environment_only_configuration_works"];
         };
         zoekt-webserver = self.callPackage ./nix/pkgs/zoekt-webserver.nix {};
+        attic-server = pkgs.callPackage ./nix/pkgs/attic-server.nix {};
         zoekt-tngl-indexserver = self.callPackage ./nix/pkgs/zoekt-tngl-indexserver.nix {
           src = self.mkGoSrc "cmd/zoekt-tngl-indexserver";
         };
@@ -411,6 +412,7 @@
         bobbin
         tranquil-gate
         zoekt-webserver
+        attic-server
         zoekt-tngl-indexserver
         ;
 
