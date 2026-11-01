@@ -1793,6 +1793,21 @@ fn cid_of(body: &serde_json::Value) -> crate::out::CidString {
 }
 
 #[tokio::test]
+async fn only_a_collaborator_erases_a_ticket() {
+    let (world, repo) = ticket_world().await;
+    let ticket = Ticket::on(&world, &repo);
+    let written = ok(ticket.open(&world.stranger, "kelp", "a forest").await);
+    let (uri, cid) = (uri_of(&written), cid_of(&written));
+
+    let refused = failed(
+        ticket.erase(&world.stranger, &uri, &cid).await,
+        StatusCode::FORBIDDEN,
+    );
+    message_contains(&refused, &["only a collaborator can erase this ticket"]);
+    ok(ticket.erase(&world.member, &uri, &cid).await);
+}
+
+#[tokio::test]
 async fn stranger_opens_tickets_until_policy_closes_and_reads_collaborators_remedy() {
     let (world, repo) = ticket_world().await;
     let ticket = Ticket::on(&world, &repo);
@@ -2347,7 +2362,7 @@ async fn deleted_prose_stays_off_every_presenting_route_and_reachable_from_histo
     let birth = first["commit"]["rev"].as_str().unwrap().to_owned();
     let second = ok(ticket.edit(&world.stranger, &uri, &v1, "kelp, again").await);
     let v2 = cid_of(&second);
-    ok(ticket.erase(&world.stranger, &uri, &v2).await);
+    ok(ticket.erase(&world.member, &uri, &v2).await);
 
     let gone = failed(
         record_at(&world, &repo, &uri, None).await,
@@ -6902,7 +6917,7 @@ async fn reaction_opens_only_on_live_subjects() {
     );
     message_contains(&rejected, &["isn't a record on this knot"]);
 
-    ok(ticket.erase(&world.stranger, &issue.uri, &v2).await);
+    ok(ticket.erase(&world.member, &issue.uri, &v2).await);
     let erased = failed(
         contribution
             .react(&world.member, &issue.uri, &v2, "❤️")
@@ -6929,7 +6944,7 @@ async fn comment_outlives_its_subject_on_record_reads() {
     let (_, ticket_address) = knot_types::RecordAddress::parse_at_uri(&issue.uri).unwrap();
 
     ok(Ticket::on(&world, &repo)
-        .erase(&world.stranger, &issue.uri, &issue.cid)
+        .erase(&world.member, &issue.uri, &issue.cid)
         .await);
 
     assert_eq!(

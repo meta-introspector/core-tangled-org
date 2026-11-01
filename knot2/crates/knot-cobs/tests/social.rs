@@ -183,11 +183,24 @@ fn a_social_object_opens_edits_and_erases_through_the_approved_doors_only() {
         "edit, from version that moved on, reads at-uri and current version: {stale:?}"
     );
 
+    let retracted = store.append_approved::<NoteCob>(
+        &home(),
+        created.object,
+        &Approved::signed_by(&author, erased(&nel, produced, 4)).unwrap(),
+        &key,
+        at(4),
+    );
+    assert!(
+        matches!(retracted, Err(CobError::AppendRejected { .. })),
+        "erasing is a collaborator's call, not the stranger author's: {retracted:?}"
+    );
+
+    let collaborator = context(&olaren, &squid, RepoRole::Collaborator);
     store
         .append_approved::<NoteCob>(
             &home(),
             created.object,
-            &Approved::signed_by(&author, erased(&nel, produced, 4)).unwrap(),
+            &Approved::signed_by(&collaborator, erased(&olaren, produced, 4)).unwrap(),
             &key,
             at(4),
         )

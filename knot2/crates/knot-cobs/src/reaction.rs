@@ -32,7 +32,7 @@ crate::social_cob! {
     change = ReactionChange,
     cob = ReactionCob,
     collection = knot_record::reaction::REACTION_COLLECTION,
-    opening = Opening::Contribution,
+    opening = Opening::Reaction,
     stored = decode_stored,
 }
 #[cfg(test)]

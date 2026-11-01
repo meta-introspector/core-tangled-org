@@ -2540,6 +2540,10 @@ fn append_denial(
 ) -> XrpcError {
     match opening {
         Opening::Ownership => XrpcError::forbidden(NOT_LABEL_AUTHORITY),
+        Opening::Contribution if verb == "erase" => XrpcError::forbidden(format!(
+            "Sorry, only a collaborator can erase this {}",
+            noun_of(collection)
+        )),
         _ if !permission.contributes().is_allowed() => XrpcError::forbidden(format!(
             "Sorry, you're {permission}, so you can't {verb} this {}; {COLLABORATE_REMEDY}",
             noun_of(collection)

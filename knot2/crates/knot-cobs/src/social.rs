@@ -42,6 +42,7 @@ pub struct Erasure {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Opening {
     Contribution,
+    Reaction,
     Moderation,
     Ownership,
     Triage,
@@ -50,7 +51,7 @@ pub enum Opening {
 impl Opening {
     pub fn decide(self, permission: ContributionPermission) -> Decision {
         match self {
-            Self::Contribution => permission.contributes(),
+            Self::Contribution | Self::Reaction => permission.contributes(),
             Self::Moderation => Decision::allow_if(
                 permission.contributes().is_allowed() || permission.moderates().is_allowed(),
             ),
@@ -66,7 +67,7 @@ impl Opening {
 
     fn admits_edit(self, permission: ContributionPermission, own: bool) -> bool {
         match self {
-            Self::Contribution | Self::Moderation => {
+            Self::Contribution | Self::Reaction | Self::Moderation => {
                 (own && permission.contributes().is_allowed())
                     || permission.moderates().is_allowed()
             }
@@ -77,7 +78,8 @@ impl Opening {
 
     fn admits_erase(self, permission: ContributionPermission, own: bool) -> bool {
         match self {
-            Self::Contribution | Self::Moderation | Self::Triage => {
+            Self::Contribution => permission.moderates().is_allowed(),
+            Self::Reaction | Self::Moderation | Self::Triage => {
                 own || permission.moderates().is_allowed()
             }
             Self::Ownership => self.decide(permission).is_allowed(),
@@ -831,30 +833,52 @@ mod tests {
     }
 
     #[test]
-    fn an_author_erases_its_own_text_after_the_policy_closed_behind_it() {
+    fn only_a_moderator_erases_contributed_text() {
+        use knot_types::{ContributionPermission, ContributionPolicy};
         let live = replayed(&[opened(1, 1)]);
-        let closed = knot_types::ContributionPermission::new(
+        let erase = erased(1, 1, 2);
+        let open = ContributionPermission::new(
             Blocked::No,
             RepoRole::Stranger,
-            knot_types::ContributionPolicy::Collaborators,
+            ContributionPolicy::Anyone,
         );
         assert_eq!(
-            decide(Opening::Contribution, &live, 1, closed, &edited(1, 1, 2, 2)),
-            Append::Deny,
-            "Stranger who lost their grant doesn't write a new version"
-        );
-        assert_eq!(
-            decide(Opening::Contribution, &live, 1, closed, &erased(1, 1, 2)),
+            decide(Opening::Contribution, &live, 1, open, &edited(1, 1, 2, 2)),
             Append::Allow,
-            "But words are still the author's to take back under any policy"
+            "Stranger still edits the text they wrote"
         );
-        let banned = knot_types::ContributionPermission::new(
+        assert_eq!(
+            decide(Opening::Contribution, &live, 1, open, &erase),
+            Append::Deny,
+            "But erasing it is a collaborator's call, even under an open policy"
+        );
+        assert_eq!(
+            decide(Opening::Reaction, &live, 1, open, &erase),
+            Append::Allow,
+            "A reaction is still the stranger's to take back"
+        );
+        assert_eq!(
+            decide(Opening::Reaction, &live, 2, open, &erase),
+            Append::Deny,
+            "Not somebody else's reaction, though"
+        );
+        let collaborator = ContributionPermission::new(
+            Blocked::No,
+            RepoRole::Collaborator,
+            ContributionPolicy::Collaborators,
+        );
+        assert_eq!(
+            decide(Opening::Contribution, &live, 2, collaborator, &erase),
+            Append::Allow,
+            "Collaborator erases anyone's text"
+        );
+        let banned = ContributionPermission::new(
             Blocked::Yes,
             RepoRole::Stranger,
-            knot_types::ContributionPolicy::Anyone,
+            ContributionPolicy::Anyone,
         );
         assert_eq!(
-            decide(Opening::Contribution, &live, 1, banned, &erased(1, 1, 2)),
+            decide(Opening::Contribution, &live, 1, banned, &erase),
             Append::Deny,
             "A blocked account mustn't write anything, retraction included"
         );

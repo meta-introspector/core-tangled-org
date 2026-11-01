@@ -546,7 +546,11 @@ fn as_author<'a>(author: &'a AccountDid, repo: &'a RepoDid) -> WriteContext<'a> 
     WriteContext::new(
         author,
         repo,
-        ContributionPermission::new(Blocked::No, RepoRole::Stranger, ContributionPolicy::Anyone),
+        ContributionPermission::new(
+            Blocked::No,
+            RepoRole::Collaborator,
+            ContributionPolicy::Anyone,
+        ),
     )
 }
 
