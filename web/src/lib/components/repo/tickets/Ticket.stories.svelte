@@ -70,6 +70,7 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 			onedit={async (input) => {
 				patch = input;
 			}}
+			canDelete
 			ondelete={async () => {
 				throw new Error("no-op");
 			}}

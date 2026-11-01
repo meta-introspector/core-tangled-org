@@ -1046,6 +1046,7 @@
 					onAssigneeChange={(person) => (mockAssignee = person)}
 					onedit={updatePull}
 					ondelete={removePull}
+					canDelete={canPush}
 					reactions={pull.reactions}
 					reactionsAlwaysShow
 					reactionsSummary="always"

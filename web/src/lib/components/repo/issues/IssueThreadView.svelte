@@ -285,6 +285,7 @@
 					onAssigneeChange={assign}
 					onedit={updateIssue}
 					ondelete={removeIssue}
+					canDelete={props.canPush}
 					actionTrail={narrow.current ? trail : undefined}
 					menuItems={narrow.current ? subscribeItem : undefined}
 				/>
