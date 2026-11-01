@@ -260,7 +260,7 @@ func (e *Engine) cleanupState(ctx context.Context, wid models.WorkflowId, state 
 }
 
 func (e *Engine) drainNixCache(ctx context.Context, state *workflowState) error {
-	if e.cfg.NixCache.UploadURL == "" {
+	if state.SubstituterUpload == nil {
 		return nil
 	}
 

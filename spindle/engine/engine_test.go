@@ -74,6 +74,7 @@ func (staticCacheController) Apply(context.Context, CacheUpdate) error {
 type mockEngine struct {
 	mu              sync.Mutex
 	setupCalls      []models.WorkflowId
+	setupTrusted    []bool
 	runStepCalls    []models.WorkflowId
 	runStepSecrets  [][]secrets.UnlockedSecret
 	setupFunc       func(ctx context.Context, wid models.WorkflowId) error
@@ -101,6 +102,7 @@ func (m *mockEngine) InitWorkflow(twf workflow.WorkflowSpec, tpl workflow.Pipeli
 func (m *mockEngine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *models.Workflow, wfLogger models.WorkflowLogger) error {
 	m.mu.Lock()
 	m.setupCalls = append(m.setupCalls, wid)
+	m.setupTrusted = append(m.setupTrusted, wf.TrustedSource)
 	fn := m.setupFunc
 	m.mu.Unlock()
 	if fn != nil {
@@ -326,6 +328,42 @@ func TestStartWorkflowsScopesSecretsToTrustedPipelineRepo(t *testing.T) {
 	}
 	if untrustedSecrets := run(false); len(untrustedSecrets) != 1 || len(untrustedSecrets[0]) != 0 {
 		t.Fatalf("untrusted secrets = %#v", untrustedSecrets)
+	}
+}
+
+func TestStartWorkflowsMarksOnlyTrustedWorkflowsTrusted(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		repoDid syntax.DID
+		trusted bool
+		want    bool
+	}{
+		{"trusted push", "did:plc:repo", true, true},
+		{"untrusted source", "did:plc:repo", false, false},
+		{"trusted source without a repo did", "", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			database := newTestDB(t)
+			defer database.Close()
+			vault, err := secrets.NewSQLiteManager(":memory:")
+			if err != nil {
+				t.Fatal(err)
+			}
+			eng := &mockEngine{}
+			pipeline := &models.Pipeline{
+				RepoDid:       tc.repoDid,
+				TrustedSource: tc.trusted,
+				Workflows: map[models.Engine][]models.Workflow{
+					eng: {{Name: "ci.yml", Steps: []models.Step{mockStep{name: "test"}}}},
+				},
+			}
+			StartWorkflows(slog.Default(), vault, &config.Config{Server: config.Server{LogDir: t.TempDir()}}, nil, nil, database, nil, nil, nil, context.Background(), pipeline, models.PipelineId("3mu2xwiorc2xl"))
+			eng.mu.Lock()
+			defer eng.mu.Unlock()
+			if !slices.Equal(eng.setupTrusted, []bool{tc.want}) {
+				t.Fatalf("setup saw TrustedSource %v, want [%t]", eng.setupTrusted, tc.want)
+			}
+		})
 	}
 }
 

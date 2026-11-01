@@ -19,9 +19,10 @@ import (
 const trustWorkflow = "engine: dummy\naudience: " + oidcTestAudience + "\nwhen:\n  - event: pull_request\n    branch: main\nsteps:\n  - name: hi\n    command: echo hi\n"
 
 type runGrant struct {
-	secrets []string
-	caches  int
-	ref     string
+	secrets       []string
+	caches        int
+	ref           string
+	trustedSource bool
 }
 
 func (g runGrant) trusted() bool {
@@ -63,7 +64,7 @@ func (e *grantEngine) RunStep(_ context.Context, _ models.WorkflowId, w *models.
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.ran = true
-	e.grant = runGrant{caches: len(w.Caches), ref: w.Environment["TANGLED_REF"]}
+	e.grant = runGrant{caches: len(w.Caches), ref: w.Environment["TANGLED_REF"], trustedSource: w.TrustedSource}
 	for _, s := range unlocked {
 		e.grant.secrets = append(e.grant.secrets, s.Key)
 	}
@@ -144,15 +145,15 @@ func (e *trustEnv) retry(t *testing.T, id models.PipelineId) models.PipelineId {
 
 func wantUntrusted(t *testing.T, what string, got runGrant) {
 	t.Helper()
-	if got.trusted() || got.has(models.IDTokenEnvVar) {
-		t.Errorf("%s ran with secrets %v and %d caches, want none: its code isn't the repo's", what, got.secrets, got.caches)
+	if got.trusted() || got.trustedSource || got.has(models.IDTokenEnvVar) {
+		t.Errorf("%s ran with secrets %v, %d caches and TrustedSource %t, want none: its code isn't the repo's", what, got.secrets, got.caches, got.trustedSource)
 	}
 }
 
 func wantTrusted(t *testing.T, what string, got runGrant) {
 	t.Helper()
-	if !got.has("api_key") || !got.has(models.IDTokenEnvVar) || got.caches == 0 {
-		t.Errorf("%s ran with secrets %v and %d caches, want the repo secret, an id token and its caches", what, got.secrets, got.caches)
+	if !got.has("api_key") || !got.has(models.IDTokenEnvVar) || got.caches == 0 || !got.trustedSource {
+		t.Errorf("%s ran with secrets %v, %d caches and TrustedSource %t, want the repo secret, an id token, its caches and TrustedSource", what, got.secrets, got.caches, got.trustedSource)
 	}
 }
 
