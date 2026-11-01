@@ -106,7 +106,11 @@
 </span>
 
 {#key `${addable}:${labels.map((label) => label.name).join()}`}
-	<span {@attach measureRow} aria-hidden="true" class="invisible absolute flex gap-2xs">
+	<span
+		{@attach measureRow}
+		aria-hidden="true"
+		class="invisible fixed top-0 left-0 flex w-max gap-2xs"
+	>
 		{#each labels as label (label.key)}
 			<span class={labelChip({ class: "whitespace-nowrap" })}>{@render labelFace(label)}</span
 			>
