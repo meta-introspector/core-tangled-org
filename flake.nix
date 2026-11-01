@@ -451,6 +451,10 @@
       spindle-nixos-image = imagePkgs.callPackage ./nix/pkgs/spindle-nixos-image.nix {
         nixosSystem = spindleNixosFor imageSystem;
       };
+      spindle-nixos-large-image = self.packages.${system}.spindle-nixos-image.override {
+        vcpus = 6;
+        memoryMiB = 8192;
+      };
       spindle-nixos-image-tarball = imagePkgs.runCommand "spindle-nixos-image-tarball.tar.gz" {} ''
         tar -S -C ${self.packages.${system}.spindle-nixos-image} -h -czf $out .
       '';
