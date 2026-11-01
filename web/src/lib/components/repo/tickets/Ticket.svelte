@@ -51,7 +51,7 @@
 		assignee?: Person;
 		assigneeOptions?: Person[];
 		canEditAssignee?: boolean;
-		onAssigneeChange?: (assignee: Person) => void;
+		onAssigneeChange?: (assignee: Person) => unknown;
 		onedit?: (input: { title: string; body: string; targetBranch?: string }) => Promise<void>;
 		ondelete?: () => Promise<void>;
 		extraActions?: Snippet;
@@ -200,7 +200,8 @@
 				{canEditAssignee}
 				onsubmit={async ({ assignee: picked, ...input }) => {
 					await onedit(input);
-					if (picked?.did && picked.did !== assignee?.did) onAssigneeChange?.(picked);
+					if (picked?.did && picked.did !== assignee?.did)
+						await onAssigneeChange?.(picked);
 					editing = false;
 				}}
 				oncancel={() => (editing = false)}

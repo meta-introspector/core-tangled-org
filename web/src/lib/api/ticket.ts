@@ -79,5 +79,16 @@ export const setTicketLabels = (
 		tangledLabels: labelsOf(keys)
 	}));
 
+export const setTicketAssignees = (
+	agent: OAuthUserAgent,
+	knot: KnotOrigin,
+	from: CobRef,
+	assignees: readonly Did[]
+): Promise<CobRecord<TicketRecord>> =>
+	updateCob<TicketRecord>(agent, knot, from, (current) => ({
+		...current,
+		assignees: assignees.length ? [...assignees] : undefined
+	}));
+
 export const eraseTicket = (agent: OAuthUserAgent, knot: KnotOrigin, from: CobRef): Promise<void> =>
 	eraseCob(agent, knot, from);
