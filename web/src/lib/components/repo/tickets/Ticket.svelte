@@ -54,6 +54,7 @@
 		onAssigneeChange?: (assignee: Person) => unknown;
 		onedit?: (input: { title: string; body: string; targetBranch?: string }) => Promise<void>;
 		ondelete?: () => Promise<void>;
+		canDelete?: boolean;
 		extraActions?: Snippet;
 		extraInfo?: Snippet;
 		actionTrail?: Snippet;
@@ -76,6 +77,7 @@
 		onAssigneeChange,
 		onedit,
 		ondelete,
+		canDelete = false,
 		extraActions,
 		extraInfo,
 		actionTrail,
@@ -129,7 +131,7 @@
 						Edit
 					</DropdownItem>
 				{/if}
-				{#if isAuthor && ondelete}
+				{#if canDelete && ondelete}
 					<DropdownItem
 						icon={Trash2}
 						danger={true}
@@ -140,7 +142,7 @@
 						Delete
 					</DropdownItem>
 				{/if}
-				{#if isAuthor && (onedit || ondelete)}
+				{#if (isAuthor && onedit) || (canDelete && ondelete)}
 					<Separator />
 				{/if}
 				{#if menuItems}
