@@ -247,6 +247,24 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		};
 	};
 
+	const calls = { getRef: 0, mergeCheck: 0 };
+	const countCalls = () => {
+		const mocked = window.fetch;
+		calls.getRef = calls.mergeCheck = 0;
+		window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+			const url = new URL(
+				String(input instanceof Request ? input.url : input),
+				location.href
+			);
+			const name = url.pathname.split(".").at(-1);
+			if (name === "getRef" || name === "mergeCheck") calls[name]++;
+			return mocked(input, init);
+		}) as typeof fetch;
+		return () => {
+			window.fetch = mocked;
+		};
+	};
+
 	const { Story } = defineMeta({
 		title: "Repo/Pulls/PullViewPage",
 		component: PullViewRoute,
@@ -699,6 +717,16 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		await expect(canvas.getByRole("status")).toHaveTextContent(
 			"Could not load subscription state"
 		);
+	}}
+/>
+
+<Story
+	name="Target branch looked up once"
+	beforeEach={countCalls}
+	parameters={{ auth: asReviewer }}
+	play={async () => {
+		await waitFor(() => expect(calls.mergeCheck).toBe(1));
+		await expect(calls.getRef).toBe(1);
 	}}
 />
 

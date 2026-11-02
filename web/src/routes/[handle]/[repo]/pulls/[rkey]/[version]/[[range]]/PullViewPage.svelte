@@ -140,13 +140,25 @@
 		void notifications.markEntityVisited(entityUri);
 	});
 
+	const fetchTargetRef = () => {
+		const repo = data.repo.repoDid;
+		if (!repo) return null;
+		const bobbin = createBobbinClient({
+			serviceUrl: data.publicConfig.bobbinUrl,
+			fetch: globalThis.fetch
+		});
+		return getRef(bobbin, { repo, ref: `refs/heads/${pull.targetBranch}` });
+	};
+	// the merge check and the target branch link share one lookup
+	let targetRef = $derived(fetchTargetRef());
+
 	let mirrorBehind = $state(false);
 	let checkRun = 0;
 	// leaving the page stops a pending retry
 	$effect(() => () => void checkRun++);
 	const check = createLoad(async () => {
 		const run = ++checkRun;
-		if (pullState !== "open" || !data.repo.repoDid || !head) {
+		if (pullState !== "open" || !targetRef || !head) {
 			mirrorBehind = false;
 			return undefined;
 		}
@@ -154,11 +166,7 @@
 			serviceUrl: data.publicConfig.bobbinUrl,
 			fetch: globalThis.fetch
 		});
-		// resolve target branch to raw commit ID
-		const target = await getRef(bobbin, {
-			repo: data.repo.repoDid,
-			ref: `refs/heads/${pull.targetBranch}`
-		});
+		const target = await targetRef;
 		const result = await retryWhileMirrorBehind(
 			() =>
 				mergeCheck(bobbin, {
@@ -255,16 +263,9 @@
 	// let mockTargetBranch = $state<string | undefined>();
 
 	const targetBranchLives = createLoad(async () => {
-		if (!browser || !data.repo.repoDid) return false;
-		const bobbin = createBobbinClient({
-			serviceUrl: data.publicConfig.bobbinUrl,
-			fetch: globalThis.fetch
-		});
+		if (!browser || !targetRef) return false;
 		try {
-			await getRef(bobbin, {
-				repo: data.repo.repoDid,
-				ref: `refs/heads/${pull.targetBranch}`
-			});
+			await targetRef;
 			return true;
 		} catch {
 			return false;
@@ -696,7 +697,8 @@
 			source: { repo: repoDid, commit: head },
 			style: "rebase"
 		}).catch((cause: unknown) => {
-			if (isMirrorBehind(cause)) void check.run();
+			// a fresh target lookup reruns the check
+			if (isMirrorBehind(cause)) targetRef = fetchTargetRef();
 			throw explainMirrorBehind(cause);
 		});
 		await setStatus.run("completed");
