@@ -34,7 +34,8 @@ export const load: PageLoad = async (event) => {
 					.then((list) =>
 						list.filter(
 							(artifact) =>
-								artifact.oid === summary.commitHash || artifact.oid === summary.tagHash
+								artifact.oid === summary.commitHash ||
+								artifact.oid === summary.tagHash
 						)
 					)
 					.catch(() => [])
