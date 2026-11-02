@@ -4,8 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"path/filepath"
 	"testing"
 	"time"
+
+	"tangled.org/core/spindle/quota"
 )
 
 func testCacheEntry(id, hash, state string, createdAt time.Time) CacheEntry {
@@ -57,34 +61,17 @@ func TestInsertCacheEntryWithinQuota(t *testing.T) {
 	}
 }
 
-func TestMarkCacheEntryReadyEvictsOverQuotaOwner(t *testing.T) {
-	ctx := context.Background()
-	d := newTestDB(t)
-	now := time.Now()
-
-	existing := testCacheEntry("existing", "a", "ready", now)
-	existing.SizeBytes = 40
-	insertTestCacheEntry(t, d, existing)
-	pending := testCacheEntry("pending", "b", "pending", now)
-	pending.SizeBytes = 0
-	insertTestCacheEntry(t, d, pending)
-
-	if _, err := d.MarkCacheEntryReady(ctx, pending.ID, 11, 50, now); err != nil {
-		t.Fatalf("over-quota ready should evict LRU instead of failing: %v", err)
+func genericAllocation(t *testing.T, d *DB, id string) (int64, bool) {
+	t.Helper()
+	var amount int64
+	err := d.QueryRow(`select amount from quota_allocations where kind = ? and key = ?`, quota.KindGenericCache, id).Scan(&amount)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false
 	}
-	var state string
-	if err := d.QueryRow(`select state from cache_entries where id = ?`, existing.ID).Scan(&state); err != nil {
+	if err != nil {
 		t.Fatal(err)
 	}
-	if state != "deleting" {
-		t.Fatalf("evicted entry state = %q, want deleting", state)
-	}
-	if err := d.QueryRow(`select state from cache_entries where id = ?`, pending.ID).Scan(&state); err != nil {
-		t.Fatal(err)
-	}
-	if state != "ready" {
-		t.Fatalf("pending entry state = %q, want ready", state)
-	}
+	return amount, true
 }
 
 func cacheEntryState(t *testing.T, d *DB, id string) string {
@@ -115,7 +102,7 @@ func TestMarkCacheEntryReadyEvictsLeastRecentlyUsedOverTotal(t *testing.T) {
 		insertTestCacheEntry(t, d, entry)
 	}
 
-	evicted, err := d.MarkCacheEntryReadyWithChecksum(ctx, pending.ID, 30, "", 0, 100, base.Add(4*time.Minute))
+	evicted, err := d.MarkCacheEntryReadyWithChecksum(ctx, pending.ID, 30, "", nil, 100, base.Add(4*time.Minute))
 	if err != nil {
 		t.Fatalf("save over the total should evict instead of failing: %v", err)
 	}
@@ -151,7 +138,7 @@ func TestMarkCacheEntryReadyRefusesWhatCannotFitTheTotal(t *testing.T) {
 			pending.SizeBytes = 0
 			insertTestCacheEntry(t, d, pending)
 
-			if _, err := d.MarkCacheEntryReadyWithChecksum(ctx, pending.ID, tt.size, "", 0, 50, now); !errors.Is(err, sql.ErrNoRows) {
+			if _, err := d.MarkCacheEntryReadyWithChecksum(ctx, pending.ID, tt.size, "", nil, 50, now); !errors.Is(err, sql.ErrNoRows) {
 				t.Fatalf("MarkCacheEntryReady error = %v, want sql.ErrNoRows", err)
 			}
 			if got := cacheEntryState(t, d, existing.ID); got != "ready" {
@@ -166,12 +153,12 @@ func TestMarkCacheEntryReadyRefusesWhatCannotFitTheTotal(t *testing.T) {
 
 func TestRefusedSaveInBatchKeepsOldCache(t *testing.T) {
 	for _, tt := range []struct {
-		name               string
-		maxBytes, maxTotal int64
-		size               int64
+		name              string
+		userLimit, maxTot int64
+		size              int64
 	}{
-		{name: "over the owner cap", maxBytes: 30, size: 40},
-		{name: "over the total cap", maxBytes: 30, maxTotal: 50, size: 25},
+		{name: "bigger than the user limit", userLimit: 30, size: 40},
+		{name: "over the total cap", userLimit: 30, maxTot: 50, size: 25},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -188,7 +175,7 @@ func TestRefusedSaveInBatchKeepsOldCache(t *testing.T) {
 			}
 
 			if err := d.ApplyEventBatch(nil, func(tx *EventBatchTx) error {
-				superseded, ready, err := tx.MarkCacheEntryReadyWithChecksum(ctx, pending.ID, tt.size, "", tt.maxBytes, tt.maxTotal, base.Add(3*time.Minute))
+				superseded, ready, err := tx.MarkCacheEntryReadyWithChecksum(ctx, pending.ID, tt.size, "", NewQuotaStore(d, cacheDefaults(tt.userLimit, 0)), tt.maxTot, base.Add(3*time.Minute))
 				if err != nil {
 					return err
 				}
@@ -208,6 +195,9 @@ func TestRefusedSaveInBatchKeepsOldCache(t *testing.T) {
 			found, err := d.FindCacheEntry(ctx, old.RepoDID, old.Engine, old.CacheKey, old.CacheHash)
 			if err != nil || found.ID != old.ID {
 				t.Fatalf("restore lookup = %+v, %v; want %q", found, err, old.ID)
+			}
+			if _, ok := genericAllocation(t, d, pending.ID); ok {
+				t.Fatal("a refused save committed in the batch kept its charge")
 			}
 		})
 	}
@@ -258,14 +248,14 @@ func TestMarkCacheEntryReadySupersedesMatchingReady(t *testing.T) {
 	insertTestCacheEntry(t, d, first)
 	insertTestCacheEntry(t, d, second)
 
-	superseded, err := d.MarkCacheEntryReady(ctx, first.ID, 100, 0, base.Add(2*time.Second))
+	superseded, err := d.MarkCacheEntryReady(ctx, first.ID, 100, nil, base.Add(2*time.Second))
 	if err != nil {
 		t.Fatalf("mark first ready: %v", err)
 	}
 	if len(superseded) != 0 {
 		t.Fatalf("first completion superseded %d entries, want none", len(superseded))
 	}
-	superseded, err = d.MarkCacheEntryReady(ctx, second.ID, 200, 0, base.Add(3*time.Second))
+	superseded, err = d.MarkCacheEntryReady(ctx, second.ID, 200, nil, base.Add(3*time.Second))
 	if err != nil {
 		t.Fatalf("mark second ready: %v", err)
 	}
@@ -301,7 +291,7 @@ func TestMarkCacheEntryReadyConcurrentCompletions(t *testing.T) {
 		entry := entry
 		go func() {
 			<-start
-			superseded, err := d.MarkCacheEntryReady(ctx, entry.ID, 100, 0, base.Add(2*time.Second))
+			superseded, err := d.MarkCacheEntryReady(ctx, entry.ID, 100, nil, base.Add(2*time.Second))
 			results <- result{superseded: superseded, err: err}
 		}()
 	}
@@ -404,7 +394,7 @@ func TestCacheEntryClaim(t *testing.T) {
 	if err := d.TouchCacheEntry(ctx, entry.ID, base.Add(2*time.Minute)); err != nil {
 		t.Fatalf("TouchCacheEntry while deleting: %v", err)
 	}
-	if _, err := d.MarkCacheEntryReady(ctx, entry.ID, 999, 0, base.Add(3*time.Minute)); !errors.Is(err, sql.ErrNoRows) {
+	if _, err := d.MarkCacheEntryReady(ctx, entry.ID, 999, nil, base.Add(3*time.Minute)); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("MarkCacheEntryReady while deleting error = %v, want sql.ErrNoRows", err)
 	}
 	var state string
@@ -445,6 +435,86 @@ func TestCacheEntryDelete(t *testing.T) {
 	}
 	if _, err := d.FindCacheEntry(ctx, entry.RepoDID, entry.Engine, entry.CacheKey, entry.CacheHash); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("find deleted error = %v, want sql.ErrNoRows", err)
+	}
+}
+
+func TestUpgradeChargesExistingCacheEntries(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "spindle.db")
+	ctx := context.Background()
+	d, err := Make(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	for _, entry := range []CacheEntry{
+		testCacheEntry("ready", "a", "ready", now),
+		testCacheEntry("deleting", "b", "deleting", now),
+		testCacheEntry("pending", "c", "pending", now),
+	} {
+		entry.SizeBytes = 100
+		insertTestCacheEntry(t, d, entry)
+	}
+	if _, err := d.Exec(`delete from migrations where name = 'generic-cache-allocations'`); err != nil {
+		t.Fatal(err)
+	}
+	d.Close()
+
+	d, err = Make(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	for id, want := range map[string]bool{"ready": true, "deleting": true, "pending": false} {
+		if amount, ok := genericAllocation(t, d, id); ok != want || ok && amount != 100 {
+			t.Fatalf("%s charged (%d, %t), want %t", id, amount, ok, want)
+		}
+	}
+	usage, err := NewQuotaStore(d, nil).ListUsage(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var user int64
+	for _, u := range usage {
+		if u.Scope == quota.ScopeUser && u.DID == "did:plc:owner" && u.Resource == quota.ResourceCacheStorageBytes {
+			user = u.Used
+		}
+	}
+	if user != 200 {
+		t.Fatalf("owner cache usage = %d, want 200", user)
+	}
+}
+
+func TestCacheEntryDeletesDropTheirCharge(t *testing.T) {
+	ctx := context.Background()
+	d := newTestDB(t)
+	qs := NewQuotaStore(d, nil)
+	now := time.Now()
+	for _, id := range []string{"by-id", "by-key", "kept"} {
+		insertTestCacheEntry(t, d, testCacheEntry(id, id, "pending", now))
+		if _, err := d.MarkCacheEntryReady(ctx, id, 10, qs, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := d.Exec(`
+		insert into quota_allocations (repo_did, resource, kind, key, amount) values (?, ?, ?, ?, 7)`,
+		"did:plc:repo", quota.ResourceCacheStorageBytes, quota.KindNixCache, "by-id"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := d.DeleteCacheEntry(ctx, "by-id"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.DeleteCacheEntriesByStorageKey(ctx, "objects/by-key"); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[string]bool{"by-id": false, "by-key": false, "kept": true} {
+		if _, ok := genericAllocation(t, d, id); ok != want {
+			t.Fatalf("%s charged = %t, want %t", id, ok, want)
+		}
+	}
+	var nix int
+	if err := d.QueryRow(`select count(*) from quota_allocations where kind = ?`, quota.KindNixCache).Scan(&nix); err != nil || nix != 1 {
+		t.Fatalf("nix allocations = %d (%v), want the one with the same key kept", nix, err)
 	}
 }
 
@@ -535,5 +605,68 @@ func TestCacheObjectDeletionQueuePersistsUntilCompleted(t *testing.T) {
 	}
 	if len(keys) != 0 {
 		t.Fatalf("completed deletion remained queued: %v", keys)
+	}
+}
+
+func TestReplacingACacheEntryChargesOnlyTheNewOne(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		unrelated int64
+		allowed   bool
+	}{
+		{name: "fits once the old entry is gone", unrelated: 40, allowed: true},
+		{name: "past twice the limit even without the old entry", unrelated: 60, allowed: false},
+	} {
+		for _, batch := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s batch=%t", tt.name, batch), func(t *testing.T) {
+				ctx := context.Background()
+				d := newTestDB(t)
+				qs := NewQuotaStore(d, cacheDefaults(50, 0))
+				now := time.Now()
+				old := testCacheEntry("old", "same", "pending", now)
+				insertTestCacheEntry(t, d, old)
+				if _, err := d.MarkCacheEntryReady(ctx, old.ID, 45, qs, now); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := d.Exec(`
+					insert into quota_allocations (repo_did, resource, kind, key, amount) values (?, ?, ?, 'unrelated', ?)`,
+					old.RepoDID, quota.ResourceCacheStorageBytes, quota.KindNixCache, tt.unrelated); err != nil {
+					t.Fatal(err)
+				}
+				pending := testCacheEntry("new", "same", "pending", now.Add(time.Second))
+				insertTestCacheEntry(t, d, pending)
+
+				var ready bool
+				if batch {
+					if err := d.ApplyEventBatch(nil, func(tx *EventBatchTx) error {
+						var err error
+						_, ready, err = tx.MarkCacheEntryReadyWithChecksum(ctx, pending.ID, 50, "", qs, 0, now)
+						return err
+					}); err != nil {
+						t.Fatal(err)
+					}
+				} else {
+					_, err := d.MarkCacheEntryReady(ctx, pending.ID, 50, qs, now)
+					if err != nil && !errors.Is(err, sql.ErrNoRows) {
+						t.Fatal(err)
+					}
+					ready = err == nil
+				}
+				if ready != tt.allowed {
+					t.Fatalf("replacement ready = %t, want %t", ready, tt.allowed)
+				}
+				oldCharge, oldCharged := genericAllocation(t, d, old.ID)
+				_, newCharged := genericAllocation(t, d, pending.ID)
+				if tt.allowed && (oldCharged || !newCharged) {
+					t.Fatalf("old charged %t, new charged %t; want only the new one", oldCharged, newCharged)
+				}
+				if !tt.allowed && (!oldCharged || oldCharge != 45 || newCharged || cacheEntryState(t, d, old.ID) != "ready") {
+					t.Fatalf("refused replacement left old charged (%d, %t) in %s and new charged %t; want the old entry as it was", oldCharge, oldCharged, cacheEntryState(t, d, old.ID), newCharged)
+				}
+				if err := d.DeleteCacheEntry(ctx, old.ID); err != nil {
+					t.Fatalf("deleting the replaced entry: %v", err)
+				}
+			})
+		}
 	}
 }

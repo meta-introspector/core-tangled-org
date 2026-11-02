@@ -19,6 +19,7 @@ import (
 
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/storage"
 	"tangled.org/core/workflow"
 )
@@ -178,9 +179,9 @@ func TestCachePlanPreservesRestoreAtEntryQuota(t *testing.T) {
 
 	controller := NewLocalCacheController(
 		d,
+		nil,
 		&fakeStorage{objects: map[string][]byte{old.StorageKey: []byte("archive")}},
 		"",
-		0,
 		1,
 		0,
 		discardLogger,
@@ -202,7 +203,7 @@ func TestScheduledCacheRestoresPushCacheOnSameRef(t *testing.T) {
 	d := newCacheTestDB(t)
 	repoDid, _ := addCacheTestRepo(t, d)
 	base := &fakeStorage{objects: make(map[string][]byte)}
-	controller := NewLocalCacheController(d, base, "", 0, 0, 0, discardLogger)
+	controller := NewLocalCacheController(d, nil, base, "", 0, 0, discardLogger)
 	wf := &models.Workflow{
 		Name: "build.yml", Engine: "microvm",
 		Caches: []models.CacheEntry{{Key: "deps", Paths: []string{"deps"}}},
@@ -276,9 +277,9 @@ func TestCachePlanKeepsPendingEntryThroughWorkflowDeadline(t *testing.T) {
 
 	controller := NewLocalCacheController(
 		d,
+		nil,
 		&fakeStorage{objects: make(map[string][]byte)},
 		"",
-		0,
 		0,
 		0,
 		discardLogger,
@@ -399,7 +400,7 @@ func TestTrackedCacheStoreSaveLifecycle(t *testing.T) {
 	pending := cacheTestEntry("save", "did:plc:repo", "microvm", "deps", "hash", "pending", time.Now())
 	insertCacheTestEntry(t, d, pending)
 	base := &fakeStorage{objects: map[string][]byte{old.StorageKey: []byte("old")}}
-	controller := NewLocalCacheController(d, base, "", 0, 0, 0, discardLogger)
+	controller := NewLocalCacheController(d, nil, base, "", 0, 0, discardLogger)
 	store := newTrackedCacheStore(base, controller, discardLogger, []models.CacheBinding{{
 		Key: "deps", Hash: "hash", SaveID: pending.ID, SaveKey: pending.StorageKey,
 	}})
@@ -424,31 +425,96 @@ func TestTrackedCacheStoreSaveLifecycle(t *testing.T) {
 	}
 }
 
-func TestTrackedCacheStoreRejectsOverQuotaSave(t *testing.T) {
+func genericCharged(t *testing.T, d *db.DB, id string) bool {
+	t.Helper()
+	var n int
+	if err := d.QueryRow(`select count(*) from quota_allocations where kind = ? and key = ?`, quota.KindGenericCache, id).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n > 0
+}
+
+func TestDeletedCachesLeaveNoCharge(t *testing.T) {
 	ctx := context.Background()
 	d := newCacheTestDB(t)
-	existing := cacheTestEntry("existing", "did:plc:repo", "microvm", "deps", "old", "ready", time.Now())
-	existing.SizeBytes = 4
-	insertCacheTestEntry(t, d, existing)
-	pending := cacheTestEntry("save", "did:plc:repo", "microvm", "deps", "new", "pending", time.Now())
-	pending.SizeBytes = 0
+	qs := db.NewQuotaStore(d, nil)
+	old := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
+	entry := cacheTestEntry("charged", "did:plc:repo", "microvm", "deps", "hash", "pending", old)
+	insertCacheTestEntry(t, d, entry)
+	if _, err := d.MarkCacheEntryReady(ctx, entry.ID, 7, qs, old); err != nil || !genericCharged(t, d, entry.ID) {
+		t.Fatalf("mark ready: %v", err)
+	}
+	pending := cacheTestEntry("save", entry.RepoDID, entry.Engine, entry.CacheKey, entry.CacheHash, "pending", time.Now())
 	insertCacheTestEntry(t, d, pending)
-
-	base := &fakeStorage{objects: map[string][]byte{existing.StorageKey: []byte("kept")}}
-	controller := NewLocalCacheController(d, base, "", 4, 0, 0, discardLogger)
-	store := newTrackedCacheStore(base, controller, discardLogger, []models.CacheBinding{{
-		Key: "deps", SaveID: pending.ID, SaveKey: pending.StorageKey,
+	base := &fakeStorage{objects: map[string][]byte{entry.StorageKey: []byte("charged")}}
+	store := newTrackedCacheStore(base, NewLocalCacheController(d, qs, base, "", 0, 0, discardLogger), discardLogger, []models.CacheBinding{{
+		Key: "deps", Hash: "hash", SaveID: pending.ID, SaveKey: pending.StorageKey,
 	}})
+	if err := store.Put(ctx, pending.StorageKey, strings.NewReader("new")); err != nil {
+		t.Fatal(err)
+	}
+	if cacheTestEntryExists(t, d, entry.ID) || genericCharged(t, d, entry.ID) || !genericCharged(t, d, pending.ID) {
+		t.Fatal("superseded cache kept its charge or new generation lacks one")
+	}
+	if err := d.ApplyEventBatch(nil, func(tx *db.EventBatchTx) error {
+		return tx.QueueCacheObjectDeletion(ctx, pending.StorageKey, time.Now())
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PruneCaches(ctx, d, base, time.Now(), 0, time.Hour, 0, 1); err != nil {
+		t.Fatal(err)
+	}
+	if cacheTestEntryExists(t, d, pending.ID) || genericCharged(t, d, pending.ID) {
+		t.Fatal("pruned cache left its row or charge")
+	}
+}
 
-	if err := store.Put(ctx, pending.StorageKey, strings.NewReader("x")); err == nil {
-		t.Fatal("over-quota cache save succeeded")
+func TestTrackedCacheStoreRefusesSavePastTwiceTheQuota(t *testing.T) {
+	ctx := context.Background()
+	d := newCacheTestDB(t)
+	qs := db.NewQuotaStore(d, quota.Defaults{
+		quota.ScopeUser: {quota.ResourceCacheStorageBytes: 4},
+		quota.ScopeRepo: {quota.ResourceCacheStorageBytes: 4},
+	})
+	base := &fakeStorage{objects: map[string][]byte{}}
+	controller := NewLocalCacheController(d, qs, base, "", 0, 0, discardLogger)
+	save := func(id, hash, payload string) error {
+		pending := cacheTestEntry(id, "did:plc:repo", "microvm", "deps", hash, "pending", time.Now())
+		insertCacheTestEntry(t, d, pending)
+		store := newTrackedCacheStore(base, controller, discardLogger, []models.CacheBinding{{
+			Key: "deps", SaveID: pending.ID, SaveKey: pending.StorageKey,
+		}})
+		defer store.cleanup(ctx)
+		return store.Put(ctx, pending.StorageKey, strings.NewReader(payload))
 	}
-	store.cleanup(ctx)
-	if base.has(pending.StorageKey) || cacheTestEntryExists(t, d, pending.ID) {
-		t.Fatal("over-quota save left an object or metadata")
+
+	if err := save("huge", "huge", "too large"); !errors.Is(err, ErrCacheObjectTooLarge) || base.has("objects/huge") {
+		t.Fatalf("save over quota = %v, want %v with no object", err, ErrCacheObjectTooLarge)
 	}
-	if !base.has(existing.StorageKey) || !cacheTestEntryExists(t, d, existing.ID) {
-		t.Fatal("over-quota save removed the existing cache")
+	for _, id := range []string{"a", "b"} {
+		if err := save(id, id, "abc"); err != nil {
+			t.Fatalf("save %s within twice the quota: %v", id, err)
+		}
+	}
+	if err := save("c", "c", "abc"); err == nil {
+		t.Fatal("save past twice the quota succeeded")
+	}
+	if base.has("objects/c") || cacheTestEntryExists(t, d, "c") {
+		t.Fatal("refused save left an object or metadata")
+	}
+	for _, id := range []string{"a", "b"} {
+		if !cacheTestEntryExists(t, d, id) {
+			t.Fatalf("refused save removed %s", id)
+		}
+	}
+	usage, err := qs.ListUsage(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range usage {
+		if u.Scope == quota.ScopeUser && u.Resource == quota.ResourceCacheStorageBytes && u.Used != 6 {
+			t.Fatalf("user cache usage = %d, want 6", u.Used)
+		}
 	}
 }
 
@@ -458,7 +524,7 @@ func TestTrackedCacheStoreStopsSaveLargerThanTotal(t *testing.T) {
 	pending := cacheTestEntry("save", "did:plc:repo", "microvm", "deps", "new", "pending", time.Now())
 	insertCacheTestEntry(t, d, pending)
 	base := &fakeStorage{objects: map[string][]byte{}}
-	controller := NewLocalCacheController(d, base, "", 0, 0, 4, discardLogger)
+	controller := NewLocalCacheController(d, nil, base, "", 0, 4, discardLogger)
 	store := newTrackedCacheStore(base, controller, discardLogger, []models.CacheBinding{{
 		Key: "deps", SaveID: pending.ID, SaveKey: pending.StorageKey,
 	}})
@@ -478,7 +544,7 @@ func TestTrackedCacheStoreRestoreTouchesEntry(t *testing.T) {
 	entry := cacheTestEntry("restore", "did:plc:repo", "microvm", "deps", "hash", "ready", old)
 	insertCacheTestEntry(t, d, entry)
 	base := &fakeStorage{objects: map[string][]byte{entry.StorageKey: []byte("archive")}}
-	controller := NewLocalCacheController(d, base, "", 0, 0, 0, discardLogger)
+	controller := NewLocalCacheController(d, nil, base, "", 0, 0, discardLogger)
 	store := newTrackedCacheStore(base, controller, discardLogger, []models.CacheBinding{{
 		RestoreID: entry.ID, RestoreKey: entry.StorageKey,
 	}})
@@ -510,7 +576,7 @@ func TestTrackedCacheStoreFailedPutCleanup(t *testing.T) {
 	base := &fakeStorage{objects: make(map[string][]byte), putErr: putErr}
 	pending := cacheTestEntry("save", "did:plc:repo", "microvm", "deps", "", "pending", time.Now())
 	insertCacheTestEntry(t, d, pending)
-	controller := NewLocalCacheController(d, base, "", 0, 0, 0, discardLogger)
+	controller := NewLocalCacheController(d, nil, base, "", 0, 0, discardLogger)
 	store := newTrackedCacheStore(base, controller, discardLogger, []models.CacheBinding{{
 		Key: "deps", SaveID: pending.ID, SaveKey: pending.StorageKey,
 	}})
@@ -747,7 +813,7 @@ func TestCacheLookupAcrossRuns(t *testing.T) {
 				heads[did] = commits[did](map[string]string{"go.sum": "v1"})
 			}
 			base := &fakeStorage{objects: make(map[string][]byte)}
-			controller := NewLocalCacheController(d, base, repoDir, 0, 0, 0, discardLogger)
+			controller := NewLocalCacheController(d, nil, base, repoDir, 0, 0, discardLogger)
 			plan := func(r cacheRun) models.CacheBinding {
 				if r.commit != nil {
 					heads[r.repo] = commits[r.repo](r.commit)
@@ -787,7 +853,7 @@ func TestCacheSaveSupersedesThePreviousCommit(t *testing.T) {
 	repoDir := t.TempDir()
 	commit := cacheTestCommitter(t, repoDir, repoDid.String())
 	base := &fakeStorage{objects: make(map[string][]byte)}
-	controller := NewLocalCacheController(d, base, repoDir, 0, 0, 0, discardLogger)
+	controller := NewLocalCacheController(d, nil, base, repoDir, 0, 0, discardLogger)
 	caches := []models.CacheEntry{{Key: "deps", Hash: []string{"go.sum"}, Paths: []string{"deps"}}}
 
 	first := planRun(t, controller, repoDid, "build.yml", "refs/heads/main", "main", commit(map[string]string{"go.sum": "v1", "main.go": "a"}), caches)

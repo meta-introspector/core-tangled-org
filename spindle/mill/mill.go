@@ -51,16 +51,16 @@ func protoErrf(format string, args ...any) error {
 
 type Config struct {
 	// mill appends live-tailed executor lines here so logview can follow running remote jobs
-	LogDir                string
-	MaxPending            int
-	ReconnectGrace        time.Duration
-	CacheStoreID          string
-	CacheMaxBytesPerOwner int64
-	CacheMaxBytes         int64
-	JobTimeout            time.Duration
-	BidTimeout            time.Duration
-	TopK                  int
-	CancelAckTimeout      time.Duration
+	LogDir           string
+	MaxPending       int
+	ReconnectGrace   time.Duration
+	CacheStoreID     string
+	CacheQuota       *db.QuotaStore
+	CacheMaxBytes    int64
+	JobTimeout       time.Duration
+	BidTimeout       time.Duration
+	TopK             int
+	CancelAckTimeout time.Duration
 	// teardown can take minutes after the cancel is acknowledged
 	CancelTeardownTimeout time.Duration
 	// bounds time spent deleting an object from the shared cache
@@ -1654,7 +1654,7 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 							update.GetId(),
 							actualSize,
 							update.GetChecksum(),
-							m.cfg.CacheMaxBytesPerOwner,
+							m.cfg.CacheQuota,
 							m.cfg.CacheMaxBytes,
 							at,
 						)
@@ -2355,7 +2355,7 @@ func (m *Mill) reserveRemoteQuota(s *millSession, req *millv1.QuotaRequest) (quo
 
 func remoteQuotaPolicy(req *millv1.QuotaRequest) (quota.Kind, quota.Resources, error) {
 	kind := quota.Kind(req.GetKind())
-	if kind != quota.KindNixCache && kind != quota.KindGenericCache {
+	if kind != quota.KindNixCache {
 		return "", nil, fmt.Errorf("unsupported remote quota kind %q", req.GetKind())
 	}
 	resources := req.GetResources()

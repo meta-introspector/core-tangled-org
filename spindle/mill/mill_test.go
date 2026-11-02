@@ -3,6 +3,7 @@ package mill
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
 	"io"
 	"log/slog"
@@ -14,6 +15,7 @@ import (
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/storage"
 
 	millproto "tangled.org/core/spindle/mill/proto"
@@ -1013,6 +1015,117 @@ func TestCacheStoredEvictsColdEntryOverTotal(t *testing.T) {
 	}
 	waitForCacheDeletion(t, cache, nil, cold.StorageKey)
 }
+func millGenericCharge(t *testing.T, bdb *db.DB, id string) (int64, bool) {
+	t.Helper()
+	var amount int64
+	err := bdb.QueryRow(`select amount from quota_allocations where kind = ? and key = ?`, quota.KindGenericCache, id).Scan(&amount)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return amount, true
+}
+
+func storeCacheThroughMill(t *testing.T, limit int64, reported int64) (*db.DB, storage.Storage, db.CacheEntry, db.CacheEntry) {
+	t.Helper()
+	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
+	m.cfg.CacheQuota = db.NewQuotaStore(bdb, quota.Defaults{quota.ScopeRepo: {quota.ResourceCacheStorageBytes: limit}})
+	cache, err := storage.NewDisk(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.AttachCache(cache)
+
+	at := time.Date(2026, 8, 11, 20, 0, 0, 0, time.UTC)
+	old := db.CacheEntry{
+		ID: "old", StorageKey: "objects/old", OwnerDID: "did:plc:owner",
+		RepoDID: "did:plc:repo", Engine: "dummy", CacheKey: "deps", CacheHash: "hash",
+		State: "pending", CreatedAt: at.Add(-time.Hour), LastUsedAt: at.Add(-time.Hour),
+	}
+	pending := old
+	pending.ID, pending.StorageKey, pending.CreatedAt, pending.LastUsedAt = "pending", "objects/pending", at, at
+	for _, entry := range []db.CacheEntry{old, pending} {
+		if err := bdb.InsertCacheEntry(context.Background(), entry); err != nil {
+			t.Fatal(err)
+		}
+		if err := cache.Put(context.Background(), entry.StorageKey, strings.NewReader(entry.ID)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := bdb.MarkCacheEntryReady(context.Background(), old.ID, 3, m.cfg.CacheQuota, at); err != nil {
+		t.Fatal(err)
+	}
+
+	sess := newSession("node-1", "inc-1", nil, nopEncoder(), discardLogger())
+	m.attachSession(sess)
+	owned := newLease("lease-1", "node-1", "inc-1", "dummy")
+	owned.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
+	if err := m.persistLease(owned, leaseRowRunning); err != nil {
+		t.Fatal(err)
+	}
+	if err := bdb.SaveMillCacheCapabilities(owned.id, []db.MillCacheCapability{
+		{Action: "save", CacheID: pending.ID, StorageKey: pending.StorageKey},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	m.leases[owned.id] = owned
+	m.mu.Unlock()
+	if err := m.onEventBatch(sess, &millv1.EventBatch{
+		Epoch: sess.epoch,
+		Events: []*millv1.Event{{
+			Seqno: 1, LeaseId: owned.id,
+			Payload: &millv1.Event_CacheUpdate{CacheUpdate: &millv1.CacheUpdate{
+				Action: millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_STORED, Id: pending.ID, SizeBytes: reported,
+			}},
+		}},
+	}); err != nil {
+		t.Fatalf("onEventBatch: %v", err)
+	}
+	return bdb, cache, old, pending
+}
+
+func TestCacheStoredChargesTheSizeTheMillMeasured(t *testing.T) {
+	bdb, cache, old, pending := storeCacheThroughMill(t, 100, 1)
+
+	if amount, ok := millGenericCharge(t, bdb, pending.ID); !ok || amount != int64(len(pending.ID)) {
+		t.Fatalf("stored cache charged (%d, %t), want the %d bytes in the store", amount, ok, len(pending.ID))
+	}
+	waitForCacheDeletion(t, cache, nil, old.StorageKey)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if _, ok := millGenericCharge(t, bdb, old.ID); !ok {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the superseded cache was deleted but kept its charge")
+		}
+	}
+}
+
+func TestCacheStoredBiggerThanTheQuotaIsRefused(t *testing.T) {
+	bdb, cache, old, pending := storeCacheThroughMill(t, 5, 0)
+
+	if _, ok := millGenericCharge(t, bdb, pending.ID); ok {
+		t.Fatal("refused save kept a charge")
+	}
+	if found, err := bdb.FindCacheEntry(context.Background(), old.RepoDID, old.Engine, old.CacheKey, old.CacheHash); err != nil || found.ID != old.ID {
+		t.Fatalf("restore lookup = %+v, %v; want the old cache kept", found, err)
+	}
+	waitForCacheDeletion(t, cache, bdb, pending.StorageKey)
+}
+
+func TestExecutorsCannotReserveCacheEntryQuota(t *testing.T) {
+	_, _, err := remoteQuotaPolicy(&millv1.QuotaRequest{
+		Kind:      string(quota.KindGenericCache),
+		Resources: map[string]int64{quota.ResourceCacheStorageBytes: 1},
+	})
+	if err == nil {
+		t.Fatal("an executor reserved quota for a cache entry, which only the mill charges")
+	}
+}
+
 func TestCacheUpdateCannotDeleteUnplannedObject(t *testing.T) {
 	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
 	cache, err := storage.NewDisk(t.TempDir())
