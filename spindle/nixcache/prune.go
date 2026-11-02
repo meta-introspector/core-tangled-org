@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"tangled.org/core/spindle/db"
@@ -35,10 +36,10 @@ type Attic interface {
 }
 
 // Pruner evicts least recently used paths that nothing in the cache references.
+// it trims to MaxBytes and Retention itself. quota.Evictor trims repos and users through it
 type Pruner struct {
 	Index     Index
 	Attic     Attic
-	Limits    Limits
 	MaxBytes  int64
 	Retention time.Duration
 	// keeps a running workflow's fetched paths from being evicted under it. Grants stretches it to the longest live token
@@ -118,7 +119,8 @@ func (p *Pruner) Prune(ctx context.Context) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	evicted, failed, down, retryErr := p.evict(ctx, stuck)
+	retried, failed, down, retryErr := p.evict(ctx, stuck)
+	evicted := len(retried)
 	if down {
 		return evicted, retryErr
 	}
@@ -135,13 +137,13 @@ func (p *Pruner) Prune(ctx context.Context) (int, error) {
 	if err != nil {
 		return evicted, errors.Join(retryErr, err)
 	}
-	n, _, _, err := p.evict(ctx, marked)
-	return evicted + n, errors.Join(retryErr, err)
+	gone, _, _, err := p.evict(ctx, marked)
+	return evicted + len(gone), errors.Join(retryErr, err)
 }
 
 // pick returns its cutoff because marking has to skip rows used after it.
 func (p *Pruner) pick(ctx context.Context) ([]db.NixObjectRow, time.Time, error) {
-	byRepo, byOwner, total, err := p.Index.NixCacheUsage(ctx)
+	_, _, total, err := p.Index.NixCacheUsage(ctx)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
@@ -154,12 +156,8 @@ func (p *Pruner) pick(ctx context.Context) ([]db.NixObjectRow, time.Time, error)
 
 	var picked []db.NixObjectRow
 	chosen := map[string]bool{}
-	take := func(f db.NixEvictFilter, usedBefore time.Time, need int64) error {
-		rows, err := p.Index.NixEvictable(ctx, f, usedBefore, evictBatch+len(chosen))
-		if err != nil {
-			return err
-		}
-		var freed int64
+	take := func(usedBefore time.Time, need int64) error {
+		rows, err := p.Index.NixEvictable(ctx, db.NixEvictFilter{}, usedBefore, evictBatch+len(chosen))
 		for _, row := range rows {
 			if need <= 0 {
 				break
@@ -167,43 +165,19 @@ func (p *Pruner) pick(ctx context.Context) ([]db.NixObjectRow, time.Time, error)
 			if key := quota.NixCacheKey(row.Cache, row.StoreHash); !chosen[key] {
 				chosen[key] = true
 				picked = append(picked, row)
-				freed += row.NarSize
-				byRepo[row.RepoDID] -= row.NarSize
-				byOwner[row.OwnerDID] -= row.NarSize
-				total -= row.NarSize
+				need -= row.NarSize
 			}
 		}
 		return err
 	}
 
-	for _, scope := range []struct {
-		scope  quota.Scope
-		used   map[string]int64
-		filter func(did string) db.NixEvictFilter
-	}{
-		{quota.ScopeRepo, byRepo, func(did string) db.NixEvictFilter { return db.NixEvictFilter{RepoDID: did} }},
-		{quota.ScopeUser, byOwner, func(did string) db.NixEvictFilter { return db.NixEvictFilter{OwnerDID: did} }},
-	} {
-		for _, did := range slices.Sorted(maps.Keys(scope.used)) {
-			limit, err := p.Limits.LimitFor(ctx, scope.scope, did, quota.ResourceCacheStorageBytes)
-			if err != nil {
-				return nil, time.Time{}, fmt.Errorf("resolving the cache storage limit of %s: %w", did, err)
-			}
-			if limit == nil || scope.used[did] <= *limit {
-				continue
-			}
-			if err := take(scope.filter(did), spared, scope.used[did]-*limit); err != nil {
-				return nil, time.Time{}, err
-			}
-		}
-	}
 	if p.MaxBytes > 0 && total > p.MaxBytes {
-		if err := take(db.NixEvictFilter{}, spared, total-p.MaxBytes); err != nil {
+		if err := take(spared, total-p.MaxBytes); err != nil {
 			return nil, time.Time{}, err
 		}
 	}
 	if p.Retention > 0 {
-		if err := take(db.NixEvictFilter{}, minTime(spared, now.Add(-p.Retention)), math.MaxInt64); err != nil {
+		if err := take(minTime(spared, now.Add(-p.Retention)), math.MaxInt64); err != nil {
 			return nil, time.Time{}, err
 		}
 	}
@@ -218,7 +192,7 @@ func minTime(a, b time.Time) time.Time {
 }
 
 // rows left unfinished stay evicting and the next pass retries them.
-func (p *Pruner) evict(ctx context.Context, rows []db.NixObjectRow) (evicted int, failed map[string]bool, down bool, err error) {
+func (p *Pruner) evict(ctx context.Context, rows []db.NixObjectRow) (gone []db.NixObjectRow, failed map[string]bool, down bool, err error) {
 	byCache := map[string][]db.NixObjectRow{}
 	for _, row := range rows {
 		byCache[row.Cache] = append(byCache[row.Cache], row)
@@ -231,14 +205,84 @@ func (p *Pruner) evict(ctx context.Context, rows []db.NixObjectRow) (evicted int
 				errs = append(errs, fmt.Errorf("evicting from %s: %w", cache, err))
 				failed[cache] = true
 				if unreachable(err) {
-					return evicted, failed, true, errors.Join(errs...)
+					return gone, failed, true, errors.Join(errs...)
 				}
 				break
 			}
-			evicted += len(batch)
+			gone = append(gone, batch...)
 		}
 	}
-	return evicted, failed, false, errors.Join(errs...)
+	return gone, failed, false, errors.Join(errs...)
+}
+
+var _ quota.CacheKind = (*Pruner)(nil)
+
+// a subject with paths still evicting lists nothing new. otherwise a cache attic keeps refusing gets marked again every pass
+func (p *Pruner) Evictable(ctx context.Context, s quota.Subject, limit int) ([]quota.CacheEntry, error) {
+	f := db.NixEvictFilter{RepoDID: s.DID}
+	if s.Scope == quota.ScopeUser {
+		f = db.NixEvictFilter{OwnerDID: s.DID}
+	}
+	stuck, err := p.Index.NixEvicting(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range stuck {
+		if row.RepoDID == f.RepoDID || row.OwnerDID == f.OwnerDID {
+			return nil, nil
+		}
+	}
+	grace, err := p.grace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := p.Index.NixEvictable(ctx, f, p.clock().Add(-grace), limit)
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]quota.CacheEntry, len(rows))
+	for i, row := range rows {
+		entries[i] = quota.CacheEntry{
+			Key:      quota.NixCacheKey(row.Cache, row.StoreHash),
+			RepoDID:  row.RepoDID,
+			OwnerDID: row.OwnerDID,
+			Size:     row.NarSize,
+			LastUsed: row.LastUsedAt,
+			Version:  row.Gen,
+		}
+	}
+	return entries, nil
+}
+
+// paths left evicting by a failed delete stay for Prune to retry
+func (p *Pruner) Evict(ctx context.Context, entries []quota.CacheEntry) ([]quota.CacheEntry, error) {
+	rows := make([]db.NixObjectRow, 0, len(entries))
+	byKey := make(map[string]quota.CacheEntry, len(entries))
+	for _, e := range entries {
+		i := strings.LastIndex(e.Key, "/")
+		if i < 0 {
+			return nil, fmt.Errorf("not a nix cache key: %q", e.Key)
+		}
+		rows = append(rows, db.NixObjectRow{
+			Cache: e.Key[:i], StoreHash: e.Key[i+1:], RepoDID: e.RepoDID, OwnerDID: e.OwnerDID,
+			NarSize: e.Size, LastUsedAt: e.LastUsed, Gen: e.Version,
+		})
+		byKey[e.Key] = e
+	}
+	grace, err := p.grace(ctx)
+	if err != nil {
+		return nil, err
+	}
+	marked, err := p.Index.MarkNixEvicting(ctx, rows, p.clock().Add(-grace))
+	if err != nil {
+		return nil, err
+	}
+	gone, _, _, err := p.evict(ctx, marked)
+	evicted := make([]quota.CacheEntry, len(gone))
+	for i, row := range gone {
+		evicted[i] = byKey[quota.NixCacheKey(row.Cache, row.StoreHash)]
+	}
+	return evicted, err
 }
 
 // attic's deleted list leaves out paths it never had, and a gone cache counts as done

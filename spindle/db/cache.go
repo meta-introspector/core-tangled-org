@@ -380,20 +380,14 @@ func (d *DB) ReadyCacheBytes(ctx context.Context) (int64, error) {
 }
 
 func (d *DB) EvictableCacheEntries(ctx context.Context, limit int) ([]CacheEntry, error) {
-	rows, err := d.QueryContext(ctx, evictableCacheEntriesQuery+` limit ?`, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var entries []CacheEntry
-	for rows.Next() {
-		entry, err := scanCacheEntry(rows)
-		if err != nil {
-			return nil, err
-		}
-		entries = append(entries, *entry)
-	}
-	return entries, rows.Err()
+	return d.queryCacheEntries(ctx, evictableCacheEntriesQuery+` limit ?`, limit)
+}
+
+func (d *DB) EvictableCacheEntriesOf(ctx context.Context, repoDID, ownerDID string, limit int) ([]CacheEntry, error) {
+	return d.queryCacheEntries(ctx, `select `+cacheEntryColumns+` from cache_entries
+		where state = 'ready' and restore_count = 0 and (repo_did = ? or owner_did = ?)
+		order by last_used_at, created_at
+		limit ?`, repoDID, ownerDID, limit)
 }
 
 func (d *DB) GetCacheEntry(ctx context.Context, id string) (*CacheEntry, error) {
@@ -407,7 +401,7 @@ func (d *DB) RestoreCacheEntryState(ctx context.Context, id, state string) error
 }
 
 func (d *DB) ExpiredCacheEntries(ctx context.Context, readyBefore, pendingBefore time.Time, limit int) ([]CacheEntry, error) {
-	rows, err := d.QueryContext(ctx, `
+	return d.queryCacheEntries(ctx, `
 		select `+cacheEntryColumns+`
 		from cache_entries
 		where (state = 'ready' and last_used_at < ?)
@@ -418,20 +412,6 @@ func (d *DB) ExpiredCacheEntries(ctx context.Context, readyBefore, pendingBefore
 		pendingBefore.UnixNano(),
 		limit,
 	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var entries []CacheEntry
-	for rows.Next() {
-		entry, err := scanCacheEntry(rows)
-		if err != nil {
-			return nil, err
-		}
-		entries = append(entries, *entry)
-	}
-	return entries, rows.Err()
 }
 
 // discardPendingCacheEntriesForLease fences uploads that can arrive after a lease dies.
@@ -617,7 +597,11 @@ func (d *DB) PendingCacheObjectDeletions(ctx context.Context, limit int) ([]stri
 }
 
 func (d *DB) CacheEntriesByStorageKey(ctx context.Context, key string) ([]CacheEntry, error) {
-	rows, err := d.QueryContext(ctx, `select `+cacheEntryColumns+` from cache_entries where storage_key = ?`, key)
+	return d.queryCacheEntries(ctx, `select `+cacheEntryColumns+` from cache_entries where storage_key = ?`, key)
+}
+
+func (d *DB) queryCacheEntries(ctx context.Context, query string, args ...any) ([]CacheEntry, error) {
+	rows, err := d.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
