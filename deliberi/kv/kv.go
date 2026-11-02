@@ -15,6 +15,7 @@ type EmailKV interface {
 	PutEmailDid(email, did string)
 	SetPrimaryEmail(did, email string)
 	DeleteEmailKey(email string)
+	DeletePrimaryEmail(did string)
 }
 
 type Client struct {
@@ -49,6 +50,10 @@ func (c *Client) SetPrimaryEmail(did, email string) {
 
 func (c *Client) DeleteEmailKey(email string) {
 	c.delete("delete email key", strings.ToLower(email))
+}
+
+func (c *Client) DeletePrimaryEmail(did string) {
+	c.delete("delete primary email", "__primary:"+did)
 }
 
 func (c *Client) write(action, key, value string) {

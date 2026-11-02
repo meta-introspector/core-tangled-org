@@ -34,9 +34,16 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	events := analytics.New(cfg.Posthog, log.SubLogger(logger, "analytics"))
 	defer events.Close()
 
+	var emailKV kv.EmailKV
+	if cfg.KvApiToken != "" && cfg.CloudflareAccountID != "" && cfg.KvNamespaceID != "" {
+		emailKV = kv.NewClient(cfg.KvApiToken, cfg.CloudflareAccountID, cfg.KvNamespaceID,
+			log.SubLogger(logger, "kv"))
+	}
+
 	bobbin := newBobbinClient(cfg.BobbinApiUrl)
 	ingester := NewIngester(database, bobbin, resolver, cfg.JetstreamEndpoint, log.SubLogger(logger, "ingest"))
 	ingester.analytics = events
+	ingester.emailKV = emailKV
 	ingestDone := make(chan struct{})
 	go func() {
 		defer close(ingestDone)
@@ -60,11 +67,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		Sender:      sender,
 		Invites:     NewInviteSync(database, bobbin, log.SubLogger(logger, "invites")),
 		Analytics:   events,
-	}
-
-	if cfg.KvApiToken != "" && cfg.CloudflareAccountID != "" && cfg.KvNamespaceID != "" {
-		x.KV = kv.NewClient(cfg.KvApiToken, cfg.CloudflareAccountID, cfg.KvNamespaceID,
-			log.SubLogger(logger, "kv"))
+		KV:          emailKV,
 	}
 
 	srv := &http.Server{Addr: cfg.ListenAddr, Handler: chiMount(x)}

@@ -237,6 +237,23 @@ func DeleteEmail(e Execer, did string, email string) error {
 	return err
 }
 
+func DeleteAccountEmails(e Execer, did string) ([]string, error) {
+	rows, err := e.Query(`delete from emails where did = ? returning email`, did)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var emails []string
+	for rows.Next() {
+		var email string
+		if err := rows.Scan(&email); err != nil {
+			return nil, err
+		}
+		emails = append(emails, email)
+	}
+	return emails, rows.Err()
+}
+
 func MarkEmailVerified(e Execer, did string, email string) error {
 	query := `
 		update emails

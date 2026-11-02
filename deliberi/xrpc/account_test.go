@@ -45,6 +45,12 @@ func (k *kvRecorder) DeleteEmailKey(email string) {
 	k.deletes = append(k.deletes, email)
 }
 
+func (k *kvRecorder) DeletePrimaryEmail(did string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.deletes = append(k.deletes, "__primary:"+did)
+}
+
 func (k *kvRecorder) snapshot() (emailDids, primaries, deletes []string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()

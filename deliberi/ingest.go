@@ -12,6 +12,7 @@ import (
 	"github.com/posthog/posthog-go"
 	"tangled.org/core/deliberi/analytics"
 	deldb "tangled.org/core/deliberi/db"
+	"tangled.org/core/deliberi/kv"
 	models "tangled.org/core/deliberi/models"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/jetstream"
@@ -33,6 +34,8 @@ type Ingester struct {
 	logger     *slog.Logger
 	// nil when analytics is off
 	analytics *analytics.Client
+	// nil when the KV cache is off
+	emailKV kv.EmailKV
 
 	idleCursorUs int64
 }
@@ -88,6 +91,9 @@ func (i *Ingester) Run(ctx context.Context) error {
 type writer func(x deldb.Execer) error
 
 func (i *Ingester) process(ctx context.Context, e *jetstream.Event) error {
+	if e.Kind == jetstream.EventKindAccount && e.Account != nil {
+		return i.processAccount(e)
+	}
 	var write writer
 	if e.Kind == jetstream.EventKindCommit && e.Commit != nil {
 		write = i.plan(ctx, e)
@@ -109,6 +115,38 @@ func (i *Ingester) process(ctx context.Context, e *jetstream.Event) error {
 		return fmt.Errorf("saving cursor: %w", err)
 	}
 	return tx.Commit()
+}
+
+// only "deleted" is final, deactivated and takendown accounts can come back
+func (i *Ingester) processAccount(e *jetstream.Event) error {
+	if e.Account.Active || e.Account.Status == nil || *e.Account.Status != "deleted" {
+		return i.advance(e.TimeUS)
+	}
+	tx, err := i.db.Begin()
+	if err != nil {
+		return fmt.Errorf("starting account tx: %w", err)
+	}
+	defer tx.Rollback()
+	emails, err := deldb.DeleteAccountEmails(tx, e.Did)
+	if err != nil {
+		return fmt.Errorf("deleting emails for %s: %w", e.Did, err)
+	}
+	if err := deldb.SaveCursor(tx, e.TimeUS); err != nil {
+		return fmt.Errorf("saving cursor: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if len(emails) > 0 {
+		i.logger.Info("removed emails of deleted account", "did", e.Did, "count", len(emails))
+	}
+	if i.emailKV != nil {
+		for _, email := range emails {
+			i.emailKV.DeleteEmailKey(email)
+		}
+		i.emailKV.DeletePrimaryEmail(e.Did)
+	}
+	return nil
 }
 
 func (i *Ingester) advance(timeUs int64) error {
