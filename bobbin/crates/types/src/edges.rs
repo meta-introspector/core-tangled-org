@@ -28,7 +28,6 @@ use crate::org_tangled::repo::manifest::{Manifest, ManifestSource};
 use crate::org_tangled::review::patch::Patch;
 use crate::org_tangled::snippet::string::SnippetString;
 use crate::org_tangled::track::ticket::Ticket;
-use crate::sh_tangled::repo::artifact::Artifact;
 
 #[derive(Clone, Debug, Eq, PartialEq, Hash)]
 pub struct Edge {
@@ -62,7 +61,6 @@ pub enum Record {
     Repo(Manifest<DefaultStr>),
     Declaration(Declaration<DefaultStr>),
     GitRefs(Refs<DefaultStr>),
-    Artifact(Artifact<DefaultStr>),
     RepoArtifact(RepoArtifact<DefaultStr>),
     Collaborator(Collaborator<DefaultStr>),
     Ticket(Ticket<DefaultStr>),
@@ -138,7 +136,6 @@ impl Record {
             "org.tangled.repo.declaration" => parse!(Declaration),
             "org.tangled.git.refs" => parse!(GitRefs),
             "org.tangled.graph.collaborator" => parse!(Collaborator),
-            "sh.tangled.repo.artifact" => parse!(Artifact),
             "org.tangled.repo.artifact" => parse!(RepoArtifact),
             "org.tangled.track.ticket" => parse!(Ticket),
             "org.tangled.review.patch" => parse!(Patch),
@@ -162,7 +159,6 @@ impl Record {
             Self::Declaration(_) => "org.tangled.repo.declaration",
             Self::GitRefs(_) => "org.tangled.git.refs",
             Self::Collaborator(_) => "org.tangled.graph.collaborator",
-            Self::Artifact(_) => "sh.tangled.repo.artifact",
             Self::RepoArtifact(_) => "org.tangled.repo.artifact",
             Self::Ticket(_) => "org.tangled.track.ticket",
             Self::Patch(_) => "org.tangled.review.patch",
@@ -212,7 +208,6 @@ impl Record {
             Self::SshKey(r) => Some(&r.created_at),
             Self::Repo(r) => Some(&r.created_at),
             Self::Declaration(r) => Some(&r.created_at),
-            Self::Artifact(r) => Some(&r.created_at),
             Self::RepoArtifact(r) => Some(&r.created_at),
             Self::Collaborator(r) => Some(&r.created_at),
             Self::Ticket(r) => Some(&r.created_at),
@@ -238,7 +233,6 @@ impl Record {
             Self::FeedComment(r) => feed_comment_edges(source, r),
             Self::Reaction(r) => reaction_edges(source, r),
             Self::Follow(r) => follow_edges(source, r),
-            Self::Artifact(r) => artifact_edges(source, r),
             Self::RepoArtifact(_) => Ok(owner_self_edges("org.tangled.repo.artifact", source)),
             Self::Collaborator(_) => Ok(collaborator_edges(source)),
             // owned by the repo, so the repo is the authority
@@ -273,16 +267,6 @@ fn repo_edges(source: &AtUri<DefaultStr>, record: &Manifest<DefaultStr>) -> Vec<
         });
     }
     edges
-}
-
-fn repo_subject(
-    uri: &Option<AtUri<DefaultStr>>,
-    did: &Option<Did<DefaultStr>>,
-) -> Option<SubjectRef> {
-    if let Some(d) = did.as_ref() {
-        return Some(SubjectRef::Did(d.clone()));
-    }
-    uri_subject_for_record(uri.as_ref()?)
 }
 
 fn uri_subject_for_record(uri: &AtUri<DefaultStr>) -> Option<SubjectRef> {
@@ -327,7 +311,6 @@ const MIRROR_KINDS: &[(&str, &str)] = &[
     ("org.tangled.feed.reaction", "org.tangled.feed.reaction.by"),
     ("org.tangled.graph.follow", "org.tangled.graph.follow.by"),
     ("org.tangled.graph.vouch", "org.tangled.graph.vouch.by"),
-    ("sh.tangled.repo.artifact", "sh.tangled.repo.artifact.by"),
     ("org.tangled.repo.artifact", "org.tangled.repo.artifact.by"),
     (
         "org.tangled.graph.collaborator",
@@ -449,16 +432,6 @@ fn follow_edges(
         SubjectRef::Did(subject),
         source,
     ))
-}
-
-fn artifact_edges(
-    source: &AtUri<DefaultStr>,
-    record: &Artifact<DefaultStr>,
-) -> Result<Vec<Edge>, ExtractError> {
-    let Some(subject) = repo_subject(&record.repo, &record.repo_did) else {
-        return Ok(Vec::new());
-    };
-    Ok(one_edge("sh.tangled.repo.artifact", subject, source))
 }
 
 // owned by the repo, keyed by the collaborator's did
@@ -1081,91 +1054,6 @@ mod tests {
             edges[0].subject,
             SubjectRef::Uri(at("at://did:plc:abalone/org.tangled.track.ticket/t1"))
         );
-    }
-
-    fn artifact_body(
-        repo: Option<&AtUri<DefaultStr>>,
-        repo_did: Option<&Did<DefaultStr>>,
-    ) -> serde_json::Value {
-        let mut body = json!({
-            "$type": "sh.tangled.repo.artifact",
-            "createdAt": "2026-05-01T00:00:00Z",
-            "name": "out.bin",
-            "tag": {"$bytes": "AAAAAAAAAAAAAAAAAAAAAAAAAAA="},
-            "artifact": {
-                "$type": "blob",
-                "ref": {"$link": "bafkreigh2akiscaildc7gnvtklbsfhdgwz72eolmpckbqr5ej26byp3uli"},
-                "mimeType": "application/octet-stream",
-                "size": 12
-            }
-        });
-        let obj = body.as_object_mut().expect("artifact_body returns object");
-        if let Some(r) = repo {
-            obj.insert("repo".into(), json!(r.as_ref()));
-        }
-        if let Some(d) = repo_did {
-            obj.insert("repoDid".into(), json!(d.as_ref()));
-        }
-        body
-    }
-
-    #[test]
-    fn artifact_prefers_repo_did_over_repo_uri() {
-        let edges = extract(
-            "sh.tangled.repo.artifact",
-            "at://did:plc:nel/sh.tangled.repo.artifact/abcabcabcabcz",
-            artifact_body(
-                Some(&at("at://did:plc:abalone/sh.tangled.repo/r1")),
-                Some(&did("did:plc:lyna")),
-            ),
-        );
-        assert_eq!(edges.len(), 1);
-        assert_eq!(edges[0].subject, did_subj("did:plc:lyna"));
-    }
-
-    #[test]
-    fn artifact_did_only_keys_on_did() {
-        let edges = extract(
-            "sh.tangled.repo.artifact",
-            "at://did:plc:nel/sh.tangled.repo.artifact/abcabcabcabcz",
-            artifact_body(None, Some(&did("did:plc:abalone"))),
-        );
-        assert_eq!(edges.len(), 1);
-        assert_eq!(edges[0].subject, did_subj("did:plc:abalone"));
-    }
-
-    #[test]
-    fn artifact_without_repo_emits_no_edge() {
-        let edges = extract(
-            "sh.tangled.repo.artifact",
-            "at://did:plc:nel/sh.tangled.repo.artifact/abcabcabcabcz",
-            artifact_body(None, None),
-        );
-        assert!(edges.is_empty());
-    }
-
-    #[test]
-    fn artifact_uri_only_is_preserved_for_normalization() {
-        let edges = extract(
-            "sh.tangled.repo.artifact",
-            "at://did:plc:nel/sh.tangled.repo.artifact/abcabcabcabcz",
-            artifact_body(Some(&at("at://did:plc:abalone/sh.tangled.repo/r1")), None),
-        );
-        assert_eq!(edges.len(), 1);
-        assert_eq!(
-            edges[0].subject,
-            uri_subj("at://did:plc:abalone/sh.tangled.repo/r1"),
-        );
-    }
-
-    #[test]
-    fn artifact_uri_with_handle_authority_emits_no_edge() {
-        let edges = extract(
-            "sh.tangled.repo.artifact",
-            "at://did:plc:nel/sh.tangled.repo.artifact/abcabcabcabcz",
-            artifact_body(Some(&at("at://oyster.cafe/sh.tangled.repo/r1")), None),
-        );
-        assert!(edges.is_empty());
     }
 
     #[test]
