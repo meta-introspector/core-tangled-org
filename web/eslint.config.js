@@ -7,6 +7,7 @@ import svelte from "eslint-plugin-svelte";
 import { defineConfig, includeIgnoreFile } from "eslint/config";
 import globals from "globals";
 import ts from "typescript-eslint";
+import { staleAwait } from "./scripts/staleAwait.ts";
 
 const gitignorePath = path.resolve(import.meta.dirname, ".gitignore");
 
@@ -92,6 +93,11 @@ export default defineConfig(
 		rules: {
 			"no-restricted-imports": ["error", { patterns: [fixtures] }]
 		}
+	},
+	{
+		files: ["src/routes/**/*.svelte"],
+		ignores: ["**/*.stories.svelte"],
+		rules: { "no-restricted-syntax": ["error", ...staleAwait] }
 	},
 	{
 		files: ["src/routes/**"],
