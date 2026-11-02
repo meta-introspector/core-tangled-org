@@ -305,13 +305,11 @@
 
 	const ariaShortcut = (tool: Tool) =>
 		tool.key
-			? ["Control", "Meta"]
-					.map((modifier) =>
-						[modifier, ...(tool.shift ? ["Shift"] : []), tool.key!.toUpperCase()].join(
-							"+"
-						)
-					)
-					.join(" ")
+			? [
+					mac ? "Meta" : "Control",
+					...(tool.shift ? ["Shift"] : []),
+					tool.key.toUpperCase()
+				].join("+")
 			: undefined;
 
 	const apply = (format: (selection: Selection) => Edit) => {
@@ -328,6 +326,7 @@
 			event.currentTarget.form?.requestSubmit();
 			return;
 		}
+		if (mac ? event.ctrlKey : event.metaKey) return;
 		const key = event.key.toLowerCase();
 		const tool = INLINE_TOOLS.find((t) => t.key === key && !!t.shift === event.shiftKey);
 		if (!tool) return;
