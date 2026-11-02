@@ -1,6 +1,6 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import type { Session } from "@atcute/oauth-browser-client";
-import { finalizeAuthorization } from "@atcute/oauth-browser-client";
+import { finalizeAuthorization, getSession } from "@atcute/oauth-browser-client";
 import { flushSync } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAuth, type Auth } from "#lib/auth.svelte.ts";
@@ -27,6 +27,7 @@ vi.mock("@atcute/oauth-browser-client", async (importOriginal) => {
 });
 
 const mockedFinalize = vi.mocked(finalizeAuthorization);
+const mockedGetSession = vi.mocked(getSession);
 
 const alice = "did:plc:alice" as Did;
 const bob = "did:plc:bob" as Did;
@@ -103,5 +104,22 @@ describe("auth readers", () => {
 		expect(auth.currentDid).toBeNull();
 		expect(did.runs).toBe(3);
 		did.stop();
+	});
+
+	it("don't rerun an effect that asked agentFor for an agent", async () => {
+		mockedGetSession.mockResolvedValue(liveSession(alice));
+		const auth = createAuth("http://bobbin.example", null);
+		let pending: Promise<unknown> = Promise.resolve();
+		const effect = watch(() => {
+			pending = auth.agentFor(alice, { relogin: false });
+		});
+		await pending;
+
+		mockedFinalize.mockResolvedValue({ session: liveSession(bob), state: null });
+		await auth.completeAuthorization(bob, response);
+		await settle(auth);
+
+		expect(effect.runs).toBe(1);
+		effect.stop();
 	});
 });

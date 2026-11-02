@@ -17,7 +17,7 @@ import {
 	getSession,
 	listStoredSessions
 } from "@atcute/oauth-browser-client";
-import { getContext } from "svelte";
+import { getContext, untrack } from "svelte";
 import { SvelteMap, SvelteURL, SvelteURLSearchParams } from "svelte/reactivity";
 import oauthMetadata, { loopbackClientId } from "#lib/oauth-client-metadata.ts";
 import {
@@ -376,8 +376,11 @@ export const createAuth = (
 		configure();
 		// a sign-in exchange may still be storing this session
 		if (pendingExchange) await pendingExchange.catch(() => {});
-		const active = currentAgent();
-		const cached = active?.sub === did ? active : (otherAgents.get(did) ?? null);
+		// agentFor caches into otherAgents. tracking it would rerun the effect that called agentFor
+		const cached = untrack(() => {
+			const active = currentAgent();
+			return active?.sub === did ? active : (otherAgents.get(did) ?? null);
+		});
 		try {
 			if (cached) {
 				await cached.getSession();
