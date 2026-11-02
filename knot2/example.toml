@@ -63,6 +63,13 @@
 # Default value: 8589934592
 #ssh_max_pack_bytes = 8589934592
 
+# Maximum number of SSH git operations that one client address can run at the same time.
+#
+# Can also be specified via environment variable `KNOT_SSH_MAX_INFLIGHT_PER_PEER`.
+#
+# Default value: 4
+#ssh_max_inflight_per_peer = 4
+
 # Addresses allowed to prefix an ssh connection with a PROXY protocol v1 header,
 # each a bare IP without a port or a CIDR block,
 # for ex the address of a TCP proxy such as nginx `stream` with `proxy_protocol on`.
@@ -202,8 +209,8 @@
 #
 # Can also be specified via environment variable `KNOT_CRAWLERS`.
 #
-# Default value: ["https://relay.fire.hose.cam", "https://relay3.fr.hose.cam", "https://bsky.network", "https://northamerica.firehose.network", "https://europe.firehose.network", "https://asia.firehose.network", "https://atproto.africa", "https://relay.upcloud.world"]
-#crawlers = ["https://relay.fire.hose.cam", "https://relay3.fr.hose.cam", "https://bsky.network", "https://northamerica.firehose.network", "https://europe.firehose.network", "https://asia.firehose.network", "https://atproto.africa", "https://relay.upcloud.world"]
+# Default value: ["https://index.tangled.network", "https://relay.fire.hose.cam", "https://relay3.fr.hose.cam", "https://bsky.network", "https://northamerica.firehose.network", "https://europe.firehose.network", "https://asia.firehose.network", "https://atproto.africa", "https://relay.upcloud.world"]
+#crawlers = ["https://index.tangled.network", "https://relay.fire.hose.cam", "https://relay3.fr.hose.cam", "https://bsky.network", "https://northamerica.firehose.network", "https://europe.firehose.network", "https://asia.firehose.network", "https://atproto.africa", "https://relay.upcloud.world"]
 
 [xrpc]
 # Can also be specified via environment variable `KNOT_XRPC_MAX_BODY_BYTES`.

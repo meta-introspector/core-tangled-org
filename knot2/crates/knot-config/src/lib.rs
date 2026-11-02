@@ -150,6 +150,10 @@ pub struct ServerConfig {
     #[config(env = "KNOT_SSH_MAX_PACK_BYTES", default = 8_589_934_592u64)]
     pub ssh_max_pack_bytes: u64,
 
+    /// Maximum number of SSH git operations that one client address can run at the same time.
+    #[config(env = "KNOT_SSH_MAX_INFLIGHT_PER_PEER", default = 4)]
+    pub ssh_max_inflight_per_peer: u32,
+
     /// Addresses allowed to prefix an ssh connection with a PROXY protocol v1 header,
     /// each a bare IP without a port or a CIDR block,
     /// for ex the address of a TCP proxy such as nginx `stream` with `proxy_protocol on`.
@@ -686,6 +690,10 @@ impl KnotConfig {
             check(
                 self.server.ssh_max_pack_bytes > 0,
                 "server.ssh_max_pack_bytes must be greater than zero",
+            ),
+            check(
+                self.server.ssh_max_inflight_per_peer > 0,
+                "server.ssh_max_inflight_per_peer must be greater than zero",
             ),
             check(
                 self.server.listen_header_timeout_ms > 0,
@@ -1373,6 +1381,7 @@ mod tests {
                 ssh_listen_addr: "[::]:2222".parse().unwrap(),
                 ssh_host_key_file: PathBuf::from("/var/lib/knot/ssh_host_key"),
                 ssh_max_pack_bytes: 8_589_934_592,
+                ssh_max_inflight_per_peer: 4,
                 ssh_proxy_protocol_from: vec![],
                 appview_endpoint: AppviewEndpoint::new("https://tangled.org").unwrap(),
             },
@@ -1748,6 +1757,11 @@ mod tests {
                     config.repo.scan_path = PathBuf::from("/srv/media/git");
                 },
                 "lfs.store_path mustn't overlap repo.scan_path",
+            ),
+            (
+                "a_zero_ssh_inflight_per_peer_limit",
+                |config| config.server.ssh_max_inflight_per_peer = 0,
+                "server.ssh_max_inflight_per_peer",
             ),
             (
                 "a_zero_lfs_object_limit",
