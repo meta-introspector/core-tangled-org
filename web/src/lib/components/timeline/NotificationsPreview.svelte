@@ -52,12 +52,7 @@
 
 {#snippet content(items: NotificationSummary[], totalUnread: number | null)}
 	{#if items.length > 0}
-		<NotificationList
-			notifications={items}
-			border={false}
-			compact
-			onToggleRead={context?.setRead}
-		/>
+		<NotificationList notifications={items} border={false} onToggleRead={context?.setRead} />
 	{:else if totalUnread === 0}
 		<PreviewEmpty icon={Inbox}>
 			<p>All caught up!</p>

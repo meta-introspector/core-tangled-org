@@ -126,7 +126,6 @@
 			notifications={preview}
 			{readFilter}
 			border={false}
-			compact
 			onToggleRead={shared.setRead}
 		/>
 

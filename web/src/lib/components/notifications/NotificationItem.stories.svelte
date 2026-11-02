@@ -20,7 +20,7 @@
 	const read = (n: NotificationSummary): NotificationSummary => ({ ...n, read: true });
 
 	const frame =
-		"grid grid-cols-[auto_1fr_auto] gap-x-md divide-y divide-border-default overflow-hidden rounded-md border border-border-default";
+		"grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-md divide-y divide-border-default overflow-hidden rounded-md border border-border-default";
 </script>
 
 <Story name="Unread" args={{ notification: mention }}>

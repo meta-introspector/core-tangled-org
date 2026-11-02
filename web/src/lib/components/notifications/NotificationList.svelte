@@ -18,7 +18,6 @@
 		unreadCount?: number;
 		readFilter?: ReadFilter;
 		border?: boolean;
-		compact?: boolean;
 		loading?: boolean;
 		onToggleRead?: (uri: string, read: boolean) => void;
 	}
@@ -29,7 +28,6 @@
 		unreadCount = 0,
 		readFilter = "inbox",
 		border = true,
-		compact = false,
 		loading = false,
 		onToggleRead
 	}: Props = $props();
@@ -81,10 +79,10 @@
 		/>
 	{:else}
 		<div
-			class="grid h-fit grid-cols-[auto_1fr_auto] content-start gap-x-md p-2xs [--notification-radius:calc(var(--radius-md)-var(--panel-border,1px)-var(--spacing-2xs))]"
+			class="grid h-fit grid-cols-[auto_minmax(0,1fr)_auto] content-start gap-x-md p-2xs [--notification-radius:calc(var(--radius-md)-var(--panel-border,1px)-var(--spacing-2xs))]"
 		>
 			{#each notifications as notification (notification.uri)}
-				<NotificationItem {notification} {compact} {onToggleRead} />
+				<NotificationItem {notification} {onToggleRead} />
 			{/each}
 		</div>
 	{/if}

@@ -6,28 +6,42 @@
 			// the row subscribes to NotificationList's columns, so every row shares one
 			// lead column width and the descriptions line up down the whole list. it
 			// only lays out correctly inside that grid.
-			root: "group/notification relative isolate col-span-full grid grid-cols-subgrid items-center gap-y-xs rounded-(--notification-radius) px-xs py-sm hover:bg-background-canvas md:px-sm dark:hover:bg-background-inset",
-			icon: "row-start-1 size-3.5 shrink-0",
-			dot: "flex shrink-0 overflow-hidden transition-[width,opacity] duration-200 ease-out motion-reduce:transition-none",
-			header: "row-start-1 flex min-w-0 items-center overflow-hidden typography-paragraph-small",
-			phrase: "max-w-full shrink-0 truncate text-inherit no-underline before:whitespace-pre before:content-['_'] after:absolute after:inset-0 after:z-1 hover:no-underline",
-			meta: "row-start-1 flex items-center justify-end",
-			timing: "relative flex items-center",
-			time: "typography-paragraph-small whitespace-nowrap text-foreground-subtle",
-			toggle: "absolute inset-0 z-10 hidden items-center justify-end text-foreground-placeholder hover:cursor-pointer hover:text-foreground-muted md:group-hover/notification:flex",
-			subject:
-				"col-span-2 col-start-2 row-start-2 flex min-w-0 typography-paragraph-small text-foreground-subtle *:not-first:before:whitespace-pre *:not-first:before:content-['_']",
-			repo: "max-w-full shrink-0 truncate text-foreground-muted",
+			root: "group/notification relative isolate col-span-full grid grid-cols-subgrid items-center gap-y-2xs rounded-(--notification-radius) px-xs py-sm hover:bg-background-canvas md:px-sm dark:hover:bg-background-inset",
+			lead: "relative col-start-1 row-start-1",
+			badge: "absolute -right-1.5 -bottom-1.5 flex size-5 items-center justify-center rounded-full bg-background-default group-hover/notification:bg-background-canvas dark:group-hover/notification:bg-background-inset",
+			icon: "size-3 shrink-0",
+			title: "col-start-2 row-start-1 flex min-w-0 items-center typography-paragraph-small text-inherit no-underline after:absolute after:inset-0 after:z-1 hover:no-underline",
+			slot: "flex shrink-0 transition-[width,margin-right] duration-200 ease-out motion-reduce:transition-none",
+			dot: "size-2 shrink-0 rounded-full bg-background-info-emphasis transition-transform motion-reduce:transition-none",
+			heading:
+				"flex min-w-0 items-center overflow-hidden *:not-first:before:whitespace-pre *:not-first:before:content-['_']",
 			number: "shrink-0",
-			title: "truncate"
+			text: "truncate",
+			subtitle:
+				"col-start-2 row-start-2 flex min-w-0 overflow-hidden typography-paragraph-small text-foreground-subtle *:not-first:before:whitespace-pre *:not-first:before:content-['_']",
+			actor: "min-w-0 truncate",
+			phrase: "min-w-0 truncate",
+			repo: "min-w-0 truncate",
+			action: "col-start-3 row-start-1 flex h-4 items-center justify-end",
+			toggle: "relative z-10 hidden items-center text-foreground-placeholder hover:cursor-pointer hover:text-foreground-muted md:group-hover/notification:flex",
+			time: "col-start-3 text-right typography-paragraph-small whitespace-nowrap text-foreground-subtle"
 		},
 		variants: {
+			single: {
+				true: { time: "row-start-1 md:group-hover/notification:invisible" },
+				false: { root: "grid-rows-[auto_auto]", lead: "row-span-2", time: "row-start-2" }
+			},
 			read: {
-				true: { header: "text-foreground-subtle", dot: "w-0 opacity-0" },
-				false: { header: "text-foreground-default", dot: "w-3.5" }
+				true: { title: "text-foreground-subtle", slot: "mr-0 w-0", dot: "scale-0" },
+				false: {
+					title: "font-medium text-foreground-default",
+					slot: "mr-xs w-2",
+					dot: "scale-100"
+				}
 			}
 		},
 		defaultVariants: {
+			single: false,
 			read: true
 		}
 	});
@@ -41,9 +55,10 @@
 	import Mail from "$icon/mail";
 	import MailCheck from "$icon/mail-check";
 	import { buttonIcon } from "#lib/components/ui/Button.svelte";
-	import ColorBall from "#lib/components/ui/ColorBall.svelte";
+	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
-	import User from "#lib/components/ui/User.svelte";
+	import { EXIT_DURATION, EXIT_EASING, POP_DURATION, POP_EASING } from "#lib/motion/spring.ts";
+	import { profileIdentifier } from "#lib/api/identity.ts";
 	import {
 		notificationHref,
 		notificationIcon,
@@ -55,16 +70,17 @@
 
 	interface Props {
 		notification: NotificationSummary;
-		compact?: boolean;
 		onToggleRead?: (uri: string, read: boolean) => void;
 	}
 
-	let { notification, compact = false, onToggleRead }: Props = $props();
+	let { notification, onToggleRead }: Props = $props();
 
-	const style = $derived(notificationItem({ read: notification.read }));
+	const single = $derived(!notification.subject);
+	const style = $derived(notificationItem({ single, read: notification.read }));
 	const Icon = $derived(notificationIcon(notification.type));
 	// resolve() would mangle the raw at:// uri here (collapses "//"), so it's used as-is
 	const href = $derived(notificationHref(notification));
+	const actor = $derived(profileIdentifier(notification.actor.handle, notification.actor.did));
 	let includingOwner = $state(true);
 	const target = $derived(notificationTarget(notification, includingOwner));
 
@@ -97,6 +113,14 @@
 	};
 </script>
 
+{#snippet summary()}
+	<span class={style.actor()} title={actor}>{actor}</span>
+	<span class={style.phrase()}>{notificationPhrase(notification, true)}</span>
+	{#if target}
+		<span class={style.repo()} title={notificationTarget(notification)}>{target}</span>
+	{/if}
+{/snippet}
+
 <div
 	data-testid="notificationRow"
 	data-uri={notification.uri}
@@ -104,65 +128,68 @@
 	data-notification
 	class={style.root()}
 >
-	<Icon class={style.icon({ class: notificationTone(notification.type) })} aria-hidden="true" />
-
-	<div class={style.header()} {@attach !compact && fit}>
-		<span class={style.dot()} aria-hidden="true">
-			<ColorBall color="var(--color-background-info-emphasis)" />
-		</span>
-		<User
-			handle={notification.actor.handle}
+	<div class={style.lead()}>
+		<Avatar
 			did={notification.actor.did}
-			size="small"
-			class="min-w-0"
+			handle={notification.actor.handle}
+			size="full"
+			pixels={32}
+			class="size-8"
 		/>
-		<!-- the href embeds an at:// subject uri whose // resolve() would collapse -->
-		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-		<a data-testid="notificationPhraseLink" {href} class={style.phrase()} onclick={open}>
-			{notificationPhrase(notification, !compact)}
-			{#if !compact && target}
-				<span>{target}</span>
-			{/if}
-		</a>
+		<span class={style.badge()} aria-hidden="true">
+			<Icon class={style.icon({ class: notificationTone(notification.type) })} />
+		</span>
 	</div>
 
-	<div class={style.meta()}>
-		<div class={style.timing()}>
-			<TimeAgo
-				value={notification.createdAt}
-				class={style.time({
-					class: onToggleRead ? "md:group-hover/notification:invisible" : undefined
-				})}
-			/>
-			{#if onToggleRead}
-				<button
-					type="button"
-					class={style.toggle()}
-					title={notification.read ? "Mark as unread" : "Mark as read"}
-					aria-label={notification.read ? "Mark as unread" : "Mark as read"}
-					onclick={toggle}
-				>
-					{#if notification.read}
-						<Mail class={buttonIcon({ size: "small" })} aria-hidden="true" />
-					{:else}
-						<MailCheck class={buttonIcon({ size: "small" })} aria-hidden="true" />
-					{/if}
-				</button>
-			{/if}
-		</div>
-	</div>
-
-	{#if (compact && target) || notification.subject}
-		<div class={style.subject()} {@attach compact && fit}>
-			{#if compact && target}
-				<span class={style.repo()}>{target}</span>
-			{/if}
-			{#if notification.subject}
+	<!-- the href embeds an at:// subject uri whose // resolve() would collapse -->
+	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+	<a data-testid="notificationPhraseLink" {href} class={style.title()} onclick={open}>
+		<span class={style.slot()} aria-hidden="true">
+			<span
+				class={style.dot()}
+				style:transition-duration="{notification.read ? EXIT_DURATION : POP_DURATION}ms"
+				style:transition-timing-function={notification.read ? EXIT_EASING : POP_EASING}
+			></span>
+		</span>
+		{#if notification.subject}
+			<span class={style.heading()}>
 				<span class={style.number()}>#{notification.subject.number}</span>
 				{#if notification.subject.title}
-					<span class={style.title()}>{notification.subject.title}</span>
+					<span class={style.text()} title={notification.subject.title}
+						>{notification.subject.title}</span
+					>
 				{/if}
-			{/if}
+			</span>
+		{:else}
+			<span class={style.heading()} {@attach notification.repo && fit}>
+				{@render summary()}
+			</span>
+		{/if}
+	</a>
+
+	<div class={style.action()}>
+		{#if onToggleRead}
+			<button
+				type="button"
+				class={style.toggle()}
+				title={notification.read ? "Mark as unread" : "Mark as read"}
+				aria-label={notification.read ? "Mark as unread" : "Mark as read"}
+				onclick={toggle}
+			>
+				{#if notification.read}
+					<Mail class={buttonIcon({ size: "small" })} aria-hidden="true" />
+				{:else}
+					<MailCheck class={buttonIcon({ size: "small" })} aria-hidden="true" />
+				{/if}
+			</button>
+		{/if}
+	</div>
+
+	{#if !single}
+		<div class={style.subtitle()} {@attach notification.repo && fit}>
+			{@render summary()}
 		</div>
 	{/if}
+
+	<TimeAgo value={notification.createdAt} class={style.time()} />
 </div>
