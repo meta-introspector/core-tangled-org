@@ -1,18 +1,14 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
 	import BlobHeader from "#lib/components/repo/BlobHeader.svelte";
+	import { stubClipboard } from "#storybook/clipboard.ts";
+	import type { PlayContext } from "#storybook/play.ts";
 
-	type PlayContext = Pick<
-		StoryContext<Record<string, unknown>>,
-		"canvas" | "canvasElement" | "userEvent"
-	>;
-
-	const copiesContents = async ({ canvas, userEvent }: PlayContext) => {
+	const copiesContents = async ({ canvas, userEvent }: PlayContext<"canvas" | "userEvent">) => {
 		const written: string[] = [];
-		Object.defineProperty(navigator, "clipboard", {
-			value: { writeText: async (text: string) => written.push(text) },
-			configurable: true
+		stubClipboard(async (text) => {
+			written.push(text);
 		});
 		await userEvent.click(canvas.getByRole("button", { name: "Copy contents" }));
 		await expect(written).toEqual(["export const answer = 42;\n"]);
@@ -34,12 +30,20 @@
 		await expect(raw).toHaveAttribute("target", "_blank");
 	};
 
-	const showsLanguageChip = async ({ canvas, canvasElement }: PlayContext) => {
+	const codeFile = async (context: PlayContext<"canvas" | "userEvent">) => {
+		await copiesContents(context);
+		await linksToRaw(context);
+	};
+
+	const showsLanguageChip = async ({
+		canvas,
+		canvasElement
+	}: PlayContext<"canvas" | "canvasElement">) => {
 		await expect(canvas.getByText("Svelte")).toBeVisible();
 		await expect(canvasElement.querySelector(".size-2.rounded-full")).not.toBeNull();
 	};
 
-	const flipsView = async ({ canvas, userEvent }: PlayContext) => {
+	const flipsView = async ({ canvas, userEvent }: PlayContext<"canvas" | "userEvent">) => {
 		const source = canvas.getByRole("radio", { name: "View source" });
 		const preview = canvas.getByRole("radio", { name: "View rendered" });
 		await expect(preview).toBeChecked();
@@ -65,9 +69,7 @@
 	});
 </script>
 
-<Story name="Code file" play={copiesContents} />
-
-<Story name="Raw link" play={linksToRaw} />
+<Story name="Code file" play={codeFile} />
 
 <Story
 	name="Language chip"
@@ -84,7 +86,7 @@
 <Story
 	name="Wrap toggle"
 	args={{ showWrap: true }}
-	play={async ({ canvas, userEvent }: PlayContext) => {
+	play={async ({ canvas, userEvent }: PlayContext<"canvas" | "userEvent">) => {
 		const toggle = canvas.getByRole("switch", { name: "Wrap" });
 		await expect(toggle).not.toBeChecked();
 		await userEvent.click(toggle);

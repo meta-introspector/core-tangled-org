@@ -1,11 +1,14 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { PlayContext } from "#storybook/play.ts";
 	import { expect, fn, userEvent, waitFor } from "storybook/test";
+	import type { ComponentProps } from "svelte";
 	import TicketSearch from "#lib/components/repo/tickets/TicketSearch.svelte";
 
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas" | "canvasElement">;
-
-	const startsFromTheQuery = async ({ canvas, canvasElement }: PlayContext) => {
+	const startsFromTheQuery = async ({
+		canvas,
+		canvasElement
+	}: PlayContext<"canvas" | "canvasElement">) => {
 		const input = canvas.getByRole("combobox", { name: "Search issues" }) as HTMLInputElement;
 		await expect(input.value).toBe("is:closed label:bug");
 		await expect(input.name).toBe("q");
@@ -39,7 +42,10 @@
 		await expect(String(to)).not.toContain("?");
 	};
 
-	const listEscapesClippedParents = async ({ canvas, canvasElement }: PlayContext) => {
+	const listEscapesClippedParents = async ({
+		canvas,
+		canvasElement
+	}: PlayContext<"canvas" | "canvasElement">) => {
 		const input = canvas.getByRole("combobox", { name: "Search issues" }) as HTMLInputElement;
 		await userEvent.click(input);
 		await userEvent.keyboard("{End} is:");
@@ -61,34 +67,26 @@
 		component: TicketSearch,
 		tags: ["autodocs"],
 		args: {
-			isPull: false,
 			query: "is:open",
 			labels: ["bug", "good first issue"]
 		}
 	});
 </script>
 
-<Story name="Issues">
-	{#snippet template(args)}
-		<div class="max-w-96"><TicketSearch {...args} /></div>
-	{/snippet}
-</Story>
+{#snippet narrow(args: ComponentProps<typeof TicketSearch>)}
+	<div class="max-w-96"><TicketSearch {...args} /></div>
+{/snippet}
 
-<Story name="Pulls" args={{ isPull: true, query: "is:merged" }}>
-	{#snippet template(args)}
-		<div class="max-w-96"><TicketSearch {...args} /></div>
-	{/snippet}
-</Story>
+<Story name="Issues" template={narrow} />
+
+<Story name="Pulls" args={{ isPull: true, query: "is:merged" }} template={narrow} />
 
 <Story
 	name="Starts from the query"
 	args={{ query: "is:closed label:bug" }}
 	play={startsFromTheQuery}
->
-	{#snippet template(args)}
-		<div class="max-w-96"><TicketSearch {...args} /></div>
-	{/snippet}
-</Story>
+	template={narrow}
+/>
 
 <Story
 	name="Error follows the submitted query"
@@ -97,22 +95,16 @@
 		error: "`is:nope` is not valid, expected open, closed or merged"
 	}}
 	play={errorFollowsTheSubmittedQuery}
->
-	{#snippet template(args)}
-		<div class="max-w-96"><TicketSearch {...args} /></div>
-	{/snippet}
-</Story>
+	template={narrow}
+/>
 
 <Story
 	name="Clearing goes back to open"
 	args={{ query: "is:closed label:bug kelp" }}
 	parameters={{ sveltekit_experimental: { navigation: { goto: navigated } } }}
 	play={clearingGoesHome}
->
-	{#snippet template(args)}
-		<div class="max-w-96"><TicketSearch {...args} /></div>
-	{/snippet}
-</Story>
+	template={narrow}
+/>
 
 <Story name="List escapes clipped parents" play={listEscapesClippedParents}>
 	{#snippet template(args)}

@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { tangled } from "#fixtures/identities.ts";
 	import User from "#lib/components/ui/User.svelte";
 
 	const { Story } = defineMeta({
@@ -28,17 +29,17 @@
 </script>
 
 <Story name="Default" />
-<Story name="With avatar" args={{ did: "did:plc:3p7ejjxnufohsygt5vbyxb2i" }} />
+<Story name="With avatar" args={{ did: tangled.did }} />
 <Story name="Image only" args={{ showText: false }} />
 <Story name="Text only" args={{ showImage: false }} />
 <Story name="Not a link" args={{ link: false }} />
 
-<Story name="Sizes">
+<Story name="Sizes" asChild>
 	<div class="flex flex-col items-start gap-sm">
-		<User size="header" />
-		<User size="large" />
-		<User size="regular" />
-		<User size="small" />
-		<User size="mini" />
+		<User handle="user.tld" size="header" />
+		<User handle="user.tld" size="large" />
+		<User handle="user.tld" size="regular" />
+		<User handle="user.tld" size="small" />
+		<User handle="user.tld" size="mini" />
 	</div>
 </Story>

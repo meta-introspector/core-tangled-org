@@ -4,7 +4,6 @@
 	import WorkflowView from "#lib/components/repo/pipelines/WorkflowView.svelte";
 	import {
 		cancelledWorkflowLog,
-		createLogTail,
 		failedWorkflowLog,
 		longWorkflowLog,
 		pipelines,
@@ -41,24 +40,7 @@
 </script>
 
 <script lang="ts">
-	import type { LogStep } from "#lib/components/repo/pipelines/logs.ts";
-
-	const feed = () => {
-		const tail = createLogTail();
-		let steps = $state<LogStep[]>(tail.advance());
-		$effect(() => {
-			const timer = setInterval(() => {
-				steps = tail.advance();
-				if (tail.exhausted()) clearInterval(timer);
-			}, 250);
-			return () => clearInterval(timer);
-		});
-		return {
-			get steps() {
-				return steps;
-			}
-		};
-	};
+	import { feed } from "#fixtures/logFeed.svelte.ts";
 
 	const live = feed();
 </script>
@@ -86,7 +68,6 @@
 	name="Cancelled"
 	args={{ pipeline: killed, workflow: killed.workflows[0], steps: cancelledWorkflowLog }}
 />
-<!-- 4k lines virtualized inside the log pane -->
 <Story name="Long log" args={{ steps: longWorkflowLog }} />
 <!-- connected, no frames yet -->
 <Story

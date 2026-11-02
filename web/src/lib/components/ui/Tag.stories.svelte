@@ -26,4 +26,4 @@
 <Story name="Danger" args={{ color: "danger" }}>Failed</Story>
 <Story name="Warning" args={{ color: "warning" }}>Timed out</Story>
 <Story name="Info" args={{ color: "info" }}>Primary</Story>
-<Story name="WithIcon" args={{ icon: Hash }}>topic</Story>
+<Story name="With icon" args={{ icon: Hash }}>topic</Story>

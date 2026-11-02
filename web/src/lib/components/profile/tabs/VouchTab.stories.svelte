@@ -1,7 +1,10 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
 	import VouchTab from "#lib/components/profile/tabs/VouchTab.svelte";
+	import { installFetch } from "#storybook/installFetch.ts";
+	import type { PlayContext } from "#storybook/play.ts";
+	import { serviceAuth } from "#storybook/respond.ts";
 
 	const profile = "did:plc:alice";
 
@@ -11,28 +14,18 @@
 		value: { $type: "org.tangled.graph.vouch", kind: "vouch", reason, createdAt }
 	});
 
-	const serviceAuth = (pathname: string): Response =>
-		pathname.includes("getServiceAuth")
-			? Response.json({ token: "service-auth-jwt" })
-			: new Response(null, { status: 404 });
-
 	const installNetwork = ({ parameters }: { parameters: Record<string, unknown> }) => {
 		const items = (parameters.vouches as ReturnType<typeof vouch>[] | undefined) ?? [];
 		const delay = (parameters.delay as number | undefined) ?? 0;
-		const original = window.fetch;
-		window.fetch = async (input, init) => {
-			const url = input instanceof Request ? input.url : String(input);
-			if (url.includes("listNetworkVouches")) {
-				await new Promise((resolve) => setTimeout(resolve, delay));
-				return Response.json({ items });
-			}
-			if (url.includes("/xrpc/"))
+		return installFetch((url) => {
+			if (url.pathname.includes("listNetworkVouches"))
+				return new Promise<Response>((resolve) =>
+					setTimeout(() => resolve(Response.json({ items })), delay)
+				);
+			if (url.pathname.includes("/xrpc/"))
 				return Response.json({ error: "NotFound" }, { status: 404 });
-			return original(input, init);
-		};
-		return () => {
-			window.fetch = original;
-		};
+			return undefined;
+		});
 	};
 
 	const single = [
@@ -49,17 +42,21 @@
 		vouch("did:plc:dana", "Helped me set up my first spindle.", "2026-07-20T10:00:00.000Z")
 	];
 
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvasElement" | "canvas">;
-
 	const connector = (canvasElement: HTMLElement) =>
 		canvasElement.querySelector<HTMLElement>(".bg-border-default.absolute");
 
-	const noConnector = async ({ canvas, canvasElement }: PlayContext) => {
+	const noConnector = async ({
+		canvas,
+		canvasElement
+	}: PlayContext<"canvas" | "canvasElement">) => {
 		await canvas.findByText(/always follow up on feedback/);
 		await expect(connector(canvasElement)).toBeNull();
 	};
 
-	const withConnector = async ({ canvas, canvasElement }: PlayContext) => {
+	const withConnector = async ({
+		canvas,
+		canvasElement
+	}: PlayContext<"canvas" | "canvasElement">) => {
 		await canvas.findByText("Great collaborator.");
 		await expect(connector(canvasElement)).not.toBeNull();
 	};

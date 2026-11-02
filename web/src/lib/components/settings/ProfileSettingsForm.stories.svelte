@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor, within } from "storybook/test";
+	import { installFetch } from "#storybook/installFetch.ts";
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import ProfileSettingsForm from "#lib/components/settings/ProfileSettingsForm.svelte";
 	import SettingsPanel from "#lib/components/settings/SettingsPanel.svelte";
@@ -45,10 +46,8 @@
 		{ id: "emails", label: "Emails", href: "/settings/emails", icon: Mail }
 	];
 
-	const installFetchMock = () => {
-		const original = window.fetch;
-		window.fetch = async (input, init) => {
-			const url = new URL(String(input instanceof Request ? input.url : input));
+	const installFetchMock = () =>
+		installFetch((url, init) => {
 			if (url.pathname === "/xrpc/blue.microcosm.identity.resolveMiniDoc")
 				return Response.json({ ...identity, pds });
 			if (url.pathname === "/xrpc/org.tangled.query.enrichResponse") {
@@ -61,12 +60,8 @@
 				);
 				return Response.json({ output: { items, hits: items }, data: {} });
 			}
-			return original(input, init);
-		};
-		return () => {
-			window.fetch = original;
-		};
-	};
+			return undefined;
+		});
 
 	const { Story } = defineMeta({
 		title: "Settings/ProfileSettingsForm",

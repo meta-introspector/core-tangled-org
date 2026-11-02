@@ -3,7 +3,8 @@
 	import { expect } from "storybook/test";
 	import { feed, trending } from "#fixtures/timeline.ts";
 	import TimelineView from "#lib/components/timeline/TimelineView.svelte";
-	import { installPendingOnboarding, mintServiceAuth } from "#storybook/pendingOnboarding.ts";
+	import { installPendingOnboarding } from "#storybook/pendingOnboarding.ts";
+	import { serviceAuth } from "#storybook/respond.ts";
 
 	const { Story } = defineMeta({
 		title: "Timeline/TimelineView",
@@ -30,7 +31,7 @@
 	name="Onboarding nudge"
 	args={{ onboardingNudge: true }}
 	beforeEach={installPendingOnboarding}
-	parameters={{ auth: { respond: mintServiceAuth } }}
+	parameters={{ auth: { respond: serviceAuth } }}
 	play={async ({ canvas }) => {
 		await expect(await canvas.findByTestId("onboardingNudge")).toBeVisible();
 	}}

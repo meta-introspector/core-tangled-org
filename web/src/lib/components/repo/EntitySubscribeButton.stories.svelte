@@ -1,8 +1,11 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
 	import EntitySubscribeButton from "#lib/components/repo/EntitySubscribeButton.svelte";
 	import { holdErrorReset } from "#storybook/holdErrorReset.ts";
+	import { installFetch } from "#storybook/installFetch.ts";
+	import type { PlayContext } from "#storybook/play.ts";
+	import { hang, recordWrite } from "#storybook/respond.ts";
 
 	const BOBBIN_URL = "https://bobbin.example.test";
 	const GET_SUB = "org.tangled.feed.subscription.getForActor";
@@ -14,13 +17,11 @@
 	// the subscription lookup goes through window.fetch (via createBobbinClient), so each
 	// story swaps in a fetch mock that answers getForActor differently. subscribing looks
 	// again before it writes, and that lookup lands here too.
-	const mockFetch = (mode: FetchMode): typeof fetch => {
-		if (mode === "loading") {
-			return (() => new Promise<Response>(() => {})) as typeof fetch;
-		}
-		return (async (input: RequestInfo | URL) => {
-			const url = String(input instanceof Request ? input.url : input);
-			if (!url.includes(GET_SUB)) return new Response(null, { status: 404 });
+	const installSubscriptionFetch = ({ parameters }: { parameters: Record<string, unknown> }) => {
+		const mode = (parameters.fetchMode as FetchMode) ?? "not-subscribed";
+		return installFetch((url) => {
+			if (mode === "loading") return hang();
+			if (!url.pathname.includes(GET_SUB)) return new Response(null, { status: 404 });
 			switch (mode) {
 				case "not-subscribed":
 					return new Response(null, { status: 404 });
@@ -34,35 +35,18 @@
 						{ status: 500 }
 					);
 			}
-		}) as typeof fetch;
+		});
 	};
 
-	const installFetchMock = ({ parameters }: { parameters: Record<string, unknown> }) => {
-		const mode = (parameters.fetchMode as FetchMode) ?? "not-subscribed";
-		const original = window.fetch;
-		window.fetch = mockFetch(mode);
-		return () => {
-			window.fetch = original;
-		};
-	};
+	const writeSubscription = recordWrite("org.tangled.feed.subscription");
 
-	const respond = (pathname: string): Response => {
-		if (pathname.includes("createRecord")) {
-			return Response.json({
-				uri: "at://did:plc:alice/org.tangled.feed.subscription/3lknew",
-				cid: "bafyreibfko5xzzdptcimcaql4tmsaffgr6jhreyjz3tv6nlh34si6k4u7e"
-			});
-		}
-		if (pathname.includes("putRecord")) {
-			return Response.json({
-				uri: SUB_URI,
-				cid: "bafyreibfko5xzzdptcimcaql4tmsaffgr6jhreyjz3tv6nlh34si6k4u7e"
-			});
-		}
-		return new Response(null, { status: 404 });
-	};
-
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
+	const respond = (pathname: string): Response =>
+		pathname.includes("putRecord")
+			? Response.json({
+					uri: SUB_URI,
+					cid: "bafyreibfko5xzzdptcimcaql4tmsaffgr6jhreyjz3tv6nlh34si6k4u7e"
+				})
+			: writeSubscription(pathname);
 
 	const subscribeButton = (canvas: PlayContext["canvas"]) =>
 		canvas.findByRole("button", { name: /^subscribe$/i });
@@ -124,7 +108,7 @@
 		component: EntitySubscribeButton,
 		tags: ["autodocs"],
 		args: { entityUri: ENTITY, bobbinUrl: BOBBIN_URL },
-		beforeEach: installFetchMock
+		beforeEach: installSubscriptionFetch
 	});
 </script>
 
@@ -146,9 +130,6 @@
 	args={{ notifiedByDefault: true }}
 	parameters={{ auth: true, fetchMode: "not-subscribed" }}
 />
-
-<!-- click it back and forth to see the faces swap -->
-<Story name="Interactive" parameters={{ auth: { respond }, fetchMode: "not-subscribed" }} />
 
 <Story
 	name="Subscribing"

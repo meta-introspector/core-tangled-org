@@ -1,14 +1,10 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
 	import RepoHeader from "#lib/components/repo/RepoHeader.svelte";
+	import { repo as baseRepo } from "#fixtures/repo.ts";
 	import type { RepoInfo } from "#lib/components/repo/types.ts";
-
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
-	type InteractionPlayContext = Pick<
-		StoryContext<Record<string, unknown>>,
-		"canvas" | "userEvent"
-	>;
+	import type { PlayContext } from "#storybook/play.ts";
 
 	// the star control is the same ButtonGroup signed in or out, so it always
 	// stands exactly as tall as the fork group beside it
@@ -19,22 +15,15 @@
 	};
 
 	const repo: RepoInfo = {
-		uri: "at://did:plc:repo/sh.tangled.repo.repo/3jzrepo",
-		rkey: "3jzrepo",
-		name: "tangled",
-		ownerDid: "did:plc:owner",
-		ownerHandle: "alice.test",
-		repoDid: "did:plc:repo",
-		knot: "knot1.tangled.sh",
+		...baseRepo,
 		description: "social code collaboration for the at protocol",
 		website: "https://tangled.org",
 		topics: ["atproto", "git", "svelte"],
-		git: { defaultBranch: "main", isEmpty: false },
 		source: { ownerHandle: "upstream", name: "tangled" }
 	};
-	const counts = { stars: 128, issues: 7, pulls: 3, forks: 12 };
+	const largeCounts = { stars: 128_400, issues: 1_020, pulls: 3_400, forks: 9_870 };
 
-	const topicsExpand = async ({ canvas, userEvent }: InteractionPlayContext) => {
+	const topicsExpand = async ({ canvas, userEvent }: PlayContext<"canvas" | "userEvent">) => {
 		const summary = await canvas.findByText(/^\+\d+ more$/, { selector: "summary" });
 		const details = summary.closest("details")!;
 		await expect(details.open).toBe(false);
@@ -44,88 +33,77 @@
 
 	const manyTopics = Array.from({ length: 20 }, (_, i) => `topic-${i + 1}`);
 
-	const signedOutStars = async ({
-		canvas
-	}: Pick<StoryContext<Record<string, unknown>>, "canvas">) => {
+	const signedOutStars = async ({ canvas }: PlayContext) => {
 		const [star] = await canvas.findAllByRole("link", { name: "Star" });
 		expect(star.getAttribute("href")).toContain("/login?return_url=");
 		const [starredBy] = canvas.getAllByRole("link", { name: "128" });
 		expect(starredBy.getAttribute("href")).toBe("/alice.test/tangled/stars");
 	};
 
+	const fullMetadata = async (context: PlayContext) => {
+		await groupsShareAHeight(context);
+		await signedOutStars(context);
+	};
+
 	const { Story } = defineMeta({
 		title: "Repo/RepoHeader",
 		component: RepoHeader,
 		tags: ["autodocs"],
-		parameters: { auth: false }
+		parameters: { auth: false },
+		args: { repo, counts: { stars: 128, issues: 7, pulls: 3, forks: 12 } }
 	});
 </script>
 
-<Story name="Full metadata" asChild play={groupsShareAHeight}>
-	<RepoHeader {repo} {counts} />
-</Story>
-<Story name="No description or website, still a fork" asChild>
-	<RepoHeader
-		repo={{ ...repo, description: undefined, website: undefined, topics: [] }}
-		{counts}
-	/>
-</Story>
-<Story name="No metadata at all" asChild>
-	<RepoHeader
-		repo={{
+<Story name="Full metadata" play={fullMetadata} />
+<Story
+	name="No description or website, still a fork"
+	args={{ repo: { ...repo, description: undefined, website: undefined, topics: [] } }}
+/>
+<Story
+	name="No metadata at all"
+	args={{
+		repo: {
 			...repo,
 			description: undefined,
 			website: undefined,
 			topics: [],
 			source: undefined
-		}}
-		{counts}
-	/>
-</Story>
-<Story name="Many topics" asChild play={topicsExpand}>
-	<RepoHeader repo={{ ...repo, topics: manyTopics }} {counts} />
-</Story>
-<Story name="Not a fork" asChild>
-	<RepoHeader repo={{ ...repo, source: undefined }} {counts} />
-</Story>
+		}
+	}}
+/>
+<Story name="Many topics" args={{ repo: { ...repo, topics: manyTopics } }} play={topicsExpand} />
+<Story name="Not a fork" args={{ repo: { ...repo, source: undefined } }} />
 
-<Story name="Long name" asChild>
-	<RepoHeader
-		repo={{
+<Story
+	name="Long name"
+	args={{
+		repo: {
 			...repo,
 			ownerHandle: "qna2.tngl.sh",
 			name: "cool-stuff-indeed-mate-its-pretty-fantastic-to-know-that-this-works-"
-		}}
-		{counts}
-	/>
-</Story>
+		}
+	}}
+/>
 
-<Story name="Large counts" asChild>
-	<RepoHeader {repo} counts={{ stars: 128_400, issues: 1_020, pulls: 3_400, forks: 9_870 }} />
-</Story>
+<Story name="Large counts" args={{ counts: largeCounts }} />
 
 <!-- signed in the star segment toggles instead of linking to log in -->
-<Story name="Signed in" asChild play={groupsShareAHeight} parameters={{ auth: true }}>
-	<RepoHeader {repo} {counts} viewerStarRkey={null} viewerSubscriptionRkey={null} />
-</Story>
-<Story name="Signed in, starred" asChild parameters={{ auth: true }}>
-	<RepoHeader
-		{repo}
-		counts={{ stars: 128_400, issues: 1_020, pulls: 3_400, forks: 9_870 }}
-		viewerStarRkey="3jzstar"
-		viewerSubscriptionRkey="3lksub"
-	/>
-</Story>
-<Story name="Signed out" asChild play={signedOutStars}>
-	<RepoHeader {repo} {counts} />
-</Story>
-<Story name="Knot needs an upgrade" asChild>
-	<RepoHeader {repo} {counts} knotInfo={{ needsUpgrade: "foster-knot" }} />
-</Story>
-<Story name="Knot needs an upgrade, long name" asChild>
-	<RepoHeader
-		repo={{ ...repo, name: "a-repository-name-long-enough-to-crowd-the-actions-out" }}
-		{counts}
-		knotInfo={{ needsUpgrade: "foster-knot" }}
-	/>
-</Story>
+<Story
+	name="Signed in"
+	args={{ viewerStarRkey: null, viewerSubscriptionRkey: null }}
+	play={groupsShareAHeight}
+	parameters={{ auth: true }}
+/>
+<Story
+	name="Signed in, starred"
+	args={{ counts: largeCounts, viewerStarRkey: "3jzstar", viewerSubscriptionRkey: "3lksub" }}
+	parameters={{ auth: true }}
+/>
+<Story name="Knot needs an upgrade" args={{ knotInfo: { needsUpgrade: "foster-knot" } }} />
+<Story
+	name="Knot needs an upgrade, long name"
+	args={{
+		repo: { ...repo, name: "a-repository-name-long-enough-to-crowd-the-actions-out" },
+		knotInfo: { needsUpgrade: "foster-knot" }
+	}}
+/>

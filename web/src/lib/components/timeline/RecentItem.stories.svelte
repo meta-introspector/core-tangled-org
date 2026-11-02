@@ -2,14 +2,15 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import RecentItem from "#lib/components/timeline/RecentItem.svelte";
 	import type { RecentItemData } from "#lib/components/timeline/types.ts";
+	import { tangled } from "#fixtures/identities.ts";
 
 	const visited = "2025-06-04T09:00:00Z";
 
 	const repo: RecentItemData = {
 		kind: "repo",
 		visited,
-		ownerHandle: "tangled.org",
-		ownerDid: "did:plc:3p7ejjxnufohsygt5vbyxb2i",
+		ownerHandle: tangled.handle,
+		ownerDid: tangled.did,
 		name: "core"
 	};
 
@@ -43,12 +44,12 @@
 
 <Story name="Repo" />
 
-<Story name="IssueOpen" args={{ item: issue(true) }} />
+<Story name="Issue open" args={{ item: issue(true) }} />
 
-<Story name="IssueClosed" args={{ item: issue(false) }} />
+<Story name="Issue closed" args={{ item: issue(false) }} />
 
-<Story name="PullOpen" args={{ item: pull("open") }} />
+<Story name="Pull open" args={{ item: pull("open") }} />
 
-<Story name="PullMerged" args={{ item: pull("completed") }} />
+<Story name="Pull merged" args={{ item: pull("completed") }} />
 
-<Story name="PullClosed" args={{ item: pull("closed") }} />
+<Story name="Pull closed" args={{ item: pull("closed") }} />

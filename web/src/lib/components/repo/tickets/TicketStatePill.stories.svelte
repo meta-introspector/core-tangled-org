@@ -13,7 +13,6 @@
 			}
 		},
 		args: {
-			isPull: false,
 			state: "open"
 		}
 	});
@@ -22,6 +21,6 @@
 <Story name="Issue Open" />
 <Story name="Issue Closed" args={{ state: "closed" }} />
 <Story name="Issue Completed" args={{ state: "completed" }} />
-<Story name="PR Open" args={{ isPull: true, state: "open" }} />
+<Story name="PR Open" args={{ isPull: true }} />
 <Story name="PR Closed" args={{ isPull: true, state: "closed" }} />
 <Story name="PR Merged" args={{ isPull: true, state: "completed" }} />

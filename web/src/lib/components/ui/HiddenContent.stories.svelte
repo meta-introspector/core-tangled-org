@@ -21,7 +21,7 @@
 	<div class="w-56">
 		<HiddenContent
 			message="This account has been flagged."
-			action={{ label: "Show anyway", onclick: () => {} }}
+			action={{ label: "Show anyway", onclick: fn() }}
 		/>
 	</div>
 </Story>

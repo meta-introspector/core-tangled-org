@@ -34,11 +34,7 @@
 			expect(canvas.getByRole("button", { name: /publish as bob/i })).toBeVisible()
 		);
 	}}
->
-	{#snippet template(args)}
-		<StringForm {...args} />
-	{/snippet}
-</Story>
+/>
 
 <Story
 	parameters={{ auth: { accounts: 2 } }}
@@ -51,8 +47,4 @@
 			expect(canvas.getByRole("button", { name: "Save changes" })).toBeVisible()
 		);
 	}}
->
-	{#snippet template(args)}
-		<StringForm {...args} />
-	{/snippet}
-</Story>
+/>

@@ -5,6 +5,8 @@
 	import Bell from "$icon/bell";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Ticket from "#lib/components/repo/tickets/Ticket.svelte";
+	import { mockAccounts } from "#storybook/MockAuth.svelte";
+	import { moderationPage } from "#storybook/moderation.ts";
 
 	const body = `Instead of gating users by repo collaborators, we can use git repo DID as delegated account.
 
@@ -15,7 +17,6 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 		title: "Repo/Tickets/Ticket",
 		component: Ticket,
 		tags: ["autodocs"],
-		argTypes: {},
 		args: {
 			ticket: {
 				uri: "at://did:plc:repo/org.tangled.track.ticket/123",
@@ -25,10 +26,7 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 				body: body,
 				bodyHtml: null,
 				state: "open",
-				author: {
-					did: "did:plc:alice",
-					handle: "alice.tngl.sh"
-				},
+				author: mockAccounts[0],
 				createdAt: "2025-06-01T10:30:00Z",
 				targetBranch: undefined
 			},
@@ -42,25 +40,12 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 	// a real caller writes to the pds first; this one just keeps the patch locally.
 	let patch = $state<{ title: string; body: string } | undefined>();
 
-	const otherAuthor = { did: "did:plc:bob", handle: "bob.tngl.sh" };
-	const people = [
-		{ did: "did:plc:alice", handle: "alice.tngl.sh" },
-		otherAuthor,
-		{ did: "did:plc:charlie", handle: "charlie.tngl.sh" }
-	];
-	const moderation = {
-		sveltekit_experimental: {
-			state: { page: { data: { publicConfig: { moderationServiceDid: "did:plc:labeler" } } } }
-		}
-	};
+	const otherAuthor = mockAccounts[1];
+	const targetBranchHref = resolve("/[handle]/[repo]", { handle: "tangled.org", repo: "core" });
 </script>
 
 <!-- no edit/delete handlers, so neither button is offered -->
-<Story name="Issue Open" parameters={{ auth: true }}>
-	{#snippet template(args)}
-		<Ticket {...args} />
-	{/snippet}
-</Story>
+<Story name="Issue Open" parameters={{ auth: true }} />
 
 <Story name="Issue with Actions" parameters={{ auth: true }}>
 	{#snippet template(args)}
@@ -88,7 +73,7 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 	{/snippet}
 </Story>
 
-<Story name="Issue as Other User" parameters={{ auth: true, ...moderation }}>
+<Story name="Issue as Other User" parameters={{ auth: true, ...moderationPage }}>
 	{#snippet template(args)}
 		<Ticket {...args} ticket={{ ...args.ticket, author: otherAuthor }} />
 	{/snippet}
@@ -96,7 +81,7 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 
 <Story
 	name="Pull Request as Other User"
-	parameters={{ auth: true, ...moderation }}
+	parameters={{ auth: true, ...moderationPage }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button", { name: /more actions for/i }));
@@ -126,12 +111,9 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 			{...args}
 			ticket={{ ...args.ticket, targetBranch: "master" }}
 			assignee={args.ticket.author}
-			assigneeOptions={people}
+			assigneeOptions={mockAccounts}
 			canEditAssignee
-			targetBranchHref={resolve("/[handle]/[repo]", {
-				handle: "tangled.org",
-				repo: "core"
-			})}
+			{targetBranchHref}
 		/>
 	{/snippet}
 </Story>
@@ -142,12 +124,9 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 			{...args}
 			ticket={{ ...args.ticket, targetBranch: "master" }}
 			assignee={otherAuthor}
-			assigneeOptions={people}
+			assigneeOptions={mockAccounts}
 			canEditAssignee
-			targetBranchHref={resolve("/[handle]/[repo]", {
-				handle: "tangled.org",
-				repo: "core"
-			})}
+			{targetBranchHref}
 		/>
 	{/snippet}
 </Story>
@@ -173,7 +152,7 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 			{...args}
 			ticket={{ ...args.ticket, targetBranch: "master" }}
 			assignee={args.ticket.author}
-			assigneeOptions={people}
+			assigneeOptions={mockAccounts}
 			canEditAssignee
 			onedit={async () => undefined}
 		/>

@@ -5,11 +5,7 @@
 	import { createBlame } from "#lib/components/repo/blame/request.svelte.ts";
 
 	const { Story } = defineMeta({ title: "Repo/Blame request" });
-	const emptyBlame = (): Response =>
-		new Response(JSON.stringify({ commit: "abc123", commits: [], runs: [] }), {
-			status: 200,
-			headers: { "content-type": "application/json" }
-		});
+	const emptyBlame = (): Response => Response.json({ commit: "abc123", commits: [], runs: [] });
 </script>
 
 <script lang="ts">

@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { resolve } from "$app/paths";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { ComponentProps } from "svelte";
 	import Select from "#lib/components/ui/Select.svelte";
 	import type { SelectOption } from "#lib/components/ui/selectField.ts";
 
@@ -8,6 +9,7 @@
 		title: "UI/Select",
 		component: Select,
 		tags: ["autodocs"],
+		render: template,
 		argTypes: {
 			rich: { control: "boolean" },
 			error: { control: "boolean" },
@@ -43,45 +45,25 @@
 	}));
 </script>
 
+{#snippet template(args: ComponentProps<typeof Select>)}
+	<div class="w-64"><Select {...args} /></div>
+{/snippet}
+
 <!-- the same options render either way: `rich` only changes the control drawn around them -->
-<Story name="Native">
-	{#snippet template(args)}
-		<div class="w-64"><Select {...args} /></div>
-	{/snippet}
-</Story>
+<Story name="Native" />
 
-<Story name="Rich" args={{ rich: true }}>
-	{#snippet template(args)}
-		<div class="w-64"><Select {...args} /></div>
-	{/snippet}
-</Story>
+<Story name="Rich" args={{ rich: true }} />
 
-<Story name="Placeholder" args={{ value: "", placeholder: "Choose one" }}>
-	{#snippet template(args)}
-		<div class="w-64"><Select {...args} /></div>
-	{/snippet}
-</Story>
+<Story name="Placeholder" args={{ value: "", placeholder: "Choose one" }} />
 
-<Story name="Grouped" args={{ options: refs, value: "main" }}>
-	{#snippet template(args)}
-		<div class="w-64"><Select {...args} /></div>
-	{/snippet}
-</Story>
+<Story name="Grouped" args={{ options: refs, value: "main" }} />
 
-<Story name="Grouped rich" args={{ rich: true, options: refs, value: "main" }}>
-	{#snippet template(args)}
-		<div class="w-64"><Select {...args} /></div>
-	{/snippet}
-</Story>
+<Story name="Grouped rich" args={{ rich: true, options: refs, value: "main" }} />
 
 <Story
 	name="Rich value outside the options"
 	args={{ rich: true, options: refs, value: "0123456789abcdef" }}
->
-	{#snippet template(args)}
-		<div class="w-64"><Select {...args} /></div>
-	{/snippet}
-</Story>
+/>
 
 <Story name="Rich scrolling list with a footer" args={{ rich: true, options: many, value: "main" }}>
 	{#snippet template(args)}
@@ -106,11 +88,7 @@
 			{ value: "No tags found", disabled: true, group: "Tags" }
 		]
 	}}
->
-	{#snippet template(args)}
-		<div class="w-64"><Select {...args} /></div>
-	{/snippet}
-</Story>
+/>
 
 <Story name="Right aligned" args={{ rich: true, align: "right" }}>
 	{#snippet template(args)}
@@ -120,26 +98,10 @@
 	{/snippet}
 </Story>
 
-<Story name="Error" args={{ error: true }}>
-	{#snippet template(args)}
-		<div class="w-64"><Select {...args} /></div>
-	{/snippet}
-</Story>
+<Story name="Error" args={{ error: true }} />
 
-<Story name="Error rich" args={{ rich: true, error: true }}>
-	{#snippet template(args)}
-		<div class="w-64"><Select {...args} /></div>
-	{/snippet}
-</Story>
+<Story name="Error rich" args={{ rich: true, error: true }} />
 
-<Story name="Disabled" args={{ disabled: true }}>
-	{#snippet template(args)}
-		<div class="w-64"><Select {...args} /></div>
-	{/snippet}
-</Story>
+<Story name="Disabled" args={{ disabled: true }} />
 
-<Story name="Disabled rich" args={{ rich: true, disabled: true }}>
-	{#snippet template(args)}
-		<div class="w-64"><Select {...args} /></div>
-	{/snippet}
-</Story>
+<Story name="Disabled rich" args={{ rich: true, disabled: true }} />

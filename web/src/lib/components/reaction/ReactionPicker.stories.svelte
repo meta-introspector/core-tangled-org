@@ -1,15 +1,16 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { fn } from "storybook/test";
+	import { reactionSubjectUri } from "#fixtures/reactions.ts";
 	import ReactionPicker from "#lib/components/reaction/ReactionPicker.svelte";
 	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
 
 	const { Story } = defineMeta({
 		title: "Reaction/ReactionPicker",
 		component: ReactionPicker,
-		tags: ["autodocs"]
+		tags: ["autodocs"],
+		args: { subjectUri: reactionSubjectUri, groups: [], onchange: fn() }
 	});
-
-	const subjectUri = "at://did:plc:example/sh.tangled.repo.issue/3kabc";
 
 	const reacted = (kind: ReactionGroup["kind"], rkey: string): ReactionGroup => ({
 		kind,
@@ -20,14 +21,9 @@
 	});
 </script>
 
-<Story name="Default" asChild>
-	<ReactionPicker {subjectUri} groups={[]} onchange={(next) => console.log("changed", next)} />
-</Story>
+<Story name="Default" />
 
-<Story name="With existing reactions" asChild>
-	<ReactionPicker
-		{subjectUri}
-		groups={[reacted("👍", "3karkey1"), reacted("🎉", "3karkey2")]}
-		onchange={(next) => console.log("changed", next)}
-	/>
-</Story>
+<Story
+	name="With existing reactions"
+	args={{ groups: [reacted("👍", "3karkey1"), reacted("🎉", "3karkey2")] }}
+/>

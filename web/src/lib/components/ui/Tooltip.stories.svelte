@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { expect, userEvent, waitFor, within } from "storybook/test";
+	import { expect, userEvent, waitFor } from "storybook/test";
 	import Plus from "$icon/plus";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
@@ -94,8 +94,8 @@
 <Story
 	name="Arrow centred"
 	asChild
-	play={async ({ canvasElement }) => {
-		const trigger = within(canvasElement).getByRole("button", { name: "Add" });
+	play={async ({ canvas }) => {
+		const trigger = canvas.getByRole("button", { name: "Add" });
 		await userEvent.hover(trigger);
 		const bubble = document.getElementById(trigger.getAttribute("aria-describedby")!)!;
 		const centre = trigger.getBoundingClientRect().left + trigger.offsetWidth / 2;
@@ -131,8 +131,8 @@
 <Story
 	name="Group"
 	asChild
-	play={async ({ canvasElement }) => {
-		const [first, second] = within(canvasElement).getAllByRole("button");
+	play={async ({ canvas }) => {
+		const [first, second] = canvas.getAllByRole("button");
 		await userEvent.hover(first);
 		const bubbleOf = (trigger: HTMLElement) =>
 			document.getElementById(trigger.getAttribute("aria-describedby")!)!;

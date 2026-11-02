@@ -1,7 +1,17 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
+	import {
+		chip,
+		chipCount,
+		reactionWrite as respond,
+		reactionCid as subjectCid,
+		reactionSubjectUri as subjectUri,
+		thumbsUp
+	} from "#fixtures/reactions.ts";
 	import { holdErrorReset } from "#storybook/holdErrorReset.ts";
+	import type { PlayContext } from "#storybook/play.ts";
+	import { hang } from "#storybook/respond.ts";
 	import Reactions from "#lib/components/reaction/Reactions.svelte";
 	import ReactorList from "#lib/components/reaction/ReactorList.svelte";
 	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
@@ -13,20 +23,8 @@
 		tags: ["autodocs"]
 	});
 
-	const subjectUri = "at://did:plc:example/sh.tangled.repo.issue/3kabc";
-	const subjectCid = "bafyreibfko5xzzdptcimcaql4tmsaffgr6jhreyjz3tv6nlh34si6k4u7e";
-
 	const reactions: ReactionGroup[] = [
-		{
-			kind: "👍",
-			count: 3,
-			users: [
-				{ did: "did:plc:bob", handle: "bob.tngl.sh" },
-				{ did: "did:plc:charlie", handle: "charlie.tngl.sh" },
-				{ did: "did:plc:david", handle: "david.tngl.sh" }
-			],
-			isReacted: false
-		},
+		thumbsUp,
 		{
 			kind: "❤️",
 			count: 1,
@@ -34,19 +32,6 @@
 			isReacted: false
 		}
 	];
-
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
-
-	// the write never settles, so what the page shows is the optimistic state
-	const hang = () => new Promise<Response>(() => {});
-
-	const respond = (pathname: string): Response =>
-		pathname.includes("putRecord")
-			? Response.json({
-					uri: "at://did:plc:alice/org.tangled.feed.reaction/3lknew",
-					cid: subjectCid
-				})
-			: Response.json({});
 
 	const mine = {
 		uri: "at://did:plc:alice/org.tangled.feed.reaction/3lkmine",
@@ -63,12 +48,6 @@
 		},
 		reactions[1]
 	];
-
-	const chip = (canvas: PlayContext["canvas"], kind: string) =>
-		canvas.getByRole("button", { name: new RegExp(`^${kind}`) });
-
-	const chipCount = (canvas: PlayContext["canvas"], kind: string, count: number) =>
-		waitFor(() => expect(chip(canvas, kind)).toHaveAttribute("data-count", String(count)));
 
 	const chipReacts = async ({ canvas }: PlayContext) => {
 		await userEvent.click(await canvas.findByRole("button", { name: /^👍/ }));

@@ -41,7 +41,7 @@
 	});
 </script>
 
-<Story name="GraphCell">
+<Story name="Default">
 	{#snippet template(args)}
 		<div class="flex bg-background-default p-md" style={palette}>
 			<GraphCell {...args} />
@@ -111,7 +111,7 @@
 </Story>
 
 <!-- --graph-dot falls back to --graph-line, so setting it splits the node off the rail -->
-<Story name="DotVsLine">
+<Story name="Dot vs line">
 	{#snippet template()}
 		<div
 			class="flex flex-col bg-background-default p-md"

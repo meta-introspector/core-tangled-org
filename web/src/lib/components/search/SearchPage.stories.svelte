@@ -1,8 +1,9 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import type { Did } from "@atcute/lexicons/syntax";
-	import MockFetch from "#storybook/MockFetch.svelte";
+	import { installFetch } from "#storybook/installFetch.ts";
 	import { mockAccounts } from "#storybook/MockAuth.svelte";
+	import { hang, serviceAuth } from "#storybook/respond.ts";
 	import Topbar from "#lib/components/shell/Topbar.svelte";
 	import CodeSearchTab from "#lib/components/search/tabs/CodeSearchTab.svelte";
 	import RepoSearchTab from "#lib/components/search/tabs/RepoSearchTab.svelte";
@@ -22,12 +23,7 @@
 
 	const user = { did: mockAccounts[0].did as Did, handle: mockAccounts[0].handle };
 
-	const signedIn = {
-		respond: (pathname: string) =>
-			pathname.includes("getServiceAuth")
-				? Response.json({ token: "fixture-jwt" })
-				: Response.json({ error: "NotFound" }, { status: 404 })
-	};
+	const signedIn = { respond: serviceAuth };
 
 	const owners = ["alice.tngl.sh", "oppi.li", "anirudh.fi", "boltless.me", "eti.tf"];
 	const descriptions = [
@@ -72,7 +68,7 @@
 		if (!url.pathname.endsWith("/org.tangled.temp.search.searchCode")) return undefined;
 		switch (mode) {
 			case "pending":
-				return new Promise<Response>(() => {});
+				return hang();
 			case "error":
 				return Response.json(
 					{ error: "InternalServerError", message: "Search backend is unavailable." },
@@ -89,49 +85,46 @@
 
 	const { Story } = defineMeta({
 		title: "Search/Page",
-		parameters: { layout: "fullscreen", auth: false }
+		render: template,
+		parameters: { layout: "fullscreen", auth: false },
+		beforeEach: ({ args }) => installFetch((url) => codeResponse(url, (args as PageArgs).code))
 	});
 </script>
 
 {#snippet template(args: PageArgs)}
-	<MockFetch respond={(url: URL) => codeResponse(url, args.code)}>
-		<div class="flex min-h-screen flex-col bg-background-canvas text-foreground-default">
-			<header class="top-0 z-20 w-full bg-background-default">
-				<Topbar
-					variant="app"
-					user={args.signedIn ? user : null}
-					accounts={args.signedIn ? [{ ...user, addedAt: 0 }] : []}
-				/>
-			</header>
-			<main class="grow pb-2xl">
-				{#if args.type === "code"}
-					<CodeSearchTab query={args.query} />
-				{:else}
-					<RepoSearchTab query={args.query} page={1} results={args.repos ?? null} />
-				{/if}
-			</main>
-		</div>
-	</MockFetch>
+	<div class="flex min-h-screen flex-col bg-background-canvas text-foreground-default">
+		<header class="top-0 z-20 w-full bg-background-default">
+			<Topbar
+				variant="app"
+				user={args.signedIn ? user : null}
+				accounts={args.signedIn ? [{ ...user, addedAt: 0 }] : []}
+			/>
+		</header>
+		<main class="grow pb-2xl">
+			{#if args.type === "code"}
+				<CodeSearchTab query={args.query} />
+			{:else}
+				<RepoSearchTab query={args.query} page={1} results={args.repos ?? null} />
+			{/if}
+		</main>
+	</div>
 {/snippet}
 
-<Story name="Repositories: start" args={{ type: "repo", query: "" }} {template} />
+<Story name="Repositories: start" args={{ type: "repo", query: "" }} />
 
 <Story
 	name="Repositories: results"
 	args={{ type: "repo", query: "language:Rust loom", repos: repoPage(24) }}
-	{template}
 />
 
 <Story
 	name="Repositories: no matches"
 	args={{ type: "repo", query: "zzz-nothing", repos: repoPage(0) }}
-	{template}
 />
 
 <Story
 	name="Repositories: loading"
 	args={{ type: "repo", query: "loom", repos: new Promise<RepoSearchOutcome>(() => {}) }}
-	{template}
 />
 
 <Story
@@ -141,47 +134,36 @@
 		query: "loom",
 		repos: { result: null, error: "Could not search repositories. Try again." }
 	}}
-	{template}
 />
 
-<Story
-	name="Code: signed out"
-	args={{ type: "code", query: "meow" }}
-	parameters={{ auth: false }}
-	{template}
-/>
+<Story name="Code: signed out" args={{ type: "code", query: "meow" }} />
 
 <Story
 	name="Code: start"
 	args={{ type: "code", query: "", signedIn: true }}
 	parameters={{ auth: signedIn }}
-	{template}
 />
 
 <Story
 	name="Code: results"
 	args={{ type: "code", query: "meow", signedIn: true, code: "results" }}
 	parameters={{ auth: signedIn }}
-	{template}
 />
 
 <Story
 	name="Code: no matches"
 	args={{ type: "code", query: "zzz-nothing", signedIn: true, code: "empty" }}
 	parameters={{ auth: signedIn }}
-	{template}
 />
 
 <Story
 	name="Code: loading"
 	args={{ type: "code", query: "meow", signedIn: true, code: "pending" }}
 	parameters={{ auth: signedIn }}
-	{template}
 />
 
 <Story
 	name="Code: error"
 	args={{ type: "code", query: "meow", signedIn: true, code: "error" }}
 	parameters={{ auth: signedIn }}
-	{template}
 />

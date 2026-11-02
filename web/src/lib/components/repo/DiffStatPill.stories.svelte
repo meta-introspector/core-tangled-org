@@ -1,26 +1,31 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
 	import DiffStatPill from "#lib/components/repo/DiffStatPill.svelte";
-
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas" | "canvasElement">;
+	import type { PlayContext } from "#storybook/play.ts";
 
 	const showsBoth = async ({ canvas }: PlayContext) => {
 		await expect(canvas.getByText("+12")).toBeVisible();
 		await expect(canvas.getByText("-4")).toBeVisible();
 	};
 
-	const showsInsertionsOnly = async ({ canvas, canvasElement }: PlayContext) => {
+	const showsInsertionsOnly = async ({
+		canvas,
+		canvasElement
+	}: PlayContext<"canvas" | "canvasElement">) => {
 		await expect(canvas.getByText("+12")).toBeVisible();
 		await expect(canvasElement.textContent).not.toContain("-0");
 	};
 
-	const showsDeletionsOnly = async ({ canvas, canvasElement }: PlayContext) => {
+	const showsDeletionsOnly = async ({
+		canvas,
+		canvasElement
+	}: PlayContext<"canvas" | "canvasElement">) => {
 		await expect(canvas.getByText("-4")).toBeVisible();
 		await expect(canvasElement.textContent).not.toContain("+0");
 	};
 
-	const rendersNothing = async ({ canvasElement }: PlayContext) => {
+	const rendersNothing = async ({ canvasElement }: PlayContext<"canvasElement">) => {
 		await expect(canvasElement.textContent?.trim()).toBe("");
 	};
 

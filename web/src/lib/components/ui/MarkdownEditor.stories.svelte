@@ -1,8 +1,9 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { expect, userEvent, waitFor, within } from "storybook/test";
+	import { expect, userEvent, waitFor } from "storybook/test";
 	import MarkdownEditor from "#lib/components/ui/MarkdownEditor.svelte";
 	import { editorLine, scrollEditorToLine } from "#lib/components/ui/markdownScroll.ts";
+	import type { PlayContext } from "#storybook/play.ts";
 
 	const { Story } = defineMeta({
 		title: "UI/MarkdownEditor",
@@ -23,6 +24,9 @@
 	const offsetIn = (pane: HTMLElement, element: Element) =>
 		element.getBoundingClientRect().top - pane.getBoundingClientRect().top;
 
+	const textareaOf = (canvas: PlayContext["canvas"]) =>
+		canvas.getByPlaceholderText<HTMLTextAreaElement>(/describe your issue/i);
+
 	const content = "## Hello\n\nThis is a `MarkdownEditor` with some **content**.\n\n- one\n- two";
 </script>
 
@@ -33,9 +37,8 @@
 <Story name="Without toolbar" args={{ value: content, toolbar: false }} />
 <Story
 	name="Formatting"
-	play={async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const textarea = canvas.getByPlaceholderText<HTMLTextAreaElement>(/describe your issue/i);
+	play={async ({ canvas }) => {
+		const textarea = textareaOf(canvas);
 		await userEvent.type(textarea, "hello");
 		textarea.setSelectionRange(0, 5);
 		await userEvent.click(canvas.getByRole("button", { name: "Bold" }));
@@ -47,9 +50,8 @@
 <Story
 	name="Preview keeps height"
 	args={{ value: `${content}\n\n${"More text.\n\n".repeat(40)}` }}
-	play={async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const textarea = canvas.getByPlaceholderText<HTMLTextAreaElement>(/describe your issue/i);
+	play={async ({ canvas }) => {
+		const textarea = textareaOf(canvas);
 		textarea.style.height = "240px";
 		const field = textarea.parentElement!;
 		const height = field.offsetHeight;
@@ -72,9 +74,8 @@
 <Story
 	name="Preview keeps scroll position"
 	args={{ value: sections }}
-	play={async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		const textarea = canvas.getByPlaceholderText<HTMLTextAreaElement>(/describe your issue/i);
+	play={async ({ canvas }) => {
+		const textarea = textareaOf(canvas);
 		const toggle = canvas.getByRole("switch", { name: "Preview" });
 		scrollEditorToLine(textarea, 80);
 		const editorScroll = textarea.scrollTop;
@@ -111,8 +112,7 @@
 />
 <Story
 	name="List menu"
-	play={async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
+	play={async ({ canvas }) => {
 		const trigger = canvas.getByRole("button", { name: "List" });
 		const tip = () =>
 			Array.from(document.querySelectorAll<HTMLElement>('[role="tooltip"]')).find(

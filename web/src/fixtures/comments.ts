@@ -159,3 +159,8 @@ export const freshComment = (n: number): CommentView =>
 		`Fresh comment number ${n}, posted just now.`,
 		`<p>Fresh comment number ${n}, posted just now.</p>`
 	);
+
+export const reportedComment = {
+	uri: "at://did:plc:bob/sh.tangled.feed.comment/aaa",
+	cid: "bafyreidfayvfuwqa7qlnopdjiqrxzs6blmoeu4rujcjtnci5beludirz2a"
+};

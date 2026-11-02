@@ -3,6 +3,7 @@
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import GitHubImporterFixture from "#lib/components/import/GitHubImporterFixture.svelte";
 	import DatasetToggle from "#storybook/DatasetToggle.svelte";
+	import { serviceAuth } from "#storybook/respond.ts";
 	import {
 		githubImportDatasets,
 		type GitHubImportDatasetName
@@ -16,7 +17,7 @@
 	});
 	const [alpha, beta] = githubImportDatasets.demo.repos;
 	const respond = (pathname: string) => {
-		if (pathname.includes("getServiceAuth")) return Response.json({ token: "fixture-jwt" });
+		if (pathname.includes("getServiceAuth")) return serviceAuth(pathname);
 		if (pathname.includes("listTasks"))
 			return Response.json({ tasks: githubImportDatasets.demo.tasks });
 		return Promise.reject(new Error("fixture write rejected"));

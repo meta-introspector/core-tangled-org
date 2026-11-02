@@ -19,31 +19,31 @@
 	});
 </script>
 
-<Story name="Jumps Between Matches" />
+<Story name="Jumps between matches" />
 
 <Story
-	name="High Line Number (1185)"
+	name="High line number (1185)"
 	args={{
 		result: highLineNumberResult
 	}}
 />
 
 <Story
-	name="Many Matches (10 Chunks)"
+	name="Many matches (10 chunks)"
 	args={{
 		result: manyMatchesResult
 	}}
 />
 
 <Story
-	name="Path Match Only"
+	name="Path match only"
 	args={{
 		result: pathMatchOnlyResult
 	}}
 />
 
 <Story
-	name="Markdown Result"
+	name="Markdown result"
 	args={{
 		result: markdownResult
 	}}

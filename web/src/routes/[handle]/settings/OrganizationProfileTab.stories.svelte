@@ -3,6 +3,7 @@
 	import { expect } from "storybook/test";
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import OrganizationProfileTab from "#routes/[handle]/settings/OrganizationProfileTab.svelte";
+	import { installFetch } from "#storybook/installFetch.ts";
 
 	const identity = { did: "did:plc:organization-tangled", handle: "tangled.org" } as const;
 	const pds = "https://tranquil.example";
@@ -14,25 +15,17 @@
 		links: ["https://tangled.org/"]
 	};
 
-	const installFetchMock = () => {
-		const original = window.fetch;
-		window.fetch = async (input, init) => {
-			const url = new URL(String(input instanceof Request ? input.url : input));
-			if (url.pathname === "/xrpc/blue.microcosm.identity.resolveMiniDoc")
-				return Response.json({ ...identity, pds });
-			return original(input, init);
-		};
-		return () => {
-			window.fetch = original;
-		};
-	};
-
 	const { Story } = defineMeta({
 		title: "Settings/OrganizationProfileTab",
 		component: OrganizationProfileTab,
 		args: { identity, profile: null },
 		parameters: { auth: true },
-		beforeEach: installFetchMock
+		beforeEach: () =>
+			installFetch((url) =>
+				url.pathname === "/xrpc/blue.microcosm.identity.resolveMiniDoc"
+					? Response.json({ ...identity, pds })
+					: undefined
+			)
 	});
 </script>
 

@@ -5,13 +5,12 @@
 	const { Story } = defineMeta({
 		title: "Notifications/NotificationToolbar",
 		component: NotificationToolbar,
-		tags: ["autodocs"],
-		args: { readFilter: "inbox" }
+		tags: ["autodocs"]
 	});
 </script>
 
-<Story name="Inbox" args={{ readFilter: "inbox" }} />
+<Story name="Inbox" />
 
 <Story name="Unread" args={{ readFilter: "unread" }} />
 
-<Story name="No notifications" args={{ readFilter: "inbox", hasNotifications: false }} />
+<Story name="No notifications" args={{ hasNotifications: false }} />

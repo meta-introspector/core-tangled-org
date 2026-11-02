@@ -1,33 +1,34 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor } from "storybook/test";
 	import CloneDropdown from "#lib/components/repo/CloneDropdown.svelte";
-	import type { RepoInfo } from "#lib/components/repo/types.ts";
-
-	const repo: RepoInfo = {
-		uri: "at://did:plc:repo/sh.tangled.repo.repo/3jzrepo",
-		rkey: "3jzrepo",
-		name: "tangled",
-		ownerDid: "did:plc:owner",
-		ownerHandle: "alice.test",
-		repoDid: "did:plc:repo",
-		knot: "knot1.tangled.sh",
-		git: { defaultBranch: "main", isEmpty: false }
-	};
+	import { repo } from "#fixtures/repo.ts";
+	import type { PlayContext } from "#storybook/play.ts";
 
 	const selfHostedRepo = { ...repo, knot: "https://git.example.test:8443" };
 	const repoWithoutDid = { ...repo, repoDid: undefined };
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas" | "userEvent">;
 
-	const openMenu = async ({ canvas, userEvent }: PlayContext) => {
+	const openMenu = async ({ canvas, userEvent }: PlayContext<"canvas" | "userEvent">) => {
 		await userEvent.click(canvas.getByRole("button", { name: "Clone this repository" }));
 		await waitFor(() => expect(canvas.getByRole("menu")).toBeVisible());
 	};
 
-	const selectPermalink = async ({ canvas, userEvent }: PlayContext) => {
+	const selectPermalink = async ({ canvas, userEvent }: PlayContext<"canvas" | "userEvent">) => {
 		await openMenu({ canvas, userEvent });
 		await userEvent.click(canvas.getByRole("checkbox", { name: "Use permalink" }));
 		await expect(canvas.getByText("git@tangled.org:did:plc:repo")).toBeVisible();
+	};
+
+	const selfHostedSsh = async (context: PlayContext<"canvas" | "userEvent">) => {
+		await openMenu(context);
+		await expect(
+			context.canvas.getByText("git@git.example.test:alice.test/tangled")
+		).toBeVisible();
+	};
+
+	const noPermalink = async (context: PlayContext<"canvas" | "userEvent">) => {
+		await openMenu(context);
+		await expect(context.canvas.queryByRole("checkbox", { name: "Use permalink" })).toBeNull();
 	};
 
 	const { Story } = defineMeta({
@@ -47,5 +48,6 @@
 <Story
 	name="Self-hosted knot normalizes SSH host"
 	args={{ repo: selfHostedRepo, ref: "feature/demo" }}
+	play={selfHostedSsh}
 />
-<Story name="Repository without DID" args={{ repo: repoWithoutDid }} />
+<Story name="Repository without DID" args={{ repo: repoWithoutDid }} play={noPermalink} />

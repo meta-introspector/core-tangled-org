@@ -24,8 +24,8 @@
 <script lang="ts">
 	// story-only decorator, applied to every story from .storybook/preview.ts. it injects a fake
 	// auth context so form stories can exercise a real submission without a live session. the
-	// fake agent's fetch handler rejects unless the story passes `respond`, so putIssue/putComment
-	// land in the form's catch block by default.
+	// fake agent's fetch handler rejects unless the story passes `respond`, so putComment lands
+	// in the form's catch block by default.
 	import { setContext, type Snippet } from "svelte";
 	import { AUTH_KEY, type Auth } from "#lib/auth.svelte.ts";
 	import oauthMetadata from "#lib/oauth-client-metadata.ts";

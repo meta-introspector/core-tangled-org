@@ -4,12 +4,12 @@
 	import type { Did } from "@atcute/lexicons/syntax";
 	import type { AuthAccount } from "#lib/auth.svelte.ts";
 	import Topbar from "#lib/components/shell/Topbar.svelte";
+	import { mockAccounts } from "#storybook/MockAuth.svelte";
 
-	const user = { did: "did:plc:alice" as Did, handle: "alice.tangled.sh" };
-	const accounts: AuthAccount[] = [
-		{ did: user.did, handle: user.handle, addedAt: 1 },
-		{ did: "did:plc:bob" as Did, handle: "bob.tangled.sh", addedAt: 2 }
-	];
+	const accounts: AuthAccount[] = mockAccounts
+		.slice(0, 2)
+		.map((account, index) => ({ ...account, did: account.did as Did, addedAt: index + 1 }));
+	const user = { did: accounts[0].did, handle: accounts[0].handle };
 
 	const { Story } = defineMeta({
 		title: "Shell/Topbar",

@@ -28,23 +28,14 @@
 
 <Story name="Without label" />
 
-<Story name="States">
-	<div class="flex flex-col gap-sm">
-		<Toggle>Unchecked</Toggle>
-		<Toggle checked>Checked</Toggle>
-		<Toggle disabled>Disabled</Toggle>
-		<Toggle disabled checked>Disabled checked</Toggle>
-	</div>
-</Story>
-
-<Story name="Block layout">
+<Story name="Block layout" asChild>
 	<div class="flex w-64 flex-col gap-sm">
 		<Toggle layout="block">Label pushed to the far edge</Toggle>
 		<Toggle layout="block" checked>Another one, wrapping when the text runs long</Toggle>
 	</div>
 </Story>
 
-<Story name="Sizes">
+<Story name="Sizes" asChild>
 	<div class="flex flex-col gap-sm">
 		<Toggle size="small">Small</Toggle>
 		<Toggle size="regular">Regular</Toggle>

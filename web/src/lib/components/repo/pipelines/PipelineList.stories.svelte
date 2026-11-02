@@ -1,5 +1,7 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { PlayContext } from "#storybook/play.ts";
+	import { installFetch } from "#storybook/installFetch.ts";
 	import PipelineList from "#lib/components/repo/pipelines/PipelineList.svelte";
 	import { pipelines } from "#fixtures/pipelines.ts";
 	import { expect, fn, waitFor } from "storybook/test";
@@ -9,12 +11,10 @@
 	const owner = { auth: { accounts: [{ did: ownerDid, handle: "tangled.org" }] } };
 
 	const repoDid = "did:plc:repo";
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 	const refreshes = fn();
-	const installPipelineRefresh = () => {
-		const originalFetch = window.fetch;
-		window.fetch = async (input) => {
-			refreshes(String(input instanceof Request ? input.url : input));
+	const installPipelineRefresh = () =>
+		installFetch((url) => {
+			refreshes(url.href);
 			const running = pipelines[0];
 			return Response.json({
 				pipelines: [
@@ -39,9 +39,7 @@
 				],
 				total: 1
 			});
-		};
-		return () => (window.fetch = originalFetch);
-	};
+		});
 
 	const liveStatuses = async ({ canvas }: PlayContext) => {
 		refreshes.mockClear();
@@ -69,18 +67,10 @@
 	});
 </script>
 
-<Story name="Default" asChild>
-	<PipelineList ownerHandle="tangled.org" {ownerDid} repoName="core" {pipelines} />
-</Story>
-<Story name="Empty" asChild parameters={owner}>
-	<PipelineList ownerHandle="tangled.org" {ownerDid} repoName="core" pipelines={[]} />
-</Story>
-<Story name="Empty visitor" asChild>
-	<PipelineList ownerHandle="tangled.org" {ownerDid} repoName="core" pipelines={[]} />
-</Story>
-<Story name="Filtered out" asChild>
-	<PipelineList ownerHandle="tangled.org" {ownerDid} repoName="core" pipelines={[]} filtered />
-</Story>
+<Story name="Default" />
+<Story name="Empty" args={{ pipelines: [] }} parameters={owner} />
+<Story name="Empty visitor" args={{ pipelines: [] }} />
+<Story name="Filtered out" args={{ pipelines: [], filtered: true }} />
 <Story
 	name="Live statuses"
 	args={{ spindle: "spindle.example.test", repoDid, pipelines: [pipelines[0]] }}

@@ -5,6 +5,7 @@
 	const { Story } = defineMeta({
 		title: "Repo/ServicePicker",
 		component: ServicePicker,
+		tags: ["autodocs"],
 		args: {
 			kind: "knot",
 			hosts: Promise.resolve(["knot1.tangled.sh", "knot.example.com"]),

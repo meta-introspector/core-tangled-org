@@ -1,7 +1,7 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
-	import VerifyEmailRoute from "./+page.svelte";
+	import VerifyEmailRoute from "#routes/verify/email/+page.svelte";
 	import {
 		deliberiUrl,
 		failed,
@@ -11,8 +11,7 @@
 		pending,
 		unverifiedEmail
 	} from "#fixtures/emails.ts";
-
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
+	import type { PlayContext } from "#storybook/play.ts";
 
 	const link = (token?: string) => ({
 		sveltekit_experimental: {
@@ -53,41 +52,35 @@
 		title: "Settings/VerifyEmailPage",
 		component: VerifyEmailRoute,
 		tags: ["autodocs"],
+		parameters: link("3lk2verify"),
 		beforeEach: installEmailFetch
 	});
 </script>
 
-<Story
-	name="Verifying"
-	play={verifying}
-	parameters={{ ...link("3lk2verify"), deliberi: { verifyEmail: pending } }}
-/>
+<Story name="Verifying" play={verifying} parameters={{ deliberi: { verifyEmail: pending } }} />
 
 <Story
 	name="Verified"
 	play={verified}
-	parameters={{
-		...link("3lk2verify"),
-		deliberi: { verifyEmail: ok({ email: unverifiedEmail }) }
-	}}
+	parameters={{ deliberi: { verifyEmail: ok({ email: unverifiedEmail }) } }}
 />
 
 <Story
 	name="Invalid link"
 	play={failedWith("The verification link is invalid or has already been used.")}
-	parameters={{ ...link("3lk2verify"), deliberi: { verifyEmail: failed(400) } }}
+	parameters={{ deliberi: { verifyEmail: failed(400) } }}
 />
 
 <Story
 	name="Service unavailable"
 	play={failedWith("Could not reach the verification service (503).")}
-	parameters={{ ...link("3lk2verify"), deliberi: { verifyEmail: failed(503) } }}
+	parameters={{ deliberi: { verifyEmail: failed(503) } }}
 />
 
 <Story
 	name="Offline"
 	play={failedWith("Could not reach the verification service. Please try again.")}
-	parameters={{ ...link("3lk2verify"), deliberi: { verifyEmail: offline } }}
+	parameters={{ deliberi: { verifyEmail: offline } }}
 />
 
 <Story

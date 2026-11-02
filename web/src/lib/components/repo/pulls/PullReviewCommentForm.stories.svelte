@@ -60,7 +60,7 @@
 	{/snippet}
 </Story>
 
-<Story name="CommitPinned" args={{ pinToCommit: true }}>
+<Story name="Commit pinned" args={{ pinToCommit: true }}>
 	{#snippet template(args)}
 		<div class="w-75 bg-background-default p-md">
 			<PullReviewCommentForm {...args} />
@@ -68,7 +68,7 @@
 	{/snippet}
 </Story>
 
-<Story name="OneCodeReference" args={{ references: oneReference }}>
+<Story name="One code reference" args={{ references: oneReference }}>
 	{#snippet template(args)}
 		<div class="w-85 bg-background-default p-md">
 			<PullReviewCommentForm {...args} onremovereference={() => {}} />
@@ -76,7 +76,7 @@
 	{/snippet}
 </Story>
 
-<Story name="GrownDraft" args={{ allowPinToCommit: false, value: grownDraft }}>
+<Story name="Grown draft" args={{ allowPinToCommit: false, value: grownDraft }}>
 	{#snippet template(args)}
 		<div class="w-75 bg-background-default p-md">
 			<PullReviewCommentForm {...args} />
@@ -84,7 +84,7 @@
 	{/snippet}
 </Story>
 
-<Story name="ManyCodeReferences" args={{ value: referencingDraft }}>
+<Story name="Many code references" args={{ value: referencingDraft }}>
 	{#snippet template(args)}
 		<div class="w-85 bg-background-default p-md">
 			<PullReviewCommentForm

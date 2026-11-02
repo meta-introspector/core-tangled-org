@@ -15,7 +15,7 @@
 		argTypes: {
 			size: {
 				control: { type: "inline-radio" },
-				options: ["small", "regular", "large"]
+				options: ["mini", "small", "regular", "large"]
 			},
 			error: { control: "boolean" },
 			disabled: { control: "boolean" },
@@ -69,11 +69,10 @@
 <Story name="With left icon" args={{ iconLeft: Search, placeholder: "Search" }} />
 <Story name="With right icon" args={{ iconRight: Mail, placeholder: "you@example.com" }} />
 
-<!-- 32/36/40, the same heights Button's sm/md/lg draw, so the two align in a row. -->
 <Story name="Sizes" asChild>
 	<div class="flex items-center gap-sm">
 		<Input size="small" placeholder="Small" />
-		<Input size="regular" placeholder="Medium" />
+		<Input size="regular" placeholder="Regular" />
 		<Input size="large" placeholder="Large" />
 	</div>
 </Story>
@@ -82,12 +81,12 @@
 <Story name="Icon sizes" asChild>
 	<div class="flex items-center gap-sm">
 		<Input size="small" iconLeft={Search} placeholder="Small" />
-		<Input size="regular" iconLeft={Search} placeholder="Medium" />
+		<Input size="regular" iconLeft={Search} placeholder="Regular" />
 		<Input size="large" iconLeft={Search} placeholder="Large" />
 	</div>
 </Story>
 
-<Story name="With Button" asChild>
+<Story name="With button" asChild>
 	<div class="flex flex-col items-start gap-sm">
 		{#each ["small", "regular", "large"] as const as s (s)}
 			<div class="flex items-center gap-xs">
@@ -172,10 +171,10 @@
 			emptyLabel="No one left to add"
 		>
 			{#snippet tag(t)}
-				<User handle={t.value} size="regular" link={false} />
+				<User handle={t.value} />
 			{/snippet}
 			{#snippet suggestion(t)}
-				<User handle={t.value} size="regular" link={false} />
+				<User handle={t.value} />
 			{/snippet}
 		</Input>
 	</div>

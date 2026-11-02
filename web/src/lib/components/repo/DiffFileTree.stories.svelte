@@ -1,7 +1,8 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
 	import DiffFileTree from "#lib/components/repo/DiffFileTree.svelte";
+	import type { PlayContext } from "#storybook/play.ts";
 
 	const nestedFiles = [
 		{ name: "src/lib/components/repo/DiffView.svelte" },
@@ -10,12 +11,11 @@
 		{ name: "package.json" }
 	];
 
-	type PlayContext = Pick<
-		StoryContext<Record<string, unknown>>,
-		"canvas" | "canvasElement" | "userEvent"
-	>;
-
-	const nestedTree = async ({ canvas, canvasElement, userEvent }: PlayContext) => {
+	const nestedTree = async ({
+		canvas,
+		canvasElement,
+		userEvent
+	}: PlayContext<"canvas" | "canvasElement" | "userEvent">) => {
 		await expect(canvas.getByRole("link", { name: "DiffView.svelte" })).toHaveAttribute(
 			"href",
 			"#file-src/lib/components/repo/DiffView.svelte"
@@ -33,7 +33,7 @@
 		await expect(firstDir).toHaveAttribute("aria-expanded", "false");
 	};
 
-	const flatList = async ({ canvas, canvasElement }: PlayContext) => {
+	const flatList = async ({ canvas, canvasElement }: PlayContext<"canvas" | "canvasElement">) => {
 		expect(canvasElement.querySelector("[aria-expanded]")).toBeNull();
 		await expect(canvas.getAllByRole("link")).toHaveLength(2);
 	};

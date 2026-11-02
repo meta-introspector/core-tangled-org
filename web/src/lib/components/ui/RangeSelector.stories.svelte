@@ -34,13 +34,16 @@
 </script>
 
 <script lang="ts">
+	import type { ComponentProps } from "svelte";
 	import type { Range, RowActions } from "#lib/components/ui/RangeSelector.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
 
-	let plain = $state<Range>({ start: 1, end: 3 });
-	let long = $state<Range>({ start: 1, end: 3 });
-	let full = $state<Range>({ start: 0, end: 5 });
-	let byMode = $state<Range>({ start: 1, end: 3 });
+	let ranges = $state<Record<string, Range>>({
+		plain: { start: 1, end: 3 },
+		long: { start: 1, end: 3 },
+		full: { start: 0, end: 5 },
+		byMode: { start: 1, end: 3 }
+	});
 </script>
 
 {#snippet row(index: number, item: unknown, actions: RowActions)}
@@ -58,38 +61,33 @@
 	</div>
 {/snippet}
 
-<Story name="RangeSelector" args={{ items: [1, 2, 3, 4, 5] }}>
+{#snippet frame(args: ComponentProps<typeof RangeSelector<unknown>>, key: string)}
+	<div class="flex gap-md bg-background-default p-md">
+		<RangeSelector {...args} {row} bind:range={ranges[key]} />
+		<output>{ranges[key].start}..{ranges[key].end}</output>
+	</div>
+{/snippet}
+
+<Story name="Default" args={{ items: [1, 2, 3, 4, 5] }}>
 	{#snippet template(args)}
-		<div class="flex gap-md bg-background-default p-md">
-			<RangeSelector {...args} {row} bind:range={plain} />
-			<output>{plain.start}..{plain.end}</output>
-		</div>
+		{@render frame(args, "plain")}
 	{/snippet}
 </Story>
 
-<Story name="MinLength" args={{ minLength: 3 }}>
+<Story name="Min length" args={{ minLength: 3 }}>
 	{#snippet template(args)}
-		<div class="flex gap-md bg-background-default p-md">
-			<RangeSelector {...args} {row} bind:range={long} />
-			<output>{long.start}..{long.end}</output>
-		</div>
+		{@render frame(args, "long")}
 	{/snippet}
 </Story>
 
-<Story name="MuteFullSelection" args={{ items: [1, 2, 3, 4, 5, 6], muteFullSelection: true }}>
+<Story name="Mute full selection" args={{ items: [1, 2, 3, 4, 5, 6], muteFullSelection: true }}>
 	{#snippet template(args)}
-		<div class="flex gap-md bg-background-default p-md">
-			<RangeSelector {...args} {row} bind:range={full} />
-			<output>{full.start}..{full.end}</output>
-		</div>
+		{@render frame(args, "full")}
 	{/snippet}
 </Story>
 
-<Story name="Select-top Mode" args={{ minLength: 3, mode: "select-top" }}>
+<Story name="Select-top mode" args={{ minLength: 3, mode: "select-top" }}>
 	{#snippet template(args)}
-		<div class="flex gap-md bg-background-default p-md">
-			<RangeSelector {...args} {row} bind:range={byMode} />
-			<output>{byMode.start}..{byMode.end}</output>
-		</div>
+		{@render frame(args, "byMode")}
 	{/snippet}
 </Story>

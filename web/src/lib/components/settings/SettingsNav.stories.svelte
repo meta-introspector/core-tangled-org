@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { ComponentProps } from "svelte";
 	import SettingsNav, { type SettingsNavItem } from "#lib/components/settings/SettingsNav.svelte";
 	import User from "$icon/user-round";
 	import Key from "$icon/key";
@@ -28,38 +29,30 @@
 		title: "Settings/SettingsNav",
 		component: SettingsNav,
 		tags: ["autodocs"],
+		render: template,
 		args: { items, active: "profile" }
 	});
 </script>
 
-<Story name="Default">
-	{#snippet template(args)}
-		<div class="flex h-142 w-44 items-stretch">
-			<SettingsNav {...args} />
-		</div>
-	{/snippet}
-</Story>
+{#snippet template(args: ComponentProps<typeof SettingsNav>)}
+	<div class="flex h-142 w-44 items-stretch">
+		<SettingsNav {...args} />
+	</div>
+{/snippet}
 
-<Story name="Active elsewhere" args={{ active: "notifications" }}>
-	{#snippet template(args)}
-		<div class="flex h-142 w-44 items-stretch">
-			<SettingsNav {...args} />
-		</div>
-	{/snippet}
-</Story>
+<Story name="Default" />
 
-<Story name="Collapsed">
+<Story name="Active elsewhere" args={{ active: "notifications" }} />
+
+<Story name="Collapsed" args={{ active: "keys" }}>
 	{#snippet template(args)}
 		<div class="flex w-94.5 items-stretch">
-			<SettingsNav {...args} active="keys" />
-		</div>
-	{/snippet}
-</Story>
-
-<Story name="No icons" args={{ items: items.map(({ id, label, href }) => ({ id, label, href })) }}>
-	{#snippet template(args)}
-		<div class="flex h-142 w-44 items-stretch">
 			<SettingsNav {...args} />
 		</div>
 	{/snippet}
 </Story>
+
+<Story
+	name="No icons"
+	args={{ items: items.map(({ id, label, href }) => ({ id, label, href })) }}
+/>

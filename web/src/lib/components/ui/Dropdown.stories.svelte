@@ -31,16 +31,6 @@
 	<ChevronDown class="size-4" />
 {/snippet}
 
-{#snippet firstTrigger()}
-	<span>First</span>
-	<ChevronDown class="size-4" />
-{/snippet}
-
-{#snippet secondTrigger()}
-	<span>Second</span>
-	<ChevronDown class="size-4" />
-{/snippet}
-
 <Story name="Plain trigger" asChild>
 	<Dropdown trigger={menuTrigger} label="Menu">
 		<DropdownItem icon={Pencil}>Edit</DropdownItem>
@@ -98,11 +88,11 @@
 <!-- Dropdowns sharing a `group` close their siblings when one opens. -->
 <Story name="Grouped" asChild>
 	<div class="flex gap-sm">
-		<Dropdown group="story-group" trigger={firstTrigger} label="First">
+		<Dropdown group="story-group" trigger={menuTrigger} label="Menu">
 			<DropdownItem>One</DropdownItem>
 			<DropdownItem>Two</DropdownItem>
 		</Dropdown>
-		<Dropdown group="story-group" trigger={secondTrigger} label="Second">
+		<Dropdown group="story-group" trigger={actionsTrigger} label="Actions">
 			<DropdownItem>Three</DropdownItem>
 			<DropdownItem>Four</DropdownItem>
 		</Dropdown>

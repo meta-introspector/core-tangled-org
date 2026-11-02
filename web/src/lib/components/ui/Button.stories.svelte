@@ -24,7 +24,7 @@
 			},
 			size: {
 				control: { type: "inline-radio" },
-				options: ["small", "regular", "large"]
+				options: ["mini", "small", "regular", "large"]
 			},
 			iconSide: {
 				control: { type: "inline-radio" },
@@ -42,6 +42,16 @@
 			loading: false
 		}
 	});
+
+	const withPointerCapture = async (button: HTMLElement, run: () => Promise<void>) => {
+		const capture = button.setPointerCapture;
+		button.setPointerCapture = fn();
+		try {
+			await run();
+		} finally {
+			button.setPointerCapture = capture;
+		}
+	};
 </script>
 
 <!-- Button content comes through its `children` snippet, provided here as Story slot content. -->
@@ -62,9 +72,7 @@
 	args={{ holdToConfirm: true, onconfirm: fn(), onclick: fn() }}
 	play={async ({ canvas, args, userEvent }) => {
 		const button = canvas.getByRole("button", { name: "Hold to confirm" });
-		const capture = button.setPointerCapture;
-		button.setPointerCapture = fn();
-		try {
+		await withPointerCapture(button, async () => {
 			await userEvent.click(button);
 			await userEvent.pointer({ target: button, keys: "[MouseLeft>]" });
 			await new Promise((resolve) => setTimeout(resolve, 100));
@@ -72,9 +80,7 @@
 			await new Promise((resolve) => setTimeout(resolve, 1900));
 			await expect(args.onconfirm).not.toHaveBeenCalled();
 			await expect(args.onclick).not.toHaveBeenCalled();
-		} finally {
-			button.setPointerCapture = capture;
-		}
+		});
 	}}
 >
 	Hold to confirm
@@ -84,9 +90,7 @@
 	args={{ holdToConfirm: true, variant: "danger", onconfirm: fn(), onclick: fn() }}
 	play={async ({ canvas, args, userEvent }) => {
 		const button = canvas.getByRole("button", { name: "Hold to delete" });
-		const capture = button.setPointerCapture;
-		button.setPointerCapture = fn();
-		try {
+		await withPointerCapture(button, async () => {
 			const bounds = button.getBoundingClientRect();
 			await userEvent.pointer({ target: button, keys: "[MouseLeft>]" });
 			await waitFor(() => expect(args.onconfirm).toHaveBeenCalledTimes(1), { timeout: 3000 });
@@ -102,9 +106,7 @@
 				timeout: 2500
 			});
 			await expect(args.onconfirm).toHaveBeenCalledTimes(1);
-		} finally {
-			button.setPointerCapture = capture;
-		}
+		});
 	}}
 >
 	Hold to delete

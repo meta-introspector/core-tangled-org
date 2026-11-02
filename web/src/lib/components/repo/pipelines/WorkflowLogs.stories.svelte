@@ -4,7 +4,6 @@
 	import WorkflowLogs from "#lib/components/repo/pipelines/WorkflowLogs.svelte";
 	import {
 		cancelledWorkflowLog,
-		createLogTail,
 		failedWorkflowLog,
 		longWorkflowLog,
 		runningWorkflowLog,
@@ -36,26 +35,8 @@
 </script>
 
 <script lang="ts">
+	import { feed } from "#fixtures/logFeed.svelte.ts";
 	import type { LogStep } from "#lib/components/repo/pipelines/logs.ts";
-
-	const feed = (every = 250, frames = 1) => {
-		const tail = createLogTail();
-		let steps = $state<LogStep[]>(tail.advance());
-		$effect(() => {
-			const timer = setInterval(() => {
-				let next = steps;
-				for (let i = 0; i < frames; i++) next = tail.advance();
-				steps = next;
-				if (tail.exhausted()) clearInterval(timer);
-			}, every);
-			return () => clearInterval(timer);
-		});
-		return {
-			get steps() {
-				return steps;
-			}
-		};
-	};
 
 	const drivenLog = (initial: LogStep[]) => {
 		let steps = $state.raw<LogStep[]>(initial);
@@ -110,7 +91,6 @@
 <!-- finished run with no output -->
 <Story name="Empty" args={{ steps: [], status: "done" }} />
 <Story name="Stream error" args={{ status: "done", error: "workflow not found" }} />
-<!-- 4k lines virtualized -->
 <Story name="Long" args={{ steps: longWorkflowLog }} />
 <Story name="Live tail" args={{ status: "streaming", workflowStatus: "running" }}>
 	{#snippet template(args)}

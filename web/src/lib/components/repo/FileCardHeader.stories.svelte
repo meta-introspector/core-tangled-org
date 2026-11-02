@@ -19,30 +19,8 @@
 	<Button variant="ghost" size="small" icon={Eye}>View file</Button>
 {/snippet}
 
-<Story
-	name="Collapsible Open"
-	args={{
-		open: true,
-		collapsible: true,
-		title: openTitle,
-		actions: sampleActions
-	}}
-/>
+<Story name="Collapsible open" args={{ title: openTitle, actions: sampleActions }} />
 
-<Story
-	name="Collapsible Closed"
-	args={{
-		open: false,
-		collapsible: true,
-		title: openTitle
-	}}
-/>
+<Story name="Collapsible closed" args={{ open: false, title: openTitle }} />
 
-<Story
-	name="Static Non-Collapsible"
-	args={{
-		open: true,
-		collapsible: false,
-		title: openTitle
-	}}
-/>
+<Story name="Static" args={{ collapsible: false, title: openTitle }} />

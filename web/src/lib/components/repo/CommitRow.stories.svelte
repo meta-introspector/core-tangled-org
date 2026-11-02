@@ -1,21 +1,20 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { ComponentProps } from "svelte";
 	import { expect, userEvent } from "storybook/test";
 	import CommitRows from "#lib/components/repo/CommitRows.svelte";
 	import CommitRow from "#lib/components/repo/CommitRow.svelte";
+	import { commit as baseCommit } from "#fixtures/commits.ts";
 	import { pipelinesByCommitHash } from "#fixtures/pipelines.ts";
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
+	import type { PlayContext } from "#storybook/play.ts";
 
 	const commit: CommitSummary = {
-		hash: "0123456789abcdef0123456789abcdef01234567",
-		shortHash: "01234567",
+		...baseCommit,
 		subject: "web/repo: share one commit row between the log and file history",
 		body: "a longer explanation hidden behind the disclosure.",
-		authorName: "alice",
-		authorEmail: "alice@tangled.org",
 		when: "2026-08-29T09:00:00Z"
 	};
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
 	const cells = async ({ canvas }: PlayContext) => {
 		await expect(
@@ -33,10 +32,16 @@
 		await expect(canvas.getByText(/a longer explanation/)).toBeVisible();
 	};
 
+	const defaultRow = async (context: PlayContext) => {
+		await cells(context);
+		await bodyExpand(context);
+	};
+
 	const { Story } = defineMeta({
 		title: "Repo/CommitRow",
 		component: CommitRow,
 		tags: ["autodocs"],
+		render: template,
 		args: {
 			ownerHandle: "alice",
 			repoName: "tangled",
@@ -47,17 +52,11 @@
 	const frame = "divide-y divide-border-default border-y border-border-default";
 </script>
 
-<Story name="Default" play={cells}>
-	{#snippet template(args)}
-		<CommitRows class={frame}><CommitRow {...args} /></CommitRows>
-	{/snippet}
-</Story>
+{#snippet template(args: ComponentProps<typeof CommitRow>)}
+	<CommitRows class={frame}><CommitRow {...args} /></CommitRows>
+{/snippet}
 
-<Story name="Expandable body" play={bodyExpand}>
-	{#snippet template(args)}
-		<CommitRows class={frame}><CommitRow {...args} /></CommitRows>
-	{/snippet}
-</Story>
+<Story name="Default" play={defaultRow} />
 
 <Story
 	name="With tags and pipeline"
@@ -65,11 +64,7 @@
 		tagsByCommit: { [commit.hash]: ["v1.0.0"] },
 		pipelineStatuses: Promise.resolve(pipelinesByCommitHash([commit.hash]))
 	}}
->
-	{#snippet template(args)}
-		<CommitRows class={frame}><CommitRow {...args} /></CommitRows>
-	{/snippet}
-</Story>
+/>
 
 <Story
 	name="Verified signature"
@@ -85,17 +80,7 @@
 	play={async ({ canvas }) => {
 		await expect(canvas.getByRole("img", { name: "Verified signature" })).toBeVisible();
 	}}
->
-	{#snippet template(args)}
-		<CommitRows class={frame}><CommitRow {...args} /></CommitRows>
-	{/snippet}
-</Story>
-
-<Story name="Unresolved author" args={{ commit: { ...commit, authorHandle: undefined, body: "" } }}>
-	{#snippet template(args)}
-		<CommitRows class={frame}><CommitRow {...args} /></CommitRows>
-	{/snippet}
-</Story>
+/>
 
 <Story name="Sign-offs">
 	{#snippet template(args)}

@@ -1,13 +1,14 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { expect, waitFor } from "storybook/test";
+	import { expect, fn, waitFor } from "storybook/test";
 	import WorkflowSteps from "#lib/components/repo/pipelines/WorkflowSteps.svelte";
 	import {
 		workflowLog,
 		runningWorkflowLog,
 		failedWorkflowLog,
 		cancelledWorkflowLog,
-		createWorkflowRun
+		createWorkflowRun,
+		type WorkflowRun
 	} from "#fixtures/pipelines.ts";
 
 	const { Story } = defineMeta({
@@ -74,14 +75,7 @@
 
 <Story name="Cancelled" args={{ steps: cancelledWorkflowLog, workflowStatus: "cancelled" }} />
 
-<Story
-	name="Selectable"
-	args={{
-		steps: workflowLog,
-		workflowStatus: "success",
-		onselect: (id: number) => console.log("select step", id)
-	}}
-/>
+<Story name="Selectable" args={{ onselect: fn() }} />
 
 <Story
 	name="Finishing mid-stream"
@@ -95,52 +89,40 @@
 	{/snippet}
 </Story>
 
+{#snippet replay(create: () => WorkflowRun, from?: number)}
+	<WorkflowRunReplay {create} {from}>
+		{#snippet children({ steps, status })}
+			<WorkflowSteps {steps} workflowStatus={status} />
+		{/snippet}
+	</WorkflowRunReplay>
+{/snippet}
+
 <Story name="Run passing">
 	{#snippet template()}
-		<WorkflowRunReplay create={() => createWorkflowRun()}>
-			{#snippet children({ steps, status })}
-				<WorkflowSteps {steps} workflowStatus={status} />
-			{/snippet}
-		</WorkflowRunReplay>
+		{@render replay(() => createWorkflowRun())}
 	{/snippet}
 </Story>
 
 <Story name="Run failing midway">
 	{#snippet template()}
-		<WorkflowRunReplay create={() => createWorkflowRun({ failAt: 3 })}>
-			{#snippet children({ steps, status })}
-				<WorkflowSteps {steps} workflowStatus={status} />
-			{/snippet}
-		</WorkflowRunReplay>
+		{@render replay(() => createWorkflowRun({ failAt: 3 }))}
 	{/snippet}
 </Story>
 
 <Story name="Run failing at the first step">
 	{#snippet template()}
-		<WorkflowRunReplay create={() => createWorkflowRun({ failAt: 0 })}>
-			{#snippet children({ steps, status })}
-				<WorkflowSteps {steps} workflowStatus={status} />
-			{/snippet}
-		</WorkflowRunReplay>
+		{@render replay(() => createWorkflowRun({ failAt: 0 }))}
 	{/snippet}
 </Story>
 
 <Story name="Run cancelled">
 	{#snippet template()}
-		<WorkflowRunReplay create={() => createWorkflowRun({ cancelAt: 3 })}>
-			{#snippet children({ steps, status })}
-				<WorkflowSteps {steps} workflowStatus={status} />
-			{/snippet}
-		</WorkflowRunReplay>
+		{@render replay(() => createWorkflowRun({ cancelAt: 3 }))}
 	{/snippet}
 </Story>
 
 <Story name="Run joined mid-flight">
 	{#snippet template()}
-		<WorkflowRunReplay create={() => createWorkflowRun()} from={9}>
-			{#snippet children({ steps, status })}
-				<WorkflowSteps {steps} workflowStatus={status} />
-			{/snippet}
-		</WorkflowRunReplay>
+		{@render replay(() => createWorkflowRun(), 9)}
 	{/snippet}
 </Story>

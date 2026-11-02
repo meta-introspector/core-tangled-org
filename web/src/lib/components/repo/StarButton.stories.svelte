@@ -1,29 +1,14 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
 	import StarButton from "#lib/components/repo/StarButton.svelte";
 	import { holdErrorReset } from "#storybook/holdErrorReset.ts";
+	import type { PlayContext } from "#storybook/play.ts";
+	import { hang, recordWrite } from "#storybook/respond.ts";
 
 	// the toggle (create/delete) goes through the mock agent's handler, so a story
 	// that needs a successful toggle passes `respond` on the auth parameter.
-	const respond = (pathname: string): Response => {
-		if (pathname.includes("createRecord")) {
-			return Response.json({
-				uri: "at://did:plc:alice/org.tangled.feed.star/3lknew",
-				cid: "bafyreibfko5xzzdptcimcaql4tmsaffgr6jhreyjz3tv6nlh34si6k4u7e"
-			});
-		}
-		if (pathname.includes("deleteRecord")) {
-			return Response.json({});
-		}
-		return new Response(null, { status: 404 });
-	};
-
-	// a never-settling respond keeps the toggle in its loading state so the
-	// spinner swap can be asserted
-	const hang = () => new Promise<Response>(() => {});
-
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
+	const respond = recordWrite("org.tangled.feed.star");
 
 	const args = {
 		subject: {
@@ -32,7 +17,8 @@
 			ownerHandle: "bob",
 			name: "tangled"
 		},
-		initialCount: 128
+		initialCount: 128,
+		initialRkey: null
 	};
 
 	const notStarred = async ({ canvas }: PlayContext) => {
@@ -109,59 +95,48 @@
 	});
 </script>
 
-<Story name="Not starred" asChild play={notStarred} parameters={{ auth: true }}>
-	<StarButton {...args} initialRkey={null} />
-</Story>
-
-<Story name="Starred" asChild play={starred} parameters={{ auth: true }}>
-	<StarButton {...args} initialRkey="3jzstar" />
-</Story>
-
-<Story name="Starring" asChild play={starring} parameters={{ auth: { respond } }}>
-	<StarButton {...args} initialRkey={null} />
-</Story>
+<Story name="Not starred" play={notStarred} parameters={{ auth: true }} />
 
 <Story
-	name="Starring (loading)"
-	asChild
-	play={starringLoading}
-	parameters={{ auth: { respond: hang } }}
->
-	<StarButton {...args} initialRkey={null} />
-</Story>
+	name="Starred"
+	args={{ initialRkey: "3jzstar" }}
+	play={starred}
+	parameters={{ auth: true }}
+/>
 
-<Story name="Unstarring" asChild play={unstarring} parameters={{ auth: { respond } }}>
-	<StarButton {...args} initialRkey="3jzstar" />
-</Story>
+<Story name="Starring" play={starring} parameters={{ auth: { respond } }} />
+
+<Story name="Starring (loading)" play={starringLoading} parameters={{ auth: { respond: hang } }} />
+
+<Story
+	name="Unstarring"
+	args={{ initialRkey: "3jzstar" }}
+	play={unstarring}
+	parameters={{ auth: { respond } }}
+/>
 
 <Story
 	name="Star failed"
-	asChild
 	play={failed("Star")}
 	beforeEach={holdErrorReset}
 	parameters={{ auth: true }}
->
-	<StarButton {...args} initialRkey={null} />
-</Story>
+/>
 
 <Story
 	name="Unstar failed"
-	asChild
+	args={{ initialRkey: "3jzstar" }}
 	play={failed("Starred")}
 	beforeEach={holdErrorReset}
 	parameters={{ auth: true }}
->
-	<StarButton {...args} initialRkey="3jzstar" />
-</Story>
+/>
 
-<Story name="Error clears" asChild play={errorClears} parameters={{ auth: true }}>
-	<StarButton {...args} initialRkey={null} />
-</Story>
+<Story name="Error clears" play={errorClears} parameters={{ auth: true }} />
 
-<Story name="Count hidden" asChild play={notStarred} parameters={{ auth: true }}>
-	<StarButton {...args} initialRkey={null} count="never" />
-</Story>
+<Story
+	name="Count hidden"
+	args={{ count: "never" }}
+	play={notStarred}
+	parameters={{ auth: true }}
+/>
 
-<Story name="Signed out" asChild play={signedOutStars} parameters={{ auth: false }}>
-	<StarButton {...args} initialRkey={null} />
-</Story>
+<Story name="Signed out" play={signedOutStars} parameters={{ auth: false }} />

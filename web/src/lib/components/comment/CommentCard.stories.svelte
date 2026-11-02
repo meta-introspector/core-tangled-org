@@ -1,6 +1,5 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import CommentCard from "#lib/components/comment/CommentCard.svelte";
 	import {
@@ -11,6 +10,13 @@
 		sampleThread,
 		soloThread
 	} from "#fixtures/comments.ts";
+	import {
+		reactionWrite,
+		staleAfterChip,
+		staleAfterPicker,
+		thumbsUp
+	} from "#fixtures/reactions.ts";
+	import { moderationPage } from "#storybook/moderation.ts";
 	import type { ModerationLevel, ModerationTarget } from "#lib/api/moderationLabels.ts";
 	import type { CommentView } from "#lib/components/comment/comments.ts";
 
@@ -55,52 +61,7 @@
 		replies: []
 	};
 
-	const respond = (): Response =>
-		Response.json({
-			uri: "at://did:plc:alice/org.tangled.feed.reaction/3lknew",
-			cid: sampleSubjectCid
-		});
-
-	const thumbed = {
-		...sampleComments.erin,
-		reactions: [
-			{
-				kind: "👍" as const,
-				count: 3,
-				users: [
-					{ did: "did:plc:bob", handle: "bob.tngl.sh" },
-					{ did: "did:plc:charlie", handle: "charlie.tngl.sh" },
-					{ did: "did:plc:david", handle: "david.tngl.sh" }
-				],
-				isReacted: false
-			}
-		] satisfies ReactionGroup[]
-	};
-
-	const chipCount = (canvas: ReturnType<typeof within>, kind: string, count: number) =>
-		waitFor(() =>
-			expect(canvas.getByRole("button", { name: new RegExp(`^${kind}`) })).toHaveAttribute(
-				"data-count",
-				String(count)
-			)
-		);
-
-	const staleAfterChip = async ({ canvasElement }: { canvasElement: HTMLElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(await canvas.findByRole("button", { name: /^👍/ }));
-		await chipCount(canvas, "👍", 4);
-		await userEvent.click(canvas.getByRole("button", { name: "Re-read" }));
-		await chipCount(canvas, "👍", 4);
-	};
-
-	const staleAfterPicker = async ({ canvasElement }: { canvasElement: HTMLElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.click(await canvas.findByRole("button", { name: "React" }));
-		await userEvent.click(await canvas.findByRole("button", { name: "React with 🎉" }));
-		await chipCount(canvas, "🎉", 1);
-		await userEvent.click(canvas.getByRole("button", { name: "Re-read" }));
-		await chipCount(canvas, "🎉", 1);
-	};
+	const thumbed = { ...sampleComments.erin, reactions: [thumbsUp] };
 
 	const { Story } = defineMeta({
 		title: "Comment/CommentCard",
@@ -164,12 +125,7 @@
 <Story
 	name="Reporting a reply"
 	args={{ thread: sampleThread }}
-	parameters={{
-		auth: true,
-		sveltekit_experimental: {
-			state: { page: { data: { publicConfig: { moderationServiceDid: "did:plc:labeler" } } } }
-		}
-	}}
+	parameters={{ auth: true, ...moderationPage }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(
@@ -279,7 +235,7 @@
 <!-- the parent hands back what bobbin had before the write landed -->
 <Story
 	name="A stale re-read keeps a chip reaction"
-	parameters={{ auth: { respond } }}
+	parameters={{ auth: { respond: reactionWrite } }}
 	play={staleAfterChip}
 	asChild
 >
@@ -294,7 +250,7 @@
 
 <Story
 	name="A stale re-read keeps a picker reaction"
-	parameters={{ auth: { respond } }}
+	parameters={{ auth: { respond: reactionWrite } }}
 	play={staleAfterPicker}
 	asChild
 >

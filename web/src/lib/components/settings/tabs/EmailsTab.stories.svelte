@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import EmailsTab from "#lib/components/settings/tabs/EmailsTab.svelte";
 	import {
@@ -11,11 +11,10 @@
 		pending,
 		primaryEmail,
 		secondaryEmail,
-		serviceAuth,
 		unverifiedEmail
 	} from "#fixtures/emails.ts";
-
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
+	import type { PlayContext } from "#storybook/play.ts";
+	import { serviceAuth } from "#storybook/respond.ts";
 
 	const rowOf = async (canvas: PlayContext["canvas"], address: string) => {
 		const row = (await canvas.findByText(address)).closest("div");

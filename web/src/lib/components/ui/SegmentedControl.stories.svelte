@@ -43,14 +43,14 @@
 	</SegmentedControl>
 </Story>
 
-<Story name="Icon Only" asChild>
+<Story name="Icon only" asChild>
 	<SegmentedControl bind:value={layout} label="Layout">
 		<Segment value="cards" size="small" icon={LayoutGrid} aria-label="Cards view" />
 		<Segment value="list" size="small" icon={List} aria-label="List view" />
 	</SegmentedControl>
 </Story>
 
-<Story name="Full Width" asChild>
+<Story name="Full width" asChild>
 	<SegmentedControl bind:value={size} label="Size" class="flex w-80">
 		<Segment value="small" class="flex-1">Small</Segment>
 		<Segment value="regular" class="flex-1">Regular</Segment>

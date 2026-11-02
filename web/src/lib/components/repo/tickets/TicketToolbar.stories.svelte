@@ -1,9 +1,8 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { PlayContext } from "#storybook/play.ts";
 	import { expect } from "storybook/test";
 	import TicketToolbar from "#lib/components/repo/tickets/TicketToolbar.svelte";
-
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
 	const tab = (canvas: PlayContext["canvas"], name: RegExp) =>
 		canvas.getByRole("link", { name }) as HTMLAnchorElement;
@@ -42,6 +41,8 @@
 		await expect(await canvas.findByText("128")).toBeVisible();
 	};
 
+	const pullCounts = { openCount: 42, closedCount: 17, completedCount: 86 };
+
 	const { Story } = defineMeta({
 		title: "Repo/Tickets/TicketToolbar",
 		component: TicketToolbar,
@@ -75,22 +76,14 @@
 	args={{ query: "is:open,closed kelp" }}
 	play={noTabForSeveralStates}
 />
-<Story
-	name="Pulls Open"
-	args={{ isPull: true, query: "is:open", openCount: 42, closedCount: 17, completedCount: 86 }}
-/>
+<Story name="Pulls Open" args={{ isPull: true, query: "is:open", ...pullCounts }} />
 <Story
 	name="Pulls Merged"
 	args={{
 		isPull: true,
 		query: "is:merged author:alice.tngl.sh",
-		openCount: 42,
-		closedCount: 17,
-		completedCount: 86
+		...pullCounts
 	}}
 	play={pullsSayMerged}
 />
-<Story
-	name="Pulls Closed"
-	args={{ isPull: true, query: "is:closed", openCount: 42, closedCount: 17, completedCount: 86 }}
-/>
+<Story name="Pulls Closed" args={{ isPull: true, query: "is:closed", ...pullCounts }} />

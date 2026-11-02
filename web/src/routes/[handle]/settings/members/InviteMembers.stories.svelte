@@ -2,6 +2,7 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor } from "storybook/test";
 	import InviteMembers from "#routes/[handle]/settings/members/InviteMembers.svelte";
+	import { installFetch } from "#storybook/installFetch.ts";
 
 	const actors = [
 		{ did: "did:plc:bob", handle: "bob.tngl.sh" },
@@ -9,26 +10,17 @@
 		{ did: "did:plc:natalie", handle: "natalie.tld" }
 	];
 
-	const installFetchMock = () => {
-		const original = window.fetch;
-		window.fetch = async (input, init) => {
-			const url = new URL(String(input instanceof Request ? input.url : input));
-			if (url.pathname === "/xrpc/org.tangled.actor.searchActorsTypeahead") {
-				const q = (url.searchParams.get("q") ?? "").toLowerCase();
-				return Response.json({
-					actors: actors
-						.filter((actor) => actor.handle.includes(q))
-						.map((actor) => ({
-							...actor,
-							uri: `at://${actor.did}/org.tangled.actor.profile/self`
-						}))
-				});
-			}
-			return original(input, init);
-		};
-		return () => {
-			window.fetch = original;
-		};
+	const typeahead = (url: URL) => {
+		if (url.pathname !== "/xrpc/org.tangled.actor.searchActorsTypeahead") return;
+		const q = (url.searchParams.get("q") ?? "").toLowerCase();
+		return Response.json({
+			actors: actors
+				.filter((actor) => actor.handle.includes(q))
+				.map((actor) => ({
+					...actor,
+					uri: `at://${actor.did}/org.tangled.actor.profile/self`
+				}))
+		});
 	};
 
 	const { Story } = defineMeta({
@@ -36,7 +28,7 @@
 		component: InviteMembers,
 		args: { handle: "tangled.org", did: "did:plc:organization-tangled" },
 		parameters: { auth: true },
-		beforeEach: installFetchMock
+		beforeEach: () => installFetch(typeahead)
 	});
 </script>
 

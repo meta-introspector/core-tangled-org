@@ -1,13 +1,12 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
 	import TopicList from "#lib/components/repo/TopicList.svelte";
-
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas" | "userEvent">;
+	import type { PlayContext } from "#storybook/play.ts";
 
 	const manyTopics = Array.from({ length: 20 }, (_, i) => `topic-${i + 1}`);
 
-	const topicsExpand = async ({ canvas, userEvent }: PlayContext) => {
+	const topicsExpand = async ({ canvas, userEvent }: PlayContext<"canvas" | "userEvent">) => {
 		const summary = await canvas.findByText(/^\+\d+ more$/, { selector: "summary" });
 		const details = summary.closest("details")!;
 		await expect(details.open).toBe(false);

@@ -3,7 +3,6 @@
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import TicketForm from "#lib/components/repo/tickets/TicketForm.svelte";
 
-	// no-ops; submitting is inert here (needs an authed agent context)
 	const noop = () => undefined;
 	const noopAsyncFail = async () => {
 		throw new Error("no-op");
@@ -80,8 +79,4 @@
 		);
 		await waitFor(() => expect(canvas.getByRole("alert")).toHaveTextContent(/no-op/i));
 	}}
->
-	{#snippet template(args)}
-		<TicketForm {...args} />
-	{/snippet}
-</Story>
+/>

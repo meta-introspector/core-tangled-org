@@ -1,8 +1,11 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { ComponentProps } from "svelte";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
 	import FollowButton from "#lib/components/profile/FollowButton.svelte";
 	import { holdErrorReset } from "#storybook/holdErrorReset.ts";
+	import type { PlayContext } from "#storybook/play.ts";
+	import { hang } from "#storybook/respond.ts";
 
 	// the toggle (put/delete) goes through the mock agent's handler, so a story
 	// that needs a successful toggle passes `respond` on the auth parameter.
@@ -18,12 +21,6 @@
 		}
 		return new Response(null, { status: 404 });
 	};
-
-	// a never-settling respond keeps the toggle in its loading state so the
-	// busy state can be asserted
-	const hang = () => new Promise<Response>(() => {});
-
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
 	const subject = "did:plc:subject";
 
@@ -101,77 +98,46 @@
 		title: "Profile/FollowButton",
 		component: FollowButton,
 		tags: ["autodocs"],
-		args: { profileDid: subject }
+		render: template,
+		args: { profileDid: subject, initialRkey: null },
+		parameters: { auth: true }
 	});
 </script>
 
-<Story name="Not following" asChild play={notFollowing} parameters={{ auth: true }}>
+{#snippet template(args: ComponentProps<typeof FollowButton>)}
 	<div class="w-48">
-		<FollowButton profileDid={subject} initialRkey={null} />
+		<FollowButton {...args} />
 	</div>
-</Story>
+{/snippet}
 
-<Story name="Following" asChild play={following} parameters={{ auth: true }}>
-	<div class="w-48">
-		<FollowButton profileDid={subject} initialRkey="3jkfollow" />
-	</div>
-</Story>
+<Story name="Not following" play={notFollowing} />
 
-<Story name="Following now" asChild play={followingNow} parameters={{ auth: { respond } }}>
-	<div class="w-48">
-		<FollowButton profileDid={subject} initialRkey={null} />
-	</div>
-</Story>
+<Story name="Following" args={{ initialRkey: "3jkfollow" }} play={following} />
+
+<Story name="Following now" play={followingNow} parameters={{ auth: { respond } }} />
 
 <Story
 	name="Following (loading)"
-	asChild
 	play={followingLoading}
 	parameters={{ auth: { respond: hang } }}
->
-	<div class="w-48">
-		<FollowButton profileDid={subject} initialRkey={null} />
-	</div>
-</Story>
-
-<Story name="Unfollowing" asChild play={unfollowing} parameters={{ auth: { respond } }}>
-	<div class="w-48">
-		<FollowButton profileDid={subject} initialRkey="3jkfollow" />
-	</div>
-</Story>
+/>
 
 <Story
-	name="Follow failed"
-	asChild
-	play={failed("Follow")}
-	beforeEach={holdErrorReset}
-	parameters={{ auth: true }}
->
-	<div class="w-48">
-		<FollowButton profileDid={subject} initialRkey={null} />
-	</div>
-</Story>
+	name="Unfollowing"
+	args={{ initialRkey: "3jkfollow" }}
+	play={unfollowing}
+	parameters={{ auth: { respond } }}
+/>
+
+<Story name="Follow failed" play={failed("Follow")} beforeEach={holdErrorReset} />
 
 <Story
 	name="Unfollow failed"
-	asChild
+	args={{ initialRkey: "3jkfollow" }}
 	play={failed("Unfollow")}
 	beforeEach={holdErrorReset}
-	parameters={{ auth: true }}
->
-	<div class="w-48">
-		<FollowButton profileDid={subject} initialRkey="3jkfollow" />
-	</div>
-</Story>
+/>
 
-<Story name="Error clears" asChild play={errorClears} parameters={{ auth: true }}>
-	<div class="w-48">
-		<FollowButton profileDid={subject} initialRkey={null} />
-	</div>
-</Story>
+<Story name="Error clears" play={errorClears} />
 
-<Story name="Signed out" asChild play={signedOutFollow} parameters={{ auth: false }}>
-	<div class="w-48">
-		<FollowButton profileDid={subject} initialRkey={null} />
-	</div>
-</Story>
+<Story name="Signed out" play={signedOutFollow} parameters={{ auth: false }} />

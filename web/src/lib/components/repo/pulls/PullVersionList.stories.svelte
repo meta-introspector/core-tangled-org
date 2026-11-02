@@ -40,7 +40,7 @@
 	const show = ({ start, end }: Range) => (start === end ? `v${start}` : `v${start}..v${end}`);
 </script>
 
-<Story name="VersionSelector">
+<Story name="Version selector">
 	{#snippet template(args)}
 		<div class="flex items-start gap-md bg-background-default p-md">
 			<PullVersionList
@@ -65,6 +65,6 @@
 
 <!-- one version, so the label can only ever read v0 -->
 <Story
-	name="SingleVersion"
+	name="Single version"
 	args={{ versions: versions.slice(0, 1), range: { start: 0, end: 0 } }}
 />

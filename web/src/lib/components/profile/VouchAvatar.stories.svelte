@@ -28,29 +28,18 @@
 		title: "Profile/VouchAvatar",
 		component: VouchAvatar,
 		tags: ["autodocs"],
-		args: { did: actor, handle: "subject.tngl.sh", size: "full", class: "size-16" }
+		args: { did: actor, handle: "subject.tngl.sh", size: "full", class: "size-16" },
+		parameters: { auth: true }
 	});
 </script>
 
-<Story name="Direct vouch" args={{ preview: previews.directVouch }} parameters={{ auth: true }} />
-<Story
-	name="Direct denounce"
-	args={{ preview: previews.directDenounce }}
-	parameters={{ auth: true }}
-/>
-<Story name="Mixed" args={{ preview: previews.mixed }} parameters={{ auth: true }} />
-<Story
-	name="Indirect vouch"
-	args={{ preview: previews.indirectVouch }}
-	parameters={{ auth: true }}
-/>
-<Story
-	name="Indirect denounce"
-	args={{ preview: previews.indirectDenounce }}
-	parameters={{ auth: true }}
-/>
-<Story name="None" args={{ preview: previews.none }} parameters={{ auth: true }} />
-<Story name="Arrival" parameters={{ auth: true }}>
+<Story name="Direct vouch" args={{ preview: previews.directVouch }} />
+<Story name="Direct denounce" args={{ preview: previews.directDenounce }} />
+<Story name="Mixed" args={{ preview: previews.mixed }} />
+<Story name="Indirect vouch" args={{ preview: previews.indirectVouch }} />
+<Story name="Indirect denounce" args={{ preview: previews.indirectDenounce }} />
+<Story name="None" args={{ preview: previews.none }} />
+<Story name="Arrival">
 	{#snippet template(args)}
 		<div class="flex flex-wrap items-start gap-lg font-sans typography-paragraph-small">
 			{#each Object.entries(previews) as [name, vouches] (name)}

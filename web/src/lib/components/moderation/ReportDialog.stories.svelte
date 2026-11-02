@@ -1,13 +1,10 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
+	import { reportedComment } from "#fixtures/comments.ts";
 	import ReportDialog from "#lib/components/moderation/ReportDialog.svelte";
 
-	const subject = {
-		kind: "record" as const,
-		uri: "at://did:plc:bob/sh.tangled.feed.comment/aaa",
-		cid: "bafyreidfayvfuwqa7qlnopdjiqrxzs6blmoeu4rujcjtnci5beludirz2a"
-	};
+	const subject = { kind: "record" as const, ...reportedComment };
 
 	const spam = "tools.ozone.report.defs#reasonMisleadingSpam";
 

@@ -26,7 +26,7 @@
 
 <Story name="Pending" args={{ status: "pending" }} />
 <Story name="Active" args={{ status: "active" }} />
-<Story name="Done" args={{ status: "done" }} />
+<Story name="Done" />
 <Story name="Error" args={{ status: "error" }} />
 <Story name="Cycling">
 	{#snippet template()}

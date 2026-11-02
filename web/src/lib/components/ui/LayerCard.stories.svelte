@@ -11,21 +11,21 @@
 	});
 </script>
 
-<Story name="Layered">
+<Story name="Layered" asChild>
 	<LayerCard class="max-w-sm">
 		<LayerCardSecondary>Next steps</LayerCardSecondary>
 		<LayerCardPrimary>Get started with Tangled</LayerCardPrimary>
 	</LayerCard>
 </Story>
 
-<Story name="Stacked primaries">
+<Story name="Stacked primaries" asChild>
 	<LayerCard class="max-w-sm">
 		<LayerCardPrimary>Profile</LayerCardPrimary>
 		<LayerCardPrimary>Activity</LayerCardPrimary>
 	</LayerCard>
 </Story>
 
-<Story name="With content">
+<Story name="With content" asChild>
 	<LayerCard class="max-w-sm">
 		<LayerCardSecondary>Getting started</LayerCardSecondary>
 		<LayerCardPrimary class="flex flex-col gap-2xs">

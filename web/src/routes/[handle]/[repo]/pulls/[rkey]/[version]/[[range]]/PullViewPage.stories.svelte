@@ -32,7 +32,7 @@
 	import type { PullView } from "#lib/api/pullRoute.ts";
 	import type { CommentView } from "#lib/components/comment/comments.ts";
 	import type { PipelineSummary } from "#lib/components/repo/types.ts";
-	import { serviceAuth } from "#fixtures/emails.ts";
+	import { serviceAuth } from "#storybook/respond.ts";
 
 	type PullViewRouteData = ComponentProps<typeof PullViewRoute>["data"];
 

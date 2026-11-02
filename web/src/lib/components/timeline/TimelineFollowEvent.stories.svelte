@@ -4,8 +4,10 @@
 	import TimelineFollowEvent from "#lib/components/timeline/TimelineFollowEvent.svelte";
 	import type { TimelineEvent } from "#lib/components/timeline/group.ts";
 	import type { FollowEvent } from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
+	import type * as OrgTangledActorDefs from "#lib/api/lexicons/types/org/tangled/actor/defs.ts";
+	import { alice } from "#fixtures/identities.ts";
 
-	const actor = { did: "did:plc:oky5czdrnfjpqslsw2a5iclo", handle: "alice.tngl.sh" } as const;
+	const actor = alice as OrgTangledActorDefs.ProfileViewBasic;
 
 	const follow = (
 		handle: string,
@@ -46,11 +48,7 @@
 	});
 </script>
 
-<Story name="Default" parameters={{ auth: true }}>
-	{#snippet template(args)}
-		<TimelineFollowEvent {...args} />
-	{/snippet}
-</Story>
+<Story name="Default" args={{ signedIn: true }} parameters={{ auth: true }} />
 
 <Story
 	name="Two follows"

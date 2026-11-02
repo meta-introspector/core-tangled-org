@@ -5,11 +5,13 @@
 	import TimelineRepoEvent from "#lib/components/timeline/TimelineRepoEvent.svelte";
 	import type { TimelineEvent } from "#lib/components/timeline/group.ts";
 	import type { RepoEvent } from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
+	import { alice, tangled } from "#fixtures/identities.ts";
 
-	const owner = { did: "did:plc:3p7ejjxnufohsygt5vbyxb2i", handle: "tangled.org" } as const;
-	const upstream = { did: "did:plc:oky5czdrnfjpqslsw2a5iclo", handle: "alice.tngl.sh" } as const;
+	type Identity = { did: Did; handle: Handle };
 
-	const repo = (slug: string, repoOwner: { did: Did; handle: Handle } = owner) => ({
+	const owner = tangled as Identity;
+
+	const repo = (slug: string, repoOwner: Identity = owner) => ({
 		did: repoOwner.did,
 		slug,
 		owner: repoOwner,
@@ -25,7 +27,7 @@
 				cid: "bafyreib2",
 				uri: `at://${owner.did}/sh.tangled.repo/${slug}`,
 				repo: repo(slug),
-				source: source ? repo(source, upstream) : undefined
+				source: source ? repo(source, alice as Identity) : undefined
 			},
 			eventAt: "2025-06-02T09:00:00Z"
 		}) as TimelineEvent<RepoEvent>;
@@ -38,26 +40,22 @@
 	});
 </script>
 
-<Story name="Created" parameters={{ auth: true }}>
-	{#snippet template(args)}
-		<TimelineRepoEvent {...args} />
-	{/snippet}
-</Story>
+<Story name="Created" args={{ signedIn: true }} parameters={{ auth: true }} />
 
-<Story name="Created with a long name" parameters={{ auth: true }}>
-	{#snippet template(args)}
-		<TimelineRepoEvent
-			{...args}
-			items={[event("cool-stuff-indeed-mate-its-pretty-fantastic-to-know-that-this-works-")]}
-		/>
-	{/snippet}
-</Story>
+<Story
+	name="Created with a long name"
+	args={{
+		signedIn: true,
+		items: [event("cool-stuff-indeed-mate-its-pretty-fantastic-to-know-that-this-works-")]
+	}}
+	parameters={{ auth: true }}
+/>
 
-<Story name="Forked" parameters={{ auth: true }}>
-	{#snippet template(args)}
-		<TimelineRepoEvent {...args} items={[event("core-fork", "core")]} />
-	{/snippet}
-</Story>
+<Story
+	name="Forked"
+	args={{ signedIn: true, items: [event("core-fork", "core")] }}
+	parameters={{ auth: true }}
+/>
 
 <Story
 	name="Created many"

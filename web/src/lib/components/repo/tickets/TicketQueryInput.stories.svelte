@@ -1,10 +1,9 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { PlayContext } from "#storybook/play.ts";
 	import type { ComponentProps } from "svelte";
 	import { expect, fn, userEvent, waitFor } from "storybook/test";
 	import TicketQueryInput from "#lib/components/repo/tickets/TicketQueryInput.svelte";
-
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas" | "canvasElement">;
 
 	const LABELS = ["bug", "good first issue", "docs"];
 	const submitted = fn();
@@ -33,7 +32,10 @@
 	const expectAligned = async (canvas: PlayContext["canvas"], canvasElement: HTMLElement) =>
 		expect(mirror(canvasElement).textContent).toBe(field(canvas).value);
 
-	const highlights = async ({ canvas, canvasElement }: PlayContext) => {
+	const highlights = async ({
+		canvas,
+		canvasElement
+	}: PlayContext<"canvas" | "canvasElement">) => {
 		await expectAligned(canvas, canvasElement);
 		await expect(segments(canvasElement, "key")).toEqual(["is:", "label:", "is:"]);
 		await expect(segments(canvasElement, "value")).toEqual(["closed", `"good first issue"`]);
@@ -48,7 +50,10 @@
 		await expect(field(canvas).dataset.problems).toBe("1");
 	};
 
-	const followsTyping = async ({ canvas, canvasElement }: PlayContext) => {
+	const followsTyping = async ({
+		canvas,
+		canvasElement
+	}: PlayContext<"canvas" | "canvasElement">) => {
 		const input = field(canvas);
 		await userEvent.type(input, "crash -label:docs ");
 		await expectAligned(canvas, canvasElement);
@@ -136,7 +141,7 @@
 		await expect(canvas.queryByRole("listbox")).toBeNull();
 	};
 
-	const clears = async ({ canvas, canvasElement }: PlayContext) => {
+	const clears = async ({ canvas, canvasElement }: PlayContext<"canvas" | "canvasElement">) => {
 		cleared.mockClear();
 		const input = field(canvas);
 		await expect(input.value).toBe("is:open kelp");
@@ -156,7 +161,10 @@
 		await expect(input.getAttribute("aria-describedby")).toBe(message.id);
 	};
 
-	const scrollsWithTheCaret = async ({ canvas, canvasElement }: PlayContext) => {
+	const scrollsWithTheCaret = async ({
+		canvas,
+		canvasElement
+	}: PlayContext<"canvas" | "canvasElement">) => {
 		const input = field(canvas);
 		await userEvent.click(input);
 		await userEvent.keyboard("{End}");

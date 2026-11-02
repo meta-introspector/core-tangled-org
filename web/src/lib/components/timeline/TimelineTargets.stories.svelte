@@ -10,8 +10,8 @@
 		RepoEvent,
 		StarEvent
 	} from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
+	import { tangled as owner } from "#fixtures/identities.ts";
 
-	const owner = { did: "did:plc:3p7ejjxnufohsygt5vbyxb2i", handle: "tangled.org" };
 	const handles = [
 		"alice.tngl.sh",
 		"frank.tngl.sh",

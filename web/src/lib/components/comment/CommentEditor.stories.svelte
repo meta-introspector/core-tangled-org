@@ -13,7 +13,6 @@
 
 	const { mine } = sampleComments;
 
-	// edit-mode args reused by the Editing and Failed edit stories
 	const editArgs = {
 		uri: mine.uri,
 		createdAt: mine.createdAt,

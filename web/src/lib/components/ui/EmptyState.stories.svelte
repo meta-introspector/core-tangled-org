@@ -17,11 +17,7 @@
 <Story name="Default" />
 
 <!-- Children render inline after the message — typically a call-to-action link. -->
-<Story name="With action" asChild>
-	<EmptyState message="No repositories yet.">
-		<Link href="/repo/new">Create one</Link>
-	</EmptyState>
-</Story>
+<Story name="With action"><Link href="/repo/new">Create one</Link></Story>
 
 <Story name="Card" args={{ message: "No issues yet.", icon: Inbox, background: true }} />
 

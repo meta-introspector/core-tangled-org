@@ -34,7 +34,7 @@
 <Story name="Small" args={{ size: "small" }}>Small link</Story>
 <Story name="Disabled" args={{ disabled: true }}>Link</Story>
 
-<Story name="IconLeft" args={{ iconLeft: ExternalLink }}>Open in new tab</Story>
-<Story name="IconRight" args={{ iconRight: ArrowRight }}>Continue</Story>
+<Story name="Icon left" args={{ iconLeft: ExternalLink }}>Open in new tab</Story>
+<Story name="Icon right" args={{ iconRight: ArrowRight }}>Continue</Story>
 
 <Story name="Href" args={{ href: "/" }}>Go home</Story>

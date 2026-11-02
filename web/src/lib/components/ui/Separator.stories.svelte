@@ -52,25 +52,7 @@
 	{/snippet}
 </Story>
 
-<Story name="Variants">
-	<div class="flex flex-col gap-md">
-		<div class="w-64">
-			<Separator variant="line" />
-		</div>
-		<div class="flex h-8 items-stretch gap-sm">
-			<span>Before</span>
-			<Separator variant="line" orientation="vertical" />
-			<span>After</span>
-		</div>
-		<div class="flex items-center gap-xs">
-			<span>Before</span>
-			<Separator variant="dot" />
-			<span>After</span>
-		</div>
-	</div>
-</Story>
-
-<Story name="In a metadata row">
+<Story name="In a metadata row" asChild>
 	<div class="flex items-center gap-xs text-foreground-muted">
 		<span class="typography-monospace-regular font-normal text-foreground-default">a1b2c3d</span
 		>

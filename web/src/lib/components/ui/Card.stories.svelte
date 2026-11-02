@@ -24,10 +24,3 @@
 <Story name="Plain" args={{ border: false, background: false, padding: "none" }}>
 	Borderless, background-less
 </Story>
-
-<Story name="Variants">
-	<div class="flex flex-col gap-md">
-		<Card border background>Bordered (profile / settings)</Card>
-		<Card border={false} background={false} padding="none">Plain (timeline)</Card>
-	</div>
-</Story>

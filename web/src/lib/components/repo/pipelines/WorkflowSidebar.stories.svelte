@@ -28,7 +28,7 @@
 <!-- failed run showing error badge in sidebar -->
 <Story
 	name="Mixed outcomes"
-	args={{ workflows: pipelines[1].workflows, active: "test", createdAt: pipelines[1].createdAt }}
+	args={{ workflows: pipelines[1].workflows, createdAt: pipelines[1].createdAt }}
 />
 <Story name="With steps">
 	{#snippet template(args)}
@@ -46,7 +46,6 @@
 	args={{
 		workflows: pipelines[2].workflows,
 		pipelineId: pipelines[2].id,
-		active: "test",
 		createdAt: pipelines[2].createdAt
 	}}
 >

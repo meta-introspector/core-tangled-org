@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
+	import { hang } from "#storybook/respond.ts";
 	import MigrationLanding from "#lib/components/migration/MigrationLanding.svelte";
 
 	const emptyList = () => Response.json({ records: [] });
@@ -10,7 +11,7 @@
 		let batches = 0;
 		return (pathname: string) => {
 			if (pathname.includes("listRecords")) return emptyList();
-			return ++batches === 1 ? Response.json({}) : new Promise<Response>(() => {});
+			return ++batches === 1 ? Response.json({}) : hang();
 		};
 	};
 

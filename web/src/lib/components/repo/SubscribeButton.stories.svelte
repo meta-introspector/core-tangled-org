@@ -1,8 +1,10 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
 	import SubscribeButton from "#lib/components/repo/SubscribeButton.svelte";
 	import { holdErrorReset } from "#storybook/holdErrorReset.ts";
+	import type { PlayContext } from "#storybook/play.ts";
+	import { recordWrite } from "#storybook/respond.ts";
 
 	const BOBBIN_URL = "https://bobbin.example.test";
 	const SUB_RKEY = "3lksub";
@@ -10,20 +12,7 @@
 
 	// the toggle (create/delete) goes through the mock agent's handler instead, so a
 	// story that needs a successful toggle passes `respond` on the auth parameter.
-	const respond = (pathname: string): Response => {
-		if (pathname.includes("createRecord")) {
-			return Response.json({
-				uri: "at://did:plc:alice/org.tangled.feed.subscription/3lknew",
-				cid: "bafyreibfko5xzzdptcimcaql4tmsaffgr6jhreyjz3tv6nlh34si6k4u7e"
-			});
-		}
-		if (pathname.includes("deleteRecord")) {
-			return Response.json({});
-		}
-		return new Response(null, { status: 404 });
-	};
-
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
+	const respond = recordWrite("org.tangled.feed.subscription");
 
 	const watchButton = (canvas: PlayContext["canvas"]) =>
 		canvas.findByRole("button", { name: /^watch$/i });
@@ -95,6 +84,7 @@
 		title: "Repo/SubscribeButton",
 		component: SubscribeButton,
 		tags: ["autodocs"],
+		args: { repoDid: "did:plc:repo", initialRkey: null },
 		parameters: {
 			sveltekit_experimental: {
 				state: { page: { data: { publicConfig: { bobbinUrl: BOBBIN_URL } } } }
@@ -103,50 +93,46 @@
 	});
 </script>
 
-<Story name="Loading" asChild play={loadingState} parameters={{ auth: true }}>
-	<SubscribeButton repoDid="did:plc:repo" initialRkey={pending} />
-</Story>
+<Story
+	name="Loading"
+	args={{ initialRkey: pending }}
+	play={loadingState}
+	parameters={{ auth: true }}
+/>
 
-<Story name="Not watching" asChild play={notWatching} parameters={{ auth: true }}>
-	<SubscribeButton repoDid="did:plc:repo" initialRkey={null} />
-</Story>
+<Story name="Not watching" play={notWatching} parameters={{ auth: true }} />
 
-<Story name="Watching" asChild play={watching} parameters={{ auth: true }}>
-	<SubscribeButton repoDid="did:plc:repo" initialRkey={SUB_RKEY} />
-</Story>
+<Story
+	name="Watching"
+	args={{ initialRkey: SUB_RKEY }}
+	play={watching}
+	parameters={{ auth: true }}
+/>
 
-<Story name="Subscribing" asChild play={subscribing} parameters={{ auth: { respond } }}>
-	<SubscribeButton repoDid="did:plc:repo" initialRkey={null} />
-</Story>
+<Story name="Subscribing" play={subscribing} parameters={{ auth: { respond } }} />
 
-<Story name="Unsubscribing" asChild play={unsubscribing} parameters={{ auth: { respond } }}>
-	<SubscribeButton repoDid="did:plc:repo" initialRkey={SUB_RKEY} />
-</Story>
+<Story
+	name="Unsubscribing"
+	args={{ initialRkey: SUB_RKEY }}
+	play={unsubscribing}
+	parameters={{ auth: { respond } }}
+/>
 
 <Story
 	name="Watch failed"
-	asChild
 	play={toggleFailed(/^watch$/i)}
 	beforeEach={holdErrorReset}
 	parameters={{ auth: true }}
->
-	<SubscribeButton repoDid="did:plc:repo" initialRkey={null} />
-</Story>
+/>
 
 <Story
 	name="Unwatch failed"
-	asChild
+	args={{ initialRkey: SUB_RKEY }}
 	play={toggleFailed(/^watching$/i)}
 	beforeEach={holdErrorReset}
 	parameters={{ auth: true }}
->
-	<SubscribeButton repoDid="did:plc:repo" initialRkey={SUB_RKEY} />
-</Story>
+/>
 
-<Story name="Error clears" asChild play={errorClears} parameters={{ auth: true }}>
-	<SubscribeButton repoDid="did:plc:repo" initialRkey={null} />
-</Story>
+<Story name="Error clears" play={errorClears} parameters={{ auth: true }} />
 
-<Story name="Signed out" asChild parameters={{ auth: false }}>
-	<SubscribeButton repoDid="did:plc:repo" initialRkey={null} />
-</Story>
+<Story name="Signed out" parameters={{ auth: false }} />

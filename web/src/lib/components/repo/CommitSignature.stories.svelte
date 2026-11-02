@@ -15,5 +15,5 @@
 </script>
 
 <Story name="Verified" />
-<Story name="LongFingerprint" args={{ fingerprint: `SHA256:${"a".repeat(43)}` }} />
-<Story name="AnonymousCommitter" args={{ committerHandle: "", committerDid: "" }} />
+<Story name="Long fingerprint" args={{ fingerprint: `SHA256:${"a".repeat(43)}` }} />
+<Story name="Anonymous committer" args={{ committerHandle: "", committerDid: "" }} />

@@ -1,4 +1,5 @@
 import { GATE_CREATE_DELEGATE_NSID } from "#lib/api/delegation.ts";
+import { installFetch } from "#storybook/installFetch.ts";
 
 export const gateUrl = "https://gate.example.test";
 export const handleDomain = "orgs.example.test";
@@ -46,16 +47,9 @@ export const orgNameOf = (parameters: Record<string, unknown>): string =>
 export const installGateFetch = ({ parameters }: { parameters: Record<string, unknown> }) => {
 	const answer = parameters.gate as Answer | undefined;
 	const handle = `${orgNameOf(parameters)}.${handleDomain}`;
-	const original = window.fetch;
-	window.fetch = (input, init) => {
-		const url = String(input instanceof Request ? input.url : input);
-		const requested = url.includes(GATE_CREATE_DELEGATE_NSID)
-			? (JSON.parse(String(init?.body)) as { handle?: string }).handle
-			: undefined;
-		if (answer && requested === handle) return answer(handle);
-		return original(input, init);
-	};
-	return () => {
-		window.fetch = original;
-	};
+	return installFetch((url, init) => {
+		if (!answer || !url.pathname.includes(GATE_CREATE_DELEGATE_NSID)) return;
+		const requested = (JSON.parse(String(init?.body)) as { handle?: string }).handle;
+		if (requested === handle) return answer(handle);
+	});
 };

@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { tangled } from "#fixtures/identities.ts";
 	import Avatar, { avatarSizeNames } from "#lib/components/ui/Avatar.svelte";
 
 	// `full` takes its size from the layout, so it has nothing to show in a ramp
@@ -22,7 +23,7 @@
 </script>
 
 <Story name="Fallback" />
-<Story name="From a did" args={{ did: "did:plc:3p7ejjxnufohsygt5vbyxb2i" }} />
+<Story name="From a did" args={{ did: tangled.did }} />
 <Story name="With image" args={{ src: "https://avatars.githubusercontent.com/u/1" }} />
 <Story name="Broken image" args={{ src: "https://example.invalid/broken.png" }} />
 

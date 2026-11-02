@@ -4,9 +4,10 @@
 	import TimelineStarEvent from "#lib/components/timeline/TimelineStarEvent.svelte";
 	import type { TimelineEvent } from "#lib/components/timeline/group.ts";
 	import type { StarEvent } from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
+	import type * as OrgTangledActorDefs from "#lib/api/lexicons/types/org/tangled/actor/defs.ts";
+	import { alice, tangled as owner } from "#fixtures/identities.ts";
 
-	const owner = { did: "did:plc:3p7ejjxnufohsygt5vbyxb2i", handle: "tangled.org" };
-	const actor = { did: "did:plc:oky5czdrnfjpqslsw2a5iclo", handle: "alice.tngl.sh" } as const;
+	const actor = alice as OrgTangledActorDefs.ProfileViewBasic;
 
 	const star = (slug: string, description: string, starCount: number): TimelineEvent<StarEvent> =>
 		({
@@ -42,11 +43,7 @@
 	});
 </script>
 
-<Story name="Default" parameters={{ auth: true }}>
-	{#snippet template(args)}
-		<TimelineStarEvent {...args} />
-	{/snippet}
-</Story>
+<Story name="Default" args={{ signedIn: true }} parameters={{ auth: true }} />
 
 <Story
 	name="Many stars"

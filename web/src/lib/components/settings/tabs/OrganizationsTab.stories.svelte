@@ -1,6 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor, within } from "storybook/test";
+	import { installFetch } from "#storybook/installFetch.ts";
+	import { serviceAuth } from "#storybook/respond.ts";
 	import { clear as clearCache } from "#lib/api/cache.ts";
 	import OrganizationsTab from "#lib/components/settings/tabs/OrganizationsTab.svelte";
 
@@ -25,30 +27,20 @@
 
 	const tranquilDid = "did:web:tranquil.example";
 
-	const mintServiceAuth = (pathname: string) =>
-		pathname.startsWith("/xrpc/com.atproto.server.getServiceAuth")
-			? Response.json({ token: "service-jwt" })
-			: Response.json({ error: "NotFound" }, { status: 404 });
-
 	const installFetchMock = ({ parameters }: { parameters: Record<string, unknown> }) => {
 		clearCache();
-		const original = window.fetch;
-		window.fetch = async (input) => {
-			const url = new URL(String(input instanceof Request ? input.url : input));
-			if (url.href === "https://tranquil.example/xrpc/_delegation.listControlledAccounts")
-				return Response.json({ accounts: parameters.accounts ?? [] });
-			return Response.json({ error: "NotFound" }, { status: 404 });
-		};
-		return () => {
-			window.fetch = original;
-		};
+		return installFetch((url) =>
+			url.href === "https://tranquil.example/xrpc/_delegation.listControlledAccounts"
+				? Response.json({ accounts: parameters.accounts ?? [] })
+				: Response.json({ error: "NotFound" }, { status: 404 })
+		);
 	};
 
 	const { Story } = defineMeta({
 		title: "Settings/OrganizationsTab",
 		component: OrganizationsTab,
 		args: { delegationDid: tranquilDid },
-		parameters: { auth: { respond: mintServiceAuth }, accounts },
+		parameters: { auth: { respond: serviceAuth }, accounts },
 		beforeEach: installFetchMock
 	});
 </script>

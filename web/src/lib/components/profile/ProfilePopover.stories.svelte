@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { ComponentProps } from "svelte";
 	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import type { ProfileCardData, NetworkVouch } from "#lib/components/profile/types.ts";
@@ -66,110 +67,45 @@
 		title: "Profile/ProfilePopover",
 		component: ProfilePopover,
 		tags: ["autodocs"],
+		render: template,
 		args: {
-			identifier: DID
-		}
+			identifier: DID,
+			preview: { card: fullCard, networkVouches }
+		},
+		parameters: { auth: true }
 	});
 </script>
 
-<Story name="Avatar trigger" parameters={{ auth: true }}>
-	{#snippet template(args)}
-		<div class="flex justify-center p-24">
-			<ProfilePopover
-				identifier={args.identifier}
-				preview={{ card: fullCard, networkVouches }}
-			>
-				<Avatar did={args.identifier} handle={HANDLE} size="large" />
-			</ProfilePopover>
-		</div>
-	{/snippet}
-</Story>
+{#snippet template(args: Omit<ComponentProps<typeof ProfilePopover>, "children">)}
+	<div class="flex justify-center p-24">
+		<ProfilePopover {...args}>
+			<Avatar did={args.identifier} handle={args.preview?.card.handle} size="large" />
+		</ProfilePopover>
+	</div>
+{/snippet}
 
-<Story name="Name trigger" parameters={{ auth: true }}>
+<Story name="Avatar trigger" />
+
+<Story name="Name trigger">
 	{#snippet template(args)}
 		<div class="flex justify-center p-24">
-			<ProfilePopover
-				identifier={args.identifier}
-				preview={{ card: fullCard, networkVouches }}
-			>
+			<ProfilePopover {...args}>
 				<span class="font-bold hover:underline">{HANDLE}</span>
 			</ProfilePopover>
 		</div>
 	{/snippet}
 </Story>
 
-<Story name="Minimal card" parameters={{ auth: true }}>
-	{#snippet template()}
-		<div class="flex justify-center p-24">
-			<ProfilePopover identifier={minimalCard.did} preview={{ card: minimalCard }}>
-				<Avatar did={minimalCard.did} handle={minimalCard.handle} size="large" />
-			</ProfilePopover>
-		</div>
-	{/snippet}
-</Story>
+<Story name="Minimal card" args={{ preview: { card: minimalCard } }} />
 
-<Story name="Signed out" parameters={{ auth: false }}>
-	{#snippet template(args)}
-		<div class="flex justify-center p-24">
-			<ProfilePopover identifier={args.identifier} preview={{ card: fullCard }}>
-				<Avatar did={args.identifier} handle={HANDLE} size="large" />
-			</ProfilePopover>
-		</div>
-	{/snippet}
-</Story>
+<Story name="Signed out" args={{ preview: { card: fullCard } }} parameters={{ auth: false }} />
 
-<Story name="Disabled" parameters={{ auth: true }}>
-	{#snippet template(args)}
-		<div class="flex justify-center p-24">
-			<ProfilePopover identifier={args.identifier} disabled preview={{ card: fullCard }}>
-				<Avatar did={args.identifier} handle={HANDLE} size="large" />
-			</ProfilePopover>
-		</div>
-	{/snippet}
-</Story>
+<Story name="Disabled" args={{ disabled: true, preview: { card: fullCard } }} />
 
-<Story name="Large counts" parameters={{ auth: true }}>
-	{#snippet template()}
-		<div class="flex justify-center p-24">
-			<ProfilePopover
-				identifier={popularCard.did}
-				preview={{ card: popularCard, networkVouches }}
-			>
-				<Avatar did={popularCard.did} handle={popularCard.handle} size="large" />
-			</ProfilePopover>
-		</div>
-	{/snippet}
-</Story>
+<Story name="Large counts" args={{ preview: { card: popularCard, networkVouches } }} />
 
-<Story name="Flagged" parameters={{ auth: true }}>
-	{#snippet template(args)}
-		<div class="flex justify-center p-24">
-			<ProfilePopover
-				identifier={args.identifier}
-				preview={{ card: flaggedCard, networkVouches }}
-			>
-				<Avatar did={args.identifier} handle={HANDLE} size="large" />
-			</ProfilePopover>
-		</div>
-	{/snippet}
-</Story>
+<Story name="Flagged" args={{ preview: { card: flaggedCard, networkVouches } }} />
 
-<Story name="Hidden" parameters={{ auth: true }}>
-	{#snippet template(args)}
-		<div class="flex justify-center p-24">
-			<ProfilePopover identifier={args.identifier} preview={{ card: hiddenCard }}>
-				<Avatar did={args.identifier} handle={HANDLE} size="large" />
-			</ProfilePopover>
-		</div>
-	{/snippet}
-</Story>
+<Story name="Hidden" args={{ preview: { card: hiddenCard } }} />
 
-<Story name="Flagged profile record" parameters={{ auth: true }}>
-	{#snippet template(args)}
-		<div class="flex justify-center p-24">
-			<ProfilePopover identifier={args.identifier} preview={{ card: flaggedProfileCard }}>
-				<Avatar did={args.identifier} handle={HANDLE} size="large" />
-			</ProfilePopover>
-		</div>
-	{/snippet}
-</Story>
+<Story name="Flagged profile record" args={{ preview: { card: flaggedProfileCard } }} />

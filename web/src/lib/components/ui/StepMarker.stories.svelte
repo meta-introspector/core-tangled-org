@@ -10,15 +10,11 @@
 	});
 </script>
 
-<Story name="Number">
-	<StepMarker>1</StepMarker>
-</Story>
+<Story name="Number">1</Story>
 
-<Story name="Icon">
-	<StepMarker><Plus class="size-4" aria-hidden="true" /></StepMarker>
-</Story>
+<Story name="Icon"><Plus class="size-4" aria-hidden="true" /></Story>
 
-<Story name="Steps">
+<Story name="Steps" asChild>
 	<div class="flex flex-col">
 		<div class="relative border-l border-border-default pb-3xl pl-xl">
 			<StepMarker class="absolute top-0 -left-3">1</StepMarker>

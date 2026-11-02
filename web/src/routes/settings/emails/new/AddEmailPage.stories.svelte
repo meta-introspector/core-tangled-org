@@ -1,18 +1,17 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor } from "storybook/test";
-	import AddEmailRoute from "./+page.svelte";
+	import AddEmailRoute from "#routes/settings/emails/new/+page.svelte";
 	import {
 		deliberiUrl,
 		failed,
 		installEmailFetch,
 		ok,
 		pending,
-		serviceAuth,
 		unverifiedEmail
 	} from "#fixtures/emails.ts";
-
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
+	import type { PlayContext } from "#storybook/play.ts";
+	import { serviceAuth } from "#storybook/respond.ts";
 
 	const sendButton = (canvas: PlayContext["canvas"]) =>
 		canvas.getByRole("button", { name: /send verification/i });

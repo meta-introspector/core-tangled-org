@@ -1,9 +1,10 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
 	import type { CommitDetail } from "#lib/api/repo.ts";
 	import CommitHeader from "#lib/components/repo/CommitHeader.svelte";
 	import { pipelinesByCommitHash } from "#fixtures/pipelines.ts";
+	import type { PlayContext } from "#storybook/play.ts";
 
 	const fullCommit: CommitDetail = {
 		hash: "0123456789abcdef0123456789abcdef01234567",
@@ -41,12 +42,10 @@
 		committerEmail: ""
 	};
 
-	type PlayContext = Pick<
-		StoryContext<Record<string, unknown>>,
-		"canvas" | "canvasElement" | "userEvent"
-	>;
-
-	const fullMetadata = async ({ canvas, canvasElement }: PlayContext) => {
+	const fullMetadata = async ({
+		canvas,
+		canvasElement
+	}: PlayContext<"canvas" | "canvasElement">) => {
 		await expect(
 			canvas.getAllByRole("button").map((b) => b.getAttribute("aria-label"))
 		).toEqual(["Copy SHA 01234567", "Copy change ID kqpuwoxz"]);

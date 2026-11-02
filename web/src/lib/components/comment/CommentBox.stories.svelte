@@ -2,17 +2,23 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import CommentBox from "#lib/components/comment/CommentBox.svelte";
+	import {
+		sampleComments,
+		sampleMarkup,
+		sampleSubjectCid,
+		sampleSubjectUri
+	} from "#fixtures/comments.ts";
 
 	const { Story } = defineMeta({
 		title: "Comment/CommentBox",
 		component: CommentBox,
 		tags: ["autodocs"],
 		args: {
-			subjectUri: "at://did:plc:alice/sh.tangled.repo.issue/aaa",
-			subjectCid: "bafyreib2rxk3rh6kzwq6yhkp6bd4vjxj3xj2xj2xj2xj2xj2xj2xj2xj2a",
-			authorDid: "did:plc:alice",
-			authorHandle: "alice.tngl.sh",
-			markup: { repo: "tangled.org/core", ref: "main", host: "tangled.org" }
+			subjectUri: sampleSubjectUri,
+			subjectCid: sampleSubjectCid,
+			authorDid: sampleComments.mine.authorDid,
+			authorHandle: sampleComments.mine.authorHandle,
+			markup: sampleMarkup
 		}
 	});
 </script>

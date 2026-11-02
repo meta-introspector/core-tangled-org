@@ -1,4 +1,5 @@
 import type { ListEmailItem } from "#lib/api/emails.ts";
+import { installFetch } from "#storybook/installFetch.ts";
 
 export const deliberiUrl = "https://deliberi.example.test";
 
@@ -11,11 +12,6 @@ export const emails: ListEmailItem[] = [
 	{ address: secondaryEmail, verified: true, primary: false, createdAt: "2026-07-03T16:40:00Z" },
 	{ address: unverifiedEmail, verified: false, primary: false, createdAt: "2026-09-16T11:02:00Z" }
 ];
-
-export const serviceAuth = (pathname: string): Response =>
-	pathname.includes("getServiceAuth")
-		? Response.json({ token: "service-auth-jwt" })
-		: new Response(null, { status: 404 });
 
 export type Answer = () => Promise<Response>;
 
@@ -43,21 +39,12 @@ export interface EmailAnswers {
 	verifyEmail?: Answer;
 }
 
-export const mockEmailFetch = (answers: EmailAnswers): typeof fetch => {
-	const real = window.fetch;
-	return (input, init) => {
-		const url = String(input instanceof Request ? input.url : input);
-		for (const [name, answer] of Object.entries(answers)) {
-			if (answer && url.includes(`org.tangled.temp.account.${name}`)) return answer();
-		}
-		return real(input, init);
-	};
-};
-
 export const installEmailFetch = ({ parameters }: { parameters: Record<string, unknown> }) => {
-	const original = window.fetch;
-	window.fetch = mockEmailFetch((parameters.deliberi as EmailAnswers | undefined) ?? {});
-	return () => {
-		window.fetch = original;
-	};
+	const answers = (parameters.deliberi as EmailAnswers | undefined) ?? {};
+	return installFetch((url) => {
+		for (const [name, answer] of Object.entries(answers)) {
+			if (answer && url.pathname.includes(`org.tangled.temp.account.${name}`))
+				return answer();
+		}
+	});
 };

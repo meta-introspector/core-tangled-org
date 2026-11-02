@@ -27,4 +27,4 @@
 
 <Story name="Default" />
 
-<Story name="WithBlogPosts" args={{ posts }} />
+<Story name="With blog posts" args={{ posts }} />

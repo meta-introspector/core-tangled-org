@@ -28,7 +28,7 @@
 	</div>
 </Story>
 
-<Story name="Wordmark Colors" asChild>
+<Story name="Wordmark colors" asChild>
 	<div class="flex flex-col items-start gap-md">
 		<Logo wordmark class="text-foreground-muted" />
 		<Logo wordmark class="text-foreground-success" />
@@ -36,7 +36,7 @@
 	</div>
 </Story>
 
-<Story name="On Emphasis" asChild>
+<Story name="On emphasis" asChild>
 	<div class="flex flex-col items-start gap-md rounded-md bg-background-success-emphasis p-md">
 		<Logo class="text-foreground-on-emphasis" />
 		<Logo wordmark class="text-foreground-on-emphasis" />

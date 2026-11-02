@@ -1,26 +1,18 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import EmptyRepo from "#lib/components/repo/EmptyRepo.svelte";
+	import { repo as ownerRepo } from "#fixtures/repo.ts";
 	import type { GitRepoInfo } from "#lib/components/repo/types.ts";
 
-	const ownerDid = "did:plc:owner";
-	const ownerRepo: GitRepoInfo = {
-		uri: "at://did:plc:repo/sh.tangled.repo.repo/3jzrepo",
-		rkey: "3jzrepo",
-		name: "tangled",
-		ownerDid,
-		ownerHandle: "nel.test",
-		repoDid: "did:plc:repo",
-		knot: "knot1.tangled.sh",
-		git: { defaultBranch: "main", isEmpty: false }
-	};
 	const otherRepo: GitRepoInfo = {
 		...ownerRepo,
 		ownerDid: "did:plc:other",
 		ownerHandle: "olaren.test"
 	};
 
-	const owner = { auth: { accounts: [{ did: ownerDid, handle: "nel.test" }] } };
+	const owner = {
+		auth: { accounts: [{ did: ownerRepo.ownerDid, handle: ownerRepo.ownerHandle }] }
+	};
 
 	const { Story } = defineMeta({
 		title: "Repo/EmptyRepo",

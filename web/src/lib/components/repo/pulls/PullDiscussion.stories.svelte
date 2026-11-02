@@ -119,24 +119,22 @@
 		sampleComments.judy
 	];
 
-	const json = (body: unknown) =>
-		new Response(JSON.stringify(body), {
-			status: 200,
-			headers: { "content-type": "application/json" }
-		});
-
 	const respond = (pathname: string, init: RequestInit) => {
 		if (pathname.includes("com.atproto.repo.putRecord")) {
 			const { collection, rkey } = JSON.parse(String(init.body));
-			return json({ uri: `at://did:plc:alice/${collection}/${rkey}`, cid: pinned.cid });
+			return Response.json({
+				uri: `at://did:plc:alice/${collection}/${rkey}`,
+				cid: pinned.cid
+			});
 		}
-		return json({});
+		return Response.json({});
 	};
 
 	const { Story } = defineMeta({
 		title: "Repo/Pulls/PullDiscussion",
 		component: PullDiscussion,
 		tags: ["autodocs"],
+		render: frame,
 		args: {
 			ownerHandle: "tangled.org",
 			repoName: "core",
@@ -159,28 +157,16 @@
 <!-- comments before v0 render with no version header, each version's own
      comments follow under a "v<n>" header, and only the latest version's are
      marked active -->
-<Story name="Grouped by version">
-	{#snippet template(args)}
-		{@render frame(args)}
-	{/snippet}
-</Story>
+<Story name="Grouped by version" />
 
-<Story name="No comments" args={{ comments: [] }}>
-	{#snippet template(args)}
-		{@render frame(args)}
-	{/snippet}
-</Story>
+<Story name="No comments" args={{ comments: [] }} />
 
 <!-- `filter` narrows to comments pinned to a given commit (or unpinned) -- here
      it drops the comment pinned to commits[0], leaving the rest untouched -->
 <Story
 	name="Filtered out a commit's comments"
 	args={{ filter: (commit: CommitSummary) => commit.hash !== commits[0].hash }}
->
-	{#snippet template(args)}
-		{@render frame(args)}
-	{/snippet}
-</Story>
+/>
 
 <Story
 	name="With pipeline status per version"
@@ -189,23 +175,11 @@
 			pipelinesByCommitHash(versions.map((version) => version.head))
 		)
 	}}
->
-	{#snippet template(args)}
-		{@render frame(args)}
-	{/snippet}
-</Story>
+/>
 
-<Story name="With reactions" args={{ comments: reacted }} parameters={{ auth: false }}>
-	{#snippet template(args)}
-		{@render frame(args)}
-	{/snippet}
-</Story>
+<Story name="With reactions" args={{ comments: reacted }} parameters={{ auth: false }} />
 
-<Story name="Signed in, reacting" args={{ comments: reacted }} parameters={{ auth: { respond } }}>
-	{#snippet template(args)}
-		{@render frame(args)}
-	{/snippet}
-</Story>
+<Story name="Signed in, reacting" args={{ comments: reacted }} parameters={{ auth: { respond } }} />
 
 <Story
 	name="Crowded reactions in a narrow panel"
@@ -223,15 +197,10 @@
 	name="Signed in, reactions fail to save"
 	args={{ comments: reacted }}
 	parameters={{ auth: true }}
->
-	{#snippet template(args)}
-		{@render frame(args)}
-	{/snippet}
-</Story>
+/>
 
 <Story
 	name="New comment arrives"
-	asChild
 	play={({ canvasElement }) =>
 		expectSmoothArrival(canvasElement, {
 			button: "Add comment",
@@ -239,16 +208,11 @@
 			edge: "roundGroup"
 		})}
 >
-	<PullDiscussionArrivalFixture
-		ownerHandle="tangled.org"
-		repoName="core"
-		markup={sampleMarkup}
-		currentVersion={1}
-		{versions}
-		{comments}
-		{commits}
-		onUpdateComment={async () => {}}
-		onDeleteComment={async () => {}}
-		create={freshComment}
-	/>
+	{#snippet template(args)}
+		<PullDiscussionArrivalFixture
+			{...args}
+			onDeleteComment={async () => {}}
+			create={freshComment}
+		/>
+	{/snippet}
 </Story>

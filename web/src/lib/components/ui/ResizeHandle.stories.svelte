@@ -20,7 +20,7 @@
 </script>
 
 <!-- Drag the line in the canvas; double-click resets to `resetTo`. -->
-<Story name="Before" args={{ side: "before" }}>
+<Story name="Before">
 	{#snippet template(args)}
 		<div class="flex h-40 w-full">
 			<div

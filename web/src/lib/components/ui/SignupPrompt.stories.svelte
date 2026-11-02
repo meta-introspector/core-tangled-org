@@ -5,8 +5,7 @@
 	const { Story } = defineMeta({
 		title: "UI/SignupPrompt",
 		component: SignupPrompt,
-		tags: ["autodocs"],
-		args: { message: "to add to the discussion" }
+		tags: ["autodocs"]
 	});
 </script>
 

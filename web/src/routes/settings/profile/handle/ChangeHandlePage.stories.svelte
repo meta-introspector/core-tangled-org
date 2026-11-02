@@ -1,10 +1,9 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, fn, userEvent, waitFor } from "storybook/test";
-	import ChangeHandleRoute from "./+page.svelte";
+	import ChangeHandleRoute from "#routes/settings/profile/handle/+page.svelte";
 	import oauthMetadata from "#lib/oauth-client-metadata.ts";
-
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
+	import type { PlayContext } from "#storybook/play.ts";
 
 	const updates = fn();
 
@@ -74,26 +73,19 @@
 	const { Story } = defineMeta({
 		title: "Settings/ChangeHandlePage",
 		component: ChangeHandleRoute,
-		tags: ["autodocs"]
+		tags: ["autodocs"],
+		parameters: { auth: { respond: pds(accepted) } }
 	});
 </script>
 
-<Story
-	name="Pick a new subdomain"
-	play={savesSubdomain}
-	parameters={{ auth: { respond: pds(accepted) } }}
-/>
+<Story name="Pick a new subdomain" play={savesSubdomain} />
 
 <Story name="Handle taken" play={reportsTaken} parameters={{ auth: { respond: pds(taken) } }} />
 
-<Story
-	name="Own domain"
-	play={explainsOwnDomain}
-	parameters={{ auth: { respond: pds(accepted) } }}
-/>
+<Story name="Own domain" play={explainsOwnDomain} />
 
 <Story
 	name="Signed in before handle changes"
 	play={asksToSignInAgain}
-	parameters={{ auth: { respond: pds(accepted), scope: olderScope } }}
+	parameters={{ auth: { scope: olderScope } }}
 />

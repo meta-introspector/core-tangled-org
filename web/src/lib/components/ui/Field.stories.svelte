@@ -43,6 +43,6 @@
 {/snippet}
 
 <Story name="Default" args={{ children: textInput }} />
-<Story name="LabelOnly" args={{ subtitle: undefined, children: textInput }} />
+<Story name="Label only" args={{ subtitle: undefined, children: textInput }} />
 <Story name="Required" args={{ required: true, children: textInput }} />
-<Story name="WithSelect" args={{ children: select }} />
+<Story name="With select" args={{ children: select }} />

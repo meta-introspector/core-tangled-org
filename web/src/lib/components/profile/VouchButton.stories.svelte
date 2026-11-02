@@ -1,15 +1,11 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { ComponentProps } from "svelte";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
 	import VouchButton from "#lib/components/profile/VouchButton.svelte";
+	import type { PlayContext } from "#storybook/play.ts";
+	import { hang } from "#storybook/respond.ts";
 
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
-
-	// a never-settling respond keeps the save in its loading state so the
-	// spinner swap can be asserted
-	const hang = () => new Promise<Response>(() => {});
-
-	// than the instant no-op of clearing an absent vouch), and clicks Save; returns
 	const openAndSave = async (canvas: PlayContext["canvas"]) => {
 		const trigger = await canvas.findByRole("button", { name: "Vouch" });
 		await userEvent.click(trigger);
@@ -53,6 +49,7 @@
 		title: "Profile/VouchButton",
 		component: VouchButton,
 		tags: ["autodocs"],
+		render: template,
 		argTypes: {
 			profileLabel: { control: "text" },
 			bordered: { control: "boolean" }
@@ -61,48 +58,38 @@
 			profileDid: "did:plc:3p7ejjxnufohsygt5vbyxb2i",
 			profileLabel: "erin.tngl.sh",
 			bordered: true
-		}
+		},
+		parameters: { auth: true }
 	});
 </script>
 
-<Story name="Undecided" parameters={{ auth: true }}>
-	{#snippet template(args)}
-		<div class="w-64">
-			<VouchButton {...args} initialVouch={null} />
-		</div>
-	{/snippet}
-</Story>
+{#snippet template(args: ComponentProps<typeof VouchButton>)}
+	<div class="w-64">
+		<VouchButton {...args} />
+	</div>
+{/snippet}
 
-<Story name="Vouched" parameters={{ auth: true }}>
-	{#snippet template(args)}
-		<div class="w-64">
-			<VouchButton
-				{...args}
-				profileDid="did:plc:vouched000000000000000"
-				initialVouch={{
-					kind: "vouch",
-					reason: "Reviewed a tricky PR with care and patience."
-				}}
-			/>
-		</div>
-	{/snippet}
-</Story>
+<Story name="Undecided" />
 
-<Story name="Denounced" parameters={{ auth: true }}>
-	{#snippet template(args)}
-		<div class="w-64">
-			<VouchButton
-				{...args}
-				profileDid="did:plc:denounced0000000000000"
-				initialVouch={{ kind: "denounce" }}
-			/>
-		</div>
-	{/snippet}
-</Story>
+<Story
+	name="Vouched"
+	args={{
+		profileDid: "did:plc:vouched000000000000000",
+		initialVouch: {
+			kind: "vouch",
+			reason: "Reviewed a tricky PR with care and patience."
+		}
+	}}
+/>
+
+<Story
+	name="Denounced"
+	args={{ profileDid: "did:plc:denounced0000000000000", initialVouch: { kind: "denounce" } }}
+/>
 
 <!-- the appearance matrix: bordered vs borderless, across all three
 	 vouch states. tweak the `bordered` control to compare. -->
-<Story name="Appearance variants" parameters={{ auth: true }}>
+<Story name="Appearance variants">
 	{#snippet template(args)}
 		<div class="grid grid-cols-2 gap-md">
 			{#each [{ label: "Bordered", bordered: true }, { label: "Borderless", bordered: false }] as look (look.label)}
@@ -112,7 +99,6 @@
 						{...args}
 						profileDid={`did:plc:variant-none-${look.label}`}
 						bordered={look.bordered}
-						initialVouch={null}
 					/>
 					<VouchButton
 						{...args}
@@ -132,53 +118,25 @@
 	{/snippet}
 </Story>
 
-<!-- borderless ghost trigger: no outline, state carried by icon + label color -->
-<Story name="Borderless" args={{ bordered: false }} parameters={{ auth: true }}>
-	{#snippet template(args)}
-		<div class="w-64">
-			<VouchButton {...args} profileDid="did:plc:borderless00000000000" initialVouch={null} />
-		</div>
-	{/snippet}
-</Story>
-
-<!-- submitting hits the mock agent's rejecting fetch, so the modal shows the
-	 error state after pressing Save -->
-<Story name="Submission fails" parameters={{ auth: true }}>
-	{#snippet template(args)}
-		<div class="w-64">
-			<VouchButton {...args} profileDid="did:plc:failure00000000000000" initialVouch={null} />
-		</div>
-	{/snippet}
-</Story>
-
 <!-- a hung write: the Save button's icon swaps to a spinner while the save is in flight -->
-<Story name="Saving" asChild play={saving} parameters={{ auth: { respond: hang } }}>
-	<div class="w-64">
-		<VouchButton profileDid="did:plc:saving000000000000000" initialVouch={null} />
-	</div>
-</Story>
+<Story
+	name="Saving"
+	args={{ profileDid: "did:plc:saving000000000000000" }}
+	play={saving}
+	parameters={{ auth: { respond: hang } }}
+/>
 
 <!-- the save failed: the modal shows the error through the Error component -->
-<Story name="Save error" asChild play={saveError} parameters={{ auth: true }}>
-	<div class="w-64">
-		<VouchButton profileDid="did:plc:savefail0000000000000" initialVouch={null} />
-	</div>
-</Story>
+<Story name="Save error" args={{ profileDid: "did:plc:savefail0000000000000" }} play={saveError} />
 
 <!-- signed out: falls back to a login call-to-action -->
-<Story name="Signed out" play={signedOutCta} parameters={{ auth: false }}>
-	{#snippet template(args)}
-		<div class="w-64">
-			<VouchButton {...args} initialVouch={null} />
-		</div>
-	{/snippet}
-</Story>
+<Story name="Signed out" play={signedOutCta} parameters={{ auth: false }} />
 
 <!-- viewing your own profile: the button is hidden entirely (renders nothing) -->
-<Story name="Self (hidden)" parameters={{ auth: true }}>
+<Story name="Self (hidden)">
 	{#snippet template(args)}
 		<div class="w-64">
-			<VouchButton {...args} profileDid="did:plc:alice" initialVouch={null} />
+			<VouchButton {...args} profileDid="did:plc:alice" />
 			<p class="typography-paragraph-small text-foreground-subtle">
 				Nothing renders above — you can't vouch for yourself.
 			</p>

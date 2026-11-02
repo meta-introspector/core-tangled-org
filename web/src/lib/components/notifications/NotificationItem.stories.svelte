@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { ComponentProps } from "svelte";
 	import { fn } from "storybook/test";
 	import NotificationItem from "#lib/components/notifications/NotificationItem.svelte";
 	import { notifications } from "#lib/components/notifications/mock.ts";
@@ -14,6 +15,7 @@
 		title: "Notifications/NotificationItem",
 		component: NotificationItem,
 		tags: ["autodocs"],
+		render: template,
 		args: { notification: mention, onToggleRead: fn() }
 	});
 
@@ -23,35 +25,19 @@
 		"grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-md divide-y divide-border-default overflow-hidden rounded-md border border-border-default";
 </script>
 
-<Story name="Unread" args={{ notification: mention }}>
-	{#snippet template(args)}
-		<div class={frame}><NotificationItem {...args} /></div>
-	{/snippet}
-</Story>
+{#snippet template(args: ComponentProps<typeof NotificationItem>)}
+	<div class={frame}><NotificationItem {...args} /></div>
+{/snippet}
 
-<Story name="Read" args={{ notification: read(mention) }}>
-	{#snippet template(args)}
-		<div class={frame}><NotificationItem {...args} /></div>
-	{/snippet}
-</Story>
+<Story name="Unread" />
 
-<Story name="Star" args={{ notification: starred }}>
-	{#snippet template(args)}
-		<div class={frame}><NotificationItem {...args} /></div>
-	{/snippet}
-</Story>
+<Story name="Read" args={{ notification: read(mention) }} />
 
-<Story name="Follow" args={{ notification: followed }}>
-	{#snippet template(args)}
-		<div class={frame}><NotificationItem {...args} /></div>
-	{/snippet}
-</Story>
+<Story name="Star" args={{ notification: starred }} />
 
-<Story name="Merged pull" args={{ notification: merged }}>
-	{#snippet template(args)}
-		<div class={frame}><NotificationItem {...args} /></div>
-	{/snippet}
-</Story>
+<Story name="Follow" args={{ notification: followed }} />
+
+<Story name="Merged pull" args={{ notification: merged }} />
 
 <Story name="Every type">
 	{#snippet template(args)}

@@ -20,6 +20,6 @@
 </script>
 
 <Story name="Default" />
-<Story name="Medium" args={{ size: "regular" }} />
+<Story name="Regular" args={{ size: "regular" }} />
 <Story name="Large" args={{ size: "large" }} />
 <Story name="Rust" args={{ color: "#dea584", size: "large" }} />

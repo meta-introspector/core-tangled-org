@@ -1,9 +1,8 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
 	import RefChip from "#lib/components/repo/RefChip.svelte";
-
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
+	import type { PlayContext } from "#storybook/play.ts";
 
 	const linksToTree = async ({ canvas }: PlayContext) => {
 		await expect(canvas.getByText("at")).toBeVisible();
