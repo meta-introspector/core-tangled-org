@@ -251,6 +251,8 @@ in {
 
           lfs.store_path = mkOption {
             type = absPathType;
+            default = "${cfg.stateDir}/lfs";
+            defaultText = literalExpression ''"''${stateDir}/lfs"'';
             description = "Directory for the Git LFS/LOPs/blob store. Required as of v1.20.0!";
           };
 
