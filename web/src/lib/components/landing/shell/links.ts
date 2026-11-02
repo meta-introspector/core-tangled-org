@@ -12,6 +12,7 @@ export interface SiteLink {
 	/** Copied to the clipboard on click where there's a mouse (CopyLink); touch follows href. */
 	copy?: string;
 	reload?: boolean;
+	status?: boolean;
 }
 
 const BLOG = "https://tangled.org/blog";
@@ -48,7 +49,8 @@ export const FOOTER: { title: string; links: SiteLink[] }[] = [
 		links: [
 			{ label: "Blog", href: BLOG, external: true },
 			{ label: "Docs", href: DOCS, external: true },
-			{ label: "Source", href: "https://tangled.org/@tangled.org/core", external: true }
+			{ label: "Source", href: "https://tangled.org/@tangled.org/core", external: true },
+			{ label: "Status", href: "https://status.tangled.org", external: true, status: true }
 		]
 	},
 	{

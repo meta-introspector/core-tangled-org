@@ -10,6 +10,7 @@ export interface SiteLink {
 	href: string;
 	internal?: true;
 	newTab?: true;
+	status?: true;
 }
 
 export interface SiteLinkSection {
@@ -25,7 +26,8 @@ export const siteLinkSections: SiteLinkSection[] = [
 		links: [
 			{ label: "Blog", href: "https://blog.tangled.org" },
 			{ label: "Docs", href: "https://docs.tangled.org" },
-			{ label: "Source", href: "https://tangled.org/@tangled.org/core" }
+			{ label: "Source", href: "https://tangled.org/@tangled.org/core" },
+			{ label: "Status", href: "https://status.tangled.org", status: true }
 		]
 	},
 	{

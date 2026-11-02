@@ -79,6 +79,7 @@
 	import ChevronRight from "$icon/chevron-right";
 	import { buttonIcon } from "#lib/components/ui/Button.svelte";
 	import { siteLinkSections, type SiteLink } from "#lib/components/shell/siteLinks.ts";
+	import StatusDot from "#lib/components/StatusDot.svelte";
 
 	interface Props {
 		variant: NonNullable<TopbarVariants["variant"]>;
@@ -251,7 +252,8 @@
 											rel={link.internal
 												? undefined
 												: "external noopener noreferrer"}
-											>{link.label}</DropdownItem
+											>{link.label}{#if link.status}<StatusDot
+												/>{/if}</DropdownItem
 										>
 									{/each}
 								</DropdownGroup>

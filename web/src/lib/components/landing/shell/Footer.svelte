@@ -4,6 +4,7 @@
 	import CopyLink from "#lib/components/landing/shell/CopyLink.svelte";
 	import SiteLink from "#lib/components/landing/shell/SiteLink.svelte";
 	import { FOOTER, LEGAL } from "#lib/components/landing/shell/links.ts";
+	import StatusDot from "#lib/components/StatusDot.svelte";
 	import Container from "#lib/components/landing/ui/Container.svelte";
 	import EmailForm from "#lib/components/landing/ui/EmailForm.svelte";
 	import Check from "$icon/check";
@@ -85,7 +86,9 @@
 									{#if link.copy}<CopyLink
 											{link}
 											text={link.copy}
-										/>{:else}<SiteLink {link} />{/if}
+										/>{:else if link.status}<SiteLink {link}
+											>{link.label}<StatusDot /></SiteLink
+										>{:else}<SiteLink {link} />{/if}
 								</li>
 							{/each}
 						</ul>
