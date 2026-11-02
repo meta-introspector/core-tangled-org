@@ -2,10 +2,13 @@ package engine
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"log/slog"
 	"time"
 
 	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/storage"
 )
 
@@ -141,4 +144,59 @@ func pruneCacheEntry(ctx context.Context, index *db.DB, store storage.Storage, e
 		return false, err
 	}
 	return true, index.DeleteCacheEntry(ctx, entry.ID)
+}
+
+type cacheEntries struct {
+	index *db.DB
+	store storage.Storage
+}
+
+// CacheEntries lets quota.Evictor trim `cache:` entries
+func CacheEntries(index *db.DB, store storage.Storage) quota.CacheKind {
+	return &cacheEntries{index: index, store: store}
+}
+
+func (c *cacheEntries) Evictable(ctx context.Context, s quota.Subject, limit int) ([]quota.CacheEntry, error) {
+	repo, owner := s.DID, ""
+	if s.Scope == quota.ScopeUser {
+		repo, owner = "", s.DID
+	}
+	rows, err := c.index.EvictableCacheEntriesOf(ctx, repo, owner, limit)
+	if err != nil {
+		return nil, err
+	}
+	entries := make([]quota.CacheEntry, len(rows))
+	for i, row := range rows {
+		entries[i] = quota.CacheEntry{
+			Key:      row.ID,
+			RepoDID:  row.RepoDID,
+			OwnerDID: row.OwnerDID,
+			Size:     row.SizeBytes,
+			LastUsed: row.LastUsedAt,
+			Version:  row.LastUsedAt.UnixNano(),
+		}
+	}
+	return entries, nil
+}
+
+func (c *cacheEntries) Evict(ctx context.Context, entries []quota.CacheEntry) ([]quota.CacheEntry, error) {
+	var gone []quota.CacheEntry
+	for _, e := range entries {
+		row, err := c.index.GetCacheEntry(ctx, e.Key)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return gone, err
+		}
+		row.State, row.LastUsedAt = "ready", time.Unix(0, e.Version)
+		deleted, err := pruneCacheEntry(ctx, c.index, c.store, *row)
+		if err != nil {
+			return gone, err
+		}
+		if deleted {
+			gone = append(gone, e)
+		}
+	}
+	return gone, nil
 }

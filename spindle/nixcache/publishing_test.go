@@ -142,7 +142,7 @@ func TestResolvePublishingKeepsOnlyTheCacheAtticRefuses(t *testing.T) {
 
 func TestStartWithoutAnIntervalSettlesPublishingNowAndAfterGrace(t *testing.T) {
 	pt := newPruneTest(t)
-	pt.pruner.Limits = fakeLimits{repoA: 1}
+	pt.pruner.MaxBytes = 1
 	pt.add(repoA, ownerX, hash('z'), 100, 3*day)
 	pt.attic.store(repoA, hash('a'))
 	pt.pruner.Grace = 300 * time.Millisecond

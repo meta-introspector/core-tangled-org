@@ -97,6 +97,17 @@ func (f *fakeIndex) NixCacheUsage(context.Context) (map[string]int64, map[string
 	return byRepo, byOwner, total, nil
 }
 
+func (f *fakeIndex) ListUsage(context.Context) ([]quota.Usage, error) {
+	byRepo, byOwner, _, _ := f.NixCacheUsage(context.Background())
+	var out []quota.Usage
+	for scope, used := range map[quota.Scope]map[string]int64{quota.ScopeRepo: byRepo, quota.ScopeUser: byOwner} {
+		for did, n := range used {
+			out = append(out, quota.Usage{Scope: scope, DID: did, Resource: quota.ResourceCacheStorageBytes, Used: n})
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeIndex) NixEvictable(_ context.Context, filter db.NixEvictFilter, usedBefore time.Time, limit int) ([]db.NixObjectRow, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -171,14 +182,10 @@ func (l fakeLimits) LimitFor(_ context.Context, _ quota.Scope, did, resource str
 	return &limit, nil
 }
 
-type atticCall struct {
+type deleteCall struct {
 	cache  string
 	hashes []string
-}
-
-type deleteCall struct {
-	atticCall
-	token string
+	token  string
 }
 
 type atticDouble struct {
@@ -189,9 +196,7 @@ type atticDouble struct {
 	// 404 is attic's NoSuchCache
 	failCache    map[string]int
 	missingCalls []string
-	// they run before the answer, so an upload can land in between
-	onDelete  func(cache string, hashes []string)
-	onMissing func(cache string, hashes []string)
+	onDelete     func(cache string, hashes []string)
 }
 
 func (a *atticDouble) store(repo string, hashes ...string) {
@@ -223,7 +228,7 @@ func (a *atticDouble) handler(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.URL.Path {
 	case "/_api/v1/delete-paths":
-		a.deletes = append(a.deletes, deleteCall{atticCall{req.Cache, req.StorePathHash}, token})
+		a.deletes = append(a.deletes, deleteCall{req.Cache, req.StorePathHash, token})
 		if a.failDelete {
 			http.Error(w, "down", http.StatusBadGateway)
 			return
@@ -240,9 +245,6 @@ func (a *atticDouble) handler(w http.ResponseWriter, r *http.Request) {
 		}
 		json.NewEncoder(w).Encode(map[string]any{"deleted": deleted})
 	case "/_api/v1/get-missing-paths":
-		if a.onMissing != nil {
-			a.onMissing(req.Cache, req.StorePathHash)
-		}
 		missing := []string{}
 		for _, h := range req.StorePathHash {
 			if !a.has[rowKey(req.Cache, h)] {
@@ -260,26 +262,27 @@ type pruneTest struct {
 	index  *fakeIndex
 	attic  *atticDouble
 	pruner *Pruner
+	limits fakeLimits
 	key    *rsa.PrivateKey
 }
 
 func newPruneTest(t *testing.T) *pruneTest {
 	t.Helper()
 	pt := &pruneTest{
-		t:     t,
-		index: &fakeIndex{rows: map[string]*fakeRow{}},
-		attic: &atticDouble{has: map[string]bool{}},
-		key:   testKey(t),
+		t:      t,
+		index:  &fakeIndex{rows: map[string]*fakeRow{}},
+		attic:  &atticDouble{has: map[string]bool{}},
+		limits: fakeLimits{},
+		key:    testKey(t),
 	}
 	srv := httptest.NewServer(http.HandlerFunc(pt.attic.handler))
 	t.Cleanup(srv.Close)
 	pt.pruner = &Pruner{
-		Index:  pt.index,
-		Attic:  &Issuer{Client: Client{BaseURL: srv.URL}, Key: pt.key},
-		Limits: fakeLimits{},
-		Grace:  time.Hour,
-		Log:    slog.New(slog.NewTextHandler(io.Discard, nil)),
-		now:    func() time.Time { return pruneNow },
+		Index: pt.index,
+		Attic: &Issuer{Client: Client{BaseURL: srv.URL}, Key: pt.key},
+		Grace: time.Hour,
+		Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		now:   func() time.Time { return pruneNow },
 	}
 	return pt
 }
@@ -289,11 +292,20 @@ func (pt *pruneTest) add(repo, owner, hash string, size int64, usedAgo time.Dura
 	pt.attic.store(repo, hash)
 }
 
+// one tick: the pruner's own pass, then the quota evictor's
+func (pt *pruneTest) pass() (int, error) {
+	ctx := context.Background()
+	n, err := pt.pruner.Prune(ctx)
+	evictor := &quota.Evictor{Usage: pt.index, Limits: pt.limits, Kinds: []quota.CacheKind{pt.pruner}}
+	m, evictErr := evictor.Evict(ctx)
+	return n + m, errors.Join(err, evictErr)
+}
+
 func (pt *pruneTest) prune() int {
 	pt.t.Helper()
-	n, err := pt.pruner.Prune(context.Background())
+	n, err := pt.pass()
 	if err != nil {
-		pt.t.Fatalf("Prune: %v", err)
+		pt.t.Fatalf("pass: %v", err)
 	}
 	return n
 }
@@ -304,7 +316,7 @@ const day = 24 * time.Hour
 
 func TestPrunePeelsAChainFromTheTopOverPasses(t *testing.T) {
 	pt := newPruneTest(t)
-	pt.pruner.Limits = fakeLimits{repoA: 1}
+	pt.limits = fakeLimits{repoA: 1}
 	pt.add(repoA, ownerX, hash('a'), 10, 3*day, hash('b'))
 	pt.add(repoA, ownerX, hash('b'), 10, 5*day, hash('c'))
 	pt.add(repoA, ownerX, hash('c'), 10, 9*day)
@@ -341,7 +353,7 @@ func TestPruneGraceFollowsTheLongestLiveToken(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			pt := newPruneTest(t)
-			pt.pruner.Limits = fakeLimits{repoA: 1}
+			pt.pruner.MaxBytes = 1
 			pt.pruner.Grace = 15 * time.Minute
 			pt.pruner.Grants = liveGrants(tt.life)
 			pt.add(repoA, ownerX, hash('a'), 10, 10*time.Minute)
@@ -354,9 +366,26 @@ func TestPruneGraceFollowsTheLongestLiveToken(t *testing.T) {
 	}
 }
 
+func TestEvictableFollowsTheLongestLiveToken(t *testing.T) {
+	for _, tt := range []struct {
+		life time.Duration
+		want int
+	}{{20 * time.Minute, 1}, {3 * time.Hour, 0}} {
+		pt := newPruneTest(t)
+		pt.pruner.Grace = 15 * time.Minute
+		pt.pruner.Grants = liveGrants(tt.life)
+		pt.add(repoA, ownerX, hash('a'), 10, 10*time.Minute)
+		pt.add(repoA, ownerX, hash('b'), 10, 2*time.Hour)
+		listed, err := pt.pruner.Evictable(context.Background(), quota.Subject{Scope: quota.ScopeRepo, DID: repoA}, 10)
+		if err != nil || len(listed) != tt.want {
+			t.Errorf("with a %s token live: Evictable = %v, %v; want %d", tt.life, listed, err, tt.want)
+		}
+	}
+}
+
 func TestPruneShrinksAnOverQuotaRepoUnderItsLimitAndStops(t *testing.T) {
 	pt := newPruneTest(t)
-	pt.pruner.Limits = fakeLimits{repoA: 25}
+	pt.limits = fakeLimits{repoA: 25}
 	for i, h := range []byte("abcde") {
 		pt.add(repoA, ownerX, hash(h), 10, time.Duration(10-i)*day)
 	}
@@ -378,7 +407,7 @@ func TestPruneShrinksAnOverQuotaRepoUnderItsLimitAndStops(t *testing.T) {
 
 func TestPruneShrinksAnOverQuotaOwnerAcrossItsRepos(t *testing.T) {
 	pt := newPruneTest(t)
-	pt.pruner.Limits = fakeLimits{ownerX: 15}
+	pt.limits = fakeLimits{ownerX: 15}
 	pt.add(repoA, ownerX, hash('a'), 10, 4*day)
 	pt.add(repoB, ownerX, hash('b'), 10, 6*day)
 	pt.add(repoB, ownerY, hash('c'), 10, 9*day)
@@ -462,7 +491,7 @@ func TestPruneRetriesAFailedDeleteCall(t *testing.T) {
 
 func TestPruneOneFailingCacheDoesNotStopTheOthers(t *testing.T) {
 	pt := newPruneTest(t)
-	pt.pruner.Limits = fakeLimits{repoA: 10, repoB: 100}
+	pt.limits = fakeLimits{repoA: 10, repoB: 100}
 	pt.add(repoA, ownerX, hash('a'), 100, 3*day)
 	pt.add(repoA, ownerX, hash('b'), 100, 4*day)
 	pt.add(repoB, ownerY, hash('c'), 100, 3*day)
@@ -471,7 +500,7 @@ func TestPruneOneFailingCacheDoesNotStopTheOthers(t *testing.T) {
 	pt.index.rows[rowKey(cacheA, hash('a'))].state = "evicting"
 	pt.attic.failCache = map[string]int{cacheA: http.StatusForbidden}
 
-	n, err := pt.pruner.Prune(context.Background())
+	n, err := pt.pass()
 	if err == nil || n != 1 {
 		t.Fatalf("Prune = %d, %v; want one path evicted and the failing cache's error", n, err)
 	}
@@ -486,7 +515,7 @@ func TestPruneOneFailingCacheDoesNotStopTheOthers(t *testing.T) {
 
 func TestPruneMarksNothingNewWhileAtticIsDown(t *testing.T) {
 	pt := newPruneTest(t)
-	pt.pruner.Limits = fakeLimits{repoB: 100}
+	pt.pruner.MaxBytes = 200
 	pt.add(repoA, ownerX, hash('a'), 100, 3*day)
 	pt.add(repoB, ownerY, hash('c'), 100, 3*day)
 	pt.add(repoB, ownerY, hash('d'), 100, 4*day)
@@ -618,14 +647,14 @@ func TestPruneDeletesOneCacheAtATime(t *testing.T) {
 	pt.prune()
 	cacheA, _ := CacheName(repoA)
 	cacheB, _ := CacheName(repoB)
-	want := []atticCall{{cacheA, []string{hash('a')}}, {cacheB, []string{hash('b')}}}
-	slices.SortFunc(want, func(x, y atticCall) int { return strings.Compare(x.cache, y.cache) })
-	var got []atticCall
-	for _, c := range pt.attic.deletes {
-		got = append(got, atticCall{c.cache, c.hashes})
+	want := map[string][]string{cacheA: {hash('a')}, cacheB: {hash('b')}}
+	if len(pt.attic.deletes) != len(want) {
+		t.Fatalf("%d delete calls, want one per cache", len(pt.attic.deletes))
 	}
-	if fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Errorf("delete calls = %v, want %v", got, want)
+	for _, c := range pt.attic.deletes {
+		if !slices.Equal(c.hashes, want[c.cache]) {
+			t.Errorf("delete on %s = %v, want %v", c.cache, c.hashes, want[c.cache])
+		}
 	}
 }
 
@@ -648,3 +677,41 @@ func TestPruneSplitsADeleteIntoBatchesOfFiveHundred(t *testing.T) {
 	}
 }
 
+func TestEvictorMarksNothingMoreWhileARepoHasPathsEvicting(t *testing.T) {
+	pt := newPruneTest(t)
+	pt.limits = fakeLimits{repoA: 10}
+	pt.add(repoA, ownerX, hash('a'), 100, 3*day)
+	pt.add(repoA, ownerX, hash('b'), 100, 4*day)
+	cacheA, _ := CacheName(repoA)
+	pt.index.rows[rowKey(cacheA, hash('a'))].state = "evicting"
+	pt.attic.failCache = map[string]int{cacheA: http.StatusForbidden}
+
+	evictor := &quota.Evictor{Usage: pt.index, Limits: pt.limits, Kinds: []quota.CacheKind{pt.pruner}}
+	for range 2 {
+		if _, err := evictor.Evict(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := pt.index.state(repoA, hash('b')); got != "live" {
+		t.Errorf("b is %s, want live until a's eviction finishes", got)
+	}
+}
+
+func TestPrunerEvictReportsOnlyWhatAtticDeleted(t *testing.T) {
+	pt := newPruneTest(t)
+	pt.add(repoA, ownerX, hash('a'), 10, 3*day)
+	pt.attic.failDelete = true
+	ctx := context.Background()
+
+	listed, err := pt.pruner.Evictable(ctx, quota.Subject{Scope: quota.ScopeRepo, DID: repoA}, 10)
+	if err != nil || len(listed) != 1 {
+		t.Fatalf("Evictable = %v, %v; want a", listed, err)
+	}
+	gone, err := pt.pruner.Evict(ctx, listed)
+	if err == nil || len(gone) != 0 {
+		t.Fatalf("Evict with attic down = %v, %v; want nothing gone and an error", gone, err)
+	}
+	if got := pt.index.state(repoA, hash('a')); got != "evicting" {
+		t.Errorf("a is %s, want evicting for Prune to retry", got)
+	}
+}

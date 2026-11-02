@@ -831,11 +831,14 @@ func Run(ctx context.Context) error {
 			return fmt.Errorf("failed to recover mill quota reservations: %w", err)
 		}
 	}
+	var cacheKinds []quota.CacheKind
+	if s.cacheCtl != nil {
+		cacheKinds = append(cacheKinds, engine.CacheEntries(d, s.cache))
+	}
 	if s.nixCache != nil {
 		pruner := &nixcache.Pruner{
 			Index:        qs,
 			Attic:        s.nixCache,
-			Limits:       qs,
 			MaxBytes:     cfg.NixCache.MaxMiB << 20,
 			Retention:    cfg.NixCache.Retention,
 			Grace:        nixCacheTokenGrace,
@@ -845,6 +848,7 @@ func Run(ctx context.Context) error {
 			Log:          logger,
 		}
 		pruner.Start(ctx, cfg.Cache.PruneInterval)
+		cacheKinds = append(cacheKinds, pruner)
 	} else {
 		// without attic nothing else settles these uploads
 		for _, row := range publishing {
@@ -852,6 +856,10 @@ func Run(ctx context.Context) error {
 				return fmt.Errorf("releasing interrupted attic upload %s: %w", row.ReservationID, err)
 			}
 		}
+	}
+	if qs != nil {
+		evictor := &quota.Evictor{Usage: qs, Limits: qs, Kinds: cacheKinds, Log: logger}
+		evictor.Start(ctx, cfg.Cache.PruneInterval)
 	}
 	if cfg.Role == config.RoleExecutor {
 		s.exec, err = executor.New(cfg, engines, s.DB(), s.Notifier(), log.SubLogger(logger, "executor"), s.store, s.cache)

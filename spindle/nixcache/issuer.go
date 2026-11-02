@@ -13,12 +13,7 @@ import (
 
 const tokenTTL = time.Minute
 
-// Limits treats a nil limit from LimitFor as unlimited.
-type Limits interface {
-	LimitFor(ctx context.Context, scope quota.Scope, did, resource string) (*int64, error)
-}
-
-// Grants keeps each run token's life until it expires, so eviction spares what a live token can still read
+// Grants records how long each run token lives. eviction spares whatever a live token can still read
 type Grants interface {
 	RecordNixGrant(ctx context.Context, expires time.Time, life time.Duration) error
 	LongestLiveNixGrant(ctx context.Context, now time.Time) (time.Duration, error)
@@ -29,7 +24,7 @@ type Issuer struct {
 	Key    *rsa.PrivateKey
 	Grants Grants
 	// a trusted run may upload 2x the lower of its repo and owner cache limits, else RunUploadBytes
-	Limits         Limits
+	Limits         quota.Limits
 	RunUploadBytes int64
 
 	mu         sync.Mutex

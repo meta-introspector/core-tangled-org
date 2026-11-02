@@ -3,6 +3,7 @@ package nixcache
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -90,13 +91,21 @@ func (s *realStack) limit(bytes int64) {
 // the clock runs an hour ahead, so fresh pushes already count as past grace
 func (s *realStack) pruner(index Index) *Pruner {
 	return &Pruner{
-		Index:  index,
-		Attic:  s.issuer,
-		Limits: s.qs,
-		Grace:  30 * time.Minute,
-		Log:    slog.New(slog.NewTextHandler(io.Discard, nil)),
-		now:    func() time.Time { return time.Now().Add(time.Hour) },
+		Index: index,
+		Attic: s.issuer,
+		Grace: 30 * time.Minute,
+		Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		now:   func() time.Time { return time.Now().Add(time.Hour) },
 	}
+}
+
+// one tick: the pruner's own pass, then the quota evictor's
+func (s *realStack) pass(pruner *Pruner) (int, error) {
+	ctx := context.Background()
+	n, err := pruner.Prune(ctx)
+	evictor := &quota.Evictor{Usage: s.qs, Limits: s.qs, Kinds: []quota.CacheKind{pruner}}
+	m, evictErr := evictor.Evict(ctx)
+	return n + m, errors.Join(err, evictErr)
 }
 
 func (s *realStack) narinfoStatus(hash string) int {
@@ -159,14 +168,13 @@ func (s *realStack) wantCharged(want int64) {
 
 func TestAtticdPruneAgainstTheRealIndex(t *testing.T) {
 	s := newRealStack(t)
-	ctx := context.Background()
 	app, lib := hash('a'), hash('b')
 	libInfo := s.push(lib, "lib", "library")
 	appInfo := s.push(app, "app", "a program that is longer than its library", lib+"-lib")
 	s.limit(appInfo.NarSize)
 	pruner := s.pruner(s.qs)
 
-	if n, err := pruner.Prune(ctx); err != nil || n != 1 {
+	if n, err := s.pass(pruner); err != nil || n != 1 {
 		t.Fatalf("first pass = %d, %v; want the referrer evicted", n, err)
 	}
 	if s.narinfoStatus(app) != http.StatusNotFound || s.narinfoStatus(lib) != http.StatusOK {
@@ -177,12 +185,12 @@ func TestAtticdPruneAgainstTheRealIndex(t *testing.T) {
 	}
 	s.wantCharged(libInfo.NarSize)
 
-	if n, err := pruner.Prune(ctx); err != nil || n != 0 {
+	if n, err := s.pass(pruner); err != nil || n != 0 {
 		t.Fatalf("a pass under the limit = %d, %v; want nothing", n, err)
 	}
 
 	s.limit(1)
-	if n, err := pruner.Prune(ctx); err != nil || n != 1 {
+	if n, err := s.pass(pruner); err != nil || n != 1 {
 		t.Fatalf("pass after the limit dropped = %d, %v; want the dependency evicted", n, err)
 	}
 	if s.narinfoStatus(lib) != http.StatusNotFound {
