@@ -33,7 +33,6 @@ use knot_resource::{
 };
 use server::KnotSshServer;
 
-const MAX_INFLIGHT_PER_PEER: usize = 4;
 const MAX_INFLIGHT_LOOKUPS: usize = 16;
 const MAX_PREAUTH_LOOKUPS: usize = 4;
 const LOOKUP_BURST_PER_PEER: u32 = 8;
@@ -103,6 +102,7 @@ pub struct SshConfig<H, C> {
     pub archive_limit: ArchiveLimit,
     pub lfs: knot_lfs::LfsHandle,
     pub lfs_max_transfers: usize,
+    pub max_inflight_per_peer: usize,
 }
 
 impl<H: HttpTransport, C: Clock> SshState<H, C> {
@@ -120,6 +120,7 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             archive_limit,
             lfs: handle,
             lfs_max_transfers,
+            max_inflight_per_peer,
         } = config;
         Self {
             layout,
@@ -153,7 +154,7 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             }),
             key_ttl: KeyTtl::DEFAULT,
             peer_slots: Arc::new(PreAuthLimiter::with_config(LimitConfig::per_peer_only(
-                PerPeerInflight::new(MAX_INFLIGHT_PER_PEER),
+                PerPeerInflight::new(max_inflight_per_peer),
             ))),
             proxy_protocol_from: TrustedProxies::default(),
             maintenance: MaintenanceHandle::disabled(),

@@ -606,6 +606,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         archive_limit: byte_limits.archive,
         lfs: lfs_handle.clone(),
         lfs_max_transfers: lfs_max_ssh_transfers,
+        max_inflight_per_peer: config.server.ssh_max_inflight_per_peer as usize,
     })
     .with_maintenance(maintenance_handle.clone())
     .with_limits(pack_limits)

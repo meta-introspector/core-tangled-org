@@ -230,6 +230,7 @@ async fn main() {
         archive_limit: knot_git::ArchiveLimit::default(),
         lfs,
         lfs_max_transfers: 16,
+        max_inflight_per_peer: 4,
     }));
 
     let listener = TcpListener::bind(("127.0.0.1", port)).await.unwrap();

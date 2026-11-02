@@ -353,6 +353,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         archive_limit: knot_git::ArchiveLimit::default(),
         lfs: lfs.clone(),
         lfs_max_transfers: 16,
+        max_inflight_per_peer: 4,
     }));
     let ssh_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let ssh_port = ssh_listener.local_addr().unwrap().port();

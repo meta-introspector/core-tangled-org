@@ -214,6 +214,7 @@ async fn spawn(published_line: String) -> Server {
         archive_limit: knot_git::ArchiveLimit::default(),
         lfs,
         lfs_max_transfers: 2,
+        max_inflight_per_peer: 4,
     }));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
