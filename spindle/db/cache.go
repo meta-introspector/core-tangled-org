@@ -3,9 +3,10 @@ package db
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"time"
+
+	"tangled.org/core/spindle/quota"
 )
 
 type CacheEntry struct {
@@ -85,17 +86,18 @@ func (d *DB) InsertCacheEntryWithinQuota(ctx context.Context, entry CacheEntry, 
 	return inserted == 1, err
 }
 
-func (d *DB) MarkCacheEntryReady(ctx context.Context, id string, sizeBytes, maxBytes int64, now time.Time) ([]CacheEntry, error) {
-	return d.MarkCacheEntryReadyWithChecksum(ctx, id, sizeBytes, "", maxBytes, 0, now)
+func (d *DB) MarkCacheEntryReady(ctx context.Context, id string, sizeBytes int64, qs *QuotaStore, now time.Time) ([]CacheEntry, error) {
+	return d.MarkCacheEntryReadyWithChecksum(ctx, id, sizeBytes, "", qs, 0, now)
 }
 
-func (d *DB) MarkCacheEntryReadyWithChecksum(ctx context.Context, id string, sizeBytes int64, checksum string, maxBytes, maxTotalBytes int64, now time.Time) ([]CacheEntry, error) {
+// a nil qs charges nothing
+func (d *DB) MarkCacheEntryReadyWithChecksum(ctx context.Context, id string, sizeBytes int64, checksum string, qs *QuotaStore, maxTotalBytes int64, now time.Time) ([]CacheEntry, error) {
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
 	defer tx.Rollback()
-	superseded, ready, err := markCacheEntryReady(ctx, tx, id, sizeBytes, checksum, maxBytes, maxTotalBytes, now)
+	superseded, ready, err := markCacheEntryReady(ctx, tx, id, sizeBytes, checksum, qs, maxTotalBytes, now)
 	if err != nil {
 		return nil, err
 	}
@@ -114,7 +116,7 @@ type execQuerier interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-func markCacheEntryReady(ctx context.Context, tx execQuerier, id string, sizeBytes int64, checksum string, maxBytes, maxTotalBytes int64, now time.Time) ([]CacheEntry, bool, error) {
+func markCacheEntryReady(ctx context.Context, tx execQuerier, id string, sizeBytes int64, checksum string, qs *QuotaStore, maxTotalBytes int64, now time.Time) ([]CacheEntry, bool, error) {
 	current, err := scanCacheEntry(tx.QueryRowContext(ctx, `select `+cacheEntryColumns+` from cache_entries where id = ?`, id))
 	if err == sql.ErrNoRows {
 		return nil, false, nil
@@ -132,8 +134,6 @@ func markCacheEntryReady(ctx context.Context, tx execQuerier, id string, sizeByt
 		return nil, false, nil
 	}
 
-	// A replacement frees its old generation. Exclude it while deciding how
-	// much room is needed, then evict cold unrelated entries if necessary.
 	rows, err := tx.QueryContext(ctx, `
 		update cache_entries
 		set state = 'deleting'
@@ -159,71 +159,6 @@ func markCacheEntryReady(ctx context.Context, tx execQuerier, id string, sizeByt
 		return nil, false, err
 	}
 
-	if maxBytes > 0 {
-		var used int64
-		if err := tx.QueryRowContext(ctx, `
-			select coalesce(sum(size_bytes), 0) from cache_entries
-			where owner_did = ? and state in ('pending', 'ready', 'deleting')
-				and id <> ?
-				and not (repo_did = ? and engine = ? and cache_key = ? and cache_hash = ? and state = 'deleting')`,
-			current.OwnerDID, current.ID, current.RepoDID, current.Engine, current.CacheKey, current.CacheHash).Scan(&used); err != nil {
-			return nil, false, err
-		}
-		need := used + sizeBytes - maxBytes
-		if need > 0 {
-			rows, err := tx.QueryContext(ctx, `
-				select `+cacheEntryColumns+` from cache_entries
-				where owner_did = ? and state = 'ready'
-					and not (repo_did = ? and engine = ? and cache_key = ? and cache_hash = ?)
-				order by last_used_at, created_at`,
-				current.OwnerDID, current.RepoDID, current.Engine, current.CacheKey, current.CacheHash)
-			if err != nil {
-				return nil, false, err
-			}
-			var candidates []CacheEntry
-			for rows.Next() {
-				entry, err := scanCacheEntry(rows)
-				if err != nil {
-					rows.Close()
-					return nil, false, err
-				}
-				candidates = append(candidates, *entry)
-			}
-			if err := rows.Close(); err != nil {
-				return nil, false, err
-			}
-			if err := rows.Err(); err != nil {
-				return nil, false, err
-			}
-			for _, entry := range candidates {
-				if need <= 0 {
-					break
-				}
-				claimed, err := tx.QueryContext(ctx, `
-					update cache_entries set state = 'deleting'
-					where id = ? and state = 'ready'
-					returning `+cacheEntryColumns, entry.ID)
-				if err != nil {
-					return nil, false, err
-				}
-				if claimed.Next() {
-					deleted, scanErr := scanCacheEntry(claimed)
-					claimed.Close()
-					if scanErr != nil {
-						return nil, false, scanErr
-					}
-					superseded = append(superseded, *deleted)
-					need -= deleted.SizeBytes
-				} else {
-					claimed.Close()
-				}
-			}
-			if need > 0 {
-				return nil, false, unmarkCacheEntries(ctx, tx, superseded)
-			}
-		}
-	}
-
 	if maxTotalBytes > 0 {
 		evicted, fits, err := evictForTotal(ctx, tx, sizeBytes, maxTotalBytes)
 		if err != nil {
@@ -233,6 +168,38 @@ func markCacheEntryReady(ctx context.Context, tx execQuerier, id string, sizeByt
 			return nil, false, unmarkCacheEntries(ctx, tx, superseded)
 		}
 		superseded = append(superseded, evicted...)
+	}
+
+	if qs != nil {
+		// what this save replaces stops counting against it, and counts again if the charge is refused
+		if _, err := tx.ExecContext(ctx, `savepoint replace_charge`); err != nil {
+			return nil, false, err
+		}
+		for _, entry := range superseded {
+			if err := unchargeCacheEntry(ctx, tx, entry.RepoDID, entry.ID); err != nil {
+				return nil, false, err
+			}
+		}
+		res, err := qs.ChargeTx(ctx, tx, quota.ReserveRequest{
+			Kind:      quota.KindGenericCache,
+			Key:       current.ID,
+			Identity:  quota.Identity{OwnerDID: current.OwnerDID, RepoDID: current.RepoDID},
+			Resources: quota.Resources{quota.ResourceCacheStorageBytes: sizeBytes},
+		})
+		if err != nil {
+			return nil, false, err
+		}
+		if !res.Allowed {
+			if _, err := tx.ExecContext(ctx, `rollback to replace_charge`); err != nil {
+				return nil, false, err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `release replace_charge`); err != nil {
+			return nil, false, err
+		}
+		if !res.Allowed {
+			return nil, false, unmarkCacheEntries(ctx, tx, superseded)
+		}
 	}
 
 	updated, err := tx.QueryContext(ctx, `
@@ -307,53 +274,9 @@ func evictForTotal(ctx context.Context, tx execQuerier, sizeBytes, maxTotalBytes
 	return evicted, true, nil
 }
 
-func (tx *EventBatchTx) MarkCacheEntryReady(ctx context.Context, id string, sizeBytes, maxBytes int64, now time.Time) ([]CacheEntry, bool, error) {
-	return markCacheEntryReady(ctx, tx.tx, id, sizeBytes, "", maxBytes, 0, now)
+func (tx *EventBatchTx) MarkCacheEntryReadyWithChecksum(ctx context.Context, id string, sizeBytes int64, checksum string, qs *QuotaStore, maxTotalBytes int64, now time.Time) ([]CacheEntry, bool, error) {
+	return markCacheEntryReady(ctx, tx.tx, id, sizeBytes, checksum, qs, maxTotalBytes, now)
 }
-func (tx *EventBatchTx) MarkCacheEntryReadyWithChecksum(ctx context.Context, id string, sizeBytes int64, checksum string, maxBytes, maxTotalBytes int64, now time.Time) ([]CacheEntry, bool, error) {
-	return markCacheEntryReady(ctx, tx.tx, id, sizeBytes, checksum, maxBytes, maxTotalBytes, now)
-}
-
-// ReserveCacheEntryBytes atomically reserves the owner's currently available
-// byte budget in a pending row before its object is written.
-func (d *DB) ReserveCacheEntryBytes(ctx context.Context, id string, maxBytes int64) (int64, error) {
-	if maxBytes <= 0 {
-		return 0, nil
-	}
-	tx, err := d.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback()
-	entry, err := scanCacheEntry(tx.QueryRowContext(ctx, `select `+cacheEntryColumns+` from cache_entries where id = ?`, id))
-	if err != nil {
-		return 0, err
-	}
-	if entry.State != "pending" {
-		return 0, sql.ErrNoRows
-	}
-	var used int64
-	if err := tx.QueryRowContext(ctx, `
-		select coalesce(sum(size_bytes), 0) from cache_entries
-		where owner_did = ? and state in ('pending', 'ready', 'deleting') and id <> ?
-			and not (repo_did = ? and engine = ? and cache_key = ? and cache_hash = ? and state in ('ready', 'deleting'))`,
-		entry.OwnerDID, entry.ID, entry.RepoDID, entry.Engine, entry.CacheKey, entry.CacheHash).Scan(&used); err != nil {
-		return 0, err
-	}
-	available := maxBytes - used
-	if available <= 0 {
-		return 0, fmt.Errorf("%w: owner %q has %d bytes in use", ErrCacheQuota, entry.OwnerDID, used)
-	}
-	if _, err := tx.ExecContext(ctx, `update cache_entries set size_bytes = ? where id = ? and state = 'pending'`, available, id); err != nil {
-		return 0, err
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, err
-	}
-	return available, nil
-}
-
-var ErrCacheQuota = errors.New("cache byte quota exceeded")
 
 func (tx *EventBatchTx) TouchCacheEntry(ctx context.Context, id string, now time.Time) error {
 	_, err := tx.tx.ExecContext(ctx, `
@@ -473,6 +396,10 @@ func (d *DB) EvictableCacheEntries(ctx context.Context, limit int) ([]CacheEntry
 	return entries, rows.Err()
 }
 
+func (d *DB) GetCacheEntry(ctx context.Context, id string) (*CacheEntry, error) {
+	return scanCacheEntry(d.QueryRowContext(ctx, `select `+cacheEntryColumns+` from cache_entries where id = ?`, id))
+}
+
 func (d *DB) RestoreCacheEntryState(ctx context.Context, id, state string) error {
 	_, err := d.ExecContext(ctx, `
 		update cache_entries set state = ? where id = ? and state = 'deleting'`, state, id)
@@ -560,12 +487,47 @@ func (d *DB) DiscardPendingCacheEntriesForLease(leaseID string, now time.Time) (
 }
 
 func (d *DB) DeleteCacheEntry(ctx context.Context, id string) error {
-	_, err := d.ExecContext(ctx, `delete from cache_entries where id = ?`, id)
-	return err
+	return d.deleteCacheEntries(ctx, `id = ?`, id)
 }
 
 func (d *DB) DeleteCacheEntriesByStorageKey(ctx context.Context, key string) error {
-	_, err := d.ExecContext(ctx, `delete from cache_entries where storage_key = ? and restore_count = 0`, key)
+	return d.deleteCacheEntries(ctx, `storage_key = ? and restore_count = 0`, key)
+}
+
+func (d *DB) deleteCacheEntries(ctx context.Context, where string, args ...any) error {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `delete from cache_entries where `+where+` returning repo_did, id`, args...)
+	if err != nil {
+		return err
+	}
+	var gone [][2]string
+	for rows.Next() {
+		var repo, id string
+		if err := rows.Scan(&repo, &id); err != nil {
+			rows.Close()
+			return err
+		}
+		gone = append(gone, [2]string{repo, id})
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	for _, entry := range gone {
+		if err := unchargeCacheEntry(ctx, tx, entry[0], entry[1]); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func unchargeCacheEntry(ctx context.Context, tx execQuerier, repoDID, id string) error {
+	_, err := tx.ExecContext(ctx, `
+		delete from quota_allocations where repo_did = ? and kind = ? and key = ?`,
+		repoDID, quota.KindGenericCache, id)
 	return err
 }
 

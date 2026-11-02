@@ -137,7 +137,6 @@ type Cache struct {
 	StoreID            string        `env:"STORE_ID"`
 	Retention          time.Duration `env:"RETENTION, default=720h"`
 	PruneInterval      time.Duration `env:"PRUNE_INTERVAL, default=1h"`
-	MaxBytesPerOwner   int64         `env:"MAX_BYTES_PER_OWNER, default=10737418240"`
 	MaxEntriesPerOwner int64         `env:"MAX_ENTRIES_PER_OWNER, default=1000"`
 	MaxBytes           int64         `env:"MAX_BYTES, default=0"`
 }

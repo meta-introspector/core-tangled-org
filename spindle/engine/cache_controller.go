@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/storage"
 	"tangled.org/core/workflow"
 )
@@ -48,20 +49,21 @@ type CacheController interface {
 
 type localCacheController struct {
 	index              *db.DB
+	quota              *db.QuotaStore
 	store              storage.Storage
 	repoDir            string
-	maxBytesPerOwner   int64
 	maxEntriesPerOwner int64
 	maxBytes           int64
 	logger             *slog.Logger
 }
 
-func NewLocalCacheController(index *db.DB, store storage.Storage, repoDir string, maxBytesPerOwner, maxEntriesPerOwner, maxBytes int64, logger *slog.Logger) CacheController {
+// a nil qs leaves cache entries uncharged
+func NewLocalCacheController(index *db.DB, qs *db.QuotaStore, store storage.Storage, repoDir string, maxEntriesPerOwner, maxBytes int64, logger *slog.Logger) CacheController {
 	return &localCacheController{
 		index:              index,
+		quota:              qs,
 		store:              store,
 		repoDir:            repoDir,
-		maxBytesPerOwner:   maxBytesPerOwner,
 		maxEntriesPerOwner: maxEntriesPerOwner,
 		maxBytes:           maxBytes,
 		logger:             logger,
@@ -310,14 +312,30 @@ type cacheByteReserver interface {
 	reserveBytes(context.Context, models.CacheBinding) (int64, error)
 }
 
+// an archive bigger than the whole cache or one of its owner's limits could never be kept
 func (c *localCacheController) reserveBytes(ctx context.Context, binding models.CacheBinding) (int64, error) {
-	limit, err := c.index.ReserveCacheEntryBytes(ctx, binding.SaveID, c.maxBytesPerOwner)
+	entry, err := c.index.GetCacheEntry(ctx, binding.SaveID)
 	if err != nil {
 		return 0, err
 	}
-	// an archive bigger than the whole cache could never be kept
-	if c.maxBytes > 0 && (limit == 0 || limit > c.maxBytes) {
-		limit = c.maxBytes
+	if entry.State != "pending" {
+		return 0, sql.ErrNoRows
+	}
+	limit := c.maxBytes
+	if c.quota == nil {
+		return limit, nil
+	}
+	for _, subject := range []struct {
+		scope quota.Scope
+		did   string
+	}{{quota.ScopeRepo, entry.RepoDID}, {quota.ScopeUser, entry.OwnerDID}} {
+		l, err := c.quota.LimitFor(ctx, subject.scope, subject.did, quota.ResourceCacheStorageBytes)
+		if err != nil {
+			return 0, err
+		}
+		if l != nil && (limit == 0 || *l < limit) {
+			limit = *l
+		}
 	}
 	return limit, nil
 }
@@ -328,7 +346,7 @@ func (c *localCacheController) Apply(ctx context.Context, update CacheUpdate) er
 	case CacheUsed:
 		return c.index.TouchCacheEntry(ctx, update.ID, now)
 	case CacheStored:
-		superseded, err := c.index.MarkCacheEntryReadyWithChecksum(ctx, update.ID, update.SizeBytes, update.Checksum, c.maxBytesPerOwner, c.maxBytes, now)
+		superseded, err := c.index.MarkCacheEntryReadyWithChecksum(ctx, update.ID, update.SizeBytes, update.Checksum, c.quota, c.maxBytes, now)
 		if err != nil {
 			_ = c.store.Delete(context.WithoutCancel(ctx), update.Ref)
 			return err

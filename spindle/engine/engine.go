@@ -234,17 +234,6 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 	} else if !pipeline.TrustedSource {
 		l.Info("skipping secrets for untrusted pipeline source", "pipeline", pipelineId)
 	}
-	if cacheController == nil && cacheStore != nil && db != nil {
-		cacheController = NewLocalCacheController(
-			db,
-			cacheStore,
-			cfg.Server.RepoDir,
-			cfg.Cache.MaxBytesPerOwner,
-			cfg.Cache.MaxEntriesPerOwner,
-			cfg.Cache.MaxBytes,
-			l,
-		)
-	}
 	cacheEnabled := cacheStore != nil && cacheController != nil && isTrustedRepo
 	if cacheStore != nil && !pipeline.TrustedSource {
 		l.Info("skipping caches for untrusted pipeline source", "pipeline", pipelineId)

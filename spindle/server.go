@@ -101,6 +101,7 @@ type Spindle struct {
 	res         *idresolver.Resolver
 	vault       secrets.Manager
 	cache       storage.Storage
+	cacheCtl    engine.CacheController
 	motd        []byte
 	motdMu      sync.RWMutex
 	rootCtx     context.Context
@@ -738,7 +739,7 @@ func Run(ctx context.Context) error {
 			CancelAckTimeout:      cfg.Mill.CancelAckTimeout,
 			CancelTeardownTimeout: cfg.Mill.CancelTeardownTimeout,
 			CacheStoreID:          cfg.Cache.StoreID,
-			CacheMaxBytesPerOwner: cfg.Cache.MaxBytesPerOwner,
+			CacheQuota:            qs,
 			CacheMaxBytes:         cfg.Cache.MaxBytes,
 			NixCaches:             cfg.NixCache.AtticURL != "",
 		})
@@ -772,6 +773,9 @@ func Run(ctx context.Context) error {
 	if s.nixCache != nil {
 		s.nixCache.Limits = qs
 		s.nixCache.Grants = qs
+	}
+	if s.cache != nil && cfg.Role != config.RoleExecutor {
+		s.cacheCtl = engine.NewLocalCacheController(d, qs, s.cache, cfg.Server.RepoDir, cfg.Cache.MaxEntriesPerOwner, cfg.Cache.MaxBytes, logger)
 	}
 
 	if cfg.Role == config.RoleMill || cfg.Role == config.RoleStandalone {
@@ -1454,7 +1458,7 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 		workflows[eng] = append(workflows[eng], *ewf)
 	}
 
-	engine.StartWorkflows(l, s.vault, s.cfg, s.qm, s.stores, s.db, s.n, s.cache, nil, jobCtx, &models.Pipeline{
+	engine.StartWorkflows(l, s.vault, s.cfg, s.qm, s.stores, s.db, s.n, s.cache, s.cacheCtl, jobCtx, &models.Pipeline{
 		RepoDid:         syntax.DID(job.RepoDid),
 		Workflows:       workflows,
 		TrustedSource:   trustedSource,

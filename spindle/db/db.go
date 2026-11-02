@@ -1385,6 +1385,19 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 	}); err != nil {
 		return err
 	}
+	// deleting entries still hold their bytes until the delete lands
+	if err := orm.RunMigration(conn, logger, "generic-cache-allocations", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			insert or ignore into quota_repo_owners (repo_did, owner_did)
+			select repo_did, owner_did from cache_entries;
+			insert or ignore into quota_allocations (repo_did, resource, kind, key, amount)
+			select repo_did, 'cache_storage_bytes', 'generic_cache', id, size_bytes from cache_entries
+			where state in ('ready', 'deleting');
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 
