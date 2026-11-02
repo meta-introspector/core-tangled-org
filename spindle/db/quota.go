@@ -40,7 +40,7 @@ func addQuotaUsage(total, amount int64) (int64, error) {
 	return total + amount, nil
 }
 
-func sumQuotaUsage(ctx context.Context, conn *sql.Conn, kind, key string, amount int64, query string, args ...any) (total int64, exists bool, err error) {
+func sumQuotaUsage(ctx context.Context, conn execQuerier, kind, key string, amount int64, query string, args ...any) (total int64, exists bool, err error) {
 	rows, err := conn.QueryContext(ctx, query, args...)
 	if err != nil {
 		return 0, false, err
@@ -148,7 +148,7 @@ func (d *QuotaStore) CheckDenied(ctx context.Context, req quota.ReserveRequest) 
 	return res, !res.Allowed && res.Reason != "", nil
 }
 
-func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.ReserveRequest, dryRun bool) (quota.Reservation, error) {
+func (d *QuotaStore) reserveOn(ctx context.Context, conn execQuerier, req quota.ReserveRequest, dryRun bool) (quota.Reservation, error) {
 	if !dryRun {
 		_, err := conn.ExecContext(ctx, `
 			INSERT INTO quota_repo_owners (repo_did, owner_did)
@@ -193,7 +193,7 @@ func (d *QuotaStore) reserveOn(ctx context.Context, conn *sql.Conn, req quota.Re
 	}
 
 	sortedResources := slices.Sorted(maps.Keys(req.Resources))
-	soft := req.NixObject != nil
+	soft := req.Soft()
 
 	// this runs before the limits on running workflows, because a workflow that can never fit should fail right away instead of waiting in the queue
 	for _, limitName := range slices.Sorted(maps.Keys(quota.WorkflowLimits)) {
@@ -362,7 +362,7 @@ func (d *QuotaStore) LimitFor(ctx context.Context, scope quota.Scope, did, resou
 }
 
 // a null override means unlimited, not the default
-func (d *QuotaStore) limitFor(ctx context.Context, conn *sql.Conn, scope quota.Scope, did, resource string) (*int64, error) {
+func (d *QuotaStore) limitFor(ctx context.Context, conn execQuerier, scope quota.Scope, did, resource string) (*int64, error) {
 	var override sql.NullInt64
 	err := conn.QueryRowContext(ctx, `
 		SELECT max_amount FROM quota_limits
@@ -383,7 +383,7 @@ func (d *QuotaStore) limitFor(ctx context.Context, conn *sql.Conn, scope quota.S
 	return nil, nil
 }
 
-func queryAmountsByID(ctx context.Context, conn *sql.Conn, query string, args ...any) (map[string]map[string]int64, error) {
+func queryAmountsByID(ctx context.Context, conn execQuerier, query string, args ...any) (map[string]map[string]int64, error) {
 	rows, err := conn.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
@@ -447,59 +447,75 @@ func (d *QuotaStore) Commit(ctx context.Context, reservationID string) error {
 		return nil
 	}
 	return d.withTx(ctx, func(conn *sql.Conn) error {
-		rows, err := conn.QueryContext(ctx, `
-			SELECT resource, kind, key, amount, repo_did, owner_did, nix_object FROM quota_reservations WHERE id = ?
-		`, reservationID)
+		return d.commitOn(ctx, conn, reservationID)
+	})
+}
+
+// ChargeTx reserves and commits inside the caller's transaction
+func (d *QuotaStore) ChargeTx(ctx context.Context, tx execQuerier, req quota.ReserveRequest) (quota.Reservation, error) {
+	if err := quota.Validate(req); err != nil {
+		return quota.Reservation{}, err
+	}
+	res, err := d.reserveOn(ctx, tx, req, false)
+	if err != nil || !res.Allowed || res.ID == "" {
+		return res, err
+	}
+	return res, d.commitOn(ctx, tx, res.ID)
+}
+
+func (d *QuotaStore) commitOn(ctx context.Context, conn execQuerier, reservationID string) error {
+	rows, err := conn.QueryContext(ctx, `
+		SELECT resource, kind, key, amount, repo_did, owner_did, nix_object FROM quota_reservations WHERE id = ?
+	`, reservationID)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	type resItem struct {
+		resource string
+		kind     string
+		key      string
+		amount   int64
+		repo     string
+		owner    string
+	}
+	var items []resItem
+	var nixObject sql.NullString
+	for rows.Next() {
+		var item resItem
+		if err := rows.Scan(&item.resource, &item.kind, &item.key, &item.amount, &item.repo, &item.owner, &nixObject); err != nil {
+			return err
+		}
+		items = append(items, item)
+	}
+
+	if len(items) == 0 {
+		return nil
+	}
+
+	for _, item := range items {
+		_, err = conn.ExecContext(ctx, `
+			INSERT INTO quota_allocations (repo_did, resource, kind, key, amount)
+			VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT(repo_did, resource, kind, key)
+			DO UPDATE SET amount = excluded.amount
+		`, item.repo, item.resource, item.kind, item.key, item.amount)
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
+	}
 
-		type resItem struct {
-			resource string
-			kind     string
-			key      string
-			amount   int64
-			repo     string
-			owner    string
+	if nixObject.Valid {
+		if err := d.upsertNixObject(ctx, conn, items[0].repo, items[0].owner, nixObject.String); err != nil {
+			return err
 		}
-		var items []resItem
-		var nixObject sql.NullString
-		for rows.Next() {
-			var item resItem
-			if err := rows.Scan(&item.resource, &item.kind, &item.key, &item.amount, &item.repo, &item.owner, &nixObject); err != nil {
-				return err
-			}
-			items = append(items, item)
-		}
+	}
 
-		if len(items) == 0 {
-			return nil
-		}
-
-		for _, item := range items {
-			_, err = conn.ExecContext(ctx, `
-				INSERT INTO quota_allocations (repo_did, resource, kind, key, amount)
-				VALUES (?, ?, ?, ?, ?)
-				ON CONFLICT(repo_did, resource, kind, key)
-				DO UPDATE SET amount = excluded.amount
-			`, item.repo, item.resource, item.kind, item.key, item.amount)
-			if err != nil {
-				return err
-			}
-		}
-
-		if nixObject.Valid {
-			if err := d.upsertNixObject(ctx, conn, items[0].repo, items[0].owner, nixObject.String); err != nil {
-				return err
-			}
-		}
-
-		_, err = conn.ExecContext(ctx, `
-			DELETE FROM quota_reservations WHERE id = ?
-		`, reservationID)
-		return err
-	})
+	_, err = conn.ExecContext(ctx, `
+		DELETE FROM quota_reservations WHERE id = ?
+	`, reservationID)
+	return err
 }
 
 func (d *QuotaStore) Release(ctx context.Context, reservationID string) error {

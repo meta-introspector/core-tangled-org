@@ -46,7 +46,7 @@ func scanNixObjects(rows *sql.Rows) ([]NixObjectRow, error) {
 	return out, rows.Err()
 }
 
-func (d *QuotaStore) upsertNixObject(ctx context.Context, conn *sql.Conn, repoDID, ownerDID, encoded string) error {
+func (d *QuotaStore) upsertNixObject(ctx context.Context, conn execQuerier, repoDID, ownerDID, encoded string) error {
 	var obj quota.NixObject
 	if err := json.Unmarshal([]byte(encoded), &obj); err != nil {
 		return err

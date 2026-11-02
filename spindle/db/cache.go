@@ -108,13 +108,13 @@ func (d *DB) MarkCacheEntryReadyWithChecksum(ctx context.Context, id string, siz
 	return superseded, nil
 }
 
-type cacheEntryTx interface {
+type execQuerier interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }
 
-func markCacheEntryReady(ctx context.Context, tx cacheEntryTx, id string, sizeBytes int64, checksum string, maxBytes, maxTotalBytes int64, now time.Time) ([]CacheEntry, bool, error) {
+func markCacheEntryReady(ctx context.Context, tx execQuerier, id string, sizeBytes int64, checksum string, maxBytes, maxTotalBytes int64, now time.Time) ([]CacheEntry, bool, error) {
 	current, err := scanCacheEntry(tx.QueryRowContext(ctx, `select `+cacheEntryColumns+` from cache_entries where id = ?`, id))
 	if err == sql.ErrNoRows {
 		return nil, false, nil
@@ -249,7 +249,7 @@ func markCacheEntryReady(ctx context.Context, tx cacheEntryTx, id string, sizeBy
 }
 
 // a refused save still commits inside the mill's batch tx
-func unmarkCacheEntries(ctx context.Context, tx cacheEntryTx, entries []CacheEntry) error {
+func unmarkCacheEntries(ctx context.Context, tx execQuerier, entries []CacheEntry) error {
 	for _, entry := range entries {
 		if _, err := tx.ExecContext(ctx, `update cache_entries set state = 'ready' where id = ? and state = 'deleting'`, entry.ID); err != nil {
 			return err
@@ -267,7 +267,7 @@ const (
 )
 
 // evicts nothing when even every evictable entry would not make room
-func evictForTotal(ctx context.Context, tx cacheEntryTx, sizeBytes, maxTotalBytes int64) ([]CacheEntry, bool, error) {
+func evictForTotal(ctx context.Context, tx execQuerier, sizeBytes, maxTotalBytes int64) ([]CacheEntry, bool, error) {
 	var used int64
 	if err := tx.QueryRowContext(ctx, readyCacheBytesQuery).Scan(&used); err != nil {
 		return nil, false, err
