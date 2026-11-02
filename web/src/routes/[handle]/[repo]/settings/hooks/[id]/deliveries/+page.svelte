@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { Skeleton } from "skullet/svelte";
+	import { sampleDeliveries } from "#routes/[handle]/[repo]/settings/hooks/[id]/deliveries/Deliveries.samples.ts";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import { serviceUrlFor } from "#lib/api/_request.ts";
 	import { spindleTargetOf } from "#lib/api/spindlewrite.ts";
@@ -13,8 +15,6 @@
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
-	import Bones from "#lib/components/ui/Bones.svelte";
-	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import DrillDown from "#lib/components/settings/DrillDown.svelte";
 	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
 	import SettingsList from "#lib/components/settings/SettingsList.svelte";
@@ -71,86 +71,95 @@
 >
 	<ErrorAlert label={deliveries.error ?? retry.error} />
 
-	{#if deliveries.loading}
-		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
-	{:else if deliveries.error}
-		<SettingsEmpty message="Couldn't load webhook deliveries" />
-	{:else if (deliveries.data ?? []).length === 0}
-		<SettingsEmpty message="No deliveries yet" />
-	{:else}
-		<div class="flex justify-end">
-			<Button loading={deliveries.loading} onclick={deliveries.run}>Refresh deliveries</Button
-			>
-		</div>
-		<SettingsList padding="small">
-			{#each deliveries.data ?? [] as delivery (delivery.id)}
-				<details
-					data-testid="delivery"
-					data-event={delivery.event}
-					data-success={delivery.success}
-					data-code={delivery.responseCode}
-					class="group w-full"
+	<Skeleton
+		id={`webhook-deliveries:${data.id}`}
+		data={deliveries.data}
+		error={deliveries.error}
+		empty={deliveries.data?.length === 0}
+		sample={sampleDeliveries}
+	>
+		{#snippet children(list: Delivery[])}
+			<div class="flex justify-end">
+				<Button loading={deliveries.loading} onclick={deliveries.run}
+					>Refresh deliveries</Button
 				>
-					<summary
-						class="flex cursor-pointer list-none flex-wrap items-center gap-2 text-foreground-default"
+			</div>
+			<SettingsList padding="small">
+				{#each list as delivery (delivery.id)}
+					<details
+						data-testid="delivery"
+						data-event={delivery.event}
+						data-success={delivery.success}
+						data-code={delivery.responseCode}
+						class="group w-full"
 					>
-						<Tag color={delivery.success ? "success" : "danger"}>
-							{delivery.responseCode ?? (delivery.success ? "Success" : "Failed")}
-						</Tag>
-						<span class="typography-monospace-regular">{delivery.event}</span>
-						<span
-							class="min-w-0 flex-1 truncate typography-monospace-regular text-foreground-muted"
+						<summary
+							class="flex cursor-pointer list-none flex-wrap items-center gap-2 text-foreground-default"
 						>
-							{delivery.id}
-						</span>
-						<TimeAgo value={delivery.createdAt} variant="full" />
-					</summary>
+							<Tag color={delivery.success ? "success" : "danger"}>
+								{delivery.responseCode ?? (delivery.success ? "Success" : "Failed")}
+							</Tag>
+							<span class="typography-monospace-regular">{delivery.event}</span>
+							<span
+								class="min-w-0 flex-1 truncate typography-monospace-regular text-foreground-muted"
+							>
+								{delivery.id}
+							</span>
+							<TimeAgo value={delivery.createdAt} variant="full" />
+						</summary>
 
-					<div class="mt-4 flex flex-col gap-4">
-						<div class="flex flex-col gap-1">
-							<span class="typography-paragraph-small text-foreground-muted"
-								>Payload URL</span
-							>
-							<code
-								class="typography-monospace-regular break-all text-foreground-default"
-							>
-								{delivery.url}
-							</code>
-						</div>
-						{#if delivery.requestBody}
+						<div class="mt-4 flex flex-col gap-4" skullet-ignore>
 							<div class="flex flex-col gap-1">
 								<span class="typography-paragraph-small text-foreground-muted"
-									>Request body</span
+									>Payload URL</span
 								>
-								<pre
-									class="max-h-80 overflow-auto rounded-md bg-background-inset p-3 typography-monospace-regular whitespace-pre-wrap text-foreground-default">{body(
-										delivery.requestBody
-									)}</pre>
-							</div>
-						{/if}
-						{#if delivery.responseBody}
-							<div class="flex flex-col gap-1">
-								<span class="typography-paragraph-small text-foreground-muted"
-									>Response body</span
+								<code
+									class="typography-monospace-regular break-all text-foreground-default"
 								>
-								<pre
-									class="max-h-80 overflow-auto rounded-md bg-background-inset p-3 typography-monospace-regular whitespace-pre-wrap text-foreground-default">{body(
-										delivery.responseBody
-									)}</pre>
+									{delivery.url}
+								</code>
 							</div>
-						{/if}
-						<div>
-							<Button
-								disabled={retries[delivery.id] !== undefined}
-								loading={retries[delivery.id] === "retrying"}
-								onclick={() => retry.run(delivery.id)}
-							>
-								{retries[delivery.id] === "queued" ? "Retry queued" : "Retry"}
-							</Button>
+							{#if delivery.requestBody}
+								<div class="flex flex-col gap-1">
+									<span class="typography-paragraph-small text-foreground-muted"
+										>Request body</span
+									>
+									<pre
+										class="max-h-80 overflow-auto rounded-md bg-background-inset p-3 typography-monospace-regular whitespace-pre-wrap text-foreground-default">{body(
+											delivery.requestBody
+										)}</pre>
+								</div>
+							{/if}
+							{#if delivery.responseBody}
+								<div class="flex flex-col gap-1">
+									<span class="typography-paragraph-small text-foreground-muted"
+										>Response body</span
+									>
+									<pre
+										class="max-h-80 overflow-auto rounded-md bg-background-inset p-3 typography-monospace-regular whitespace-pre-wrap text-foreground-default">{body(
+											delivery.responseBody
+										)}</pre>
+								</div>
+							{/if}
+							<div>
+								<Button
+									disabled={retries[delivery.id] !== undefined}
+									loading={retries[delivery.id] === "retrying"}
+									onclick={() => retry.run(delivery.id)}
+								>
+									{retries[delivery.id] === "queued" ? "Retry queued" : "Retry"}
+								</Button>
+							</div>
 						</div>
-					</div>
-				</details>
-			{/each}
-		</SettingsList>
-	{/if}
+					</details>
+				{/each}
+			</SettingsList>
+		{/snippet}
+		{#snippet emptyMessage()}
+			<SettingsEmpty message="No deliveries yet" />
+		{/snippet}
+		{#snippet errorMessage()}
+			<SettingsEmpty message="Couldn't load webhook deliveries" />
+		{/snippet}
+	</Skeleton>
 </DrillDown>

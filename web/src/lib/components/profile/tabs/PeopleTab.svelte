@@ -6,7 +6,7 @@
 	import PagedList from "#lib/components/profile/PagedList.svelte";
 	import { createOffsetPager, pageCount } from "#lib/components/profile/pagination.svelte.ts";
 	import { PROFILE_PAGE_LIMIT, fetchPeoplePage } from "#lib/components/profile/pages.ts";
-	import profileFollowcardBordered from "#lib/bones/profile-followcard--bordered.bones.json";
+	import { person } from "#lib/components/profile/FollowCard.samples.ts";
 	import type { PersonData } from "#lib/components/profile/types.ts";
 
 	interface Props {
@@ -45,7 +45,7 @@
 	{total}
 	{title}
 	{emptyMessage}
-	rowCapture={profileFollowcardBordered}
+	sample={{ ...person, isSelf: false }}
 	key={(person) => person.did}
 >
 	{#snippet row(person)}

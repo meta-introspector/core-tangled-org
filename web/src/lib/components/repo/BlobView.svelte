@@ -118,7 +118,7 @@
 	};
 
 	const scrollToSelection = (node: HTMLElement): void => {
-		if (!selectedLines || landed === landing()) return;
+		if (!selectedLines || landed === landing() || node.closest("[skullet-loading]")) return;
 		landed = landing();
 		node.shadowRoot
 			?.querySelector(`[data-line="${selectedLines.start}"]`)

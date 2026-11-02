@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Skeleton } from "skullet/svelte";
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
 	import GitCommitHorizontal from "$icon/git-commit-horizontal";
@@ -9,8 +10,6 @@
 	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
 	import ListToolbar from "#lib/components/ui/ListToolbar.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
-	import Bones from "#lib/components/ui/Bones.svelte";
-	import bonesLoadingprimitivesCount from "#lib/bones/bones-loadingprimitives--count.bones.json";
 	import type { PipelineFilter } from "#lib/components/repo/pipelines/pipeline.ts";
 	import PipelineSearch from "#lib/components/repo/pipelines/PipelineSearch.svelte";
 	import { formatCount, plural } from "#lib/format.ts";
@@ -57,10 +56,7 @@
 			{#snippet skeleton()}
 				<span class={count}>
 					<Play class="size-3.5 shrink-0" aria-hidden="true" />
-					<Bones
-						capture={bonesLoadingprimitivesCount}
-						class="inline-block w-5 align-middle"
-					/>
+					<Skeleton loading class="inline-block align-middle">888</Skeleton>
 					pipeline runs
 				</span>
 			{/snippet}

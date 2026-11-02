@@ -12,7 +12,7 @@
 		fetchStarredPage,
 		type StarredPage
 	} from "#lib/components/profile/pages.ts";
-	import repoRepocardWithStarButton from "#lib/bones/repo-repocard--with-star-button.bones.json";
+	import { repo } from "#lib/components/repo/RepoCard.samples.ts";
 
 	interface Props {
 		initialPage: number;
@@ -52,7 +52,7 @@
 	title="Starred"
 	switchable
 	emptyMessage="No stars yet."
-	rowCapture={repoRepocardWithStarButton}
+	sample={{ kind: "repo", uri: "", createdAt: repo.createdAt, repo }}
 	key={(star) => star.uri}
 >
 	{#snippet row(star)}

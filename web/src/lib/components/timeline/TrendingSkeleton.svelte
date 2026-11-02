@@ -1,12 +1,15 @@
 <script lang="ts">
 	import TrendingUp from "$icon/trending-up";
-	import timelineTrendingreposlistSkeletonFixture from "#lib/bones/timeline-trendingreposlist--skeleton-fixture.bones.json";
-	import Bones from "#lib/components/ui/Bones.svelte";
+	import { Skeleton } from "skullet/svelte";
+	import { trendingSkeleton } from "#lib/components/timeline/samples.ts";
 	import PreviewCard from "#lib/components/timeline/PreviewCard.svelte";
+	import TrendingReposList from "#lib/components/timeline/TrendingReposList.svelte";
 </script>
 
 <PreviewCard title="Trending" icon={TrendingUp}>
 	<div class="rounded-b bg-background-default py-2xs">
-		<Bones capture={timelineTrendingreposlistSkeletonFixture} />
+		<Skeleton loading>
+			<TrendingReposList repos={trendingSkeleton} />
+		</Skeleton>
 	</div>
 </PreviewCard>

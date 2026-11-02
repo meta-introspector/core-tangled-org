@@ -2,9 +2,8 @@
 	import FileTree from "#lib/components/repo/FileTree.svelte";
 	import LastCommitPanel from "#lib/components/repo/LastCommitPanel.svelte";
 	import Readme from "#lib/components/repo/Readme.svelte";
-	import Bones from "#lib/components/ui/Bones.svelte";
-	import repoReadmeRenderedSanitizedHtml from "#lib/bones/repo-readme--rendered-sanitized-html.bones.json";
-	import bonesTreeviewSkeletonFixture from "#lib/bones/bones-treeview--skeleton-fixture.bones.json";
+	import RepoReadmeSkeleton from "#lib/components/repo/RepoReadmeSkeleton.svelte";
+	import TreeSkeleton from "#lib/components/repo/TreeSkeleton.svelte";
 	import TreeHeader from "#lib/components/repo/TreeHeader.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
@@ -15,7 +14,7 @@
 <!-- shared boundary avoids reserving a skeleton card for directories without a readme -->
 <Pending>
 	{#snippet skeleton()}
-		<Bones capture={bonesTreeviewSkeletonFixture} />
+		<TreeSkeleton />
 	{/snippet}
 
 	{@const repo = await data.repo}
@@ -50,7 +49,7 @@
 	{#if tree.readme}
 		<Pending>
 			{#snippet skeleton()}
-				<Bones capture={repoReadmeRenderedSanitizedHtml} />
+				<RepoReadmeSkeleton />
 			{/snippet}
 
 			{@const body = await data.readmeBody}

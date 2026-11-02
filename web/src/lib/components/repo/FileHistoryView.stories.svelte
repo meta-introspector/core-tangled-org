@@ -2,28 +2,18 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, fn, userEvent } from "storybook/test";
 	import FileHistoryView from "#lib/components/repo/FileHistoryView.svelte";
-	import type { CommitSummary } from "#lib/components/repo/types.ts";
-
-	const commit = (index: number, when: string): CommitSummary => ({
-		hash: `${String(index).padStart(8, "0")}56789abcdef0123456789abcdef01234567`.slice(0, 40),
-		shortHash: String(index).padStart(8, "0"),
-		subject: `commit number ${index}`,
-		body: index === 1 ? "a longer explanation hidden behind the disclosure." : "",
-		authorName: "alice",
-		authorEmail: "alice@tangled.org",
-		when
-	});
+	import {
+		historyCommit,
+		skeletonHistoryCommits
+	} from "#lib/components/repo/FileHistoryView.samples.ts";
 
 	const commits = [
-		commit(1, "2026-08-29T09:00:00Z"),
-		commit(2, "2026-08-22T09:00:00Z"),
-		commit(3, "2026-07-30T09:00:00Z"),
-		commit(4, "2026-07-14T09:00:00Z"),
-		commit(5, "2026-07-02T09:00:00Z")
+		historyCommit(1, "2026-08-29T09:00:00Z"),
+		historyCommit(2, "2026-08-22T09:00:00Z"),
+		historyCommit(3, "2026-07-30T09:00:00Z"),
+		historyCommit(4, "2026-07-14T09:00:00Z"),
+		historyCommit(5, "2026-07-02T09:00:00Z")
 	];
-	const skeletonCommits = Array.from({ length: 10 }, (_, index) =>
-		commit(index + 1, "2026-08-28T09:00:00Z")
-	);
 	const onPageChange = fn();
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
@@ -77,7 +67,7 @@
 </script>
 
 <Story name="Grouped by month" play={grouped} />
-<Story name="Skeleton fixture" args={{ commits: skeletonCommits }} />
+<Story name="Skeleton fixture" args={{ commits: skeletonHistoryCommits }} />
 <Story name="Paginated" args={{ pageCount: 4 }} play={paged} />
 <Story name="Expandable body" play={bodyExpand} />
 <Story name="Empty history" args={{ commits: [] }} play={emptyHistory} />

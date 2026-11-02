@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SettingsSkeleton from "#lib/components/settings/SettingsSkeleton.svelte";
 	import { refreshAll } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import { createAction } from "#lib/action.svelte.ts";
@@ -10,8 +11,6 @@
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
-	import Bones from "#lib/components/ui/Bones.svelte";
-	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import SettingsBlock from "#lib/components/settings/SettingsBlock.svelte";
 	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
 	import SettingsList from "#lib/components/settings/SettingsList.svelte";
@@ -41,7 +40,7 @@
 
 <Pending>
 	{#snippet skeleton()}
-		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
+		<SettingsSkeleton />
 	{/snippet}
 	{@const collaborators = await data.collaborators}
 

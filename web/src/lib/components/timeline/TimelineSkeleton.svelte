@@ -1,6 +1,9 @@
 <script lang="ts">
-	import timelineTimelineSkeletonFixture from "#lib/bones/timeline-timeline--skeleton-fixture.bones.json";
-	import Bones from "#lib/components/ui/Bones.svelte";
+	import { Skeleton } from "skullet/svelte";
+	import { feed } from "#lib/components/timeline/samples.ts";
+	import Timeline from "#lib/components/timeline/Timeline.svelte";
 </script>
 
-<Bones capture={timelineTimelineSkeletonFixture} />
+<Skeleton loading>
+	<Timeline {feed} />
+</Skeleton>

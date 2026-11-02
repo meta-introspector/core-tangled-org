@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Skeleton } from "skullet/svelte";
 	import type { Snippet } from "svelte";
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
@@ -19,10 +20,8 @@
 	import Star from "$icon/star";
 	import Trash2 from "$icon/trash-2";
 	import TriangleAlert from "$icon/triangle-alert";
-	import bonesRadioLoadingRow from "#lib/bones/bones-radio--loading-row.bones.json";
 	import ActorInput from "#lib/components/ui/ActorInput.svelte";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
-	import Bones from "#lib/components/ui/Bones.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ButtonCard from "#lib/components/ui/ButtonCard.svelte";
 	import ButtonGroup from "#lib/components/ui/ButtonGroup.svelte";
@@ -172,7 +171,7 @@
 		{ name: "Checkbox", demo: checkbox },
 		{ name: "Card", demo: card },
 		{ name: "Spinner", demo: spinner },
-		{ name: "Bones", demo: bones },
+		{ name: "Skeleton", demo: skeleton },
 		{ name: "Tag", demo: tag },
 		{ name: "Error", demo: error },
 		{ name: "Tabs", demo: tabsDemo },
@@ -340,8 +339,12 @@
 	</div>
 {/snippet}
 
-{#snippet bones()}
-	<Bones capture={bonesRadioLoadingRow} repeat={3} class="w-56" />
+{#snippet skeleton()}
+	<Skeleton loading class="flex w-56 flex-col">
+		{#each [1, 2, 3] as row (row)}
+			<Radio value="spindle.tangled.sh" group="">spindle.tangled.sh</Radio>
+		{/each}
+	</Skeleton>
 {/snippet}
 
 {#snippet tag()}

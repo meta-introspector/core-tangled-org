@@ -7,7 +7,7 @@
 	import { listView } from "#lib/components/profile/listView.svelte.ts";
 	import { createOffsetPager, pageCount } from "#lib/components/profile/pagination.svelte.ts";
 	import { PROFILE_PAGE_LIMIT, fetchStringsPage } from "#lib/components/profile/pages.ts";
-	import profileStringcardDefault from "#lib/bones/profile-stringcard--default.bones.json";
+	import { entry as sample } from "#lib/components/profile/StringCard.samples.ts";
 	import type { StringCardData } from "#lib/components/profile/types.ts";
 
 	interface Props {
@@ -40,7 +40,7 @@
 	title="Strings"
 	switchable
 	emptyMessage="No strings yet."
-	rowCapture={profileStringcardDefault}
+	{sample}
 	key={(entry) => entry.rkey}
 >
 	{#snippet row(entry)}

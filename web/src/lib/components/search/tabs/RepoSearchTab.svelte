@@ -10,7 +10,9 @@
 	import QueryToken from "#lib/components/search/QueryToken.svelte";
 	import RepoSearchResults from "#lib/components/search/RepoSearchResults.svelte";
 	import type { RepoSearchOutcome } from "#lib/components/search/repoSearch.ts";
-	import repoRepocardWithStarButton from "#lib/bones/repo-repocard--with-star-button.bones.json";
+	import RepoCard from "#lib/components/repo/RepoCard.svelte";
+	import { listView } from "#lib/components/profile/listView.svelte.ts";
+	import { repo } from "#lib/components/repo/RepoCard.samples.ts";
 
 	interface Props {
 		query: string;
@@ -28,7 +30,11 @@
 </svelte:head>
 
 {#snippet skeleton()}
-	<PagedListSkeleton rowCapture={repoRepocardWithStarButton} rows={6} switchable />
+	<PagedListSkeleton rows={6} switchable>
+		{#snippet row()}
+			<RepoCard {repo} uniformHeight layout={listView.current === "cards" ? "card" : "row"} />
+		{/snippet}
+	</PagedListSkeleton>
 {/snippet}
 
 <SearchLayout title="Search" query={draft} active="repo">

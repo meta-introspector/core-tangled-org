@@ -3,10 +3,9 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import type { ComponentProps } from "svelte";
-	import Bones from "#lib/components/ui/Bones.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import { trackVisit } from "#lib/components/timeline/recents.svelte.ts";
-	import repoPullsPullviewpageSkeletonFixture from "#lib/bones/repo-pulls-pullviewpage--skeleton-fixture.bones.json";
+	import PullViewSkeleton from "#routes/[handle]/[repo]/pulls/[rkey]/[version]/[[range]]/PullViewSkeleton.svelte";
 	import PullViewPage from "#routes/[handle]/[repo]/pulls/[rkey]/[version]/[[range]]/PullViewPage.svelte";
 
 	type LoadedPullViewData = Awaited<ComponentProps<typeof PullViewPage>["data"]>;
@@ -38,11 +37,7 @@
 
 <Pending>
 	{#snippet skeleton()}
-		<Bones
-			capture={repoPullsPullviewpageSkeletonFixture}
-			fixedRightWidth={336}
-			fixedRightGap={16}
-		/>
+		<PullViewSkeleton />
 	{/snippet}
 	{@const loaded = await page}
 	{#if !("redirectTo" in loaded)}

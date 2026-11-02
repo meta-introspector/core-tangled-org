@@ -1,6 +1,18 @@
 <script lang="ts">
-	import repoRepoindexviewPanelSkeletonFixture from "#lib/bones/repo-repoindexview--panel-skeleton-fixture.bones.json";
-	import Bones from "#lib/components/ui/Bones.svelte";
+	import { Skeleton } from "skullet/svelte";
+	import RepoIndexPanel from "#lib/components/repo/RepoIndexPanel.svelte";
+	import {
+		skeletonIndexContent,
+		skeletonLanguages,
+		skeletonRepo
+	} from "#lib/components/repo/RepoIndexPanel.samples.ts";
 </script>
 
-<Bones capture={repoRepoindexviewPanelSkeletonFixture} />
+<Skeleton loading>
+	<RepoIndexPanel
+		repo={skeletonRepo}
+		content={skeletonIndexContent}
+		languages={skeletonLanguages}
+		bobbinUrl="https://bobbin.tangled.org"
+	/>
+</Skeleton>

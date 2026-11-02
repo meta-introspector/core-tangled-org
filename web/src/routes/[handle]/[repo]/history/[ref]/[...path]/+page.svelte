@@ -1,6 +1,6 @@
 <script lang="ts">
-	import Bones from "#lib/components/ui/Bones.svelte";
-	import repoFilehistoryviewSkeletonFixture from "#lib/bones/repo-filehistoryview--skeleton-fixture.bones.json";
+	import { Skeleton } from "skullet/svelte";
+	import { skeletonHistoryCommits } from "#lib/components/repo/FileHistoryView.samples.ts";
 	import FileHistoryView from "#lib/components/repo/FileHistoryView.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import { gotoPage } from "#lib/pagination.svelte.ts";
@@ -10,7 +10,18 @@
 
 <Pending>
 	{#snippet skeleton()}
-		<Bones capture={repoFilehistoryviewSkeletonFixture} />
+		<Skeleton loading>
+			<FileHistoryView
+				ownerHandle="alice"
+				repoName="tangled"
+				ref={data.ref}
+				path={data.path}
+				commits={skeletonHistoryCommits}
+				page={1}
+				pageCount={1}
+				onPageChange={() => {}}
+			/>
+		</Skeleton>
 	{/snippet}
 	{@const repo = await data.repo}
 	<FileHistoryView

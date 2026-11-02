@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Skeleton } from "skullet/svelte";
 	import { resolve } from "$app/paths";
 	import GitFork from "$icon/git-fork";
 	import Globe from "$icon/globe";
@@ -8,8 +9,6 @@
 	import KnotUpgradeTag from "#lib/components/repo/KnotUpgradeTag.svelte";
 	import TopicList from "#lib/components/repo/TopicList.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
-	import Bones from "#lib/components/ui/Bones.svelte";
-	import bonesLoadingprimitivesCount from "#lib/bones/bones-loadingprimitives--count.bones.json";
 	import StarButton from "#lib/components/repo/StarButton.svelte";
 	import type { KnotInfo, RepoCounts, RepoInfo, RepoSource } from "#lib/components/repo/types.ts";
 	import SubscribeButton from "#lib/components/repo/SubscribeButton.svelte";
@@ -61,10 +60,7 @@
 				{#if typeof counts === "object" && counts !== null && "then" in counts}
 					<Pending>
 						{#snippet skeleton()}
-							<Bones
-								capture={bonesLoadingprimitivesCount}
-								class="inline-block w-8 align-middle"
-							/>
+							<Skeleton loading class="inline-block align-middle">888</Skeleton>
 						{/snippet}
 						{formatCount((await counts).forks)}
 					</Pending>

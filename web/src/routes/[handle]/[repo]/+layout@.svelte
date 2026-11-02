@@ -10,9 +10,7 @@
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import RepoChrome from "#lib/components/repo/RepoChrome.svelte";
-	import Bones from "#lib/components/ui/Bones.svelte";
-	import repoRepoheaderFullMetadata from "#lib/bones/repo-repoheader--full-metadata.bones.json";
-	import repoRepochromeSkeletonFixture from "#lib/bones/repo-repochrome--skeleton-fixture.bones.json";
+	import RepoChromeSkeleton from "#lib/components/repo/RepoChromeSkeleton.svelte";
 	import Error from "#lib/components/ui/Error.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
@@ -257,11 +255,7 @@
 		{#if !standalone}
 			<Pending>
 				{#snippet skeleton()}
-					{#if bare}
-						<Bones capture={repoRepoheaderFullMetadata} />
-					{:else}
-						<Bones class="-mb-px" capture={repoRepochromeSkeletonFixture} />
-					{/if}
+					<RepoChromeSkeleton {bare} />
 				{/snippet}
 				<!-- header collapses on error, the boundary below shows the full failure -->
 				{#snippet failed(_error: unknown)}

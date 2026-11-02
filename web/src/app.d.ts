@@ -46,4 +46,16 @@ declare global {
 	}
 }
 
+type SkulletHint<_T> = boolean | "";
+
+declare module "svelte/elements" {
+	interface HTMLAttributes<T> {
+		"skullet-ignore"?: SkulletHint<T>;
+		"skullet-block"?: SkulletHint<T>;
+	}
+	interface SVGAttributes<T> {
+		"skullet-ignore"?: SkulletHint<T>;
+	}
+}
+
 export {};

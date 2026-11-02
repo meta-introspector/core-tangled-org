@@ -5,9 +5,7 @@
 	import { commitAtRef } from "#lib/api/knotmirror.ts";
 	import { FULL_HASH_RE } from "#lib/api/rawCommit.ts";
 	import { isMarkdownFile } from "#lib/markup/index.ts";
-	import Bones from "#lib/components/ui/Bones.svelte";
-	import blobCode from "#lib/bones/repo-blobview--code-file.bones.json";
-	import blobMarkdown from "#lib/bones/repo-blobview--markdown-skeleton-fixture.bones.json";
+	import BlobSkeleton from "#lib/components/repo/BlobSkeleton.svelte";
 	import BlobView from "#lib/components/repo/BlobView.svelte";
 	import { blobHref, rawBlobHref } from "#lib/components/repo/urls.ts";
 	import Pending from "#lib/components/ui/Pending.svelte";
@@ -44,7 +42,7 @@
 
 <Pending>
 	{#snippet skeleton()}
-		<Bones capture={isMarkdownFile(data.path) ? blobMarkdown : blobCode} />
+		<BlobSkeleton markdown={isMarkdownFile(data.path)} />
 	{/snippet}
 	{@const repo = await data.repo}
 	{@const blob = await data.blob}

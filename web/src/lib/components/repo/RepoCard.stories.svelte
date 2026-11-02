@@ -2,21 +2,7 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor } from "storybook/test";
 	import RepoCard from "#lib/components/repo/RepoCard.svelte";
-	import type { RepoCardData } from "#lib/components/profile/types.ts";
-
-	const repo: RepoCardData = {
-		name: "core",
-		repoDid: "did:plc:3p7ejjxnufohsygt5vbyxb2i",
-		ownerHandle: "tangled.org",
-		description: "The knot server, appview, and everything that makes tangled tick.",
-		createdAt: "2025-06-01T10:30:00Z",
-		language: "Go",
-		stars: 42,
-		forks: 7,
-		issues: 3,
-		pulls: 5,
-		viewerStarRkey: null
-	};
+	import { repo } from "#lib/components/repo/RepoCard.samples.ts";
 
 	// the write never settles, so the count shown is the optimistic one
 	const hang = () => new Promise<Response>(() => {});
@@ -56,11 +42,7 @@
 <Story name="No owner" args={{ showOwner: false }} />
 <Story name="Plain (timeline)" args={{ border: false, background: false }} />
 
-<!-- the repos and starred tab skeletons are captured from this, so it gets a grid cell's width -->
-<Story
-	name="With star button"
-	parameters={{ auth: true, bones: { class: "w-full md:w-[calc(50%-7px)] lg:w-122" } }}
->
+<Story name="With star button" parameters={{ auth: true }}>
 	{#snippet template(args)}
 		<RepoCard {...args} starButton uniformHeight />
 	{/snippet}

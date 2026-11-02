@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import BranchTable from "#lib/components/repo/BranchTable.svelte";
-	import Bones from "#lib/components/ui/Bones.svelte";
-	import repoBranchtableSkeletonFixture from "#lib/bones/repo-branchtable--skeleton-fixture.bones.json";
+	import { Skeleton } from "skullet/svelte";
+	import { skeletonBranches } from "#lib/components/repo/BranchTable.samples.ts";
 	import RoutePagination from "#lib/components/ui/RoutePagination.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 
@@ -11,7 +11,9 @@
 
 <Pending key={page.url.search}>
 	{#snippet skeleton()}
-		<Bones capture={repoBranchtableSkeletonFixture} />
+		<Skeleton loading>
+			<BranchTable ownerHandle="" repoName="" branches={skeletonBranches} />
+		</Skeleton>
 	{/snippet}
 	{@const repo = await data.repo}
 	<BranchTable

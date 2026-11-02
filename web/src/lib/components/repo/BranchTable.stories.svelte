@@ -3,6 +3,7 @@
 	import { expect } from "storybook/test";
 	import BranchTable from "#lib/components/repo/BranchTable.svelte";
 	import type { BranchSummary } from "#lib/components/repo/types.ts";
+	import { skeletonBranches } from "#lib/components/repo/BranchTable.samples.ts";
 
 	const branches: BranchSummary[] = [
 		{
@@ -20,12 +21,6 @@
 			message: "add stories for everything"
 		}
 	];
-	const skeletonBranches: BranchSummary[] = Array.from({ length: 100 }, (_, index) => ({
-		...branches[index % branches.length],
-		name: index === 0 ? "main" : `feature/branch-${index}`,
-		hash: `${String(index).padStart(8, "0")}abcdef0123456789abcdef0123456789`.slice(0, 40),
-		isDefault: index === 0
-	}));
 
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 

@@ -6,16 +6,22 @@
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { pinKeyOf, setRepositoryPinned, type PinnedKey } from "#lib/api/pinning.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
-	import repoRepocardWithStarButton from "#lib/bones/repo-repocard--with-star-button.bones.json";
+	import { repo as sample } from "#lib/components/repo/RepoCard.samples.ts";
 	import { fetchPinSuggestions } from "#lib/components/profile/pages.ts";
 	import type { PinnedEdit } from "#lib/components/profile/pinnedEdit.svelte.ts";
 	import { repoKey, type RepoCardData } from "#lib/components/profile/types.ts";
 	import RepoCard from "#lib/components/repo/RepoCard.svelte";
-	import Bones from "#lib/components/ui/Bones.svelte";
+	import { Skeleton } from "skullet/svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 
 	const SUGGESTION_LIMIT = 4;
+	const samples = Array.from({ length: SUGGESTION_LIMIT }, (_, index) => ({
+		...sample,
+		repoDid: `${sample.repoDid}-${index}`,
+		rkey: `${sample.rkey}-${index}`,
+		name: `${sample.name}-${index}`
+	}));
 
 	interface Props {
 		edit: PinnedEdit;
@@ -69,37 +75,38 @@
 			Suggested repositories to pin
 		</h2>
 		<ErrorAlert label={error} />
-		<div class="grid gap-xs @min-[42rem]:grid-cols-2">
-			{#if suggestions.data}
-				{#each suggestions.data as repo (repoKey(repo))}
-					{@const key = pinKeyOf(repo)}
-					{@const pinned = isPinned(key)}
-					{#snippet action()}
-						<Button
-							data-testid="pinSuggestion"
-							variant="ghost"
-							size="small"
-							icon={pinned ? PinOff : Pin}
-							class="-mt-2xs -mr-2xs shrink-0"
-							loading={key in pending}
-							onclick={() => toggle(repo)}>{pinned ? "Unpin" : "Pin"}</Button
-						>
-					{/snippet}
-					<RepoCard
-						{repo}
-						starButton={false}
-						showOwner={repo.ownerHandle !== edit.handle}
-						uniformHeight
-						{action}
-					/>
-				{/each}
-			{:else}
-				<Bones
-					capture={repoRepocardWithStarButton}
-					repeat={SUGGESTION_LIMIT}
-					class="contents"
-				/>
-			{/if}
-		</div>
+		<Skeleton
+			id="pin-suggestions:{edit.did}"
+			data={suggestions.data}
+			error={suggestions.error}
+			sample={samples}
+		>
+			{#snippet children(repos: RepoCardData[])}
+				<div class="grid gap-xs @min-[42rem]:grid-cols-2">
+					{#each repos as repo (repoKey(repo))}
+						{@const key = pinKeyOf(repo)}
+						{@const pinned = isPinned(key)}
+						{#snippet action()}
+							<Button
+								data-testid="pinSuggestion"
+								variant="ghost"
+								size="small"
+								icon={pinned ? PinOff : Pin}
+								class="-mt-2xs -mr-2xs shrink-0"
+								loading={key in pending}
+								onclick={() => toggle(repo)}>{pinned ? "Unpin" : "Pin"}</Button
+							>
+						{/snippet}
+						<RepoCard
+							{repo}
+							starButton={false}
+							showOwner={repo.ownerHandle !== edit.handle}
+							uniformHeight
+							{action}
+						/>
+					{/each}
+				</div>
+			{/snippet}
+		</Skeleton>
 	</section>
 {/if}
