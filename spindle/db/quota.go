@@ -11,7 +11,6 @@ import (
 	"maps"
 	"math"
 	"slices"
-	"strings"
 	"time"
 
 	"tangled.org/core/spindle/quota"
@@ -921,18 +920,13 @@ func (d *QuotaStore) Recover(ctx context.Context, liveIDs []string) (publishing 
 			return err
 		}
 
-		placeholders := make([]string, len(liveIDs))
 		args := make([]any, len(liveIDs))
 		for i, id := range liveIDs {
-			placeholders[i] = "?"
 			args[i] = id
 		}
-		inClause := strings.Join(placeholders, ", ")
-
-		query := fmt.Sprintf(`
-			DELETE FROM quota_reservations WHERE phase = 'active' AND id NOT IN (%s)
-		`, inClause)
-		_, err = conn.ExecContext(ctx, query, args...)
+		_, err = conn.ExecContext(ctx, `
+			DELETE FROM quota_reservations WHERE phase = 'active' AND id NOT IN (`+placeholders(len(liveIDs))+`)
+		`, args...)
 		return err
 	})
 	return publishing, err
@@ -974,6 +968,32 @@ func (d *QuotaStore) ReleaseNixObjects(ctx context.Context, inputs []string) (re
 		return nil
 	})
 	return released, bytes, unmatched, err
+}
+
+// DropUnindexedNixCharges drops nix cache charges no attic path backs. only an upload url spindle makes those
+func (d *QuotaStore) DropUnindexedNixCharges(ctx context.Context) (dropped, bytes int64, err error) {
+	err = d.withTx(ctx, func(conn *sql.Conn) error {
+		rows, err := conn.QueryContext(ctx, `
+			DELETE FROM quota_allocations
+			WHERE kind = ? AND key NOT IN (SELECT cache || '/' || store_hash FROM nix_objects)
+			RETURNING amount
+		`, quota.KindNixCache)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		dropped, bytes = 0, 0
+		for rows.Next() {
+			var amount int64
+			if err := rows.Scan(&amount); err != nil {
+				return err
+			}
+			dropped++
+			bytes += amount
+		}
+		return rows.Err()
+	})
+	return dropped, bytes, err
 }
 
 // DeleteQuotaStateForRepo drops every quota row keyed by repo DID (cache
