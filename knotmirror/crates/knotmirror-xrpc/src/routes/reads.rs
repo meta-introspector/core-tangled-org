@@ -735,6 +735,7 @@ fn tag_info(
                 .map_err(|e: anyhow::Error| internal(e))?;
             let annotation = list_tags::Annotation {
                 message: decoded.message.to_smolstr(),
+                oid: Some(target.to_smolstr()),
                 tagger,
                 extra_data: Default::default(),
             };

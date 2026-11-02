@@ -101,6 +101,10 @@
         "message": {
           "type": "string",
           "description": "Tag message"
+        },
+        "oid": {
+          "type": "string",
+          "description": "Tag object oid"
         }
       }
     }

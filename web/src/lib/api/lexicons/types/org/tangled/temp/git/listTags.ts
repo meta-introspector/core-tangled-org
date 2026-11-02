@@ -12,6 +12,10 @@ const _annotationSchema = /*#__PURE__*/ v.object({
    * Tag message
    */
   message: /*#__PURE__*/ v.string(),
+  /**
+   * Tag object oid
+   */
+  oid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
   get tagger() {
     return /*#__PURE__*/ v.optional(OrgTangledGitDefs.signatureSchema);
   },
