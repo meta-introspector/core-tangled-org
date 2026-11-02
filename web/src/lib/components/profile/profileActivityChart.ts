@@ -30,7 +30,7 @@ const HEIGHT = 256;
 const PLOT_TOP = 20;
 const PLOT_BOTTOM = 196;
 const POINT_GAP = 30;
-const POINT_INSET = 26;
+const POINT_INSET = 12;
 const COLUMN_WEIGHTS = [146, 146, 146, 146, 146, 258];
 const NARROW_PAST_GROWTH = 1.5;
 
