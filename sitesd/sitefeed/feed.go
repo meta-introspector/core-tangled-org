@@ -2,6 +2,7 @@ package sitefeed
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -187,12 +188,21 @@ func (f *Feed) deployContext(ctx context.Context, repoDid string) (*worker.Deplo
 
 // branchHeads reads the "<sha> <refname>" lines the knot packs into the snapshot, keyed by branch name
 func branchHeads(raw json.RawMessage) (map[string]string, error) {
-	var record org_tangled.GitRefs
+	// do not use org_tangled.GitRefs. hydrant sends padded base64, and LexBytes does not accept padded base64.
+	var record struct {
+		Refs struct {
+			Bytes string `json:"$bytes"`
+		} `json:"refs"`
+	}
 	if err := json.Unmarshal(raw, &record); err != nil {
 		return nil, err
 	}
+	refs, err := base64.RawStdEncoding.DecodeString(strings.TrimRight(record.Refs.Bytes, "="))
+	if err != nil {
+		return nil, fmt.Errorf("parsing $bytes base64: %w", err)
+	}
 	heads := make(map[string]string)
-	for _, line := range strings.Split(string(record.Refs), "\n") {
+	for _, line := range strings.Split(string(refs), "\n") {
 		sha, name, ok := strings.Cut(line, " ")
 		branch, isHead := strings.CutPrefix(name, "refs/heads/")
 		if !ok || !isHead || branch == "" || !objectID(sha) {

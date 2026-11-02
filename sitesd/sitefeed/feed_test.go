@@ -345,6 +345,33 @@ func TestBranchHeads(t *testing.T) {
 	}
 }
 
+// at://did:plc:nabched6glrnfsrsudl6j2ym/org.tangled.git.refs/self, from the knot
+const nabchedRefsRecord = `{"$type":"org.tangled.git.refs","defaultBranch":"main","refs":{"$bytes":"ZTMwYWRmYjUwZDM4ZGY3NGM5ZjFjM2ViODE5OTkzZGRiNjIyZGY4ZiByZWZzL2hlYWRzL2FyY2hpdmUvcGRzLXJlcGFpci1yZXNlYXJjaC0yMDI2MTAyMAoxMmY0NzUxOGVlYzE1MmJiOWQ3OWY1ZDU4ZGZmMTU2NjBjNzk4NzNjIHJlZnMvaGVhZHMvYXJjaGl2ZS9wcmVleGlzdGluZy10eXBlYWhlYWQtd29yay0yMDI2MTAyMAo3ZDE3N2M2OGE5NmI4NTUwMWM4ZWExNmNlMWVhNTkxYTg1YjYwZGMzIHJlZnMvaGVhZHMvY29kZXgvYnJhbmQtbmV3LWFjY291bnQtZG93bnJhbmsKM2Y5ZGY1NmRlMDUwYzkzZjY5MzRmOTNiNDczNTNlMTMwM2ZlNGFmZSByZWZzL2hlYWRzL2NvZGV4L2Z1bGwtbmFtZS1yZWNhbGwKNTQ4N2UzZjgzMDUzOTcxZmI0ZjNmMDRhNjhhZjQxMzUwN2RjNWU0OCByZWZzL2hlYWRzL2NvZGV4L25hdGl2ZS1jb21wYWN0aW9uCjhjY2YzNGUzYmJlNjA1YWE0NDEzMjM2MWI3NDE4NGMxMTk5MmVmMDcgcmVmcy9oZWFkcy9jb2RleC9vdmVybGF5LXJhbmtpbmcKZDdlZWQ2YWE2OTU5N2E3MmY1NzNjZmUyMjc1MTIzYmY4Y2FjNmJmMiByZWZzL2hlYWRzL2NvZGV4L3JhbmtpbmctZXhwbGFpbmVyCmM2YTdmOTE1ZmNkMmM5MTE2ZGZlMDU0NTlkMThlODJlZjA2MGU2ZTggcmVmcy9oZWFkcy9jb2RleC90YW50aXZ5LWN1dG92ZXItcmVhZGluZXNzCmEzNjVmYzhmYWZkZTM5YTdiNTBhNjNhYjllYmMxMmJmMmIyODU3OGMgcmVmcy9oZWFkcy9jb2RleC93aXAtcHJlLWppbXJheS1jbGVhbnVwCjZmZDExMzE0NjJhYTdiYmZjMDQ5MjQ3YjFkM2Q3M2MxOGI4ODYxNmUgcmVmcy9oZWFkcy9tYWluCmU1M2Y4YzMyOTdhMTIxZWY3NzFhYzAzMjhiNTE4M2NiMDA4Y2VmM2UgcmVmcy90YWdzL2NvbXBhY3QtY2FuZGlkYXRlLTM4ZTBhMjcKNjBiYmYwMjJlZWEwMjU5ODJiNjg0NjEyNDc4NjE4ODcxNGZjYzhhMCByZWZzL3RhZ3MvY29tcGFjdC1jYW5kaWRhdGUtY2MyZDVhMQo4YzI0ODg3YmJlZDNkYWI4OGNlYmVkMWRmODBmYTQ3YTgxODgxYzE4IHJlZnMvdGFncy9wZHMtY29tcGFjdC0zMWVjMTQyLTIwMjYxMDIwCg"}}`
+
+// hydrant uses jacquard to make json records. jacquard adds padding to $bytes.
+func TestBranchHeadsPaddedBytes(t *testing.T) {
+	var record map[string]any
+	if err := json.Unmarshal([]byte(nabchedRefsRecord), &record); err != nil {
+		t.Fatal(err)
+	}
+	refs := record["refs"].(map[string]any)
+	unpadded := refs["$bytes"].(string)
+	blob, err := base64.RawStdEncoding.DecodeString(unpadded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refs["$bytes"] = base64.StdEncoding.EncodeToString(blob)
+	raw, _ := json.Marshal(record)
+
+	heads, err := branchHeads(raw)
+	if err != nil {
+		t.Fatalf("branchHeads: %v", err)
+	}
+	if want := "6fd1131462aa7bbfc049247b1d3d73c18b88616e"; heads["main"] != want {
+		t.Errorf("main = %q, want %q", heads["main"], want)
+	}
+}
+
 func TestCursorWithoutRedisStartsFromNow(t *testing.T) {
 	db := cursorDB{}
 	if _, err := db.GetLastTimeUs(); err == nil {
