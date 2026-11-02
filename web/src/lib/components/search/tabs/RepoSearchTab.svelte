@@ -58,6 +58,7 @@
 		<EmptyState
 			message="Search repositories by name, description, topic or website."
 			messageDirection="vertical"
+			class="px-md text-center md:px-4xl"
 		>
 			<span>
 				Narrow it down with <QueryToken>language:Rust</QueryToken> or

@@ -80,7 +80,11 @@
 		<EmptyState message="This repository has no DID to search by." />
 	{:else if !query}
 		{#if repo}
-			<EmptyState message="Enter a search term to find files or code in this repository.">
+			<EmptyState
+				message="Enter a search term to find files or code in this repository."
+				messageDirection="vertical"
+				class="px-md text-center md:px-4xl"
+			>
 				<span>
 					Narrow it with <QueryToken>lang:go</QueryToken>,
 					<QueryToken>file:readme</QueryToken>, or
