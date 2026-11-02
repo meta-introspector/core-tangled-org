@@ -23,6 +23,18 @@
 
 	const VIEWPORT_INSET = 8;
 	const PANEL_GAP = 4;
+	const TICKET_TONES = {
+		issue: {
+			open: "text-foreground-success",
+			closed: "text-foreground-muted",
+			completed: "text-foreground-info"
+		},
+		pull: {
+			open: "text-foreground-success",
+			closed: "text-foreground-danger",
+			completed: "text-foreground-info"
+		}
+	} as const;
 	const SEARCH_DELAY = 150;
 
 	interface Props {
@@ -274,11 +286,14 @@
 						<Avatar did={item.did} handle={item.handle} size="regular" />
 						<span class={slots.optionLabel()}>{item.handle}</span>
 					{:else}
-						{@const Icon =
-							TICKET_STATE_ICONS[item.isPull ? "pull" : "issue"][item.state]}
-						<Icon class="size-3.5 shrink-0" aria-hidden="true" />
+						{@const kind = item.isPull ? "pull" : "issue"}
+						{@const Icon = TICKET_STATE_ICONS[kind][item.state]}
+						<Icon
+							class="size-3.5 shrink-0 {TICKET_TONES[kind][item.state]}"
+							aria-hidden="true"
+						/>
 						<span class={slots.optionLabel()}>{item.title}</span>
-						<span class="shrink-0 text-foreground-muted">#{item.rkey}</span>
+						<span class="shrink-0 text-foreground-subtle">#{item.rkey}</span>
 					{/if}
 				</button>
 			{/each}
