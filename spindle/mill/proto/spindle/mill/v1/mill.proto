@@ -76,6 +76,7 @@ message ReserveResult {
   string failure_class = 6 [(buf.validate.field).string.max_bytes = 32];
   string failure_reason = 7 [(buf.validate.field).string.max_bytes = 64];
   bool supports_mill_terminal_metrics = 8;
+  uint32 run_budget_seconds = 9;
 }
 
 // a single unlocked secret

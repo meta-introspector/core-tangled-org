@@ -675,6 +675,7 @@ type ReserveResult struct {
 	FailureClass                string                 `protobuf:"bytes,6,opt,name=failure_class,json=failureClass,proto3" json:"failure_class,omitempty"`
 	FailureReason               string                 `protobuf:"bytes,7,opt,name=failure_reason,json=failureReason,proto3" json:"failure_reason,omitempty"`
 	SupportsMillTerminalMetrics bool                   `protobuf:"varint,8,opt,name=supports_mill_terminal_metrics,json=supportsMillTerminalMetrics,proto3" json:"supports_mill_terminal_metrics,omitempty"`
+	RunBudgetSeconds            uint32                 `protobuf:"varint,9,opt,name=run_budget_seconds,json=runBudgetSeconds,proto3" json:"run_budget_seconds,omitempty"`
 	unknownFields               protoimpl.UnknownFields
 	sizeCache                   protoimpl.SizeCache
 }
@@ -763,6 +764,13 @@ func (x *ReserveResult) GetSupportsMillTerminalMetrics() bool {
 		return x.SupportsMillTerminalMetrics
 	}
 	return false
+}
+
+func (x *ReserveResult) GetRunBudgetSeconds() uint32 {
+	if x != nil {
+		return x.RunBudgetSeconds
+	}
+	return 0
 }
 
 // a single unlocked secret
@@ -2348,7 +2356,7 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"tracestate\x12\"\n" +
 	"\brepo_did\x18\n" +
 	" \x01(\tB\a\xbaH\x04r\x02\x10\x01R\arepoDidJ\x04\b\t\x10\n" +
-	"\"\xa4\x04\n" +
+	"\"\xd2\x04\n" +
 	"\rReserveResult\x12\"\n" +
 	"\blease_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aleaseId\x12\x1a\n" +
 	"\baccepted\x18\x02 \x01(\bR\baccepted\x12#\n" +
@@ -2357,7 +2365,8 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"\x0fquota_resources\x18\x05 \x03(\v22.spindle.mill.v1.ReserveResult.QuotaResourcesEntryB \xbaH\x1d\x9a\x01\x1a\x10\x10\"\x06r\x04 \x01(@*\x0e\"\f\x18\x80\x80\x80\x80\x80\x80\x80\x80@(\x00R\x0equotaResources\x12,\n" +
 	"\rfailure_class\x18\x06 \x01(\tB\a\xbaH\x04r\x02( R\ffailureClass\x12.\n" +
 	"\x0efailure_reason\x18\a \x01(\tB\a\xbaH\x04r\x02(@R\rfailureReason\x12C\n" +
-	"\x1esupports_mill_terminal_metrics\x18\b \x01(\bR\x1bsupportsMillTerminalMetrics\x1aA\n" +
+	"\x1esupports_mill_terminal_metrics\x18\b \x01(\bR\x1bsupportsMillTerminalMetrics\x12,\n" +
+	"\x12run_budget_seconds\x18\t \x01(\rR\x10runBudgetSeconds\x1aA\n" +
 	"\x13QuotaResourcesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"0\n" +

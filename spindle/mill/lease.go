@@ -2,6 +2,7 @@ package mill
 
 import (
 	"sync"
+	"time"
 
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/quota"
@@ -52,6 +53,7 @@ type RemoteLease struct {
 	// keep the winning resources if quota waiting causes a re-bid
 	resources                  quota.Resources
 	millRecordsTerminalMetrics bool
+	runBudget                  time.Duration
 	// restored after a mill restart. no RunStep waits on it, so terminals
 	// and death are authored directly. set before publication, never mutated
 	orphaned     bool
@@ -214,6 +216,10 @@ type millSlot struct {
 	fleet *Mill
 	lease *RemoteLease
 	once  sync.Once
+}
+
+func (s *millSlot) RunBudget() time.Duration {
+	return s.lease.runBudget
 }
 
 func (s *millSlot) Release() {

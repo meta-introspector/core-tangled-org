@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"time"
 
 	"tangled.org/core/spindle/models"
 )
@@ -26,6 +27,11 @@ const (
 
 type WorkflowSlotter interface {
 	AcquireWorkflowSlot(ctx context.Context, wid models.WorkflowId, wf *models.Workflow, mode AcquireMode) (WorkflowSlot, error)
+}
+
+// a slot whose run gets less time than the engine's WorkflowTimeout, zero when it doesn't know
+type RunBudgeter interface {
+	RunBudget() time.Duration
 }
 
 type releaseFunc func()

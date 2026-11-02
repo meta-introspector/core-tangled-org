@@ -809,6 +809,7 @@ func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId
 		}
 		lease.resources = maps.Clone(rr.GetQuotaResources())
 		lease.millRecordsTerminalMetrics = rr.GetSupportsMillTerminalMetrics()
+		lease.runBudget = time.Duration(rr.GetRunBudgetSeconds()) * time.Second
 		accepted = true
 		results <- bidResult{sess: sess, lease: lease, rank: rank}
 	}

@@ -590,12 +590,17 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 				wfCtx, timeoutCancel = context.WithTimeout(wfCtx, workflowTimeout)
 				defer timeoutCancel()
 
+				runBudget := workflowTimeout
+				if b, ok := slot.(RunBudgeter); ok && b.RunBudget() > 0 {
+					runBudget = min(runBudget, b.RunBudget())
+				}
+
 				// the run's ID token is a credential for this workflow alone: it is
 				// minted now, with the workflow holding its slot, and handed to the
 				// steps and the log mask exactly like a vault secret
 				stepSecrets := allSecrets
 				if pipeline.MintIDToken != nil && isTrustedRepo && w.Audience != "" {
-					token, mintErr := pipeline.MintIDToken(workflowTimeout, w.Audience)
+					token, mintErr := pipeline.MintIDToken(runBudget, w.Audience)
 					if mintErr != nil {
 						wl.ErrorContext(wfCtx, "failed to mint an id token", "wid", wid, "err", mintErr)
 						setTerminalError("minting id token", mintErr)
