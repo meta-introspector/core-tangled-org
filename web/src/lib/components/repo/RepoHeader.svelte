@@ -33,7 +33,7 @@
 	const topics = $derived([...new Set(repo.topics ?? [])]);
 </script>
 
-{#snippet repoActions(className: string, compact: boolean)}
+{#snippet repoActions(className: string, itemClass: string | undefined)}
 	<div class={className}>
 		<StarButton
 			subject={{
@@ -44,10 +44,9 @@
 			}}
 			initialCount={counts}
 			initialRkey={viewerStarRkey}
-			count={compact ? "never" : "always"}
-			class={compact ? "min-w-0" : "flex-1"}
+			class={itemClass ?? "flex-1"}
 		/>
-		<ButtonGroup class={compact ? "min-w-0" : "flex-1"}>
+		<ButtonGroup class={itemClass ?? "flex-1"}>
 			<Button
 				href={resolve(`${base}/fork` as "/")}
 				variant="default"
@@ -58,28 +57,26 @@
 			>
 				Fork
 			</Button>
-			{#if !compact}
-				<Button href={resolve(`${base}/forks` as "/")} variant="ghost" title="Forked by">
-					{#if typeof counts === "object" && counts !== null && "then" in counts}
-						<Pending>
-							{#snippet skeleton()}
-								<Bones
-									capture={bonesLoadingprimitivesCount}
-									class="inline-block w-8 align-middle"
-								/>
-							{/snippet}
-							{formatCount((await counts).forks)}
-						</Pending>
-					{:else}
-						{formatCount(counts.forks)}
-					{/if}
-				</Button>
-			{/if}
+			<Button href={resolve(`${base}/forks` as "/")} variant="ghost" title="Forked by">
+				{#if typeof counts === "object" && counts !== null && "then" in counts}
+					<Pending>
+						{#snippet skeleton()}
+							<Bones
+								capture={bonesLoadingprimitivesCount}
+								class="inline-block w-8 align-middle"
+							/>
+						{/snippet}
+						{formatCount((await counts).forks)}
+					</Pending>
+				{:else}
+					{formatCount(counts.forks)}
+				{/if}
+			</Button>
 		</ButtonGroup>
 		<SubscribeButton
 			repoDid={repo.repoDid ?? ""}
 			initialRkey={viewerSubscriptionRkey}
-			class={compact ? "min-w-0" : undefined}
+			class={itemClass}
 		/>
 	</div>
 {/snippet}
@@ -101,7 +98,7 @@
 			</OwnerTitle>
 		</div>
 
-		{@render repoActions("hidden shrink-0 items-start gap-xs sm:flex", false)}
+		{@render repoActions("hidden shrink-0 items-start gap-xs sm:flex", undefined)}
 	</div>
 
 	<div class="flex flex-col gap-xs">
@@ -141,5 +138,5 @@
 		<TopicList {topics} />
 	</div>
 
-	{@render repoActions("mt-xs grid grid-cols-3 gap-xs sm:hidden", true)}
+	{@render repoActions("mt-xs flex gap-xs sm:hidden", "flex-auto")}
 </section>

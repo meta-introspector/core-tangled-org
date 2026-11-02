@@ -6,7 +6,6 @@
 	import Tags from "$icon/tags";
 	import Input from "#lib/components/ui/Input.svelte";
 	import CloneDropdown from "#lib/components/repo/CloneDropdown.svelte";
-	import Separator from "#lib/components/ui/Separator.svelte";
 	import PanelHeader from "#lib/components/repo/PanelHeader.svelte";
 	import RefSelector from "#lib/components/repo/RefSelector.svelte";
 	import type { GitRepoInfo } from "#lib/components/repo/types.ts";
@@ -35,15 +34,10 @@
 		branches={refs.branches}
 		tags={refs.tags}
 		defaultBranch={repo.git.defaultBranch}
+		search
 	/>
 
-	<Separator class="order-last md:hidden" />
-
-	<form
-		class="order-last w-full md:order-0 md:w-64"
-		method="GET"
-		action={resolve(`${base}/search` as "/")}
-	>
+	<form class="hidden md:block md:w-64" method="GET" action={resolve(`${base}/search` as "/")}>
 		<Input
 			class="w-full"
 			type="text"

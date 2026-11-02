@@ -113,6 +113,7 @@
 					class="pb-2 md:border-r md:border-border-default"
 					title="Files"
 					icon={FolderTree}
+					headerClass="max-md:hidden"
 					bodyClass="-mx-1.5"
 				>
 					<FileTree

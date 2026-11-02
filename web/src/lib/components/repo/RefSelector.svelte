@@ -2,6 +2,7 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import GitCompare from "$icon/git-compare";
+	import SearchCode from "$icon/search-code";
 	import { branchOptions } from "#lib/components/repo/branchOptions.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Select from "#lib/components/ui/Select.svelte";
@@ -14,11 +15,22 @@
 		branches: string[];
 		tags: string[];
 		defaultBranch: string;
+		search?: boolean;
 	}
 
-	let { ownerHandle, repoName, current, branches, tags, defaultBranch }: Props = $props();
+	let {
+		ownerHandle,
+		repoName,
+		current,
+		branches,
+		tags,
+		defaultBranch,
+		search = false
+	}: Props = $props();
 
 	const base = $derived(`/${ownerHandle}/${repoName}`);
+	const iconLink =
+		"flex items-center rounded-md border border-border-default px-xs text-foreground-muted no-underline hover:bg-background-subtle hover:no-underline";
 
 	const options = $derived<SelectOption[]>([
 		...branchOptions(branches, defaultBranch, "Branches"),
@@ -60,10 +72,20 @@
 	</div>
 	<a
 		href={resolve(`${base}/compare?base=${encodeURIComponent(current)}` as "/")}
-		class="flex items-center rounded-md border border-border-default px-xs text-foreground-muted no-underline hover:bg-background-subtle hover:no-underline"
+		class={iconLink}
 		title="Compare branches or tags"
 		aria-label="Compare branches or tags"
 	>
 		<GitCompare class="size-3.5" aria-hidden="true" />
 	</a>
+	{#if search}
+		<a
+			href={resolve(`${base}/search` as "/")}
+			class="{iconLink} md:hidden"
+			title="Search this repository"
+			aria-label="Search this repository"
+		>
+			<SearchCode class="size-3.5" aria-hidden="true" />
+		</a>
+	{/if}
 </div>

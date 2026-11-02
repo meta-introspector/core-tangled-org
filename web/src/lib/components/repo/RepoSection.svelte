@@ -10,15 +10,25 @@
 		icon: Component<SvelteHTMLElements["svg"]>;
 		count?: number;
 		class?: string;
+		headerClass?: string;
 		bodyClass?: string;
 		children: Snippet;
 	}
 
-	let { title, href, icon, count, class: className, bodyClass, children }: Props = $props();
+	let {
+		title,
+		href,
+		icon,
+		count,
+		class: className,
+		headerClass,
+		bodyClass,
+		children
+	}: Props = $props();
 </script>
 
 <section class={["flex min-w-0 flex-col gap-sm p-md", className]}>
-	<div class="flex items-center gap-xs">
+	<div class={["flex items-center gap-xs", headerClass]}>
 		{#if href}
 			<a
 				href={resolve(href as "/")}
