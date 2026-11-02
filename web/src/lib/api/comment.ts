@@ -102,7 +102,7 @@ export const editComment = (
 		body: {
 			...current.body,
 			text,
-			blobs: filterBlobsFromMarkdown(current.body.blobs, blobs, text),
+			blobs: filterBlobsFromMarkdown(current.body.blobs, blobs, text)
 		}
 	}));
 

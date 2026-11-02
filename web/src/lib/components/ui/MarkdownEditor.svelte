@@ -96,7 +96,6 @@
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
 	import {
 		applyEdit,
-		block,
 		code,
 		codeBlock,
 		image,
@@ -104,6 +103,7 @@
 		list,
 		pasteLink,
 		separator,
+		uploadedImage,
 		table,
 		wrap,
 		type Edit,
@@ -124,6 +124,8 @@
 		type MarkupContext
 	} from "#lib/markup/index.ts";
 	import { blobCidOf, type PendingImage } from "#lib/api/markupBlobs.ts";
+	import { ImageError, prepareImage } from "#lib/images.ts";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import { codeblockToolbars } from "#lib/components/ui/codeblockToolbars.ts";
 	import { mermaidDiagrams } from "#lib/components/ui/mermaidDiagrams.ts";
 	import { isMac, keyLabel } from "#lib/components/ui/keyLabels.ts";
@@ -134,6 +136,7 @@
 		format: (selection: Selection) => Edit;
 		key?: string;
 		shift?: boolean;
+		pick?: boolean;
 	}
 
 	const INLINE_TOOLS: Tool[] = [
@@ -148,7 +151,7 @@
 		},
 		{ label: "Code", icon: Code, key: "e", format: code },
 		{ label: "Link", icon: Link, key: "k", format: link },
-		{ label: "Image", icon: Image, format: image }
+		{ label: "Image", icon: Image, format: image, pick: true }
 	];
 
 	const BLOCK_TOOLS: Tool[] = [
@@ -352,6 +355,14 @@
 
 	const handlePaste: ClipboardEventHandler<HTMLTextAreaElement> = (event) => {
 		const { value: text, selectionStart: start, selectionEnd: end } = event.currentTarget;
+		const pasted = [...(event.clipboardData?.files ?? [])].filter(
+			(file) => owner && file.type.startsWith("image/") && file.size > 0
+		);
+		if (pasted.length > 0) {
+			event.preventDefault();
+			void addImages(pasted);
+			return;
+		}
 		const edit = pasteLink(
 			{ value: text, start, end },
 			event.clipboardData?.getData("text/plain") ?? ""
@@ -361,24 +372,43 @@
 		applyEdit(event.currentTarget, edit);
 	};
 
-	const MAX_IMAGE_BYTES = 1_000_000;
 	const objectUrls: string[] = [];
+	let imageError = $state<string>();
+	let fileInput = $state<HTMLInputElement>();
 
 	const addImage = async (file: File) => {
 		if (!owner) return;
-		if (file.size > MAX_IMAGE_BYTES) {
-			apply((s) => block(s, `<!-- "${file.name}" is too large (max 1MB) -->`));
-			return;
-		}
-		const cid = await blobCidOf(file);
-		const url = URL.createObjectURL(file);
+		const prepared = await prepareImage(file);
+		const cid = await blobCidOf(prepared);
+		const url = URL.createObjectURL(prepared);
 		objectUrls.push(url);
-		pending = [...pending, { cid, file, url }];
-		apply((s) => block(s, `![Image](${blobLink(owner, cid)})`));
+		pending = [...pending, { cid, file: prepared, url }];
+		apply((s) => uploadedImage(s, blobLink(owner, cid)));
 	};
 
 	const addImages = async (files: File[]) => {
-		for (const file of files) await addImage(file);
+		imageError = undefined;
+		for (const file of files) {
+			try {
+				await addImage(file);
+			} catch (error) {
+				imageError =
+					error instanceof ImageError
+						? error.message
+						: `"${file.name}" couldn't be added.`;
+			}
+		}
+	};
+
+	const activate = (tool: Tool) => {
+		if (tool.pick && owner) fileInput?.click();
+		else apply(tool.format);
+	};
+
+	const handleFiles = (event: Event & { currentTarget: HTMLInputElement }) => {
+		const files = [...(event.currentTarget.files ?? [])];
+		event.currentTarget.value = "";
+		void addImages(files);
 	};
 
 	// a dropped image isn't served until a saved record references it, so preview shows the local copy
@@ -482,7 +512,7 @@
 			aria-label={tool.label}
 			aria-keyshortcuts={ariaShortcut(tool)}
 			disabled={disabled || preview}
-			onclick={() => apply(tool.format)}
+			onclick={() => activate(tool)}
 			class="hit-area-x-1.5 overflow-visible"
 		/>
 	</Tooltip>
@@ -600,10 +630,7 @@
 							{#each overflowed as item (item.label)}
 								{#if item.tool}
 									{@const tool = item.tool}
-									<DropdownItem
-										icon={tool.icon}
-										onclick={() => apply(tool.format)}
-									>
+									<DropdownItem icon={tool.icon} onclick={() => activate(tool)}>
 										{tool.label}
 									</DropdownItem>
 								{:else}
@@ -631,5 +658,17 @@
 		</div>
 	{/if}
 </div>
+
+{#if owner}
+	<input
+		type="file"
+		accept="image/*"
+		multiple
+		hidden
+		bind:this={fileInput}
+		onchange={handleFiles}
+	/>
+	<ErrorAlert label={imageError} class="mt-xs" />
+{/if}
 
 <MarkdownTypeahead bind:this={typeahead} textarea={textareaEl} {listId} />

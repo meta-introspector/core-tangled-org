@@ -140,8 +140,10 @@ export const image = ({ value, start, end }: Selection): Edit => {
 export const separator = (selection: Selection): Edit =>
 	insertBlock({ ...selection, start: selection.end }, "---", [3, 3]);
 
-export const block = (selection: Selection, text: string): Edit =>
-	insertBlock(selection, text, [text.length, text.length]);
+export const uploadedImage = (selection: Selection, url: string): Edit => {
+	const alt = selection.value.slice(selection.start, selection.end) || "Image";
+	return insertBlock(selection, `![${alt}](${url})`, [2, 2 + alt.length]);
+};
 
 export const table = (selection: Selection): Edit =>
 	insertBlock(
