@@ -134,18 +134,17 @@ Served by `org.tangled.spindle.describeSpindle`.
 
 ## CI cache
 
-| Variable                              | Default                      | Description                                                                                                                                 |
-| ------------------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| `SPINDLE_CACHE_BACKEND`               | unset                        | `disk` or `s3`. Unset disables the cache.                                                                                                   |
-| `SPINDLE_CACHE_DISK_DIR`              | `cache` next to the database | Directory of the `disk` backend.                                                                                                            |
-| `SPINDLE_CACHE_S3_BUCKET`             | unset                        | Unversioned bucket of the `s3` backend.                                                                                                     |
-| `SPINDLE_CACHE_S3_PREFIX`             | `spindle/cache`              | Key prefix in the bucket.                                                                                                                   |
-| `SPINDLE_CACHE_STORE_ID`              | unset                        | Identity of a shared cache store. A mill places cached workflows only on executors with the same value; unset on a mill disables the cache. |
-| `SPINDLE_CACHE_RETENTION`             | `720h`                       | Time since last use after which an entry is deleted. `0` keeps entries forever.                                                             |
-| `SPINDLE_CACHE_PRUNE_INTERVAL`        | `1h`                         | Interval between prunes of expired entries, of entries past `SPINDLE_CACHE_MAX_BYTES`, and of repository nix caches.                        |
-| `SPINDLE_CACHE_MAX_BYTES_PER_OWNER`   | `10737418240`                | Bytes stored across all repos of one owner. `0` means unlimited.                                                                            |
-| `SPINDLE_CACHE_MAX_ENTRIES_PER_OWNER` | `1000`                       | Entries across all repos of one owner. `0` means unlimited.                                                                                 |
-| `SPINDLE_CACHE_MAX_BYTES`             | `0`                          | Bytes stored across the whole cache. Past it, the least recently used entries not being restored are evicted. `0` means unlimited.          |
+| Variable                              | Default                      | Description                                                                                                                                                             |
+| ------------------------------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SPINDLE_CACHE_BACKEND`               | unset                        | `disk` or `s3`. Unset disables the cache.                                                                                                                               |
+| `SPINDLE_CACHE_DISK_DIR`              | `cache` next to the database | Directory of the `disk` backend.                                                                                                                                        |
+| `SPINDLE_CACHE_S3_BUCKET`             | unset                        | Unversioned bucket of the `s3` backend.                                                                                                                                 |
+| `SPINDLE_CACHE_S3_PREFIX`             | `spindle/cache`              | Key prefix in the bucket.                                                                                                                                               |
+| `SPINDLE_CACHE_STORE_ID`              | unset                        | Identity of a shared cache store. A mill places cached workflows only on executors with the same value; unset on a mill disables the cache.                             |
+| `SPINDLE_CACHE_RETENTION`             | `720h`                       | Time since last use after which an entry is deleted. `0` keeps entries forever.                                                                                         |
+| `SPINDLE_CACHE_PRUNE_INTERVAL`        | `1h`                         | Interval between prunes of expired entries, of entries past `SPINDLE_CACHE_MAX_BYTES`, of repository nix caches, and of users and repos over their cache storage quota. |
+| `SPINDLE_CACHE_MAX_ENTRIES_PER_OWNER` | `1000`                       | Entries across all repos of one owner. `0` means unlimited.                                                                                                             |
+| `SPINDLE_CACHE_MAX_BYTES`             | `0`                          | Bytes stored across the whole cache. Past it, the least recently used entries not being restored are evicted. `0` means unlimited.                                      |
 
 ## Artifact stores
 
@@ -158,18 +157,18 @@ Served by `org.tangled.spindle.describeSpindle`.
 
 ## Quotas
 
-| Variable                                        | Default | Description                                                                                                                          |
-| ----------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `SPINDLE_QUOTA_{USER,REPO}_WORKFLOWS`           | `0`     | Concurrent workflows. `0` means unlimited, negative is rejected.                                                                     |
-| `SPINDLE_QUOTA_{USER,REPO}_VCPUS`               | `0`     | Concurrent vCPUs. `0` means unlimited, negative is rejected.                                                                         |
-| `SPINDLE_QUOTA_{USER,REPO}_MEMORY_MIB`          | `0`     | Concurrent memory, in MiB. A microVM workflow counts its image's memory. `0` means unlimited, negative is rejected.                  |
-| `SPINDLE_QUOTA_{USER,REPO}_DISK_MIB`            | `0`     | Concurrent disk, in MiB. `0` means unlimited, negative is rejected.                                                                  |
-| `SPINDLE_QUOTA_{USER,REPO}_CACHE_STORAGE_MIB`   | `0`     | CI cache storage, in MiB. `0` means unlimited, negative is rejected.                                                                 |
-| `SPINDLE_QUOTA_{USER,REPO}_WEBHOOKS`            | `0`     | Webhooks. `0` means unlimited, negative is rejected.                                                                                 |
-| `SPINDLE_QUOTA_{USER,REPO}_CI_MINUTES_MONTHLY`  | `0`     | CI minutes per calendar month. `0` means unlimited, negative is rejected.                                                            |
-| `SPINDLE_QUOTA_{USER,REPO}_WORKFLOW_VCPUS`      | `0`     | vCPUs a single workflow may request. A bigger one is refused rather than queued. `0` means unlimited, negative is rejected.          |
-| `SPINDLE_QUOTA_{USER,REPO}_WORKFLOW_MEMORY_MIB` | `0`     | Memory a single workflow may request, in MiB. A bigger one is refused rather than queued. `0` means unlimited, negative is rejected. |
-| `SPINDLE_QUOTA_{USER,REPO}_WORKFLOW_DISK_MIB`   | `0`     | Disk a single workflow may request, in MiB. A bigger one is refused rather than queued. `0` means unlimited, negative is rejected.   |
+| Variable                                        | Default                         | Description                                                                                                                                                                                                                              |
+| ----------------------------------------------- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SPINDLE_QUOTA_{USER,REPO}_WORKFLOWS`           | `0`                             | Concurrent workflows. `0` means unlimited, negative is rejected.                                                                                                                                                                         |
+| `SPINDLE_QUOTA_{USER,REPO}_VCPUS`               | `0`                             | Concurrent vCPUs. `0` means unlimited, negative is rejected.                                                                                                                                                                             |
+| `SPINDLE_QUOTA_{USER,REPO}_MEMORY_MIB`          | `0`                             | Concurrent memory, in MiB. A microVM workflow counts its image's memory. `0` means unlimited, negative is rejected.                                                                                                                      |
+| `SPINDLE_QUOTA_{USER,REPO}_DISK_MIB`            | `0`                             | Concurrent disk, in MiB. `0` means unlimited, negative is rejected.                                                                                                                                                                      |
+| `SPINDLE_QUOTA_{USER,REPO}_CACHE_STORAGE_MIB`   | `5120` for users, `0` for repos | Cache storage, in MiB, for repository nix cache paths and `cache:` entries together. Up to twice the limit is accepted, and the prune evicts the least recently used of either back under it. `0` means unlimited, negative is rejected. |
+| `SPINDLE_QUOTA_{USER,REPO}_WEBHOOKS`            | `0`                             | Webhooks. `0` means unlimited, negative is rejected.                                                                                                                                                                                     |
+| `SPINDLE_QUOTA_{USER,REPO}_CI_MINUTES_MONTHLY`  | `0`                             | CI minutes per calendar month. `0` means unlimited, negative is rejected.                                                                                                                                                                |
+| `SPINDLE_QUOTA_{USER,REPO}_WORKFLOW_VCPUS`      | `0`                             | vCPUs a single workflow may request. A bigger one is refused rather than queued. `0` means unlimited, negative is rejected.                                                                                                              |
+| `SPINDLE_QUOTA_{USER,REPO}_WORKFLOW_MEMORY_MIB` | `0`                             | Memory a single workflow may request, in MiB. A bigger one is refused rather than queued. `0` means unlimited, negative is rejected.                                                                                                     |
+| `SPINDLE_QUOTA_{USER,REPO}_WORKFLOW_DISK_MIB`   | `0`                             | Disk a single workflow may request, in MiB. A bigger one is refused rather than queued. `0` means unlimited, negative is rejected.                                                                                                       |
 
 ## OIDC
 

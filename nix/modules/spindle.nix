@@ -8,22 +8,22 @@
 in
   with lib; {
     options = let
-      limitOption = description:
+      limitOption = default: description:
         mkOption {
           type = types.int;
-          default = 0;
+          inherit default;
           description = "${description} Zero is unlimited.";
         };
-      quotaOptions = plural: one: {
-        cacheStorageMiB = limitOption "Default cache storage limit for ${plural} in MiB.";
-        workflows = limitOption "Default concurrent workflows limit for ${plural}.";
-        vCPUs = limitOption "Default vCPU limit for ${plural}.";
-        memoryMiB = limitOption "Default memory limit for ${plural} in MiB.";
-        diskMiB = limitOption "Default disk limit for ${plural} in MiB.";
-        ciMinutesMonthly = limitOption "Default CI minutes per calendar month (UTC) for ${plural}.";
-        workflowVCPUs = limitOption "Default vCPUs a single workflow of ${one} may ask for, checked against the workflow alone and never summed.";
-        workflowMemoryMiB = limitOption "Default memory in MiB a single workflow of ${one} may ask for, checked against the workflow alone and never summed.";
-        workflowDiskMiB = limitOption "Default disk in MiB a single workflow of ${one} may ask for, checked against the workflow alone and never summed.";
+      quotaOptions = plural: one: cacheDefault: {
+        cacheStorageMiB = limitOption cacheDefault "Default cache storage limit for ${plural} in MiB, for nix cache paths and `cache:` entries together.";
+        workflows = limitOption 0 "Default concurrent workflows limit for ${plural}.";
+        vCPUs = limitOption 0 "Default vCPU limit for ${plural}.";
+        memoryMiB = limitOption 0 "Default memory limit for ${plural} in MiB.";
+        diskMiB = limitOption 0 "Default disk limit for ${plural} in MiB.";
+        ciMinutesMonthly = limitOption 0 "Default CI minutes per calendar month (UTC) for ${plural}.";
+        workflowVCPUs = limitOption 0 "Default vCPUs a single workflow of ${one} may ask for, checked against the workflow alone and never summed.";
+        workflowMemoryMiB = limitOption 0 "Default memory in MiB a single workflow of ${one} may ask for, checked against the workflow alone and never summed.";
+        workflowDiskMiB = limitOption 0 "Default disk in MiB a single workflow of ${one} may ask for, checked against the workflow alone and never summed.";
       };
       processOptions = {
         package = mkOption {
@@ -512,8 +512,8 @@ in
         };
 
         quota = {
-          user = quotaOptions "users" "a user";
-          repo = quotaOptions "repositories" "a repository";
+          user = quotaOptions "users" "a user" 5120;
+          repo = quotaOptions "repositories" "a repository" 0;
         };
 
         environmentFile = mkOption {

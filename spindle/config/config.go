@@ -205,7 +205,6 @@ type NixCache struct {
 }
 
 type ScopeQuota struct {
-	CacheStorageMiB  int64 `env:"CACHE_STORAGE_MIB, default=0"`
 	Workflows        int64 `env:"WORKFLOWS, default=0"`
 	VCPUs            int64 `env:"VCPUS, default=0"`
 	MemoryMiB        int64 `env:"MEMORY_MIB, default=0"`
@@ -221,6 +220,9 @@ type ScopeQuota struct {
 type Quota struct {
 	User ScopeQuota `env:",prefix=USER_"`
 	Repo ScopeQuota `env:",prefix=REPO_"`
+	// one budget for nix paths and `cache:` entries together
+	UserCacheStorageMiB int64 `env:"USER_CACHE_STORAGE_MIB, default=5120"`
+	RepoCacheStorageMiB int64 `env:"REPO_CACHE_STORAGE_MIB, default=0"`
 }
 
 type quotaEnvironment struct {
@@ -428,7 +430,7 @@ func isHostPort(addr string) bool {
 	return err == nil && perr == nil && host != "" && n > 0
 }
 
-func (s ScopeQuota) resources(scope string) (quota.Resources, error) {
+func (s ScopeQuota) resources(scope string, cacheStorageMiB int64) (quota.Resources, error) {
 	res := quota.Resources{
 		quota.ResourceWorkflows:         s.Workflows,
 		quota.ResourceVCPUs:             s.VCPUs,
@@ -446,21 +448,21 @@ func (s ScopeQuota) resources(scope string) (quota.Resources, error) {
 		}
 	}
 	switch {
-	case s.CacheStorageMiB < 0:
-		return nil, fmt.Errorf("%s cache storage limit cannot be negative, got %d", scope, s.CacheStorageMiB)
-	case s.CacheStorageMiB > math.MaxInt64>>20:
-		return nil, fmt.Errorf("%s cache storage limit %d MiB would overflow bytes", scope, s.CacheStorageMiB)
+	case cacheStorageMiB < 0:
+		return nil, fmt.Errorf("%s cache storage limit cannot be negative, got %d", scope, cacheStorageMiB)
+	case cacheStorageMiB > math.MaxInt64>>20:
+		return nil, fmt.Errorf("%s cache storage limit %d MiB would overflow bytes", scope, cacheStorageMiB)
 	}
-	res[quota.ResourceCacheStorageBytes] = s.CacheStorageMiB << 20
+	res[quota.ResourceCacheStorageBytes] = cacheStorageMiB << 20
 	return res, nil
 }
 
 func (c *Config) ToDefaults() (quota.Defaults, error) {
-	user, err := c.Quota.User.resources("user")
+	user, err := c.Quota.User.resources("user", c.Quota.UserCacheStorageMiB)
 	if err != nil {
 		return nil, err
 	}
-	repo, err := c.Quota.Repo.resources("repo")
+	repo, err := c.Quota.Repo.resources("repo", c.Quota.RepoCacheStorageMiB)
 	if err != nil {
 		return nil, err
 	}

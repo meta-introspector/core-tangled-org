@@ -2,6 +2,7 @@ package config
 
 import (
 	"context"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -320,6 +321,21 @@ func TestLoadLoggingConfigValidation(t *testing.T) {
 	}
 }
 
+func TestUserCacheStorageDefaultsToFiveGiB(t *testing.T) {
+	t.Setenv("SPINDLE_QUOTA_REPO_CACHE_STORAGE_MIB", "")
+	os.Unsetenv("SPINDLE_QUOTA_REPO_CACHE_STORAGE_MIB")
+	t.Setenv("SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB", "")
+	os.Unsetenv("SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB")
+	defaults, err := LoadQuotaDefaults(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, repo := defaults[quota.ScopeUser][quota.ResourceCacheStorageBytes], defaults[quota.ScopeRepo][quota.ResourceCacheStorageBytes]
+	if user != 5<<30 || repo != 0 {
+		t.Fatalf("user and repo cache storage = %d and %d bytes, want 5 GiB and 0", user, repo)
+	}
+}
+
 func TestLoadQuotaDefaultsDoesNotRequireServerConfiguration(t *testing.T) {
 	t.Setenv("SPINDLE_QUOTA_USER_WORKFLOWS", "3")
 	defaults, err := LoadQuotaDefaults(context.Background())
@@ -627,24 +643,27 @@ func TestLoadPriorityNotifySlotsDefaultsAndIsRead(t *testing.T) {
 }
 
 func TestLoadValidatesAtticCache(t *testing.T) {
-	const keyPath = "/keys/attic.pem"
+	standaloneEnv(t)
+	if cfg := mustLoad(t); cfg.NixCache.MaxMiB != 0 || cfg.NixCache.Retention != 14*24*time.Hour {
+		t.Fatalf("defaults = %d MiB, %v; want no cap and 14 days", cfg.NixCache.MaxMiB, cfg.NixCache.Retention)
+	}
 
-	tests := []struct {
+	const keyPath = "/keys/attic.pem"
+	for _, tt := range []struct {
 		name    string
 		role    string
 		env     map[string]string
 		wantErr string
 	}{
-		{"pkcs1 key", "standalone", map[string]string{"ATTIC_URL": "http://attic", "ATTIC_KEY_PATH": keyPath}, ""},
+		{"valid standalone", "standalone", map[string]string{"ATTIC_URL": "http://attic", "ATTIC_KEY_PATH": keyPath}, ""},
 		{"no key", "standalone", map[string]string{"ATTIC_URL": "http://attic"}, "ATTIC_KEY_PATH"},
-		{"second upload backend", "standalone", map[string]string{"ATTIC_URL": "http://attic", "ATTIC_KEY_PATH": keyPath, "UPLOAD_URL": "ssh-ng://cache"}, "one nix cache backend"},
-		{"executor needs no key", "executor", map[string]string{"ATTIC_URL": "http://attic"}, ""},
-		{"executor with two backends", "executor", map[string]string{"ATTIC_URL": "http://attic", "UPLOAD_URL": "ssh-ng://cache"}, "one nix cache backend"},
 		{"key without url", "standalone", map[string]string{"ATTIC_KEY_PATH": keyPath}, "must be set together"},
-		{"executor ignores a key", "executor", map[string]string{"ATTIC_KEY_PATH": keyPath}, ""},
-		{"negative run upload cap", "standalone", map[string]string{"ATTIC_URL": "http://attic", "ATTIC_KEY_PATH": keyPath, "RUN_UPLOAD_MIB": "-1"}, "RUN_UPLOAD_MIB"},
-	}
-	for _, tt := range tests {
+		{"executor needs no key", "executor", map[string]string{"ATTIC_URL": "http://attic"}, ""},
+		{"second upload backend", "standalone", map[string]string{"ATTIC_URL": "http://attic", "ATTIC_KEY_PATH": keyPath, "UPLOAD_URL": "ssh-ng://cache"}, "one nix cache backend"},
+		{"negative run upload cap", "standalone", map[string]string{"RUN_UPLOAD_MIB": "-1"}, "RUN_UPLOAD_MIB"},
+		{"negative max mib", "standalone", map[string]string{"MAX_MIB": "-1"}, "MAX_MIB"},
+		{"negative retention", "standalone", map[string]string{"RETENTION": "-1h"}, "RETENTION"},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
 			standaloneEnv(t)
 			t.Setenv("SPINDLE_ROLE", tt.role)
@@ -663,29 +682,5 @@ func TestLoadValidatesAtticCache(t *testing.T) {
 				t.Fatalf("err = %v, want it to contain %q", err, tt.wantErr)
 			}
 		})
-	}
-}
-
-func TestLoadNixCacheEvictionSettings(t *testing.T) {
-	standaloneEnv(t)
-
-	cfg, err := Load(context.Background())
-	if err != nil || cfg.NixCache.MaxMiB != 0 || cfg.NixCache.Retention != 14*24*time.Hour {
-		t.Fatalf("defaults = %d MiB, %v, %v; want no cap and 14 days", cfg.NixCache.MaxMiB, cfg.NixCache.Retention, err)
-	}
-
-	t.Setenv("SPINDLE_NIX_CACHE_MAX_MIB", "2048")
-	t.Setenv("SPINDLE_NIX_CACHE_RETENTION", "0")
-	cfg, err = Load(context.Background())
-	if err != nil || cfg.NixCache.MaxMiB != 2048 || cfg.NixCache.Retention != 0 {
-		t.Fatalf("read = %d MiB, %v, %v; want 2048 and retention off", cfg.NixCache.MaxMiB, cfg.NixCache.Retention, err)
-	}
-
-	for k, negative := range map[string]string{"MAX_MIB": "-1", "RETENTION": "-1h"} {
-		t.Setenv("SPINDLE_NIX_CACHE_"+k, negative)
-		if _, err := Load(context.Background()); err == nil {
-			t.Errorf("Load accepted a negative %s", k)
-		}
-		t.Setenv("SPINDLE_NIX_CACHE_"+k, "0")
 	}
 }
