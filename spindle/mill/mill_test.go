@@ -167,6 +167,7 @@ type reserveReply struct {
 	reason        string
 	failureClass  string
 	failureReason string
+	runBudget     uint32
 }
 
 func addReplyingCandidateSession(t *testing.T, m *Mill, nodeID string, labels []string, load float64, asked chan<- string, reply reserveReply) *millSession {
@@ -181,12 +182,13 @@ func addReplyingCandidateSession(t *testing.T, m *Mill, nodeID string, labels []
 			asked <- nodeID
 		}
 		sess.deliver(rs.GetLeaseId(), &millproto.Message{ReserveResult: &millv1.ReserveResult{
-			LeaseId:       rs.GetLeaseId(),
-			Accepted:      reply.accepted,
-			RejectReason:  reply.reason,
-			RejectClass:   reply.rejectClass,
-			FailureClass:  reply.failureClass,
-			FailureReason: reply.failureReason,
+			LeaseId:          rs.GetLeaseId(),
+			Accepted:         reply.accepted,
+			RejectReason:     reply.reason,
+			RejectClass:      reply.rejectClass,
+			FailureClass:     reply.failureClass,
+			FailureReason:    reply.failureReason,
+			RunBudgetSeconds: reply.runBudget,
 		}})
 		return nil
 	}))
@@ -1690,6 +1692,30 @@ func TestCleanupRetry(t *testing.T) {
 	m.mu.Unlock()
 	if stillRunning {
 		t.Fatal("lease still in memory after successful cleanup retry")
+	}
+}
+
+func TestSlotCarriesTheExecutorsRunBudget(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		seconds uint32
+		want    time.Duration
+	}{
+		{"executor sends its budget", 900, 15 * time.Minute},
+		{"older executor sends none", 0, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := New(discardLogger(), Config{TopK: 1, BidTimeout: time.Second})
+			addReplyingCandidateSession(t, m, "node-1", nil, 0, nil, reserveReply{accepted: true, runBudget: tt.seconds})
+			wid := models.WorkflowId{PipelineId: models.PipelineId("pipeline"), Name: "build"}
+			lease, err := m.bid(context.Background(), "dummy", wid, testWorkflow("build"))
+			if err != nil || lease == nil {
+				t.Fatalf("bid = %v, %v; want a lease", lease, err)
+			}
+			if got := (&millSlot{fleet: m, lease: lease}).RunBudget(); got != tt.want {
+				t.Fatalf("slot run budget = %s, want %s", got, tt.want)
+			}
+		})
 	}
 }
 

@@ -607,6 +607,7 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 		Accepted:                    true,
 		QuotaResources:              reportedResources(realEngine, wf),
 		SupportsMillTerminalMetrics: true,
+		RunBudgetSeconds:            uint32(models.WorkflowTimeBudget(realEngine.WorkflowTimeout()) / time.Second),
 	}})
 	accepted = true
 	e.pushSnapshotLocked()

@@ -56,8 +56,9 @@ type slotWait struct {
 }
 
 type echoEngine struct {
-	gate    chan slotWait
-	timeout time.Duration
+	gate       chan slotWait
+	timeout    time.Duration
+	slotBudget time.Duration
 
 	mu        sync.Mutex
 	secrets   map[string][]secrets.UnlockedSecret
@@ -85,6 +86,9 @@ func (e *echoEngine) InitWorkflow(twf workflow.WorkflowSpec, _ workflow.Pipeline
 
 func (e *echoEngine) AcquireWorkflowSlot(ctx context.Context, _ models.WorkflowId, wf *models.Workflow, _ AcquireMode) (WorkflowSlot, error) {
 	e.note("slot:" + wf.Name)
+	if e.slotBudget > 0 {
+		return budgetSlot(e.slotBudget), nil
+	}
 	if e.gate == nil {
 		return NoopSlot{}, nil
 	}
@@ -101,6 +105,11 @@ func (e *echoEngine) AcquireWorkflowSlot(ctx context.Context, _ models.WorkflowI
 		return nil, ctx.Err()
 	}
 }
+
+type budgetSlot time.Duration
+
+func (budgetSlot) Release()                   {}
+func (s budgetSlot) RunBudget() time.Duration { return time.Duration(s) }
 
 func (e *echoEngine) SetupWorkflow(context.Context, models.WorkflowId, *models.Workflow, models.WorkflowLogger) error {
 	return nil
@@ -426,6 +435,35 @@ func TestIDTokenIsMintedPerWorkflowOnceItHoldsItsSlot(t *testing.T) {
 	}
 	if !slices.Contains(audiences, "aud-first") || !slices.Contains(audiences, "aud-second") {
 		t.Fatalf("minted for audiences %v, want each workflow's own", audiences)
+	}
+}
+
+func TestIDTokenLivesAsLongAsTheSlotsRunBudget(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		slotBudget time.Duration
+		wantMinted time.Duration
+	}{
+		{"shorter than the engine timeout", 15 * time.Minute, 15 * time.Minute},
+		{"longer than the engine timeout", 2 * time.Hour, time.Hour},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			eng := newEchoEngine()
+			eng.timeout = time.Hour
+			eng.slotBudget = tt.slotBudget
+			var minted time.Duration
+			runEchoPipelineRecords(t, eng, &models.Pipeline{
+				RepoDid:       "did:plc:boltless",
+				TrustedSource: true,
+				MintIDToken: func(budget time.Duration, _ string) (string, error) {
+					minted = budget
+					return testRunToken, nil
+				},
+			}, audienceRecord("build", "vault"))
+			if minted != tt.wantMinted {
+				t.Fatalf("id token minted for %s, want %s", minted, tt.wantMinted)
+			}
+		})
 	}
 }
 

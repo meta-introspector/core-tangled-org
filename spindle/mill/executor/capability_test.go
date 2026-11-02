@@ -187,6 +187,9 @@ func TestHandleReserveKeepsTriggerMetadataForExecution(t *testing.T) {
 	if result == nil || !result.GetAccepted() {
 		t.Fatalf("ReserveResult = %+v, want accepted", result)
 	}
+	if got := result.GetRunBudgetSeconds(); got != 7*60 {
+		t.Fatalf("run budget = %ds, want the engine's 7 minutes", got)
+	}
 	res := e.active["lease-1"]
 	if res == nil || res.pipeline.TriggerMetadata == nil || res.pipeline.TriggerMetadata.Push == nil {
 		t.Fatal("reservation dropped trigger metadata")
