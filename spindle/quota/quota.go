@@ -104,8 +104,12 @@ type ReserveRequest struct {
 	Key       string
 	Identity  Identity
 	Resources Resources
-	// soft limits when set: an object over a limit is refused, and nothing new goes past twice a limit
 	NixObject *NixObject
+}
+
+// cache an evictor trims gets soft limits: an object over a limit is refused, and nothing new goes past twice a limit
+func (r ReserveRequest) Soft() bool {
+	return r.NixObject != nil || r.Kind == KindGenericCache
 }
 
 type NixUseRecorder interface {
