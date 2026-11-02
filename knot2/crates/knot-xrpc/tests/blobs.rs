@@ -596,3 +596,66 @@ async fn pull_attachments_live_on_the_ticket_not_the_patch() {
         "The ticket record lists the exact blob it was written with: {served}"
     );
 }
+
+#[tokio::test]
+async fn an_artifact_keeps_its_blob_listed_and_past_the_sweep() {
+    let world = World::new();
+    let (did, _bare, _work) = empty_repo(&world, &RepoName::new("anemone").unwrap());
+    enable_chain(&world, &did);
+    let repo = did.as_str().to_owned();
+
+    let (status, uploaded) = upload_as(&world, &did, PNG, "application/octet-stream").await;
+    assert_eq!(status, StatusCode::OK, "{uploaded}");
+    let (status, written) = post_as(
+        &world,
+        &nsid("com.atproto.repo.createRecord"),
+        &owner(),
+        &ServiceDid::new(&repo).unwrap(),
+        json!({
+            "repo": repo,
+            "collection": "org.tangled.repo.artifact",
+            "record": {
+                "$type": "org.tangled.repo.artifact",
+                "subject": { "$type": "org.tangled.git.oid", "oid": "1".repeat(40) },
+                "name": "kelp-1.0.png",
+                "artifact": uploaded["blob"],
+                "createdAt": "2026-09-30T00:00:00Z",
+            },
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{written}");
+
+    let (status, listed) = get_json(
+        &world,
+        &format!("/xrpc/com.atproto.sync.listBlobs?did={repo}"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(common::listed_cids(&listed), vec![blob_cid_link(PNG)]);
+
+    let path = aged_blob_path(&world, &did, PNG);
+    let aged = std::time::UNIX_EPOCH + std::time::Duration::from_secs(3_600);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_modified(aged)
+        .unwrap();
+    let git = world.state.layout.open(&did).unwrap();
+    let roots = world.state.blobs.live_roots(&git, &did).unwrap();
+    let swept = world
+        .state
+        .lfs
+        .handle
+        .store
+        .sweep_unreferenced(
+            &did,
+            &roots,
+            std::time::Duration::from_secs(14 * 86_400),
+            std::time::SystemTime::now(),
+        )
+        .unwrap();
+    assert_eq!(swept.objects, 0, "An artifact's blob is referenced.");
+    assert!(path.exists());
+}

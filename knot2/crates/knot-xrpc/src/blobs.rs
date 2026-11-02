@@ -328,6 +328,16 @@ impl AttachmentIndex {
     }
 }
 
+fn blob_ref(blob: &Ipld) -> Option<BlobCid> {
+    match blob {
+        Ipld::Map(fields) => match fields.get("ref") {
+            Some(Ipld::Link(cid)) => BlobCid::new(*cid),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 fn blob_cids_of(record: &Ipld) -> Vec<BlobCid> {
     let Ipld::Map(fields) = record else {
         return Vec::new();
@@ -339,7 +349,8 @@ fn blob_cids_of(record: &Ipld) -> Vec<BlobCid> {
             _ => None,
         })
         .into_iter();
-    fields
+    let artifact = fields.get("artifact").and_then(blob_ref);
+    let listed = fields
         .get("blobs")
         .into_iter()
         .chain(markup_blobs)
@@ -351,16 +362,10 @@ fn blob_cids_of(record: &Ipld) -> Vec<BlobCid> {
             Ipld::Map(blob) => blob
                 .get("image")
                 .or_else(|| blob.get("video"))
-                .and_then(|inner| match inner {
-                    Ipld::Map(fields) => match fields.get("ref") {
-                        Some(Ipld::Link(cid)) => BlobCid::new(*cid),
-                        _ => None,
-                    },
-                    _ => None,
-                }),
+                .and_then(blob_ref),
             _ => None,
-        })
-        .collect()
+        });
+    artifact.into_iter().chain(listed).collect()
 }
 
 fn apply_frame(
