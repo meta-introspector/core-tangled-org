@@ -3,12 +3,12 @@
 	import GitFork from "$icon/git-fork";
 	import PanelHeader from "#lib/components/repo/PanelHeader.svelte";
 	import ForkList from "#lib/components/repo/ForkList.svelte";
-	import Bones from "#lib/components/ui/Bones.svelte";
+	import { Skeleton } from "skullet/svelte";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import ListPanel from "#lib/components/ui/ListPanel.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import RoutePagination from "#lib/components/ui/RoutePagination.svelte";
-	import bonesForkListSkeletonFixture from "#lib/bones/bones-forklist--skeleton-fixture.bones.json";
+	import { skeletonForks } from "#lib/components/repo/ForkList.samples.ts";
 
 	let { data } = $props();
 </script>
@@ -16,7 +16,9 @@
 <ListPanel>
 	<Pending key={page.url.search}>
 		{#snippet skeleton()}
-			<Bones capture={bonesForkListSkeletonFixture} />
+			<Skeleton loading>
+				<ForkList forks={skeletonForks} />
+			</Skeleton>
 		{/snippet}
 		{@const forks = await data.forks}
 		<h2 class="p-md">

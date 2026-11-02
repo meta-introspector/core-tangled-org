@@ -1,10 +1,9 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor, within } from "storybook/test";
-	import repoReadmeRenderedSanitizedHtml from "#lib/bones/repo-readme--rendered-sanitized-html.bones.json";
-	import repoRepoindexviewPanelSkeletonFixture from "#lib/bones/repo-repoindexview--panel-skeleton-fixture.bones.json";
 	import type { loadRepoIndex } from "#lib/server/repoIndex.ts";
 	import { pipelinesByCommitHash } from "#fixtures/pipelines.ts";
+	import { skeletonIndexContent } from "#lib/components/repo/RepoIndexPanel.samples.ts";
 	import RepoIndexView from "#lib/components/repo/RepoIndexView.svelte";
 	import type { RepoInfo } from "#lib/components/repo/types.ts";
 
@@ -93,77 +92,13 @@
 	});
 
 	const data = indexData();
-	// the tree column has to reach the bottom of the commit column, or the grid
-	// stretches it and the skeleton shows a hole under the last row
-	const skeletonFiles: IndexContent["files"] = [
-		{ name: "api", kind: "directory", size: 0 },
-		{ name: "appview", kind: "directory", size: 0 },
-		{ name: "bobbin", kind: "directory", size: 0 },
-		{ name: "cmd", kind: "directory", size: 0 },
-		{ name: "crates", kind: "directory", size: 0 },
-		{ name: "docs", kind: "directory", size: 0 },
-		{ name: "knotserver", kind: "directory", size: 0 },
-		{ name: "lexicons", kind: "directory", size: 0 },
-		{ name: "nix", kind: "directory", size: 0 },
-		{ name: "ogre", kind: "directory", size: 0 },
-		{ name: "spindle", kind: "directory", size: 0 },
-		{ name: "sqlite", kind: "directory", size: 0 },
-		{ name: "types", kind: "directory", size: 0 },
-		{ name: "web", kind: "directory", size: 0 },
-		{ name: ".gitignore", kind: "file", size: 142 },
-		{ name: "AGENTS.md", kind: "file", size: 1842 },
-		{ name: "Cargo.lock", kind: "file", size: 96430 },
-		{ name: "Cargo.toml", kind: "file", size: 1204 },
-		{ name: "LICENSE", kind: "file", size: 1067 },
-		{ name: "README.md", kind: "file", size: 4280 },
-		{ name: "buf.yaml", kind: "file", size: 331 },
-		{ name: "flake.lock", kind: "file", size: 12048 },
-		{ name: "flake.nix", kind: "file", size: 5327 },
-		{ name: "go.mod", kind: "file", size: 1860 },
-		{ name: "go.sum", kind: "file", size: 41122 },
-		{ name: "rust-toolchain.toml", kind: "file", size: 208 }
-	];
-	const skeletonCommits = Array.from({ length: 10 }, (_, index) => {
-		const commit = commits[index % commits.length]!;
-		const prefix = String(index).repeat(8);
-		return { ...commit, hash: `${prefix}${commit.hash}`.slice(0, 40), shortHash: prefix };
-	});
-	const skeletonBranches: IndexContent["branches"] = [
-		{
-			name: "main",
-			hash: skeletonCommits[0]!.hash,
-			when: skeletonCommits[0]!.when,
-			isDefault: true
-		}
-	];
-	const skeletonTags: IndexContent["tags"] = [];
-	const skeletonReadme = `# Tangled
-
-A social-enabled git collaboration platform built on atproto. Tangled connects repositories, issues, pull requests, and continuous integration without giving one forge control of the network.
-
-## Development
-
-The web client, appview, knot, spindle, and bobbin live together so protocol and interface changes can be tested as one system.
-`;
-	const skeletonContent: Partial<IndexContent> = {
-		files: skeletonFiles,
-		commits: skeletonCommits,
-		branches: skeletonBranches,
-		totalBranches: skeletonBranches.length,
-		tags: skeletonTags,
-		totalTags: skeletonTags.length,
-		refs: { branches: ["main"], tags: [] }
-	};
-	const skeletonData = indexData({
-		...skeletonContent,
-		readme: { filename: "README.md", contents: skeletonReadme }
-	});
-	const panelSkeletonData = indexData({ ...skeletonContent, readme: null });
+	const skeletonData = indexData(skeletonIndexContent);
+	const panelSkeletonData = indexData({ ...skeletonIndexContent, readme: null });
 	let releasePanel!: () => void;
 	const stableTransitionData: IndexData = {
 		...indexData(),
 		content: new Promise<IndexContent>((resolve) => {
-			releasePanel = () => resolve({ ...content, ...skeletonContent });
+			releasePanel = () => resolve(skeletonIndexContent);
 		})
 	};
 	const emptyData = indexData(
@@ -244,19 +179,10 @@ The web client, appview, knot, spindle, and bobbin live together so protocol and
 	name="Stable skeleton transition"
 	args={{ data: stableTransitionData }}
 	play={async ({ canvasElement }) => {
-		await waitFor(() =>
-			expect(canvasElement.querySelectorAll(".bone-pulse").length).toBeGreaterThan(0)
-		);
-		const expectedHeight =
-			repoRepoindexviewPanelSkeletonFixture.breakpoints["1024"].height +
-			16 +
-			repoReadmeRenderedSanitizedHtml.breakpoints["1024"].height;
+		const reveals = () => canvasElement.querySelectorAll<HTMLElement>("[skullet-reveal]");
+		await waitFor(() => expect(reveals().length).toBe(2));
 		const before = canvasElement.getBoundingClientRect().height;
-		const readmeBefore = canvasElement
-			.querySelector<HTMLElement>('[aria-hidden="true"].mt-md')
-			?.getBoundingClientRect();
-		await expect(before).toBe(expectedHeight);
-		await expect(readmeBefore).toBeDefined();
+		const readmeBefore = reveals()[1]!.getBoundingClientRect();
 
 		releasePanel();
 		const canvas = within(canvasElement);
@@ -266,12 +192,9 @@ The web client, appview, knot, spindle, and bobbin live together so protocol and
 				Math.abs(canvasElement.getBoundingClientRect().height - before)
 			).toBeLessThanOrEqual(1)
 		);
-		const readmeAfter = canvasElement
-			.querySelector<HTMLElement>('[aria-hidden="true"].mt-md')
-			?.getBoundingClientRect();
-		await expect(readmeAfter).toBeDefined();
-		await expect(Math.abs(readmeAfter!.top - readmeBefore!.top)).toBeLessThanOrEqual(1);
-		await expect(Math.abs(readmeAfter!.height - readmeBefore!.height)).toBeLessThanOrEqual(1);
+		const readmeAfter = reveals()[reveals().length - 1]!.getBoundingClientRect();
+		await expect(Math.abs(readmeAfter.top - readmeBefore.top)).toBeLessThanOrEqual(1);
+		await expect(Math.abs(readmeAfter.height - readmeBefore.height)).toBeLessThanOrEqual(1);
 	}}
 />
 <Story name="Empty repository" asChild parameters={{ auth: false }}>

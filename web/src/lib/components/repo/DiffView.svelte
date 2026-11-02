@@ -45,9 +45,9 @@
 	import type { RepoDiff, RepoDiffDeps } from "#lib/api/repoDiff.ts";
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
-	import repoDiffviewSkeletonFixture from "#lib/bones/repo-diffview--skeleton-fixture.bones.json";
-	import repoDiffviewSkeletonFixtureCollapsed from "#lib/bones/repo-diffview--skeleton-fixture-collapsed.bones.json";
-	import Bones from "#lib/components/ui/Bones.svelte";
+	import { Skeleton } from "skullet/svelte";
+	import { deps as sampleDeps, skeletonDiff } from "#lib/components/repo/DiffView.samples.ts";
+	import DiffView from "#lib/components/repo/DiffView.svelte";
 	import ResizeHandle from "#lib/components/ui/ResizeHandle.svelte";
 	import { plural } from "#lib/format.ts";
 	import LineSearch from "#lib/components/lines/LineSearch.svelte";
@@ -230,72 +230,132 @@
 
 <svelte:window {onkeydown} />
 
-{#if loading && !diff}
-	<Bones
-		capture={treeCollapsed ? repoDiffviewSkeletonFixtureCollapsed : repoDiffviewSkeletonFixture}
-	/>
-{:else}
-	<div bind:this={shell} class:select-none={resizing}>
-		<Card
-			padding="none"
-			class="sticky top-0 flex max-h-[calc(100svh-var(--dock-bottom,0px))] px-xs py-px"
-		>
-			<!-- file tree -->
-			{#if treeOpen && wide.current}
-				<div
-					class="hidden min-h-0 shrink-0 justify-end sm:flex"
-					transition:revealWidth={{
-						duration: prefersReducedMotion.current ? 0 : RAIL_DURATION,
-						easing: railEasing
-					}}
-				>
-					<div class="flex min-h-0 shrink-0 gap-xs pr-xs">
-						<aside
-							class="flex min-h-0 w-(--tree-width) shrink-0 flex-col"
-							style:--tree-width="{treeWidth}px"
-						>
-							<div class="flex min-h-12 items-center bg-background-default py-xs">
+<Skeleton loading={loading && !diff}>
+	{#if loading && !diff}
+		<DiffView deps={sampleDeps} diff={skeletonDiff} treeCollapsed={!treeOpen} {diffStyle} />
+	{:else}
+		<div bind:this={shell} class:select-none={resizing}>
+			<Card
+				padding="none"
+				class="sticky top-0 flex max-h-[calc(100svh-var(--dock-bottom,0px))] px-xs py-px"
+			>
+				<!-- file tree -->
+				{#if treeOpen && wide.current}
+					<div
+						class="hidden min-h-0 shrink-0 justify-end sm:flex"
+						transition:revealWidth={{
+							duration: prefersReducedMotion.current ? 0 : RAIL_DURATION,
+							easing: railEasing
+						}}
+					>
+						<div class="flex min-h-0 shrink-0 gap-xs pr-xs">
+							<aside
+								class="flex min-h-0 w-(--tree-width) shrink-0 flex-col"
+								style:--tree-width="{treeWidth}px"
+							>
+								<div class="flex min-h-12 items-center bg-background-default py-xs">
+									<Button
+										icon={PanelLeftClose}
+										title="Collapse file tree"
+										onclick={() => setTreeOpen(false)}
+										variant="ghost"
+										size="small"
+									/>
+								</div>
+								<div
+									class="min-h-0 shrink grow basis-auto scrollbar-gutter-stable overflow-y-auto"
+								>
+									{#if diff}
+										<DiffFileTree files={diff.files} onSelect={jumpToFile} />
+									{/if}
+								</div>
+							</aside>
+							<ResizeHandle
+								bind:width={treeWidth}
+								bind:resizing
+								min={TREE_MIN_WIDTH}
+								max={TREE_MAX_WIDTH}
+								resetTo={TREE_WIDTH}
+								side="before"
+							/>
+						</div>
+					</div>
+				{/if}
+				<!-- diffs: a sized flex column, so the scroller takes exactly the room the
+			     toolbar leaves -->
+				<div class="flex min-h-0 min-w-0 flex-1 flex-col">
+					<div
+						class="relative z-10 flex flex-col gap-sm bg-background-default py-xs sm:hidden"
+					>
+						<div class="flex items-center justify-between gap-xs">
+							<div class="flex items-center gap-xs">
+								{#if diff}
+									<DiffStatPill stat={diff.stat} />
+									<span
+										data-testid="changedFilesCount"
+										data-count={diff.files.length}
+										class="text-foreground-muted"
+									>
+										{diff.files.length} changed {plural(
+											diff.files.length,
+											"file",
+											"files"
+										)}
+									</span>
+								{/if}
+							</div>
+							<div class="flex items-center gap-xs">
+								{@render download("regular")}
 								<Button
-									icon={PanelLeftClose}
-									title="Collapse file tree"
-									onclick={() => setTreeOpen(false)}
+									icon={ListTree}
+									disabled={!diff}
+									onclick={() => (treeSheetOpen = true)}
+								>
+									Tree
+								</Button>
+							</div>
+						</div>
+						<div class="flex items-center gap-xs">
+							{@render styleSwitch("regular", "")}
+							<Button
+								icon={allOpen ? FoldVertical : UnfoldVertical}
+								title={allOpen ? "Collapse all" : "Expand all"}
+								onclick={() => setAllOpen(!allOpen)}
+							/>
+							{#if searchable}
+								<Button
+									icon={Search}
+									title="Find in diff"
+									onclick={() => finder.show()}
+								/>
+							{/if}
+							<Toggle bind:checked={() => wrap, setWrap} class="ml-auto pr-xs"
+								>Wrap</Toggle
+							>
+						</div>
+					</div>
+					<!-- nowrap: a wrapped toolbar grows past the space the file
+				     headers dock under. the button labels drop out below the width
+				     where the full toolbar still fits on that one line -->
+					<div
+						class="@container/toolbar relative z-10 flex min-h-12 flex-nowrap items-center justify-between gap-xs bg-background-default py-xs max-sm:hidden"
+					>
+						<div class={["flex items-center gap-sm", treeOpen && "pl-2xs"]}>
+							{#if !treeOpen}
+								<Button
+									title="Expand file tree"
+									icon={ListTree}
+									onclick={() => setTreeOpen(true)}
 									variant="ghost"
 									size="small"
 								/>
-							</div>
-							<div
-								class="min-h-0 shrink grow basis-auto scrollbar-gutter-stable overflow-y-auto"
-							>
-								{#if diff}
-									<DiffFileTree files={diff.files} onSelect={jumpToFile} />
-								{/if}
-							</div>
-						</aside>
-						<ResizeHandle
-							bind:width={treeWidth}
-							bind:resizing
-							min={TREE_MIN_WIDTH}
-							max={TREE_MAX_WIDTH}
-							resetTo={TREE_WIDTH}
-							side="before"
-						/>
-					</div>
-				</div>
-			{/if}
-			<!-- diffs: a sized flex column, so the scroller takes exactly the room the
-		     toolbar leaves -->
-			<div class="flex min-h-0 min-w-0 flex-1 flex-col">
-				<div
-					class="relative z-10 flex flex-col gap-sm bg-background-default py-xs sm:hidden"
-				>
-					<div class="flex items-center justify-between gap-xs">
-						<div class="flex items-center gap-xs">
+							{/if}
 							{#if diff}
-								<DiffStatPill stat={diff.stat} />
+								<DiffStatPill stat={diff.stat} size="small" />
 								<span
 									data-testid="changedFilesCount"
 									data-count={diff.files.length}
-									class="text-foreground-muted"
+									class="typography-paragraph-small text-foreground-muted"
 								>
 									{diff.files.length} changed {plural(
 										diff.files.length,
@@ -306,152 +366,100 @@
 							{/if}
 						</div>
 						<div class="flex items-center gap-xs">
-							{@render download("regular")}
 							<Button
-								icon={ListTree}
-								disabled={!diff}
-								onclick={() => (treeSheetOpen = true)}
-							>
-								Tree
-							</Button>
-						</div>
-					</div>
-					<div class="flex items-center gap-xs">
-						{@render styleSwitch("regular", "")}
-						<Button
-							icon={allOpen ? FoldVertical : UnfoldVertical}
-							title={allOpen ? "Collapse all" : "Expand all"}
-							onclick={() => setAllOpen(!allOpen)}
-						/>
-						{#if searchable}
-							<Button
-								icon={Search}
-								title="Find in diff"
-								onclick={() => finder.show()}
-							/>
-						{/if}
-						<Toggle bind:checked={() => wrap, setWrap} class="ml-auto pr-xs"
-							>Wrap</Toggle
-						>
-					</div>
-				</div>
-				<!-- nowrap: a wrapped toolbar grows past the space the file
-			     headers dock under. the button labels drop out below the width
-			     where the full toolbar still fits on that one line -->
-				<div
-					class="@container/toolbar relative z-10 flex min-h-12 flex-nowrap items-center justify-between gap-xs bg-background-default py-xs max-sm:hidden"
-				>
-					<div class={["flex items-center gap-sm", treeOpen && "pl-2xs"]}>
-						{#if !treeOpen}
-							<Button
-								title="Expand file tree"
-								icon={ListTree}
-								onclick={() => setTreeOpen(true)}
+								icon={allOpen ? FoldVertical : UnfoldVertical}
+								title={allOpen ? "Collapse lines" : "Expand lines"}
+								onclick={() => setAllOpen(!allOpen)}
 								variant="ghost"
 								size="small"
-							/>
-						{/if}
-						{#if diff}
-							<DiffStatPill stat={diff.stat} size="small" />
-							<span
-								data-testid="changedFilesCount"
-								data-count={diff.files.length}
-								class="typography-paragraph-small text-foreground-muted"
+								class={iconOnlyNarrow}
 							>
-								{diff.files.length} changed {plural(
-									diff.files.length,
-									"file",
-									"files"
-								)}
-							</span>
-						{/if}
-					</div>
-					<div class="flex items-center gap-xs">
-						<Button
-							icon={allOpen ? FoldVertical : UnfoldVertical}
-							title={allOpen ? "Collapse lines" : "Expand lines"}
-							onclick={() => setAllOpen(!allOpen)}
-							variant="ghost"
-							size="small"
-							class={iconOnlyNarrow}
-						>
-							<span class="hidden @min-[42rem]/toolbar:inline"
-								>{allOpen ? "Collapse" : "Expand"}</span
+								<span class="hidden @min-[42rem]/toolbar:inline"
+									>{allOpen ? "Collapse" : "Expand"}</span
+								>
+							</Button>
+							{@render download("small")}
+							<Toggle
+								bind:checked={() => wrap, setWrap}
+								size="small"
+								class="pr-xs pl-2xs">Wrap</Toggle
 							>
-						</Button>
-						{@render download("small")}
-						<Toggle bind:checked={() => wrap, setWrap} size="small" class="pr-xs pl-2xs"
-							>Wrap</Toggle
-						>
-						{@render styleSwitch("small", iconOnlyNarrow)}
+							{@render styleSwitch("small", iconOnlyNarrow)}
+						</div>
 					</div>
-				</div>
-				{#if finder.open && searchable}
-					<LineSearch
-						label="Find in diff"
-						bind:query={finder.query}
-						bind:input={finder.input}
-						total={finder.matches.length}
-						current={finder.current}
-						onstep={(delta) => finder.step(delta)}
-						onclose={() => finder.close()}
-						class="relative z-10 pb-xs"
-					/>
-				{/if}
-				{#if error}
-					<div
-						class="mb-xs flex min-h-32 items-center justify-center rounded-md border border-border-danger bg-background-danger-subtle p-md typography-paragraph-regular text-foreground-danger"
-					>
-						<span>{error}</span>
-					</div>
-				{:else if diff && diff.files.length > 0}
-					<!-- a new diff gets a fresh fill pool by teardown, so a version switch
-			     cannot show the previous version's text under a repeated file path -->
-					{#key diff}
-						<!-- a held diff gives way to the next one with a fade, not a skeleton -->
+					{#if finder.open && searchable}
+						<LineSearch
+							label="Find in diff"
+							bind:query={finder.query}
+							bind:input={finder.input}
+							total={finder.matches.length}
+							current={finder.current}
+							onstep={(delta) => finder.step(delta)}
+							onclose={() => finder.close()}
+							class="relative z-10 pb-xs"
+						/>
+					{/if}
+					{#if error}
 						<div
-							class="flex min-h-0 shrink grow basis-auto flex-col"
-							in:fade={{
-								duration: prefersReducedMotion.current ? 0 : CROSSFADE_DURATION,
-								easing: crossfadeEasing
-							}}
+							class="mb-xs flex min-h-32 items-center justify-center rounded-md border border-border-danger bg-background-danger-subtle p-md typography-paragraph-regular text-foreground-danger"
 						>
-							<DiffFiles
-								{deps}
-								{diff}
-								{blobUrl}
-								{diffStyle}
-								{wrap}
-								{patch}
-								{dockTop}
-								onScrollExtent={(max) => (diffScroll = max)}
-								bind:this={files}
-								{isOpen}
-								onSetOpen={(key, open) => (openStates[key] = open)}
-								patchUrl={patchUrl ?? downloadUrls?.diff}
-								{linkLines}
-								{onQuoteLines}
-								matches={finder.matches}
-								current={finder.current}
+							<span>{error}</span>
+						</div>
+					{:else if diff && diff.files.length > 0}
+						<!-- a new diff gets a fresh fill pool by teardown, so a version switch
+				     cannot show the previous version's text under a repeated file path -->
+						{#key diff}
+							<!-- a held diff gives way to the next one with a fade, not a skeleton -->
+							<div
+								class="flex min-h-0 shrink grow basis-auto flex-col"
+								in:fade={{
+									duration: prefersReducedMotion.current ? 0 : CROSSFADE_DURATION,
+									easing: crossfadeEasing
+								}}
+							>
+								<DiffFiles
+									{deps}
+									{diff}
+									{blobUrl}
+									{diffStyle}
+									{wrap}
+									{patch}
+									{dockTop}
+									onScrollExtent={(max) => (diffScroll = max)}
+									bind:this={files}
+									{isOpen}
+									onSetOpen={(key, open) => (openStates[key] = open)}
+									patchUrl={patchUrl ?? downloadUrls?.diff}
+									{linkLines}
+									{onQuoteLines}
+									matches={finder.matches}
+									current={finder.current}
+								/>
+							</div>
+						{/key}
+					{:else if diff}
+						<EmptyState
+							class="mb-xs min-h-32"
+							message="No change between two revisions."
+						/>
+					{:else}
+						<div
+							class="mb-xs flex min-h-32 items-center justify-center text-foreground-subtle"
+						>
+							<LoaderCircle
+								class="inline-flex size-4 animate-spin"
+								aria-hidden="true"
 							/>
 						</div>
-					{/key}
-				{:else if diff}
-					<EmptyState class="mb-xs min-h-32" message="No change between two revisions." />
-				{:else}
-					<div
-						class="mb-xs flex min-h-32 items-center justify-center text-foreground-subtle"
-					>
-						<LoaderCircle class="inline-flex size-4 animate-spin" aria-hidden="true" />
-					</div>
-				{/if}
-			</div>
-		</Card>
-		<div aria-hidden="true" style:height="{diffScroll}px"></div>
-	</div>
-	{#if diff}
-		<Modal drawer bind:open={treeSheetOpen}>
-			<DiffFileTree files={diff.files} onSelect={selectFromSheet} />
-		</Modal>
+					{/if}
+				</div>
+			</Card>
+			<div aria-hidden="true" style:height="{diffScroll}px"></div>
+		</div>
+		{#if diff}
+			<Modal drawer bind:open={treeSheetOpen}>
+				<DiffFileTree files={diff.files} onSelect={selectFromSheet} />
+			</Modal>
+		{/if}
 	{/if}
-{/if}
+</Skeleton>

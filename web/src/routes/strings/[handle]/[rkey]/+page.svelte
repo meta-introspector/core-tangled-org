@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import Bones from "#lib/components/ui/Bones.svelte";
+	import { Skeleton } from "skullet/svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
-	import stringViewCode from "#lib/bones/strings-stringview--code-file.bones.json";
+	import StringView from "#lib/components/strings/StringView.svelte";
+	import { codeBlob, codeRecord } from "#lib/components/strings/StringView.samples.ts";
 	import StringPageContent from "#routes/strings/[handle]/[rkey]/StringPageContent.svelte";
 	import { repoMarkupContext } from "#lib/markup/pageContext.ts";
 
@@ -13,7 +14,20 @@
 	<Pending>
 		{#snippet skeleton()}
 			<div class="mx-auto w-full max-w-page py-xl">
-				<Bones capture={stringViewCode} />
+				<Skeleton loading>
+					<StringView
+						ownerHandle="alice.tangled.org"
+						ownerDid="did:plc:alice"
+						rkey="3l7abc"
+						string={codeRecord}
+						blob={codeBlob}
+						isOwner
+						uri="at://did:plc:alice/org.tangled.snippet.string/3l7abc"
+						starCount={5}
+						viewerStarRkey={null}
+						markup={repoMarkupContext("strings/alice.tangled.org", "3l7abc")}
+					/>
+				</Skeleton>
 			</div>
 		{/snippet}
 		<StringPageContent

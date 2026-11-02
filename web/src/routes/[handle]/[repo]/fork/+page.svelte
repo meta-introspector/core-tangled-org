@@ -1,7 +1,7 @@
 <script lang="ts">
-	import repoRepoforkformSkeletonFixture from "#lib/bones/repo-repoforkform--skeleton-fixture.bones.json";
+	import { Skeleton } from "skullet/svelte";
 	import RepoForkForm from "#lib/components/repo/RepoForkForm.svelte";
-	import Bones from "#lib/components/ui/Bones.svelte";
+	import { repo as sampleRepo } from "#lib/components/repo/RepoForkForm.samples.ts";
 	import Pending from "#lib/components/ui/Pending.svelte";
 
 	let { data } = $props();
@@ -9,7 +9,13 @@
 
 <Pending>
 	{#snippet skeleton()}
-		<Bones capture={repoRepoforkformSkeletonFixture} />
+		<Skeleton loading>
+			<RepoForkForm
+				repo={sampleRepo}
+				bobbinUrl={data.publicConfig.bobbinUrl}
+				delegationDid={data.publicConfig.delegationDid}
+			/>
+		</Skeleton>
 	{/snippet}
 	{@const repo = await data.repo}
 	<RepoForkForm

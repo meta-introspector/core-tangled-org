@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SettingsSkeleton from "#lib/components/settings/SettingsSkeleton.svelte";
 	import { page } from "$app/state";
 	import { guardUnsavedChanges } from "#lib/unsavedChanges.ts";
 	import { agentActingAs } from "#lib/api/actAs.ts";
@@ -21,8 +22,6 @@
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Radio from "#lib/components/ui/Radio.svelte";
 	import Select from "#lib/components/ui/Select.svelte";
-	import Bones from "#lib/components/ui/Bones.svelte";
-	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import SettingsBlock from "#lib/components/settings/SettingsBlock.svelte";
@@ -192,7 +191,7 @@
 
 <Pending>
 	{#snippet skeleton()}
-		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
+		<SettingsSkeleton />
 	{/snippet}
 	{@const repo = await data.repo}
 	{@const branchNames = await data.branches}
@@ -231,7 +230,7 @@
 		</SettingsBlock>
 	{:else if loaded.loading || loaded.data === null}
 		<SettingsList>
-			<Bones capture={settingsSettingspanelContentSkeletonFixture} />
+			<SettingsSkeleton />
 		</SettingsList>
 	{:else if !owner}
 		<SettingsEmpty message="The sites settings panel is limited to the repository owner." />

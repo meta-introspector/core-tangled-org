@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SettingsSkeleton from "#lib/components/settings/SettingsSkeleton.svelte";
 	import Users from "$icon/users";
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import OverviewTab from "#lib/components/profile/tabs/OverviewTab.svelte";
@@ -10,33 +11,52 @@
 	import OrganizationOverviewTab from "#lib/components/profile/organization/OrganizationOverviewTab.svelte";
 	import OrganizationSettingsTab from "#routes/[handle]/settings/OrganizationSettingsTab.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
-	import Bones from "#lib/components/ui/Bones.svelte";
+	import { Skeleton } from "skullet/svelte";
 	import PagedListSkeleton from "#lib/components/profile/PagedListSkeleton.svelte";
 	import RepoSearchForm from "#lib/components/profile/RepoSearchForm.svelte";
 	import { PROFILE_PAGE_LIMIT } from "#lib/components/profile/pages.ts";
-	import profileFollowcardBordered from "#lib/bones/profile-followcard--bordered.bones.json";
-	import profileNetworkvouchesManyVouches from "#lib/bones/profile-networkvouches--many-vouches.bones.json";
-	import profileOverviewtabSkeletonFixture from "#lib/bones/profile-overviewtab--skeleton-fixture.bones.json";
-	import profileStringcardDefault from "#lib/bones/profile-stringcard--default.bones.json";
-	import repoRepocardWithStarButton from "#lib/bones/repo-repocard--with-star-button.bones.json";
-	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
+	import { pageRows } from "#lib/components/profile/pagination.svelte.ts";
+	import type { ProfileCounts } from "#lib/components/profile/types.ts";
+	import { getProfileCounts } from "#lib/components/profile/counts.svelte.ts";
+	import NetworkVouchesSkeleton from "#lib/components/profile/NetworkVouchesSkeleton.svelte";
+	import FollowCard from "#lib/components/profile/FollowCard.svelte";
+	import StringCard from "#lib/components/profile/StringCard.svelte";
+	import RepoCard from "#lib/components/repo/RepoCard.svelte";
+	import { listView } from "#lib/components/profile/listView.svelte.ts";
+	import { pinned, activity } from "#lib/components/profile/tabs/OverviewTab.samples.ts";
+	import { person } from "#lib/components/profile/FollowCard.samples.ts";
+	import { entry } from "#lib/components/profile/StringCard.samples.ts";
+	import { repo } from "#lib/components/repo/RepoCard.samples.ts";
 
 	let { data } = $props();
+
+	const profileCounts = getProfileCounts();
+	const rows = (name: keyof ProfileCounts) =>
+		pageRows(data.page ?? 1, PROFILE_PAGE_LIMIT, profileCounts?.value[name]);
 </script>
 
-{#snippet peopleSkeleton(title: string)}
-	<PagedListSkeleton
-		{title}
-		icon={Users}
-		rowCapture={profileFollowcardBordered}
-		rows={PROFILE_PAGE_LIMIT}
-	/>
+{#snippet personRow()}
+	<FollowCard person={{ ...person, isSelf: false }} border={true} />
+{/snippet}
+
+{#snippet repoRow()}
+	<RepoCard {repo} uniformHeight layout={listView.current === "cards" ? "card" : "row"} />
+{/snippet}
+
+{#snippet stringRow()}
+	<StringCard {entry} layout={listView.current === "cards" ? "card" : "row"} />
+{/snippet}
+
+{#snippet peopleSkeleton(title: string, count: number)}
+	<PagedListSkeleton {title} icon={Users} row={personRow} rows={count} />
 {/snippet}
 
 {#if data.tab === "overview"}
 	<Pending>
 		{#snippet skeleton()}
-			<Bones capture={profileOverviewtabSkeletonFixture} />
+			<Skeleton loading>
+				<OverviewTab {pinned} {activity} handle="wren.tngl.sh" actor="wren.tngl.sh" />
+			</Skeleton>
 		{/snippet}
 		{@const identity = await data.identity}
 		{@const profile = await data.profile}
@@ -58,12 +78,7 @@
 {:else if data.tab === "repos"}
 	<Pending key={data.repos}>
 		{#snippet skeleton()}
-			<PagedListSkeleton
-				title="Repositories"
-				switchable
-				rowCapture={repoRepocardWithStarButton}
-				rows={PROFILE_PAGE_LIMIT}
-			>
+			<PagedListSkeleton title="Repositories" switchable row={repoRow} rows={rows("repos")}>
 				{#snippet header()}
 					<RepoSearchForm />
 				{/snippet}
@@ -82,12 +97,7 @@
 {:else if data.tab === "starred"}
 	<Pending>
 		{#snippet skeleton()}
-			<PagedListSkeleton
-				title="Starred"
-				switchable
-				rowCapture={repoRepocardWithStarButton}
-				rows={PROFILE_PAGE_LIMIT}
-			/>
+			<PagedListSkeleton title="Starred" switchable row={repoRow} rows={rows("stars")} />
 		{/snippet}
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}
@@ -101,12 +111,7 @@
 {:else if data.tab === "strings"}
 	<Pending>
 		{#snippet skeleton()}
-			<PagedListSkeleton
-				title="Strings"
-				switchable
-				rowCapture={profileStringcardDefault}
-				rows={PROFILE_PAGE_LIMIT}
-			/>
+			<PagedListSkeleton title="Strings" switchable row={stringRow} rows={rows("strings")} />
 		{/snippet}
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}
@@ -121,7 +126,7 @@
 {:else if data.tab === "followers"}
 	<Pending>
 		{#snippet skeleton()}
-			{@render peopleSkeleton("Followers")}
+			{@render peopleSkeleton("Followers", rows("followers"))}
 		{/snippet}
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}
@@ -138,7 +143,7 @@
 {:else if data.tab === "following"}
 	<Pending>
 		{#snippet skeleton()}
-			{@render peopleSkeleton("Following")}
+			{@render peopleSkeleton("Following", rows("following"))}
 		{/snippet}
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}
@@ -155,7 +160,7 @@
 {:else if data.tab === "vouches"}
 	<Pending>
 		{#snippet skeleton()}
-			<Bones capture={profileNetworkvouchesManyVouches} />
+			<NetworkVouchesSkeleton />
 		{/snippet}
 		{@const identity = await data.identity}
 		<VouchTab did={identity.did} isSelf={await data.isSelf} profileHandle={identity.handle} />
@@ -163,7 +168,7 @@
 {:else if data.tab === "settings"}
 	<Pending>
 		{#snippet skeleton()}
-			<Bones capture={settingsSettingspanelContentSkeletonFixture} />
+			<SettingsSkeleton />
 		{/snippet}
 		<OrganizationSettingsTab
 			identity={await data.identity}

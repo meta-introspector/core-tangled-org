@@ -16,7 +16,7 @@
 <script lang="ts" generics="T">
 	import { untrack, type Component, type Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
-	import Bones, { type BonesCapture } from "#lib/components/ui/Bones.svelte";
+	import { Skeleton } from "skullet/svelte";
 	import Error from "#lib/components/ui/Error.svelte";
 	import Pagination from "#lib/components/ui/Pagination.svelte";
 	import Section from "#lib/components/ui/Section.svelte";
@@ -28,8 +28,7 @@
 	interface Props {
 		pager: OffsetPager<T>;
 		pages: number;
-		/** single-row skeleton, repeated to fill the loading page */
-		rowCapture: BonesCapture;
+		sample: T;
 		/** total items if known, so the last page's skeleton doesn't overshoot */
 		total?: number;
 		title?: string;
@@ -46,7 +45,7 @@
 	let {
 		pager,
 		pages,
-		rowCapture,
+		sample,
 		total,
 		title,
 		icon,
@@ -59,6 +58,9 @@
 	}: Props = $props();
 
 	const loading = $derived(pager.state.kind === "loading");
+	const samples = $derived(
+		Array.from({ length: pageRows(pager.state.page, pager.limit, total) }, () => sample)
+	);
 
 	const follow = async (target: number): Promise<void> => {
 		await pager.select(target);
@@ -105,22 +107,24 @@
 	title={icon && !switchable ? undefined : title}
 	empty={!loading && pager.items.length === 0}
 	{emptyMessage}
-	listClass={listClass ?? (switchable ? switchableListClass[listView.current] : pagedListClass)}
+	listClass=""
 	actions={switchable ? actions : undefined}
 	header={icon && !switchable ? iconHeader : header}
 >
-	{#if loading}
-		<!-- the rows sit in the section's own grid, a second grid here would make them one cell -->
-		<Bones
-			capture={rowCapture}
-			class="contents"
-			repeat={pageRows(pager.state.page, pager.limit, total)}
-		/>
-	{:else}
-		{#each pager.items as item (key(item))}
-			{@render row(item)}
-		{/each}
-	{/if}
+	{#key pager.state.page}
+		<Skeleton data={loading ? null : pager.items} sample={samples}>
+			{#snippet children(items: T[])}
+				<div
+					class={listClass ??
+						(switchable ? switchableListClass[listView.current] : pagedListClass)}
+				>
+					{#each items as item, index (items === samples ? index : key(item))}
+						{@render row(item)}
+					{/each}
+				</div>
+			{/snippet}
+		</Skeleton>
+	{/key}
 	{#snippet footer()}
 		{#if pages > 1}
 			<div class="mt-md flex justify-center" data-vt="move">

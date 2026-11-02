@@ -106,7 +106,7 @@
 	name="Pending"
 	parameters={{ auth: { accounts: 2 } }}
 	play={async ({ canvasElement }) => {
-		await expect(canvasElement.querySelector(".bone-pulse")).not.toBeNull();
+		await expect(canvasElement.querySelector("[aria-busy='true']")).not.toBeNull();
 	}}
 >
 	{#snippet template()}
@@ -119,7 +119,7 @@
 	parameters={{ auth: { accounts: 2 }, pullFetch: { diff: "pending" } }}
 	play={async ({ canvas, canvasElement }) => {
 		await expect(await canvas.findByText(pullCommits[0]!.subject)).toBeVisible();
-		await expect(canvasElement.querySelector(".bone-pulse")).not.toBeNull();
+		await expect(canvasElement.querySelector("[aria-busy='true']")).not.toBeNull();
 	}}
 >
 	{#snippet template(args)}

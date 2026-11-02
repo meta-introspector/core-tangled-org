@@ -272,9 +272,10 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 
 <Story
 	name="Pending"
+	parameters={{ auth: false }}
 	args={{ data: { ...data, page: new Promise(() => {}) } }}
 	play={async ({ canvasElement }) => {
-		await expect(canvasElement.querySelector(".bone-pulse")).not.toBeNull();
+		await expect(canvasElement.querySelector("[aria-busy='true']")).not.toBeNull();
 	}}
 />
 

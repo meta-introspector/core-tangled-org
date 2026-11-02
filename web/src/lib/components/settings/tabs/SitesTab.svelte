@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { Skeleton } from "skullet/svelte";
+	import { sampleSite } from "#lib/components/settings/tabs/SitesTab.samples.ts";
 	import { page } from "$app/state";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createAppviewClient } from "#lib/api/appview.ts";
@@ -9,8 +11,6 @@
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
-	import Bones from "#lib/components/ui/Bones.svelte";
-	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
 	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
 	import SettingsToolbar from "#lib/components/settings/SettingsToolbar.svelte";
@@ -79,12 +79,12 @@
 		(cause) => errMessage(cause, "Failed to release domain.")
 	);
 	const actionError = $derived(claim.error ?? release.error);
-	const isPermanent = $derived(loaded.data?.endsWith(".tngl.sh") ?? false);
+	const isPermanent = (domain: string | null) => domain?.endsWith(".tngl.sh") ?? false;
 
 	let releaseConfirmOpen = $state(false);
 
 	const confirmRelease = () => {
-		if (!auth.agent || release.loading || !loaded.data || isPermanent) return;
+		if (!auth.agent || release.loading || !loaded.data || isPermanent(loaded.data)) return;
 		releaseConfirmOpen = true;
 	};
 
@@ -111,25 +111,61 @@
 		<ErrorAlert label={actionError} />
 	{/if}
 
-	{#if loaded.loading}
-		<!-- stable-height skeleton row so the box doesn't collapse then expand -->
-		<SettingsList>
-			<Bones capture={settingsSettingspanelContentSkeletonFixture} />
-		</SettingsList>
-	{:else if loaded.data}
-		<SettingsList>
-			<SettingsRow icon={Globe} title={loaded.data} stack>
-				{#snippet tags()}
-					<Tag color="success" icon={Check}>Active</Tag>
-					{#if isPermanent}
-						<Tag color="inset">Permanent</Tag>
-					{/if}
-				{/snippet}
-				{#if !isPermanent}
-					<Button variant="danger" icon={Unlink} onclick={confirmRelease}>Release</Button>
-				{/if}
-			</SettingsRow>
-		</SettingsList>
+	<Skeleton
+		id={auth.currentUser ? `settings-sites:${auth.currentUser.did}` : undefined}
+		data={loaded.data === undefined ? undefined : { domain: loaded.data }}
+		error={loaded.error}
+		sample={sampleSite}
+	>
+		{#snippet children(site: { domain: string | null })}
+			{#if site.domain}
+				<SettingsList>
+					<SettingsRow icon={Globe} title={site.domain} stack>
+						{#snippet tags()}
+							<Tag color="success" icon={Check}>Active</Tag>
+							{#if isPermanent(site.domain)}
+								<Tag color="inset">Permanent</Tag>
+							{/if}
+						{/snippet}
+						{#if !isPermanent(site.domain)}
+							<Button variant="danger" icon={Unlink} onclick={confirmRelease}
+								>Release</Button
+							>
+						{/if}
+					</SettingsRow>
+				</SettingsList>
+			{:else}
+				<form class="flex w-full flex-col gap-md" onsubmit={claim.run}>
+					<FormRow
+						label="Subdomain"
+						description="Lowercase letters, digits, and hyphens; up to 63 characters, no leading or trailing hyphen."
+					>
+						<div class="flex items-center gap-xs">
+							<Input
+								bind:value={subdomain}
+								placeholder="floo"
+								suffix={sitesDomain ? `.${sitesDomain}` : undefined}
+								disabled={claim.loading}
+								maxlength={63}
+								class="flex-1"
+							/>
+							<Button
+								type="submit"
+								variant="primary"
+								icon={Plus}
+								loading={claim.loading}
+								disabled={!subdomainValid}
+							>
+								Claim
+							</Button>
+						</div>
+					</FormRow>
+					<SettingsEmpty message="No sites domain claimed yet" />
+				</form>
+			{/if}
+		{/snippet}
+	</Skeleton>
+	{#if loaded.data}
 		<ConfirmModal
 			bind:open={releaseConfirmOpen}
 			title="Release domain?"
@@ -138,33 +174,5 @@
 			loading={release.loading}
 			onconfirm={releaseDomainClaim}
 		/>
-	{:else if loaded.data !== undefined}
-		<form class="flex w-full flex-col gap-md" onsubmit={claim.run}>
-			<FormRow
-				label="Subdomain"
-				description="Lowercase letters, digits, and hyphens; up to 63 characters, no leading or trailing hyphen."
-			>
-				<div class="flex items-center gap-xs">
-					<Input
-						bind:value={subdomain}
-						placeholder="floo"
-						suffix={sitesDomain ? `.${sitesDomain}` : undefined}
-						disabled={claim.loading}
-						maxlength={63}
-						class="flex-1"
-					/>
-					<Button
-						type="submit"
-						variant="primary"
-						icon={Plus}
-						loading={claim.loading}
-						disabled={!subdomainValid}
-					>
-						Claim
-					</Button>
-				</div>
-			</FormRow>
-			<SettingsEmpty message="No sites domain claimed yet" />
-		</form>
 	{/if}
 </div>

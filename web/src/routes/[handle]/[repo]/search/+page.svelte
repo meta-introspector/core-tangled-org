@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snapshot } from "@sveltejs/kit";
+	import { Skeleton } from "skullet/svelte";
 	import CodeSearchView from "#lib/components/search/CodeSearchView.svelte";
 	import type { CodeSearchSnapshot } from "#lib/components/search/codeSearch.svelte.ts";
 	import Card from "#lib/components/ui/Card.svelte";
@@ -25,12 +26,14 @@
 <Pending>
 	{#snippet skeleton()}
 		<!-- the search bar over a few file matches -->
-		<Card class="flex flex-col gap-sm" aria-hidden="true">
-			<div class="h-8 bone-pulse rounded-md bg-background-muted"></div>
-			{#each [0, 1, 2] as row (row)}
-				<div class="h-24 bone-pulse rounded-md bg-background-muted"></div>
-			{/each}
-		</Card>
+		<Skeleton loading label="Loading code search">
+			<Card class="flex flex-col gap-sm">
+				<div skullet-block class="h-8"></div>
+				{#each [0, 1, 2] as row (row)}
+					<div skullet-block class="h-24"></div>
+				{/each}
+			</Card>
+		</Skeleton>
 	{/snippet}
 	{@const repo = await data.repo}
 	<CodeSearchView

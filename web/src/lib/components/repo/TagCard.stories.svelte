@@ -3,14 +3,7 @@
 	import { expect } from "storybook/test";
 	import TagCard from "#lib/components/repo/TagCard.svelte";
 	import type { TagSummary } from "#lib/components/repo/types.ts";
-
-	const annotated: TagSummary = {
-		name: "v1.2.0",
-		commitHash: "0123456789abcdef0123456789abcdef01234567",
-		when: "2026-07-28T09:00:00Z",
-		taggerName: "alice",
-		message: "release v1.2.0\n\nships the mobile fixes"
-	};
+	import { annotated } from "#lib/components/repo/TagCard.samples.ts";
 
 	const lightweight: TagSummary = {
 		name: "nightly",

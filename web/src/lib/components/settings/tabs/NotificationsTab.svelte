@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Skeleton } from "skullet/svelte";
 	import type { Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { page } from "$app/state";
@@ -12,8 +13,6 @@
 	} from "#lib/api/notifications.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Toggle from "#lib/components/ui/Toggle.svelte";
-	import Bones from "#lib/components/ui/Bones.svelte";
-	import uiToggleChecked from "#lib/bones/ui-toggle--checked.bones.json";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
 	import SettingsList from "#lib/components/settings/SettingsList.svelte";
@@ -187,9 +186,7 @@
 					>{pref.description}</span
 				>
 			</div>
-			{#if loaded.loading && baseline === null}
-				<Bones capture={uiToggleChecked} class="w-fit shrink-0" />
-			{:else}
+			<Skeleton loading={loaded.loading && baseline === null} class="w-fit shrink-0">
 				<Toggle
 					data-testid="notificationToggle"
 					data-key={pref.key}
@@ -197,7 +194,7 @@
 					disabled={save.loading}
 					aria-label={pref.label}
 				/>
-			{/if}
+			</Skeleton>
 		</div>
 	{/each}
 </SettingsList>

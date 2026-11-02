@@ -2,23 +2,39 @@
 	import { withoutStates } from "#lib/ticketQuery.ts";
 	import TicketList from "#lib/components/repo/tickets/TicketList.svelte";
 	import TicketToolbar from "#lib/components/repo/tickets/TicketToolbar.svelte";
-	import Bones from "#lib/components/ui/Bones.svelte";
+	import { Skeleton } from "skullet/svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import RoutePagination from "#lib/components/ui/RoutePagination.svelte";
-	import ListPanel, { listRows } from "#lib/components/ui/ListPanel.svelte";
-	import repoTicketsTicketlistPulls from "#lib/bones/repo-tickets-ticketlist--pulls.bones.json";
-	import repoTicketsTickettoolbarPullsOpen from "#lib/bones/repo-tickets-tickettoolbar--pulls-open.bones.json";
+	import ListPanel from "#lib/components/ui/ListPanel.svelte";
+	import { pulls } from "#lib/components/repo/tickets/TicketList.samples.ts";
 
 	let { data } = $props();
 </script>
+
+{#snippet listSkeleton()}
+	<Skeleton loading>
+		<TicketList isPull ownerHandle="" repoName="" tickets={pulls} />
+	</Skeleton>
+{/snippet}
 
 <Pending>
 	{#snippet skeleton()}
 		<ListPanel>
 			{#snippet toolbar()}
-				<Bones capture={repoTicketsTickettoolbarPullsOpen} />
+				<Skeleton loading>
+					<TicketToolbar
+						isPull
+						ownerHandle=""
+						repoName=""
+						query="is:open"
+						labels={[]}
+						openCount={42}
+						closedCount={17}
+						completedCount={86}
+					/>
+				</Skeleton>
 			{/snippet}
-			<Bones capture={repoTicketsTicketlistPulls} class={listRows} />
+			{@render listSkeleton()}
 		</ListPanel>
 	{/snippet}
 	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
@@ -43,7 +59,7 @@
 		<!-- not {#await}: a promise that already settled runs {:then} before the navigation lands, with the old page's data -->
 		<Pending>
 			{#snippet skeleton()}
-				<Bones capture={repoTicketsTicketlistPulls} class={listRows} />
+				{@render listSkeleton()}
 			{/snippet}
 			{@const pulls = await data.pulls}
 			<TicketList

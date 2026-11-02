@@ -8,8 +8,7 @@
 </script>
 
 <script lang="ts">
-	import bonesRadioLoadingRow from "#lib/bones/bones-radio--loading-row.bones.json";
-	import Bones from "#lib/components/ui/Bones.svelte";
+	import { Skeleton } from "skullet/svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Checkbox from "#lib/components/ui/Checkbox.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
@@ -42,33 +41,39 @@
 			<Radio value="" data-value="" bind:group={choice} name={kind}>{none}</Radio>
 		</div>
 	{/if}
-	{#await hosts}
-		<div class="flex min-h-8 items-center">
-			<Bones capture={bonesRadioLoadingRow} class="w-36.25" />
-		</div>
-	{:then list}
-		{#each list as host (host)}
-			<div class="flex min-h-8 flex-wrap items-center gap-x-xs pl-6">
-				<Radio value={host} data-value={host} bind:group={choice} name={kind} class="-ml-6">
-					{#if host === official}
-						Hosted by Tangled <span class="sr-only">({host})</span>
-					{:else}
-						{host}
-					{/if}
-				</Radio>
-				{#if host === official}
-					<Button
-						href="https://docs.tangled.org/{kind}s"
-						variant="ghost"
-						size="small"
-						class="whitespace-nowrap"
-					>
-						Learn more
-					</Button>
-				{/if}
+	<Skeleton id="service-picker:{kind}" data={hosts} sample={[official]}>
+		{#snippet children(list: string[])}
+			<div class="flex flex-col gap-2xs">
+				{#each list as host (host)}
+					<div class="flex min-h-8 flex-wrap items-center gap-x-xs pl-6">
+						<Radio
+							value={host}
+							data-value={host}
+							bind:group={choice}
+							name={kind}
+							class="-ml-6"
+						>
+							{#if host === official}
+								Hosted by Tangled <span class="sr-only">({host})</span>
+							{:else}
+								{host}
+							{/if}
+						</Radio>
+						{#if host === official}
+							<Button
+								href="https://docs.tangled.org/{kind}s"
+								variant="ghost"
+								size="small"
+								class="whitespace-nowrap"
+							>
+								Learn more
+							</Button>
+						{/if}
+					</div>
+				{/each}
 			</div>
-		{/each}
-	{/await}
+		{/snippet}
+	</Skeleton>
 
 	<div class="flex min-h-8 items-center gap-xs">
 		<Radio

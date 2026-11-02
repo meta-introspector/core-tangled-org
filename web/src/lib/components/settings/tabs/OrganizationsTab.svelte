@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { Skeleton } from "skullet/svelte";
+	import { sampleOrganizations } from "#lib/components/settings/tabs/OrganizationsTab.samples.ts";
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { replaceState } from "$app/navigation";
 	import { resolve } from "$app/paths";
@@ -17,13 +19,11 @@
 		type UserOrganization
 	} from "#lib/api/organizations.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
-	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
 	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
 	import SettingsList from "#lib/components/settings/SettingsList.svelte";
 	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
 	import SettingsToolbar from "#lib/components/settings/SettingsToolbar.svelte";
-	import Bones from "#lib/components/ui/Bones.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
@@ -78,14 +78,13 @@
 		replaceState(resolve(`${page.url.pathname}${search}` as "/"), page.state);
 	};
 
-	const filtered = $derived.by(() => {
-		const organizations = loaded.data ?? [];
+	const matching = (organizations: UserOrganization[]) => {
 		const needle = query.trim().toLowerCase();
 		if (!needle) return organizations;
 		return organizations.filter((organization) =>
 			organization.handle.toLowerCase().includes(needle)
 		);
-	});
+	};
 </script>
 
 <SettingsHeader
@@ -114,47 +113,57 @@
 	<ErrorAlert label={loaded.error} />
 	<ErrorAlert label={leave.error} />
 
-	{#if loaded.loading}
-		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
-	{:else if loaded.data?.length === 0}
-		<SettingsEmpty message="You are not part of any organization yet" />
-	{:else if filtered.length === 0}
-		<SettingsEmpty message="No organization matches your search" />
-	{:else}
-		<SettingsList>
-			{#each filtered as organization (organization.did)}
-				{@const actor = profileIdentifier(
-					isHandle(organization.handle) ? organization.handle : undefined,
-					organization.did
-				)}
-				<SettingsRow
-					stack
-					icon={Building}
-					title={organization.handle}
-					href={`/${actor}`}
-					description={organization.role === "owner" ? "Owner" : "Member"}
-				>
-					{#if organization.role === "member"}
-						<Button
-							variant="ghost"
-							class="text-foreground-danger"
-							icon={LogOut}
-							onclick={() => confirmLeave(organization)}
+	<Skeleton
+		id={auth.currentUser ? `settings-organizations:${auth.currentUser.did}` : undefined}
+		data={loaded.data}
+		error={loaded.error}
+		empty={loaded.data?.length === 0}
+		sample={sampleOrganizations}
+	>
+		{#snippet children(organizations: UserOrganization[])}
+			{@const filtered = matching(organizations)}
+			{#if filtered.length === 0}
+				<SettingsEmpty message="No organization matches your search" />
+			{:else}
+				<SettingsList>
+					{#each filtered as organization (organization.did)}
+						{@const actor = profileIdentifier(
+							isHandle(organization.handle) ? organization.handle : undefined,
+							organization.did
+						)}
+						<SettingsRow
+							stack
+							icon={Building}
+							title={organization.handle}
+							href={`/${actor}`}
+							description={organization.role === "owner" ? "Owner" : "Member"}
 						>
-							Leave
-						</Button>
-					{/if}
-					<Button
-						variant="ghost"
-						href={resolve(`/${actor}?tab=settings` as "/")}
-						icon={SettingsIcon}
-					>
-						Settings
-					</Button>
-				</SettingsRow>
-			{/each}
-		</SettingsList>
-	{/if}
+							{#if organization.role === "member"}
+								<Button
+									variant="ghost"
+									class="text-foreground-danger"
+									icon={LogOut}
+									onclick={() => confirmLeave(organization)}
+								>
+									Leave
+								</Button>
+							{/if}
+							<Button
+								variant="ghost"
+								href={resolve(`/${actor}?tab=settings` as "/")}
+								icon={SettingsIcon}
+							>
+								Settings
+							</Button>
+						</SettingsRow>
+					{/each}
+				</SettingsList>
+			{/if}
+		{/snippet}
+		{#snippet emptyMessage()}
+			<SettingsEmpty message="You are not part of any organization yet" />
+		{/snippet}
+	</Skeleton>
 </div>
 
 <ConfirmModal

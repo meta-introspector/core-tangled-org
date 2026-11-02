@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { SkulletProvider } from "skullet/svelte";
 	import { page } from "$app/state";
 	import { afterNavigate, goto, refreshAll } from "$app/navigation";
 	import { endNavigation } from "#lib/api/load.ts";
@@ -109,53 +110,55 @@
 	{/each}
 </svelte:head>
 
-{#if isShowcaseShell || isLandingShell || isNotFoundShell}
-	{@render children()}
-{:else}
-	<div
-		class={isBareShell
-			? "flex min-h-screen flex-col bg-background-default text-foreground-default dark:bg-background-canvas"
-			: "flex min-h-screen flex-col bg-background-canvas text-foreground-default"}
-	>
-		{#if !isBareShell && !isWelcomeShell && !migrating}
-			<header
-				data-topbar
-				class="top-0 z-20 w-full bg-background-default pt-[env(safe-area-inset-top)]"
-			>
-				<Topbar
-					user={auth.currentUser}
-					accounts={auth.accounts}
-					loginHref={`/login?return_url=${encodeURIComponent(page.url.pathname)}`}
-					variant="app"
-					loading={auth.resolving}
-					onSignOut={signOut}
-					onSwitchAccount={switchAccount}
-				/>
-			</header>
-		{/if}
-		{#if !migrating}
-			<AttestationBanner />
-		{/if}
-
-		<!-- isolate keeps page z-indexes below the topbar and its search dropdown -->
-		<main
-			class={[
-				"isolate",
-				isBareShell
-					? "flex grow justify-center px-7 py-5xl"
-					: page.status === 404
-						? "flex grow flex-col"
-						: "grow pb-2xl"
-			]}
+<SkulletProvider>
+	{#if isShowcaseShell || isLandingShell || isNotFoundShell}
+		{@render children()}
+	{:else}
+		<div
+			class={isBareShell
+				? "flex min-h-screen flex-col bg-background-default text-foreground-default dark:bg-background-canvas"
+				: "flex min-h-screen flex-col bg-background-canvas text-foreground-default"}
 		>
-			{#if migrating}
-				<MigrationLanding config={data.publicConfig} onSignOut={signOut} />
-			{:else}
-				{@render children()}
+			{#if !isBareShell && !isWelcomeShell && !migrating}
+				<header
+					data-topbar
+					class="top-0 z-20 w-full bg-background-default pt-[env(safe-area-inset-top)]"
+				>
+					<Topbar
+						user={auth.currentUser}
+						accounts={auth.accounts}
+						loginHref={`/login?return_url=${encodeURIComponent(page.url.pathname)}`}
+						variant="app"
+						loading={auth.resolving}
+						onSignOut={signOut}
+						onSwitchAccount={switchAccount}
+					/>
+				</header>
 			{/if}
-		</main>
-	</div>
-{/if}
+			{#if !migrating}
+				<AttestationBanner />
+			{/if}
+
+			<!-- isolate keeps page z-indexes below the topbar and its search dropdown -->
+			<main
+				class={[
+					"isolate",
+					isBareShell
+						? "flex grow justify-center px-7 py-5xl"
+						: page.status === 404
+							? "flex grow flex-col"
+							: "grow pb-2xl"
+				]}
+			>
+				{#if migrating}
+					<MigrationLanding config={data.publicConfig} onSignOut={signOut} />
+				{:else}
+					{@render children()}
+				{/if}
+			</main>
+		</div>
+	{/if}
+</SkulletProvider>
 
 <Toaster />
 

@@ -27,6 +27,7 @@
 </script>
 
 <script lang="ts">
+	import { SkeletonBox } from "skullet/svelte";
 	import { resolve } from "$app/paths";
 	import ArrowLeft from "$icon/arrow-left";
 	import CirclePlay from "$icon/circle-play";
@@ -40,8 +41,6 @@
 	import { longSummary, totalDuration } from "#lib/components/repo/pipelines/pipeline.ts";
 	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
-	import Bones from "#lib/components/ui/Bones.svelte";
-	import bonesLoadingprimitivesShortText from "#lib/bones/bones-loadingprimitives--short-text.bones.json";
 	import Button from "#lib/components/ui/Button.svelte";
 	import type { Snippet } from "svelte";
 
@@ -93,7 +92,7 @@
 			{@const sourceLabel = pipeline.trigger.sourceLabel}
 			<Pending>
 				{#snippet skeleton()}
-					<Bones capture={bonesLoadingprimitivesShortText} class="w-28" />
+					<SkeletonBox width="7rem" />
 				{/snippet}
 				{#snippet failed()}
 					<span class={classes.triggerRef()}>{sourceLabel}</span>

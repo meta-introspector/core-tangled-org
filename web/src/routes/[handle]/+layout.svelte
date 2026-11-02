@@ -11,8 +11,7 @@
 	import ProfileShell from "#lib/components/profile/ProfileShell.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { profileCard } from "#lib/seo/og.ts";
-	import Bones from "#lib/components/ui/Bones.svelte";
-	import profileProfilechromeSkeletonFixture from "#lib/bones/profile-profilechrome--skeleton-fixture.bones.json";
+	import ProfileChromeSkeleton from "#lib/components/profile/ProfileChromeSkeleton.svelte";
 
 	let { children, data } = $props();
 
@@ -129,11 +128,11 @@
 	{#key page.params.handle}
 		<Pending>
 			{#snippet skeleton()}
-				<Bones capture={profileProfilechromeSkeletonFixture} />
+				<ProfileChromeSkeleton />
 			{/snippet}
 			{#snippet failed(cause: unknown)}
 				{#if isRedirect(cause)}
-					<Bones capture={profileProfilechromeSkeletonFixture} />
+					<ProfileChromeSkeleton />
 				{:else}
 					<div class="px-md py-2xl">
 						<Error size="large" label={failureLabel(cause)} />

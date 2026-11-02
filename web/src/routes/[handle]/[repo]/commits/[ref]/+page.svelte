@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { liveCommitStatuses } from "#lib/api/liveCommitStatuses.svelte.ts";
-	import Bones from "#lib/components/ui/Bones.svelte";
-	import repoCommitlogviewSkeletonFixture from "#lib/bones/repo-commitlogview--skeleton-fixture.bones.json";
+	import { Skeleton } from "skullet/svelte";
+	import { skeletonCommits } from "#lib/components/repo/CommitLogView.samples.ts";
 	import CommitLogView from "#lib/components/repo/CommitLogView.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import { pageHref } from "#lib/pagination.svelte.ts";
@@ -18,7 +18,16 @@
 
 <Pending>
 	{#snippet skeleton()}
-		<Bones capture={repoCommitlogviewSkeletonFixture} />
+		<Skeleton loading>
+			<CommitLogView
+				ownerHandle=""
+				repoName=""
+				ref=""
+				commits={skeletonCommits}
+				page={1}
+				pageCount={5}
+			/>
+		</Skeleton>
 	{/snippet}
 	{@const repo = await data.repo}
 	{@const commits = await data.commits}

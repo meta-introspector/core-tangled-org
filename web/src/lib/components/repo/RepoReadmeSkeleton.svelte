@@ -1,6 +1,13 @@
 <script lang="ts">
-	import repoReadmeRenderedSanitizedHtml from "#lib/bones/repo-readme--rendered-sanitized-html.bones.json";
-	import Bones from "#lib/components/ui/Bones.svelte";
+	import { Skeleton } from "skullet/svelte";
+	import Readme from "#lib/components/repo/Readme.svelte";
+	import { skeletonReadme } from "#lib/components/repo/RepoIndexPanel.samples.ts";
 </script>
 
-<Bones class="mt-md" capture={repoReadmeRenderedSanitizedHtml} />
+<Skeleton loading>
+	<Readme
+		filename="README.md"
+		contents={skeletonReadme}
+		markup={{ repo: "alice.test/tangled", ref: "main" }}
+	/>
+</Skeleton>

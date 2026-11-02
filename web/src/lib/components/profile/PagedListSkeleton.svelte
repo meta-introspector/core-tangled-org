@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
-	import Bones, { type BonesCapture } from "#lib/components/ui/Bones.svelte";
+	import { Skeleton } from "skullet/svelte";
 	import Section from "#lib/components/ui/Section.svelte";
 	import ListViewSwitch from "#lib/components/profile/ListViewSwitch.svelte";
 	import { listView } from "#lib/components/profile/listView.svelte.ts";
@@ -10,14 +10,14 @@
 	interface Props {
 		title?: string;
 		icon?: Component<SvelteHTMLElements["svg"]>;
-		rowCapture: BonesCapture;
+		row: Snippet;
 		rows: number;
 		header?: Snippet;
 		switchable?: boolean;
 		listClass?: string;
 	}
 
-	let { title, icon, rowCapture, rows, header, switchable = false, listClass }: Props = $props();
+	let { title, icon, row, rows, header, switchable = false, listClass }: Props = $props();
 </script>
 
 {#snippet actions()}
@@ -33,7 +33,6 @@
 	{@render header?.()}
 {/snippet}
 
-<!-- the same section and rows PagedList shows while paging, so the first load matches -->
 <Section
 	title={icon && !switchable ? undefined : title}
 	empty={false}
@@ -42,5 +41,7 @@
 	actions={switchable ? actions : undefined}
 	header={icon && !switchable ? iconHeader : header}
 >
-	<Bones capture={rowCapture} repeat={rows} class="contents" />
+	{#each Array(rows).keys() as index (index)}
+		<Skeleton loading>{@render row()}</Skeleton>
+	{/each}
 </Section>

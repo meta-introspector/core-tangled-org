@@ -1,4 +1,5 @@
 <script lang="ts">
+	import SettingsSkeleton from "#lib/components/settings/SettingsSkeleton.svelte";
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
@@ -24,8 +25,6 @@
 	import Checkbox from "#lib/components/ui/Checkbox.svelte";
 	import Toggle from "#lib/components/ui/Toggle.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
-	import Bones from "#lib/components/ui/Bones.svelte";
-	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import DrillDown from "#lib/components/settings/DrillDown.svelte";
 	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
 	import SettingsList from "#lib/components/settings/SettingsList.svelte";
@@ -127,9 +126,8 @@
 <DrillDown backLabel="Hooks" backHref={back} title="Edit webhook">
 	<ErrorAlert label={webhook.error ?? save.error} />
 
-	<!-- a reload keeps the form and its edits on screen; only the first load shows bones -->
 	{#if webhook.loading && editor.kind === "loading"}
-		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
+		<SettingsSkeleton />
 	{:else if webhook.error}
 		<SettingsEmpty message="Couldn't load this webhook" />
 	{:else if editor.kind === "editing"}
