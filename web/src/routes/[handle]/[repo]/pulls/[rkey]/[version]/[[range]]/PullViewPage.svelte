@@ -869,9 +869,8 @@
 		`${pullTitle} · Pull Request #${pull.rkey} · ${data.repo.ownerHandle}/${data.repo.name} · Tangled`
 	);
 	const pullDesc = $derived(
-		pull.body?.trim()
-			? pull.body.trim().slice(0, 160).replace(/\s+/g, " ")
-			: `Pull request #${pull.rkey} in ${data.repo.ownerHandle}/${data.repo.name} on Tangled.`
+		pull.summary ||
+			`Pull request #${pull.rkey} in ${data.repo.ownerHandle}/${data.repo.name} on Tangled.`
 	);
 </script>
 

@@ -78,9 +78,8 @@
 		`https://tangled.org/${repoOwner}/${repoName}/issues/${page.params.rkey}`
 	);
 	const issueDesc = $derived(
-		!labeled && issueData?.body?.trim()
-			? issueData.body.trim().slice(0, 160).replace(/\s+/g, " ")
-			: `Issue${issueData?.rkey ? ` #${issueData.rkey}` : ""} in ${repoName} on Tangled.`
+		(!labeled && currentResult?.kind === "ok" && currentResult.summary) ||
+			`Issue${issueData?.rkey ? ` #${issueData.rkey}` : ""} in ${repoName} on Tangled.`
 	);
 </script>
 

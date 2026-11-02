@@ -17,6 +17,7 @@
 	import { Skeleton } from "skullet/svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { repoCard } from "#lib/seo/og.ts";
+	import { markdownToText } from "#lib/markup/text.ts";
 	import { toLanguageSlices } from "#lib/api/repoIndex.ts";
 	import type { RepoCounts, RepoInfo } from "#lib/components/repo/types.ts";
 
@@ -101,7 +102,11 @@
 		resolvedRepo?.ownerHandle ?? decodeURIComponent(page.params.handle ?? "")
 	);
 	const repoName = $derived(resolvedRepo?.name ?? decodeURIComponent(page.params.repo ?? ""));
-	const repoDesc = $derived(resolvedRepo?.description?.trim() || repoMeta?.description?.trim());
+	const repoDesc = $derived(
+		markdownToText(
+			resolvedRepo?.description?.trim() || repoMeta?.description?.trim() || ""
+		)
+	);
 	const repoTitle = $derived(`${repoName} by ${repoOwner} · Tangled`);
 	const repoDescription = $derived(
 		repoDesc && repoDesc.length > 0

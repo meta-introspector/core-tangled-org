@@ -12,6 +12,7 @@ import type { RecordView, TicketViewDetailed } from "#lib/api/records.ts";
 import { authorDidOf, rkeyFromUri } from "#lib/api/uri.ts";
 import { httpStatusFor, settle, stream } from "#lib/api/load.ts";
 import { renderMarkup } from "#lib/markup/render.ts";
+import { summarize } from "#lib/markup/text.ts";
 import type { MarkupContext } from "#lib/markup/paths.ts";
 import {
 	buildCommentThreads,
@@ -30,6 +31,7 @@ export type IssueThreadResult =
 	| {
 			kind: "ok";
 			issue: IssueData;
+			summary: string;
 			comments: CommentThread[];
 			markup: MarkupContext;
 	  }
@@ -136,6 +138,7 @@ const loadThread = async (
 					author: record.author.did
 				})
 			},
+			summary: summarize(body),
 			comments: buildCommentThreads(threadInputs),
 			markup: markupOpts
 		};

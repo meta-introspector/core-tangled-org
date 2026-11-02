@@ -11,6 +11,7 @@ import { rkeyFromUri } from "#lib/api/uri.ts";
 import { early, httpStatusFor, settle, stream, toHttpError } from "#lib/api/load.ts";
 import type { MarkupContext } from "#lib/markup/index.ts";
 import { renderMarkup } from "#lib/markup/render.ts";
+import { summarize } from "#lib/markup/text.ts";
 import type { CommentListPage } from "#lib/api/comment.ts";
 import type { ReactionListPage } from "#lib/api/reaction.ts";
 import { buildReactions, type ReactionGroup } from "#lib/components/reaction/reactions.ts";
@@ -143,6 +144,7 @@ export const load: LayoutServerLoad = async (event) => {
 					})),
 					body,
 					bodyHtml,
+					summary: summarize(body),
 					reactions
 				}
 			}

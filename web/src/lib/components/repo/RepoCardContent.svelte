@@ -1,4 +1,5 @@
 <script lang="ts">
+	import InlineMarkdown from "#lib/components/ui/InlineMarkdown.svelte";
 	import { resolve } from "$app/paths";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import BookMarked from "$icon/book-marked";
@@ -108,7 +109,7 @@
 				uniformHeight && "min-h-[2lh]"
 			]}
 		>
-			{repo.description}
+			{#if repo.description}<InlineMarkdown text={repo.description} />{/if}
 		</p>
 	{/if}
 

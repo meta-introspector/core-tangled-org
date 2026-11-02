@@ -1,4 +1,5 @@
 <script lang="ts">
+	import InlineMarkdown from "#lib/components/ui/InlineMarkdown.svelte";
 	import { Skeleton } from "skullet/svelte";
 	import { resolve } from "$app/paths";
 	import GitFork from "$icon/git-fork";
@@ -102,7 +103,8 @@
 	<div class="flex flex-col gap-xs">
 		<div class="flex flex-wrap items-center gap-x-md gap-y-2xs text-foreground-muted">
 			{#if repo.description}
-				<span data-testid="repoDescription">{repo.description}</span>
+				<span data-testid="repoDescription"><InlineMarkdown text={repo.description} /></span
+				>
 			{/if}
 
 			<Pending>

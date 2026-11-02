@@ -1,4 +1,5 @@
 <script lang="ts">
+	import InlineMarkdown from "#lib/components/ui/InlineMarkdown.svelte";
 	import { resolve } from "$app/paths";
 	import Star from "$icon/star";
 	import { formatCount } from "#lib/format.ts";
@@ -34,7 +35,7 @@
 						<span
 							class="line-clamp-1 block typography-paragraph-small text-foreground-muted"
 						>
-							{repo.description}
+							<InlineMarkdown text={repo.description} links={false} />
 						</span>
 					{/if}
 					{#if repo.language}
