@@ -1,7 +1,18 @@
-import { describe, expect, it } from "vitest";
-import { createFixtureNotifications } from "#lib/notifications.svelte.ts";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { getUnreadCount, hydrateNotifications, listNotifications } from "#lib/api/notifications.ts";
+import type { Auth } from "#lib/auth.svelte.ts";
+import { createFixtureNotifications, createNotifications } from "#lib/notifications.svelte.ts";
 import { notifications } from "#lib/components/notifications/mock.ts";
 import type { NotificationSummary } from "#lib/components/notifications/types.ts";
+
+vi.mock("#lib/api/notifications.ts", () => ({
+	getUnreadCount: vi.fn(),
+	hydrateNotifications: vi.fn(async () => []),
+	listNotifications: vi.fn(async () => ({ notifications: [] })),
+	markAllNotificationsRead: vi.fn(),
+	markEntityNotificationsRead: vi.fn(),
+	updateNotificationSeen: vi.fn()
+}));
 
 const rows: NotificationSummary[] = notifications.map((notification, index) => ({
 	...notification,
@@ -49,5 +60,40 @@ describe("notification read state", () => {
 
 		expect(service.unread).toBe(0);
 		expect(service.overlay(rows).every((row) => row.read)).toBe(true);
+	});
+});
+
+describe("list", () => {
+	const alice = "did:plc:alice";
+	const auth = { currentDid: alice, agent: { sub: alice } } as unknown as Auth;
+	const mockedCount = vi.mocked(getUnreadCount);
+	const create = () =>
+		createNotifications(auth, "https://notifs.example", "https://bobbin.example");
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		mockedCount.mockResolvedValue({ count: 3 });
+	});
+
+	it("asks for the unread count once when two lists load together", async () => {
+		const service = create();
+
+		await Promise.all([service.list({ read: "unread", limit: 5 }), service.list({ limit: 5 })]);
+
+		expect(mockedCount).toHaveBeenCalledTimes(1);
+		expect(listNotifications).toHaveBeenCalledTimes(2);
+		expect(hydrateNotifications).toHaveBeenCalledTimes(2);
+		expect(service.unread).toBe(3);
+	});
+
+	it("asks again once the earlier count has landed", async () => {
+		const service = create();
+
+		await service.list();
+		mockedCount.mockResolvedValue({ count: 1 });
+		await service.list();
+
+		expect(mockedCount).toHaveBeenCalledTimes(2);
+		expect(service.unread).toBe(1);
 	});
 });

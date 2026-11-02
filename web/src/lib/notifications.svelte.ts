@@ -91,11 +91,24 @@ export const createNotifications = (
 		return agent ? createDeliberiClient({ deliberiUrl, agent }) : null;
 	};
 
+	// the bell and a page's own list load together and share one count
+	let counting: { did: string; count: Promise<{ count: number }> } | null = null;
+	const unreadCount = (deliberi: DeliberiContext) => {
+		const did = deliberi.agent.sub;
+		if (counting?.did !== did) {
+			const count = getUnreadCount(deliberi).finally(() => {
+				if (counting?.count === count) counting = null;
+			});
+			counting = { did, count };
+		}
+		return counting.count;
+	};
+
 	const list = async (query: NotificationQuery = {}): Promise<NotificationSummary[]> => {
 		const deliberi = await client();
 		if (!deliberi) return [];
 		const [count, page] = await Promise.all([
-			getUnreadCount(deliberi),
+			unreadCount(deliberi),
 			listNotifications(deliberi, {
 				read: query.read,
 				category: query.category === "all" ? undefined : query.category,
