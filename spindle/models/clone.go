@@ -35,7 +35,7 @@ func (s CloneStep) Kind() StepKind {
 // workspace directory before executing these commands.
 //
 // The generated commands are:
-// - git init
+// - git init --object-format=sha1|sha256
 // - git remote add origin <url>
 // - git fetch --depth=<d> --recurse-submodules=<yes|no> <sha>
 // - git checkout FETCH_HEAD
@@ -52,6 +52,20 @@ func BuildCloneStep(twf workflow.WorkflowSpec, tr workflow.TriggerMetadata, dev 
 			kind:     StepKindSystem,
 			name:     "Clone repository into workspace (error)",
 			commands: []string{fmt.Sprintf("echo 'Failed to get clone info: %s' && exit 1", err.Error())},
+		}
+	}
+
+	var objectFormat string
+	switch len(commitSHA) {
+	case 40:
+		objectFormat = "sha1"
+	case 64:
+		objectFormat = "sha256"
+	default:
+		return CloneStep{
+			kind:     StepKindSystem,
+			name:     "Clone repository into workspace (error)",
+			commands: []string{"echo 'Failed to determine repo object format' && exit 1"},
 		}
 	}
 
@@ -74,7 +88,7 @@ func BuildCloneStep(twf workflow.WorkflowSpec, tr workflow.TriggerMetadata, dev 
 		kind: StepKindSystem,
 		name: "Clone repository into workspace",
 		commands: []string{
-			"git init",
+			fmt.Sprintf("git init --object-format=%s", objectFormat),
 			fmt.Sprintf("git remote add origin %s", repoURL),
 			fmt.Sprintf("%s %s", fetchCmd, strings.Join(fetchArgs, " ")),
 			"git checkout FETCH_HEAD",

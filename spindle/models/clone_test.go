@@ -20,8 +20,8 @@ func TestBuildCloneStep_PushTrigger(t *testing.T) {
 	tr := workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPush),
 		Push: &workflow.PushTriggerData{
-			NewSha: "abc123",
-			OldSha: "def456",
+			NewSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			OldSha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
 			Ref:    "refs/heads/main",
 		},
 		Repo: &workflow.TriggerRepo{
@@ -49,7 +49,7 @@ func TestBuildCloneStep_PushTrigger(t *testing.T) {
 
 	// Verify commands contain expected git operations
 	allCmds := strings.Join(commands, " ")
-	if !strings.Contains(allCmds, "git init") {
+	if !strings.Contains(allCmds, "git init --object-format=sha1") {
 		t.Error("Commands should contain 'git init'")
 	}
 	if !strings.Contains(allCmds, "git remote add origin") {
@@ -58,7 +58,7 @@ func TestBuildCloneStep_PushTrigger(t *testing.T) {
 	if !strings.Contains(allCmds, "git fetch") {
 		t.Error("Commands should contain 'git fetch'")
 	}
-	if !strings.Contains(allCmds, "abc123") {
+	if !strings.Contains(allCmds, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") {
 		t.Error("Commands should contain commit SHA")
 	}
 	if !strings.Contains(allCmds, "git checkout FETCH_HEAD") {
@@ -79,7 +79,7 @@ func TestBuildCloneStep_PullRequestTrigger(t *testing.T) {
 	tr := workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPullRequest),
 		PullRequest: &workflow.PullRequestTriggerData{
-			SourceSha:    "pr-sha-789",
+			SourceSha:    "cccccccccccccccccccccccccccccccccccccccc",
 			SourceBranch: "feature-branch",
 			TargetBranch: "main",
 		},
@@ -94,7 +94,7 @@ func TestBuildCloneStep_PullRequestTrigger(t *testing.T) {
 	step := BuildCloneStep(twf, tr, false)
 
 	allCmds := strings.Join(step.Commands(), " ")
-	if !strings.Contains(allCmds, "pr-sha-789") {
+	if !strings.Contains(allCmds, "cccccccccccccccccccccccccccccccccccccccc") {
 		t.Error("Commands should contain PR commit SHA")
 	}
 }
@@ -110,7 +110,7 @@ func TestBuildCloneStep_SourceRepo(t *testing.T) {
 	tr := workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPullRequest),
 		PullRequest: &workflow.PullRequestTriggerData{
-			SourceSha:    "pr-sha-789",
+			SourceSha:    "cccccccccccccccccccccccccccccccccccccccc",
 			SourceBranch: "feature-branch",
 			TargetBranch: "main",
 		},
@@ -144,7 +144,7 @@ func TestBuildCloneStep_ManualTrigger(t *testing.T) {
 	tr := workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindManual),
 		Manual: &workflow.ManualTriggerData{
-			Sha:    "manualsha456",
+			Sha:    "dddddddddddddddddddddddddddddddddddddddd",
 			Inputs: nil,
 		},
 		Repo: &workflow.TriggerRepo{
@@ -166,7 +166,7 @@ func TestBuildCloneStep_ManualTrigger(t *testing.T) {
 		t.Error("Commands should contain 'git fetch'")
 	}
 	// Manual triggers now carry an explicit SHA, which the fetch targets
-	if !strings.Contains(allCmds, "manualsha456") {
+	if !strings.Contains(allCmds, "dddddddddddddddddddddddddddddddddddddddd") {
 		t.Error("Commands should contain the manual trigger SHA")
 	}
 }
@@ -180,7 +180,7 @@ func TestBuildCloneStep_SkipFlag(t *testing.T) {
 	tr := workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPush),
 		Push: &workflow.PushTriggerData{
-			NewSha: "abc123",
+			NewSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		},
 		Repo: &workflow.TriggerRepo{
 			Knot:    "example.com",
@@ -212,7 +212,7 @@ func TestBuildCloneStep_DevMode(t *testing.T) {
 	tr := workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPush),
 		Push: &workflow.PushTriggerData{
-			NewSha: "abc123",
+			NewSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		},
 		Repo: &workflow.TriggerRepo{
 			Knot:    "knot.tngl.boltless.dev",
@@ -242,7 +242,7 @@ func TestBuildCloneStep_DepthAndSubmodules(t *testing.T) {
 	tr := workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPush),
 		Push: &workflow.PushTriggerData{
-			NewSha: "abc123",
+			NewSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		},
 		Repo: &workflow.TriggerRepo{
 			Knot:    "example.com",
@@ -274,7 +274,7 @@ func TestBuildCloneStep_DefaultDepth(t *testing.T) {
 	tr := workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPush),
 		Push: &workflow.PushTriggerData{
-			NewSha: "abc123",
+			NewSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		},
 		Repo: &workflow.TriggerRepo{
 			Knot:    "example.com",
@@ -394,7 +394,7 @@ func TestBuildCloneStep_NilCloneOpts(t *testing.T) {
 	tr := workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPush),
 		Push: &workflow.PushTriggerData{
-			NewSha: "abc123",
+			NewSha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		},
 		Repo: &workflow.TriggerRepo{
 			Knot:    "example.com",
@@ -424,7 +424,7 @@ func TestBuildCloneStep_ScheduleTrigger(t *testing.T) {
 	tr := workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindSchedule),
 		Schedule: &workflow.ScheduleTriggerData{
-			Sha:         "scheduledsha123",
+			Sha:         "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
 			Ref:         "refs/heads/main",
 			ScheduledAt: "2026-08-10T09:00:00Z",
 		},
@@ -436,7 +436,61 @@ func TestBuildCloneStep_ScheduleTrigger(t *testing.T) {
 	}
 
 	step := BuildCloneStep(workflow.WorkflowSpec{}, tr, false)
-	if commands := strings.Join(step.Commands(), " "); !strings.Contains(commands, "scheduledsha123") {
+	if commands := strings.Join(step.Commands(), " "); !strings.Contains(commands, "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee") {
 		t.Fatalf("clone commands do not target scheduled SHA: %s", commands)
+	}
+}
+
+func TestBuildCloneStep_ObjectFormat(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		sha    string
+		format string
+	}{
+		{"sha1", strings.Repeat("a", 40), "sha1"},
+		{"sha256", strings.Repeat("b", 64), "sha256"},
+		{"empty", "", ""},
+		{"abbreviated", "abc123", ""},
+		{"short_sha1", strings.Repeat("a", 39), ""},
+		{"long_sha1", strings.Repeat("a", 41), ""},
+		{"short_sha256", strings.Repeat("b", 63), ""},
+		{"long_sha256", strings.Repeat("b", 65), ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tr := workflow.TriggerMetadata{
+				Kind: string(workflow.TriggerKindPush),
+				Push: &workflow.PushTriggerData{NewSha: tt.sha},
+				Repo: &workflow.TriggerRepo{
+					Knot:    "example.com",
+					RepoDid: sp("did:plc:boltless"),
+				},
+			}
+			step := BuildCloneStep(workflow.WorkflowSpec{}, tr, false)
+			if step.Kind() != StepKindSystem {
+				t.Fatalf("expected system step, got %v", step.Kind())
+			}
+			commands := step.Commands()
+			if tt.format == "" {
+				if step.Name() != "Clone repository into workspace (error)" {
+					t.Errorf("expected error step, got %q", step.Name())
+				}
+				if len(commands) != 1 || commands[0] != "echo 'Failed to determine repo object format' && exit 1" {
+					t.Fatalf("expected only an error command, got %q", commands)
+				}
+				return
+			}
+			if step.Name() != "Clone repository into workspace" {
+				t.Errorf("unexpected step name: %q", step.Name())
+			}
+			if len(commands) != 4 {
+				t.Fatalf("expected four checkout commands, got %q", commands)
+			}
+			if want := "git init --object-format=" + tt.format; commands[0] != want {
+				t.Errorf("init command = %q, want %q", commands[0], want)
+			}
+			if !strings.HasSuffix(commands[2], "origin "+tt.sha) {
+				t.Errorf("fetch does not target full commit ID: %q", commands[2])
+			}
+		})
 	}
 }
