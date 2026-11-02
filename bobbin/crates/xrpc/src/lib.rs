@@ -3769,13 +3769,16 @@ async fn list_tags_with_artifacts(
         .and_then(serde_json::Value::as_array_mut)
     {
         for tag in tags {
-            let Some(views) = tag
-                .get("oid")
-                .and_then(serde_json::Value::as_str)
-                .and_then(|oid| artifacts.remove(oid))
-            else {
+            let views: Vec<_> = [tag.pointer("/oid"), tag.pointer("/annotation/oid")]
+                .into_iter()
+                .flatten()
+                .filter_map(serde_json::Value::as_str)
+                .filter_map(|oid| artifacts.remove(oid))
+                .flatten()
+                .collect();
+            if views.is_empty() {
                 continue;
-            };
+            }
             if let (Some(tag), Ok(views)) = (tag.as_object_mut(), serde_json::to_value(views)) {
                 tag.insert("artifacts".into(), views);
             }

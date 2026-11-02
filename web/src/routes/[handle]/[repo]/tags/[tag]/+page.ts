@@ -31,7 +31,12 @@ export const load: PageLoad = async (event) => {
 	const artifacts = Promise.all([repoPromise, tagPromise]).then(([repo, summary]) =>
 		repo.repoDid
 			? listArtifacts(ctx, didOf(repo.repoDid))
-					.then((list) => list.filter((artifact) => artifact.oid === summary.commitHash))
+					.then((list) =>
+						list.filter(
+							(artifact) =>
+								artifact.oid === summary.commitHash || artifact.oid === summary.tagHash
+						)
+					)
 					.catch(() => [])
 			: []
 	);

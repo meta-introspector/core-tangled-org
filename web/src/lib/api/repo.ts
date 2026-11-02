@@ -289,6 +289,7 @@ export const branchSummaries = (response: ListBranches.$output): BranchSummary[]
 export interface TagSummary {
 	name: string;
 	commitHash: string;
+	tagHash?: string;
 	when?: string;
 	message?: string;
 	// annotated tags carry their tagger
@@ -299,6 +300,7 @@ export interface TagSummary {
 export const toTagSummary = (tag: ListTags.TagInfo): TagSummary => ({
 	name: tag.name.replace(/^refs\/tags\//, ""),
 	commitHash: tag.oid,
+	tagHash: tag.annotation?.oid,
 	when: tag.annotation?.tagger?.when,
 	message: tag.annotation?.message,
 	taggerName: tag.annotation?.tagger?.name,
