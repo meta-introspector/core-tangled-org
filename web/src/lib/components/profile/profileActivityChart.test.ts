@@ -5,6 +5,7 @@ import {
 	layoutActivityChart,
 	type ActivityMetric
 } from "#lib/components/profile/profileActivityChart.ts";
+import type { ActivityRepoRef } from "#lib/components/profile/types.ts";
 
 const values = {
 	pulls: [10, 20, 30, 40, 50, 60],
@@ -28,7 +29,7 @@ describe("layoutActivityChart", () => {
 
 		for (const [month, column] of layout.columns.entries()) {
 			for (const metric of ACTIVITY_METRICS) {
-				expect(layout.points[metric][month].x).toBe(column.left + 26);
+				expect(layout.points[metric][month].x).toBe(column.left + 12);
 			}
 		}
 	});
@@ -123,13 +124,13 @@ describe("layoutActivityChart", () => {
 
 describe("groupByRepo", () => {
 	it("groups items per repo, busiest repo first, keeping item order", () => {
-		const core = {
+		const core: ActivityRepoRef = {
 			repoDid: "did:plc:core",
 			ownerDid: "did:plc:tangled",
 			ownerHandle: "tangled.org",
 			name: "core"
 		};
-		const hop = {
+		const hop: ActivityRepoRef = {
 			repoDid: "did:plc:hop",
 			ownerDid: "did:plc:eti",
 			ownerHandle: "eti.tf",
