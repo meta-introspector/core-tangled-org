@@ -836,6 +836,13 @@ func Run(ctx context.Context) error {
 		cacheKinds = append(cacheKinds, engine.CacheEntries(d, s.cache))
 	}
 	if s.nixCache != nil {
+		dropped, bytes, err := qs.DropUnindexedNixCharges(ctx)
+		if err != nil {
+			return fmt.Errorf("dropping upload url nix cache charges: %w", err)
+		}
+		if dropped > 0 {
+			logger.Info("dropped nix cache charges left from the upload url", "count", dropped, "bytes", bytes)
+		}
 		pruner := &nixcache.Pruner{
 			Index:        qs,
 			Attic:        s.nixCache,
