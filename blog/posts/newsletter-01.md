@@ -22,7 +22,7 @@ newsletter. We haven't settled on a cutesy name for it yet --
 If you're new here (how'd you end up on our list?!), Tangled is a new
 social coding platform. You can host Git repositories, collaborate with
 friends, and self-host your git remotes
-([knots](https://docs.tangled.org/knot-self-hosting-guide.html)) and CI
+([knots](https://tangled.org/docs/knots/self-hosting)) and CI
 runners (spindles). We recently raised €3,8M ($4.5M) in [seed
 financing](/blog/seed) and have been heads-down building.
 

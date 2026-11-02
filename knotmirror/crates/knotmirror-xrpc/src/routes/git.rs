@@ -1203,9 +1203,12 @@ async fn push_remote(
         // TODO(post-1.0): remove legacy `#atproto_pds` fallback
         .or_else(|| document.pds_endpoint())
         .ok_or_else(|| XrpcError::InvalidRequest(format!("{did} declares no knot service")))?;
-    let knot = state.knot_policy.safe_knot_host(endpoint.as_str()).map_err(|_reason| {
-        XrpcError::InvalidRequest(format!("{did} declares invalid knot service endpoint"))
-    })?;
+    let knot = state
+        .knot_policy
+        .safe_knot_host(endpoint.as_str())
+        .map_err(|_reason| {
+            XrpcError::InvalidRequest(format!("{did} declares invalid knot service endpoint"))
+        })?;
 
     let audience = knot_service_did(&knot);
     if auth.aud.audience().as_str() != audience {
@@ -1217,7 +1220,6 @@ async fn push_remote(
 
     Ok(knot.repo_url(did))
 }
-
 
 fn knot_service_did(knot: &KnotHost) -> String {
     let url = knot.url();
@@ -2125,7 +2127,11 @@ mod merge_commit_tests {
             allow_private: false,
             require_https: true,
         };
-        let base = |endpoint| deployed.safe_knot_host(endpoint).map(|host| host.url().to_string());
+        let base = |endpoint| {
+            deployed
+                .safe_knot_host(endpoint)
+                .map(|host| host.url().to_string())
+        };
         assert_eq!(
             base("https://knot.example/repo/abc").ok().as_deref(),
             Some("https://knot.example/"),
@@ -2147,7 +2153,10 @@ mod merge_commit_tests {
             allow_private: true,
             require_https: false,
         };
-        let base = |endpoint| dev.safe_knot_host(endpoint).map(|host| host.url().to_string());
+        let base = |endpoint| {
+            dev.safe_knot_host(endpoint)
+                .map(|host| host.url().to_string())
+        };
         assert_eq!(
             base("http://127.0.0.1:5555/repo/abc").ok().as_deref(),
             Some("http://127.0.0.1:5555/")

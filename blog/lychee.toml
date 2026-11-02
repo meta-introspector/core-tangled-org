@@ -9,4 +9,6 @@ accept = ["200..=299", "429"]
 exclude = [
   # refuses requests without a browser session
   '^https://bsky\.app/',
+  # We don't have anything on the bare host endpoint right now
+  '^https://api\.tangled\.org/?$',
 ]

@@ -87,7 +87,7 @@ single SQLite database on one medium-sized server in Sweden.
 This was great as long as you were ~50–100 ms away from Sweden, but most
 of our users aren't! We rearchitected: we built a new standalone
 frontend app in Svelte, deployed at the edge. It is populated by our new
-diskless, entirely in-memory indexer service written in Rust: [bobbin](https://tangled.org/docs/components/bobbin).
+diskless, entirely in-memory indexer service written in Rust: [bobbin](https://tangled.org/docs/api/bobbin/).
 Bobbins are deployed globally in over 11+ regions, ensuring users around
 the world get the best API and UI performance.
 

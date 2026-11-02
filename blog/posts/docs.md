@@ -71,13 +71,11 @@ input](https://pandoc.org/demo/MANUAL.txt).
 Massaging pandoc to work for us was quite straightforward:
 
 - I first combined all our individual markdown files into
-  [one big
-  `DOCS.md`](https://tangled.org/tangled.org/core/blob/master/docs/DOCS.md)
-  file.
+  one big `DOCS.md` file.
 - Modified the [default
   template](https://github.com/jgm/pandoc-templates/blob/master/default.chunkedhtml)
   to put the TOC on every page, to form a "sidebar", see
-  [`docs/template.html`](https://tangled.org/tangled.org/core/blob/master/docs/template.html)
+  `docs/template.html`
 - Inserted tailwind `prose` classes where necessary, such
   that markdown content is rendered the same way between
   `tangled.org` and `docs.tangled.org`
@@ -155,8 +153,8 @@ bar also simply redirects to Google:
 
 I mentioned earlier that Ctrl+F has typically worked better
 for me than, say, the search engine provided by Docusaurus.
-To that end, the same docs have been exported to a ["single
-page" format](https://docs.tangled.org/single-page.html), by
+To that end, the same docs have been exported to a "single
+page" format, by
 just removing the `chunkedhtml` related options:
 
 ```diff

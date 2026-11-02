@@ -1434,7 +1434,10 @@ mod format_patch_tests {
         let response = mirror.blob("logo.svg", None).await;
         assert_eq!(response.status(), 200);
         assert_eq!(response.headers()["content-type"], "image/svg+xml");
-        assert_eq!(response.headers()["content-security-policy"], super::SANDBOX_CSP);
+        assert_eq!(
+            response.headers()["content-security-policy"],
+            super::SANDBOX_CSP
+        );
         assert_eq!(response.headers()["x-content-type-options"], "nosniff");
     }
 

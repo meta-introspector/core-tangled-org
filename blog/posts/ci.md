@@ -191,7 +191,7 @@ fetching the public key from the DID document.
 The secrets themselves are stored in a secret manager. By
 default, this is the same sqlite database that spindle uses.
 This is *fine* for self-hosters. The hosted, flagship
-instance at https://spindle.tangled.sh however uses
+instance at https://spindle.tangled.network however uses
 [OpenBao](https://openbao.org), an OSS fork of HashiCorp
 Vault.
 

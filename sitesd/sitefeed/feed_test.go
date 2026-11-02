@@ -387,8 +387,13 @@ func TestFeedTrigger_LastPushWinsOverARacingDeploy(t *testing.T) {
 		return ctxFor(), nil
 	}
 
+	unlock, err := f.locks.Lock(context.Background(), feedTestRepoDid)
+	if err != nil {
+		t.Fatal(err)
+	}
 	f.maybeDeploy(context.Background(), ctxFor(), "main", feedTestSha)
 	f.maybeDeploy(context.Background(), ctxFor(), "main", feedTestOtherSha)
+	unlock()
 
 	var winner *models.SiteDeploy
 	pollFor(t, "a successful deploy record for the later push", func() bool {

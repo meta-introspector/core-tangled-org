@@ -29,7 +29,7 @@ architecture [here](/blog/intro).
 ## new logo and mascot: dolly!
 
 Tangled finally has a logo! Designed by Akshay himself, Dolly is in
-reference to the first ever *cloned* mammal. For a full set of brand assets and guidelines, see our new [branding page](https://tangled.org/brand).
+reference to the first ever *cloned* mammal.
 
 ![logo with text](https://assets.tangled.network/blog/logo_with_text.jpeg)
 
@@ -156,6 +156,6 @@ announcements to come. Be on the lookout for:
   reproducible
 * achieve complete independence from Bluesky PBC by hosting our own relay
 
-That's all for now; we'll see you in the atmosphere! Meanwhile, if you'd like to contribute to projects on Tangled, make sure to check out the [good first issues page](https://tangled.org/goodfirstissues) to get started!
+That's all for now; we'll see you in the atmosphere! Meanwhile, if you'd like to contribute to projects on Tangled, look for "good first issue" labels on the repositories you use.
 
 [^1]: atprotation implies a two-way sync between the PDS and appview. Currently, pull requests and repositories are not ingested -- so writing/updating either records on your PDS will not show up on the appview.

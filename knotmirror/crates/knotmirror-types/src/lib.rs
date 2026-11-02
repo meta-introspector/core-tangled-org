@@ -55,8 +55,8 @@ pub struct OpsEndpoint {
 
 impl OpsEndpoint {
     pub fn parse(input: &str) -> Result<Self, String> {
-        let url = url::Url::parse(input)
-            .map_err(|e| format!("{input:?} isn't a valid base URL: {e}"))?;
+        let url =
+            url::Url::parse(input).map_err(|e| format!("{input:?} isn't a valid base URL: {e}"))?;
         if !matches!(url.scheme(), "http" | "https") {
             return Err(format!("{input:?} must use http/https"));
         }
@@ -77,7 +77,11 @@ impl OpsEndpoint {
 
     fn joined(&self, suffix: &str) -> String {
         let mut url = self.url.clone();
-        url.set_path(&format!("{}/{}", self.url.path().trim_end_matches('/'), suffix));
+        url.set_path(&format!(
+            "{}/{}",
+            self.url.path().trim_end_matches('/'),
+            suffix
+        ));
         url.to_string()
     }
 
@@ -104,7 +108,9 @@ mod ops_endpoint_tests {
     #[test]
     fn ops_endpoint_joins_paths_onto_good_base() {
         assert_eq!(
-            OpsEndpoint::parse("https://ops.example").unwrap().xrpc("a.b.c"),
+            OpsEndpoint::parse("https://ops.example")
+                .unwrap()
+                .xrpc("a.b.c"),
             "https://ops.example/xrpc/a.b.c"
         );
         assert_eq!(
