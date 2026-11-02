@@ -48,7 +48,7 @@
 	};
 </script>
 
-<Hovercard cardClass="w-80 p-sm" align="top-left" onIntent={load}>
+<Hovercard class="min-w-0 flex-1" cardClass="w-80 p-sm" align="top-left" onIntent={load}>
 	{#snippet content()}
 		<div class="flex flex-col gap-xs">
 			<a
@@ -83,9 +83,9 @@
 	{/snippet}
 	<a
 		{href}
-		class="flex max-w-56 min-w-0 items-center gap-2xs rounded-full px-xs py-3xs typography-paragraph-small text-foreground-default no-underline edge-ring-inset hover:bg-background-subtle hover:no-underline"
+		class="-mx-xs flex min-w-0 flex-1 items-center gap-xs rounded-md px-xs py-3xs text-foreground-default no-underline hover:bg-background-default hover:no-underline"
 	>
-		<badge.Icon class="size-3 shrink-0 text-foreground-muted" aria-hidden="true" />
+		<badge.Icon class="size-3.5 shrink-0 {badge.color}" aria-hidden="true" />
 		<span class="min-w-0 truncate">{ticket.title}</span>
 	</a>
 </Hovercard>
