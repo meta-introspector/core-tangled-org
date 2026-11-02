@@ -277,6 +277,7 @@ pub struct AtprotoConfig {
 
     /// Relays that get a com.atproto.sync.requestCrawl for this knot on startup.
     #[config(env = "KNOT_CRAWLERS", parse_env = comma_separated, default = [
+        "https://index.tangled.network",
         "https://relay.fire.hose.cam",
         "https://relay3.fr.hose.cam",
         "https://bsky.network",
