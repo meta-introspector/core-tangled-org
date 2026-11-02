@@ -45,6 +45,10 @@ pub(crate) fn select_capabilities(
     if !opts.push_options.is_empty() && !want("push-options") {
         return Err(Error::UnsupportedCapability("push-options"));
     }
+    if let Some(format) = caps.capability("object-format").and_then(|c| c.value()) {
+        out.push_str(" object-format=");
+        out.push_str(format);
+    }
     if let Some(agent) = agent.filter(|_| caps.contains("agent")) {
         out.push_str(" agent=");
         out.push_str(agent);
@@ -305,6 +309,28 @@ mod tests {
             select_capabilities(&adv.capabilities, &up, &with_options, None),
             Err(Error::UnsupportedCapability("push-options"))
         ));
+    }
+
+    #[test]
+    fn the_advertised_object_format_is_echoed() {
+        let up = [update("refs/heads/main", A, B)];
+        let caps = select_capabilities(
+            &advertised("report-status object-format=sha256").capabilities,
+            &up,
+            &opts(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(caps, "report-status object-format=sha256");
+
+        let caps = select_capabilities(
+            &advertised("report-status").capabilities,
+            &up,
+            &opts(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(caps, "report-status", "sha1 remotes never say");
     }
 
     #[test]
