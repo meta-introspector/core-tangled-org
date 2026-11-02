@@ -53,7 +53,7 @@
 	import { flushSync } from "svelte";
 	import type { Attachment } from "svelte/attachments";
 	import Mail from "$icon/mail";
-	import MailCheck from "$icon/mail-check";
+	import MailOpen from "$icon/mail-open";
 	import { buttonIcon } from "#lib/components/ui/Button.svelte";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
@@ -179,7 +179,7 @@
 				{#if notification.read}
 					<Mail class={buttonIcon({ size: "small" })} aria-hidden="true" />
 				{:else}
-					<MailCheck class={buttonIcon({ size: "small" })} aria-hidden="true" />
+					<MailOpen class={buttonIcon({ size: "small" })} aria-hidden="true" />
 				{/if}
 			</button>
 		{/if}
