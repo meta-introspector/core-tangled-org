@@ -119,7 +119,7 @@ pub struct ServiceAuthConfig {
 pub struct DeliberiConfig {
     /// deliberi base url for verified emails. unset counts only commits whose committer email is the did.
     #[config(env = "KNOTMIRROR_DELIBERI_URL")]
-    pub url: Option<String>,
+    pub url: Option<knotmirror_types::OpsEndpoint>,
 
     /// audience of the service auth sent to deliberi.
     #[config(env = "KNOTMIRROR_DELIBERI_DID")]
@@ -220,7 +220,7 @@ pub struct IndexConfig {
 
     /// Base URL of the zoekt index server. Code search indexing is skipped when unset.
     #[config(env = "KNOTMIRROR_ZOEKT_URL")]
-    pub zoekt_url: Option<String>,
+    pub zoekt_url: Option<knotmirror_types::OpsEndpoint>,
 }
 
 #[derive(Debug, Config)]

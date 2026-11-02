@@ -1,3 +1,5 @@
+import allowedMimeTypes from "./mimetypes.json";
+
 const BLOCKED_SUFFIXES = [".localhost", ".local", ".internal", ".home.arpa"];
 const IPV4 = /^(?:\d{1,3}\.){3}\d{1,3}$/;
 
@@ -10,6 +12,33 @@ const signable = (url) => {
   if (!host.includes(".")) return false;
   return !BLOCKED_SUFFIXES.some((suffix) => host.endsWith(suffix));
 };
+
+export const SANDBOX_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+
+class ServedCamoType {
+  #header;
+  static fromUpstream(raw) {
+    const header = raw || "application/octet-stream";
+    return allowedMimeTypes.includes(header.split(";")[0].trim())
+      ? new ServedCamoType(header)
+      : null;
+  }
+  constructor(header) {
+    this.#header = header;
+  }
+  get header() {
+    return this.#header;
+  }
+}
+
+class SandboxedResponse extends Response {
+  constructor(body, init = {}) {
+    super(body, init);
+    this.headers.set("X-Content-Type-Options", "nosniff");
+    this.headers.set("Content-Security-Policy", SANDBOX_CSP);
+  }
+}
 
 export default {
   async fetch(request, env) {
@@ -87,7 +116,7 @@ export default {
     let cacheKey = new Request(targetUrl);
     let response = await cache.match(cacheKey);
     if (response) {
-      return response;
+      return new SandboxedResponse(response.body, response);
     }
 
     // fetch from the parsed URL
@@ -95,23 +124,19 @@ export default {
       headers: { "User-Agent": "Tangled Camo v0.1.0" },
     });
 
-    const allowedMimeTypes = require("./mimetypes.json");
 
-    const contentType =
-      res.headers.get("Content-Type") || "application/octet-stream";
-
-    if (!allowedMimeTypes.includes(contentType.split(";")[0].trim())) {
+    const served = ServedCamoType.fromUpstream(res.headers.get("Content-Type"));
+    if (!served) {
       return new Response("Unsupported media type", { status: 415 });
     }
 
-    const headers = new Headers();
-    headers.set("Content-Type", contentType);
-    headers.set("Cache-Control", "public, max-age=86400, immutable");
-
     // serve and cache it with cf
-    response = new Response(await res.arrayBuffer(), {
+    response = new SandboxedResponse(await res.arrayBuffer(), {
       status: res.status,
-      headers,
+      headers: {
+        "Content-Type": served.header,
+        "Cache-Control": "public, max-age=86400, immutable",
+      },
     });
 
     await cache.put(cacheKey, response.clone());

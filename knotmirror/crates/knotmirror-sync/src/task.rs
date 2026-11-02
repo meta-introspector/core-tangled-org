@@ -8,7 +8,7 @@ use jacquard_identity::resolver::IdentityResolver as _;
 use knotmirror_db::RepoRow;
 use knotmirror_git::layout::Layout;
 use knotmirror_types::jacquard_ext::DidDocumentExt as _;
-use knotmirror_types::{KnotHost, KnotPolicy};
+use knotmirror_types::{KnotHost, KnotPolicy, KnotRepoUrl as _};
 use thiserror::Error;
 use tracing::debug;
 
@@ -90,17 +90,17 @@ pub async fn did_task(
     // So we can go straight to git-upload-pack call.
 
     let knot = knot_host(directory, &repo.did, policy).await?;
-    let knot = knot.url();
-    tracing::Span::current().record("knot", knot.as_str());
+    let knot_url = knot.url();
+    tracing::Span::current().record("knot", knot_url.as_str());
 
-    let Some(_knot_permit) = admission.try_acquire(knot).await else {
+    let Some(_knot_permit) = admission.try_acquire(knot_url).await else {
         return Ok(TaskDisposition::Deferred);
     };
 
     let default_branch = FullName::try_from(format!("refs/heads/{}", repo.refs.default_branch))
         .map_err(|e| BackfillError::MalformedRefs(e.to_string()))?;
 
-    let url = format!("{knot}{}", repo.did.as_str());
+    let url = knot.repo_url(repo.did.as_str());
     let path = layout.repo_path(&repo.did);
     let refs = repo.refs.refs.clone();
     let default_branch_commit =

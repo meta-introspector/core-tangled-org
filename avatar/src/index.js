@@ -1,6 +1,44 @@
 import { gradientSvg } from "./gradient.js";
 import { widthFor } from "./size.js";
 
+const SANDBOX_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+
+const contentTypes = {
+  webp: "image/webp",
+  jpeg: "image/jpeg",
+  png: "image/png",
+};
+
+const rasterAvatarType = /^image\/(?:png|jpeg|webp|avif|gif)$/;
+
+class ServedAvatarType {
+  #header;
+  static fromUpstream(raw) {
+    const header = (raw ?? "").split(";")[0].trim().toLowerCase();
+    return rasterAvatarType.test(header) ? new ServedAvatarType(header) : null;
+  }
+  static resized(format) {
+    const header = contentTypes[format];
+    return header ? new ServedAvatarType(header) : null;
+  }
+  constructor(header) {
+    this.#header = header;
+  }
+  get header() {
+    return this.#header;
+  }
+}
+
+class SandboxedResponse extends Response {
+  constructor(body, init = {}) {
+    super(body, init);
+    this.headers.set("X-Content-Type-Options", "nosniff");
+    this.headers.set("Content-Security-Policy", SANDBOX_CSP);
+  }
+}
+
+
 export default {
   async fetch(request, env) {
     // Helper function to fetch Tangled profile from PDS
@@ -124,16 +162,12 @@ You can't use this directly unfortunately since all requests are signed and may 
     const validFormats = ["webp", "jpeg", "png"];
     const outputFormat = validFormats.includes(format) ? format : "webp";
     
-    const contentTypes = {
-      webp: "image/webp",
-      jpeg: "image/jpeg",
-      png: "image/png",
-    };
+
 
     const cache = caches.default;
     let cacheKey = request.url;
     let response = await cache.match(cacheKey);
-    if (response) return response;
+    if (response) return new SandboxedResponse(response.body, response);
 
     const pathParts = pathname.slice(1).split("/");
     if (pathParts.length < 2) {
@@ -209,7 +243,7 @@ You can't use this directly unfortunately since all requests are signed and may 
         const svg = gradientSvg(actor, size);
         const svgData = new TextEncoder().encode(svg);
 
-        response = new Response(svgData, {
+        response = new SandboxedResponse(svgData, {
           headers: {
             "Content-Type": "image/svg+xml",
             "Cache-Control": "public, max-age=43200",
@@ -219,9 +253,15 @@ You can't use this directly unfortunately since all requests are signed and may 
         return response;
       }
 
-      if (!avatarResponse?.ok) {
+      const served = cfOptions.cf
+        ? ServedAvatarType.resized(outputFormat)
+        : avatarResponse?.ok
+          ? ServedAvatarType.fromUpstream(avatarResponse.headers.get("Content-Type"))
+          : null;
+
+      if (!avatarResponse?.ok || !served) {
         response = new Response(`failed to fetch avatar for ${actor}.`, {
-          status,
+          status: avatarResponse?.ok ? 415 : status,
           headers: {
             "Cache-Control": `public, max-age=${gone ? 3600 : 120}`,
           },
@@ -232,12 +272,9 @@ You can't use this directly unfortunately since all requests are signed and may 
 
       const avatarData = await avatarResponse.arrayBuffer();
 
-      response = new Response(avatarData, {
+      response = new SandboxedResponse(avatarData, {
         headers: {
-          "Content-Type": cfOptions.cf
-            ? contentTypes[outputFormat]
-            : (avatarResponse.headers.get("Content-Type") ??
-              contentTypes[outputFormat]),
+          "Content-Type": served.header,
           "Cache-Control": "public, max-age=43200",
         },
       });

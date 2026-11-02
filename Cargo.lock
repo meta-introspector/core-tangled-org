@@ -5831,6 +5831,7 @@ dependencies = [
  "jacquard-identity",
  "knot-maintenance",
  "knot-pack",
+ "knot-runtime",
  "knot-types",
  "knotmirror-db",
  "knotmirror-git",
@@ -5975,6 +5976,8 @@ dependencies = [
  "bobbin-knot-proxy",
  "bobbin-runtime",
  "jacquard-common",
+ "serde",
+ "url",
 ]
 
 [[package]]

@@ -82,6 +82,18 @@ describe("fetch", () => {
     expect(res.headers.get("Content-Type")).toBe("image/jpeg");
   });
 
+  it("returns 415 when PDS presents a given blob as SVG", async () => {
+    const res = await serve("", upstream("image/svg+xml"));
+    expect(res.status).toBe(415);
+  });
+
+  it("serves raster yes, but with nosniff and sandbox", async () => {
+    const res = await serve("", upstream("image/png"));
+    expect(res.headers.get("Content-Type")).toBe("image/png");
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(res.headers.get("Content-Security-Policy")).toContain("sandbox");
+  });
+
   describe("when the blob can't be fetched", () => {
     it.each([
       ["is gone", () => new Response("", { status: 400 }), 400, 3600],

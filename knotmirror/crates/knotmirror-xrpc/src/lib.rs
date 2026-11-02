@@ -138,8 +138,4 @@ pub fn router(state: AppState) -> Router {
         .with_state(state)
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct KnotPolicy {
-    pub allow_private: bool,
-    pub require_https: bool,
-}
+pub use knotmirror_types::KnotPolicy;

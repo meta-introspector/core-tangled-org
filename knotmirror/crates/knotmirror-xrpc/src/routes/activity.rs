@@ -211,7 +211,7 @@ mod tests {
         .with_signer(
             signer,
             Some(Deliberi {
-                url: deliberi,
+                url: knotmirror_types::OpsEndpoint::parse(&deliberi).unwrap(),
                 did: Did::new_owned(DELIBERI).unwrap(),
             }),
         );

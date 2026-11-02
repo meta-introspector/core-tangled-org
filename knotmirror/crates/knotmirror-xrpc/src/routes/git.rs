@@ -30,7 +30,8 @@ use tracing::{info, warn};
 
 use crate::did_ext::DidDocumentExt as _;
 use crate::routes::reads::open_repos;
-use crate::{AppState, KnotPolicy, diff, error::XrpcError, metrics::BlockingKind};
+use crate::{AppState, diff, error::XrpcError, metrics::BlockingKind};
+use knotmirror_types::KnotRepoUrl as _;
 
 const DEFAULT_LIMIT: u32 = 50;
 const MAX_LIMIT: u32 = 100;
@@ -1202,7 +1203,7 @@ async fn push_remote(
         // TODO(post-1.0): remove legacy `#atproto_pds` fallback
         .or_else(|| document.pds_endpoint())
         .ok_or_else(|| XrpcError::InvalidRequest(format!("{did} declares no knot service")))?;
-    let knot = safe_knot_host(endpoint.as_str(), state.knot_policy).map_err(|_reason| {
+    let knot = state.knot_policy.safe_knot_host(endpoint.as_str()).map_err(|_reason| {
         XrpcError::InvalidRequest(format!("{did} declares invalid knot service endpoint"))
     })?;
 
@@ -1214,19 +1215,9 @@ async fn push_remote(
         )));
     }
 
-    Ok(format!("{}{}", knot.url(), did))
+    Ok(knot.repo_url(did))
 }
 
-fn safe_knot_host(endpoint: &str, policy: KnotPolicy) -> Result<KnotHost, &'static str> {
-    let host = KnotHost::parse(endpoint).map_err(|_| "is not a usable base URL")?;
-    if policy.require_https && host.url().scheme() != "https" {
-        return Err("is not https");
-    }
-    if !policy.allow_private && host.private_literal_reason().is_some() {
-        return Err("is a private address");
-    }
-    Ok(host)
-}
 
 fn knot_service_did(knot: &KnotHost) -> String {
     let url = knot.url();
@@ -1762,6 +1753,7 @@ mod stat_tests {
 #[cfg(test)]
 mod merge_commit_tests {
     use super::*;
+    use crate::KnotPolicy;
     use jacquard_common::types::did::Did;
     use std::io::Write as _;
     use std::path::{Path, PathBuf};
@@ -2133,7 +2125,7 @@ mod merge_commit_tests {
             allow_private: false,
             require_https: true,
         };
-        let base = |endpoint| safe_knot_host(endpoint, deployed).map(|host| host.url().to_string());
+        let base = |endpoint| deployed.safe_knot_host(endpoint).map(|host| host.url().to_string());
         assert_eq!(
             base("https://knot.example/repo/abc").ok().as_deref(),
             Some("https://knot.example/"),
@@ -2155,7 +2147,7 @@ mod merge_commit_tests {
             allow_private: true,
             require_https: false,
         };
-        let base = |endpoint| safe_knot_host(endpoint, dev).map(|host| host.url().to_string());
+        let base = |endpoint| dev.safe_knot_host(endpoint).map(|host| host.url().to_string());
         assert_eq!(
             base("http://127.0.0.1:5555/repo/abc").ok().as_deref(),
             Some("http://127.0.0.1:5555/")
@@ -2177,7 +2169,7 @@ mod merge_commit_tests {
             allow_private: true,
             require_https: false,
         };
-        let did = |endpoint| knot_service_did(&safe_knot_host(endpoint, dev).unwrap());
+        let did = |endpoint| knot_service_did(&dev.safe_knot_host(endpoint).unwrap());
 
         assert_eq!(did("https://knot.example/repo/abc"), "did:web:knot.example");
         // The port separator is percent-encoded, or it would read as a `did:web` path segment.

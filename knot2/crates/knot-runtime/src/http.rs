@@ -81,7 +81,7 @@ fn embedded_ipv4(v6: Ipv6Addr) -> Option<Ipv4Addr> {
     None
 }
 
-struct GuardedResolver;
+pub struct GuardedResolver;
 
 impl reqwest::dns::Resolve for GuardedResolver {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
@@ -421,6 +421,16 @@ mod tests {
                 "{raw} should be allowed"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn resolver_rejects_hosts_that_only_resolve_privately() {
+        use reqwest::dns::Resolve;
+        let name = "localhost"
+            .parse::<reqwest::dns::Name>()
+            .expect("localhost parses");
+        let resolved = GuardedResolver.resolve(name).await;
+        assert!(resolved.is_err(), "localhost resolves to loopback");
     }
 
     fn tiny_limits(max_response_bytes: u64, request_timeout: Duration) -> HttpLimits {

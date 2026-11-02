@@ -37,3 +37,93 @@ impl KnotPolicy {
         Ok(host)
     }
 }
+
+pub trait KnotRepoUrl {
+    fn repo_url(&self, did: &str) -> String;
+}
+
+impl KnotRepoUrl for KnotHost {
+    fn repo_url(&self, did: &str) -> String {
+        format!("{}{}", self.url(), did)
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct OpsEndpoint {
+    url: url::Url,
+}
+
+impl OpsEndpoint {
+    pub fn parse(input: &str) -> Result<Self, String> {
+        let url = url::Url::parse(input)
+            .map_err(|e| format!("{input:?} isn't a valid base URL: {e}"))?;
+        if !matches!(url.scheme(), "http" | "https") {
+            return Err(format!("{input:?} must use http/https"));
+        }
+        if url.host_str().is_none() {
+            return Err(format!("{input:?} hasn't got a host"));
+        }
+        if !url.username().is_empty() || url.password().is_some() {
+            return Err(format!("{input:?} mustn't embed userinfo"));
+        }
+        if url.query().is_some() || url.fragment().is_some() {
+            return Err(format!("{input:?} must be bareback base URL"));
+        }
+        let mut url = url;
+        let path = url.path().trim_end_matches('/').to_owned();
+        url.set_path(&path);
+        Ok(Self { url })
+    }
+
+    fn joined(&self, suffix: &str) -> String {
+        let mut url = self.url.clone();
+        url.set_path(&format!("{}/{}", self.url.path().trim_end_matches('/'), suffix));
+        url.to_string()
+    }
+
+    pub fn xrpc(&self, nsid: &str) -> String {
+        self.joined(&format!("xrpc/{nsid}"))
+    }
+
+    pub fn admin(&self, path: &str) -> String {
+        self.joined(&format!("admin/{path}"))
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for OpsEndpoint {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw: String = serde::Deserialize::deserialize(deserializer)?;
+        OpsEndpoint::parse(&raw).map_err(serde::de::Error::custom)
+    }
+}
+
+#[cfg(test)]
+mod ops_endpoint_tests {
+    use super::OpsEndpoint;
+
+    #[test]
+    fn ops_endpoint_joins_paths_onto_good_base() {
+        assert_eq!(
+            OpsEndpoint::parse("https://ops.example").unwrap().xrpc("a.b.c"),
+            "https://ops.example/xrpc/a.b.c"
+        );
+        assert_eq!(
+            OpsEndpoint::parse("http://ops.example/")
+                .unwrap()
+                .admin("enqueueIndex"),
+            "http://ops.example/admin/enqueueIndex"
+        );
+    }
+
+    #[test]
+    fn anything_else_isnt_classed_as_ops_endpoints() {
+        for raw in [
+            "ops.example",
+            "ftp://ops.example",
+            "https://user:pw@ops.example",
+            "https://ops.example/?q=1",
+        ] {
+            assert!(OpsEndpoint::parse(raw).is_err(), "{raw} parsed");
+        }
+    }
+}

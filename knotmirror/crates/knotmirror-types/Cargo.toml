@@ -9,6 +9,8 @@ rust-version.workspace = true
 bobbin-runtime = { workspace = true }
 jacquard-common = { workspace = true }
 bobbin-knot-proxy = { workspace = true }
+url = { workspace = true }
+serde = { workspace = true }
 
 [lints]
 workspace = true

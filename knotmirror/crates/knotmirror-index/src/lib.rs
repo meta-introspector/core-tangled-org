@@ -6,7 +6,7 @@ use bobbin_runtime::Clock;
 use jacquard_common::types::did::Did;
 use knotmirror_db::{Db, DbError, IndexRow};
 use knotmirror_git::layout::Layout;
-use knotmirror_types::{backoff_us, now_us};
+use knotmirror_types::{OpsEndpoint, backoff_us, now_us};
 use thiserror::Error;
 use tokio::sync::{Notify, Semaphore};
 use tokio_util::sync::CancellationToken;
@@ -21,7 +21,7 @@ pub struct IndexConfig {
     pub concurrency: usize,
     pub poll_interval: Duration,
     pub langs_timeout: Duration,
-    pub zoekt_url: Option<String>,
+    pub zoekt_url: Option<OpsEndpoint>,
 }
 
 pub struct IndexRuntime {
@@ -45,7 +45,7 @@ struct Job {
     http: reqwest::Client,
     layout: Layout,
     langs_timeout: Duration,
-    zoekt_url: Option<String>,
+    zoekt_url: Option<OpsEndpoint>,
 }
 
 struct InFlightGuard {
@@ -134,7 +134,7 @@ impl Job {
             tokio::spawn(
                 request_zoekt(
                     self.http.clone(),
-                    format!("{}/admin/enqueueIndex", url.trim_end_matches('/')),
+                    url.admin("enqueueIndex"),
                     serde_json::json!({
                         "repo": row.did.as_str(),
                         "branches": [{ "name": row.default_branch.as_str(), "version": commit }],

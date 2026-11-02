@@ -45,6 +45,26 @@ const MAX_REFS_LIMIT: i64 = 100;
 
 const DEFAULT_INDEXED_LANGUAGES_LIMIT: i64 = 500;
 const MAX_INDEXED_LANGUAGES_LIMIT: i64 = 1000;
+const SANDBOX_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
+
+fn sandboxed_blob_headers(cache: &str, content_type: String, content_length: usize) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    [
+        (header::CACHE_CONTROL, cache.to_owned()),
+        (header::CONTENT_TYPE, content_type),
+        (header::CONTENT_LENGTH, content_length.to_string()),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+        (header::CONTENT_SECURITY_POLICY, SANDBOX_CSP.to_owned()),
+    ]
+    .into_iter()
+    .for_each(|(name, value)| {
+        headers.insert(
+            name,
+            value.parse().expect("blob header values we mint are ascii"),
+        );
+    });
+    headers
+}
 
 fn pinned(refs: &[&str]) -> bool {
     !refs.is_empty()
@@ -560,12 +580,7 @@ pub(crate) async fn get_blob(
     if contents.len() as u64 > LARGE_BLOB {
         return Ok((
             StatusCode::OK,
-            [
-                (header::CACHE_CONTROL, cache.to_owned()),
-                (header::CONTENT_TYPE, "application/octet-stream".to_owned()),
-                (header::CONTENT_LENGTH, contents.len().to_string()),
-                (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
-            ],
+            sandboxed_blob_headers(cache, "application/octet-stream".to_owned(), contents.len()),
             AppendHeaders(disposition),
             contents,
         )
@@ -586,15 +601,15 @@ pub(crate) async fn get_blob(
         "application/octet-stream".to_owned()
     };
 
+    let mut headers = sandboxed_blob_headers(cache, content_type, contents.len());
+    headers.insert(
+        header::ETAG,
+        etag.parse().expect("the etag we minted is ascii"),
+    );
+
     Ok((
         StatusCode::OK,
-        [
-            (header::CACHE_CONTROL, cache.to_owned()),
-            (header::CONTENT_TYPE, content_type),
-            (header::ETAG, etag),
-            (header::CONTENT_LENGTH, contents.len().to_string()),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
-        ],
+        headers,
         AppendHeaders(disposition),
         contents,
     )
@@ -1012,6 +1027,7 @@ pub(crate) async fn get_archive(
             (header::ETAG, etag),
             (header::CACHE_CONTROL, cache.to_owned()),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+            (header::CONTENT_SECURITY_POLICY, SANDBOX_CSP.to_owned()),
         ],
         body,
     )
@@ -1186,6 +1202,9 @@ mod format_patch_tests {
 
     const REPO: &str = "did:plc:formatpatch";
 
+    const SCRIPTED_SVG: &str =
+        "<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>";
+
     fn git(dir: &Path, args: &[&str]) -> String {
         let out = Command::new("git")
             .args(args)
@@ -1213,6 +1232,7 @@ mod format_patch_tests {
         let work = root.path().join("work");
         std::fs::create_dir_all(&work).unwrap();
         git(&work, &["init", "-q", "-b", "main"]);
+        std::fs::write(work.join("logo.svg"), SCRIPTED_SVG).unwrap();
         let mut commits = Vec::new();
         for (n, subject) in ["first", "second change", "third change"]
             .iter()
@@ -1406,6 +1426,16 @@ mod format_patch_tests {
 
         let response = mirror.blob("file.txt", Some("false")).await;
         assert!(response.headers().get("content-disposition").is_none());
+    }
+
+    #[tokio::test]
+    async fn svg_blobs_should_be_behind_sandbox() {
+        let mirror = mirror().await;
+        let response = mirror.blob("logo.svg", None).await;
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.headers()["content-type"], "image/svg+xml");
+        assert_eq!(response.headers()["content-security-policy"], super::SANDBOX_CSP);
+        assert_eq!(response.headers()["x-content-type-options"], "nosniff");
     }
 
     #[tokio::test]

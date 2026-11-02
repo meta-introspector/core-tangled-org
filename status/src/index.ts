@@ -4,7 +4,7 @@
 //              GET /status.json             — machine-readable status (landing page)
 //              GET /rss.xml                 — incident feed (RSS 2.0)
 //              /static/*, /favicon.svg      — assets (fonts bundled in-worker)
-// Admin (Cloudflare Access-scoped at the edge; no auth code here):
+// Admin (Cloudflare Access):
 //              GET  /admin                  — operator UI
 //              POST /api/services           — create service
 //              POST /api/services/:id/toggle  — flip enabled
@@ -18,6 +18,7 @@
 // `build:css`; inlined per page (mirrors docs/template.html) via wrangler's
 // Text bundling rule, so no generated-CSS asset is deployed.
 import twCss from '../static/tw.css';
+import { VerifiedAccessIdentity } from './access';
 import { LOGOTYPE_SVG } from './logotype';
 import { serveFont } from './fonts';
 import { FOOTER_HTML } from './footer';
@@ -28,6 +29,8 @@ export interface Env {
   /** 'production' when deployed (see wrangler.jsonc vars); only
    * 'development' skips the Access identity check for local `wrangler dev`. */
   ENVIRONMENT: string;
+  ACCESS_TEAM_DOMAIN: string;
+  ACCESS_AUD: string;
 }
 
 const STATES = ['investigating', 'identified', 'monitoring', 'resolved'] as const;
@@ -249,16 +252,6 @@ function intOr(v: unknown, def: number): number {
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : def;
 }
 
-function hasAccessIdentity(request: Request): boolean {
-  // Cloudflare Access sets `Cf-Access-Authenticated-User-Email` (default) and
-  // `CF-Access-JWT-Assertion` on the origin request after a successful login.
-  // Header lookup is case-insensitive. This is a fall-closed presence check;
-  // signature verification of the JWT is handled by Access at the edge.
-  return (
-    request.headers.get('cf-access-authenticated-user-email') !== null ||
-    request.headers.get('cf-access-jwt-assertion') !== null
-  );
-}
 
 function methodOr(v: unknown): string {
   return typeof v === 'string' && METHODS.includes(v.toUpperCase())
@@ -1123,12 +1116,17 @@ export default {
       return rssFeed(env);
     }
     if (path === '/admin' || path.startsWith('/api/')) {
-      // Admin surface is protected by Cloudflare Access at the edge; fail
-      // closed here so it can never run unauthenticated. Access injects the
-      // identity headers after login; outside production-local dev they are
-      // required. (True edge enforcement still requires the Access app.)
-      if (env.ENVIRONMENT !== 'development' && !hasAccessIdentity(request)) {
-        return errorJson('forbidden', 403);
+      // We assert access using team keys.
+      // If no team/audience configured, no admin!
+      if (env.ENVIRONMENT !== 'development') {
+        if (!(env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD)) {
+          return errorJson('access verification is not configured', 503);
+        }
+        if (
+          (await VerifiedAccessIdentity.verify(request.headers.get('cf-access-jwt-assertion'), env)) === null
+        ) {
+          return errorJson('forbidden', 403);
+        }
       }
     }
     if (path === '/admin') {

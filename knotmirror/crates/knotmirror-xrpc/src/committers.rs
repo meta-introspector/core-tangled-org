@@ -18,7 +18,7 @@ const CACHE_CAPACITY: u64 = 4_096;
 const CACHE_FRESHNESS: Duration = Duration::from_secs(30);
 
 pub struct Deliberi {
-    pub url: String,
+    pub url: knotmirror_types::OpsEndpoint,
     pub did: Did,
 }
 
@@ -68,10 +68,7 @@ async fn fetch(
     now_secs: u64,
 ) -> Result<Arc<[String]>, String> {
     let mut response = http
-        .post(format!(
-            "{}/xrpc/{RESOLVE_COMMITTERS}",
-            deliberi.url.trim_end_matches('/')
-        ))
+        .post(deliberi.url.xrpc(RESOLVE_COMMITTERS))
         .bearer_auth(signer.token(deliberi.did.as_str(), RESOLVE_COMMITTERS, now_secs))
         .json(&json!({ "actor": actor.as_str() }))
         .timeout(TIMEOUT)

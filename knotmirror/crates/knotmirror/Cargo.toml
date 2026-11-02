@@ -20,6 +20,7 @@ knotmirror-sync = { workspace = true }
 knotmirror-types = { workspace = true }
 knotmirror-xrpc = { workspace = true }
 knot-maintenance = { workspace = true }
+knot-runtime = { workspace = true }
 knot-pack = { workspace = true }
 knot-types = { workspace = true }
 
