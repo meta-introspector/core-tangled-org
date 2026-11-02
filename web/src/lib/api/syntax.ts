@@ -91,7 +91,7 @@ export const gitOidOf = (value: string): GitOid => {
 	return value as GitOid;
 };
 
-const LABEL_KEY = /^(?!did:)[A-Za-z0-9._~-]{1,512}$/;
+const LABEL_KEY = /^(?!did:)[A-Za-z0-9._~:-]{1,512}$/;
 
 export const labelKeyOf = (value: string): LabelKey => {
 	if (!LABEL_KEY.test(value)) throw invalid("label key", value);
