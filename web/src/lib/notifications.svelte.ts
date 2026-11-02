@@ -80,12 +80,11 @@ export const createNotifications = (
 	bobbinUrl: string
 ): Notifications => {
 	const state = createReadState(0);
-	const viewerDid = $derived(auth.currentDid);
 
 	const client = async (): Promise<DeliberiContext | null> => {
-		const did = viewerDid;
+		const did = auth.currentDid;
 		if (!did || !deliberiUrl) return null;
-		// auth initialization replaces state without changing which viewer we're loading for
+		// the agent lands after the did and shouldn't load the list again
 		const agent = await untrack(
 			() => auth.agent ?? auth.agentFor(did, { relogin: false }).catch(() => null)
 		);

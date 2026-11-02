@@ -134,6 +134,19 @@ export default defineConfig({
 				}
 			},
 			{
+				extends: "./vite.config.ts",
+				test: {
+					name: "client",
+					include: ["src/**/*.svelte.{test,spec}.{js,ts}"],
+					browser: {
+						enabled: true,
+						headless: true,
+						provider: playwright({}),
+						instances: [{ browser: "chromium" }]
+					}
+				}
+			},
+			{
 				extends: true,
 				plugins: [
 					// The plugin will run tests for the stories defined in your Storybook config

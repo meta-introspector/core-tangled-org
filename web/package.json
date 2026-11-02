@@ -14,6 +14,7 @@
 		"lint:cached": "prettier --check --cache . && eslint . --cache && node scripts/testids-check.ts",
 		"format": "prettier --write .",
 		"test": "vitest --run --project server",
+		"test:client": "vitest --run --project client",
 		"test:storybook": "vitest --run --project storybook",
 		"storybook": "storybook dev -p 6006",
 		"codegen": "lex-cli generate",

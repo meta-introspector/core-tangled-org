@@ -281,6 +281,9 @@ export const createAuth = (
 				: null;
 	const currentProfile = (): AuthProfile | null =>
 		"profile" in state ? (state.profile ?? null) : null;
+	// startup swaps state several times for one account. readers rerun only when these change
+	const activeDid = $derived(currentDid());
+	const activeAgent = $derived(currentAgent());
 	const failureState = (message: string): AuthState => ({
 		kind: "failed",
 		message,
@@ -610,10 +613,10 @@ export const createAuth = (
 			return state;
 		},
 		get agent() {
-			return currentAgent();
+			return activeAgent;
 		},
 		get currentDid() {
-			return currentDid();
+			return activeDid;
 		},
 		get profile() {
 			return currentProfile();
