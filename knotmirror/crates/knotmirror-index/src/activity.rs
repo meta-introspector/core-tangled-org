@@ -2,7 +2,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bobbin_runtime::Clock;
-use chrono::DateTime;
 use gix::ObjectId;
 use jacquard_common::types::did::Did;
 use knotmirror_db::{ACTIVITY_MONTHS, ActivityRow, CommitActivity, Db, DbError, MonthWindow};
@@ -16,7 +15,6 @@ use crate::IndexError;
 const BATCH_SIZE: i64 = 64;
 const SAVE_CHUNK: usize = 1_000;
 const MAX_COMMITTER_LEN: usize = 2_048;
-const MAX_SUBJECT_CHARS: usize = 200;
 const PRUNE_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub struct ActivityRuntime {
@@ -63,10 +61,9 @@ async fn count_repo(rt: &ActivityRuntime, row: ActivityRow) {
     let path = rt.layout.repo_path(&row.did);
     let window = MonthWindow::ending_at(now_us(&*rt.clock), ACTIVITY_MONTHS);
     let counted = row.tips.clone();
-    let did = row.did.clone();
     let scanned = tokio::task::spawn_blocking(move || {
         let repo = gix::open(path).map_err(|e| e.to_string())?;
-        scan(&repo, &did, &counted, window)
+        scan(&repo, &counted, window)
     })
     .await
     .unwrap_or_else(|_| Err("commit scan panicked".to_owned()));
@@ -108,7 +105,6 @@ pub struct Scan {
 /// a counted tip that no longer exists is ignored, which walks its history again
 pub fn scan(
     repo: &gix::Repository,
-    did: &Did,
     counted: &[String],
     window: MonthWindow,
 ) -> Result<Scan, String> {
@@ -145,30 +141,20 @@ pub fn scan(
             let info = info.map_err(|e| e.to_string())?;
             let commit = info.object().map_err(|e| e.to_string())?;
             let committer = commit.committer().map_err(|e| e.to_string())?;
-            let Some((seconds, month)) = committer
+            let Some(month) = committer
                 .time()
                 .ok()
-                .and_then(|time| Some((time.seconds, window.month_of(time.seconds)?)))
+                .and_then(|time| window.month_of(time.seconds))
             else {
-                continue;
-            };
-            let Some(committed_at) = DateTime::from_timestamp(seconds, 0) else {
                 continue;
             };
             let Some(committer) = normalize_committer(&committer.email.to_string()) else {
                 continue;
             };
-            let subject = commit
-                .message()
-                .map(|message| subject_of(&message.summary().to_string()))
-                .unwrap_or_default();
             commits.push(CommitActivity {
                 oid: info.id.as_bytes().to_vec(),
-                repo: did.as_str().to_owned(),
                 committer,
-                committed_at,
                 month,
-                subject,
             });
         }
     }
@@ -177,15 +163,6 @@ pub fn scan(
         tips: tips.iter().map(ToString::to_string).collect(),
         commits,
     })
-}
-
-fn subject_of(summary: &str) -> String {
-    summary
-        .trim()
-        .replace('\0', "")
-        .chars()
-        .take(MAX_SUBJECT_CHARS)
-        .collect()
 }
 
 /// dids keep their case and emails get lowercased
@@ -268,13 +245,7 @@ mod tests {
         }
 
         fn scan(&self, counted: &[String]) -> Scan {
-            scan(
-                &gix::open(self.dir.path()).unwrap(),
-                &Did::new_static("did:plc:repo").unwrap(),
-                counted,
-                self.window,
-            )
-            .unwrap()
+            scan(&gix::open(self.dir.path()).unwrap(), counted, self.window).unwrap()
         }
 
         fn commit(&self, file: &str, committer: &str) {
@@ -322,22 +293,6 @@ mod tests {
         assert_eq!(
             counted(&scan),
             [("did:plc:carol".to_owned(), fixture.current)]
-        );
-    }
-
-    #[test]
-    fn commits_carry_their_repo_subject_and_time() {
-        let fixture = Fixture::new();
-        let scan = fixture.scan(&[]);
-        let main = scan
-            .commits
-            .iter()
-            .find(|c| c.subject == "main")
-            .expect("main commit scanned");
-        assert_eq!(main.repo, "did:plc:repo");
-        assert_eq!(
-            main.committed_at.date_naive(),
-            fixture.current + Days::new(1)
         );
     }
 

@@ -1,5 +1,3 @@
-import type { ActivityRepoRef } from "#lib/components/profile/types.ts";
-
 export const ACTIVITY_METRICS = ["pulls", "commits", "repos", "issues"] as const;
 
 export type ActivityMetric = (typeof ACTIVITY_METRICS)[number];
@@ -16,12 +14,17 @@ export interface ActivityChartPoint {
 	value: number;
 }
 
+export interface ActivityChartSegment {
+	d: string;
+	rising: boolean;
+}
+
 export interface ActivityChartLayout {
 	width: number;
 	height: number;
 	columns: ActivityChartColumn[];
 	points: Record<ActivityMetric, ActivityChartPoint[]>;
-	paths: Record<ActivityMetric, string>;
+	segments: Record<ActivityMetric, ActivityChartSegment[]>;
 }
 
 const DESIGN_WIDTH = 988;
@@ -30,7 +33,7 @@ const HEIGHT = 256;
 const PLOT_TOP = 20;
 const PLOT_BOTTOM = 196;
 const POINT_GAP = 30;
-const POINT_INSET = 26;
+const POINT_INSET = 12;
 const COLUMN_WEIGHTS = [146, 146, 146, 146, 146, 258];
 const NARROW_PAST_GROWTH = 1.5;
 
@@ -120,42 +123,35 @@ export const layoutActivityChart = (
 		}
 	}
 
-	const paths = Object.fromEntries(
+	const segments = Object.fromEntries(
 		ACTIVITY_METRICS.map((metric) => {
 			const metricPoints = points[metric];
+			const connectors = metricPoints.slice(0, -1).map((point, index) => {
+				const next = metricPoints[index + 1];
+				const control = (next.x - point.x) / 2;
+				return {
+					d: `M ${point.x} ${point.y} C ${point.x + control} ${point.y}, ${next.x - control} ${next.y}, ${next.x} ${next.y}`,
+					rising: next.value >= point.value
+				};
+			});
 			const first = metricPoints[0];
 			const last = metricPoints.at(-1)!;
-			const curves = metricPoints.slice(1).map((next, index) => {
-				const point = metricPoints[index];
-				const control = (next.x - point.x) / 2;
-				return `C ${point.x + control} ${point.y}, ${next.x - control} ${next.y}, ${next.x} ${next.y}`;
-			});
 			return [
 				metric,
-				[`M 0 ${first.y} L ${first.x} ${first.y}`, ...curves, `L ${width} ${last.y}`].join(
-					" "
-				)
+				[
+					{
+						d: `M 0 ${first.y} L ${first.x} ${first.y}`,
+						rising: connectors[0]?.rising ?? true
+					},
+					...connectors,
+					{
+						d: `M ${last.x} ${last.y} L ${width} ${last.y}`,
+						rising: connectors.at(-1)?.rising ?? true
+					}
+				]
 			];
 		})
-	) as Record<ActivityMetric, string>;
+	) as Record<ActivityMetric, ActivityChartSegment[]>;
 
-	return { width, height: HEIGHT, columns, points, paths };
-};
-
-export interface RepoGroup<T> {
-	repo: ActivityRepoRef;
-	items: T[];
-}
-
-export const repoPath = (repo: ActivityRepoRef) => `/${repo.ownerHandle}/${repo.name}`;
-
-export const groupByRepo = <T extends { repo: ActivityRepoRef }>(items: T[]): RepoGroup<T>[] => {
-	const groups = new Map<string, RepoGroup<T>>();
-	for (const item of items) {
-		const key = repoPath(item.repo);
-		const group = groups.get(key) ?? { repo: item.repo, items: [] };
-		group.items.push(item);
-		groups.set(key, group);
-	}
-	return [...groups.values()].sort((a, b) => b.items.length - a.items.length);
+	return { width, height: HEIGHT, columns, points, segments };
 };

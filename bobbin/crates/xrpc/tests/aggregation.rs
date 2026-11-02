@@ -2164,18 +2164,6 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
             "months": [{
                 "start": Utc::now().format("%Y-%m-01T00:00:00Z").to_string(),
                 "commits": 3,
-                "repos": [
-                    {
-                        "repo": created_repo_did.as_ref(),
-                        "commits": 3,
-                        "recent": [{
-                            "sha": "a".repeat(40),
-                            "subject": "Add the activity panel",
-                            "committedAt": Utc::now().to_rfc3339(),
-                        }],
-                    },
-                    { "repo": "did:plc:unresolvable", "commits": 1, "recent": [] },
-                ],
             }]
         })))
         .expect(1)
@@ -2203,7 +2191,6 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
         json!({
             "$type": "org.tangled.repo.manifest",
             "declaration": { "owner": actor.as_ref(), "name": "fresh" },
-            "description": "A fresh repository",
             "createdAt": Utc::now().to_rfc3339(),
         }),
     )
@@ -2231,15 +2218,6 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
     assert_eq!(months[0]["commits"], 3);
     assert_eq!(months[0]["repos"][0]["kind"], "created");
     assert_eq!(months[0]["repos"][0]["repo"]["name"], "fresh");
-    assert_eq!(months[0]["repos"][0]["description"], "A fresh repository");
-    let commit_repos = months[0]["commitRepos"].as_array().expect("commit repos");
-    assert_eq!(commit_repos.len(), 1, "unresolved repos are skipped");
-    assert_eq!(commit_repos[0]["repo"]["name"], "fresh");
-    assert_eq!(commit_repos[0]["commits"], 3);
-    assert_eq!(
-        commit_repos[0]["recent"][0]["subject"],
-        "Add the activity panel"
-    );
     assert_eq!(months[0]["issues"], json!([]), "tickets are repo-owned");
     assert_eq!(months[0]["pulls"], json!([]), "tickets are repo-owned");
 }

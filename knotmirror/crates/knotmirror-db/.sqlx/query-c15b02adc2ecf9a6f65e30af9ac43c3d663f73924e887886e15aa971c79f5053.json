@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "with input as (\n                   select distinct on (oid) oid, committer, month\n                   from unnest($1::bytea[], $2::text[], $3::date[]) as t(oid, committer, month)\n               ), inserted as (\n                   insert into seen_commits (oid, month)\n                   select oid, month from input\n                   on conflict (oid) do nothing\n                   returning oid\n               ), counted as (\n                   insert into commit_counts (committer, month, commits)\n                   select committer, month, count(*)\n                   from input join inserted using (oid)\n                   group by committer, month\n                   on conflict (committer, month) do update\n                       set commits = commit_counts.commits + excluded.commits\n               )\n               select count(*) as \"count!\" from inserted",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "ByteaArray",
+        "TextArray",
+        "DateArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c15b02adc2ecf9a6f65e30af9ac43c3d663f73924e887886e15aa971c79f5053"
+}

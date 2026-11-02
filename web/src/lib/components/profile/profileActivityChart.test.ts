@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
 	ACTIVITY_METRICS,
-	groupByRepo,
 	layoutActivityChart,
 	type ActivityMetric
 } from "#lib/components/profile/profileActivityChart.ts";
@@ -28,7 +27,7 @@ describe("layoutActivityChart", () => {
 
 		for (const [month, column] of layout.columns.entries()) {
 			for (const metric of ACTIVITY_METRICS) {
-				expect(layout.points[metric][month].x).toBe(column.left + 26);
+				expect(layout.points[metric][month].x).toBe(column.left + 12);
 			}
 		}
 	});
@@ -84,10 +83,12 @@ describe("layoutActivityChart", () => {
 		const layout = layoutActivityChart(values, 988);
 
 		for (const metric of ACTIVITY_METRICS) {
-			const curves = layout.paths[metric].split(" C ").slice(1);
-			for (const [index, curve] of curves.entries()) {
+			const connectors = layout.segments[metric].slice(1, -1);
+			for (const [index, segment] of connectors.entries()) {
+				const point = layout.points[metric][index];
 				const next = layout.points[metric][index + 1];
-				expect(curve).toMatch(new RegExp(`, ${next.x} ${next.y}( L|$)`));
+				expect(segment.d).toMatch(new RegExp(`^M ${point.x} ${point.y} C`));
+				expect(segment.d).toMatch(new RegExp(`${next.x} ${next.y}$`));
 			}
 		}
 	});
@@ -113,37 +114,8 @@ describe("layoutActivityChart", () => {
 		for (const metric of ACTIVITY_METRICS) {
 			const first = layout.points[metric][0];
 			const last = layout.points[metric].at(-1)!;
-			expect(layout.paths[metric]).toMatch(
-				new RegExp(`^M 0 ${first.y} L ${first.x} ${first.y} C`)
-			);
-			expect(layout.paths[metric]).toMatch(new RegExp(`L 988 ${last.y}$`));
+			expect(layout.segments[metric].at(0)!.d).toBe(`M 0 ${first.y} L ${first.x} ${first.y}`);
+			expect(layout.segments[metric].at(-1)!.d).toBe(`M ${last.x} ${last.y} L 988 ${last.y}`);
 		}
-	});
-});
-
-describe("groupByRepo", () => {
-	it("groups items per repo, busiest repo first, keeping item order", () => {
-		const core = {
-			repoDid: "did:plc:core",
-			ownerDid: "did:plc:tangled",
-			ownerHandle: "tangled.org",
-			name: "core"
-		};
-		const hop = {
-			repoDid: "did:plc:hop",
-			ownerDid: "did:plc:eti",
-			ownerHandle: "eti.tf",
-			name: "hop"
-		};
-		const items = [
-			{ id: 1, repo: hop },
-			{ id: 2, repo: core },
-			{ id: 3, repo: core }
-		];
-
-		expect(groupByRepo(items)).toEqual([
-			{ repo: core, items: [items[1], items[2]] },
-			{ repo: hop, items: [items[0]] }
-		]);
 	});
 });
