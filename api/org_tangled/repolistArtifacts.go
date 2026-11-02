@@ -18,7 +18,7 @@ const (
 type RepoListArtifacts_ListItem struct {
 	Cid *string `json:"cid,omitempty" cborgen:"cid,omitempty"`
 	Uri string  `json:"uri" cborgen:"uri"`
-	// value: Embedded sh.tangled.repo.artifact record
+	// value: Embedded org.tangled.repo.artifact record
 	Value *util.LexiconTypeDecoder `json:"value" cborgen:"value"`
 }
 

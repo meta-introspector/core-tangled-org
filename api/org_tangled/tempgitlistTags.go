@@ -17,8 +17,10 @@ const (
 // TempGitListTags_Annotation is a "annotation" in the org.tangled.temp.git.listTags schema.
 type TempGitListTags_Annotation struct {
 	// message: Tag message
-	Message string             `json:"message" cborgen:"message"`
-	Tagger  *GitDefs_Signature `json:"tagger,omitempty" cborgen:"tagger,omitempty"`
+	Message string `json:"message" cborgen:"message"`
+	// oid: Tag object oid
+	Oid    *string            `json:"oid,omitempty" cborgen:"oid,omitempty"`
+	Tagger *GitDefs_Signature `json:"tagger,omitempty" cborgen:"tagger,omitempty"`
 }
 
 // TempGitListTags_Output is the output of a org.tangled.temp.git.listTags call.
@@ -33,7 +35,9 @@ type TempGitListTags_Output struct {
 type TempGitListTags_TagInfo struct {
 	// annotation: Present only for annotated tags
 	Annotation *TempGitListTags_Annotation `json:"annotation,omitempty" cborgen:"annotation,omitempty"`
-	Author     *GitDefs_Signature          `json:"author" cborgen:"author"`
+	// artifacts: org.tangled.repo.artifact records whose subject is this tag's oid
+	Artifacts []*RepoListArtifacts_ListItem `json:"artifacts,omitempty" cborgen:"artifacts,omitempty"`
+	Author    *GitDefs_Signature            `json:"author" cborgen:"author"`
 	// message: Latest commit message
 	Message string `json:"message" cborgen:"message"`
 	// name: Tag name

@@ -235,7 +235,7 @@ func (e *env) repoGenesis(ctx context.Context, tag, expected string) error {
 	return nil
 }
 
-// repoHandover points #atproto and #atproto_pds at the knot, which is what sh.tangled.repo.create
+// repoHandover points #atproto and #atproto_pds at the knot, which is what org.tangled.repo.createRepo
 // checks. With rotate it also hands the knot the rotation key for good; without (repo-lend) the
 // seed keeps it, so repo-return can take the account back once the knot has created the repo.
 func (e *env) repoHandover(ctx context.Context, did, knotKey string, rotate bool) error {

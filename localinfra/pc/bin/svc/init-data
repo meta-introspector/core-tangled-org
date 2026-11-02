@@ -21,7 +21,6 @@ export PDS_URL=http://127.0.0.1:$TNGL_PDS_PORT
 export PLC_URL=http://127.0.0.1:$TNGL_PLC_PORT
 export KNOT_URL=http://127.0.0.1:$TNGL_KNOT_PORT
 export KNOT_HOSTNAME=knot2.tngl.boltless.dev
-export OWNER_USER=alice
 export SCRIPTS=$TNGL_ROOT/localinfra/scripts
 export FIXTURES=$TNGL_ROOT/localinfra/fixtures
 export SHARED_DIR=$TNGL_STATE/shared

@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"tangled.org/core/api/org_tangled"
-	"tangled.org/core/api/tangled"
 )
 
 func TestCiSubscribePipelineLogsEventRoundTrip(t *testing.T) {
@@ -37,18 +36,4 @@ func TestCiSubscribePipelineLogsEventRoundTrip(t *testing.T) {
 		t.Fatalf("data = %+v", got.Data)
 	}
 
-	var buf bytes.Buffer
-	legacy := tangled.CiSubscribePipelineLogs_Event{Data: &tangled.CiSubscribePipelineLogs_Data{
-		Content: "legacy", Step: 3, Stream: "stderr", Time: "2026-08-30T00:00:00Z", Workflow: "ci.yml",
-	}}
-	if err := legacy.Serialize(&buf); err != nil {
-		t.Fatal(err)
-	}
-	got = org_tangled.CiSubscribePipelineLogs_Event{}
-	if err := got.Deserialize(&buf); err != nil {
-		t.Fatal(err)
-	}
-	if got.Data == nil || got.Data.Content != "legacy" || got.Data.Stream != "stderr" {
-		t.Fatalf("legacy-compatible data = %+v", got.Data)
-	}
 }

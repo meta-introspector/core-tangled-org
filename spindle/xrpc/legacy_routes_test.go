@@ -27,9 +27,9 @@ func TestOnlyTheOrgPipelineRoutesAreServed(t *testing.T) {
 	// replaced by a manual event on notifyEvent
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
 		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, httptest.NewRequest(method, "/"+org_tangled.CiTriggerPipelineNSID, nil))
+		router.ServeHTTP(rec, httptest.NewRequest(method, "/org.tangled.ci.triggerPipeline", nil))
 		if rec.Code != http.StatusNotFound {
-			t.Errorf("%s %s answered %d, want 404", method, org_tangled.CiTriggerPipelineNSID, rec.Code)
+			t.Errorf("%s %s answered %d, want 404", method, "org.tangled.ci.triggerPipeline", rec.Code)
 		}
 	}
 

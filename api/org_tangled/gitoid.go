@@ -4,11 +4,19 @@ package org_tangled
 
 // schema: org.tangled.git.oid
 
+import (
+	"github.com/bluesky-social/indigo/lex/util"
+)
+
 const (
 	GitOidNSID = "org.tangled.git.oid"
 )
 
-// GitOid is a "main" in the org.tangled.git.oid schema.
+func init() {
+	util.RegisterType("org.tangled.git.oid#main", &GitOid{})
+} // GitOid is a "main" in the org.tangled.git.oid schema.
+// RECORDTYPE: GitOid
 type GitOid struct {
-	Oid string `json:"oid" cborgen:"oid"`
+	LexiconTypeID string `json:"$type,const=org.tangled.git.oid" cborgen:"$type,const=org.tangled.git.oid"`
+	Oid           string `json:"oid" cborgen:"oid"`
 }

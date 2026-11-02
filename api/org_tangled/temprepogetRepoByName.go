@@ -20,6 +20,8 @@ type TempRepoGetRepoByName_GitInfo struct {
 	DefaultBranch string `json:"defaultBranch" cborgen:"defaultBranch"`
 	// isEmpty: True if `refs` in `org.tangled.git.refs/self` record is empty.
 	IsEmpty bool `json:"isEmpty" cborgen:"isEmpty"`
+	// languages: Languages on the default branch ordered by size, largest first. Absent until the mirror has indexed the repo.
+	Languages []*RepoDefs_Language `json:"languages,omitempty" cborgen:"languages,omitempty"`
 }
 
 // TempRepoGetRepoByName_Output is the output of a org.tangled.temp.repo.getRepoByName call.
@@ -35,7 +37,7 @@ type TempRepoGetRepoByName_Output struct {
 
 // TempRepoGetRepoByName calls the XRPC method "org.tangled.temp.repo.getRepoByName".
 //
-// name: Lowercased repository name.
+// name: Name of the repo as it appears in its url.
 // owner: DID of the account that owns the repo.
 func TempRepoGetRepoByName(ctx context.Context, c util.LexClient, name string, owner string) (*TempRepoGetRepoByName_Output, error) {
 	var out TempRepoGetRepoByName_Output

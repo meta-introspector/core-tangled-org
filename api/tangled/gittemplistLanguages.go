@@ -33,12 +33,16 @@ type GitTempListLanguages_Output struct {
 
 // GitTempListLanguages calls the XRPC method "sh.tangled.git.temp.listLanguages".
 //
+// indexedOnly: Only serve stored languages, failing with NotIndexed rather than analyzing the commit on demand
 // ref: Git reference (branch, tag, or commit SHA)
 // repo: DID of the repository
-func GitTempListLanguages(ctx context.Context, c util.LexClient, ref string, repo string) (*GitTempListLanguages_Output, error) {
+func GitTempListLanguages(ctx context.Context, c util.LexClient, indexedOnly bool, ref string, repo string) (*GitTempListLanguages_Output, error) {
 	var out GitTempListLanguages_Output
 
 	params := map[string]interface{}{}
+	if indexedOnly {
+		params["indexedOnly"] = indexedOnly
+	}
 	if ref != "" {
 		params["ref"] = ref
 	}

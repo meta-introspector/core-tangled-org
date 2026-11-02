@@ -6,6 +6,13 @@ package org_tangled
 
 const ()
 
+// RepoDefs_Language is a "language" in the org.tangled.repo.defs schema.
+type RepoDefs_Language struct {
+	Name string `json:"name" cborgen:"name"`
+	// size: Total size of files in this language, in bytes.
+	Size int64 `json:"size" cborgen:"size"`
+}
+
 // RepoDefs_RepoViewBasic is a "repoViewBasic" in the org.tangled.repo.defs schema.
 type RepoDefs_RepoViewBasic struct {
 	CreatedAt      string                      `json:"createdAt" cborgen:"createdAt"`
@@ -16,9 +23,11 @@ type RepoDefs_RepoViewBasic struct {
 	OpenIssueCount *int64                      `json:"openIssueCount,omitempty" cborgen:"openIssueCount,omitempty"`
 	OpenPullCount  *int64                      `json:"openPullCount,omitempty" cborgen:"openPullCount,omitempty"`
 	Owner          *ActorDefs_ProfileViewBasic `json:"owner" cborgen:"owner"`
-	Slug           string                      `json:"slug" cborgen:"slug"`
-	StarCount      *int64                      `json:"starCount,omitempty" cborgen:"starCount,omitempty"`
-	Viewer         *RepoDefs_ViewerState       `json:"viewer,omitempty" cborgen:"viewer,omitempty"`
+	// primaryLanguage: Largest language on the default branch, by bytes.
+	PrimaryLanguage *string               `json:"primaryLanguage,omitempty" cborgen:"primaryLanguage,omitempty"`
+	Slug            string                `json:"slug" cborgen:"slug"`
+	StarCount       *int64                `json:"starCount,omitempty" cborgen:"starCount,omitempty"`
+	Viewer          *RepoDefs_ViewerState `json:"viewer,omitempty" cborgen:"viewer,omitempty"`
 }
 
 // RepoDefs_SourceExternal is a "sourceExternal" in the org.tangled.repo.defs schema.

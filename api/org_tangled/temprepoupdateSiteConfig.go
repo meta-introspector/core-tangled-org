@@ -24,7 +24,7 @@ type TempRepoUpdateSiteConfig_Input struct {
 	IsIndex *bool `json:"isIndex,omitempty" cborgen:"isIndex,omitempty"`
 	// knot: Knot host that hosts the repository.
 	Knot string `json:"knot" cborgen:"knot"`
-	// name: Repository name (the first path segment its sub-path site is served under).
+	// name: Repository name as its knot reports it (the first path segment its sub-path site is served under).
 	Name string `json:"name" cborgen:"name"`
 	// repoDid: DID of the repository as minted by the knot.
 	RepoDid string `json:"repoDid" cborgen:"repoDid"`

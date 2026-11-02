@@ -2,7 +2,6 @@
 # dev bootstrap:
 # - create accounts (alice, bob, charlie, david)
 # - write verified committer email fixtures for Deliberi
-# - create system label definitions under SYSTEM_DID
 # - load records to users PDS
 set -eu
 
@@ -15,8 +14,6 @@ DAVID_DID=did:plc:ryxq2u2b6sadhhjflpwiefg4
 MODERATION_DID=did:plc:zu6y5f5sbudyxhv5ytiirkjx
 
 USERS="alice bob charlie david"
-OWNER_USER="${OWNER_USER:-alice}"
-SYSTEM_USER="${SYSTEM_USER:-alice}"
 SHARED_DIR="${SHARED_DIR:-/shared}"
 VERIFIED_EMAILS_FILE="${SHARED_DIR}/verified-emails.jsonl"
 VERIFIED_EMAILS_TMP="${VERIFIED_EMAILS_FILE}.tmp"
@@ -35,31 +32,16 @@ ACCOUNTS_FILE="${SHARED_DIR}/accounts.tsv"
 } > "$ACCOUNTS_FILE"
 cat "$ACCOUNTS_FILE" >&2
 
-OWNER_DID=""
-SYSTEM_DID=""
 while IFS="$(printf '\t')" read -r u did; do
   [ -n "$u" ] || continue
   jq -cn \
     --arg did "$did" \
     --arg email "${u}@${PDS_HOSTNAME}" \
     '{did: $did, email: $email}' >> "$VERIFIED_EMAILS_TMP"
-  if [ "$u" = "$OWNER_USER" ]; then
-    OWNER_DID="$did"
-  fi
-  if [ "$u" = "$SYSTEM_USER" ]; then
-    SYSTEM_DID="$did"
-  fi
 done < "$ACCOUNTS_FILE"
-
-[ -n "$OWNER_DID" ] || { printf 'OWNER_USER %s not in USERS list\n' "$OWNER_USER" >&2; exit 1; }
-[ -n "$SYSTEM_DID" ] || { printf 'SYSTEM_USER %s not in USERS list\n' "$SYSTEM_USER" >&2; exit 1; }
 
 mv "$VERIFIED_EMAILS_TMP" "$VERIFIED_EMAILS_FILE"
 printf '[emails] wrote verified committer fixtures for %s\n' "$USERS" >&2
-printf '%s' "$OWNER_DID" > "${SHARED_DIR}/owner-did"
-printf '[owner] %s → %s/owner-did\n' "$OWNER_USER" "$SHARED_DIR" >&2
-printf '%s' "$SYSTEM_DID" > "${SHARED_DIR}/system-did"
-printf '[system] %s → %s/system-did\n' "$SYSTEM_USER" "$SHARED_DIR" >&2
 
 seed account moderation "$MODERATION_DID" >/dev/null
 [ -z "${OZONE_PUBLIC_URL:-}" ] || seed labeler "$MODERATION_DID" "$OZONE_PUBLIC_URL"
@@ -89,54 +71,10 @@ ensure_tranquil_account() {
   printf '%s\n' "$did"
 }
 
-# label definitions (under SYSTEM_DID)
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.label.definition/wontfix bafyreiebo64gaznprwa5dupobn5g6jq4mnkqfpokkyrwnjr3g5c3nv5p4a
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.label.definition/good-first-issue bafyreiavrw3gzde6brpwpv4cvppbhc2oo44oir2qkua2cws5dohvacucie
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.label.definition/duplicate bafyreihfl7w6kd5furzznbfyn4latxbdcjiolgofwtutgueldhozk6l43i
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.label.definition/documentation bafyreibaquqsypbwunsq6ny2r4jelcok6emf4zf4nok3y6jt6ovmorgwlu
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.label.definition/assignee bafyreicik7y5r3x3f7mheyxjnf4m5c3sbznjwqcogoyjy3mgvwv76sfzaa
-
-# shared env values for appview
-LABEL_GFI=at://${SYSTEM_DID}/sh.tangled.label.definition/good-first-issue
-LABEL_DEFAULTS=$LABEL_GFI
-LABEL_DEFAULTS=$LABEL_DEFAULTS,at://${SYSTEM_DID}/sh.tangled.label.definition/assignee
-LABEL_DEFAULTS=$LABEL_DEFAULTS,at://${SYSTEM_DID}/sh.tangled.label.definition/documentation
-LABEL_DEFAULTS=$LABEL_DEFAULTS,at://${SYSTEM_DID}/sh.tangled.label.definition/duplicate
-LABEL_DEFAULTS=$LABEL_DEFAULTS,at://${SYSTEM_DID}/sh.tangled.label.definition/wontfix
-
-printf '%s' "$LABEL_GFI" > "${SHARED_DIR}/label-gfi"
-printf '%s' "$LABEL_DEFAULTS" > "${SHARED_DIR}/label-defaults"
-printf '[env] wrote label-defaults, label-gfi\n' >&2
-
-# service definitions (under OWNER_DID)
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.knot/knot2.tngl.boltless.dev bafyreicy6lcrx7rt5gdc2mwyhfumry5khsiiebnukhesrnazy36qeqtq7i
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.spindle/spindle.tngl.boltless.dev bafyreiaoll33yuqxs462lewsglm5dxer6lrzmwmolpplb5kklqakcjcwlq
-
 # tranquil-pds: basic account for org/delegation testing
 if [ -n "${TRANQUIL_URL:-}" ]; then
   ensure_tranquil_account troy >/dev/null
 fi
-
-keep_commit() {
-  # TODO: replace when knot2 has equivalent feature
-  return 0
-  kc_did=${3#at://}
-  kc_did=${kc_did%%/*}
-  kc_token=$(service_token "$(login "$kc_did")" sh.tangled.git.keepCommit did:web:knot2.tngl.boltless.dev)
-
-  kc_kept=$(curl -sS -w '\n%{http_code}' \
-    -H "Content-Type: application/json" \
-    -H "Authorization: Bearer $kc_token" \
-    -d "$(jq -nc --arg repo "$1" --arg oid "$2" --arg record "$3" \
-      '{repo:$repo, record:$record,
-        source:{"$type":"sh.tangled.git.keepCommit#commit", repo:$repo, oid:$oid}}')" \
-    "${KNOT_URL}/xrpc/sh.tangled.git.keepCommit")
-  kc_status=$(printf '%s\n' "$kc_kept" | tail -n1)
-  [ "$kc_status" = 200 ] || fail \
-    "keepCommit $2 for $3: HTTP $kc_status: $(printf '%s\n' "$kc_kept" | sed '$d')" \
-    '  The record cites this commit, and a commit the knot never kept is one it may gc.'
-  printf '[keep] %s %s\n' "$2" "$3" >&2
-}
 
 # create_repo OWNER_DID TAG REPO_DID CREATE_JSON
 # → a repo DID the knot owns outright: records and git both live on the knot
@@ -216,98 +154,6 @@ create_repo did:plc:igzuueb63dytyy3tpaweofuu mrnt3a4g3bjjzj3odx3ruuxwdq did:plc:
 # wait_import did:plc:2pt74ankjflp6tryyp7aloqe
 # create_repo did:plc:xbserj4jfuhzkbl3mszkvvrb i5jq24nrdl7bvjetvflion5f34 did:plc:5a5citbzkm5lnzxpoxbhvpae '{"name":"core-fork","defaultBranch":"master","did":"did:plc:5a5citbzkm5lnzxpoxbhvpae","source":{"$type":"org.tangled.repo.defs#sourceTangled","did":"did:plc:2pt74ankjflp6tryyp7aloqe"}}'
 
-# --- repo fixtures ---
-
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo/core bafyreia3swut4gudvwrf5rsil4fwbpbpodgimfpc6cwteunb7jjs3flmgq
-put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.repo/empty-repo bafyreihbflq2u4wx5rfguqrifzcae3yzf6mv3xu5i4rysyped5xg3zu3fm
-put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.repo/core-fork bafyreidig2uqdayjcxqzmygs5wd2zmw4a4zgkhxoz3nsgqcbdahi5sww5m
-
-# --- issue fixtures ---
-
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.issue/3lzg6f3aia222 bafyreic2r74d7erf73vdtmjmrrviboaszl4qiw4qbmqephx2rppzddgqiq
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.issue/3lzg6guhjy222 bafyreidtwqsnnrtllse275hpiuqam2ohd7adxqbndhdw4sarfate7cni6y
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.issue/3lzg6inolq222 bafyreigm56yy34tcteb4krkjcjcjokq4dhy53ppojggedhmuco2dy7bufm
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.issue.state/3lzg6kgvni222 bafyreigmrwrjccic6k464n22agnpbzzc3bqy4arxuyu4d2brzi3fiuyjku
-
-# --- pull request fixtures ---
-
-upload_blob did:plc:igzuueb63dytyy3tpaweofuu bafkreih55dk36esbto3jwbwcdkeifojpnvtk5e3bgee5jifvicumponf54 application/gzip
-
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3lzg7tkxvq222 bafyreihownu2va6k5hu64weeicrtqchqpoc4s4wp57riyfwutpiavq4fhm
-
-keep_commit did:plc:2pt74ankjflp6tryyp7aloqe f3c356fc8da46818a8ab0c24f22ee61854fe4b5f at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3ms6rk5d6gk22
-keep_commit did:plc:2pt74ankjflp6tryyp7aloqe 9a925efef6a0e6dfcd2d4317b4a1eee8752928b8 at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3ms6rk5d6gk22
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3ms6rk5d6gk22 bafyreibiyipy4pt2hwayqvsfkdsabtkt5sdwswyhgce5jt353m5ftnqa7q
-
-# a stale PR: sv-fe has moved on, so this base is no longer an ancestor of it
-keep_commit did:plc:2pt74ankjflp6tryyp7aloqe a30e171f6297ac08777ce78bfea3fc9de27be8be at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3ms6rk5d6gk33
-keep_commit did:plc:2pt74ankjflp6tryyp7aloqe 7a486c07f881800c5dd5eec98dfb5fb10d96bddc at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3ms6rk5d6gk33
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3ms6rk5d6gk33 bafyreidrrgnjp2rvallhvclrz6c3626znofcdzki32rqpwxoniokntflqe
-
-# a long-running PR: four versions, each rebased onto a target that kept moving
-keep_commit did:plc:2pt74ankjflp6tryyp7aloqe 912ecc1546e8a3698d7d68a9120ddc78fbf934d9 at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3mszlqgjlzsdn
-keep_commit did:plc:2pt74ankjflp6tryyp7aloqe 0e96abbc399191e105951f0fc3338b7936451ca5 at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3mszlqgjlzsdn
-keep_commit did:plc:2pt74ankjflp6tryyp7aloqe 8aec7d7c0e1eedf7dbbbe89f6d4f6048e8eb4eef at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3mszlqgjlzsdn
-keep_commit did:plc:2pt74ankjflp6tryyp7aloqe 778fe6786af294b13c74ee45973cf6a8791dd0bb at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3mszlqgjlzsdn
-keep_commit did:plc:2pt74ankjflp6tryyp7aloqe 928e8aca42bbbb8514cd666a780ac12f340fff96 at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3mszlqgjlzsdn
-keep_commit did:plc:2pt74ankjflp6tryyp7aloqe a30623cbe5ea1e0e945cc94d8e9529320fe25577 at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3mszlqgjlzsdn
-keep_commit did:plc:2pt74ankjflp6tryyp7aloqe 244eca1ec71c6c236118634ca3a6194a39f42246 at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3mszlqgjlzsdn
-keep_commit did:plc:2pt74ankjflp6tryyp7aloqe 5d79aca95ea16e4f5e46bb3e5e00e7775252ba8e at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3mszlqgjlzsdn
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.repo.pull/3mszlqgjlzsdn bafyreifcpins77qs5cnfhuntlp5azeg7o23mzkkb6v5zghgxw56fag6kyi
-
-# a fork-based PR
-keep_commit did:plc:5a5citbzkm5lnzxpoxbhvpae 9a925efef6a0e6dfcd2d4317b4a1eee8752928b8 at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.repo.pull/3mwkc7fnrkp22
-put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.repo.pull/3mwkc7fnrkp22 bafyreihebequvrz53n4al24eugrlnottfda773ml6y6pqxhi4rmphe3vuq
-
-# --- string fixtures ---
-
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.string/3lzg6ma4pa222 bafyreihx3o6ivwpztaatrjyvg2ht7ia4fnnd75uxosaskxfhoxyb36jufq
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.string/3lzg6nzdqy222 bafyreib2p2xozo6vyjzkugfddguiz5eilhloqt6nljpojkv6ddxvw7wrp4
-put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.string/3lzg6psksq222 bafyreifdo4is5p56ekvfoar2qwp33uut7crvpa6giey6f2xq5b34mgkmw4
-
-# --- comment fixtures ---
-
-put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.feed.comment/3lzg6rlrui222 bafyreifzt4umgdji32zla3ygrgau2bkabufexs4gch7lkzkpbhed37wyxa
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.feed.comment/3lzg6teywa222 bafyreiavvwzko6g7trdtcrj2bjrbkp32elmvbm6cn653cbwimwpphg7ehy
-put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.feed.comment/3lzg6v67xy222 bafyreidmwf3i6zcadgoogygafg5ypnzjvy2p5lrc6bk3m6lzxp3uue2uoy
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.feed.comment/3lzg6wxgzq222 bafyreihnkoebjcdoozio4myhpamjxc6yudnrvhnl3ebvnovky5ochnrr5m
-put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.feed.comment/3mwkb2qu3gr22 bafyreiec3rgrrkh3pjqm364lab4aze23grwgjz5vjvhuvxb2sw5ip7ycyq
-
-# review comments pinned to heads that later versions superseded: the embed keeps
-# them on their own commit while createdAt files them under the version they landed in
-
-put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.feed.comment/3mszlqk2a4c22 bafyreicjb7nx5kufbfkjl2e2rruwjcwycucsyanmo22or746quqk3ddrom
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.feed.comment/3mszlqm7b6d22 bafyreigw7o5yhualgauzbfvnl2zziu7eokml2vgwhourfbmuxml6kurefq
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.feed.comment/3mszlqp3c5e22 bafyreidzsdpsyiziwe5a5whn3i4qydofe4qqxkkkl56mmrpezrrnaki2zi
-put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.feed.comment/3mszlqr5d2f22 bafyreiasakgyfrwi26rh773jqrecrryu3n23ydrds7qjb46puvzty33n2i
-
-# --- reaction fixtures ---
-
-put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.feed.reaction/3lzg6yqo3i222 bafyreifiyyladojcg74vmjptormkfh6hudw3pya5icxij56y7mh7tvo2re
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.feed.reaction/3lzg72jv5a222 bafyreifcja6oh5wqx5qv7sxftflgafssle4hd3idmveqzvyd5nekzidk7a
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.feed.reaction/3lzg74d46y222 bafyreihp4ize3beva55bp5m3hk5v6x4zc7mexh5xv3xpjlepnjczfd6d3e
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.feed.reaction/3lzg764daq222 bafyreiavt45r66ifajkqi7hweogxpxctqsv4iisomc5fvhtiirmbnigl4u
-
-# --- follow fixtures ---
-
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.graph.follow/3lzg77vkci222 bafyreifxt4uklvj2ktzpvdvqea7don63ds2txurjfm7a32kgwe3gtcgpfi
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.graph.follow/3lzg7borea222 bafyreibapl2wjihcrnbuciak3bmnxxb4oflcnm5qlaf4blyrpel3ekrw2i
-put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.graph.follow/3lzg7dhyfy222 bafyreihcsuuah67nbxyg4anbkd6vay75cll3iu7pbdsqsn243hekvmneme
-put_record at://did:plc:pgkgoz6rpvmgynswviohltpx/sh.tangled.graph.follow/3lzg7fb7hq222 bafyreidwfs3somf3c7272shoyaqufgkge25umlkhux3hh734mvfbsz32ym
-put_record at://did:plc:ryxq2u2b6sadhhjflpwiefg4/sh.tangled.graph.follow/3lzg7h2gji222 bafyreicf3kg2po673jitncs7acx5xn55do6uea5rjcqc6rtctwksjs7tdu
-put_record at://did:plc:ryxq2u2b6sadhhjflpwiefg4/sh.tangled.graph.follow/3lzg7itnla222 bafyreiamrcxx3thilb7527adx7l52jmxtbo4emnkygto3zwxuhz7nbhsk4
-
-# --- vouch fixtures (subject is the rkey, not a record field) ---
-
-put_record at://did:plc:igzuueb63dytyy3tpaweofuu/sh.tangled.graph.vouch/did:plc:xbserj4jfuhzkbl3mszkvvrb bafyreidoae6qpcdmrxfmv6uaqdvrx6g6gtqmqmgliwvfbl32zyyxedbmla
-put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.graph.vouch/did:plc:pgkgoz6rpvmgynswviohltpx bafyreiblkzqcazpf7tejjy6qcoy2mjcv76plvxglp2qrvc7gfv3vun4vgy
-put_record at://did:plc:pgkgoz6rpvmgynswviohltpx/sh.tangled.graph.vouch/did:plc:ryxq2u2b6sadhhjflpwiefg4 bafyreibnbcgbixxodftgl7p3nuy3c4zkwuy6wwqkiu5ffapdnqib7xvay4
-put_record at://did:plc:ryxq2u2b6sadhhjflpwiefg4/sh.tangled.graph.vouch/did:plc:igzuueb63dytyy3tpaweofuu bafyreidehdrafmu6ulwdwvch6w72txasuej2balv536pruclzufssrmiyy
-put_record at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.graph.vouch/did:plc:ryxq2u2b6sadhhjflpwiefg4 bafyreigyjjkpn4z7ixunsztkariigfkqefth5pfja2csuhrrep3uywp5t4
-
-# === org.tangled.* fixtures ===
-
-# knot rkeys are knot-local; core, core-fork and empty-repo are taken by the sh.tangled repos above
 # wait_import did:plc:b5yvrkvscma5lulapq4wgb3l
 # create_repo did:plc:xbserj4jfuhzkbl3mszkvvrb dql6gpe3nhnl6cct5lij6ii6ai did:plc:ar26riy42ojkoa2d7hkqzfzr '{"name":"org-core-fork","defaultBranch":"master","did":"did:plc:ar26riy42ojkoa2d7hkqzfzr","source":{"$type":"org.tangled.repo.defs#sourceTangled","did":"did:plc:b5yvrkvscma5lulapq4wgb3l"}}'
 create_repo did:plc:xbserj4jfuhzkbl3mszkvvrb tee7mkhzubkuk5q25w3phbxuqe did:plc:y2lr7veruwjr3v6hb3qbnzgg '{"name":"org-empty-repo","defaultBranch":"master","did":"did:plc:y2lr7veruwjr3v6hb3qbnzgg"}'

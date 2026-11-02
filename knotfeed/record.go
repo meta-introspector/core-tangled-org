@@ -11,11 +11,10 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/samber/lo"
 	cbg "github.com/whyrusleeping/cbor-gen"
-	"tangled.org/core/api/tangled"
 )
 
 const maxPushOptions = 64
-const GitRefCollection syntax.NSID = tangled.GitRefNSID
+const GitRefCollection syntax.NSID = "sh.tangled.git.ref"
 
 const mstKeyBudget = 256
 

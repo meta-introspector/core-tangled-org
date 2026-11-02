@@ -1,6 +1,0 @@
-{
-  "filename": "todo.txt",
-  "description": "",
-  "contents": "- [ ] figure out why the first ssh push races\n- [x] get the local knot talking to the mirror\n- [ ] write up the bootstrap order somewhere findable\n- [ ] ask about symlinks in the tree view",
-  "createdAt": "2025-09-22T10:20:35Z"
-}

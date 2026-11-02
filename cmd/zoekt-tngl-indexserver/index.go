@@ -7,15 +7,20 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"github.com/bluesky-social/indigo/api/atproto"
+	"github.com/bluesky-social/indigo/atproto/atclient"
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"github.com/bluesky-social/indigo/util/ssrf"
 	"github.com/samber/lo"
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/repoident"
-	"tangled.org/core/repoverify"
 )
 
 // 1 MB; match https://sourcegraph.sourcegraph.com/r/github.com/sourcegraph/sourcegraph/-/blob/cmd/searcher/internal/search/store.go?L32
@@ -59,19 +64,31 @@ func loadRepo(ctx context.Context, cfg *Config, dir identity.Directory, repoDID 
 		return nil, fmt.Errorf("repoDid %s: %w", repoDID, err)
 	}
 
-	described, err := repoverify.Describe(ctx, nil, knot, repoDID)
-	if err != nil {
-		return nil, err
+	pds := ident.PDSEndpoint()
+	if pds == "" {
+		return nil, fmt.Errorf("repoDid %s has no atproto_pds service", repoDID)
 	}
-	ownership, ok := described.Ownership()
-	if !ok {
-		return nil, fmt.Errorf("knot %s answered %s for repoDid %s", knot, described.Answer(), repoDID)
+	out, err := atproto.RepoGetRecord(ctx, &atclient.APIClient{Host: pds, Client: &http.Client{Transport: ssrf.PublicOnlyTransport()}}, "", org_tangled.RepoManifestNSID, repoDID.String(), "self")
+	if err != nil {
+		return nil, fmt.Errorf("manifest of %s on %s: %w", repoDID, pds, err)
+	}
+	manifest, ok := out.Value.Val.(*org_tangled.RepoManifest)
+	if !ok || manifest.Declaration == nil {
+		return nil, fmt.Errorf("pds %s returned an invalid manifest for %s", pds, repoDID)
+	}
+	owner, err := repoident.NewOwnerDid(manifest.Declaration.Owner)
+	if err != nil {
+		return nil, fmt.Errorf("manifest of %s: %w", repoDID, err)
+	}
+	slug, err := syntax.ParseRecordKey(strings.ToLower(manifest.Declaration.Name))
+	if err != nil {
+		return nil, fmt.Errorf("manifest of %s: %w", repoDID, err)
 	}
 
 	return &Repo{
 		Did:   repoDID,
-		Owner: ownership.OwnerDid,
-		Slug:  ownership.Slug,
+		Owner: owner,
+		Slug:  slug,
 		Knot:  knot,
 	}, nil
 }

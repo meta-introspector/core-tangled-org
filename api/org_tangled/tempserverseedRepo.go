@@ -16,17 +16,12 @@ const (
 
 // TempServerSeedRepo_Input is the input argument to a org.tangled.temp.server.seedRepo call.
 type TempServerSeedRepo_Input struct {
-	DefaultBranch *string `json:"defaultBranch,omitempty" cborgen:"defaultBranch,omitempty"`
-	// name: Name of the repository: mustn't contain '/', '\', '..', control/whitespace characters, and mustn't be just '.' or '..'. The knot will force lowercase it into the repo rkey.
-	Name string `json:"name" cborgen:"name"`
-	// ownerDid: DID of the git repo owner, who doesn't have to necessarily be a member of this particular knot.
-	OwnerDid string `json:"ownerDid" cborgen:"ownerDid"`
-	// records: Records to write. Max 200 per req.
+	// manifest: Raw `org.tangled.repo.manifest` record body
+	Manifest *util.LexiconTypeDecoder `json:"manifest" cborgen:"manifest"`
+	// records: Records to write besides the manifest. Max 200 per req.
 	Records []*TempServerSeedRepo_SeedRecord `json:"records" cborgen:"records"`
 	// repoDid: Existing repo DID which our COB records belong to. The foster knot will serve this DID as a shadow, and will give the record (authority) back to the principal knot once that given knot that *actually* owns the repo DID upgrades!
 	RepoDid string `json:"repoDid" cborgen:"repoDid"`
-	// source: https URL of git repo to import content from.
-	Source *string `json:"source,omitempty" cborgen:"source,omitempty"`
 }
 
 // TempServerSeedRepo_Output is the output of a org.tangled.temp.server.seedRepo call.

@@ -115,10 +115,6 @@ schema = 3
   [mod."github.com/bits-and-blooms/bitset"]
     version = "v1.24.4"
     hash = "sha256-Kjo3ZJKHxyJ8+59Zt/Z6ai0S4DTfbzpFZ5ArFIqfxmM="
-  [mod."github.com/bluekeyes/go-gitdiff"]
-    version = "v0.8.2"
-    hash = "sha256-GWm5i1ukuBukV0GMF1rffpbOSSXZdfg6/0pABMiGzLQ="
-    replaced = "tangled.sh/oppi.li/go-gitdiff"
   [mod."github.com/bluesky-social/indigo"]
     version = "v0.0.0-20261021233448-bf24d47f0126"
     hash = "sha256-t2n8entmHp3SqbRfQplOXF3p8QbqDmobamwiMeX+z5o="

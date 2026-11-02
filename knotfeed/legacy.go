@@ -9,15 +9,14 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/samber/lo"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/tapc"
 )
 
 const (
-	legacyRefUpdateNSID          syntax.NSID = tangled.GitRefUpdateNSID
+	legacyRefUpdateNSID          syntax.NSID = "sh.tangled.git.refUpdate"
 	legacyCollaboratorUpdateNSID syntax.NSID = "sh.tangled.repo.collaboratorUpdate"
 
-	collaboratorInviteCollection syntax.NSID = tangled.RepoCollaboratorInviteNSID
+	collaboratorInviteCollection syntax.NSID = "sh.tangled.repo.collaboratorInvite"
 )
 
 type legacyAclOp string

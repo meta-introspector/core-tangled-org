@@ -6,6 +6,8 @@ package org_tangled
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 
 	"github.com/bluesky-social/indigo/lex/util"
 )
@@ -22,8 +24,38 @@ type TempGitListCommits_Commit struct {
 	Message      string                       `json:"message" cborgen:"message"`
 	Oid          string                       `json:"oid" cborgen:"oid"`
 	Parents      []string                     `json:"parents" cborgen:"parents"`
-	Stat         *GitDefs_DiffStat            `json:"stat,omitempty" cborgen:"stat,omitempty"`
-	Tree         string                       `json:"tree" cborgen:"tree"`
+	// signature: Set only when the commit's signature verifies against the key embedded in it. Says nothing about who owns that key.
+	Signature *TempGitListCommits_Commit_Signature `json:"signature,omitempty" cborgen:"signature,omitempty"`
+	Stat      *GitDefs_DiffStat                    `json:"stat,omitempty" cborgen:"stat,omitempty"`
+	Tree      string                               `json:"tree" cborgen:"tree"`
+}
+
+// Set only when the commit's signature verifies against the key embedded in it. Says nothing about who owns that key.
+type TempGitListCommits_Commit_Signature struct {
+	TempGitListCommits_SshSignature *TempGitListCommits_SshSignature
+}
+
+func (t *TempGitListCommits_Commit_Signature) MarshalJSON() ([]byte, error) {
+	if t.TempGitListCommits_SshSignature != nil {
+		t.TempGitListCommits_SshSignature.LexiconTypeID = "org.tangled.temp.git.listCommits#sshSignature"
+		return json.Marshal(t.TempGitListCommits_SshSignature)
+	}
+	return nil, fmt.Errorf("cannot marshal empty enum")
+}
+func (t *TempGitListCommits_Commit_Signature) UnmarshalJSON(b []byte) error {
+	typ, err := util.TypeExtract(b)
+	if err != nil {
+		return err
+	}
+
+	switch typ {
+	case "org.tangled.temp.git.listCommits#sshSignature":
+		t.TempGitListCommits_SshSignature = new(TempGitListCommits_SshSignature)
+		return json.Unmarshal(b, t.TempGitListCommits_SshSignature)
+
+	default:
+		return nil
+	}
 }
 
 // TempGitListCommits_Header is a "header" in the org.tangled.temp.git.listCommits schema.
@@ -35,6 +67,15 @@ type TempGitListCommits_Header struct {
 // TempGitListCommits_Output is the output of a org.tangled.temp.git.listCommits call.
 type TempGitListCommits_Output struct {
 	Commits []*TempGitListCommits_Commit `json:"commits" cborgen:"commits"`
+}
+
+// TempGitListCommits_SshSignature is a "sshSignature" in the org.tangled.temp.git.listCommits schema.
+//
+// RECORDTYPE: TempGitListCommits_SshSignature
+type TempGitListCommits_SshSignature struct {
+	LexiconTypeID string `json:"$type,const=org.tangled.temp.git.listCommits#sshSignature" cborgen:"$type,const=org.tangled.temp.git.listCommits#sshSignature"`
+	// fingerprint: SHA256 fingerprint of the signing key, `SHA256:...`
+	Fingerprint string `json:"fingerprint" cborgen:"fingerprint"`
 }
 
 // TempGitListCommits calls the XRPC method "org.tangled.temp.git.listCommits".
