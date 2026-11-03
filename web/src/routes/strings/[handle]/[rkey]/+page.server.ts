@@ -5,6 +5,7 @@ import { count } from "#lib/api/count.ts";
 import { getStarRkey } from "#lib/api/graph.ts";
 import { orNull, settle, stream } from "#lib/api/load.ts";
 import { type StringRecord } from "#lib/api/records.ts";
+import { profileIdentifier } from "#lib/api/identity.ts";
 import { fetchStringContents, loadStringSubject } from "#lib/api/strings.ts";
 import type { CommentThread } from "#lib/components/comment/comments.ts";
 import { loadStringBlob } from "#lib/server/blob.ts";
@@ -44,7 +45,8 @@ export const load: PageServerLoad = async (event) => {
 	const subject = loadStringSubject(ctx, handle, rkey);
 
 	const page = subject.then(async (loaded): Promise<StringPage> => {
-		const { did, handle: ownerHandle, uri, record } = loaded;
+		const { did, uri, record } = loaded;
+		const ownerHandle = profileIdentifier(loaded.handle, did);
 		const contents = await fetchStringContents(event.fetch, loaded);
 		const [blob, comments] = await Promise.all([
 			loadStringBlob(

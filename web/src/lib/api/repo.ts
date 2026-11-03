@@ -15,6 +15,7 @@ import {
 } from "#lib/api/records.ts";
 import type { $output as ImportStatusOutput } from "#lib/api/lexicons/types/org/tangled/repo/getImportStatus.ts";
 import { httpStatusFor } from "#lib/api/load.ts";
+import { profileIdentifier } from "#lib/api/profileIdentifier.ts";
 import { didFromUri } from "#lib/api/uri.ts";
 import type { RepoTreeEntry } from "#lib/api/knotmirror.ts";
 import type * as ListBranches from "#lib/api/lexicons/types/org/tangled/temp/git/listBranches.ts";
@@ -87,7 +88,7 @@ export const resolveForkRepoLabels = async (
 	for (const item of page.output.items ?? []) {
 		const owner = repoOwnerOf(page.data, item);
 		const slug = item.value.declaration.name.toLowerCase();
-		labels[didFromUri(item.uri)] = `${owner.handle}/${slug}`;
+		labels[didFromUri(item.uri)] = `${profileIdentifier(owner.handle, owner.did)}/${slug}`;
 	}
 	return labels;
 };
@@ -116,8 +117,7 @@ export const resolveRepoByRepoDid = async (
 		const view = page.output;
 		if (!view?.uri) return null;
 		const owner = repoOwnerOf(page.data, view);
-		const ownerIdentifier =
-			owner.handle && !owner.handle.endsWith(".invalid") ? owner.handle : owner.did;
+		const ownerIdentifier = profileIdentifier(owner.handle, owner.did);
 		return {
 			owner: ownerIdentifier,
 			name: view.value.declaration.name

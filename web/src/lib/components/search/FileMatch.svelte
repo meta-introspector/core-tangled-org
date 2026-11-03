@@ -7,6 +7,7 @@
 		Chunk,
 		FileResult
 	} from "#lib/api/lexicons/types/org/tangled/temp/search/searchCode.ts";
+	import { profileIdentifier } from "#lib/api/identity.ts";
 	import {
 		LANGUAGE_COLORS,
 		LANGUAGE_COLOR_FALLBACK
@@ -54,7 +55,7 @@
 	);
 
 	const filePath = $derived(
-		`/${result.repo.owner.handle}/${result.repo.slug}/blob/${encodeURIComponent(result.commit)}/${encodePathSegments(result.path)}`
+		`/${profileIdentifier(result.repo.owner.handle, result.repo.owner.did)}/${result.repo.slug}/blob/${encodeURIComponent(result.commit)}/${encodePathSegments(result.path)}`
 	);
 	const fileHref = $derived(resolve(filePath as "/"));
 	const lineHref = (num: number) => resolve(`${filePath}#L${num}` as "/");

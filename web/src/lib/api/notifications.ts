@@ -1,6 +1,6 @@
 import { authedGet, authedPost, type DeliberiContext } from "#lib/api/deliberi.ts";
 import type { BobbinContext, QueryValue, XrpcRequestInit } from "#lib/api/client.ts";
-import { resolveMiniDoc } from "#lib/api/identity.ts";
+import { profileIdentifier, resolveMiniDoc } from "#lib/api/identity.ts";
 import { getReposByRepoDids, getTickets } from "#lib/api/records.ts";
 import { TICKET_COLLECTION } from "#lib/api/ticket.ts";
 import { nsidOf } from "#lib/api/syntax.ts";
@@ -140,7 +140,7 @@ export const hydrateNotifications = async (
 	);
 	const ownerMap = new Map<string, string>();
 	for (const doc of ownerDocs) {
-		if (doc) ownerMap.set(doc.did, doc.handle);
+		if (doc) ownerMap.set(doc.did, profileIdentifier(doc.handle, doc.did));
 	}
 
 	const actorMap = new Map<string, NotificationActor>();

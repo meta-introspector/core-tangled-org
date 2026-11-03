@@ -244,7 +244,11 @@ const resolveStars = async (
 				kind: "repo",
 				uri: item.uri,
 				createdAt: value.createdAt,
-				repo: resolveRepoCard(repo, owner.handle, enriched.data)
+				repo: resolveRepoCard(
+					repo,
+					profileIdentifier(owner.handle, owner.did),
+					enriched.data
+				)
 			};
 		}
 		if (subject?.$type === "org.tangled.feed.star#record") {

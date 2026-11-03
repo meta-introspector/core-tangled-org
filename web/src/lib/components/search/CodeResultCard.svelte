@@ -4,6 +4,7 @@
 	import GitBranch from "$icon/git-branch";
 	import Star from "$icon/star";
 	import type { FileResult } from "#lib/api/lexicons/types/org/tangled/temp/search/searchCode.ts";
+	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { formatCount } from "#lib/format.ts";
 	import Card from "#lib/components/ui/Card.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
@@ -15,7 +16,8 @@
 
 	let { result }: Props = $props();
 
-	const repoHref = $derived(resolve(`/${result.repo.owner.handle}/${result.repo.slug}` as "/"));
+	const owner = $derived(profileIdentifier(result.repo.owner.handle, result.repo.owner.did));
+	const repoHref = $derived(resolve(`/${owner}/${result.repo.slug}` as "/"));
 	const branches = $derived([...new Set(result.branches ?? [])]);
 </script>
 
@@ -29,7 +31,7 @@
 			<BookMarked class="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
 			<!-- prettier-ignore -->
 			<a href={repoHref} class="min-w-0 truncate text-foreground-default no-underline hover:underline"
-			>{result.repo.owner.handle}/{result.repo.slug}</a
+			>{owner}/{result.repo.slug}</a
 		>
 		</div>
 		<div class="flex min-w-0 flex-wrap gap-2xs">
