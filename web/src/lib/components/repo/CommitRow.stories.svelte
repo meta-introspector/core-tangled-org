@@ -82,7 +82,7 @@
 		}
 	}}
 	play={async ({ canvas }) => {
-		await expect(canvas.getByRole("img", { name: "Verified signature" })).toBeVisible();
+		await expect(canvas.getByRole("button", { name: /verified signature/ })).toBeVisible();
 	}}
 />
 

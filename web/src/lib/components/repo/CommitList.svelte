@@ -3,7 +3,7 @@
 	import CommitAuthor from "#lib/components/repo/CommitAuthor.svelte";
 	import CommitShaButton from "#lib/components/repo/CommitShaButton.svelte";
 	import CommitSubject from "#lib/components/repo/CommitSubject.svelte";
-	import CommitSignature from "#lib/components/repo/CommitSignature.svelte";
+	import { verifiedSignature } from "#lib/components/repo/commitSignature.ts";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
@@ -92,18 +92,12 @@
 					</Pending>
 				{/if}
 				<div class="relative ml-auto flex items-center gap-xs">
-					<CommitSignature
-						fingerprint={commit.signature === "verified"
-							? commit.signatureFingerprint
-							: undefined}
-						committerDid={commit.committerDid}
-						committerHandle={commit.committerHandle}
-					/>
 					<CommitShaButton
 						hash={commit.hash}
 						shortHash={commit.shortHash}
 						changeId={commit.changeId}
 						{changeIds}
+						signature={verifiedSignature(commit)}
 					/>
 				</div>
 			</div>

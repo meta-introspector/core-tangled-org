@@ -28,6 +28,8 @@
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import CopyButton from "#lib/components/ui/CopyButton.svelte";
+	import CommitShaButton from "#lib/components/repo/CommitShaButton.svelte";
+	import { verifiedSignature } from "#lib/components/repo/commitSignature.ts";
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
 
 	interface Props {
@@ -165,7 +167,21 @@
 		{/snippet}
 
 		{#if commit.hash}
-			{@render copyId("Commit", "Copy SHA", commit.hash, commit.shortHash)}
+			{@const signature = verifiedSignature(commit)}
+			{#if signature}
+				<span class={styles.commitDetailsRow()}>
+					<span class={styles.commitDetailsTitle()}>Commit</span>
+					<CommitShaButton
+						hash={commit.hash}
+						shortHash={commit.shortHash}
+						{changeId}
+						{signature}
+						full
+					/>
+				</span>
+			{:else}
+				{@render copyId("Commit", "Copy SHA", commit.hash, commit.shortHash)}
+			{/if}
 		{/if}
 
 		{#if parent}
