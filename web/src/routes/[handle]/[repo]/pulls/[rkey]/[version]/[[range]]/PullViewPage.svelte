@@ -719,7 +719,7 @@
 		pull = { ...pull, state, cid: saved.cid };
 	});
 
-	const doMerge = createAction(async () => {
+	const doMerge = createAction(async (style: "rebase" | "merge") => {
 		const agent = auth.agent;
 		const repoDid = data.repo instanceof Promise ? undefined : data.repo.repoDid;
 		if (!agent || !head || !repoDid) return;
@@ -752,7 +752,14 @@
 		await mergeCommit(agent, data.publicConfig.bobbinUrl, data.repo.knot, {
 			target: { repo: repoDid, branch: pull.targetBranch, commit: target.oid },
 			source: { repo: repoDid, commit: head },
-			style: "rebase"
+			style,
+			mergeCommit: (() => {
+				if (style === "merge") {
+					const subject = `Merge pull request #${pull.rkey}`;
+					return { message: pull.title ? `${subject}\n\n${pull.title}` : subject };
+				}
+				return undefined
+			})()
 		}).catch((cause: unknown) => {
 			// a fresh target lookup reruns the check
 			if (isMirrorBehind(cause)) targetRef = fetchTargetRef();
@@ -1056,7 +1063,7 @@
 		{canDeleteBranch}
 		branch={pull.source?.branch}
 		onChangeState={setStatus.run}
-		onMerge={(style) => (style === "manual" ? setStatus.run("completed") : doMerge.run())}
+		onMerge={(style) => (style === "manual" ? setStatus.run("completed") : doMerge.run(style))}
 		onDeleteBranch={deleteSourceBranch.run}
 		loading={setStatus.loading || doMerge.loading || deleteSourceBranch.loading}
 		error={setStatus.error ?? doMerge.error ?? deleteSourceBranch.error}

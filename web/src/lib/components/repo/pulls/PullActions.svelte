@@ -1,5 +1,5 @@
 <script module lang="ts">
-	export type MergeStyle = "rebase" | "manual";
+	export type MergeStyle = "rebase" | "merge" | "manual";
 
 	const MERGE_STYLES: {
 		style: MergeStyle;
@@ -7,6 +7,7 @@
 		buttonLabel: string;
 	}[] = [
 		{ style: "rebase", label: "Rebase", buttonLabel: "Rebase & merge" },
+		{ style: "merge", label: "Merge", buttonLabel: "Merge" },
 		{ style: "manual", label: "Manually mark as merged", buttonLabel: "Merge manually" }
 	];
 </script>
