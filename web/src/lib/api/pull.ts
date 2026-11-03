@@ -77,7 +77,9 @@ export interface MergeCommitInput {
 	target: { repo: string; branch: string; commit: string };
 	/** the repo the head commit lives in, and the commit itself */
 	source: { repo: string; commit: string };
-	style: "rebase";
+	style: "rebase" | "merge";
+	/** used when a merge commit is created */
+	mergeCommit?: { message?: string };
 }
 
 const mirrorPush = async (
@@ -120,7 +122,11 @@ export const mergeCommit = (
 		{
 			target: { $type: `${MERGE_COMMIT_NSID}#target`, ...input.target },
 			source: { $type: `${MERGE_COMMIT_NSID}#source`, ...input.source },
-			style: input.style
+			style: input.style,
+			mergeCommit: input.mergeCommit && {
+				$type: `${MERGE_COMMIT_NSID}#mergeCommitContent`,
+				...input.mergeCommit
+			}
 		},
 		fetch
 	);
