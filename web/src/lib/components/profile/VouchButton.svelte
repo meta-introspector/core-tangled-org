@@ -36,6 +36,7 @@
 
 <script lang="ts">
 	import { page } from "$app/state";
+	import type { Did, Handle } from "@atcute/lexicons/syntax";
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { loginHrefFor } from "#lib/auth/guards.ts";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -62,8 +63,8 @@
 	import type { DirectVouch, NetworkVouch } from "#lib/components/profile/types.ts";
 
 	interface Props {
-		profileDid: string;
-		profileLabel?: string;
+		profileDid: Did;
+		profileLabel?: Handle;
 		initialVouch?: DirectVouch | null;
 		networkVouches?: NetworkVouch[];
 		bordered?: boolean;

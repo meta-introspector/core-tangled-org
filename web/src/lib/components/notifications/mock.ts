@@ -2,7 +2,10 @@
 // this page hands back at-uris rather than repo names and titles, so nothing
 // reads from it yet.
 
-import type { NotificationSummary } from "#lib/components/notifications/types.ts";
+import type {
+	NotificationActor,
+	NotificationSummary
+} from "#lib/components/notifications/types.ts";
 
 const minutes = (n: number) => n * 60_000;
 
@@ -10,10 +13,22 @@ const minutes = (n: number) => n * 60_000;
 const base = Date.now();
 const ago = (mins: number) => new Date(base - minutes(mins)).toISOString();
 
-const alice = { did: "did:plc:oky5czdrnfjpqslsw2a5iclo", handle: "alice.tngl.sh" };
-const bob = { did: "did:plc:3p7ejjxnufohsygt5vbyxb2i", handle: "bob.tngl.sh" };
-const charlie = { did: "did:plc:7hbfxfxqxcbszrfhbvlnvxzq", handle: "charlie.tngl.sh" };
-const dave = { did: "did:plc:kx4mzvhqrjpwqmvlbdxdlbnn", handle: "dave.tngl.sh" };
+const alice = {
+	did: "did:plc:oky5czdrnfjpqslsw2a5iclo",
+	handle: "alice.tngl.sh"
+} satisfies NotificationActor;
+const bob = {
+	did: "did:plc:3p7ejjxnufohsygt5vbyxb2i",
+	handle: "bob.tngl.sh"
+} satisfies NotificationActor;
+const charlie = {
+	did: "did:plc:7hbfxfxqxcbszrfhbvlnvxzq",
+	handle: "charlie.tngl.sh"
+} satisfies NotificationActor;
+const dave = {
+	did: "did:plc:kx4mzvhqrjpwqmvlbdxdlbnn",
+	handle: "dave.tngl.sh"
+} satisfies NotificationActor;
 
 const core = { ownerHandle: "tangled.org", name: "core" };
 const knot = { ownerHandle: "tangled.org", name: "knot" };

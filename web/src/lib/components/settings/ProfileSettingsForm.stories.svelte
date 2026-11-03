@@ -9,7 +9,7 @@
 	import Key from "$icon/key";
 	import Mail from "$icon/mail";
 
-	const identity = { did: "did:plc:alice", handle: "alice.test" };
+	const identity = { did: "did:plc:alice", handle: "alice.test" } as const;
 	const pds = "https://tranquil.example";
 	const modern = ["alpha", "bravo", "charlie", "delta"].map((name) => ({
 		uri: `at://did:plc:${name}/org.tangled.repo.manifest/self`,

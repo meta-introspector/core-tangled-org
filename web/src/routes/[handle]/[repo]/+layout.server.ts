@@ -4,7 +4,7 @@ import { tryHostForKnot } from "#lib/api/_request.ts";
 import { NO_ACCESS, resolveRepoAccess } from "#lib/api/access.ts";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { getStarRkey, getSubscriptionRkey } from "#lib/api/graph.ts";
-import { profileIdentifier, resolveMiniDoc } from "#lib/api/identity.ts";
+import { canonicalHandle, profileIdentifier, resolveMiniDoc } from "#lib/api/identity.ts";
 import { early, hold, orNull, settle, stream, toHttpError } from "#lib/api/load.ts";
 import type { RepoRecord } from "#lib/api/records.ts";
 import { resolveRepoByName, resolveRepoByRepoDid } from "#lib/api/repo.ts";
@@ -77,7 +77,7 @@ export const load: LayoutServerLoad = async (event) => {
 		return {
 			repo,
 			record,
-			canonical: doc.handle && !doc.handle.endsWith(".invalid") ? doc.handle : null
+			canonical: canonicalHandle(doc.handle)
 		};
 	})();
 

@@ -4,6 +4,7 @@
 	import Plus from "$icon/plus";
 	import X from "$icon/x";
 	import { createBobbinClient } from "#lib/api/client.ts";
+	import type { Did, Handle } from "@atcute/lexicons/syntax";
 	import {
 		addPinned,
 		asPinnedKey,
@@ -34,8 +35,8 @@
 
 	interface Props {
 		keys: PinnedKey[];
-		did: string;
-		handle: string;
+		did: Did;
+		handle: Handle;
 		cards?: Record<string, RepoCardData>;
 		showOwner?: boolean;
 	}

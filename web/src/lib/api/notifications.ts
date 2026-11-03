@@ -1,9 +1,9 @@
 import { authedGet, authedPost, type DeliberiContext } from "#lib/api/deliberi.ts";
 import type { BobbinContext, QueryValue, XrpcRequestInit } from "#lib/api/client.ts";
-import { profileIdentifier, resolveMiniDoc } from "#lib/api/identity.ts";
+import { INVALID_HANDLE, profileIdentifier, resolveMiniDoc } from "#lib/api/identity.ts";
 import { getReposByRepoDids, getTickets } from "#lib/api/records.ts";
 import { TICKET_COLLECTION } from "#lib/api/ticket.ts";
-import { nsidOf } from "#lib/api/syntax.ts";
+import { didOf, nsidOf } from "#lib/api/syntax.ts";
 import { collectionFromUri, didFromUri, rkeyFromUri } from "#lib/api/uri.ts";
 import type {
 	NotificationActor,
@@ -170,10 +170,8 @@ export const hydrateNotifications = async (
 	}
 
 	return items.map((item): NotificationSummary => {
-		const actor = actorMap.get(item.actorDid) ?? {
-			did: item.actorDid,
-			handle: item.actorDid
-		};
+		const actorDid = didOf(item.actorDid);
+		const actor = actorMap.get(item.actorDid) ?? { did: actorDid, handle: INVALID_HANDLE };
 		const repo = item.repoDid ? repoMap.get(item.repoDid) : undefined;
 		let subject: NotificationSubject | undefined;
 		if (item.issueAt) {

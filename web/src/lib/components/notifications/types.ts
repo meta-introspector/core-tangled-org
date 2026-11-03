@@ -1,3 +1,5 @@
+import type { Did, Handle } from "@atcute/lexicons/syntax";
+
 export type NotificationType =
 	| "repo_starred"
 	| "followed"
@@ -23,8 +25,8 @@ export type CategoryFilter = NotificationCategory | "all";
 export type ReadFilter = "inbox" | "unread";
 
 export interface NotificationActor {
-	did: string;
-	handle: string;
+	did: Did;
+	handle: Handle;
 }
 
 export interface NotificationRepo {

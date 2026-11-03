@@ -1,5 +1,5 @@
 import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
-import type { Nsid } from "@atcute/lexicons/syntax";
+import type { Did, Handle, Nsid } from "@atcute/lexicons/syntax";
 import { INVALID_HANDLE, type MiniDoc } from "#lib/api/identity.ts";
 import { jsonPost } from "#lib/api/_request.ts";
 import { authorDidOf, rkeyFromUri } from "#lib/api/uri.ts";
@@ -120,16 +120,16 @@ export const repoViewOf = (
 ): OrgTangledRepoDefs.RepoViewBasic | undefined =>
 	payloadOf(data, ref, of) as OrgTangledRepoDefs.RepoViewBasic | undefined;
 
-export const handleOf = (data: Sidecar, did: string | undefined, of: DocDescriptor): string =>
+export const handleOf = (data: Sidecar, did: string | undefined, of: DocDescriptor): Handle =>
 	miniDocOf(data, did, of)?.handle ?? INVALID_HANDLE;
 
 // bobbin only sends the writer's profile when a target asks for author or value.x-tngl-editor
 // a ticket's author is who opened it, x-tngl-editor only names who wrote the latest version
 export const authorOf = (
 	data: Sidecar,
-	record: { uri: string; value?: unknown; author?: string },
+	record: { uri: string; value?: unknown; author?: Did },
 	of: DocDescriptor
-): { did: string; handle: string } => {
+): { did: Did; handle: Handle } => {
 	const did = record.author ?? authorDidOf(record);
 	return { did, handle: handleOf(data, did, of) };
 };

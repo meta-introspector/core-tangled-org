@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Did, Handle } from "@atcute/lexicons/syntax";
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { cn } from "tailwind-variants";
 	import { resolve } from "$app/paths";
@@ -14,7 +15,7 @@
 	import { safeHref } from "#lib/safeHref.ts";
 
 	interface Props {
-		identity: { did: string; handle: string };
+		identity: { did: Did; handle: Handle };
 		profile: ProfileRecord;
 		followers: number;
 		following?: number;

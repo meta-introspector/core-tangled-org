@@ -4,7 +4,7 @@
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import OrganizationProfileTab from "#routes/[handle]/settings/OrganizationProfileTab.svelte";
 
-	const identity = { did: "did:plc:organization-tangled", handle: "tangled.org" };
+	const identity = { did: "did:plc:organization-tangled", handle: "tangled.org" } as const;
 	const pds = "https://tranquil.example";
 	const record: ProfileRecord = {
 		$type: "org.tangled.actor.profile",

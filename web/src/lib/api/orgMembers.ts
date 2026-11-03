@@ -6,7 +6,6 @@ import { organizationRole, type OrganizationRole } from "#lib/api/organizations.
 import { collect } from "#lib/api/pagination.ts";
 import { getRepoByRepoDid } from "#lib/api/records.ts";
 import { addCollaborator, removeCollaborator } from "#lib/api/repoSettings.ts";
-import { didOf } from "#lib/api/syntax.ts";
 import { didFromUri } from "#lib/api/uri.ts";
 import {
 	addController,
@@ -65,7 +64,7 @@ export const listMemberCollaborations = async (
 	const repos = await collect(ctx, "org.tangled.repo.listRepos", { subject: orgDid, limit: 100 });
 	const found = await Promise.all(
 		repos.map(async (item): Promise<MemberCollaboration | null> => {
-			const repoDid = didOf(didFromUri(item.uri));
+			const repoDid = didFromUri(item.uri);
 			const collaborators = await collect(ctx, "org.tangled.repo.listCollaborators", {
 				subject: repoDid,
 				limit: 100

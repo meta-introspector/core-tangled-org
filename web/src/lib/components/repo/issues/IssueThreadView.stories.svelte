@@ -30,7 +30,7 @@
 		rkey: "3repo",
 		name: "tangled",
 		ownerDid: "did:plc:owner",
-		ownerHandle: "bob",
+		ownerHandle: "bob.test",
 		repoDid: "did:plc:repo",
 		knot: "knot1.tangled.sh",
 		git: { defaultBranch: "main", isEmpty: false }

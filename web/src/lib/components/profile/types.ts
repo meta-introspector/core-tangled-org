@@ -1,3 +1,4 @@
+import type { ActorIdentifier, Did, Handle } from "@atcute/lexicons/syntax";
 import type { Moderation } from "#lib/api/moderationLabels.ts";
 export interface ProfileCounts {
 	repos: number;
@@ -54,8 +55,8 @@ export interface StarChange {
 }
 
 export interface PersonData {
-	did: string;
-	handle: string;
+	did: Did;
+	handle: Handle;
 	// null means no avatar, undefined means unknown
 	avatarCid?: string | null;
 	description?: string;
@@ -68,8 +69,8 @@ export interface PersonData {
 
 export interface VouchData {
 	uri: string;
-	did: string;
-	handle: string;
+	did: Did;
+	handle: Handle;
 	kind: "vouch" | "denounce";
 	direction: "incoming" | "outgoing";
 	reason?: string;
@@ -84,16 +85,16 @@ export interface DirectVouch {
 
 // an indirect vouch/denounce on a profile from someone other than the viewer
 export interface NetworkVouch {
-	did: string;
-	handle?: string;
+	did: Did;
+	handle?: Handle;
 	kind: "vouch" | "denounce";
 }
 
 // the on-demand payload behind the profile hovercard: enough to render a compact
 // card without loading the full profile route
 export interface ProfileCardData {
-	did: string;
-	handle: string;
+	did: Did;
+	handle: Handle;
 	description?: string;
 	pronouns?: string;
 	followers: number;
@@ -109,7 +110,7 @@ export type StarData =
 
 export interface ActivityRepoRef {
 	repoDid: string;
-	ownerHandle: string;
+	ownerHandle: ActorIdentifier;
 	name: string;
 }
 

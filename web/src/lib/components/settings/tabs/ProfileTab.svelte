@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { browser } from "$app/env";
+	import { isHandle } from "@atcute/lexicons/syntax";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createLoad } from "#lib/action.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
@@ -42,7 +43,7 @@
 
 <ProfileSettingsForm
 	did={user?.did}
-	handle={user?.handle}
+	handle={isHandle(user?.handle) ? user.handle : undefined}
 	profile={profile.data ?? null}
 	avatarHref="/settings/profile/avatar"
 	error={profile.error}

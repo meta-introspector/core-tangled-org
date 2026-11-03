@@ -3,6 +3,7 @@ import type { CommitSummary } from "#lib/api/repo.ts";
 import type { MirrorFileDiff } from "#lib/api/knotmirror.ts";
 import type { Revspec } from "#lib/api/pullRoute.ts";
 import type { PipelineSummary } from "#lib/components/repo/types.ts";
+import type { Did, Handle } from "@atcute/lexicons/syntax";
 
 export const bobbinUrl = "https://bobbin.example.test";
 
@@ -12,8 +13,14 @@ export const pullRkey = "3mreview";
 export const targetBranch = "sv-fe";
 export const sourceBranch = "feature/notifs-ui";
 
-export const pullAuthor = { did: "did:plc:bob", handle: "bob.tngl.sh" };
-export const pullCollaborator = { did: "did:plc:charlie", handle: "charlie.tngl.sh" };
+export const pullAuthor = { did: "did:plc:bob", handle: "bob.tngl.sh" } satisfies {
+	did: Did;
+	handle: Handle;
+};
+export const pullCollaborator = { did: "did:plc:charlie", handle: "charlie.tngl.sh" } satisfies {
+	did: Did;
+	handle: Handle;
+};
 
 export const pullUri = `at://${pullAuthor.did}/sh.tangled.repo.pull/${pullRkey}`;
 

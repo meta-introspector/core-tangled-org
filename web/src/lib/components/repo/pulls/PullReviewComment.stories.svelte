@@ -4,6 +4,7 @@
 	import { sampleComments, sampleMarkup } from "#fixtures/comments.ts";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import type { CommentView } from "#lib/components/comment/comments.ts";
+	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
 
 	const { erin, grace } = sampleComments;
 
@@ -28,7 +29,7 @@
 				],
 				isReacted: false
 			}
-		]
+		] satisfies ReactionGroup[]
 	};
 
 	const chipCount = (canvas: ReturnType<typeof within>, kind: string, count: number) =>

@@ -9,7 +9,8 @@ import {
 	holdReactions,
 	pruneHeldReactions,
 	toggleReaction,
-	type ReactionGroup
+	type ReactionGroup,
+	type Reactor
 } from "#lib/components/reaction/reactions.ts";
 
 vi.mock("#lib/api/reaction.ts", () => ({ react: vi.fn(), unreact: vi.fn() }));
@@ -44,7 +45,7 @@ describe("buildReactions on knot-hosted reactions", () => {
 
 describe("toggleReaction", () => {
 	const agent = {} as OAuthUserAgent;
-	const viewer = { did: "did:plc:mussel", handle: "mussel.test" };
+	const viewer = { did: "did:plc:mussel", handle: "mussel.test" } satisfies Reactor;
 	const subject = {
 		uri: "at://did:plc:barnacle/org.tangled.track.ticket/3lk",
 		cid: "bafyreibfko5xzzdptcimcaql4tmsaffgr6jhreyjz3tv6nlh34si6k4u7e"
@@ -135,7 +136,7 @@ describe("toggleReaction", () => {
 });
 
 describe("keeping the viewer's reactions over an older loaded list", () => {
-	const viewer = { did: "did:plc:mussel", handle: "mussel.test" };
+	const viewer = { did: "did:plc:mussel", handle: "mussel.test" } satisfies Reactor;
 	const mine = { uri: "at://did:plc:mussel/org.tangled.feed.reaction/3new", cid: "bafynew" };
 	const group = (kind: ReactionGroup["kind"], reactedBy: boolean): ReactionGroup => ({
 		kind,

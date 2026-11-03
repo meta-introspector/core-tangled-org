@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { profileIdentifier } from "#lib/api/identity.ts";
-	import type { Did } from "@atcute/lexicons/syntax";
+	import type { Did, Handle } from "@atcute/lexicons/syntax";
 	import { refreshAll } from "$app/navigation";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
@@ -9,7 +9,7 @@
 	import AvatarForm from "#lib/components/settings/AvatarForm.svelte";
 
 	interface Props {
-		identity: { did: string; handle: string };
+		identity: { did: Did; handle: Handle };
 		profile: ProfileRecord | null;
 	}
 

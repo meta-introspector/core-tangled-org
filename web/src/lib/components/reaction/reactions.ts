@@ -1,5 +1,6 @@
-import type { ResourceUri } from "@atcute/lexicons/syntax";
+import { isHandle, type Did, type Handle, type ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+import { INVALID_HANDLE } from "#lib/api/identity.ts";
 import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 import type { BobbinContext } from "#lib/api/client.ts";
 import { cobRefOf, type CobRef } from "#lib/api/cob.ts";
@@ -14,9 +15,14 @@ export type ReactionKind = (typeof ORDERED_REACTION_KINDS)[number];
 const KIND_SET = new Set<string>(ORDERED_REACTION_KINDS);
 
 export interface Reactor {
-	did: string;
-	handle: string;
+	did: Did;
+	handle: Handle;
 }
+
+export const reactorOf = (user: { did: Did; handle: string }): Reactor => ({
+	did: user.did,
+	handle: isHandle(user.handle) ? user.handle : INVALID_HANDLE
+});
 
 export interface ReactionGroup {
 	kind: ReactionKind;
@@ -31,7 +37,7 @@ export interface ReactionGroup {
 export function buildReactions(
 	items: RecordView<ReactionRecord>[],
 	viewerDid?: string,
-	handleOf?: (did: string) => string
+	handleOf?: (did: string) => Handle
 ): ReactionGroup[] {
 	const groups = new Map<ReactionKind, ReactionGroup>();
 
@@ -45,7 +51,7 @@ export function buildReactions(
 			groups.set(kind as ReactionKind, group);
 		}
 		group.count++;
-		group.users.push({ did, handle: handleOf ? handleOf(did) : did });
+		group.users.push({ did, handle: handleOf ? handleOf(did) : INVALID_HANDLE });
 		if (viewerDid && did === viewerDid) {
 			group.isReacted = true;
 			group.viewerReaction = { uri: item.uri, cid: item.cid };
@@ -177,7 +183,7 @@ interface ToggleReaction {
 	knot?: KnotOrigin;
 	subject: { uri: string; cid?: string };
 	kind: ReactionKind;
-	viewer: Reactor;
+	viewer: { did: Did; handle: string };
 	bobbin: BobbinContext | null;
 	groups: () => ReactionGroup[];
 	commit: (next: ReactionGroup[]) => void;
@@ -200,7 +206,7 @@ export async function toggleReaction({
 		try {
 			await unreact(agent, knot, existing);
 		} catch (cause) {
-			commit(upsertViewerReaction(groups(), kind, viewer, existing));
+			commit(upsertViewerReaction(groups(), kind, reactorOf(viewer), existing));
 			throw cause;
 		}
 		if (bobbin) {
@@ -212,7 +218,7 @@ export async function toggleReaction({
 	}
 
 	const ref = cobRefOf(subject);
-	commit(upsertViewerReaction(groups(), kind, viewer));
+	commit(upsertViewerReaction(groups(), kind, reactorOf(viewer)));
 	let mine: CobRef;
 	try {
 		mine = await react(agent, knot, ref, kind);

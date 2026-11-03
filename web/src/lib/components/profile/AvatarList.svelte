@@ -1,12 +1,14 @@
 <script module lang="ts">
+	import type { Did, Handle } from "@atcute/lexicons/syntax";
+
 	export interface AvatarPerson {
-		did: string;
-		handle?: string;
+		did: Did;
+		handle?: Handle;
 	}
 </script>
 
 <script lang="ts">
-	import { profileIdentifier } from "#lib/api/identity.ts";
+	import { canonicalHandle } from "#lib/api/identity.ts";
 	import { resolve } from "$app/paths";
 	import Avatar, { type AvatarSize } from "#lib/components/ui/Avatar.svelte";
 	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
@@ -31,7 +33,7 @@
 
 {#snippet avatarLink(person: AvatarPerson)}
 	<a
-		href={resolve(`/${profileIdentifier(person.handle, person.did)}` as "/")}
+		href={resolve(`/${canonicalHandle(person.handle) ?? person.did}` as "/")}
 		title={person.handle ?? person.did}
 	>
 		<Avatar did={person.did} handle={person.handle} {size} />

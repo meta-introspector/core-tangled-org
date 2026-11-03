@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { createBobbinClient } from "#lib/api/client.ts";
-import { fetchPinned, fetchPinnedByKey } from "#lib/components/profile/pages.ts";
+import {
+	fetchPinned,
+	fetchPinnedByKey,
+	type PinnedOptions
+} from "#lib/components/profile/pages.ts";
 
 const manifest = (uri: string, name: string) => ({
 	uri,
@@ -26,7 +30,11 @@ const ctx = () => {
 	return createBobbinClient({ serviceUrl: "https://bobbin.test", fetch });
 };
 
-const options = { keys: [legacyB, didKey, legacyA], did: "did:plc:alice", handle: "alice.test" };
+const options = {
+	keys: [legacyB, didKey, legacyA],
+	did: "did:plc:alice",
+	handle: "alice.test"
+} satisfies PinnedOptions;
 
 describe("fetchPinnedByKey", () => {
 	it("files a did pin and legacy uri pins under the key they were asked for", async () => {

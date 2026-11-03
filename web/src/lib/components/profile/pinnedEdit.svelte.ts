@@ -1,4 +1,5 @@
 import { getContext, setContext } from "svelte";
+import type { Did, Handle } from "@atcute/lexicons/syntax";
 import { pinKeyOf, type PinnedKey } from "#lib/api/pinning.ts";
 import type { RepoCardData } from "#lib/components/profile/types.ts";
 
@@ -12,7 +13,7 @@ export class PinnedEdit {
 	suggesting = $state(false);
 
 	constructor(
-		private readonly identity: () => { did: string; handle: string },
+		private readonly identity: () => { did: Did; handle: Handle },
 		private readonly access: () => boolean
 	) {}
 

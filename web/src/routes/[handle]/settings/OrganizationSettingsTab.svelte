@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Did, Handle } from "@atcute/lexicons/syntax";
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { page } from "$app/state";
 	import { createLoad } from "#lib/action.svelte.ts";
@@ -24,7 +25,7 @@
 	import Users from "$icon/users";
 
 	interface Props {
-		identity: { did: string; handle: string };
+		identity: { did: Did; handle: Handle };
 		profile: ProfileRecord | null;
 		delegationDid?: string;
 	}

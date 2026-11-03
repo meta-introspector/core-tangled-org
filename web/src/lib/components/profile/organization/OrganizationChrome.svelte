@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Did, Handle } from "@atcute/lexicons/syntax";
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { dev } from "$app/env";
 	import { page } from "$app/state";
@@ -27,7 +28,7 @@
 	import { lightbox } from "#lib/lightbox.svelte.ts";
 
 	interface Props {
-		identity: { did: string; handle: string };
+		identity: { did: Did; handle: Handle };
 		profile: ProfileRecord;
 		counts: ProfileCounts;
 		viewerFollowRkey?: string | null;

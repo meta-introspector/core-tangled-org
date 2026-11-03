@@ -2,7 +2,13 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
 	import OverviewTab from "#lib/components/profile/tabs/OverviewTab.svelte";
-	import type { ProfileActivityData, RepoCardData } from "#lib/components/profile/types.ts";
+	import type {
+		ActivityIssue,
+		ActivityPull,
+		ActivityRepo,
+		ProfileActivityData,
+		RepoCardData
+	} from "#lib/components/profile/types.ts";
 	const pinned: RepoCardData[] = Array.from({ length: 6 }, (_, index) => ({
 		name: `pinned-${index}`,
 		repoDid: `did:plc:repo${index}`,
@@ -14,14 +20,14 @@
 	}));
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
-	const repoRefs = (monthsAgo: number, count: number) =>
+	const repoRefs = (monthsAgo: number, count: number): ActivityRepo[] =>
 		Array.from({ length: count }, (_, index) => ({
 			repoDid: `did:plc:repo-${monthsAgo}-${index}`,
 			ownerHandle: "alice.tngl.sh",
 			name: `${["knot", "spindle", "bobbin", "loom"][index % 4]}-${monthsAgo}${index}`,
 			forked: index % 3 === 2
 		}));
-	const issueRefs = (monthsAgo: number, count: number) =>
+	const issueRefs = (monthsAgo: number, count: number): ActivityIssue[] =>
 		Array.from({ length: count }, (_, index) => ({
 			uri: `at://did:plc:alice/sh.tangled.repo.issue/3mi${monthsAgo}${index}`,
 			rkey: `3mi${monthsAgo}${index}`,
@@ -35,7 +41,7 @@
 			state: index % 3 === 0 ? ("closed" as const) : ("open" as const),
 			repo: { repoDid: "did:plc:core", ownerHandle: "tangled.org", name: "core" }
 		}));
-	const pullRefs = (monthsAgo: number, count: number) =>
+	const pullRefs = (monthsAgo: number, count: number): ActivityPull[] =>
 		Array.from({ length: count }, (_, index) => ({
 			uri: `at://did:plc:alice/sh.tangled.repo.pull/3mp${monthsAgo}${index}`,
 			rkey: `3mp${monthsAgo}${index}`,

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { resolve } from "$app/paths";
-	import type { Did } from "@atcute/lexicons/syntax";
+	import { isHandle, type Did } from "@atcute/lexicons/syntax";
 	import Building from "$icon/building-2";
 	import LogOut from "$icon/log-out";
 	import Plus from "$icon/plus";
@@ -113,11 +113,15 @@
 	{:else}
 		<SettingsList>
 			{#each filtered as organization (organization.did)}
+				{@const actor = profileIdentifier(
+					isHandle(organization.handle) ? organization.handle : undefined,
+					organization.did
+				)}
 				<SettingsRow
 					stack
 					icon={Building}
 					title={organization.handle}
-					href={`/${profileIdentifier(organization.handle, organization.did)}`}
+					href={`/${actor}`}
 					description={organization.role === "owner" ? "Owner" : "Member"}
 				>
 					{#if organization.role === "member"}
@@ -132,9 +136,7 @@
 					{/if}
 					<Button
 						variant="ghost"
-						href={resolve(
-							`/${profileIdentifier(organization.handle, organization.did)}?tab=settings` as "/"
-						)}
+						href={resolve(`/${actor}?tab=settings` as "/")}
 						icon={SettingsIcon}
 					>
 						Settings

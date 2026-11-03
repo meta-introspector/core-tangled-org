@@ -1,3 +1,4 @@
+import type { ActorIdentifier, Did } from "@atcute/lexicons/syntax";
 import type { Moderation } from "#lib/api/moderationLabels.ts";
 import type { GitInfo } from "#lib/api/records.ts";
 import type { BranchSummary, CommitSummary, TagSummary, TreeEntrySummary } from "#lib/api/repo.ts";
@@ -9,8 +10,8 @@ export interface RepoInfo {
 	uri: string;
 	rkey: string;
 	name: string;
-	ownerDid: string;
-	ownerHandle: string;
+	ownerDid: Did;
+	ownerHandle: ActorIdentifier;
 	repoDid?: string;
 	knot: string;
 	// undefined for a did:plc, since there's no host to fetch from

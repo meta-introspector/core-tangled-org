@@ -1,4 +1,4 @@
-import { isDid } from "@atcute/lexicons/syntax";
+import { isDid, type Handle } from "@atcute/lexicons/syntax";
 import { ClientResponseError, type BobbinContext, type XrpcRequestInit } from "#lib/api/client.ts";
 import type { LineStat } from "#lib/api/diff.ts";
 import { REPO_OWNER_DOCS } from "#lib/api/descriptors.ts";
@@ -33,8 +33,8 @@ export { FULL_HASH_RE, parseRawCommit } from "#lib/api/rawCommit.ts";
 export const repoOwnerOf = (
 	data: Sidecar,
 	view: RecordView<RepoRecord>
-): { did: string; handle: string } => {
-	const did = view.value.declaration.owner;
+): { did: Did; handle: Handle } => {
+	const did = didOf(view.value.declaration.owner);
 	return { did, handle: handleOf(data, did, REPO_OWNER_DOCS) };
 };
 

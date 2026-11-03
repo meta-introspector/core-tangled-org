@@ -69,6 +69,7 @@
 	import User from "#lib/components/ui/User.svelte";
 	import TopbarSearch from "#lib/components/shell/TopbarSearch.svelte";
 	import NotificationBell from "#lib/components/notifications/NotificationBell.svelte";
+	import { isHandle } from "@atcute/lexicons/syntax";
 	import type { AuthAccount, CurrentUser } from "#lib/auth.svelte.ts";
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import { setContext, type Snippet } from "svelte";
@@ -260,6 +261,10 @@
 							{/each}
 						{/snippet}
 						{#snippet profileItems(current: CurrentUser, about: Snippet)}
+							{@const actor = profileIdentifier(
+								isHandle(current.handle) ? current.handle : undefined,
+								current.did
+							)}
 							{#if others.length > 0}
 								<div class={style.switchHeader()}>Switch account</div>
 								{#each others as account (account.did)}
@@ -275,22 +280,14 @@
 								Add account
 							</DropdownItem>
 							<Separator />
-							<DropdownItem
-								href={appPath(`/${profileIdentifier(current.handle, current.did)}`)}
-								icon={UserIcon}>Profile</DropdownItem
+							<DropdownItem href={appPath(`/${actor}`)} icon={UserIcon}
+								>Profile</DropdownItem
 							>
-							<DropdownItem
-								href={appPath(
-									`/${profileIdentifier(current.handle, current.did)}?tab=repos`
-								)}
-								icon={BookMarked}
-							>
+							<DropdownItem href={appPath(`/${actor}?tab=repos`)} icon={BookMarked}>
 								Repositories
 							</DropdownItem>
 							<DropdownItem
-								href={appPath(
-									`/${profileIdentifier(current.handle, current.did)}?tab=strings`
-								)}
+								href={appPath(`/${actor}?tab=strings`)}
 								icon={LineSquiggle}
 							>
 								Strings

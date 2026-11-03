@@ -8,7 +8,11 @@
 	import { pipelinesByCommitHash } from "#fixtures/pipelines.ts";
 	import type { CommentView } from "#lib/components/comment/comments.ts";
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
-	import type { ReactionGroup, ReactionKind } from "#lib/components/reaction/reactions.ts";
+	import type {
+		ReactionGroup,
+		ReactionKind,
+		Reactor
+	} from "#lib/components/reaction/reactions.ts";
 
 	type Props = ComponentProps<typeof PullDiscussion>;
 
@@ -66,7 +70,10 @@
 		sampleComments.judy
 	];
 
-	const reactor = (name: string) => ({ did: `did:plc:${name}`, handle: `${name}.tngl.sh` });
+	const reactor = (name: string): Reactor => ({
+		did: `did:plc:${name}`,
+		handle: `${name}.tngl.sh`
+	});
 
 	const group = (kind: ReactionKind, names: string[]): ReactionGroup => ({
 		kind,

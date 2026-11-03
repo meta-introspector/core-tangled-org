@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { profileIdentifier } from "#lib/api/identity.ts";
-	import type { Did } from "@atcute/lexicons/syntax";
+	import type { Did, Handle } from "@atcute/lexicons/syntax";
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
@@ -37,8 +37,8 @@
 	import Trash from "$icon/trash-2";
 
 	interface Props {
-		handle: string;
-		did: string;
+		handle: Handle;
+		did: Did;
 		delegationDid?: string;
 	}
 

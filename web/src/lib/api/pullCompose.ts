@@ -12,7 +12,6 @@ import {
 	type CommitSummary
 } from "#lib/api/repo.ts";
 import { didFromUri } from "#lib/api/uri.ts";
-import { didOf } from "#lib/api/syntax.ts";
 
 export type PullSource = "patch" | "branch" | "fork";
 
@@ -151,9 +150,7 @@ export const loadCompose = async (args: {
 									repoDid: didFromUri(item.uri),
 									owner: viewer.handle,
 									name: item.value.declaration.name,
-									knot:
-										(await resolveRepoKnot(ctx, didOf(didFromUri(item.uri)))) ??
-										""
+									knot: (await resolveRepoKnot(ctx, didFromUri(item.uri))) ?? ""
 								}))
 						)
 					)

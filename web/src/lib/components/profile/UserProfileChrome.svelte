@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Did, Handle } from "@atcute/lexicons/syntax";
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import type { Snippet } from "svelte";
 	import { prefersReducedMotion } from "svelte/motion";
@@ -39,7 +40,7 @@
 	import { RAIL_DURATION, railEasing } from "#lib/motion/spring.ts";
 
 	interface Props {
-		identity: { did: string; handle: string };
+		identity: { did: Did; handle: Handle };
 		profile: ProfileRecord | null;
 		counts: ProfileCounts;
 		viewerFollowRkey?: string | null;

@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import CommentCard from "#lib/components/comment/CommentCard.svelte";
 	import {
@@ -73,7 +74,7 @@
 				],
 				isReacted: false
 			}
-		]
+		] satisfies ReactionGroup[]
 	};
 
 	const chipCount = (canvas: ReturnType<typeof within>, kind: string, count: number) =>

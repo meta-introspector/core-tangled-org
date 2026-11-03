@@ -23,7 +23,7 @@
 		rkey: "3jzrepo",
 		name: "tangled",
 		ownerDid: "did:plc:owner",
-		ownerHandle: "alice",
+		ownerHandle: "alice.test",
 		repoDid: "did:plc:repo",
 		knot: "knot1.tangled.sh",
 		description: "social code collaboration for the at protocol",
@@ -50,7 +50,7 @@
 		const [star] = await canvas.findAllByRole("link", { name: "Star" });
 		expect(star.getAttribute("href")).toContain("/login?return_url=");
 		const [starredBy] = canvas.getAllByRole("link", { name: "128" });
-		expect(starredBy.getAttribute("href")).toBe("/alice/tangled/stars");
+		expect(starredBy.getAttribute("href")).toBe("/alice.test/tangled/stars");
 	};
 
 	const { Story } = defineMeta({

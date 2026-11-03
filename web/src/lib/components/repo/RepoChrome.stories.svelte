@@ -11,7 +11,7 @@
 		rkey: "3jzrepo",
 		name: "tangled",
 		ownerDid: "did:plc:owner",
-		ownerHandle: "alice",
+		ownerHandle: "alice.test",
 		repoDid: "did:plc:repo",
 		knot: "knot1.tangled.sh",
 		description: "community maintained docker config for the knot server",

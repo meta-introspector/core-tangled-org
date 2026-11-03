@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Did, Handle } from "@atcute/lexicons/syntax";
 	import type { Snippet } from "svelte";
 	import type { Moderation } from "#lib/api/moderationLabels.ts";
 	import type { ProfileRecord } from "#lib/api/records.ts";
@@ -6,8 +7,8 @@
 	import type { ProfileCounts } from "#lib/components/profile/types.ts";
 
 	interface Identity {
-		did: string;
-		handle: string;
+		did: Did;
+		handle: Handle;
 	}
 
 	interface Props {

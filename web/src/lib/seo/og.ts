@@ -1,5 +1,6 @@
 import { page } from "$app/state";
 import { avatarUrl } from "#lib/avatar.ts";
+import type { Did, Handle } from "@atcute/lexicons/syntax";
 import type { DiffStat } from "#lib/api/diff.ts";
 import type { ProfileActivityData } from "#lib/components/profile/types.ts";
 import type {
@@ -283,7 +284,7 @@ const PREVIEW_LINE_LENGTH = 120;
 const MESSAGE_LENGTH = 500;
 
 export function profileCard(
-	identity: { did: string; handle: string },
+	identity: { did: Did; handle: Handle },
 	profile: { description?: string } | null,
 	counts: { followers: number; repos: number; stars: number } | null,
 	activity?: ProfileActivityData,

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { isHandle, type Did } from "@atcute/lexicons/syntax";
+	import { isHandle, type Did, type Handle } from "@atcute/lexicons/syntax";
 	import { onDestroy } from "svelte";
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
@@ -22,8 +22,8 @@
 	import X from "$icon/x";
 
 	interface Props {
-		handle: string;
-		did: string;
+		handle: Handle;
+		did: Did;
 	}
 
 	let { handle, did }: Props = $props();

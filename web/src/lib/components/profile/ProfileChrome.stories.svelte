@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import type { Did, Handle } from "@atcute/lexicons/syntax";
 	import { expect, waitFor, within } from "storybook/test";
 	import type { CanonicalResourceUri } from "@atcute/lexicons/syntax";
 	import OrganizationOverviewTab from "#lib/components/profile/organization/OrganizationOverviewTab.svelte";
@@ -15,7 +16,10 @@
 		RepoCardData
 	} from "#lib/components/profile/types.ts";
 
-	const identity = { did: "did:plc:david" as const, handle: "david.tngl.sh" };
+	const identity = { did: "did:plc:david", handle: "david.tngl.sh" } satisfies {
+		did: Did;
+		handle: Handle;
+	};
 	const profileUri: CanonicalResourceUri = "at://did:plc:david/org.tangled.actor.profile/self";
 	const profile = {
 		$type: "org.tangled.actor.profile",

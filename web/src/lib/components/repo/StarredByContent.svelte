@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { profileIdentifier } from "#lib/api/identity.ts";
+	import { isHandle, type ActorIdentifier, type Did } from "@atcute/lexicons/syntax";
 	import { resolve } from "$app/paths";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 
 	interface Props {
-		did: string;
-		handle: string;
+		did: Did;
+		handle: ActorIdentifier;
 		createdAt: string;
 	}
 
@@ -19,7 +19,7 @@
 	</div>
 	<div class="min-w-0 flex-1">
 		<a
-			href={resolve(`/${profileIdentifier(handle, did)}` as "/")}
+			href={resolve(`/${isHandle(handle) ? handle : did}` as "/")}
 			class="block truncate text-foreground-default no-underline hover:underline"
 		>
 			{handle}

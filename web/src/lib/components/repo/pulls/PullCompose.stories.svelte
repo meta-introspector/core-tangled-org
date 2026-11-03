@@ -5,6 +5,7 @@
 	import PullComposeRoute from "#routes/[handle]/[repo]/pulls/new/+page.svelte";
 	import type { ComponentProps } from "svelte";
 	import type { ComposeData } from "#lib/api/pullCompose.ts";
+	import type { GitRepoInfo } from "#lib/components/repo/types.ts";
 	import {
 		base,
 		bobbinUrl,
@@ -52,7 +53,7 @@
 		prefillError: ""
 	};
 
-	const repo = {
+	const repo: GitRepoInfo = {
 		uri: "at://did:plc:wshs7t2adsemcrrd4snkeqli/sh.tangled.repo/3abc",
 		rkey: "3abc",
 		name: "core",

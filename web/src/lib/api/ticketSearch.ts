@@ -1,4 +1,5 @@
 import { ClientResponseError } from "@atcute/client";
+import type { Did } from "@atcute/lexicons/syntax";
 import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
 import { enrich, type Enriched, type LinkDescriptor } from "#lib/api/enrich.ts";
 import type { TicketRecord, TicketState } from "#lib/api/records.ts";
@@ -14,6 +15,7 @@ export interface TicketHit {
 	value: TicketRecord;
 	state: TicketState;
 	commentCount: number;
+	author?: Did;
 }
 
 export interface StateCounts {

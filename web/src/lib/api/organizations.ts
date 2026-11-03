@@ -1,4 +1,4 @@
-import type { Did } from "@atcute/lexicons/syntax";
+import { isHandle, type ActorIdentifier, type Did } from "@atcute/lexicons/syntax";
 import { deleteStoredSession, type OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 import { cached, invalidate } from "#lib/api/cache.ts";
@@ -14,7 +14,7 @@ export type OrganizationRole = "owner" | "member";
 
 export interface UserOrganization {
 	did: Did;
-	handle: string;
+	handle: ActorIdentifier;
 	role: OrganizationRole;
 	joinedAt: string;
 }
@@ -61,7 +61,7 @@ export const listUserOrganizations = async (
 		.filter((account) => profiles.get(account.did)?.isOrganization !== false)
 		.map((account) => ({
 			did: account.did,
-			handle: account.handle ?? account.did,
+			handle: isHandle(account.handle) ? account.handle : account.did,
 			role: organizationRole(account.grantedScopes),
 			joinedAt: account.grantedAt
 		}));

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Did, Handle } from "@atcute/lexicons/syntax";
 	import type { Snippet } from "svelte";
 	import { setContext } from "svelte";
 	import { createBobbinClient } from "#lib/api/client.ts";
@@ -23,7 +24,7 @@
 	} from "#lib/components/profile/types.ts";
 
 	interface Props {
-		identity: { did: string; handle: string };
+		identity: { did: Did; handle: Handle };
 		profile: ProfileRecord | null;
 		loadedCounts: ProfileCounts;
 		viewerFollowRkey?: string | null;

@@ -83,7 +83,7 @@
 		{/if}
 		{#each others as account (account.did)}
 			<DropdownItem onclick={() => (value = account.did)}>
-				<User did={account.did} handle={account.handle} class="min-w-0" />
+				<User did={account.did} handle={account.handle} />
 			</DropdownItem>
 		{/each}
 	</Dropdown>

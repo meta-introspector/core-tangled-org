@@ -1,6 +1,7 @@
 import { Feed, type Item } from "feed";
 import { TICKET_AUTHOR_DOCS } from "#lib/api/descriptors.ts";
 import { authorOf, target } from "#lib/api/enrich.ts";
+import { profileIdentifier } from "#lib/api/identity.ts";
 import { log, tags } from "#lib/api/gitclient.ts";
 import { searchTickets } from "#lib/api/ticketSearch.ts";
 import { rkeyFromUri } from "#lib/api/uri.ts";
@@ -32,7 +33,7 @@ const firstLine = (message: string): string => message.split("\n", 1)[0] || "(no
 export const GET: RequestHandler = async (event) => {
 	const { ctx, git, doc } = await resolveRepoFromParams(event);
 	const include = parseInclude(event.url.searchParams.get("include"));
-	const slug = `${doc.handle}/${event.params.repo}`;
+	const slug = `${profileIdentifier(doc.handle, doc.did)}/${event.params.repo}`;
 	const base = `${event.url.origin}/${slug}`;
 	const signal = event.request.signal;
 
@@ -52,7 +53,8 @@ export const GET: RequestHandler = async (event) => {
 		const noun = kind === "issue" ? "issue" : "pull request";
 		const path = kind === "issue" ? "issues" : "pulls";
 		return output.hits.map((hit) => {
-			const handle = authorOf(data, hit, TICKET_AUTHOR_DOCS).handle;
+			const author = authorOf(data, hit, TICKET_AUTHOR_DOCS);
+			const handle = profileIdentifier(author.handle, author.did);
 			const title = hit.value.title.text;
 			const verb = TICKET_VERBS[hit.state] ?? hit.state;
 			return {

@@ -38,6 +38,8 @@ import {
 	profileIdentifier,
 	type MiniDoc
 } from "#lib/api/identity.ts";
+import { didOf } from "#lib/api/syntax.ts";
+import type { ActorIdentifier, Handle } from "@atcute/lexicons/syntax";
 import {
 	getProfileActivity,
 	getProfiles,
@@ -142,7 +144,7 @@ const resolvePeople = (
 	[...new Set(dids)].map((did) => {
 		const profile = profiles?.get(did);
 		return {
-			did,
+			did: didOf(did),
 			handle: handleOf(data, did, docs),
 			avatarCid: profiles && (isBlob(profile?.avatar) ? profile.avatar.ref.$link : null),
 			description: profile?.description,
@@ -166,7 +168,7 @@ export const resolveVouches = async (
 			// the vouch is outgoing, otherwise someone vouched for the profile
 			const direction = didFromUri(item.uri) === profileDid ? "outgoing" : "incoming";
 			const otherDid =
-				direction === "incoming" ? didFromUri(item.uri) : rkeyFromUri(item.uri);
+				direction === "incoming" ? didFromUri(item.uri) : didOf(rkeyFromUri(item.uri));
 			const handle =
 				(await cache.resolve(otherDid).catch(() => null))?.handle ?? INVALID_HANDLE;
 			return {
@@ -237,7 +239,7 @@ const resolveStars = async (
 		const value = item.value as OrgTangledFeedStar.Main;
 		const subject = value.subject;
 		if (subject?.$type === "org.tangled.feed.star#repo") {
-			const repo = reposByDid.get(subject.identity);
+			const repo = reposByDid.get(didOf(subject.identity));
 			if (!repo) return null;
 			const owner = repoOwnerOf(enriched.data, repo as RecordView<RepoRecord>);
 			return {
@@ -514,7 +516,7 @@ export const fetchProfileCard = async (
 export interface PinnedOptions {
 	keys: readonly string[];
 	did: string;
-	handle: string;
+	handle: Handle;
 	viewerDid?: string;
 }
 
@@ -525,10 +527,9 @@ export const fetchPinnedByKey = async (
 	ctx: BobbinContext,
 	{ keys, did, handle, viewerDid }: PinnedOptions
 ): Promise<Map<string, RepoCardData>> => {
-	const ownerHandleOf = (item: ListItem, data: Sidecar): string => {
+	const ownerHandleOf = (item: ListItem, data: Sidecar): ActorIdentifier => {
 		const owner = repoOwnerOf(data, item as RecordView<RepoRecord>);
-		const resolved = owner.did === did ? handle : owner.handle;
-		return resolved.endsWith(".invalid") ? owner.did : resolved;
+		return profileIdentifier(owner.did === did ? handle : owner.handle, owner.did);
 	};
 	const dids = keys.filter(isDid);
 	const uris = keys.filter(isResourceUri);
@@ -576,7 +577,7 @@ export const fetchPinned = async (ctx: BobbinContext, options: PinnedOptions) =>
 
 export interface PinSuggestionOptions {
 	did: string;
-	handle: string;
+	handle: Handle;
 	viewerDid?: string;
 	limit: number;
 }
@@ -618,21 +619,19 @@ const activityPullState = (state: string): ActivityPull["state"] => {
 const activityRepoRef = (
 	repo: ProfileActivityRepoRef,
 	profileDid: string,
-	profileHandle: string
+	profileHandle: ActorIdentifier
 ): ActivityRepoRef => ({
 	repoDid: repo.did ?? "",
 	ownerHandle:
 		repo.ownerDid === profileDid
 			? profileHandle
-			: repo.ownerHandle.endsWith(".invalid")
-				? repo.ownerDid
-				: repo.ownerHandle,
+			: profileIdentifier(repo.ownerHandle, repo.ownerDid),
 	name: repo.name
 });
 
 export interface ProfileActivityOptions {
-	did: string;
-	handle: string;
+	did: Did;
+	handle: Handle;
 	now?: Date;
 }
 
@@ -640,7 +639,7 @@ export const fetchProfileActivity = async (
 	ctx: BobbinContext,
 	{ did, handle, now = new Date() }: ProfileActivityOptions
 ): Promise<ProfileActivityData> => {
-	const profileHandle = handle.endsWith(".invalid") ? did : handle;
+	const profileHandle = profileIdentifier(handle, did);
 	const output = await getProfileActivity(ctx, did, PROFILE_ACTIVITY_MONTHS);
 	return {
 		months: output.months.flatMap((month): ProfileActivityMonth[] => {

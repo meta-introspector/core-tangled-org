@@ -54,6 +54,7 @@
 </script>
 
 <script lang="ts">
+	import { isDid, isHandle } from "@atcute/lexicons/syntax";
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { resolve } from "$app/paths";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
@@ -91,7 +92,10 @@
 		loading
 	}: Props = $props();
 
-	const actor = $derived(did ? profileIdentifier(handle, did) : handle);
+	const identified = $derived(isDid(did) ? did : undefined);
+	const actor = $derived(
+		identified ? profileIdentifier(isHandle(handle) ? handle : undefined, identified) : handle
+	);
 	const linked = $derived(link && actor !== undefined);
 	const slots = $derived(user({ size, link: linked }));
 </script>

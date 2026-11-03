@@ -8,7 +8,7 @@
 		rkey: "3jzrepo",
 		name: "tangled",
 		ownerDid: "did:plc:owner",
-		ownerHandle: "alice",
+		ownerHandle: "alice.test",
 		repoDid: "did:plc:repo",
 		knot: "knot1.tangled.sh",
 		git: { defaultBranch: "main", isEmpty: false }

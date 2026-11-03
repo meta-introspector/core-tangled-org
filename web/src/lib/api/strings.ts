@@ -2,7 +2,7 @@ import { error } from "@sveltejs/kit";
 import { ok } from "@atcute/client";
 import { isBlob } from "@atcute/lexicons/interfaces";
 import { mainSchema as uploadBlobSchema } from "@atcute/atproto/types/repo/uploadBlob";
-import type { Did, ResourceUri } from "@atcute/lexicons/syntax";
+import type { Did, Handle, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createClient } from "#lib/auth/agent.ts";
 import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
@@ -19,7 +19,7 @@ const STRING_COLLECTION = nsidOf("org.tangled.snippet.string");
 
 export interface StringSubject {
 	did: Did;
-	handle: string;
+	handle: Handle;
 	pds: string;
 	uri: ResourceUri;
 	record: RecordView<StringRecord>;

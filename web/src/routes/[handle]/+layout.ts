@@ -1,7 +1,7 @@
 import { browser } from "$app/env";
 import { error, redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "#lib/api/client.ts";
-import type { MiniDoc } from "#lib/api/identity.ts";
+import { canonicalHandle, type MiniDoc } from "#lib/api/identity.ts";
 import { enrich, countOf, target, targetAll, viewerRkeyOf } from "#lib/api/enrich.ts";
 import {
 	ACCOUNT_MODERATION,
@@ -88,7 +88,7 @@ export const load: LayoutLoad = async (event) => {
 					? viewerRkeyOf(enriched.data, did, FOLLOW_VIEWER)
 					: null,
 			accountModeration: accountModerationOf(enriched.data, did),
-			canonical: doc.handle && !doc.handle.endsWith(".invalid") ? doc.handle : null
+			canonical: canonicalHandle(doc.handle)
 		};
 	})();
 

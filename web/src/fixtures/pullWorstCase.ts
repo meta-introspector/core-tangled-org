@@ -1,7 +1,7 @@
 import type { CommentView } from "#lib/components/comment/comments.ts";
 import type { CommitSummary } from "#lib/api/repo.ts";
 import type { Revspec } from "#lib/api/pullRoute.ts";
-import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
+import type { ReactionGroup, Reactor } from "#lib/components/reaction/reactions.ts";
 import {
 	base,
 	pullAuthor,
@@ -43,12 +43,15 @@ const changeIdOf = (n: number) =>
 	).join("");
 
 const longHandle = "aleksandra-wisniewska-kowalczyk.northwind-industries-holdings.example.com";
-const jo = { did: "did:plc:jo", handle: "jo.tngl.sh" };
+const jo = { did: "did:plc:jo", handle: "jo.tngl.sh" } satisfies Reactor;
 const konstantin = {
 	did: "did:plc:konstantin",
 	handle: "konstantin-oberhauser-wettstein.eu.example.org"
-};
-const unresolved = { did: "did:plc:ewvi7nxzyoun6zhxrhs64oiz", handle: "handle.invalid" };
+} satisfies Reactor;
+const unresolved = {
+	did: "did:plc:ewvi7nxzyoun6zhxrhs64oiz",
+	handle: "handle.invalid"
+} satisfies Reactor;
 
 const targetBranch = "release/2026-q4/hotfix-notification-preferences-migration-rollback";
 const sourceBranch =
@@ -174,7 +177,7 @@ const versionsOf = (commits: CommitSummary[], count: number) =>
 
 const commentUri = (did: string, rkey: string) => `at://${did}/sh.tangled.feed.comment/${rkey}`;
 
-const reactors = (count: number) =>
+const reactors = (count: number): Reactor[] =>
 	Array.from({ length: Math.min(count, 3) }, (_, index) => ({
 		did: `did:plc:reactor${index}`,
 		handle: `reactor-${index}.example.com`
@@ -192,7 +195,7 @@ const longUrl =
 	"https://example.com/workspaces/acme/projects/q3-launch/docs/9f8e7d6c5b4a?tab=comments&filter=unresolved&highlight=notification-preferences-migration";
 
 interface CommentSeed {
-	who: { did: string; handle: string };
+	who: Reactor;
 	body: string;
 	bodyHtml: string | null;
 	pin?: number;

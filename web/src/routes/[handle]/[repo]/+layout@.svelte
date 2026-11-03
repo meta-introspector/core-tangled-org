@@ -198,13 +198,11 @@
 		const search = page.url.search;
 		void Promise.resolve(data.repo)
 			.then((resolved) => {
-				const canonical = resolved.ownerHandle.endsWith(".invalid")
-					? null
-					: resolved.ownerHandle;
-				if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
+				const owner = resolved.ownerHandle;
+				if (identifier.toLowerCase() !== owner.toLowerCase()) {
 					// no leading slash: resolve takes the path verbatim. a leading one makes it a
 					// route id, which drops `(group)` segments and throws on `[` in a file path
-					void goto(resolve(`${canonical}/${suffix}${search}` as "/"));
+					void goto(resolve(`${owner}/${suffix}${search}` as "/"));
 				}
 			})
 			// failures surface through the error boundary instead

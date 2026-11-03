@@ -6,11 +6,13 @@ import { didFromUri } from "#lib/api/uri.ts";
 import { offsetFor, pageCount, pageParam } from "#lib/pagination.ts";
 import type { PageLoad } from "./$types";
 
+import type { ActorIdentifier, Did } from "@atcute/lexicons/syntax";
+
 const LIMIT = 50;
 
 export interface Starrer {
-	did: string;
-	handle: string;
+	did: Did;
+	handle: ActorIdentifier;
 	createdAt: string;
 }
 

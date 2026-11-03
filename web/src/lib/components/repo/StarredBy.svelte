@@ -1,10 +1,11 @@
 <script lang="ts">
+	import type { ActorIdentifier, Did } from "@atcute/lexicons/syntax";
 	import Card from "#lib/components/ui/Card.svelte";
 	import StarredByContent from "#lib/components/repo/StarredByContent.svelte";
 
 	interface Props {
-		did: string;
-		handle: string;
+		did: Did;
+		handle: ActorIdentifier;
 		createdAt: string;
 	}
 

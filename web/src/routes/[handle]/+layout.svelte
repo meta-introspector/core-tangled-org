@@ -3,6 +3,7 @@
 	import { isRedirect } from "@sveltejs/kit";
 	import { page } from "$app/state";
 	import type { ResolvedPathname } from "$app/types";
+	import { canonicalHandle } from "#lib/api/identity.ts";
 	import type { Moderation } from "#lib/api/moderationLabels.ts";
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import Error from "#lib/components/ui/Error.svelte";
@@ -81,7 +82,7 @@
 		const hash = page.url.hash;
 		void pending
 			.then((resolved) => {
-				const canonical = resolved.handle.endsWith(".invalid") ? null : resolved.handle;
+				const canonical = canonicalHandle(resolved.handle);
 				if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
 					goto(
 						`/${canonical}${suffix ? `/${suffix}` : ""}${search}${hash}` as ResolvedPathname

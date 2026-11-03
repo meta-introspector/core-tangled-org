@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
+	import type { Did, Handle } from "@atcute/lexicons/syntax";
 	import { resolve } from "$app/paths";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
@@ -33,8 +34,8 @@
 	import Pencil from "$icon/pencil";
 
 	interface Props {
-		did?: string;
-		handle?: string;
+		did?: Did;
+		handle?: Handle;
 		profile: ProfileRecord | null;
 		avatarHref: string;
 		description?: string;
