@@ -185,33 +185,6 @@ export const coAuthorsFrom = (message: string, when: string): GitSignature[] => 
 	return coAuthors;
 };
 
-export interface SignOff {
-	line: string;
-	name: string;
-	email: string;
-	did?: string;
-}
-
-const signOffLine = /^Signed-off-by:\s*(.+?)\s*<([^>]+)>$/i;
-
-export const signOffsFrom = (body: string): SignOff[] => {
-	const signOffs = new Map<string, SignOff>();
-	for (const raw of body.split("\n")) {
-		const line = raw.trim();
-		const match = signOffLine.exec(line);
-		if (!match) continue;
-		const name = match[1].trim();
-		const email = match[2].trim();
-		const key = `${name}\0${email.toLowerCase()}`;
-		if (signOffs.has(key)) continue;
-		signOffs.set(key, { line, name, email, did: didFromSignature(email) });
-	}
-	return [...signOffs.values()];
-};
-
-export const hasBodyBeyondSignOffs = (body: string): boolean =>
-	body.split("\n").some((raw) => raw.trim() !== "" && !signOffLine.test(raw.trim()));
-
 export interface CommitDetail {
 	hash: string;
 	shortHash: string;

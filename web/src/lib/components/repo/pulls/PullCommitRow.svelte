@@ -1,10 +1,8 @@
 <script lang="ts">
 	import RevIdButton from "#lib/components/repo/pulls/RevIdButton.svelte";
 	import CommitBodyToggle from "#lib/components/repo/CommitBodyToggle.svelte";
-	import CommitSignOff from "#lib/components/repo/CommitSignOff.svelte";
 	import DiffStatPill from "#lib/components/repo/DiffStatPill.svelte";
 	import MessageSquare from "$icon/message-square";
-	import { hasBodyBeyondSignOffs, signOffsFrom } from "#lib/api/repo.ts";
 	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
 	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
@@ -38,8 +36,7 @@
 
 	let expanded = $state(false);
 
-	const signOffs = $derived(signOffsFrom(commit.body));
-	const hasBody = $derived(hasBodyBeyondSignOffs(commit.body));
+	const hasBody = $derived(commit.body.trim() !== "");
 </script>
 
 <div
@@ -89,9 +86,6 @@
 			<span class="min-w-0 truncate">{commit.subject}</span>
 		{:else}
 			<span class="min-w-0 truncate text-foreground-subtle italic">Empty commit message</span>
-		{/if}
-		{#if signOffs.length > 0}
-			<CommitSignOff {signOffs} class="pointer-events-auto" />
 		{/if}
 		{#if hasBody}
 			<CommitBodyToggle

@@ -18,13 +18,6 @@
 			when: "2026-07-27T09:00:00Z"
 		}
 	];
-	const signOff = "Signed-off-by: alice <alice@tangled.org>";
-	const signedCommits: CommitSummary[] = [
-		{ ...commits[0], body: `${commits[0].body}\n\n${signOff}` },
-		{ ...commits[1], body: signOff },
-		{ ...commits[0], hash: "1".repeat(40), shortHash: "11111111" },
-		{ ...commits[1], hash: "2".repeat(40), shortHash: "22222222" }
-	];
 	const longSubject =
 		"web/repo: rework the commit list so that subjects too long for one row wrap onto a second line and are truncated there, keeping the disclosure button for the commit body at the end of the visible text instead of pushing it onto the metadata row below, and make sure nothing overflows at any width";
 	const longCommits: CommitSummary[] = [
@@ -80,6 +73,5 @@
 <Story name="Disclosure body and tag" play={expandBody} />
 <Story name="Missing optional metadata" args={{ commits: [minimalCommit] }} />
 <Story name="No commits" args={{ commits: [] }} />
-<Story name="Sign-offs" args={{ commits: signedCommits, tagsByCommit: {} }} />
 <Story name="Long titles" args={{ commits: longCommits, tagsByCommit: {} }} />
 <Story name="Worst case" args={{ commits: worstCaseCommits, tagsByCommit: {} }} />

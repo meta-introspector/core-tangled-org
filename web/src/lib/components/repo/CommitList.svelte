@@ -10,7 +10,6 @@
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
-	import { hasBodyBeyondSignOffs, signOffsFrom } from "#lib/api/repo.ts";
 	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
 
 	interface Props {
@@ -27,10 +26,6 @@
 	let expanded = $state<Record<string, boolean>>({});
 
 	const changeIds = $derived(commits.flatMap(({ changeId }) => (changeId ? [changeId] : [])));
-
-	const signOffsByCommit = $derived(
-		Object.fromEntries(commits.map((commit) => [commit.hash, signOffsFrom(commit.body)]))
-	);
 </script>
 
 <div class="flex flex-col gap-sm">
@@ -39,12 +34,12 @@
 			<CommitSubject
 				href={resolve(`${base}/commit/${commit.hash}` as "/")}
 				subject={commit.subject}
-				hasBody={hasBodyBeyondSignOffs(commit.body)}
+				hasBody={commit.body.trim() !== ""}
 				expanded={expanded[commit.hash] === true}
 				ontoggle={() => (expanded[commit.hash] = !expanded[commit.hash])}
 			/>
 
-			{#if hasBodyBeyondSignOffs(commit.body) && expanded[commit.hash]}
+			{#if commit.body.trim() !== "" && expanded[commit.hash]}
 				<p
 					class="relative mt-xs typography-paragraph-small wrap-anywhere whitespace-pre-wrap text-foreground-muted"
 				>
@@ -103,7 +98,6 @@
 							: undefined}
 						committerDid={commit.committerDid}
 						committerHandle={commit.committerHandle}
-						signOffs={signOffsByCommit[commit.hash]}
 					/>
 					<CommitShaButton
 						hash={commit.hash}

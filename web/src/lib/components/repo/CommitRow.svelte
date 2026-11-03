@@ -12,7 +12,6 @@
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
-	import { hasBodyBeyondSignOffs, signOffsFrom } from "#lib/api/repo.ts";
 	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
 	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
@@ -49,8 +48,7 @@
 	const treeHref = $derived(resolve(`${base}/tree/${commit.hash}` as "/"));
 
 	let expanded = $state(false);
-	const signOffs = $derived(signOffsFrom(commit.body));
-	const hasBody = $derived(hasBodyBeyondSignOffs(commit.body));
+	const hasBody = $derived(commit.body.trim() !== "");
 	const lead = $derived(commit.subject.slice(0, commit.subject.lastIndexOf(" ") + 1));
 	const last = $derived(commit.subject.slice(lead.length));
 </script>
@@ -73,7 +71,6 @@
 		fingerprint={commit.signature === "verified" ? commit.signatureFingerprint : undefined}
 		committerDid={commit.committerDid}
 		committerHandle={commit.committerHandle}
-		{signOffs}
 	/>
 {/snippet}
 
