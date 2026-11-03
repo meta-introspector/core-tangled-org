@@ -157,6 +157,7 @@
 								ownerHandle={repo.ownerHandle}
 								repoName={repo.name}
 								branches={content.branches}
+								currentRef={content.ref}
 							/>
 						</RepoSection>
 					{/if}
