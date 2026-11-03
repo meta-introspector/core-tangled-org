@@ -96,24 +96,6 @@
 	template={frame}
 />
 
-<!-- a body that is only a sign-off trades the toggle for the indicator; a body with
-     prose keeps both -->
-<Story
-	name="Signed off"
-	args={{
-		commits: commits.map((commit, i) => ({
-			...commit,
-			body: [
-				"Signed-off-by: alice <alice@tangled.org>",
-				`${commit.body}\n\nSigned-off-by: alice <alice@tangled.org>`,
-				"Signed-off-by: bob <bob@tangled.org>\nSigned-off-by: alice <alice@tangled.org>",
-				""
-			][i]
-		}))
-	}}
-	template={frame}
-/>
-
 <Story
 	name="With pipeline statuses"
 	args={{
