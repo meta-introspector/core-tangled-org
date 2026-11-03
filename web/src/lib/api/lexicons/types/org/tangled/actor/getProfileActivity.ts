@@ -70,6 +70,7 @@ const _issueActivitySchema = /*#__PURE__*/ v.object({
       "org.tangled.actor.getProfileActivity#issueActivity",
     ),
   ),
+  createdAt: /*#__PURE__*/ v.datetimeString(),
   get repo() {
     return repoRefSchema;
   },
@@ -118,6 +119,7 @@ const _pullActivitySchema = /*#__PURE__*/ v.object({
       "org.tangled.actor.getProfileActivity#pullActivity",
     ),
   ),
+  createdAt: /*#__PURE__*/ v.datetimeString(),
   get repo() {
     return repoRefSchema;
   },
@@ -131,6 +133,7 @@ const _repoActivitySchema = /*#__PURE__*/ v.object({
       "org.tangled.actor.getProfileActivity#repoActivity",
     ),
   ),
+  createdAt: /*#__PURE__*/ v.datetimeString(),
   /**
    * @maxGraphemes 140
    */
@@ -139,6 +142,9 @@ const _repoActivitySchema = /*#__PURE__*/ v.object({
       /*#__PURE__*/ v.stringGraphemes(0, 140),
     ]),
   ),
+  get forkedFrom() {
+    return /*#__PURE__*/ v.optional(repoRefSchema);
+  },
   kind: /*#__PURE__*/ v.string<"created" | "forked" | (string & {})>(),
   get repo() {
     return repoRefSchema;

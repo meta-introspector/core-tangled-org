@@ -133,7 +133,8 @@
       "type": "object",
       "required": [
         "repo",
-        "kind"
+        "kind",
+        "createdAt"
       ],
       "properties": {
         "repo": {
@@ -150,6 +151,14 @@
         "description": {
           "type": "string",
           "maxGraphemes": 140
+        },
+        "forkedFrom": {
+          "type": "ref",
+          "ref": "#repoRef"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "datetime"
         }
       }
     },
@@ -205,7 +214,8 @@
         "uri",
         "title",
         "state",
-        "repo"
+        "repo",
+        "createdAt"
       ],
       "properties": {
         "uri": {
@@ -226,6 +236,10 @@
         "repo": {
           "type": "ref",
           "ref": "#repoRef"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "datetime"
         }
       }
     },
@@ -235,7 +249,8 @@
         "uri",
         "title",
         "state",
-        "repo"
+        "repo",
+        "createdAt"
       ],
       "properties": {
         "uri": {
@@ -256,6 +271,10 @@
         "repo": {
           "type": "ref",
           "ref": "#repoRef"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "datetime"
         }
       }
     }

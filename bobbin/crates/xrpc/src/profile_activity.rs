@@ -10,7 +10,7 @@ use bobbin_types::org_tangled::actor::get_profile_activity::{
     ActivityMonth, CommitActivity, CommitRepoActivity, GetProfileActivityOutput, IssueActivity,
     PullActivity, RepoActivity, RepoActivityKind, RepoRef,
 };
-use bobbin_types::org_tangled::repo::manifest::{Manifest, ManifestRecord};
+use bobbin_types::org_tangled::repo::manifest::{Manifest, ManifestRecord, ManifestSource};
 use bobbin_types::org_tangled::track::ticket::{Ticket, TicketRecord};
 use chrono::{DateTime, TimeZone, Utc};
 use futures::{StreamExt, stream};
@@ -50,6 +50,8 @@ enum RawActivity {
         repo: RepoRef<DefaultStr>,
         kind: RepoActivityKind<DefaultStr>,
         description: Option<DefaultStr>,
+        source: Option<Did<DefaultStr>>,
+        created_at: Datetime,
     },
     Issue {
         months_ago: usize,
@@ -57,6 +59,7 @@ enum RawActivity {
         title: DefaultStr,
         state: DefaultStr,
         repo_did: Did<DefaultStr>,
+        created_at: Datetime,
     },
     Pull {
         months_ago: usize,
@@ -64,6 +67,7 @@ enum RawActivity {
         title: DefaultStr,
         state: DefaultStr,
         repo_did: Did<DefaultStr>,
+        created_at: Datetime,
     },
 }
 
@@ -194,12 +198,18 @@ async fn hydrate_activity(
                 } else {
                     RepoActivityKind::Created
                 };
+                let source = match &record.source {
+                    Some(ManifestSource::SourceTangled(upstream)) => Some(upstream.did.clone()),
+                    _ => None,
+                };
                 let repo = repo_ref_from_record(state, &uri, &record).await?;
                 Ok(RawActivity::Repo {
                     months_ago: item.months_ago,
                     repo,
                     kind,
                     description: record.description.clone(),
+                    source,
+                    created_at: record.created_at.clone(),
                 })
             }
             Some(TicketRecord::NSID) => {
@@ -215,6 +225,7 @@ async fn hydrate_activity(
                         title,
                         state: record.state.clone(),
                         repo_did,
+                        created_at: record.created_at.clone(),
                     }
                 } else {
                     RawActivity::Issue {
@@ -223,6 +234,7 @@ async fn hydrate_activity(
                         title,
                         state: record.state.clone(),
                         repo_did,
+                        created_at: record.created_at.clone(),
                     }
                 })
             }
@@ -257,7 +269,12 @@ async fn assemble_months(
         }
     }
     for item in &activity {
-        if let RawActivity::Issue { repo_did, .. } | RawActivity::Pull { repo_did, .. } = item
+        if let RawActivity::Issue { repo_did, .. }
+        | RawActivity::Pull { repo_did, .. }
+        | RawActivity::Repo {
+            source: Some(repo_did),
+            ..
+        } = item
             && !refs.contains_key(repo_did.as_ref())
         {
             targets.insert(repo_did.to_string(), repo_did.clone());
@@ -314,10 +331,14 @@ async fn assemble_months(
                 repo,
                 kind,
                 description,
+                source,
+                created_at,
             } => months[months_ago].repos.push(RepoActivity {
                 repo,
                 kind,
                 description,
+                forked_from: source.and_then(|did| refs.get(did.as_ref()).cloned()),
+                created_at,
                 extra_data: None,
             }),
             RawActivity::Issue {
@@ -326,6 +347,7 @@ async fn assemble_months(
                 title,
                 state,
                 repo_did,
+                created_at,
             } => {
                 let Some(repo) = refs.get(repo_did.as_ref()) else {
                     continue;
@@ -335,6 +357,7 @@ async fn assemble_months(
                     title,
                     state,
                     repo: repo.clone(),
+                    created_at,
                     extra_data: None,
                 });
             }
@@ -344,6 +367,7 @@ async fn assemble_months(
                 title,
                 state,
                 repo_did,
+                created_at,
             } => {
                 let Some(repo) = refs.get(repo_did.as_ref()) else {
                     continue;
@@ -353,6 +377,7 @@ async fn assemble_months(
                     title,
                     state,
                     repo: repo.clone(),
+                    created_at,
                     extra_data: None,
                 });
             }

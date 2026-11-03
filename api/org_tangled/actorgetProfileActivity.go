@@ -43,10 +43,11 @@ type ActorGetProfileActivity_CommitRepoActivity struct {
 
 // ActorGetProfileActivity_IssueActivity is a "issueActivity" in the org.tangled.actor.getProfileActivity schema.
 type ActorGetProfileActivity_IssueActivity struct {
-	Repo  *ActorGetProfileActivity_RepoRef `json:"repo" cborgen:"repo"`
-	State string                           `json:"state" cborgen:"state"`
-	Title string                           `json:"title" cborgen:"title"`
-	Uri   string                           `json:"uri" cborgen:"uri"`
+	CreatedAt string                           `json:"createdAt" cborgen:"createdAt"`
+	Repo      *ActorGetProfileActivity_RepoRef `json:"repo" cborgen:"repo"`
+	State     string                           `json:"state" cborgen:"state"`
+	Title     string                           `json:"title" cborgen:"title"`
+	Uri       string                           `json:"uri" cborgen:"uri"`
 }
 
 // ActorGetProfileActivity_Output is the output of a org.tangled.actor.getProfileActivity call.
@@ -58,15 +59,18 @@ type ActorGetProfileActivity_Output struct {
 
 // ActorGetProfileActivity_PullActivity is a "pullActivity" in the org.tangled.actor.getProfileActivity schema.
 type ActorGetProfileActivity_PullActivity struct {
-	Repo  *ActorGetProfileActivity_RepoRef `json:"repo" cborgen:"repo"`
-	State string                           `json:"state" cborgen:"state"`
-	Title string                           `json:"title" cborgen:"title"`
-	Uri   string                           `json:"uri" cborgen:"uri"`
+	CreatedAt string                           `json:"createdAt" cborgen:"createdAt"`
+	Repo      *ActorGetProfileActivity_RepoRef `json:"repo" cborgen:"repo"`
+	State     string                           `json:"state" cborgen:"state"`
+	Title     string                           `json:"title" cborgen:"title"`
+	Uri       string                           `json:"uri" cborgen:"uri"`
 }
 
 // ActorGetProfileActivity_RepoActivity is a "repoActivity" in the org.tangled.actor.getProfileActivity schema.
 type ActorGetProfileActivity_RepoActivity struct {
+	CreatedAt   string                           `json:"createdAt" cborgen:"createdAt"`
 	Description *string                          `json:"description,omitempty" cborgen:"description,omitempty"`
+	ForkedFrom  *ActorGetProfileActivity_RepoRef `json:"forkedFrom,omitempty" cborgen:"forkedFrom,omitempty"`
 	Kind        string                           `json:"kind" cborgen:"kind"`
 	Repo        *ActorGetProfileActivity_RepoRef `json:"repo" cborgen:"repo"`
 }

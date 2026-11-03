@@ -2155,6 +2155,12 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
         "at://{}/org.tangled.repo.manifest/self",
         created_repo_did.as_ref(),
     ));
+    let forked_repo_did = did("did:plc:forkedrepo");
+    let forked_repo_uri = at(&format!(
+        "at://{}/org.tangled.repo.manifest/self",
+        forked_repo_did.as_ref(),
+    ));
+    let upstream_repo_did = did("did:plc:upstreamrepo");
     let event_micros = Utc::now().timestamp_micros() as u64;
     Mock::given(method("GET"))
         .and(path("/xrpc/sh.tangled.git.temp2.getCommitStats"))
@@ -2208,6 +2214,38 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
         }),
     )
     .await;
+    h.edges.add(Edge {
+        kind: nsid("org.tangled.repo.manifest"),
+        subject: SubjectRef::Did(actor.clone()),
+        source: forked_repo_uri.clone(),
+        sort_micros: event_micros - 1,
+    });
+    h.mount(
+        &forked_repo_did,
+        &nsid("org.tangled.repo.manifest"),
+        &rkey("self"),
+        json!({
+            "$type": "org.tangled.repo.manifest",
+            "declaration": { "owner": actor.as_ref(), "name": "atfeed" },
+            "source": {
+                "$type": "org.tangled.repo.defs#sourceTangled",
+                "did": upstream_repo_did.as_ref(),
+            },
+            "createdAt": Utc::now().to_rfc3339(),
+        }),
+    )
+    .await;
+    h.mount(
+        &upstream_repo_did,
+        &nsid("org.tangled.repo.manifest"),
+        &rkey("self"),
+        json!({
+            "$type": "org.tangled.repo.manifest",
+            "declaration": { "owner": "did:plc:jules", "name": "atfeed" },
+            "createdAt": Utc::now().to_rfc3339(),
+        }),
+    )
+    .await;
     let (status, body) = json_response(
         router(h.state.clone())
             .oneshot(
@@ -2232,6 +2270,14 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
     assert_eq!(months[0]["repos"][0]["kind"], "created");
     assert_eq!(months[0]["repos"][0]["repo"]["name"], "fresh");
     assert_eq!(months[0]["repos"][0]["description"], "A fresh repository");
+    assert!(months[0]["repos"][0]["createdAt"].is_string());
+    assert_eq!(months[0]["repos"][0]["forkedFrom"], json!(null));
+    assert_eq!(months[0]["repos"][1]["kind"], "forked");
+    assert_eq!(months[0]["repos"][1]["forkedFrom"]["name"], "atfeed");
+    assert_eq!(
+        months[0]["repos"][1]["forkedFrom"]["ownerDid"],
+        "did:plc:jules"
+    );
     let commit_repos = months[0]["commitRepos"].as_array().expect("commit repos");
     assert_eq!(commit_repos.len(), 1, "unresolved repos are skipped");
     assert_eq!(commit_repos[0]["repo"]["name"], "fresh");
