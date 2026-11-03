@@ -8,6 +8,10 @@ import { loadSubjectLabels, NO_SUBJECT_LABELS } from "#lib/api/labels.ts";
 import { loadDiffStat } from "#lib/api/repoDiff.ts";
 import { getTicketView, type PatchRecord, type RecordList } from "#lib/api/records.ts";
 import { rkeyFromUri } from "#lib/api/uri.ts";
+import {
+	DISCUSSION_WIDTH_COOKIE,
+	parseDiscussionWidth
+} from "#lib/components/repo/pulls/discussionWidth.ts";
 import { early, httpStatusFor, settle, stream, toHttpError } from "#lib/api/load.ts";
 import type { MarkupContext } from "#lib/markup/index.ts";
 import { renderMarkup } from "#lib/markup/render.ts";
@@ -191,5 +195,13 @@ export const load: LayoutServerLoad = async (event) => {
 				})
 			);
 
-	return settle({ pullPage, labels: stream(labels), ogStat }, event);
+	return settle(
+		{
+			pullPage,
+			labels: stream(labels),
+			ogStat,
+			discussionWidth: parseDiscussionWidth(event.cookies.get(DISCUSSION_WIDTH_COOKIE))
+		},
+		event
+	);
 };

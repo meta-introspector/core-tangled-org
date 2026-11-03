@@ -81,6 +81,12 @@
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
 	import PullActions from "#lib/components/repo/pulls/PullActions.svelte";
 	import {
+		DISCUSSION_MAX_WIDTH,
+		DISCUSSION_MIN_WIDTH,
+		DISCUSSION_WIDTH,
+		saveDiscussionWidth
+	} from "#lib/components/repo/pulls/discussionWidth.ts";
+	import {
 		explainMirrorBehind,
 		isMirrorBehind,
 		mirrorWait,
@@ -489,26 +495,11 @@
 	};
 
 	let discussionOpen = $state(true);
-	const DISCUSSION_WIDTH = 336;
-	const DISCUSSION_MIN_WIDTH = 336;
-	const DISCUSSION_MAX_WIDTH = 800;
-	const DISCUSSION_WIDTH_KEY = "tangled.pullDiscussionWidth";
-	let discussionWidth = $state(DISCUSSION_WIDTH);
-
-	$effect(() => {
-		const stored = Number(localStorage.getItem(DISCUSSION_WIDTH_KEY));
-		if (stored >= DISCUSSION_MIN_WIDTH && stored <= DISCUSSION_MAX_WIDTH) {
-			discussionWidth = stored;
-		}
-	});
+	let discussionWidth = $state(untrack(() => data.discussionWidth));
 
 	const setDiscussionWidth = (width: number) => {
 		discussionWidth = width;
-		try {
-			localStorage.setItem(DISCUSSION_WIDTH_KEY, String(width));
-		} catch {
-			return;
-		}
+		saveDiscussionWidth(width);
 	};
 	let formHeight = $state(0);
 

@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { DISCUSSION_WIDTH } from "#lib/components/repo/pulls/discussionWidth.ts";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import type { ComponentProps } from "svelte";
 	import { holdErrorReset } from "#storybook/holdErrorReset.ts";
@@ -118,6 +119,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 			counts,
 			viewerAccess: Promise.resolve(accessFor(viewerCanPush ? "collaborator" : "none")),
 			labels: Promise.resolve(NO_SUBJECT_LABELS),
+			discussionWidth: DISCUSSION_WIDTH,
 			repo,
 			uri: pullUri,
 			markup: { repo: "tangled.org/core", ref: "main", host: "tangled.org" },
