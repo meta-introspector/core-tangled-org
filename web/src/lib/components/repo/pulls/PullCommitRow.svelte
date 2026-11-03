@@ -54,7 +54,7 @@
 	role="none"
 	{onpointerenter}
 	{onpointerleave}
-	class="relative grid min-h-10 flex-1 grid-cols-[minmax(0,1fr)] gap-x-xs px-sm sm:grid-cols-[auto_minmax(0,1fr)_10rem]"
+	class="relative grid min-h-10 flex-1 grid-cols-[minmax(0,1fr)] gap-x-xs pr-sm sm:grid-cols-[auto_minmax(0,1fr)_6rem]"
 >
 	{#if onclick}
 		<button
