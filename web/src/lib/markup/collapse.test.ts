@@ -50,7 +50,9 @@ describe("render", () => {
 			...Array.from({ length: 40 }, (_, i) => `  n${i} --> n${i + 1}`),
 			"```"
 		].join("\n");
-		expect(await renderMarkup(diagram, ctx)).not.toContain("data-codeblock");
+		const html = await renderMarkup(diagram, ctx);
+		expect(html).toContain("<svg ");
+		expect(html).not.toContain("data-codeblock");
 	});
 
 	it("drops a data-codeblock written in the source", async () => {

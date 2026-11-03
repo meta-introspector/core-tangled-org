@@ -13,7 +13,7 @@ const ENTITIES: Record<string, string> = {
 	"#x2F": "/"
 };
 
-const decodeEntities = (value: string): string =>
+export const decodeEntities = (value: string): string =>
 	value.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z#0-9]+);/g, (match, body: string) => {
 		if (body.startsWith("#x") || body.startsWith("#X"))
 			try {

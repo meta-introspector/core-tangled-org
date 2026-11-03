@@ -219,15 +219,73 @@ describe("renderMarkdown", () => {
 		expect(html).not.toContain("--diffs-token-");
 	});
 
-	it("leaves a mermaid block as plain source for the client to draw", async () => {
+	it("draws a mermaid block as an svg on the server", async () => {
 		const html = await render("```mermaid\nflowchart LR\n  A --> B\n```");
-		expect(html).toContain('<pre class="mermaid">flowchart LR\n  A --&gt; B\n</pre>');
+		expect(html).toMatch(/^<div data-mermaid><svg [^]*<\/svg><\/div>/);
+		expect(html).not.toContain("<pre");
 		expect(html).not.toContain("--diffs-token-");
 	});
 
-	it("keeps the source line on a mermaid block", async () => {
-		const html = await render("```mermaid\nflowchart LR\n```", { sourceLines: true });
-		expect(html).toContain('<pre data-line="0" class="mermaid">');
+	it("keeps the source line on a drawn mermaid block", async () => {
+		const html = await render("```mermaid\nflowchart LR\n  A --> B\n```", {
+			sourceLines: true
+		});
+		expect(html).toContain('<div data-line="0" data-mermaid><svg ');
+	});
+
+	it("draws the same svg for the same source", async () => {
+		const source = "```mermaid\nsequenceDiagram\n  A->>B: hi\n```";
+		expect(await render(source)).toBe(await render(source));
+	});
+
+	it("leaves a mermaid block that does not parse as a pre", async () => {
+		const html = await render("```mermaid\nnot a diagram --> at all\n```", {
+			sourceLines: true
+		});
+		expect(html).toContain(
+			'<pre data-line="0" class="mermaid">not a diagram --&gt; at all\n</pre>'
+		);
+		expect(html).not.toContain("<svg");
+	});
+
+	it("leaves an oversized mermaid block as a pre", async () => {
+		const label = "x".repeat(20_000);
+		const html = await render(`\`\`\`mermaid\nflowchart LR\n  A[${label}] --> B\n\`\`\``);
+		expect(html).toContain('<pre class="mermaid">');
+		expect(html).not.toContain("<svg");
+	});
+
+	it("draws only the first few mermaid blocks of a document", async () => {
+		const block = "```mermaid\nflowchart LR\n  A --> B\n```\n\n";
+		const html = await render(block.repeat(12));
+		expect(html.match(/<svg /g)).toHaveLength(10);
+		expect(html.match(/<pre class="mermaid">/g)).toHaveLength(2);
+	});
+
+	it("stops drawing once a document's mermaid source adds up", async () => {
+		const label = "x".repeat(15_000);
+		const block = `\`\`\`mermaid\nflowchart LR\n  A[${label}] --> B\n\`\`\`\n\n`;
+		const html = await render(block.repeat(5));
+		expect(html.match(/<svg /g)).toHaveLength(3);
+		expect(html.match(/<pre class="mermaid">/g)).toHaveLength(2);
+	});
+
+	it("does not let a diagram's text become markup", async () => {
+		const source =
+			'flowchart LR\n  A["<script>alert(1)</script><img src=x onerror=alert(2)>"] --> B';
+		const html = await render("```mermaid\n" + source + "\n```");
+		expect(html).toContain("<svg ");
+		expect(html).not.toContain("<script");
+		expect(html).not.toContain("<img");
+		expect(html).not.toContain("onerror=");
+	});
+
+	it("does not draw a mermaid pre that carries markup of its own", async () => {
+		const html = await render(
+			'<pre class="mermaid">flowchart LR\n<b onclick="x()">A</b> --> B</pre>'
+		);
+		expect(html).not.toContain("<svg");
+		expect(html).not.toContain("onclick");
 	});
 
 	it("does not let highlighted code smuggle styles past the sanitizer", async () => {
