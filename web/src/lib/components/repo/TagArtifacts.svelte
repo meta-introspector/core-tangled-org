@@ -9,6 +9,7 @@
 		deleteArtifact,
 		uploadArtifact,
 		MAX_ARTIFACT_BYTES,
+		MAX_ARTIFACT_NAME_LENGTH,
 		type ArtifactSummary
 	} from "#lib/api/artifact.ts";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
@@ -55,6 +56,11 @@
 		if (file.size > MAX_ARTIFACT_BYTES) {
 			throw new Error(
 				`${file.name} is ${formatBytes(file.size)}, artifacts can be at most 50 MB.`
+			);
+		}
+		if (file.name.length > MAX_ARTIFACT_NAME_LENGTH) {
+			throw new Error(
+				`The file name is too long, artifact names can be at most ${MAX_ARTIFACT_NAME_LENGTH} characters.`
 			);
 		}
 		try {

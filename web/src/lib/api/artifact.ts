@@ -9,6 +9,7 @@ import { datetimeOf, nsidOf, type Did, type KnotOrigin } from "#lib/api/syntax.t
 
 export const ARTIFACT_COLLECTION = nsidOf("org.tangled.repo.artifact");
 export const MAX_ARTIFACT_BYTES = 52_428_800;
+export const MAX_ARTIFACT_NAME_LENGTH = 255;
 
 export interface ArtifactSummary {
 	uri: string;
