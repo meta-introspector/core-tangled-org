@@ -251,7 +251,8 @@
 	const scheduleShow = () => {
 		cancel();
 		if (disabled || open) return;
-		const instant = delay === 0 || Date.now() - lastHiddenAt < SKIP_DELAY;
+		const instant =
+			delay === 0 || Date.now() - lastHiddenAt < SKIP_DELAY || (group && active?.group());
 		if (instant) {
 			show();
 			return;

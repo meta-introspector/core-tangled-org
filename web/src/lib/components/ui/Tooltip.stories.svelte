@@ -138,14 +138,14 @@
 			document.getElementById(trigger.getAttribute("aria-describedby")!)!;
 		await waitFor(() => expect(bubbleOf(first).matches(":popover-open")).toBe(true));
 		await userEvent.hover(second);
-		await waitFor(() => expect(bubbleOf(second).matches(":popover-open")).toBe(true));
+		expect(bubbleOf(second).matches(":popover-open")).toBe(true);
 		expect(bubbleOf(first).matches(":popover-open")).toBe(false);
 		expect(getComputedStyle(bubbleOf(first)).display).toBe("none");
 	}}
 >
 	<div class="flex justify-center gap-px p-5xl">
 		{#each ["Svelte", "TypeScript", "CSS", "Shell"] as label (label)}
-			<Tooltip content={label} delay={0} group>
+			<Tooltip content={label} group>
 				<Button>{label}</Button>
 			</Tooltip>
 		{/each}
