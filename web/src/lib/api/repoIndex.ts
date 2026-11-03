@@ -8,7 +8,7 @@ import { listPubKeys, sshFingerprint } from "#lib/api/settings.ts";
 import type { CommitSummary, LanguageSlice } from "#lib/components/repo/types.ts";
 
 export const COMMIT_LIMIT = 3;
-export const BRANCH_LIMIT = 5;
+export const BRANCH_LIMIT = 3;
 export const TAG_LIMIT = 5;
 // a knot only ever lists 100 refs, so any total we get is really a minimum
 export const REF_LIMIT = 100;

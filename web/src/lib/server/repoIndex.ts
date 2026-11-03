@@ -52,6 +52,11 @@ export interface ReadmeBody {
 	contents: string;
 }
 
+const currentFirst = <T extends { name: string }>(branches: T[], ref: string): T[] => {
+	const current = branches.find((branch) => branch.name === ref);
+	return current ? [current, ...branches.filter((branch) => branch !== current)] : branches;
+};
+
 const refNames = (branches: { name: string }[], tags: { name: string }[]) => ({
 	branches: branches.map((branch) => branch.name),
 	tags: tags.map((tag) => tag.name)
@@ -158,7 +163,7 @@ export const loadRepoIndex = (
 				commits,
 				tagsByCommit: tagsByCommitHash(commits, tags),
 				totalCommits: results.branch.value?.totalCommits ?? commits.length,
-				branches: branches.slice(0, BRANCH_LIMIT),
+				branches: currentFirst(branches, targetRef).slice(0, BRANCH_LIMIT),
 				totalBranches: results.branches.value?.total ?? branches.length,
 				tags: tags.slice(0, TAG_LIMIT),
 				totalTags: results.tags.value?.total ?? tags.length,
