@@ -13,11 +13,11 @@
 	const label = $derived(kind === "change-id" ? "Copy change ID" : "Copy commit ID");
 </script>
 
-<Tooltip content={label}>
+<Tooltip content={label} group>
 	<CopyButton
 		value={id}
 		aria-label="{label} {short}"
-		class="typography-monospace-regular! text-foreground-muted"
+		class="hit-area-x-0.5 overflow-visible typography-monospace-regular! text-foreground-muted"
 	>
 		{short}
 	</CopyButton>
