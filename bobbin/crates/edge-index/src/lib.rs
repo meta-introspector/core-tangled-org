@@ -170,16 +170,16 @@ fn decode_hex_array<const N: usize>(token: &str) -> Option<[u8; N]> {
     if token.len() != N * 2 {
         return None;
     }
-    let parsed: Vec<u8> = token
-        .as_bytes()
-        .chunks_exact(2)
+    let (pairs, _) = token.as_bytes().as_chunks::<2>();
+    let parsed: Option<Vec<u8>> = pairs
+        .iter()
         .map(|pair| {
             let hi = (pair[0] as char).to_digit(16)?;
             let lo = (pair[1] as char).to_digit(16)?;
             Some(((hi << 4) | lo) as u8)
         })
-        .collect::<Option<Vec<u8>>>()?;
-    parsed.try_into().ok()
+        .collect();
+    parsed?.try_into().ok()
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
