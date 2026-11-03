@@ -19,6 +19,7 @@ export KNOT_LEGACY_ADMIN_SECRET_ENV=KNOT_LEGACY_ADMIN_SECRET
 export KNOT_LEGACY_ADMIN_SECRET=super-strong-devonly-key
 export KNOT_PLC_DIRECTORY=$TNGL_PLC_URL
 export KNOT_APPVIEW_ENDPOINT=https://web.tngl.boltless.dev
+export KNOT_CRAWLERS=https://hydrant.tngl.boltless.dev
 export KNOT_EXTRA_CA_FILE=$TNGL_CERTS/root.crt
 # plc and the other knots are on loopback, so the private address guard has to be off
 export KNOT_HTTP_BLOCK_PRIVATE_ADDRESSES=false

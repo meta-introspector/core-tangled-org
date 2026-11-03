@@ -1,5 +1,6 @@
 mod admin;
 mod allocator;
+mod doctor;
 
 #[global_allocator]
 static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
@@ -149,6 +150,8 @@ enum ConfiguredCommand {
         #[command(subcommand)]
         command: admin::AdminCommand,
     },
+    /// Diagnose the knot.
+    Doctor,
 }
 
 #[tokio::main]
@@ -174,6 +177,7 @@ async fn main() -> anyhow::Result<()> {
         None => serve(config).await,
         Some(ConfiguredCommand::Validate { config_only }) => validate(&config, config_only),
         Some(ConfiguredCommand::Admin { command }) => admin::run(&config, command).await,
+        Some(ConfiguredCommand::Doctor) => doctor::run(&config).await,
     }
 }
 
