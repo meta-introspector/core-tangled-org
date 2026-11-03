@@ -115,12 +115,14 @@
 					icon={FolderTree}
 					headerClass="max-md:hidden"
 					bodyClass="-mx-1.5"
+					clamp
 				>
 					<FileTree
 						ownerHandle={repo.ownerHandle}
 						repoName={repo.name}
 						ref={content.ref}
 						entries={content.files}
+						clamp
 					/>
 				</RepoSection>
 
