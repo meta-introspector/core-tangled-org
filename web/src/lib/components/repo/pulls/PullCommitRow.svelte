@@ -19,8 +19,6 @@
 		showAvatar?: boolean;
 		/** reserve the change id column even when this commit has none */
 		showChangeId?: boolean;
-		/** every commit hash and change id in the list, to find the shortest prefix that sets each id apart */
-		visibleIds?: string[];
 		onclick?: (event: MouseEvent) => void;
 		onpointerenter?: () => void;
 		onpointerleave?: () => void;
@@ -33,7 +31,6 @@
 		pipelineStatuses,
 		showAvatar = true,
 		showChangeId = false,
-		visibleIds = [],
 		onclick,
 		onpointerenter,
 		onpointerleave
@@ -62,9 +59,9 @@
 		></button>
 	{/if}
 	<div class="col-start-1 row-start-1 hidden h-10 items-center gap-xs sm:flex">
-		<RevIdButton id={commit.hash} {visibleIds} />
+		<RevIdButton id={commit.hash} />
 		{#if commit.changeId}
-			<RevIdButton id={commit.changeId} {visibleIds} kind="change-id" />
+			<RevIdButton id={commit.changeId} kind="change-id" />
 		{:else if showChangeId}
 			<span class="w-[4ch]"></span>
 		{/if}

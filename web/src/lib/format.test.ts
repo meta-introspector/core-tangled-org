@@ -5,8 +5,7 @@ import {
 	formatDate,
 	formatDateTime,
 	formatDuration,
-	relativeTime,
-	uniquePrefixLength
+	relativeTime
 } from "#lib/format.ts";
 
 describe("formatCount", () => {
@@ -123,19 +122,5 @@ describe("formatDateTime", () => {
 
 	it("renders nothing for an unparseable string", () => {
 		expect(formatDateTime("not a date")).toBe("");
-	});
-});
-
-describe("uniquePrefixLength", () => {
-	const ids = ["abc1", "abd2", "x9", "abc1"];
-
-	it("stops one character past the longest prefix shared with another id", () => {
-		expect(uniquePrefixLength("abc1", ids)).toBe(3);
-		expect(uniquePrefixLength("abd2", ids)).toBe(3);
-		expect(uniquePrefixLength("x9", ids)).toBe(1);
-	});
-
-	it("never runs past the id itself", () => {
-		expect(uniquePrefixLength("ab", ["ab", "abc"])).toBe(2);
 	});
 });
