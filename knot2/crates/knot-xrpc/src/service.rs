@@ -15,7 +15,7 @@ pub(crate) const VERSION_ROUTE: &str = "/xrpc/org.tangled.knot.describeKnot";
 pub(crate) const RECEIVE_PACK_ROUTE: &str = "/xrpc/org.tangled.git.receivePack";
 pub(crate) const HEALTH_ROUTE: &str = "/xrpc/_health";
 
-const WIRE_VERSION: &str = "v1.2.0";
+const WIRE_VERSION: &str = "v1.20.0";
 
 #[derive(Serialize)]
 struct VersionWire<'a> {
