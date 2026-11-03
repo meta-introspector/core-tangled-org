@@ -2,7 +2,7 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
 	import CommitList from "#lib/components/repo/CommitList.svelte";
-	import { commit } from "#fixtures/commits.ts";
+	import { commit, worstCaseCommitter, worstCaseSignOffBody } from "#fixtures/commits.ts";
 	import { pipelinesByCommitHash } from "#fixtures/pipelines.ts";
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
 	import type { PlayContext } from "#storybook/play.ts";
@@ -36,6 +36,17 @@
 			shortHash: "33333333",
 			subject: `fix ${"a".repeat(400)}`
 		}
+	];
+	const worstCaseCommits: CommitSummary[] = [
+		{
+			...commits[0],
+			...worstCaseCommitter,
+			signature: "verified",
+			signatureFingerprint: "SHA256:nl3punQPD868Sq8Stum715YJLLlFFcWmV0oBprNGyes",
+			authorName: "Aleksandra Wiśniewska-Kowalczyk",
+			body: worstCaseSignOffBody
+		},
+		{ ...commits[1], authorName: "Jo", body: "Signed-off-by: Jo <jo@jo.dev>" }
 	];
 	const minimalCommit = { ...commits[1], authorName: "", when: "", changeId: undefined };
 
@@ -71,3 +82,4 @@
 <Story name="No commits" args={{ commits: [] }} />
 <Story name="Sign-offs" args={{ commits: signedCommits, tagsByCommit: {} }} />
 <Story name="Long titles" args={{ commits: longCommits, tagsByCommit: {} }} />
+<Story name="Worst case" args={{ commits: worstCaseCommits, tagsByCommit: {} }} />
