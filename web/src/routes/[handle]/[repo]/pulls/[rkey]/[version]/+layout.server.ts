@@ -10,15 +10,16 @@ import type { Did } from "@atcute/lexicons/syntax";
 import type { LayoutServerLoad } from "./$types";
 
 export const load: LayoutServerLoad = async (event) => {
+	const { version: versionParam } = event.params;
 	const parent = await event.parent();
 
 	const versionPage = Promise.resolve(parent.pullPage).then(async (pullPage) => {
 		const { pull } = pullPage;
 		const route = pullPage.versionsFailed
 			? parseDiffRoute([], "latest")
-			: event.params.version.includes("..")
-				? parseInterdiffRoute(pull.versions, event.params.version)
-				: parseDiffRoute(pull.versions, event.params.version);
+			: versionParam.includes("..")
+				? parseInterdiffRoute(pull.versions, versionParam)
+				: parseDiffRoute(pull.versions, versionParam);
 		if (isRedirect(route)) {
 			const { handle, repo, rkey } = event.params;
 			const redirectTo = `/${handle}/${repo}/pulls/${rkey}/latest`;
