@@ -31,7 +31,6 @@
 		 * nudging it with the arrow keys always moves one handle freely, whatever the mode.
 		 */
 		mode?: RangeMode;
-		whole?: boolean;
 		row: Snippet<[number, T, RowActions]>;
 	}
 
@@ -41,7 +40,6 @@
 		range = $bindable({ start: 0, end: Infinity }),
 		muteFullSelection = false,
 		mode = "resize",
-		whole: wholeProp,
 		row
 	}: Props = $props();
 
@@ -90,9 +88,7 @@
 	}
 
 	let whole = $derived(
-		(wholeProp ?? true) &&
-			selectedRange.start === listRange.start &&
-			selectedRange.end === listRange.end
+		selectedRange.start === listRange.start && selectedRange.end === listRange.end
 	);
 
 	let displayRows = $derived(previewRows ?? rowsOf(selectedRange, whole));

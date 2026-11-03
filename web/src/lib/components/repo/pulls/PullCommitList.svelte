@@ -5,8 +5,7 @@
 		| {
 				mode: "range";
 				range: Range;
-				whole: boolean;
-				oncommit: (range: Range, whole: boolean) => void;
+				oncommit: (range: Range) => void;
 		  }
 		| { mode: "change"; changeId: string; onselect: (changeId: string) => void };
 </script>
@@ -17,11 +16,7 @@
 	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
 	import PullCommitRow from "#lib/components/repo/pulls/PullCommitRow.svelte";
-	import Separator from "#lib/components/ui/Separator.svelte";
-	import DiffStatPill from "#lib/components/repo/DiffStatPill.svelte";
-	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
-	import MessageSquare from "$icon/message-square";
-	import type { LineStat } from "#lib/api/diff.ts";
+	import Button from "#lib/components/ui/Button.svelte";
 
 	interface Props {
 		ownerHandle: string;
@@ -30,8 +25,6 @@
 		pipelineStatuses?: Promise<CommitStatuses>;
 		selection: PullCommitSelection;
 		showChangeIds?: boolean;
-		// the whole discussion, unpinned comments included, for the all changes row
-		commentCount?: number;
 	}
 
 	let {
@@ -40,26 +33,8 @@
 		commits,
 		pipelineStatuses,
 		selection,
-		showChangeIds = $bindable(true),
-		commentCount
+		showChangeIds = $bindable(true)
 	}: Props = $props();
-
-	// summed per commit, so a line a later commit rewrites counts twice
-	const totalStat = $derived(
-		commits.reduce<LineStat | undefined>(
-			(sum, { stat }) =>
-				stat
-					? {
-							insertions: (sum?.insertions ?? 0) + stat.insertions,
-							deletions: (sum?.deletions ?? 0) + stat.deletions
-						}
-					: sum,
-			undefined
-		)
-	);
-
-	// the newest commit is the tip, so its pipeline covers every change
-	const tip = $derived(commits[0]?.hash);
 
 	const hasChangeIds = $derived(commits.some((commit) => commit.changeId !== undefined));
 	const toggleIds = $derived(hasChangeIds ? () => (showChangeIds = !showChangeIds) : undefined);
@@ -83,10 +58,14 @@
 			: -1
 	);
 
-	const allSelected = $derived(selection.mode === "range" ? selection.whole : selected < 0);
+	const allSelected = $derived(
+		selection.mode === "range"
+			? selection.range.start === listRange.start && selection.range.end === listRange.end
+			: selected < 0
+	);
 
 	const selectAll = () => {
-		if (selection.mode === "range") selection.oncommit(listRange, true);
+		if (selection.mode === "range") selection.oncommit(listRange);
 		else selection.onselect("");
 	};
 
@@ -114,67 +93,6 @@
 {/snippet}
 
 <div style={palette}>
-	<div
-		class="relative flex min-h-10 rounded-md outline-border-default {allSelected
-			? 'bg-background-inset outline'
-			: 'hover:bg-background-subtle'}"
-	>
-		<button
-			class="relative flex cursor-pointer hover:[--graph-dot:var(--range-accent)]"
-			aria-label="Show all changes"
-			onclick={selectAll}
-		>
-			{#if allSelected}
-				<!-- the same ring RangeSelector puts around a lone selected row -->
-				<div
-					class="absolute top-2.5 left-2.5 size-5 rounded-full bg-(--range-fill) outline-1 outline-border-default"
-				></div>
-			{/if}
-			<GraphCell band="only" />
-			<GraphCell
-				band={allSelected ? "only" : "none"}
-				fill
-				style="--graph-dot: var(--range-accent)"
-				class="absolute inset-y-0 left-0"
-			/>
-		</button>
-		<div class="relative flex h-10 flex-1 items-center gap-xs px-sm">
-			<button
-				type="button"
-				class="absolute inset-0 cursor-pointer"
-				aria-label="Show all changes"
-				onclick={selectAll}
-			></button>
-			<span class="pointer-events-none relative">All changes</span>
-			{#if pipelineStatuses && tip}
-				{#await pipelineStatuses then statuses}
-					{#if statuses[tip]}
-						<div class="relative hidden shrink-0 sm:block">
-							<PipelineWorkflows
-								{ownerHandle}
-								{repoName}
-								size="mini"
-								variant="symbol"
-								pipeline={statuses[tip]}
-							/>
-						</div>
-					{/if}
-				{/await}
-			{/if}
-			<div class="pointer-events-none relative ml-auto hidden items-center gap-sm sm:flex">
-				{#if commentCount}
-					<div class="flex items-center gap-2xs text-foreground-muted">
-						<span>{commentCount}</span>
-						<MessageSquare class="size-3.5" />
-					</div>
-				{/if}
-				{#if totalStat}
-					<DiffStatPill stat={totalStat} size="small" />
-				{/if}
-			</div>
-		</div>
-	</div>
-	<Separator class="my-2.5" />
 	{#if selection.mode === "range"}
 		{@const commitRange = selection.range}
 		{@const oncommit = selection.oncommit}
@@ -183,8 +101,7 @@
 			row={rangeRow}
 			muteFullSelection
 			mode="select-top"
-			whole={selection.whole}
-			bind:range={() => commitRange, (next) => oncommit(next, false)}
+			bind:range={() => commitRange, (next) => oncommit(next)}
 		/>
 	{:else}
 		{@const onselect = selection.onselect}
@@ -222,5 +139,10 @@
 				/>
 			</div>
 		{/each}
+	{/if}
+	{#if !allSelected}
+		<Button variant="ghost" size="small" class="mt-xs" onclick={selectAll}
+			>Select all changes</Button
+		>
 	{/if}
 </div>

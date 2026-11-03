@@ -289,12 +289,10 @@
 
 	// hold the committed range until navigation lands
 	let stagedRange = $state<Range | null>(null);
-	let stagedWhole = $state<boolean | null>(null);
 	$effect(() => {
-		// `pendingRange` is written but never read here, so this can't retrigger itself
+		// `stagedRange` is written but never read here, so this can't retrigger itself
 		void data.view;
 		stagedRange = null;
-		stagedWhole = null;
 	});
 
 	const commitRange = $derived<Range>(
@@ -304,7 +302,7 @@
 				: { start: 0, end: commits.length - 1 }) // interdiff doesn't use commitRange
 	);
 
-	const commitWhole = $derived(stagedWhole ?? page.params.range === undefined);
+	const commitWhole = $derived(commitRange.start === 0 && commitRange.end === commits.length - 1);
 
 	const inCommitRange = (commit: CommitSummary) => {
 		const row = rowOf(commit.hash);
@@ -329,13 +327,13 @@
 		void goto(href(start === end ? `${start}` : `${start}..${end}`), inPage);
 	};
 
-	const confirmCommits = ({ start, end }: Range, whole: boolean) => {
+	const confirmCommits = ({ start, end }: Range) => {
 		stagedRange = { start, end };
-		stagedWhole = whole;
 		const head = short(commits[start]?.hash ?? commits[0]?.hash ?? "");
 		// the oldest commit's parent is the version's base, which the route names as `base`
 		const parent = commits[end + 1]?.hash;
 		const base = parent ? short(parent) : "base";
+		const whole = start === 0 && end === commits.length - 1;
 		void goto(href(view.version, whole ? undefined : `${base}..${head}`), inPage);
 	};
 
@@ -1120,7 +1118,6 @@
 							repoName={data.repo.name}
 							{commits}
 							{pipelineStatuses}
-							commentCount={comments.filter((comment) => !comment.deleted).length}
 							bind:showChangeIds
 							selection={isInterdiff
 								? {
@@ -1131,7 +1128,6 @@
 								: {
 										mode: "range",
 										range: commitRange,
-										whole: commitWhole,
 										oncommit: confirmCommits
 									}}
 						/>
