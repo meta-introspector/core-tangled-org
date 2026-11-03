@@ -169,7 +169,9 @@
 -->
 <div class={row({ class: className })}>
 	{@render author("order-3 md:order-none md:col-start-1 md:row-start-1")}
-	<span class="relative z-1 hidden items-center gap-xs md:col-start-2 md:row-start-1 md:flex">
+	<span
+		class="relative z-1 hidden items-center justify-between gap-xs md:col-start-2 md:row-start-1 md:flex"
+	>
 		{@render actions()}
 		{@render signature()}
 		<CommitShaButton
