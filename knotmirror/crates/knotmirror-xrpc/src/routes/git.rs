@@ -89,8 +89,8 @@ fn collect_diffs(
 
 enum MergeStyle {
     Rebase,
+    Merge,
     // TODO(post-1.0): support more merge strategies
-    // Merge,
     // RebaseMerge,
     // SquashRebase,
     // SquashRebaseMerge,
@@ -101,6 +101,7 @@ impl MergeStyle {
     fn parse(style: &str) -> Option<Self> {
         match style {
             "rebase" => Some(Self::Rebase),
+            "merge" => Some(Self::Merge),
             _ => None,
         }
     }
@@ -919,6 +920,22 @@ pub(crate) async fn merge_commit(
         email: COMMITTER_EMAIL.into(),
         time: gix::date::Time::new(chrono::Utc::now().timestamp(), 0),
     };
+    let content = input.merge_commit.unwrap_or_default();
+    let author = content.author.map(|author| {
+        let when = author.when.as_ref();
+        gix::actor::Signature {
+            name: author.name.as_str().into(),
+            email: author.email.as_str().into(),
+            time: gix::date::Time::new(when.timestamp(), when.offset().local_minus_utc()),
+        }
+    });
+    let mut message = content.message.map_or_else(
+        || format!("Merge commit '{source_commit_id}'"),
+        |m| m.to_string(),
+    );
+    if !message.ends_with('\n') {
+        message.push('\n');
+    }
     // NOTE: gix's async traits doesn't implement `Send`, so we should basically do a blocking IO
     // while pushing. Not using `gix_transport::blocking_io` because that one is for one-shot and
     // loose connection between handshake & git-receive-pack calls.
@@ -928,6 +945,13 @@ pub(crate) async fn merge_commit(
         // 3. merge
         let merged = match merge_style {
             MergeStyle::Rebase => scratch.rebase(source_commit_id, target_commit_id, committer),
+            MergeStyle::Merge => scratch.merge(
+                source_commit_id,
+                target_commit_id,
+                author.unwrap_or_else(|| committer.clone()),
+                committer,
+                message.into(),
+            ),
             // TODO(post-1.0): support more merge strategies
         }
         .map_err(|e| match e {

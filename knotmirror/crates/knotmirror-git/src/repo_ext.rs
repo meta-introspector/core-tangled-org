@@ -18,9 +18,24 @@ pub enum MergeError {
     TreeDiff(#[from] Box<gix::repository::diff_resource_cache::Error>),
     #[error("could not replay the commits")]
     Replay(#[from] gix_rebase::replay::Error),
+    #[error("could not merge the commits")]
+    MergeCommits(#[from] Box<gix::repository::merge_commits::Error>),
+    #[error("could not write the merged tree")]
+    WriteTree(#[from] gix::object::tree::editor::write::Error),
+    #[error("could not write the merge commit")]
+    WriteCommit(#[from] gix::object::write::Error),
 }
 
 pub trait RepositoryExt {
+    fn merge(
+        &self,
+        source: gix::ObjectId,
+        target: gix::ObjectId,
+        author: gix::actor::Signature,
+        committer: gix::actor::Signature,
+        message: gix::bstr::BString,
+    ) -> Result<gix::ObjectId, MergeError>;
+
     /// Replay `source` and the ancestors of it that `onto` doesn't already have on top of `onto`.
     fn rebase(
         &self,
@@ -31,6 +46,45 @@ pub trait RepositoryExt {
 }
 
 impl RepositoryExt for gix::Repository {
+    fn merge(
+        &self,
+        source: gix::ObjectId,
+        target: gix::ObjectId,
+        author: gix::actor::Signature,
+        committer: gix::actor::Signature,
+        message: gix::bstr::BString,
+    ) -> Result<gix::ObjectId, MergeError> {
+        let treat_as_unresolved = gix::merge::tree::TreatAsUnresolved::git();
+        let options: gix::merge::commit::Options = gix::merge::tree::Options::default()
+            .with_fail_on_conflict(Some(treat_as_unresolved))
+            .into();
+        let mut outcome = self
+            .merge_commits(target, source, Default::default(), options)
+            .map_err(Box::new)?;
+        let unresolved: Vec<_> = outcome
+            .tree_merge
+            .conflicts
+            .iter()
+            .filter(|conflict| conflict.is_unresolved(treat_as_unresolved))
+            .map(|conflict| conflict.changes_in_resolution().1.location().to_string())
+            .collect();
+        if !unresolved.is_empty() {
+            return Err(MergeError::Conflicts(unresolved));
+        }
+
+        let tree = outcome.tree_merge.tree.write()?.detach();
+        let commit = gix::objs::Commit {
+            tree,
+            parents: [target, source][..].into(),
+            author,
+            committer,
+            encoding: None,
+            message,
+            extra_headers: Vec::new(),
+        };
+        Ok(self.write_object(&commit)?.detach())
+    }
+
     fn rebase(
         &self,
         source: gix::ObjectId,
