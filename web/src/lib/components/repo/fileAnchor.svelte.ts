@@ -4,8 +4,14 @@ import { diffLineAnchor, parseDiffLineAnchor } from "#lib/components/repo/lineAn
 
 const PREFIX = "#file-";
 
+const FRAGMENT_SAFE = /%(2F|3F|40|24|26|2B|2C|3B|3D)/g;
+
 export const fileAnchor = (name: string, range?: SelectedLineRange | null): string =>
-	PREFIX + encodeURIComponent(name) + (range ? `:${diffLineAnchor(range)}` : "");
+	PREFIX +
+	encodeURIComponent(name).replace(FRAGMENT_SAFE, (_, hex: string) =>
+		String.fromCharCode(parseInt(hex, 16))
+	) +
+	(range ? `:${diffLineAnchor(range)}` : "");
 
 const fileFromAnchor = (
 	hash: string

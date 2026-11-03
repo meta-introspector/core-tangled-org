@@ -331,7 +331,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		);
 		await expect(conflict).toHaveAttribute(
 			"href",
-			"#file-src%2Flib%2Fcomponents%2Fnotifications%2FNotificationList.svelte"
+			"#file-src/lib/components/notifications/NotificationList.svelte"
 		);
 		await userEvent.click(conflict);
 		await waitFor(() => expect(window.scrollY).toBeGreaterThan(0), {
