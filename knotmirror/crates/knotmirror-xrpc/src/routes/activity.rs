@@ -117,7 +117,7 @@ mod tests {
             match Db::connect(url, max_connections).await {
                 Ok(db) => return db,
                 Err(DbError::Connection(err)) => {
-                    eprintln!("connect to {url} timed out ({err}), retrying");
+                    tracing::warn!("connect to {url} timed out ({err}), retrying");
                     tokio::time::sleep(backoff).await;
                 }
                 Err(err) => panic!("connect to {url}: {err}"),
