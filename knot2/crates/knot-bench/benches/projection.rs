@@ -4,8 +4,8 @@ use knot_bench::{
     GrantListCount, IssueCount, RepoCount, RepoIndex, build_collaborator_grant_list,
     build_issue_tracker, build_registry,
 };
-use knot_cob::CHECKPOINTS_PREFIX;
-use knot_types::RefName;
+use knot_cob::checkpoint_ref_name;
+use knot_types::TypeName;
 
 #[global_allocator]
 static ALLOC: divan::AllocProfiler = divan::AllocProfiler::system();
@@ -53,11 +53,10 @@ fn social_boot(bencher: Bencher, issues: u32) {
     assert_eq!(
         built.checkpoints(),
         vec![
-            RefName::new(format!(
-                "{CHECKPOINTS_PREFIX}{}/{}",
-                knot_record::ticket::TICKET_COLLECTION,
-                edited.oid().to_hex()
-            ))
+            checkpoint_ref_name(
+                &TypeName::new(knot_record::ticket::TICKET_COLLECTION).expect("ticket type name"),
+                edited
+            )
             .expect("checkpoint ref name")
         ],
         "the checkpoint path oughtta apply per object: the one edited past the stride, and no other"

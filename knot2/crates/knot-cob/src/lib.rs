@@ -16,7 +16,8 @@ pub use object::{
 };
 
 pub use backend::{
-    CHECKPOINTS_PREFIX, COBS_PREFIX, cob_ref_name, migrate_legacy_refs, parse_cob_ref,
+    CHECKPOINTS_PREFIX, COBS_PREFIX, checkpoint_ref_name, cob_ref_name, migrate_legacy_refs,
+    parse_cob_ref,
 };
 
 const LEGACY_TYPE_ALIASES: [(&str, &str); 4] = [
@@ -32,7 +33,7 @@ const LEGACY_TYPE_ALIASES: [(&str, &str); 4] = [
     ),
 ];
 
-pub fn legacy_type_of(modern: &TypeName) -> Option<TypeName> {
+pub(crate) fn legacy_type_of(modern: &TypeName) -> Option<TypeName> {
     LEGACY_TYPE_ALIASES
         .iter()
         .find(|(_, modern_name)| modern.as_str() == *modern_name)
@@ -46,7 +47,7 @@ pub fn modernized_type_of(legacy: &TypeName) -> Option<TypeName> {
         .and_then(|(_, modern)| TypeName::new(*modern).ok())
 }
 
-pub fn accepts_change_type(expected: &TypeName, found: &TypeName) -> bool {
+pub(crate) fn accepts_change_type(expected: &TypeName, found: &TypeName) -> bool {
     found == expected || legacy_type_of(expected).is_some_and(|legacy| &legacy == found)
 }
 
@@ -62,11 +63,33 @@ const MAX_CAS_RETRIES: usize = 16;
 const CHECKPOINT_GROWTH_DIVISOR: usize = 16;
 // don't ask
 
-fn checkpoint_stride(snapshot_stride: SnapshotStride, size: StateSize) -> usize {
-    snapshot_stride
-        .get()
-        .max(size.get() / CHECKPOINT_GROWTH_DIVISOR)
-        .min(backend::MAX_GRAPH_CHANGES)
+knot_types::scalar_newtype! {
+    pub(crate) struct Tail(usize);
+}
+
+impl Tail {
+    fn after_append(self) -> Self {
+        Self(self.0.saturating_add(1))
+    }
+
+    fn reaches(self, stride: SnapshotStride) -> bool {
+        self.0 >= stride.get()
+    }
+}
+
+fn checkpoint_stride(snapshot_stride: SnapshotStride, size: StateSize) -> SnapshotStride {
+    SnapshotStride::new(
+        snapshot_stride
+            .get()
+            .max(size.get() / CHECKPOINT_GROWTH_DIVISOR)
+            .clamp(1, backend::MAX_GRAPH_CHANGES),
+    )
+}
+
+struct Recovered<S> {
+    state: S,
+    tip: ChangeId,
+    tail: Tail,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -192,17 +215,7 @@ impl<'r> CobStore<'r> {
         )
     }
 
-    pub fn create_materialized<P: KnotAuthored>(
-        &self,
-        home: &CobHome,
-        payload: &Materialized<P>,
-        signer: &dyn Signer,
-        timestamp: UnixSeconds,
-    ) -> Result<Created, CobError> {
-        self.open(home, payload, signer, timestamp)
-    }
-
-    fn open<P: ChangePayload>(
+    pub fn create_materialized<P: ChangePayload>(
         &self,
         home: &CobHome,
         payload: &Materialized<P>,
@@ -234,7 +247,9 @@ impl<'r> CobStore<'r> {
     {
         let cx = approved.context();
         match E::may_create(cx) {
-            Decision::Allow => self.open(home, &approved.materialized, signer, timestamp),
+            Decision::Allow => {
+                self.create_materialized(home, &approved.materialized, signer, timestamp)
+            }
             Decision::Deny => Err(CobError::CreateRejected {
                 actor: cx.actor().clone(),
                 type_name: E::Change::type_name(),
@@ -317,6 +332,12 @@ impl<'r> CobStore<'r> {
         }
     }
 
+    fn current_tip(&self, type_name: &TypeName, object: CobId) -> Result<ChangeId, CobError> {
+        backend::resolve_tip(self.repo, type_name, object)?
+            .map(ChangeId::new)
+            .ok_or(CobError::NoSuchObject(object))
+    }
+
     pub fn update<P: KnotAuthored>(
         &self,
         home: &CobHome,
@@ -326,12 +347,16 @@ impl<'r> CobStore<'r> {
         timestamp: UnixSeconds,
     ) -> Result<ChangeId, CobError> {
         let type_name = P::type_name();
-        let expected = backend::resolve_tip(self.repo, &type_name, object)?
-            .map(ChangeId::new)
-            .ok_or(CobError::NoSuchObject(object))?;
-        self.append(
-            home, object, &type_name, expected, payload, signer, timestamp,
+        let expected = self.current_tip(&type_name, object)?;
+        self.chain(
+            home,
+            object,
+            &type_name,
+            expected,
+            std::iter::once((payload, &Record::Bare, timestamp)),
+            signer,
         )
+        .map(|tip| tip.expect("one change chains onto one tip"))
     }
     pub fn update_materialized<P: KnotAuthored>(
         &self,
@@ -342,9 +367,7 @@ impl<'r> CobStore<'r> {
         timestamp: UnixSeconds,
     ) -> Result<ChangeId, CobError> {
         let type_name = P::type_name();
-        let expected = backend::resolve_tip(self.repo, &type_name, object)?
-            .map(ChangeId::new)
-            .ok_or(CobError::NoSuchObject(object))?;
+        let expected = self.current_tip(&type_name, object)?;
         self.append_materialized(
             home, object, &type_name, expected, payload, signer, timestamp,
         )
@@ -358,9 +381,7 @@ impl<'r> CobStore<'r> {
         signer: &dyn Signer,
     ) -> Result<Option<ChangeId>, CobError> {
         let type_name = P::type_name();
-        let expected = backend::resolve_tip(self.repo, &type_name, object)?
-            .map(ChangeId::new)
-            .ok_or(CobError::NoSuchObject(object))?;
+        let expected = self.current_tip(&type_name, object)?;
         self.chain(
             home,
             object,
@@ -371,28 +392,6 @@ impl<'r> CobStore<'r> {
                 .map(|(payload, timestamp)| (payload, &Record::Bare, timestamp)),
             signer,
         )
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn append<P: ChangePayload>(
-        &self,
-        home: &CobHome,
-        object: CobId,
-        type_name: &TypeName,
-        expected: ChangeId,
-        payload: &P,
-        signer: &dyn Signer,
-        timestamp: UnixSeconds,
-    ) -> Result<ChangeId, CobError> {
-        self.chain(
-            home,
-            object,
-            type_name,
-            expected,
-            std::iter::once((payload, &Record::Bare, timestamp)),
-            signer,
-        )
-        .map(|tip| tip.expect("one change chains onto one tip"))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -660,8 +659,14 @@ impl<'r> CobStore<'r> {
             match decide(&state)? {
                 None => Ok(Some(None)),
                 Some(change) => {
-                    match self.append(
-                        home, object, &type_name, expected, &change, signer, timestamp,
+                    match self.append_materialized(
+                        home,
+                        object,
+                        &type_name,
+                        expected,
+                        &Materialized::bare(change),
+                        signer,
+                        timestamp,
                     ) {
                         Ok(id) => Ok(Some(Some(id))),
                         Err(CobError::StaleTip { .. }) => Ok(None),
@@ -707,10 +712,7 @@ impl<'r> CobStore<'r> {
         owner: &ActorId,
     ) -> Result<(), CobError> {
         let type_name = E::Change::type_name();
-        let tip = ChangeId::new(
-            backend::resolve_tip(self.repo, &type_name, object)?
-                .ok_or(CobError::NoSuchObject(object))?,
-        );
+        let tip = self.current_tip(&type_name, object)?;
         self.verify_type_from_tip(home, &type_name, object, tip, E::HISTORY, owner)
     }
 
@@ -755,9 +757,7 @@ impl<'r> CobStore<'r> {
         history: HistoryModel,
         since: Option<ChangeId>,
     ) -> Result<Delta, CobError> {
-        let tip = backend::resolve_tip(self.repo, type_name, object)?
-            .map(ChangeId::new)
-            .ok_or(CobError::NoSuchObject(object))?;
+        let tip = self.current_tip(type_name, object)?;
         let collected =
             backend::collect(self.repo, tip, object, backend::MAX_GRAPH_CHANGES, since)?;
         match since {
@@ -817,23 +817,6 @@ impl<'r> CobStore<'r> {
         })
     }
 
-    pub fn update_materialized_checkpointed<E, D>(
-        &self,
-        home: &CobHome,
-        object: CobId,
-        signer: &dyn Signer,
-        timestamp: UnixSeconds,
-        decide: impl Fn(&E::State) -> Result<Option<Materialized<E::Change>>, D>,
-    ) -> Result<Option<ChangeId>, D>
-    where
-        E: Checkpoint,
-        E::Change: KnotAuthored,
-        E::State: Serialize + DeserializeOwned,
-        D: From<CobError>,
-    {
-        self.retrying_append::<E, D>(home, object, signer, timestamp, decide)
-    }
-
     fn retrying_append<E, D>(
         &self,
         home: &CobHome,
@@ -849,7 +832,11 @@ impl<'r> CobStore<'r> {
     {
         let type_name = E::Change::type_name();
         let attempt = || -> Result<Option<Option<ChangeId>>, D> {
-            let (state, expected, suffix) = self.checkpointed_state::<E>(object)?;
+            let Recovered {
+                state,
+                tip: expected,
+                tail,
+            } = self.checkpointed_state::<E>(object)?;
             let Some(materialized) = decide(&state)? else {
                 return Ok(Some(None));
             };
@@ -864,7 +851,7 @@ impl<'r> CobStore<'r> {
             ) {
                 Ok(tip) => {
                     let stride = checkpoint_stride(E::SNAPSHOT_STRIDE, E::checkpoint_size(&state));
-                    if suffix.saturating_add(1) >= stride {
+                    if tail.after_append().reaches(stride) {
                         let author = ActorId::from_secp256k1(signer.public_key().as_bytes());
                         let applied = E::apply(state, materialized.change, &author);
                         if let Err(error) = self.write_checkpoint::<E>(object, tip, &applied) {
@@ -893,26 +880,32 @@ impl<'r> CobStore<'r> {
         E::State: Serialize + DeserializeOwned,
     {
         self.checkpointed_state::<E>(object)
-            .map(|(state, tip, _)| (state, tip))
+            .map(|Recovered { state, tip, .. }| (state, tip))
     }
 
-    fn checkpointed_state<E>(&self, object: CobId) -> Result<(E::State, ChangeId, usize), CobError>
+    fn checkpointed_state<E>(&self, object: CobId) -> Result<Recovered<E::State>, CobError>
     where
         E: Checkpoint,
         E::State: Serialize + DeserializeOwned,
     {
         let type_name = E::Change::type_name();
-        let tip = backend::resolve_tip(self.repo, &type_name, object)?
-            .map(ChangeId::new)
-            .ok_or(CobError::NoSuchObject(object))?;
+        let tip = self.current_tip(&type_name, object)?;
         match self.load_checkpoint::<E>(object)? {
-            Some((checkpoint_tip, state)) if checkpoint_tip == tip => Ok((state, tip, 0)),
+            Some((checkpoint_tip, state)) if checkpoint_tip == tip => Ok(Recovered {
+                state,
+                tip,
+                tail: Tail(0),
+            }),
             Some((checkpoint_tip, state)) => {
                 match self.changes_since::<E>(object, Some(checkpoint_tip)) {
                     Ok(delta) => {
                         let applied =
                             object::apply_changes::<E>(state, &delta.changes, &type_name)?;
-                        Ok((applied, tip, delta.changes.len()))
+                        Ok(Recovered {
+                            state: applied,
+                            tip: delta.tip,
+                            tail: Tail(delta.changes.len()),
+                        })
                     }
                     Err(
                         unusable @ (CobError::DivergedTip { .. }
@@ -923,28 +916,61 @@ impl<'r> CobStore<'r> {
                             error = %unusable,
                             "checkpoint no longer bounds this object's history, the replay starts over from its root change"
                         );
-                        self.full_state::<E>(object)
-                            .map(|state| (state, tip, usize::MAX))
+                        self.recovered_state::<E>(object)
                     }
                     Err(error) => Err(error),
                 }
             }
-            None => self
-                .full_state::<E>(object)
-                .map(|state| (state, tip, usize::MAX)),
+            None => self.recovered_state::<E>(object),
         }
     }
 
-    fn full_state<E: Evaluate>(&self, object: CobId) -> Result<E::State, CobError> {
+    fn recovered_state<E>(&self, object: CobId) -> Result<Recovered<E::State>, CobError>
+    where
+        E: Checkpoint,
+        E::State: Serialize + DeserializeOwned,
+    {
         let type_name = E::Change::type_name();
-        let (graph, _tip) = backend::load_graph(
+        let (graph, tip) = backend::load_graph(
             self.repo,
             &type_name,
             object,
             E::HISTORY,
             backend::rebuild_graph_limit(),
         )?;
-        object::evaluate::<E>(graph, &type_name).map(|(state, _history)| state)
+        let replay = Recovered {
+            tail: Tail(graph.len()),
+            tip,
+            state: object::evaluate::<E>(graph, &type_name)?.0,
+        };
+        let stride = checkpoint_stride(E::SNAPSHOT_STRIDE, E::checkpoint_size(&replay.state));
+        if !replay.tail.reaches(stride) {
+            return Ok(replay);
+        }
+        match self.write_checkpoint::<E>(object, replay.tip, &replay.state) {
+            Ok(()) => {
+                tracing::info!(
+                    cob = type_name.as_str(),
+                    object = %object.oid().to_hex(),
+                    replayed = replay.tail.get(),
+                    stride = stride.get(),
+                    "replayed thru all state and saved a checkpoint!"
+                );
+                Ok(Recovered {
+                    tail: Tail(0),
+                    ..replay
+                })
+            }
+            Err(error) => {
+                tracing::warn!(
+                    cob = type_name.as_str(),
+                    object = %object.oid().to_hex(),
+                    %error,
+                    "failure to save a replay checkpoint"
+                );
+                Ok(replay)
+            }
+        }
     }
 
     fn load_checkpoint<E>(&self, object: CobId) -> Result<Option<(ChangeId, E::State)>, CobError>
@@ -1115,6 +1141,15 @@ mod tests {
         }
     }
 
+    fn claim_unless_taken(
+        who: &str,
+    ) -> impl Fn(&BTreeSet<String>) -> Result<Option<NameChange>, NameError> + '_ {
+        move |state| match state.contains(who) {
+            true => Err(NameError::Taken),
+            false => Ok(Some(NameChange::Claim(who.to_string()))),
+        }
+    }
+
     fn claim(
         store: &CobStore,
         object: CobId,
@@ -1127,10 +1162,7 @@ mod tests {
             object,
             key,
             when,
-            |state| match state.contains(who) {
-                true => Err(NameError::Taken),
-                false => Ok(Some(NameChange::Claim(who.to_string()))),
-            },
+            claim_unless_taken(who),
         )
     }
 
@@ -1141,6 +1173,44 @@ mod tests {
             Err(NameError::Taken) => panic!("name was unexpectedly already taken"),
             Err(NameError::Cob(error)) => panic!("checkpointed write failed: {error:?}"),
         }
+    }
+
+    fn plain_claim(
+        store: &CobStore,
+        object: CobId,
+        key: &K256Signer,
+        who: &str,
+        when: UnixSeconds,
+    ) -> ChangeId {
+        appended(store.update_maybe::<Names, NameError>(
+            &cob_home(),
+            object,
+            key,
+            when,
+            claim_unless_taken(who),
+        ))
+    }
+
+    fn plain_history(store: &CobStore, key: &K256Signer, changes: usize) -> CobId {
+        let object = store
+            .create(
+                &cob_home(),
+                &NameChange::Claim("name0000".into()),
+                key,
+                at(0),
+            )
+            .unwrap()
+            .object;
+        (1..changes).for_each(|index| {
+            plain_claim(
+                store,
+                object,
+                key,
+                &format!("name{index:04}"),
+                at(index as i64),
+            );
+        });
+        object
     }
 
     fn fixture() -> (TempDir, Repo) {
@@ -1336,24 +1406,24 @@ mod tests {
     fn checkpoint_stride_grows_with_state_so_large_cobs_snapshot_less_often() {
         assert_eq!(
             checkpoint_stride(SnapshotStride::new(256), StateSize::new(0)),
-            256
+            SnapshotStride::new(256)
         );
         assert_eq!(
             checkpoint_stride(
                 SnapshotStride::new(256),
                 StateSize::new(256 * CHECKPOINT_GROWTH_DIVISOR)
             ),
-            256,
+            SnapshotStride::new(256),
             "up to stride*divisor entries the fixed floor governs, so small cobs snapshot exactly as before"
         );
         assert_eq!(
             checkpoint_stride(SnapshotStride::new(256), StateSize::new(1_600_000)),
-            100_000,
+            SnapshotStride::new(100_000),
             "a large cob snapshots at a fixed fraction of its size, so total snapshot bytes stay linear in the change count"
         );
         assert_eq!(
             checkpoint_stride(SnapshotStride::new(256), StateSize::new(4_000_000)),
-            backend::MAX_GRAPH_CHANGES,
+            SnapshotStride::new(backend::MAX_GRAPH_CHANGES),
             "the stride stops at the serving limit so the boot tail always replays incrementally, never overflowing into a full rebuild"
         );
     }
@@ -1391,11 +1461,13 @@ mod tests {
             "a full replay still counts every write after adaptive snapshotting"
         );
 
-        let (_state, _tip, suffix) = store.checkpointed_state::<Names>(object).unwrap();
+        let Recovered { tail, .. } = store.checkpointed_state::<Names>(object).unwrap();
         let bound = checkpoint_stride(Names::SNAPSHOT_STRIDE, StateSize::new(total));
         assert!(
-            suffix <= bound && bound < total,
-            "boot replays only the {suffix}-change tail since the last snapshot, bounded by the adaptive stride {bound}, never the whole {total}-change history"
+            tail.get() <= bound.get() && bound.get() < total,
+            "at boot time we'll only replay from the {:?} changes since last snapshot, bounded by stride of {:?}, not thru history of all {total}"
+            tail,
+            bound
         );
     }
 
@@ -1468,7 +1540,6 @@ mod tests {
                 matches!(duplicate, Err(NameError::Taken)),
                 "corrupt checkpoint falls back to real state instead of waving a duplicate through"
             );
-            appended(claim(&store, object, &key, "intruder", at(101)));
 
             let healed = repo.find_ref(&snapshot).unwrap().unwrap();
             let bytes = repo.read_blob(healed).unwrap();
@@ -1487,7 +1558,155 @@ mod tests {
                 store.get::<Names>(object).unwrap().state(),
                 "healed snapshot matches the full replay"
             );
+
+            appended(claim(&store, object, &key, "intruder", at(101)));
+            let Recovered { tail, .. } = store.checkpointed_state::<Names>(object).unwrap();
+            assert_eq!(
+                tail,
+                Tail(1),
+                "healed checkpoint should only be as bounded as tail after boot"
+            );
         });
+    }
+
+    #[test]
+    fn replay_saves_a_single_checkpoint() {
+        let (_dir, repo) = fixture();
+        let store = CobStore::new(&repo);
+        let key = signer(7);
+        let brief_key = signer(71);
+
+        let brief = plain_history(&store, &brief_key, Names::SNAPSHOT_STRIDE.get() - 1);
+        let (short, _) = store.materialize::<Names>(brief).unwrap();
+        assert_eq!(short.len(), Names::SNAPSHOT_STRIDE.get() - 1);
+        assert!(
+            repo.find_ref(&backend::checkpoint_ref_name(&NameChange::type_name(), brief).unwrap())
+                .unwrap()
+                .is_none(),
+            "if replay of refs count is smaller than num-to-stride, don't bother checkpointing yet"
+        );
+
+        let total = Names::SNAPSHOT_STRIDE.get() * 2;
+        let object = plain_history(&store, &key, total);
+        let snapshot = backend::checkpoint_ref_name(&NameChange::type_name(), object).unwrap();
+        let (state, tip) = store.materialize::<Names>(object).unwrap();
+        assert_eq!(state.len(), total, "replayed-state given back from store");
+        let written = repo
+            .find_ref(&snapshot)
+            .unwrap()
+            .expect("replay persisted a checkpoint");
+        assert_eq!(
+            decode_checkpoint::<BTreeSet<String>>(object, &repo.read_blob(written).unwrap()),
+            Some((tip, state)),
+            "checkpoint commits to tip, returning count replayable"
+        );
+
+        let Recovered { tail, .. } = store.checkpointed_state::<Names>(object).unwrap();
+        assert_eq!(tail, Tail(0), "next boot will load from saved checkpoint");
+
+        plain_claim(&store, object, &key, "tailname", at(total as i64));
+        let (moved, _new_tip) = store.materialize::<Names>(object).unwrap();
+        assert_eq!(
+            moved.len(),
+            total + 1,
+            "even next read will replay new tail onto checkpoint"
+        );
+        assert_eq!(
+            repo.find_ref(&snapshot).unwrap().unwrap(),
+            written,
+            "no touchy checkpoint if tail num smaller than stride num"
+        );
+    }
+
+    #[test]
+    fn checkpoint_then_append_will_only_write_when_bigger_than_stride_num() {
+        let (_dir, repo) = fixture();
+        let store = CobStore::new(&repo);
+        let key = signer(14);
+
+        let brief = plain_history(&store, &signer(141), 2);
+        store
+            .update_with_checkpointed::<Names, CobError>(&cob_home(), brief, &key, at(2), |_| {
+                Ok(NameChange::Claim("name0002".into()))
+            })
+            .unwrap();
+        assert!(
+            repo.find_ref(&backend::checkpoint_ref_name(&NameChange::type_name(), brief).unwrap())
+                .unwrap()
+                .is_none(),
+            "don't do another checkpoint if less than stride num"
+        );
+
+        let total = Names::SNAPSHOT_STRIDE.get() * 2;
+        let object = plain_history(&store, &key, total);
+        let before = ChangeId::new(
+            backend::resolve_tip(&repo, &NameChange::type_name(), object)
+                .unwrap()
+                .expect("tip before appending"),
+        );
+        store
+            .update_with_checkpointed::<Names, CobError>(
+                &cob_home(),
+                object,
+                &key,
+                at(total as i64),
+                |state| Ok(NameChange::Claim(format!("tail{}", state.len()))),
+            )
+            .unwrap();
+        let snapshot = backend::checkpoint_ref_name(&NameChange::type_name(), object).unwrap();
+        let written = repo
+            .find_ref(&snapshot)
+            .unwrap()
+            .expect("replay should've persisted a checkpoint");
+        let (tip, state) =
+            decode_checkpoint::<BTreeSet<String>>(object, &repo.read_blob(written).unwrap())
+                .expect("the should checkpoint decode");
+        assert_eq!(tip, before, "append doesn't cost another checkpoint write");
+        assert_eq!(state.len(), total, "checkpoint matches state pre-append");
+        let Recovered { tail, .. } = store.checkpointed_state::<Names>(object).unwrap();
+        assert_eq!(tail, Tail(1), "next boot should only replay added change");
+    }
+
+    #[test]
+    fn read_that_also_reads_should_heal_a_checkpoint_which_isnt_bounding_history() {
+        let (_dir, repo) = fixture();
+        let store = CobStore::new(&repo);
+        let key = signer(9);
+        let total = Names::SNAPSHOT_STRIDE.get() * 2;
+        let object = plain_history(&store, &key, total);
+
+        let foreign = Oid::from(repo.git().write_blob(b"not a change").unwrap().detach());
+        let forged =
+            encode_checkpoint(object, ChangeId::new(foreign), &BTreeSet::<String>::new()).unwrap();
+        let snapshot = backend::checkpoint_ref_name(&NameChange::type_name(), object).unwrap();
+        let blob = Oid::from(repo.git().write_blob(&forged).unwrap().detach());
+        repo.update_ref(&RefUpdate::Create {
+            name: snapshot.clone(),
+            new: blob,
+        })
+        .unwrap();
+
+        let (healed_state, live_tip) = store.materialize::<Names>(object).unwrap();
+        assert_eq!(
+            healed_state.len(),
+            total,
+            "we definitely don't serve forged checkpoint data"
+        );
+        let replaced = repo
+            .find_ref(&snapshot)
+            .unwrap()
+            .expect("stale/incorrect checkpoint was nuked & replaced");
+        let bytes = repo.read_blob(replaced).unwrap();
+        let (tip, checkpoint_state) = decode_checkpoint::<BTreeSet<String>>(object, &bytes)
+            .expect("healed checkpoint should decode correctly");
+        assert_eq!(
+            tip, live_tip,
+            "healed checkpoint is correctly bound to current tip"
+        );
+        assert_eq!(
+            checkpoint_state, healed_state,
+            "healed checkpoint matches replay"
+        );
     }
 
     #[test]
@@ -2122,24 +2341,24 @@ mod tests {
         );
 
         let winner = store
-            .append(
+            .append_materialized(
                 &cob_home(),
                 created.object,
                 &nsid,
                 created.tip,
-                &dup,
+                &Materialized::bare(Tag::Add("dup".into())),
                 &key,
                 at(2),
             )
             .unwrap();
         assert_eq!(winner, first);
 
-        let loser = store.append(
+        let loser = store.append_materialized(
             &cob_home(),
             created.object,
             &nsid,
             created.tip,
-            &dup,
+            &Materialized::bare(Tag::Add("dup".into())),
             &key,
             at(2),
         );
@@ -2671,7 +2890,7 @@ mod tests {
             panic!("an opened note emits a version")
         };
         let created = CobStore::new(&repo)
-            .open(&cob_home(), &first, &signer(seed), at(1))
+            .create_materialized(&cob_home(), &first, &signer(seed), at(1))
             .unwrap();
         (dir, repo, created, live)
     }
@@ -2748,7 +2967,7 @@ mod tests {
         );
 
         let bare = store
-            .open(&cob_home(), &erased("nel", live), &key, at(1))
+            .create_materialized(&cob_home(), &erased("nel", live), &key, at(1))
             .unwrap();
         let invented = note_append(
             &store,
@@ -2769,7 +2988,7 @@ mod tests {
         let key = signer(13);
         let store = CobStore::new(&repo);
         let (_, claimed) = note_record("kelp");
-        let mismatched = store.open(
+        let mismatched = store.create_materialized(
             &cob_home(),
             &with_record(
                 opened("nel", "3lubrptx57d22", "kelp"),
@@ -2782,7 +3001,7 @@ mod tests {
             matches!(mismatched, Err(CobError::RecordMisclaimed { .. })),
             "named version and stored version differ, got {mismatched:?}"
         );
-        let unwritten = store.open(
+        let unwritten = store.create_materialized(
             &cob_home(),
             &with_record(opened("nel", "3lubrptx57d22", "kelp"), Record::Bare),
             &key,
@@ -2792,7 +3011,7 @@ mod tests {
             matches!(unwritten, Err(CobError::RecordUnwritten { .. })),
             "Change that names its record has to store said record, got {unwritten:?}"
         );
-        let erasing = store.open(
+        let erasing = store.create_materialized(
             &cob_home(),
             &with_record(
                 erased("nel", claimed),

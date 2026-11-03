@@ -1,4 +1,4 @@
-use knot_cob::{Checkpoint, CobHome, CobStore, Evaluate, KnotAuthored, Materialized, Record};
+use knot_cob::{Checkpoint, CobHome, CobStore, Evaluate, KnotAuthored, Materialized};
 use knot_cobs::{GrantChange, GrantList};
 use knot_runtime::Signer;
 use knot_types::{AccountDid, UnixSeconds};
@@ -31,25 +31,14 @@ where
     match store.list::<E>().map_err(XrpcError::from)?.as_slice() {
         [] => match GrantList::empty().would_change(&change) {
             true => store
-                .create_materialized(
-                    home,
-                    &Materialized {
-                        record: Record::Bare,
-                        change: change.clone(),
-                    },
-                    signer,
-                    now,
-                )
+                .create_materialized(home, &Materialized::bare(change.clone()), signer, now)
                 .map(|_| ())
                 .map_err(XrpcError::from),
             false => Ok(()),
         },
         [object] => store
-            .update_materialized_checkpointed::<E, XrpcError>(home, *object, signer, now, |list| {
-                Ok(list.would_change(&change).then(|| Materialized {
-                    record: Record::Bare,
-                    change: change.clone(),
-                }))
+            .update_maybe_checkpointed::<E, XrpcError>(home, *object, signer, now, |list| {
+                Ok(list.would_change(&change).then(|| change.clone()))
             })
             .map(|_| ()),
         many => Err(XrpcError::internal(format!(

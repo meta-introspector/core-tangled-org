@@ -38,6 +38,18 @@ fn boot(bencher: Bencher, repos: u64) {
     let registry = build_registry(RepoCount::new(repos));
     bencher
         .counter(ItemsCount::new(registry.dids().len()))
+        .bench_local(|| {
+            registry.clear_registry_checkpoint();
+            registry.index().rebuild().unwrap();
+        });
+}
+
+#[divan::bench(args = repo_counts())]
+fn boot_checkpointed(bencher: Bencher, repos: u64) {
+    let registry = build_registry(RepoCount::new(repos));
+    registry.index().rebuild().unwrap();
+    bencher
+        .counter(ItemsCount::new(registry.dids().len()))
         .bench_local(|| registry.index().rebuild().unwrap());
 }
 

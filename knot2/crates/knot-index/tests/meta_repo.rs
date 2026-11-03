@@ -1,6 +1,8 @@
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{CollaboratorsChange, MembersChange, Registration, RegistryChange};
-use knot_git::Layout;
+use knot_cob::{ChangePayload, Checkpoint, CobHome, CobStore};
+use knot_cobs::{
+    CollaboratorsChange, MembersChange, Registration, RegistryChange, RepoRegistryCob,
+};
+use knot_git::{Layout, Repo};
 use knot_index::{Index, Resolved};
 use knot_runtime::{K256Signer, SeededEntropy};
 use knot_types::{KnotId, RepoDid, RepoName};
@@ -137,5 +139,36 @@ fn the_meta_repo_round_trips_every_projection_from_git() {
         second.native_repos(),
         vec![repo.clone()],
         "a rebuilt index still leaves the fostered repo out of the sweeper's candidates"
+    );
+}
+
+#[test]
+fn when_rebuilding_we_save_checkpoint_that_can_be_used_later() {
+    let world = common::World::new();
+    let repo = RepoDid::new("did:plc:anemone").unwrap();
+    let registry = world.seed_registry(&repo);
+    let total = <RepoRegistryCob as Checkpoint>::SNAPSHOT_STRIDE.get();
+    (1..total).for_each(|index| {
+        world.register_extra(
+            &RepoDid::new(format!("did:plc:repo{index:03}")).unwrap(),
+            &format!("repo{index:03}"),
+            registry,
+        );
+    });
+
+    world.index().rebuild().unwrap();
+    let meta = Repo::open(&world.meta_path).unwrap();
+    let checkpoint = knot_cob::checkpoint_ref_name(&RegistryChange::type_name(), registry).unwrap();
+    assert!(
+        meta.find_ref(&checkpoint).unwrap().is_some(),
+        "When rebuilding, we saved a registry checkpoint"
+    );
+
+    let rebooted = world.index();
+    rebooted.rebuild().unwrap();
+    assert_eq!(
+        rebooted.hosted_repos().len(),
+        total,
+        "same exact length of checkpoint rebuild vs non-checkpoint"
     );
 }

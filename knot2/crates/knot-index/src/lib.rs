@@ -12,12 +12,9 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use knot_cob::{ChangePayload, CobStore};
+use knot_cob::{ChangePayload, CobStore, Evaluate};
 pub use knot_cobs::Entry;
-use knot_cobs::{
-    BlocklistChange, BlocklistCob, CollaboratorsChange, CollaboratorsCob, MembersChange,
-    MembersCob, RegistryChange, RepoRef, RepoRegistryCob,
-};
+use knot_cobs::{BlocklistCob, CollaboratorsCob, MembersCob, RepoRef, RepoRegistryCob};
 use knot_git::{Layout, Repo};
 use knot_resource::StructureBytes;
 use knot_types::{
@@ -439,18 +436,23 @@ impl Index {
             .is_some_and(|repo| self.unreadable.contains_sync(&repo))
     }
 
+    fn sole_cob<E: Evaluate>(store: &CobStore) -> Result<Option<CobId>, IndexError> {
+        match store.list::<E>()?.as_slice() {
+            [] => Ok(None),
+            [object] => Ok(Some(*object)),
+            many => Err(IndexError::Ambiguous {
+                type_name: E::Change::type_name(),
+                count: many.len(),
+            }),
+        }
+    }
+
     pub fn refresh_members(&self) -> Result<(), IndexError> {
         let meta = Repo::open(&self.meta_path)?;
         let store = CobStore::new(&meta);
-        match store.list::<MembersCob>()?.as_slice() {
-            [] => self.members.reset(),
-            [object] => self.members.refresh(&self.interner, &store, *object)?,
-            many => {
-                return Err(IndexError::Ambiguous {
-                    type_name: MembersChange::type_name(),
-                    count: many.len(),
-                });
-            }
+        match Self::sole_cob::<MembersCob>(&store)? {
+            None => self.members.reset(),
+            Some(object) => self.members.refresh(&self.interner, &store, object)?,
         }
         self.bump_generation();
         Ok(())
@@ -459,15 +461,9 @@ impl Index {
     pub fn refresh_blocklist(&self) -> Result<(), IndexError> {
         let meta = Repo::open(&self.meta_path)?;
         let store = CobStore::new(&meta);
-        match store.list::<BlocklistCob>()?.as_slice() {
-            [] => self.blocklist.reset(),
-            [object] => self.blocklist.refresh(&self.interner, &store, *object)?,
-            many => {
-                return Err(IndexError::Ambiguous {
-                    type_name: BlocklistChange::type_name(),
-                    count: many.len(),
-                });
-            }
+        match Self::sole_cob::<BlocklistCob>(&store)? {
+            None => self.blocklist.reset(),
+            Some(object) => self.blocklist.refresh(&self.interner, &store, object)?,
         }
         self.bump_generation();
         Ok(())
@@ -481,15 +477,9 @@ impl Index {
     fn registry_refresh(&self) -> Result<(), IndexError> {
         let meta = Repo::open(&self.meta_path)?;
         let store = CobStore::new(&meta);
-        let evacuated = match store.list::<RepoRegistryCob>()?.as_slice() {
-            [] => self.registry.reset(&self.interner),
-            [object] => self.registry.refresh(&self.interner, &store, *object)?,
-            many => {
-                return Err(IndexError::Ambiguous {
-                    type_name: RegistryChange::type_name(),
-                    count: many.len(),
-                });
-            }
+        let evacuated = match Self::sole_cob::<RepoRegistryCob>(&store)? {
+            None => self.registry.reset(&self.interner),
+            Some(object) => self.registry.refresh(&self.interner, &store, object)?,
         };
         evacuated.iter().for_each(|repo| {
             if let Some(key) = self.interner.repo(repo) {
@@ -527,17 +517,11 @@ impl Index {
     ) -> Result<(), IndexError> {
         let git = self.layout.open(repo)?;
         let store = CobStore::new(&git);
-        match store.list::<CollaboratorsCob>()?.as_slice() {
-            [] => self.collaborators.mark_repo_empty(repo_key),
-            [object] => {
+        match Self::sole_cob::<CollaboratorsCob>(&store)? {
+            None => self.collaborators.mark_repo_empty(repo_key),
+            Some(object) => {
                 self.collaborators
-                    .refresh_repo(&self.interner, &store, repo_key, *object)?
-            }
-            many => {
-                return Err(IndexError::Ambiguous {
-                    type_name: CollaboratorsChange::type_name(),
-                    count: many.len(),
-                });
+                    .refresh_repo(&self.interner, &store, repo_key, object)?
             }
         }
         self.bump_generation();

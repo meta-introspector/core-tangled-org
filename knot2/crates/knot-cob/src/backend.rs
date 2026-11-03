@@ -47,10 +47,7 @@ pub fn cob_ref_name(type_name: &TypeName, object: CobId) -> Result<RefName, CobE
     prefixed_ref_name(COBS_PREFIX, type_name, object)
 }
 
-pub(crate) fn checkpoint_ref_name(
-    type_name: &TypeName,
-    object: CobId,
-) -> Result<RefName, CobError> {
+pub fn checkpoint_ref_name(type_name: &TypeName, object: CobId) -> Result<RefName, CobError> {
     prefixed_ref_name(CHECKPOINTS_PREFIX, type_name, object)
 }
 

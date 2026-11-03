@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use knot_cob::{CobError, CobHome, CobStore};
+use knot_cob::{ChangePayload, CobError, CobHome, CobStore};
 use knot_cobs::{
     CollaboratorsChange, Grant, MembersChange, MembersCob, Registration, RegistryChange,
     RepoRegistryCob, register_repo,
@@ -268,6 +268,7 @@ pub struct BuiltRegistry {
     _dir: TempDir,
     meta_path: PathBuf,
     layout: Layout,
+    registry: CobId,
     dids: Vec<RepoDid>,
 }
 
@@ -281,6 +282,15 @@ impl BuiltRegistry {
     pub fn alias(&self, index: RepoIndex) -> (OwnerDid, RepoRkey) {
         let reg = registration(index);
         (reg.owner, reg.rkey)
+    }
+    pub fn clear_registry_checkpoint(&self) {
+        let meta = Repo::open(&self.meta_path).expect("openable meta path");
+        let name = knot_cob::checkpoint_ref_name(&RegistryChange::type_name(), self.registry)
+            .expect("checkpoint ref name");
+        if let Some(old) = meta.find_ref(&name).expect("able to read checkpoint ref") {
+            meta.update_ref(&RefUpdate::Delete { name, old })
+                .expect("able to delete checkpoint ref");
+        }
     }
 }
 
@@ -351,6 +361,7 @@ pub fn build_registry(repos: RepoCount) -> BuiltRegistry {
         _dir: dir,
         meta_path,
         layout,
+        registry: registry_object,
         dids,
     }
 }
@@ -459,14 +470,8 @@ impl BuiltTracker {
                 },
                 body: ticket(knot_record::ticket::TicketState::Open),
             };
-            let approved = knot_cob::Approved::signed_by(
-                &cx,
-                knot_cob::Materialized {
-                    change,
-                    record: knot_cob::Record::Bare,
-                },
-            )
-            .expect("the owner signs its own change");
+            let approved = knot_cob::Approved::signed_by(&cx, knot_cob::Materialized::bare(change))
+                .expect("the owner signs its own change");
             store
                 .append_approved::<knot_cobs::TicketCob>(
                     &CobHome::from(&self.repo),

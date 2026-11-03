@@ -343,6 +343,38 @@ pub enum RegistryError {
     OwnerMoved { repo: RepoDid, expected: OwnerDid },
 }
 
+fn owned_record<'a>(
+    registry: &'a Registry,
+    repo: &RepoDid,
+    owner: &OwnerDid,
+) -> Result<&'a RepoRecord, RegistryError> {
+    let record = registry
+        .record_of(repo)
+        .ok_or_else(|| RegistryError::NotHosted { repo: repo.clone() })?;
+    (record.owner == *owner)
+        .then_some(record)
+        .ok_or_else(|| RegistryError::OwnerMoved {
+            repo: repo.clone(),
+            expected: owner.clone(),
+        })
+}
+
+fn unclaimed_rkey(
+    registry: &Registry,
+    owner: &OwnerDid,
+    rkey: &RepoRkey,
+    repo: &RepoDid,
+) -> Result<(), RegistryError> {
+    match registry.canonical_holder(owner, rkey) {
+        Some(holder) if holder != repo => Err(RegistryError::RkeyTaken {
+            owner: owner.clone(),
+            rkey: rkey.clone(),
+            existing: holder.clone(),
+        }),
+        _ => Ok(()),
+    }
+}
+
 pub fn register_repo(
     store: &CobStore,
     home: &CobHome,
@@ -357,15 +389,12 @@ pub fn register_repo(
         signer,
         timestamp,
         |registry| {
-            if let Some(holder) = registry.canonical_holder(&registration.owner, &registration.rkey)
-                && holder != &registration.repo
-            {
-                return Err(RegistryError::RkeyTaken {
-                    owner: registration.owner.clone(),
-                    rkey: registration.rkey.clone(),
-                    existing: holder.clone(),
-                });
-            }
+            unclaimed_rkey(
+                registry,
+                &registration.owner,
+                &registration.rkey,
+                &registration.repo,
+            )?;
             match registry
                 .record_of(&registration.repo)
                 .map(|record| (record, registration.diverges_from(record)))
@@ -397,30 +426,11 @@ pub fn rename_repo(
         signer,
         timestamp,
         |registry| {
-            let record =
-                registry
-                    .record_of(&rename.repo)
-                    .ok_or_else(|| RegistryError::NotHosted {
-                        repo: rename.repo.clone(),
-                    })?;
-            if record.owner != rename.owner {
-                return Err(RegistryError::OwnerMoved {
-                    repo: rename.repo.clone(),
-                    expected: rename.owner.clone(),
-                });
-            }
+            let record = owned_record(registry, &rename.repo, &rename.owner)?;
             if record.rkey == rename.rkey && record.name == rename.name {
                 return Ok(None);
             }
-            if let Some(holder) = registry.canonical_holder(&rename.owner, &rename.rkey)
-                && holder != &rename.repo
-            {
-                return Err(RegistryError::RkeyTaken {
-                    owner: rename.owner.clone(),
-                    rkey: rename.rkey.clone(),
-                    existing: holder.clone(),
-                });
-            }
+            unclaimed_rkey(registry, &rename.owner, &rename.rkey, &rename.repo)?;
             Ok(Some(RegistryChange::Rename(rename.clone())))
         },
     )
@@ -470,18 +480,7 @@ pub fn set_repo_policy(
         signer,
         timestamp,
         |registry| {
-            let record =
-                registry
-                    .record_of(&change.repo)
-                    .ok_or_else(|| RegistryError::NotHosted {
-                        repo: change.repo.clone(),
-                    })?;
-            if record.owner != change.owner {
-                return Err(RegistryError::OwnerMoved {
-                    repo: change.repo.clone(),
-                    expected: change.owner.clone(),
-                });
-            }
+            let record = owned_record(registry, &change.repo, &change.owner)?;
             Ok((record.policy != change.policy).then(|| RegistryChange::SetPolicy(change.clone())))
         },
     )
@@ -501,18 +500,7 @@ pub fn retire_repo(
         signer,
         timestamp,
         |registry| {
-            let record =
-                registry
-                    .record_of(&change.repo)
-                    .ok_or_else(|| RegistryError::NotHosted {
-                        repo: change.repo.clone(),
-                    })?;
-            if record.owner != change.owner {
-                return Err(RegistryError::OwnerMoved {
-                    repo: change.repo.clone(),
-                    expected: change.owner.clone(),
-                });
-            }
+            let record = owned_record(registry, &change.repo, &change.owner)?;
             match record.retired_at {
                 Some(existing) if existing >= change.at => Ok(None),
                 _ => Ok(Some(RegistryChange::Retired(change.clone()))),
