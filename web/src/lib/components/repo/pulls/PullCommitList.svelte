@@ -58,6 +58,11 @@
 		else selection.onselect("");
 	};
 
+	const visibleIds = $derived(
+		commits.flatMap(({ hash, changeId }) => (changeId ? [hash, changeId] : [hash]))
+	);
+	const hasChangeIds = $derived(commits.some((commit) => commit.changeId !== undefined));
+
 	const authors = $derived(commits.map((commit) => commit.authorDid ?? commit.authorName));
 	const showAvatars = $derived(authors.some((author) => author !== authors[0]));
 
@@ -75,6 +80,8 @@
 		{commit}
 		{pipelineStatuses}
 		showAvatar={showAvatars}
+		showChangeId={hasChangeIds}
+		{visibleIds}
 		{...actions}
 	/>
 {/snippet}
@@ -120,6 +127,8 @@
 					{commit}
 					{pipelineStatuses}
 					showAvatar={showAvatars}
+					showChangeId={hasChangeIds}
+					{visibleIds}
 					onclick={focus}
 				/>
 			</div>

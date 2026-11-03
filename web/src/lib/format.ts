@@ -107,6 +107,17 @@ export const formatCount = (n: number | undefined | null): string => {
 	return `${Math.floor(scaled * 10) / 10}${suffix}`;
 };
 
+export const uniquePrefixLength = (id: string, ids: string[]): number => {
+	let shared = 0;
+	for (const other of ids) {
+		if (other === id) continue;
+		let i = 0;
+		while (i < id.length && id[i] === other[i]) i++;
+		shared = Math.max(shared, i);
+	}
+	return Math.min(id.length, shared + 1);
+};
+
 const pluralRules = new Intl.PluralRules("en");
 
 // the noun alone, for markup that renders the number separately

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import RevIdButton from "#lib/components/repo/pulls/RevIdButton.svelte";
 	import CommitBodyToggle from "#lib/components/repo/CommitBodyToggle.svelte";
 	import CommitSignOff from "#lib/components/repo/CommitSignOff.svelte";
 	import DiffStatPill from "#lib/components/repo/DiffStatPill.svelte";
@@ -16,6 +17,10 @@
 		commit: CommitSummary;
 		pipelineStatuses?: Promise<CommitStatuses>;
 		showAvatar?: boolean;
+		/** reserve the change id column even when this commit has none */
+		showChangeId?: boolean;
+		/** every commit hash and change id in the list, to find the shortest prefix that sets each id apart */
+		visibleIds?: string[];
 		onclick?: (event: MouseEvent) => void;
 		onpointerenter?: () => void;
 		onpointerleave?: () => void;
@@ -27,6 +32,8 @@
 		commit,
 		pipelineStatuses,
 		showAvatar = true,
+		showChangeId = false,
+		visibleIds = [],
 		onclick,
 		onpointerenter,
 		onpointerleave
@@ -34,20 +41,8 @@
 
 	let expanded = $state(false);
 
-	// the browser only offers Copy when the click lands inside a selection, so take the id
-	// for the reader and let the native menu open over it
-	const selectId = (event: MouseEvent) => {
-		const selection = window.getSelection();
-		if (!selection || selection.toString()) return;
-		const range = document.createRange();
-		range.selectNodeContents(event.currentTarget as HTMLElement);
-		selection.removeAllRanges();
-		selection.addRange(range);
-	};
-
 	const signOffs = $derived(signOffsFrom(commit.body));
 	const hasBody = $derived(hasBodyBeyondSignOffs(commit.body));
-	const changeId = $derived(commit.changeId?.slice(0, 8));
 </script>
 
 <div
@@ -66,20 +61,12 @@
 			{onclick}
 		></button>
 	{/if}
-	<div
-		class="col-start-1 row-start-1 hidden h-10 items-center gap-xs typography-monospace-regular text-foreground-muted sm:flex"
-	>
-		<span
-			role="none"
-			class="relative text-blue-600 select-text dark:text-blue-400"
-			oncontextmenu={selectId}>{commit.shortHash}</span
-		>
-		{#if changeId}
-			<span
-				role="none"
-				class="relative text-pink-600 select-text dark:text-pink-400"
-				oncontextmenu={selectId}>{changeId}</span
-			>
+	<div class="col-start-1 row-start-1 hidden h-10 items-center gap-xs sm:flex">
+		<RevIdButton id={commit.hash} {visibleIds} />
+		{#if commit.changeId}
+			<RevIdButton id={commit.changeId} {visibleIds} kind="change-id" />
+		{:else if showChangeId}
+			<span class="w-[4ch]"></span>
 		{/if}
 	</div>
 	<div
