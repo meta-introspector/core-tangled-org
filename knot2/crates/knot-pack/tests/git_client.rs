@@ -988,3 +988,70 @@ async fn the_knot_meta_repo_is_never_served_over_http() {
         "ordinary repo path still serves its advertisement"
     );
 }
+
+#[test]
+fn concurrent_depth_one_fetches_find_packed_objects() {
+    let scan = tempfile::tempdir().unwrap();
+    let layout = Layout::new(scan.path());
+    let did = RepoDid::new("did:plc:squid").unwrap();
+    layout.create(&did).unwrap();
+    let bare = layout.repo_path(&did).unwrap();
+
+    let scratch = tempfile::tempdir().unwrap();
+    let work = scratch.path().join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    must(&work, &["init", "-q", "-b", "main"]);
+    let push = |work: &Path| {
+        must(
+            work,
+            &["push", "-q", bare.to_str().unwrap(), "main:refs/heads/main"],
+        )
+    };
+    (1..=3).for_each(|n| {
+        commit(
+            &work,
+            &format!("f{n}.txt"),
+            &format!("{n}\n"),
+            &format!("c{n}"),
+        )
+    });
+    push(&work);
+    must(&bare, &["repack", "-adq"]);
+    commit(&work, "f4.txt", "4\n", "c4");
+    push(&work);
+
+    let tips: Vec<String> = layout
+        .open(&did)
+        .unwrap()
+        .advertised_refs()
+        .unwrap()
+        .iter()
+        .map(|record| record.target.to_hex().to_string())
+        .collect();
+    let mut request = v2_fetch_body(&tips, &[]);
+    let done = request.len() - "0009done\n0000".len();
+    request.splice(
+        done..done,
+        [pkt(b"no-progress\n"), pkt(b"deepen 1\n")].concat(),
+    );
+
+    let catalog = knot_pack::default_catalog();
+    // the race window is a few instructions wide, so oversubscribe the cores
+    std::thread::scope(|scope| {
+        for _ in 0..24 {
+            scope.spawn(|| {
+                for _ in 0..200 {
+                    let repo = layout.open(&did).unwrap();
+                    knot_pack::upload_pack_streamed(
+                        &repo,
+                        &request,
+                        &catalog.fetch,
+                        knot_pack::default_hostname(),
+                        &mut |_| Ok(()),
+                    )
+                    .expect("a packed object must not read as missing under concurrent fetches");
+                }
+            });
+        }
+    });
+}

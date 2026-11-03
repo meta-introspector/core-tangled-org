@@ -41,6 +41,9 @@ pub fn write_pack(
     let mut odb = odb_at(objects_dir, kind)?;
     odb.prevent_pack_unload();
     odb.refresh_never();
+    // gix can lose a lazy index load to another thread and report the object missing
+    odb.packed_object_count()
+        .map_err(|error| PackError::Pack(error.to_string()))?;
 
     let interrupt = AtomicBool::new(false);
     let permitted_bases: Option<HashSet<ObjectId>> =
@@ -89,6 +92,9 @@ pub fn count_expanded(
     let mut odb = odb_at(objects_dir, kind)?;
     odb.prevent_pack_unload();
     odb.refresh_never();
+    // gix can lose a lazy index load to another thread and report the object missing
+    odb.packed_object_count()
+        .map_err(|error| PackError::Pack(error.to_string()))?;
 
     let interrupt = Arc::new(AtomicBool::new(false));
     let counter = Arc::new(AtomicUsize::new(0));
