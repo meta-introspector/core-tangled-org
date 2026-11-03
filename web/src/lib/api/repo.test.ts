@@ -7,6 +7,7 @@ import {
 	resolveRepoByName,
 	resolveRepoByRepoDid,
 	resolveRepoKnot,
+	signOffsFrom,
 	sortTreeEntries,
 	toBranchSummary,
 	toTagSummary,
@@ -74,6 +75,17 @@ describe("coAuthorsFrom", () => {
 			"subject\n\nco-authored-by: Ada <ada@example.com>\nCo-Authored-By: Ada Again <ada@example.com>\n";
 		expect(coAuthorsFrom(message, "w")).toEqual([
 			{ Name: "Ada", Email: "ada@example.com", When: "w" }
+		]);
+	});
+});
+
+describe("signOffsFrom", () => {
+	it("dedupes lines that differ only in trailer case, spacing or email case", () => {
+		const body =
+			"Signed-off-by: Jo <jo@jo.dev>\nsigned-off-by:  Jo <JO@jo.dev>\nSigned-off-by: Ada <ada@example.com>";
+		expect(signOffsFrom(body).map(({ name, email }) => ({ name, email }))).toEqual([
+			{ name: "Jo", email: "jo@jo.dev" },
+			{ name: "Ada", email: "ada@example.com" }
 		]);
 	});
 });

@@ -199,9 +199,11 @@ export const signOffsFrom = (body: string): SignOff[] => {
 		const line = raw.trim();
 		const match = signOffLine.exec(line);
 		if (!match) continue;
-		if (signOffs.has(line)) continue;
+		const name = match[1].trim();
 		const email = match[2].trim();
-		signOffs.set(line, { line, name: match[1].trim(), email, did: didFromSignature(email) });
+		const key = `${name}\0${email.toLowerCase()}`;
+		if (signOffs.has(key)) continue;
+		signOffs.set(key, { line, name, email, did: didFromSignature(email) });
 	}
 	return [...signOffs.values()];
 };
