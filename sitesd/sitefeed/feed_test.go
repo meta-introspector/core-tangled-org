@@ -345,6 +345,24 @@ func TestBranchHeads(t *testing.T) {
 	}
 }
 
+func TestBranchHeadsPaddedBytes(t *testing.T) {
+	for _, enc := range []*base64.Encoding{base64.RawStdEncoding, base64.StdEncoding} {
+		// 1 mod 3 bytes pads with two =
+		blob := feedTestSha + " refs/heads/main\n"
+		for len(blob)%3 != 1 {
+			blob += "\n"
+		}
+		raw, _ := json.Marshal(map[string]any{"refs": map[string]string{"$bytes": enc.EncodeToString([]byte(blob))}})
+		heads, err := branchHeads(raw)
+		if err != nil {
+			t.Fatalf("branchHeads: %v", err)
+		}
+		if heads["main"] != feedTestSha {
+			t.Errorf("heads = %v, want main at %s", heads, feedTestSha)
+		}
+	}
+}
+
 func TestCursorWithoutRedisStartsFromNow(t *testing.T) {
 	db := cursorDB{}
 	if _, err := db.GetLastTimeUs(); err == nil {
