@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
+	import { reactorNames, type ReactionGroup } from "#lib/components/reaction/reactions.ts";
 	import { formatCount } from "#lib/format.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
@@ -42,13 +42,7 @@
 		ontoggle?.();
 	};
 
-	const MAX_NAMES = 10;
-	const title = $derived.by(() => {
-		const shown = reaction.users.slice(0, MAX_NAMES);
-		const more = reaction.count - shown.length;
-		const names = shown.map((user) => user.handle).join(", ");
-		return more > 0 ? `${names}, and ${more} more` : names;
-	});
+	const title = $derived(reactorNames(reaction));
 </script>
 
 <Tooltip content="Something went wrong. Try again." disabled={!failed}>

@@ -32,6 +32,14 @@ export interface ReactionGroup {
 	viewerReaction?: ViewerReaction;
 }
 
+const MAX_NAMES = 10;
+
+export const reactorNames = (group: ReactionGroup) => {
+	const shown = group.users.slice(0, MAX_NAMES).map((user) => user.handle);
+	const more = group.count - shown.length;
+	return more > 0 ? `${shown.join(", ")}, and ${more} more` : shown.join(", ");
+};
+
 // groups flat reaction records by emoji, keeping OrderedReactionKinds order and
 // dropping kinds nobody used. handleOf resolves a reactor did to a display handle.
 export function buildReactions(

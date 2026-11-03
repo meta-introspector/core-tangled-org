@@ -238,7 +238,7 @@
 	});
 </script>
 
-<div class={classes.root({ class: className })} {title} data-testid={testid}>
+<div class={classes.root({ class: className })} data-testid={testid}>
 	<Button
 		bind:ref={triggerElement}
 		variant={variant === "button" ? buttonVariant : "ghost"}
@@ -251,6 +251,7 @@
 		aria-expanded={open}
 		aria-controls={menuId}
 		aria-label={label}
+		{title}
 		{square}
 		{disabled}
 	>
