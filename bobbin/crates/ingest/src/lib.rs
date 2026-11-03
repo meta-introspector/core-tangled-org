@@ -1599,7 +1599,7 @@ async fn try_park_warming<S: SearchSink + 'static>(
             }
             ParkOutcome::Parked { nsid }
         }
-        Err(returned) => ParkOutcome::Passthrough(Box::new(returned.into())),
+        Err(returned) => ParkOutcome::Passthrough(Box::new((*returned).into())),
     }
 }
 

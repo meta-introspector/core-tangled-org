@@ -101,11 +101,11 @@ impl WarmingBuffer {
         &self,
         upsert: ParkedUpsert,
         deps: Vec<RepoIdent>,
-    ) -> Result<(), ParkedUpsert> {
+    ) -> Result<(), Box<ParkedUpsert>> {
         self.active_parks.fetch_add(1, Ordering::AcqRel);
         let outcome = if self.is_sealed() {
             self.rejected_after_seal.fetch_add(1, Ordering::Relaxed);
-            Err(upsert)
+            Err(Box::new(upsert))
         } else {
             self.park(upsert, deps).await;
             Ok(())
