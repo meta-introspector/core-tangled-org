@@ -17,7 +17,7 @@
 	<CopyButton
 		value={id}
 		aria-label="{label} {short}"
-		class="min-h-0 px-0 typography-monospace-regular! text-foreground-muted"
+		class="typography-monospace-regular! text-foreground-muted"
 	>
 		{short}
 	</CopyButton>

@@ -58,7 +58,7 @@
 			{onclick}
 		></button>
 	{/if}
-	<div class="col-start-1 row-start-1 hidden h-10 items-center gap-xs sm:flex">
+	<div class="col-start-1 row-start-1 hidden h-10 items-center gap-2xs sm:flex">
 		<RevIdButton id={commit.hash} />
 		{#if commit.changeId}
 			<RevIdButton id={commit.changeId} kind="change-id" />
