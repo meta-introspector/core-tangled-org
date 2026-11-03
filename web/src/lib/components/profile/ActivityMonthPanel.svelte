@@ -5,22 +5,31 @@
 	import { SvelteDate } from "svelte/reactivity";
 	import { resolve } from "$app/paths";
 	import BookPlus from "$icon/book-plus";
-	import ChevronRight from "$icon/chevron-right";
+	import ChevronDown from "$icon/chevron-down";
 	import CircleDot from "$icon/circle-dot";
 	import GitCommit from "$icon/git-commit-horizontal";
 	import GitFork from "$icon/git-fork";
 	import GitPullRequest from "$icon/git-pull-request";
 	import Plus from "$icon/plus";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
+	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import ActivityRepoTags from "#lib/components/profile/ActivityRepoTags.svelte";
 	import ActivityTicket from "#lib/components/profile/ActivityTicket.svelte";
 	import { pluralize } from "#lib/format.ts";
+	import { CROSSFADE_DURATION, CROSSFADE_EASING } from "#lib/motion/spring.ts";
 	import {
 		groupByRepo,
 		repoPath,
 		type ActivityMetric
 	} from "#lib/components/profile/profileActivityChart.ts";
-	import type { ActivityRepoRef, ProfileActivityMonth } from "#lib/components/profile/types.ts";
+	import type {
+		ActivityRepo,
+		ActivityRepoRef,
+		ProfileActivityMonth
+	} from "#lib/components/profile/types.ts";
 
 	type Icon = Component<SvelteHTMLElements["svg"]>;
 
@@ -36,12 +45,13 @@
 		focus?: { metric: ActivityMetric } | null;
 	} = $props();
 
-	const HEADER_REPOS = 3;
-	const SHORT_SHA = 7;
 	const SLIDE_DISTANCE = 12;
 	const SLIDE_DURATION = 200;
 
+	const TICKET_PREVIEW = 5;
+
 	let expanded = $state<Partial<Record<ActivityMetric, boolean>>>({});
+	let showAll = $state<Record<string, boolean>>({});
 	let region = $state<HTMLElement>();
 	let previous: number | null = null;
 
@@ -120,27 +130,43 @@
 	<span class="truncate">{repo.ownerHandle}/{repo.name}</span>
 {/snippet}
 
-{#snippet repoTags(entries: { repo: ActivityRepoRef; count: number }[])}
-	{#each entries.slice(0, HEADER_REPOS) as entry (repoPath(entry.repo))}
-		<Tag truncate class="min-w-0 pl-3xs">
-			{@render repoLabel(entry.repo)}
-			<span class="text-foreground-muted">{entry.count}</span>
-		</Tag>
-	{/each}
-	{#if entries.length > HEADER_REPOS}
-		<Tag color="muted">+{entries.length - HEADER_REPOS}</Tag>
-	{/if}
+{#snippet repoTag(entry: { repo: ActivityRepoRef; count: number })}
+	<span
+		class="flex min-w-0 items-center gap-1.5 px-2xs py-3xs typography-paragraph-small text-foreground-default"
+	>
+		{@render repoLabel(entry.repo)}
+		<span class="text-foreground-muted tabular-nums">{entry.count}</span>
+	</span>
 {/snippet}
 
-{#snippet repoTerm(repo: ActivityRepoRef)}
-	<dt class="min-w-0 py-3xs typography-paragraph-small">
-		<a
-			href={repoHref(repo)}
-			class="flex min-w-0 items-center gap-2xs text-foreground-muted hover:text-foreground-default"
-		>
-			{@render repoLabel(repo)}
-		</a>
-	</dt>
+{#snippet repoTags(entries: { repo: ActivityRepoRef; count: number }[])}
+	<ActivityRepoTags items={entries} key={(entry) => repoPath(entry.repo)} tag={repoTag} />
+{/snippet}
+
+{#snippet repoTerm(repo: ActivityRepoRef, index: number)}
+	{#if index > 0}
+		<Separator class="col-span-full" />
+	{/if}
+	<Button
+		variant="ghost"
+		size="small"
+		href={repoHref(repo)}
+		class="max-w-full min-w-0 justify-start self-start justify-self-start text-foreground-default"
+		title={`${repo.ownerHandle}/${repo.name}`}
+	>
+		{@render repoLabel(repo)}
+	</Button>
+{/snippet}
+
+{#snippet repoTitle(repo: ActivityRepoRef)}
+	<Button
+		variant="ghost"
+		size="small"
+		href={repoHref(repo)}
+		class="max-w-full min-w-0 justify-start text-foreground-default"
+	>
+		{@render repoLabel(repo)}
+	</Button>
 {/snippet}
 
 {#snippet row(
@@ -152,49 +178,54 @@
 	body: Snippet
 )}
 	{@const RowIcon = icon}
-	{@const rowOpen = Boolean(expanded[key]) && enabled}
-	<div
-		id={`${id}-${key}-row`}
-		class="scroll-my-sm rounded-md border border-border-default bg-background-default typography-paragraph-regular"
-	>
-		<button
-			type="button"
-			class="flex min-h-10 w-full items-center gap-sm px-sm py-xs text-left disabled:cursor-default"
-			disabled={!enabled}
-			aria-expanded={rowOpen}
-			aria-controls={`${id}-${key}`}
-			onclick={() => (expanded[key] = !expanded[key])}
+	{@const rowOpen = Boolean(expanded[key])}
+	{#if enabled}
+		<div
+			id={`${id}-${key}-row`}
+			class="scroll-my-sm rounded-md border border-border-default bg-background-default typography-paragraph-regular"
 		>
-			<span class="flex shrink-0 items-center gap-xs font-medium text-foreground-default">
-				<RowIcon class="size-4" aria-hidden="true" />
-				{label}
-			</span>
-			<span class="flex min-w-0 flex-1 items-center gap-2xs overflow-hidden">
+			<div
+				class="relative grid min-h-10 w-full grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-sm rounded-[calc(var(--radius-md)-1px)] px-sm py-1.5 transition-[background-color] duration-150 has-[>button:hover]:bg-background-subtle {rowOpen
+					? 'rounded-b-none'
+					: ''}"
+			>
+				<button
+					type="button"
+					class="flex min-h-7 shrink-0 cursor-pointer items-center gap-xs text-start font-medium text-foreground-default after:absolute after:inset-0 after:content-['']"
+					aria-expanded={rowOpen}
+					aria-controls={`${id}-${key}`}
+					onclick={() => (expanded[key] = !expanded[key])}
+				>
+					<RowIcon class="size-4" aria-hidden="true" />
+					{label}
+				</button>
 				{@render header()}
-			</span>
-			{#if enabled}
-				<ChevronRight
-					class="size-4 shrink-0 text-foreground-muted transition-transform duration-200 ease-out-strong {rowOpen
-						? 'rotate-90'
+				<ChevronDown
+					class="pointer-events-none size-3.5 shrink-0 self-center text-foreground-muted transition-transform duration-150 motion-reduce:transition-none {rowOpen
+						? '-rotate-180'
 						: ''}"
 					aria-hidden="true"
 				/>
-			{/if}
-		</button>
-		<div
-			id={`${id}-${key}`}
-			inert={!rowOpen}
-			class="grid transition-[grid-template-rows,opacity] duration-200 ease-out-strong motion-reduce:transition-opacity {rowOpen
-				? 'grid-rows-[1fr] opacity-100'
-				: 'grid-rows-[0fr] opacity-0'}"
-		>
-			<div class="min-h-0 overflow-hidden">
-				<div class="border-t border-border-default px-sm py-xs">
-					{@render body()}
+			</div>
+			<div
+				id={`${id}-${key}`}
+				inert={!rowOpen}
+				style:transition-duration="{CROSSFADE_DURATION}ms"
+				style:transition-timing-function={CROSSFADE_EASING}
+				class="grid transition-[grid-template-rows] motion-reduce:transition-none {rowOpen
+					? 'grid-rows-[1fr]'
+					: 'grid-rows-[0fr]'}"
+			>
+				<div class="min-h-0 overflow-hidden">
+					{#if expanded[key] !== undefined}
+						<div class="@container border-t border-border-default p-sm">
+							{@render body()}
+						</div>
+					{/if}
 				</div>
 			</div>
 		</div>
-	</div>
+	{/if}
 {/snippet}
 
 <div
@@ -212,7 +243,7 @@
 			{@const current = month}
 			<div
 				{@attach slideIn(current.monthsAgo)}
-				class="space-y-xs rounded-b-md border border-t-0 border-border-default bg-background-subtle p-sm"
+				class="space-y-xs rounded-b-md border border-t-0 border-border-default bg-background-inset p-sm"
 			>
 				{#snippet commitsHeader()}
 					{@render repoTags(
@@ -223,43 +254,32 @@
 					)}
 				{/snippet}
 				{#snippet commitsBody()}
-					<dl class="grid grid-cols-[minmax(0,10rem)_1fr] gap-x-sm gap-y-xs">
+					<div
+						class="grid grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] gap-x-sm gap-y-2xs"
+					>
 						{#each current.commitRepos as entry (repoPath(entry.repo))}
-							{@render repoTerm(entry.repo)}
-							<dd class="flex min-w-0 flex-wrap gap-2xs">
-								{#each entry.recent as commit (commit.sha)}
-									<a
-										href={resolve(
-											`${repoPath(entry.repo)}/commit/${commit.sha}` as "/"
-										)}
-										class="flex max-w-72 min-w-0 items-center gap-xs rounded-full px-xs py-3xs typography-paragraph-small text-foreground-default no-underline edge-ring-inset hover:bg-background-subtle hover:no-underline"
-									>
-										<span
-											class="shrink-0 typography-monospace-small text-foreground-muted"
-											>{commit.sha.slice(0, SHORT_SHA)}</span
-										>
-										<span class="min-w-0 truncate">{commit.subject}</span>
-									</a>
-								{/each}
-								{#if entry.commits > entry.recent.length}
-									<a
-										href={resolve(
-											`${repoPath(entry.repo)}/commits/HEAD` as "/"
-										)}
-										class="flex items-center rounded-full px-xs py-3xs typography-paragraph-small text-foreground-muted no-underline hover:bg-background-subtle hover:text-foreground-default hover:no-underline"
-									>
-										+{entry.commits - entry.recent.length} more
-									</a>
-								{/if}
-							</dd>
+							<Button
+								variant="ghost"
+								size="small"
+								href={repoHref(entry.repo)}
+								title={`${entry.repo.ownerHandle}/${entry.repo.name}`}
+								class="min-w-0 text-foreground-default *:w-full *:justify-start"
+							>
+								{@render repoLabel(entry.repo)}
+								<span
+									class="ms-auto shrink-0 ps-xs text-foreground-muted tabular-nums"
+								>
+									{entry.commits}
+								</span>
+							</Button>
 						{/each}
-					</dl>
+					</div>
 				{/snippet}
 				{@render row(
 					"commits",
 					GitCommit,
 					pluralize(current.commits, "commit", "commits"),
-					current.commitRepos.length > 0,
+					current.commits > 0,
 					commitsHeader,
 					commitsBody
 				)}
@@ -274,16 +294,32 @@
 						)}
 					{/snippet}
 					{#snippet ticketsBody()}
-						<dl class="grid grid-cols-[minmax(0,10rem)_1fr] gap-x-sm gap-y-xs">
-							{#each ticketRow.groups as group (repoPath(group.repo))}
-								{@render repoTerm(group.repo)}
-								<dd class="flex min-w-0 flex-wrap gap-2xs">
-									{#each group.items as ticket (ticket.uri)}
+						<div
+							class="grid grid-cols-1 gap-sm @compact:grid-cols-[minmax(0,10rem)_minmax(0,1fr)]"
+						>
+							{#each ticketRow.groups as group, index (repoPath(group.repo))}
+								{@const groupKey = `${current.monthsAgo}:${ticketRow.key}:${repoPath(group.repo)}`}
+								{@const visibleItems = showAll[groupKey]
+									? group.items
+									: group.items.slice(0, TICKET_PREVIEW)}
+								{@render repoTerm(group.repo, index)}
+								<div class="flex min-w-0 flex-col gap-xs">
+									{#each visibleItems as ticket (ticket.uri)}
 										<ActivityTicket {ticket} kind={ticketRow.key} />
 									{/each}
-								</dd>
+									{#if visibleItems.length < group.items.length}
+										<Button
+											variant="ghost"
+											size="small"
+											class="self-start text-foreground-muted"
+											onclick={() => (showAll[groupKey] = true)}
+										>
+											Show {group.items.length - visibleItems.length} more
+										</Button>
+									{/if}
+								</div>
 							{/each}
-						</dl>
+						</div>
 					{/snippet}
 					{@render row(
 						ticketRow.key,
@@ -295,34 +331,49 @@
 					)}
 				{/each}
 
+				{#snippet newRepoTag(repo: ActivityRepo)}
+					{@const RepoIcon = repo.forked ? GitFork : Plus}
+					<span
+						class="flex min-w-0 items-center gap-1.5 px-2xs py-3xs typography-paragraph-small text-foreground-default"
+					>
+						<RepoIcon
+							class="size-3 shrink-0 text-foreground-subtle"
+							aria-hidden="true"
+						/>
+						<span class="truncate">{repo.ownerHandle}/{repo.name}</span>
+					</span>
+				{/snippet}
 				{#snippet reposHeader()}
-					{#each current.repos as repo (repoPath(repo))}
-						<Tag icon={repo.forked ? GitFork : Plus} truncate class="min-w-0">
-							{repo.ownerHandle}/{repo.name}
-						</Tag>
-					{/each}
+					<ActivityRepoTags items={current.repos} key={repoPath} tag={newRepoTag} />
 				{/snippet}
 				{#snippet reposBody()}
-					<ul class="flex flex-col gap-xs">
-						{#each current.repos as repo (repoPath(repo))}
-							<li class="flex min-w-0 flex-col gap-3xs typography-paragraph-small">
-								<span class="flex min-w-0 items-center gap-xs">
-									<a
-										href={repoHref(repo)}
-										class="flex min-w-0 items-center gap-2xs font-medium text-foreground-default hover:underline"
-									>
-										{@render repoLabel(repo)}
-									</a>
-									<Tag color="muted" icon={repo.forked ? GitFork : Plus}>
-										{repo.forked ? "Forked" : "Created"}
-									</Tag>
-								</span>
-								{#if repo.description}
-									<p class="text-foreground-muted">{repo.description}</p>
+					<div
+						class="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-xs gap-y-sm typography-paragraph-small"
+					>
+						{#each current.repos as repo, index (repoPath(repo))}
+							{#if index > 0}
+								<Separator class="col-span-full" />
+							{/if}
+							<Tag
+								color="inset"
+								icon={repo.forked ? GitFork : Plus}
+								class="justify-self-start"
+							>
+								{repo.forked ? "Forked" : "Created"}
+							</Tag>
+							<div class="flex min-w-0 flex-wrap items-center gap-xs">
+								{#if repo.forkedFrom}
+									{@render repoTitle(repo.forkedFrom)}
+									<span class="text-foreground-muted">into</span>
 								{/if}
-							</li>
+								{@render repoTitle(repo)}
+								<TimeAgo
+									value={repo.createdAt}
+									class="ms-auto shrink-0 ps-sm whitespace-nowrap text-foreground-muted tabular-nums"
+								/>
+							</div>
 						{/each}
-					</ul>
+					</div>
 				{/snippet}
 				{@render row(
 					"repos",

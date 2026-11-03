@@ -117,7 +117,8 @@ export interface ActivityRepoRef {
 
 export interface ActivityRepo extends ActivityRepoRef {
 	forked: boolean;
-	description?: string;
+	forkedFrom?: ActivityRepoRef;
+	createdAt: string;
 }
 
 export interface ActivityCommit {
@@ -138,6 +139,7 @@ export interface ActivityIssue {
 	title: string;
 	state: "open" | "closed";
 	repo: ActivityRepoRef;
+	createdAt: string;
 }
 
 export interface ActivityPull {
@@ -146,6 +148,7 @@ export interface ActivityPull {
 	title: string;
 	state: "open" | "closed" | "merged";
 	repo: ActivityRepoRef;
+	createdAt: string;
 }
 
 export interface ProfileActivityMonth {

@@ -1,7 +1,11 @@
 <script module lang="ts">
+	import { activityDate } from "#storybook/activityDate.ts";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, within } from "storybook/test";
 	import ProfileActivityChart from "#lib/components/profile/ProfileActivityChart.svelte";
+	import { worstCaseActivity } from "#lib/components/profile/ProfileActivityChart.samples.ts";
+	import { installFetch } from "#storybook/installFetch.ts";
+	import { ticketPreview, ticketPreviewPage } from "#storybook/ticketPreview.ts";
 	import type { ProfileActivityData } from "#lib/components/profile/types.ts";
 
 	const owners = {
@@ -40,12 +44,6 @@
 		"Support signed commits in the commit view"
 	];
 	const newRepos = ["dotfiles", "tangled-cli", "lexicon-viewer", "knot-docker", "blog"];
-	const descriptions: Record<string, string> = {
-		dotfiles: "NixOS and home-manager configuration for every machine I use",
-		"tangled-cli": "Command-line client for browsing repos, issues and pulls on Tangled",
-		"lexicon-viewer": "Browse and diff atproto lexicons in the browser",
-		"knot-docker": "Run a Tangled knot in a container with sensible defaults"
-	};
 	const commitSubjects = [
 		"Fix ref sync when the default branch is renamed",
 		"Batch avatar lookups in the profile hovercard",
@@ -110,19 +108,29 @@
 						...(n % 2 === 1 ? owners.oppili : owners.alice),
 						name,
 						forked: n % 2 === 1,
-						...(descriptions[name] ? { description: descriptions[name] } : {})
+						...(n % 2 === 1
+							? {
+									forkedFrom: {
+										repoDid: `did:plc:upstream-${monthsAgo}-${n}`,
+										...owners.tangled,
+										name
+									}
+								}
+							: {}),
+						createdAt: activityDate(monthsAgo, n)
 					};
 				}),
 				issues: Array.from({ length: month.issues }, (_, n) => ({
-					uri: `at://did:plc:alice/sh.tangled.repo.issue/3mi${monthsAgo}${n}`,
-					rkey: `3mi${monthsAgo}${n}`,
+					uri: `at://did:plc:alice/sh.tangled.repo.issue/${monthsAgo * 100 + n + 1}`,
+					rkey: `${monthsAgo * 100 + n + 1}`,
 					title: pick(issueTitles, monthsAgo * 3 + n),
 					state: n % 3 === 2 ? ("closed" as const) : ("open" as const),
-					repo: pick(repos, monthsAgo + n * 2)
+					repo: pick(repos, monthsAgo + n * 2),
+					createdAt: activityDate(monthsAgo, n + 1)
 				})),
 				pulls: Array.from({ length: month.pulls }, (_, n) => ({
-					uri: `at://did:plc:alice/sh.tangled.repo.pull/3mp${monthsAgo}${n}`,
-					rkey: `3mp${monthsAgo}${n}`,
+					uri: `at://did:plc:alice/sh.tangled.repo.pull/${monthsAgo * 100 + n + 1}`,
+					rkey: `${monthsAgo * 100 + n + 1}`,
 					title: pick(pullTitles, monthsAgo * 2 + n),
 					state:
 						n % 5 === 4
@@ -130,18 +138,28 @@
 							: n % 3 === 1
 								? ("open" as const)
 								: ("merged" as const),
-					repo: pick(repos, (n * n + monthsAgo) % 4)
+					repo: pick(repos, (n * n + monthsAgo) % 4),
+					createdAt: activityDate(monthsAgo, n + 2)
 				}))
 			};
 		}),
 		truncated: false
 	};
 
+	const showAllTickets = async (region: HTMLElement, kind: string) => {
+		const body = region.querySelector<HTMLElement>(`[id$="-${kind}"]`)!;
+		for (const more of within(body).queryAllByRole("button", { name: /^Show \d+ more$/ })) {
+			await userEvent.click(more);
+		}
+	};
+
 	const { Story } = defineMeta({
 		title: "Profile/ProfileActivityChart",
 		component: ProfileActivityChart,
 		tags: ["autodocs"],
-		args: { activity }
+		args: { activity },
+		parameters: ticketPreviewPage,
+		beforeEach: () => installFetch(ticketPreview)
 	});
 </script>
 
@@ -162,7 +180,8 @@
 		const region = canvas.getByRole("region");
 		await expect(region).not.toHaveAttribute("inert");
 		await userEvent.click(within(region).getByRole("button", { name: /pull requests/ }));
-		await expect(region.querySelectorAll(`[id$="-pulls"] dd a[href*="/pulls/"]`)).toHaveLength(
+		await showAllTickets(region, "pulls");
+		await expect(region.querySelectorAll(`[id$="-pulls"] a[href*="/pulls/"]`)).toHaveLength(
 			activity.months[0].pulls.length
 		);
 	}}
@@ -176,18 +195,35 @@
 		await userEvent.click(point!.querySelector("span.pointer-events-auto")!);
 		const region = canvas.getByRole("region");
 		await expect(region).not.toHaveAttribute("inert");
-		await expect(within(region).getByRole("button", { name: /commits/ })).toHaveAttribute(
+		await expect(region.querySelector('[aria-controls$="-commits"]')).toHaveAttribute(
 			"aria-expanded",
 			"true"
 		);
-		await expect(
-			region.querySelectorAll(`[id$="-commits"] dd a[href*="/commit/"]`)
-		).toHaveLength(
-			activity.months[0].commitRepos.reduce((sum, entry) => sum + entry.recent.length, 0)
+		await expect(region.querySelectorAll('[id$="-commits"] a')).toHaveLength(
+			activity.months[0].commitRepos.length
 		);
 		await expect(within(region).getByRole("button", { name: /pull requests/ })).toHaveAttribute(
 			"aria-expanded",
 			"false"
+		);
+	}}
+/>
+
+<Story
+	name="Worst case"
+	args={{ activity: worstCaseActivity }}
+	play={async ({ canvasElement }) => {
+		await expect(canvasElement.querySelectorAll("[data-line]")).toHaveLength(4);
+		const columns = canvasElement.querySelectorAll<HTMLElement>("button[aria-pressed]");
+		await userEvent.click(columns[columns.length - 1]);
+		const region = canvasElement.querySelector<HTMLElement>('[role="region"]')!;
+		await expect(region).not.toHaveAttribute("inert");
+		const pullsToggle = region.querySelector<HTMLElement>('[aria-controls$="-pulls"]')!;
+		await userEvent.click(pullsToggle);
+		await expect(pullsToggle).toHaveAttribute("aria-expanded", "true");
+		await showAllTickets(region, "pulls");
+		await expect(region.querySelectorAll(`[id$="-pulls"] a[href*="/pulls/"]`)).toHaveLength(
+			worstCaseActivity.months.at(-1)!.pulls.length
 		);
 	}}
 />

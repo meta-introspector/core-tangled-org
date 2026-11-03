@@ -212,7 +212,9 @@
 				class="rounded-md border border-border-default transition-[border-radius] duration-250 ease-out-strong {selected ===
 				null
 					? ''
-					: 'rounded-b-none'} {measured ? 'overflow-x-auto' : 'overflow-hidden'}"
+					: 'rounded-b-none border-b-0'} {measured
+					? 'overflow-x-auto'
+					: 'overflow-hidden'}"
 			>
 				<div
 					class="relative bg-background-default"
@@ -345,10 +347,14 @@
 						{@const column = layout.columns[monthIndex]}
 						<button
 							type="button"
-							class="ease absolute top-0 h-full cursor-pointer transition-[background-color] duration-150 hover:bg-background-subtle {selected ===
+							class="absolute top-0 h-full cursor-pointer border-b transition-[background-color,border-color] duration-150 hover:bg-background-subtle {selected ===
 							monthIndex
-								? 'bg-background-subtle'
-								: ''} {column.divider ? 'border-l border-border-default' : ''}"
+								? 'border-b-transparent bg-background-inset hover:bg-background-inset'
+								: selected === null
+									? 'border-b-transparent'
+									: 'border-b-border-default'} {column.divider
+								? 'border-l border-l-border-default'
+								: ''}"
 							style={`left:${column.left}px;width:${column.width}px`}
 							aria-label={`${monthName(month.monthsAgo)} activity`}
 							aria-pressed={selected === monthIndex}
@@ -356,10 +362,12 @@
 							onclick={() => select(monthIndex)}
 						>
 							<span
-								class="ease absolute bottom-2 left-2 rounded-md px-xs py-3xs typography-paragraph-regular transition-[color] duration-150 {monthIndex ===
-									5 || selected === monthIndex
-									? 'border border-border-subtle bg-background-default text-foreground-default'
-									: 'text-foreground-muted'}"
+								class="absolute bottom-2 left-2 rounded-md border px-xs py-3xs typography-paragraph-regular transition-[color,border-color,background-color] duration-150 {selected ===
+								monthIndex
+									? 'border-border-subtle text-foreground-default'
+									: selected === null && monthIndex === 5
+										? 'border-border-subtle bg-background-default text-foreground-default'
+										: 'border-transparent text-foreground-muted'}"
 							>
 								{monthName(month.monthsAgo)}
 							</span>
@@ -442,10 +450,5 @@
 				{focus}
 			/>
 		</div>
-		{#if activity.truncated}
-			<p class="px-xs typography-paragraph-small text-foreground-subtle">
-				Some older activity is not shown.
-			</p>
-		{/if}
 	{/if}
 </section>

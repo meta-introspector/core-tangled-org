@@ -662,21 +662,26 @@ export const fetchProfileActivity = async (
 					repos: month.repos.map((item) => ({
 						...activityRepoRef(item.repo, did, profileHandle),
 						forked: item.kind === "forked",
-						...(item.description ? { description: item.description } : {})
+						...(item.forkedFrom
+							? { forkedFrom: activityRepoRef(item.forkedFrom, did, profileHandle) }
+							: {}),
+						createdAt: item.createdAt
 					})),
 					issues: month.issues.map((item) => ({
 						uri: item.uri,
 						rkey: rkeyFromUri(item.uri),
 						title: item.title,
 						state: item.state === "closed" ? "closed" : "open",
-						repo: activityRepoRef(item.repo, did, profileHandle)
+						repo: activityRepoRef(item.repo, did, profileHandle),
+						createdAt: item.createdAt
 					})),
 					pulls: month.pulls.map((item) => ({
 						uri: item.uri,
 						rkey: rkeyFromUri(item.uri),
 						title: item.title,
 						state: activityPullState(item.state),
-						repo: activityRepoRef(item.repo, did, profileHandle)
+						repo: activityRepoRef(item.repo, did, profileHandle),
+						createdAt: item.createdAt
 					}))
 				}
 			];

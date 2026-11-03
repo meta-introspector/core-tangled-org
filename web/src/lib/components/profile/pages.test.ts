@@ -575,6 +575,7 @@ describe("fetchProfileActivity", () => {
 						repos: [
 							{
 								kind: "created",
+								createdAt: "2026-09-03T10:00:00Z",
 								description: "Current work",
 								repo: {
 									uri: "at://did:plc:alice/sh.tangled.repo/current",
@@ -589,6 +590,7 @@ describe("fetchProfileActivity", () => {
 							{
 								uri: "at://did:plc:alice/sh.tangled.repo.issue/open",
 								title: "Open issue",
+								createdAt: "2026-09-04T10:00:00Z",
 								state: "open",
 								repo: {
 									uri: "at://did:plc:bob/sh.tangled.repo/target",
@@ -603,6 +605,7 @@ describe("fetchProfileActivity", () => {
 							{
 								uri: "at://did:plc:alice/sh.tangled.repo.pull/merged",
 								title: "Merged pull",
+								createdAt: "2026-09-05T10:00:00Z",
 								state: "merged",
 								repo: {
 									uri: "at://did:plc:bob/sh.tangled.repo/target",
@@ -620,12 +623,20 @@ describe("fetchProfileActivity", () => {
 						repos: [
 							{
 								kind: "forked",
+								createdAt: "2026-08-12T10:00:00Z",
 								repo: {
 									uri: "at://did:plc:alice/sh.tangled.repo/fork",
 									did: "did:plc:fork",
 									ownerDid: "did:plc:alice",
 									ownerHandle: "alice.test",
 									name: "fork"
+								},
+								forkedFrom: {
+									uri: "at://did:plc:upstream/sh.tangled.repo/self",
+									did: "did:plc:upstream",
+									ownerDid: "did:plc:jules",
+									ownerHandle: "jules.test",
+									name: "atfeed"
 								}
 							}
 						],
@@ -640,6 +651,7 @@ describe("fetchProfileActivity", () => {
 							{
 								uri: "at://did:plc:alice/sh.tangled.repo.issue/closed",
 								title: "Closed issue",
+								createdAt: "2026-03-20T10:00:00Z",
 								state: "closed",
 								repo: {
 									uri: "at://did:plc:bob/sh.tangled.repo/target",
@@ -678,7 +690,7 @@ describe("fetchProfileActivity", () => {
 				name: "current",
 				ownerHandle: "alice.test",
 				forked: false,
-				description: "Current work"
+				createdAt: "2026-09-03T10:00:00Z"
 			}
 		]);
 		expect(activity.months[0].commitRepos).toEqual([
@@ -700,7 +712,18 @@ describe("fetchProfileActivity", () => {
 			}
 		]);
 		expect(activity.months[1].commitRepos).toEqual([]);
-		expect(activity.months[1].repos).toMatchObject([{ name: "fork", forked: true }]);
+		expect(activity.months[1].repos).toMatchObject([
+			{
+				name: "fork",
+				forked: true,
+				forkedFrom: {
+					repoDid: "did:plc:upstream",
+					ownerDid: "did:plc:jules",
+					ownerHandle: "jules.test",
+					name: "atfeed"
+				}
+			}
+		]);
 		expect(activity.months[0].issues).toMatchObject([
 			{
 				rkey: "open",
@@ -713,7 +736,9 @@ describe("fetchProfileActivity", () => {
 				}
 			}
 		]);
-		expect(activity.months[0].pulls).toMatchObject([{ rkey: "merged", state: "merged" }]);
+		expect(activity.months[0].pulls).toMatchObject([
+			{ rkey: "merged", state: "merged", createdAt: "2026-09-05T10:00:00Z" }
+		]);
 		expect(activity.months[2].issues).toMatchObject([{ rkey: "closed", state: "closed" }]);
 	});
 });
