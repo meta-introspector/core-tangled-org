@@ -177,12 +177,12 @@
 		preferences = loading;
 		void loading.then((saved) => {
 			if (!current) return;
-			const knots = makeKnotList(saved.knots);
+			const knots = makeKnotList(primaryKnot, saved.knots);
 			if (knotChoice !== OTHER_SERVICE && !knots.includes(knotChoice))
 				knotChoice = knots[0] ?? "";
 			if (
 				spindleChoice !== OTHER_SERVICE &&
-				!makeSpindleList(saved.spindles).includes(spindleChoice)
+				!makeSpindleList(primarySpindle, saved.spindles).includes(spindleChoice)
 			)
 				spindleChoice = "";
 		});
@@ -229,13 +229,13 @@
 		await goto(resolve(destination as "/"));
 	});
 
-	const makeKnotList = (knots: string[] = []): string[] => [
-		...new Set([page.data.publicConfig?.primaryKnotHostname ?? "", ...knots].filter(Boolean))
+	const primaryKnot = page.data.publicConfig?.primaryKnotHostname ?? "";
+	const primarySpindle = page.data.publicConfig?.primarySpindleHostname ?? "";
+	const makeKnotList = (primary: string, knots: string[] = []): string[] => [
+		...new Set([primary, ...knots].filter(Boolean))
 	];
-	const makeSpindleList = (spindles: string[] = []): string[] => [
-		...new Set(
-			[page.data.publicConfig?.primarySpindleHostname ?? "", ...spindles].filter(Boolean)
-		)
+	const makeSpindleList = (primary: string, spindles: string[] = []): string[] => [
+		...new Set([primary, ...spindles].filter(Boolean))
 	];
 </script>
 
@@ -352,8 +352,8 @@
 			<Field label="Select a knot" group>
 				<ServicePicker
 					kind="knot"
-					hosts={preferences.then((saved) => makeKnotList(saved.knots))}
-					official={page.data.publicConfig?.primaryKnotHostname ?? ""}
+					hosts={preferences.then((saved) => makeKnotList(primaryKnot, saved.knots))}
+					official={primaryKnot}
 					bind:choice={knotChoice}
 					bind:address={knotAddress}
 					bind:remember={rememberKnot}
@@ -371,8 +371,8 @@
 		<Field label="Select a spindle" group>
 			<ServicePicker
 				kind="spindle"
-				hosts={preferences.then((saved) => makeSpindleList(saved.spindles))}
-				official={page.data.publicConfig?.primarySpindleHostname ?? ""}
+				hosts={preferences.then((saved) => makeSpindleList(primarySpindle, saved.spindles))}
+				official={primarySpindle}
 				none="No spindle"
 				bind:choice={spindleChoice}
 				bind:address={spindleAddress}
