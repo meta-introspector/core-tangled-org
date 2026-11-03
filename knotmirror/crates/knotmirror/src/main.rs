@@ -169,13 +169,18 @@ fn init_tracing(cfg: &MirrorConfig) -> Result<Option<SdkLoggerProvider>, String>
     Ok(provider)
 }
 
-fn http_client() -> reqwest::Result<reqwest::Client> {
-    reqwest::Client::builder()
+fn http_client(allow_private: bool) -> reqwest::Result<reqwest::Client> {
+    let builder = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_mins(5))
-        .redirect(reqwest::redirect::Policy::none())
-        .dns_resolver(std::sync::Arc::new(knot_runtime::GuardedResolver))
-        .build()
+        .redirect(reqwest::redirect::Policy::none());
+    if allow_private {
+        builder.build()
+    } else {
+        builder
+            .dns_resolver(std::sync::Arc::new(knot_runtime::GuardedResolver))
+            .build()
+    }
 }
 
 fn ops_client() -> reqwest::Result<reqwest::Client> {
@@ -202,7 +207,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     let swept = knot_pack::sweep_incoming(&cfg.repo.scan_path);
     tracing::info!(swept, "swept stale staging dirs");
 
-    let http = http_client()?;
+    let http = http_client(cfg.knot.allow_private)?;
     let ops_http = ops_client()?;
     let directory = directory(&http, &cfg.identity.plc_url)?;
     let service_auth = ServiceAuthConfig::new(cfg.service_auth.did.clone(), directory.clone())
