@@ -1,12 +1,12 @@
 import { isRecordKey, type Did } from "@atcute/lexicons/syntax";
 import { error } from "@sveltejs/kit";
 import { createBobbinClient } from "#lib/api/client.ts";
-import { REACTION_AUTHOR_DOCS } from "#lib/api/descriptors.ts";
-import { enrich, miniDocOf, target } from "#lib/api/enrich.ts";
-import { INVALID_HANDLE } from "#lib/api/identity.ts";
+import { REACTION_AUTHOR_DOCS, REPO_VIEW } from "#lib/api/descriptors.ts";
+import { enrich, miniDocOf, repoViewOf, target } from "#lib/api/enrich.ts";
+import { INVALID_HANDLE, profileIdentifier } from "#lib/api/identity.ts";
 import { loadSubjectLabels, NO_SUBJECT_LABELS } from "#lib/api/labels.ts";
 import { loadDiffStat } from "#lib/api/repoDiff.ts";
-import { getTicketView, listPatches } from "#lib/api/records.ts";
+import { getTicketView, type PatchRecord, type RecordList } from "#lib/api/records.ts";
 import { rkeyFromUri } from "#lib/api/uri.ts";
 import { early, httpStatusFor, settle, stream, toHttpError } from "#lib/api/load.ts";
 import type { MarkupContext } from "#lib/markup/index.ts";
@@ -69,13 +69,17 @@ export const load: LayoutServerLoad = async (event) => {
 				)
 				.catch(() => []);
 
-		const [ticket, patches, page, reactions] = await Promise.all([
+		const [ticket, patchPage, page, reactions] = await Promise.all([
 			getTicketView(ctx, uri).catch((cause) =>
 				httpStatusFor(cause) === 404
 					? null
 					: toHttpError(cause, "Could not load pull request")
 			),
-			listPatches(ctx, uri).catch(() => null),
+			enrich<RecordList<PatchRecord>>(ctx, {
+				xrpc: "org.tangled.temp.review.listPatches",
+				params: { ticket: uri, order: "asc", limit: 500 },
+				enrich: [target(REPO_VIEW, ["items[].value.source.repo"])]
+			}).catch(() => null),
 			enrich<CommentListPage>(ctx, {
 				xrpc: "org.tangled.feed.listComments",
 				params: { subject: uri, order: "asc", limit: 100 },
@@ -83,6 +87,13 @@ export const load: LayoutServerLoad = async (event) => {
 			}).catch(() => null),
 			reactionsOf(uri)
 		]);
+
+		const patches = patchPage?.output ?? null;
+		const source = patches?.items.at(-1)?.value.source;
+		const fork =
+			patchPage && source && source.repo !== repoDid
+				? repoViewOf(patchPage.data, source.repo, REPO_VIEW)
+				: undefined;
 
 		// a ticket without a target branch is an issue
 		// TODO: redirect to issue page
@@ -133,7 +144,10 @@ export const load: LayoutServerLoad = async (event) => {
 					author: ticket.author,
 					createdAt: ticket.createdAt,
 					targetBranch: ticket.targetBranch,
-					source: patches?.items.at(-1)?.value.source,
+					source,
+					sourceFork:
+						fork &&
+						`${profileIdentifier(fork.owner.handle, fork.owner.did)}/${fork.slug}`,
 					// merging takes the patch uri, so each version keeps its own
 					versions: (patches?.items ?? []).map(({ uri, value }) => ({
 						uri,
