@@ -5,7 +5,7 @@
 	import CommitAuthor from "#lib/components/repo/CommitAuthor.svelte";
 	import CommitBodyToggle from "#lib/components/repo/CommitBodyToggle.svelte";
 	import CommitShaButton from "#lib/components/repo/CommitShaButton.svelte";
-	import CommitSignature from "#lib/components/repo/CommitSignature.svelte";
+	import { verifiedSignature } from "#lib/components/repo/commitSignature.ts";
 	import Button, { type ButtonVariants } from "#lib/components/ui/Button.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
@@ -61,17 +61,7 @@
 			did={commit.authorDid}
 			handle={commit.authorHandle}
 		/>
-		{@render signature("md:hidden")}
 	</span>
-{/snippet}
-
-{#snippet signature(extra = "")}
-	<CommitSignature
-		class={extra}
-		fingerprint={commit.signature === "verified" ? commit.signatureFingerprint : undefined}
-		committerDid={commit.committerDid}
-		committerHandle={commit.committerHandle}
-	/>
 {/snippet}
 
 {#snippet actions()}
@@ -169,12 +159,12 @@
 		class="relative z-1 hidden items-center justify-between gap-xs md:col-start-2 md:row-start-1 md:flex"
 	>
 		{@render actions()}
-		{@render signature()}
 		<CommitShaButton
 			hash={commit.hash}
 			shortHash={commit.shortHash}
 			changeId={commit.changeId}
 			{changeIds}
+			signature={verifiedSignature(commit)}
 		/>
 	</span>
 	<div class="order-1 col-span-full flex min-w-0 items-start md:order-0 md:contents">
