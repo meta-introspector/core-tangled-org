@@ -55,7 +55,7 @@
 	import { renderPreview } from "#lib/markup/index.ts";
 	import RepoTabs from "#lib/components/repo/RepoTabs.svelte";
 	import Ticket from "#lib/components/repo/tickets/Ticket.svelte";
-	import type { Person } from "#lib/components/repo/tickets/TicketInfoBar.svelte";
+	import type { Person, PullSource } from "#lib/components/repo/tickets/TicketInfoBar.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import { cobRefOf, readFresh, StaleEditError } from "#lib/api/cob.ts";
@@ -123,6 +123,13 @@
 	const isAuthor = $derived(auth.currentDid === pull.author.did);
 	const notifiedByDefault = $derived(isAuthor || auth.currentDid === data.repo.ownerDid);
 	const isForkBased = $derived(!!pull.source && pull.source.repo !== data.repo.repoDid);
+	const source = $derived<PullSource | undefined>(
+		pull.source
+			? { kind: "branch", branch: pull.source.branch }
+			: pull.versions.length > 0
+				? { kind: "patch" }
+				: undefined
+	);
 
 	const canPush = $derived((await data.viewerAccess).canPush);
 	const canAdminister = $derived((await data.viewerAccess).canAdminister);
@@ -1046,6 +1053,7 @@
 					markup={data.markup}
 					knot={data.repo.knot ? knot : undefined}
 					{targetBranchHref}
+					{source}
 					branches={targetBranches.data?.map((branch) => branch.name)}
 					defaultBranch={targetBranches.data?.find((branch) => branch.isDefault)?.name}
 					assignee={mockAssignee ?? pull.author}

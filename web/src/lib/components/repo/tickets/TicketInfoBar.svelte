@@ -3,6 +3,8 @@
 		did?: string;
 		handle?: string;
 	}
+
+	export type PullSource = { kind: "branch"; branch: string } | { kind: "patch" };
 </script>
 
 <script lang="ts">
@@ -26,6 +28,7 @@
 		createdAt: string;
 		targetBranch?: string;
 		targetBranchHref?: ResolvedPathname;
+		source?: PullSource;
 		assignee?: Person;
 		openedBy?: boolean;
 		stacked?: boolean;
@@ -42,6 +45,7 @@
 		createdAt,
 		targetBranch,
 		targetBranchHref,
+		source,
 		assignee,
 		openedBy = false,
 		stacked = false,
@@ -72,24 +76,50 @@
 	{/if}
 {/snippet}
 
-{#snippet branch(name: string)}
-	{#if targetBranchHref}
-		<Link href={targetBranchHref} variant="inherit" class="max-w-full min-w-0"
-			><Tag data-testid="targetBranchTag" data-branch={name} truncate title={name}>{name}</Tag
-			></Link
+{#snippet branch(name: string, testid: string, href?: ResolvedPathname)}
+	{#if href}
+		<Link {href} variant="inherit" class="max-w-full min-w-0"
+			><Tag data-testid={testid} data-branch={name} truncate title={name}>{name}</Tag></Link
 		>
 	{:else}
-		<Tag data-testid="targetBranchTag" data-branch={name} truncate title={name}>{name}</Tag>
+		<Tag data-testid={testid} data-branch={name} truncate title={name}>{name}</Tag>
+	{/if}
+{/snippet}
+
+{#snippet branches()}
+	{#if targetBranch}
+		<span class="inline-flex max-w-full min-w-0 items-center gap-1.5">
+			targeting
+			{@render branch(targetBranch, "targetBranchTag", targetBranchHref)}
+		</span>
+	{/if}
+
+	{#if source?.kind === "branch"}
+		<span class="inline-flex max-w-full min-w-0 items-center gap-1.5">
+			from
+			{@render branch(source.branch, "sourceBranchTag")}
+		</span>
+	{:else if source?.kind === "patch"}
+		<span data-testid="sourcePatch" class="whitespace-nowrap">from a patch</span>
 	{/if}
 {/snippet}
 
 {#if stacked}
-	<div class="flex min-w-0 items-center gap-xs sm:hidden">
-		<span class="flex shrink-0"><TicketStatePill {isPull} {state} /></span>
-		<ProfilePopover identifier={authorDid} class="min-w-0">
-			<User handle={authorHandle} did={authorDid} link vouchBadge class="max-w-full" />
-		</ProfilePopover>
-		<TimeAgo value={createdAt} class="shrink-0 whitespace-nowrap text-foreground-subtle" />
+	<div class="flex min-w-0 flex-col gap-y-sm sm:hidden">
+		<div class="flex min-w-0 items-center gap-xs">
+			<span class="flex shrink-0"><TicketStatePill {isPull} {state} /></span>
+			<ProfilePopover identifier={authorDid} class="min-w-0">
+				<User handle={authorHandle} did={authorDid} link vouchBadge class="max-w-full" />
+			</ProfilePopover>
+			<TimeAgo value={createdAt} class="shrink-0 whitespace-nowrap text-foreground-subtle" />
+		</div>
+		{#if targetBranch || source}
+			<div
+				class="flex min-w-0 flex-wrap items-center gap-x-xs gap-y-1.5 text-foreground-muted"
+			>
+				{@render branches()}
+			</div>
+		{/if}
 	</div>
 {/if}
 
@@ -133,12 +163,7 @@
 		{#if compact}<Separator variant="dot" class="shrink-0" />{/if}
 		<TimeAgo value={createdAt} class="shrink-0 whitespace-nowrap" />
 
-		{#if targetBranch}
-			<span class="inline-flex max-w-full min-w-0 items-center gap-1.5">
-				targeting
-				{@render branch(targetBranch)}
-			</span>
-		{/if}
+		{@render branches()}
 
 		{#if extraInfo}
 			{#if compact}<Separator variant="dot" class="shrink-0" />{/if}

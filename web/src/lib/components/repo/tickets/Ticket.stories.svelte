@@ -113,7 +113,28 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 			assignee={args.ticket.author}
 			assigneeOptions={mockAccounts}
 			canEditAssignee
+			source={{ kind: "branch", branch: "sl/knot2-keepcommit" }}
 			{targetBranchHref}
+		/>
+	{/snippet}
+</Story>
+
+<Story
+	name="Pull Request From Patch"
+	parameters={{ auth: true }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		for (const patch of canvas.getAllByTestId("sourcePatch"))
+			expect(patch).toHaveTextContent("from a patch");
+		expect(canvas.queryByTestId("sourceBranchTag")).toBeNull();
+	}}
+>
+	{#snippet template(args)}
+		<Ticket
+			{...args}
+			ticket={{ ...args.ticket, targetBranch: "master" }}
+			assignee={args.ticket.author}
+			source={{ kind: "patch" }}
 		/>
 	{/snippet}
 </Story>
