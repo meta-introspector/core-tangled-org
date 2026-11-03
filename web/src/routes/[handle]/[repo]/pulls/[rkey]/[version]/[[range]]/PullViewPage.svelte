@@ -470,7 +470,6 @@
 			return;
 		}
 	};
-	let showChangeIds = $state(true);
 	let formHeight = $state(0);
 
 	const narrow = new MediaQuery("width < 40rem");
@@ -1089,7 +1088,6 @@
 							versions={pull.versions}
 							{commits}
 							{versionRange}
-							bind:showChangeIds
 							oncommitVersions={confirmVersions}
 							actions={commitActions}
 						/>
@@ -1118,7 +1116,6 @@
 							repoName={data.repo.name}
 							{commits}
 							{pipelineStatuses}
-							bind:showChangeIds
 							selection={isInterdiff
 								? {
 										mode: "change",

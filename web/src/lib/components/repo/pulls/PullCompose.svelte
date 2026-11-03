@@ -57,7 +57,6 @@
 	const accounts = $derived(auth?.accounts ?? []);
 
 	let picked = $state<string | null>(null);
-	let showChangeIds = $state(true);
 	const acting = $derived(
 		accounts.find((account) => account.did === (picked ?? auth?.currentDid))
 	);
@@ -410,12 +409,11 @@
 						: "No commits between target and source. Make sure your source branch has commits not on the target."
 				)}
 			{:else}
-				<PullCommitListHeader {commits} bind:showChangeIds />
+				<PullCommitListHeader {commits} />
 				<PullCommitList
 					{ownerHandle}
 					{repoName}
 					{commits}
-					bind:showChangeIds
 					selection={{
 						mode: "range",
 						range: commitRange,

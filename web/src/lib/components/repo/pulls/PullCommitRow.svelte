@@ -7,7 +7,6 @@
 	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
 	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
-	import TextSwap from "#lib/components/ui/TextSwap.svelte";
 	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
 
@@ -17,8 +16,6 @@
 		commit: CommitSummary;
 		pipelineStatuses?: Promise<CommitStatuses>;
 		showAvatar?: boolean;
-		showChangeId?: boolean;
-		ontoggleIds?: () => void;
 		onclick?: (event: MouseEvent) => void;
 		onpointerenter?: () => void;
 		onpointerleave?: () => void;
@@ -30,20 +27,12 @@
 		commit,
 		pipelineStatuses,
 		showAvatar = true,
-		showChangeId = true,
-		ontoggleIds,
 		onclick,
 		onpointerenter,
 		onpointerleave
 	}: Props = $props();
 
 	let expanded = $state(false);
-
-	// selecting the id to copy it ends in a click, which must not flip every row
-	const flipIds = () => {
-		if (window.getSelection()?.toString()) return;
-		ontoggleIds?.();
-	};
 
 	// the browser only offers Copy when the click lands inside a selection, so take the id
 	// for the reader and let the native menu open over it
@@ -59,14 +48,13 @@
 	const signOffs = $derived(signOffsFrom(commit.body));
 	const hasBody = $derived(hasBodyBeyondSignOffs(commit.body));
 	const changeId = $derived(commit.changeId?.slice(0, 8));
-	const id = $derived(showChangeId && changeId ? changeId : commit.shortHash);
 </script>
 
 <div
 	role="none"
 	{onpointerenter}
 	{onpointerleave}
-	class="relative grid min-h-10 flex-1 grid-cols-[minmax(0,1fr)] gap-x-xs px-sm sm:grid-cols-[5rem_minmax(0,1fr)_10rem]"
+	class="relative grid min-h-10 flex-1 grid-cols-[minmax(0,1fr)] gap-x-xs px-sm sm:grid-cols-[auto_minmax(0,1fr)_10rem]"
 >
 	{#if onclick}
 		<button
@@ -78,31 +66,22 @@
 			{onclick}
 		></button>
 	{/if}
-	{#if ontoggleIds}
-		<!-- a span, not a button: chromium refuses to select text inside a button, and the id
-		     has to be selectable to be copied -->
+	<div
+		class="col-start-1 row-start-1 hidden h-10 items-center gap-xs typography-monospace-regular text-foreground-muted sm:flex"
+	>
 		<span
-			role="button"
-			tabindex="0"
-			class="relative col-start-1 row-start-1 hidden h-10 w-fit cursor-pointer items-center typography-monospace-regular text-foreground-muted select-text sm:flex"
-			title={showChangeId ? "Show commit hashes" : "Show change IDs"}
-			onclick={flipIds}
-			oncontextmenu={selectId}
-			onkeydown={(event) => {
-				if (event.key !== "Enter" && event.key !== " ") return;
-				event.preventDefault();
-				ontoggleIds?.();
-			}}
+			role="none"
+			class="relative text-blue-600 select-text dark:text-blue-400"
+			oncontextmenu={selectId}>{commit.shortHash}</span
 		>
-			<TextSwap value={id} />
-		</span>
-	{:else}
-		<span
-			class="col-start-1 row-start-1 hidden h-10 items-center truncate typography-monospace-regular text-foreground-muted select-text sm:flex"
-		>
-			{id}
-		</span>
-	{/if}
+		{#if changeId}
+			<span
+				role="none"
+				class="relative text-pink-600 select-text dark:text-pink-400"
+				oncontextmenu={selectId}>{changeId}</span
+			>
+		{/if}
+	</div>
 	<div
 		class="pointer-events-none relative col-start-1 row-start-1 flex h-10 min-w-0 items-center gap-xs sm:col-start-2"
 	>

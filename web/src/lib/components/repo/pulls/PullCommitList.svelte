@@ -24,20 +24,9 @@
 		commits: CommitSummary[];
 		pipelineStatuses?: Promise<CommitStatuses>;
 		selection: PullCommitSelection;
-		showChangeIds?: boolean;
 	}
 
-	let {
-		ownerHandle,
-		repoName,
-		commits,
-		pipelineStatuses,
-		selection,
-		showChangeIds = $bindable(true)
-	}: Props = $props();
-
-	const hasChangeIds = $derived(commits.some((commit) => commit.changeId !== undefined));
-	const toggleIds = $derived(hasChangeIds ? () => (showChangeIds = !showChangeIds) : undefined);
+	let { ownerHandle, repoName, commits, pipelineStatuses, selection }: Props = $props();
 
 	// where row `i` sits inside a range, so the row can style its own ends
 	function band(i: number, { start, end }: Range): Band {
@@ -86,8 +75,6 @@
 		{commit}
 		{pipelineStatuses}
 		showAvatar={showAvatars}
-		showChangeId={showChangeIds}
-		ontoggleIds={toggleIds}
 		{...actions}
 	/>
 {/snippet}
@@ -133,8 +120,6 @@
 					{commit}
 					{pipelineStatuses}
 					showAvatar={showAvatars}
-					showChangeId={showChangeIds}
-					ontoggleIds={toggleIds}
 					onclick={focus}
 				/>
 			</div>

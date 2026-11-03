@@ -37,7 +37,6 @@
 	const repoPath = $derived(`/${repo.ownerHandle}/${repo.name}`);
 	const commits = $derived(compare.commits);
 	const hasChanges = $derived(!compare.error && commits.length > 0);
-	let showChangeIds = $state(true);
 
 	const navigate = (base: string, head: string) =>
 		void goto(resolve(comparePath(repoPath, base, head) as "/"), { reset: false });
@@ -192,12 +191,11 @@
 		)}
 	{:else}
 		<Card padding="small" class="space-y-xs">
-			<PullCommitListHeader {commits} bind:showChangeIds />
+			<PullCommitListHeader {commits} />
 			<PullCommitList
 				ownerHandle={repo.ownerHandle}
 				repoName={repo.name}
 				{commits}
-				bind:showChangeIds
 				selection={{
 					mode: "range",
 					range: commitRange,
