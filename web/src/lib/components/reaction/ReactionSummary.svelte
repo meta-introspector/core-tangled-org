@@ -6,6 +6,7 @@
 	import Reaction from "#lib/components/reaction/Reaction.svelte";
 	import {
 		ORDERED_REACTION_KINDS,
+		reactorNames,
 		type ReactionGroup,
 		type ReactionKind
 	} from "#lib/components/reaction/reactions.ts";
@@ -47,6 +48,10 @@
 			.toSorted((a, b) => Number(b.mine) - Number(a.mine))
 	);
 
+	const title = $derived(
+		reactions.map((reaction) => `${reaction.kind} ${reactorNames(reaction)}`).join("\n")
+	);
+
 	const reactedKinds = $derived(
 		new Set(reactions.filter((group) => group.isReacted).map((group) => group.kind))
 	);
@@ -80,6 +85,7 @@
 	label={pluralize(total, "reaction", "reactions")}
 	triggerClass="shadow-none"
 	menuClass={mode === "pick" ? "w-fit" : "w-80 p-none"}
+	{title}
 	{onOpenChange}
 >
 	{#snippet trigger()}
