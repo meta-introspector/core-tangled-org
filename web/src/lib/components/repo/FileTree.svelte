@@ -31,11 +31,14 @@
 
 <script lang="ts">
 	import { resolve } from "$app/paths";
+	import { MediaQuery } from "svelte/reactivity";
+	import ChevronDown from "$icon/chevron-down";
 	import File from "$icon/file";
 	import FileSymlink from "$icon/file-symlink";
 	import Folder from "$icon/folder";
 	import FolderInput from "$icon/folder-input";
 	import { splitMessage } from "#lib/api/repo.ts";
+	import { button } from "#lib/components/ui/Button.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import type { TreeEntrySummary } from "#lib/components/repo/types.ts";
 	import { encodePathSegments } from "#lib/components/repo/urls.ts";
@@ -47,9 +50,41 @@
 		entries: TreeEntrySummary[];
 		path?: string;
 		withMessage?: boolean;
+		clamp?: boolean;
 	}
 
-	let { ownerHandle, repoName, ref, entries, path = "", withMessage = false }: Props = $props();
+	let {
+		ownerHandle,
+		repoName,
+		ref,
+		entries,
+		path = "",
+		withMessage = false,
+		clamp = false
+	}: Props = $props();
+
+	const wide = new MediaQuery("min-width: 48rem");
+	let root = $state<HTMLDivElement>();
+	let fit = $state<number>();
+	const cut = $derived(
+		clamp && wide.current && fit !== undefined && fit < entries.length ? fit : undefined
+	);
+
+	$effect(() => {
+		if (!clamp || !wide.current || !root) return;
+		const el = root;
+		const measure = () => {
+			if (el.querySelector("details[open]")) return;
+			const rows = el.querySelectorAll<HTMLElement>(".tree-entry");
+			if (rows.length === 0) return;
+			const step =
+				rows.length > 1 ? rows[1].offsetTop - rows[0].offsetTop : rows[0].offsetHeight;
+			fit = Math.max(Math.floor(el.clientHeight / step), 1);
+		};
+		const observer = new ResizeObserver(measure);
+		observer.observe(el);
+		return () => observer.disconnect();
+	});
 
 	const base = $derived(`/${ownerHandle}/${repoName}`);
 	const encodedRef = $derived(encodeURIComponent(ref));
@@ -83,43 +118,75 @@
 	};
 </script>
 
-<!-- the divider belongs to whatever column the tree is sat in -->
-<div class="file-tree min-w-0">
-	{#each entries as entry (entry.name)}
-		{@const Glyph = iconFor(entry)}
-		{@const href = resolve(linkFor(entry) as "/")}
-		<div class={["tree-entry", `tree-${entry.kind}`, row.root()]} data-kind={entry.kind}>
-			<a {href} class={["tree-link", row.link()]}>
-				<span class={iconWrapClassFor(entry)}>
-					<Glyph class="tree-icon size-3.5 shrink-0" aria-hidden="true" />
-				</span>
-				<span class="tree-name truncate">{entry.name}</span>
-			</a>
+{#snippet entryRow(entry: TreeEntrySummary)}
+	{@const Glyph = iconFor(entry)}
+	{@const href = resolve(linkFor(entry) as "/")}
+	<div class={["tree-entry", `tree-${entry.kind}`, row.root()]} data-kind={entry.kind}>
+		<a {href} class={["tree-link", row.link()]}>
+			<span class={iconWrapClassFor(entry)}>
+				<Glyph class="tree-icon size-3.5 shrink-0" aria-hidden="true" />
+			</span>
+			<span class="tree-name truncate">{entry.name}</span>
+		</a>
 
-			{#if withMessage}
-				<div class={row.message()}>
-					{#if entry.lastCommitHash && entry.lastCommitMessage}
-						<a
-							href={resolve(`${base}/commit/${entry.lastCommitHash}` as "/")}
-							class="block truncate text-foreground-muted no-underline hover:text-foreground-default"
-						>
-							{splitMessage(entry.lastCommitMessage)[0]}
-						</a>
-					{/if}
-				</div>
-			{/if}
-
-			<div class={row.time()}>
-				{#if entry.lastCommitHash && entry.lastCommitWhen}
+		{#if withMessage}
+			<div class={row.message()}>
+				{#if entry.lastCommitHash && entry.lastCommitMessage}
 					<a
 						href={resolve(`${base}/commit/${entry.lastCommitHash}` as "/")}
-						class="text-foreground-muted no-underline hover:text-foreground-default"
-						title={entry.lastCommitMessage}
+						class="block truncate text-foreground-muted no-underline hover:text-foreground-default"
 					>
-						<TimeAgo value={entry.lastCommitWhen} />
+						{splitMessage(entry.lastCommitMessage)[0]}
 					</a>
 				{/if}
 			</div>
+		{/if}
+
+		<div class={row.time()}>
+			{#if entry.lastCommitHash && entry.lastCommitWhen}
+				<a
+					href={resolve(`${base}/commit/${entry.lastCommitHash}` as "/")}
+					class="text-foreground-muted no-underline hover:text-foreground-default"
+					title={entry.lastCommitMessage}
+				>
+					<TimeAgo value={entry.lastCommitWhen} />
+				</a>
+			{/if}
 		</div>
-	{/each}
+	</div>
+{/snippet}
+
+<!-- the divider belongs to whatever column the tree is sat in -->
+<div
+	bind:this={root}
+	class={["file-tree min-w-0", clamp && "md:relative md:h-full md:overflow-hidden"]}
+>
+	{#if cut === undefined}
+		{#each entries as entry (entry.name)}
+			{@render entryRow(entry)}
+		{/each}
+	{:else}
+		<div
+			class="[&:has(+details:not([open]))]:mask-[linear-gradient(to_bottom,black_calc(100%-4rem),transparent)]"
+		>
+			{#each entries.slice(0, cut) as entry (entry.name)}
+				{@render entryRow(entry)}
+			{/each}
+		</div>
+		<details class="group">
+			<summary
+				class={button({
+					variant: "ghost",
+					size: "small",
+					class: "absolute inset-x-0 bottom-0 mx-auto flex w-fit list-none group-open:hidden [&::-webkit-details-marker]:hidden"
+				})}
+			>
+				<ChevronDown class="size-3.5" aria-hidden="true" />
+				Show all
+			</summary>
+			{#each entries.slice(cut) as entry (entry.name)}
+				{@render entryRow(entry)}
+			{/each}
+		</details>
+	{/if}
 </div>

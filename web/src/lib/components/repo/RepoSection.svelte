@@ -12,6 +12,7 @@
 		class?: string;
 		headerClass?: string;
 		bodyClass?: string;
+		clamp?: boolean;
 		children: Snippet;
 	}
 
@@ -23,11 +24,18 @@
 		class: className,
 		headerClass,
 		bodyClass,
+		clamp = false,
 		children
 	}: Props = $props();
 </script>
 
-<section class={["flex min-w-0 flex-col gap-sm p-md", className]}>
+<section
+	class={[
+		"flex min-w-0 flex-col gap-sm p-md",
+		clamp && "md:h-0 md:min-h-full md:has-[details[open]]:h-auto",
+		className
+	]}
+>
 	<div class={["flex items-center gap-xs", headerClass]}>
 		{#if href}
 			<a
@@ -40,7 +48,7 @@
 			<PanelHeader {title} {icon} {count} />
 		{/if}
 	</div>
-	<div class={bodyClass}>
+	<div class={[clamp && "min-h-0 flex-1", bodyClass]}>
 		{@render children()}
 	</div>
 </section>
