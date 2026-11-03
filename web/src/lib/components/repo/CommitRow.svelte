@@ -5,7 +5,6 @@
 	import CommitAuthor from "#lib/components/repo/CommitAuthor.svelte";
 	import CommitBodyToggle from "#lib/components/repo/CommitBodyToggle.svelte";
 	import CommitShaButton from "#lib/components/repo/CommitShaButton.svelte";
-	import CommitSignOff from "#lib/components/repo/CommitSignOff.svelte";
 	import CommitSignature from "#lib/components/repo/CommitSignature.svelte";
 	import Button, { type ButtonVariants } from "#lib/components/ui/Button.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
@@ -62,20 +61,18 @@
 			did={commit.authorDid}
 			handle={commit.authorHandle}
 		/>
-		{#if signOffs.length > 0}
-			<CommitSignOff {signOffs} />
-		{/if}
+		{@render signature("md:hidden")}
 	</span>
 {/snippet}
 
-{#snippet signature()}
-	{#if commit.signature === "verified" && commit.signatureFingerprint}
-		<CommitSignature
-			fingerprint={commit.signatureFingerprint}
-			committerDid={commit.committerDid}
-			committerHandle={commit.committerHandle}
-		/>
-	{/if}
+{#snippet signature(extra = "")}
+	<CommitSignature
+		class={extra}
+		fingerprint={commit.signature === "verified" ? commit.signatureFingerprint : undefined}
+		committerDid={commit.committerDid}
+		committerHandle={commit.committerHandle}
+		{signOffs}
+	/>
 {/snippet}
 
 {#snippet actions()}

@@ -3,7 +3,6 @@
 	import CommitAuthor from "#lib/components/repo/CommitAuthor.svelte";
 	import CommitShaButton from "#lib/components/repo/CommitShaButton.svelte";
 	import CommitSubject from "#lib/components/repo/CommitSubject.svelte";
-	import CommitSignOff from "#lib/components/repo/CommitSignOff.svelte";
 	import CommitSignature from "#lib/components/repo/CommitSignature.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
@@ -54,23 +53,15 @@
 			<div
 				class="mt-1.25 flex flex-wrap items-center gap-xs typography-paragraph-small text-foreground-muted"
 			>
-				{#if commit.authorHandle || commit.authorName || signOffsByCommit[commit.hash].length > 0}
-					<span class="flex items-center gap-xs">
-						<CommitAuthor
-							name={commit.authorName}
-							email={commit.authorEmail}
-							did={commit.authorDid}
-							handle={commit.authorHandle}
-							size="small"
-							class="relative"
-						/>
-						{#if signOffsByCommit[commit.hash].length > 0}
-							<CommitSignOff
-								signOffs={signOffsByCommit[commit.hash]}
-								class="relative"
-							/>
-						{/if}
-					</span>
+				{#if commit.authorHandle || commit.authorName}
+					<CommitAuthor
+						name={commit.authorName}
+						email={commit.authorEmail}
+						did={commit.authorDid}
+						handle={commit.authorHandle}
+						size="small"
+						class="relative"
+					/>
 				{/if}
 				{#if commit.when}
 					<Separator variant="dot" />
@@ -104,13 +95,14 @@
 					</Pending>
 				{/if}
 				<div class="relative ml-auto flex items-center gap-xs">
-					{#if commit.signature === "verified" && commit.signatureFingerprint}
-						<CommitSignature
-							fingerprint={commit.signatureFingerprint}
-							committerDid={commit.committerDid}
-							committerHandle={commit.committerHandle}
-						/>
-					{/if}
+					<CommitSignature
+						fingerprint={commit.signature === "verified"
+							? commit.signatureFingerprint
+							: undefined}
+						committerDid={commit.committerDid}
+						committerHandle={commit.committerHandle}
+						signOffs={signOffsByCommit[commit.hash]}
+					/>
 					<CommitShaButton
 						hash={commit.hash}
 						shortHash={commit.shortHash}
