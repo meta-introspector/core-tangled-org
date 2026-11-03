@@ -40,6 +40,7 @@
 		size?: ButtonVariants["size"];
 		square?: boolean;
 		align?: DropdownVariants["align"];
+		side?: "bottom" | "top";
 		width?: DropdownVariants["width"];
 		label?: string;
 		disabled?: boolean;
@@ -95,6 +96,7 @@
 		square,
 		size,
 		align = "left",
+		side = "bottom",
 		width = "fixed",
 		label,
 		disabled = false,
@@ -259,6 +261,7 @@
 		bind:this={menuElement}
 		id={menuId}
 		data-align={align}
+		data-side={side}
 		data-match-trigger={matchTriggerWidth ? "" : undefined}
 		data-fixed={fixedTrigger ? "" : undefined}
 		data-closing={closing ? "" : undefined}
@@ -366,6 +369,20 @@
 
 		.dropdown-menu[data-align="right"] {
 			position-area: block-end span-inline-start;
+		}
+
+		.dropdown-menu[data-side="top"] {
+			margin-top: 0;
+			margin-bottom: 0.5rem;
+			position-try: none;
+		}
+
+		.dropdown-menu[data-side="top"][data-align="left"] {
+			position-area: block-start span-inline-end;
+		}
+
+		.dropdown-menu[data-side="top"][data-align="right"] {
+			position-area: block-start span-inline-start;
 		}
 
 		.dropdown-menu[data-match-trigger] {

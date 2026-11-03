@@ -95,6 +95,7 @@
 			<SplitButton
 				class="flex-1"
 				variant="primary"
+				side="top"
 				bind:selected={mergeChoice}
 				{options}
 				{loading}

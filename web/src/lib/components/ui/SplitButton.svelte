@@ -17,7 +17,10 @@
 	import ChevronDown from "$icon/chevron-down";
 	import Button, { buttonIcon, type ButtonVariants } from "#lib/components/ui/Button.svelte";
 	import ButtonGroup from "#lib/components/ui/ButtonGroup.svelte";
-	import Dropdown, { type DropdownVariants } from "#lib/components/ui/Dropdown.svelte";
+	import Dropdown, {
+		type DropdownProps,
+		type DropdownVariants
+	} from "#lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 
 	interface Props {
@@ -27,6 +30,7 @@
 		variant?: ButtonVariants["variant"];
 		size?: ButtonVariants["size"];
 		align?: DropdownVariants["align"];
+		side?: DropdownProps["side"];
 		menuLabel?: string;
 		disabled?: boolean;
 		loading?: boolean;
@@ -40,6 +44,7 @@
 		variant = "default",
 		size,
 		align = "right",
+		side,
 		menuLabel = "More options",
 		disabled = false,
 		loading = false,
@@ -74,6 +79,7 @@
 			buttonVariant={variant}
 			{size}
 			{align}
+			{side}
 			label={menuLabel}
 			testid="options"
 		>
