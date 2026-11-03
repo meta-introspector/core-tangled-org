@@ -111,7 +111,7 @@
 			key: "emailNotifications",
 			icon: Mail,
 			label: "Email notifications",
-			description: "Receive digest emails for issue and pull request activity.",
+			description: "Receive emails for issue and pull request activity, one thread per issue or pull request.",
 			enabled: false
 		}
 	]);

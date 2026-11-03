@@ -17,6 +17,7 @@ import (
 	db "tangled.org/core/deliberi/db"
 	appviewemail "tangled.org/core/deliberi/email"
 	"tangled.org/core/deliberi/emailtemplate"
+	"tangled.org/core/deliberi/mailer"
 	"tangled.org/core/deliberi/models"
 )
 
@@ -195,7 +196,7 @@ func (x *Xrpc) AccountBeginSignup(w http.ResponseWriter, r *http.Request) {
 
 	link := x.signupLink(token)
 	text, html := signupLinkEmail(link, x.Config.Resend.AssetsURL)
-	if err := x.Sender.Send(email, "Finish signing up for Tangled", text, html); err != nil {
+	if err := x.Sender.Send(mailer.Message{To: email, Subject: "Finish signing up for Tangled", Text: text, Html: html}); err != nil {
 		l.Error("failed to send signup email", "err", err)
 		writeError(w, errInternal, http.StatusInternalServerError)
 		return
@@ -245,7 +246,7 @@ func (x *Xrpc) AccountResendSignup(w http.ResponseWriter, r *http.Request) {
 
 	link := x.signupLink(inflight.VerificationToken)
 	text, html := signupLinkEmail(link, x.Config.Resend.AssetsURL)
-	if err := x.Sender.Send(email, "Finish signing up for Tangled", text, html); err != nil {
+	if err := x.Sender.Send(mailer.Message{To: email, Subject: "Finish signing up for Tangled", Text: text, Html: html}); err != nil {
 		l.Error("failed to resend signup email", "err", err)
 		writeError(w, errInternal, http.StatusInternalServerError)
 		return

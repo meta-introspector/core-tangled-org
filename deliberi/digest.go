@@ -3,9 +3,12 @@ package deliberi
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"html/template"
 	"log/slog"
+	"slices"
 	"strings"
 	gotemplate "text/template"
 	"time"
@@ -18,103 +21,89 @@ import (
 	"tangled.org/core/idresolver"
 )
 
-const digestTextTmpl = `Hi {{.RecipientHandle}},
+const threadTextTmpl = `Hi {{.RecipientHandle}},
 
-You have {{.Count}} new {{if eq .Count 1}}notification{{else}}notifications{{end}} on Tangled:
+New activity on {{wrap 70 "" .Title}}{{if .Repo}} in {{.Repo}}{{end}}:
 
-{{range .Groups}}- {{wrap 70 "  " .Header}}{{if .EntityRef}}
-  {{wrap 70 "  " .EntityRef}}{{end}}
-  {{.URL}}
-{{end}}{{if .HasMore}}
-View all {{.Count}} notifications: {{.NotificationsURL}}
-{{end}}---
+{{range .Events}}- {{wrap 70 "  " .Header}}
+{{end}}
+View it on Tangled: {{.URL}}
+
+---
 Manage notification settings: {{.SettingsURL}}
 `
 
-const digestBodyHTMLTmpl = `<p style="font-size:15px;line-height:24px;margin:0 0 8px 0;">Hi {{.RecipientHandle}},</p>
-<p style="font-size:15px;line-height:24px;margin:0 0 16px 0;">You have {{.Count}} new {{if eq .Count 1}}notification{{else}}notifications{{end}} on Tangled:</p>
+const threadBodyHTMLTmpl = `<p style="font-size:15px;line-height:24px;margin:0 0 8px 0;">Hi {{.RecipientHandle}},</p>
+<p style="font-size:15px;line-height:24px;margin:0 0 16px 0;">New activity on <span style="font-weight:500;">{{.Title}}</span>{{if .Repo}} in {{.Repo}}{{end}}:</p>
 <table width="100%" cellpadding="0" cellspacing="0" role="presentation" style="border-top:1px solid #e5e5e5;">
-  {{range .Groups}}
+  {{range .Events}}
   <tr>
     <td style="padding:12px 0;border-bottom:1px solid #e5e5e5;">
-      <a href="{{.URL}}" style="text-decoration:none;color:#0a0a0a;display:block;">
-        <table cellpadding="0" cellspacing="0" width="100%" role="presentation">
-          <tr>
-            <td style="width:16px;vertical-align:top;padding-top:2px;">
-              <img src="{{.IconURL}}" width="16" height="16" alt="" style="display:block;border:0;">
-            </td>
-            <td style="padding-left:8px;">
-              <p style="margin:0;font-size:13px;line-height:20px;color:#0a0a0a;"><span style="font-weight:500;">{{.Actor}}</span> {{.Phrase}}</p>
-              {{if .EntityRef}}<p style="margin:0;font-size:13px;line-height:20px;color:#737373;">{{.EntityRef}}</p>{{end}}
-            </td>
-          </tr>
-        </table>
-      </a>
+      <table cellpadding="0" cellspacing="0" width="100%" role="presentation">
+        <tr>
+          <td style="width:16px;vertical-align:top;padding-top:2px;">
+            <img src="{{.IconURL}}" width="16" height="16" alt="" style="display:block;border:0;">
+          </td>
+          <td style="padding-left:8px;">
+            <p style="margin:0;font-size:13px;line-height:20px;color:#0a0a0a;"><span style="font-weight:500;">{{.Actor}}</span> {{.Phrase}}</p>
+          </td>
+        </tr>
+      </table>
     </td>
   </tr>
   {{end}}
 </table>
-{{if .HasMore}}
 <p style="font-size:13px;line-height:20px;margin:16px 0 0 0;">
-  <a href="{{.NotificationsURL}}" style="color:#0a0a0a;text-decoration:underline;">View all {{.Count}} notifications</a>
+  <a href="{{.URL}}" style="color:#0a0a0a;text-decoration:underline;">View it on Tangled</a>
 </p>
-{{end}}
 <p style="font-size:13px;line-height:20px;margin:24px 0 0 0;">
   <a href="{{.SettingsURL}}" style="color:#525252;text-decoration:underline;">Manage notification settings</a>
 </p>`
 
-const digestMaxGroups = 10
-
-type digestGroup struct {
-	IconURL   string
-	Actor     string
-	Phrase    string
-	Header    string
-	EntityRef string
-	URL       string
+type threadEvent struct {
+	IconURL string
+	Actor   string
+	Phrase  string
+	Header  string
 }
 
-type digestData struct {
-	RecipientHandle  string
-	Count            int
-	Groups           []digestGroup
-	HasMore          bool
-	NotificationsURL string
-	SettingsURL      string
+type threadData struct {
+	RecipientHandle string
+	Title           string
+	Repo            string
+	Events          []threadEvent
+	URL             string
+	SettingsURL     string
 }
 
-func notifPhrase(n *models.Notification, repo string) string {
+type threadEmail struct {
+	subject, text, html string
+	headers             map[string]string
+}
+
+func notifPhrase(n *models.Notification) string {
 	switch n.Type {
 	case models.NotificationTypeIssueCreated:
-		return "opened an issue on " + repo
-	case models.NotificationTypeIssueCommented:
-		return "commented on an issue on " + repo
+		return "opened this issue"
 	case models.NotificationTypePullCreated:
-		return "created a PR on " + repo
-	case models.NotificationTypePullCommented:
-		return "commented on a PR on " + repo
+		return "opened this pull request"
+	case models.NotificationTypeIssueCommented, models.NotificationTypePullCommented:
+		return "commented"
 	case models.NotificationTypeIssueClosed:
-		return "closed an issue on " + repo
+		return "closed this issue"
 	case models.NotificationTypeIssueReopen:
-		return "reopened an issue on " + repo
+		return "reopened this issue"
 	case models.NotificationTypePullMerged:
-		return "merged a PR on " + repo
+		return "merged this pull request"
 	case models.NotificationTypePullClosed:
-		return "closed a PR on " + repo
+		return "closed this pull request"
 	case models.NotificationTypePullReopen:
-		return "reopened a PR on " + repo
+		return "reopened this pull request"
 	case models.NotificationTypeUserMentioned:
-		if n.EntityKind == models.EntityKindPull {
-			return "mentioned you on a pull request in " + repo
-		}
-		return "mentioned you on an issue in " + repo
+		return "mentioned you"
 	default:
-		return "updated " + repo
+		return "updated this"
 	}
-}
-
-func notifEntityRef(n *models.Notification) string {
-	return n.EntityTitle
 }
 
 func wordwrap(width int, indent, text string) string {
@@ -143,9 +132,21 @@ func wordwrap(width int, indent, text string) string {
 	return b.String()
 }
 
+// every email about one issue or pull points at the same root id, which mail
+// clients thread on. the root itself is never sent, so no id is ever reused
+func threadRoot(entityAt, domain string) string {
+	sum := sha256.Sum256([]byte(entityAt))
+	return "<thread." + hex.EncodeToString(sum[:16]) + "@" + domain + ">"
+}
+
+type emailSender interface {
+	Send(mailer.Message) error
+	Domain() string
+}
+
 type Dispatcher struct {
 	db        *deldb.DB
-	sender    *mailer.Sender
+	sender    emailSender
 	baseURL   string
 	assetsURL string
 	resolver  *idresolver.Resolver
@@ -157,7 +158,7 @@ type Dispatcher struct {
 	htmlTmpl *template.Template
 }
 
-func NewDispatcher(database *deldb.DB, sender *mailer.Sender, resend config.ResendConfig, baseURL string, resolver *idresolver.Resolver, logger *slog.Logger, dev bool) *Dispatcher {
+func NewDispatcher(database *deldb.DB, sender emailSender, resend config.ResendConfig, baseURL string, resolver *idresolver.Resolver, logger *slog.Logger, dev bool) *Dispatcher {
 	batchWait := 10 * time.Minute
 	interval := 5 * time.Minute
 	if dev {
@@ -173,8 +174,8 @@ func NewDispatcher(database *deldb.DB, sender *mailer.Sender, resend config.Rese
 		logger:    logger,
 		batchWait: batchWait,
 		interval:  interval,
-		textTmpl:  gotemplate.Must(gotemplate.New("digest-text").Funcs(gotemplate.FuncMap{"wrap": wordwrap}).Parse(digestTextTmpl)),
-		htmlTmpl:  template.Must(template.New("digest-body").Parse(digestBodyHTMLTmpl)),
+		textTmpl:  gotemplate.Must(gotemplate.New("thread-text").Funcs(gotemplate.FuncMap{"wrap": wordwrap}).Parse(threadTextTmpl)),
+		htmlTmpl:  template.Must(template.New("thread-body").Parse(threadBodyHTMLTmpl)),
 	}
 }
 
@@ -201,13 +202,13 @@ func (d *Dispatcher) dispatch(ctx context.Context) {
 		return
 	}
 	for _, did := range recipients {
-		if err := d.sendDigest(ctx, did, cutoff); err != nil {
-			d.logger.Error("email dispatcher: failed to send digest", "did", did, "err", err)
+		if err := d.sendPending(ctx, did, cutoff); err != nil {
+			d.logger.Error("email dispatcher: failed to send", "did", did, "err", err)
 		}
 	}
 }
 
-func (d *Dispatcher) sendDigest(ctx context.Context, recipientDid string, cutoff time.Time) error {
+func (d *Dispatcher) sendPending(ctx context.Context, recipientDid string, cutoff time.Time) error {
 	em, err := deldb.GetPrimaryEmail(d.db, recipientDid)
 	if err != nil || !em.Verified {
 		return nil
@@ -221,99 +222,109 @@ func (d *Dispatcher) sendDigest(ctx context.Context, recipientDid string, cutoff
 		return nil
 	}
 
-	handle := recipientDid
-	if id, err := d.resolver.ResolveIdent(ctx, recipientDid); err == nil && !id.Handle.IsInvalidHandle() {
-		handle = id.Handle.String()
+	handle := d.handle(ctx, recipientDid)
+
+	var order []string
+	byEntity := map[string][]*models.Notification{}
+	for _, n := range notifs {
+		if _, ok := byEntity[n.EntityAt]; !ok {
+			order = append(order, n.EntityAt)
+		}
+		byEntity[n.EntityAt] = append(byEntity[n.EntityAt], n)
 	}
 
-	subject, text, html, err := d.renderDigest(ctx, handle, notifs)
-	if err != nil {
-		return fmt.Errorf("render digest: %w", err)
-	}
+	var failed error
+	for _, entity := range order {
+		group := byEntity[entity]
+		slices.SortStableFunc(group, func(a, b *models.Notification) int { return a.Created.Compare(b.Created) })
 
-	// collect ids before sending so notifications arriving mid-send are not
-	// marked emailed.
-	ids := make([]int64, len(notifs))
-	for i, n := range notifs {
-		ids[i] = n.ID
-	}
+		mail, err := d.renderThread(ctx, handle, group)
+		if err != nil {
+			failed = fmt.Errorf("render %s: %w", entity, err)
+			continue
+		}
+		if err := d.sender.Send(mailer.Message{To: em.Address, Subject: mail.subject, Text: mail.text, Html: mail.html, Headers: mail.headers}); err != nil {
+			failed = fmt.Errorf("send %s: %w", entity, err)
+			continue
+		}
+		d.logger.Info("email dispatcher: sent", "did", recipientDid, "entity", entity, "notifications", len(group))
 
-	if err := d.sender.Send(em.Address, subject, text, html); err != nil {
-		return fmt.Errorf("send email: %w", err)
+		ids := make([]int64, len(group))
+		for i, n := range group {
+			ids[i] = n.ID
+		}
+		if err := deldb.MarkEmailed(d.db, ids); err != nil {
+			d.logger.Error("email dispatcher: failed to mark emailed", "did", recipientDid, "err", err)
+		}
 	}
-
-	d.logger.Info("email dispatcher: digest sent", "did", recipientDid, "notifications", len(notifs))
-
-	if err := deldb.MarkEmailed(d.db, ids); err != nil {
-		d.logger.Error("email dispatcher: failed to mark emailed", "did", recipientDid, "err", err)
-	}
-	return nil
+	return failed
 }
 
-func (d *Dispatcher) renderDigest(ctx context.Context, recipientHandle string, notifs []*models.Notification) (subject, text, html string, err error) {
-	count := len(notifs)
+func (d *Dispatcher) handle(ctx context.Context, did string) string {
+	if id, err := d.resolver.ResolveIdent(ctx, did); err == nil && !id.Handle.IsInvalidHandle() {
+		return id.Handle.String()
+	}
+	return did
+}
 
-	shown := notifs
-	if len(shown) > digestMaxGroups {
-		shown = shown[:digestMaxGroups]
+// group is one entity's notifications, oldest first
+func (d *Dispatcher) renderThread(ctx context.Context, recipientHandle string, group []*models.Notification) (mail threadEmail, err error) {
+	latest := group[len(group)-1]
+
+	repo := ""
+	if latest.RepoDid != "" {
+		repo = latest.RepoOwnerHandle(d.resolver)
+		if latest.RepoName != "" {
+			repo += "/" + latest.RepoName
+		}
+	}
+	title := latest.EntityTitle
+	if title == "" {
+		title = "an issue"
+		if latest.EntityKind == models.EntityKindPull {
+			title = "a pull request"
+		}
 	}
 
-	groups := make([]digestGroup, 0, len(shown))
-	for _, n := range shown {
-		actorHandle := n.ActorDid
-		if id, err2 := d.resolver.ResolveIdent(ctx, n.ActorDid); err2 == nil && !id.Handle.IsInvalidHandle() {
-			actorHandle = id.Handle.String()
-		}
-
-		repoStr := ""
-		if n.RepoDid != "" {
-			repoHandle := n.RepoOwnerHandle(d.resolver)
-			if n.RepoName != "" {
-				repoStr = repoHandle + "/" + n.RepoName
-			} else {
-				repoStr = repoHandle
-			}
-		}
-
-		phrase := notifPhrase(n, repoStr)
-		groups = append(groups, digestGroup{
-			IconURL:   d.assetsURL + n.Icon() + ".png",
-			Actor:     actorHandle,
-			Phrase:    phrase,
-			Header:    actorHandle + " " + phrase,
-			EntityRef: notifEntityRef(n),
-			URL:       d.baseURL + n.URL(d.resolver),
+	events := make([]threadEvent, 0, len(group))
+	for _, n := range group {
+		actor := d.handle(ctx, n.ActorDid)
+		phrase := notifPhrase(n)
+		events = append(events, threadEvent{
+			IconURL: d.assetsURL + n.Icon() + ".png",
+			Actor:   actor,
+			Phrase:  phrase,
+			Header:  actor + " " + phrase,
 		})
 	}
 
-	data := digestData{
-		RecipientHandle:  recipientHandle,
-		Count:            count,
-		Groups:           groups,
-		HasMore:          count > digestMaxGroups,
-		NotificationsURL: d.baseURL + "/notifications",
-		SettingsURL:      d.baseURL + "/settings/notifications",
+	data := threadData{
+		RecipientHandle: recipientHandle,
+		Title:           title,
+		Repo:            repo,
+		Events:          events,
+		URL:             d.baseURL + latest.URL(d.resolver),
+		SettingsURL:     d.baseURL + "/settings/notifications",
 	}
 
-	switch {
-	case count > digestMaxGroups:
-		subject = fmt.Sprintf("[%s] %d+ notifications", recipientHandle, digestMaxGroups)
-	case count == 1:
-		subject = fmt.Sprintf("[%s] 1 notification", recipientHandle)
-	default:
-		subject = fmt.Sprintf("[%s] %d notifications", recipientHandle, count)
+	// mail clients thread on matching subjects too, so this must not vary between emails
+	mail.subject = title
+	if repo != "" {
+		mail.subject = "[" + repo + "] " + title
 	}
+	root := threadRoot(latest.EntityAt, d.sender.Domain())
+	mail.headers = map[string]string{"In-Reply-To": root, "References": root}
 
 	var textBuf bytes.Buffer
 	if err = d.textTmpl.Execute(&textBuf, data); err != nil {
 		return
 	}
-	text = textBuf.String()
+	mail.text = textBuf.String()
 
 	var htmlBuf bytes.Buffer
 	if err = d.htmlTmpl.Execute(&htmlBuf, data); err != nil {
 		return
 	}
-	html = emailtemplate.Shell("Tangled notifications", htmlBuf.String(), d.assetsURL)
+	mail.html = emailtemplate.Shell(mail.subject, htmlBuf.String(), d.assetsURL)
 	return
 }

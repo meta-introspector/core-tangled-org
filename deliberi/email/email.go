@@ -16,6 +16,7 @@ type Email struct {
 	Text    string
 	Html    string
 	APIKey  string
+	Headers map[string]string
 }
 
 func SendEmail(email Email) error {
@@ -26,6 +27,7 @@ func SendEmail(email Email) error {
 		Subject: email.Subject,
 		Text:    email.Text,
 		Html:    email.Html,
+		Headers: email.Headers,
 	})
 	if err != nil {
 		return fmt.Errorf("error sending email: %w", err)
