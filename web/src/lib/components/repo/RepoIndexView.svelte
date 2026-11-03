@@ -115,6 +115,7 @@
 					icon={FolderTree}
 					headerClass="max-md:hidden"
 					bodyClass="-mx-1.5"
+					clamp
 				>
 					<FileTree
 						ownerHandle={repo.ownerHandle}
