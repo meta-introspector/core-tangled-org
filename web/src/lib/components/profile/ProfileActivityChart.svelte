@@ -175,10 +175,7 @@
 		monthIndex: number | null = null,
 		origin?: number
 	) => {
-		const entersPoint =
-			monthIndex !== null && monthIndex !== activeMonth && sweep.current === sweep.target;
-		if (metric && origin !== undefined && (metric !== hoveredMetric || entersPoint))
-			startSweep(origin);
+		if (metric && origin !== undefined && metric !== hoveredMetric) startSweep(origin);
 		hoveredMetric = metric;
 		activeMonth = monthIndex;
 	};
@@ -394,7 +391,7 @@
 								data-metric={metric.key}
 								data-month={monthIndex}
 								role="presentation"
-								onpointerenter={() => hover(metric.key, monthIndex, point.x)}
+								onpointerenter={() => hover(metric.key, monthIndex)}
 								onpointerleave={leave}
 								onclick={() => openPoint(monthIndex, metric.key)}
 							>
