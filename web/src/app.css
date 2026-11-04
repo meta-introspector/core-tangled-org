@@ -49,8 +49,13 @@ p > a {
 }
 
 :root {
-	--skullet-base: var(--color-background-muted);
-	--skullet-animation: pulse;
+	--skeleton-base: color-mix(in oklab, var(--color-foreground-default) 7%, transparent);
+	--skeleton-highlight: color-mix(in oklab, var(--color-background-default) 60%, transparent);
+
+	@variant dark {
+		--skeleton-base: color-mix(in oklab, var(--color-foreground-default) 3%, transparent);
+		--skeleton-highlight: color-mix(in oklab, var(--color-foreground-default) 6%, transparent);
+	}
 }
 
 [skullet-loading] img[loading="lazy"] {
