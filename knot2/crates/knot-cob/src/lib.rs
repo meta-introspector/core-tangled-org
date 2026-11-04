@@ -1465,7 +1465,7 @@ mod tests {
         let bound = checkpoint_stride(Names::SNAPSHOT_STRIDE, StateSize::new(total));
         assert!(
             tail.get() <= bound.get() && bound.get() < total,
-            "at boot time we'll only replay from the {:?} changes since last snapshot, bounded by stride of {:?}, not thru history of all {total}"
+            "at boot time we'll only replay from the {:?} changes since last snapshot, bounded by stride of {:?}, not thru history of all {total}",
             tail,
             bound
         );
