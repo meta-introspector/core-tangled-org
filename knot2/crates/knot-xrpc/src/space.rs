@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use axum::extract::State;
@@ -8,7 +9,7 @@ use knot_git::Repo;
 use knot_index::Resolved;
 use knot_record::chain;
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{RepoDid, UnixMicros, UnixSeconds};
+use knot_types::{AccountDid, Nsid, RepoDid, UnixMicros, UnixSeconds};
 use serde::{Deserialize, Serialize};
 
 use crate::atproto::EXPORT_FRAME_WINDOW;
@@ -171,19 +172,18 @@ pub(crate) async fn list_spaces<H: HttpTransport, C: Clock>(
 ) -> Result<Response, XrpcError> {
     // no repo is named so any audience the knot accepts works
     let viewer = state.reader(&headers, &method, &state.knot_repo).await?;
-    let spaces = match (viewer.syncer_verified_at(), viewer.account()) {
-        (Some(now), _) => state.index.covered_private_repos(now).map(|covered| {
-            covered
-                .live
-                .into_iter()
-                .map(|(repo, expiry)| (repo, Some(expiry)))
-                .collect()
-        }),
-        (None, Some(account)) => state
+    let Some(account) = viewer.account() else {
+        return Err(XrpcError::auth_required("listing spaces needs a login"));
+    };
+    // a did on any syncer list gets only the syncer view, its own private repos are skipped
+    let listing = state.index.repos_listing(account);
+    let spaces = if listing.is_empty() {
+        state
             .index
             .private_repos_of(account)
-            .map(|repos| repos.into_iter().map(|repo| (repo, None)).collect()),
-        (None, None) => return Err(XrpcError::auth_required("listing spaces needs a login")),
+            .map(|repos| repos.into_iter().map(|repo| (repo, None)).collect())
+    } else {
+        syncer_spaces(&state, account, listing, method.nsid())?
     };
     let Resolved::Ready(spaces) = spaces else {
         return Err(crate::reads::warming());
@@ -192,6 +192,37 @@ pub(crate) async fn list_spaces<H: HttpTransport, C: Clock>(
         spaces_page(spaces, params.cursor, params.limit.get()),
         state.byte_limits.response,
     )
+}
+
+fn syncer_spaces<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    syncer: &AccountDid,
+    listing: Vec<RepoDid>,
+    method: &Nsid,
+) -> Result<Resolved<Vec<(RepoDid, Option<UnixSeconds>)>>, XrpcError> {
+    let allowed: BTreeSet<RepoDid> = listing
+        .into_iter()
+        .filter(|repo| {
+            matches!(
+                state.index.syncer_on(repo, syncer),
+                Resolved::Ready(Some(entry)) if entry.allows(method)
+            )
+        })
+        .collect();
+    if allowed.is_empty() {
+        return Err(crate::syncer_refused(method));
+    }
+    Ok(state
+        .index
+        .covered_private_repos(state.now())
+        .map(|covered| {
+            covered
+                .live
+                .into_iter()
+                .filter(|(repo, _)| allowed.contains(repo))
+                .map(|(repo, expiry)| (repo, Some(expiry)))
+                .collect()
+        }))
 }
 
 fn spaces_page(

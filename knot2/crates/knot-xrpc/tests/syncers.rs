@@ -5,11 +5,12 @@ use knot_types::{AccountDid, RepoDid, Visibility};
 
 use common::{
     Answer, NO_DATE_OR_LENGTH, World, asked_as_missing, bearer_headers, bobbin, get_answer,
-    knot_service_did, nsid, owner, post_as, world_declaring,
+    get_with_headers, knot_service_did, nsid, owner, post_as, world_declaring,
 };
 
 const DESCRIBE: &str = "com.atproto.repo.describeRepo";
 const CREATE: &str = "com.atproto.repo.createRecord";
+const LIST_SPACES: &str = "org.tangled.space.listSpaces";
 
 async fn describe_as(world: &World, did: &RepoDid, actor: &AccountDid) -> Answer {
     let headers = bearer_headers(&nsid(DESCRIBE), actor, &knot_service_did());
@@ -18,7 +19,7 @@ async fn describe_as(world: &World, did: &RepoDid, actor: &AccountDid) -> Answer
 }
 
 #[tokio::test]
-async fn a_declared_syncer_reads_a_public_repo_like_anyone() {
+async fn a_syncer_reads_a_public_repo_like_anyone() {
     let world = world_declaring(&[DESCRIBE]);
     let open = world.fixture_repo("open", Visibility::Public);
     let (status, _, body) = describe_as(&world, &open, &bobbin()).await;
@@ -26,9 +27,10 @@ async fn a_declared_syncer_reads_a_public_repo_like_anyone() {
 }
 
 #[tokio::test]
-async fn a_declared_syncer_reads_a_private_repo_only_while_a_member_holds_a_lease() {
+async fn a_listed_syncer_reads_a_private_repo_only_while_a_member_holds_a_lease() {
     let world = world_declaring(&[DESCRIBE]);
     let hidden = world.fixture_repo("hidden", Visibility::Private);
+    world.list_default_syncers(&hidden);
 
     let private = asked_as_missing(
         &hidden,
@@ -49,11 +51,59 @@ async fn a_declared_syncer_reads_a_private_repo_only_while_a_member_holds_a_leas
 }
 
 #[tokio::test]
-async fn a_declared_syncer_is_refused_a_method_outside_its_list() {
+async fn a_listed_syncer_is_refused_a_method_outside_its_entry() {
     let world = world_declaring(&["com.atproto.sync.getRepo"]);
-    let open = world.fixture_repo("open", Visibility::Public);
-    let (status, _, body) = describe_as(&world, &open, &bobbin()).await;
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    world.list_default_syncers(&hidden);
+    let (status, _, body) = describe_as(&world, &hidden, &bobbin()).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+}
+
+#[tokio::test]
+async fn a_syncer_off_a_repos_list_gets_what_a_stranger_gets() {
+    let world = world_declaring(&[DESCRIBE]);
+    let listed = world.fixture_repo("listed", Visibility::Private);
+    let unlisted = world.fixture_repo("unlisted", Visibility::Private);
+    world.list_default_syncers(&listed);
+    for repo in [&listed, &unlisted] {
+        let (member, _, _) = describe_as(&world, repo, &owner()).await;
+        assert_eq!(member, StatusCode::OK);
+    }
+
+    let (status, _, body) = describe_as(&world, &listed, &bobbin()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let private = asked_as_missing(
+        &unlisted,
+        async |did| describe_as(&world, did, &bobbin()).await,
+        "a repo that doesn't list bobbin",
+    )
+    .await;
+    assert_ne!(private.0, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_syncer_lists_only_the_spaces_that_list_it() {
+    let world = world_declaring(&[DESCRIBE, LIST_SPACES]);
+    let listed = world.fixture_repo("listed", Visibility::Private);
+    let unlisted = world.fixture_repo("unlisted", Visibility::Private);
+    world.list_default_syncers(&listed);
+    for repo in [&listed, &unlisted] {
+        let (member, _, _) = describe_as(&world, repo, &owner()).await;
+        assert_eq!(member, StatusCode::OK);
+    }
+
+    let headers = bearer_headers(&nsid(LIST_SPACES), &bobbin(), &knot_service_did());
+    let (status, _, body) =
+        get_with_headers(&world, &format!("/xrpc/{LIST_SPACES}"), headers).await;
+    assert_eq!(status, StatusCode::OK);
+    let page: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    let spaces: Vec<&str> = page["spaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|space| space["uri"].as_str().unwrap())
+        .collect();
+    assert_eq!(spaces, vec![listed.as_str()]);
 }
 
 #[tokio::test]
@@ -75,9 +125,10 @@ async fn an_undeclared_service_did_is_a_stranger() {
 }
 
 #[tokio::test]
-async fn a_declared_syncer_cant_write_even_when_its_list_names_the_write() {
+async fn a_listed_syncer_cant_write_even_when_its_entry_names_the_write() {
     let world = world_declaring(&[DESCRIBE, CREATE]);
     let open = world.fixture_repo("open", Visibility::Public);
+    world.list_default_syncers(&open);
     let collection = common::ticket_collection();
     let (status, answer) = post_as(
         &world,

@@ -12,8 +12,8 @@ pub(crate) enum Who {
     Account(AccountDid, UnixSeconds),
     // a key only proves possession and anyone can publish it so each repo decides who it means
     Key(OfferedKey, UnixSeconds),
-    // a syncer reads public repos the same as anyone and never as a member
-    Syncer(ServiceDid, UnixSeconds),
+    // only reads the repo that listed it, and never as a member there
+    Syncer(ServiceDid, RepoDid, UnixSeconds),
     // reads only the repo whose manifest names it and needs no lease
     Spindle(ServiceDid),
 }
@@ -37,9 +37,13 @@ impl Viewer {
         Self(Who::Account(member.0.into_did(), verified_at))
     }
 
-    pub fn declared_syncer(syncer: DeclaredSyncer) -> Self {
-        let service = ServiceDid::from(syncer.0.did());
-        Self(Who::Syncer(service, syncer.0.verified_at()))
+    pub fn listed_syncer(syncer: ListedSyncer) -> Self {
+        let service = ServiceDid::from(syncer.proof.did());
+        Self(Who::Syncer(
+            service,
+            syncer.repo,
+            syncer.proof.verified_at(),
+        ))
     }
 
     pub fn repo_spindle(spindle: NamedSpindle) -> Self {
@@ -50,13 +54,6 @@ impl Viewer {
         match &self.0 {
             Who::Account(account, _) => Some(account),
             Who::Anonymous | Who::Key(..) | Who::Syncer(..) | Who::Spindle(..) => None,
-        }
-    }
-
-    pub fn syncer_verified_at(&self) -> Option<UnixSeconds> {
-        match &self.0 {
-            Who::Syncer(_, verified_at) => Some(*verified_at),
-            Who::Anonymous | Who::Account(..) | Who::Key(..) | Who::Spindle(..) => None,
         }
     }
 
@@ -100,10 +97,28 @@ impl NamedSpindle {
 pub struct Member(Authenticated);
 
 impl Member {
-    pub fn admit(proof: Authenticated, syncers: &Syncers) -> Result<Self, SyncerRefused> {
-        match syncers.get(proof.did()) {
-            None => Ok(Self(proof)),
-            Some(_) => Err(SyncerRefused),
+    pub fn admit(
+        proof: Authenticated,
+        index: &Index,
+        defaults: &Syncers,
+    ) -> Result<Self, SyncerRefused> {
+        let syncer =
+            defaults.get(proof.did()).is_some() || !index.repos_listing(proof.did()).is_empty();
+        if syncer {
+            Err(SyncerRefused)
+        } else {
+            Ok(Self(proof))
+        }
+    }
+
+    pub fn admit_for_repo(
+        proof: Authenticated,
+        index: &Index,
+        repo: &RepoDid,
+    ) -> Result<Self, SyncerRefused> {
+        match index.syncer_on(repo, proof.did()) {
+            Resolved::Ready(Some(_)) => Err(SyncerRefused),
+            Resolved::Ready(None) | Resolved::Warming => Ok(Self(proof)),
         }
     }
 
@@ -120,25 +135,36 @@ impl Member {
     }
 }
 
-pub struct DeclaredSyncer(Authenticated);
+pub struct ListedSyncer {
+    proof: Authenticated,
+    repo: RepoDid,
+}
 
 pub enum Admitted {
     Member(Member),
-    Syncer(DeclaredSyncer),
+    Syncer(ListedSyncer),
 }
 
 #[derive(Debug)]
 pub struct SyncerRefused;
 
 impl Admitted {
+    // a syncer is just an account on any repo that doesn't list it
     pub fn of(
         proof: Authenticated,
-        syncers: &Syncers,
+        index: &Index,
+        repo: Option<&RepoDid>,
         method: &Nsid,
     ) -> Result<Self, SyncerRefused> {
-        match syncers.get(proof.did()) {
+        let listed = repo.and_then(|repo| match index.syncer_on(repo, proof.did()) {
+            Resolved::Ready(Some(syncer)) => Some((repo.clone(), syncer)),
+            Resolved::Ready(None) | Resolved::Warming => None,
+        });
+        match listed {
             None => Ok(Self::Member(Member(proof))),
-            Some(syncer) if syncer.allows(method) => Ok(Self::Syncer(DeclaredSyncer(proof))),
+            Some((repo, syncer)) if syncer.allows(method) => {
+                Ok(Self::Syncer(ListedSyncer { proof, repo }))
+            }
             Some(_) => Err(SyncerRefused),
         }
     }

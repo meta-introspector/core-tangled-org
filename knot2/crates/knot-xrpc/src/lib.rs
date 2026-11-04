@@ -269,14 +269,14 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             },
             false => proof,
         };
-        match Admitted::of(proof, &self.syncers, method).map_err(|_| syncer_refused(method))? {
+        match Admitted::of(proof, &self.index, named, method).map_err(|_| syncer_refused(method))? {
             Admitted::Member(member) => Ok(Viewer::member(member)),
-            Admitted::Syncer(syncer) => Ok(Viewer::declared_syncer(syncer)),
+            Admitted::Syncer(syncer) => Ok(Viewer::listed_syncer(syncer)),
         }
     }
 
     fn refuse_syncer(&self, proof: Authenticated, method: &Nsid) -> Result<Member, XrpcError> {
-        Member::admit(proof, &self.syncers).map_err(|_| syncer_refused(method))
+        Member::admit(proof, &self.index, &self.syncers).map_err(|_| syncer_refused(method))
     }
 
     pub(crate) async fn authenticate(
@@ -305,7 +305,7 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             .verify_service_jwt_for_repo(&token, method.nsid(), repo)
             .await
             .map_err(map_verify_error)?;
-        self.refuse_syncer(proof, method.nsid())
+        Member::admit_for_repo(proof, &self.index, repo).map_err(|_| syncer_refused(method.nsid()))
     }
 
     // a bad token errors instead of reading as anonymous so the caller knows it's broken
@@ -517,7 +517,7 @@ fn spindle_reads(method: &Nsid) -> bool {
     SPINDLE_READS.contains(&method.as_str())
 }
 
-fn syncer_refused(method: &Nsid) -> XrpcError {
+pub(crate) fn syncer_refused(method: &Nsid) -> XrpcError {
     XrpcError::auth_required(format!(
         "method binding mismatch: token isn't allowed to call {method}"
     ))

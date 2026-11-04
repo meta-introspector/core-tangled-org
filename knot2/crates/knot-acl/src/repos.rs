@@ -140,8 +140,9 @@ fn reads_private(index: &Index, repo: &RepoDid, viewer: &Viewer) -> bool {
     let member = match viewer.who() {
         Who::Anonymous => return false,
         // syncer reads check the lease but never renew it
-        Who::Syncer(_, now) => {
-            return matches!(index.lease_covers(repo, *now), Resolved::Ready(true));
+        Who::Syncer(_, admitted, now) => {
+            return admitted == repo
+                && matches!(index.lease_covers(repo, *now), Resolved::Ready(true));
         }
         Who::Spindle(did) => {
             return matches!(index.spindle_of(repo), Resolved::Ready(Some(named)) if named == *did);
