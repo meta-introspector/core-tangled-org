@@ -10,6 +10,7 @@
 
 	interface Props {
 		repo: GitRepoInfo;
+		canPush: boolean;
 		/**
 		 * Overrides the SSH key lookup, for deterministic stories/tests or when preloaded.
 		 * Left unset in real usage, in which case it's figured out from the API.
@@ -17,10 +18,9 @@
 		hasSshKey?: boolean;
 	}
 
-	let { repo, hasSshKey }: Props = $props();
+	let { repo, canPush, hasSshKey }: Props = $props();
 
 	const auth = getAuth();
-	const isOwner = $derived(auth.currentDid === repo.ownerDid);
 	// same host rewrite as the clone urls
 	const sshHost = $derived(
 		(repo.knot === "knot1.tangled.sh" ? "tangled.org" : repo.knot)
@@ -34,10 +34,9 @@
 	// Only load on demand if hasSshKey was not provided
 	const keyStatus = createLoad(async (): Promise<boolean | undefined> => {
 		if (hasSshKey !== undefined) return hasSshKey;
-		const owner = isOwner;
 		const did = auth.currentDid;
 		const serviceUrl = auth.bobbinUrl;
-		if (!owner || !did) return undefined;
+		if (!canPush || !did) return undefined;
 		try {
 			const ctx = createBobbinClient({ serviceUrl });
 			const result = await count(ctx, "org.tangled.publicKey.countKeys", did);
@@ -67,7 +66,7 @@
 		)}</pre>
 {/snippet}
 
-{#if isOwner}
+{#if canPush}
 	{#if loadingKey}
 		<div class="pt-md pb-xl" aria-hidden="true"></div>
 	{:else if ownerHasKey}

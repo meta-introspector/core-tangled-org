@@ -26,6 +26,7 @@
 	import type { loadRepoIndex } from "#lib/server/repoIndex.ts";
 	import type { ImportState } from "#lib/api/repo.ts";
 	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
+	import { NO_ACCESS, type RepoAccess } from "#lib/api/access.ts";
 	import type { RepoInfo } from "#lib/components/repo/types.ts";
 
 	interface Props {
@@ -34,9 +35,17 @@
 		bobbinUrl: string;
 		pipelineStatuses?: Promise<CommitStatuses | undefined>;
 		importStatus?: ImportState | null;
+		access?: RepoAccess | Promise<RepoAccess>;
 	}
 
-	let { repo, data, bobbinUrl, pipelineStatuses, importStatus = null }: Props = $props();
+	let {
+		importStatus = null,
+		access = NO_ACCESS,
+		pipelineStatuses,
+		bobbinUrl,
+		data,
+		repo
+	}: Props = $props();
 
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}`);
 </script>
@@ -91,7 +100,7 @@
 					</div>
 				</div>
 			{:else if availability === "empty"}
-				<EmptyRepo {repo} />
+				<EmptyRepo {repo} canPush={(await access).canPush} />
 			{/if}
 		</Card>
 	{:else}

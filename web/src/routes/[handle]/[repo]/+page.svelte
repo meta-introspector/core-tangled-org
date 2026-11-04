@@ -69,6 +69,7 @@
 		{repo}
 		{data}
 		bobbinUrl={data.publicConfig.bobbinUrl}
+		access={data.viewerAccess}
 		{pipelineStatuses}
 		{importStatus}
 	/>

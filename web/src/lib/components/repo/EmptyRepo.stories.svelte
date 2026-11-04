@@ -26,7 +26,8 @@
 	parameters={owner}
 	args={{
 		hasSshKey: false,
-		repo: ownerRepo
+		repo: ownerRepo,
+		canPush: true
 	}}
 />
 <Story
@@ -34,13 +35,15 @@
 	parameters={owner}
 	args={{
 		hasSshKey: true,
-		repo: ownerRepo
+		repo: ownerRepo,
+		canPush: true
 	}}
 />
 <Story
 	name="Visitor"
 	parameters={{ auth: false }}
 	args={{
-		repo: otherRepo
+		repo: otherRepo,
+		canPush: false
 	}}
 />
