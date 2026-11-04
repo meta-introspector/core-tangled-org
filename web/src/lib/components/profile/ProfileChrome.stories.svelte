@@ -9,6 +9,17 @@
 	import { installPendingOnboarding } from "#storybook/pendingOnboarding.ts";
 	import { expectSteady, frame } from "#storybook/arrival.ts";
 	import OverviewTab from "#lib/components/profile/tabs/OverviewTab.svelte";
+	import RepoListTab from "#lib/components/profile/tabs/RepoListTab.svelte";
+	import {
+		sparseCounts,
+		sparseIdentity,
+		sparseProfile,
+		worstCaseCounts,
+		worstCaseIdentity,
+		worstCaseOrganizationProfile,
+		worstCaseProfile,
+		worstCaseRepos
+	} from "#fixtures/profileWorstCase.ts";
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import type {
 		ProfileActivityData,
@@ -158,6 +169,18 @@
 						{
 							did: identity.did,
 							handle: identity.handle,
+							grantedScopes: "atproto account:*?action=manage",
+							grantedAt: "2026-01-01T00:00:00.000Z"
+						},
+						{
+							did: worstCaseIdentity.did,
+							handle: worstCaseIdentity.handle,
+							grantedScopes: "atproto account:*?action=manage",
+							grantedAt: "2026-01-01T00:00:00.000Z"
+						},
+						{
+							did: sparseIdentity.did,
+							handle: sparseIdentity.handle,
 							grantedScopes: "atproto account:*?action=manage",
 							grantedAt: "2026-01-01T00:00:00.000Z"
 						}
@@ -564,5 +587,189 @@
 		activeTab="overview"
 		moderation={{ level: "warn", target: profileUri }}
 		{content}
+	/>
+</Story>
+
+{#snippet worstCaseContent()}
+	<OverviewTab
+		pinned={worstCaseRepos.slice(0, 4)}
+		{activity}
+		handle={worstCaseIdentity.handle}
+		actor={worstCaseIdentity.handle}
+	/>
+{/snippet}
+
+{#snippet worstCaseOrganizationContent()}
+	<OrganizationOverviewTab
+		pinned={worstCaseRepos.slice(0, 4)}
+		actor={worstCaseIdentity.handle}
+		repos={worstCaseCounts.repos}
+	/>
+{/snippet}
+
+{#snippet worstCaseReposContent()}
+	<RepoListTab
+		initialPage={1}
+		initial={worstCaseRepos.slice(0, 30)}
+		total={worstCaseCounts.repos}
+		did={worstCaseIdentity.did}
+		handle={worstCaseIdentity.handle}
+	/>
+{/snippet}
+
+{#snippet sparseOrganizationContent()}
+	<OrganizationOverviewTab pinned={[]} actor={sparseIdentity.handle} repos={sparseCounts.repos} />
+{/snippet}
+
+{#snippet sparseContent()}
+	<OverviewTab
+		pinned={[]}
+		activity={{
+			months: activity.months.map((month) => ({
+				...month,
+				commits: 0,
+				repos: [],
+				issues: [],
+				pulls: []
+			}))
+		}}
+		handle={sparseIdentity.handle}
+		actor={sparseIdentity.handle}
+	/>
+{/snippet}
+
+<Story name="Worst case user" asChild parameters={{ auth: true }}>
+	<ProfileChrome
+		identity={worstCaseIdentity}
+		profile={worstCaseProfile}
+		loadedCounts={worstCaseCounts}
+		notJoined={false}
+		bobbinUrl="https://bobbin.example.test"
+		activeTab="overview"
+		content={worstCaseContent}
+	/>
+</Story>
+
+<Story
+	name="Worst case own profile"
+	asChild
+	parameters={{ auth: { accounts: [worstCaseIdentity] } }}
+>
+	<ProfileChrome
+		identity={worstCaseIdentity}
+		profile={worstCaseProfile}
+		loadedCounts={worstCaseCounts}
+		notJoined={false}
+		bobbinUrl="https://bobbin.example.test"
+		activeTab="overview"
+		content={worstCaseContent}
+	/>
+</Story>
+
+<Story name="Worst case organization" asChild parameters={{ auth: true }}>
+	<ProfileChrome
+		identity={worstCaseIdentity}
+		profile={worstCaseOrganizationProfile}
+		loadedCounts={{ ...worstCaseCounts, followers: 0 }}
+		viewerFollowRkey={null}
+		notJoined={false}
+		bobbinUrl="https://bobbin.example.test"
+		delegationDid={tranquilDid}
+		activeTab="overview"
+		content={worstCaseOrganizationContent}
+	/>
+</Story>
+
+<Story
+	name="Worst case organization as controller"
+	asChild
+	parameters={{ auth: { respond: mintServiceAuth } }}
+>
+	<ProfileChrome
+		identity={worstCaseIdentity}
+		profile={worstCaseOrganizationProfile}
+		loadedCounts={worstCaseCounts}
+		viewerFollowRkey={null}
+		notJoined={false}
+		bobbinUrl="https://bobbin.example.test"
+		delegationDid={tranquilDid}
+		activeTab="overview"
+		content={worstCaseOrganizationContent}
+	/>
+</Story>
+
+<Story
+	name="Worst case repositories as controller"
+	asChild
+	parameters={{ auth: { respond: mintServiceAuth } }}
+>
+	<ProfileChrome
+		identity={worstCaseIdentity}
+		profile={worstCaseOrganizationProfile}
+		loadedCounts={worstCaseCounts}
+		viewerFollowRkey={null}
+		notJoined={false}
+		bobbinUrl="https://bobbin.example.test"
+		delegationDid={tranquilDid}
+		activeTab="repos"
+		content={worstCaseReposContent}
+	/>
+</Story>
+
+<Story name="Sparse user" asChild parameters={{ auth: true }}>
+	<ProfileChrome
+		identity={sparseIdentity}
+		profile={sparseProfile}
+		loadedCounts={sparseCounts}
+		notJoined={false}
+		bobbinUrl="https://bobbin.example.test"
+		activeTab="overview"
+		content={sparseContent}
+	/>
+</Story>
+
+<Story name="Sparse organization" asChild parameters={{ auth: true }}>
+	<ProfileChrome
+		identity={sparseIdentity}
+		profile={{ ...sparseProfile, isOrganization: true }}
+		loadedCounts={sparseCounts}
+		viewerFollowRkey={null}
+		notJoined={false}
+		bobbinUrl="https://bobbin.example.test"
+		delegationDid={tranquilDid}
+		activeTab="overview"
+		content={sparseOrganizationContent}
+	/>
+</Story>
+
+<Story name="Maxed out organization" asChild parameters={{ auth: { respond: mintServiceAuth } }}>
+	<ProfileChrome
+		identity={worstCaseIdentity}
+		profile={worstCaseOrganizationProfile}
+		loadedCounts={{ ...worstCaseCounts, followers: 1_284_567 }}
+		viewerFollowRkey={null}
+		notJoined={false}
+		bobbinUrl="https://bobbin.example.test"
+		delegationDid={tranquilDid}
+		activeTab="overview"
+		content={worstCaseOrganizationContent}
+	/>
+</Story>
+
+<Story
+	name="Sparse organization as controller"
+	asChild
+	parameters={{ auth: { respond: mintServiceAuth } }}
+>
+	<ProfileChrome
+		identity={sparseIdentity}
+		profile={{ ...sparseProfile, isOrganization: true }}
+		loadedCounts={sparseCounts}
+		viewerFollowRkey={null}
+		notJoined={false}
+		bobbinUrl="https://bobbin.example.test"
+		delegationDid={tranquilDid}
+		activeTab="overview"
+		content={sparseOrganizationContent}
 	/>
 </Story>
