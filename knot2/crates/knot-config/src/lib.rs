@@ -46,6 +46,8 @@ pub struct KnotConfig {
     #[config(nested)]
     pub keyfill: KeyfillConfig,
     #[config(nested)]
+    pub migrate: MigrateConfig,
+    #[config(nested)]
     pub resources: ResourcesConfig,
     #[config(nested)]
     pub homepage: HomepageConfig,
@@ -563,6 +565,13 @@ pub struct SocialConfig {
 }
 
 #[derive(Debug, Config)]
+pub struct MigrateConfig {
+    /// How many repos `knot migrate warm-up` builds concurrently.
+    #[config(env = "KNOT_MIGRATE_WIDTH", default = 4)]
+    pub width: u32,
+}
+
+#[derive(Debug, Config)]
 pub struct KeyfillConfig {
     #[config(env = "KNOT_KEYFILL_KEY_BUDGET_MIB", default = 64)]
     pub key_budget_mib: u32,
@@ -961,6 +970,10 @@ impl KnotConfig {
                 "social.foster_boot_width must be between 1 and 256",
             ),
             check(
+                (1..=MAX_MIGRATE_WIDTH).contains(&self.migrate.width),
+                "migrate.width must be between 1 and 256",
+            ),
+            check(
                 self.lfs.max_object_bytes > 0,
                 "lfs.max_object_bytes must be greater than zero",
             ),
@@ -1265,6 +1278,7 @@ const MAX_KEYFILL_BUDGET_MIB: u32 = 1024 * 1024;
 const MAX_WRITE_REFILL_MS: u64 = 60_000;
 
 const MAX_FOSTER_BOOT_WIDTH: u32 = 256;
+const MAX_MIGRATE_WIDTH: u32 = 256;
 
 const MAX_PLC_SWEEP_WIDTH: u32 = 64;
 
@@ -1519,6 +1533,7 @@ mod tests {
                 foster_ack_skip_origin_checks: false,
                 foster_liar_hydrant_url: String::new(),
             },
+            migrate: MigrateConfig { width: 4 },
             keyfill: KeyfillConfig {
                 key_budget_mib: 64,
                 ttl_secs: 3_600,

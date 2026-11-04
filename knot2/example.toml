@@ -565,6 +565,14 @@
 # Default value: 21600
 #reprieve_budget_secs = 21600
 
+[migrate]
+# How many repos `knot migrate warm-up` builds concurrently.
+#
+# Can also be specified via environment variable `KNOT_MIGRATE_WIDTH`.
+#
+# Default value: 4
+#width = 4
+
 [resources]
 # Can also be specified via environment variable `KNOT_MAX_THREADS`.
 # Default value: 0

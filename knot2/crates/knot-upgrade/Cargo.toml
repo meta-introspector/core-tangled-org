@@ -1,0 +1,32 @@
+[package]
+name = "knot-upgrade"
+version = "1.20.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+knot-types = { workspace = true }
+knot-git = { workspace = true }
+knot-record = { workspace = true }
+knot-cob = { workspace = true }
+knot-cobs = { workspace = true }
+knot-cob2 = { path = "../knot-cob2" }
+knot-runtime = { workspace = true }
+jacquard-common = { workspace = true }
+jacquard-repo = { workspace = true }
+serde_ipld_dagcbor = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+futures = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tempfile = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

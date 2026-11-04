@@ -1,6 +1,7 @@
 mod admin;
 mod allocator;
 mod doctor;
+mod migrate;
 
 #[global_allocator]
 static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
@@ -158,6 +159,11 @@ enum ConfiguredCommand {
     },
     /// Diagnose the knot.
     Doctor,
+    /// Migrate the knot's stores.
+    Migrate {
+        #[command(subcommand)]
+        command: migrate::MigrateCommand,
+    },
 }
 
 #[tokio::main]
@@ -184,6 +190,7 @@ async fn main() -> anyhow::Result<()> {
         Some(ConfiguredCommand::Validate { config_only }) => validate(&config, config_only),
         Some(ConfiguredCommand::Admin { command }) => admin::run(&config, command).await,
         Some(ConfiguredCommand::Doctor) => doctor::run(&config).await,
+        Some(ConfiguredCommand::Migrate { command }) => migrate::run(&config, command).await,
     }
 }
 
@@ -262,15 +269,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         );
     }
 
-    let knot_repo = knot_types::DidRkey::new(knot_did.as_str())
-        .with_context(|| {
-            format!(
-                "{} is a did:web with a port or a path, a development form that isn't valid \
-                 as a record key, so the knot account can't exist",
-                knot_did.as_str()
-            )
-        })
-        .map(|rkey| knot_types::RepoDid::from(&rkey))?;
+    let knot_repo = knot_repo(&knot_did)?;
 
     let key_pace = keyfill_pace(&config.keyfill);
     let budget = knot_index::KeyBudget::from_mib(config.keyfill.key_budget_mib as usize);
@@ -323,16 +322,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         .cloned()
         .context("at least one admin is configured")?;
 
-    let master_key = MasterKey::new(
-        base64::engine::general_purpose::STANDARD
-            .decode(
-                std::env::var(&config.secrets.master_key_env)
-                    .context("read master key from environment")?
-                    .trim(),
-            )
-            .context("decode master key as base64")?,
-    )
-    .context("master key from environment")?;
+    let master_key = master_key(&config)?;
     if !config.secrets.sealed_key_file.exists() {
         tracing::info!(
             path = %config.secrets.sealed_key_file.display(),
@@ -1139,6 +1129,31 @@ fn build_tls_setup(
         http3: tls.http3,
         internal,
     }))
+}
+
+fn knot_repo(knot_did: &knot_types::KnotId) -> anyhow::Result<knot_types::RepoDid> {
+    knot_types::DidRkey::new(knot_did.as_str())
+        .with_context(|| {
+            format!(
+                "{} is a did:web with a port or a path, a development form that isn't valid \
+                 as a record key, so the knot account can't exist",
+                knot_did.as_str()
+            )
+        })
+        .map(|rkey| knot_types::RepoDid::from(&rkey))
+}
+
+fn master_key(config: &knot_config::Validated) -> anyhow::Result<MasterKey> {
+    MasterKey::new(
+        base64::engine::general_purpose::STANDARD
+            .decode(
+                std::env::var(&config.secrets.master_key_env)
+                    .context("read master key from environment")?
+                    .trim(),
+            )
+            .context("decode master key as base64")?,
+    )
+    .context("master key from environment")
 }
 
 async fn shutdown_signal() {

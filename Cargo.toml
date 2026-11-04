@@ -68,6 +68,7 @@ knot-pack = { path = "knot2/crates/knot-pack" }
 knot-cob = { path = "knot2/crates/knot-cob" }
 knot-cob2 = { path = "knot2/crates/knot-cob2" }
 knot-cobs = { path = "knot2/crates/knot-cobs" }
+knot-upgrade = { path = "knot2/crates/knot-upgrade" }
 knot-index = { path = "knot2/crates/knot-index" }
 knot-keyfill = { path = "knot2/crates/knot-keyfill" }
 knot-cache = { path = "knot2/crates/knot-cache" }
