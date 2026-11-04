@@ -48,6 +48,15 @@ pub(crate) struct Entry {
     queued_at: UnixSeconds,
 }
 
+/// a repo's events to one spindle go out in order, other repos don't wait on them
+type Lane = (ServiceDid, RepoDid);
+
+impl Entry {
+    fn lane(&self) -> Lane {
+        (self.spindle.clone(), self.repo.clone())
+    }
+}
+
 struct Backoff {
     failures: u32,
     retry_at: Instant,
@@ -56,8 +65,8 @@ struct Backoff {
 struct Inner {
     entries: VecDeque<Entry>,
     next_id: u64,
-    backoff: HashMap<ServiceDid, Backoff>,
-    in_flight: HashSet<ServiceDid>,
+    backoff: HashMap<Lane, Backoff>,
+    in_flight: HashSet<Lane>,
     // only an entry's first attempt answers, a retry lands after the push output is gone
     pushers: HashMap<u64, oneshot::Sender<Option<String>>>,
     #[cfg(test)]
@@ -208,11 +217,10 @@ impl Outbox {
         }
     }
 
-    /// a spindle with nothing queued has nothing left to back off from
+    /// a lane with nothing queued has nothing left to back off from
     fn prune_backoff(inner: &mut Inner) {
-        let queued: HashSet<&ServiceDid> =
-            inner.entries.iter().map(|entry| &entry.spindle).collect();
-        inner.backoff.retain(|spindle, _| queued.contains(spindle));
+        let queued: HashSet<Lane> = inner.entries.iter().map(Entry::lane).collect();
+        inner.backoff.retain(|lane, _| queued.contains(lane));
     }
 
     pub fn queued(&self) -> Vec<(ServiceDid, serde_json::Value)> {
@@ -261,42 +269,41 @@ impl Outbox {
         }
     }
 
-    // only the oldest entry per spindle, so one spindle's events stay in order
+    // only the oldest entry per lane goes out because a repo's events stay in order
     fn claim_due(&self, now: Instant, wall: UnixSeconds) -> Vec<Entry> {
         let mut inner = self.inner.lock().expect("outbox lock isn't poisoned");
         self.expire(&mut inner, wall);
-        let mut seen = Vec::new();
+        let mut seen = HashSet::new();
         let mut due = Vec::new();
         for entry in &inner.entries {
-            if seen.contains(&&entry.spindle) {
-                continue;
-            }
-            seen.push(&entry.spindle);
+            let lane = entry.lane();
             let waiting = inner
                 .backoff
-                .get(&entry.spindle)
+                .get(&lane)
                 .is_some_and(|backoff| backoff.retry_at > now);
-            if !waiting && !inner.in_flight.contains(&entry.spindle) {
+            if !waiting && !inner.in_flight.contains(&lane) && !seen.contains(&lane) {
                 due.push(entry.clone());
             }
+            seen.insert(lane);
         }
         for entry in &due {
-            inner.in_flight.insert(entry.spindle.clone());
+            inner.in_flight.insert(entry.lane());
         }
         due
     }
 
-    /// a claimed entry that never settles keeps its spindle blocked for good
+    /// a claimed entry that never settles keeps its lane blocked for good
     fn settle(&self, entry: &Entry, result: Result<Option<String>, Failure>, now: Instant) {
         let mut inner = self.inner.lock().expect("outbox lock isn't poisoned");
-        inner.in_flight.remove(&entry.spindle);
+        let lane = entry.lane();
+        inner.in_flight.remove(&lane);
         if let Some(pusher) = inner.pushers.remove(&entry.id) {
             let _ = pusher.send(result.as_ref().ok().cloned().flatten());
         }
         match result {
             Ok(_) => {
                 inner.entries.retain(|queued| queued.id != entry.id);
-                inner.backoff.remove(&entry.spindle);
+                inner.backoff.remove(&lane);
                 self.persist(&mut inner);
             }
             Err(Failure {
@@ -324,26 +331,24 @@ impl Outbox {
                 );
                 let failures = inner
                     .backoff
-                    .get(&entry.spindle)
+                    .get(&lane)
                     .map_or(0, |backoff| backoff.failures)
                     .saturating_add(1);
                 let retry_at = now + backoff_delay(&self.limits, failures);
-                inner
-                    .backoff
-                    .insert(entry.spindle.clone(), Backoff { failures, retry_at });
+                inner.backoff.insert(lane, Backoff { failures, retry_at });
             }
         }
     }
 
     fn next_retry(&self) -> Option<Instant> {
         let inner = self.inner.lock().expect("outbox lock isn't poisoned");
+        let queued: HashSet<Lane> = inner.entries.iter().map(Entry::lane).collect();
         inner
             .backoff
             .iter()
-            .filter(|(spindle, _)| {
+            .filter(|(lane, _)| {
                 // a claimed one is waiting on its delivery, not on this timer
-                !inner.in_flight.contains(*spindle)
-                    && inner.entries.iter().any(|entry| &entry.spindle == *spindle)
+                !inner.in_flight.contains(*lane) && queued.contains(*lane)
             })
             .map(|(_, backoff)| backoff.retry_at)
             .min()
@@ -469,7 +474,22 @@ mod tests {
         enqueue_all(outbox, to, &[ref_name], now);
     }
 
-    fn enqueue_all(outbox: &Outbox, to: &str, ref_names: &[&str], now: i64) {
+    fn enqueue_all(
+        outbox: &Outbox,
+        to: &str,
+        ref_names: &[&str],
+        now: i64,
+    ) -> Vec<oneshot::Receiver<Option<String>>> {
+        enqueue_repo(outbox, to, "did:plc:squid", ref_names, now)
+    }
+
+    fn enqueue_repo(
+        outbox: &Outbox,
+        to: &str,
+        repo: &str,
+        ref_names: &[&str],
+        now: i64,
+    ) -> Vec<oneshot::Receiver<Option<String>>> {
         let events = ref_names
             .iter()
             .map(|name| {
@@ -481,10 +501,14 @@ mod tests {
             .collect();
         outbox.enqueue_all(
             &spindle(to),
-            &RepoDid::new("did:plc:squid").unwrap(),
+            &RepoDid::new(repo).unwrap(),
             events,
             UnixSeconds::new(now),
-        );
+        )
+    }
+
+    fn refs(due: &[Entry]) -> Vec<&str> {
+        due.iter().map(|entry| entry.ref_name.as_str()).collect()
     }
 
     fn doc(host: &str) -> HttpResponse {
@@ -587,15 +611,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let outbox = outbox(dir.path());
         let world = spindles(0, None);
-        let mut replies = outbox.enqueue_all(
-            &spindle(SPINDLE),
-            &RepoDid::new("did:plc:squid").unwrap(),
-            vec![(
-                "refs/heads/main".to_string(),
-                serde_json::json!({ "event": { "ref": "refs/heads/main" } }),
-            )],
-            UnixSeconds::new(START_SECS),
-        );
+        let mut replies = enqueue_all(&outbox, SPINDLE, &["refs/heads/main"], START_SECS);
         pump(&outbox, &world, Instant::now()).await;
         assert_eq!(
             replies.remove(0).await.unwrap(),
@@ -609,15 +625,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let outbox = outbox(dir.path());
         let world = spindles(1, None);
-        let mut replies = outbox.enqueue_all(
-            &spindle(SPINDLE),
-            &RepoDid::new("did:plc:squid").unwrap(),
-            vec![(
-                "refs/heads/main".to_string(),
-                serde_json::json!({ "event": { "ref": "refs/heads/main" } }),
-            )],
-            UnixSeconds::new(START_SECS),
-        );
+        let mut replies = enqueue_all(&outbox, SPINDLE, &["refs/heads/main"], START_SECS);
         let t0 = Instant::now();
         pump(&outbox, &world, t0).await;
         assert_eq!(replies.remove(0).await.unwrap(), None);
@@ -759,23 +767,79 @@ mod tests {
         enqueue(&outbox, OTHER, "refs/heads/fast-1", START_SECS);
         enqueue(&outbox, OTHER, "refs/heads/fast-2", START_SECS);
         let (t0, wall) = (Instant::now(), UnixSeconds::new(START_SECS));
-        let refs = |due: Vec<Entry>| -> Vec<String> {
-            due.into_iter().map(|entry| entry.ref_name).collect()
-        };
 
         let first = outbox.claim_due(t0, wall);
-        assert_eq!(
-            refs(first.clone()),
-            ["refs/heads/slow-1", "refs/heads/fast-1"]
-        );
+        assert_eq!(refs(&first), ["refs/heads/slow-1", "refs/heads/fast-1"]);
         outbox.settle(&first[1], Ok(None), t0);
 
         let second = outbox.claim_due(t0, wall);
         assert_eq!(
-            refs(second),
+            refs(&second),
             ["refs/heads/fast-2"],
             "the fast spindle moves on while the slow one is still in flight and keeps its order"
         );
+    }
+
+    #[test]
+    fn a_repo_the_spindle_keeps_failing_doesnt_hold_up_another_repos_pushes() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = outbox(dir.path());
+        let (stuck, squid) = ("did:plc:stuck", "did:plc:squid");
+        enqueue_repo(&outbox, SPINDLE, stuck, &["refs/heads/stuck"], START_SECS);
+        enqueue_repo(&outbox, SPINDLE, squid, &["refs/heads/a"], START_SECS);
+        let (t0, wall) = (Instant::now(), UnixSeconds::new(START_SECS));
+
+        let first = outbox.claim_due(t0, wall);
+        assert_eq!(refs(&first), ["refs/heads/stuck", "refs/heads/a"]);
+        outbox.settle(&first[0], Err(Failure::transient("500")), t0);
+        outbox.settle(&first[1], Ok(None), t0);
+
+        enqueue_repo(&outbox, SPINDLE, squid, &["refs/heads/b"], START_SECS);
+        assert_eq!(
+            refs(&outbox.claim_due(t0, wall)),
+            ["refs/heads/b"],
+            "the other repo's next push goes out while the stuck one backs off"
+        );
+        assert_eq!(outbox.next_retry(), Some(t0 + Duration::from_secs(1)));
+    }
+
+    #[test]
+    fn a_repos_events_wait_on_its_earlier_ones_in_flight_or_backing_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = outbox(dir.path());
+        enqueue(&outbox, SPINDLE, "refs/heads/first", START_SECS);
+        enqueue(&outbox, SPINDLE, "refs/heads/second", START_SECS);
+        let (t0, wall) = (Instant::now(), UnixSeconds::new(START_SECS));
+
+        let first = outbox.claim_due(t0, wall);
+        assert_eq!(refs(&first), ["refs/heads/first"]);
+        assert!(outbox.claim_due(t0, wall).is_empty(), "in flight");
+        outbox.settle(&first[0], Err(Failure::transient("down")), t0);
+        assert!(outbox.claim_due(t0, wall).is_empty(), "backing off");
+
+        let retry = outbox.claim_due(t0 + Duration::from_secs(1), wall);
+        assert_eq!(refs(&retry), ["refs/heads/first"]);
+        outbox.settle(&retry[0], Ok(None), t0);
+        assert_eq!(refs(&outbox.claim_due(t0, wall)), ["refs/heads/second"]);
+    }
+
+    #[test]
+    fn an_outbox_file_from_before_per_repo_ordering_still_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = serde_json::json!([{
+            "id": 7,
+            "spindle": SPINDLE,
+            "repo": "did:plc:squid",
+            "ref_name": "refs/heads/main",
+            "body": { "event": { "ref": "refs/heads/main" } },
+            "queued_at": START_SECS,
+        }]);
+        std::fs::write(dir.path().join(FILE), old.to_string()).unwrap();
+        let outbox = outbox(dir.path());
+        assert_eq!(queued_refs(&outbox), ["refs/heads/main"]);
+        let due = outbox.claim_due(Instant::now(), UnixSeconds::new(START_SECS));
+        assert_eq!(due[0].id, 7);
+        assert_eq!(outbox.inner.lock().unwrap().next_id, 8);
     }
 
     #[test]
