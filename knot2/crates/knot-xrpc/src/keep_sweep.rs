@@ -1,18 +1,15 @@
 use std::collections::BTreeSet;
-use std::io::Write as _;
 use std::sync::Arc;
 
 use futures::StreamExt as _;
 use knot_record::pull::{PATCH_COLLECTION, patch_collection};
 use knot_runtime::{Clock, HttpTransport};
+use knot_storage::{RepoKv as _, RepoKvKey, StorageError};
 use knot_types::{Oid, RecordAddress, RecordRkey, RepoDid};
 use tokio_util::sync::CancellationToken;
 
 use crate::error::XrpcError;
 use crate::{XrpcState, run_blocking};
-
-// "<rkey> <head>" per line. a patch head listed here is never retried
-const FAILED: &str = "tangled.keep.failed";
 
 struct Unpinned {
     address: RecordAddress,
@@ -31,9 +28,8 @@ pub async fn run<H: HttpTransport, C: Clock>(
         .into_iter()
         .filter(|repo| {
             state
-                .layout
-                .repo_path(repo)
-                .is_ok_and(|path| path.join(crate::handover::SETTLED).exists())
+                .repo_kv(repo)
+                .is_ok_and(|kv| crate::has(&kv, RepoKvKey::HandoverDone))
         })
         .collect();
     tracing::info!(
@@ -134,11 +130,15 @@ async fn unpinned<H: HttpTransport, C: Clock>(
     let state = Arc::clone(state);
     let repo = repo.clone();
     run_blocking(move || {
-        let path = state
-            .layout
-            .repo_path(&repo)
+        let kv = state
+            .repo_kv(&repo)
             .map_err(|error| XrpcError::internal(error.to_string()))?;
-        let failed = std::fs::read_to_string(path.join(FAILED)).unwrap_or_default();
+        let failed = kv
+            .get(RepoKvKey::KeepFailed)
+            .ok()
+            .flatten()
+            .and_then(|bytes| String::from_utf8(bytes).ok())
+            .unwrap_or_default();
         let failed: BTreeSet<&str> = failed.lines().collect();
         let found = crate::atproto::AtprotoRepo {
             did: repo.clone(),
@@ -220,22 +220,15 @@ async fn pin<H: HttpTransport, C: Clock>(
     .map_err(PinError::Retry)
 }
 
+// "<rkey> <head>" per line. ie. don't retry if patch head is here
 fn remember_failure<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     repo: &RepoDid,
     patch: &Unpinned,
-) -> std::io::Result<()> {
-    let path = state
-        .layout
-        .repo_path(repo)
-        .map_err(|error| std::io::Error::other(error.to_string()))?;
-    writeln!(
-        std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path.join(FAILED))?,
-        "{} {}",
-        patch.address.rkey().as_str(),
-        patch.head
-    )
+) -> Result<(), StorageError> {
+    let kv = state
+        .repo_kv(repo)
+        .map_err(|error| StorageError::Backend(error.to_string()))?;
+    let line = format!("{} {}\n", patch.address.rkey().as_str(), patch.head);
+    kv.append(RepoKvKey::KeepFailed, line.as_bytes())
 }

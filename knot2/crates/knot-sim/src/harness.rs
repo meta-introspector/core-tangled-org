@@ -667,7 +667,8 @@ fn write_history(repo: &Repo, did: &RepoDid) {
         new: tip,
     })
     .expect("create main");
-    repo.set_head(&main).expect("set head");
+    repo.set_head(&main.branch_name().expect("main becomes a branch name"))
+        .expect("set head");
 }
 
 pub fn write_pull(repo: &Repo, did: &RepoDid) -> (Oid, Oid) {

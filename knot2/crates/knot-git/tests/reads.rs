@@ -69,7 +69,7 @@ fn typed_reads_over_a_seeded_repo() {
     let blob_b = Oid::from_hex(&git(work, &["rev-parse", "HEAD:b.txt"])).unwrap();
 
     let head_ref = bare.head().expect("HEAD resolves");
-    assert_eq!(head_ref.name.as_str(), "refs/heads/main");
+    assert_eq!(head_ref.name.as_str(), "main");
     assert_eq!(head_ref.target, head);
 
     let commit = bare.find_commit(head).unwrap();
@@ -390,7 +390,7 @@ fn ref_topology_reads_are_total() {
             },
             |bare, _head| {
                 assert!(bare.head().is_none());
-                assert_eq!(bare.default_branch().unwrap().as_str(), "refs/heads/main");
+                assert_eq!(bare.default_branch().unwrap().as_str(), "main");
                 assert!(bare.references().unwrap().is_empty());
                 assert!(bare.branches().unwrap().is_empty());
                 assert!(bare.tags().unwrap().is_empty());
@@ -403,7 +403,7 @@ fn ref_topology_reads_are_total() {
             },
             |bare, head| {
                 assert!(bare.head().is_none());
-                assert!(bare.default_branch().is_none());
+                assert!(bare.default_branch().is_err());
                 let branches = bare.branches().unwrap();
                 assert_eq!(branches.len(), 1);
                 assert_eq!(branches[0].target, *head);
@@ -420,10 +420,7 @@ fn ref_topology_reads_are_total() {
             },
             |bare, _head| {
                 assert!(bare.head().is_none());
-                assert_eq!(
-                    bare.default_branch().unwrap().as_str(),
-                    "refs/heads/nursery"
-                );
+                assert_eq!(bare.default_branch().unwrap().as_str(), "nursery");
                 let branches = bare.branches().unwrap();
                 assert_eq!(branches.len(), 1);
                 assert_eq!(branches[0].name.as_str(), "refs/heads/main");

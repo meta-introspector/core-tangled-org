@@ -128,7 +128,12 @@ fn write_v0_advert(buf: &mut Vec<u8>, repo: &Repo) -> Result<(), PackError> {
         Some(head) => {
             pkt::write_data(
                 buf,
-                format!("{} HEAD\0{caps} symref=HEAD:{}\n", head.target, head.name).as_bytes(),
+                format!(
+                    "{} HEAD\0{caps} symref=HEAD:{}\n",
+                    head.target,
+                    head.name.head_ref()
+                )
+                .as_bytes(),
             )?;
             write_plain_refs(buf, &refs)?;
         }
@@ -278,7 +283,7 @@ fn ls_refs(repo: &Repo, lines: &[&[u8]]) -> Result<Vec<u8>, PackError> {
     {
         let mut line = format!("{} HEAD", head.target);
         if args.symrefs {
-            line.push_str(&format!(" symref-target:{}", head.name));
+            line.push_str(&format!(" symref-target:{}", head.name.head_ref()));
         }
         line.push('\n');
         pkt::write_data(&mut buf, line.as_bytes())?;

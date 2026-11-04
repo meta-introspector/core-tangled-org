@@ -3845,8 +3845,10 @@ async fn the_owner_moves_the_default_branch() {
 
     let repo = world.layout.open(&repo_did).unwrap();
     assert_eq!(
-        repo.default_branch().map(|name| name.as_str().to_string()),
-        Some("refs/heads/trunk".to_string()),
+        repo.default_branch()
+            .ok()
+            .map(|name| name.as_str().to_string()),
+        Some("trunk".to_string()),
         "HEAD now points at the requested branch"
     );
 }
@@ -3948,7 +3950,7 @@ async fn delete_branch_removes_a_branch_and_refuses_the_default() {
             })
             .unwrap();
         });
-    git.set_head(&RefName::new("refs/heads/main").unwrap())
+    git.set_head(&knot_types::BranchName::new("main").unwrap())
         .unwrap();
 
     assert_eq!(
@@ -4805,7 +4807,7 @@ mod fork_endpoints {
     }
 
     fn read_job(world: &World, did: &RepoDid) -> crate::imports::ImportJob {
-        crate::imports::ImportJob::read(&world.state.layout.repo_path(did).unwrap())
+        crate::imports::ImportJob::read(&world.state.repo_kv(did).unwrap())
             .unwrap()
             .unwrap()
     }
@@ -4816,7 +4818,7 @@ mod fork_endpoints {
             .layout
             .repo_path(did)
             .unwrap()
-            .join(crate::imports::SIDECAR);
+            .join("tangled.import.json");
         let mut job: serde_json::Value =
             serde_json::from_slice(&std::fs::read(&sidecar).unwrap()).unwrap();
         edit(&mut job);
@@ -4887,7 +4889,13 @@ mod fork_endpoints {
         let world = import_world();
         let (source_did, _) = kelp_source(&world, &[]).await;
         let source = world.layout.open(&source_did).unwrap();
-        source.set_head(&master_ref()).unwrap();
+        source
+            .set_head(
+                &master_ref()
+                    .branch_name()
+                    .expect("master becomes a branch name"),
+            )
+            .unwrap();
         let tip = advance(&source, &master_ref(), "reef.txt", "kelp forest\n", 1_000);
 
         let did = import_of(&world, &source_url(&RepoRkey::new("kelp").unwrap())).await;
@@ -4897,7 +4905,12 @@ mod fork_endpoints {
 
         crate::imports::run_one(&world.state, &did).await;
         let imported = world.layout.open(&did).unwrap();
-        assert_eq!(imported.head().unwrap().name, master_ref());
+        assert_eq!(
+            imported.head().unwrap().name,
+            master_ref()
+                .branch_name()
+                .expect("master becomes a branch name")
+        );
         assert_eq!(imported.find_ref(&master_ref()).unwrap(), Some(tip));
     }
 
@@ -5167,14 +5180,14 @@ mod fork_endpoints {
         let mut decoy = read_job(&world, &did);
         decoy.state = crate::imports::ImportState::Fetching;
         std::fs::write(
-            nested.join(crate::imports::SIDECAR),
+            nested.join("tangled.import.json"),
             serde_json::to_vec(&decoy).unwrap(),
         )
         .unwrap();
 
         assert_eq!(crate::imports::recover_jobs(&world.state), vec![did]);
         assert_eq!(
-            crate::imports::ImportJob::read(&nested)
+            crate::imports::ImportJob::read(&knot_git::SidecarKv::new(&nested))
                 .unwrap()
                 .unwrap()
                 .state,
@@ -5314,7 +5327,7 @@ mod fork_endpoints {
                 .unwrap(),
             Some(setup.tip)
         );
-        assert_eq!(fork.default_branch().unwrap().as_str(), "refs/heads/main");
+        assert_eq!(fork.default_branch().unwrap().as_str(), "main");
         assert_eq!(
             fork.origin_url(),
             Some(OriginUrl::new(format!(
@@ -5410,7 +5423,9 @@ mod fork_endpoints {
         let upstream_path = upstream_dir.path().join("uni.git");
         let upstream =
             Repo::create_with_format(&upstream_path, knot_types::ObjectFormat::SHA1).unwrap();
-        upstream.set_head(&main_ref()).unwrap();
+        upstream
+            .set_head(&main_ref().branch_name().expect("main becomes a branch name"))
+            .unwrap();
         advance(&upstream, &main_ref(), "reef.txt", "kelp forest\n", 1_000);
         let tip = advance(&upstream, &main_ref(), "tide.txt", "rock pool\n", 1_001);
 

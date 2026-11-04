@@ -19758,6 +19758,10 @@ rec {
             packageId = "knot-messages";
           }
           {
+            name = "knot-storage";
+            packageId = "knot-storage";
+          }
+          {
             name = "knot-types";
             packageId = "knot-types";
           }
@@ -20951,6 +20955,10 @@ rec {
           {
             name = "knot-secrets";
             packageId = "knot-secrets";
+          }
+          {
+            name = "knot-storage";
+            packageId = "knot-storage";
           }
           {
             name = "knot-types";

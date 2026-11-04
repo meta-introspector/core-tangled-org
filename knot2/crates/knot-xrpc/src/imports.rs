@@ -9,6 +9,7 @@ use knot_git::RefRecord;
 use knot_index::Resolved;
 use knot_pack::UpstreamRefs;
 use knot_runtime::{Clock, HttpTransport};
+use knot_storage::{RepoKv, RepoKvKey, StorageError};
 use knot_types::{ObjectFormat, Oid, RefName, RepoDid, UnixSeconds};
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
@@ -21,7 +22,6 @@ use crate::forks::{ForkSource, SourceKind};
 use crate::query::ValidatedQuery;
 use crate::reads::{json, repo_not_found, warming};
 
-pub(crate) const SIDECAR: &str = "tangled.import.json";
 pub(crate) const STATUS_ROUTE: &str = "/xrpc/org.tangled.repo.getImportStatus";
 
 // the real error quotes upstream urls and knot internals, so only owners and admins get it
@@ -128,16 +128,12 @@ pub(crate) struct ImportJob {
 impl ImportJob {
     // the sidecar is written only by this module, so a sidecar that doesn't decode was
     // truncated or edited outside; callers log it instead of treating the job as absent
-    pub(crate) fn read(repo_path: &Path) -> Option<Result<Self, serde_json::Error>> {
-        std::fs::read(repo_path.join(SIDECAR))
-            .ok()
-            .map(|bytes| serde_json::from_slice(&bytes))
+    pub(crate) fn read(kv: &dyn RepoKv) -> Option<Result<Self, serde_json::Error>> {
+        crate::read_json_sidecar(kv, RepoKvKey::ImportJob)
     }
 
-    fn write(&self, repo_path: &Path) -> std::io::Result<()> {
-        let staged = repo_path.join(format!("{SIDECAR}.tmp"));
-        std::fs::write(&staged, serde_json::to_vec(self)?)?;
-        std::fs::rename(&staged, repo_path.join(SIDECAR))
+    fn write(&self, kv: &dyn RepoKv) -> Result<(), StorageError> {
+        crate::write_json_sidecar(kv, RepoKvKey::ImportJob, self)
     }
 
     fn status(&self) -> &'static str {
@@ -182,10 +178,9 @@ pub(crate) async fn import_status<H: HttpTransport, C: Clock>(
         .as_ref()
         .is_some_and(|caller| caller.as_str() == owner.as_str() || state.admins.contains(caller));
     let job = state
-        .layout
-        .repo_path(&did)
+        .repo_kv(&did)
         .ok()
-        .and_then(|path| ImportJob::read(&path))
+        .and_then(|kv| ImportJob::read(&kv))
         .and_then(Result::ok);
     let out = StatusOut {
         status: job.as_ref().map(ImportJob::status),
@@ -231,9 +226,8 @@ pub(crate) fn stage(
     kind: SourceKind,
     refs: &UpstreamRefs,
 ) -> Result<(), crate::XrpcError> {
-    let repo_path = state
-        .layout
-        .repo_path(repo)
+    let kv = state
+        .repo_kv(repo)
         .map_err(|error| crate::XrpcError::internal(error.to_string()))?;
     let job = ImportJob {
         repo: repo.clone(),
@@ -245,7 +239,7 @@ pub(crate) fn stage(
         finished_at: None,
         error: None,
     };
-    job.write(&repo_path)
+    job.write(&kv)
         .map_err(|error| crate::XrpcError::internal(format!("writing import job: {error}")))
 }
 
@@ -260,22 +254,19 @@ pub(crate) async fn retry_failed<H: HttpTransport, C: Clock>(
     source: &SourceUrl,
     kind: SourceKind,
 ) -> Result<bool, crate::XrpcError> {
-    let repo_path = state
-        .layout
-        .repo_path(repo)
+    let kv = state
+        .repo_kv(repo)
         .map_err(|error| crate::XrpcError::internal(error.to_string()))?;
     {
         let _guard = state.cob_locks.repo(repo);
-        if !ImportJob::read(&repo_path).is_some_and(|job| job.is_ok_and(|job| retryable(job.state)))
-        {
+        if !ImportJob::read(&kv).is_some_and(|job| job.is_ok_and(|job| retryable(job.state))) {
             return Ok(false);
         }
     }
     let upstream = ForkSource::resolve(state, source).await?;
     {
         let _guard = state.cob_locks.repo(repo);
-        if !ImportJob::read(&repo_path).is_some_and(|job| job.is_ok_and(|job| retryable(job.state)))
-        {
+        if !ImportJob::read(&kv).is_some_and(|job| job.is_ok_and(|job| retryable(job.state))) {
             return Ok(false);
         }
         stage(state, repo, source, kind, &upstream.refs)?;
@@ -310,8 +301,8 @@ async fn populate_from<H: HttpTransport, C: Clock>(
 
 // the job keeps its previous on-disk state when this write fails, so the log line is the
 // only trace of the divergence
-fn persist(job: &ImportJob, repo_path: &Path) {
-    if let Err(error) = job.write(repo_path) {
+fn persist(job: &ImportJob, kv: &dyn RepoKv) {
+    if let Err(error) = job.write(kv) {
         tracing::error!(
             repo = %job.repo,
             %error,
@@ -320,11 +311,11 @@ fn persist(job: &ImportJob, repo_path: &Path) {
     }
 }
 
-fn fail(repo_path: &Path, job: &mut ImportJob, reason: String, now: UnixSeconds) {
+fn fail(kv: &dyn RepoKv, job: &mut ImportJob, reason: String, now: UnixSeconds) {
     job.state = ImportState::Failed;
     job.error = Some(reason);
     job.finished_at = Some(now);
-    persist(job, repo_path);
+    persist(job, kv);
 }
 
 pub(crate) fn hosted(state: &XrpcState<impl HttpTransport, impl Clock>, repo: &RepoDid) -> bool {
@@ -335,7 +326,7 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     repo: &RepoDid,
 ) {
-    let Ok(repo_path) = state.layout.repo_path(repo) else {
+    let Ok(kv) = state.repo_kv(repo) else {
         return;
     };
     let mut job = {
@@ -343,7 +334,7 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
         if !hosted(state, repo) {
             return;
         }
-        let mut job = match ImportJob::read(&repo_path) {
+        let mut job = match ImportJob::read(&kv) {
             Some(Ok(job)) => job,
             Some(Err(error)) => {
                 tracing::error!(
@@ -360,7 +351,7 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
         }
         job.state = ImportState::Fetching;
         job.error = None;
-        if let Err(error) = job.write(&repo_path) {
+        if let Err(error) = job.write(&kv) {
             tracing::error!(
                 repo = %job.repo,
                 %error,
@@ -398,11 +389,11 @@ pub(crate) async fn run_one<H: HttpTransport, C: Clock>(
                 job.state = ImportState::Partial;
                 job.error = Some(format!("{} lfs objects are still missing", missing.len()));
             }
-            persist(&job, &repo_path);
+            persist(&job, &kv);
             true
         }
         Err(error) => {
-            fail(&repo_path, &mut job, error.to_string(), now);
+            fail(&kv, &mut job, error.to_string(), now);
             false
         }
     };
@@ -438,7 +429,8 @@ pub(crate) fn recover_jobs(state: &XrpcState<impl HttpTransport, impl Clock>) ->
         .flat_map(|method| child_dirs(&method))
         .flat_map(|shard| child_dirs(&shard))
     {
-        let mut job = match ImportJob::read(&repo_path) {
+        let kv = knot_git::SidecarKv::new(&repo_path);
+        let mut job = match ImportJob::read(&kv) {
             Some(Ok(job)) => job,
             Some(Err(error)) => {
                 tracing::error!(
@@ -453,7 +445,7 @@ pub(crate) fn recover_jobs(state: &XrpcState<impl HttpTransport, impl Clock>) ->
         match job.state {
             ImportState::Queued => queued.push(job.repo.clone()),
             ImportState::Fetching => fail(
-                &repo_path,
+                &kv,
                 &mut job,
                 "the knot restarted while this repository was being fetched".to_string(),
                 now,

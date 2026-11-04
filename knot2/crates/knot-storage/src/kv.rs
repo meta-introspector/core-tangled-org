@@ -9,6 +9,16 @@ pub enum RepoKvKey {
     HandoverUnmarked,
 }
 
+impl RepoKvKey {
+    pub const ALL: [RepoKvKey; 5] = [
+        RepoKvKey::ImportJob,
+        RepoKvKey::HandoverJob,
+        RepoKvKey::HandoverDone,
+        RepoKvKey::KeepFailed,
+        RepoKvKey::HandoverUnmarked,
+    ];
+}
+
 pub trait RepoKv: Send + Sync {
     fn get(&self, key: RepoKvKey) -> Result<Option<Vec<u8>>, StorageError>;
 

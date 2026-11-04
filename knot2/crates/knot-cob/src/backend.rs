@@ -98,25 +98,26 @@ pub(crate) fn list_cobs(repo: &Repo) -> Result<Vec<(TypeName, CobId)>, CobError>
 }
 
 pub fn migrate_legacy_refs(repo: &Repo) -> Result<usize, CobError> {
-    let renamed = repo
+    let current: std::collections::BTreeMap<RefName, Oid> = repo
         .references()?
         .into_iter()
-        .filter_map(|record| {
-            let refname = record.name.as_str();
-            let modern = [COBS_PREFIX, CHECKPOINTS_PREFIX]
-                .into_iter()
-                .find_map(|prefix| {
-                    let rest = refname.strip_prefix(prefix)?;
-                    let (legacy, oid) = rest.rsplit_once('/')?;
-                    let modern = crate::modernized_type_of(&TypeName::new(legacy).ok()?)?;
-                    RefName::new(format!("{prefix}{}/{}", modern.as_str(), oid)).ok()
-                })?;
-            Some((record.name, modern, record.target))
-        })
-        .collect::<Vec<_>>();
-    let count = renamed.len();
-    repo.rename_references(renamed).map_err(CobError::from)?;
-    Ok(count)
+        .map(|record| (record.name, record.target))
+        .collect();
+    let (renamed, updates) = knot_git::rename_updates(&current, |name| {
+        let refname = name.as_str();
+        [COBS_PREFIX, CHECKPOINTS_PREFIX]
+            .into_iter()
+            .find_map(|prefix| {
+                let rest = refname.strip_prefix(prefix)?;
+                let (legacy, oid) = rest.rsplit_once('/')?;
+                let modern = crate::modernized_type_of(&TypeName::new(legacy).ok()?)?;
+                RefName::new(format!("{prefix}{}/{}", modern.as_str(), oid)).ok()
+            })
+    });
+    if !updates.is_empty() {
+        repo.update_refs(&updates)?;
+    }
+    Ok(renamed)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

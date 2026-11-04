@@ -1,14 +1,14 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 
 use gix::refs::transaction::{Change, LogChange, PreviousValue, RefEdit, RefLog};
 use gix::refs::{FullName, Target};
 use knot_cache::{Cache, Moka, Weight};
 use knot_storage::{
     AdvertScope, HeadRef, PackBudget, PackHash, RefClass, RefEpoch, RefGeneration, RefRecord,
-    RefUpdate, ReflogUpdate,
+    RefStore, RefUpdate, RefUpdateError, ReflogUpdate, StorableRepoDid, StorageError,
 };
 use knot_types::{BranchName, KnotId, ObjectFormat, Oid, OriginUrl, RefName, RepoDid, UnixSeconds};
 
@@ -59,10 +59,7 @@ struct RefState {
 
 type RefRegistry = Mutex<HashMap<PathBuf, Arc<RefState>>>;
 
-fn ref_registry() -> &'static RefRegistry {
-    static REGISTRY: OnceLock<RefRegistry> = OnceLock::new();
-    REGISTRY.get_or_init(|| Mutex::new(HashMap::new()))
-}
+static REF_REGISTRY: LazyLock<RefRegistry> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn next_epoch() -> RefEpoch {
     static EPOCH: AtomicU64 = AtomicU64::new(0);
@@ -70,7 +67,7 @@ fn next_epoch() -> RefEpoch {
 }
 
 fn ref_state(git_dir: &Path) -> Arc<RefState> {
-    let mut states = ref_registry()
+    let mut states = REF_REGISTRY
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner());
     Arc::clone(states.entry(git_dir.to_path_buf()).or_insert_with(|| {
@@ -83,7 +80,7 @@ fn ref_state(git_dir: &Path) -> Arc<RefState> {
 }
 
 fn forget_ref_state(git_dir: &Path) {
-    ref_registry()
+    REF_REGISTRY
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .remove(git_dir);
@@ -91,31 +88,28 @@ fn forget_ref_state(git_dir: &Path) {
 
 type AdvertCache = Moka<(RefEpoch, RefGeneration), Arc<Vec<RefRecord>>>;
 
-fn advert_cache() -> &'static Arc<AdvertCache> {
-    static CACHE: OnceLock<Arc<AdvertCache>> = OnceLock::new();
-    CACHE.get_or_init(|| {
-        let cache = Arc::new(Moka::by_weight(
-            Weight::new(knot_resource::advert_cache_bytes().get()),
-            |refs: &Arc<Vec<RefRecord>>| {
-                Weight::new(
-                    (refs.len() as u64)
-                        .max(1)
-                        .saturating_mul(ADVERT_BYTES_PER_REF),
-                )
-            },
-        ));
-        knot_cache::register(&cache);
-        cache
-    })
-}
+static ADVERT_CACHE: LazyLock<Arc<AdvertCache>> = LazyLock::new(|| {
+    let cache = Arc::new(Moka::by_weight(
+        Weight::new(knot_resource::advert_cache_bytes().get()),
+        |refs: &Arc<Vec<RefRecord>>| {
+            Weight::new(
+                (refs.len() as u64)
+                    .max(1)
+                    .saturating_mul(ADVERT_BYTES_PER_REF),
+            )
+        },
+    ));
+    knot_cache::register(&cache);
+    cache
+});
 
 pub fn repo_shard(did: &RepoDid) -> Result<PathBuf, GitError> {
-    knot_storage::StorableRepoDid::from_did(did)
+    StorableRepoDid::from_did(did)
         .map(|repo| shard_join(&repo))
         .map_err(|_| GitError::UnsafeRepoDid(did.as_str().to_string()))
 }
 
-fn shard_join(repo: &knot_storage::StorableRepoDid) -> PathBuf {
+fn shard_join(repo: &StorableRepoDid) -> PathBuf {
     let (method, shard, remainder) = repo.shard_parts();
     PathBuf::from(method).join(shard).join(remainder)
 }
@@ -129,13 +123,13 @@ fn knot_shard(knot: &KnotId) -> Result<PathBuf, GitError> {
 #[derive(Debug, Clone)]
 pub struct Layout {
     scan_path: PathBuf,
-    head: RefName,
+    head: BranchName,
     reserved: Option<PathBuf>,
     object_format: ObjectFormat,
 }
 
-fn default_head() -> RefName {
-    RefName::new(format!("{HEADS_PREFIX}main")).expect("refs/heads/main is valid ref name")
+fn default_head() -> BranchName {
+    BranchName::new("main").expect("main is a valid branch/bookmark name")
 }
 
 impl Layout {
@@ -149,7 +143,7 @@ impl Layout {
     }
 
     pub fn with_default_branch(mut self, branch: BranchName) -> Self {
-        self.head = branch.head_ref();
+        self.head = branch;
         self
     }
 
@@ -206,9 +200,7 @@ impl Layout {
 
     pub fn remove(&self, did: &RepoDid) -> Result<(), GitError> {
         let path = self.guarded_path(did)?;
-        if let Ok(repo) = Repo::open(&path) {
-            forget_ref_state(repo.git.git_dir());
-        }
+        forget_ref_state(&path);
         match std::fs::remove_dir_all(&path) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -415,21 +407,6 @@ impl Repo {
         Ok(())
     }
 
-    pub fn rename_references(
-        &self,
-        renames: impl IntoIterator<Item = (RefName, RefName, Oid)>,
-    ) -> Result<(), GitError> {
-        renames
-            .into_iter()
-            .try_for_each(|(legacy, modern, target)| {
-                self.set_reference(&modern, target)?;
-                self.update_ref(&RefUpdate::Delete {
-                    name: legacy,
-                    old: target,
-                })
-            })
-    }
-
     pub fn references(&self) -> Result<Vec<RefRecord>, GitError> {
         self.git
             .references()
@@ -556,7 +533,7 @@ impl Repo {
     }
 
     pub fn with_ref_lock<R>(&self, body: impl FnOnce() -> R) -> R {
-        let state = ref_state(self.git.git_dir());
+        let state = ref_state(&self.path);
         let _guard = state
             .lock
             .lock()
@@ -564,13 +541,13 @@ impl Repo {
         body()
     }
 
-    fn locked_value<R>(&self, body: impl FnOnce() -> R) -> R {
+    fn locked_value<R>(&self, body: impl FnOnce() -> R) -> (R, RefGeneration) {
         self.with_ref_lock(|| {
             let outcome = body();
-            let state = ref_state(self.git.git_dir());
-            let previous = RefGeneration::new(state.generation.fetch_add(1, Ordering::SeqCst));
-            advert_cache().invalidate(&(state.epoch, previous));
-            outcome
+            let state = ref_state(&self.path);
+            let previous = state.generation.fetch_add(1, Ordering::SeqCst);
+            ADVERT_CACHE.invalidate(&(state.epoch, RefGeneration::new(previous)));
+            (outcome, RefGeneration::new(previous + 1))
         })
     }
 
@@ -578,50 +555,47 @@ impl Repo {
         &self,
         body: impl FnOnce() -> Result<R, GitError>,
     ) -> Result<R, GitError> {
-        self.locked_value(body)
+        self.locked_value(body).0
     }
 
     pub fn with_ref_txn<R>(&self, body: impl FnOnce(&RefTxn<'_>) -> R) -> R {
-        self.locked_value(|| body(&RefTxn { repo: self }))
+        self.locked_value(|| body(&RefTxn { repo: self })).0
     }
 
-    pub fn set_head(&self, target: &RefName) -> Result<(), GitError> {
-        self.locked(|| self.set_head_locked(target))
+    pub fn set_head(&self, branch: &BranchName) -> Result<(), GitError> {
+        self.locked(|| self.set_head_locked(branch))
     }
 
     pub fn has_valid_head(&self) -> Result<bool, GitError> {
-        let Some(branch) = self.default_branch() else {
-            return Ok(false);
-        };
-        Ok(self.find_ref(&branch)?.is_some())
+        match self.default_branch() {
+            Ok(branch) => Ok(self.find_ref(&branch.head_ref())?.is_some()),
+            Err(_) => Ok(false),
+        }
     }
 
-    pub fn ensure_valid_head<'a>(
-        &self,
-        updates: &'a [RefUpdate],
-    ) -> Result<Option<&'a RefName>, GitError> {
+    pub fn ensure_valid_head(&self, updates: &[RefUpdate]) -> Result<Option<BranchName>, GitError> {
         if self.has_valid_head()? {
             return Ok(None);
         }
 
         let Some(branch) = updates
             .iter()
-            .map(RefUpdate::name)
-            .find(|name| name.as_str().starts_with("refs/heads/"))
+            .find_map(|update| update.name().branch_name())
         else {
             return Ok(None);
         };
 
-        self.set_head(branch)?;
+        self.set_head(&branch)?;
         Ok(Some(branch))
     }
 
-    fn set_head_locked(&self, target: &RefName) -> Result<(), GitError> {
-        let raw = target.as_str();
-        let target_name = FullName::try_from(raw).map_err(|error| GitError::Reference {
-            name: raw.to_string(),
-            message: error.to_string(),
-        })?;
+    fn set_head_locked(&self, branch: &BranchName) -> Result<(), GitError> {
+        let raw = format!("{HEADS_PREFIX}{}", branch.as_str());
+        let target_name =
+            FullName::try_from(raw.as_str()).map_err(|error| GitError::Reference {
+                name: raw.clone(),
+                message: error.to_string(),
+            })?;
         let edit = RefEdit {
             change: Change::Update {
                 log: LogChange {
@@ -718,12 +692,12 @@ impl Repo {
     }
 
     pub fn advertised_refs(&self) -> Result<Arc<Vec<RefRecord>>, GitError> {
-        let state = ref_state(self.git.git_dir());
+        let state = ref_state(&self.path);
         let key = (
             state.epoch,
             RefGeneration::new(state.generation.load(Ordering::SeqCst)),
         );
-        advert_cache()
+        ADVERT_CACHE
             .get_or_try_insert_with(key, || self.public_refs().map(Arc::new))
             .map_err(|error: Arc<GitError>| GitError::Backend(error.to_string()))
     }
@@ -784,16 +758,22 @@ impl Repo {
     pub fn head(&self) -> Option<HeadRef> {
         let target = self.git.head_id().ok()?.detach();
         Some(HeadRef {
-            name: self.default_branch()?,
+            name: self.default_branch().ok()?,
             target: Oid::from(target),
         })
     }
 
-    pub fn default_branch(&self) -> Option<RefName> {
-        let raw = self.git.head_name().ok()??.as_bstr().to_string();
-        RefName::new(raw)
+    pub fn default_branch(&self) -> Result<BranchName, GitError> {
+        let symbolic = self
+            .git
+            .head_name()
+            .map_err(|_| head_broken("HEAD brokey"))
+            .and_then(|symbolic| symbolic.ok_or_else(|| head_broken("HEAD is detached")))?;
+        RefName::new(symbolic.as_bstr().to_string())
             .ok()
             .filter(|name| RefClass::of(name).is_public())
+            .and_then(|name| name.branch_name())
+            .ok_or_else(|| head_broken("HEAD not tied to a branch"))
     }
 
     pub fn contains(&self, oid: Oid) -> bool {
@@ -926,9 +906,7 @@ impl Repo {
 
     fn updates_head_branch(&self, update: &RefUpdate) -> bool {
         !matches!(update, RefUpdate::Delete { .. })
-            && self
-                .default_branch()
-                .is_some_and(|head| head.as_str() == update.name().as_str())
+            && matches!(self.default_branch(), Ok(head) if head.head_ref() == *update.name())
     }
 
     pub fn update_ref(&self, update: &RefUpdate) -> Result<(), GitError> {
@@ -1025,7 +1003,7 @@ impl Repo {
         }
     }
 
-    fn reject_df_conflicts(&self, updates: &[RefUpdate]) -> Result<(), GitError> {
+    fn df_conflict(&self, updates: &[RefUpdate]) -> Result<Option<(RefName, String)>, GitError> {
         let creates: HashSet<&str> = updates
             .iter()
             .filter_map(|update| match update {
@@ -1040,23 +1018,40 @@ impl Repo {
                 _ => None,
             })
             .collect();
-        creates.iter().try_for_each(|name| {
-            match self.blocking_ancestor(name, &creates, &deletes)? {
-                Some(directory) => Err(GitError::AtomicRefs(format!(
-                    "d/f conflict: {directory} blocks {name}"
-                ))),
-                None => match self.blocked_leaf(name, &creates, &deletes)? {
-                    Some(leaf) => Err(GitError::AtomicRefs(format!(
-                        "d/f conflict: {name} blocks {leaf}"
-                    ))),
-                    None => Ok(()),
-                },
-            }
-        })
+        updates
+            .iter()
+            .filter(|update| matches!(update, RefUpdate::Create { .. }))
+            .map(|update| {
+                let name = update.name().as_str();
+                let conflict = match self.blocking_ancestor(name, &creates, &deletes)? {
+                    Some(directory) => Some((
+                        update.name().clone(),
+                        format!("d/f conflict: {directory} blocks {name}"),
+                    )),
+                    None => self.blocked_leaf(name, &creates, &deletes)?.map(|leaf| {
+                        (
+                            update.name().clone(),
+                            format!("d/f conflict: {name} blocks {leaf}"),
+                        )
+                    }),
+                };
+                Ok(conflict)
+            })
+            .collect::<Result<Vec<_>, GitError>>()
+            .map(|found| found.into_iter().flatten().next())
+    }
+
+    fn reject_df_conflicts(&self, updates: &[RefUpdate]) -> Result<(), GitError> {
+        self.df_conflict(updates)?
+            .map_or(Ok(()), |(_, reason)| Err(GitError::AtomicRefs(reason)))
     }
 
     fn update_refs_locked(&self, updates: &[RefUpdate]) -> Result<(), GitError> {
         self.reject_df_conflicts(updates)?;
+        self.apply_updates_locked(updates)
+    }
+
+    fn apply_updates_locked(&self, updates: &[RefUpdate]) -> Result<(), GitError> {
         let edits = updates
             .iter()
             .map(|update| {
@@ -1068,6 +1063,37 @@ impl Repo {
             .edit_references(edits)
             .map_err(|error| GitError::AtomicRefs(error.to_string()))?;
         self.persist_refs(updates.iter().map(RefUpdate::name))
+    }
+
+    fn cas_conflict(&self, update: &RefUpdate) -> Result<Option<RefName>, GitError> {
+        let current = self.find_ref(update.name())?;
+        Ok(match update {
+            RefUpdate::Create { name, .. } => current.is_some().then(|| name.clone()),
+            RefUpdate::Update { name, old, .. } | RefUpdate::Delete { name, old } => {
+                (current.as_ref() != Some(old)).then(|| name.clone())
+            }
+        })
+    }
+
+    fn update_store(&self, updates: &[RefUpdate]) -> Result<RefGeneration, RefUpdateError> {
+        let (outcome, generation) = self.locked_value(|| {
+            if let Some((name, reason)) = self.df_conflict(updates).map_err(storage_error)? {
+                return Err(RefUpdateError::Rejected { name, reason });
+            }
+            updates.iter().try_for_each(|update| {
+                self.cas_conflict(update)
+                    .map_err(storage_error)?
+                    .is_none()
+                    .then_some(())
+                    .ok_or_else(|| RefUpdateError::CasConflict {
+                        name: update.name().clone(),
+                    })
+            })?;
+            self.apply_updates_locked(updates)
+                .map_err(|error| RefUpdateError::Storage(storage_error(error)))?;
+            Ok(())
+        });
+        outcome.map(|()| generation)
     }
 }
 
@@ -1083,6 +1109,134 @@ impl RefTxn<'_> {
     pub fn update_refs(&self, updates: &[RefUpdate]) -> Result<(), GitError> {
         self.repo.update_refs_locked(updates)
     }
+}
+
+fn storage_error(error: GitError) -> StorageError {
+    StorageError::Backend(error.to_string())
+}
+
+fn head_broken(reason: &str) -> GitError {
+    GitError::Reference {
+        name: "HEAD".to_string(),
+        message: reason.to_string(),
+    }
+}
+
+pub struct RepoRefs {
+    repo: Arc<Mutex<Repo>>,
+}
+
+impl RepoRefs {
+    pub fn shared(repo: Repo) -> Self {
+        Self {
+            repo: Arc::new(Mutex::new(repo)),
+        }
+    }
+
+    pub fn with_repo<R>(&self, body: impl FnOnce(&Repo) -> R) -> R {
+        let guard = self
+            .repo
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        body(&guard)
+    }
+}
+
+impl RefStore for RepoRefs {
+    fn find(&self, name: &RefName) -> Result<Option<Oid>, StorageError> {
+        self.with_repo(|repo| repo.find_ref(name))
+            .map_err(storage_error)
+    }
+
+    fn list(&self) -> Result<Vec<RefRecord>, StorageError> {
+        self.with_repo(Repo::references).map_err(storage_error)
+    }
+
+    fn advertised(&self, scope: AdvertScope) -> Result<Vec<RefRecord>, StorageError> {
+        self.with_repo(|repo| repo.advertised_refs_for(scope))
+            .map_err(storage_error)
+    }
+
+    fn update(&self, updates: &[RefUpdate]) -> Result<RefGeneration, RefUpdateError> {
+        self.with_repo(|repo| repo.update_store(updates))
+    }
+
+    fn head(&self) -> Result<Option<HeadRef>, StorageError> {
+        Ok(self.with_repo(Repo::head))
+    }
+
+    fn set_head(&self, branch: &BranchName) -> Result<(), StorageError> {
+        self.with_repo(|repo| repo.set_head(branch))
+            .map_err(storage_error)
+    }
+
+    fn default_branch(&self) -> Result<BranchName, StorageError> {
+        self.with_repo(Repo::default_branch)
+            .map_err(|error| StorageError::Corruption(error.to_string()))
+    }
+
+    fn reflogs(&self, since: Option<UnixSeconds>) -> Result<Vec<ReflogUpdate>, StorageError> {
+        Ok(self.with_repo(|repo| {
+            repo.reflog_updates_since(since.unwrap_or_else(|| UnixSeconds::new(0)))
+        }))
+    }
+
+    fn cache_token(&self) -> (RefEpoch, RefGeneration) {
+        self.with_repo(|repo| {
+            let state = ref_state(&repo.path);
+            (
+                state.epoch,
+                RefGeneration::new(state.generation.load(Ordering::SeqCst)),
+            )
+        })
+    }
+}
+
+pub fn rename_updates(
+    current: &BTreeMap<RefName, Oid>,
+    modernize: impl Fn(&RefName) -> Option<RefName>,
+) -> (usize, Vec<RefUpdate>) {
+    let mut grouped: BTreeMap<RefName, (Oid, Vec<(RefName, Oid)>)> = BTreeMap::new();
+    current
+        .iter()
+        .filter_map(|(name, &old)| {
+            let modern = modernize(name)?;
+            Some((modern, name.clone(), old))
+        })
+        .for_each(|(modern, legacy, old)| {
+            grouped
+                .entry(modern)
+                .or_insert_with(|| (old, Vec::new()))
+                .1
+                .push((legacy, old));
+        });
+    let renamed = grouped
+        .values()
+        .map(|(_, legacies)| legacies.len())
+        .sum::<usize>();
+    let updates = grouped
+        .into_iter()
+        .flat_map(|(modern, (target, legacies))| {
+            let upsert = match current.get(&modern) {
+                None => Some(RefUpdate::Create {
+                    name: modern.clone(),
+                    new: target,
+                }),
+                Some(&extant) if extant == target => None,
+                Some(&extant) => Some(RefUpdate::Update {
+                    name: modern.clone(),
+                    old: extant,
+                    new: target,
+                }),
+            };
+            upsert.into_iter().chain(
+                legacies
+                    .into_iter()
+                    .map(|(name, old)| RefUpdate::Delete { name, old }),
+            )
+        })
+        .collect();
+    (renamed, updates)
 }
 
 #[cfg(test)]
@@ -1105,6 +1259,34 @@ mod tests {
         let layout = Layout::new(dir.path());
         let did = RepoDid::new("did:plc:squid").unwrap();
         (dir, layout, did)
+    }
+
+    fn create(name: RefName, new: &str) -> RefUpdate {
+        RefUpdate::Create {
+            name,
+            new: oid(new),
+        }
+    }
+
+    fn adjust(name: RefName, old: &str, new: &str) -> RefUpdate {
+        RefUpdate::Update {
+            name,
+            old: oid(old),
+            new: oid(new),
+        }
+    }
+
+    fn remove(name: RefName, old: &str) -> RefUpdate {
+        RefUpdate::Delete {
+            name,
+            old: oid(old),
+        }
+    }
+
+    fn trait_store() -> (tempfile::TempDir, Layout, RepoDid, RepoRefs) {
+        let (dir, layout, did) = repo();
+        let refs = RepoRefs::shared(layout.create(&did).unwrap());
+        (dir, layout, did, refs)
     }
 
     #[test]
@@ -1601,26 +1783,6 @@ mod tests {
             1,
             "delete after advertisement invalidates cached answer"
         );
-
-        drop(repo);
-        layout.remove(&did).unwrap();
-        let repo = layout.create(&did).unwrap();
-        repo.update_ref(&RefUpdate::Create {
-            name: RefName::new("refs/heads/new").unwrap(),
-            new: oid(B),
-        })
-        .unwrap();
-        let advertised = repo.advertised_refs().unwrap();
-        assert_eq!(
-            advertised.len(),
-            1,
-            "recreated repo advertises only its own ref"
-        );
-        assert_eq!(
-            advertised[0].name.as_str(),
-            "refs/heads/new",
-            "deleted repo's cached advertisement mustn't survive recreation at same path"
-        );
     }
 
     #[test]
@@ -1729,12 +1891,13 @@ mod tests {
             vec!["refs/heads/main".to_string()],
             "a client can't push to the chain, so the advertisement mustn't offer it"
         );
-        repo.set_head(&chain).unwrap();
-        assert_eq!(
-            repo.default_branch(),
-            None,
-            "a clone would follow HEAD to the chain, so default_branch must reject it"
+        std::fs::write(repo.path().join("HEAD"), b"ref: refs/atproto/commit\n").unwrap();
+        assert!(
+            repo.default_branch()
+                .is_err_and(|error| error.to_string().contains("follows no branch")),
+            "out-of-band state should be seen as corruption otherwise cloning would go all the way to HEAD"
         );
+        assert!(!repo.has_valid_head().unwrap());
         assert!(repo.head().is_none());
     }
 
@@ -1745,7 +1908,7 @@ mod tests {
 
         // newly created repo has "unborn" HEAD (pointing to refs/heads/main)
         assert!(!repo.has_valid_head().unwrap());
-        assert_eq!(repo.default_branch().unwrap().as_str(), "refs/heads/main");
+        assert_eq!(repo.default_branch().unwrap().as_str(), "main");
 
         // pushing non-branch ref (e.g. tag or atproto) must not update HEAD
         let non_branch = RefName::new("refs/tags/v1.0.0").unwrap();
@@ -1765,8 +1928,8 @@ mod tests {
         repo.update_refs(&master_updates).unwrap();
 
         let adopted = repo.ensure_valid_head(&master_updates).unwrap();
-        assert_eq!(adopted, Some(&master));
-        assert_eq!(repo.default_branch().unwrap().as_str(), "refs/heads/master");
+        assert_eq!(adopted, Some(BranchName::new("master").unwrap()));
+        assert_eq!(repo.default_branch().unwrap().as_str(), "master");
         assert!(repo.has_valid_head().unwrap());
         assert_eq!(repo.find_ref(&master).unwrap(), Some(oid(A)));
 
@@ -1779,7 +1942,7 @@ mod tests {
         repo.update_refs(&dev_updates).unwrap();
         let adopted_again = repo.ensure_valid_head(&dev_updates).unwrap();
         assert_eq!(adopted_again, None);
-        assert_eq!(repo.default_branch().unwrap().as_str(), "refs/heads/master");
+        assert_eq!(repo.default_branch().unwrap().as_str(), "master");
         assert!(repo.has_valid_head().unwrap());
     }
 
@@ -1897,7 +2060,7 @@ mod tests {
         let repo = layout
             .create(&RepoDid::new("did:plc:squid").unwrap())
             .unwrap();
-        assert_eq!(repo.default_branch().unwrap().as_str(), "refs/heads/trunk");
+        assert_eq!(repo.default_branch().unwrap().as_str(), "trunk");
     }
 
     #[test]
@@ -1964,6 +2127,98 @@ mod tests {
             refs.iter()
                 .all(|record| !record.name.as_str().starts_with("refs/cycle/")),
             "cyclic symref must be skipped, not resolved"
+        );
+    }
+
+    #[test]
+    fn bad_update_reveals_relevant_bad_ref_and_rolls_back() {
+        let (_dir, _layout, _did, refs) = trait_store();
+        let store: &dyn RefStore = &refs;
+        let main = head_ref();
+
+        store.update(&[create(main.clone(), A)]).unwrap();
+        assert!(matches!(
+            store.update(&[create(main.clone(), B)]),
+            Err(RefUpdateError::CasConflict { name }) if name == main
+        ));
+        assert!(matches!(
+            store.update(&[adjust(main.clone(), B, A)]),
+            Err(RefUpdateError::CasConflict { .. })
+        ));
+        assert!(matches!(
+            store.update(&[remove(main.clone(), B)]),
+            Err(RefUpdateError::CasConflict { .. })
+        ));
+
+        let other = RefName::new("refs/heads/other").unwrap();
+        assert!(matches!(
+            store.update(&[adjust(main.clone(), B, A), create(other.clone(), A)]),
+            Err(RefUpdateError::CasConflict { .. })
+        ));
+        assert_eq!(
+            store.find(&other).unwrap(),
+            None,
+            "some of stale batch, even if good, doesn't get applied"
+        );
+        assert_eq!(store.find(&main).unwrap(), Some(oid(A)));
+
+        let topic = RefName::new("refs/heads/topic").unwrap();
+        store.update(&[create(topic.clone(), A)]).unwrap();
+        let under = RefName::new("refs/heads/topic/edge").unwrap();
+        assert!(matches!(
+            store.update(&[create(under.clone(), B)]),
+            Err(RefUpdateError::Rejected { name, .. }) if name == under
+        ));
+        assert_eq!(store.find(&topic).unwrap(), Some(oid(A)));
+
+        let broad = RefName::new("refs/heads/whole").unwrap();
+        let nested = RefName::new("refs/heads/whole/nest").unwrap();
+        assert!(matches!(
+            store.update(&[create(broad.clone(), B), create(nested.clone(), B)]),
+            Err(RefUpdateError::Rejected { .. })
+        ));
+        assert_eq!(store.find(&broad).unwrap(), None);
+        assert_eq!(store.find(&nested).unwrap(), None);
+    }
+
+    #[test]
+    fn nuked_and_recreated_repo_appears_w_new_advert() {
+        let (_dir, layout, did, first) = trait_store();
+        let retired = {
+            let store: &dyn RefStore = &first;
+            let old = RefName::new("refs/heads/old").unwrap();
+            store.update(&[create(old, A)]).unwrap();
+            assert_eq!(store.advertised(AdvertScope::Upload).unwrap().len(), 1);
+            store.cache_token().0
+        };
+        let path = layout.repo_path(&did).unwrap();
+        let opened_by_path = RepoRefs::shared(Repo::open(&path).unwrap());
+        assert_eq!(opened_by_path.cache_token().0, retired);
+
+        layout.remove(&did).unwrap();
+        let second: &dyn RefStore = &RepoRefs::shared(layout.create(&did).unwrap());
+        let fresh = RefName::new("refs/heads/fresh").unwrap();
+        second.update(&[create(fresh.clone(), B)]).unwrap();
+
+        assert_ne!(
+            second.cache_token().0,
+            retired,
+            "recreation of new repo with same DID still creates new epoch"
+        );
+        assert_ne!(
+            opened_by_path.cache_token().0,
+            retired,
+            "path that opens handle should have same dir's state. therefore shouldn't have nuked epoch"
+        );
+        assert_eq!(
+            second
+                .advertised(AdvertScope::Upload)
+                .unwrap()
+                .iter()
+                .map(|record| record.name.as_str())
+                .collect::<Vec<_>>(),
+            vec![fresh.as_str()],
+            "nuked repo doesn't have their cache staying around"
         );
     }
 }

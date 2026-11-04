@@ -110,8 +110,9 @@ pub fn clear_staging(path: &Path) {
         return;
     };
     let (hidden, pre_hidden) = (staging_prefix(name), pre_hidden_staging_prefix(name));
+    let legacy = format!("{name}.tmp");
     let now = SystemTime::now();
-    remove_matching(parent, &[&hidden, &pre_hidden], |entry| {
+    remove_matching(parent, &[&hidden, &pre_hidden, &legacy], |entry| {
         abandoned(entry, now)
     });
 }
@@ -292,13 +293,16 @@ mod tests {
         let target = dir.path().join("packed-refs");
         let crashed = dir.path().join(".packed-refs.knot-tmp.4242.7");
         let pre_hidden = dir.path().join("packed-refs.knot-tmp.4242.8");
+        let legacy = dir.path().join("packed-refs.tmp.4242.9");
         let in_flight = dir.path().join(".packed-refs.knot-tmp.4243.0");
         std::fs::write(&crashed, b"left by a crashed run").unwrap();
         std::fs::write(&pre_hidden, b"left beside the target by an older build").unwrap();
+        std::fs::write(&legacy, b"left by sidecar-era writers").unwrap();
         std::fs::write(&in_flight, b"another process is mid-write").unwrap();
         let aged = STAGING_REAP_AFTER + Duration::from_secs(60);
         age(&crashed, aged);
         age(&pre_hidden, aged);
+        age(&legacy, aged);
 
         atomic_write_bytes(&target, b"fresh", FileMode::Inherited).unwrap();
 
@@ -309,6 +313,10 @@ mod tests {
         assert!(
             !pre_hidden.exists(),
             "moving staging under a dot mustn't strand the temps the previous naming left"
+        );
+        assert!(
+            !legacy.exists(),
+            ".tmp stage of sidecar era writings should be nuked"
         );
         assert!(
             in_flight.exists(),

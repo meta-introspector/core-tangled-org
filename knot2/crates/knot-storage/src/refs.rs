@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use knot_types::{Oid, RefName, RefTransition, UnixSeconds};
+use knot_types::{BranchName, Oid, RefName, RefTransition, UnixSeconds};
 
 use crate::{RefEpoch, RefGeneration, StorageError};
 
@@ -12,7 +12,7 @@ pub struct RefRecord {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeadRef {
-    pub name: RefName,
+    pub name: BranchName,
     pub target: Oid,
 }
 
@@ -128,9 +128,9 @@ pub trait RefStore: Send + Sync {
 
     fn head(&self) -> Result<Option<HeadRef>, StorageError>;
 
-    fn set_head(&self, name: &RefName) -> Result<(), StorageError>;
+    fn set_head(&self, branch: &BranchName) -> Result<(), StorageError>;
 
-    fn default_branch(&self) -> RefName;
+    fn default_branch(&self) -> Result<BranchName, StorageError>;
 
     fn reflogs(&self, since: Option<UnixSeconds>) -> Result<Vec<ReflogUpdate>, StorageError>;
 
@@ -197,12 +197,12 @@ mod tests {
             Ok(None)
         }
 
-        fn set_head(&self, _name: &RefName) -> Result<(), StorageError> {
+        fn set_head(&self, _branch: &BranchName) -> Result<(), StorageError> {
             Ok(())
         }
 
-        fn default_branch(&self) -> RefName {
-            RefName::new("refs/heads/main").unwrap()
+        fn default_branch(&self) -> Result<BranchName, StorageError> {
+            Ok(BranchName::new("main").unwrap())
         }
 
         fn reflogs(&self, since: Option<UnixSeconds>) -> Result<Vec<ReflogUpdate>, StorageError> {

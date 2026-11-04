@@ -69,6 +69,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use http::request::Parts;
 use http::{HeaderMap, HeaderValue, StatusCode, header::AUTHORIZATION};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 
@@ -83,6 +84,7 @@ use knot_maintenance::MaintenanceHandle;
 use knot_resource::Slots;
 use knot_runtime::{Clock, Entropy, HttpTransport};
 use knot_secrets::SealedStore;
+use knot_storage::{RepoKv, RepoKvKey, StorageError};
 use knot_types::{
     AccountDid, AdmissionPolicy, AppviewEndpoint, ClonePath, ContributionPolicy, KnotHostname,
     KnotId, KnotServiceUrl, Nsid, OwnerDid, OwnerRef, RepoDid, UnixSeconds,
@@ -234,6 +236,13 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         UnixSeconds::new((self.atproto.now().get() / 1_000_000) as i64)
     }
 
+    pub(crate) fn repo_kv(
+        &self,
+        repo: &RepoDid,
+    ) -> Result<knot_git::SidecarKv, knot_git::GitError> {
+        self.layout.repo_path(repo).map(knot_git::SidecarKv::new)
+    }
+
     pub(crate) fn knot_authority(&self) -> &str {
         self.knot_service_url.authority()
     }
@@ -346,6 +355,30 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             .await
             .map_err(map_verify_error)
     }
+}
+pub(crate) fn read_json_sidecar<T: DeserializeOwned>(
+    kv: &dyn RepoKv,
+    key: RepoKvKey,
+) -> Option<Result<T, serde_json::Error>> {
+    kv.get(key)
+        .ok()
+        .flatten()
+        .map(|bytes| serde_json::from_slice(&bytes))
+}
+
+pub(crate) fn write_json_sidecar<T: Serialize>(
+    kv: &dyn RepoKv,
+    key: RepoKvKey,
+    value: &T,
+) -> Result<(), StorageError> {
+    kv.put(
+        key,
+        &serde_json::to_vec(value).map_err(|error| StorageError::Backend(error.to_string()))?,
+    )
+}
+
+pub(crate) fn has(kv: &dyn RepoKv, key: RepoKvKey) -> bool {
+    kv.get(key).is_ok_and(|value| value.is_some())
 }
 
 fn map_verify_error(error: AtprotoError) -> XrpcError {

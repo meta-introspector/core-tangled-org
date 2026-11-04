@@ -1876,7 +1876,7 @@ async fn set_default_branch_moves_head_and_the_refs_record_and_rejects_a_missing
     let repo = world.layout.open(&did).unwrap();
     assert_eq!(
         repo.default_branch().unwrap().as_str(),
-        "refs/heads/release",
+        "release",
         "the default head moved to the requested branch"
     );
     let record = get_json(
@@ -1983,7 +1983,7 @@ async fn create_mints_a_did_plc_repo_with_the_requested_default_branch() {
     let repo = world.layout.open(&did).unwrap();
     assert_eq!(
         repo.default_branch().unwrap().as_str(),
-        "refs/heads/trunk",
+        "trunk",
         "the requested default branch became HEAD"
     );
 }

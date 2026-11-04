@@ -5504,6 +5504,7 @@ dependencies = [
  "knot-git",
  "knot-messages",
  "knot-runtime",
+ "knot-storage",
  "knot-types",
  "knot-workflow",
  "serde_json",
@@ -5745,6 +5746,7 @@ dependencies = [
  "async-trait",
  "knot-types",
  "parking_lot",
+ "proptest",
  "thiserror 2.0.18",
 ]
 
@@ -5817,6 +5819,7 @@ dependencies = [
  "knot-resource",
  "knot-runtime",
  "knot-secrets",
+ "knot-storage",
  "knot-types",
  "lexicons",
  "parking_lot",

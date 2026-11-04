@@ -342,7 +342,7 @@ pub(crate) fn apply_source_refs(
     let head = refs
         .head_symref
         .as_ref()
-        .filter(|head| head.as_str().starts_with("refs/heads/"))
+        .and_then(|head| head.branch_name())
         .or_else(|| {
             refs.head_target.and_then(|target| {
                 refs.refs
@@ -350,11 +350,11 @@ pub(crate) fn apply_source_refs(
                     .find(|record| {
                         record.name.as_str().starts_with("refs/heads/") && record.target == target
                     })
-                    .map(|record| &record.name)
+                    .and_then(|record| record.name.branch_name())
             })
         });
     if let Some(head) = head {
-        repo.set_head(head)?;
+        repo.set_head(&head)?;
     }
     // the appview's fork links read the upstream, so an import must not set it
     if kind == SourceKind::Fork {

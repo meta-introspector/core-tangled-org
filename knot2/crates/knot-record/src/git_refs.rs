@@ -42,17 +42,10 @@ impl RefsRecord {
 }
 
 pub fn desired_record(repo: &Repo) -> Result<BTreeMap<MstKey, RecordBody>, ChainError> {
-    let default_branch = repo
-        .default_branch()
-        .and_then(|name| {
-            name.as_str()
-                .strip_prefix("refs/heads/")
-                .and_then(|short| BranchName::new(short).ok())
-        })
-        .unwrap_or_else(|| {
-            BranchName::new(DEFAULT_DEFAULT_BRANCH)
-                .expect("the default default branch is a valid branch name")
-        });
+    let default_branch = repo.default_branch().unwrap_or_else(|_| {
+        BranchName::new(DEFAULT_DEFAULT_BRANCH)
+            .expect("the default default branch is a valid branch name")
+    });
     let mut served = repo.public_refs()?;
     served.sort_by(|left, right| left.name.as_str().cmp(right.name.as_str()));
     let refs = served

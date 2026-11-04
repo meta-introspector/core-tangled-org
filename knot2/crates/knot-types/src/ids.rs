@@ -553,13 +553,11 @@ impl RefName {
     pub fn branch_name(&self) -> Option<BranchName> {
         self.0
             .strip_prefix("refs/heads/")
-            .map(|name| BranchName(name.to_string()))
+            .and_then(parse_branch_name)
     }
 
     pub fn tag_name(&self) -> Option<TagName> {
-        self.0
-            .strip_prefix("refs/tags/")
-            .map(|name| TagName(name.to_string()))
+        self.0.strip_prefix("refs/tags/").and_then(parse_tag_name)
     }
 }
 
@@ -1431,6 +1429,21 @@ mod tests {
         assert!(BranchName::new("feature/x").is_ok());
         assert!(BranchName::new("bad..name").is_err());
         assert!(BranchName::new("").is_err());
+    }
+
+    #[test]
+    fn too_long_branch_name_never_even_constructs() {
+        let long = RefName::new(format!("refs/heads/{}", "a".repeat(245))).unwrap();
+        assert!(
+            long.branch_name().is_none(),
+            "definitely doesn't construct a branch with stupid name"
+        );
+        assert!(BranchName::new("a".repeat(245)).is_err());
+        let fitting = RefName::new(format!("refs/heads/{}", "a".repeat(244))).unwrap();
+        assert_eq!(
+            fitting.branch_name().map(|name| name.as_str().to_string()),
+            Some("a".repeat(244))
+        );
     }
 
     #[test]

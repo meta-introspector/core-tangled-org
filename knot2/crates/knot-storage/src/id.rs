@@ -141,26 +141,6 @@ mod tests {
     }
 
     #[test]
-    fn bad_did_byebye() {
-        [
-            "did:plc:....",
-            "did:web:..",
-            "did:plc:.",
-            "did:plc:..anything",
-            "did:plc:a/b",
-            "did:web:a\\b",
-            "did:plc:a\0b",
-        ]
-        .into_iter()
-        .for_each(|raw| {
-            assert!(
-                raw.parse::<StorableRepoDid>().is_err(),
-                "{raw} mustn't become a StorableRepoDid or else we have a security hole"
-            );
-        });
-    }
-
-    #[test]
     fn good_did_goes_in_comes_back_out() {
         let repo = id("did:web:oyster.cafe");
         assert_eq!(repo.did().as_str(), "did:web:oyster.cafe");
@@ -179,17 +159,6 @@ mod tests {
         let repo = id("did:web:OYSTER.cafe");
         assert_eq!(repo.did().as_str(), "did:web:oyster.cafe");
         assert_eq!(repo.shard_parts(), ("web", "oy", "ster.cafe"));
-    }
-
-    #[test]
-    fn from_did_fn_only_should_run_shard_check() {
-        let did = RepoDid::new("did:plc:limpet").unwrap();
-        assert_eq!(
-            StorableRepoDid::from_did(&did).unwrap().did().as_str(),
-            "did:plc:limpet"
-        );
-        let hostile = RepoDid::new("did:plc:....").unwrap();
-        assert!(StorableRepoDid::from_did(&hostile).is_err());
     }
 
     #[test]

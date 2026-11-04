@@ -4,6 +4,7 @@ mod bitmap;
 mod error;
 #[cfg(feature = "instrument")]
 pub mod instrument;
+mod kv;
 mod maintenance;
 mod objects;
 mod patch;
@@ -23,6 +24,7 @@ pub use knot_storage::{
     AdvertScope, Filter, HeadRef, PackBudget, PackHash, RefClass, RefEpoch, RefGeneration,
     RefRecord, RefUpdate, ReflogUpdate, TreeDepth,
 };
+pub use kv::SidecarKv;
 pub use maintenance::{PackRefsReport, ReflogReport};
 pub use objects::{
     BlobReader, Commit, CommitChangeId, CommitDepth, CommitRange, Comparison, Deepen, EntryKind,
@@ -46,7 +48,9 @@ pub use reads::{
     AnnotatedTag, BlameHunk, BranchInfo, BranchTip, LastCommit, LogLimit, LogSkip, PathEntry,
     SizedEntry, Submodule, TagInfo,
 };
-pub use repo::{Layout, PackfileUri, PackfileUrl, RefTxn, Repo, is_branch, repo_shard};
+pub use repo::{
+    Layout, PackfileUri, PackfileUrl, RefTxn, Repo, RepoRefs, is_branch, rename_updates, repo_shard,
+};
 pub use staging::{INCOMING_PREFIX, Staging};
 
 #[doc(hidden)]

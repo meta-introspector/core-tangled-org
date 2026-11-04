@@ -398,7 +398,7 @@ pub fn local_refs(source: &Repo, prefixes: &[&str]) -> Result<UpstreamRefs, Fetc
     let head = source.head();
     Ok(UpstreamRefs {
         object_format: source.object_format(),
-        head_symref: head.as_ref().map(|head| head.name.clone()),
+        head_symref: head.as_ref().map(|head| head.name.head_ref()),
         head_target: head.map(|head| head.target),
         refs,
     })

@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use knot_git::{RefClass, RefUpdate, Repo};
+use knot_git::{RefClass, RefUpdate, Repo, RepoRefs};
 use knot_record::chain;
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{RefName, RepoDid, UnixSeconds};
+use knot_storage::{RefStore, RefUpdateError, StorageError};
+use knot_types::{Oid, RefName, RepoDid, UnixSeconds};
 
 use crate::XrpcState;
 use crate::git::KEEP_PREFIX;
@@ -21,6 +22,10 @@ pub enum MigrateError {
     Frames(#[from] crate::firehose::UnstampedFrames),
     #[error("the signing key wouldn't load for the legacy sweep: {0}")]
     Key(#[from] knot_secrets::SecretsError),
+    #[error(transparent)]
+    Storage(#[from] StorageError),
+    #[error(transparent)]
+    RefUpdate(#[from] RefUpdateError),
 }
 
 const LEGACY_COLLECTIONS: [&str; 4] = [
@@ -67,11 +72,12 @@ fn swept_repo<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     repo: &RepoDid,
 ) -> Result<usize, MigrateError> {
-    let git = state.layout.open(repo)?;
-    Ok(knot_cob::migrate_legacy_refs(&git)?
-        + normalize_keep_refs(&git)?
-        + drop_hidden_refs(&git)?
-        + sweep_legacy_records(state, &git, repo)?)
+    let refs = RepoRefs::shared(state.layout.open(repo)?);
+    let mut swept = refs.with_repo(knot_cob::migrate_legacy_refs)?;
+    swept += normalize_keep_refs(&refs)?;
+    swept += refs.with_repo(drop_hidden_refs)?;
+    swept += refs.with_repo(|git| sweep_legacy_records(state, git, repo))?;
+    Ok(swept)
 }
 
 fn sweep_legacy_records<H: HttpTransport, C: Clock>(
@@ -103,18 +109,17 @@ fn sweep_legacy_records<H: HttpTransport, C: Clock>(
     Ok(chunks.len())
 }
 
-fn normalize_keep_refs(git: &Repo) -> Result<usize, MigrateError> {
-    let renamed: Vec<_> = git
-        .references()?
+fn normalize_keep_refs(refs: &RepoRefs) -> Result<usize, MigrateError> {
+    let current: BTreeMap<RefName, Oid> = refs
+        .list()?
         .into_iter()
-        .filter_map(|record| {
-            let modern = normalized_keep_name(&record.name)?;
-            Some((record.name, modern, record.target))
-        })
+        .map(|record| (record.name, record.target))
         .collect();
-    let count = renamed.len();
-    git.rename_references(renamed)?;
-    Ok(count)
+    let (renamed, updates) = knot_git::rename_updates(&current, normalized_keep_name);
+    if !updates.is_empty() {
+        refs.update(&updates)?;
+    }
+    Ok(renamed)
 }
 
 fn drop_hidden_refs(git: &Repo) -> Result<usize, MigrateError> {

@@ -190,7 +190,8 @@ pub fn write_history(repo: &Repo, spec: HistorySpec) -> Oid {
         new: tip,
     })
     .expect("create main");
-    repo.set_head(&main).expect("set head");
+    repo.set_head(&main.branch_name().expect("main becomes a branch name"))
+        .expect("set head");
 
     tip
 }

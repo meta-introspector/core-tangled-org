@@ -190,6 +190,20 @@ impl From<knot_git::GitError> for XrpcError {
     }
 }
 
+impl From<knot_storage::StorageError> for XrpcError {
+    fn from(error: knot_storage::StorageError) -> Self {
+        use knot_storage::StorageError;
+        let message = error.to_string();
+        match error {
+            StorageError::CasConflict | StorageError::LockContention => Self::conflict(message),
+            StorageError::NotFound(_) => Self::not_found(message),
+            StorageError::QuotaExceeded => Self::request_too_large(message),
+            StorageError::Unsupported(_) | StorageError::Corruption(_) => Self::internal(message),
+            StorageError::Backend(_) => Self::internal(message),
+        }
+    }
+}
+
 impl From<knot_record::chain::ChainError> for XrpcError {
     fn from(error: knot_record::chain::ChainError) -> Self {
         use knot_record::chain::ChainError;

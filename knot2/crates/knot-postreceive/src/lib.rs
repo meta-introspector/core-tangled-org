@@ -1,5 +1,6 @@
-use knot_git::{EntryKind, RefUpdate, Repo};
+use knot_git::{EntryKind, RefUpdate, Repo, RepoRefs};
 use knot_messages::{PushMessages, UrlKey};
+use knot_storage::RefStore as _;
 use knot_types::{
     AccountDid, AppviewEndpoint, BranchName, ChangedFiles, Handle, Listing, Oid, OriginUrl,
     OwnerDid, RefName, RefTransition, RepoDid, RepoPath, RepoRkey,
@@ -125,12 +126,14 @@ fn pull_request_message(
     repo_did: &RepoDid,
 ) -> Option<Vec<String>> {
     let branch = branch_short(name)?;
-    let default_ref = repo.default_branch()?;
-    let default = branch_short(&default_ref)?;
+    let default = repo.default_branch().ok()?;
     if branch == default {
         return None;
     }
-    repo.find_ref(&default_ref).ok().flatten()?;
+    RepoRefs::shared(Repo::open(repo.path()).ok()?)
+        .find(&default.head_ref())
+        .ok()
+        .flatten()?;
 
     let url = match repo.origin_url() {
         Some(remote) => fork_pull_url(

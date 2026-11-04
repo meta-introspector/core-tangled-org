@@ -29,6 +29,7 @@ use knot_record::manifest::ManifestMeta;
 use knot_runtime::{
     Clock, HttpLimits, HttpRequest, HttpTransport, PublicKeyBytes, ReqwestHttp, Signature, Signer,
 };
+use knot_storage::{RepoKv as _, RepoKvKey};
 use knot_types::crypto::{KeyCodec, PublicKey as CryptoKey};
 use knot_types::{
     AccountDid, ActorId, CobId, ContributionPolicy, MstKey, Nsid, OwnerDid, RecordAddress,
@@ -54,7 +55,6 @@ const MAX_RECORDS_PER_REQUEST: usize = 200;
 const LIAR_UNMARK_ROUTE: &str = "/xrpc/org.tangled.foster.adminUnmarkLiarAccount";
 const LIAR_UNMARK_LXM: &str = "org.tangled.foster.adminUnmarkLiarAccount";
 const LIAR_UNMARK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
-const LIAR_RELEASED: &str = "tangled.handover.unmarked";
 
 #[derive(Clone, Debug)]
 pub struct LiarHydrant {
@@ -1413,16 +1413,15 @@ async fn liar_released<H: HttpTransport, C: Clock>(
     repo: &RepoDid,
 ) -> bool {
     if state
-        .layout
-        .repo_path(repo)
-        .is_ok_and(|path| path.join(LIAR_RELEASED).exists())
+        .repo_kv(repo)
+        .is_ok_and(|kv| crate::has(&kv, RepoKvKey::HandoverUnmarked))
     {
         return true;
     }
     match tokio::time::timeout(LIAR_UNMARK_TIMEOUT, release_liar(state, liar, repo)).await {
         Ok(Ok(())) => {
-            if let Ok(path) = state.layout.repo_path(repo)
-                && let Err(error) = std::fs::write(path.join(LIAR_RELEASED), b"")
+            if let Ok(kv) = state.repo_kv(repo)
+                && let Err(error) = kv.put(RepoKvKey::HandoverUnmarked, b"")
             {
                 tracing::warn!(
                     repo = %repo,

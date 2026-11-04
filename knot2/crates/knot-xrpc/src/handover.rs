@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
-use std::path::Path;
 use std::sync::Arc;
 
 use axum::Json;
@@ -19,6 +18,7 @@ use knot_index::Resolved;
 use knot_lfs::{ClaimedSize, LfsOid, LfsStore, Pool, UploadAdmission};
 use knot_record::chain;
 use knot_runtime::{Clock, HttpRequest, HttpTransport, Signer};
+use knot_storage::{RepoKv, RepoKvKey, StorageError};
 use knot_types::{
     ActorId, BlobCid, ChangeId, CobId, ObjectFormat, Oid, RecordAddress, RecordCid, RepoDid,
     Sha256Digest, Tid, TypeName, UnixMicros, UnixSeconds,
@@ -35,8 +35,6 @@ use crate::{decode, run_blocking};
 pub const TRIGGER_ROUTE: &str = "/xrpc/org.tangled.temp.server.handoverRepo";
 pub const ACK_ROUTE: &str = "/xrpc/org.tangled.temp.server.ackHandover";
 pub const CANCEL_ROUTE: &str = "/xrpc/org.tangled.temp.server.cancelHandover";
-pub(crate) const SIDECAR: &str = "tangled.handover.json";
-pub(crate) const SETTLED: &str = "tangled.handover.done";
 
 const FOSTER_DOWN_PARK_MIN_ATTEMPTS: usize = 20;
 const FOSTER_DOWN_PARK_DENOMINATOR: usize = 2;
@@ -93,14 +91,13 @@ impl Drop for HandoverLease {
 }
 
 pub(crate) fn pending<H: HttpTransport, C: Clock>(state: &XrpcState<H, C>, repo: &RepoDid) -> bool {
-    state
-        .layout
-        .repo_path(repo)
-        .is_ok_and(|path| path.join(SIDECAR).exists() && !path.join(SETTLED).exists())
+    state.repo_kv(repo).is_ok_and(|kv| {
+        crate::has(&kv, RepoKvKey::HandoverJob) && !crate::has(&kv, RepoKvKey::HandoverDone)
+    })
 }
 
-fn mark_settled(repo_path: &Path) -> std::io::Result<()> {
-    std::fs::write(repo_path.join(SETTLED), b"")
+fn mark_settled(kv: &dyn RepoKv) -> Result<(), StorageError> {
+    kv.put(RepoKvKey::HandoverDone, b"")
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FosterKnot(Url);
@@ -151,18 +148,12 @@ pub(crate) struct HandoverJob {
 }
 
 impl HandoverJob {
-    fn read(repo_path: &Path) -> Option<Result<Self, serde_json::Error>> {
-        std::fs::read(repo_path.join(SIDECAR))
-            .ok()
-            .map(|bytes| serde_json::from_slice(&bytes))
+    fn read(kv: &dyn RepoKv) -> Option<Result<Self, serde_json::Error>> {
+        crate::read_json_sidecar(kv, RepoKvKey::HandoverJob)
     }
 
-    fn write(&self, repo_path: &Path) -> std::io::Result<()> {
-        let staged = tempfile::Builder::new()
-            .prefix(&format!("{SIDECAR}.tmp."))
-            .tempfile_in(repo_path)?;
-        std::fs::write(staged.path(), serde_json::to_vec(self)?)?;
-        std::fs::rename(staged.path(), repo_path.join(SIDECAR))
+    fn write(&self, kv: &dyn RepoKv) -> Result<(), StorageError> {
+        crate::write_json_sidecar(kv, RepoKvKey::HandoverJob, self)
     }
 }
 
@@ -190,11 +181,10 @@ pub(crate) async fn trigger<H: HttpTransport, C: Clock>(
     let input: HandoverInput = decode(&body)?;
     crate::reads::require_hosted(&state, input.repo_did.clone())?;
     let foster = FosterKnot::new(&input.foster_url).map_err(XrpcError::invalid_request)?;
-    let repo_path = state
-        .layout
-        .repo_path(&input.repo_did)
+    let kv = state
+        .repo_kv(&input.repo_did)
         .map_err(|error| XrpcError::internal(error.to_string()))?;
-    if repo_path.join(SETTLED).exists() {
+    if crate::has(&kv, RepoKvKey::HandoverDone) {
         return Ok((
             StatusCode::OK,
             Json(serde_json::json!({
@@ -217,7 +207,7 @@ pub(crate) async fn trigger<H: HttpTransport, C: Clock>(
         error: None,
         consecutive_failures: 0,
     }
-    .write(&repo_path)
+    .write(&kv)
     .map_err(|error| XrpcError::internal(format!("writing the handover job: {error}")))?;
     tokio::spawn(drive(
         Arc::clone(&state),
@@ -258,20 +248,18 @@ pub(crate) async fn cancel<H: HttpTransport, C: Clock>(
     if let Some(running) = state.handover_sessions.stop(&input.repo_did) {
         running.cancel();
     }
-    let repo_path = state
-        .layout
-        .repo_path(&input.repo_did)
+    let kv = state
+        .repo_kv(&input.repo_did)
         .map_err(|error| XrpcError::internal(error.to_string()))?;
-    let sidecar = repo_path.join(SIDECAR);
-    if !sidecar.is_file() {
+    if !crate::has(&kv, RepoKvKey::HandoverJob) {
         return Err(XrpcError::not_found(format!(
             "{} has no handover job to abandon",
             input.repo_did
         )));
     }
-    std::fs::remove_file(&sidecar)
+    kv.delete(RepoKvKey::HandoverJob)
         .map_err(|error| XrpcError::internal(format!("removing the handover job: {error}")))?;
-    mark_settled(&repo_path).map_err(|error| {
+    mark_settled(&kv).map_err(|error| {
         XrpcError::internal(format!("settling the abandoned handover: {error}"))
     })?;
     tracing::info!(
@@ -311,11 +299,10 @@ pub(crate) async fn finish<H: HttpTransport, C: Clock>(
     repo: &RepoDid,
     identities: &IdentityCache,
 ) -> Result<crate::foster::RecordCount, XrpcError> {
-    let repo_path = state
-        .layout
-        .repo_path(repo)
+    let kv = state
+        .repo_kv(repo)
         .map_err(|error| XrpcError::internal(error.to_string()))?;
-    let job = match HandoverJob::read(&repo_path) {
+    let job = match HandoverJob::read(&kv) {
         Some(Ok(job)) => job,
         Some(Err(error)) => {
             return Err(XrpcError::internal(format!(
@@ -330,10 +317,10 @@ pub(crate) async fn finish<H: HttpTransport, C: Clock>(
     };
     match handover(state, repo, &job.foster, identities).await {
         Ok(records) => {
-            std::fs::remove_file(repo_path.join(SIDECAR)).map_err(|error| {
+            kv.delete(RepoKvKey::HandoverJob).map_err(|error| {
                 XrpcError::internal(format!("retiring the finished handover job: {error}"))
             })?;
-            mark_settled(&repo_path).map_err(|error| {
+            mark_settled(&kv).map_err(|error| {
                 XrpcError::internal(format!("settling the finished handover: {error}"))
             })?;
             let state = Arc::clone(state);
@@ -349,7 +336,7 @@ pub(crate) async fn finish<H: HttpTransport, C: Clock>(
                 error: Some(error.to_string()),
                 ..job
             }
-            .write(&repo_path)
+            .write(&kv)
             .map_err(|write_error| {
                 XrpcError::internal(format!("recording the failed handover: {write_error}"))
             })?;
@@ -1137,8 +1124,9 @@ pub fn recover(state: &XrpcState<impl HttpTransport, impl Clock>) -> Vec<RepoDid
         .into_iter()
         .flat_map(|method| crate::imports::child_dirs(&method))
         .flat_map(|shard| crate::imports::child_dirs(&shard))
-        .filter(|repo_path| !repo_path.join(SETTLED).exists())
-        .filter_map(|repo_path| match HandoverJob::read(&repo_path) {
+        .map(|repo_path| (knot_git::SidecarKv::new(&repo_path), repo_path))
+        .filter(|(kv, _)| !crate::has(kv, RepoKvKey::HandoverDone))
+        .filter_map(|(kv, repo_path)| match HandoverJob::read(&kv) {
             Some(Ok(job)) => {
                 if job.consecutive_failures >= QUARANTINE_AFTER_FAILURES {
                     tracing::info!(
@@ -1166,10 +1154,11 @@ fn stage_all(state: &XrpcState<impl HttpTransport, impl Clock>, foster: &FosterK
         .native_repos()
         .into_iter()
         .filter_map(|repo| {
-            let path = state.layout.repo_path(&repo).ok()?;
-            (!(path.join(SIDECAR).exists() || path.join(SETTLED).exists())).then_some((repo, path))
+            let kv = state.repo_kv(&repo).ok()?;
+            (!crate::has(&kv, RepoKvKey::HandoverJob) && !crate::has(&kv, RepoKvKey::HandoverDone))
+                .then_some((repo, kv))
         })
-        .filter(|(repo, path)| {
+        .filter(|(repo, kv)| {
             HandoverJob {
                 repo: repo.clone(),
                 foster: foster.clone(),
@@ -1177,7 +1166,7 @@ fn stage_all(state: &XrpcState<impl HttpTransport, impl Clock>, foster: &FosterK
                 error: None,
                 consecutive_failures: 0,
             }
-            .write(path)
+            .write(kv)
             .map_err(
                 |error| tracing::error!(repo = %repo, %error, "couldn't stage the handover job"),
             )

@@ -544,7 +544,7 @@ pub(crate) async fn repo_branches<H: HttpTransport, C: Clock>(
                 .then_with(|| a.name.cmp(&b.name))
         });
         let total = branches.len();
-        let default = repo.default_branch().and_then(|name| name.branch_name());
+        let default = repo.default_branch().ok();
         let window: Vec<BranchInfoOut> = branches
             .iter()
             .skip(offset.get())
@@ -1769,7 +1769,7 @@ pub(crate) async fn git_list_refs<H: HttpTransport, C: Clock>(
             .collect();
         let cursor = next_cursor(offset, limit, Total::new(total));
         let default_branch = repo.head().map(|head| DefaultBranchWire {
-            name: head.name,
+            name: head.name.head_ref(),
             head: Some(head.target),
         });
         json(

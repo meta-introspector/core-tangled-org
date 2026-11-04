@@ -20,8 +20,8 @@ use knot_record::manifest::{
 };
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
-    AccountDid, ActorId, BranchName, CobId, ContributionPolicy, OwnerDid, RecordBody, RefName,
-    RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
+    AccountDid, ActorId, BranchName, CobId, ContributionPolicy, OwnerDid, RecordBody, RepoDid,
+    RepoName, RepoRkey, ServiceDid, UnixSeconds,
 };
 
 use crate::error::XrpcError;
@@ -155,10 +155,7 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
     .await?;
 
     let input: CreateInput = decode(&body)?;
-    let head = input
-        .default_branch
-        .as_ref()
-        .map(|branch| branch.head_ref());
+    let head = input.default_branch;
     let rkey = RepoRkey::from_repo_name(&input.name)
         .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
     let source = match &input.source {
@@ -268,7 +265,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
     repo_did: RepoDid,
     seeding: Seeding,
     fork: Option<(crate::forks::ForkSource, crate::forks::SourceKind)>,
-    head: Option<RefName>,
+    head: Option<BranchName>,
     now: UnixSeconds,
 ) -> Result<(RepoDid, ActorId), XrpcError> {
     let knot_signer = state.secrets.signer(&state.knot_did)?;
@@ -645,9 +642,9 @@ async fn provision_repo_did<H: HttpTransport, C: Clock>(
     }
 }
 
-fn stage_repo(repo: &Repo, head: Option<&RefName>) -> Result<(), XrpcError> {
-    if let Some(refname) = head {
-        repo.set_head(refname)?;
+fn stage_repo(repo: &Repo, head: Option<&BranchName>) -> Result<(), XrpcError> {
+    if let Some(branch) = head {
+        repo.set_head(branch)?;
     }
     Ok(())
 }
