@@ -364,7 +364,7 @@
 							<span
 								class="absolute bottom-2 left-2 rounded-md border px-xs py-3xs typography-paragraph-regular transition-[color,border-color,background-color] duration-150 {selected ===
 								monthIndex
-									? 'border-border-subtle text-foreground-default'
+									? 'border-transparent text-foreground-default'
 									: selected === null && monthIndex === 5
 										? 'border-border-subtle bg-background-default text-foreground-default'
 										: 'border-transparent text-foreground-muted'}"
