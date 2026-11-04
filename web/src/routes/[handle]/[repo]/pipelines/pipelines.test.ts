@@ -217,7 +217,7 @@ describe("pipelines load", () => {
 		const data = await runLoad(event);
 		const pipelines = await data.pipelines;
 		expect(pipelines[0].trigger).toMatchObject({ sourceRepo: "did:plc:forkrepo" });
-		await expect(data.forkLabels).resolves.toEqual({ "did:plc:forkrepo": "fork.example/core" });
+		expect(await data.forkLabels).toEqual({ "did:plc:forkrepo": "fork.example/core" });
 		// one call to the spindle, one to bobbin's enrich
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});
@@ -244,7 +244,7 @@ describe("pipelines load", () => {
 		const data = await runLoad(event);
 		const pipelines = await data.pipelines;
 		expect(pipelines[0].trigger).not.toHaveProperty("sourceRepo");
-		await expect(data.forkLabels).resolves.toEqual({});
+		expect(await data.forkLabels).toEqual({});
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 	it("paginates pipelines across pages", async () => {

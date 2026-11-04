@@ -167,26 +167,26 @@ describe("/[handle] moderation", () => {
 
 	it("reads account labels without a profile record", async () => {
 		const data = await load({ account: "!warn", noProfile: true });
-		await expect(data.moderation).resolves.toEqual({ level: "warn", target: OWNER_DID });
+		expect(await data.moderation).toEqual({ level: "warn", target: OWNER_DID });
 	});
 
 	it("reads labels on the profile record alone", async () => {
 		const data = await load({ profile: "!hide" });
-		await expect(data.moderation).resolves.toEqual({ level: "hide", target: PROFILE_URI });
+		expect(await data.moderation).toEqual({ level: "hide", target: PROFILE_URI });
 	});
 
 	it("lets the stronger decision win", async () => {
 		const data = await load({ account: "!warn", profile: "!hide" });
-		await expect(data.moderation).resolves.toEqual({ level: "hide", target: PROFILE_URI });
+		expect(await data.moderation).toEqual({ level: "hide", target: PROFILE_URI });
 	});
 
 	it("prefers the account's decision on a tie", async () => {
 		const data = await load({ account: "!warn", profile: "!warn" });
-		await expect(data.moderation).resolves.toEqual({ level: "warn", target: OWNER_DID });
+		expect(await data.moderation).toEqual({ level: "warn", target: OWNER_DID });
 	});
 
 	it("leaves unlabeled profiles alone", async () => {
 		const data = await load({});
-		await expect(data.moderation).resolves.toBeUndefined();
+		expect(await data.moderation).toBeUndefined();
 	});
 });
