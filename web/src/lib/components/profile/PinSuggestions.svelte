@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Did } from "@atcute/lexicons/syntax";
+	import type { Snippet } from "svelte";
 	import Pin from "$icon/pin";
 	import PinOff from "$icon/pin-off";
 	import { createLoad } from "#lib/action.svelte.ts";
@@ -19,9 +20,10 @@
 
 	interface Props {
 		edit: PinnedEdit;
+		action?: Snippet;
 	}
 
-	let { edit }: Props = $props();
+	let { edit, action }: Props = $props();
 
 	const auth = getAuth();
 	const ctx = $derived(createBobbinClient({ serviceUrl: auth.bobbinUrl }));
@@ -65,9 +67,12 @@
 
 {#if suggestions.loading || (suggestions.data && suggestions.data.length > 0)}
 	<section class="@container space-y-xs" data-testid="pinSuggestions">
-		<h2 class="px-xs typography-paragraph-regular font-medium">
-			Suggested repositories to pin
-		</h2>
+		<div class="flex items-center justify-between gap-xs">
+			<h2 class="px-xs typography-paragraph-regular font-medium">
+				Suggested repositories to pin
+			</h2>
+			{@render action?.()}
+		</div>
 		<ErrorAlert label={error} />
 		<div class="grid gap-xs @min-[42rem]:grid-cols-2">
 			{#if suggestions.data}
@@ -102,4 +107,6 @@
 			{/if}
 		</div>
 	</section>
+{:else if action}
+	<div class="flex justify-end">{@render action()}</div>
 {/if}

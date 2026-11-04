@@ -70,7 +70,7 @@
 		() => controlled
 	);
 
-	const blurLayers = [1.5, 2, 4, 6];
+	const handleLabels = $derived(identity.handle.slice(1).split("."));
 
 	const followersHref = $derived(
 		`/${profileIdentifier(identity.handle, identity.did)}?${new URLSearchParams({
@@ -101,24 +101,6 @@
 {#if activeTab === "overview"}
 	<LayerCard as="section" class="relative text-foreground-default">
 		<div class="relative h-[calc(9.5rem-var(--layer-gap)-1px)]">
-			<div
-				class="absolute inset-3 grid grid-cols-[repeat(32,1.3125rem)] gap-x-2.5 gap-y-1.5 overflow-hidden mask-[linear-gradient(to_bottom,transparent_0%,black_100%)] opacity-35"
-				aria-hidden="true"
-			>
-				{#each Array(160) as _, index (index)}
-					<Avatar did={identity.did} size="regular" moderation={gate.moderation} />
-				{/each}
-			</div>
-
-			<div class="absolute inset-x-0 bottom-0 h-20 max-sm:hidden" aria-hidden="true">
-				{#each blurLayers as strength, index (strength)}
-					<div
-						class="absolute inset-0"
-						style={`backdrop-filter:blur(${strength}px);mask-image:linear-gradient(to bottom, transparent ${index * 25}%, black ${(index + 1) * 25}%)`}
-					></div>
-				{/each}
-			</div>
-
 			<button
 				type="button"
 				class={[
@@ -157,9 +139,14 @@
 				class="flex flex-col items-center gap-md px-md pt-14 pb-2xl text-center max-sm:gap-2xl max-sm:pt-20.75 max-sm:pb-xl"
 			>
 				<div class="flex flex-col items-center gap-md">
-					<h1 class="flex items-center gap-xs typography-heading-4">
-						<Building2 class="size-5 text-foreground-subtle" aria-hidden="true" />
-						{identity.handle}
+					<h1 class="typography-heading-4 wrap-anywhere">
+						<span class="whitespace-nowrap"
+							><Building2
+								class="mr-xs inline-block size-5 align-[-0.125em] text-foreground-subtle"
+								aria-hidden="true"
+							/>{identity.handle.slice(0, 1)}</span
+						>{#each handleLabels as label, index (index)}{#if index > 0}.<wbr
+								/>{/if}{label}{/each}
 					</h1>
 
 					{#if gate.masked}
@@ -167,7 +154,7 @@
 					{:else if profile.description}
 						<ProfileBio
 							text={profile.description}
-							class="max-w-137 typography-paragraph-regular"
+							class="max-w-137 typography-paragraph-regular wrap-anywhere max-sm:self-stretch max-sm:text-left"
 						/>
 					{/if}
 				</div>

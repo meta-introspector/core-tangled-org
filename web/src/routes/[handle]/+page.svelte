@@ -38,6 +38,7 @@
 			<OrganizationOverviewTab
 				pinned={await data.overview.pinned}
 				actor={profileIdentifier(identity.handle, identity.did)}
+				repos={(await data.counts).repos}
 			/>
 		{:else}
 			<OverviewTab

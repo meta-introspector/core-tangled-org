@@ -123,11 +123,16 @@
 			context.canvas.queryByRole("link", { name: "Settings" })
 		).not.toBeInTheDocument();
 		await expect(context.canvas.queryByText("Managed by")).not.toBeInTheDocument();
+		await expect(
+			context.canvas.queryByRole("link", { name: "New repository" })
+		).not.toBeInTheDocument();
 	};
 	const organizationAsController = async (context: PlayContext) => {
 		await organizationOverview(context);
 		const settings = await context.canvas.findByRole("link", { name: "Settings" });
 		await expect(settings).toHaveAttribute("href", `/${identity.handle}?tab=settings`);
+		const newRepo = await context.canvas.findByRole("link", { name: "New repository" });
+		await expect(newRepo).toHaveAttribute("href", `/repo/new?owner=${identity.handle}`);
 	};
 
 	const tranquilDid = "did:web:tranquil.example";
@@ -295,7 +300,7 @@
 		await expect(written?.pinnedRepositories).toEqual(["did:plc:repo2", "did:plc:repo1"]);
 		await expect(written?.description).toBe(profile.description);
 		const pinned = within(
-			canvas.getByRole("heading", { name: "Pinned repositories" }).parentElement!
+			canvas.getByRole("heading", { name: "Pinned repositories" }).closest("section")!
 		);
 		await expect(pinned.getAllByRole("link").map((link) => link.textContent?.trim())).toEqual([
 			"repository-2",
@@ -326,7 +331,11 @@
 {/snippet}
 
 {#snippet organizationContent()}
-	<OrganizationOverviewTab pinned={repos.slice(0, 4)} actor={identity.handle} />
+	<OrganizationOverviewTab
+		pinned={repos.slice(0, 4)}
+		actor={identity.handle}
+		repos={counts.repos}
+	/>
 {/snippet}
 
 <Story name="User overview" asChild play={userOverview} parameters={{ auth: true }}>

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from "svelte";
+	import { untrack, type Snippet } from "svelte";
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
 	import { PINNED_LIMIT } from "#lib/api/pinning.ts";
@@ -15,9 +15,10 @@
 		actor: string;
 		href?: string;
 		showOwner?: boolean;
+		action?: Snippet;
 	}
 
-	let { repositories, actor, href, showOwner = false }: Props = $props();
+	let { repositories, actor, href, showOwner = false, action }: Props = $props();
 
 	const edit = getPinnedEdit();
 	untrack(() => edit?.remember(repositories));
@@ -25,10 +26,13 @@
 </script>
 
 {#if edit?.canPin && !edit.editing && (shown.length === 0 || edit.suggesting)}
-	<PinSuggestions {edit} />
+	<PinSuggestions {edit} {action} />
 {:else if edit?.editing || shown.length > 0}
 	<section class="@container space-y-xs">
-		<h2 class="px-xs typography-paragraph-regular font-medium">Pinned repositories</h2>
+		<div class="flex items-center justify-between gap-xs">
+			<h2 class="px-xs typography-paragraph-regular font-medium">Pinned repositories</h2>
+			{@render action?.()}
+		</div>
 		{#if edit?.editing}
 			<PinnedReposEditor
 				bind:keys={edit.keys}
