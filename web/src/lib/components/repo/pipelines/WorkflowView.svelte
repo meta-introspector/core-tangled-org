@@ -75,13 +75,18 @@
 				</div>
 			</div>
 		{/if}
-		<WorkflowLogs
-			{steps}
-			{status}
-			workflowStatus={workflow.status}
-			{error}
-			onready={(jump) => (scrollToStep = jump)}
-			onvisiblestep={(id) => (visibleStep = id)}
-		/>
+		<!-- the log view carries per-run state — what the reader folded, which steps it has
+		     already seen settle, whether the run was live when it opened — and step ids
+		     repeat across workflows, so switching workflow has to hand it a clean slate -->
+		{#key workflow.name}
+			<WorkflowLogs
+				{steps}
+				{status}
+				workflowStatus={workflow.status}
+				{error}
+				onready={(jump) => (scrollToStep = jump)}
+				onvisiblestep={(id) => (visibleStep = id)}
+			/>
+		{/key}
 	</div>
 </div>

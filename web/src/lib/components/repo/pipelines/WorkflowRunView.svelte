@@ -88,18 +88,13 @@
 </Card>
 
 <div class="mt-xs">
-	<!-- the log view carries per-run state — what the reader folded, which steps it has
-	     already seen settle, whether the run was live when it opened — and step ids
-	     repeat across workflows, so switching workflow has to hand it a clean slate -->
-	{#key workflow.name}
-		<WorkflowView
-			{ownerHandle}
-			{repoName}
-			pipeline={currentPipeline}
-			workflow={currentWorkflow}
-			steps={stream.steps}
-			status={stream.status}
-			error={stream.error}
-		/>
-	{/key}
+	<WorkflowView
+		{ownerHandle}
+		{repoName}
+		pipeline={currentPipeline}
+		workflow={currentWorkflow}
+		steps={stream.steps}
+		status={stream.status}
+		error={stream.error}
+	/>
 </div>

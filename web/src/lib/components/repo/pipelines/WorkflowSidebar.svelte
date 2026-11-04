@@ -1,17 +1,15 @@
 <script module lang="ts">
 	import { tv } from "tailwind-variants";
 
-	const ACTIVE_BACKGROUND = "bg-background-default dark:bg-background-subtle";
-
 	export const workflowSidebar = tv({
 		slots: {
 			list: "flex flex-col divide-y divide-border-default overflow-hidden rounded-md border border-border-default bg-background-subtle dark:divide-border-disabled dark:bg-background-default",
 			// the whole card is the link to the workflow
-			card: "flex flex-col gap-1.5 px-sm py-2.5 no-underline hover:no-underline",
+			card: "flex flex-col gap-1.5 px-sm py-2.5 no-underline hover:bg-background-default hover:no-underline dark:hover:bg-background-subtle",
 			// the step rows are buttons, and a button can't nest inside the card element
 			// itself, so the active card's chrome moves to this wrapper and the header
 			// shrinks down to just its own area
-			wrapper: ACTIVE_BACKGROUND,
+			wrapper: "bg-background-default dark:bg-background-subtle",
 			header: "flex w-full cursor-pointer flex-col gap-1.5 px-sm py-2.5 text-left no-underline hover:no-underline",
 			divider: "border-t border-border-default dark:border-border-disabled",
 			top: "flex items-center justify-between gap-sm",
@@ -22,22 +20,14 @@
 			label: "truncate font-semibold text-foreground-default",
 			duration: "shrink-0 text-foreground-muted tabular-nums",
 			extra: "min-w-0 bg-background-subtle p-2xs dark:bg-background-default"
-		},
-		variants: {
-			active: {
-				true: { card: ACTIVE_BACKGROUND },
-				false: {
-					card: "hover:bg-background-default dark:hover:bg-background-subtle"
-				}
-			}
-		},
-		defaultVariants: { active: false }
+		}
 	});
 </script>
 
 <script lang="ts">
-	import { untrack, type Snippet } from "svelte";
+	import type { Snippet } from "svelte";
 	import { resolve } from "$app/paths";
+	import { navigating, page } from "$app/state";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import { formatDuration } from "#lib/format.ts";
 	import type { WorkflowSummary } from "#lib/components/repo/types.ts";
@@ -70,12 +60,17 @@
 
 	const railId = $props.id();
 
-	let expanded = $state(
-		untrack(() => {
-			const current = workflows.find((workflow) => workflow.name === active);
-			return current !== undefined && isLive(current.status);
-		})
-	);
+	const target = $derived(navigating.to?.params?.workflow ?? page.params.workflow ?? active);
+
+	let choice = $state<{ name: string; open: boolean } | null>(null);
+
+	const expanded = $derived.by(() => {
+		if (choice?.name === target) return choice.open;
+		const current = workflows.find((workflow) => workflow.name === target);
+		return current !== undefined && isLive(current.status);
+	});
+
+	const toggle = () => (choice = { name: target, open: !expanded });
 </script>
 
 {#snippet cardBody(workflow: WorkflowSummary)}
@@ -99,37 +94,34 @@
 
 <div class={classes().list()}>
 	{#each workflows as workflow (workflow.name)}
-		{#if workflow.name === active && activeExtra}
+		{#if workflow.name === target}
 			<div class={classes().wrapper()}>
 				<button
 					type="button"
 					class={classes().header()}
 					aria-expanded={expanded}
 					aria-controls={railId}
-					onclick={() => (expanded = !expanded)}
+					onclick={toggle}
 				>
 					{@render cardBody(workflow)}
 				</button>
-				<div
-					id={railId}
-					class="rail"
-					class:open={expanded}
-					style:--rail-duration="{CROSSFADE_DURATION}ms"
-					style:--rail-easing={CROSSFADE_EASING}
-				>
-					<div class="min-h-0 overflow-hidden" inert={!expanded}>
-						<div class={classes().divider()}></div>
-						<div class={classes().extra()}>{@render activeExtra()}</div>
+				{#if workflow.name === active && activeExtra}
+					<div
+						id={railId}
+						class="rail"
+						class:open={expanded}
+						style:--rail-duration="{CROSSFADE_DURATION}ms"
+						style:--rail-easing={CROSSFADE_EASING}
+					>
+						<div class="min-h-0 overflow-hidden" inert={!expanded}>
+							<div class={classes().divider()}></div>
+							<div class={classes().extra()}>{@render activeExtra()}</div>
+						</div>
 					</div>
-				</div>
+				{/if}
 			</div>
 		{:else}
-			{@const slots = classes({ active: workflow.name === active })}
-			<a
-				href={href(workflow.name)}
-				class={slots.card()}
-				aria-current={workflow.name === active ? "page" : undefined}
-			>
+			<a href={href(workflow.name)} class={classes().card()}>
 				{@render cardBody(workflow)}
 			</a>
 		{/if}
