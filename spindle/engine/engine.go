@@ -55,6 +55,7 @@ const (
 	FailureReasonRuntimeFailed       FailureReason = "runtime_failed"
 	FailureReasonCapacityUnavailable FailureReason = "capacity_unavailable"
 	FailureReasonQuotaDenied         FailureReason = "quota_denied"
+	FailureReasonNoExecutor          FailureReason = "no_executor"
 	FailureReasonExecutorLost        FailureReason = "executor_lost"
 	FailureReasonTimeout             FailureReason = "timeout"
 	FailureReasonCancelled           FailureReason = "cancelled"

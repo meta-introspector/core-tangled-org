@@ -145,11 +145,12 @@ func TestFreedSeatGoesToTheOwnerWithFewerRunning(t *testing.T) {
 }
 
 func TestWaiterThatCannotFitDoesNotBlockTheRest(t *testing.T) {
-	m, _ := quotaMill(t, &scriptedStore{})
+	m, bdb := quotaMill(t, &scriptedStore{})
+	registerTestExecutor(t, bdb, "gpu-1", "hash-gpu-1", []string{"gpu"})
 	node := addSeatedNode(t, m)
 	runningFor(m, "did:plc:busy", 2)
 
-	// ranks first but no node has the label it needs
+	// ranks first but the only node with the label it needs is offline
 	gpu := placeInBackground(t, m, workflowOwnedBy(testWorkflowWithRunsOn("gpu", []string{"gpu"}), "did:plc:quiet"))
 	busy := placeInBackground(t, m, workflowOwnedBy(testWorkflow("busy"), "did:plc:busy"))
 	waitForTriedWaiters(t, m, 2)

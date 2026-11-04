@@ -459,6 +459,11 @@ func (m *Mill) place(ctx context.Context, engineName string, wid models.Workflow
 		m.metrics.RecordMillPlacementResult(ctx, engineName, placementResult, time.Since(placementStart))
 	}()
 
+	if err := m.checkExecutorExists(wf); err != nil {
+		placementResult = "rejected"
+		return nil, err
+	}
+
 	m.mu.Lock()
 	if m.cfg.MaxPending > 0 && m.pending >= m.cfg.MaxPending {
 		max := m.cfg.MaxPending
@@ -973,6 +978,44 @@ func requiredLabels(wf *models.Workflow) []string {
 		return nil
 	}
 	return st.RawWorkflow.RunsOn
+}
+
+// a registered executor counts even while it's offline
+func (m *Mill) checkExecutorExists(wf *models.Workflow) error {
+	required := requiredLabels(wf)
+	m.mu.Lock()
+	d := m.db
+	for _, s := range m.sessions {
+		if hasLabels(s.labels, required) {
+			m.mu.Unlock()
+			return nil
+		}
+	}
+	m.mu.Unlock()
+	if d == nil {
+		return nil
+	}
+
+	registrations, err := d.ListExecutorRegistrations()
+	if err != nil {
+		m.l.Warn("failed to list registered executors, placing anyway", "err", err)
+		return nil
+	}
+	now := time.Now()
+	for _, r := range registrations {
+		if r.ExpiresAt != nil && now.After(*r.ExpiresAt) {
+			continue
+		}
+		if hasLabels(r.Labels, required) {
+			return nil
+		}
+	}
+
+	err = errors.New("no executor is registered")
+	if len(required) > 0 {
+		err = fmt.Errorf("no executor has the labels %s", strings.Join(required, ", "))
+	}
+	return engine.ClassifiedFailure(engine.FailureClassPolicy, engine.FailureReasonNoExecutor, err)
 }
 
 func hasLabels(labels []string, required []string) bool {

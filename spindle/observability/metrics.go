@@ -582,7 +582,7 @@ func boundFailureReason(reason string) string {
 	switch reason {
 	case "success", "command_failed", "resource_exhausted", "configuration_failed",
 		"workflow_invalid", "setup_failed", "runtime_failed", "capacity_unavailable",
-		"quota_denied", "executor_lost", "timeout", "cancelled":
+		"quota_denied", "no_executor", "executor_lost", "timeout", "cancelled":
 		return reason
 	default:
 		return "unknown"

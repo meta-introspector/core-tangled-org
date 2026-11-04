@@ -429,6 +429,72 @@ func TestRankCandidatesFiltersRequiredLabelsWithANDSemantics(t *testing.T) {
 	}
 }
 
+func TestPlaceFailsWhenNoRegisteredExecutorHasLabels(t *testing.T) {
+	store := &scriptedStore{}
+	m, bdb := quotaMill(t, store)
+	registerTestExecutor(t, bdb, "hel-1", "hash-hel-1", []string{"kvm", "linux/amd64"})
+	var sent int
+	var mu sync.Mutex
+	addCandidateSession(t, m, "hel-1", []string{"kvm", "linux/amd64"}, 0, scriptedEncoder(func(*millproto.Message) error {
+		mu.Lock()
+		sent++
+		mu.Unlock()
+		return nil
+	}))
+
+	err := placeWithin(t, m, testWorkflowWithRunsOn("publish", []string{"linux/arm64"}))
+	assertNoExecutorFailure(t, err, "no executor has the labels linux/arm64")
+	mu.Lock()
+	defer mu.Unlock()
+	if sent != 0 {
+		t.Errorf("sent %d messages to the executor, want no bid", sent)
+	}
+	if reserved, _ := store.snapshot(); len(reserved) != 0 {
+		t.Errorf("reserved %d quota requests, want none", len(reserved))
+	}
+}
+
+func TestPlaceFailsWhenRegisteredExecutorLacksOneLabel(t *testing.T) {
+	m, bdb := quotaMill(t, &scriptedStore{})
+	registerTestExecutor(t, bdb, "arm-1", "hash-arm-1", []string{"kvm", "linux/arm64"})
+
+	err := placeWithin(t, m, testWorkflowWithRunsOn("publish", []string{"linux/arm64", "kvm", "gpu"}))
+	assertNoExecutorFailure(t, err, "no executor has the labels linux/arm64, kvm, gpu")
+}
+
+func TestPlaceWaitsForOfflineRegisteredExecutor(t *testing.T) {
+	m, bdb := quotaMill(t, &scriptedStore{})
+	registerTestExecutor(t, bdb, "arm-1", "hash-arm-1", []string{"kvm", "linux/arm64"})
+
+	err := placeWithin(t, m, testWorkflowWithRunsOn("publish", []string{"linux/arm64"}))
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("place() error = %v, want it to keep waiting until the deadline", err)
+	}
+}
+
+func placeWithin(t *testing.T, m *Mill, wf *models.Workflow) error {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	defer cancel()
+	slot, err := m.place(ctx, "dummy", models.WorkflowId{PipelineId: models.PipelineId("r"), Name: wf.Name}, wf)
+	if err == nil {
+		slot.Release()
+		t.Fatal("place() succeeded, want an error")
+	}
+	return err
+}
+
+func assertNoExecutorFailure(t *testing.T, err error, want string) {
+	t.Helper()
+	var failure *engine.WorkflowFailure
+	if !errors.As(err, &failure) || failure.Class != engine.FailureClassPolicy || failure.Reason != engine.FailureReasonNoExecutor {
+		t.Fatalf("place() error = %v, want a policy no_executor failure", err)
+	}
+	if err.Error() != want {
+		t.Errorf("place() error = %q, want %q", err.Error(), want)
+	}
+}
+
 func TestRankCandidatesRequiresSharedCacheStore(t *testing.T) {
 	m := New(discardLogger(), Config{CacheStoreID: "disk:/cache"})
 	matching := addCandidateSession(t, m, "matching", []string{"linux"}, 0.5, nil)
