@@ -2,7 +2,9 @@
 	import type { Snippet } from "svelte";
 	import { prefersReducedMotion } from "svelte/motion";
 	import { resolve } from "$app/paths";
+	import { Skeleton } from "skullet/svelte";
 	import Hovercard from "#lib/components/ui/Hovercard.svelte";
+	import { profileCard } from "#lib/components/profile/ProfilePopover.samples.ts";
 	import VouchAvatar from "#lib/components/profile/VouchAvatar.svelte";
 	import FollowButton from "#lib/components/profile/FollowButton.svelte";
 	import VouchButton from "#lib/components/profile/VouchButton.svelte";
@@ -118,93 +120,99 @@
 	{#snippet content()}
 		{#if status === "loaded" && gate.masked}
 			<ModerationNotice {gate} />
-		{:else if status === "loaded" && card}
-			{@const cardPath = profileIdentifier(card.handle, card.did)}
-			<div class="flex flex-col gap-xs">
-				<div class="flex items-center gap-xs">
-					<a href={resolve(`/${cardPath}` as "/")} class="block size-12 shrink-0">
-						<VouchAvatar did={card.did} handle={card.handle} size="full" pixels={48} />
-					</a>
-					<div class="min-w-0">
-						<a
-							href={resolve(`/${cardPath}` as "/")}
-							title={card.handle}
-							class="block truncate font-medium text-foreground-default hover:underline"
-						>
-							{card.handle}
-						</a>
-						{#if card.pronouns}
-							<p class="typography-paragraph-small text-foreground-muted">
-								{card.pronouns}
+		{:else}
+			<Skeleton
+				data={card}
+				sample={profileCard}
+				error={status === "error" || undefined}
+				label="Loading profile"
+			>
+				{#snippet children(card)}
+					{@const cardPath = profileIdentifier(card.handle, card.did)}
+					<div class="flex flex-col gap-xs">
+						<div class="flex items-center gap-xs">
+							<a href={resolve(`/${cardPath}` as "/")} class="block size-12 shrink-0">
+								<VouchAvatar
+									did={card.did}
+									handle={card.handle}
+									size="full"
+									pixels={48}
+								/>
+							</a>
+							<div class="min-w-0">
+								<a
+									href={resolve(`/${cardPath}` as "/")}
+									title={card.handle}
+									class="block truncate font-medium text-foreground-default hover:underline"
+								>
+									{card.handle}
+								</a>
+								{#if card.pronouns}
+									<p class="typography-paragraph-small text-foreground-muted">
+										{card.pronouns}
+									</p>
+								{/if}
+							</div>
+						</div>
+
+						{#if card.description}
+							<p
+								class="mt-3xs line-clamp-3 px-3xs typography-paragraph-small wrap-break-word"
+							>
+								{card.description}
 							</p>
 						{/if}
-					</div>
-				</div>
 
-				{#if card.description}
-					<p
-						class="mt-3xs line-clamp-3 px-3xs typography-paragraph-small wrap-break-word"
-					>
-						{card.description}
-					</p>
-				{/if}
+						<FollowerFollowing
+							actor={cardPath}
+							followers={card.followers}
+							following={card.following}
+							class="my-2xs! px-2xs"
+						/>
 
-				<FollowerFollowing
-					actor={cardPath}
-					followers={card.followers}
-					following={card.following}
-					class="my-2xs! px-2xs"
-				/>
+						{#if !card.isSelf}
+							<div class="flex items-start gap-xs">
+								<div class="flex-1">
+									<FollowButton
+										profileDid={card.did}
+										initialRkey={card.viewerFollowRkey}
+									/>
+								</div>
+								{#if signedIn}
+									<div class="flex-1">
+										<VouchButton
+											profileDid={card.did}
+											profileLabel={card.handle}
+											initialVouch={viewerVouch}
+											{networkVouches}
+										/>
+									</div>
+								{/if}
+							</div>
+						{/if}
 
-				{#if !card.isSelf}
-					<div class="flex items-start gap-xs">
-						<div class="flex-1">
-							<FollowButton
-								profileDid={card.did}
-								initialRkey={card.viewerFollowRkey}
-							/>
-						</div>
-						{#if signedIn}
-							<div class="flex-1">
-								<VouchButton
-									profileDid={card.did}
-									profileLabel={card.handle}
-									initialVouch={viewerVouch}
-									{networkVouches}
+						{#if networkVouches.length > 0}
+							<div
+								in:revealItem={{
+									duration: prefersReducedMotion.current ? 0 : RAIL_DURATION,
+									easing: railEasing
+								}}
+							>
+								<NetworkVouches
+									subject={cardPath}
+									vouches={networkVouches}
+									popover={false}
 								/>
 							</div>
 						{/if}
 					</div>
-				{/if}
-
-				{#if networkVouches.length > 0}
-					<div
-						in:revealItem={{
-							duration: prefersReducedMotion.current ? 0 : RAIL_DURATION,
-							easing: railEasing
-						}}
-					>
-						<NetworkVouches
-							subject={cardPath}
-							vouches={networkVouches}
-							popover={false}
-						/>
-					</div>
-				{/if}
-			</div>
-		{:else if status === "error"}
-			<p class="py-md text-center typography-paragraph-small text-foreground-muted">
-				Couldn't load profile.
-			</p>
-		{:else}
-			<div class="flex animate-pulse flex-col gap-xs" aria-label="Loading profile">
-				<div class="flex items-center gap-xs">
-					<div class="size-12 shrink-0 rounded-full bg-background-subtle"></div>
-					<div class="h-4 w-32 rounded-md bg-background-subtle"></div>
-				</div>
-				<div class="my-2xs h-4 w-2/3 rounded-md bg-background-subtle"></div>
-				<div class="h-8 rounded-md bg-background-subtle"></div>
-			</div>
+				{/snippet}
+				{#snippet errorMessage()}
+					<p class="py-md text-center typography-paragraph-small text-foreground-muted">
+						Couldn't load profile.
+					</p>
+				{/snippet}
+			</Skeleton>
 		{/if}
 	{/snippet}
 	{@render children()}
