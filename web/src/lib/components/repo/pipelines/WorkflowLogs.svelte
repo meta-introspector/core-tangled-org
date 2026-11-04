@@ -7,22 +7,26 @@
 			viewport: "overflow-y-auto rounded-md typography-monospace-regular",
 			sizer: "relative w-full",
 			row: "absolute top-0 left-0 flex w-full",
-			header: "sticky top-0 z-10 flex w-full cursor-pointer items-center gap-xs rounded-t border-x border-t border-border-default bg-background-default px-sm text-left font-sans typography-paragraph-regular",
+			header: "sticky top-0 z-10 flex w-full cursor-pointer items-center gap-xs rounded-t-md border-x border-t border-border-default bg-background-default px-sm text-left font-sans typography-paragraph-regular",
 			chevron: "size-3.5 shrink-0 text-foreground-muted",
 			name: "truncate text-foreground-default",
 			elapsed: "ml-auto shrink-0 text-foreground-subtle tabular-nums",
 			body: "w-full min-w-0 border-x border-border-default bg-background-default px-sm",
 			command: "break-all whitespace-pre-wrap text-foreground-info",
 			line: "break-all whitespace-pre-wrap text-foreground-default",
+			topCap: "pointer-events-none sticky top-0 z-30 w-full rounded-t-md border-x border-t border-border-default bg-background-default",
+			bottomCap:
+				"pointer-events-none sticky bottom-0 z-10 -mt-2 h-2 w-full rounded-b-md border-x border-b border-border-default bg-background-default",
 			empty: "flex items-center justify-center gap-xs rounded-md border border-border-default bg-background-default p-4xl typography-paragraph-large text-foreground-muted italic",
 			status: "flex items-center gap-xs px-2xs py-xs text-foreground-muted"
 		},
 		variants: {
 			// closed step rounds both ends
-			collapsed: { true: { header: "rounded-b border-b" }, false: { header: "border-b" } },
+			collapsed: { true: { header: "rounded-b-md border-b" }, false: { header: "border-b" } },
 			first: { true: { body: "pt-1.5" }, false: {} },
+			closed: { true: { topCap: "rounded-b-md border-b" }, false: {} },
 			// last row rounds bottom corners
-			last: { true: { body: "rounded-b border-b pb-1.5" }, false: {} },
+			last: { true: { body: "rounded-b-md border-b pb-1.5" }, false: {} },
 			stepStatus: {
 				pending: { name: "text-foreground-muted" },
 				active: { name: "font-medium" },
@@ -50,6 +54,8 @@
 		scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
 
 	const OFFSET_SLACK = 1;
+
+	const TOP_CAP = remToPx(0.5);
 </script>
 
 <script lang="ts">
@@ -103,6 +109,7 @@
 
 	let viewport = $state<HTMLDivElement | null>(null);
 	let scrollTop = $state(0);
+	let viewportHeight = $state(0);
 	let detached = $state(false);
 	let selecting = $state(false);
 	let pressing = $state(false);
@@ -335,25 +342,55 @@
 		if (scrollTop <= 0) return null;
 		const virtualItems = $virtualizer.getVirtualItems();
 		let activeStep: { step: LogStep; index: number; start: number } | null = null;
-		let nextStepStart: number | null = null;
+		let sectionEnd: number | null = null;
+		let previous: (typeof virtualItems)[number] | undefined;
 
 		for (const item of virtualItems) {
 			const row = rows[item.index];
 			if (row?.kind === "step") {
 				if (item.start <= scrollTop) {
 					activeStep = { step: row.step, index: item.index, start: item.start };
-				} else if (activeStep && nextStepStart === null) {
-					nextStepStart = item.start;
+				} else if (activeStep && sectionEnd === null) {
+					const gapBefore =
+						previous?.index === item.index - 1 && rows[previous.index]?.kind === "gap";
+					sectionEnd = gapBefore && previous ? previous.start : item.start;
 					break;
 				}
 			}
+			previous = item;
 		}
 
 		if (!activeStep) return null;
 		const offset =
-			nextStepStart !== null ? Math.min(0, nextStepStart - ROW_HEIGHT.step - scrollTop) : 0;
+			sectionEnd !== null ? Math.min(0, sectionEnd - ROW_HEIGHT.step - scrollTop) : 0;
 		return { ...activeStep, offset };
 	});
+
+	const cutAt = (edge: number) =>
+		$virtualizer
+			.getVirtualItems()
+			.find(
+				(candidate) =>
+					candidate.start < edge &&
+					candidate.end > edge &&
+					rows[candidate.index]?.kind !== "gap"
+			);
+
+	const topCapHeight = $derived.by(() => {
+		if (stickyInfo && stickyInfo.offset === 0) return null;
+		const cut = cutAt(scrollTop);
+		if (!cut) return null;
+		let end = cut.end;
+		for (const item of $virtualizer.getVirtualItems()) {
+			if (item.index <= cut.index) continue;
+			const kind = rows[item.index]?.kind;
+			if (kind === "gap" || kind === "step") break;
+			end = item.end;
+		}
+		return Math.min(TOP_CAP, end - scrollTop);
+	});
+
+	const cutAtBottom = $derived(cutAt(scrollTop + viewportHeight) !== undefined);
 
 	const visibleStep = $derived.by(() => {
 		if (stickyInfo) return stickyInfo.step.id;
@@ -425,11 +462,18 @@
 	<div class="relative">
 		<div
 			bind:this={viewport}
+			bind:clientHeight={viewportHeight}
 			{onscroll}
 			{onwheel}
 			class={classes().viewport()}
 			style="height: min(70dvh, 60rem)"
 		>
+			{#if topCapHeight !== null}
+				<div
+					class={classes().topCap({ closed: topCapHeight < TOP_CAP })}
+					style="height: {topCapHeight}px; margin-bottom: -{topCapHeight}px"
+				></div>
+			{/if}
 			{#if stickyInfo}
 				{@const slots = classes({
 					collapsed: collapsed.has(stickyInfo.step.id),
@@ -503,6 +547,9 @@
 					{/if}
 				{/each}
 			</div>
+			{#if cutAtBottom}
+				<div class={classes().bottomCap()}></div>
+			{/if}
 		</div>
 		{#if behindTail}
 			<div class="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
