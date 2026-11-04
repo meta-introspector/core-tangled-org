@@ -3,6 +3,7 @@
 	import { expect, fn, userEvent, waitFor } from "storybook/test";
 	import ChangeHandleRoute from "#routes/settings/profile/handle/+page.svelte";
 	import oauthMetadata from "#lib/oauth-client-metadata.ts";
+	import { installFetch } from "#storybook/installFetch.ts";
 	import type { PlayContext } from "#storybook/play.ts";
 
 	const updates = fn();
@@ -29,6 +30,20 @@
 			{ status: 400 }
 		);
 
+	// carol.tngl.sh belongs to someone else, everything else is free
+	const resolveHandles = () =>
+		installFetch((url) => {
+			if (url.pathname !== "/xrpc/blue.microcosm.identity.resolveMiniDoc") return undefined;
+			const identifier = url.searchParams.get("identifier");
+			return identifier === "carol.tngl.sh"
+				? Response.json({
+						did: "did:plc:carol",
+						handle: identifier,
+						pds: "https://pds.test"
+					})
+				: Response.json({ error: "NotFound" }, { status: 404 });
+		});
+
 	const saveButton = (canvas: PlayContext["canvas"]) =>
 		canvas.getByRole("button", { name: "Save" });
 
@@ -50,6 +65,17 @@
 		await expect(
 			await canvas.findByText("This handle is taken. Choose another one.")
 		).toBeVisible();
+	};
+
+	const refusesHandleOfAnotherAccount = async ({ canvas }: PlayContext) => {
+		updates.mockClear();
+		await canvas.findByText(".tngl.sh");
+		await userEvent.type(canvas.getByLabelText("Handle"), "carol");
+		await userEvent.click(saveButton(canvas));
+		await expect(
+			await canvas.findByText("This handle is taken. Choose another one.")
+		).toBeVisible();
+		await expect(updates).not.toHaveBeenCalled();
 	};
 
 	const explainsOwnDomain = async ({ canvas }: PlayContext) => {
@@ -74,13 +100,16 @@
 		title: "Settings/ChangeHandlePage",
 		component: ChangeHandleRoute,
 		tags: ["autodocs"],
-		parameters: { auth: { respond: pds(accepted) } }
+		parameters: { auth: { respond: pds(accepted) } },
+		beforeEach: resolveHandles
 	});
 </script>
 
 <Story name="Pick a new subdomain" play={savesSubdomain} />
 
 <Story name="Handle taken" play={reportsTaken} parameters={{ auth: { respond: pds(taken) } }} />
+
+<Story name="Handle of another account" play={refusesHandleOfAnotherAccount} />
 
 <Story name="Own domain" play={explainsOwnDomain} />
 

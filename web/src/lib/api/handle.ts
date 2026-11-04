@@ -18,8 +18,10 @@ export const handleDomains = async (agent: OAuthUserAgent): Promise<string[]> =>
 	return availableUserDomains;
 };
 
+export const HANDLE_TAKEN = "This handle is taken. Choose another one.";
+
 const updateHandleError = (cause: ClientResponseError): string => {
-	if (cause.error === "HandleNotAvailable") return "This handle is taken. Choose another one.";
+	if (cause.error === "HandleNotAvailable") return HANDLE_TAKEN;
 	if (cause.error === "InvalidHandle") return "This handle isn't allowed. Choose another one.";
 	if (cause.description) return sentence(cause.description);
 	return "Could not change your handle. Try again.";

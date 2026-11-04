@@ -3,7 +3,9 @@
 	import { isHandle, type Did, type Handle } from "@atcute/lexicons/syntax";
 	import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
-	import { canChangeHandle, handleDomains, updateHandle } from "#lib/api/handle.ts";
+	import { canChangeHandle, HANDLE_TAKEN, handleDomains, updateHandle } from "#lib/api/handle.ts";
+	import { createBobbinClient } from "#lib/api/client.ts";
+	import { fetchMiniDoc } from "#lib/api/identity.ts";
 	import { getAuth, handleResolver } from "#lib/auth.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
@@ -78,6 +80,12 @@
 
 	const save = createAction(async () => {
 		if (!agent) throw new Error("Your session is still loading. Try again.");
+		if (!ownDomain) {
+			// pdses sharing a domain only check their own accounts
+			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
+			const holder = await fetchMiniDoc(ctx, candidate).catch(() => null);
+			if (holder?.handle === candidate && holder.did !== did) throw new Error(HANDLE_TAKEN);
+		}
 		await updateHandle(agent, candidate as Handle);
 		await onsaved(candidate as Handle);
 	});
