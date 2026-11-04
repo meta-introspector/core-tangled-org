@@ -7,8 +7,10 @@ use gix::objs::{Find, Write};
 use gix_pack::data::{Entry, entry::Header};
 
 use crate::error::{PackError, PackLimit};
-use crate::ids::{DeltaDepth, PackOffset, Rounds};
-use crate::meter::{PackLimits, inflate_into, pack_object_count};
+use crate::ids::{PackOffset, Rounds};
+use knot_storage::{DeltaDepth, PackLimits};
+
+use crate::meter::{inflate_into, pack_object_count};
 
 struct Raw {
     offset: PackOffset,

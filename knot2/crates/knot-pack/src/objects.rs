@@ -13,8 +13,10 @@ use gix_pack::data::{Version, output};
 use knot_types::{ObjectCount, Oid};
 
 use crate::error::{PackError, PackLimit};
-use crate::ids::{Crc32, MaxObjectBytes, PackOffset};
-use crate::meter::{self, PackLimits, check_depth};
+use crate::ids::{Crc32, PackOffset};
+use knot_storage::{MaxObjectBytes, PackLimits};
+
+use crate::meter::{self, check_depth};
 use crate::resolve;
 
 type OidStream = Box<dyn Iterator<Item = Result<ObjectId, Box<dyn Error + Send + Sync>>> + Send>;

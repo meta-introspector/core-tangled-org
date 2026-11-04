@@ -10,6 +10,7 @@ instrument = []
 
 [dependencies]
 knot-types = { workspace = true }
+knot-storage = { workspace = true }
 knot-resource = { workspace = true }
 gix = { workspace = true }
 gix-archive = { workspace = true }

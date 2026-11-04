@@ -717,16 +717,20 @@ async fn mirror_fork_objects_inner<H: HttpTransport, C: Clock>(
         let store = Arc::clone(&state.lfs.handle.store);
         tokio::task::spawn_blocking(move || -> Result<Vec<(LfsOid, ClaimedSize)>, String> {
             let repo = layout.open(&fork).map_err(|error| error.to_string())?;
-            knot_lfs::scan_pointers(&repo, wants.wants(), haves.haves())
-                .map_err(|error| error.to_string())?
-                .into_iter()
-                .map(|(oid, size)| match store.probe(Pool::Lfs, &fork, &oid) {
-                    Ok(None) => Ok(Some((oid, size))),
-                    Ok(Some(_)) => Ok(None),
-                    Err(fault) => Err(fault.to_string()),
-                })
-                .filter_map(Result::transpose)
-                .collect()
+            knot_lfs::scan_pointers(
+                &repo,
+                knot_git::Wants::new(wants.as_slice()),
+                knot_git::Haves::new(haves.as_slice()),
+            )
+            .map_err(|error| error.to_string())?
+            .into_iter()
+            .map(|(oid, size)| match store.probe(Pool::Lfs, &fork, &oid) {
+                Ok(None) => Ok(Some((oid, size))),
+                Ok(Some(_)) => Ok(None),
+                Err(fault) => Err(fault.to_string()),
+            })
+            .filter_map(Result::transpose)
+            .collect()
         })
         .await
     };

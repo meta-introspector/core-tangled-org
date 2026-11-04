@@ -6,12 +6,14 @@ use std::sync::{Arc, Mutex, OnceLock};
 use gix::refs::transaction::{Change, LogChange, PreviousValue, RefEdit, RefLog};
 use gix::refs::{FullName, Target};
 use knot_cache::{Cache, Moka, Weight};
-use knot_types::{
-    BranchName, KnotId, ObjectFormat, Oid, OriginUrl, RefName, RefTransition, RepoDid, UnixSeconds,
+use knot_storage::{
+    AdvertScope, HeadRef, PackBudget, PackHash, RefClass, RefEpoch, RefGeneration, RefRecord,
+    RefUpdate, ReflogUpdate,
 };
+use knot_types::{BranchName, KnotId, ObjectFormat, Oid, OriginUrl, RefName, RepoDid, UnixSeconds};
 
 use crate::error::GitError;
-use crate::objects::{Haves, PackBudget, Walked, Wants};
+use crate::objects::{Haves, Walked, Wants};
 
 const REFLOG_COMMITTER_NAME: &str = "knot";
 const REFLOG_COMMITTER_EMAIL: &str = "noreply@knot";
@@ -47,11 +49,6 @@ fn pin_reflog_identity(git: &mut gix::Repository) {
     if pinned {
         let _ = config.commit();
     }
-}
-
-knot_types::scalar_newtype! {
-    struct RefEpoch(u64);
-    struct RefGeneration(u64);
 }
 
 struct RefState {
@@ -112,32 +109,21 @@ fn advert_cache() -> &'static Arc<AdvertCache> {
     })
 }
 
-fn safe_component(part: &str) -> bool {
-    !matches!(part, "." | "..") && !part.contains(['/', '\\', '\0'])
-}
-
 pub fn repo_shard(did: &RepoDid) -> Result<PathBuf, GitError> {
-    shard_components(did.as_str())
+    knot_storage::StorableRepoDid::from_did(did)
+        .map(|repo| shard_join(&repo))
+        .map_err(|_| GitError::UnsafeRepoDid(did.as_str().to_string()))
 }
 
-fn shard_components(did: &str) -> Result<PathBuf, GitError> {
-    let mut parts = did.splitn(3, ':');
-    parts.next();
-    let method = parts.next().unwrap_or("did");
-    let msid = parts.next().unwrap_or_default();
-    let split = msid
-        .char_indices()
-        .nth(2)
-        .map(|(index, _)| index)
-        .unwrap_or(msid.len());
-    let (shard, remainder) = msid.split_at(split);
-    if [method, shard, remainder]
-        .iter()
-        .any(|part| !safe_component(part))
-    {
-        return Err(GitError::UnsafeRepoDid(did.to_string()));
-    }
-    Ok(PathBuf::from(method).join(shard).join(remainder))
+fn shard_join(repo: &knot_storage::StorableRepoDid) -> PathBuf {
+    let (method, shard, remainder) = repo.shard_parts();
+    PathBuf::from(method).join(shard).join(remainder)
+}
+
+fn knot_shard(knot: &KnotId) -> Result<PathBuf, GitError> {
+    let did = RepoDid::new(knot.as_str())
+        .map_err(|_| GitError::UnsafeRepoDid(knot.as_str().to_string()))?;
+    repo_shard(&did)
 }
 
 #[derive(Debug, Clone)]
@@ -179,7 +165,7 @@ impl Layout {
     }
 
     pub fn repo_path(&self, did: &RepoDid) -> Result<PathBuf, GitError> {
-        Ok(self.scan_path.join(shard_components(did.as_str())?))
+        Ok(self.scan_path.join(repo_shard(did)?))
     }
 
     pub fn scratch_dir(&self) -> &Path {
@@ -187,7 +173,7 @@ impl Layout {
     }
 
     pub fn meta_path(&self, knot: &KnotId) -> Result<PathBuf, GitError> {
-        Ok(self.scan_path.join(shard_components(knot.as_str())?))
+        Ok(self.scan_path.join(knot_shard(knot)?))
     }
 
     pub fn guarded_path(&self, did: &RepoDid) -> Result<PathBuf, GitError> {
@@ -316,25 +302,6 @@ pub struct Repo {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RefRecord {
-    pub name: RefName,
-    pub target: Oid,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PackHash(Oid);
-
-impl PackHash {
-    pub fn new(value: &str) -> Option<Self> {
-        Oid::from_hex(value).ok().map(Self)
-    }
-
-    pub fn to_hex(&self) -> String {
-        self.0.to_hex()
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackfileUrl(String);
 
 impl PackfileUrl {
@@ -360,123 +327,14 @@ pub struct PackfileUri {
     pub uri: PackfileUrl,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct HeadRef {
-    pub name: RefName,
-    pub target: Oid,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ReflogUpdate {
-    pub name: RefName,
-    pub old: Option<Oid>,
-    pub new: Oid,
-    pub seconds: UnixSeconds,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RefUpdate {
-    Create { name: RefName, new: Oid },
-    Update { name: RefName, old: Oid, new: Oid },
-    Delete { name: RefName, old: Oid },
-}
-
-impl RefUpdate {
-    pub fn name(&self) -> &RefName {
-        match self {
-            RefUpdate::Create { name, .. }
-            | RefUpdate::Update { name, .. }
-            | RefUpdate::Delete { name, .. } => name,
-        }
-    }
-
-    pub fn transition(&self) -> RefTransition {
-        match self {
-            RefUpdate::Create { new, .. } => RefTransition::Create { new: *new },
-            RefUpdate::Update { old, new, .. } => RefTransition::Advance {
-                old: *old,
-                new: *new,
-            },
-            RefUpdate::Delete { old, .. } => RefTransition::Delete { old: *old },
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RefClass {
-    Public,
-    Cob,
-    Checkpoint,
-    Hidden,
-    Atproto,
-    Tngl,
-}
-
-impl RefClass {
-    pub const ALL: [RefClass; 6] = [
-        RefClass::Public,
-        RefClass::Cob,
-        RefClass::Checkpoint,
-        RefClass::Hidden,
-        RefClass::Atproto,
-        RefClass::Tngl,
-    ];
-
-    pub fn of(name: &RefName) -> RefClass {
-        RefClass::of_revspec(name.as_str())
-    }
-
-    pub fn of_revspec(raw: &str) -> RefClass {
-        let rest = raw.strip_prefix("refs/").unwrap_or(raw);
-        match rest.split('/').next().unwrap_or(rest) {
-            "cobs" => RefClass::Cob,
-            "cob-checkpoints" => RefClass::Checkpoint,
-            "hidden" => RefClass::Hidden,
-            "atproto" => RefClass::Atproto,
-            "tngl" => RefClass::Tngl,
-            _ => RefClass::Public,
-        }
-    }
-
-    pub fn namespace(self) -> Option<&'static str> {
-        match self {
-            RefClass::Public => None,
-            RefClass::Cob => Some("refs/cobs"),
-            RefClass::Checkpoint => Some("refs/cob-checkpoints"),
-            RefClass::Hidden => Some("refs/hidden"),
-            RefClass::Atproto => Some("refs/atproto"),
-            RefClass::Tngl => Some("refs/tngl"),
-        }
-    }
-
-    pub fn is_public(self) -> bool {
-        match self {
-            RefClass::Public => true,
-            RefClass::Cob
-            | RefClass::Checkpoint
-            | RefClass::Hidden
-            | RefClass::Atproto
-            | RefClass::Tngl => false,
-        }
-    }
-}
-
 pub fn is_branch(name: &RefName) -> bool {
     name.as_str().starts_with(HEADS_PREFIX)
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AdvertScope {
-    Upload,
-    Receive,
-}
-
-impl AdvertScope {
-    fn config_key(self) -> &'static str {
-        match self {
-            AdvertScope::Upload => "uploadpack.hideRefs",
-            AdvertScope::Receive => "receive.hideRefs",
-        }
+fn advert_config_key(scope: AdvertScope) -> &'static str {
+    match scope {
+        AdvertScope::Upload => "uploadpack.hideRefs",
+        AdvertScope::Receive => "receive.hideRefs",
     }
 }
 
@@ -915,7 +773,7 @@ impl Repo {
 
     fn hidden_ref_patterns(&self, scope: AdvertScope) -> Vec<String> {
         let snapshot = self.git.config_snapshot();
-        ["transfer.hideRefs", scope.config_key()]
+        ["transfer.hideRefs", advert_config_key(scope)]
             .into_iter()
             .filter_map(|key| snapshot.strings(key))
             .flatten()

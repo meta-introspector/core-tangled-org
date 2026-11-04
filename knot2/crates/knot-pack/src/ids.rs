@@ -22,63 +22,6 @@ impl PackOffset {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DeltaDepth(usize);
-
-impl DeltaDepth {
-    pub(crate) const ZERO: Self = Self(0);
-
-    pub const fn new(depth: usize) -> Self {
-        Self(depth)
-    }
-
-    pub(crate) const fn get(self) -> usize {
-        self.0
-    }
-
-    pub(crate) fn deeper(self) -> Self {
-        Self(self.0 + 1)
-    }
-
-    pub(crate) fn exceeds(self, max: DeltaDepth) -> bool {
-        self.0 > max.0
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct MaxObjectBytes(u64);
-
-impl MaxObjectBytes {
-    pub const fn new(bytes: u64) -> Self {
-        Self(bytes)
-    }
-
-    pub const fn get(self) -> u64 {
-        self.0
-    }
-
-    pub(crate) const fn exceeded_by(self, size: u64) -> bool {
-        size > self.0
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct MaxTotalBytes(u64);
-
-impl MaxTotalBytes {
-    pub const fn new(bytes: u64) -> Self {
-        Self(bytes)
-    }
-
-    pub const fn get(self) -> u64 {
-        self.0
-    }
-
-    pub(crate) const fn exceeded_by(self, size: u64) -> bool {
-        size > self.0
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Rounds(usize);
 

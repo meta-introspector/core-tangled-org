@@ -7,7 +7,9 @@ use knot_types::ObjectCount;
 
 use crate::error::{PackError, PackLimit};
 use crate::ids::PackOffset;
-use crate::meter::{PackLimits, check_depth, malformed, pack_object_count};
+use knot_storage::PackLimits;
+
+use crate::meter::{check_depth, malformed, pack_object_count};
 use crate::pkt::{self, Frame};
 
 const HEADER_SLACK: usize = 64;

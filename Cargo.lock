@@ -5277,6 +5277,7 @@ dependencies = [
  "knot-cache",
  "knot-fixtures",
  "knot-resource",
+ "knot-storage",
  "knot-types",
  "memmap2",
  "proptest",
@@ -5463,6 +5464,7 @@ dependencies = [
  "knot-messages",
  "knot-resource",
  "knot-runtime",
+ "knot-storage",
  "knot-types",
  "proptest",
  "quinn",
@@ -5721,6 +5723,16 @@ dependencies = [
  "tokio-util",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "knot-storage"
+version = "1.20.0"
+dependencies = [
+ "async-trait",
+ "knot-types",
+ "parking_lot",
+ "thiserror 2.0.18",
 ]
 
 [[package]]

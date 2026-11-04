@@ -5,7 +5,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use knot_types::{AuthorName, Email, ObjectCount, Oid, ParseError, RepoPath, UnixSeconds};
+use knot_storage::{Filter, PackBudget, TreeDepth};
+use knot_types::{AuthorName, Email, Oid, ParseError, RepoPath, UnixSeconds};
 
 use crate::error::{GitError, SelectionLimit};
 use crate::repo::Repo;
@@ -213,35 +214,6 @@ pub struct CommitRange {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct TreeDepth(u32);
-
-impl TreeDepth {
-    pub const fn new(depth: u32) -> Self {
-        Self(depth)
-    }
-
-    pub const fn deeper(self) -> Self {
-        Self(self.0.saturating_add(1))
-    }
-
-    const fn is_exhausted(self) -> bool {
-        self.0 == 0
-    }
-
-    const fn shallower(self) -> Self {
-        Self(self.0.saturating_sub(1))
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Filter {
-    None,
-    BlobNone,
-    BlobLimit(u64),
-    TreeDepth(TreeDepth),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CommitDepth(u32);
 
 impl CommitDepth {
@@ -281,28 +253,6 @@ pub struct PackSelection {
     pub client_has: HashSet<Oid>,
 }
 
-#[derive(Debug, Clone, Copy)]
-pub struct PackBudget {
-    max_objects: ObjectCount,
-    stall: Option<Duration>,
-}
-
-impl PackBudget {
-    pub fn new(max_objects: ObjectCount, stall: Duration) -> Self {
-        Self {
-            max_objects,
-            stall: Some(stall),
-        }
-    }
-
-    pub fn unbounded() -> Self {
-        Self {
-            max_objects: ObjectCount::new(usize::MAX),
-            stall: None,
-        }
-    }
-}
-
 #[derive(Clone, Copy)]
 pub(crate) struct Walked {
     budget: PackBudget,
@@ -315,16 +265,16 @@ impl Walked {
         Self {
             budget,
             count: 0,
-            deadline: budget.stall.map(|stall| Instant::now() + stall),
+            deadline: budget.stall().map(|stall| Instant::now() + stall),
         }
     }
 
     pub(crate) fn tick(&mut self) -> Result<(), GitError> {
         self.count += 1;
-        if self.count > self.budget.max_objects.get() {
+        if self.count > self.budget.max_objects().get() {
             return Err(GitError::Selection(SelectionLimit::Objects));
         }
-        advance_stall(&mut self.deadline, self.budget.stall)
+        advance_stall(&mut self.deadline, self.budget.stall())
     }
 }
 
@@ -354,9 +304,9 @@ impl<'a> SharedWalk<'a> {
     fn new(counter: &'a AtomicUsize, budget: &PackBudget) -> Self {
         Self {
             counter,
-            max_objects: budget.max_objects.get(),
-            stall: budget.stall,
-            deadline: budget.stall.map(|stall| Instant::now() + stall),
+            max_objects: budget.max_objects().get(),
+            stall: budget.stall(),
+            deadline: budget.stall().map(|stall| Instant::now() + stall),
         }
     }
 

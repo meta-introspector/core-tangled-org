@@ -16,8 +16,8 @@ use std::path::Path;
 use knot_git::{INCOMING_PREFIX, Repo, Staging};
 
 use crate::error::PackError;
-use crate::meter::PackLimits;
 use crate::objects;
+use knot_storage::PackLimits;
 
 pub(crate) struct Quarantine {
     staging: Staging,

@@ -1,26 +1,7 @@
-use std::fmt;
-
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PackLimit {
-    Objects,
-    ObjectBytes,
-    TotalBytes,
-    DeltaDepth,
-}
-
-impl fmt::Display for PackLimit {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            PackLimit::Objects => "object count",
-            PackLimit::ObjectBytes => "per-object size",
-            PackLimit::TotalBytes => "total decompressed size",
-            PackLimit::DeltaDepth => "delta chain depth",
-        })
-    }
-}
+pub use knot_storage::PackLimit;
 
 #[derive(Debug, thiserror::Error)]
 pub enum PackError {

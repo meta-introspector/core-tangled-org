@@ -2,17 +2,17 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
 
-use knot_git::{Filter, RefClass, RefTxn, RefUpdate, Repo};
+use knot_git::{Filter, Haves, RefClass, RefTxn, RefUpdate, Repo, Wants};
 use knot_messages::{RefKey, RejectMessages};
 use knot_types::{ObjectFormat, Oid, PushOption, PushOptions, RefName};
 
 use crate::error::PackError;
-use crate::meter::PackLimits;
 use crate::objects;
 use crate::pkt;
 use crate::quarantine::Quarantine;
 use crate::receiver::ReceivedPack;
 use crate::{HaveOids, WantOids};
+use knot_storage::PackLimits;
 
 fn stage_pack_bytes(
     dir: &Path,
@@ -338,8 +338,8 @@ fn objects_present(
     }
     matches!(
         repo.select_pack_objects_filtered(
-            wants.wants(),
-            haves.haves(),
+            Wants::new(wants.as_slice()),
+            Haves::new(haves.as_slice()),
             Filter::None,
             crate::upload::selection_budget(),
         ),

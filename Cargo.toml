@@ -55,6 +55,7 @@ bobbin-xrpc = { path = "bobbin/crates/xrpc" }
 knot-fixtures = { path = "knot2/crates/knot-fixtures" }
 knot-lexicons = { path = "knot2/crates/knot-lexicons" }
 knot-types = { path = "knot2/crates/knot-types" }
+knot-storage = { path = "knot2/crates/knot-storage" }
 knot-resource = { path = "knot2/crates/knot-resource" }
 knot-config = { path = "knot2/crates/knot-config" }
 knot-runtime = { path = "knot2/crates/knot-runtime" }

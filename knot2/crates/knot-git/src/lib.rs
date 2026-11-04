@@ -19,11 +19,15 @@ pub use bitmap::{
     verbatim_clone_pack, write_bitmap, write_midx_bitmap,
 };
 pub use error::{GitError, SelectionLimit};
+pub use knot_storage::{
+    AdvertScope, Filter, HeadRef, PackBudget, PackHash, RefClass, RefEpoch, RefGeneration,
+    RefRecord, RefUpdate, ReflogUpdate, TreeDepth,
+};
 pub use maintenance::{PackRefsReport, ReflogReport};
 pub use objects::{
     BlobReader, Commit, CommitChangeId, CommitDepth, CommitRange, Comparison, Deepen, EntryKind,
-    FileChange, Filter, Haves, Identity, MAX_TREE_DEPTH, PackBudget, PackSelection, ShallowCommits,
-    ShallowPlan, Tree, TreeDepth, TreeEntry, Wants,
+    FileChange, Haves, Identity, MAX_TREE_DEPTH, PackSelection, ShallowCommits, ShallowPlan, Tree,
+    TreeEntry, Wants,
 };
 pub use patch::{
     BinaryBudget, BinaryDiff, BinarySizes, FilePatch, Hunk, HunkLine, LineCount, LineNumber,
@@ -42,10 +46,7 @@ pub use reads::{
     AnnotatedTag, BlameHunk, BranchInfo, BranchTip, LastCommit, LogLimit, LogSkip, PathEntry,
     SizedEntry, Submodule, TagInfo,
 };
-pub use repo::{
-    AdvertScope, HeadRef, Layout, PackHash, PackfileUri, PackfileUrl, RefClass, RefRecord, RefTxn,
-    RefUpdate, ReflogUpdate, Repo, is_branch, repo_shard,
-};
+pub use repo::{Layout, PackfileUri, PackfileUrl, RefTxn, Repo, is_branch, repo_shard};
 pub use staging::{INCOMING_PREFIX, Staging};
 
 #[doc(hidden)]

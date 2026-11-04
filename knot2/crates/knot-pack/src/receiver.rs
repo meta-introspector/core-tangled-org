@@ -6,7 +6,7 @@ use tempfile::NamedTempFile;
 use crate::error::PackError;
 use crate::frame::ReceiveFramer;
 use crate::ids::MaxWireBytes;
-use crate::meter::PackLimits;
+use knot_storage::PackLimits;
 
 #[derive(Debug)]
 pub enum ReceiveReadError {

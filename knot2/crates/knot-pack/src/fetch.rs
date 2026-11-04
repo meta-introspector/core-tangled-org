@@ -1,7 +1,7 @@
 use std::io::Write;
 
 use axum::http::{HeaderMap, HeaderValue, Method, header};
-use knot_git::{Filter, RefRecord, Repo};
+use knot_git::{Filter, Haves, RefRecord, Repo, Wants};
 use knot_runtime::{HttpRequest, HttpResponse, HttpTransport, NetworkError};
 use knot_types::{HttpStatus, ObjectFormat, Oid, RefName};
 use tokio_stream::StreamExt;
@@ -439,8 +439,8 @@ pub fn local_pack_to<W: Write>(
     }
     let oids = source
         .select_pack_objects_filtered(
-            wants.wants(),
-            haves.haves(),
+            Wants::new(wants.as_slice()),
+            Haves::new(haves.as_slice()),
             Filter::None,
             crate::upload::selection_budget(),
         )

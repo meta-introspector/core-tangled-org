@@ -353,8 +353,11 @@ fn plan_v2_fetch(repo: &Repo, lines: &[&[u8]]) -> Result<UploadOutcome, PackErro
     }
 
     let shallow_commits = if deepen.is_shallow_request() || repo.is_shallow() {
-        let plan =
-            repo.shallow_walk(wants.wants(), &deepen, ShallowCommits::new(&client_shallow))?;
+        let plan = repo.shallow_walk(
+            Wants::new(wants.as_slice()),
+            &deepen,
+            ShallowCommits::new(&client_shallow),
+        )?;
         seg(&mut preamble, sideband_all, b"shallow-info\n")?;
         plan.shallow.iter().try_for_each(|oid| {
             seg(
@@ -556,8 +559,11 @@ fn plan_v0(repo: &Repo, body: &[u8]) -> Result<UploadOutcome, PackError> {
 
     let mut preamble = Vec::new();
     let shallow_commits = if deepen.is_shallow_request() || repo.is_shallow() {
-        let plan =
-            repo.shallow_walk(wants.wants(), &deepen, ShallowCommits::new(&client_shallow))?;
+        let plan = repo.shallow_walk(
+            Wants::new(wants.as_slice()),
+            &deepen,
+            ShallowCommits::new(&client_shallow),
+        )?;
         plan.shallow.iter().try_for_each(|oid| {
             pkt::write_data(&mut preamble, format!("shallow {oid}\n").as_bytes())
         })?;
@@ -581,7 +587,7 @@ fn plan_v0(repo: &Repo, body: &[u8]) -> Result<UploadOutcome, PackError> {
         && !done
         && !common.is_empty()
         && common.len() == haves.len()
-        && repo.wants_satisfied_by(wants.wants(), common.haves())?;
+        && repo.wants_satisfied_by(Wants::new(wants.as_slice()), Haves::new(common.as_slice()))?;
 
     let stream = move |preamble: Vec<u8>, common: HaveOids| UploadOutcome::Streaming {
         preamble,
@@ -657,11 +663,13 @@ pub fn stream_pack(
             && opts.filter == Filter::None
             && opts.packfile_uris.is_empty()
         {
-            if let Ok(Some(pack)) = knot_git::verbatim_clone_pack(repo, wants.wants()) {
+            if let Ok(Some(pack)) =
+                knot_git::verbatim_clone_pack(repo, Wants::new(wants.as_slice()))
+            {
                 return stream_verbatim_pack(pack, opts, progress, messages, knot, sink);
             }
             if let Ok(Some(oids)) =
-                knot_git::reachable_via_bitmap(repo, wants.wants(), Haves::new(&[]))
+                knot_git::reachable_via_bitmap(repo, Wants::new(wants.as_slice()), Haves::new(&[]))
             {
                 return stream_object_set(repo, oids, opts, progress, messages, knot, sink);
             }
@@ -670,15 +678,15 @@ pub fn stream_pack(
         let budget = selection_budget();
         let mut selection = match &opts.shallow_commits {
             Some(commits) => repo.select_shallow_objects(
-                wants.wants(),
+                Wants::new(wants.as_slice()),
                 ShallowCommits::new(commits),
-                haves.haves(),
+                Haves::new(haves.as_slice()),
                 opts.filter,
                 budget,
             )?,
             None => repo.select_pack_objects_filtered(
-                wants.wants(),
-                haves.haves(),
+                Wants::new(wants.as_slice()),
+                Haves::new(haves.as_slice()),
                 opts.filter,
                 budget,
             )?,

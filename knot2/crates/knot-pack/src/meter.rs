@@ -5,34 +5,11 @@ use flate2::{Decompress, FlushDecompress, Status};
 use gix_pack::data::input;
 use gix_pack::data::{entry::Header, header};
 
+use knot_storage::{DeltaDepth, MaxObjectBytes, PackLimits};
 use knot_types::ObjectCount;
 
 use crate::error::{PackError, PackLimit};
-use crate::ids::{DeltaDepth, MaxObjectBytes, MaxTotalBytes, PackOffset};
-
-const MAX_OBJECTS: ObjectCount = ObjectCount::new(16_000_000);
-const MAX_OBJECT_BYTES: MaxObjectBytes = MaxObjectBytes::new(512 * 1024 * 1024);
-const MAX_TOTAL_BYTES: MaxTotalBytes = MaxTotalBytes::new(16 * 1024 * 1024 * 1024);
-const MAX_DELTA_DEPTH: DeltaDepth = DeltaDepth::new(50);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PackLimits {
-    pub max_objects: ObjectCount,
-    pub max_object_bytes: MaxObjectBytes,
-    pub max_total_bytes: MaxTotalBytes,
-    pub max_delta_depth: DeltaDepth,
-}
-
-impl Default for PackLimits {
-    fn default() -> Self {
-        Self {
-            max_objects: MAX_OBJECTS,
-            max_object_bytes: MAX_OBJECT_BYTES,
-            max_total_bytes: MAX_TOTAL_BYTES,
-            max_delta_depth: MAX_DELTA_DEPTH,
-        }
-    }
-}
+use crate::ids::PackOffset;
 
 pub(crate) fn malformed(message: &str) -> PackError {
     PackError::Pack(message.to_string())

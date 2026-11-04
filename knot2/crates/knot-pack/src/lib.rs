@@ -8,7 +8,6 @@ mod ids;
 mod idxwrite;
 mod meter;
 mod objects;
-mod oids;
 mod pkt;
 mod quarantine;
 mod receive;
@@ -46,10 +45,9 @@ pub use frame::{
     ReceiveFramer, UploadFramer, archive_request_complete, receive_request_complete, upload_v0_nak,
 };
 pub use guard::PushGuard;
-pub use ids::{DeltaDepth, MaxObjectBytes, MaxTotalBytes, MaxWireBytes};
-pub use meter::PackLimits;
+pub use ids::MaxWireBytes;
+pub use knot_storage::{DeltaDepth, HaveOids, MaxObjectBytes, MaxTotalBytes, PackLimits, WantOids};
 pub use objects::{ExpandedPack, count_expanded, write_expanded, write_pack};
-pub use oids::{HaveOids, WantOids};
 pub use pkt::frame_report;
 pub use quarantine::sweep_incoming;
 pub use receive::{Preflight, ReceiveCommand, ReceiveGuard, ReceiveOutcome, RefDecision};
