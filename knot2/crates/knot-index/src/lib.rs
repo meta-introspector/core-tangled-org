@@ -6,6 +6,7 @@ mod leases;
 mod projections;
 mod social;
 mod social_index;
+mod syncer_lists;
 
 pub use coverage::{Coverage, Resolved};
 pub use error::IndexError;
@@ -25,8 +26,8 @@ pub use knot_cobs::Entry;
 use knot_cobs::{BlocklistCob, CollaboratorsCob, MembersCob, RepoRef, RepoRegistryCob};
 use knot_git::{Layout, Repo};
 use knot_types::{
-    AccountDid, ClonePath, OfferedKey, OwnerDid, RepoDid, RepoPolicy, RepoRkey, ServiceDid,
-    UnixSeconds, Visibility,
+    AccountDid, ClonePath, OfferedKey, OwnerDid, RepoDid, RepoPolicy, RepoRkey, ServiceDid, Syncer,
+    Syncers, UnixSeconds, Visibility,
 };
 use tokio::sync::watch;
 
@@ -36,6 +37,7 @@ use leases::ReadLeases;
 use projections::{
     CollaboratorsProjection, GrantSetProjection, KeyProjection, RegistryProjection, Touched,
 };
+use syncer_lists::SyncerLists;
 
 pub struct Answer<'a, S> {
     scope: S,
@@ -401,6 +403,7 @@ pub struct Index {
     social: Arc<social::SocialProjection>,
     keys: KeyProjection,
     leases: ReadLeases,
+    syncer_lists: SyncerLists,
     unreadable: scc::HashSet<RepoKey>,
     generations: Arc<Generations>,
 }
@@ -422,6 +425,7 @@ impl Index {
             social: Arc::new(social::SocialProjection::new(config.social_residency)),
             keys: KeyProjection::new(config.key_budget),
             leases: ReadLeases::new(config.lease_ttl),
+            syncer_lists: SyncerLists::new(),
             unreadable: scc::HashSet::new(),
             generations: Arc::new(Generations::new()),
         }
@@ -533,6 +537,7 @@ impl Index {
             if let Some(key) = self.interner.repo(repo) {
                 self.collaborators.drop_repo(key);
                 self.social.drop_repo(key);
+                self.syncer_lists.set(&self.interner, key, None);
                 self.unreadable.remove_sync(&key);
             }
         });
@@ -568,7 +573,48 @@ impl Index {
                 let _ = self.unreadable.insert_sync(repo_key);
             });
         self.sync_read_members(repo);
-        materialized
+        materialized.and(self.refresh_syncers(repo))
+    }
+
+    // unreadable means unknown, never the last list, because that one could still name a removed syncer
+    pub fn refresh_syncers(&self, repo: &RepoDid) -> Result<(), IndexError> {
+        let repo_key = self.interner.intern_repo(repo);
+        let read = self
+            .layout
+            .open(repo)
+            .map_err(IndexError::from)
+            .and_then(|git| syncer_lists::read_syncers(&git));
+        let (listed, result) = match read {
+            Ok(syncers) => (Some(syncers), Ok(())),
+            Err(error) => (None, Err(error)),
+        };
+        self.syncer_lists.set(&self.interner, repo_key, listed);
+        result
+    }
+
+    pub fn syncers_of(&self, repo: &RepoDid) -> Resolved<Syncers> {
+        self.interner
+            .repo(repo)
+            .and_then(|key| self.syncer_lists.get(key))
+            .map_or(Resolved::Warming, Resolved::Ready)
+    }
+
+    pub fn syncer_on(&self, repo: &RepoDid, did: &AccountDid) -> Resolved<Option<Syncer>> {
+        self.syncers_of(repo)
+            .map(|syncers| syncers.get(did).cloned())
+    }
+
+    pub fn repos_listing(&self, did: &AccountDid) -> Vec<RepoDid> {
+        let mut repos: Vec<RepoDid> = self
+            .interner
+            .account(did)
+            .map(|key| self.syncer_lists.repos_listing(key))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|repo| self.interner.resolve_repo(repo))
+            .collect();
+        repos.sort();
+        repos
     }
 
     // readers are kept in the leases so finding an account's repos doesn't scan every repo

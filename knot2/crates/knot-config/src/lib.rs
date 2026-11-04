@@ -195,10 +195,11 @@ pub struct RepoConfig {
 
 #[derive(Debug, Config)]
 pub struct SyncConfig {
-    /// Services that may read private repos while a member's lease covers them,
-    /// each a `did` and the `lxm` methods it may call, for example
+    /// The syncer list every new private repo starts with, each a `did` and the
+    /// read methods it may call, for example
     /// `{ did = "did:web:bobbin.example", lxm = ["com.atproto.sync.getRepo"] }`.
-    /// The env var takes the same list as JSON.
+    /// The repo's owner edits the list after that, and every syncer on a repo's
+    /// list hears its notices. The env var takes the same list as JSON.
     #[config(env = "KNOT_SYNC_SYNCERS", parse_env = parse_syncers, default = [])]
     pub syncers: Vec<SyncerConfig>,
 }

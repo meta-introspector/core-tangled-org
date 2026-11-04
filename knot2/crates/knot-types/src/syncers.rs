@@ -20,6 +20,10 @@ impl Syncer {
         &self.did
     }
 
+    pub fn lxm(&self) -> &[Nsid] {
+        &self.lxm
+    }
+
     pub fn allows(&self, method: &Nsid) -> bool {
         self.lxm.contains(method)
     }

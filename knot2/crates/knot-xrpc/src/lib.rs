@@ -729,6 +729,15 @@ const fn route(
 
 use RouteKind::{Git, Lfs, Open, Read, Write, Ws};
 
+pub fn syncer_may_call(method: &str) -> bool {
+    method != PUSH_NSID
+        && ROUTES.iter().any(|route| {
+            let read =
+                matches!(route.kind, Read | Git | Lfs) || route.path == space::LIST_SPACES_ROUTE;
+            read && route.lxm == Some(method)
+        })
+}
+
 // `just check-routes-enumerated` fails if a route in knot-xrpc or knot-pack is missing here
 pub const ROUTES: &[RouteSpec] = &[
     route(

@@ -11,11 +11,13 @@ mod pull;
 mod reaction;
 mod registry;
 mod social;
+mod syncers;
 mod ticket;
 pub use artifact::{Artifact, ArtifactChange, ArtifactCob};
 pub use blocklist::{Blocklist, BlocklistChange, BlocklistCob};
 pub use label::{LabelDef, LabelDefChange, LabelDefCob};
 pub use manifest::{Manifest, ManifestChange, ManifestCob};
+pub use syncers::{SyncerList, SyncerListChange, SyncerListCob};
 
 pub use collaborators::{Collaborators, CollaboratorsChange, CollaboratorsCob};
 pub use comment::{Comment, CommentChange, CommentCob, stored_subject};
@@ -55,6 +57,7 @@ pub mod fuzz {
         let _ = crate::LabelDefChange::decode(data);
         let _ = crate::PatchChange::decode(data);
         let _ = crate::ManifestChange::decode(data);
+        let _ = crate::SyncerListChange::decode(data);
         let _ = crate::ArtifactChange::decode(data);
     }
 

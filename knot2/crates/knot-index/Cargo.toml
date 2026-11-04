@@ -14,6 +14,7 @@ knot-git = { workspace = true }
 knot-cob = { workspace = true }
 knot-resource = { workspace = true }
 knot-cobs = { workspace = true }
+knot-record = { workspace = true }
 scc = { workspace = true }
 lasso = { workspace = true }
 thiserror = { workspace = true }
@@ -22,7 +23,6 @@ tracing = { workspace = true }
 
 [dev-dependencies]
 knot-runtime = { workspace = true }
-knot-record = { workspace = true }
 tempfile = { workspace = true }
 proptest = { workspace = true }
 serde = { workspace = true }

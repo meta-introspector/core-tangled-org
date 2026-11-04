@@ -15,7 +15,7 @@ use knot_cob::{
 use knot_cobs::{
     Artifact, Comment, Creation, Editing, Erasure, LabelDef, LabelDefChange, Manifest,
     ManifestChange, Opening, Patch, Reaction, SocialBody, SocialChange, SocialCob, SocialObject,
-    Ticket, TicketChange,
+    SyncerList, SyncerListChange, Ticket, TicketChange,
 };
 use knot_git::{CommitRange, Repo};
 use knot_index::{Resolved, SocialEntry, SocialView};
@@ -35,6 +35,9 @@ use knot_record::manifest::{
 };
 use knot_record::pull::{PatchRecord, PatchSource, patch_collection};
 use knot_record::reaction::{ReactionKind, ReactionRecord, reaction_collection};
+use knot_record::syncers::{
+    SYNCERS_RKEY, SyncerEntry, SyncersRecord, syncers_collection, syncers_of,
+};
 use knot_record::ticket::{
     MAX_ASSIGNEES, MarkdownBody, TargetBranch, TicketRecord, TicketState,
     TicketTitle as RecordTicketTitle, ticket_collection,
@@ -44,8 +47,8 @@ use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
     AccountDid, AtUri, Blocked, BranchName, ChangeId, CobId, ContributionPermission,
     ContributionPolicy, Decision, MstKey, Oid, OwnerDid, RecordAddress, RecordBody, RecordCid,
-    RecordCollection, RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, SubjectNumber, Tid,
-    TypeName, UnixSeconds,
+    RecordCollection, RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, SubjectNumber, Syncers,
+    Tid, TypeName, UnixSeconds,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -1490,11 +1493,32 @@ pub(crate) async fn create_record<H: HttpTransport, C: Clock>(
         label_def_open(&state, &headers, &method, repo, rkey, record).await
     } else if collection == artifact_collection() {
         artifact_open(&state, &headers, &method, repo, record).await
+    } else if collection == syncers_collection() {
+        Err(XrpcError::invalid_request(
+            "a private repo already has its syncer list, edit it with putRecord",
+        ))
     } else if grant_of(&collection).is_some() {
         grant_open(&state, &headers, &method, repo, collection, rkey, record).await
     } else {
         Err(rejected_collection(&collection))
     }
+}
+
+async fn creator_session<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    actor: AccountDid,
+    viewer: &Viewer,
+    repo: RepoDid,
+    now: UnixSeconds,
+) -> Result<Session, XrpcError> {
+    let grant = crate::reads::require_hosted(state, repo.clone(), viewer)?;
+    let permission = permission(state, &actor, &repo).await?;
+    Ok(Session {
+        actor,
+        grant,
+        permission,
+        now,
+    })
 }
 
 pub(crate) async fn open_manifest<H: HttpTransport, C: Clock>(
@@ -1505,14 +1529,7 @@ pub(crate) async fn open_manifest<H: HttpTransport, C: Clock>(
     record: RecordBody,
     now: UnixSeconds,
 ) -> Result<(), XrpcError> {
-    let grant = crate::reads::require_hosted(state, repo.clone(), viewer)?;
-    let permission = permission(state, &actor, &repo).await?;
-    let session = Session {
-        actor,
-        grant,
-        permission,
-        now,
-    };
+    let session = creator_session(state, actor, viewer, repo, now).await?;
     let address = RecordAddress::new(
         manifest_collection(),
         RecordRkey::new(MANIFEST_RKEY).expect("Manifest rkey is a valid record key"),
@@ -2009,6 +2026,7 @@ fn noun_of(collection: &RecordCollection) -> &'static str {
         knot_record::grant::BLOCK_COLLECTION => "block",
         knot_record::manifest::MANIFEST_COLLECTION => "manifest",
         knot_record::artifact::ARTIFACT_COLLECTION => "artifact",
+        knot_record::syncers::SYNCERS_COLLECTION => "syncer list",
         _ => "record",
     }
 }
@@ -2179,6 +2197,9 @@ pub(crate) async fn put_record<H: HttpTransport, C: Clock>(
         )),
         knot_record::manifest::MANIFEST_COLLECTION => {
             manifest_put(&state, &headers, &method, swap, record).await
+        }
+        knot_record::syncers::SYNCERS_COLLECTION => {
+            syncers_put(&state, &headers, &method, swap, record).await
         }
         knot_record::artifact::ARTIFACT_COLLECTION => Err(XrpcError::invalid_request(
             "an artifact is never edited; delete it and create a new one",
@@ -2386,6 +2407,9 @@ pub(crate) async fn delete_record<H: HttpTransport, C: Clock>(
         | knot_record::grant::BLOCK_COLLECTION => {
             grant_erase(&state, &headers, &method, swap).await
         }
+        knot_record::syncers::SYNCERS_COLLECTION => Err(XrpcError::invalid_request(
+            "a private repo always has a syncer list, put an empty one to remove every syncer",
+        )),
         _ => Err(rejected_collection(&swap.collection)),
     }
 }
@@ -2668,6 +2692,133 @@ async fn label_def_put<H: HttpTransport, C: Clock>(
                 body: &record,
             },
         )?;
+        Ok(wrote(ledger.repo(), &address, produces, &head).by(tip))
+    })
+    .await
+}
+
+fn syncers_address() -> RecordAddress {
+    RecordAddress::new(
+        syncers_collection(),
+        RecordRkey::new(SYNCERS_RKEY).expect("Syncers rkey is a valid record key"),
+    )
+}
+
+pub(crate) async fn open_syncers<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    actor: AccountDid,
+    viewer: &Viewer,
+    repo: RepoDid,
+    now: UnixSeconds,
+) -> Result<(), XrpcError> {
+    let record = SyncersRecord::new(state.syncers.clone(), now, actor.clone())?.body()?;
+    let session = creator_session(state, actor, viewer, repo.clone(), now).await?;
+    open_at(
+        state,
+        session,
+        syncers_address(),
+        None,
+        record,
+        SyncerList,
+        |_, _| Ok(None),
+    )
+    .await?;
+    let index = Arc::clone(&state.index);
+    run_blocking(move || {
+        index.refresh_syncers(&repo).map_err(|error| {
+            XrpcError::internal(format!(
+                "repo {repo} has its syncer list but the index couldn't read it: {error}"
+            ))
+        })
+    })
+    .await
+}
+
+fn refresh_syncers<H: HttpTransport, C: Clock>(ledger: &Ledger<'_, H, C>) -> Result<(), XrpcError> {
+    ledger
+        .state
+        .index
+        .refresh_syncers(ledger.repo())
+        .map_err(|error| {
+            XrpcError::internal(format!(
+                "repo {} wrote its syncer list but the index couldn't read it back: {error}",
+                ledger.repo()
+            ))
+        })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SyncersDraft {
+    #[serde(rename = "$type", default)]
+    kind: Option<TypeName>,
+    syncers: Vec<SyncerEntry>,
+    #[serde(rename = "createdAt", default)]
+    _created_at: Option<serde::de::IgnoredAny>,
+    #[serde(rename = "x-tngl-editor", default)]
+    _editor: Option<serde::de::IgnoredAny>,
+}
+
+fn listed_syncers(entries: Vec<SyncerEntry>) -> Result<Syncers, XrpcError> {
+    let unread = entries
+        .iter()
+        .flat_map(|entry| &entry.lxm)
+        .find(|method| !crate::syncer_may_call(method.as_str()));
+    if let Some(method) = unread {
+        return Err(XrpcError::invalid_request(format!(
+            "syncers can only be given read methods, and {method} isn't one"
+        )));
+    }
+    syncers_of(entries).map_err(|error| XrpcError::invalid_request(error.to_string()))
+}
+
+async fn syncers_put<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    headers: &HeaderMap,
+    method: &crate::Method,
+    swap: SwapInput,
+    record: serde_json::Value,
+) -> Result<Response, XrpcError> {
+    let collection = syncers_collection();
+    let (repo, rkey, from) = swap.edit_of(&collection)?;
+    if rkey.as_str() != SYNCERS_RKEY {
+        return Err(XrpcError::invalid_request(format!(
+            "the syncer list's record key is `{SYNCERS_RKEY}`, not {rkey}"
+        )));
+    }
+    let draft = typed::<SyncersDraft>(record, &collection)?;
+    kind_matches(draft.kind.as_ref(), &collection)?;
+    let syncers = listed_syncers(draft.syncers)?;
+    let session = session(state, headers, method, repo).await?;
+    settings_authority(session.permission)?;
+    on_repo(state, session, move |ledger, cx| {
+        let address = syncers_address();
+        let (object, live) = standing(ledger, &address)?;
+        let record = SyncersRecord::new(syncers, live.created_at(), cx.actor().clone())?.body()?;
+        let produces = record.cid();
+        if live.version() == Some(produces) && from == produces {
+            return Ok(wrote(ledger.repo(), &address, produces, &ledger.head()?));
+        }
+        let change: SyncerListChange = SocialChange::Edit {
+            editing: Editing {
+                author: cx.actor().clone(),
+                from,
+                produces,
+                edited_at: ledger.now,
+            },
+            body: SyncerList,
+        };
+        let (_, tip, head) = ledger.write(
+            cx,
+            &address,
+            change,
+            Doing::Edit {
+                object,
+                from,
+                body: &record,
+            },
+        )?;
+        refresh_syncers(ledger)?;
         Ok(wrote(ledger.repo(), &address, produces, &head).by(tip))
     })
     .await

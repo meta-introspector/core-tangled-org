@@ -1,0 +1,191 @@
+mod common;
+
+use http::StatusCode;
+use knot_types::{AccountDid, RepoDid, ServiceDid, Syncers, UnixSeconds};
+use serde_json::{Value, json};
+
+use common::{
+    World, bearer_headers, declared, get_with_headers, knot_service_did, nsid, owner, post_as,
+    post_authed,
+};
+
+const SYNCERS: &str = "org.tangled.space.syncers";
+const DESCRIBE: &str = "com.atproto.repo.describeRepo";
+const GET_RECORD: &str = "com.atproto.repo.getRecord";
+const PUT_RECORD: &str = "com.atproto.repo.putRecord";
+const CREATE_RECORD: &str = "com.atproto.repo.createRecord";
+const DELETE_RECORD: &str = "com.atproto.repo.deleteRecord";
+const NOTIFY_WRITE: &str = "org.tangled.space.notifyWrite";
+
+fn helper() -> AccountDid {
+    AccountDid::new("did:plc:helper").unwrap()
+}
+
+fn deliberi() -> &'static str {
+    "did:web:deliberi.example"
+}
+
+fn world() -> World {
+    let defaults = declared(common::bobbin().as_str(), &[DESCRIBE]);
+    let world = World::declaring(Syncers::new(vec![defaults]).unwrap());
+    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
+    world
+}
+
+async fn create_repo(world: &World, name: &str, private: bool) -> RepoDid {
+    let (status, created) = post_authed(
+        world,
+        &nsid("org.tangled.repo.createRepo"),
+        &owner(),
+        json!({ "name": name, "private": private }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "creating {name}: {created}");
+    RepoDid::new(created["did"].as_str().unwrap()).unwrap()
+}
+
+async fn syncers_record(world: &World, repo: &RepoDid) -> (StatusCode, Value) {
+    let path = format!("/xrpc/{GET_RECORD}?repo={repo}&collection={SYNCERS}&rkey=self");
+    let headers = bearer_headers(&nsid(GET_RECORD), &owner(), &knot_service_did());
+    let (status, _, body) = get_with_headers(world, &path, headers).await;
+    (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+}
+
+async fn write_as(
+    world: &World,
+    method: &str,
+    actor: &AccountDid,
+    repo: &RepoDid,
+    input: Value,
+) -> (StatusCode, Value) {
+    let audience = ServiceDid::new(repo.as_str()).unwrap();
+    post_as(world, &nsid(method), actor, &audience, input).await
+}
+
+async fn put_syncers(
+    world: &World,
+    actor: &AccountDid,
+    repo: &RepoDid,
+    syncers: Value,
+) -> (StatusCode, Value) {
+    let (_, current) = syncers_record(world, repo).await;
+    write_as(
+        world,
+        PUT_RECORD,
+        actor,
+        repo,
+        json!({
+            "repo": repo,
+            "collection": SYNCERS,
+            "rkey": "self",
+            "swapRecord": current["cid"],
+            "record": { "$type": SYNCERS, "syncers": syncers, "createdAt": "2026-10-01T00:00:00Z" },
+        }),
+    )
+    .await
+}
+
+fn listed(world: &World, repo: &RepoDid) -> Vec<String> {
+    match world.state.index.syncers_of(repo) {
+        knot_index::Resolved::Ready(syncers) => syncers
+            .iter()
+            .map(|syncer| syncer.did().to_string())
+            .collect(),
+        knot_index::Resolved::Warming => panic!("the syncer list of {repo} isn't loaded"),
+    }
+}
+
+#[tokio::test]
+async fn a_private_repo_starts_with_the_knots_default_syncers() {
+    let world = world();
+    let hidden = create_repo(&world, "vault", true).await;
+    let open = create_repo(&world, "daisy", false).await;
+
+    let (status, record) = syncers_record(&world, &hidden).await;
+    assert_eq!(status, StatusCode::OK, "{record}");
+    assert_eq!(
+        record["value"]["syncers"],
+        json!([{ "did": common::bobbin(), "lxm": [DESCRIBE] }])
+    );
+    assert_eq!(listed(&world, &hidden), vec![common::bobbin().to_string()]);
+
+    let (status, _) = syncers_record(&world, &open).await;
+    assert_ne!(status, StatusCode::OK, "a public repo has no syncer list");
+    assert!(listed(&world, &open).is_empty());
+}
+
+#[tokio::test]
+async fn only_the_owner_edits_the_syncer_list() {
+    let world = world();
+    let hidden = create_repo(&world, "vault", true).await;
+    world.add_collaborator(&hidden, &helper(), &owner(), UnixSeconds::new(1_000));
+    let wanted = json!([{ "did": deliberi(), "lxm": [DESCRIBE] }]);
+
+    let (status, answer) = put_syncers(&world, &helper(), &hidden, wanted.clone()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert_eq!(listed(&world, &hidden), vec![common::bobbin().to_string()]);
+
+    let (status, answer) = put_syncers(&world, &owner(), &hidden, wanted).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(listed(&world, &hidden), vec![deliberi().to_owned()]);
+    let (_, record) = syncers_record(&world, &hidden).await;
+    assert_eq!(record["value"]["syncers"][0]["did"], deliberi());
+}
+
+#[tokio::test]
+async fn the_syncer_list_takes_read_methods_and_each_did_once() {
+    let world = world();
+    let hidden = create_repo(&world, "vault", true).await;
+    let refused = [
+        json!([{ "did": deliberi(), "lxm": [CREATE_RECORD] }]),
+        json!([{ "did": deliberi(), "lxm": ["org.tangled.git.receivePack"] }]),
+        json!([{ "did": deliberi(), "lxm": ["org.tangled.knot.describeKnot"] }]),
+        json!([{ "did": deliberi(), "lxm": [] }]),
+        json!([{ "did": deliberi(), "lxm": [NOTIFY_WRITE] }]),
+        json!([
+            { "did": deliberi(), "lxm": [DESCRIBE] },
+            { "did": deliberi(), "lxm": [GET_RECORD] }
+        ]),
+    ];
+    for syncers in refused {
+        let (status, answer) = put_syncers(&world, &owner(), &hidden, syncers.clone()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{syncers}: {answer}");
+    }
+    assert_eq!(listed(&world, &hidden), vec![common::bobbin().to_string()]);
+
+    let (status, answer) = put_syncers(&world, &owner(), &hidden, json!([])).await;
+    assert_eq!(status, StatusCode::OK, "an empty list is fine: {answer}");
+    assert!(listed(&world, &hidden).is_empty());
+}
+
+#[tokio::test]
+async fn a_client_can_neither_create_nor_delete_the_syncer_list() {
+    let world = world();
+    let hidden = create_repo(&world, "vault", true).await;
+    let (status, answer) = write_as(
+        &world,
+        CREATE_RECORD,
+        &owner(),
+        &hidden,
+        json!({
+            "repo": hidden,
+            "collection": SYNCERS,
+            "rkey": "self",
+            "record": { "$type": SYNCERS, "syncers": [], "createdAt": "2026-10-01T00:00:00Z" },
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+
+    let (_, current) = syncers_record(&world, &hidden).await;
+    let (status, answer) = write_as(
+        &world,
+        DELETE_RECORD,
+        &owner(),
+        &hidden,
+        json!({ "repo": hidden, "collection": SYNCERS, "rkey": "self", "swapRecord": current["cid"] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert_eq!(listed(&world, &hidden), vec![common::bobbin().to_string()]);
+}

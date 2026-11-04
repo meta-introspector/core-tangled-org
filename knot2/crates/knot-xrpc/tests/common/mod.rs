@@ -964,6 +964,62 @@ impl World {
         did
     }
 
+    // the record createRepo writes, minus the chain
+    pub fn list_syncers(&self, repo: &RepoDid, syncers: &Syncers) {
+        use knot_cobs::{Creation, SocialChange, SyncerList, SyncerListCob};
+        use knot_record::syncers::{SYNCERS_RKEY, SyncersRecord, syncers_collection};
+        use knot_types::{Blocked, ContributionPermission, RecordAddress, RepoRole, SubjectNumber};
+
+        let at = UnixSeconds::new(1_000);
+        let git = Repo::open(self.layout.repo_path(repo).unwrap()).unwrap();
+        let store = CobStore::new(&git);
+        let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
+        let body = SyncersRecord::new(syncers.clone(), at, owner())
+            .unwrap()
+            .body()
+            .unwrap();
+        let change: knot_cobs::SyncerListChange = SocialChange::Open {
+            creation: Creation {
+                address: RecordAddress::new(
+                    syncers_collection(),
+                    RecordRkey::new(SYNCERS_RKEY).unwrap(),
+                ),
+                author: owner(),
+                number: SubjectNumber::FIRST,
+                parent: None,
+                created_at: at,
+                produces: body.cid(),
+            },
+            body: SyncerList,
+        };
+        let owner = owner();
+        let cx = knot_cob::WriteContext::new(
+            &owner,
+            repo,
+            ContributionPermission::new(
+                Blocked::No,
+                RepoRole::Owner,
+                knot_types::ContributionPolicy::Collaborators,
+            ),
+        );
+        let approved = knot_cob::Approved::signed_by(
+            &cx,
+            knot_cob::Materialized {
+                change,
+                record: knot_cob::Record::version(body),
+            },
+        )
+        .unwrap();
+        store
+            .create_approved::<SyncerListCob>(&CobHome::from(repo), &approved, &signer, at)
+            .unwrap();
+        self.state.index.refresh_syncers(repo).unwrap();
+    }
+
+    pub fn list_default_syncers(&self, repo: &RepoDid) {
+        self.list_syncers(repo, &self.state.syncers.clone());
+    }
+
     pub fn register(&self, did: &RepoDid, name: &RepoName, rkey: &RepoRkey) {
         self.register_as(did, name, rkey, knot_types::Visibility::default());
     }

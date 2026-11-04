@@ -133,7 +133,8 @@ social_kinds!(
     crate::LabelDef,
     crate::Patch,
     crate::Manifest,
-    crate::Artifact
+    crate::Artifact,
+    crate::SyncerList
 );
 
 #[cfg(test)]

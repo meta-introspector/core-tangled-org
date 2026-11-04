@@ -306,6 +306,13 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     ));
     let admins: BTreeSet<_> = config.server.admins.iter().cloned().collect();
     let syncers = config.syncers()?;
+    if let Some(method) = syncers
+        .iter()
+        .flat_map(|syncer| syncer.lxm())
+        .find(|method| !knot_xrpc::syncer_may_call(method.as_str()))
+    {
+        anyhow::bail!("sync.syncers lists {method}, and a syncer may only be given read methods");
+    }
     let admission = config.acl.admission;
     let contribution_policy = config.repo.contribution_policy;
     let write_limits = knot_resource::RateLimit {

@@ -309,6 +309,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         spindle,
     );
     registration.fostered = matches!(seeding, Seeding::Fostered { .. });
+    let lists_syncers = visibility == Visibility::Private && !registration.fostered;
 
     let lfs_store = state.lfs.store().clone();
     let object_format = match (&seeding, &fork) {
@@ -493,7 +494,12 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         })
         .await?;
         feed.publish_sync(&repo_did, &chunk.rev, &chunk.commit, now);
-        crate::social::open_manifest(state, actor, viewer, repo_did.clone(), manifest, now).await
+        crate::social::open_manifest(state, actor.clone(), viewer, repo_did.clone(), manifest, now)
+            .await?;
+        if lists_syncers {
+            crate::social::open_syncers(state, actor, viewer, repo_did.clone(), now).await?;
+        }
+        Ok(())
     }
     .await;
     if queued_import {
