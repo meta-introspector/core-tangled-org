@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{Notify, oneshot};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::AbortOnDropHandle;
 
 use crate::XrpcState;
 
@@ -26,6 +27,8 @@ pub struct OutboxLimits {
     pub max_per_spindle: usize,
     pub max_per_repo: usize,
     pub give_up_after: u32,
+    pub max_in_flight_per_spindle: usize,
+    pub delivery_timeout: Duration,
 }
 
 impl Default for OutboxLimits {
@@ -41,6 +44,9 @@ impl Default for OutboxLimits {
             max_per_repo: 100,
             // about an hour at the backoff cap, and only if the spindle takes other repos' events meanwhile
             give_up_after: 60,
+            max_in_flight_per_spindle: 4,
+            // longer than the http client's own timeouts because it only catches what slips past them
+            delivery_timeout: Duration::from_secs(120),
         }
     }
 }
@@ -336,6 +342,12 @@ impl Outbox {
     fn claim_due(&self, now: Instant, wall: UnixSeconds) -> Vec<Entry> {
         let mut inner = self.inner.lock().expect("outbox lock isn't poisoned");
         self.expire(&mut inner, wall);
+        let mut busy: HashMap<&ServiceDid, usize> = HashMap::new();
+        for entry in &inner.entries {
+            if inner.in_flight.contains_key(&entry.id) {
+                *busy.entry(&entry.spindle).or_default() += 1;
+            }
+        }
         let mut seen = HashSet::new();
         let mut due = Vec::new();
         for entry in &inner.entries {
@@ -345,7 +357,9 @@ impl Outbox {
             }
             let waiting = waiting(inner.backoff.get(&entry.id), now)
                 || waiting(inner.spindles.get(&entry.spindle), now);
-            if !waiting {
+            let busy = busy.entry(&entry.spindle).or_default();
+            if !waiting && *busy < self.limits.max_in_flight_per_spindle {
+                *busy += 1;
                 due.push(entry.clone());
             }
         }
@@ -486,18 +500,36 @@ pub(crate) async fn deliver<H: HttpTransport, C: Clock>(
     Ok(message)
 }
 
+/// settles a delivery that hangs or panics, otherwise its lane stays claimed
+async fn guarded(
+    delivery: impl Future<Output = Result<Option<String>, Failure>> + Send + 'static,
+    timeout: Duration,
+) -> Result<Option<String>, Failure> {
+    let task = AbortOnDropHandle::new(tokio::spawn(delivery));
+    match tokio::time::timeout(timeout, task).await {
+        Ok(Ok(result)) => result,
+        Ok(Err(error)) => Err(Failure {
+            error: format!("the delivery died: {error}"),
+            kind: Kind::Refused,
+        }),
+        Err(_) => Err(Failure::unreachable("the spindle didn't answer in time")),
+    }
+}
+
 async fn attempt<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>, entry: Entry) {
-    let result = match state.secrets.signer(&state.knot_did) {
-        Ok(signer) => {
+    let delivery = {
+        let (state, entry) = (Arc::clone(&state), entry.clone());
+        async move {
+            let signer = state.secrets.signer(&state.knot_did).map_err(|error| {
+                Failure::unreachable(format!("the signing key wouldn't load: {error}"))
+            })?;
             let auth = ServiceAuth::new(&signer, state.entropy.as_ref());
             deliver(&state.atproto, &auth, &entry)
                 .await
                 .map_err(Failure::from)
         }
-        Err(error) => Err(Failure::unreachable(format!(
-            "the signing key wouldn't load: {error}"
-        ))),
     };
+    let result = guarded(delivery, state.outbox.limits.delivery_timeout).await;
     state.outbox.settle(&entry, result, Instant::now());
     state.outbox.wake.notify_one();
 }
@@ -567,6 +599,8 @@ mod tests {
             max_per_spindle: 10,
             max_per_repo: 10,
             give_up_after: 100,
+            max_in_flight_per_spindle: 10,
+            delivery_timeout: Duration::from_secs(5),
         }
     }
 
@@ -1267,6 +1301,61 @@ mod tests {
         );
         enqueue(&reopened, SPINDLE, "refs/heads/5", START_SECS);
         assert_eq!(queued_refs(&reopened), ["refs/heads/4", "refs/heads/5"]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_dropped_delivery_stops_its_task() {
+        let held = Arc::new(());
+        let task_holds = Arc::clone(&held);
+        let delivery = guarded(
+            async move {
+                let _held = task_holds;
+                std::future::pending().await
+            },
+            Duration::from_secs(5),
+        );
+        let _ = tokio::time::timeout(Duration::from_secs(1), delivery).await;
+        tokio::task::yield_now().await;
+        assert_eq!(Arc::strong_count(&held), 1);
+    }
+
+    #[test]
+    fn a_spindle_only_gets_so_many_deliveries_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = Outbox::open(
+            dir.path(),
+            OutboxLimits {
+                max_in_flight_per_spindle: 2,
+                ..limits()
+            },
+        );
+        for repo in ["did:plc:a", "did:plc:b", "did:plc:c"] {
+            enqueue_repo(&outbox, SPINDLE, repo, &["refs/heads/main"], START_SECS);
+        }
+        enqueue(&outbox, OTHER, "refs/heads/elsewhere", START_SECS);
+        let (t0, wall) = (Instant::now(), UnixSeconds::new(START_SECS));
+        let first = outbox.claim_due(t0, wall);
+        let repos: Vec<&str> = first.iter().map(|entry| entry.repo.as_str()).collect();
+        assert_eq!(repos, ["did:plc:a", "did:plc:b", "did:plc:squid"]);
+        outbox.settle(&first[0], Ok(None), t0);
+        let next = outbox.claim_due(t0, wall);
+        assert_eq!(next[0].repo.as_str(), "did:plc:c");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_delivery_that_hangs_settles_as_unreachable() {
+        let hung = guarded(std::future::pending(), Duration::from_secs(5)).await;
+        assert_eq!(hung.unwrap_err().kind, Kind::Unreachable);
+    }
+
+    #[tokio::test]
+    async fn a_delivery_that_panics_settles_as_refused() {
+        let died = guarded(
+            async { panic!("a bug in the delivery") },
+            Duration::from_secs(5),
+        )
+        .await;
+        assert_eq!(died.unwrap_err().kind, Kind::Refused);
     }
 
     #[test]
