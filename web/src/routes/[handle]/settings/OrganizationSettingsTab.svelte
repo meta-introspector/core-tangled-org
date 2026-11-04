@@ -3,7 +3,7 @@
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { page } from "$app/state";
 	import { createLoad } from "#lib/action.svelte.ts";
-	import { viewerControlsOrganization } from "#lib/api/organizations.ts";
+	import { viewerControlsOrganization, viewerOwnsOrganization } from "#lib/api/organizations.ts";
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
@@ -17,6 +17,7 @@
 	import InviteMembers from "#routes/[handle]/settings/members/InviteMembers.svelte";
 	import MembersTab from "#routes/[handle]/settings/members/MembersTab.svelte";
 	import OrganizationAvatar from "#routes/[handle]/settings/OrganizationAvatar.svelte";
+	import OrganizationHandle from "#routes/[handle]/settings/OrganizationHandle.svelte";
 	import OrganizationProfileTab from "#routes/[handle]/settings/OrganizationProfileTab.svelte";
 	import User from "$icon/user-round";
 	import Volleyball from "$icon/volleyball";
@@ -38,6 +39,11 @@
 		if (!agent || !delegationDid || !profile?.isOrganization) return false;
 		return viewerControlsOrganization(agent, delegationDid, identity.did);
 	});
+	const owns = createLoad(async () => {
+		const agent = auth.agent;
+		if (!agent || !controls.data) return false;
+		return viewerOwnsOrganization(agent, delegationDid, identity.did);
+	});
 
 	const base = $derived(`/${profileIdentifier(identity.handle, identity.did)}?tab=settings`);
 	const items: SettingsNavItem[] = $derived([
@@ -50,7 +56,11 @@
 
 	const section = $derived(page.url.searchParams.get("section") ?? "profile");
 	const active = $derived(
-		section === "avatar" ? "profile" : section === "invite" ? "members" : section
+		section === "avatar" || section === "handle"
+			? "profile"
+			: section === "invite"
+				? "members"
+				: section
 	);
 </script>
 
@@ -64,6 +74,10 @@
 	<SettingsPanel {items} {active} label="Organization" framed={false}>
 		{#if section === "avatar"}
 			<OrganizationAvatar {identity} {profile} />
+		{:else if section === "handle"}
+			{#if owns.data !== undefined}
+				<OrganizationHandle {identity} owner={owns.data} />
+			{/if}
 		{:else if section === "knots"}
 			<KnotsTab />
 		{:else if section === "spindles"}
@@ -75,7 +89,7 @@
 		{:else if section === "invite"}
 			<InviteMembers handle={identity.handle} did={identity.did} />
 		{:else}
-			<OrganizationProfileTab {identity} {profile} />
+			<OrganizationProfileTab {identity} {profile} owner={owns.data} />
 		{/if}
 	</SettingsPanel>
 {:else}

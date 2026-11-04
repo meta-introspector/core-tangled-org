@@ -38,6 +38,7 @@
 			`/${identity.handle}?tab=settings&section=avatar`
 		);
 		await expect(canvas.getByRole("textbox", { name: "Bio" })).toBeVisible();
+		await expect(canvas.queryByRole("link", { name: "Change" })).not.toBeInTheDocument();
 		await expect(
 			canvas.queryByRole("button", { name: "Delete organization" })
 		).not.toBeInTheDocument();
@@ -50,6 +51,17 @@
 		]) {
 			await expect(canvas.queryByText(removed)).not.toBeInTheDocument();
 		}
+	}}
+/>
+
+<Story
+	name="Owner can change the handle"
+	args={{ identity, profile: null, owner: true }}
+	play={async ({ canvas }) => {
+		await expect(canvas.getByRole("link", { name: "Change" })).toHaveAttribute(
+			"href",
+			`/${identity.handle}?tab=settings&section=handle`
+		);
 	}}
 />
 

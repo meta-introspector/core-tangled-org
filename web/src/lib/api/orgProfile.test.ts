@@ -4,7 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getOrCreateDelegatedSession } from "#lib/api/actAs.ts";
 import { awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 import { createBobbinClient } from "#lib/api/client.ts";
-import { saveOrganizationAvatar, saveOrganizationProfile } from "#lib/api/orgProfile.ts";
+import {
+	organizationHandleAgent,
+	saveOrganizationAvatar,
+	saveOrganizationProfile
+} from "#lib/api/orgProfile.ts";
 import { putProfile, uploadProfileAvatar } from "#lib/api/profile.ts";
 
 vi.mock("#lib/api/actAs.ts", () => ({ getOrCreateDelegatedSession: vi.fn() }));
@@ -42,6 +46,46 @@ describe("saveOrganizationProfile", () => {
 		});
 		expect(awaitIndexedOrSaved).toHaveBeenCalledWith(bobbin, written);
 		expect(result).toEqual(expect.objectContaining({ isOrganization: true }));
+	});
+});
+
+describe("organizationHandleAgent", () => {
+	const withScope = (sub: string, scope: string) =>
+		({ sub, session: { token: { scope } }, signOut: vi.fn() }) as unknown as OAuthUserAgent;
+	const granted = "atproto identity:handle";
+
+	it("uses the stored organization session when it can change the handle", async () => {
+		const stored = withScope(orgDid, "atproto identity:*");
+		vi.mocked(getOrCreateDelegatedSession).mockResolvedValue(stored);
+
+		await expect(
+			organizationHandleAgent(withScope("did:plc:controller", granted), orgDid)
+		).resolves.toBe(stored);
+		expect(stored.signOut).not.toHaveBeenCalled();
+	});
+
+	it("replaces an organization session from before the owner allowed handle changes", async () => {
+		const stale = withScope(orgDid, "atproto repo:*");
+		const fresh = withScope(orgDid, "atproto identity:*");
+		vi.mocked(getOrCreateDelegatedSession)
+			.mockResolvedValueOnce(stale)
+			.mockResolvedValueOnce(fresh);
+		vi.mocked(stale.signOut).mockResolvedValue();
+
+		await expect(
+			organizationHandleAgent(withScope("did:plc:controller", granted), orgDid)
+		).resolves.toBe(fresh);
+		expect(stale.signOut).toHaveBeenCalled();
+	});
+
+	it("keeps the organization session while the owner's own session can't change handles", async () => {
+		const stale = withScope(orgDid, "atproto repo:*");
+		vi.mocked(getOrCreateDelegatedSession).mockResolvedValue(stale);
+
+		await expect(
+			organizationHandleAgent(withScope("did:plc:controller", "atproto repo:*"), orgDid)
+		).resolves.toBe(stale);
+		expect(stale.signOut).not.toHaveBeenCalled();
 	});
 });
 
