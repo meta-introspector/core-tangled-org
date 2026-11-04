@@ -233,13 +233,13 @@
 								>Edit profile</Button
 							>
 						{:else}
-							<div class="min-w-23 shrink-0">
+							<div class="min-w-23 shrink-0 max-sm:flex-1">
 								<FollowButton
 									profileDid={identity.did}
 									initialRkey={viewerFollowRkey}
 								/>
 							</div>
-							<div class="max-sm:order-first max-sm:mr-auto">
+							<div class="max-sm:flex-1">
 								<VouchButton
 									profileDid={identity.did}
 									profileLabel={identity.handle}
