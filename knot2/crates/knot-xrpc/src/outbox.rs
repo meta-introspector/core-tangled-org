@@ -23,6 +23,7 @@ pub struct OutboxLimits {
     pub max_age: Duration,
     pub max_entries: usize,
     pub max_per_spindle: usize,
+    pub max_per_repo: usize,
 }
 
 impl Default for OutboxLimits {
@@ -34,6 +35,8 @@ impl Default for OutboxLimits {
             max_entries: 1_000,
             // a tenant's dead spindle can only crowd out its own events
             max_per_spindle: 200,
+            // a repo the spindle keeps failing can only crowd out its own events
+            max_per_repo: 100,
         }
     }
 }
@@ -165,7 +168,7 @@ impl Outbox {
         inner.pushers.retain(|_, pusher| !pusher.is_closed());
         let mut replies = Vec::new();
         for (ref_name, body) in events {
-            self.make_room(&mut inner, spindle);
+            self.make_room(&mut inner, spindle, repo);
             let id = inner.next_id;
             inner.next_id += 1;
             let (pusher, reply) = oneshot::channel();
@@ -187,13 +190,19 @@ impl Outbox {
         replies
     }
 
-    fn make_room(&self, inner: &mut Inner, spindle: &ServiceDid) {
+    fn make_room(&self, inner: &mut Inner, spindle: &ServiceDid, repo: &RepoDid) {
+        let in_lane = |entry: &Entry| &entry.spindle == spindle && &entry.repo == repo;
         let held = inner
             .entries
             .iter()
             .filter(|entry| &entry.spindle == spindle)
             .count();
-        if held >= self.limits.max_per_spindle {
+        let held_by_repo = inner.entries.iter().filter(|entry| in_lane(entry)).count();
+        if held_by_repo >= self.limits.max_per_repo {
+            if let Some(at) = inner.entries.iter().position(in_lane) {
+                Self::evict(inner, at, "its repo has too many events queued");
+            }
+        } else if held >= self.limits.max_per_spindle {
             if let Some(at) = inner
                 .entries
                 .iter()
@@ -463,6 +472,7 @@ mod tests {
             max_age: Duration::from_secs(100),
             max_entries: 10,
             max_per_spindle: 10,
+            max_per_repo: 10,
         }
     }
 
@@ -902,6 +912,37 @@ mod tests {
                 "refs/heads/4",
                 "refs/heads/5"
             ]
+        );
+    }
+
+    #[test]
+    fn a_flooding_repo_only_evicts_its_own_events() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = Outbox::open(
+            dir.path(),
+            OutboxLimits {
+                max_per_spindle: 4,
+                max_per_repo: 2,
+                ..limits()
+            },
+        );
+        enqueue_repo(
+            &outbox,
+            SPINDLE,
+            "did:plc:other",
+            &["refs/heads/theirs"],
+            START_SECS,
+        );
+        let flood = [
+            "refs/heads/1",
+            "refs/heads/2",
+            "refs/heads/3",
+            "refs/heads/4",
+        ];
+        enqueue_all(&outbox, SPINDLE, &flood, START_SECS);
+        assert_eq!(
+            queued_refs(&outbox),
+            ["refs/heads/theirs", "refs/heads/3", "refs/heads/4"]
         );
     }
 
