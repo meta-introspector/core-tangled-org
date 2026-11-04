@@ -15,7 +15,7 @@ export const canChangeHandle = (agent: OAuthUserAgent): boolean =>
 
 export const handleDomains = async (agent: OAuthUserAgent): Promise<string[]> => {
 	const { availableUserDomains } = await ok(createClient(agent).call(describeServerSchema, {}));
-	return availableUserDomains;
+	return availableUserDomains.map((domain) => (domain.startsWith(".") ? domain : `.${domain}`));
 };
 
 export const HANDLE_TAKEN = "This handle is taken. Choose another one.";

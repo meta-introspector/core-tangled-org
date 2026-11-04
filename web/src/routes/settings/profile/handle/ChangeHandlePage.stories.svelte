@@ -9,12 +9,12 @@
 	const updates = fn();
 
 	const pds =
-		(update: () => Response) =>
+		(update: () => Response, domain = ".tngl.sh") =>
 		(pathname: string, init: RequestInit): Response => {
 			if (pathname.includes("com.atproto.server.describeServer"))
 				return Response.json({
 					did: "did:web:pds.example.test",
-					availableUserDomains: [".tngl.sh"]
+					availableUserDomains: [domain]
 				});
 			if (pathname.includes("com.atproto.identity.updateHandle")) {
 				updates(JSON.parse(String(init.body)));
@@ -106,6 +106,12 @@
 </script>
 
 <Story name="Pick a new subdomain" play={savesSubdomain} />
+
+<Story
+	name="Domain listed without a dot"
+	play={savesSubdomain}
+	parameters={{ auth: { respond: pds(accepted, "tngl.sh") } }}
+/>
 
 <Story name="Handle taken" play={reportsTaken} parameters={{ auth: { respond: pds(taken) } }} />
 
