@@ -11,17 +11,15 @@
 
 	let { hash, shortHash, changeId }: Props = $props();
 
-	const copyChangeId = $derived(shiftKey.held && !!changeId);
+	const shortChangeId = $derived(shiftKey.held ? changeId?.slice(0, 8) : undefined);
 </script>
 
-<Tooltip content={copyChangeId ? "Copy change ID" : "Copy SHA"}>
+<Tooltip content={shortChangeId ? "Copy change ID" : "Copy SHA"}>
 	<CopyButton
-		value={copyChangeId && changeId ? changeId : hash}
-		aria-label={copyChangeId && changeId
-			? `Copy change ID ${changeId.slice(0, 8)}`
-			: `Copy SHA ${shortHash}`}
+		value={shortChangeId && changeId ? changeId : hash}
+		aria-label={shortChangeId ? `Copy change ID ${shortChangeId}` : `Copy SHA ${shortHash}`}
 		class="typography-monospace-small"
 	>
-		{shortHash}
+		{shortChangeId ?? shortHash}
 	</CopyButton>
 </Tooltip>
