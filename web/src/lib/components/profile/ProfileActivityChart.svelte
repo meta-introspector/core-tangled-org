@@ -347,12 +347,12 @@
 						{@const column = layout.columns[monthIndex]}
 						<button
 							type="button"
-							class="absolute top-0 h-full cursor-pointer border-b transition-[background-color,border-color] duration-150 hover:bg-background-subtle {selected ===
+							class="absolute top-0 h-full cursor-pointer border-b transition-[background-color,border-color] duration-150 {selected ===
 							monthIndex
-								? 'border-b-transparent bg-background-inset hover:bg-background-inset'
+								? 'border-b-transparent bg-background-inset'
 								: selected === null
-									? 'border-b-transparent'
-									: 'border-b-border-default'} {column.divider
+									? 'border-b-transparent hover:bg-background-subtle'
+									: 'border-b-border-default hover:bg-background-subtle'} {column.divider
 								? 'border-l border-l-border-default'
 								: ''}"
 							style={`left:${column.left}px;width:${column.width}px`}
