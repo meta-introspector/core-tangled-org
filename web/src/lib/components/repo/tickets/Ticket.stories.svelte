@@ -42,6 +42,11 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 
 	const otherAuthor = mockAccounts[1];
 	const targetBranchHref = resolve("/[handle]/[repo]", { handle: "tangled.org", repo: "core" });
+	const sourceBranchHref = resolve("/[handle]/[repo]/tree/[ref]", {
+		handle: "tangled.org",
+		repo: "core",
+		ref: "sl/knot2-keepcommit"
+	});
 </script>
 
 <!-- no edit/delete handlers, so neither button is offered -->
@@ -105,7 +110,15 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 	{/snippet}
 </Story>
 
-<Story name="Pull Request Assigned to Author" parameters={{ auth: true }}>
+<Story
+	name="Pull Request Assigned to Author"
+	parameters={{ auth: true }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		for (const tag of canvas.getAllByTestId("sourceBranchTag"))
+			expect(tag.closest("a")).toHaveAttribute("href", sourceBranchHref);
+	}}
+>
 	{#snippet template(args)}
 		<Ticket
 			{...args}
@@ -113,7 +126,7 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 			assignee={args.ticket.author}
 			assigneeOptions={mockAccounts}
 			canEditAssignee
-			source={{ kind: "branch", branch: "sl/knot2-keepcommit" }}
+			source={{ kind: "branch", branch: "sl/knot2-keepcommit", href: sourceBranchHref }}
 			{targetBranchHref}
 		/>
 	{/snippet}

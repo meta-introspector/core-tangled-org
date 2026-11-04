@@ -34,7 +34,7 @@
 	import { readTargetFor } from "#lib/api/knot.ts";
 	import { repoBranches } from "#lib/api/repoIndex.ts";
 	import { getPatchStream } from "#lib/api/patchStream.ts";
-	import { knotFor, resolveRepoKnot } from "#lib/api/repo.ts";
+	import { knotFor, resolveRepoByRepoDid, resolveRepoKnot } from "#lib/api/repo.ts";
 	import { rkeyFromUri } from "#lib/api/uri.ts";
 	import {
 		loadDiff,
@@ -123,9 +123,26 @@
 	const isAuthor = $derived(auth.currentDid === pull.author.did);
 	const notifiedByDefault = $derived(isAuthor || auth.currentDid === data.repo.ownerDid);
 	const isForkBased = $derived(!!pull.source && pull.source.repo !== data.repo.repoDid);
+	const sourceRepoPath = createLoad(async () => {
+		const source = pull.source;
+		if (!source) return undefined;
+		if (!isForkBased) return `/${data.repo.ownerHandle}/${data.repo.name}`;
+		const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
+		const location = await resolveRepoByRepoDid(ctx, source.repo);
+		return location ? `/${location.owner}/${location.name}` : undefined;
+	});
 	const source = $derived<PullSource | undefined>(
 		pull.source
-			? { kind: "branch", branch: pull.source.branch }
+			? {
+					kind: "branch",
+					branch: pull.source.branch,
+					href:
+						sourceHead.data && sourceRepoPath.data
+							? resolve(
+									`${sourceRepoPath.data}/tree/${encodeURIComponent(pull.source.branch)}` as "/"
+								)
+							: undefined
+				}
 			: pull.versions.length > 0
 				? { kind: "patch" }
 				: undefined
@@ -768,7 +785,7 @@
 	// the branch tip lives outside the record, so it has to be resolved live
 	const sourceHead = createLoad(async () => {
 		const source = pull.source;
-		if (!(isAuthor || canPush) || !source) return undefined;
+		if (!source) return undefined;
 		const bobbin = createBobbinClient({
 			serviceUrl: data.publicConfig.bobbinUrl,
 			fetch: globalThis.fetch

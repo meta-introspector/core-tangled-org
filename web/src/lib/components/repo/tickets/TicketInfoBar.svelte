@@ -1,15 +1,17 @@
 <script module lang="ts">
+	import type { ResolvedPathname } from "$app/types";
+
 	export interface Person {
 		did?: string;
 		handle?: string;
 	}
 
-	export type PullSource = { kind: "branch"; branch: string } | { kind: "patch" };
+	export type PullSource =
+		{ kind: "branch"; branch: string; href?: ResolvedPathname } | { kind: "patch" };
 </script>
 
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import type { ResolvedPathname } from "$app/types";
 	import TicketStatePill from "#lib/components/repo/tickets/TicketStatePill.svelte";
 	import User from "#lib/components/ui/User.svelte";
 	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
@@ -97,7 +99,7 @@
 	{#if source?.kind === "branch"}
 		<span class="inline-flex max-w-full min-w-0 items-center gap-1.5">
 			from
-			{@render branch(source.branch, "sourceBranchTag")}
+			{@render branch(source.branch, "sourceBranchTag", source.href)}
 		</span>
 	{:else if source?.kind === "patch"}
 		<span data-testid="sourcePatch" class="whitespace-nowrap">from a patch</span>
