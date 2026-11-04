@@ -63,7 +63,9 @@
 		{#if commit.changeId}
 			<RevIdButton id={commit.changeId} kind="change-id" />
 		{:else if showChangeId}
-			<span class="w-[4ch]"></span>
+			<div class="invisible">
+				<RevIdButton id={commit.hash} kind="change-id" />
+			</div>
 		{/if}
 	</div>
 	<div
