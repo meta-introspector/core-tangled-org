@@ -1,17 +1,17 @@
 <script module lang="ts">
 	import { tv } from "tailwind-variants";
 
-	const ACTIVE_CHROME = "border-border-disabled bg-background-default dark:bg-background-subtle";
+	const ACTIVE_BACKGROUND = "bg-background-default dark:bg-background-subtle";
 
 	export const workflowSidebar = tv({
 		slots: {
-			list: "flex flex-col gap-xs",
+			list: "flex flex-col divide-y divide-border-default overflow-hidden rounded-md border border-border-default bg-background-subtle dark:divide-border-disabled dark:bg-background-default",
 			// the whole card is the link to the workflow
-			card: "flex flex-col gap-1.5 rounded-md border px-sm py-2.5 no-underline hover:no-underline",
+			card: "flex flex-col gap-1.5 px-sm py-2.5 no-underline hover:no-underline",
 			// the step rows are buttons, and a button can't nest inside the card element
 			// itself, so the active card's chrome moves to this wrapper and the header
 			// shrinks down to just its own area
-			wrapper: `overflow-hidden rounded-md border ${ACTIVE_CHROME}`,
+			wrapper: ACTIVE_BACKGROUND,
 			header: "flex w-full cursor-pointer flex-col gap-1.5 px-sm py-2.5 text-left no-underline hover:no-underline",
 			divider: "border-t border-border-default dark:border-border-disabled",
 			top: "flex items-center justify-between gap-sm",
@@ -25,9 +25,9 @@
 		},
 		variants: {
 			active: {
-				true: { card: ACTIVE_CHROME },
+				true: { card: ACTIVE_BACKGROUND },
 				false: {
-					card: "border-border-default bg-background-subtle hover:border-border-disabled hover:bg-background-default dark:bg-background-default dark:hover:bg-background-subtle"
+					card: "hover:bg-background-default dark:hover:bg-background-subtle"
 				}
 			}
 		},
