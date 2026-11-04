@@ -73,6 +73,7 @@
 	import type { CommentPage, CommentView } from "#lib/components/comment/comments.ts";
 	import RotateCcw from "$icon/rotate-ccw";
 	import Button from "#lib/components/ui/Button.svelte";
+	import Checkbox from "#lib/components/ui/Checkbox.svelte";
 	import Segment from "#lib/components/ui/Segment.svelte";
 	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
 	import EntitySubscribeButton from "#lib/components/repo/EntitySubscribeButton.svelte";
@@ -85,7 +86,6 @@
 		type CommentFormApi
 	} from "#lib/components/repo/pulls/PullReviewCommentForm.svelte";
 	import type { Range } from "#lib/components/ui/RangeSelector.svelte";
-	import type { CommitSummary } from "#lib/components/repo/types.ts";
 	import PullActions from "#lib/components/repo/pulls/PullActions.svelte";
 	import {
 		DISCUSSION_MAX_WIDTH,
@@ -374,21 +374,21 @@
 
 	const commitWhole = $derived(commitRange.start === 0 && commitRange.end === commits.length - 1);
 
-	const inCommitRange = (commit: CommitSummary) => {
-		const row = rowOf(commit.hash);
-		return row !== undefined && row >= commitRange.start && row <= commitRange.end;
-	};
-
-	// only a narrowed view filters the discussion: a commit range, or one change across versions
-	const commentFilter = $derived(
+	// the commits the discussion is narrowed to
+	const selected = $derived(
 		view.mode === "diff"
-			? commitWhole
-				? undefined
-				: inCommitRange
+			? commits.slice(commitRange.start, commitRange.end + 1)
 			: view.changeId
-				? (commit: CommitSummary) => commit.changeId === view.changeId
-				: undefined
+				? commits.filter((commit) => commit.changeId === view.changeId)
+				: commits
 	);
+
+	// both reset whenever the selection changes
+	let hideGeneral = $derived(!(view.mode === "diff" && commitWhole));
+	let showOtherCommits = $derived.by(() => {
+		void selected;
+		return false;
+	});
 
 	// resolving a range against the commit list is arithmetic, so this never leaves the page
 	const inPage = { reset: false };
@@ -1333,6 +1333,12 @@
 										/>
 										Comments
 									</h2>
+									<Checkbox
+										bind:checked={() => !hideGeneral, (v) => (hideGeneral = !v)}
+										class="ml-auto typography-paragraph-small text-foreground-muted"
+									>
+										Include general comments
+									</Checkbox>
 									<Button
 										variant="ghost"
 										icon={PanelRightClose}
@@ -1367,8 +1373,7 @@
 											versions={pull.versions}
 											versionHref={(version) => href(version)}
 											{comments}
-											{commits}
-											filter={commentFilter}
+											filter={{ selected, hideGeneral, showOtherCommits }}
 											preferChangeId={view.mode === "interdiff"}
 											knot={data.repo.knot ? knot : undefined}
 											onUpdateComment={updateComment}

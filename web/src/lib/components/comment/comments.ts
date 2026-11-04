@@ -124,32 +124,29 @@ export function groupCommentsByVersion(
 	return groups.filter((group) => group.version !== undefined || group.comments.length);
 }
 
-export function countCommentsByCommit(comments: CommentView[]): Map<string, number> {
-	const counts = new Map<string, number>();
-	for (const { embed } of comments) {
-		if (!embed) continue;
-		const oid = embed.commit;
-		counts.set(oid, (counts.get(oid) ?? 0) + 1);
-	}
-	return counts;
+// a pin follows its change, so it stays on the commit after a rewrite
+export const isPinnedTo = (embed: OrgTangledEmbedCommit.View, commit: CommitSummary) =>
+	embed.commit === commit.hash || (!!embed.change && embed.change === commit.changeId);
+
+export const countPinned = (comments: CommentView[], commit: CommitSummary) =>
+	comments.filter(({ embed }) => embed && isPinnedTo(embed, commit)).length;
+
+export interface CommentFilter {
+	// the commits the discussion is narrowed to
+	selected: CommitSummary[];
+	hideGeneral: boolean;
+	showOtherCommits: boolean;
 }
 
-export function filterCommentsByCommit(
+export const filterComments = (
 	comments: CommentView[],
-	commits: CommitSummary[],
-	filter?: (commit: CommitSummary) => boolean
-): CommentView[] {
-	if (!filter) return comments;
-	return comments.filter((comment) => {
-		// a filter narrows to commits, so a comment pinned to none has nothing to match
-		const embed = comment.embed;
-		if (!embed) return false;
-		const commit = commits.find(
-			(c) => c.hash === embed.commit || (!!embed.change && c.changeId === embed.change)
-		);
-		return !!commit && filter(commit);
-	});
-}
+	{ selected, hideGeneral, showOtherCommits }: CommentFilter
+) =>
+	comments.filter(({ embed }) =>
+		!embed
+			? !hideGeneral
+			: showOtherCommits || selected.some((commit) => isPinnedTo(embed, commit))
+	);
 
 // knot comment uris name the repo, so the enrich has to fetch the editor's doc too
 export const COMMENT_AUTHOR_TARGETS = ["items[].uri", "items[].editor"];

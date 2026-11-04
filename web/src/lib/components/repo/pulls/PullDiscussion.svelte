@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { onMount } from "svelte";
 	import {
-		filterCommentsByCommit,
+		filterComments,
 		groupCommentsByVersion,
+		type CommentFilter,
 		type CommentView
 	} from "#lib/components/comment/comments.ts";
-	import type { CommitSummary } from "#lib/components/repo/types.ts";
 	import type { KnotOrigin } from "#lib/api/syntax.ts";
 	import type { Blob } from "@atcute/lexicons/interfaces";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
@@ -37,10 +37,8 @@
 		versions: PullVersion[];
 		versionHref: (version: number) => ResolvedPathname;
 		comments: CommentView[];
-		// the commits a comment's pin can name, so a filter sees the commit and not the oid
-		commits: CommitSummary[];
 		pipelineStatuses?: CommitStatuses;
-		filter?: (commit: CommitSummary) => boolean;
+		filter: CommentFilter;
 		preferChangeId?: boolean;
 		onUpdateComment: (edited: CommentView, blobs: Blob[]) => Promise<void>;
 		onDeleteComment: (comment: CommentView) => Promise<void>;
@@ -55,7 +53,6 @@
 		versions,
 		versionHref,
 		comments,
-		commits,
 		pipelineStatuses,
 		filter,
 		preferChangeId,
@@ -63,7 +60,7 @@
 		onDeleteComment
 	}: Props = $props();
 
-	const visible = $derived(filterCommentsByCommit(comments, commits, filter));
+	const visible = $derived(filterComments(comments, filter));
 	const groups = $derived(groupCommentsByVersion(visible, versions));
 
 	// versions on screen at mount stay put, one that arrives later slides in
@@ -142,7 +139,7 @@
 	{#if !visible.length}
 		<EmptyState
 			size="inline"
-			message={filter ? "No comments on these commits." : "No comments yet."}
+			message={comments.length ? "No comments match the filters." : "No comments yet."}
 			class="p-xs"
 		/>
 	{/if}
