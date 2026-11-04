@@ -1,5 +1,6 @@
 import type { IndexContent, IndexLanguages } from "#lib/components/repo/RepoIndexPanel.svelte";
 import type { GitRepoInfo } from "#lib/components/repo/types.ts";
+import { BRANCH_LIMIT, COMMIT_LIMIT, TAG_LIMIT } from "#lib/api/repoIndex.ts";
 import type { ReadmeBody } from "#lib/server/repoIndex.ts";
 
 export const skeletonRepo: GitRepoInfo = {
@@ -14,23 +15,26 @@ export const skeletonRepo: GitRepoInfo = {
 };
 
 const subjects = [
-	"add the repository index",
-	"sort tree entries with directories first",
-	"drop the unused ref cache"
+	"knot/xrpc: time out a spindle push that hangs and cap how many go out at once",
+	"appview/pulls: keep the source branch picker open while its refs reload",
+	"web/repo: sort tree entries with directories first and files after them"
 ];
 
-export const skeletonCommits: IndexContent["commits"] = Array.from({ length: 10 }, (_, index) => {
-	const prefix = String(index).repeat(8);
-	return {
-		hash: `${prefix}0123456789abcdef0123456789abcdef`.slice(0, 40),
-		shortHash: prefix,
-		subject: subjects[index % subjects.length]!,
-		body: "",
-		authorName: "alice",
-		authorEmail: "alice@tangled.org",
-		when: "2026-07-28T09:00:00Z"
-	};
-});
+export const skeletonCommits: IndexContent["commits"] = Array.from(
+	{ length: COMMIT_LIMIT },
+	(_, index) => {
+		const prefix = String(index).repeat(8);
+		return {
+			hash: `${prefix}0123456789abcdef0123456789abcdef`.slice(0, 40),
+			shortHash: prefix,
+			subject: subjects[index % subjects.length]!,
+			body: "",
+			authorName: "alice",
+			authorEmail: "alice@tangled.org",
+			when: "2026-07-28T09:00:00Z"
+		};
+	}
+);
 
 const directories = [
 	"api",
@@ -63,6 +67,30 @@ const files: [string, number][] = [
 	["rust-toolchain.toml", 208]
 ];
 
+const branchNames = [
+	"main",
+	"fix/push-timeouts",
+	"web/profile-activity",
+	"ci/cache-nix",
+	"docs/self-hosting"
+];
+
+const skeletonBranches: IndexContent["branches"] = Array.from(
+	{ length: BRANCH_LIMIT },
+	(_, index) => ({
+		name: branchNames[index % branchNames.length]!,
+		hash: skeletonCommits[index % skeletonCommits.length]!.hash,
+		when: skeletonCommits[0]!.when,
+		isDefault: index === 0
+	})
+);
+
+const skeletonTags: IndexContent["tags"] = Array.from({ length: TAG_LIMIT }, (_, index) => ({
+	name: `v1.${20 - index}.0`,
+	commitHash: skeletonCommits[index % skeletonCommits.length]!.hash,
+	when: skeletonCommits[0]!.when
+}));
+
 export const skeletonIndexContent: IndexContent = {
 	ref: "main",
 	availability: "ok",
@@ -74,18 +102,14 @@ export const skeletonIndexContent: IndexContent = {
 	commits: skeletonCommits,
 	tagsByCommit: {},
 	totalCommits: 42,
-	branches: [
-		{
-			name: "main",
-			hash: skeletonCommits[0]!.hash,
-			when: skeletonCommits[0]!.when,
-			isDefault: true
-		}
-	],
-	totalBranches: 1,
-	tags: [],
-	totalTags: 0,
-	refs: { branches: ["main"], tags: [] }
+	branches: skeletonBranches,
+	totalBranches: 128,
+	tags: skeletonTags,
+	totalTags: 32,
+	refs: {
+		branches: skeletonBranches.map((branch) => branch.name),
+		tags: skeletonTags.map((tag) => tag.name)
+	}
 };
 
 export const skeletonLanguages: IndexLanguages = [

@@ -8,7 +8,7 @@
 	import RoutePagination from "#lib/components/ui/RoutePagination.svelte";
 	import ListPanel from "#lib/components/ui/ListPanel.svelte";
 	import { chromeRepo } from "#lib/components/repo/RepoChrome.samples.ts";
-	import { pulls as samplePulls } from "#lib/components/repo/tickets/TicketList.samples.ts";
+	import { skeletonPulls } from "#lib/components/repo/tickets/TicketList.samples.ts";
 
 	let { data } = $props();
 
@@ -38,7 +38,7 @@
 
 	<Skeleton
 		data={listed}
-		sample={[chromeRepo, samplePulls]}
+		sample={[chromeRepo, skeletonPulls]}
 		label="Loading pulls"
 		errorMessage={rethrow}
 	>
