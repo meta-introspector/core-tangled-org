@@ -557,6 +557,7 @@
         nativeBuildInputs = devTools system;
         shellHook = ''
           export CC=${pkgs.stdenv.cc}/bin/cc
+          unset NIX_CFLAGS_LINK
           export SQLX_OFFLINE=true
           (
             cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
