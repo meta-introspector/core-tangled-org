@@ -198,22 +198,14 @@ async fn build_request(state: &AppState, p: SearchParams) -> Result<SearchReques
                 kind: FacetKind::Kind(kinds),
             }),
             Term::Label(names) => labels.push(PendingLabels { negated, names }),
-            Term::Author(ids) => {
-                let dids = ids
-                    .iter()
-                    .map(|id| {
-                        Did::new_owned(id).map_err(|e| {
-                            XrpcError::InvalidQuery(format!(
-                                "`author:{id}` is not a valid did: {e}"
-                            ))
-                        })
-                    })
-                    .collect::<Result<Vec<_>, _>>()?;
-                filters.facets.push(Facet {
-                    negated,
-                    kind: FacetKind::Author(dids),
-                });
-            }
+            Term::Author(ids) => filters.facets.push(Facet {
+                negated,
+                kind: FacetKind::Author(dids("author", &ids)?),
+            }),
+            Term::Assignee(ids) => filters.facets.push(Facet {
+                negated,
+                kind: FacetKind::Assignee(dids("assignee", &ids)?),
+            }),
             Term::Language(names) => filters.facets.push(Facet {
                 negated,
                 kind: FacetKind::Repo(
@@ -280,6 +272,16 @@ async fn build_request(state: &AppState, p: SearchParams) -> Result<SearchReques
         limit: limit.get(),
         state_counts: ticket_scoped,
     })
+}
+
+fn dids(key: &str, ids: &[String]) -> Result<Vec<Did<DefaultStr>>, XrpcError> {
+    ids.iter()
+        .map(|id| {
+            Did::new_owned(id).map_err(|e| {
+                XrpcError::InvalidQuery(format!("`{key}:{id}` is not a valid did: {e}"))
+            })
+        })
+        .collect()
 }
 
 fn label_rkeys(keys: &HashMap<String, Vec<String>>, names: &[String]) -> Vec<String> {

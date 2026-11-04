@@ -213,6 +213,7 @@ pub enum FacetKind {
     Label(Vec<String>),
     /// the account that opened a ticket, or the owner of any other record
     Author(Vec<Did<DefaultStr>>),
+    Assignee(Vec<Did<DefaultStr>>),
     Repo(Vec<Did<DefaultStr>>),
 }
 
@@ -249,6 +250,7 @@ struct Fields {
     kind: Field,
     state: Field,
     label: Field,
+    assignee: Field,
 }
 
 impl SearchIndex {
@@ -272,6 +274,7 @@ impl SearchIndex {
         let kind = sb.add_text_field("kind", STRING);
         let state = sb.add_text_field("state", STRING);
         let label = sb.add_text_field("label", STRING);
+        let assignee = sb.add_text_field("assignee", STRING);
         let schema = sb.build();
         let index = Index::create_in_ram(schema);
         let analyzer = index.tokenizer_for_field(title)?;
@@ -293,6 +296,7 @@ impl SearchIndex {
             kind,
             state,
             label,
+            assignee,
         };
         let (tx, rx) = mpsc::channel(WRITE_QUEUE_CAPACITY);
         let writer_reader = reader.clone();
@@ -688,6 +692,7 @@ impl Inner {
             FacetKind::Kind(kinds) => self.any_of(f.kind, kinds.iter().map(|k| k.as_str())),
             FacetKind::Label(keys) => self.any_of(f.label, keys.iter().map(String::as_str)),
             FacetKind::Author(dids) => self.any_of(f.author, dids.iter().map(|d| d.as_str())),
+            FacetKind::Assignee(dids) => self.any_of(f.assignee, dids.iter().map(|d| d.as_str())),
             FacetKind::Repo(dids) => self.any_of(f.repo, dids.iter().map(|d| d.as_str())),
         }
     }
@@ -876,6 +881,9 @@ fn apply_upsert(writer: &mut IndexWriter, fields: Fields, doc: SearchDoc) {
         for label in &ticket.labels {
             td.add_text(fields.label, label);
         }
+        for assignee in &ticket.assignees {
+            td.add_text(fields.assignee, assignee.as_ref());
+        }
     }
     if let Err(e) = writer.add_document(td) {
         warn!(?e, "search add_document failed");
@@ -984,6 +992,7 @@ mod tests {
         pull: bool,
         labels: &'a [&'a str],
         author: Option<&'a str>,
+        assignees: &'a [&'a str],
     }
 
     impl Default for T<'_> {
@@ -996,6 +1005,7 @@ mod tests {
                 pull: false,
                 labels: &[],
                 author: None,
+                assignees: &[],
             }
         }
     }
@@ -1009,6 +1019,7 @@ mod tests {
                 kind: ticket_facet_kind(t.pull),
                 state: t.state.to_owned(),
                 labels: t.labels.iter().map(|l| (*l).to_owned()).collect(),
+                assignees: t.assignees.iter().map(|a| did(a)).collect(),
             }),
             ..doc(
                 at(&format!("at://{REPO}/{TICKET}/{}", t.rkey)),
@@ -1337,12 +1348,13 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn facets_filter_state_kind_label_and_author() {
+    async fn facets_filter_state_kind_label_author_and_assignee() {
         let idx = seeded(vec![
             ticket(T {
                 rkey: "open-issue",
                 labels: &["bug"],
                 author: Some("did:plc:alice"),
+                assignees: &["did:plc:bob", "did:plc:carol"],
                 created_at: 5,
                 ..T::default()
             }),
@@ -1359,6 +1371,7 @@ mod tests {
                 pull: true,
                 labels: &["docs"],
                 author: Some("did:plc:bob"),
+                assignees: &["did:plc:carol"],
                 created_at: 3,
                 ..T::default()
             }),
@@ -1419,6 +1432,20 @@ mod tests {
             run(vec![Facet::is(FacetKind::Author(vec![did(REPO)]))]).await,
             vec!["closed-issue", "open-pull"],
             "the repo only counts as an author for the tickets it opened itself"
+        );
+        assert_eq!(
+            run(vec![Facet::is(FacetKind::Assignee(vec![did(
+                "did:plc:carol"
+            )]))])
+            .await,
+            vec!["open-issue", "merged-pull"]
+        );
+        assert_eq!(
+            run(vec![Facet::not(FacetKind::Assignee(vec![did(
+                "did:plc:bob"
+            )]))])
+            .await,
+            vec!["closed-issue", "merged-pull", "open-pull"]
         );
         assert!(
             run(vec![Facet::is(FacetKind::Label(vec![]))])

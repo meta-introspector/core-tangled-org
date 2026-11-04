@@ -45,6 +45,7 @@ pub struct TicketFacets {
     pub state: String,
     /// the rkeys of label definitions
     pub labels: Vec<String>,
+    pub assignees: Vec<Did<DefaultStr>>,
 }
 
 pub const TICKET_FACET_ISSUE: &str = "issue";
@@ -237,6 +238,7 @@ fn ticket_doc(source: &AtUri<DefaultStr>, r: &Ticket<DefaultStr>) -> SearchDoc {
             kind: ticket_facet_kind(ticket_kind(r) == TICKET_PULL_KIND),
             state: r.state.as_str().to_owned(),
             labels,
+            assignees: r.assignees.clone().unwrap_or_default(),
         }),
         // the editor stands in for the opener until ingest swaps it
         author: ticket_editor(r).or_else(|| author_of(source)),
