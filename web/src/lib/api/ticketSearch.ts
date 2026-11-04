@@ -5,7 +5,7 @@ import { enrich, type Enriched, type LinkDescriptor } from "#lib/api/enrich.ts";
 import type { TicketRecord, TicketState } from "#lib/api/records.ts";
 import { resolveMiniDoc } from "#lib/api/identity.ts";
 import { TICKET_COLLECTION } from "#lib/api/ticket.ts";
-import { resolveAuthors } from "#lib/ticketQuery.ts";
+import { resolveHandles } from "#lib/ticketQuery.ts";
 
 export interface TicketHit {
 	uri: string;
@@ -70,19 +70,21 @@ export interface TicketSearchOutcome {
 
 export type SearchOutcome<T> = { result: T; error?: never } | { result: null; error: string };
 
-export const searchWithAuthors = async <T>(
+export const searchWithHandles = async <T>(
 	ctx: BobbinContext,
 	q: string,
 	search: (query: string) => Promise<T>
 ): Promise<SearchOutcome<T>> => {
-	const { query, unresolved } = await resolveAuthors(q, (handle) =>
+	const { query, unresolved } = await resolveHandles(q, (handle) =>
 		resolveMiniDoc(ctx, handle).then(
 			(doc) => doc.did,
 			() => undefined
 		)
 	);
 	if (unresolved.length > 0) {
-		const error = unresolved.map((handle) => `\`author:${handle}\` could not be found`);
+		const error = unresolved.map(
+			({ key, handle }) => `\`${key}:${handle}\` could not be found`
+		);
 		return { result: null, error: error.join("; ") };
 	}
 	try {
@@ -99,7 +101,7 @@ export const trySearchTickets = (
 	ctx: BobbinContext,
 	options: TicketSearchOptions
 ): Promise<TicketSearchOutcome> =>
-	searchWithAuthors(ctx, options.query, (query) => searchTickets(ctx, { ...options, query }));
+	searchWithHandles(ctx, options.query, (query) => searchTickets(ctx, { ...options, query }));
 
 /** the message of an InvalidQuery error or undefined */
 export const invalidQueryMessage = (cause: unknown): string | undefined =>

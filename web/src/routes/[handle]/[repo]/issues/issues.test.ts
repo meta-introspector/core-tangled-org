@@ -166,6 +166,19 @@ describe("issues load", () => {
 		expect(searchParams(fetchMock).q).toBe(`author:${AUTHOR_DID}`);
 	});
 
+	it("resolves assignee handles before searching", async () => {
+		const { event, fetchMock } = makeEvent("?q=assignee%3Abob.tngl.sh");
+		const data = (await load(event))!;
+		await data.issues;
+		expect(searchParams(fetchMock).q).toBe(`assignee:${AUTHOR_DID}`);
+	});
+
+	it("reports an assignee handle that does not resolve", async () => {
+		const { event } = makeEvent("?q=assignee%3Aghost.tngl.sh");
+		const data = (await load(event))!;
+		await expect(data.queryError).resolves.toBe("`assignee:ghost.tngl.sh` could not be found");
+	});
+
 	it("reports an author handle that does not resolve", async () => {
 		const { event } = makeEvent("?q=author%3Aghost.tngl.sh");
 		const data = (await load(event))!;
