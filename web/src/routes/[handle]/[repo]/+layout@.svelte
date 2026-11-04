@@ -10,9 +10,11 @@
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import RepoChrome from "#lib/components/repo/RepoChrome.svelte";
-	import RepoChromeSkeleton from "#lib/components/repo/RepoChromeSkeleton.svelte";
+	import { chromeRepo } from "#lib/components/repo/RepoChrome.samples.ts";
+	import { accessFor } from "#lib/api/access.ts";
 	import Error from "#lib/components/ui/Error.svelte";
-	import Pending from "#lib/components/ui/Pending.svelte";
+	import { joined } from "#lib/joined.ts";
+	import { Skeleton } from "skullet/svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { repoCard } from "#lib/seo/og.ts";
 	import { toLanguageSlices } from "#lib/api/repoIndex.ts";
@@ -50,7 +52,7 @@
 	const viewerSubscriptionRkey = $derived(data.viewerSubscriptionRkey);
 	const source = $derived(data.source);
 	const knotInfo = $derived(data.knotInfo);
-	const access = $derived(data.viewerAccess);
+	const chrome = $derived(joined(data.repo, data.viewerAccess));
 
 	const synchronousRepo = $derived(data.repo instanceof Promise ? null : data.repo);
 	let asyncRepo = $state<RepoInfo | null>(null);
@@ -253,26 +255,29 @@
 	<!-- remount on navigation, svelte only paints a pending snippet when the boundary is new -->
 	{#key `${page.params.handle}/${page.params.repo}`}
 		{#if !standalone}
-			<Pending>
-				{#snippet skeleton()}
-					<RepoChromeSkeleton {bare} />
+			<Skeleton
+				data={chrome}
+				sample={[chromeRepo, accessFor("owner")]}
+				label="Loading repository"
+			>
+				{#snippet children([repo, access])}
+					<RepoChrome
+						{repo}
+						{counts}
+						{viewerStarRkey}
+						{viewerSubscriptionRkey}
+						{source}
+						{knotInfo}
+						{access}
+						{activeTab}
+						showTabs={!bare}
+					/>
 				{/snippet}
 				<!-- header collapses on error, the boundary below shows the full failure -->
-				{#snippet failed(_error: unknown)}
+				{#snippet errorMessage(_error: unknown)}
 					<span class="hidden"></span>
 				{/snippet}
-				<RepoChrome
-					repo={data.repo}
-					{counts}
-					{viewerStarRkey}
-					{viewerSubscriptionRkey}
-					{source}
-					{knotInfo}
-					{access}
-					{activeTab}
-					showTabs={!bare}
-				/>
-			</Pending>
+			</Skeleton>
 		{/if}
 		<!-- streamed rejections can't reach +error.svelte after the commit, so they land here -->
 		<svelte:boundary>

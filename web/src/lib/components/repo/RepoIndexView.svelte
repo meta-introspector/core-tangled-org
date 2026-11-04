@@ -3,10 +3,15 @@
 	import RepoIndexPanel from "#lib/components/repo/RepoIndexPanel.svelte";
 	import EmptyRepo from "#lib/components/repo/EmptyRepo.svelte";
 	import Readme from "#lib/components/repo/Readme.svelte";
-	import RepoIndexPanelSkeleton from "#lib/components/repo/RepoIndexPanelSkeleton.svelte";
-	import RepoReadmeSkeleton from "#lib/components/repo/RepoReadmeSkeleton.svelte";
 	import Spinner from "#lib/components/ui/Spinner.svelte";
-	import Pending from "#lib/components/ui/Pending.svelte";
+	import { Skeleton } from "skullet/svelte";
+	import { rethrow } from "#lib/components/ui/rethrow.svelte";
+	import { joined } from "#lib/joined.ts";
+	import {
+		skeletonIndexContent,
+		skeletonReadmeBody,
+		skeletonRepo
+	} from "#lib/components/repo/RepoIndexPanel.samples.ts";
 	import Card from "#lib/components/ui/Card.svelte";
 	import type { Settled } from "#lib/api/load.ts";
 	import { hasGit } from "#lib/api/gitclient.ts";
@@ -17,7 +22,7 @@
 	import type { RepoInfo } from "#lib/components/repo/types.ts";
 
 	interface Props {
-		repo: RepoInfo;
+		repo: RepoInfo | PromiseLike<RepoInfo>;
 		data: Settled<Awaited<ReturnType<typeof loadRepoIndex>>>;
 		bobbinUrl: string;
 		pipelineStatuses?: Promise<CommitStatuses | undefined>;
@@ -25,80 +30,91 @@
 	}
 
 	let { repo, data, bobbinUrl, pipelineStatuses, importStatus = null }: Props = $props();
+
+	const indexed = $derived(joined(repo, data.content));
+	const readme = $derived(joined(data.content, data.readmeBody));
 </script>
 
-<Pending>
-	{#snippet skeleton()}
-		<RepoIndexPanelSkeleton />
-	{/snippet}
-
-	{@const content = await data.content}
-	{@const availability = content && withImportAvailability(content.availability, importStatus)}
-	{#if !hasGit(repo) || !content || availability !== "ok"}
-		<Card class="relative mx-auto w-full">
-			{#if !hasGit(repo) || !content}
-				<p class="flex h-96 items-center justify-center text-center text-foreground-subtle">
-					This repository doesn't support git. You can still create issues.
-				</p>
-			{:else if availability === "not-synced"}
-				<p class="flex h-96 items-center justify-center text-center text-foreground-subtle">
-					This repository hasn't been mirrored yet. Its content will appear here once it
-					syncs.
-				</p>
-			{:else if availability === "error"}
-				<div
-					class="flex h-96 items-center justify-center text-center text-foreground-danger"
-				>
-					<span class="flex items-center gap-xs">
-						<TriangleAlert class="size-5 shrink-0" aria-hidden="true" />
-						Something went wrong loading this repository. Try again in a moment.
-					</span>
-				</div>
-			{:else if availability === "importing"}
-				<div class="flex h-96 items-center justify-center text-center">
-					<span class="flex items-center gap-2">
-						<Spinner class="size-5 shrink-0" />
-						This repository is still importing from {repo.importSource ?? "its source"}.
-						Its content will appear here as it lands.
-					</span>
-				</div>
-			{:else if availability === "import-failed"}
-				<div
-					class="flex h-96 items-center justify-center text-center text-foreground-danger"
-				>
-					<div>
-						<span class="flex items-center justify-center gap-2">
+<Skeleton
+	data={indexed}
+	sample={[skeletonRepo, skeletonIndexContent]}
+	label="Loading repository"
+	errorMessage={rethrow}
+>
+	{#snippet children([repo, content])}
+		{@const availability =
+			content && withImportAvailability(content.availability, importStatus)}
+		{#if !hasGit(repo) || !content || availability !== "ok"}
+			<Card class="relative mx-auto w-full">
+				{#if !hasGit(repo) || !content}
+					<p
+						class="flex h-96 items-center justify-center text-center text-foreground-subtle"
+					>
+						This repository doesn't support git. You can still create issues.
+					</p>
+				{:else if availability === "not-synced"}
+					<p
+						class="flex h-96 items-center justify-center text-center text-foreground-subtle"
+					>
+						This repository hasn't been mirrored yet. Its content will appear here once
+						it syncs.
+					</p>
+				{:else if availability === "error"}
+					<div
+						class="flex h-96 items-center justify-center text-center text-foreground-danger"
+					>
+						<span class="flex items-center gap-xs">
 							<TriangleAlert class="size-5 shrink-0" aria-hidden="true" />
-							The import from {repo.importSource ?? "its source"} failed.
+							Something went wrong loading this repository. Try again in a moment.
 						</span>
-						<p class="mt-2 text-foreground-muted">
-							Ask your knot operator for support.
-						</p>
 					</div>
-				</div>
-			{:else if availability === "empty"}
-				<EmptyRepo {repo} />
-			{/if}
-		</Card>
-	{:else}
-		<RepoIndexPanel
-			{repo}
-			{content}
-			languages={data.languages}
-			{bobbinUrl}
-			{pipelineStatuses}
-		/>
-	{/if}
-</Pending>
-
-<Pending>
-	{#snippet skeleton()}
-		<RepoReadmeSkeleton />
+				{:else if availability === "importing"}
+					<div class="flex h-96 items-center justify-center text-center">
+						<span class="flex items-center gap-2">
+							<Spinner class="size-5 shrink-0" />
+							This repository is still importing from {repo.importSource ??
+								"its source"}. Its content will appear here as it lands.
+						</span>
+					</div>
+				{:else if availability === "import-failed"}
+					<div
+						class="flex h-96 items-center justify-center text-center text-foreground-danger"
+					>
+						<div>
+							<span class="flex items-center justify-center gap-2">
+								<TriangleAlert class="size-5 shrink-0" aria-hidden="true" />
+								The import from {repo.importSource ?? "its source"} failed.
+							</span>
+							<p class="mt-2 text-foreground-muted">
+								Ask your knot operator for support.
+							</p>
+						</div>
+					</div>
+				{:else if availability === "empty"}
+					<EmptyRepo {repo} />
+				{/if}
+			</Card>
+		{:else}
+			<RepoIndexPanel
+				{repo}
+				{content}
+				languages={data.languages}
+				{bobbinUrl}
+				{pipelineStatuses}
+			/>
+		{/if}
 	{/snippet}
+</Skeleton>
 
-	{@const readme = (await data.content)?.readme}
-	{#if readme}
-		{@const body = await data.readmeBody}
-		<Readme filename={readme.filename} contents={body.contents} html={body.html} />
-	{/if}
-</Pending>
+<Skeleton
+	data={readme}
+	sample={[skeletonIndexContent, skeletonReadmeBody]}
+	label="Loading readme"
+	errorMessage={rethrow}
+>
+	{#snippet children([content, body])}
+		{#if content?.readme}
+			<Readme filename={content.readme.filename} contents={body.contents} html={body.html} />
+		{/if}
+	{/snippet}
+</Skeleton>

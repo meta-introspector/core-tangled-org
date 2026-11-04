@@ -9,7 +9,7 @@
 	import Segment from "#lib/components/ui/Segment.svelte";
 	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
 	import ListToolbar from "#lib/components/ui/ListToolbar.svelte";
-	import Pending from "#lib/components/ui/Pending.svelte";
+	import { rethrow } from "#lib/components/ui/rethrow.svelte";
 	import type { PipelineFilter } from "#lib/components/repo/pipelines/pipeline.ts";
 	import PipelineSearch from "#lib/components/repo/pipelines/PipelineSearch.svelte";
 	import { formatCount, plural } from "#lib/format.ts";
@@ -52,21 +52,15 @@
 	{/snippet}
 
 	{#snippet trailing()}
-		<Pending>
-			{#snippet skeleton()}
-				<span class={count}>
-					<Play class="size-3.5 shrink-0" aria-hidden="true" />
-					<Skeleton loading class="inline-block align-middle">888</Skeleton>
-					pipeline runs
-				</span>
+		<Skeleton data={total} sample={888} errorMessage={rethrow}>
+			{#snippet children(value)}
+				{#if value > 0}
+					<span class={count}>
+						<Play class="size-3.5 shrink-0" aria-hidden="true" />
+						{formatCount(value)} pipeline {plural(value, "run", "runs")}
+					</span>
+				{/if}
 			{/snippet}
-			{@const value = await total}
-			{#if value > 0}
-				<span class={count}>
-					<Play class="size-3.5 shrink-0" aria-hidden="true" />
-					{formatCount(value)} pipeline {plural(value, "run", "runs")}
-				</span>
-			{/if}
-		</Pending>
+		</Skeleton>
 	{/snippet}
 </ListToolbar>

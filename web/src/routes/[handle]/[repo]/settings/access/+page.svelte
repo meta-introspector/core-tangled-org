@@ -1,5 +1,7 @@
 <script lang="ts">
-	import SettingsSkeleton from "#lib/components/settings/SettingsSkeleton.svelte";
+	import { Skeleton } from "skullet/svelte";
+	import { rethrow } from "#lib/components/ui/rethrow.svelte";
+	import { sampleCollaborators } from "#routes/[handle]/[repo]/settings/access/access.samples.ts";
 	import { refreshAll } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import { createAction } from "#lib/action.svelte.ts";
@@ -10,7 +12,6 @@
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
-	import Pending from "#lib/components/ui/Pending.svelte";
 	import SettingsBlock from "#lib/components/settings/SettingsBlock.svelte";
 	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
 	import SettingsList from "#lib/components/settings/SettingsList.svelte";
@@ -38,65 +39,65 @@
 	});
 </script>
 
-<Pending>
-	{#snippet skeleton()}
-		<SettingsSkeleton />
+<SettingsHeader title="Access" />
+
+<ErrorAlert label={remove.error} />
+
+<SettingsBlock
+	title="Collaborators"
+	description={[
+		"Any user added as a collaborator will be able to push commits and tags to this repository,",
+		"upload releases, and workflows."
+	]}
+	separator
+>
+	{#snippet action()}
+		<Button data-testid="addCollaborator" icon={UserRoundPlus} href={path(`${base}/access/new`)}
+			>Add collaborator</Button
+		>
 	{/snippet}
-	{@const collaborators = await data.collaborators}
 
-	<SettingsHeader title="Access" />
-
-	<ErrorAlert label={remove.error} />
-
-	<SettingsBlock
-		title="Collaborators"
-		description={[
-			"Any user added as a collaborator will be able to push commits and tags to this repository,",
-			"upload releases, and workflows."
-		]}
-		separator
+	<Skeleton
+		data={data.collaborators}
+		sample={sampleCollaborators}
+		label="Loading collaborators"
+		errorMessage={rethrow}
 	>
-		{#snippet action()}
-			<Button
-				data-testid="addCollaborator"
-				icon={UserRoundPlus}
-				href={path(`${base}/access/new`)}>Add collaborator</Button
-			>
-		{/snippet}
-
-		<SettingsList>
-			{#each collaborators as person (person.did)}
-				<SettingsRow stack>
-					{#snippet label()}
-						<span class="flex min-w-0 items-center gap-xs">
-							<Avatar did={person.did} handle={person.handle} size="regular" />
-							<span
-								data-testid="collaboratorHandle"
+		{#snippet children(collaborators: CollaboratorView[])}
+			<SettingsList>
+				{#each collaborators as person (person.did)}
+					<SettingsRow stack>
+						{#snippet label()}
+							<span class="flex min-w-0 items-center gap-xs">
+								<Avatar did={person.did} handle={person.handle} size="regular" />
+								<span
+									data-testid="collaboratorHandle"
+									data-handle={person.handle}
+									data-did={person.did}
+									class="typography-paragraph-regular text-foreground-default"
+								>
+									{person.handle}
+								</span>
+								<span class="typography-paragraph-regular text-foreground-muted">
+									{ROLE[person.standing]}
+								</span>
+							</span>
+						{/snippet}
+						{#if person.standing !== "owner" && person.did !== auth.currentDid}
+							<Button
 								data-handle={person.handle}
-								data-did={person.did}
-								class="typography-paragraph-regular text-foreground-default"
+								data-standing={person.standing}
+								variant="destructive"
+								icon={UserRoundMinus}
+								loading={remove.loading && remove.args?.[0] === person.did}
+								onclick={() => remove.run(person.did)}
 							>
-								{person.handle}
-							</span>
-							<span class="typography-paragraph-regular text-foreground-muted">
-								{ROLE[person.standing]}
-							</span>
-						</span>
-					{/snippet}
-					{#if person.standing !== "owner" && person.did !== auth.currentDid}
-						<Button
-							data-handle={person.handle}
-							data-standing={person.standing}
-							variant="destructive"
-							icon={UserRoundMinus}
-							loading={remove.loading && remove.args?.[0] === person.did}
-							onclick={() => remove.run(person.did)}
-						>
-							Remove collaborator
-						</Button>
-					{/if}
-				</SettingsRow>
-			{/each}
-		</SettingsList>
-	</SettingsBlock>
-</Pending>
+								Remove collaborator
+							</Button>
+						{/if}
+					</SettingsRow>
+				{/each}
+			</SettingsList>
+		{/snippet}
+	</Skeleton>
+</SettingsBlock>

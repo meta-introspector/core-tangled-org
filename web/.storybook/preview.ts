@@ -3,6 +3,7 @@ import type { Preview } from "@storybook/sveltekit";
 import { withThemeByDataAttribute } from "@storybook/addon-themes";
 import MockAuth, { type MockAuthParam } from "./MockAuth.svelte";
 import MockNotifications, { type MockNotificationsParam } from "./MockNotifications.svelte";
+import InstantReveal from "./InstantReveal.svelte";
 
 // Load the app's global styles (Tailwind + theme tokens) so components
 // render with real styling inside Storybook.
@@ -22,7 +23,8 @@ const preview: Preview = {
 		(_story, context) => ({
 			Component: MockNotifications,
 			props: { notifications: context.parameters.notifications as MockNotificationsParam }
-		})
+		}),
+		() => ({ Component: InstantReveal })
 	],
 	parameters: {
 		sveltekit_experimental: { navigation: { afterNavigate: { to: null } } },

@@ -1,9 +1,8 @@
 <script lang="ts">
-	import { page } from "$app/state";
 	import ForkList from "#lib/components/repo/ForkList.svelte";
 	import { Skeleton } from "skullet/svelte";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
-	import Pending from "#lib/components/ui/Pending.svelte";
+	import { rethrow } from "#lib/components/ui/rethrow.svelte";
 	import RoutePagination from "#lib/components/ui/RoutePagination.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
 	import { skeletonForks } from "#lib/components/repo/ForkList.samples.ts";
@@ -12,19 +11,15 @@
 </script>
 
 <Card class="flex flex-col gap-md">
-	<Pending key={page.url.search}>
-		{#snippet skeleton()}
-			<Skeleton loading>
-				<ForkList forks={skeletonForks} />
-			</Skeleton>
+	<Skeleton data={data.forks} sample={skeletonForks} label="Loading forks" errorMessage={rethrow}>
+		{#snippet children(forks)}
+			{#if forks.length === 0}
+				<EmptyState message="No forks yet." />
+			{:else}
+				<ForkList {forks} />
+			{/if}
 		{/snippet}
-		{@const forks = await data.forks}
-		{#if forks.length === 0}
-			<EmptyState message="No forks yet." />
-		{:else}
-			<ForkList {forks} />
-		{/if}
-	</Pending>
+	</Skeleton>
 
 	<RoutePagination page={data.page} pageCount={data.pageCount} />
 </Card>

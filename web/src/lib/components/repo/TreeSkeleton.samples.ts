@@ -23,3 +23,9 @@ export const skeletonTreeCommit = {
 	authorEmail: "alice@tangled.org",
 	when: "2026-08-19T12:00:00Z"
 };
+
+export const skeletonTree: {
+	files: typeof skeletonTreeEntries;
+	readme: { filename: string } | null;
+	lastCommit: typeof skeletonTreeCommit | null;
+} = { files: skeletonTreeEntries, readme: null, lastCommit: skeletonTreeCommit };

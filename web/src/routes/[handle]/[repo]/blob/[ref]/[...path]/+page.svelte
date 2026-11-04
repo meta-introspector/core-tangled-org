@@ -5,14 +5,20 @@
 	import { commitAtRef } from "#lib/api/knotmirror.ts";
 	import { FULL_HASH_RE } from "#lib/api/rawCommit.ts";
 	import { isMarkdownFile } from "#lib/markup/index.ts";
-	import BlobSkeleton from "#lib/components/repo/BlobSkeleton.svelte";
+	import { codeBlob, markdownBlob } from "#lib/components/repo/BlobView.samples.ts";
+	import { chromeRepo } from "#lib/components/repo/RepoChrome.samples.ts";
 	import BlobView from "#lib/components/repo/BlobView.svelte";
 	import { blobHref, rawBlobHref } from "#lib/components/repo/urls.ts";
+	import { rethrow } from "#lib/components/ui/rethrow.svelte";
+	import { joined } from "#lib/joined.ts";
+	import { Skeleton } from "skullet/svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { fileCard } from "#lib/seo/og.ts";
 
 	let { data } = $props();
+
+	const loaded = $derived(joined(data.repo, data.blob));
 
 	const toPermalink = async (): Promise<void> => {
 		const repo = await data.repo;
@@ -41,24 +47,30 @@
 <svelte:window {onkeydown} />
 
 <Pending>
-	{#snippet skeleton()}
-		<BlobSkeleton markdown={isMarkdownFile(data.path)} />
-	{/snippet}
-	{@const repo = await data.repo}
-	{@const blob = await data.blob}
+	{@const [repo, blob] = await loaded}
 	<Meta
 		title="{blob.path} at {blob.ref} · {repo.ownerHandle}/{repo.name} · Tangled"
 		description={`${blob.path} in ${repo.ownerHandle}/${repo.name} on Tangled.`}
 		image={fileCard(repo, blob, data.publicConfig.ogreUrl)}
 	/>
-	<BlobView
-		ownerHandle={repo.ownerHandle}
-		repoName={repo.name}
-		rawHref={rawBlobHref(repo.ownerHandle, repo.name, blob.ref, blob.path)}
-		{blob}
-		blameSource={{
-			bobbinUrl: data.publicConfig.bobbinUrl,
-			repoDid: repo.repoDid as Did
-		}}
-	/>
 </Pending>
+
+<Skeleton
+	data={loaded}
+	sample={[chromeRepo, isMarkdownFile(data.path) ? markdownBlob : codeBlob]}
+	label="Loading file"
+	errorMessage={rethrow}
+>
+	{#snippet children([repo, blob])}
+		<BlobView
+			ownerHandle={repo.ownerHandle}
+			repoName={repo.name}
+			rawHref={rawBlobHref(repo.ownerHandle, repo.name, blob.ref, blob.path)}
+			{blob}
+			blameSource={{
+				bobbinUrl: data.publicConfig.bobbinUrl,
+				repoDid: repo.repoDid as Did
+			}}
+		/>
+	{/snippet}
+</Skeleton>

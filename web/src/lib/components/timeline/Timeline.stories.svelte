@@ -3,7 +3,7 @@
 	import { expect, within } from "storybook/test";
 	import { feed } from "#lib/components/timeline/samples.ts";
 	import Timeline from "#lib/components/timeline/Timeline.svelte";
-	import TimelineSkeleton from "#lib/components/timeline/TimelineSkeleton.svelte";
+	import { Skeleton } from "skullet/svelte";
 
 	const { Story } = defineMeta({
 		title: "Timeline/Timeline",
@@ -30,6 +30,8 @@
 
 <Story name="Loading">
 	{#snippet template()}
-		<TimelineSkeleton />
+		<Skeleton loading>
+			<Timeline {feed} />
+		</Skeleton>
 	{/snippet}
 </Story>

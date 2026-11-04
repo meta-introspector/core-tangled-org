@@ -14,6 +14,8 @@
 	import SubscribeButton from "#lib/components/repo/SubscribeButton.svelte";
 	import { formatCount } from "#lib/format.ts";
 	import { safeHref } from "#lib/safeHref.ts";
+	import { rethrow } from "#lib/components/ui/rethrow.svelte";
+	import { chromeCounts } from "#lib/components/repo/RepoChrome.samples.ts";
 	interface Props {
 		repo: RepoInfo;
 		counts: RepoCounts | Promise<RepoCounts>;
@@ -57,16 +59,16 @@
 				Fork
 			</Button>
 			<Button href={resolve(`${base}/forks` as "/")} variant="ghost" title="Forked by">
-				{#if typeof counts === "object" && counts !== null && "then" in counts}
-					<Pending>
-						{#snippet skeleton()}
-							<Skeleton loading class="inline-block align-middle">888</Skeleton>
-						{/snippet}
-						{formatCount((await counts).forks)}
-					</Pending>
-				{:else}
-					{formatCount(counts.forks)}
-				{/if}
+				<Skeleton
+					data={counts}
+					sample={chromeCounts}
+					errorMessage={rethrow}
+					class="inline-block align-middle"
+				>
+					{#snippet children(resolved)}
+						{formatCount(resolved.forks)}
+					{/snippet}
+				</Skeleton>
 			</Button>
 		</ButtonGroup>
 		<SubscribeButton

@@ -1,43 +1,42 @@
 <script lang="ts">
-	import { page } from "$app/state";
 	import TagCard from "#lib/components/repo/TagCard.svelte";
 	import { Skeleton } from "skullet/svelte";
+	import { chromeRepo } from "#lib/components/repo/RepoChrome.samples.ts";
 	import { skeletonTags } from "#lib/components/repo/TagList.samples.ts";
+	import { NO_ACCESS } from "#lib/api/access.ts";
 	import RoutePagination from "#lib/components/ui/RoutePagination.svelte";
-	import Pending from "#lib/components/ui/Pending.svelte";
+	import { rethrow } from "#lib/components/ui/rethrow.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
 	import TagArtifacts from "#lib/components/repo/TagArtifacts.svelte";
+	import { joined } from "#lib/joined.ts";
 
 	let { data } = $props();
+
+	const listed = $derived(joined(data.repo, data.tags, data.viewerAccess));
 </script>
 
-<Pending key={page.url.search}>
-	{#snippet skeleton()}
-		<Skeleton loading>
-			<Card padding="none" class="flex flex-col">
-				{#each skeletonTags as tag (tag.name)}
-					<TagCard ownerHandle="" repoName="" {tag} />
-				{/each}
-			</Card>
-		</Skeleton>
+<Skeleton
+	data={listed}
+	sample={[chromeRepo, skeletonTags, NO_ACCESS]}
+	label="Loading tags"
+	errorMessage={rethrow}
+>
+	{#snippet children([repo, tags, access])}
+		<Card padding="none" class="flex flex-col">
+			{#each tags as tag (tag.name)}
+				<TagCard ownerHandle={repo.ownerHandle} repoName={repo.name} {tag}>
+					<TagArtifacts
+						artifacts={tag.artifacts ?? []}
+						oid={tag.commitHash}
+						base={`/${repo.ownerHandle}/${repo.name}`}
+						repoDid={repo.repoDid}
+						knot={repo.knot}
+						canPush={access.canPush}
+					/>
+				</TagCard>
+			{/each}
+		</Card>
 	{/snippet}
-	{@const repo = await data.repo}
-	{@const tags = await data.tags}
-	{@const access = await data.viewerAccess}
-	<Card padding="none" class="flex flex-col">
-		{#each tags as tag (tag.name)}
-			<TagCard ownerHandle={repo.ownerHandle} repoName={repo.name} {tag}>
-				<TagArtifacts
-					artifacts={tag.artifacts ?? []}
-					oid={tag.commitHash}
-					base={`/${repo.ownerHandle}/${repo.name}`}
-					repoDid={repo.repoDid}
-					knot={repo.knot}
-					canPush={access.canPush}
-				/>
-			</TagCard>
-		{/each}
-	</Card>
-</Pending>
+</Skeleton>
 
 <RoutePagination page={data.page} pageCount={data.pageCount} labels class="mt-md" />
