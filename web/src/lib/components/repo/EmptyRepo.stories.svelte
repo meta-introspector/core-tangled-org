@@ -21,12 +21,26 @@
 	});
 </script>
 
-<Story name="Owner instructions" asChild parameters={owner}>
-	<EmptyRepo repo={ownerRepo} hasSshKey={false} />
-</Story>
-<Story name="Owner with SSH key" asChild parameters={owner}>
-	<EmptyRepo repo={ownerRepo} hasSshKey={true} />
-</Story>
-<Story name="Visitor" asChild parameters={{ auth: false }}>
-	<EmptyRepo repo={otherRepo} />
-</Story>
+<Story
+	name="Owner instructions"
+	parameters={owner}
+	args={{
+		hasSshKey: false,
+		repo: ownerRepo
+	}}
+/>
+<Story
+	name="Owner with SSH key"
+	parameters={owner}
+	args={{
+		hasSshKey: true,
+		repo: ownerRepo
+	}}
+/>
+<Story
+	name="Visitor"
+	parameters={{ auth: false }}
+	args={{
+		repo: otherRepo
+	}}
+/>
