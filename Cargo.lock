@@ -5771,6 +5771,7 @@ dependencies = [
  "knot-secrets",
  "knot-ssh",
  "knot-types",
+ "knot-upgrade",
  "knot-xrpc",
  "reqwest 0.13.5",
  "rustix",
@@ -5903,6 +5904,30 @@ dependencies = [
  "thiserror 2.0.18",
  "trusted-proxies",
  "url",
+]
+
+[[package]]
+name = "knot-upgrade"
+version = "1.20.0"
+dependencies = [
+ "chrono",
+ "futures",
+ "jacquard-common",
+ "jacquard-repo",
+ "knot-cob",
+ "knot-cob2",
+ "knot-cobs",
+ "knot-git",
+ "knot-record",
+ "knot-runtime",
+ "knot-types",
+ "serde",
+ "serde_ipld_dagcbor",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tokio-util",
+ "tracing",
 ]
 
 [[package]]
