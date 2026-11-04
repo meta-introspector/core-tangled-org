@@ -328,6 +328,20 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         self.viewer_of(proof, method.nsid(), Some(repo))
     }
 
+    pub(crate) async fn authenticate_naming_repo(
+        &self,
+        headers: &HeaderMap,
+        method: &Method,
+        repo: &RepoDid,
+    ) -> Result<Member, XrpcError> {
+        let token = bearer(headers)?;
+        if knot_atproto::token_audience(&token).is_ok_and(|aud| aud == *repo) {
+            self.authenticate_for_repo(headers, method, repo).await
+        } else {
+            self.authenticate(headers, method).await
+        }
+    }
+
     pub(crate) async fn authenticate_write(
         &self,
         headers: &HeaderMap,
@@ -563,7 +577,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Method {
 
 pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router {
     Router::new()
-        .route(leases::RENEW_ROUTE, post(leases::renew_lease::<H, C>))
+        .route(leases::REFRESH_ROUTE, post(leases::refresh_lease::<H, C>))
         .route(
             space::LIST_REPO_OPS_ROUTE,
             get(space::list_repo_ops::<H, C>),
@@ -898,8 +912,8 @@ pub const ROUTES: &[RouteSpec] = &[
     ),
     route(
         "POST",
-        "/xrpc/org.tangled.knot.renewLease",
-        Some("org.tangled.knot.renewLease"),
+        "/xrpc/org.tangled.space.refreshLease",
+        Some("org.tangled.space.refreshLease"),
         Write,
     ),
     route(

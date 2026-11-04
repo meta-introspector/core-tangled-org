@@ -183,7 +183,7 @@ pub(crate) async fn list_spaces<H: HttpTransport, C: Clock>(
             .private_repos_of(account)
             .map(|repos| repos.into_iter().map(|repo| (repo, None)).collect())
     } else {
-        syncer_spaces(&state, account, listing, method.nsid())?
+        Resolved::Ready(syncer_spaces(&state, account, listing, method.nsid())?)
     };
     let Resolved::Ready(spaces) = spaces else {
         return Err(crate::reads::warming());
@@ -199,7 +199,7 @@ fn syncer_spaces<H: HttpTransport, C: Clock>(
     syncer: &AccountDid,
     listing: Vec<RepoDid>,
     method: &Nsid,
-) -> Result<Resolved<Vec<(RepoDid, Option<UnixSeconds>)>>, XrpcError> {
+) -> Result<Vec<(RepoDid, Option<UnixSeconds>)>, XrpcError> {
     let allowed: BTreeSet<RepoDid> = listing
         .into_iter()
         .filter(|repo| {
@@ -212,17 +212,12 @@ fn syncer_spaces<H: HttpTransport, C: Clock>(
     if allowed.is_empty() {
         return Err(crate::syncer_refused(method));
     }
-    Ok(state
-        .index
-        .covered_private_repos(state.now())
-        .map(|covered| {
-            covered
-                .live
-                .into_iter()
-                .filter(|(repo, _)| allowed.contains(repo))
-                .map(|(repo, expiry)| (repo, Some(expiry)))
-                .collect()
-        }))
+    let leased = state.index.leases_of(&syncer.into(), state.now());
+    Ok(leased
+        .into_iter()
+        .filter(|(repo, _)| allowed.contains(repo))
+        .map(|(repo, expiry)| (repo, Some(expiry)))
+        .collect())
 }
 
 fn spaces_page(

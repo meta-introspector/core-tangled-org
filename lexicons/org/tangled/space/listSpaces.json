@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "The private repos the caller can read right now. For a declared syncer that is every private repo covered by a live lease, with the lease's expiry. For a user it is the private repos they can read, without an expiry.",
+      "description": "The private repos the caller can read right now. For a syncer that is every private repo whose syncer list names it and where it holds a live lease, with the lease's expiry. For a user it is the private repos they can read, without an expiry.",
       "parameters": {
         "type": "params",
         "properties": {
@@ -56,7 +56,7 @@
         "expiresAt": {
           "type": "string",
           "format": "datetime",
-          "description": "When the syncer's read of this repo lapses unless a member renews. Left out for a user."
+          "description": "When the syncer's lease on this repo lapses unless a member refreshes it. Left out for a user."
         }
       }
     }

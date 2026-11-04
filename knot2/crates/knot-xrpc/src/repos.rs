@@ -734,6 +734,7 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
     };
     let repo_did = grant.into_repo();
     let feed = crate::firehose::feed_of(&state, &repo_did);
+    let listed = state.index.syncers_of(&repo_did).ready_or_default();
 
     let RepoRef { owner: did, rkey } = match state.index.ownership_of(&repo_did) {
         Resolved::Ready(Some(found)) => found,
@@ -820,7 +821,7 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
     })
     .await?;
 
-    feed.publish_deleted(&repo_did, state.now());
+    feed.publish_deleted(&repo_did, &listed, state.now());
     Ok(ok_empty())
 }
 

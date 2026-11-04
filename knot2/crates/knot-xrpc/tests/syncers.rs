@@ -18,6 +18,14 @@ async fn describe_as(world: &World, did: &RepoDid, actor: &AccountDid) -> Answer
     get_answer(world, &path, headers, did, NO_DATE_OR_LENGTH).await
 }
 
+fn lease(world: &World, repo: &RepoDid) {
+    let syncer = knot_types::ServiceDid::from(bobbin());
+    world
+        .state
+        .index
+        .refresh_lease(repo, &syncer, world.state.now());
+}
+
 #[tokio::test]
 async fn a_syncer_reads_a_public_repo_like_anyone() {
     let world = world_declaring(&[DESCRIBE]);
@@ -27,7 +35,7 @@ async fn a_syncer_reads_a_public_repo_like_anyone() {
 }
 
 #[tokio::test]
-async fn a_listed_syncer_reads_a_private_repo_only_while_a_member_holds_a_lease() {
+async fn a_listed_syncer_reads_a_private_repo_only_while_it_holds_a_lease() {
     let world = world_declaring(&[DESCRIBE]);
     let hidden = world.fixture_repo("hidden", Visibility::Private);
     world.list_default_syncers(&hidden);
@@ -41,11 +49,11 @@ async fn a_listed_syncer_reads_a_private_repo_only_while_a_member_holds_a_lease(
     assert_ne!(private.0, StatusCode::OK);
 
     let (member, _, _) = describe_as(&world, &hidden, &owner()).await;
-    assert_eq!(
-        member,
-        StatusCode::OK,
-        "the owner's read renews their lease"
-    );
+    assert_eq!(member, StatusCode::OK);
+    let (still, _, _) = describe_as(&world, &hidden, &bobbin()).await;
+    assert_ne!(still, StatusCode::OK, "the owner's read refreshes nothing");
+
+    lease(&world, &hidden);
     let (covered, _, body) = describe_as(&world, &hidden, &bobbin()).await;
     assert_eq!(covered, StatusCode::OK, "{body}");
 }
@@ -66,8 +74,7 @@ async fn a_syncer_off_a_repos_list_gets_what_a_stranger_gets() {
     let unlisted = world.fixture_repo("unlisted", Visibility::Private);
     world.list_default_syncers(&listed);
     for repo in [&listed, &unlisted] {
-        let (member, _, _) = describe_as(&world, repo, &owner()).await;
-        assert_eq!(member, StatusCode::OK);
+        lease(&world, repo);
     }
 
     let (status, _, body) = describe_as(&world, &listed, &bobbin()).await;
@@ -88,8 +95,7 @@ async fn a_syncer_lists_only_the_spaces_that_list_it() {
     let unlisted = world.fixture_repo("unlisted", Visibility::Private);
     world.list_default_syncers(&listed);
     for repo in [&listed, &unlisted] {
-        let (member, _, _) = describe_as(&world, repo, &owner()).await;
-        assert_eq!(member, StatusCode::OK);
+        lease(&world, repo);
     }
 
     let headers = bearer_headers(&nsid(LIST_SPACES), &bobbin(), &knot_service_did());

@@ -1,20 +1,22 @@
 use std::sync::Arc;
 
+use axum::body::Bytes;
 use axum::extract::State;
 use axum::response::Response;
 use http::HeaderMap;
 use knot_acl::Repos;
 use knot_git::Repo;
-use knot_index::{Index, LeaseRecord};
+use knot_index::{Index, LeaseRecord, Resolved};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{AccountDid, KnotId, RefName, UnixSeconds};
+use knot_types::{KnotId, RefName, RepoDid, ServiceDid, UnixSeconds, Visibility};
 use serde::{Deserialize, Serialize};
 
 use crate::error::XrpcError;
-use crate::plc;
-use crate::{XrpcState, ok_empty};
+use crate::out::datetime_of;
+use crate::reads::{json, repo_not_found, warming};
+use crate::{XrpcState, decode, plc};
 
-pub(crate) const RENEW_ROUTE: &str = "/xrpc/org.tangled.knot.renewLease";
+pub(crate) const REFRESH_ROUTE: &str = "/xrpc/org.tangled.space.refreshLease";
 
 pub const LEASES_REF: &str = "refs/knot/leases";
 
@@ -29,20 +31,104 @@ struct Blob {
 
 #[derive(Serialize, Deserialize)]
 struct Stored {
-    account: String,
+    repo: RepoDid,
+    syncer: ServiceDid,
     expires_at: UnixSeconds,
     renewed_at: UnixSeconds,
 }
 
-// same empty answer for everyone, or strangers could probe membership
-pub(crate) async fn renew_lease<H: HttpTransport, C: Clock>(
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RefreshInput {
+    repo: RepoDid,
+    #[serde(default)]
+    syncer: Option<ServiceDid>,
+}
+
+#[derive(Serialize)]
+struct Refreshed {
+    leases: Vec<LeaseView>,
+}
+
+#[derive(Serialize)]
+struct LeaseView {
+    syncer: ServiceDid,
+    #[serde(rename = "expiresAt")]
+    expires_at: jacquard_common::types::string::Datetime,
+}
+
+pub(crate) async fn refresh_lease<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     headers: HeaderMap,
     method: crate::Method,
+    body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate(&headers, &method).await?;
-    state.index.renew_lease(actor.did(), actor.verified_at());
-    Ok(ok_empty())
+    let RefreshInput { repo, syncer } = decode::<RefreshInput>(&body)?;
+    let actor = state
+        .authenticate_naming_repo(&headers, &method, &repo)
+        .await?;
+    let now = actor.verified_at();
+    reads_as_member(&state, &repo, actor.did())?;
+    let listed = match state.index.syncers_of(&repo) {
+        Resolved::Ready(listed) => listed,
+        Resolved::Warming => return Err(crate::reads::warming_for("syncer list")),
+    };
+    let chosen: Vec<ServiceDid> = match syncer {
+        None => listed.iter().map(|entry| entry.did().clone()).collect(),
+        Some(syncer) if listed.get(&syncer.clone().into()).is_some() => vec![syncer],
+        Some(syncer) => {
+            return Err(XrpcError::invalid_request(format!(
+                "{syncer} isn't on this repo's syncer list"
+            )));
+        }
+    };
+    let leases = chosen
+        .into_iter()
+        .filter_map(|syncer| {
+            let expiry = state.index.refresh_lease(&repo, &syncer, now)?;
+            Some(LeaseView {
+                syncer,
+                expires_at: datetime_of(expiry),
+            })
+        })
+        .collect();
+    json(Refreshed { leases }, state.byte_limits.response)
+}
+
+fn reads_as_member<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    repo: &RepoDid,
+    who: &knot_types::AccountDid,
+) -> Result<(), XrpcError> {
+    let ready = |resolved: Resolved<bool>| match resolved {
+        Resolved::Ready(answer) => Ok(answer),
+        Resolved::Warming => Err(warming()),
+    };
+    match state.index.visibility_of(repo) {
+        Resolved::Warming => return Err(warming()),
+        Resolved::Ready(None) => return Err(repo_not_found()),
+        Resolved::Ready(Some(Visibility::Public)) => {
+            return Err(XrpcError::invalid_request(
+                "public repos don't have leases because every syncer can read them",
+            ));
+        }
+        Resolved::Ready(Some(Visibility::Private)) => {}
+    }
+    let spindle =
+        matches!(state.index.spindle_of(repo), Resolved::Ready(Some(named)) if named.is(who));
+    let owns = ready(
+        state
+            .index
+            .owner_of(repo)
+            .map(|owner| owner.is_some_and(|owner| owner.is(who))),
+    )?;
+    let collaborates = ready(state.index.effective_collaborator(repo, who))?;
+    let blocked = ready(state.index.is_blocked(who))?;
+    if (owns || collaborates) && !blocked && !spindle {
+        Ok(())
+    } else {
+        Err(repo_not_found())
+    }
 }
 
 pub fn load_leases(index: &Index, repos: &Repos, knot: &KnotId, now: UnixSeconds) {
@@ -75,7 +161,8 @@ fn write_leases(repos: &Repos, knot: &KnotId, records: &[LeaseRecord]) -> Result
         leases: records
             .iter()
             .map(|record| Stored {
-                account: record.account.as_str().to_owned(),
+                repo: record.repo.clone(),
+                syncer: record.syncer.clone(),
                 expires_at: record.expires_at,
                 renewed_at: record.renewed_at,
             })
@@ -85,16 +172,22 @@ fn write_leases(repos: &Repos, knot: &KnotId, records: &[LeaseRecord]) -> Result
 }
 
 fn read_leases(meta: &Repo) -> Result<Option<Vec<LeaseRecord>>, XrpcError> {
-    Ok(plc::load::<Blob>(meta, &leases_ref())?.map(|blob| {
+    let Some(stored) = plc::load::<serde_json::Value>(meta, &leases_ref())? else {
+        return Ok(None);
+    };
+    let blob = serde_json::from_value::<Blob>(stored).unwrap_or_else(|error| {
+        tracing::warn!(%error, "the stored read leases are in an old shape, so none are held");
+        Blob { leases: Vec::new() }
+    });
+    Ok(Some(
         blob.leases
             .into_iter()
-            .filter_map(|stored| {
-                Some(LeaseRecord {
-                    account: AccountDid::new(&stored.account).ok()?,
-                    expires_at: stored.expires_at,
-                    renewed_at: stored.renewed_at,
-                })
+            .map(|stored| LeaseRecord {
+                repo: stored.repo,
+                syncer: stored.syncer,
+                expires_at: stored.expires_at,
+                renewed_at: stored.renewed_at,
             })
-            .collect()
-    }))
+            .collect(),
+    ))
 }

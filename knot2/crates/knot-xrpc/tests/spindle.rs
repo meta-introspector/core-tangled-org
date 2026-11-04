@@ -78,9 +78,9 @@ async fn the_manifests_spindle_reads_a_private_repo_without_a_lease() {
         world
             .state
             .index
-            .lease_covers(&hidden, UnixSeconds::new(1_000)),
-        knot_index::Resolved::Ready(false),
-        "no member held a lease, and the read didn't make one"
+            .take_unsaved_leases(UnixSeconds::new(1_000)),
+        None,
+        "the spindle needs no lease and its read makes none"
     );
 }
 
@@ -197,6 +197,7 @@ async fn a_spindle_that_is_also_a_declared_syncer_keeps_both_rules() {
     let world = World::declaring(Syncers::new(vec![declared]).unwrap());
     let named = world.fixture_repo("named", Visibility::Private);
     let leased = world.fixture_repo("leased", Visibility::Private);
+    world.list_default_syncers(&leased);
     let router = git_router(&world);
     name_spindle(&world, &named, Some(&ci()));
 
@@ -205,8 +206,14 @@ async fn a_spindle_that_is_also_a_declared_syncer_keeps_both_rules() {
     assert_eq!(
         list_refs_as(&world, &leased, &owner()).await.0,
         StatusCode::OK,
-        "the owner's read renews their lease on the other repo"
+        "the owner reads, which refreshes nothing"
     );
+    assert_ne!(fetch_as(&router, &leased, &ci()).await, StatusCode::OK);
+    let syncer = knot_types::ServiceDid::from(ci());
+    world
+        .state
+        .index
+        .refresh_lease(&leased, &syncer, world.state.now());
     assert_eq!(fetch_as(&router, &leased, &ci()).await, StatusCode::OK);
 }
 

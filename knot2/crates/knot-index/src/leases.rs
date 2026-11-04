@@ -1,11 +1,8 @@
-use std::collections::BTreeSet;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use knot_types::{AccountDid, RepoDid, UnixSeconds};
+use knot_types::{RepoDid, ServiceDid, UnixSeconds};
 
-use crate::Resolved;
 use crate::intern::{AccountKey, Interner, RepoKey};
 use crate::whole_secs;
 
@@ -27,14 +24,16 @@ impl LeaseTtl {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CoveredRepos {
-    pub live: Vec<(RepoDid, UnixSeconds)>,
-    pub unknown: Vec<RepoDid>,
+pub struct CoveredPairs {
+    pub live: Vec<(RepoDid, ServiceDid, UnixSeconds)>,
+    // can't tell if these still count because their syncer list won't load
+    pub unknown: Vec<(RepoDid, ServiceDid)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LeaseRecord {
-    pub account: AccountDid,
+    pub repo: RepoDid,
+    pub syncer: ServiceDid,
     pub expires_at: UnixSeconds,
     pub renewed_at: UnixSeconds,
 }
@@ -45,13 +44,11 @@ struct Lease {
     renewed_at: UnixSeconds,
 }
 
+pub(crate) type Pair = (RepoKey, AccountKey);
+
 pub(crate) struct ReadLeases {
     ttl: LeaseTtl,
-    leases: scc::HashMap<AccountKey, Lease>,
-    repos_of: scc::HashMap<AccountKey, BTreeSet<RepoKey>>,
-    members_of: scc::HashMap<RepoKey, BTreeSet<AccountKey>>,
-    unknown: scc::HashSet<RepoKey>,
-    membership: Mutex<()>,
+    leases: scc::HashMap<Pair, Lease>,
     unsaved: AtomicBool,
 }
 
@@ -60,89 +57,17 @@ impl ReadLeases {
         Self {
             ttl,
             leases: scc::HashMap::new(),
-            repos_of: scc::HashMap::new(),
-            members_of: scc::HashMap::new(),
-            unknown: scc::HashSet::new(),
-            membership: Mutex::new(()),
             unsaved: AtomicBool::new(false),
         }
     }
 
-    // call `members` while holding the lock so two syncs can't write out of order
-    pub(crate) fn sync(
-        &self,
-        repo: RepoKey,
-        members: impl FnOnce() -> Resolved<BTreeSet<AccountKey>>,
-    ) {
-        let _guard = self
-            .membership
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let Resolved::Ready(members) = members() else {
-            let _ = self.unknown.insert_sync(repo);
-            return;
-        };
-        let _ = self.unknown.remove_sync(&repo);
-        let previous = self
-            .members_of
-            .read_sync(&repo, |_, members| members.clone())
-            .unwrap_or_default();
-        if members.is_empty() {
-            let _ = self.members_of.remove_sync(&repo);
-        } else {
-            self.members_of.upsert_sync(repo, members.clone());
-        }
-        previous.difference(&members).for_each(|gone| {
-            let _ = self.repos_of.remove_if_sync(gone, |repos| {
-                repos.remove(&repo);
-                repos.is_empty()
-            });
-        });
-        members.difference(&previous).for_each(|added| {
-            self.repos_of
-                .entry_sync(*added)
-                .or_default()
-                .get_mut()
-                .insert(repo);
-        });
-    }
-
-    pub(crate) fn repos_with_members(&self) -> Vec<RepoKey> {
-        let mut repos = self.unknown_repos();
-        self.members_of.iter_sync(|repo, _| {
-            repos.push(*repo);
-            true
-        });
-        repos
-    }
-
-    pub(crate) fn unknown_repos(&self) -> Vec<RepoKey> {
-        let mut repos = Vec::new();
-        self.unknown.iter_sync(|repo| {
-            repos.push(*repo);
-            true
-        });
-        repos
-    }
-
-    pub(crate) fn repos_of(&self, account: AccountKey) -> Vec<RepoKey> {
-        self.repos_of
-            .read_sync(&account, |_, repos| repos.iter().copied().collect())
-            .unwrap_or_default()
-    }
-
-    pub(crate) fn renew(&self, interner: &Interner, account: &AccountDid, now: UnixSeconds) {
-        let Some(key) = interner.account(account) else {
-            return;
-        };
-        if !self.repos_of.contains_sync(&key) {
-            return;
-        }
+    // a refresh within the hour leaves the lease alone, or every page load would rewrite the blob
+    pub(crate) fn refresh(&self, pair: Pair, now: UnixSeconds) -> UnixSeconds {
         let fresh = Lease {
             expires_at: now.saturating_add_secs(whole_secs(self.ttl.get())),
             renewed_at: now,
         };
-        let renewed = match self.leases.entry_sync(key) {
+        let (expiry, renewed) = match self.leases.entry_sync(pair) {
             scc::hash_map::Entry::Occupied(mut occupied) => {
                 let age = now.get().saturating_sub(occupied.get().renewed_at.get());
                 let recent = (0..RENEW_AFTER_SECS).contains(&age);
@@ -152,28 +77,44 @@ impl ReadLeases {
                         ..fresh
                     };
                 }
-                !recent
+                (occupied.get().expires_at, !recent)
             }
             scc::hash_map::Entry::Vacant(vacant) => {
                 vacant.insert_entry(fresh);
-                true
+                (fresh.expires_at, true)
             }
         };
         if renewed {
             self.unsaved.store(true, Ordering::Release);
         }
+        expiry
     }
 
-    pub(crate) fn expiry(&self, interner: &Interner, account: &AccountDid) -> Option<UnixSeconds> {
-        let key = interner.account(account)?;
-        self.leases.read_sync(&key, |_, lease| lease.expires_at)
+    pub(crate) fn expiry(&self, pair: Pair) -> Option<UnixSeconds> {
+        self.leases.read_sync(&pair, |_, lease| lease.expires_at)
     }
 
-    pub(crate) fn live(&self, now: UnixSeconds) -> Vec<(AccountKey, UnixSeconds)> {
+    pub(crate) fn drop_pair(&self, pair: Pair) -> bool {
+        let dropped = self.leases.remove_sync(&pair).is_some();
+        if dropped {
+            self.unsaved.store(true, Ordering::Release);
+        }
+        dropped
+    }
+
+    pub(crate) fn drop_repo(&self, repo: RepoKey) {
+        let before = self.leases.len();
+        self.leases.retain_sync(|(leased, _), _| *leased != repo);
+        if self.leases.len() != before {
+            self.unsaved.store(true, Ordering::Release);
+        }
+    }
+
+    pub(crate) fn live(&self, now: UnixSeconds) -> Vec<(Pair, UnixSeconds)> {
         let mut live = Vec::new();
-        self.leases.iter_sync(|account, lease| {
+        self.leases.iter_sync(|pair, lease| {
             if lease.expires_at > now {
-                live.push((*account, lease.expires_at));
+                live.push((*pair, lease.expires_at));
             }
             true
         });
@@ -185,8 +126,12 @@ impl ReadLeases {
             .into_iter()
             .filter(|record| record.expires_at > now)
             .for_each(|record| {
+                let pair = (
+                    interner.intern_repo(&record.repo),
+                    interner.intern_account(&record.syncer.into()),
+                );
                 self.leases.upsert_sync(
-                    interner.intern_account(&record.account),
+                    pair,
                     Lease {
                         expires_at: record.expires_at,
                         renewed_at: record.renewed_at,
@@ -205,15 +150,17 @@ impl ReadLeases {
             return None;
         }
         let mut records = Vec::new();
-        self.leases.iter_sync(|account, lease| {
+        self.leases.iter_sync(|(repo, syncer), lease| {
             records.push(LeaseRecord {
-                account: interner.resolve_account(*account),
+                repo: interner.resolve_repo(*repo),
+                syncer: interner.resolve_account(*syncer).into(),
                 expires_at: lease.expires_at,
                 renewed_at: lease.renewed_at,
             });
             true
         });
-        records.sort_by(|left, right| left.account.cmp(&right.account));
+        records
+            .sort_by(|left, right| (&left.repo, &left.syncer).cmp(&(&right.repo, &right.syncer)));
         Some(records)
     }
 

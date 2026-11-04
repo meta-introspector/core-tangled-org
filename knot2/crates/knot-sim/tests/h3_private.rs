@@ -321,7 +321,7 @@ async fn cove() -> Cove {
         rkeys: Default::default(),
         outbox,
         syncers: Default::default(),
-        notify: knot_xrpc::notify::NotifyQueue::channel(&Default::default()).0,
+        notify: knot_xrpc::notify::NotifyQueue::channel().0,
     });
 
     let resolver = knot_pack::index_resolver(Arc::clone(&index));

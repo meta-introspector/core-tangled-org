@@ -1,0 +1,67 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.space.refreshLease",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Refresh the leases that let a private repo's syncers read it. Only the repo's owner or a collaborator may refresh, and reads or pushes never do. Service auth addressed to the repo or to the knot.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "repo"
+          ],
+          "properties": {
+            "repo": {
+              "type": "string",
+              "format": "did",
+              "description": "Private repo DID."
+            },
+            "syncer": {
+              "type": "string",
+              "format": "did",
+              "description": "One syncer on the repo's list. Left out, every syncer on the list is refreshed."
+            }
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "leases"
+          ],
+          "properties": {
+            "leases": {
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "#lease"
+              }
+            }
+          }
+        }
+      }
+    },
+    "lease": {
+      "type": "object",
+      "required": [
+        "syncer",
+        "expiresAt"
+      ],
+      "properties": {
+        "syncer": {
+          "type": "string",
+          "format": "did"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "datetime",
+          "description": "When this syncer's lease on the repo lapses unless it's refreshed again."
+        }
+      }
+    }
+  }
+}

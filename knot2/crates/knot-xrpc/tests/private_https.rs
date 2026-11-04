@@ -266,7 +266,7 @@ async fn a_fetch_token_never_pushes() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_declared_syncer_fetches_a_private_repo_only_while_a_member_holds_a_lease() {
+async fn a_listed_syncer_fetches_a_private_repo_only_while_it_holds_a_lease() {
     let gitmirror = AccountDid::new("did:web:gitmirror.example").unwrap();
     let declared = declared(gitmirror.as_str(), &[FETCH]);
     let stand = stand_in(World::declaring(Syncers::new(vec![declared]).unwrap()));
@@ -276,6 +276,7 @@ async fn a_declared_syncer_fetches_a_private_repo_only_while_a_member_holds_a_le
         .index
         .ensure_collaborators(&stand.hidden)
         .unwrap();
+    stand.world.list_default_syncers(&stand.hidden);
     let refs = |did: &RepoDid| format!("/{did}/info/refs?service=git-upload-pack");
     let fetch = bearer_for(FETCH, &gitmirror);
     let get = |uri: String, auth: String| ask("GET", &uri, Some(&auth), vec![]);
@@ -296,10 +297,16 @@ async fn a_declared_syncer_fetches_a_private_repo_only_while_a_member_holds_a_le
         get(refs(&stand.hidden), bearer_for(FETCH, &owner())),
     )
     .await;
+    assert_eq!(member.0, StatusCode::OK);
     assert_eq!(
-        member.0,
-        StatusCode::OK,
-        "the owner's fetch renews their lease"
+        send(&stand.router, get(refs(&stand.hidden), fetch.clone())).await,
+        missing,
+        "the owner's fetch refreshes nothing"
+    );
+    stand.world.state.index.refresh_lease(
+        &stand.hidden,
+        &knot_types::ServiceDid::from(gitmirror.clone()),
+        stand.world.state.now(),
     );
     assert_eq!(
         send(&stand.router, get(refs(&stand.hidden), fetch.clone()))

@@ -548,7 +548,7 @@ impl Harness {
             })
             .cloned()
             .collect();
-        let covered = match self.index.covered_private_repos(self.now_seconds()) {
+        let covered = match self.index.covered_pairs(self.now_seconds()) {
             Resolved::Ready(covered) => covered.live,
             Resolved::Warming => Vec::new(),
         };
@@ -962,7 +962,7 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
         rkeys: Default::default(),
         outbox,
         syncers,
-        notify: knot_xrpc::notify::NotifyQueue::channel(&Default::default()).0,
+        notify: knot_xrpc::notify::NotifyQueue::channel().0,
     });
     let resolver = knot_pack::index_resolver(Arc::clone(&index));
     (

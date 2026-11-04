@@ -3,7 +3,7 @@ mod common;
 use http::{HeaderMap, StatusCode};
 use knot_index::Resolved;
 use knot_record::chain;
-use knot_types::{AccountDid, RepoDid, Visibility};
+use knot_types::{AccountDid, RepoDid, ServiceDid, UnixSeconds, Visibility};
 
 use common::{
     World, bearer_headers, bobbin, create_ticket, enable_chain, get_with_headers, ghost, nsid,
@@ -17,7 +17,17 @@ const ANCIENT: &str = "2222222222222";
 fn repo(world: &World, name: &str, visibility: Visibility) -> RepoDid {
     let did = world.fixture_repo(name, visibility);
     enable_chain(world, &did);
+    if visibility == Visibility::Private {
+        world.list_default_syncers(&did);
+    }
     did
+}
+
+fn lease_bobbin(world: &World, repo: &RepoDid) {
+    world
+        .state
+        .index
+        .refresh_lease(repo, &ServiceDid::from(bobbin()), world.state.now());
 }
 
 // aud is the repo for listRepoOps and the knot for listSpaces
@@ -227,7 +237,7 @@ async fn a_reader_who_cant_see_the_repo_gets_the_missing_repo_answer_byte_for_by
     for (who, reader) in [
         ("a stranger", Some(stranger())),
         ("an undeclared service", Some(deliberi)),
-        ("a syncer no member's lease covers", Some(bobbin())),
+        ("a listed syncer with no lease", Some(bobbin())),
         ("anonymous", None),
     ] {
         assert_eq!(
@@ -237,8 +247,13 @@ async fn a_reader_who_cant_see_the_repo_gets_the_missing_repo_answer_byte_for_by
         );
     }
 
-    // the member's own write renews their lease
     create_ticket(&world, &hidden, "kelp", "").await;
+    assert_eq!(
+        raw_ops(&world, &hidden, Some(&bobbin())).await,
+        missing,
+        "a member's own write refreshes no lease"
+    );
+    lease_bobbin(&world, &hidden);
     let (status, page) = ops_as(&world, &hidden, "", &bobbin()).await;
     assert_eq!(status, StatusCode::OK, "{page}");
     assert_eq!(page["ops"].as_array().unwrap().len(), 1);
@@ -275,11 +290,10 @@ async fn list_spaces_for_a_syncer_carries_the_lease_expiry() {
 
     let (status, none) = spaces_as(&world, "", &bobbin()).await;
     assert_eq!(status, StatusCode::OK, "{none}");
-    assert!(uris(&none).is_empty(), "no member holds a lease yet");
+    assert!(uris(&none).is_empty(), "nobody refreshed a lease yet");
 
-    world.state.index.renew_lease(&owner(), world.state.now());
-    let Resolved::Ready(covered) = world.state.index.covered_private_repos(world.state.now())
-    else {
+    lease_bobbin(&world, &hidden);
+    let Resolved::Ready(covered) = world.state.index.covered_pairs(world.state.now()) else {
         panic!("the index is warm");
     };
     let (status, listed) = spaces_as(&world, "", &bobbin()).await;
@@ -294,7 +308,6 @@ async fn list_spaces_for_a_syncer_carries_the_lease_expiry() {
 async fn list_spaces_for_users_and_anonymous() {
     let world = World::new();
     let hidden = repo(&world, "hidden", Visibility::Private);
-    world.state.index.renew_lease(&owner(), world.state.now());
 
     let (status, mine) = spaces_as(&world, "", &owner()).await;
     assert_eq!(status, StatusCode::OK, "{mine}");
@@ -313,6 +326,25 @@ async fn list_spaces_for_users_and_anonymous() {
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
 
+async fn strangers_spaces(world: &World) -> Vec<String> {
+    let (status, page) = spaces_as(world, "", &stranger()).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    uris(&page)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn adding_and_removing_a_collaborator_moves_the_repo_in_and_out_of_their_listing() {
+    let world = World::new();
+    let hidden = repo(&world, "hidden", Visibility::Private);
+    assert!(strangers_spaces(&world).await.is_empty());
+
+    world.add_collaborator(&hidden, &stranger(), &owner(), UnixSeconds::new(1_000));
+    assert_eq!(strangers_spaces(&world).await, [hidden.to_string()]);
+
+    world.remove_collaborator(&hidden, &stranger(), UnixSeconds::new(1_001));
+    assert!(strangers_spaces(&world).await.is_empty());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn list_spaces_pages_by_repo_did() {
     let world = World::new();
@@ -321,7 +353,6 @@ async fn list_spaces_pages_by_repo_did() {
         .map(|name| repo(&world, name, Visibility::Private).to_string())
         .collect();
     made.sort();
-    world.state.index.renew_lease(&owner(), world.state.now());
 
     let (_, first) = spaces_as(&world, "limit=2", &owner()).await;
     assert_eq!(uris(&first), made[..2]);

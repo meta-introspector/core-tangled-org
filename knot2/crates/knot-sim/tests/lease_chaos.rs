@@ -4,13 +4,17 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Instant;
 
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{Registration, RegistryChange};
+use knot_cob::{Approved, CobHome, CobStore, Materialized, Record, WriteContext};
+use knot_cobs::{Creation, Registration, RegistryChange, SocialChange, SyncerList, SyncerListCob};
 use knot_git::{Layout, Repo};
 use knot_index::{Index, Resolved};
+use knot_record::syncers::{SYNCERS_RKEY, SyncersRecord, syncers_collection};
+use knot_runtime::Signer;
 use knot_secrets::MasterKey;
 use knot_types::{
-    AccountDid, KnotId, OwnerDid, RefName, RepoDid, RepoName, RepoRkey, UnixSeconds, Visibility,
+    AccountDid, Blocked, ContributionPermission, ContributionPolicy, KnotId, Nsid, OwnerDid,
+    RecordAddress, RecordRkey, RefName, RepoDid, RepoName, RepoRkey, RepoRole, ServiceDid,
+    SubjectNumber, Syncer, Syncers, UnixSeconds, Visibility,
 };
 
 const KNOT_HOST: &str = "knot.nel.pet";
@@ -33,6 +37,54 @@ fn repo(index: usize) -> RepoDid {
     RepoDid::new(format!("did:plc:leasedrepo{index}")).unwrap()
 }
 
+fn bobbin() -> ServiceDid {
+    ServiceDid::new("did:web:bobbin.example").unwrap()
+}
+
+fn list_bobbin(layout: &Layout, index: usize, signer: &dyn Signer) {
+    let (owner, at) = (account(index), UnixSeconds::new(1));
+    let describe = Nsid::new_owned("com.atproto.repo.describeRepo").unwrap();
+    let syncers = Syncers::new(vec![Syncer::new(bobbin(), vec![describe]).unwrap()]).unwrap();
+    let body = SyncersRecord::new(syncers, at, owner.clone())
+        .unwrap()
+        .body()
+        .unwrap();
+    let change: knot_cobs::SyncerListChange = SocialChange::Open {
+        creation: Creation {
+            address: RecordAddress::new(
+                syncers_collection(),
+                RecordRkey::new(SYNCERS_RKEY).unwrap(),
+            ),
+            author: owner.clone(),
+            number: SubjectNumber::FIRST,
+            parent: None,
+            created_at: at,
+            produces: body.cid(),
+        },
+        body: SyncerList,
+    };
+    let permission = ContributionPermission::new(
+        Blocked::No,
+        RepoRole::Owner,
+        ContributionPolicy::Collaborators,
+    );
+    let leased = repo(index);
+    let cx = WriteContext::new(&owner, &leased, permission);
+    let materialized = Materialized {
+        change,
+        record: Record::version(body),
+    };
+    let git = layout.open(&repo(index)).unwrap();
+    CobStore::new(&git)
+        .create_approved::<SyncerListCob>(
+            &CobHome::from(&repo(index)),
+            &Approved::signed_by(&cx, materialized).unwrap(),
+            signer,
+            at,
+        )
+        .unwrap();
+}
+
 fn renewed_at(pass: usize, index: usize) -> i64 {
     FIRST_RENEWAL + (pass * ACCOUNTS + index) as i64 * HOUR_AND_A_BIT
 }
@@ -45,6 +97,7 @@ fn build_target(root: &Path) {
     let home = CobHome::from(&knot());
     let registration = |index: usize| {
         layout.create(&repo(index)).unwrap();
+        list_bobbin(&layout, index, &signer);
         RegistryChange::Register(Registration::new(
             OwnerDid::new(account(index).as_str()).unwrap(),
             RepoRkey::new(format!("repo{index}")).unwrap(),
@@ -92,7 +145,7 @@ fn lease_chaos_worker() {
     (0..PASSES).for_each(|pass| {
         (0..ACCOUNTS).for_each(|who| {
             let now = UnixSeconds::new(renewed_at(pass, who));
-            index.renew_lease(&account(who), now);
+            index.refresh_lease(&repo(who), &bobbin(), now);
             knot_xrpc::persist_leases(&index, &repos, &knot(), now);
         });
     });
@@ -122,13 +175,13 @@ fn stored_leases(target: &Path, trial: &str) -> BTreeMap<usize, i64> {
         .is_some();
     let boot = UnixSeconds::new(FIRST_RENEWAL);
     knot_xrpc::load_leases(&index, &repos, &knot(), boot);
-    let Resolved::Ready(covered) = index.covered_private_repos(boot) else {
+    let Resolved::Ready(covered) = index.covered_pairs(boot) else {
         panic!("{trial}: the rebooted index must be ready");
     };
     let held: BTreeMap<usize, i64> = covered
         .live
         .iter()
-        .map(|(covered_repo, expiry)| {
+        .map(|(covered_repo, _, expiry)| {
             let who = (0..ACCOUNTS)
                 .find(|who| repo(*who) == *covered_repo)
                 .unwrap_or_else(|| panic!("{trial}: {covered_repo} is not a repo of ours"));
@@ -137,7 +190,7 @@ fn stored_leases(target: &Path, trial: &str) -> BTreeMap<usize, i64> {
         .collect();
     assert!(
         held.len() == covered.live.len(),
-        "{trial}: two covered repos for one account"
+        "{trial}: two covered pairs for one repo"
     );
     assert!(
         !ref_exists || !held.is_empty(),

@@ -2,80 +2,210 @@ mod common;
 
 use axum::body::Body;
 use http::{Request, StatusCode, header};
+use serde_json::{Value, json};
 use tower::ServiceExt;
 
 use knot_git::{RefUpdate, Repo};
-use knot_index::{Index, Resolved};
-use knot_types::{AccountDid, RefName, RepoDid, UnixSeconds, Visibility};
+use knot_index::{CoveredPairs, Index, Resolved};
+use knot_types::{AccountDid, RefName, RepoDid, ServiceDid, Syncers, UnixSeconds, Visibility};
 
 use common::{
-    World, git_router, knot_service_did, nsid, owner, post_as, post_authed, service_jwt, stranger,
+    World, declared, ghost, git_router, knot_service_did, name_spindle, nsid, owner, post_as,
+    service_jwt, stranger,
 };
 
-const RENEW: &str = "org.tangled.knot.renewLease";
+const REFRESH: &str = "org.tangled.space.refreshLease";
+const DESCRIBE: &str = "com.atproto.repo.describeRepo";
 const PUSH: &str = "org.tangled.git.receivePack";
+const DELIBERI: &str = "did:web:deliberi.example";
+
+fn helper() -> AccountDid {
+    AccountDid::new("did:plc:helper").unwrap()
+}
+
+fn bobbin() -> ServiceDid {
+    ServiceDid::from(common::bobbin())
+}
+
+fn deliberi() -> ServiceDid {
+    ServiceDid::new(DELIBERI).unwrap()
+}
+
+fn world() -> World {
+    World::declaring(
+        Syncers::new(vec![
+            declared(common::bobbin().as_str(), &[DESCRIBE]),
+            declared(DELIBERI, &[DESCRIBE]),
+        ])
+        .unwrap(),
+    )
+}
+
+fn hidden_repo(world: &World) -> RepoDid {
+    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    world.list_default_syncers(&hidden);
+    world.add_collaborator(&hidden, &helper(), &owner(), UnixSeconds::new(1_000));
+    hidden
+}
+
+fn repo_audience(repo: &RepoDid) -> ServiceDid {
+    ServiceDid::new(repo.as_str()).unwrap()
+}
+
+async fn refresh(
+    world: &World,
+    actor: &AccountDid,
+    audience: &ServiceDid,
+    input: Value,
+) -> (StatusCode, Value) {
+    post_as(world, &nsid(REFRESH), actor, audience, input).await
+}
+
+fn expiry(world: &World, repo: &RepoDid, syncer: &ServiceDid) -> Option<UnixSeconds> {
+    world
+        .state
+        .index
+        .lease_expiry(repo, syncer, world.state.now())
+}
+
+fn leased(answer: &Value) -> Vec<&str> {
+    answer["leases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|lease| lease["syncer"].as_str().unwrap())
+        .collect()
+}
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_member_renews_and_a_stranger_gets_the_same_answer_and_no_lease() {
-    let world = World::new();
-    let hidden = world.fixture_repo("hidden", Visibility::Private);
-    let method = nsid(RENEW);
+async fn the_owner_refreshes_every_syncer_on_the_list() {
+    let world = world();
+    let hidden = hidden_repo(&world);
 
-    let (stranger_status, stranger_body) =
-        post_authed(&world, &method, &stranger(), serde_json::json!({})).await;
-    assert_eq!(
-        world.state.index.lease_covers(&hidden, world.state.now()),
-        Resolved::Ready(false)
-    );
+    let (status, answer) = refresh(
+        &world,
+        &owner(),
+        &repo_audience(&hidden),
+        json!({ "repo": hidden }),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(leased(&answer), vec![bobbin().as_str(), DELIBERI]);
+    assert!(answer["leases"][0]["expiresAt"].is_string());
+    assert!(expiry(&world, &hidden, &bobbin()).is_some());
+    assert!(expiry(&world, &hidden, &deliberi()).is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_collaborator_refreshes_one_syncer_with_a_knot_token() {
+    let world = world();
+    let hidden = hidden_repo(&world);
+
+    let input = json!({ "repo": hidden, "syncer": bobbin() });
+    let (status, answer) = refresh(&world, &helper(), &knot_service_did(), input).await;
+
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(leased(&answer), vec![bobbin().as_str()]);
+    assert!(expiry(&world, &hidden, &bobbin()).is_some());
+    assert_eq!(expiry(&world, &hidden, &deliberi()), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_syncer_off_the_list_gets_no_lease() {
+    let world = world();
+    let hidden = hidden_repo(&world);
+
+    let input = json!({ "repo": hidden, "syncer": "did:web:elsewhere.example" });
+    let (status, answer) = refresh(&world, &owner(), &repo_audience(&hidden), input).await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
     assert_eq!(
         world.state.index.take_unsaved_leases(world.state.now()),
         None
     );
+}
 
-    let (member_status, member_body) =
-        post_authed(&world, &method, &owner(), serde_json::json!({})).await;
+#[tokio::test(flavor = "multi_thread")]
+async fn strangers_blocked_collaborators_spindles_and_syncers_get_no_lease() {
+    let world = world();
+    let hidden = hidden_repo(&world);
+    let blocked = AccountDid::new("did:plc:blocked").unwrap();
+    let ci = AccountDid::new("did:web:ci.example").unwrap();
+    world.add_collaborator(&hidden, &blocked, &owner(), UnixSeconds::new(1_000));
+    world.ban(&blocked, UnixSeconds::new(1_001));
+    name_spindle(&world, &hidden, Some(&ci));
 
-    assert_eq!(member_status, StatusCode::OK);
+    let (missing, missing_answer) = refresh(
+        &world,
+        &owner(),
+        &knot_service_did(),
+        json!({ "repo": ghost() }),
+    )
+    .await;
+    assert_eq!(missing, StatusCode::NOT_FOUND);
+    for refused in [stranger(), blocked, ci] {
+        let (status, answer) = refresh(
+            &world,
+            &refused,
+            &knot_service_did(),
+            json!({ "repo": hidden }),
+        )
+        .await;
+        assert_eq!(
+            (status, &answer),
+            (missing, &missing_answer),
+            "{refused} gets what a missing repo gets"
+        );
+    }
+    let (status, answer) = refresh(
+        &world,
+        &common::bobbin(),
+        &repo_audience(&hidden),
+        json!({ "repo": hidden }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{answer}");
+
     assert_eq!(
-        (stranger_status, stranger_body),
-        (member_status, member_body)
+        world.state.index.take_unsaved_leases(world.state.now()),
+        None
     );
-    assert_eq!(
-        world.state.index.lease_covers(&hidden, world.state.now()),
-        Resolved::Ready(true)
-    );
-    let held = world
-        .state
-        .index
-        .take_unsaved_leases(world.state.now())
-        .unwrap();
-    assert_eq!(held.len(), 1, "only the member holds a lease");
-    assert_eq!(held[0].account, owner());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_public_repo_has_no_leases() {
+    let world = world();
+    let open = world.fixture_repo("open", Visibility::Public);
+
+    let (status, answer) = refresh(
+        &world,
+        &owner(),
+        &knot_service_did(),
+        json!({ "repo": open }),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_token_for_the_wrong_audience_or_method_is_unauthorized() {
-    let world = World::new();
-    let hidden = world.fixture_repo("hidden", Visibility::Private);
-    let method = nsid(RENEW);
+    let world = world();
+    let hidden = hidden_repo(&world);
+    let body = serde_json::to_vec(&json!({ "repo": hidden })).unwrap();
 
-    let other_audience = knot_types::ServiceDid::new("did:web:elsewhere.example").unwrap();
-    let (status, _) = post_as(
-        &world,
-        &method,
-        &owner(),
-        &other_audience,
-        serde_json::json!({}),
-    )
-    .await;
+    let other_audience = ServiceDid::new("did:web:elsewhere.example").unwrap();
+    let (status, _) = refresh(&world, &owner(), &other_audience, json!({ "repo": hidden })).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "aud is another service");
 
     let token = common::service_jwt_for(&nsid(PUSH), &owner(), &knot_service_did());
     let request = Request::builder()
         .method("POST")
-        .uri(format!("/xrpc/{RENEW}"))
+        .uri(format!("/xrpc/{REFRESH}"))
         .header(header::AUTHORIZATION, format!("Bearer {token}"))
-        .body(Body::empty())
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.clone()))
         .unwrap();
     let response = world.router.clone().oneshot(request).await.unwrap();
     assert_eq!(
@@ -86,16 +216,16 @@ async fn a_token_for_the_wrong_audience_or_method_is_unauthorized() {
 
     let anonymous = Request::builder()
         .method("POST")
-        .uri(format!("/xrpc/{RENEW}"))
-        .body(Body::empty())
+        .uri(format!("/xrpc/{REFRESH}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body))
         .unwrap();
     let response = world.router.clone().oneshot(anonymous).await.unwrap();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "no token");
 
     assert_eq!(
-        world.state.index.lease_covers(&hidden, world.state.now()),
-        Resolved::Ready(false),
-        "none of them made a lease"
+        world.state.index.take_unsaved_leases(world.state.now()),
+        None
     );
 }
 
@@ -111,46 +241,16 @@ async fn upload_pack_refs(world: &World, did: &RepoDid, actor: &AccountDid) -> S
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_members_read_of_a_private_repo_renews_their_lease() {
-    let world = World::new();
-    let hidden = world.fixture_repo("hidden", Visibility::Private);
-    assert_eq!(
-        world.state.index.lease_covers(&hidden, world.state.now()),
-        Resolved::Ready(false)
-    );
-
-    assert_eq!(
-        upload_pack_refs(&world, &hidden, &stranger()).await,
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(
-        world.state.index.lease_covers(&hidden, world.state.now()),
-        Resolved::Ready(false),
-        "a refused read renews nothing"
-    );
+async fn reading_a_private_repo_refreshes_nothing() {
+    let world = world();
+    let hidden = hidden_repo(&world);
 
     assert_eq!(
         upload_pack_refs(&world, &hidden, &owner()).await,
         StatusCode::OK
     );
     assert_eq!(
-        world.state.index.lease_covers(&hidden, world.state.now()),
-        Resolved::Ready(true)
-    );
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn reading_a_public_repo_creates_no_lease() {
-    let world = World::new();
-    let open = world.fixture_repo("open", Visibility::Public);
-    let hidden = world.fixture_repo("hidden", Visibility::Private);
-
-    assert_eq!(
-        upload_pack_refs(&world, &open, &stranger()).await,
-        StatusCode::OK
-    );
-    assert_eq!(
-        upload_pack_refs(&world, &open, &owner()).await,
+        upload_pack_refs(&world, &hidden, &helper()).await,
         StatusCode::OK
     );
 
@@ -158,10 +258,7 @@ async fn reading_a_public_repo_creates_no_lease() {
         world.state.index.take_unsaved_leases(world.state.now()),
         None
     );
-    assert_eq!(
-        world.state.index.lease_covers(&hidden, world.state.now()),
-        Resolved::Ready(false)
-    );
+    assert_eq!(expiry(&world, &hidden, &bobbin()), None);
 }
 
 fn fresh_index(world: &World) -> Index {
@@ -184,79 +281,84 @@ fn load(world: &World, index: &Index, at: UnixSeconds) {
     knot_xrpc::load_leases(index, &world.state.repos, &world.state.knot_did, at);
 }
 
+fn live(index: &Index, at: UnixSeconds) -> CoveredPairs {
+    let Resolved::Ready(covered) = index.covered_pairs(at) else {
+        panic!("the covered pairs are warming");
+    };
+    covered
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn persisted_leases_load_back_and_expired_ones_are_dropped() {
-    let world = World::new();
-    let hidden = world.fixture_repo("hidden", Visibility::Private);
+    let world = world();
+    let hidden = hidden_repo(&world);
     let started = world.state.now();
-    world.state.index.renew_lease(&owner(), started);
+    world.state.index.refresh_lease(&hidden, &bobbin(), started);
     persist(&world, started);
 
     let reloaded = fresh_index(&world);
-    assert_eq!(
-        reloaded.lease_covers(&hidden, started),
-        Resolved::Ready(false)
-    );
+    assert_eq!(reloaded.lease_expiry(&hidden, &bobbin(), started), None);
     load(&world, &reloaded, started);
     assert_eq!(
-        reloaded.lease_covers(&hidden, started),
-        Resolved::Ready(true)
-    );
-    assert_eq!(
-        reloaded.covered_private_repos(started),
-        world.state.index.covered_private_repos(started),
+        live(&reloaded, started),
+        live(&world.state.index, started),
         "the same lease with the same expiry"
     );
+    assert_eq!(live(&reloaded, started).live.len(), 1);
 
     let long_after = UnixSeconds::new(started.get() + 15 * 86_400);
     let lapsed = fresh_index(&world);
     load(&world, &lapsed, long_after);
-    assert_eq!(
-        lapsed.lease_covers(&hidden, long_after),
-        Resolved::Ready(false)
-    );
+    assert_eq!(lapsed.lease_expiry(&hidden, &bobbin(), long_after), None);
     assert_eq!(lapsed.take_unsaved_leases(long_after), None);
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn nothing_is_written_when_nothing_changed() {
-    let world = World::new();
-    world.fixture_repo("hidden", Visibility::Private);
+    let world = world();
+    let hidden = hidden_repo(&world);
     let meta = Repo::open(&world.state.meta_path).unwrap();
     let name = RefName::new(knot_xrpc::LEASES_REF).unwrap();
 
     persist(&world, world.state.now());
     assert_eq!(meta.find_ref(&name).unwrap(), None, "no lease, no blob");
 
-    world.state.index.renew_lease(&owner(), world.state.now());
+    world
+        .state
+        .index
+        .refresh_lease(&hidden, &bobbin(), world.state.now());
     persist(&world, world.state.now());
     let written = meta
         .find_ref(&name)
         .unwrap()
-        .expect("the renewal is persisted");
+        .expect("the refresh is persisted");
 
     persist(&world, world.state.now());
     assert_eq!(meta.find_ref(&name).unwrap(), Some(written));
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn an_unreadable_blob_boots_with_no_leases() {
-    let world = World::new();
-    let hidden = world.fixture_repo("hidden", Visibility::Private);
-    let meta = Repo::open(&world.state.meta_path).unwrap();
-    let blob = meta.git().write_blob(b"{ not leases").unwrap().detach();
-    meta.update_ref(&RefUpdate::Create {
-        name: RefName::new(knot_xrpc::LEASES_REF).unwrap(),
-        new: knot_types::Oid::from(blob),
-    })
-    .unwrap();
+async fn a_blob_that_wont_parse_or_is_an_old_shape_boots_with_no_leases() {
+    let old_shape =
+        br#"{"leases":[{"account":"did:web:olaren.dev","expires_at":99999999,"renewed_at":1000}]}"#;
+    for stored in [&b"{ not leases"[..], old_shape] {
+        let world = world();
+        let hidden = hidden_repo(&world);
+        let meta = Repo::open(&world.state.meta_path).unwrap();
+        let blob = meta.git().write_blob(stored).unwrap().detach();
+        meta.update_ref(&RefUpdate::Create {
+            name: RefName::new(knot_xrpc::LEASES_REF).unwrap(),
+            new: knot_types::Oid::from(blob),
+        })
+        .unwrap();
 
-    let index = fresh_index(&world);
-    load(&world, &index, world.state.now());
+        let index = fresh_index(&world);
+        load(&world, &index, world.state.now());
 
-    assert_eq!(
-        index.lease_covers(&hidden, world.state.now()),
-        Resolved::Ready(false)
-    );
-    assert_eq!(index.take_unsaved_leases(world.state.now()), None);
+        assert_eq!(
+            index.lease_expiry(&hidden, &bobbin(), world.state.now()),
+            None
+        );
+        assert_eq!(index.take_unsaved_leases(world.state.now()), None);
+    }
 }

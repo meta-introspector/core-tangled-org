@@ -1,16 +1,27 @@
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{BlocklistChange, CollaboratorsChange, RegistryChange};
+use knot_cob::CobStore;
+use knot_cobs::{BlocklistChange, RegistryChange};
 use knot_git::Repo;
-use knot_index::{Index, IndexConfig, LeaseRecord, LeaseTtl, Resolved};
-use knot_types::{CobId, UnixSeconds, Visibility};
+use knot_index::{CoveredPairs, Index, IndexConfig, LeaseRecord, LeaseTtl, Resolved};
+use knot_types::{CobId, RecordCid, RepoDid, ServiceDid, UnixSeconds, Visibility};
 
 mod common;
 use common::{World, acc, at, grant, meta_home, registration, repo_did};
 
 const DAY: i64 = 86_400;
 const TTL: i64 = 3 * DAY;
+const DESCRIBE: &str = "com.atproto.repo.describeRepo";
+const BOBBIN: &str = "did:web:bobbin.example";
+const DELIBERI: &str = "did:web:deliberi.example";
 
-fn private(owner: &str, key: &str, repo: &knot_types::RepoDid, seconds: i64) -> RegistryChange {
+fn bobbin() -> ServiceDid {
+    ServiceDid::new(BOBBIN).unwrap()
+}
+
+fn deliberi() -> ServiceDid {
+    ServiceDid::new(DELIBERI).unwrap()
+}
+
+fn private(owner: &str, key: &str, repo: &RepoDid, seconds: i64) -> RegistryChange {
     RegistryChange::Register(
         registration(owner, key, repo, seconds).with_visibility(Visibility::Private),
     )
@@ -19,15 +30,18 @@ fn private(owner: &str, key: &str, repo: &knot_types::RepoDid, seconds: i64) -> 
 struct Shore {
     world: World,
     registry: CobId,
-    collaborators: CobId,
+    mussel_list: (CobId, RecordCid),
 }
 
 fn shore() -> Shore {
     let world = World::new();
     let (limpet, mussel, winkle) = (repo_did("limpet"), repo_did("mussel"), repo_did("winkle"));
-    let collaborators = world.seed_collaborator(&mussel, "lyna");
+    world.seed_collaborator(&mussel, "lyna");
     world.layout.create(&winkle).unwrap();
     world.layout.create(&limpet).unwrap();
+    let both: [(&str, &[&str]); 2] = [(BOBBIN, &[DESCRIBE]), (DELIBERI, &[DESCRIBE])];
+    let mussel_list = world.list_syncers(&mussel, "nel", &both, 2);
+    world.list_syncers(&winkle, "olaren", &[(BOBBIN, &[DESCRIBE])], 3);
 
     let meta = Repo::open(&world.meta_path).unwrap();
     let store = CobStore::new(&meta);
@@ -45,7 +59,7 @@ fn shore() -> Shore {
     Shore {
         world,
         registry,
-        collaborators,
+        mussel_list,
     }
 }
 
@@ -56,15 +70,11 @@ fn ready(shore: &Shore) -> Index {
     index
 }
 
-fn covered(index: &Index, now: UnixSeconds) -> knot_index::CoveredRepos {
-    let Resolved::Ready(covered) = index.covered_private_repos(now) else {
-        panic!("covered repos are still warming");
+fn covered(index: &Index, now: UnixSeconds) -> CoveredPairs {
+    let Resolved::Ready(covered) = index.covered_pairs(now) else {
+        panic!("covered pairs are still warming");
     };
     covered
-}
-
-fn live(index: &Index, now: UnixSeconds) -> Resolved<Vec<(knot_types::RepoDid, UnixSeconds)>> {
-    index.covered_private_repos(now).map(|covered| covered.live)
 }
 
 fn ttl_from(seconds: i64) -> UnixSeconds {
@@ -72,34 +82,35 @@ fn ttl_from(seconds: i64) -> UnixSeconds {
 }
 
 #[test]
-fn a_members_lease_covers_until_it_expires() {
+fn a_listed_syncers_lease_covers_its_repo_until_it_expires() {
     let shore = shore();
     let index = ready(&shore);
     let mussel = repo_did("mussel");
 
+    assert_eq!(index.lease_expiry(&mussel, &bobbin(), at(1_000)), None);
     assert_eq!(
-        index.lease_covers(&mussel, at(1_000)),
-        Resolved::Ready(false)
+        index.refresh_lease(&mussel, &bobbin(), at(1_000)),
+        Some(ttl_from(1_000))
     );
-    index.renew_lease(&acc("nel"), at(1_000));
 
     assert_eq!(
-        index.lease_covers(&mussel, at(1_000)),
-        Resolved::Ready(true)
+        index.lease_expiry(&mussel, &bobbin(), at(1_000 + TTL - 1)),
+        Some(ttl_from(1_000))
     );
     assert_eq!(
-        index.lease_covers(&mussel, at(1_000 + TTL - 1)),
-        Resolved::Ready(true)
-    );
-    assert_eq!(
-        index.lease_covers(&mussel, ttl_from(1_000)),
-        Resolved::Ready(false),
+        index.lease_expiry(&mussel, &bobbin(), ttl_from(1_000)),
+        None,
         "a lease that expires this second no longer covers"
     );
     assert_eq!(
-        index.lease_covers(&repo_did("winkle"), at(1_000)),
-        Resolved::Ready(false),
-        "nel's lease says nothing about a repo nel isn't in"
+        index.lease_expiry(&mussel, &deliberi(), at(1_000)),
+        None,
+        "bobbin's lease says nothing about deliberi"
+    );
+    assert_eq!(
+        index.lease_expiry(&repo_did("winkle"), &bobbin(), at(1_000)),
+        None,
+        "bobbin's lease on mussel says nothing about winkle"
     );
 }
 
@@ -113,82 +124,140 @@ fn the_ttl_comes_from_the_constructor() {
     index.rebuild().unwrap();
     index.warm_collaborators();
 
-    index.renew_lease(&acc("nel"), at(1_000));
+    index.refresh_lease(&repo_did("mussel"), &bobbin(), at(1_000));
 
     assert_eq!(
-        live(&index, at(1_000)),
-        Resolved::Ready(vec![(repo_did("mussel"), at(1_000 + 2 * DAY))])
+        covered(&index, at(1_000)).live,
+        vec![(repo_did("mussel"), bobbin(), at(1_000 + 2 * DAY))]
     );
 }
 
 #[test]
-fn removing_a_collaborator_stops_their_lease_covering_at_once() {
+fn a_syncer_off_the_list_gets_no_lease() {
+    let shore = shore();
+    let index = ready(&shore);
+
+    assert_eq!(
+        index.refresh_lease(&repo_did("winkle"), &deliberi(), at(1_000)),
+        None
+    );
+    assert_eq!(
+        index.refresh_lease(&repo_did("limpet"), &bobbin(), at(1_000)),
+        None,
+        "a public repo lists nobody"
+    );
+    assert_eq!(index.take_unsaved_leases(at(1_000)), None);
+    assert_eq!(covered(&index, at(1_000)).live, vec![]);
+}
+
+#[test]
+fn a_lease_stops_counting_once_its_syncer_leaves_the_list() {
     let shore = shore();
     let index = ready(&shore);
     let mussel = repo_did("mussel");
-    index.renew_lease(&acc("lyna"), at(1_000));
+    index.refresh_lease(&mussel, &bobbin(), at(1_000));
+    index.refresh_lease(&mussel, &deliberi(), at(1_000));
+
+    let (object, from) = shore.mussel_list;
+    shore
+        .world
+        .relist_syncers(&mussel, object, "nel", from, &[(DELIBERI, &[DESCRIBE])], 10);
+    index.refresh_syncers(&mussel).unwrap();
+
+    assert_eq!(index.lease_expiry(&mussel, &bobbin(), at(1_001)), None);
     assert_eq!(
-        index.lease_covers(&mussel, at(1_001)),
-        Resolved::Ready(true)
+        covered(&index, at(1_001)).live,
+        vec![(mussel.clone(), deliberi(), ttl_from(1_000))]
+    );
+    assert_eq!(index.leases_of(&bobbin(), at(1_001)), vec![]);
+    assert!(index.drop_lease(&mussel, &deliberi()));
+    assert_eq!(covered(&index, at(1_001)).live, vec![]);
+}
+
+#[test]
+fn each_pair_holds_its_own_lease() {
+    let shore = shore();
+    let index = ready(&shore);
+    let (mussel, winkle) = (repo_did("mussel"), repo_did("winkle"));
+    index.refresh_lease(&mussel, &bobbin(), at(1_000));
+    index.refresh_lease(&winkle, &bobbin(), at(9_000));
+    index.refresh_lease(&mussel, &deliberi(), at(5_000));
+
+    assert_eq!(
+        covered(&index, at(10_000)).live,
+        vec![
+            (mussel.clone(), bobbin(), ttl_from(1_000)),
+            (mussel.clone(), deliberi(), ttl_from(5_000)),
+            (winkle.clone(), bobbin(), ttl_from(9_000)),
+        ]
+    );
+    assert_eq!(
+        index.leases_of(&bobbin(), at(10_000)),
+        vec![(mussel.clone(), ttl_from(1_000)), (winkle, ttl_from(9_000))]
+    );
+    assert_eq!(
+        index.leases_of(&bobbin(), ttl_from(1_000)),
+        vec![(repo_did("winkle"), ttl_from(9_000))],
+        "bobbin's mussel lease has lapsed"
+    );
+}
+
+#[test]
+fn a_refresh_inside_the_hour_changes_nothing() {
+    let shore = shore();
+    let index = ready(&shore);
+    let mussel = repo_did("mussel");
+    index.refresh_lease(&mussel, &bobbin(), at(1_000));
+    let first = index.take_unsaved_leases(at(1_000)).unwrap();
+
+    assert_eq!(
+        index.refresh_lease(&mussel, &bobbin(), at(1_000 + 3_599)),
+        Some(ttl_from(1_000)),
+        "a throttled refresh still answers the expiry it has"
+    );
+    assert_eq!(index.take_unsaved_leases(at(1_000)), None);
+
+    index.refresh_lease(&mussel, &bobbin(), at(1_000 + 3_600));
+    let second = index.take_unsaved_leases(at(1_000)).unwrap();
+    assert_eq!(first[0].expires_at, ttl_from(1_000));
+    assert_eq!(second[0].expires_at, ttl_from(1_000 + 3_600));
+}
+
+#[test]
+fn nothing_answers_while_the_index_is_warming() {
+    let shore = shore();
+    let index = shore.world.index();
+    let mussel = repo_did("mussel");
+
+    assert_eq!(index.refresh_lease(&mussel, &bobbin(), at(1_000)), None);
+    assert_eq!(index.covered_pairs(at(1_000)), Resolved::Warming);
+    assert_eq!(index.private_repos_of(&acc("nel")), Resolved::Warming);
+    assert_eq!(index.take_unsaved_leases(at(1_000)), None);
+}
+
+#[test]
+fn a_member_lists_the_private_repos_they_read() {
+    let shore = shore();
+    let index = ready(&shore);
+    let (mussel, winkle) = (repo_did("mussel"), repo_did("winkle"));
+
+    assert_eq!(
+        index.private_repos_of(&acc("nel")),
+        Resolved::Ready(vec![mussel.clone()])
     );
     assert_eq!(
         index.private_repos_of(&acc("lyna")),
         Resolved::Ready(vec![mussel.clone()])
     );
-
-    shore
-        .world
-        .remove_collaborator(&mussel, shore.collaborators, "lyna", 10);
-    index.refresh_collaborators(&mussel).unwrap();
-
     assert_eq!(
-        index.lease_covers(&mussel, at(1_001)),
-        Resolved::Ready(false)
+        index.private_repos_of(&acc("olaren")),
+        Resolved::Ready(vec![winkle])
     );
     assert_eq!(
-        index.private_repos_of(&acc("lyna")),
+        index.private_repos_of(&acc("urchin")),
         Resolved::Ready(vec![])
     );
-    assert_eq!(live(&index, at(1_001)), Resolved::Ready(vec![]));
-}
 
-#[test]
-fn a_lease_taken_before_the_grant_covers_once_the_grant_lands() {
-    let shore = shore();
-    let index = ready(&shore);
-    let winkle = repo_did("winkle");
-    index.renew_lease(&acc("lyna"), at(1_000));
-    assert_eq!(
-        index.lease_covers(&winkle, at(1_001)),
-        Resolved::Ready(false)
-    );
-
-    let git = shore.world.layout.open(&winkle).unwrap();
-    CobStore::new(&git)
-        .create(
-            &CobHome::from(&winkle),
-            &CollaboratorsChange::Add(grant("lyna", "olaren", 11)),
-            &shore.world.signer,
-            at(11),
-        )
-        .unwrap();
-    index.refresh_collaborators(&winkle).unwrap();
-
-    assert_eq!(
-        index.lease_covers(&winkle, at(1_001)),
-        Resolved::Ready(true)
-    );
-    assert!(
-        index
-            .private_repos_of(&acc("lyna"))
-            .ready_or_default()
-            .contains(&winkle)
-    );
-}
-
-#[test]
-fn a_blocked_member_covers_nothing() {
-    let shore = shore();
     let meta = Repo::open(&shore.world.meta_path).unwrap();
     CobStore::new(&meta)
         .create(
@@ -198,206 +267,20 @@ fn a_blocked_member_covers_nothing() {
             at(4),
         )
         .unwrap();
-    let index = ready(&shore);
-    let mussel = repo_did("mussel");
-
-    index.renew_lease(&acc("lyna"), at(1_000));
-
-    assert_eq!(
-        index.take_unsaved_leases(at(1_000)),
-        None,
-        "a blocked member's renewal stores nothing, or it covers again once they're unbanned"
-    );
-    assert_eq!(
-        index.lease_covers(&mussel, at(1_001)),
-        Resolved::Ready(false)
-    );
-    assert_eq!(live(&index, at(1_001)), Resolved::Ready(vec![]));
+    index.refresh_blocklist().unwrap();
     assert_eq!(
         index.private_repos_of(&acc("lyna")),
         Resolved::Ready(vec![])
     );
-
-    index.renew_lease(&acc("nel"), at(1_000));
-    assert_eq!(
-        index.lease_covers(&mussel, at(1_001)),
-        Resolved::Ready(true),
-        "the unblocked owner still covers the repo the blocked collaborator is in"
-    );
 }
 
 #[test]
-fn a_renewal_inside_the_hour_changes_nothing() {
-    let shore = shore();
-    let index = ready(&shore);
-    let nel = acc("nel");
-
-    index.renew_lease(&nel, at(1_000));
-    let first = index.take_unsaved_leases(at(1_000)).unwrap();
-    index.renew_lease(&nel, at(1_000 + 3_599));
-
-    assert_eq!(index.take_unsaved_leases(at(1_000)), None);
-    assert_eq!(
-        live(&index, at(1_000)),
-        Resolved::Ready(vec![(repo_did("mussel"), ttl_from(1_000))])
-    );
-
-    index.renew_lease(&nel, at(1_000 + 3_600));
-
-    assert_eq!(
-        live(&index, at(1_000)),
-        Resolved::Ready(vec![(repo_did("mussel"), ttl_from(1_000 + 3_600))])
-    );
-    let second = index.take_unsaved_leases(at(1_000)).unwrap();
-    assert_ne!(first, second);
-}
-
-#[test]
-fn a_stranger_renewing_stores_nothing() {
-    let shore = shore();
-    let index = ready(&shore);
-
-    index.renew_lease(&acc("urchin"), at(1_000));
-    index.renew_lease(&acc("cowrie"), at(1_000));
-
-    assert_eq!(index.take_unsaved_leases(at(1_000)), None);
-    assert_eq!(live(&index, at(1_000)), Resolved::Ready(vec![]));
-}
-
-#[test]
-fn an_owner_of_only_public_repos_stores_nothing() {
-    let shore = shore();
-    let cowrie = repo_did("cowrie");
-    shore.world.layout.create(&cowrie).unwrap();
-    shore.world.on_meta(
-        shore.registry,
-        &RegistryChange::Register(registration("cowrie", "cowrie", &cowrie, 5)),
-        5,
-    );
-    let index = ready(&shore);
-
-    index.renew_lease(&acc("cowrie"), at(1_000));
-
-    assert_eq!(index.take_unsaved_leases(at(1_000)), None);
-}
-
-#[test]
-fn nothing_answers_while_the_index_is_warming() {
-    let shore = shore();
-    let index = shore.world.index();
-    let mussel = repo_did("mussel");
-
-    index.renew_lease(&acc("nel"), at(1_000));
-
-    assert_eq!(index.lease_covers(&mussel, at(1_000)), Resolved::Warming);
-    assert_eq!(live(&index, at(1_000)), Resolved::Warming);
-    assert_eq!(index.private_repos_of(&acc("nel")), Resolved::Warming);
-    assert_eq!(
-        index.take_unsaved_leases(at(1_000)),
-        None,
-        "a renewal before the registry is read can't tell a member from a stranger"
-    );
-}
-
-#[test]
-fn a_public_repo_is_not_a_lease_question() {
-    let shore = shore();
-    let index = ready(&shore);
-    index.renew_lease(&acc("nel"), at(1_000));
-
-    assert_eq!(
-        index.lease_covers(&repo_did("limpet"), at(1_000)),
-        Resolved::Ready(false)
-    );
-    assert_eq!(
-        index.lease_covers(&repo_did("whelk"), at(1_000)),
-        Resolved::Ready(false)
-    );
-}
-
-#[test]
-fn the_listings_agree_with_the_coverage_rule() {
+fn a_repo_that_goes_public_or_away_drops_its_leases() {
     let shore = shore();
     let index = ready(&shore);
     let (mussel, winkle) = (repo_did("mussel"), repo_did("winkle"));
-
-    index.renew_lease(&acc("nel"), at(1_000));
-    index.renew_lease(&acc("lyna"), at(9_000));
-    index.renew_lease(&acc("olaren"), at(5_000));
-
-    let covered = live(&index, at(10_000)).ready_or_default();
-    assert_eq!(
-        covered,
-        vec![
-            (mussel.clone(), ttl_from(9_000)),
-            (winkle.clone(), ttl_from(5_000))
-        ],
-        "mussel keeps its latest member's expiry"
-    );
-    for repo in [&mussel, &winkle] {
-        assert_eq!(index.lease_covers(repo, at(10_000)), Resolved::Ready(true));
-    }
-    assert_eq!(
-        index.private_repos_of(&acc("nel")),
-        Resolved::Ready(vec![mussel.clone()])
-    );
-    assert_eq!(
-        index.private_repos_of(&acc("lyna")),
-        Resolved::Ready(vec![mussel.clone()])
-    );
-    assert_eq!(
-        index.private_repos_of(&acc("olaren")),
-        Resolved::Ready(vec![winkle.clone()])
-    );
-    assert_eq!(
-        index.private_repos_of(&acc("urchin")),
-        Resolved::Ready(vec![])
-    );
-
-    assert_eq!(
-        live(&index, ttl_from(5_000)).ready_or_default(),
-        vec![(mussel, ttl_from(9_000))],
-        "olaren's lease has lapsed so winkle drops out"
-    );
-}
-
-#[test]
-fn a_repo_that_turns_over_to_a_new_owner_follows_the_owner() {
-    let shore = shore();
-    let index = ready(&shore);
-    let mussel = repo_did("mussel");
-    index.renew_lease(&acc("nel"), at(1_000));
-    index.renew_lease(&acc("olaren"), at(1_000));
-
-    shore.world.on_meta(
-        shore.registry,
-        &private("olaren", "mussel", &mussel, 20),
-        20,
-    );
-    index.refresh_registry().unwrap();
-
-    assert_eq!(
-        index.private_repos_of(&acc("nel")),
-        Resolved::Ready(vec![]),
-        "nel owned mussel until the re-register"
-    );
-    assert_eq!(
-        index.private_repos_of(&acc("olaren")),
-        Resolved::Ready(vec![mussel.clone(), repo_did("winkle")])
-    );
-    assert_eq!(
-        index.lease_covers(&mussel, at(1_001)),
-        Resolved::Ready(true)
-    );
-}
-
-#[test]
-fn a_repo_that_goes_public_or_away_leaves_the_listings() {
-    let shore = shore();
-    let index = ready(&shore);
-    let (mussel, winkle) = (repo_did("mussel"), repo_did("winkle"));
-    index.renew_lease(&acc("nel"), at(1_000));
-    index.renew_lease(&acc("olaren"), at(1_000));
+    index.refresh_lease(&mussel, &bobbin(), at(1_000));
+    index.refresh_lease(&winkle, &bobbin(), at(1_000));
 
     shore.world.on_meta(
         shore.registry,
@@ -414,15 +297,14 @@ fn a_repo_that_goes_public_or_away_leaves_the_listings() {
     );
     index.refresh_registry().unwrap();
 
-    assert_eq!(live(&index, at(1_001)), Resolved::Ready(vec![]));
     assert_eq!(index.private_repos_of(&acc("nel")), Resolved::Ready(vec![]));
-    assert_eq!(
-        index.private_repos_of(&acc("olaren")),
-        Resolved::Ready(vec![])
-    );
-    assert_eq!(
-        index.lease_covers(&winkle, at(1_001)),
-        Resolved::Ready(false)
+    assert_eq!(index.lease_expiry(&winkle, &bobbin(), at(1_001)), None);
+    assert!(
+        !covered(&index, at(1_001))
+            .live
+            .iter()
+            .any(|(repo, _, _)| *repo == winkle),
+        "a deregistered repo's leases go with it"
     );
 }
 
@@ -430,20 +312,22 @@ fn a_repo_that_goes_public_or_away_leaves_the_listings() {
 fn leases_survive_a_dump_and_a_load_but_expired_ones_do_not() {
     let shore = shore();
     let index = ready(&shore);
-    index.renew_lease(&acc("nel"), at(1_000));
-    index.renew_lease(&acc("lyna"), at(1_000 + 2 * TTL));
+    let (mussel, winkle) = (repo_did("mussel"), repo_did("winkle"));
+    index.refresh_lease(&mussel, &bobbin(), at(1_000));
+    index.refresh_lease(&winkle, &bobbin(), at(1_000 + 2 * TTL));
     let dumped = index.take_unsaved_leases(at(1_000 + TTL + 1)).unwrap();
     assert_eq!(
         dumped.len(),
         1,
-        "nel's lease had expired by the time of the dump"
+        "mussel's lease had expired by the time of the dump"
     );
 
     let fresh = ready(&shore);
     fresh.load_leases(
         vec![
             LeaseRecord {
-                account: acc("nel"),
+                repo: mussel,
+                syncer: bobbin(),
                 expires_at: ttl_from(1_000),
                 renewed_at: at(1_000),
             },
@@ -453,70 +337,43 @@ fn leases_survive_a_dump_and_a_load_but_expired_ones_do_not() {
     );
 
     assert_eq!(
-        live(&fresh, at(1_000 + TTL + 1)),
-        Resolved::Ready(vec![(repo_did("mussel"), dumped[0].expires_at)])
+        covered(&fresh, at(1_000 + TTL + 1)).live,
+        vec![(winkle, bobbin(), dumped[0].expires_at)]
     );
 }
 
 #[test]
-fn private_repos_answer_warming_until_collaborators_load() {
+fn a_repo_whose_syncer_list_fails_to_load_does_not_stall_the_others() {
     let shore = shore();
-    let index = shore.world.index();
-    index.rebuild().unwrap();
-    let mussel = repo_did("mussel");
-
-    assert_eq!(index.lease_covers(&mussel, at(1_001)), Resolved::Warming);
-    assert_eq!(index.private_repos_of(&acc("lyna")), Resolved::Warming);
-    assert_eq!(index.covered_private_repos(at(1_001)), Resolved::Warming);
-
-    index.warm_collaborators();
-    index.renew_lease(&acc("lyna"), at(1_000));
-
-    assert_eq!(
-        index.private_repos_of(&acc("lyna")),
-        Resolved::Ready(vec![mussel.clone()])
-    );
-    let covered = covered(&index, at(1_001));
-    assert!(covered.unknown.is_empty());
-    assert_eq!(covered.live, vec![(mussel, ttl_from(1_000))]);
-}
-
-#[test]
-fn a_repo_whose_collaborators_fail_to_load_does_not_stall_the_others() {
-    let shore = shore();
-    let index = shore.world.index();
-    index.rebuild().unwrap();
+    let index = ready(&shore);
     let (mussel, winkle) = (repo_did("mussel"), repo_did("winkle"));
-    let git = shore.world.layout.open(&mussel).unwrap();
-    CobStore::new(&git)
-        .create(
-            &CobHome::from(&mussel),
-            &CollaboratorsChange::Add(grant("urchin", "nel", 12)),
-            &shore.world.signer,
-            at(12),
-        )
-        .unwrap();
-    assert_eq!(
-        index.warm_collaborators(),
-        1,
-        "mussel has two collaborator cobs"
+    index.refresh_lease(&mussel, &bobbin(), at(1_000));
+    index.refresh_lease(&winkle, &bobbin(), at(1_000));
+
+    shore
+        .world
+        .list_syncers(&mussel, "nel", &[(BOBBIN, &[DESCRIBE])], 12);
+    assert!(
+        index.refresh_collaborators(&mussel).is_err(),
+        "mussel has two syncer lists"
     );
-    index.renew_lease(&acc("olaren"), at(1_000));
 
     let covered = covered(&index, at(1_001));
-    assert_eq!(covered.unknown, vec![mussel]);
-    assert_eq!(covered.live, vec![(winkle.clone(), ttl_from(1_000))]);
+    assert_eq!(covered.unknown, vec![(mussel.clone(), bobbin())]);
+    assert_eq!(covered.live, vec![(winkle, bobbin(), ttl_from(1_000))]);
     assert_eq!(
-        index.private_repos_of(&acc("olaren")),
-        Resolved::Ready(vec![winkle])
+        index.lease_expiry(&mussel, &bobbin(), at(1_001)),
+        None,
+        "an unknown list fails closed"
     );
 }
 
 #[test]
-fn a_renewal_never_shortens_a_longer_lease() {
+fn a_refresh_never_shortens_a_longer_lease() {
     let shore = shore();
     let long = ready(&shore);
-    long.renew_lease(&acc("nel"), at(1_000));
+    let mussel = repo_did("mussel");
+    long.refresh_lease(&mussel, &bobbin(), at(1_000));
     let granted = long.take_unsaved_leases(at(1_000)).unwrap();
 
     let short = shore.world.index_with(IndexConfig {
@@ -526,10 +383,10 @@ fn a_renewal_never_shortens_a_longer_lease() {
     short.rebuild().unwrap();
     short.warm_collaborators();
     short.load_leases(granted, at(1_000));
-    short.renew_lease(&acc("nel"), at(1_000 + 3_600));
+    short.refresh_lease(&mussel, &bobbin(), at(1_000 + 3_600));
 
     assert_eq!(
-        live(&short, at(1_000 + 3_600)),
-        Resolved::Ready(vec![(repo_did("mussel"), ttl_from(1_000))])
+        covered(&short, at(1_000 + 3_600)).live,
+        vec![(mussel, bobbin(), ttl_from(1_000))]
     );
 }

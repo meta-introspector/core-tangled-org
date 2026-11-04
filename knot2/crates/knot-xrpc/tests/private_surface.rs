@@ -16,7 +16,6 @@ use k256::ecdsa::{Signature, SigningKey};
 use serde_json::json;
 use tower::ServiceExt;
 
-use knot_index::Resolved;
 use knot_lfs::{ClaimedSize, LfsOid, LfsStore, Pool};
 use knot_pack::HandleResolver;
 use knot_types::{AccountDid, Handle, Oid, RepoDid, ServiceDid, Syncers, UnixSeconds, Visibility};
@@ -126,6 +125,16 @@ impl HandleResolver for FakeHandles {
     }
 }
 
+fn lease_every_syncer(rig: &Rig) {
+    let now = rig.world.state.now();
+    for syncer in rig.world.state.syncers.iter() {
+        rig.world
+            .state
+            .index
+            .refresh_lease(&rig.hidden.did, syncer.did(), now);
+    }
+}
+
 fn router_for(world: &World) -> Router {
     let (write_routes, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
         receive: Some(knot_xrpc::receive_advertiser(Arc::clone(&world.state))),
@@ -219,6 +228,9 @@ async fn site(
     );
     if loaded {
         world.state.index.ensure_collaborators(&did).unwrap();
+    }
+    if visibility == Visibility::Private {
+        world.list_default_syncers(&did);
     }
     let work = tempfile::tempdir().unwrap();
     let dir = work.path();
@@ -514,8 +526,7 @@ impl Viewer {
             Viewer::GarbageToken
             | Viewer::WrongMethodToken
             | Viewer::ExpiredToken
-            | Viewer::WrongAudienceToken
-            | Viewer::SyncerWithLeaseButMethodNotListed => &[StatusCode::UNAUTHORIZED],
+            | Viewer::WrongAudienceToken => &[StatusCode::UNAUTHORIZED],
             _ => &[StatusCode::NOT_FOUND],
         }
     }
@@ -949,7 +960,15 @@ async fn sweep(rig: &Rig, phase: Phase, mode: Mode, tally: &mut Tally) {
                         private.0.is_client_error() || mode != Mode::Full,
                         "{who}: {private:?}"
                     );
-                    assert_eq!(private, absent, "{who} vs a missing repo");
+                    // a listed syncer already knows the repo exists, its 401 leaks nothing
+                    if viewer == Viewer::SyncerWithLeaseButMethodNotListed {
+                        assert!(
+                            private.0 == StatusCode::UNAUTHORIZED || private == absent,
+                            "{who}: {private:?} vs a missing repo {absent:?}"
+                        );
+                    } else {
+                        assert_eq!(private, absent, "{who} vs a missing repo");
+                    }
                     if probe.label == "valid" || probe.label.starts_with("fetch advert") {
                         if mode == Mode::Full && !form.trailing_slash {
                             assert!(
@@ -1051,7 +1070,6 @@ fn the_route_table_names_each_route_once() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_private_repo_reads_like_a_missing_one_on_every_route_to_every_viewer_not_allowed() {
-    // writing tickets as the owner renews a lease so the no-lease pass needs a bare twin
     let bare = rig(Mode::Full, Depth::Bare).await;
     let mut tally = Tally::default();
     sweep(&bare, Phase::NoLease, Mode::Full, &mut tally).await;
@@ -1059,9 +1077,9 @@ async fn a_private_repo_reads_like_a_missing_one_on_every_route_to_every_viewer_
         bare.world
             .state
             .index
-            .lease_covers(&bare.hidden.did, bare.world.state.now()),
-        Resolved::Ready(false),
-        "nobody allowed read yet, and nobody denied created a lease"
+            .take_unsaved_leases(bare.world.state.now()),
+        None,
+        "no read, allowed or denied, makes a lease"
     );
 
     let rig = rig(Mode::Full, Depth::Rich).await;
@@ -1085,10 +1103,11 @@ async fn a_private_repo_reads_like_a_missing_one_on_every_route_to_every_viewer_
         "a collaborator reads every route"
     );
     assert_eq!(
-        rig.world.state.index.lease_covers(&rig.hidden.did, now),
-        Resolved::Ready(true),
-        "the members' reads made a lease"
+        rig.world.state.index.take_unsaved_leases(now),
+        None,
+        "the members' reads refreshed nothing"
     );
+    lease_every_syncer(&rig);
 
     sweep(&rig, Phase::Leased, Mode::Full, &mut tally).await;
 
@@ -1104,6 +1123,7 @@ async fn a_syncer_with_a_live_lease_is_the_one_outsider_that_reads_the_private_r
         control(&rig, &owner(), false, &rig.hidden).await,
         the_controlled_surface()
     );
+    lease_every_syncer(&rig);
     let mut reads = BTreeSet::new();
     for route in ROUTES.iter().filter(|route| route.kind == RouteKind::Read) {
         let lxm = route.lxm.unwrap();
@@ -1207,6 +1227,7 @@ fn write_probe(route: &RouteSpec, facts: &Facts) -> Probe {
         }),
         "createRepo" => json!({ "name": "fresh" }),
         "deleteRepo" => json!({ "repo": "{did}" }),
+        "refreshLease" => json!({ "repo": "{did}" }),
         "reserveKey" => json!({ "repoDid": "{did}" }),
         "mintToken" => json!({
             "repo": "{did}", "aud": knot_audience(), "lxm": FETCH, "exp": 2_000,
@@ -1242,7 +1263,7 @@ fn write_probe(route: &RouteSpec, facts: &Facts) -> Probe {
 
 fn spindle_write_status(lxm: &str) -> StatusCode {
     match lxm.rsplit('.').next().unwrap() {
-        "renewLease" | "deleteRepo" | "receivePack" => StatusCode::OK,
+        "deleteRepo" | "receivePack" => StatusCode::OK,
         "createRepo" | "reserveKey" => StatusCode::FORBIDDEN,
         _ => StatusCode::NOT_FOUND,
     }
@@ -1272,10 +1293,7 @@ async fn syncers_and_spindles_change_nothing_through_any_write_route_of_a_privat
         the_controlled_surface()
     );
     let now = world.state.now();
-    assert_eq!(
-        world.state.index.lease_covers(&rig.hidden.did, now),
-        Resolved::Ready(true)
-    );
+    lease_every_syncer(&rig);
     assert!(world.state.index.take_unsaved_leases(now).is_some());
     world.sent();
     let stranger_probe_target = Target::of(&rig.hidden.did, "vault", "");
@@ -1317,10 +1335,10 @@ async fn syncers_and_spindles_change_nothing_through_any_write_route_of_a_privat
                 assert_eq!(answer, plain, "a spindle writes like a stranger: {context}");
                 let pinned = spindle_write_status(lxm);
                 assert_eq!(answer.0, pinned, "{context}");
-                let renews = ["renewLease", "deleteRepo", "receivePack"]
+                let succeeds = ["deleteRepo", "receivePack"]
                     .iter()
                     .any(|name| lxm.ends_with(name));
-                assert!(renews || answer.0.is_client_error(), "{context}");
+                assert!(succeeds || answer.0.is_client_error(), "{context}");
             }
             answered += 1;
         }
@@ -1330,17 +1348,10 @@ async fn syncers_and_spindles_change_nothing_through_any_write_route_of_a_privat
             "step {step}"
         );
     }
-    let leased: Vec<AccountDid> = world
-        .state
-        .index
-        .take_unsaved_leases(now)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|record| record.account)
-        .collect();
-    assert!(
-        !leased.contains(&wide()),
-        "the syncer never got a lease: {leased:?}"
+    assert_eq!(
+        world.state.index.take_unsaved_leases(now),
+        None,
+        "no write route refreshed a lease"
     );
     assert!(world.sent().is_empty());
     assert_eq!(
@@ -1353,7 +1364,7 @@ async fn syncers_and_spindles_change_nothing_through_any_write_route_of_a_privat
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_syncer_that_is_also_a_collaborator_cant_renew_or_read_its_way_to_a_lease() {
+async fn a_syncer_that_is_also_a_collaborator_cant_refresh_or_read_its_way_to_a_lease() {
     let world = World::declaring(syncers());
     let hidden = site(&world, "vault", Visibility::Private, Depth::Bare, true).await;
     world.add_collaborator(&hidden.did, &wide(), &owner(), at(1_000));
@@ -1362,12 +1373,12 @@ async fn a_syncer_that_is_also_a_collaborator_cant_renew_or_read_its_way_to_a_le
     let now = world.state.now();
     let form = &forms_of(&ROUTES[0])[0];
     let target = Target::of(&hidden.did, "vault", "");
-    let renew = ROUTES
+    let refresh = ROUTES
         .iter()
-        .find(|route| route.path.ends_with("renewLease"))
+        .find(|route| route.path.ends_with("refreshLease"))
         .unwrap();
-    let probe = write_probe(renew, &hidden.facts);
-    let lxm = renew.lxm.unwrap();
+    let probe = write_probe(refresh, &hidden.facts);
+    let lxm = refresh.lxm.unwrap();
 
     let refused = send(
         &router,
@@ -1392,13 +1403,9 @@ async fn a_syncer_that_is_also_a_collaborator_cant_renew_or_read_its_way_to_a_le
     )
     .await;
     assert_eq!(denied.0, StatusCode::NOT_FOUND, "{denied:?}");
-    assert_eq!(
-        world.state.index.lease_covers(&hidden.did, now),
-        Resolved::Ready(false)
-    );
     assert_eq!(world.state.index.take_unsaved_leases(now), None);
 
-    let renewed = send(
+    let refreshed = send(
         &router,
         &probe,
         form,
@@ -1406,9 +1413,12 @@ async fn a_syncer_that_is_also_a_collaborator_cant_renew_or_read_its_way_to_a_le
         Some(jwt(lxm, &helper(), &knot_audience(), LIVE)),
     )
     .await;
-    assert_eq!(renewed.0, StatusCode::OK, "{renewed:?}");
-    assert_eq!(
-        world.state.index.lease_covers(&hidden.did, now),
-        Resolved::Ready(true)
+    assert_eq!(refreshed.0, StatusCode::OK, "{refreshed:?}");
+    assert!(
+        world
+            .state
+            .index
+            .lease_expiry(&hidden.did, &ServiceDid::from(wide()), now)
+            .is_some()
     );
 }

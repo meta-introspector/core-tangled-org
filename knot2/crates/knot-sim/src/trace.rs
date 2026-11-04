@@ -1,4 +1,4 @@
-use knot_types::{AccountDid, HttpStatus, RepoDid, UnixMicros, UnixSeconds};
+use knot_types::{AccountDid, HttpStatus, RepoDid, ServiceDid, UnixMicros, UnixSeconds};
 use serde::Serialize;
 
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
@@ -80,7 +80,7 @@ pub struct Snapshot {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub private: Vec<RepoDid>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub covered: Vec<(RepoDid, UnixSeconds)>,
+    pub covered: Vec<(RepoDid, ServiceDid, UnixSeconds)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

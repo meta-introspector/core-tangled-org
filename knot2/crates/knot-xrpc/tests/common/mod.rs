@@ -829,7 +829,7 @@ impl World {
         let lfs = knot_xrpc::LfsWeb::new(knot_acl::Lfs::new(lfs_handle), 8);
 
         let (imports, import_jobs) = knot_xrpc::imports::ImportQueue::channel();
-        let (notify, notices) = knot_xrpc::notify::NotifyQueue::channel(&syncers);
+        let (notify, notices) = knot_xrpc::notify::NotifyQueue::channel();
         let shutdown = tokio::sync::watch::channel(false);
         let fostering = legacy_admin_secret.is_some();
         let firehose = Arc::new(knot_events::EventLog::new(

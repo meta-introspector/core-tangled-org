@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -10,6 +10,7 @@ use knot_index::Resolved;
 use knot_record::chain::{CommitChunk, Op};
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{Nsid, RefName, RepoDid, ServiceDid, Syncers, Visibility};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
@@ -107,41 +108,45 @@ fn op_json(op: &Op, record: Option<&[u8]>) -> Result<Value, String> {
 
 pub enum Notice {
     Write(WriteNotice),
-    SpaceDeleted(RepoDid),
-    LeaseLapsed(Vec<RepoDid>),
+    SpaceDeleted {
+        repo: RepoDid,
+        syncers: Vec<ServiceDid>,
+    },
+    LeaseLapsed {
+        syncer: ServiceDid,
+        repos: Vec<RepoDid>,
+    },
 }
 
 impl Notice {
     fn method(&self) -> Nsid {
         method(match self {
             Notice::Write(_) => NOTIFY_WRITE,
-            Notice::SpaceDeleted(_) => NOTIFY_SPACE_DELETED,
-            Notice::LeaseLapsed(_) => NOTIFY_LEASE_LAPSED,
+            Notice::SpaceDeleted { .. } => NOTIFY_SPACE_DELETED,
+            Notice::LeaseLapsed { .. } => NOTIFY_LEASE_LAPSED,
         })
     }
 
     fn body(&self) -> Result<Value, String> {
         match self {
             Notice::Write(write) => write.body(),
-            Notice::SpaceDeleted(repo) => Ok(json!({ "space": repo })),
-            Notice::LeaseLapsed(repos) => Ok(json!({ "spaces": repos })),
+            Notice::SpaceDeleted { repo, .. } => Ok(json!({ "space": repo })),
+            Notice::LeaseLapsed { repos, .. } => Ok(json!({ "spaces": repos })),
         }
     }
 }
 
 pub struct NotifyQueue {
     notices: mpsc::UnboundedSender<Notice>,
-    watching_writes: bool,
     settled: AtomicUsize,
 }
 
 impl NotifyQueue {
-    pub fn channel(syncers: &Syncers) -> (Arc<Self>, mpsc::UnboundedReceiver<Notice>) {
+    pub fn channel() -> (Arc<Self>, mpsc::UnboundedReceiver<Notice>) {
         let (notices, jobs) = mpsc::unbounded_channel();
         (
             Arc::new(Self {
                 notices,
-                watching_writes: !recipients(syncers, &method(NOTIFY_WRITE)).is_empty(),
                 settled: AtomicUsize::new(0),
             }),
             jobs,
@@ -153,17 +158,13 @@ impl NotifyQueue {
         let _ = self.notices.send(Notice::Write(notice));
     }
 
-    pub(crate) fn space_deleted(&self, repo: RepoDid) {
-        let _ = self.notices.send(Notice::SpaceDeleted(repo));
+    pub(crate) fn space_deleted(&self, repo: RepoDid, listed: &Syncers) {
+        let syncers = dids(listed);
+        let _ = self.notices.send(Notice::SpaceDeleted { repo, syncers });
     }
 
-    pub(crate) fn lease_lapsed(&self, repos: Vec<RepoDid>) {
-        let _ = self.notices.send(Notice::LeaseLapsed(repos));
-    }
-
-    // private writes check this to skip copying blocks nobody wants
-    pub(crate) fn watching_writes(&self) -> bool {
-        self.watching_writes
+    pub(crate) fn lease_lapsed(&self, syncer: ServiceDid, repos: Vec<RepoDid>) {
+        let _ = self.notices.send(Notice::LeaseLapsed { syncer, repos });
     }
 
     // finished deliveries plus notices nobody got so tests can wait on it instead of sleeping
@@ -176,12 +177,12 @@ impl NotifyQueue {
     }
 }
 
-fn recipients(syncers: &Syncers, method: &Nsid) -> Vec<ServiceDid> {
-    syncers
-        .iter()
-        .filter(|syncer| syncer.allows(method))
-        .map(|syncer| syncer.did().clone())
-        .collect()
+fn dids(listed: &Syncers) -> Vec<ServiceDid> {
+    listed.iter().map(|syncer| syncer.did().clone()).collect()
+}
+
+fn listed_on(state: &XrpcState<impl HttpTransport, impl Clock>, repo: &RepoDid) -> Vec<ServiceDid> {
+    dids(&state.index.syncers_of(repo).ready_or_default())
 }
 
 struct Delivery {
@@ -257,14 +258,17 @@ async fn dispatch<H: HttpTransport, C: Clock>(
     notice: Notice,
 ) {
     let method = notice.method();
-    let syncers = recipients(&state.syncers, &method);
-    let uncovered = match &notice {
+    let syncers = match &notice {
         Notice::Write(write) => {
-            state.index.lease_covers(&write.repo, state.now()) != Resolved::Ready(true)
+            let now = state.now();
+            let mut leased = listed_on(state, &write.repo);
+            leased.retain(|syncer| state.index.lease_expiry(&write.repo, syncer, now).is_some());
+            leased
         }
-        Notice::SpaceDeleted(_) | Notice::LeaseLapsed(_) => false,
+        Notice::SpaceDeleted { syncers, .. } => syncers.clone(),
+        Notice::LeaseLapsed { syncer, .. } => vec![syncer.clone()],
     };
-    if syncers.is_empty() || uncovered {
+    if syncers.is_empty() {
         state.notify.settle();
         return;
     }
@@ -302,39 +306,55 @@ pub async fn run<H: HttpTransport, C: Clock>(
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+struct Covered {
+    space: RepoDid,
+    syncer: ServiceDid,
+}
+
+// an old shape reads as empty and loses the lapses it held
 fn read_covered(
     state: &XrpcState<impl HttpTransport, impl Clock>,
-) -> Result<Option<BTreeSet<RepoDid>>, String> {
+) -> Result<Option<BTreeSet<Covered>>, String> {
     let meta = state
         .repos
         .open_meta(&state.knot_did)
         .map_err(|error| error.to_string())?;
-    let stored = crate::plc::load::<Vec<RepoDid>>(&meta, &covered_ref())
-        .map_err(|error| error.to_string())?;
-    Ok(stored.map(|repos| repos.into_iter().collect()))
+    let stored =
+        crate::plc::load::<Value>(&meta, &covered_ref()).map_err(|error| error.to_string())?;
+    Ok(stored.map(|stored| {
+        serde_json::from_value::<Vec<Covered>>(stored)
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "the saved covered set is in an old shape, so it starts empty");
+                Vec::new()
+            })
+            .into_iter()
+            .collect()
+    }))
 }
 
 fn write_covered(
     state: &XrpcState<impl HttpTransport, impl Clock>,
-    covered: &BTreeSet<RepoDid>,
+    covered: &BTreeSet<Covered>,
 ) -> Result<(), String> {
-    let repos: Vec<&RepoDid> = covered.iter().collect();
+    let pairs: Vec<&Covered> = covered.iter().collect();
     let meta = state
         .repos
         .open_meta(&state.knot_did)
         .map_err(|error| error.to_string())?;
-    crate::plc::store(&meta, &covered_ref(), Some(&repos)).map_err(|error| error.to_string())
+    crate::plc::store(&meta, &covered_ref(), Some(&pairs)).map_err(|error| error.to_string())
 }
 
 // public repos are still readable and deleted ones already got their own notice
-fn lapsed_for_real(state: &XrpcState<impl HttpTransport, impl Clock>, repo: &RepoDid) -> bool {
-    state.index.visibility_of(repo) == Resolved::Ready(Some(Visibility::Private))
+fn lapse_notice_for(state: &XrpcState<impl HttpTransport, impl Clock>, pair: &Covered) -> bool {
+    state.index.visibility_of(&pair.space) == Resolved::Ready(Some(Visibility::Private))
+        && listed_on(state, &pair.space).contains(&pair.syncer)
 }
 
 #[derive(Default)]
 pub struct SweepMemory {
-    stored: Option<BTreeSet<RepoDid>>,
-    seen: Option<BTreeSet<RepoDid>>,
+    stored: Option<BTreeSet<Covered>>,
+    seen: Option<BTreeSet<Covered>>,
 }
 
 // the covered set is kept on a meta ref so lapses from while the knot was down still get reported
@@ -342,7 +362,7 @@ pub async fn sweep<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     memory: &mut SweepMemory,
 ) {
-    let Resolved::Ready(covered) = state.index.covered_private_repos(state.now()) else {
+    let Resolved::Ready(covered) = state.index.covered_pairs(state.now()) else {
         return;
     };
     if memory.stored.is_none() {
@@ -364,24 +384,32 @@ pub async fn sweep<H: HttpTransport, C: Clock>(
         .take()
         .or_else(|| memory.stored.clone())
         .unwrap_or_default();
-    // a repo whose readers won't load stays covered because we can't tell if it lapsed
+    // a pair whose syncer list won't load stays covered because we can't tell if it lapsed
     let unknown = covered
         .unknown
         .into_iter()
-        .filter(|repo| previous.contains(repo));
-    let covered: BTreeSet<RepoDid> = covered
+        .map(|(space, syncer)| Covered { space, syncer })
+        .filter(|pair| previous.contains(pair));
+    let covered: BTreeSet<Covered> = covered
         .live
         .into_iter()
-        .map(|(repo, _)| repo)
+        .map(|(space, syncer, _)| Covered { space, syncer })
         .chain(unknown)
         .collect();
-    let lapsed: Vec<RepoDid> = previous
+    let mut lapsed: BTreeMap<ServiceDid, Vec<RepoDid>> = BTreeMap::new();
+    previous
         .difference(&covered)
-        .filter(|repo| lapsed_for_real(state, repo))
-        .cloned()
-        .collect();
-    for repos in lapsed.chunks(MAX_LAPSED_PER_NOTICE) {
-        state.notify.lease_lapsed(repos.to_vec());
+        .filter(|pair| lapse_notice_for(state, pair))
+        .for_each(|pair| {
+            lapsed
+                .entry(pair.syncer.clone())
+                .or_default()
+                .push(pair.space.clone());
+        });
+    for (syncer, repos) in lapsed {
+        for repos in repos.chunks(MAX_LAPSED_PER_NOTICE) {
+            state.notify.lease_lapsed(syncer.clone(), repos.to_vec());
+        }
     }
     memory.seen = Some(covered.clone());
     if memory.stored.as_ref() != Some(&covered) {

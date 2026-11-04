@@ -243,7 +243,7 @@ pub(crate) struct Model {
     pub(crate) blocked: BTreeSet<AccountDid>,
     pub(crate) collaborators: BTreeMap<usize, BTreeSet<AccountDid>>,
     pub(crate) private: Vec<bool>,
-    pub(crate) leases: BTreeMap<AccountDid, private::Lease>,
+    pub(crate) leases: BTreeMap<(usize, usize), private::Lease>,
     pub(crate) micros: u64,
 }
 
@@ -289,17 +289,15 @@ impl Model {
                         .entry(repo.0)
                         .or_default()
                         .insert(subject_did(subject));
-                    self.renew_for_write(repo.0);
                 }
                 AdminOp::RemoveCollaborator(repo, subject) => {
                     self.collaborators
                         .entry(repo.0)
                         .or_default()
                         .remove(&subject_did(subject));
-                    self.renew_for_write(repo.0);
                 }
                 AdminOp::CreateRepo(_) => self.private.push(false),
-                AdminOp::CreatePrivateRepo(_) => self.create_private(),
+                AdminOp::CreatePrivateRepo(_) => self.private.push(true),
             },
             Planned::Private(op) => self.apply_private(op),
             Planned::Mutate(Mutation::Admin { skew: true, .. })
@@ -577,7 +575,7 @@ pub(crate) async fn execute(
                     model.advance(round.advance);
                     audit.lapses += before
                         .iter()
-                        .filter(|(repo, _)| !model.covers(*repo))
+                        .filter(|(repo, syncer, _)| !model.covers(*repo, *syncer))
                         .count();
                 } else {
                     harness.advance(round.advance);

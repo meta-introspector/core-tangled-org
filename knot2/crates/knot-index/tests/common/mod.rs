@@ -330,6 +330,94 @@ impl World {
             .unwrap();
     }
 
+    pub fn list_syncers(
+        &self,
+        repo: &RepoDid,
+        owner: &str,
+        syncers: &[(&str, &[&str])],
+        seconds: i64,
+    ) -> (CobId, RecordCid) {
+        let owner = acc(owner);
+        let body = syncers_body(&owner, syncers, seconds);
+        let produces = body.cid();
+        let change: knot_cobs::SyncerListChange = contribution(
+            RecordAddress::new(
+                knot_record::syncers::syncers_collection(),
+                RecordRkey::new(knot_record::syncers::SYNCERS_RKEY).unwrap(),
+            ),
+            &owner,
+            1,
+            None,
+            produces,
+            knot_cobs::SyncerList,
+            at(seconds),
+        );
+        let git = self
+            .layout
+            .open(repo)
+            .unwrap_or_else(|_| self.layout.create(repo).unwrap());
+        let cx = as_owner(&owner, repo);
+        let object = CobStore::new(&git)
+            .create_approved::<knot_cobs::SyncerListCob>(
+                &CobHome::from(repo),
+                &Approved::signed_by(
+                    &cx,
+                    Materialized {
+                        change,
+                        record: Record::version(body),
+                    },
+                )
+                .unwrap(),
+                &self.signer,
+                at(seconds),
+            )
+            .unwrap()
+            .object;
+        (object, produces)
+    }
+
+    pub fn relist_syncers(
+        &self,
+        repo: &RepoDid,
+        object: CobId,
+        owner: &str,
+        from: RecordCid,
+        syncers: &[(&str, &[&str])],
+        seconds: i64,
+    ) -> RecordCid {
+        let owner = acc(owner);
+        let body = syncers_body(&owner, syncers, seconds);
+        let produces = body.cid();
+        let change: knot_cobs::SyncerListChange = knot_cobs::SocialChange::Edit {
+            editing: Editing {
+                author: owner.clone(),
+                from,
+                produces,
+                edited_at: at(seconds),
+            },
+            body: knot_cobs::SyncerList,
+        };
+        let git = self.layout.open(repo).unwrap();
+        let cx = as_owner(&owner, repo);
+        CobStore::new(&git)
+            .append_approved::<knot_cobs::SyncerListCob>(
+                &CobHome::from(repo),
+                object,
+                &Approved::signed_by(
+                    &cx,
+                    Materialized {
+                        change,
+                        record: Record::version(body),
+                    },
+                )
+                .unwrap(),
+                &self.signer,
+                at(seconds),
+            )
+            .unwrap();
+        produces
+    }
+
     pub fn open_ticket(
         &self,
         repo: &RepoDid,
@@ -558,6 +646,36 @@ impl World {
         );
         self.open_cob::<knot_cobs::PatchCob>(repo, &change, Record::version(record), seconds)
     }
+}
+
+fn syncers_body(owner: &AccountDid, syncers: &[(&str, &[&str])], seconds: i64) -> RecordBody {
+    let entries = syncers
+        .iter()
+        .map(|(did, lxm)| knot_record::syncers::SyncerEntry {
+            did: knot_types::ServiceDid::new(*did).unwrap(),
+            lxm: lxm
+                .iter()
+                .map(|method| knot_types::Nsid::new_owned(*method).unwrap())
+                .collect(),
+        })
+        .collect();
+    let syncers = knot_record::syncers::syncers_of(entries).unwrap();
+    knot_record::syncers::SyncersRecord::new(syncers, at(seconds), owner.clone())
+        .unwrap()
+        .body()
+        .unwrap()
+}
+
+fn as_owner<'a>(owner: &'a AccountDid, repo: &'a RepoDid) -> WriteContext<'a> {
+    WriteContext::new(
+        owner,
+        repo,
+        ContributionPermission::new(
+            Blocked::No,
+            RepoRole::Owner,
+            ContributionPolicy::Collaborators,
+        ),
+    )
 }
 
 fn as_author<'a>(author: &'a AccountDid, repo: &'a RepoDid) -> WriteContext<'a> {

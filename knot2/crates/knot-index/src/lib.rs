@@ -4,6 +4,7 @@ mod generation;
 mod intern;
 mod leases;
 mod projections;
+mod readers;
 mod social;
 mod social_index;
 mod syncer_lists;
@@ -11,12 +12,11 @@ mod syncer_lists;
 pub use coverage::{Coverage, Resolved};
 pub use error::IndexError;
 pub use generation::{GrantGeneration, IndexGeneration};
-pub use leases::{CoveredRepos, LeaseRecord, LeaseTtl};
+pub use leases::{CoveredPairs, LeaseRecord, LeaseTtl};
 pub use projections::PublicRepo;
 pub use social::{SocialEntry, SocialEntryState, SocialGuard, SocialResidencyBytes};
 pub use social_index::{SocialIndex, SocialView};
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -37,6 +37,7 @@ use leases::ReadLeases;
 use projections::{
     CollaboratorsProjection, GrantSetProjection, KeyProjection, RegistryProjection, Touched,
 };
+use readers::Readers;
 use syncer_lists::SyncerLists;
 
 pub struct Answer<'a, S> {
@@ -404,6 +405,7 @@ pub struct Index {
     keys: KeyProjection,
     leases: ReadLeases,
     syncer_lists: SyncerLists,
+    readers: Readers,
     unreadable: scc::HashSet<RepoKey>,
     generations: Arc<Generations>,
 }
@@ -426,6 +428,7 @@ impl Index {
             keys: KeyProjection::new(config.key_budget),
             leases: ReadLeases::new(config.lease_ttl),
             syncer_lists: SyncerLists::new(),
+            readers: Readers::new(),
             unreadable: scc::HashSet::new(),
             generations: Arc::new(Generations::new()),
         }
@@ -538,18 +541,20 @@ impl Index {
                 self.collaborators.drop_repo(key);
                 self.social.drop_repo(key);
                 self.syncer_lists.set(&self.interner, key, None);
+                self.leases.drop_repo(key);
+                self.readers.drop_repo(key);
                 self.unreadable.remove_sync(&key);
             }
         });
         match turn.touched {
             Touched::Everything => {
-                let known = self.leases.repos_with_members();
+                let known = self.readers.known_repos();
                 let gone = known.into_iter().map(|key| self.interner.resolve_repo(key));
                 let private = self.registry.private_repos(&self.interner);
                 gone.chain(private)
-                    .for_each(|repo| self.sync_read_members(&repo));
+                    .for_each(|repo| self.sync_readers(&repo));
             }
-            Touched::Repos(repos) => repos.iter().for_each(|repo| self.sync_read_members(repo)),
+            Touched::Repos(repos) => repos.iter().for_each(|repo| self.sync_readers(repo)),
         }
         changed(&self.generations, Changed::Registry);
         Ok(())
@@ -566,14 +571,30 @@ impl Index {
         let repo_key = self.interner.intern_repo(repo);
         let materialized = self
             .materialize_collaborators(repo, repo_key)
-            .inspect(|()| {
+            .and_then(|()| self.refresh_syncers(repo));
+        match &materialized {
+            Ok(()) => {
                 self.unreadable.remove_sync(&repo_key);
-            })
-            .inspect_err(|_| {
+            }
+            Err(_) => {
                 let _ = self.unreadable.insert_sync(repo_key);
-            });
-        self.sync_read_members(repo);
-        materialized.and(self.refresh_syncers(repo))
+            }
+        }
+        self.sync_readers(repo);
+        materialized
+    }
+
+    fn sync_readers(&self, repo: &RepoDid) {
+        let repo_key = self.interner.intern_repo(repo);
+        self.readers.sync(repo_key, || {
+            self.private_readers(repo).map(|readers| {
+                readers
+                    .into_iter()
+                    .flatten()
+                    .map(|did| self.interner.intern_account(&did))
+                    .collect()
+            })
+        });
     }
 
     // unreadable means unknown, never the last list, because that one could still name a removed syncer
@@ -586,7 +607,10 @@ impl Index {
             .and_then(|git| syncer_lists::read_syncers(&git));
         let (listed, result) = match read {
             Ok(syncers) => (Some(syncers), Ok(())),
-            Err(error) => (None, Err(error)),
+            Err(error) => {
+                let _ = self.unreadable.insert_sync(repo_key);
+                (None, Err(error))
+            }
         };
         self.syncer_lists.set(&self.interner, repo_key, listed);
         result
@@ -615,20 +639,6 @@ impl Index {
             .collect();
         repos.sort();
         repos
-    }
-
-    // readers are kept in the leases so finding an account's repos doesn't scan every repo
-    fn sync_read_members(&self, repo: &RepoDid) {
-        let repo_key = self.interner.intern_repo(repo);
-        self.leases.sync(repo_key, || {
-            self.private_readers(repo).map(|readers| {
-                readers
-                    .into_iter()
-                    .flatten()
-                    .map(|did| self.interner.intern_account(&did))
-                    .collect()
-            })
-        });
     }
 
     // None means the repo isn't private
@@ -782,60 +792,76 @@ impl Index {
         self.registry.spindle_of(&self.interner, repo)
     }
 
-    pub fn renew_lease(&self, account: &AccountDid, now: UnixSeconds) {
-        // a blocked account's lease would cover the repo again the moment it's unbanned
-        if self.is_blocked(account) == Resolved::Ready(false) {
-            self.leases.renew(&self.interner, account, now);
-        }
+    pub fn refresh_lease(
+        &self,
+        repo: &RepoDid,
+        syncer: &ServiceDid,
+        now: UnixSeconds,
+    ) -> Option<UnixSeconds> {
+        let listed = matches!(
+            self.syncer_on(repo, &AccountDid::from(syncer)),
+            Resolved::Ready(Some(_))
+        );
+        listed.then(|| self.leases.refresh(self.pair(repo, syncer), now))
     }
 
-    pub fn lease_covers(&self, repo: &RepoDid, now: UnixSeconds) -> Resolved<bool> {
-        let readers = match self.private_readers(repo) {
-            Resolved::Warming => return Resolved::Warming,
-            Resolved::Ready(None) => return Resolved::Ready(false),
-            Resolved::Ready(Some(readers)) => readers,
-        };
-        let leased = readers.into_iter().filter(|did| {
-            self.leases
-                .expiry(&self.interner, did)
-                .is_some_and(|expiry| expiry > now)
-        });
-        for member in leased {
-            match self.is_blocked(&member) {
-                Resolved::Warming => return Resolved::Warming,
-                Resolved::Ready(false) => return Resolved::Ready(true),
-                Resolved::Ready(true) => {}
-            }
-        }
-        Resolved::Ready(false)
+    pub fn drop_lease(&self, repo: &RepoDid, syncer: &ServiceDid) -> bool {
+        self.leases.drop_pair(self.pair(repo, syncer))
     }
 
-    pub fn covered_private_repos(&self, now: UnixSeconds) -> Resolved<CoveredRepos> {
-        if self.registry.coverage() == Coverage::Warming
-            || self.blocklist.coverage() == Coverage::Warming
-        {
+    pub fn lease_expiry(
+        &self,
+        repo: &RepoDid,
+        syncer: &ServiceDid,
+        now: UnixSeconds,
+    ) -> Option<UnixSeconds> {
+        let listed = matches!(
+            self.syncer_on(repo, &AccountDid::from(syncer)),
+            Resolved::Ready(Some(_))
+        );
+        let (repo_key, syncer_key) = (
+            self.interner.repo(repo)?,
+            self.interner.account(&syncer.into())?,
+        );
+        self.leases
+            .expiry((repo_key, syncer_key))
+            .filter(|expiry| listed && *expiry > now)
+    }
+
+    pub fn covered_pairs(&self, now: UnixSeconds) -> Resolved<CoveredPairs> {
+        if self.registry.coverage() == Coverage::Warming {
             return Resolved::Warming;
         }
-        let mut latest: BTreeMap<RepoKey, UnixSeconds> = BTreeMap::new();
-        for (account, expiry) in self.leases.live(now) {
-            if self.is_blocked(&self.interner.resolve_account(account)) != Resolved::Ready(false) {
+        let mut live = Vec::new();
+        let mut unknown = Vec::new();
+        for ((repo, syncer), expiry) in self.leases.live(now) {
+            let repo = self.interner.resolve_repo(repo);
+            let syncer = self.interner.resolve_account(syncer);
+            if self.visibility_of(&repo) != Resolved::Ready(Some(Visibility::Private)) {
                 continue;
             }
-            for repo in self.leases.repos_of(account) {
-                let slot = latest.entry(repo).or_insert(expiry);
-                *slot = (*slot).max(expiry);
+            match self.syncer_on(&repo, &syncer) {
+                Resolved::Ready(Some(_)) => live.push((repo, syncer.into(), expiry)),
+                Resolved::Ready(None) => {}
+                Resolved::Warming if self.unreadable_repo(&repo) => {
+                    unknown.push((repo, syncer.into()));
+                }
+                Resolved::Warming => return Resolved::Warming,
             }
         }
-        let mut live: Vec<(RepoDid, UnixSeconds)> = latest
-            .into_iter()
-            .map(|(repo, expiry)| (self.interner.resolve_repo(repo), expiry))
-            .collect();
         live.sort();
-        let Resolved::Ready(mut unknown) = self.unloadable_readers() else {
-            return Resolved::Warming;
-        };
-        unknown.retain(|repo| !live.iter().any(|(covered, _)| covered == repo));
-        Resolved::Ready(CoveredRepos { live, unknown })
+        unknown.sort();
+        Resolved::Ready(CoveredPairs { live, unknown })
+    }
+
+    pub fn leases_of(&self, syncer: &ServiceDid, now: UnixSeconds) -> Vec<(RepoDid, UnixSeconds)> {
+        self.repos_listing(&syncer.into())
+            .into_iter()
+            .filter_map(|repo| {
+                let expiry = self.lease_expiry(&repo, syncer, now)?;
+                Some((repo, expiry))
+            })
+            .collect()
     }
 
     pub fn private_repos_of(&self, account: &AccountDid) -> Resolved<Vec<RepoDid>> {
@@ -847,13 +873,18 @@ impl Index {
             Resolved::Ready(true) => return Resolved::Ready(Vec::new()),
             Resolved::Ready(false) => {}
         }
-        if self.unloadable_readers() == Resolved::Warming {
+        // skip unreadable repos or one bad repo would stall every private listing
+        let unloaded = self.readers.unknown_repos().into_iter();
+        if unloaded
+            .map(|key| self.interner.resolve_repo(key))
+            .any(|repo| !self.unreadable_repo(&repo))
+        {
             return Resolved::Warming;
         }
         let mut repos: Vec<RepoDid> = self
             .interner
             .account(account)
-            .map(|key| self.leases.repos_of(key))
+            .map(|key| self.readers.repos_of(key))
             .unwrap_or_default()
             .into_iter()
             .map(|repo| self.interner.resolve_repo(repo))
@@ -862,18 +893,11 @@ impl Index {
         Resolved::Ready(repos)
     }
 
-    fn unloadable_readers(&self) -> Resolved<Vec<RepoDid>> {
-        let mut unknown: Vec<RepoDid> = self
-            .leases
-            .unknown_repos()
-            .into_iter()
-            .map(|key| self.interner.resolve_repo(key))
-            .collect();
-        if unknown.iter().any(|repo| !self.unreadable_repo(repo)) {
-            return Resolved::Warming;
-        }
-        unknown.sort();
-        Resolved::Ready(unknown)
+    fn pair(&self, repo: &RepoDid, syncer: &ServiceDid) -> leases::Pair {
+        (
+            self.interner.intern_repo(repo),
+            self.interner.intern_account(&syncer.into()),
+        )
     }
 
     pub fn load_leases(&self, records: Vec<LeaseRecord>, now: UnixSeconds) {

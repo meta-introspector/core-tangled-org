@@ -139,15 +139,13 @@ pub fn read_grant(index: &Index, repo: RepoDid, viewer: &Viewer) -> Resolved<Opt
 fn reads_private(index: &Index, repo: &RepoDid, viewer: &Viewer) -> bool {
     let member = match viewer.who() {
         Who::Anonymous => return false,
-        // syncer reads check the lease but never renew it
-        Who::Syncer(_, admitted, now) => {
-            return admitted == repo
-                && matches!(index.lease_covers(repo, *now), Resolved::Ready(true));
+        Who::Syncer(syncer, admitted, now) => {
+            return admitted == repo && index.lease_expiry(repo, syncer, *now).is_some();
         }
         Who::Spindle(did) => {
             return matches!(index.spindle_of(repo), Resolved::Ready(Some(named)) if named == *did);
         }
-        Who::Account(who, now) => {
+        Who::Account(who, _) => {
             let owns = index
                 .owner_of(repo)
                 .ready_or_default()
@@ -156,7 +154,7 @@ fn reads_private(index: &Index, repo: &RepoDid, viewer: &Viewer) -> bool {
                 index.effective_collaborator(repo, who),
                 Resolved::Ready(true)
             );
-            (owns || collaborates).then(|| (who.clone(), *now))
+            (owns || collaborates).then(|| who.clone())
         }
         Who::Key(key, now) => {
             let collaborators = index.effective_collaborators(repo).ready_or_default();
@@ -167,20 +165,10 @@ fn reads_private(index: &Index, repo: &RepoDid, viewer: &Viewer) -> bool {
                 .into_iter()
                 .chain(collaborators)
                 .collect();
-            index
-                .keys()
-                .publisher_among(&candidates, key, *now)
-                .map(|who| (who, *now))
+            index.keys().publisher_among(&candidates, key, *now)
         }
     };
-    let Some((who, now)) = member else {
-        return false;
-    };
-    let admitted = matches!(index.is_blocked(&who), Resolved::Ready(false));
-    if admitted {
-        index.renew_lease(&who, now);
-    }
-    admitted
+    member.is_some_and(|who| matches!(index.is_blocked(&who), Resolved::Ready(false)))
 }
 
 pub fn read_grant_by_path(

@@ -28,7 +28,7 @@ const DESCRIBE_REPO: &str = "com.atproto.repo.describeRepo";
 const LIST_REFS: &str = "org.tangled.git.listRefs";
 const GET_REPO: &str = "com.atproto.sync.getRepo";
 const LIST_SPACES: &str = "org.tangled.space.listSpaces";
-const RENEW_LEASE: &str = "org.tangled.knot.renewLease";
+const REFRESH_LEASE: &str = "org.tangled.space.refreshLease";
 const BOBBIN_LIST: [&str; 4] = [DESCRIBE_REPO, LIST_REFS, GET_REPO, LIST_SPACES];
 const DELIBERI_LIST: [&str; 1] = [DESCRIBE_REPO];
 const SUBJECTS: usize = 8;
@@ -42,6 +42,10 @@ fn syncer_list(index: usize) -> &'static [&'static str] {
 
 fn syncer_lists(index: usize, lxm: &str) -> bool {
     syncer_list(index).contains(&lxm)
+}
+
+fn syncer_did(index: usize) -> String {
+    format!("did:web:{}", SYNCER_HOSTS[index])
 }
 
 pub(crate) fn declared_syncers(actors: &[Actor]) -> Syncers {
@@ -139,8 +143,10 @@ pub(crate) enum PrivateOp {
         repo: RepoIndex,
         route: Route,
     },
-    Renew {
+    Refresh {
         who: Who,
+        repo: RepoIndex,
+        syncer: Option<usize>,
     },
     Spaces {
         who: Who,
@@ -150,12 +156,19 @@ pub(crate) enum PrivateOp {
 }
 
 pub(crate) fn lease_round(rng: &Rng, available: u32) -> Vec<PrivateOp> {
-    let renewers = std::iter::once(Who::Admin)
+    let refreshers = std::iter::once(Who::Admin)
         .chain((0..SUBJECTS).map(Who::Subject))
         .chain([Who::Stranger(0), Who::Syncer(0)]);
-    let mut ops: Vec<PrivateOp> = renewers
-        .filter(|_| rng.chance(1, 2))
-        .map(|who| PrivateOp::Renew { who })
+    let mut ops: Vec<PrivateOp> = refreshers
+        .filter(|_| available > 0 && rng.chance(1, 2))
+        .map(|who| PrivateOp::Refresh {
+            who,
+            repo: RepoIndex(rng.below(u64::from(available)) as usize),
+            syncer: match rng.below(3) {
+                2 => None,
+                index => Some(index as usize),
+            },
+        })
         .collect();
     (0..available)
         .filter(|_| rng.chance(2, 3))
@@ -240,44 +253,23 @@ impl Model {
                 .is_some_and(|roster| roster.contains(who))
     }
 
-    fn members_of(&self, repo: usize) -> Vec<AccountDid> {
-        let owner = AccountDid::new(ADMIN_DID).expect("admin did");
-        std::iter::once(owner)
-            .chain(self.collaborators.get(&repo).into_iter().flatten().cloned())
-            .collect()
-    }
-
-    fn reads_a_private_repo(&self, who: &AccountDid) -> bool {
-        (0..self.private.len()).any(|repo| self.private[repo] && self.is_member(who, repo))
-    }
-
     fn admitted(&self, who: &AccountDid, repo: usize) -> bool {
         self.private[repo] && self.is_member(who, repo) && !self.blocked.contains(who)
     }
 
-    fn live_expiry(&self, account: &AccountDid) -> Option<i64> {
+    // createRepo lists both syncers on every private repo, only the leases differ
+    pub(crate) fn covered(&self) -> Vec<(usize, usize, i64)> {
         self.leases
-            .get(account)
-            .map(|lease| lease.expires)
-            .filter(|expires| *expires > self.now())
-    }
-
-    pub(crate) fn covered(&self) -> Vec<(usize, i64)> {
-        (0..self.private.len())
-            .filter(|repo| self.private[*repo])
-            .filter_map(|repo| {
-                self.members_of(repo)
-                    .iter()
-                    .filter(|member| !self.blocked.contains(member))
-                    .filter_map(|member| self.live_expiry(member))
-                    .max()
-                    .map(|expiry| (repo, expiry))
-            })
+            .iter()
+            .filter(|((repo, _), lease)| self.private[*repo] && lease.expires > self.now())
+            .map(|((repo, syncer), lease)| (*repo, *syncer, lease.expires))
             .collect()
     }
 
-    pub(crate) fn covers(&self, repo: usize) -> bool {
-        self.covered().iter().any(|(covered, _)| *covered == repo)
+    pub(crate) fn covers(&self, repo: usize, syncer: usize) -> bool {
+        self.covered()
+            .iter()
+            .any(|(covered, by, _)| (*covered, *by) == (repo, syncer))
     }
 
     fn spaces_of(&self, who: &AccountDid) -> Vec<usize> {
@@ -289,16 +281,13 @@ impl Model {
         }
     }
 
-    fn renew(&mut self, who: &AccountDid) {
-        if !self.reads_a_private_repo(who) {
-            return;
-        }
+    fn refresh(&mut self, repo: usize, syncer: usize) {
         let now = self.now();
         let fresh = Lease {
             renewed: now,
             expires: now + LEASE_TTL_SECS,
         };
-        match self.leases.get_mut(who) {
+        match self.leases.get_mut(&(repo, syncer)) {
             Some(held) if (0..RENEW_AFTER_SECS).contains(&(now - held.renewed)) => {}
             Some(held) => {
                 *held = Lease {
@@ -307,49 +296,41 @@ impl Model {
                 }
             }
             None => {
-                self.leases.insert(who.clone(), fresh);
+                self.leases.insert((repo, syncer), fresh);
             }
         }
     }
 
-    // only an existing reader renews because the grant check runs before the new repo is indexed
-    pub(crate) fn create_private(&mut self) {
-        let admin = Who::Admin.account().expect("admin has a did");
-        let had_one = self.reads_a_private_repo(&admin);
-        self.private.push(true);
-        if had_one {
-            self.renew(&admin);
-        }
-    }
-
-    // writes renew too because they go through the same grant check as reads
-    pub(crate) fn renew_for_write(&mut self, repo: usize) {
-        if self.private[repo] {
-            self.renew(&Who::Admin.account().expect("admin has a did"));
+    fn refresh_answer(&self, who: Who, repo: usize) -> u16 {
+        match who.account() {
+            None => 401,
+            Some(_) if !self.private[repo] => 400,
+            Some(account) if self.admitted(&account, repo) => 200,
+            Some(_) => 404,
         }
     }
 
     pub(crate) fn apply_private(&mut self, op: PrivateOp) {
         match op {
-            PrivateOp::Renew { who } => {
-                if let Some(account) = who.account() {
-                    self.renew(&account);
+            PrivateOp::Refresh { who, repo, syncer } => {
+                if self.refresh_answer(who, repo.0) == 200 {
+                    let syncers = syncer.map_or(0..SYNCER_HOSTS.len(), |one| one..one + 1);
+                    syncers.for_each(|syncer| self.refresh(repo.0, syncer));
                 }
             }
-            PrivateOp::Read { who, repo, .. } => {
-                if let Some(account) = who.account().filter(|a| self.admitted(a, repo.0)) {
-                    self.renew(&account);
-                }
-            }
-            PrivateOp::Spaces { .. } | PrivateOp::ListRepos | PrivateOp::Drain => {}
+            PrivateOp::Read { .. }
+            | PrivateOp::Spaces { .. }
+            | PrivateOp::ListRepos
+            | PrivateOp::Drain => {}
         }
     }
 
     fn expect(&self, who: Who, repo: usize, route: Route) -> Expect {
         let private = self.private[repo];
         match who {
+            Who::Syncer(_) if !private => Expect::Served,
             Who::Syncer(index) if !syncer_lists(index, route.lxm()) => Expect::Unauthorized,
-            Who::Syncer(_) if private && !self.covers(repo) => Expect::Missing,
+            Who::Syncer(index) if !self.covers(repo, index) => Expect::Missing,
             Who::Anon if private => Expect::Missing,
             Who::Admin | Who::Subject(_) | Who::Stranger(_) if private => {
                 let account = who.account().expect("accounts have dids");
@@ -417,10 +398,21 @@ fn ghost() -> RepoDid {
 }
 
 async fn ask(harness: &Harness, method: Method, uri: &str, token: Option<&str>) -> Answer {
+    ask_with(harness, method, uri, token, Vec::new()).await
+}
+
+async fn ask_with(
+    harness: &Harness,
+    method: Method,
+    uri: &str,
+    token: Option<&str>,
+    body: Vec<u8>,
+) -> Answer {
     let mut request = http::Request::builder()
         .method(method)
         .uri(uri)
-        .body(axum::body::Body::empty())
+        .header(http::header::CONTENT_TYPE, "application/json")
+        .body(axum::body::Body::from(body))
         .expect("request builds");
     if let Some(token) = token {
         request.headers_mut().insert(
@@ -541,22 +533,14 @@ pub(crate) async fn run(
             let expected = model.expect(who, repo.0, route);
             let private = model.private[repo.0];
             match expected {
+                // only a listed syncer gets a 401, anyone else would learn the repo exists
                 Expect::Unauthorized => {
                     check(&mut audit, hidden.status == 401, || {
                         format!(
-                            "{label}: a method outside the syncer's list answered {}, not 401",
+                            "{label}: a method outside the syncer's entry answered {}, not 401",
                             hidden.status
                         )
                     });
-                    check(
-                        &mut audit,
-                        hidden.masked(did) == missing.masked(&ghost()),
-                        || {
-                            format!(
-                                "{label}: the refusal differs between a real and a missing repo"
-                            )
-                        },
-                    );
                 }
                 Expect::Missing => {
                     check(&mut audit, missing.status == route.missing_status(), || {
@@ -611,22 +595,32 @@ pub(crate) async fn run(
             }
             served(route.step_name(), who, round, index, hidden.status, digest)
         }
-        PrivateOp::Renew { who } => {
-            let token = token_for(harness, who, RENEW_LEASE, round, slot);
-            let uri = format!("/xrpc/{RENEW_LEASE}");
-            let answer = ask(harness, Method::POST, &uri, token.as_deref()).await;
-            let want = match who {
-                Who::Syncer(_) => 401,
-                _ => 200,
-            };
+        PrivateOp::Refresh { who, repo, syncer } => {
+            let token = token_for(harness, who, REFRESH_LEASE, round, slot);
+            let uri = format!("/xrpc/{REFRESH_LEASE}");
+            let mut input = serde_json::json!({ "repo": repo_at(repos, repo) });
+            if let Some(syncer) = syncer {
+                input["syncer"] = Value::String(syncer_did(syncer));
+            }
+            let body = serde_json::to_vec(&input).expect("refresh input encodes");
+            let answer = ask_with(harness, Method::POST, &uri, token.as_deref(), body).await;
+            let want = model.refresh_answer(who, repo.0);
             check(&mut audit, answer.status == want, || {
                 format!(
-                    "{at}: {} renewLease answered {}, not {want}",
+                    "{at}: {} refreshLease on repo #{} answered {}, not {want}: {}",
                     who.label(),
-                    answer.status
+                    repo.0,
+                    answer.status,
+                    String::from_utf8_lossy(&answer.body)
                 )
             });
-            served("renewLease", who, round, index, answer.status, 0)
+            if !model.private[repo.0] || want != 200 {
+                seen.push(Seen::new(
+                    Some(repo_at(repos, repo).clone()),
+                    answer.body.clone(),
+                ));
+            }
+            served("refreshLease", who, round, index, answer.status, 0)
         }
         PrivateOp::Spaces { who } => {
             let token = token_for(harness, who, LIST_SPACES, round, slot);
@@ -710,12 +704,14 @@ fn check_spaces(
     let label = format!("{at}: listSpaces as {}", who.label());
     let wanted: Option<Vec<(String, Option<String>)>> = match who {
         Who::Anon => None,
+        Who::Syncer(_) if !model.private.contains(&true) => Some(Vec::new()),
         Who::Syncer(index) if !syncer_lists(index, LIST_SPACES) => None,
-        Who::Syncer(_) => Some(
+        Who::Syncer(index) => Some(
             model
                 .covered()
                 .into_iter()
-                .map(|(repo, expiry)| {
+                .filter(|(_, syncer, _)| *syncer == index)
+                .map(|(repo, _, expiry)| {
                     let when = iso_utc(UnixSeconds::new(expiry));
                     (
                         repos[repo].to_string(),
@@ -981,25 +977,26 @@ pub(crate) fn compare_snapshot(
             snapshot.round.get()
         )
     });
-    let mut covered: Vec<(RepoDid, UnixSeconds)> = model
+    let mut covered: Vec<(RepoDid, ServiceDid, UnixSeconds)> = model
         .covered()
         .into_iter()
-        .map(|(repo, expiry)| (repos[repo].clone(), UnixSeconds::new(expiry)))
+        .map(|(repo, syncer, expiry)| {
+            let syncer = ServiceDid::new(syncer_did(syncer)).expect("syncer did");
+            (repos[repo].clone(), syncer, UnixSeconds::new(expiry))
+        })
         .collect();
     covered.sort();
     check(&mut audit, covered == snapshot.covered, || {
         let held: Vec<_> = model
             .leases
             .iter()
-            .map(|(who, lease)| (who.as_str(), lease.renewed, lease.expires))
+            .map(|((repo, syncer), lease)| (*repo, *syncer, lease.renewed, lease.expires))
             .collect();
         format!(
-            "round {} at {}s: the index covers {:?}, the model says {covered:?} (leases {held:?}, blocked {:?}, collaborators {:?}, private {:?})",
+            "round {} at {}s: the index covers {:?}, the model says {covered:?} (leases {held:?}, private {:?})",
             snapshot.round.get(),
             model.now(),
             snapshot.covered,
-            model.blocked,
-            model.collaborators,
             model.private
         )
     });
