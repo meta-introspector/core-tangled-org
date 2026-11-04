@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
 	commentModerationOf,
-	countCommentsByCommit,
-	filterCommentsByCommit,
+	countPinned,
+	filterComments,
 	groupCommentsByVersion,
+	isPinnedTo,
+	type CommentFilter,
 	type CommentView
 } from "#lib/components/comment/comments.ts";
 import type { CommitSummary } from "#lib/api/repo.ts";
@@ -94,24 +96,9 @@ const pinned = (rkey: string, oid: string): CommentView => ({
 	embed: { repo: "did:plc:alice", commit: oid }
 });
 
-describe("countCommentsByCommit", () => {
-	it("sums the comments pinned to one commit and skips the unpinned ones", () => {
-		const counts = countCommentsByCommit([
-			pinned("a", "cafe1234"),
-			pinned("b", "cafe1234"),
-			pinned("c", "beef5678"),
-			comment("loose", "2026-01-02T00:00:00Z")
-		]);
-		expect([...counts]).toEqual([
-			["cafe1234", 2],
-			["beef5678", 1]
-		]);
-	});
-
-	it("leaves an unpinned commit out rather than reporting 0", () => {
-		const counts = countCommentsByCommit([pinned("a", "cafe1234")]);
-		expect(counts.has("beef5678")).toBe(false);
-	});
+const changePinned = (rkey: string, oid: string, change: string): CommentView => ({
+	...comment(rkey, "2026-01-02T00:00:00Z"),
+	embed: { repo: "did:plc:alice", commit: oid, change }
 });
 
 const commit = (hash: string): CommitSummary => ({
@@ -124,36 +111,69 @@ const commit = (hash: string): CommitSummary => ({
 	when: "2026-01-02T00:00:00Z"
 });
 
-describe("filterCommentsByCommit", () => {
-	const commits = [commit("cafe1234"), commit("beef5678")];
-	const rkeys = (comments: CommentView[]) => comments.map((c) => c.rkey);
+describe("isPinnedTo", () => {
+	const rewritten = { ...commit("f00d0000"), changeId: "zzzz" };
 
-	it("drops an unpinned comment and a pin the filter rejects", () => {
-		expect(
-			rkeys(
-				filterCommentsByCommit(
-					[
-						comment("loose", "2026-01-02T00:00:00Z"),
-						pinned("in", "cafe1234"),
-						pinned("out", "beef5678")
-					],
-					commits,
-					(c) => c.hash === "cafe1234"
-				)
-			)
-		).toEqual(["in"]);
+	it("matches the commit a pin names", () => {
+		expect(isPinnedTo(pinned("a", "f00d0000").embed!, rewritten)).toBe(true);
 	});
 
-	it("drops a pin that names no known commit", () => {
-		// an older version's commit, or one a force-push dropped: never in range
-		expect(
-			rkeys(filterCommentsByCommit([pinned("gone", "d00d9999")], commits, () => true))
-		).toEqual([]);
+	it("follows the change to a rewritten commit", () => {
+		expect(isPinnedTo(changePinned("a", "cafe1234", "zzzz").embed!, rewritten)).toBe(true);
 	});
 
-	it("filters nothing without a filter", () => {
-		const comments = [pinned("gone", "d00d9999"), comment("loose", "2026-01-02T00:00:00Z")];
-		expect(filterCommentsByCommit(comments, commits)).toBe(comments);
+	it("never matches a pin without a change to another commit", () => {
+		expect(isPinnedTo(pinned("a", "cafe1234").embed!, rewritten)).toBe(false);
+	});
+});
+
+describe("countPinned", () => {
+	it("counts the pins on a commit and skips the unpinned comments", () => {
+		const comments = [
+			pinned("a", "cafe1234"),
+			changePinned("b", "d00d9999", "zzzz"),
+			pinned("c", "beef5678"),
+			comment("loose", "2026-01-02T00:00:00Z")
+		];
+		expect(countPinned(comments, { ...commit("cafe1234"), changeId: "zzzz" })).toBe(2);
+	});
+});
+
+describe("filterComments", () => {
+	const commits = [commit("cafe1234"), { ...commit("beef5678"), changeId: "zzzz" }];
+	const comments = [
+		comment("loose", "2026-01-02T00:00:00Z"),
+		pinned("first", "cafe1234"),
+		changePinned("rewritten", "d00d9999", "zzzz"),
+		pinned("gone", "0dd50000")
+	];
+	const rkeys = (filter: Partial<CommentFilter>) =>
+		filterComments(comments, {
+			selected: commits,
+			hideGeneral: false,
+			showOtherCommits: false,
+			...filter
+		}).map((c) => c.rkey);
+
+	it("keeps general comments and pins on the selection, drops pins outside it", () => {
+		expect(rkeys({})).toEqual(["loose", "first", "rewritten"]);
+	});
+
+	it("narrows pins to the selected commits", () => {
+		expect(rkeys({ selected: [commits[1]] })).toEqual(["loose", "rewritten"]);
+	});
+
+	it("hides general comments on request", () => {
+		expect(rkeys({ hideGeneral: true })).toEqual(["first", "rewritten"]);
+	});
+
+	it("shows pins outside the selection on request", () => {
+		expect(rkeys({ selected: [], showOtherCommits: true })).toEqual([
+			"loose",
+			"first",
+			"rewritten",
+			"gone"
+		]);
 	});
 });
 
