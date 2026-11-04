@@ -46,7 +46,9 @@ eligible candidates the mill ranks least-loaded first and bids the top-K
 concurrently with `ReserveSeat`. The best-ranked accept wins, losers get
 `ReleaseLease` so they free their held seats immediately. If nobody
 accepts, the job waits for a change: a new executor connecting, a snapshot
-flipping availability, or a lease finishing somewhere.
+flipping availability, or a lease finishing somewhere. A job whose
+`runs_on` no registered executor covers fails right away instead. If a
+matching executor is only offline, the job keeps waiting.
 
 Image and arch compatibility is deliberately *not* a mill concern. The mill
 never parses an image name or an arch string; the executor re-validates

@@ -458,7 +458,9 @@ status `timeout`.
 
 On a spindle split into a mill and executors, `runs_on` restricts the
 workflow to executors carrying all of the listed labels. Labels are
-chosen by the operator. On a standalone spindle it has no effect.
+chosen by the operator. If no executor registered with the spindle
+carries all of them, the workflow fails right away. On a standalone
+spindle it has no effect.
 
 ```yaml
 runs_on: [arm64, large]
