@@ -111,7 +111,8 @@ impl SlingshotClient {
             .await?;
         match resp.status {
             StatusCode::OK => read_bounded(resp).await,
-            StatusCode::NOT_FOUND => Err(SlingshotError::NotFound),
+            // slingshot answers 400 for an identifier it can't resolve
+            StatusCode::NOT_FOUND | StatusCode::BAD_REQUEST => Err(SlingshotError::NotFound),
             other => Err(SlingshotError::Upstream(other)),
         }
     }
@@ -356,6 +357,23 @@ mod tests {
             SlingshotError::Upstream(s) => assert_eq!(s.as_u16(), 400),
             other => panic!("wrong variant: {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn maps_mini_doc_400_to_not_found() {
+        let server = server().await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+            .respond_with(ResponseTemplate::new(400).set_body_string("can't resolve"))
+            .mount(&server)
+            .await;
+
+        let client = client_for(&server);
+        let err = client
+            .resolve_mini_doc(&AtIdentifier::<DefaultStr>::new_static("nope.example.com").unwrap())
+            .await
+            .expect_err("an unresolvable identifier must not surface as upstream");
+        assert!(matches!(err, SlingshotError::NotFound));
     }
 
     #[tokio::test]
