@@ -210,3 +210,32 @@ describe("settle", () => {
 		expect((await page).late).toBe(late);
 	});
 });
+
+describe("settle during a server render", () => {
+	const fresh = async (): Promise<typeof import("#lib/api/load.ts").settle> => {
+		vi.doMock("$app/env", () => ({ browser: false }));
+		return (await import("#lib/api/load.ts")).settle;
+	};
+	const page = { isDataRequest: false, request: new Request("http://localhost/") };
+
+	afterEach(() => {
+		vi.doUnmock("$app/env");
+		vi.resetModules();
+	});
+
+	it("hands every promise over as its value, however long it takes", async () => {
+		const settle = await fresh();
+		const slow = new Promise<string>((resolve) => setTimeout(() => resolve("late"), 20));
+
+		expect(await settle({ slow, plain: 2 }, page)).toEqual({ slow: "late", plain: 2 });
+	});
+
+	it("leaves a rejection on its promise", async () => {
+		const settle = await fresh();
+		const broken = Promise.reject(new Error("boom"));
+		const data = await settle({ broken, fast: Promise.resolve("v") }, page);
+
+		expect(data.fast).toBe("v");
+		await expect(data.broken).rejects.toThrow("boom");
+	});
+});

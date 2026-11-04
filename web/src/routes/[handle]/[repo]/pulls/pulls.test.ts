@@ -99,9 +99,9 @@ describe("pulls load", () => {
 		const { event, fetchMock } = makeEvent("?q=is%3Amerged%20kelp&page=2");
 		const data = (await load(event))!;
 		expect(data.query).toBe("is:merged kelp");
-		await expect(data.completedCount).resolves.toBe(1);
-		await expect(data.openCount).resolves.toBe(4);
-		await expect(data.pageCount).resolves.toBe(1);
+		expect(await data.completedCount).toBe(1);
+		expect(await data.openCount).toBe(4);
+		expect(await data.pageCount).toBe(1);
 
 		const [, request] = fetchMock.mock.calls.find(([url]) =>
 			String(url).includes("enrichResponse")
