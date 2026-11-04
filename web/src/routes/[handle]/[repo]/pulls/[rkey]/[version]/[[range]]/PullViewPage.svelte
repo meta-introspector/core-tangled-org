@@ -64,8 +64,12 @@
 	import type { TicketState } from "#lib/api/records.ts";
 	import { atUriOf, didOf, gitOidOf } from "#lib/api/syntax.ts";
 	import type { CommentView } from "#lib/components/comment/comments.ts";
-	import Button from "#lib/components/ui/Button.svelte";
-	import Checkbox from "#lib/components/ui/Checkbox.svelte";
+	import Button, { buttonIcon } from "#lib/components/ui/Button.svelte";
+	import Dropdown from "#lib/components/ui/Dropdown.svelte";
+	import Toggle from "#lib/components/ui/Toggle.svelte";
+	import SettingsList from "#lib/components/settings/SettingsList.svelte";
+	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
+	import Funnel from "$icon/funnel";
 	import Segment from "#lib/components/ui/Segment.svelte";
 	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
 	import EntitySubscribeButton from "#lib/components/repo/EntitySubscribeButton.svelte";
@@ -1257,12 +1261,47 @@
 										/>
 										Comments
 									</h2>
-									<Checkbox
-										bind:checked={() => !hideGeneral, (v) => (hideGeneral = !v)}
-										class="ml-auto typography-paragraph-small text-foreground-muted"
+									<Dropdown
+										variant="button"
+										buttonVariant="ghost"
+										square
+										align="right"
+										label="Filter comments"
+										menuClass="w-80 p-md"
+										class="ml-auto"
+										triggerClass={hideGeneral || showOtherCommits
+											? "bg-background-info-subtle text-foreground-info"
+											: undefined}
 									>
-										Include general comments
-									</Checkbox>
+										{#snippet trigger()}
+											<Funnel class={buttonIcon()} aria-hidden="true" />
+										{/snippet}
+										<h3
+											class="typography-paragraph-small font-medium text-foreground-default"
+										>
+											Filter comments
+										</h3>
+										<SettingsList class="mt-sm rounded-none border-0 p-none">
+											<SettingsRow
+												title="Hide general comments"
+												description="Comments not pinned to any commit."
+											>
+												<Toggle
+													bind:checked={hideGeneral}
+													aria-label="Hide general comments"
+												/>
+											</SettingsRow>
+											<SettingsRow
+												title="Show comments on other commits"
+												description="Comments pinned to commits outside the selected range."
+											>
+												<Toggle
+													bind:checked={showOtherCommits}
+													aria-label="Show comments on other commits"
+												/>
+											</SettingsRow>
+										</SettingsList>
+									</Dropdown>
 									<Button
 										variant="ghost"
 										icon={PanelRightClose}
