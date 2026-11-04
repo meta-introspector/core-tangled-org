@@ -7,11 +7,13 @@ pub const MAX_CLAUSES: usize = 64;
 
 const IS_EXPECTED: &str = "open, closed or merged";
 const TYPE_EXPECTED: &str = "issue or pull";
-const AUTHOR_EXPECTED: &str = "a did";
+const DID_EXPECTED: &str = "a did";
 const SORT_EXPECTED: &str = "relevance, created-desc or created-asc";
 
 /// the known qualifier keys
-pub const QUALIFIERS: &[&str] = &["is", "type", "label", "author", "language", "sort"];
+pub const QUALIFIERS: &[&str] = &[
+    "is", "type", "label", "author", "assignee", "language", "sort",
+];
 
 /// parses the query and fails if a clause is not valid
 pub fn parse(input: &str) -> Result<Query, QueryErrors> {
@@ -116,11 +118,8 @@ impl Lowering {
                 .map(Term::Kind),
             "label" => Some(Term::Label(names(values))),
             "language" => Some(Term::Language(names(values))),
-            "author" => self
-                .each(key, &values, AUTHOR_EXPECTED, |v| {
-                    v.starts_with("did:").then(|| v.to_owned())
-                })
-                .map(Term::Author),
+            "author" => self.dids(key, &values).map(Term::Author),
+            "assignee" => self.dids(key, &values).map(Term::Assignee),
             "sort" => {
                 self.not_negated(key, negated, span)?;
                 let v = self.single(key, span, &values)?;
@@ -136,6 +135,12 @@ impl Lowering {
             }
             _ => None,
         }
+    }
+
+    fn dids(&mut self, key: &str, values: &[RawValue]) -> Option<Vec<String>> {
+        self.each(key, values, DID_EXPECTED, |v| {
+            v.starts_with("did:").then(|| v.to_owned())
+        })
     }
 
     fn each<T>(
@@ -346,7 +351,25 @@ mod tests {
             vec![QueryErrorKind::InvalidValue {
                 key: "author".into(),
                 value: "alice.tngl.sh".into(),
-                expected: AUTHOR_EXPECTED
+                expected: DID_EXPECTED
+            }]
+        );
+    }
+
+    #[test]
+    fn assignee_takes_dids_and_targets_tickets() {
+        let parsed = parse("-assignee:did:plc:alice").unwrap();
+        assert!(parsed.targets_tickets());
+        assert_eq!(
+            terms("-assignee:did:plc:alice"),
+            vec![(true, Term::Assignee(vec!["did:plc:alice".into()]))]
+        );
+        assert_eq!(
+            errors("assignee:alice.tngl.sh"),
+            vec![QueryErrorKind::InvalidValue {
+                key: "assignee".into(),
+                value: "alice.tngl.sh".into(),
+                expected: DID_EXPECTED
             }]
         );
     }

@@ -78,13 +78,17 @@ pub enum Term {
     Label(Vec<String>),
     /// matches one of these dids
     Author(Vec<String>),
+    Assignee(Vec<String>),
     Language(Vec<String>),
     Sort(Sort),
 }
 
 impl Term {
     pub fn is_ticket_only(&self) -> bool {
-        matches!(self, Self::State(_) | Self::Kind(_) | Self::Label(_))
+        matches!(
+            self,
+            Self::State(_) | Self::Kind(_) | Self::Label(_) | Self::Assignee(_)
+        )
     }
 
     pub fn is_repo_only(&self) -> bool {

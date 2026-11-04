@@ -306,6 +306,7 @@ impl Harness {
                     kind: ticket_facet_kind(t.pull),
                     state: t.state.to_owned(),
                     labels: t.labels.iter().map(|l| (*l).to_owned()).collect(),
+                    assignees: Vec::new(),
                 }),
                 repo_text: None,
             })
