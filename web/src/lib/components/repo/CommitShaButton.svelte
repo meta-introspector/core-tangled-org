@@ -27,7 +27,7 @@
 			<span class="font-[500] text-foreground-default">{shortChangeId.slice(0, prefix)}</span
 			><span class="text-foreground-muted">{shortChangeId.slice(prefix)}</span>
 		{:else}
-			{shortHash}
+			<span class={[shiftKey.held && "text-foreground-subtle"]}>{shortHash}</span>
 		{/if}
 	</CopyButton>
 </Tooltip>
