@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::hash::Hash;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -24,6 +25,7 @@ pub struct OutboxLimits {
     pub max_entries: usize,
     pub max_per_spindle: usize,
     pub max_per_repo: usize,
+    pub give_up_after: u32,
 }
 
 impl Default for OutboxLimits {
@@ -37,6 +39,8 @@ impl Default for OutboxLimits {
             max_per_spindle: 200,
             // a repo the spindle keeps failing can only crowd out its own events
             max_per_repo: 100,
+            // about an hour at the backoff cap, and only if the spindle takes other repos' events meanwhile
+            give_up_after: 60,
         }
     }
 }
@@ -51,57 +55,64 @@ pub(crate) struct Entry {
     queued_at: UnixSeconds,
 }
 
-/// a repo's events to one spindle go out in order, other repos don't wait on them
-type Lane = (ServiceDid, RepoDid);
-
-impl Entry {
-    fn lane(&self) -> Lane {
-        (self.spindle.clone(), self.repo.clone())
-    }
-}
-
 struct Backoff {
     failures: u32,
     retry_at: Instant,
+    since: Instant,
 }
 
 struct Inner {
     entries: VecDeque<Entry>,
     next_id: u64,
-    backoff: HashMap<Lane, Backoff>,
-    in_flight: HashSet<Lane>,
+    // keyed by the lane's head entry, so its next entry starts over
+    backoff: HashMap<u64, Backoff>,
+    spindles: HashMap<ServiceDid, Backoff>,
+    delivered: HashMap<ServiceDid, Instant>,
+    in_flight: HashMap<u64, Instant>,
     // only an entry's first attempt answers, a retry lands after the push output is gone
     pushers: HashMap<u64, oneshot::Sender<Option<String>>>,
     #[cfg(test)]
     writes: usize,
 }
 
-/// a 4xx other than 408 and 429 means the spindle rejected the event itself, so retrying can't help
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// no answer from the spindle itself. all its repos wait unless others still get through
+    Unreachable,
+    /// the spindle answered but didn't take the event. only its repo waits
+    Refused,
+    /// a 4xx other than 408 and 429, which a retry can't fix
+    Rejected,
+}
+
 #[derive(Debug)]
 pub(crate) struct Failure {
     error: String,
-    permanent: bool,
+    kind: Kind,
 }
 
 impl Failure {
-    pub(crate) fn transient(error: impl Into<String>) -> Self {
+    pub(crate) fn unreachable(error: impl Into<String>) -> Self {
         Self {
             error: error.into(),
-            permanent: false,
+            kind: Kind::Unreachable,
         }
     }
 }
 
 impl From<AtprotoError> for Failure {
     fn from(error: AtprotoError) -> Self {
-        let permanent = matches!(
-            &error,
-            AtprotoError::NotifyEvent { status, .. }
-                if (400..500).contains(&status.get()) && ![408, 429].contains(&status.get())
-        );
+        let kind = match &error {
+            AtprotoError::NotifyEvent { status, .. } => match status.get() {
+                408 | 429 | 502..=504 => Kind::Unreachable,
+                400..=499 => Kind::Rejected,
+                _ => Kind::Refused,
+            },
+            _ => Kind::Unreachable,
+        };
         Self {
             error: error.to_string(),
-            permanent,
+            kind,
         }
     }
 }
@@ -120,6 +131,32 @@ fn backoff_delay(limits: &OutboxLimits, failures: u32) -> Duration {
         .backoff_base
         .saturating_mul(1u32 << doublings)
         .min(limits.backoff_cap)
+}
+
+fn waiting(backoff: Option<&Backoff>, now: Instant) -> bool {
+    backoff.is_some_and(|backoff| backoff.retry_at > now)
+}
+
+fn record_failure<K: Hash + Eq>(
+    limits: &OutboxLimits,
+    backoff: &mut HashMap<K, Backoff>,
+    key: K,
+    since: Instant,
+    now: Instant,
+) -> (u32, Instant) {
+    let backoff = backoff.entry(key).or_insert(Backoff {
+        failures: 0,
+        retry_at: now,
+        since,
+    });
+    backoff.failures = backoff.failures.saturating_add(1);
+    backoff.retry_at = now + backoff_delay(limits, backoff.failures);
+    (backoff.failures, backoff.since)
+}
+
+// one warning about every ten minutes at the backoff cap
+fn worth_warning(failures: u32) -> bool {
+    failures == 1 || failures.is_multiple_of(10)
 }
 
 impl Outbox {
@@ -144,7 +181,9 @@ impl Outbox {
                 entries,
                 next_id,
                 backoff: HashMap::new(),
-                in_flight: HashSet::new(),
+                spindles: HashMap::new(),
+                delivered: HashMap::new(),
+                in_flight: HashMap::new(),
                 pushers: HashMap::new(),
                 #[cfg(test)]
                 writes: 0,
@@ -190,46 +229,60 @@ impl Outbox {
         replies
     }
 
+    /// an entry in flight is never the one evicted, so its settle still finds it
     fn make_room(&self, inner: &mut Inner, spindle: &ServiceDid, repo: &RepoDid) {
-        let in_lane = |entry: &Entry| &entry.spindle == spindle && &entry.repo == repo;
-        let held = inner
-            .entries
-            .iter()
-            .filter(|entry| &entry.spindle == spindle)
-            .count();
-        let held_by_repo = inner.entries.iter().filter(|entry| in_lane(entry)).count();
-        if held_by_repo >= self.limits.max_per_repo {
-            if let Some(at) = inner.entries.iter().position(in_lane) {
-                Self::evict(inner, at, "its repo has too many events queued");
-            }
-        } else if held >= self.limits.max_per_spindle {
-            if let Some(at) = inner
+        let in_spindle = |entry: &Entry| &entry.spindle == spindle;
+        let in_lane = |entry: &Entry| in_spindle(entry) && &entry.repo == repo;
+        let anywhere = |_: &Entry| true;
+        loop {
+            let held = |pick: &dyn Fn(&Entry) -> bool| {
+                inner.entries.iter().filter(|entry| pick(entry)).count()
+            };
+            let (pick, why): (&dyn Fn(&Entry) -> bool, &str) =
+                if held(&in_lane) >= self.limits.max_per_repo {
+                    (&in_lane, "its repo has too many events queued")
+                } else if held(&in_spindle) >= self.limits.max_per_spindle {
+                    (&in_spindle, "its spindle has too many events queued")
+                } else if inner.entries.len() >= self.limits.max_entries {
+                    (&anywhere, "the spindle outbox is full")
+                } else {
+                    return;
+                };
+            let Some(at) = inner
                 .entries
                 .iter()
-                .position(|entry| &entry.spindle == spindle)
-            {
-                Self::evict(inner, at, "its spindle has too many events queued");
+                .position(|entry| pick(entry) && !inner.in_flight.contains_key(&entry.id))
+            else {
+                return;
+            };
+            if let Some(dropped) = inner.entries.remove(at) {
+                tracing::warn!(
+                    repo = dropped.repo.as_str(),
+                    ref_name = dropped.ref_name.as_str(),
+                    spindle = dropped.spindle.as_str(),
+                    "{why}, so its oldest push event is dropped"
+                );
             }
-        } else if inner.entries.len() >= self.limits.max_entries {
-            Self::evict(inner, 0, "the spindle outbox is full");
         }
     }
 
-    fn evict(inner: &mut Inner, at: usize, why: &str) {
-        if let Some(dropped) = inner.entries.remove(at) {
-            tracing::warn!(
-                repo = dropped.repo.as_str(),
-                ref_name = dropped.ref_name.as_str(),
-                spindle = dropped.spindle.as_str(),
-                "{why}, so its oldest push event is dropped"
-            );
-        }
-    }
-
-    /// a lane with nothing queued has nothing left to back off from
     fn prune_backoff(inner: &mut Inner) {
-        let queued: HashSet<Lane> = inner.entries.iter().map(Entry::lane).collect();
-        inner.backoff.retain(|lane, _| queued.contains(lane));
+        let queued: HashSet<u64> = inner.entries.iter().map(|entry| entry.id).collect();
+        inner.backoff.retain(|id, _| queued.contains(id));
+        let spindles: HashSet<&ServiceDid> =
+            inner.entries.iter().map(|entry| &entry.spindle).collect();
+        inner
+            .spindles
+            .retain(|spindle, _| spindles.contains(spindle));
+        inner
+            .delivered
+            .retain(|spindle, _| spindles.contains(spindle));
+    }
+
+    fn drop_entry(&self, inner: &mut Inner, id: u64) {
+        inner.entries.retain(|queued| queued.id != id);
+        Self::prune_backoff(inner);
+        self.persist(inner);
     }
 
     pub fn queued(&self) -> Vec<(ServiceDid, serde_json::Value)> {
@@ -260,8 +313,9 @@ impl Outbox {
     fn expire(&self, inner: &mut Inner, now: UnixSeconds) {
         let oldest_kept = now.saturating_sub_secs(self.limits.max_age.as_secs() as i64);
         let before = inner.entries.len();
+        let in_flight = &inner.in_flight;
         inner.entries.retain(|entry| {
-            let fresh = entry.queued_at >= oldest_kept;
+            let fresh = entry.queued_at >= oldest_kept || in_flight.contains_key(&entry.id);
             if !fresh {
                 tracing::warn!(
                     repo = entry.repo.as_str(),
@@ -285,18 +339,18 @@ impl Outbox {
         let mut seen = HashSet::new();
         let mut due = Vec::new();
         for entry in &inner.entries {
-            let lane = entry.lane();
-            let waiting = inner
-                .backoff
-                .get(&lane)
-                .is_some_and(|backoff| backoff.retry_at > now);
-            if !waiting && !inner.in_flight.contains(&lane) && !seen.contains(&lane) {
+            let lane = (&entry.spindle, &entry.repo);
+            if !seen.insert(lane) || inner.in_flight.contains_key(&entry.id) {
+                continue;
+            }
+            let waiting = waiting(inner.backoff.get(&entry.id), now)
+                || waiting(inner.spindles.get(&entry.spindle), now);
+            if !waiting {
                 due.push(entry.clone());
             }
-            seen.insert(lane);
         }
         for entry in &due {
-            inner.in_flight.insert(entry.lane());
+            inner.in_flight.insert(entry.id, now);
         }
         due
     }
@@ -304,62 +358,100 @@ impl Outbox {
     /// a claimed entry that never settles keeps its lane blocked for good
     fn settle(&self, entry: &Entry, result: Result<Option<String>, Failure>, now: Instant) {
         let mut inner = self.inner.lock().expect("outbox lock isn't poisoned");
-        let lane = entry.lane();
-        inner.in_flight.remove(&lane);
+        let claimed_at = inner.in_flight.remove(&entry.id).unwrap_or(now);
         if let Some(pusher) = inner.pushers.remove(&entry.id) {
             let _ = pusher.send(result.as_ref().ok().cloned().flatten());
         }
-        match result {
+        if !inner.entries.iter().any(|queued| queued.id == entry.id) {
+            return;
+        }
+        let Failure { error, kind } = match result {
             Ok(_) => {
-                inner.entries.retain(|queued| queued.id != entry.id);
-                inner.backoff.remove(&lane);
-                self.persist(&mut inner);
+                inner.spindles.remove(&entry.spindle);
+                inner.delivered.insert(entry.spindle.clone(), now);
+                self.drop_entry(&mut inner, entry.id);
+                return;
             }
-            Err(Failure {
-                error,
-                permanent: true,
-            }) => {
+            Err(failure) => failure,
+        };
+        if kind != Kind::Unreachable {
+            inner.spindles.remove(&entry.spindle);
+        }
+        if kind == Kind::Rejected {
+            tracing::warn!(
+                repo = entry.repo.as_str(),
+                ref_name = entry.ref_name.as_str(),
+                spindle = entry.spindle.as_str(),
+                %error,
+                "the spindle rejected the push event, so it's dropped"
+            );
+            self.drop_entry(&mut inner, entry.id);
+            return;
+        }
+        let since = inner
+            .backoff
+            .get(&entry.id)
+            .map_or(claimed_at, |backoff| backoff.since);
+        let others_went_through = inner
+            .delivered
+            .get(&entry.spindle)
+            .is_some_and(|at| *at >= since);
+        // an unreachable spindle that took other repos' events meanwhile is only failing this repo
+        if kind == Kind::Unreachable && !others_went_through {
+            let (failures, since) = record_failure(
+                &self.limits,
+                &mut inner.spindles,
+                entry.spindle.clone(),
+                now,
+                now,
+            );
+            if worth_warning(failures) {
                 tracing::warn!(
-                    repo = entry.repo.as_str(),
-                    ref_name = entry.ref_name.as_str(),
                     spindle = entry.spindle.as_str(),
+                    attempts = failures,
+                    failing_for_secs = (now - since).as_secs(),
                     %error,
-                    "the spindle rejected the push event, so it's dropped"
+                    "the spindle can't be reached, so its push events wait"
                 );
-                inner.entries.retain(|queued| queued.id != entry.id);
-                Self::prune_backoff(&mut inner);
-                self.persist(&mut inner);
             }
-            Err(Failure { error, .. }) => {
-                tracing::warn!(
-                    repo = entry.repo.as_str(),
-                    ref_name = entry.ref_name.as_str(),
-                    spindle = entry.spindle.as_str(),
-                    %error,
-                    "the spindle didn't take the push event, retrying"
-                );
-                let failures = inner
-                    .backoff
-                    .get(&lane)
-                    .map_or(0, |backoff| backoff.failures)
-                    .saturating_add(1);
-                let retry_at = now + backoff_delay(&self.limits, failures);
-                inner.backoff.insert(lane, Backoff { failures, retry_at });
-            }
+            return;
+        }
+        let (failures, since) =
+            record_failure(&self.limits, &mut inner.backoff, entry.id, since, now);
+        if failures >= self.limits.give_up_after && others_went_through {
+            tracing::error!(
+                repo = entry.repo.as_str(),
+                ref_name = entry.ref_name.as_str(),
+                spindle = entry.spindle.as_str(),
+                attempts = failures,
+                failing_for_secs = (now - since).as_secs(),
+                queued_at = entry.queued_at.get(),
+                %error,
+                "the spindle keeps failing this push event while taking others, so it's dropped"
+            );
+            self.drop_entry(&mut inner, entry.id);
+        } else if worth_warning(failures) {
+            tracing::warn!(
+                repo = entry.repo.as_str(),
+                ref_name = entry.ref_name.as_str(),
+                spindle = entry.spindle.as_str(),
+                attempts = failures,
+                failing_for_secs = (now - since).as_secs(),
+                %error,
+                "the spindle didn't take the push event, retrying"
+            );
         }
     }
 
-    fn next_retry(&self) -> Option<Instant> {
+    /// anything already due was offered to claim_due. only later instants matter
+    fn next_retry(&self, now: Instant) -> Option<Instant> {
         let inner = self.inner.lock().expect("outbox lock isn't poisoned");
-        let queued: HashSet<Lane> = inner.entries.iter().map(Entry::lane).collect();
         inner
             .backoff
-            .iter()
-            .filter(|(lane, _)| {
-                // a claimed one is waiting on its delivery, not on this timer
-                !inner.in_flight.contains(*lane) && queued.contains(*lane)
-            })
-            .map(|(_, backoff)| backoff.retry_at)
+            .values()
+            .chain(inner.spindles.values())
+            .map(|backoff| backoff.retry_at)
+            .filter(|at| *at > now)
             .min()
     }
 }
@@ -402,7 +494,7 @@ async fn attempt<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>, entry:
                 .await
                 .map_err(Failure::from)
         }
-        Err(error) => Err(Failure::transient(format!(
+        Err(error) => Err(Failure::unreachable(format!(
             "the signing key wouldn't load: {error}"
         ))),
     };
@@ -418,12 +510,13 @@ pub async fn run<H: HttpTransport, C: Clock>(
     let outbox = Arc::clone(&state.outbox);
     let mut deliveries = JoinSet::new();
     loop {
-        let wall = state.now();
-        for entry in outbox.claim_due(Instant::now(), wall) {
+        let (now, wall) = (Instant::now(), state.now());
+        for entry in outbox.claim_due(now, wall) {
             deliveries.spawn(attempt(Arc::clone(&state), entry));
         }
+        let next = outbox.next_retry(now);
         let idle = async {
-            match outbox.next_retry() {
+            match next {
                 Some(at) => tokio::time::sleep_until(at.into()).await,
                 None => std::future::pending().await,
             }
@@ -473,6 +566,7 @@ mod tests {
             max_entries: 10,
             max_per_spindle: 10,
             max_per_repo: 10,
+            give_up_after: 100,
         }
     }
 
@@ -515,6 +609,13 @@ mod tests {
             events,
             UnixSeconds::new(now),
         )
+    }
+
+    fn answered(status: u16) -> Failure {
+        Failure::from(AtprotoError::NotifyEvent {
+            spindle: spindle(SPINDLE),
+            status: HttpStatus::new(status),
+        })
     }
 
     fn refs(due: &[Entry]) -> Vec<&str> {
@@ -595,7 +696,7 @@ mod tests {
         loop {
             let due = outbox.claim_due(now, world.atproto.now().seconds());
             if due.is_empty() {
-                return outbox.next_retry();
+                return outbox.next_retry(now);
             }
             let results = futures::future::join_all(
                 due.iter()
@@ -801,7 +902,7 @@ mod tests {
 
         let first = outbox.claim_due(t0, wall);
         assert_eq!(refs(&first), ["refs/heads/stuck", "refs/heads/a"]);
-        outbox.settle(&first[0], Err(Failure::transient("500")), t0);
+        outbox.settle(&first[0], Err(answered(500)), t0);
         outbox.settle(&first[1], Ok(None), t0);
 
         enqueue_repo(&outbox, SPINDLE, squid, &["refs/heads/b"], START_SECS);
@@ -810,7 +911,7 @@ mod tests {
             ["refs/heads/b"],
             "the other repo's next push goes out while the stuck one backs off"
         );
-        assert_eq!(outbox.next_retry(), Some(t0 + Duration::from_secs(1)));
+        assert_eq!(outbox.next_retry(t0), Some(t0 + Duration::from_secs(1)));
     }
 
     #[test]
@@ -824,7 +925,7 @@ mod tests {
         let first = outbox.claim_due(t0, wall);
         assert_eq!(refs(&first), ["refs/heads/first"]);
         assert!(outbox.claim_due(t0, wall).is_empty(), "in flight");
-        outbox.settle(&first[0], Err(Failure::transient("down")), t0);
+        outbox.settle(&first[0], Err(Failure::unreachable("down")), t0);
         assert!(outbox.claim_due(t0, wall).is_empty(), "backing off");
 
         let retry = outbox.claim_due(t0 + Duration::from_secs(1), wall);
@@ -836,20 +937,336 @@ mod tests {
     #[test]
     fn an_outbox_file_from_before_per_repo_ordering_still_loads() {
         let dir = tempfile::tempdir().unwrap();
-        let old = serde_json::json!([{
-            "id": 7,
-            "spindle": SPINDLE,
-            "repo": "did:plc:squid",
-            "ref_name": "refs/heads/main",
-            "body": { "event": { "ref": "refs/heads/main" } },
-            "queued_at": START_SECS,
-        }]);
+        let old_entry = |id: u64, repo: &str, ref_name: &str| {
+            serde_json::json!({
+                "id": id,
+                "spindle": SPINDLE,
+                "repo": repo,
+                "ref_name": ref_name,
+                "body": { "event": { "ref": ref_name } },
+                "queued_at": START_SECS,
+            })
+        };
+        let old = serde_json::json!([
+            old_entry(6, "did:plc:stuck", "refs/heads/stuck"),
+            old_entry(7, "did:plc:squid", "refs/heads/main"),
+        ]);
         std::fs::write(dir.path().join(FILE), old.to_string()).unwrap();
         let outbox = outbox(dir.path());
-        assert_eq!(queued_refs(&outbox), ["refs/heads/main"]);
         let due = outbox.claim_due(Instant::now(), UnixSeconds::new(START_SECS));
-        assert_eq!(due[0].id, 7);
+        assert_eq!(
+            refs(&due),
+            ["refs/heads/stuck", "refs/heads/main"],
+            "a stuck head from before the restart doesn't hold up the other repo"
+        );
         assert_eq!(outbox.inner.lock().unwrap().next_id, 8);
+    }
+
+    #[test]
+    fn only_an_answer_from_the_spindle_itself_is_about_the_event() {
+        let kind = |error: AtprotoError| Failure::from(error).kind;
+        for (status, expected) in [
+            (500, Kind::Refused),
+            (501, Kind::Refused),
+            (502, Kind::Unreachable),
+            (503, Kind::Unreachable),
+            (504, Kind::Unreachable),
+            (408, Kind::Unreachable),
+            (429, Kind::Unreachable),
+            (400, Kind::Rejected),
+            (404, Kind::Rejected),
+        ] {
+            assert_eq!(answered(status).kind, expected, "status {status}");
+        }
+        let document_gone = knot_atproto::ResolveError::Status {
+            status: HttpStatus::new(404),
+        };
+        assert_eq!(kind(document_gone.into()), Kind::Unreachable);
+        let timeout = NetworkError::Timeout("slow".to_string());
+        assert_eq!(kind(timeout.into()), Kind::Unreachable);
+    }
+
+    #[test]
+    fn an_unreachable_spindle_holds_all_its_repos_and_gives_up_on_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = Outbox::open(
+            dir.path(),
+            OutboxLimits {
+                give_up_after: 2,
+                ..limits()
+            },
+        );
+        enqueue_repo(&outbox, SPINDLE, "did:plc:a", &["refs/heads/a"], START_SECS);
+        enqueue(&outbox, OTHER, "refs/heads/elsewhere", START_SECS);
+        let (mut now, wall) = (Instant::now(), UnixSeconds::new(START_SECS));
+
+        let first = outbox.claim_due(now, wall);
+        outbox.settle(&first[0], Err(Failure::unreachable("down")), now);
+        outbox.settle(&first[1], Ok(None), now);
+        enqueue_repo(&outbox, SPINDLE, "did:plc:b", &["refs/heads/b"], START_SECS);
+        assert!(
+            outbox.claim_due(now, wall).is_empty(),
+            "b waits on the spindle too"
+        );
+        for _ in 0..10 {
+            now = outbox.next_retry(now).unwrap();
+            for entry in outbox.claim_due(now, wall) {
+                outbox.settle(&entry, Err(Failure::unreachable("down")), now);
+            }
+        }
+        assert_eq!(queued_refs(&outbox), ["refs/heads/a", "refs/heads/b"]);
+    }
+
+    #[test]
+    fn a_spindle_refusing_everything_holds_each_repo_back_alone_and_gives_up_on_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = Outbox::open(
+            dir.path(),
+            OutboxLimits {
+                give_up_after: 2,
+                ..limits()
+            },
+        );
+        enqueue_repo(&outbox, SPINDLE, "did:plc:a", &["refs/heads/a"], START_SECS);
+        let (t0, wall) = (Instant::now(), UnixSeconds::new(START_SECS));
+        let a = outbox.claim_due(t0, wall);
+        outbox.settle(&a[0], Err(answered(500)), t0);
+
+        enqueue_repo(&outbox, SPINDLE, "did:plc:b", &["refs/heads/b"], START_SECS);
+        let b = outbox.claim_due(t0, wall);
+        assert_eq!(refs(&b), ["refs/heads/b"], "a's refusal doesn't hold up b");
+        outbox.settle(&b[0], Err(answered(500)), t0);
+
+        let mut now = t0;
+        for _ in 0..10 {
+            now = outbox.next_retry(now).unwrap();
+            for entry in outbox.claim_due(now, wall) {
+                outbox.settle(&entry, Err(answered(500)), now);
+            }
+        }
+        assert_eq!(
+            queued_refs(&outbox),
+            ["refs/heads/a", "refs/heads/b"],
+            "nothing went through, so it may be the spindle and not the repos"
+        );
+    }
+
+    #[test]
+    fn a_push_event_the_spindle_keeps_refusing_while_taking_others_is_given_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = Outbox::open(
+            dir.path(),
+            OutboxLimits {
+                give_up_after: 3,
+                ..limits()
+            },
+        );
+        let stuck = "did:plc:stuck";
+        enqueue_repo(
+            &outbox,
+            SPINDLE,
+            stuck,
+            &["refs/heads/1", "refs/heads/2"],
+            START_SECS,
+        );
+        enqueue_repo(
+            &outbox,
+            SPINDLE,
+            "did:plc:squid",
+            &["refs/heads/a"],
+            START_SECS,
+        );
+        let (t0, wall) = (Instant::now(), UnixSeconds::new(START_SECS));
+
+        let first = outbox.claim_due(t0, wall);
+        outbox.settle(&first[0], Err(answered(500)), t0);
+        outbox.settle(&first[1], Ok(None), t0);
+        let mut now = t0;
+        for _ in 0..2 {
+            now = outbox.next_retry(now).unwrap();
+            let retry = outbox.claim_due(now, wall);
+            assert_eq!(refs(&retry), ["refs/heads/1"]);
+            outbox.settle(&retry[0], Err(answered(500)), now);
+        }
+        assert_eq!(queued_refs(&outbox), ["refs/heads/2"]);
+        let next = outbox.claim_due(now, wall);
+        assert_eq!(
+            refs(&next),
+            ["refs/heads/2"],
+            "the repo's next event starts over"
+        );
+        outbox.settle(&next[0], Err(answered(500)), now);
+        assert_eq!(queued_refs(&outbox), ["refs/heads/2"]);
+    }
+
+    #[test]
+    fn a_repo_the_spindle_times_out_on_doesnt_pause_its_other_repos() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = Outbox::open(
+            dir.path(),
+            OutboxLimits {
+                give_up_after: 3,
+                ..limits()
+            },
+        );
+        enqueue_repo(
+            &outbox,
+            SPINDLE,
+            "did:plc:slow",
+            &["refs/heads/slow"],
+            START_SECS,
+        );
+        enqueue(&outbox, SPINDLE, "refs/heads/a", START_SECS);
+        let (t0, wall) = (Instant::now(), UnixSeconds::new(START_SECS));
+        let secs = Duration::from_secs;
+
+        let first = outbox.claim_due(t0, wall);
+        outbox.settle(&first[1], Ok(None), t0 + secs(1));
+        outbox.settle(&first[0], Err(answered(504)), t0 + secs(2));
+        enqueue(&outbox, SPINDLE, "refs/heads/b", START_SECS);
+        let next = outbox.claim_due(t0 + secs(2), wall);
+        assert_eq!(refs(&next), ["refs/heads/b"], "the spindle isn't paused");
+        outbox.settle(&next[0], Ok(None), t0 + secs(2));
+
+        let mut now = t0 + secs(2);
+        for _ in 0..2 {
+            now = outbox.next_retry(now).unwrap();
+            let retry = outbox.claim_due(now, wall);
+            assert_eq!(refs(&retry), ["refs/heads/slow"]);
+            outbox.settle(&retry[0], Err(Failure::unreachable("timed out")), now);
+        }
+        assert!(
+            outbox.queued().is_empty(),
+            "the slow repo's event is given up"
+        );
+    }
+
+    #[test]
+    fn a_repo_isnt_charged_for_the_time_its_spindle_was_down() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = Outbox::open(
+            dir.path(),
+            OutboxLimits {
+                give_up_after: 2,
+                ..limits()
+            },
+        );
+        enqueue_repo(&outbox, SPINDLE, "did:plc:a", &["refs/heads/a"], START_SECS);
+        enqueue_repo(&outbox, SPINDLE, "did:plc:b", &["refs/heads/b"], START_SECS);
+        let (mut now, wall) = (Instant::now(), UnixSeconds::new(START_SECS));
+        for _ in 0..5 {
+            for entry in outbox.claim_due(now, wall) {
+                outbox.settle(&entry, Err(Failure::unreachable("down")), now);
+            }
+            now = outbox.next_retry(now).unwrap();
+        }
+        let back = outbox.claim_due(now, wall);
+        assert_eq!(refs(&back), ["refs/heads/a", "refs/heads/b"]);
+        outbox.settle(&back[1], Ok(None), now);
+        outbox.settle(&back[0], Err(answered(500)), now);
+        assert_eq!(queued_refs(&outbox), ["refs/heads/a"]);
+    }
+
+    #[test]
+    fn a_repos_next_event_doesnt_inherit_a_dropped_ones_failures() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = Outbox::open(
+            dir.path(),
+            OutboxLimits {
+                give_up_after: 3,
+                ..limits()
+            },
+        );
+        let stuck = "did:plc:stuck";
+        enqueue_repo(
+            &outbox,
+            SPINDLE,
+            stuck,
+            &["refs/heads/1", "refs/heads/2"],
+            START_SECS,
+        );
+        enqueue(&outbox, SPINDLE, "refs/heads/a", START_SECS);
+        let (t0, wall) = (Instant::now(), UnixSeconds::new(START_SECS));
+
+        let first = outbox.claim_due(t0, wall);
+        outbox.settle(&first[0], Err(answered(500)), t0);
+        outbox.settle(&first[1], Ok(None), t0);
+        let now = outbox.next_retry(t0).unwrap();
+        let retry = outbox.claim_due(now, wall);
+        outbox.settle(&retry[0], Err(answered(500)), now);
+        let now = outbox.next_retry(now).unwrap();
+        let rejected = outbox.claim_due(now, wall);
+        outbox.settle(&rejected[0], Err(answered(404)), now);
+
+        let next = outbox.claim_due(now, wall);
+        assert_eq!(refs(&next), ["refs/heads/2"], "no wait left over from 1");
+        outbox.settle(&next[0], Err(answered(500)), now);
+        assert_eq!(queued_refs(&outbox), ["refs/heads/2"], "nor its attempts");
+    }
+
+    #[test]
+    fn a_full_repo_evicts_its_oldest_event_that_isnt_in_flight() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = Outbox::open(
+            dir.path(),
+            OutboxLimits {
+                max_per_repo: 2,
+                ..limits()
+            },
+        );
+        enqueue_all(
+            &outbox,
+            SPINDLE,
+            &["refs/heads/1", "refs/heads/2"],
+            START_SECS,
+        );
+        let (t0, wall) = (Instant::now(), UnixSeconds::new(START_SECS));
+        let first = outbox.claim_due(t0, wall);
+        enqueue(&outbox, SPINDLE, "refs/heads/3", START_SECS);
+        assert_eq!(queued_refs(&outbox), ["refs/heads/1", "refs/heads/3"]);
+        outbox.settle(&first[0], Ok(None), t0);
+        assert_eq!(refs(&outbox.claim_due(t0, wall)), ["refs/heads/3"]);
+    }
+
+    #[test]
+    fn a_claimed_event_outlives_its_age_until_it_settles() {
+        let dir = tempfile::tempdir().unwrap();
+        let outbox = outbox(dir.path());
+        enqueue_all(
+            &outbox,
+            SPINDLE,
+            &["refs/heads/1", "refs/heads/2"],
+            START_SECS,
+        );
+        let t0 = Instant::now();
+        outbox.claim_due(t0, UnixSeconds::new(START_SECS));
+        assert!(
+            outbox
+                .claim_due(t0, UnixSeconds::new(START_SECS + 1_000))
+                .is_empty()
+        );
+        assert_eq!(queued_refs(&outbox), ["refs/heads/1"]);
+    }
+
+    #[test]
+    fn an_outbox_over_lowered_limits_shrinks_back_under_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let flood = [
+            "refs/heads/1",
+            "refs/heads/2",
+            "refs/heads/3",
+            "refs/heads/4",
+        ];
+        enqueue_all(&outbox(dir.path()), SPINDLE, &flood, START_SECS);
+        let reopened = Outbox::open(
+            dir.path(),
+            OutboxLimits {
+                max_per_repo: 2,
+                ..limits()
+            },
+        );
+        enqueue(&reopened, SPINDLE, "refs/heads/5", START_SECS);
+        assert_eq!(queued_refs(&reopened), ["refs/heads/4", "refs/heads/5"]);
     }
 
     #[test]
@@ -859,13 +1276,13 @@ mod tests {
         enqueue(&outbox, SPINDLE, "refs/heads/main", START_SECS);
         let (t0, wall) = (Instant::now(), UnixSeconds::new(START_SECS));
         let first = outbox.claim_due(t0, wall);
-        outbox.settle(&first[0], Err(Failure::transient("down")), t0);
+        outbox.settle(&first[0], Err(Failure::unreachable("down")), t0);
         let retry_at = t0 + Duration::from_secs(1);
-        assert_eq!(outbox.next_retry(), Some(retry_at));
+        assert_eq!(outbox.next_retry(t0), Some(retry_at));
 
         assert_eq!(outbox.claim_due(retry_at, wall).len(), 1);
         assert_eq!(
-            outbox.next_retry(),
+            outbox.next_retry(retry_at),
             None,
             "a past instant would wake run() in a loop until the delivery returns"
         );
@@ -961,11 +1378,7 @@ mod tests {
             let entry = outbox
                 .claim_due(Instant::now(), UnixSeconds::new(START_SECS))
                 .remove(0);
-            let failure = Failure::from(AtprotoError::NotifyEvent {
-                spindle: spindle(SPINDLE),
-                status: HttpStatus::new(status),
-            });
-            outbox.settle(&entry, Err(failure), Instant::now());
+            outbox.settle(&entry, Err(answered(status)), Instant::now());
             assert_eq!(outbox.queued().len() == 1, kept, "status {status}");
         }
     }
@@ -975,10 +1388,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let outbox = outbox(dir.path());
         let (t0, wall) = (Instant::now(), UnixSeconds::new(START_SECS));
-        let backoff_len = || outbox.inner.lock().unwrap().backoff.len();
+        let backoff_len = || {
+            let inner = outbox.inner.lock().unwrap();
+            inner.backoff.len() + inner.spindles.len()
+        };
         enqueue(&outbox, SPINDLE, "refs/heads/expires", START_SECS);
         let entry = outbox.claim_due(t0, wall).remove(0);
-        outbox.settle(&entry, Err(Failure::transient("down")), t0);
+        outbox.settle(&entry, Err(Failure::unreachable("down")), t0);
         assert_eq!(backoff_len(), 1);
         outbox.claim_due(t0, UnixSeconds::new(START_SECS + 1_000));
         assert_eq!(backoff_len(), 0, "expiry took its last entry");
@@ -997,13 +1413,13 @@ mod tests {
         let (t0, wall) = (Instant::now(), UnixSeconds::new(START_SECS));
         enqueue(&outbox, SPINDLE, "refs/heads/old", START_SECS);
         let entry = outbox.claim_due(t0, wall).remove(0);
-        outbox.settle(&entry, Err(Failure::transient("down")), t0);
+        outbox.settle(&entry, Err(Failure::unreachable("down")), t0);
         enqueue_all(
             &outbox,
             OTHER,
             &["refs/heads/1", "refs/heads/2"],
             START_SECS,
         );
-        assert!(outbox.inner.lock().unwrap().backoff.is_empty());
+        assert!(outbox.inner.lock().unwrap().spindles.is_empty());
     }
 }
