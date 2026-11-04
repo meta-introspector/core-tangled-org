@@ -14,7 +14,10 @@
 	import { hang } from "#storybook/respond.ts";
 	import Reactions from "#lib/components/reaction/Reactions.svelte";
 	import ReactorList from "#lib/components/reaction/ReactorList.svelte";
-	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
+	import {
+		ORDERED_REACTION_KINDS,
+		type ReactionGroup
+	} from "#lib/components/reaction/reactions.ts";
 	import Modal from "#lib/components/ui/Modal.svelte";
 
 	const { Story } = defineMeta({
@@ -47,6 +50,39 @@
 			viewerReaction: mine
 		},
 		reactions[1]
+	];
+
+	const longHandles = [
+		"bartholomew-fitzgerald.northwind-industries-holdings.example.com",
+		"aleksandra-wisniewska-kowalczyk.bsky.social",
+		"jo.tngl.sh",
+		"handle.invalid",
+		"nguyễn-thị-minh-khai.example.vn"
+	];
+
+	const worstCase: ReactionGroup[] = ORDERED_REACTION_KINDS.map((kind, k) => {
+		const others = Array.from({ length: k === 0 ? 92 - 7 : 1 }, (_, i) => ({
+			did: `did:plc:${kind.codePointAt(0)}x${i}`,
+			handle: longHandles[(i + k) % longHandles.length]
+		}));
+		const users = [{ did: "did:plc:alice", handle: "alice.tngl.sh" }, ...others];
+		return {
+			kind,
+			count: users.length,
+			users,
+			isReacted: true,
+			viewerReaction: { ...mine, uri: `${mine.uri}${k}` }
+		};
+	});
+
+	const oneReaction: ReactionGroup[] = [
+		{
+			kind: "👀",
+			count: 1,
+			users: [{ did: "did:plc:alice", handle: "alice.tngl.sh" }],
+			isReacted: true,
+			viewerReaction: mine
+		}
 	];
 
 	const chipReacts = async ({ canvas }: PlayContext) => {
@@ -128,6 +164,24 @@
 
 <Story name="Signed in" parameters={{ auth: true }} asChild>
 	<Reactions {reactions} {subjectUri} />
+</Story>
+
+<Story name="Summary" parameters={{ auth: true }} asChild>
+	<Reactions reactions={withMine} {subjectUri} summarize="always" />
+</Story>
+
+<Story name="Summary with one reaction" parameters={{ auth: true }} asChild>
+	<Reactions reactions={oneReaction} {subjectUri} summarize="always" />
+</Story>
+
+<Story name="Summary with every kind and long handles" parameters={{ auth: true }} asChild>
+	<Reactions reactions={worstCase} {subjectUri} summarize="always" />
+</Story>
+
+<Story name="Summary right to left" parameters={{ auth: true }} asChild>
+	<div dir="rtl">
+		<Reactions reactions={withMine} {subjectUri} summarize="always" />
+	</div>
 </Story>
 
 <Story name="Reactor drawer" asChild>
