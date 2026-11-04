@@ -4,11 +4,14 @@ import { mainSchema as updateHandleSchema } from "@atcute/atproto/types/identity
 import type { Handle } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createClient } from "#lib/auth/agent.ts";
-import type { Permission } from "#lib/auth/scopes.ts";
+import { missingPermissions, type Permission } from "#lib/auth/scopes.ts";
 import { clear } from "#lib/api/cache.ts";
 import { sentence } from "#lib/format.ts";
 
-export const HANDLE_PERMISSION: Permission = { resource: "identity", attr: "handle" };
+const HANDLE_PERMISSION: Permission = { resource: "identity", attr: "handle" };
+
+export const canChangeHandle = (agent: OAuthUserAgent): boolean =>
+	missingPermissions(agent.session.token.scope, [HANDLE_PERMISSION]).length === 0;
 
 export const handleDomains = async (agent: OAuthUserAgent): Promise<string[]> => {
 	const { availableUserDomains } = await ok(createClient(agent).call(describeServerSchema, {}));
