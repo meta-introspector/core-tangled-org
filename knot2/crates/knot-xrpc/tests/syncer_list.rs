@@ -189,3 +189,87 @@ async fn a_client_can_neither_create_nor_delete_the_syncer_list() {
     assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
     assert_eq!(listed(&world, &hidden), vec![common::bobbin().to_string()]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dropping_a_syncer_ends_its_lease_and_tells_it_at_once() {
+    const LAPSED: &str = "org.tangled.knot.notifyLeaseLapsed";
+    let bobbin = knot_types::Did::new_owned(common::bobbin().as_str()).unwrap();
+    let deliberi_did = knot_types::Did::new_owned(deliberi()).unwrap();
+    let defaults = vec![
+        declared(bobbin.as_str(), &[DESCRIBE]),
+        declared(deliberi(), &[DESCRIBE]),
+    ];
+    let world = World::declaring_administered(Syncers::new(defaults).unwrap());
+    world.publish_service(&bobbin, "#tangled_syncer", "https://bobbin.example");
+    world.publish_service(&deliberi_did, "#tangled_syncer", "https://deliberi.example");
+    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
+    let hidden = create_repo(&world, "vault", true).await;
+    let (status, answer) = write_as(
+        &world,
+        "org.tangled.space.refreshLease",
+        &owner(),
+        &hidden,
+        json!({ "repo": hidden }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let mut memory = knot_xrpc::notify::SweepMemory::default();
+    knot_xrpc::notify::sweep(&world.state, &mut memory).await;
+
+    let wanted = json!([{ "did": deliberi(), "lxm": [DESCRIBE] }]);
+    let (status, answer) = put_syncers(&world, &owner(), &hidden, wanted).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+
+    let index = &world.state.index;
+    let now = world.state.now();
+    let (bobbin, deliberi) = (
+        ServiceDid::from(common::bobbin()),
+        ServiceDid::new(deliberi()).unwrap(),
+    );
+    assert_eq!(index.lease_expiry(&hidden, &bobbin, now), None);
+    assert!(index.lease_expiry(&hidden, &deliberi, now).is_some());
+    let sent = lapses(&world).await;
+    assert_eq!(sent.len(), 1, "only bobbin was dropped");
+    assert_eq!(
+        sent[0].url.as_str(),
+        format!("https://bobbin.example/xrpc/{LAPSED}")
+    );
+    assert_eq!(sent[0].body, json!({ "spaces": [hidden] }));
+
+    knot_xrpc::notify::sweep(&world.state, &mut memory).await;
+    let (status, _) = put_syncers(&world, &owner(), &hidden, json!([])).await;
+    assert_eq!(status, StatusCode::OK);
+    let sent = lapses(&world).await;
+    assert_eq!(
+        sent.len(),
+        1,
+        "the sweep didn't tell bobbin twice, deliberi heard once"
+    );
+    assert_eq!(
+        sent[0].url.as_str(),
+        format!("https://deliberi.example/xrpc/{LAPSED}")
+    );
+}
+
+// a list edit is a write every leased syncer hears, only lapses count here.
+// waits a bit past the first lapse in case a second one follows
+async fn lapses(world: &World) -> Vec<common::Sent> {
+    let notices = |world: &World| {
+        world
+            .sent()
+            .into_iter()
+            .filter(|sent| sent.url.path() == "/xrpc/org.tangled.knot.notifyLeaseLapsed")
+    };
+    let mut sent = Vec::new();
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while sent.is_empty() {
+            sent.extend(notices(world));
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("a syncer hears a lapse");
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    sent.extend(notices(world));
+    sent
+}

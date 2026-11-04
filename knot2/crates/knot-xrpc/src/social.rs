@@ -2794,6 +2794,7 @@ async fn syncers_put<H: HttpTransport, C: Clock>(
     on_repo(state, session, move |ledger, cx| {
         let address = syncers_address();
         let (object, live) = standing(ledger, &address)?;
+        let dropped = dropped_syncers(ledger, &syncers);
         let record = SyncersRecord::new(syncers, live.created_at(), cx.actor().clone())?.body()?;
         let produces = record.cid();
         if live.version() == Some(produces) && from == produces {
@@ -2819,9 +2820,35 @@ async fn syncers_put<H: HttpTransport, C: Clock>(
             },
         )?;
         refresh_syncers(ledger)?;
+        for (syncer, leased) in dropped {
+            ledger.state.index.drop_lease(ledger.repo(), &syncer);
+            if leased {
+                ledger.state.notify.dropped(&syncer, ledger.repo().clone());
+            }
+        }
         Ok(wrote(ledger.repo(), &address, produces, &head).by(tip))
     })
     .await
+}
+
+// read before the write because the index forgets dropped syncers after it
+fn dropped_syncers<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    kept: &Syncers,
+) -> Vec<(ServiceDid, bool)> {
+    let index = &ledger.state.index;
+    index
+        .syncers_of(ledger.repo())
+        .ready_or_default()
+        .iter()
+        .filter(|syncer| kept.get(&syncer.did().into()).is_none())
+        .map(|syncer| {
+            let leased = index
+                .lease_expiry(ledger.repo(), syncer.did(), ledger.now)
+                .is_some();
+            (syncer.did().clone(), leased)
+        })
+        .collect()
 }
 
 #[derive(Deserialize)]

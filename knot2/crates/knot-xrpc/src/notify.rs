@@ -167,6 +167,10 @@ impl NotifyQueue {
         let _ = self.notices.send(Notice::LeaseLapsed { syncer, repos });
     }
 
+    pub(crate) fn dropped(&self, syncer: &ServiceDid, repo: RepoDid) {
+        self.lease_lapsed(syncer.clone(), vec![repo]);
+    }
+
     // finished deliveries plus notices nobody got so tests can wait on it instead of sleeping
     pub fn settled(&self) -> usize {
         self.settled.load(Ordering::SeqCst)
@@ -345,7 +349,7 @@ fn write_covered(
     crate::plc::store(&meta, &covered_ref(), Some(&pairs)).map_err(|error| error.to_string())
 }
 
-// public repos are still readable and deleted ones already got their own notice
+// public repos don't lapse, and deleted or dropped ones were already told
 fn lapse_notice_for(state: &XrpcState<impl HttpTransport, impl Clock>, pair: &Covered) -> bool {
     state.index.visibility_of(&pair.space) == Resolved::Ready(Some(Visibility::Private))
         && listed_on(state, &pair.space).contains(&pair.syncer)
