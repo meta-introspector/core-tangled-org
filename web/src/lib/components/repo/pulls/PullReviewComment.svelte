@@ -31,6 +31,8 @@
 	interface Props {
 		comment: CommentView;
 		active?: boolean;
+		// interdiff use change-id pins
+		preferChangeId?: boolean;
 		reactions?: ReactionGroup[];
 		knot?: KnotOrigin;
 		markup: MarkupContext;
@@ -46,6 +48,7 @@
 	let {
 		comment,
 		active = false,
+		preferChangeId = false,
 		reactions,
 		knot,
 		markup,
@@ -132,8 +135,10 @@
 						class="py-2xs typography-monospace-small font-normal {active
 							? ''
 							: 'text-foreground-subtle'}"
-						>{comment.embed.change?.slice(0, 8) ??
-							comment.embed.commit.slice(0, 8)}</Tag
+						>{((preferChangeId && comment.embed.change) || comment.embed.commit).slice(
+							0,
+							8
+						)}</Tag
 					>
 				</span>
 			{/if}

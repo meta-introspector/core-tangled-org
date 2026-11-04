@@ -1369,6 +1369,7 @@
 											{comments}
 											{commits}
 											filter={commentFilter}
+											preferChangeId={view.mode === "interdiff"}
 											knot={data.repo.knot ? knot : undefined}
 											onUpdateComment={updateComment}
 											onDeleteComment={removeComment}
