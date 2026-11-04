@@ -28,7 +28,7 @@ export type QueryToken =
 			known: boolean;
 	  });
 
-export const QUALIFIERS = ["is", "label", "author", "sort"] as const;
+export const QUALIFIERS = ["is", "label", "author", "assignee", "sort"] as const;
 export type QualifierKey = (typeof QUALIFIERS)[number];
 
 const isSpace = (ch: string | undefined) => ch !== undefined && /\s/.test(ch);
@@ -149,6 +149,7 @@ export const valueProblem = (key: QualifierKey, value: string): string | null =>
 				return SORT_VALUES.has(v);
 			case "label":
 			case "author":
+			case "assignee":
 				return true;
 		}
 	})();
@@ -204,25 +205,33 @@ export const quoteValue = (value: string): string =>
 
 export const DEFAULT_QUERY = "is:open";
 
-/** replaces author handles with dids and returns the handles that did not resolve */
-export const resolveAuthors = async (
+const HANDLE_KEYS = new Set(["author", "assignee"]);
+
+export interface UnresolvedHandle {
+	key: string;
+	handle: string;
+}
+
+export const resolveHandles = async (
 	query: string,
 	resolve: (handle: string) => Promise<string | undefined>
-): Promise<{ query: string; unresolved: string[] }> => {
+): Promise<{ query: string; unresolved: UnresolvedHandle[] }> => {
 	const handles = tokenize(query)
 		.flatMap((token) =>
-			token.kind === "qualifier" && token.key === "author" ? token.values : []
+			token.kind === "qualifier" && HANDLE_KEYS.has(token.key)
+				? token.values.map((value) => ({ key: token.key, value }))
+				: []
 		)
-		.map((value) => ({ value, handle: normalizeHandle(value.text) }))
+		.map(({ key, value }) => ({ key, value, handle: normalizeHandle(value.text) }))
 		.filter(({ handle }) => handle !== "" && !handle.startsWith("did:"));
 	const dids = await Promise.all(handles.map(({ handle }) => resolve(handle)));
-	const unresolved: string[] = [];
+	const unresolved: UnresolvedHandle[] = [];
 	let out = "";
 	let cursor = 0;
-	handles.forEach(({ value, handle }, index) => {
+	handles.forEach(({ key, value, handle }, index) => {
 		const did = dids[index];
 		if (!did) {
-			unresolved.push(handle);
+			unresolved.push({ key, handle });
 			return;
 		}
 		out += query.slice(cursor, value.start) + did;
@@ -257,6 +266,8 @@ export interface Suggestion {
 	hint?: string;
 	/** a key keeps the caret after the colon */
 	kind: "key" | "value";
+	preselect?: boolean;
+	avatar?: string;
 }
 
 export interface Suggestions {
@@ -268,6 +279,8 @@ export interface Suggestions {
 export interface ValueOption {
 	value: string;
 	hint?: string;
+	preselect?: boolean;
+	avatar?: string;
 }
 
 export interface QueryDialect<K extends string = string> {
@@ -281,12 +294,19 @@ const KEY_HINTS: Record<QualifierKey, string> = {
 	is: "state",
 	label: "label name",
 	author: "handle or did",
+	assignee: "handle or did",
 	sort: "order"
 };
 
 export interface SuggestContext {
 	labels?: readonly string[];
 	isPull?: boolean;
+	viewer?: Viewer;
+}
+
+export interface Viewer {
+	did: string;
+	handle: string;
 }
 
 export const SORT_OPTIONS: ValueOption[] = [
@@ -308,6 +328,17 @@ const valuesFor = (key: QualifierKey, ctx: SuggestContext): ValueOption[] => {
 			return SORT_OPTIONS;
 		case "author":
 			return [];
+		case "assignee":
+			return ctx.viewer
+				? [
+						{
+							value: ctx.viewer.handle,
+							hint: "you",
+							preselect: true,
+							avatar: ctx.viewer.did
+						}
+					]
+				: [];
 	}
 };
 
@@ -361,11 +392,13 @@ export const suggest = (
 				!taken.has(v.toLowerCase())
 		)
 		.slice(0, MAX_SUGGESTIONS)
-		.map(({ value: v, hint }) => ({
+		.map(({ value: v, hint, preselect, avatar }) => ({
 			label: v,
 			insert: quoteValue(v),
 			hint,
-			kind: "value" as const
+			kind: "value" as const,
+			preselect,
+			avatar
 		}));
 	return items.length > 0 ? { from: value.start, to: value.end, items } : null;
 };

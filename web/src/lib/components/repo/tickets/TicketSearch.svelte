@@ -31,6 +31,7 @@
 		{label}
 		{labels}
 		{isPull}
+		viewer={page.data.auth ?? undefined}
 		error={value.trim() === query.trim() ? error : null}
 		resetTo={DEFAULT_QUERY}
 		onclear={() => void reset()}

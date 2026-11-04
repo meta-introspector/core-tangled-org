@@ -5,7 +5,7 @@ import {
 	labelQuery,
 	queryFromUrl,
 	quoteValue,
-	resolveAuthors,
+	resolveHandles,
 	statesOf,
 	suggest,
 	tokenize,
@@ -187,6 +187,29 @@ describe("suggest", () => {
 		expect(accept("is:o kelp", s, s.items[0]).query).toBe("is:open kelp");
 	});
 
+	it("preselects the signed in account for assignee", () => {
+		const viewer = { did: "did:plc:eti", handle: "eti.tf" };
+		const s = suggest("assignee:", 9, { viewer })!;
+		expect(s.items).toEqual([
+			{
+				label: "eti.tf",
+				insert: "eti.tf",
+				hint: "you",
+				kind: "value",
+				preselect: true,
+				avatar: "did:plc:eti"
+			}
+		]);
+		expect(accept("assignee:", s, s.items[0])).toEqual({
+			query: "assignee:eti.tf ",
+			caret: 16
+		});
+		expect(suggest("assignee:e", 10, { viewer })!.items[0].label).toBe("eti.tf");
+		expect(suggest("assignee:x", 10, { viewer })).toBeNull();
+		expect(suggest("assignee:", 9)).toBeNull();
+		expect(suggest("author:", 7, { viewer })).toBeNull();
+	});
+
 	it("stays quiet inside phrases, unknown keys and exact matches", () => {
 		expect(suggest(`"kelp`, 3)).toBeNull();
 		expect(suggest("foo:b", 5)).toBeNull();
@@ -195,23 +218,32 @@ describe("suggest", () => {
 	});
 });
 
-describe("resolveAuthors", () => {
+describe("resolveHandles", () => {
 	const dids: Record<string, string> = { "alice.tngl.sh": "did:plc:alice" };
 	const resolve = async (handle: string) => dids[handle];
 
 	it("swaps handles for dids and keeps the rest", async () => {
 		expect(
-			await resolveAuthors("kelp author:@alice.tngl.sh,did:plc:bob is:open", resolve)
+			await resolveHandles("kelp author:@alice.tngl.sh,did:plc:bob is:open", resolve)
 		).toEqual({
 			query: "kelp author:did:plc:alice,did:plc:bob is:open",
 			unresolved: []
 		});
 	});
 
+	it("swaps assignee handles too", async () => {
+		expect(
+			await resolveHandles("-assignee:alice.tngl.sh author:ghost.tngl.sh", resolve)
+		).toEqual({
+			query: "-assignee:did:plc:alice author:ghost.tngl.sh",
+			unresolved: [{ key: "author", handle: "ghost.tngl.sh" }]
+		});
+	});
+
 	it("reports handles that do not resolve", async () => {
-		expect(await resolveAuthors("-author:ghost.tngl.sh", resolve)).toEqual({
+		expect(await resolveHandles("-author:ghost.tngl.sh", resolve)).toEqual({
 			query: "-author:ghost.tngl.sh",
-			unresolved: ["ghost.tngl.sh"]
+			unresolved: [{ key: "author", handle: "ghost.tngl.sh" }]
 		});
 	});
 });
