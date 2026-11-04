@@ -38,6 +38,7 @@
 		commits: CommitSummary[];
 		pipelineStatuses?: Promise<CommitStatuses>;
 		filter?: (commit: CommitSummary) => boolean;
+		preferChangeId?: boolean;
 		onUpdateComment: (edited: CommentView, blobs: Blob[]) => Promise<void>;
 		onDeleteComment: (comment: CommentView) => Promise<void>;
 	}
@@ -53,6 +54,7 @@
 		commits,
 		pipelineStatuses,
 		filter,
+		preferChangeId,
 		onUpdateComment,
 		onDeleteComment
 	}: Props = $props();
@@ -116,6 +118,7 @@
 							onedit={onUpdateComment}
 							ondelete={onDeleteComment}
 							active={group.version === currentVersion}
+							{preferChangeId}
 						/>
 					</div>
 				{/each}
