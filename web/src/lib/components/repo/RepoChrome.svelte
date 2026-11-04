@@ -5,8 +5,7 @@
 	import RepoTabs from "#lib/components/repo/RepoTabs.svelte";
 
 	interface Props {
-		// awaited here, below the layout's boundary, so the navigation is never held
-		repo: RepoInfo | Promise<RepoInfo>;
+		repo: RepoInfo;
 		counts: Promise<RepoCounts> | RepoCounts;
 		viewerStarRkey: Promise<string | null> | string | null;
 		viewerSubscriptionRkey: Promise<string | null> | string | null;
@@ -18,7 +17,7 @@
 	}
 
 	let {
-		repo: repoField,
+		repo,
 		counts,
 		viewerStarRkey,
 		viewerSubscriptionRkey,
@@ -28,8 +27,6 @@
 		activeTab,
 		showTabs = true
 	}: Props = $props();
-
-	const repo = $derived(await repoField);
 </script>
 
 <RepoHeader {repo} {counts} {viewerStarRkey} {viewerSubscriptionRkey} {source} {knotInfo} />

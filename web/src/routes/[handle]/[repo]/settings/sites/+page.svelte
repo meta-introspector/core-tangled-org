@@ -19,7 +19,10 @@
 	} from "#lib/api/sites.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
-	import Pending from "#lib/components/ui/Pending.svelte";
+	import { Skeleton } from "skullet/svelte";
+	import { rethrow } from "#lib/components/ui/rethrow.svelte";
+	import { joined } from "#lib/joined.ts";
+	import { chromeRepo } from "#lib/components/repo/RepoChrome.samples.ts";
 	import Radio from "#lib/components/ui/Radio.svelte";
 	import Select from "#lib/components/ui/Select.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
@@ -40,6 +43,7 @@
 
 	let { data } = $props();
 	const auth = getAuth();
+	const site = $derived(joined(data.repo, data.branches));
 	const sitesUrl = $derived(page.data.publicConfig?.sitesUrl as string | undefined);
 	const owner = $derived(data.access.canAdminister);
 	// sessions signed in before these methods shipped hold no rpc grant and would 403
@@ -189,211 +193,225 @@
 	</div>
 {/snippet}
 
-<Pending>
-	{#snippet skeleton()}
-		<SettingsSkeleton />
-	{/snippet}
-	{@const repo = await data.repo}
-	{@const branchNames = await data.branches}
-	{@const domain = loaded.data?.domain ?? null}
-	{@const config = loaded.data?.config ?? null}
-	{@const deploys = loaded.data?.deploys ?? []}
+<Skeleton
+	data={site}
+	sample={[chromeRepo, []]}
+	label="Loading site settings"
+	errorMessage={rethrow}
+>
+	{#snippet children([repo, branchNames])}
+		{@const domain = loaded.data?.domain ?? null}
+		{@const config = loaded.data?.config ?? null}
+		{@const deploys = loaded.data?.deploys ?? []}
 
-	<SettingsHeader title="Sites">
-		{#snippet action()}
-			{#if owner && domain && loaded.data !== null}
-				<SettingsSaveBar {dirty} saving={save.loading} onreset={reset} onsave={save.run} />
-			{/if}
-		{/snippet}
-	</SettingsHeader>
+		<SettingsHeader title="Sites">
+			{#snippet action()}
+				{#if owner && domain && loaded.data !== null}
+					<SettingsSaveBar
+						{dirty}
+						saving={save.loading}
+						onreset={reset}
+						onsave={save.run}
+					/>
+				{/if}
+			{/snippet}
+		</SettingsHeader>
 
-	<div class="flex w-full flex-col gap-md">
-		<p class="typography-paragraph-regular text-foreground-muted">
-			Serve a static site directly from this repository. Choose a branch and the directory
-			containing your <code class="typography-monospace-regular">index.html</code>.<br />
-			This settings panel is limited to the repository owner (the service itself does not re-verify
-			repository ownership).
-		</p>
-	</div>
-
-	{@const actionError = save.error ?? disable.error ?? redeploy.error}
-
-	{#if ungranted.length > 0}
-		<ErrorAlert label={reauthorize.error} />
-		<SettingsBlock
-			title="Authorize sites"
-			description="Sites access changed after you signed in. Sign in again to grant this session the sites methods, redeploys included."
-		>
-			<Button variant="primary" loading={reauthorize.loading} onclick={reauthorize.run}>
-				Sign in again
-			</Button>
-		</SettingsBlock>
-	{:else if loaded.loading || loaded.data === null}
-		<SettingsList>
-			<SettingsSkeleton />
-		</SettingsList>
-	{:else if !owner}
-		<SettingsEmpty message="The sites settings panel is limited to the repository owner." />
-	{:else if loaded.error}
-		<ErrorAlert label={loaded.error} />
-	{:else if !domain}
 		<div class="flex w-full flex-col gap-md">
-			<SettingsEmpty
-				message="Claim a subdomain for this account before assigning it to repositories."
-			/>
-			<div class="w-fit">
-				<Button href="/settings/sites" icon={ExternalLink}>Claim a domain</Button>
-			</div>
+			<p class="typography-paragraph-regular text-foreground-muted">
+				Serve a static site directly from this repository. Choose a branch and the directory
+				containing your <code class="typography-monospace-regular">index.html</code>.<br />
+				This settings panel is limited to the repository owner (the service itself does not re-verify
+				repository ownership).
+			</p>
 		</div>
-	{:else}
-		<div class="flex w-full flex-col gap-md">
-			{#if actionError}
-				<ErrorAlert label={actionError} />
-			{/if}
-			{#if config}
-				<div class="flex gap-xs">
-					<Tag data-testid="siteLiveTag" data-domain={domain} color="success" icon={Check}
-						>Live at {domain}</Tag
-					>
-					<Button
-						href={`https://${domain}${form.type === "subpath" ? `/${repo.name}` : ""}`}
-					>
-						Open
-					</Button>
-					<Button
-						loading={redeploy.loading}
-						disabled={dirty || busy}
-						onclick={() => redeploy.run()}
-					>
-						Redeploy
-					</Button>
-					{#if redeploy.data}
-						<Tag color="info">Redeploy queued</Tag>
-					{/if}
-				</div>
-			{/if}
 
+		{@const actionError = save.error ?? disable.error ?? redeploy.error}
+
+		{#if ungranted.length > 0}
+			<ErrorAlert label={reauthorize.error} />
+			<SettingsBlock
+				title="Authorize sites"
+				description="Sites access changed after you signed in. Sign in again to grant this session the sites methods, redeploys included."
+			>
+				<Button variant="primary" loading={reauthorize.loading} onclick={reauthorize.run}>
+					Sign in again
+				</Button>
+			</SettingsBlock>
+		{:else if loaded.loading || loaded.data === null}
 			<SettingsList>
-				<SettingsRow title="Branch" description="The branch to deploy the site from." stack>
-					<Select
-						rich
-						bind:value={() => form.branch, (value) => pick({ branch: value })}
-						options={branchChoices(form.branch, branchNames)}
-						label="Branch"
-						searchPlaceholder="Find a branch…"
-						emptyLabel="No branch matches"
-						disabled={busy}
-						class="w-full sm:w-80"
-					/>
-				</SettingsRow>
-
-				<SettingsRow
-					title="Deploy directory"
-					description={[
-						"Path within the repository that contains your index.html.",
-						"Use / for the root, or a subdirectory like /docs."
-					]}
-					stack
-				>
-					<Input
-						data-testid="formDirectory"
-						bind:value={() => form.directory, (value) => pick({ directory: value })}
-						placeholder="/"
-						disabled={busy}
-						class="w-full sm:w-80"
-					/>
-				</SettingsRow>
-
-				<SettingsRow
-					title="Type"
-					description={[
-						"An index site is served at the root of your sites domain.",
-						"A sub-path site is served under the repository name."
-					]}
-					align="start"
-					stack
-				>
-					<div class="flex w-full flex-col gap-xs sm:w-80">
-						{@render siteType("index", "Index site", domain)}
-						{@render siteType("subpath", "Sub-path site", `${domain}/${repo.name}`)}
-					</div>
-				</SettingsRow>
-
+				<SettingsSkeleton />
+			</SettingsList>
+		{:else if !owner}
+			<SettingsEmpty message="The sites settings panel is limited to the repository owner." />
+		{:else if loaded.error}
+			<ErrorAlert label={loaded.error} />
+		{:else if !domain}
+			<div class="flex w-full flex-col gap-md">
+				<SettingsEmpty
+					message="Claim a subdomain for this account before assigning it to repositories."
+				/>
+				<div class="w-fit">
+					<Button href="/settings/sites" icon={ExternalLink}>Claim a domain</Button>
+				</div>
+			</div>
+		{:else}
+			<div class="flex w-full flex-col gap-md">
+				{#if actionError}
+					<ErrorAlert label={actionError} />
+				{/if}
 				{#if config}
+					<div class="flex gap-xs">
+						<Tag
+							data-testid="siteLiveTag"
+							data-domain={domain}
+							color="success"
+							icon={Check}>Live at {domain}</Tag
+						>
+						<Button
+							href={`https://${domain}${form.type === "subpath" ? `/${repo.name}` : ""}`}
+						>
+							Open
+						</Button>
+						<Button
+							loading={redeploy.loading}
+							disabled={dirty || busy}
+							onclick={() => redeploy.run()}
+						>
+							Redeploy
+						</Button>
+						{#if redeploy.data}
+							<Tag color="info">Redeploy queued</Tag>
+						{/if}
+					</div>
+				{/if}
+
+				<SettingsList>
 					<SettingsRow
-						title="Disable site"
-						description="Disables the site for this repository. The site will no longer be served."
+						title="Branch"
+						description="The branch to deploy the site from."
 						stack
 					>
-						<Button
-							variant="danger"
-							icon={Unlink}
-							loading={disable.loading}
+						<Select
+							rich
+							bind:value={() => form.branch, (value) => pick({ branch: value })}
+							options={branchChoices(form.branch, branchNames)}
+							label="Branch"
+							searchPlaceholder="Find a branch…"
+							emptyLabel="No branch matches"
 							disabled={busy}
-							onclick={confirmDisable}
-						>
-							Disable
-						</Button>
+							class="w-full sm:w-80"
+						/>
 					</SettingsRow>
-				{/if}
-			</SettingsList>
 
-			{#if config}
-				<SettingsBlock
-					title="Recent deploys"
-					description="The most recent deploys of this site, newest first."
-					separator
-				>
-					{#if deploys.length === 0}
-						<SettingsEmpty message="No deploys yet" />
-					{:else}
-						<SettingsList>
-							{#each deploys.slice(0, RECENT_DEPLOYS) as deploy, index (index)}
-								<SettingsRow stack>
-									{#snippet label()}
-										<span class="flex min-w-0 flex-col gap-1">
-											<span class="flex items-center gap-2">
-												{#if deploy.status === "success"}
-													<Check
-														class="size-3.5 shrink-0 text-foreground-default"
-														aria-hidden="true"
-													/>
-												{:else}
-													<CircleX
-														class="size-3.5 shrink-0 text-foreground-danger-strong"
-														aria-hidden="true"
-													/>
-												{/if}
-												<span
-													class="typography-monospace-regular text-foreground-default"
-													>{deploy.branch}</span
-												>
-												<Tag color="inset" size="small"
-													>{triggerLabel(deploy.trigger)}</Tag
-												>
-											</span>
-											<span
-												class="typography-paragraph-regular text-foreground-muted"
-											>
-												{deploy.dir} · {localTime(deploy.createdAt)}
-											</span>
-											{#if deploy.error}
-												<span
-													class="typography-paragraph-regular text-foreground-danger-strong"
-													>{deploy.error}</span
-												>
-											{/if}
-										</span>
-									{/snippet}
-								</SettingsRow>
-							{/each}
-						</SettingsList>
+					<SettingsRow
+						title="Deploy directory"
+						description={[
+							"Path within the repository that contains your index.html.",
+							"Use / for the root, or a subdirectory like /docs."
+						]}
+						stack
+					>
+						<Input
+							data-testid="formDirectory"
+							bind:value={() => form.directory, (value) => pick({ directory: value })}
+							placeholder="/"
+							disabled={busy}
+							class="w-full sm:w-80"
+						/>
+					</SettingsRow>
+
+					<SettingsRow
+						title="Type"
+						description={[
+							"An index site is served at the root of your sites domain.",
+							"A sub-path site is served under the repository name."
+						]}
+						align="start"
+						stack
+					>
+						<div class="flex w-full flex-col gap-xs sm:w-80">
+							{@render siteType("index", "Index site", domain)}
+							{@render siteType("subpath", "Sub-path site", `${domain}/${repo.name}`)}
+						</div>
+					</SettingsRow>
+
+					{#if config}
+						<SettingsRow
+							title="Disable site"
+							description="Disables the site for this repository. The site will no longer be served."
+							stack
+						>
+							<Button
+								variant="danger"
+								icon={Unlink}
+								loading={disable.loading}
+								disabled={busy}
+								onclick={confirmDisable}
+							>
+								Disable
+							</Button>
+						</SettingsRow>
 					{/if}
-				</SettingsBlock>
-			{/if}
-		</div>
-	{/if}
-</Pending>
+				</SettingsList>
+
+				{#if config}
+					<SettingsBlock
+						title="Recent deploys"
+						description="The most recent deploys of this site, newest first."
+						separator
+					>
+						{#if deploys.length === 0}
+							<SettingsEmpty message="No deploys yet" />
+						{:else}
+							<SettingsList>
+								{#each deploys.slice(0, RECENT_DEPLOYS) as deploy, index (index)}
+									<SettingsRow stack>
+										{#snippet label()}
+											<span class="flex min-w-0 flex-col gap-1">
+												<span class="flex items-center gap-2">
+													{#if deploy.status === "success"}
+														<Check
+															class="size-3.5 shrink-0 text-foreground-default"
+															aria-hidden="true"
+														/>
+													{:else}
+														<CircleX
+															class="size-3.5 shrink-0 text-foreground-danger-strong"
+															aria-hidden="true"
+														/>
+													{/if}
+													<span
+														class="typography-monospace-regular text-foreground-default"
+														>{deploy.branch}</span
+													>
+													<Tag color="inset" size="small"
+														>{triggerLabel(deploy.trigger)}</Tag
+													>
+												</span>
+												<span
+													class="typography-paragraph-regular text-foreground-muted"
+												>
+													{deploy.dir} · {localTime(deploy.createdAt)}
+												</span>
+												{#if deploy.error}
+													<span
+														class="typography-paragraph-regular text-foreground-danger-strong"
+														>{deploy.error}</span
+													>
+												{/if}
+											</span>
+										{/snippet}
+									</SettingsRow>
+								{/each}
+							</SettingsList>
+						{/if}
+					</SettingsBlock>
+				{/if}
+			</div>
+		{/if}
+	{/snippet}
+</Skeleton>
 
 <Modal bind:open={disableConfirmOpen} title="Disable this site?" titleIcon={Unlink}>
 	<p class="text-foreground-muted">

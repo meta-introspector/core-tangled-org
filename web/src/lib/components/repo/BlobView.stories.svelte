@@ -2,7 +2,7 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor } from "storybook/test";
 	import BlobView from "#lib/components/repo/BlobView.svelte";
-	import BlobSkeleton from "#lib/components/repo/BlobSkeleton.svelte";
+	import { Skeleton } from "skullet/svelte";
 	import {
 		codeBlob,
 		codeLineCount,
@@ -102,7 +102,16 @@
 	}}
 />
 <Story name="Markdown skeleton fixture" asChild>
-	<BlobSkeleton markdown />
+	<Skeleton loading>
+		<BlobView
+			ownerHandle="alice"
+			repoName="tangled"
+			rawHref="/alice/tangled/raw/main/README.md"
+			blob={markdownBlob}
+			markup={{ repo: "alice/tangled", ref: "main", host: "tangled.org" }}
+			language="Markdown"
+		/>
+	</Skeleton>
 </Story>
 
 <Story

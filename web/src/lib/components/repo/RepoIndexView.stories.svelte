@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor, within } from "storybook/test";
+	import type { Settled } from "#lib/api/load.ts";
 	import type { loadRepoIndex } from "#lib/server/repoIndex.ts";
 	import { pipelinesByCommitHash } from "#fixtures/pipelines.ts";
 	import { skeletonIndexContent } from "#lib/components/repo/RepoIndexPanel.samples.ts";
@@ -48,7 +49,7 @@
 		}
 	];
 
-	type IndexData = Awaited<ReturnType<typeof loadRepoIndex>>;
+	type IndexData = Settled<Awaited<ReturnType<typeof loadRepoIndex>>>;
 	type IndexContent = NonNullable<Awaited<IndexData["content"]>>;
 
 	const content: IndexContent = {
@@ -81,7 +82,7 @@
 		streamed: Partial<Pick<IndexData, "languages">> = {}
 	): IndexData => ({
 		ref: "main",
-		content: Promise.resolve({ ...content, ...overrides }),
+		content: { ...content, ...overrides },
 		languages:
 			streamed.languages ??
 			Promise.resolve([
@@ -118,7 +119,7 @@
 		{ languages: Promise.resolve([]) }
 	);
 
-	const noGitData: IndexData = { ...indexData(), content: Promise.resolve(null) };
+	const noGitData: IndexData = { ...indexData(), content: null };
 
 	const { Story } = defineMeta({
 		title: "Repo/RepoIndexView",

@@ -8,10 +8,20 @@
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import Error from "#lib/components/ui/Error.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
-	import ProfileShell from "#lib/components/profile/ProfileShell.svelte";
+	import ProfileChrome from "#lib/components/profile/ProfileChrome.svelte";
+	import UserProfileChrome from "#lib/components/profile/UserProfileChrome.svelte";
+	import OverviewTab from "#lib/components/profile/tabs/OverviewTab.svelte";
+	import {
+		identity as sampleIdentity,
+		profile as sampleProfile,
+		counts as sampleCounts,
+		repos as sampleRepos,
+		activity as sampleActivity
+	} from "#lib/components/profile/ProfileChrome.samples.ts";
+	import { joined } from "#lib/joined.ts";
+	import { Skeleton } from "skullet/svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { profileCard } from "#lib/seo/og.ts";
-	import ProfileChromeSkeleton from "#lib/components/profile/ProfileChromeSkeleton.svelte";
 
 	let { children, data } = $props();
 
@@ -30,6 +40,10 @@
 	const counts = $derived(data.counts);
 	const viewerFollowRkey = $derived(data.viewerFollowRkey);
 	const notJoined = $derived(data.notJoined);
+
+	const shell = $derived(
+		joined(identity, profile, counts, viewerFollowRkey, notJoined, data.moderation)
+	);
 
 	const rawHandle = $derived(decodeURIComponent(page.params.handle ?? ""));
 
@@ -123,29 +137,57 @@
 	</Pending>
 {/if}
 
+{#snippet sampleContent()}
+	<OverviewTab
+		pinned={sampleRepos.slice(0, 4)}
+		activity={sampleActivity}
+		handle={sampleIdentity.handle}
+		actor={sampleIdentity.handle}
+	/>
+{/snippet}
+
+{#snippet profileSkeleton()}
+	<Skeleton loading label="Loading profile">
+		<UserProfileChrome
+			identity={sampleIdentity}
+			profile={sampleProfile}
+			counts={sampleCounts}
+			viewerVouch={null}
+			networkVouches={[]}
+			activeTab="overview"
+			content={sampleContent}
+		/>
+	</Skeleton>
+{/snippet}
+
 <section class="mx-auto w-full max-w-page py-xl max-sm:px-0.5">
 	<!-- remount on navigation, svelte only paints a pending snippet when the boundary is new -->
 	{#key page.params.handle}
-		<Pending>
-			{#snippet skeleton()}
-				<ProfileChromeSkeleton />
-			{/snippet}
+		<Pending skeleton={profileSkeleton}>
 			{#snippet failed(cause: unknown)}
 				{#if isRedirect(cause)}
-					<ProfileChromeSkeleton />
+					{@render profileSkeleton()}
 				{:else}
 					<div class="px-md py-2xl">
 						<Error size="large" label={failureLabel(cause)} />
 					</div>
 				{/if}
 			{/snippet}
-			<ProfileShell
-				{identity}
-				{profile}
-				{counts}
-				{viewerFollowRkey}
-				{notJoined}
-				moderation={data.moderation}
+			{@const [
+				loadedIdentity,
+				loadedProfile,
+				loadedCounts,
+				loadedFollowRkey,
+				loadedNotJoined,
+				loadedModeration
+			] = await shell}
+			<ProfileChrome
+				identity={loadedIdentity}
+				profile={loadedProfile}
+				{loadedCounts}
+				viewerFollowRkey={loadedFollowRkey}
+				notJoined={loadedNotJoined}
+				moderation={loadedModeration}
 				bobbinUrl={data.publicConfig.bobbinUrl}
 				delegationDid={data.publicConfig.delegationDid}
 				{activeTab}

@@ -11,7 +11,6 @@
 	import Toggle from "#lib/components/ui/Toggle.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
-	import Pending from "#lib/components/ui/Pending.svelte";
 	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
 	import SettingsBlock from "#lib/components/settings/SettingsBlock.svelte";
 	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
@@ -69,90 +68,82 @@
 	};
 </script>
 
-<Pending>
-	{#snippet skeleton()}
-		<SettingsSkeleton />
+<SettingsHeader title="Hooks" />
+
+<ErrorAlert label={hooks.error ?? toggle.error ?? remove.error} />
+
+<SettingsBlock
+	description={[
+		"Webhooks allow external services to be notified when certain events happen.",
+		"When the specified events happen, we'll send a POST request to each of the URLs you provide."
+	]}
+>
+	{#snippet action()}
+		<Button
+			data-testid="newWebhook"
+			icon={Plus}
+			disabled={!spindle || !target}
+			href={path(`${base}/hooks/new`)}>New webhook</Button
+		>
 	{/snippet}
 
-	<SettingsHeader title="Hooks" />
-
-	<ErrorAlert label={hooks.error ?? toggle.error ?? remove.error} />
-
-	<SettingsBlock
-		description={[
-			"Webhooks allow external services to be notified when certain events happen.",
-			"When the specified events happen, we'll send a POST request to each of the URLs you provide."
-		]}
-	>
-		{#snippet action()}
-			<Button
-				data-testid="newWebhook"
-				icon={Plus}
-				disabled={!spindle || !target}
-				href={path(`${base}/hooks/new`)}>New webhook</Button
-			>
-		{/snippet}
-
-		{#if !spindle}
-			<SettingsEmpty message="Choose a spindle to configure webhooks" />
-		{:else if hooks.loading}
-			<SettingsSkeleton />
-		{:else if hooks.error}
-			<SettingsEmpty message="Couldn't reach {repo.spindle}" />
-		{:else if (hooks.data ?? []).length === 0}
-			<SettingsEmpty message="No webhooks yet" />
-		{:else}
-			<SettingsList>
-				{#each hooks.data ?? [] as hook (hook.id)}
-					<div
-						data-testid="webhookRow"
-						data-url={hook.url}
-						class="flex w-full flex-col gap-md sm:flex-row sm:items-start sm:justify-between"
-					>
-						<div class="flex min-w-0 flex-col gap-2xs">
-							<CodeChip class="w-fit break-all">{hook.url}</CodeChip>
-							<span
-								class="flex items-center gap-1.5 typography-paragraph-regular text-foreground-muted"
+	{#if !spindle}
+		<SettingsEmpty message="Choose a spindle to configure webhooks" />
+	{:else if hooks.loading}
+		<SettingsSkeleton />
+	{:else if hooks.error}
+		<SettingsEmpty message="Couldn't reach {repo.spindle}" />
+	{:else if (hooks.data ?? []).length === 0}
+		<SettingsEmpty message="No webhooks yet" />
+	{:else}
+		<SettingsList>
+			{#each hooks.data ?? [] as hook (hook.id)}
+				<div
+					data-testid="webhookRow"
+					data-url={hook.url}
+					class="flex w-full flex-col gap-md sm:flex-row sm:items-start sm:justify-between"
+				>
+					<div class="flex min-w-0 flex-col gap-2xs">
+						<CodeChip class="w-fit break-all">{hook.url}</CodeChip>
+						<span
+							class="flex items-center gap-1.5 typography-paragraph-regular text-foreground-muted"
+						>
+							<Eye class="size-3.5 shrink-0" aria-hidden="true" />
+							{hook.events.join(", ")}
+						</span>
+						<span class="typography-paragraph-regular text-foreground-muted">
+							Created <TimeAgo value={hook.createdAt} variant="full" />
+						</span>
+					</div>
+					<div class="flex flex-col items-end gap-md sm:shrink-0">
+						<Toggle
+							data-testid="webhookSwitch"
+							data-url={hook.url}
+							checked={hook.active}
+							disabled={toggle.loading && toggle.args?.[0] === hook.id}
+							aria-label="Enable {hook.url}"
+							onchange={(event) =>
+								void toggle.run(hook.id, event.currentTarget.checked)}
+						/>
+						<div
+							class="flex w-full items-center justify-between gap-xs sm:w-auto sm:justify-end"
+						>
+							<Button icon={Inbox} href={path(`${base}/hooks/${hook.id}/deliveries`)}
+								>Deliveries</Button
 							>
-								<Eye class="size-3.5 shrink-0" aria-hidden="true" />
-								{hook.events.join(", ")}
-							</span>
-							<span class="typography-paragraph-regular text-foreground-muted">
-								Created <TimeAgo value={hook.createdAt} variant="full" />
-							</span>
-						</div>
-						<div class="flex flex-col items-end gap-md sm:shrink-0">
-							<Toggle
-								data-testid="webhookSwitch"
-								data-url={hook.url}
-								checked={hook.active}
-								disabled={toggle.loading && toggle.args?.[0] === hook.id}
-								aria-label="Enable {hook.url}"
-								onchange={(event) =>
-									void toggle.run(hook.id, event.currentTarget.checked)}
-							/>
-							<div
-								class="flex w-full items-center justify-between gap-xs sm:w-auto sm:justify-end"
+							<Button icon={Pencil} href={path(`${base}/hooks/${hook.id}`)}
+								>Edit</Button
 							>
-								<Button
-									icon={Inbox}
-									href={path(`${base}/hooks/${hook.id}/deliveries`)}
-									>Deliveries</Button
-								>
-								<Button icon={Pencil} href={path(`${base}/hooks/${hook.id}`)}
-									>Edit</Button
-								>
-								<Button
-									variant="destructive"
-									icon={Trash}
-									loading={remove.loading && remove.args?.[0] === hook.id}
-									onclick={() => confirmDelete(hook)}>Delete</Button
-								>
-							</div>
+							<Button
+								variant="destructive"
+								icon={Trash}
+								loading={remove.loading && remove.args?.[0] === hook.id}
+								onclick={() => confirmDelete(hook)}>Delete</Button
+							>
 						</div>
 					</div>
-				{/each}
-			</SettingsList>
-		{/if}
-	</SettingsBlock>
-</Pending>
+				</div>
+			{/each}
+		</SettingsList>
+	{/if}
+</SettingsBlock>

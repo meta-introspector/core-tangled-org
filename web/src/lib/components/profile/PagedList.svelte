@@ -3,8 +3,6 @@
 	import { card } from "#lib/components/ui/Card.svelte";
 	import { listRows } from "#lib/components/ui/ListPanel.svelte";
 
-	/** one panel of divided rows, the shape of ListPanel; the tab skeletons use this
-	 * too so nothing shifts when the real list loads */
 	export const pagedListClass = cn(card({ padding: "none" }), listRows);
 
 	export const switchableListClass = {

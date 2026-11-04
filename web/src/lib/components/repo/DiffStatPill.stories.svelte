@@ -26,7 +26,7 @@
 	};
 
 	const rendersNothing = async ({ canvasElement }: PlayContext<"canvasElement">) => {
-		await expect(canvasElement.textContent?.trim()).toBe("");
+		await expect(canvasElement.innerText.trim()).toBe("");
 	};
 
 	const { Story } = defineMeta({

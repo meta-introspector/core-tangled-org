@@ -1,50 +1,40 @@
 <script lang="ts">
-	import { page } from "$app/state";
 	import PipelineList from "#lib/components/repo/pipelines/PipelineList.svelte";
 	import PipelineToolbar from "#lib/components/repo/pipelines/PipelineToolbar.svelte";
-	import Pending from "#lib/components/ui/Pending.svelte";
 	import { Skeleton } from "skullet/svelte";
+	import { rethrow } from "#lib/components/ui/rethrow.svelte";
+	import { joined } from "#lib/joined.ts";
 	import RoutePagination from "#lib/components/ui/RoutePagination.svelte";
 	import { skeletonPipelines } from "#lib/components/repo/pipelines/PipelineList.samples.ts";
+	import { chromeRepo } from "#lib/components/repo/RepoChrome.samples.ts";
 	import ListPanel from "#lib/components/ui/ListPanel.svelte";
 	import Error from "#lib/components/ui/Error.svelte";
 
 	let { data } = $props();
+
+	const listed = $derived(joined(data.repo, data.spindleError, data.pipelines, data.filtered));
 </script>
 
-{#snippet listSkeleton()}
-	<Skeleton loading>
-		<PipelineList ownerHandle="" ownerDid="" repoName="" pipelines={skeletonPipelines} />
-	</Skeleton>
-{/snippet}
-
-<Pending>
-	{#snippet skeleton()}
-		<ListPanel>
-			{#snippet toolbar()}
-				<Skeleton loading>
-					<PipelineToolbar ownerHandle="" repoName="" filter="all" />
-				</Skeleton>
+<ListPanel>
+	{#snippet toolbar()}
+		<Skeleton data={data.repo} sample={chromeRepo} errorMessage={rethrow}>
+			{#snippet children(repo)}
+				<PipelineToolbar
+					ownerHandle={repo.ownerHandle}
+					repoName={repo.name}
+					filter={data.filter}
+				/>
 			{/snippet}
-			{@render listSkeleton()}
-		</ListPanel>
+		</Skeleton>
 	{/snippet}
-	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
-	{@const repo = await data.repo}
-	<ListPanel>
-		{#snippet toolbar()}
-			<PipelineToolbar
-				ownerHandle={repo.ownerHandle}
-				repoName={repo.name}
-				filter={data.filter}
-			/>
-		{/snippet}
 
-		<Pending key={page.url.search}>
-			{#snippet skeleton()}
-				{@render listSkeleton()}
-			{/snippet}
-			{@const spindleError = await data.spindleError}
+	<Skeleton
+		data={listed}
+		sample={[chromeRepo, null, skeletonPipelines, false]}
+		label="Loading pipelines"
+		errorMessage={rethrow}
+	>
+		{#snippet children([repo, spindleError, pipelines, filtered])}
 			{#if spindleError}
 				<div class="p-md">
 					<Error label={spindleError} />
@@ -57,12 +47,12 @@
 					spindle={repo.spindle}
 					repoDid={repo.repoDid}
 					filter={data.filter}
-					pipelines={await data.pipelines}
-					filtered={await data.filtered}
+					{pipelines}
+					{filtered}
 					forkLabels={data.forkLabels}
 				/>
 				<RoutePagination page={data.page} pageCount={data.pageCount} class="p-sm" />
 			{/if}
-		</Pending>
-	</ListPanel>
-</Pending>
+		{/snippet}
+	</Skeleton>
+</ListPanel>

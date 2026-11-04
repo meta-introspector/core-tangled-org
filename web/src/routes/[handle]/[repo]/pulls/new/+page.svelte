@@ -1,40 +1,38 @@
 <script lang="ts">
 	import { repoMarkupContext } from "#lib/markup/pageContext.ts";
 	import PullCompose from "#lib/components/repo/pulls/PullCompose.svelte";
-	import Pending from "#lib/components/ui/Pending.svelte";
 	import { Skeleton } from "skullet/svelte";
+	import { rethrow } from "#lib/components/ui/rethrow.svelte";
+	import { joined } from "#lib/joined.ts";
 	import {
 		sampleCompose,
 		sampleComposeRepo
 	} from "#lib/components/repo/pulls/PullCompose.samples.ts";
 
 	let { data } = $props();
+
+	const composing = $derived(joined(data.repo, data.compose));
 </script>
 
-<Pending>
-	{#snippet skeleton()}
-		<Skeleton loading>
-			<PullCompose
-				markup={repoMarkupContext("", "main")}
-				ownerHandle=""
-				repoName=""
-				repoDid=""
-				repo={sampleComposeRepo}
-				bobbinUrl={data.publicConfig.bobbinUrl}
-				compose={sampleCompose}
-			/>
-		</Skeleton>
+<Skeleton
+	data={composing}
+	sample={[sampleComposeRepo, sampleCompose]}
+	label="Loading pull form"
+	errorMessage={rethrow}
+>
+	{#snippet children([repo, compose])}
+		{@const markup = repoMarkupContext(
+			`${repo.ownerHandle}/${repo.name}`,
+			repo.git.defaultBranch
+		)}
+		<PullCompose
+			{markup}
+			ownerHandle={repo.ownerHandle}
+			repoName={repo.name}
+			repoDid={repo.repoDid ?? ""}
+			{repo}
+			bobbinUrl={data.publicConfig.bobbinUrl}
+			{compose}
+		/>
 	{/snippet}
-	{@const repo = await data.repo}
-	{@const compose = await data.compose}
-	{@const markup = repoMarkupContext(`${repo.ownerHandle}/${repo.name}`, repo.git.defaultBranch)}
-	<PullCompose
-		{markup}
-		ownerHandle={repo.ownerHandle}
-		repoName={repo.name}
-		repoDid={repo.repoDid ?? ""}
-		{repo}
-		bobbinUrl={data.publicConfig.bobbinUrl}
-		{compose}
-	/>
-</Pending>
+</Skeleton>
