@@ -14,6 +14,12 @@ knot-types = { workspace = true }
 knot-git = { workspace = true }
 knot-pack = { workspace = true }
 knot-cob = { workspace = true }
+knot-cob2 = { path = "../knot-cob2" }
+jacquard-common = { workspace = true }
+jacquard-repo = { workspace = true }
+serde_ipld_dagcbor = { workspace = true }
+tokio = { workspace = true }
+chrono = { workspace = true }
 knot-cobs = { workspace = true }
 knot-record = { workspace = true }
 knot-index = { workspace = true }
@@ -47,6 +53,10 @@ harness = false
 
 [[bench]]
 name = "blame"
+harness = false
+
+[[bench]]
+name = "cob2"
 harness = false
 
 [lints.rust]

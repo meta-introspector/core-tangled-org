@@ -1,0 +1,27 @@
+[package]
+name = "knot-cob2"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+gix = { workspace = true }
+cid = { workspace = true }
+sha2 = { workspace = true }
+jacquard-common = { workspace = true }
+jacquard-repo = { workspace = true }
+bytes = { workspace = true }
+futures = { workspace = true }
+serde_bytes = { workspace = true }
+chrono = { workspace = true }
+serde = { workspace = true }
+serde_ipld_dagcbor = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+tokio = { workspace = true }
+k256 = { workspace = true }
+
+[lints]
+workspace = true

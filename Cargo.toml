@@ -69,6 +69,7 @@ knot-langs = { path = "knot2/crates/knot-langs" }
 knot-lfs = { path = "knot2/crates/knot-lfs" }
 knot-pack = { path = "knot2/crates/knot-pack" }
 knot-cob = { path = "knot2/crates/knot-cob" }
+knot-cob2 = { path = "knot2/crates/knot-cob2" }
 knot-cobs = { path = "knot2/crates/knot-cobs" }
 knot-index = { path = "knot2/crates/knot-index" }
 knot-keyfill = { path = "knot2/crates/knot-keyfill" }

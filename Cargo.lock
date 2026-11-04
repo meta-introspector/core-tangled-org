@@ -5228,9 +5228,13 @@ dependencies = [
 name = "knot-bench"
 version = "1.20.1"
 dependencies = [
+ "chrono",
  "divan",
  "gix",
+ "jacquard-common",
+ "jacquard-repo",
  "knot-cob",
+ "knot-cob2",
  "knot-cobs",
  "knot-git",
  "knot-index",
@@ -5239,7 +5243,9 @@ dependencies = [
  "knot-record",
  "knot-runtime",
  "knot-types",
+ "serde_ipld_dagcbor",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -5272,6 +5278,26 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.18",
  "tracing",
+]
+
+[[package]]
+name = "knot-cob2"
+version = "0.0.1"
+dependencies = [
+ "bytes",
+ "chrono",
+ "cid",
+ "futures",
+ "gix",
+ "jacquard-common",
+ "jacquard-repo",
+ "k256",
+ "serde",
+ "serde_bytes",
+ "serde_ipld_dagcbor",
+ "sha2 0.11.0",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]
