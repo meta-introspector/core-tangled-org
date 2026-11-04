@@ -69,7 +69,7 @@ which always needs the owner or a collaborator.
 
 A new repository takes the knot's default, set by
 `repo.contribution_policy` in the knot config, which is
-`collaborators` unless the operator changes it. When the policy refuses
+`anyone` unless the operator changes it. When the policy refuses
 you, the knot answers:
 
 ```text

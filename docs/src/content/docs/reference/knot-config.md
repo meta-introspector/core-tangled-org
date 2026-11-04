@@ -57,7 +57,7 @@ description: knot-server configuration keys, environment variables and defaults.
 | --------------------- | --------------------------- | --------------- | -------------------------------------------------------------------------------------------------- |
 | `scan_path`           | `KNOT_SCAN_PATH`            | required        | Root directory of all repositories and the knot's meta-repo. Absolute. Must exist and be writable. |
 | `default_branch`      | `KNOT_DEFAULT_BRANCH`       | `main`          | Default branch of new repositories.                                                                |
-| `contribution_policy` | `KNOT_CONTRIBUTION_POLICY`  | `collaborators` | Contribution policy: `anyone`, `members` or `collaborators`.                                       |
+| `contribution_policy` | `KNOT_CONTRIBUTION_POLICY`  | `anyone`        | Contribution policy: `anyone`, `members` or `collaborators`.                                       |
 | `write_burst`         | `KNOT_REPO_WRITE_BURST`     | `30`            | Per-account burst for authenticated writes.                                                        |
 | `write_refill_ms`     | `KNOT_REPO_WRITE_REFILL_MS` | `500`           | Refill interval of the per-account write bucket. 1 to 60000.                                       |
 

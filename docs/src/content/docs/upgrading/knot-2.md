@@ -254,7 +254,7 @@ to `/etc/systemd/system/`, so step 5 is only a start.
 
 **Step 4.** Give port 22 to the knot,
 if you want SSH clone URLs to keep working without a port number in them.
-The order to do that in is under "Ports, Taylor's version" in the [Rust based knot README](https://tangled.org/did:plc:j5hmlfdrwkvtxm7cjmu7j2is/blob/master/knot2/README.md),
+The order to do that in is under "Ports, Taylor's version" in [Self-hosting a knot](/docs/knots/self-hosting/#ports-taylors-version-ha-ha-22-joke),
 since getting it wrong will lock you out of your own server.
 Two moves there are migration-only:
 move `/etc/ssh/sshd_config.d/authorized_keys_command.conf` outside `sshd_config.d`,
@@ -270,7 +270,7 @@ sudo journalctl -fu knot
 ```
 
 The knot rebuilds the index before it takes a connection.
-The README's systemd section covers editing the unit for a different user,
+The [systemd section](/docs/knots/self-hosting/#running-under-systemd) covers editing the unit for a different user,
 a different binary path, or an LFS store outside `/var/lib/knot`.
 
 Both knots serve HTTP on port 5555 by default,
@@ -281,7 +281,7 @@ and every one of your users arrives from the proxy until you do.
 In `/var/lib/knot/config.toml`,
 set `xrpc.trusted_proxy_header` to the header that your proxy appends,
 and `xrpc.trusted_proxies` to the address that it connects from.
-The README's TLS section spells both out at length.
+The [TLS section](/docs/knots/self-hosting/#tls) spells both out at length.
 An empty `trusted_proxies` leaves the knot honoring the header from every address,
 so fill it in whenever anything but your proxy can connect to port 5555,
 and keep 5555 off the public internet either way.
@@ -294,7 +294,7 @@ and keep 5555 off the public internet either way.
 > I have of course tested this, but still, a boy gets paranoid.
 
 Steps 1 and 2 read the same, and the `knot-rs` module replaces the rest,
-so configure it as the [Rust based knot README](https://tangled.org/did:plc:j5hmlfdrwkvtxm7cjmu7j2is/blob/master/knot2/README.md) describes.
+so configure it as the [knot self-hosting docs](/docs/knots/self-hosting/#install-on-nixos) describe.
 Set `settings.git.object_format` to whatever you passed `--object-format`,
 since the module defaults to `sha256` where the migration defaults to `sha1`.
 

@@ -76,7 +76,7 @@ can create repos. Set it to `open` to let any account create repos.
 **Contribution policy** decides who may write records (issues, comments,
 pulls) into a repo, separately from who may push. Values are `anyone`,
 `members` and `collaborators`; the default comes from
-`[repo] contribution_policy` (`collaborators`). Owners change it per
+`[repo] contribution_policy` (`anyone`). Owners change it per
 repo through the manifest's `contributionPolicy`, with
 `com.atproto.repo.putRecord` on `org.tangled.repo.manifest`. Pushing
 always requires being the owner or a collaborator, and not being
@@ -91,6 +91,30 @@ account; the record key is the subject's DID. The web UI manages
 collaborators. Members can also join with an **invite code**: codes are single
 use, expire after two days, and live in memory, so a restart discards
 them. The landing URL is `https://<knot>/invite/<code>`.
+
+## Clone URLs
+
+A git repo can be pushed/pulled by its owner + name, or by its own repo-DID. The owner can be a DID or an atproto handle.
+
+Over SSH:
+
+```sh
+git clone knot.oyster.cafe:nel.pet/squid
+git clone knot.oyster.cafe:did:plc:nel/squid
+git clone knot.oyster.cafe:did:plc:barnacle
+```
+
+Over HTTPS, the same:
+
+```sh
+git clone https://knot.oyster.cafe/nel.pet/squid
+git clone https://knot.oyster.cafe/did:plc:nel/squid
+git clone https://knot.oyster.cafe/did:plc:barnacle
+```
+
+Push works over both, of course. For HTTP pushing, it is up to the user to find a good Tangled-CLI or something that can put the right things in the git credential helper such that a service auth token is minted and used on push.
+
+Appending `.git` onto the end of the repo name is optional, so `did:plc:nel/squid.git` goes to the same repo as `did:plc:nel/squid`. Note: that only applies to the repo name variant though - `did:plc:barnacle.git` is interpreted as a DID that literally ends with `.git`. This would be made better from better DID parsing, since a `did:plc` can't have dots, only a `did:web` can. Lewis will get around to that eventually.
 
 ## Pushing
 

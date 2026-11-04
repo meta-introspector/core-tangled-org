@@ -63,6 +63,8 @@ enable the `knot-rs` module:
         admins = [ "did:plc:yourdid" ];
       };
       atproto.plc_directory = "https://plc.directory";
+      lfs.store_path = "/var/lib/knot/lfs";
+      contact.email = "your@contact.email";
     };
   };
 }
@@ -90,6 +92,12 @@ master_key_env = "KNOT_MASTER_KEY"
 
 [atproto]
 plc_directory = "https://plc.directory"
+
+[lfs]
+store_path = "/data/lfs"
+
+[contact]
+email = "you@example.com"
 ```
 
 Make a `compose.yaml`:
@@ -114,13 +122,14 @@ services:
       - ./repos:/data/repos
       - ./secrets:/data/secrets
       - ./ssh:/data/ssh
+      - ./lfs:/data/lfs
 ```
 
 Then start it:
 
 ```sh
-mkdir -p repos secrets ssh
-sudo chown -R 1000:1000 repos secrets ssh
+mkdir -p repos secrets ssh lfs
+sudo chown -R 1000:1000 repos secrets ssh lfs
 docker compose up -d
 ```
 
@@ -135,7 +144,7 @@ curl https://knot.example.com/xrpc/_health
 Then, in the Tangled web app, go to Settings → Knots and add your knot.
 You can now make a repository on it and push to it.
 
-Users clone over SSH on port 2222. To use port 22, see the
-[Rust based knot README](https://tangled.org/did:plc:j5hmlfdrwkvtxm7cjmu7j2is/blob/master/knot2/README.md).
+Users clone over SSH on port 2222. To use port 22, see
+["Ports, Taylor's version"](/docs/knots/self-hosting/#ports-taylors-version-ha-ha-22-joke).
 [Self-hosting](/docs/knots/self-hosting/) explains a knot in detail. [Knot Configuration](/docs/reference/knot-config/) lists
 all settings.
