@@ -65,19 +65,3 @@ p > a {
 		--skeleton-highlight: color-mix(in oklab, var(--color-foreground-default) 6%, transparent);
 	}
 }
-
-[skullet-loading] img[loading="lazy"] {
-	display: none;
-}
-
-[skullet-loading] diffs-container {
-	--diffs-addition-color-override: transparent;
-	--diffs-deletion-color-override: transparent;
-	--diffs-modified-color-override: transparent;
-	--diffs-bg-addition-override: transparent;
-	--diffs-bg-deletion-override: transparent;
-	--diffs-bg-addition-number-override: transparent;
-	--diffs-bg-deletion-number-override: transparent;
-	--diffs-bg-addition-emphasis-override: transparent;
-	--diffs-bg-deletion-emphasis-override: transparent;
-}

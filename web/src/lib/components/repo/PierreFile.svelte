@@ -158,6 +158,7 @@
 
 <div bind:this={wrapper} class="relative isolate">
 	<diffs-container
+		skullet-block
 		data-testid="fileContents"
 		data-filename={name}
 		bind:this={element}
