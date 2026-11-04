@@ -263,7 +263,7 @@
 								size="small"
 								href={repoHref(entry.repo)}
 								title={`${entry.repo.ownerHandle}/${entry.repo.name}`}
-								class="min-w-0 text-foreground-default *:w-full *:justify-start"
+								class="min-w-0 text-foreground-default [--btn-press:0.995] *:w-full *:justify-start"
 							>
 								{@render repoLabel(entry.repo)}
 								<span

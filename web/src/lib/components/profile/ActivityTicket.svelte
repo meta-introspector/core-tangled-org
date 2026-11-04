@@ -114,7 +114,7 @@
 		variant="ghost"
 		size="small"
 		{href}
-		class="w-full min-w-0 justify-start text-foreground-default *:w-full *:justify-start"
+		class="w-full min-w-0 justify-start text-foreground-default [--btn-press:0.995] *:w-full *:justify-start"
 	>
 		<badge.Icon class="size-3 shrink-0 text-foreground-subtle" aria-hidden="true" />
 		<bdi class="min-w-0 truncate">{ticket.title}</bdi>
