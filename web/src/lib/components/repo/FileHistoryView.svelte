@@ -30,6 +30,8 @@
 
 	// the log comes back newest first, so a run of same-month commits is
 	// contiguous and one pass is enough to cut the groups
+	const changeIds = $derived(commits.flatMap(({ changeId }) => (changeId ? [changeId] : [])));
+
 	const groups = $derived.by(() => {
 		const cut: { label: string; commits: CommitSummary[] }[] = [];
 		for (const commit of commits) {
@@ -79,7 +81,7 @@
 						class="mt-xs divide-y divide-border-default border-y border-border-default"
 					>
 						{#each group.commits as commit (commit.hash)}
-							<CommitRow {ownerHandle} {repoName} {commit} />
+							<CommitRow {ownerHandle} {repoName} {commit} {changeIds} />
 						{/each}
 					</CommitRows>
 				</div>

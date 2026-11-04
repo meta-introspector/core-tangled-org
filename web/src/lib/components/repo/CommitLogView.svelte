@@ -33,6 +33,8 @@
 		pageCount,
 		onPageChange
 	}: Props = $props();
+
+	const changeIds = $derived(commits.flatMap(({ changeId }) => (changeId ? [changeId] : [])));
 </script>
 
 <Card padding="none">
@@ -56,6 +58,7 @@
 					{ownerHandle}
 					{repoName}
 					{commit}
+					{changeIds}
 					{tagsByCommit}
 					{pipelineStatuses}
 					{hasCi}

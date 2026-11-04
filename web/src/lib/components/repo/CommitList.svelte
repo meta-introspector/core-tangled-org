@@ -26,6 +26,8 @@
 	const base = $derived(`/${ownerHandle}/${repoName}`);
 	let expanded = $state<Record<string, boolean>>({});
 
+	const changeIds = $derived(commits.flatMap(({ changeId }) => (changeId ? [changeId] : [])));
+
 	const signOffsByCommit = $derived(
 		Object.fromEntries(commits.map((commit) => [commit.hash, signOffsFrom(commit.body)]))
 	);
@@ -107,6 +109,7 @@
 						hash={commit.hash}
 						shortHash={commit.shortHash}
 						changeId={commit.changeId}
+						{changeIds}
 					/>
 				</div>
 			</div>

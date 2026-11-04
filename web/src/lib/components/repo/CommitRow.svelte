@@ -26,6 +26,7 @@
 		ownerHandle: string;
 		repoName: string;
 		commit: CommitSummary;
+		changeIds?: string[];
 		tagsByCommit?: Record<string, string[]> | Promise<Record<string, string[]>>;
 		pipelineStatuses?: Promise<CommitStatuses>;
 		hasCi?: boolean;
@@ -36,6 +37,7 @@
 		ownerHandle,
 		repoName,
 		commit,
+		changeIds,
 		tagsByCommit,
 		pipelineStatuses,
 		hasCi = false,
@@ -175,6 +177,7 @@
 			hash={commit.hash}
 			shortHash={commit.shortHash}
 			changeId={commit.changeId}
+			{changeIds}
 		/>
 	</span>
 	<div class="order-1 col-span-full flex min-w-0 items-start md:order-0 md:contents">
