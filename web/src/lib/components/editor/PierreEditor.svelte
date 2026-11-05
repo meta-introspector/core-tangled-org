@@ -77,6 +77,15 @@
 		};
 	});
 
+	const focusEndBelowText = (event: MouseEvent) => {
+		if (event.button !== 0 || !editor || !element) return;
+		const editable = element.shadowRoot?.querySelector("[contenteditable='true']");
+		if (!editable || event.clientY <= editable.getBoundingClientRect().bottom) return;
+		event.preventDefault();
+		const lines = editor.getText().split("\n");
+		editor.focus({ lineNumber: lines.length, character: lines.at(-1)?.length ?? 0 });
+	};
+
 	let lastName: string | undefined;
 	$effect(() => {
 		const targetName = name;
@@ -110,6 +119,7 @@
 >
 	<diffs-container
 		bind:this={element}
+		onmousedown={focusEndBelowText}
 		class="diffs-container block max-h-175 min-h-90 overflow-auto"
 	></diffs-container>
 </div>
