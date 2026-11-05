@@ -54,6 +54,30 @@ type QueryEnrichResponse_Output struct {
 	Output *util.LexiconTypeDecoder `json:"output" cborgen:"output"`
 }
 
+// QueryEnrichResponse_ReactionSummary is a "reactionSummary" in the org.tangled.query.enrichResponse schema.
+type QueryEnrichResponse_ReactionSummary struct {
+	Count    int64  `json:"count" cborgen:"count"`
+	Reaction string `json:"reaction" cborgen:"reaction"`
+	// reactors: The newest few who reacted with this emoji, at most 10.
+	Reactors []string `json:"reactors" cborgen:"reactors"`
+	// viewer: The viewer's own reaction with this emoji, when a viewer was given and has one.
+	Viewer *QueryEnrichResponse_ViewerReaction `json:"viewer,omitempty" cborgen:"viewer,omitempty"`
+}
+
+// QueryEnrichResponse_Reactions is a "reactions" in the org.tangled.query.enrichResponse schema.
+//
+// Reaction counts per emoji on a subject, each with its newest reactors and the viewer's own reaction. Use org.tangled.feed.reaction:subject. Reactors' profiles come back as blue.microcosm.identity.resolveMiniDoc payloads under their dids when cached. Emojis keep a fixed order, not by count. Absent when nobody reacted.
+type QueryEnrichResponse_Reactions struct {
+	Reactions []*QueryEnrichResponse_ReactionSummary `json:"reactions" cborgen:"reactions"`
+}
+
+// QueryEnrichResponse_ViewerReaction is a "viewerReaction" in the org.tangled.query.enrichResponse schema.
+type QueryEnrichResponse_ViewerReaction struct {
+	// cid: Absent when the record couldn't be fetched.
+	Cid *string `json:"cid,omitempty" cborgen:"cid,omitempty"`
+	Uri string  `json:"uri" cborgen:"uri"`
+}
+
 // QueryEnrichResponse calls the XRPC method "org.tangled.query.enrichResponse".
 func QueryEnrichResponse(ctx context.Context, c util.LexClient, input *QueryEnrichResponse_Input) (*QueryEnrichResponse_Output, error) {
 	var out QueryEnrichResponse_Output
