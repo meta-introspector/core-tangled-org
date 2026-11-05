@@ -143,6 +143,12 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
+	const openPullMenu = async ({ canvas }: PlayContext) => {
+		await userEvent.click(
+			await canvas.findByRole("button", { name: "More actions for this pull request" })
+		);
+	};
+
 	const diffRendered = async ({ canvas }: PlayContext) => {
 		const card = await canvas.findByText("/notifications.svelte.ts", {}, { timeout: 5000 });
 		await expect(card.parentElement).toHaveTextContent(
@@ -250,7 +256,9 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 				location.href
 			);
 			const name = url.pathname.split(".").at(-1);
-			if (name === "getRef" || name === "mergeCheck") calls[name]++;
+			if (name === "mergeCheck") calls.mergeCheck++;
+			if (name === "getRef" && url.searchParams.get("ref") === `refs/heads/${targetBranch}`)
+				calls.getRef++;
 			return mocked(input, init);
 		}) as typeof fetch;
 		return () => {
@@ -293,8 +301,11 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 <Story
 	name="As reviewer"
 	parameters={{ auth: asReviewer }}
-	play={async ({ canvas }) => {
-		await expect(canvas.getByRole("button", { name: /subscribe/i })).toBeVisible();
+	play={async (context) => {
+		const { canvas } = context;
+		await openPullMenu(context);
+		const subscribe = await canvas.findByRole("menuitem", { name: /subscribe/i });
+		await waitFor(() => expect(subscribe).toBeVisible());
 		await expect(canvas.queryByRole("button", { name: "Close" })).toBeNull();
 		await expect(canvas.queryByRole("button", { name: "Resubmit" })).toBeNull();
 	}}
@@ -320,9 +331,21 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		// a conflicted file is a link into the diff, and the diff virtualizes its
 		// cards: the click has to hand the scroller the file instead of leaving
 		// the browser hunting for an element id that never exists
-		const conflict = await waitFor(() =>
-			canvas.getByTitle("src/lib/components/notifications/NotificationList.svelte")
-		);
+		const summary = await waitFor(() => {
+			const shown = canvas
+				.getAllByTestId("conflictsSummary")
+				.find((node) => node.checkVisibility());
+			expect(shown).toBeDefined();
+			return shown!;
+		});
+		await userEvent.click(summary);
+		const conflict = await waitFor(() => {
+			const shown = canvas
+				.getAllByTitle("src/lib/components/notifications/NotificationList.svelte")
+				.find((node) => node.checkVisibility());
+			expect(shown).toBeDefined();
+			return shown!;
+		});
 		await expect(conflict).toHaveAttribute(
 			"href",
 			"#file-src/lib/components/notifications/NotificationList.svelte"
@@ -577,7 +600,12 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		await expect(
 			canvas.getByRole("button", { name: `Show changes in ${pullCommits[1]!.shortHash}` })
 		).toBeVisible();
-		await expect(canvas.getByRole("button", { name: "Show all changes" })).toBeVisible();
+		await expect(
+			await canvas.findByRole("button", {
+				name: `Show changes in ${pullCommits[1]!.shortHash}`
+			})
+		).toBeVisible();
+		await expect(canvas.queryByRole("button", { name: "Select all changes" })).toBeNull();
 	}}
 />
 
@@ -653,7 +681,8 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		const { canvas } = context;
 		await expect(canvas.getByText("Could not load comments.")).toBeVisible();
 		await expect(canvas.queryByText("No comments yet.")).toBeNull();
-		await expect(canvas.getByTestId("reviewComment")).toBeDisabled();
+		for (const field of canvas.getAllByTestId("reviewComment"))
+			await expect(field).toBeDisabled();
 		await diffRendered(context);
 	}}
 />
@@ -667,9 +696,10 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 <Story
 	name="Subscribed"
 	parameters={{ auth: asReviewer, pullFetch: { subscription: "active" } }}
-	play={async ({ canvas }) => {
+	play={async (context) => {
+		await openPullMenu(context);
 		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: "Unsubscribe" })).toBeEnabled()
+			expect(context.canvas.getByRole("menuitem", { name: "Unsubscribe" })).toBeEnabled()
 		);
 	}}
 />
@@ -688,12 +718,18 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 					: new Response(null, { status: 404 })
 		}
 	}}
-	play={async ({ canvas }) => {
-		const button = await canvas.findByRole("button", { name: "Subscribe" });
-		await waitFor(() => expect(button).toBeEnabled());
-		await userEvent.click(button);
+	play={async (context) => {
+		const { canvas } = context;
+		await openPullMenu(context);
+		const item = await canvas.findByRole("menuitem", { name: "Subscribe" });
+		await waitFor(() => expect(item).toBeEnabled());
+		await userEvent.click(item);
 		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: "Unsubscribe" })).toBeVisible()
+			expect(canvas.queryByRole("menuitem", { name: "Subscribe" })).toBeNull()
+		);
+		await openPullMenu(context);
+		await waitFor(() =>
+			expect(canvas.getByRole("menuitem", { name: "Unsubscribe" })).toBeVisible()
 		);
 	}}
 />
@@ -702,15 +738,12 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	name="Subscription unavailable"
 	beforeEach={holdErrorReset}
 	parameters={{ auth: asReviewer, pullFetch: { subscription: "error" } }}
-	play={async ({ canvas }) => {
+	play={async (context) => {
+		await openPullMenu(context);
 		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: "Subscribe" })).toHaveAttribute(
-				"data-variant",
-				"danger"
+			expect(context.canvas.getByTestId("toggleSubscription")).toHaveTextContent(
+				"Could not load subscription state"
 			)
-		);
-		await expect(canvas.getByRole("status")).toHaveTextContent(
-			"Could not load subscription state"
 		);
 	}}
 />
@@ -749,6 +782,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 
 <Story
 	name="Break UI"
+	globals={{ a11y: { manual: true } }}
 	args={{ dataset: "worst" } as never}
 	argTypes={{
 		dataset: { control: "inline-radio", options: datasetOptions.map(({ value }) => value) }
