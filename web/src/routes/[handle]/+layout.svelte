@@ -1,3 +1,9 @@
+<script module lang="ts">
+	import { SvelteMap } from "svelte/reactivity";
+
+	const organizations = new SvelteMap<string, boolean>();
+</script>
+
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { isRedirect } from "@sveltejs/kit";
@@ -10,11 +16,13 @@
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import ProfileChrome from "#lib/components/profile/ProfileChrome.svelte";
 	import UserProfileChrome from "#lib/components/profile/UserProfileChrome.svelte";
+	import OrganizationChrome from "#lib/components/profile/organization/OrganizationChrome.svelte";
 	import ProfileTabSample from "#lib/components/profile/ProfileTabSample.svelte";
 	import {
 		identity as sampleIdentity,
 		profile as sampleProfile,
-		counts as sampleCounts
+		counts as sampleCounts,
+		organizationProfile as sampleOrganization
 	} from "#lib/components/profile/ProfileChrome.samples.ts";
 	import { joined } from "#lib/joined.ts";
 	import { Skeleton } from "skullet/svelte";
@@ -44,6 +52,29 @@
 	);
 
 	const rawHandle = $derived(decodeURIComponent(page.params.handle ?? ""));
+
+	let knownProfile = $state<{ handle: string; organization: boolean } | null>(null);
+	$effect(() => {
+		const handle = rawHandle;
+		let active = true;
+		void Promise.resolve(profile)
+			.then((loaded) => {
+				const organization = loaded?.isOrganization === true;
+				organizations.set(handle, organization);
+				if (active) knownProfile = { handle, organization };
+			})
+			.catch(() => {});
+		return () => {
+			active = false;
+		};
+	});
+	const organizationShell = $derived(
+		!(profile instanceof Promise)
+			? profile?.isOrganization === true
+			: knownProfile?.handle === rawHandle
+				? knownProfile.organization
+				: (organizations.get(rawHandle) ?? false)
+	);
 
 	const headOf = (
 		handle: string,
@@ -136,20 +167,30 @@
 {/if}
 
 {#snippet sampleContent()}
-	<ProfileTabSample tab={activeTab} />
+	<ProfileTabSample tab={activeTab} organization={organizationShell} />
 {/snippet}
 
 {#snippet profileSkeleton()}
 	<Skeleton loading label="Loading profile">
-		<UserProfileChrome
-			identity={sampleIdentity}
-			profile={sampleProfile}
-			counts={sampleCounts}
-			viewerVouch={null}
-			networkVouches={[]}
-			{activeTab}
-			content={sampleContent}
-		/>
+		{#if organizationShell}
+			<OrganizationChrome
+				identity={sampleIdentity}
+				profile={sampleOrganization}
+				counts={sampleCounts}
+				{activeTab}
+				content={sampleContent}
+			/>
+		{:else}
+			<UserProfileChrome
+				identity={sampleIdentity}
+				profile={sampleProfile}
+				counts={sampleCounts}
+				viewerVouch={null}
+				networkVouches={[]}
+				{activeTab}
+				content={sampleContent}
+			/>
+		{/if}
 	</Skeleton>
 {/snippet}
 
