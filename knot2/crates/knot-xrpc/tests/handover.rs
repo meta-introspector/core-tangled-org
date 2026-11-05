@@ -949,6 +949,55 @@ async fn finished_handover_drops_seed_refs() {
     );
 }
 
+#[tokio::test]
+async fn a_settled_handover_that_kept_its_seeds_is_repaired() {
+    let (foster, foster_addr, _sink, upgrade) = ticketed_pair(0).await;
+    assert_eq!(trigger(&upgrade, foster_addr).await["state"], "done");
+    let healthy = local_cob_refs(&upgrade);
+    let served = ticket_cid(&upgrade).await;
+
+    let seeds = local_cob_refs(&foster)
+        .into_iter()
+        .filter(|(name, _)| name.contains("temp.seed"))
+        .map(|(name, target)| RefUpdate::Create {
+            name: RefName::new(&name).unwrap(),
+            new: Oid::from_hex(&target).unwrap(),
+        });
+    let tickets = healthy
+        .iter()
+        .filter(|(name, _)| name.contains(COLLECTION))
+        .map(|(name, target)| RefUpdate::Delete {
+            name: RefName::new(name).unwrap(),
+            old: Oid::from_hex(target).unwrap(),
+        });
+    let broken: Vec<RefUpdate> = seeds.chain(tickets).collect();
+    assert!(broken.len() >= 2, "{broken:?}");
+    let git = upgrade.layout.open(&repo_did()).unwrap();
+    git.update_refs(&broken).unwrap();
+
+    let repaired = knot_xrpc::handover::repair(&upgrade.state, &repo_did())
+        .await
+        .unwrap();
+    assert_eq!(repaired.map(|records| records.get()), Some(1));
+    let refs = local_cob_refs(&upgrade);
+    assert!(
+        refs.keys().all(|name| !name.contains("temp.seed")),
+        "the seeds are dropped: {refs:?}"
+    );
+    assert!(
+        refs.keys().any(|name| name.contains(COLLECTION)),
+        "the seeded ticket has its cob back: {refs:?}"
+    );
+    assert_eq!(ticket_cid(&upgrade).await, served);
+    assert!(
+        knot_xrpc::handover::repair(&upgrade.state, &repo_did())
+            .await
+            .unwrap()
+            .is_none(),
+        "a repaired repo has nothing left to repair"
+    );
+}
+
 fn regress_foster_refs(world: &World, prior: &BTreeMap<String, String>) {
     let git = world.layout.open(&repo_did()).unwrap();
     let back = git

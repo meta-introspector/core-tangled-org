@@ -11,12 +11,15 @@ use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 use knot_runtime::{Clock, HttpTransport};
+use knot_types::RepoDid;
+use serde::Deserialize;
 
 use crate::error::XrpcError;
 use crate::invite_codes::invite_url;
 use crate::{XrpcState, basic_credentials, enforce_pre_auth_limit};
 
 pub const CREATE_INVITE_CODE_ROUTE: &str = "/xrpc/org.tangled.temp.server.createInviteCode";
+pub const REPAIR_HANDOVER_ROUTE: &str = "/xrpc/org.tangled.temp.server.repairHandover";
 
 const BASIC_USER: &str = "admin";
 
@@ -82,6 +85,7 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
     let limiter = Arc::clone(&state);
     Router::new()
         .route(CREATE_INVITE_CODE_ROUTE, post(create_invite_code::<H, C>))
+        .route(REPAIR_HANDOVER_ROUTE, post(repair_handover::<H, C>))
         .layer(DefaultBodyLimit::max(limits))
         .layer(from_fn_with_state(limiter, enforce_pre_auth_limit::<H, C>))
         .with_state(Arc::new(LegacyAdmin { state }))
@@ -103,6 +107,34 @@ async fn create_invite_code<H: HttpTransport, C: Clock>(
         "code": code,
         "url": invite_url(&state.knot_hostname, &code),
         "expiresAt": crate::out::rfc3339(expires_at, 0),
+    }))
+    .into_response())
+}
+
+#[derive(Deserialize)]
+struct RepairInput {
+    repo: Option<RepoDid>,
+}
+
+/// One repo is repaired in the request; without one, every repo is swept in the background.
+async fn repair_handover<H: HttpTransport, C: Clock>(
+    State(admin): State<Arc<LegacyAdmin<H, C>>>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Result<Response, XrpcError> {
+    admin.state.legacy_admin_authorize(&headers)?;
+    let input: RepairInput = match body.is_empty() {
+        true => RepairInput { repo: None },
+        false => crate::decode(&body)?,
+    };
+    let Some(repo) = input.repo else {
+        tokio::spawn(crate::handover::repair_all(Arc::clone(&admin.state)));
+        return Ok(Json(json!({ "sweeping": true })).into_response());
+    };
+    let records = crate::handover::repair(&admin.state, &repo).await?;
+    Ok(Json(json!({
+        "repo": repo,
+        "records": records.map(crate::foster::RecordCount::get),
     }))
     .into_response())
 }

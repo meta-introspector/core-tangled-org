@@ -201,14 +201,14 @@ fn nothing_superseded(superseded: &[RecordAddress]) -> bool {
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(transparent)]
-pub(crate) struct RecordCount(usize);
+pub struct RecordCount(usize);
 
 impl RecordCount {
     pub(crate) const fn new(records: usize) -> Self {
         Self(records)
     }
 
-    pub(crate) const fn get(self) -> usize {
+    pub const fn get(self) -> usize {
         self.0
     }
 }

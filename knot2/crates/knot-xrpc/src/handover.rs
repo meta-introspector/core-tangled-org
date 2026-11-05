@@ -358,6 +358,60 @@ pub(crate) async fn finish<H: HttpTransport, C: Clock>(
     }
 }
 
+/// Converts and drops the seeds a settled handover left behind, the way a finished handover
+/// would have. `None` when the repo has no handover settled or no seeds left.
+pub async fn repair<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    repo: &RepoDid,
+) -> Result<Option<crate::foster::RecordCount>, XrpcError> {
+    let settled = Arc::clone(state);
+    let target = repo.clone();
+    let converted = run_blocking(move || {
+        let repo_path = settled
+            .layout
+            .repo_path(&target)
+            .map_err(|error| XrpcError::internal(error.to_string()))?;
+        if !repo_path.join(SETTLED).exists() || repo_path.join(SIDECAR).exists() {
+            return Ok(None);
+        }
+        let _guard = settled.cob_locks.repo(&target);
+        let git = settled.layout.open(&target)?;
+        if crate::foster::fostered_objects(&CobStore::new(&git))?.is_empty() {
+            return Ok(None);
+        }
+        let signer = settled.secrets.signer(&settled.knot_did)?;
+        let converted = crate::social::convert_seeded(&git, &target, &signer)?;
+        crate::social::reconcile(&settled, &git, &target, &signer, settled.now())?;
+        confirm_local_leaves(&git, &converted)?;
+        announce_rebuilt(&settled, &git, &target, settled.now());
+        Ok(Some(crate::foster::RecordCount::new(converted.len())))
+    })
+    .await?;
+    if converted.is_some() {
+        prune_seeded(state, repo).await?;
+    }
+    Ok(converted)
+}
+
+/// [`repair`] over every native repo, logging each outcome.
+pub async fn repair_all<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) {
+    let (mut repaired, mut failed) = (0usize, 0usize);
+    for repo in state.index.native_repos() {
+        match repair(&state, &repo).await {
+            Ok(Some(records)) => {
+                repaired += 1;
+                tracing::info!(repo = %repo, records = records.get(), "the settled handover's seeds are converted and dropped");
+            }
+            Ok(None) => {}
+            Err(error) => {
+                failed += 1;
+                tracing::warn!(repo = %repo, %error, "the settled handover's seeds wouldn't convert");
+            }
+        }
+    }
+    tracing::info!(repaired, failed, "the handover repair finished");
+}
+
 async fn handover<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     repo: &RepoDid,
