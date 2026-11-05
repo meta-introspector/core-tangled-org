@@ -14,8 +14,7 @@
 		profile,
 		counts,
 		repos,
-		activity,
-		organizationProfile
+		activity
 	} from "#lib/components/profile/ProfileChrome.samples.ts";
 
 	const profileUri: CanonicalResourceUri = "at://did:plc:david/org.tangled.actor.profile/self";
@@ -31,6 +30,12 @@
 			createdAt: repo.createdAt
 		}
 	}));
+	const organizationProfile = {
+		...profile,
+		isOrganization: true,
+		pronouns: undefined,
+		location: undefined
+	} as ProfileRecord;
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 	const userOverview = async ({ canvas }: PlayContext) => {
 		await expect(

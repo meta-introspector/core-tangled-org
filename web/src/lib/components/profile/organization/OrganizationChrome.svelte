@@ -104,7 +104,6 @@
 			<div
 				class="absolute inset-3 grid grid-cols-[repeat(32,1.3125rem)] gap-x-2.5 gap-y-1.5 overflow-hidden mask-[linear-gradient(to_bottom,transparent_0%,black_100%)] opacity-35"
 				aria-hidden="true"
-				skullet-ignore
 			>
 				{#each Array(160) as _, index (index)}
 					<Avatar did={identity.did} size="regular" moderation={gate.moderation} />
