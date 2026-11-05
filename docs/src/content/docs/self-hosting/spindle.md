@@ -59,7 +59,7 @@ Add the Tangled flake and enable the `spindle` module:
 ```
 
 The spindle listens on port 6555. Point your reverse proxy at it. The
-proxy must also pass websocket upgrades and send CORS headers.
+proxy must also pass websocket upgrades.
 
 ## Let people use it
 

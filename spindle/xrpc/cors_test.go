@@ -31,7 +31,7 @@ func preflight(router http.Handler, origin, nsid, method string) *httptest.Respo
 	return rec
 }
 
-func TestCorsOffByDefault(t *testing.T) {
+func TestCorsOffWithNoOrigins(t *testing.T) {
 	rec := preflight(corsRouter(), "https://tangled.org", org_tangled.SecretListSecretsNSID, http.MethodGet)
 	if got := rec.Header().Get("Access-Control-Allow-Origin"); got != "" {
 		t.Errorf("allow-origin %q with no origins configured", got)

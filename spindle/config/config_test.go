@@ -446,6 +446,31 @@ func TestLoadRequiresSigningKeyForCoordinatorRoles(t *testing.T) {
 	}
 }
 
+func TestLoadCorsAllowsAnyOriginUnlessTold(t *testing.T) {
+	standaloneEnv(t)
+
+	for _, tc := range []struct {
+		name string
+		set  bool
+		env  string
+		want []string
+	}{
+		{"unset allows any origin", false, "", []string{"*"}},
+		{"empty turns cors off", true, "", nil},
+		{"a list is kept", true, "https://a.example,https://b.example", []string{"https://a.example", "https://b.example"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.set {
+				t.Setenv("SPINDLE_SERVER_CORS_ORIGINS", tc.env)
+			}
+			got := mustLoad(t).Server.CorsOrigins
+			if strings.Join(got, ",") != strings.Join(tc.want, ",") {
+				t.Fatalf("cors origins = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestLoadAdmissionDefaultsToClosed(t *testing.T) {
 	standaloneEnv(t)
 

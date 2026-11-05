@@ -57,7 +57,7 @@ modules and puts `qemu`, `e2fsprogs`, `slirp4netns`, `iproute2` and
 `util-linux` on the service's `PATH`.
 
 Put it behind an HTTPS reverse proxy to port 6555 that passes websocket
-upgrades and sends CORS headers. State lives in `/var/lib/spindle`, and
+upgrades. State lives in `/var/lib/spindle`, and
 secrets such as AWS credentials go in `environmentFile`.
 [Run a spindle](/docs/self-hosting/spindle/) walks through a first
 install.

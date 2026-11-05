@@ -143,7 +143,7 @@ in
 
           corsOrigins = mkOption {
             type = types.listOf types.str;
-            default = [];
+            default = ["*"];
             example = ["https://tangled.org"];
             description = "Origins browsers may call the xrpc api from, \"*\" allows any. Empty disables CORS.";
           };

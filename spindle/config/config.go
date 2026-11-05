@@ -42,7 +42,7 @@ type Server struct {
 	NotifySlots       int       `env:"NOTIFY_SLOTS, default=64"`        // notify events from knots that fetch or sync at once, shared between knots
 	LogMaxBytes       int64     `env:"LOG_MAX_BYTES, default=33554432"` // size of one workflow's stored jsonl log, envelope included, not raw output. output past it is dropped, 0 means no cap
 	DockerSocket      string    `env:"DOCKER_SOCKET"`                   // path to a docker socket to expose to workflow containers
-	CorsOrigins       []string  `env:"CORS_ORIGINS"`                    // origins browsers may call xrpc from, "*" for any. empty leaves cors off
+	CorsOrigins       []string  `env:"CORS_ORIGINS, default=*"`         // origins browsers may call xrpc from. set it empty to turn cors off
 	LogsAddr          string    `env:"LOGS_ADDR"`                       // host:port of a cilogs ssh server, sent back to a knot whose push scheduled a pipeline
 
 	PriorityKnots          []string `env:"PRIORITY_KNOTS"`                       // knot dids or hosts whose repos get workers and notify slots no other knot can use
