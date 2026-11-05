@@ -44,6 +44,7 @@ const MINIDOC: &str = "blue.microcosm.identity.resolveMiniDoc";
 const REPO_VIEW: &str = "org.tangled.repo.defs#repoViewBasic";
 const REPO_VIEW_LEGACY: &str = "sh.tangled.repo.defs#repoViewBasic";
 const LABELS: &str = "org.tangled.query.enrichResponse#labels";
+const REACTIONS: &str = "org.tangled.query.enrichResponse#reactions";
 
 fn at(s: &str) -> AtUri<DefaultStr> {
     AtUri::new_owned(s).unwrap()
@@ -1000,4 +1001,128 @@ async fn labels_mark_records_and_their_authors() {
             .is_none(),
         "{body}"
     );
+}
+
+#[tokio::test]
+async fn reactions_count_per_emoji_with_reactors_and_the_viewers_own() {
+    let h = Harness::new().await;
+    let repo = did("did:plc:limpet");
+    let ticket = ticket_uri(&repo);
+    let comment = at("at://did:plc:limpet/org.tangled.feed.comment/c1");
+    h.add_edge(
+        "org.tangled.feed.comment",
+        SubjectRef::Uri(ticket.clone()),
+        &comment,
+    );
+    h.mount(
+        &repo,
+        "org.tangled.feed.comment",
+        "c1",
+        json!({
+            "$type": "org.tangled.feed.comment",
+            "subject": { "uri": ticket.as_ref(), "cid": "bafkqaaa" },
+            "body": { "$type": "org.tangled.markup.markdown", "text": "thoughts" },
+            "createdAt": "2026-05-01T00:00:00Z",
+            "x-tngl-editor": "did:plc:teq"
+        }),
+    )
+    .await;
+    // knot reaction uris name the repo. the writer is only in x-tngl-editor
+    let reaction = |emoji: &str, editor: &str, second: u32| {
+        json!({
+            "$type": "org.tangled.feed.reaction",
+            "subject": { "uri": comment.as_ref(), "cid": "bafkqaaa" },
+            "reaction": emoji,
+            "createdAt": format!("2026-05-01T00:00:{second:02}Z"),
+            "x-tngl-editor": editor
+        })
+    };
+    let reaction_nsid = nsid("org.tangled.feed.reaction");
+    for (rkey, emoji, editor, second) in [
+        ("r1", "👍", "did:plc:nel", 1),
+        ("r2", "👍", "did:plc:olaren", 2),
+        ("r3", "🎉", "did:plc:nel", 3),
+    ] {
+        let uri = at(&format!(
+            "at://did:plc:limpet/org.tangled.feed.reaction/{rkey}"
+        ));
+        let body = reaction(emoji, editor, second);
+        let record = bobbin_types::edges::Record::from_json_bytes(
+            &reaction_nsid,
+            &serde_json::to_vec(&body).unwrap(),
+        )
+        .unwrap();
+        let edges = record.extract_edges(&uri).unwrap();
+        bobbin_edge_index::upsert_record_indexes(&h.edges, &h.state.claims, &uri, edges, &record);
+        // a cid needs a fetchable record and only r1 is mounted
+        if rkey == "r1" {
+            h.mount(&repo, "org.tangled.feed.reaction", rkey, body)
+                .await;
+        }
+    }
+    h.state
+        .identity
+        .observe(did("did:plc:nel"), handle("nel.example.com"));
+
+    let source = "org.tangled.feed.reaction:subject";
+    let request = |viewer: Option<&str>| {
+        let mut body = json!({
+            "xrpc": "org.tangled.feed.listComments",
+            "params": { "subject": ticket.as_ref() },
+            "enrich": [{ "source": source, "type": REACTIONS, "targets": ["items[].uri"] }]
+        });
+        if let Some(viewer) = viewer {
+            body["viewer"] = json!(viewer);
+        }
+        enrich_request(body)
+    };
+    let app = router(h.state.clone());
+
+    let (status, body) = json_response(
+        app.clone()
+            .oneshot(request(Some("did:plc:nel")))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["data"][comment.as_str()][source][REACTIONS],
+        json!({ "reactions": [
+            {
+                "reaction": "👍",
+                "count": 2,
+                "reactors": ["did:plc:olaren", "did:plc:nel"],
+                "viewer": { "uri": "at://did:plc:limpet/org.tangled.feed.reaction/r1", "cid": CID }
+            },
+            {
+                "reaction": "🎉",
+                "count": 1,
+                "reactors": ["did:plc:nel"],
+                "viewer": { "uri": "at://did:plc:limpet/org.tangled.feed.reaction/r3" }
+            }
+        ] })
+    );
+    assert_eq!(
+        body["data"]["did:plc:nel"][source][MINIDOC]["handle"],
+        json!("nel.example.com"),
+        "reactor handles land beside the payload"
+    );
+
+    let (_, body) = json_response(app.clone().oneshot(request(None)).await.unwrap()).await;
+    let reactions = &body["data"][comment.as_str()][source][REACTIONS]["reactions"];
+    assert!(reactions[0].get("viewer").is_none(), "{body}");
+    assert!(body["data"][ticket.as_str()].is_null(), "{body}");
+
+    let (status, _) = json_response(
+        app.oneshot(enrich_request(json!({
+            "xrpc": "org.tangled.feed.listComments",
+            "params": { "subject": ticket.as_ref() },
+            "enrich": [{ "source": "org.tangled.feed.star:subject", "type": REACTIONS }]
+        })))
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
 }

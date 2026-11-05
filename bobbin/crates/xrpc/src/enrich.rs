@@ -7,15 +7,18 @@ use axum::{
     http::{Request, StatusCode},
     response::Response,
 };
+use bobbin_types::edges::REACTION_KIND;
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
-use bobbin_types::org_tangled::query::enrich_response::Labels;
+use bobbin_types::org_tangled::query::enrich_response::{
+    Labels, ReactionSummary, Reactions, ViewerReaction,
+};
 use futures::stream::{self, StreamExt as _};
 use jacquard_common::DefaultStr;
 use jacquard_common::IntoStatic;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::ident::AtIdentifier;
 use jacquard_common::types::nsid::Nsid;
-use jacquard_common::types::string::AtUri;
+use jacquard_common::types::string::{AtUri, Cid};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tower::ServiceExt;
@@ -33,8 +36,11 @@ pub const TYPE_REPO_VIEW_BASIC: &str = "org.tangled.repo.defs#repoViewBasic";
 /// old web builds still ask for this
 pub const TYPE_REPO_VIEW_BASIC_LEGACY: &str = "sh.tangled.repo.defs#repoViewBasic";
 pub const TYPE_LABELS: &str = "org.tangled.query.enrichResponse#labels";
+pub const TYPE_REACTIONS: &str = "org.tangled.query.enrichResponse#reactions";
 
-const KNOWN_TYPES: [&str; 7] = [
+const REACTORS_PER_KIND: usize = 10;
+
+const KNOWN_TYPES: [&str; 8] = [
     TYPE_COUNT,
     TYPE_DISTINCT_AUTHORS,
     TYPE_VIEWER,
@@ -42,6 +48,7 @@ const KNOWN_TYPES: [&str; 7] = [
     TYPE_REPO_VIEW_BASIC,
     TYPE_REPO_VIEW_BASIC_LEGACY,
     TYPE_LABELS,
+    TYPE_REACTIONS,
 ];
 
 /// a payload type nsid, with an optional #fragment for lexicon defs. the raw
@@ -289,6 +296,7 @@ pub async fn enrich(
     let mut refs_by_targets: HashMap<Option<&[String]>, Vec<SubjectRef>> = HashMap::new();
     let mut minidoc_targets: HashMap<Did<DefaultStr>, Vec<LinkSource>> = HashMap::new();
     let mut view_targets: HashMap<SubjectRef, Vec<(LinkSource, PayloadType)>> = HashMap::new();
+    let mut reaction_targets: Vec<(SubjectRef, LinkSource)> = Vec::new();
     for (descriptor, targets) in descriptors {
         let refs = refs_by_targets
             .entry(descriptor.targets.as_deref())
@@ -353,10 +361,10 @@ pub async fn enrich(
                 }
                 TYPE_MINIDOC => {
                     if let Some(target) = repo_did(&subject) {
-                        let sources = minidoc_targets.entry(target).or_default();
-                        if !sources.contains(&descriptor.source) {
-                            sources.push(descriptor.source.clone());
-                        }
+                        push_unique(
+                            minidoc_targets.entry(target).or_default(),
+                            &descriptor.source,
+                        );
                     }
                 }
                 TYPE_LABELS => {
@@ -380,12 +388,14 @@ pub async fn enrich(
                         payload,
                     );
                 }
+                TYPE_REACTIONS => {
+                    push_unique(&mut reaction_targets, &(subject, descriptor.source.clone()));
+                }
                 TYPE_REPO_VIEW_BASIC | TYPE_REPO_VIEW_BASIC_LEGACY => {
-                    let asked = view_targets.entry(subject).or_default();
-                    let key = (descriptor.source.clone(), descriptor.ty.clone());
-                    if !asked.contains(&key) {
-                        asked.push(key);
-                    }
+                    push_unique(
+                        view_targets.entry(subject).or_default(),
+                        &(descriptor.source.clone(), descriptor.ty.clone()),
+                    );
                 }
                 _ => unreachable!("validated above!"),
             }
@@ -416,6 +426,21 @@ pub async fn enrich(
         }
     }
 
+    for (subject, source, payload) in reactions(&state, viewer, reaction_targets).await {
+        for reactor in payload.reactions.iter().flat_map(|r| &r.reactors) {
+            push_unique(minidoc_targets.entry(reactor.clone()).or_default(), &source);
+        }
+        let payload = serde_json::to_value(payload)
+            .map_err(|e| XrpcError::Internal(format!("reactions encode: {e}")))?;
+        put(
+            &mut data,
+            subject.as_str(),
+            source.as_str(),
+            TYPE_REACTIONS,
+            payload,
+        );
+    }
+
     let docs = cached_minidocs(&state, minidoc_targets);
     for (target, sources, doc) in docs {
         for source in sources {
@@ -432,6 +457,12 @@ pub async fn enrich(
     Ok(Json(json!({ "output": inner, "data": data })))
 }
 
+fn push_unique<T: PartialEq + Clone>(items: &mut Vec<T>, item: &T) {
+    if !items.contains(item) {
+        items.push(item.clone());
+    }
+}
+
 fn put(data: &mut Map<String, Value>, reference: &str, source: &str, ty: &str, payload: Value) {
     let per_ref = data
         .entry(reference.to_owned())
@@ -445,6 +476,73 @@ fn put(data: &mut Map<String, Value>, reference: &str, source: &str, ty: &str, p
     if let Value::Object(per_source) = per_source {
         per_source.insert(ty.to_owned(), payload);
     }
+}
+
+async fn reactions(
+    state: &AppState,
+    viewer: Option<&Did<DefaultStr>>,
+    targets: Vec<(SubjectRef, LinkSource)>,
+) -> Vec<(SubjectRef, LinkSource, Reactions)> {
+    if targets.is_empty() {
+        return Vec::new();
+    }
+    let keys: Vec<EdgeKey> = targets
+        .iter()
+        .map(|(subject, _)| EdgeKey::new(nsid_static(REACTION_KIND), subject.clone()))
+        .collect();
+    let mine = viewer
+        .map(|viewer| state.edges.viewer_reactions(&keys, viewer))
+        .unwrap_or_default();
+    let own_uris: Vec<AtUri<DefaultStr>> = mine
+        .values()
+        .flatten()
+        .map(|(_, uri)| uri.clone())
+        .collect();
+    let cids: HashMap<AtUri<DefaultStr>, Cid<DefaultStr>> =
+        stream::iter(own_uris.into_iter().map(|uri| async move {
+            let expected = crate::ExpectedNsid::from_static(REACTION_KIND);
+            let (body, _) = crate::resolve(state, expected, uri.clone()).await.ok()?;
+            Some((uri, body.cid.clone()))
+        }))
+        .buffer_unordered(FETCH_CONCURRENCY)
+        .filter_map(std::future::ready)
+        .collect()
+        .await;
+    targets
+        .into_iter()
+        .zip(keys)
+        .filter_map(|((subject, source), key)| {
+            let summaries = state.edges.reaction_summaries(&key, REACTORS_PER_KIND);
+            if summaries.is_empty() {
+                return None;
+            }
+            let own = mine.get(&key);
+            let reactions = summaries
+                .into_iter()
+                .map(|summary| ReactionSummary {
+                    reaction: summary.kind.wire().into(),
+                    count: i64::try_from(summary.count).unwrap_or(i64::MAX),
+                    reactors: summary.reactors,
+                    viewer: own
+                        .and_then(|own| own.iter().find(|(kind, _)| *kind == summary.kind))
+                        .map(|(_, uri)| ViewerReaction {
+                            cid: cids.get(uri).cloned(),
+                            uri: uri.clone(),
+                            extra_data: None,
+                        }),
+                    extra_data: None,
+                })
+                .collect();
+            Some((
+                subject,
+                source,
+                Reactions {
+                    reactions,
+                    extra_data: None,
+                },
+            ))
+        })
+        .collect()
 }
 
 fn cached_minidocs(
@@ -501,6 +599,17 @@ fn descriptor_error(source: &LinkSource, msg: &str) -> XrpcError {
 }
 
 fn validate_source(source: &LinkSource, ty: &PayloadType) -> Result<(), XrpcError> {
+    if ty.as_str() == TYPE_REACTIONS {
+        return if source.collection.as_ref() == REACTION_KIND && source.path == SourcePath::Subject
+        {
+            Ok(())
+        } else {
+            Err(descriptor_error(
+                source,
+                "reactions are counted on their subject; try org.tangled.feed.reaction:subject",
+            ))
+        };
+    }
     if ty.as_str() == TYPE_LABELS {
         return match source.path {
             SourcePath::Itself | SourcePath::Repo => Ok(()),
