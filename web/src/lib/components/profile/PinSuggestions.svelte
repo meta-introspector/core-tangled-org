@@ -74,7 +74,7 @@
 			{@render action?.()}
 		</div>
 		<ErrorAlert label={error} />
-		<div class="grid gap-xs @min-[42rem]:grid-cols-2">
+		<div class="grid grid-cols-1 gap-xs @min-[42rem]:grid-cols-2">
 			{#if suggestions.data}
 				{#each suggestions.data as repo (repoKey(repo))}
 					{@const key = pinKeyOf(repo)}
