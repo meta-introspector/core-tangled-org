@@ -170,6 +170,10 @@ export default defineConfig({
 					],
 				},
 				{
+					label: "Integrations",
+					items: ["integrations/discord", "integrations/contributing"],
+				},
+				{
 					label: "Upgrading",
 					items: ["upgrading/knots-and-spindles", "upgrading/knot-2"],
 				},
