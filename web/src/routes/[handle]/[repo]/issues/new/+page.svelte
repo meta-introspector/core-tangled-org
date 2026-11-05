@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
-	import { page } from "$app/state";
+	import { repoMarkupContext } from "#lib/markup/pageContext.ts";
 	import { resolve } from "$app/paths";
 	import IssueForm from "#lib/components/repo/issues/IssueForm.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
@@ -29,12 +29,7 @@
 			<Bones capture={repoIssuesIssueformCreate} />
 		{/snippet}
 		{@const repo = await data.repo}
-		{@const markup = {
-			repo: `${repo.ownerHandle}/${repo.name}`,
-			ref: "main", // TODO: we don't need ref to render non-git markup
-			host: page.url.host,
-			camo: data.publicConfig?.camoEnabled
-		}}
+		{@const markup = repoMarkupContext(`${repo.ownerHandle}/${repo.name}`, "main")}
 		<IssueForm
 			{markup}
 			repoDid={repo.repoDid ?? ""}

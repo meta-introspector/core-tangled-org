@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { page } from "$app/state";
+	import { repoMarkupContext } from "#lib/markup/pageContext.ts";
 	import PullCompose from "#lib/components/repo/pulls/PullCompose.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Bones from "#lib/components/ui/Bones.svelte";
@@ -14,12 +14,7 @@
 	{/snippet}
 	{@const repo = await data.repo}
 	{@const compose = await data.compose}
-	{@const markup = {
-		repo: `${repo.ownerHandle}/${repo.name}`,
-		ref: repo.git.defaultBranch, // TODO: we don't need ref to render non-git markup
-		host: page.url.host,
-		camo: data.publicConfig?.camoEnabled
-	}}
+	{@const markup = repoMarkupContext(`${repo.ownerHandle}/${repo.name}`, repo.git.defaultBranch)}
 	<PullCompose
 		{markup}
 		ownerHandle={repo.ownerHandle}
