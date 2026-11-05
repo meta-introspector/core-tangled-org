@@ -8,7 +8,7 @@
 		label: string;
 		href: string;
 		icon?: Component<SvelteHTMLElements["svg"]>;
-		count?: number | Promise<number>;
+		count?: number | Promise<number | undefined>;
 	}
 
 	export const tabs = tv({
@@ -122,7 +122,7 @@
 	import { prefersReducedMotion } from "svelte/motion";
 	import { RAIL_DURATION, RAIL_EASING, railEasing } from "#lib/motion/spring.ts";
 	import NumberFlip from "#lib/components/ui/NumberFlip.svelte";
-	import { rethrow } from "#lib/components/ui/rethrow.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
 	import { formatCount } from "#lib/format.ts";
 
 	interface Props {
@@ -281,25 +281,30 @@
 				{/if}
 			</span>
 			{#if tab.count !== undefined}
-				{#snippet badge(count: number)}
-					{#if count}
-						<span
-							class={style.count({ selected: isSelected })}
-							style:transition-duration="{arriving ? landing : 0}ms"
-							><NumberFlip value={count} format={formatCount} /></span
-						>
-					{/if}
-				{/snippet}
-				{#if typeof tab.count === "number"}
-					{@render badge(tab.count)}
-				{:else}
-					<Skeleton
-						data={tab.count}
-						sample={888}
-						class="inline-block"
-						errorMessage={rethrow}
-						children={badge}
-					/>
+				{#if typeof tab.count === "object" && tab.count !== null && "then" in tab.count}
+					<Pending>
+						{#snippet skeleton()}
+							<Skeleton
+								loading
+								class="inline-block {style.count({ selected: isSelected })}"
+								>888</Skeleton
+							>
+						{/snippet}
+						{@const count = await tab.count}
+						{#if count}
+							<span
+								class={style.count({ selected: isSelected })}
+								style:transition-duration="{arriving ? landing : 0}ms"
+								><NumberFlip value={count} format={formatCount} /></span
+							>
+						{/if}
+					</Pending>
+				{:else if tab.count}
+					<span
+						class={style.count({ selected: isSelected })}
+						style:transition-duration="{arriving ? landing : 0}ms"
+						><NumberFlip value={tab.count} format={formatCount} /></span
+					>
 				{/if}
 			{/if}
 		</a>

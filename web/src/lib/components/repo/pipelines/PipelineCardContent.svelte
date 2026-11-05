@@ -33,7 +33,7 @@
 </script>
 
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
+	import { SkeletonBox } from "skullet/svelte";
 	import { resolve } from "$app/paths";
 	import ArrowLeft from "$icon/arrow-left";
 	import CirclePlay from "$icon/circle-play";
@@ -46,7 +46,7 @@
 	import { longSummary, totalDuration } from "#lib/components/repo/pipelines/pipeline.ts";
 	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
-	import { sampleForkLabels } from "#lib/components/repo/pipelines/PipelineCardContent.samples.ts";
+	import Pending from "#lib/components/ui/Pending.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import type { Snippet } from "svelte";
 
@@ -91,17 +91,18 @@
 		{#if pipeline.trigger.sourceRepo && forkLabels}
 			{@const sourceRepo = pipeline.trigger.sourceRepo}
 			{@const sourceLabel = pipeline.trigger.sourceLabel}
-			<Skeleton data={forkLabels} sample={sampleForkLabels} class="min-w-0">
-				{#snippet children(labels)}
-					{@const fork = labels[sourceRepo]}
-					<span class={classes.triggerRef()}>
-						{fork ? `${fork}:${sourceLabel}` : sourceLabel}
-					</span>
+			<Pending>
+				{#snippet skeleton()}
+					<SkeletonBox width="7rem" />
 				{/snippet}
-				{#snippet errorMessage()}
+				{#snippet failed()}
 					<span class={classes.triggerRef()}>{sourceLabel}</span>
 				{/snippet}
-			</Skeleton>
+				{@const fork = (await forkLabels)[sourceRepo]}
+				<span class={classes.triggerRef()}>
+					{fork ? `${fork}:${sourceLabel}` : sourceLabel}
+				</span>
+			</Pending>
 		{:else}
 			<span class={classes.triggerRef()}>{pipeline.trigger.sourceLabel}</span>
 		{/if}

@@ -1,47 +1,64 @@
 <script lang="ts">
 	import { withoutStates } from "#lib/ticketQuery.ts";
-	import { joined } from "#lib/joined.ts";
 	import TicketList from "#lib/components/repo/tickets/TicketList.svelte";
 	import TicketToolbar from "#lib/components/repo/tickets/TicketToolbar.svelte";
 	import { Skeleton } from "skullet/svelte";
-	import { rethrow } from "#lib/components/ui/rethrow.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
 	import RoutePagination from "#lib/components/ui/RoutePagination.svelte";
 	import ListPanel from "#lib/components/ui/ListPanel.svelte";
-	import { chromeRepo } from "#lib/components/repo/RepoChrome.samples.ts";
 	import { skeletonIssues } from "#lib/components/repo/tickets/TicketList.samples.ts";
 
 	let { data } = $props();
-
-	const listed = $derived(joined(data.repo, data.issues));
 </script>
 
-<ListPanel>
-	{#snippet toolbar()}
-		<Skeleton data={data.repo} sample={chromeRepo} errorMessage={rethrow}>
-			{#snippet children(repo)}
-				<TicketToolbar
-					repoName={repo.name}
-					ownerHandle={repo.ownerHandle}
-					query={data.query}
-					queryError={data.queryError}
-					labels={data.labelNames}
-					openCount={data.openCount}
-					closedCount={data.closedCount}
-					newDisabled={Promise.resolve(data.knotInfo).then(
-						(info) => info.needsUpgrade !== null
-					)}
-				/>
-			{/snippet}
-		</Skeleton>
-	{/snippet}
+{#snippet listSkeleton()}
+	<Skeleton loading>
+		<TicketList ownerHandle="" repoName="" tickets={skeletonIssues} />
+	</Skeleton>
+{/snippet}
 
-	<Skeleton
-		data={listed}
-		sample={[chromeRepo, skeletonIssues]}
-		label="Loading issues"
-		errorMessage={rethrow}
-	>
-		{#snippet children([repo, issues])}
+<Pending>
+	{#snippet skeleton()}
+		<ListPanel>
+			{#snippet toolbar()}
+				<Skeleton loading>
+					<TicketToolbar
+						ownerHandle=""
+						repoName=""
+						query="is:open"
+						labels={[]}
+						openCount={285}
+						closedCount={128}
+					/>
+				</Skeleton>
+			{/snippet}
+			{@render listSkeleton()}
+		</ListPanel>
+	{/snippet}
+	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
+	{@const repo = await data.repo}
+	<ListPanel>
+		{#snippet toolbar()}
+			<TicketToolbar
+				repoName={repo.name}
+				ownerHandle={repo.ownerHandle}
+				query={data.query}
+				queryError={data.queryError}
+				labels={data.labelNames}
+				openCount={data.openCount}
+				closedCount={data.closedCount}
+				newDisabled={Promise.resolve(data.knotInfo).then(
+					(info) => info.needsUpgrade !== null
+				)}
+			/>
+		{/snippet}
+
+		<!-- not {#await}: a promise that already settled runs {:then} before the navigation lands, with the old page's data -->
+		<Pending>
+			{#snippet skeleton()}
+				{@render listSkeleton()}
+			{/snippet}
+			{@const issues = await data.issues}
 			<TicketList
 				ownerHandle={repo.ownerHandle}
 				repoName={repo.name}
@@ -49,6 +66,6 @@
 				filtered={withoutStates(data.query) !== ""}
 			/>
 			<RoutePagination page={data.page} pageCount={data.pageCount} class="p-sm" />
-		{/snippet}
-	</Skeleton>
-</ListPanel>
+		</Pending>
+	</ListPanel>
+</Pending>

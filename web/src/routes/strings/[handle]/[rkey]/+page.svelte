@@ -1,44 +1,40 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import { Skeleton } from "skullet/svelte";
-	import { rethrow } from "#lib/components/ui/rethrow.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
-	import Meta from "#lib/components/seo/Meta.svelte";
-	import { stringCard } from "#lib/seo/og.ts";
+	import StringView from "#lib/components/strings/StringView.svelte";
+	import { codeBlob, codeRecord } from "#lib/components/strings/StringView.samples.ts";
 	import StringPageContent from "#routes/strings/[handle]/[rkey]/StringPageContent.svelte";
-	import { stringPage } from "#routes/strings/[handle]/[rkey]/StringPageContent.samples.ts";
 
 	let { data } = $props();
 </script>
 
-<Pending>
-	{@const loaded = await data.page}
-	<Meta
-		title="{loaded.string.snippet.name} by {loaded.ownerHandle}"
-		description={loaded.string.description || undefined}
-		image={stringCard({
-			ownerHandle: loaded.ownerHandle,
-			ownerDid: loaded.ownerDid,
-			filename: loaded.string.snippet.name,
-			description: loaded.string.description,
-			contents: loaded.contents,
-			lineCount: loaded.blob.lines,
-			createdAt: loaded.string.createdAt
-		})}
-	/>
-</Pending>
-
 {#key `${page.params.handle}/${page.params.rkey}`}
-	<Skeleton data={data.page} sample={stringPage} label="Loading string" errorMessage={rethrow}>
-		{#snippet children(loaded)}
-			<StringPageContent
-				{loaded}
-				markup={data.markup}
-				bobbinUrl={data.publicConfig.bobbinUrl}
-				initEdit={data.initEdit}
-				starCount={data.starCount}
-				viewerStarRkey={data.viewerStarRkey}
-			/>
+	<Pending>
+		{#snippet skeleton()}
+			<div class="mx-auto w-full max-w-page py-xl">
+				<Skeleton loading>
+					<StringView
+						ownerHandle="alice.tangled.org"
+						ownerDid="did:plc:alice"
+						rkey="3l7abc"
+						string={codeRecord}
+						blob={codeBlob}
+						isOwner
+						uri="at://did:plc:alice/org.tangled.snippet.string/3l7abc"
+						starCount={5}
+						viewerStarRkey={null}
+					/>
+				</Skeleton>
+			</div>
 		{/snippet}
-	</Skeleton>
+		<StringPageContent
+			loaded={await data.page}
+			markup={data.markup}
+			bobbinUrl={data.publicConfig.bobbinUrl}
+			initEdit={data.initEdit}
+			starCount={data.starCount}
+			viewerStarRkey={data.viewerStarRkey}
+		/>
+	</Pending>
 {/key}

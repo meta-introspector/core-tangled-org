@@ -129,7 +129,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 			commitsFailed,
 			commentsFailed
 		};
-		return { ...loaded, page: loaded } as unknown as PullViewRouteData;
+		return { ...loaded, page: Promise.resolve(loaded) } as unknown as PullViewRouteData;
 	};
 
 	const data = pageData();

@@ -1,6 +1,5 @@
 import type { IndexContent, IndexLanguages } from "#lib/components/repo/RepoIndexPanel.svelte";
 import type { GitRepoInfo } from "#lib/components/repo/types.ts";
-import type { ReadmeBody } from "#lib/server/repoIndex.ts";
 
 export const skeletonRepo: GitRepoInfo = {
 	uri: "at://did:plc:repo/sh.tangled.repo.repo/3jzrepo",
@@ -99,5 +98,3 @@ export const skeletonReadme = `
 	<h2>Development</h2>
 	<p>The web client, appview, knot, spindle, and bobbin live together so protocol and interface changes can be tested as one system.</p>
 `;
-
-export const skeletonReadmeBody: ReadmeBody = { html: skeletonReadme, contents: "" };

@@ -2,12 +2,12 @@
 	import History from "$icon/history";
 	import RouteOff from "$icon/route-off";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
 	import PreviewCard from "#lib/components/timeline/PreviewCard.svelte";
 	import PreviewEmpty from "#lib/components/timeline/PreviewEmpty.svelte";
 	import RecentItem from "#lib/components/timeline/RecentItem.svelte";
 	import { recentPath } from "#lib/components/timeline/recents.ts";
 	import { Skeleton } from "skullet/svelte";
-	import { rethrow } from "#lib/components/ui/rethrow.svelte";
 	import { recents } from "#lib/components/timeline/samples.ts";
 	import type { RecentItemData } from "#lib/components/timeline/types.ts";
 
@@ -29,12 +29,24 @@
 	{/if}
 {/snippet}
 
+{#snippet loadingRecents()}
+	<Skeleton loading>
+		{@render content(recents)}
+	</Skeleton>
+{/snippet}
+
 <PreviewCard title="Recents" icon={History}>
-	<Skeleton
-		data={items}
-		sample={recents}
-		label="Loading recents"
-		errorMessage={rethrow}
-		children={content}
-	/>
+	{#if items === undefined}
+		{@render loadingRecents()}
+	{:else if items instanceof Promise}
+		<Pending>
+			{#snippet skeleton()}
+				{@render loadingRecents()}
+			{/snippet}
+			{@const resolved = await items}
+			{@render content(resolved)}
+		</Pending>
+	{:else}
+		{@render content(items)}
+	{/if}
 </PreviewCard>

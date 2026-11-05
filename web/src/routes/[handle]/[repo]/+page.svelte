@@ -4,7 +4,9 @@
 	import { importState, type ImportState } from "#lib/api/repo.ts";
 	import { startImportPoll } from "#lib/components/repo/importPoll.ts";
 	import { liveCommitStatuses } from "#lib/api/liveCommitStatuses.svelte.ts";
+	import RepoIndexSkeleton from "#lib/components/repo/RepoIndexSkeleton.svelte";
 	import RepoIndexView from "#lib/components/repo/RepoIndexView.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
 	import { trackVisit } from "#lib/components/timeline/recents.svelte.ts";
 
 	let { data } = $props();
@@ -57,10 +59,16 @@
 	});
 </script>
 
-<RepoIndexView
-	repo={data.repo}
-	{data}
-	bobbinUrl={data.publicConfig.bobbinUrl}
-	{pipelineStatuses}
-	{importStatus}
-/>
+<Pending>
+	{#snippet skeleton()}
+		<RepoIndexSkeleton />
+	{/snippet}
+	{@const repo = await data.repo}
+	<RepoIndexView
+		{repo}
+		{data}
+		bobbinUrl={data.publicConfig.bobbinUrl}
+		{pipelineStatuses}
+		{importStatus}
+	/>
+</Pending>

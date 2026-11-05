@@ -8,6 +8,8 @@
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { deleteString } from "#lib/api/strings.ts";
 	import { createAction } from "#lib/action.svelte.ts";
+	import Meta from "#lib/components/seo/Meta.svelte";
+	import { stringCard } from "#lib/seo/og.ts";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import StringView from "#lib/components/strings/StringView.svelte";
 	import StringForm from "#lib/components/strings/StringForm.svelte";
@@ -66,6 +68,20 @@
 		dropInitEdit();
 	};
 </script>
+
+<Meta
+	title="{loaded.string.snippet.name} by {loaded.ownerHandle}"
+	description={loaded.string.description || undefined}
+	image={stringCard({
+		ownerHandle: loaded.ownerHandle,
+		ownerDid: loaded.ownerDid,
+		filename: loaded.string.snippet.name,
+		description: loaded.string.description,
+		contents: loaded.contents,
+		lineCount: loaded.blob.lines,
+		createdAt: loaded.string.createdAt
+	})}
+/>
 
 {#if isEditing}
 	<div class="mx-auto w-full max-w-page py-xl">

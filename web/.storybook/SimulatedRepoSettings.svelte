@@ -5,7 +5,7 @@
 	import SettingsBlock from "#lib/components/settings/SettingsBlock.svelte";
 	import SettingsList from "#lib/components/settings/SettingsList.svelte";
 	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
 	import { settle, stream, endNavigation } from "#lib/api/load.ts";
 	import SlidersHorizontal from "$icon/sliders-horizontal";
 	import UsersRound from "$icon/users-round";
@@ -126,62 +126,61 @@
 		{/each}
 	</div>
 
+	<!-- SettingsPanel layout with {#key activeTab} and each tab having Pending -->
 	<SettingsPanel {items} active={activeTab} label="Repository settings">
 		{#key activeTab}
 			{#if activeTab === "general"}
-				<Skeleton data={pageData.labels}>
+				<Pending>
 					{#snippet skeleton()}
 						<div id="general-skeleton" class="border border-blue-500 p-xs">
 							<span class="text-xs font-bold text-blue-500">[GENERAL SKELETON]</span>
 							<SettingsSkeleton />
 						</div>
 					{/snippet}
-					{#snippet children(labels)}
-						<div id="general-content">
-							<SettingsHeader
-								title="General"
-								description="Configure repository behavior and defaults."
-							/>
-							<SettingsBlock title="Labels" description="Issue and PR labels">
-								<SettingsList>
-									{#each labels as label (label)}
-										<SettingsRow title={label} />
-									{/each}
-								</SettingsList>
-							</SettingsBlock>
-						</div>
-					{/snippet}
-				</Skeleton>
+					{@const labels = await pageData.labels}
+					<div id="general-content">
+						<SettingsHeader
+							title="General"
+							description="Configure repository behavior and defaults."
+						/>
+						<SettingsBlock title="Labels" description="Issue and PR labels">
+							<SettingsList>
+								{#each labels as label (label)}
+									<SettingsRow title={label} />
+								{/each}
+							</SettingsList>
+						</SettingsBlock>
+					</div>
+				</Pending>
 			{:else if activeTab === "access"}
-				<Skeleton data={pageData.collaborators}>
+				<Pending>
 					{#snippet skeleton()}
 						<div id="access-skeleton" class="border border-green-500 p-xs">
 							<span class="text-xs font-bold text-green-500">[ACCESS SKELETON]</span>
 							<SettingsSkeleton />
 						</div>
 					{/snippet}
-					{#snippet children(collaborators)}
-						<div id="access-content">
-							<SettingsHeader title="Access" />
-							<SettingsBlock
-								title="Collaborators"
-								description="Manage repository collaborators"
-							>
-								<SettingsList>
-									{#each collaborators as c (c.did)}
-										<SettingsRow title={c.handle}>
-											{#snippet label()}
-												<span>{c.handle} ({c.role})</span>
-											{/snippet}
-										</SettingsRow>
-									{/each}
-								</SettingsList>
-							</SettingsBlock>
-						</div>
-					{/snippet}
-				</Skeleton>
+					{@const collaborators = await pageData.collaborators}
+					<div id="access-content">
+						<SettingsHeader title="Access" />
+						<SettingsBlock
+							title="Collaborators"
+							description="Manage repository collaborators"
+						>
+							<SettingsList>
+								{#each collaborators as c (c.did)}
+									<SettingsRow title={c.handle}>
+										{#snippet label()}
+											<span>{c.handle} ({c.role})</span>
+										{/snippet}
+									</SettingsRow>
+								{/each}
+							</SettingsList>
+						</SettingsBlock>
+					</div>
+				</Pending>
 			{:else if activeTab === "pipelines"}
-				<Skeleton data={pageData.spindles}>
+				<Pending>
 					{#snippet skeleton()}
 						<div id="pipelines-skeleton" class="border border-purple-500 p-xs">
 							<span class="text-xs font-bold text-purple-500"
@@ -190,19 +189,18 @@
 							<SettingsSkeleton />
 						</div>
 					{/snippet}
-					{#snippet children(spindles)}
-						<div id="pipelines-content">
-							<SettingsHeader title="Pipelines" />
-							<SettingsBlock title="Spindles" description="Configured spindles">
-								<SettingsList>
-									{#each spindles as s (s)}
-										<SettingsRow title={s} />
-									{/each}
-								</SettingsList>
-							</SettingsBlock>
-						</div>
-					{/snippet}
-				</Skeleton>
+					{@const spindles = await pageData.spindles}
+					<div id="pipelines-content">
+						<SettingsHeader title="Pipelines" />
+						<SettingsBlock title="Spindles" description="Configured spindles">
+							<SettingsList>
+								{#each spindles as s (s)}
+									<SettingsRow title={s} />
+								{/each}
+							</SettingsList>
+						</SettingsBlock>
+					</div>
+				</Pending>
 			{/if}
 		{/key}
 	</SettingsPanel>

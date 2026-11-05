@@ -1,48 +1,67 @@
 <script lang="ts">
 	import { withoutStates } from "#lib/ticketQuery.ts";
-	import { joined } from "#lib/joined.ts";
 	import TicketList from "#lib/components/repo/tickets/TicketList.svelte";
 	import TicketToolbar from "#lib/components/repo/tickets/TicketToolbar.svelte";
 	import { Skeleton } from "skullet/svelte";
-	import { rethrow } from "#lib/components/ui/rethrow.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
 	import RoutePagination from "#lib/components/ui/RoutePagination.svelte";
 	import ListPanel from "#lib/components/ui/ListPanel.svelte";
-	import { chromeRepo } from "#lib/components/repo/RepoChrome.samples.ts";
-	import { pulls as samplePulls } from "#lib/components/repo/tickets/TicketList.samples.ts";
+	import { pulls } from "#lib/components/repo/tickets/TicketList.samples.ts";
 
 	let { data } = $props();
-
-	const listed = $derived(joined(data.repo, data.pulls));
 </script>
 
-<ListPanel>
-	{#snippet toolbar()}
-		<Skeleton data={data.repo} sample={chromeRepo} errorMessage={rethrow}>
-			{#snippet children(repo)}
-				<TicketToolbar
-					isPull={true}
-					repoName={repo.name}
-					ownerHandle={repo.ownerHandle}
-					query={data.query}
-					queryError={data.queryError}
-					labels={data.labelNames}
-					openCount={data.openCount}
-					closedCount={data.closedCount}
-					completedCount={data.completedCount}
-					newDisabled={!repo.git ||
-						Promise.resolve(data.knotInfo).then((info) => info.needsUpgrade !== null)}
-				/>
-			{/snippet}
-		</Skeleton>
-	{/snippet}
+{#snippet listSkeleton()}
+	<Skeleton loading>
+		<TicketList isPull ownerHandle="" repoName="" tickets={pulls} />
+	</Skeleton>
+{/snippet}
 
-	<Skeleton
-		data={listed}
-		sample={[chromeRepo, samplePulls]}
-		label="Loading pulls"
-		errorMessage={rethrow}
-	>
-		{#snippet children([repo, pulls])}
+<Pending>
+	{#snippet skeleton()}
+		<ListPanel>
+			{#snippet toolbar()}
+				<Skeleton loading>
+					<TicketToolbar
+						isPull
+						ownerHandle=""
+						repoName=""
+						query="is:open"
+						labels={[]}
+						openCount={42}
+						closedCount={17}
+						completedCount={86}
+					/>
+				</Skeleton>
+			{/snippet}
+			{@render listSkeleton()}
+		</ListPanel>
+	{/snippet}
+	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
+	{@const repo = await data.repo}
+	<ListPanel>
+		{#snippet toolbar()}
+			<TicketToolbar
+				isPull={true}
+				repoName={repo.name}
+				ownerHandle={repo.ownerHandle}
+				query={data.query}
+				queryError={data.queryError}
+				labels={data.labelNames}
+				openCount={data.openCount}
+				closedCount={data.closedCount}
+				completedCount={data.completedCount}
+				newDisabled={!repo.git ||
+					Promise.resolve(data.knotInfo).then((info) => info.needsUpgrade !== null)}
+			/>
+		{/snippet}
+
+		<!-- not {#await}: a promise that already settled runs {:then} before the navigation lands, with the old page's data -->
+		<Pending>
+			{#snippet skeleton()}
+				{@render listSkeleton()}
+			{/snippet}
+			{@const pulls = await data.pulls}
 			<TicketList
 				isPull={true}
 				ownerHandle={repo.ownerHandle}
@@ -51,6 +70,6 @@
 				filtered={withoutStates(data.query) !== ""}
 			/>
 			<RoutePagination page={data.page} pageCount={data.pageCount} class="p-sm" />
-		{/snippet}
-	</Skeleton>
-</ListPanel>
+		</Pending>
+	</ListPanel>
+</Pending>

@@ -1,33 +1,37 @@
 <script lang="ts">
 	import { Skeleton } from "skullet/svelte";
-	import { chromeRepo } from "#lib/components/repo/RepoChrome.samples.ts";
 	import { skeletonHistoryCommits } from "#lib/components/repo/FileHistoryView.samples.ts";
 	import FileHistoryView from "#lib/components/repo/FileHistoryView.svelte";
-	import { rethrow } from "#lib/components/ui/rethrow.svelte";
-	import { joined } from "#lib/joined.ts";
+	import Pending from "#lib/components/ui/Pending.svelte";
 	import { gotoPage } from "#lib/pagination.svelte.ts";
 
 	let { data } = $props();
-
-	const history = $derived(joined(data.repo, data.commits, data.pageCount));
 </script>
 
-<Skeleton
-	data={history}
-	sample={[chromeRepo, skeletonHistoryCommits, 1]}
-	label="Loading history"
-	errorMessage={rethrow}
->
-	{#snippet children([repo, commits, pageCount])}
-		<FileHistoryView
-			ownerHandle={repo.ownerHandle}
-			repoName={repo.name}
-			ref={data.ref}
-			path={data.path}
-			{commits}
-			page={data.page}
-			{pageCount}
-			onPageChange={gotoPage}
-		/>
+<Pending>
+	{#snippet skeleton()}
+		<Skeleton loading>
+			<FileHistoryView
+				ownerHandle="alice"
+				repoName="tangled"
+				ref={data.ref}
+				path={data.path}
+				commits={skeletonHistoryCommits}
+				page={1}
+				pageCount={1}
+				onPageChange={() => {}}
+			/>
+		</Skeleton>
 	{/snippet}
-</Skeleton>
+	{@const repo = await data.repo}
+	<FileHistoryView
+		ownerHandle={repo.ownerHandle}
+		repoName={repo.name}
+		ref={data.ref}
+		path={data.path}
+		commits={await data.commits}
+		page={data.page}
+		pageCount={await data.pageCount}
+		onPageChange={gotoPage}
+	/>
+</Pending>

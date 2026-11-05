@@ -12,11 +12,11 @@
 	import Announcements from "#lib/components/timeline/Announcements.svelte";
 	import NewsletterCard from "#lib/components/timeline/NewsletterCard.svelte";
 	import NotificationsPreview from "#lib/components/timeline/NotificationsPreview.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
 	import RecentsPreview from "#lib/components/timeline/RecentsPreview.svelte";
 	import Timeline from "#lib/components/timeline/Timeline.svelte";
 	import TrendingRepos from "#lib/components/timeline/TrendingRepos.svelte";
-	import { Skeleton } from "skullet/svelte";
-	import { feed as sampleFeed } from "#lib/components/timeline/samples.ts";
+	import TimelineSkeleton from "#lib/components/timeline/TimelineSkeleton.svelte";
 	import type { RepoCardData } from "#lib/components/profile/types.ts";
 	import OnboardingNudge from "#lib/components/welcome/OnboardingNudge.svelte";
 	import type { NotificationSummary } from "#lib/components/notifications/types.ts";
@@ -60,8 +60,6 @@
 	const switching = $derived(
 		pendingFollowing !== undefined && pendingFollowing !== followingOnly
 	);
-
-	const shownFeed = $derived(switching ? null : feed);
 
 	const toggleHref = (following: boolean) =>
 		resolve((following ? `${basePath}?following=true` : basePath) as "/");
@@ -126,8 +124,27 @@
 	<div
 		class="order-3 flex flex-col px-xs pt-md pb-2xl md:order-0 md:col-start-2 md:row-start-2 md:mx-auto md:w-full md:max-w-150 md:px-none"
 	>
-		<Skeleton data={shownFeed} sample={sampleFeed} label="Loading timeline">
-			{#snippet children(resolvedFeed)}
+		{#if feed === undefined || switching}
+			<TimelineSkeleton />
+		{:else if feed instanceof Promise}
+			<Pending key={feed}>
+				{#snippet skeleton()}
+					<TimelineSkeleton />
+				{/snippet}
+				{#snippet failed()}
+					<div class="flex flex-col items-start gap-sm" data-testid="timelineError">
+						<ErrorAlert
+							class="self-stretch"
+							label={followingOnly
+								? "Could not load the timeline of people you follow."
+								: "Could not load the timeline."}
+						/>
+						{#if onRefresh}
+							<Button icon={RefreshCw} onclick={onRefresh}>Try again</Button>
+						{/if}
+					</div>
+				{/snippet}
+				{@const resolvedFeed = await feed}
 				<Timeline
 					feed={resolvedFeed}
 					{signedIn}
@@ -136,21 +153,17 @@
 						: "Nothing here yet."}
 					emptyAction={followingOnly ? findPeople : undefined}
 				/>
-			{/snippet}
-			{#snippet errorMessage()}
-				<div class="flex flex-col items-start gap-sm" data-testid="timelineError">
-					<ErrorAlert
-						class="self-stretch"
-						label={followingOnly
-							? "Could not load the timeline of people you follow."
-							: "Could not load the timeline."}
-					/>
-					{#if onRefresh}
-						<Button icon={RefreshCw} onclick={onRefresh}>Try again</Button>
-					{/if}
-				</div>
-			{/snippet}
-		</Skeleton>
+			</Pending>
+		{:else}
+			<Timeline
+				{feed}
+				{signedIn}
+				emptyMessage={followingOnly
+					? "Activity from people you follow shows up here."
+					: "Nothing here yet."}
+				emptyAction={followingOnly ? findPeople : undefined}
+			/>
+		{/if}
 	</div>
 
 	<!-- right rail: leads on mobile, where only trending shows -->

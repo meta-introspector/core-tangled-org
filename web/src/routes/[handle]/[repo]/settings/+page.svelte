@@ -1,26 +1,27 @@
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
+	import SettingsSkeleton from "#lib/components/settings/SettingsSkeleton.svelte";
 	import RepoGeneralForm from "#lib/components/settings/RepoGeneralForm.svelte";
-	import { rethrow } from "#lib/components/ui/rethrow.svelte";
-	import { joined } from "#lib/joined.ts";
+	import Pending from "#lib/components/ui/Pending.svelte";
 
 	let { data } = $props();
-
-	const form = $derived(joined(data.labels, data.branches));
 </script>
 
-<Skeleton data={form} sample={[[], []]} label="Loading settings" errorMessage={rethrow}>
-	{#snippet children([labels, branches])}
-		{#key data.record.cid}
-			<RepoGeneralForm
-				repo={data.repo}
-				record={data.record}
-				{branches}
-				{labels}
-				owner={data.access.canAdminister}
-				bobbinUrl={data.publicConfig.bobbinUrl}
-				actAs={data.actAs}
-			/>
-		{/key}
+<Pending>
+	{#snippet skeleton()}
+		<SettingsSkeleton />
 	{/snippet}
-</Skeleton>
+	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
+	{@const labels = await data.labels}
+	{@const branches = await data.branches}
+	{#key data.record.cid}
+		<RepoGeneralForm
+			repo={data.repo}
+			record={data.record}
+			{branches}
+			{labels}
+			owner={data.access.canAdminister}
+			bobbinUrl={data.publicConfig.bobbinUrl}
+			actAs={data.actAs}
+		/>
+	{/key}
+</Pending>

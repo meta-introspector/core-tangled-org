@@ -3,8 +3,7 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import type { ComponentProps } from "svelte";
-	import { Skeleton } from "skullet/svelte";
-	import { rethrow } from "#lib/components/ui/rethrow.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
 	import { trackVisit } from "#lib/components/timeline/recents.svelte.ts";
 	import PullViewSkeleton from "#routes/[handle]/[repo]/pulls/[rkey]/[version]/[[range]]/PullViewSkeleton.svelte";
 	import PullViewPage from "#routes/[handle]/[repo]/pulls/[rkey]/[version]/[[range]]/PullViewPage.svelte";
@@ -25,6 +24,8 @@
 		};
 	});
 
+	const page = $derived(Promise.resolve(data.page).then((loaded) => ({ ...data, ...loaded })));
+
 	$effect(() => {
 		void Promise.resolve(data.page).then((loaded) => {
 			if ("redirectTo" in loaded) {
@@ -34,13 +35,12 @@
 	});
 </script>
 
-<Skeleton data={data.page} errorMessage={rethrow}>
+<Pending>
 	{#snippet skeleton()}
 		<PullViewSkeleton />
 	{/snippet}
-	{#snippet children(loaded)}
-		{#if !("redirectTo" in loaded)}
-			<PullViewPage data={{ ...data, ...loaded } as LoadedPullViewData} />
-		{/if}
-	{/snippet}
-</Skeleton>
+	{@const loaded = await page}
+	{#if !("redirectTo" in loaded)}
+		<PullViewPage data={loaded as LoadedPullViewData} />
+	{/if}
+</Pending>

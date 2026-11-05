@@ -1,5 +1,7 @@
 <script lang="ts">
+	import SettingsSkeleton from "#lib/components/settings/SettingsSkeleton.svelte";
 	import { page } from "$app/state";
+	import Pending from "#lib/components/ui/Pending.svelte";
 	import type { SettingsNavItem } from "#lib/components/settings/SettingsNav.svelte";
 	import SettingsPanel from "#lib/components/settings/SettingsPanel.svelte";
 	import SlidersHorizontal from "$icon/sliders-horizontal";
@@ -32,6 +34,11 @@
 
 <SettingsPanel {items} {active} label="Repository settings">
 	{#key page.url.pathname}
-		{@render children()}
+		<Pending>
+			{#snippet skeleton()}
+				<SettingsSkeleton />
+			{/snippet}
+			{@render children()}
+		</Pending>
 	{/key}
 </SettingsPanel>

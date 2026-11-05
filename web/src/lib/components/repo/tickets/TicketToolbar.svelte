@@ -12,7 +12,7 @@
 	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
 	import ListToolbar from "#lib/components/ui/ListToolbar.svelte";
 	import TicketSearch from "#lib/components/repo/tickets/TicketSearch.svelte";
-	import { rethrow } from "#lib/components/ui/rethrow.svelte";
+	import Pending from "#lib/components/ui/Pending.svelte";
 	import { formatCount } from "#lib/format.ts";
 	import { activeState, withState, type TicketState } from "#lib/ticketQuery.ts";
 
@@ -102,7 +102,10 @@
 </ListToolbar>
 
 {#snippet pendingCount(value: number | Promise<number>)}
-	<Skeleton data={value} sample={888} errorMessage={rethrow} class="inline-block align-middle">
-		{#snippet children(count)}{formatCount(count)}{/snippet}
-	</Skeleton>
+	<Pending>
+		{#snippet skeleton()}
+			<Skeleton loading class="inline-block align-middle">888</Skeleton>
+		{/snippet}
+		{formatCount(await value)}
+	</Pending>
 {/snippet}

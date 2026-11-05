@@ -13,23 +13,12 @@
 	import IssueThreadView from "#lib/components/repo/issues/IssueThreadView.svelte";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
-	import { rethrow } from "#lib/components/ui/rethrow.svelte";
-	import { joined } from "#lib/joined.ts";
-	import { NO_SUBJECT_LABELS } from "#lib/api/labels.ts";
-	import { NO_ACCESS } from "#lib/api/access.ts";
+	import Pending from "#lib/components/ui/Pending.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { issueCard } from "#lib/seo/og.ts";
 	import { trackVisit } from "#lib/components/timeline/recents.svelte.ts";
 
 	let { data }: { data: PageData } = $props();
-
-	const thread = $derived(joined(data.repo, data.page, data.labels, data.viewerAccess));
-	const sampleResult: IssueThreadResult = {
-		kind: "ok",
-		issue: sampleIssue,
-		comments: issueThreads,
-		markup: issueMarkup
-	};
 
 	trackVisit(async () => {
 		const [repo, result] = await Promise.all([data.repo, data.page]);
@@ -100,27 +89,34 @@
 		: undefined}
 />
 
-<Skeleton
-	data={thread}
-	sample={[issueRepo, sampleResult, NO_SUBJECT_LABELS, NO_ACCESS]}
-	label="Loading issue"
-	errorMessage={rethrow}
->
-	{#snippet children([repo, result, labels, access])}
-		{#if result.kind === "ok"}
+<Pending>
+	{#snippet skeleton()}
+		<Skeleton loading>
 			<IssueThreadView
-				issue={result.issue}
-				comments={result.comments}
-				markup={result.markup}
-				{repo}
-				bobbinUrl={data.publicConfig?.bobbinUrl}
-				{labels}
-				canPush={access.canPush}
+				issue={sampleIssue}
+				comments={issueThreads}
+				markup={issueMarkup}
+				repo={issueRepo}
 			/>
-		{:else if result.kind === "not-found"}
-			<EmptyState message="Issue not found." />
-		{:else if result.kind === "error"}
-			<ErrorAlert label={result.message} />
-		{/if}
+		</Skeleton>
 	{/snippet}
-</Skeleton>
+	{@const repo = await data.repo}
+	{@const result = await data.page}
+	{@const labels = await data.labels}
+	{@const access = await data.viewerAccess}
+	{#if result.kind === "ok"}
+		<IssueThreadView
+			issue={result.issue}
+			comments={result.comments}
+			markup={result.markup}
+			{repo}
+			bobbinUrl={data.publicConfig?.bobbinUrl}
+			{labels}
+			canPush={access.canPush}
+		/>
+	{:else if result.kind === "not-found"}
+		<EmptyState message="Issue not found." />
+	{:else if result.kind === "error"}
+		<ErrorAlert label={result.message} />
+	{/if}
+</Pending>

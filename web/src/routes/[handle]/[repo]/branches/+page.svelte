@@ -1,26 +1,26 @@
 <script lang="ts">
+	import { page } from "$app/state";
 	import BranchTable from "#lib/components/repo/BranchTable.svelte";
 	import { Skeleton } from "skullet/svelte";
-	import { chromeRepo } from "#lib/components/repo/RepoChrome.samples.ts";
 	import { skeletonBranches } from "#lib/components/repo/BranchTable.samples.ts";
 	import RoutePagination from "#lib/components/ui/RoutePagination.svelte";
-	import { rethrow } from "#lib/components/ui/rethrow.svelte";
-	import { joined } from "#lib/joined.ts";
+	import Pending from "#lib/components/ui/Pending.svelte";
 
 	let { data } = $props();
-
-	const listed = $derived(joined(data.repo, data.branches));
 </script>
 
-<Skeleton
-	data={listed}
-	sample={[chromeRepo, skeletonBranches]}
-	label="Loading branches"
-	errorMessage={rethrow}
->
-	{#snippet children([repo, branches])}
-		<BranchTable ownerHandle={repo.ownerHandle} repoName={repo.name} {branches} />
+<Pending key={page.url.search}>
+	{#snippet skeleton()}
+		<Skeleton loading>
+			<BranchTable ownerHandle="" repoName="" branches={skeletonBranches} />
+		</Skeleton>
 	{/snippet}
-</Skeleton>
+	{@const repo = await data.repo}
+	<BranchTable
+		ownerHandle={repo.ownerHandle}
+		repoName={repo.name}
+		branches={await data.branches}
+	/>
+</Pending>
 
 <RoutePagination page={data.page} pageCount={data.pageCount} labels class="mt-md" />
