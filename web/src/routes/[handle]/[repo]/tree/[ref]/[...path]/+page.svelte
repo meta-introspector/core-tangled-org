@@ -2,8 +2,8 @@
 	import FileTree from "#lib/components/repo/FileTree.svelte";
 	import LastCommitPanel from "#lib/components/repo/LastCommitPanel.svelte";
 	import Readme from "#lib/components/repo/Readme.svelte";
+	import { repoMarkupContext } from "#lib/markup/pageContext.ts";
 	import Bones from "#lib/components/ui/Bones.svelte";
-	import repoReadmeRenderedSanitizedHtml from "#lib/bones/repo-readme--rendered-sanitized-html.bones.json";
 	import bonesTreeviewSkeletonFixture from "#lib/bones/bones-treeview--skeleton-fixture.bones.json";
 	import TreeHeader from "#lib/components/repo/TreeHeader.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
@@ -48,13 +48,10 @@
 	</Card>
 
 	{#if tree.readme}
-		<Pending>
-			{#snippet skeleton()}
-				<Bones capture={repoReadmeRenderedSanitizedHtml} />
-			{/snippet}
-
-			{@const body = await data.readmeBody}
-			<Readme filename={tree.readme.filename} contents={body.contents} html={body.html} />
-		</Pending>
+		<Readme
+			filename={tree.readme.filename}
+			contents={tree.readme.contents}
+			markup={repoMarkupContext(`${repo.ownerHandle}/${repo.name}`, data.ref, data.path)}
+		/>
 	{/if}
 </Pending>

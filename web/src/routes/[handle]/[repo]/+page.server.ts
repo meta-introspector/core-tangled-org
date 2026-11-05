@@ -4,7 +4,7 @@ import type { PageServerLoad } from "./$types";
 
 export const load: PageServerLoad = async (event) => {
 	const parent = await event.parent();
-	const index = loadRepoIndex(event, parent, undefined, { importStatus: true });
+	const index = loadRepoIndex(parent, undefined, { importStatus: true });
 	if (!event.isDataRequest) {
 		// race the language slices so crawler html gets them without blocking ssr
 		const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 300));

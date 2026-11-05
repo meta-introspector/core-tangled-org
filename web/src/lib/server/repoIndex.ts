@@ -36,20 +36,14 @@ import {
 } from "#lib/api/repoIndex.ts";
 import type { RepoInfo } from "#lib/components/repo/types.ts";
 import { blobHref } from "#lib/components/repo/urls.ts";
-import { renderDocument } from "#lib/markup/render.ts";
 
 export interface RepoParent {
-	publicConfig: { bobbinUrl: string; camoEnabled: boolean };
+	publicConfig: { bobbinUrl: string };
 	repo: RepoInfo | Promise<RepoInfo>;
 }
 
 export interface RepoLoadEvent {
 	url: URL;
-}
-
-export interface ReadmeBody {
-	html: string | null;
-	contents: string;
 }
 
 const currentFirst = <T extends { name: string }>(branches: T[], ref: string): T[] => {
@@ -61,36 +55,6 @@ const refNames = (branches: { name: string }[], tags: { name: string }[]) => ({
 	branches: branches.map((branch) => branch.name),
 	tags: tags.map((tag) => tag.name)
 });
-
-export const renderReadme = (
-	readme: { filename: string; contents: string } | null,
-	repo: RepoInfo,
-	publicConfig: { camoEnabled: boolean },
-	event: RepoLoadEvent,
-	ref: string,
-	dir?: string
-) =>
-	readme
-		? renderDocument(readme.filename, readme.contents, {
-				repo: `${repo.ownerHandle}/${repo.name}`,
-				ref,
-				dir,
-				host: event.url.host,
-				camo: publicConfig.camoEnabled
-			})
-		: Promise.resolve(null);
-
-const readmeBodyOf = async (
-	readme: { filename: string; contents: string } | null,
-	repo: RepoInfo,
-	publicConfig: { camoEnabled: boolean },
-	event: RepoLoadEvent,
-	ref: string,
-	dir?: string
-): Promise<ReadmeBody> => {
-	const html = await renderReadme(readme, repo, publicConfig, event, ref, dir);
-	return { html, contents: html === null ? (readme?.contents ?? "") : "" };
-};
 
 // the knot sends a readme with empty fields when a directory has none
 const readmeOf = (tree: { readme?: { filename: string; contents: string } } | null) => {
@@ -105,7 +69,6 @@ export interface RepoIndexOptions {
 
 // `/tree/{ref}` is this same page at another ref, so they share a load
 export const loadRepoIndex = (
-	event: RepoLoadEvent,
 	parent: RepoParent,
 	ref?: string,
 	// a ref from the url has to resolve or a typo looks like a repo with no
@@ -154,12 +117,11 @@ export const loadRepoIndex = (
 		const readme = readmeOf(results.tree.value);
 
 		return {
-			readme,
 			content: {
 				ref: targetRef,
 				availability,
 				files,
-				readme: readme && { filename: readme.filename },
+				readme,
 				commits,
 				tagsByCommit: tagsByCommitHash(commits, tags),
 				totalCommits: results.branch.value?.totalCommits ?? commits.length,
@@ -186,12 +148,6 @@ export const loadRepoIndex = (
 		return toLanguageSlices(result.value?.languages ?? []);
 	});
 
-	const readmeBody = Promise.all([repoP, loaded]).then(([repo, resolved]) =>
-		resolved
-			? readmeBodyOf(resolved.readme, repo, parent.publicConfig, event, resolved.content.ref)
-			: { html: null, contents: "" }
-	);
-
 	const importStatusP = withImportStatus
 		? repoP.then(async (repo): Promise<ImportState | null> => {
 				if (!repo.importSource || !hasGit(repo)) return null;
@@ -204,7 +160,6 @@ export const loadRepoIndex = (
 		ref: ref ?? "",
 		content: stream(content),
 		languages: stream(languages),
-		readmeBody: stream(readmeBody),
 		importStatus: stream(importStatusP)
 	};
 };
@@ -227,7 +182,6 @@ export const loadRepoTree = (
 			redirect(307, blobHref(event.params.handle, event.params.repo, ref, path));
 		}
 
-		const readme = readmeOf(result);
 		// the same author resolution the blob page and commit log give their commits, so
 		// the panel shows the account's avatar and handle rather than the raw git name
 		const [lastCommit = null] = result.lastCommit
@@ -238,26 +192,12 @@ export const loadRepoTree = (
 				)
 			: [];
 
-		return {
-			readme,
-			tree: {
-				files,
-				readme: readme && { filename: readme.filename },
-				lastCommit
-			}
-		};
+		return { files, readme: readmeOf(result), lastCommit };
 	});
-
-	const tree = loaded.then((resolved) => resolved.tree);
-
-	const readmeBody = Promise.all([repoP, loaded]).then(([repo, resolved]) =>
-		readmeBodyOf(resolved.readme, repo, parent.publicConfig, event, ref, path)
-	);
 
 	return {
 		ref,
 		path,
-		tree: stream(tree),
-		readmeBody: stream(readmeBody)
+		tree: stream(loaded)
 	};
 };

@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import StringView from "#lib/components/strings/StringView.svelte";
+	import { sampleMarkup } from "#fixtures/comments.ts";
 
 	const textFile = (name: string, $link: string, size: number) => ({
 		$type: "org.tangled.snippet.string#textFile" as const,
@@ -65,7 +66,6 @@ fn main() -> io::Result<()> {
 		sizeLabel: `${codeContents.length} B`,
 		lines: codeContents.trimEnd().split("\n").length,
 		contents: codeContents,
-		renderedHtml: null,
 		fileTooLarge: false,
 		defaultView: "code" as const,
 		submodule: null,
@@ -92,8 +92,6 @@ fn main() -> io::Result<()> {
 		sizeLabel: "68 B",
 		lines: 3,
 		contents: markdownContents,
-		renderedHtml:
-			"<h1>Architecture</h1><p>Strings are lightweight snippets powered by ATProto.</p>",
 		fileTooLarge: false,
 		defaultView: "rendered" as const,
 		submodule: null,
@@ -114,7 +112,8 @@ fn main() -> io::Result<()> {
 			isOwner: true,
 			uri: "at://did:plc:alice/org.tangled.snippet.string/3l7abc",
 			starCount: 5,
-			viewerStarRkey: null
+			viewerStarRkey: null,
+			markup: sampleMarkup
 		}
 	});
 </script>

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { stringRawHref } from "#lib/components/strings/urls.ts";
 	import type { RepoBlobView } from "#lib/api/blob.ts";
+	import type { MarkupContext } from "#lib/markup/paths.ts";
 	import { compactRelativeTime } from "#lib/format.ts";
 	import type { StringRecord } from "#lib/api/records.ts";
 	import BlobView from "#lib/components/repo/BlobView.svelte";
@@ -12,6 +13,7 @@
 		rkey: string;
 		string: StringRecord;
 		blob: RepoBlobView;
+		markup: MarkupContext;
 		isOwner?: boolean;
 		uri: string;
 		cid?: string;
@@ -28,6 +30,7 @@
 		rkey,
 		string,
 		blob,
+		markup,
 		isOwner = false,
 		uri,
 		cid,
@@ -61,5 +64,5 @@
 		/>
 	</div>
 
-	<BlobView {ownerHandle} {blob} {rawHref} {timeLabel} />
+	<BlobView {ownerHandle} {blob} {markup} {rawHref} {timeLabel} />
 </div>

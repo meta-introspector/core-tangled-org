@@ -59,7 +59,7 @@
 			{ name: "src", kind: "directory" as const, size: 0 },
 			{ name: "README.md", kind: "file" as const, size: 512 }
 		],
-		readme: { filename: "README.md" },
+		readme: { filename: "README.md", contents: "# tangled" },
 		commits,
 		tagsByCommit: {},
 		totalCommits: 42,
@@ -79,7 +79,7 @@
 
 	const indexData = (
 		overrides: Partial<IndexContent> = {},
-		streamed: Partial<Pick<IndexData, "languages" | "readmeBody">> = {}
+		streamed: Partial<Pick<IndexData, "languages">> = {}
 	): IndexData => ({
 		ref: "main",
 		content: Promise.resolve({ ...content, ...overrides }),
@@ -89,8 +89,6 @@
 				{ name: "TypeScript", size: 286720, percentage: 70, share: 70 },
 				{ name: "Svelte", size: 122880, percentage: 30, share: 30 }
 			]),
-		readmeBody:
-			streamed.readmeBody ?? Promise.resolve({ html: "<h1>tangled</h1>", contents: "" }),
 		importStatus: Promise.resolve(null)
 	});
 
@@ -139,12 +137,14 @@
 		}
 	];
 	const skeletonTags: IndexContent["tags"] = [];
-	const skeletonReadme = `
-		<h1>Tangled</h1>
-		<p>A social-enabled git collaboration platform built on atproto. Tangled connects repositories, issues, pull requests, and continuous integration without giving one forge control of the network.</p>
-		<h2>Development</h2>
-		<p>The web client, appview, knot, spindle, and bobbin live together so protocol and interface changes can be tested as one system.</p>
-	`;
+	const skeletonReadme = `# Tangled
+
+A social-enabled git collaboration platform built on atproto. Tangled connects repositories, issues, pull requests, and continuous integration without giving one forge control of the network.
+
+## Development
+
+The web client, appview, knot, spindle, and bobbin live together so protocol and interface changes can be tested as one system.
+`;
 	const skeletonContent: Partial<IndexContent> = {
 		files: skeletonFiles,
 		commits: skeletonCommits,
@@ -154,16 +154,14 @@
 		totalTags: skeletonTags.length,
 		refs: { branches: ["main"], tags: [] }
 	};
-	const skeletonData = indexData(skeletonContent, {
-		readmeBody: Promise.resolve({ html: skeletonReadme, contents: "" })
+	const skeletonData = indexData({
+		...skeletonContent,
+		readme: { filename: "README.md", contents: skeletonReadme }
 	});
-	const panelSkeletonData = indexData(
-		{ ...skeletonContent, readme: null },
-		{ readmeBody: Promise.resolve({ html: null, contents: "" }) }
-	);
+	const panelSkeletonData = indexData({ ...skeletonContent, readme: null });
 	let releasePanel!: () => void;
 	const stableTransitionData: IndexData = {
-		...indexData({}, { readmeBody: new Promise(() => {}) }),
+		...indexData(),
 		content: new Promise<IndexContent>((resolve) => {
 			releasePanel = () => resolve({ ...content, ...skeletonContent });
 		})
@@ -182,10 +180,7 @@
 			totalTags: 0,
 			refs: { branches: [], tags: [] }
 		},
-		{
-			languages: Promise.resolve([]),
-			readmeBody: Promise.resolve({ html: null, contents: "" })
-		}
+		{ languages: Promise.resolve([]) }
 	);
 
 	const noGitData: IndexData = { ...indexData(), content: Promise.resolve(null) };

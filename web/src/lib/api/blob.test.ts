@@ -51,7 +51,6 @@ describe("blobTransport", () => {
 		sizeLabel: "12 B",
 		lines: 1,
 		contents: "module x\n",
-		renderedHtml: null,
 		fileTooLarge: false,
 		defaultView: "code",
 		submodule: null,
@@ -70,7 +69,7 @@ describe("blobTransport", () => {
 	});
 
 	it("keeps the text when the page renders markup instead", () => {
-		const markup = blob({ kind: "markup", defaultView: "rendered", renderedHtml: "<p>x</p>" });
+		const markup = blob({ kind: "markup", defaultView: "rendered" });
 		expect(blobTransport.encode(renderedInPage(markup))).toBe(false);
 	});
 

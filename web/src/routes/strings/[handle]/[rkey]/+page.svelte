@@ -4,6 +4,7 @@
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import stringViewCode from "#lib/bones/strings-stringview--code-file.bones.json";
 	import StringPageContent from "#routes/strings/[handle]/[rkey]/StringPageContent.svelte";
+	import { repoMarkupContext } from "#lib/markup/pageContext.ts";
 
 	let { data } = $props();
 </script>
@@ -17,7 +18,8 @@
 		{/snippet}
 		<StringPageContent
 			loaded={await data.page}
-			markup={data.markup}
+			// FIXME: relative links don't resolve. a string has no ref, rkey stands in for it
+			markup={repoMarkupContext(`strings/${page.params.handle}`, page.params.rkey ?? "")}
 			bobbinUrl={data.publicConfig.bobbinUrl}
 			initEdit={data.initEdit}
 			starCount={data.starCount}

@@ -10,9 +10,6 @@ import { renderMermaidBlocks } from "#lib/markup/mermaid.ts";
 import { sanitizeMarkup } from "#lib/markup/sanitize.ts";
 import type { MarkupContext } from "#lib/markup/paths.ts";
 
-// past this a document renders as plain text, a readme this big is pathological
-export const SOURCE_LIMIT = 512 * 1024;
-
 // github's heading slugs, that is what fragment links in a readme are written
 // against
 const slugify = (text: string): string =>

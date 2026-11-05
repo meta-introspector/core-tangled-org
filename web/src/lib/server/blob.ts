@@ -12,13 +12,12 @@ import {
 } from "#lib/api/blob.ts";
 import { ClientResponseError } from "#lib/api/client.ts";
 import { blob as gitBlob, gitTarget, requireGit } from "#lib/api/gitclient.ts";
-import { orNull, toHttpError } from "#lib/api/load.ts";
+import { toHttpError } from "#lib/api/load.ts";
 import { toTreeCommitSummary } from "#lib/api/repo.ts";
 import { withAuthorHandles } from "#lib/api/repoIndex.ts";
 import type { StringRecord } from "#lib/api/records.ts";
-import { isMarkdownFile, type MarkupContext } from "#lib/markup/index.ts";
-import { renderDocument } from "#lib/markup/render.ts";
-import { renderReadme, type RepoLoadEvent, type RepoParent } from "#lib/server/repoIndex.ts";
+import { isMarkdownFile } from "#lib/markup/index.ts";
+import type { RepoLoadEvent, RepoParent } from "#lib/server/repoIndex.ts";
 
 export const loadRepoBlob = async (
 	event: RepoLoadEvent,
@@ -56,7 +55,6 @@ export const loadRepoBlob = async (
 			sizeLabel: null,
 			lines: null,
 			contents: null,
-			renderedHtml: null,
 			fileTooLarge: true,
 			defaultView: "code",
 			submodule: null,
@@ -75,21 +73,6 @@ export const loadRepoBlob = async (
 			? (output.content ?? null)
 			: null;
 
-	const renderedHtml =
-		kind === "markup" && contents !== null
-			? await renderReadme(
-					{ filename: path, contents },
-					repo,
-					parent.publicConfig,
-					event,
-					ref,
-					path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : undefined
-				)
-			: null;
-
-	// renderReadme gives up over its source limit, fall back to code
-	const viewKind = kind === "markup" && renderedHtml === null ? "code" : kind;
-
 	const summary = output.lastCommit
 		? toTreeCommitSummary({
 				hash: output.lastCommit.hash,
@@ -105,13 +88,12 @@ export const loadRepoBlob = async (
 	return {
 		ref,
 		path,
-		kind: viewKind,
+		kind,
 		sizeLabel: size === null ? null : formatBytes(size),
 		lines: contents !== null ? countLines(contents) : null,
 		contents,
-		renderedHtml,
 		fileTooLarge,
-		defaultView: hasRenderedView(viewKind)
+		defaultView: hasRenderedView(kind)
 			? event.url.searchParams.has("code")
 				? "code"
 				: "rendered"
@@ -128,33 +110,25 @@ export interface StringBlobSource {
 	code: boolean;
 }
 
-export const loadStringBlob = async (
+export const loadStringBlob = (
 	record: StringRecord,
 	contents: string,
-	{ rkey, code }: StringBlobSource,
-	markup: MarkupContext
-): Promise<RepoBlobView> => {
+	{ rkey, code }: StringBlobSource
+): RepoBlobView => {
 	const filename = record.snippet.name;
 	const stats = contentStats(contents);
 	const fileTooLarge = stats.bytes > MAX_INLINE_SIZE;
-	const text = fileTooLarge ? null : contents;
-	const isMarkdown = isMarkdownFile(filename);
-
-	const renderedHtml =
-		text !== null && isMarkdown ? await orNull(renderDocument(filename, text, markup)) : null;
-	const kind = isMarkdown && renderedHtml !== null ? "markup" : "code";
-	const defaultView = kind === "markup" && !code ? "rendered" : "code";
+	const kind = isMarkdownFile(filename) ? "markup" : "code";
 
 	return {
 		ref: rkey,
 		path: filename,
 		kind,
 		sizeLabel: stats.sizeLabel,
-		lines: text === null ? null : stats.lines,
-		contents: text,
-		renderedHtml,
+		lines: fileTooLarge ? null : stats.lines,
+		contents: fileTooLarge ? null : contents,
 		fileTooLarge,
-		defaultView,
+		defaultView: kind === "markup" && !code ? "rendered" : "code",
 		submodule: null,
 		lastCommit: null
 	};

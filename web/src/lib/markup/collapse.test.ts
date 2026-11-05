@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { COLLAPSED_LINES, collapseCodeblocks } from "#lib/markup/collapse.ts";
-import { renderDocument, renderMarkup } from "#lib/markup/render.ts";
+import { renderMarkup } from "#lib/markup/render.ts";
 import type { MarkupContext } from "#lib/markup/paths.ts";
 
 const ctx: MarkupContext = { repo: "ada.test/infra", ref: "main", collapseCode: true };
@@ -40,7 +40,9 @@ describe("render", () => {
 	});
 
 	it("keeps tall code in documents expanded", async () => {
-		expect(await renderDocument("README.md", fence(40), ctx)).not.toContain("data-codeblock");
+		expect(await renderMarkup(fence(40), { ...ctx, collapseCode: false })).not.toContain(
+			"data-codeblock"
+		);
 	});
 
 	it("keeps tall mermaid blocks whole", async () => {

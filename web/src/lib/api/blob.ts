@@ -13,7 +13,6 @@ export interface RepoBlobView {
 	sizeLabel: string | null;
 	lines: number | null;
 	contents: string | null;
-	renderedHtml: string | null;
 	fileTooLarge: boolean;
 	defaultView: BlobViewMode;
 	submodule: { name: string; url: string } | null;

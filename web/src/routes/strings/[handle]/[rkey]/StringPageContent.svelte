@@ -119,6 +119,7 @@
 			rkey={loaded.rkey}
 			string={loaded.string}
 			blob={loaded.blob}
+			{markup}
 			isOwner={loaded.isOwner}
 			uri={loaded.uri}
 			cid={loaded.cid}

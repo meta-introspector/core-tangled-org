@@ -10,7 +10,6 @@ import { fetchStringContents, loadStringSubject } from "#lib/api/strings.ts";
 import type { CommentThread } from "#lib/components/comment/comments.ts";
 import { loadStringBlob } from "#lib/server/blob.ts";
 import { loadCommentThreads } from "#lib/server/comments.ts";
-import type { MarkupContext } from "#lib/markup/paths.ts";
 import type { PageServerLoad } from "./$types";
 
 export interface StringPage {
@@ -34,29 +33,17 @@ export const load: PageServerLoad = async (event) => {
 	});
 	const { handle, rkey } = event.params;
 	const viewerDid = parent.auth?.did;
-	const markup: MarkupContext = {
-		// FIXME: this doesn't work.
-		repo: `strings/${handle}`,
-		ref: rkey, // TODO: we don't need ref to render non-git markup
-		host: event.url.host,
-		camo: parent.publicConfig.camoEnabled
-	};
-
 	const subject = loadStringSubject(ctx, handle, rkey);
 
 	const page = subject.then(async (loaded): Promise<StringPage> => {
 		const { did, uri, record } = loaded;
 		const ownerHandle = profileIdentifier(loaded.handle, did);
 		const contents = await fetchStringContents(event.fetch, loaded);
-		const [blob, comments] = await Promise.all([
-			loadStringBlob(
-				record.value,
-				contents,
-				{ rkey, code: event.url.searchParams.has("code") },
-				markup
-			),
-			loadCommentThreads(ctx, uri, viewerDid)
-		]);
+		const blob = loadStringBlob(record.value, contents, {
+			rkey,
+			code: event.url.searchParams.has("code")
+		});
+		const comments = await loadCommentThreads(ctx, uri, viewerDid);
 
 		return {
 			ownerHandle,
@@ -77,7 +64,6 @@ export const load: PageServerLoad = async (event) => {
 	return settle(
 		{
 			page: stream(page),
-			markup,
 			initEdit: event.url.searchParams.has("edit"),
 			starCount: stream(
 				subjectUri.then((uri) =>

@@ -57,7 +57,6 @@ serve({
 		sizeLabel: "1.2 kB",
 		lines: codeLineCount,
 		contents: codeContents,
-		renderedHtml: null,
 		fileTooLarge: false,
 		defaultView: "code",
 		submodule: null,
@@ -118,37 +117,6 @@ The contents of this repository are licensed under MIT.
 		sizeLabel: "1.4 kB",
 		lines: markdownContents.trimEnd().split("\n").length,
 		contents: markdownContents,
-		renderedHtml: `<h1 id="tangled">Tangled <a class="anchor" href="#tangled">#</a></h1>
-<p><a href="https://tangled.org" rel="nofollow noopener noreferrer">https://tangled.org</a></p>
-<p>The next-generation social coding platform.</p>
-<h2 id="overview">Overview <a class="anchor" href="#overview">#</a></h2>
-<p>This monorepo contains the majority of Tangled's open source code. Notably, it
-includes:</p>
-<ul>
-<li>the primary <a href="https://tangled.org/tangled.org/core/tree/master/appview" rel="nofollow noopener noreferrer">appview</a> service,</li>
-<li><a href="https://tangled.org/tangled.org/core/tree/master/knotserver" rel="nofollow noopener noreferrer">knotserver</a> for git hosting and operations,</li>
-<li><a href="https://tangled.org/tangled.org/core/tree/master/spindle" rel="nofollow noopener noreferrer">spindle</a> for continuous integration,</li>
-<li><a href="https://tangled.org/tangled.org/core/tree/master/bobbin" rel="nofollow noopener noreferrer">bobbin</a>, the API service,</li>
-</ul>
-<p>... and more.</p>
-<h2 id="bugs">Bugs <a class="anchor" href="#bugs">#</a></h2>
-<p>Please file any issues about this code or the hosted service on the <a href="https://tangled.org/tangled.org/core/issues" rel="nofollow noopener noreferrer">issue
-tracker</a>. You may also use our
-<a href="https://chat.tangled.org" rel="nofollow noopener noreferrer">Discord</a> for the same.</p>
-<h2 id="security">Security <a class="anchor" href="#security">#</a></h2>
-<p>If you've identified a security issue in Tangled, please email
-<a href="mailto:security@tangled.org" rel="nofollow noopener noreferrer">security@tangled.org</a> with the details!</p>
-<h2 id="contributing">Contributing <a class="anchor" href="#contributing">#</a></h2>
-<p>PRs welcome! But please file a <a href="https://tangled.org/docs/contributing/guide/#proposals-for-bigger-changes" rel="nofollow noopener noreferrer">proposal for bigger
-changes</a>.
-We have strict <a href="https://tangled.org/docs/contributing/guide/#commit-guidelines" rel="nofollow noopener noreferrer">rules for commit
-messages</a> (or
-skim <code>git log</code>).</p>
-<p>We require a Developer Certificate of Origin (DCO) <code>Signed-off-by:</code> line in
-commits. <a href="https://tangled.org/docs/contributing/guide/#developer-certificate-of-origin-dco" rel="nofollow noopener noreferrer">Read more
-here</a>.</p>
-<h2 id="legal">Legal <a class="anchor" href="#legal">#</a></h2>
-<p>The contents of this repository are licensed under MIT.</p>`,
 		defaultView: "rendered"
 	};
 
@@ -183,6 +151,7 @@ here</a>.</p>
 			repoName: "tangled",
 			rawHref: "/alice/tangled/raw/main/src/main.ts",
 			blob: codeBlob,
+			markup: { repo: "alice/tangled", ref: "main", host: "tangled.org" },
 			language: "TypeScript"
 		}
 	});
@@ -194,7 +163,9 @@ here</a>.</p>
 	name="Markdown rendered"
 	args={{ blob: markdownBlob }}
 	play={async ({ canvas, canvasElement, userEvent }: PlayContext) => {
-		await expect(canvas.getByRole("heading", { level: 1, name: /Tangled/ })).toBeVisible();
+		await expect(
+			await canvas.findByRole("heading", { level: 1, name: /Tangled/ })
+		).toBeVisible();
 		await expect(canvas.getByRole("link", { name: "spindle" })).toBeVisible();
 		await userEvent.click(canvas.getByRole("radio", { name: "View source" }));
 		await waitFor(() => expect(shadowText(canvasElement)).toContain("## Contributing"));
@@ -207,6 +178,7 @@ here</a>.</p>
 			repoName="tangled"
 			rawHref="/alice/tangled/raw/main/README.md"
 			blob={markdownBlob}
+			markup={{ repo: "alice/tangled", ref: "main", host: "tangled.org" }}
 			language="Markdown"
 		/>
 	</div>

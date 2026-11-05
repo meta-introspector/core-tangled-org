@@ -5,6 +5,7 @@
 	import { commitAtRef } from "#lib/api/knotmirror.ts";
 	import { FULL_HASH_RE } from "#lib/api/rawCommit.ts";
 	import { isMarkdownFile } from "#lib/markup/index.ts";
+	import { repoMarkupContext } from "#lib/markup/pageContext.ts";
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import blobCode from "#lib/bones/repo-blobview--code-file.bones.json";
 	import blobMarkdown from "#lib/bones/repo-blobview--markdown-skeleton-fixture.bones.json";
@@ -58,6 +59,11 @@
 		repoName={repo.name}
 		rawHref={rawBlobHref(repo.ownerHandle, repo.name, blob.ref, blob.path)}
 		{blob}
+		markup={repoMarkupContext(
+			`${repo.ownerHandle}/${repo.name}`,
+			blob.ref,
+			blob.path.slice(0, Math.max(0, blob.path.lastIndexOf("/")))
+		)}
 		blameSource={{
 			bobbinUrl: data.publicConfig.bobbinUrl,
 			repoDid: repo.repoDid as Did

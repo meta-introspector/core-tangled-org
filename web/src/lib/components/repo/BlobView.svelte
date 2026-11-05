@@ -15,7 +15,8 @@
 	import { createBlame, type BlameSource } from "#lib/components/repo/blame/request.svelte.ts";
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
-	import { mermaidDiagrams } from "#lib/components/ui/mermaidDiagrams.ts";
+	import Markup from "#lib/components/ui/Markup.svelte";
+	import type { MarkupContext } from "#lib/markup/paths.ts";
 	import { safeHref } from "#lib/safeHref.ts";
 
 	interface Props {
@@ -23,6 +24,7 @@
 		repoName?: string;
 		rawHref: ResolvedPathname;
 		blob: RepoBlobView;
+		markup: MarkupContext;
 		// enry language name override, defaults to the extension guess
 		language?: string | null;
 		timeLabel?: string | null;
@@ -34,6 +36,7 @@
 		repoName,
 		rawHref,
 		blob,
+		markup,
 		language,
 		timeLabel = null,
 		blameSource
@@ -243,15 +246,15 @@
 				<source src={rawHref} />
 			</video>
 		</div>
-	{:else if blob.kind === "markup" && view === "rendered" && blob.renderedHtml !== null}
-		<div
+	{:else if blob.kind === "markup" && view === "rendered" && blob.contents !== null}
+		<Markup
+			source={blob.contents}
+			ctx={markup}
+			document
 			data-testid="renderedMarkdownBody"
 			class="markup overflow-x-auto"
-			use:mermaidDiagrams={blob.renderedHtml}
-		>
-			<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
-			{@html blob.renderedHtml}
-		</div>
+			plainClass="overflow-x-auto typography-monospace-small whitespace-pre text-foreground-default"
+		/>
 	{:else if contents !== null || blob.contentsCheck}
 		<div bind:this={codeHost}>
 			<PierreFile

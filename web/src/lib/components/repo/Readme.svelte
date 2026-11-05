@@ -4,15 +4,17 @@
 	import LayerCard from "#lib/components/ui/LayerCard.svelte";
 	import LayerCardPrimary from "#lib/components/ui/LayerCardPrimary.svelte";
 	import LayerCardSecondary from "#lib/components/ui/LayerCardSecondary.svelte";
-	import { mermaidDiagrams } from "#lib/components/ui/mermaidDiagrams.ts";
+	import Markup from "#lib/components/ui/Markup.svelte";
+	import { isMarkdownFile } from "#lib/markup/format.ts";
+	import type { MarkupContext } from "#lib/markup/paths.ts";
 
 	interface Props {
 		filename: string;
 		contents: string;
-		html?: string | null;
+		markup: MarkupContext;
 	}
 
-	let { filename, contents, html = null }: Props = $props();
+	let { filename, contents, markup }: Props = $props();
 </script>
 
 <LayerCard class="mt-md w-full defer-render-256">
@@ -20,15 +22,15 @@
 		<PanelHeader title={filename} icon={FileText} />
 	</LayerCardSecondary>
 	<LayerCardPrimary padding="none">
-		{#if html}
-			<div
+		{#if isMarkdownFile(filename)}
+			<Markup
+				source={contents}
+				ctx={markup}
+				document
 				data-testid="renderedMarkdownBody"
 				class="markup overflow-x-auto px-xl py-md"
-				use:mermaidDiagrams={html}
-			>
-				<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
-				{@html html}
-			</div>
+				plainClass="overflow-x-auto px-xl py-md typography-monospace-small whitespace-pre text-foreground-default"
+			/>
 		{:else}
 			<div class="overflow-x-auto px-xl py-md">
 				<pre

@@ -12,6 +12,7 @@
 	import LanguageList from "#lib/components/repo/LanguageList.svelte";
 	import RepoSection from "#lib/components/repo/RepoSection.svelte";
 	import Readme from "#lib/components/repo/Readme.svelte";
+	import { repoMarkupContext } from "#lib/markup/pageContext.ts";
 	import RepoIndexPanelSkeleton from "#lib/components/repo/RepoIndexPanelSkeleton.svelte";
 	import RepoReadmeSkeleton from "#lib/components/repo/RepoReadmeSkeleton.svelte";
 	import TagList from "#lib/components/repo/TagList.svelte";
@@ -197,9 +198,12 @@
 		<RepoReadmeSkeleton />
 	{/snippet}
 
-	{@const readme = (await data.content)?.readme}
-	{#if readme}
-		{@const body = await data.readmeBody}
-		<Readme filename={readme.filename} contents={body.contents} html={body.html} />
+	{@const content = await data.content}
+	{#if content?.readme}
+		<Readme
+			filename={content.readme.filename}
+			contents={content.readme.contents}
+			markup={repoMarkupContext(`${repo.ownerHandle}/${repo.name}`, content.ref)}
+		/>
 	{/if}
 </Pending>
