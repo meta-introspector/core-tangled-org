@@ -5,6 +5,7 @@ import { browser } from "$app/env";
 import { textCheck } from "#lib/api/blob.ts";
 import diffShadowCSS from "#lib/components/repo/pierreDiff.css?raw";
 import { remToPx } from "#lib/rem.ts";
+import { renderOnServer, type SsrBudget } from "#lib/ssr/render.ts";
 import { getSharedHighlighter, SYNTAX_HIGHLIGHTER, SYNTAX_THEME_NAME } from "#lib/syntax.ts";
 import type { WorkerPoolManager } from "@pierre/diffs/worker";
 import type { Fetch } from "#lib/fetch.ts";
@@ -76,18 +77,20 @@ export const pierreFileOptions = (wrap: boolean): FileOptions<undefined, undefin
 	overflow: wrap ? "wrap" : "scroll"
 });
 
-export const prerenderFile = async (
+// null means the browser highlights it
+export const prerenderFile = (
+	budget: SsrBudget,
 	name: string,
 	contents: string | null
-): Promise<string | undefined> => {
-	if (browser || contents === null) return undefined;
-	const { preloadFile } = await import("@pierre/diffs/ssr");
-	const { prerenderedHTML } = await preloadFile({
-		file: { name, contents },
-		options: pierreFileOptions(false)
-	});
-	return prerenderedHTML;
-};
+): Promise<string | null> =>
+	contents === null
+		? Promise.resolve(null)
+		: renderOnServer(budget, contents.length, () => ({
+				kind: "file",
+				name,
+				contents,
+				options: pierreFileOptions(false)
+			}));
 
 // lazy dynamic imports: pierre's worker bundle trips vite's dev dependency optimizer
 let workerPoolPromise: Promise<WorkerPoolManager | undefined> | undefined;

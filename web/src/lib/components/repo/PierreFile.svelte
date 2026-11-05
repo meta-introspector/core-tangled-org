@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { File, type FileOptions, type SelectedLineRange } from "@pierre/diffs";
-	import { browser } from "$app/env";
 	import {
 		clearPierreRender,
 		PIERRE_SELECTION_CSS,
@@ -11,6 +10,7 @@
 	import BlameOverlay from "#lib/components/repo/blame/BlameOverlay.svelte";
 	import LineHandles from "#lib/components/repo/LineHandles.svelte";
 	import { BlameHover } from "#lib/components/repo/blame/hover.svelte.ts";
+	import { getSsrBudget } from "#lib/ssr/render.ts";
 	import type { Blame } from "#lib/components/repo/blame/types.ts";
 
 	interface Props {
@@ -42,6 +42,7 @@
 	let wrapper: HTMLElement | undefined = $state();
 
 	const hover = new BlameHover(() => wrapper);
+	const budget = getSsrBudget();
 
 	const options = (forWrap: boolean): FileOptions<undefined, undefined> => ({
 		...pierreFileOptions(forWrap),
@@ -116,8 +117,8 @@
 		bind:this={element}
 		class="diffs-container [--diffs-gap-style:none] [--diffs-selection-base:var(--color-border-focus)]"
 	>
-		{#if !browser}
-			{@const prerenderedHTML = await prerenderFile(name, contents)}
+		{#if budget}
+			{@const prerenderedHTML = await prerenderFile(budget, name, contents)}
 			{#if prerenderedHTML}
 				<!-- eslint-disable-next-line svelte/no-at-html-tags -- pierre's own renderer output, token text is escaped by its hast builder -->
 				<template shadowrootmode="open">{@html prerenderedHTML}</template>

@@ -1,8 +1,8 @@
 import { getContext, setContext } from "svelte";
+import type { FileOptions } from "@pierre/diffs";
 import type { MarkupContext } from "#lib/markup/paths.ts";
 
-// every limit on rendering markdown on the server. past one the page
-// ships the source and the browser renders it, so they bound server work, not what shows
+// past any of these limits the browser renders it instead
 const MAX_DOCUMENT_CHARS = 256 * 1024;
 const MAX_PAGE_CHARS = 1024 * 1024;
 // html gets its own cap because highlighted code comes out around 15x its source
@@ -20,7 +20,9 @@ export const RENDER_CACHE_MAX_HEAP_SHARE = 0.7;
 // a document that hangs the renderer hangs it once per ttl, not once per request
 export const FAILED_RENDER_TTL_MS = 10 * 60 * 1000;
 
-export type RenderTask = { kind: "markup"; source: string; ctx: MarkupContext };
+export type RenderTask =
+	| { kind: "markup"; source: string; ctx: MarkupContext }
+	| { kind: "file"; name: string; contents: string; options: FileOptions<undefined, undefined> };
 
 export interface SsrBudget {
 	chars: number;

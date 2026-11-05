@@ -1,6 +1,7 @@
 import type { Transporter } from "@sveltejs/kit/hooks";
 import type { CommitSummary } from "#lib/api/repo.ts";
 import { isMarkdownFile } from "#lib/markup/index.ts";
+import { fitsServerRender } from "#lib/ssr/render.ts";
 
 export type BlobKind = "code" | "markup" | "svg" | "image" | "video" | "submodule" | "other";
 
@@ -37,9 +38,14 @@ export const textCheck = (text: string): string => {
 
 const inPage = new WeakSet<RepoBlobView>();
 
-// text with \r or NUL never survives pierre's markup
+// pierre's markup mangles \r and NUL, and text over the server render limit isn't in the page
 export const renderedInPage = (blob: RepoBlobView): RepoBlobView => {
-	if (blob.defaultView === "code" && blob.contents !== null && !/[\r\0]/.test(blob.contents))
+	if (
+		blob.defaultView === "code" &&
+		blob.contents !== null &&
+		fitsServerRender(blob.contents.length) &&
+		!/[\r\0]/.test(blob.contents)
+	)
 		inPage.add(blob);
 	return blob;
 };

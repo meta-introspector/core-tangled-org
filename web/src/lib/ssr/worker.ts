@@ -8,7 +8,16 @@ export const WORKER_ROLE = "tangled-ssr-render";
 // dynamic import in pool.ts gives this module its own chunk url in both dev and build
 export const workerUrl = import.meta.url;
 
-const runTask = (task: RenderTask): Promise<string> => renderMarkup(task.source, task.ctx);
+const runTask = async (task: RenderTask): Promise<string> => {
+	if (task.kind === "markup") return renderMarkup(task.source, task.ctx);
+	await import("#lib/syntax.ts");
+	const { preloadFile } = await import("@pierre/diffs/ssr");
+	const { prerenderedHTML } = await preloadFile({
+		file: { name: task.name, contents: task.contents },
+		options: task.options
+	});
+	return prerenderedHTML;
+};
 
 export type WorkerMessage =
 	{ ready: true } | { id: number; html: string } | { id: number; error: string };
