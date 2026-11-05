@@ -308,7 +308,7 @@ fn global_edges(primary: &[Edge]) -> Vec<Edge> {
 const MIRROR_KINDS: &[(&str, &str)] = &[
     ("org.tangled.feed.comment", "org.tangled.feed.comment.by"),
     ("org.tangled.feed.star", "org.tangled.feed.star.by"),
-    ("org.tangled.feed.reaction", "org.tangled.feed.reaction.by"),
+    (REACTION_KIND, REACTION_BY_KIND),
     ("org.tangled.graph.follow", "org.tangled.graph.follow.by"),
     ("org.tangled.graph.vouch", "org.tangled.graph.vouch.by"),
     ("org.tangled.repo.artifact", "org.tangled.repo.artifact.by"),
@@ -407,6 +407,10 @@ fn subscription_edges(
     Ok(one_edge(kind, subject, source))
 }
 
+pub const REACTION_KIND: &str = "org.tangled.feed.reaction";
+/// keyed by the writer: the editor on a knot, the author on a pds
+pub const REACTION_BY_KIND: &str = "org.tangled.feed.reaction.by";
+
 fn reaction_edges(
     source: &AtUri<DefaultStr>,
     record: &Reaction<DefaultStr>,
@@ -414,7 +418,7 @@ fn reaction_edges(
     let Some(subject) = uri_subject_for_record(&record.subject.uri) else {
         return Ok(Vec::new());
     };
-    Ok(one_edge("org.tangled.feed.reaction", subject, source))
+    Ok(one_edge(REACTION_KIND, subject, source))
 }
 
 fn follow_edges(

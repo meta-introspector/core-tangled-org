@@ -7,8 +7,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bobbin_runtime::RuntimeHasher;
-use bobbin_types::edges::{Edge, Record, TICKET_ISSUE_KIND, TICKET_PULL_KIND};
-use bobbin_types::ids::{EdgeKey, SubjectRef};
+use bobbin_types::edges::{
+    Edge, REACTION_BY_KIND, REACTION_KIND, Record, TICKET_ISSUE_KIND, TICKET_PULL_KIND,
+};
+use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static};
 use either::Either;
 use itertools::Itertools;
 use jacquard_common::DefaultStr;
@@ -71,6 +73,7 @@ pub mod claims;
 pub mod coverage;
 pub mod invites;
 pub mod labels;
+mod reactions;
 pub mod settle;
 mod sorted_blocks;
 pub mod state_index;
@@ -84,6 +87,8 @@ pub use labels::{
     IncomingLabel, LabelEntry, LabelIndex, LabelTarget, LabelVal, ModerationLabel,
     UnsupportedTarget,
 };
+use reactions::ReactionIndex;
+pub use reactions::ReactionKind;
 pub use settle::{ParsedCid, RecordOutcome, Rejection, Settlement, Settlements, Watch};
 use sorted_blocks::{PageKey, SortedBlocks};
 pub use state_index::{StateKind, TicketStateKind};
@@ -859,6 +864,16 @@ const _: () = {
     assert!(std::mem::size_of::<(AuthorId, Box<AuthorHistory>)>() == 16);
 };
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct ReactionSummary {
+    pub kind: ReactionKind,
+    pub count: u64,
+    pub reactors: Vec<Did<DefaultStr>>,
+}
+
+// reactor names only come from this many newest reactions. counts stay exact
+const REACTOR_SCAN: usize = 500;
+
 pub struct EdgeStore {
     source_interner: Arc<ThreadedRodeo<Spur, RuntimeHasher>>,
     did_interner: Arc<ThreadedRodeo<Spur, RuntimeHasher>>,
@@ -870,6 +885,7 @@ pub struct EdgeStore {
     reverse: SccMap<SourceId, SmallVec<[ReverseEntry; 1]>, RuntimeHasher>,
     source_collections: SccMap<SourceId, Vec<SmolStr>, RuntimeHasher>,
     ticket_states: StateViewIndex<TicketStateKind>,
+    reactions: ReactionIndex,
     hasher: RuntimeHasher,
     writer: Mutex<()>,
 }
@@ -887,6 +903,7 @@ impl EdgeStore {
             reverse: SccMap::with_hasher(hasher.clone()),
             source_collections: SccMap::with_hasher(hasher.clone()),
             ticket_states: StateViewIndex::new(hasher.clone()),
+            reactions: ReactionIndex::new(hasher.clone()),
             hasher,
             writer: Mutex::new(()),
         }
@@ -1045,6 +1062,8 @@ impl EdgeStore {
         };
         let id = SourceId::from_spur(source_spur);
         self.source_collections.remove_sync(&id);
+        // deletes, rewrites and evictions all drop a reaction's count here and nowhere else
+        self.reactions.write().forget(id);
         let Some((_, entries)) = self.reverse.remove_sync(&id) else {
             return;
         };
@@ -1259,19 +1278,28 @@ impl EdgeStore {
             .unwrap_or(0)
     }
 
+    /// copies the entries out so no map lock is held while the caller iterates
+    fn source_keys(&self, source: SourceId) -> impl Iterator<Item = (ReverseEntry, EdgeKey)> + '_ {
+        self.reverse
+            .read_sync(&source, |_, entries| entries.clone())
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|entry| {
+                Some((
+                    entry,
+                    self.keys.read_sync(&entry.key_id, |_, key| key.clone())?,
+                ))
+            })
+    }
+
     pub fn refresh_ticket_counts(&self, entity: &AtUri<DefaultStr>, kind: TicketStateKind) {
         // compute under the write lock so concurrent updates dont write a stale projection
         let mut inner = self.ticket_states.write_inner();
         let source = self.intern_source(entity);
         let author = self.author_of(source);
-        let reverse = self
-            .reverse
-            .read_sync(&source, |_, entries| entries.clone())
-            .unwrap_or_default();
-        let current = reverse
-            .into_iter()
-            .filter_map(|entry| {
-                let key = self.keys.read_sync(&entry.key_id, |_, key| key.clone())?;
+        let current = self
+            .source_keys(source)
+            .filter_map(|(entry, key)| {
                 [TICKET_ISSUE_KIND, TICKET_PULL_KIND]
                     .contains(&key.kind.as_ref())
                     .then(|| ProjectedState {
@@ -1324,6 +1352,124 @@ impl EdgeStore {
             next: page.next,
             total: Some(page.total),
         }
+    }
+
+    /// an emoji outside the lexicon counts in the subject's total but not under any emoji
+    pub fn refresh_reaction(&self, source: &AtUri<DefaultStr>, kind: Option<ReactionKind>) {
+        // relies on upsert_source having already dropped this source's old reaction
+        let (Some(kind), Some(id)) = (kind, self.lookup_source(source)) else {
+            return;
+        };
+        let subject = self
+            .source_keys(id)
+            .find(|(_, key)| key.kind.as_ref() == REACTION_KIND);
+        if let Some((entry, _)) = subject {
+            self.reactions.write().add(id, entry.key_id, kind);
+        }
+    }
+
+    /// knot reaction uris name the repo. the author mirror has the real writer
+    fn reactor_of(&self, source: SourceId) -> Option<Did<DefaultStr>> {
+        self.source_keys(source).find_map(|(_, key)| match key {
+            EdgeKey {
+                kind,
+                subject: SubjectRef::Did(did),
+            } if kind.as_ref() == REACTION_BY_KIND => Some(did),
+            _ => None,
+        })
+    }
+
+    pub fn reaction_summaries(&self, key: &EdgeKey, reactors: usize) -> Vec<ReactionSummary> {
+        let Some(key_id) = self.lookup_key(key) else {
+            return Vec::new();
+        };
+        let reactions = self.reactions.read();
+        let mut summaries: Vec<ReactionSummary> = reactions
+            .counts(key_id)
+            .into_iter()
+            .map(|(kind, count)| ReactionSummary {
+                kind,
+                count,
+                reactors: Vec::new(),
+            })
+            .collect();
+        let mut missing: usize = summaries
+            .iter()
+            .map(|summary| {
+                usize::try_from(summary.count)
+                    .unwrap_or(usize::MAX)
+                    .min(reactors)
+            })
+            .sum();
+        if missing == 0 {
+            return summaries;
+        }
+        self.forward.read_sync(&key_id, |_, sources| {
+            for bucket in sources
+                .directed(PageCursor::Start, SortDir::Desc)
+                .take(REACTOR_SCAN)
+            {
+                let Some((_, kind)) = reactions.kind_of(bucket.source) else {
+                    continue;
+                };
+                let Some(summary) = summaries.iter_mut().find(|summary| summary.kind == kind)
+                else {
+                    continue;
+                };
+                if summary.reactors.len() >= reactors {
+                    continue;
+                }
+                if let Some(did) = self.reactor_of(bucket.source) {
+                    summary.reactors.push(did);
+                    missing -= 1;
+                    if missing == 0 {
+                        break;
+                    }
+                }
+            }
+        });
+        summaries
+    }
+
+    /// walks the viewer's author mirror. cost scales with their reactions, not the subjects'
+    pub fn viewer_reactions(
+        &self,
+        keys: &[EdgeKey],
+        viewer: &Did<DefaultStr>,
+    ) -> HashMap<EdgeKey, Vec<(ReactionKind, AtUri<DefaultStr>)>> {
+        let mut found = HashMap::new();
+        let wanted: HashMap<EdgeKeyId, &EdgeKey> = keys
+            .iter()
+            .filter_map(|key| Some((self.lookup_key(key)?, key)))
+            .collect();
+        let by = EdgeKey::new(
+            nsid_static(REACTION_BY_KIND),
+            SubjectRef::Did(viewer.clone()),
+        );
+        let Some(by_id) = self.lookup_key(&by) else {
+            return found;
+        };
+        if wanted.is_empty() {
+            return found;
+        }
+        let reactions = self.reactions.read();
+        self.forward.read_sync(&by_id, |_, sources| {
+            for bucket in sources.directed(PageCursor::Start, SortDir::Desc) {
+                let Some((key_id, kind)) = reactions.kind_of(bucket.source) else {
+                    continue;
+                };
+                let Some(&key) = wanted.get(&key_id) else {
+                    continue;
+                };
+                if let Some(item) = self.edge_item(bucket) {
+                    found
+                        .entry(key.clone())
+                        .or_insert_with(Vec::new)
+                        .push((kind, item.uri));
+                }
+            }
+        });
+        found
     }
 
     /// answers "did the viewer star/follow/etc. this subject, and with what rkey"
@@ -1530,7 +1676,8 @@ impl EdgeStore {
 
         let mut edges_total = 0u64;
         let mut author_refs_total = 0u64;
-        let mut forward_struct_bytes = self.ticket_states.heap_bytes();
+        let mut forward_struct_bytes =
+            self.ticket_states.heap_bytes() + self.reactions.read().heap_bytes();
         let mut max_bucket = 0u64;
         let mut bucket_size_classes = [0u64; BUCKET_CLASS_COUNT];
         self.forward.iter_sync(|_, sources| {
@@ -1607,6 +1754,9 @@ pub fn upsert_record_indexes(
             Vec::new()
         }
     };
+    if let Record::Reaction(r) = record {
+        edges.refresh_reaction(source, ReactionKind::from_wire(r.reaction.as_ref()));
+    }
     if let Record::Ticket(t) = record {
         // an unknown ticket state counts as open
         edges.refresh_ticket_counts(
@@ -1720,6 +1870,17 @@ mod tests {
     }
 
     const NAMES: [&str; 5] = ["nel", "olaren", "teq", "lyna", "bailey"];
+
+    fn index_record(
+        store: &EdgeStore,
+        uri: &AtUri<DefaultStr>,
+        nsid: &Nsid<DefaultStr>,
+        body: &str,
+    ) {
+        let record = Record::from_json_bytes(nsid, body.as_bytes()).unwrap();
+        let edges = record.extract_edges(uri).unwrap();
+        upsert_record_indexes(store, &ClaimIndex::new(), uri, edges, &record);
+    }
 
     fn star_edge(source: AtUri<DefaultStr>, subject: Did<DefaultStr>) -> Edge {
         star_edge_at(source, subject, 0)
@@ -2737,9 +2898,7 @@ mod tests {
             let body = format!(
                 r#"{{"$type":"org.tangled.track.ticket","title":{{"text":"bug"}},"state":"{state}",{target}"createdAt":"2026-05-01T00:00:00Z"}}"#
             );
-            let record = Record::from_json_bytes(&nsid_ticket, body.as_bytes()).unwrap();
-            let edges = record.extract_edges(&ticket).unwrap();
-            upsert_record_indexes(&store, &ClaimIndex::new(), &ticket, edges, &record);
+            index_record(&store, &ticket, &nsid_ticket, &body);
         };
         let count = |key, kind| store.count_ticket_state(key, kind).count.get();
         use TicketStateKind::{Closed, Completed, Open};
@@ -2756,6 +2915,80 @@ mod tests {
 
         delete_record_indexes(&store, &ClaimIndex::new(), &ticket, &nsid_ticket);
         assert_eq!(count(&pulls, Completed), 0);
+    }
+
+    #[test]
+    fn reactions_count_per_emoji_and_find_their_writers() {
+        let store = store();
+        let nsid_reaction = nsid(REACTION_KIND);
+        let comment = "at://did:plc:limpet/org.tangled.feed.comment/3c1";
+        let key = EdgeKey::new(nsid_reaction.clone(), SubjectRef::Uri(at(comment)));
+        // knot reaction uris use the repo's did. the writer is only in x-tngl-editor
+        let react = |rkey: &str, emoji: &str, editor: &str, micros: u64| {
+            let uri = at(&format!(
+                "at://did:plc:limpet/org.tangled.feed.reaction/{rkey}"
+            ));
+            let body = format!(
+                r#"{{"$type":"org.tangled.feed.reaction","subject":{{"uri":"{comment}","cid":"bafkqaaa"}},"reaction":"{emoji}","createdAt":"2026-05-01T00:00:{micros:02}Z","x-tngl-editor":"{editor}"}}"#
+            );
+            index_record(&store, &uri, &nsid_reaction, &body);
+            uri
+        };
+        let summary = |reactors| -> Vec<(&'static str, u64, Vec<String>)> {
+            store
+                .reaction_summaries(&key, reactors)
+                .into_iter()
+                .map(|s| {
+                    let names = s.reactors.iter().map(|d| d.as_str().to_owned()).collect();
+                    (s.kind.wire(), s.count, names)
+                })
+                .collect()
+        };
+
+        react("r1", "🎉", "did:plc:nel", 1);
+        let teq_up = react("r2", "👍", "did:plc:teq", 2);
+        react("r3", "👍", "did:plc:olaren", 3);
+        let nel_up = react("r4", "👍", "did:plc:nel", 4);
+        assert_eq!(
+            summary(2),
+            vec![
+                ("👍", 3, vec!["did:plc:nel".into(), "did:plc:olaren".into()]),
+                ("🎉", 1, vec!["did:plc:nel".into()]),
+            ],
+            "lexicon order, exact counts, newest reactors first, capped per emoji"
+        );
+
+        let mine = store.viewer_reactions(std::slice::from_ref(&key), &did("did:plc:nel"));
+        let mut mine: Vec<_> = mine[&key]
+            .iter()
+            .map(|(k, u)| (k.wire(), u.to_string()))
+            .collect();
+        mine.sort();
+        assert_eq!(
+            mine,
+            vec![
+                (
+                    "🎉",
+                    "at://did:plc:limpet/org.tangled.feed.reaction/r1".to_owned()
+                ),
+                ("👍", nel_up.to_string()),
+            ],
+            "found by the editor, though every uri names the repo"
+        );
+        assert!(
+            store
+                .viewer_reactions(std::slice::from_ref(&key), &did("did:plc:limpet"))
+                .is_empty()
+        );
+
+        react("r2", "🚀", "did:plc:teq", 2);
+        delete_record_indexes(&store, &ClaimIndex::new(), &nel_up, &nsid_reaction);
+        assert_eq!(
+            summary(0),
+            vec![("👍", 1, vec![]), ("🎉", 1, vec![]), ("🚀", 1, vec![])]
+        );
+        store.remove_source(&teq_up);
+        assert_eq!(summary(0), vec![("👍", 1, vec![]), ("🎉", 1, vec![])]);
     }
 
     #[test]
