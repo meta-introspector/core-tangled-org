@@ -78,5 +78,5 @@ export const activity: ProfileActivityData = {
 			pulls: pullRefs(monthsAgo, month.pulls)
 		};
 	}),
-	truncated: false
+	truncated: true
 };

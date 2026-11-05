@@ -37,9 +37,6 @@ export const pulls: PullSummary[] = Array.from({ length: 50 }, (_, index) => ({
 	commentCount: index % 9
 }));
 
-export const skeletonIssues: IssueSummary[] = Array.from({ length: 30 }, (_, index) => {
-	const issue = issues[index % issues.length]!;
-	return { ...issue, rkey: `${issue.rkey}${index}` };
-});
-
-export const skeletonPulls: PullSummary[] = pulls.slice(0, 30);
+export const skeletonIssues: IssueSummary[] = Array.from({ length: 17 }, (_, index) =>
+	issues.map((issue) => ({ ...issue, rkey: `${issue.rkey}${index}` }))
+).flat();

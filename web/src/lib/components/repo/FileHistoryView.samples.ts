@@ -10,6 +10,6 @@ export const historyCommit = (index: number, when: string): CommitSummary => ({
 	when
 });
 
-export const skeletonHistoryCommits = Array.from({ length: 50 }, (_, index) =>
+export const skeletonHistoryCommits = Array.from({ length: 10 }, (_, index) =>
 	historyCommit(index + 1, "2026-08-28T09:00:00Z")
 );
