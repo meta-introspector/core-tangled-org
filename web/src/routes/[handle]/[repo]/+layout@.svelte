@@ -10,8 +10,8 @@
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import RepoChrome from "#lib/components/repo/RepoChrome.svelte";
-	import { chromeCounts, chromeRepo } from "#lib/components/repo/RepoChrome.samples.ts";
-	import { accessFor, type RepoAccess } from "#lib/api/access.ts";
+	import { chromeRepo } from "#lib/components/repo/RepoChrome.samples.ts";
+	import { accessFor } from "#lib/api/access.ts";
 	import Error from "#lib/components/ui/Error.svelte";
 	import { joined } from "#lib/joined.ts";
 	import { Skeleton } from "skullet/svelte";
@@ -53,9 +53,7 @@
 	const viewerSubscriptionRkey = $derived(data.viewerSubscriptionRkey);
 	const source = $derived(data.source);
 	const knotInfo = $derived(data.knotInfo);
-	const chrome:
-		[RepoInfo, RepoAccess, RepoCounts?] | Promise<[RepoInfo, RepoAccess, RepoCounts?]> =
-		$derived(joined(data.repo, data.viewerAccess));
+	const chrome = $derived(joined(data.repo, data.viewerAccess));
 
 	const synchronousRepo = $derived(data.repo instanceof Promise ? null : data.repo);
 	let asyncRepo = $state<RepoInfo | null>(null);
@@ -264,13 +262,13 @@
 		{#if !standalone}
 			<Skeleton
 				data={chrome}
-				sample={[chromeRepo, accessFor("owner"), chromeCounts]}
+				sample={[chromeRepo, accessFor("owner")]}
 				label="Loading repository"
 			>
-				{#snippet children([repo, access, sampleCounts])}
+				{#snippet children([repo, access])}
 					<RepoChrome
 						{repo}
-						counts={sampleCounts ?? counts}
+						{counts}
 						{viewerStarRkey}
 						{viewerSubscriptionRkey}
 						{source}

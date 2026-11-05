@@ -8,25 +8,22 @@
 	import { skeletonPipelines } from "#lib/components/repo/pipelines/PipelineList.samples.ts";
 	import { chromeRepo } from "#lib/components/repo/RepoChrome.samples.ts";
 	import ListPanel from "#lib/components/ui/ListPanel.svelte";
-	import type { RepoInfo } from "#lib/components/repo/types.ts";
 	import Error from "#lib/components/ui/Error.svelte";
 
 	let { data } = $props();
-
-	const header: [RepoInfo, number?] | Promise<[RepoInfo, number?]> = $derived(joined(data.repo));
 
 	const listed = $derived(joined(data.repo, data.spindleError, data.pipelines, data.filtered));
 </script>
 
 <ListPanel>
 	{#snippet toolbar()}
-		<Skeleton data={header} sample={[chromeRepo, 888]} errorMessage={rethrow}>
-			{#snippet children([repo, sampleTotal])}
+		<Skeleton data={data.repo} sample={chromeRepo} errorMessage={rethrow}>
+			{#snippet children(repo)}
 				<PipelineToolbar
 					ownerHandle={repo.ownerHandle}
 					repoName={repo.name}
 					filter={data.filter}
-					total={sampleTotal ?? data.total}
+					total={data.total}
 				/>
 			{/snippet}
 		</Skeleton>
