@@ -13,7 +13,8 @@ image: nixos
 
 dependencies:
   - nodejs
-  - bun
+  # adapter-bun needs bun 1.4 and the image's nixpkgs has 1.3
+  - unstable#bun
 
 cache:
   - key: web-pnpm-store
