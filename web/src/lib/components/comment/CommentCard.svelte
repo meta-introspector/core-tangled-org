@@ -110,6 +110,7 @@
 {#snippet commentActions(comment: CommentView, noun: "comment" | "reply")}
 	<div
 		class="flex items-center gap-3xs transition pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus-within:opacity-100"
+		skullet-ignore
 	>
 		{#if currentUser}
 			<ReactionPicker

@@ -70,6 +70,7 @@
 		tail?: boolean;
 		class?: string;
 		style?: string;
+		"skullet-ignore"?: boolean;
 	}
 
 	let {
