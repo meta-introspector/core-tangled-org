@@ -52,7 +52,6 @@
 	import ResizeHandle from "#lib/components/ui/ResizeHandle.svelte";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { getNotifications } from "#lib/notifications.svelte.ts";
-	import { renderPreview } from "#lib/markup/index.ts";
 	import RepoTabs from "#lib/components/repo/RepoTabs.svelte";
 	import Ticket from "#lib/components/repo/tickets/Ticket.svelte";
 	import type { Person, PullSource } from "#lib/components/repo/tickets/TicketInfoBar.svelte";
@@ -598,7 +597,6 @@
 				console.error("Failed to auto-subscribe via PR comment:", err);
 			});
 		}
-		const bodyHtml = await renderPreview(body, data.markup).catch(() => null);
 		ownLocal().added.push({
 			uri: saved.uri,
 			cid: saved.cid,
@@ -607,8 +605,7 @@
 			authorHandle: user.handle,
 			createdAt,
 			embed,
-			body,
-			bodyHtml
+			body
 		});
 		if (commit) {
 			commits = commits.map((row) =>
@@ -669,7 +666,6 @@
 			cid: saved.cid,
 			title,
 			body,
-			bodyHtml: body ? await renderPreview(body, data.markup).catch(() => null) : null,
 			targetBranch: targetBranch ?? pull.targetBranch
 		};
 		// mockTargetBranch = targetBranch === pull.targetBranch ? undefined : targetBranch;

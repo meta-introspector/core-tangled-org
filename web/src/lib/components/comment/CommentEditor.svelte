@@ -20,7 +20,7 @@
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import MarkdownEditor from "#lib/components/ui/MarkdownEditor.svelte";
 	import Spinner from "#lib/components/ui/Spinner.svelte";
-	import { renderPreview, type MarkupContext } from "#lib/markup/index.ts";
+	import type { MarkupContext } from "#lib/markup/index.ts";
 	import { createAction } from "#lib/action.svelte.ts";
 	import type { ThreadInput } from "#lib/components/comment/comments.ts";
 
@@ -141,7 +141,6 @@
 				console.error("Failed to auto-subscribe via comment:", err);
 			});
 		}
-		const bodyHtml = await renderPreview(body, markup).catch(() => null);
 		onsubmitted?.({
 			comment: {
 				uri: saved.uri,
@@ -150,8 +149,7 @@
 				authorDid: acting.did,
 				authorHandle: acting.handle,
 				createdAt: createdAtValue,
-				body,
-				bodyHtml
+				body
 			},
 			replyTo: replyToUri ?? null
 		});

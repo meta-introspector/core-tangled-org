@@ -28,8 +28,7 @@ const comment = (rkey: string, createdAt: string): CommentView => ({
 	authorDid: "did:plc:alice",
 	authorHandle: "alice.test",
 	createdAt,
-	body: rkey,
-	bodyHtml: null
+	body: rkey
 });
 
 const versions = [{ createdAt: "2026-01-01T00:00:00Z" }, { createdAt: "2026-01-03T00:00:00Z" }];

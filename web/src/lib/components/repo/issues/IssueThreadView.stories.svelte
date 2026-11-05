@@ -16,8 +16,6 @@
 		rkey: "3issue",
 		title: "Generate loading geometry from the real issue thread",
 		body: "The skeleton should preserve the issue header, metadata, body, comments, and panel chrome.",
-		bodyHtml:
-			"<p>The skeleton should preserve the issue header, metadata, body, comments, and panel chrome.</p>",
 		state: "open",
 		authorDid: ISSUE_AUTHOR,
 		authorHandle: "bob.tngl.sh",

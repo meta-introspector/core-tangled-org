@@ -81,9 +81,7 @@ export const pullComments: CommentView[] = [
 		authorDid: pullCollaborator.did,
 		authorHandle: pullCollaborator.handle,
 		createdAt: "2026-08-16T18:00:00Z",
-		body: "The fan-out looks right, but can the mention parser move first? It reads like two changes.",
-		bodyHtml:
-			"<p>The fan-out looks right, but can the mention parser move first? It reads like two changes.</p>"
+		body: "The fan-out looks right, but can the mention parser move first? It reads like two changes."
 	},
 	{
 		uri: commentUri("3mctwo", pullAuthor.did),
@@ -91,8 +89,7 @@ export const pullComments: CommentView[] = [
 		authorDid: pullAuthor.did,
 		authorHandle: pullAuthor.handle,
 		createdAt: "2026-08-17T09:10:00Z",
-		body: "Split out, and the unread toggle is gone in v1.",
-		bodyHtml: "<p>Split out, and the unread toggle is gone in v1.</p>"
+		body: "Split out, and the unread toggle is gone in v1."
 	},
 	{
 		uri: commentUri("3mcthree", pullCollaborator.did),
@@ -101,7 +98,6 @@ export const pullComments: CommentView[] = [
 		authorHandle: pullCollaborator.handle,
 		createdAt: "2026-08-17T19:45:00Z",
 		body: "This one drops the toggle without touching its preference key.",
-		bodyHtml: "<p>This one drops the toggle without touching its preference key.</p>",
 		embed: pinned(oid(3))
 	},
 	{
@@ -111,7 +107,6 @@ export const pullComments: CommentView[] = [
 		authorHandle: pullCollaborator.handle,
 		createdAt: "2026-08-18T14:20:00Z",
 		body: "Marking on visit is the part I wanted. Ship it.",
-		bodyHtml: "<p>Marking on visit is the part I wanted. Ship it.</p>",
 		embed: pinned(oid(0))
 	}
 ];

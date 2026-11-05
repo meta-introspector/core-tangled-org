@@ -55,7 +55,7 @@ export const load: PageServerLoad = async (event) => {
 				{ rkey, code: event.url.searchParams.has("code") },
 				markup
 			),
-			loadCommentThreads(ctx, uri, markup, viewerDid)
+			loadCommentThreads(ctx, uri, viewerDid)
 		]);
 
 		return {

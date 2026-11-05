@@ -51,8 +51,8 @@
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import Link from "#lib/components/ui/Link.svelte";
 	import Reactions from "#lib/components/reaction/Reactions.svelte";
-	import { codeblockToolbars } from "#lib/components/ui/codeblockToolbars.ts";
-	import { mermaidDiagrams } from "#lib/components/ui/mermaidDiagrams.ts";
+	import Markup from "#lib/components/ui/Markup.svelte";
+	import type { MarkupContext } from "#lib/markup/paths.ts";
 	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
 
 	interface Props {
@@ -63,7 +63,7 @@
 		createdAt: string;
 		anchor?: string;
 		body: string;
-		bodyHtml: string | null;
+		markup: MarkupContext;
 		variant?: CommentVariants["variant"];
 		deleted?: boolean;
 		reactions?: ReactionGroup[];
@@ -83,7 +83,7 @@
 		createdAt,
 		anchor,
 		body,
-		bodyHtml,
+		markup,
 		variant = "top",
 		deleted = false,
 		reactions = [],
@@ -146,18 +146,15 @@
 		<div class={classes.content()}>
 			{#if editor}
 				<div class={classes.editor()}>{@render editor()}</div>
-			{:else if bodyHtml}
-				<article
+			{:else}
+				<Markup
+					source={body}
+					ctx={markup}
+					tag="article"
 					data-testid="commentBody"
 					class={classes.markup()}
-					use:codeblockToolbars={bodyHtml}
-					use:mermaidDiagrams={bodyHtml}
-				>
-					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
-					{@html bodyHtml}
-				</article>
-			{:else if body}
-				<article data-testid="commentBody" class={classes.plain()}>{body}</article>
+					plainClass={classes.plain()}
+				/>
 			{/if}
 			{#if !editor}
 				<Reactions

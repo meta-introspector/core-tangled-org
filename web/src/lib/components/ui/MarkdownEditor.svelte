@@ -308,8 +308,9 @@
 	const hasContent = $derived(value.trim() !== "");
 
 	const rendered = $derived(
+		// same options Markup uses for a posted comment
 		preview && hasContent
-			? renderPreview(value, { ...markup, sourceLines: true }).then((html) => html ?? "")
+			? renderPreview(value, { ...markup, sourceLines: true, collapseCode: true })
 			: null
 	);
 

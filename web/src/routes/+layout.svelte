@@ -13,12 +13,14 @@
 	import { lightbox, zoomMarkupImages } from "#lib/lightbox.svelte.ts";
 	import { restoreAvatarVersions } from "#lib/avatar.ts";
 	import { setBlobUrl } from "#lib/markup/paths.ts";
+	import { setSsrBudget } from "#lib/ssr/render.ts";
 	import { onMount, setContext, untrack } from "svelte";
 	import "../app.css";
 
 	let { children, data } = $props();
 
 	untrack(() => setBlobUrl(data.publicConfig.blobUrl));
+	setSsrBudget();
 
 	const auth = untrack(() => createAuth(data.publicConfig.bobbinUrl, data.auth));
 	setContext(AUTH_KEY, auth);

@@ -3,7 +3,7 @@ import { COLLAPSED_LINES, collapseCodeblocks } from "#lib/markup/collapse.ts";
 import { renderDocument, renderMarkup } from "#lib/markup/render.ts";
 import type { MarkupContext } from "#lib/markup/paths.ts";
 
-const ctx: MarkupContext = { repo: "ada.test/infra", ref: "main" };
+const ctx: MarkupContext = { repo: "ada.test/infra", ref: "main", collapseCode: true };
 
 const fence = (lines: number): string =>
 	["```ts", ...Array.from({ length: lines }, (_, i) => `const x${i} = ${i};`), "```"].join("\n");

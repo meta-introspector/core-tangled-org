@@ -56,13 +56,6 @@
 - mentions fan out through deliberi
 
 Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
-	const bodyHtml = `<p>Notifications land in the sidebar, and a visit marks them read.</p>
-<ul>
-<li><code>markEntityVisited</code> moves onto the notification store</li>
-<li>the unread toggle is gone; the list is always chronological</li>
-<li>mentions fan out through deliberi</li>
-</ul>
-<p>Depends on the hydrant filter change, so this is stacked on <code>sv-fe</code>.</p>`;
 
 	const pull = {
 		uri: pullUri,
@@ -70,7 +63,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		rkey: pullRkey,
 		title: "web: wire up notifs ui",
 		body,
-		bodyHtml: bodyHtml as string | null,
 		state: "open" as TicketState,
 		createdAt: "2026-08-16T09:00:00Z",
 		targetBranch,
@@ -225,7 +217,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 			pull: {
 				title: set.title,
 				body: set.body,
-				bodyHtml: set.bodyHtml,
 				targetBranch: set.targetBranch,
 				author: { did: pullAuthor.did, handle: set.authorHandle as string },
 				source: { repo: repoDid as Did, branch: set.sourceBranch },
@@ -667,7 +658,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 
 <Story
 	name="No body"
-	args={{ data: pageData({ pull: { body: "", bodyHtml: null } }) }}
+	args={{ data: pageData({ pull: { body: "" } }) }}
 	parameters={{ auth: asReviewer }}
 />
 

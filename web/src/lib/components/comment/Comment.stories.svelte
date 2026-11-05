@@ -17,7 +17,7 @@
 			authorDid: erin.authorDid,
 			createdAt: erin.createdAt,
 			body: erin.body,
-			bodyHtml: erin.bodyHtml,
+			markup: { repo: "tangled.org/core", ref: "main", host: "tangled.org" },
 			subjectUri: erin.uri,
 			variant: "top"
 		}
@@ -33,7 +33,6 @@
 		authorDid: grace.authorDid,
 		createdAt: grace.createdAt,
 		body: grace.body,
-		bodyHtml: grace.bodyHtml,
 		subjectUri: grace.uri
 	}}
 />

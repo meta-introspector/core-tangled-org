@@ -34,7 +34,6 @@
 			rkey: string;
 			title: string;
 			body: string;
-			bodyHtml: string | null;
 			state: "open" | "closed" | "completed";
 			author: {
 				// profileViewBasic
@@ -234,7 +233,7 @@
 				oncancel={() => (editing = false)}
 			/>
 		{:else if ticket.body}
-			<TicketBody body={ticket.body} bodyHtml={ticket.bodyHtml} />
+			<TicketBody body={ticket.body} {markup} />
 		{/if}
 		{#if !editing && (showActionRow || actionTrail)}
 			<div class="flex items-center gap-xs">

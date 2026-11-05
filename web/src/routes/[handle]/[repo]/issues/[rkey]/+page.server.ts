@@ -11,7 +11,6 @@ import { TICKET_COLLECTION } from "#lib/api/ticket.ts";
 import type { RecordView, TicketViewDetailed } from "#lib/api/records.ts";
 import { authorDidOf, rkeyFromUri } from "#lib/api/uri.ts";
 import { httpStatusFor, settle, stream } from "#lib/api/load.ts";
-import { renderMarkup } from "#lib/markup/render.ts";
 import { summarize } from "#lib/markup/text.ts";
 import type { MarkupContext } from "#lib/markup/paths.ts";
 import {
@@ -66,7 +65,6 @@ const loadThread = async (
 		const commentPage = await listCommentItems(ctx, record.uri);
 
 		const body = record.body?.text ?? "";
-		const bodyHtml = body ? await renderMarkup(body, markupOpts) : null;
 		const commentItems = commentPage.items;
 
 		const subjects = [record.uri, ...commentItems.map((item) => item.uri)];
@@ -108,12 +106,9 @@ const loadThread = async (
 				(did) => reactorHandles.get(did) ?? INVALID_HANDLE
 			);
 
-		const threadInputs = await toThreadInputs(
-			commentItems,
-			commentPage.docs,
-			markupOpts,
-			(uri) => ({ reactions: reactionsFor(uri) })
-		);
+		const threadInputs = toThreadInputs(commentItems, commentPage.docs, (uri) => ({
+			reactions: reactionsFor(uri)
+		}));
 
 		return {
 			kind: "ok",
@@ -123,7 +118,6 @@ const loadThread = async (
 				rkey: rkeyFromUri(record.uri),
 				title: record.title.text,
 				body,
-				bodyHtml,
 				state: record.state,
 				authorDid: record.author.did,
 				authorHandle: record.author.handle ?? INVALID_HANDLE,

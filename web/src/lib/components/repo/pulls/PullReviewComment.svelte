@@ -22,9 +22,7 @@
 	import ReportItems from "#lib/components/moderation/ReportItems.svelte";
 	import { createReporting } from "#lib/components/moderation/reporting.svelte.ts";
 	import type { MarkupContext } from "#lib/markup/index.ts";
-	import { codeblockToolbars } from "#lib/components/ui/codeblockToolbars.ts";
-	import { mermaidDiagrams } from "#lib/components/ui/mermaidDiagrams.ts";
-	import { renderPreview } from "#lib/markup/index.ts";
+	import Markup from "#lib/components/ui/Markup.svelte";
 	import PullReviewCommentEditor from "#lib/components/repo/pulls/PullReviewCommentEditor.svelte";
 	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
 	import VouchAvatar from "#lib/components/profile/VouchAvatar.svelte";
@@ -84,8 +82,7 @@
 						body
 					)
 				: [];
-		const bodyHtml = await renderPreview(body, markup);
-		await onedit({ ...comment, body, bodyHtml, reactions: groups }, blobs);
+		await onedit({ ...comment, body, reactions: groups }, blobs);
 		editing = false;
 	}
 
@@ -217,26 +214,15 @@
 				oncancel={() => (editing = false)}
 			/>
 		{:else}
-			{#if comment.bodyHtml}
-				<article
-					data-testid="reviewCommentBody"
-					data-rkey={comment.rkey}
-					class="markup mt-2xs {active ? '' : outdatedMarkup}"
-					use:codeblockToolbars={comment.bodyHtml}
-					use:mermaidDiagrams={comment.bodyHtml}
-				>
-					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
-					{@html comment.bodyHtml}
-				</article>
-			{:else if comment.body}
-				<article
-					data-testid="reviewCommentBody"
-					data-rkey={comment.rkey}
-					class="mt-2xs wrap-anywhere whitespace-pre-wrap"
-				>
-					{comment.body}
-				</article>
-			{/if}
+			<Markup
+				source={comment.body}
+				ctx={markup}
+				tag="article"
+				data-testid="reviewCommentBody"
+				data-rkey={comment.rkey}
+				class="markup mt-2xs {active ? '' : outdatedMarkup}"
+				plainClass="mt-2xs wrap-anywhere whitespace-pre-wrap"
+			/>
 		{/if}
 		<Reactions
 			reactions={groups}

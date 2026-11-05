@@ -9,7 +9,6 @@
 		rkey: string;
 		title: string;
 		body: string;
-		bodyHtml: string | null;
 		state: "open" | "closed" | "completed";
 		authorDid: string;
 		authorHandle: string;
@@ -61,7 +60,6 @@
 	import Spinner from "#lib/components/ui/Spinner.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
 	import { setMentionPeople, type MentionPerson } from "#lib/components/ui/mentionPeople.ts";
-	import { renderPreview } from "#lib/markup/index.ts";
 	import type { MarkupContext } from "#lib/markup/paths.ts";
 
 	interface Props {
@@ -141,8 +139,7 @@
 		if (props.bobbinUrl) {
 			await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: props.bobbinUrl }), written);
 		}
-		const bodyHtml = body ? await renderPreview(body, props.markup).catch(() => null) : null;
-		issue = { ...issue, cid: written.cid, title, body, bodyHtml };
+		issue = { ...issue, cid: written.cid, title, body };
 	};
 
 	const assign = async (person: Person) => {
@@ -278,7 +275,6 @@
 						rkey: issue.rkey,
 						title: issue.title,
 						body: issue.body,
-						bodyHtml: issue.bodyHtml,
 						state: issue.state,
 						author: { did: issue.authorDid, handle: issue.authorHandle },
 						createdAt: issue.createdAt,

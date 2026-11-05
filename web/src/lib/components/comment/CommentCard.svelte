@@ -211,7 +211,7 @@
 			createdAt={thread.self.createdAt}
 			anchor={thread.self.rkey}
 			body={thread.self.body}
-			bodyHtml={thread.self.bodyHtml}
+			{markup}
 			variant="top"
 			deleted={thread.self.deleted}
 			reactions={held.of(thread.self.uri)}
@@ -245,7 +245,7 @@
 						createdAt={reply.createdAt}
 						anchor={reply.rkey}
 						body={reply.body}
-						bodyHtml={reply.bodyHtml}
+						{markup}
 						variant="reply"
 						reactions={held.of(reply.uri)}
 						subjectUri={reply.uri}

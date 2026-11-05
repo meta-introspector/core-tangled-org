@@ -14,7 +14,6 @@ import {
 } from "#lib/components/repo/pulls/discussionWidth.ts";
 import { early, httpStatusFor, settle, stream, toHttpError } from "#lib/api/load.ts";
 import type { MarkupContext } from "#lib/markup/index.ts";
-import { renderMarkup } from "#lib/markup/render.ts";
 import { summarize } from "#lib/markup/text.ts";
 import type { CommentListPage } from "#lib/api/comment.ts";
 import type { ReactionListPage } from "#lib/api/reaction.ts";
@@ -103,17 +102,10 @@ export const load: LayoutServerLoad = async (event) => {
 		// TODO: redirect to issue page
 		if (!ticket?.targetBranch) error(404, "Pull request not found");
 
-		const body = ticket.body?.text ?? "";
-		const bodyHtml = body ? await renderMarkup(body, markup).catch(() => null) : null;
-
 		const comments = await Promise.all(
 			(page?.output.items ?? []).map(async (item): Promise<CommentView> => {
 				const author = commentAuthorOf(page?.data ?? {}, item);
-				const body = item.body?.text ?? "";
-				const [bodyHtml, reactions] = await Promise.all([
-					body ? renderMarkup(body, markup).catch(() => null) : null,
-					reactionsOf(item.uri)
-				]);
+				const reactions = await reactionsOf(item.uri);
 				return {
 					uri: item.uri,
 					cid: item.cid,
@@ -123,8 +115,7 @@ export const load: LayoutServerLoad = async (event) => {
 					moderation: commentModerationOf(page?.data ?? {}, item),
 					createdAt: item.createdAt,
 					embed: item.embed,
-					body,
-					bodyHtml,
+					body: item.body?.text ?? "",
 					reactions
 				};
 			})
@@ -160,9 +151,8 @@ export const load: LayoutServerLoad = async (event) => {
 						repo: value.source?.repo,
 						createdAt: value.createdAt
 					})),
-					body,
-					bodyHtml,
-					summary: summarize(body),
+					body: ticket.body?.text ?? "",
+					summary: summarize(ticket.body?.text ?? ""),
 					reactions
 				}
 			}

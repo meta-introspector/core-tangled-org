@@ -69,6 +69,7 @@ let blobUrl = "https://tangled.org";
 export const setBlobUrl = (url: string) => {
 	blobUrl = url;
 };
+export const getBlobUrl = (): string => blobUrl;
 export const blobLink = (owner: string, cid: string): string => `${blobUrl}/blob/${owner}/${cid}`;
 
 export const mediaUrl = (url: string, ctx: MarkupContext): string => {

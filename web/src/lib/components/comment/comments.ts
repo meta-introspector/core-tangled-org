@@ -25,7 +25,6 @@ export interface CommentView {
 	// the appview's comment header shows "Edited <time>" in place of the created one
 	editedAt?: string;
 	body: string;
-	bodyHtml: string | null;
 	// carried so an edit rewrites the record without dropping what it pinned
 	embed?: OrgTangledEmbedCommit.View;
 	reactions?: ReactionGroup[];
@@ -56,7 +55,6 @@ export function deletedComment(uri: string, createdAt: string, cid?: string): Co
 		authorHandle: "",
 		createdAt,
 		body: "",
-		bodyHtml: null,
 		deleted: true
 	};
 }
@@ -248,7 +246,7 @@ export const removeComment = (threads: CommentThread[], uri: string): CommentThr
 				return thread.replies.length
 					? {
 							...thread,
-							self: { ...thread.self, body: "", bodyHtml: null, deleted: true }
+							self: { ...thread.self, body: "", deleted: true }
 						}
 					: null;
 			}

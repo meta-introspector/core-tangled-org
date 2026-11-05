@@ -19,7 +19,6 @@ export type PullDatasetName = "demo" | "worst" | "empty" | "one" | "huge";
 export interface PullDataset {
 	title: string;
 	body: string;
-	bodyHtml: string | null;
 	authorHandle?: string;
 	targetBranch: string;
 	sourceBranch: string;
@@ -197,7 +196,6 @@ const longUrl =
 interface CommentSeed {
 	who: Reactor;
 	body: string;
-	bodyHtml: string | null;
 	pin?: number;
 	editedAt?: string;
 	deleted?: boolean;
@@ -208,43 +206,41 @@ interface CommentSeed {
 const worstCommentSeeds = (commits: CommitSummary[]): CommentSeed[] => [
 	{
 		who: konstantin,
-		body: `See ${longUrl}`,
-		bodyHtml: `<p>See <a href="${longUrl}">${longUrl}</a></p>
-<pre><code>const preferences = await db.select().from(notificationPreferences).where(and(eq(notificationPreferences.did, did), eq(notificationPreferences.kind, "mention"), isNull(notificationPreferences.deletedAt)));</code></pre>`,
+		body: `See ${longUrl}
+
+\`\`\`
+const preferences = await db.select().from(notificationPreferences).where(and(eq(notificationPreferences.did, did), eq(notificationPreferences.kind, "mention"), isNull(notificationPreferences.deletedAt)));
+\`\`\``,
 		pin: 0,
 		reactions: everyReaction(1_284)
 	},
-	{ who: jo, body: "lgtm", bodyHtml: "<p>lgtm</p>" },
+	{ who: jo, body: "lgtm" },
 	{
 		who: unresolved,
-		body: "<script>alert(1)</script> &amp; **this is not bold**\nline two of a plain comment",
-		bodyHtml: null
+		body: "<script>alert(1)</script> &amp; **this is not bold**\nline two of a plain comment"
 	},
 	{
 		who: { did: pullAuthor.did, handle: longHandle },
 		body: "Benachrichtigungseinstellungsverwaltungsoberfläche",
-		bodyHtml: "<p>Benachrichtigungseinstellungsverwaltungsoberfläche</p>",
 		editedAt: "2026-10-21T08:00:00Z"
 	},
 	{
 		who: konstantin,
 		body: "نعم، هذا يحل المشكلة في الشريط الجانبي. شكراً!",
-		bodyHtml: "<p>نعم، هذا يحل المشكلة في الشريط الجانبي. شكراً!</p>",
 		pin: 4
 	},
-	{ who: jo, body: "", bodyHtml: null, deleted: true },
+	{ who: jo, body: "", deleted: true },
 	{
 		who: { did: pullCollaborator.did, handle: pullCollaborator.handle },
 		body: "Đặng Thị Ngọc Hân đã xem xét thay đổi này.",
-		bodyHtml: "<p>Đặng Thị Ngọc Hân đã xem xét thay đổi này.</p>",
 		// a commenter with a fast clock
 		createdAt: new Date(Date.now() + 3 * 60_000).toISOString()
 	},
 	{
 		who: { did: pullAuthor.did, handle: longHandle },
-		body: "",
-		bodyHtml:
-			"<table><thead><tr><th>file</th><th>before</th><th>after</th><th>p99 render (ms)</th><th>notes</th></tr></thead><tbody><tr><td><code>src/lib/components/notifications/NotificationPreferencesMigrationRollback.svelte</code></td><td>1,284</td><td>12</td><td>0.30000000000000004</td><td>first paint only</td></tr></tbody></table>",
+		body: `| file | before | after | p99 render (ms) | notes |
+| --- | --- | --- | --- | --- |
+| \`src/lib/components/notifications/NotificationPreferencesMigrationRollback.svelte\` | 1,284 | 12 | 0.30000000000000004 | first paint only |`,
 		pin: commits.length - 1
 	}
 ];
@@ -264,7 +260,6 @@ const commentsOf = (seeds: CommentSeed[], commits: CommitSummary[], count = seed
 				new Date(Date.UTC(2026, 9, 2, 9) + index * 7_200_000).toISOString(),
 			editedAt: seed.editedAt,
 			body: seed.body,
-			bodyHtml: seed.bodyHtml,
 			deleted: seed.deleted,
 			reactions: seed.reactions,
 			embed: pinned
@@ -322,18 +317,12 @@ pnpm --filter @tangled/web exec vitest --run --project server src/lib/components
 
 ${"Lorem ipsum is not what people paste; they paste stack traces. ".repeat(4)}`;
 
-const bodyHtml = `<p>Notifications land in the sidebar, and a visit marks them read. The full design discussion is at <a href="${longUrl}">${longUrl}</a> and the tracking issue is at <a href="https://tangled.example.com/@${longHandle}/core/issues/1284">https://tangled.example.com/@${longHandle}/core/issues/1284</a>.</p>
-<pre><code>pnpm --filter @tangled/web exec vitest --run --project server src/lib/components/notifications/NotificationPreferencesMigrationRollback.test.ts</code></pre>
-<table><thead><tr><th>key</th><th>before</th><th>after</th></tr></thead><tbody><tr><td><code>notificationPreferences.mentionFanoutRollbackEnabled</code></td><td>true</td><td>false</td></tr></tbody></table>
-<p>${"Lorem ipsum is not what people paste; they paste stack traces. ".repeat(4)}</p>`;
-
 const worstCommits = commitsOf(worstSeeds, 40);
 const worstVersions = versionsOf(worstCommits, 14);
 
 const worst: PullDataset = {
 	title: "appview/pages/templates/repo/pulls/fragments/pullCompareForksBranches.html: keep the fork picker usable when the source repo has thousands of branches and the target branch name is long",
 	body,
-	bodyHtml,
 	authorHandle: longHandle,
 	targetBranch,
 	sourceBranch,
@@ -356,14 +345,13 @@ const oneVersions = versionsOf(oneCommits, 1);
 const one: PullDataset = {
 	title: "J",
 	body: "x",
-	bodyHtml: "<p>x</p>",
 	authorHandle: jo.handle,
 	targetBranch: "a",
 	sourceBranch: "b",
 	counts: { stars: 1, issues: 1, pulls: 1, forks: 1 },
 	commits: oneCommits,
 	versions: oneVersions,
-	comments: commentsOf([{ who: jo, body: "ok", bodyHtml: "<p>ok</p>", pin: 0 }], oneCommits),
+	comments: commentsOf([{ who: jo, body: "ok", pin: 0 }], oneCommits),
 	reactions: [{ kind: "👍", count: 1, users: reactors(1), isReacted: false }],
 	fetch: {
 		commits: oneCommits,
@@ -376,7 +364,6 @@ const one: PullDataset = {
 const empty: PullDataset = {
 	title: "",
 	body: "",
-	bodyHtml: null,
 	authorHandle: undefined,
 	targetBranch: "main",
 	sourceBranch: "main",

@@ -47,7 +47,6 @@
 		authorHandle: "bob.tngl.sh",
 		createdAt: "2024-10-04T11:00:00Z",
 		body: "This line needs a null check before the merge.",
-		bodyHtml: "<p>This line needs a null check before the merge.</p>",
 		embed: { commit: commits[0].hash } as CommentView["embed"]
 	};
 

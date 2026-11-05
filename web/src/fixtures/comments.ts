@@ -19,8 +19,7 @@ const c = (
 	authorDid: string,
 	authorHandle: string,
 	createdAt: string,
-	body: string,
-	bodyHtml: string
+	body: string
 ): CommentView => ({
 	uri: `at://${authorDid}/sh.tangled.feed.comment/${rkey}`,
 	cid,
@@ -28,8 +27,7 @@ const c = (
 	authorDid,
 	authorHandle,
 	createdAt,
-	body,
-	bodyHtml
+	body
 });
 
 export const sampleComments = {
@@ -44,14 +42,7 @@ export const sampleComments = {
 - it clearly differentiates between user stuff, and site stuff; \`tangled.org/settings\` vs. \`tangled.org/@settings.in\`
 - it feels quite "ATProto" to have an AT☺️
 
-Plus I think I'd keep the @s in the UI anyway (eg. in the header of a repo page "[@tangled.org](/tangled.org)/core") — so then the URLs would match what's displayed.`,
-		`<p>I'm on the cusp, but I reacted "👎", as:</p>
-<ul>
-<li>I quite like the "@"!</li>
-<li>it clearly differentiates between user stuff, and site stuff; <code>tangled.org/settings</code> vs. <code>tangled.org/@settings.in</code></li>
-<li>it feels quite "ATProto" to have an AT☺️</li>
-</ul>
-<p>Plus I think I'd keep the @s in the UI anyway (eg. in the header of a repo page "<a href="/tangled.org">@tangled.org</a>/core") — so then the URLs would match what's displayed.</p>`
+Plus I think I'd keep the @s in the UI anyway (eg. in the header of a repo page "[@tangled.org](/tangled.org)/core") — so then the URLs would match what's displayed.`
 	),
 	frank: c(
 		"frank",
@@ -60,33 +51,28 @@ Plus I think I'd keep the @s in the UI anyway (eg. in the header of a repo page 
 		"2024-10-02T11:00:00Z",
 		`I also found these two reasons convincing enough to vote in favor of removal.
 
-One small, silly side effect of this will be that the address for tangled itself will be tangled.org/tangled.org`,
-		`<p>I also found these two reasons convincing enough to vote in favor of removal.</p>
-<p>One small, silly side effect of this will be that the address for tangled itself will be tangled.org/tangled.org</p>`
+One small, silly side effect of this will be that the address for tangled itself will be tangled.org/tangled.org`
 	),
 	grace: c(
 		"grace",
 		"did:plc:grace",
 		"grace.tngl.sh",
 		"2024-10-03T08:20:00Z",
-		"I vote removing them. You can tell if it's a handle by the presence of the `.`s",
-		"<p>I vote removing them. You can tell if it's a handle by the presence of the <code>.</code>s</p>"
+		"I vote removing them. You can tell if it's a handle by the presence of the `.`s"
 	),
 	heidi: c(
 		"heidi",
 		"did:plc:heidi",
 		"heidi.tngl.sh",
 		"2024-10-03T14:05:00Z",
-		"i vote yes, i'm probably stupid but i dont think go modules like there being @s in the url so i just use github, i'm sure theres a way around it, but its best to minimize friction",
-		"<p>i vote yes, i'm probably stupid but i dont think go modules like there being @s in the url so i just use github, i'm sure theres a way around it, but its best to minimize friction</p>"
+		"i vote yes, i'm probably stupid but i dont think go modules like there being @s in the url so i just use github, i'm sure theres a way around it, but its best to minimize friction"
 	),
 	bob: c(
 		"bob",
 		"did:plc:bob",
 		"bob.tngl.sh",
 		"2024-10-04T10:00:00Z",
-		"For what it's worth, we've always supported the non-@ URL as well. We just redirect it to the @'d version—which Go seems to be content with.",
-		"<p>For what it's worth, we've always supported the non-@ URL as well. We just redirect it to the @'d version—which Go seems to be content with.</p>"
+		"For what it's worth, we've always supported the non-@ URL as well. We just redirect it to the @'d version—which Go seems to be content with."
 	),
 	ivan: c(
 		"ivan",
@@ -95,17 +81,14 @@ One small, silly side effect of this will be that the address for tangled itself
 		"2024-10-05T16:30:00Z",
 		`So i'm a 👍 I dig the poetry of having an @ in the URI, but mostly i think it's confusing. This isn't a practice the other Apps & AppServers use. It's also confusing because an AT:// URI is something distinct and different.
 
-And just personally, it's a URL eyesore for me.`,
-		`<p>So i'm a 👍 I dig the poetry of having an @ in the URI, but mostly i think it's confusing. This isn't a practice the other Apps &amp; AppServers use. It's also confusing because an AT:// URI is something distinct and different.</p>
-<p>And just personally, it's a URL eyesore for me.</p>`
+And just personally, it's a URL eyesore for me.`
 	),
 	judy: c(
 		"judy",
 		"did:plc:judy",
 		"judy.tngl.sh",
 		"2024-11-10T12:00:00Z",
-		"This has tripped me up quite a few times on the SSH URLs with extraneous @s, so thank you for making this change!",
-		"<p>This has tripped me up quite a few times on the SSH URLs with extraneous @s, so thank you for making this change!</p>"
+		"This has tripped me up quite a few times on the SSH URLs with extraneous @s, so thank you for making this change!"
 	),
 	// authored by the story's logged-in user (MockAuth = did:plc:alice), for edit cases
 	mine: c(
@@ -113,8 +96,7 @@ And just personally, it's a URL eyesore for me.`,
 		"did:plc:alice",
 		"alice.tngl.sh",
 		"2024-10-06T09:00:00Z",
-		"I vote removing them. You can tell if it's a handle by the presence of the `.`s",
-		"<p>I vote removing them. You can tell if it's a handle by the presence of the <code>.</code>s</p>"
+		"I vote removing them. You can tell if it's a handle by the presence of the `.`s"
 	)
 };
 
@@ -156,8 +138,7 @@ export const freshComment = (n: number): CommentView =>
 		"did:plc:alice",
 		"alice.tngl.sh",
 		new Date().toISOString(),
-		`Fresh comment number ${n}, posted just now.`,
-		`<p>Fresh comment number ${n}, posted just now.</p>`
+		`Fresh comment number ${n}, posted just now.`
 	);
 
 export const reportedComment = {
