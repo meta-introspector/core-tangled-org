@@ -110,10 +110,10 @@ describe("issues load", () => {
 				authorHandle: "bob.tngl.sh"
 			})
 		]);
-		expect(await data.openCount).toBe(21);
-		expect(await data.closedCount).toBe(10);
-		expect(await data.pageCount).toBe(2);
-		expect(await data.queryError).toBeNull();
+		await expect(data.openCount).resolves.toBe(21);
+		await expect(data.closedCount).resolves.toBe(10);
+		await expect(data.pageCount).resolves.toBe(2);
+		await expect(data.queryError).resolves.toBeNull();
 		expect(searchParams(fetchMock)).toEqual({
 			q: "is:open",
 			repo: REPO_DID,
@@ -150,12 +150,12 @@ describe("issues load", () => {
 	it("turns a rejected query into an inline message, not an error page", async () => {
 		const { event } = makeEvent("?q=is%3Anope", invalidQuery);
 		const data = (await load(event))!;
-		expect(await data.issues).toEqual([]);
-		expect(await data.queryError).toBe(
+		await expect(data.issues).resolves.toEqual([]);
+		await expect(data.queryError).resolves.toBe(
 			"`is:nope` is not valid, expected open, closed or merged"
 		);
-		expect(await data.openCount).toBe(0);
-		expect(await data.pageCount).toBe(1);
+		await expect(data.openCount).resolves.toBe(0);
+		await expect(data.pageCount).resolves.toBe(1);
 	});
 
 	it("resolves author handles before searching", async () => {
@@ -169,8 +169,8 @@ describe("issues load", () => {
 	it("reports an author handle that does not resolve", async () => {
 		const { event } = makeEvent("?q=author%3Aghost.tngl.sh");
 		const data = (await load(event))!;
-		expect(await data.issues).toEqual([]);
-		expect(await data.queryError).toBe("`author:ghost.tngl.sh` could not be found");
+		await expect(data.issues).resolves.toEqual([]);
+		await expect(data.queryError).resolves.toBe("`author:ghost.tngl.sh` could not be found");
 	});
 
 	it("still fails loudly when bobbin is down", async () => {

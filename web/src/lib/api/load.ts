@@ -119,26 +119,12 @@ export const hold = async <T extends Record<string, unknown>>(
 	return Object.fromEntries(entries) as Settled<T>;
 };
 
-const resolved = async <T extends Record<string, unknown>>(data: T): Promise<Settled<T>> => {
-	const entries = await Promise.all(
-		Object.entries(data).map(async ([key, value]) => {
-			if (!(value instanceof Promise)) return [key, value] as const;
-			const outcome = await value.then(
-				(settled: unknown) => ({ settled }),
-				() => null
-			);
-			return [key, outcome ? outcome.settled : value] as const;
-		})
-	);
-	return Object.fromEntries(entries) as Settled<T>;
-};
-
 // the navigation waits on these, so the page it is leaving stays until the next one can paint
 export const settle = async <T extends Record<string, unknown>>(
 	data: T,
 	event?: DataEvent
 ): Promise<Settled<T>> => {
-	if (!browser && !event?.isDataRequest) return resolved(data);
+	if (!browser && !event?.isDataRequest) return data as Settled<T>;
 	return hold(data, event);
 };
 
