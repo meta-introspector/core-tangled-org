@@ -1,6 +1,6 @@
 import type { ResourceUri } from "@atcute/lexicons/syntax";
 import { createBobbinClient } from "#lib/api/client.ts";
-import type { RepoBlobView } from "#lib/api/blob.ts";
+import { renderedInPage, type RepoBlobView } from "#lib/api/blob.ts";
 import { count } from "#lib/api/count.ts";
 import { getStarRkey } from "#lib/api/graph.ts";
 import { orNull, settle, stream } from "#lib/api/load.ts";
@@ -10,6 +10,7 @@ import { fetchStringContents, loadStringSubject } from "#lib/api/strings.ts";
 import type { CommentThread } from "#lib/components/comment/comments.ts";
 import { loadStringBlob } from "#lib/server/blob.ts";
 import { loadCommentThreads } from "#lib/server/comments.ts";
+import { stringPreview } from "#lib/seo/og.ts";
 import type { PageServerLoad } from "./$types";
 
 export interface StringPage {
@@ -19,7 +20,8 @@ export interface StringPage {
 	uri: ResourceUri;
 	cid?: string;
 	string: StringRecord;
-	contents: string;
+	preview: string;
+	editContents: string | null;
 	blob: RepoBlobView;
 	comments: CommentThread[];
 	isOwner: boolean;
@@ -44,6 +46,7 @@ export const load: PageServerLoad = async (event) => {
 			code: event.url.searchParams.has("code")
 		});
 		const comments = await loadCommentThreads(ctx, uri, viewerDid);
+		const isOwner = Boolean(viewerDid && viewerDid === did);
 
 		return {
 			ownerHandle,
@@ -52,10 +55,11 @@ export const load: PageServerLoad = async (event) => {
 			uri,
 			cid: record.cid,
 			string: record.value,
-			contents,
-			blob,
+			preview: stringPreview(contents),
+			editContents: isOwner && event.url.searchParams.has("edit") ? contents : null,
+			blob: event.isDataRequest ? blob : renderedInPage(blob),
 			comments,
-			isOwner: Boolean(viewerDid && viewerDid === did)
+			isOwner
 		};
 	});
 

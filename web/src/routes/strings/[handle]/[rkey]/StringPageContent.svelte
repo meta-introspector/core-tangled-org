@@ -14,6 +14,7 @@
 	import StringView from "#lib/components/strings/StringView.svelte";
 	import StringForm from "#lib/components/strings/StringForm.svelte";
 	import CommentSection from "#lib/components/comment/CommentSection.svelte";
+	import { stringRawHref } from "#lib/components/strings/urls.ts";
 	import type { CommentThread } from "#lib/components/comment/comments.ts";
 	import type { MarkupContext } from "#lib/markup/paths.ts";
 	import type { StringPage } from "./+page.server";
@@ -35,6 +36,16 @@
 	const isEditing = $derived(editingOverride ?? Boolean(initEdit && loaded.isOwner));
 
 	let threads = $state<CommentThread[]>(untrack(() => loaded.comments));
+
+	let editText = $state<string | null>(untrack(() => loaded.editContents));
+	const startEdit = createAction(async () => {
+		if (editText === null) {
+			const response = await fetch(stringRawHref(loaded.ownerHandle, loaded.rkey));
+			if (!response.ok) throw new Error("Could not load the string to edit");
+			editText = await response.text();
+		}
+		editingOverride = true;
+	});
 
 	const removeAction = createAction(async () => {
 		if (!confirm(`Are you sure you want to delete the string '${loaded.string.snippet.name}'?`))
@@ -59,6 +70,7 @@
 
 	const handleSaved = async () => {
 		editingOverride = false;
+		editText = null;
 		dropInitEdit();
 		await refreshAll();
 	};
@@ -77,13 +89,13 @@
 		ownerDid: loaded.ownerDid,
 		filename: loaded.string.snippet.name,
 		description: loaded.string.description,
-		contents: loaded.contents,
+		contents: loaded.preview,
 		lineCount: loaded.blob.lines,
 		createdAt: loaded.string.createdAt
 	})}
 />
 
-{#if isEditing}
+{#if isEditing && editText !== null}
 	<div class="mx-auto w-full max-w-page py-xl">
 		<div class="mb-md flex flex-col gap-xs px-md">
 			<h1
@@ -101,7 +113,7 @@
 			createdAt={loaded.string.createdAt}
 			filename={loaded.string.snippet.name}
 			description={loaded.string.description}
-			content={loaded.contents}
+			content={editText}
 			{bobbinUrl}
 			onsaved={handleSaved}
 			oncancel={handleCancelled}
@@ -109,8 +121,8 @@
 	</div>
 {:else}
 	<div class="mx-auto flex w-full max-w-page flex-col gap-xl py-xl">
-		{#if removeAction.error}
-			<ErrorAlert label={removeAction.error} />
+		{#if removeAction.error ?? startEdit.error}
+			<ErrorAlert label={removeAction.error ?? startEdit.error} />
 		{/if}
 
 		<StringView
@@ -125,7 +137,7 @@
 			cid={loaded.cid}
 			{starCount}
 			{viewerStarRkey}
-			onedit={() => (editingOverride = true)}
+			onedit={startEdit.run}
 			ondelete={removeAction.run}
 			deleting={removeAction.loading}
 		/>

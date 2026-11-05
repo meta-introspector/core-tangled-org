@@ -280,7 +280,14 @@ type OgRepo = { name: string; ownerHandle: string; ownerDid?: string };
 
 const ACTIVITY_MONTHS = 6;
 const PREVIEW_LINES = 9;
+
 const PREVIEW_LINE_LENGTH = 120;
+
+export const stringPreview = (contents: string): string =>
+	contents
+		.split("\n", PREVIEW_LINES)
+		.map((line) => line.replace(/\t/g, "    ").slice(0, PREVIEW_LINE_LENGTH))
+		.join("\n");
 const MESSAGE_LENGTH = 500;
 
 export function profileCard(
@@ -338,9 +345,7 @@ export function stringCard(
 			avatarUrl: ogAvatarUrl(snippet.ownerDid, appUrl),
 			filename: snippet.filename,
 			description: snippet.description?.trim().slice(0, MESSAGE_LENGTH),
-			preview: snippet.contents
-				.split("\n", PREVIEW_LINES)
-				.map((line) => line.replace(/\t/g, "    ").slice(0, PREVIEW_LINE_LENGTH)),
+			preview: stringPreview(snippet.contents).split("\n"),
 			lineCount: snippet.lineCount ?? undefined,
 			createdAt: snippet.createdAt
 		},
