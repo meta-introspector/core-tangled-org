@@ -10,13 +10,11 @@
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import ProfileChrome from "#lib/components/profile/ProfileChrome.svelte";
 	import UserProfileChrome from "#lib/components/profile/UserProfileChrome.svelte";
-	import OverviewTab from "#lib/components/profile/tabs/OverviewTab.svelte";
+	import ProfileTabSample from "#lib/components/profile/ProfileTabSample.svelte";
 	import {
 		identity as sampleIdentity,
 		profile as sampleProfile,
-		counts as sampleCounts,
-		repos as sampleRepos,
-		activity as sampleActivity
+		counts as sampleCounts
 	} from "#lib/components/profile/ProfileChrome.samples.ts";
 	import { joined } from "#lib/joined.ts";
 	import { Skeleton } from "skullet/svelte";
@@ -138,12 +136,7 @@
 {/if}
 
 {#snippet sampleContent()}
-	<OverviewTab
-		pinned={sampleRepos.slice(0, 4)}
-		activity={sampleActivity}
-		handle={sampleIdentity.handle}
-		actor={sampleIdentity.handle}
-	/>
+	<ProfileTabSample tab={activeTab} />
 {/snippet}
 
 {#snippet profileSkeleton()}
@@ -154,7 +147,7 @@
 			counts={sampleCounts}
 			viewerVouch={null}
 			networkVouches={[]}
-			activeTab="overview"
+			{activeTab}
 			content={sampleContent}
 		/>
 	</Skeleton>
