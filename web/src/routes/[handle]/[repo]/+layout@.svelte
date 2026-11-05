@@ -158,17 +158,8 @@
 			: "overview";
 	});
 
-	// the pull page is full screen view
 	const bare = $derived((page.route.id ?? "").startsWith("/[handle]/[repo]/pulls/[rkey]"));
 	const standalone = $derived((page.route.id ?? "").endsWith("/fork"));
-
-	// commit and pull pages break out of the reading column, everything else
-	// stays capped
-	const fullWidth = $derived(
-		bare ||
-			(page.route.id ?? "").includes("/commit/") ||
-			(page.route.id ?? "").includes("/pipelines/[pipeline]/workflow/")
-	);
 
 	// kit's HttpError is not an Error subclass, the message lives on body
 	const failureLabel = (cause: unknown): string => {
@@ -250,13 +241,7 @@
 	{/if}
 </svelte:head>
 
-<section
-	class={standalone
-		? "contents"
-		: fullWidth
-			? `w-full pt-xs ${bare ? "sm:pl-xs" : "sm:px-xs"}`
-			: "mx-auto w-full max-w-page py-xl"}
->
+<section class={standalone ? "contents" : "mx-auto w-full max-w-hero py-xl sm:px-xs"}>
 	<!-- remount on navigation, svelte only paints a pending snippet when the boundary is new -->
 	{#key `${page.params.handle}/${page.params.repo}`}
 		{#if !standalone}

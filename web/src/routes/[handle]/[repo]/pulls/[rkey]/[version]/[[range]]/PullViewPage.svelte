@@ -1237,7 +1237,7 @@
 					style:width={`${discussionWidth}px`}
 				>
 					<aside
-						class="flex h-full min-h-screen flex-col items-stretch rounded-l-md border-y border-l border-border-default bg-background-default text-foreground-default max-sm:min-h-0 max-sm:rounded-md max-sm:border"
+						class="flex h-full min-h-screen flex-col items-stretch rounded-md border border-border-default bg-background-default text-foreground-default max-sm:min-h-0"
 					>
 						<div
 							class="sticky top-0 flex h-screen flex-col max-sm:static max-sm:h-auto"
