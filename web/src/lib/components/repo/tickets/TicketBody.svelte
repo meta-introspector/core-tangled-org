@@ -15,6 +15,6 @@
 	ctx={markup}
 	tag="article"
 	data-testid="ticketBody"
-	class="markup"
+	class="markup [&_:is(img,video)]:max-w-[min(100%,var(--container-wide))]"
 	plainClass="wrap-anywhere whitespace-pre-wrap text-foreground-default"
 />
