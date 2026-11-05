@@ -153,12 +153,14 @@
 				<div
 					class="absolute top-0 right-0 h-full bg-background-subtle"
 					style={`width:${layout.columns.at(-1)!.width}px`}
+					skullet-ignore
 				></div>
 				<svg
 					class="pointer-events-none absolute inset-0 size-full"
 					viewBox={`0 0 ${layout.width} ${layout.height}`}
 					fill="none"
 					aria-hidden="true"
+					skullet-ignore
 				>
 					{#each metrics as metric (metric.key)}
 						{#each layout.segments[metric.key] as segment, index (index)}
@@ -214,9 +216,9 @@
 							hoveredMetric === metric.key ||
 							(pointerInside && shiftHeld)}
 						<div
-							class="absolute z-10 flex h-7 -translate-y-1/2 cursor-default items-center rounded-md px-2xs py-3xs typography-paragraph-regular transition-colors duration-150 ease-out hover:z-20 {current
-								? 'bg-background-subtle text-foreground-default shadow-[0_0_var(--spacing-xs)_var(--spacing-2xs)_var(--color-background-subtle)]'
-								: `bg-background-default shadow-[0_0_var(--spacing-xs)_var(--spacing-2xs)_var(--color-background-default)] select-none ${revealed ? 'text-foreground-default' : 'text-foreground-muted'}`}"
+							class="absolute z-10 flex h-7 -translate-y-1/2 cursor-default items-center px-2xs py-3xs typography-paragraph-regular transition-colors duration-150 ease-out hover:z-20 {current
+								? 'text-foreground-default'
+								: `select-none ${revealed ? 'text-foreground-default' : 'text-foreground-muted'}`}"
 							style={`left:${point.x}px;top:${point.y}px`}
 							data-metric={metric.key}
 							data-month={monthIndex}
@@ -224,6 +226,12 @@
 							onpointerenter={() => (hoveredMetric = metric.key)}
 							onpointerleave={() => (hoveredMetric = null)}
 						>
+							<span
+								class="absolute inset-0 -z-1 rounded-md {current
+									? 'bg-background-subtle shadow-[0_0_var(--spacing-xs)_var(--spacing-2xs)_var(--color-background-subtle)]'
+									: 'bg-background-default shadow-[0_0_var(--spacing-xs)_var(--spacing-2xs)_var(--color-background-default)]'}"
+								skullet-ignore
+							></span>
 							<Icon class="size-3.5 shrink-0" aria-hidden="true" />
 							<span
 								class="grid transition-[grid-template-columns,opacity] duration-200 ease-out {revealed
