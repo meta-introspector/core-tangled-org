@@ -105,7 +105,6 @@
 {#snippet commentActions(comment: CommentView, noun: "comment" | "reply")}
 	<div
 		class="flex items-center gap-3xs opacity-0 transition group-hover:opacity-100 focus-within:opacity-100"
-		skullet-ignore
 	>
 		{#if currentUser}
 			<ReactionPicker

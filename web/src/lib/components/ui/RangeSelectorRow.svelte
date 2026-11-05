@@ -49,7 +49,6 @@
 				? 'var(--range-mid)'
 				: 'var(--range-accent)'}"
 			class="absolute inset-y-0 left-0"
-			skullet-ignore
 		/>
 	</button>
 	{@render children()}
