@@ -35,7 +35,9 @@
 					<span class="truncate text-foreground-subtle"
 						>{formatCalendarDate(post.date)}</span
 					>
-					<span class="truncate text-foreground-default">{post.title}</span>
+					<span class="truncate typography-paragraph-regular text-foreground-default"
+						>{post.title}</span
+					>
 					{#if post.subtitle}
 						<span class="line-clamp-1 text-foreground-subtle">{post.subtitle}</span>
 					{/if}
