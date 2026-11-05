@@ -21,6 +21,8 @@
 	import PullCommitList from "#lib/components/repo/pulls/PullCommitList.svelte";
 	import PullCommitListHeader from "#lib/components/repo/pulls/PullCommitListHeader.svelte";
 	import PullDiscussion from "#lib/components/repo/pulls/PullDiscussion.svelte";
+	import DiffView from "#lib/components/repo/DiffView.svelte";
+	import { deps as sampleDeps, skeletonDiff } from "#lib/components/repo/DiffView.samples.ts";
 
 	const tabs: TabDef[] = [
 		{ id: "overview", label: "Overview", icon: SquareChartGantt, href: "" },
@@ -71,7 +73,9 @@
 					}}
 				/>
 			</Card>
-			<Card class="h-[60svh] max-sm:hidden" />
+			<div class="max-sm:hidden">
+				<DiffView deps={sampleDeps} diff={skeletonDiff} treeCollapsed />
+			</div>
 		</div>
 		<div class="flex shrink-0 pl-xs max-sm:pl-0">
 			<div class="relative w-84 shrink-0 pt-11.25 max-sm:w-full max-sm:pt-0">
