@@ -533,6 +533,16 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
+    "knot-storage" = rec {
+      packageId = "knot-storage";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "knot-storage";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
     "knot-types" = rec {
       packageId = "knot-types";
       build = internal.buildRustCrateWithFeatures {
@@ -18881,6 +18891,10 @@ rec {
             packageId = "knot-resource";
           }
           {
+            name = "knot-storage";
+            packageId = "knot-storage";
+          }
+          {
             name = "knot-types";
             packageId = "knot-types";
           }
@@ -19545,6 +19559,10 @@ rec {
           {
             name = "knot-runtime";
             packageId = "knot-runtime";
+          }
+          {
+            name = "knot-storage";
+            packageId = "knot-storage";
           }
           {
             name = "knot-types";
@@ -20614,6 +20632,34 @@ rec {
             name = "url";
             packageId = "url";
             features = [ "serde" ];
+          }
+        ];
+
+      };
+      "knot-storage" = rec {
+        crateName = "knot-storage";
+        version = "1.20.0";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../knot2/crates/knot-storage; };
+        libName = "knot_storage";
+        dependencies = [
+          {
+            name = "async-trait";
+            packageId = "async-trait";
+          }
+          {
+            name = "knot-types";
+            packageId = "knot-types";
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror 2.0.18";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "parking_lot";
+            packageId = "parking_lot";
           }
         ];
 
