@@ -78,13 +78,11 @@
 	{/if}
 {/snippet}
 
-{#snippet branch(name: string, testid: string, href?: ResolvedPathname)}
+{#snippet linked(href: ResolvedPathname | undefined, tag: Snippet)}
 	{#if href}
-		<Link {href} variant="inherit" class="max-w-full min-w-0"
-			><Tag data-testid={testid} data-branch={name} truncate title={name}>{name}</Tag></Link
-		>
+		<Link {href} variant="inherit" class="max-w-full min-w-0">{@render tag()}</Link>
 	{:else}
-		<Tag data-testid={testid} data-branch={name} truncate title={name}>{name}</Tag>
+		{@render tag()}
 	{/if}
 {/snippet}
 
@@ -92,14 +90,30 @@
 	{#if targetBranch}
 		<span class="inline-flex max-w-full min-w-0 items-center gap-1.5">
 			targeting
-			{@render branch(targetBranch, "targetBranchTag", targetBranchHref)}
+			{#snippet tag()}
+				<Tag
+					data-testid="targetBranchTag"
+					data-branch={targetBranch}
+					truncate
+					title={targetBranch}>{targetBranch}</Tag
+				>
+			{/snippet}
+			{@render linked(targetBranchHref, tag)}
 		</span>
 	{/if}
 
 	{#if source?.kind === "branch"}
 		<span class="inline-flex max-w-full min-w-0 items-center gap-1.5">
 			from
-			{@render branch(source.branch, "sourceBranchTag", source.href)}
+			{#snippet tag()}
+				<Tag
+					data-testid="sourceBranchTag"
+					data-branch={source.branch}
+					truncate
+					title={source.branch}>{source.branch}</Tag
+				>
+			{/snippet}
+			{@render linked(source.href, tag)}
 		</span>
 	{:else if source?.kind === "patch"}
 		<span data-testid="sourcePatch" class="whitespace-nowrap">from a patch</span>
