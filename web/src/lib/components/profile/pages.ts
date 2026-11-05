@@ -358,6 +358,7 @@ export interface StarredPageOptions {
 	did: string;
 	viewerDid?: string;
 	page?: number;
+	total: number;
 }
 
 export interface StarredPage {
@@ -409,14 +410,21 @@ const starredWindow = (
 // that lands
 export const fetchStarredPage = async (
 	ctx: BobbinContext,
-	{ did, viewerDid, page = 1 }: StarredPageOptions
+	{ did, viewerDid, page = 1, total }: StarredPageOptions
 ): Promise<StarredPage> => {
+	// total includes stars whose target is gone, plus one spare window when count lags a new star
+	const maxWindows = Math.ceil(total / PROFILE_PAGE_LIMIT) + 1;
+	if (page > maxWindows) return { items: [], dropped: 0 };
 	const end = page * PROFILE_PAGE_LIMIT;
 	const windows = await Promise.all(
 		Array.from({ length: page }, (_, index) => starredWindow(ctx, did, viewerDid, index))
 	);
 	const resolved = () => windows.reduce((sum, window) => sum + window.items.length, 0);
-	while (windows.at(-1)?.scanned === PROFILE_PAGE_LIMIT && resolved() < end) {
+	while (
+		windows.length < maxWindows &&
+		windows.at(-1)?.scanned === PROFILE_PAGE_LIMIT &&
+		resolved() < end
+	) {
 		windows.push(await starredWindow(ctx, did, viewerDid, windows.length));
 	}
 	const items = windows.flatMap((window) => window.items);

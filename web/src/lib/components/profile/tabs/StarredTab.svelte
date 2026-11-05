@@ -35,7 +35,8 @@
 			const page = await fetchStarredPage(ctx, {
 				did,
 				viewerDid: auth.currentDid ?? undefined,
-				page: offset / PROFILE_PAGE_LIMIT + 1
+				page: offset / PROFILE_PAGE_LIMIT + 1,
+				total
 			});
 			dropped = Math.max(dropped, page.dropped);
 			return page.items;

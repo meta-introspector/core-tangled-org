@@ -94,8 +94,8 @@ export const load: PageLoad = async (event) => {
 		case "settings":
 			return { tab: "settings" as const };
 		case "starred": {
-			const stars = identity.then(({ did }) =>
-				fetchStarredPage(ctx, { did, viewerDid, page })
+			const stars = Promise.all([identity, parent.counts]).then(([{ did }, counts]) =>
+				fetchStarredPage(ctx, { did, viewerDid, page, total: counts.stars })
 			);
 			return settle({ tab: "starred" as const, page, stars: stream(stars) });
 		}

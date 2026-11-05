@@ -106,9 +106,9 @@ describe("fetchStarredPage", () => {
 		});
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
-		const first = await fetchStarredPage(ctx, { did: "did:plc:alice" });
-		const second = await fetchStarredPage(ctx, { did: "did:plc:alice", page: 2 });
-		const third = await fetchStarredPage(ctx, { did: "did:plc:alice", page: 3 });
+		const first = await fetchStarredPage(ctx, { did: "did:plc:alice", total: 70 });
+		const second = await fetchStarredPage(ctx, { did: "did:plc:alice", page: 2, total: 70 });
+		const third = await fetchStarredPage(ctx, { did: "did:plc:alice", page: 3, total: 70 });
 
 		const live = ids.filter((id) => !gone.has(id));
 		const rkeys = (page: typeof first) => page.items.map((item) => item.uri.split("/").at(-1));
@@ -116,6 +116,15 @@ describe("fetchStarredPage", () => {
 		expect(rkeys(second)).toEqual(live.slice(30, 60));
 		expect(rkeys(third)).toEqual(live.slice(60));
 		expect(third.dropped).toBe(2);
+
+		const calls = fetchMock.mock.calls.length;
+		const far = await fetchStarredPage(ctx, {
+			did: "did:plc:alice",
+			page: 50,
+			total: 70
+		});
+		expect(far.items).toEqual([]);
+		expect(fetchMock.mock.calls.length).toBe(calls);
 	});
 
 	it("only requests minidocs for string URI subjects", async () => {
@@ -127,7 +136,7 @@ describe("fetchStarredPage", () => {
 		);
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
-		await fetchStarredPage(ctx, { did: "did:plc:alice" });
+		await fetchStarredPage(ctx, { did: "did:plc:alice", total: 70 });
 
 		const body = requestBody(fetchMock);
 		expect(body.enrich[0].targets).toEqual(["items[].value.subject.record.uri"]);
@@ -141,7 +150,7 @@ describe("fetchStarredPage", () => {
 			data: { "did:plc:bob": { "org.tangled.feed.star:subject": { [TYPE_MINIDOC]: bobDoc } } }
 		});
 
-		const page = await fetchStarredPage(ctx, { did: "did:plc:alice" });
+		const page = await fetchStarredPage(ctx, { did: "did:plc:alice", total: 70 });
 
 		expect(page.items).toMatchObject([
 			{
@@ -185,7 +194,7 @@ describe("fetchStarredPage", () => {
 			]
 		});
 
-		const page = await fetchStarredPage(ctx, { did: "did:plc:alice" });
+		const page = await fetchStarredPage(ctx, { did: "did:plc:alice", total: 70 });
 
 		expect(page.items.map((item) => item.uri.split("/").at(-1))).toEqual(["a", "c", "d"]);
 		expect(page.items.map((item) => item.kind)).toEqual(["string", "repo", "string"]);
@@ -205,7 +214,7 @@ describe("fetchStarredPage", () => {
 			}
 		});
 
-		const page = await fetchStarredPage(ctx, { did: "did:plc:alice" });
+		const page = await fetchStarredPage(ctx, { did: "did:plc:alice", total: 70 });
 
 		expect(page.items).toMatchObject([{ string: { ownerHandle: "did:plc:bob" } }]);
 	});
@@ -236,7 +245,7 @@ describe("fetchStarredPage", () => {
 			data: { "did:plc:bob": { "org.tangled.feed.star:subject": { [TYPE_MINIDOC]: bobDoc } } }
 		});
 
-		const page = await fetchStarredPage(ctx, { did: "did:plc:alice" });
+		const page = await fetchStarredPage(ctx, { did: "did:plc:alice", total: 70 });
 
 		expect(page.items.map((item) => item.kind)).toEqual(["string", "repo", "string"]);
 		expect(page.items).toMatchObject([
@@ -271,7 +280,7 @@ describe("fetchStarredPage", () => {
 			.mockResolvedValueOnce(Response.json({ output: { items: [] }, data: {} }));
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
-		await fetchStarredPage(ctx, { did: "did:plc:alice" });
+		await fetchStarredPage(ctx, { did: "did:plc:alice", total: 70 });
 
 		const body = requestBody(fetchMock, 1);
 		expect(body.enrich).toEqual([
