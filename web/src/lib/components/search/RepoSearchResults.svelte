@@ -17,7 +17,7 @@
 		type RepoSearchPage
 	} from "#lib/components/search/repoSearch.ts";
 	import { pluralize } from "#lib/format.ts";
-	import { repo as sample } from "#lib/components/repo/RepoCard.samples.ts";
+	import repoRepocardWithStarButton from "#lib/bones/repo-repocard--with-star-button.bones.json";
 
 	interface Props {
 		query: string;
@@ -57,7 +57,7 @@
 	{total}
 	title={total ? pluralize(total, "result", "results") : undefined}
 	switchable
-	{sample}
+	rowCapture={repoRepocardWithStarButton}
 	key={repoKey}
 	emptyMessage={`No repositories match "${query}".`}
 >

@@ -5,12 +5,8 @@
 	import { formatPatchUrl } from "#lib/api/knotmirror.ts";
 	import { liveCommitStatuses } from "#lib/api/liveCommitStatuses.svelte.ts";
 	import type { CommitDetail } from "#lib/api/repo.ts";
-	import { Skeleton } from "skullet/svelte";
-	import { toMirrorCommitDetail } from "#lib/api/knotmirror.ts";
-	import {
-		commit as sampleCommit,
-		mirror as sampleMirror
-	} from "#lib/components/repo/CommitView.samples.ts";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import repoCommitviewFullCommit from "#lib/bones/repo-commitview--full-commit.bones.json";
 	import CommitView from "#lib/components/repo/CommitView.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
@@ -33,17 +29,7 @@
 
 <Pending>
 	{#snippet skeleton()}
-		<Skeleton loading>
-			<CommitView
-				ownerHandle=""
-				repoName=""
-				ref={sampleCommit.oid}
-				commit={toMirrorCommitDetail(sampleCommit)}
-				parent={sampleCommit.parents[0]}
-				mirror={sampleMirror}
-				{diffStyle}
-			/>
-		</Skeleton>
+		<Bones capture={repoCommitviewFullCommit} />
 	{/snippet}
 	{@const repo = await data.repo}
 	{@const commitPage = await data.commitPage}

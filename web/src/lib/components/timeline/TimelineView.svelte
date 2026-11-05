@@ -16,7 +16,8 @@
 	import RecentsPreview from "#lib/components/timeline/RecentsPreview.svelte";
 	import Timeline from "#lib/components/timeline/Timeline.svelte";
 	import TrendingRepos from "#lib/components/timeline/TrendingRepos.svelte";
-	import TimelineSkeleton from "#lib/components/timeline/TimelineSkeleton.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import timelineTimelineSkeletonFixture from "#lib/bones/timeline-timeline--skeleton-fixture.bones.json";
 	import type { RepoCardData } from "#lib/components/profile/types.ts";
 	import OnboardingNudge from "#lib/components/welcome/OnboardingNudge.svelte";
 	import type { NotificationSummary } from "#lib/components/notifications/types.ts";
@@ -125,11 +126,11 @@
 		class="order-3 flex flex-col px-xs pt-md pb-2xl md:order-0 md:col-start-2 md:row-start-2 md:mx-auto md:w-full md:max-w-150 md:px-none"
 	>
 		{#if feed === undefined || switching}
-			<TimelineSkeleton />
+			<Bones capture={timelineTimelineSkeletonFixture} />
 		{:else if feed instanceof Promise}
 			<Pending key={feed}>
 				{#snippet skeleton()}
-					<TimelineSkeleton />
+					<Bones capture={timelineTimelineSkeletonFixture} />
 				{/snippet}
 				{#snippet failed()}
 					<div class="flex flex-col items-start gap-sm" data-testid="timelineError">

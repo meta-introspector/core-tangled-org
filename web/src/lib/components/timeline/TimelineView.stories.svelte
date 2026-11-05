@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
-	import { feed, trending } from "#lib/components/timeline/samples.ts";
+	import { feed, trending } from "#fixtures/timeline.ts";
 	import TimelineView from "#lib/components/timeline/TimelineView.svelte";
 	import { installPendingOnboarding } from "#storybook/pendingOnboarding.ts";
 	import { serviceAuth } from "#storybook/respond.ts";

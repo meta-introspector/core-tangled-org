@@ -1,7 +1,7 @@
 <script lang="ts">
 	import TagCard from "#lib/components/repo/TagCard.svelte";
-	import { Skeleton } from "skullet/svelte";
-	import { annotated } from "#lib/components/repo/TagCard.samples.ts";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import tagCard from "#lib/bones/repo-tagcard--annotated.bones.json";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
@@ -14,9 +14,7 @@
 <Card padding="none">
 	<Pending>
 		{#snippet skeleton()}
-			<Skeleton loading>
-				<TagCard ownerHandle="" repoName="" tag={annotated} />
-			</Skeleton>
+			<Bones capture={tagCard} />
 		{/snippet}
 		{@const repo = await data.repo}
 		{@const tag = await data.tag}

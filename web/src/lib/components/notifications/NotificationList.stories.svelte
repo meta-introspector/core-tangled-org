@@ -3,11 +3,7 @@
 	import { fn } from "storybook/test";
 	import NotificationList from "#lib/components/notifications/NotificationList.svelte";
 	import { notificationCategory } from "#lib/components/notifications/notification.ts";
-	import {
-		notifications,
-		socialSkeleton,
-		workSkeleton
-	} from "#lib/components/notifications/mock.ts";
+	import { notifications } from "#lib/components/notifications/mock.ts";
 
 	const work = notifications.filter((n) => notificationCategory(n.type) === "work");
 	const social = notifications.filter((n) => notificationCategory(n.type) === "social");
@@ -43,13 +39,31 @@
 
 <Story
 	name="Skeleton fixture"
-	args={{ notifications: workSkeleton, title: "work", unreadCount: 2 }}
-/>
+	args={{ notifications: work.slice(0, 4), title: "work", unreadCount: 2 }}
+	parameters={{
+		bones: {
+			class: "w-full max-w-120"
+		}
+	}}
+>
+	{#snippet template(args)}
+		<NotificationList {...args} />
+	{/snippet}
+</Story>
 
 <Story
 	name="Social skeleton fixture"
-	args={{ notifications: socialSkeleton, title: "social", unreadCount: 0 }}
-/>
+	args={{ notifications: social.slice(0, 6), title: "social", unreadCount: 0 }}
+	parameters={{
+		bones: {
+			class: "w-full max-w-120"
+		}
+	}}
+>
+	{#snippet template(args)}
+		<NotificationList {...args} />
+	{/snippet}
+</Story>
 
 <Story name="Loading two-column">
 	{#snippet template()}

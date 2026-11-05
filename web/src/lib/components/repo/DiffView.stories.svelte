@@ -1,8 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import DiffView from "#lib/components/repo/DiffView.svelte";
-	import { diff, emptyDiff } from "#fixtures/diff.ts";
-	import { deps, skeletonDiff } from "#lib/components/repo/DiffView.samples.ts";
+	import { deps, diff, emptyDiff, skeletonDiff } from "#fixtures/diff.ts";
 
 	const { Story } = defineMeta({
 		title: "Repo/DiffView",

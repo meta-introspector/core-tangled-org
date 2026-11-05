@@ -1,6 +1,4 @@
 <script lang="ts">
-	import SettingsSkeleton from "#lib/components/settings/SettingsSkeleton.svelte";
-	import { SkeletonBox } from "skullet/svelte";
 	import { refreshAll } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
@@ -23,7 +21,10 @@
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
+	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
+	import bonesLoadingprimitivesShortText from "#lib/bones/bones-loadingprimitives--short-text.bones.json";
 	import SettingsBlock from "#lib/components/settings/SettingsBlock.svelte";
 	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
 	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
@@ -123,7 +124,7 @@
 
 <Pending>
 	{#snippet skeleton()}
-		<SettingsSkeleton />
+		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 	{/snippet}
 	<SettingsHeader title="Pipelines">
 		{#snippet action()}
@@ -200,8 +201,8 @@
 					<SettingsRow stack>
 						{#snippet label()}
 							<div class="flex min-w-0 flex-col gap-1.5">
-								<SkeletonBox width="8rem" />
-								<SkeletonBox width="12rem" />
+								<Bones capture={bonesLoadingprimitivesShortText} class="w-32" />
+								<Bones capture={bonesLoadingprimitivesShortText} class="w-48" />
 							</div>
 						{/snippet}
 					</SettingsRow>

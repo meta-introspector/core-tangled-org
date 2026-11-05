@@ -113,7 +113,6 @@
 </script>
 
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
 	import { browser } from "$app/env";
 	import { resolve } from "$app/paths";
 	import { navigating, page } from "$app/state";
@@ -124,6 +123,8 @@
 	import NumberFlip from "#lib/components/ui/NumberFlip.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import { formatCount } from "#lib/format.ts";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import bonesLoadingprimitivesCount from "#lib/bones/bones-loadingprimitives--count.bones.json";
 
 	interface Props {
 		tabs: TabDef[];
@@ -284,11 +285,12 @@
 				{#if typeof tab.count === "object" && tab.count !== null && "then" in tab.count}
 					<Pending>
 						{#snippet skeleton()}
-							<Skeleton
-								loading
-								class="inline-block {style.count({ selected: isSelected })}"
-								>888</Skeleton
-							>
+							<Bones
+								capture={bonesLoadingprimitivesCount}
+								class="inline-block h-5 w-8 overflow-hidden {style.count({
+									selected: isSelected
+								})}"
+							/>
 						{/snippet}
 						{@const count = await tab.count}
 						{#if count}

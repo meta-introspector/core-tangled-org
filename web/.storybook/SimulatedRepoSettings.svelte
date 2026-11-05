@@ -1,11 +1,12 @@
 <script lang="ts">
-	import SettingsSkeleton from "#lib/components/settings/SettingsSkeleton.svelte";
 	import SettingsPanel from "#lib/components/settings/SettingsPanel.svelte";
 	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
 	import SettingsBlock from "#lib/components/settings/SettingsBlock.svelte";
 	import SettingsList from "#lib/components/settings/SettingsList.svelte";
 	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import { settle, stream, endNavigation } from "#lib/api/load.ts";
 	import SlidersHorizontal from "$icon/sliders-horizontal";
 	import UsersRound from "$icon/users-round";
@@ -134,7 +135,7 @@
 					{#snippet skeleton()}
 						<div id="general-skeleton" class="border border-blue-500 p-xs">
 							<span class="text-xs font-bold text-blue-500">[GENERAL SKELETON]</span>
-							<SettingsSkeleton />
+							<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 						</div>
 					{/snippet}
 					{@const labels = await pageData.labels}
@@ -157,7 +158,7 @@
 					{#snippet skeleton()}
 						<div id="access-skeleton" class="border border-green-500 p-xs">
 							<span class="text-xs font-bold text-green-500">[ACCESS SKELETON]</span>
-							<SettingsSkeleton />
+							<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 						</div>
 					{/snippet}
 					{@const collaborators = await pageData.collaborators}
@@ -186,7 +187,7 @@
 							<span class="text-xs font-bold text-purple-500"
 								>[PIPELINES SKELETON]</span
 							>
-							<SettingsSkeleton />
+							<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 						</div>
 					{/snippet}
 					{@const spindles = await pageData.spindles}

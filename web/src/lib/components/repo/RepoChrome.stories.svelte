@@ -2,15 +2,28 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
 	import { accessFor } from "#lib/api/access.ts";
+	import repoRepochromeSkeletonFixture from "#lib/bones/repo-repochrome--skeleton-fixture.bones.json";
 	import RepoChrome from "#lib/components/repo/RepoChrome.svelte";
-	import type { RepoInfo, RepoSource } from "#lib/components/repo/types.ts";
-	import { chromeCounts, chromeRepo } from "#lib/components/repo/RepoChrome.samples.ts";
+	import type { RepoCounts, RepoInfo, RepoSource } from "#lib/components/repo/types.ts";
 
+	const repo: RepoInfo = {
+		uri: "at://did:plc:repo/sh.tangled.repo.repo/3jzrepo",
+		rkey: "3jzrepo",
+		name: "tangled",
+		ownerDid: "did:plc:owner",
+		ownerHandle: "alice.test",
+		repoDid: "did:plc:repo",
+		knot: "knot1.tangled.sh",
+		description: "community maintained docker config for the knot server",
+		topics: [],
+		git: { defaultBranch: "main", isEmpty: false }
+	};
 	const decoratedRepo: RepoInfo = {
-		...chromeRepo,
+		...repo,
 		website: "https://tangled.org",
 		topics: ["atproto", "git", "svelte"]
 	};
+	const counts: RepoCounts = { stars: 128, issues: 7, pulls: 17, forks: 12 };
 	const source: RepoSource = { ownerHandle: "upstream", name: "tangled" };
 
 	const { Story } = defineMeta({
@@ -19,8 +32,8 @@
 		tags: ["autodocs"],
 		parameters: { auth: false, layout: "fullscreen" },
 		args: {
-			repo: chromeRepo,
-			counts: chromeCounts,
+			repo,
+			counts,
 			viewerStarRkey: null,
 			viewerSubscriptionRkey: null,
 			source: null,
@@ -43,11 +56,18 @@
 <Story
 	name="With optional metadata"
 	args={{ repo: decoratedRepo, source: Promise.resolve(source) }}
-	play={async ({ canvas }) => {
+	play={async ({ canvas, canvasElement }) => {
 		const forked = await canvas.findByText("forked from");
 		const metadata = forked.closest<HTMLElement>(".flex-wrap")!;
 		await expect(metadata.getBoundingClientRect().height).toBe(
 			parseFloat(getComputedStyle(metadata).lineHeight)
+		);
+		const topicList = canvas.getAllByText("atproto")[0].closest<HTMLElement>(".relative")!;
+		const topicRow =
+			topicList.getBoundingClientRect().height +
+			parseFloat(getComputedStyle(topicList.parentElement!).rowGap);
+		await expect(canvasElement.getBoundingClientRect().height - topicRow).toBe(
+			repoRepochromeSkeletonFixture.breakpoints["1024"].height
 		);
 	}}
 />

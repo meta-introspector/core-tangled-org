@@ -1,5 +1,4 @@
 <script lang="ts">
-	import SettingsSkeleton from "#lib/components/settings/SettingsSkeleton.svelte";
 	import { resolve } from "$app/paths";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import { serviceUrlFor } from "#lib/api/_request.ts";
@@ -12,6 +11,8 @@
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
 	import SettingsBlock from "#lib/components/settings/SettingsBlock.svelte";
 	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
@@ -62,7 +63,7 @@
 
 <Pending>
 	{#snippet skeleton()}
-		<SettingsSkeleton />
+		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 	{/snippet}
 
 	<SettingsHeader title="Hooks" />
@@ -87,7 +88,7 @@
 		{#if !spindle}
 			<SettingsEmpty message="Choose a spindle to configure webhooks" />
 		{:else if hooks.loading}
-			<SettingsSkeleton />
+			<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 		{:else if hooks.error}
 			<SettingsEmpty message="Couldn't reach {repo.spindle}" />
 		{:else if (hooks.data ?? []).length === 0}

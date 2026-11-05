@@ -6,7 +6,8 @@
 	import Section from "#lib/components/ui/Section.svelte";
 	import Error from "#lib/components/ui/Error.svelte";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
-	import NetworkVouchesSkeleton from "#lib/components/profile/NetworkVouchesSkeleton.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import profileNetworkvouchesManyVouches from "#lib/bones/profile-networkvouches--many-vouches.bones.json";
 	import { resolveVouches } from "#lib/components/profile/pages.ts";
 	import { networkVouchesFor } from "#lib/components/profile/vouchBadge.svelte.ts";
 	import type { VouchData } from "#lib/components/profile/types.ts";
@@ -65,5 +66,5 @@
 		{/each}
 	</Section>
 {:else}
-	<NetworkVouchesSkeleton />
+	<Bones capture={profileNetworkvouchesManyVouches} />
 {/if}

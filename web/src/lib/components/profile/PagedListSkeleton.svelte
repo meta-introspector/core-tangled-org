@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Bones, { type BonesCapture } from "#lib/components/ui/Bones.svelte";
 	import Section from "#lib/components/ui/Section.svelte";
 	import ListViewSwitch from "#lib/components/profile/ListViewSwitch.svelte";
 	import { listView } from "#lib/components/profile/listView.svelte.ts";
@@ -8,19 +8,20 @@
 
 	interface Props {
 		title?: string;
-		row: Snippet;
+		rowCapture: BonesCapture;
 		rows: number;
 		header?: Snippet;
 		switchable?: boolean;
 	}
 
-	let { title, row, rows, header, switchable = false }: Props = $props();
+	let { title, rowCapture, rows, header, switchable = false }: Props = $props();
 </script>
 
 {#snippet actions()}
 	<ListViewSwitch />
 {/snippet}
 
+<!-- the same section and rows PagedList shows while paging, so the first load matches -->
 <Section
 	{title}
 	empty={false}
@@ -29,7 +30,5 @@
 	actions={switchable ? actions : undefined}
 	{header}
 >
-	{#each Array(rows).keys() as index (index)}
-		<Skeleton loading>{@render row()}</Skeleton>
-	{/each}
+	<Bones capture={rowCapture} repeat={rows} class="contents" />
 </Section>

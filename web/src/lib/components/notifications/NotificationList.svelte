@@ -6,8 +6,9 @@
 	import LayerCardPrimary from "#lib/components/ui/LayerCardPrimary.svelte";
 	import LayerCardSecondary from "#lib/components/ui/LayerCardSecondary.svelte";
 	import NotificationItem from "#lib/components/notifications/NotificationItem.svelte";
-	import { Skeleton } from "skullet/svelte";
-	import { socialSkeleton, workSkeleton } from "#lib/components/notifications/mock.ts";
+	import notificationsNotificationlistSkeletonFixture from "#lib/bones/notifications-notificationlist--skeleton-fixture.bones.json";
+	import notificationsSociallistSkeletonFixture from "#lib/bones/notifications-notificationlist--social-skeleton-fixture.bones.json";
+	import Bones from "#lib/components/ui/Bones.svelte";
 	import { formatCount } from "#lib/format.ts";
 	import type { NotificationSummary, ReadFilter } from "#lib/components/notifications/types.ts";
 
@@ -30,51 +31,46 @@
 		loading = false,
 		onToggleRead
 	}: Props = $props();
+
+	const empty = $derived(notifications.length === 0);
 </script>
 
-<Skeleton
-	data={loading ? null : notifications}
-	sample={title === "social" ? socialSkeleton : workSkeleton}
->
-	{#snippet children(items: NotificationSummary[])}
-		{@render body(items)}
-	{/snippet}
-</Skeleton>
-
-{#snippet body(items: NotificationSummary[])}
-	{#if title || unreadCount > 0}
-		<LayerCard as="section" class="self-start">
-			<LayerCardSecondary class="justify-between">
-				<h2
-					class="typography-paragraph-regular font-medium text-foreground-default capitalize"
+{#if loading}
+	<Bones
+		capture={title === "social"
+			? notificationsSociallistSkeletonFixture
+			: notificationsNotificationlistSkeletonFixture}
+	/>
+{:else if title || unreadCount > 0}
+	<LayerCard as="section" class="self-start">
+		<LayerCardSecondary class="justify-between">
+			<h2 class="typography-paragraph-regular font-medium text-foreground-default capitalize">
+				{title}
+			</h2>
+			{#if unreadCount > 0}
+				<span
+					class="flex h-5 min-w-5 items-center justify-center rounded-full bg-background-info-emphasis px-2xs typography-paragraph-small text-foreground-on-emphasis"
 				>
-					{title}
-				</h2>
-				{#if unreadCount > 0}
-					<span
-						class="flex h-5 min-w-5 items-center justify-center rounded-full bg-background-info-emphasis px-2xs typography-paragraph-small text-foreground-on-emphasis"
-					>
-						{formatCount(unreadCount)}
-					</span>
-				{/if}
-			</LayerCardSecondary>
-			<LayerCardPrimary padding="none" class="[--panel-border:0px]">
-				{@render list(items)}
-			</LayerCardPrimary>
-		</LayerCard>
-	{:else}
-		<div
-			class="overflow-hidden bg-background-default {border
-				? 'rounded-md border border-border-default'
-				: ''}"
-		>
-			{@render list(items)}
-		</div>
-	{/if}
-{/snippet}
+					{formatCount(unreadCount)}
+				</span>
+			{/if}
+		</LayerCardSecondary>
+		<LayerCardPrimary padding="none" class="[--panel-border:0px]">
+			{@render list()}
+		</LayerCardPrimary>
+	</LayerCard>
+{:else}
+	<div
+		class="overflow-hidden bg-background-default {border
+			? 'rounded-md border border-border-default'
+			: ''}"
+	>
+		{@render list()}
+	</div>
+{/if}
 
-{#snippet list(items: NotificationSummary[])}
-	{#if items.length === 0}
+{#snippet list()}
+	{#if empty}
 		<EmptyState
 			border={false}
 			background={false}
@@ -85,7 +81,7 @@
 		<div
 			class="grid h-fit grid-cols-[auto_minmax(0,1fr)_auto] content-start gap-x-md p-2xs [--notification-radius:calc(var(--radius-md)-var(--panel-border,1px)-var(--spacing-2xs))]"
 		>
-			{#each items as notification (notification.uri)}
+			{#each notifications as notification (notification.uri)}
 				<NotificationItem {notification} {onToggleRead} />
 			{/each}
 		</div>

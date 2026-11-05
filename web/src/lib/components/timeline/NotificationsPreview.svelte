@@ -11,12 +11,11 @@
 	import { getNotifications, type Notifications } from "#lib/notifications.svelte.ts";
 	import PreviewCard from "#lib/components/timeline/PreviewCard.svelte";
 	import PreviewEmpty from "#lib/components/timeline/PreviewEmpty.svelte";
-	import { Skeleton } from "skullet/svelte";
-	import { notifications as sampleNotifications } from "#lib/components/notifications/mock.ts";
+	import timelineNotificationspreviewSkeletonFixture from "#lib/bones/timeline-notificationspreview--skeleton-fixture.bones.json";
+	import Bones from "#lib/components/ui/Bones.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 
 	const PREVIEW_LIMIT = 5;
-	const previewSample = sampleNotifications.slice(0, PREVIEW_LIMIT);
 
 	let {
 		signedIn = false,
@@ -59,14 +58,10 @@
 			<p>All caught up!</p>
 		</PreviewEmpty>
 	{:else}
-		{@render inbox()}
+		<PreviewEmpty icon={Bell}>
+			<a href={resolve(path as "/")}>Open your inbox</a>
+		</PreviewEmpty>
 	{/if}
-{/snippet}
-
-{#snippet inbox()}
-	<PreviewEmpty icon={Bell}>
-		<a href={resolve(path as "/")}>Open your inbox</a>
-	</PreviewEmpty>
 {/snippet}
 
 <PreviewCard title="Notifications" icon={Bell} href={path}>
@@ -86,30 +81,23 @@
 		<PreviewEmpty icon={BellOff}>
 			<a href={resolve("/login" as "/")}>Sign in</a> to view your inbox
 		</PreviewEmpty>
-	{:else if fixturePreview instanceof Promise}
-		<Skeleton data={fixturePreview} sample={previewSample}>
-			{#snippet children(items: NotificationSummary[])}
-				{@render content(items, null)}
-			{/snippet}
-		</Skeleton>
+	{:else if loading}
+		<Bones capture={timelineNotificationspreviewSkeletonFixture} />
 	{:else if fixturePreview}
-		{@render content(fixturePreview.notifications, fixturePreview.totalUnread)}
+		{#if fixturePreview instanceof Promise}
+			{#await fixturePreview}
+				<Bones capture={timelineNotificationspreviewSkeletonFixture} />
+			{:then resolved}
+				{@render content(resolved, null)}
+			{/await}
+		{:else}
+			{@render content(fixturePreview.notifications, fixturePreview.totalUnread)}
+		{/if}
+	{:else if live}
+		{@render content(live, context?.unread ?? null)}
 	{:else}
-		<Skeleton
-			data={loading ? null : live}
-			empty={!loading && !live}
-			error={previewLoad.error}
-			sample={previewSample}
-		>
-			{#snippet children(items: NotificationSummary[])}
-				{@render content(items, context?.unread ?? null)}
-			{/snippet}
-			{#snippet emptyMessage()}
-				{@render inbox()}
-			{/snippet}
-			{#snippet errorMessage()}
-				{@render inbox()}
-			{/snippet}
-		</Skeleton>
+		<PreviewEmpty icon={Bell}>
+			<a href={resolve(path as "/")}>Open your inbox</a>
+		</PreviewEmpty>
 	{/if}
 </PreviewCard>

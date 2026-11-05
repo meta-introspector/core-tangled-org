@@ -4,7 +4,8 @@
 	import { resolve } from "$app/paths";
 	import IssueForm from "#lib/components/repo/issues/IssueForm.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import repoIssuesIssueformCreate from "#lib/bones/repo-issues-issueform--create.bones.json";
 	import Card from "#lib/components/ui/Card.svelte";
 
 	let { data } = $props();
@@ -25,14 +26,7 @@
 	<h1 class="typography-paragraph-large font-medium">Create a new issue</h1>
 	<Pending>
 		{#snippet skeleton()}
-			<Skeleton loading>
-				<IssueForm
-					markup={{ repo: "", ref: "main", host: page.url.host }}
-					repoDid=""
-					knot=""
-					oncancel={handleCancel}
-				/>
-			</Skeleton>
+			<Bones capture={repoIssuesIssueformCreate} />
 		{/snippet}
 		{@const repo = await data.repo}
 		{@const markup = {

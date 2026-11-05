@@ -6,7 +6,6 @@
 @import "./listView.css";
 @import "./theme.css";
 @import "./fonts.css";
-@import "skullet/styles.css";
 
 /* UA widgets - scrollbars first among them - paint from color-scheme, not from
    our var theme, so any scroller would carry a light system track over a dark
@@ -46,25 +45,4 @@ html {
 /* chromium doesn't break links so we have to set it explicitely */
 p > a {
 	line-break: anywhere;
-}
-
-:root {
-	--skullet-base: var(--color-background-muted);
-	--skullet-animation: pulse;
-}
-
-[skullet-loading] img[loading="lazy"] {
-	display: none;
-}
-
-[skullet-loading] diffs-container {
-	--diffs-addition-color-override: transparent;
-	--diffs-deletion-color-override: transparent;
-	--diffs-modified-color-override: transparent;
-	--diffs-bg-addition-override: transparent;
-	--diffs-bg-deletion-override: transparent;
-	--diffs-bg-addition-number-override: transparent;
-	--diffs-bg-deletion-number-override: transparent;
-	--diffs-bg-addition-emphasis-override: transparent;
-	--diffs-bg-deletion-emphasis-override: transparent;
 }

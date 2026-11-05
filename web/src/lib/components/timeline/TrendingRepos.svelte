@@ -4,8 +4,8 @@
 	import PreviewCard from "#lib/components/timeline/PreviewCard.svelte";
 	import TrendingReposList from "#lib/components/timeline/TrendingReposList.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
-	import { Skeleton } from "skullet/svelte";
-	import { trendingSkeleton } from "#lib/components/timeline/samples.ts";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import timelineTrendingreposlistSkeletonFixture from "#lib/bones/timeline-trendingreposlist--skeleton-fixture.bones.json";
 
 	let {
 		repos = []
@@ -18,9 +18,7 @@
 	{#if repos instanceof Promise}
 		<Pending>
 			{#snippet skeleton()}
-				<Skeleton loading>
-					<TrendingReposList repos={trendingSkeleton} />
-				</Skeleton>
+				<Bones capture={timelineTrendingreposlistSkeletonFixture} />
 			{/snippet}
 			{@const resolved = await repos}
 			<TrendingReposList repos={resolved} />

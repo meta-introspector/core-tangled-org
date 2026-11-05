@@ -3,30 +3,23 @@
 	import PipelineList from "#lib/components/repo/pipelines/PipelineList.svelte";
 	import PipelineToolbar from "#lib/components/repo/pipelines/PipelineToolbar.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
 	import RoutePagination from "#lib/components/ui/RoutePagination.svelte";
-	import { skeletonPipelines } from "#lib/components/repo/pipelines/PipelineList.samples.ts";
-	import ListPanel from "#lib/components/ui/ListPanel.svelte";
+	import repoPipelinesPipelinelistDefault from "#lib/bones/repo-pipelines-pipelinelist--default.bones.json";
+	import repoPipelinesPipelinetoolbarAll from "#lib/bones/repo-pipelines-pipelinetoolbar--all.bones.json";
+	import ListPanel, { listRows } from "#lib/components/ui/ListPanel.svelte";
 	import Error from "#lib/components/ui/Error.svelte";
 
 	let { data } = $props();
 </script>
 
-{#snippet listSkeleton()}
-	<Skeleton loading>
-		<PipelineList ownerHandle="" ownerDid="" repoName="" pipelines={skeletonPipelines} />
-	</Skeleton>
-{/snippet}
-
 <Pending>
 	{#snippet skeleton()}
 		<ListPanel>
 			{#snippet toolbar()}
-				<Skeleton loading>
-					<PipelineToolbar ownerHandle="" repoName="" filter="all" total={6} />
-				</Skeleton>
+				<Bones capture={repoPipelinesPipelinetoolbarAll} />
 			{/snippet}
-			{@render listSkeleton()}
+			<Bones capture={repoPipelinesPipelinelistDefault} repeat={5} class={listRows} />
 		</ListPanel>
 	{/snippet}
 	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
@@ -43,7 +36,7 @@
 
 		<Pending key={page.url.search}>
 			{#snippet skeleton()}
-				{@render listSkeleton()}
+				<Bones capture={repoPipelinesPipelinelistDefault} repeat={5} class={listRows} />
 			{/snippet}
 			{@const spindleError = await data.spindleError}
 			{#if spindleError}

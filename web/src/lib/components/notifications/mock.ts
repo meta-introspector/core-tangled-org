@@ -6,7 +6,6 @@ import type {
 	NotificationActor,
 	NotificationSummary
 } from "#lib/components/notifications/types.ts";
-import { notificationCategory } from "#lib/components/notifications/notification.ts";
 
 const minutes = (n: number) => n * 60_000;
 
@@ -263,10 +262,3 @@ export const notifications: NotificationSummary[] = [
 		repo: { ownerHandle: "heidi.tngl.sh", name: "hydrant" }
 	}
 ];
-
-export const workSkeleton = notifications
-	.filter((n) => notificationCategory(n.type) === "work")
-	.slice(0, 4);
-export const socialSkeleton = notifications
-	.filter((n) => notificationCategory(n.type) === "social")
-	.slice(0, 6);

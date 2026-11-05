@@ -13,7 +13,7 @@
 		pageCount
 	} from "#lib/components/profile/pagination.svelte.ts";
 	import { PROFILE_PAGE_LIMIT, fetchReposPage } from "#lib/components/profile/pages.ts";
-	import { repo as sample } from "#lib/components/repo/RepoCard.samples.ts";
+	import repoRepocardWithStarButton from "#lib/bones/repo-repocard--with-star-button.bones.json";
 	import { repoKey, type RepoCardData } from "#lib/components/profile/types.ts";
 
 	interface Props {
@@ -58,7 +58,7 @@
 	total={listed}
 	title="Repositories"
 	switchable
-	{sample}
+	rowCapture={repoRepocardWithStarButton}
 	key={repoKey}
 	emptyMessage={searchQuery
 		? `No repositories match "${searchQuery}".`

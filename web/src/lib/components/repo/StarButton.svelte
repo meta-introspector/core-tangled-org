@@ -19,8 +19,9 @@
 		seededValue
 	} from "#lib/optimistic.svelte.ts";
 	import { formatCount } from "#lib/format.ts";
-	import { Skeleton } from "skullet/svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
 	import ToggleFaces from "#lib/components/ui/ToggleFaces.svelte";
+	import bonesLoadingprimitivesCount from "#lib/bones/bones-loadingprimitives--count.bones.json";
 	import type { StarChange } from "#lib/components/profile/types.ts";
 	import type { RepoCounts } from "#lib/components/repo/types.ts";
 
@@ -200,7 +201,10 @@
 					tabindex={starsHref ? undefined : -1}
 				>
 					{#if loadedCount === undefined}
-						<Skeleton loading class="inline-block align-middle">888</Skeleton>
+						<Bones
+							capture={bonesLoadingprimitivesCount}
+							class="inline-block w-8 align-middle"
+						/>
 					{:else}
 						{formatCount(starCount.value)}
 					{/if}

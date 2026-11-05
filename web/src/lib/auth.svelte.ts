@@ -1,5 +1,4 @@
 import { browser } from "$app/env";
-import { forgetShapes } from "skullet";
 import {
 	CompositeDidDocumentResolver,
 	DidNotFoundError,
@@ -349,7 +348,6 @@ export const createAuth = (
 	const forgetSession = (did: Did) => {
 		otherAgents.delete(did);
 		deleteStoredSession(did);
-		forgetShapes();
 		saveAccounts(dropAccount(loadAccounts(), did));
 		// the controller is gone, its org sessions have no one left to act for
 		void revokeOrgSessionsFor(did);
@@ -578,7 +576,6 @@ export const createAuth = (
 		}
 
 		otherAgents.delete(did);
-		forgetShapes();
 		await revokeOrgSessionsFor(did);
 		saveAccounts(dropAccount(loadAccounts(), did));
 		accounts = reconcileAccounts(listStoredSessions(), loadAccounts(), loadOrgDids());
@@ -609,7 +606,6 @@ export const createAuth = (
 		otherAgents.clear();
 		if (browser) {
 			for (const did of listStoredSessions()) deleteStoredSession(did);
-			forgetShapes();
 		}
 		saveAccounts([]);
 		resetLoggedOut();

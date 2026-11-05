@@ -3,13 +3,8 @@
 	import type { PageData } from "./$types";
 	import type { RepoInfo } from "#lib/components/repo/types.ts";
 	import type { IssueThreadResult } from "./+page.server";
-	import { Skeleton } from "skullet/svelte";
-	import {
-		issue as sampleIssue,
-		issueMarkup,
-		issueRepo,
-		issueThreads
-	} from "#lib/components/repo/issues/IssueThreadView.samples.ts";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import repoIssuesIssuethreadviewSkeletonFixture from "#lib/bones/repo-issues-issuethreadview--skeleton-fixture.bones.json";
 	import IssueThreadView from "#lib/components/repo/issues/IssueThreadView.svelte";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
@@ -91,14 +86,7 @@
 
 <Pending>
 	{#snippet skeleton()}
-		<Skeleton loading>
-			<IssueThreadView
-				issue={sampleIssue}
-				comments={issueThreads}
-				markup={issueMarkup}
-				repo={issueRepo}
-			/>
-		</Skeleton>
+		<Bones capture={repoIssuesIssuethreadviewSkeletonFixture} />
 	{/snippet}
 	{@const repo = await data.repo}
 	{@const result = await data.page}

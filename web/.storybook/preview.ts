@@ -3,6 +3,7 @@ import type { Preview } from "@storybook/sveltekit";
 import { withThemeByDataAttribute } from "@storybook/addon-themes";
 import MockAuth, { type MockAuthParam } from "./MockAuth.svelte";
 import MockNotifications, { type MockNotificationsParam } from "./MockNotifications.svelte";
+import BoneCaptureDecorator from "./BoneCaptureDecorator.svelte";
 
 // Load the app's global styles (Tailwind + theme tokens) so components
 // render with real styling inside Storybook.
@@ -22,10 +23,16 @@ const preview: Preview = {
 		(_story, context) => ({
 			Component: MockNotifications,
 			props: { notifications: context.parameters.notifications as MockNotificationsParam }
-		})
+		}),
+		(Story, { id, parameters }) => {
+			void Story;
+			return {
+				Component: BoneCaptureDecorator,
+				props: { name: id, class: parameters.bones?.class }
+			};
+		}
 	],
 	parameters: {
-		sveltekit_experimental: { navigation: { afterNavigate: { to: null } } },
 		// the two swatches are --color-background-canvas in each mode, so the
 		// backdrop matches the app instead of Storybook's grey
 		backgrounds: {

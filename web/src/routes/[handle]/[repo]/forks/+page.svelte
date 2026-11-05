@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import ForkList from "#lib/components/repo/ForkList.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import RoutePagination from "#lib/components/ui/RoutePagination.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
-	import { skeletonForks } from "#lib/components/repo/ForkList.samples.ts";
+	import bonesForkListSkeletonFixture from "#lib/bones/bones-forklist--skeleton-fixture.bones.json";
 
 	let { data } = $props();
 </script>
@@ -14,9 +14,8 @@
 <Card class="flex flex-col gap-md">
 	<Pending key={page.url.search}>
 		{#snippet skeleton()}
-			<Skeleton loading>
-				<ForkList forks={skeletonForks} />
-			</Skeleton>
+			<!-- the capture is a whole page of cards, grid included -->
+			<Bones capture={bonesForkListSkeletonFixture} />
 		{/snippet}
 		{@const forks = await data.forks}
 		{#if forks.length === 0}

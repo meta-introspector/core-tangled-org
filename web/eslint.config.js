@@ -56,6 +56,7 @@ export default defineConfig(
 					allowDefaultProject: [
 						".storybook/MockAuth.svelte",
 						".storybook/MockNotifications.svelte",
+						".storybook/BoneCaptureDecorator.svelte",
 						".storybook/WorkflowRunReplay.svelte",
 						".storybook/SimulatedRepoSettings.svelte",
 						".storybook/DatasetToggle.svelte",

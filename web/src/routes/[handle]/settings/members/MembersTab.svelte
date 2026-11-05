@@ -1,6 +1,4 @@
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
-	import { sampleMembers } from "#routes/[handle]/settings/members/MembersTab.samples.ts";
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import type { Did, Handle } from "@atcute/lexicons/syntax";
 	import { goto } from "$app/navigation";
@@ -17,6 +15,8 @@
 	} from "#lib/api/orgMembers.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { pluralize } from "#lib/format.ts";
+	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
+	import Bones from "#lib/components/ui/Bones.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
@@ -94,8 +94,11 @@
 
 	let query = $state("");
 	const nameOf = (member: OrganizationMember) => member.handle ?? member.did;
-	const matching = (list: OrganizationMember[]) =>
-		list.filter((member) => nameOf(member).toLowerCase().includes(query.trim().toLowerCase()));
+	const filtered = $derived(
+		(members.data ?? []).filter((member) =>
+			nameOf(member).toLowerCase().includes(query.trim().toLowerCase())
+		)
+	);
 
 	let removeConfirmOpen = $state(false);
 	let memberPendingRemoval = $state<OrganizationMember | null>(null);
@@ -143,67 +146,46 @@
 	<ErrorAlert label={remove.data ?? undefined} />
 	<ErrorAlert label={leave.error} />
 
-	<Skeleton
-		id={`settings-members:${did}`}
-		data={members.data}
-		error={members.error}
-		empty={members.data?.length === 0}
-		sample={sampleMembers}
-	>
-		{#snippet children(list: OrganizationMember[])}
-			{@const filtered = matching(list)}
-			{#if filtered.length === 0}
-				<SettingsEmpty message="No member matches your search" />
-			{:else}
-				<SettingsList>
-					{#each filtered as member (member.did)}
-						<SettingsRow>
-							{#snippet label()}
-								<span class="flex min-w-0 flex-col gap-2xs">
-									<User
-										handle={nameOf(member)}
-										did={member.did}
-										size="regular"
-										link
-									/>
-									<span
-										class="typography-paragraph-regular text-foreground-muted"
-									>
-										{member.role === "owner" ? "Owner" : "Member"}
-									</span>
-								</span>
-							{/snippet}
-							{#if member.did === auth.currentDid}
-								{#if member.role === "member"}
-									<Button
-										variant="ghost"
-										class="text-foreground-danger"
-										icon={LogOut}
-										onclick={() => (leaveConfirmOpen = true)}
-									>
-										Leave
-									</Button>
-								{/if}
-							{:else if viewerIsOwner}
-								<MoreMenu label={`More actions for ${nameOf(member)}`}>
-									<DropdownItem
-										danger
-										icon={Trash}
-										onclick={() => confirmRemove(member)}
-									>
-										Remove
-									</DropdownItem>
-								</MoreMenu>
-							{/if}
-						</SettingsRow>
-					{/each}
-				</SettingsList>
-			{/if}
-		{/snippet}
-		{#snippet emptyMessage()}
-			<SettingsEmpty message="No members yet" />
-		{/snippet}
-	</Skeleton>
+	{#if members.loading}
+		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
+	{:else if members.data?.length === 0}
+		<SettingsEmpty message="No members yet" />
+	{:else if filtered.length === 0}
+		<SettingsEmpty message="No member matches your search" />
+	{:else}
+		<SettingsList>
+			{#each filtered as member (member.did)}
+				<SettingsRow>
+					{#snippet label()}
+						<span class="flex min-w-0 flex-col gap-2xs">
+							<User handle={nameOf(member)} did={member.did} size="regular" link />
+							<span class="typography-paragraph-regular text-foreground-muted">
+								{member.role === "owner" ? "Owner" : "Member"}
+							</span>
+						</span>
+					{/snippet}
+					{#if member.did === auth.currentDid}
+						{#if member.role === "member"}
+							<Button
+								variant="ghost"
+								class="text-foreground-danger"
+								icon={LogOut}
+								onclick={() => (leaveConfirmOpen = true)}
+							>
+								Leave
+							</Button>
+						{/if}
+					{:else if viewerIsOwner}
+						<MoreMenu label={`More actions for ${nameOf(member)}`}>
+							<DropdownItem danger icon={Trash} onclick={() => confirmRemove(member)}>
+								Remove
+							</DropdownItem>
+						</MoreMenu>
+					{/if}
+				</SettingsRow>
+			{/each}
+		</SettingsList>
+	{/if}
 </div>
 
 <Modal

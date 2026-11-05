@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import TagCard from "#lib/components/repo/TagCard.svelte";
-	import { Skeleton } from "skullet/svelte";
-	import { skeletonTags } from "#lib/components/repo/TagList.samples.ts";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import tagList from "#lib/bones/repo-taglist--skeleton-fixture.bones.json";
 	import RoutePagination from "#lib/components/ui/RoutePagination.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
@@ -13,13 +13,7 @@
 
 <Pending key={page.url.search}>
 	{#snippet skeleton()}
-		<Skeleton loading>
-			<Card padding="none" class="flex flex-col">
-				{#each skeletonTags as tag (tag.name)}
-					<TagCard ownerHandle="" repoName="" {tag} />
-				{/each}
-			</Card>
-		</Skeleton>
+		<Bones capture={tagList} />
 	{/snippet}
 	{@const repo = await data.repo}
 	{@const tags = await data.tags}

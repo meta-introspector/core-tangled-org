@@ -3,13 +3,23 @@
 	import { expect, fn, userEvent } from "storybook/test";
 	import CommitLogView from "#lib/components/repo/CommitLogView.svelte";
 	import { pipelinesByCommitHash } from "#fixtures/pipelines.ts";
-	import { commit, skeletonCommits } from "#lib/components/repo/CommitLogView.samples.ts";
+	import type { CommitSummary } from "#lib/components/repo/types.ts";
 
+	const commit = (index: number): CommitSummary => ({
+		hash: `${String(index).padStart(8, "0")}56789abcdef0123456789abcdef01234567`.slice(0, 40),
+		shortHash: String(index).padStart(8, "0"),
+		subject: `commit number ${index}`,
+		body: index === 1 ? "a longer explanation hidden behind the disclosure." : "",
+		authorName: "alice",
+		authorEmail: "alice@tangled.org",
+		when: "2026-07-28T09:00:00Z"
+	});
 	const commits = Array.from({ length: 12 }, (_, index) => commit(index + 1));
 	const mixedAuthors = commits.map((c, index) =>
 		index % 2 === 0 ? { ...c, authorDid: "did:plc:alice", authorHandle: "alice.tngl.sh" } : c
 	);
 	const delayed = <T,>(value: T) => new Promise<T>((done) => setTimeout(() => done(value), 1500));
+	const skeletonCommits = Array.from({ length: 60 }, (_, index) => commit(index + 1));
 	const onPageChange = fn();
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 

@@ -2,28 +2,15 @@
 	import { page } from "$app/state";
 	import PullCompose from "#lib/components/repo/pulls/PullCompose.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
-	import { Skeleton } from "skullet/svelte";
-	import {
-		sampleCompose,
-		sampleComposeRepo
-	} from "#lib/components/repo/pulls/PullCompose.samples.ts";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import repoPullsPullcomposeDefault from "#lib/bones/repo-pulls-pullcompose--default.bones.json";
 
 	let { data } = $props();
 </script>
 
 <Pending>
 	{#snippet skeleton()}
-		<Skeleton loading>
-			<PullCompose
-				markup={{ repo: "", ref: "main", host: page.url.host }}
-				ownerHandle=""
-				repoName=""
-				repoDid=""
-				repo={sampleComposeRepo}
-				bobbinUrl={data.publicConfig.bobbinUrl}
-				compose={sampleCompose}
-			/>
-		</Skeleton>
+		<Bones capture={repoPullsPullcomposeDefault} />
 	{/snippet}
 	{@const repo = await data.repo}
 	{@const compose = await data.compose}

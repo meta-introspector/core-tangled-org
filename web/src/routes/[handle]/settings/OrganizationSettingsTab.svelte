@@ -1,17 +1,18 @@
 <script lang="ts">
 	import type { Did, Handle } from "@atcute/lexicons/syntax";
-	import SettingsSkeleton from "#lib/components/settings/SettingsSkeleton.svelte";
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { page } from "$app/state";
 	import { createLoad } from "#lib/action.svelte.ts";
 	import { viewerControlsOrganization, viewerOwnsOrganization } from "#lib/api/organizations.ts";
 	import type { ProfileRecord } from "#lib/api/records.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
+	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import type { SettingsNavItem } from "#lib/components/settings/SettingsNav.svelte";
 	import SettingsPanel from "#lib/components/settings/SettingsPanel.svelte";
 	import KnotsTab from "#lib/components/settings/tabs/KnotsTab.svelte";
 	import SitesTab from "#lib/components/settings/tabs/SitesTab.svelte";
 	import SpindlesTab from "#lib/components/settings/tabs/SpindlesTab.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
 	import Error from "#lib/components/ui/Error.svelte";
 	import InviteMembers from "#routes/[handle]/settings/members/InviteMembers.svelte";
 	import MembersTab from "#routes/[handle]/settings/members/MembersTab.svelte";
@@ -64,7 +65,7 @@
 </script>
 
 {#if controls.loading}
-	<SettingsSkeleton />
+	<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 {:else if controls.error}
 	<div class={profile?.isOrganization ? "p-xl" : ""}>
 		<Error size="large" label={controls.error} />

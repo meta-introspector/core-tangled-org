@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
 	import { resolve } from "$app/paths";
 	import Ban from "$icon/ban";
 	import CircleDot from "$icon/circle-dot";
@@ -13,6 +12,8 @@
 	import ListToolbar from "#lib/components/ui/ListToolbar.svelte";
 	import TicketSearch from "#lib/components/repo/tickets/TicketSearch.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import bonesLoadingprimitivesCount from "#lib/bones/bones-loadingprimitives--count.bones.json";
 	import { formatCount } from "#lib/format.ts";
 	import { activeState, withState, type TicketState } from "#lib/ticketQuery.ts";
 
@@ -104,7 +105,7 @@
 {#snippet pendingCount(value: number | Promise<number>)}
 	<Pending>
 		{#snippet skeleton()}
-			<Skeleton loading class="inline-block align-middle">888</Skeleton>
+			<Bones capture={bonesLoadingprimitivesCount} class="inline-block w-5 align-middle" />
 		{/snippet}
 		{formatCount(await value)}
 	</Pending>

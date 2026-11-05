@@ -1,6 +1,5 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import type { ComponentProps } from "svelte";
 	import { expect, waitFor } from "storybook/test";
 	import Tabs from "#lib/components/ui/Tabs.svelte";
 	import BookMarked from "$icon/book-marked";
@@ -35,22 +34,16 @@
 	});
 </script>
 
-{#snippet vertical(args: ComponentProps<typeof Tabs>)}
-	<div class="flex h-80 w-44 items-stretch">
-		<Tabs {...args} />
-	</div>
-{/snippet}
-
 <Story name="Default" />
-<Story name="Second active" args={{ active: "repos" }} />
-<Story name="Without icons" args={{ tabs: plainTabs, active: "open" }} />
+<Story name="SecondActive" args={{ active: "repos" }} />
+<Story name="WithoutIcons" args={{ tabs: plainTabs, active: "open" }} />
 <Story
-	name="Streaming counts"
+	name="StreamingCounts"
 	args={{ tabs: streamingTabs, active: "open" }}
 	play={async ({ canvas }) => {
 		await expect(await canvas.findByText("28")).toBeVisible();
 		const open = canvas.getByRole("link", { name: "Open" });
-		await waitFor(() => expect(open.querySelector("[aria-busy='true']")).toBeVisible());
+		await waitFor(() => expect(open.querySelector(".bone-pulse")).toBeVisible());
 		const closed = canvas.getByRole("link", { name: /^Closed/ });
 		await expect(open.offsetHeight).toBe(closed.offsetHeight);
 		await expect(canvas.getByRole("navigation").getBoundingClientRect().height).toBe(
@@ -60,10 +53,18 @@
 />
 <!-- the vertical variant is the settings sidebar shape: it stretches to its container
      rather than hugging its items -->
-<Story name="Vertical" args={{ vertical: true }} template={vertical} />
+<Story name="Vertical" args={{ vertical: true }}>
+	{#snippet template(args)}
+		<div class="flex h-80 w-44 items-stretch">
+			<Tabs {...args} />
+		</div>
+	{/snippet}
+</Story>
 
-<Story
-	name="Vertical second active"
-	args={{ vertical: true, active: "repos" }}
-	template={vertical}
-/>
+<Story name="VerticalSecondActive" args={{ vertical: true, active: "repos" }}>
+	{#snippet template(args)}
+		<div class="flex h-80 w-44 items-stretch">
+			<Tabs {...args} />
+		</div>
+	{/snippet}
+</Story>

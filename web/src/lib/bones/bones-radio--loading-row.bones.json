@@ -1,0 +1,45 @@
+{
+	"breakpoints": {
+		"375": {
+			"name": "bones-radio--loading-row",
+			"viewportWidth": 133,
+			"width": 133,
+			"height": 23,
+			"bones": [
+				[0, 2, 11.992, 16, "50%"],
+				[17.9881, 2, 82.0119, 16, 6]
+			]
+		},
+		"768": {
+			"name": "bones-radio--loading-row",
+			"viewportWidth": 133,
+			"width": 133,
+			"height": 23,
+			"bones": [
+				[0, 2, 11.992, 16, "50%"],
+				[17.9881, 2, 82.0119, 16, 6]
+			]
+		},
+		"1024": {
+			"name": "bones-radio--loading-row",
+			"viewportWidth": 133,
+			"width": 133,
+			"height": 23,
+			"bones": [
+				[0, 2, 11.992, 16, "50%"],
+				[17.9881, 2, 82.0119, 16, 6]
+			]
+		},
+		"1440": {
+			"name": "bones-radio--loading-row",
+			"viewportWidth": 133,
+			"width": 133,
+			"height": 23,
+			"bones": [
+				[0, 2, 11.992, 16, "50%"],
+				[17.9881, 2, 82.0119, 16, 6]
+			]
+		}
+	},
+	"_hash": "9c777077492f19f778e331776520fc04"
+}

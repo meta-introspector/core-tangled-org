@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
-	import { sampleSpindles } from "#lib/components/settings/tabs/SpindlesTab.samples.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { editSavedServices, getPreferences } from "#lib/api/preferences.ts";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
 	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
@@ -18,7 +18,6 @@
 	import Spool from "$icon/spool";
 
 	const auth = getAuth();
-	const user = $derived(auth.currentUser);
 
 	const loaded = createLoad(async (): Promise<string[]> => {
 		const agent = auth.agent;
@@ -56,32 +55,25 @@
 	<ErrorAlert label={loaded.error} />
 	<ErrorAlert label={remove.error} />
 
-	<Skeleton
-		id={user ? `settings-spindles:${user.did}` : undefined}
-		data={loaded.data}
-		error={loaded.error}
-		empty={loaded.data?.length === 0}
-		sample={sampleSpindles}
-	>
-		{#snippet children(data: string[])}
-			<SettingsList>
-				{#each data as spindle (spindle)}
-					<SettingsRow icon={Spool} title={spindle} stack>
-						<Button
-							data-host={spindle}
-							variant="destructive"
-							icon={Trash}
-							loading={remove.loading && remove.args?.[0] === spindle}
-							onclick={() => remove.run(spindle)}
-						>
-							Remove
-						</Button>
-					</SettingsRow>
-				{/each}
-			</SettingsList>
-		{/snippet}
-		{#snippet emptyMessage()}
-			<SettingsEmpty message="No spindles saved yet" />
-		{/snippet}
-	</Skeleton>
+	{#if loaded.loading}
+		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
+	{:else if loaded.data?.length === 0}
+		<SettingsEmpty message="No spindles saved yet" />
+	{:else if loaded.data}
+		<SettingsList>
+			{#each loaded.data as spindle (spindle)}
+				<SettingsRow icon={Spool} title={spindle} stack>
+					<Button
+						data-host={spindle}
+						variant="destructive"
+						icon={Trash}
+						loading={remove.loading && remove.args?.[0] === spindle}
+						onclick={() => remove.run(spindle)}
+					>
+						Remove
+					</Button>
+				</SettingsRow>
+			{/each}
+		</SettingsList>
+	{/if}
 </div>

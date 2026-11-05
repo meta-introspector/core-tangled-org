@@ -7,8 +7,6 @@
 </script>
 
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
-	import { sampleEmails } from "#lib/components/settings/tabs/EmailsTab.samples.ts";
 	import type { ResolvedPathname } from "$app/types";
 	import { page } from "$app/state";
 	import { SvelteSet } from "svelte/reactivity";
@@ -24,6 +22,8 @@
 		emailServiceError
 	} from "#lib/api/emails.ts";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import bonesLoadingprimitivesShortText from "#lib/bones/bones-loadingprimitives--short-text.bones.json";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
@@ -90,7 +90,7 @@
 	const load = createLoad(fetchEmails, emailServiceError);
 	const cacheKey = $derived(`${deliberiUrl}|${auth.currentDid}`);
 	const seed = $derived(initialEmails ?? lastLoaded.get(cacheKey));
-	const emails = $derived(load.loading && !seed ? undefined : (load.data ?? seed ?? []));
+	const emails = $derived(load.data ?? seed ?? []);
 	$effect(() => {
 		if (load.data) lastLoaded.set(cacheKey, load.data);
 	});
@@ -237,72 +237,78 @@
 
 	<ErrorAlert label={load.error} />
 
-	<Skeleton
-		id={auth.currentDid ? `settings-emails:${auth.currentDid}` : undefined}
-		data={emails}
-		error={load.error}
-		empty={emails?.length === 0}
-		sample={sampleEmails}
-	>
-		{#snippet children(rows: ListEmailItem[])}
-			<SettingsList>
-				{#each rows as email (email.address)}
-					<SettingsRow icon={Mail} title={email.address} stack>
-						{#snippet tags()}
-							{#if email.verified}
-								<Tag color="success" icon={Check}>Verified</Tag>
+	{#if load.loading && !seed}
+		<SettingsList>
+			{#each [0, 1, 2] as _, i (i)}
+				<div class="flex w-full items-center justify-between gap-md">
+					<div class="flex min-w-0 flex-col gap-1.5">
+						<Bones capture={bonesLoadingprimitivesShortText} class="w-48" />
+						<Bones capture={bonesLoadingprimitivesShortText} class="w-24" />
+					</div>
+					<div class="flex shrink-0 items-center gap-xs">
+						<Bones capture={bonesLoadingprimitivesShortText} class="w-20" />
+						<Bones capture={bonesLoadingprimitivesShortText} class="w-8" />
+					</div>
+				</div>
+			{/each}
+		</SettingsList>
+	{:else if !load.error && emails.length === 0}
+		<SettingsEmpty message="No emails added yet" />
+	{:else if !load.error}
+		<SettingsList>
+			{#each emails as email (email.address)}
+				<SettingsRow icon={Mail} title={email.address} stack>
+					{#snippet tags()}
+						{#if email.verified}
+							<Tag color="success" icon={Check}>Verified</Tag>
+						{:else}
+							<Tag color="warning" icon={Hourglass}>Unverified</Tag>
+						{/if}
+						{#if email.primary}
+							<Tag color="info" icon={Star}>Primary</Tag>
+						{/if}
+					{/snippet}
+					{#snippet meta()}
+						<span class="typography-paragraph-regular text-foreground-muted">
+							{#if !email.verified && linkSent.has(email.address)}
+								verification link sent, check your inbox
 							{:else}
-								<Tag color="warning" icon={Hourglass}>Unverified</Tag>
+								added <TimeAgo value={email.createdAt} variant="full" />
 							{/if}
-							{#if email.primary}
-								<Tag color="info" icon={Star}>Primary</Tag>
-							{/if}
-						{/snippet}
-						{#snippet meta()}
-							<span class="typography-paragraph-regular text-foreground-muted">
-								{#if !email.verified && linkSent.has(email.address)}
-									verification link sent, check your inbox
-								{:else}
-									added <TimeAgo value={email.createdAt} variant="full" />
-								{/if}
-							</span>
-						{/snippet}
-						{#if email.verified && !email.primary}
-							<Button
-								icon={Star}
-								disabled={setPrimaryOne.loading}
-								onclick={() => setPrimaryOne.run(email.address)}
-							>
-								Set as primary
-							</Button>
-						{/if}
-						{#if !email.verified}
-							<Button
-								icon={RefreshCw}
-								disabled={resendOne.loading}
-								onclick={() => resendOne.run(email.address)}
-							>
-								Resend link
-							</Button>
-						{/if}
-						{#if !email.primary}
-							<Button
-								variant="danger"
-								icon={Trash}
-								disabled={deleteOne.loading}
-								onclick={() => confirmDelete(email.address)}
-							>
-								Delete
-							</Button>
-						{/if}
-					</SettingsRow>
-				{/each}
-			</SettingsList>
-		{/snippet}
-		{#snippet emptyMessage()}
-			<SettingsEmpty message="No emails added yet" />
-		{/snippet}
-	</Skeleton>
+						</span>
+					{/snippet}
+					{#if email.verified && !email.primary}
+						<Button
+							icon={Star}
+							disabled={setPrimaryOne.loading}
+							onclick={() => setPrimaryOne.run(email.address)}
+						>
+							Set as primary
+						</Button>
+					{/if}
+					{#if !email.verified}
+						<Button
+							icon={RefreshCw}
+							disabled={resendOne.loading}
+							onclick={() => resendOne.run(email.address)}
+						>
+							Resend link
+						</Button>
+					{/if}
+					{#if !email.primary}
+						<Button
+							variant="danger"
+							icon={Trash}
+							disabled={deleteOne.loading}
+							onclick={() => confirmDelete(email.address)}
+						>
+							Delete
+						</Button>
+					{/if}
+				</SettingsRow>
+			{/each}
+		</SettingsList>
+	{/if}
 
 	<ErrorAlert label={resendOne.error ?? setPrimaryOne.error ?? deleteOne.error} />
 </div>

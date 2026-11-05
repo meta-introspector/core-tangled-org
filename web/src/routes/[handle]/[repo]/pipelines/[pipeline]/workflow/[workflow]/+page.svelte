@@ -1,9 +1,10 @@
 <script lang="ts">
 	import WorkflowRunView from "#lib/components/repo/pipelines/WorkflowRunView.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
-	import WorkflowRunSkeleton from "#lib/components/repo/pipelines/WorkflowRunSkeleton.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { pipelineCard } from "#lib/seo/og.ts";
+	import repoPipelinesWorkflowrunviewSkeletonFixture from "#lib/bones/repo-pipelines-workflowrunview--skeleton-fixture.bones.json";
 	import { serviceUrlFor } from "#lib/api/_request.ts";
 	import { retryPipeline } from "#lib/api/pipelineActions.ts";
 	import { spindleTargetOf } from "#lib/api/spindlewrite.ts";
@@ -28,7 +29,7 @@
 
 <Pending>
 	{#snippet skeleton()}
-		<WorkflowRunSkeleton />
+		<Bones capture={repoPipelinesWorkflowrunviewSkeletonFixture} />
 	{/snippet}
 	{@const repo = await data.repo}
 	{@const pipeline = await data.pipeline}

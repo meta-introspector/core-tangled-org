@@ -10,8 +10,8 @@
 		type PublicKeyRecord
 	} from "#lib/api/settings.ts";
 	import Button from "#lib/components/ui/Button.svelte";
-	import { Skeleton } from "skullet/svelte";
-	import { sampleKeys } from "#lib/components/settings/tabs/KeysTab.samples.ts";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import settingsSettingspanelContentSkeletonFixture from "#lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
 	import SettingsEmpty from "#lib/components/settings/SettingsEmpty.svelte";
@@ -92,47 +92,41 @@
 	<ErrorAlert label={loaded.error} />
 	<ErrorAlert label={removeKey.error} />
 
-	<Skeleton
-		id={user ? `settings-keys:${user.did}` : undefined}
-		data={loaded.data}
-		error={loaded.error}
-		empty={loaded.data?.keys.length === 0}
-		sample={sampleKeys}
-	>
-		{#snippet children(data: KeysData)}
-			<SettingsList>
-				{#each data.keys as k (k.rkey)}
-					<SettingsRow icon={Key} title={k.value.name} stack>
-						{#snippet meta()}
-							{#if data.fingerprints[k.rkey]}
-								<span
-									data-testid="keyFingerprint"
-									data-rkey={k.rkey}
-									class="typography-monospace-regular break-all text-foreground-muted"
-								>
-									{data.fingerprints[k.rkey]}
-								</span>
-							{/if}
-							<span class="typography-paragraph-regular text-foreground-muted">
-								added <TimeAgo value={k.value.createdAt} variant="full" />
+	{#if loaded.loading}
+		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
+	{:else if loaded.data?.keys.length === 0}
+		<SettingsEmpty message="No keys added yet" />
+	{:else if loaded.data}
+		{@const data = loaded.data}
+		<SettingsList>
+			{#each data.keys as k (k.rkey)}
+				<SettingsRow icon={Key} title={k.value.name} stack>
+					{#snippet meta()}
+						{#if data.fingerprints[k.rkey]}
+							<span
+								data-testid="keyFingerprint"
+								data-rkey={k.rkey}
+								class="typography-monospace-regular break-all text-foreground-muted"
+							>
+								{data.fingerprints[k.rkey]}
 							</span>
-						{/snippet}
-						<Button
-							variant="danger"
-							icon={Trash}
-							loading={removeKey.loading && removeKey.args?.[0].rkey === k.rkey}
-							onclick={() => confirmDelete(k)}
-						>
-							Delete
-						</Button>
-					</SettingsRow>
-				{/each}
-			</SettingsList>
-		{/snippet}
-		{#snippet emptyMessage()}
-			<SettingsEmpty message="No keys added yet" />
-		{/snippet}
-	</Skeleton>
+						{/if}
+						<span class="typography-paragraph-regular text-foreground-muted">
+							added <TimeAgo value={k.value.createdAt} variant="full" />
+						</span>
+					{/snippet}
+					<Button
+						variant="danger"
+						icon={Trash}
+						loading={removeKey.loading && removeKey.args?.[0].rkey === k.rkey}
+						onclick={() => confirmDelete(k)}
+					>
+						Delete
+					</Button>
+				</SettingsRow>
+			{/each}
+		</SettingsList>
+	{/if}
 </div>
 
 <ConfirmModal

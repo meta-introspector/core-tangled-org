@@ -1,9 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, within } from "storybook/test";
-	import { feed } from "#lib/components/timeline/samples.ts";
+	import { feed } from "#fixtures/timeline.ts";
 	import Timeline from "#lib/components/timeline/Timeline.svelte";
-	import TimelineSkeleton from "#lib/components/timeline/TimelineSkeleton.svelte";
 
 	const { Story } = defineMeta({
 		title: "Timeline/Timeline",
@@ -28,8 +27,16 @@
 	}}
 />
 
-<Story name="Loading">
-	{#snippet template()}
-		<TimelineSkeleton />
+<Story
+	name="Skeleton fixture"
+	args={{ feed }}
+	parameters={{
+		bones: {
+			class: "w-full max-w-150"
+		}
+	}}
+>
+	{#snippet template(args)}
+		<Timeline {...args} />
 	{/snippet}
 </Story>

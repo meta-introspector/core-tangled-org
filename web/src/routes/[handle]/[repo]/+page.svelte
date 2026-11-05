@@ -4,7 +4,8 @@
 	import { importState, type ImportState } from "#lib/api/repo.ts";
 	import { startImportPoll } from "#lib/components/repo/importPoll.ts";
 	import { liveCommitStatuses } from "#lib/api/liveCommitStatuses.svelte.ts";
-	import RepoIndexSkeleton from "#lib/components/repo/RepoIndexSkeleton.svelte";
+	import Bones from "#lib/components/ui/Bones.svelte";
+	import repoRepoindexviewSkeletonFixture from "#lib/bones/repo-repoindexview--skeleton-fixture.bones.json";
 	import RepoIndexView from "#lib/components/repo/RepoIndexView.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import { trackVisit } from "#lib/components/timeline/recents.svelte.ts";
@@ -61,7 +62,7 @@
 
 <Pending>
 	{#snippet skeleton()}
-		<RepoIndexSkeleton />
+		<Bones capture={repoRepoindexviewSkeletonFixture} />
 	{/snippet}
 	{@const repo = await data.repo}
 	<RepoIndexView

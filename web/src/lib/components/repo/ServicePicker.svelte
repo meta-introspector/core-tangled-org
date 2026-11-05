@@ -8,7 +8,8 @@
 </script>
 
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
+	import bonesRadioLoadingRow from "#lib/bones/bones-radio--loading-row.bones.json";
+	import Bones from "#lib/components/ui/Bones.svelte";
 	import Checkbox from "#lib/components/ui/Checkbox.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
 	import Radio from "#lib/components/ui/Radio.svelte";
@@ -40,33 +41,33 @@
 			<Radio value="" data-value="" bind:group={choice} name={kind}>{none}</Radio>
 		</div>
 	{/if}
-	<Skeleton id="service-picker:{kind}" data={hosts} sample={[official]}>
-		{#snippet children(list: string[])}
-			<div class="flex flex-col gap-2xs">
-				{#each list as host (host)}
-					<div class="flex min-h-8 items-center gap-xs">
-						<Radio value={host} data-value={host} bind:group={choice} name={kind}>
-							{#if host === official}
-								Hosted by Tangled <span class="sr-only">({host})</span>
-							{:else}
-								{host}
-							{/if}
-						</Radio>
-						{#if host === official}
-							<a
-								href="https://docs.tangled.org/{kind}s"
-								target="_blank"
-								rel="external noopener noreferrer"
-								class="typography-paragraph-regular text-foreground-subtle transition-colors hover:text-foreground-default"
-							>
-								Learn more
-							</a>
-						{/if}
-					</div>
-				{/each}
+	{#await hosts}
+		<div class="flex min-h-8 items-center">
+			<Bones capture={bonesRadioLoadingRow} class="w-36.25" />
+		</div>
+	{:then list}
+		{#each list as host (host)}
+			<div class="flex min-h-8 items-center gap-xs">
+				<Radio value={host} data-value={host} bind:group={choice} name={kind}>
+					{#if host === official}
+						Hosted by Tangled <span class="sr-only">({host})</span>
+					{:else}
+						{host}
+					{/if}
+				</Radio>
+				{#if host === official}
+					<a
+						href="https://docs.tangled.org/{kind}s"
+						target="_blank"
+						rel="external noopener noreferrer"
+						class="typography-paragraph-regular text-foreground-subtle transition-colors hover:text-foreground-default"
+					>
+						Learn more
+					</a>
+				{/if}
 			</div>
-		{/snippet}
-	</Skeleton>
+		{/each}
+	{/await}
 
 	<div class="flex min-h-8 items-center gap-xs">
 		<Radio
