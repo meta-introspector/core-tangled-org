@@ -7,6 +7,7 @@ and Tailwind 4, and talks to the Tangled services and to users' PDSes over AT Pr
 
 - Node 24
 - pnpm 11 (`corepack enable` picks up the pinned version)
+- Bun 1.4+ (`pnpm build` runs vite under it, and the production server is `bun build/index.js`)
 
 ## Getting started
 

@@ -1,5 +1,5 @@
+import adapter from "@sveltejs/adapter-bun";
 import cloudflareAdapter from "@sveltejs/adapter-cloudflare";
-import adapter from "@sveltejs/adapter-node";
 import { sveltekit } from "@sveltejs/kit/vite";
 import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import tailwindcss from "@tailwindcss/vite";
@@ -81,7 +81,7 @@ export default defineConfig({
 							remoteBindings: false
 						}
 					})
-				: adapter(),
+				: adapter({ precompress: true }),
 			// defaults to the build's clock, which makes every build of the same source
 			// differ. the deploys pass the web tree's git hash, so it only changes with the app
 			version: { name: process.env.APP_VERSION || undefined },

@@ -30,7 +30,8 @@ export WRANGLER_CONFIG="$config"
 export VITE_OAUTH_CLIENT_ID="https://$host/oauth-client-metadata.json"
 export VITE_OAUTH_REDIRECT_URI="https://$host/oauth/callback"
 
-pnpm run build
+# not `pnpm run build`, which needs bun
+pnpm exec vite build
 pnpm exec wrangler deploy --config "$config"
 
 echo "preview deployed: https://$host"
