@@ -1,0 +1,51 @@
+diff --git a/src/env.js b/src/env.js
+index 2dc88c6529f0cbaf47a68e3fcb1ceda704665574..d27d7c227a0c7873aacc8e088935e7a713a6e8ee 100644
+--- a/src/env.js
++++ b/src/env.js
+@@ -5,6 +5,8 @@ const expected = new Set([
+ 	'SOCKET_PATH',
+ 	'HOST',
+ 	'PORT',
++	// tangled: read at runtime by handler.js
++	'ORIGIN',
+ 	'REUSE_PORT',
+ 	'IPV6_ONLY',
+ 	'CONNECTION_IDLE_TIMEOUT',
+diff --git a/src/handler.js b/src/handler.js
+index a5cce744b7873975a161beb1deb02766e5635deb..ea0b9ee1f3f07cf3d7695ee5387426bfa2856b49 100644
+--- a/src/handler.js
++++ b/src/handler.js
+@@ -1,5 +1,5 @@
+ /** @import { Server as BunServer } from 'bun' */
+-import { env_prefix, origin, server } from '#@sveltejs/adapter-bun';
++import { env_prefix, origin as build_origin, server } from '#@sveltejs/adapter-bun';
+ import { server_assets } from './routes.js';
+ import { env, number_env } from './env.js';
+ 
+@@ -8,6 +8,8 @@ const protocol_header = env('PROTOCOL_HEADER', '').toLowerCase();
+ const host_header = env('HOST_HEADER', '').toLowerCase();
+ const port_header = env('PORT_HEADER', '').toLowerCase();
+ const xff_depth = number_env('XFF_DEPTH', 1, { min: 1 });
++// tangled: ORIGIN at runtime like adapter-node, then the build-time kit.paths.origin
++const origin = env('ORIGIN', build_origin);
+ 
+ await server.init({
+ 	env: Bun.env,
+diff --git a/src/routes-util.js b/src/routes-util.js
+index 6504ad01fbf2a26504c8e98d89c52dd7ebf9e0c0..82881af6427d8a1a04091dfd59ea94dcf434b402 100644
+--- a/src/routes-util.js
++++ b/src/routes-util.js
+@@ -173,7 +173,12 @@ export function client_asset(url, filename = url, meta) {
+ 	const route = file_route(
+ 		resolve_file('client', filename),
+ 		meta,
+-		immutable ? { 'cache-control': 'public,max-age=31536000,immutable' } : {}
++		immutable
++			? { 'cache-control': 'public,max-age=31536000,immutable' }
++			: url.startsWith('fonts/')
++				? // tangled: self-hosted fonts aren't hashed, so a month rather than forever
++					{ 'cache-control': 'public,max-age=2592000,stale-while-revalidate=604800' }
++				: {}
+ 	);
+ 
+ 	const paths = to_paths(url);

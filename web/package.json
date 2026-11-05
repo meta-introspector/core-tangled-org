@@ -34,6 +34,7 @@
 		"@storybook/addon-themes": "^10.6.5",
 		"@storybook/addon-vitest": "^10.6.5",
 		"@storybook/sveltekit": "^10.6.5",
+		"@sveltejs/adapter-bun": "^1.0.0",
 		"@sveltejs/adapter-cloudflare": "^8.0.0",
 		"@sveltejs/adapter-node": "^6.0.0",
 		"@sveltejs/kit": "^3.1.0",
