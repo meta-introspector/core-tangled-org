@@ -41,13 +41,6 @@
 	let element: HTMLElement | undefined = $state();
 	let wrapper: HTMLElement | undefined = $state();
 
-	let sample = $state(false);
-	const detectSample = (node: HTMLElement) => {
-		sample = node.closest("[skullet-ghost]") !== null;
-	};
-	const sampleLines = $derived(sample ? (contents ?? "").replace(/\n$/, "").split("\n") : []);
-	const gutter = $derived(`${String(sampleLines.length).length + 3}ch`);
-
 	const hover = new BlameHover(() => wrapper);
 
 	const options = (forWrap: boolean): FileOptions<undefined, undefined> => ({
@@ -116,35 +109,22 @@
 	});
 </script>
 
-<div bind:this={wrapper} class="relative isolate" {@attach detectSample}>
-	{#if sample}
-		<div class="overflow-hidden py-2 font-mono text-[13px]/5">
-			{#each sampleLines as line, index (index)}
-				<div class="flex">
-					<span class="shrink-0 pr-[1ch] pl-[2ch] text-right" style:width={gutter}
-						>{index + 1}</span
-					>
-					<span class="pl-[1ch] whitespace-pre">{line}</span>
-				</div>
-			{/each}
-		</div>
-	{:else}
-		<diffs-container
-			skullet-block
-			data-testid="fileContents"
-			data-filename={name}
-			bind:this={element}
-			class="diffs-container [--diffs-gap-style:none] [--diffs-selection-base:var(--color-border-focus)]"
-		>
-			{#if !browser}
-				{@const prerenderedHTML = await prerenderFile(name, contents)}
-				{#if prerenderedHTML}
-					<!-- eslint-disable-next-line svelte/no-at-html-tags -- pierre's own renderer output, token text is escaped by its hast builder -->
-					<template shadowrootmode="open">{@html prerenderedHTML}</template>
-				{/if}
+<div bind:this={wrapper} class="relative isolate">
+	<diffs-container
+		skullet-block
+		data-testid="fileContents"
+		data-filename={name}
+		bind:this={element}
+		class="diffs-container [--diffs-gap-style:none] [--diffs-selection-base:var(--color-border-focus)]"
+	>
+		{#if !browser}
+			{@const prerenderedHTML = await prerenderFile(name, contents)}
+			{#if prerenderedHTML}
+				<!-- eslint-disable-next-line svelte/no-at-html-tags -- pierre's own renderer output, token text is escaped by its hast builder -->
+				<template shadowrootmode="open">{@html prerenderedHTML}</template>
 			{/if}
-		</diffs-container>
-	{/if}
+		{/if}
+	</diffs-container>
 	{#if blame}
 		<BlameOverlay {blame} {hover} />
 	{/if}
