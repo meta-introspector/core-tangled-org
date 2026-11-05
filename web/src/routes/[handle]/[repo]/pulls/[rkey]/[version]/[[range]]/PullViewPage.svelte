@@ -131,6 +131,20 @@
 		const location = await resolveRepoByRepoDid(ctx, source.repo);
 		return location ? `/${location.owner}/${location.name}` : undefined;
 	});
+	// the branch tip lives outside the record, so it has to be resolved live
+	const sourceHead = createLoad(async () => {
+		const source = pull.source;
+		if (!source) return undefined;
+		const bobbin = createBobbinClient({
+			serviceUrl: data.publicConfig.bobbinUrl,
+			fetch: globalThis.fetch
+		});
+		const branch = await getRef(bobbin, {
+			repo: source.repo,
+			ref: `refs/heads/${source.branch}`
+		}).catch(() => undefined);
+		return branch?.oid;
+	});
 	const source = $derived<PullSource | undefined>(
 		pull.source
 			? {
@@ -781,21 +795,6 @@
 		await approvePipeline(agent, new URL(serviceUrlFor(spindle)), target, blockedPipeline.id);
 		approvedPipeline = blockedPipeline.id;
 	};
-
-	// the branch tip lives outside the record, so it has to be resolved live
-	const sourceHead = createLoad(async () => {
-		const source = pull.source;
-		if (!source) return undefined;
-		const bobbin = createBobbinClient({
-			serviceUrl: data.publicConfig.bobbinUrl,
-			fetch: globalThis.fetch
-		});
-		const branch = await getRef(bobbin, {
-			repo: source.repo,
-			ref: `refs/heads/${source.branch}`
-		}).catch(() => undefined);
-		return branch?.oid;
-	});
 
 	const canResubmit = $derived(Boolean(sourceHead.data) && sourceHead.data !== head);
 	// TODO(pre-1.0): better ACL here
