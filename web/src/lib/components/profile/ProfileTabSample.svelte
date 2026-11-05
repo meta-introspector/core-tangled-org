@@ -12,13 +12,14 @@
 	import { counts, identity } from "#lib/components/profile/ProfileChrome.samples.ts";
 	import { PROFILE_PAGE_LIMIT } from "#lib/components/profile/pages.ts";
 	import OverviewTab from "#lib/components/profile/tabs/OverviewTab.svelte";
+	import OrganizationOverviewTab from "#lib/components/profile/organization/OrganizationOverviewTab.svelte";
 	import { activity, pinned } from "#lib/components/profile/tabs/OverviewTab.samples.ts";
 	import PeopleTab from "#lib/components/profile/tabs/PeopleTab.svelte";
 	import RepoListTab from "#lib/components/profile/tabs/RepoListTab.svelte";
 	import StarredTab from "#lib/components/profile/tabs/StarredTab.svelte";
 	import StringListTab from "#lib/components/profile/tabs/StringListTab.svelte";
 
-	let { tab }: { tab: string } = $props();
+	let { tab, organization = false }: { tab: string; organization?: boolean } = $props();
 
 	const auth = getAuth();
 </script>
@@ -60,6 +61,8 @@
 	<EmptyState message="Sign in to view the vouch network." />
 {:else if tab === "vouches"}
 	<NetworkVouches subject={identity.handle} vouches={manyVouches} popover={false} />
+{:else if tab === "overview" && organization}
+	<OrganizationOverviewTab {pinned} actor={identity.handle} />
 {:else if tab === "overview"}
 	<OverviewTab {pinned} {activity} handle={identity.handle} actor={identity.handle} />
 {/if}

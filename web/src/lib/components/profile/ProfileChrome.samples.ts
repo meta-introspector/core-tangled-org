@@ -22,6 +22,13 @@ export const profile = {
 	links: ["https://tangled.org"]
 } as ProfileRecord;
 
+export const organizationProfile = {
+	...profile,
+	isOrganization: true,
+	pronouns: undefined,
+	location: undefined
+} as ProfileRecord;
+
 export const counts: ProfileCounts = {
 	repos: 30,
 	stars: 42,
