@@ -1,6 +1,7 @@
 import { authedGet, authedPost, type DeliberiContext } from "#lib/api/deliberi.ts";
 import { buildUrl, toResponseError } from "#lib/api/_request.ts";
 import { nsidOf } from "#lib/api/syntax.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const SIGNUP = nsidOf("org.tangled.temp.newsletter.signup");
 const SUBSCRIBE = nsidOf("org.tangled.temp.account.subscribeNewsletter");
@@ -15,7 +16,7 @@ const SIGNUP_FAILED = "Couldn't sign you up. Try again later.";
 export const signupNewsletter = async (
 	serviceUrl: string,
 	email: string,
-	fetchFn: typeof globalThis.fetch = fetch
+	fetchFn: Fetch = fetch
 ): Promise<void> => {
 	const response = await fetchFn(buildUrl(serviceUrl, SIGNUP), {
 		method: "POST",

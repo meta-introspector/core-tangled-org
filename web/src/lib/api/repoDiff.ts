@@ -18,6 +18,7 @@ import type { GitTarget } from "#lib/api/gitclient.ts";
 import type { DiffStat } from "#lib/api/diff.ts";
 import type { Revspec } from "#lib/api/pullRoute.ts";
 import type { CommitSummary } from "#lib/api/repo.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 type DiffSrc = ShTangledGitDefs.DiffSrc;
 
@@ -100,7 +101,7 @@ export const isDiffTooLarge = (cause: unknown): boolean =>
 
 // sveltekit base64s a read of `body` but not `text()` on a clone
 export const cappedFetch =
-	(fetch: typeof globalThis.fetch, maxBytes: number): typeof globalThis.fetch =>
+	(fetch: Fetch, maxBytes: number): Fetch =>
 	async (input, init) => {
 		const abort = new AbortController();
 		const signal = init?.signal ? AbortSignal.any([init.signal, abort.signal]) : abort.signal;
@@ -163,7 +164,7 @@ export const loadDiffStat = (
 	config: GitServiceConfig & { ssrDiffMaxBytes: number },
 	repo: Did,
 	version: Revspec,
-	fetch: typeof globalThis.fetch,
+	fetch: Fetch,
 	timeoutMs: number
 ): Promise<DiffStat | undefined> => {
 	const signal = AbortSignal.timeout(timeoutMs);

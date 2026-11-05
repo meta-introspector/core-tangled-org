@@ -13,6 +13,7 @@ import {
 	type Nsid
 } from "#lib/api/syntax.ts";
 import { serviceDidForHost } from "#lib/auth/agent.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 export const REPO_TOKEN_MINT_CAPABILITY = capabilityOf("knot-repo-token-mint");
 
@@ -54,13 +55,13 @@ const mintRepoToken = async (
 };
 
 const withRepoToken = (
-	base: typeof globalThis.fetch,
+	base: Fetch,
 	agent: OAuthUserAgent,
 	knot: KnotOrigin,
 	repoDid: Did,
 	spindle: URL,
-	userToken: typeof globalThis.fetch
-): typeof globalThis.fetch => {
+	userToken: Fetch
+): Fetch => {
 	return async (input, init) => {
 		const lxm = nsidFromUrl(input);
 		if (!lxm) return userToken(input, init);
@@ -93,5 +94,7 @@ export const spindleXrpc = async (
 					userToken
 				)
 			: userToken;
-	return new Client({ handler: simpleFetchHandler({ service: origin, fetch: authenticated }) });
+	return new Client({
+		handler: simpleFetchHandler({ service: origin, fetch: authenticated as typeof fetch })
+	});
 };

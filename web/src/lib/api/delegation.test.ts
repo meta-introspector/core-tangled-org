@@ -7,6 +7,7 @@ import {
 	LIST_DELEGATES_NSID
 } from "#lib/api/delegation.ts";
 import metadata from "#lib/oauth-client-metadata.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const makeAgent = () => {
 	const handle = vi.fn<(path: string, init: RequestInit) => Promise<Response>>(async () =>
@@ -19,7 +20,7 @@ const account = { did: "did:plc:org", handle: "org.example", controllerDid: "did
 describe("delegate provisioning", () => {
 	it("mints one method-bound service auth on the user's PDS for the create call", async () => {
 		const { agent, handle } = makeAgent();
-		const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json(account));
+		const fetch = vi.fn<Fetch>(async () => Response.json(account));
 		await expect(
 			provisionDelegate(agent, "org.example", {
 				serviceUrl: "https://gate.example/",
@@ -46,7 +47,7 @@ describe("delegate provisioning", () => {
 		await provisionDelegate(agent, "org.example", {
 			serviceUrl: "https://gate.example:8443",
 			serviceDid: "did:web:tranquil.example",
-			fetch: vi.fn<typeof globalThis.fetch>(async () => Response.json(account))
+			fetch: vi.fn<Fetch>(async () => Response.json(account))
 		});
 		expect(
 			new URL(String(handle.mock.calls[0][0]), "https://pds.example").searchParams.get("aud")
@@ -144,7 +145,7 @@ it("asks older sessions to reauthorize before any account is created", async () 
 	const handle = vi.fn(async () =>
 		Response.json({ error: "InsufficientScope", message: "missing scope" }, { status: 403 })
 	);
-	const fetch = vi.fn<typeof globalThis.fetch>();
+	const fetch = vi.fn<Fetch>();
 	await expect(
 		provisionDelegate(
 			{ handle, sub: "did:plc:alice" } as unknown as OAuthUserAgent,
@@ -167,7 +168,7 @@ describe("controlled organization accounts", () => {
 				grantedAt: "2026-09-09T00:00:00Z"
 			}
 		];
-		const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json({ accounts }));
+		const fetch = vi.fn<Fetch>(async () => Response.json({ accounts }));
 		await expect(
 			listDelegatedAccounts(agent, "did:web:tranquil.example", fetch)
 		).resolves.toEqual(accounts);

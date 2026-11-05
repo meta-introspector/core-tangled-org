@@ -11,6 +11,7 @@ import type { ResourceUri } from "@atcute/lexicons/syntax";
 import type * as OrgTangledFeedGetTimeline from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
 import type * as OrgTangledRepoDefs from "#lib/api/lexicons/types/org/tangled/repo/defs.ts";
 import type * as OrgTangledActorDefs from "#lib/api/lexicons/types/org/tangled/actor/defs.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const PAGE_LIMIT = 50;
 
@@ -109,10 +110,7 @@ export const loadTrendingRepos = async (ctx: BobbinContext) => {
 const ANNOUNCEMENT_TAG = "announcement";
 const ANNOUNCEMENT_COUNT = 3;
 
-export const loadAnnouncements = async (
-	fetch: typeof globalThis.fetch,
-	timeout = 2500
-): Promise<BlogPost[]> => {
+export const loadAnnouncements = async (fetch: Fetch, timeout = 2500): Promise<BlogPost[]> => {
 	const items = await loadBlogFeed(fetch, timeout);
 	if (!items) return [];
 	return items

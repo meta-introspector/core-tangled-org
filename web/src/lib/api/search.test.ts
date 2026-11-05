@@ -4,6 +4,7 @@ import * as v from "@atcute/lexicons/validations";
 import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
 import { fileResultSchema } from "#lib/api/lexicons/types/org/tangled/temp/search/searchCode.ts";
 import { searchCode } from "#lib/api/search.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const NSID = "org.tangled.temp.search.searchCode";
 const BOBBIN_URL = "http://127.0.0.1:8090";
@@ -27,7 +28,7 @@ const makeAgent = (token = "jwt-1") => {
 const mintedParams = (handle: Mock): URLSearchParams =>
 	new URL(String(handle.mock.calls[0][0]), "https://pds.test").searchParams;
 
-const makeCtx = (fetchMock: typeof globalThis.fetch, token = "jwt-1") => {
+const makeCtx = (fetchMock: Fetch, token = "jwt-1") => {
 	const { agent, handle } = makeAgent(token);
 	return { ctx: createBobbinClient({ serviceUrl: BOBBIN_URL, agent, fetch: fetchMock }), handle };
 };
@@ -72,7 +73,7 @@ describe("searchCode", () => {
 	// tells the two apart to decide between the error box and "no results found".
 	it("rejects when bobbin fails", async () => {
 		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
+			.fn<Fetch>()
 			.mockResolvedValue(
 				jsonResponse(
 					{ error: "MethodNotImplemented", message: "code search is not configured" },
@@ -85,9 +86,7 @@ describe("searchCode", () => {
 	});
 
 	it("calls the configured bobbin at the searchCode nsid", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(jsonResponse({ results: [] }));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(jsonResponse({ results: [] }));
 		const { ctx } = makeCtx(fetchMock);
 
 		await searchCode(ctx, { q: "main", limit: 50 });
@@ -109,7 +108,7 @@ describe("searchCode", () => {
 
 	it("hands back bobbin's results and cursor untouched", async () => {
 		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
+			.fn<Fetch>()
 			.mockResolvedValue(jsonResponse({ results: WIRE_RESULTS, cursor: "50" }));
 		const { ctx } = makeCtx(fetchMock);
 
@@ -123,9 +122,7 @@ describe("searchCode", () => {
 
 	// the last page omits the cursor, which is what ends the Load more button
 	it("reports no cursor when bobbin omits one", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(jsonResponse({ results: WIRE_RESULTS }));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(jsonResponse({ results: WIRE_RESULTS }));
 		const { ctx } = makeCtx(fetchMock);
 
 		expect((await searchCode(ctx, { q: "main" })).cursor).toBeUndefined();
@@ -133,9 +130,7 @@ describe("searchCode", () => {
 
 	// the repo scope is the only thing keeping a repo-scoped search off other repos' files
 	it("scopes the search to a repo did when given one", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(jsonResponse({ results: [] }));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(jsonResponse({ results: [] }));
 		const { ctx } = makeCtx(fetchMock);
 
 		await searchCode(ctx, { q: "main", repo: "did:plc:wshs7t2adsemcrrd4snkeqli" });
@@ -146,9 +141,7 @@ describe("searchCode", () => {
 	});
 
 	it("forwards the cursor when asking for the next page", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(jsonResponse({ results: [] }));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(jsonResponse({ results: [] }));
 		const { ctx } = makeCtx(fetchMock);
 
 		await searchCode(ctx, { q: "main", limit: 50, cursor: "50" });
@@ -157,9 +150,7 @@ describe("searchCode", () => {
 	});
 
 	it("mints a token audienced at the bobbin host, scoped to the method", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(jsonResponse({ results: [] }));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(jsonResponse({ results: [] }));
 		const { ctx, handle } = makeCtx(fetchMock, "jwt-abc");
 
 		await searchCode(ctx, { q: "main" });

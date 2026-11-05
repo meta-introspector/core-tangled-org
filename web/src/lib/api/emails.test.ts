@@ -11,6 +11,7 @@ import {
 	type ListEmailItem
 } from "#lib/api/emails.ts";
 import { createDeliberiClient } from "#lib/api/deliberi.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 vi.mock("#lib/auth/agent.ts", () => ({
 	mintServiceAuth: vi.fn(async () => "test-token"),
@@ -25,14 +26,14 @@ const row = (overrides: Partial<ListEmailItem> = {}): ListEmailItem => ({
 	...overrides
 });
 
-const makeCtx = (fetchMock: typeof globalThis.fetch) =>
+const makeCtx = (fetchMock: Fetch) =>
 	createDeliberiClient({
 		deliberiUrl: "https://deliberi.test",
 		agent: {} as unknown as OAuthUserAgent,
 		fetch: fetchMock
 	});
 
-const calledInit = (mock: Mock<typeof globalThis.fetch>) => mock.mock.calls[0][1] as RequestInit;
+const calledInit = (mock: Mock<Fetch>) => mock.mock.calls[0][1] as RequestInit;
 
 const jsonResponse = (body: unknown): Response =>
 	new Response(JSON.stringify(body), {
@@ -43,9 +44,7 @@ const jsonResponse = (body: unknown): Response =>
 describe("listEmails", () => {
 	it("gets the listEmails nsid and parses the email shape", async () => {
 		const item = row({ address: "bob@example.com", verified: false, primary: true });
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(jsonResponse({ emails: [item] }));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(jsonResponse({ emails: [item] }));
 		const out = await listEmails(makeCtx(fetchMock));
 		expect(new URL(String(fetchMock.mock.calls[0][0])).pathname).toBe(
 			"/xrpc/org.tangled.temp.account.listEmails"
@@ -60,9 +59,7 @@ describe.each([
 	["setPrimaryEmail", "setPrimaryEmail", { email: "a@b.co" }]
 ] as const)("%s", (_name, nsid, body) => {
 	it(`posts ${JSON.stringify(body)} to org.tangled.temp.account.${nsid}`, async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(new Response("", { status: 200 }));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(new Response("", { status: 200 }));
 		const ctx = makeCtx(fetchMock);
 
 		if (nsid === "addEmail") await addEmail(ctx, body.email);
@@ -81,7 +78,7 @@ describe.each([
 describe("verifyEmailByToken", () => {
 	it("posts the token to the open verifyEmail endpoint without auth", async () => {
 		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
+			.fn<Fetch>()
 			.mockResolvedValue(jsonResponse({ email: "alice@example.com" }));
 		const out = await verifyEmailByToken("https://deliberi.test", "abc123", fetchMock);
 		expect(out.email).toBe("alice@example.com");
@@ -94,18 +91,14 @@ describe("verifyEmailByToken", () => {
 	});
 
 	it("classifies a 400 as an invalid link", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(new Response("nope", { status: 400 }));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(new Response("nope", { status: 400 }));
 		await expect(
 			verifyEmailByToken("https://deliberi.test", "bad", fetchMock)
 		).rejects.toMatchObject({ kind: "invalid" });
 	});
 
 	it("classifies a 5xx as an unavailable service", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(new Response("boom", { status: 500 }));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(new Response("boom", { status: 500 }));
 		await expect(
 			verifyEmailByToken("https://deliberi.test", "bad", fetchMock)
 		).rejects.toMatchObject({ kind: "unavailable" });

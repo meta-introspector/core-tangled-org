@@ -9,6 +9,7 @@ import {
 	fetchReposPage,
 	fetchStarredPage
 } from "#lib/components/profile/pages.ts";
+import type { Fetch } from "#lib/fetch.ts";
 const enriched = () => Response.json({ output: { items: [], hits: [] }, data: {} });
 
 const bobDoc = { did: "did:plc:bob", handle: "bob.test" };
@@ -49,7 +50,7 @@ interface StarredFixture {
 }
 
 const starredContext = ({ stars, strings = {}, repos = [], data = {} }: StarredFixture) => {
-	const fetchMock = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input, init) => {
+	const fetchMock = vi.fn<Fetch>().mockImplementation(async (input, init) => {
 		const url = new URL(String(input instanceof Request ? input.url : input));
 		if (url.pathname === "/xrpc/org.tangled.string.getString") {
 			const uri = url.searchParams.get("uri") ?? "";
@@ -78,7 +79,7 @@ describe("fetchStarredPage", () => {
 	it("fills a page past stars whose repo is gone", async () => {
 		const ids = Array.from({ length: 70 }, (_, index) => `r${index}`);
 		const gone = new Set(["r5", "r40"]);
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockImplementation(async (_, init) => {
+		const fetchMock = vi.fn<Fetch>().mockImplementation(async (_, init) => {
 			const { xrpc, params } = JSON.parse(String(init?.body)) as {
 				xrpc: string;
 				params: { offset?: number; limit: number; dids?: string[] };
@@ -118,7 +119,7 @@ describe("fetchStarredPage", () => {
 	});
 
 	it("only requests minidocs for string URI subjects", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			Response.json({
 				output: { items: [] },
 				data: {}
@@ -247,7 +248,7 @@ describe("fetchStarredPage", () => {
 
 	it("targets repo views and owner minidocs independently", async () => {
 		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
+			.fn<Fetch>()
 			.mockResolvedValueOnce(
 				Response.json({
 					output: {
@@ -291,7 +292,7 @@ describe("fetchStarredPage", () => {
 		[undefined, "items[].uri"],
 		["needle", "hits[].uri"]
 	])("targets repo views for list/search results", async (q, expectedTarget) => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(enriched());
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(enriched());
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
 		await fetchReposPage(ctx, {
@@ -316,7 +317,7 @@ describe("fetchStarredPage", () => {
 		[{}, null],
 		[undefined, undefined]
 	])("fills repo cards from hydrated views", async (viewer, viewerStarRkey) => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			Response.json({
 				output: {
 					items: [
@@ -369,7 +370,7 @@ describe("fetchStarredPage", () => {
 		["followers" as const, "items[].uri"],
 		["following" as const, "items[].subject"]
 	])("targets %s identities and stats", async (direction, expectedTarget) => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(enriched());
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(enriched());
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
 		await fetchPeoplePage(ctx, {
@@ -386,7 +387,7 @@ describe("fetchStarredPage", () => {
 	});
 
 	it("does not retry missing enriched identities", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			Response.json({
 				output: {
 					items: [
@@ -423,7 +424,7 @@ describe("fetchStarredPage", () => {
 			mimeType: "image/png",
 			size: 10
 		};
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
+		const fetchMock = vi.fn<Fetch>().mockImplementation(async (input) => {
 			const url = new URL(String(input instanceof Request ? input.url : input));
 			if (url.pathname !== "/xrpc/org.tangled.actor.getProfiles") {
 				return Response.json({ output: { items: follows }, data: {} });
@@ -446,7 +447,7 @@ describe("fetchStarredPage", () => {
 	});
 
 	it("leaves the avatar unknown when the profile records could not be read", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
+		const fetchMock = vi.fn<Fetch>().mockImplementation(async (input) => {
 			const url = new URL(String(input instanceof Request ? input.url : input));
 			if (url.pathname === "/xrpc/org.tangled.actor.getProfiles") {
 				return new Response("down", { status: 500 });
@@ -471,9 +472,7 @@ describe("fetchStarredPage", () => {
 	});
 
 	it("targets repo dids for both pinned repo queries", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockImplementation(async () => enriched());
+		const fetchMock = vi.fn<Fetch>().mockImplementation(async () => enriched());
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
 		await fetchPinned(ctx, {
@@ -500,7 +499,7 @@ describe("fetchStarredPage", () => {
 	});
 
 	it("deduplicates repos returned by fetchReposPage by repoKey", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			Response.json({
 				output: {
 					items: [
@@ -547,7 +546,7 @@ describe("fetchStarredPage", () => {
 
 describe("fetchProfileActivity", () => {
 	it("maps one hydrated Bobbin response into the profile view model", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			Response.json({
 				months: [
 					{
@@ -673,7 +672,7 @@ describe("fetchForksPage", () => {
 	const forkUri = "at://did:plc:fork/org.tangled.repo.manifest/self";
 
 	it("lists forks of a repo did with the fork owner's handle and counts", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			Response.json({
 				output: {
 					items: [
@@ -732,7 +731,7 @@ describe("fetchForksPage", () => {
 	});
 
 	it("names a fork's owner by did when bobbin has no handle for them", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			Response.json({
 				output: {
 					items: [
@@ -763,7 +762,7 @@ describe("fetchForksPage", () => {
 
 	it("is empty for a repo nobody forked", async () => {
 		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
+			.fn<Fetch>()
 			.mockResolvedValue(Response.json({ output: { items: [], total: 0 }, data: {} }));
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 

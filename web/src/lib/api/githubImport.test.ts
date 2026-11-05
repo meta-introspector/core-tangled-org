@@ -14,6 +14,7 @@ import {
 	invalidateGitHubAccount,
 	validateGitHubRepoUrl
 } from "#lib/api/githubImport.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const mockCreateMigrationTask = vi.fn();
 vi.mock("#lib/api/migrator.ts", async (importOriginal) => {
@@ -393,7 +394,7 @@ describe("importGitHubProfile", () => {
 	});
 
 	it("preserves existing PDS profile fields and passes swapRecord CID to putRecord", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			new Response(new Uint8Array([1, 2, 3]), {
 				status: 200,
 				headers: { "content-type": "image/png" }
@@ -455,7 +456,7 @@ describe("importGitHubProfile", () => {
 	});
 
 	it("regression: a failed profile read never writes or blanks the profile", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			new Response(new Uint8Array([1, 2, 3]), {
 				status: 200,
 				headers: { "content-type": "image/png" }
@@ -487,7 +488,7 @@ describe("importGitHubProfile", () => {
 	});
 
 	it("creates an absent profile without overwriting a concurrent creation", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			new Response(new Uint8Array([1, 2, 3]), {
 				status: 200,
 				headers: { "content-type": "image/png" }
@@ -649,7 +650,7 @@ describe("importGitHubProfile", () => {
 
 	it("executes best-effort independent operations when multiple options are selected", async () => {
 		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
+			.fn<Fetch>()
 			.mockResolvedValue(new Response("Internal error", { status: 500 }));
 
 		mockRpcCall.mockResolvedValue({ ok: true, data: { records: [] } });
@@ -758,7 +759,7 @@ describe("fetchGitHubAccount", () => {
 		repos: []
 	});
 	const fetcherOf = () => {
-		const fetcher = vi.fn<typeof globalThis.fetch>();
+		const fetcher = vi.fn<Fetch>();
 		return fetcher;
 	};
 

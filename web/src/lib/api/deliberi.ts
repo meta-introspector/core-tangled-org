@@ -3,6 +3,7 @@ import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
 import { buildUrl, toResponseError } from "#lib/api/_request.ts";
 import type { QueryValue, XrpcRequestInit } from "#lib/api/client.ts";
 import type { Did, Nsid } from "#lib/api/syntax.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 // Authenticated client for deliberi's org.tangled.temp.* xrpc methods.
 // Calls are authed with an atproto service-auth jwt: the browser mints a
@@ -12,13 +13,13 @@ export interface DeliberiContext {
 	readonly serviceUrl: string;
 	readonly aud: Did;
 	readonly agent: OAuthUserAgent;
-	readonly fetch: typeof globalThis.fetch;
+	readonly fetch: Fetch;
 }
 
 export interface CreateDeliberiOptions {
 	deliberiUrl: string;
 	agent: OAuthUserAgent;
-	fetch?: typeof globalThis.fetch;
+	fetch?: Fetch;
 }
 
 export const createDeliberiClient = ({

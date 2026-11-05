@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { signupNewsletter } from "#lib/api/newsletter.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const respond = (status: number, body?: unknown) =>
 	vi
-		.fn<typeof fetch>()
+		.fn<Fetch>()
 		.mockResolvedValue(
 			body === undefined ? new Response("", { status }) : Response.json(body, { status })
 		);
@@ -35,7 +36,7 @@ describe("signupNewsletter", () => {
 			signupNewsletter(
 				"https://deliberi.test",
 				"a@b.co",
-				vi.fn<typeof fetch>().mockRejectedValue(new TypeError("offline"))
+				vi.fn<Fetch>().mockRejectedValue(new TypeError("offline"))
 			)
 		).rejects.toThrow("Couldn't sign you up. Try again later.");
 	});

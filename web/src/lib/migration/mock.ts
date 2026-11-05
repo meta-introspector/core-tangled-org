@@ -1,5 +1,6 @@
 import type { MiniDoc } from "#lib/api/identity.ts";
 import { buildRepoCar } from "#lib/migration/repoCar.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const STARS = 230;
 const CREATED_AT = "2026-01-01T00:00:00.000Z";
@@ -33,7 +34,7 @@ const mockRecords = (did: string) => [
 	}))
 ];
 
-export const mockLiarFetch: typeof globalThis.fetch = async (input) => {
+export const mockLiarFetch: Fetch = async (input) => {
 	const request = new URL(input instanceof Request ? input.url : String(input));
 	if (request.pathname === "/xrpc/org.tangled.foster.unmarkLiarAccount") {
 		return new Response(null, { status: 200 });
@@ -54,7 +55,7 @@ export const mockLiarFetch: typeof globalThis.fetch = async (input) => {
 export const mockHydrantDoc = async (
 	doc: MiniDoc,
 	liarPdsUrl: string,
-	fetch: typeof globalThis.fetch
+	fetch: Fetch
 ): Promise<MiniDoc> => {
 	if (!doc.pds) return doc;
 	const url = new URL("/xrpc/com.atproto.repo.getRecord", doc.pds);

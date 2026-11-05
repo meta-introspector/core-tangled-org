@@ -5,6 +5,7 @@ import {
 	initialOf,
 	loadLiveActivity
 } from "#lib/components/landing/hero/activity.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const repo = (owner: string, slug: string) => ({
 	did: `did:plc:repo-${slug}`,
@@ -124,7 +125,7 @@ describe("loadLiveActivity", () => {
 	const ctxWith = (fetch: (url: string | URL) => Promise<Response>) =>
 		createBobbinClient({
 			serviceUrl: "https://bobbin.test",
-			fetch: fetch as unknown as typeof globalThis.fetch
+			fetch: fetch as unknown as Fetch
 		});
 
 	it("reads only the bobbin's timeline", async () => {

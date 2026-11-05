@@ -20,6 +20,7 @@
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Field from "#lib/components/ui/Field.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
+	import type { Fetch } from "#lib/fetch.ts";
 
 	export type UrlMigration =
 		| { status: "idle" }
@@ -36,7 +37,7 @@
 	interface Props {
 		knots: readonly string[] | Promise<readonly string[]>;
 		migratorUrl: string;
-		fetcher?: typeof fetch;
+		fetcher?: Fetch;
 		migration?: UrlMigration;
 	}
 

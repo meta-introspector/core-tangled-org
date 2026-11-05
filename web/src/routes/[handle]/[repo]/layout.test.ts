@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { load } from "#routes/[handle]/[repo]/+layout.server.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const OWNER_DID = "did:plc:epbi6paber3mxm7237xkwvj5";
 
@@ -15,7 +16,7 @@ const loadRepo = async (handle: string) => {
 		params: { handle: OWNER_DID, repo: "proposal" },
 		isDataRequest: false,
 		request: new Request("http://web.test"),
-		fetch: vi.fn<typeof fetch>().mockImplementation(async (input) => {
+		fetch: vi.fn<Fetch>().mockImplementation(async (input) => {
 			const url = String(input);
 			if (url.includes("resolveMiniDoc")) return json({ did: OWNER_DID, handle });
 			if (url.includes("getRepoByName")) {

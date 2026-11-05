@@ -1,5 +1,7 @@
+import type { Fetch } from "#lib/fetch.ts";
+
 export const fetchJson = async <T>(
-	fetch: typeof globalThis.fetch,
+	fetch: Fetch,
 	url: string,
 	timeout: number
 ): Promise<T | null> => {

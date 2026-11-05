@@ -2,6 +2,7 @@ import { fromUint8Array } from "@atcute/repo";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { jsonGet, rawGet } from "#lib/api/_request.ts";
 import { nsidOf, recordKeyOf, type Nsid, type Rkey } from "#lib/api/syntax.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const IMPORT_PREFIX = "org.tangled.";
 
@@ -14,7 +15,7 @@ export interface LiarRecord {
 export const fetchLiarRepo = async (
 	liarPdsUrl: string,
 	did: string,
-	{ fetch, signal }: { fetch?: typeof globalThis.fetch; signal?: AbortSignal } = {}
+	{ fetch, signal }: { fetch?: Fetch; signal?: AbortSignal } = {}
 ): Promise<ReadableStream<Uint8Array>> => {
 	const ctx = createBobbinClient({ serviceUrl: liarPdsUrl, fetch });
 	const response = await rawGet(ctx, "com.atproto.sync.getRepo", { did }, { signal });
@@ -25,7 +26,7 @@ export const fetchLiarRepo = async (
 export const listLiarBlobs = async (
 	liarPdsUrl: string,
 	did: string,
-	{ fetch, signal }: { fetch?: typeof globalThis.fetch; signal?: AbortSignal } = {}
+	{ fetch, signal }: { fetch?: Fetch; signal?: AbortSignal } = {}
 ): Promise<string[]> => {
 	const ctx = createBobbinClient({ serviceUrl: liarPdsUrl, fetch });
 	const cids: string[] = [];
@@ -54,7 +55,7 @@ export const fetchLiarBlob = async (
 	liarPdsUrl: string,
 	did: string,
 	cid: string,
-	{ fetch, signal }: { fetch?: typeof globalThis.fetch; signal?: AbortSignal } = {}
+	{ fetch, signal }: { fetch?: Fetch; signal?: AbortSignal } = {}
 ): Promise<Blob> => {
 	const ctx = createBobbinClient({ serviceUrl: liarPdsUrl, fetch });
 	const response = await rawGet(ctx, "com.atproto.sync.getBlob", { did, cid }, { signal });

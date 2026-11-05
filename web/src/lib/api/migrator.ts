@@ -19,6 +19,7 @@ import { mainSchema as getTaskSchema } from "#lib/api/lexicons/types/org/tangled
 import { mainSchema as listTasksSchema } from "#lib/api/lexicons/types/org/tangled/temp/migrator/listTasks.ts";
 import type { $output as ListTasksOutput } from "#lib/api/lexicons/types/org/tangled/temp/migrator/listTasks.ts";
 import { mainSchema as retryJobSchema } from "#lib/api/lexicons/types/org/tangled/temp/migrator/retryJob.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const CREATE_TASK = nsidOf(createTaskSchema.nsid);
 const GET_TASK = getTaskSchema.nsid;
@@ -100,7 +101,7 @@ const extractGrantError = (
 
 interface CreateMigrationTaskOptions {
 	signal?: AbortSignal;
-	fetch?: typeof globalThis.fetch;
+	fetch?: Fetch;
 }
 
 export const createMigrationTask = async (

@@ -3,6 +3,7 @@ import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
 import { buildUrl, toResponseError } from "#lib/api/_request.ts";
 import type { QueryValue, XrpcRequestInit } from "#lib/api/client.ts";
 import type { Did, Nsid } from "#lib/api/syntax.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 // Authenticated client for the go appview's org.tangled.temp.* xrpc methods.
 // Unlike bobbin (public reads) and the pds (record writes), these are authed
@@ -13,13 +14,13 @@ export interface AppviewContext {
 	readonly serviceUrl: string;
 	readonly aud: Did;
 	readonly agent: OAuthUserAgent;
-	readonly fetch: typeof globalThis.fetch;
+	readonly fetch: Fetch;
 }
 
 export interface CreateAppviewOptions {
 	apiUrl: string;
 	agent: OAuthUserAgent;
-	fetch?: typeof globalThis.fetch;
+	fetch?: Fetch;
 }
 
 export const createAppviewClient = ({

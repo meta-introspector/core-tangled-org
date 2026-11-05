@@ -18,6 +18,7 @@ import {
 	MigrationGrantRequired
 } from "#lib/api/migrator.ts";
 import type { MigrationTask } from "#lib/api/migrator.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const agent = {
 	sub: "did:plc:alice" as Did
@@ -33,40 +34,38 @@ describe("migrator client", () => {
 	const host = "https://migrator.test";
 
 	it("createMigrationTask posts to broker with minted auth and parses response", async () => {
-		const customFetch: typeof fetch = vi.fn(
-			async (input: RequestInfo | URL, init?: RequestInit) => {
-				const url =
-					typeof input === "string"
-						? input
-						: input instanceof Request
-							? input.url
-							: input.href;
-				expect(url).toBe("/_internal/github/migrator/createTask");
-				expect(init?.method).toBe("POST");
-				expect(new Headers(init?.headers).get("authorization")).toBe(
-					"Bearer mock-token-for-did:web:migrator.test-org.tangled.temp.migrator.createTask"
-				);
-				return new Response(
-					JSON.stringify({
-						id: "task-1",
-						ownerDid: "did:plc:alice",
-						createdAt: new Date().toISOString(),
-						jobs: [
-							{
-								id: "job-1",
-								name: "repo",
-								knotDid: "did:web:knot.test",
-								sourceUrl: "https://github.com/a/b",
-								status: "queued",
-								attempts: 0,
-								private: false
-							}
-						]
-					}),
-					{ status: 200, headers: { "content-type": "application/json" } }
-				);
-			}
-		);
+		const customFetch: Fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+			const url =
+				typeof input === "string"
+					? input
+					: input instanceof Request
+						? input.url
+						: input.href;
+			expect(url).toBe("/_internal/github/migrator/createTask");
+			expect(init?.method).toBe("POST");
+			expect(new Headers(init?.headers).get("authorization")).toBe(
+				"Bearer mock-token-for-did:web:migrator.test-org.tangled.temp.migrator.createTask"
+			);
+			return new Response(
+				JSON.stringify({
+					id: "task-1",
+					ownerDid: "did:plc:alice",
+					createdAt: new Date().toISOString(),
+					jobs: [
+						{
+							id: "job-1",
+							name: "repo",
+							knotDid: "did:web:knot.test",
+							sourceUrl: "https://github.com/a/b",
+							status: "queued",
+							attempts: 0,
+							private: false
+						}
+					]
+				}),
+				{ status: 200, headers: { "content-type": "application/json" } }
+			);
+		});
 
 		const task = await createMigrationTask(
 			agent,
@@ -88,7 +87,7 @@ describe("migrator client", () => {
 	});
 
 	it("createMigrationTask maps 428 to MigrationGrantRequired with startUrl", async () => {
-		const customFetch: typeof fetch = vi.fn(async () => {
+		const customFetch: Fetch = vi.fn(async () => {
 			return new Response(
 				JSON.stringify({
 					error: "GrantRequired",
@@ -314,7 +313,7 @@ describe("grant return path", () => {
 				search: "?oauth_error=grant_failed&page=2"
 			}
 		});
-		const customFetch: typeof fetch = vi.fn(
+		const customFetch: Fetch = vi.fn(
 			async () =>
 				new Response(JSON.stringify({ error: "GrantRequired", message: "grant needed" }), {
 					status: 428,

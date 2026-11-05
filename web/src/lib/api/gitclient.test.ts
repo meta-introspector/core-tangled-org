@@ -10,6 +10,7 @@ import {
 	tags,
 	tree
 } from "#lib/api/gitclient.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const config = { bobbinUrl: "https://bobbin.example" };
 const repo = {
@@ -55,14 +56,12 @@ describe("requireGit", () => {
 });
 
 describe("endpoint routing", () => {
-	const mirrorTarget = (fetchMock: typeof globalThis.fetch) => gitTarget(config, repo, fetchMock);
-	const calledUrl = (fetchMock: ReturnType<typeof vi.fn<typeof globalThis.fetch>>, call = 0) =>
+	const mirrorTarget = (fetchMock: Fetch) => gitTarget(config, repo, fetchMock);
+	const calledUrl = (fetchMock: ReturnType<typeof vi.fn<Fetch>>, call = 0) =>
 		new URL(String(fetchMock.mock.calls[call][0]));
 
 	it("sends log to the mirror's listCommitsByRef keyed by DID, skip intact", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(jsonResponse({ commits: [] }));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(jsonResponse({ commits: [] }));
 
 		await log(mirrorTarget(fetchMock), { ref: "main", limit: 10, skip: 20 });
 
@@ -75,9 +74,7 @@ describe("endpoint routing", () => {
 	});
 
 	it("sends tree to bobbin's getTree with the path param", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(jsonResponse({ entries: [] }));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(jsonResponse({ entries: [] }));
 
 		await tree(mirrorTarget(fetchMock), { ref: "main", path: "src/lib" });
 
@@ -90,7 +87,7 @@ describe("endpoint routing", () => {
 
 	it("sends branches and tags to the list endpoints on the mirror", async () => {
 		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
+			.fn<Fetch>()
 			.mockImplementation(() => Promise.resolve(jsonResponse({ branches: [], tags: [] })));
 		const target = mirrorTarget(fetchMock);
 
@@ -103,7 +100,7 @@ describe("endpoint routing", () => {
 
 	it("routes single-tag reads to getRef on the mirror", async () => {
 		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
+			.fn<Fetch>()
 			.mockImplementation(() => Promise.resolve(jsonResponse({})));
 
 		await tag(mirrorTarget(fetchMock), "v1.0.0");

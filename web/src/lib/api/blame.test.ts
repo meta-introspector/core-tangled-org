@@ -2,6 +2,7 @@ import type { Did } from "@atcute/lexicons/syntax";
 import { describe, expect, it, vi } from "vitest";
 import { blameFor, hydrateBlameAuthors } from "#lib/api/blame.ts";
 import { createBobbinClient } from "#lib/api/client.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const REPO_DID = "did:plc:repo" as Did;
 
@@ -22,7 +23,7 @@ const mirrorResponse = (body: {
 	runs: Array<Record<string, unknown>>;
 }): Response => jsonResponse({ commit: "abc123", ...body });
 
-const makeCtx = (fetchMock: typeof globalThis.fetch) =>
+const makeCtx = (fetchMock: Fetch) =>
 	createBobbinClient({ serviceUrl: "https://bobbin.example", fetch: fetchMock });
 
 const blameCall = (ctx: ReturnType<typeof makeCtx>) =>
@@ -30,7 +31,7 @@ const blameCall = (ctx: ReturnType<typeof makeCtx>) =>
 
 describe("blameFor", () => {
 	it("requests knotmirror getBlame and maps its one-based runs", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			mirrorResponse({
 				commits: [
 					{
@@ -69,7 +70,7 @@ describe("blameFor", () => {
 	});
 
 	it("keeps only the subject of the mirror's full commit message", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			mirrorResponse({
 				commits: [
 					{
@@ -93,9 +94,7 @@ describe("blameFor", () => {
 	});
 
 	it("propagates mirror errors that are not a mirror miss", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(errorResponse(500, "InternalError"));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(errorResponse(500, "InternalError"));
 		const ctx = makeCtx(fetchMock);
 
 		await expect(blameCall(ctx)).rejects.toThrow("InternalError");
@@ -108,7 +107,7 @@ describe("blameFor", () => {
 			message: "add main",
 			author: { name: "alice", email: "alice@tangled.org", when: "2026-06-01T12:30:00Z" }
 		};
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			mirrorResponse({
 				commits: [commit, commit],
 				runs: [{ start: 1, count: 1, commit: "abc123" }]
@@ -121,7 +120,7 @@ describe("blameFor", () => {
 
 	it("rejects runs that reference missing commits", async () => {
 		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
+			.fn<Fetch>()
 			.mockResolvedValue(
 				mirrorResponse({ commits: [], runs: [{ start: 1, count: 1, commit: "abc123" }] })
 			);
@@ -131,7 +130,7 @@ describe("blameFor", () => {
 	});
 
 	it("rejects non-contiguous run tables", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			mirrorResponse({
 				commits: [
 					{
@@ -169,7 +168,7 @@ describe("hydrateBlameAuthors", () => {
 				}
 			}
 		}));
-		const fetchMock = vi.fn<typeof globalThis.fetch>(async (input) => {
+		const fetchMock = vi.fn<Fetch>(async (input) => {
 			const url = new URL(String(input));
 			const did = url.searchParams.get("identifier")!;
 			return jsonResponse({ did, handle: `${did.slice("did:plc:".length)}.example` });

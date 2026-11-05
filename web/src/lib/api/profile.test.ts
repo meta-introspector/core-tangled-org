@@ -4,9 +4,10 @@ import { createBobbinClient } from "#lib/api/client.ts";
 import { FOLLOW_VIEWER, STAR_VIEWER } from "#lib/api/descriptors.ts";
 import { TYPE_VIEWER } from "#lib/api/enrich.ts";
 import { ensureProfile, getTrendingWithViewerState, hasProfile } from "#lib/api/profile.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 it("gets viewer-neutral trending data with relationship state in the enrichment sidecar", async () => {
-	const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+	const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 		new Response(JSON.stringify({ output: { people: [], repos: [] }, data: {} }), {
 			status: 200,
 			headers: { "content-type": "application/json" }

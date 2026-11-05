@@ -8,10 +8,11 @@ import { didFromUri } from "#lib/api/uri.ts";
 import { getConfig } from "#lib/server/config.ts";
 import { capture } from "#lib/server/posthog.ts";
 import { resolveRepoViewFromParams } from "#lib/server/repo.ts";
+import type { Fetch } from "#lib/fetch.ts";
 interface GitEvent<Params> {
 	params: Params;
 	url: URL;
-	fetch: typeof fetch;
+	fetch: Fetch;
 	platform?: App.Platform;
 }
 

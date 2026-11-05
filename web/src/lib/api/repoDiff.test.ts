@@ -11,6 +11,7 @@ import {
 	resolveChange
 } from "#lib/api/repoDiff.ts";
 import { emptyTreeOid, type MirrorFileDiff } from "#lib/api/knotmirror.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const src = (path: string, extra: Partial<MirrorFileDiff["lhsSrc"]> = {}) => ({
 	path,
@@ -38,7 +39,7 @@ const diffSpec = { kind: "diff", repo: REPO, version: { base: "base", head: "hea
 // contents keyed by `<ref>:<path>`, so each side can differ
 const harness = (diffs: MirrorFileDiff[], contents: Record<string, string>) => {
 	const calls: string[] = [];
-	const fetchMock = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
+	const fetchMock = vi.fn<Fetch>().mockImplementation(async (input) => {
 		const url = new URL(String(input));
 		calls.push(url.pathname);
 		if (url.pathname.endsWith("temp2.getDiff") || url.pathname.endsWith("temp2.getInterdiff")) {
@@ -409,7 +410,7 @@ describe("loadDiffStat", () => {
 	];
 
 	it("counts the files and lines of the diff", async () => {
-		const fetch = vi.fn<typeof globalThis.fetch>(async () => json({ diffs }));
+		const fetch = vi.fn<Fetch>(async () => json({ diffs }));
 		await expect(loadDiffStat(config, REPO, version, fetch, 1000)).resolves.toEqual({
 			insertions: 2,
 			deletions: 1,
@@ -419,14 +420,14 @@ describe("loadDiffStat", () => {
 	});
 
 	it("gives up on a diff over the byte cap", async () => {
-		const fetch = vi.fn<typeof globalThis.fetch>(async () => json({ diffs }));
+		const fetch = vi.fn<Fetch>(async () => json({ diffs }));
 		await expect(
 			loadDiffStat({ ...config, ssrDiffMaxBytes: 16 }, REPO, version, fetch, 1000)
 		).resolves.toBeUndefined();
 	});
 
 	it("gives up on a diff slower than its time budget", async () => {
-		const fetch = vi.fn<typeof globalThis.fetch>(
+		const fetch = vi.fn<Fetch>(
 			(_, init) =>
 				new Promise((_, reject) =>
 					init?.signal?.addEventListener("abort", () => reject(init.signal?.reason))
@@ -436,9 +437,7 @@ describe("loadDiffStat", () => {
 	});
 
 	it("gives up when the mirror fails", async () => {
-		const fetch = vi.fn<typeof globalThis.fetch>(
-			async () => new Response("no", { status: 500 })
-		);
+		const fetch = vi.fn<Fetch>(async () => new Response("no", { status: 500 }));
 		await expect(loadDiffStat(config, REPO, version, fetch, 1000)).resolves.toBeUndefined();
 	});
 });

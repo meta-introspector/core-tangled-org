@@ -2,12 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import type { Did } from "@atcute/lexicons/syntax";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { NO_ACCESS, resolveRepoAccess } from "#lib/api/access.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const owner = "did:plc:owner" as Did;
 const repoDid = "did:plc:repo" as Did;
 
 const bobbin = (items: { subject: string }[]) => {
-	const fetch = vi.fn<typeof globalThis.fetch>(
+	const fetch = vi.fn<Fetch>(
 		async () =>
 			new Response(JSON.stringify({ items }), {
 				status: 200,

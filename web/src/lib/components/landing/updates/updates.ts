@@ -1,6 +1,7 @@
 import { loadBlogFeed, type BlogFeedItem } from "#lib/blog.ts";
 import type { BobbinContext } from "#lib/api/client.ts";
 import { resolveMiniDoc } from "#lib/api/identity.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 interface Image {
 	src: string;
@@ -94,10 +95,7 @@ export const fromBlogFeed = (items: BlogFeedItem[], count = LIVE_COUNT): Update[
 		image: item.image ? { src: item.image, alt: "" } : undefined
 	}));
 
-export async function loadLiveUpdates(
-	fetch: typeof globalThis.fetch,
-	timeout = 2500
-): Promise<Update[] | null> {
+export async function loadLiveUpdates(fetch: Fetch, timeout = 2500): Promise<Update[] | null> {
 	const items = await loadBlogFeed(fetch, timeout);
 	return items && fromBlogFeed(items);
 }

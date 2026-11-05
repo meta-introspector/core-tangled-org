@@ -5,6 +5,7 @@ import oauthMetadata from "#lib/oauth-client-metadata.ts";
 import { missingPermissions } from "#lib/auth/scopes.ts";
 import type { Did, Nsid } from "@atcute/lexicons/syntax";
 import type * as Invite from "#lib/api/invite.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const agent = { sub: "did:plc:limpet" } as unknown as OAuthUserAgent;
 const KNOT = "knot.example.com";
@@ -26,7 +27,7 @@ const load = async (respond: () => Response) => {
 	const fetch = (async (input: URL | RequestInfo, init?: RequestInit) => {
 		calls.push({ url: String(input), init: init ?? {} });
 		return respond();
-	}) as typeof globalThis.fetch;
+	}) as Fetch;
 	return { invite, minted, calls, fetch };
 };
 

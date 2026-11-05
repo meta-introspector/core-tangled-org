@@ -12,9 +12,10 @@ import {
 	showsOnboardingNudge,
 	startOnboarding
 } from "#lib/api/preferences.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const serving = (body: unknown) =>
-	vi.fn<typeof globalThis.fetch>(
+	vi.fn<Fetch>(
 		async () =>
 			new Response(JSON.stringify(body), {
 				status: 200,
@@ -55,7 +56,7 @@ describe("getPreferences", () => {
 	});
 
 	it("a failed read throws instead of looking like an empty account", async () => {
-		const fetch = vi.fn<typeof globalThis.fetch>(
+		const fetch = vi.fn<Fetch>(
 			async () =>
 				new Response(JSON.stringify({ error: "InternalServerError" }), { status: 500 })
 		);
@@ -98,7 +99,7 @@ describe("editSavedServices", () => {
 				}
 			]
 		};
-		const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+		const fetch = vi.fn<Fetch>(async (input, init) => {
 			if (String(input).endsWith("putPreferences")) {
 				const body = JSON.parse(String(init?.body)) as typeof stored;
 				sent.push(body);
@@ -142,9 +143,7 @@ describe("editSavedServices", () => {
 	});
 
 	it("never writes when the read fails", async () => {
-		const fetch = vi.fn<typeof globalThis.fetch>(
-			async () => new Response(null, { status: 503 })
-		);
+		const fetch = vi.fn<Fetch>(async () => new Response(null, { status: 503 }));
 		const { ctx } = contextFor(null, fetch);
 
 		await expect(editSavedServices(ctx, "knots", (hosts) => hosts)).rejects.toThrow();
@@ -169,7 +168,7 @@ describe("onboarding state", () => {
 	const pocket = (preferences: unknown[]) => {
 		const sent: { preferences: unknown[] }[] = [];
 		let stored = { preferences };
-		const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+		const fetch = vi.fn<Fetch>(async (input, init) => {
 			if (String(input).endsWith("putPreferences")) {
 				stored = JSON.parse(String(init?.body)) as typeof stored;
 				sent.push(stored);
@@ -241,7 +240,7 @@ describe("recents", () => {
 	} as const;
 	const pocket = (body: unknown, status = 200) => {
 		const sent: { preferences: unknown[] }[] = [];
-		const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+		const fetch = vi.fn<Fetch>(async (input, init) => {
 			if (String(input).endsWith("putPreferences")) {
 				body = JSON.parse(String(init?.body));
 				sent.push(body as (typeof sent)[number]);
@@ -309,7 +308,7 @@ describe("compare-and-swap writes", () => {
 		const requests: string[] = [];
 		const swapRevs: unknown[] = [];
 		const hooks = new Map<number, () => void>();
-		const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+		const fetch = vi.fn<Fetch>(async (input, init) => {
 			hooks.get(requests.length)?.();
 			if (String(input).endsWith("putPreferences")) {
 				requests.push("put");

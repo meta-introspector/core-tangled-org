@@ -9,6 +9,7 @@ import {
 	sourceBranchChoices
 } from "#lib/api/pullCompose.ts";
 import type { BranchSummary } from "#lib/api/repo.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const branch = (name: string, when?: string, isDefault = false): BranchSummary => ({
 	name,
@@ -151,7 +152,7 @@ describe("loadCompose", () => {
 	const signature = { name: "alice", email: "alice@example.com", when: "2026-01-01T00:00:00Z" };
 
 	it("compares a fork branch against the same-named upstream branch by commit id", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>(async (input) => {
+		const fetchMock = vi.fn<Fetch>(async (input) => {
 			const url = new URL(String(input));
 			const param = (name: string) => url.searchParams.get(name);
 			switch (url.pathname.replace(/^\/xrpc\//, "")) {

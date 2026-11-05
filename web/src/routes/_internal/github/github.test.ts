@@ -13,6 +13,7 @@ import {
 	pkceChallenge,
 	seal
 } from "#lib/server/github/index.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const secret = "test-only-session-secret";
 const did = "did:plc:alice";
@@ -34,7 +35,7 @@ const fixture = (path: string, initial: Record<string, string> = {}) => {
 		})
 	};
 	const url = new URL(path, "https://tangled.test");
-	const fetch = vi.fn<typeof globalThis.fetch>();
+	const fetch = vi.fn<Fetch>();
 	const event = {
 		url,
 		request: new Request(url),

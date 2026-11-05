@@ -6,14 +6,13 @@ import {
 	resendSignup,
 	SignupError
 } from "#lib/api/signup.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
-const calledInit = (mock: Mock<typeof globalThis.fetch>) => mock.mock.calls[0][1] as RequestInit;
+const calledInit = (mock: Mock<Fetch>) => mock.mock.calls[0][1] as RequestInit;
 
 describe("beginSignup", () => {
 	it("posts email and turnstile token to the beginSignup nsid without auth", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(new Response("", { status: 200 }));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(new Response("", { status: 200 }));
 		await beginSignup("https://deliberi.test", "alice@example.com", "turnstile-123", fetchMock);
 
 		expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -29,7 +28,7 @@ describe("beginSignup", () => {
 	});
 
 	it("surfaces the server's error message", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			new Response(
 				JSON.stringify({
 					error: "EmailAlreadyRegistered",
@@ -47,9 +46,7 @@ describe("beginSignup", () => {
 	});
 
 	it("falls back to the status when the body is not an xrpc error", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(new Response("nope", { status: 409 }));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(new Response("nope", { status: 409 }));
 		await expect(
 			beginSignup("https://deliberi.test", "a@b.co", "t", fetchMock)
 		).rejects.toThrow("Unable to send the link (HTTP 409). Try again in a moment.");
@@ -58,9 +55,7 @@ describe("beginSignup", () => {
 
 describe("resendSignup", () => {
 	it("posts the email to the resendSignup nsid without auth", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(new Response("", { status: 200 }));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(new Response("", { status: 200 }));
 		await resendSignup("https://deliberi.test", "alice@example.com", fetchMock);
 
 		expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -75,7 +70,7 @@ describe("resendSignup", () => {
 	});
 
 	it("surfaces the server's message when nothing is pending", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			new Response(
 				JSON.stringify({
 					error: "NoPendingSignup",
@@ -95,7 +90,7 @@ describe("resendSignup", () => {
 
 describe("getSignup", () => {
 	it("queries the token and returns the signup's email", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			new Response(JSON.stringify({ email: "alice@example.com" }), {
 				status: 200,
 				headers: { "content-type": "application/json" }
@@ -110,7 +105,7 @@ describe("getSignup", () => {
 	});
 
 	it("returns the pds the account will live on", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			new Response(JSON.stringify({ email: "alice@example.com", pds: "https://pds.test" }), {
 				status: 200,
 				headers: { "content-type": "application/json" }
@@ -123,7 +118,7 @@ describe("getSignup", () => {
 	});
 
 	it("reports a dead link with its code", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			new Response(
 				JSON.stringify({
 					error: "InvalidCode",
@@ -138,9 +133,7 @@ describe("getSignup", () => {
 	});
 
 	it("rejects a response without an email", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(new Response("{}", { status: 200 }));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(new Response("{}", { status: 200 }));
 		await expect(getSignup("https://deliberi.test", "tok", fetchMock)).rejects.toBeInstanceOf(
 			SignupError
 		);
@@ -149,7 +142,7 @@ describe("getSignup", () => {
 
 describe("completeSignup", () => {
 	it("posts token, username, and password and parses did/handle", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			new Response(JSON.stringify({ did: "did:plc:x", handle: "alice.tngl.sh" }), {
 				status: 200,
 				headers: { "content-type": "application/json" }
@@ -176,7 +169,7 @@ describe("completeSignup", () => {
 	it("sends the oauth request and returns the pds's authorization", async () => {
 		const authorization = { code: "cod-1", state: "sid-1", iss: "https://pds.test" };
 		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
+			.fn<Fetch>()
 			.mockResolvedValue(
 				new Response(
 					JSON.stringify({ did: "did:plc:x", handle: "alice.tngl.sh", authorization }),
@@ -196,7 +189,7 @@ describe("completeSignup", () => {
 	});
 
 	it("drops a malformed authorization so the page signs in through the pds", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			new Response(
 				JSON.stringify({
 					did: "did:plc:x",
@@ -221,7 +214,7 @@ describe("completeSignup", () => {
 	});
 
 	it("surfaces the server's error message", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			new Response(
 				JSON.stringify({
 					error: "InvalidCode",
@@ -243,7 +236,7 @@ describe("completeSignup", () => {
 	});
 
 	it("keeps the service's error code", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			new Response(
 				JSON.stringify({
 					error: "UsernameNotAvailable",
@@ -265,9 +258,7 @@ describe("completeSignup", () => {
 	});
 
 	it("falls back to the status when the body is not an xrpc error", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(new Response("bad", { status: 400 }));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(new Response("bad", { status: 400 }));
 		await expect(
 			completeSignup(
 				"https://deliberi.test",
@@ -278,7 +269,7 @@ describe("completeSignup", () => {
 	});
 
 	it("replaces server failures with a readable sentence", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			new Response(
 				JSON.stringify({
 					error: "InternalServerError",
@@ -293,7 +284,7 @@ describe("completeSignup", () => {
 	});
 
 	it("surfaces the error code when the payload omits the message", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			new Response(JSON.stringify({ error: "InvalidCode" }), {
 				status: 400,
 				headers: { "content-type": "application/json" }
@@ -309,7 +300,7 @@ describe("completeSignup", () => {
 	});
 
 	it("rejects a 2xx payload missing the handle", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			new Response(JSON.stringify({ did: "did:plc:x" }), {
 				status: 200,
 				headers: { "content-type": "application/json" }
@@ -325,9 +316,7 @@ describe("completeSignup", () => {
 	});
 
 	it("rejects an empty 2xx body instead of leaking a parse error", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(new Response("", { status: 200 }));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(new Response("", { status: 200 }));
 		await expect(
 			completeSignup(
 				"https://deliberi.test",

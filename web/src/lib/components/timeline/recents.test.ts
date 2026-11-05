@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createBobbinClient } from "#lib/api/client.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 vi.mock("$app/env", () => ({ browser: true }));
 
@@ -62,7 +63,7 @@ const pocketWith = (preferences?: unknown[]) => {
 	let stored = preferences && { preferences };
 	let failing = false;
 	const puts: { preferences: Record<string, unknown>[] }[] = [];
-	const fetch = vi.fn<typeof globalThis.fetch>(async (input, init) => {
+	const fetch = vi.fn<Fetch>(async (input, init) => {
 		if (failing) return json({ error: "InternalServerError" }, 500);
 		if (String(input).includes("putPreferences")) {
 			stored = JSON.parse(String(init?.body));

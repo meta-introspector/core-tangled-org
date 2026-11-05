@@ -14,6 +14,7 @@ import { cidOf, nsidOf, recordKeyOf } from "#lib/api/syntax.ts";
 import { rkeyFromUri } from "#lib/api/uri.ts";
 import { deleteRecord, putRecord, type WrittenRecord } from "#lib/api/write.ts";
 import { fetchPublic, readTextCapped } from "#lib/publicFetch.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const STRING_COLLECTION = nsidOf("org.tangled.snippet.string");
 
@@ -48,7 +49,7 @@ const CONTENTS_TIMEOUT_MS = 10_000;
 // whatever the owner's did document says, so the fetch only goes to a public https host
 // (redirects included), gives up after a while and stops reading past MAX_CONTENTS_BYTES
 export const fetchStringContents = async (
-	fetch: typeof globalThis.fetch,
+	fetch: Fetch,
 	{ did, pds, record }: StringSubject
 ): Promise<string> => {
 	let url: URL;

@@ -2,6 +2,7 @@ import { isHttpError } from "@sveltejs/kit";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ClientResponseError } from "#lib/api/client.ts";
 import { redirectRepoDidToKnot, redirectToKnot } from "#lib/server/gitHttp.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 const OWNER_DID = "did:plc:wshs7t2adsemcrrd4snkeqli";
@@ -33,7 +34,7 @@ const repoView = (knot?: string) => ({
 const event = <P>(params: P, path: string) => ({
 	params,
 	url: new URL(`https://tangled.test${path}`),
-	fetch: vi.fn<typeof fetch>()
+	fetch: vi.fn<Fetch>()
 });
 
 const statusOf = (promise: Promise<unknown>) =>
@@ -42,7 +43,7 @@ const statusOf = (promise: Promise<unknown>) =>
 		(cause) => (isHttpError(cause) ? cause.status : cause)
 	);
 
-const captured = vi.fn<typeof fetch>();
+const captured = vi.fn<Fetch>();
 
 beforeEach(() => {
 	mocks.resolveRepoByName.mockReset().mockResolvedValue(repoView("knot1.tangled.sh"));

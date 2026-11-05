@@ -4,6 +4,7 @@ import { isNsid } from "@atcute/lexicons/syntax";
 import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
 import { didOf, nsidOf, type Nsid } from "#lib/api/syntax.ts";
 import { normalizeHandle } from "#lib/handle.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 export { ClientResponseError, isXRPCErrorPayload, ok } from "@atcute/client";
 export type { XRPCErrorPayload } from "@atcute/client";
@@ -13,12 +14,12 @@ export type { XRPCErrorPayload } from "@atcute/client";
 export interface BobbinContext {
 	readonly xrpc: Client;
 	readonly serviceUrl: string;
-	readonly fetch: typeof globalThis.fetch;
+	readonly fetch: Fetch;
 }
 
 export interface CreateBobbinOptions {
 	serviceUrl: string;
-	fetch?: typeof globalThis.fetch;
+	fetch?: Fetch;
 	/** when set, every xrpc request carries a freshly minted service-auth jwt */
 	agent?: OAuthUserAgent;
 	/** off for bodies with no handles that must keep streaming, see withNormalizedHandles */
@@ -44,11 +45,7 @@ export const PREFERENCES_LXMS: readonly Nsid[] = [
 	nsidOf("com.bad-example.pocket.putPreferences")
 ];
 
-export const withServiceAuth = (
-	base: typeof globalThis.fetch,
-	agent: OAuthUserAgent,
-	origin: string
-): typeof globalThis.fetch => {
+export const withServiceAuth = (base: Fetch, agent: OAuthUserAgent, origin: string): Fetch => {
 	return async (input, init) => {
 		const lxm = nsidFromUrl(input);
 		if (!lxm) return base(input, init);
@@ -66,7 +63,7 @@ export const withServiceAuth = (
 // the handles the ui shows come out of bobbin as a `handle` field somewhere in a json
 // body, so normalizing them here covers the views at once. it buffers the body, so
 // non-json (patches, archives, blobs) passes through, and git reads opt out
-export const withNormalizedHandles = (base: typeof globalThis.fetch): typeof globalThis.fetch => {
+export const withNormalizedHandles = (base: Fetch): Fetch => {
 	return async (input, init) => {
 		const response = await base(input, init);
 		if (!response.headers.get("content-type")?.includes("application/json")) return response;
@@ -100,7 +97,10 @@ export const createBobbinClient = ({
 	const baseFetch = normalizeHandles ? withNormalizedHandles(rawFetch) : rawFetch;
 	const boundFetch = agent ? withServiceAuth(baseFetch, agent, origin) : baseFetch;
 	const xrpc = new Client({
-		handler: simpleFetchHandler({ service: origin, fetch: boundFetch })
+		handler: simpleFetchHandler({
+			service: origin,
+			fetch: boundFetch as typeof globalThis.fetch
+		})
 	});
 	return { xrpc, serviceUrl: origin, fetch: boundFetch };
 };

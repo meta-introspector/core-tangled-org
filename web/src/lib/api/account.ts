@@ -13,13 +13,13 @@ const pdsClient = (service: string, token?: string): Client =>
 	new Client({
 		handler: simpleFetchHandler({
 			service,
-			fetch: token
+			fetch: (token
 				? (input, init) => {
 						const headers = new Headers(init?.headers);
 						headers.set("authorization", `Bearer ${token}`);
 						return fetch(input, { ...init, headers });
 					}
-				: fetch
+				: fetch) as typeof fetch
 		})
 	});
 

@@ -4,12 +4,13 @@ import type { MiniDoc } from "#lib/api/identity.ts";
 import { mockHydrantDoc, mockLiarFetch } from "#lib/migration/mock.ts";
 import { readLiarRecords } from "#lib/migration/liar.ts";
 import { migrationPending, sameOrigin, waitForMigration } from "#lib/migration/status.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const liarPdsUrl = "https://liar.test";
 const did = "did:plc:alice";
 
 const bobbinWith = (pds: () => string | undefined) => {
-	const fetch = vi.fn<typeof globalThis.fetch>(
+	const fetch = vi.fn<Fetch>(
 		async () =>
 			new Response(JSON.stringify({ did, handle: "alice.test", pds: pds() }), {
 				headers: { "content-type": "application/json" }
@@ -68,7 +69,7 @@ describe("waitForMigration", () => {
 
 	it("keeps polling through a failed lookup", async () => {
 		let lookups = 0;
-		const fetch = vi.fn<typeof globalThis.fetch>(async () => {
+		const fetch = vi.fn<Fetch>(async () => {
 			if (++lookups === 1) throw new Error("bobbin down");
 			return new Response(
 				JSON.stringify({ did, handle: "alice.test", pds: "https://pds.test" }),
@@ -115,7 +116,7 @@ describe("waitForMigration", () => {
 describe("migrationPending with the mock hydrant", () => {
 	it("stays pending until the user's pds has the mock records", async () => {
 		let imported = false;
-		const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+		const fetch = vi.fn<Fetch>(async (input) => {
 			const url = new URL(String(input));
 			if (url.pathname.endsWith("resolveMiniDoc")) {
 				return new Response(
@@ -139,9 +140,7 @@ describe("migrationPending with the mock hydrant", () => {
 describe("mock hydrant", () => {
 	const realDoc = { did, handle: "alice.test", pds: "https://pds.test" } as unknown as MiniDoc;
 	const pdsHolding = (imported: boolean) =>
-		vi.fn<typeof globalThis.fetch>(
-			async () => new Response("{}", { status: imported ? 200 : 400 })
-		);
+		vi.fn<Fetch>(async () => new Response("{}", { status: imported ? 200 : 400 }));
 
 	it("shows the liar pds until the user's pds holds the mock records", async () => {
 		const before = pdsHolding(false);

@@ -2,6 +2,7 @@
 	import type { MigrationTask } from "#lib/api/migrator.ts";
 	import type { GitHubRepo } from "#lib/github.ts";
 	import GitHubImporter from "#lib/components/import/GitHubImporter.svelte";
+	import type { Fetch } from "#lib/fetch.ts";
 
 	interface Props {
 		repos: GitHubRepo[];
@@ -39,7 +40,7 @@
 		return realFetch(input as RequestInfo, init);
 	}) as typeof fetch;
 
-	const fetcher: typeof fetch = async (input) => {
+	const fetcher: Fetch = async (input) => {
 		const href =
 			typeof input === "string" ? input : input instanceof Request ? input.url : input.href;
 		const pathname = new URL(href, location.origin).pathname;

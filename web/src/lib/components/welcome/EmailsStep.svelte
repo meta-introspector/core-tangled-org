@@ -1,10 +1,11 @@
 <script lang="ts">
 	import EmailsTab from "#lib/components/settings/tabs/EmailsTab.svelte";
 	import StepHeader from "#lib/components/welcome/StepHeader.svelte";
+	import type { Fetch } from "#lib/fetch.ts";
 
 	interface Props {
 		deliberiUrl?: string;
-		fetcher?: typeof fetch;
+		fetcher?: Fetch;
 	}
 
 	let { deliberiUrl, fetcher }: Props = $props();

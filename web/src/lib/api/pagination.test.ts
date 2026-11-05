@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
 import { createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
 import { collect, pages, paginateBy } from "#lib/api/pagination.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const NAME = "org.tangled.feed.listStars";
 const PARAMS = { subject: "did:plc:x" } as const;
@@ -16,15 +17,15 @@ const pageResponse = (page: Page): Response =>
 		headers: { "content-type": "application/json" }
 	});
 
-const makeCtx = (fetchMock: typeof globalThis.fetch): BobbinContext =>
+const makeCtx = (fetchMock: Fetch): BobbinContext =>
 	createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
-const cursorOf = (mock: Mock<typeof globalThis.fetch>, n: number): string | null =>
+const cursorOf = (mock: Mock<Fetch>, n: number): string | null =>
 	new URL(String(mock.mock.calls[n][0])).searchParams.get("cursor");
 
-const threePageFetch = (): Mock<typeof globalThis.fetch> =>
+const threePageFetch = (): Mock<Fetch> =>
 	vi
-		.fn<typeof globalThis.fetch>()
+		.fn<Fetch>()
 		.mockResolvedValueOnce(pageResponse({ items: [{ uri: "a" }, { uri: "b" }], cursor: "c1" }))
 		.mockResolvedValueOnce(pageResponse({ items: [{ uri: "c" }], cursor: "c2" }))
 		.mockResolvedValueOnce(pageResponse({ items: [{ uri: "d" }] }));
@@ -45,7 +46,7 @@ describe("pages / items / collect follow the cursor", () => {
 describe("pagination caps", () => {
 	it("maxPages caps the number of network round-trips even with unbounded cursors", async () => {
 		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
+			.fn<Fetch>()
 			.mockImplementation(async () =>
 				pageResponse({ items: [{ uri: "x" }], cursor: "always" })
 			);
@@ -56,7 +57,7 @@ describe("pagination caps", () => {
 
 	it("collect({ max }) caps items mid-page without fetching the next page", async () => {
 		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
+			.fn<Fetch>()
 			.mockResolvedValueOnce(
 				pageResponse({ items: [{ uri: "a" }, { uri: "b" }, { uri: "c" }], cursor: "c1" })
 			);

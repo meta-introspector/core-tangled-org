@@ -13,6 +13,7 @@ import {
 	type Nsid
 } from "#lib/api/syntax.ts";
 import { buildUrl, toResponseError } from "#lib/api/_request.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 export interface PatchRange {
 	base: GitOid;
@@ -86,7 +87,7 @@ const mirrorPush = async (
 	knot: string,
 	nsid: Nsid,
 	body: unknown,
-	fetch: typeof globalThis.fetch
+	fetch: Fetch
 ): Promise<void> => {
 	const token = await mintServiceAuth(agent, {
 		aud: serviceDidForHost(knot),
@@ -110,7 +111,7 @@ export const mergeCommit = (
 	bobbin: string,
 	knot: string,
 	input: MergeCommitInput,
-	fetch: typeof globalThis.fetch = globalThis.fetch
+	fetch: Fetch = globalThis.fetch
 ): Promise<void> =>
 	mirrorPush(
 		agent,
@@ -130,5 +131,5 @@ export const deleteBranch = (
 	bobbin: string,
 	knot: string,
 	input: { repo: string; branch: string },
-	fetch: typeof globalThis.fetch = globalThis.fetch
+	fetch: Fetch = globalThis.fetch
 ): Promise<void> => mirrorPush(agent, bobbin, knot, DELETE_BRANCH_NSID, input, fetch);

@@ -8,6 +8,7 @@ import type { RepoView } from "#lib/api/records.ts";
 import { resolveRepoByName } from "#lib/api/repo.ts";
 import { didFromUri } from "#lib/api/uri.ts";
 import { getConfig } from "#lib/server/config.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 export interface ResolvedRepo {
 	ctx: BobbinContext;
@@ -18,7 +19,7 @@ export interface ResolvedRepo {
 
 type RepoParamsEvent = {
 	params: { handle?: string; repo?: string };
-	fetch: typeof fetch;
+	fetch: Fetch;
 };
 
 // the handle/repo preamble shared by the server routes, params arrive already

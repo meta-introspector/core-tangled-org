@@ -3,6 +3,7 @@
 	import { expect, userEvent, waitFor } from "storybook/test";
 	import type { RepoCardData } from "#lib/components/profile/types.ts";
 	import RepoListTab from "#lib/components/profile/tabs/RepoListTab.svelte";
+	import type { Fetch } from "#lib/fetch.ts";
 
 	const repo = (name: string, index: number): RepoCardData => ({
 		name,
@@ -79,7 +80,7 @@
 				output: { items: [], total: 41 },
 				data: {}
 			});
-		}) as typeof fetch;
+		}) as Fetch as typeof fetch;
 		try {
 			await userEvent.click(canvas.getByRole("button", { name: "Page 2" }));
 			await waitFor(() =>

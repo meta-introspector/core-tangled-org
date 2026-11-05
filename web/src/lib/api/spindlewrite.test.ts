@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { mainSchema as addSecretSchema } from "#lib/api/lexicons/types/org/tangled/secret/addSecret.ts";
 import { didOf, type Capability, type KnotOrigin } from "#lib/api/syntax.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const knot = "knot.test" as KnotOrigin;
 const minted = vi.hoisted(() => vi.fn());
@@ -30,9 +31,7 @@ const agent = { sub: "did:plc:nel" } as unknown as OAuthUserAgent;
 const target = { knot, repoDid: didOf("did:plc:repoproof") };
 
 const stubbed = (body: unknown) => {
-	const fetch = vi.fn<typeof globalThis.fetch>(
-		async () => new Response(JSON.stringify(body), { status: 200 })
-	);
+	const fetch = vi.fn<Fetch>(async () => new Response(JSON.stringify(body), { status: 200 }));
 	vi.stubGlobal("fetch", fetch);
 	return fetch;
 };

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { didOf } from "#lib/api/syntax.ts";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+import type { Fetch } from "#lib/fetch.ts";
 
 vi.mock("#lib/auth/agent.ts", () => ({
 	createClient: () => ({}),
@@ -19,7 +20,7 @@ const target = { repoDid: didOf("did:plc:repoproof") };
 const spindle = new URL("https://spindle.test");
 
 const answer = (status: number, body?: unknown) => {
-	const fetch = vi.fn<typeof globalThis.fetch>(
+	const fetch = vi.fn<Fetch>(
 		async () =>
 			new Response(body === undefined ? null : JSON.stringify(body), {
 				status,

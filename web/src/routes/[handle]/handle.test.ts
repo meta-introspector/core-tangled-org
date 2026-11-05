@@ -3,6 +3,7 @@ import { load as handleLayoutLoad } from "#routes/[handle]/+layout.ts";
 import { REPO_OWNER_DOCS } from "#lib/api/descriptors.ts";
 import { ACCOUNT_MODERATION, PROFILE_MODERATION } from "#lib/api/moderationLabels.ts";
 import { TYPE_MINIDOC, type LabelsDescriptor, type Sidecar } from "#lib/api/enrich.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const labeled = (ref: string, of: LabelsDescriptor, val: string): Sidecar => ({
 	[ref]: {
@@ -24,7 +25,7 @@ const jsonResponse = (body: unknown, status = 200): Response =>
 	});
 
 const makeMockFetch = () =>
-	vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+	vi.fn<Fetch>().mockImplementation(async (input, init) => {
 		const str = String(input);
 		const bodyStr = init?.body ? String(init.body) : "";
 
@@ -66,7 +67,7 @@ describe("/[handle] canonical navigation", () => {
 			const event = {
 				url: new URL(`http://web.test/${OWNER_DID}${suffix}?test=value`),
 				params: { handle: OWNER_DID },
-				fetch: vi.fn<typeof fetch>().mockImplementation(async (_input, init) => {
+				fetch: vi.fn<Fetch>().mockImplementation(async (_input, init) => {
 					if (String(init?.body).includes("resolveMiniDoc")) {
 						return jsonResponse({
 							output: { did: OWNER_DID, handle: "tangled.org" },
@@ -137,7 +138,7 @@ describe("/[handle] moderation", () => {
 		handleLayoutLoad({
 			url: new URL("http://web.test/tangled.org"),
 			params: { handle: "tangled.org" },
-			fetch: vi.fn<typeof fetch>().mockImplementation(async (_input, init) => {
+			fetch: vi.fn<Fetch>().mockImplementation(async (_input, init) => {
 				const body = String(init?.body);
 				if (body.includes("resolveMiniDoc")) {
 					return jsonResponse({

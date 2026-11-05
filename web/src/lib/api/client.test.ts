@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
 import { ClientResponseError, createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
 import { jsonGet, rawGet } from "#lib/api/_request.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const jsonResponse = (body: unknown, init: ResponseInit = {}): Response =>
 	new Response(JSON.stringify(body), {
@@ -9,13 +10,10 @@ const jsonResponse = (body: unknown, init: ResponseInit = {}): Response =>
 		...init
 	});
 
-const makeCtx = (
-	fetchMock: typeof globalThis.fetch,
-	serviceUrl = "https://bobbin.test"
-): BobbinContext => createBobbinClient({ serviceUrl, fetch: fetchMock });
+const makeCtx = (fetchMock: Fetch, serviceUrl = "https://bobbin.test"): BobbinContext =>
+	createBobbinClient({ serviceUrl, fetch: fetchMock });
 
-const fetchedUrl = (mock: Mock<typeof globalThis.fetch>, n = 0): URL =>
-	new URL(String(mock.mock.calls[n][0]));
+const fetchedUrl = (mock: Mock<Fetch>, n = 0): URL => new URL(String(mock.mock.calls[n][0]));
 
 describe("createBobbinClient", () => {
 	it("normalizes trailing slashes off the service url", () => {
@@ -26,9 +24,7 @@ describe("createBobbinClient", () => {
 
 describe("jsonGet URL construction", () => {
 	it("appends an array param as repeated keys", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(jsonResponse({ ok: 1 }));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(jsonResponse({ ok: 1 }));
 		await jsonGet(makeCtx(fetchMock), "org.tangled.repo.getRepos", { repos: ["a", "b"] });
 		const url = fetchedUrl(fetchMock);
 		expect(url.searchParams.getAll("repos")).toEqual(["a", "b"]);
@@ -36,9 +32,7 @@ describe("jsonGet URL construction", () => {
 	});
 
 	it("omits undefined params entirely", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(jsonResponse({ ok: 1 }));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(jsonResponse({ ok: 1 }));
 		await jsonGet(makeCtx(fetchMock), "sh.tangled.x", { keep: "yes", drop: undefined });
 		const url = fetchedUrl(fetchMock);
 		expect(url.searchParams.has("drop")).toBe(false);
@@ -46,9 +40,7 @@ describe("jsonGet URL construction", () => {
 	});
 
 	it("resolves the query against the normalized origin", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(jsonResponse({ ok: 1 }));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(jsonResponse({ ok: 1 }));
 		await jsonGet(makeCtx(fetchMock, "https://bobbin.test/"), "sh.tangled.x", { a: "1" });
 		expect(fetchedUrl(fetchMock).href).toBe("https://bobbin.test/xrpc/sh.tangled.x?a=1");
 	});
@@ -56,9 +48,7 @@ describe("jsonGet URL construction", () => {
 
 describe("jsonGet request headers & signal", () => {
 	it("sends accept: application/json and merges caller headers + signal", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(jsonResponse({ ok: 1 }));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(jsonResponse({ ok: 1 }));
 		const controller = new AbortController();
 		await jsonGet(makeCtx(fetchMock), "sh.tangled.x", undefined, {
 			headers: { "x-custom": "1" },
@@ -73,7 +63,7 @@ describe("jsonGet request headers & signal", () => {
 describe("jsonGet responses", () => {
 	it("throws ClientResponseError carrying status + error/description for a JSON error body", async () => {
 		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
+			.fn<Fetch>()
 			.mockResolvedValue(
 				jsonResponse({ error: "RecordNotFound", message: "no such repo" }, { status: 404 })
 			);
@@ -86,7 +76,7 @@ describe("jsonGet responses", () => {
 	});
 
 	it("falls back to the status line for a non-JSON error body (does not hang)", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			new Response("<html>502 Bad Gateway</html>", {
 				status: 502,
 				statusText: "Bad Gateway"
@@ -104,7 +94,7 @@ describe("jsonGet responses", () => {
 describe("rawGet", () => {
 	it("throws ClientResponseError on a non-2xx status", async () => {
 		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
+			.fn<Fetch>()
 			.mockResolvedValue(
 				jsonResponse({ error: "UpstreamFailed", message: "knot down" }, { status: 502 })
 			);
@@ -128,9 +118,7 @@ describe("service auth aud", () => {
 			}
 		}));
 		const { createBobbinClient: create } = await import("#lib/api/client.ts");
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(jsonResponse({ ok: 1 }));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(jsonResponse({ ok: 1 }));
 		const ctx = create({
 			serviceUrl: "https://bobbin.test",
 			fetch: fetchMock,

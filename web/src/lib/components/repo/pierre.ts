@@ -7,6 +7,7 @@ import diffShadowCSS from "#lib/components/repo/pierreDiff.css?raw";
 import { remToPx } from "#lib/rem.ts";
 import { getSharedHighlighter, SYNTAX_HIGHLIGHTER, SYNTAX_THEME_NAME } from "#lib/syntax.ts";
 import type { WorkerPoolManager } from "@pierre/diffs/worker";
+import type { Fetch } from "#lib/fetch.ts";
 
 // pierre's two diff layouts, threaded from the ?diff= url param down to the
 // FileDiff instances
@@ -44,7 +45,7 @@ export const pageText = async (
 	host: HTMLElement,
 	check: string,
 	rawHref: string,
-	fetch: typeof globalThis.fetch = globalThis.fetch
+	fetch: Fetch = globalThis.fetch
 ): Promise<string> => {
 	const text = renderedText(host);
 	if (textCheck(text) === check) return text;

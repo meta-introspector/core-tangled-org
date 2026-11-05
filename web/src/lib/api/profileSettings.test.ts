@@ -13,6 +13,7 @@ import {
 	writeProfile
 } from "#lib/api/profileSettings.ts";
 import type { ProfileRecord } from "#lib/api/records.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 vi.mock("#lib/api/profile.ts", () => ({
 	PROFILE_COLLECTION: "org.tangled.actor.profile",
@@ -49,11 +50,10 @@ beforeEach(() => {
 });
 
 describe("loadProfile", () => {
-	const ctx = (fetch: typeof globalThis.fetch) =>
-		createBobbinClient({ serviceUrl: "https://bobbin.test", fetch });
+	const ctx = (fetch: Fetch) => createBobbinClient({ serviceUrl: "https://bobbin.test", fetch });
 
 	it("returns the record bobbin has", async () => {
-		const fetch = vi.fn<typeof globalThis.fetch>(async () =>
+		const fetch = vi.fn<Fetch>(async () =>
 			Response.json({
 				uri: "at://did:plc:me/org.tangled.actor.profile/self",
 				cid,

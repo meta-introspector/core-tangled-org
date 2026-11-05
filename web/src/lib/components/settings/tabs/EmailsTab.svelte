@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { SvelteMap } from "svelte/reactivity";
 	import type { ListEmailItem } from "#lib/api/emails.ts";
+	import type { Fetch } from "#lib/fetch.ts";
 
 	const lastLoaded = new SvelteMap<string, ListEmailItem[]>();
 </script>
@@ -55,7 +56,7 @@
 		pollUnverified?: boolean;
 		initialEmails?: ListEmailItem[];
 		deliberiUrl?: string;
-		fetcher?: typeof fetch;
+		fetcher?: Fetch;
 	}
 
 	let {

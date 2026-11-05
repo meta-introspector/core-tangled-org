@@ -1,5 +1,6 @@
 import type { GitHubAccount, GitHubKey, GitHubRepo } from "#lib/github.ts";
 import { type GitHubEnv, hostOf } from "#lib/server/github/env.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 export class GitHubUpstreamError extends Error {
 	constructor(public status: number) {
@@ -19,7 +20,7 @@ const integer = (o: Json, key: string) =>
 interface GitHubCaller {
 	env: GitHubEnv;
 	token: string;
-	fetch: typeof fetch;
+	fetch: Fetch;
 }
 
 const send = async (call: GitHubCaller, url: string) => {
@@ -172,7 +173,7 @@ const primaryEmail = (rows: Json[]) => {
 export const account = async (
 	env: GitHubEnv,
 	token: string,
-	fetcher: typeof fetch = fetch
+	fetcher: Fetch = fetch
 ): Promise<GitHubAccount> => {
 	const call: GitHubCaller = { env, token, fetch: fetcher };
 	const [me, emails, keys] = await Promise.all([
@@ -223,11 +224,7 @@ export const account = async (
 	};
 };
 
-export const hasInstallations = async (
-	env: GitHubEnv,
-	token: string,
-	fetcher: typeof fetch = fetch
-) =>
+export const hasInstallations = async (env: GitHubEnv, token: string, fetcher: Fetch = fetch) =>
 	(await all({ env, token, fetch: fetcher }, "/user/installations", inside("installations")))
 		.length > 0;
 
@@ -235,7 +232,7 @@ export const hasInstallations = async (
 export const avatarSource = async (
 	env: GitHubEnv,
 	token: string,
-	fetcher: typeof fetch = fetch
+	fetcher: Fetch = fetch
 ): Promise<URL> => {
 	const me = await one({ env, token, fetch: fetcher }, "/user");
 	const raw = text(me, "avatar_url");

@@ -12,6 +12,7 @@ import {
 } from "#lib/api/knotmirror.ts";
 import type { Did } from "@atcute/lexicons";
 import type { GitInfo } from "#lib/api/records.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 export interface GitServiceConfig {
 	bobbinUrl: string;
@@ -25,7 +26,7 @@ export interface GitTarget {
 export const knotMirrorTarget = (
 	config: GitServiceConfig,
 	repo: { repoDid: string },
-	fetch: typeof globalThis.fetch
+	fetch: Fetch
 ): GitTarget => ({
 	// git json (diffs, trees) carries no handles and can run to megabytes, so the ssr
 	// diff cap has to see it stream
@@ -44,7 +45,7 @@ export const requireGit = <R extends { git?: GitInfo }>(repo: R): R & { git: Git
 export const gitTarget = (
 	config: GitServiceConfig,
 	repo: { uri: string; repoDid?: string },
-	fetch: typeof globalThis.fetch
+	fetch: Fetch
 ): GitTarget => {
 	if (!repo.repoDid) error(404, "This repository has not been indexed yet");
 	return knotMirrorTarget(config, { repoDid: repo.repoDid }, fetch);

@@ -6,6 +6,7 @@ import { orNull } from "#lib/api/load.ts";
 import { branchSummaries, didFromSignature, type ImportState } from "#lib/api/repo.ts";
 import { listPubKeys, sshFingerprint } from "#lib/api/settings.ts";
 import type { CommitSummary, LanguageSlice } from "#lib/components/repo/types.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 export const COMMIT_LIMIT = 3;
 export const BRANCH_LIMIT = 5;
@@ -79,7 +80,7 @@ export const repoBranches = async (git: GitTarget) =>
 export const withAuthorHandles = async (
 	commits: CommitSummary[],
 	bobbinUrl: string,
-	fetch: typeof globalThis.fetch
+	fetch: Fetch
 ): Promise<CommitSummary[]> => {
 	const emails = [
 		...new Set(

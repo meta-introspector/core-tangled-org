@@ -1,4 +1,5 @@
 import { dev } from "$app/env";
+import type { Fetch } from "#lib/fetch.ts";
 
 /*
  * Fetching where a record or a DID document points. Those hosts are whatever their author
@@ -41,7 +42,7 @@ export class UnsafeTargetError extends Error {
  * browser hides a manual redirect's location.
  */
 export async function fetchPublic(
-	fetch: typeof globalThis.fetch,
+	fetch: Fetch,
 	target: string | URL,
 	init: RequestInit = {},
 	allowPrivate = dev
@@ -61,7 +62,7 @@ export async function fetchPublic(
 /** A fetch that only reaches public https targets and follows no redirects: for xrpc
  *  services named in records, which have no business redirecting. */
 export const publicOnly =
-	(fetch: typeof globalThis.fetch, allowPrivate = dev): typeof globalThis.fetch =>
+	(fetch: Fetch, allowPrivate = dev): Fetch =>
 	(input, init) => {
 		const url = new URL(input instanceof Request ? input.url : input);
 		if (!isPublicUrl(url, allowPrivate)) return Promise.reject(new UnsafeTargetError(url));

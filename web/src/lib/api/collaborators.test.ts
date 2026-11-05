@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { listCollaborators } from "#lib/api/collaborators.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const owner = "did:plc:owner";
 const repoDid = "did:plc:repo";
 
 const bobbin = (pages: Record<string, unknown>) => {
-	const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+	const fetch = vi.fn<Fetch>(async (input) => {
 		const asked = new URL(String(input));
 		const page = pages[asked.pathname];
 		return new Response(JSON.stringify(page ?? { error: "MethodNotImplemented" }), {

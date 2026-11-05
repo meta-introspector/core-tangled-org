@@ -17,6 +17,7 @@ import {
 } from "#lib/api/repo.ts";
 import { ClientResponseError, createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
 import { didOf } from "#lib/api/syntax.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const jsonResponse = (body: unknown): Response =>
 	new Response(JSON.stringify(body), {
@@ -24,7 +25,7 @@ const jsonResponse = (body: unknown): Response =>
 		headers: { "content-type": "application/json" }
 	});
 
-const makeCtx = (fetchMock: typeof globalThis.fetch): BobbinContext =>
+const makeCtx = (fetchMock: Fetch): BobbinContext =>
 	createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
 describe("treeEntryKind", () => {
@@ -93,7 +94,7 @@ describe("signOffsFrom", () => {
 describe("importState", () => {
 	const repo = { knot: "knot.nel.pet", repoDid: "did:plc:repo" };
 	const statusFetch = (body: Record<string, string>) =>
-		vi.fn<typeof globalThis.fetch>().mockResolvedValue(jsonResponse(body));
+		vi.fn<Fetch>().mockResolvedValue(jsonResponse(body));
 
 	it("asks the repo's knot directly, not bobbin", async () => {
 		const fetchMock = statusFetch({});
@@ -124,7 +125,7 @@ describe("importState", () => {
 
 	it("rejects on a knot error so the caller can drop the banner", async () => {
 		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
+			.fn<Fetch>()
 			.mockResolvedValue(
 				new Response(JSON.stringify({ error: "RepoNotFound" }), { status: 404 })
 			);
@@ -236,7 +237,7 @@ describe("resolveRepoByName", () => {
 	const owner = "did:plc:owner";
 
 	it("asks bobbin for the owner and name", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			jsonResponse({
 				uri: `at://${owner}/sh.tangled.repo/3lzg6enurmo22`,
 				value: { $type: "sh.tangled.repo", knot: "knot.test", name: "infra" }
@@ -251,7 +252,7 @@ describe("resolveRepoByName", () => {
 	});
 
 	it("returns null when the owner has no such repo", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			new Response(JSON.stringify({ error: "RecordNotFound" }), {
 				status: 404,
 				headers: { "content-type": "application/json" }
@@ -261,7 +262,7 @@ describe("resolveRepoByName", () => {
 	});
 
 	it("propagates anything that is not a miss", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			new Response(JSON.stringify({ error: "UpstreamFailed" }), {
 				status: 502,
 				headers: { "content-type": "application/json" }
@@ -296,7 +297,7 @@ describe("resolveForkRepoLabels", () => {
 	});
 
 	it("labels each fork did as owner/name from the enrich sidecar", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(enrichReply);
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(enrichReply);
 		const labels = await resolveForkRepoLabels(makeCtx(fetchMock), ["did:plc:forkrepo"]);
 		expect(labels).toEqual({ "did:plc:forkrepo": "fork.example/core" });
 
@@ -310,13 +311,13 @@ describe("resolveForkRepoLabels", () => {
 
 	it("skips dids bobbin has no repo for", async () => {
 		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
+			.fn<Fetch>()
 			.mockResolvedValue(jsonResponse({ output: { items: [] }, data: {} }));
 		expect(await resolveForkRepoLabels(makeCtx(fetchMock), ["did:plc:gone"])).toEqual({});
 	});
 
 	it("does not ask when there is nothing to label", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>();
+		const fetchMock = vi.fn<Fetch>();
 		expect(await resolveForkRepoLabels(makeCtx(fetchMock), [])).toEqual({});
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
@@ -344,7 +345,7 @@ describe("resolveRepoByRepoDid", () => {
 	});
 
 	it("resolves owner handle and repo name from repo did", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(enrichReply);
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(enrichReply);
 		const result = await resolveRepoByRepoDid(
 			makeCtx(fetchMock),
 			"did:plc:j5hmlfdrwkvtxm7cjmu7j2is"
@@ -379,7 +380,7 @@ describe("resolveRepoByRepoDid", () => {
 				}
 			}
 		});
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(enrichReplyNoHandle);
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(enrichReplyNoHandle);
 		const result = await resolveRepoByRepoDid(
 			makeCtx(fetchMock),
 			"did:plc:j5hmlfdrwkvtxm7cjmu7j2is"
@@ -388,7 +389,7 @@ describe("resolveRepoByRepoDid", () => {
 	});
 
 	it("returns null when bobbin has no such repo", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			new Response(JSON.stringify({ error: "RecordNotFound" }), {
 				status: 404,
 				headers: { "content-type": "application/json" }

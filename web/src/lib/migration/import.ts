@@ -17,6 +17,7 @@ import {
 	type LiarRecord
 } from "#lib/migration/liar.ts";
 import { sameOrigin, sleep } from "#lib/migration/status.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 // xrpc-server's default json body limit is 100 kb
 const MAX_WRITES = 100;
@@ -251,7 +252,7 @@ const throttled = async <T>(
 export const unmarkLiarAccount = async (
 	agent: OAuthUserAgent,
 	bobbinUrl: string,
-	{ fetch, signal }: { fetch?: typeof globalThis.fetch; signal?: AbortSignal } = {}
+	{ fetch, signal }: { fetch?: Fetch; signal?: AbortSignal } = {}
 ): Promise<void> => {
 	const token = await mintServiceAuth(agent, {
 		aud: serviceDidForHost(bobbinUrl),
@@ -275,7 +276,7 @@ export const importFromLiar = async (
 	}: {
 		liarPdsUrl: string;
 		bobbinUrl: string;
-		fetch?: typeof globalThis.fetch;
+		fetch?: Fetch;
 		signal?: AbortSignal;
 		onProgress?: (progress: ImportProgress) => void;
 	}

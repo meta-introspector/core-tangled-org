@@ -12,6 +12,7 @@ import {
 	type MirrorCommit,
 	type MirrorFileDiff
 } from "#lib/api/knotmirror.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const jsonResponse = (body: unknown): Response =>
 	new Response(JSON.stringify(body), {
@@ -21,7 +22,7 @@ const jsonResponse = (body: unknown): Response =>
 
 describe("knotmirror.tree", () => {
 	it("fetches the readme blob", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
+		const fetchMock = vi.fn<Fetch>().mockImplementation(async (input) => {
 			const url = new URL(String(input));
 			if (url.pathname.endsWith("getTree")) {
 				return jsonResponse({
@@ -80,7 +81,7 @@ describe("knotmirror.tree", () => {
 describe("knotmirror.languages", () => {
 	it("uses the languages endpoint", async () => {
 		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
+			.fn<Fetch>()
 			.mockResolvedValue(
 				jsonResponse({ ref: "main", languages: [{ name: "TypeScript", size: 10 }] })
 			);
@@ -106,7 +107,7 @@ describe("knotmirror.blob", () => {
 	};
 
 	const blobFetch = (content: Uint8Array, entry: unknown = entryBody) =>
-		vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
+		vi.fn<Fetch>().mockImplementation(async (input) => {
 			const url = new URL(String(input));
 			return url.pathname.endsWith("getEntry")
 				? jsonResponse(entry)
@@ -219,7 +220,7 @@ const commit = (oid: string, extra: Partial<MirrorCommit> = {}): MirrorCommit =>
 
 describe("knotmirror.listCommits", () => {
 	it("queries the listCommits nsid with the repo dids", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(
 			new Response(JSON.stringify({ commits: [commit("abc")] }), {
 				status: 200,
 				headers: { "content-type": "application/json" }
@@ -247,7 +248,7 @@ describe("knotmirror.commitAtRef", () => {
 	it("recovers the exact hash when commit-time ordering returns an ancestor first", async () => {
 		const wanted = "9a925efef6a0e6dfcd2d4317b4a1eee8752928b8";
 		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
+			.fn<Fetch>()
 			.mockResolvedValueOnce(
 				new Response(JSON.stringify({ commits: [commit("1".repeat(40))] }), {
 					headers: { "content-type": "application/json" }

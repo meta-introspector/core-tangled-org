@@ -4,6 +4,7 @@
 	import { deliberiUrl, emails } from "#fixtures/emails.ts";
 	import { serviceAuth } from "#storybook/respond.ts";
 	import EmailsStep from "#lib/components/welcome/EmailsStep.svelte";
+	import type { Fetch } from "#lib/fetch.ts";
 
 	const listed = [emails[0], emails[2]];
 
@@ -12,7 +13,7 @@
 	const slowRows = (async () => {
 		await new Promise((resolve) => setTimeout(resolve, 400));
 		return rows(listed);
-	}) as unknown as typeof fetch;
+	}) as unknown as Fetch;
 
 	const { Story } = defineMeta({
 		title: "Welcome/EmailsStep",
@@ -47,7 +48,7 @@
 	name="Verified and unverified addresses"
 	args={{
 		deliberiUrl,
-		fetcher: (async () => rows(listed)) as unknown as typeof fetch
+		fetcher: (async () => rows(listed)) as unknown as Fetch
 	}}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
@@ -64,7 +65,7 @@
 	name="No addresses yet"
 	args={{
 		deliberiUrl,
-		fetcher: (async () => rows([])) as unknown as typeof fetch
+		fetcher: (async () => rows([])) as unknown as Fetch
 	}}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);

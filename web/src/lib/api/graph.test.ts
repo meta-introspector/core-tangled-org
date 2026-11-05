@@ -12,6 +12,7 @@ import {
 } from "#lib/api/graph.ts";
 import { mainSchema as subscriptionSchema } from "#lib/api/lexicons/types/org/tangled/feed/subscription.ts";
 import { createRecord, putRecord } from "#lib/api/write.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 vi.mock("#lib/api/write.ts", () => ({
 	createRecord: vi.fn(async () => ({
@@ -33,7 +34,7 @@ const response = (items: unknown[] = []) =>
 
 describe("network vouches", () => {
 	it("deduplicates actors and chunks requests at fifty", async () => {
-		const fetch = vi.fn<typeof globalThis.fetch>(async () => response());
+		const fetch = vi.fn<Fetch>(async () => response());
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch });
 		const actors = Array.from({ length: 55 }, (_, index) => `did:plc:actor${index}`);
 		await listNetworkVouches(ctx, [...actors, actors[0]]);

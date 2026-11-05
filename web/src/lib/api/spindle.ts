@@ -7,6 +7,7 @@ import type * as GetPipeline from "#lib/api/lexicons/types/org/tangled/ci/getPip
 import type * as CiDefs from "#lib/api/lexicons/types/org/tangled/ci/defs.ts";
 import type * as QueryPipelines from "#lib/api/lexicons/types/org/tangled/ci/queryPipelines.ts";
 import type { PipelineSummary, PipelineTrigger } from "#lib/components/repo/types.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const asParams = (params: object): Record<string, QueryValue> =>
 	params as unknown as Record<string, QueryValue>;
@@ -21,7 +22,7 @@ export const spindleUrl = (host: string): string => {
 // the spindle is whatever the repo record names, and the server fetches from it while
 // rendering, so its requests only go to a public https host and follow no redirects. a
 // refused one rejects like an unreachable spindle, which every caller already handles
-export const createSpindleClient = (host: string, fetch: typeof globalThis.fetch): BobbinContext =>
+export const createSpindleClient = (host: string, fetch: Fetch): BobbinContext =>
 	createBobbinClient({ serviceUrl: spindleUrl(host), fetch: publicOnly(fetch) });
 
 // queryPipelines filters by trigger nsid

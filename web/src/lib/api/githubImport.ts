@@ -13,13 +13,12 @@ import { createDeliberiClient } from "#lib/api/deliberi.ts";
 import { nsidOf, recordKeyOf } from "#lib/api/syntax.ts";
 import type { GitHubAccount, GitHubRepo } from "#lib/github.ts";
 import type { ProfileRecord } from "#lib/api/records.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const ACCOUNT_CACHE_MS = 30_000;
-const accountCache = new WeakMap<typeof fetch, { account: GitHubAccount; at: number }>();
+const accountCache = new WeakMap<Fetch, { account: GitHubAccount; at: number }>();
 
-export const fetchGitHubAccount = async (
-	fetcher: typeof fetch = fetch
-): Promise<GitHubAccount | null> => {
+export const fetchGitHubAccount = async (fetcher: Fetch = fetch): Promise<GitHubAccount | null> => {
 	const cached = accountCache.get(fetcher);
 	if (cached && Date.now() - cached.at < ACCOUNT_CACHE_MS) return cached.account;
 	const response = await fetcher("/_internal/github", { cache: "no-store" });
@@ -33,8 +32,7 @@ export const fetchGitHubAccount = async (
 	return account;
 };
 
-export const invalidateGitHubAccount = (fetcher: typeof fetch = fetch) =>
-	accountCache.delete(fetcher);
+export const invalidateGitHubAccount = (fetcher: Fetch = fetch) => accountCache.delete(fetcher);
 
 const PROFILE_COLLECTION = nsidOf("org.tangled.actor.profile");
 const PUBLIC_KEY_COLLECTION = "org.tangled.key.sshKey" as Nsid;
@@ -215,7 +213,7 @@ export const importFromUrl = async (
 	agent: OAuthUserAgent,
 	migratorUrl: string,
 	input: ImportUrlInput,
-	options?: { fetch?: typeof globalThis.fetch; signal?: AbortSignal; bobbinUrl?: string }
+	options?: { fetch?: Fetch; signal?: AbortSignal; bobbinUrl?: string }
 ): Promise<StartedMigration> => {
 	const sourceUrl = validateUrlSource(input.sourceUrl);
 	const name = validateRepoName(input.name);
@@ -244,7 +242,7 @@ export const importGitHubRepos = async (
 	migratorUrl: string,
 	origin: string,
 	inputs: ImportGitHubRepoInput[],
-	options?: { fetch?: typeof globalThis.fetch; signal?: AbortSignal; bobbinUrl?: string }
+	options?: { fetch?: Fetch; signal?: AbortSignal; bobbinUrl?: string }
 ): Promise<MigrationTask> => {
 	if (inputs.length === 0) throw new Error("Select at least one repository to import.");
 	const jobs = [];
@@ -281,7 +279,7 @@ const normalizeSshKey = (rawKey: string): string | null => {
 interface ImportGitHubProfileEndpoints {
 	bobbinUrl?: string;
 	deliberiUrl: string;
-	fetch?: typeof globalThis.fetch;
+	fetch?: Fetch;
 }
 
 interface ImportGitHubProfileOptions {

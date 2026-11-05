@@ -3,6 +3,7 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 	import { createBlame } from "#lib/components/repo/blame/request.svelte.ts";
+	import type { Fetch } from "#lib/fetch.ts";
 
 	const { Story } = defineMeta({ title: "Repo/Blame request" });
 	const emptyBlame = (): Response => Response.json({ commit: "abc123", commits: [], runs: [] });
@@ -26,10 +27,10 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const originalFetch = globalThis.fetch;
-		const fetchMock = fn<typeof globalThis.fetch>()
+		const fetchMock = fn<Fetch>()
 			.mockRejectedValueOnce(new Error("offline"))
 			.mockResolvedValue(emptyBlame());
-		globalThis.fetch = fetchMock;
+		globalThis.fetch = fetchMock as Fetch as typeof fetch;
 		try {
 			const toggle = canvas.getByRole("button");
 			await userEvent.click(toggle);

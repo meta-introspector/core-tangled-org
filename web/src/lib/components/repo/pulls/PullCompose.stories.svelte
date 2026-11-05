@@ -16,6 +16,7 @@
 		targetBranch,
 		type PullFetchOptions
 	} from "#fixtures/pull.ts";
+	import type { Fetch } from "#lib/fetch.ts";
 
 	const branch = (name: string, isDefault = false) => ({
 		name,
@@ -132,7 +133,7 @@
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		const originalFetch = window.fetch;
-		window.fetch = (async () => new Response(null, { status: 404 })) as typeof fetch;
+		window.fetch = (async () => new Response(null, { status: 404 })) as Fetch as typeof fetch;
 		try {
 			const trigger = canvas.getByRole("button", { name: /open as alice/i });
 			await expect(trigger).toBeInTheDocument();

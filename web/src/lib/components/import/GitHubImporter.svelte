@@ -7,11 +7,12 @@
 	import MigrationStep from "#lib/components/import/MigrationStep.svelte";
 	import { createGitHubImporter } from "#lib/components/import/gitHubImportState.svelte.ts";
 	import { isAuthorizeGated } from "#lib/components/import/stepGating.ts";
+	import type { Fetch } from "#lib/fetch.ts";
 
 	interface Props {
 		knots: readonly string[] | Promise<readonly string[]>;
 		migratorUrl: string;
-		fetcher?: typeof fetch;
+		fetcher?: Fetch;
 		method?: Snippet;
 		prefix?: Snippet;
 		onError?: (message: string) => void;

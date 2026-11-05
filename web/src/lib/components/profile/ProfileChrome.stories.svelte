@@ -138,7 +138,7 @@
 	const installFetchMock = () => {
 		clearCache();
 		const original = window.fetch;
-		window.fetch = async (input, init) => {
+		window.fetch = (async (input, init) => {
 			const url = String(input instanceof Request ? input.url : input);
 			if (new URL(url).pathname === "/xrpc/org.tangled.bobbin.awaitRecord")
 				return Response.json({ status: "indexed" });
@@ -159,7 +159,7 @@
 					]
 				});
 			return original(input, init);
-		};
+		}) as typeof fetch;
 		return () => {
 			window.fetch = original;
 		};
@@ -174,7 +174,7 @@
 		];
 		const restore = installFetchMock();
 		const original = window.fetch;
-		window.fetch = async (input, init) => {
+		window.fetch = (async (input, init) => {
 			const url = new URL(String(input instanceof Request ? input.url : input));
 			if (url.pathname === "/xrpc/org.tangled.graph.listNetworkVouches") {
 				await new Promise((resolve) => setTimeout(resolve, VOUCH_DELAY));
@@ -195,7 +195,7 @@
 				if (voucher) return Response.json({ ...voucher, pds: "https://pds.example.test" });
 			}
 			return original(input, init);
-		};
+		}) as typeof fetch;
 		return () => {
 			window.fetch = original;
 			restore();

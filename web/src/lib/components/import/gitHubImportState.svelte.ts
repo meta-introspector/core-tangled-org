@@ -25,6 +25,7 @@ import {
 import type { MigrationItem } from "#lib/components/import/MigrationStep.svelte";
 import { migrationRows } from "#lib/components/import/migrationRows.ts";
 import { createJobMatcher, type JobRef } from "#lib/components/import/jobMatcher.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 type Migration =
 	| { status: "idle" }
@@ -53,7 +54,7 @@ type Stash = { id: number; name: string; description: string; knot: string }[];
 interface GitHubImporterOptions {
 	knots: () => readonly string[] | Promise<readonly string[]>;
 	migratorUrl: () => string;
-	fetcher?: () => typeof fetch | undefined;
+	fetcher?: () => Fetch | undefined;
 }
 
 type MigrationJob = MigrationTask["jobs"][number];

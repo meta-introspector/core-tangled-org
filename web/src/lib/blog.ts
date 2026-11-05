@@ -1,4 +1,5 @@
 import { fetchJson } from "#lib/fetchJson.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const BLOG_URLS = ["https://tangled.org/blog", "https://next-dev.tangled.org/blog"];
 const BLOG_ORIGINS = new Set(BLOG_URLS.map((url) => new URL(url).origin));
@@ -17,7 +18,7 @@ export interface BlogFeedItem {
 let cached: { expires: number; items: BlogFeedItem[] } | undefined;
 
 export const loadBlogFeed = async (
-	fetch: typeof globalThis.fetch,
+	fetch: Fetch,
 	timeout = 2500
 ): Promise<BlogFeedItem[] | null> => {
 	if (cached && cached.expires > Date.now()) return cached.items;

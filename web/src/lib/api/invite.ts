@@ -3,6 +3,7 @@ import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
 import type { XRPCProcedures } from "@atcute/lexicons/ambient";
 import { serviceUrlFor, toResponseError } from "#lib/api/_request.ts";
 import { nsidOf } from "#lib/api/syntax.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 // spelled out rather than read off the lexicon's schema: the generated module sits in a
 // `server/` directory (its nsid's path), which sveltekit refuses to ship to the browser
@@ -14,7 +15,7 @@ export const redeemInviteCode = async (
 	agent: OAuthUserAgent,
 	knot: string,
 	code: string,
-	fetch: typeof globalThis.fetch = globalThis.fetch
+	fetch: Fetch = globalThis.fetch
 ): Promise<void> => {
 	const token = await mintServiceAuth(agent, {
 		aud: serviceDidForHost(knot),

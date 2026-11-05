@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createBobbinClient, type BobbinContext } from "#lib/api/client.ts";
 import { IdentityCache, type MiniDoc } from "#lib/api/identity.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const DOC: MiniDoc = {
 	did: "did:plc:x",
@@ -15,7 +16,7 @@ const docResponse = (doc: MiniDoc): Response =>
 		headers: { "content-type": "application/json" }
 	});
 
-const makeCtx = (fetchMock: typeof globalThis.fetch): BobbinContext =>
+const makeCtx = (fetchMock: Fetch): BobbinContext =>
 	createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
 const deferred = <T>(): { promise: Promise<T>; resolve: (value: T) => void } => {
@@ -28,7 +29,7 @@ const deferred = <T>(): { promise: Promise<T>; resolve: (value: T) => void } => 
 
 describe("IdentityCache.resolve", () => {
 	it("fetches on the first miss then serves the cached document", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(docResponse(DOC));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(docResponse(DOC));
 		const cache = new IdentityCache(makeCtx(fetchMock));
 
 		const first = await cache.resolve("alice.test");
@@ -44,7 +45,7 @@ describe("IdentityCache.resolve", () => {
 
 	it("coalesces concurrent misses for the same key into one in-flight fetch", async () => {
 		const gate = deferred<Response>();
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockReturnValue(gate.promise);
+		const fetchMock = vi.fn<Fetch>().mockReturnValue(gate.promise);
 		const cache = new IdentityCache(makeCtx(fetchMock));
 
 		const a = cache.resolve("alice.test");
@@ -59,7 +60,7 @@ describe("IdentityCache.resolve", () => {
 	});
 
 	it("re-fetches after the in-flight promise settles (no permanent stampede lock)", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(docResponse(DOC));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(docResponse(DOC));
 		const cache = new IdentityCache(makeCtx(fetchMock));
 
 		await cache.resolve("bob.test");
@@ -76,7 +77,7 @@ describe("IdentityCache.resolve", () => {
 	});
 
 	it("populates both directions of the index from a resolved document", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(docResponse(DOC));
+		const fetchMock = vi.fn<Fetch>().mockResolvedValue(docResponse(DOC));
 		const cache = new IdentityCache(makeCtx(fetchMock));
 
 		await cache.resolve("alice.test");
@@ -87,7 +88,7 @@ describe("IdentityCache.resolve", () => {
 
 describe("IdentityCache.prime & map selection", () => {
 	it("seeds both directions without any fetch", () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>();
+		const fetchMock = vi.fn<Fetch>();
 		const cache = new IdentityCache(makeCtx(fetchMock));
 
 		cache.prime(DOC);
@@ -97,7 +98,7 @@ describe("IdentityCache.prime & map selection", () => {
 	});
 
 	it("resolves a DID against the did map and a handle against the handle map", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>();
+		const fetchMock = vi.fn<Fetch>();
 		const cache = new IdentityCache(makeCtx(fetchMock));
 		cache.prime(DOC);
 

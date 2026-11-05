@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { resolveRepoViewFromParams } from "#lib/server/repo.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const OWNER_DID = "did:plc:kelp";
 
@@ -7,7 +8,7 @@ const json = (body: unknown): Response =>
 	new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
 
 const event = (handle: string) => {
-	const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+	const fetchMock = vi.fn<Fetch>().mockImplementation(async (input) => {
 		const target = String(input);
 		if (target.includes("resolveMiniDoc")) {
 			return json({ did: OWNER_DID, handle: "handle.invalid" });

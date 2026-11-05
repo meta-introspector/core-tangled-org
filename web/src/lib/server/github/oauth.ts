@@ -2,6 +2,7 @@ import { seal, sha256Base64Url } from "#lib/server/sealed.ts";
 import { internalUrl } from "#lib/auth/returnTo.ts";
 import type { GitHubEnv } from "#lib/server/github/env.ts";
 import type { GitHubError } from "#lib/github.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 export const CALLBACK_PATH = "/_internal/github/callback";
 
@@ -40,7 +41,7 @@ export const tokenFromCode = async (
 	code: string,
 	verifier: string,
 	redirectUri: string,
-	fetcher: typeof fetch = fetch
+	fetcher: Fetch = fetch
 ) => {
 	const response = await fetcher(`${env.publicOrigin}/login/oauth/access_token`, {
 		method: "POST",

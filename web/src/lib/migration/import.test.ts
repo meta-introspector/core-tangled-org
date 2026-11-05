@@ -10,6 +10,7 @@ import { toBytes, toCidLink } from "@atcute/cbor";
 import { CODEC_RAW, create, fromString, toString } from "@atcute/cid";
 import { buildRepoCar } from "#lib/migration/repoCar.ts";
 import type { Nsid, Rkey } from "#lib/api/syntax.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const did = "did:plc:alice";
 const liarPdsUrl = "https://liar.test";
@@ -28,7 +29,7 @@ const liarFetchFor = (
 	records: Parameters<typeof buildRepoCar>[1],
 	options?: Parameters<typeof buildRepoCar>[2]
 ) =>
-	vi.fn<typeof fetch>(async (input) => {
+	vi.fn<Fetch>(async (input) => {
 		const url = new URL(input instanceof Request ? input.url : String(input));
 		if (url.pathname === "/xrpc/com.atproto.sync.listBlobs") {
 			return new Response('{"cids":[]}', { headers: { "content-type": "application/json" } });
@@ -306,7 +307,7 @@ describe("importFromLiar", () => {
 		const car = await buildRepoCar(did, [
 			{ collection: "org.tangled.snippet.string", rkey: "3snippet00000", value: snippet }
 		]);
-		const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+		const fetch = vi.fn<Fetch>(async (input) => {
 			const url = new URL(input instanceof Request ? input.url : String(input));
 			switch (url.pathname) {
 				case "/xrpc/com.atproto.sync.listBlobs":

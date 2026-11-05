@@ -3,6 +3,7 @@ import { buildUrl, toResponseError } from "#lib/api/_request.ts";
 import { nsidOf } from "#lib/api/syntax.ts";
 import type { AuthorizationResponse } from "#lib/auth.svelte.ts";
 import { sentence } from "#lib/format.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const BEGIN_SIGNUP = nsidOf("org.tangled.temp.account.beginSignup");
 const RESEND_SIGNUP = nsidOf("org.tangled.temp.account.resendSignup");
@@ -34,7 +35,7 @@ export const beginSignup = async (
 	serviceUrl: string,
 	email: string,
 	turnstileToken: string,
-	fetchFn: typeof globalThis.fetch = fetch
+	fetchFn: Fetch = fetch
 ): Promise<void> => {
 	const response = await fetchFn(buildUrl(serviceUrl, BEGIN_SIGNUP), {
 		method: "POST",
@@ -52,7 +53,7 @@ export const beginSignup = async (
 export const resendSignup = async (
 	serviceUrl: string,
 	email: string,
-	fetchFn: typeof globalThis.fetch = fetch
+	fetchFn: Fetch = fetch
 ): Promise<void> => {
 	const response = await fetchFn(buildUrl(serviceUrl, RESEND_SIGNUP), {
 		method: "POST",
@@ -70,7 +71,7 @@ export const resendSignup = async (
 export const getSignup = async (
 	serviceUrl: string,
 	token: string,
-	fetchFn: typeof globalThis.fetch = fetch
+	fetchFn: Fetch = fetch
 ): Promise<{ email: string; pds?: string }> => {
 	const response = await fetchFn(buildUrl(serviceUrl, GET_SIGNUP, { token }), {
 		headers: { accept: "application/json" }
@@ -114,7 +115,7 @@ const isAuthorization = (value: unknown): value is AuthorizationResponse =>
 export const completeSignup = async (
 	serviceUrl: string,
 	input: CompleteSignupInput,
-	fetchFn: typeof globalThis.fetch = fetch
+	fetchFn: Fetch = fetch
 ): Promise<CompletedSignup> => {
 	const response = await fetchFn(buildUrl(serviceUrl, COMPLETE_SIGNUP), {
 		method: "POST",

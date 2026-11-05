@@ -5,6 +5,7 @@ import {
 	fetchPinnedByKey,
 	type PinnedOptions
 } from "#lib/components/profile/pages.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const manifest = (uri: string, name: string) => ({
 	uri,
@@ -19,7 +20,7 @@ const legacyA = "at://did:plc:alice/sh.tangled.repo/legacy-a";
 const legacyB = "at://did:plc:alice/sh.tangled.repo/legacy-b";
 
 const ctx = () => {
-	const fetch = vi.fn<typeof globalThis.fetch>(async (_input, init) => {
+	const fetch = vi.fn<Fetch>(async (_input, init) => {
 		const { xrpc } = JSON.parse(String(init?.body)) as { xrpc: string };
 		const items =
 			xrpc === "org.tangled.repo.getReposByRepoDids"

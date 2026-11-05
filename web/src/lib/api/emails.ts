@@ -2,6 +2,7 @@ import { authedGet, authedPost, type DeliberiContext } from "#lib/api/deliberi.t
 import { buildUrl } from "#lib/api/_request.ts";
 import { ClientResponseError } from "#lib/api/client.ts";
 import { nsidOf } from "#lib/api/syntax.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 export interface ListEmailItem {
 	address: string;
@@ -34,7 +35,7 @@ export class VerificationError extends Error {
 export const verifyEmailByToken = async (
 	serviceUrl: string,
 	token: string,
-	fetchFn: typeof globalThis.fetch = fetch
+	fetchFn: Fetch = fetch
 ): Promise<{ email: string }> => {
 	const response = await fetchFn(buildUrl(serviceUrl, VERIFY_EMAIL), {
 		method: "POST",

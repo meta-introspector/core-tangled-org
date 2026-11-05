@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { load } from "./+page.server";
 import { TICKET_AUTHOR_DOCS } from "#lib/api/descriptors.ts";
 import { TYPE_MINIDOC } from "#lib/api/enrich.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 const AUTHOR_DID = "did:plc:2zcfjzyocp6kapg6jc4eacok";
@@ -55,7 +56,7 @@ const invalidQuery = () =>
 	);
 
 const makeEvent = (search: string, respond: () => Response = searchResponse) => {
-	const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input) => {
+	const fetchMock = vi.fn<Fetch>().mockImplementation(async (input) => {
 		if (String(input).includes("listDefinitions")) return json({ items: [] });
 		if (String(input).includes("resolveMiniDoc")) {
 			const identifier = new URL(String(input)).searchParams.get("identifier");

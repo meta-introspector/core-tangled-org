@@ -9,6 +9,7 @@ import {
 import type { ImportState } from "#lib/api/repo.ts";
 import { sshFingerprint } from "#lib/api/settings.ts";
 import type { CommitSummary } from "#lib/components/repo/types.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const notSynced = () => new ClientResponseError({ status: 404, data: { error: "RepoNotFound" } });
 
@@ -120,11 +121,7 @@ describe("withAuthorHandles", () => {
 				authorDid: "did:plc:signed"
 			})
 		];
-		const out = await withAuthorHandles(
-			commits,
-			"https://bobbin.test",
-			fetchMock as typeof globalThis.fetch
-		);
+		const out = await withAuthorHandles(commits, "https://bobbin.test", fetchMock as Fetch);
 		expect(out[0]).toMatchObject({ authorDid: "did:plc:alice", authorHandle: "alice.test" });
 		expect(out[1]).toMatchObject({ authorDid: "did:plc:signed", authorHandle: "signed.test" });
 	});
@@ -133,7 +130,7 @@ describe("withAuthorHandles", () => {
 		const out = await withAuthorHandles(
 			[commit({ authorEmail: "MIXED@Example.com" })],
 			"https://bobbin.test",
-			fetchMock as typeof globalThis.fetch
+			fetchMock as Fetch
 		);
 		expect(out[0]).toMatchObject({ authorDid: "did:plc:mixed", authorHandle: "mixed.test" });
 	});
@@ -142,7 +139,7 @@ describe("withAuthorHandles", () => {
 		const out = await withAuthorHandles(
 			[commit({ authorEmail: "ghost@example.com" })],
 			"https://bobbin.test",
-			fetchMock as typeof globalThis.fetch
+			fetchMock as Fetch
 		);
 		expect(out[0].authorDid).toBeUndefined();
 		expect(out[0].authorHandle).toBeUndefined();
@@ -153,7 +150,7 @@ describe("withAuthorHandles", () => {
 		const out = await withAuthorHandles(
 			[commit({ authorEmail: "alice@example.com" })],
 			"https://bobbin.test",
-			broken as typeof globalThis.fetch
+			broken as Fetch
 		);
 		expect(out[0].authorDid).toBeUndefined();
 	});
@@ -168,7 +165,7 @@ describe("withAuthorHandles", () => {
 		const out = await withAuthorHandles(
 			[commit({ authorEmail: "alice@example.com" })],
 			"https://bobbin.test",
-			brokenBobbin as typeof globalThis.fetch
+			brokenBobbin as Fetch
 		);
 		expect(out[0]).toMatchObject({ authorDid: "did:plc:alice" });
 		expect(out[0].authorHandle).toBeUndefined();
@@ -206,7 +203,7 @@ describe("withAuthorHandles signatures", () => {
 		const [out] = await withAuthorHandles(
 			[commit({ authorEmail, committerEmail, signatureFingerprint: key ?? undefined })],
 			"https://bobbin.test",
-			keysFetch as typeof globalThis.fetch
+			keysFetch as Fetch
 		);
 		return out;
 	};

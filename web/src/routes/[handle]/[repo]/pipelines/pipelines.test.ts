@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { load } from "./+page";
 import type * as CiDefs from "#lib/api/lexicons/types/org/tangled/ci/defs.ts";
 import type { PipelineSummary } from "#lib/components/repo/types.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 
@@ -44,7 +45,7 @@ const makeEvent = ({
 	spindle?: string | null;
 	search?: string;
 } = {}) => {
-	const fetchMock = vi.fn<typeof fetch>();
+	const fetchMock = vi.fn<Fetch>();
 	return {
 		fetchMock,
 		event: {

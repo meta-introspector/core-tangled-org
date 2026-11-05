@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { hydrateNotifications, type NotificationItem } from "#lib/api/notifications.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const REPO = "did:plc:repo";
 const ticket = (rkey: string) => `at://${REPO}/org.tangled.track.ticket/${rkey}`;
@@ -24,7 +25,7 @@ const HANDLES: Record<string, string> = {
 };
 
 const setup = ({ ticketsStatus = 200 } = {}) => {
-	const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+	const fetch = vi.fn<Fetch>(async (input) => {
 		const url = new URL(String(input));
 		if (url.pathname.endsWith("blue.microcosm.identity.resolveMiniDoc")) {
 			const did = url.searchParams.get("identifier") ?? "";

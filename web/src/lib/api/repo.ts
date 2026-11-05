@@ -21,6 +21,7 @@ import type { RepoTreeEntry } from "#lib/api/knotmirror.ts";
 import type * as ListBranches from "#lib/api/lexicons/types/org/tangled/temp/git/listBranches.ts";
 import type * as ListTags from "#lib/api/lexicons/types/org/tangled/temp/git/listTags.ts";
 import { toArtifactSummary, type ArtifactSummary } from "#lib/api/artifact.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 export interface GitSignature {
 	Name: string;
@@ -387,7 +388,7 @@ export interface ImportState {
 const IMPORT_STATUS_NSID = nsidOf("org.tangled.repo.getImportStatus");
 
 export interface ImportStateInit {
-	fetch?: typeof globalThis.fetch;
+	fetch?: Fetch;
 	signal?: AbortSignal;
 }
 

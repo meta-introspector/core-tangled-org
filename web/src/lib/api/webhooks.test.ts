@@ -3,6 +3,7 @@ import { didOf } from "#lib/api/syntax.ts";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import oauthMetadata from "#lib/oauth-client-metadata.ts";
 import { missingPermissions } from "#lib/auth/scopes.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 vi.mock("#lib/auth/agent.ts", () => ({
 	createClient: () => ({}),
@@ -36,7 +37,7 @@ const target = { repoDid: didOf("did:plc:repo") };
 
 const respond = (...bodies: unknown[]) => {
 	let request = 0;
-	const fetch = vi.fn<typeof globalThis.fetch>(async () => {
+	const fetch = vi.fn<Fetch>(async () => {
 		const body = bodies[request++] ?? {};
 		return new Response(JSON.stringify(body), {
 			status: 200,

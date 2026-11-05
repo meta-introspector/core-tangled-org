@@ -15,6 +15,7 @@ import {
 	delegatedSessionController,
 	getOrCreateDelegatedSession
 } from "#lib/api/actAs.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 vi.mock("@atcute/oauth-browser-client", async (importOriginal) => {
 	const mod = await importOriginal<Record<string, unknown>>();
@@ -34,7 +35,7 @@ vi.mock("@atcute/oauth-browser-client", async (importOriginal) => {
 	};
 });
 
-const fetchMock = vi.fn<typeof globalThis.fetch>();
+const fetchMock = vi.fn<Fetch>();
 vi.stubGlobal("fetch", fetchMock);
 
 const controllerDid = "did:plc:controller" as Did;

@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { load } from "./+page";
+import type { Fetch } from "#lib/fetch.ts";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 
 const makeEvent = (languages?: { name: string; size: number }[]) => {
-	const fetchMock = vi.fn<typeof fetch>();
+	const fetchMock = vi.fn<Fetch>();
 	return {
 		fetchMock,
 		event: {

@@ -12,6 +12,7 @@ import {
 	type CommitSummary
 } from "#lib/api/repo.ts";
 import { didFromUri } from "#lib/api/uri.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 export type PullSource = "patch" | "branch" | "fork";
 
@@ -123,7 +124,7 @@ export const loadCompose = async (args: {
 	repo: GitRepoInfo | Promise<GitRepoInfo>;
 	viewer: { did: string; handle: string } | null;
 	params: URLSearchParams;
-	fetch: typeof globalThis.fetch;
+	fetch: Fetch;
 }): Promise<ComposeData> => {
 	const { config, repo: repoInput, viewer, params, fetch: fetchFn } = args;
 	const repo = await repoInput;

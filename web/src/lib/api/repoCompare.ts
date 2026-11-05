@@ -21,6 +21,7 @@ import {
 	type CommitSummary,
 	type TagSummary
 } from "#lib/api/repo.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const REF_LIMIT = 100;
 const COMMIT_LIMIT = 100;
@@ -54,7 +55,7 @@ export const loadCompare = async (args: {
 	repo: GitRepoInfo;
 	base: string;
 	head: string;
-	fetch: typeof globalThis.fetch;
+	fetch: Fetch;
 }): Promise<CompareData> => {
 	const { config, repo, fetch: fetchFn } = args;
 	const repoDid = repo.repoDid as Did;

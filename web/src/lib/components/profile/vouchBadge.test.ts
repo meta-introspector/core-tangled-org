@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Auth } from "#lib/auth.svelte.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 vi.mock("#lib/auth/agent.ts", () => ({
 	mintServiceAuth: async () => "service-token",
@@ -25,7 +26,7 @@ const vouch = (actor: string) => ({
 });
 
 const respondWith = (actors: readonly string[]) =>
-	vi.fn<typeof globalThis.fetch>(async (input) => {
+	vi.fn<Fetch>(async (input) => {
 		const requested = new URL(String(input)).searchParams.getAll("actors");
 		return new Response(
 			JSON.stringify({

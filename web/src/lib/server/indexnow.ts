@@ -1,4 +1,5 @@
 import * as env from "$app/env/private";
+import type { Fetch } from "#lib/fetch.ts";
 
 export const DEFAULT_INDEXNOW_KEY = "d76fae270607bfc761b35c14f3182c9e";
 export const DEFAULT_INDEXNOW_HOST = "tangled.org";
@@ -15,7 +16,7 @@ export interface IndexNowOptions {
 	host?: string;
 	key?: string;
 	keyLocation?: string;
-	fetch?: typeof globalThis.fetch;
+	fetch?: Fetch;
 }
 
 export interface IndexNowResult {

@@ -11,6 +11,7 @@ import {
 	LIST_DELEGATES_NSID,
 	listDelegatesSchema
 } from "#lib/api/tranquil.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 export { CREATE_DELEGATE_NSID, LIST_DELEGATES_NSID };
 
@@ -29,7 +30,7 @@ export interface DelegationService {
 	serviceUrl: string;
 	serviceDid?: string;
 	handleDomain?: string;
-	fetch?: typeof globalThis.fetch;
+	fetch?: Fetch;
 }
 
 const GATE_ERRORS: Record<string, string> = {
@@ -96,7 +97,7 @@ export const provisionDelegate = async (
 export const listDelegatedAccounts = async (
 	agent: OAuthUserAgent,
 	serviceDid: string,
-	fetch: typeof globalThis.fetch = globalThis.fetch
+	fetch: Fetch = globalThis.fetch
 ) => {
 	const host = hostForServiceDid(serviceDid);
 	if (!host) throw new Error("Organization accounts are not configured.");

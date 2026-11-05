@@ -3,6 +3,7 @@ import { load } from "./+page.server";
 import type { LabelsDescriptor, Sidecar } from "#lib/api/enrich.ts";
 import { ACCOUNT_MODERATION, recordModeration } from "#lib/api/moderationLabels.ts";
 import { TICKET_COLLECTION } from "#lib/api/ticket.ts";
+import type { Fetch } from "#lib/fetch.ts";
 
 const labeled = (ref: string, of: LabelsDescriptor, val: string): Sidecar => ({
 	[ref]: {
@@ -42,10 +43,10 @@ const issueView = {
 	createdAt: "2026-08-04T09:00:00.000Z"
 };
 
-const makeEvent = (fetchOverride?: typeof fetch, ticketData: Sidecar = {}) => {
+const makeEvent = (fetchOverride?: Fetch, ticketData: Sidecar = {}) => {
 	const fetchMock =
 		fetchOverride ??
-		vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+		vi.fn<Fetch>().mockImplementation(async (input, init) => {
 			const str = String(input);
 			const bodyStr = init?.body ? String(init.body) : "";
 			if (bodyStr.includes("getTicketView")) return issueResponse(ticketData);
@@ -104,7 +105,7 @@ describe("issue detail load", () => {
 	});
 
 	it("returns 404 when the issue is missing", async () => {
-		const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () => {
+		const fetchMock = vi.fn<Fetch>().mockImplementation(async () => {
 			return jsonResponse({ error: "RecordNotFound", message: "no such issue" }, 404);
 		});
 		const { event } = makeEvent(fetchMock);
@@ -113,7 +114,7 @@ describe("issue detail load", () => {
 	});
 
 	it("returns 500 when the issue load fails", async () => {
-		const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () => {
+		const fetchMock = vi.fn<Fetch>().mockImplementation(async () => {
 			return jsonResponse({ error: "InternalError", message: "db down" }, 500);
 		});
 		const { event } = makeEvent(fetchMock);
