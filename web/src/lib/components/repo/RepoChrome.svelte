@@ -34,5 +34,7 @@
 
 <RepoHeader {repo} {counts} {viewerStarRkey} {viewerSubscriptionRkey} {source} {knotInfo} />
 {#if showTabs}
-	<RepoTabs {repo} {counts} {access} active={activeTab} />
+	<div class="pt-md">
+		<RepoTabs {repo} {counts} {access} active={activeTab} />
+	</div>
 {/if}
