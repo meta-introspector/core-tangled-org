@@ -77,7 +77,7 @@ func (d *DB) createStatusEvent(
 }
 
 // deleting the lease in the same transaction prevents the terminal event
-// from replaying
+// from replaying. a status that is already final stands
 func (d *DB) CompleteMillLease(
 	leaseID string,
 	workflowId models.WorkflowId,
@@ -85,12 +85,19 @@ func (d *DB) CompleteMillLease(
 	workflowError *string,
 	exitCode *int64,
 	n *notifier.Notifier,
-) error {
-	return d.ApplyEventBatch(n, func(tx *EventBatchTx) error {
-		if err := tx.InsertStatusChange(workflowId, status, workflowError, exitCode); err != nil {
-			return err
+) (string, error) {
+	return ApplyEventBatch(d, n, func(tx *EventBatchTx) (string, error) {
+		latest, err := tx.latestStatus(workflowId)
+		if err != nil {
+			return "", err
 		}
-		return tx.DeleteLease(leaseID)
+		final := status
+		if models.StatusKind(latest).IsFinish() {
+			final = latest
+		} else if err := tx.InsertStatusEvent(workflowId, status, workflowError, exitCode); err != nil {
+			return "", err
+		}
+		return final, tx.DeleteLease(leaseID)
 	})
 }
 

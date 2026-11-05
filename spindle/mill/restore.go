@@ -196,9 +196,9 @@ func (m *Mill) reconcileLeases(sess *millSession, activeLeaseIDs []string) error
 	return nil
 }
 
-func (m *Mill) completeLeaseRow(lease *RemoteLease, status string, errMsg *string, exitCode *int64) error {
+func (m *Mill) completeLeaseRow(lease *RemoteLease, status string, errMsg *string, exitCode *int64) (string, error) {
 	if m.db == nil {
-		return nil
+		return status, nil
 	}
 	return m.db.CompleteMillLease(
 		lease.id,
@@ -216,7 +216,8 @@ func (m *Mill) finishLiveLease(lease *RemoteLease, status, reason string) error 
 	if lease.getState() == leaseDone {
 		return nil
 	}
-	if err := m.completeLeaseRow(lease, status, &reason, nil); err != nil {
+	status, err := m.completeLeaseRow(lease, status, &reason, nil)
+	if err != nil {
 		return err
 	}
 	lease.deliverTerminal(&millv1.AttemptResult{
@@ -236,7 +237,8 @@ func (m *Mill) finishOrphan(lease *RemoteLease, status string, errMsg *string, e
 	if lease.getState() == leaseDone {
 		return nil
 	}
-	if err := m.completeLeaseRow(lease, status, errMsg, exitCode); err != nil {
+	status, err := m.completeLeaseRow(lease, status, errMsg, exitCode)
+	if err != nil {
 		return err
 	}
 	lease.markDone()

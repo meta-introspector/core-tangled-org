@@ -435,3 +435,61 @@ func TestSyntheticTerminalRespectsPersistedMetricAuthority(t *testing.T) {
 		}
 	}
 }
+
+func TestSweepKeepsOutcomeOfUnclaimedOrphan(t *testing.T) {
+	_, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
+	wid := models.WorkflowId{PipelineId: models.PipelineId("r1"), Name: "w"}
+	if err := bdb.SaveMillLease(db.MillLease{
+		LeaseID: "lease-1", NodeID: "node-absent", Epoch: "inc-absent", Engine: "dummy",
+		PipelineID: "r1", Workflow: "w", State: leaseRowRunning,
+	}); err != nil {
+		t.Fatalf("SaveMillLease: %v", err)
+	}
+	n := notifier.New()
+	if err := bdb.StatusSuccess(wid, &n); err != nil {
+		t.Fatal(err)
+	}
+
+	m := restoredMill(t, bdb, Config{ReconnectGrace: time.Minute})
+	m.sweepUnclaimedOrphans()
+
+	if st, err := bdb.GetStatus(wid); err != nil || st != models.StatusKindSuccess {
+		t.Fatalf("status after sweep = %q (err %v), want success", st, err)
+	}
+	if rows, _ := bdb.ListMillLeases(); len(rows) != 0 {
+		t.Fatalf("swept orphan still persisted: %+v", rows)
+	}
+}
+
+func TestCancelTeardownDeadlineKeepsRecordedOutcome(t *testing.T) {
+	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute, CancelTeardownTimeout: time.Second})
+	lease := newLease("lease-1", "node-1", "inc-1", "dummy")
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId("r1"), Name: "w"}
+	lease.setState(leaseRunning)
+	if err := m.persistLease(lease, leaseRowRunning); err != nil {
+		t.Fatalf("persistLease: %v", err)
+	}
+	m.mu.Lock()
+	m.leases[lease.id] = lease
+	m.mu.Unlock()
+	n := notifier.New()
+	if err := bdb.StatusSuccess(lease.wid, &n); err != nil {
+		t.Fatal(err)
+	}
+
+	// a repo wipe cancels a finished workflow whose debug shell still holds the vm
+	lease.requestCancel("repo wiped")
+	m.checkCancelTeardown(lease)
+
+	select {
+	case res := <-lease.terminal:
+		if res.Status != millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS {
+			t.Fatalf("RunStep got %v, want success", res.Status)
+		}
+	default:
+		t.Fatal("no terminal delivered to RunStep")
+	}
+	if st, err := bdb.GetStatus(lease.wid); err != nil || st != models.StatusKindSuccess {
+		t.Fatalf("status = %q (err %v), want success", st, err)
+	}
+}

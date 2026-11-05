@@ -186,7 +186,7 @@ func TestCompleteMillLeaseIsAtomic(t *testing.T) {
 	n := notifier.New()
 	notifications := n.Subscribe()
 	defer n.Unsubscribe(notifications)
-	err := d.CompleteMillLease(
+	_, err := d.CompleteMillLease(
 		"lease-1",
 		models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"},
 		"failed",
@@ -216,7 +216,7 @@ func TestCompleteMillLeaseIsAtomic(t *testing.T) {
 	if _, err := d.Exec(`drop trigger reject_mill_lease_delete`); err != nil {
 		t.Fatalf("drop failure trigger: %v", err)
 	}
-	if err := d.CompleteMillLease(
+	if _, err := d.CompleteMillLease(
 		"lease-1",
 		models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"},
 		"failed",
@@ -239,6 +239,41 @@ func TestCompleteMillLeaseIsAtomic(t *testing.T) {
 	case <-notifications:
 	default:
 		t.Fatal("committed terminal event did not notify subscribers")
+	}
+}
+
+func TestCompleteMillLeaseKeepsFinalStatus(t *testing.T) {
+	d := newTestDB(t)
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
+	if err := d.SaveMillLease(MillLease{
+		LeaseID: "lease-1", NodeID: "node-1", Epoch: "inc-1", Engine: "dummy",
+		PipelineID: "rkey1", Workflow: "build", State: "running",
+	}); err != nil {
+		t.Fatalf("SaveMillLease: %v", err)
+	}
+	n := notifier.New()
+	if err := d.StatusFailed(wid, "make: *** [test] Error 2", 2, &n); err != nil {
+		t.Fatal(err)
+	}
+
+	reason := "executor lost"
+	final, err := d.CompleteMillLease("lease-1", wid, "cancelled", &reason, nil, &n)
+	if err != nil {
+		t.Fatalf("CompleteMillLease: %v", err)
+	}
+	if final != "failed" {
+		t.Fatalf("CompleteMillLease returned %q, want the recorded failed", final)
+	}
+	var count int
+	var msg string
+	if err := d.QueryRow(`select count(*), max(error) from workflow_statuses`).Scan(&count, &msg); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 || msg != "make: *** [test] Error 2" {
+		t.Fatalf("status rows = %d with error %q, want the one recorded failure", count, msg)
+	}
+	if leases, err := d.ListMillLeases(); err != nil || len(leases) != 0 {
+		t.Fatalf("leases = %+v (err %v), want none", leases, err)
 	}
 }
 

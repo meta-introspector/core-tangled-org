@@ -931,6 +931,126 @@ func TestAttemptOutcomePublishesStatusBeforeTheLeaseEnds(t *testing.T) {
 	}
 }
 
+func TestAttemptOutcomeSurvivesSnapshotReconciliationAndGraceExpiry(t *testing.T) {
+	reconcile := func(epoch string) func(*testing.T, *Mill, *millSession) {
+		return func(t *testing.T, m *Mill, sess *millSession) {
+			m.detachSession(sess)
+			reconnected := newSession("node-1", epoch, nil, nopEncoder(), discardLogger())
+			if _, ok := m.attachSession(reconnected); !ok {
+				t.Fatal("attachSession rejected reconnect")
+			}
+			if err := m.onSnapshot(reconnected, &millv1.NodeSnapshot{Seqno: 1}); err != nil {
+				t.Fatalf("onSnapshot: %v", err)
+			}
+		}
+	}
+	for _, tt := range []struct {
+		name   string
+		finish func(*testing.T, *Mill, *millSession)
+	}{
+		{"same epoch snapshot reconciliation", reconcile("inc-1")},
+		{"new epoch snapshot reconciliation", reconcile("inc-2")},
+		{"reconnect grace expiry", func(_ *testing.T, m *Mill, sess *millSession) {
+			m.detachSession(sess)
+			m.failLeasesAfterGrace(sess)
+		}},
+		{"cancel requested before snapshot reconciliation", func(t *testing.T, m *Mill, sess *millSession) {
+			m.mu.Lock()
+			lease := m.leases["lease-1"]
+			m.mu.Unlock()
+			lease.requestCancel("user cancelled")
+			reconcile("inc-1")(t, m, sess)
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
+			sess := newSession("node-1", "inc-1", nil, scriptedEncoder(func(msg *millproto.Message) error {
+				if cl := msg.GetCommitLease(); cl != nil {
+					sess := m.sessionForNode("node-1")
+					if sess != nil {
+						sess.deliver(cl.GetLeaseId(), &millproto.Message{
+							Committed: &millv1.Committed{LeaseId: cl.GetLeaseId()},
+						})
+					}
+				}
+				return nil
+			}), discardLogger())
+			if _, ok := m.attachSession(sess); !ok {
+				t.Fatal("attachSession rejected initial session")
+			}
+
+			owned := newLease("lease-1", "node-1", "inc-1", "dummy")
+			owned.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
+			if err := m.persistLease(owned, leaseRowReserved); err != nil {
+				t.Fatalf("persistLease: %v", err)
+			}
+			m.mu.Lock()
+			m.leases[owned.id] = owned
+			m.mu.Unlock()
+
+			wf := testWorkflow("build")
+			wf.Data.(*millWorkflowState).Lease = owned
+			be := NewEngine("dummy", m)
+			runErr := make(chan error, 1)
+			go func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				runErr <- be.RunStep(ctx, owned.wid, wf, 0, nil, nil)
+			}()
+
+			deadline := time.Now().Add(2 * time.Second)
+			for owned.getState() != leaseRunning {
+				if time.Now().After(deadline) {
+					t.Fatal("timed out waiting for leaseRunning")
+				}
+				time.Sleep(5 * time.Millisecond)
+			}
+
+			if err := m.onEventBatch(sess, &millv1.EventBatch{
+				Epoch: sess.epoch,
+				Events: []*millv1.Event{{
+					Seqno:   1,
+					LeaseId: owned.id,
+					Payload: &millv1.Event_AttemptOutcome{AttemptOutcome: &millv1.AttemptOutcome{
+						Status: millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS,
+					}},
+				}},
+			}); err != nil {
+				t.Fatalf("onEventBatch outcome: %v", err)
+			}
+
+			tt.finish(t, m, sess)
+
+			select {
+			case err := <-runErr:
+				if err != nil {
+					t.Fatalf("RunStep returned %v, want nil", err)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("RunStep did not return after lease finished")
+			}
+
+			st, err := bdb.GetStatus(owned.wid)
+			if err != nil || st != models.StatusKindSuccess {
+				t.Fatalf("final status = %q (err %v), want success", st, err)
+			}
+			var count int
+			if err := bdb.QueryRow(
+				`select count(*) from workflow_statuses where pipeline_id = ? and workflow = ?`,
+				string(owned.wid.PipelineId), owned.wid.Name,
+			).Scan(&count); err != nil {
+				t.Fatal(err)
+			}
+			if count != 1 {
+				t.Fatalf("status row count = %d, want 1", count)
+			}
+			if rows, err := bdb.ListMillLeases(); err != nil || len(rows) != 0 {
+				t.Fatalf("persisted leases = %+v (err %v), want none", rows, err)
+			}
+		})
+	}
+}
+
 func TestCacheUpdatesCommitWithStreamCursor(t *testing.T) {
 	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
 	cache, err := storage.NewDisk(t.TempDir())

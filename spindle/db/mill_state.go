@@ -281,7 +281,7 @@ func (tx *EventBatchTx) InsertStatusEvent(wid models.WorkflowId, status string, 
 	return insertStatusTx(tx.tx, wid, models.StatusKind(status), workflowError, exitCode)
 }
 
-func (tx *EventBatchTx) InsertStatusChange(wid models.WorkflowId, status string, workflowError *string, exitCode *int64) error {
+func (tx *EventBatchTx) latestStatus(wid models.WorkflowId) (string, error) {
 	var latest string
 	err := tx.tx.QueryRow(
 		`select status from workflow_statuses
@@ -290,6 +290,14 @@ func (tx *EventBatchTx) InsertStatusChange(wid models.WorkflowId, status string,
 		string(wid.PipelineId), wid.Name,
 	).Scan(&latest)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+	return latest, nil
+}
+
+func (tx *EventBatchTx) InsertStatusChange(wid models.WorkflowId, status string, workflowError *string, exitCode *int64) error {
+	latest, err := tx.latestStatus(wid)
+	if err != nil {
 		return err
 	}
 	if latest == status {
