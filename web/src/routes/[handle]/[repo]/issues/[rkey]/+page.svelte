@@ -77,7 +77,7 @@
 				resolvedRepo,
 				{
 					...issueData,
-					commentCount: currentResult?.kind === "ok" ? currentResult.comments.length : 0
+					commentCount: currentResult?.kind === "ok" ? currentResult.comments.total : 0
 				},
 				page.data.publicConfig?.ogreUrl
 			)

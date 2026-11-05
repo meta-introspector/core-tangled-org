@@ -3,16 +3,16 @@ import type { CommentListPage } from "#lib/api/comment.ts";
 import type * as OrgTangledEmbedCommit from "#lib/api/lexicons/types/org/tangled/embed/commit.ts";
 import { COMMENT_AUTHOR_DOCS, REACTIONS } from "#lib/api/descriptors.ts";
 import { enrich, handleOf, target, type Sidecar } from "#lib/api/enrich.ts";
+import { INVALID_HANDLE } from "#lib/api/identity.ts";
 import { COMMENT_COLLECTION } from "#lib/api/comment.ts";
 import {
 	moderationTargets,
 	subjectModeration,
 	type Moderation
 } from "#lib/api/moderationLabels.ts";
-import { orNull } from "#lib/api/load.ts";
 import { didFromUri, rkeyFromUri } from "#lib/api/uri.ts";
 import type { CommitSummary } from "#lib/api/repo.ts";
-import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
+import { reactionGroupsOf, type ReactionGroup } from "#lib/components/reaction/reactions.ts";
 
 export interface CommentView {
 	uri: string;
@@ -29,6 +29,7 @@ export interface CommentView {
 	embed?: OrgTangledEmbedCommit.View;
 	reactions?: ReactionGroup[];
 	deleted?: boolean;
+	unloaded?: boolean;
 }
 
 export interface CommentThread {
@@ -46,7 +47,7 @@ export interface ThreadInput {
 const byCreatedAt = (a: CommentView, b: CommentView) => a.createdAt.localeCompare(b.createdAt);
 
 // stand-in for a deleted parent
-export function deletedComment(uri: string, createdAt: string, cid?: string): CommentView {
+function deletedComment(uri: string, createdAt: string, cid?: string): CommentView {
 	return {
 		uri,
 		cid,
@@ -59,7 +60,7 @@ export function deletedComment(uri: string, createdAt: string, cid?: string): Co
 	};
 }
 
-export function buildCommentThreads(inputs: ThreadInput[]): CommentThread[] {
+function buildCommentThreads(inputs: ThreadInput[], complete = true): CommentThread[] {
 	const threads = new Map<string, CommentThread>();
 
 	for (const { comment, replyTo } of inputs) {
@@ -72,7 +73,8 @@ export function buildCommentThreads(inputs: ThreadInput[]): CommentThread[] {
 		if (replyTo === null) continue;
 		let parent = threads.get(replyTo);
 		if (!parent) {
-			parent = { self: deletedComment(replyTo, comment.createdAt), replies: [] };
+			const self = deletedComment(replyTo, comment.createdAt);
+			parent = { self: complete ? self : { ...self, unloaded: true }, replies: [] };
 			threads.set(replyTo, parent);
 		}
 		if (parent.self.deleted && replyToCid && !parent.self.cid) {
@@ -177,83 +179,96 @@ export const commentModerationOf = (docs: Sidecar, item: CommentRef): Moderation
 		author: commentAuthorOf(docs, item).did
 	});
 
-export interface CommentItems {
-	items: CommentListPage["items"];
-	docs: Sidecar;
+const toThreadInputs = (
+	items: CommentListPage["items"],
+	docs: Sidecar,
+	extra?: (uri: string) => Partial<CommentView>
+): ThreadInput[] =>
+	items.map((item): ThreadInput => {
+		const author = commentAuthorOf(docs, item);
+		return {
+			comment: {
+				uri: item.uri,
+				cid: item.cid,
+				rkey: rkeyFromUri(item.uri),
+				authorDid: author.did,
+				authorHandle: author.handle ?? INVALID_HANDLE,
+				moderation: commentModerationOf(docs, item),
+				createdAt: item.createdAt,
+				body: item.body?.text ?? "",
+				embed: item.embed,
+				...extra?.(item.uri)
+			},
+			replyTo: item.replyTo?.uri ?? null,
+			replyToCid: item.replyTo?.cid
+		};
+	});
+
+export interface CommentPage {
+	inputs: ThreadInput[];
+	cursor: string | null;
+	total: number;
 }
 
-// order is asc, so past this many pages the newest comments silently don't load
-const COMMENT_PAGES = 20;
+export const NO_COMMENTS: CommentPage = { inputs: [], cursor: null, total: 0 };
 
-export const listCommentItems = async (
+export const loadCommentPage = async (
 	ctx: BobbinContext,
 	subjectUri: string,
-	viewerDid: string | undefined
-): Promise<CommentItems> => {
-	const items: CommentListPage["items"] = [];
-	const docs: Sidecar = {};
-	let cursor: string | undefined;
-	for (let page = 0; page < COMMENT_PAGES; page++) {
-		const result = await orNull(
-			enrich<CommentListPage>(ctx, {
-				xrpc: "org.tangled.feed.listComments",
-				params: {
-					subject: subjectUri,
-					order: "asc",
-					limit: 100,
-					...(cursor ? { cursor } : {})
-				},
-				enrich: COMMENT_ENRICH,
-				viewer: viewerDid
-			})
-		);
-		if (!result) break;
-		items.push(...result.output.items);
-		for (const [ref, sources] of Object.entries(result.data)) {
-			for (const [source, types] of Object.entries(sources)) {
-				docs[ref] = { ...docs[ref], [source]: { ...docs[ref]?.[source], ...types } };
-			}
-		}
-		cursor = result.output.cursor ?? undefined;
-		if (!cursor || result.output.items.length === 0) break;
-	}
-	return { items, docs };
+	viewerDid: string | undefined,
+	cursor?: string
+): Promise<CommentPage> => {
+	const { output, data } = await enrich<CommentListPage>(ctx, {
+		xrpc: "org.tangled.feed.listComments",
+		params: { subject: subjectUri, order: "desc", limit: 100, ...(cursor ? { cursor } : {}) },
+		enrich: COMMENT_ENRICH,
+		viewer: viewerDid
+	});
+	const items = output.items.toReversed();
+	return {
+		inputs: toThreadInputs(items, data, (uri) => ({ reactions: reactionGroupsOf(data, uri) })),
+		cursor: items.length > 0 ? (output.cursor ?? null) : null,
+		total: output.total ?? items.length
+	};
 };
 
-export const insertComment = (
-	threads: CommentThread[],
-	{ comment, replyTo }: ThreadInput
-): CommentThread[] => {
-	if (replyTo === null) {
-		return [...threads, { self: comment, replies: [] }];
-	}
-	return threads.map((thread) =>
-		thread.self.uri === replyTo ? { ...thread, replies: [...thread.replies, comment] } : thread
-	);
+export const withOlderPage = (shown: CommentPage, older: CommentPage): CommentPage => {
+	const uris = new Set(shown.inputs.map(({ comment }) => comment.uri));
+	return {
+		inputs: [...older.inputs.filter(({ comment }) => !uris.has(comment.uri)), ...shown.inputs],
+		cursor: older.cursor,
+		total: shown.total
+	};
 };
 
-export const updateComment = (
-	threads: CommentThread[],
-	{ comment }: ThreadInput
-): CommentThread[] => {
-	return threads.map((thread) => ({
-		self: thread.self.uri === comment.uri ? comment : thread.self,
-		replies: thread.replies.map((reply) => (reply.uri === comment.uri ? comment : reply))
-	}));
-};
+export const threadsOf = (page: CommentPage): CommentThread[] =>
+	buildCommentThreads(page.inputs, page.cursor === null);
 
-export const removeComment = (threads: CommentThread[], uri: string): CommentThread[] => {
-	return threads
-		.map((thread) => {
-			if (thread.self.uri === uri) {
-				return thread.replies.length
-					? {
-							...thread,
-							self: { ...thread.self, body: "", deleted: true }
-						}
-					: null;
-			}
-			return { ...thread, replies: thread.replies.filter((r) => r.uri !== uri) };
-		})
-		.filter((t): t is CommentThread => t !== null);
+export const withComment = (page: CommentPage, added: ThreadInput): CommentPage => ({
+	...page,
+	inputs: [...page.inputs, added],
+	total: page.total + 1
+});
+
+export const withEdited = (page: CommentPage, { comment }: ThreadInput): CommentPage => ({
+	...page,
+	inputs: page.inputs.map((input) =>
+		input.comment.uri === comment.uri ? { ...input, comment } : input
+	)
+});
+
+// keeps a removed parent as deleted when it has replies, otherwise threadsOf marks it unloaded
+export const withRemoved = (page: CommentPage, uri: string): CommentPage => {
+	const replied = page.inputs.some(({ replyTo }) => replyTo === uri);
+	return {
+		...page,
+		inputs: page.inputs.flatMap((input) =>
+			input.comment.uri !== uri
+				? [input]
+				: replied
+					? [{ ...input, comment: { ...input.comment, body: "", deleted: true } }]
+					: []
+		),
+		total: page.total - 1
+	};
 };

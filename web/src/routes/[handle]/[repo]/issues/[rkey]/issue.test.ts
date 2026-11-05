@@ -98,7 +98,7 @@ describe("issue detail load", () => {
 				authorHandle: "bob.tngl.sh",
 				state: "open"
 			});
-			expect(result.comments).toEqual([]);
+			expect(result.comments).toEqual({ inputs: [], cursor: null, total: 0 });
 		}
 	});
 

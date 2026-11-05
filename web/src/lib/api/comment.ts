@@ -115,6 +115,7 @@ export const eraseComment = (
 export interface CommentListPage {
 	cursor?: string | null;
 	items: OrgTangledFeedDefs.CommentView[];
+	total?: number;
 }
 
 export const listComments = (

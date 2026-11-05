@@ -214,6 +214,7 @@
 			{markup}
 			variant="top"
 			deleted={thread.self.deleted}
+			unloaded={thread.self.unloaded}
 			reactions={held.of(thread.self.uri)}
 			subjectUri={thread.self.uri}
 			subjectCid={thread.self.cid}

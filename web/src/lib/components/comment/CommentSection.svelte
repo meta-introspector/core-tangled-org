@@ -3,48 +3,60 @@
 	import type { KnotOrigin } from "#lib/api/syntax.ts";
 	import CommentBox from "#lib/components/comment/CommentBox.svelte";
 	import CommentList from "#lib/components/comment/CommentList.svelte";
+	import OlderComments from "#lib/components/comment/OlderComments.svelte";
 	import SignupPrompt from "#lib/components/ui/SignupPrompt.svelte";
 	import {
-		insertComment,
-		removeComment,
-		updateComment,
-		type CommentThread,
+		threadsOf,
+		withComment,
+		withEdited,
+		withOlderPage,
+		withRemoved,
+		type CommentPage,
 		type ThreadInput
 	} from "#lib/components/comment/comments.ts";
 	import type { MarkupContext } from "#lib/markup/paths.ts";
 
 	interface Props {
-		threads: CommentThread[];
+		comments: CommentPage;
 		subjectUri: string;
 		subjectCid?: string;
 		markup: MarkupContext;
 		knot?: KnotOrigin;
+		bobbinUrl?: string;
 		class?: string;
 	}
 
 	let {
-		threads = $bindable(),
+		comments = $bindable(),
 		subjectUri,
 		subjectCid,
 		markup,
 		knot,
+		bobbinUrl,
 		class: className = ""
 	}: Props = $props();
 
 	const auth = getAuth();
 
+	const threads = $derived(threadsOf(comments));
 	const onsubmitted = (submitted: ThreadInput) => {
-		threads = insertComment(threads, submitted);
+		comments = withComment(comments, submitted);
 	};
 	const onedited = (edited: ThreadInput) => {
-		threads = updateComment(threads, edited);
+		comments = withEdited(comments, edited);
 	};
 	const ondeleted = (uri: string) => {
-		threads = removeComment(threads, uri);
+		comments = withRemoved(comments, uri);
 	};
 </script>
 
 <div class={["flex flex-col gap-md", className]}>
+	<OlderComments
+		{subjectUri}
+		cursor={comments.cursor}
+		{bobbinUrl}
+		onpage={(page) => (comments = withOlderPage(comments, page))}
+	/>
 	<CommentList
 		{threads}
 		{subjectUri}

@@ -63,7 +63,8 @@
 	import StaleReload from "#lib/components/ui/StaleReload.svelte";
 	import type { TicketState } from "#lib/api/records.ts";
 	import { atUriOf, didOf, gitOidOf } from "#lib/api/syntax.ts";
-	import type { CommentView } from "#lib/components/comment/comments.ts";
+	import OlderComments from "#lib/components/comment/OlderComments.svelte";
+	import type { CommentPage, CommentView } from "#lib/components/comment/comments.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Segment from "#lib/components/ui/Segment.svelte";
 	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
@@ -260,26 +261,35 @@
 	});
 	const isInterdiff = $derived(versionRange.start != versionRange.end);
 
-	// writes made on this page, laid over the loaded comments so a range change that
-	// reloads data doesn't bring back what was edited or deleted
+	// overlays local edits and older pages onto data.comments across commit range reloads
 	let local = $state<{
 		pull: string;
+		older: CommentView[];
+		cursor?: string | null;
 		added: CommentView[];
 		changed: Record<string, CommentView | null>;
-	}>({ pull: "", added: [], changed: {} });
+	}>({ pull: "", older: [], added: [], changed: {} });
 	const ownLocal = () => {
-		if (local.pull !== data.uri) local = { pull: data.uri, added: [], changed: {} };
+		if (local.pull !== data.uri) local = { pull: data.uri, older: [], added: [], changed: {} };
 		return local;
 	};
+	const loadedOlder = (page: CommentPage) => {
+		const mine = ownLocal();
+		mine.older = [...page.inputs.map(({ comment }) => comment), ...mine.older];
+		mine.cursor = page.cursor;
+	};
 	const comments = $derived.by((): CommentView[] => {
-		const loaded: CommentView[] = data.comments ?? [];
-		if (local.pull !== data.uri) return loaded;
-		const fresh = local.added.filter((one) => !loaded.some((had) => had.uri === one.uri));
-		return [...loaded, ...fresh].flatMap((one) => {
-			const change = local.changed[one.uri];
+		const mine = local.pull === data.uri ? local : undefined;
+		const all = [...(mine?.older ?? []), ...(data.comments ?? []), ...(mine?.added ?? [])];
+		return all.flatMap((one, at) => {
+			if (all.findIndex((other) => other.uri === one.uri) !== at) return [];
+			const change = mine?.changed[one.uri];
 			return change === null ? [] : [change ?? one];
 		});
 	});
+	const olderCursor = $derived(
+		local.pull === data.uri && local.cursor !== undefined ? local.cursor : data.commentsCursor
+	);
 	let commits = $derived(data.commits);
 	const pipelineStatuses = liveCommitStatuses(() => {
 		const shas = commits.map((commit) => commit.hash);
@@ -877,7 +887,7 @@
 	description={pullDesc}
 	canonical={`https://tangled.org/${data.repo.ownerHandle}/${data.repo.name}/pulls/${pull.rkey}`}
 	type="article"
-	image={pullCard(data.repo, pull, data.comments?.length, ogStat, data.publicConfig?.ogreUrl)}
+	image={pullCard(data.repo, pull, data.commentCount, ogStat, data.publicConfig?.ogreUrl)}
 />
 
 {#snippet labelTrail()}
@@ -1284,19 +1294,30 @@
 								{#if data.commentsFailed}
 									<ErrorAlert label="Could not load comments." class="m-xs" />
 								{:else}
-									<PullDiscussion
-										ownerHandle={data.repo.ownerHandle}
-										repoName={data.repo.name}
-										markup={data.markup}
-										currentVersion={view.version}
-										versions={pull.versions}
-										{comments}
-										{commits}
-										filter={commentFilter}
-										knot={data.repo.knot ? knot : undefined}
-										onUpdateComment={updateComment}
-										onDeleteComment={removeComment}
-									/>
+									<!-- keeps the button above PullDiscussion inside the flex-col-reverse scroller -->
+									<div class="flex flex-col gap-xs">
+										<div class="px-xs pt-xs empty:hidden">
+											<OlderComments
+												subjectUri={data.uri}
+												cursor={olderCursor}
+												bobbinUrl={data.publicConfig?.bobbinUrl}
+												onpage={loadedOlder}
+											/>
+										</div>
+										<PullDiscussion
+											ownerHandle={data.repo.ownerHandle}
+											repoName={data.repo.name}
+											markup={data.markup}
+											currentVersion={view.version}
+											versions={pull.versions}
+											{comments}
+											{commits}
+											filter={commentFilter}
+											knot={data.repo.knot ? knot : undefined}
+											onUpdateComment={updateComment}
+											onDeleteComment={removeComment}
+										/>
+									</div>
 								{/if}
 								<div
 									aria-hidden="true"

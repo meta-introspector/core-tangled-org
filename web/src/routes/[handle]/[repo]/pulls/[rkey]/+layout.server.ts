@@ -15,14 +15,8 @@ import {
 import { early, httpStatusFor, settle, stream, toHttpError } from "#lib/api/load.ts";
 import type { MarkupContext } from "#lib/markup/index.ts";
 import { summarize } from "#lib/markup/text.ts";
-import type { CommentListPage } from "#lib/api/comment.ts";
+import { loadCommentPage } from "#lib/components/comment/comments.ts";
 import { reactionGroupsOf } from "#lib/components/reaction/reactions.ts";
-import {
-	COMMENT_ENRICH,
-	commentModerationOf,
-	commentAuthorOf,
-	type CommentView
-} from "#lib/components/comment/comments.ts";
 import type { LayoutServerLoad } from "./$types";
 
 const OG_STAT_TIMEOUT_MS = 1_500;
@@ -68,12 +62,7 @@ export const load: LayoutServerLoad = async (event) => {
 				params: { ticket: uri, order: "asc", limit: 500 },
 				enrich: [target(REPO_VIEW, ["items[].value.source.repo"])]
 			}).catch(() => null),
-			enrich<CommentListPage>(ctx, {
-				xrpc: "org.tangled.feed.listComments",
-				params: { subject: uri, order: "asc", limit: 100 },
-				enrich: COMMENT_ENRICH,
-				viewer: parent.auth?.did
-			}).catch(() => null)
+			loadCommentPage(ctx, uri, parent.auth?.did).catch(() => null)
 		]);
 		const ticket = enriched?.output;
 		const reactions = enriched ? reactionGroupsOf(enriched.data, uri) : [];
@@ -89,27 +78,13 @@ export const load: LayoutServerLoad = async (event) => {
 		// TODO: redirect to issue page
 		if (!ticket?.targetBranch) error(404, "Pull request not found");
 
-		const comments = (page?.output.items ?? []).map((item): CommentView => {
-			const author = commentAuthorOf(page?.data ?? {}, item);
-			return {
-				uri: item.uri,
-				cid: item.cid,
-				rkey: rkeyFromUri(item.uri),
-				authorDid: author.did,
-				authorHandle: author.handle,
-				moderation: commentModerationOf(page?.data ?? {}, item),
-				createdAt: item.createdAt,
-				embed: item.embed,
-				body: item.body?.text ?? "",
-				reactions: reactionGroupsOf(page?.data ?? {}, item.uri)
-			};
-		});
-
 		return {
 			repoDid,
 			tangledLabels: ticket.tangledLabels ?? [],
 			pullPage: {
-				comments,
+				comments: page?.inputs.map(({ comment }) => comment) ?? [],
+				commentsCursor: page?.cursor ?? null,
+				commentCount: page?.total ?? 0,
 				// TODO: set `comments: null` instead of extra flags
 				commentsFailed: page === null,
 				versionsFailed: patches === null,

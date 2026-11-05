@@ -1,11 +1,7 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import CommentList from "#lib/components/comment/CommentList.svelte";
-	import {
-		insertComment,
-		type CommentThread,
-		type CommentView
-	} from "#lib/components/comment/comments.ts";
+	import type { CommentThread, CommentView } from "#lib/components/comment/comments.ts";
 	import type { MarkupContext } from "#lib/markup/index.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 
@@ -24,7 +20,15 @@
 
 	const add = (replyTo: string | null) => {
 		count += 1;
-		threads = insertComment(threads, { comment: create(count), replyTo });
+		const comment = create(count);
+		threads =
+			replyTo === null
+				? [...threads, { self: comment, replies: [] }]
+				: threads.map((thread) =>
+						thread.self.uri === replyTo
+							? { ...thread, replies: [...thread.replies, comment] }
+							: thread
+					);
 	};
 </script>
 

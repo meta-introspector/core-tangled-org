@@ -4,6 +4,9 @@ import {
 	countCommentsByCommit,
 	filterCommentsByCommit,
 	groupCommentsByVersion,
+	threadsOf,
+	withOlderPage,
+	withRemoved,
 	type CommentView
 } from "#lib/components/comment/comments.ts";
 import type { CommitSummary } from "#lib/api/repo.ts";
@@ -192,5 +195,71 @@ describe("commentModerationOf", () => {
 			...labeled(item.editor, ACCOUNT_MODERATION, "!warn")
 		};
 		expect(commentModerationOf(docs, item)).toEqual({ level: "warn", target: item.editor });
+	});
+});
+
+describe("withOlderPage", () => {
+	it("fills in what the newest page only stood in for once older pages load", () => {
+		const a = comment("a", "2026-01-01T00:00:00Z");
+		const gone = "at://did:plc:alice/sh.tangled.feed.comment/gone";
+		const newest = {
+			inputs: [
+				{ comment: comment("r2", "2026-01-05T00:00:00Z"), replyTo: a.uri },
+				{ comment: comment("rg", "2026-01-06T00:00:00Z"), replyTo: gone },
+				{ comment: comment("c", "2026-01-07T00:00:00Z"), replyTo: null }
+			],
+			cursor: "older",
+			total: 6
+		};
+		expect(threadsOf(newest)[0].self).toMatchObject({
+			uri: a.uri,
+			deleted: true,
+			unloaded: true
+		});
+
+		const merged = withOlderPage(newest, {
+			inputs: [
+				{ comment: a, replyTo: null },
+				{ comment: comment("r1", "2026-01-02T00:00:00Z"), replyTo: a.uri },
+				{ comment: comment("b", "2026-01-04T00:00:00Z"), replyTo: null },
+				{ comment: comment("c", "2026-01-07T00:00:00Z"), replyTo: null }
+			],
+			cursor: null,
+			total: 6
+		});
+		expect(merged.inputs).toHaveLength(6);
+		const threads = threadsOf(merged);
+		expect(
+			threads.map((thread) => [thread.self.rkey, thread.replies.map((r) => r.rkey)])
+		).toEqual([
+			["a", ["r1", "r2"]],
+			["b", []],
+			["gone", ["rg"]],
+			["c", []]
+		]);
+		expect(threads[0].self).toEqual(a);
+		expect(threads[2].self).toMatchObject({ deleted: true });
+		expect(threads[2].self.unloaded).toBeUndefined();
+	});
+});
+
+describe("withRemoved", () => {
+	it("keeps a removed parent as deleted, so its replies don't wait on an older page", () => {
+		const parent = comment("p", "2026-01-01T00:00:00Z");
+		const page = {
+			inputs: [
+				{ comment: parent, replyTo: null },
+				{ comment: comment("r", "2026-01-02T00:00:00Z"), replyTo: parent.uri },
+				{ comment: comment("solo", "2026-01-03T00:00:00Z"), replyTo: null }
+			],
+			cursor: "older",
+			total: 3
+		};
+		const removed = withRemoved(withRemoved(page, parent.uri), page.inputs[2].comment.uri);
+		expect(removed.total).toBe(1);
+		const threads = threadsOf(removed);
+		expect(threads.map((thread) => thread.self.rkey)).toEqual(["p"]);
+		expect(threads[0].self).toMatchObject({ deleted: true, body: "" });
+		expect(threads[0].self.unloaded).toBeUndefined();
 	});
 });

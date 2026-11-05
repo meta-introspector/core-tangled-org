@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { sampleMarkup, sampleThreads } from "#fixtures/comments.ts";
+	import { sampleMarkup, sampleCommentPage } from "#fixtures/comments.ts";
 	import IssueThreadView, {
 		type IssueData
 	} from "#lib/components/repo/issues/IssueThreadView.svelte";
@@ -45,17 +45,22 @@
 </script>
 
 <Story name="Skeleton fixture" asChild parameters={{ auth: true, notifications: true }}>
-	<IssueThreadView {issue} comments={sampleThreads} markup={sampleMarkup} {repo} />
+	<IssueThreadView {issue} comments={sampleCommentPage} markup={sampleMarkup} {repo} />
 </Story>
 
 <Story name="Flagged issue" asChild parameters={{ auth: true, notifications: true }}>
-	<IssueThreadView issue={flaggedIssue} comments={sampleThreads} markup={sampleMarkup} {repo} />
+	<IssueThreadView
+		issue={flaggedIssue}
+		comments={sampleCommentPage}
+		markup={sampleMarkup}
+		{repo}
+	/>
 </Story>
 
 <Story name="Hidden author" asChild parameters={{ auth: true, notifications: true }}>
 	<IssueThreadView
 		issue={hiddenAuthorIssue}
-		comments={sampleThreads}
+		comments={sampleCommentPage}
 		markup={sampleMarkup}
 		{repo}
 	/>

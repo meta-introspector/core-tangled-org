@@ -45,7 +45,7 @@
 	import CommentSection from "#lib/components/comment/CommentSection.svelte";
 	import ModerationNotice from "#lib/components/moderation/ModerationNotice.svelte";
 	import { createAuthorGate } from "#lib/components/moderation/gate.svelte.ts";
-	import type { CommentThread } from "#lib/components/comment/comments.ts";
+	import type { CommentPage } from "#lib/components/comment/comments.ts";
 	import { NO_SUBJECT_LABELS, type SubjectLabels } from "#lib/api/labels.ts";
 	import SubjectLabelPanel from "#lib/components/repo/SubjectLabelPanel.svelte";
 	import Ticket from "#lib/components/repo/tickets/Ticket.svelte";
@@ -64,7 +64,7 @@
 
 	interface Props {
 		issue: IssueData;
-		comments: CommentThread[];
+		comments: CommentPage;
 		markup: MarkupContext;
 		repo: RepoInfo;
 		bobbinUrl?: string;
@@ -79,7 +79,7 @@
 
 	// local state for optimistic replies, re-synced when streamed props land
 	let issue = $state<IssueData>(untrack(() => props.issue));
-	let comments = $state<CommentThread[]>(untrack(() => props.comments));
+	let comments = $state<CommentPage>(untrack(() => props.comments));
 	$effect(() => {
 		issue = props.issue;
 		comments = props.comments;
@@ -93,11 +93,9 @@
 
 	const participants = $derived.by(() => {
 		const people: MentionPerson[] = [{ did: issue.authorDid, handle: issue.authorHandle }];
-		for (const thread of comments) {
-			for (const comment of [thread.self, ...thread.replies]) {
-				if (people.some((person) => person.did === comment.authorDid)) continue;
-				people.push({ did: comment.authorDid, handle: comment.authorHandle });
-			}
+		for (const { comment } of comments.inputs) {
+			if (people.some((person) => person.did === comment.authorDid)) continue;
+			people.push({ did: comment.authorDid, handle: comment.authorHandle });
 		}
 		return people;
 	});
@@ -305,9 +303,10 @@
 		/>
 
 		<CommentSection
-			bind:threads={comments}
+			bind:comments
 			subjectUri={issue.uri}
 			subjectCid={issue.cid}
+			bobbinUrl={props.bobbinUrl}
 			markup={props.markup}
 			knot={props.repo.knot ? knot : undefined}
 			class="mt-md"

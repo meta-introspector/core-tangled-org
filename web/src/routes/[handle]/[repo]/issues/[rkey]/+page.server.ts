@@ -13,11 +13,10 @@ import { httpStatusFor, settle, stream } from "#lib/api/load.ts";
 import { summarize } from "#lib/markup/text.ts";
 import type { MarkupContext } from "#lib/markup/paths.ts";
 import {
-	buildCommentThreads,
-	listCommentItems,
-	type CommentThread
+	loadCommentPage,
+	NO_COMMENTS,
+	type CommentPage
 } from "#lib/components/comment/comments.ts";
-import { toThreadInputs } from "#lib/server/comments.ts";
 import { reactionGroupsOf } from "#lib/components/reaction/reactions.ts";
 import type { IssueData } from "#lib/components/repo/issues/IssueThreadView.svelte";
 import type { RepoInfo } from "#lib/components/repo/types.ts";
@@ -30,7 +29,7 @@ export type IssueThreadResult =
 			kind: "ok";
 			issue: IssueData;
 			summary: string;
-			comments: CommentThread[];
+			comments: CommentPage;
 			markup: MarkupContext;
 	  }
 	| {
@@ -61,12 +60,8 @@ const loadThread = async (
 			host,
 			camo
 		};
-		const commentPage = await listCommentItems(ctx, record.uri, viewerDid);
+		const comments = await loadCommentPage(ctx, record.uri, viewerDid).catch(() => NO_COMMENTS);
 		const body = record.body?.text ?? "";
-
-		const threadInputs = toThreadInputs(commentPage.items, commentPage.docs, (uri) => ({
-			reactions: reactionGroupsOf(commentPage.docs, uri)
-		}));
 
 		return {
 			kind: "ok",
@@ -91,7 +86,7 @@ const loadThread = async (
 				})
 			},
 			summary: summarize(body),
-			comments: buildCommentThreads(threadInputs),
+			comments,
 			markup: markupOpts
 		};
 	} catch (cause) {

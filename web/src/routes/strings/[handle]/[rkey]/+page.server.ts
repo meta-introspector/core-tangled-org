@@ -7,9 +7,12 @@ import { orNull, settle, stream } from "#lib/api/load.ts";
 import { type StringRecord } from "#lib/api/records.ts";
 import { profileIdentifier } from "#lib/api/identity.ts";
 import { fetchStringContents, loadStringSubject } from "#lib/api/strings.ts";
-import type { CommentThread } from "#lib/components/comment/comments.ts";
+import {
+	loadCommentPage,
+	NO_COMMENTS,
+	type CommentPage
+} from "#lib/components/comment/comments.ts";
 import { loadStringBlob } from "#lib/server/blob.ts";
-import { loadCommentThreads } from "#lib/server/comments.ts";
 import { stringPreview } from "#lib/seo/og.ts";
 import type { PageServerLoad } from "./$types";
 
@@ -23,7 +26,7 @@ export interface StringPage {
 	preview: string;
 	editContents: string | null;
 	blob: RepoBlobView;
-	comments: CommentThread[];
+	comments: CommentPage;
 	isOwner: boolean;
 }
 
@@ -45,7 +48,7 @@ export const load: PageServerLoad = async (event) => {
 			rkey,
 			code: event.url.searchParams.has("code")
 		});
-		const comments = await loadCommentThreads(ctx, uri, viewerDid);
+		const comments = await loadCommentPage(ctx, uri, viewerDid).catch(() => NO_COMMENTS);
 		const isOwner = Boolean(viewerDid && viewerDid === did);
 
 		return {

@@ -15,7 +15,7 @@
 	import StringForm from "#lib/components/strings/StringForm.svelte";
 	import CommentSection from "#lib/components/comment/CommentSection.svelte";
 	import { stringRawHref } from "#lib/components/strings/urls.ts";
-	import type { CommentThread } from "#lib/components/comment/comments.ts";
+	import type { CommentPage } from "#lib/components/comment/comments.ts";
 	import type { MarkupContext } from "#lib/markup/paths.ts";
 	import type { StringPage } from "./+page.server";
 
@@ -35,7 +35,7 @@
 	let editingOverride = $state<boolean | undefined>(undefined);
 	const isEditing = $derived(editingOverride ?? Boolean(initEdit && loaded.isOwner));
 
-	let threads = $state<CommentThread[]>(untrack(() => loaded.comments));
+	let comments = $state<CommentPage>(untrack(() => loaded.comments));
 
 	let editText = $state<string | null>(untrack(() => loaded.editContents));
 	const startEdit = createAction(async () => {
@@ -143,9 +143,10 @@
 		/>
 
 		<CommentSection
-			bind:threads
+			bind:comments
 			subjectUri={loaded.uri}
 			subjectCid={loaded.cid}
+			{bobbinUrl}
 			{markup}
 			class="mt-xs"
 		/>

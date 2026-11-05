@@ -66,6 +66,7 @@
 		markup: MarkupContext;
 		variant?: CommentVariants["variant"];
 		deleted?: boolean;
+		unloaded?: boolean;
 		reactions?: ReactionGroup[];
 		subjectUri: string;
 		subjectCid?: string;
@@ -86,6 +87,7 @@
 		markup,
 		variant = "top",
 		deleted = false,
+		unloaded = false,
 		reactions = [],
 		subjectUri,
 		subjectCid,
@@ -105,7 +107,11 @@
 	const gate = $derived(sharedGate ?? ownGate);
 </script>
 
-{#if deleted}
+{#if deleted && unloaded}
+	<div id={anchorId} data-testid="unloadedCommentNotice" class={classes.root()}>
+		In reply to an earlier comment. Load older comments to see it.
+	</div>
+{:else if deleted}
 	<div id={anchorId} data-testid="deletedCommentNotice" class={classes.root()}>
 		This comment was deleted.
 	</div>

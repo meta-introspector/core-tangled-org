@@ -1,7 +1,7 @@
 // real comment data pulled from tangled.org/tangled.org/core/issues/245, used across
 // the comment stories so the fixtures live in one place.
 import type { MarkupContext } from "#lib/markup/index.ts";
-import type { CommentThread, CommentView } from "#lib/components/comment/comments.ts";
+import type { CommentPage, CommentThread, CommentView } from "#lib/components/comment/comments.ts";
 
 export const sampleMarkup: MarkupContext = {
 	repo: "tangled.org/core",
@@ -113,6 +113,15 @@ export const sampleThreads: CommentThread[] = [
 	sampleThread,
 	{ self: sampleComments.ivan, replies: [] }
 ];
+
+export const sampleCommentPage: CommentPage = {
+	inputs: sampleThreads.flatMap(({ self, replies }) => [
+		{ comment: self, replyTo: null },
+		...replies.map((comment) => ({ comment, replyTo: self.uri }))
+	]),
+	cursor: null,
+	total: 4
+};
 
 // more than one reply, to show the connector line running down the replies
 export const multiReplyThread: CommentThread = {
