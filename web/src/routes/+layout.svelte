@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { SkulletProvider } from "skullet/svelte";
-	import { skeletonTheme } from "#lib/skeletonTheme.ts";
 	import { page } from "$app/state";
 	import { afterNavigate, goto, refreshAll } from "$app/navigation";
 	import { endNavigation } from "#lib/api/load.ts";
@@ -108,7 +107,7 @@
 	{/each}
 </svelte:head>
 
-<SkulletProvider mode="system" theme={skeletonTheme}>
+<SkulletProvider>
 	{#if isShowcaseShell || isLandingShell || isNotFoundShell}
 		{@render children()}
 	{:else}
