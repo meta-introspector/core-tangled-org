@@ -30,6 +30,10 @@ WORKDIR /app
 ENV NODE_ENV=production
 ENV HOST=0.0.0.0
 ENV PORT=3000
+ENV BUN_FEATURE_FLAG_EXPERIMENTAL_HTTP2_CLIENT=1
+# the 2.0 default peaks above node's memory, 1.6 doesn't and still beats node on cpu
+# vs node on prod pages: 1.41x req/s, 9.9 vs 14.0 ms cpu per page, 359 vs 379 MB peak
+ENV BUN_JSC_smallHeapGrowthFactor=1.6
 COPY --from=build /app/build ./build
 COPY --from=build /app/package.json ./package.json
 COPY --from=prod-deps /app/node_modules ./node_modules
