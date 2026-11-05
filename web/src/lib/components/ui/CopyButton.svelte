@@ -93,7 +93,12 @@
 </script>
 
 {#snippet icon()}
-	<span class="cell {iconSize} grid shrink-0" data-status={status} aria-hidden="true">
+	<span
+		class="cell {iconSize} grid shrink-0"
+		data-status={status}
+		aria-hidden="true"
+		skullet-block
+	>
 		<Icon class={layer("idle")} />
 		{@render check()}
 		<X class={layer("error")} />
@@ -140,7 +145,11 @@
 				aria-hidden="true"
 			>
 				<span class="flex overflow-hidden">
-					<span class="cell {iconSize} mr-2xs grid shrink-0" data-status={status}>
+					<span
+						class="cell {iconSize} mr-2xs grid shrink-0"
+						data-status={status}
+						skullet-block
+					>
 						{@render check()}
 						<X class={layer("error")} />
 					</span>
@@ -150,7 +159,10 @@
 		</span>
 	{:else if children}
 		<span class="grid justify-items-center">
-			<span class={["whitespace-nowrap swap-layer", status !== "idle" && "swap-label-out"]}>
+			<span
+				class={["whitespace-nowrap swap-layer", status !== "idle" && "swap-label-out"]}
+				skullet-ignore={status !== "idle" || undefined}
+			>
 				{@render children()}
 			</span>
 			<span
@@ -159,6 +171,7 @@
 					status === "idle" && "swap-label-out"
 				]}
 				aria-hidden="true"
+				skullet-ignore={status === "idle" || undefined}
 			>
 				{@render icon()}
 				<span class="grid font-sans">
@@ -167,7 +180,8 @@
 							class={[
 								"whitespace-nowrap swap-layer",
 								key !== status && "swap-label-out"
-							]}>{text}</span
+							]}
+							skullet-ignore={key !== status || undefined}>{text}</span
 						>
 					{/each}
 				</span>
@@ -189,6 +203,7 @@
 							"whitespace-nowrap swap-layer",
 							key !== status && "absolute inset-x-0 mx-auto w-max swap-label-out"
 						]}
+						skullet-ignore={key !== status || undefined}
 						bind:offsetWidth={labelWidths[key]}>{text}</span
 					>
 				{/each}

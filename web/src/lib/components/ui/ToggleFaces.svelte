@@ -47,14 +47,20 @@
 	style:--swap-duration={armed ? `${CROSSFADE_DURATION}ms` : "0ms"}
 	style:--swap-easing={CROSSFADE_EASING}
 >
-	<span class={["grid", icon]} aria-hidden="true">
+	<span class={["grid", icon]} aria-hidden="true" skullet-block>
 		{@render off(layer("off"))}
 		{@render onIcon(layer("on"))}
 		{@render err(layer("err"))}
 	</span>
 	<span class={["grid", labelClass]} aria-hidden="true">
-		<span class={["whitespace-nowrap swap-layer", on && "swap-label-out"]}>{offLabel}</span>
-		<span class={["whitespace-nowrap swap-layer", !on && "swap-label-out"]}>{onLabel}</span>
+		<span
+			class={["whitespace-nowrap swap-layer", on && "swap-label-out"]}
+			skullet-ignore={on || undefined}>{offLabel}</span
+		>
+		<span
+			class={["whitespace-nowrap swap-layer", !on && "swap-label-out"]}
+			skullet-ignore={!on || undefined}>{onLabel}</span
+		>
 	</span>
 	<span class="sr-only">{on ? onLabel : offLabel}</span>
 </span>
