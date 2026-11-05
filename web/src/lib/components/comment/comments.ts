@@ -1,7 +1,7 @@
 import type { BobbinContext } from "#lib/api/client.ts";
 import type { CommentListPage } from "#lib/api/comment.ts";
 import type * as OrgTangledEmbedCommit from "#lib/api/lexicons/types/org/tangled/embed/commit.ts";
-import { COMMENT_AUTHOR_DOCS } from "#lib/api/descriptors.ts";
+import { COMMENT_AUTHOR_DOCS, REACTIONS } from "#lib/api/descriptors.ts";
 import { enrich, handleOf, target, type Sidecar } from "#lib/api/enrich.ts";
 import { COMMENT_COLLECTION } from "#lib/api/comment.ts";
 import {
@@ -154,6 +154,7 @@ export const COMMENT_AUTHOR_TARGETS = ["items[].uri", "items[].editor"];
 
 export const COMMENT_ENRICH = [
 	target(COMMENT_AUTHOR_DOCS, COMMENT_AUTHOR_TARGETS),
+	target(REACTIONS, ["items[].uri"]),
 	...moderationTargets(COMMENT_COLLECTION, {
 		records: ["items[].uri"],
 		authors: COMMENT_AUTHOR_TARGETS
@@ -186,7 +187,8 @@ const COMMENT_PAGES = 20;
 
 export const listCommentItems = async (
 	ctx: BobbinContext,
-	subjectUri: string
+	subjectUri: string,
+	viewerDid: string | undefined
 ): Promise<CommentItems> => {
 	const items: CommentListPage["items"] = [];
 	const docs: Sidecar = {};
@@ -201,7 +203,8 @@ export const listCommentItems = async (
 					limit: 100,
 					...(cursor ? { cursor } : {})
 				},
-				enrich: COMMENT_ENRICH
+				enrich: COMMENT_ENRICH,
+				viewer: viewerDid
 			})
 		);
 		if (!result) break;

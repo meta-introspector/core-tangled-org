@@ -22,9 +22,18 @@
 		pending: ReadonlySet<ReactionKind>;
 		failed: ReadonlySet<ReactionKind>;
 		canAdd?: boolean;
+		onopen?: () => void;
 	}
 
-	let { reactions, viewerDid, ontoggle, pending, failed, canAdd = false }: Props = $props();
+	let {
+		reactions,
+		viewerDid,
+		ontoggle,
+		pending,
+		failed,
+		canAdd = false,
+		onopen
+	}: Props = $props();
 
 	let dropdown = $state<ReturnType<typeof Dropdown>>();
 	let mode = $state<"list" | "pick">("list");
@@ -67,7 +76,10 @@
 	};
 
 	const onOpenChange = (open: boolean) => {
-		if (open) return;
+		if (open) {
+			onopen?.();
+			return;
+		}
 		if (switching) {
 			switching = false;
 			mode = "pick";

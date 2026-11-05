@@ -5,10 +5,12 @@ import type { RecordView } from "#lib/api/records.ts";
 import { atUriOf, cidOf } from "#lib/api/syntax.ts";
 import {
 	applyHeldReactions,
-	buildReactions,
 	holdReactions,
 	pruneHeldReactions,
+	reactionGroupsOf,
+	reactorsByKind,
 	toggleReaction,
+	withReactors,
 	type ReactionGroup,
 	type Reactor
 } from "#lib/components/reaction/reactions.ts";
@@ -27,19 +29,85 @@ const reaction = (rkey: string, editor: string, kind = "👍"): RecordView<React
 	} as ReactionRecord
 });
 
-describe("buildReactions on knot-hosted reactions", () => {
-	it("counts each writer once and finds the viewer's own reaction", () => {
-		const [group] = buildReactions(
-			[reaction("3aa", "did:plc:limpet"), reaction("3ab", "did:plc:mussel")],
-			"did:plc:mussel"
+describe("reactionGroupsOf", () => {
+	it("reads exact counts, the reactors' handles, and the viewer's own from the sidecar", () => {
+		const comment = "at://did:plc:barnacle/org.tangled.feed.comment/3c1";
+		const source = "org.tangled.feed.reaction:subject";
+		const mine = { uri: "at://did:plc:barnacle/org.tangled.feed.reaction/3r1", cid: "bafyr1" };
+		const data = {
+			[comment]: {
+				[source]: {
+					"org.tangled.query.enrichResponse#reactions": {
+						reactions: [
+							{ reaction: "🦀", count: 3, reactors: ["did:plc:limpet"] },
+							{
+								reaction: "🎉",
+								count: 40,
+								reactors: ["did:plc:mussel", "did:plc:limpet"],
+								viewer: mine
+							}
+						]
+					}
+				}
+			},
+			"did:plc:mussel": {
+				[source]: { "blue.microcosm.identity.resolveMiniDoc": { handle: "mussel.test" } }
+			}
+		};
+
+		expect(reactionGroupsOf(data, comment)).toEqual([
+			{
+				kind: "🎉",
+				count: 40,
+				users: [
+					{ did: "did:plc:mussel", handle: "mussel.test" },
+					{ did: "did:plc:limpet", handle: "handle.invalid" }
+				],
+				isReacted: true,
+				viewerReaction: mine
+			}
+		]);
+	});
+});
+
+describe("withReactors", () => {
+	it("keeps the viewer as the groups say when the loaded list disagrees", () => {
+		const viewer: Reactor = { did: "did:plc:mussel" as Reactor["did"], handle: "mussel.test" };
+		const limpet: Reactor = { did: "did:plc:limpet" as Reactor["did"], handle: "limpet.test" };
+		const groups: ReactionGroup[] = [
+			{ kind: "👍", count: 2, users: [viewer], isReacted: true },
+			{ kind: "🎉", count: 1, users: [], isReacted: false }
+		];
+		const loaded = new Map<ReactionGroup["kind"], Reactor[]>([
+			["👍", [limpet]],
+			["🎉", [viewer]]
+		]);
+
+		const out = withReactors(groups, loaded, viewer);
+		expect(out.map((group) => group.users.map((user) => user.did))).toEqual([
+			["did:plc:mussel", "did:plc:limpet"],
+			[]
+		]);
+	});
+});
+
+describe("reactorsByKind on knot-hosted reactions", () => {
+	it("names each writer from x-tngl-editor, not the repo in the uri", () => {
+		const reactors = reactorsByKind(
+			[
+				reaction("3aa", "did:plc:limpet"),
+				reaction("3ab", "did:plc:mussel", "🎉"),
+				reaction("3ac", "did:plc:mussel")
+			],
+			{}
 		);
 
-		expect(group.users.map((user) => user.did)).toEqual(["did:plc:limpet", "did:plc:mussel"]);
-		expect(group.isReacted).toBe(true);
-		expect(group.viewerReaction).toEqual({
-			uri: "at://did:plc:barnacle/org.tangled.feed.reaction/3ab",
-			cid: "bafy3ab"
-		});
+		expect([...reactors].map(([kind, users]) => [kind, users.map((user) => user.did)])).toEqual(
+			[
+				["👍", ["did:plc:limpet", "did:plc:mussel"]],
+				["🎉", ["did:plc:mussel"]]
+			]
+		);
 	});
 });
 

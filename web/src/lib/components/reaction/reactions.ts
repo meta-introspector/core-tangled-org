@@ -4,10 +4,18 @@ import { INVALID_HANDLE } from "#lib/api/identity.ts";
 import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
 import type { BobbinContext } from "#lib/api/client.ts";
 import { cobRefOf, type CobRef } from "#lib/api/cob.ts";
-import { react, unreact, type ReactionRecord, type ViewerReaction } from "#lib/api/reaction.ts";
+import {
+	react,
+	unreact,
+	type ReactionListPage,
+	type ReactionRecord,
+	type ViewerReaction
+} from "#lib/api/reaction.ts";
 import type { RecordView } from "#lib/api/records.ts";
 import type { KnotOrigin } from "#lib/api/syntax.ts";
 import { authorDidOf } from "#lib/api/uri.ts";
+import { REACTION_AUTHOR_DOCS, REACTIONS, REACTOR_DOCS } from "#lib/api/descriptors.ts";
+import { enrich, handleOf, reactionsOf, target, type Sidecar } from "#lib/api/enrich.ts";
 
 export const ORDERED_REACTION_KINDS = ["👍", "👎", "😆", "🎉", "🫤", "❤️", "🚀", "👀"] as const;
 export type ReactionKind = (typeof ORDERED_REACTION_KINDS)[number];
@@ -32,6 +40,8 @@ export interface ReactionGroup {
 	viewerReaction?: ViewerReaction;
 }
 
+export const isReactionKind = (kind: string): kind is ReactionKind => KIND_SET.has(kind);
+
 const MAX_NAMES = 10;
 
 export const reactorNames = (group: ReactionGroup) => {
@@ -40,34 +50,67 @@ export const reactorNames = (group: ReactionGroup) => {
 	return more > 0 ? `${shown.join(", ")}, and ${more} more` : shown.join(", ");
 };
 
-// groups flat reaction records by emoji, keeping OrderedReactionKinds order and
-// dropping kinds nobody used. handleOf resolves a reactor did to a display handle.
-export function buildReactions(
-	items: RecordView<ReactionRecord>[],
-	viewerDid?: string,
-	handleOf?: (did: string) => Handle
-): ReactionGroup[] {
-	const groups = new Map<ReactionKind, ReactionGroup>();
+export const loadReactors = (
+	ctx: BobbinContext,
+	subject: string
+): Promise<Map<ReactionKind, Reactor[]>> =>
+	enrich<ReactionListPage>(ctx, {
+		xrpc: "org.tangled.feed.listReactions",
+		params: { subject, order: "asc", limit: 100 },
+		enrich: [target(REACTION_AUTHOR_DOCS, ["items[].uri", "items[].value.x-tngl-editor"])]
+	})
+		.then(({ output, data }) => reactorsByKind(output.items, data))
+		.catch(() => new Map());
 
+export const reactorsByKind = (
+	items: RecordView<ReactionRecord>[],
+	data: Sidecar
+): Map<ReactionKind, Reactor[]> => {
+	const reactors = new Map<ReactionKind, Reactor[]>();
 	for (const item of items) {
 		const kind = item.value.reaction;
-		if (!KIND_SET.has(kind)) continue;
+		if (!isReactionKind(kind)) continue;
 		const did = authorDidOf(item);
-		let group = groups.get(kind as ReactionKind);
-		if (!group) {
-			group = { kind: kind as ReactionKind, count: 0, users: [], isReacted: false };
-			groups.set(kind as ReactionKind, group);
-		}
-		group.count++;
-		group.users.push({ did, handle: handleOf ? handleOf(did) : INVALID_HANDLE });
-		if (viewerDid && did === viewerDid) {
-			group.isReacted = true;
-			group.viewerReaction = { uri: item.uri, cid: item.cid };
-		}
+		const users = reactors.get(kind) ?? [];
+		users.push({ did, handle: handleOf(data, did, REACTION_AUTHOR_DOCS) });
+		reactors.set(kind, users);
 	}
+	return reactors;
+};
 
-	return ORDERED_REACTION_KINDS.filter((k) => groups.has(k)).map((k) => groups.get(k)!);
-}
+export const reactionGroupsOf = (data: Sidecar, subjectUri: string): ReactionGroup[] =>
+	reactionsOf(data, subjectUri, REACTIONS).flatMap((summary) => {
+		const kind = summary.reaction;
+		if (!isReactionKind(kind)) return [];
+		return [
+			{
+				kind,
+				count: summary.count,
+				users: summary.reactors.map((did) => ({
+					did,
+					handle: handleOf(data, did, REACTOR_DOCS)
+				})),
+				isReacted: summary.viewer !== undefined,
+				viewerReaction: summary.viewer && {
+					uri: summary.viewer.uri,
+					cid: summary.viewer.cid
+				}
+			}
+		];
+	});
+
+// keeps the viewer state from groups in case the fetched list is older than their latest toggle
+export const withReactors = (
+	groups: ReactionGroup[],
+	reactors: ReadonlyMap<ReactionKind, Reactor[]>,
+	viewer: Reactor | null
+): ReactionGroup[] =>
+	groups.map((group) => {
+		const others = (reactors.get(group.kind) ?? group.users).filter(
+			(user) => user.did !== viewer?.did
+		);
+		return { ...group, users: group.isReacted && viewer ? [viewer, ...others] : others };
+	});
 
 // optimistic addition for a reaction group
 export function withViewerReaction(

@@ -12,13 +12,15 @@ export const TYPE_VIEWER = "org.tangled.query.enrichResponse#viewer";
 export const TYPE_MINIDOC = "blue.microcosm.identity.resolveMiniDoc";
 export const TYPE_REPO_VIEW = "org.tangled.repo.defs#repoViewBasic";
 export const TYPE_LABELS = "org.tangled.query.enrichResponse#labels";
+export const TYPE_REACTIONS = "org.tangled.query.enrichResponse#reactions";
 
 export type PayloadType =
 	| typeof TYPE_COUNT
 	| typeof TYPE_VIEWER
 	| typeof TYPE_MINIDOC
 	| typeof TYPE_REPO_VIEW
-	| typeof TYPE_LABELS;
+	| typeof TYPE_LABELS
+	| typeof TYPE_REACTIONS;
 
 export type RecordPath = string & {};
 export type EnvelopePath = ".repo" | ".collection" | ".rkey" | ".";
@@ -37,6 +39,7 @@ export type ViewerDescriptor = LinkDescriptor<typeof TYPE_VIEWER>;
 export type DocDescriptor = LinkDescriptor<typeof TYPE_MINIDOC>;
 export type RepoViewDescriptor = LinkDescriptor<typeof TYPE_REPO_VIEW>;
 export type LabelsDescriptor = LinkDescriptor<typeof TYPE_LABELS>;
+export type ReactionsDescriptor = LinkDescriptor<typeof TYPE_REACTIONS>;
 
 // data[ref][source][type] = payload, payload shape depends on the type
 export type Sidecar = Record<string, Record<string, Record<string, unknown>>>;
@@ -138,3 +141,13 @@ export type Label = OrgTangledQueryEnrichResponse.Labels["labels"][number];
 
 export const labelsOf = (data: Sidecar, ref: string | undefined, of: LabelsDescriptor): Label[] =>
 	(payloadOf(data, ref, of) as OrgTangledQueryEnrichResponse.Labels | undefined)?.labels ?? [];
+
+export type ReactionSummary = OrgTangledQueryEnrichResponse.ReactionSummary;
+
+export const reactionsOf = (
+	data: Sidecar,
+	ref: string | undefined,
+	of: ReactionsDescriptor
+): ReactionSummary[] =>
+	(payloadOf(data, ref, of) as OrgTangledQueryEnrichResponse.Reactions | undefined)?.reactions ??
+	[];

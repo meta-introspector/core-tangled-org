@@ -1,12 +1,12 @@
 import { isRecordKey, type Did } from "@atcute/lexicons/syntax";
 import { error } from "@sveltejs/kit";
 import { createBobbinClient } from "#lib/api/client.ts";
-import { REACTION_AUTHOR_DOCS, REPO_VIEW } from "#lib/api/descriptors.ts";
-import { enrich, miniDocOf, repoViewOf, target } from "#lib/api/enrich.ts";
-import { INVALID_HANDLE, profileIdentifier } from "#lib/api/identity.ts";
+import { REACTIONS, REPO_VIEW } from "#lib/api/descriptors.ts";
+import { enrich, repoViewOf, target } from "#lib/api/enrich.ts";
+import { profileIdentifier } from "#lib/api/identity.ts";
 import { loadSubjectLabels, NO_SUBJECT_LABELS } from "#lib/api/labels.ts";
 import { loadDiffStat } from "#lib/api/repoDiff.ts";
-import { getTicketView, type PatchRecord, type RecordList } from "#lib/api/records.ts";
+import type { PatchRecord, RecordList, TicketViewDetailed } from "#lib/api/records.ts";
 import { rkeyFromUri } from "#lib/api/uri.ts";
 import {
 	DISCUSSION_WIDTH_COOKIE,
@@ -16,8 +16,7 @@ import { early, httpStatusFor, settle, stream, toHttpError } from "#lib/api/load
 import type { MarkupContext } from "#lib/markup/index.ts";
 import { summarize } from "#lib/markup/text.ts";
 import type { CommentListPage } from "#lib/api/comment.ts";
-import type { ReactionListPage } from "#lib/api/reaction.ts";
-import { buildReactions, type ReactionGroup } from "#lib/components/reaction/reactions.ts";
+import { reactionGroupsOf } from "#lib/components/reaction/reactions.ts";
 import {
 	COMMENT_ENRICH,
 	commentModerationOf,
@@ -53,27 +52,13 @@ export const load: LayoutServerLoad = async (event) => {
 			camo: parent.publicConfig.camoEnabled
 		};
 
-		const reactionsOf = (subject: string): Promise<ReactionGroup[]> =>
-			enrich<ReactionListPage>(ctx, {
-				xrpc: "org.tangled.feed.listReactions",
-				params: { subject, order: "asc", limit: 100 },
-				enrich: [
-					target(REACTION_AUTHOR_DOCS, ["items[].uri", "items[].value.x-tngl-editor"])
-				]
-			})
-				.then((page) =>
-					buildReactions(
-						page.output.items,
-						parent.auth?.did,
-						(did) =>
-							miniDocOf(page.data, did, REACTION_AUTHOR_DOCS)?.handle ??
-							INVALID_HANDLE
-					)
-				)
-				.catch(() => []);
-
-		const [ticket, patchPage, page, reactions] = await Promise.all([
-			getTicketView(ctx, uri).catch((cause) =>
+		const [enriched, patchPage, page] = await Promise.all([
+			enrich<TicketViewDetailed>(ctx, {
+				xrpc: "org.tangled.track.getTicketView",
+				params: { uri },
+				enrich: [target(REACTIONS, ["uri"])],
+				viewer: parent.auth?.did
+			}).catch((cause) =>
 				httpStatusFor(cause) === 404
 					? null
 					: toHttpError(cause, "Could not load pull request")
@@ -86,10 +71,12 @@ export const load: LayoutServerLoad = async (event) => {
 			enrich<CommentListPage>(ctx, {
 				xrpc: "org.tangled.feed.listComments",
 				params: { subject: uri, order: "asc", limit: 100 },
-				enrich: COMMENT_ENRICH
-			}).catch(() => null),
-			reactionsOf(uri)
+				enrich: COMMENT_ENRICH,
+				viewer: parent.auth?.did
+			}).catch(() => null)
 		]);
+		const ticket = enriched?.output;
+		const reactions = enriched ? reactionGroupsOf(enriched.data, uri) : [];
 
 		const patches = patchPage?.output ?? null;
 		const source = patches?.items.at(-1)?.value.source;
@@ -102,24 +89,21 @@ export const load: LayoutServerLoad = async (event) => {
 		// TODO: redirect to issue page
 		if (!ticket?.targetBranch) error(404, "Pull request not found");
 
-		const comments = await Promise.all(
-			(page?.output.items ?? []).map(async (item): Promise<CommentView> => {
-				const author = commentAuthorOf(page?.data ?? {}, item);
-				const reactions = await reactionsOf(item.uri);
-				return {
-					uri: item.uri,
-					cid: item.cid,
-					rkey: rkeyFromUri(item.uri),
-					authorDid: author.did,
-					authorHandle: author.handle,
-					moderation: commentModerationOf(page?.data ?? {}, item),
-					createdAt: item.createdAt,
-					embed: item.embed,
-					body: item.body?.text ?? "",
-					reactions
-				};
-			})
-		);
+		const comments = (page?.output.items ?? []).map((item): CommentView => {
+			const author = commentAuthorOf(page?.data ?? {}, item);
+			return {
+				uri: item.uri,
+				cid: item.cid,
+				rkey: rkeyFromUri(item.uri),
+				authorDid: author.did,
+				authorHandle: author.handle,
+				moderation: commentModerationOf(page?.data ?? {}, item),
+				createdAt: item.createdAt,
+				embed: item.embed,
+				body: item.body?.text ?? "",
+				reactions: reactionGroupsOf(page?.data ?? {}, item.uri)
+			};
+		});
 
 		return {
 			repoDid,

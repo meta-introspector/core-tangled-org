@@ -52,8 +52,6 @@ const makeEvent = (fetchOverride?: Fetch, ticketData: Sidecar = {}) => {
 			if (bodyStr.includes("getTicketView")) return issueResponse(ticketData);
 			if (bodyStr.includes("listComments") || str.includes("listComments"))
 				return jsonResponse({ output: { items: [] }, data: {} });
-			if (bodyStr.includes("listReactions") || str.includes("listReactions"))
-				return jsonResponse({ output: { items: [] }, data: {} });
 			return jsonResponse({ output: { items: [] }, data: {} });
 		});
 

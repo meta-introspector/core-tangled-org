@@ -1,15 +1,14 @@
 import { isRecordKey } from "@atcute/lexicons/syntax";
 import { error, isHttpError } from "@sveltejs/kit";
 import { createBobbinClient, ClientResponseError, type BobbinContext } from "#lib/api/client.ts";
-import { REACTION_AUTHOR_DOCS, TICKET_AUTHOR_DOCS } from "#lib/api/descriptors.ts";
-import { enrich, handleOf, miniDocOf, target, type Enriched } from "#lib/api/enrich.ts";
-import { INVALID_HANDLE, type MiniDoc } from "#lib/api/identity.ts";
+import { REACTIONS, TICKET_AUTHOR_DOCS } from "#lib/api/descriptors.ts";
+import { enrich, handleOf, target, type Enriched } from "#lib/api/enrich.ts";
+import { INVALID_HANDLE } from "#lib/api/identity.ts";
 import { loadSubjectLabels, NO_SUBJECT_LABELS } from "#lib/api/labels.ts";
-import type { ReactionListPage, ReactionRecord } from "#lib/api/reaction.ts";
 import { moderationTargets, subjectModeration } from "#lib/api/moderationLabels.ts";
 import { TICKET_COLLECTION } from "#lib/api/ticket.ts";
-import type { RecordView, TicketViewDetailed } from "#lib/api/records.ts";
-import { authorDidOf, rkeyFromUri } from "#lib/api/uri.ts";
+import type { TicketViewDetailed } from "#lib/api/records.ts";
+import { rkeyFromUri } from "#lib/api/uri.ts";
 import { httpStatusFor, settle, stream } from "#lib/api/load.ts";
 import { summarize } from "#lib/markup/text.ts";
 import type { MarkupContext } from "#lib/markup/paths.ts";
@@ -19,7 +18,7 @@ import {
 	type CommentThread
 } from "#lib/components/comment/comments.ts";
 import { toThreadInputs } from "#lib/server/comments.ts";
-import { buildReactions, type ReactionGroup } from "#lib/components/reaction/reactions.ts";
+import { reactionGroupsOf } from "#lib/components/reaction/reactions.ts";
 import type { IssueData } from "#lib/components/repo/issues/IssueThreadView.svelte";
 import type { RepoInfo } from "#lib/components/repo/types.ts";
 import type { PageServerLoad } from "./$types";
@@ -62,52 +61,11 @@ const loadThread = async (
 			host,
 			camo
 		};
-		const commentPage = await listCommentItems(ctx, record.uri);
-
+		const commentPage = await listCommentItems(ctx, record.uri, viewerDid);
 		const body = record.body?.text ?? "";
-		const commentItems = commentPage.items;
 
-		const subjects = [record.uri, ...commentItems.map((item) => item.uri)];
-		const reactionPages = await Promise.all(
-			subjects.map((subject) =>
-				enrich<ReactionListPage>(ctx, {
-					xrpc: "org.tangled.feed.listReactions",
-					params: { subject, order: "asc", limit: 100 },
-					enrich: [
-						target(REACTION_AUTHOR_DOCS, ["items[].uri", "items[].value.x-tngl-editor"])
-					]
-				}).catch(() => null)
-			)
-		);
-		const reactionsBySubject = new Map<string, RecordView<ReactionRecord>[]>();
-		subjects.forEach((subject, i) =>
-			reactionsBySubject.set(subject, reactionPages[i]?.output?.items ?? [])
-		);
-
-		const reactorDids = new Set<string>();
-		for (const items of reactionsBySubject.values()) {
-			for (const item of items) reactorDids.add(authorDidOf(item));
-		}
-
-		const reactorDoc = (did: string): MiniDoc | undefined => {
-			for (const page of reactionPages) {
-				const doc = page && miniDocOf(page.data, did, REACTION_AUTHOR_DOCS);
-				if (doc) return doc;
-			}
-			return undefined;
-		};
-		const reactorHandles = new Map(
-			[...reactorDids].map((did) => [did, reactorDoc(did)?.handle ?? INVALID_HANDLE] as const)
-		);
-		const reactionsFor = (subject: string): ReactionGroup[] =>
-			buildReactions(
-				reactionsBySubject.get(subject) ?? [],
-				viewerDid,
-				(did) => reactorHandles.get(did) ?? INVALID_HANDLE
-			);
-
-		const threadInputs = toThreadInputs(commentItems, commentPage.docs, (uri) => ({
-			reactions: reactionsFor(uri)
+		const threadInputs = toThreadInputs(commentPage.items, commentPage.docs, (uri) => ({
+			reactions: reactionGroupsOf(commentPage.docs, uri)
 		}));
 
 		return {
@@ -126,7 +84,7 @@ const loadThread = async (
 					did,
 					handle: handleOf(enriched.data, did, TICKET_AUTHOR_DOCS)
 				})),
-				reactions: reactionsFor(record.uri),
+				reactions: reactionGroupsOf(enriched.data, record.uri),
 				moderation: subjectModeration(enriched.data, TICKET_COLLECTION, {
 					uri: record.uri,
 					author: record.author.did
@@ -172,8 +130,10 @@ export const load: PageServerLoad = async (event) => {
 			return enrich<TicketViewDetailed>(ctx, {
 				xrpc: "org.tangled.track.getTicketView",
 				params: { uri: `at://${repo.repoDid}/${TICKET_COLLECTION}/${rkey}` },
+				viewer: viewerDid,
 				enrich: [
 					target(TICKET_AUTHOR_DOCS, ["assignees[]"]),
+					target(REACTIONS, ["uri"]),
 					...moderationTargets(TICKET_COLLECTION, {
 						records: ["uri"],
 						authors: ["author.did"]

@@ -12,9 +12,13 @@
 	import Modal from "#lib/components/ui/Modal.svelte";
 	import { resetFailureSoon } from "#lib/optimistic.svelte.ts";
 	import {
+		loadReactors,
+		reactorOf,
 		toggleReaction,
+		withReactors,
 		type ReactionGroup,
-		type ReactionKind
+		type ReactionKind,
+		type Reactor
 	} from "#lib/components/reaction/reactions.ts";
 
 	interface Props {
@@ -52,6 +56,27 @@
 	const pending = new SvelteSet<ReactionKind>();
 	const failed = new SvelteSet<ReactionKind>();
 	let viewing = $state(false);
+
+	let reactors = $state<Map<ReactionKind, Reactor[]> | null>(null);
+	let loadingReactors = false;
+	const openReactors = async () => {
+		const bobbinUrl = page.data.publicConfig?.bobbinUrl;
+		if (reactors || loadingReactors || !bobbinUrl) return;
+		if (groups.every((group) => group.users.length >= group.count)) return;
+		loadingReactors = true;
+		const full = await loadReactors(createBobbinClient({ serviceUrl: bobbinUrl }), subjectUri);
+		loadingReactors = false;
+		if (full.size) reactors = full;
+	};
+	const listed = $derived(
+		reactors
+			? withReactors(groups, reactors, auth.currentUser ? reactorOf(auth.currentUser) : null)
+			: groups
+	);
+	const view = () => {
+		viewing = true;
+		void openReactors();
+	};
 
 	const commit = (next: ReactionGroup[]) => {
 		held.set(subjectUri, next);
@@ -109,7 +134,7 @@
 					ontoggle={canReact ? () => toggle(reaction.kind) : undefined}
 					pending={pending.has(reaction.kind)}
 					failed={failed.has(reaction.kind)}
-					onhold={() => (viewing = true)}
+					onhold={view}
 				/>
 			{/each}
 			{#if canReact && showPicker}
@@ -121,12 +146,13 @@
 		<div class={["flex", summarize !== "always" && "sm:hidden", className]}>
 			{#if groups.length}
 				<ReactionSummary
-					reactions={groups}
+					reactions={listed}
 					viewerDid={auth.currentUser?.did}
 					ontoggle={canReact ? toggle : undefined}
 					{pending}
 					{failed}
 					canAdd={canReact && showPicker}
+					onopen={openReactors}
 				/>
 			{:else if canReact && showPicker}
 				{@render picker()}
@@ -134,6 +160,6 @@
 		</div>
 	{/if}
 	<Modal bind:open={viewing} title="Reactions">
-		<ReactorList reactions={groups} />
+		<ReactorList reactions={listed} />
 	</Modal>
 {/if}

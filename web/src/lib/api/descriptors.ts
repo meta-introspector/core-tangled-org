@@ -1,10 +1,12 @@
 import {
 	TYPE_COUNT,
 	TYPE_MINIDOC,
+	TYPE_REACTIONS,
 	TYPE_REPO_VIEW,
 	TYPE_VIEWER,
 	type CountDescriptor,
 	type DocDescriptor,
+	type ReactionsDescriptor,
 	type RepoViewDescriptor,
 	type ViewerDescriptor
 } from "#lib/api/enrich.ts";
@@ -26,6 +28,11 @@ export const REACTION_AUTHOR_DOCS: DocDescriptor = {
 	source: "org.tangled.feed.reaction:.repo",
 	type: TYPE_MINIDOC
 };
+export const REACTIONS: ReactionsDescriptor = {
+	source: "org.tangled.feed.reaction:subject",
+	type: TYPE_REACTIONS
+};
+export const REACTOR_DOCS: DocDescriptor = { source: REACTIONS.source, type: TYPE_MINIDOC };
 
 // without a viewer the view has no star state, so cards can't tell starred from unknown
 export const REPO_VIEW: RepoViewDescriptor = {
