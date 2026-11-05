@@ -8,10 +8,6 @@
 @import "./fonts.css";
 @import "skullet/styles.css";
 
-[skullet-loading] [skullet-ignore] {
-	visibility: hidden !important;
-}
-
 /* UA widgets - scrollbars first among them - paint from color-scheme, not from
    our var theme, so any scroller would carry a light system track over a dark
    surface. one declaration at the root keeps every scrollbar - file tree, code
