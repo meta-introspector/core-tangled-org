@@ -82,6 +82,14 @@ export const getTicketView = (ctx: BobbinContext, uri: string, init?: XrpcReques
 
 export type PatchRecord = OrgTangledReviewPatch.Main;
 
+export const listPatches = (ctx: BobbinContext, ticket: string, init?: XrpcRequestInit) =>
+	jsonGet<RecordList<PatchRecord>>(
+		ctx,
+		"org.tangled.temp.review.listPatches",
+		{ ticket, order: "asc", limit: 500 },
+		init
+	);
+
 export interface PullListItem {
 	cid?: string;
 	commentCount: number;

@@ -631,7 +631,8 @@
 				repos: [],
 				issues: [],
 				pulls: []
-			}))
+			})),
+			truncated: false
 		}}
 		handle={sparseIdentity.handle}
 		actor={sparseIdentity.handle}
