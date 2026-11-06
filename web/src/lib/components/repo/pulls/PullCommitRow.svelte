@@ -17,6 +17,8 @@
 		showAvatar?: boolean;
 		/** reserve the change id column even when this commit has none */
 		showChangeId?: boolean;
+		/** every change id in the list, so this row's change id highlights its unique prefix */
+		changeIds?: string[];
 		onclick?: (event: MouseEvent) => void;
 		onpointerenter?: () => void;
 		onpointerleave?: () => void;
@@ -29,6 +31,7 @@
 		pipelineStatuses,
 		showAvatar = true,
 		showChangeId = false,
+		changeIds,
 		onclick,
 		onpointerenter,
 		onpointerleave
@@ -58,7 +61,7 @@
 	<div class="col-start-1 row-start-1 hidden h-10 items-center gap-2xs sm:flex">
 		<RevIdButton id={commit.hash} />
 		{#if commit.changeId}
-			<RevIdButton id={commit.changeId} kind="change-id" />
+			<RevIdButton id={commit.changeId} kind="change-id" ids={changeIds} />
 		{:else if showChangeId}
 			<div class="invisible">
 				<RevIdButton id={commit.hash} kind="change-id" />

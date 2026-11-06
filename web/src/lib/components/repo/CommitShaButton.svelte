@@ -3,7 +3,7 @@
 	import type { VerifiedSignature } from "#lib/components/repo/commitSignature.ts";
 	import CopyButton from "#lib/components/ui/CopyButton.svelte";
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
-	import { uniquePrefixLength } from "#lib/format.ts";
+	import ChangeId from "#lib/components/repo/ChangeId.svelte";
 	import { shiftKey } from "#lib/shiftKey.svelte.ts";
 
 	interface Props {
@@ -18,7 +18,6 @@
 	let { hash, shortHash, changeId, changeIds = [], signature, full = false }: Props = $props();
 
 	const shortChangeId = $derived(shiftKey.held ? changeId?.slice(0, 8) : undefined);
-	const prefix = $derived(changeId ? uniquePrefixLength(changeId, changeIds) : 0);
 	const target = $derived(shortChangeId ? "change ID" : "SHA");
 </script>
 
@@ -51,12 +50,8 @@
 			{#if signature}
 				<ShieldCheck class="size-3.5 shrink-0" aria-hidden="true" />
 			{/if}
-			{#if shortChangeId}
-				<span
-					><span class="font-[500] text-foreground-default"
-						>{shortChangeId.slice(0, prefix)}</span
-					><span class="text-foreground-muted">{shortChangeId.slice(prefix)}</span></span
-				>
+			{#if shortChangeId && changeId}
+				<ChangeId id={changeId} ids={changeIds} />
 			{:else if full}
 				<span class={["sm:hidden", shiftKey.held && "text-foreground-subtle"]}
 					>{shortHash}</span
