@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { LogFrame } from "#lib/api/spindleLogs.ts";
 import {
 	createLogAccumulator,
+	htmlText,
 	isLastRow,
 	narrate,
 	stepStatuses,
@@ -303,5 +304,15 @@ describe("narrate", () => {
 	it("keeps the completion sentence singular for a one-step run", () => {
 		const steps = drain([start(1, "One"), end(1, "2026-08-06T12:00:10Z")]);
 		expect(narrate(steps, "success")).toBe("All 1 step complete");
+	});
+});
+
+describe("htmlText", () => {
+	it("reads back the text ansi_up rendered", () => {
+		const steps = drain([
+			start(1, "Build"),
+			line(1, "\u001b[31merror\u001b[0m: a < b && c > \"d\" 'e'")
+		]);
+		expect(htmlText(steps[0].lines[0])).toBe("error: a < b && c > \"d\" 'e'");
 	});
 });

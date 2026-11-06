@@ -21,6 +21,19 @@ export interface LogStep {
 
 const stamp = (time: string): number => Date.parse(time);
 
+const ENTITIES: Record<string, string> = {
+	"&amp;": "&",
+	"&lt;": "<",
+	"&gt;": ">",
+	"&quot;": '"',
+	"&#x27;": "'"
+};
+
+export const htmlText = (html: string): string =>
+	html
+		.replace(/<[^>]*>/g, "")
+		.replace(/&(?:amp|lt|gt|quot|#x27);/g, (entity) => ENTITIES[entity]);
+
 const newAnsi = (): AnsiUp => {
 	const ansi = new AnsiUp();
 	// use classes so colors adapt to theme
