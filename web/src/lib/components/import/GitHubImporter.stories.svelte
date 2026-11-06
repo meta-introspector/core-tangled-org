@@ -52,6 +52,25 @@
 />
 
 <Story
+	name="Knot edit survives ticking the repo"
+	args={{ ...githubImportDatasets.demo, knots: ["knot.example.test", "k.example.test"] }}
+	parameters={{ auth: { respond } }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const checkbox = () => canvas.getByRole("checkbox", { name: `Select ${alpha.fullName}` });
+		await waitFor(() => expect(checkbox()).toBeEnabled());
+		await userEvent.click(canvas.getByRole("button", { name: `Edit ${alpha.fullName}` }));
+		const [knotSelect] = canvas
+			.getAllByRole("combobox", { name: "Destination knot" })
+			.filter((element) => element.checkVisibility());
+		await userEvent.selectOptions(knotSelect, "k.example.test");
+		await userEvent.click(checkbox());
+		await expect(checkbox()).toBeChecked();
+		await waitFor(() => expect(canvas.getByTitle("k.example.test")).toBeInTheDocument());
+	}}
+/>
+
+<Story
 	name="Break UI"
 	globals={{ a11y: { manual: true } }}
 	args={{ dataset: "worst" } as never}
