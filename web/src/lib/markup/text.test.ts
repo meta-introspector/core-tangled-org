@@ -31,4 +31,30 @@ describe("summarize", () => {
 	it("keeps short text whole", () => {
 		expect(summarize("short", 20)).toBe("short");
 	});
+
+	it("ends in an ellipsis when the body is cut before its end", () => {
+		expect(summarize(`short\n\n${"filler ".repeat(1000)}`, 500)).toMatch(/…$/);
+	});
+
+	it("reaches the text after a long html comment", () => {
+		const body = `<!-- ${"template instructions ".repeat(300)} -->\n\nThe sidebar overlaps.`;
+		expect(summarize(body)).toBe("The sidebar overlaps.");
+	});
+
+	it("skips link definitions but keeps footnote-like text", () => {
+		const defs = Array.from(
+			{ length: 80 },
+			(_, i) => `[r${i}]: https://example.com/${"p/".repeat(30)}`
+		);
+		expect(summarize(`${defs.join("\n")}\n\nSee [r1] and [^1]: stays.`)).toBe(
+			"See [r1] and [^1]: stays."
+		);
+	});
+
+	it("leaves an unclosed comment as it is and stays linear on many of them", () => {
+		expect(summarize("a <!-- b")).toBe("a <!-- b");
+		const started = performance.now();
+		summarize("<!--".repeat(60_000));
+		expect(performance.now() - started).toBeLessThan(500);
+	});
 });
