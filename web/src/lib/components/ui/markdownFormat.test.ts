@@ -11,6 +11,7 @@ import {
 	pasteLink,
 	separator,
 	table,
+	uploadedImage,
 	wrap,
 	type Edit,
 	type Selection
@@ -118,6 +119,29 @@ describe("separator", () => {
 
 	it("keeps following text a paragraph away", () => {
 		expect(run("one«»\ntwo", separator)).toBe("one\n\n---«»\n\ntwo");
+	});
+});
+
+describe("uploadedImage", () => {
+	const size = { width: 640, height: 480 };
+	const upload = (selection: Selection) => uploadedImage(selection, "/blob/x/bafy", size);
+
+	it("inserts an img block with the selection as its alt", () => {
+		expect(run("see «the cat» here", upload)).toBe(
+			'see \n\n<img alt="«the cat»" src="/blob/x/bafy" width="640" height="480">\n\n here'
+		);
+	});
+
+	it("escapes the alt and keeps it on one line", () => {
+		expect(run('«a "b" <c>\n& d»', upload)).toBe(
+			'<img alt="«a &quot;b&quot; &lt;c> &amp; d»" src="/blob/x/bafy" width="640" height="480">'
+		);
+	});
+
+	it("falls back to a generic alt", () => {
+		expect(run("«»", upload)).toBe(
+			'<img alt="«Image»" src="/blob/x/bafy" width="640" height="480">'
+		);
 	});
 });
 

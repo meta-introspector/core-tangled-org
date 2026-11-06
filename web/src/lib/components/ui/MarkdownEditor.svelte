@@ -383,8 +383,11 @@
 		const cid = await blobCidOf(prepared);
 		const url = URL.createObjectURL(prepared);
 		objectUrls.push(url);
+		const bitmap = await createImageBitmap(prepared);
+		const { width, height } = bitmap;
+		bitmap.close();
 		pending = [...pending, { cid, file: prepared, url }];
-		apply((s) => uploadedImage(s, blobLink(owner, cid)));
+		apply((s) => uploadedImage(s, blobLink(owner, cid), { width, height }));
 	};
 
 	const addImages = async (files: File[]) => {
