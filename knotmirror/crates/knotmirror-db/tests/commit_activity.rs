@@ -36,8 +36,12 @@ async fn test_db() -> Option<Db> {
 fn commit(oid: u8, committer: &str, month: NaiveDate) -> CommitActivity {
     CommitActivity {
         oid: vec![oid; 20],
+        repo: "did:plc:repo".to_owned(),
         committer: committer.to_owned(),
+        committed_at: month.and_hms_opt(0, 0, 0).unwrap().and_utc()
+            + chrono::TimeDelta::seconds(oid.into()),
         month,
+        subject: format!("commit {oid:02x}"),
     }
 }
 
@@ -89,6 +93,81 @@ async fn a_commit_counts_once_however_often_it_is_seen() {
         .await
         .unwrap();
     assert_eq!(counts, [(month, 2)]);
+}
+
+#[tokio::test]
+async fn details_fill_in_without_counting_again() {
+    let Some(db) = test_db().await else { return };
+    let month = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
+    sqlx::query("insert into seen_commits (oid, month) values ($1, $2)")
+        .bind(vec![0xaa_u8; 20])
+        .bind(month)
+        .execute(db.pool())
+        .await
+        .unwrap();
+    let commits = [commit(0xaa, ACTOR, month), commit(0xbb, ACTOR, month)];
+    assert_eq!(db.save_commit_activity(&commits).await.unwrap(), 1);
+
+    let committers = [ACTOR.to_owned()];
+    let before = month + Months::new(1);
+    assert_eq!(
+        db.commit_counts(&committers, month, before, 24)
+            .await
+            .unwrap(),
+        [(month, 1)]
+    );
+    let recent = db
+        .recent_commits(&committers, month, before, 50)
+        .await
+        .unwrap();
+    assert_eq!(
+        recent.iter().map(|c| c.oid[0]).collect::<Vec<_>>(),
+        [0xbb, 0xaa]
+    );
+    assert_eq!(recent[0].subject, "commit bb");
+}
+
+#[tokio::test]
+async fn commits_group_by_repo_and_keep_the_newest_per_month() {
+    let Some(db) = test_db().await else { return };
+    let month = NaiveDate::from_ymd_opt(2026, 9, 1).unwrap();
+    let in_repo = |oid, repo: &str| CommitActivity {
+        repo: repo.to_owned(),
+        ..commit(oid, ACTOR, month)
+    };
+    db.save_commit_activity(&[
+        in_repo(1, "did:plc:core"),
+        in_repo(2, "did:plc:core"),
+        in_repo(3, "did:plc:hop"),
+        commit(4, "someone@else.example", month),
+    ])
+    .await
+    .unwrap();
+
+    let committers = [ACTOR.to_owned()];
+    let before = month + Months::new(1);
+    let counts = db
+        .repo_commit_counts(&committers, month, before)
+        .await
+        .unwrap();
+    assert_eq!(
+        counts
+            .iter()
+            .map(|c| (c.repo.as_str(), c.commits))
+            .collect::<Vec<_>>(),
+        [("did:plc:core", 2), ("did:plc:hop", 1)]
+    );
+    let recent = db
+        .recent_commits(&committers, month, before, 2)
+        .await
+        .unwrap();
+    assert_eq!(
+        recent
+            .iter()
+            .map(|c| (c.repo.as_str(), c.oid[0]))
+            .collect::<Vec<_>>(),
+        [("did:plc:hop", 3), ("did:plc:core", 2)]
+    );
 }
 
 #[tokio::test]
