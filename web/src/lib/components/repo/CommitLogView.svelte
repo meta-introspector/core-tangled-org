@@ -52,7 +52,9 @@
 			>
 		</h2>
 
-		<CommitRows class="border-t border-border-default md:divide-y md:divide-border-default">
+		<CommitRows
+			class="border-t border-border-default max-md:gap-md max-md:*:not-first:border-t max-md:*:not-first:border-border-default max-md:*:not-first:pt-md md:divide-y md:divide-border-default"
+		>
 			{#each commits as commit (commit.hash)}
 				<CommitRow
 					{ownerHandle}
