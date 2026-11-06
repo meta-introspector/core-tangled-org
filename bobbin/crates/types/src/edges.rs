@@ -149,12 +149,43 @@ impl Record {
     /// text past the lexicon's length limits can't have come through it and never gets listed
     pub fn validate(&self) -> Result<(), ConstraintError> {
         match self {
-            Self::FeedComment(comment) => comment.body.validate(),
-            Self::Ticket(ticket) => {
-                ticket.title.validate()?;
-                ticket.body.as_ref().map_or(Ok(()), LexiconSchema::validate)
+            Self::Profile(r) => {
+                r.validate()?;
+                validate_opt(r.labels.as_ref())
             }
-            _ => Ok(()),
+            Self::FeedComment(r) => {
+                r.validate()?;
+                r.body.validate()
+            }
+            Self::Reaction(r) => r.validate(),
+            Self::Star(r) => r.validate(),
+            Self::Subscription(r) => r.validate(),
+            Self::Follow(r) => r.validate(),
+            Self::Vouch(r) => r.validate(),
+            Self::LabelDefinition(r) => r.validate(),
+            Self::SshKey(r) => r.validate(),
+            Self::Repo(r) => {
+                r.validate()?;
+                r.declaration.validate()
+            }
+            Self::Declaration(r) => r.validate(),
+            Self::GitRefs(r) => r.validate(),
+            Self::Collaborator(r) => r.validate(),
+            Self::RepoArtifact(r) => r.validate(),
+            Self::Ticket(r) => {
+                r.validate()?;
+                r.title.validate()?;
+                validate_opt(r.body.as_ref())?;
+                validate_opt(r.labels.as_ref())
+            }
+            Self::Patch(r) => {
+                r.validate()?;
+                validate_opt(r.source.as_ref())
+            }
+            Self::SnippetString(r) => {
+                r.validate()?;
+                r.snippet.validate()
+            }
         }
     }
 
@@ -265,6 +296,10 @@ impl Record {
 }
 
 pub const REPO_SOURCE_EDGE_KIND: &str = "sh.tangled.repo.source";
+
+fn validate_opt<T: LexiconSchema>(field: Option<&T>) -> Result<(), ConstraintError> {
+    field.map_or(Ok(()), T::validate)
+}
 
 fn repo_edges(source: &AtUri<DefaultStr>, record: &Manifest<DefaultStr>) -> Vec<Edge> {
     let mut edges = one_edge(
@@ -1117,6 +1152,127 @@ mod tests {
             json!({"$type": "org.tangled.graph.vouch", "createdAt": "2026-05-01T00:00:00Z", "kind": "vouch"}),
         );
         assert!(vouch.is_empty());
+    }
+
+    fn limits(collection: &'static str, within: serde_json::Value, past: serde_json::Value) {
+        let ok = Record::from_json_value(&nsid(collection), within).expect("parse");
+        assert!(ok.validate().is_ok(), "{collection} within its limits");
+        let bad = Record::from_json_value(&nsid(collection), past).expect("parse");
+        assert!(bad.validate().is_err(), "{collection} past its limits");
+    }
+
+    #[test]
+    fn a_reaction_is_one_grapheme() {
+        let body = |reaction: &str| {
+            json!({
+                "$type": "org.tangled.feed.reaction",
+                "subject": { "uri": "at://did:plc:abalone/org.tangled.track.ticket/3lk1", "cid": "bafkqaaa" },
+                "reaction": reaction,
+                "createdAt": "2026-05-01T00:00:00Z"
+            })
+        };
+        limits("org.tangled.feed.reaction", body("👍"), body("👍👍"));
+    }
+
+    #[test]
+    fn a_vouch_reason_is_capped() {
+        let body = |reason: String| {
+            json!({
+                "$type": "org.tangled.graph.vouch",
+                "kind": "vouch",
+                "reason": reason,
+                "createdAt": "2026-05-01T00:00:00Z"
+            })
+        };
+        limits(
+            "org.tangled.graph.vouch",
+            body("a".repeat(256)),
+            body("a".repeat(257)),
+        );
+    }
+
+    #[test]
+    fn an_ssh_key_name_is_capped() {
+        let body = |name: String| {
+            json!({
+                "$type": "org.tangled.key.sshKey",
+                "name": name,
+                "publicKey": "ssh-ed25519 AAAA",
+                "createdAt": "2026-05-01T00:00:00Z"
+            })
+        };
+        limits(
+            "org.tangled.key.sshKey",
+            body("a".repeat(255)),
+            body("a".repeat(256)),
+        );
+    }
+
+    #[test]
+    fn a_label_name_is_capped() {
+        let body = |name: String| {
+            json!({
+                "$type": "org.tangled.label.definition",
+                "name": name,
+                "createdAt": "2026-05-01T00:00:00Z"
+            })
+        };
+        limits(
+            "org.tangled.label.definition",
+            body("a".repeat(64)),
+            body("a".repeat(65)),
+        );
+    }
+
+    #[test]
+    fn a_patch_source_branch_is_capped() {
+        let oid = json!({ "oid": "0123456789abcdef0123456789abcdef01234567" });
+        let body = |branch: String| {
+            json!({
+                "$type": "org.tangled.review.patch",
+                "ticket": "3lk1",
+                "base": oid,
+                "head": oid,
+                "source": { "branch": branch, "repo": "did:plc:nel" },
+                "createdAt": "2026-05-01T00:00:00Z"
+            })
+        };
+        limits(
+            "org.tangled.review.patch",
+            body("a".repeat(244)),
+            body("a".repeat(245)),
+        );
+    }
+
+    #[test]
+    fn a_snippet_checks_its_description_and_its_file() {
+        let body = |description: String, mime: &str| {
+            json!({
+                "$type": "org.tangled.snippet.string",
+                "description": description,
+                "snippet": {
+                    "content": {
+                        "$type": "blob",
+                        "ref": { "$link": "bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy" },
+                        "mimeType": mime,
+                        "size": 3
+                    },
+                    "name": "a.txt"
+                },
+                "createdAt": "2026-05-01T00:00:00Z"
+            })
+        };
+        let collection = "org.tangled.snippet.string";
+        limits(
+            collection,
+            body("a".repeat(256), "text/plain"),
+            body("a".repeat(257), "text/plain"),
+        );
+        limits(
+            collection,
+            body("a".into(), "text/plain"),
+            body("a".into(), "image/png"),
+        );
     }
 
     #[test]
