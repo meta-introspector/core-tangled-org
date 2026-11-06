@@ -63,6 +63,38 @@ serve({
 		lastCommit
 	};
 
+	const racketContents = `#lang racket/base
+
+(require racket/contract/base
+         racket/string)
+
+(provide
+ (contract-out
+  [query? (-> any/c boolean?)]
+  [make-query (-> string? (listof any/c) query?)]
+  [query->sql (-> query? string?)]))
+
+(struct query (sql params)
+  #:transparent)
+
+(define (make-query sql params)
+  (query (string-trim sql) params))
+
+(define (query->sql q)
+  (for/fold ([sql (query-sql q)])
+            ([_ (in-list (query-params q))]
+             [i (in-naturals 1)])
+    (string-replace sql "?" (format "$~a" i) #:all? #f)))
+`;
+
+	const racketBlob: RepoBlobView = {
+		...codeBlob,
+		path: "deta-lib/private/query.rkt",
+		sizeLabel: "512 B",
+		lines: racketContents.trimEnd().split("\n").length,
+		contents: racketContents
+	};
+
 	// skeleton capture needs headings, wrapping prose, and link lists
 	const markdownContents = `# Tangled
 
@@ -158,6 +190,20 @@ The contents of this repository are licensed under MIT.
 </script>
 
 <Story name="Code file" play={showsCode} />
+
+<Story
+	name="Racket file"
+	args={{
+		rawHref: "/alice/tangled/raw/main/deta-lib/private/query.rkt",
+		blob: racketBlob,
+		language: "Racket"
+	}}
+	play={async ({ canvasElement }: PlayContext) => {
+		await waitFor(() =>
+			expect(shadowText(canvasElement)).toContain("(struct query (sql params)")
+		);
+	}}
+/>
 
 <Story
 	name="Markdown rendered"
