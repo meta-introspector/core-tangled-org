@@ -198,7 +198,8 @@ export const tree = async (
 ): Promise<RepoTree> => {
 	const response = await jsonGet<MirrorTree.$output>(ctx, TREE_NSID, params, init);
 	const result = normalizeTree(response, params.ref);
-	const readme = response.entries.find((entry) => isReadmeFile(entry.name, entry.mode));
+	const readmes = response.entries.filter((entry) => isReadmeFile(entry.name, entry.mode));
+	const readme = readmes.find((entry) => entry.name.toLowerCase() === "readme.md") ?? readmes[0];
 	if (!readme) return result;
 	if (readme.size !== undefined && readme.size > MAX_README_BYTES) return result;
 

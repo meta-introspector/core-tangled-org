@@ -76,6 +76,52 @@ describe("knotmirror.tree", () => {
 		expect(blobUrl.pathname).toBe("/xrpc/org.tangled.temp.git.getBlob");
 		expect(blobUrl.searchParams.get("path")).toBe("docs/README.md");
 	});
+
+	it("prefers README.md over other readme files", async () => {
+		const fetchMock = vi.fn<Fetch>().mockImplementation(async (input) => {
+			const url = new URL(String(input));
+			if (url.pathname.endsWith("getTree")) {
+				return jsonResponse({
+					entries: [
+						{ name: "README.Rmd", mode: "0100644", size: 12 },
+						{ name: "README.md", mode: "0100644", size: 12 }
+					]
+				});
+			}
+			return new Response(url.searchParams.get("path"), {
+				status: 200,
+				headers: { "content-type": "text/plain" }
+			});
+		});
+
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
+		const tree = await knotmirror.tree(ctx, { repo: "did:plc:repo", ref: "main" });
+
+		expect(tree.readme).toEqual({ filename: "README.md", contents: "README.md" });
+	});
+
+	it("falls back to the first readme file without a README.md", async () => {
+		const fetchMock = vi.fn<Fetch>().mockImplementation(async (input) => {
+			const url = new URL(String(input));
+			if (url.pathname.endsWith("getTree")) {
+				return jsonResponse({
+					entries: [
+						{ name: "README.Rmd", mode: "0100644", size: 12 },
+						{ name: "README.txt", mode: "0100644", size: 12 }
+					]
+				});
+			}
+			return new Response(url.searchParams.get("path"), {
+				status: 200,
+				headers: { "content-type": "text/plain" }
+			});
+		});
+
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
+		const tree = await knotmirror.tree(ctx, { repo: "did:plc:repo", ref: "main" });
+
+		expect(tree.readme).toEqual({ filename: "README.Rmd", contents: "README.Rmd" });
+	});
 });
 
 describe("knotmirror.languages", () => {
