@@ -4,7 +4,7 @@
 	export const ticketQueryInput = tv({
 		slots: {
 			root: "relative w-full min-w-0",
-			text: "relative min-w-0 flex-1 self-stretch overflow-hidden",
+			text: "relative min-w-0 flex-1 self-stretch overflow-hidden pointer-coarse:text-[1rem]",
 			mirror: "pointer-events-none absolute inset-0 flex items-center whitespace-pre",
 			input: [
 				"relative size-full min-w-0 bg-transparent text-transparent caret-foreground-default outline-none",
