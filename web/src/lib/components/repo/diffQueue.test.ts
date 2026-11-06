@@ -170,6 +170,17 @@ describe("createDiffQueue", () => {
 		expect(fetchSides).not.toHaveBeenCalled();
 	});
 
+	it("keeps the note on a file the patch also carries", async () => {
+		patchYielding([{ name: "Cargo.nix", hunks: [] }]);
+		const noted = noteFile("Cargo.nix");
+		const h = harness(diffOf(noted));
+
+		await h.queue.applyPatch("/commit.diff", new AbortController().signal);
+		h.queue.adopt({ [noted.key]: { name: "Cargo.nix", hunks: [] } as never });
+
+		expect(h.entries[noted.key]).toBeUndefined();
+	});
+
 	it("fills every file the patch covers in one write", async () => {
 		patchYielding([
 			{ name: "a.ts", hunks: [] },

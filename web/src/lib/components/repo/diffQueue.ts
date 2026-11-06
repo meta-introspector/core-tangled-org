@@ -167,7 +167,7 @@ export const createDiffQueue = (host: DiffQueueHost): DiffQueue => {
 			for (const [key, value] of Object.entries(parsed)) {
 				// a file already being fetched keeps its own result: that one carries
 				// the whole file, so its context can still be expanded
-				if (host.entry(key) || inFlight.has(key)) continue;
+				if (host.entry(key) || inFlight.has(key) || byKey().get(key)?.file.note) continue;
 				landing[key] = value;
 				pending.delete(key);
 			}
@@ -187,7 +187,8 @@ export const createDiffQueue = (host: DiffQueueHost): DiffQueue => {
 				for (const file of index.values()) {
 					// keep sides already landed or on the wire: that diff carries the whole
 					// file, so its context can still be expanded
-					if (host.entry(file.file.key) || inFlight.has(file.file.key)) continue;
+					if (file.file.note || host.entry(file.file.key) || inFlight.has(file.file.key))
+						continue;
 					const parsed =
 						byName[file.file.name] ??
 						(file.file.oldName ? byName[file.file.oldName] : undefined);
