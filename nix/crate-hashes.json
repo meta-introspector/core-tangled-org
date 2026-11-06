@@ -8,5 +8,5 @@
   "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#jacquard-lexicon@0.12.1": "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj",
   "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#jacquard-oauth@0.12.1": "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj",
   "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#mini-moka-wasm@0.10.99": "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj",
-  "git+https://tangled.org/ptr.pet/hydrant?branch=main#dasl-star@0.1.0": "1mxs7z8xqlcqmrvq3kvpdvkhxq6z5jp6sxghly1hk70n3a63gwyk"
+  "git+https://tangled.org/ptr.pet/hydrant?rev=f27b93e1f55b8af5e8a3363ede19f35bd34c7510#dasl-star@0.1.0": "1mxs7z8xqlcqmrvq3kvpdvkhxq6z5jp6sxghly1hk70n3a63gwyk"
 }

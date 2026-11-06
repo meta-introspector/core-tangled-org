@@ -1927,7 +1927,7 @@ dependencies = [
 [[package]]
 name = "dasl-star"
 version = "0.1.0"
-source = "git+https://tangled.org/ptr.pet/hydrant?branch=main#f27b93e1f55b8af5e8a3363ede19f35bd34c7510"
+source = "git+https://tangled.org/ptr.pet/hydrant?rev=f27b93e1f55b8af5e8a3363ede19f35bd34c7510#f27b93e1f55b8af5e8a3363ede19f35bd34c7510"
 dependencies = [
  "ipld-core",
  "serde",
