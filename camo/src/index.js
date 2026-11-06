@@ -13,7 +13,7 @@ const signable = (url) => {
   return !BLOCKED_SUFFIXES.some((suffix) => host.endsWith(suffix));
 };
 
-export const SANDBOX_CSP =
+const SANDBOX_CSP =
   "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 
 class ServedCamoType {

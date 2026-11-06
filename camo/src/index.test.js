@@ -1,7 +1,8 @@
 import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import worker, { SANDBOX_CSP } from "./index.js";
+import worker from "./index.js";
 
+const SANDBOX_CSP = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 const env = { CAMO_SHARED_SECRET: "s3cret" };
 const signed = (url) =>
 	`https://camo.test/${createHmac("sha256", "s3cret").update(Buffer.from(url, "utf8")).digest("hex")}/${Buffer.from(url, "utf8").toString("hex")}`;
