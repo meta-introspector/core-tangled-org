@@ -6,7 +6,7 @@ import { textCheck } from "#lib/api/blob.ts";
 import diffShadowCSS from "#lib/components/repo/pierreDiff.css?raw";
 import { remToPx } from "#lib/rem.ts";
 import { renderOnServer, type SsrBudget } from "#lib/ssr/render.ts";
-import { getSharedHighlighter, SYNTAX_HIGHLIGHTER, SYNTAX_THEME_NAME } from "#lib/syntax.ts";
+import { getSharedHighlighter, SYNTAX_THEME_NAME } from "#lib/syntax.ts";
 import type { WorkerPoolManager } from "@pierre/diffs/worker";
 import type { Fetch } from "#lib/fetch.ts";
 
@@ -20,7 +20,6 @@ const PIERRE_TOKENIZE_MAX_LINE_LENGTH = 5000;
 const PIERRE_BASE_OPTIONS = {
 	theme: SYNTAX_THEME_NAME,
 	themeType: "system",
-	preferredHighlighter: SYNTAX_HIGHLIGHTER,
 	tokenizeMaxLineLength: PIERRE_TOKENIZE_MAX_LINE_LENGTH
 } as const;
 
@@ -126,7 +125,6 @@ const createWorkerPool = async (): Promise<WorkerPoolManager | undefined> => {
 				lineDiffType: "word-alt",
 				maxLineDiffLength: 1000,
 				tokenizeMaxLineLength: PIERRE_TOKENIZE_MAX_LINE_LENGTH,
-				preferredHighlighter: SYNTAX_HIGHLIGHTER,
 				langs: []
 			}
 		});
