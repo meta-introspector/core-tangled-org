@@ -130,6 +130,7 @@ impl Sim {
             ticket_authorship: None,
             heads: None,
             avatars: None,
+            validation: Default::default(),
         };
         let ingest_config = IngestConfig {
             hydrant_base,
