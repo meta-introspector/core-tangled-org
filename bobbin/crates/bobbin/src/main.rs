@@ -11,8 +11,8 @@ use bobbin_edge_index::{
     Settlements, StreamHealth,
 };
 use bobbin_ingest::{
-    IngestConfig, IngestRuntime, RepoIdResolver, TicketAuthorship, Validation, WarmingBuffer,
-    run as run_ingest,
+    IDENTITY_MAX_HOLD, IdentityHold, IngestConfig, IngestRuntime, RepoIdResolver, TicketAuthorship,
+    Validation, WarmingBuffer, run as run_ingest,
 };
 use bobbin_knot_proxy::{FailureThreshold, FillConfig, MirrorProxy, TicketAuthors};
 use bobbin_languages::{LanguageIndex, MirrorSource, RepoHeads};
@@ -463,6 +463,11 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
             edges.clone(),
             clock.clone(),
             cfg.ingest.author_held_docs_max,
+        )),
+        identity_hold: Some(IdentityHold::new(
+            identity.clone(),
+            clock.clone(),
+            IDENTITY_MAX_HOLD,
         )),
         heads,
         avatars: Some(avatars.clone()),

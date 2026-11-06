@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -140,12 +140,14 @@ enum Revalidation {
 
 struct WarmQueueGuard<'a> {
     queued: &'a SccSet<Did<DefaultStr>, RuntimeHasher>,
+    backlog: &'a AtomicUsize,
     did: &'a Did<DefaultStr>,
 }
 
 impl Drop for WarmQueueGuard<'_> {
     fn drop(&mut self) {
         self.queued.remove_sync(self.did);
+        self.backlog.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
@@ -185,6 +187,7 @@ pub struct IdentityResolver {
     in_flight: SccMap<String, ResolveCell, RuntimeHasher>,
     // dids queued for background warming, keeps the queue free of duplicates
     queued: SccSet<Did<DefaultStr>, RuntimeHasher>,
+    backlog: AtomicUsize,
     // dids whose last warm failed, mapped to when we may try again
     cooldown: SccMap<Did<DefaultStr>, Instant, RuntimeHasher>,
     knots: SccMap<Did<DefaultStr>, KnotEntry, RuntimeHasher>,
@@ -229,6 +232,7 @@ impl IdentityResolver {
             by_handle: SccMap::with_hasher(hasher.clone()),
             in_flight: SccMap::with_hasher(hasher.clone()),
             queued: SccSet::with_hasher(hasher.clone()),
+            backlog: AtomicUsize::new(0),
             cooldown: SccMap::with_hasher(hasher.clone()),
             knots: SccMap::with_hasher(hasher),
             warm_tx,
@@ -306,12 +310,18 @@ impl IdentityResolver {
         if self.queued.insert_sync(did.clone()).is_err() {
             return;
         }
+        self.backlog.fetch_add(1, Ordering::AcqRel);
         if self.warm_tx.send(did.clone()).is_err() {
             self.queued.remove_sync(did);
+            self.backlog.fetch_sub(1, Ordering::AcqRel);
             self.stats.warm_dropped.fetch_add(1, Ordering::Relaxed);
             return;
         }
         self.stats.warm_queued.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn warm_backlog(&self) -> usize {
+        self.backlog.load(Ordering::Acquire)
     }
 
     fn cooling_down(&self, did: &Did<DefaultStr>) -> bool {
@@ -363,6 +373,7 @@ impl IdentityResolver {
     async fn warm_one(&self, did: Did<DefaultStr>) {
         let _queued = WarmQueueGuard {
             queued: &self.queued,
+            backlog: &self.backlog,
             did: &did,
         };
         let (outcome, arm_on_error) = if self.needs_revalidation(&did) {

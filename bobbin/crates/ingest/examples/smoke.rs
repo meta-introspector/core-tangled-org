@@ -54,6 +54,7 @@ async fn main() {
         settlements: None,
         analytics: None,
         ticket_authorship: None,
+        identity_hold: None,
         heads: None,
         avatars: None,
         validation: Default::default(),

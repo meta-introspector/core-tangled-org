@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::Mutex as StdMutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bobbin_edge_index::EdgeStore;
@@ -13,6 +12,8 @@ use jacquard_common::types::did::Did;
 use jacquard_common::types::string::AtUri;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
+
+use crate::hold::PromotionHold;
 
 struct HeldDoc {
     doc: SearchDoc,
@@ -38,21 +39,14 @@ impl Held {
     }
 }
 
-#[derive(Default)]
-struct Deferral {
-    since: Option<Instant>,
-    wanted: bool,
-}
-
 pub struct TicketAuthorship {
     authors: Arc<TicketAuthors>,
     store: Arc<EdgeStore>,
-    clock: Arc<dyn Clock>,
     max_held: usize,
     // search writes happen under this lock, or flushing a held doc could overwrite a newer version
     held: Mutex<Held>,
     held_count: AtomicUsize,
-    deferral: StdMutex<Deferral>,
+    hold: PromotionHold,
 }
 
 impl TicketAuthorship {
@@ -62,14 +56,14 @@ impl TicketAuthorship {
         clock: Arc<dyn Clock>,
         max_held: usize,
     ) -> Arc<Self> {
+        let hold = PromotionHold::new(clock, authors.max_hold());
         Arc::new(Self {
             authors,
             store,
-            clock,
             max_held,
             held: Mutex::new(Held::default()),
             held_count: AtomicUsize::new(0),
-            deferral: StdMutex::new(Deferral::default()),
+            hold,
         })
     }
 
@@ -196,45 +190,16 @@ impl TicketAuthorship {
         self.authors.any_running() || self.held_count.load(Ordering::Acquire) > 0
     }
 
-    fn expired(&self, since: Instant) -> bool {
-        self.clock.now_instant().duration_since(since) >= self.authors.max_hold()
-    }
-
     /// stops waiting one max hold after the first time it was blocked
     pub fn defer_promotion(&self) -> bool {
-        let mut deferral = self.deferral.lock().expect("deferral mutex poisoned");
-        if !self.blocked() {
-            deferral.since = None;
-            return false;
-        }
-        let since = *deferral
-            .since
-            .get_or_insert_with(|| self.clock.now_instant());
-        if self.expired(since) {
-            return false;
-        }
-        deferral.wanted = true;
-        true
+        self.hold.defer(self.blocked())
     }
 
     pub fn release_promotion(&self) -> bool {
-        let mut deferral = self.deferral.lock().expect("deferral mutex poisoned");
-        if !deferral.wanted {
-            return false;
-        }
-        let blocked = self.blocked() && !deferral.since.is_some_and(|since| self.expired(since));
-        if blocked {
-            return false;
-        }
-        deferral.wanted = false;
-        true
+        self.hold.release(self.blocked())
     }
 
     pub fn promotion_deadline(&self) -> Option<Instant> {
-        let deferral = self.deferral.lock().expect("deferral mutex poisoned");
-        deferral
-            .since
-            .filter(|_| deferral.wanted)
-            .map(|since| since + self.authors.max_hold())
+        self.hold.deadline()
     }
 }

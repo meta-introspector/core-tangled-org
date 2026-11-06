@@ -148,6 +148,7 @@ async fn main() {
             clock,
             20_000,
         )),
+        identity_hold: None,
         heads: Some(heads.clone()),
         avatars: Some(avatars.clone()),
         validation: Default::default(),

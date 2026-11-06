@@ -116,6 +116,7 @@ async fn a_record_off_the_stream_answers_an_await() {
         settlements: Some(settlements.clone()),
         analytics: None,
         ticket_authorship: None,
+        identity_hold: None,
         heads: None,
         avatars: None,
         validation: Default::default(),

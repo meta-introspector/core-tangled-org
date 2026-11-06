@@ -47,6 +47,7 @@ mod analytics;
 mod authorship;
 mod chunks;
 mod frame;
+mod hold;
 mod metrics;
 pub mod moderation;
 mod resolver;
@@ -74,6 +75,9 @@ const FRAME_CHANNEL_DEPTH: usize = 256;
 const CONTROL_CHANNEL_DEPTH: usize = 16;
 const READER_HOLD_LIMIT: usize = 64;
 const SEND_TIMEOUT: Duration = Duration::from_secs(10);
+const IDENTITY_HOLD_POLL: Duration = Duration::from_secs(1);
+/// well inside the startup probe's ten minutes
+pub const IDENTITY_MAX_HOLD: Duration = Duration::from_secs(180);
 const NORMAL_CLOSE: u16 = 1000;
 const SERVICE_RESTART_CLOSE: u16 = 1012;
 const WARMING_FLUSH_PARALLELISM: usize = 64;
@@ -89,6 +93,7 @@ pub const DEFAULT_IDLE_PROMOTE_MIN_EVENTS: NonZeroU64 = match NonZeroU64::new(25
 pub use analytics::{Analytics, PosthogConfig};
 pub use authorship::TicketAuthorship;
 pub use chunks::chunk_frames;
+pub use hold::IdentityHold;
 
 /// what ingest does with a record that is past its lexicon's limits
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -308,6 +313,7 @@ pub struct IngestRuntime<S: SearchSink + 'static> {
     pub settlements: Option<Arc<Settlements>>,
     pub analytics: Option<Arc<Analytics>>,
     pub ticket_authorship: Option<Arc<TicketAuthorship>>,
+    pub identity_hold: Option<Arc<IdentityHold>>,
     pub heads: Option<Arc<RepoHeads>>,
     pub avatars: Option<Arc<AvatarIndex>>,
     pub validation: Validation,
@@ -335,6 +341,7 @@ impl<S: SearchSink + 'static> Clone for IngestRuntime<S> {
             settlements: self.settlements.clone(),
             analytics: self.analytics.clone(),
             ticket_authorship: self.ticket_authorship.clone(),
+            identity_hold: self.identity_hold.clone(),
             heads: self.heads.clone(),
             avatars: self.avatars.clone(),
             validation: self.validation,
@@ -389,8 +396,9 @@ pub async fn run<S: SearchSink + 'static>(
     let frames = FrameCounter::default();
     let warming_flusher = spawn_warming_flusher(&runtime);
     let author_flusher = spawn_author_flusher(&runtime);
+    let identity_flusher = spawn_identity_flusher(&runtime);
     let result = run_inner(config, &runtime, &frames).await;
-    if let Some(handle) = author_flusher {
+    for handle in [author_flusher, identity_flusher].into_iter().flatten() {
         handle.abort();
     }
     if let Some(handle) = warming_flusher
@@ -552,11 +560,35 @@ fn spawn_author_flusher<S: SearchSink + 'static>(
                     Err(broadcast::error::RecvError::Closed) => return,
                 },
             }
-            if authorship.release_promotion() {
+            if authorship.release_promotion() && !identities_hold_promotion(&rt) {
                 rt.coverage.update(|c| c.force_ready());
                 info!(
                     target: "bobbin_ingest::coverage",
                     "ticket authors landed or ran out of hold time, promoting coverage to ready",
+                );
+            }
+        }
+    }))
+}
+
+fn spawn_identity_flusher<S: SearchSink + 'static>(
+    runtime: &IngestRuntime<S>,
+) -> Option<tokio::task::JoinHandle<()>> {
+    let rt = runtime.clone();
+    let hold = rt.identity_hold.clone()?;
+    Some(tokio::spawn(async move {
+        while !rt.coverage.snapshot().is_ready() {
+            tokio::select! {
+                biased;
+                _ = rt.cancel.cancelled() => return,
+                _ = rt.clock.sleep(IDENTITY_HOLD_POLL) => {}
+            }
+            if hold.release_promotion() && !authors_hold_promotion(&rt) {
+                rt.coverage.update(|c| c.force_ready());
+                info!(
+                    target: "bobbin_ingest::coverage",
+                    backlog = hold.backlog(),
+                    "identities warmed or ran out of hold time, promoting coverage to ready",
                 );
             }
         }
@@ -653,10 +685,7 @@ fn promote_if_caught_up<S: SearchSink + 'static>(
     delivered: FramesDelivered,
 ) {
     let snap = runtime.coverage.snapshot();
-    if snap.is_ready()
-        || snap.events_processed() < min_events.get()
-        || authors_hold_promotion(runtime)
-    {
+    if snap.is_ready() || snap.events_processed() < min_events.get() || promotion_held(runtime) {
         return;
     }
     runtime.coverage.update(|c| c.force_ready());
@@ -714,9 +743,21 @@ fn authors_hold_promotion<S: SearchSink + 'static>(runtime: &IngestRuntime<S>) -
         .is_some_and(TicketAuthorship::defer_promotion)
 }
 
+fn identities_hold_promotion<S: SearchSink + 'static>(runtime: &IngestRuntime<S>) -> bool {
+    runtime
+        .identity_hold
+        .as_deref()
+        .is_some_and(IdentityHold::defer_promotion)
+}
+
+// | and not || because each hold starts its max hold the first time it's asked
+fn promotion_held<S: SearchSink + 'static>(runtime: &IngestRuntime<S>) -> bool {
+    authors_hold_promotion(runtime) | identities_hold_promotion(runtime)
+}
+
 fn promote_at_head<S: SearchSink + 'static>(runtime: &IngestRuntime<S>, head: HydrantCursor) {
     let snap = runtime.coverage.snapshot();
-    if snap.is_ready() || snap.last_cursor() < head || authors_hold_promotion(runtime) {
+    if snap.is_ready() || snap.last_cursor() < head || promotion_held(runtime) {
         return;
     }
     runtime.coverage.update(|c| c.force_ready());
@@ -3629,6 +3670,7 @@ mod tests {
             settlements: None,
             analytics: None,
             ticket_authorship: None,
+            identity_hold: None,
             heads: None,
             avatars: None,
             validation: Validation::default(),
@@ -3896,10 +3938,20 @@ mod tests {
     /// a cold ingest against a hydrant that answers `/stream/head` with `head`
     /// (or `status`) and replays frames `1..=frames` before going quiet
     fn head_replay(status: http::StatusCode, head: serde_json::Value, frames: u64) -> HeadReplay {
+        head_replay_with(status, head, frames, |_| {})
+    }
+
+    fn head_replay_with(
+        status: http::StatusCode,
+        head: serde_json::Value,
+        frames: u64,
+        tweak: impl FnOnce(&mut IngestRuntime<NoopSearchSink>),
+    ) -> HeadReplay {
         let (ws, ws_rx) = tokio::sync::mpsc::channel(16);
         (1..=frames).for_each(|id| ws.try_send(other_frame(id)).expect("room for the replay"));
         let cancel = CancellationToken::new();
         let mut runtime = fresh_runtime(cancel.clone());
+        tweak(&mut runtime);
         runtime.ws = ScriptedWs::dialing(WsConn {
             sink: Box::new(PongingSink {
                 ws,
@@ -4203,6 +4255,135 @@ mod tests {
             *replay.responder.paths.lock().unwrap(),
             vec!["/stream/head"]
         );
+        stop(replay).await;
+    }
+
+    struct MiniDocResponder(http::StatusCode);
+
+    impl bobbin_runtime::MemHttpResponder for MiniDocResponder {
+        fn respond(&self, _: &bobbin_runtime::HttpRequest) -> bobbin_runtime::MemHttpResponse {
+            let body = if self.0 == http::StatusCode::OK {
+                bobbin_runtime::MemHttpBody::ok_json(
+                    json!({
+                        "did": "did:plc:abalone",
+                        "handle": "abalone.example.com",
+                        "pds": "https://pds.example.com",
+                    })
+                    .to_string()
+                    .into(),
+                )
+            } else {
+                bobbin_runtime::MemHttpBody::status_only(self.0)
+            };
+            bobbin_runtime::MemHttpResponse {
+                latency: Duration::ZERO,
+                result: Ok(body),
+            }
+        }
+    }
+
+    fn replay_warming_an_identity(lookup: http::StatusCode) -> (HeadReplay, Arc<IdentityResolver>) {
+        let mut identity = None;
+        let replay = head_replay_with(http::StatusCode::OK, json!(3), 3, |rt| {
+            let http = bobbin_runtime::MemHttpTransport::shared(
+                Arc::new(MiniDocResponder(lookup)),
+                rt.clock.clone(),
+            );
+            rt.identity = Arc::new(IdentityResolver::with_slingshot(
+                bobbin_slingshot_client::SlingshotClient::new(
+                    Url::parse("http://127.0.0.1:1").expect("slingshot url"),
+                    http,
+                )
+                .expect("slingshot client"),
+                rt.clock.clone(),
+                RuntimeHasher::default(),
+            ));
+            rt.identity
+                .warm(&Did::new_owned("did:plc:abalone").unwrap());
+            rt.identity_hold = Some(IdentityHold::new(
+                rt.identity.clone(),
+                rt.clock.clone(),
+                IDENTITY_MAX_HOLD,
+            ));
+            identity = Some(rt.identity.clone());
+        });
+        (replay, identity.expect("tweak ran"))
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn coverage_waits_for_the_identity_warm_queue_to_drain() {
+        let (replay, identity) = replay_warming_an_identity(http::StatusCode::OK);
+        let mut coverage = replay.coverage.subscribe();
+        assert!(
+            tokio::time::timeout(Duration::from_secs(60), coverage.wait_for(|c| c.is_ready()))
+                .await
+                .is_err(),
+            "an identity is still queued to warm",
+        );
+        assert_eq!(
+            replay.coverage.snapshot().last_cursor(),
+            HydrantCursor::new(3)
+        );
+        let cancel = CancellationToken::new();
+        let warmer = tokio::spawn(identity.clone().run_warming(cancel.clone()));
+        tokio::time::timeout(Duration::from_secs(5), coverage.wait_for(|c| c.is_ready()))
+            .await
+            .expect("promotes once the queue drains")
+            .expect("coverage watch outlives the ingest");
+        assert_eq!(identity.stats().warm_resolved, 1);
+        cancel.cancel();
+        warmer.await.unwrap();
+        stop(replay).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_failed_lookup_leaves_the_queue_without_promoting_coverage() {
+        let (replay, identity) =
+            replay_warming_an_identity(http::StatusCode::INTERNAL_SERVER_ERROR);
+        let mut coverage = replay.coverage.subscribe();
+        let cancel = CancellationToken::new();
+        let warmer = tokio::spawn(identity.clone().run_warming(cancel.clone()));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while identity.stats().warm_failed == 0 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the lookup settles");
+        assert_eq!(identity.warm_backlog(), 0);
+        assert!(
+            tokio::time::timeout(Duration::from_secs(60), coverage.wait_for(|c| c.is_ready()))
+                .await
+                .is_err(),
+            "nothing resolved, so an empty queue doesn't make the cache warm",
+        );
+        tokio::time::timeout(
+            IDENTITY_MAX_HOLD + Duration::from_secs(5),
+            coverage.wait_for(|c| c.is_ready()),
+        )
+        .await
+        .expect("promotes at the max hold")
+        .expect("coverage watch outlives the ingest");
+        cancel.cancel();
+        warmer.await.unwrap();
+        stop(replay).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_warm_queue_that_never_drains_holds_coverage_only_for_the_max_hold() {
+        let (replay, identity) = replay_warming_an_identity(http::StatusCode::OK);
+        let mut coverage = replay.coverage.subscribe();
+        let started = tokio::time::Instant::now();
+        coverage
+            .wait_for(|c| c.is_ready())
+            .await
+            .expect("coverage watch outlives the ingest");
+        let held = started.elapsed();
+        assert!(
+            held >= IDENTITY_MAX_HOLD && held < IDENTITY_MAX_HOLD + Duration::from_secs(5),
+            "held for {held:?}",
+        );
+        assert_eq!(identity.warm_backlog(), 1);
         stop(replay).await;
     }
 
@@ -4890,6 +5071,7 @@ mod tests {
             settlements: None,
             analytics: None,
             ticket_authorship: None,
+            identity_hold: None,
             heads: None,
             avatars: None,
             validation: Validation::default(),
@@ -4968,6 +5150,7 @@ mod tests {
             settlements: Some(watch.clone()),
             analytics: None,
             ticket_authorship: None,
+            identity_hold: None,
             heads: None,
             avatars: None,
             validation: Validation::default(),
@@ -5401,6 +5584,7 @@ mod tests {
                     clock,
                     max_held,
                 )),
+                identity_hold: None,
                 heads: None,
                 avatars: None,
                 validation: Validation::default(),

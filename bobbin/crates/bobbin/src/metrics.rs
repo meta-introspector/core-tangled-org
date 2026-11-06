@@ -180,6 +180,17 @@ pub fn observe(observed: Observed) {
             }
         })
         .build();
+    let backlog = identity.clone();
+    meter
+        .u64_observable_gauge("bobbin_identity_warm_backlog")
+        .with_description("identities queued or being warmed")
+        .with_callback(move |o| {
+            o.observe(
+                u64::try_from(backlog.warm_backlog()).unwrap_or(u64::MAX),
+                &[],
+            );
+        })
+        .build();
     meter
         .u64_observable_gauge("bobbin_identity_entries")
         .with_description("identities held in the cache")
