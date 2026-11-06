@@ -150,6 +150,9 @@ impl Record {
     pub fn validate(&self) -> Result<(), ConstraintError> {
         match self {
             Self::Profile(r) => {
+                // the upload form limits avatars, the index takes whatever the pds holds
+                let mut r = r.clone();
+                r.avatar = None;
                 r.validate()?;
                 validate_opt(r.labels.as_ref())
             }
@@ -1245,7 +1248,7 @@ mod tests {
     }
 
     #[test]
-    fn a_snippet_checks_its_description_and_its_file() {
+    fn a_snippet_checks_its_description_but_not_its_file_type() {
         let body = |description: String, mime: &str| {
             json!({
                 "$type": "org.tangled.snippet.string",
@@ -1268,10 +1271,29 @@ mod tests {
             body("a".repeat(256), "text/plain"),
             body("a".repeat(257), "text/plain"),
         );
+        let html = Record::from_json_value(&nsid(collection), body("a".into(), "text/html"));
+        assert!(html.expect("parse").validate().is_ok());
+    }
+
+    #[test]
+    fn a_profile_checks_its_pronouns_but_not_its_avatar() {
+        let body = |pronouns: String, size: u64| {
+            json!({
+                "$type": "org.tangled.actor.profile",
+                "pronouns": pronouns,
+                "avatar": {
+                    "$type": "blob",
+                    "ref": { "$link": "bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy" },
+                    "mimeType": "image/webp",
+                    "size": size
+                }
+            })
+        };
+        let collection = "org.tangled.actor.profile";
         limits(
             collection,
-            body("a".into(), "text/plain"),
-            body("a".into(), "image/png"),
+            body("a".repeat(30), 5_000_000),
+            body("a".repeat(31), 5_000_000),
         );
     }
 

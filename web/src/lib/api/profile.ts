@@ -14,7 +14,7 @@ import type { ProfileRecord } from "#lib/api/records.ts";
 
 export const PROFILE_COLLECTION = "org.tangled.actor.profile";
 
-export const PROFILE_LIMITS = { description: 256, pronouns: 20, location: 40 } as const;
+export const PROFILE_LIMITS = { description: 256, pronouns: 30, location: 40 } as const;
 
 const AVATAR_TYPES: Record<string, true> = { "image/png": true, "image/jpeg": true };
 const MAX_AVATAR_BYTES = 1_000_000;
