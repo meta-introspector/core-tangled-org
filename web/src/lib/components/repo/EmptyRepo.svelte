@@ -2,6 +2,7 @@
 	import type { Snippet } from "svelte";
 	import { resolve } from "$app/paths";
 	import { getAuth } from "#lib/auth.svelte.ts";
+	import { sshRemote } from "#lib/cloneUrl.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { count } from "#lib/api/count.ts";
 	import { createLoad } from "#lib/action.svelte.ts";
@@ -21,13 +22,13 @@
 	let { repo, canPush, hasSshKey }: Props = $props();
 
 	const auth = getAuth();
-	// same host rewrite as the clone urls
-	const sshHost = $derived(
-		(repo.knot === "knot1.tangled.sh" ? "tangled.org" : repo.knot)
-			.replace(/^[a-z]+:\/\//, "")
-			.split(/[:/]/)[0]
+	const remote = $derived(
+		sshRemote(
+			repo.knot,
+			auth.currentUser?.handle,
+			repo.repoDid ?? `${repo.ownerHandle}/${repo.name}`
+		)
 	);
-	const remote = $derived(`git@${sshHost}:${repo.repoDid ?? `${repo.ownerHandle}/${repo.name}`}`);
 
 	const resolvedBranch = $derived(repo.git.defaultBranch);
 

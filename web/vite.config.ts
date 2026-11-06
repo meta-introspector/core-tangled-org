@@ -13,6 +13,16 @@ import { playwright } from "@vitest/browser-playwright";
 
 const dirname = import.meta.dirname;
 
+const chromiumBrowser = {
+	enabled: true,
+	headless: true,
+	provider: playwright({
+		launchOptions: process.env.E2E_CHROMIUM
+			? { executablePath: process.env.E2E_CHROMIUM }
+			: undefined
+	}),
+	instances: [{ browser: "chromium" } as const]
+};
 // More info at: https://storybook.js.org/docs/next/writing-tests/integrations/vitest-addon
 const devHost = process.env.VITE_DEV_HOST ?? "127.0.0.1";
 const devPort = Number(process.env.VITE_DEV_PORT ?? 5173);
@@ -138,12 +148,7 @@ export default defineConfig({
 				test: {
 					name: "client",
 					include: ["src/**/*.svelte.{test,spec}.{js,ts}"],
-					browser: {
-						enabled: true,
-						headless: true,
-						provider: playwright({}),
-						instances: [{ browser: "chromium" }]
-					}
+					browser: chromiumBrowser
 				}
 			},
 			{
@@ -163,16 +168,7 @@ export default defineConfig({
 				},
 				test: {
 					name: "storybook",
-					browser: {
-						enabled: true,
-						headless: true,
-						provider: playwright({}),
-						instances: [
-							{
-								browser: "chromium"
-							}
-						]
-					}
+					browser: chromiumBrowser
 				}
 			}
 		]

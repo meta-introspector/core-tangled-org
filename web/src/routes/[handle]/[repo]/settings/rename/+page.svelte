@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
+	import { page } from "$app/state";
 	import { createAction } from "#lib/action.svelte.ts";
 	import { validateRepoName } from "#lib/api/repoCreate.ts";
 	import { renameRepo } from "#lib/api/repoSettings.ts";
 	import { agentActingAs } from "#lib/api/actAs.ts";
+	import { sshRemote } from "#lib/cloneUrl.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import CopyButton from "#lib/components/ui/CopyButton.svelte";
@@ -22,8 +24,15 @@
 	const auth = getAuth();
 	const repo = $derived(data.repo);
 	const back = $derived(`/${repo.ownerHandle}/${repo.name}/settings`);
-	const did = $derived(repo.repoDid ?? repo.ownerDid);
-	const stableUrls = $derived([`https://tangled.org/${did}`, `git@tangled.org:${did}`]);
+	const origin = $derived(page.url.origin);
+	const stableUrls = $derived(
+		repo.repoDid
+			? [
+					`${origin}/${repo.repoDid}`,
+					sshRemote(repo.knot, auth.currentUser?.handle, repo.repoDid)
+				]
+			: []
+	);
 
 	let name = $state("");
 	const valid = $derived(name.trim().length > 0 && name.trim() !== repo.name);
@@ -45,26 +54,30 @@
 	title="Rename repository"
 	description={[
 		"Existing git remotes that use the old name will break.",
-		"Use the stable, DID-based URLs below to avoid breakage on future renames."
+		...(repo.repoDid
+			? ["Use the stable, DID-based URLs below to avoid breakage on future renames."]
+			: [])
 	]}
 >
 	<ErrorAlert label={rename.error} />
 
-	<div class="flex w-full flex-col gap-2xs">
-		{#each stableUrls as url (url)}
-			<div class="flex items-center gap-xs">
-				<code class="typography-monospace-regular break-all text-foreground-default">
-					{url}
-				</code>
-				<CopyButton
-					value={url}
-					size="mini"
-					label="Copy {url}"
-					class="text-foreground-muted hover:text-foreground-default"
-				/>
-			</div>
-		{/each}
-	</div>
+	{#if stableUrls.length}
+		<div class="flex w-full flex-col gap-2xs">
+			{#each stableUrls as url (url)}
+				<div class="flex items-center gap-xs">
+					<code class="typography-monospace-regular break-all text-foreground-default">
+						{url}
+					</code>
+					<CopyButton
+						value={url}
+						size="mini"
+						label="Copy {url}"
+						class="text-foreground-muted hover:text-foreground-default"
+					/>
+				</div>
+			{/each}
+		</div>
+	{/if}
 
 	<SettingsList padding="small">
 		<FormRow label="Name" for="repo-name">

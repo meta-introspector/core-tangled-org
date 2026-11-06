@@ -1,13 +1,14 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import Download from "$icon/download";
-	import Button from "#lib/components/ui/Button.svelte";
+	import Button, { buttonIcon } from "#lib/components/ui/Button.svelte";
 	import Checkbox from "#lib/components/ui/Checkbox.svelte";
 	import CopyButton from "#lib/components/ui/CopyButton.svelte";
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
 	import Modal from "#lib/components/ui/Modal.svelte";
 	import { mobile } from "#lib/mobile.svelte.ts";
-	import { buttonIcon } from "#lib/components/ui/Button.svelte";
+	import { getAuth } from "#lib/auth.svelte.ts";
+	import { sshRemote } from "#lib/cloneUrl.ts";
 	import type { RepoInfo } from "#lib/components/repo/types.ts";
 	import { archiveUrl, defaultArchivePrefix, type ArchiveFormat } from "#lib/api/archive.ts";
 
@@ -18,14 +19,8 @@
 	}
 
 	let { repo, ref, bobbinUrl }: Props = $props();
-
-	// ssh for knot1 goes through the main domain, other knots serve their own. the
-	// knot field is usually a bare host but a scheme and port are both allowed
-	const sshHost = $derived(
-		(repo.knot === "knot1.tangled.sh" ? "tangled.org" : repo.knot)
-			.replace(/^[a-z]+:\/\//, "")
-			.split(/[:/]/)[0]
-	);
+	const auth = getAuth();
+	const viewerHandle = $derived(auth?.currentUser?.handle);
 	const origin = $derived(page.url.origin);
 
 	let permalink = $state(false);
@@ -39,8 +34,8 @@
 		},
 		{
 			label: "SSH",
-			handle: `git@${sshHost}:${repo.ownerHandle}/${repo.name}`,
-			perma: repo.repoDid ? `git@${sshHost}:${repo.repoDid}` : null
+			handle: sshRemote(repo.knot, viewerHandle, `${repo.ownerHandle}/${repo.name}`),
+			perma: repo.repoDid ? sshRemote(repo.knot, viewerHandle, repo.repoDid) : null
 		}
 	]);
 

@@ -9,8 +9,10 @@ import {
 import { hostForServiceDid } from "#lib/auth/agent.ts";
 import { xrpcPathOf, type XrpcPath } from "#lib/api/syntax.ts";
 
+export const SCHEME_PREFIX = /^[a-z][a-z0-9+.-]*:\/\//i;
+
 export const serviceUrlFor = (host: string): string =>
-	/^[a-z][a-z0-9+.-]*:\/\//i.test(host) ? host.replace(/\/+$/, "") : `https://${host}`;
+	SCHEME_PREFIX.test(host) ? host.replace(/\/+$/, "") : `https://${host}`;
 
 export const serviceClient = (agent: OAuthUserAgent, host: string): BobbinContext =>
 	createBobbinClient({ serviceUrl: serviceUrlFor(host), agent });
