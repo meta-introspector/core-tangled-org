@@ -11,7 +11,9 @@ use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{RuntimeHasher, SystemClock, UnixMicros};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
-use bobbin_types::edges::{Edge, TICKET_ISSUE_KIND, TICKET_PULL_KIND};
+use bobbin_types::edges::{
+    Edge, TICKET_ISSUE_BY_KIND, TICKET_ISSUE_KIND, TICKET_PULL_BY_KIND, TICKET_PULL_KIND,
+};
 use bobbin_types::ids::SubjectRef;
 use bobbin_xrpc::{AppState, router};
 use chrono::Utc;
@@ -2208,6 +2210,47 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
         }),
     )
     .await;
+    for (by_kind, rk, body, comments) in [
+        (
+            TICKET_ISSUE_BY_KIND,
+            "issue1",
+            ticket_body("Activity panel overflows", "open"),
+            2,
+        ),
+        (
+            TICKET_PULL_BY_KIND,
+            "pull1",
+            pull_body("Add the activity panel", "completed"),
+            1,
+        ),
+    ] {
+        let ticket_uri = at(&format!(
+            "at://{}/org.tangled.track.ticket/{rk}",
+            created_repo_did.as_ref(),
+        ));
+        h.edges.add(Edge {
+            kind: nsid(by_kind),
+            subject: SubjectRef::Did(actor.clone()),
+            source: ticket_uri.clone(),
+            sort_micros: event_micros,
+        });
+        h.mount(
+            &created_repo_did,
+            &nsid("org.tangled.track.ticket"),
+            &rkey(rk),
+            body,
+        )
+        .await;
+        for index in 0..comments {
+            h.add_edge(
+                &nsid("org.tangled.feed.comment"),
+                &ticket_uri,
+                &at(&format!(
+                    "at://did:plc:olaren/org.tangled.feed.comment/{rk}c{index}"
+                )),
+            );
+        }
+    }
     let (status, body) = json_response(
         router(h.state.clone())
             .oneshot(
@@ -2240,8 +2283,16 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
         commit_repos[0]["recent"][0]["subject"],
         "Add the activity panel"
     );
-    assert_eq!(months[0]["issues"], json!([]), "tickets are repo-owned");
-    assert_eq!(months[0]["pulls"], json!([]), "tickets are repo-owned");
+    let issue = &months[0]["issues"][0];
+    assert_eq!(issue["title"], "Activity panel overflows");
+    assert_eq!(issue["repo"]["name"], "fresh");
+    assert_eq!(issue["commentCount"], 2);
+    assert_eq!(issue["createdAt"], "2026-05-01T00:00:00Z");
+    let pull = &months[0]["pulls"][0];
+    assert_eq!(pull["title"], "Add the activity panel");
+    assert_eq!(pull["state"], "completed");
+    assert_eq!(pull["commentCount"], 1);
+    assert_eq!(pull["createdAt"], "2026-05-01T00:00:00Z");
 }
 
 #[tokio::test]

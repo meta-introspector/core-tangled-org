@@ -2,7 +2,9 @@
 	import type { Action } from "svelte/action";
 	import type { Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
-	import { SvelteDate } from "svelte/reactivity";
+	import { goto } from "$app/navigation";
+	import { page } from "$app/state";
+	import { resolve } from "$app/paths";
 	import BookPlus from "$icon/book-plus";
 	import CircleDot from "$icon/circle-dot";
 	import GitCommit from "$icon/git-commit-horizontal";
@@ -28,6 +30,8 @@
 	const uid = $props.id();
 	const panelId = `${uid}-month`;
 
+	const MONTH_PARAM = "month";
+	const SECTION_PARAM = "section";
 	const MONTH_COUNT = 6;
 	const CURRENT_MONTH = MONTH_COUNT - 1;
 
@@ -48,12 +52,15 @@
 			);
 		})
 	);
-	const monthName = (monthsAgo: number) => {
-		const date = new SvelteDate();
-		date.setUTCDate(1);
-		date.setUTCMonth(date.getUTCMonth() - monthsAgo);
-		return new Intl.DateTimeFormat("en", { month: "long", timeZone: "UTC" }).format(date);
+	const monthStart = (monthsAgo: number) => {
+		const now = new Date();
+		return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - monthsAgo, 1));
 	};
+	const monthName = (monthsAgo: number) =>
+		new Intl.DateTimeFormat("en", { month: "long", timeZone: "UTC" }).format(
+			monthStart(monthsAgo)
+		);
+	const monthKey = (monthsAgo: number) => monthStart(monthsAgo).toISOString().slice(0, 7);
 	const metrics: { key: ActivityMetric; label: string; singular: string; icon: Icon }[] = [
 		{ key: "pulls", label: "pull requests", singular: "pull request", icon: GitPullRequest },
 		{ key: "commits", label: "commits", singular: "commit", icon: GitCommit },
@@ -107,19 +114,67 @@
 		};
 	};
 
-	let selected = $state<number | null>(null);
+	const fromUrl = () => {
+		const params = page.url.searchParams;
+		const index = months.findIndex(
+			(month) => monthKey(month.monthsAgo) === params.get(MONTH_PARAM)
+		);
+		if (index === -1) return { selected: null, expanded: {} };
+		return {
+			selected: index,
+			expanded: Object.fromEntries(
+				params
+					.getAll(SECTION_PARAM)
+					.filter((key) => ACTIVITY_METRICS.includes(key as ActivityMetric))
+					.map((key) => [key, true])
+			)
+		};
+	};
+	const initial = fromUrl();
+	let selected = $state<number | null>(initial.selected);
 	const activeMonth = $derived(selected ?? CURRENT_MONTH);
-	let shown = $state<number | null>(null);
+	let shown = $state<number | null>(initial.selected);
+	let focus = $state<{ metric: ActivityMetric | null } | null>(null);
 	const select = (monthIndex: number) => {
 		selected = selected === monthIndex ? null : monthIndex;
-		if (selected !== null) shown = selected;
+		if (selected === null) return;
+		shown = selected;
+		focus = { metric: null };
 	};
-	let focus = $state<{ metric: ActivityMetric } | null>(null);
+	let expanded = $state<Partial<Record<ActivityMetric, boolean>>>(initial.expanded);
+	$effect(() => {
+		const current = page.shallow?.url ?? page.url;
+		const url = new URL(current.href);
+		url.searchParams.delete(MONTH_PARAM);
+		url.searchParams.delete(SECTION_PARAM);
+		if (selected !== null) {
+			url.searchParams.set(MONTH_PARAM, monthKey(months[selected].monthsAgo));
+			for (const metric of ACTIVITY_METRICS)
+				if (expanded[metric]) url.searchParams.append(SECTION_PARAM, metric);
+		}
+		if (url.href !== current.href)
+			void goto(resolve((url.pathname + url.search) as "/"), {
+				shallow: true,
+				replace: true
+			});
+	});
 	const openPoint = (monthIndex: number, metric: ActivityMetric) => {
+		if (selected === monthIndex && expanded[metric]) {
+			expanded[metric] = false;
+			return;
+		}
 		selected = monthIndex;
 		shown = monthIndex;
+		expanded = { [metric]: true };
 		focus = { metric };
 	};
+	const order = $derived(
+		shown === null
+			? [...ACTIVITY_METRICS]
+			: ACTIVITY_METRICS.toSorted(
+					(a, b) => layout.points[a][shown!].y - layout.points[b][shown!].y
+				)
+	);
 
 	let hoveredMetric = $state<ActivityMetric | null>(null);
 </script>
@@ -135,7 +190,9 @@
 				class="rounded-md border border-border-default transition-[border-radius] duration-250 ease-out-strong {selected ===
 				null
 					? ''
-					: 'rounded-b-none'} {measured ? 'overflow-x-auto' : 'overflow-hidden'}"
+					: 'rounded-b-none border-b-transparent bg-background-subtle'} {measured
+					? 'overflow-x-auto'
+					: 'overflow-hidden'}"
 			>
 				<div
 					class="relative bg-background-default"
@@ -175,9 +232,11 @@
 						<div class="group/month contents">
 							<button
 								type="button"
-								class="absolute top-0 h-full cursor-pointer transition-[background-color] duration-150 group-hover/month:bg-background-subtle {selected ===
+								class="absolute top-0 h-full cursor-pointer transition-[background-color] duration-150 select-none group-hover/month:bg-background-subtle {selected ===
 								monthIndex
 									? 'bg-background-subtle'
+									: ''} {selected !== null && selected !== monthIndex
+									? 'after:absolute after:inset-x-0 after:bottom-0 after:h-px after:bg-border-default'
 									: ''} {column.divider ? 'border-l border-border-default' : ''}"
 								style={`left:${column.left}px;width:${column.width}px`}
 								aria-label={`${monthName(month.monthsAgo)} activity`}
@@ -186,9 +245,9 @@
 								onclick={() => select(monthIndex)}
 							>
 								<span
-									class="absolute bottom-2 left-2 rounded-md border px-xs py-3xs typography-paragraph-regular transition-colors duration-150 {active
-										? 'border-border-subtle bg-background-default text-foreground-default'
-										: 'border-transparent text-foreground-muted'}"
+									class="absolute bottom-2 left-2 px-xs py-3xs typography-paragraph-regular transition-[color] duration-150 {active
+										? 'text-foreground-default'
+										: 'text-foreground-muted'}"
 								>
 									{monthName(month.monthsAgo)}
 								</span>
@@ -198,23 +257,37 @@
 								{@const Icon = metric.icon}
 								{@const point = layout.points[metric.key][monthIndex]}
 								{@const current = monthIndex === CURRENT_MONTH}
-								<div
+								{@const dimmed =
+									hoveredMetric !== null && hoveredMetric !== metric.key}
+								{@const interactive = point.value > 0}
+								<svelte:element
+									this={interactive ? "button" : "div"}
+									{...interactive
+										? {
+												type: "button",
+												"aria-label": `${formatCount(point.value)} ${nameOf(point.value, metric)} in ${monthName(month.monthsAgo)}`,
+												"aria-expanded":
+													selected === monthIndex &&
+													Boolean(expanded[metric.key]),
+												"aria-controls": panelId,
+												onclick: () => openPoint(monthIndex, metric.key)
+											}
+										: { role: "presentation" }}
 									class={[
-										"absolute z-10 flex h-7 -translate-y-1/2 cursor-pointer items-center rounded-md px-2xs py-3xs typography-paragraph-regular whitespace-nowrap transition-colors duration-150 ease-out select-none hover:z-20",
+										"absolute z-10 flex h-7 -translate-y-1/2 items-center rounded-md px-2xs py-3xs typography-paragraph-regular whitespace-nowrap transition-[background-color,box-shadow,color] duration-150 ease-out select-none hover:z-20 focus-visible:z-20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
 										active
 											? "bg-background-subtle shadow-[0_0_var(--spacing-xs)_var(--spacing-2xs)_var(--color-background-subtle)]"
 											: "bg-background-default shadow-[0_0_var(--spacing-xs)_var(--spacing-2xs)_var(--color-background-default)] group-hover/month:bg-background-subtle group-hover/month:shadow-[0_0_var(--spacing-xs)_var(--spacing-2xs)_var(--color-background-subtle)]",
-										current && !active
-											? "text-foreground-muted"
-											: "text-foreground-default"
+										dimmed
+											? "text-foreground-subtle"
+											: "text-foreground-default",
+										interactive && "cursor-pointer"
 									]}
 									style={`left:${point.x}px;top:${point.y}px`}
 									data-metric={metric.key}
 									data-month={monthIndex}
-									role="presentation"
 									onpointerenter={() => (hoveredMetric = metric.key)}
 									onpointerleave={() => (hoveredMetric = null)}
-									onclick={() => openPoint(monthIndex, metric.key)}
 								>
 									<Icon class="size-3.5 shrink-0" aria-hidden="true" />
 									<span class="pl-xs whitespace-pre"
@@ -222,7 +295,7 @@
 											? ` ${nameOf(point.value, metric)}`
 											: ""}</span
 									>
-								</div>
+								</svelte:element>
 							{/each}
 						</div>
 					{/each}
@@ -232,6 +305,8 @@
 				id={panelId}
 				month={shown === null ? null : months[shown]}
 				open={selected !== null}
+				{order}
+				bind:expanded
 				{focus}
 			/>
 		</div>

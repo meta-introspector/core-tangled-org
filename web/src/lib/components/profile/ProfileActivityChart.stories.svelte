@@ -116,7 +116,11 @@
 					rkey: `3mi${monthsAgo}${n}`,
 					title: pick(issueTitles, monthsAgo * 3 + n),
 					state: n % 3 === 2 ? ("closed" as const) : ("open" as const),
-					repo: pick(repos, monthsAgo + n * 2)
+					repo: pick(repos, monthsAgo + n * 2),
+					commentCount: (monthsAgo * 7 + n * 5) % 13,
+					createdAt: new Date(
+						Date.UTC(2026, 9 - monthsAgo, 26 - ((n * 3) % 24), 9 + (n % 8))
+					).toISOString()
 				})),
 				pulls: Array.from({ length: month.pulls }, (_, n) => ({
 					uri: `at://did:plc:alice/sh.tangled.repo.pull/3mp${monthsAgo}${n}`,
@@ -128,7 +132,11 @@
 							: n % 3 === 1
 								? ("open" as const)
 								: ("merged" as const),
-					repo: pick(repos, (n * n + monthsAgo) % 4)
+					repo: pick(repos, (n * n + monthsAgo) % 4),
+					commentCount: (monthsAgo * 3 + n * n) % 17,
+					createdAt: new Date(
+						Date.UTC(2026, 9 - monthsAgo, 27 - ((n * 2) % 25), 11 + (n % 9))
+					).toISOString()
 				}))
 			};
 		}),
@@ -189,6 +197,13 @@
 		months: activity.months.filter((month) => month.monthsAgo === 4 || month.monthsAgo === 1)
 	};
 
+	const twoMonthsAgo = (() => {
+		const now = new Date();
+		return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 2, 1))
+			.toISOString()
+			.slice(0, 7);
+	})();
+
 	const { Story } = defineMeta({
 		title: "Profile/ProfileActivityChart",
 		component: ProfileActivityChart,
@@ -205,6 +220,27 @@
 />
 
 <Story
+	name="Month from the URL"
+	parameters={{
+		sveltekit_experimental: {
+			state: {
+				page: { url: new URL(`http://localhost/?month=${twoMonthsAgo}&section=pulls`) }
+			}
+		}
+	}}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const months = canvas.getAllByRole("button", { name: / activity$/ });
+		await expect(months[3]).toHaveAttribute("aria-pressed", "true");
+		const region = canvas.getByRole("region");
+		await expect(region).not.toHaveAttribute("inert");
+		await expect(
+			within(region).getByRole("button", { name: /pull requests in/ })
+		).toHaveAttribute("aria-expanded", "true");
+	}}
+/>
+
+<Story
 	name="Month details"
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
@@ -215,12 +251,12 @@
 		await expect(region).not.toHaveAttribute("inert");
 		const month = activity.months[0];
 		const sections = [...region.querySelectorAll("ol > li")];
-		await expect(sections.map((section) => section.id.split("-").at(-2))).toEqual([
-			"repos",
-			"pulls",
-			"issues",
-			"commits"
-		]);
+		const points = [
+			...canvasElement.querySelectorAll<HTMLElement>('[data-metric][data-month="0"]')
+		].toSorted((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top));
+		await expect(sections.map((section) => section.id.split("-").at(-2))).toEqual(
+			points.map((point) => point.dataset.metric)
+		);
 		const pulls = within(region).getByRole("button", { name: /pull requests in/ });
 		await expect(pulls).toHaveAttribute("aria-expanded", "false");
 		await userEvent.click(pulls);
@@ -229,10 +265,10 @@
 			month.pulls.length
 		);
 		await userEvent.click(within(region).getByRole("button", { name: /commits in/ }));
-		await expect(
-			region.querySelectorAll(`[id$="-commits"] a[href$="/commits/HEAD"]`)
-		).toHaveLength(month.commitRepos.length);
-		await expect(region.querySelector('[id$="-commits"] a[href*="/commit/"]')).toBeNull();
+		await expect(region.querySelectorAll('[id$="-commits"] a')).toHaveLength(
+			month.commitRepos.length
+		);
+		await expect(region.querySelector('[id$="-commits"] a[href*="/commit"]')).toBeNull();
 	}}
 />
 
@@ -250,6 +286,13 @@
 			"true"
 		);
 		await expect(within(region).getByRole("button", { name: /commits in/ })).toHaveAttribute(
+			"aria-expanded",
+			"false"
+		);
+		await userEvent.click(
+			canvasElement.querySelector('[data-metric="issues"][data-month="0"]')!
+		);
+		await expect(within(region).getByRole("button", { name: /issues in/ })).toHaveAttribute(
 			"aria-expanded",
 			"false"
 		);
@@ -288,6 +331,10 @@
 		await userEvent.hover(count);
 		await expect(line("pulls")).toHaveAttribute("stroke-opacity", "0.9");
 		await expect(line("commits")).toHaveAttribute("stroke-opacity", "0.08");
+		await expect(count).toHaveClass("text-foreground-default");
+		await expect(
+			canvasElement.querySelector('[data-metric="commits"][data-month="2"]')
+		).toHaveClass("text-foreground-subtle");
 		await userEvent.unhover(count);
 		await expect(line("pulls")).toHaveAttribute("stroke-opacity", "0.25");
 	}}
@@ -305,7 +352,7 @@
 		await expect(within(current).getByText(/./)).toHaveClass("text-foreground-muted");
 		await expect(
 			canvasElement.querySelector('[data-metric="commits"][data-month="5"]')
-		).toHaveClass("text-foreground-muted");
+		).toHaveClass("text-foreground-default");
 	}}
 />
 
