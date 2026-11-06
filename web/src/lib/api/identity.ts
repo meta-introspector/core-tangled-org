@@ -3,6 +3,7 @@ import { isDid } from "@atcute/lexicons/syntax";
 import { cached } from "#lib/api/cache.ts";
 import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
 import { jsonGet } from "#lib/api/_request.ts";
+import { didTag, handleTag, identifierTag, lookups } from "#lib/api/lookupCache.ts";
 
 export type MiniDoc = BlueMicrocosmIdentityResolveMiniDoc.$output;
 
@@ -21,7 +22,12 @@ export const resolveMiniDoc = (
 	init?: XrpcRequestInit
 ): Promise<MiniDoc> =>
 	cached(`minidoc:${identifier.toLowerCase()}`, 60_000, () =>
-		fetchMiniDoc(ctx, identifier, init)
+		lookups.lookup(
+			`minidoc:${ctx.serviceUrl}:${identifier.toLowerCase()}`,
+			[identifierTag(identifier)],
+			() => fetchMiniDoc(ctx, identifier, init),
+			(doc) => [didTag(doc.did), handleTag(doc.handle)]
+		)
 	);
 
 // did/handle cache with in-flight de-dupe.

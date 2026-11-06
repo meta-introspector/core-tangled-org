@@ -3,6 +3,7 @@ import { redirect, type RequestEvent } from "@sveltejs/kit";
 import type { Handle, HandleFetch, ServerInit } from "@sveltejs/kit/hooks";
 import { Agent, Client, Pool, setGlobalDispatcher } from "undici";
 import { createBobbinClient } from "#lib/api/client.ts";
+import { lookups } from "#lib/api/lookupCache.ts";
 import { resolveRepoByRepoDid } from "#lib/api/repo.ts";
 import { signAvatarSrcs } from "#lib/server/avatar.ts";
 import { getConfig } from "#lib/server/config.ts";
@@ -108,6 +109,7 @@ export const init: ServerInit = () => {
 			.map((url) => new URL(url).origin)
 	);
 	setGlobalDispatcher(new Agent({ factory: upstreamPool(ours) }));
+	lookups.configure(config.lookupCacheTtlMs);
 };
 
 // a stalled upstream would hold the page and an instance's request slot until cloud run

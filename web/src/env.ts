@@ -34,6 +34,7 @@ export const variables = defineEnvVars({
 	GOOGLE_SITE_VERIFICATION: optional,
 	SSR_DIFF_MAX_BYTES: optional,
 	UPSTREAM_TIMEOUT_MS: optional,
+	LOOKUP_CACHE_TTL_MS: optional,
 	LIAR_PDS_URL: optional,
 	FOSTER_KNOT_URL: optional,
 	LIAR_MOCK: optional,

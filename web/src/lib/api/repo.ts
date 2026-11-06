@@ -17,6 +17,7 @@ import type { $output as ImportStatusOutput } from "#lib/api/lexicons/types/org/
 import { httpStatusFor } from "#lib/api/load.ts";
 import { profileIdentifier } from "#lib/api/profileIdentifier.ts";
 import { didFromUri } from "#lib/api/uri.ts";
+import { didTag, lookups } from "#lib/api/lookupCache.ts";
 import type { RepoTreeEntry } from "#lib/api/knotmirror.ts";
 import type * as ListBranches from "#lib/api/lexicons/types/org/tangled/temp/git/listBranches.ts";
 import type * as ListTags from "#lib/api/lexicons/types/org/tangled/temp/git/listTags.ts";
@@ -54,7 +55,7 @@ export const resolveRepoKnot = async (
 };
 
 // a repo bobbin has never indexed is a miss, not an error
-export const resolveRepoByName = async (
+const fetchRepoByName = async (
 	ctx: BobbinContext,
 	ownerDid: string,
 	name: string,
@@ -67,6 +68,20 @@ export const resolveRepoByName = async (
 		throw cause;
 	}
 };
+
+// a miss isn't kept. a repo created a moment later has to show up
+export const resolveRepoByName = (
+	ctx: BobbinContext,
+	ownerDid: string,
+	name: string,
+	init?: XrpcRequestInit
+): Promise<RepoView | null> =>
+	lookups.lookup(
+		`repo:${ctx.serviceUrl}:${ownerDid}:${name.toLowerCase()}`,
+		[didTag(ownerDid)],
+		() => fetchRepoByName(ctx, ownerDid, name, init),
+		(view) => (view ? [didTag(didFromUri(view.uri))] : undefined)
+	);
 
 // bulk did -> `owner/name` for pipeline runs that came from a fork. repos that
 // resolve to nothing are left out, the card falls back to the bare branch

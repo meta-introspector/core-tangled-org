@@ -78,6 +78,7 @@ export type WebConfig = {
 	ssrDiffMaxBytes: number;
 	/** see UPSTREAM_TIMEOUT_MS */
 	upstreamTimeoutMs: number;
+	lookupCacheTtlMs: number;
 	migratorUrl: string;
 	googleSiteVerification: string[];
 	/** empty turns the migration off */
@@ -156,6 +157,8 @@ type WebConfigEnv = {
 	SSR_DIFF_MAX_BYTES?: string;
 	/** how long a server side GET waits for an upstream's headers. "0" turns it off */
 	UPSTREAM_TIMEOUT_MS?: string;
+	/** how long a server keeps handle and repo name lookups for every request. "0" turns it off */
+	LOOKUP_CACHE_TTL_MS?: string;
 };
 
 export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
@@ -183,6 +186,7 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	turnstileSiteKey: values.TURNSTILE_SITE_KEY?.trim() ?? "",
 	ssrDiffMaxBytes: limit(values.SSR_DIFF_MAX_BYTES, 5 * 1024 * 1024),
 	upstreamTimeoutMs: limit(values.UPSTREAM_TIMEOUT_MS, 15_000),
+	lookupCacheTtlMs: limit(values.LOOKUP_CACHE_TTL_MS, 60_000),
 	googleSiteVerification: list(values.GOOGLE_SITE_VERIFICATION),
 	liarPdsUrl: liarPdsUrl(values.LIAR_PDS_URL),
 	fosterKnotUrl: fosterKnotOrigin(values.FOSTER_KNOT_URL),
