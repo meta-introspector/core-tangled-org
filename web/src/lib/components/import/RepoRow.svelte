@@ -20,6 +20,7 @@
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import type { GitHubRepo } from "#lib/github.ts";
 	import { formatCount } from "#lib/format.ts";
+	import { untrack } from "svelte";
 
 	interface Edit {
 		name: string;
@@ -62,10 +63,15 @@
 	// edits stay local until the tick confirms them
 	let edit = $state<Edit>({ name: "", description: "", knot: "" });
 	$effect(() => {
-		if (editing) edit = { name, description, knot };
+		if (editing) untrack(() => (edit = { name, description, knot }));
 	});
 
 	const confirm = () => onSave({ ...edit, name: edit.name.trim() || name });
+
+	const toggle = () => {
+		if (editing) confirm();
+		onToggle();
+	};
 
 	let editButton = $state<HTMLAnchorElement | HTMLButtonElement>();
 
@@ -108,7 +114,7 @@
 		data-repo={repo.fullName}
 		class="hit-area-3"
 		checked={selected}
-		onchange={onToggle}
+		onchange={toggle}
 		{disabled}
 		aria-label={`Select ${repo.fullName}`}
 	/>
