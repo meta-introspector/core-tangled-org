@@ -553,7 +553,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}}
 	parameters={{ auth: asReviewer }}
 	play={async ({ canvas }) => {
-		await expect(canvas.getByRole("button", { name: "Show all changes" })).toBeVisible();
+		await expect(canvas.queryByRole("button", { name: "Show all changes" })).toBeNull();
 	}}
 />
 
@@ -576,6 +576,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		await expect(
 			canvas.getByRole("button", { name: `Show changes in ${pullCommits[1]!.shortHash}` })
 		).toBeVisible();
+		await expect(canvas.getByRole("button", { name: "Show all changes" })).toBeVisible();
 	}}
 />
 

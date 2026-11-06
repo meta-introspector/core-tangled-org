@@ -19,7 +19,9 @@
 	import Field from "#lib/components/ui/Field.svelte";
 	import Select from "#lib/components/ui/Select.svelte";
 	import DiffView from "#lib/components/repo/DiffView.svelte";
-	import PullCommitList from "#lib/components/repo/pulls/PullCommitList.svelte";
+	import PullCommitList, {
+		type PullCommitSelection
+	} from "#lib/components/repo/pulls/PullCommitList.svelte";
 	import PullCommitListHeader from "#lib/components/repo/pulls/PullCommitListHeader.svelte";
 	import type { Range } from "#lib/components/ui/RangeSelector.svelte";
 	import type { SelectOption } from "#lib/components/ui/selectField.ts";
@@ -75,6 +77,13 @@
 		stagedRange = null;
 	});
 	const commitRange = $derived<Range>(stagedRange ?? { start: 0, end: commits.length - 1 });
+	const commitSelection = $derived<PullCommitSelection>({
+		mode: "range",
+		range: commitRange,
+		oncommit: (range) => {
+			stagedRange = range;
+		}
+	});
 
 	const diffSpec = $derived<RepoDiffSpec>({
 		kind: "diff",
@@ -191,18 +200,12 @@
 		)}
 	{:else}
 		<Card padding="small" class="space-y-xs">
-			<PullCommitListHeader {commits} />
+			<PullCommitListHeader {commits} selection={commitSelection} />
 			<PullCommitList
 				ownerHandle={repo.ownerHandle}
 				repoName={repo.name}
 				{commits}
-				selection={{
-					mode: "range",
-					range: commitRange,
-					oncommit: (range) => {
-						stagedRange = range;
-					}
-				}}
+				selection={commitSelection}
 			/>
 		</Card>
 

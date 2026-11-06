@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { type Range } from "#lib/components/ui/RangeSelector.svelte";
+	import type { CommitSummary } from "#lib/components/repo/types.ts";
 
 	export type PullCommitSelection =
 		| {
@@ -8,15 +9,25 @@
 				oncommit: (range: Range) => void;
 		  }
 		| { mode: "change"; changeId: string; onselect: (changeId: string) => void };
+
+	// a range covering every commit, or no listed change picked, shows the whole diff
+	export const selectsAll = (selection: PullCommitSelection, commits: CommitSummary[]) =>
+		selection.mode === "range"
+			? selection.range.start === 0 && selection.range.end === commits.length - 1
+			: !selection.changeId ||
+				!commits.some((commit) => commit.changeId === selection.changeId);
+
+	export const selectAll = (selection: PullCommitSelection, commits: CommitSummary[]) => {
+		if (selection.mode === "range") selection.oncommit({ start: 0, end: commits.length - 1 });
+		else selection.onselect("");
+	};
 </script>
 
 <script lang="ts">
 	import RangeSelector, { type RowActions } from "#lib/components/ui/RangeSelector.svelte";
 	import GraphCell, { type Band } from "#lib/components/ui/GraphCell.svelte";
 	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
-	import type { CommitSummary } from "#lib/components/repo/types.ts";
 	import PullCommitRow from "#lib/components/repo/pulls/PullCommitRow.svelte";
-	import Button from "#lib/components/ui/Button.svelte";
 
 	interface Props {
 		ownerHandle: string;
@@ -47,16 +58,7 @@
 			: -1
 	);
 
-	const allSelected = $derived(
-		selection.mode === "range"
-			? selection.range.start === listRange.start && selection.range.end === listRange.end
-			: selected < 0
-	);
-
-	const selectAll = () => {
-		if (selection.mode === "range") selection.oncommit(listRange);
-		else selection.onselect("");
-	};
+	const allSelected = $derived(selectsAll(selection, commits));
 
 	const hasChangeIds = $derived(commits.some((commit) => commit.changeId !== undefined));
 
@@ -128,10 +130,5 @@
 				/>
 			</div>
 		{/each}
-	{/if}
-	{#if !allSelected}
-		<Button variant="ghost" size="small" class="mt-xs" onclick={selectAll}
-			>Select all changes</Button
-		>
 	{/if}
 </div>

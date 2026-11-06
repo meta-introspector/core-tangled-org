@@ -64,6 +64,7 @@
 	import { atUriOf, didOf, gitOidOf } from "#lib/api/syntax.ts";
 	import OlderComments from "#lib/components/comment/OlderComments.svelte";
 	import type { CommentPage, CommentView } from "#lib/components/comment/comments.ts";
+	import RotateCcw from "$icon/rotate-ccw";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Segment from "#lib/components/ui/Segment.svelte";
 	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
@@ -93,7 +94,11 @@
 	} from "#lib/components/repo/pulls/mirrorBehind.ts";
 	import PullApproveCi from "#lib/components/repo/pulls/PullApproveCi.svelte";
 	import PullCommitListHeader from "#lib/components/repo/pulls/PullCommitListHeader.svelte";
-	import PullCommitList from "#lib/components/repo/pulls/PullCommitList.svelte";
+	import PullCommitList, {
+		selectAll,
+		selectsAll,
+		type PullCommitSelection
+	} from "#lib/components/repo/pulls/PullCommitList.svelte";
 	import PullVersionSheet from "#lib/components/repo/pulls/PullVersionSheet.svelte";
 	import SubjectLabelPanel from "#lib/components/repo/SubjectLabelPanel.svelte";
 	import type { PageData } from "./$types";
@@ -399,6 +404,16 @@
 			inPage
 		);
 	};
+
+	const commitSelection = $derived<PullCommitSelection>(
+		isInterdiff
+			? {
+					mode: "change",
+					changeId: view.mode === "interdiff" ? view.changeId : "",
+					onselect: confirmChangeId
+				}
+			: { mode: "range", range: commitRange, oncommit: confirmCommits }
+	);
 
 	const currentCommit = $derived(
 		view.mode === "diff"
@@ -1117,6 +1132,7 @@
 						<PullCommitListHeader
 							versions={pull.versions}
 							{commits}
+							selection={commitSelection}
 							{versionRange}
 							oncommitVersions={confirmVersions}
 							actions={commitActions}
@@ -1125,6 +1141,14 @@
 					<div class="flex flex-col gap-sm sm:hidden">
 						<div class="flex gap-xs">
 							{@render commitActions()}
+							{#if !selectsAll(commitSelection, commits)}
+								<Button
+									icon={RotateCcw}
+									onclick={() => selectAll(commitSelection, commits)}
+								>
+									Show all changes
+								</Button>
+							{/if}
 							<Button
 								icon={FileDiff}
 								iconSide="left"
@@ -1146,17 +1170,7 @@
 							repoName={data.repo.name}
 							{commits}
 							{pipelineStatuses}
-							selection={isInterdiff
-								? {
-										mode: "change",
-										changeId: view.mode === "interdiff" ? view.changeId : "",
-										onselect: confirmChangeId
-									}
-								: {
-										mode: "range",
-										range: commitRange,
-										oncommit: confirmCommits
-									}}
+							selection={commitSelection}
 						/>
 					{/if}
 				</Card>

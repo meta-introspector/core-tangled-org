@@ -32,7 +32,9 @@
 	import Spinner from "#lib/components/ui/Spinner.svelte";
 	import StepMarker from "#lib/components/ui/StepMarker.svelte";
 	import DiffView from "#lib/components/repo/DiffView.svelte";
-	import PullCommitList from "#lib/components/repo/pulls/PullCommitList.svelte";
+	import PullCommitList, {
+		type PullCommitSelection
+	} from "#lib/components/repo/pulls/PullCommitList.svelte";
 	import PullCommitListHeader from "#lib/components/repo/pulls/PullCommitListHeader.svelte";
 	import { knotFor, type BranchSummary } from "#lib/api/repo.ts";
 	import type { Range } from "#lib/components/ui/RangeSelector.svelte";
@@ -200,6 +202,13 @@
 		stagedRange = null;
 	});
 	const commitRange = $derived<Range>(stagedRange ?? { start: 0, end: commits.length - 1 });
+	const commitSelection = $derived<PullCommitSelection>({
+		mode: "range",
+		range: commitRange,
+		oncommit: (range) => {
+			stagedRange = range;
+		}
+	});
 
 	const diffSpec = $derived<RepoDiffSpec>({
 		kind: "diff",
@@ -420,19 +429,8 @@
 						: "No commits between target and source. Make sure your source branch has commits not on the target."
 				)}
 			{:else}
-				<PullCommitListHeader {commits} />
-				<PullCommitList
-					{ownerHandle}
-					{repoName}
-					{commits}
-					selection={{
-						mode: "range",
-						range: commitRange,
-						oncommit: (range) => {
-							stagedRange = range;
-						}
-					}}
-				/>
+				<PullCommitListHeader {commits} selection={commitSelection} />
+				<PullCommitList {ownerHandle} {repoName} {commits} selection={commitSelection} />
 			{/if}
 		</Card>
 	{/if}
