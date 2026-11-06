@@ -3,6 +3,7 @@ import { expect } from "@playwright/test";
 import { comments } from "../harness/api";
 import {
 	bobbin,
+	button,
 	commentId,
 	component,
 	flow,
@@ -59,6 +60,9 @@ flow("more than a hundred comments still show the newest one")
 	})
 
 	.open(page.issue(ticketId))
+	.sees(exactly(saying(busy)))
+	.sees(not(exactly(saying(1))))
+	.click(button("Load older comments"))
 	.sees(exactly(saying(1)))
 	.sees(exactly(saying(busy)));
 
