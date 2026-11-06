@@ -4,6 +4,7 @@
 	import ExternalLink from "$icon/external-link";
 	import Eye from "$icon/eye";
 	import History from "$icon/history";
+	import Search from "$icon/search";
 	import type { ResolvedPathname } from "$app/types";
 	import {
 		hasRenderedView,
@@ -48,6 +49,7 @@
 		blameLoading?: boolean;
 		blameError?: string | null;
 		copyText?: string | (() => string) | null;
+		onsearch?: () => void;
 	}
 
 	let {
@@ -67,7 +69,8 @@
 		blame = $bindable(false),
 		blameLoading = false,
 		blameError = null,
-		copyText = null
+		copyText = null,
+		onsearch
 	}: Props = $props();
 
 	const fileName = $derived(baseName(path));
@@ -187,6 +190,15 @@
 					</div>
 				{/if}
 				<ButtonGroup class="max-md:ms-auto">
+					{#if onsearch && view === "code"}
+						<Button
+							size="small"
+							title="Find in file"
+							aria-label="Find in file"
+							icon={Search}
+							onclick={onsearch}
+						/>
+					{/if}
 					{#if copyText !== null}
 						<CopyButton
 							value={copyText}

@@ -18,6 +18,10 @@
 	import Markup from "#lib/components/ui/Markup.svelte";
 	import type { MarkupContext } from "#lib/markup/paths.ts";
 	import { safeHref } from "#lib/safeHref.ts";
+	import { stuck } from "#lib/stuck.ts";
+	import LineSearch from "#lib/components/lines/LineSearch.svelte";
+	import { Finder } from "#lib/components/lines/finder.svelte.ts";
+	import { findMatches, type LineMatch } from "#lib/components/lines/search.ts";
 
 	interface Props {
 		ownerHandle: string;
@@ -174,6 +178,9 @@
 	});
 
 	const showWrap = $derived(textViewActive && (overflows || wrap));
+
+	const sourceLines = $derived(contents?.split("\n") ?? []);
+	const finder = new Finder<LineMatch>((query) => findMatches(sourceLines, query));
 </script>
 
 <Card padding="none" class="relative mx-auto w-full p-md">
@@ -195,6 +202,7 @@
 		blameLoading={blameRequest.loading}
 		blameError={blameRequest.error}
 		copyText={blob.contentsCheck ? copyChecked : blob.contents}
+		onsearch={textViewActive && contents !== null ? () => finder.show() : undefined}
 	/>
 
 	{#if blameRequest.error}
@@ -256,6 +264,19 @@
 			plainClass="overflow-x-auto typography-monospace-small whitespace-pre text-foreground-default"
 		/>
 	{:else if contents !== null || blob.contentsCheck}
+		{#if finder.open}
+			<LineSearch
+				label="Find in file"
+				bind:query={finder.query}
+				bind:input={finder.input}
+				total={finder.matches.length}
+				current={finder.current}
+				onstep={(delta) => finder.step(delta)}
+				onclose={() => finder.close()}
+				class="sticky top-0 z-20 border-b border-border-default bg-background-default pb-sm data-stuck:pt-sm"
+				{@attach stuck}
+			/>
+		{/if}
 		<div bind:this={codeHost}>
 			<PierreFile
 				name={fileName}
@@ -265,6 +286,8 @@
 				blame={blame ? blameRequest.runs : undefined}
 				{selectedLines}
 				onLineSelected={selectLines}
+				matches={finder.matches}
+				current={finder.current}
 			/>
 		</div>
 	{:else}

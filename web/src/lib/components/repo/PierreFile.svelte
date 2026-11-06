@@ -12,6 +12,13 @@
 	import { BlameHover } from "#lib/components/repo/blame/hover.svelte.ts";
 	import { getSsrBudget } from "#lib/ssr/render.ts";
 	import type { Blame } from "#lib/components/repo/blame/types.ts";
+	import fileShadowCSS from "#lib/components/repo/pierreFile.css?raw";
+	import {
+		clearHighlights,
+		paintHighlights,
+		textRange
+	} from "#lib/components/lines/highlight.ts";
+	import type { LineMatch } from "#lib/components/lines/search.ts";
 
 	interface Props {
 		// used for the header and to infer the highlighting language
@@ -26,6 +33,8 @@
 		blame?: Blame;
 		selectedLines?: SelectedLineRange | null;
 		onLineSelected?: (range: SelectedLineRange | null) => void;
+		matches?: LineMatch[];
+		current?: number;
 	}
 
 	let {
@@ -35,19 +44,25 @@
 		onPostRender,
 		blame,
 		selectedLines = null,
-		onLineSelected
+		onLineSelected,
+		matches = [],
+		current = -1
 	}: Props = $props();
 
 	let element: HTMLElement | undefined = $state();
 	let wrapper: HTMLElement | undefined = $state();
+	let rendered = $state(0);
 
 	const hover = new BlameHover(() => wrapper);
 	const budget = getSsrBudget();
 
 	const options = (forWrap: boolean): FileOptions<undefined, undefined> => ({
 		...pierreFileOptions(forWrap),
-		unsafeCSS: PIERRE_SELECTION_CSS,
-		onPostRender,
+		unsafeCSS: PIERRE_SELECTION_CSS + fileShadowCSS,
+		onPostRender: (node, file, phase) => {
+			rendered = untrack(() => rendered) + 1;
+			return onPostRender?.(node, file, phase);
+		},
 		enableLineSelection: onLineSelected !== undefined,
 		onLineSelected: (range) => onLineSelected?.(range),
 		onLineEnter: ({ lineNumber, lineElement, event }) => {
@@ -107,6 +122,37 @@
 	$effect(() => {
 		const range = selectedLines;
 		instance?.setSelectedLines(range, { notify: false });
+	});
+
+	const lineElement = (line: number): HTMLElement | null =>
+		element?.shadowRoot?.querySelector<HTMLElement>(`[data-line="${line}"]`) ?? null;
+
+	let revealed: LineMatch | undefined;
+
+	$effect(() => {
+		void rendered;
+		if (matches.length === 0) {
+			clearHighlights();
+			return;
+		}
+		const ranges = matches.map((match) => {
+			const row = lineElement(match.line);
+			return row ? textRange(row, match.start, match.end) : null;
+		});
+		const active = ranges[current] ?? null;
+		paintHighlights(
+			ranges.filter((range) => range !== null),
+			active
+		);
+		const match = matches[current];
+		if (match && active && match !== revealed) {
+			revealed = match;
+			active.startContainer.parentElement?.scrollIntoView({
+				block: "center",
+				inline: "nearest"
+			});
+		}
+		return clearHighlights;
 	});
 </script>
 

@@ -192,6 +192,32 @@ The contents of this repository are licensed under MIT.
 <Story name="Code file" play={showsCode} />
 
 <Story
+	name="Find in file"
+	play={async ({ canvas, userEvent }: PlayContext) => {
+		await userEvent.click(canvas.getByRole("button", { name: "Find in file" }));
+		const input = canvas.getByRole("searchbox", { name: "Find in file" });
+		await waitFor(() => expect(input).toHaveFocus());
+		const native = new KeyboardEvent("keydown", {
+			key: "f",
+			metaKey: true,
+			ctrlKey: true,
+			bubbles: true,
+			cancelable: true
+		});
+		input.dispatchEvent(native);
+		await expect(native.defaultPrevented).toBe(false);
+		await userEvent.type(input, "router.get");
+		await waitFor(() => expect(canvas.getAllByText("1/3")[0]).toBeVisible());
+		await waitFor(() => expect(CSS.highlights.get("line-search")?.size).toBe(3));
+		await userEvent.keyboard("{Enter}");
+		await expect(canvas.getAllByText("2/3")[0]).toBeVisible();
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(canvas.queryByRole("searchbox")).toBeNull());
+		await expect(CSS.highlights.has("line-search")).toBe(false);
+	}}
+/>
+
+<Story
 	name="Racket file"
 	args={{
 		rawHref: "/alice/tangled/raw/main/deta-lib/private/query.rkt",
