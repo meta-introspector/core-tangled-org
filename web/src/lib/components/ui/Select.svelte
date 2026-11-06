@@ -68,7 +68,7 @@
 	// `pl-7` has to be able to beat this `px-xs`, so it is merged after rather than interpolated
 	// into the same string — prettier's class sorter would hoist an inline conditional to the
 	// front, where tailwind-merge resolves it the other way and the label lands under the icon
-	const nativeBox = "min-h-8 appearance-none px-xs py-2xs pr-2xl";
+	const nativeBox = "min-h-8 appearance-none px-xs py-2xs pr-2xl pointer-coarse:text-[1rem]";
 
 	const onchange = (event: Event) => {
 		onSelect?.((event.currentTarget as HTMLSelectElement).value);

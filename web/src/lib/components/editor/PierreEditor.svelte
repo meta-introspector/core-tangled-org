@@ -123,3 +123,12 @@
 		class="diffs-container block max-h-175 min-h-90 overflow-auto"
 	></diffs-container>
 </div>
+
+<style>
+	/* iOS zooms into editable text under 16px; the scoped selector outranks pierre.css */
+	@media (pointer: coarse) {
+		:global(:root) diffs-container {
+			--diffs-font-size: 1rem;
+		}
+	}
+</style>

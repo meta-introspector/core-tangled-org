@@ -49,8 +49,8 @@
 		bind:value
 		{oninput}
 	/>
-	<!-- The field's type size: 13px unless wide, which keeps 16px on phones (iOS zooms into
-	     less). Flat text on the primary button. -->
+	<!-- The field's type size: 13px unless wide or on a touch screen, which keep 16px (iOS zooms
+	     into less). Flat text on the primary button. -->
 	<Button
 		type="submit"
 		{variant}
@@ -128,5 +128,10 @@
 
 	.email:not(.wide) input {
 		font-size: var(--text-small);
+	}
+	@media (pointer: coarse) {
+		.email:not(.wide) input {
+			font-size: 16px;
+		}
 	}
 </style>

@@ -140,7 +140,8 @@
 			/>
 		{/snippet}
 		{#if suffix && suffixInline}
-			<span class="relative min-w-0 shrink overflow-hidden">
+			<!-- the mirror sizes the field, so it takes the field's touch size too -->
+			<span class="relative min-w-0 shrink overflow-hidden pointer-coarse:text-[1rem]">
 				<span class="invisible block pr-px whitespace-pre" aria-hidden="true">{mirror}</span
 				>
 				{@render field("absolute inset-0 w-full")}
@@ -149,8 +150,12 @@
 			{@render field("flex-1")}
 		{/if}
 		{#if suffix}
-			<span class="shrink-0 select-none {suffixClass ?? 'text-foreground-muted'}"
-				>{suffix}</span
+			<span
+				class={[
+					"shrink-0 select-none",
+					suffixInline && "pointer-coarse:text-[1rem]",
+					suffixClass ?? "text-foreground-muted"
+				]}>{suffix}</span
 			>
 		{/if}
 		{#if loading}
