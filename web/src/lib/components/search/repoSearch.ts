@@ -17,7 +17,12 @@ export type RepoSearchOutcome = SearchOutcome<RepoSearchPage>;
 
 export const searchRepos = (
 	ctx: BobbinContext,
-	{ q, viewerDid, offset }: { q: string; viewerDid?: string; offset?: number }
+	{
+		q,
+		viewerDid,
+		offset,
+		limit = REPO_SEARCH_LIMIT
+	}: { q: string; viewerDid?: string; offset?: number; limit?: number }
 ): Promise<RepoSearchOutcome> =>
 	searchWithAuthors(ctx, q, async (query) => {
 		const { output, data } = await enrich<SearchPage>(ctx, {
@@ -25,7 +30,7 @@ export const searchRepos = (
 			params: {
 				q: query,
 				nsid: "org.tangled.repo.manifest",
-				limit: REPO_SEARCH_LIMIT,
+				limit,
 				...(offset ? { offset } : {})
 			},
 			enrich: [target(REPO_VIEW, ["hits[].uri"])],
