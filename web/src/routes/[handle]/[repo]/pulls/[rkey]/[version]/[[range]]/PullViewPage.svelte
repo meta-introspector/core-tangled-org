@@ -56,7 +56,6 @@
 	import Ticket from "#lib/components/repo/tickets/Ticket.svelte";
 	import type { Person, PullSource } from "#lib/components/repo/tickets/TicketInfoBar.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
-	import Tag from "#lib/components/ui/Tag.svelte";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import { cobRefOf, readFresh, StaleEditError } from "#lib/api/cob.ts";
 	import type { Blob } from "@atcute/lexicons/interfaces";
@@ -156,7 +155,9 @@
 		pull.source
 			? {
 					kind: "branch",
-					branch: pull.source.branch,
+					branch: isForkBased
+						? `${pull.sourceFork ?? "deleted fork"}:${pull.source.branch}`
+						: pull.source.branch,
 					href:
 						sourceHead.data && sourceRepoPath.data
 							? resolve(
@@ -794,16 +795,6 @@
 		approvedPipeline = blockedPipeline.id;
 	};
 
-	const sourceLabel = $derived(
-		pull.source &&
-			(pull.sourceFork ? `${pull.sourceFork}:${pull.source.branch}` : pull.source.branch)
-	);
-	const sourceBranchHref = $derived.by(() => {
-		const repo = isForkBased ? pull.sourceFork : `${data.repo.ownerHandle}/${data.repo.name}`;
-		if (!pull.source || !repo) return undefined;
-		return resolve(`/${repo}/tree/${encodeURIComponent(pull.source.branch)}` as "/");
-	});
-
 	const canResubmit = $derived(Boolean(sourceHead.data) && sourceHead.data !== head);
 	// TODO(pre-1.0): better ACL here
 	// the source only names a branch. one that moved past the pull isn't the pull's to delete
@@ -1092,22 +1083,6 @@
 					actionTrail={labelTrail}
 					menuItems={subscribeItem}
 				>
-					{#snippet extraInfo()}
-						{#if sourceLabel}
-							<span class="inline-flex max-w-full min-w-0 items-center gap-1.5">
-								from
-								<svelte:element
-									this={sourceBranchHref ? "a" : "span"}
-									href={sourceBranchHref}
-									class="max-w-full min-w-0"
-								>
-									<Tag data-testid="sourceBranchTag" truncate title={sourceLabel}
-										>{sourceLabel}</Tag
-									>
-								</svelte:element>
-							</span>
-						{/if}
-					{/snippet}
 					{#snippet extraActions()}
 						{#if !discussionOpen}
 							<Button
