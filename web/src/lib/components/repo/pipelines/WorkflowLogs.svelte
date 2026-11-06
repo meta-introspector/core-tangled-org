@@ -81,6 +81,7 @@
 	import Elapsed from "#lib/components/repo/pipelines/Elapsed.svelte";
 	import StepStatusIcon from "#lib/components/repo/pipelines/StepStatusIcon.svelte";
 	import {
+		htmlText,
 		isLastRow,
 		rowKey,
 		stepStatuses,
@@ -90,6 +91,14 @@
 	} from "#lib/components/repo/pipelines/logs.ts";
 	import { isLive } from "#lib/components/repo/pipelines/pipeline.ts";
 	import type { LogStreamStatus } from "#lib/components/repo/pipelines/logStream.svelte.ts";
+	import LineSearch from "#lib/components/lines/LineSearch.svelte";
+	import { Finder } from "#lib/components/lines/finder.svelte.ts";
+	import {
+		clearHighlights,
+		paintHighlights,
+		textRange
+	} from "#lib/components/lines/highlight.ts";
+	import { findMatches, MATCH_LIMIT, type LineMatch } from "#lib/components/lines/search.ts";
 
 	interface Props {
 		steps: LogStep[];
@@ -322,6 +331,17 @@
 		header?.focus({ preventScroll: true });
 	};
 
+	const revealLine = async (id: number, number: number) => {
+		detached = true;
+		openedAtTail = true;
+		opened.set(id, true);
+		await tick();
+		const index = rows.findIndex(
+			(row) => row.kind === "line" && row.step.id === id && row.number === number
+		);
+		if (index !== -1) $virtualizer.scrollToIndex(index, { align: "center" });
+	};
+
 	const scrollToStep = (id: number) => {
 		void revealStep(id).catch(() => undefined);
 	};
@@ -415,7 +435,74 @@
 	};
 
 	const classes = workflowLogs;
+
+	interface LogMatch extends LineMatch {
+		stepId: number;
+	}
+
+	const finder = new Finder<LogMatch>((query) => {
+		const found: LogMatch[] = [];
+		if (query === "") return found;
+		for (const step of steps) {
+			if (found.length >= MATCH_LIMIT) break;
+			for (const match of findMatches(
+				step.lines.map(htmlText),
+				query,
+				MATCH_LIMIT - found.length
+			)) {
+				found.push({ ...match, stepId: step.id });
+			}
+		}
+		return found;
+	});
+
+	const matchesByRow = $derived.by(() => {
+		const byRow: Record<string, number[]> = {};
+		finder.matches.forEach((match, index) => {
+			(byRow[`line:${match.stepId}:${match.line}`] ??= []).push(index);
+		});
+		return byRow;
+	});
+
+	let revealedMatch = "";
+
+	$effect(() => {
+		const match = finder.match;
+		if (!match) return;
+		const key = `${match.stepId}:${match.line}:${match.start}`;
+		if (key === revealedMatch) return;
+		revealedMatch = key;
+		void revealLine(match.stepId, match.line);
+	});
+
+	$effect(() => {
+		void $virtualizer.getVirtualItems();
+		const all = finder.matches;
+		const byRow = matchesByRow;
+		const current = finder.current;
+		const scroller = viewport;
+		if (!scroller || all.length === 0) {
+			clearHighlights();
+			return;
+		}
+		const ranges: Range[] = [];
+		let active: Range | null = null;
+		for (const body of scroller.querySelectorAll<HTMLElement>("[data-log-line]")) {
+			const line = body.lastElementChild;
+			if (!line) continue;
+			for (const index of byRow[body.dataset.logLine ?? ""] ?? []) {
+				const range = textRange(line, all[index].start, all[index].end);
+				if (!range) continue;
+				ranges.push(range);
+				if (index === current) active = range;
+			}
+		}
+		paintHighlights(ranges, active);
+		return clearHighlights;
+	});
 </script>
+
+<svelte:window onkeydown={finder.onkeydown} />
 
 <svelte:document
 	{onselectionchange}
@@ -460,6 +547,18 @@
 	</div>
 {:else}
 	<div class="relative">
+		{#if finder.open}
+			<LineSearch
+				label="Find in logs"
+				bind:query={finder.query}
+				bind:input={finder.input}
+				total={finder.matches.length}
+				current={finder.current}
+				onstep={(delta) => finder.step(delta)}
+				onclose={() => finder.close()}
+				class="mb-xs rounded-sm border border-border-default bg-background-default p-xs"
+			/>
+		{/if}
 		<div
 			bind:this={viewport}
 			bind:clientHeight={viewportHeight}
@@ -536,7 +635,7 @@
 									<div class={slots.command()}>{row.command}</div>
 								</div>
 							{:else if row.kind === "line"}
-								<div class={slots.body()}>
+								<div class={slots.body()} data-log-line={rowKey(row)}>
 									<!-- eslint-disable-next-line svelte/no-at-html-tags -- ansi_up escapes the log text; the only markup is its own spans -->
 									<div class={slots.line()}>{@html row.html}</div>
 								</div>

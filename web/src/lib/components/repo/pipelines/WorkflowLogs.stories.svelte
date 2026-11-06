@@ -2,6 +2,7 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor } from "storybook/test";
 	import WorkflowLogs from "#lib/components/repo/pipelines/WorkflowLogs.svelte";
+	import { isMac } from "#lib/components/ui/keyLabels.ts";
 	import {
 		cancelledWorkflowLog,
 		failedWorkflowLog,
@@ -169,3 +170,23 @@
 		<WorkflowLogs {...args} steps={foldedByHand.steps} />
 	{/snippet}
 </Story>
+<Story
+	name="Find in logs"
+	play={async ({ canvas, userEvent: user }) => {
+		await expect(canvas.queryByRole("searchbox")).toBeNull();
+		const mod = isMac() ? "Meta" : "Control";
+		await user.keyboard(`{${mod}>}f{/${mod}}`);
+		const input = await canvas.findByRole("searchbox", { name: "Find in logs" });
+		await waitFor(() => expect(input).toHaveFocus());
+		await user.type(input, "test.ts");
+		await waitFor(() => expect(canvas.getAllByText("1/2")[0]).toBeVisible());
+		await waitFor(() => expect(CSS.highlights.get("line-search")?.size).toBe(2));
+		await user.clear(input);
+		await user.type(input, "package-11");
+		const install = () => canvas.getAllByRole("button", { name: /install dependencies/ })[0];
+		await waitFor(() => expect(install()).toHaveAttribute("aria-expanded", "true"));
+		await waitFor(() => expect(CSS.highlights.get("line-search-current")?.size).toBe(1));
+		await user.keyboard("{Escape}");
+		await waitFor(() => expect(canvas.queryByRole("searchbox")).toBeNull());
+	}}
+/>

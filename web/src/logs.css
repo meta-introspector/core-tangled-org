@@ -99,3 +99,13 @@
 .ansi-bright-white-bg {
 	background-color: var(--color-ansi-bright-white);
 }
+
+::highlight(line-search) {
+	background-color: var(--color-background-highlight);
+	color: var(--color-foreground-highlight);
+}
+
+::highlight(line-search-current) {
+	background-color: var(--color-foreground-highlight);
+	color: var(--color-background-highlight);
+}
