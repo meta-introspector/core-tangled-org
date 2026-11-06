@@ -4238,6 +4238,11 @@ rec {
             packageId = "jacquard-common";
           }
           {
+            name = "jacquard-lexicon";
+            packageId = "jacquard-lexicon";
+            usesDefaultFeatures = false;
+          }
+          {
             name = "lexicons";
             packageId = "lexicons";
           }

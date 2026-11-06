@@ -82,7 +82,7 @@ Output:
 
 - `status` (string, required, known values `indexed`, `deleted`, `rejected`): What bobbin did with the record.
 - `cid` (string, cid): CID of the revision this result is about.
-- `reason` (string, known values `unknownCollection`, `undecodable`, `missingBody`, `notIndexed`): Why a rejected record will not appear.
+- `reason` (string, known values `unknownCollection`, `undecodable`, `invalid`, `missingBody`, `notIndexed`): Why a rejected record will not appear. `invalid` means the record decoded but breaks a lexicon constraint, such as a comment body past its length limit.
 - `detail` (string): Opaque error message which can be more detailed than the reason.
 
 Errors:

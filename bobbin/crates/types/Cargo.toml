@@ -9,6 +9,7 @@ rust-version.workspace = true
 bytes = { workspace = true }
 cid = { workspace = true }
 jacquard-common = { workspace = true }
+jacquard-lexicon = { workspace = true }
 lexicons = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }

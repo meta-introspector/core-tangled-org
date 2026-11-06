@@ -9,6 +9,8 @@ use jacquard_common::types::string::{AtStrError, AtUri, Datetime};
 use jacquard_common::types::tid::Tid;
 use jacquard_common::types::value::Data;
 use jacquard_common::{BosStr, DefaultStr};
+use jacquard_lexicon::schema::LexiconSchema;
+use jacquard_lexicon::validation::ConstraintError;
 
 use crate::ids::{SubjectRef, nsid_static};
 use crate::org_tangled::actor::profile::Profile;
@@ -141,6 +143,18 @@ impl Record {
             "org.tangled.review.patch" => parse!(Patch),
             "org.tangled.snippet.string" => parse!(SnippetString),
             other => Err(ExtractError::UnknownCollection(other.into())),
+        }
+    }
+
+    /// text past the lexicon's length limits can't have come through it and never gets listed
+    pub fn validate(&self) -> Result<(), ConstraintError> {
+        match self {
+            Self::FeedComment(comment) => comment.body.validate(),
+            Self::Ticket(ticket) => {
+                ticket.title.validate()?;
+                ticket.body.as_ref().map_or(Ok(()), LexiconSchema::validate)
+            }
+            _ => Ok(()),
         }
     }
 

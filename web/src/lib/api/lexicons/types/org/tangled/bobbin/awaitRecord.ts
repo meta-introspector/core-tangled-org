@@ -34,6 +34,7 @@ const _mainSchema = /*#__PURE__*/ v.query("org.tangled.bobbin.awaitRecord", {
        */
       reason: /*#__PURE__*/ v.optional(
         /*#__PURE__*/ v.string<
+          | "invalid"
           | "missingBody"
           | "notIndexed"
           | "undecodable"

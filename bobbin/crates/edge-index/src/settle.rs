@@ -26,6 +26,7 @@ const DETAIL_LIMIT: usize = 200;
 pub enum Rejection {
     UnknownCollection,
     Undecodable,
+    Invalid,
     MissingBody,
     NotIndexed,
 }
@@ -35,6 +36,7 @@ impl Rejection {
         match self {
             Self::UnknownCollection => "unknownCollection",
             Self::Undecodable => "undecodable",
+            Self::Invalid => "invalid",
             Self::MissingBody => "missingBody",
             Self::NotIndexed => "notIndexed",
         }

@@ -1062,6 +1062,7 @@ dependencies = [
  "bytes",
  "cid",
  "jacquard-common",
+ "jacquard-lexicon",
  "lexicons",
  "serde",
  "serde_json",

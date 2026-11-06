@@ -1433,6 +1433,10 @@ fn decode_upsert(mut record: RecordFrame, source: AtUri<DefaultStr>) -> PendingO
             return rejected(source, cid, Rejection::Undecodable, Some(&e.to_string()));
         }
     };
+    if let Err(e) = parsed.validate() {
+        debug!(%e, collection = %record.collection, "record past the lexicon's limits, clearing cache");
+        return rejected(source, cid, Rejection::Invalid, Some(&e.to_string()));
+    }
     let edges = match parsed.extract_edges(&source) {
         Ok(es) => es,
         Err(e) => {
@@ -5012,6 +5016,43 @@ mod tests {
         let detail = got.detail().unwrap_or_default();
         assert!(detail.contains("17"), "detail was {detail:?}");
         assert!(detail.contains("StarSubject"), "detail was {detail:?}");
+    }
+
+    #[tokio::test]
+    async fn a_comment_past_the_lexicon_limit_is_published_as_invalid() {
+        const COMMENT_URI: &str = "at://did:plc:nel/org.tangled.feed.comment/abcabcabcabcz";
+        let comment = |text: String| {
+            star_frame(
+                "org.tangled.feed.comment",
+                "create",
+                json!({
+                    "$type": "org.tangled.feed.comment",
+                    "subject": {
+                        "uri": "at://did:plc:nel/org.tangled.track.ticket/abcabcabcabcy",
+                        "cid": VALID_CID,
+                    },
+                    "body": { "$type": "org.tangled.markup.markdown", "text": text },
+                    "createdAt": "2026-05-01T00:00:00Z",
+                }),
+            )
+        };
+        let watch = Arc::new(Settlements::new());
+        let rt = settling_runtime(&watch);
+        run_stages(comment("a".repeat(65_536)), &rt).await;
+        let got = published(&watch, COMMENT_URI).expect("published");
+        assert_eq!(
+            got.rejection(),
+            None,
+            "a comment at the limit indexes: {got:?}"
+        );
+
+        let watch = Arc::new(Settlements::new());
+        let rt = settling_runtime(&watch);
+        run_stages(comment("a".repeat(65_537)), &rt).await;
+        let got = published(&watch, COMMENT_URI).expect("published");
+        assert_eq!(got.rejection(), Some(Rejection::Invalid));
+        let detail = got.detail().unwrap_or_default();
+        assert!(detail.contains("65537"), "detail was {detail:?}");
     }
 
     // bobbin never sees these, so a writer waiting on one has to be told no by
