@@ -1,12 +1,20 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
+	import { page } from "$app/state";
 	import Ban from "$icon/ban";
 	import CircleDot from "$icon/circle-dot";
 	import GitMerge from "$icon/git-merge";
 	import GitPullRequest from "$icon/git-pull-request";
 	import GitPullRequestClosed from "$icon/git-pull-request-closed";
+	import MessageSquare from "$icon/message-square";
+	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
 	import Hovercard from "#lib/components/ui/Hovercard.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import DiffStatPill from "#lib/components/repo/DiffStatPill.svelte";
+	import type { DiffStat } from "#lib/api/diff.ts";
+	import { formatCount, plural } from "#lib/format.ts";
+	import { loadPullStat } from "#lib/components/profile/activityPullStat.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { getTicketView, type TicketViewDetailed } from "#lib/api/records.ts";
@@ -32,10 +40,20 @@
 
 	let status = $state<"idle" | "loading" | "loaded" | "error">("idle");
 	let view = $state<TicketViewDetailed | null>(null);
+	let stat = $state<DiffStat>();
 
 	const load = async () => {
 		if (!auth || status === "loading" || status === "loaded") return;
 		status = "loading";
+		if (kind === "pulls")
+			loadPullStat(
+				{
+					bobbinUrl: auth.bobbinUrl,
+					ssrDiffMaxBytes:
+						(page.data.publicConfig?.ssrDiffMaxBytes as number | undefined) ?? 0
+				},
+				ticket as ActivityPull
+			).then((result) => (stat = result));
 		try {
 			view = await getTicketView(
 				createBobbinClient({ serviceUrl: auth.bobbinUrl }),
@@ -48,21 +66,39 @@
 	};
 </script>
 
-<Hovercard class="min-w-0 flex-1" cardClass="w-80 p-sm" align="top-left" onIntent={load}>
+<Hovercard
+	class="-mx-xs max-w-[calc(100%+2*var(--spacing-xs))] min-w-0"
+	cardClass="w-80 p-sm"
+	align="top-left"
+	onIntent={load}
+>
 	{#snippet content()}
 		<div class="flex flex-col gap-xs">
-			<a
-				{href}
-				class="flex items-start gap-xs font-medium text-foreground-default hover:underline"
-			>
+			<p class="flex items-start gap-xs font-medium text-foreground-default">
 				<badge.Icon class="mt-0.5 size-4 shrink-0 {badge.color}" aria-hidden="true" />
 				<span class="min-w-0 wrap-break-word">{ticket.title}</span>
-			</a>
-			<p class="flex items-center gap-2xs typography-paragraph-small text-foreground-muted">
-				<span class="truncate">{ticket.repo.ownerHandle}/{ticket.repo.name}</span>
-				{#if view}
-					<span aria-hidden="true">·</span>
-					<TimeAgo value={view.createdAt} />
+			</p>
+			<p class="flex items-center gap-xs typography-paragraph-small text-foreground-muted">
+				<span class="flex min-w-0 items-center gap-2xs">
+					<Avatar
+						did={ticket.repo.ownerDid}
+						handle={ticket.repo.ownerHandle}
+						size="mini"
+						class="size-3.5"
+					/>
+					<span class="truncate">{ticket.repo.ownerHandle}/{ticket.repo.name}</span>
+				</span>
+				<TimeAgo value={ticket.createdAt} class="shrink-0" />
+				{#if ticket.commentCount > 0}
+					<span class="flex shrink-0 items-center gap-2xs">
+						<MessageSquare class="size-3" aria-hidden="true" />
+						{formatCount(ticket.commentCount)}<span class="sr-only"
+							>{` ${plural(ticket.commentCount, "comment", "comments")}`}</span
+						>
+					</span>
+				{/if}
+				{#if stat}
+					<DiffStatPill {stat} variant="flat" size="small" class="ml-auto shrink-0" />
 				{/if}
 			</p>
 			{#if status === "loaded" && view?.body?.text}
@@ -81,11 +117,12 @@
 			{/if}
 		</div>
 	{/snippet}
-	<a
+	<Button
 		{href}
-		class="-mx-xs flex min-w-0 flex-1 items-center gap-xs rounded-md px-xs py-3xs text-foreground-default no-underline hover:bg-background-default hover:no-underline"
+		variant="ghost"
+		class="flex min-h-0 min-w-0 justify-start gap-xs px-xs py-2xs text-foreground-default"
 	>
 		<badge.Icon class="size-3.5 shrink-0 {badge.color}" aria-hidden="true" />
 		<span class="min-w-0 truncate">{ticket.title}</span>
-	</a>
+	</Button>
 </Hovercard>

@@ -677,14 +677,18 @@ export const fetchProfileActivity = async (
 						rkey: rkeyFromUri(item.uri),
 						title: item.title,
 						state: item.state === "closed" ? "closed" : "open",
-						repo: activityRepoRef(item.repo, did, profileHandle)
+						repo: activityRepoRef(item.repo, did, profileHandle),
+						commentCount: Math.max(0, item.commentCount),
+						createdAt: item.createdAt
 					})),
 					pulls: month.pulls.map((item) => ({
 						uri: item.uri,
 						rkey: rkeyFromUri(item.uri),
 						title: item.title,
 						state: activityPullState(item.state),
-						repo: activityRepoRef(item.repo, did, profileHandle)
+						repo: activityRepoRef(item.repo, did, profileHandle),
+						commentCount: Math.max(0, item.commentCount),
+						createdAt: item.createdAt
 					}))
 				}
 			];

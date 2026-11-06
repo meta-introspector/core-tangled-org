@@ -7,9 +7,12 @@
 	import BookPlus from "$icon/book-plus";
 	import ChevronRight from "$icon/chevron-right";
 	import CircleDot from "$icon/circle-dot";
+	import CirclePlus from "$icon/circle-plus";
 	import GitCommit from "$icon/git-commit-horizontal";
+	import GitFork from "$icon/git-fork";
 	import GitPullRequest from "$icon/git-pull-request";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import ActivityTicket from "#lib/components/profile/ActivityTicket.svelte";
 	import { pluralize } from "#lib/format.ts";
@@ -26,38 +29,48 @@
 		month,
 		open,
 		id,
+		order,
+		expanded = $bindable(),
 		focus = null
 	}: {
 		month: ProfileActivityMonth | null;
 		open: boolean;
 		id: string;
-		focus?: { metric: ActivityMetric } | null;
+		order: ActivityMetric[];
+		expanded: Partial<Record<ActivityMetric, boolean>>;
+		// a metric reveals its section, null the whole panel
+		focus?: { metric: ActivityMetric | null } | null;
 	} = $props();
 
 	const SLIDE_DISTANCE = 12;
 	const SLIDE_DURATION = 200;
 
-	let expanded = $state<Partial<Record<ActivityMetric, boolean>>>({});
 	let region = $state<HTMLElement>();
 	let previous: number | null = null;
 
 	const reduceMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+	const sectionOf = (metric: ActivityMetric) =>
+		document.getElementById(`${id}-${metric}-section`);
+
+	// waits for the open transitions so it measures the final height. nearest scrolls the
+	// least that shows the target, or brings its top in when it is taller than the window
+	const reveal = async (target: () => HTMLElement | null | undefined) => {
+		await tick();
+		if (!region) return;
+		await Promise.allSettled(
+			region.getAnimations({ subtree: true }).map((animation) => animation.finished)
+		);
+		target()?.scrollIntoView({
+			block: "nearest",
+			behavior: reduceMotion() ? "auto" : "smooth"
+		});
+	};
+
 	$effect(() => {
 		if (!focus) return;
 		const { metric } = focus;
-		expanded = { [metric]: true };
-		tick().then(async () => {
-			const section = document.getElementById(`${id}-${metric}-section`);
-			if (!region || !section) return;
-			await Promise.allSettled(
-				region.getAnimations({ subtree: true }).map((animation) => animation.finished)
-			);
-			section.scrollIntoView({
-				block: "nearest",
-				behavior: reduceMotion() ? "auto" : "smooth"
-			});
-		});
+		void reveal(() => (metric ? sectionOf(metric) : region));
 	});
 
 	const slideIn =
@@ -81,15 +94,11 @@
 			previous = monthsAgo;
 		};
 
-	const title = (monthsAgo: number) => {
+	const title = (monthsAgo: number, options: Intl.DateTimeFormatOptions) => {
 		const date = new SvelteDate();
 		date.setUTCDate(1);
 		date.setUTCMonth(date.getUTCMonth() - monthsAgo);
-		return new Intl.DateTimeFormat("en", {
-			month: "long",
-			year: "numeric",
-			timeZone: "UTC"
-		}).format(date);
+		return new Intl.DateTimeFormat("en", { ...options, timeZone: "UTC" }).format(date);
 	};
 
 	const repoHref = (repo: ActivityRepoRef) => resolve(repoPath(repo) as "/");
@@ -105,24 +114,32 @@
 </script>
 
 {#snippet repoName(repo: ActivityRepoRef)}
-	<a
+	<Button
 		href={repoHref(repo)}
-		class="flex w-fit min-w-0 items-center gap-2xs text-foreground-default hover:underline"
+		variant="ghost"
+		class="-ml-xs min-h-0 w-fit max-w-[calc(100%+var(--spacing-xs))] justify-start gap-xs px-xs py-2xs"
 	>
-		<Avatar did={repo.ownerDid} handle={repo.ownerHandle} size="mini" />
+		<Avatar
+			did={repo.ownerDid}
+			handle={repo.ownerHandle}
+			size="small"
+			class="-mx-[calc((--spacing(4.25)-(--spacing(3.5)))/2)] translate-y-px"
+		/>
 		<span class="truncate">{repo.ownerHandle}/{repo.name}</span>
-	</a>
+	</Button>
 {/snippet}
 
 <div
 	{id}
 	bind:this={region}
 	role="region"
-	aria-label={month ? `Activity in ${title(month.monthsAgo)}` : undefined}
+	aria-label={month
+		? `Activity in ${title(month.monthsAgo, { month: "long", year: "numeric" })}`
+		: undefined}
 	inert={!open}
-	class="grid transition-[grid-template-rows,opacity] duration-250 ease-out-strong motion-reduce:transition-opacity {open
-		? 'grid-rows-[1fr] opacity-100'
-		: 'grid-rows-[0fr] opacity-0'}"
+	class="grid scroll-my-sm transition-[grid-template-rows] duration-250 ease-out-strong motion-reduce:transition-opacity {open
+		? 'grid-rows-[1fr]'
+		: 'grid-rows-[0fr] motion-reduce:opacity-0'}"
 >
 	<div class="min-h-0 overflow-hidden">
 		{#if month}
@@ -131,15 +148,27 @@
 			{@const pullGroups = groupByRepo(current.pulls)}
 
 			{#snippet reposBody()}
-				<ul class="flex min-w-0 flex-col gap-xs">
+				<ul class="flex min-w-0 flex-col gap-sm">
 					{#each current.repos as repo (repoPath(repo))}
 						<li class="flex min-w-0 flex-col gap-3xs">
-							<span class="flex min-w-0 items-center justify-between gap-sm">
+							<span class="flex min-w-0 items-center gap-xs">
 								{@render repoName(repo)}
-								<span class="shrink-0">{repo.forked ? "Forked" : "Created"}</span>
+								<span
+									class="flex shrink-0 items-center gap-2xs text-foreground-muted"
+								>
+									{#if repo.forked}
+										<GitFork class="size-3.5" aria-hidden="true" />
+										Forked
+									{:else}
+										<CirclePlus class="size-3.5" aria-hidden="true" />
+										Created
+									{/if}
+								</span>
 							</span>
 							{#if repo.description}
-								<p>{repo.description}</p>
+								<p class="text-foreground-muted">
+									{repo.description}
+								</p>
 							{/if}
 						</li>
 					{/each}
@@ -150,16 +179,18 @@
 				kind: "issues" | "pulls",
 				groups: typeof issueGroups | typeof pullGroups
 			)}
-				{#each groups as group (repoPath(group.repo))}
-					<div class="flex min-w-0 flex-col gap-3xs">
-						{@render repoName(group.repo)}
-						<ul class="flex min-w-0 flex-col">
-							{#each group.items as ticket (ticket.uri)}
-								<li class="flex min-w-0"><ActivityTicket {ticket} {kind} /></li>
-							{/each}
-						</ul>
-					</div>
-				{/each}
+				<div class="flex min-w-0 flex-col gap-lg">
+					{#each groups as group (repoPath(group.repo))}
+						<div class="flex min-w-0 flex-col gap-xs">
+							{@render repoName(group.repo)}
+							<ul class="flex min-w-0 flex-col gap-2xs">
+								{#each group.items as ticket (ticket.uri)}
+									<li class="flex min-w-0"><ActivityTicket {ticket} {kind} /></li>
+								{/each}
+							</ul>
+						</div>
+					{/each}
+				</div>
 			{/snippet}
 
 			{#snippet pullsBody()}
@@ -171,16 +202,13 @@
 			{/snippet}
 
 			{#snippet commitsBody()}
-				<ul class="flex min-w-0 flex-col gap-xs">
+				<ul class="flex min-w-0 flex-col gap-sm">
 					{#each current.commitRepos as entry (repoPath(entry.repo))}
-						<li class="flex min-w-0 items-center justify-between gap-sm">
+						<li class="flex min-w-0 items-center gap-xs">
 							{@render repoName(entry.repo)}
-							<a
-								href={resolve(`${repoPath(entry.repo)}/commits/HEAD` as "/")}
-								class="shrink-0 text-foreground-default hover:underline"
-							>
+							<span class="shrink-0 text-foreground-muted">
 								{pluralize(entry.commits, "commit", "commits")}
-							</a>
+							</span>
 						</li>
 					{/each}
 				</ul>
@@ -226,16 +254,21 @@
 						body: commitsBody
 					}
 				] satisfies Section[]
-			).filter((section) =>
-				section.key === "commits"
-					? current.commitRepos.length > 0
-					: current[section.key].length > 0
-			)}
+			)
+				.filter((section) =>
+					section.key === "commits"
+						? current.commitRepos.length > 0
+						: current[section.key].length > 0
+				)
+				.toSorted((a, b) => order.indexOf(a.key) - order.indexOf(b.key))}
 
 			<div
 				{@attach slideIn(current.monthsAgo)}
-				class="rounded-b-md border border-t-0 border-border-default bg-background-subtle px-sm py-md typography-paragraph-regular text-foreground-default"
+				class="flex flex-col gap-sm rounded-b-md border border-t-0 border-border-default bg-background-subtle px-sm py-md typography-paragraph-regular text-foreground-default"
 			>
+				<h3 class="typography-heading-4">
+					{title(current.monthsAgo, { month: "long" })}
+				</h3>
 				{#if sections.length > 0}
 					<ol class="flex flex-col gap-sm">
 						{#each sections as section, index (section.key)}
@@ -253,20 +286,28 @@
 								{/if}
 								<button
 									type="button"
-									class="col-span-2 grid cursor-pointer grid-cols-subgrid items-center text-left"
+									class="group/section col-span-2 grid cursor-pointer grid-cols-subgrid items-center text-left"
 									aria-expanded={sectionOpen}
 									aria-controls={`${id}-${section.key}`}
-									onclick={() => (expanded[section.key] = !sectionOpen)}
+									onclick={() => {
+										const opening = !sectionOpen;
+										expanded[section.key] = opening;
+										if (opening) void reveal(() => sectionOf(section.key));
+									}}
 								>
 									<span
-										class="relative flex size-7 items-center justify-center rounded-full border border-border-default bg-background-default"
+										class="relative flex size-7 items-center justify-center rounded-full border border-border-default bg-background-default transition-[background-color,border-color] duration-150 group-hover/section:border-border-strong group-hover/section:bg-background-subtle"
 									>
 										<SectionIcon class="size-3.5" aria-hidden="true" />
 									</span>
 									<span class="flex min-w-0 items-center justify-between gap-sm">
-										<span class="truncate font-medium">{section.label}</span>
+										<span
+											class="truncate font-medium transition-[color] duration-150 group-hover/section:text-foreground-default {sectionOpen
+												? 'text-foreground-default'
+												: 'text-foreground-muted'}">{section.label}</span
+										>
 										<ChevronRight
-											class="size-4 shrink-0 transition-transform duration-200 ease-out-strong {sectionOpen
+											class="size-4 shrink-0 text-foreground-subtle transition-[rotate,color] duration-200 ease-out-strong group-hover/section:text-foreground-default motion-reduce:transition-[color] {sectionOpen
 												? 'rotate-90'
 												: ''}"
 											aria-hidden="true"
@@ -276,12 +317,17 @@
 								<div
 									id={`${id}-${section.key}`}
 									inert={!sectionOpen}
-									class="col-start-2 grid transition-[grid-template-rows,opacity] duration-200 ease-out-strong motion-reduce:transition-opacity {sectionOpen
-										? 'grid-rows-[1fr] opacity-100'
-										: 'grid-rows-[0fr] opacity-0'}"
+									class="col-start-2 grid transition-[grid-template-rows] duration-200 ease-out-strong motion-reduce:transition-opacity {sectionOpen
+										? 'grid-rows-[1fr]'
+										: 'grid-rows-[0fr] motion-reduce:opacity-0'}"
 								>
-									<div class="min-h-0 overflow-hidden">
-										<div class="flex min-w-0 flex-col gap-sm pt-xs pb-2xs">
+									<div class="-mx-xs min-h-0 overflow-hidden px-xs">
+										<div
+											class={[
+												"flex min-w-0 flex-col pt-sm",
+												index < sections.length - 1 ? "pb-md" : "pb-2xs"
+											]}
+										>
 											{@render section.body()}
 										</div>
 									</div>

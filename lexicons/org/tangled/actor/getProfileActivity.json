@@ -205,7 +205,9 @@
         "uri",
         "title",
         "state",
-        "repo"
+        "repo",
+        "commentCount",
+        "createdAt"
       ],
       "properties": {
         "uri": {
@@ -226,6 +228,14 @@
         "repo": {
           "type": "ref",
           "ref": "#repoRef"
+        },
+        "commentCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "datetime"
         }
       }
     },
@@ -235,7 +245,9 @@
         "uri",
         "title",
         "state",
-        "repo"
+        "repo",
+        "commentCount",
+        "createdAt"
       ],
       "properties": {
         "uri": {
@@ -256,6 +268,14 @@
         "repo": {
           "type": "ref",
           "ref": "#repoRef"
+        },
+        "commentCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "datetime"
         }
       }
     }
