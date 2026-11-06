@@ -94,6 +94,9 @@
 	--container-page: 64rem;
 	--container-hero: 80rem;
 
+	/* wider than any laptop at its default scaling (the 16" macbook is 1728px) */
+	--breakpoint-desktop: 112rem;
+
 	--color-background-default: #ffffff;
 	--color-background-subtle: #fafafa;
 	--color-background-inset: #f2f2f2;

@@ -16,7 +16,7 @@
 
 <Meta noindex title="New string" />
 
-<div class="mx-auto w-full max-w-page px-md py-4xl">
+<div class="mx-auto w-full max-w-page px-md py-4xl desktop:max-w-hero">
 	<div class="flex flex-col gap-xs p-xs">
 		<h1 class="inline-flex items-center gap-xs typography-heading-4 text-foreground-default">
 			<LineSquiggle />

@@ -47,7 +47,9 @@
 
 <Meta noindex title="Notifications" />
 
-<section class="mx-auto flex w-full max-w-page flex-col gap-md px-xs py-2xl md:px-md">
+<section
+	class="mx-auto flex w-full max-w-page flex-col gap-md px-xs py-2xl md:px-md desktop:max-w-hero"
+>
 	<h1 class="flex items-center gap-xs typography-heading-3">Notifications</h1>
 
 	<NotificationToolbar

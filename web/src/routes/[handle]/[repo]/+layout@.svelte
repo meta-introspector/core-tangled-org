@@ -161,6 +161,14 @@
 	const bare = $derived((page.route.id ?? "").startsWith("/[handle]/[repo]/pulls/[rkey]"));
 	const standalone = $derived((page.route.id ?? "").endsWith("/fork"));
 
+	// on laptops pull, commit and workflow pages fill the screen and everything else
+	// keeps the narrower page column, on desktops every page shares the 80rem one
+	const wide = $derived(
+		bare ||
+			(page.route.id ?? "").includes("/commit/") ||
+			(page.route.id ?? "").includes("/pipelines/[pipeline]/workflow/")
+	);
+
 	// kit's HttpError is not an Error subclass, the message lives on body
 	const failureLabel = (cause: unknown): string => {
 		if (typeof cause === "object" && cause !== null) {
@@ -241,7 +249,11 @@
 	{/if}
 </svelte:head>
 
-<section class={standalone ? "contents" : "mx-auto w-full max-w-hero py-xl sm:px-xs"}>
+<section
+	class={standalone
+		? "contents"
+		: `mx-auto w-full py-xl sm:px-xs ${wide ? "" : "max-w-page"} desktop:max-w-hero`}
+>
 	<!-- remount on navigation, svelte only paints a pending snippet when the boundary is new -->
 	{#key `${page.params.handle}/${page.params.repo}`}
 		{#if !standalone}

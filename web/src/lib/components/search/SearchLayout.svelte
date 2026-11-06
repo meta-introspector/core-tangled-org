@@ -14,7 +14,9 @@
 	let { title, query, active, bar, aside, children }: Props = $props();
 </script>
 
-<div class="mx-auto flex w-full max-w-page flex-col gap-md px-xs py-md md:px-md md:py-2xl">
+<div
+	class="mx-auto flex w-full max-w-page flex-col gap-md px-xs py-md md:px-md md:py-2xl desktop:max-w-hero"
+>
 	<h1 class="sr-only">{title}</h1>
 	<div class="grid grid-cols-1 gap-md md:grid-cols-4 md:grid-rows-[auto_1fr] md:px-xs">
 		<div class="md:col-span-3">

@@ -64,7 +64,7 @@
 
 <Meta noindex title="Migrate repositories" />
 
-<div class="mx-auto flex w-full max-w-page flex-col gap-xl px-md py-4xl">
+<div class="mx-auto flex w-full max-w-page flex-col gap-xl px-md py-4xl desktop:max-w-hero">
 	<div class="flex flex-col gap-sm px-xl py-xs">
 		<h1 class="typography-heading-4 font-bold text-foreground-default">Migrate repositories</h1>
 		<span>

@@ -96,7 +96,7 @@
 />
 
 {#if isEditing && editText !== null}
-	<div class="mx-auto w-full max-w-page py-xl">
+	<div class="mx-auto w-full max-w-page py-xl desktop:max-w-hero">
 		<div class="mb-md flex flex-col gap-xs px-md">
 			<h1
 				class="inline-flex items-center gap-xs typography-heading-4 text-foreground-default"
@@ -120,7 +120,7 @@
 		/>
 	</div>
 {:else}
-	<div class="mx-auto flex w-full max-w-page flex-col gap-xl py-xl">
+	<div class="mx-auto flex w-full max-w-page flex-col gap-xl py-xl desktop:max-w-hero">
 		{#if removeAction.error ?? startEdit.error}
 			<ErrorAlert label={removeAction.error ?? startEdit.error} />
 		{/if}

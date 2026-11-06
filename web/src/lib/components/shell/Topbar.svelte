@@ -32,6 +32,9 @@
 				},
 				app: {
 					nav: "border-b border-border-default bg-background-default",
+					// on desktops the bar's content lines up with the 80rem page column
+					// instead of running out to the edges of a wide or ultrawide screen
+					row: "mx-auto desktop:max-w-hero desktop:px-xs",
 					actions: "gap-xs"
 				}
 			}

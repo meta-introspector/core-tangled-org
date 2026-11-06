@@ -42,7 +42,7 @@
 <Meta noindex title="Settings" />
 
 <div class="flex w-full flex-col items-center md:px-md md:pt-5xl md:pb-32">
-	<div class="flex w-full max-w-300 flex-col">
+	<div class="flex w-full max-w-300 flex-col desktop:max-w-hero">
 		<SettingsPanel {items} {active}>
 			{@render children()}
 		</SettingsPanel>

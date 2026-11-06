@@ -124,7 +124,7 @@
 	</Pending>
 {/if}
 
-<section class="mx-auto w-full max-w-page py-xl max-sm:px-0.5">
+<section class="mx-auto w-full max-w-page py-xl max-sm:px-0.5 desktop:max-w-hero">
 	<!-- remount on navigation, svelte only paints a pending snippet when the boundary is new -->
 	{#key page.params.handle}
 		<Pending>
