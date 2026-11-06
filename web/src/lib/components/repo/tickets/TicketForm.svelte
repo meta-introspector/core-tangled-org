@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import CirclePlus from "$icon/circle-plus";
+	import Save from "$icon/save";
 	import X from "$icon/x";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
@@ -114,44 +115,44 @@
 		</div>
 	{/if}
 
-	<div class="flex flex-col gap-1.5">
-		<span class="typography-paragraph-small text-foreground-default">Body</span>
+	<div class={["flex flex-col", editing ? "gap-sm" : "gap-md"]}>
+		<div class="flex flex-col gap-1.5">
+			<span class="typography-paragraph-small text-foreground-default">Body</span>
 
-		<MarkdownEditor
-			id="ticket-body"
-			name="body"
-			rows={12}
-			placeholder={bodyPlaceholder}
-			{markup}
-			bind:value={body}
-			{owner}
-			bind:pending
-			disabled={save.loading}
-		/>
-	</div>
+			<MarkdownEditor
+				id="ticket-body"
+				name="body"
+				rows={12}
+				placeholder={bodyPlaceholder}
+				{markup}
+				bind:value={body}
+				{owner}
+				bind:pending
+				disabled={save.loading}
+			/>
+		</div>
 
-	<ErrorAlert label={save.error} />
-	<StaleReload cause={save.cause} />
+		<ErrorAlert label={save.error} />
+		<StaleReload cause={save.cause} />
 
-	<div class={["flex items-center justify-end", editing ? "gap-1" : "gap-xs"]}>
-		<Button
-			type="button"
-			variant={editing ? "ghost" : "default"}
-			size={editing ? "small" : "regular"}
-			icon={editing ? undefined : X}
-			disabled={save.loading}
-			onclick={oncancel}
-		>
-			Cancel
-		</Button>
-		<Button
-			type="submit"
-			variant={editing ? "default" : "primary"}
-			size={editing ? "small" : "regular"}
-			icon={save.loading ? Spinner : editing ? undefined : CirclePlus}
-			disabled={!canSubmit}
-		>
-			{submitText}
-		</Button>
+		<div class={["flex items-center justify-end", editing ? "gap-1" : "gap-xs"]}>
+			<Button
+				type="button"
+				variant={editing ? "ghost" : "default"}
+				icon={editing ? undefined : X}
+				disabled={save.loading}
+				onclick={oncancel}
+			>
+				Cancel
+			</Button>
+			<Button
+				type="submit"
+				variant={editing ? "default" : "primary"}
+				icon={save.loading ? Spinner : editing ? Save : CirclePlus}
+				disabled={!canSubmit}
+			>
+				{submitText}
+			</Button>
+		</div>
 	</div>
 </form>

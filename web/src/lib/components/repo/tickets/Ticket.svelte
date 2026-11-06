@@ -121,11 +121,12 @@
 <div class="flex flex-col">
 	<header class="flex flex-wrap items-center gap-xs">
 		<h1 class="flex-1 typography-paragraph-large wrap-anywhere">
-			{#if editing || ticket.title.trim()}
-				<span data-testid="ticketTitle" class="font-medium"
-					>{editing ? "Editing" : ticket.title}</span
-				>
-			{:else}
+			{#if editing}
+				<span class="text-foreground-muted">Editing</span>
+			{/if}
+			{#if ticket.title.trim()}
+				<span data-testid="ticketTitle" class="font-medium">{ticket.title}</span>
+			{:else if !editing}
 				<span data-testid="ticketTitle" class="text-foreground-subtle italic"
 					>No title supplied</span
 				>
@@ -184,7 +185,7 @@
 			{/if}
 		</div>
 	</header>
-	<div class={["flex flex-col gap-xl", editing ? "pt-xl" : "pt-sm"]}>
+	<div class={["flex flex-col gap-xl", editing ? "pt-md" : "pt-sm"]}>
 		{#if !editing}
 			<TicketInfoBar
 				{isPull}
