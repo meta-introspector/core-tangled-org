@@ -31,6 +31,7 @@ const KNOWN_KEYS: &[&str] = &[
     "ingest.author_fill_concurrency",
     "ingest.author_fill_max_hold_secs",
     "ingest.author_held_docs_max",
+    "ingest.validate",
     "backpressure.per_request_anon_bytes",
     "backpressure.adjust_interval_ms",
     "backpressure.relieve_below_ratio",
@@ -73,6 +74,7 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_INGEST_AUTHOR_FILL_CONCURRENCY",
     "BOBBIN_INGEST_AUTHOR_FILL_MAX_HOLD_SECS",
     "BOBBIN_INGEST_AUTHOR_HELD_DOCS_MAX",
+    "BOBBIN_INGEST_VALIDATE",
     "BOBBIN_BACKPRESSURE_PER_REQUEST_ANON_BYTES",
     "BOBBIN_BACKPRESSURE_ADJUST_INTERVAL_MS",
     "BOBBIN_BACKPRESSURE_RELIEVE_BELOW_RATIO",
@@ -268,6 +270,12 @@ pub struct IngestConfig {
     /// index under the latest editor, so a mirror outage can't use unbounded memory.
     #[config(env = "BOBBIN_INGEST_AUTHOR_HELD_DOCS_MAX", default = 20_000)]
     pub author_held_docs_max: usize,
+
+    /// What to do with a record past its lexicon's limits: `enforce` rejects it,
+    /// `log` indexes it and warns, `off` doesn't check. `log` shows what `enforce`
+    /// would drop before turning it on.
+    #[config(env = "BOBBIN_INGEST_VALIDATE", default = "enforce")]
+    pub validate: String,
 }
 
 #[derive(Debug, Config)]

@@ -11,7 +11,8 @@ use bobbin_edge_index::{
     Settlements, StreamHealth,
 };
 use bobbin_ingest::{
-    IngestConfig, IngestRuntime, RepoIdResolver, TicketAuthorship, WarmingBuffer, run as run_ingest,
+    IngestConfig, IngestRuntime, RepoIdResolver, TicketAuthorship, Validation, WarmingBuffer,
+    run as run_ingest,
 };
 use bobbin_knot_proxy::{FailureThreshold, FillConfig, MirrorProxy, TicketAuthors};
 use bobbin_languages::{LanguageIndex, MirrorSource, RepoHeads};
@@ -433,6 +434,11 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
             ..FillConfig::default()
         },
     );
+    let validation: Validation = cfg
+        .ingest
+        .validate
+        .parse()
+        .map_err(|e: String| anyhow!(e))?;
     let ingest_runtime = IngestRuntime {
         store: edges.clone(),
         claims: claims.clone(),
@@ -460,6 +466,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         )),
         heads,
         avatars: Some(avatars.clone()),
+        validation,
     };
     let mut ingest_handle = tokio::spawn(run_ingest(ingest_cfg, ingest_runtime));
     let _identity_warmer = tokio::spawn(identity.clone().run_warming(cancel.clone()));

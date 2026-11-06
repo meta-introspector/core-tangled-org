@@ -150,6 +150,7 @@ async fn main() {
         )),
         heads: Some(heads.clone()),
         avatars: Some(avatars.clone()),
+        validation: Default::default(),
     };
     let mut cfg = IngestConfig::new(base);
     cfg.chunks = chunks;

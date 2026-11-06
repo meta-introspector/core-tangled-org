@@ -90,6 +90,30 @@ pub use analytics::{Analytics, PosthogConfig};
 pub use authorship::TicketAuthorship;
 pub use chunks::chunk_frames;
 
+/// what ingest does with a record that is past its lexicon's limits
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum Validation {
+    Off,
+    Log,
+    #[default]
+    Enforce,
+}
+
+impl std::str::FromStr for Validation {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "off" => Ok(Self::Off),
+            "log" => Ok(Self::Log),
+            "enforce" => Ok(Self::Enforce),
+            other => Err(format!(
+                "validation must be `off`, `log` or `enforce`, got `{other}`"
+            )),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct IngestConfig {
     pub hydrant_base: Url,
@@ -286,6 +310,7 @@ pub struct IngestRuntime<S: SearchSink + 'static> {
     pub ticket_authorship: Option<Arc<TicketAuthorship>>,
     pub heads: Option<Arc<RepoHeads>>,
     pub avatars: Option<Arc<AvatarIndex>>,
+    pub validation: Validation,
 }
 
 impl<S: SearchSink + 'static> Clone for IngestRuntime<S> {
@@ -312,6 +337,7 @@ impl<S: SearchSink + 'static> Clone for IngestRuntime<S> {
             ticket_authorship: self.ticket_authorship.clone(),
             heads: self.heads.clone(),
             avatars: self.avatars.clone(),
+            validation: self.validation,
         }
     }
 }
@@ -333,6 +359,7 @@ impl<S: SearchSink + 'static> IngestRuntime<S> {
             authorship: self.ticket_authorship.as_deref(),
             heads: self.heads.as_deref(),
             avatars: self.avatars.as_deref(),
+            validation: self.validation,
         }
     }
 }
@@ -352,6 +379,7 @@ struct PipelineCtx<'a, S: SearchSink + 'static> {
     authorship: Option<&'a TicketAuthorship>,
     heads: Option<&'a RepoHeads>,
     avatars: Option<&'a AvatarIndex>,
+    validation: Validation,
 }
 
 pub async fn run<S: SearchSink + 'static>(
@@ -1382,7 +1410,8 @@ async fn prepare_record<S: SearchSink + 'static>(
     };
     match record.action {
         RecordAction::Create | RecordAction::Update => {
-            let op = tokio::spawn(async move { decode_upsert(record, source) })
+            let validation = ctx.validation;
+            let op = tokio::spawn(async move { decode_upsert(record, source, validation) })
                 .await
                 .unwrap_or_else(|join| std::panic::resume_unwind(join.into_panic()));
             if let PendingOp::Upsert(pieces) = &op {
@@ -1409,7 +1438,11 @@ async fn prepare_record<S: SearchSink + 'static>(
     }
 }
 
-fn decode_upsert(mut record: RecordFrame, source: AtUri<DefaultStr>) -> PendingOp {
+fn decode_upsert(
+    mut record: RecordFrame,
+    source: AtUri<DefaultStr>,
+    validation: Validation,
+) -> PendingOp {
     let cid = record.cid.clone();
     let Some(raw) = record.record.take() else {
         debug!(collection = %record.collection, "create/update missing record body, clearing cache");
@@ -1433,9 +1466,14 @@ fn decode_upsert(mut record: RecordFrame, source: AtUri<DefaultStr>) -> PendingO
             return rejected(source, cid, Rejection::Undecodable, Some(&e.to_string()));
         }
     };
-    if let Err(e) = parsed.validate() {
-        debug!(%e, collection = %record.collection, "record past the lexicon's limits, clearing cache");
-        return rejected(source, cid, Rejection::Invalid, Some(&e.to_string()));
+    if validation != Validation::Off
+        && let Err(e) = parsed.validate()
+    {
+        if validation == Validation::Enforce {
+            debug!(%e, collection = %record.collection, "record past the lexicon's limits, clearing cache");
+            return rejected(source, cid, Rejection::Invalid, Some(&e.to_string()));
+        }
+        warn!(%e, uri = %source, "record past the lexicon's limits, indexing it anyway");
     }
     let edges = match parsed.extract_edges(&source) {
         Ok(es) => es,
@@ -1894,6 +1932,7 @@ async fn handle_frame<S: SearchSink + 'static>(
         authorship: None,
         heads: None,
         avatars: None,
+        validation: Validation::default(),
     };
     let pending = claim_pending(prepare_frame(frame, &ctx, now).await, &ctx).await;
     let pending = resolve_pending(pending, &ctx, None).await;
@@ -2340,6 +2379,7 @@ mod tests {
             authorship: None,
             heads: None,
             avatars: None,
+            validation: Validation::default(),
         };
         let mk = |live: bool| -> HydrantFrame {
             parse_frame(json!({
@@ -3016,6 +3056,7 @@ mod tests {
             authorship: None,
             heads: None,
             avatars: None,
+            validation: Validation::default(),
         };
         let apply = async |frame: HydrantFrame| {
             let pending = prepare_frame(frame, &ctx, now()).await;
@@ -3082,6 +3123,7 @@ mod tests {
             authorship: None,
             heads: Some(&heads),
             avatars: None,
+            validation: Validation::default(),
         };
         let apply = async |frame: HydrantFrame| {
             let pending = prepare_frame(frame, &ctx, now()).await;
@@ -3153,6 +3195,7 @@ mod tests {
             authorship: None,
             heads: None,
             avatars: Some(&avatars),
+            validation: Validation::default(),
         };
         let apply = async |frame: HydrantFrame| {
             let pending = prepare_frame(frame, &ctx, now()).await;
@@ -3267,6 +3310,7 @@ mod tests {
             authorship: None,
             heads: None,
             avatars: None,
+            validation: Validation::default(),
         };
         let olaren = Did::new_static("did:plc:olaren").unwrap();
         let apply = async |frame: HydrantFrame| {
@@ -3344,6 +3388,7 @@ mod tests {
             authorship: None,
             heads: None,
             avatars: None,
+            validation: Validation::default(),
         };
         let apply = async |frame: HydrantFrame| {
             let pending = prepare_frame(frame, &ctx, now()).await;
@@ -3396,6 +3441,7 @@ mod tests {
             authorship: None,
             heads: None,
             avatars: None,
+            validation: Validation::default(),
         };
         let star = |id: u64, rkey: &str| {
             parse_frame(json!({
@@ -3489,6 +3535,7 @@ mod tests {
             authorship: None,
             heads: None,
             avatars: None,
+            validation: Validation::default(),
         };
         let pending = prepare_frame(
             parse_frame(json!({
@@ -3584,6 +3631,7 @@ mod tests {
             ticket_authorship: None,
             heads: None,
             avatars: None,
+            validation: Validation::default(),
         }
     }
 
@@ -4844,6 +4892,7 @@ mod tests {
             ticket_authorship: None,
             heads: None,
             avatars: None,
+            validation: Validation::default(),
         };
 
         let parallelism = 4usize;
@@ -4921,6 +4970,7 @@ mod tests {
             ticket_authorship: None,
             heads: None,
             avatars: None,
+            validation: Validation::default(),
             ..fresh_runtime(CancellationToken::new())
         }
     }
@@ -5053,6 +5103,40 @@ mod tests {
         assert_eq!(got.rejection(), Some(Rejection::Invalid));
         let detail = got.detail().unwrap_or_default();
         assert!(detail.contains("65537"), "detail was {detail:?}");
+    }
+
+    #[tokio::test]
+    async fn validation_decides_what_happens_to_a_record_past_its_limits() {
+        const REACTION_URI: &str = "at://did:plc:nel/org.tangled.feed.reaction/abcabcabcabcz";
+        let reaction = || {
+            star_frame(
+                "org.tangled.feed.reaction",
+                "create",
+                json!({
+                    "$type": "org.tangled.feed.reaction",
+                    "subject": {
+                        "uri": "at://did:plc:nel/org.tangled.track.ticket/abcabcabcabcy",
+                        "cid": VALID_CID,
+                    },
+                    "reaction": "👍👍",
+                    "createdAt": "2026-05-01T00:00:00Z",
+                }),
+            )
+        };
+        for (validation, rejection) in [
+            (Validation::Enforce, Some(Rejection::Invalid)),
+            (Validation::Log, None),
+            (Validation::Off, None),
+        ] {
+            let watch = Arc::new(Settlements::new());
+            let rt = IngestRuntime {
+                validation,
+                ..settling_runtime(&watch)
+            };
+            run_stages(reaction(), &rt).await;
+            let got = published(&watch, REACTION_URI).expect("published");
+            assert_eq!(got.rejection(), rejection, "{validation:?}");
+        }
     }
 
     // bobbin never sees these, so a writer waiting on one has to be told no by
@@ -5319,6 +5403,7 @@ mod tests {
                 )),
                 heads: None,
                 avatars: None,
+                validation: Validation::default(),
             };
             Self {
                 rt,

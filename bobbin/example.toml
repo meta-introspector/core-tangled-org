@@ -112,6 +112,15 @@
 # Default value: 20000
 #author_held_docs_max = 20000
 
+# What to do with a record past its lexicon's limits: `enforce` rejects it,
+# `log` indexes it and warns, `off` doesn't check. `log` shows what `enforce`
+# would drop before turning it on.
+#
+# Can also be specified via environment variable `BOBBIN_INGEST_VALIDATE`.
+#
+# Default value: "enforce"
+#validate = "enforce"
+
 [backpressure]
 # Estimated peak transient anonymous bytes a single hydrating request holds:
 # roughly the page of decoded records plus its serialized copy. Combined with

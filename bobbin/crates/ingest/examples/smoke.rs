@@ -56,6 +56,7 @@ async fn main() {
         ticket_authorship: None,
         heads: None,
         avatars: None,
+        validation: Default::default(),
     };
     let task = tokio::spawn(async move {
         let _ = run(cfg, runtime).await;
