@@ -1,14 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
-	import CommitAuthor from "#lib/components/repo/CommitAuthor.svelte";
-	import CommitShaButton from "#lib/components/repo/CommitShaButton.svelte";
-	import CommitSubject from "#lib/components/repo/CommitSubject.svelte";
-	import { verifiedSignature } from "#lib/components/repo/commitSignature.ts";
-	import Tag from "#lib/components/ui/Tag.svelte";
-	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
-	import Pending from "#lib/components/ui/Pending.svelte";
-	import Separator from "#lib/components/ui/Separator.svelte";
-	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
+	import CommitCard from "#lib/components/repo/CommitCard.svelte";
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
 	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
 
@@ -20,87 +11,20 @@
 		pipelineStatuses?: Promise<CommitStatuses | undefined>;
 	}
 
-	let { ownerHandle, repoName, commits, tagsByCommit = {}, pipelineStatuses }: Props = $props();
-
-	const base = $derived(`/${ownerHandle}/${repoName}`);
-	let expanded = $state<Record<string, boolean>>({});
+	let { ownerHandle, repoName, commits, tagsByCommit, pipelineStatuses }: Props = $props();
 
 	const changeIds = $derived(commits.flatMap(({ changeId }) => (changeId ? [changeId] : [])));
 </script>
 
 <div class="flex flex-col gap-sm">
 	{#each commits as commit (commit.hash)}
-		<div class="px-1.5">
-			<CommitSubject
-				href={resolve(`${base}/commit/${commit.hash}` as "/")}
-				subject={commit.subject}
-				hasBody={commit.body.trim() !== ""}
-				expanded={expanded[commit.hash] === true}
-				ontoggle={() => (expanded[commit.hash] = !expanded[commit.hash])}
-			/>
-
-			{#if commit.body.trim() !== "" && expanded[commit.hash]}
-				<p
-					class="relative mt-xs typography-paragraph-small wrap-anywhere whitespace-pre-wrap text-foreground-muted"
-				>
-					{commit.body}
-				</p>
-			{/if}
-
-			<div
-				class="mt-1.25 flex flex-wrap items-center gap-xs typography-paragraph-small text-foreground-muted"
-			>
-				{#if commit.authorHandle || commit.authorName}
-					<CommitAuthor
-						name={commit.authorName}
-						email={commit.authorEmail}
-						did={commit.authorDid}
-						handle={commit.authorHandle}
-						size="small"
-						class="relative"
-					/>
-				{/if}
-				{#if commit.when}
-					<Separator variant="dot" />
-					<TimeAgo value={commit.when} />
-				{/if}
-				{#if (tagsByCommit[commit.hash] ?? []).length > 0}
-					<Separator variant="dot" />
-					{#each tagsByCommit[commit.hash] as name (name)}
-						<Tag
-							color="inset"
-							class="typography-monospace-regular"
-							truncate
-							title={name}>{name}</Tag
-						>
-					{/each}
-				{/if}
-				{#if pipelineStatuses}
-					<Pending>
-						{@const pipeline = (await pipelineStatuses)?.[commit.hash]}
-						{#if pipeline}
-							<span class="relative">
-								<PipelineWorkflows
-									{ownerHandle}
-									{repoName}
-									size="mini"
-									{pipeline}
-									variant="symbol"
-								/>
-							</span>
-						{/if}
-					</Pending>
-				{/if}
-				<div class="relative ml-auto flex items-center gap-xs">
-					<CommitShaButton
-						hash={commit.hash}
-						shortHash={commit.shortHash}
-						changeId={commit.changeId}
-						{changeIds}
-						signature={verifiedSignature(commit)}
-					/>
-				</div>
-			</div>
-		</div>
+		<CommitCard
+			{ownerHandle}
+			{repoName}
+			{commit}
+			{changeIds}
+			{tagsByCommit}
+			{pipelineStatuses}
+		/>
 	{/each}
 </div>
