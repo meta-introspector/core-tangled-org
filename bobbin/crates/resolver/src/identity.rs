@@ -24,7 +24,7 @@ use url::Url;
 use crate::SlingshotProbe;
 use crate::hydrant::HydrantClient;
 
-const WARM_CONCURRENCY: usize = 32;
+const WARM_CONCURRENCY: usize = 128;
 // how long a failed lookup suppresses another attempt for that did
 const WARM_RETRY_AFTER: Duration = Duration::from_secs(300);
 // identity frames are best effort and can miss a did doc change, so cached knots
@@ -1746,6 +1746,30 @@ mod tests {
         }
         assert_eq!(resolver.stats().warm_queued, 10_000);
         assert_eq!(resolver.stats().warm_dropped, 0);
+    }
+
+    #[tokio::test]
+    async fn warming_resolves_a_cold_queue_128_at_a_time() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+            .respond_with(resolves_upstream().set_delay(Duration::from_millis(500)))
+            .mount(&server)
+            .await;
+        let resolver = hydrant_backed(&server);
+        for n in 0..128 {
+            resolver.warm(&did(&format!("did:plc:bulk{n}")));
+        }
+        let started = std::time::Instant::now();
+        let cancel = CancellationToken::new();
+        let warmer = tokio::spawn(resolver.clone().run_warming(cancel.clone()));
+        while resolver.warm_backlog() > 0 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let took = started.elapsed();
+        assert!(took < Duration::from_millis(1000), "took {took:?}");
+        cancel.cancel();
+        warmer.await.unwrap();
     }
 
     #[test]
