@@ -348,13 +348,14 @@ Schedule triggers additionally provide:
 These variables are only available when the pipeline is triggered by a
 pull request:
 
-| Variable                         | Value                                  |
-| -------------------------------- | -------------------------------------- |
-| `TANGLED_PR_SOURCE_BRANCH`       | The source branch of the pull request. |
-| `TANGLED_PR_TARGET_BRANCH`       | The target branch of the pull request. |
-| `TANGLED_PR_SOURCE_SHA`          | The commit SHA of the source branch.   |
-| `TANGLED_PIPELINE_SOURCE_BRANCH` | Same as `TANGLED_PR_SOURCE_BRANCH`.    |
-| `TANGLED_PIPELINE_TARGET_BRANCH` | Same as `TANGLED_PR_TARGET_BRANCH`.    |
+| Variable                         | Value                                                                                                                                                     |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `TANGLED_PR_SOURCE_BRANCH`       | The source branch of the pull request.                                                                                                                    |
+| `TANGLED_PR_TARGET_BRANCH`       | The target branch of the pull request.                                                                                                                    |
+| `TANGLED_PR_SOURCE_SHA`          | The commit SHA of the source branch.                                                                                                                      |
+| `TANGLED_PR_AT_URI`              | The [AT URI](https://atproto.com/specs/at-uri-scheme) of the PR itself, will be of the form `at://<source repo did>/org.tangled.track.ticket/<pr number>` |
+| `TANGLED_PIPELINE_SOURCE_BRANCH` | Same as `TANGLED_PR_SOURCE_BRANCH`.                                                                                                                       |
+| `TANGLED_PIPELINE_TARGET_BRANCH` | Same as `TANGLED_PR_TARGET_BRANCH`.                                                                                                                       |
 
 Manual runs expose each input passed with the trigger as
 `TANGLED_INPUT_<KEY>`, with the key upper-cased.
