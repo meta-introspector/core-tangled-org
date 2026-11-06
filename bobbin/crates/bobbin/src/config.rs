@@ -26,6 +26,7 @@ const KNOWN_KEYS: &[&str] = &[
     "hydrant.url",
     "hydrant.start_cursor",
     "hydrant.chunks",
+    "hydrant.http2",
     "ingest.parallelism",
     "ingest.idle_promote_min_events",
     "ingest.author_fill_concurrency",
@@ -38,6 +39,7 @@ const KNOWN_KEYS: &[&str] = &[
     "backpressure.tighten_above_ratio",
     "backpressure.reserved_index_bytes",
     "slingshot.url",
+    "slingshot.http2",
     "service_auth.did",
     "record_cache.lru_bytes",
     "search.heap_bytes",
@@ -69,6 +71,7 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_HYDRANT_URL",
     "BOBBIN_START_CURSOR",
     "BOBBIN_HYDRANT_CHUNKS",
+    "BOBBIN_HYDRANT_HTTP2",
     "BOBBIN_INGEST_PARALLELISM",
     "BOBBIN_INGEST_IDLE_PROMOTE_MIN_EVENTS",
     "BOBBIN_INGEST_AUTHOR_FILL_CONCURRENCY",
@@ -81,6 +84,7 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_BACKPRESSURE_TIGHTEN_ABOVE_RATIO",
     "BOBBIN_BACKPRESSURE_RESERVED_INDEX_BYTES",
     "BOBBIN_SLINGSHOT_URL",
+    "BOBBIN_SLINGSHOT_HTTP2",
     "BOBBIN_SERVICE_DID",
     "BOBBIN_RECORD_LRU_BYTES",
     "BOBBIN_SEARCH_HEAP_BYTES",
@@ -239,6 +243,10 @@ pub struct HydrantConfig {
     /// cold start loads hydrant's sealed /stream chunks, or replays /stream from 0 when there are none
     #[config(env = "BOBBIN_HYDRANT_CHUNKS", default = true)]
     pub chunks: bool,
+
+    /// plaintext http2 for hydrant's http calls. every call fails against a server that only speaks http1
+    #[config(env = "BOBBIN_HYDRANT_HTTP2", default = false)]
+    pub http2: bool,
 }
 
 #[derive(Debug, Config)]
@@ -321,6 +329,10 @@ pub struct SlingshotConfig {
     /// Base URL of a slingshot instance. Used for record bodies and identity.
     #[config(env = "BOBBIN_SLINGSHOT_URL", default = "http://127.0.0.1:13011")]
     pub url: Url,
+
+    /// plaintext http2 for slingshot's http calls. every call fails against a server that only speaks http1
+    #[config(env = "BOBBIN_SLINGSHOT_HTTP2", default = false)]
+    pub http2: bool,
 }
 
 #[derive(Debug, Config)]

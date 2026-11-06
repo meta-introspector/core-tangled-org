@@ -66,11 +66,20 @@ pub enum SlingshotError {
 }
 
 pub fn default_http_client() -> Result<reqwest::Client, reqwest::Error> {
-    reqwest::Client::builder()
+    http_client(false)
+}
+
+/// with `http2`, requests are plaintext http2 with no upgrade. a server that only speaks
+/// http1 fails every one
+pub fn http_client(http2: bool) -> Result<reqwest::Client, reqwest::Error> {
+    let builder = reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .timeout(REQUEST_TIMEOUT)
-        .connect_timeout(CONNECT_TIMEOUT)
-        .build()
+        .connect_timeout(CONNECT_TIMEOUT);
+    if http2 {
+        return builder.http2_prior_knowledge().build();
+    }
+    builder.build()
 }
 
 impl SlingshotClient {
@@ -84,7 +93,11 @@ impl SlingshotClient {
     }
 
     pub fn with_default_http(base: Url) -> Result<Self, SlingshotError> {
-        let client = default_http_client().map_err(|e| SlingshotError::Build(e.to_string()))?;
+        Self::with_http(base, false)
+    }
+
+    pub fn with_http(base: Url, http2: bool) -> Result<Self, SlingshotError> {
+        let client = http_client(http2).map_err(|e| SlingshotError::Build(e.to_string()))?;
         Self::new(base, ReqwestHttp::shared(client))
     }
 
@@ -253,6 +266,33 @@ mod tests {
 
     fn client_for(server: &MockServer) -> SlingshotClient {
         SlingshotClient::with_default_http(Url::parse(&server.uri()).unwrap()).unwrap()
+    }
+
+    async fn first_bytes_sent(http2: bool) -> Vec<u8> {
+        use tokio::io::AsyncReadExt;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let client = SlingshotClient::with_http(url, http2).unwrap();
+        let call = tokio::spawn(async move {
+            let _ = client
+                .resolve_mini_doc(&AtIdentifier::<DefaultStr>::new_static("alice.test").unwrap())
+                .await;
+        });
+        let (mut conn, _) = listener.accept().await.unwrap();
+        let mut head = [0; 4];
+        conn.read_exact(&mut head).await.unwrap();
+        call.abort();
+        head.to_vec()
+    }
+
+    #[tokio::test]
+    async fn http2_clients_open_with_the_http2_preface() {
+        assert_eq!(first_bytes_sent(true).await, b"PRI ");
+    }
+
+    #[tokio::test]
+    async fn default_clients_open_with_an_http1_request() {
+        assert_eq!(first_bytes_sent(false).await, b"GET ");
     }
 
     #[tokio::test]

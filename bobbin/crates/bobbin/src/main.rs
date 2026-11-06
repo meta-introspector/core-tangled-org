@@ -23,7 +23,7 @@ use bobbin_runtime::{
 };
 use bobbin_search::{ActorIndex, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
-use bobbin_slingshot_client::default_http_client;
+use bobbin_slingshot_client::{default_http_client, http_client};
 use bobbin_xrpc::{
     AppState, CodeSearch, HeavyLimiter, MaxInFlight, PerRequestAnonBytes, PocketProxy,
     ReservedFloor, router,
@@ -210,11 +210,11 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
 
     let records: Arc<dyn RecordStore> =
         Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(lru_cap)));
-    let slingshot = SlingshotClient::with_default_http(cfg.slingshot.url.clone())?;
+    let slingshot = SlingshotClient::with_http(cfg.slingshot.url.clone(), cfg.slingshot.http2)?;
     let actors = Arc::new(ActorIndex::new());
     let hydrant = HydrantClient::new(
         cfg.hydrant.url.clone(),
-        ReqwestHttp::shared(default_http_client()?),
+        ReqwestHttp::shared(http_client(cfg.hydrant.http2)?),
     )?;
     let identity = Arc::new(
         IdentityResolver::with_slingshot(slingshot.clone(), clock.clone(), hasher.clone())
