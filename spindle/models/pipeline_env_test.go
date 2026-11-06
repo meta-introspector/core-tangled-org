@@ -150,8 +150,8 @@ func TestPipelineEnvVars_PullRequest(t *testing.T) {
 	if env["TANGLED_PR_SOURCE_SHA"] != "pr-sha-789" {
 		t.Errorf("Expected TANGLED_PR_SOURCE_SHA='pr-sha-789', got '%s'", env["TANGLED_PR_SOURCE_SHA"])
 	}
-	if env["TANGLED_PR_SELF_URI"] != "at://did:plc:boltless/org.tangled.track.ticket/1234" {
-		t.Errorf("Expected TANGLED_PR_SELF_URI='at://did:plc:boltless/org.tangled.track.ticket/1234', got '%s'", env["TANGLED_PR_SELF_URI"])
+	if env["TANGLED_PR_AT_URI"] != "at://did:plc:boltless/org.tangled.track.ticket/1234" {
+		t.Errorf("Expected TANGLED_PR_AT_URI='at://did:plc:boltless/org.tangled.track.ticket/1234', got '%s'", env["TANGLED_PR_AT_URI"])
 	}
 }
 
