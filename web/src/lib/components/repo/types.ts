@@ -112,7 +112,7 @@ export type PipelineTrigger =
 			sourceRepo?: string;
 			pullPath?: string;
 	  }
-	| { kind: "manual" };
+	| { kind: "manual"; targetRef?: string };
 
 export type PipelineTriggerKind = PipelineTrigger["kind"];
 

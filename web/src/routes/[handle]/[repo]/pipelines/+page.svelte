@@ -9,8 +9,16 @@
 	import repoPipelinesPipelinetoolbarAll from "#lib/bones/repo-pipelines-pipelinetoolbar--all.bones.json";
 	import ListPanel, { listRows } from "#lib/components/ui/ListPanel.svelte";
 	import Error from "#lib/components/ui/Error.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import Play from "$icon/play";
+	import RunWorkflowDialog from "#lib/components/repo/pipelines/RunWorkflowDialog.svelte";
+	import { branches, gitTarget } from "#lib/api/gitclient.ts";
+	import { branchSummaries } from "#lib/api/repo.ts";
+	import { REF_LIMIT } from "#lib/api/repoIndex.ts";
 
 	let { data } = $props();
+
+	let running = $state(false);
 </script>
 
 <Pending>
@@ -31,7 +39,36 @@
 				repoName={repo.name}
 				filter={data.filter}
 				total={data.total}
-			/>
+			>
+				{#snippet action()}
+					<Pending>
+						{@const access = await data.viewerAccess}
+						{#if access.canPush && repo.spindle && repo.repoDid}
+							<Button
+								size="small"
+								icon={Play}
+								hideLabelOnMobile
+								title="Run a workflow manually"
+								onclick={() => (running = true)}
+							>
+								Run workflow
+							</Button>
+							<RunWorkflowDialog
+								bind:open={running}
+								ownerHandle={repo.ownerHandle}
+								repoName={repo.name}
+								{repo}
+								spindle={repo.spindle}
+								loadBranches={() =>
+									branches(
+										gitTarget(data.publicConfig, repo, fetch),
+										REF_LIMIT
+									).then(branchSummaries)}
+							/>
+						{/if}
+					</Pending>
+				{/snippet}
+			</PipelineToolbar>
 		{/snippet}
 
 		<Pending key={page.url.search}>

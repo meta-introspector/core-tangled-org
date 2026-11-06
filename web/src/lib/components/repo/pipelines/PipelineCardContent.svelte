@@ -109,7 +109,12 @@
 		{/if}
 	{:else}
 		<CirclePlay class={classes.triggerIcon()} aria-hidden="true" />
-		<span class={classes.triggerVerb()}>Manual dispatch</span>
+		<span class={classes.triggerVerb()}>
+			Manual dispatch{#if pipeline.trigger.targetRef}&nbsp;on{/if}
+		</span>
+		{#if pipeline.trigger.targetRef}
+			<span class={classes.triggerRef()}>{pipeline.trigger.targetRef}</span>
+		{/if}
 	{/if}
 {/snippet}
 

@@ -7,8 +7,8 @@
 			title: "flex flex-row items-center gap-xs px-3xs typography-paragraph-large font-medium",
 			titleIcon: "size-4 shrink-0 text-foreground-muted",
 			titleText: "min-w-0 wrap-anywhere",
-			description: "wrap-anywhere text-foreground-muted",
-			header: "flex flex-col gap-xs",
+			description: "px-3xs wrap-anywhere text-foreground-muted",
+			header: "flex flex-col",
 			footer: "flex gap-xs",
 			handle: "-mx-md -mt-md flex cursor-grab touch-none justify-center py-xs active:cursor-grabbing",
 			grip: "h-1 w-10 rounded-full bg-border-strong"

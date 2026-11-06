@@ -8,6 +8,8 @@
 		branches: string[];
 		defaultBranch: string;
 		disabled?: boolean;
+		label?: string;
+		subtitle?: string;
 		class?: string;
 	}
 
@@ -16,6 +18,8 @@
 		branches,
 		defaultBranch,
 		disabled = false,
+		label = "Target branch",
+		subtitle,
 		class: className
 	}: Props = $props();
 
@@ -27,7 +31,7 @@
 	);
 </script>
 
-<Field label="Target branch" class={className}>
+<Field {label} {subtitle} class={className}>
 	{#snippet children({ id })}
 		<Select
 			{id}
@@ -36,10 +40,10 @@
 			{disabled}
 			value={value ?? ""}
 			onSelect={(picked) => (value = picked)}
-			label="Target branch"
-			placeholder="Select a target branch"
+			{label}
+			placeholder="Select a branch"
 			searchPlaceholder="Find a branch…"
-			emptyLabel="No branch matches"
+			emptyLabel="No matching branch"
 		/>
 	{/snippet}
 </Field>
