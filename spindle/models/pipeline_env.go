@@ -140,6 +140,10 @@ func PipelineEnvVarsForSource(tr *workflow.TriggerMetadata, pipelineId PipelineI
 			env["TANGLED_PR_SOURCE_BRANCH"] = tr.PullRequest.SourceBranch
 			env["TANGLED_PR_TARGET_BRANCH"] = tr.PullRequest.TargetBranch
 			env["TANGLED_PR_SOURCE_SHA"] = tr.PullRequest.SourceSha
+
+			if tr.PullRequest.Pull != nil {
+				env["TANGLED_PR_SELF_URI"] = *tr.PullRequest.Pull
+			}
 		}
 
 	case workflow.TriggerKindManual:

@@ -100,6 +100,7 @@ func TestPipelineEnvVars_PullRequest(t *testing.T) {
 	tr := &workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPullRequest),
 		PullRequest: &workflow.PullRequestTriggerData{
+			Pull: new(`at://did:plc:boltless/org.tangled.track.ticket/1234`),
 			SourceBranch: "feature-branch",
 			TargetBranch: "main",
 			SourceSha:    "pr-sha-789",
@@ -148,6 +149,9 @@ func TestPipelineEnvVars_PullRequest(t *testing.T) {
 	}
 	if env["TANGLED_PR_SOURCE_SHA"] != "pr-sha-789" {
 		t.Errorf("Expected TANGLED_PR_SOURCE_SHA='pr-sha-789', got '%s'", env["TANGLED_PR_SOURCE_SHA"])
+	}
+	if env["TANGLED_PR_SELF_URI"] != "at://did:plc:boltless/org.tangled.track.ticket/1234" {
+		t.Errorf("Expected TANGLED_PR_SELF_URI='at://did:plc:boltless/org.tangled.track.ticket/1234', got '%s'", env["TANGLED_PR_SELF_URI"])
 	}
 }
 
