@@ -14,6 +14,8 @@
 	import type { DiffStyle } from "#lib/components/repo/pierre.ts";
 	import type { DiffEntry } from "#lib/components/repo/fileDiff.ts";
 	import { createDiffQueue } from "#lib/components/repo/diffQueue.ts";
+	import { diffRows, findDiffMatches, type DiffMatch } from "#lib/components/lines/diff.ts";
+	import { MATCH_LIMIT } from "#lib/components/lines/search.ts";
 
 	interface Props {
 		deps: RepoDiffDeps;
@@ -31,6 +33,8 @@
 		onScrollExtent?: (max: number) => void;
 		linkLines?: boolean;
 		onQuoteLines?: (path: string, range: SelectedLineRange) => void;
+		matches?: DiffMatch[];
+		current?: number;
 	}
 
 	let {
@@ -46,7 +50,9 @@
 		dockTop,
 		onScrollExtent,
 		linkLines = false,
-		onQuoteLines
+		onQuoteLines,
+		matches,
+		current
 	}: Props = $props();
 
 	// parsed metadata only: raw text is dropped after parsing. a map, because
@@ -179,6 +185,20 @@
 		if (file) onQuoteLines?.(file.name, range);
 	};
 
+	export const search = (query: string): DiffMatch[] => {
+		const found: DiffMatch[] = [];
+		if (query === "") return found;
+		for (const file of diff.files) {
+			const parsed = entries.get(file.key);
+			if (!isOpen(file.key) || !parsed || !("hunks" in parsed)) continue;
+			found.push(
+				...findDiffMatches(file.key, diffRows(parsed), query, MATCH_LIMIT - found.length)
+			);
+			if (found.length >= MATCH_LIMIT) break;
+		}
+		return found;
+	};
+
 	export const resync = () => view?.resync();
 	jumpToAnchoredFile(jumpToFile);
 </script>
@@ -205,5 +225,7 @@
 		onLineSelected={linkLines ? selectLines : undefined}
 		onWantWhole={(key) => queue.whole(key)}
 		onQuoteLines={onQuoteLines && quoteLines}
+		{matches}
+		{current}
 	/>
 </div>

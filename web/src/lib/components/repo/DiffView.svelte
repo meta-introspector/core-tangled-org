@@ -11,6 +11,7 @@
 	import SquareSplitVertical from "$icon/square-split-vertical";
 	import FoldVertical from "$icon/fold-vertical";
 	import UnfoldVertical from "$icon/unfold-vertical";
+	import Search from "$icon/search";
 	import { prefersReducedMotion } from "svelte/motion";
 	import { MediaQuery } from "svelte/reactivity";
 	import { fade } from "svelte/transition";
@@ -43,6 +44,9 @@
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import ResizeHandle from "#lib/components/ui/ResizeHandle.svelte";
 	import { plural } from "#lib/format.ts";
+	import LineSearch from "#lib/components/lines/LineSearch.svelte";
+	import { Finder } from "#lib/components/lines/finder.svelte.ts";
+	import type { DiffMatch } from "#lib/components/lines/diff.ts";
 	import { tick, untrack } from "svelte";
 
 	interface Props {
@@ -126,7 +130,13 @@
 	let files = $state<{
 		jumpToFile: (path: string) => number | undefined;
 		resync: () => void;
+		search: (query: string) => DiffMatch[];
 	}>();
+	const finder = new Finder<DiffMatch>((query) => files?.search(query) ?? []);
+	const searchable = $derived((diff?.files.length ?? 0) > 0 && !error);
+	const onkeydown = (event: KeyboardEvent) => {
+		if (searchable) finder.onkeydown(event);
+	};
 	export const jumpToFile = (path: string): number | undefined => files?.jumpToFile(path);
 
 	const selectFromSheet = (path: string) => {
@@ -191,6 +201,8 @@
 		{/each}
 	</SegmentedControl>
 {/snippet}
+
+<svelte:window {onkeydown} />
 
 {#if loading && !diff}
 	<Bones
@@ -285,6 +297,13 @@
 							title={allOpen ? "Collapse all" : "Expand all"}
 							onclick={() => setAllOpen(!allOpen)}
 						/>
+						{#if searchable}
+							<Button
+								icon={Search}
+								title="Find in diff"
+								onclick={() => finder.show()}
+							/>
+						{/if}
 						<Toggle bind:checked={wrap} class="ml-auto pr-xs">Wrap</Toggle>
 					</div>
 				</div>
@@ -320,6 +339,15 @@
 						{/if}
 					</div>
 					<div class="flex items-center gap-xs">
+						{#if searchable}
+							<Button
+								icon={Search}
+								title="Find in diff"
+								onclick={() => finder.show()}
+								variant="ghost"
+								size="small"
+							/>
+						{/if}
 						<Button
 							icon={allOpen ? FoldVertical : UnfoldVertical}
 							title={allOpen ? "Collapse lines" : "Expand lines"}
@@ -337,6 +365,18 @@
 						{@render styleSwitch("small", iconOnlyNarrow)}
 					</div>
 				</div>
+				{#if finder.open && searchable}
+					<LineSearch
+						label="Find in diff"
+						bind:query={finder.query}
+						bind:input={finder.input}
+						total={finder.matches.length}
+						current={finder.current}
+						onstep={(delta) => finder.step(delta)}
+						onclose={() => finder.close()}
+						class="relative z-10 pb-xs"
+					/>
+				{/if}
 				{#if error}
 					<div
 						class="mb-xs flex min-h-32 items-center justify-center rounded-md border border-border-danger bg-background-danger-subtle p-md typography-paragraph-regular text-foreground-danger"
@@ -370,6 +410,8 @@
 								patchUrl={patchUrl ?? downloadUrls?.diff}
 								{linkLines}
 								{onQuoteLines}
+								matches={finder.matches}
+								current={finder.current}
 							/>
 						</div>
 					{/key}

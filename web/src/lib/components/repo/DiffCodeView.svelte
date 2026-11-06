@@ -29,6 +29,18 @@
 		reservedRows,
 		type DiffEntry
 	} from "#lib/components/repo/fileDiff.ts";
+	import {
+		clearHighlights,
+		paintHighlights,
+		textRange
+	} from "#lib/components/lines/highlight.ts";
+	import {
+		diffRows,
+		rowLine,
+		rowSide,
+		type DiffMatch,
+		type DiffRow
+	} from "#lib/components/lines/diff.ts";
 
 	export interface CodeViewApi {
 		scrollToFile: (key: string, range?: SelectedLineRange | null) => number | undefined;
@@ -61,6 +73,8 @@
 		onLineSelected?: (key: string, range: SelectedLineRange | null) => void;
 		onWantWhole?: (key: string) => boolean;
 		onQuoteLines?: (key: string, range: SelectedLineRange) => void;
+		matches?: DiffMatch[];
+		current?: number;
 	}
 
 	let {
@@ -78,7 +92,9 @@
 		onScrollExtent,
 		onLineSelected,
 		onWantWhole,
-		onQuoteLines
+		onQuoteLines,
+		matches = [],
+		current = -1
 	}: Props = $props();
 
 	const HEADER_HEIGHT = remToPx(2.25) + 2;
@@ -89,6 +105,7 @@
 	let frame: HTMLElement | undefined = $state();
 	let scroller: HTMLElement | undefined;
 	let contentHeight = $state(0);
+	let painted = $state(0);
 	let view: CodeView | undefined = $state.raw();
 	let initError = $state<string | undefined>();
 
@@ -295,6 +312,7 @@
 						);
 					}
 					paintSelection();
+					painted++;
 					if (!filled) {
 						filled = true;
 						requestContents();
@@ -380,6 +398,7 @@
 		return instance.subscribeToScroll(() => {
 			requestContents();
 			syncScroll();
+			painted++;
 		});
 	});
 
@@ -515,6 +534,112 @@
 	};
 
 	export const resync = () => syncScroll();
+
+	const rowsOf = (key: string): DiffRow[] | undefined => {
+		const parsed = entry(key);
+		return parsed && "hunks" in parsed ? diffRows(parsed) : undefined;
+	};
+
+	const rowElement = (key: string, row: DiffRow | undefined, side: SelectionSide) => {
+		const shadow = view?.getRenderedItems().find((rendered) => rendered.id === key)
+			?.element.shadowRoot;
+		if (!shadow || !row) return null;
+		if (diffStyle === "split") {
+			const column = rowLine(row, side) !== undefined ? side : rowSide(row);
+			return shadow.querySelector<HTMLElement>(
+				`[data-${column}] [data-line="${rowLine(row, column)}"]`
+			);
+		}
+		return row.addition === undefined
+			? shadow.querySelector<HTMLElement>(
+					`[data-line="${row.deletion}"][data-line-type="change-deletion"]`
+				)
+			: shadow.querySelector<HTMLElement>(
+					`[data-line="${row.addition}"]:not([data-line-type="change-deletion"])`
+				);
+	};
+
+	const matchesById = $derived.by(() => {
+		const grouped: Record<string, { match: DiffMatch; index: number }[]> = {};
+		matches.forEach((match, index) => (grouped[match.id] ??= []).push({ match, index }));
+		return grouped;
+	});
+
+	$effect(() => {
+		void painted;
+		const instance = view;
+		if (!instance || matches.length === 0) {
+			clearHighlights();
+			return;
+		}
+		const ranges: Range[] = [];
+		let active: Range | null = null;
+		for (const item of instance.getRenderedItems()) {
+			const rows = rowsOf(item.id);
+			if (!rows) continue;
+			for (const { match, index } of matchesById[item.id] ?? []) {
+				const row = rowElement(item.id, rows[match.row], match.side);
+				const range = row && textRange(row, match.start, match.end);
+				if (!range) continue;
+				ranges.push(range);
+				if (index === current) active = range;
+			}
+		}
+		paintHighlights(ranges, active);
+		return clearHighlights;
+	});
+
+	const visibleBounds = (): DOMRect | undefined => {
+		if (!scroller) return undefined;
+		const box = scroller.getBoundingClientRect();
+		const top = Math.max(box.top + HEADER_HEIGHT, 0);
+		const bottom = Math.min(box.bottom, window.innerHeight);
+		return new DOMRect(box.left, top, box.width, Math.max(0, bottom - top));
+	};
+
+	const onScreen = (element: HTMLElement | null): boolean => {
+		const bounds = visibleBounds();
+		if (!element || !bounds) return false;
+		const box = element.getBoundingClientRect();
+		return box.top >= bounds.top && box.bottom <= bounds.bottom;
+	};
+
+	const matchTop = (match: DiffMatch): number | undefined => {
+		const top = view?.getTopForItem(match.id);
+		const rendered = view?.getRenderedItems().find((item) => item.id === match.id);
+		if (top == null || rendered?.type !== "diff" || !scroller) return undefined;
+		const position = rendered.instance.getLinePosition(match.line, match.side);
+		if (!position) return undefined;
+		return Math.max(
+			0,
+			Math.round(top + position.top - (scroller.clientHeight - position.height) / 2)
+		);
+	};
+
+	const nextFrame = () => new Promise((done) => requestAnimationFrame(done));
+
+	const revealMatch = async (match: DiffMatch) => {
+		for (let attempt = 0; attempt < 4; attempt++) {
+			if (onScreen(rowElement(match.id, rowsOf(match.id)?.[match.row], match.side))) return;
+			const top = matchTop(match);
+			if (top !== undefined) {
+				scrollToOffset(top);
+				return;
+			}
+			scrollToFile(match.id);
+			await nextFrame();
+			await nextFrame();
+		}
+	};
+
+	let revealed: DiffMatch | undefined;
+
+	$effect(() => {
+		const match = matches[current];
+		if (!view || !match || match === revealed) return;
+		revealed = match;
+		void revealMatch(match);
+	});
 </script>
 
 {#if initError}
