@@ -1,5 +1,24 @@
-import { describe, expect, it } from "vitest";
-import { recommendUsers } from "#lib/components/ui/markdownSuggestions.ts";
+import { describe, expect, it, vi } from "vitest";
+import type { BobbinContext } from "#lib/api/client.ts";
+import { loadTickets, recommendUsers } from "#lib/components/ui/markdownSuggestions.ts";
+
+const record = (collection: string, rkey: string, createdAt: string) => ({
+	uri: `at://did:plc:owner/${collection}/${rkey}`,
+	state: "open",
+	value: { title: { text: `ticket ${rkey}` }, createdAt }
+});
+
+vi.mock("#lib/api/issue.ts", () => ({
+	listIssues: vi.fn(async () => ({
+		items: [record("sh.tangled.repo.issue", "12", "2026-01-01T00:00:00Z")]
+	}))
+}));
+
+vi.mock("#lib/api/records.ts", () => ({
+	listPulls: vi.fn(async () => ({
+		items: [record("sh.tangled.repo.pull", "34", "2026-01-02T00:00:00Z")]
+	}))
+}));
 
 const person = (n: number) => ({ did: `did:plc:${n}`, handle: `user${n}.test` });
 
@@ -37,5 +56,18 @@ describe("recommendUsers", () => {
 
 	it("inserts a mention with a trailing space", () => {
 		expect(recommendUsers([person(7)], undefined)[0].insert).toBe("@user7.test ");
+	});
+});
+
+describe("loadTickets", () => {
+	it("links each ticket by its number", async () => {
+		const tickets = await loadTickets({} as BobbinContext, {
+			did: "did:plc:repo",
+			url: "/alice.test/repo"
+		});
+		expect(tickets.map((ticket) => ticket.insert)).toEqual([
+			"[#34](/alice.test/repo/pulls/34) ",
+			"[#12](/alice.test/repo/issues/12) "
+		]);
 	});
 });
