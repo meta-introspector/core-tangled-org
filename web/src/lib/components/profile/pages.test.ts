@@ -561,9 +561,28 @@ describe("fetchProfileActivity", () => {
 					{
 						start: "2026-09-01T00:00:00Z",
 						commits: 3,
+						commitRepos: [
+							{
+								repo: {
+									uri: "at://did:plc:bob/sh.tangled.repo/target",
+									did: "did:plc:target",
+									ownerDid: "did:plc:bob",
+									ownerHandle: "bob.test",
+									name: "target"
+								},
+								commits: 3,
+								recent: [
+									{
+										sha: "9a925efef6a0e6dfcd2d4317b4a1eee8752928b8",
+										subject: "Fix ref sync"
+									}
+								]
+							}
+						],
 						repos: [
 							{
 								kind: "created",
+								description: "Current work",
 								repo: {
 									uri: "at://did:plc:alice/sh.tangled.repo/current",
 									did: "did:plc:current",
@@ -605,6 +624,7 @@ describe("fetchProfileActivity", () => {
 					{
 						start: "2026-08-01T00:00:00Z",
 						commits: 0,
+						commitRepos: [],
 						repos: [
 							{
 								kind: "forked",
@@ -623,6 +643,7 @@ describe("fetchProfileActivity", () => {
 					{
 						start: "2026-03-01T00:00:00Z",
 						commits: 0,
+						commitRepos: [],
 						repos: [],
 						issues: [
 							{
@@ -662,14 +683,42 @@ describe("fetchProfileActivity", () => {
 		expect(activity.truncated).toBe(true);
 		expect(activity.months[0].commits).toBe(3);
 		expect(activity.months[0].repos).toMatchObject([
-			{ name: "current", ownerHandle: "alice.test", forked: false }
+			{
+				name: "current",
+				ownerHandle: "alice.test",
+				forked: false,
+				description: "Current work"
+			}
 		]);
+		expect(activity.months[0].commitRepos).toEqual([
+			{
+				repo: {
+					repoDid: "did:plc:target",
+					ownerDid: "did:plc:bob",
+					ownerHandle: "bob.test",
+					name: "target"
+				},
+				commits: 3,
+				recent: [
+					{
+						sha: "9a925efef6a0e6dfcd2d4317b4a1eee8752928b8",
+						subject: "Fix ref sync"
+					}
+				]
+			}
+		]);
+		expect(activity.months[1].commitRepos).toEqual([]);
 		expect(activity.months[1].repos).toMatchObject([{ name: "fork", forked: true }]);
 		expect(activity.months[0].issues).toMatchObject([
 			{
 				rkey: "open",
 				state: "open",
-				repo: { repoDid: "did:plc:target", ownerHandle: "did:plc:bob", name: "target" }
+				repo: {
+					repoDid: "did:plc:target",
+					ownerDid: "did:plc:bob",
+					ownerHandle: "did:plc:bob",
+					name: "target"
+				}
 			}
 		]);
 		expect(activity.months[0].pulls).toMatchObject([{ rkey: "merged", state: "merged" }]);

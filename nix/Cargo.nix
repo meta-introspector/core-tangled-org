@@ -21353,6 +21353,11 @@ rec {
             packageId = "bobbin-runtime";
           }
           {
+            name = "chrono";
+            packageId = "chrono";
+            features = [ "serde" ];
+          }
+          {
             name = "gix";
             packageId = "gix";
             features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
@@ -21420,11 +21425,6 @@ rec {
           }
         ];
         devDependencies = [
-          {
-            name = "chrono";
-            packageId = "chrono";
-            features = [ "serde" ];
-          }
           {
             name = "tempfile";
             packageId = "tempfile";
