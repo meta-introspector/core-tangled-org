@@ -630,6 +630,7 @@ const activityRepoRef = (
 	profileHandle: ActorIdentifier
 ): ActivityRepoRef => ({
 	repoDid: repo.did ?? "",
+	ownerDid: repo.ownerDid,
 	ownerHandle:
 		repo.ownerDid === profileDid
 			? profileHandle
@@ -657,9 +658,15 @@ export const fetchProfileActivity = async (
 				{
 					monthsAgo,
 					commits: Math.max(0, month.commits),
+					commitRepos: month.commitRepos.map((item) => ({
+						repo: activityRepoRef(item.repo, did, profileHandle),
+						commits: item.commits,
+						recent: item.recent
+					})),
 					repos: month.repos.map((item) => ({
 						...activityRepoRef(item.repo, did, profileHandle),
-						forked: item.kind === "forked"
+						forked: item.kind === "forked",
+						description: item.description
 					})),
 					issues: month.issues.map((item) => ({
 						uri: item.uri,

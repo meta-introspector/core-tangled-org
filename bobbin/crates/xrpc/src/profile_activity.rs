@@ -7,8 +7,8 @@ use bobbin_types::edges::{
 };
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
 use bobbin_types::org_tangled::actor::get_profile_activity::{
-    ActivityMonth, GetProfileActivityOutput, IssueActivity, PullActivity, RepoActivity,
-    RepoActivityKind, RepoRef,
+    ActivityMonth, CommitActivity, CommitRepoActivity, GetProfileActivityOutput, IssueActivity,
+    PullActivity, RepoActivity, RepoActivityKind, RepoRef,
 };
 use bobbin_types::org_tangled::repo::manifest::{Manifest, ManifestRecord};
 use bobbin_types::org_tangled::track::ticket::{Ticket, TicketRecord, TicketTitle};
@@ -21,7 +21,7 @@ use serde::Deserialize;
 
 use crate::{
     AppState, XrpcError, XrpcQuery, authority_did,
-    commit_stats::month_number,
+    commit_stats::{CommitStats, RepoCommits, month_number},
     fetch,
     view::{build_profile_basic, manifest_uri},
 };
@@ -49,6 +49,7 @@ enum RawActivity {
         months_ago: usize,
         repo: RepoRef<DefaultStr>,
         kind: RepoActivityKind<DefaultStr>,
+        description: Option<DefaultStr>,
     },
     Issue {
         months_ago: usize,
@@ -78,7 +79,7 @@ pub(crate) async fn get_profile_activity(
     }
     let _permit = state.heavy_permit()?;
     let now = Utc::now();
-    let commit_counts = state
+    let commit_stats = state
         .commit_stats_cache
         .get(state.mirror.clone(), &query.actor);
     let (skeleton, truncated) = collect_skeleton(&state.edges, &query.actor, now, months);
@@ -89,7 +90,7 @@ pub(crate) async fn get_profile_activity(
     )
     .buffered(HYDRATE_CONCURRENCY)
     .collect::<Vec<_>>();
-    let (commit_counts, hydrated) = tokio::join!(commit_counts, hydration);
+    let (commit_stats, hydrated) = tokio::join!(commit_stats, hydration);
 
     let mut activity = Vec::with_capacity(hydrated.len());
     for item in hydrated {
@@ -101,7 +102,7 @@ pub(crate) async fn get_profile_activity(
         }
     }
 
-    let months = assemble_months(&state, activity, &commit_counts, now, months).await;
+    let months = assemble_months(&state, activity, &commit_stats, now, months).await;
     Ok(Json(GetProfileActivityOutput {
         months,
         truncated,
@@ -198,6 +199,7 @@ async fn hydrate_activity(
                     months_ago: item.months_ago,
                     repo,
                     kind,
+                    description: record.description.clone(),
                 })
             }
             Some(TicketRecord::NSID) => {
@@ -245,10 +247,12 @@ async fn hydrate_activity(
 async fn assemble_months(
     state: &AppState,
     activity: Vec<RawActivity>,
-    commit_counts: &BTreeMap<i32, i64>,
+    commit_stats: &CommitStats,
     now: DateTime<Utc>,
     count: u32,
 ) -> Vec<ActivityMonth<DefaultStr>> {
+    let current_month = month_number(now);
+    let window = (current_month - (count as i32 - 1))..=current_month;
     let mut refs = HashMap::<String, RepoRef<DefaultStr>>::new();
     let mut targets = BTreeMap::<String, Did<DefaultStr>>::new();
     for item in &activity {
@@ -263,6 +267,13 @@ async fn assemble_months(
             && !refs.contains_key(repo_did.as_ref())
         {
             targets.insert(repo_did.to_string(), repo_did.clone());
+        }
+    }
+    for (_, month) in commit_stats.range(window) {
+        for repo in &month.repos {
+            if !refs.contains_key(repo.repo.as_ref()) {
+                targets.insert(repo.repo.to_string(), repo.repo.clone());
+            }
         }
     }
 
@@ -284,13 +295,15 @@ async fn assemble_months(
         }
     }
 
-    let current_month = month_number(now);
     let mut months = (0..count)
         .map(|months_ago| {
             let month = current_month - months_ago as i32;
+            let stats = commit_stats.get(&month);
             ActivityMonth {
                 start: Datetime::from(month_start(month).fixed_offset()),
-                commits: commit_counts.get(&month).copied().unwrap_or(0),
+                commits: stats.map_or(0, |stats| stats.commits),
+                commit_repos: stats
+                    .map_or_else(Vec::new, |stats| commit_repos(&stats.repos, &refs)),
                 repos: Vec::new(),
                 issues: Vec::new(),
                 pulls: Vec::new(),
@@ -305,9 +318,11 @@ async fn assemble_months(
                 months_ago,
                 repo,
                 kind,
+                description,
             } => months[months_ago].repos.push(RepoActivity {
                 repo,
                 kind,
+                description,
                 extra_data: None,
             }),
             RawActivity::Issue {
@@ -356,6 +371,31 @@ async fn assemble_months(
             || !month.pulls.is_empty()
     });
     months
+}
+
+fn commit_repos(
+    repos: &[RepoCommits],
+    refs: &HashMap<String, RepoRef<DefaultStr>>,
+) -> Vec<CommitRepoActivity<DefaultStr>> {
+    repos
+        .iter()
+        .filter_map(|repo| {
+            Some(CommitRepoActivity {
+                repo: refs.get(repo.repo.as_ref())?.clone(),
+                commits: repo.commits,
+                recent: repo
+                    .recent
+                    .iter()
+                    .map(|commit| CommitActivity {
+                        sha: DefaultStr::from(commit.sha.as_str()),
+                        subject: DefaultStr::from(commit.subject.as_str()),
+                        extra_data: None,
+                    })
+                    .collect(),
+                extra_data: None,
+            })
+        })
+        .collect()
 }
 
 async fn repo_ref_by_did(

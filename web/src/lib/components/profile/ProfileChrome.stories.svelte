@@ -89,8 +89,10 @@
 			return {
 				monthsAgo,
 				commits: month.commits,
+				commitRepos: [],
 				repos: Array.from({ length: month.repos }, (_, repo) => ({
 					repoDid: `did:plc:repo-${monthsAgo}-${repo}`,
+					ownerDid: identity.did,
 					ownerHandle: identity.handle,
 					name: `${["knot", "spindle", "bobbin"][repo % 3]}-${monthsAgo}${repo}`,
 					forked: repo % 3 === 2
@@ -100,14 +102,24 @@
 					rkey: `3mi${monthsAgo}${issue}`,
 					title: "Knot mirror drops refs after a force push",
 					state: issue % 3 === 0 ? ("closed" as const) : ("open" as const),
-					repo: { repoDid: "did:plc:core", ownerHandle: "tangled.org", name: "core" }
+					repo: {
+						repoDid: "did:plc:core",
+						ownerDid: "did:plc:tangled",
+						ownerHandle: "tangled.org",
+						name: "core"
+					}
 				})),
 				pulls: Array.from({ length: month.pulls }, (_, pull) => ({
 					uri: `at://${identity.did}/sh.tangled.repo.pull/3mp${monthsAgo}${pull}`,
 					rkey: `3mp${monthsAgo}${pull}`,
 					title: "Derive activity geometry from the measured width",
 					state: pull % 4 === 3 ? ("open" as const) : ("merged" as const),
-					repo: { repoDid: "did:plc:core", ownerHandle: "tangled.org", name: "core" }
+					repo: {
+						repoDid: "did:plc:core",
+						ownerDid: "did:plc:tangled",
+						ownerHandle: "tangled.org",
+						name: "core"
+					}
 				}))
 			};
 		}),

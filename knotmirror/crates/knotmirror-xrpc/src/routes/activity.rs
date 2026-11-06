@@ -2,15 +2,17 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse as _, Response};
+use chrono::NaiveDate;
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
 use jacquard_common::types::string::Datetime;
-use knotmirror_db::{ACTIVITY_MONTHS, MonthWindow};
+use knotmirror_db::{ACTIVITY_MONTHS, MonthWindow, RecentCommit, RepoCommitCount};
 use knotmirror_types::now_us;
 use lexicons::sh_tangled::git::temp2::get_commit_stats;
 
 use crate::{AppState, error::XrpcError};
 
 const DEFAULT_MONTHS: i64 = 7;
+const RECENT_PER_REPO: i64 = 5;
 
 pub(crate) async fn get_commit_stats(
     State(state): State<AppState>,
@@ -30,22 +32,61 @@ pub(crate) async fn get_commit_stats(
         .committers
         .resolve(&state.http, &*state.clock, &args.actor)
         .await;
-    let counts = state
-        .db
-        .commit_counts(&committers, window.since, window.before, i64::from(months))
-        .await
-        .map_err(|e| XrpcError::Internal(e.to_string()))?;
+    let internal = |e: knotmirror_db::DbError| XrpcError::Internal(e.to_string());
+    let (counts, repo_counts, recent) = tokio::try_join!(
+        state
+            .db
+            .commit_counts(&committers, window.since, window.before, i64::from(months)),
+        state
+            .db
+            .repo_commit_counts(&committers, window.since, window.before),
+        state
+            .db
+            .recent_commits(&committers, window.since, window.before, RECENT_PER_REPO),
+    )
+    .map_err(internal)?;
     Ok(XrpcResponse(get_commit_stats::GetCommitStatsOutput {
         months: counts
             .into_iter()
             .map(|(month, commits)| get_commit_stats::Month {
                 commits,
                 start: Datetime::new(month.and_time(Default::default()).and_utc().fixed_offset()),
+                repos: month_repos(month, &repo_counts, &recent),
                 extra_data: Default::default(),
             })
             .collect(),
         extra_data: Default::default(),
     }))
+}
+
+fn month_repos(
+    month: NaiveDate,
+    counts: &[RepoCommitCount],
+    recent: &[RecentCommit],
+) -> Vec<get_commit_stats::RepoCommits> {
+    counts
+        .iter()
+        .filter(|count| count.month == month)
+        .map(|count| get_commit_stats::RepoCommits {
+            repo: count.repo.clone(),
+            commits: count.commits,
+            recent: recent
+                .iter()
+                .filter(|commit| commit.month == month && commit.repo == count.repo)
+                .map(|commit| get_commit_stats::Commit {
+                    sha: commit
+                        .oid
+                        .iter()
+                        .map(|byte| format!("{byte:02x}"))
+                        .collect::<String>()
+                        .into(),
+                    subject: commit.subject.as_str().into(),
+                    extra_data: Default::default(),
+                })
+                .collect(),
+            extra_data: Default::default(),
+        })
+        .collect()
 }
 
 pub(crate) async fn did_document(State(state): State<AppState>) -> Response {
@@ -256,8 +297,14 @@ mod tests {
         let current = window.before - Months::new(1);
         let commit = |oid: u8, committer: &str, months_back| CommitActivity {
             oid: vec![oid; 20],
+            repo: Did::new_static("did:plc:repo").unwrap(),
             committer: committer.to_owned(),
+            committed_at: (current - Months::new(months_back))
+                .and_hms_opt(0, 0, oid.into())
+                .unwrap()
+                .and_utc(),
             month: current - Months::new(months_back),
+            subject: format!("commit {oid}"),
         };
         db.save_commit_activity(&[
             commit(1, ACTOR, 0),
@@ -273,6 +320,20 @@ mod tests {
         [start(0), start(1)]
     }
 
+    fn repo(oids: &[u8]) -> Value {
+        json!({
+            "repo": "did:plc:repo",
+            "commits": oids.len(),
+            "recent": oids
+                .iter()
+                .map(|oid| json!({
+                    "sha": format!("{oid:02x}").repeat(20),
+                    "subject": format!("commit {oid}"),
+                }))
+                .collect::<Vec<_>>(),
+        })
+    }
+
     #[tokio::test]
     async fn stats_count_the_did_and_verified_emails() {
         let Some(db) = test_db().await else { return };
@@ -284,8 +345,8 @@ mod tests {
         assert_eq!(
             body,
             json!({"months": [
-                {"start": this_month, "commits": 2},
-                {"start": last_month, "commits": 1},
+                {"start": this_month, "commits": 2, "repos": [repo(&[2, 1])]},
+                {"start": last_month, "commits": 1, "repos": [repo(&[3])]},
             ]})
         );
 
@@ -304,7 +365,9 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(
             body,
-            json!({"months": [{"start": this_month, "commits": 1}]})
+            json!({"months": [
+                {"start": this_month, "commits": 1, "repos": [repo(&[1])]},
+            ]})
         );
     }
 

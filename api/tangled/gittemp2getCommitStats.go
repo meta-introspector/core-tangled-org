@@ -14,10 +14,18 @@ const (
 	GitTemp2GetCommitStatsNSID = "sh.tangled.git.temp2.getCommitStats"
 )
 
+// GitTemp2GetCommitStats_Commit is a "commit" in the sh.tangled.git.temp2.getCommitStats schema.
+type GitTemp2GetCommitStats_Commit struct {
+	Sha     string `json:"sha" cborgen:"sha"`
+	Subject string `json:"subject" cborgen:"subject"`
+}
+
 // GitTemp2GetCommitStats_Month is a "month" in the sh.tangled.git.temp2.getCommitStats schema.
 type GitTemp2GetCommitStats_Month struct {
 	// commits: Commits attributed to the actor during this month.
 	Commits int64 `json:"commits" cborgen:"commits"`
+	// repos: Repos the actor committed to this month, busiest first.
+	Repos []*GitTemp2GetCommitStats_RepoCommits `json:"repos" cborgen:"repos"`
 	// start: Start of this UTC calendar month.
 	Start string `json:"start" cborgen:"start"`
 }
@@ -25,6 +33,15 @@ type GitTemp2GetCommitStats_Month struct {
 // GitTemp2GetCommitStats_Output is the output of a sh.tangled.git.temp2.getCommitStats call.
 type GitTemp2GetCommitStats_Output struct {
 	Months []*GitTemp2GetCommitStats_Month `json:"months" cborgen:"months"`
+}
+
+// GitTemp2GetCommitStats_RepoCommits is a "repoCommits" in the sh.tangled.git.temp2.getCommitStats schema.
+type GitTemp2GetCommitStats_RepoCommits struct {
+	Commits int64 `json:"commits" cborgen:"commits"`
+	// recent: Most recent commits in this repo during the month.
+	Recent []*GitTemp2GetCommitStats_Commit `json:"recent" cborgen:"recent"`
+	// repo: DID of the repo the commits were first seen in.
+	Repo string `json:"repo" cborgen:"repo"`
 }
 
 // GitTemp2GetCommitStats calls the XRPC method "sh.tangled.git.temp2.getCommitStats".
