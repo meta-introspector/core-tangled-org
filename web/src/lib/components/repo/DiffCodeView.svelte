@@ -288,7 +288,11 @@
 					for (const id of [...headers.keys()]) if (!live.has(id)) dropHeader(id);
 					for (const rendered of items) {
 						if (!headers.has(rendered.id)) mountHeader(rendered);
-						rendered.element.toggleAttribute("data-pending", !entry(rendered.id));
+						const file = files.find((candidate) => candidate.key === rendered.id);
+						rendered.element.toggleAttribute(
+							"data-pending",
+							!entry(rendered.id) && !(file && noteOf(file))
+						);
 					}
 					paintSelection();
 					if (!filled) {
