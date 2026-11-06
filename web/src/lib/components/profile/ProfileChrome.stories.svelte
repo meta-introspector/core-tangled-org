@@ -107,7 +107,11 @@
 						ownerDid: "did:plc:tangled",
 						ownerHandle: "tangled.org",
 						name: "core"
-					}
+					},
+					commentCount: (monthsAgo * 4 + issue * 3) % 9,
+					createdAt: new Date(
+						Date.UTC(2026, 9 - monthsAgo, 22 - issue * 2, 13)
+					).toISOString()
 				})),
 				pulls: Array.from({ length: month.pulls }, (_, pull) => ({
 					uri: `at://${identity.did}/sh.tangled.repo.pull/3mp${monthsAgo}${pull}`,
@@ -119,7 +123,9 @@
 						ownerDid: "did:plc:tangled",
 						ownerHandle: "tangled.org",
 						name: "core"
-					}
+					},
+					commentCount: (monthsAgo * 3 + pull * pull) % 12,
+					createdAt: new Date(Date.UTC(2026, 9 - monthsAgo, 26 - pull, 16)).toISOString()
 				}))
 			};
 		}),
@@ -131,7 +137,7 @@
 			canvas.getByRole("heading", { name: `${identity.handle} ${profile.pronouns}` })
 		).toBeVisible();
 		await expect(canvas.getByRole("heading", { name: "Activity" })).toBeVisible();
-		await expect(canvas.getByText("1.3k")).toHaveTextContent("1.3k commits");
+		await expect(canvas.getByText("1.3k commits")).toBeVisible();
 		await expect(canvas.getByRole("heading", { name: "Pinned repositories" })).toBeVisible();
 	};
 	const organizationOverview = async ({ canvas }: PlayContext) => {

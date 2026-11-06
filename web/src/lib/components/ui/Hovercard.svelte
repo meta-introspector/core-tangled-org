@@ -232,7 +232,14 @@
 	>
 		{#if mounted}
 			<div {@attach popoverResize}>
-				{@render content()}
+				<svelte:boundary>
+					{@render content()}
+					{#snippet failed()}
+						<p class="typography-paragraph-small text-foreground-muted">
+							Couldn't show this preview.
+						</p>
+					{/snippet}
+				</svelte:boundary>
 			</div>
 		{/if}
 	</div>
