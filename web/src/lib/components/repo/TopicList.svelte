@@ -51,16 +51,16 @@
 {#snippet chip(topic: string)}
 	<a
 		href={searchHref(topic)}
-		class="inline-flex no-underline hover:no-underline hover:opacity-80"
+		class="inline-flex max-w-full no-underline hover:no-underline hover:opacity-80"
 	>
-		<Tag data-testid="topicChip" data-topic={topic} color="muted">{topic}</Tag>
+		<Tag data-testid="topicChip" data-topic={topic} color="muted" truncate>{topic}</Tag>
 	</a>
 {/snippet}
 
 {#if topics.length}
 	<div class="relative min-w-0" bind:clientWidth={containerWidth}>
 		<div
-			class="pointer-events-none invisible absolute inset-x-0 top-0 flex items-center gap-2xs"
+			class="pointer-events-none invisible absolute inset-x-0 top-0 flex items-center gap-2xs overflow-hidden"
 			aria-hidden="true"
 		>
 			{#each topics as topic, i (topic)}
