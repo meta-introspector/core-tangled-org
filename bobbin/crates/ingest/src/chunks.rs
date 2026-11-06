@@ -1,5 +1,4 @@
 use std::collections::VecDeque;
-use std::io::{BufRead, Read as _};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -156,9 +155,7 @@ async fn apply(
     .map_err(|e| e.to_string())?
 }
 
-/// the $type of the dag-cbor header after the STAR magic
 const STAR_TYPE: &str = "systems.gaze.hydrant.streamChunk";
-const STAR_MAGIC: [u8; 4] = [0x2a, 0x6c, 0x01, 0x00];
 
 #[derive(Deserialize)]
 struct Header<'a> {
@@ -191,15 +188,9 @@ pub fn chunk_frames(
 ) -> Result<impl Iterator<Item = Result<HydrantFrame, String>>, String> {
     let decoder =
         zstd::stream::read::Decoder::new(std::io::Cursor::new(body)).map_err(|e| e.to_string())?;
-    let mut star = std::io::BufReader::new(decoder);
-    let mut magic = [0; 4];
-    star.read_exact(&mut magic).map_err(|e| e.to_string())?;
-    if magic != STAR_MAGIC {
-        return Err("not a STAR".to_owned());
-    }
-    let len = varint(&mut star)?.ok_or("a STAR without a header")?;
-    let meta = read_len(&mut star, len)?;
-    let header: Header = serde_ipld_dagcbor::from_slice(&meta).map_err(|e| e.to_string())?;
+    let mut star =
+        dasl_star::Reader::new(std::io::BufReader::new(decoder)).map_err(|e| e.to_string())?;
+    let header: Header = serde_ipld_dagcbor::from_slice(star.meta()).map_err(|e| e.to_string())?;
     if (header.kind, header.stream, header.first, header.last) != (STAR_TYPE, stream, first, last) {
         return Err(format!(
             "a chunk of {} {} {}..={}, not the one listed",
@@ -209,54 +200,21 @@ pub fn chunk_frames(
     let mut next = first;
     Ok(std::iter::from_fn(move || {
         let pair = (|| {
-            let Some(len) = varint(&mut star)? else {
+            let Some((key, value)) = star.next_pair().map_err(|e| e.to_string())? else {
                 return Ok(None);
             };
-            let key = read_len(&mut star, len)?;
-            let id = <[u8; 8]>::try_from(key.as_slice())
+            let id = <[u8; 8]>::try_from(key)
                 .map(u64::from_be_bytes)
                 .map_err(|_| "a key that isn't an id")?;
             if !(next..=last).contains(&id) {
                 return Err(format!("id {id} out of order"));
             }
             next = id + 1;
-            let len = varint(&mut star)?.ok_or("a key without a value")?;
-            let value = read_len(&mut star, len)?;
-            let event = serde_ipld_dagcbor::from_slice(&value).map_err(|e| e.to_string())?;
+            let event = serde_ipld_dagcbor::from_slice(value).map_err(|e| e.to_string())?;
             Ok(Some(stream_frame(id, event)))
         })();
         pair.transpose()
     }))
-}
-
-fn varint(r: &mut impl BufRead) -> Result<Option<u64>, String> {
-    if r.fill_buf().map_err(|e| e.to_string())?.is_empty() {
-        return Ok(None);
-    }
-    let mut n = 0;
-    for shift in (0..63).step_by(7) {
-        let mut byte = [0];
-        r.read_exact(&mut byte).map_err(|e| e.to_string())?;
-        n |= u64::from(byte[0] & 0x7f) << shift;
-        if byte[0] & 0x80 == 0 {
-            if byte[0] == 0 && shift > 0 {
-                return Err("a varint with a trailing zero byte".to_owned());
-            }
-            return Ok(Some(n));
-        }
-    }
-    Err("a varint past 9 bytes".to_owned())
-}
-
-fn read_len(r: &mut impl BufRead, len: u64) -> Result<Vec<u8>, String> {
-    let mut out = Vec::new();
-    r.take(len)
-        .read_to_end(&mut out)
-        .map_err(|e| e.to_string())?;
-    if out.len() as u64 != len {
-        return Err("a STAR cut short".to_owned());
-    }
-    Ok(out)
 }
 
 fn stream_frame(id: u64, frame: ChunkEvent<'_>) -> HydrantFrame {
@@ -292,14 +250,7 @@ fn body_cid(body: &[u8]) -> IpldCid {
 
 #[cfg(test)]
 pub(crate) fn star_chunk(stream: &str, first: u64, last: u64, events: &[(u64, Vec<u8>)]) -> Bytes {
-    let varint = |out: &mut Vec<u8>, mut n: u64| {
-        while n >= 0x80 {
-            out.push(n as u8 | 0x80);
-            n >>= 7;
-        }
-        out.push(n as u8);
-    };
-    let meta = serde_ipld_dagcbor::to_vec(&ipld_core::ipld::Ipld::Map(
+    let meta = ipld_core::ipld::Ipld::Map(
         [
             ("$type", ipld_core::ipld::Ipld::String(STAR_TYPE.to_owned())),
             ("stream", ipld_core::ipld::Ipld::String(stream.to_owned())),
@@ -309,17 +260,13 @@ pub(crate) fn star_chunk(stream: &str, first: u64, last: u64, events: &[(u64, Ve
         .into_iter()
         .map(|(k, v)| (k.to_owned(), v))
         .collect(),
-    ))
-    .unwrap();
-    let mut star = STAR_MAGIC.to_vec();
-    varint(&mut star, meta.len() as u64);
-    star.extend(meta);
+    );
+    let mut star = Vec::new();
+    dasl_star::write_header(&mut star, &meta).unwrap();
     for (id, value) in events {
-        varint(&mut star, 8);
-        star.extend(id.to_be_bytes());
-        varint(&mut star, value.len() as u64);
-        star.extend(value);
+        dasl_star::write_pair(&mut star, &id.to_be_bytes(), value).unwrap();
     }
+    dasl_star::write_end(&mut star).unwrap();
     Bytes::from(zstd::encode_all(star.as_slice(), 3).unwrap())
 }
 
@@ -410,13 +357,13 @@ mod tests {
     }
 
     #[test]
-    fn varints_are_read_as_star_says() {
-        let read = |bytes: &[u8]| varint(&mut std::io::Cursor::new(bytes));
-        assert_eq!(read(&[]), Ok(None));
-        assert_eq!(read(&[0x00]), Ok(Some(0)));
-        assert_eq!(read(&[0xac, 0x02]), Ok(Some(300)));
-        assert!(read(&[0x80, 0x00]).is_err());
-        assert!(read(&[0x80]).is_err());
-        assert!(read(&[0xff; 10]).is_err());
+    fn a_chunk_cut_short_of_its_end_is_refused() {
+        let body = serde_ipld_dagcbor::to_vec(&Ipld::Map(BTreeMap::new())).unwrap();
+        let whole = star_chunk("s1", 0, 3, &[(1, event(&body, None))]);
+        assert_eq!(frames(whole.clone(), 0, 3).unwrap().len(), 1);
+        let mut star = zstd::decode_all(whole.as_ref()).unwrap();
+        assert_eq!(star.pop(), Some(0x00));
+        let cut = Bytes::from(zstd::encode_all(star.as_slice(), 3).unwrap());
+        assert!(frames(cut, 0, 3).is_err());
     }
 }

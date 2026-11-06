@@ -866,6 +866,7 @@ dependencies = [
  "bytes",
  "chrono",
  "criterion",
+ "dasl-star",
  "futures",
  "http",
  "ipld-core",
@@ -1921,6 +1922,17 @@ dependencies = [
  "lock_api",
  "once_cell",
  "parking_lot_core",
+]
+
+[[package]]
+name = "dasl-star"
+version = "0.1.0"
+source = "git+https://tangled.org/ptr.pet/hydrant?branch=main#f27b93e1f55b8af5e8a3363ede19f35bd34c7510"
+dependencies = [
+ "ipld-core",
+ "serde",
+ "serde_ipld_dagcbor",
+ "thiserror 2.0.18",
 ]
 
 [[package]]

@@ -3467,6 +3467,10 @@ rec {
             features = [ "serde" ];
           }
           {
+            name = "dasl-star";
+            packageId = "dasl-star";
+          }
+          {
             name = "futures";
             packageId = "futures";
           }
@@ -6960,6 +6964,44 @@ rec {
           "typesize" = [ "dep:typesize" ];
         };
         resolvedDefaultFeatures = [ "raw-api" ];
+      };
+      "dasl-star" = rec {
+        crateName = "dasl-star";
+        version = "0.1.0";
+        edition = "2024";
+        workspace_member = null;
+        src = pkgs.fetchgit {
+          url = "https://tangled.org/ptr.pet/hydrant";
+          rev = "f27b93e1f55b8af5e8a3363ede19f35bd34c7510";
+          sha256 = "1mxs7z8xqlcqmrvq3kvpdvkhxq6z5jp6sxghly1hk70n3a63gwyk";
+        };
+        libName = "dasl_star";
+        dependencies = [
+          {
+            name = "ipld-core";
+            packageId = "ipld-core";
+          }
+          {
+            name = "serde";
+            packageId = "serde";
+          }
+          {
+            name = "serde_ipld_dagcbor";
+            packageId = "serde_ipld_dagcbor";
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror 2.0.18";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "serde";
+            packageId = "serde";
+            features = [ "derive" ];
+          }
+        ];
+
       };
       "data-encoding" = rec {
         crateName = "data-encoding";
