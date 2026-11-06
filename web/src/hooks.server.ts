@@ -1,8 +1,9 @@
 import { isDid, isHandle } from "@atcute/lexicons/syntax";
 import { redirect, type RequestEvent } from "@sveltejs/kit";
-import type { Handle, HandleFetch, ServerInit } from "@sveltejs/kit/hooks";
+import type { Handle, HandleFetch, HandleServerError, ServerInit } from "@sveltejs/kit/hooks";
 import { Agent, Client, Pool, setGlobalDispatcher } from "undici";
-import { createBobbinClient } from "#lib/api/client.ts";
+import { ClientResponseError, createBobbinClient } from "#lib/api/client.ts";
+import { errorMessage, httpStatusFor } from "#lib/api/load.ts";
 import { resolveRepoByRepoDid } from "#lib/api/repo.ts";
 import { signAvatarSrcs } from "#lib/server/avatar.ts";
 import { getConfig } from "#lib/server/config.ts";
@@ -133,6 +134,24 @@ export const handleFetch: HandleFetch = async ({ request, fetch }) => {
 		throw error;
 	} finally {
 		clearTimeout(timer);
+	}
+};
+
+export const handleError: HandleServerError = ({ kind, error, issues }) => {
+	if (kind === "validation") {
+		console.error("Remote function schema validation failed:", issues);
+		return;
+	}
+	if (kind !== "unknown") return;
+	console.error(error);
+	if (error instanceof ClientResponseError) {
+		return { status: httpStatusFor(error), message: errorMessage(error) };
+	}
+	if (error instanceof DOMException && error.name === "AbortError") {
+		return {
+			status: 504,
+			message: "A service this page needs took too long to respond. Try again in a moment."
+		};
 	}
 };
 

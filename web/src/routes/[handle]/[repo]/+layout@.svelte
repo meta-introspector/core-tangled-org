@@ -13,7 +13,8 @@
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import repoRepoheaderFullMetadata from "#lib/bones/repo-repoheader--full-metadata.bones.json";
 	import repoRepochromeSkeletonFixture from "#lib/bones/repo-repochrome--skeleton-fixture.bones.json";
-	import Error from "#lib/components/ui/Error.svelte";
+	import EmptyState from "#lib/components/ui/EmptyState.svelte";
+	import OctagonAlert from "$icon/octagon-alert";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { repoCard } from "#lib/seo/og.ts";
@@ -101,9 +102,7 @@
 	);
 	const repoName = $derived(resolvedRepo?.name ?? decodeURIComponent(page.params.repo ?? ""));
 	const repoDesc = $derived(
-		markdownToText(
-			resolvedRepo?.description?.trim() || repoMeta?.description?.trim() || ""
-		)
+		markdownToText(resolvedRepo?.description?.trim() || repoMeta?.description?.trim() || "")
 	);
 	const repoTitle = $derived(`${repoName} by ${repoOwner} · Tangled`);
 	const repoDescription = $derived(
@@ -170,14 +169,36 @@
 			(page.route.id ?? "").includes("/pipelines/[pipeline]/workflow/")
 	);
 
-	// kit's HttpError is not an Error subclass, the message lives on body
-	const failureLabel = (cause: unknown): string => {
-		if (typeof cause === "object" && cause !== null) {
-			const httpMessage = (cause as { body?: { message?: unknown } }).body?.message;
-			if (typeof httpMessage === "string") return httpMessage;
-			if ("message" in cause && typeof cause.message === "string") return cause.message;
+	const GENERIC_MESSAGE = "Internal Error";
+
+	// kit's HttpError is not an Error subclass, the message lives on body. streamed
+	// rejections arrive as the plain { status, message } the server hook returned
+	const failureOf = (cause: unknown): { status?: number; message?: string } => {
+		if (typeof cause !== "object" || cause === null) return {};
+		const status =
+			"status" in cause && typeof cause.status === "number" ? cause.status : undefined;
+		const httpMessage = (cause as { body?: { message?: unknown } }).body?.message;
+		if (typeof httpMessage === "string") return { status, message: httpMessage };
+		if ("message" in cause && typeof cause.message === "string") {
+			return { status, message: cause.message };
 		}
-		return "Couldn't load this page";
+		return { status };
+	};
+
+	const failureReason = (cause: unknown): string => {
+		const { status, message } = failureOf(cause);
+		// a bare xrpc error code like "UpstreamFailed" means nothing to a reader
+		if (message && message !== GENERIC_MESSAGE && !/^[A-Z][A-Za-z]*$/.test(message)) {
+			return message;
+		}
+		switch (status) {
+			case 502:
+			case 503:
+			case 504:
+				return "A service this page needs is unavailable. Try again in a moment.";
+			default:
+				return "The server ran into an error. Try again in a moment.";
+		}
 	};
 
 	// an errored boundary stays failed across route changes until reset, and these stay plain
@@ -290,9 +311,15 @@
 			{@render children()}
 			{#snippet failed(cause: unknown, reset: () => void)}
 				{noteFailure(reset)}
-				<div class="px-md py-2xl">
-					<Error size="large" label={failureLabel(cause)} />
-				</div>
+				<EmptyState
+					icon={OctagonAlert}
+					message="Couldn't load this page"
+					messageDirection="vertical"
+				>
+					<span class="typography-paragraph-regular text-foreground-muted"
+						>{failureReason(cause)}</span
+					>
+				</EmptyState>
 			{/snippet}
 		</svelte:boundary>
 	{/key}
