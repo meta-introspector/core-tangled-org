@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "with input as (\n                   select distinct on (oid) oid, repo_did, committer, committed_at, month, subject\n                   from unnest($1::bytea[], $2::text[], $3::text[], $4::timestamptz[], $5::date[], $6::text[])\n                       as t(oid, repo_did, committer, committed_at, month, subject)\n               ), written as (\n                   insert into seen_commits (oid, month, repo_did, committer, committed_at, subject)\n                   select oid, month, repo_did, committer, committed_at, subject from input\n                   on conflict (oid) do update\n                       set repo_did = excluded.repo_did,\n                           committer = excluded.committer,\n                           committed_at = excluded.committed_at,\n                           subject = excluded.subject\n                       where seen_commits.repo_did is null\n                   returning oid, xmax = 0 as fresh\n               ), inserted as (\n                   select oid from written where fresh\n               ), counted as (\n                   insert into commit_counts (committer, month, commits)\n                   select committer, month, count(*)\n                   from input join inserted using (oid)\n                   group by committer, month\n                   on conflict (committer, month) do update\n                       set commits = commit_counts.commits + excluded.commits\n               )\n               select count(*) as \"count!\" from inserted",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "ByteaArray",
+        "TextArray",
+        "TextArray",
+        "TimestamptzArray",
+        "DateArray",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "74734b28a703645bcb0b74f195660c13b437191a403c0155a6b22f503773b4ad"
+}
