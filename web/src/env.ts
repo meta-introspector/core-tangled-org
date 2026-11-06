@@ -35,6 +35,7 @@ export const variables = defineEnvVars({
 	SSR_DIFF_MAX_BYTES: optional,
 	UPSTREAM_TIMEOUT_MS: optional,
 	LOOKUP_CACHE_TTL_MS: optional,
+	HYDRANT_SUBSCRIBE_URL: optional,
 	LIAR_PDS_URL: optional,
 	FOSTER_KNOT_URL: optional,
 	LIAR_MOCK: optional,

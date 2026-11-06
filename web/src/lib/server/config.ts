@@ -79,6 +79,7 @@ export type WebConfig = {
 	/** see UPSTREAM_TIMEOUT_MS */
 	upstreamTimeoutMs: number;
 	lookupCacheTtlMs: number;
+	hydrantSubscribeUrl: string;
 	migratorUrl: string;
 	googleSiteVerification: string[];
 	/** empty turns the migration off */
@@ -159,6 +160,8 @@ type WebConfigEnv = {
 	UPSTREAM_TIMEOUT_MS?: string;
 	/** how long a server keeps handle and repo name lookups for every request. "0" turns it off */
 	LOOKUP_CACHE_TTL_MS?: string;
+	/** the hydrant jetstream whose identity and repo events drop those lookups early */
+	HYDRANT_SUBSCRIBE_URL?: string;
 };
 
 export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
@@ -187,6 +190,10 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	ssrDiffMaxBytes: limit(values.SSR_DIFF_MAX_BYTES, 5 * 1024 * 1024),
 	upstreamTimeoutMs: limit(values.UPSTREAM_TIMEOUT_MS, 15_000),
 	lookupCacheTtlMs: limit(values.LOOKUP_CACHE_TTL_MS, 60_000),
+	hydrantSubscribeUrl: cleanUrl(
+		values.HYDRANT_SUBSCRIBE_URL,
+		"wss://index.tangled.network/subscribe"
+	),
 	googleSiteVerification: list(values.GOOGLE_SITE_VERIFICATION),
 	liarPdsUrl: liarPdsUrl(values.LIAR_PDS_URL),
 	fosterKnotUrl: fosterKnotOrigin(values.FOSTER_KNOT_URL),
