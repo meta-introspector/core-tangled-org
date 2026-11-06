@@ -108,6 +108,7 @@
 		link.internal ? appPath(link.href) : (link.href as ResolvedPathname);
 
 	let newSheetOpen = $state(false);
+	let searchSheetOpen = $state(false);
 	let profileSheetOpen = $state(false);
 	let aboutOpen = $state(false);
 	let mainHeight = $state<number>();
@@ -223,12 +224,18 @@
 					<div class="order-3 md:hidden">
 						<Button
 							variant="ghost"
-							href={appPath("/search")}
 							icon={Search}
 							size="small"
-							aria-hidden="true"
 							aria-label="Search"
+							aria-haspopup="dialog"
+							aria-expanded={searchSheetOpen}
+							onclick={() => (searchSheetOpen = true)}
 						/>
+						<Modal drawer class="h-full" bind:open={searchSheetOpen}>
+							{#if searchSheetOpen}
+								<TopbarSearch sheet onnavigate={() => (searchSheetOpen = false)} />
+							{/if}
+						</Modal>
 					</div>
 
 					<div class={style.divider({ class: "md:order-2" })}></div>

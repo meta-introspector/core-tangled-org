@@ -105,7 +105,8 @@
 	<div class="flex flex-col gap-xs">
 		<div class="flex flex-wrap items-center gap-x-md gap-y-2xs text-foreground-muted">
 			{#if repo.description}
-				<span data-testid="repoDescription"><InlineMarkdown text={repo.description} /></span
+				<span data-testid="repoDescription" class="wrap-anywhere"
+					><InlineMarkdown text={repo.description} /></span
 				>
 			{/if}
 
@@ -119,7 +120,7 @@
 							href={resolve(
 								`/${resolvedSource.ownerHandle}/${resolvedSource.name}` as "/"
 							)}
-							class="underline"
+							class="min-w-0 wrap-anywhere underline"
 						>
 							{resolvedSource.ownerHandle}/{resolvedSource.name}
 						</a>
@@ -130,8 +131,10 @@
 			{#if website}
 				<span class="flex items-center gap-2xs">
 					<Globe class="size-3.5 shrink-0" aria-hidden="true" />
-					<a href={website} rel="external ugc nofollow noopener noreferrer"
-						>{trimScheme(website)}</a
+					<a
+						href={website}
+						rel="external ugc nofollow noopener noreferrer"
+						class="min-w-0 wrap-anywhere">{trimScheme(website)}</a
 					>
 				</span>
 			{/if}

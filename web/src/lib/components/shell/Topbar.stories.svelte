@@ -5,17 +5,63 @@
 	import type { AuthAccount } from "#lib/auth.svelte.ts";
 	import Topbar from "#lib/components/shell/Topbar.svelte";
 	import { mockAccounts } from "#storybook/MockAuth.svelte";
+	import { installFetch } from "#storybook/installFetch.ts";
 
 	const accounts: AuthAccount[] = mockAccounts
 		.slice(0, 2)
 		.map((account, index) => ({ ...account, did: account.did as Did, addedAt: index + 1 }));
 	const user = { did: accounts[0].did, handle: accounts[0].handle };
 
+	const names = ["loom", "loom-cli", "loomweave", "heddle-loom", "loom-docs"];
+
+	const searchResponse = (url: URL, init?: RequestInit) => {
+		if (!url.pathname.endsWith("/org.tangled.query.enrichResponse")) return undefined;
+		const { params } = JSON.parse(String(init?.body)) as { params: { q: string } };
+		const hits = params.q.includes("zzz") ? [] : names;
+		return Response.json({
+			output: {
+				hits: hits.map((name) => ({
+					uri: `at://did:plc:${name}/org.tangled.repo.manifest/self`
+				})),
+				total: hits.length && 24
+			},
+			data: Object.fromEntries(
+				hits.map((name, i) => [
+					`at://did:plc:${name}/org.tangled.repo.manifest/self`,
+					{
+						"org.tangled.repo.manifest:.": {
+							"org.tangled.repo.defs#repoViewBasic": {
+								did: `did:plc:${name}`,
+								slug: name,
+								owner: { did: accounts[i % 2].did, handle: accounts[i % 2].handle },
+								description:
+									i % 2 ? undefined : "Weaving tools for the AT Protocol.",
+								createdAt: "2026-08-19T12:00:00Z",
+								primaryLanguage: ["Go", "Rust", "TypeScript"][i % 3],
+								starCount: (i * 37) % 120
+							}
+						}
+					}
+				])
+			)
+		});
+	};
+
+	const typeQuery =
+		(query: string, keys: string[] = []) =>
+		async ({ canvasElement }: { canvasElement: HTMLElement }) => {
+			const canvas = within(canvasElement);
+			await userEvent.type(canvas.getByRole("combobox", { name: "Search" }), query);
+			await canvas.findByText(/Showing|No results/);
+			for (const key of keys) await userEvent.keyboard(key);
+		};
+
 	const { Story } = defineMeta({
 		title: "Shell/Topbar",
 		component: Topbar,
 		tags: ["autodocs"],
-		args: { variant: "app", user }
+		args: { variant: "app", user },
+		beforeEach: () => installFetch(searchResponse)
 	});
 </script>
 
@@ -35,5 +81,35 @@
 		await userEvent.click(canvas.getByRole("button", { name: /alice/i }));
 		await userEvent.click(await canvas.findByRole("menuitem", { name: /bob/i }));
 		await waitFor(() => expect(args.onSwitchAccount).toHaveBeenCalledWith("did:plc:bob"));
+	}}
+/>
+
+<Story
+	name="Search results"
+	args={{ accounts: [accounts[0]] }}
+	parameters={{ auth: true }}
+	play={async (context) => {
+		await typeQuery("loom", ["{ArrowDown}", "{ArrowDown}"])(context);
+		const canvas = within(context.canvasElement);
+		const options = canvas.getAllByRole("option");
+		await expect(options).toHaveLength(5);
+		await expect(options[1]).toHaveAttribute("aria-selected", "true");
+		await expect(canvas.getByRole("combobox", { name: "Search" })).toHaveAttribute(
+			"aria-activedescendant",
+			options[1].id
+		);
+		await expect(canvas.getByText("Showing 5 of 24")).toBeInTheDocument();
+	}}
+/>
+
+<Story
+	name="Search no results"
+	args={{ accounts: [accounts[0]] }}
+	parameters={{ auth: true }}
+	play={async (context) => {
+		await typeQuery("zzz-nothing")(context);
+		await expect(
+			within(context.canvasElement).getByText('No results for "zzz-nothing"')
+		).toBeInTheDocument();
 	}}
 />
