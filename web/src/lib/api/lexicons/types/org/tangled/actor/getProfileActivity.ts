@@ -72,6 +72,11 @@ const _issueActivitySchema = /*#__PURE__*/ v.object({
       "org.tangled.actor.getProfileActivity#issueActivity",
     ),
   ),
+  /**
+   * @minimum 0
+   */
+  commentCount: /*#__PURE__*/ v.integer(),
+  createdAt: /*#__PURE__*/ v.datetimeString(),
   get repo() {
     return repoRefSchema;
   },
@@ -120,6 +125,11 @@ const _pullActivitySchema = /*#__PURE__*/ v.object({
       "org.tangled.actor.getProfileActivity#pullActivity",
     ),
   ),
+  /**
+   * @minimum 0
+   */
+  commentCount: /*#__PURE__*/ v.integer(),
+  createdAt: /*#__PURE__*/ v.datetimeString(),
   get repo() {
     return repoRefSchema;
   },

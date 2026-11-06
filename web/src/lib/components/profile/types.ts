@@ -137,6 +137,8 @@ export interface ActivityIssue {
 	title: string;
 	state: "open" | "closed";
 	repo: ActivityRepoRef;
+	commentCount: number;
+	createdAt: string;
 }
 
 export interface ActivityPull {
@@ -145,6 +147,8 @@ export interface ActivityPull {
 	title: string;
 	state: "open" | "closed" | "merged";
 	repo: ActivityRepoRef;
+	commentCount: number;
+	createdAt: string;
 }
 
 export interface ProfileActivityMonth {
