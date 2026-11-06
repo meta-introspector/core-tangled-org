@@ -78,7 +78,7 @@
 						{group.label}
 					</h3>
 					<CommitRows
-						class="mt-xs divide-y divide-border-default border-y border-border-default"
+						class="mt-xs border-y border-border-default md:divide-y md:divide-border-default"
 					>
 						{#each group.commits as commit (commit.hash)}
 							<CommitRow {ownerHandle} {repoName} {commit} {changeIds} />
