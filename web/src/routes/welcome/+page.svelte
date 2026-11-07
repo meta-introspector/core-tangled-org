@@ -5,7 +5,6 @@
 	import { resolve } from "$app/paths";
 	import { onDestroy, untrack } from "svelte";
 	import { page } from "$app/state";
-	import type { ResolvedPathname } from "$app/types";
 	import X from "$icon/x";
 	import Github from "$icon/github";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
@@ -414,12 +413,13 @@
 				<p class="text-foreground-muted">
 					You have an unfinished repository migration from GitHub.
 				</p>
-				<a
-					href={`${resolve("repo/migrate")}#migrations` as ResolvedPathname}
-					class="hover:text-foreground-strong shrink-0 font-medium text-foreground-default underline"
+				<Button
+					size="small"
+					class="shrink-0"
+					href={resolve("/repo/migrate#migrations" as "/")}
 				>
 					View migration
-				</a>
+				</Button>
 			</div>
 		{/if}
 

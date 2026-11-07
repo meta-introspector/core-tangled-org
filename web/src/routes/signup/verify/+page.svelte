@@ -19,6 +19,7 @@
 	import LogIn from "$icon/log-in";
 	import UserPlus from "$icon/user-plus";
 	import Link from "$icon/link";
+	import Pencil from "$icon/pencil";
 	import { pingIndexNow } from "#lib/api/indexnow.ts";
 	import { getAuth, handleResolver } from "#lib/auth.svelte.ts";
 	import { DidNotFoundError } from "@atcute/identity-resolver";
@@ -371,11 +372,7 @@
 				>
 					Create account
 				</Button>
-				<p class="typography-paragraph-small text-foreground-subtle">
-					<a href={differentEmailHref} class="text-foreground-default underline"
-						>Use a different email</a
-					>
-				</p>
+				<Button icon={Pencil} href={differentEmailHref}>Use a different email</Button>
 			</div>
 		</form>
 	{/if}

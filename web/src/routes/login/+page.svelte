@@ -126,9 +126,9 @@
 			>
 				Login
 			</Button>
-			<p class="typography-paragraph-small text-foreground-subtle">
+			<p class="flex items-center gap-2xs typography-paragraph-small text-foreground-subtle">
 				Don't have an account?
-				<a href={appPath("/signup")} class="text-foreground-default underline">Sign up</a>
+				<Button variant="ghost" size="small" href={appPath("/signup")}>Sign up</Button>
 			</p>
 		</div>
 	</form>

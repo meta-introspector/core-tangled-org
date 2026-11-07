@@ -9,6 +9,7 @@
 		stashPendingCallback
 	} from "#lib/auth/pending.ts";
 	import { onMount } from "svelte";
+	import Button from "#lib/components/ui/Button.svelte";
 	import Spinner from "#lib/components/ui/Spinner.svelte";
 
 	const auth = getAuth();
@@ -56,7 +57,7 @@
 {#if auth.state.kind === "failed"}
 	<section class="mx-auto flex max-w-compact flex-col items-center gap-md text-center">
 		<p class="typography-paragraph-large text-foreground-danger">{auth.state.message}</p>
-		<a href={appPath("/login")} class="inline-flex underline">Sign in again</a>
+		<Button size="small" href={appPath("/login")}>Sign in again</Button>
 	</section>
 {:else}
 	<section
