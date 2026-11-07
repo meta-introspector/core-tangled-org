@@ -4,6 +4,7 @@
 	import WorkflowLogs from "#lib/components/repo/pipelines/WorkflowLogs.svelte";
 	import WorkflowSidebar from "#lib/components/repo/pipelines/WorkflowSidebar.svelte";
 	import WorkflowSteps from "#lib/components/repo/pipelines/WorkflowSteps.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
 	import { errorDetails, errorMessage } from "#lib/components/repo/pipelines/pipeline.ts";
 	import { sentence } from "#lib/format.ts";
 	import type { LogStep } from "#lib/components/repo/pipelines/logs.ts";
@@ -44,7 +45,7 @@
 	/>
 {/snippet}
 
-<div class="grid grid-cols-1 gap-xs lg:grid-cols-[240px_minmax(0,1fr)]">
+<div class="grid grid-cols-1 gap-sm lg:grid-cols-[240px_minmax(0,1fr)] lg:gap-xs">
 	<div class="min-w-0">
 		<WorkflowSidebar
 			{ownerHandle}
@@ -56,6 +57,9 @@
 			activeExtra={steps.length > 0 ? stepRail : undefined}
 		/>
 	</div>
+	<!-- stacked on mobile, the workflow list and the run's steps are both lists of bordered
+	     rows and read as one; the rule splits them, the side-by-side layout doesn't need it -->
+	<Separator class="lg:hidden" />
 	<div class="min-w-0">
 		{#if workflow.error}
 			<!-- same danger surface as the Error component -->
