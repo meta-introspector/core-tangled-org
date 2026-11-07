@@ -99,8 +99,8 @@
 	role={handle ? "img" : undefined}
 	aria-label={handle ? `${handle}'s avatar` : undefined}
 	aria-hidden={handle ? undefined : "true"}
-	style:background-image={placeholder}
 >
+	<span class="absolute inset-px rounded-full" style:background-image={placeholder}></span>
 	{#if !placeholder}
 		<UserRound class="size-1/2" />
 	{/if}
