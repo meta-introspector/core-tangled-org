@@ -1,7 +1,13 @@
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import * as v from "@atcute/lexicons/validations";
 import type { BobbinContext, XrpcRequestInit } from "#lib/api/client.ts";
-import { createCob, eraseCob, uploadBlobToKnot, type CobRef } from "#lib/api/cob.ts";
+import {
+	createCob,
+	eraseCob,
+	uploadBlobToKnot,
+	type CobRef,
+	type UploadProgress
+} from "#lib/api/cob.ts";
 import { jsonGet } from "#lib/api/_request.ts";
 import * as RepoArtifact from "#lib/api/lexicons/types/org/tangled/repo/artifact.ts";
 import type * as ListArtifacts from "#lib/api/lexicons/types/org/tangled/repo/listArtifacts.ts";
@@ -73,7 +79,8 @@ export const uploadArtifact = async (
 	agent: OAuthUserAgent,
 	knot: KnotOrigin,
 	repo: Did,
-	{ file, oid }: { file: File; oid: string }
+	{ file, oid }: { file: File; oid: string },
+	onProgress?: UploadProgress
 ): Promise<CobRef & { summary: ArtifactSummary }> => {
 	if (file.size > MAX_ARTIFACT_BYTES) throw new Error("Artifacts can be at most 50 MB.");
 	const blob = await uploadBlobToKnot(
@@ -81,7 +88,8 @@ export const uploadArtifact = async (
 		knot,
 		repo,
 		await file.arrayBuffer(),
-		file.type || "application/octet-stream"
+		file.type || "application/octet-stream",
+		onProgress
 	);
 	const record: RepoArtifact.Main = {
 		$type: "org.tangled.repo.artifact",
