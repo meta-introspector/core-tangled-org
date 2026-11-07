@@ -10,6 +10,8 @@
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
+	import RowLink from "#lib/components/ui/RowLink.svelte";
+	import { clickableRow, rowLink } from "#lib/components/ui/clickableRow.ts";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
@@ -18,7 +20,8 @@
 	import { cn, tv } from "tailwind-variants";
 
 	const row = tv({
-		base: "relative grid grid-cols-[minmax(0,max-content)_max-content_max-content_1fr] items-center gap-1 p-4 hover:bg-background-subtle max-md:text-foreground-muted md:col-span-full md:grid-cols-subgrid md:grid-rows-[minmax(3rem,auto)] md:gap-x-[normal] md:gap-y-0 md:py-0"
+		extend: clickableRow,
+		base: "grid grid-cols-[minmax(0,max-content)_max-content_max-content_1fr] items-center gap-1 p-4 max-md:text-foreground-muted md:col-span-full md:grid-cols-subgrid md:grid-rows-[minmax(3rem,auto)] md:gap-x-[normal] md:gap-y-0 md:py-0"
 	});
 
 	interface Props {
@@ -54,7 +57,7 @@
 </script>
 
 {#snippet author(extra = "")}
-	<span class="relative z-1 flex min-h-7 min-w-0 items-center gap-xs {extra}">
+	<span class="flex min-h-7 min-w-0 items-center gap-xs {extra}">
 		<CommitAuthor
 			name={commit.authorName}
 			email={commit.authorEmail}
@@ -83,26 +86,22 @@
 {#snippet subject()}
 	<span class="min-w-0 space-x-xs md:flex md:items-center md:gap-xs md:space-x-0">
 		{#if hasBody}
-			<a
+			<RowLink
 				href={commitHref}
-				class="wrap-break-word text-foreground-default no-underline after:absolute after:inset-0 hover:no-underline max-md:me-0 md:truncate"
-				title={commit.subject}>{lead}<span class="max-md:sr-only">{last}</span></a
+				class="wrap-break-word max-md:me-0 md:truncate"
+				title={commit.subject}>{lead}<span class="max-md:sr-only">{last}</span></RowLink
 			><span class="whitespace-nowrap"
 				><span class="text-foreground-default md:hidden" aria-hidden="true">{last}</span>
 				<CommitBodyToggle
 					{expanded}
 					onclick={() => (expanded = !expanded)}
-					class="relative z-1 ml-xs align-middle md:ml-0"
+					class="ml-xs align-middle md:ml-0"
 				/></span
 			>
 		{:else}
-			<a
-				href={commitHref}
-				class="wrap-break-word text-foreground-default no-underline after:absolute after:inset-0 hover:no-underline md:truncate"
-				title={commit.subject}
-			>
+			<RowLink href={commitHref} class="wrap-break-word md:truncate" title={commit.subject}>
 				{commit.subject}
-			</a>
+			</RowLink>
 		{/if}
 		{#if tagsByCommit}
 			<Pending>
@@ -122,7 +121,7 @@
 
 {#snippet pipeline(extra = "", size: ButtonVariants["size"] = "regular")}
 	{#if pipelineStatuses}
-		<span class={cn("relative z-1 flex min-h-9 items-center", extra)}>
+		<span class={cn("flex min-h-9 items-center", extra)}>
 			<Pending>
 				{@const status = (await pipelineStatuses)[commit.hash]}
 				{#if status}
@@ -143,7 +142,7 @@
 {#snippet when()}
 	<TimeAgo
 		value={commit.when}
-		class="relative z-1 order-5 shrink-0 whitespace-nowrap text-foreground-muted md:order-0"
+		class="order-5 shrink-0 whitespace-nowrap text-foreground-muted md:order-0"
 	/>
 {/snippet}
 
@@ -151,11 +150,9 @@
 	only the columns come from CommitRows; the rows are the row's own, so the cells
 	keep a comfortable height and an expanded body drops underneath them.
 -->
-<div class={row({ class: className })}>
+<div class={row({ class: className })} {@attach rowLink}>
 	{@render author("order-3 md:order-none md:col-start-1 md:row-start-1")}
-	<span
-		class="relative z-1 hidden items-center justify-between gap-xs md:col-start-2 md:row-start-1 md:flex"
-	>
+	<span class="hidden items-center justify-between gap-xs md:col-start-2 md:row-start-1 md:flex">
 		{@render actions()}
 		<CommitShaButton
 			hash={commit.hash}
@@ -167,7 +164,7 @@
 	</span>
 	<div class="order-1 col-span-full flex min-w-0 items-start md:order-0 md:contents">
 		{@render subject()}
-		<span class="relative z-1 ml-auto shrink-0 md:hidden">{@render mobileMenu()}</span>
+		<span class="ml-auto shrink-0 md:hidden">{@render mobileMenu()}</span>
 	</div>
 	<span class="order-4 shrink-0 md:hidden">committed</span>
 	<span
@@ -178,7 +175,7 @@
 	</span>
 	{#if hasBody && expanded}
 		<p
-			class="relative z-1 order-2 col-span-full pb-xs typography-paragraph-small wrap-anywhere whitespace-pre-wrap text-foreground-muted md:order-0 md:col-span-1 md:col-start-3 md:row-start-2"
+			class="order-2 col-span-full pb-xs typography-paragraph-small wrap-anywhere whitespace-pre-wrap text-foreground-muted md:order-0 md:col-span-1 md:col-start-3 md:row-start-2"
 		>
 			{commit.body}
 		</p>
