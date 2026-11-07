@@ -187,7 +187,7 @@
 					>{pref.description}</span
 				>
 			</div>
-			{#if loaded.loading}
+			{#if loaded.loading && baseline === null}
 				<Bones capture={uiToggleChecked} class="w-fit shrink-0" />
 			{:else}
 				<Toggle

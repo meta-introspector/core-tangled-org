@@ -127,7 +127,8 @@
 <DrillDown backLabel="Hooks" backHref={back} title="Edit webhook">
 	<ErrorAlert label={webhook.error ?? save.error} />
 
-	{#if webhook.loading}
+	<!-- a reload keeps the form and its edits on screen; only the first load shows bones -->
+	{#if webhook.loading && editor.kind === "loading"}
 		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 	{:else if webhook.error}
 		<SettingsEmpty message="Couldn't load this webhook" />
