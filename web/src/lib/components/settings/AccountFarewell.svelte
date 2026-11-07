@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import type { Snippet } from "svelte";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -13,8 +12,6 @@
 	}
 
 	let { title, testid, children }: Props = $props();
-
-	const leave = () => goto(resolve("/"), { replaceState: true, invalidateAll: true });
 
 	// portals to <body>: the layout isolates <main>, which would keep this under the topbar
 	const toBody = (node: HTMLElement) => {
@@ -49,7 +46,9 @@
 			<p class="typography-paragraph-regular text-foreground-muted">
 				{@render children()}
 			</p>
-			<Button onclick={leave}>Go to Tangled</Button>
+			<Button href={resolve("/")} data-sveltekit-reload data-sveltekit-replacestate
+				>Go to Tangled</Button
+			>
 		</div>
 	</main>
 </div>

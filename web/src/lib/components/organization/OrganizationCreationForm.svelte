@@ -88,8 +88,8 @@
 
 	let created = $state<CreatedOrg>();
 
-	const enter = (org: { handle: string }) =>
-		goto(resolve(`/organizations/${org.handle}/welcome` as "/"));
+	const welcomeHref = (org: { handle: string }) =>
+		resolve(`/organizations/${org.handle}/welcome` as "/");
 
 	const action = createAction(
 		async () => {
@@ -101,7 +101,7 @@
 				created = org;
 				return;
 			}
-			await enter(org);
+			await goto(welcomeHref(org));
 		},
 		(cause) =>
 			cause instanceof TypeError
@@ -113,10 +113,6 @@
 
 	const submit = () => {
 		if (!action.loading) void action.run();
-	};
-
-	const proceed = () => {
-		if (created) void enter(created);
 	};
 </script>
 
@@ -249,7 +245,7 @@
 					<Button href={resolve(cancelHref as "/")} icon={X}>Cancel</Button>
 				{/if}
 				{#if created}
-					<Button type="button" onclick={proceed} disabled={action.loading}>
+					<Button href={welcomeHref(created)} disabled={action.loading}>
 						Continue to organization
 					</Button>
 				{/if}
@@ -274,7 +270,7 @@
 				{@render feedback()}
 				<div class="flex justify-end gap-sm">
 					{#if created}
-						<Button type="button" onclick={proceed} disabled={action.loading}>
+						<Button href={welcomeHref(created)} disabled={action.loading}>
 							Continue to organization
 						</Button>
 					{/if}
