@@ -1,10 +1,12 @@
 <script module lang="ts">
 	import { tv } from "tailwind-variants";
+	import { clickableRow } from "#lib/components/ui/clickableRow.ts";
 
 	const treeRow = tv({
 		slots: {
 			root: "diff-file-tree pt-2xs pr-md pb-2xl pl-1.5",
 			row: "tree-entry group my-3xs inline-flex w-full items-center gap-xs rounded-md px-1.5 py-0.75 text-foreground-default hover:bg-background-subtle",
+			link: "flex min-w-0 items-center gap-xs",
 			icon: "size-3.5 shrink-0 text-foreground-placeholder group-hover:text-foreground-default",
 			name: "tree-name truncate select-none",
 			children: "tree-children ml-[12.5px] border-l border-border-subtle pl-3xs"
@@ -16,7 +18,10 @@
 					icon: "tree-toggle transition-[rotate] duration-(--fold-duration) ease-(--fold-easing) group-aria-expanded:rotate-90",
 					name: "text-foreground-muted group-hover:text-inherit"
 				},
-				file: { row: "tree-file flex items-center gap-xs", icon: "tree-icon" }
+				file: {
+					row: ["tree-file flex items-center gap-xs", clickableRow()],
+					icon: "tree-icon"
+				}
 			}
 		}
 	});
@@ -60,7 +65,10 @@
 </script>
 
 <script lang="ts">
+	import type { ResolvedPathname } from "$app/types";
 	import File from "$icon/file";
+	import RowLink from "#lib/components/ui/RowLink.svelte";
+	import { rowLink } from "#lib/components/ui/clickableRow.ts";
 	import { fileAnchor } from "#lib/components/repo/fileAnchor.svelte.ts";
 	import ChevronRight from "$icon/chevron-right";
 	import { prefersReducedMotion } from "svelte/motion";
@@ -113,23 +121,30 @@
 				</div>
 			{/if}
 		{:else}
-			<!-- an in-page anchor the scroller honours, so there is no route to resolve -->
-			<!-- eslint-disable svelte/no-navigation-without-resolve -->
-			<a
-				href={fileAnchor(node.path)}
-				class={file.row()}
-				data-kind="file"
-				onclick={onSelect
-					? (event) => {
-							event.preventDefault();
-							onSelect(node.path);
-						}
-					: undefined}
-			>
-				<File class={file.icon()} aria-hidden="true" />
-				<span class={file.name()}>{node.name}</span>
-			</a>
-			<!-- eslint-enable svelte/no-navigation-without-resolve -->
+			<div class={file.row()} data-kind="file" {@attach rowLink}>
+				<!-- an in-page anchor the scroller honours, so there is no route to resolve.
+				     a modified click is left to the browser so the file opens in a new tab -->
+				<RowLink
+					href={fileAnchor(node.path) as ResolvedPathname}
+					class={file.link()}
+					onclick={onSelect
+						? (event) => {
+								if (
+									event.metaKey ||
+									event.ctrlKey ||
+									event.shiftKey ||
+									event.altKey
+								)
+									return;
+								event.preventDefault();
+								onSelect(node.path);
+							}
+						: undefined}
+				>
+					<File class={file.icon()} aria-hidden="true" />
+					<span class={file.name()}>{node.name}</span>
+				</RowLink>
+			</div>
 		{/if}
 	{/each}
 {/snippet}
