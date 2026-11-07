@@ -2,7 +2,7 @@
 	import { cn } from "tailwind-variants";
 	import Pagination from "#lib/components/ui/Pagination.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
-	import { gotoPage } from "#lib/pagination.svelte.ts";
+	import { pageHref } from "#lib/pagination.svelte.ts";
 
 	interface Props {
 		page: number;
@@ -18,7 +18,7 @@
 	{@const count = await pageCount}
 	{#if count > 1}
 		<div class={cn("flex justify-center", className)}>
-			<Pagination page={currentPage} total={count} {labels} onchange={gotoPage} />
+			<Pagination page={currentPage} total={count} {labels} href={pageHref} />
 		</div>
 	{/if}
 </Pending>

@@ -3,7 +3,7 @@
 	import repoFilehistoryviewSkeletonFixture from "#lib/bones/repo-filehistoryview--skeleton-fixture.bones.json";
 	import FileHistoryView from "#lib/components/repo/FileHistoryView.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
-	import { gotoPage } from "#lib/pagination.svelte.ts";
+	import { pageHref } from "#lib/pagination.svelte.ts";
 
 	let { data } = $props();
 </script>
@@ -21,6 +21,6 @@
 		commits={await data.commits}
 		page={data.page}
 		pageCount={await data.pageCount}
-		onPageChange={gotoPage}
+		{pageHref}
 	/>
 </Pending>
