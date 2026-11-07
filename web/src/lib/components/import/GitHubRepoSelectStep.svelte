@@ -265,11 +265,12 @@
 		</p>
 	{/if}
 	{#if knotOptions.length === 0}
-		<p class="mt-sm typography-paragraph-small text-foreground-muted">
-			No knots are available yet. <a class="underline" href={resolve("/settings/knots")}
-				>Manage your knots</a
-			>.
-		</p>
+		<div class="mt-sm flex flex-wrap items-center gap-xs">
+			<p class="typography-paragraph-small text-foreground-muted">
+				No knots are available yet.
+			</p>
+			<Button size="small" href={resolve("/settings/knots")}>Manage your knots</Button>
+		</div>
 	{/if}
 	{#if privateCount > 0}
 		<p

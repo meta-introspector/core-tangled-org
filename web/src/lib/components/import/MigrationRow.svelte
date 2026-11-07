@@ -72,9 +72,9 @@
 			{:else}
 				<span class="text-foreground-danger">Failed</span>
 				{#if logsHref}
-					<a class="flex items-center gap-1 text-foreground-danger" href={logsHref}>
-						View import logs<ExternalLink class="size-3.5" aria-hidden="true" />
-					</a>
+					<Button variant="danger" icon={ExternalLink} iconSide="right" href={logsHref}>
+						View import logs
+					</Button>
 				{/if}
 			{/if}
 			{@render action?.()}
