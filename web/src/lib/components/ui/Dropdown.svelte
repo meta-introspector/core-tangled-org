@@ -308,14 +308,15 @@
 
 <style>
 	.dropdown-menu {
-		--menu-shift: -8px;
+		/* menus open constantly, so they barely move and settle fast */
+		--menu-shift: -2px;
 		opacity: 0;
-		scale: 0.94;
+		scale: 0.98;
 		translate: 0 var(--menu-shift);
 		transition:
 			opacity 120ms cubic-bezier(0.23, 1, 0.32, 1),
-			scale 260ms cubic-bezier(0.23, 1, 0.32, 1),
-			translate 260ms cubic-bezier(0.23, 1, 0.32, 1);
+			scale 150ms cubic-bezier(0.23, 1, 0.32, 1),
+			translate 150ms cubic-bezier(0.23, 1, 0.32, 1);
 	}
 
 	.dropdown-menu:global([data-popover-origin^="bottom"]) {

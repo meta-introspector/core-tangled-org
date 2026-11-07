@@ -58,6 +58,10 @@
 		transparent 0.75rem calc(var(--diffs-font-size) * var(--diffs-line-height))
 	);
 	animation: bone-breathe 1.6s ease-in-out infinite;
+
+	@media (prefers-reduced-motion: reduce) {
+		animation: none;
+	}
 }
 
 @keyframes bone-breathe {
