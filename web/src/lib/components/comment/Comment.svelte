@@ -51,7 +51,6 @@
 	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
 	import User from "#lib/components/ui/User.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
-	import Link from "#lib/components/ui/Link.svelte";
 	import Reactions from "#lib/components/reaction/Reactions.svelte";
 	import Markup from "#lib/components/ui/Markup.svelte";
 	import type { MarkupContext } from "#lib/markup/paths.ts";
@@ -151,15 +150,10 @@
 						handle={authorHandle}
 						did={authorDid}
 						showImage={false}
-						link
 						handleClass="font-semibold"
 					/>
 				</ProfilePopover>
-				{#if anchorId}
-					<Link fragment={anchorId} variant="inherit"><TimeAgo value={createdAt} /></Link>
-				{:else}
-					<TimeAgo value={createdAt} />
-				{/if}
+				<TimeAgo value={createdAt} />
 			</div>
 			{#if actions}
 				<!-- kept mounted while editing so the row keeps its height (no header shift) -->

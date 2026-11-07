@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { page } from "$app/state";
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
 	import { didOf, type KnotOrigin } from "#lib/api/syntax.ts";
@@ -95,12 +96,20 @@
 			deleting = false;
 		}
 	};
+	const linkToComment = () => {
+		const url = new URL(page.url.href);
+		// the comment sits in the discussion, so a phone opens that section rather than ?tab=
+		url.searchParams.delete("tab");
+		return `${url.origin}${url.pathname}${url.search}#comment-${comment.rkey}`;
+	};
+
 	// markup colours its headings, links, quotes and code itself, so an outdated
 	// round has to flatten every descendant onto the one dimmed colour
 	const outdatedMarkup = "text-foreground-subtle [&_*]:!text-inherit";
 </script>
 
 <div
+	id="comment-{comment.rkey}"
 	class="group grid grid-cols-[auto_minmax(0,1fr)] gap-x-1.5 p-xs defer-render-28 {active
 		? 'text-foreground-default'
 		: 'text-foreground-subtle'}"
@@ -117,7 +126,6 @@
 				<User
 					did={comment.authorDid}
 					handle={comment.authorHandle}
-					link
 					showImage={false}
 					handleClass="font-semibold"
 					class={active ? undefined : "text-foreground-subtle"}
@@ -135,19 +143,13 @@
 					>
 				</span>
 			{/if}
-			<a
-				id="comment-{comment.rkey}"
-				href="#comment-{comment.rkey}"
-				class="shrink-0 no-underline hover:underline {active
-					? 'text-foreground-muted'
-					: 'text-foreground-subtle'}"
-			>
+			<span class="shrink-0 {active ? 'text-foreground-muted' : 'text-foreground-subtle'}">
 				{#if comment.editedAt && !comment.deleted}
 					Edited <TimeAgo value={comment.editedAt} />
 				{:else}
 					<TimeAgo value={comment.createdAt} />
 				{/if}
-			</a>
+			</span>
 		</div>
 		{#if !comment.deleted}
 			<div
@@ -186,6 +188,7 @@
 						</DropdownItem>
 						<Separator />
 					{/if}
+					<CopyMenuItem value={linkToComment} label="Copy link to comment" />
 					<CopyMenuItem value={comment.uri} label="Copy AT URI" />
 					{#if reporting.canReport(comment.authorDid)}
 						<Separator />

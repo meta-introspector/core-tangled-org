@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Did } from "@atcute/lexicons/syntax";
+	import { page } from "$app/state";
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
 	import { deleteComment, eraseComment } from "#lib/api/comment.ts";
@@ -57,6 +58,10 @@
 	);
 
 	let editingUri = $state<string | null>(null);
+
+	// Comment anchors each comment at #comment-<rkey>
+	const linkTo = (comment: CommentView) =>
+		`${page.url.origin}${page.url.pathname}${page.url.search}#comment-${comment.rkey}`;
 
 	const reactionsByUri = $derived.by(() => {
 		const map: Record<string, ReactionGroup[]> = {};
@@ -140,6 +145,7 @@
 				</DropdownItem>
 				<Separator />
 			{/if}
+			<CopyMenuItem value={() => linkTo(comment)} label="Copy link to {noun}" />
 			<CopyMenuItem value={comment.uri} label="Copy AT URI" />
 			{#if reporting.canReport(comment.authorDid)}
 				<Separator />
