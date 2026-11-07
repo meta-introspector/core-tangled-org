@@ -181,7 +181,13 @@
 
 	const sourceLines = $derived(contents?.split("\n") ?? []);
 	const finder = new Finder<LineMatch>((query) => findMatches(sourceLines, query));
+	const searchable = $derived(textViewActive && contents !== null);
+	const onkeydown = (event: KeyboardEvent) => {
+		if (searchable) finder.onkeydown(event);
+	};
 </script>
+
+<svelte:window {onkeydown} />
 
 <Card padding="none" class="relative mx-auto w-full p-md">
 	<BlobHeader
@@ -202,7 +208,7 @@
 		blameLoading={blameRequest.loading}
 		blameError={blameRequest.error}
 		copyText={blob.contentsCheck ? copyChecked : blob.contents}
-		onsearch={textViewActive && contents !== null ? () => finder.show() : undefined}
+		onsearch={searchable ? () => finder.show() : undefined}
 	/>
 
 	{#if blameRequest.error}
