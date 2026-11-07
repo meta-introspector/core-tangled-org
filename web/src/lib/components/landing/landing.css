@@ -44,8 +44,8 @@
 	--text-menu: 2rem;
 	--text-body: 0.9375rem;
 	--text-small: 0.8125rem;
-	--text-legal: 0.6875rem;
-	--text-label: 0.625rem;
+	--text-legal: 0.75rem;
+	--text-label: 0.75rem;
 
 	/* ---- layout ----
 	   One coordinate system for the thread: a rail container's left edge, the thread's x
@@ -148,7 +148,7 @@
 	background: var(--bg);
 	color: var(--text);
 	font-family: var(--font-body);
-	font-size: 16px;
+	font-size: 1rem;
 	line-height: 1.5;
 	font-feature-settings: "cv11", "ss01";
 	-webkit-font-smoothing: antialiased;

@@ -101,7 +101,7 @@
 	}
 	.in,
 	.iv {
-		font-size: 12.95px;
+		font-size: 0.8125rem;
 		font-weight: 450;
 		line-height: 1.2;
 		letter-spacing: -0.01em;
@@ -122,7 +122,7 @@
 		flex: none;
 		margin-left: auto;
 		padding-left: 1.37px;
-		font-size: 11px;
+		font-size: 0.75rem;
 		font-weight: 450;
 		line-height: 1.2;
 		letter-spacing: -0.01em;

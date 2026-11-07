@@ -215,7 +215,7 @@
 			0 0 0 1px color-mix(in oklch, var(--thread) 16%, transparent),
 			0 6px 16px -8px rgb(0 0 0 / 0.2);
 		font-family: var(--font-mono);
-		font-size: 0.6875rem;
+		font-size: 0.75rem;
 		color: var(--muted);
 		white-space: nowrap;
 		animation: mv-travel 7.8s cubic-bezier(0.45, 0, 0.25, 1) var(--delay) infinite both;

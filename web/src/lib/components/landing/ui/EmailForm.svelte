@@ -88,7 +88,7 @@
 		outline: none;
 		color: var(--text);
 		/* 16px on phones: iOS zooms into anything smaller. */
-		font-size: 16px;
+		font-size: 1rem;
 		font-weight: 450;
 		letter-spacing: -0.01em;
 	}
