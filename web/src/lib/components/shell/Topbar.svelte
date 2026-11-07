@@ -3,13 +3,13 @@
 
 	export const topbar = tv({
 		slots: {
-			nav: "h-10 w-full px-lg",
-			row: "flex h-full items-center justify-between gap-md",
+			nav: "min-h-10 w-full px-lg",
+			row: "flex min-h-[inherit] flex-wrap items-center justify-between gap-x-md",
 			brand: "flex shrink-0 items-center gap-xs",
 			logo: "flex shrink-0 items-center gap-xs no-underline hover:no-underline",
 			wordmark: "hidden sm:inline-flex",
 			mark: "inline-flex sm:hidden",
-			actions: "flex items-center",
+			actions: "flex flex-wrap items-center justify-end",
 			action: "flex items-center",
 			divider: "hidden h-6 w-px self-center rounded-md bg-background-inset md:block",
 			link: "flex items-center text-foreground-default transition-colors hover:text-foreground-muted",
@@ -27,7 +27,7 @@
 		variants: {
 			variant: {
 				marketing: {
-					nav: "mx-auto h-14 max-w-page rounded-2xl border border-border-default bg-background-default/80 px-sm shadow-small backdrop-blur-md",
+					nav: "mx-auto min-h-14 max-w-page rounded-2xl border border-border-default bg-background-default/80 px-sm shadow-small backdrop-blur-md",
 					actions: "gap-xs"
 				},
 				app: {
