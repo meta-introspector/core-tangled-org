@@ -2,7 +2,7 @@
 	import { tv } from "tailwind-variants";
 
 	export const segment = tv({
-		base: "relative z-10 transition-[color] duration-150 hover:bg-transparent",
+		base: "relative z-10 min-w-0 transition-[color] duration-150 hover:bg-transparent",
 		variants: {
 			selected: {
 				true: "text-foreground-default",
@@ -74,8 +74,8 @@
 	})}
 >
 	{#if collapsible && children}
-		<span class={selected ? undefined : "max-sm:sr-only"}>{@render children()}</span>
-	{:else}
-		{@render children?.()}
+		<span class={selected ? "truncate" : "truncate max-sm:sr-only"}>{@render children()}</span>
+	{:else if children}
+		<span class="truncate">{@render children()}</span>
 	{/if}
 </Button>

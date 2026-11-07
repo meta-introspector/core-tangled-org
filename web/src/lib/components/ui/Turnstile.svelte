@@ -74,7 +74,7 @@
 				try {
 					widgetId = api.render(el, {
 						sitekey: siteKey,
-						size: "flexible",
+						size: el.clientWidth < 300 ? "compact" : "flexible",
 						theme: dark ? "dark" : "light",
 						callback: onToken,
 						"expired-callback": () => onExpire?.(),

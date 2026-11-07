@@ -50,13 +50,16 @@
 <Meta noindex title="Sign in" />
 
 <section class="flex w-full max-w-compact flex-col gap-2xl">
-	<a href={appPath("/")} class="translate-x-[5%] self-center no-underline hover:no-underline">
+	<a
+		href={appPath("/")}
+		class="max-w-[95%] translate-x-[5%] self-center no-underline hover:no-underline"
+	>
 		<img
 			src="/logos/logotype.svg"
 			alt="tangled"
 			width="117"
 			height="32"
-			class="block w-48 dark:invert"
+			class="block h-auto w-48 max-w-full dark:invert"
 		/>
 	</a>
 

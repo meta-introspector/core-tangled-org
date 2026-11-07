@@ -80,7 +80,7 @@
 
 <div class="flex flex-col">
 	<div class="mb-xs flex flex-col items-start justify-between gap-md sm:flex-row">
-		<div class="flex min-w-0 flex-col gap-xs">
+		<div class="flex w-full min-w-0 flex-col gap-xs">
 			<OwnerTitle {ownerDid} {ownerHandle} name={filename} href={selfHref} />
 		</div>
 
@@ -88,7 +88,10 @@
 	</div>
 
 	{#if description}
-		<p data-testid="stringDescription" class="typography-paragraph-small text-foreground-muted">
+		<p
+			data-testid="stringDescription"
+			class="typography-paragraph-small wrap-anywhere text-foreground-muted"
+		>
 			{description}
 		</p>
 	{:else}

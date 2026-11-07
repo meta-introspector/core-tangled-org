@@ -152,7 +152,7 @@
 		{#if suffix}
 			<span
 				class={[
-					"shrink-0 select-none",
+					"min-w-0 shrink-100 truncate select-none",
 					suffixInline && "pointer-coarse:text-[1rem]",
 					suffixClass ?? "text-foreground-muted"
 				]}>{suffix}</span

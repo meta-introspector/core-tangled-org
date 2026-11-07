@@ -3,10 +3,11 @@
 
 	export const listToolbar = tv({
 		slots: {
-			root: "grid grid-cols-[auto_minmax(0,1fr)_auto] items-stretch gap-xs",
-			search: "col-span-3 flex min-w-0 sm:col-span-1 sm:col-start-2",
-			filters: "flex sm:row-start-1",
-			trailing: "col-start-3 row-start-2 flex items-center justify-self-end sm:row-start-1"
+			root: "flex flex-wrap items-stretch gap-xs sm:grid sm:grid-cols-[auto_minmax(0,1fr)_auto]",
+			search: "flex min-w-0 basis-full sm:col-start-2",
+			filters: "flex max-w-full sm:row-start-1",
+			trailing:
+				"ms-auto flex items-center sm:col-start-3 sm:row-start-1 sm:ms-0 sm:justify-self-end"
 		}
 	});
 </script>
