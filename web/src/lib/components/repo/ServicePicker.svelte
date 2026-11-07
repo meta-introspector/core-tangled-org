@@ -47,8 +47,8 @@
 		</div>
 	{:then list}
 		{#each list as host (host)}
-			<div class="flex min-h-8 items-center gap-xs">
-				<Radio value={host} data-value={host} bind:group={choice} name={kind}>
+			<div class="flex min-h-8 flex-wrap items-center gap-x-xs pl-6">
+				<Radio value={host} data-value={host} bind:group={choice} name={kind} class="-ml-6">
 					{#if host === official}
 						Hosted by Tangled <span class="sr-only">({host})</span>
 					{:else}
@@ -60,7 +60,7 @@
 						href="https://docs.tangled.org/{kind}s"
 						target="_blank"
 						rel="external noopener noreferrer"
-						class="typography-paragraph-regular text-foreground-subtle transition-colors hover:text-foreground-default"
+						class="typography-paragraph-regular whitespace-nowrap text-foreground-subtle transition-colors hover:text-foreground-default"
 					>
 						Learn more
 					</a>

@@ -35,7 +35,7 @@
 		<h1 class="flex flex-wrap items-center gap-xs typography-heading-4 text-foreground-default">
 			<GitFork class="size-5 shrink-0" aria-hidden="true" />
 			Fork
-			<span class="font-normal">{repo.ownerHandle}/{repo.name}</span>
+			<span class="min-w-0 font-normal wrap-anywhere">{repo.ownerHandle}/{repo.name}</span>
 		</h1>
 	</div>
 
