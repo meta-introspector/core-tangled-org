@@ -139,7 +139,7 @@
 							<td colspan={2} class="p-none">
 								<button
 									type="button"
-									class="flex w-full cursor-pointer items-center justify-center gap-1.5 px-sm py-1.5 typography-paragraph-small text-foreground-subtle transition-colors hover:bg-background-subtle hover:text-foreground-default"
+									class="flex w-full cursor-pointer items-center justify-center gap-1.5 px-sm py-1.5 typography-paragraph-small text-foreground-subtle transition-colors select-none hover:bg-background-subtle hover:text-foreground-default"
 									onclick={() => (showAll = !showAll)}
 								>
 									{#if showAll}
@@ -179,16 +179,18 @@
 {#snippet chunkRows(chunk: Chunk, chunkIndex: number)}
 	{@const lines = chunkLines(chunk, tokensByChunk?.[chunkIndex])}
 	{#each lines as line (line.num)}
-		<tr class="hover:bg-background-subtle">
+		<tr>
 			<td
-				class="w-px border-r border-border-default bg-background-default px-sm py-3xs text-right typography-monospace-regular whitespace-nowrap text-foreground-subtle tabular-nums select-none"
+				class="w-px border-r border-border-default bg-background-default px-2xs py-0 text-right whitespace-nowrap select-none"
 			>
-				<a
+				<Button
 					href={lineHref(line.num)}
-					class="text-inherit no-underline hover:text-foreground-default"
+					variant="ghost"
+					size="mini"
+					class="min-h-0 w-full justify-end py-3xs typography-monospace-regular text-foreground-subtle tabular-nums hover:text-foreground-default"
 				>
 					{line.num}
-				</a>
+				</Button>
 			</td>
 			<td
 				class="px-sm py-3xs typography-monospace-regular whitespace-pre text-foreground-default"

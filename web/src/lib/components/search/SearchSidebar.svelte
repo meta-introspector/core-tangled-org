@@ -5,6 +5,7 @@
 		LANGUAGE_COLOR_FALLBACK
 	} from "#lib/components/repo/languageColors.ts";
 	import ColorBall from "#lib/components/ui/ColorBall.svelte";
+	import Tag from "#lib/components/ui/Tag.svelte";
 	import QueryToken from "#lib/components/search/QueryToken.svelte";
 	import SearchTabs, { searchUrl } from "#lib/components/search/SearchTabs.svelte";
 	import { POPULAR_LANGUAGES } from "#lib/repoQuery.ts";
@@ -43,13 +44,10 @@
 		</h2>
 		<div class="flex flex-wrap gap-xs">
 			{#each POPULAR_LANGUAGES as lang (lang)}
-				<a
-					href={searchUrl(active, withLang(lang))}
-					class="flex w-fit shrink-0 items-center gap-xs rounded-md border border-border-default bg-background-default px-xs py-2xs typography-paragraph-regular text-foreground-default transition-colors hover:bg-background-subtle"
-				>
+				<Tag href={searchUrl(active, withLang(lang))} size="regular" class="gap-xs">
 					<ColorBall color={langColor(lang)} class="size-2.5" />
 					<span>{lang}</span>
-				</a>
+				</Tag>
 			{/each}
 		</div>
 		<p class="mt-sm typography-paragraph-small text-foreground-subtle">
