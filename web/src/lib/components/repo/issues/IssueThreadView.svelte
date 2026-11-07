@@ -57,7 +57,6 @@
 	import Button from "#lib/components/ui/Button.svelte";
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
 	import { mobile } from "#lib/mobile.svelte.ts";
-	import Spinner from "#lib/components/ui/Spinner.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
 	import { setMentionPeople, type MentionPerson } from "#lib/components/ui/mentionPeople.ts";
 	import type { MarkupContext } from "#lib/markup/paths.ts";
@@ -140,13 +139,19 @@
 		issue = { ...issue, cid: written.cid, title, body };
 	};
 
+	// the assignee shows at once and goes back if the write fails
 	const assign = async (person: Person) => {
 		const agent = auth.agent;
 		if (!agent) throw new Error("Sign in to assign this issue.");
+		const previous = issue.assignees;
+		issue = { ...issue, assignees: [person] };
 		const written = await setTicketAssignees(agent, knot, cobRefOf(issue), [
 			didOf(person.did ?? "")
-		]);
-		issue = { ...issue, cid: written.cid, assignees: [person] };
+		]).catch((cause: unknown) => {
+			issue = { ...issue, assignees: previous };
+			throw cause;
+		});
+		issue = { ...issue, cid: written.cid };
 		if (props.bobbinUrl) {
 			await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: props.bobbinUrl }), written);
 		}
@@ -158,13 +163,25 @@
 		Boolean(auth.currentDid) && (auth.currentDid === issue.authorDid || Boolean(props.canPush))
 	);
 
+	// set while the record is written: a second click then would write with a stale cid
+	let writingState = false;
+
+	// the state flips at once and flips back if the write fails
 	const changeState = createAction(async () => {
 		const agent = auth.agent;
 		if (!agent) return;
-		const next = issue.state === "open" ? "closed" : "open";
-		const written = await setTicketState(agent, knot, cobRefOf(issue), next);
-		// the next write needs this cid, so take it before bobbin catches up
-		issue = { ...issue, state: next, cid: written.cid };
+		const previous = issue.state;
+		const next = previous === "open" ? "closed" : "open";
+		issue = { ...issue, state: next };
+		writingState = true;
+		const written = await setTicketState(agent, knot, cobRefOf(issue), next)
+			.catch((cause: unknown) => {
+				issue = { ...issue, state: previous };
+				throw cause;
+			})
+			.finally(() => (writingState = false));
+		// take the cid before bobbin catches up
+		issue = { ...issue, cid: written.cid };
 		if (props.bobbinUrl) {
 			await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: props.bobbinUrl }), written);
 		}
@@ -177,13 +194,14 @@
 	let closeConfirmOpen = $state(false);
 
 	const requestStateChange = () => {
+		if (writingState) return;
 		if (issue.state === "open" && mobile.current) closeConfirmOpen = true;
 		else changeState.run();
 	};
 
 	const confirmClose = () => {
 		closeConfirmOpen = false;
-		changeState.run();
+		if (!writingState) changeState.run();
 	};
 
 	const removeIssue = async () => {
@@ -223,8 +241,7 @@
 {#snippet stateChange(full: boolean)}
 	{#if canChangeState}
 		<Button
-			icon={changeState.loading ? Spinner : issue.state === "open" ? Ban : CircleDot}
-			disabled={changeState.loading}
+			icon={issue.state === "open" ? Ban : CircleDot}
 			onclick={requestStateChange}
 			data-state={issue.state}
 			class={full ? "w-full" : "shrink-0"}
@@ -333,7 +350,6 @@
 							assigning.run(person)
 					}
 					people={participants}
-					disabled={assigning.loading}
 				/>
 				{#if assigning.error}
 					<span role="status" class="typography-paragraph-small text-foreground-danger"
