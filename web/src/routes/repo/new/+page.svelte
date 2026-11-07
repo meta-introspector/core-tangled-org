@@ -3,7 +3,9 @@
 	import { page } from "$app/state";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import BookPlus from "$icon/book-plus";
+	import Download from "$icon/download";
 	import { createRepo } from "#lib/api/repoCreate.ts";
+	import Button from "#lib/components/ui/Button.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
 	import RepoCreationForm, {
 		type RepoCreationSubmit
@@ -23,21 +25,18 @@
 
 <div class="mx-auto flex w-full max-w-medium flex-col gap-xl px-md py-4xl">
 	<div class="flex flex-col gap-sm px-xl py-xs">
-		<h1 class="typography-heading-4 font-bold text-foreground-default">
-			Create a new repository
-		</h1>
-		<span>
-			<p class="mb-2xs typography-paragraph-small text-foreground-subtle">
-				Repositories contain a project's files and version history. All repositories are
-				publicly accessible.
-			</p>
-			<p class="typography-paragraph-small text-foreground-subtle">
-				You can also
-				<a class="underline" href={resolve("/repo/migrate")}
-					>migrate an existing repository</a
-				> instead.
-			</p>
-		</span>
+		<div class="flex flex-wrap items-center justify-between gap-sm">
+			<h1 class="typography-heading-4 font-bold text-foreground-default">
+				Create a new repository
+			</h1>
+			<Button size="small" icon={Download} href={resolve("/repo/migrate")}>
+				Migrate a repository
+			</Button>
+		</div>
+		<p class="typography-paragraph-small text-foreground-subtle">
+			Repositories contain a project's files and version history. All repositories are
+			publicly accessible.
+		</p>
 	</div>
 
 	<Card padding="none">
