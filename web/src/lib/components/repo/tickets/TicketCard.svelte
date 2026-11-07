@@ -32,7 +32,14 @@
 	);
 </script>
 
-<Card data-testid="ticketRow" data-rkey={ticket.rkey} {rounded} {border} {background}>
+<Card
+	data-testid="ticketRow"
+	data-rkey={ticket.rkey}
+	{rounded}
+	{border}
+	{background}
+	class="@container"
+>
 	{#if gate.masked}
 		<ModerationNotice {gate} size="regular" />
 	{:else}

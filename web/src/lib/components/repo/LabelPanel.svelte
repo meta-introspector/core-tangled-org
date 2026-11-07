@@ -200,7 +200,7 @@
 {/snippet}
 
 {#if summarize}
-	<div class="@container flex min-w-0 flex-1 items-center">
+	<div class="@container flex min-w-20 flex-1 items-center">
 		{#if canEdit && labels.length > 0}
 			<LabelSummary {labels} addable>
 				{#snippet trigger(face)}

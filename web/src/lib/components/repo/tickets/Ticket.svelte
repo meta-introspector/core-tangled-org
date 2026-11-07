@@ -237,7 +237,7 @@
 			<TicketBody body={ticket.body} {markup} />
 		{/if}
 		{#if !editing && (showActionRow || actionTrail)}
-			<div class="flex items-center gap-xs">
+			<div class="flex flex-wrap items-center gap-xs">
 				{#if showActionRow}
 					<Reactions
 						{reactions}
