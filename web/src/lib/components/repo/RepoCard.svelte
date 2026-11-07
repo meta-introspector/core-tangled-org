@@ -2,9 +2,11 @@
 	import { resolve } from "$app/paths";
 	import type { Snippet } from "svelte";
 	import Card, { type CardVariants } from "#lib/components/ui/Card.svelte";
+	import { clickableRow, rowLink } from "#lib/components/ui/clickableRow.ts";
 	import RepoCardContent from "#lib/components/repo/RepoCardContent.svelte";
 	import type { RepoCardData, StarChange } from "#lib/components/profile/types.ts";
 	import { navigatingTo } from "#lib/navPulse.ts";
+	import { cn } from "tailwind-variants";
 	let {
 		repo,
 		starButton = true,
@@ -44,7 +46,8 @@
 	{border}
 	{background}
 	{padding}
-	class={[navigatingTo(href) && "row-breathe", className].filter(Boolean).join(" ") || undefined}
+	class={cn(links && clickableRow(), navigatingTo(href) && "row-breathe", className) || undefined}
+	{@attach links && rowLink}
 >
 	{#if action}
 		<div class="flex h-full items-start gap-sm">

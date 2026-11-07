@@ -3,7 +3,10 @@
 	import Box from "$icon/box";
 	import { formatBytes } from "#lib/api/blob.ts";
 	import { rkeyFromUri } from "#lib/api/uri.ts";
+	import Button from "#lib/components/ui/Button.svelte";
+	import RowLink from "#lib/components/ui/RowLink.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
+	import { clickableRow, rowLink } from "#lib/components/ui/clickableRow.ts";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import { pluralize } from "#lib/format.ts";
@@ -37,14 +40,15 @@
 
 <div class="@container flex flex-col gap-sm">
 	{#each shown as tag, index (tag.name)}
-		<div class="flex min-w-0 items-center gap-xs px-1.5">
-			<a
-				href={tagHref(tag)}
-				class="truncate text-foreground-default no-underline hover:underline"
-				title={tag.name}
-			>
+		<div
+			class={clickableRow({
+				class: "-my-1 flex min-w-0 items-center gap-xs rounded-md px-1.5 py-1"
+			})}
+			{@attach rowLink}
+		>
+			<RowLink href={tagHref(tag)} class="truncate" title={tag.name}>
 				{tag.name}
-			</a>
+			</RowLink>
 			{#if tag.when}
 				<Separator
 					variant="dot"
@@ -64,34 +68,39 @@
 		<ul data-testid="tagListArtifacts" class="flex flex-col">
 			{#each artifacts.slice(0, MAX_ARTIFACTS) as artifact (artifact.uri)}
 				{@const [head, tail] = splitName(artifact.name)}
-				<li>
-					<a
+				<li
+					class={clickableRow({
+						class: "flex min-w-0 items-center gap-xs rounded-md px-1.5 py-2xs"
+					})}
+					{@attach rowLink}
+				>
+					<Box class="size-4 shrink-0 text-foreground-muted" aria-hidden="true" />
+					<RowLink
 						href={resolve(`${base}/artifacts/${rkeyFromUri(artifact.uri)}` as "/")}
 						download={artifact.name}
 						title={artifact.name}
-						class="group flex min-w-0 items-center gap-xs px-1.5 py-2xs text-foreground-default no-underline hover:no-underline"
+						class="flex min-w-0 flex-1"
 					>
-						<Box class="size-4 shrink-0 text-foreground-muted" aria-hidden="true" />
-						<span class="flex min-w-0 flex-1 group-hover:underline">
-							<span class="truncate">{head}</span>
-							<span class="max-w-2/3 shrink-0 truncate whitespace-pre">{tail}</span>
-						</span>
-						<span
-							class="shrink-0 typography-paragraph-small whitespace-nowrap text-foreground-muted tabular-nums"
-						>
-							{formatBytes(artifact.size)}
-						</span>
-					</a>
+						<span class="truncate">{head}</span>
+						<span class="max-w-2/3 shrink-0 truncate whitespace-pre">{tail}</span>
+					</RowLink>
+					<span
+						class="shrink-0 typography-paragraph-small whitespace-nowrap text-foreground-muted tabular-nums"
+					>
+						{formatBytes(artifact.size)}
+					</span>
 				</li>
 			{/each}
 		</ul>
 		{#if hidden > 0}
-			<a
+			<Button
+				variant="ghost"
+				size="small"
 				href={tagHref(tags[0])}
-				class="px-1.5 typography-paragraph-small text-foreground-muted no-underline hover:underline"
+				class="-my-1 self-start px-1.5 text-foreground-muted"
 			>
 				{pluralize(hidden, "more artifact", "more artifacts")}
-			</a>
+			</Button>
 		{/if}
 	{/if}
 </div>

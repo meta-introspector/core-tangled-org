@@ -32,8 +32,9 @@
 	const rowsLinkOut = async ({ canvas }: PlayContext) => {
 		const treeLinks = canvas.getAllByRole("link", { name: "main" });
 		await expect(treeLinks[0]).toHaveAttribute("href", "/alice/tangled/tree/main");
-		const hashLinks = canvas.getAllByRole("link", { name: "01234567" });
-		await expect(hashLinks[0]).toHaveAttribute("href", "/alice/tangled/commits/main");
+		// the branch name is the row's one link, the hash is plain text
+		await expect(canvas.queryByRole("link", { name: "01234567" })).toBeNull();
+		await expect(canvas.getAllByText("01234567")[0]).toBeInTheDocument();
 		await expect(canvas.getByText("merge pull request #42")).toBeInTheDocument();
 		await expect(canvas.queryByText(/a longer body/)).toBeNull();
 		await expect(canvas.getAllByText("Default")).toHaveLength(2);

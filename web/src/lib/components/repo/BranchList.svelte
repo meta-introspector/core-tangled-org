@@ -6,6 +6,8 @@
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import RowLink from "#lib/components/ui/RowLink.svelte";
+	import { clickableRow, rowLink } from "#lib/components/ui/clickableRow.ts";
 	import type { BranchSummary } from "#lib/components/repo/types.ts";
 
 	interface Props {
@@ -20,17 +22,20 @@
 	const base = $derived(`/${ownerHandle}/${repoName}`);
 </script>
 
-<div class="@container flex flex-col gap-sm">
+<div class="@container -my-1.5 flex flex-col">
 	{#each branches as branch (branch.name)}
-		<div class="flex items-center gap-xs px-1.5">
+		<div
+			class={clickableRow({ class: "flex items-center gap-xs rounded-md px-1.5 py-1.5" })}
+			{@attach rowLink}
+		>
 			<div class="flex min-w-0 flex-1 items-center gap-xs">
-				<a
+				<RowLink
 					href={resolve(`${base}/tree/${encodeURIComponent(branch.name)}` as "/")}
-					class="truncate text-foreground-default no-underline hover:underline"
+					class="truncate"
 					title={branch.name}
 				>
 					{branch.name}
-				</a>
+				</RowLink>
 				{#if branch.when}
 					<Separator
 						variant="dot"

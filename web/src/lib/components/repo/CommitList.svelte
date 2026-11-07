@@ -5,6 +5,7 @@
 	import CommitSubject from "#lib/components/repo/CommitSubject.svelte";
 	import { verifiedSignature } from "#lib/components/repo/commitSignature.ts";
 	import Tag from "#lib/components/ui/Tag.svelte";
+	import { clickableRow, rowLink } from "#lib/components/ui/clickableRow.ts";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
@@ -28,9 +29,9 @@
 	const changeIds = $derived(commits.flatMap(({ changeId }) => (changeId ? [changeId] : [])));
 </script>
 
-<div class="flex flex-col gap-sm">
+<div class="-my-1.5 flex flex-col">
 	{#each commits as commit (commit.hash)}
-		<div class="px-1.5">
+		<div class={clickableRow({ class: "rounded-md px-1.5 py-1.5" })} {@attach rowLink}>
 			<CommitSubject
 				href={resolve(`${base}/commit/${commit.hash}` as "/")}
 				subject={commit.subject}

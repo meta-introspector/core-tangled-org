@@ -4,10 +4,10 @@
 	export const fileRow = tv({
 		slots: {
 			root: "my-3xs grid items-center gap-md rounded-md px-1.5 py-0.75",
-			link: "hit-area-y-1 flex min-w-0 cursor-pointer items-center gap-xs text-foreground-default no-underline hover:underline",
+			link: "hit-area-y-1 flex min-w-0 items-center gap-xs",
 			icon: "text-foreground-placeholder",
-			message: "hidden min-w-0 md:col-span-6 md:block",
-			time: "text-right text-foreground-subtle"
+			message: "hidden min-w-0 text-foreground-muted md:col-span-6 md:block",
+			time: "text-right text-foreground-muted"
 		},
 		variants: {
 			withMessage: {
@@ -39,6 +39,8 @@
 	import FolderInput from "$icon/folder-input";
 	import { splitMessage } from "#lib/api/repo.ts";
 	import { button } from "#lib/components/ui/Button.svelte";
+	import RowLink from "#lib/components/ui/RowLink.svelte";
+	import { clickableRow, rowLink } from "#lib/components/ui/clickableRow.ts";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import type { TreeEntrySummary } from "#lib/components/repo/types.ts";
 	import { encodePathSegments } from "#lib/components/repo/urls.ts";
@@ -121,36 +123,29 @@
 {#snippet entryRow(entry: TreeEntrySummary)}
 	{@const Glyph = iconFor(entry)}
 	{@const href = resolve(linkFor(entry) as "/")}
-	<div class={["tree-entry", `tree-${entry.kind}`, row.root()]} data-kind={entry.kind}>
-		<a {href} class={["tree-link", row.link()]}>
+	<div
+		class={clickableRow({ class: ["tree-entry", `tree-${entry.kind}`, row.root()] })}
+		data-kind={entry.kind}
+		{@attach rowLink}
+	>
+		<RowLink {href} class={["tree-link", row.link()].join(" ")}>
 			<span class={iconWrapClassFor(entry)}>
 				<Glyph class="tree-icon size-3.5 shrink-0" aria-hidden="true" />
 			</span>
 			<span class="tree-name truncate">{entry.name}</span>
-		</a>
+		</RowLink>
 
 		{#if withMessage}
 			<div class={row.message()}>
 				{#if entry.lastCommitHash && entry.lastCommitMessage}
-					<a
-						href={resolve(`${base}/commit/${entry.lastCommitHash}` as "/")}
-						class="block truncate text-foreground-muted no-underline hover:text-foreground-default"
-					>
-						{splitMessage(entry.lastCommitMessage)[0]}
-					</a>
+					<span class="block truncate">{splitMessage(entry.lastCommitMessage)[0]}</span>
 				{/if}
 			</div>
 		{/if}
 
 		<div class={row.time()}>
 			{#if entry.lastCommitHash && entry.lastCommitWhen}
-				<a
-					href={resolve(`${base}/commit/${entry.lastCommitHash}` as "/")}
-					class="text-foreground-muted no-underline hover:text-foreground-default"
-					title={entry.lastCommitMessage}
-				>
-					<TimeAgo value={entry.lastCommitWhen} />
-				</a>
+				<TimeAgo value={entry.lastCommitWhen} />
 			{/if}
 		</div>
 	</div>

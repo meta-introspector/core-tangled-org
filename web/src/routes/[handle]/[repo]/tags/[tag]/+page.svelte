@@ -27,7 +27,7 @@
 			type="article"
 			image={tagOgCard(repo, tag, data.publicConfig.ogreUrl)}
 		/>
-		<TagCard ownerHandle={repo.ownerHandle} repoName={repo.name} {tag}>
+		<TagCard ownerHandle={repo.ownerHandle} repoName={repo.name} {tag} link={false}>
 			<TagArtifacts
 				{artifacts}
 				oid={tag.commitHash}
