@@ -8,8 +8,10 @@
 			root: "flex flex-col",
 			toolbar:
 				"order-first flex items-center justify-between gap-md border-b border-border-default bg-background-subtle p-2xs",
-			body: "relative flex [&:has([data-preview-ready])_textarea]:invisible",
-			field: "rounded-none bg-transparent inset-ring-0 focus-within:ring-0 forced-colors:outline-none"
+			// the preview shares the field's grid cell, so once it's in, the cell grows to fit it and
+			// the hidden field drops back to its resting height
+			body: "relative grid grid-cols-[minmax(0,1fr)] [&:has([data-preview-ready])_textarea]:invisible [&:has([data-preview-ready])_textarea]:h-auto!",
+			field: "col-start-1 row-start-1 rounded-none bg-transparent inset-ring-0 focus-within:ring-0 forced-colors:outline-none"
 		},
 		variants: {
 			transparent: {
@@ -18,12 +20,11 @@
 			},
 			compact: {
 				true: {
-					body: "items-end gap-xs",
+					body: "grid-cols-[minmax(0,1fr)_auto] items-end gap-xs",
 					field: "min-w-0 flex-1 typography-paragraph-regular [&_textarea]:px-0 [&_textarea]:py-2xs [&_textarea]:placeholder:text-foreground-muted"
 				},
 				false: {
 					root: "overflow-hidden transition-colors",
-					body: "flex-col",
 					field: "typography-paragraph-body"
 				}
 			},
@@ -110,12 +111,6 @@
 		type ListKind,
 		type Selection
 	} from "#lib/components/ui/markdownFormat.ts";
-	import {
-		editorLine,
-		previewLine,
-		scrollEditorToLine,
-		scrollPreviewToLine
-	} from "#lib/components/ui/markdownScroll.ts";
 	import {
 		blobLink,
 		loadMarkup,
@@ -237,10 +232,6 @@
 
 	let textareaEl = $state<HTMLTextAreaElement>();
 	let typeahead = $state<ReturnType<typeof MarkdownTypeahead>>();
-	let pane = $state<HTMLElement>();
-	let entryLine = 0;
-	let alignedScroll = 0;
-	let previewScrollLine: number | null = null;
 	let mac = $state(false);
 	let listOpen = $state(false);
 	let toolRow = $state<HTMLElement>();
@@ -440,46 +431,9 @@
 		void addImages(images);
 	};
 
-	let previewShown = untrack(() => preview);
-
 	$effect.pre(() => {
-		const shown = preview;
-		untrack(() => {
-			if (shown === previewShown) return;
-			previewShown = shown;
-			typeahead?.close();
-			if (!textareaEl) return;
-			if (shown) {
-				entryLine = editorLine(textareaEl);
-				alignedScroll = 0;
-				previewScrollLine = null;
-			} else if (previewScrollLine !== null) {
-				scrollEditorToLine(textareaEl, previewScrollLine);
-			}
-		});
+		if (preview) untrack(() => typeahead?.close());
 	});
-
-	const alignPreview: Attachment<HTMLElement> = (node) => {
-		let frame = 0;
-		const align = () => {
-			if (!node.isConnected || !pane) {
-				frame = requestAnimationFrame(align);
-				return;
-			}
-			untrack(() => {
-				if (!pane) return;
-				scrollPreviewToLine(pane, value, entryLine);
-				alignedScroll = pane.scrollTop;
-			});
-		};
-		align();
-		return () => cancelAnimationFrame(frame);
-	};
-
-	const handlePreviewScroll = () => {
-		if (!pane) return;
-		previewScrollLine = pane.scrollTop === alignedScroll ? null : previewLine(pane, value);
-	};
 
 	const handleKeyup = (event: KeyboardEvent) => {
 		if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) typeahead?.refresh();
@@ -556,11 +510,7 @@
 			</div>
 		{/if}
 		{#if preview}
-			<div
-				bind:this={pane}
-				onscroll={handlePreviewScroll}
-				class="absolute inset-0 flex flex-col overflow-y-auto"
-			>
+			<div class="col-start-1 row-start-1 flex flex-col">
 				<Pending>
 					{#snippet failed()}
 						<div
@@ -576,7 +526,6 @@
 						data-preview-ready
 						use:codeblockToolbars={html}
 						use:mermaidDiagrams={html}
-						{@attach alignPreview}
 						{@attach localImages(html)}
 					>
 						<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->

@@ -2,7 +2,6 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor } from "storybook/test";
 	import MarkdownEditor from "#lib/components/ui/MarkdownEditor.svelte";
-	import { editorLine, scrollEditorToLine } from "#lib/components/ui/markdownScroll.ts";
 	import type { PlayContext } from "#storybook/play.ts";
 
 	const { Story } = defineMeta({
@@ -15,14 +14,6 @@
 			rows: 8
 		}
 	});
-
-	const sections = Array.from(
-		{ length: 60 },
-		(_, index) => `## Section ${index}\n\nParagraph ${index}.\n`
-	).join("\n");
-
-	const offsetIn = (pane: HTMLElement, element: Element) =>
-		element.getBoundingClientRect().top - pane.getBoundingClientRect().top;
 
 	const textareaOf = (canvas: PlayContext["canvas"]) =>
 		canvas.getByPlaceholderText<HTMLTextAreaElement>(/describe your issue/i);
@@ -48,66 +39,36 @@
 	}}
 />
 <Story
-	name="Preview keeps height"
-	args={{ value: `${content}\n\n${"More text.\n\n".repeat(40)}` }}
+	name="Preview fits its content"
+	args={{ value: "Hello" }}
 	play={async ({ canvas }) => {
 		const textarea = textareaOf(canvas);
-		textarea.style.height = "240px";
 		const field = textarea.parentElement!;
-		const height = field.offsetHeight;
+		const body = field.parentElement!;
 		const toggle = canvas.getByRole("switch", { name: "Preview" });
-		await userEvent.click(toggle);
-		const pane = field.nextElementSibling as HTMLElement;
-		await expect(textarea.checkVisibility() || pane.querySelector(".markup") !== null).toBe(
-			true
-		);
-		await expect(pane).not.toHaveTextContent(/rendering/i);
-		await waitFor(() => expect(textarea).not.toBeVisible(), { timeout: 5000 });
-		await expect(pane.offsetHeight).toBe(height);
-		await expect(field.parentElement!.offsetHeight).toBe(height);
-		await waitFor(() => expect(pane.scrollHeight).toBeGreaterThan(pane.clientHeight));
-		await userEvent.click(toggle);
-		await expect(textarea).toBeVisible();
-		await expect(field.offsetHeight).toBe(height);
-	}}
-/>
-<Story
-	name="Preview keeps scroll position"
-	args={{ value: sections }}
-	play={async ({ canvas }) => {
-		const textarea = textareaOf(canvas);
-		const toggle = canvas.getByRole("switch", { name: "Preview" });
-		scrollEditorToLine(textarea, 80);
-		const editorScroll = textarea.scrollTop;
+		const shown = async () => {
+			await userEvent.click(toggle);
+			await waitFor(() => expect(textarea).not.toBeVisible(), { timeout: 5000 });
+			return field.nextElementSibling as HTMLElement;
+		};
 
-		const paneOf = () => textarea.parentElement!.nextElementSibling as HTMLElement;
+		const resting = field.offsetHeight;
+		textarea.style.height = "400px";
+		await expect((await shown()).offsetHeight).toBe(resting);
 		await userEvent.click(toggle);
-		const pane = paneOf();
-		await waitFor(() => expect(pane.querySelector('[data-line="80"]')).not.toBeNull(), {
-			timeout: 5000
-		});
-		await waitFor(() =>
-			expect(Math.abs(offsetIn(pane, pane.querySelector('[data-line="80"]')!))).toBeLessThan(
-				24
-			)
-		);
-		await userEvent.click(toggle);
-		await expect(textarea.scrollTop).toBe(editorScroll);
+		await expect(field.offsetHeight).toBe(400);
 
-		await userEvent.click(toggle);
-		const again = paneOf();
-		await waitFor(() =>
-			expect(
-				Math.abs(offsetIn(again, again.querySelector('[data-line="80"]')!))
-			).toBeLessThan(24)
+		textarea.style.height = "120px";
+		textarea.value = `${content}\n\n${"More text.\n\n".repeat(40)}`;
+		textarea.dispatchEvent(new Event("input", { bubbles: true }));
+		const pane = await shown();
+		await expect(pane.offsetHeight).toBe(
+			pane.querySelector<HTMLElement>(".markup")!.offsetHeight
 		);
-		const scrolled = new Promise((resolve) =>
-			again.addEventListener("scroll", resolve, { once: true })
-		);
-		again.scrollTop += offsetIn(again, again.querySelector('[data-line="160"]')!);
-		await scrolled;
+		await expect(pane.offsetHeight).toBeGreaterThan(400);
+		await expect(body.offsetHeight).toBe(pane.offsetHeight);
 		await userEvent.click(toggle);
-		await expect(Math.abs(editorLine(textarea) - 160)).toBeLessThan(1);
+		await expect(field.offsetHeight).toBe(120);
 	}}
 />
 <Story
