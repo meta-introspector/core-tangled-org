@@ -48,7 +48,13 @@
 		@apply ml-xs text-foreground-placeholder no-underline opacity-0 transition-opacity;
 	}
 
-	.markup :hover > a.anchor,
+	/* a tap would leave the anchor stuck on, so only a real hover shows it */
+	@media (hover: hover) {
+		.markup :hover > a.anchor {
+			@apply opacity-100;
+		}
+	}
+
 	.markup a.anchor:focus-visible {
 		@apply opacity-100;
 	}

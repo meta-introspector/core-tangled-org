@@ -31,7 +31,7 @@
 ::view-transition-group(.list-shell),
 ::view-transition-group(.list-move),
 ::view-transition-group(.list-fade) {
-	animation-duration: 420ms;
+	animation-duration: 260ms;
 	animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
 }
 

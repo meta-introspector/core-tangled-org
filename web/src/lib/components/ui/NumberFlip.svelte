@@ -73,7 +73,7 @@
 
 	.enter .digit,
 	.leave .digit {
-		animation: 500ms cubic-bezier(0.34, 1.45, 0.64, 1) calc(var(--stagger) * 70ms) both;
+		animation: 220ms cubic-bezier(0.23, 1, 0.32, 1) calc(var(--stagger) * 30ms) both;
 	}
 
 	.enter .digit {

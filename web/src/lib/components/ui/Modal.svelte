@@ -278,8 +278,8 @@
 		translate: 0 0;
 		transition:
 			opacity 160ms var(--modal-enter),
-			scale 300ms var(--modal-spring),
-			translate 300ms var(--modal-spring);
+			scale 220ms var(--modal-spring),
+			translate 220ms var(--modal-spring);
 	}
 
 	@starting-style {

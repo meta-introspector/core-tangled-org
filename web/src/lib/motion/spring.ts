@@ -32,7 +32,8 @@ const springEasing = (stiffness: number, damping: number, mass: number, duration
 const cssLinear = (easing: (t: number) => number, steps = 20) =>
 	`linear(${Array.from({ length: steps + 1 }, (_, i) => +easing(i / steps).toFixed(3)).join(", ")})`;
 
-export const RAIL_DURATION = 400;
+// tab and segment switches are frequent, so the rail settles well under 300ms
+export const RAIL_DURATION = 240;
 export const railEasing = springEasing(520, 40, 0.5, RAIL_DURATION);
 export const RAIL_EASING = cssLinear(railEasing);
 
