@@ -7,6 +7,8 @@
 	import GitPullRequestClosed from "$icon/git-pull-request-closed";
 	import { tv } from "tailwind-variants";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import RowLink from "#lib/components/ui/RowLink.svelte";
+	import { clickableRow, rowLink } from "#lib/components/ui/clickableRow.ts";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import { recentPath } from "#lib/components/timeline/recents.ts";
 	import type { RecentItemData } from "#lib/components/timeline/types.ts";
@@ -63,23 +65,30 @@
 				return { Icon: CircleDot, color: badgeColor({ kind: "repo" }) };
 		}
 	});
+
+	const href = $derived(resolve(recentPath(item) as "/"));
 </script>
 
-<a
-	href={resolve(recentPath(item) as "/")}
-	data-testid="recentItem"
-	data-kind={item.kind}
-	class="relative grid grid-cols-[--spacing(5.25)_1fr_auto] grid-rows-2 gap-x-sm overflow-hidden rounded-[calc(var(--radius-md)-var(--spacing-2xs))] px-xs py-xs typography-paragraph-small no-underline hover:bg-background-canvas hover:no-underline dark:hover:bg-background-inset"
+<!-- the title link carries the test id, so a test can read where the row goes -->
+<div
+	class={clickableRow({
+		hover: "none",
+		class: "relative grid grid-cols-[--spacing(5.25)_1fr_auto] grid-rows-2 gap-x-sm overflow-hidden rounded-[calc(var(--radius-md)-var(--spacing-2xs))] px-xs py-xs typography-paragraph-small hover:bg-background-canvas dark:hover:bg-background-inset"
+	})}
+	{@attach rowLink}
 >
 	{#if item.kind === "repo"}
 		<span class="relative z-10 col-start-1 row-span-2 row-start-1 self-center">
 			<Avatar did={item.ownerDid} handle={item.ownerHandle} />
 		</span>
-		<span
-			class="col-start-2 row-span-2 row-start-1 self-center truncate font-medium text-foreground-default"
+		<RowLink
+			{href}
+			data-testid="recentItem"
+			data-kind={item.kind}
+			class="col-start-2 row-span-2 row-start-1 self-center truncate font-medium"
 		>
 			{item.ownerHandle}/{item.name}
-		</span>
+		</RowLink>
 		<TimeAgo
 			value={item.visited}
 			class="col-start-3 row-span-2 row-start-1 shrink-0 self-center text-foreground-subtle"
@@ -90,7 +99,14 @@
 		>
 			<badge.Icon class="size-3" aria-hidden="true" />
 		</span>
-		<span class="col-start-2 row-start-1 truncate text-foreground-default">{item.title}</span>
+		<RowLink
+			{href}
+			data-testid="recentItem"
+			data-kind={item.kind}
+			class="col-start-2 row-start-1 truncate"
+		>
+			{item.title}
+		</RowLink>
 		<span class="col-start-2 row-start-2 truncate text-foreground-subtle">
 			{item.ownerHandle}/{item.repoName}
 		</span>
@@ -99,4 +115,4 @@
 			class="col-start-3 row-start-1 shrink-0 self-center text-foreground-subtle"
 		/>
 	{/if}
-</a>
+</div>

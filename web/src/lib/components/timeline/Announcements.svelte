@@ -6,6 +6,9 @@
 	import PreviewCard from "#lib/components/timeline/PreviewCard.svelte";
 	import PreviewEmpty from "#lib/components/timeline/PreviewEmpty.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
+	import RowLink from "#lib/components/ui/RowLink.svelte";
+	import { clickableRow, rowLink } from "#lib/components/ui/clickableRow.ts";
+	import { safeHref } from "#lib/safeHref.ts";
 	import type { BlogPost } from "#lib/components/timeline/types.ts";
 
 	let { posts = [] }: { posts?: BlogPost[] | Promise<BlogPost[]> } = $props();
@@ -27,21 +30,26 @@
 	{#if posts.length > 0}
 		<div class="flex flex-col p-2xs">
 			{#each posts as post (post.url)}
-				<a
-					href={post.url}
-					rel="external"
-					class="flex flex-col gap-3xs overflow-hidden rounded-[calc(var(--radius-md)-1px-var(--spacing-2xs))] p-sm typography-paragraph-small no-underline hover:bg-background-canvas hover:no-underline dark:hover:bg-background-inset"
-				>
-					<span class="truncate text-foreground-subtle"
-						>{formatCalendarDate(post.date)}</span
+				{@const href = safeHref(post.url)}
+				{#if href}
+					<div
+						class={clickableRow({
+							hover: "none",
+							class: "flex flex-col gap-3xs overflow-hidden rounded-[calc(var(--radius-md)-1px-var(--spacing-2xs))] p-sm typography-paragraph-small hover:bg-background-canvas dark:hover:bg-background-inset"
+						})}
+						{@attach rowLink}
 					>
-					<span class="truncate typography-paragraph-regular text-foreground-default"
-						>{post.title}</span
-					>
-					{#if post.subtitle}
-						<span class="line-clamp-1 text-foreground-subtle">{post.subtitle}</span>
-					{/if}
-				</a>
+						<span class="truncate text-foreground-subtle"
+							>{formatCalendarDate(post.date)}</span
+						>
+						<RowLink {href} class="truncate typography-paragraph-regular">
+							{post.title}
+						</RowLink>
+						{#if post.subtitle}
+							<span class="line-clamp-1 text-foreground-subtle">{post.subtitle}</span>
+						{/if}
+					</div>
+				{/if}
 			{/each}
 		</div>
 	{:else}
