@@ -142,7 +142,9 @@
 <div
 	class={[
 		"flex flex-wrap items-center gap-x-xs gap-y-1.5 text-foreground-muted",
-		compact ? "max-sm:flex-nowrap" : "max-sm:flex-col max-sm:items-start max-sm:gap-y-sm",
+		compact
+			? "max-sm:@min-[20rem]:flex-nowrap"
+			: "max-sm:flex-col max-sm:items-start max-sm:gap-y-sm",
 		stacked && "max-sm:hidden"
 	]}
 >
@@ -152,7 +154,9 @@
 		<span
 			class={[
 				"flex max-w-full min-w-0 items-center gap-1.5",
-				compact ? "sm:flex-wrap" : "flex-wrap"
+				compact
+					? "sm:flex-wrap max-sm:@max-[20rem]:max-w-max max-sm:@max-[20rem]:grow max-sm:@max-[20rem]:basis-0"
+					: "flex-wrap"
 			]}
 		>
 			{#if openedBy}
@@ -188,7 +192,7 @@
 	</span>
 
 	{#if labels.length > 0}
-		{#if compact}<Separator variant="dot" class="shrink-0" />{/if}
+		{#if compact}<Separator variant="dot" class="shrink-0 max-sm:@max-[20rem]:hidden" />{/if}
 		<TicketLabels {labels} {compact} />
 	{/if}
 </div>
