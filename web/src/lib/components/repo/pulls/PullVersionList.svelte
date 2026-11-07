@@ -44,7 +44,7 @@
 
 {#snippet versionRow(index: number, version: PullSubmission, actions: RowActions)}
 	<button
-		class="flex h-10 w-full items-center justify-between pr-xs pl-sm hover:cursor-pointer"
+		class="flex h-10 w-full cursor-pointer items-center justify-between pr-xs pl-sm select-none"
 		{...actions}
 	>
 		<div class="flex items-center gap-2xs">

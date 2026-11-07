@@ -54,7 +54,10 @@
 </script>
 
 {#snippet versionRow(index: number, version: PullSubmission, actions: RowActions)}
-	<button class="flex h-10 w-full cursor-pointer items-center gap-xs pr-xs pl-sm" {...actions}>
+	<button
+		class="flex h-10 w-full cursor-pointer items-center gap-xs pr-xs pl-sm select-none"
+		{...actions}
+	>
 		<span class="flex items-center gap-2xs">
 			<span>Version #{index}</span>
 			<span class="typography-monospace-regular text-foreground-subtle"

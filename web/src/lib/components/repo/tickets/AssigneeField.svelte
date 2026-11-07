@@ -115,7 +115,7 @@
 	{#snippet trigger({ props })}
 		<button
 			type="button"
-			class={field.box({ class: classes.trigger() })}
+			class={field.box({ class: classes.trigger({ class: "select-none" }) })}
 			aria-label="Assignee"
 			{...props}
 		>
