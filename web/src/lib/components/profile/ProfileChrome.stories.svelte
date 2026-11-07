@@ -242,7 +242,7 @@
 			tops.push(activity.getBoundingClientRect().top);
 			lefts.push(follow.getBoundingClientRect().left);
 		}
-		await expect(canvas.getByRole("link", { name: /Vouched for by 2 users/ })).toBeVisible();
+		await expect(canvas.getByText(/Vouched for by 2 users/)).toBeVisible();
 		await expect(canvas.getByTestId("vouchTrigger")).toHaveAttribute(
 			"data-standing",
 			"denounce"

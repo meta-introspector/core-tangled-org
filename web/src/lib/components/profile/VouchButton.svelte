@@ -37,7 +37,6 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import type { Did, Handle } from "@atcute/lexicons/syntax";
-	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { loginHrefFor } from "#lib/auth/guards.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ShieldCheck from "$icon/shield-check";
@@ -223,11 +222,7 @@
 				}}
 			>
 				<p class="typography-paragraph-small font-semibold">From your network</p>
-				<NetworkVouches
-					subject={profileIdentifier(profileLabel, profileDid)}
-					vouches={networkVouches}
-					popover={false}
-				/>
+				<NetworkVouches vouches={networkVouches} popover={false} />
 			</div>
 		{/if}
 

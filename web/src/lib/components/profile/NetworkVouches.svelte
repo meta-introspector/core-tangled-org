@@ -1,23 +1,19 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
 	import Shield from "$icon/shield";
 	import AvatarList from "#lib/components/profile/AvatarList.svelte";
 	import type { NetworkVouch } from "#lib/components/profile/types.ts";
-	import Link from "#lib/components/ui/Link.svelte";
 	import { plural } from "#lib/format.ts";
 
 	interface Props {
-		subject: string;
 		vouches: NetworkVouch[];
 		// forwarded to the avatar lists; off inside a hovercard to avoid nesting
 		popover?: boolean;
 	}
 
-	let { subject, vouches, popover = true }: Props = $props();
+	let { vouches, popover = true }: Props = $props();
 
 	const vouchers = $derived(vouches.filter((v) => v.kind === "vouch"));
 	const denouncers = $derived(vouches.filter((v) => v.kind === "denounce"));
-	const href = $derived(resolve(`/${subject}?tab=vouches` as "/"));
 
 	const both = $derived(vouchers.length > 0 && denouncers.length > 0);
 	const vouchBorder = $derived(
@@ -42,10 +38,12 @@
 					class="inline-flex gap-2xs typography-paragraph-small text-green-800 dark:text-green-200"
 				>
 					<Shield />
-					<Link variant="success" class="text-green-800 dark:text-green-200" {href}>
+					<!-- the vouches tab mixes vouches and denounces in both directions, so
+					     neither count links there -->
+					<span>
 						Vouched for by {vouchers.length}
 						{plural(vouchers.length, "user", "users")}
-					</Link></span
+					</span></span
 				>
 				<AvatarList people={vouchers} {popover} />
 			</div>
@@ -55,14 +53,10 @@
 			<div
 				class="flex items-center justify-between gap-sm bg-red-100 p-xs text-red-800 dark:bg-red-900 dark:text-red-200 {denounceBorder}"
 			>
-				<Link
-					variant="danger"
-					class="typography-paragraph-regular text-red-800 dark:text-red-200"
-					{href}
-				>
+				<span class="typography-paragraph-regular text-red-800 dark:text-red-200">
 					Denounced by {denouncers.length}
 					{plural(denouncers.length, "user", "users")}
-				</Link>
+				</span>
 				<AvatarList people={denouncers} {popover} />
 			</div>
 		{/if}

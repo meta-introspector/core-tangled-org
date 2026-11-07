@@ -184,11 +184,7 @@
 							easing: railEasing
 						}}
 					>
-						<NetworkVouches
-							subject={cardPath}
-							vouches={networkVouches}
-							popover={false}
-						/>
+						<NetworkVouches vouches={networkVouches} popover={false} />
 					</div>
 				{/if}
 			</div>
