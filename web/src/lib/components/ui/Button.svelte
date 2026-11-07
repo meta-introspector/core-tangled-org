@@ -392,6 +392,26 @@
 	}
 
 	setButtonIconSize(() => size);
+
+	// quick work never flashes a spinner: it shows after 150ms, then stays at least 400ms
+	let busy = $state(false);
+	let busySince = 0;
+	$effect(() => {
+		if (loading && !busy) {
+			const timer = setTimeout(() => {
+				busy = true;
+				busySince = performance.now();
+			}, 150);
+			return () => clearTimeout(timer);
+		}
+		if (!loading && busy) {
+			const timer = setTimeout(
+				() => (busy = false),
+				Math.max(0, 400 - (performance.now() - busySince))
+			);
+			return () => clearTimeout(timer);
+		}
+	});
 </script>
 
 {#snippet content()}
@@ -399,7 +419,7 @@
 	<span
 		class={[
 			"inline-flex min-w-0 items-center justify-center gap-[inherit] transition-transform duration-150 ease-in-out",
-			loading && "invisible"
+			busy && "invisible"
 		]}
 	>
 		{#if Icon && iconSide == "left"}
@@ -414,7 +434,7 @@
 			<Icon class={iconClasses} aria-hidden="true" />
 		{/if}
 	</span>
-	{#if loading}
+	{#if busy}
 		<span data-spinner class="absolute inset-0 flex items-center justify-center">
 			<Spinner class={spinnerClasses} />
 		</span>
