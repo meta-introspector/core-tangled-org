@@ -151,7 +151,7 @@
 	step={number}
 	title="Choose repositories"
 	description="Pick the repositories to migrate. Edit one to change its name, description, or knot."
-	class={stepDisabled ? "pointer-events-none opacity-50" : undefined}
+	disabled={stepDisabled}
 >
 	{#if account}
 		<LayerCard>

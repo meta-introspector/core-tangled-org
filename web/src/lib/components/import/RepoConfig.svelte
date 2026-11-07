@@ -34,12 +34,7 @@
 	const groupId = $props.id();
 </script>
 
-<div
-	class="flex flex-col gap-md"
-	class:pointer-events-none={disabled}
-	class:opacity-50={disabled}
-	aria-disabled={disabled}
->
+<div class="flex flex-col gap-md" class:opacity-50={disabled} inert={disabled}>
 	<Field label="Name">
 		{#snippet children({ id })}
 			<Input
