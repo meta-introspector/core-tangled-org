@@ -87,9 +87,11 @@
 					</Button>
 					{#if needsEmail}
 						<p class="text-foreground-danger" role="alert">
-							Add and verify an email address in
-							<a href={resolve("/settings/emails")}>settings</a> first.
+							Add and verify an email address first.
 						</p>
+						<Button href={resolve("/settings/emails")} size="small" class="self-start">
+							Email settings
+						</Button>
 					{:else if subscribe.error}
 						<p class="text-foreground-danger" role="alert">{subscribe.error}</p>
 					{/if}
