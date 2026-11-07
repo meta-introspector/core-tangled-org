@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import StarredBy from "#lib/components/repo/StarredBy.svelte";
+	import { listRows } from "#lib/components/ui/ListPanel.svelte";
 	import type { Did, Handle } from "@atcute/lexicons/syntax";
 
 	const handles = [
@@ -25,7 +26,7 @@
 </script>
 
 <Story name="Skeleton fixture" asChild>
-	<div class="grid grid-cols-1 gap-md md:grid-cols-2 lg:grid-cols-3">
+	<div class={listRows}>
 		{#each starrers as starrer (starrer.did)}
 			<StarredBy {...starrer} />
 		{/each}
