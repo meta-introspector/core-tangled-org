@@ -8,8 +8,6 @@
 </script>
 
 <script lang="ts">
-	import { canonicalHandle } from "#lib/api/identity.ts";
-	import { resolve } from "$app/paths";
 	import Avatar, { type AvatarSize } from "#lib/components/ui/Avatar.svelte";
 	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
 
@@ -31,13 +29,12 @@
 	const overflow = $derived(Math.max(0, people.length - MAX));
 </script>
 
-{#snippet avatarLink(person: AvatarPerson)}
-	<a
-		href={resolve(`/${canonicalHandle(person.handle) ?? person.did}` as "/")}
-		title={person.handle ?? person.did}
-	>
+<!-- the stacks sit in read-only lines ("3 users starred", "vouched for by"), so the
+     avatars are pictures, not links; the hovercard still opens the profile card -->
+{#snippet avatar(person: AvatarPerson)}
+	<span class="flex" title={person.handle ?? person.did}>
 		<Avatar did={person.did} handle={person.handle} {size} />
-	</a>
+	</span>
 {/snippet}
 
 <div class="inline-flex items-center -space-x-xs pointer-coarse:space-x-0.75 {className ?? ''}">
@@ -46,10 +43,10 @@
 		<div class="relative flex {Z[i]}">
 			{#if popover}
 				<ProfilePopover identifier={person.did}>
-					{@render avatarLink(person)}
+					{@render avatar(person)}
 				</ProfilePopover>
 			{:else}
-				{@render avatarLink(person)}
+				{@render avatar(person)}
 			{/if}
 		</div>
 	{/each}

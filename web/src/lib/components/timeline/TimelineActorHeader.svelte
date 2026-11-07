@@ -24,7 +24,6 @@
 		handle={actor.handle}
 		did={actor.did}
 		avatarCid={actor.avatarCid ?? null}
-		link
 		class="gap-[calc(var(--spacing-word)+1px)]"
 	/>
 </ProfilePopover>
