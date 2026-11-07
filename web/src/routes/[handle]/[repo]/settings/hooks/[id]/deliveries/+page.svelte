@@ -92,15 +92,20 @@
 					data-code={delivery.responseCode}
 					class="group w-full"
 				>
+					<!-- the delivery id goes into support tickets, so a drag across it selects it
+					     instead of toggling the delivery -->
 					<summary
 						class="flex cursor-pointer list-none flex-wrap items-center gap-2 text-foreground-default"
+						onclick={(event) => {
+							if (getSelection()?.toString()) event.preventDefault();
+						}}
 					>
-						<Tag color={delivery.success ? "success" : "danger"}>
+						<Tag class="select-none" color={delivery.success ? "success" : "danger"}>
 							{delivery.responseCode ?? (delivery.success ? "Success" : "Failed")}
 						</Tag>
 						<span class="typography-monospace-regular">{delivery.event}</span>
 						<span
-							class="min-w-0 flex-1 truncate typography-monospace-regular text-foreground-muted"
+							class="min-w-0 flex-1 truncate typography-monospace-regular text-foreground-muted select-text"
 						>
 							{delivery.id}
 						</span>
