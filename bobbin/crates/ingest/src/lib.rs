@@ -364,6 +364,7 @@ impl<S: SearchSink + 'static> IngestRuntime<S> {
             settlements: self.settlements.as_deref(),
             analytics: self.analytics.as_deref(),
             authorship: self.ticket_authorship.as_deref(),
+            identity_hold: self.identity_hold.as_deref(),
             heads: self.heads.as_deref(),
             avatars: self.avatars.as_deref(),
             validation: self.validation,
@@ -384,9 +385,21 @@ struct PipelineCtx<'a, S: SearchSink + 'static> {
     settlements: Option<&'a Settlements>,
     analytics: Option<&'a Analytics>,
     authorship: Option<&'a TicketAuthorship>,
+    identity_hold: Option<&'a IdentityHold>,
     heads: Option<&'a RepoHeads>,
     avatars: Option<&'a AvatarIndex>,
     validation: Validation,
+}
+
+impl<S: SearchSink + 'static> PipelineCtx<'_, S> {
+    // | and not || because each hold starts its max hold the first time it's asked
+    fn promotion_held(&self) -> bool {
+        self.authorship
+            .is_some_and(TicketAuthorship::defer_promotion)
+            | self
+                .identity_hold
+                .is_some_and(IdentityHold::defer_promotion)
+    }
 }
 
 pub async fn run<S: SearchSink + 'static>(
@@ -685,7 +698,10 @@ fn promote_if_caught_up<S: SearchSink + 'static>(
     delivered: FramesDelivered,
 ) {
     let snap = runtime.coverage.snapshot();
-    if snap.is_ready() || snap.events_processed() < min_events.get() || promotion_held(runtime) {
+    if snap.is_ready()
+        || snap.events_processed() < min_events.get()
+        || runtime.pipeline_ctx().promotion_held()
+    {
         return;
     }
     runtime.coverage.update(|c| c.force_ready());
@@ -750,14 +766,9 @@ fn identities_hold_promotion<S: SearchSink + 'static>(runtime: &IngestRuntime<S>
         .is_some_and(IdentityHold::defer_promotion)
 }
 
-// | and not || because each hold starts its max hold the first time it's asked
-fn promotion_held<S: SearchSink + 'static>(runtime: &IngestRuntime<S>) -> bool {
-    authors_hold_promotion(runtime) | identities_hold_promotion(runtime)
-}
-
 fn promote_at_head<S: SearchSink + 'static>(runtime: &IngestRuntime<S>, head: HydrantCursor) {
     let snap = runtime.coverage.snapshot();
-    if snap.is_ready() || snap.last_cursor() < head || promotion_held(runtime) {
+    if snap.is_ready() || snap.last_cursor() < head || runtime.pipeline_ctx().promotion_held() {
         return;
     }
     runtime.coverage.update(|c| c.force_ready());
@@ -1877,11 +1888,7 @@ async fn commit_pending<S: SearchSink + 'static>(
             })
         }
     };
-    let hold = signal.caught_up()
-        && !coverage.snapshot().is_ready()
-        && ctx
-            .authorship
-            .is_some_and(TicketAuthorship::defer_promotion);
+    let hold = signal.caught_up() && !coverage.snapshot().is_ready() && ctx.promotion_held();
     coverage.update(|c| {
         let advanced = c.advance(cursor);
         if hold {
@@ -1983,6 +1990,7 @@ async fn handle_frame<S: SearchSink + 'static>(
         settlements: None,
         analytics: None,
         authorship: None,
+        identity_hold: None,
         heads: None,
         avatars: None,
         validation: Validation::default(),
@@ -2430,6 +2438,7 @@ mod tests {
             settlements: None,
             analytics: None,
             authorship: None,
+            identity_hold: None,
             heads: None,
             avatars: None,
             validation: Validation::default(),
@@ -3107,6 +3116,7 @@ mod tests {
             settlements: None,
             analytics: None,
             authorship: None,
+            identity_hold: None,
             heads: None,
             avatars: None,
             validation: Validation::default(),
@@ -3174,6 +3184,7 @@ mod tests {
             settlements: None,
             analytics: None,
             authorship: None,
+            identity_hold: None,
             heads: Some(&heads),
             avatars: None,
             validation: Validation::default(),
@@ -3246,6 +3257,7 @@ mod tests {
             settlements: None,
             analytics: None,
             authorship: None,
+            identity_hold: None,
             heads: None,
             avatars: Some(&avatars),
             validation: Validation::default(),
@@ -3361,6 +3373,7 @@ mod tests {
             settlements: None,
             analytics: None,
             authorship: None,
+            identity_hold: None,
             heads: None,
             avatars: None,
             validation: Validation::default(),
@@ -3439,6 +3452,7 @@ mod tests {
             settlements: None,
             analytics: None,
             authorship: None,
+            identity_hold: None,
             heads: None,
             avatars: None,
             validation: Validation::default(),
@@ -3492,6 +3506,7 @@ mod tests {
             settlements: None,
             analytics: None,
             authorship: None,
+            identity_hold: None,
             heads: None,
             avatars: None,
             validation: Validation::default(),
@@ -3586,6 +3601,7 @@ mod tests {
             settlements: None,
             analytics: None,
             authorship: None,
+            identity_hold: None,
             heads: None,
             avatars: None,
             validation: Validation::default(),
@@ -3950,17 +3966,23 @@ mod tests {
     /// a cold ingest against a hydrant that answers `/stream/head` with `head`
     /// (or `status`) and replays frames `1..=frames` before going quiet
     fn head_replay(status: http::StatusCode, head: serde_json::Value, frames: u64) -> HeadReplay {
-        head_replay_with(status, head, frames, |_| {})
+        head_replay_with(status, head, replay_frames(frames), |_| {})
+    }
+
+    fn replay_frames(frames: u64) -> Vec<Result<WsMessage, NetworkError>> {
+        (1..=frames).map(other_frame).collect()
     }
 
     fn head_replay_with(
         status: http::StatusCode,
         head: serde_json::Value,
-        frames: u64,
+        frames: Vec<Result<WsMessage, NetworkError>>,
         tweak: impl FnOnce(&mut IngestRuntime<NoopSearchSink>),
     ) -> HeadReplay {
         let (ws, ws_rx) = tokio::sync::mpsc::channel(16);
-        (1..=frames).for_each(|id| ws.try_send(other_frame(id)).expect("room for the replay"));
+        frames
+            .into_iter()
+            .for_each(|frame| ws.try_send(frame).expect("room for the replay"));
         let cancel = CancellationToken::new();
         let mut runtime = fresh_runtime(cancel.clone());
         tweak(&mut runtime);
@@ -4295,8 +4317,15 @@ mod tests {
     }
 
     fn replay_warming_an_identity(lookup: http::StatusCode) -> (HeadReplay, Arc<IdentityResolver>) {
+        replay_warming_an_identity_through(lookup, replay_frames(3))
+    }
+
+    fn replay_warming_an_identity_through(
+        lookup: http::StatusCode,
+        frames: Vec<Result<WsMessage, NetworkError>>,
+    ) -> (HeadReplay, Arc<IdentityResolver>) {
         let mut identity = None;
-        let replay = head_replay_with(http::StatusCode::OK, json!(3), 3, |rt| {
+        let replay = head_replay_with(http::StatusCode::OK, json!(3), frames, |rt| {
             let http = bobbin_runtime::MemHttpTransport::shared(
                 Arc::new(MiniDocResponder(lookup)),
                 rt.clock.clone(),
@@ -4343,6 +4372,53 @@ mod tests {
             .expect("promotes once the queue drains")
             .expect("coverage watch outlives the ingest");
         assert_eq!(identity.stats().warm_resolved, 1);
+        cancel.cancel();
+        warmer.await.unwrap();
+        stop(replay).await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_recent_record_waits_for_the_identity_warm_queue_to_drain() {
+        let recent = json!({
+            "id": 3,
+            "type": "record",
+            "record": {
+                "live": true,
+                "did": "did:plc:olaren",
+                "rev": fresh_tid().as_str(),
+                "collection": "org.tangled.feed.star",
+                "rkey": "abcabcabcabcz",
+                "action": "create",
+                "record": {
+                    "$type": "org.tangled.feed.star",
+                    "createdAt": "2026-05-01T00:00:00Z",
+                    "subject": {"$type": "org.tangled.feed.star#repo", "identity": "did:plc:abalone"}
+                }
+            }
+        });
+        let frames = vec![
+            other_frame(1),
+            other_frame(2),
+            Ok(WsMessage::Text(recent.to_string())),
+        ];
+        let (replay, identity) = replay_warming_an_identity_through(http::StatusCode::OK, frames);
+        let mut coverage = replay.coverage.subscribe();
+        assert!(
+            tokio::time::timeout(Duration::from_secs(60), coverage.wait_for(|c| c.is_ready()))
+                .await
+                .is_err(),
+            "a record at the tip doesn't skip the identity hold",
+        );
+        assert_eq!(
+            replay.coverage.snapshot().last_cursor(),
+            HydrantCursor::new(3)
+        );
+        let cancel = CancellationToken::new();
+        let warmer = tokio::spawn(identity.clone().run_warming(cancel.clone()));
+        tokio::time::timeout(Duration::from_secs(5), coverage.wait_for(|c| c.is_ready()))
+            .await
+            .expect("promotes once the queue drains")
+            .expect("coverage watch outlives the ingest");
         cancel.cancel();
         warmer.await.unwrap();
         stop(replay).await;
