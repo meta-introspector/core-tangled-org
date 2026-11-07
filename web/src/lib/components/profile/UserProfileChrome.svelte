@@ -308,7 +308,7 @@
 					}}
 				>
 					<div class="px-xl py-md sm:ml-39 sm:px-md sm:pt-none">
-						<NetworkVouches subject={actor} vouches={networkVouches} />
+						<NetworkVouches vouches={networkVouches} />
 					</div>
 				</div>
 			{/if}
