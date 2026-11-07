@@ -16,9 +16,10 @@
 	import ButtonGroup from "#lib/components/ui/ButtonGroup.svelte";
 	import Segment from "#lib/components/ui/Segment.svelte";
 	import SegmentedControl from "#lib/components/ui/SegmentedControl.svelte";
-	import Checkbox from "#lib/components/ui/Checkbox.svelte";
 	import ColorBall from "#lib/components/ui/ColorBall.svelte";
 	import CopyButton from "#lib/components/ui/CopyButton.svelte";
+	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
+	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import Toggle from "#lib/components/ui/Toggle.svelte";
 	import {
@@ -82,114 +83,70 @@
 	const languageColor = $derived(
 		language ? (LANGUAGE_COLORS[language] ?? LANGUAGE_COLOR_FALLBACK) : null
 	);
+	const hasStats = $derived(sizeLabel || lines !== null || timeLabel);
 </script>
 
+<!-- whatever no longer fits beside the crumbs drops to its own line, leaving the file name readable -->
 <div
-	class="mb-xs flex flex-col gap-sm typography-paragraph-regular md:mb-md md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,auto)] md:items-center md:gap-md"
+	class="mb-xs flex flex-col gap-sm typography-paragraph-regular md:mb-md md:flex-row md:flex-wrap md:items-center md:gap-x-md"
 >
-	<div
-		class="flex min-w-0 flex-wrap items-center justify-between gap-x-sm gap-y-xs md:flex-nowrap md:justify-start"
-	>
-		{#if repo}
-			<div class="flex min-w-0 items-center gap-xs">
-				<RepoCrumbs
-					ownerHandle={repo.ownerHandle}
-					repoName={repo.repoName}
-					ref={repo.ref}
-					{path}
-				/>
-			</div>
-		{/if}
+	{#if repo}
+		<div class="flex min-w-0 md:max-w-full">
+			<RepoCrumbs
+				ownerHandle={repo.ownerHandle}
+				repoName={repo.repoName}
+				ref={repo.ref}
+				{path}
+			/>
+		</div>
+	{/if}
 
+	<div
+		class="flex min-w-0 flex-wrap items-center gap-x-sm gap-y-xs md:max-w-full md:flex-[1_0_auto]"
+	>
+		<!-- each group stays whole and wraps as a unit; the ball and "at" set them apart -->
 		<div
-			class="flex shrink-0 items-center gap-xs typography-paragraph-small whitespace-nowrap text-foreground-muted"
+			class="flex min-w-0 flex-wrap items-center gap-x-md gap-y-2xs typography-paragraph-small whitespace-nowrap text-foreground-muted"
 		>
-			{#if sizeLabel}
-				<span>{sizeLabel}</span>
+			{#if hasStats}
+				<span class="flex items-center gap-xs">
+					{#if sizeLabel}
+						<span>{sizeLabel}</span>
+					{/if}
+					{#if sizeLabel && lines !== null}
+						<Separator variant="dot" />
+					{/if}
+					{#if lines !== null}
+						<span>{lines.toLocaleString("en")} {plural(lines, "line", "lines")}</span>
+					{/if}
+					{#if timeLabel}
+						{#if sizeLabel || lines !== null}
+							<Separator variant="dot" />
+						{/if}
+						<span>{timeLabel}</span>
+					{/if}
+				</span>
 			{/if}
-			{#if sizeLabel && lines !== null}
-				<Separator variant="dot" />
+			{#if language && languageColor}
+				<span class="flex items-center gap-xs text-foreground-default">
+					<ColorBall color={languageColor} />
+					{language}
+				</span>
 			{/if}
-			{#if lines !== null}
-				<span>{lines} {plural(lines, "line", "lines")}</span>
-			{/if}
-			{#if timeLabel}
-				{#if sizeLabel || lines !== null}
-					<Separator variant="dot" />
-				{/if}
-				<span>{timeLabel}</span>
+			{#if repo}
+				<RefChip ownerHandle={repo.ownerHandle} repoName={repo.repoName} ref={repo.ref} />
 			{/if}
 		</div>
-	</div>
-
-	<div
-		class="flex min-w-0 flex-col gap-md whitespace-nowrap md:flex-row md:items-center md:gap-xs"
-	>
-		{#if repo || (language && languageColor)}
-			<div
-				class="flex min-w-0 items-center gap-md max-md:justify-between md:flex-row-reverse md:px-xs"
-			>
-				{#if language && languageColor}
-					<div
-						class="flex w-fit shrink-0 items-center gap-xs px-2xs typography-paragraph-small md:px-none"
-					>
-						<ColorBall color={languageColor} />
-						{language}
-					</div>
-				{/if}
-				{#if repo}
-					<RefChip
-						ownerHandle={repo.ownerHandle}
-						repoName={repo.repoName}
-						ref={repo.ref}
-						class="typography-paragraph-small max-md:ms-auto"
-					/>
-				{/if}
-			</div>
-		{/if}
 
 		{#if kind !== "submodule"}
-			<div class="flex items-center gap-xs max-md:justify-between">
-				{#if showWrapToggle || showBlameToggle || hasRenderedView(kind)}
-					<div class="flex items-center gap-xs">
-						{#if showBlameToggle}
-							<Checkbox
-								bind:checked={blame}
-								aria-busy={blameLoading}
-								title={blameError ?? undefined}
-								class="px-xs text-foreground-muted"
-							>
-								{blameLoading ? "Blame…" : "Blame"}
-							</Checkbox>
-						{/if}
-						{#if showWrapToggle}
-							<Toggle
-								bind:checked={wrap}
-								size="small"
-								class="px-xs text-foreground-muted"
-							>
-								Wrap
-							</Toggle>
-						{/if}
-						{#if hasRenderedView(kind)}
-							<SegmentedControl bind:value={view} label="View">
-								<Segment
-									value="code"
-									size="small"
-									icon={CodeXml}
-									title="View source"
-								/>
-								<Segment
-									value="rendered"
-									size="small"
-									icon={Eye}
-									title="View rendered"
-								/>
-							</SegmentedControl>
-						{/if}
-					</div>
+			<div class="ms-auto flex shrink-0 items-center gap-xs">
+				{#if hasRenderedView(kind)}
+					<SegmentedControl bind:value={view} label="View">
+						<Segment value="code" size="small" icon={CodeXml} title="View source" />
+						<Segment value="rendered" size="small" icon={Eye} title="View rendered" />
+					</SegmentedControl>
 				{/if}
-				<ButtonGroup class="max-md:ms-auto">
+				<ButtonGroup>
 					<!-- desktop has cmd/ctrl+f, which the finder already intercepts -->
 					{#if onsearch && view === "code"}
 						<Button
@@ -216,6 +173,7 @@
 						title="Download"
 						aria-label="Download"
 						icon={Download}
+						class="max-md:hidden"
 					/>
 					<Button
 						size="small"
@@ -225,6 +183,7 @@
 						aria-label="Open raw file"
 						icon={ExternalLink}
 						iconSide="right"
+						class="max-md:hidden"
 					/>
 					{#if historyHref}
 						<Button
@@ -235,6 +194,49 @@
 							icon={History}
 						/>
 					{/if}
+					<!-- narrow screens have no room for download and raw, so they join the toggles -->
+					<MoreMenu
+						label="More file options"
+						size="small"
+						buttonVariant="default"
+						class={showBlameToggle || showWrapToggle ? undefined : "md:hidden"}
+					>
+						{#if showBlameToggle}
+							<Toggle
+								bind:checked={blame}
+								aria-busy={blameLoading}
+								title={blameError ?? undefined}
+								layout="block"
+								class="min-h-8 px-xs"
+							>
+								{blameLoading ? "Blame…" : "Blame"}
+							</Toggle>
+						{/if}
+						{#if showWrapToggle}
+							<Toggle bind:checked={wrap} layout="block" class="min-h-8 px-xs">
+								Wrap lines
+							</Toggle>
+						{/if}
+						{#if showBlameToggle || showWrapToggle}
+							<Separator class="md:hidden" />
+						{/if}
+						<DropdownItem
+							href={downloadHref}
+							download={fileName}
+							icon={Download}
+							class="md:hidden"
+						>
+							Download
+						</DropdownItem>
+						<DropdownItem
+							href={rawHref}
+							target="_blank"
+							icon={ExternalLink}
+							class="md:hidden"
+						>
+							Open raw file
+						</DropdownItem>
+					</MoreMenu>
 				</ButtonGroup>
 			</div>
 		{/if}

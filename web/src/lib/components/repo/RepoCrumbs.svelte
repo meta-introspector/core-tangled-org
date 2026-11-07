@@ -28,16 +28,18 @@
 	});
 </script>
 
-<FilePathChip>
-	{#each crumbs as crumb (crumb.href)}
-		{#if crumb.last}
-			<span class="text-foreground-default" aria-current="page">{crumb.name}</span>
-		{:else}
-			<a
-				href={resolve(crumb.href as "/")}
-				class="text-foreground-muted no-underline hover:underline">{crumb.name}</a
-			>
-			<span class="text-foreground-muted" aria-hidden="true">/</span>
-		{/if}
-	{/each}
-</FilePathChip>
+{#key path}
+	<FilePathChip>
+		{#each crumbs as crumb (crumb.href)}
+			{#if crumb.last}
+				<span class="text-foreground-default" aria-current="page">{crumb.name}</span>
+			{:else}
+				<a
+					href={resolve(crumb.href as "/")}
+					class="text-foreground-muted no-underline hover:underline">{crumb.name}</a
+				>
+				<span class="text-foreground-muted" aria-hidden="true">/</span>
+			{/if}
+		{/each}
+	</FilePathChip>
+{/key}

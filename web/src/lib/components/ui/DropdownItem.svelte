@@ -28,6 +28,7 @@
 		href?: ResolvedPathname;
 		target?: string;
 		rel?: string;
+		download?: string;
 		title?: string;
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		danger?: DropdownItemVariants["danger"];

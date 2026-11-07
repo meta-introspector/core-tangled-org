@@ -2,7 +2,12 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
 	import BlobHeader from "#lib/components/repo/BlobHeader.svelte";
+	import DatasetToggle from "#storybook/DatasetToggle.svelte";
 	import { stubClipboard } from "#storybook/clipboard.ts";
+	import {
+		blobHeaderDatasets,
+		type BlobHeaderDatasetName
+	} from "#fixtures/blobHeaderWorstCase.ts";
 	import type { PlayContext } from "#storybook/play.ts";
 
 	const copiesContents = async ({ canvas, userEvent }: PlayContext<"canvas" | "userEvent">) => {
@@ -52,6 +57,16 @@
 		await expect(preview).not.toBeChecked();
 	};
 
+	const datasetOptions: { value: BlobHeaderDatasetName; label: string }[] = [
+		{ value: "demo", label: "Demo data" },
+		{ value: "worst", label: "Worst case" },
+		{ value: "markup", label: "Markup" },
+		{ value: "commit", label: "Commit, one line" },
+		{ value: "empty", label: "Empty" },
+		{ value: "image", label: "Image" },
+		{ value: "string", label: "String" }
+	];
+
 	const { Story } = defineMeta({
 		title: "Repo/BlobHeader",
 		component: BlobHeader,
@@ -87,7 +102,8 @@
 	name="Wrap toggle"
 	args={{ showWrap: true }}
 	play={async ({ canvas, userEvent }: PlayContext<"canvas" | "userEvent">) => {
-		const toggle = canvas.getByRole("switch", { name: "Wrap" });
+		await userEvent.click(canvas.getByRole("button", { name: "More file options" }));
+		const toggle = canvas.getByRole("switch", { name: "Wrap lines" });
 		await expect(toggle).not.toBeChecked();
 		await userEvent.click(toggle);
 		await expect(toggle).toBeChecked();
@@ -131,3 +147,21 @@
 		);
 	}}
 />
+
+<Story
+	name="Datasets"
+	globals={{ a11y: { manual: true } }}
+	args={{ dataset: "worst" } as never}
+	argTypes={{
+		dataset: { control: "inline-radio", options: datasetOptions.map(({ value }) => value) }
+	} as never}
+>
+	{#snippet template(args, context)}
+		{@const name = ((args as { dataset?: BlobHeaderDatasetName }).dataset ??
+			"worst") as BlobHeaderDatasetName}
+		{#key name}
+			<BlobHeader {...blobHeaderDatasets[name]} />
+		{/key}
+		<DatasetToggle storyId={context.id} arg="dataset" value={name} options={datasetOptions} />
+	{/snippet}
+</Story>
