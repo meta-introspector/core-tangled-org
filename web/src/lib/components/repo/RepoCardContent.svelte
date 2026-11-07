@@ -1,5 +1,6 @@
 <script lang="ts">
 	import InlineMarkdown from "#lib/components/ui/InlineMarkdown.svelte";
+	import RowLink from "#lib/components/ui/RowLink.svelte";
 	import { resolve } from "$app/paths";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import BookMarked from "$icon/book-marked";
@@ -76,12 +77,12 @@
 				aria-hidden="true"
 			/>
 			{#if links}
-				<a
+				<RowLink
 					href={resolve(`/${repo.ownerHandle}/${repo.name}` as "/")}
-					class="min-w-0 truncate text-foreground-default no-underline hover:underline"
+					class="min-w-0 truncate"
 				>
 					{showOwner ? `${repo.ownerHandle}/${repo.name}` : repo.name}
-				</a>
+				</RowLink>
 			{:else}
 				<span class="min-w-0 truncate">
 					{showOwner ? `${repo.ownerHandle}/${repo.name}` : repo.name}

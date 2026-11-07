@@ -3,6 +3,8 @@
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
+	import RowLink from "#lib/components/ui/RowLink.svelte";
+	import { clickableRow, rowLink } from "#lib/components/ui/clickableRow.ts";
 	import type { BranchSummary } from "#lib/components/repo/types.ts";
 
 	interface Props {
@@ -15,7 +17,6 @@
 
 	const base = $derived(`/${ownerHandle}/${repoName}`);
 	const treeHref = (name: string) => resolve(`${base}/tree/${encodeURIComponent(name)}` as "/");
-	const logHref = (name: string) => resolve(`${base}/commits/${encodeURIComponent(name)}` as "/");
 	const subject = (message?: string) => message?.split("\n\n")[0] ?? "";
 </script>
 
@@ -49,22 +50,20 @@
 				</div>
 			</div>
 			{#each branches as branch (branch.name)}
-				<div class="grid grid-cols-14 gap-md py-sm">
+				<div
+					class={clickableRow({ class: "-mx-xs grid grid-cols-14 gap-md px-xs py-sm" })}
+					{@attach rowLink}
+				>
 					<div class="col-span-4 flex items-center gap-xs align-top">
-						<a
-							href={treeHref(branch.name)}
-							class="truncate text-foreground-default no-underline hover:underline"
-						>
+						<RowLink href={treeHref(branch.name)} class="truncate">
 							{branch.name}
-						</a>
+						</RowLink>
 						{#if branch.isDefault}
 							<Tag color="inset" class="typography-monospace-regular">Default</Tag>
 						{/if}
 					</div>
 					<div class="col-span-2 align-top typography-monospace-regular">
-						<a href={logHref(branch.name)} class="no-underline hover:underline">
-							{branch.hash.slice(0, 8)}
-						</a>
+						{branch.hash.slice(0, 8)}
 					</div>
 					<div class="col-span-6 align-top wrap-break-word">
 						{subject(branch.message)}
@@ -81,17 +80,18 @@
 		<div class="md:hidden">
 			{#each branches as branch, index (branch.name)}
 				<div
-					class="p-xs {index < branches.length - 1
-						? 'border-b border-border-default'
-						: ''}"
+					class={clickableRow({
+						class: [
+							"p-xs",
+							index < branches.length - 1 && "border-b border-border-default"
+						]
+					})}
+					{@attach rowLink}
 				>
 					<div class="flex items-center gap-xs">
-						<a
-							href={treeHref(branch.name)}
-							class="truncate font-medium text-foreground-default no-underline hover:underline"
-						>
+						<RowLink href={treeHref(branch.name)} class="truncate font-medium">
 							{branch.name}
-						</a>
+						</RowLink>
 						{#if branch.isDefault}
 							<Tag color="inset" class="typography-monospace-regular">Default</Tag>
 						{/if}
@@ -99,12 +99,7 @@
 					<div
 						class="mt-2xs flex items-center gap-2xs typography-paragraph-small text-foreground-muted"
 					>
-						<a
-							href={logHref(branch.name)}
-							class="typography-monospace-regular no-underline hover:underline"
-						>
-							{branch.hash.slice(0, 8)}
-						</a>
+						<span class="typography-monospace-regular">{branch.hash.slice(0, 8)}</span>
 						{#if branch.when}
 							<Separator variant="dot" />
 							<TimeAgo value={branch.when} />

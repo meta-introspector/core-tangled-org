@@ -22,6 +22,8 @@
 	import SettingsList from "#lib/components/settings/SettingsList.svelte";
 	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
+	import RowLink from "#lib/components/ui/RowLink.svelte";
+	import { clickableRow, rowLink } from "#lib/components/ui/clickableRow.ts";
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
@@ -155,19 +157,24 @@
 				{#each items as artifact (artifact.uri)}
 					<SettingsRow>
 						{#snippet label()}
-							<a
-								data-testid="artifactDownload"
-								href={downloadHref(artifact)}
-								download={artifact.name}
-								title={artifact.name}
-								class="group flex min-w-0 flex-1 items-center gap-xs self-stretch text-foreground-default no-underline hover:no-underline"
+							<!-- an inset hover so the row still reads as its own target inside a
+							     tag card that is itself a clickable row -->
+							<div
+								class={clickableRow({
+									class: "-mx-2xs flex min-w-0 flex-1 items-center gap-xs self-stretch rounded-sm px-2xs hover:bg-background-inset"
+								})}
+								{@attach rowLink}
 							>
 								<Box
 									class="size-3.5 shrink-0 text-foreground-muted"
 									aria-hidden="true"
 								/>
-								<span class="min-w-0 truncate group-hover:underline"
-									>{artifact.name}</span
+								<RowLink
+									data-testid="artifactDownload"
+									href={downloadHref(artifact)}
+									download={artifact.name}
+									title={artifact.name}
+									class="min-w-0 truncate">{artifact.name}</RowLink
 								>
 								<Separator variant="dot" class="shrink-0 text-foreground-subtle!" />
 								<time
@@ -181,7 +188,7 @@
 									class="shrink-0 typography-paragraph-small whitespace-nowrap text-foreground-muted tabular-nums"
 									>{formatBytes(artifact.size)}</span
 								>
-							</a>
+							</div>
 						{/snippet}
 						{#if writable && artifact.recordCid}
 							<Button
