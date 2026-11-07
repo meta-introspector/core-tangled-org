@@ -3,6 +3,7 @@
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { resolve } from "$app/paths";
 	import PanelHeader from "#lib/components/repo/PanelHeader.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
 
 	interface Props {
 		title: string;
@@ -38,12 +39,9 @@
 >
 	<div class={["flex items-center gap-xs", headerClass]}>
 		{#if href}
-			<a
-				href={resolve(href as "/")}
-				class="group no-underline hover:no-underline focus-visible:outline-2 focus-visible:outline-border-focus"
-			>
+			<Button variant="ghost" size="small" href={resolve(href as "/")} class="-mx-2 -my-1">
 				<PanelHeader {title} {icon} {count} />
-			</a>
+			</Button>
 		{:else}
 			<PanelHeader {title} {icon} {count} />
 		{/if}

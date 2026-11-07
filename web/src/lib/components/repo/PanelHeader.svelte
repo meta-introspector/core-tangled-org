@@ -3,6 +3,7 @@
 	import type { Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { formatCount } from "#lib/format.ts";
+	import Button from "#lib/components/ui/Button.svelte";
 
 	interface Props {
 		title: string;
@@ -24,19 +25,32 @@
 	);
 </script>
 
-{#if compact}
-	<a
+{#if compact && href && count !== 0}
+	<Button
+		variant="ghost"
+		size="small"
 		href={resolve(href as "/")}
 		aria-label={title}
-		class="hit-area-3 inline-flex items-center gap-2xs typography-paragraph-small font-bold text-foreground-default no-underline hover:underline"
+		icon={Glyph}
+		class="-mx-1.75 font-bold"
+	>
+		{formattedCount}
+	</Button>
+{:else if compact}
+	<!-- nothing to list at zero, so the count is only text -->
+	<span
+		class="inline-flex items-center gap-2xs typography-paragraph-small font-bold text-foreground-default"
 	>
 		<Glyph class="size-3.5 shrink-0" aria-hidden="true" />
 		{formattedCount}
-	</a>
+		<span class="sr-only">{title}</span>
+	</span>
 {:else}
-	<span class="flex items-center gap-xs font-medium text-foreground-default">
+	<span
+		class="flex items-center gap-xs typography-paragraph-regular font-medium text-foreground-default"
+	>
 		<Glyph class="size-3.5 shrink-0" aria-hidden="true" />
-		<span class="group-hover:underline">{title}</span>
+		<span>{title}</span>
 		{#if count !== undefined}
 			<span class="mt-px rounded-md bg-background-inset px-2xs typography-paragraph-small">
 				{formattedCount}
