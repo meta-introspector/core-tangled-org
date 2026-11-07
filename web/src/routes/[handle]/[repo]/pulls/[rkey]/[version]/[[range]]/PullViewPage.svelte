@@ -9,6 +9,9 @@
 	import { afterNavigate, goto, replaceState } from "$app/navigation";
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
+	import type { ResolvedPathname } from "$app/types";
+	import RowLink from "#lib/components/ui/RowLink.svelte";
+	import { clickableRow, rowLink } from "#lib/components/ui/clickableRow.ts";
 	import ChevronUp from "$icon/chevron-up";
 	import ChevronDown from "$icon/chevron-down";
 	import FileDiff from "$icon/file-diff";
@@ -991,28 +994,37 @@
 								? `max-height: ${conflictsPreviewHeight}px`
 								: ""}
 						>
-							<div class="flex flex-col gap-xs py-xs">
+							<div class="flex flex-col gap-2xs py-xs">
 								{#each shownConflicts as conflict (conflict.filename)}
 									{@const anchor = conflictAnchor(conflict.filename)}
 									{#if anchor}
-										<!-- eslint-disable svelte/no-navigation-without-resolve -->
-										<a
-											data-testid="conflictedFile"
-											data-filename={conflict.filename}
-											href={anchor}
-											onclick={(event) =>
-												jumpToConflict(event, conflict.filename, anchor)}
-											class="block w-max min-w-full cursor-pointer px-xs typography-monospace-small whitespace-nowrap hover:underline"
-											title={conflict.filename}
+										<div
+											class={clickableRow({
+												class: "w-max min-w-full rounded-sm px-xs py-3xs"
+											})}
+											{@attach rowLink}
 										>
-											{conflict.filename}
-										</a>
-										<!-- eslint-enable svelte/no-navigation-without-resolve -->
+											<RowLink
+												data-testid="conflictedFile"
+												data-filename={conflict.filename}
+												href={anchor as ResolvedPathname}
+												onclick={(event) =>
+													jumpToConflict(
+														event,
+														conflict.filename,
+														anchor
+													)}
+												class="block typography-monospace-small whitespace-nowrap"
+												title={conflict.filename}
+											>
+												{conflict.filename}
+											</RowLink>
+										</div>
 									{:else}
 										<span
 											data-testid="conflictedFile"
 											data-filename={conflict.filename}
-											class="block w-max min-w-full px-xs typography-monospace-small whitespace-nowrap"
+											class="block w-max min-w-full px-xs py-3xs typography-monospace-small whitespace-nowrap"
 											title={conflict.filename}
 										>
 											{conflict.filename}
