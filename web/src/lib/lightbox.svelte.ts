@@ -1,3 +1,5 @@
+import { ZOOM_IMAGE } from "#lib/markup/zoom.ts";
+
 export interface LightboxImage {
 	src: string;
 	alt: string;
@@ -55,8 +57,12 @@ export const zoomMarkupImages = (): (() => void) => {
 		if (event.defaultPrevented || event.button !== 0) return;
 		if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 
-		const image = event.target;
-		if (!(image instanceof HTMLImageElement) || !zoomable(image)) return;
+		// markup wraps each zoomable image in a button, so Enter and Space open it too
+		const target = event.target instanceof Element ? event.target : null;
+		const image =
+			target?.closest(`[${ZOOM_IMAGE}]`)?.querySelector("img") ??
+			(target instanceof HTMLImageElement ? target : null);
+		if (!image || !zoomable(image)) return;
 
 		const markup = image.closest(".markup");
 		if (!markup) return;
