@@ -1,13 +1,11 @@
 <script module lang="ts">
-	import type { ResolvedPathname } from "$app/types";
-
 	export interface Person {
 		did?: string;
 		handle?: string;
 	}
 
-	export type PullSource =
-		{ kind: "branch"; branch: string; href?: ResolvedPathname } | { kind: "patch" };
+	// fork names the fork a cross-repo branch lives in
+	export type PullSource = { kind: "branch"; branch: string; fork?: string } | { kind: "patch" };
 </script>
 
 <script lang="ts">
@@ -17,7 +15,8 @@
 	import ProfilePopover from "#lib/components/profile/ProfilePopover.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
-	import Link from "#lib/components/ui/Link.svelte";
+	import CopyButton from "#lib/components/ui/CopyButton.svelte";
+	import Tooltip from "#lib/components/ui/Tooltip.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import TicketLabels from "#lib/components/repo/tickets/TicketLabels.svelte";
 	import type { Label } from "#lib/components/repo/LabelPanel.svelte";
@@ -29,7 +28,6 @@
 		authorDid: string;
 		createdAt: string;
 		targetBranch?: string;
-		targetBranchHref?: ResolvedPathname;
 		source?: PullSource;
 		assignee?: Person;
 		openedBy?: boolean;
@@ -46,7 +44,6 @@
 		authorDid,
 		createdAt,
 		targetBranch,
-		targetBranchHref,
 		source,
 		assignee,
 		openedBy = false,
@@ -68,21 +65,12 @@
 			<User
 				handle={who.handle}
 				did={who.did}
-				link
 				vouchBadge={who.did === authorDid}
 				class="max-w-full"
 			/>
 		</ProfilePopover>
 	{:else}
-		<User handle={who.handle} link class="max-w-full" />
-	{/if}
-{/snippet}
-
-{#snippet linked(href: ResolvedPathname | undefined, tag: Snippet)}
-	{#if href}
-		<Link {href} variant="inherit" class="max-w-full min-w-0">{@render tag()}</Link>
-	{:else}
-		{@render tag()}
+		<User handle={who.handle} class="max-w-full" />
 	{/if}
 {/snippet}
 
@@ -90,30 +78,26 @@
 	{#if targetBranch}
 		<span class="inline-flex max-w-full min-w-0 items-center gap-1.5">
 			targeting
-			{#snippet tag()}
-				<Tag
-					data-testid="targetBranchTag"
-					data-branch={targetBranch}
-					truncate
-					title={targetBranch}>{targetBranch}</Tag
-				>
-			{/snippet}
-			{@render linked(targetBranchHref, tag)}
+			<Tag
+				data-testid="targetBranchTag"
+				data-branch={targetBranch}
+				truncate
+				title={targetBranch}>{targetBranch}</Tag
+			>
 		</span>
 	{/if}
 
 	{#if source?.kind === "branch"}
+		{@const shown = source.fork ? `${source.fork}:${source.branch}` : source.branch}
 		<span class="inline-flex max-w-full min-w-0 items-center gap-1.5">
 			from
-			{#snippet tag()}
-				<Tag
-					data-testid="sourceBranchTag"
-					data-branch={source.branch}
-					truncate
-					title={source.branch}>{source.branch}</Tag
-				>
-			{/snippet}
-			{@render linked(source.href, tag)}
+			<Tag data-testid="sourceBranchTag" data-branch={shown} truncate title={shown}
+				>{shown}</Tag
+			>
+			<!-- so people can check the branch out locally -->
+			<Tooltip content="Copy branch name">
+				<CopyButton value={source.branch} label="Copy branch name" class="-my-1 shrink-0" />
+			</Tooltip>
 		</span>
 	{:else if source?.kind === "patch"}
 		<span data-testid="sourcePatch" class="whitespace-nowrap">from a patch</span>
@@ -125,7 +109,7 @@
 		<div class="flex min-w-0 items-center gap-xs">
 			<span class="flex shrink-0"><TicketStatePill {isPull} {state} /></span>
 			<ProfilePopover identifier={authorDid} class="min-w-0">
-				<User handle={authorHandle} did={authorDid} link vouchBadge class="max-w-full" />
+				<User handle={authorHandle} did={authorDid} vouchBadge class="max-w-full" />
 			</ProfilePopover>
 			<TimeAgo value={createdAt} class="shrink-0 whitespace-nowrap text-foreground-subtle" />
 		</div>

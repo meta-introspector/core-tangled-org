@@ -1,6 +1,5 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { resolve } from "$app/paths";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import Bell from "$icon/bell";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -40,12 +39,6 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 	let patch = $state<{ title: string; body: string } | undefined>();
 
 	const otherAuthor = mockAccounts[1];
-	const targetBranchHref = resolve("/[handle]/[repo]", { handle: "tangled.org", repo: "core" });
-	const sourceBranchHref = resolve("/[handle]/[repo]/tree/[ref]", {
-		handle: "tangled.org",
-		repo: "core",
-		ref: "sl/knot2-keepcommit"
-	});
 </script>
 
 <!-- no edit/delete handlers, so neither button is offered -->
@@ -114,8 +107,14 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 	parameters={{ auth: true }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		for (const tag of canvas.getAllByTestId("sourceBranchTag"))
-			expect(tag.closest("a")).toHaveAttribute("href", sourceBranchHref);
+		// the branch is plain text to read, with a button that copies it
+		for (const tag of canvas.getAllByTestId("sourceBranchTag")) {
+			expect(tag.closest("a")).toBeNull();
+			expect(tag).toHaveTextContent("sl/knot2-keepcommit");
+		}
+		expect(canvas.getAllByRole("button", { name: "Copy branch name" }).length).toBeGreaterThan(
+			0
+		);
 	}}
 >
 	{#snippet template(args)}
@@ -125,8 +124,7 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 			assignee={args.ticket.author}
 			assigneeOptions={mockAccounts}
 			canEditAssignee
-			source={{ kind: "branch", branch: "sl/knot2-keepcommit", href: sourceBranchHref }}
-			{targetBranchHref}
+			source={{ kind: "branch", branch: "sl/knot2-keepcommit" }}
 		/>
 	{/snippet}
 </Story>
@@ -159,7 +157,6 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 			assignee={otherAuthor}
 			assigneeOptions={mockAccounts}
 			canEditAssignee
-			{targetBranchHref}
 		/>
 	{/snippet}
 </Story>

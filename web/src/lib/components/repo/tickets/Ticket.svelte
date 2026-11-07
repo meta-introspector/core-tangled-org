@@ -24,7 +24,6 @@
 	import Reactions from "#lib/components/reaction/Reactions.svelte";
 	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
 	import type { Person, PullSource } from "#lib/components/repo/tickets/TicketInfoBar.svelte";
-	import type { ResolvedPathname } from "$app/types";
 
 	interface Props {
 		// ticketView
@@ -48,7 +47,6 @@
 		knot?: KnotOrigin;
 		reactionsAlwaysShow?: boolean;
 		reactionsSummary?: "phone" | "always";
-		targetBranchHref?: ResolvedPathname;
 		source?: PullSource;
 		branches?: string[];
 		defaultBranch?: string;
@@ -77,7 +75,6 @@
 		knot,
 		reactionsAlwaysShow = false,
 		reactionsSummary = "phone",
-		targetBranchHref,
 		source,
 		branches,
 		defaultBranch,
@@ -189,7 +186,6 @@
 				authorDid={ticket.author.did}
 				createdAt={ticket.createdAt}
 				targetBranch={ticket.targetBranch}
-				{targetBranchHref}
 				{source}
 				{assignee}
 				openedBy
