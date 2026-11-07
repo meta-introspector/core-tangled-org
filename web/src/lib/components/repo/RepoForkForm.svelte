@@ -10,10 +10,12 @@
 
 	let {
 		repo,
-		bobbinUrl
+		bobbinUrl,
+		delegationDid
 	}: {
 		repo: RepoInfo;
 		bobbinUrl: string;
+		delegationDid?: string;
 	} = $props();
 
 	const submit: RepoCreationSubmit = async (values, { user, agent }) => {
@@ -48,6 +50,7 @@
 		<RepoCreationForm
 			class="p-xl"
 			initial={{ name: repo.name, description: repo.description ?? "" }}
+			{delegationDid}
 			submitLabel="Fork repository"
 			pendingLabel="Forking repository…"
 			icon={GitFork}
