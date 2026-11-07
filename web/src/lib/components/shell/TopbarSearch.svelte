@@ -15,10 +15,10 @@
 		moveActive,
 		shortcutLabel
 	} from "#lib/components/shell/topbarSearch.ts";
+	import Button from "#lib/components/ui/Button.svelte";
 	import { combobox } from "#lib/components/ui/Combobox.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
 	import { kbd } from "#lib/components/ui/Kbd.svelte";
-	import Link from "#lib/components/ui/Link.svelte";
 	import { isMac } from "#lib/components/ui/keyLabels.ts";
 
 	interface Props {
@@ -167,7 +167,9 @@
 					id={listId}
 					role="listbox"
 					aria-label="Repositories"
-					class={classes.list({ class: sheet && "pb-xs" })}
+					class={classes.list({
+						class: sheet && "-mx-xs flex flex-col gap-xs px-none pt-none pb-xs"
+					})}
 				>
 					{#each items as repo, index (repoKey(repo))}
 						<div
@@ -176,7 +178,7 @@
 							tabindex={-1}
 							aria-selected={index === activeIndex}
 							data-active={index === activeIndex || undefined}
-							class={classes.option()}
+							class={classes.option({ class: sheet && "py-xs" })}
 							onclick={() => onOptionClick(repo)}
 							{onkeydown}
 							onpointermove={() => (activeIndex = index)}
@@ -195,16 +197,19 @@
 				</div>
 				<div
 					class={classes.footer({
-						class: "flex items-center justify-between px-sm py-xs typography-paragraph-small text-foreground-muted"
+						class: [
+							"flex items-center justify-between typography-paragraph-small text-foreground-muted",
+							sheet ? "pt-sm" : "px-sm py-xs"
+						]
 					})}
 				>
 					<span
 						>Showing {items.length} of {outcome.result.result?.total ??
 							items.length}</span
 					>
-					<Link size="small" href={searchHref} iconRight={ArrowRight} onclick={finish}>
+					<Button href={searchHref} icon={ArrowRight} iconSide="right" onclick={finish}>
 						All results
-					</Link>
+					</Button>
 				</div>
 			{:else}
 				<p id={listId} class={classes.empty({ class: sheet && "my-auto" })}>
