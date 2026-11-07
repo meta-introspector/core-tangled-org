@@ -27,6 +27,9 @@
 			markerAlign: {
 				top: { marker: "top-0" },
 				middle: { marker: "top-1/2 -translate-y-1/2" }
+			},
+			disabled: {
+				true: { root: "opacity-50" }
 			}
 		},
 		defaultVariants: {
@@ -51,6 +54,7 @@
 		connected?: FormStepVariants["connected"];
 		last?: FormStepVariants["last"];
 		spacing?: FormStepVariants["spacing"];
+		disabled?: boolean;
 		class?: string;
 		children: Snippet;
 	}
@@ -62,14 +66,15 @@
 		connected,
 		last,
 		spacing,
+		disabled = false,
 		class: className,
 		children
 	}: Props = $props();
 
-	const slot = $derived(formStep({ connected, last, spacing }));
+	const slot = $derived(formStep({ connected, last, spacing, disabled }));
 </script>
 
-<div class={slot.root({ class: className })}>
+<div class={slot.root({ class: className })} inert={disabled}>
 	<StepMarker class={slot.marker()}>{step}</StepMarker>
 	<div class={slot.body()}>
 		<h2 class={slot.title()}>{title}</h2>

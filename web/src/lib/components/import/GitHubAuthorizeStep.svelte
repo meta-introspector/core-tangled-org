@@ -20,7 +20,7 @@
 	step={number}
 	title="Authorize the migrator"
 	description="The migrator needs your permission to create the imported repositories in your account."
-	class={disabled && !authorized ? "pointer-events-none opacity-50" : undefined}
+	disabled={disabled && !authorized}
 >
 	{#if again}
 		<p class="mb-sm typography-paragraph-small text-foreground-danger">

@@ -92,7 +92,7 @@
 	description="Follow the progress of your migrations."
 	last
 	spacing="none"
-	class={disabled && items.length === 0 ? "pointer-events-none opacity-50" : undefined}
+	disabled={disabled && items.length === 0}
 >
 	<p role="status" class="sr-only">{summary}</p>
 	{#if !items.length}
