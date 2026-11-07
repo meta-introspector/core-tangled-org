@@ -2,11 +2,11 @@
 	import { tv } from "tailwind-variants";
 
 	export const labelChip = tv({
-		base: "flex min-w-0 items-center gap-xs rounded-md border border-border-default bg-background-default px-xs py-0.75",
-		variants: {
-			link: { true: "hover:bg-background-subtle hover:no-underline" }
-		}
+		base: "flex min-w-0 items-center gap-xs rounded-md border border-border-default bg-background-default px-xs py-0.75"
 	});
+
+	// the same chip as a Tag link, for labels that filter the list
+	export const labelLink = "min-w-0 gap-xs rounded-md px-xs py-0.75 font-normal";
 </script>
 
 <script lang="ts">
@@ -14,7 +14,7 @@
 	import type { Attachment } from "svelte/attachments";
 	import TagPlus from "$icon/tag-plus";
 	import ColorBall from "#lib/components/ui/ColorBall.svelte";
-	import Link from "#lib/components/ui/Link.svelte";
+	import Tag from "#lib/components/ui/Tag.svelte";
 	import { formatCount, plural } from "#lib/format.ts";
 	import type { Label } from "#lib/components/repo/LabelPanel.svelte";
 
@@ -88,13 +88,9 @@
 	<span data-fit="all" class="hidden items-center gap-2xs">
 		{#each labels as label (label.key)}
 			{#if label.href}
-				<Link
-					href={label.href}
-					variant="inherit"
-					class={labelChip({ link: true, class: "whitespace-nowrap" })}
-				>
+				<Tag href={label.href} size="regular" class={labelLink}>
 					{@render labelFace(label)}
-				</Link>
+				</Tag>
 			{:else}
 				<span class={labelChip({ class: "whitespace-nowrap" })}
 					>{@render labelFace(label)}</span

@@ -10,7 +10,6 @@
 
 	const COLLAPSED_LABEL_COUNT = 10;
 	const CREATE_PREFIX = "\0create:";
-	const EDIT_VALUE = "\0edit";
 
 	const labelColorFor = (name: string): string => {
 		let hash = 0x811c9dc5;
@@ -21,18 +20,17 @@
 
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import Pencil from "$icon/pencil";
 	import TagPlus from "$icon/tag-plus";
 	import Plus from "$icon/plus";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ColorBall from "#lib/components/ui/ColorBall.svelte";
-	import Link from "#lib/components/ui/Link.svelte";
+	import Tag from "#lib/components/ui/Tag.svelte";
 	import Combobox from "#lib/components/ui/Combobox.svelte";
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
-	import LabelSummary, { labelChip } from "#lib/components/repo/LabelSummary.svelte";
+	import LabelSummary, { labelChip, labelLink } from "#lib/components/repo/LabelSummary.svelte";
 	import type { SelectOption } from "#lib/components/ui/selectField.ts";
 	import { plural } from "#lib/format.ts";
 
@@ -84,17 +82,7 @@
 
 	const labelOptions = $derived<SelectOption[]>([
 		...matchingLabels.map((label) => ({ value: label.key, label: label.name })),
-		...(canCreate ? [{ value: `${CREATE_PREFIX}${search}`, label: search, icon: Plus }] : []),
-		...(settingsHref
-			? [
-					{
-						value: EDIT_VALUE,
-						label: "Edit labels",
-						icon: Pencil,
-						separator: !canCreate && matchingLabels.length > 0
-					}
-				]
-			: [])
+		...(canCreate ? [{ value: `${CREATE_PREFIX}${search}`, label: search, icon: Plus }] : [])
 	]);
 
 	const labelColors = $derived(new Map(allLabels.map((label) => [label.key, label.color])));
@@ -124,10 +112,6 @@
 		values={pickedLabels}
 		onSearch={(value) => (search = value)}
 		onToggle={(key) => {
-			if (key === EDIT_VALUE) {
-				if (settingsHref) void goto(resolve(settingsHref as "/"));
-				return;
-			}
 			if (key.startsWith(CREATE_PREFIX)) {
 				onCreateLabel?.(key.slice(CREATE_PREFIX.length), createColor);
 				return;
@@ -142,6 +126,7 @@
 		placeholder="Select labels"
 		searchPlaceholder="Filter labels…"
 		emptyLabel="No labels"
+		footer={settingsHref ? editFooter : undefined}
 		class="w-auto"
 	>
 		{#snippet trigger({ props })}
@@ -179,8 +164,6 @@
 				<span class="shrink-0">Create</span>
 				<ColorBall color={createColor} size="small" />
 				<span class="min-w-0 flex-1 truncate">"{choice.label}"</span>
-			{:else if choice.value === EDIT_VALUE}
-				<span class="min-w-0 flex-1 truncate">{choice.label}</span>
 			{:else}
 				<ColorBall color={labelColors.get(choice.value) ?? ""} size="small" />
 				<span class="min-w-0 flex-1 truncate">{choice.label ?? choice.value}</span>
@@ -189,11 +172,19 @@
 	</Combobox>
 {/snippet}
 
+{#snippet editFooter()}
+	<div class="flex items-center gap-xs px-xs py-1.5">
+		<Button variant="ghost" size="small" icon={Pencil} href={resolve(settingsHref as "/")}
+			>Edit labels</Button
+		>
+	</div>
+{/snippet}
+
 {#snippet chip(label: Label)}
 	{#if label.href}
-		<Link href={label.href} variant="inherit" class={labelChip({ link: true })}>
+		<Tag href={label.href} size="regular" class={labelLink}>
 			{@render labelBall(label)}
-		</Link>
+		</Tag>
 	{:else}
 		<span class={labelChip()}>{@render labelBall(label)}</span>
 	{/if}
