@@ -125,7 +125,11 @@
 			</div>
 
 			<Field label="Content" required={true}>
-				<PierreEditor bind:contents={content} name={filename} disabled={publish.loading} />
+				<PierreEditor
+					bind:contents={content}
+					name={filename.trim() || undefined}
+					disabled={publish.loading}
+				/>
 			</Field>
 		</div>
 

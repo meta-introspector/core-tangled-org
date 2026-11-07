@@ -1104,6 +1104,7 @@
 								variant="ghost"
 								icon={MessagesSquare}
 								class="max-sm:hidden"
+								aria-label="Show comments"
 								onclick={() => (discussionOpen = true)}
 							/>
 						{/if}
@@ -1271,6 +1272,7 @@
 									<Button
 										variant="ghost"
 										icon={PanelRightClose}
+										aria-label="Hide comments"
 										onclick={() => (discussionOpen = false)}
 									/>
 								</div>
