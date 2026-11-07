@@ -57,16 +57,23 @@
 	key={(star) => star.uri}
 >
 	{#snippet row(star)}
+		{@const cards = listView.current === "cards"}
 		{#if star.kind === "repo"}
 			<RepoCard
 				repo={star.repo}
 				uniformHeight
-				layout={listView.current === "cards" ? "card" : "row"}
+				layout={cards ? "card" : "row"}
+				border={cards}
+				background={cards}
+				class={cards ? undefined : "rounded-none"}
 			/>
 		{:else}
 			<StringCard
 				entry={star.string}
-				layout={listView.current === "cards" ? "card" : "row"}
+				layout={cards ? "card" : "row"}
+				rounded={cards}
+				border={cards}
+				background={cards}
 			/>
 		{/if}
 	{/snippet}

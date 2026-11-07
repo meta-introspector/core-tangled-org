@@ -1,10 +1,15 @@
 <script module lang="ts">
-	/** the tab skeletons use this too so nothing shifts when the real list loads */
-	export const pagedListClass = "grid grid-cols-1 gap-sm md:grid-cols-2";
+	import { cn } from "tailwind-variants";
+	import { card } from "#lib/components/ui/Card.svelte";
+	import { listRows } from "#lib/components/ui/ListPanel.svelte";
+
+	/** one panel of divided rows, the shape of ListPanel; the tab skeletons use this
+	 * too so nothing shifts when the real list loads */
+	export const pagedListClass = cn(card({ padding: "none" }), listRows);
 
 	export const switchableListClass = {
-		cards: `list-morph ${pagedListClass}`,
-		list: "list-morph flex flex-col gap-sm"
+		cards: "list-morph grid grid-cols-1 gap-sm md:grid-cols-2",
+		list: `list-morph ${pagedListClass}`
 	};
 </script>
 

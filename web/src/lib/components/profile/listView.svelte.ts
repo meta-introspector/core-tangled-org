@@ -2,7 +2,7 @@ import { flushSync, tick } from "svelte";
 
 export type ListView = "cards" | "list";
 
-export const listView = $state<{ current: ListView }>({ current: "cards" });
+export const listView = $state<{ current: ListView }>({ current: "list" });
 
 let active: ViewTransition | undefined;
 
