@@ -265,7 +265,7 @@
 				<ModerationNotice {gate} size="regular" />
 			</Card>
 		{:else}
-			<Card class="space-y-lg">
+			<Card>
 				<Ticket
 					ticket={{
 						uri: issue.uri,

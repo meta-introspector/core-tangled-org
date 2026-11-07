@@ -1076,7 +1076,7 @@
 				active="pulls"
 			/>
 			<!-- PR Body -->
-			<Card class="space-y-lg">
+			<Card>
 				<Ticket
 					ticket={pull}
 					markup={data.markup}
