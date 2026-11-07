@@ -32,6 +32,7 @@
 	import DiffFileTree from "#lib/components/repo/DiffFileTree.svelte";
 	import DiffStatPill from "#lib/components/repo/DiffStatPill.svelte";
 	import DiffFiles from "#lib/components/repo/DiffFiles.svelte";
+	import { readDiffPref, writeDiffPref } from "#lib/components/repo/diffPrefs.ts";
 	import type { SelectedLineRange } from "@pierre/diffs";
 	import type { CodeViewFile } from "#lib/components/repo/DiffCodeView.svelte";
 	import type { DiffStyle } from "#lib/components/repo/pierre.ts";
@@ -93,6 +94,22 @@
 	}: Props = $props();
 
 	let treeOpen = $state(untrack(() => !treeCollapsed));
+	// the tree and wrap follow this browser's last choice across diffs; it is applied after
+	// hydration, because the server render cannot see it
+	$effect(() => {
+		untrack(() => {
+			treeOpen = readDiffPref("treeOpen") ?? treeOpen;
+			wrap = readDiffPref("wrap") ?? wrap;
+		});
+	});
+	const setTreeOpen = (open: boolean) => {
+		treeOpen = open;
+		writeDiffPref("treeOpen", open);
+	};
+	const setWrap = (next: boolean) => {
+		wrap = next;
+		writeDiffPref("wrap", next);
+	};
 	let treeSheetOpen = $state(false);
 	const wide = new MediaQuery("width >= 40rem", true);
 	const TREE_WIDTH = 250;
@@ -240,7 +257,7 @@
 								<Button
 									icon={PanelLeftClose}
 									title="Collapse file tree"
-									onclick={() => (treeOpen = false)}
+									onclick={() => setTreeOpen(false)}
 									variant="ghost"
 									size="small"
 								/>
@@ -312,7 +329,9 @@
 								onclick={() => finder.show()}
 							/>
 						{/if}
-						<Toggle bind:checked={wrap} class="ml-auto pr-xs">Wrap</Toggle>
+						<Toggle bind:checked={() => wrap, setWrap} class="ml-auto pr-xs"
+							>Wrap</Toggle
+						>
 					</div>
 				</div>
 				<!-- nowrap: a wrapped toolbar grows past the space the file
@@ -326,7 +345,7 @@
 							<Button
 								title="Expand file tree"
 								icon={ListTree}
-								onclick={() => (treeOpen = true)}
+								onclick={() => setTreeOpen(true)}
 								variant="ghost"
 								size="small"
 							/>
@@ -360,7 +379,9 @@
 							>
 						</Button>
 						{@render download("small")}
-						<Toggle bind:checked={wrap} size="small" class="pr-xs pl-2xs">Wrap</Toggle>
+						<Toggle bind:checked={() => wrap, setWrap} size="small" class="pr-xs pl-2xs"
+							>Wrap</Toggle
+						>
 						{@render styleSwitch("small", iconOnlyNarrow)}
 					</div>
 				</div>
