@@ -339,15 +339,6 @@
 						{/if}
 					</div>
 					<div class="flex items-center gap-xs">
-						{#if searchable}
-							<Button
-								icon={Search}
-								title="Find in diff"
-								onclick={() => finder.show()}
-								variant="ghost"
-								size="small"
-							/>
-						{/if}
 						<Button
 							icon={allOpen ? FoldVertical : UnfoldVertical}
 							title={allOpen ? "Collapse lines" : "Expand lines"}

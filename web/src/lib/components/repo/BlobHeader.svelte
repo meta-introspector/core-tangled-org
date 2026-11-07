@@ -190,8 +190,10 @@
 					</div>
 				{/if}
 				<ButtonGroup class="max-md:ms-auto">
+					<!-- desktop has cmd/ctrl+f, which the finder already intercepts -->
 					{#if onsearch && view === "code"}
 						<Button
+							class="md:hidden"
 							size="small"
 							title="Find in file"
 							aria-label="Find in file"
