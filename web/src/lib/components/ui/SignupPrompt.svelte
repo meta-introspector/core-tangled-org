@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import Button from "#lib/components/ui/Button.svelte";
-	import Link from "#lib/components/ui/Link.svelte";
 
 	interface Props {
 		message?: string;
@@ -14,9 +13,7 @@
 	class="flex flex-wrap items-center gap-xs rounded-md bg-background-info-subtle p-md edge-ring ring-background-info-subtle-hover"
 >
 	<Button variant="primary" href={resolve("/signup")}>Sign up</Button>
-	<span>
-		or
-		<Link href={resolve("/login")} class="underline">Sign in</Link>
-		{message}
-	</span>
+	<span>or</span>
+	<Button variant="ghost" href={resolve("/login")} class="-mx-2xs">Sign in</Button>
+	<span>{message}</span>
 </div>
