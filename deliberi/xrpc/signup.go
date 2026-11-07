@@ -55,6 +55,8 @@ var (
 
 var turnstileClient = &http.Client{Timeout: 10 * time.Second}
 
+var pdsClient = &http.Client{Timeout: 10 * time.Second}
+
 type turnstileResponse struct {
 	Success     bool     `json:"success"`
 	ErrorCodes  []string `json:"error-codes,omitempty"`
@@ -441,7 +443,7 @@ func (x *Xrpc) pdsPost(path string, body any, useAuth bool) (*http.Response, err
 	if useAuth {
 		req.SetBasicAuth("admin", x.Config.Pds.AdminSecret)
 	}
-	return http.DefaultClient.Do(req)
+	return pdsClient.Do(req)
 }
 
 func pdsError(resp *http.Response, action string) error {

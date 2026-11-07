@@ -121,7 +121,15 @@ func (x *Xrpc) AccountSetPrimaryEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	revertPds, err := x.syncPdsEmail(did, addr)
+	if err != nil {
+		l.Error("failed to update PDS email", "err", err, "did", did)
+		writeError(w, errUpstream, http.StatusBadGateway)
+		return
+	}
+
 	if err := db.MakeEmailPrimary(x.DB, did, addr); err != nil {
+		revertPds()
 		l.Error("failed to set primary email", "err", err)
 		writeError(w, errInternal, http.StatusInternalServerError)
 		return
@@ -301,14 +309,22 @@ func (x *Xrpc) AccountVerifyEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	becamePrimary := verifiedCount == 1
+	revertPds := func() {}
 	if becamePrimary {
 		if err := db.MakeEmailPrimary(tx, row.Did, row.Address); err != nil {
 			l.Error("failed to make email primary", "err", err)
 			writeError(w, errInternal, http.StatusInternalServerError)
 			return
 		}
+		revertPds, err = x.syncPdsEmail(row.Did, row.Address)
+		if err != nil {
+			l.Error("failed to update PDS email", "err", err, "did", row.Did)
+			writeError(w, errUpstream, http.StatusBadGateway)
+			return
+		}
 	}
 	if err := tx.Commit(); err != nil {
+		revertPds()
 		l.Error("failed to commit verification", "err", err)
 		writeError(w, errInternal, http.StatusInternalServerError)
 		return
