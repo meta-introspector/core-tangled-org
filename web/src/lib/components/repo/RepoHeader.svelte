@@ -3,7 +3,7 @@
 	import { resolve } from "$app/paths";
 	import GitFork from "$icon/git-fork";
 	import Globe from "$icon/globe";
-	import Button from "#lib/components/ui/Button.svelte";
+	import Button, { button } from "#lib/components/ui/Button.svelte";
 	import ButtonGroup from "#lib/components/ui/ButtonGroup.svelte";
 	import OwnerTitle from "#lib/components/repo/OwnerTitle.svelte";
 	import KnotUpgradeTag from "#lib/components/repo/KnotUpgradeTag.svelte";
@@ -32,7 +32,22 @@
 	const website = $derived(safeHref(repo.website));
 	const trimScheme = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 	const topics = $derived([...new Set(repo.topics ?? [])]);
+	const zeroCount = button({
+		variant: "ghost",
+		class: "cursor-default select-text hover:bg-transparent active:scale-100"
+	});
 </script>
+
+<!-- no forks to list at zero, so the count is only text -->
+{#snippet forkCount(forks: number)}
+	{#if forks > 0}
+		<Button href={resolve(`${base}/forks` as "/")} variant="ghost" title="Forked by">
+			{formatCount(forks)}
+		</Button>
+	{:else}
+		<span data-variant="ghost" class={zeroCount}>{formatCount(forks)}</span>
+	{/if}
+{/snippet}
 
 {#snippet repoActions(className: string, itemClass: string | undefined)}
 	<div class={className}>
@@ -58,21 +73,21 @@
 			>
 				Fork
 			</Button>
-			<Button href={resolve(`${base}/forks` as "/")} variant="ghost" title="Forked by">
-				{#if typeof counts === "object" && counts !== null && "then" in counts}
-					<Pending>
-						{#snippet skeleton()}
+			{#if typeof counts === "object" && counts !== null && "then" in counts}
+				<Pending>
+					{#snippet skeleton()}
+						<span data-variant="ghost" class={zeroCount}>
 							<Bones
 								capture={bonesLoadingprimitivesCount}
 								class="inline-block w-8 align-middle"
 							/>
-						{/snippet}
-						{formatCount((await counts).forks)}
-					</Pending>
-				{:else}
-					{formatCount(counts.forks)}
-				{/if}
-			</Button>
+						</span>
+					{/snippet}
+					{@render forkCount((await counts).forks)}
+				</Pending>
+			{:else}
+				{@render forkCount(counts.forks)}
+			{/if}
 		</ButtonGroup>
 		<SubscribeButton
 			repoDid={repo.repoDid ?? ""}
