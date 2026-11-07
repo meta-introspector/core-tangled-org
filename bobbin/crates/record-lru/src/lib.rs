@@ -38,6 +38,12 @@ thread_local! {
 pub trait RecordStore: Send + Sync {
     fn get(&self, uri: &AtUri<DefaultStr>) -> Option<Arc<RecordBody>>;
     fn put(&self, uri: AtUri<DefaultStr>, body: Arc<RecordBody>);
+    fn put_packed(&self, uri: AtUri<DefaultStr>, body: PackedBody) {
+        if let Some(value) = body.0.payload.plain() {
+            let cid = body.0.cid;
+            self.put(uri.clone(), Arc::new(RecordBody { uri, cid, value }));
+        }
+    }
     fn remove(&self, uri: &AtUri<DefaultStr>);
     fn cache_stats(&self) -> Option<CacheStats> {
         None
@@ -58,6 +64,7 @@ impl RecordStore for NoopRecordStore {
         None
     }
     fn put(&self, _uri: AtUri<DefaultStr>, _body: Arc<RecordBody>) {}
+    fn put_packed(&self, _uri: AtUri<DefaultStr>, _body: PackedBody) {}
     fn remove(&self, _uri: &AtUri<DefaultStr>) {}
 }
 
@@ -84,10 +91,51 @@ enum Payload {
     Zstd { compressed: Bytes, plain_len: usize },
 }
 
+impl Payload {
+    fn pack(value: Bytes) -> Self {
+        let plain_len = value.len();
+        match COMPRESSOR.with_borrow_mut(|c| c.compress(&value)) {
+            Ok(mut compressed) if compressed.len() < plain_len => {
+                compressed.shrink_to_fit();
+                Payload::Zstd {
+                    compressed: Bytes::from(compressed),
+                    plain_len,
+                }
+            }
+            _ => Payload::Raw(value),
+        }
+    }
+
+    fn plain(self) -> Option<Bytes> {
+        match self {
+            Payload::Raw(bytes) => Some(bytes),
+            Payload::Zstd {
+                compressed,
+                plain_len,
+            } => DECOMPRESSOR
+                .with_borrow_mut(|d| d.decompress(&compressed, plain_len))
+                .ok()
+                .map(Bytes::from),
+        }
+    }
+}
+
 #[derive(Clone)]
 struct Stored {
     cid: Cid<DefaultStr>,
     payload: Payload,
+}
+
+/// a body compressed ahead of time so inserting it stays cheap
+pub struct PackedBody(Stored);
+
+impl PackedBody {
+    pub fn pack(cid: Cid<DefaultStr>, value: Bytes) -> Self {
+        Self(Stored {
+            cid,
+            payload: Payload::pack(value),
+        })
+    }
 }
 
 #[derive(Clone)]
@@ -118,18 +166,7 @@ impl LruRecordStore {
 impl RecordStore for LruRecordStore {
     fn get(&self, uri: &AtUri<DefaultStr>) -> Option<Arc<RecordBody>> {
         let stored = self.cache.get(uri)?;
-        let value = match stored.payload {
-            Payload::Raw(bytes) => bytes,
-            Payload::Zstd {
-                compressed,
-                plain_len,
-            } => {
-                let plain = DECOMPRESSOR
-                    .with_borrow_mut(|d| d.decompress(&compressed, plain_len))
-                    .ok()?;
-                Bytes::from(plain)
-            }
-        };
+        let value = stored.payload.plain()?;
         Some(Arc::new(RecordBody {
             uri: uri.clone(),
             cid: stored.cid,
@@ -138,24 +175,11 @@ impl RecordStore for LruRecordStore {
     }
 
     fn put(&self, uri: AtUri<DefaultStr>, body: Arc<RecordBody>) {
-        let plain_len = body.value.len();
-        let payload = match COMPRESSOR.with_borrow_mut(|c| c.compress(&body.value)) {
-            Ok(mut compressed) if compressed.len() < plain_len => {
-                compressed.shrink_to_fit();
-                Payload::Zstd {
-                    compressed: Bytes::from(compressed),
-                    plain_len,
-                }
-            }
-            _ => Payload::Raw(body.value.clone()),
-        };
-        self.cache.insert(
-            uri,
-            Stored {
-                cid: body.cid.clone(),
-                payload,
-            },
-        );
+        self.put_packed(uri, PackedBody::pack(body.cid.clone(), body.value.clone()));
+    }
+
+    fn put_packed(&self, uri: AtUri<DefaultStr>, body: PackedBody) {
+        self.cache.insert(uri, body.0);
     }
 
     fn remove(&self, uri: &AtUri<DefaultStr>) {
@@ -214,6 +238,21 @@ mod tests {
         store.put(uri.clone(), b.clone());
         let got = store.get(&uri).expect("hit");
         assert_eq!(got.value, b.value, "decompressed body must equal original");
+        assert_eq!(got.cid, b.cid);
+    }
+
+    #[test]
+    fn a_packed_body_reads_back_like_a_put_one() {
+        let store = LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024));
+        let uri = at("at://did:plc:nel/sh.tangled.repo/r1");
+        let payload = br#"{"$type":"sh.tangled.repo","name":"oyster","knot":"oyster.cafe"}"#;
+        let b = body(uri.clone(), payload);
+        store.put_packed(
+            uri.clone(),
+            PackedBody::pack(b.cid.clone(), b.value.clone()),
+        );
+        let got = store.get(&uri).expect("hit");
+        assert_eq!(got.value, b.value);
         assert_eq!(got.cid, b.cid);
     }
 

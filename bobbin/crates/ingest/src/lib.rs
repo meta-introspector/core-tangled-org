@@ -10,7 +10,7 @@ use bobbin_edge_index::{
     StreamHealth, delete_record_indexes, upsert_record_indexes,
 };
 use bobbin_languages::{RepoHeads, default_branch_head};
-use bobbin_record_lru::RecordStore;
+use bobbin_record_lru::{PackedBody, RecordStore};
 use bobbin_resolver::{
     HydrantClient, IdentityResolver, NormalizeRepoRefs, decode_record, synthesize_created_at,
 };
@@ -1523,11 +1523,17 @@ fn decode_upsert(
             return rejected(source, cid, Rejection::Undecodable, Some(&e.to_string()));
         }
     };
+    // compressing here keeps it off the serial commit
+    let packed = record
+        .cid
+        .clone()
+        .map(|cid| PackedBody::pack(cid, bytes.clone()));
     PendingOp::Upsert(Box::new(UpsertPieces {
         source,
         nsid: record.collection,
         parsed,
         bytes,
+        packed,
         cid: record.cid,
         rev: record.rev,
         edges,
@@ -1616,6 +1622,7 @@ struct UpsertPieces {
     nsid: Nsid<DefaultStr>,
     parsed: Record,
     bytes: Bytes,
+    packed: Option<PackedBody>,
     cid: Option<Cid<DefaultStr>>,
     rev: Tid,
     edges: Vec<Edge>,
@@ -1629,6 +1636,7 @@ impl From<ParkedUpsert> for UpsertPieces {
             nsid: u.nsid,
             parsed: u.parsed,
             bytes: u.bytes,
+            packed: None,
             cid: u.cid,
             rev: u.rev,
             edges: u.edges,
@@ -1819,13 +1827,17 @@ async fn commit_pending<S: SearchSink + 'static>(
                 nsid: _,
                 parsed,
                 bytes,
+                packed,
                 cid,
                 rev: _,
                 edges,
                 first_version,
             } = *pieces;
             let settled_cid = settle_cid(cid.as_ref());
-            cache_body(records, &source, cid, bytes);
+            match packed {
+                Some(packed) => records.put_packed(source.clone(), packed),
+                None => cache_body(records, &source, cid, bytes),
+            }
             let origin_edge = ticket_edge(&edges).cloned();
             transitions = upsert_record_indexes(store, claims, &source, edges, &parsed);
             if let (Some(heads), Record::GitRefs(refs)) = (ctx.heads, &parsed) {
