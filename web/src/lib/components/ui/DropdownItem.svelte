@@ -27,14 +27,18 @@
 
 	interface Props {
 		href?: ResolvedPathname | ExternalHref;
-		// extra rel words such as `me`; off-site links get noopener on their own
+		// extra rel words such as `me`; off-site links get noopener and a new tab on their own
 		rel?: string;
+		// only for app files that open outside the app, such as a raw file
+		target?: "_blank";
 		download?: string;
 		title?: string;
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		danger?: DropdownItemVariants["danger"];
 		disabled?: boolean;
 		onclick?: (event: MouseEvent) => void;
+		// an item that reports a result, like copying, closes the menu itself
+		closeOnClick?: boolean;
 		/** Button hugs its children, so a two-column row needs `[&>span]:w-full` here. */
 		class?: string;
 		children: Snippet;
@@ -49,6 +53,7 @@
 		danger = false,
 		disabled = false,
 		onclick,
+		closeOnClick = true,
 		class: className,
 		children,
 		size,
@@ -69,7 +74,7 @@
 	});
 
 	const handleClick = (event: MouseEvent) => {
-		closeDropdown?.();
+		if (closeOnClick) closeDropdown?.();
 		onclick?.(event);
 	};
 </script>

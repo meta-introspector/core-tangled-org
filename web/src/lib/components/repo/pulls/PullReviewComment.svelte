@@ -1,5 +1,4 @@
 <script lang="ts">
-	import Globe from "$icon/globe";
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
 	import { didOf, type KnotOrigin } from "#lib/api/syntax.ts";
@@ -16,6 +15,7 @@
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import User from "#lib/components/ui/User.svelte";
 	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
+	import CopyMenuItem from "#lib/components/ui/CopyMenuItem.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
@@ -186,12 +186,7 @@
 						</DropdownItem>
 						<Separator />
 					{/if}
-					<DropdownItem
-						icon={Globe}
-						onclick={() => navigator.clipboard.writeText(comment.uri)}
-					>
-						Copy AT URI
-					</DropdownItem>
+					<CopyMenuItem value={comment.uri} label="Copy AT URI" />
 					{#if reporting.canReport(comment.authorDid)}
 						<Separator />
 					{/if}

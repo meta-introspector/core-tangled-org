@@ -6,7 +6,7 @@
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { didFromUri } from "#lib/api/uri.ts";
 	import Trash2 from "$icon/trash-2";
-	import Globe from "$icon/globe";
+	import CopyMenuItem from "#lib/components/ui/CopyMenuItem.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";
@@ -161,12 +161,7 @@
 				{#if menuItems}
 					{@render menuItems()}
 				{/if}
-				<DropdownItem
-					icon={Globe}
-					onclick={() => navigator.clipboard.writeText(ticket.uri)}
-				>
-					Copy AT URI
-				</DropdownItem>
+				<CopyMenuItem value={ticket.uri} label="Copy AT URI" />
 				{#if reporting.canReport(ticket.author.did)}
 					<Separator />
 				{/if}

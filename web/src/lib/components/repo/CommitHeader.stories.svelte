@@ -48,7 +48,7 @@
 	}: PlayContext<"canvas" | "canvasElement">) => {
 		await expect(
 			canvas.getAllByRole("button").map((b) => b.getAttribute("aria-label"))
-		).toEqual(["Copy SHA 01234567", "Copy change ID kqpuwoxz"]);
+		).toEqual(["Copy SHA", "Copy change ID"]);
 		await expect(canvas.getByText(/the appview shows the body directly/)).toBeVisible();
 		await expect(canvas.getByText(/it keeps line breaks too/)).toBeVisible();
 
@@ -88,7 +88,7 @@
 		await expect(canvas.queryByText("Change ID")).toBeNull();
 		await expect(
 			canvas.getAllByRole("button").map((b) => b.getAttribute("aria-label"))
-		).toEqual(["Copy SHA abcdef01"]);
+		).toEqual(["Copy SHA"]);
 	};
 
 	const namesStayWithoutMailto = async ({ canvas }: PlayContext) => {

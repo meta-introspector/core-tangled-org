@@ -19,6 +19,7 @@
 <Tooltip content={label} group>
 	<CopyButton
 		value={id}
+		{label}
 		aria-label="{label} {short}"
 		class="hit-area-x-0.5 overflow-visible typography-monospace-regular! text-foreground-muted"
 	>
