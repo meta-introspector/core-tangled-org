@@ -84,12 +84,12 @@
 				<br />
 				If you're unsure, this is likely your Tangled
 				<code
-					class="rounded-md bg-background-inset px-2xs font-mono text-[0.875em] text-foreground-default"
+					class="rounded-md bg-background-inset px-2xs font-mono text-code text-foreground-default"
 					>(.tngl.sh)</code
 				>
 				or Bluesky
 				<code
-					class="rounded-md bg-background-inset px-2xs font-mono text-[0.875em] text-foreground-default"
+					class="rounded-md bg-background-inset px-2xs font-mono text-code text-foreground-default"
 					>(.bsky.social)</code
 				>
 				account.
