@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { resolve } from "$app/paths";
+	import { button } from "#lib/components/ui/Button.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
 
 	interface Props {
@@ -46,16 +47,19 @@
 
 	const searchHref = (topic: string) =>
 		resolve(`/search?${new URLSearchParams({ q: topic })}` as "/search");
+
+	const more = button({ variant: "ghost", size: "small", class: "-my-1" });
 </script>
 
 {#snippet chip(topic: string)}
-	<a
+	<Tag
 		href={searchHref(topic)}
-		class="inline-flex max-w-full no-underline hover:no-underline hover:opacity-80"
 		title={topic}
+		data-testid="topicChip"
+		data-topic={topic}
+		color="muted"
+		truncate>{topic}</Tag
 	>
-		<Tag data-testid="topicChip" data-topic={topic} color="muted" truncate>{topic}</Tag>
-	</a>
 {/snippet}
 
 {#if topics.length}
@@ -70,7 +74,7 @@
 				>
 			{/each}
 			<span bind:this={moreRef} class="inline-flex shrink-0"
-				><span class="text-foreground-default underline">+{topics.length} more</span></span
+				><span class={more}>+{topics.length} more</span></span
 			>
 		</div>
 
@@ -80,9 +84,7 @@
 			{/each}
 			{#if hiddenCount > 0}
 				<details bind:open={expanded} class="contents">
-					<summary class="cursor-pointer text-foreground-default underline"
-						>+{hiddenCount} more</summary
-					>
+					<summary class={more}>+{hiddenCount} more</summary>
 					<div class="flex basis-full flex-wrap items-center gap-2xs">
 						{#each topics.slice(visibleCount) as topic (topic)}
 							{@render chip(topic)}
