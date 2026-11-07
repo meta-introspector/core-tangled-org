@@ -3,19 +3,36 @@
 	import NotificationList from "#lib/components/notifications/NotificationList.svelte";
 	import NotificationToolbar from "#lib/components/notifications/NotificationToolbar.svelte";
 	import { notificationCategory } from "#lib/components/notifications/notification.ts";
-	import type { NotificationSummary } from "#lib/components/notifications/types.ts";
+	import type {
+		CategoryFilter,
+		NotificationSummary,
+		ReadFilter
+	} from "#lib/components/notifications/types.ts";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
-	import { createLoad } from "#lib/action.svelte.ts";
+	import { createAction } from "#lib/action.svelte.ts";
 	import { getNotifications } from "#lib/notifications.svelte.ts";
+	import { getAuth } from "#lib/auth.svelte.ts";
 	import type { PageData } from "./$types";
 
 	let { data }: { data: PageData } = $props();
 
 	const shared = getNotifications();
+	const auth = getAuth();
 
-	const loaded = createLoad(() =>
-		shared.list({ read: data.readFilter, category: data.categoryFilter })
+	const loaded = createAction((read: ReadFilter, category: CategoryFilter) =>
+		shared.list({ read, category })
 	);
+
+	// a filter change reloads behind the rows already on screen; only the first load
+	// and a switch to another account show the skeleton
+	let shownFor: string | null | undefined;
+	$effect(() => {
+		const read = data.readFilter;
+		const category = data.categoryFilter;
+		const did = auth.currentDid;
+		void (shownFor === did ? loaded.refresh(read, category) : loaded.run(read, category));
+		shownFor = did;
+	});
 
 	const loading = $derived(loaded.loading || !loaded.data);
 
