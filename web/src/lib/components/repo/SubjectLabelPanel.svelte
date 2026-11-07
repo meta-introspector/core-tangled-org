@@ -8,8 +8,10 @@
 		type SubjectLabels
 	} from "#lib/api/labels.ts";
 	import { didOf, labelKeyOf, type KnotOrigin } from "#lib/api/syntax.ts";
-	import { cobRefOf } from "#lib/api/cob.ts";
+	import { cobRefOf, StaleEditError } from "#lib/api/cob.ts";
+	import { errorMessage } from "#lib/api/load.ts";
 	import { setTicketLabels } from "#lib/api/ticket.ts";
+	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import StaleReload from "#lib/components/ui/StaleReload.svelte";
 	import { didFromUri, rkeyFromUri } from "#lib/api/uri.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -49,6 +51,7 @@
 
 	let created = $state<LabelView[]>([]);
 	let failure = $state<unknown>();
+	let failureLabel = $state<string>();
 
 	const allLabels = $derived<Label[]>(
 		[...labels.definitions, ...created].map((definition) => ({
@@ -85,6 +88,7 @@
 		} catch (cause) {
 			applied = before;
 			failure = cause;
+			failureLabel = errorMessage(cause, "Couldn't update the labels. Try again.");
 		}
 	};
 
@@ -92,11 +96,15 @@
 		const agent = auth.agent;
 		if (!agent || !knot) return;
 		const repoDid = didOf(didFromUri(subject));
-		const label = await createRepoLabel(agent, knot, repoDid, auth.bobbinUrl, {
-			name,
-			color
-		}).catch(() => null);
-		if (!label) return;
+		failure = undefined;
+		let label: LabelView;
+		try {
+			label = await createRepoLabel(agent, knot, repoDid, auth.bobbinUrl, { name, color });
+		} catch (cause) {
+			failure = cause;
+			failureLabel = errorMessage(cause, `Couldn't create the label "${name}". Try again.`);
+			return;
+		}
 		created = [...created, label];
 		await change([...picked.map((current) => current.key), label.uri]);
 	};
@@ -112,3 +120,6 @@
 	{summarize}
 />
 <StaleReload cause={failure} message />
+{#if failure && !(failure instanceof StaleEditError)}
+	<ErrorAlert label={failureLabel} />
+{/if}
