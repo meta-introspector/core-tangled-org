@@ -10,8 +10,8 @@
 			body: "max-w-compact typography-paragraph-small text-foreground-muted",
 			steps: "flex max-w-compact flex-col gap-sm text-left",
 			step: "flex items-start gap-sm",
-			stepBody: "typography-paragraph-small text-foreground-muted",
-			link: "text-foreground-default underline hover:no-underline"
+			stepBody:
+				"flex flex-col items-start gap-xs typography-paragraph-small text-foreground-muted"
 		}
 	});
 </script>
@@ -20,6 +20,7 @@
 	import { resolve } from "$app/paths";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import Layers2 from "$icon/layers-2";
+	import Button from "#lib/components/ui/Button.svelte";
 	import StepMarker from "#lib/components/ui/StepMarker.svelte";
 	import type { Snippet } from "svelte";
 
@@ -64,17 +65,15 @@
 </div>
 
 {#snippet spindle()}
-	Choose a spindle in your <a href={settingsHref} class={classes.link()}>repository settings</a>
+	<span>Choose a spindle in your repository settings</span>
+	<Button href={settingsHref} size="small">Pipeline settings</Button>
 {/snippet}
 
 {#snippet configure()}
-	Configure your CI/CD
-	<a
-		href="https://docs.tangled.org/spindles/workflows/#pipelines"
-		target="_blank"
-		rel="noopener"
-		class={classes.link()}>pipeline</a
-	>
+	<span>Configure your CI/CD pipeline</span>
+	<Button href="https://docs.tangled.org/spindles/workflows/#pipelines" size="small">
+		Pipeline docs
+	</Button>
 {/snippet}
 
 {#snippet trigger()}

@@ -4,14 +4,11 @@ import FileText from "$icon/file-text";
 import Mail from "$icon/mail";
 import Scale from "$icon/scale";
 import Share2 from "$icon/share-2";
+import type { ExternalHref } from "#lib/safeHref.ts";
 
-export interface SiteLink {
-	label: string;
-	href: string;
-	internal?: true;
-	newTab?: true;
-	status?: true;
-}
+export type SiteLink = { label: string; status?: true } & (
+	{ href: string; internal: true } | { href: ExternalHref; internal?: never }
+);
 
 export interface SiteLinkSection {
 	title: string;
@@ -34,10 +31,10 @@ export const siteLinkSections: SiteLinkSection[] = [
 		title: "Social",
 		icon: Share2,
 		links: [
-			{ label: "Discord", href: "https://chat.tangled.org", newTab: true },
-			{ label: "IRC", href: "https://web.libera.chat/#tangled", newTab: true },
-			{ label: "Bluesky", href: "https://bsky.app/profile/tangled.org", newTab: true },
-			{ label: "X/Twitter", href: "https://x.com/tangled_org", newTab: true }
+			{ label: "Discord", href: "https://chat.tangled.org" },
+			{ label: "IRC", href: "https://web.libera.chat/#tangled" },
+			{ label: "Bluesky", href: "https://bsky.app/profile/tangled.org" },
+			{ label: "X/Twitter", href: "https://x.com/tangled_org" }
 		]
 	},
 	{

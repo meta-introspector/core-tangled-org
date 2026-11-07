@@ -6,6 +6,7 @@
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { count } from "#lib/api/count.ts";
 	import { createLoad } from "#lib/action.svelte.ts";
+	import Button from "#lib/components/ui/Button.svelte";
 	import StepMarker from "#lib/components/ui/StepMarker.svelte";
 	import type { GitRepoInfo } from "#lib/components/repo/types.ts";
 
@@ -54,10 +55,10 @@
 </script>
 
 {#snippet step(n: number, text: Snippet)}
-	<p class="flex items-center gap-xs">
+	<div class="flex items-start gap-xs">
 		<StepMarker>{n}</StepMarker>
-		<span class="min-w-0">{@render text()}</span>
-	</p>
+		<div class="flex min-w-0 flex-col items-start gap-xs">{@render text()}</div>
+	</div>
 {/snippet}
 
 {#snippet codeBlock(lines: string[])}
@@ -107,26 +108,29 @@
 			<div class="flex w-fit max-w-full min-w-0 flex-col gap-md px-md pt-md pb-xl">
 				<p data-testid="emptyRepoNote">This is an empty repository. To get started:</p>
 				{#snippet generateKey()}
-					First, generate a new
-					<a
+					<span>First, generate a new SSH key pair.</span>
+					<Button
 						href="https://git-scm.com/book/en/v2/Git-on-the-Server-Generating-Your-SSH-Public-Key"
-						rel="noopener"
-						class="underline">SSH key pair</a
-					>.
+						size="small"
+					>
+						How to generate a key
+					</Button>
 				{/snippet}
 				{#snippet addKey()}
-					Then add the public key from the
-					<a href={resolve("/settings/keys")} class="underline">keys page</a> in your settings.
+					<span>Then add the public key to your account.</span>
+					<Button href={resolve("/settings/keys")} size="small">SSH key settings</Button>
 				{/snippet}
 				{#snippet configureRemote()}
-					Configure your remote to
-					<code
-						class="rounded-md bg-background-inset px-2xs typography-monospace-regular break-all"
-						>{remote}</code
-					>
+					<span>
+						Configure your remote to
+						<code
+							class="rounded-md bg-background-inset px-2xs typography-monospace-regular break-all"
+							>{remote}</code
+						>
+					</span>
 				{/snippet}
 				{#snippet push()}
-					Push!
+					<span>Push!</span>
 				{/snippet}
 				{@render step(1, generateKey)}
 				{@render step(2, addKey)}

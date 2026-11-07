@@ -10,6 +10,7 @@
 <script lang="ts">
 	import bonesRadioLoadingRow from "#lib/bones/bones-radio--loading-row.bones.json";
 	import Bones from "#lib/components/ui/Bones.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
 	import Checkbox from "#lib/components/ui/Checkbox.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
 	import Radio from "#lib/components/ui/Radio.svelte";
@@ -56,14 +57,14 @@
 					{/if}
 				</Radio>
 				{#if host === official}
-					<a
+					<Button
 						href="https://docs.tangled.org/{kind}s"
-						target="_blank"
-						rel="external noopener noreferrer"
-						class="typography-paragraph-regular whitespace-nowrap text-foreground-subtle transition-colors hover:text-foreground-default"
+						variant="ghost"
+						size="small"
+						class="whitespace-nowrap"
 					>
 						Learn more
-					</a>
+					</Button>
 				{/if}
 			</div>
 		{/each}

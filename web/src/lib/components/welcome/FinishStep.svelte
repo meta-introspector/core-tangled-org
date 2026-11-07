@@ -7,7 +7,7 @@
 			heading:
 				"flex items-center gap-xs typography-paragraph-regular text-foreground-default",
 			body: "flex-1 typography-paragraph-small text-foreground-muted",
-			action: "ml-auto flex w-fit items-center gap-2xs typography-paragraph-small text-foreground-default no-underline hover:underline"
+			action: "-mr-2 ml-auto"
 		},
 		variants: {
 			span: {
@@ -46,6 +46,8 @@
 	import { prefersReducedMotion } from "svelte/motion";
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
+	import Button from "#lib/components/ui/Button.svelte";
+	import type { ExternalHref } from "#lib/safeHref.ts";
 	import Check from "$icon/check";
 	import BookMarked from "$icon/book-marked";
 	import Download from "$icon/download";
@@ -79,7 +81,7 @@
 		icon: Component<SvelteHTMLElements["svg"]>;
 		title: string;
 		body: string;
-		href: string;
+		href: ExternalHref;
 	}[] = [
 		{
 			icon: Server,
@@ -99,7 +101,7 @@
 		icon: Component<SvelteHTMLElements["svg"]>;
 		title: string;
 		body: string;
-		href: string;
+		href: ExternalHref;
 	}[] = [
 		{
 			icon: Bluesky,
@@ -141,19 +143,31 @@
 						{pluralize(migrated, "repository", "repositories")} migrated
 					</span>
 				{/if}
-				<a href={migrateHref} class={slot.action()}>
+				<Button
+					href={migrateHref}
+					variant="ghost"
+					size="small"
+					icon={ArrowRight}
+					iconSide="right"
+					class={slot.action()}
+				>
 					{migrated > 0 ? "Migrate more" : "Migrate"}
-					<ArrowRight class="size-4 shrink-0" aria-hidden="true" />
-				</a>
+				</Button>
 			</div>
 
 			<div class={slot.root()} in:fly={tileTransition(1)}>
 				{@render heading(BookMarked, "Create a repository")}
 				<p class={slot.body()}>Kick things off by creating your first repository.</p>
-				<a href={newRepoHref} class={slot.action()}>
+				<Button
+					href={newRepoHref}
+					variant="ghost"
+					size="small"
+					icon={ArrowRight}
+					iconSide="right"
+					class={slot.action()}
+				>
 					Create
-					<ArrowRight class="size-3.5 shrink-0" aria-hidden="true" />
-				</a>
+				</Button>
 			</div>
 
 			<div class={tile({ span: "tall" }).root()} in:fly={tileTransition(1)}>
@@ -163,25 +177,32 @@
 					<br /><br />
 					All contributions are welcome.
 				</p>
-				<a href={coreHref} class={slot.action()}>
+				<Button
+					href={coreHref}
+					variant="ghost"
+					size="small"
+					icon={ArrowRight}
+					iconSide="right"
+					class={slot.action()}
+				>
 					Contribute
-					<ArrowRight class="size-3.5 shrink-0" aria-hidden="true" />
-				</a>
+				</Button>
 			</div>
 
 			{#each docs as doc, i (doc.title)}
 				<div class={slot.root()} in:fly={tileTransition(2 + i)}>
 					{@render heading(doc.icon, doc.title)}
 					<p class={slot.body()}>{doc.body}</p>
-					<a
+					<Button
 						href={doc.href}
-						target="_blank"
-						rel="external noopener noreferrer"
+						variant="ghost"
+						size="small"
+						icon={ArrowRight}
+						iconSide="right"
 						class={slot.action()}
 					>
 						Read the docs
-						<ArrowRight class="size-3.5 shrink-0" aria-hidden="true" />
-					</a>
+					</Button>
 				</div>
 			{/each}
 		</div>

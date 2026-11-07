@@ -7,7 +7,7 @@
 	import MapPin from "$icon/map-pin";
 	import UsersRound from "$icon/users-round";
 	import type { ProfileRecord } from "#lib/api/records.ts";
-	import Link from "#lib/components/ui/Link.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import { profileLinkTarget } from "#lib/components/profile/profileLinks.ts";
@@ -40,14 +40,26 @@
 			.filter((link) => link.trim().length > 0 && safeHref(link) !== undefined)
 			.map((link) => {
 				const target = profileLinkTarget(link);
-				const href =
-					target && (target.external ? target.href : resolve(target.href as "/"));
-				return { raw: link, target, href };
+				const href = !target
+					? undefined
+					: target.external
+						? target.href
+						: resolve(target.href as "/");
+				return { raw: link, label: target?.label, href, external: target?.external };
 			})
 	);
 	const inlineLinks = $derived(links.slice(0, INLINE_LINKS));
 	const overflowLinks = $derived(links.slice(INLINE_LINKS));
 </script>
+
+<!-- a zero opens an empty list, so it stays plain text -->
+{#snippet count(value: number, label: string, href: string)}
+	{#if value > 0}
+		<Button href={resolve(href as "/")} variant="ghost" size="small">{label}</Button>
+	{:else}
+		<span class="px-xs">{label}</span>
+	{/if}
+{/snippet}
 
 <div
 	class={cn(
@@ -55,34 +67,26 @@
 		className
 	)}
 >
-	<div class="flex items-center gap-xs px-xs py-2xs">
-		<UsersRound class="size-3.5 shrink-0" aria-hidden="true" />
-		<Link
-			data-testid="followersCount"
-			data-count={followers}
-			href={resolve(
-				(followersHref ??
-					`/${profileIdentifier(identity.handle, identity.did)}?tab=followers`) as "/"
+	<div class="flex items-center gap-2xs">
+		<UsersRound class="mx-xs size-3.5 shrink-0" aria-hidden="true" />
+		<span class="flex" data-testid="followersCount" data-count={followers}>
+			{@render count(
+				followers,
+				pluralize(followers, "follower", "followers"),
+				followersHref ??
+					`/${profileIdentifier(identity.handle, identity.did)}?tab=followers`
 			)}
-			variant="inherit"
-			size="small"
-		>
-			{pluralize(followers, "follower", "followers")}
-		</Link>
+		</span>
 		{#if following !== undefined}
 			<span class="text-foreground-muted">·</span>
-			<Link
-				data-testid="followingCount"
-				data-count={following}
-				href={resolve(
-					(followingHref ??
-						`/${profileIdentifier(identity.handle, identity.did)}?tab=following`) as "/"
+			<span class="flex" data-testid="followingCount" data-count={following}>
+				{@render count(
+					following,
+					`${formatCount(following)} following`,
+					followingHref ??
+						`/${profileIdentifier(identity.handle, identity.did)}?tab=following`
 				)}
-				variant="inherit"
-				size="small"
-			>
-				{formatCount(following)} following
-			</Link>
+			</span>
 		{/if}
 	</div>
 
@@ -98,26 +102,18 @@
 	{#if links.length > 0}
 		<div class="flex max-w-full min-w-0 items-center gap-2xs">
 			{#each inlineLinks as link (link.raw)}
-				{#if link.target?.external}
-					<a
-						href={link.target.href}
+				{#if link.href}
+					<Button
+						href={link.href}
 						title={link.raw}
-						class="inline-flex min-w-0 items-center gap-2xs px-xs py-2xs typography-paragraph-small text-inherit select-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus"
-						target="_blank"
-						rel="external nofollow me noopener noreferrer"
+						rel={link.external ? "me nofollow" : undefined}
+						variant="ghost"
+						size="small"
+						icon={LinkIcon}
+						class="min-w-0"
 					>
-						<LinkIcon class="size-3.5 shrink-0" aria-hidden="true" />
-						<span class="max-w-48 min-w-0 truncate">{link.target.label}</span>
-					</a>
-				{:else if link.target}
-					<a
-						href={resolve(link.target.href as "/")}
-						title={link.raw}
-						class="inline-flex min-w-0 items-center gap-2xs px-xs py-2xs typography-paragraph-small text-inherit select-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus"
-					>
-						<LinkIcon class="size-3.5 shrink-0" aria-hidden="true" />
-						<span class="max-w-48 min-w-0 truncate">{link.target.label}</span>
-					</a>
+						<span class="max-w-48 min-w-0 truncate">{link.label}</span>
+					</Button>
 				{:else}
 					<span
 						title={link.raw}
@@ -147,21 +143,13 @@
 						{#each overflowLinks as link (link.raw)}
 							<DropdownItem
 								icon={LinkIcon}
-								href={(link.target?.external
-									? link.target.href
-									: link.target && resolve(link.target.href as "/")) as
-									"/" | undefined}
-								target={link.target?.external ? "_blank" : undefined}
-								rel={link.target?.external
-									? "external nofollow me noopener noreferrer"
-									: undefined}
-								disabled={!link.target}
+								href={link.href}
+								rel={link.external ? "me nofollow" : undefined}
+								disabled={!link.href}
 								title={link.raw}
 								class="max-w-72 [&_svg]:shrink-0 [&>span]:w-full [&>span]:justify-start"
 							>
-								<span class="min-w-0 truncate"
-									>{link.target?.label ?? link.raw}</span
-								>
+								<span class="min-w-0 truncate">{link.label ?? link.raw}</span>
 							</DropdownItem>
 						{/each}
 					</Dropdown>

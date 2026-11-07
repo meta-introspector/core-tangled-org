@@ -16,7 +16,7 @@
 		type SiteConfig,
 		type DeployHistoryEntry
 	} from "#lib/api/sites.ts";
-	import Button, { button } from "#lib/components/ui/Button.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Radio from "#lib/components/ui/Radio.svelte";
@@ -256,14 +256,11 @@
 					<Tag data-testid="siteLiveTag" data-domain={domain} color="success" icon={Check}
 						>Live at {domain}</Tag
 					>
-					<a
-						class={button()}
+					<Button
 						href={`https://${domain}${form.type === "subpath" ? `/${repo.name}` : ""}`}
-						target="_blank"
-						rel="noreferrer"
 					>
 						Open
-					</a>
+					</Button>
 					<Button
 						loading={redeploy.loading}
 						disabled={dirty || busy}

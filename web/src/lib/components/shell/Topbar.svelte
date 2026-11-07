@@ -44,7 +44,6 @@
 <script lang="ts">
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { resolve } from "$app/paths";
-	import type { ResolvedPathname } from "$app/types";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
 	import DropdownItem, { dropdownItem } from "#lib/components/ui/DropdownItem.svelte";
@@ -104,8 +103,7 @@
 
 	const appPath = (path: string) => resolve(path as "/");
 
-	const siteLinkHref = (link: SiteLink) =>
-		link.internal ? appPath(link.href) : (link.href as ResolvedPathname);
+	const siteLinkHref = (link: SiteLink) => (link.internal ? appPath(link.href) : link.href);
 
 	let newSheetOpen = $state(false);
 	let searchSheetOpen = $state(false);
@@ -254,12 +252,7 @@
 							{#each siteLinkSections as section (section.title)}
 								<DropdownGroup label={section.title} icon={section.icon}>
 									{#each section.links as link (link.href)}
-										<DropdownItem
-											href={siteLinkHref(link)}
-											target={link.newTab ? "_blank" : undefined}
-											rel={link.internal
-												? undefined
-												: "external noopener noreferrer"}
+										<DropdownItem href={siteLinkHref(link)}
 											>{link.label}{#if link.status}<StatusDot
 												/>{/if}</DropdownItem
 										>

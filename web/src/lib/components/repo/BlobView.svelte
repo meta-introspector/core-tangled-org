@@ -14,6 +14,7 @@
 	import { baseName, fileHistoryHref } from "#lib/components/repo/urls.ts";
 	import { createBlame, type BlameSource } from "#lib/components/repo/blame/request.svelte.ts";
 	import Separator from "#lib/components/ui/Separator.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
 	import Markup from "#lib/components/ui/Markup.svelte";
 	import type { MarkupContext } from "#lib/markup/paths.ts";
@@ -225,24 +226,18 @@
 		{@const submoduleHref = safeHref(blob.submodule.url)}
 		<p class="text-center text-foreground-muted">
 			This directory is a git submodule of
-			{#if submoduleHref}
-				<a
-					href={submoduleHref}
-					rel="external ugc nofollow noopener noreferrer"
-					class="text-foreground-default no-underline hover:underline"
-					>{blob.submodule.url}</a
-				>.
-			{:else}
-				<span class="text-foreground-default">{blob.submodule.url}</span>.
-			{/if}
+			<span class="text-foreground-default">{blob.submodule.url}</span>.
 		</p>
+		{#if submoduleHref}
+			<div class="mt-sm flex justify-center">
+				<Button href={submoduleHref} rel="ugc nofollow" size="small">Open submodule</Button>
+			</div>
+		{/if}
 	{:else if blob.fileTooLarge}
-		<p class="py-2xl text-center text-foreground-muted">
-			This file is too large to render.
-			<a href={rawHref} class="text-foreground-default no-underline hover:underline"
-				>View raw.</a
-			>
-		</p>
+		<p class="py-2xl text-center text-foreground-muted">This file is too large to render.</p>
+		<div class="-mt-xl flex justify-center pb-2xl">
+			<Button href={rawHref} size="small">View raw</Button>
+		</div>
 	{:else if blob.kind === "image" || (blob.kind === "svg" && view === "rendered")}
 		<div class="text-center">
 			<img

@@ -307,8 +307,8 @@ The contents of this repository are licensed under MIT.
 		}
 	}}
 	play={async ({ canvas }: PlayContext) => {
-		const link = canvas.getByRole("link", { name: "https://tangled.org/alice/spindle" });
-		await expect(link).toBeVisible();
+		const link = canvas.getByRole("link", { name: "Open submodule" });
+		await expect(link).toHaveAttribute("href", "https://tangled.org/alice/spindle");
 		await expect(canvas.getByText(/This directory is a git submodule of/)).toBeVisible();
 	}}
 />
@@ -328,7 +328,7 @@ The contents of this repository are licensed under MIT.
 	}}
 	play={async ({ canvas }: PlayContext) => {
 		await expect(canvas.getByText(/This file is too large to render/)).toBeVisible();
-		await expect(canvas.getByRole("link", { name: "View raw." })).toHaveAttribute(
+		await expect(canvas.getByRole("link", { name: "View raw" })).toHaveAttribute(
 			"href",
 			"/alice/tangled/raw/main/data/dump.sql"
 		);

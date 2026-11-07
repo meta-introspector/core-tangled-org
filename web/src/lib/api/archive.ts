@@ -1,3 +1,4 @@
+import type { ExternalHref } from "#lib/safeHref.ts";
 import { buildUrl } from "#lib/api/_request.ts";
 import { nsidOf } from "#lib/api/syntax.ts";
 
@@ -69,7 +70,7 @@ export const parseArchiveRequest = (
 export const archiveUrl = (
 	serviceUrl: string,
 	params: { repo: string; ref: string; format: ArchiveFormat; prefix: string }
-): string => buildUrl(serviceUrl, ARCHIVE_NSID, params).toString();
+): ExternalHref => buildUrl(serviceUrl, ARCHIVE_NSID, params).toString() as ExternalHref;
 
 // the url nix locks a flake input to. it carries every parameter that shapes the bytes
 export const immutableArchiveUrl = (

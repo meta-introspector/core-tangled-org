@@ -7,7 +7,7 @@
 			heading:
 				"flex items-center gap-xs typography-paragraph-regular text-foreground-default",
 			body: "flex-1 typography-paragraph-small text-foreground-muted",
-			action: "ml-auto flex w-fit items-center gap-2xs typography-paragraph-small text-foreground-default no-underline hover:underline"
+			action: "-mr-2 ml-auto"
 		}
 	});
 
@@ -25,6 +25,8 @@
 	import { fly } from "svelte/transition";
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
+	import Button from "#lib/components/ui/Button.svelte";
+	import type { ExternalHref } from "#lib/safeHref.ts";
 	import BookPlus from "$icon/book-plus";
 	import Layers2 from "$icon/layers-2";
 	import Server from "$icon/server";
@@ -53,7 +55,7 @@
 		icon: Component<SvelteHTMLElements["svg"]>;
 		title: string;
 		body: string;
-		href: string;
+		href: ExternalHref;
 	}[] = [
 		{
 			icon: Server,
@@ -84,25 +86,32 @@
 		<div class={slot.root()} in:fly={tileTransition(0)}>
 			{@render heading(BookPlus, "Create a repository")}
 			<p class={slot.body()}>Start something new under this organization.</p>
-			<a href={newRepoHref} class={slot.action()}>
+			<Button
+				href={newRepoHref}
+				variant="ghost"
+				size="small"
+				icon={ArrowRight}
+				iconSide="right"
+				class={slot.action()}
+			>
 				Create
-				<ArrowRight class="size-4 shrink-0" aria-hidden="true" />
-			</a>
+			</Button>
 		</div>
 
 		{#each docs as doc, index (doc.title)}
 			<div class={slot.root()} in:fly={tileTransition(1 + index)}>
 				{@render heading(doc.icon, doc.title)}
 				<p class={slot.body()}>{doc.body}</p>
-				<a
+				<Button
 					href={doc.href}
-					target="_blank"
-					rel="external noopener noreferrer"
+					variant="ghost"
+					size="small"
+					icon={ArrowRight}
+					iconSide="right"
 					class={slot.action()}
 				>
 					Read the guide
-					<ArrowRight class="size-4 shrink-0" aria-hidden="true" />
-				</a>
+				</Button>
 			</div>
 		{/each}
 	</div>
