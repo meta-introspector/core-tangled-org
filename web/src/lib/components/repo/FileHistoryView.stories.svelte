@@ -32,8 +32,9 @@
 		await expect(canvas.getByRole("heading", { name: "August 2026" })).toBeVisible();
 		await expect(canvas.getByRole("heading", { name: "July 2026" })).toBeVisible();
 
-		const path = canvas.getByRole("link", { name: "src/lib/index.ts" });
-		await expect(path).toHaveAttribute("href", "/alice/tangled/blob/main/src/lib/index.ts");
+		await expect(canvas.getByTitle("src/lib/index.ts")).toBeVisible();
+		const view = canvas.getByRole("link", { name: "View file" });
+		await expect(view).toHaveAttribute("href", "/alice/tangled/blob/main/src/lib/index.ts");
 
 		await expect(canvas.getAllByRole("button", { name: /^Copy SHA / })).toHaveLength(
 			commits.length

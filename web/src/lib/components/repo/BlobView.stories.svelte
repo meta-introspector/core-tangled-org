@@ -164,7 +164,7 @@ The contents of this repository are licensed under MIT.
 	const showsCode = async ({ canvas, canvasElement }: PlayContext) => {
 		await expect(canvas.getByText("main.ts")).toBeVisible();
 		await expect(canvas.getByText(`${codeLineCount} lines`)).toBeVisible();
-		await expect(canvas.getByRole("link", { name: "Browse main" })).toBeVisible();
+		await expect(canvas.getByTitle("main")).toHaveTextContent("main");
 		await expect(canvas.getByText("TypeScript")).toBeVisible();
 		await expect(canvas.getByRole("link", { name: "Download" })).toBeVisible();
 		await waitFor(() =>
