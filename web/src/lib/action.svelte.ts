@@ -2,7 +2,7 @@ import { untrack } from "svelte";
 
 type ActionState<T> =
 	| { kind: "idle" }
-	| { kind: "loading" }
+	| { kind: "loading"; previous?: { value: T } }
 	| { kind: "ready"; value: T }
 	| { kind: "failed"; error: string; cause: unknown };
 type Operation<T, Args extends unknown[] = []> = (...args: Args) => Promise<T>;
@@ -18,10 +18,12 @@ const create = <T, Args extends unknown[] = []>(
 	let revision = 0;
 	let args: Args | undefined;
 
-	const run: Operation<void, Args> = async (...nextArgs) => {
+	const start = async (nextArgs: Args, keep: boolean) => {
 		const currentRevision = ++revision;
 		args = nextArgs;
-		if (untrack(() => state.kind) !== "loading") state = { kind: "loading" };
+		const current = untrack(() => state);
+		if (keep && current.kind === "ready") state = { kind: "loading", previous: current };
+		else if (current.kind !== "loading") state = { kind: "loading" };
 		try {
 			const value = await operation(...nextArgs);
 			if (currentRevision !== revision) return;
@@ -34,8 +36,11 @@ const create = <T, Args extends unknown[] = []>(
 		}
 	};
 
+	const run: Operation<void, Args> = (...nextArgs) => start(nextArgs, false);
+
 	return {
 		get data() {
+			if (state.kind === "loading") return state.previous?.value;
 			return state.kind === "ready" ? state.value : undefined;
 		},
 		get error() {
@@ -44,13 +49,19 @@ const create = <T, Args extends unknown[] = []>(
 		get cause() {
 			return state.kind === "failed" ? state.cause : undefined;
 		},
+		// true until there is something to show; a refresh keeps the last value on screen
 		get loading() {
-			return state.kind === "loading";
+			return state.kind === "loading" && !state.previous;
+		},
+		get refreshing() {
+			return state.kind === "loading" && Boolean(state.previous);
 		},
 		get args() {
 			return state.kind === "loading" ? args : undefined;
 		},
 		run,
+		// reruns without dropping the current value, so a list stays put while it reloads
+		refresh: (...nextArgs: Args) => start(nextArgs, true),
 		update(update: (current: T) => T): boolean {
 			if (state.kind !== "ready") return false;
 			revision++;

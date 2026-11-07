@@ -770,9 +770,11 @@
 	}
 }
 
+/* waits 150ms first, so a quick navigation never flashes the row */
 @utility row-breathe {
-	animation: row-breathe 1.2s ease-in-out infinite;
+	animation: row-breathe 1.2s ease-in-out 150ms infinite;
 	background-color: var(--color-background-muted);
+	transition: background-color 120ms ease-out 150ms;
 	border-radius: var(--radius-md, 0.5rem);
 
 	@media (prefers-reduced-motion: reduce) {

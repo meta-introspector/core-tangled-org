@@ -54,4 +54,25 @@ describe("createAction", () => {
 		expect(action.data).toBe("current");
 		expect(action.args).toBeUndefined();
 	});
+
+	it("keeps the last value on screen while a refresh runs, and drops it on a plain run", async () => {
+		const resolvers: Array<(value: string) => void> = [];
+		const action = createAction(() => new Promise<string>((done) => resolvers.push(done)));
+		const first = action.run();
+		resolvers[0]("first");
+		await first;
+
+		const refreshing = action.refresh();
+		expect(action.data).toBe("first");
+		expect(action.loading).toBe(false);
+		expect(action.refreshing).toBe(true);
+		resolvers[1]("second");
+		await refreshing;
+		expect(action.data).toBe("second");
+		expect(action.refreshing).toBe(false);
+
+		void action.run();
+		expect(action.data).toBeUndefined();
+		expect(action.loading).toBe(true);
+	});
 });
