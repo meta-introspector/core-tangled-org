@@ -1,4 +1,3 @@
-import { resolve } from "$app/paths";
 import { profileIdentifier } from "#lib/api/identity.ts";
 import { rkeyFromUri } from "#lib/api/uri.ts";
 import type { RepoCardData, PersonData } from "#lib/components/profile/types.ts";
@@ -30,6 +29,3 @@ export const toPerson = (profile: OrgTangledActorDefs.ProfileViewDetailed): Pers
 	following: profile.followsCount,
 	viewerFollowRkey: profile.viewer?.following ? rkeyFromUri(profile.viewer.following) : null
 });
-
-export const repoHref = (repo: OrgTangledRepoDefs.RepoViewBasic) =>
-	resolve(`/${repoOwner(repo)}/${repo.slug}` as "/");

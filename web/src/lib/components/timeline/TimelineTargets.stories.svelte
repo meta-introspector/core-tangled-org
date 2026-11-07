@@ -88,9 +88,9 @@
 		const canvas = within(canvasElement);
 		await expect(canvas.getByText("5 users")).toBeInTheDocument();
 		await expect(
-			canvas.getAllByRole("link", {
-				name: /alice\.tngl\.sh|frank\.tngl\.sh|grace\.tngl\.sh|bob\.tngl\.sh|charlie\.tngl\.sh/
-			})
+			canvas.getAllByTitle(
+				/alice\.tngl\.sh|frank\.tngl\.sh|grace\.tngl\.sh|bob\.tngl\.sh|charlie\.tngl\.sh/
+			)
 		).toHaveLength(5);
 		await expect(canvas.queryByRole("button", { name: /more/ })).toBeNull();
 	}}

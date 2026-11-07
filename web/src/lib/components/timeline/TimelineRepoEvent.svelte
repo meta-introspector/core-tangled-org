@@ -2,7 +2,7 @@
 	import RepoCard from "#lib/components/repo/RepoCard.svelte";
 	import TimelineGroup from "#lib/components/timeline/TimelineGroup.svelte";
 	import TimelineActorHeader from "#lib/components/timeline/TimelineActorHeader.svelte";
-	import { toRepoCard, repoHref, repoOwner } from "#lib/components/timeline/mappers.ts";
+	import { toRepoCard, repoOwner } from "#lib/components/timeline/mappers.ts";
 	import type { TimelineEvent } from "#lib/components/timeline/group.ts";
 	import type * as OrgTangledActorDefs from "#lib/api/lexicons/types/org/tangled/actor/defs.ts";
 	import type { RepoEvent } from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
@@ -22,11 +22,8 @@
 
 {#snippet forkTarget()}
 	<span>to</span>
-	<a
-		href={repoHref(first.repo)}
-		title={first.repo.slug}
-		class="max-w-1/2 min-w-0 truncate text-foreground-default hover:underline"
-		>{first.repo.slug}</a
+	<span title={first.repo.slug} class="max-w-1/2 min-w-0 truncate text-foreground-default"
+		>{first.repo.slug}</span
 	>
 {/snippet}
 
@@ -39,18 +36,16 @@
 			plural="repositories"
 		>
 			{#if first.source}
-				<a
-					href={repoHref(first.source)}
+				<span
 					title="{repoOwner(first.source)}/{first.source.slug}"
-					class="max-w-1/2 min-w-0 truncate text-foreground-default hover:underline"
-					>{repoOwner(first.source)}/{first.source.slug}</a
+					class="max-w-1/2 min-w-0 truncate text-foreground-default"
+					>{repoOwner(first.source)}/{first.source.slug}</span
 				>
 			{:else}
-				<a
-					href={repoHref(first.repo)}
+				<span
 					title={first.repo.slug}
-					class="max-w-1/2 min-w-0 truncate text-foreground-default hover:underline"
-					>{first.repo.slug}</a
+					class="max-w-1/2 min-w-0 truncate text-foreground-default"
+					>{first.repo.slug}</span
 				>
 			{/if}
 		</TimelineActorHeader>

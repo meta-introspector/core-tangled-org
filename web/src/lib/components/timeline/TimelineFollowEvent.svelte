@@ -27,7 +27,6 @@
 			<User
 				handle={subject.handle}
 				did={subject.did}
-				link
 				class="gap-[calc(var(--spacing-word)+1px)]"
 			/>
 		</TimelineActorHeader>

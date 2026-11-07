@@ -2,7 +2,7 @@
 	import RepoCard from "#lib/components/repo/RepoCard.svelte";
 	import TimelineCard from "#lib/components/timeline/TimelineCard.svelte";
 	import TimelineTargetHeader from "#lib/components/timeline/TimelineTargetHeader.svelte";
-	import { toRepoCard, repoHref, repoOwner } from "#lib/components/timeline/mappers.ts";
+	import { toRepoCard, repoOwner } from "#lib/components/timeline/mappers.ts";
 	import type { TimelineEvent } from "#lib/components/timeline/group.ts";
 	import type { RepoEvent } from "#lib/api/lexicons/types/org/tangled/feed/getTimeline.ts";
 
@@ -19,9 +19,7 @@
 			verb="forked"
 			eventAt={items[0].eventAt}
 		>
-			<a href={repoHref(source)} class="text-foreground-default hover:underline"
-				>{repoOwner(source)}/{source.slug}</a
-			>
+			<span class="text-foreground-default">{repoOwner(source)}/{source.slug}</span>
 		</TimelineTargetHeader>
 	{/snippet}
 
