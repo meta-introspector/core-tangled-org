@@ -4,7 +4,13 @@
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
 	import type { ResolvedPathname } from "$app/types";
-	import { hasTextView, type BlobKind, type RepoBlobView } from "#lib/api/blob.ts";
+	import {
+		hasRenderedView,
+		hasTextView,
+		type BlobKind,
+		type BlobViewMode,
+		type RepoBlobView
+	} from "#lib/api/blob.ts";
 	import BlobHeader from "#lib/components/repo/BlobHeader.svelte";
 	import { languageForPath } from "#lib/components/repo/languageColors.ts";
 	import LastCommitPanel from "#lib/components/repo/LastCommitPanel.svelte";
@@ -54,39 +60,48 @@
 	// the xrpc doesn't name a language, fall back to the extension map
 	const languageName = $derived(language ?? languageForPath(blob.path));
 
-	// view is seeded from the load and reseeds only when the kind category
-	// changes, a "rendered" view must not leak onto a plain code file
-	type ViewCategory = "code" | "markup" | "media" | "other";
-	const categoryOf = (kind: BlobKind): ViewCategory => {
-		switch (kind) {
-			case "code":
-				return "code";
-			case "markup":
-				return "markup";
-			case "image":
-			case "svg":
-			case "video":
-				return "media";
-			default:
-				return "other";
-		}
+	// the view and blame live in the url (?view=, ?blame=1), so a link, a reload or Back
+	// shows the file the way it was left. a link to another file carries neither, so each
+	// new blob reads them again; a "rendered" view never applies to a plain code file
+	const currentUrl = () => page.shallow?.url ?? page.url;
+	type PageUrl = ReturnType<typeof currentUrl>;
+	const viewFrom = (url: PageUrl, kind: BlobKind, fallback: BlobViewMode): BlobViewMode => {
+		const requested = url.searchParams.get("view");
+		if (requested === "code") return "code";
+		if (requested === "rendered" && hasRenderedView(kind)) return "rendered";
+		return fallback;
 	};
+	const blameFrom = (url: PageUrl) => url.searchParams.get("blame") === "1";
 
-	let view = $state(untrack(() => blob.defaultView));
-	let lastCategory = untrack(() => categoryOf(blob.kind));
+	let view = $state(untrack(() => viewFrom(currentUrl(), blob.kind, blob.defaultView)));
+	let wrap = $state(false);
+	let blame = $state(untrack(() => blameFrom(currentUrl())));
 
+	let seeded = untrack(() => blob);
 	$effect(() => {
-		const category = categoryOf(blob.kind);
-		const defaultView = blob.defaultView;
+		const next = blob;
 		untrack(() => {
-			if (category === lastCategory) return;
-			lastCategory = category;
-			view = defaultView;
+			if (next === seeded) return;
+			seeded = next;
+			view = viewFrom(currentUrl(), next.kind, next.defaultView);
+			blame = blameFrom(currentUrl());
 		});
 	});
 
-	let wrap = $state(false);
-	let blame = $state(false);
+	const keepInUrl = () => {
+		const url = new URL(currentUrl().href);
+		if (view === blob.defaultView) url.searchParams.delete("view");
+		else url.searchParams.set("view", view);
+		if (blame) url.searchParams.set("blame", "1");
+		else url.searchParams.delete("blame");
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		void goto(`${url.pathname}${url.search}${location.hash}`, {
+			shallow: true,
+			replace: true,
+			state: page.state
+		});
+	};
+
 	// blame the commit these lines came from, not the branch name they were requested by: the
 	// mirror can be a push behind the knot that served the file, and an immutable sha makes it
 	// answer RefNotFound instead of blaming an older snapshot onto the rendered lines
@@ -201,9 +216,21 @@
 		sizeLabel={blob.sizeLabel}
 		lines={blob.lines}
 		{timeLabel}
-		bind:view
+		bind:view={
+			() => view,
+			(next) => {
+				view = next;
+				keepInUrl();
+			}
+		}
 		bind:wrap
-		bind:blame
+		bind:blame={
+			() => blame,
+			(next) => {
+				blame = next;
+				keepInUrl();
+			}
+		}
 		{showWrap}
 		showBlame={blameSource !== undefined}
 		blameLoading={blameRequest.loading}
