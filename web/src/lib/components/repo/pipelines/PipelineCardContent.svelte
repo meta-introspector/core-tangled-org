@@ -11,21 +11,12 @@
 			triggerVerb: "text-foreground-muted",
 			triggerRef: "min-w-0 font-semibold wrap-anywhere",
 			triggerArrow: "size-3.5 shrink-0 text-foreground-muted",
-			sha: "shrink-0 self-center rounded-md bg-background-inset px-xs py-3xs typography-monospace-small text-foreground-default no-underline hover:underline",
+			sha: "shrink-0 self-center typography-monospace-small! text-foreground-default",
 			meta: "flex flex-wrap items-center justify-between text-foreground-muted",
 			metaSub: "mr-xs flex flex-wrap items-center gap-xs",
 			workflows: "",
 			duration: "inline-flex items-center gap-2xs",
 			durationIcon: "size-3.5 shrink-0"
-		},
-		variants: {
-			linked: {
-				true: { triggerRow: "no-underline hover:underline" },
-				false: {}
-			}
-		},
-		defaultVariants: {
-			linked: false
 		}
 	});
 
@@ -39,6 +30,7 @@
 	import Clock from "$icon/clock";
 	import GitCommitHorizontal from "$icon/git-commit-horizontal";
 	import GitPullRequest from "$icon/git-pull-request";
+	import RowLink from "#lib/components/ui/RowLink.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import { formatDuration } from "#lib/format.ts";
 	import type { PipelineSummary } from "#lib/components/repo/types.ts";
@@ -57,6 +49,7 @@
 		pipeline: PipelineSummary;
 		/** fork repo did -> `owner/name`, streams in behind the list */
 		forkLabels?: Record<string, string> | Promise<Record<string, string>>;
+		/** the workflow page's header: the title is plain text there, not the row's link */
 		link?: boolean;
 		actions?: Snippet;
 	}
@@ -66,7 +59,7 @@
 	const duration = $derived(totalDuration(pipeline));
 
 	const href = $derived(
-		pipeline.workflows.length > 0
+		!link && pipeline.workflows.length > 0
 			? resolve(
 					`/${ownerHandle}/${repoName}/pipelines/${pipeline.id}/workflow/${pipeline.workflows[0].name}` as "/"
 				)
@@ -76,7 +69,7 @@
 		resolve(`/${ownerHandle}/${repoName}/commit/${pipeline.sha}` as "/")
 	);
 
-	const classes = $derived(pipelineCardContent({ linked: href !== undefined }));
+	const classes = pipelineCardContent();
 </script>
 
 {#snippet triggerLabel()}
@@ -116,9 +109,9 @@
 <div class={classes.header()}>
 	<div class={classes.trigger()}>
 		{#if href}
-			<a {href} class={classes.triggerRow()}>
+			<RowLink {href} class={classes.triggerRow()}>
 				{@render triggerLabel()}
-			</a>
+			</RowLink>
 		{:else}
 			<span class={classes.triggerRow()}>
 				{@render triggerLabel()}
@@ -137,9 +130,9 @@
 	</div>
 
 	{#if pipeline.sha}
-		<a href={commitHref} class={classes.sha()}>
+		<Button href={commitHref} size="mini" variant="ghost" class={classes.sha()}>
 			{pipeline.sha.slice(0, 8)}
-		</a>
+		</Button>
 	{/if}
 </div>
 
