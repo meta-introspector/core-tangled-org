@@ -28,7 +28,7 @@
 	<a
 		href={resolve(href as "/")}
 		aria-label={title}
-		class="inline-flex items-center gap-2xs typography-paragraph-small font-bold text-foreground-default no-underline hover:underline"
+		class="hit-area-3 inline-flex items-center gap-2xs typography-paragraph-small font-bold text-foreground-default no-underline hover:underline"
 	>
 		<Glyph class="size-3.5 shrink-0" aria-hidden="true" />
 		{formattedCount}

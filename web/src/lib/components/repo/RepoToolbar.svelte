@@ -49,7 +49,7 @@
 	</form>
 
 	<div class="flex w-full items-center justify-between gap-sm md:w-auto">
-		<div class="flex items-center gap-sm md:hidden">
+		<div class="flex items-center gap-xl pl-2xs md:hidden">
 			<PanelHeader
 				compact
 				title="Commits"
