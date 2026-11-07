@@ -8,7 +8,7 @@
 	import { createStar, deleteStar, type StarSubject } from "#lib/api/graph.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
-	import Button from "#lib/components/ui/Button.svelte";
+	import Button, { button } from "#lib/components/ui/Button.svelte";
 	import ButtonGroup from "#lib/components/ui/ButtonGroup.svelte";
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
 	import { getProfileCounts } from "#lib/components/profile/counts.svelte.ts";
@@ -189,16 +189,28 @@
 					{/snippet}
 				</ToggleFaces>
 			</Button>
-			{#if count !== "never"}
+			{#if count !== "never" && starsHref && loadedCount !== undefined && starCount.value > 0}
 				<Button
 					href={starsHref}
 					variant="ghost"
 					size="small"
 					title="Starred by"
-					class="{starsHref ? '' : 'pointer-events-none'} {count === 'wide'
-						? 'max-sm:hidden'
-						: ''}"
-					tabindex={starsHref ? undefined : -1}
+					class={count === "wide" ? "max-sm:hidden" : ""}
+				>
+					{formatCount(starCount.value)}
+				</Button>
+			{:else if count !== "never"}
+				<!-- no stargazers to list (or no list for this subject), so the count is only text -->
+				<span
+					data-variant="ghost"
+					class={button({
+						variant: "ghost",
+						size: "small",
+						class: [
+							"cursor-default select-text hover:bg-transparent active:scale-100",
+							count === "wide" && "max-sm:hidden"
+						]
+					})}
 				>
 					{#if loadedCount === undefined}
 						<Bones
@@ -208,7 +220,7 @@
 					{:else}
 						{formatCount(starCount.value)}
 					{/if}
-				</Button>
+				</span>
 			{/if}
 		</ButtonGroup>
 	</Tooltip>
