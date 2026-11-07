@@ -292,8 +292,9 @@
 		const el = textareaEl;
 		if (!(compact || fit) || !el) return;
 		void value;
-		el.style.height = "auto";
-		el.style.height = `${el.scrollHeight}px`;
+		// a fit field only grows, so typing doesn't undo a height dragged with the resize handle
+		if (compact || !value) el.style.height = "auto";
+		if (el.scrollHeight > el.clientHeight) el.style.height = `${el.scrollHeight}px`;
 	});
 
 	const hasContent = $derived(value.trim() !== "");
@@ -484,7 +485,7 @@
 			{name}
 			rows={compact || fit ? 1 : rows}
 			size={compact || fit ? "unsized" : "regular"}
-			resizeable={!compact && !fit}
+			resizeable={!compact}
 			{placeholder}
 			bind:value
 			bind:element={textareaEl}
