@@ -2,7 +2,7 @@
 	import { tv } from "tailwind-variants";
 
 	export const choiceButton = tv({
-		base: "flex flex-col items-center gap-2xs rounded-md border p-xs transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+		base: "flex cursor-pointer flex-col items-center gap-2xs rounded-md border p-xs transition-colors select-none disabled:cursor-not-allowed disabled:opacity-60",
 		variants: {
 			active: {
 				true: "",
