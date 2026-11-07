@@ -12,7 +12,7 @@ use zstd::bulk::{Compressor, Decompressor};
 use zstd::dict::{DecoderDictionary, EncoderDictionary};
 
 static RECORD_DICT: &[u8] = include_bytes!("record.dict");
-const COMPRESS_LEVEL: i32 = 6;
+const COMPRESS_LEVEL: i32 = 1;
 const ENTRY_OVERHEAD: u64 = 64;
 
 static ENCODER_DICT: OnceLock<EncoderDictionary<'static>> = OnceLock::new();
