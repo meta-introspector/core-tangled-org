@@ -28,8 +28,22 @@ describe("a notification row", () => {
 		expect(html.split("<a ")).toHaveLength(2);
 	});
 
-	it("one link stretches across the row instead of wrapping it", () => {
-		expect(insideTheLink(markup(rowOf("user_mentioned")))).toContain("after:inset-0");
+	it("its title is the row link, with no overlay over the row's selectable text", () => {
+		const html = markup(rowOf("user_mentioned"));
+
+		expect(insideTheLink(html)).toContain("data-row-link");
+		expect(html).not.toContain("after:inset-0");
+	});
+
+	it("keeps its read toggle in the layout, faded in on hover or focus", () => {
+		const html = markup(rowOf("pull_merged"));
+		const toggle = html.slice(
+			html.indexOf("<button"),
+			html.indexOf(">", html.indexOf("<button"))
+		);
+
+		expect(toggle).not.toMatch(/[\s"]hidden[\s"]/);
+		expect(toggle).toContain("group-focus-within/notification:opacity-100");
 	});
 
 	it("keeps just its read toggle", () => {

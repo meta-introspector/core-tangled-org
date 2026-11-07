@@ -6,11 +6,11 @@
 			// the row subscribes to NotificationList's columns, so every row shares one
 			// lead column width and the descriptions line up down the whole list. it
 			// only lays out correctly inside that grid.
-			root: "group/notification relative isolate col-span-full grid grid-cols-subgrid items-center gap-y-2xs rounded-(--notification-radius) px-xs py-sm hover:bg-background-canvas md:px-sm dark:hover:bg-background-inset",
+			root: "group/notification relative col-span-full grid grid-cols-subgrid items-center gap-y-2xs rounded-(--notification-radius) px-xs py-sm hover:bg-background-canvas md:px-sm dark:hover:bg-background-inset",
 			lead: "relative col-start-1 row-start-1",
 			badge: "absolute -right-1.5 -bottom-1.5 flex size-5 items-center justify-center rounded-full bg-background-default group-hover/notification:bg-background-canvas dark:group-hover/notification:bg-background-inset",
 			icon: "size-3 shrink-0",
-			title: "col-start-2 row-start-1 flex min-w-0 items-center typography-paragraph-small text-inherit no-underline after:absolute after:inset-0 after:z-1 hover:no-underline",
+			title: "col-start-2 row-start-1 flex min-w-0 items-center typography-paragraph-small",
 			slot: "flex shrink-0 transition-[width,margin-right] duration-200 ease-out motion-reduce:transition-none",
 			dot: "size-2 shrink-0 rounded-full bg-background-info-emphasis transition-transform motion-reduce:transition-none",
 			heading:
@@ -23,13 +23,26 @@
 			phrase: "min-w-0 truncate",
 			repo: "min-w-0 truncate",
 			action: "col-start-3 row-start-1 flex h-4 items-center justify-end",
-			toggle: "relative z-10 hidden items-center text-foreground-placeholder hover:cursor-pointer hover:text-foreground-muted md:group-hover/notification:flex",
+			// kept in the layout and faded in, so keyboard focus reaches it and it shows
+			// while the row is hovered or holds focus
+			toggle: "flex cursor-pointer items-center text-foreground-placeholder opacity-0 transition-opacity duration-150 select-none group-focus-within/notification:opacity-100 group-hover/notification:opacity-100 hover:text-foreground-muted motion-reduce:transition-none",
 			time: "col-start-3 text-right typography-paragraph-small whitespace-nowrap text-foreground-subtle"
 		},
 		variants: {
 			single: {
-				true: { time: "row-start-1 md:group-hover/notification:invisible" },
-				false: { root: "grid-rows-[auto_auto]", lead: "row-span-2", time: "row-start-2" }
+				// the toggle shares the time's cell and takes its place while shown; touch
+				// screens can't hover, so they keep the time
+				true: {
+					toggle: "pointer-coarse:invisible",
+					time: "row-start-1 group-focus-within/notification:invisible group-hover/notification:invisible"
+				},
+				// the toggle has its own cell, so touch screens always show it
+				false: {
+					root: "grid-rows-[auto_auto]",
+					lead: "row-span-2",
+					toggle: "pointer-coarse:opacity-100",
+					time: "row-start-2"
+				}
 			},
 			read: {
 				true: { title: "text-foreground-subtle", slot: "mr-0 w-0", dot: "scale-0" },
@@ -52,10 +65,13 @@
 <script lang="ts">
 	import { flushSync } from "svelte";
 	import type { Attachment } from "svelte/attachments";
+	import type { ResolvedPathname } from "$app/types";
 	import Mail from "$icon/mail";
 	import MailOpen from "$icon/mail-open";
 	import { buttonIcon } from "#lib/components/ui/Button.svelte";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import RowLink from "#lib/components/ui/RowLink.svelte";
+	import { clickableRow, rowLink } from "#lib/components/ui/clickableRow.ts";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import { EXIT_DURATION, EXIT_EASING, POP_DURATION, POP_EASING } from "#lib/motion/spring.ts";
 	import { profileIdentifier } from "#lib/api/identity.ts";
@@ -79,7 +95,7 @@
 	const style = $derived(notificationItem({ single, read: notification.read }));
 	const Icon = $derived(notificationIcon(notification.type));
 	// resolve() would mangle the raw at:// uri here (collapses "//"), so it's used as-is
-	const href = $derived(notificationHref(notification));
+	const href = $derived(notificationHref(notification) as ResolvedPathname);
 	const actor = $derived(profileIdentifier(notification.actor.handle, notification.actor.did));
 	let includingOwner = $state(true);
 	const target = $derived(notificationTarget(notification, includingOwner));
@@ -126,7 +142,8 @@
 	data-uri={notification.uri}
 	data-type={notification.type}
 	data-notification
-	class={style.root()}
+	class={clickableRow({ hover: "none", class: style.root() })}
+	{@attach rowLink}
 >
 	<div class={style.lead()}>
 		<Avatar
@@ -141,9 +158,7 @@
 		</span>
 	</div>
 
-	<!-- the href embeds an at:// subject uri whose // resolve() would collapse -->
-	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-	<a data-testid="notificationPhraseLink" {href} class={style.title()} onclick={open}>
+	<RowLink data-testid="notificationPhraseLink" {href} class={style.title()} onclick={open}>
 		<span class={style.slot()} aria-hidden="true">
 			<span
 				class={style.dot()}
@@ -165,7 +180,7 @@
 				{@render summary()}
 			</span>
 		{/if}
-	</a>
+	</RowLink>
 
 	<div class={style.action()}>
 		{#if onToggleRead}
