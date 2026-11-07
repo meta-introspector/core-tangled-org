@@ -105,7 +105,7 @@
 </script>
 
 {#snippet composer()}
-	<div class="relative">
+	<div class="@container relative">
 		<Textarea
 			data-testid="reviewComment"
 			bind:value
@@ -125,7 +125,7 @@
 		>
 			<p
 				aria-hidden={value === ""}
-				class="flex items-center gap-md typography-paragraph-mini text-foreground-subtle"
+				class="hidden h-4.5 min-w-0 flex-wrap items-center gap-md overflow-hidden typography-paragraph-mini text-foreground-subtle @min-[10.5rem]:flex"
 			>
 				<span class="flex items-center gap-2xs">
 					<Kbd>{keyLabel("enter", mac)}</Kbd>
@@ -144,7 +144,7 @@
 				variant="primary"
 				size="small"
 				icon={Reply}
-				class="pointer-events-auto"
+				class="pointer-events-auto shrink-0"
 				loading={publish.loading}
 				disabled={inert}
 			>
