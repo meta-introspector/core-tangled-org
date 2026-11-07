@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { ActorIdentifier, Did } from "@atcute/lexicons/syntax";
-	import Card from "#lib/components/ui/Card.svelte";
+	import { clickableRow, rowLink } from "#lib/components/ui/clickableRow.ts";
 	import StarredByContent from "#lib/components/repo/StarredByContent.svelte";
 
 	interface Props {
@@ -12,6 +12,6 @@
 	let { did, handle, createdAt }: Props = $props();
 </script>
 
-<Card border padding="small" class="defer-render-20">
+<div class={clickableRow({ class: "p-sm defer-render-20" })} {@attach rowLink}>
 	<StarredByContent {did} {handle} {createdAt} />
-</Card>
+</div>
