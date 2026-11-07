@@ -18,7 +18,7 @@
 				"flex w-full cursor-pointer items-center gap-xs rounded-sm px-xs py-1.5 text-left",
 				"data-active:bg-background-subtle"
 			],
-			message: "mt-3xs typography-paragraph-mini text-foreground-danger"
+			message: "mt-3xs typography-paragraph-small text-foreground-danger"
 		}
 	});
 

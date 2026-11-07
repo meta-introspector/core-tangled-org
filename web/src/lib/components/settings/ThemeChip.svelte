@@ -14,7 +14,7 @@
 </script>
 
 <span
-	class="inline-flex h-4.5 shrink-0 items-center gap-0.75 rounded-sm px-1 text-[0.625rem] leading-none font-medium edge-ring"
+	class="inline-flex h-4.5 shrink-0 items-center gap-0.75 rounded-sm px-1 typography-paragraph-small leading-none font-medium edge-ring"
 	style="background-color: {swatch.background}; color: {swatch.text}"
 	aria-hidden="true"
 >
