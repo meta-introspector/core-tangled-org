@@ -52,6 +52,7 @@
 	<a
 		href={searchHref(topic)}
 		class="inline-flex max-w-full no-underline hover:no-underline hover:opacity-80"
+		title={topic}
 	>
 		<Tag data-testid="topicChip" data-topic={topic} color="muted" truncate>{topic}</Tag>
 	</a>

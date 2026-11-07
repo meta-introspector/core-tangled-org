@@ -5,7 +5,7 @@
 		slots: {
 			root: "relative flex gap-md pl-xl",
 			marker: "absolute -left-3",
-			body: "flex-1",
+			body: "min-w-0 flex-1",
 			title: "typography-paragraph-large font-medium text-foreground-default",
 			description: "mb-md typography-paragraph-small text-foreground-muted"
 		},

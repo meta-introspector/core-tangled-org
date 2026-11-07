@@ -113,9 +113,9 @@
 			<Pending>
 				{@const resolvedSource = await (source ?? repo.source)}
 				{#if resolvedSource}
-					<span class="flex items-center gap-2xs">
+					<span class="flex min-w-0 items-center gap-2xs">
 						<GitFork class="size-3.5 shrink-0" aria-hidden="true" />
-						<span data-testid="forkedFromPrefix">forked from</span>
+						<span data-testid="forkedFromPrefix" class="shrink-0">forked from</span>
 						<a
 							href={resolve(
 								`/${resolvedSource.ownerHandle}/${resolvedSource.name}` as "/"
@@ -129,7 +129,7 @@
 			</Pending>
 
 			{#if website}
-				<span class="flex items-center gap-2xs">
+				<span class="flex min-w-0 items-center gap-2xs">
 					<Globe class="size-3.5 shrink-0" aria-hidden="true" />
 					<a
 						href={website}
@@ -143,5 +143,5 @@
 		<TopicList {topics} />
 	</div>
 
-	{@render repoActions("mt-xs flex gap-xs sm:hidden", "flex-auto")}
+	{@render repoActions("mt-xs flex flex-wrap gap-xs sm:hidden", "flex-auto")}
 </section>
