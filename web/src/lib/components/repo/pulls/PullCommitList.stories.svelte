@@ -188,7 +188,30 @@
 	{/snippet}
 </Story>
 
-<Story name="Interactive change">
+<!-- the subject stays selectable: a click on it picks the commit, a drag across it doesn't,
+     and the keyboard reaches the same pick through each row's button -->
+<Story
+	name="Interactive change"
+	play={async ({ canvas, userEvent }) => {
+		const output = canvas.getByText(/narrowed to/);
+		await userEvent.click(canvas.getByText("tidy diff toolbar spacing"));
+		await expect(output).toHaveTextContent("narrowed to zsuskuln");
+
+		const subject = canvas.getByText("add interdiff change-id narrowing");
+		await userEvent.pointer([
+			{ keys: "[MouseLeft>]", target: subject, offset: 4 },
+			{ target: subject, offset: 20 },
+			{ keys: "[/MouseLeft]", target: subject, offset: 20 }
+		]);
+		await expect(getSelection()?.toString()).toContain("interdiff");
+		await expect(output).toHaveTextContent("narrowed to zsuskuln");
+		getSelection()?.removeAllRanges();
+
+		canvas.getByRole("button", { name: "Show changes in c3d4e5f6" }).focus();
+		await userEvent.keyboard("{Enter}");
+		await expect(output).toHaveTextContent("narrowed to rlvkpxrz");
+	}}
+>
 	{#snippet template(args)}
 		<Card padding="small" class="w-full space-y-xs">
 			<PullCommitList
