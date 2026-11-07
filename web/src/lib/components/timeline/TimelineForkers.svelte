@@ -12,7 +12,7 @@
 	const source = $derived(items[0].event.source!);
 </script>
 
-<TimelineCard>
+<TimelineCard padded={false}>
 	{#snippet header()}
 		<TimelineTargetHeader
 			actors={items.map((item) => item.event.repo.owner)}
@@ -28,7 +28,6 @@
 		starButton={signedIn}
 		border={false}
 		background={false}
-		padding="none"
-		class="flex min-h-24 flex-col"
+		class="flex min-h-24 flex-col rounded-none"
 	/>
 </TimelineCard>

@@ -42,7 +42,8 @@
 
 	<div class="divide-y divide-border-default">
 		{#each items as item (item.event.uri)}
-			<div class="p-sm">
+			<!-- rows carry their own padding, so a clickable row's hover fills it edge to edge -->
+			<div>
 				{@render row(item.event)}
 			</div>
 		{/each}

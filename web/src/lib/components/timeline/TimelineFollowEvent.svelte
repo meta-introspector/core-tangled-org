@@ -36,7 +36,7 @@
 			person={toPerson(event.subject)}
 			followButton={signedIn}
 			border={false}
-			background={false}
+			rounded={false}
 		/>
 	{/snippet}
 </TimelineGroup>
