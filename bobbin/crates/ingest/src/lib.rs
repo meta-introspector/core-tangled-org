@@ -47,11 +47,11 @@ mod analytics;
 mod authorship;
 mod chunks;
 mod frame;
-mod hold;
 mod metrics;
 pub mod moderation;
 mod resolver;
 mod shadow;
+mod wait;
 mod warming;
 use frame::HydrantStreamErrorFrame;
 pub use frame::{AccountFrame, FrameKind, HydrantFrame, IdentityFrame, RecordAction, RecordFrame};
@@ -75,9 +75,9 @@ const FRAME_CHANNEL_DEPTH: usize = 256;
 const CONTROL_CHANNEL_DEPTH: usize = 16;
 const READER_HOLD_LIMIT: usize = 64;
 const SEND_TIMEOUT: Duration = Duration::from_secs(10);
-const IDENTITY_HOLD_POLL: Duration = Duration::from_secs(1);
+const IDENTITY_WAIT_POLL: Duration = Duration::from_secs(1);
 /// well inside the startup probe's ten minutes
-pub const IDENTITY_MAX_HOLD: Duration = Duration::from_secs(180);
+pub const IDENTITY_MAX_WAIT: Duration = Duration::from_secs(180);
 const NORMAL_CLOSE: u16 = 1000;
 const SERVICE_RESTART_CLOSE: u16 = 1012;
 const WARMING_FLUSH_PARALLELISM: usize = 64;
@@ -93,7 +93,7 @@ pub const DEFAULT_IDLE_PROMOTE_MIN_EVENTS: NonZeroU64 = match NonZeroU64::new(25
 pub use analytics::{Analytics, PosthogConfig};
 pub use authorship::TicketAuthorship;
 pub use chunks::chunk_frames;
-pub use hold::IdentityHold;
+pub use wait::IdentityWait;
 
 /// what ingest does with a record that is past its lexicon's limits
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -313,7 +313,7 @@ pub struct IngestRuntime<S: SearchSink + 'static> {
     pub settlements: Option<Arc<Settlements>>,
     pub analytics: Option<Arc<Analytics>>,
     pub ticket_authorship: Option<Arc<TicketAuthorship>>,
-    pub identity_hold: Option<Arc<IdentityHold>>,
+    pub identity_wait: Option<Arc<IdentityWait>>,
     pub heads: Option<Arc<RepoHeads>>,
     pub avatars: Option<Arc<AvatarIndex>>,
     pub validation: Validation,
@@ -341,7 +341,7 @@ impl<S: SearchSink + 'static> Clone for IngestRuntime<S> {
             settlements: self.settlements.clone(),
             analytics: self.analytics.clone(),
             ticket_authorship: self.ticket_authorship.clone(),
-            identity_hold: self.identity_hold.clone(),
+            identity_wait: self.identity_wait.clone(),
             heads: self.heads.clone(),
             avatars: self.avatars.clone(),
             validation: self.validation,
@@ -364,7 +364,7 @@ impl<S: SearchSink + 'static> IngestRuntime<S> {
             settlements: self.settlements.as_deref(),
             analytics: self.analytics.as_deref(),
             authorship: self.ticket_authorship.as_deref(),
-            identity_hold: self.identity_hold.as_deref(),
+            identity_wait: self.identity_wait.as_deref(),
             heads: self.heads.as_deref(),
             avatars: self.avatars.as_deref(),
             validation: self.validation,
@@ -385,20 +385,17 @@ struct PipelineCtx<'a, S: SearchSink + 'static> {
     settlements: Option<&'a Settlements>,
     analytics: Option<&'a Analytics>,
     authorship: Option<&'a TicketAuthorship>,
-    identity_hold: Option<&'a IdentityHold>,
+    identity_wait: Option<&'a IdentityWait>,
     heads: Option<&'a RepoHeads>,
     avatars: Option<&'a AvatarIndex>,
     validation: Validation,
 }
 
 impl<S: SearchSink + 'static> PipelineCtx<'_, S> {
-    // | and not || because each hold starts its max hold the first time it's asked
-    fn promotion_held(&self) -> bool {
-        self.authorship
-            .is_some_and(TicketAuthorship::defer_promotion)
-            | self
-                .identity_hold
-                .is_some_and(IdentityHold::defer_promotion)
+    // | and not || because each one starts counting its max wait the first time it's asked
+    fn still_waiting(&self) -> bool {
+        self.authorship.is_some_and(TicketAuthorship::keep_waiting)
+            | self.identity_wait.is_some_and(IdentityWait::keep_waiting)
     }
 }
 
@@ -564,7 +561,7 @@ fn spawn_author_flusher<S: SearchSink + 'static>(
             tokio::select! {
                 biased;
                 _ = rt.cancel.cancelled() => return,
-                _ = wait_until(authorship.promotion_deadline(), rt.clock.as_ref()) => {}
+                _ = wait_until(authorship.wait_deadline(), rt.clock.as_ref()) => {}
                 repo = done.recv() => match repo {
                     Ok(repo) => authorship.flush(&*rt.search, &repo).await,
                     Err(broadcast::error::RecvError::Lagged(_)) => {
@@ -573,11 +570,11 @@ fn spawn_author_flusher<S: SearchSink + 'static>(
                     Err(broadcast::error::RecvError::Closed) => return,
                 },
             }
-            if authorship.release_promotion() && !identities_hold_promotion(&rt) {
+            if authorship.wait_over() && !waiting_for_identities(&rt) {
                 rt.coverage.update(|c| c.force_ready());
                 info!(
                     target: "bobbin_ingest::coverage",
-                    "ticket authors landed or ran out of hold time, promoting coverage to ready",
+                    "ticket authors landed or the wait ran out, promoting coverage to ready",
                 );
             }
         }
@@ -588,20 +585,20 @@ fn spawn_identity_flusher<S: SearchSink + 'static>(
     runtime: &IngestRuntime<S>,
 ) -> Option<tokio::task::JoinHandle<()>> {
     let rt = runtime.clone();
-    let hold = rt.identity_hold.clone()?;
+    let identities = rt.identity_wait.clone()?;
     Some(tokio::spawn(async move {
         while !rt.coverage.snapshot().is_ready() {
             tokio::select! {
                 biased;
                 _ = rt.cancel.cancelled() => return,
-                _ = rt.clock.sleep(IDENTITY_HOLD_POLL) => {}
+                _ = rt.clock.sleep(IDENTITY_WAIT_POLL) => {}
             }
-            if hold.release_promotion() && !authors_hold_promotion(&rt) {
+            if identities.wait_over() && !waiting_for_authors(&rt) {
                 rt.coverage.update(|c| c.force_ready());
                 info!(
                     target: "bobbin_ingest::coverage",
-                    backlog = hold.backlog(),
-                    "identities warmed or ran out of hold time, promoting coverage to ready",
+                    backlog = identities.backlog(),
+                    "identities warmed or the wait ran out, promoting coverage to ready",
                 );
             }
         }
@@ -700,7 +697,7 @@ fn promote_if_caught_up<S: SearchSink + 'static>(
     let snap = runtime.coverage.snapshot();
     if snap.is_ready()
         || snap.events_processed() < min_events.get()
-        || runtime.pipeline_ctx().promotion_held()
+        || runtime.pipeline_ctx().still_waiting()
     {
         return;
     }
@@ -752,23 +749,23 @@ async fn fetch_replay_head<S: SearchSink + 'static>(
     }
 }
 
-fn authors_hold_promotion<S: SearchSink + 'static>(runtime: &IngestRuntime<S>) -> bool {
+fn waiting_for_authors<S: SearchSink + 'static>(runtime: &IngestRuntime<S>) -> bool {
     runtime
         .ticket_authorship
         .as_deref()
-        .is_some_and(TicketAuthorship::defer_promotion)
+        .is_some_and(TicketAuthorship::keep_waiting)
 }
 
-fn identities_hold_promotion<S: SearchSink + 'static>(runtime: &IngestRuntime<S>) -> bool {
+fn waiting_for_identities<S: SearchSink + 'static>(runtime: &IngestRuntime<S>) -> bool {
     runtime
-        .identity_hold
+        .identity_wait
         .as_deref()
-        .is_some_and(IdentityHold::defer_promotion)
+        .is_some_and(IdentityWait::keep_waiting)
 }
 
 fn promote_at_head<S: SearchSink + 'static>(runtime: &IngestRuntime<S>, head: HydrantCursor) {
     let snap = runtime.coverage.snapshot();
-    if snap.is_ready() || snap.last_cursor() < head || runtime.pipeline_ctx().promotion_held() {
+    if snap.is_ready() || snap.last_cursor() < head || runtime.pipeline_ctx().still_waiting() {
         return;
     }
     runtime.coverage.update(|c| c.force_ready());
@@ -1888,10 +1885,10 @@ async fn commit_pending<S: SearchSink + 'static>(
             })
         }
     };
-    let hold = signal.caught_up() && !coverage.snapshot().is_ready() && ctx.promotion_held();
+    let keep_warming = signal.caught_up() && !coverage.snapshot().is_ready() && ctx.still_waiting();
     coverage.update(|c| {
         let advanced = c.advance(cursor);
-        if hold {
+        if keep_warming {
             advanced
         } else {
             advanced.maybe_promote(signal)
@@ -1990,7 +1987,7 @@ async fn handle_frame<S: SearchSink + 'static>(
         settlements: None,
         analytics: None,
         authorship: None,
-        identity_hold: None,
+        identity_wait: None,
         heads: None,
         avatars: None,
         validation: Validation::default(),
@@ -2438,7 +2435,7 @@ mod tests {
             settlements: None,
             analytics: None,
             authorship: None,
-            identity_hold: None,
+            identity_wait: None,
             heads: None,
             avatars: None,
             validation: Validation::default(),
@@ -3116,7 +3113,7 @@ mod tests {
             settlements: None,
             analytics: None,
             authorship: None,
-            identity_hold: None,
+            identity_wait: None,
             heads: None,
             avatars: None,
             validation: Validation::default(),
@@ -3184,7 +3181,7 @@ mod tests {
             settlements: None,
             analytics: None,
             authorship: None,
-            identity_hold: None,
+            identity_wait: None,
             heads: Some(&heads),
             avatars: None,
             validation: Validation::default(),
@@ -3257,7 +3254,7 @@ mod tests {
             settlements: None,
             analytics: None,
             authorship: None,
-            identity_hold: None,
+            identity_wait: None,
             heads: None,
             avatars: Some(&avatars),
             validation: Validation::default(),
@@ -3373,7 +3370,7 @@ mod tests {
             settlements: None,
             analytics: None,
             authorship: None,
-            identity_hold: None,
+            identity_wait: None,
             heads: None,
             avatars: None,
             validation: Validation::default(),
@@ -3452,7 +3449,7 @@ mod tests {
             settlements: None,
             analytics: None,
             authorship: None,
-            identity_hold: None,
+            identity_wait: None,
             heads: None,
             avatars: None,
             validation: Validation::default(),
@@ -3506,7 +3503,7 @@ mod tests {
             settlements: None,
             analytics: None,
             authorship: None,
-            identity_hold: None,
+            identity_wait: None,
             heads: None,
             avatars: None,
             validation: Validation::default(),
@@ -3601,7 +3598,7 @@ mod tests {
             settlements: None,
             analytics: None,
             authorship: None,
-            identity_hold: None,
+            identity_wait: None,
             heads: None,
             avatars: None,
             validation: Validation::default(),
@@ -3698,7 +3695,7 @@ mod tests {
             settlements: None,
             analytics: None,
             ticket_authorship: None,
-            identity_hold: None,
+            identity_wait: None,
             heads: None,
             avatars: None,
             validation: Validation::default(),
@@ -4341,10 +4338,10 @@ mod tests {
             ));
             rt.identity
                 .warm(&Did::new_owned("did:plc:abalone").unwrap());
-            rt.identity_hold = Some(IdentityHold::new(
+            rt.identity_wait = Some(IdentityWait::new(
                 rt.identity.clone(),
                 rt.clock.clone(),
-                IDENTITY_MAX_HOLD,
+                IDENTITY_MAX_WAIT,
             ));
             identity = Some(rt.identity.clone());
         });
@@ -4407,7 +4404,7 @@ mod tests {
             tokio::time::timeout(Duration::from_secs(60), coverage.wait_for(|c| c.is_ready()))
                 .await
                 .is_err(),
-            "a record at the tip doesn't skip the identity hold",
+            "a record at the tip doesn't skip the identity wait",
         );
         assert_eq!(
             replay.coverage.snapshot().last_cursor(),
@@ -4446,11 +4443,11 @@ mod tests {
             "nothing resolved, so an empty queue doesn't make the cache warm",
         );
         tokio::time::timeout(
-            IDENTITY_MAX_HOLD + Duration::from_secs(5),
+            IDENTITY_MAX_WAIT + Duration::from_secs(5),
             coverage.wait_for(|c| c.is_ready()),
         )
         .await
-        .expect("promotes at the max hold")
+        .expect("promotes once the max wait is over")
         .expect("coverage watch outlives the ingest");
         cancel.cancel();
         warmer.await.unwrap();
@@ -4458,7 +4455,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_warm_queue_that_never_drains_holds_coverage_only_for_the_max_hold() {
+    async fn a_warm_queue_that_never_drains_keeps_coverage_warming_only_for_the_max_wait() {
         let (replay, identity) = replay_warming_an_identity(http::StatusCode::OK);
         let mut coverage = replay.coverage.subscribe();
         let started = tokio::time::Instant::now();
@@ -4466,10 +4463,10 @@ mod tests {
             .wait_for(|c| c.is_ready())
             .await
             .expect("coverage watch outlives the ingest");
-        let held = started.elapsed();
+        let waited = started.elapsed();
         assert!(
-            held >= IDENTITY_MAX_HOLD && held < IDENTITY_MAX_HOLD + Duration::from_secs(5),
-            "held for {held:?}",
+            waited >= IDENTITY_MAX_WAIT && waited < IDENTITY_MAX_WAIT + Duration::from_secs(5),
+            "waited {waited:?}",
         );
         assert_eq!(identity.warm_backlog(), 1);
         stop(replay).await;
@@ -5159,7 +5156,7 @@ mod tests {
             settlements: None,
             analytics: None,
             ticket_authorship: None,
-            identity_hold: None,
+            identity_wait: None,
             heads: None,
             avatars: None,
             validation: Validation::default(),
@@ -5238,7 +5235,7 @@ mod tests {
             settlements: Some(watch.clone()),
             analytics: None,
             ticket_authorship: None,
-            identity_hold: None,
+            identity_wait: None,
             heads: None,
             avatars: None,
             validation: Validation::default(),
@@ -5627,7 +5624,7 @@ mod tests {
     }
 
     impl Authored {
-        async fn new(max_hold: Duration, max_held: usize) -> Self {
+        async fn new(max_wait: Duration, max_held: usize) -> Self {
             let mirror = MockServer::start().await;
             let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
             let proxy = bobbin_knot_proxy::MirrorProxy::new(
@@ -5641,7 +5638,7 @@ mod tests {
                 clock.clone(),
                 RuntimeHasher::default(),
                 bobbin_knot_proxy::FillConfig {
-                    max_hold,
+                    max_wait,
                     ..Default::default()
                 },
             );
@@ -5672,7 +5669,7 @@ mod tests {
                     clock,
                     max_held,
                 )),
-                identity_hold: None,
+                identity_wait: None,
                 heads: None,
                 avatars: None,
                 validation: Validation::default(),
@@ -5890,7 +5887,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_failing_mirror_leaves_provisional_authors_after_the_hold() {
+    async fn a_failing_mirror_leaves_provisional_authors_after_the_wait() {
         let t = Authored::new(Duration::from_millis(500), 100).await;
         t.mirror_answers(ResponseTemplate::new(503)).await;
         let flusher = spawn_author_flusher(&t.rt).unwrap();
@@ -5957,7 +5954,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn promotion_gives_up_after_the_hold() {
+    async fn promotion_gives_up_after_the_wait() {
         let t = Authored::new(Duration::from_millis(600), 100).await;
         t.mirror_answers(ResponseTemplate::new(503)).await;
         let flusher = spawn_author_flusher(&t.rt).unwrap();

@@ -13,7 +13,7 @@ use jacquard_common::types::string::AtUri;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
-use crate::hold::PromotionHold;
+use crate::wait::ReadyWait;
 
 struct HeldDoc {
     doc: SearchDoc,
@@ -46,7 +46,7 @@ pub struct TicketAuthorship {
     // search writes happen under this lock, or flushing a held doc could overwrite a newer version
     held: Mutex<Held>,
     held_count: AtomicUsize,
-    hold: PromotionHold,
+    wait: ReadyWait,
 }
 
 impl TicketAuthorship {
@@ -56,14 +56,14 @@ impl TicketAuthorship {
         clock: Arc<dyn Clock>,
         max_held: usize,
     ) -> Arc<Self> {
-        let hold = PromotionHold::new(clock, authors.max_hold());
+        let wait = ReadyWait::new(clock, authors.max_wait());
         Arc::new(Self {
             authors,
             store,
             max_held,
             held: Mutex::new(Held::default()),
             held_count: AtomicUsize::new(0),
-            hold,
+            wait,
         })
     }
 
@@ -190,16 +190,16 @@ impl TicketAuthorship {
         self.authors.any_running() || self.held_count.load(Ordering::Acquire) > 0
     }
 
-    /// stops waiting one max hold after the first time it was blocked
-    pub fn defer_promotion(&self) -> bool {
-        self.hold.defer(self.blocked())
+    /// stops waiting after the max wait, counted from the first blocked call
+    pub fn keep_waiting(&self) -> bool {
+        self.wait.keep_waiting(self.blocked())
     }
 
-    pub fn release_promotion(&self) -> bool {
-        self.hold.release(self.blocked())
+    pub fn wait_over(&self) -> bool {
+        self.wait.wait_over(self.blocked())
     }
 
-    pub fn promotion_deadline(&self) -> Option<Instant> {
-        self.hold.deadline()
+    pub fn wait_deadline(&self) -> Option<Instant> {
+        self.wait.deadline()
     }
 }

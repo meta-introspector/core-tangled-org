@@ -11,27 +11,27 @@ struct Deferral {
     wanted: bool,
 }
 
-pub(crate) struct PromotionHold {
+pub(crate) struct ReadyWait {
     clock: Arc<dyn Clock>,
-    max_hold: Duration,
+    max_wait: Duration,
     deferral: Mutex<Deferral>,
 }
 
-impl PromotionHold {
-    pub(crate) fn new(clock: Arc<dyn Clock>, max_hold: Duration) -> Self {
+impl ReadyWait {
+    pub(crate) fn new(clock: Arc<dyn Clock>, max_wait: Duration) -> Self {
         Self {
             clock,
-            max_hold,
+            max_wait,
             deferral: Mutex::new(Deferral::default()),
         }
     }
 
     fn expired(&self, since: Instant) -> bool {
-        self.clock.now_instant().duration_since(since) >= self.max_hold
+        self.clock.now_instant().duration_since(since) >= self.max_wait
     }
 
-    /// the max hold counts from the first blocked call
-    pub(crate) fn defer(&self, blocked: bool) -> bool {
+    /// the max wait counts from the first blocked call
+    pub(crate) fn keep_waiting(&self, blocked: bool) -> bool {
         let mut deferral = self.deferral.lock().expect("deferral mutex poisoned");
         if !blocked {
             deferral.since = None;
@@ -47,7 +47,7 @@ impl PromotionHold {
         true
     }
 
-    pub(crate) fn release(&self, blocked: bool) -> bool {
+    pub(crate) fn wait_over(&self, blocked: bool) -> bool {
         let mut deferral = self.deferral.lock().expect("deferral mutex poisoned");
         if !deferral.wanted {
             return false;
@@ -64,7 +64,7 @@ impl PromotionHold {
         deferral
             .since
             .filter(|_| deferral.wanted)
-            .map(|since| since + self.max_hold)
+            .map(|since| since + self.max_wait)
     }
 }
 
@@ -76,20 +76,20 @@ fn mostly_warmed(resolved: u64, queued: u64) -> bool {
 
 /// coverage waits until most queued identities have resolved, because a read of one
 /// that hasn't shows a bare did. a failed lookup doesn't count
-pub struct IdentityHold {
+pub struct IdentityWait {
     identity: Arc<IdentityResolver>,
-    hold: PromotionHold,
+    wait: ReadyWait,
 }
 
-impl IdentityHold {
+impl IdentityWait {
     pub fn new(
         identity: Arc<IdentityResolver>,
         clock: Arc<dyn Clock>,
-        max_hold: Duration,
+        max_wait: Duration,
     ) -> Arc<Self> {
         Arc::new(Self {
             identity,
-            hold: PromotionHold::new(clock, max_hold),
+            wait: ReadyWait::new(clock, max_wait),
         })
     }
 
@@ -98,12 +98,12 @@ impl IdentityHold {
         !mostly_warmed(stats.warm_resolved, stats.warm_queued)
     }
 
-    pub fn defer_promotion(&self) -> bool {
-        self.hold.defer(self.blocked())
+    pub fn keep_waiting(&self) -> bool {
+        self.wait.keep_waiting(self.blocked())
     }
 
-    pub fn release_promotion(&self) -> bool {
-        self.hold.release(self.blocked())
+    pub fn wait_over(&self) -> bool {
+        self.wait.wait_over(self.blocked())
     }
 
     pub fn backlog(&self) -> usize {

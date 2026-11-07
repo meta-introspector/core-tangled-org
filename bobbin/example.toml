@@ -99,10 +99,10 @@
 # Seconds to keep retrying an unreachable mirror. A starting bobbin waits this
 # long at most, then goes ready with each ticket's latest editor as its author.
 #
-# Can also be specified via environment variable `BOBBIN_INGEST_AUTHOR_FILL_MAX_HOLD_SECS`.
+# Can also be specified via environment variable `BOBBIN_INGEST_AUTHOR_FILL_MAX_WAIT_SECS`.
 #
 # Default value: 30
-#author_fill_max_hold_secs = 30
+#author_fill_max_wait_secs = 30
 
 # How many search docs can wait for their ticket's opener. Past this cap they
 # index under the latest editor, so a mirror outage can't use unbounded memory.

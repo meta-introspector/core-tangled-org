@@ -28,7 +28,7 @@ const DONE_CHANNEL_DEPTH: usize = 256;
 #[derive(Clone, Copy, Debug)]
 pub struct FillConfig {
     pub concurrency: usize,
-    pub max_hold: Duration,
+    pub max_wait: Duration,
     pub refill_interval: Duration,
 }
 
@@ -36,7 +36,7 @@ impl Default for FillConfig {
     fn default() -> Self {
         Self {
             concurrency: 8,
-            max_hold: Duration::from_secs(30),
+            max_wait: Duration::from_secs(30),
             refill_interval: Duration::from_secs(10),
         }
     }
@@ -97,8 +97,8 @@ impl TicketAuthors {
         })
     }
 
-    pub fn max_hold(&self) -> Duration {
-        self.config.max_hold
+    pub fn max_wait(&self) -> Duration {
+        self.config.max_wait
     }
 
     pub fn get(&self, uri: &str) -> Option<Did<DefaultStr>> {
@@ -189,7 +189,7 @@ impl TicketAuthors {
         let Ok(_permit) = self.permits.acquire().await else {
             return;
         };
-        let deadline = self.clock.now_instant() + self.config.max_hold;
+        let deadline = self.clock.now_instant() + self.config.max_wait;
         let mut cursor: Option<String> = None;
         let mut delay = RETRY_INITIAL;
         loop {
@@ -395,7 +395,7 @@ mod tests {
         let authors = authors_for(
             &server,
             FillConfig {
-                max_hold: Duration::from_millis(700),
+                max_wait: Duration::from_millis(700),
                 ..FillConfig::default()
             },
         );

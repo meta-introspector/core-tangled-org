@@ -30,7 +30,7 @@ const KNOWN_KEYS: &[&str] = &[
     "ingest.parallelism",
     "ingest.idle_promote_min_events",
     "ingest.author_fill_concurrency",
-    "ingest.author_fill_max_hold_secs",
+    "ingest.author_fill_max_wait_secs",
     "ingest.author_held_docs_max",
     "ingest.validate",
     "backpressure.per_request_anon_bytes",
@@ -75,7 +75,7 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_INGEST_PARALLELISM",
     "BOBBIN_INGEST_IDLE_PROMOTE_MIN_EVENTS",
     "BOBBIN_INGEST_AUTHOR_FILL_CONCURRENCY",
-    "BOBBIN_INGEST_AUTHOR_FILL_MAX_HOLD_SECS",
+    "BOBBIN_INGEST_AUTHOR_FILL_MAX_WAIT_SECS",
     "BOBBIN_INGEST_AUTHOR_HELD_DOCS_MAX",
     "BOBBIN_INGEST_VALIDATE",
     "BOBBIN_BACKPRESSURE_PER_REQUEST_ANON_BYTES",
@@ -271,8 +271,8 @@ pub struct IngestConfig {
 
     /// Seconds to keep retrying an unreachable mirror. A starting bobbin waits this
     /// long at most, then goes ready with each ticket's latest editor as its author.
-    #[config(env = "BOBBIN_INGEST_AUTHOR_FILL_MAX_HOLD_SECS", default = 30)]
-    pub author_fill_max_hold_secs: u64,
+    #[config(env = "BOBBIN_INGEST_AUTHOR_FILL_MAX_WAIT_SECS", default = 30)]
+    pub author_fill_max_wait_secs: u64,
 
     /// How many search docs can wait for their ticket's opener. Past this cap they
     /// index under the latest editor, so a mirror outage can't use unbounded memory.

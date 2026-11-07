@@ -11,7 +11,7 @@ use bobbin_edge_index::{
     Settlements, StreamHealth,
 };
 use bobbin_ingest::{
-    IDENTITY_MAX_HOLD, IdentityHold, IngestConfig, IngestRuntime, RepoIdResolver, TicketAuthorship,
+    IDENTITY_MAX_WAIT, IdentityWait, IngestConfig, IngestRuntime, RepoIdResolver, TicketAuthorship,
     Validation, WarmingBuffer, run as run_ingest,
 };
 use bobbin_knot_proxy::{FailureThreshold, FillConfig, MirrorProxy, TicketAuthors};
@@ -430,7 +430,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         hasher.clone(),
         FillConfig {
             concurrency: cfg.ingest.author_fill_concurrency,
-            max_hold: Duration::from_secs(cfg.ingest.author_fill_max_hold_secs),
+            max_wait: Duration::from_secs(cfg.ingest.author_fill_max_wait_secs),
             ..FillConfig::default()
         },
     );
@@ -464,10 +464,10 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
             clock.clone(),
             cfg.ingest.author_held_docs_max,
         )),
-        identity_hold: Some(IdentityHold::new(
+        identity_wait: Some(IdentityWait::new(
             identity.clone(),
             clock.clone(),
-            IDENTITY_MAX_HOLD,
+            IDENTITY_MAX_WAIT,
         )),
         heads,
         avatars: Some(avatars.clone()),
