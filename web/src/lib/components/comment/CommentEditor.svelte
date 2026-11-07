@@ -172,7 +172,7 @@
 	<Button
 		type="submit"
 		variant={editing ? "default" : "primary"}
-		size={compact || editing ? "small" : "regular"}
+		size={compact ? "small" : "regular"}
 		icon={publish.loading ? Spinner : editing ? undefined : submitIcon}
 		disabled={!canSubmit}
 	>
@@ -195,7 +195,6 @@
 		transparent
 		{layered}
 		fit={editing}
-		toolbar={!editing}
 		bind:value={body}
 		bind:preview
 		{owner}
@@ -220,12 +219,11 @@
 						group="comment-editor"
 					/>
 				{/if}
-				<div class={["ml-auto flex flex-row", editing ? "gap-1" : "gap-xs"]}>
+				<div class="ml-auto flex flex-row gap-xs">
 					{#if oncancel}
 						<Button
 							type="button"
 							variant={editing ? "ghost" : "default"}
-							size={editing ? "small" : "regular"}
 							icon={editing ? undefined : X}
 							disabled={publish.loading}
 							onclick={oncancel}
