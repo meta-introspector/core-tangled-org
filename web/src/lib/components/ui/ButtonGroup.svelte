@@ -7,7 +7,9 @@
 			spaced: {
 				true: "gap-xs",
 				false: [
-					"relative items-stretch gap-none overflow-hidden rounded-md bg-background-subtle [--btn-press:1] dark:bg-background-canvas",
+					// isolate keeps the z-10 segments and z-20 outline ordered inside the
+					// group instead of against page chrome like the topbar search dropdown
+					"relative isolate items-stretch gap-none overflow-hidden rounded-md bg-background-subtle [--btn-press:1] dark:bg-background-canvas",
 					"after:pointer-events-none after:absolute after:inset-0 after:z-20 after:rounded-md after:border after:border-border-default after:content-['']",
 					"*:relative",
 					"[&>*:not(:first-child)]:-ml-px [&>*:not(:first-child)]:[--btn-radius-l:0px]",
