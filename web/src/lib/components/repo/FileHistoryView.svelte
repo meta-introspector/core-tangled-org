@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ResolvedPathname } from "$app/types";
 	import History from "$icon/history";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import Pagination from "#lib/components/ui/Pagination.svelte";
@@ -17,10 +18,20 @@
 		page: number;
 		pageCount: number;
 		onPageChange?: (page: number) => void;
+		pageHref?: (page: number) => ResolvedPathname;
 	}
 
-	let { ownerHandle, repoName, ref, path, commits, page, pageCount, onPageChange }: Props =
-		$props();
+	let {
+		ownerHandle,
+		repoName,
+		ref,
+		path,
+		commits,
+		page,
+		pageCount,
+		onPageChange,
+		pageHref
+	}: Props = $props();
 
 	const month = new Intl.DateTimeFormat("en", { month: "long", year: "numeric" });
 	const monthOf = (when: string): string => {
@@ -92,6 +103,6 @@
 
 {#if pageCount > 1}
 	<div class="mt-md flex justify-center">
-		<Pagination {page} total={pageCount} labels onchange={onPageChange} />
+		<Pagination {page} total={pageCount} labels onchange={onPageChange} href={pageHref} />
 	</div>
 {/if}

@@ -5,7 +5,8 @@ import { pageParam } from "#lib/pagination.ts";
 
 const currentUrl = () => page.shallow?.url ?? page.url;
 
-const pageHref = (nextPage: number) => {
+export const pageHref = (nextPage: number) => {
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- built and read once, never state
 	const url = new URL(currentUrl().href);
 	if (nextPage > 1) {
 		url.searchParams.set("page", String(nextPage));
@@ -16,8 +17,6 @@ const pageHref = (nextPage: number) => {
 };
 
 export const currentPage = () => pageParam(currentUrl());
-
-export const gotoPage = (nextPage: number) => void goto(pageHref(nextPage));
 
 export const pushPage = (nextPage: number) => void goto(pageHref(nextPage), { shallow: true });
 

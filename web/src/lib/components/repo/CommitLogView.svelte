@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ResolvedPathname } from "$app/types";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import Pagination from "#lib/components/ui/Pagination.svelte";
 	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
@@ -19,6 +20,7 @@
 		page: number;
 		pageCount: number;
 		onPageChange?: (page: number) => void;
+		pageHref?: (page: number) => ResolvedPathname;
 	}
 
 	let {
@@ -31,7 +33,8 @@
 		hasCi = false,
 		page,
 		pageCount,
-		onPageChange
+		onPageChange,
+		pageHref
 	}: Props = $props();
 
 	const changeIds = $derived(commits.flatMap(({ changeId }) => (changeId ? [changeId] : [])));
@@ -70,6 +73,6 @@
 
 {#if pageCount > 1}
 	<div class="mt-md flex justify-center">
-		<Pagination {page} total={pageCount} labels onchange={onPageChange} />
+		<Pagination {page} total={pageCount} labels onchange={onPageChange} href={pageHref} />
 	</div>
 {/if}

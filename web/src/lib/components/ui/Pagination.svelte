@@ -16,7 +16,9 @@
 		},
 		variants: {
 			selected: {
-				true: { page: "font-medium text-foreground-default hover:bg-transparent" },
+				true: {
+					page: "cursor-default font-medium text-foreground-default [--btn-press:1] hover:bg-transparent"
+				},
 				false: { page: "text-foreground-muted hover:text-foreground-default" }
 			},
 			labels: {
@@ -50,6 +52,7 @@
 </script>
 
 <script lang="ts">
+	import type { ResolvedPathname } from "$app/types";
 	import ChevronLeft from "$icon/chevron-left";
 	import ChevronRight from "$icon/chevron-right";
 	import { untrack } from "svelte";
@@ -60,6 +63,8 @@
 		page: number;
 		total: number;
 		onchange?: (page: number) => void;
+		// pages that live in the url render as links, so they open in a new tab and preload
+		href?: (page: number) => ResolvedPathname;
 		class?: string;
 		labels?: boolean;
 		disabled?: boolean;
@@ -69,6 +74,7 @@
 		page = $bindable(1),
 		total,
 		onchange,
+		href,
 		class: className,
 		labels,
 		disabled = false
@@ -123,6 +129,8 @@
 	}
 
 	const spent = (can: boolean) => (disabled || !can ? "true" : undefined);
+	const link = (target: number, can = true) =>
+		href && can && !disabled ? href(Math.min(Math.max(target, 1), count)) : undefined;
 
 	const style = $derived(pagination({ labels }));
 </script>
@@ -139,7 +147,8 @@
 		aria-disabled={spent(current > 1)}
 		data-testid="previousPage"
 		aria-label="Previous page"
-		onclick={() => goTo(current - 1)}
+		href={link(current - 1, current > 1)}
+		onclick={href ? undefined : () => goTo(current - 1)}
 	>
 		{#if labels}
 			<span class={style.label()}>Previous</span>
@@ -166,7 +175,8 @@
 							aria-current={isSelected ? "page" : undefined}
 							aria-disabled={disabled || undefined}
 							aria-label="Page {item}"
-							onclick={() => goTo(item)}
+							href={link(item, !isSelected)}
+							onclick={href || isSelected ? undefined : () => goTo(item)}
 						>
 							{#key item}
 								<span
@@ -191,7 +201,8 @@
 		aria-disabled={spent(current < count)}
 		data-testid="nextPage"
 		aria-label="Next page"
-		onclick={() => goTo(current + 1)}
+		href={link(current + 1, current < count)}
+		onclick={href ? undefined : () => goTo(current + 1)}
 	>
 		{#if labels}
 			<span class={style.label()}>Next</span>
