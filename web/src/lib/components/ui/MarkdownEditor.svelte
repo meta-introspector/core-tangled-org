@@ -25,7 +25,7 @@
 				},
 				false: {
 					root: "overflow-hidden transition-colors",
-					field: "typography-paragraph-body"
+					field: "typography-paragraph-large"
 				}
 			},
 			layered: {

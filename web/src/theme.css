@@ -38,6 +38,8 @@
 
 	--font-sans--font-feature-settings: "kern" 1, "liga" 1, "tnum" 1;
 
+	--text-code: 0.875em;
+
 	--font-weight-medium: 510;
 	--font-weight-semibold: 590;
 

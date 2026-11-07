@@ -2,7 +2,7 @@
    set of tags and classes, so everything here is addressed by element */
 @layer components {
 	.markup {
-		@apply typography-paragraph-body text-foreground-default;
+		@apply typography-paragraph-large text-foreground-default;
 		overflow-wrap: break-word;
 	}
 
@@ -110,7 +110,7 @@
 	}
 
 	.markup code {
-		@apply rounded bg-background-inset px-2xs py-3xs font-mono text-[0.875em];
+		@apply rounded bg-background-inset px-2xs py-3xs font-mono text-code;
 	}
 
 	.markup pre {
@@ -119,7 +119,7 @@
 
 	/* pre above already has the padding and background, inline code would double it */
 	.markup pre code {
-		@apply bg-transparent p-none font-mono text-[0.875em] leading-[calc(20/13)];
+		@apply bg-transparent p-none font-mono text-code leading-[calc(20/13)];
 	}
 
 	.markup :where([data-codeblock]) {
@@ -159,7 +159,7 @@
 	}
 
 	.markup kbd {
-		@apply rounded border border-border-default bg-background-subtle px-1.5 py-3xs font-mono text-[0.875em];
+		@apply rounded border border-border-default bg-background-subtle px-1.5 py-3xs font-mono text-code;
 	}
 
 	.markup hr {
