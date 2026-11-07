@@ -15,7 +15,7 @@
 	import type { CommitStatuses } from "#lib/api/commitStatuses.ts";
 	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
-	import { tv } from "tailwind-variants";
+	import { cn, tv } from "tailwind-variants";
 
 	const row = tv({
 		base: "relative grid grid-cols-[minmax(0,max-content)_max-content_max-content_1fr] items-center gap-1 p-4 hover:bg-background-subtle max-md:text-foreground-muted md:col-span-full md:grid-cols-subgrid md:grid-rows-[minmax(3rem,auto)] md:gap-x-[normal] md:gap-y-0 md:py-0"
@@ -122,7 +122,7 @@
 
 {#snippet pipeline(extra = "", size: ButtonVariants["size"] = "regular")}
 	{#if pipelineStatuses}
-		<span class="relative z-1 flex min-h-9 items-center {extra}">
+		<span class={cn("relative z-1 flex min-h-9 items-center", extra)}>
 			<Pending>
 				{@const status = (await pipelineStatuses)[commit.hash]}
 				{#if status}
