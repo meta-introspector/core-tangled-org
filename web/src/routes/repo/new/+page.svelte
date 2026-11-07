@@ -13,12 +13,13 @@
 	import type { PageData } from "./$types";
 
 	let { data }: { data: PageData } = $props();
-	const submit: RepoCreationSubmit = (values, { user, agent }) =>
-		createRepo(agent, data.publicConfig.bobbinUrl, {
-			ownerDid: user.did,
-			ownerHandle: user.handle,
-			...values
-		});
+	const submit: RepoCreationSubmit = (values, { user, agent, onStage }) =>
+		createRepo(
+			agent,
+			data.publicConfig.bobbinUrl,
+			{ ownerDid: user.did, ownerHandle: user.handle, ...values },
+			onStage
+		);
 </script>
 
 <Meta noindex title="New repository" />

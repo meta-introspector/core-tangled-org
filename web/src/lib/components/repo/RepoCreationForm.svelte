@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 	import type { CurrentUser } from "#lib/auth.svelte.ts";
-	import type { CreatedRepo } from "#lib/api/repoCreate.ts";
+	import type { CreatedRepo, RepoCreationStage } from "#lib/api/repoCreate.ts";
 
 	export interface RepoCreationValues {
 		name: string;
@@ -14,6 +14,7 @@
 	export interface RepoCreationContext {
 		user: CurrentUser;
 		agent: OAuthUserAgent;
+		onStage: (stage: RepoCreationStage) => void;
 	}
 
 	export type RepoCreationSubmit = (
@@ -191,6 +192,14 @@
 		};
 	});
 
+	// creating takes several round trips; the button names the one that is running
+	let stage = $state<RepoCreationStage>();
+	const stageLabels: Record<RepoCreationStage, string> = {
+		knot: "Creating on the knot…",
+		declaration: "Saving to your account…",
+		mirror: "Waiting for the mirror…"
+	};
+
 	const action = createAction(async () => {
 		if (!user) throw new Error("Sign in to continue.");
 		const controller = user;
@@ -215,7 +224,7 @@
 				...(showDefaultBranch ? { defaultBranch: defaultBranch.trim() } : {}),
 				...(selectedSpindle ? { spindle: selectedSpindle } : {})
 			},
-			{ user: selectedOwner, agent }
+			{ user: selectedOwner, agent, onStage: (next) => (stage = next) }
 		);
 		const home = `/${repo.ownerHandle}/${repo.name.toLowerCase()}`;
 		const ownedByOrganization = organizations.some((org) => org.did === selectedOwner.did);
@@ -243,7 +252,9 @@
 	class={className}
 	onsubmit={(event) => {
 		event.preventDefault();
-		if (!action.loading) void action.run();
+		if (action.loading) return;
+		stage = undefined;
+		void action.run();
 	}}
 >
 	<FormStep step={1} title="Details" description="Basic repository information.">
@@ -409,7 +420,7 @@
 		>
 			{#if action.loading}
 				<Spinner class={buttonIcon()} />
-				{pendingLabel}
+				{stage ? stageLabels[stage] : pendingLabel}
 			{:else}
 				{submitLabel}
 			{/if}

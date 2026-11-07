@@ -18,15 +18,20 @@
 		delegationDid?: string;
 	} = $props();
 
-	const submit: RepoCreationSubmit = async (values, { user, agent }) => {
+	const submit: RepoCreationSubmit = async (values, { user, agent, onStage }) => {
 		if (!repo.repoDid)
 			throw new Error("This repository has no repo DID and can't be forked yet.");
-		return createRepo(agent, bobbinUrl, {
-			ownerDid: user.did,
-			ownerHandle: user.handle,
-			...values,
-			forkOf: repo.repoDid as Did
-		});
+		return createRepo(
+			agent,
+			bobbinUrl,
+			{
+				ownerDid: user.did,
+				ownerHandle: user.handle,
+				...values,
+				forkOf: repo.repoDid as Did
+			},
+			onStage
+		);
 	};
 </script>
 
