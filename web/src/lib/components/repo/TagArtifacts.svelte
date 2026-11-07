@@ -51,6 +51,8 @@
 
 	let input = $state<HTMLInputElement>();
 	let phase = $state<"uploading" | "indexing">();
+	// the share of the file the knot has received, 0 to 1
+	let sent = $state(0);
 
 	const upload = createAction(async (file: File) => {
 		const agent = auth.agent;
@@ -67,10 +69,14 @@
 		}
 		try {
 			phase = "uploading";
-			const created = await uploadArtifact(agent, knotFor(knot), didOf(repoDid), {
-				file,
-				oid
-			});
+			sent = 0;
+			const created = await uploadArtifact(
+				agent,
+				knotFor(knot),
+				didOf(repoDid),
+				{ file, oid },
+				(loaded, total) => (sent = loaded / total)
+			);
 			phase = "indexing";
 			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: created.uri, cid: created.cid });
@@ -132,9 +138,24 @@
 							class="typography-paragraph-small text-foreground-muted"
 						>
 							{phase === "uploading"
-								? "Uploading to the knot"
+								? `Uploading to the knot, ${Math.round(sent * 100)}%`
 								: "Waiting for the index"}
 						</span>
+						{#if phase === "uploading"}
+							<span
+								role="progressbar"
+								aria-label="Upload progress"
+								aria-valuemin={0}
+								aria-valuemax={100}
+								aria-valuenow={Math.round(sent * 100)}
+								class="h-1 w-16 overflow-clip rounded-full bg-background-inset"
+							>
+								<span
+									class="block h-full origin-left bg-foreground-default transition-transform duration-150 ease-out motion-reduce:transition-none"
+									style:transform="scaleX({sent})"
+								></span>
+							</span>
+						{/if}
 					{/if}
 					<input bind:this={input} type="file" class="hidden" onchange={pick} />
 					<Button

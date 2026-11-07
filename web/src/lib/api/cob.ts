@@ -44,6 +44,34 @@ export const cobRefOf = (view: { uri: string; cid?: string | null }): CobRef => 
 	return { uri: atUriOf(view.uri), cid: cidOf(view.cid) };
 };
 
+export type UploadProgress = (loaded: number, total: number) => void;
+
+// fetch can't report how much of a request body has gone out, so an upload that shows
+// progress posts through XHR and hands back the same Response fetch would
+const postWithProgress = (
+	url: string | URL,
+	headers: Record<string, string>,
+	body: XMLHttpRequestBodyInit,
+	onProgress: UploadProgress
+) =>
+	new Promise<Response>((resolve, reject) => {
+		const xhr = new XMLHttpRequest();
+		xhr.open("POST", url);
+		for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
+		xhr.upload.onprogress = (event) => {
+			if (event.lengthComputable) onProgress(event.loaded, event.total);
+		};
+		xhr.onload = () =>
+			resolve(
+				new Response(xhr.responseText, {
+					status: xhr.status,
+					headers: { "content-type": xhr.getResponseHeader("content-type") ?? "" }
+				})
+			);
+		xhr.onerror = () => reject(new TypeError("The upload failed. Check your connection."));
+		xhr.send(body);
+	});
+
 const knotPost = async <T>(
 	agent: OAuthUserAgent,
 	knot: KnotOrigin,
@@ -51,20 +79,19 @@ const knotPost = async <T>(
 	nsid: Nsid,
 	body: BodyInit,
 	contentType?: string,
-	init?: { signal?: AbortSignal; invalidate?: boolean }
+	init?: { signal?: AbortSignal; invalidate?: boolean; onProgress?: UploadProgress }
 ): Promise<T> => {
 	// the knot checks aud against the repo did, not its own did:web
 	const token = await mintServiceAuth(agent, { aud: repo, lxm: nsid });
-	const response = await fetch(buildUrl(`https://${knot}`, nsid), {
-		method: "POST",
-		headers: {
-			...(contentType ? { "content-type": contentType } : {}),
-			accept: "application/json",
-			authorization: `Bearer ${token}`
-		},
-		body,
-		signal: init?.signal
-	});
+	const url = buildUrl(`https://${knot}`, nsid);
+	const headers = {
+		...(contentType ? { "content-type": contentType } : {}),
+		accept: "application/json",
+		authorization: `Bearer ${token}`
+	};
+	const response = init?.onProgress
+		? await postWithProgress(url, headers, body as XMLHttpRequestBodyInit, init.onProgress)
+		: await fetch(url, { method: "POST", headers, body, signal: init?.signal });
 	if (!response.ok) throw await toResponseError(response);
 	if (init?.invalidate !== false) clear();
 	return (await response.json()) as T;
@@ -231,7 +258,8 @@ export const uploadBlobToKnot = async (
 	knot: KnotOrigin,
 	repo: Did,
 	bytes: BufferSource,
-	contentType?: string
+	contentType?: string,
+	onProgress?: UploadProgress
 ): Promise<KnotBlobReceipt> =>
 	blobReceiptOf(
 		(
@@ -241,7 +269,8 @@ export const uploadBlobToKnot = async (
 				repo,
 				UPLOAD_BLOB_NSID,
 				bytes as BodyInit,
-				contentType
+				contentType,
+				{ onProgress }
 			)
 		).blob
 	);
