@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import type { Did, Handle } from "@atcute/lexicons/syntax";
-	import { goto } from "$app/navigation";
+	import { goto, replaceState } from "$app/navigation";
 	import { resolve } from "$app/paths";
+	import { page } from "$app/state";
 	import { createAction, createLoad } from "#lib/action.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { leaveOrganization } from "#lib/api/organizations.ts";
@@ -92,7 +93,14 @@
 		)
 	);
 
-	let query = $state("");
+	// the filter lives in ?q= so Back restores it
+	let query = $state(page.url.searchParams.get("q") ?? "");
+	const keepQuery = () => {
+		const params = [...new URLSearchParams(location.search)].filter(([key]) => key !== "q");
+		if (query) params.push(["q", query]);
+		const search = params.length > 0 ? `?${new URLSearchParams(params)}` : "";
+		replaceState(resolve(`${page.url.pathname}${search}` as "/"), page.state);
+	};
 	const nameOf = (member: OrganizationMember) => member.handle ?? member.did;
 	const filtered = $derived(
 		(members.data ?? []).filter((member) =>
@@ -130,6 +138,7 @@
 		{#snippet start()}
 			<Input
 				bind:value={query}
+				oninput={keepQuery}
 				type="search"
 				label="Search members"
 				placeholder="Search members"

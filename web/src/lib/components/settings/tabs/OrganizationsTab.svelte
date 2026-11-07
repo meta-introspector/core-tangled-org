@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { profileIdentifier } from "#lib/api/identity.ts";
+	import { replaceState } from "$app/navigation";
 	import { resolve } from "$app/paths";
+	import { page } from "$app/state";
 	import { isHandle, type Did } from "@atcute/lexicons/syntax";
 	import Building from "$icon/building-2";
 	import LogOut from "$icon/log-out";
@@ -67,7 +69,14 @@
 		if (!leave.error) leaveConfirmOpen = false;
 	};
 
-	let query = $state("");
+	// the filter lives in ?q= so Back restores it
+	let query = $state(page.url.searchParams.get("q") ?? "");
+	const keepQuery = () => {
+		const params = [...new URLSearchParams(location.search)].filter(([key]) => key !== "q");
+		if (query) params.push(["q", query]);
+		const search = params.length > 0 ? `?${new URLSearchParams(params)}` : "";
+		replaceState(resolve(`${page.url.pathname}${search}` as "/"), page.state);
+	};
 
 	const filtered = $derived.by(() => {
 		const organizations = loaded.data ?? [];
@@ -89,6 +98,7 @@
 		{#snippet start()}
 			<Input
 				bind:value={query}
+				oninput={keepQuery}
 				type="search"
 				placeholder="Search organizations"
 				aria-label="Search organizations"
