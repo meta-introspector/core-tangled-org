@@ -7,7 +7,6 @@
 	import Button from "#lib/components/ui/Button.svelte";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import ErrorBox from "#lib/components/ui/Error.svelte";
-	import Spinner from "#lib/components/ui/Spinner.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
 	import SearchBar from "#lib/components/search/SearchBar.svelte";
 	import SearchLayout from "#lib/components/search/SearchLayout.svelte";
@@ -73,7 +72,7 @@
 {#snippet resultsList()}
 	{#if !signedIn}
 		<EmptyState message="Code search needs an account.">
-			<a href={loginHref} class="underline">Sign in</a>
+			<Button href={loginHref} size="small">Sign in</Button>
 		</EmptyState>
 	{:else if repo && !repo.repoDid}
 		<EmptyState message="This repository has no DID to search by." />
@@ -94,15 +93,7 @@
 			<EmptyState message="Enter a query to search code." />
 		{/if}
 	{:else if search.loading}
-		<Card
-			padding="none"
-			border={false}
-			class="flex items-center justify-center p-4xl text-foreground-subtle edge-ring-inset"
-			role="status"
-			aria-label="Searching code"
-		>
-			<Spinner class="size-6" />
-		</Card>
+		{@render skeleton()}
 	{:else if search.error}
 		<ErrorBox label={search.error} />
 	{:else}
@@ -133,6 +124,31 @@
 			</Button>
 		{/if}
 	{/if}
+{/snippet}
+
+<!-- the shape of the result cards, so nothing jumps when they arrive -->
+{#snippet skeleton()}
+	<div
+		class="grid grid-cols-1 gap-sm motion-safe:animate-pulse"
+		role="status"
+		aria-label="Searching code"
+	>
+		{#each [0, 1, 2] as card (card)}
+			<div class={repo ? undefined : "flex flex-col gap-xs rounded-md p-sm edge-ring-inset"}>
+				{#if !repo}
+					<div class="mx-2xs h-5 w-48 rounded-sm bg-background-subtle"></div>
+				{/if}
+				<div class="overflow-hidden rounded-md border border-border-default">
+					<div class="h-9 bg-background-subtle"></div>
+					<div class="flex flex-col gap-xs p-sm">
+						{#each ["w-3/4", "w-1/2", "w-2/3", "w-1/3"] as width (width)}
+							<div class="h-3.5 rounded-sm bg-background-subtle {width}"></div>
+						{/each}
+					</div>
+				</div>
+			</div>
+		{/each}
+	</div>
 {/snippet}
 
 {#snippet matchSummary()}
