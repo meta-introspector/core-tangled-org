@@ -46,3 +46,11 @@ html {
 p > a {
 	line-break: anywhere;
 }
+
+@media (pointer: coarse) {
+	input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]),
+	textarea,
+	select {
+		font-size: max(1rem, 16px);
+	}
+}
