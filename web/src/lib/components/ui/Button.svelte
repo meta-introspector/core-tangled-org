@@ -58,7 +58,7 @@
 			},
 			size: {
 				mini: "min-h-[calc(1.5rem-var(--seg-inset,0px))] min-w-xl gap-2xs px-2xs py-3xs typography-paragraph-mini [--btn-radius:0.25rem]",
-				small: "min-h-[calc(1.75rem-var(--seg-inset,0px))] gap-2xs px-2 py-3xs typography-paragraph-small [--btn-radius:var(--radius-sm)]",
+				small: "min-h-[calc(1.75rem-var(--seg-inset,0px))] min-w-7 gap-2xs px-2 py-3xs typography-paragraph-small [--btn-radius:var(--radius-sm)]",
 				regular:
 					"min-h-[calc(2rem-var(--seg-inset,0px))] gap-1.5 px-sm py-3xs typography-paragraph-regular",
 				large: "min-h-[calc(2.25rem-var(--seg-inset,0px))] gap-xs px-sm py-3xs typography-paragraph-large"
