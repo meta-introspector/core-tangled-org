@@ -5,6 +5,8 @@
 	import { formatCount } from "#lib/format.ts";
 	import { repoKey, type RepoCardData } from "#lib/components/profile/types.ts";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
+	import RowLink from "#lib/components/ui/RowLink.svelte";
+	import { clickableRow, rowLink } from "#lib/components/ui/clickableRow.ts";
 	import ColorBall from "#lib/components/ui/ColorBall.svelte";
 	import {
 		LANGUAGE_COLOR_FALLBACK,
@@ -17,14 +19,20 @@
 {#if repos.length > 0}
 	<div class="flex flex-col p-2xs">
 		{#each repos as repo (repoKey(repo))}
-			<a
-				href={resolve(`/${repo.ownerHandle}/${repo.name}` as "/")}
-				class="flex min-w-0 flex-col gap-2xs rounded-[calc(var(--radius-md)-1px-var(--spacing-2xs))] p-sm no-underline hover:bg-background-canvas hover:no-underline dark:hover:bg-background-inset"
+			<div
+				class={clickableRow({
+					hover: "none",
+					class: "flex min-w-0 flex-col gap-2xs rounded-[calc(var(--radius-md)-1px-var(--spacing-2xs))] p-sm hover:bg-background-canvas dark:hover:bg-background-inset"
+				})}
+				{@attach rowLink}
 			>
 				<span class="flex items-center justify-between gap-md">
-					<span class="block truncate font-medium text-foreground-default">
+					<RowLink
+						href={resolve(`/${repo.ownerHandle}/${repo.name}` as "/")}
+						class="block truncate font-medium"
+					>
 						{repo.ownerHandle}/{repo.name}
-					</span>
+					</RowLink>
 					<span
 						class="flex shrink-0 items-center gap-2xs typography-paragraph-small text-foreground-muted tabular-nums"
 					>
@@ -50,7 +58,7 @@
 						<span class="truncate">{repo.language}</span>
 					</span>
 				{/if}
-			</a>
+			</div>
 		{/each}
 	</div>
 {:else}
