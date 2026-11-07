@@ -13,6 +13,7 @@
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
+	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
 
 	interface Props {
@@ -39,8 +40,9 @@
 	let mode = $state<"list" | "pick">("list");
 	let switching = false;
 
-	const row =
-		"flex w-full items-center gap-sm rounded-md px-xs py-xs text-left text-foreground-default hover:bg-background-subtle";
+	// the menu item hugs its content, so the row inside it has to fill the item
+	const item = "py-xs text-foreground-default [&>span]:w-full";
+	const row = "flex w-full items-center gap-sm";
 
 	const total = $derived(reactions.reduce((sum, group) => sum + group.count, 0));
 
@@ -157,43 +159,52 @@
 				{#each reactors as reactor (reactor.key)}
 					<li>
 						{#if reactor.mine && ontoggle}
-							<button
-								type="button"
-								class="{row} cursor-pointer disabled:cursor-default"
+							<!-- removing your reaction keeps the list open on what's left -->
+							<DropdownItem
+								class={item}
+								closeOnClick={false}
 								disabled={pending.has(reactor.kind)}
 								onclick={() => ontoggle(reactor.kind)}
 							>
-								<Avatar
-									did={reactor.user.did}
-									handle={reactor.user.handle}
-									size="large"
-								/>
-								<span class="flex min-w-0 flex-1 flex-col">
-									<span class="typography-paragraph-regular">You</span>
-									<span class="typography-paragraph-small text-foreground-muted">
-										Tap to remove
+								<span class={row}>
+									<Avatar
+										did={reactor.user.did}
+										handle={reactor.user.handle}
+										size="large"
+									/>
+									<span class="flex min-w-0 flex-1 flex-col">
+										<span class="typography-paragraph-regular">You</span>
+										<span
+											class="typography-paragraph-small text-foreground-muted"
+										>
+											Tap to remove
+										</span>
 									</span>
+									<span class="typography-heading-4 leading-none"
+										>{reactor.kind}</span
+									>
 								</span>
-								<span class="typography-heading-4 leading-none">{reactor.kind}</span
-								>
-							</button>
+							</DropdownItem>
 						{:else}
 							{@const path = profileIdentifier(reactor.user.handle, reactor.user.did)}
-							<a href={resolve(`/${path}` as "/")} class={row}>
-								<Avatar
-									did={reactor.user.did}
-									handle={reactor.user.handle}
-									size="large"
-								/>
-								<span
-									class="min-w-0 flex-1 truncate typography-paragraph-regular"
-									title={reactor.user.handle}
-								>
-									{reactor.user.handle}
+							<DropdownItem href={resolve(`/${path}` as "/")} class={item}>
+								<span class={row}>
+									<Avatar
+										did={reactor.user.did}
+										handle={reactor.user.handle}
+										size="large"
+									/>
+									<span
+										class="min-w-0 flex-1 truncate typography-paragraph-regular"
+										title={reactor.user.handle}
+									>
+										{reactor.user.handle}
+									</span>
+									<span class="typography-heading-4 leading-none"
+										>{reactor.kind}</span
+									>
 								</span>
-								<span class="typography-heading-4 leading-none">{reactor.kind}</span
-								>
-							</a>
+							</DropdownItem>
 						{/if}
 					</li>
 				{/each}
