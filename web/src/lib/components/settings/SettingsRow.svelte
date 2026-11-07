@@ -2,7 +2,8 @@
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { resolve } from "$app/paths";
-	import Link from "#lib/components/ui/Link.svelte";
+	import RowLink from "#lib/components/ui/RowLink.svelte";
+	import { clickableRow, rowLink } from "#lib/components/ui/clickableRow.ts";
 	import { tv } from "tailwind-variants";
 	import { toLines } from "#lib/components/settings/descriptionLines.ts";
 
@@ -64,12 +65,19 @@
 	});
 
 	const classes = $derived(row({ stack, align }));
+	// a row with a destination follows its title from anywhere on the row; the hover
+	// wash bleeds into the list's padding so it does not hug the text
+	const base = $derived(
+		href
+			? clickableRow({ class: [classes.base(), "-mx-xs w-auto rounded-sm px-xs"] })
+			: classes.base()
+	);
 
 	const Glyph = $derived(icon);
 	const lines = $derived(toLines(description));
 </script>
 
-<div class={classes.base()}>
+<div class={base} {@attach href ? rowLink : undefined}>
 	{#if label}
 		{@render label()}
 	{:else}
@@ -79,10 +87,9 @@
 					<Glyph class="size-3.5 shrink-0 text-foreground-default" aria-hidden="true" />
 				{/if}
 				{#if href}
-					<Link
+					<RowLink
 						href={resolve(href as "/")}
-						variant="inherit"
-						class="min-w-0 wrap-anywhere">{title}</Link
+						class="min-w-0 typography-paragraph-regular wrap-anywhere">{title}</RowLink
 					>
 				{:else}
 					<span
