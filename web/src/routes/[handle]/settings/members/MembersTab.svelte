@@ -167,7 +167,7 @@
 				<SettingsRow>
 					{#snippet label()}
 						<span class="flex min-w-0 flex-col gap-2xs">
-							<User handle={nameOf(member)} did={member.did} size="regular" link />
+							<User handle={nameOf(member)} did={member.did} size="regular" />
 							<span class="typography-paragraph-regular text-foreground-muted">
 								{member.role === "owner" ? "Owner" : "Member"}
 							</span>
