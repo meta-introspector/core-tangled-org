@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { goto } from "$app/navigation";
+	import { goto, preloadData } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
 	import Search from "$icon/search";
@@ -47,6 +47,12 @@
 	const open = $derived((focused || sheet) && query !== "" && outcome !== null);
 	const searchHref = $derived(resolve(`/search?q=${encodeURIComponent(query)}` as "/"));
 	const repoHref = (repo: RepoCardData) => resolve(`/${repo.ownerHandle}/${repo.name}` as "/");
+
+	// the option the arrow keys land on loads ahead, as hovering a link does
+	$effect(() => {
+		const repo = open ? items[activeIndex] : undefined;
+		if (repo) preloadData(repoHref(repo)).catch(() => {});
+	});
 
 	$effect(() => {
 		mac = isMac();
@@ -116,8 +122,10 @@
 		if (!container.contains(event.relatedTarget as Node | null)) focused = false;
 	};
 
-	const onOptionClick = (repo: RepoCardData) => {
-		void goto(repoHref(repo));
+	// the link navigates by itself; a plain click also closes the search, while a
+	// cmd/ctrl/shift-click opening a new tab or window leaves it open
+	const onOptionClick = (event: MouseEvent) => {
+		if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
 		finish();
 	};
 </script>
@@ -178,20 +186,31 @@
 							tabindex={-1}
 							aria-selected={index === activeIndex}
 							data-active={index === activeIndex || undefined}
-							class={classes.option({ class: sheet && "py-xs" })}
-							onclick={() => onOptionClick(repo)}
+							class={classes.option({ class: "p-0" })}
 							{onkeydown}
 							onpointermove={() => (activeIndex = index)}
 						>
-							<RepoCard
-								{repo}
-								starButton={false}
-								links={false}
-								border={false}
-								background={false}
-								padding="none"
-								class="w-full"
-							/>
+							<!-- a real link, so middle-click, cmd-click and copy link work; the
+							     arrow keys and Enter still drive the list from the input -->
+							<a
+								href={repoHref(repo)}
+								tabindex={-1}
+								class={[
+									"flex w-full px-xs text-inherit no-underline hover:no-underline",
+									sheet ? "py-xs" : "py-1.5"
+								]}
+								onclick={onOptionClick}
+							>
+								<RepoCard
+									{repo}
+									starButton={false}
+									links={false}
+									border={false}
+									background={false}
+									padding="none"
+									class="w-full"
+								/>
+							</a>
 						</div>
 					{/each}
 				</div>
