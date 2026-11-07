@@ -6,6 +6,7 @@
 	import Button from "#lib/components/ui/Button.svelte";
 	import CopyButton from "#lib/components/ui/CopyButton.svelte";
 	import { plural } from "#lib/format.ts";
+	import type { ExternalHref } from "#lib/safeHref.ts";
 
 	interface Props {
 		block: HTMLElement;
@@ -17,21 +18,20 @@
 
 	const narrow = new MediaQuery("width < 40rem");
 	let expanded = $state(false);
-	let raw: string | undefined;
+	// a real link to the code, so it opens in a new tab and can be copied like any link
+	const raw = $derived(
+		URL.createObjectURL(new Blob([code], { type: "text/plain;charset=utf-8" })) as ExternalHref
+	);
 
-	$effect(() => () => {
-		if (raw) URL.revokeObjectURL(raw);
+	$effect(() => {
+		const url = raw;
+		return () => URL.revokeObjectURL(url);
 	});
 
 	const toggle = () => {
 		expanded = !expanded;
 		block.toggleAttribute("data-expanded", expanded);
 		if (!expanded && block.getBoundingClientRect().top < 0) block.scrollIntoView();
-	};
-
-	const openRaw = () => {
-		raw ??= URL.createObjectURL(new Blob([code], { type: "text/plain;charset=utf-8" }));
-		window.open(raw, "_blank");
 	};
 
 	const toggleLabel = $derived(expanded ? "Collapse code" : "Expand code");
@@ -65,7 +65,7 @@
 			icon={ExternalLink}
 			iconSide="right"
 			aria-label="Open raw in new tab"
-			onclick={openRaw}
+			href={raw}
 			variant="ghost"
 		/>
 	</div>
