@@ -42,7 +42,6 @@
 	import PipelineSymbol from "#lib/components/repo/pipelines/PipelineSymbol.svelte";
 	import ShimmerText from "#lib/components/ui/ShimmerText.svelte";
 	import Button, { buttonIcon, type ButtonVariants } from "#lib/components/ui/Button.svelte";
-	import Link from "#lib/components/ui/Link.svelte";
 	import { resolve } from "$app/paths";
 	import type { Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
@@ -120,14 +119,15 @@
 		{/if}
 	</ShimmerText>
 {:else if link}
-	<Link
-		variant="inherit"
+	<Button
+		variant="ghost"
+		{size}
 		href={resolve(workflowPath(pipeline.workflows[0].name) as "/")}
 		class={classes.trigger()}
 		title={summary === "none" ? longSummary(pipeline) : undefined}
 	>
 		{@render body()}
-	</Link>
+	</Button>
 {:else}
 	<!-- the ghost button is Dropdown's own trigger: a Button inside the trigger
 	     snippet nests a <button> in a <button>, which the parser unnests, leaving

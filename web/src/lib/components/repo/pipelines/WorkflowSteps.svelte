@@ -12,7 +12,7 @@
 		variants: {
 			interactive: {
 				true: {
-					row: "w-full cursor-pointer hover:bg-background-inset dark:hover:bg-background-subtle"
+					row: "w-full cursor-pointer select-none hover:bg-background-inset dark:hover:bg-background-subtle"
 				},
 				false: {}
 			},
