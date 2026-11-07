@@ -17,7 +17,7 @@
 			},
 			link: {
 				true: {
-					root: "flex-1 gap-2xs no-underline transition-colors hover:bg-background-subtle hover:no-underline"
+					root: "flex-1 gap-2xs transition-colors hover:bg-background-subtle"
 				},
 				false: { root: "" }
 			}
@@ -47,6 +47,8 @@
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
 	import Button from "#lib/components/ui/Button.svelte";
+	import RowLink from "#lib/components/ui/RowLink.svelte";
+	import { clickableRow, rowLink } from "#lib/components/ui/clickableRow.ts";
 	import type { ExternalHref } from "#lib/safeHref.ts";
 	import Check from "$icon/check";
 	import BookMarked from "$icon/book-marked";
@@ -209,16 +211,18 @@
 
 		<ul class="grid grid-cols-1 gap-sm sm:grid-cols-3">
 			{#each community as link, i (link.title)}
+				{@const Icon = link.icon}
 				<li class="flex" in:fly={tileTransition(4 + i)}>
-					<a
-						href={link.href}
-						target="_blank"
-						rel="external noopener noreferrer"
-						class={tile({ link: true }).root()}
+					<div
+						class={clickableRow({ hover: "none", class: tile({ link: true }).root() })}
+						{@attach rowLink}
 					>
-						{@render heading(link.icon, link.title)}
+						<span class={slot.heading()}>
+							<Icon class="size-3.5 shrink-0" aria-hidden="true" />
+							<RowLink href={link.href}>{link.title}</RowLink>
+						</span>
 						<span class={slot.body()}>{link.body}</span>
-					</a>
+					</div>
 				</li>
 			{/each}
 		</ul>
