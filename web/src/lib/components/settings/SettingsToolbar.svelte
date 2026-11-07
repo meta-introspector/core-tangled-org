@@ -11,12 +11,16 @@
 	let { start, end, separator = true }: Props = $props();
 </script>
 
-<div class="flex min-h-8 w-full items-center gap-md {start ? 'justify-between' : 'justify-end'}">
+<div
+	class="flex min-h-8 w-full flex-wrap items-center gap-md {start
+		? 'justify-between *:first:grow *:first:basis-48'
+		: 'justify-end'}"
+>
 	{#if start}
 		{@render start()}
 	{/if}
 	{#if end}
-		<div class="flex items-center gap-xs">{@render end()}</div>
+		<div class="ml-auto flex items-center gap-xs">{@render end()}</div>
 	{/if}
 </div>
 {#if separator}

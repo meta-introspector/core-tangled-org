@@ -16,7 +16,7 @@
 		<h1
 			data-testid="settingsHeaderTitle"
 			data-name={name}
-			class="min-w-0 flex-1 typography-heading-2 text-foreground-default"
+			class="min-w-0 flex-1 typography-heading-2 wrap-anywhere hyphens-auto text-foreground-default"
 		>
 			{title}
 		</h1>

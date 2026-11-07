@@ -42,7 +42,7 @@
 	{/if}
 {/snippet}
 
-<div class="grid gap-x-md gap-y-xl p-md md:grid-cols-2">
+<div class="grid grid-cols-1 gap-x-md gap-y-xl p-md md:grid-cols-2">
 	<!-- TODO: language logic -->
 
 	<div class="md:col-span-2">

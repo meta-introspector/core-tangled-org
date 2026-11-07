@@ -94,7 +94,7 @@
 		</p>
 	{/if}
 
-	<div class="grid gap-md @min-[36rem]:grid-cols-2 @min-[36rem]:gap-xl">
+	<div class="grid grid-cols-1 gap-md @min-[36rem]:grid-cols-2 @min-[36rem]:gap-xl">
 		<div class="flex flex-col gap-md">
 			<Field label="Bio" labelCase="normal">
 				{#snippet children({ id })}
