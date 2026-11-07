@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import FilePathChip from "#lib/components/repo/FilePathChip.svelte";
+	import Crumb from "#lib/components/ui/Crumb.svelte";
 	import { encodePathSegments } from "#lib/components/repo/urls.ts";
 
 	interface Props {
@@ -34,9 +35,8 @@
 			{#if crumb.last}
 				<span class="text-foreground-default" aria-current="page">{crumb.name}</span>
 			{:else}
-				<a
-					href={resolve(crumb.href as "/")}
-					class="text-foreground-muted no-underline hover:underline">{crumb.name}</a
+				<Crumb href={resolve(crumb.href as "/")} class="text-foreground-muted"
+					>{crumb.name}</Crumb
 				>
 				<span class="text-foreground-muted" aria-hidden="true">/</span>
 			{/if}

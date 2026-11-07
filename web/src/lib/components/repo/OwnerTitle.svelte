@@ -3,6 +3,7 @@
 	import type { ResolvedPathname } from "$app/types";
 	import type { Snippet } from "svelte";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import Crumb from "#lib/components/ui/Crumb.svelte";
 
 	interface Props {
 		ownerDid: string;
@@ -18,26 +19,22 @@
 </script>
 
 <div class="flex w-full items-center gap-xs typography-paragraph-large font-normal">
-	<a href={profileHref} aria-label={ownerHandle} class="shrink-0">
+	<Crumb href={profileHref} aria-label={ownerHandle} class="mx-0 shrink-0 rounded-full px-0">
 		<Avatar did={ownerDid} handle={ownerHandle} size="large" />
-	</a>
+	</Crumb>
 	<div class="flex h-lh min-w-0 flex-row-reverse flex-wrap justify-end gap-x-xs overflow-hidden">
-		<a
-			{href}
-			title={name}
-			class="min-w-0 truncate font-bold text-foreground-default no-underline hover:underline"
-		>
+		<Crumb {href} title={name} class="min-w-0 truncate font-bold text-foreground-default">
 			{name}
-		</a>
+		</Crumb>
 		<span class="flex gap-xs">
-			<a
+			<Crumb
 				href={profileHref}
-				tabindex="-1"
+				tabindex={-1}
 				aria-hidden="true"
-				class="text-foreground-default no-underline hover:underline"
+				class="text-foreground-default"
 			>
 				{ownerHandle}
-			</a>
+			</Crumb>
 			<span class="text-foreground-subtle select-none" aria-hidden="true">/</span>
 		</span>
 	</div>
