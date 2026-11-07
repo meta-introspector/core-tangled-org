@@ -359,9 +359,15 @@
 					bind:remember={rememberKnot}
 				/>
 				{#snippet subtitle()}
-					A knot hosts repository data and handles Git operations. You can also
-					<a href={resolve("/settings/knots")} class="underline">register your own knot</a
-					>.
+					<span class="flex flex-wrap items-center justify-between gap-x-xs">
+						<span>A knot hosts repository data and handles Git operations.</span>
+						<Button
+							variant="ghost"
+							size="small"
+							href={resolve("/settings/knots")}
+							class="-my-1 text-foreground-default">Manage knots</Button
+						>
+					</span>
 				{/snippet}
 			</Field>
 		</div>
@@ -379,10 +385,15 @@
 				bind:remember={rememberSpindle}
 			/>
 			{#snippet subtitle()}
-				A spindle runs your CI workflows. You can also
-				<a href={resolve("/settings/spindles")} class="underline"
-					>register your own spindle</a
-				>.
+				<span class="flex flex-wrap items-center justify-between gap-x-xs">
+					<span>A spindle runs your CI workflows.</span>
+					<Button
+						variant="ghost"
+						size="small"
+						href={resolve("/settings/spindles")}
+						class="-my-1 text-foreground-default">Manage spindles</Button
+					>
+				</span>
 			{/snippet}
 		</Field>
 	</FormStepDisclosure>
