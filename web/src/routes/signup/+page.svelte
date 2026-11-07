@@ -200,9 +200,7 @@
 				<ErrorAlert label={submit.error}>
 					{#snippet action()}
 						{#if submit.cause instanceof SignupError && submit.cause.code === "EmailAlreadyRegistered"}
-							<a href={appPath("/login")} class="font-medium text-inherit underline">
-								Sign in instead
-							</a>
+							<Button size="small" href={appPath("/login")}>Sign in instead</Button>
 						{/if}
 					{/snippet}
 				</ErrorAlert>
@@ -225,10 +223,11 @@
 						Sign up
 					</Button>
 				</Tooltip>
-				<p class="typography-paragraph-small text-foreground-subtle">
+				<p
+					class="flex items-center gap-2xs typography-paragraph-small text-foreground-subtle"
+				>
 					Already have an account?
-					<a href={appPath("/login")} class="text-foreground-default underline">Sign in</a
-					>
+					<Button variant="ghost" size="small" href={appPath("/login")}>Sign in</Button>
 				</p>
 			</div>
 		</form>
