@@ -100,16 +100,16 @@
 	<!-- archives come from bobbin, so these are external links -->
 	<div class="mt-md flex gap-xs">
 		{#each [{ format: "tar.gz" }, { format: "zip" }] as const as archive (archive.format)}
-			<a
+			<Button
 				data-testid="downloadArchiveLink"
 				data-format={archive.format}
 				href={downloadUrl(archive.format)}
-				rel="external noopener noreferrer"
-				class="flex flex-1 items-center justify-center gap-xs rounded-md border border-border-default px-xs py-1.5 typography-paragraph-small text-foreground-default no-underline hover:bg-background-subtle hover:no-underline"
+				size="small"
+				icon={Download}
+				class="flex-1"
 			>
-				<Download class="size-3.5" aria-hidden="true" />
 				{archive.format === "zip" ? ".zip" : archive.format}
-			</a>
+			</Button>
 		{/each}
 	</div>
 {/snippet}

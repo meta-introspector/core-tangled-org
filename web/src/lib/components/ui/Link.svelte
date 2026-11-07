@@ -35,6 +35,7 @@
 
 <script lang="ts">
 	import type { ResolvedPathname } from "$app/types";
+	import { externalLinkAttrs, type ExternalHref } from "#lib/safeHref.ts";
 	import type { Component, Snippet } from "svelte";
 	import type {
 		HTMLAnchorAttributes,
@@ -48,7 +49,7 @@
 	> {
 		variant?: LinkVariants["variant"];
 		size?: LinkVariants["size"];
-		href?: ResolvedPathname;
+		href?: ResolvedPathname | ExternalHref;
 		fragment?: string;
 		type?: "button" | "submit" | "reset";
 		disabled?: boolean;
@@ -77,12 +78,14 @@
 </script>
 
 {#if href || fragment !== undefined}
+	<!-- eslint-disable svelte/no-navigation-without-resolve -- href is resolved by the caller or an ExternalHref -->
 	<a
 		href={fragment === undefined ? href : `#${fragment}`}
 		class={classes}
 		aria-disabled={disabled ? "true" : undefined}
 		tabindex={disabled ? -1 : undefined}
 		{...rest}
+		{...externalLinkAttrs(href, rest.rel)}
 	>
 		{#if iconLeft}
 			{@const IconLeft = iconLeft}
@@ -96,6 +99,7 @@
 			<IconRight class={iconSize} aria-hidden="true" />
 		{/if}
 	</a>
+	<!-- eslint-enable svelte/no-navigation-without-resolve -->
 {:else}
 	<button {type} {disabled} class={classes} {...rest}>
 		{#if iconLeft}

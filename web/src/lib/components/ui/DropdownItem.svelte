@@ -19,14 +19,15 @@
 
 <script lang="ts">
 	import type { ResolvedPathname } from "$app/types";
+	import type { ExternalHref } from "#lib/safeHref.ts";
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { getContext } from "svelte";
 	import Button, { type ButtonVariants } from "#lib/components/ui/Button.svelte";
 
 	interface Props {
-		href?: ResolvedPathname;
-		target?: string;
+		href?: ResolvedPathname | ExternalHref;
+		// extra rel words such as `me`; off-site links get noopener on their own
 		rel?: string;
 		download?: string;
 		title?: string;

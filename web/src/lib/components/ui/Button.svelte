@@ -149,6 +149,7 @@
 
 <script lang="ts">
 	import type { ResolvedPathname } from "$app/types";
+	import { externalLinkAttrs, type ExternalHref } from "#lib/safeHref.ts";
 	import type { Component, Snippet } from "svelte";
 	import type {
 		HTMLAnchorAttributes,
@@ -166,7 +167,7 @@
 		variant?: ButtonVariants["variant"];
 		size?: ButtonVariants["size"];
 		square?: boolean;
-		href?: ResolvedPathname;
+		href?: ResolvedPathname | ExternalHref;
 		type?: "button" | "submit" | "reset";
 		disabled?: boolean;
 		icon?: Component<SvelteHTMLElements["svg"]>;
@@ -431,6 +432,7 @@
 {/snippet}
 
 {#if href}
+	<!-- eslint-disable svelte/no-navigation-without-resolve -- href is resolved by the caller or an ExternalHref -->
 	<a
 		bind:this={ref}
 		{href}
@@ -439,10 +441,12 @@
 		aria-disabled={disabled || loading ? "true" : undefined}
 		tabindex={disabled ? -1 : undefined}
 		{...rest}
+		{...externalLinkAttrs(href, rest.rel)}
 		{@attach spaceActivates}
 	>
 		{@render content()}
 	</a>
+	<!-- eslint-enable svelte/no-navigation-without-resolve -->
 {:else if holdEnabled}
 	<button
 		bind:this={ref}

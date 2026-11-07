@@ -113,30 +113,34 @@
 			<Pending>
 				{@const resolvedSource = await (source ?? repo.source)}
 				{#if resolvedSource}
-					<span class="flex min-w-0 items-center gap-2xs">
-						<GitFork class="size-3.5 shrink-0" aria-hidden="true" />
-						<span data-testid="forkedFromPrefix" class="shrink-0">forked from</span>
-						<a
-							href={resolve(
-								`/${resolvedSource.ownerHandle}/${resolvedSource.name}` as "/"
-							)}
-							class="min-w-0 wrap-anywhere underline"
-						>
+					<Button
+						href={resolve(
+							`/${resolvedSource.ownerHandle}/${resolvedSource.name}` as "/"
+						)}
+						variant="ghost"
+						size="small"
+						icon={GitFork}
+						class="-mx-2 min-w-0 text-foreground-muted"
+					>
+						<span class="min-w-0 wrap-anywhere">
+							<span data-testid="forkedFromPrefix">forked from</span>
 							{resolvedSource.ownerHandle}/{resolvedSource.name}
-						</a>
-					</span>
+						</span>
+					</Button>
 				{/if}
 			</Pending>
 
 			{#if website}
-				<span class="flex min-w-0 items-center gap-2xs">
-					<Globe class="size-3.5 shrink-0" aria-hidden="true" />
-					<a
-						href={website}
-						rel="external ugc nofollow noopener noreferrer"
-						class="min-w-0 wrap-anywhere">{trimScheme(website)}</a
-					>
-				</span>
+				<Button
+					href={website}
+					rel="ugc nofollow"
+					variant="ghost"
+					size="small"
+					icon={Globe}
+					class="-mx-2 min-w-0 text-foreground-muted"
+				>
+					<span class="min-w-0 wrap-anywhere">{trimScheme(website)}</span>
+				</Button>
 			{/if}
 		</div>
 

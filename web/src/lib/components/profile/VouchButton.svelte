@@ -201,14 +201,16 @@
 			{:else}
 				Vouching builds a web-of-trust across Tangled. Vouch for users you have had positive
 				interactions with.
-				<a
+				<Button
 					href="https://blog.tangled.org/vouching"
-					target="_blank"
-					rel="external noopener noreferrer"
-					class="inline-flex items-center gap-2xs hover:underline"
+					variant="ghost"
+					size="small"
+					icon={ArrowRight}
+					iconSide="right"
+					class="-mx-2 mt-2xs flex w-fit"
 				>
-					Read more <ArrowRight class="size-3.5" aria-hidden="true" />
-				</a>
+					Read more about vouching
+				</Button>
 			{/if}
 		</p>
 
