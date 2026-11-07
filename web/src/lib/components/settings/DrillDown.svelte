@@ -2,6 +2,7 @@
 	import type { Snippet } from "svelte";
 	import { resolve } from "$app/paths";
 	import ArrowLeft from "$icon/arrow-left";
+	import Button from "#lib/components/ui/Button.svelte";
 	import { toLines } from "#lib/components/settings/descriptionLines.ts";
 
 	interface Props {
@@ -18,13 +19,9 @@
 </script>
 
 <div class="flex items-center gap-xs">
-	<a
-		href={resolve(backHref as "/")}
-		class="inline-flex items-center gap-1.5 typography-paragraph-regular text-foreground-link-default no-underline hover:text-foreground-link-hover hover:no-underline"
-	>
-		<ArrowLeft class="size-3.5 shrink-0" aria-hidden="true" />
+	<Button href={resolve(backHref as "/")} variant="ghost" icon={ArrowLeft} class="-ml-2.25">
 		{backLabel}
-	</a>
+	</Button>
 </div>
 
 <div class="flex w-full flex-col gap-md">
