@@ -6,7 +6,6 @@
 			nav: "min-h-10 w-full px-lg",
 			row: "flex min-h-[inherit] flex-wrap items-center justify-between gap-x-md",
 			brand: "flex shrink-0 items-center gap-xs",
-			logo: "flex shrink-0 items-center gap-xs text-foreground-default no-underline hover:no-underline",
 			wordmark: "hidden sm:inline-flex",
 			mark: "inline-flex sm:hidden",
 			actions: "flex flex-wrap items-center justify-end",
@@ -64,6 +63,7 @@
 	import Search from "$icon/search";
 	import UserIcon from "$icon/user";
 	import Spinner from "#lib/components/ui/Spinner.svelte";
+	import HomeLink from "#lib/components/shell/HomeLink.svelte";
 	import Logo from "#lib/components/ui/Logo.svelte";
 	import User from "#lib/components/ui/User.svelte";
 	import TopbarSearch from "#lib/components/shell/TopbarSearch.svelte";
@@ -139,14 +139,14 @@
 <nav class={style.nav()} aria-label="main">
 	<div class={style.row()}>
 		<div class={style.brand()}>
-			<a href={resolve("/")} class={style.logo()}>
+			<HomeLink class="text-foreground-default">
 				<span class={style.wordmark()}>
 					<Logo wordmark class="h-6" />
 				</span>
 				<span class={style.mark()}>
 					<Logo class="size-6" />
 				</span>
-			</a>
+			</HomeLink>
 		</div>
 
 		<div class={style.actions()}>

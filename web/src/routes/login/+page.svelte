@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Meta from "#lib/components/seo/Meta.svelte";
+	import HomeLink from "#lib/components/shell/HomeLink.svelte";
 	import { browser } from "$app/env";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
@@ -50,10 +51,7 @@
 <Meta noindex title="Sign in" />
 
 <section class="flex w-full max-w-compact flex-col gap-2xl">
-	<a
-		href={appPath("/")}
-		class="max-w-[95%] translate-x-[5%] self-center no-underline hover:no-underline"
-	>
+	<HomeLink class="max-w-[95%] translate-x-[5%] self-center">
 		<img
 			src="/logos/logotype.svg"
 			alt="tangled"
@@ -61,7 +59,7 @@
 			height="32"
 			class="block h-auto w-48 max-w-full dark:invert"
 		/>
-	</a>
+	</HomeLink>
 
 	<form class="flex flex-col gap-xl" onsubmit={login.run}>
 		<Field label="Handle" for="identifier">
