@@ -7,7 +7,7 @@
 			viewport: "overflow-y-auto rounded-md typography-monospace-regular",
 			sizer: "relative w-full",
 			row: "absolute top-0 left-0 flex w-full",
-			header: "sticky top-0 z-10 flex w-full cursor-pointer items-center gap-xs rounded-t-md border-x border-t border-border-default bg-background-default px-sm text-left font-sans typography-paragraph-regular",
+			header: "sticky top-0 z-10 flex w-full cursor-pointer items-center gap-xs rounded-t-md border-x border-t border-border-default bg-background-default px-sm text-left font-sans typography-paragraph-regular select-none",
 			chevron: "size-3.5 shrink-0 text-foreground-muted",
 			name: "truncate text-foreground-default",
 			elapsed: "ml-auto shrink-0 text-foreground-subtle tabular-nums",
