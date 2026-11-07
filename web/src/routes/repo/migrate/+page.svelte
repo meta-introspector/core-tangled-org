@@ -7,6 +7,8 @@
 	import UrlRepoImporter, {
 		type UrlMigration
 	} from "#lib/components/import/UrlRepoImporter.svelte";
+	import BookPlus from "$icon/book-plus";
+	import Button from "#lib/components/ui/Button.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
 	import FormStep from "#lib/components/ui/FormStep.svelte";
 	import { getAuth } from "#lib/auth.svelte.ts";
@@ -66,17 +68,16 @@
 
 <div class="mx-auto flex w-full max-w-page flex-col gap-xl px-md py-4xl">
 	<div class="flex flex-col gap-sm px-xl py-xs">
-		<h1 class="typography-heading-4 font-bold text-foreground-default">Migrate repositories</h1>
-		<span>
-			<p class="mb-2xs typography-paragraph-small text-foreground-subtle">
-				Bring existing repositories and their history over to Tangled. Migrations run in the
-				background, so you can leave this page once they start.
-			</p>
-			<p class="typography-paragraph-small text-foreground-subtle">
-				You can also
-				<a class="underline" href={resolve("/repo/new")}>create a new repository</a> instead.
-			</p>
-		</span>
+		<div class="flex flex-wrap items-center justify-between gap-sm">
+			<h1 class="typography-heading-4 font-bold text-foreground-default">
+				Migrate repositories
+			</h1>
+			<Button size="small" icon={BookPlus} href={resolve("/repo/new")}>New repository</Button>
+		</div>
+		<p class="typography-paragraph-small text-foreground-subtle">
+			Bring existing repositories and their history over to Tangled. Migrations run in the
+			background, so you can leave this page once they start.
+		</p>
 	</div>
 
 	<Card padding="none" class="p-xl">
