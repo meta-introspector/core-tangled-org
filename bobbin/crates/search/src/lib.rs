@@ -39,7 +39,6 @@ use tracing::warn;
 pub const DEFAULT_WRITER_HEAP_BYTES: usize = 50_000_000;
 /// the maximum of offset plus limit
 pub const MAX_WINDOW: usize = 10_000;
-const BATCH_SIZE: usize = 200;
 const BATCH_INTERVAL: Duration = Duration::from_millis(250);
 const TITLE_BOOST: f32 = 4.0;
 const TOPIC_BOOST: f32 = 2.0;
@@ -821,10 +820,12 @@ async fn writer_loop(
                 continue;
             }
         }
-        if pending >= BATCH_SIZE {
+        // a queue that stays busy never reaches the idle branch
+        if pending > 0 && clock.now_instant() >= deadline {
             commit_and_reload(&mut writer, &reader);
             pending = 0;
             release(&mut waiting);
+            deadline = clock.now_instant() + BATCH_INTERVAL;
         }
     }
     if pending > 0 {
@@ -1759,6 +1760,64 @@ mod tests {
     async fn flush_without_pending_ops_completes() {
         let idx = build();
         idx.flush().await;
+    }
+
+    struct Stopped {
+        start: tokio::time::Instant,
+        ahead: std::sync::Mutex<Duration>,
+    }
+
+    impl Clock for Stopped {
+        fn now_unix_micros(&self) -> bobbin_runtime::UnixMicros {
+            bobbin_runtime::UnixMicros::new(0)
+        }
+        fn now_instant(&self) -> tokio::time::Instant {
+            self.start + *self.ahead.lock().unwrap()
+        }
+        fn sleep(&self, _: Duration) -> bobbin_runtime::SleepFuture {
+            Box::pin(std::future::pending())
+        }
+        fn sleep_until(&self, _: tokio::time::Instant) -> bobbin_runtime::SleepFuture {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_burst_of_writes_lands_in_one_commit() {
+        let clock = Arc::new(Stopped {
+            start: tokio::time::Instant::now(),
+            ahead: Default::default(),
+        });
+        let idx = SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, clock.clone()).unwrap();
+        let periwinkle = |i: usize| {
+            doc(
+                at(&format!("at://did:plc:nel/sh.tangled.repo.issue/r{i}")),
+                nsid("sh.tangled.repo.issue"),
+                "periwinkle",
+                "",
+            )
+        };
+        for i in 0..1_000 {
+            idx.upsert(periwinkle(i)).await;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let early = idx
+            .search(SearchRequest::words("periwinkle", 10))
+            .await
+            .unwrap();
+        assert!(
+            early.hits.is_empty(),
+            "the burst committed before its interval was up"
+        );
+
+        *clock.ahead.lock().unwrap() += BATCH_INTERVAL;
+        idx.upsert(periwinkle(1_000)).await;
+        idx.committed().await;
+        let page = idx
+            .search(SearchRequest::words("periwinkle", 10))
+            .await
+            .unwrap();
+        assert_eq!(page.hits.len(), 10);
     }
 
     #[tokio::test]
