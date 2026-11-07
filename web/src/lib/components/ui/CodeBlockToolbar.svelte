@@ -57,7 +57,7 @@
 		<CopyButton
 			value={code}
 			variant="ghost"
-			label="Copy to clipboard"
+			label="Copy code"
 			showLabel={false}
 			size="regular"
 		/>

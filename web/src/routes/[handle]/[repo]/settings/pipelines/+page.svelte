@@ -32,6 +32,7 @@
 	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
 	import SettingsSaveBar from "#lib/components/settings/SettingsSaveBar.svelte";
 	import DocsButton from "#lib/components/settings/DocsButton.svelte";
+	import CopyButton from "#lib/components/ui/CopyButton.svelte";
 	import Plus from "$icon/plus";
 	import Trash from "$icon/trash-2";
 
@@ -218,12 +219,15 @@
 					<SettingsRow stack>
 						{#snippet label()}
 							<span class="flex min-w-0 flex-col gap-2xs">
-								<span
-									data-testid="secretName"
-									data-key={secret.key}
-									class="typography-monospace-regular break-all text-foreground-default"
-								>
-									{secret.key}
+								<span class="flex items-center gap-2xs">
+									<span
+										data-testid="secretName"
+										data-key={secret.key}
+										class="typography-monospace-regular break-all text-foreground-default"
+									>
+										{secret.key}
+									</span>
+									<CopyButton value={secret.key} label="Copy secret name" />
 								</span>
 								<span
 									class="flex items-center gap-1.5 typography-paragraph-regular text-foreground-muted"

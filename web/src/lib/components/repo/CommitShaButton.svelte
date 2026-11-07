@@ -39,6 +39,7 @@
 <Tooltip content={signature ? signed : `Copy ${target}`}>
 	<CopyButton
 		value={shortChangeId && changeId ? changeId : hash}
+		label="Copy {target}"
 		aria-label={shortChangeId
 			? `Copy change ID ${shortChangeId}`
 			: `Copy SHA ${shortHash}${signature ? ", verified signature" : ""}`}

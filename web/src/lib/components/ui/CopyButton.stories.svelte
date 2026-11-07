@@ -57,19 +57,19 @@
 
 <Story name="Sizes" asChild>
 	<div class="flex items-center gap-sm">
-		<CopyButton value={SHA} size="mini" showLabel variant="default" />
-		<CopyButton value={SHA} size="small" showLabel variant="default" />
-		<CopyButton value={SHA} size="regular" showLabel variant="default" />
-		<CopyButton value={SHA} size="large" showLabel variant="default" />
+		<CopyButton value={SHA} label="Copy SHA" size="mini" showLabel variant="default" />
+		<CopyButton value={SHA} label="Copy SHA" size="small" showLabel variant="default" />
+		<CopyButton value={SHA} label="Copy SHA" size="regular" showLabel variant="default" />
+		<CopyButton value={SHA} label="Copy SHA" size="large" showLabel variant="default" />
 	</div>
 </Story>
 
 <Story name="Variants" asChild>
 	<div class="flex items-center gap-sm">
-		<CopyButton value={SHA} showLabel variant="default" />
-		<CopyButton value={SHA} showLabel variant="primary" />
-		<CopyButton value={SHA} showLabel variant="ghost" />
-		<CopyButton value={SHA} showLabel variant="danger" />
+		<CopyButton value={SHA} label="Copy SHA" showLabel variant="default" />
+		<CopyButton value={SHA} label="Copy SHA" showLabel variant="primary" />
+		<CopyButton value={SHA} label="Copy SHA" showLabel variant="ghost" />
+		<CopyButton value={SHA} label="Copy SHA" showLabel variant="danger" />
 	</div>
 </Story>
 

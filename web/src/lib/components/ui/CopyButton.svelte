@@ -1,9 +1,4 @@
-<script module lang="ts">
-	export type CopyStatus = "idle" | "copied" | "error";
-</script>
-
 <script lang="ts">
-	import type { ResolvedPathname } from "$app/types";
 	import type { Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import Copy from "$icon/copy";
@@ -17,13 +12,14 @@
 	import { prefersReducedMotion } from "svelte/motion";
 	import type { Snippet } from "svelte";
 	import Button, { buttonIcon, type ButtonVariants } from "#lib/components/ui/Button.svelte";
+	import { createCopy, type CopyStatus } from "#lib/copy.svelte.ts";
 
 	interface Props {
 		// a function gets called on click, not when the button renders
 		value: string | (() => string);
-		href?: ResolvedPathname;
 		icon?: Component<SvelteHTMLElements["svg"]>;
-		label?: string;
+		// names the value: "Copy SHA", never a bare "Copy"
+		label: string;
 		copiedLabel?: string;
 		errorLabel?: string;
 		showLabel?: boolean;
@@ -42,9 +38,8 @@
 
 	let {
 		value,
-		href,
 		icon: Icon = Copy,
-		label = "Copy",
+		label,
 		copiedLabel = "Copied",
 		errorLabel = "Failed",
 		showLabel = false,
@@ -61,25 +56,11 @@
 		feedback = "label"
 	}: Props = $props();
 
-	let status = $state<CopyStatus>("idle");
 	let labelWidths = $state<Partial<Record<CopyStatus, number>>>({});
-	let timer: ReturnType<typeof setTimeout> | undefined;
+	const clipboard = createCopy(() => ({ label, timeout, onCopy, onError }));
+	const status = $derived(clipboard.status);
 
-	$effect(() => () => clearTimeout(timer));
-
-	const copy = async () => {
-		try {
-			const text = typeof value === "function" ? value() : value;
-			await navigator.clipboard.writeText(text);
-			status = "copied";
-			onCopy?.(text);
-		} catch (reason) {
-			status = "error";
-			onError?.(reason);
-		}
-		clearTimeout(timer);
-		timer = setTimeout(() => (status = "idle"), timeout);
-	};
+	$effect(() => clipboard.stop);
 
 	const iconSize = $derived(buttonIcon({ size }));
 	const draw = $derived(prefersReducedMotion.current ? 0 : DRAW_DURATION);
@@ -117,17 +98,13 @@
 {/snippet}
 
 <Button
-	{href}
 	{variant}
 	{size}
 	{disabled}
 	class={className}
 	{title}
 	aria-label={ariaLabel ?? label}
-	onclick={(event) => {
-		event.preventDefault();
-		void copy();
-	}}
+	onclick={() => void clipboard.copy(value)}
 	style="--swap-duration: {CROSSFADE_DURATION}ms; --swap-easing: {CROSSFADE_EASING}; --copy-draw: {draw}ms; --copy-draw-ease: {DRAW_EASING}"
 >
 	{#if children && feedback === "icon"}

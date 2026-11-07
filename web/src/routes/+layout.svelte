@@ -8,6 +8,7 @@
 	import { createAuth, resumeSignIn, AUTH_KEY } from "#lib/auth.svelte.ts";
 	import { createNotifications, NOTIFICATIONS_KEY } from "#lib/notifications.svelte.ts";
 	import Topbar from "#lib/components/shell/Topbar.svelte";
+	import Toaster from "#lib/components/ui/Toaster.svelte";
 	import AttestationBanner from "#lib/components/attestations/AttestationBanner.svelte";
 	import MigrationLanding from "#lib/components/migration/MigrationLanding.svelte";
 	import { lightbox, zoomMarkupImages } from "#lib/lightbox.svelte.ts";
@@ -155,6 +156,8 @@
 		</main>
 	</div>
 {/if}
+
+<Toaster />
 
 <!-- loaded on first zoom: it only ever opens on a click, and every page would otherwise
      ship its chunk and render-blocking css -->

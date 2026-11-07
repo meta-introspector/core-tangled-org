@@ -1,6 +1,5 @@
 <script lang="ts">
 	import type { Did } from "@atcute/lexicons/syntax";
-	import Globe from "$icon/globe";
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
 	import { deleteComment, eraseComment } from "#lib/api/comment.ts";
@@ -15,6 +14,7 @@
 	import ReportItems from "#lib/components/moderation/ReportItems.svelte";
 	import { createReporting } from "#lib/components/moderation/reporting.svelte.ts";
 	import { createAuthorGate } from "#lib/components/moderation/gate.svelte.ts";
+	import CopyMenuItem from "#lib/components/ui/CopyMenuItem.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
@@ -140,9 +140,7 @@
 				</DropdownItem>
 				<Separator />
 			{/if}
-			<DropdownItem icon={Globe} onclick={() => navigator.clipboard.writeText(comment.uri)}>
-				Copy AT URI
-			</DropdownItem>
+			<CopyMenuItem value={comment.uri} label="Copy AT URI" />
 			{#if reporting.canReport(comment.authorDid)}
 				<Separator />
 			{/if}

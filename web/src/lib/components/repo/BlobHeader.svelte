@@ -19,6 +19,7 @@
 	import ColorBall from "#lib/components/ui/ColorBall.svelte";
 	import CopyButton from "#lib/components/ui/CopyButton.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
+	import CopyMenuItem from "#lib/components/ui/CopyMenuItem.svelte";
 	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import Toggle from "#lib/components/ui/Toggle.svelte";
@@ -195,12 +196,7 @@
 						/>
 					{/if}
 					<!-- narrow screens have no room for download and raw, so they join the toggles -->
-					<MoreMenu
-						label="More file options"
-						size="small"
-						buttonVariant="default"
-						class={showBlameToggle || showWrapToggle ? undefined : "md:hidden"}
-					>
+					<MoreMenu label="More file options" size="small" buttonVariant="default">
 						{#if showBlameToggle}
 							<Toggle
 								bind:checked={blame}
@@ -236,6 +232,7 @@
 						>
 							Open raw file
 						</DropdownItem>
+						<CopyMenuItem value={path} label="Copy path" />
 					</MoreMenu>
 				</ButtonGroup>
 			</div>

@@ -85,8 +85,7 @@
 				>
 				<CopyButton
 					{value}
-					label={`Copy ${entry.label} clone url`}
-					title="Copy to clipboard"
+					label={`Copy ${entry.label} clone URL`}
 					class="rounded-none px-sm py-xs text-foreground-subtle hover:text-foreground-default"
 				/>
 			</div>

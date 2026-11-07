@@ -1,12 +1,12 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import Copy from "$icon/copy";
 	import FolderCode from "$icon/folder-code";
 	import CommitAuthor from "#lib/components/repo/CommitAuthor.svelte";
 	import CommitBodyToggle from "#lib/components/repo/CommitBodyToggle.svelte";
 	import CommitShaButton from "#lib/components/repo/CommitShaButton.svelte";
 	import { verifiedSignature } from "#lib/components/repo/commitSignature.ts";
 	import Button, { type ButtonVariants } from "#lib/components/ui/Button.svelte";
+	import CopyMenuItem from "#lib/components/ui/CopyMenuItem.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
 	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
@@ -135,9 +135,7 @@
 
 {#snippet mobileMenu()}
 	<MoreMenu label="More actions for commit {commit.shortHash}" size="small">
-		<DropdownItem icon={Copy} onclick={() => navigator.clipboard.writeText(commit.hash)}>
-			Copy SHA
-		</DropdownItem>
+		<CopyMenuItem value={commit.hash} label="Copy SHA" />
 		<DropdownItem icon={FolderCode} href={treeHref}>Browse repository</DropdownItem>
 	</MoreMenu>
 {/snippet}
