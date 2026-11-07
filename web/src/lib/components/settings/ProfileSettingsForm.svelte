@@ -110,14 +110,16 @@
 
 	<SettingsSection>
 		<div class="@container">
-			<div class="grid gap-xl @min-[34rem]:grid-cols-[auto_minmax(0,1fr)]">
+			<div class="grid grid-cols-1 gap-xl @min-[34rem]:grid-cols-[auto_minmax(0,1fr)]">
 				<div class="flex flex-col items-center gap-sm">
 					<Avatar {did} {handle} size="full" pixels={160} class="size-40" />
 					<Button icon={Pencil} href={resolve(avatarHref as "/")}>Change avatar</Button>
 				</div>
 
 				<div class="@container">
-					<div class="grid gap-md @min-[36rem]:grid-cols-2 @min-[36rem]:gap-xl">
+					<div
+						class="grid grid-cols-1 gap-md @min-[36rem]:grid-cols-2 @min-[36rem]:gap-xl"
+					>
 						<div class="flex flex-col gap-md">
 							<Field label="Bio" labelCase="normal">
 								{#snippet children({ id })}

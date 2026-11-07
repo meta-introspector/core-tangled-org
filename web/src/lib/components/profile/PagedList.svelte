@@ -1,6 +1,6 @@
 <script module lang="ts">
 	/** the tab skeletons use this too so nothing shifts when the real list loads */
-	export const pagedListClass = "grid gap-sm md:grid-cols-2";
+	export const pagedListClass = "grid grid-cols-1 gap-sm md:grid-cols-2";
 
 	export const switchableListClass = {
 		cards: `list-morph ${pagedListClass}`,

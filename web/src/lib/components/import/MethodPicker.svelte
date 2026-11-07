@@ -26,7 +26,7 @@
 </script>
 
 <div
-	class="grid gap-xs rounded-md border border-border-default bg-background-subtle p-xs sm:grid-cols-2"
+	class="grid grid-cols-1 gap-xs rounded-md border border-border-default bg-background-subtle p-xs sm:grid-cols-2"
 >
 	{#each methods as method (method.value)}
 		{@const Icon = method.icon}

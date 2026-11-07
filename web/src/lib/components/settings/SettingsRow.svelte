@@ -35,6 +35,7 @@
 	const row = tv({
 		slots: {
 			base: "flex min-h-2xl w-full justify-between",
+			text: "flex min-w-0 flex-col gap-2xs",
 			actions: "flex items-center gap-xs empty:hidden"
 		},
 		variants: {
@@ -44,8 +45,9 @@
 					actions: "w-full justify-end sm:w-auto sm:shrink-0"
 				},
 				false: {
-					base: "gap-md",
-					actions: "shrink-0"
+					base: "flex-wrap gap-x-md gap-y-xs",
+					text: "grow basis-48",
+					actions: "ml-auto shrink-0"
 				}
 			},
 			align: {
@@ -71,7 +73,7 @@
 	{#if label}
 		{@render label()}
 	{:else}
-		<span class="flex min-w-0 flex-col gap-2xs">
+		<span class={classes.text()}>
 			<span class="flex min-w-0 flex-wrap items-center gap-xs">
 				{#if Glyph}
 					<Glyph class="size-3.5 shrink-0 text-foreground-default" aria-hidden="true" />

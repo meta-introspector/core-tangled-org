@@ -69,13 +69,13 @@
 			{#each collaborators as person (person.did)}
 				<SettingsRow stack>
 					{#snippet label()}
-						<span class="flex min-w-0 items-center gap-xs">
+						<span class="flex min-w-0 flex-wrap items-center gap-x-xs">
 							<Avatar did={person.did} handle={person.handle} size="regular" />
 							<span
 								data-testid="collaboratorHandle"
 								data-handle={person.handle}
 								data-did={person.did}
-								class="typography-paragraph-regular text-foreground-default"
+								class="min-w-0 typography-paragraph-regular wrap-anywhere text-foreground-default"
 							>
 								{person.handle}
 							</span>
