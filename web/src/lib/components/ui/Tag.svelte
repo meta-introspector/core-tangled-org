@@ -2,7 +2,7 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const tag = tv({
-		base: "inline-flex w-fit max-w-full shrink-0 items-center gap-2xs rounded-full font-medium whitespace-nowrap select-none",
+		base: "inline-flex w-fit max-w-full shrink-0 items-center gap-2xs rounded-full font-medium whitespace-nowrap",
 		variants: {
 			color: {
 				default: "bg-background-default text-foreground-default edge-ring-inset",
@@ -14,6 +14,11 @@
 				warning: "bg-background-warning-subtle text-foreground-warning",
 				info: "bg-background-info-subtle text-foreground-info-strong"
 			},
+			// a chip that goes somewhere, like a topic or a label filter
+			link: {
+				true: "cursor-pointer no-underline transition-[filter] duration-150 select-none hover:no-underline hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus dark:hover:brightness-125",
+				false: ""
+			},
 			size: {
 				mini: "px-xs typography-paragraph-mini",
 				small: "px-xs py-3xs typography-paragraph-small",
@@ -23,7 +28,8 @@
 		},
 		defaultVariants: {
 			color: "default",
-			size: "small"
+			size: "small",
+			link: false
 		}
 	});
 
@@ -31,11 +37,14 @@
 </script>
 
 <script lang="ts">
+	import type { ResolvedPathname } from "$app/types";
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import type { HTMLAttributes } from "svelte/elements";
+	import { externalLinkAttrs, type ExternalHref } from "#lib/safeHref.ts";
 
-	interface Props extends Omit<HTMLAttributes<HTMLSpanElement>, "class" | "children"> {
+	interface Props extends Omit<HTMLAttributes<HTMLElement>, "class" | "children"> {
+		href?: ResolvedPathname | ExternalHref;
 		color?: TagVariants["color"];
 		size?: TagVariants["size"];
 		icon?: Component<SvelteHTMLElements["svg"]>;
@@ -46,6 +55,7 @@
 	}
 
 	let {
+		href,
 		color = tag.defaultVariants.color,
 		size = tag.defaultVariants.size,
 		icon,
@@ -59,12 +69,17 @@
 	const Icon = $derived(icon);
 	const compact = $derived(size === "mini" || size === "small");
 	const classes = $derived(
-		tag({ color, size, class: [Icon && (compact ? "pl-1.5" : "pl-xs"), className] })
+		tag({
+			color,
+			size,
+			link: Boolean(href),
+			class: [Icon && (compact ? "pl-1.5" : "pl-xs"), className]
+		})
 	);
 	const iconSize = $derived(compact ? "size-3" : "size-3.5");
 </script>
 
-<span class={classes} {...rest}>
+{#snippet content()}
 	{#if Icon}
 		<span class="flex h-lh shrink-0 items-center justify-center">
 			<Icon class="{iconSize} {iconClass}" aria-hidden="true" />
@@ -75,4 +90,12 @@
 	{:else if children}
 		{@render children()}
 	{/if}
-</span>
+{/snippet}
+
+{#if href}
+	<!-- eslint-disable svelte/no-navigation-without-resolve -- href is resolved by the caller or an ExternalHref -->
+	<a {href} class={classes} {...rest} {...externalLinkAttrs(href)}>{@render content()}</a>
+	<!-- eslint-enable svelte/no-navigation-without-resolve -->
+{:else}
+	<span class={classes} {...rest}>{@render content()}</span>
+{/if}
