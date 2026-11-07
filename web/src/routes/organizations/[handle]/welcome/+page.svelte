@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { onDestroy } from "svelte";
-	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import X from "$icon/x";
@@ -43,7 +42,7 @@
 		furthest = Math.max(furthest, to);
 	};
 
-	const leave = () => goto(resolve(`/${handle}` as "/"));
+	const profileHref = $derived(resolve(`/${handle}` as "/"));
 
 	onDestroy(() => {
 		if (draft.avatarPreview) URL.revokeObjectURL(draft.avatarPreview);
@@ -65,7 +64,8 @@
 			{direction}
 			{nextReady}
 			onBack={() => go(step - 1)}
-			onNext={() => (step === LAST ? void leave() : go(step + 1))}
+			onNext={() => go(step + 1)}
+			finishHref={profileHref}
 			onSelect={(index) => go(index)}
 		>
 			{#snippet children(current)}
@@ -79,7 +79,7 @@
 
 		{#if step < LAST}
 			<div class="mt-md flex justify-center">
-				<Button variant="ghost" icon={X} onclick={() => void leave()}>Skip for now</Button>
+				<Button variant="ghost" icon={X} href={profileHref}>Skip for now</Button>
 			</div>
 		{/if}
 	</main>

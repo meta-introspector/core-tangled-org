@@ -18,6 +18,7 @@
 </script>
 
 <script lang="ts">
+	import type { ResolvedPathname } from "$app/types";
 	import type { Snippet } from "svelte";
 	import { untrack } from "svelte";
 	import { cubicIn } from "svelte/easing";
@@ -44,6 +45,8 @@
 		nextLoading?: boolean;
 		onBack: () => void;
 		onNext: () => void;
+		// where Finish goes when the last step has nothing to save first
+		finishHref?: ResolvedPathname;
 		onSelect: (index: number) => void;
 		start?: Snippet;
 		children: Snippet<[number]>;
@@ -58,6 +61,7 @@
 		nextLoading = false,
 		onBack,
 		onNext,
+		finishHref,
 		onSelect,
 		start,
 		children
@@ -130,6 +134,8 @@
 	}
 
 	function handleNext() {
+		// with finishHref the last step's button is a link, and following it is the finish
+		if (isLast && finishHref) return;
 		intent = "panel";
 		onNext();
 	}
@@ -197,6 +203,7 @@
 			iconSide="right"
 			loading={nextLoading}
 			disabled={nextLoading}
+			href={isLast ? finishHref : undefined}
 			onclick={handleNext}
 		>
 			<span class="grid">

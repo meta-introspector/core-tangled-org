@@ -46,8 +46,8 @@
 			await expect(status).toHaveTextContent(reason);
 			await expect(canvas.getByRole("button", { name: "Retry setup" })).toBeEnabled();
 			await expect(
-				canvas.getByRole("button", { name: "Continue to organization" })
-			).toBeEnabled();
+				canvas.getByRole("link", { name: "Continue to organization" })
+			).toBeVisible();
 		};
 
 	const { Story } = defineMeta({
