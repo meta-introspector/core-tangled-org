@@ -2,6 +2,7 @@
 	import type { Snippet } from "svelte";
 	import { prefersReducedMotion } from "svelte/motion";
 	import { resolve } from "$app/paths";
+	import Button from "#lib/components/ui/Button.svelte";
 	import Hovercard from "#lib/components/ui/Hovercard.svelte";
 	import VouchAvatar from "#lib/components/profile/VouchAvatar.svelte";
 	import FollowButton from "#lib/components/profile/FollowButton.svelte";
@@ -122,23 +123,22 @@
 			{@const cardPath = profileIdentifier(card.handle, card.did)}
 			<div class="flex flex-col gap-xs">
 				<div class="flex items-center gap-xs">
-					<a href={resolve(`/${cardPath}` as "/")} class="block size-12 shrink-0">
+					<div class="size-12 shrink-0">
 						<VouchAvatar did={card.did} handle={card.handle} size="full" pixels={48} />
-					</a>
-					<div class="min-w-0">
-						<a
-							href={resolve(`/${cardPath}` as "/")}
-							title={card.handle}
-							class="block truncate font-medium text-foreground-default hover:underline"
-						>
+					</div>
+					<div class="min-w-0 flex-1">
+						<p title={card.handle} class="truncate font-medium text-foreground-default">
 							{card.handle}
-						</a>
+						</p>
 						{#if card.pronouns}
 							<p class="typography-paragraph-small text-foreground-muted">
 								{card.pronouns}
 							</p>
 						{/if}
 					</div>
+					<Button href={resolve(`/${cardPath}` as "/")} size="small" class="shrink-0">
+						View profile
+					</Button>
 				</div>
 
 				{#if card.description}
