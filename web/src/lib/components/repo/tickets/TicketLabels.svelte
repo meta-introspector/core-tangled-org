@@ -1,7 +1,8 @@
 <script lang="ts">
+	import { cn } from "tailwind-variants";
 	import ColorBall from "#lib/components/ui/ColorBall.svelte";
-	import Link from "#lib/components/ui/Link.svelte";
-	import { labelChip } from "#lib/components/repo/LabelSummary.svelte";
+	import Tag from "#lib/components/ui/Tag.svelte";
+	import { labelChip, labelLink } from "#lib/components/repo/LabelSummary.svelte";
 	import type { Label } from "#lib/components/repo/LabelPanel.svelte";
 
 	interface Props {
@@ -79,14 +80,10 @@
 	{#each labels as label, index (label.key)}
 		<span bind:this={chips[index]} class={["flex shrink-0", index >= shown && "max-sm:hidden"]}>
 			{#if label.href}
-				<Link
-					href={label.href}
-					variant="inherit"
-					class={labelChip({ link: true, class: "whitespace-nowrap" })}
-				>
+				<Tag href={label.href} size="regular" class={cn(labelLink, "whitespace-nowrap")}>
 					<ColorBall color={label.color} />
 					<span>{label.name}</span>
-				</Link>
+				</Tag>
 			{:else}
 				<span class={labelChip({ class: "whitespace-nowrap" })}>
 					<ColorBall color={label.color} />
