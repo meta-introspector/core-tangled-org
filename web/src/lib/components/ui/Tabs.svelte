@@ -15,7 +15,7 @@
 		slots: {
 			nav: "isolate",
 			plate: "pointer-events-none absolute top-0 left-0 z-1 transition-[translate,width,height]",
-			item: "group/item relative flex items-center no-underline transition-colors *:relative *:z-2 hover:no-underline",
+			item: "group/item relative flex items-center no-underline transition-colors select-none *:relative *:z-2 hover:no-underline",
 			icon: "size-3.5",
 			label: "",
 			ghost: "invisible h-0 overflow-hidden font-medium select-none",

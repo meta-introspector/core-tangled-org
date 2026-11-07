@@ -32,7 +32,7 @@
 			},
 			link: {
 				true: {
-					root: "text-foreground-default hover:underline"
+					root: "-mx-1 rounded-sm px-1 text-foreground-default no-underline transition-colors duration-150 hover:bg-background-inset hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-border-focus"
 				}
 			}
 		},
@@ -96,7 +96,8 @@
 	const actor = $derived(
 		identified ? profileIdentifier(isHandle(handle) ? handle : undefined, identified) : handle
 	);
-	const linked = $derived(link && actor !== undefined);
+	// an author without an account is only named; a mail link would read as a text link
+	const linked = $derived(link && actor !== undefined && !email);
 	const slots = $derived(user({ size, link: linked }));
 </script>
 
@@ -128,15 +129,9 @@
 {/snippet}
 
 {#if linked}
-	{#if email}
-		<a href="mailto:{email}" class={slots.root({ class: className })}>
-			{@render body()}
-		</a>
-	{:else}
-		<a href={resolve(`/${actor}` as "/")} class={slots.root({ class: className })}>
-			{@render body()}
-		</a>
-	{/if}
+	<a href={resolve(`/${actor}` as "/")} class={slots.root({ class: className })}>
+		{@render body()}
+	</a>
 {:else}
 	<span class={slots.root({ class: className })}>
 		{@render body()}
