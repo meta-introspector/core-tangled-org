@@ -11,7 +11,7 @@
 		contain: inline-size;
 		aspect-ratio: 460 / 400;
 		max-height: 400px;
-		font-size: 10px;
+		font-size: 0.75rem;
 		font-weight: 450;
 		line-height: 1;
 		letter-spacing: -0.01em;
@@ -120,7 +120,7 @@
 	}
 	.ag-title {
 		margin-left: auto;
-		font-size: 11px;
+		font-size: 0.75rem;
 		font-weight: 500;
 		color: var(--muted);
 	}

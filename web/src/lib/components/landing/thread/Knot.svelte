@@ -234,7 +234,7 @@
 		background: var(--text);
 		color: var(--bg);
 		font-family: var(--font-body);
-		font-size: 12px;
+		font-size: 0.75rem;
 		font-weight: 500;
 		line-height: 1.4;
 		letter-spacing: -0.01em;
