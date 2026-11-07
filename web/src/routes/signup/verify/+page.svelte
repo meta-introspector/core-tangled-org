@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Meta from "#lib/components/seo/Meta.svelte";
+	import HomeLink from "#lib/components/shell/HomeLink.svelte";
 	import { onMount } from "svelte";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
@@ -231,12 +232,9 @@
 <Meta noindex title="Create your account" />
 
 <section class="flex w-full max-w-compact min-w-0 flex-col gap-2xl">
-	<a
-		href={appPath("/")}
-		class="max-w-[95%] translate-x-[5%] self-center no-underline hover:no-underline"
-	>
+	<HomeLink class="max-w-[95%] translate-x-[5%] self-center">
 		<Logo wordmark class="text-foreground block h-auto w-48 max-w-full" />
-	</a>
+	</HomeLink>
 
 	{#if done}
 		<div class="flex flex-col gap-xl" role="status">
