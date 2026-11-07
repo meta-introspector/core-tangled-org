@@ -15,6 +15,12 @@
 	let { title, testid, children }: Props = $props();
 
 	const leave = () => goto(resolve("/"), { replaceState: true, invalidateAll: true });
+
+	// portals to <body>: the layout isolates <main>, which would keep this under the topbar
+	const toBody = (node: HTMLElement) => {
+		document.body.appendChild(node);
+		return () => node.remove();
+	};
 </script>
 
 <div
@@ -22,6 +28,7 @@
 	role="dialog"
 	aria-modal="true"
 	aria-labelledby="account-farewell-heading"
+	{@attach toBody}
 >
 	<main class="w-full max-w-wide">
 		<div class="mb-8 flex place-content-center">

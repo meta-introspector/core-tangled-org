@@ -136,12 +136,16 @@
 			<AttestationBanner />
 		{/if}
 
+		<!-- isolate keeps page z-indexes below the topbar and its search dropdown -->
 		<main
-			class={isBareShell
-				? "flex grow justify-center px-7 py-5xl"
-				: page.status === 404
-					? "flex grow flex-col"
-					: "grow pb-2xl"}
+			class={[
+				"isolate",
+				isBareShell
+					? "flex grow justify-center px-7 py-5xl"
+					: page.status === 404
+						? "flex grow flex-col"
+						: "grow pb-2xl"
+			]}
 		>
 			{#if migrating}
 				<MigrationLanding config={data.publicConfig} onSignOut={signOut} />
