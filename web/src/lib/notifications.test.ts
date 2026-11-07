@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { getUnreadCount, hydrateNotifications, listNotifications } from "#lib/api/notifications.ts";
+import { toast } from "svelte-sonner";
+import {
+	getUnreadCount,
+	hydrateNotifications,
+	listNotifications,
+	markAllNotificationsRead,
+	updateNotificationSeen
+} from "#lib/api/notifications.ts";
 import type { Auth } from "#lib/auth.svelte.ts";
 import { createFixtureNotifications, createNotifications } from "#lib/notifications.svelte.ts";
 import { notifications } from "#lib/components/notifications/mock.ts";
@@ -13,6 +20,7 @@ vi.mock("#lib/api/notifications.ts", () => ({
 	markEntityNotificationsRead: vi.fn(),
 	updateNotificationSeen: vi.fn()
 }));
+vi.mock("svelte-sonner", () => ({ toast: { error: vi.fn() } }));
 
 const rows: NotificationSummary[] = notifications.map((notification, index) => ({
 	...notification,
@@ -95,5 +103,47 @@ describe("list", () => {
 
 		expect(mockedCount).toHaveBeenCalledTimes(2);
 		expect(service.unread).toBe(1);
+	});
+});
+
+describe("a mark the server refuses", () => {
+	const alice = "did:plc:alice";
+	const auth = { currentDid: alice, agent: { sub: alice } } as unknown as Auth;
+	const create = async () => {
+		const service = createNotifications(
+			auth,
+			"https://notifs.example",
+			"https://bobbin.example"
+		);
+		vi.mocked(hydrateNotifications).mockResolvedValueOnce(rows);
+		await service.list();
+		return service;
+	};
+
+	beforeEach(() => {
+		vi.clearAllMocks();
+		vi.mocked(getUnreadCount).mockResolvedValue({ count: baseline });
+	});
+
+	it("puts the row and the count back and says so", async () => {
+		const service = await create();
+		vi.mocked(updateNotificationSeen).mockRejectedValueOnce(new Error("offline"));
+
+		await service.setRead(unreadRow.uri, true);
+
+		expect(readOf(service, unreadRow.uri)).toBe(false);
+		expect(service.unread).toBe(baseline);
+		expect(toast.error).toHaveBeenCalledOnce();
+	});
+
+	it("puts every row back after mark all read fails", async () => {
+		const service = await create();
+		vi.mocked(markAllNotificationsRead).mockRejectedValueOnce(new Error("offline"));
+
+		await service.markAllRead();
+
+		expect(service.overlay(rows).map((row) => row.read)).toEqual(rows.map((row) => row.read));
+		expect(service.unread).toBe(baseline);
+		expect(toast.error).toHaveBeenCalledOnce();
 	});
 });

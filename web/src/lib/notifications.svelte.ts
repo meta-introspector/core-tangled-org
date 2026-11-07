@@ -1,5 +1,6 @@
 import { getContext, untrack } from "svelte";
 import { SvelteMap } from "svelte/reactivity";
+import { toast } from "svelte-sonner";
 import { createBobbinClient } from "#lib/api/client.ts";
 import { createDeliberiClient, type DeliberiContext } from "#lib/api/deliberi.ts";
 import {
@@ -62,9 +63,15 @@ const createReadState = (initial: number) => {
 			unread = Math.max(0, unread + (read ? -1 : 1));
 			return true;
 		},
+		// returns the undo, for when the server refuses
 		markAll: () => {
+			const before = { unread, reads: [...reads] };
 			for (const uri of reads.keys()) reads.set(uri, true);
 			unread = 0;
+			return () => {
+				for (const [uri, read] of before.reads) reads.set(uri, read);
+				unread = before.unread;
+			};
 		},
 		resync: async (deliberi: DeliberiContext) => {
 			unread = await getUnreadCount(deliberi)
@@ -127,14 +134,23 @@ export const createNotifications = (
 		if (!state.mark(uri, read)) return;
 		const deliberi = await client();
 		if (!deliberi) return;
-		await updateNotificationSeen(deliberi, { uri, read }).catch(() => state.resync(deliberi));
+		await updateNotificationSeen(deliberi, { uri, read }).catch(() => {
+			// the row and the count go back to what the server still holds
+			state.mark(uri, !read);
+			toast.error(`Couldn't mark the notification as ${read ? "read" : "unread"}`);
+			return state.resync(deliberi);
+		});
 	};
 
 	const markAllRead = async (): Promise<void> => {
-		state.markAll();
+		const undo = state.markAll();
 		const deliberi = await client();
 		if (!deliberi) return;
-		await markAllNotificationsRead(deliberi).catch(() => state.resync(deliberi));
+		await markAllNotificationsRead(deliberi).catch(() => {
+			undo();
+			toast.error("Couldn't mark all notifications as read");
+			return state.resync(deliberi);
+		});
 	};
 
 	const markEntityVisited = async (entityUri: string): Promise<void> => {
@@ -170,7 +186,7 @@ export const createFixtureNotifications = (rows: NotificationSummary[]): Notific
 		overlay: state.overlay,
 		list: async () => rows,
 		setRead: async (uri, read) => void state.mark(uri, read),
-		markAllRead: async () => state.markAll(),
+		markAllRead: async () => void state.markAll(),
 		markEntityVisited: async () => {}
 	};
 };
