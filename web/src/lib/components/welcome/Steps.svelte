@@ -3,8 +3,8 @@
 
 	export const steps = tv({
 		slots: {
-			root: "flex w-full items-center gap-xs",
-			item: "flex flex-1 items-center gap-xs last:flex-none",
+			root: "flex w-full items-center gap-xs max-[24rem]:gap-2xs",
+			item: "flex flex-1 items-center gap-xs last:flex-none max-[24rem]:gap-2xs",
 			control:
 				"flex items-center gap-xs rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
 			marker: "flex size-6 shrink-0 items-center justify-center rounded-full typography-paragraph-small tabular-nums transition-[scale,background-color,border-color] duration-(--rail-duration) ease-(--rail-ease)",

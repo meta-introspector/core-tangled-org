@@ -4,13 +4,15 @@
 	export const pagination = tv({
 		slots: {
 			nav: "inline-flex max-w-full items-center gap-2xs",
-			track: "relative typography-paragraph-regular tabular-nums [--gap:0.25rem]",
+			track: "relative typography-paragraph-regular tabular-nums [--gap:0.25rem] max-[19rem]:hidden",
 			plate: "pointer-events-none absolute inset-y-0 left-0 w-(--slot) rounded-md bg-background-default edge-ring-inset",
 			list: "relative flex gap-(--gap)",
 			slot: "w-(--slot)",
 			page: "w-full px-none",
 			ellipsis: "flex h-8 items-center justify-center text-foreground-subtle select-none",
-			label: "hidden sm:inline"
+			label: "hidden sm:inline",
+			compact:
+				"hidden typography-paragraph-regular whitespace-nowrap text-foreground-muted tabular-nums max-[19rem]:inline"
 		},
 		variants: {
 			selected: {
@@ -144,6 +146,7 @@
 		{/if}
 	</Button>
 
+	<span class={style.compact()}>{current} / {count}</span>
 	<div class={style.track()} style="--slot: max(2.25rem, calc({digits} * 1ch + 0.75rem))">
 		<span
 			aria-hidden="true"

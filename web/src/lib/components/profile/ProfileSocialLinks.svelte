@@ -87,9 +87,11 @@
 	</div>
 
 	{#if profile.location}
-		<div class="flex items-center gap-xs px-xs py-2xs">
+		<div class="flex max-w-full min-w-0 items-center gap-xs px-xs py-2xs">
 			<MapPin class="size-3.5 shrink-0" aria-hidden="true" />
-			<span class="max-w-48 truncate" title={profile.location}>{profile.location}</span>
+			<span class="max-w-48 min-w-0 truncate" title={profile.location}
+				>{profile.location}</span
+			>
 		</div>
 	{/if}
 

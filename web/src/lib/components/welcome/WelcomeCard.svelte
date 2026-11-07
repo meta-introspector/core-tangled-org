@@ -4,13 +4,13 @@
 	export const welcomeCard = tv({
 		slots: {
 			root: "overflow-hidden rounded-md border border-border-default bg-background-default",
-			header: "border-b border-border-default px-xl py-lg",
+			header: "border-b border-border-default px-xl py-lg max-[24rem]:px-md",
 			body: "grid overflow-hidden",
 			// self-start keeps the pane at its content height: once the body carries a
 			// measured height the grid row would otherwise stretch the pane to match it,
 			// and measuring that back is a loop that never moves
-			pane: "col-start-1 row-start-1 min-w-0 self-start p-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
-			footer: "flex items-center justify-between gap-md border-t border-border-default px-xl py-md"
+			pane: "col-start-1 row-start-1 min-w-0 self-start p-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus max-[24rem]:p-md",
+			footer: "flex items-center justify-between gap-md border-t border-border-default px-xl py-md max-[24rem]:px-md"
 		}
 	});
 

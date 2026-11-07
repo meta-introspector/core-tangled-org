@@ -96,7 +96,7 @@
 	<div
 		class="order-2 flex flex-col gap-md px-xs pt-2xl md:order-0 md:col-start-2 md:row-start-1 md:mx-auto md:w-full md:max-w-150 md:px-none"
 	>
-		<div class="flex items-center justify-between">
+		<div class="flex flex-wrap items-center justify-between gap-xs">
 			<h1 class="flex items-center gap-xs pl-xs typography-heading-4">
 				<GalleryVertical class="size-lg" aria-hidden="true" />
 				<span class="max-[24rem]:sr-only">Timeline</span>
