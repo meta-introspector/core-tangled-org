@@ -59,7 +59,7 @@
 		</PreviewEmpty>
 	{:else}
 		<PreviewEmpty icon={Bell}>
-			<a href={resolve(path as "/")}>Open your inbox</a>
+			<Button href={resolve(path as "/")} size="small">Open inbox</Button>
 		</PreviewEmpty>
 	{/if}
 {/snippet}
@@ -79,7 +79,8 @@
 
 	{#if !signedIn}
 		<PreviewEmpty icon={BellOff}>
-			<a href={resolve("/login" as "/")}>Sign in</a> to view your inbox
+			<p class="mb-sm">Sign in to view your inbox.</p>
+			<Button href={resolve("/login" as "/")} size="small">Sign in</Button>
 		</PreviewEmpty>
 	{:else if loading}
 		<Bones capture={timelineNotificationspreviewSkeletonFixture} />
@@ -97,7 +98,7 @@
 		{@render content(live, context?.unread ?? null)}
 	{:else}
 		<PreviewEmpty icon={Bell}>
-			<a href={resolve(path as "/")}>Open your inbox</a>
+			<Button href={resolve(path as "/")} size="small">Open inbox</Button>
 		</PreviewEmpty>
 	{/if}
 </PreviewCard>
