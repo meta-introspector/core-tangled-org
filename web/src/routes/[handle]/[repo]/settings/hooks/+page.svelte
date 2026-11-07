@@ -40,13 +40,22 @@
 		return listWebhooks(agent, spindle, target);
 	});
 
-	const toggle = createAction(async (id: string, active: boolean) => {
-		const agent = await agentActingAs(auth.agent, data.actAs);
-		if (!agent || !spindle || !target) return;
-		await updateWebhook(agent, spindle, target, id, { active });
+	const setActive = (id: string, active: boolean) =>
 		hooks.update(
 			(rows) => rows?.map((hook) => (hook.id === id ? { ...hook, active } : hook)) ?? null
 		);
+
+	// the switch flips at once and flips back if the spindle refuses
+	const toggle = createAction(async (id: string, active: boolean) => {
+		setActive(id, active);
+		try {
+			const agent = await agentActingAs(auth.agent, data.actAs);
+			if (!agent || !spindle || !target) throw new Error("Sign in to change this webhook.");
+			await updateWebhook(agent, spindle, target, id, { active });
+		} catch (cause) {
+			setActive(id, !active);
+			throw cause;
+		}
 	});
 
 	const remove = createAction(async (id: string) => {
@@ -120,10 +129,8 @@
 								checked={hook.active}
 								disabled={toggle.loading && toggle.args?.[0] === hook.id}
 								aria-label="Enable {hook.url}"
-								onclick={(event) => {
-									event.preventDefault();
-									void toggle.run(hook.id, !hook.active);
-								}}
+								onchange={(event) =>
+									void toggle.run(hook.id, event.currentTarget.checked)}
 							/>
 							<div
 								class="flex w-full items-center justify-between gap-xs sm:w-auto sm:justify-end"
