@@ -3,7 +3,7 @@
 	import type { VerifiedSignature } from "#lib/components/repo/commitSignature.ts";
 	import CopyButton from "#lib/components/ui/CopyButton.svelte";
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
-	import ChangeId from "#lib/components/repo/ChangeId.svelte";
+	import RevId from "#lib/components/repo/RevId.svelte";
 	import { shiftKey } from "#lib/shiftKey.svelte.ts";
 
 	interface Props {
@@ -51,7 +51,7 @@
 				<ShieldCheck class="size-3.5 shrink-0" aria-hidden="true" />
 			{/if}
 			{#if shortChangeId && changeId}
-				<ChangeId id={changeId} ids={changeIds} />
+				<RevId id={changeId} kind="change-id" ids={changeIds} />
 			{:else if full}
 				<span class={["sm:hidden", shiftKey.held && "text-foreground-subtle"]}
 					>{shortHash}</span

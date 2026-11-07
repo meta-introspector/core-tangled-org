@@ -62,6 +62,7 @@
 
 	const changeIds = $derived(commits.flatMap(({ changeId }) => (changeId ? [changeId] : [])));
 	const hasChangeIds = $derived(changeIds.length > 0);
+	const hashes = $derived(commits.map(({ hash }) => hash));
 
 	const authors = $derived(commits.map((commit) => commit.authorDid ?? commit.authorName));
 	const showAvatars = $derived(authors.some((author) => author !== authors[0]));
@@ -82,6 +83,7 @@
 		showAvatar={showAvatars}
 		showChangeId={hasChangeIds}
 		{changeIds}
+		{hashes}
 		{...actions}
 	/>
 {/snippet}
@@ -129,6 +131,7 @@
 					showAvatar={showAvatars}
 					showChangeId={hasChangeIds}
 					{changeIds}
+					{hashes}
 					onclick={focus}
 				/>
 			</div>

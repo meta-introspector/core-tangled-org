@@ -5,6 +5,9 @@
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
+	import MoreMenu from "#lib/components/ui/MoreMenu.svelte";
+	import Toggle from "#lib/components/ui/Toggle.svelte";
+	import { revIdHighlight } from "#lib/revIdHighlight.svelte.ts";
 	import PullVersionList from "#lib/components/repo/pulls/PullVersionList.svelte";
 	import {
 		selectAll,
@@ -45,5 +48,10 @@
 		{#if versions && versionRange}
 			<PullVersionList {versions} range={versionRange} oncommit={oncommitVersions} />
 		{/if}
+		<MoreMenu label="Commit list options" size="small" menuClass="w-64">
+			<Toggle bind:checked={revIdHighlight.enabled} layout="block" class="min-h-8 px-xs">
+				Highlight SHAs and change IDs
+			</Toggle>
+		</MoreMenu>
 	</div>
 </div>

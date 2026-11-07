@@ -19,6 +19,8 @@
 		showChangeId?: boolean;
 		/** every change id in the list, so this row's change id highlights its unique prefix */
 		changeIds?: string[];
+		/** every commit hash in the list, so this row's hash highlights its unique prefix */
+		hashes?: string[];
 		onclick?: (event: MouseEvent) => void;
 		onpointerenter?: () => void;
 		onpointerleave?: () => void;
@@ -32,6 +34,7 @@
 		showAvatar = true,
 		showChangeId = false,
 		changeIds,
+		hashes,
 		onclick,
 		onpointerenter,
 		onpointerleave
@@ -59,7 +62,7 @@
 		></button>
 	{/if}
 	<div class="col-start-1 row-start-1 hidden h-10 items-center gap-2xs sm:flex">
-		<RevIdButton id={commit.hash} />
+		<RevIdButton id={commit.hash} ids={hashes} />
 		{#if commit.changeId}
 			<RevIdButton id={commit.changeId} kind="change-id" ids={changeIds} />
 		{:else if showChangeId}
