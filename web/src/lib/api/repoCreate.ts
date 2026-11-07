@@ -156,10 +156,14 @@ const deleteKnotRepo = async (
 	return `the repository on ${knotHost} could not be reverted: ${lastError}`;
 };
 
+/** the slow steps of creating a repo, reported so the form can say which one is running */
+export type RepoCreationStage = "knot" | "declaration" | "mirror";
+
 export const createRepo = async (
 	agent: OAuthUserAgent,
 	bobbinUrl: string,
-	input: RepoCreationInput
+	input: RepoCreationInput,
+	onStage?: (stage: RepoCreationStage) => void
 ): Promise<CreatedRepo> => {
 	const name = validateRepoName(input.name);
 	const rkey = name.toLowerCase();
@@ -181,6 +185,7 @@ export const createRepo = async (
 		);
 
 	const createdAt = new Date().toISOString() as Datetime;
+	onStage?.("knot");
 	const knot = createBobbinClient({
 		serviceUrl: serviceUrlFor(hostForKnot(input.knot)),
 		agent
@@ -224,6 +229,7 @@ export const createRepo = async (
 			repo: repoDid,
 			createdAt
 		};
+		onStage?.("declaration");
 		written = await createRecord(agent, DECLARATION_COLLECTION, declaration, recordKeyOf(rkey));
 		await awaitIndexedRecord(createBobbinClient({ serviceUrl: bobbinUrl }), written);
 	} catch (cause) {
@@ -236,6 +242,7 @@ export const createRepo = async (
 		);
 	}
 
+	onStage?.("mirror");
 	await awaitMirrored(bobbinUrl, repoDid, input.forkOf);
 	pingIndexNow(`https://tangled.org/${input.ownerHandle}/${name}`);
 

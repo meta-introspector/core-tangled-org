@@ -166,10 +166,20 @@ describe("repository creation", () => {
 	it("creates the knot repo, then declares its DID under the lowercased name", async () => {
 		const { api, events, records, knotInputs, createRecord } = await load();
 
-		const creation = await api.createRepo(agent, "https://bobbin.test", input);
+		const creation = await api.createRepo(agent, "https://bobbin.test", input, (stage) =>
+			events.push(`stage:${stage}`)
+		);
 
 		expect(creation.name).toBe("Demo");
-		expect(events).toEqual(["knot:create", "record:create", "bobbin:await", "mirror:list"]);
+		expect(events).toEqual([
+			"stage:knot",
+			"knot:create",
+			"stage:declaration",
+			"record:create",
+			"bobbin:await",
+			"stage:mirror",
+			"mirror:list"
+		]);
 		expect(knotInputs[0]).toMatchObject({ name: "Demo", spindle: "did:web:spindle.test" });
 		expect(records[0]).toMatchObject({
 			$type: "org.tangled.repo.declaration",
