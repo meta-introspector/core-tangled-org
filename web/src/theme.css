@@ -386,8 +386,8 @@
 }
 
 @utility typography-paragraph-regular {
-	font-size: 0.8125rem;
-	line-height: 1.5385;
+	font-size: 0.875rem;
+	line-height: 1.4286;
 }
 
 @utility typography-paragraph-small {
@@ -396,8 +396,8 @@
 }
 
 @utility typography-paragraph-mini {
-	font-size: 0.625rem;
-	line-height: 1.6;
+	font-size: 0.75rem;
+	line-height: 1.3333;
 }
 
 @utility typography-monospace-large {
