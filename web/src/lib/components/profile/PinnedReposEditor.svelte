@@ -223,7 +223,7 @@
 		<button
 			type="button"
 			data-testid="trigger"
-			class="col-start-1 row-start-1 flex size-full cursor-pointer items-center justify-center gap-xs rounded-md border border-dashed border-border-default text-foreground-muted hover:bg-background-subtle hover:text-foreground-default focus-visible:outline-2"
+			class="col-start-1 row-start-1 flex size-full cursor-pointer items-center justify-center gap-xs rounded-md border border-dashed border-border-default text-foreground-muted select-none hover:bg-background-subtle hover:text-foreground-default focus-visible:outline-2"
 			{...props}
 		>
 			<Plus class="size-3.5" aria-hidden="true" />
