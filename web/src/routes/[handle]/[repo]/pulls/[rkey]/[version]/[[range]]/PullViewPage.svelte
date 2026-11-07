@@ -6,7 +6,7 @@
 	import { prefersReducedMotion } from "svelte/motion";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { pullCard } from "#lib/seo/og.ts";
-	import { goto } from "$app/navigation";
+	import { afterNavigate, goto, replaceState } from "$app/navigation";
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
 	import ChevronUp from "$icon/chevron-up";
@@ -464,10 +464,10 @@
 	const jumpToConflict = (event: MouseEvent, filename: string, anchor: string) => {
 		if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
 		event.preventDefault();
+		showTab("files");
 		// a hash on the page we are already on: nothing to resolve, nothing to load
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		goto(anchor, { shallow: true, replace: true, state: page.state });
-		tab = "files";
 		void tick().then(() => diffView?.jumpToFile(filename));
 	};
 
@@ -503,7 +503,24 @@
 		{ id: "commits", label: "Commits", icon: Layers },
 		{ id: "files", label: "Files", icon: FileDiff }
 	] as const;
-	let tab = $state<(typeof tabs)[number]["id"]>("comments");
+	type Tab = (typeof tabs)[number]["id"];
+	const isTab = (value: string | null): value is Tab => tabs.some(({ id }) => id === value);
+	// the phone section lives in ?tab=, so a reload or Back lands on it again
+	const tabParam = untrack(() => page.url.searchParams.get("tab"));
+	let tab = $state<Tab>(isTab(tabParam) ? tabParam : "comments");
+	const writeTab = () => {
+		const url = new URL(page.url.href);
+		if (tab === "comments") url.searchParams.delete("tab");
+		else url.searchParams.set("tab", tab);
+		if (url.search !== page.url.search)
+			replaceState(resolve(`${url.pathname}${url.search}${url.hash}` as "/"), page.state);
+	};
+	const showTab = (next: Tab) => {
+		tab = next;
+		writeTab();
+	};
+	// switching version or range builds a url without it
+	afterNavigate(writeTab);
 	let versionSheetOpen = $state(false);
 
 	const versionLabel = $derived(
@@ -1102,7 +1119,11 @@
 				</Ticket>
 			</Card>
 		</div>
-		<SegmentedControl bind:value={tab} label="Section" class="flex w-full sm:hidden">
+		<SegmentedControl
+			bind:value={() => tab, showTab}
+			label="Section"
+			class="flex w-full sm:hidden"
+		>
 			{#each tabs as { id, label, icon } (id)}
 				<Segment value={id} {icon} class="flex-1">
 					{label}
