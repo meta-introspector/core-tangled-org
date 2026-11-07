@@ -159,7 +159,7 @@
 			role="presentation"
 			class={sheet
 				? "flex min-h-0 flex-1 flex-col"
-				: "absolute inset-x-0 top-full z-50 mt-2xs flex max-h-[min(24rem,calc(100dvh-4rem))] flex-col overflow-hidden rounded-md bg-background-default shadow-regular edge-ring dark:shadow-none"}
+				: "absolute inset-x-0 top-full z-50 mt-2xs flex max-h-[calc(100dvh-4rem)] flex-col overflow-hidden rounded-md bg-background-default shadow-regular edge-ring dark:shadow-none"}
 			onmousedown={(event) => event.preventDefault()}
 		>
 			{#if items.length > 0}
