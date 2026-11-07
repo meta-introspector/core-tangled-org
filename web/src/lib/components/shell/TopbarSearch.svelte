@@ -116,8 +116,8 @@
 		if (!container.contains(event.relatedTarget as Node | null)) focused = false;
 	};
 
-	const onOptionClick = (event: MouseEvent, repo: RepoCardData) => {
-		if (!(event.target as Element).closest("a")) void goto(repoHref(repo));
+	const onOptionClick = (repo: RepoCardData) => {
+		void goto(repoHref(repo));
 		finish();
 	};
 </script>
@@ -177,13 +177,14 @@
 							aria-selected={index === activeIndex}
 							data-active={index === activeIndex || undefined}
 							class={classes.option()}
-							onclick={(event) => onOptionClick(event, repo)}
+							onclick={() => onOptionClick(repo)}
 							{onkeydown}
 							onpointermove={() => (activeIndex = index)}
 						>
 							<RepoCard
 								{repo}
 								starButton={false}
+								links={false}
 								border={false}
 								background={false}
 								padding="none"

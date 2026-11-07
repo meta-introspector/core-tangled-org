@@ -22,6 +22,7 @@
 		showOwner = true,
 		uniformHeight = false,
 		layout = "card",
+		links = true,
 		onStar
 	}: {
 		repo: RepoCardData;
@@ -29,6 +30,7 @@
 		showOwner?: boolean;
 		uniformHeight?: boolean;
 		layout?: "card" | "row";
+		links?: boolean;
 		onStar?: (change: StarChange) => void;
 	} = $props();
 
@@ -73,12 +75,18 @@
 				class="mr-1.5 size-3.5 shrink-0 text-foreground-subtle"
 				aria-hidden="true"
 			/>
-			<a
-				href={resolve(`/${repo.ownerHandle}/${repo.name}` as "/")}
-				class="min-w-0 truncate text-foreground-default no-underline hover:underline"
-			>
-				{showOwner ? `${repo.ownerHandle}/${repo.name}` : repo.name}
-			</a>
+			{#if links}
+				<a
+					href={resolve(`/${repo.ownerHandle}/${repo.name}` as "/")}
+					class="min-w-0 truncate text-foreground-default no-underline hover:underline"
+				>
+					{showOwner ? `${repo.ownerHandle}/${repo.name}` : repo.name}
+				</a>
+			{:else}
+				<span class="min-w-0 truncate">
+					{showOwner ? `${repo.ownerHandle}/${repo.name}` : repo.name}
+				</span>
+			{/if}
 		</div>
 		{#if showStar}
 			<div class={["ml-md shrink-0", layout === "row" && "sm:order-last"]} data-vt="move">
@@ -109,7 +117,7 @@
 				uniformHeight && "min-h-[2lh]"
 			]}
 		>
-			{#if repo.description}<InlineMarkdown text={repo.description} />{/if}
+			{#if repo.description}<InlineMarkdown text={repo.description} {links} />{/if}
 		</p>
 	{/if}
 

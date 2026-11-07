@@ -11,6 +11,7 @@
 		showOwner = true,
 		uniformHeight = false,
 		layout = "card",
+		links = true,
 		border = true,
 		background = true,
 		padding = "regular",
@@ -24,6 +25,7 @@
 		showOwner?: boolean;
 		uniformHeight?: boolean;
 		layout?: "card" | "row";
+		links?: boolean;
 		border?: CardVariants["border"];
 		background?: CardVariants["background"];
 		padding?: CardVariants["padding"];
@@ -35,7 +37,7 @@
 </script>
 
 {#snippet body()}
-	<RepoCardContent {repo} {starButton} {showOwner} {uniformHeight} {layout} {onStar} />
+	<RepoCardContent {repo} {starButton} {showOwner} {uniformHeight} {layout} {links} {onStar} />
 {/snippet}
 
 <Card
