@@ -52,15 +52,14 @@
 		await expect(canvas.getByText(/the appview shows the body directly/)).toBeVisible();
 		await expect(canvas.getByText(/it keeps line breaks too/)).toBeVisible();
 
-		const author = canvas.getByRole("link", { name: "alice's avatar alice" });
-		await expect(author).toHaveAttribute("href", "mailto:alice@tangled.org");
+		// authors without a Tangled account read as plain names, not mailto links
+		await expect(canvas.getByText("alice")).toBeVisible();
+		await expect(canvas.queryByRole("link", { name: /alice/ })).toBeNull();
 		await expect(canvasElement.querySelector("svg")).not.toBeNull();
 
 		await expect(canvas.getAllByText("Co-author")).toHaveLength(1);
-		await expect(canvas.getByRole("link", { name: "riley's avatar riley" })).toHaveAttribute(
-			"href",
-			"mailto:riley@example.test"
-		);
+		await expect(canvas.getByText("riley")).toBeVisible();
+		await expect(canvas.queryByRole("link", { name: /riley/ })).toBeNull();
 		await expect(canvas.getByText("Committer")).toBeVisible();
 		await expect(canvas.getByText("cheri")).toBeVisible();
 
