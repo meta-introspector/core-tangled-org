@@ -8,6 +8,7 @@
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import type { CommitSummary } from "#lib/components/repo/types.ts";
+	import { clickableRow, rowAction } from "#lib/components/ui/clickableRow.ts";
 
 	interface Props {
 		ownerHandle: string;
@@ -45,18 +46,25 @@
 	const hasBody = $derived(commit.body.trim() !== "");
 </script>
 
+<!-- a click anywhere on the row picks the commit, unless it selects text or hits another
+     control; the hidden button is the same action for the keyboard, ringed by the row -->
 <div
 	role="none"
+	data-testid="commitRow"
+	data-hash={commit.hash}
 	{onpointerenter}
 	{onpointerleave}
-	class="relative grid min-h-10 flex-1 grid-cols-[minmax(0,1fr)] gap-x-xs pr-sm sm:grid-cols-[auto_minmax(0,1fr)_6rem]"
+	class={[
+		"relative grid min-h-10 flex-1 grid-cols-[minmax(0,1fr)] gap-x-xs rounded-md pr-sm sm:grid-cols-[auto_minmax(0,1fr)_6rem]",
+		onclick && clickableRow({ hover: "none" })
+	]}
+	{@attach onclick ? rowAction(onclick) : undefined}
 >
 	{#if onclick}
 		<button
-			data-testid="commitRow"
-			data-hash={commit.hash}
 			type="button"
-			class="absolute inset-x-0 top-0 h-10 cursor-pointer"
+			data-row-action
+			class="sr-only"
 			aria-label="Show changes in {commit.shortHash}"
 			{onclick}
 		></button>
@@ -71,9 +79,7 @@
 			</div>
 		{/if}
 	</div>
-	<div
-		class="pointer-events-none relative col-start-1 row-start-1 flex h-10 min-w-0 items-center gap-xs sm:col-start-2"
-	>
+	<div class="col-start-1 row-start-1 flex h-10 min-w-0 items-center gap-xs sm:col-start-2">
 		{#if showAvatar}
 			{#if commit.authorHandle && commit.authorDid}
 				<ProfilePopover identifier={commit.authorDid}>
@@ -81,7 +87,7 @@
 						did={commit.authorDid}
 						handle={commit.authorHandle}
 						size="large"
-						class="pointer-events-auto cursor-pointer"
+						class="cursor-pointer"
 					/>
 				</ProfilePopover>
 			{:else}
@@ -95,7 +101,7 @@
 		{/if}
 		{#if hasBody}
 			<CommitBodyToggle
-				class="pointer-events-auto hidden sm:block"
+				class="hidden sm:block"
 				{expanded}
 				onclick={() => (expanded = !expanded)}
 			/>
@@ -103,7 +109,7 @@
 		{#if pipelineStatuses}
 			{#await pipelineStatuses then statuses}
 				{#if statuses[commit.hash]}
-					<div class="pointer-events-auto hidden shrink-0 sm:block">
+					<div class="hidden shrink-0 sm:block">
 						<PipelineWorkflows
 							{ownerHandle}
 							{repoName}
@@ -116,9 +122,7 @@
 			{/await}
 		{/if}
 	</div>
-	<div
-		class="pointer-events-none relative col-start-3 row-start-1 hidden h-10 items-center justify-end gap-sm sm:flex"
-	>
+	<div class="col-start-3 row-start-1 hidden h-10 items-center justify-end gap-sm sm:flex">
 		{#if commit.commentCount}
 			<div class="flex items-center gap-2xs text-foreground-muted">
 				<span>{commit.commentCount}</span>
