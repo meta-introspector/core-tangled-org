@@ -23,6 +23,14 @@ const dedupeResults = (existing: FileResult[], incoming: FileResult[]): FileResu
 	return out;
 };
 
+/** the loaded pages of one search, kept in a page snapshot so Back brings them back */
+export interface CodeSearchSnapshot {
+	q: string;
+	repo: Did | undefined;
+	results: FileResult[];
+	cursor: string | undefined;
+}
+
 export interface CodeSearchOptions {
 	/** the committed query */
 	query: () => string;
@@ -47,6 +55,8 @@ export const createCodeSearch = (opts: CodeSearchOptions) => {
 		repo: Did | undefined;
 		signal: AbortSignal;
 	} | null = null;
+	// a snapshot that arrived before its search could start
+	let pending: CodeSearchSnapshot | null = null;
 
 	const waitingForAgent = $derived(auth.currentDid !== null && auth.agent === null);
 	const loading = $derived(requesting || (waitingForAgent && opts.query().trim() !== ""));
@@ -77,26 +87,37 @@ export const createCodeSearch = (opts: CodeSearchOptions) => {
 		};
 		session = scope;
 
-		results = [];
-		cursor = undefined;
-		requesting = true;
 		loadingMore = false;
 		error = null;
 		moreError = null;
 
+		const saved = pending;
+		pending = null;
+		if (saved && saved.q === q && saved.repo === repo) {
+			results = saved.results;
+			cursor = saved.cursor;
+			requesting = false;
+			return () => controller.abort();
+		}
+
+		results = [];
+		cursor = undefined;
+		requesting = true;
+
+		// a restored snapshot replaces the session, so this search's answer is dropped
 		searchCode(scope.ctx, { q, repo, limit: PAGE_LIMIT }, { signal })
 			.then((found) => {
-				if (signal.aborted) return;
+				if (session !== scope) return;
 				results = dedupeResults([], found.results);
 				cursor = found.cursor;
 			})
 			.catch((cause: unknown) => {
-				if (signal.aborted) return;
+				if (session !== scope) return;
 				results = [];
 				error = errorMessage(cause, "Could not search code.");
 			})
 			.finally(() => {
-				if (signal.aborted) return;
+				if (session !== scope) return;
 				requesting = false;
 			});
 
@@ -126,6 +147,30 @@ export const createCodeSearch = (opts: CodeSearchOptions) => {
 		}
 	};
 
+	const capture = (): CodeSearchSnapshot | null =>
+		session && !requesting && !error
+			? {
+					q: session.q,
+					repo: session.repo,
+					results: $state.snapshot(results),
+					cursor
+				}
+			: null;
+
+	const restore = (saved: CodeSearchSnapshot | null) => {
+		if (!saved) return;
+		const scope = session;
+		if (!scope || scope.q !== saved.q || scope.repo !== saved.repo) {
+			pending = saved;
+			return;
+		}
+		session = { ...scope };
+		results = saved.results;
+		cursor = saved.cursor;
+		requesting = false;
+		error = null;
+	};
+
 	return {
 		get results() {
 			return results;
@@ -145,6 +190,8 @@ export const createCodeSearch = (opts: CodeSearchOptions) => {
 		get moreError() {
 			return moreError;
 		},
-		loadMore
+		loadMore,
+		capture,
+		restore
 	};
 };

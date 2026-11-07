@@ -15,7 +15,10 @@
 	import FileMatch from "#lib/components/search/FileMatch.svelte";
 	import { searchUrl } from "#lib/components/search/SearchTabs.svelte";
 	import { matchCount } from "#lib/components/search/chunks.ts";
-	import { createCodeSearch } from "#lib/components/search/codeSearch.svelte.ts";
+	import {
+		createCodeSearch,
+		type CodeSearchSnapshot
+	} from "#lib/components/search/codeSearch.svelte.ts";
 	import { plural } from "#lib/format.ts";
 
 	export interface RepoScope {
@@ -36,6 +39,12 @@
 		query: () => query,
 		repo: () => repo?.repoDid as Did | undefined
 	});
+
+	// the route page hands these to SvelteKit, so Back restores the loaded pages
+	export const snapshot = {
+		capture: (): CodeSearchSnapshot | null => search.capture(),
+		restore: (saved: CodeSearchSnapshot | null) => search.restore(saved)
+	};
 
 	// eslint-disable-next-line svelte/prefer-writable-derived -- draft is two-way bound to search input
 	let draft = $state(untrack(() => query));
