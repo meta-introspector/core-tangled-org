@@ -12,6 +12,7 @@
 	import GitPullRequest from "$icon/git-pull-request";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import { formatCount, plural } from "#lib/format.ts";
+	import { remToPx } from "#lib/rem.ts";
 	import {
 		ACTIVITY_METRICS,
 		layoutActivityChart,
@@ -70,8 +71,10 @@
 	let availableWidth = $state(982);
 	let focused = $state<number | null>(null);
 	let measured = $state(false);
-	const layout = $derived(layoutActivityChart(values, availableWidth));
+	let fontScale = $state(1);
+	const layout = $derived(layoutActivityChart(values, availableWidth, fontScale));
 	const viewport: Action<HTMLDivElement> = (node) => {
+		fontScale = remToPx(1) / 16;
 		let followsCurrent = true;
 		let frame = 0;
 		const alignCurrent = () => {

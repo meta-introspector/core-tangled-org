@@ -79,6 +79,24 @@ describe("layoutActivityChart", () => {
 		}
 	});
 
+	it("grows with the root font size so the value cards still don't overlap", () => {
+		const layout = layoutActivityChart(values, 988, 2);
+		const half = layoutActivityChart(values, 494);
+
+		expect(layout.height).toBe(512);
+		expect(layout.width).toBeCloseTo(half.width * 2);
+		expect(layout.points.commits[2].y).toBeCloseTo(half.points.commits[2].y * 2);
+		for (let month = 0; month < 6; month += 1) {
+			const stacked = ACTIVITY_METRICS.map(
+				(metric) => layout.points[metric][month].y
+			).toSorted((a, b) => a - b);
+			for (const [index, y] of stacked.slice(1).entries()) {
+				expect(y - stacked[index]).toBeGreaterThanOrEqual(60);
+			}
+		}
+		expect(layout.points.pulls[0].x).toBe(layout.columns[0].left + 24);
+	});
+
 	it("uses the same points as the visible value anchors and path endpoints", () => {
 		const layout = layoutActivityChart(values, 988);
 

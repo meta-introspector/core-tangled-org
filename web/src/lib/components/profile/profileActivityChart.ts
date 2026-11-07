@@ -87,10 +87,12 @@ const resolvePointCollisions = (
 
 export const layoutActivityChart = (
 	values: Record<ActivityMetric, number[]>,
-	availableWidth: number
+	availableWidth: number,
+	fontScale = 1
 ): ActivityChartLayout => {
-	const narrow = availableWidth < MIN_WIDTH;
-	const scale = Math.max(MIN_WIDTH, availableWidth) / DESIGN_WIDTH;
+	const minWidth = MIN_WIDTH * fontScale;
+	const narrow = availableWidth < minWidth;
+	const scale = Math.max(minWidth, availableWidth) / DESIGN_WIDTH;
 	const weights = COLUMN_WEIGHTS.map((weight, index) =>
 		narrow && index < COLUMN_WEIGHTS.length - 1 ? weight * NARROW_PAST_GROWTH : weight
 	);
@@ -116,8 +118,8 @@ export const layoutActivityChart = (
 		);
 		for (const metric of ACTIVITY_METRICS) {
 			points[metric].push({
-				x: column.left + POINT_INSET,
-				y: resolved.get(metric)!,
+				x: column.left + POINT_INSET * fontScale,
+				y: resolved.get(metric)! * fontScale,
 				value: values[metric][monthIndex]
 			});
 		}
@@ -153,5 +155,5 @@ export const layoutActivityChart = (
 		})
 	) as Record<ActivityMetric, ActivityChartSegment[]>;
 
-	return { width, height: HEIGHT, columns, points, segments };
+	return { width, height: HEIGHT * fontScale, columns, points, segments };
 };
