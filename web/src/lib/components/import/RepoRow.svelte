@@ -86,10 +86,13 @@
 		}
 	};
 
-	// the checkbox and pencil handle their own clicks
-	const onRowClick = (event: MouseEvent) => {
+	// the checkbox and pencil handle their own clicks, and a click that ends a text
+	// selection is someone copying a name, not picking the row
+	const onRowClick = (event: MouseEvent & { currentTarget: HTMLElement }) => {
 		if (editing || disabled) return;
 		if ((event.target as Element).closest("button, label, input, a")) return;
+		const selection = getSelection();
+		if (selection?.toString() && event.currentTarget.contains(selection.anchorNode)) return;
 		onToggle();
 	};
 
