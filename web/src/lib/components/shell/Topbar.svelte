@@ -146,7 +146,7 @@
 					<Logo wordmark class="h-6" />
 				</span>
 				<span class={style.mark()}>
-					<img src="/logos/dolly.svg" alt="tangled" class="size-8" />
+					<img src="/logos/dolly.svg" alt="tangled" class="size-6" />
 				</span>
 			</a>
 		</div>
