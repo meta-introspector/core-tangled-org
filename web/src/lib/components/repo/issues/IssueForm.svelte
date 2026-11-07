@@ -5,6 +5,7 @@
 	import Pencil from "$icon/pencil";
 	import X from "$icon/x";
 	import { page } from "$app/state";
+	import type { ResolvedPathname } from "$app/types";
 	import { createTicket, editTicket } from "#lib/api/ticket.ts";
 	import { knotFor } from "#lib/api/repo.ts";
 	import { didOf } from "#lib/api/syntax.ts";
@@ -43,7 +44,9 @@
 		bodyPlaceholder?: string;
 		submit?: (input: { title: string; body: string }) => Promise<void>;
 		onsaved?: (saved: RecordView<TicketRecord>) => void;
-		oncancel: () => void;
+		oncancel?: () => void;
+		/** where Cancel goes when leaving the form is a navigation, not a local close */
+		cancelHref?: ResolvedPathname;
 	}
 
 	let {
@@ -61,7 +64,8 @@
 		bodyPlaceholder = "Describe your issue. Markdown is supported.",
 		submit,
 		onsaved,
-		oncancel
+		oncancel,
+		cancelHref
 	}: Props = $props();
 
 	const auth = getAuth();
@@ -182,9 +186,21 @@
 				class="mr-auto"
 			/>
 		{/if}
-		<Button type="button" variant="default" icon={X} disabled={save.loading} onclick={oncancel}>
-			Cancel
-		</Button>
+		{#if cancelHref}
+			<Button href={cancelHref} variant="default" icon={X} disabled={save.loading}
+				>Cancel</Button
+			>
+		{:else if oncancel}
+			<Button
+				type="button"
+				variant="default"
+				icon={X}
+				disabled={save.loading}
+				onclick={oncancel}
+			>
+				Cancel
+			</Button>
+		{/if}
 		<Button
 			type="submit"
 			variant="primary"

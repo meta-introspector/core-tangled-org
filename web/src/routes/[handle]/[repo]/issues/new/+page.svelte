@@ -15,11 +15,6 @@
 		const repo = await data.repo;
 		await goto(resolve(`/${repo.ownerHandle}/${repo.name}/issues` as "/"));
 	};
-
-	const handleCancel = async () => {
-		const repo = await data.repo;
-		void goto(resolve(`/${repo.ownerHandle}/${repo.name}/issues` as "/"));
-	};
 </script>
 
 <Card class="flex flex-col gap-sm">
@@ -36,7 +31,7 @@
 			knot={repo.knot}
 			bobbinUrl={data.publicConfig?.bobbinUrl}
 			onsaved={handleSaved}
-			oncancel={handleCancel}
+			cancelHref={resolve(`/${repo.ownerHandle}/${repo.name}/issues` as "/")}
 		/>
 	</Pending>
 </Card>
