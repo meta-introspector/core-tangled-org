@@ -271,7 +271,7 @@
 							type="button"
 							data-testid="reorder"
 							bind:this={grips[key]}
-							class="flex size-7 cursor-grab touch-none items-center justify-center rounded-sm text-foreground-muted hover:bg-background-subtle hover:text-foreground-default focus-visible:outline-2 active:cursor-grabbing"
+							class="flex size-7 cursor-grab touch-none items-center justify-center rounded-sm text-foreground-muted hover:bg-background-inset hover:text-foreground-default focus-visible:outline-2 active:cursor-grabbing"
 							aria-label="Reorder {labelOf(key)}. Press an arrow key to move it."
 							onpointerdown={(event) => onGripPointerdown(event, index)}
 							onkeydown={(event) => onGripKeydown(event, index)}
