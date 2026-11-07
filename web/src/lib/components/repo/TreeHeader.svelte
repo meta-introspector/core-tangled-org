@@ -40,5 +40,5 @@
 		</div>
 	</div>
 
-	<RefChip {ownerHandle} {repoName} {ref} class="hidden max-w-64 md:flex" />
+	<RefChip {ref} class="hidden max-w-64 md:flex" />
 </div>

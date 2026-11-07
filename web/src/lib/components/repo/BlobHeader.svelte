@@ -135,7 +135,7 @@
 				</span>
 			{/if}
 			{#if repo}
-				<RefChip ownerHandle={repo.ownerHandle} repoName={repo.repoName} ref={repo.ref} />
+				<RefChip ref={repo.ref} />
 			{/if}
 		</div>
 

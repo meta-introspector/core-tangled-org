@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { ResolvedPathname } from "$app/types";
 	import History from "$icon/history";
+	import Button from "#lib/components/ui/Button.svelte";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import Pagination from "#lib/components/ui/Pagination.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
@@ -59,21 +60,29 @@
 </script>
 
 <Card padding="none" class="pb-xl">
-	<h2
-		class="flex flex-wrap items-center gap-xs p-md pb-2xl typography-paragraph-regular font-medium md:pb-md"
-	>
-		<History class="size-3.5 shrink-0" aria-hidden="true" />
-		Version history of
-		<a
-			href={blobHref(ownerHandle, repoName, ref, path)}
-			title={path}
-			aria-label={path}
-			class="flex min-w-0 rounded-md bg-background-inset px-2xs typography-monospace-regular font-normal text-foreground-default no-underline hover:underline"
-			>{#if parentPath}<span class="truncate">{parentPath}</span>{/if}<span class="shrink-0"
-				>{fileName}</span
-			></a
+	<div class="flex flex-wrap items-center gap-xs p-md pb-2xl md:pb-md">
+		<h2
+			class="flex min-w-0 flex-wrap items-center gap-xs typography-paragraph-regular font-medium"
 		>
-	</h2>
+			<History class="size-3.5 shrink-0" aria-hidden="true" />
+			Version history of
+			<span
+				title={path}
+				class="flex min-w-0 rounded-md bg-background-inset px-2xs typography-monospace-regular font-normal text-foreground-default"
+				>{#if parentPath}<span class="truncate">{parentPath}</span>{/if}<span
+					class="shrink-0">{fileName}</span
+				></span
+			>
+		</h2>
+		<Button
+			variant="ghost"
+			size="small"
+			href={blobHref(ownerHandle, repoName, ref, path)}
+			class="-my-1 ms-auto"
+		>
+			View file
+		</Button>
+	</div>
 
 	{#if commits.length === 0}
 		<EmptyState
