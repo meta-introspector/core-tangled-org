@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { stringHref } from "#lib/components/strings/urls.ts";
+	import RowLink from "#lib/components/ui/RowLink.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import { compactRelativeTime } from "#lib/format.ts";
 	import type { StringCardData } from "#lib/components/profile/types.ts";
@@ -17,12 +18,9 @@
 			class="flex min-w-0 items-center justify-between pr-xs font-medium text-foreground-default"
 			data-vt="move"
 		>
-			<a
-				href={stringHref(entry.ownerHandle, entry.rkey)}
-				class="min-w-0 truncate no-underline hover:underline"
-			>
+			<RowLink href={stringHref(entry.ownerHandle, entry.rkey)} class="min-w-0 truncate">
 				{entry.filename}
-			</a>
+			</RowLink>
 		</div>
 
 		{#if layout === "card" && entry.description}

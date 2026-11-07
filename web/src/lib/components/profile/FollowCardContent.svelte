@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
+	import Button from "#lib/components/ui/Button.svelte";
+	import RowLink from "#lib/components/ui/RowLink.svelte";
 	import Users from "$icon/users";
 	import FollowButton from "#lib/components/profile/FollowButton.svelte";
 	import type { FollowChange, PersonData } from "#lib/components/profile/types.ts";
@@ -33,6 +35,17 @@
 	};
 </script>
 
+<!-- a zero opens an empty list, so it stays plain text -->
+{#snippet count(value: number, label: string, href: string)}
+	{#if value > 0}
+		<Button href={resolve(href as "/")} variant="ghost" size="small" class="-mx-2xs px-2xs"
+			>{label}</Button
+		>
+	{:else}
+		<span>{label}</span>
+	{/if}
+{/snippet}
+
 <div
 	data-testid="person"
 	data-handle={person.handle}
@@ -41,12 +54,7 @@
 	class="flex flex-col gap-md @compact:flex-row @compact:items-start @compact:justify-between"
 >
 	<div class="flex min-w-0 flex-1 items-center gap-md">
-		<a
-			href={resolve(profilePath as "/")}
-			tabindex="-1"
-			aria-hidden="true"
-			class="flex size-24 shrink-0 items-center justify-center"
-		>
+		<div class="flex size-24 shrink-0 items-center justify-center">
 			<Avatar
 				did={person.did}
 				avatarCid={person.avatarCid}
@@ -54,16 +62,16 @@
 				size="full"
 				pixels={96}
 			/>
-		</a>
+		</div>
 
 		<div class="flex min-w-0 flex-1 flex-col justify-around">
 			<div class="flex max-w-full items-center gap-xs">
-				<a
+				<RowLink
 					href={resolve(profilePath as "/")}
-					class="max-w-full shrink-0 truncate font-semibold text-foreground-default hover:underline"
+					class="max-w-full shrink-0 truncate font-semibold"
 				>
 					{identifier}
-				</a>
+				</RowLink>
 				{#if person.pronouns}
 					<span class="min-w-0 truncate text-foreground-muted" title={person.pronouns}
 						>{person.pronouns}</span
@@ -77,21 +85,17 @@
 			{/if}
 			<div class="my-xs flex max-w-full items-center gap-xs truncate text-foreground-subtle">
 				<Users class="size-3.5 shrink-0" />
-				<span
-					><a
-						href={resolve(`${profilePath}?tab=followers` as "/")}
-						class="hover:text-foreground-default hover:underline"
-						>{pluralize(followerCount.value, "follower", "followers")}</a
-					></span
-				>
+				{@render count(
+					followerCount.value,
+					pluralize(followerCount.value, "follower", "followers"),
+					`${profilePath}?tab=followers`
+				)}
 				<Separator variant="dot" />
-				<span
-					><a
-						href={resolve(`${profilePath}?tab=following` as "/")}
-						class="hover:text-foreground-default hover:underline"
-						>{formatCount(person.following)} following</a
-					></span
-				>
+				{@render count(
+					person.following ?? 0,
+					`${formatCount(person.following)} following`,
+					`${profilePath}?tab=following`
+				)}
 			</div>
 		</div>
 	</div>
