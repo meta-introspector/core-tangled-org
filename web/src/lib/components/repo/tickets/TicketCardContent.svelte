@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
+	import RowLink from "#lib/components/ui/RowLink.svelte";
 	import TicketInfoBar from "#lib/components/repo/tickets/TicketInfoBar.svelte";
 	import type { IssueSummary, PullSummary } from "#lib/components/repo/types.ts";
 	import MessageSquare from "$icon/message-square";
@@ -22,14 +23,14 @@
 </script>
 
 <div class="pb-xs">
-	<a {href} class="wrap-anywhere text-foreground-default hover:underline">
+	<RowLink {href} class="wrap-anywhere">
 		{#if ticket.title.trim()}
 			<span>{ticket.title}</span>
 		{:else}
 			<span class="text-foreground-subtle italic">No title supplied</span>
 		{/if}
 		<span class="text-foreground-muted">#{ticket.rkey}</span>
-	</a>
+	</RowLink>
 </div>
 
 <TicketInfoBar

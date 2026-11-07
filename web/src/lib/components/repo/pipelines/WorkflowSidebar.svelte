@@ -4,13 +4,13 @@
 	export const workflowSidebar = tv({
 		slots: {
 			list: "flex flex-col divide-y divide-border-default overflow-hidden rounded-md border border-border-default bg-background-subtle dark:divide-border-disabled dark:bg-background-default",
-			// the whole card is the link to the workflow
-			card: "flex flex-col gap-1.5 px-sm py-2.5 no-underline hover:bg-background-default hover:no-underline dark:hover:bg-background-subtle",
+			// a click anywhere on the card follows the workflow name, its one link
+			card: "flex flex-col gap-1.5 px-sm py-2.5 hover:bg-background-default dark:hover:bg-background-subtle",
 			// the step rows are buttons, and a button can't nest inside the card element
 			// itself, so the active card's chrome moves to this wrapper and the header
 			// shrinks down to just its own area
 			wrapper: "bg-background-default dark:bg-background-subtle",
-			header: "flex w-full cursor-pointer flex-col gap-1.5 px-sm py-2.5 text-left no-underline hover:no-underline",
+			header: "flex w-full cursor-pointer flex-col gap-1.5 px-sm py-2.5 text-left select-none",
 			divider: "border-t border-border-default dark:border-border-disabled",
 			top: "flex items-center justify-between gap-sm",
 			name: "truncate font-medium text-foreground-default",
@@ -28,6 +28,8 @@
 	import type { Snippet } from "svelte";
 	import { resolve } from "$app/paths";
 	import { navigating, page } from "$app/state";
+	import RowLink from "#lib/components/ui/RowLink.svelte";
+	import { clickableRow, rowLink } from "#lib/components/ui/clickableRow.ts";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import { formatDuration } from "#lib/format.ts";
 	import type { WorkflowSummary } from "#lib/components/repo/types.ts";
@@ -73,9 +75,15 @@
 	const toggle = () => (choice = { name: target, open: !expanded });
 </script>
 
-{#snippet cardBody(workflow: WorkflowSummary)}
+{#snippet cardBody(workflow: WorkflowSummary, link: boolean)}
 	<div class={classes().top()}>
-		<span class={classes().name()} title={workflow.name}>{workflow.name}</span>
+		{#if link}
+			<RowLink href={href(workflow.name)} class={classes().name()} title={workflow.name}
+				>{workflow.name}</RowLink
+			>
+		{:else}
+			<span class={classes().name()} title={workflow.name}>{workflow.name}</span>
+		{/if}
 		<TimeAgo
 			value={workflow.startedAt ?? workflow.finishedAt ?? createdAt}
 			class={classes().age()}
@@ -103,7 +111,7 @@
 					aria-controls={railId}
 					onclick={toggle}
 				>
-					{@render cardBody(workflow)}
+					{@render cardBody(workflow, false)}
 				</button>
 				{#if workflow.name === active && activeExtra}
 					<div
@@ -121,9 +129,9 @@
 				{/if}
 			</div>
 		{:else}
-			<a href={href(workflow.name)} class={classes().card()}>
-				{@render cardBody(workflow)}
-			</a>
+			<div class={clickableRow({ hover: "none", class: classes().card() })} {@attach rowLink}>
+				{@render cardBody(workflow, true)}
+			</div>
 		{/if}
 	{/each}
 </div>
