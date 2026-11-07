@@ -676,16 +676,32 @@
 		await goto(pullsBase);
 	};
 
+	// set while the record is written: a second click then would write with a stale cid
+	let writingStatus = false;
+
+	// the state flips at once and flips back if the write fails
 	const setStatus = createAction(async (state: TicketState) => {
 		const agent = auth.agent;
 		if (!agent) return;
-		const saved = await setTicketState(agent, knot, cobRefOf(pull), state);
+		const previous = pull.state;
+		pull = { ...pull, state };
+		writingStatus = true;
+		const saved = await setTicketState(agent, knot, cobRefOf(pull), state)
+			.catch((cause: unknown) => {
+				pull = { ...pull, state: previous };
+				throw cause;
+			})
+			.finally(() => (writingStatus = false));
+		// take the cid before bobbin catches up
+		pull = { ...pull, cid: saved.cid };
 		if (data.publicConfig?.bobbinUrl) {
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
 		}
-		pull = { ...pull, state, cid: saved.cid };
 	});
+	const changeStatus = (state: TicketState) => {
+		if (!writingStatus) void setStatus.run(state);
+	};
 
 	const doMerge = createAction(async (style: "rebase" | "merge") => {
 		const agent = auth.agent;
@@ -1030,10 +1046,10 @@
 		canMerge={canPush && !!head && !(doMerge.cause instanceof StaleEditError)}
 		{canDeleteBranch}
 		branch={pull.source?.branch}
-		onChangeState={setStatus.run}
-		onMerge={(style) => (style === "manual" ? setStatus.run("completed") : doMerge.run(style))}
+		onChangeState={changeStatus}
+		onMerge={(style) => (style === "manual" ? changeStatus("completed") : doMerge.run(style))}
 		onDeleteBranch={deleteSourceBranch.run}
-		loading={setStatus.loading || doMerge.loading || deleteSourceBranch.loading}
+		loading={doMerge.loading || deleteSourceBranch.loading}
 		error={setStatus.error ?? doMerge.error ?? deleteSourceBranch.error}
 	/>
 	<StaleReload cause={setStatus.cause ?? doMerge.cause} />
