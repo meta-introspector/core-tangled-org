@@ -22,6 +22,14 @@
 
 	// a thread the logged-in user owns, so the edit affordance shows
 	const myThread = { self: sampleComments.mine, replies: [] };
+	// an image renders far taller than its one line of source
+	const myTallThread = {
+		self: {
+			...sampleComments.mine,
+			body: `![screenshot](${location.origin}/og-image.png)\n\nLooks better now.`
+		},
+		replies: []
+	};
 
 	const moderated = (
 		comment: CommentView,
@@ -119,6 +127,31 @@
 		await expect(textarea).toHaveValue(sampleComments.mine.body);
 		await expect(canvas.getByRole("button", { name: "Save" })).toBeInTheDocument();
 		await expect(canvas.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+	}}
+/>
+
+<!-- the editor fills the height the rendered comment took, so the card doesn't jump -->
+<Story
+	name="Editing a tall comment"
+	args={{ thread: myTallThread }}
+	parameters={{ auth: true }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const card = canvas.getByTestId("commentCard");
+		await waitFor(() =>
+			expect(canvas.getByRole("img", { name: "screenshot" }).offsetHeight).toBeGreaterThan(
+				100
+			)
+		);
+		const resting = card.offsetHeight;
+		await userEvent.click(
+			canvas.getByRole("button", {
+				name: /more actions for alice\.tngl\.sh's comment/i
+			})
+		);
+		await userEvent.click(await canvas.findByRole("menuitem", { name: "Edit comment" }));
+		await waitFor(() => canvas.getByPlaceholderText(/edit your comment/i));
+		await expect(card.offsetHeight).toBe(resting);
 	}}
 />
 

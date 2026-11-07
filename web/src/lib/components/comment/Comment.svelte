@@ -36,6 +36,7 @@
 
 <script lang="ts">
 	import type { Snippet } from "svelte";
+	import type { Attachment } from "svelte/attachments";
 	import type { Moderation } from "#lib/api/moderationLabels.ts";
 	import type { KnotOrigin } from "#lib/api/syntax.ts";
 	import TriangleAlert from "$icon/triangle-alert";
@@ -105,6 +106,19 @@
 		() => authorDid
 	);
 	const gate = $derived(sharedGate ?? ownGate);
+
+	let content = $state<HTMLElement>();
+	// the rendered comment's height, kept from before the editor swapped in
+	let restingHeight = 0;
+	const measure = (height: number) => {
+		if (!editor) restingHeight = height;
+	};
+	// grow the editor's field so the comment keeps its height instead of jumping
+	const fillRestingHeight: Attachment<HTMLElement> = (node) => {
+		const field = node.querySelector("textarea");
+		const missing = restingHeight - (content?.offsetHeight ?? 0);
+		if (field && missing > 0) field.style.height = `${field.offsetHeight + missing}px`;
+	};
 </script>
 
 {#if deleted && unloaded}
@@ -149,9 +163,9 @@
 				<div class={classes.actions()} class:invisible={!!editor}>{@render actions()}</div>
 			{/if}
 		</div>
-		<div class={classes.content()}>
+		<div bind:this={content} bind:offsetHeight={null, measure} class={classes.content()}>
 			{#if editor}
-				<div class={classes.editor()}>{@render editor()}</div>
+				<div class={classes.editor()} {@attach fillRestingHeight}>{@render editor()}</div>
 			{:else}
 				<Markup
 					source={body}
