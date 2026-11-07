@@ -1,9 +1,25 @@
 <script lang="ts">
+	import type { Snapshot } from "@sveltejs/kit";
 	import CodeSearchView from "#lib/components/search/CodeSearchView.svelte";
+	import type { CodeSearchSnapshot } from "#lib/components/search/codeSearch.svelte.ts";
 	import Card from "#lib/components/ui/Card.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 
 	let { data } = $props();
+
+	let view = $state<CodeSearchView>();
+	// Back can restore before the repo resolves and the view mounts, so hold the pages until it does
+	let saved = $state<CodeSearchSnapshot | null>(null);
+	$effect(() => {
+		if (!view || !saved) return;
+		view.snapshot.restore(saved);
+		saved = null;
+	});
+
+	export const snapshot: Snapshot<CodeSearchSnapshot | null> = {
+		capture: () => view?.snapshot.capture() ?? null,
+		restore: (pages) => (saved = pages)
+	};
 </script>
 
 <Pending>
@@ -18,6 +34,7 @@
 	{/snippet}
 	{@const repo = await data.repo}
 	<CodeSearchView
+		bind:this={view}
 		query={data.query}
 		repo={{
 			ownerHandle: repo.ownerHandle,
