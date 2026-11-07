@@ -108,12 +108,14 @@
 	</div>
 
 	<!-- in a grid the description and footer keep their space even when empty, so a card
-	     with nothing to show doesn't sit shorter than the ones around it -->
+	     with nothing to show doesn't sit shorter than the ones around it. the right gutter
+	     narrows from 6rem at a 24rem card to none at 18rem, so narrow ones like the topbar
+	     search keep their width -->
 	{#if layout === "card" && (repo.description || uniformHeight)}
 		<p
 			data-vt="fade"
 			class={[
-				"line-clamp-2 pr-24 typography-paragraph-small text-foreground-muted",
+				"line-clamp-2 pr-[clamp(0rem,100%-18rem,6rem)] typography-paragraph-small text-foreground-muted",
 				uniformHeight && "min-h-[2lh]"
 			]}
 		>
