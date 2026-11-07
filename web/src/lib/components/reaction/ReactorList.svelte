@@ -1,4 +1,8 @@
 <script lang="ts">
+	import { resolve } from "$app/paths";
+	import { profileIdentifier } from "#lib/api/identity.ts";
+	import RowLink from "#lib/components/ui/RowLink.svelte";
+	import { clickableRow, rowLink } from "#lib/components/ui/clickableRow.ts";
 	import type { ReactionGroup } from "#lib/components/reaction/reactions.ts";
 	import { formatCount } from "#lib/format.ts";
 	import Separator from "#lib/components/ui/Separator.svelte";
@@ -21,7 +25,17 @@
 			</p>
 			<ul class="flex flex-col">
 				{#each reaction.users as user, index (`${user.did}-${index}`)}
-					<li><User did={user.did} handle={user.handle} link class="w-full py-xs" /></li>
+					<li
+						class={clickableRow({ class: "-mx-xs flex rounded-md px-xs py-xs" })}
+						{@attach rowLink}
+					>
+						<RowLink
+							href={resolve(`/${profileIdentifier(user.handle, user.did)}` as "/")}
+							class="flex min-w-0"
+						>
+							<User did={user.did} handle={user.handle} />
+						</RowLink>
+					</li>
 				{/each}
 			</ul>
 		</section>
