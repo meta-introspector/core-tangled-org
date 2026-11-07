@@ -110,45 +110,48 @@
 			<VouchAvatar did={comment.authorDid} handle={comment.authorHandle} size="large" />
 		</ProfilePopover>
 	</div>
-	<div class="flex min-w-0 flex-wrap items-center gap-x-xs gap-y-2xs">
-		<!-- User pins its own `text-foreground-default`, so the dimmed state has to say so -->
-		<ProfilePopover identifier={comment.authorDid}>
-			<User
-				did={comment.authorDid}
-				handle={comment.authorHandle}
-				link
-				showImage={false}
-				handleClass="font-semibold"
-				class={active ? undefined : "text-foreground-subtle"}
-			/>
-		</ProfilePopover>
-		{#if comment.embed}
-			<span class="inline-flex shrink-0 items-center gap-2xs">
-				<span class="text-foreground-subtle" aria-hidden="true">@</span>
-				<Tag
-					class="py-2xs typography-monospace-small font-normal {active
-						? ''
-						: 'text-foreground-subtle'}"
-					>{comment.embed.change?.slice(0, 8) ?? comment.embed.commit.slice(0, 8)}</Tag
-				>
-			</span>
-		{/if}
-		<a
-			id="comment-{comment.rkey}"
-			href="#comment-{comment.rkey}"
-			class="shrink-0 no-underline hover:underline {active
-				? 'text-foreground-muted'
-				: 'text-foreground-subtle'}"
-		>
-			{#if comment.editedAt && !comment.deleted}
-				Edited <TimeAgo value={comment.editedAt} />
-			{:else}
-				<TimeAgo value={comment.createdAt} />
+	<div class="flex min-w-0 items-start gap-x-xs">
+		<div class="flex min-h-6 min-w-0 flex-1 flex-wrap items-center gap-x-xs gap-y-2xs">
+			<!-- User pins its own `text-foreground-default`, so the dimmed state has to say so -->
+			<ProfilePopover identifier={comment.authorDid}>
+				<User
+					did={comment.authorDid}
+					handle={comment.authorHandle}
+					link
+					showImage={false}
+					handleClass="font-semibold"
+					class={active ? undefined : "text-foreground-subtle"}
+				/>
+			</ProfilePopover>
+			{#if comment.embed}
+				<span class="inline-flex shrink-0 items-center gap-2xs">
+					<span class="text-foreground-subtle" aria-hidden="true">@</span>
+					<Tag
+						class="py-2xs typography-monospace-small font-normal {active
+							? ''
+							: 'text-foreground-subtle'}"
+						>{comment.embed.change?.slice(0, 8) ??
+							comment.embed.commit.slice(0, 8)}</Tag
+					>
+				</span>
 			{/if}
-		</a>
+			<a
+				id="comment-{comment.rkey}"
+				href="#comment-{comment.rkey}"
+				class="shrink-0 no-underline hover:underline {active
+					? 'text-foreground-muted'
+					: 'text-foreground-subtle'}"
+			>
+				{#if comment.editedAt && !comment.deleted}
+					Edited <TimeAgo value={comment.editedAt} />
+				{:else}
+					<TimeAgo value={comment.createdAt} />
+				{/if}
+			</a>
+		</div>
 		{#if !comment.deleted}
 			<div
-				class="ml-auto flex shrink-0 items-center gap-3xs text-foreground-muted opacity-0 transition group-hover:opacity-100 focus-within:opacity-100"
+				class="flex shrink-0 items-center gap-3xs text-foreground-muted transition pointer-fine:opacity-0 pointer-fine:group-hover:opacity-100 pointer-fine:focus-within:opacity-100"
 			>
 				{#if currentUser}
 					<ReactionPicker

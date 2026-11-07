@@ -5,8 +5,9 @@
 		slots: {
 			root: "grid grid-cols-[auto_minmax(0,1fr)] gap-x-1.5",
 			avatar: "row-span-2 self-start",
-			meta: "flex flex-wrap items-center gap-xs text-foreground-muted",
-			actions: "ml-auto shrink-0",
+			meta: "flex min-w-0 items-start gap-xs text-foreground-muted",
+			byline: "flex min-h-6 min-w-0 flex-1 flex-wrap items-center gap-x-xs gap-y-2xs",
+			actions: "shrink-0",
 			content: "col-start-2",
 			editor: "mt-2xs",
 			markup: "markup mt-2xs",
@@ -144,20 +145,22 @@
 			</ProfilePopover>
 		</div>
 		<div class={classes.meta()}>
-			<ProfilePopover identifier={authorDid}>
-				<User
-					handle={authorHandle}
-					did={authorDid}
-					showImage={false}
-					link
-					handleClass="font-semibold"
-				/>
-			</ProfilePopover>
-			{#if anchorId}
-				<Link fragment={anchorId} variant="inherit"><TimeAgo value={createdAt} /></Link>
-			{:else}
-				<TimeAgo value={createdAt} />
-			{/if}
+			<div class={classes.byline()}>
+				<ProfilePopover identifier={authorDid}>
+					<User
+						handle={authorHandle}
+						did={authorDid}
+						showImage={false}
+						link
+						handleClass="font-semibold"
+					/>
+				</ProfilePopover>
+				{#if anchorId}
+					<Link fragment={anchorId} variant="inherit"><TimeAgo value={createdAt} /></Link>
+				{:else}
+					<TimeAgo value={createdAt} />
+				{/if}
+			</div>
 			{#if actions}
 				<!-- kept mounted while editing so the row keeps its height (no header shift) -->
 				<div class={classes.actions()} class:invisible={!!editor}>{@render actions()}</div>
