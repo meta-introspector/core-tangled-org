@@ -68,11 +68,15 @@
 		<RepoSearchForm />
 	{/snippet}
 	{#snippet row(repo)}
+		{@const cards = listView.current === "cards"}
 		<RepoCard
 			{repo}
 			showOwner={false}
 			uniformHeight
-			layout={listView.current === "cards" ? "card" : "row"}
+			layout={cards ? "card" : "row"}
+			border={cards}
+			background={cards}
+			class={cards ? undefined : "rounded-none"}
 		/>
 	{/snippet}
 </PagedList>

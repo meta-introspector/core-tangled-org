@@ -49,6 +49,6 @@
 	key={(person) => person.did}
 >
 	{#snippet row(person)}
-		<FollowCard {person} border={true} />
+		<FollowCard {person} rounded={false} background />
 	{/snippet}
 </PagedList>

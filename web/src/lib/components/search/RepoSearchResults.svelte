@@ -62,6 +62,14 @@
 	emptyMessage={`No repositories match "${query}".`}
 >
 	{#snippet row(repo)}
-		<RepoCard {repo} uniformHeight layout={listView.current === "cards" ? "card" : "row"} />
+		{@const cards = listView.current === "cards"}
+		<RepoCard
+			{repo}
+			uniformHeight
+			layout={cards ? "card" : "row"}
+			border={cards}
+			background={cards}
+			class={cards ? undefined : "rounded-none"}
+		/>
 	{/snippet}
 </PagedList>

@@ -112,7 +112,7 @@
 			return transition;
 		}) as typeof document.startViewTransition;
 		try {
-			for (const name of ["List view", "Cards view"]) {
+			for (const name of ["Cards view", "List view"]) {
 				await userEvent.click(canvas.getByRole("radio", { name }));
 				await transitions.at(-1)!.finished;
 				const marks = skipped.at(-1)!;
@@ -121,7 +121,7 @@
 				expect(marks[29]).toBe(true);
 				expect(canvasElement.querySelectorAll("[data-vt-skip]")).toHaveLength(0);
 			}
-			expect(canvasElement.querySelector(".list-morph")).toHaveClass("grid");
+			expect(canvasElement.querySelector(".list-morph")).toHaveClass("divide-y");
 		} finally {
 			document.startViewTransition = original;
 		}
