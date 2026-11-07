@@ -79,7 +79,8 @@
 		<SettingsEmpty message="No deliveries yet" />
 	{:else}
 		<div class="flex justify-end">
-			<Button loading={deliveries.loading} onclick={deliveries.run}>Refresh deliveries</Button
+			<Button loading={deliveries.refreshing} onclick={() => deliveries.refresh()}
+				>Refresh deliveries</Button
 			>
 		</div>
 		<SettingsList padding="small">

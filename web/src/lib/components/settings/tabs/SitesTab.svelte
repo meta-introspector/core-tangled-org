@@ -61,7 +61,7 @@
 			const ctx = createAppviewClient({ apiUrl: url, agent });
 			await claimDomain(ctx, `${sub}.${sitesDomain}`);
 			subdomain = "";
-			await loaded.run();
+			await loaded.refresh();
 		},
 		(cause) => errMessage(cause, "Failed to claim domain.")
 	);
@@ -74,7 +74,7 @@
 			if (!agent || !url || !domain) return;
 			const ctx = createAppviewClient({ apiUrl: url, agent });
 			await releaseDomain(ctx, domain);
-			await loaded.run();
+			await loaded.refresh();
 		},
 		(cause) => errMessage(cause, "Failed to release domain.")
 	);
