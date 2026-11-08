@@ -1,4 +1,5 @@
 {
+  "git+https://tangled.org/james.dad.town/gengo?rev=8f775550b0ee86b4102ca5289d656eb0ac6f18db#gengo-language@0.14.3": "1hgkwx92vgm26yx83rrk91wjg23qmm46n8rs60c09wvlyd6731vz",
   "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#0.12.1": "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj",
   "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#jacquard-api@0.12.1": "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj",
   "git+https://tangled.org/oppi.li/jacquard?rev=bb32de36f1cc2727954fba6377e0433c391d34f3#jacquard-axum@0.12.1": "1v8f0k6ncydb6rqpmdkq3aaaljc136xllniap4ksx9qb17rl9bkj",

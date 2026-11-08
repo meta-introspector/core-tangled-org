@@ -2858,8 +2858,7 @@ dependencies = [
 [[package]]
 name = "gengo-language"
 version = "0.14.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b9f4ac35e0d9289625d1266dd236eca53fa8cb0450dea944fe3a99a85d664c82"
+source = "git+https://tangled.org/james.dad.town/gengo?rev=8f775550b0ee86b4102ca5289d656eb0ac6f18db#8f775550b0ee86b4102ca5289d656eb0ac6f18db"
 dependencies = [
  "glob",
  "indexmap",

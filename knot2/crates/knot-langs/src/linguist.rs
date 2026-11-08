@@ -77,6 +77,7 @@ fn language_group(name: &str) -> Option<&'static str> {
         "Cairo Zero" => Some("Cairo"),
         "CameLIGO" => Some("LigoLANG"),
         "ColdFusion CFC" => Some("ColdFusion"),
+        "Coq" => Some("Rocq Prover"),
         "Cylc" => Some("INI"),
         "ECLiPSe" => Some("Prolog"),
         "Easybuild" => Some("Python"),

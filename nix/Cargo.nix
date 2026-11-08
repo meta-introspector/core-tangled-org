@@ -4213,7 +4213,7 @@ rec {
           {
             name = "tokio";
             packageId = "tokio";
-            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "macros" "rt-multi-thread" ];
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "io-util" "macros" "net" "rt-multi-thread" ];
           }
           {
             name = "wiremock";
@@ -10000,7 +10000,12 @@ rec {
         crateName = "gengo-language";
         version = "0.14.3";
         edition = "2024";
-        sha256 = "10jccrfsi69szr2akpjh0k5shgx5xhvd4v96s4jrca6rw0ssrx5r";
+        workspace_member = null;
+        src = pkgs.fetchgit {
+          url = "https://tangled.org/james.dad.town/gengo";
+          rev = "8f775550b0ee86b4102ca5289d656eb0ac6f18db";
+          sha256 = "1hgkwx92vgm26yx83rrk91wjg23qmm46n8rs60c09wvlyd6731vz";
+        };
         libName = "gengo_language";
         dependencies = [
           {
