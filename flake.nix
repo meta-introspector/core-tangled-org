@@ -653,7 +653,12 @@
         program =
           (pkgs.writeShellApplication {
             name = "cargo-nix";
-            runtimeInputs = [pkgs.crate2nix pkgs.git fenix.packages.${system}.stable.cargo];
+            runtimeInputs = [
+              pkgs.crate2nix
+              pkgs.git
+              fenix.packages.${system}.stable.cargo
+              fenix.packages.${system}.stable.rustc
+            ];
             text = ''
               cd "$(git rev-parse --show-toplevel)"
               crate2nix generate -f ./Cargo.toml -o ./nix/Cargo.nix -h ./nix/crate-hashes.json
