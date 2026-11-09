@@ -18,6 +18,8 @@ export interface Starrer {
 
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
+	const handle = decodeURIComponent(event.params.handle ?? "");
+	const name = decodeURIComponent(event.params.repo ?? "");
 	const repo = Promise.resolve(parent.repo);
 	const page = pageParam(event.url);
 	const offset = offsetFor(page, LIMIT);
@@ -34,7 +36,8 @@ export const load: PageLoad = async (event) => {
 		return listStars(ctx, repoDid, { limit: LIMIT, offset }).catch(() => null);
 	});
 
-	const pages = resultPromise.then((res) => pageCount(res?.total ?? 0, LIMIT));
+	const total = resultPromise.then((res) => res?.total ?? 0);
+	const pages = total.then((count) => pageCount(count, LIMIT));
 
 	const starrers = resultPromise.then(async (result) => {
 		const items = result?.items ?? [];
@@ -49,7 +52,9 @@ export const load: PageLoad = async (event) => {
 	});
 
 	return settle({
+		meta: { title: `Stargazers · ${handle}/${name}` },
 		page,
+		total: stream(total),
 		pageCount: stream(pages),
 		starrers: stream(starrers)
 	});

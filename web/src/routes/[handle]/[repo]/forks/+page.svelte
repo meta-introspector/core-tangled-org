@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { page } from "$app/state";
+	import GitFork from "$icon/git-fork";
+	import PanelHeader from "#lib/components/repo/PanelHeader.svelte";
 	import ForkList from "#lib/components/repo/ForkList.svelte";
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
@@ -17,10 +19,17 @@
 			<Bones capture={bonesForkListSkeletonFixture} />
 		{/snippet}
 		{@const forks = await data.forks}
+		<h2 class="p-md">
+			<PanelHeader title="Forks" icon={GitFork} count={await data.total} />
+		</h2>
 		{#if forks.length === 0}
-			<EmptyState message="No forks yet." border={false} />
+			<EmptyState
+				message="No forks yet."
+				border={false}
+				class="border-t border-border-default"
+			/>
 		{:else}
-			<ForkList {forks} />
+			<ForkList {forks} class="border-t border-border-default" />
 		{/if}
 	</Pending>
 

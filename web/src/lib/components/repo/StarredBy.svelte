@@ -12,6 +12,6 @@
 	let { did, handle, createdAt }: Props = $props();
 </script>
 
-<div class={clickableRow({ class: "p-sm defer-render-20" })} {@attach rowLink}>
+<div class={clickableRow({ class: "px-md py-sm defer-render-20" })} {@attach rowLink}>
 	<StarredByContent {did} {handle} {createdAt} />
 </div>

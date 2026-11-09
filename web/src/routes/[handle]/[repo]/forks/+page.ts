@@ -26,6 +26,7 @@ export const load: PageLoad = async (event) => {
 	return settle({
 		meta: { title: `Forks · ${handle}/${name}` },
 		page,
+		total: stream(result.then((res) => res?.total ?? 0)),
 		pageCount: stream(result.then((res) => pageCount(res?.total ?? 0, LIMIT))),
 		forks: stream(result.then((res) => res?.items ?? []))
 	});
