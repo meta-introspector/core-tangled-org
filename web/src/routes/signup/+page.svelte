@@ -224,7 +224,7 @@
 					</Button>
 				</Tooltip>
 				<p
-					class="flex items-center gap-2xs typography-paragraph-small text-foreground-subtle"
+					class="flex items-center gap-2xs typography-paragraph-small text-foreground-muted"
 				>
 					Already have an account?
 					<Button variant="ghost" size="small" href={appPath("/login")}>Sign in</Button>
