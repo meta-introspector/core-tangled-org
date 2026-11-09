@@ -100,7 +100,7 @@ func TestPipelineEnvVars_PullRequest(t *testing.T) {
 	tr := &workflow.TriggerMetadata{
 		Kind: string(workflow.TriggerKindPullRequest),
 		PullRequest: &workflow.PullRequestTriggerData{
-			Pull: new(`at://did:plc:boltless/org.tangled.track.ticket/1234`),
+			Pull:         new(`at://did:plc:boltless/org.tangled.track.ticket/1234`),
 			SourceBranch: "feature-branch",
 			TargetBranch: "main",
 			SourceSha:    "pr-sha-789",

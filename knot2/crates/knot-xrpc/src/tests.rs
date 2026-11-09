@@ -5424,7 +5424,11 @@ mod fork_endpoints {
         let upstream =
             Repo::create_with_format(&upstream_path, knot_types::ObjectFormat::SHA1).unwrap();
         upstream
-            .set_head(&main_ref().branch_name().expect("main becomes a branch name"))
+            .set_head(
+                &main_ref()
+                    .branch_name()
+                    .expect("main becomes a branch name"),
+            )
             .unwrap();
         advance(&upstream, &main_ref(), "reef.txt", "kelp forest\n", 1_000);
         let tip = advance(&upstream, &main_ref(), "tide.txt", "rock pool\n", 1_001);
