@@ -1894,7 +1894,7 @@ mod tests {
         std::fs::write(repo.path().join("HEAD"), b"ref: refs/atproto/commit\n").unwrap();
         assert!(
             repo.default_branch()
-                .is_err_and(|error| error.to_string().contains("follows no branch")),
+                .is_err_and(|error| error.to_string().contains("not tied to a branch")),
             "out-of-band state should be seen as corruption otherwise cloning would go all the way to HEAD"
         );
         assert!(!repo.has_valid_head().unwrap());
