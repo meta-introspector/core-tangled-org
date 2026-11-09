@@ -111,6 +111,7 @@
 	} from "#lib/motion/spring.ts";
 	import { revealWidth } from "#lib/motion/reveal.ts";
 	import { plural } from "#lib/format.ts";
+	import { LiveComments } from "#lib/live/comments.svelte.ts";
 
 	type PullViewData = PageData &
 		Exclude<Awaited<PageData["page"]>, { redirectTo: string }> & {
@@ -293,6 +294,30 @@
 			const change = mine?.changed[one.uri];
 			return change === null ? [] : [change ?? one];
 		});
+	});
+	LiveComments.follow({
+		get subjectUri() {
+			return data.uri;
+		},
+		get bobbinUrl() {
+			return data.publicConfig?.bobbinUrl;
+		},
+		get viewerDid() {
+			return auth.currentDid ?? undefined;
+		},
+		cidOf: (uri) => {
+			const shown = comments.find((comment) => comment.uri === uri);
+			return shown ? shown.cid : null;
+		},
+		upsert: ({ comment }) => {
+			const mine = ownLocal();
+			if (comments.some((shown) => shown.uri === comment.uri))
+				mine.changed[comment.uri] = comment;
+			else mine.added.push(comment);
+		},
+		remove: (uri) => {
+			ownLocal().changed[uri] = null;
+		}
 	});
 	const olderCursor = $derived(
 		local.pull === data.uri && local.cursor !== undefined ? local.cursor : data.commentsCursor

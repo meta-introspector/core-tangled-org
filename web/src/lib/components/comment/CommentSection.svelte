@@ -15,6 +15,7 @@
 		type ThreadInput
 	} from "#lib/components/comment/comments.ts";
 	import type { MarkupContext } from "#lib/markup/paths.ts";
+	import { LiveComments } from "#lib/live/comments.svelte.ts";
 
 	interface Props {
 		comments: CommentPage;
@@ -39,15 +40,38 @@
 	const auth = getAuth();
 
 	const threads = $derived(threadsOf(comments));
+	// a live comment can land before the write that made it returns
+	const shown = (uri: string) => comments.inputs.find(({ comment }) => comment.uri === uri);
 	const onsubmitted = (submitted: ThreadInput) => {
-		comments = withComment(comments, submitted);
+		comments = shown(submitted.comment.uri)
+			? withEdited(comments, submitted)
+			: withComment(comments, submitted);
 	};
 	const onedited = (edited: ThreadInput) => {
 		comments = withEdited(comments, edited);
 	};
 	const ondeleted = (uri: string) => {
-		comments = withRemoved(comments, uri);
+		const input = shown(uri);
+		if (input && !input.comment.deleted) comments = withRemoved(comments, uri);
 	};
+
+	LiveComments.follow({
+		get subjectUri() {
+			return subjectUri;
+		},
+		get bobbinUrl() {
+			return bobbinUrl;
+		},
+		get viewerDid() {
+			return auth.currentDid ?? undefined;
+		},
+		cidOf: (uri) => {
+			const input = shown(uri);
+			return input && !input.comment.deleted ? input.comment.cid : null;
+		},
+		upsert: onsubmitted,
+		remove: ondeleted
+	});
 </script>
 
 <div class={["flex flex-col gap-md", className]}>
