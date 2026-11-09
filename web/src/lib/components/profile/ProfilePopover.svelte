@@ -2,6 +2,7 @@
 	import type { Snippet } from "svelte";
 	import { prefersReducedMotion } from "svelte/motion";
 	import { resolve } from "$app/paths";
+	import ArrowUpRight from "$icon/arrow-up-right";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Hovercard from "#lib/components/ui/Hovercard.svelte";
 	import VouchAvatar from "#lib/components/profile/VouchAvatar.svelte";
@@ -136,7 +137,14 @@
 							</p>
 						{/if}
 					</div>
-					<Button href={resolve(`/${cardPath}` as "/")} size="small" class="shrink-0">
+					<Button
+						href={resolve(`/${cardPath}` as "/")}
+						variant="ghost"
+						size="small"
+						icon={ArrowUpRight}
+						iconSide="right"
+						class="-mr-1 shrink-0 text-foreground-muted hover:text-foreground-default"
+					>
 						View profile
 					</Button>
 				</div>
