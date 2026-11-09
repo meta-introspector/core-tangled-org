@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use knot_cob::{Change, ChangePayload, Checkpoint, CobStore, Evaluate};
 use knot_cobs::{
     CollaboratorsChange, CollaboratorsCob, Effect, Entry, Grant, GrantChange, GrantList, Policy,
-    Registration, Registry, RegistryChange, Rename, RepoRef, RepoRegistryCob, Spindle,
+    Publish, Registration, Registry, RegistryChange, Rename, RepoRef, RepoRegistryCob, Spindle,
 };
 use knot_types::{
     AccountDid, ChangeId, ClonePath, CobId, ContributionPolicy, OfferedKey, OwnerDid, RepoDid,
@@ -754,15 +754,18 @@ impl RegistryProjection {
                     .inspect_err(|_| self.coverage.set(Coverage::Warming))?;
                 let decoded = decode_delta::<RegistryChange>(&delta.changes)
                     .inspect_err(|_| self.coverage.set(Coverage::Warming))?;
-                let registered = decoded.iter().filter_map(|change| match change {
-                    RegistryChange::Register(registration) => Some(registration.repo.clone()),
-                    RegistryChange::Rename(_)
-                    | RegistryChange::Deregister(_)
-                    | RegistryChange::SetPolicy(_)
-                    | RegistryChange::Retired(_)
-                    | RegistryChange::SetSpindle(_) => None,
-                });
-                let mut touched: Vec<RepoDid> = registered.collect();
+                let mut touched: Vec<RepoDid> = decoded
+                    .iter()
+                    .filter_map(|change| match change {
+                        RegistryChange::Register(registration) => Some(registration.repo.clone()),
+                        RegistryChange::Publish(change) => Some(change.repo.clone()),
+                        RegistryChange::Rename(_)
+                        | RegistryChange::Deregister(_)
+                        | RegistryChange::SetPolicy(_)
+                        | RegistryChange::Retired(_)
+                        | RegistryChange::SetSpindle(_) => None,
+                    })
+                    .collect();
                 let displaced = self.apply_delta(interner, decoded);
                 touched.extend(displaced.iter().map(|repo| interner.resolve_repo(*repo)));
                 *tip = Some(delta.tip);
@@ -850,6 +853,7 @@ impl RegistryProjection {
                 RegistryChange::SetSpindle(change) => {
                     self.apply_spindle(interner, change, displaced)
                 }
+                RegistryChange::Publish(change) => self.apply_publish(interner, change, displaced),
             })
     }
 
@@ -958,6 +962,34 @@ impl RegistryProjection {
                 owner = %change.owner,
                 policy = %change.policy,
                 "contribution policy change names repository registry doesn't have under that owner. Its policy stays put"
+            );
+        }
+        displaced
+    }
+
+    fn apply_publish(
+        &self,
+        interner: &Interner,
+        change: Publish,
+        displaced: Vec<RepoKey>,
+    ) -> Vec<RepoKey> {
+        let repo = interner.intern_repo(&change.repo);
+        let owner = interner.intern_owner(&change.owner);
+        let applied = self
+            .records
+            .update_sync(&repo, |_, slot| {
+                let owner_match = slot.owner == owner;
+                if owner_match {
+                    slot.visibility = Visibility::Public;
+                }
+                owner_match
+            })
+            .unwrap_or(false);
+        if !applied {
+            tracing::warn!(
+                repo = %change.repo,
+                owner = %change.owner,
+                "publish names a repository the registry doesn't have under that owner, so it stays as it was"
             );
         }
         displaced

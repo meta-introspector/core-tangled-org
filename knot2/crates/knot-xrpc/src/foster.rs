@@ -865,6 +865,7 @@ async fn foster_repo<H: HttpTransport, C: Clock>(
         website: None,
         topics: None,
         source: None,
+        visibility: None,
     };
     crate::repos::seed_repo(
         state,

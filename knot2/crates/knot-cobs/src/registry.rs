@@ -186,6 +186,12 @@ pub struct Spindle {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Publish {
+    pub owner: OwnerDid,
+    pub repo: RepoDid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rename {
     pub owner: OwnerDid,
     pub rkey: RepoRkey,
@@ -216,6 +222,7 @@ pub enum RegistryChange {
     SetPolicy(Policy),
     Retired(Retired),
     SetSpindle(Spindle),
+    Publish(Publish),
 }
 
 impl ChangePayload for RegistryChange {
@@ -373,6 +380,14 @@ impl Registry {
         self
     }
 
+    // the policy stays collaborators, the owner can open it up once the repo is public
+    fn publish(mut self, change: Publish) -> Self {
+        if let Some(record) = self.owned_record_mut(&change.repo, &change.owner) {
+            record.visibility = Visibility::Public;
+        }
+        self
+    }
+
     fn steal_alias(mut self, owner: &OwnerDid, rkey: &RepoRkey, target: &RepoDid) -> Self {
         match self.resolve(owner, rkey).cloned() {
             Some(holder) if holder != *target => {
@@ -427,6 +442,7 @@ impl Evaluate for RepoRegistryCob {
             RegistryChange::SetPolicy(policy) => state.set_policy(policy),
             RegistryChange::Retired(change) => state.retire(change),
             RegistryChange::SetSpindle(spindle) => state.set_spindle(spindle),
+            RegistryChange::Publish(change) => state.publish(change),
         }
     }
 }
@@ -660,6 +676,27 @@ pub fn set_repo_spindle(
             let record = owned_record(registry, &change.repo, &change.owner)?;
             Ok((record.spindle != change.spindle)
                 .then(|| RegistryChange::SetSpindle(change.clone())))
+        },
+    )
+}
+
+pub fn publish_repo(
+    store: &CobStore,
+    home: &CobHome,
+    object: CobId,
+    change: Publish,
+    signer: &dyn Signer,
+    timestamp: UnixSeconds,
+) -> Result<Option<ChangeId>, RegistryError> {
+    store.update_maybe_checkpointed::<RepoRegistryCob, RegistryError>(
+        home,
+        object,
+        signer,
+        timestamp,
+        |registry| {
+            let record = owned_record(registry, &change.repo, &change.owner)?;
+            Ok((record.visibility == Visibility::Private)
+                .then(|| RegistryChange::Publish(change.clone())))
         },
     )
 }
@@ -984,6 +1021,32 @@ mod tests {
             state.record_of(&repo("squid")).unwrap().policy,
             ContributionPolicy::Collaborators
         );
+    }
+
+    #[test]
+    fn publishing_opens_only_the_owners_private_repo_and_keeps_its_policy() {
+        let RegistryChange::Register(plain) = register("nel", "anemone", "squid", 5) else {
+            unreachable!()
+        };
+        let publish = |by: &str| {
+            RegistryChange::Publish(Publish {
+                owner: owner(by),
+                repo: repo("squid"),
+            })
+        };
+        let private = RegistryChange::Register(plain.with_visibility(Visibility::Private));
+        let state = fold(vec![private.clone(), publish("olaren")]);
+        assert_eq!(
+            state.record_of(&repo("squid")).unwrap().visibility,
+            Visibility::Private,
+            "someone else's publish leaves the repo private"
+        );
+        let state = fold(vec![private, publish("nel")]);
+        let record = state.record_of(&repo("squid")).unwrap();
+        assert_eq!(record.visibility, Visibility::Public);
+        assert_eq!(record.policy, ContributionPolicy::Collaborators);
+        let bytes = serde_ipld_dagcbor::to_vec(&publish("nel")).unwrap();
+        assert_eq!(RegistryChange::decode(&bytes).unwrap(), publish("nel"));
     }
 
     #[test]

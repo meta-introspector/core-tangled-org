@@ -48,7 +48,7 @@ use knot_types::{
     AccountDid, AtUri, Blocked, BranchName, ChangeId, CobId, ContributionPermission,
     ContributionPolicy, Decision, MstKey, Oid, OwnerDid, RecordAddress, RecordBody, RecordCid,
     RecordCollection, RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, SubjectNumber, Syncers,
-    Tid, TypeName, UnixSeconds,
+    Tid, TypeName, UnixMicros, UnixSeconds, Visibility,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -2878,6 +2878,8 @@ struct ManifestDraft {
     source: Option<ManifestSource>,
     #[serde(rename = "contributionPolicy", default)]
     contribution_policy: Option<ContributionPolicy>,
+    #[serde(default)]
+    visibility: Option<Visibility>,
     #[serde(rename = "createdAt")]
     _created_at: serde::de::IgnoredAny,
     #[serde(rename = "x-tngl-editor", default)]
@@ -2936,6 +2938,7 @@ struct ManifestEffects {
     rename: Option<(RepoRkey, RepoName)>,
     policy: Option<ContributionPolicy>,
     spindle: Option<Option<ServiceDid>>,
+    publish: bool,
 }
 
 struct ManifestPlan {
@@ -3001,6 +3004,21 @@ fn manifest_plan<H: HttpTransport, C: Clock>(
         (old, Some(new)) if old != Some(new) => effects.policy = Some(new),
         _ => {}
     }
+    let visibility = ready(ledger.state.index.visibility_of(ledger.repo()), "registry")?;
+    match (visibility.unwrap_or_default(), draft.visibility) {
+        (Visibility::Private, None) => {
+            return Err(XrpcError::invalid_request(
+                "a private repo's manifest has to say its visibility, and setting it to public publishes the repo",
+            ));
+        }
+        (Visibility::Private, Some(Visibility::Public)) => effects.publish = true,
+        (Visibility::Public, Some(Visibility::Private)) => {
+            return Err(XrpcError::invalid_request(
+                "a public repo can't be made private because its data is already out on the firehose",
+            ));
+        }
+        _ => {}
+    }
     let record = ManifestRecord::new(
         stored.declaration.owner.clone(),
         draft.declaration.name.clone(),
@@ -3011,6 +3029,7 @@ fn manifest_plan<H: HttpTransport, C: Clock>(
             topics: draft.topics,
             source: draft.source,
             contribution_policy: draft.contribution_policy,
+            visibility: draft.visibility,
         },
         live.created_at(),
         cx.actor().clone(),
@@ -3020,7 +3039,10 @@ fn manifest_plan<H: HttpTransport, C: Clock>(
     if live.version() == Some(produces) && from == produces {
         return Ok(ManifestPlan {
             reply: Some(wrote(ledger.repo(), address, produces, &ledger.head()?)),
-            effects: ManifestEffects::default(),
+            effects: ManifestEffects {
+                publish: effects.publish,
+                ..ManifestEffects::default()
+            },
             object,
             from,
             record,
@@ -3088,12 +3110,17 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
             record,
         } = plan;
         if let Some(reply) = reply {
+            // a publish that died after writing the manifest still has to flip on the retry
+            if effects.publish {
+                go_public(&ledger, &cx, &meta, &home)?;
+            }
             return Ok(reply);
         }
         let ManifestEffects {
             rename,
             policy,
             spindle,
+            publish,
         } = effects;
         if rename.is_some() || policy.is_some() || spindle.is_some() {
             let owner = match state.index.owner_of(&repo) {
@@ -3156,6 +3183,9 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
                 body: &record,
             },
         )?;
+        if publish {
+            go_public(&ledger, &cx, &meta, &home)?;
+        }
         state.index.refresh_registry().map_err(|error| {
             XrpcError::internal(format!(
                 "repo {repo} took new settings but registry projection refresh failed: {error}"
@@ -3165,6 +3195,58 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
     })
     .await?;
     Ok(Json(written).into_response())
+}
+
+// has to run after the manifest write so the syncers hear the flip as a private write first
+fn go_public<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    cx: &WriteContext<'_>,
+    meta: &Repo,
+    home: &CobHome,
+) -> Result<(), XrpcError> {
+    let repo = ledger.repo();
+    let index = &ledger.state.index;
+    let owner = ready(index.owner_of(repo), "registry")?
+        .ok_or_else(|| XrpcError::not_found("no such repository on this knot"))?;
+    let listed = index.syncers_of(repo).ready_or_default();
+    crate::repos::publish_in_registry(meta, home, owner, repo, ledger.signer, ledger.now)?;
+    index.refresh_registry().map_err(|error| {
+        XrpcError::internal(format!(
+            "repo {repo} went public but registry projection refresh failed: {error}"
+        ))
+    })?;
+    let tip = chain::tip(ledger.git)?;
+    // the private chain never moved the public log, so its revs can sit above the next seq
+    if let Some(tip) = &tip {
+        ledger
+            .state
+            .firehose
+            .raise_floor(UnixMicros::new(tip.rev.timestamp()));
+    }
+    let feed = crate::firehose::feed_of(ledger.state, repo);
+    feed.reserve_birth().announce(repo, ledger.now);
+    if let Some(tip) = tip {
+        let commit = chain::raw_commit_bytes(ledger.git, tip.git)?;
+        feed.publish_sync(repo, &tip.rev, &commit, ledger.now);
+    }
+    let address = syncers_address();
+    let (object, live) = standing(ledger, &address)?;
+    let from = live
+        .version()
+        .ok_or_else(|| XrpcError::internal("The live syncer list is missing its version"))?;
+    let change: SyncerListChange = SocialChange::Erase {
+        erasure: Erasure {
+            author: cx.actor().clone(),
+            from,
+            erased_at: ledger.now,
+        },
+    };
+    ledger.write(cx, &address, change, Doing::Erase { object, from })?;
+    refresh_syncers(ledger)?;
+    for syncer in listed.iter() {
+        index.drop_lease(repo, syncer.did());
+    }
+    Ok(())
 }
 
 fn require_commit(

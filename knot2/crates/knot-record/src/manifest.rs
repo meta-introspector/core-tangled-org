@@ -4,7 +4,7 @@ use std::str::FromStr;
 use jacquard_common::deps::codegen::unicode_segmentation::UnicodeSegmentation;
 use knot_types::{
     AccountDid, ContributionPolicy, OwnerDid, RecordBody, RecordBodyError, RepoDid, RepoName,
-    ServiceDid, UnixSeconds,
+    ServiceDid, UnixSeconds, Visibility,
 };
 use serde::{Deserialize, Serialize, Serializer};
 use url::Url;
@@ -104,6 +104,7 @@ pub struct ManifestMeta {
     pub topics: Option<RepoTopics>,
     pub source: Option<ManifestSource>,
     pub contribution_policy: Option<ContributionPolicy>,
+    pub visibility: Option<Visibility>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -161,6 +162,8 @@ struct ManifestEncoding<'a> {
     source: &'a Option<ManifestSource>,
     #[serde(rename = "contributionPolicy", skip_serializing_if = "Option::is_none")]
     contribution_policy: Option<&'a ContributionPolicy>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    visibility: Option<Visibility>,
     #[serde(rename = "createdAt")]
     created_at: &'a CreatedAt,
     #[serde(rename = "x-tngl-editor")]
@@ -181,6 +184,7 @@ impl Serialize for ManifestRecord {
             topics: &self.meta.topics,
             source: &self.meta.source,
             contribution_policy: self.meta.contribution_policy.as_ref(),
+            visibility: self.meta.visibility,
             created_at: &self.created_at,
             editor: &self.editor,
         }

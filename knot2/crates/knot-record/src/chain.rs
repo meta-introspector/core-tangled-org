@@ -438,7 +438,7 @@ fn commit_blob(repo: &Repo, git_oid: Oid) -> Result<Commit<String>, ChainError> 
     Commit::<String>::from_cbor(&bytes).map_err(ChainError::from)
 }
 
-fn raw_commit_bytes(repo: &Repo, git_oid: Oid) -> Result<Vec<u8>, ChainError> {
+pub fn raw_commit_bytes(repo: &Repo, git_oid: Oid) -> Result<Vec<u8>, ChainError> {
     Ok(Vec::from(
         blob_in(repo.git(), &tree_of(repo, git_oid)?, COMMIT_BLOB)?
             .ok_or_else(|| ChainError::Malformed("chain commit is missing its commit blob".into()))?

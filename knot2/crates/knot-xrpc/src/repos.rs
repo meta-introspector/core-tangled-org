@@ -175,6 +175,7 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
         website: input.website,
         topics: input.topics,
         source: input.source,
+        visibility: input.private.then_some(Visibility::Private),
     };
 
     let owner = OwnerDid::from(actor.clone());
@@ -892,6 +893,32 @@ pub(crate) fn set_spindle_in_registry(
             owner,
             repo: repo.clone(),
             spindle,
+        },
+        signer,
+        now,
+    )
+    .map(|_| ())
+    .map_err(XrpcError::from)
+}
+
+pub(crate) fn publish_in_registry(
+    meta: &Repo,
+    home: &CobHome,
+    owner: OwnerDid,
+    repo: &RepoDid,
+    signer: &dyn Signer,
+    now: UnixSeconds,
+) -> Result<(), XrpcError> {
+    let store = CobStore::new(meta);
+    let object = registry_object(&store)?
+        .ok_or_else(|| XrpcError::not_found("no repositories are registered on this knot"))?;
+    knot_cobs::publish_repo(
+        &store,
+        home,
+        object,
+        knot_cobs::Publish {
+            owner,
+            repo: repo.clone(),
         },
         signer,
         now,
