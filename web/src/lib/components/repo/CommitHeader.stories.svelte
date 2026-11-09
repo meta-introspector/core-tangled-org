@@ -48,7 +48,7 @@
 	}: PlayContext<"canvas" | "canvasElement">) => {
 		await expect(
 			canvas.getAllByRole("button").map((b) => b.getAttribute("aria-label"))
-		).toEqual(["Copy SHA", "Copy change ID"]);
+		).toEqual(["Copy SHA 01234567", "Copy change ID kqpuwoxz"]);
 		await expect(canvas.getByText(/the appview shows the body directly/)).toBeVisible();
 		await expect(canvas.getByText(/it keeps line breaks too/)).toBeVisible();
 
@@ -66,6 +66,17 @@
 		await expect(canvas.getByText(/\(.*2026.*\)/)).toBeInTheDocument();
 
 		await expect(canvas.getByText("Change ID")).toBeVisible();
+
+		// the two ids sit together, the parent link comes last
+		const [commitRow, changeIdRow, parentRow] = ["Commit", "Change ID", "Parent"].map((title) =>
+			canvas.getByText(title)
+		);
+		await expect(
+			commitRow.compareDocumentPosition(changeIdRow) & Node.DOCUMENT_POSITION_FOLLOWING
+		).toBeTruthy();
+		await expect(
+			changeIdRow.compareDocumentPosition(parentRow) & Node.DOCUMENT_POSITION_FOLLOWING
+		).toBeTruthy();
 
 		// anchored so the commit's own hash doesn't match too
 		const parent = canvas.getByRole("link", { name: /^abcdef01/ });
@@ -87,7 +98,7 @@
 		await expect(canvas.queryByText("Change ID")).toBeNull();
 		await expect(
 			canvas.getAllByRole("button").map((b) => b.getAttribute("aria-label"))
-		).toEqual(["Copy SHA"]);
+		).toEqual(["Copy SHA abcdef01"]);
 	};
 
 	const namesStayWithoutMailto = async ({ canvas }: PlayContext) => {
