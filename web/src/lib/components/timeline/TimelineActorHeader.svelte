@@ -24,7 +24,8 @@
 		handle={actor.handle}
 		did={actor.did}
 		avatarCid={actor.avatarCid ?? null}
-		class="gap-[calc(var(--spacing-word)+1px)]"
+		link
+		class="mr-1 gap-[calc(var(--spacing-word)+1px)] text-foreground-default"
 	/>
 </ProfilePopover>
 <span>{verb}</span>

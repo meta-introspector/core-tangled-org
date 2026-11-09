@@ -65,12 +65,13 @@
 			<User
 				handle={who.handle}
 				did={who.did}
+				link
 				vouchBadge={who.did === authorDid}
 				class="max-w-full"
 			/>
 		</ProfilePopover>
 	{:else}
-		<User handle={who.handle} class="max-w-full" />
+		<User handle={who.handle} link class="max-w-full" />
 	{/if}
 {/snippet}
 
@@ -109,7 +110,7 @@
 		<div class="flex min-w-0 items-center gap-xs">
 			<span class="flex shrink-0"><TicketStatePill {isPull} {state} /></span>
 			<ProfilePopover identifier={authorDid} class="min-w-0">
-				<User handle={authorHandle} did={authorDid} vouchBadge class="max-w-full" />
+				<User handle={authorHandle} did={authorDid} link vouchBadge class="max-w-full" />
 			</ProfilePopover>
 			<TimeAgo value={createdAt} class="shrink-0 whitespace-nowrap text-foreground-subtle" />
 		</div>

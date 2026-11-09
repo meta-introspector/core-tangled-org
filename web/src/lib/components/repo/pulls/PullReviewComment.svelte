@@ -121,14 +121,13 @@
 	</div>
 	<div class="flex min-w-0 items-start gap-x-xs">
 		<div class="flex min-h-6 min-w-0 flex-1 flex-wrap items-center gap-x-xs gap-y-2xs">
-			<!-- User pins its own `text-foreground-default`, so the dimmed state has to say so -->
 			<ProfilePopover identifier={comment.authorDid}>
 				<User
 					did={comment.authorDid}
 					handle={comment.authorHandle}
 					showImage={false}
+					link
 					handleClass="font-semibold"
-					class={active ? undefined : "text-foreground-subtle"}
 				/>
 			</ProfilePopover>
 			{#if comment.embed}

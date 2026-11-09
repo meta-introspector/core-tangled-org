@@ -150,6 +150,7 @@
 						handle={authorHandle}
 						did={authorDid}
 						showImage={false}
+						link
 						handleClass="font-semibold"
 					/>
 				</ProfilePopover>
