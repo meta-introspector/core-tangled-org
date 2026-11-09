@@ -14,7 +14,8 @@
 </script>
 
 <script lang="ts" generics="T">
-	import { untrack, type Snippet } from "svelte";
+	import { untrack, type Component, type Snippet } from "svelte";
+	import type { SvelteHTMLElements } from "svelte/elements";
 	import Bones, { type BonesCapture } from "#lib/components/ui/Bones.svelte";
 	import Error from "#lib/components/ui/Error.svelte";
 	import Pagination from "#lib/components/ui/Pagination.svelte";
@@ -32,6 +33,8 @@
 		/** total items if known, so the last page's skeleton doesn't overshoot */
 		total?: number;
 		title?: string;
+		/** shown before the title; the switchable header has no room for it */
+		icon?: Component<SvelteHTMLElements["svg"]>;
 		emptyMessage: string;
 		listClass?: string;
 		switchable?: boolean;
@@ -46,6 +49,7 @@
 		rowCapture,
 		total,
 		title,
+		icon,
 		emptyMessage,
 		listClass = pagedListClass,
 		switchable = false,
@@ -88,13 +92,22 @@
 	<ListViewSwitch />
 {/snippet}
 
+{#snippet iconHeader()}
+	{@const Icon = icon!}
+	<h2 class="flex items-center gap-xs px-xs pb-md typography-paragraph-large font-medium">
+		<Icon class="size-4 shrink-0" aria-hidden="true" />
+		{title}
+	</h2>
+	{@render header?.()}
+{/snippet}
+
 <Section
-	{title}
+	title={icon && !switchable ? undefined : title}
 	empty={!loading && pager.items.length === 0}
 	{emptyMessage}
 	listClass={switchable ? switchableListClass[listView.current] : listClass}
 	actions={switchable ? actions : undefined}
-	{header}
+	header={icon && !switchable ? iconHeader : header}
 >
 	{#if loading}
 		<!-- the rows sit in the section's own grid, a second grid here would make them one cell -->

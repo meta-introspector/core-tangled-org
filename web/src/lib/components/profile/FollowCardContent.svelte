@@ -38,11 +38,11 @@
 <!-- a zero opens an empty list, so it stays plain text -->
 {#snippet count(value: number, label: string, href: string)}
 	{#if value > 0}
-		<Button href={resolve(href as "/")} variant="ghost" size="small" class="-mx-2xs px-2xs"
+		<Button href={resolve(href as "/")} variant="ghost" size="small" class="px-xs"
 			>{label}</Button
 		>
 	{:else}
-		<span>{label}</span>
+		<span class="px-xs">{label}</span>
 	{/if}
 {/snippet}
 
@@ -83,7 +83,7 @@
 					{person.description}
 				</p>
 			{/if}
-			<div class="my-xs flex max-w-full items-center gap-xs truncate text-foreground-subtle">
+			<div class="my-xs flex max-w-full items-center gap-2xs truncate text-foreground-subtle">
 				<Users class="size-3.5 shrink-0" />
 				{@render count(
 					followerCount.value,
