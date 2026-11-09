@@ -15,6 +15,13 @@ export class LiveSettings {
 		if (browser) this.load();
 	}
 
+	static problemWith(url: string): string | null {
+		const trimmed = url.trim();
+		if (trimmed === "") return null;
+		const protocol = URL.parse(trimmed)?.protocol;
+		return protocol === "wss:" || protocol === "ws:" ? null : "Use a ws:// or wss:// address.";
+	}
+
 	save(next: LiveChoice) {
 		this.enabled = next.enabled;
 		this.url = next.url.trim();

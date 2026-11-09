@@ -11,6 +11,7 @@
 	import Spool from "$icon/spool";
 	import Globe from "$icon/globe";
 	import Building2 from "$icon/building-2";
+	import SlidersHorizontal from "$icon/sliders-horizontal";
 
 	let { children } = $props();
 
@@ -32,7 +33,8 @@
 		},
 		{ id: "knots", label: "Knots", href: "/settings/knots", icon: Volleyball },
 		{ id: "spindles", label: "Spindles", href: "/settings/spindles", icon: Spool },
-		{ id: "sites", label: "Sites", href: "/settings/sites", icon: Globe }
+		{ id: "sites", label: "Sites", href: "/settings/sites", icon: Globe },
+		{ id: "advanced", label: "Advanced", href: "/settings/advanced", icon: SlidersHorizontal }
 	];
 
 	const segment = $derived(page.url.pathname.replace(/^\/settings\/?/, "").split("/")[0]);
