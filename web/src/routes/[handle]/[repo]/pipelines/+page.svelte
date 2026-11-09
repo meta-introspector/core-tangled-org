@@ -30,7 +30,6 @@
 				ownerHandle={repo.ownerHandle}
 				repoName={repo.name}
 				filter={data.filter}
-				total={data.total}
 			/>
 		{/snippet}
 
