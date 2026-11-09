@@ -100,9 +100,6 @@
 	const reporting = createReporting();
 	const isAuthor = $derived(auth.currentDid === ticket.author.did);
 	const isPull = $derived(ticket.targetBranch !== undefined);
-	const showActionRow = $derived(
-		reactions.length > 0 || (reactionsAlwaysShow && auth.currentUser !== null)
-	);
 
 	let editing = $state(false);
 	let deleteConfirmOpen = $state(false);
@@ -236,19 +233,18 @@
 		{:else if ticket.body}
 			<TicketBody body={ticket.body} {markup} />
 		{/if}
-		{#if !editing && (showActionRow || actionTrail)}
-			<div class="flex flex-wrap items-center gap-xs">
-				{#if showActionRow}
-					<Reactions
-						{reactions}
-						subjectUri={ticket.uri}
-						subjectCid={ticket.cid}
-						{knot}
-						alwaysShow={reactionsAlwaysShow}
-						summarize={reactionsSummary}
-						class="shrink-0"
-					/>
-				{/if}
+		<!-- stays mounted when empty, so a live reaction can show up -->
+		{#if !editing}
+			<div class="flex flex-wrap items-center gap-xs empty:hidden">
+				<Reactions
+					{reactions}
+					subjectUri={ticket.uri}
+					subjectCid={ticket.cid}
+					{knot}
+					alwaysShow={reactionsAlwaysShow}
+					summarize={reactionsSummary}
+					class="shrink-0"
+				/>
 				{#if actionTrail}
 					{@render actionTrail()}
 				{/if}

@@ -5,11 +5,14 @@ import type { RecordView } from "#lib/api/records.ts";
 import { atUriOf, cidOf } from "#lib/api/syntax.ts";
 import {
 	applyHeldReactions,
+	groupsOfReactions,
 	holdReactions,
 	pruneHeldReactions,
 	reactionGroupsOf,
 	reactorsByKind,
 	toggleReaction,
+	withReactionAdded,
+	withReactionRemoved,
 	withReactors,
 	type ReactionGroup,
 	type Reactor
@@ -262,5 +265,61 @@ describe("keeping the viewer's reactions over an older loaded list", () => {
 		const held = holdReactions(added, [group("👍", true)], loaded);
 
 		expect(pruneHeldReactions(loaded, held)).toEqual({});
+	});
+});
+
+describe("live reactions", () => {
+	const viewer: Reactor = {
+		did: "did:plc:me" as Reactor["did"],
+		handle: "me.test" as Reactor["handle"]
+	};
+	const mine = { uri: "at://did:plc:me/org.tangled.feed.reaction/3m", cid: "bafym" };
+	const thumbs: ReactionGroup = { kind: "👍", count: 1, users: [], isReacted: false };
+
+	it("counts someone else's reaction and keeps the canonical order", () => {
+		expect(withReactionAdded([], "🎉", "did:plc:bob", viewer, mine)).toEqual([
+			{ kind: "🎉", count: 1, users: [], isReacted: false }
+		]);
+		expect(
+			withReactionAdded([{ ...thumbs, kind: "🎉" }], "👍", "did:plc:bob", viewer, mine).map(
+				(group) => group.kind
+			)
+		).toEqual(["👍", "🎉"]);
+		expect(withReactionAdded([thumbs], "👍", "did:plc:bob", viewer, mine)[0].count).toBe(2);
+	});
+
+	it("marks the viewer's own reaction from another tab once", () => {
+		const once = withReactionAdded([thumbs], "👍", viewer.did, viewer, mine);
+		expect(once[0]).toMatchObject({ count: 2, isReacted: true, viewerReaction: mine });
+		expect(withReactionAdded(once, "👍", viewer.did, viewer, mine)).toBe(once);
+	});
+
+	it("takes a reaction back and drops empty groups", () => {
+		expect(withReactionRemoved([thumbs], "👍", "did:plc:bob", viewer.did)).toEqual([]);
+		const reacted = withReactionAdded([thumbs], "👍", viewer.did, viewer, mine);
+		expect(withReactionRemoved(reacted, "👍", viewer.did, viewer.did)[0]).toMatchObject({
+			count: 1,
+			isReacted: false
+		});
+	});
+
+	it("rebuilds groups from a listing with the viewer's own", () => {
+		const { groups, known } = groupsOfReactions(
+			[
+				reaction("1", "did:plc:bob"),
+				reaction("2", "did:plc:me", "🎉"),
+				reaction("3", "did:plc:al")
+			],
+			{},
+			"did:plc:me"
+		);
+		expect(groups.map(({ kind, count, isReacted }) => ({ kind, count, isReacted }))).toEqual([
+			{ kind: "👍", count: 2, isReacted: false },
+			{ kind: "🎉", count: 1, isReacted: true }
+		]);
+		expect(known.get("at://did:plc:barnacle/org.tangled.feed.reaction/2")).toEqual({
+			kind: "🎉",
+			did: "did:plc:me"
+		});
 	});
 });

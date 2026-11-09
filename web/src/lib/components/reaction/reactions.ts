@@ -47,6 +47,7 @@ const MAX_NAMES = 10;
 export const reactorNames = (group: ReactionGroup) => {
 	const shown = group.users.slice(0, MAX_NAMES).map((user) => user.handle);
 	const more = group.count - shown.length;
+	if (shown.length === 0) return `${group.count} ${group.count === 1 ? "person" : "people"}`;
 	return more > 0 ? `${shown.join(", ")}, and ${more} more` : shown.join(", ");
 };
 
@@ -76,6 +77,85 @@ export const reactorsByKind = (
 		reactors.set(kind, users);
 	}
 	return reactors;
+};
+
+export interface KnownReaction {
+	kind: ReactionKind;
+	did: string;
+}
+
+export interface ListedReactions {
+	groups: ReactionGroup[];
+	known: Map<string, KnownReaction>;
+}
+
+export const groupsOfReactions = (
+	items: RecordView<ReactionRecord>[],
+	data: Sidecar,
+	viewerDid: string | undefined
+): ListedReactions => {
+	const known = new Map<string, KnownReaction>();
+	const byKind = new Map<ReactionKind, ReactionGroup>();
+	for (const item of items) {
+		const kind = item.value.reaction;
+		if (!isReactionKind(kind)) continue;
+		const did = authorDidOf(item);
+		known.set(item.uri, { kind, did });
+		const group = byKind.get(kind) ?? { kind, count: 0, users: [], isReacted: false };
+		group.count += 1;
+		group.users.push({ did, handle: handleOf(data, did, REACTION_AUTHOR_DOCS) });
+		if (did === viewerDid) {
+			group.isReacted = true;
+			group.viewerReaction = { uri: item.uri, cid: item.cid };
+		}
+		byKind.set(kind, group);
+	}
+	return {
+		groups: ORDERED_REACTION_KINDS.flatMap((kind) => byKind.get(kind) ?? []),
+		known
+	};
+};
+
+const inOrder = (groups: ReactionGroup[]) =>
+	ORDERED_REACTION_KINDS.flatMap((kind) => groups.filter((group) => group.kind === kind));
+
+export const withReactionAdded = (
+	groups: ReactionGroup[],
+	kind: ReactionKind,
+	reactor: string,
+	viewer: Reactor | null,
+	mine: ViewerReaction
+): ReactionGroup[] => {
+	if (viewer && reactor === viewer.did) {
+		return reactedIn(groups, kind) ? groups : upsertViewerReaction(groups, kind, viewer, mine);
+	}
+	return groups.some((group) => group.kind === kind)
+		? groups.map((group) =>
+				group.kind === kind ? { ...group, count: group.count + 1 } : group
+			)
+		: inOrder([...groups, { kind, count: 1, users: [], isReacted: false }]);
+};
+
+export const withReactionRemoved = (
+	groups: ReactionGroup[],
+	kind: ReactionKind,
+	reactor: string,
+	viewerDid: string | undefined
+): ReactionGroup[] => {
+	if (reactor === viewerDid) {
+		return reactedIn(groups, kind) ? removeViewerReaction(groups, kind, reactor) : groups;
+	}
+	return groups
+		.map((group) =>
+			group.kind === kind
+				? {
+						...group,
+						count: Math.max(0, group.count - 1),
+						users: group.users.filter((user) => user.did !== reactor)
+					}
+				: group
+		)
+		.filter((group) => group.count > 0);
 };
 
 export const reactionGroupsOf = (data: Sidecar, subjectUri: string): ReactionGroup[] =>

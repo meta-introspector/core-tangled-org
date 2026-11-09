@@ -11,6 +11,7 @@
 	import { createOptimisticReactions } from "#lib/components/reaction/reactions.svelte.ts";
 	import Modal from "#lib/components/ui/Modal.svelte";
 	import { resetFailureSoon } from "#lib/optimistic.svelte.ts";
+	import { LiveReactions } from "#lib/components/reaction/liveReactions.svelte.ts";
 	import {
 		loadReactors,
 		reactorOf,
@@ -48,8 +49,24 @@
 
 	const auth = getAuth();
 
+	const live = new LiveReactions({
+		get reactions() {
+			return reactions;
+		},
+		get subjectUri() {
+			return subjectUri;
+		},
+		get viewer() {
+			return auth.currentUser ? reactorOf(auth.currentUser) : null;
+		},
+		get bobbinUrl() {
+			return page.data.publicConfig?.bobbinUrl;
+		},
+		onlisted: () => (reactors = null)
+	});
+
 	const held = createOptimisticReactions({
-		loaded: (uri) => (uri === subjectUri ? reactions : undefined),
+		loaded: (uri) => (uri === subjectUri ? live.groups : undefined),
 		viewer: () => auth?.currentUser ?? null
 	});
 	const groups = $derived(held.of(subjectUri));
@@ -134,6 +151,7 @@
 					ontoggle={canReact ? () => toggle(reaction.kind) : undefined}
 					pending={pending.has(reaction.kind)}
 					failed={failed.has(reaction.kind)}
+					arrivals={live.arrivals[reaction.kind] ?? 0}
 					onhold={view}
 				/>
 			{/each}
