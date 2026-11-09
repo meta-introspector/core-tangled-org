@@ -80,6 +80,7 @@ export type WebConfig = {
 	upstreamTimeoutMs: number;
 	lookupCacheTtlMs: number;
 	hydrantSubscribeUrl: string;
+	liveStreamUrl: string;
 	migratorUrl: string;
 	googleSiteVerification: string[];
 	/** empty turns the migration off */
@@ -116,6 +117,7 @@ export type PublicWebConfig = Pick<
 	| "liarPdsUrl"
 	| "fosterKnotUrl"
 	| "liarMock"
+	| "liveStreamUrl"
 > & {
 	/** camo has a secret, so markup can route images through it */
 	camoEnabled: boolean;
@@ -162,6 +164,7 @@ type WebConfigEnv = {
 	LOOKUP_CACHE_TTL_MS?: string;
 	/** the hydrant jetstream whose identity and repo events drop those lookups early */
 	HYDRANT_SUBSCRIBE_URL?: string;
+	LIVE_STREAM_URL?: string;
 };
 
 export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
@@ -192,6 +195,10 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	lookupCacheTtlMs: limit(values.LOOKUP_CACHE_TTL_MS, 60_000),
 	hydrantSubscribeUrl: cleanUrl(
 		values.HYDRANT_SUBSCRIBE_URL,
+		"wss://index.tangled.network/subscribe"
+	),
+	liveStreamUrl: cleanUrl(
+		values.LIVE_STREAM_URL ?? values.HYDRANT_SUBSCRIBE_URL,
 		"wss://index.tangled.network/subscribe"
 	),
 	googleSiteVerification: list(values.GOOGLE_SITE_VERIFICATION),
@@ -240,6 +247,7 @@ export const getPublicConfig = (platform?: App.Platform): PublicWebConfig => {
 		liarPdsUrl: config.liarPdsUrl,
 		fosterKnotUrl: config.fosterKnotUrl,
 		liarMock: config.liarMock,
+		liveStreamUrl: config.liveStreamUrl,
 		camoEnabled: config.camoSecret !== ""
 	};
 };

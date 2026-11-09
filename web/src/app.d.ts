@@ -29,6 +29,7 @@ declare global {
 				// when the server defers the diff fetch to the browser
 				ssrDiffMaxBytes: number;
 				ogreUrl: string;
+				liveStreamUrl: string;
 			};
 			diffStyle?: DiffStyle;
 		}
