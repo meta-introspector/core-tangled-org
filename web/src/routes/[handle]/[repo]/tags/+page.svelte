@@ -7,6 +7,9 @@
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Card from "#lib/components/ui/Card.svelte";
 	import TagArtifacts from "#lib/components/repo/TagArtifacts.svelte";
+	import PanelHeader from "#lib/components/repo/PanelHeader.svelte";
+	import TagIcon from "$icon/tag";
+	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 
 	let { data } = $props();
 </script>
@@ -18,19 +21,32 @@
 	{@const repo = await data.repo}
 	{@const tags = await data.tags}
 	{@const access = await data.viewerAccess}
-	<Card padding="none" class="flex flex-col">
-		{#each tags as tag (tag.name)}
-			<TagCard ownerHandle={repo.ownerHandle} repoName={repo.name} {tag}>
-				<TagArtifacts
-					artifacts={tag.artifacts ?? []}
-					oid={tag.commitHash}
-					base={`/${repo.ownerHandle}/${repo.name}`}
-					repoDid={repo.repoDid}
-					knot={repo.knot}
-					canPush={access.canPush}
-				/>
-			</TagCard>
-		{/each}
+	<!-- the same card and header as the commit log, a divider between releases -->
+	<Card padding="none">
+		<h2 class="p-md">
+			<PanelHeader title="Tags" icon={TagIcon} />
+		</h2>
+		{#if tags.length === 0}
+			<EmptyState
+				size="inline"
+				message="This repository has no tags."
+				class="justify-center border-t border-border-default py-xl"
+			/>
+		{/if}
+		<div class="flex flex-col divide-y divide-border-default border-t border-border-default">
+			{#each tags as tag (tag.name)}
+				<TagCard ownerHandle={repo.ownerHandle} repoName={repo.name} {tag}>
+					<TagArtifacts
+						artifacts={tag.artifacts ?? []}
+						oid={tag.commitHash}
+						base={`/${repo.ownerHandle}/${repo.name}`}
+						repoDid={repo.repoDid}
+						knot={repo.knot}
+						canPush={access.canPush}
+					/>
+				</TagCard>
+			{/each}
+		</div>
 	</Card>
 </Pending>
 
