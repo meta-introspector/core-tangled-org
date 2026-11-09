@@ -335,7 +335,6 @@ pub(crate) fn watch_round(rng: &Rng, available: u32) -> Vec<PrivateOp> {
 #[derive(Clone, Copy)]
 pub(crate) struct Lease {
     renewed: i64,
-    expires: i64,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -358,12 +357,13 @@ impl Model {
         self.private[repo] && self.is_member(who, repo)
     }
 
-    // createRepo lists both indexers on every private repo, only the leases differ
+    // createRepo allows both indexers as the owner's entries on every private repo, and the owner
+    // never loses access here, so only the leases differ. every entry takes the default ttl
     pub(crate) fn covered(&self) -> Vec<(usize, usize, i64)> {
         self.leases
             .iter()
-            .filter(|((repo, _), lease)| self.private[*repo] && lease.expires > self.now())
-            .map(|((repo, indexer), lease)| (*repo, *indexer, lease.expires))
+            .map(|((repo, indexer), lease)| (*repo, *indexer, lease.renewed + LEASE_TTL_SECS))
+            .filter(|(repo, _, expires)| self.private[*repo] && *expires > self.now())
             .collect()
     }
 
@@ -381,16 +381,12 @@ impl Model {
 
     fn refresh(&mut self, repo: usize, indexer: usize) {
         let now = self.now();
-        let fresh = Lease {
-            renewed: now,
-            expires: now + LEASE_TTL_SECS,
-        };
+        let fresh = Lease { renewed: now };
         match self.leases.get_mut(&(repo, indexer)) {
             Some(held) if (0..RENEW_AFTER_SECS).contains(&(now - held.renewed)) => {}
             Some(held) => {
                 *held = Lease {
-                    expires: held.expires.max(fresh.expires),
-                    ..fresh
+                    renewed: held.renewed.max(fresh.renewed),
                 }
             }
             None => {
@@ -1101,7 +1097,7 @@ pub(crate) fn compare_snapshot(
         let held: Vec<_> = model
             .leases
             .iter()
-            .map(|((repo, indexer), lease)| (*repo, *indexer, lease.renewed, lease.expires))
+            .map(|((repo, indexer), lease)| (*repo, *indexer, lease.renewed))
             .collect();
         format!(
             "round {} at {}s: the index covers {:?}, the model says {covered:?} (leases {held:?}, private {:?})",
