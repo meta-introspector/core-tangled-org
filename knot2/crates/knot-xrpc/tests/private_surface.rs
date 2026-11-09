@@ -415,7 +415,7 @@ struct Rig {
 async fn rig(mode: Mode, depth: Depth) -> Rig {
     let world = match mode {
         Mode::Warming => World::warming(),
-        _ => World::declaring(syncers()),
+        _ => World::declaring_with_operator(syncers()),
     };
     let full = mode == Mode::Full;
     let hidden = site(&world, "vault", Visibility::Private, depth, full).await;
@@ -429,6 +429,11 @@ async fn rig(mode: Mode, depth: Depth) -> Rig {
         let attic = site(&world, "attic", Visibility::Private, Depth::Bare, true).await;
         world.add_collaborator(&attic.did, &neighbour(), &owner(), at(1_000));
         name_spindle(&world, &attic.did, Some(&ci()));
+        world
+            .state
+            .index
+            .refresh_lease(&attic.did, &ServiceDid::from(wide()), world.state.now());
+        let _ = world.state.index.take_unsaved_leases(world.state.now());
         drop(attic);
     }
     if mode == Mode::CollaboratorsUnloaded {
@@ -459,6 +464,9 @@ enum Viewer {
     SyncerWithLeaseButMethodNotListed,
     OtherReposSpindle,
     MemberOfAnotherPrivateRepo,
+    KnotAdmin,
+    BlockedCollaboratorWithRepoAudience,
+    RepoTokenForAnotherRepo,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -486,6 +494,9 @@ impl Viewer {
             SyncerWithLeaseButMethodNotListed,
             OtherReposSpindle,
             MemberOfAnotherPrivateRepo,
+            KnotAdmin,
+            BlockedCollaboratorWithRepoAudience,
+            RepoTokenForAnotherRepo,
         ];
         let mut viewers = basic.to_vec();
         if mode == Mode::Full {
@@ -517,6 +528,11 @@ impl Viewer {
             Viewer::SyncerWithLeaseButMethodNotListed => as_account(&narrow()),
             Viewer::OtherReposSpindle => as_account(&ci()),
             Viewer::MemberOfAnotherPrivateRepo => as_account(&neighbour()),
+            Viewer::KnotAdmin => as_account(&common::fencer()),
+            Viewer::BlockedCollaboratorWithRepoAudience => Some(jwt(lxm, &blocked(), target, LIVE)),
+            Viewer::RepoTokenForAnotherRepo => {
+                Some(jwt(lxm, &account("did:plc:atticfixture"), target, LIVE))
+            }
         }
     }
 
@@ -1112,7 +1128,7 @@ async fn a_private_repo_reads_like_a_missing_one_on_every_route_to_every_viewer_
     sweep(&rig, Phase::Leased, Mode::Full, &mut tally).await;
 
     assert_eq!(tally.routes, the_swept_surface());
-    assert_eq!(tally.viewers.len(), 14, "every kind of viewer was tried");
+    assert_eq!(tally.viewers.len(), 17, "every kind of viewer was tried");
     assert!(tally.exact > 0 && tally.compared > tally.exact);
 }
 
@@ -1420,5 +1436,528 @@ async fn a_syncer_that_is_also_a_collaborator_cant_refresh_or_read_its_way_to_a_
             .index
             .lease_expiry(&hidden.did, &ServiceDid::from(wide()), now)
             .is_some()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn forking_or_importing_a_private_repo_on_the_same_knot_answers_like_a_missing_repo() {
+    let rig = rig(Mode::Full, Depth::Bare).await;
+    let world = &rig.world;
+    for did in [&rig.hidden.did, &ghost()] {
+        world.publish_plc_pds(
+            &knot_types::Did::new_owned(did.as_str()).unwrap(),
+            &world.state.knot_service_url,
+        );
+    }
+    let knot = common::knot_service_did();
+    world.add_member(&common::stranger(), &owner(), at(1_000));
+    world.add_member(&owner(), &owner(), at(1_000));
+    let create = nsid("org.tangled.repo.createRepo");
+    let base = world.state.knot_service_url.as_str().trim_end_matches('/');
+
+    for (actor_idx, actor) in [common::stranger(), owner(), common::fencer()]
+        .into_iter()
+        .enumerate()
+    {
+        for (idx, (hidden_src, ghost_src)) in [
+            (
+                json!({
+                    "source": {
+                        "$type": "org.tangled.repo.defs#sourceTangled",
+                        "did": rig.hidden.did,
+                    }
+                }),
+                json!({
+                    "source": {
+                        "$type": "org.tangled.repo.defs#sourceTangled",
+                        "did": ghost(),
+                    }
+                }),
+            ),
+            (
+                json!({
+                    "source": {
+                        "$type": "org.tangled.repo.defs#sourceExternal",
+                        "uri": format!("{base}/{}/{}", owner(), rig.hidden.name),
+                    }
+                }),
+                json!({
+                    "source": {
+                        "$type": "org.tangled.repo.defs#sourceExternal",
+                        "uri": format!("{base}/{}/ghost", owner()),
+                    }
+                }),
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut hidden_body = hidden_src;
+            hidden_body["name"] = json!(format!("fork-h-{actor_idx}-{idx}"));
+            let mut ghost_body = ghost_src;
+            ghost_body["name"] = json!(format!("fork-g-{actor_idx}-{idx}"));
+            let (h_status, h_val) = post_as(world, &create, &actor, &knot, hidden_body).await;
+            let (g_status, g_val) = post_as(world, &create, &actor, &knot, ghost_body).await;
+            assert_eq!(
+                h_status,
+                StatusCode::NOT_FOUND,
+                "{actor} source {idx}: {h_val}"
+            );
+            assert_eq!(
+                (h_status, h_val),
+                (g_status, g_val),
+                "{actor} source {idx} vs missing repo"
+            );
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn submitting_a_patch_from_a_private_source_repo_into_a_public_repo_answers_like_a_missing_source()
+ {
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let world = &rig.world;
+    for did in [&rig.hidden.did, &ghost()] {
+        world.publish_plc_pds(
+            &knot_types::Did::new_owned(did.as_str()).unwrap(),
+            &world.state.knot_service_url,
+        );
+    }
+    let open_svc = ServiceDid::new(rig.open.did.as_str()).unwrap();
+    let submit = nsid("org.tangled.review.submitPatch");
+    let work = tempfile::tempdir().unwrap();
+    let dir = work.path();
+    sh_git(
+        dir,
+        &[
+            "clone",
+            "-q",
+            world
+                .layout
+                .repo_path(&rig.hidden.did)
+                .unwrap()
+                .to_str()
+                .unwrap(),
+            ".",
+        ],
+    );
+    commit_file(
+        dir,
+        "secret-patch.rs",
+        b"pub const SECRET: u32 = 42;
+",
+        "private-only commit",
+        "2026-06-02T12:30:00+02:00",
+    );
+    sh_git(
+        dir,
+        &["push", "-q", "origin", "HEAD:refs/heads/secret-branch"],
+    );
+    let secret_head = sh_git(dir, &["rev-parse", "HEAD"]).trim().to_string();
+    let author = owner();
+    let maintainers = [common::stranger(), helper(), common::fencer()];
+    // pass the ticket authority check without changing who can read the source
+    for actor in &maintainers {
+        world.add_collaborator(&rig.open.did, actor, &author, at(1_000));
+    }
+    let before = sh_git(
+        &world.layout.repo_path(&rig.open.did).unwrap(),
+        &["for-each-ref"],
+    );
+
+    for actor in [author].into_iter().chain(maintainers) {
+        let patch_from = |source: &RepoDid| {
+            json!({
+                "repo": rig.open.did,
+                "patch": {
+                    "ticket": rig.open.facts.ticket,
+                    "base": { "oid": rig.open.facts.first },
+                    "head": { "oid": secret_head },
+                    "sourceRepo": source,
+                },
+            })
+        };
+        let (h_status, h_val) = post_as(
+            world,
+            &submit,
+            &actor,
+            &open_svc,
+            patch_from(&rig.hidden.did),
+        )
+        .await;
+        let (g_status, g_val) =
+            post_as(world, &submit, &actor, &open_svc, patch_from(&ghost())).await;
+        assert_eq!(h_status, StatusCode::NOT_FOUND, "{actor}: {h_val}");
+        assert_eq!(
+            (
+                h_status,
+                h_val.to_string().replace(rig.hidden.did.as_str(), "<repo>")
+            ),
+            (
+                g_status,
+                g_val.to_string().replace(ghost().as_str(), "<repo>")
+            ),
+            "{actor} vs missing source"
+        );
+    }
+    assert_eq!(
+        before,
+        sh_git(
+            &world.layout.repo_path(&rig.open.did).unwrap(),
+            &["for-each-ref"]
+        ),
+        "no commit from the private repo was fetched into the public repo"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn cross_repo_social_references_on_a_public_repo_treat_a_private_repo_like_a_missing_one() {
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let world = &rig.world;
+    let open_svc = ServiceDid::new(rig.open.did.as_str()).unwrap();
+    let create = nsid("com.atproto.repo.createRecord");
+
+    for (collection, record_for) in [
+        (
+            COMMENT,
+            (|did: &RepoDid, cid: &str, rkey: &str| {
+                json!({
+                    "$type": COMMENT,
+                    "subject": {
+                        "uri": format!("at://{did}/{TICKET}/{rkey}"),
+                        "cid": cid,
+                    },
+                    "body": "probing private ticket",
+                    "createdAt": "2026-09-11T00:00:00Z",
+                })
+            }) as fn(&RepoDid, &str, &str) -> serde_json::Value,
+        ),
+        (
+            "org.tangled.feed.reaction",
+            |did: &RepoDid, cid: &str, rkey: &str| {
+                json!({
+                    "$type": "org.tangled.feed.reaction",
+                    "subject": {
+                        "uri": format!("at://{did}/{TICKET}/{rkey}"),
+                        "cid": cid,
+                    },
+                    "reaction": "👍",
+                    "createdAt": "2026-09-11T00:00:00Z",
+                })
+            },
+        ),
+    ] {
+        let payload = |target: &RepoDid| {
+            json!({
+                "repo": rig.open.did,
+                "collection": collection,
+                "record": record_for(
+                    target,
+                    &rig.hidden.facts.ticket_cid,
+                    &rig.hidden.facts.ticket
+                ),
+            })
+        };
+        let hidden = post_as(
+            world,
+            &create,
+            &common::stranger(),
+            &open_svc,
+            payload(&rig.hidden.did),
+        )
+        .await;
+        let absent = post_as(
+            world,
+            &create,
+            &common::stranger(),
+            &open_svc,
+            payload(&ghost()),
+        )
+        .await;
+        assert_eq!(
+            hidden.0,
+            StatusCode::BAD_REQUEST,
+            "{collection}: {hidden:?}"
+        );
+        assert_eq!(
+            (
+                hidden.0,
+                hidden
+                    .1
+                    .to_string()
+                    .replace(rig.hidden.did.as_str(), "<repo>")
+            ),
+            (
+                absent.0,
+                absent.1.to_string().replace(ghost().as_str(), "<repo>")
+            ),
+            "{collection} pointing at private vs missing repo"
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lfs_and_attachment_pools_on_a_public_repo_cannot_read_a_private_repos_objects() {
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let world = &rig.world;
+    let secret_lfs = b"private-only-lfs-payload-99999999";
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(secret_lfs);
+    let secret_hex = digest
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect::<String>();
+    let secret_oid = LfsOid::new(&secret_hex).unwrap();
+    world
+        .lfs
+        .put(
+            Pool::Lfs,
+            &rig.hidden.did,
+            &secret_oid,
+            ClaimedSize::new(secret_lfs.len() as u64),
+            &mut &secret_lfs[..],
+        )
+        .unwrap();
+    let _ = secret_oid;
+
+    let open_target = Target::of(&rig.open.did, rig.open.name, "");
+    let form = &forms_of(&ROUTES[0])[0];
+    let missing_oid = "f".repeat(64);
+
+    for op in ["download", "upload"] {
+        let batch_body = |oid: &str| {
+            json!({
+                "operation": op,
+                "transfers": ["basic"],
+                "objects": [{ "oid": oid, "size": secret_lfs.len() }],
+                "hash_algo": "sha256",
+            })
+            .to_string()
+            .into_bytes()
+        };
+        let probe_for = |oid: &str| Probe {
+            label: op.to_string(),
+            method: "POST",
+            path: "/{did}/info/lfs/objects/batch".to_string(),
+            query: Vec::new(),
+            body: batch_body(oid),
+            content_type: Some("application/vnd.git-lfs+json"),
+            control: false,
+        };
+        let auth = || (op == "upload").then(|| jwt(PUSH, &owner(), &knot_audience(), LIVE));
+        let private_oid = send(
+            &rig.router,
+            &probe_for(&secret_hex),
+            form,
+            &open_target,
+            auth(),
+        )
+        .await;
+        let absent_oid = send(
+            &rig.router,
+            &probe_for(&missing_oid),
+            form,
+            &open_target,
+            auth(),
+        )
+        .await;
+        assert_eq!(
+            private_oid.2.replace(&secret_hex, "<oid>"),
+            absent_oid.2.replace(&missing_oid, "<oid>"),
+            "public repo batch {op} must not see private repo's lfs object"
+        );
+    }
+
+    let get_lfs = Probe {
+        label: "lfs-get".to_string(),
+        method: "GET",
+        path: format!("/{{did}}/info/lfs/objects/{secret_hex}"),
+        query: Vec::new(),
+        body: Vec::new(),
+        content_type: None,
+        control: false,
+    };
+    let lfs_ans = send(&rig.router, &get_lfs, form, &open_target, None).await;
+    assert_eq!(lfs_ans.0, StatusCode::NOT_FOUND, "{lfs_ans:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_a_private_repo_leaves_no_public_tombstone_or_firehose_event() {
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let world = &rig.world;
+    let delete = nsid("org.tangled.repo.deleteRepo");
+    let (status, out) = post_as(
+        world,
+        &delete,
+        &owner(),
+        &common::knot_service_did(),
+        json!({ "repo": rig.hidden.did }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{out}");
+
+    let status_route = ROUTES
+        .iter()
+        .find(|route| route.path.ends_with("getRepoStatus"))
+        .unwrap();
+    let probe = probes_of(status_route, &rig.hidden.facts).remove(0);
+    let form = &forms_of(status_route)[0];
+    let deleted = send(
+        &rig.router,
+        &probe,
+        form,
+        &Target::of(&rig.hidden.did, rig.hidden.name, ""),
+        None,
+    )
+    .await;
+    let missing = send(
+        &rig.router,
+        &probe,
+        form,
+        &Target::of(&ghost(), "ghost", ""),
+        None,
+    )
+    .await;
+    assert_eq!(deleted.0, StatusCode::BAD_REQUEST, "{deleted:?}");
+    assert_eq!(
+        deleted, missing,
+        "deleted private repo must not leave a public tombstone"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn revoking_a_collaborator_or_expiring_a_lease_immediately_turns_every_read_into_the_missing_answer()
+ {
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let world = &rig.world;
+    let form = &forms_of(&ROUTES[0])[0];
+    let here = Target::of(&rig.hidden.did, rig.hidden.name, "");
+    let missing = Target::of(&ghost(), "ghost", "");
+    lease_every_syncer(&rig);
+
+    for path_end in [
+        "listRefs",
+        "describeRepo",
+        "/{did}/info/refs",
+        "/{did}/info/lfs/objects/batch",
+    ] {
+        let route = ROUTES
+            .iter()
+            .find(|route| route.path.ends_with(path_end))
+            .unwrap();
+        let lxm = route.lxm.unwrap();
+        let probe = probes_of(route, &rig.hidden.facts)
+            .into_iter()
+            .find(|probe| probe.control)
+            .unwrap();
+        for who in [helper(), wide()] {
+            let ok = send(
+                &rig.router,
+                &probe,
+                form,
+                &here,
+                Some(jwt(lxm, &who, &knot_audience(), LIVE)),
+            )
+            .await;
+            assert_eq!(
+                ok.0,
+                StatusCode::OK,
+                "{who} before revocation on {path_end}: {ok:?}"
+            );
+        }
+    }
+
+    world.remove_collaborator(&rig.hidden.did, &helper(), at(1_002));
+    let expired = at(1_000 + 4 * 86_400);
+    let _ = world.state.index.covered_pairs(expired);
+
+    for path_end in [
+        "listRefs",
+        "describeRepo",
+        "/{did}/info/refs",
+        "/{did}/info/lfs/objects/batch",
+    ] {
+        let route = ROUTES
+            .iter()
+            .find(|route| route.path.ends_with(path_end))
+            .unwrap();
+        let lxm = route.lxm.unwrap();
+        let probe = probes_of(route, &rig.hidden.facts)
+            .into_iter()
+            .find(|probe| probe.control)
+            .unwrap();
+        let h_ans = send(
+            &rig.router,
+            &probe,
+            form,
+            &here,
+            Some(jwt(lxm, &helper(), &knot_audience(), LIVE)),
+        )
+        .await;
+        let g_ans = send(
+            &rig.router,
+            &probe,
+            form,
+            &missing,
+            Some(jwt(lxm, &helper(), &knot_audience(), LIVE)),
+        )
+        .await;
+        assert_eq!(h_ans, g_ans, "removed collaborator on {path_end}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn reserve_key_and_create_repo_with_did_answer_409_like_a_public_repo_did() {
+    let rig = rig(Mode::Full, Depth::Bare).await;
+    let world = &rig.world;
+    world.add_member(&common::stranger(), &owner(), at(1_000));
+    let knot = common::knot_service_did();
+    let reserve = nsid("org.tangled.repo.reserveKey");
+    let create = nsid("org.tangled.repo.createRepo");
+
+    let (r_hidden, r_hbody) = post_as(
+        world,
+        &reserve,
+        &common::stranger(),
+        &knot,
+        json!({ "repo": rig.hidden.did }),
+    )
+    .await;
+    let (r_open, r_obody) = post_as(
+        world,
+        &reserve,
+        &common::stranger(),
+        &knot,
+        json!({ "repo": rig.open.did }),
+    )
+    .await;
+    assert_eq!(r_hidden, StatusCode::CONFLICT, "{r_hbody}");
+    assert_eq!(
+        (r_hidden, r_hbody),
+        (r_open, r_obody),
+        "reserveKey answers the same 409 for a private repo DID as for a public one"
+    );
+
+    let (c_hidden, c_hbody) = post_as(
+        world,
+        &create,
+        &common::stranger(),
+        &knot,
+        json!({ "name": "probe-h", "did": rig.hidden.did }),
+    )
+    .await;
+    let (c_open, c_obody) = post_as(
+        world,
+        &create,
+        &common::stranger(),
+        &knot,
+        json!({ "name": "probe-o", "did": rig.open.did }),
+    )
+    .await;
+    assert_eq!(c_hidden, StatusCode::CONFLICT, "{c_hbody}");
+    assert_eq!(
+        (c_hidden, c_hbody),
+        (c_open, c_obody),
+        "createRepo with did answers the same 409 for a private repo DID as for a public one"
     );
 }

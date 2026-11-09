@@ -282,3 +282,50 @@ async fn visibility_only_goes_from_private_to_public() {
     assert_ne!(status, StatusCode::OK, "{answer}");
     assert_eq!(visibility(&world, &hidden), Visibility::Private);
 }
+
+#[tokio::test]
+async fn publishing_a_private_repo_serves_its_prior_record_versions_publicly() {
+    let world = world();
+    let hidden = create_repo(&world, "vault", true).await;
+    let repo_svc = ServiceDid::new(hidden.as_str()).unwrap();
+    let (status, created) = post_as(
+        &world,
+        &nsid("com.atproto.repo.createRecord"),
+        &owner(),
+        &repo_svc,
+        json!({
+            "repo": hidden,
+            "collection": "org.tangled.track.ticket",
+            "record": {
+                "$type": "org.tangled.track.ticket",
+                "repo": hidden,
+                "title": "opened while private",
+                "body": "v1",
+                "state": "open",
+                "createdAt": "2026-09-11T00:00:00Z",
+            },
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    let uri = created["uri"].as_str().unwrap();
+    let cid = created["cid"].as_str().unwrap();
+
+    let versions_path = format!(
+        "/xrpc/org.tangled.repo.listRecordVersions?uri={}",
+        common::percent_encode(uri)
+    );
+    let (before_status, _, _) = get_with_headers(&world, &versions_path, HeaderMap::new()).await;
+    assert_eq!(before_status, StatusCode::NOT_FOUND);
+
+    let (status, answer) = put_manifest(&world, &owner(), &hidden, |manifest| {
+        manifest["visibility"] = json!("public");
+    })
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+
+    let (after_status, _, body) = get_with_headers(&world, &versions_path, HeaderMap::new()).await;
+    assert_eq!(after_status, StatusCode::OK);
+    let versions: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(versions["versions"][0]["cid"], cid);
+}

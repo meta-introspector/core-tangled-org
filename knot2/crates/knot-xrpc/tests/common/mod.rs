@@ -675,6 +675,14 @@ impl World {
         })
     }
 
+    pub fn declaring_with_operator(syncers: Syncers) -> Self {
+        Self::tailored(WorldSetup {
+            admins: BTreeSet::from([fencer()]),
+            syncers,
+            ..WorldSetup::default()
+        })
+    }
+
     pub fn declaring_administered(syncers: Syncers) -> Self {
         Self::tailored(WorldSetup {
             admins: BTreeSet::from([owner()]),
