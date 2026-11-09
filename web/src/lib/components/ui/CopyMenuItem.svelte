@@ -4,7 +4,7 @@
 	import Copy from "$icon/copy";
 	import X from "$icon/x";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
-	import { createCopy } from "#lib/copy.svelte.ts";
+	import { createCopy, type CopyStatus } from "#lib/copy.svelte.ts";
 	import { mobile } from "#lib/mobile.svelte.ts";
 
 	interface Props {
@@ -18,32 +18,36 @@
 
 	const close = getContext<(() => void) | undefined>("dropdown-close");
 	const clipboard = createCopy(() => ({ label }));
-	let closing: ReturnType<typeof setTimeout> | undefined;
 
-	$effect(() => () => {
-		clipboard.stop();
-		clearTimeout(closing);
-	});
+	$effect(() => clipboard.stop);
 
 	const icon = $derived(
 		clipboard.status === "copied" ? Check : clipboard.status === "error" ? X : Copy
 	);
+	const labels = $derived<[CopyStatus, string][]>([
+		["idle", label],
+		["copied", "Copied"],
+		["error", "Couldn't copy"]
+	]);
 
 	// a phone confirms with a toast, so the menu closes at once; on a desktop the item
-	// shows the result, with focus still on it, before the menu closes
+	// shows the result in place and the menu stays open for another action
 	const copy = async () => {
 		if (mobile.current) close?.();
 		await clipboard.copy(value);
-		if (!mobile.current) closing = setTimeout(() => close?.(), 900);
 	};
 </script>
 
 <DropdownItem data-testid="copyMenuItem" {icon} closeOnClick={false} onclick={() => void copy()}>
-	{clipboard.status === "copied"
-		? "Copied"
-		: clipboard.status === "error"
-			? "Couldn't copy"
-			: label}
+	<!-- every label shares one grid cell, so the widest sets the item's width and the
+	     menu keeps its size while the result shows -->
+	<span class="grid">
+		{#each labels as [status, text] (status)}
+			<span class={["col-start-1 row-start-1", status !== clipboard.status && "invisible"]}
+				>{text}</span
+			>
+		{/each}
+	</span>
 	<span role="status" aria-live="polite" class="sr-only">
 		{clipboard.status === "copied"
 			? "Copied"
