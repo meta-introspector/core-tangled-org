@@ -52,9 +52,14 @@
 		{@render onIcon(layer("on"))}
 		{@render err(layer("err"))}
 	</span>
-	<span class={["grid", labelClass]} aria-hidden="true">
-		<span class={["whitespace-nowrap swap-layer", on && "swap-label-out"]}>{offLabel}</span>
-		<span class={["whitespace-nowrap swap-layer", !on && "swap-label-out"]}>{onLabel}</span>
+	<span class={["relative grid", labelClass]} aria-hidden="true">
+		<span class={["whitespace-nowrap swap-layer", on && "absolute top-0 left-0 swap-label-out"]}
+			>{offLabel}</span
+		>
+		<span
+			class={["whitespace-nowrap swap-layer", !on && "absolute top-0 left-0 swap-label-out"]}
+			>{onLabel}</span
+		>
 	</span>
 	<span class="sr-only">{on ? onLabel : offLabel}</span>
 </span>
