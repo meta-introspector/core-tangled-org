@@ -281,6 +281,10 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     let index_config = knot_index::IndexConfig {
         key_budget: knot_index::KeyBudget::from_mib(config.keyfill.key_budget_mib as usize),
         lease_ttl: knot_index::LeaseTtl::from_days(config.leases.ttl_days),
+        lease_bounds: knot_index::LeaseBounds {
+            min: knot_index::LeaseTtl::from_days(config.leases.min_days),
+            max: knot_index::LeaseTtl::from_days(config.leases.max_days),
+        },
         ..knot_index::IndexConfig::default()
     };
     let repos = knot_acl::Repos::new(layout.clone());

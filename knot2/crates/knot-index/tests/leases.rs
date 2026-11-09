@@ -1,7 +1,7 @@
 use knot_cob::CobStore;
 use knot_cobs::{BlocklistChange, RegistryChange};
 use knot_git::Repo;
-use knot_index::{CoveredPairs, Index, IndexConfig, LeaseRecord, LeaseTtl, Resolved};
+use knot_index::{CoveredPairs, Index, IndexConfig, LeaseBounds, LeaseRecord, LeaseTtl, Resolved};
 use knot_types::{CobId, RecordCid, RepoDid, ServiceDid, UnixSeconds, Visibility};
 
 mod common;
@@ -65,6 +65,20 @@ fn shore() -> Shore {
 
 fn ready(shore: &Shore) -> Index {
     let index = shore.world.index();
+    index.rebuild().unwrap();
+    index.warm_collaborators();
+    index
+}
+
+// a dump keeps leases for as long as the longest ttl an entry may ask for
+fn ready_within_default_ttl(shore: &Shore) -> Index {
+    let index = shore.world.index_with(IndexConfig {
+        lease_bounds: LeaseBounds {
+            min: LeaseTtl::from_days(1),
+            max: LeaseTtl::from_days(3),
+        },
+        ..IndexConfig::default()
+    });
     index.rebuild().unwrap();
     index.warm_collaborators();
     index
@@ -219,8 +233,8 @@ fn a_refresh_inside_the_hour_changes_nothing() {
 
     index.refresh_lease(&mussel, &bobbin(), at(1_000 + 3_600));
     let second = index.take_unsaved_leases(at(1_000)).unwrap();
-    assert_eq!(first[0].expires_at, ttl_from(1_000));
-    assert_eq!(second[0].expires_at, ttl_from(1_000 + 3_600));
+    assert_eq!(first[0].renewed_at, at(1_000));
+    assert_eq!(second[0].renewed_at, at(1_000 + 3_600));
 }
 
 #[test]
@@ -312,7 +326,7 @@ fn a_repo_that_goes_public_or_away_drops_its_leases() {
 #[test]
 fn leases_survive_a_dump_and_a_load_but_expired_ones_do_not() {
     let shore = shore();
-    let index = ready(&shore);
+    let index = ready_within_default_ttl(&shore);
     let (mussel, winkle) = (repo_did("mussel"), repo_did("winkle"));
     index.refresh_lease(&mussel, &bobbin(), at(1_000));
     index.refresh_lease(&winkle, &bobbin(), at(1_000 + 2 * TTL));
@@ -323,13 +337,12 @@ fn leases_survive_a_dump_and_a_load_but_expired_ones_do_not() {
         "mussel's lease had expired by the time of the dump"
     );
 
-    let fresh = ready(&shore);
+    let fresh = ready_within_default_ttl(&shore);
     fresh.load_leases(
         vec![
             LeaseRecord {
                 repo: mussel,
                 indexer: bobbin(),
-                expires_at: ttl_from(1_000),
                 renewed_at: at(1_000),
             },
             dumped[0].clone(),
@@ -339,7 +352,7 @@ fn leases_survive_a_dump_and_a_load_but_expired_ones_do_not() {
 
     assert_eq!(
         covered(&fresh, at(1_000 + TTL + 1)).live,
-        vec![(winkle, bobbin(), dumped[0].expires_at)]
+        vec![(winkle, bobbin(), ttl_from(1_000 + 2 * TTL))]
     );
 }
 
@@ -370,7 +383,7 @@ fn a_repo_whose_indexer_list_fails_to_load_does_not_stall_the_others() {
 }
 
 #[test]
-fn a_refresh_never_shortens_a_longer_lease() {
+fn a_changed_default_ttl_applies_to_a_lease_already_held() {
     let shore = shore();
     let long = ready(&shore);
     let mussel = repo_did("mussel");
@@ -384,10 +397,10 @@ fn a_refresh_never_shortens_a_longer_lease() {
     short.rebuild().unwrap();
     short.warm_collaborators();
     short.load_leases(granted, at(1_000));
-    short.refresh_lease(&mussel, &bobbin(), at(1_000 + 3_600));
 
     assert_eq!(
-        covered(&short, at(1_000 + 3_600)).live,
-        vec![(mussel, bobbin(), ttl_from(1_000))]
+        covered(&short, at(1_000)).live,
+        vec![(mussel, bobbin(), at(1_000 + DAY))],
+        "the lease stores when it was refreshed, so a shorter ttl cuts it right away"
     );
 }

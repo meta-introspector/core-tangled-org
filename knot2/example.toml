@@ -558,6 +558,14 @@
 # Default value: 3
 #ttl_days = 3
 
+# Can also be specified via environment variable `KNOT_LEASES_MIN_DAYS`.
+# Default value: 1
+#min_days = 1
+
+# Can also be specified via environment variable `KNOT_LEASES_MAX_DAYS`.
+# Default value: 30
+#max_days = 30
+
 [resources]
 # Can also be specified via environment variable `KNOT_MAX_THREADS`.
 # Default value: 0

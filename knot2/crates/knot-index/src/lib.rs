@@ -12,7 +12,7 @@ mod social_index;
 pub use coverage::{Coverage, Resolved};
 pub use error::IndexError;
 pub use generation::{GrantGeneration, IndexGeneration};
-pub use leases::{CoveredPairs, LeaseRecord, LeaseTtl};
+pub use leases::{CoveredPairs, LeaseBounds, LeaseRecord, LeaseTtl};
 pub use projections::PublicRepo;
 pub use social::{SocialEntry, SocialEntryState, SocialGuard, SocialResidencyBytes};
 pub use social_index::{SocialIndex, SocialView};
@@ -381,6 +381,7 @@ pub struct IndexConfig {
     pub key_budget: KeyBudget,
     pub social_residency: SocialResidencyBytes,
     pub lease_ttl: LeaseTtl,
+    pub lease_bounds: LeaseBounds,
 }
 
 impl Default for IndexConfig {
@@ -389,6 +390,7 @@ impl Default for IndexConfig {
             key_budget: KeyBudget::DEFAULT,
             social_residency: SocialResidencyBytes::DEFAULT,
             lease_ttl: LeaseTtl::DEFAULT,
+            lease_bounds: LeaseBounds::DEFAULT,
         }
     }
 }
@@ -404,6 +406,8 @@ pub struct Index {
     social: Arc<social::SocialProjection>,
     keys: KeyProjection,
     leases: ReadLeases,
+    lease_ttl: LeaseTtl,
+    lease_bounds: LeaseBounds,
     indexer_lists: IndexerLists,
     readers: Readers,
     unreadable: scc::HashSet<RepoKey>,
@@ -426,7 +430,9 @@ impl Index {
             registry: RegistryProjection::new(),
             social: Arc::new(social::SocialProjection::new(config.social_residency)),
             keys: KeyProjection::new(config.key_budget),
-            leases: ReadLeases::new(config.lease_ttl),
+            leases: ReadLeases::new(config.lease_ttl.get().max(config.lease_bounds.max.get())),
+            lease_ttl: config.lease_ttl,
+            lease_bounds: config.lease_bounds,
             indexer_lists: IndexerLists::new(),
             readers: Readers::new(),
             unreadable: scc::HashSet::new(),
@@ -820,21 +826,36 @@ impl Index {
         self.registry.spindle_of(&self.interner, repo)
     }
 
+    pub fn lease_bounds(&self) -> LeaseBounds {
+        self.lease_bounds
+    }
+
+    fn expiry_after(&self, renewed_at: UnixSeconds, indexer: &Indexer) -> UnixSeconds {
+        let ttl = indexer.ttl().unwrap_or(self.lease_ttl.get());
+        renewed_at.saturating_add_secs(whole_secs(ttl))
+    }
+
     pub fn refresh_lease(
         &self,
         repo: &RepoDid,
         indexer: &ServiceDid,
         now: UnixSeconds,
     ) -> Option<UnixSeconds> {
-        let listed = matches!(
-            self.indexer_on(repo, &AccountDid::from(indexer)),
-            Resolved::Ready(Some(_))
-        );
-        listed.then(|| self.leases.refresh(self.pair(repo, indexer), now))
+        let Resolved::Ready(Some(entry)) = self.indexer_on(repo, &AccountDid::from(indexer)) else {
+            return None;
+        };
+        let renewed_at = self.leases.refresh(self.pair(repo, indexer), now);
+        Some(self.expiry_after(renewed_at, &entry))
     }
 
     pub fn drop_lease(&self, repo: &RepoDid, indexer: &ServiceDid) -> bool {
         self.leases.drop_pair(self.pair(repo, indexer))
+    }
+
+    pub fn drop_repo_leases(&self, repo: &RepoDid) {
+        if let Some(key) = self.interner.repo(repo) {
+            self.leases.drop_repo(key);
+        }
     }
 
     pub fn lease_expiry(
@@ -843,17 +864,15 @@ impl Index {
         indexer: &ServiceDid,
         now: UnixSeconds,
     ) -> Option<UnixSeconds> {
-        let listed = matches!(
-            self.indexer_on(repo, &AccountDid::from(indexer)),
-            Resolved::Ready(Some(_))
-        );
+        let Resolved::Ready(Some(entry)) = self.indexer_on(repo, &AccountDid::from(indexer)) else {
+            return None;
+        };
         let (repo_key, indexer_key) = (
             self.interner.repo(repo)?,
             self.interner.account(&indexer.into())?,
         );
-        self.leases
-            .expiry((repo_key, indexer_key))
-            .filter(|expiry| listed && *expiry > now)
+        let renewed_at = self.leases.renewed_at((repo_key, indexer_key))?;
+        Some(self.expiry_after(renewed_at, &entry)).filter(|expiry| *expiry > now)
     }
 
     pub fn covered_pairs(&self, now: UnixSeconds) -> Resolved<CoveredPairs> {
@@ -862,14 +881,19 @@ impl Index {
         }
         let mut live = Vec::new();
         let mut unknown = Vec::new();
-        for ((repo, indexer), expiry) in self.leases.live(now) {
+        for ((repo, indexer), renewed_at) in self.leases.held() {
             let repo = self.interner.resolve_repo(repo);
             let indexer = self.interner.resolve_account(indexer);
             if self.visibility_of(&repo) != Resolved::Ready(Some(Visibility::Private)) {
                 continue;
             }
             match self.indexer_on(&repo, &indexer) {
-                Resolved::Ready(Some(_)) => live.push((repo, indexer.into(), expiry)),
+                Resolved::Ready(Some(entry)) => {
+                    let expiry = self.expiry_after(renewed_at, &entry);
+                    if expiry > now {
+                        live.push((repo, indexer.into(), expiry));
+                    }
+                }
                 Resolved::Ready(None) => {}
                 Resolved::Warming if self.unreadable_repo(&repo) => {
                     unknown.push((repo, indexer.into()));

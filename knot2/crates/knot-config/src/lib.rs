@@ -595,6 +595,12 @@ pub struct KeyfillConfig {
 pub struct LeasesConfig {
     #[config(env = "KNOT_LEASES_TTL_DAYS", default = 3)]
     pub ttl_days: u32,
+
+    #[config(env = "KNOT_LEASES_MIN_DAYS", default = 1)]
+    pub min_days: u32,
+
+    #[config(env = "KNOT_LEASES_MAX_DAYS", default = 30)]
+    pub max_days: u32,
 }
 
 #[derive(Debug, Config)]
@@ -933,6 +939,18 @@ impl KnotConfig {
             check(
                 (1..=MAX_SPAN_SECS / 86_400).contains(&u64::from(self.leases.ttl_days)),
                 "leases.ttl_days must be between one day and one year",
+            ),
+            check(
+                (1..=MAX_SPAN_SECS / 86_400).contains(&u64::from(self.leases.min_days)),
+                "leases.min_days must be between one day and one year",
+            ),
+            check(
+                (1..=MAX_SPAN_SECS / 86_400).contains(&u64::from(self.leases.max_days)),
+                "leases.max_days must be between one day and one year",
+            ),
+            check(
+                (self.leases.min_days..=self.leases.max_days).contains(&self.leases.ttl_days),
+                "leases.ttl_days must be between leases.min_days and leases.max_days",
             ),
             check(
                 self.maintenance.interval_secs > 0,
@@ -1563,7 +1581,11 @@ mod tests {
                 reprieve_retry_secs: 300,
                 reprieve_budget_secs: 21_600,
             },
-            leases: LeasesConfig { ttl_days: 3 },
+            leases: LeasesConfig {
+                ttl_days: 3,
+                min_days: 1,
+                max_days: 30,
+            },
             resources: ResourcesConfig {
                 max_threads: 0,
                 max_memory_bytes: 0,
@@ -1968,6 +1990,29 @@ mod tests {
                 "a_lease_ttl_past_a_year",
                 |config| config.leases.ttl_days = 366,
                 "leases.ttl_days",
+            ),
+            (
+                "a_lease_min_of_zero_days",
+                |config| config.leases.min_days = 0,
+                "leases.min_days",
+            ),
+            (
+                "a_lease_max_past_a_year",
+                |config| config.leases.max_days = 366,
+                "leases.max_days",
+            ),
+            (
+                "a_default_lease_ttl_below_the_min",
+                |config| {
+                    config.leases.min_days = 4;
+                    config.leases.max_days = 8;
+                },
+                "leases.ttl_days must be between",
+            ),
+            (
+                "a_default_lease_ttl_above_the_max",
+                |config| config.leases.max_days = 2,
+                "leases.ttl_days must be between",
             ),
             (
                 "a_non_https_plc_directory",

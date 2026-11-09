@@ -352,7 +352,7 @@ async fn nothing_is_written_when_nothing_changed() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_blob_that_wont_parse_or_is_an_old_shape_boots_with_no_leases() {
     let old_shape =
-        br#"{"leases":[{"account":"did:web:olaren.dev","expires_at":99999999,"renewed_at":1000}]}"#;
+        br#"{"leases":[{"repo":"did:plc:squid","indexer":"did:web:bobbin.example","expires_at":99999999,"renewed_at":1000}]}"#;
     for stored in [&b"{ not leases"[..], old_shape] {
         let world = world();
         let hidden = hidden_repo(&world);

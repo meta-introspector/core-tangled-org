@@ -252,38 +252,25 @@ fn hidden_repo(world: &World) -> RepoDid {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_restart_under_a_shorter_ttl_never_shortens_a_stored_lease() {
+async fn a_restart_under_a_shorter_ttl_cuts_a_stored_lease_right_away() {
     let world = world_declaring(&[DESCRIBE]);
     let hidden = hidden_repo(&world);
     let started = world.state.now();
-    let stored_until = started.saturating_add_secs(TTL.as_secs() as i64);
     refresh(&world.state.index, &hidden, started);
     persist(&world, &world.state.index, started);
 
     let shorter = restarted(&world, LeaseTtl::from_days(1), started);
-    let renewed_at = started.saturating_add_secs(2 * 3_600);
-    refresh(&shorter, &hidden, renewed_at);
-
-    let just_before = UnixSeconds::new(stored_until.get() - 1);
-    assert!(covers(&shorter, &hidden, just_before));
-    assert!(!covers(&shorter, &hidden, stored_until));
-
-    let fresh = restarted(&world, LeaseTtl::from_days(1), stored_until);
-    refresh(&fresh, &hidden, stored_until);
-    let a_day_later = stored_until.saturating_add_secs(86_400);
-    assert!(
-        !covers(&fresh, &hidden, a_day_later),
-        "the shorter ttl is real, a lease made under it lasts one day"
-    );
+    let one_day = started.saturating_add_secs(86_400);
     assert!(covers(
-        &fresh,
+        &shorter,
         &hidden,
-        UnixSeconds::new(a_day_later.get() - 1)
+        UnixSeconds::new(one_day.get() - 1)
     ));
+    assert!(!covers(&shorter, &hidden, one_day));
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_restart_under_a_longer_ttl_keeps_the_stored_expiry_until_the_next_renewal() {
+async fn a_restart_under_a_longer_ttl_stretches_a_stored_lease_right_away() {
     let world = world_declaring(&[DESCRIBE]);
     let hidden = hidden_repo(&world);
     let started = world.state.now();
@@ -292,16 +279,13 @@ async fn a_restart_under_a_longer_ttl_keeps_the_stored_expiry_until_the_next_ren
     persist(&world, &shorter, started);
 
     let longer = restarted(&world, LeaseTtl::from_days(3), started);
-    let stored_until = started.saturating_add_secs(86_400);
-    assert!(!covers(&longer, &hidden, stored_until));
-
-    let renewed_at = started.saturating_add_secs(2 * 3_600);
-    refresh(&longer, &hidden, renewed_at);
-    let lengthened = renewed_at.saturating_add_secs(TTL.as_secs() as i64);
+    let one_day = started.saturating_add_secs(86_400);
+    assert!(covers(&longer, &hidden, one_day));
+    let three_days = started.saturating_add_secs(3 * 86_400);
     assert!(covers(
         &longer,
         &hidden,
-        UnixSeconds::new(lengthened.get() - 1)
+        UnixSeconds::new(three_days.get() - 1)
     ));
-    assert!(!covers(&longer, &hidden, lengthened));
+    assert!(!covers(&longer, &hidden, three_days));
 }

@@ -29,11 +29,12 @@ struct Blob {
     leases: Vec<Stored>,
 }
 
+// a blob with `expires_at` in it doesn't parse and reads as no lease
 #[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Stored {
     repo: RepoDid,
     indexer: ServiceDid,
-    expires_at: UnixSeconds,
     renewed_at: UnixSeconds,
 }
 
@@ -155,7 +156,6 @@ fn write_leases(repos: &Repos, knot: &KnotId, records: &[LeaseRecord]) -> Result
             .map(|record| Stored {
                 repo: record.repo.clone(),
                 indexer: record.indexer.clone(),
-                expires_at: record.expires_at,
                 renewed_at: record.renewed_at,
             })
             .collect(),
@@ -177,7 +177,6 @@ fn read_leases(meta: &Repo) -> Result<Option<Vec<LeaseRecord>>, XrpcError> {
             .map(|stored| LeaseRecord {
                 repo: stored.repo,
                 indexer: stored.indexer,
-                expires_at: stored.expires_at,
                 renewed_at: stored.renewed_at,
             })
             .collect(),

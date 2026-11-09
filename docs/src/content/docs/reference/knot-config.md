@@ -781,10 +781,24 @@ Time cached keys stay usable while refresh fails. Must be at least `reprieve_ret
 
 ### `leases.ttl_days`
 
-Default read lease lifetime for private-repository indexers, in days. 1 to 365.
+Default read lease lifetime for private-repository indexers, in days. Must be between `min_days` and `max_days`.
 
 - Env var: `KNOT_LEASES_TTL_DAYS`
 - Default: `3`
+
+### `leases.min_days`
+
+Minimum read lease lifetime an indexer entry or `ttl_days` may set, in days. 1 to 365.
+
+- Env var: `KNOT_LEASES_MIN_DAYS`
+- Default: `1`
+
+### `leases.max_days`
+
+Maximum read lease lifetime an indexer entry or `ttl_days` may set, in days. 1 to 365.
+
+- Env var: `KNOT_LEASES_MAX_DAYS`
+- Default: `30`
 
 ## `[resources]`
 
