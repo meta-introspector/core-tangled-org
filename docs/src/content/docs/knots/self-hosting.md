@@ -160,6 +160,50 @@ acme_contact = "nel@oyster.cafe"
 
 ACME here uses the TLS-ALPN-01 challenge, so the knot has to be the receiver (in the phone sense) ponging on 443 for the configured hostname. Set `acme_staging = true` while testing such that a typo doesn't nuke the Let's Encrypt ratelimit. Leave `trusted_proxy_header` unset in this mode, and open 443/udp in the firewall if one wants HTTP3 to be reachable.
 
+### Configuring Nginx as a reverse proxy
+
+[Nginx](https://nginx.org) is a well-known HTTP server implementation that is commonly leveraged as a reverse proxy. Configuring it is usually straightforward, but knots rely on the [WebSocket protocol][https://www.rfc-editor.org/info/rfc6455/] which calls for a bit of a more specific configuration as explained in the [Nginx docs](https://nginx.org/en/docs/http/websocket.html). An example configuration proxying requests to a Knot listening on `localhost:5555` would look like
+
+```
+http {
+    # Set the Connection header based on the request's Upgrade header
+    map $http_upgrade $connection_upgrade {
+        default upgrade;
+        ''      close;
+    }
+
+    server {
+        # Listen over IPv4 and IPv6, accepting SSL connections
+        listen 443 ssl;
+        listen [::]:443 ssl;
+
+        # Serve requests for example.com
+        server_name  example.com;
+
+        # Configure the SSL certificate and key
+        ssl_certificate     /path/to/cert.pem;
+        ssl_certificate_key /path/to/key.pem;
+
+        # Proxy all requests
+        location / {
+            # Set the specified headers; note the X-Forwarded-For header explained above.
+            proxy_set_header HOST $host;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+
+            # Proxy WebSocket-specific headers
+            proxy_http_version 1.1;
+            proxy_set_header Upgrade $http_upgrade;
+            proxy_set_header Connection $connection_upgrade;
+
+            # Proxy the request to the Knot
+            proxy_pass http://localhost:5555;
+        }
+    }
+}
+```
+
 ## First run
 
 ```sh
