@@ -135,7 +135,7 @@
 						variant="ghost"
 						size="small"
 						icon={GitFork}
-						class="-mx-2 min-w-0 text-foreground-muted"
+						class="-mx-2 min-w-0 text-foreground-muted hover:bg-alpha-dark-10 hover:text-foreground-default"
 					>
 						<span class="min-w-0 wrap-anywhere">
 							<span data-testid="forkedFromPrefix">forked from</span>
@@ -152,7 +152,7 @@
 					variant="ghost"
 					size="small"
 					icon={Globe}
-					class="-mx-2 min-w-0 text-foreground-muted"
+					class="-mx-2 min-w-0 text-foreground-muted hover:bg-alpha-dark-10 hover:text-foreground-default"
 				>
 					<span class="min-w-0 wrap-anywhere">{trimScheme(website)}</span>
 				</Button>
