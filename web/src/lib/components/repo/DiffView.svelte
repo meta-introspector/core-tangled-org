@@ -32,7 +32,12 @@
 	import DiffFileTree from "#lib/components/repo/DiffFileTree.svelte";
 	import DiffStatPill from "#lib/components/repo/DiffStatPill.svelte";
 	import DiffFiles from "#lib/components/repo/DiffFiles.svelte";
-	import { readDiffPref, writeDiffPref } from "#lib/components/repo/diffPrefs.ts";
+	import { page } from "$app/state";
+	import {
+		readDiffPrefs,
+		writeDiffPref,
+		type DiffPrefs
+	} from "#lib/components/repo/diffPrefs.ts";
 	import type { SelectedLineRange } from "@pierre/diffs";
 	import type { CodeViewFile } from "#lib/components/repo/DiffCodeView.svelte";
 	import type { DiffStyle } from "#lib/components/repo/pierre.ts";
@@ -93,15 +98,11 @@
 		onQuoteLines
 	}: Props = $props();
 
-	let treeOpen = $state(untrack(() => !treeCollapsed));
-	// the tree and wrap follow this browser's last choice across diffs; it is applied after
-	// hydration, because the server render cannot see it
-	$effect(() => {
-		untrack(() => {
-			treeOpen = readDiffPref("treeOpen") ?? treeOpen;
-			wrap = readDiffPref("wrap") ?? wrap;
-		});
-	});
+	// the tree and wrap follow this browser's last choice across diffs, read from a
+	// cookie so the server already renders them that way
+	const saved = untrack(() => readDiffPrefs(page.data.diffPrefs as DiffPrefs | undefined));
+	let treeOpen = $state(untrack(() => saved.treeOpen ?? !treeCollapsed));
+	if (saved.wrap !== undefined) wrap = saved.wrap;
 	const setTreeOpen = (open: boolean) => {
 		treeOpen = open;
 		writeDiffPref("treeOpen", open);
