@@ -37,7 +37,7 @@
 	import { readTargetFor } from "#lib/api/knot.ts";
 	import { repoBranches } from "#lib/api/repoIndex.ts";
 	import { getPatchStream } from "#lib/api/patchStream.ts";
-	import { knotFor, resolveRepoKnot } from "#lib/api/repo.ts";
+	import { knotFor, resolveRepoByRepoDid, resolveRepoKnot } from "#lib/api/repo.ts";
 	import { rkeyFromUri } from "#lib/api/uri.ts";
 	import {
 		loadDiff,
@@ -138,6 +138,14 @@
 	const isAuthor = $derived(auth.currentDid === pull.author.did);
 	const notifiedByDefault = $derived(isAuthor || auth.currentDid === data.repo.ownerDid);
 	const isForkBased = $derived(!!pull.source && pull.source.repo !== data.repo.repoDid);
+	const sourceRepoPath = createLoad(async () => {
+		const source = pull.source;
+		if (!source) return undefined;
+		if (!isForkBased) return `/${data.repo.ownerHandle}/${data.repo.name}`;
+		const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
+		const location = await resolveRepoByRepoDid(ctx, source.repo);
+		return location ? `/${location.owner}/${location.name}` : undefined;
+	});
 	// the branch tip lives outside the record, so it has to be resolved live
 	const sourceHead = createLoad(async () => {
 		const source = pull.source;
@@ -157,7 +165,14 @@
 			? {
 					kind: "branch",
 					branch: pull.source.branch,
-					fork: isForkBased ? (pull.sourceFork ?? "deleted fork") : undefined
+					fork: isForkBased ? (pull.sourceFork ?? "deleted fork") : undefined,
+					// only a branch that still exists has commits to show
+					href:
+						sourceHead.data && sourceRepoPath.data
+							? resolve(
+									`${sourceRepoPath.data}/commits/${encodeURIComponent(pull.source.branch)}` as "/"
+								)
+							: undefined
 				}
 			: pull.versions.length > 0
 				? { kind: "patch" }
@@ -311,6 +326,24 @@
 
 	// the knot edits the target branch, so this stand-in isn't needed
 	// let mockTargetBranch = $state<string | undefined>();
+
+	const targetBranchLives = createLoad(async () => {
+		if (!browser || !targetRef) return false;
+		try {
+			await targetRef;
+			return true;
+		} catch {
+			return false;
+		}
+	});
+
+	const targetBranchHref = $derived(
+		targetBranchLives.data
+			? resolve(
+					`/${data.repo.ownerHandle}/${data.repo.name}/commits/${encodeURIComponent(pull.targetBranch)}` as "/"
+				)
+			: undefined
+	);
 
 	// the commit rows are newest first, so row 0 is the newest commit, and a range covers its
 	// rows inclusively -- the diff runs from the parent of the bottom row to the top row
@@ -1101,6 +1134,7 @@
 					ticket={pull}
 					markup={data.markup}
 					knot={data.repo.knot ? knot : undefined}
+					{targetBranchHref}
 					{source}
 					branches={targetBranches.data?.map((branch) => branch.name)}
 					defaultBranch={targetBranches.data?.find((branch) => branch.isDefault)?.name}
