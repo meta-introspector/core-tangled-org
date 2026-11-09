@@ -32,7 +32,7 @@ export const load: PageLoad = async (event) => {
 		fetch: event.fetch
 	});
 
-	const commitPage = repoPromise.then(async (repo) => {
+	const commitPromise = repoPromise.then(async (repo) => {
 		if (!repo.repoDid) {
 			error(503, "Repository is not available from the mirror");
 		}
@@ -41,6 +41,14 @@ export const load: PageLoad = async (event) => {
 			toHttpError(cause, "Could not load commit from the mirror")
 		);
 		if (!wire) error(404, "Commit not found");
+		return { repoDid, wire };
+	});
+	// a commit that doesn't exist fails the load, so the error page takes over. streamed,
+	// the 404 rejects inside the page mid-navigation and leaves the client router stuck
+	// on the page it was leaving
+	await commitPromise;
+
+	const commitPage = commitPromise.then(async ({ repoDid, wire }) => {
 		const parentRef = wire.parents[0];
 		// the patch describes the same commit as the diff below, so it downloads
 		// alongside it instead of after it. the component picks up whichever files
