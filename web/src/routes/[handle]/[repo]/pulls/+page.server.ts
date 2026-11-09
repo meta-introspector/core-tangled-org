@@ -8,11 +8,13 @@ import { labelsOfTokens, listLabelDefinitions } from "#lib/api/labels.ts";
 import type { PullSummary } from "#lib/components/repo/types.ts";
 import { offsetFor, pageCount, pageParam } from "#lib/pagination.ts";
 import { queryFromUrl } from "#lib/ticketQuery.ts";
+import { LiveDependency } from "#lib/live/keys.ts";
 import type { PageServerLoad } from "./$types";
 
 const PULL_LIMIT = 30;
 
 export const load: PageServerLoad = async (event) => {
+	event.depends(LiveDependency.tickets, LiveDependency.comments);
 	const parent = await event.parent();
 	const repo = Promise.resolve(parent.repo);
 	const query = queryFromUrl(event.url);

@@ -21,6 +21,9 @@
 	import { markdownToText } from "#lib/markup/text.ts";
 	import { toLanguageSlices } from "#lib/api/repoIndex.ts";
 	import type { RepoCounts, RepoInfo } from "#lib/components/repo/types.ts";
+	import { LiveRefresher } from "#lib/live/refresh.ts";
+	import { liveSettings } from "#lib/live/settings.svelte.ts";
+	import { liveStream } from "#lib/live/stream.svelte.ts";
 
 	const CUSTOM_OG_ROUTES = [
 		"/issues/[rkey]",
@@ -217,6 +220,46 @@
 		}
 	});
 
+	const liveUrl = $derived(liveSettings.url || data.publicConfig?.liveStreamUrl || "");
+	const liveRepoDid = $derived(resolvedRepo?.repoDid);
+	const liveOn = $derived(liveSettings.enabled && liveUrl !== "" && !!liveRepoDid);
+	$effect(() => {
+		if (!liveOn) {
+			liveStream.drop();
+			return;
+		}
+		return liveStream.follow(liveUrl);
+	});
+	$effect(() => {
+		const repoDid = liveRepoDid;
+		const bobbinUrl = data.publicConfig?.bobbinUrl;
+		if (!liveOn || !repoDid || !bobbinUrl) return;
+		const refresher = new LiveRefresher(bobbinUrl);
+		const unfollow = liveStream.followRepo(repoDid);
+		const off = liveStream.on((event) => {
+			const change = event.changeFor(repoDid);
+			if (change) refresher.apply(event, change);
+		});
+		return () => {
+			off();
+			unfollow();
+			refresher.stop();
+		};
+	});
+	const liveHost = $derived(URL.parse(liveStream.url)?.host ?? liveStream.url);
+	const liveLine = $derived.by(() => {
+		switch (liveStream.status) {
+			case "live":
+				return `Following live updates for this repository from ${liveHost}`;
+			case "connecting":
+				return `Connecting to live updates for this repository from ${liveHost}`;
+			case "retrying":
+				return `Lost live updates from ${liveHost}, reconnecting`;
+			case "idle":
+				return null;
+		}
+	});
+
 	// client navigation settles repo data, so the canonical redirect happens here once it lands
 	$effect(() => {
 		const identifier = decodeURIComponent(page.params.handle ?? "");
@@ -322,5 +365,17 @@
 				</EmptyState>
 			{/snippet}
 		</svelte:boundary>
+		{#if !standalone && liveOn && liveLine}
+			<p
+				data-testid="liveStatus"
+				data-status={liveStream.status}
+				class={[
+					"pt-xl pb-md text-center typography-paragraph-mini text-foreground-subtle",
+					fullWidth && "px-xs"
+				]}
+			>
+				{liveLine}
+			</p>
+		{/if}
 	{/key}
 </section>

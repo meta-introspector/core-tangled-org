@@ -20,6 +20,7 @@ import {
 import { reactionGroupsOf } from "#lib/components/reaction/reactions.ts";
 import type { IssueData } from "#lib/components/repo/issues/IssueThreadView.svelte";
 import type { RepoInfo } from "#lib/components/repo/types.ts";
+import { LiveDependency } from "#lib/live/keys.ts";
 import type { PageServerLoad } from "./$types";
 
 export type { IssueData };
@@ -111,6 +112,7 @@ export const load: PageServerLoad = async (event) => {
 	const rkey = event.params.rkey;
 
 	if (!isRecordKey(rkey)) error(404, "Issue not found");
+	event.depends(LiveDependency.issue(rkey));
 
 	const ctx = createBobbinClient({
 		serviceUrl: parent.publicConfig.bobbinUrl,
