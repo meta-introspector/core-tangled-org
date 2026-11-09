@@ -599,9 +599,15 @@ pub(crate) async fn execute(
         repos,
         steps,
         snapshots,
-        audit,
-        ..
+        model,
+        mut audit,
     } = done;
+    if private {
+        let round = RoundNumber::new(snapshots.len() as u32);
+        let (swept, seen) = private::sweep_non_readers(harness, &repos, &model, round).await;
+        audit.absorb(swept);
+        audit.absorb(private::scan(harness, &model, &repos, &seen).await);
+    }
     let no_fault_creates = steps
         .iter()
         .filter(|step| step.op == "createRepo" && step.fault == "none")
@@ -1128,6 +1134,7 @@ pub(crate) async fn http_call(
             http::HeaderValue::from_str(&format!("Bearer {token}")).expect("bearer header"),
         );
     }
+    request.extensions_mut().insert(knot_pack::EarlyData::No);
     request
         .extensions_mut()
         .insert(axum::extract::ConnectInfo(SocketAddr::from((

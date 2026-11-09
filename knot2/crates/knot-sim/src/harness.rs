@@ -42,6 +42,7 @@ use crate::workload::Rng;
 const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 const KNOT_HOST: &str = "knot.nel.pet";
 const ADMIN_HOST: &str = "admin.nel.pet";
+const OPERATOR_SEED: u64 = 2;
 const STRANGER_SEED_BASE: u64 = 1_000;
 const SYNCER_SEED_BASE: u64 = 2_000;
 const PDS_ENDPOINT: &str = "https://pds.nel.pet";
@@ -151,6 +152,7 @@ pub(crate) struct Harness {
     router: Router,
     boot_state: Arc<XrpcState<FakeHttp<Responder>, Arc<ManualClock>>>,
     pub admin: Actor,
+    pub operator: Option<Actor>,
     pub strangers: Vec<Actor>,
     pub syncers: Vec<Actor>,
     pub subjects: Vec<AccountDid>,
@@ -184,6 +186,7 @@ impl Harness {
         let knot_service_url = knot_host().service_url();
 
         let admin = actor(ADMIN_HOST, 1);
+        let operator = private.then(|| actor(crate::private::OPERATOR_HOST, OPERATOR_SEED));
         let strangers: Vec<Actor> = (0..stranger_pool)
             .map(|index| {
                 let host = format!("stranger{index}.nel.pet");
@@ -225,7 +228,7 @@ impl Harness {
             )
         };
         let clock = Arc::new(ManualClock::new(UnixMicros::new(START_MICROS)));
-        let pubkeys = pubkey_map(&admin, strangers.iter().chain(&syncers));
+        let pubkeys = pubkey_map(&admin, operator.iter().chain(&strangers).chain(&syncers));
         let faults = Arc::new(Faults::default());
         let plc = Url::parse("https://plc.directory/").expect("plc url");
         let responder = build_responder(
@@ -237,6 +240,9 @@ impl Harness {
         );
         let knot_aud = knot.clone();
         let did_document = knot_did_document(&knot, &knot_pubkey, &knot_service_url);
+        let admins = std::iter::once(admin.did.clone())
+            .chain(operator.iter().map(|actor| actor.did.clone()))
+            .collect();
         let (router, boot_state) = assemble_router(StateParts {
             layout: layout.clone(),
             index: Arc::clone(&index),
@@ -244,7 +250,7 @@ impl Harness {
             responder,
             secrets,
             entropy: entropy as Arc<dyn Entropy>,
-            admins: BTreeSet::from([admin.did.clone()]),
+            admins,
             admission: AdmissionPolicy::Closed,
             knot: knot.clone(),
             knot_hostname: knot_host(),
@@ -269,6 +275,7 @@ impl Harness {
             router,
             boot_state,
             admin,
+            operator,
             strangers,
             syncers,
             subjects,
@@ -432,6 +439,7 @@ impl Harness {
             router,
             boot_state,
             admin,
+            operator: None,
             strangers,
             syncers: Vec::new(),
             subjects,
@@ -965,20 +973,25 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
         notify: knot_xrpc::notify::NotifyQueue::channel().0,
     });
     let resolver = knot_pack::index_resolver(Arc::clone(&index));
-    (
-        knot_pack::router(
+    let (pack_write, pack_adv) = knot_pack::edge_routes(knot_pack::EdgeConfig {
+        authenticator: Some(knot_xrpc::read_authenticator(Arc::clone(&state))),
+        ..knot_pack::EdgeConfig::serving(
             knot_acl::Repos::new(layout),
             resolver,
             Arc::clone(&clock) as Arc<dyn Clock>,
         )
-        .merge(knot_xrpc::router(Arc::clone(&state)))
-        .route(
-            "/.well-known/did.json",
-            get(move || {
-                let document = did_document.clone();
-                async move { Json(document) }
-            }),
-        ),
+    });
+    (
+        pack_write
+            .merge(pack_adv.into_router())
+            .merge(knot_xrpc::router(Arc::clone(&state)))
+            .route(
+                "/.well-known/did.json",
+                get(move || {
+                    let document = did_document.clone();
+                    async move { Json(document) }
+                }),
+            ),
         state,
     )
 }

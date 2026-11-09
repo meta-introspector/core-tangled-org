@@ -61,6 +61,32 @@ async fn the_private_surface_never_leaks_across_seeds() {
         total(&runs, |run| run.audit.lapses) > 0,
         "no covered repo ever lapsed, so the ttl never ran out"
     );
+    assert!(
+        runs.iter()
+            .any(|run| run.trace.steps.iter().any(|step| step.actor == "operator")),
+        "the non-owner knot admin never probed the private surface"
+    );
+    for op in [
+        "readDescribeRepo",
+        "readListRefs",
+        "readGetRepo",
+        "readGetTree",
+        "readGetBlob",
+        "readListBranches",
+        "readListCommits",
+        "readListLanguages",
+        "readListRecords",
+        "readGetLatestCommit",
+        "readGetRepoStatus",
+        "readListRepoOps",
+        "readInfoRefs",
+    ] {
+        assert!(
+            runs.iter()
+                .any(|run| run.trace.steps.iter().any(|step| step.op == op)),
+            "private read surface {op} was never exercised across the seed runs"
+        );
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

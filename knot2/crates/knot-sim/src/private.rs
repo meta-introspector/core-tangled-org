@@ -20,16 +20,44 @@ use crate::workload::{
 };
 
 pub(crate) const SYNCER_HOSTS: [&str; 2] = ["bobbin.nel.pet", "deliberi.nel.pet"];
+pub(crate) const OPERATOR_HOST: &str = "operator.nel.pet";
 const ADMIN_DID: &str = "did:web:admin.nel.pet";
+const OPERATOR_DID: &str = "did:web:operator.nel.pet";
 const GHOST_DID: &str = "did:plc:ghostsimghostsimghostsim";
+const GHOST_NAME: &str = "ghost-missing-repo";
 const LEASE_TTL_SECS: i64 = 3 * 86_400;
 const RENEW_AFTER_SECS: i64 = 3_600;
 const DESCRIBE_REPO: &str = "com.atproto.repo.describeRepo";
 const LIST_REFS: &str = "org.tangled.git.listRefs";
 const GET_REPO: &str = "com.atproto.sync.getRepo";
+const GET_TREE: &str = "org.tangled.git.getTree";
+const GET_BLOB: &str = "org.tangled.git.getBlob";
+const LIST_BRANCHES: &str = "org.tangled.git.listBranches";
+const LIST_COMMITS: &str = "org.tangled.git.listCommits";
+const LIST_LANGUAGES: &str = "org.tangled.git.listLanguages";
+const LIST_RECORDS: &str = "com.atproto.repo.listRecords";
+const GET_LATEST_COMMIT: &str = "com.atproto.sync.getLatestCommit";
+const GET_REPO_STATUS: &str = "com.atproto.sync.getRepoStatus";
+const LIST_REPO_OPS: &str = "org.tangled.space.listRepoOps";
+const UPLOAD_PACK: &str = "org.tangled.git.uploadPack";
 const LIST_SPACES: &str = "org.tangled.space.listSpaces";
 const REFRESH_LEASE: &str = "org.tangled.space.refreshLease";
-const BOBBIN_LIST: [&str; 4] = [DESCRIBE_REPO, LIST_REFS, GET_REPO, LIST_SPACES];
+const BOBBIN_LIST: [&str; 14] = [
+    DESCRIBE_REPO,
+    LIST_REFS,
+    GET_REPO,
+    GET_TREE,
+    GET_BLOB,
+    LIST_BRANCHES,
+    LIST_COMMITS,
+    LIST_LANGUAGES,
+    LIST_RECORDS,
+    GET_LATEST_COMMIT,
+    GET_REPO_STATUS,
+    LIST_REPO_OPS,
+    UPLOAD_PACK,
+    LIST_SPACES,
+];
 const DELIBERI_LIST: [&str; 1] = [DESCRIBE_REPO];
 const SUBJECTS: usize = 8;
 
@@ -68,6 +96,7 @@ pub(crate) fn declared_syncers(actors: &[Actor]) -> Syncers {
 pub(crate) enum Who {
     Anon,
     Admin,
+    Operator,
     Subject(usize),
     Stranger(usize),
     Syncer(usize),
@@ -78,6 +107,7 @@ impl Who {
         match self {
             Who::Anon => "anon".to_string(),
             Who::Admin => "admin".to_string(),
+            Who::Operator => "operator".to_string(),
             Who::Subject(index) => format!("subject{index}"),
             Who::Stranger(index) => format!("stranger{index}"),
             Who::Syncer(index) => format!("syncer{index}"),
@@ -88,6 +118,7 @@ impl Who {
         match self {
             Who::Anon | Who::Syncer(_) => None,
             Who::Admin => Some(AccountDid::new(ADMIN_DID).expect("admin did")),
+            Who::Operator => Some(AccountDid::new(OPERATOR_DID).expect("operator did")),
             Who::Subject(index) => Some(subject_dids()[index].clone()),
             Who::Stranger(index) => Some(
                 AccountDid::new(format!("did:web:stranger{index}.nel.pet")).expect("stranger did"),
@@ -101,21 +132,69 @@ pub(crate) enum Route {
     DescribeRepo,
     ListRefs,
     GetRepo,
+    GetTree,
+    GetBlob,
+    ListBranches,
+    ListCommits,
+    ListLanguages,
+    ListRecords,
+    GetLatestCommit,
+    GetRepoStatus,
+    ListRepoOps,
+    InfoRefs,
 }
 
 impl Route {
+    const ALL: [Self; 13] = [
+        Self::DescribeRepo,
+        Self::ListRefs,
+        Self::GetRepo,
+        Self::GetTree,
+        Self::GetBlob,
+        Self::ListBranches,
+        Self::ListCommits,
+        Self::ListLanguages,
+        Self::ListRecords,
+        Self::GetLatestCommit,
+        Self::GetRepoStatus,
+        Self::ListRepoOps,
+        Self::InfoRefs,
+    ];
+
     fn lxm(self) -> &'static str {
         match self {
             Route::DescribeRepo => DESCRIBE_REPO,
             Route::ListRefs => LIST_REFS,
             Route::GetRepo => GET_REPO,
+            Route::GetTree => GET_TREE,
+            Route::GetBlob => GET_BLOB,
+            Route::ListBranches => LIST_BRANCHES,
+            Route::ListCommits => LIST_COMMITS,
+            Route::ListLanguages => LIST_LANGUAGES,
+            Route::ListRecords => LIST_RECORDS,
+            Route::GetLatestCommit => GET_LATEST_COMMIT,
+            Route::GetRepoStatus => GET_REPO_STATUS,
+            Route::ListRepoOps => LIST_REPO_OPS,
+            Route::InfoRefs => UPLOAD_PACK,
         }
     }
 
-    fn missing_status(self) -> u16 {
+    fn missing_status(self, who: Who) -> u16 {
         match self {
-            Route::DescribeRepo | Route::GetRepo => 400,
-            Route::ListRefs => 404,
+            Route::DescribeRepo
+            | Route::GetRepo
+            | Route::ListRecords
+            | Route::GetLatestCommit
+            | Route::GetRepoStatus
+            | Route::ListRepoOps => 400,
+            Route::InfoRefs if who == Who::Anon => 401,
+            Route::ListRefs
+            | Route::GetTree
+            | Route::GetBlob
+            | Route::ListBranches
+            | Route::ListCommits
+            | Route::ListLanguages
+            | Route::InfoRefs => 404,
         }
     }
 
@@ -124,6 +203,16 @@ impl Route {
             Route::DescribeRepo => "readDescribeRepo",
             Route::ListRefs => "readListRefs",
             Route::GetRepo => "readGetRepo",
+            Route::GetTree => "readGetTree",
+            Route::GetBlob => "readGetBlob",
+            Route::ListBranches => "readListBranches",
+            Route::ListCommits => "readListCommits",
+            Route::ListLanguages => "readListLanguages",
+            Route::ListRecords => "readListRecords",
+            Route::GetLatestCommit => "readGetLatestCommit",
+            Route::GetRepoStatus => "readGetRepoStatus",
+            Route::ListRepoOps => "readListRepoOps",
+            Route::InfoRefs => "readInfoRefs",
         }
     }
 
@@ -132,6 +221,19 @@ impl Route {
             Route::DescribeRepo => format!("/xrpc/{DESCRIBE_REPO}?repo={}", enc(did)),
             Route::ListRefs => format!("/xrpc/{LIST_REFS}?repo={}", enc(did)),
             Route::GetRepo => format!("/xrpc/{GET_REPO}?did={}", enc(did)),
+            Route::GetTree => format!("/xrpc/{GET_TREE}?repo={}", enc(did)),
+            Route::GetBlob => format!("/xrpc/{GET_BLOB}?repo={}&path=README.md&ref=HEAD", enc(did)),
+            Route::ListBranches => format!("/xrpc/{LIST_BRANCHES}?repo={}", enc(did)),
+            Route::ListCommits => format!("/xrpc/{LIST_COMMITS}?repo={}&ref=HEAD", enc(did)),
+            Route::ListLanguages => format!("/xrpc/{LIST_LANGUAGES}?repo={}", enc(did)),
+            Route::ListRecords => format!(
+                "/xrpc/{LIST_RECORDS}?repo={}&collection=org.tangled.graph.collaborator",
+                enc(did)
+            ),
+            Route::GetLatestCommit => format!("/xrpc/{GET_LATEST_COMMIT}?did={}", enc(did)),
+            Route::GetRepoStatus => format!("/xrpc/{GET_REPO_STATUS}?did={}", enc(did)),
+            Route::ListRepoOps => format!("/xrpc/{LIST_REPO_OPS}?space={}", enc(did)),
+            Route::InfoRefs => format!("/{did}/info/refs?service=git-upload-pack"),
         }
     }
 }
@@ -156,7 +258,8 @@ pub(crate) enum PrivateOp {
 }
 
 pub(crate) fn lease_round(rng: &Rng, available: u32) -> Vec<PrivateOp> {
-    let refreshers = std::iter::once(Who::Admin)
+    let refreshers = [Who::Admin, Who::Operator]
+        .into_iter()
         .chain((0..SUBJECTS).map(Who::Subject))
         .chain([Who::Stranger(0), Who::Syncer(0)]);
     let mut ops: Vec<PrivateOp> = refreshers
@@ -198,6 +301,7 @@ pub(crate) fn watch_round(rng: &Rng, available: u32) -> Vec<PrivateOp> {
             who: Who::Syncer(1),
         },
         PrivateOp::Spaces { who: Who::Admin },
+        PrivateOp::Spaces { who: Who::Operator },
         PrivateOp::Spaces {
             who: Who::Subject(rng.below(SUBJECTS as u64) as usize),
         },
@@ -211,17 +315,14 @@ pub(crate) fn watch_round(rng: &Rng, available: u32) -> Vec<PrivateOp> {
     (0..available)
         .filter(|_| rng.chance(3, 4))
         .for_each(|repo| {
-            let who = match rng.below(8) {
+            let who = match rng.below(9) {
                 0 => Who::Anon,
-                1 | 2 => Who::Stranger(rng.below(4) as usize),
-                3..=5 => Who::Syncer(0),
+                1 => Who::Operator,
+                2 | 3 => Who::Stranger(rng.below(4) as usize),
+                4..=6 => Who::Syncer(0),
                 _ => Who::Syncer(1),
             };
-            let route = match rng.below(3) {
-                0 => Route::DescribeRepo,
-                1 => Route::ListRefs,
-                _ => Route::GetRepo,
-            };
+            let route = Route::ALL[rng.below(Route::ALL.len() as u64) as usize];
             ops.push(PrivateOp::Read {
                 who,
                 repo: RepoIndex(repo as usize),
@@ -332,7 +433,7 @@ impl Model {
             Who::Syncer(index) if !syncer_lists(index, route.lxm()) => Expect::Unauthorized,
             Who::Syncer(index) if !self.covers(repo, index) => Expect::Missing,
             Who::Anon if private => Expect::Missing,
-            Who::Admin | Who::Subject(_) | Who::Stranger(_) if private => {
+            Who::Admin | Who::Operator | Who::Subject(_) | Who::Stranger(_) if private => {
                 let account = who.account().expect("accounts have dids");
                 match self.admitted(&account, repo) {
                     true => Expect::Served,
@@ -420,6 +521,7 @@ async fn ask_with(
             http::HeaderValue::from_str(&format!("Bearer {token}")).expect("bearer header"),
         );
     }
+    request.extensions_mut().insert(knot_pack::EarlyData::No);
     request
         .extensions_mut()
         .insert(axum::extract::ConnectInfo(SocketAddr::from((
@@ -478,6 +580,10 @@ fn token_for(
     match who {
         Who::Anon => None,
         Who::Admin => Some(signed(&harness.admin.signer, &harness.admin.did)),
+        Who::Operator => {
+            let actor = harness.operator.as_ref().expect("operator in private sim");
+            Some(signed(&actor.signer, &actor.did))
+        }
         Who::Subject(index) => Some(signed(&plc_signer(), &harness.subjects[index])),
         Who::Stranger(index) => {
             let actor = &harness.strangers[index % harness.strangers.len()];
@@ -543,13 +649,17 @@ pub(crate) async fn run(
                     });
                 }
                 Expect::Missing => {
-                    check(&mut audit, missing.status == route.missing_status(), || {
-                        format!(
-                            "{label}: the missing repo answered {}, not {}",
-                            missing.status,
-                            route.missing_status()
-                        )
-                    });
+                    check(
+                        &mut audit,
+                        missing.status == route.missing_status(who),
+                        || {
+                            format!(
+                                "{label}: the missing repo answered {}, not {}",
+                                missing.status,
+                                route.missing_status(who)
+                            )
+                        },
+                    );
                     check(
                         &mut audit,
                         hidden.masked(did) == missing.masked(&ghost()),
@@ -587,7 +697,11 @@ pub(crate) async fn run(
             }
             let entitled = private && expected == Expect::Served;
             let digest = match route {
-                Route::GetRepo => 0,
+                Route::GetRepo
+                | Route::ListRecords
+                | Route::GetLatestCommit
+                | Route::GetRepoStatus
+                | Route::ListRepoOps => 0,
                 _ => body_digest(&Bytes::from(hidden.body.clone())),
             };
             if !entitled {
@@ -1001,4 +1115,181 @@ pub(crate) fn compare_snapshot(
         )
     });
     audit
+}
+
+fn non_readers(harness: &Harness, model: &Model, repo: usize) -> Vec<Who> {
+    let mut actors = vec![Who::Anon, Who::Operator, Who::Stranger(0)];
+    let mut plain_outsider = None;
+    let mut blocked_member = None;
+    for (subject, did) in harness.subjects.iter().enumerate() {
+        if !model.admitted(did, repo) {
+            if model.is_member(did, repo) && model.blocked.contains(did) {
+                blocked_member.get_or_insert(Who::Subject(subject));
+            } else {
+                plain_outsider.get_or_insert(Who::Subject(subject));
+            }
+        }
+    }
+    actors.extend(plain_outsider);
+    actors.extend(blocked_member);
+    for syncer in 0..SYNCER_HOSTS.len() {
+        if !model.covers(repo, syncer) {
+            actors.push(Who::Syncer(syncer));
+        }
+    }
+    actors
+}
+
+pub(crate) async fn sweep_non_readers(
+    harness: &Harness,
+    repos: &[RepoDid],
+    model: &Model,
+    round: RoundNumber,
+) -> (PrivateAudit, Vec<Seen>) {
+    let mut audit = PrivateAudit::default();
+    let mut seen = Vec::new();
+    let mut slot = 10_000u32;
+
+    for (repo_idx, did) in repos.iter().enumerate() {
+        if !model.private[repo_idx] {
+            continue;
+        }
+        let rkey = match harness.index.rkey_of(did) {
+            knot_index::Resolved::Ready(Some(rkey)) => Some(rkey),
+            _ => None,
+        };
+        for who in non_readers(harness, model, repo_idx) {
+            for route in Route::ALL {
+                slot += 1;
+                let token = token_for(harness, who, route.lxm(), round, slot);
+                let hidden = ask(harness, Method::GET, &route.uri(did), token.as_deref()).await;
+                let missing =
+                    ask(harness, Method::GET, &route.uri(&ghost()), token.as_deref()).await;
+                let label = format!(
+                    "sweep: {} {} on private repo #{repo_idx}",
+                    who.label(),
+                    route.lxm()
+                );
+                match model.expect(who, repo_idx, route) {
+                    Expect::Unauthorized => {
+                        check(&mut audit, hidden.status == 401, || {
+                            format!("{label}: answered {}, not 401", hidden.status)
+                        });
+                    }
+                    Expect::Missing => {
+                        check(
+                            &mut audit,
+                            missing.status == route.missing_status(who),
+                            || {
+                                format!(
+                                    "{label}: missing repo answered {}, not {}",
+                                    missing.status,
+                                    route.missing_status(who)
+                                )
+                            },
+                        );
+                        check(
+                            &mut audit,
+                            hidden.masked(did) == missing.masked(&ghost()),
+                            || {
+                                format!(
+                                    "{label}: private repo answered {} {:?}, missing answered {} {:?}",
+                                    hidden.status,
+                                    String::from_utf8_lossy(&hidden.body),
+                                    missing.status,
+                                    String::from_utf8_lossy(&missing.body)
+                                )
+                            },
+                        );
+                    }
+                    Expect::Served => {
+                        audit.violations.push(format!(
+                            "{label}: non-reader was unexpectedly marked Served"
+                        ));
+                    }
+                }
+                seen.push(Seen::new(Some(did.clone()), hidden.body));
+            }
+
+            if let Some(rkey) = &rkey {
+                if let Who::Syncer(index) = who
+                    && !syncer_lists(index, UPLOAD_PACK)
+                {
+                    continue;
+                }
+                slot += 1;
+                let token = token_for(harness, who, UPLOAD_PACK, round, slot);
+                let hidden_uri = format!(
+                    "/{}/{}/info/refs?service=git-upload-pack",
+                    harness.admin.did, rkey
+                );
+                let missing_uri = format!(
+                    "/{}/{GHOST_NAME}/info/refs?service=git-upload-pack",
+                    harness.admin.did
+                );
+                let hidden = ask(harness, Method::GET, &hidden_uri, token.as_deref()).await;
+                let missing = ask(harness, Method::GET, &missing_uri, token.as_deref()).await;
+                let want = Route::InfoRefs.missing_status(who);
+                let label = format!(
+                    "sweep: {} owner/name info/refs on private repo #{repo_idx}",
+                    who.label()
+                );
+                check(&mut audit, missing.status == want, || {
+                    format!(
+                        "{label}: missing path answered {}, not {want}",
+                        missing.status
+                    )
+                });
+                check(
+                    &mut audit,
+                    (hidden.status, &hidden.headers, &hidden.body)
+                        == (missing.status, &missing.headers, &missing.body),
+                    || {
+                        format!(
+                            "{label}: private path answered {} {:?}, missing answered {} {:?}",
+                            hidden.status,
+                            String::from_utf8_lossy(&hidden.body),
+                            missing.status,
+                            String::from_utf8_lossy(&missing.body)
+                        )
+                    },
+                );
+                seen.push(Seen::new(Some(did.clone()), hidden.body));
+            }
+        }
+    }
+
+    let (dids, bodies) = list_all_repos(harness, &mut audit, "sweep").await;
+    let public: Vec<String> = std::iter::once(harness.knot_repo().to_string())
+        .chain(
+            repos
+                .iter()
+                .enumerate()
+                .filter(|(repo, _)| !model.private[*repo])
+                .map(|(_, did)| did.to_string()),
+        )
+        .collect();
+    dids.iter().for_each(|did| {
+        check(&mut audit, public.contains(did), || {
+            format!("sweep: listRepos names {did}, which is not a public repo")
+        })
+    });
+    seen.extend(bodies.into_iter().map(|body| Seen::new(None, body)));
+
+    let addr = harness.socket_addr().await;
+    let tag = format!("sim-sweep-canary-{}", round.get());
+    harness.publish_canary(tag.as_bytes());
+    match drain_frames(addr, tag.as_bytes()).await {
+        Ok(frames) => {
+            audit.drained_frames += frames.len();
+            seen.extend(frames.into_iter().map(|frame| Seen::new(None, frame)));
+        }
+        Err(error) => {
+            audit
+                .violations
+                .push(format!("sweep: firehose drain failed: {error}"));
+        }
+    }
+
+    (audit, seen)
 }
