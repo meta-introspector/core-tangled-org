@@ -168,4 +168,15 @@ impl Admitted {
             Some(_) => Err(SyncerRefused),
         }
     }
+
+    // for methods outside the knot's own routes, like spindle reads, which no syncer entry can list
+    pub fn of_any_method(proof: Authenticated, index: &Index, repo: &RepoDid) -> Self {
+        match index.syncer_on(repo, proof.did()) {
+            Resolved::Ready(Some(_)) => Self::Syncer(ListedSyncer {
+                proof,
+                repo: repo.clone(),
+            }),
+            Resolved::Ready(None) | Resolved::Warming => Self::Member(Member(proof)),
+        }
+    }
 }

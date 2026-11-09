@@ -269,10 +269,9 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             },
             false => proof,
         };
-        match Admitted::of(proof, &self.index, named, method).map_err(|_| syncer_refused(method))? {
-            Admitted::Member(member) => Ok(Viewer::member(member)),
-            Admitted::Syncer(syncer) => Ok(Viewer::listed_syncer(syncer)),
-        }
+        Admitted::of(proof, &self.index, named, method)
+            .map(viewer_of_admitted)
+            .map_err(|_| syncer_refused(method))
     }
 
     fn refuse_syncer(&self, proof: Authenticated, method: &Nsid) -> Result<Member, XrpcError> {
@@ -326,6 +325,25 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             .verify_reusable(&token, method.nsid(), audience.as_ref())
             .await?;
         self.viewer_of(proof, method.nsid(), Some(repo))
+    }
+
+    // a listed syncer gets in as a syncer here, where authenticate_for_repo turns it away
+    pub(crate) async fn authenticate_reader_for_repo(
+        &self,
+        headers: &HeaderMap,
+        method: &Method,
+        repo: &RepoDid,
+    ) -> Result<(AccountDid, Viewer), XrpcError> {
+        let token = bearer(headers)?;
+        let proof = self
+            .atproto
+            .verify_service_jwt_for_repo(&token, method.nsid(), repo)
+            .await
+            .map_err(map_verify_error)?;
+        let actor = proof.did().clone();
+        admit_write(self, &actor)?;
+        let admitted = Admitted::of_any_method(proof, &self.index, repo);
+        Ok((actor, viewer_of_admitted(admitted)))
     }
 
     pub(crate) async fn authenticate_naming_repo(
@@ -529,6 +547,13 @@ const SPINDLE_READS: &[&str] = &[
 
 fn spindle_reads(method: &Nsid) -> bool {
     SPINDLE_READS.contains(&method.as_str())
+}
+
+fn viewer_of_admitted(admitted: Admitted) -> Viewer {
+    match admitted {
+        Admitted::Member(member) => Viewer::member(member),
+        Admitted::Syncer(syncer) => Viewer::listed_syncer(syncer),
+    }
 }
 
 pub(crate) fn syncer_refused(method: &Nsid) -> XrpcError {
