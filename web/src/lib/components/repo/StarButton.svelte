@@ -8,6 +8,7 @@
 	import { createStar, deleteStar, type StarSubject } from "#lib/api/graph.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "#lib/api/awaitRecord.ts";
+	import { cn } from "tailwind-variants";
 	import Button, { button } from "#lib/components/ui/Button.svelte";
 	import ButtonGroup from "#lib/components/ui/ButtonGroup.svelte";
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
@@ -87,6 +88,9 @@
 			starCount.resetFailure();
 		}
 	);
+	// a count segment is at least square, so a short count, linked or not, matches the
+	// fork count beside it
+	const countWidth = $derived(size === "small" ? "min-w-7" : "min-w-8");
 	const loginHref = $derived(loginHrefFor(page.url));
 	const starsHref = $derived(
 		subject.kind === "repo" && subject.ownerHandle && subject.name
@@ -193,9 +197,9 @@
 				<Button
 					href={starsHref}
 					variant="ghost"
-					size="small"
+					{size}
 					title="Starred by"
-					class={count === "wide" ? "max-sm:hidden" : ""}
+					class={cn(countWidth, count === "wide" && "max-sm:hidden")}
 				>
 					{formatCount(starCount.value)}
 				</Button>
@@ -205,9 +209,10 @@
 					data-variant="ghost"
 					class={button({
 						variant: "ghost",
-						size: "small",
+						size,
 						class: [
 							"cursor-default select-text hover:bg-transparent active:scale-100",
+							countWidth,
 							count === "wide" && "max-sm:hidden"
 						]
 					})}
