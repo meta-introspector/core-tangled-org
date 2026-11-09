@@ -8,7 +8,7 @@
 	import repoPipelinesPipelinelistDefault from "#lib/bones/repo-pipelines-pipelinelist--default.bones.json";
 	import repoPipelinesPipelinetoolbarAll from "#lib/bones/repo-pipelines-pipelinetoolbar--all.bones.json";
 	import ListPanel, { listRows } from "#lib/components/ui/ListPanel.svelte";
-	import Error from "#lib/components/ui/Error.svelte";
+	import SpindleIssueState from "#lib/components/repo/pipelines/SpindleIssueState.svelte";
 
 	let { data } = $props();
 </script>
@@ -37,11 +37,9 @@
 			{#snippet skeleton()}
 				<Bones capture={repoPipelinesPipelinelistDefault} repeat={5} class={listRows} />
 			{/snippet}
-			{@const spindleError = await data.spindleError}
-			{#if spindleError}
-				<div class="p-md">
-					<Error label={spindleError} />
-				</div>
+			{@const spindleIssue = await data.spindleIssue}
+			{#if spindleIssue}
+				<SpindleIssueState issue={spindleIssue} />
 			{:else}
 				<PipelineList
 					ownerHandle={repo.ownerHandle}

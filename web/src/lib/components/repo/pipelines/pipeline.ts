@@ -6,6 +6,11 @@ import type {
 
 export type PipelineFilter = "all" | PipelineTriggerKind;
 
+export type SpindleIssue = {
+	kind: "unindexed" | "unreachable" | "failed";
+	spindle: string;
+};
+
 export const matchesQuery = (pipeline: PipelineSummary, query: string): boolean => {
 	const needle = query.trim().toLowerCase();
 	if (!needle) return true;

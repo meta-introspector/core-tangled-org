@@ -7,7 +7,11 @@ import {
 import { createBobbinClient } from "#lib/api/client.ts";
 import { resolveForkRepoLabels } from "#lib/api/repo.ts";
 import { settle, stream } from "#lib/api/load.ts";
-import { matchesQuery, type PipelineFilter } from "#lib/components/repo/pipelines/pipeline.ts";
+import {
+	matchesQuery,
+	type PipelineFilter,
+	type SpindleIssue
+} from "#lib/components/repo/pipelines/pipeline.ts";
 import type { PipelineSummary } from "#lib/components/repo/types.ts";
 import { pageCount, pageParam } from "#lib/pagination.ts";
 import { ClientResponseError } from "@atcute/client";
@@ -20,10 +24,10 @@ const FILTERS: PipelineFilter[] = ["all", "push", "pull_request"];
 const PIPELINE_LIMIT = 30;
 const MAX_FETCH = 250;
 
-const spindleErrorOf = (cause: unknown, spindle: string): string => {
-	if (!(cause instanceof ClientResponseError)) return `Could not reach ${spindle}`;
-	if (cause.error === "RepoNotFound") return `${spindle} has not indexed this repository yet`;
-	return `${spindle} couldn't list this repository's pipelines`;
+const spindleIssueOf = (cause: unknown, spindle: string): SpindleIssue => {
+	if (!(cause instanceof ClientResponseError)) return { kind: "unreachable", spindle };
+	if (cause.error === "RepoNotFound") return { kind: "unindexed", spindle };
+	return { kind: "failed", spindle };
 };
 
 export const load: PageLoad = async (event) => {
@@ -38,7 +42,7 @@ export const load: PageLoad = async (event) => {
 
 	const queryResult = repo.then(async (repo) => {
 		const { spindle, repoDid } = repo;
-		if (!spindle || !repoDid) return { page: null, spindleError: null };
+		if (!spindle || !repoDid) return { page: null, spindleIssue: null };
 
 		const ctx = createSpindleClient(spindle, event.fetch);
 		try {
@@ -47,9 +51,9 @@ export const load: PageLoad = async (event) => {
 				triggers: triggersOf(filter),
 				limit: fetchLimit
 			});
-			return { page: spindlePage, spindleError: null };
+			return { page: spindlePage, spindleIssue: null };
 		} catch (cause) {
-			return { page: null, spindleError: spindleErrorOf(cause, spindle) };
+			return { page: null, spindleIssue: spindleIssueOf(cause, spindle) };
 		}
 	});
 
@@ -111,7 +115,7 @@ export const load: PageLoad = async (event) => {
 		return page.total > 0 || filter !== "all" || query !== "";
 	});
 
-	const spindleError = queryResult.then(({ spindleError }) => spindleError);
+	const spindleIssue = queryResult.then(({ spindleIssue }) => spindleIssue);
 
 	return settle({
 		filter,
@@ -122,6 +126,6 @@ export const load: PageLoad = async (event) => {
 		forkLabels: stream(forkLabels),
 		total: stream(total),
 		filtered: stream(filtered),
-		spindleError: stream(spindleError)
+		spindleIssue: stream(spindleIssue)
 	});
 };

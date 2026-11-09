@@ -137,7 +137,10 @@ describe("pipelines load", () => {
 		fetchMock.mockRejectedValue(new Error("connection refused"));
 		const data = await runLoad(event);
 		expect(await data.pipelines).toEqual([]);
-		expect(await data.spindleError).toBe("Could not reach spindle.tangled.sh");
+		expect(await data.spindleIssue).toEqual({
+			kind: "unreachable",
+			spindle: "spindle.tangled.sh"
+		});
 	});
 
 	it("says the spindle hasn't indexed the repo when it answers RepoNotFound", async () => {
@@ -153,9 +156,10 @@ describe("pipelines load", () => {
 		);
 		const data = await runLoad(event);
 		expect(await data.pipelines).toEqual([]);
-		expect(await data.spindleError).toBe(
-			"spindle.tangled.sh has not indexed this repository yet"
-		);
+		expect(await data.spindleIssue).toEqual({
+			kind: "unindexed",
+			spindle: "spindle.tangled.sh"
+		});
 	});
 
 	it("tells a spindle error apart from an unreachable spindle", async () => {
@@ -167,9 +171,7 @@ describe("pipelines load", () => {
 			})
 		);
 		const data = await runLoad(event);
-		expect(await data.spindleError).toBe(
-			"spindle.tangled.sh couldn't list this repository's pipelines"
-		);
+		expect(await data.spindleIssue).toEqual({ kind: "failed", spindle: "spindle.tangled.sh" });
 	});
 
 	it("streams fork labels for pulls that came from another repo", async () => {
