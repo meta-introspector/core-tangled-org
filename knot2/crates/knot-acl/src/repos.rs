@@ -137,38 +137,23 @@ pub fn read_grant(index: &Index, repo: RepoDid, viewer: &Viewer) -> Resolved<Opt
 
 // a warming index reads as a stranger because answering "warming" would leak that the repo exists
 fn reads_private(index: &Index, repo: &RepoDid, viewer: &Viewer) -> bool {
-    let member = match viewer.who() {
-        Who::Anonymous => return false,
+    match viewer.who() {
+        Who::Anonymous => false,
         Who::Indexer(indexer, admitted, now) => {
-            return admitted == repo && index.lease_expiry(repo, indexer, *now).is_some();
+            admitted == repo && index.lease_expiry(repo, indexer, *now).is_some()
         }
         Who::Spindle(did) => {
-            return matches!(index.spindle_of(repo), Resolved::Ready(Some(named)) if named == *did);
+            matches!(index.spindle_of(repo), Resolved::Ready(Some(named)) if named == *did)
         }
-        Who::Account(who, _) => {
-            let owns = index
-                .owner_of(repo)
-                .ready_or_default()
-                .is_some_and(|owner| owner.is(who));
-            let collaborates = matches!(
-                index.effective_collaborator(repo, who),
-                Resolved::Ready(true)
-            );
-            (owns || collaborates).then(|| who.clone())
-        }
+        Who::Account(who, _) => matches!(index.can_access(repo, who), Resolved::Ready(true)),
         Who::Key(key, now) => {
-            let collaborators = index.effective_collaborators(repo).ready_or_default();
-            let candidates: Vec<AccountDid> = index
-                .owner_of(repo)
-                .ready_or_default()
-                .map(AccountDid::from)
-                .into_iter()
-                .chain(collaborators)
-                .collect();
-            index.keys().publisher_among(&candidates, key, *now)
+            let candidates = index.with_access(repo).ready_or_default();
+            index
+                .keys()
+                .publisher_among(&candidates, key, *now)
+                .is_some()
         }
-    };
-    member.is_some_and(|who| matches!(index.is_blocked(&who), Resolved::Ready(false)))
+    }
 }
 
 pub fn read_grant_by_path(

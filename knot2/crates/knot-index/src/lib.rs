@@ -738,6 +738,44 @@ impl Index {
         self.collaborators.subjects(&self.interner, repo)
     }
 
+    // the owner or a collaborator, and not banned from the knot. a warming answer only ever
+    // narrows access, since true needs the ban list ready
+    pub fn can_access(&self, repo: &RepoDid, did: &AccountDid) -> Resolved<bool> {
+        let blocked = self.is_blocked(did);
+        if blocked == Resolved::Ready(true) {
+            return Resolved::Ready(false);
+        }
+        let owns = self
+            .owner_of(repo)
+            .map(|owner| owner.is_some_and(|owner| owner.is(did)));
+        let collaborates = self.effective_collaborator(repo, did);
+        match (owns, collaborates) {
+            (Resolved::Ready(true), _) | (_, Resolved::Ready(true)) => {
+                blocked.map(|blocked| !blocked)
+            }
+            (Resolved::Ready(false), Resolved::Ready(false)) => Resolved::Ready(false),
+            _ => Resolved::Warming,
+        }
+    }
+
+    pub fn with_access(&self, repo: &RepoDid) -> Resolved<Vec<AccountDid>> {
+        let (Resolved::Ready(owner), Resolved::Ready(collaborators)) =
+            (self.owner_of(repo), self.effective_collaborators(repo))
+        else {
+            return Resolved::Warming;
+        };
+        let candidates = owner.map(AccountDid::from).into_iter().chain(collaborators);
+        let mut allowed = Vec::new();
+        for did in candidates {
+            match self.is_blocked(&did) {
+                Resolved::Ready(false) => allowed.push(did),
+                Resolved::Ready(true) => {}
+                Resolved::Warming => return Resolved::Warming,
+            }
+        }
+        Resolved::Ready(allowed)
+    }
+
     pub fn resolve_repo(&self, owner: &OwnerDid, rkey: &RepoRkey) -> Resolved<Option<RepoDid>> {
         self.registry.resolve(&self.interner, owner, rkey)
     }

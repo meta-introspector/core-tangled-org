@@ -100,10 +100,6 @@ fn reads_as_member<H: HttpTransport, C: Clock>(
     repo: &RepoDid,
     who: &knot_types::AccountDid,
 ) -> Result<(), XrpcError> {
-    let ready = |resolved: Resolved<bool>| match resolved {
-        Resolved::Ready(answer) => Ok(answer),
-        Resolved::Warming => Err(warming()),
-    };
     match state.index.visibility_of(repo) {
         Resolved::Warming => return Err(warming()),
         Resolved::Ready(None) => return Err(repo_not_found()),
@@ -116,15 +112,11 @@ fn reads_as_member<H: HttpTransport, C: Clock>(
     }
     let spindle =
         matches!(state.index.spindle_of(repo), Resolved::Ready(Some(named)) if named.is(who));
-    let owns = ready(
-        state
-            .index
-            .owner_of(repo)
-            .map(|owner| owner.is_some_and(|owner| owner.is(who))),
-    )?;
-    let collaborates = ready(state.index.effective_collaborator(repo, who))?;
-    let blocked = ready(state.index.is_blocked(who))?;
-    if (owns || collaborates) && !blocked && !spindle {
+    let access = match state.index.can_access(repo, who) {
+        Resolved::Ready(access) => access,
+        Resolved::Warming => return Err(warming()),
+    };
+    if access && !spindle {
         Ok(())
     } else {
         Err(repo_not_found())
