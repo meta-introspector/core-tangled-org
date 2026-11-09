@@ -34,14 +34,19 @@
 	const topics = $derived([...new Set(repo.topics ?? [])]);
 	const zeroCount = button({
 		variant: "ghost",
-		class: "cursor-default select-text hover:bg-transparent active:scale-100"
+		class: "min-w-8 cursor-default select-text hover:bg-transparent active:scale-100"
 	});
 </script>
 
 <!-- no forks to list at zero, so the count is only text -->
 {#snippet forkCount(forks: number)}
 	{#if forks > 0}
-		<Button href={resolve(`${base}/forks` as "/")} variant="ghost" title="Forked by">
+		<Button
+			href={resolve(`${base}/forks` as "/")}
+			variant="ghost"
+			title="Forked by"
+			class="min-w-8"
+		>
 			{formatCount(forks)}
 		</Button>
 	{:else}
