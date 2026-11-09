@@ -12,7 +12,7 @@ export const clickableRow = tv({
 	],
 	variants: {
 		hover: {
-			subtle: "hover:bg-background-subtle",
+			subtle: "transition-colors duration-150 ease-out-strong hover:bg-background-subtle motion-reduce:transition-none",
 			none: ""
 		}
 	},
