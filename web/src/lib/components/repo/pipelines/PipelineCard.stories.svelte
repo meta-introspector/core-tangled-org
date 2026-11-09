@@ -6,6 +6,17 @@
 
 	const [running, mixed, passed, waiting, timedOut, cancelled] = pipelines;
 
+	// the spindle sends no source branch for a push to an open pull
+	const noSource = {
+		...mixed,
+		trigger: {
+			kind: "pull_request" as const,
+			targetRef: "master",
+			sourceLabel: "",
+			pullPath: "/tangled.org/core/pulls/42"
+		}
+	};
+
 	const { Story } = defineMeta({
 		title: "Repo/Pipelines/PipelineCard",
 		component: PipelineCard,
@@ -38,6 +49,17 @@
 <Story
 	name="Fork label pending"
 	args={{ pipeline: mixed, forkLabels: new Promise<Record<string, string>>(() => {}) }}
+/>
+<Story
+	name="Pull request without a source branch"
+	args={{ pipeline: noSource }}
+	play={async ({ canvas }) => {
+		const target = canvas.getByText("master");
+		await expect(target).toBeVisible();
+		// the target ends the title, no arrow pointing at nothing after it
+		await expect(target.nextElementSibling).toBeNull();
+		await expect(canvas.getByRole("link", { name: noSource.sha.slice(0, 8) })).toBeVisible();
+	}}
 />
 <Story name="Timed out" args={{ pipeline: timedOut }} />
 <Story name="Cancelled" args={{ pipeline: cancelled }} />
