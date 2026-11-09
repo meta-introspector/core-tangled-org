@@ -1,0 +1,32 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.space.indexer.blocks",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "Indexers blocked from reading this private repo.",
+      "key": "literal:self",
+      "record": {
+        "type": "object",
+        "required": [
+          "indexers",
+          "createdAt"
+        ],
+        "properties": {
+          "indexers": {
+            "type": "array",
+            "description": "Blocked indexer DIDs, each listed once.",
+            "items": {
+              "type": "string",
+              "format": "did"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    }
+  }
+}

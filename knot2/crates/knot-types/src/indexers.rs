@@ -1,4 +1,5 @@
 use std::collections::HashSet;
+use std::time::Duration;
 
 use crate::{AccountDid, Nsid, ServiceDid};
 
@@ -6,14 +7,23 @@ use crate::{AccountDid, Nsid, ServiceDid};
 pub struct Indexer {
     did: ServiceDid,
     lxm: Vec<Nsid>,
+    ttl: Option<Duration>,
 }
 
 impl Indexer {
     pub fn new(did: ServiceDid, lxm: Vec<Nsid>) -> Result<Self, IndexerError> {
         match lxm.is_empty() {
             true => Err(IndexerError::NoMethods(did)),
-            false => Ok(Self { did, lxm }),
+            false => Ok(Self {
+                did,
+                lxm,
+                ttl: None,
+            }),
         }
+    }
+
+    pub fn with_ttl(self, ttl: Option<Duration>) -> Self {
+        Self { ttl, ..self }
     }
 
     pub fn did(&self) -> &ServiceDid {
@@ -22,6 +32,11 @@ impl Indexer {
 
     pub fn lxm(&self) -> &[Nsid] {
         &self.lxm
+    }
+
+    // how long its lease lasts after a refresh, the knot's default when left out
+    pub fn ttl(&self) -> Option<Duration> {
+        self.ttl
     }
 
     pub fn allows(&self, method: &Nsid) -> bool {

@@ -61,13 +61,18 @@ const recordCollections = (dir: string): string[] =>
 		return lexicon.defs.main?.type === "record" ? [lexicon.id] : [];
 	});
 
+// a knot holds these for a repo and no pds ever does, so the import never meets one
+const knotOnly = ["org.tangled.space.indexer.allow", "org.tangled.space.indexer.blocks"];
+
 describe("liar migration scope", () => {
 	it("grants repo scope over every org.tangled record, since the import writes whatever the repo holds", () => {
-		const wanted = recordCollections(lexicons).map((collection): Permission => ({
-			resource: "repo",
-			collection: collection as Nsid,
-			actions: ["create"]
-		}));
+		const wanted = recordCollections(lexicons)
+			.filter((collection) => !knotOnly.includes(collection))
+			.map((collection): Permission => ({
+				resource: "repo",
+				collection: collection as Nsid,
+				actions: ["create"]
+			}));
 		expect(wanted.length).toBeGreaterThan(20);
 		expect(missingPermissions(metadata.scope, wanted)).toEqual([]);
 	});

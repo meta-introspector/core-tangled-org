@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Refresh the leases that let a private repo's indexers read it. Only the repo's owner or a collaborator may refresh, and reads or pushes never do. Service auth addressed to the repo or to the knot.",
+      "description": "Refresh read leases for a private repo's allowed indexers, requiring service auth from the owner or a collaborator addressed to the repo or knot. Reads and pushes do not refresh leases.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -21,7 +21,7 @@
             "indexer": {
               "type": "string",
               "format": "did",
-              "description": "One indexer on the repo's list. Left out, every indexer on the list is refreshed."
+              "description": "Allowed indexer DID to refresh. Refreshes all allowed, unblocked indexers when omitted."
             }
           }
         }

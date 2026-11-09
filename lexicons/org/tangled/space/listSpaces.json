@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "The private repos the caller can read right now. For an indexer that is every private repo whose indexer list names it and where it holds a live lease, with the lease's expiry. For a user it is the private repos they can read, without an expiry.",
+      "description": "Private repos the caller can read. An indexer gets the repos where it holds a live lease, with its `expiresAt`. Anyone else gets the private repos they're a member of.",
       "parameters": {
         "type": "params",
         "properties": {

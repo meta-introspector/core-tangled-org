@@ -15,7 +15,10 @@ mod social;
 mod ticket;
 pub use artifact::{Artifact, ArtifactChange, ArtifactCob};
 pub use blocklist::{Blocklist, BlocklistChange, BlocklistCob};
-pub use indexers::{IndexerList, IndexerListChange, IndexerListCob};
+pub use indexers::{
+    IndexerAllow, IndexerAllowChange, IndexerAllowCob, IndexerBlocks, IndexerBlocksChange,
+    IndexerBlocksCob, IndexerList, IndexerListChange, IndexerListCob,
+};
 pub use label::{LabelDef, LabelDefChange, LabelDefCob};
 pub use manifest::{Manifest, ManifestChange, ManifestCob};
 
@@ -58,6 +61,8 @@ pub mod fuzz {
         let _ = crate::PatchChange::decode(data);
         let _ = crate::ManifestChange::decode(data);
         let _ = crate::IndexerListChange::decode(data);
+        let _ = crate::IndexerAllowChange::decode(data);
+        let _ = crate::IndexerBlocksChange::decode(data);
         let _ = crate::ArtifactChange::decode(data);
     }
 
