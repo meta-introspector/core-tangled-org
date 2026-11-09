@@ -53,28 +53,44 @@
 </script>
 
 <!-- a zero opens an empty list, so it stays plain text -->
-{#snippet count(value: number, label: string, href: string)}
+{#snippet count(value: number, label: string, href: string, withIcon = false)}
 	{#if value > 0}
-		<Button href={resolve(href as "/")} variant="ghost" size="small">{label}</Button>
+		<Button
+			href={resolve(href as "/")}
+			variant="ghost"
+			size="small"
+			icon={withIcon ? UsersRound : undefined}
+			class={withIcon ? "pr-sm pl-2.25" : "px-sm"}>{label}</Button
+		>
 	{:else}
-		<span class="px-xs">{label}</span>
+		<span
+			class={[
+				"inline-flex min-h-7 items-center gap-2xs",
+				withIcon ? "pr-sm pl-2.25" : "px-sm"
+			]}
+		>
+			{#if withIcon}
+				<UsersRound class="size-3.5 shrink-0" aria-hidden="true" />
+			{/if}
+			{label}
+		</span>
 	{/if}
 {/snippet}
 
 <div
 	class={cn(
-		"flex max-w-full flex-wrap items-start justify-end-safe gap-2xs typography-paragraph-small",
+		"flex max-w-full flex-wrap items-center justify-end-safe gap-2xs typography-paragraph-small",
 		className
 	)}
 >
 	<div class="flex items-center gap-2xs">
-		<UsersRound class="mx-xs size-3.5 shrink-0" aria-hidden="true" />
 		<span class="flex" data-testid="followersCount" data-count={followers}>
 			{@render count(
 				followers,
 				pluralize(followers, "follower", "followers"),
 				followersHref ??
-					`/${profileIdentifier(identity.handle, identity.did)}?tab=followers`
+					`/${profileIdentifier(identity.handle, identity.did)}?tab=followers`,
+				true
 			)}
 		</span>
 		{#if following !== undefined}
@@ -91,7 +107,7 @@
 	</div>
 
 	{#if profile.location}
-		<div class="flex max-w-full min-w-0 items-center gap-xs px-xs py-2xs">
+		<div class="flex min-h-7 max-w-full min-w-0 items-center gap-2xs pr-2 pl-1.75">
 			<MapPin class="size-3.5 shrink-0" aria-hidden="true" />
 			<span class="max-w-48 min-w-0 truncate" title={profile.location}
 				>{profile.location}</span
@@ -117,7 +133,7 @@
 				{:else}
 					<span
 						title={link.raw}
-						class="inline-flex min-w-0 items-center gap-2xs px-xs py-2xs typography-paragraph-small"
+						class="inline-flex min-h-7 min-w-0 items-center gap-2xs pr-2 pl-1.75 typography-paragraph-small"
 					>
 						<LinkIcon class="size-3.5 shrink-0" aria-hidden="true" />
 						<span class="max-w-48 min-w-0 truncate">{link.raw}</span>
