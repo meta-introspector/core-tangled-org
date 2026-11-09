@@ -14,9 +14,10 @@
 		rows: number;
 		header?: Snippet;
 		switchable?: boolean;
+		listClass?: string;
 	}
 
-	let { title, icon, rowCapture, rows, header, switchable = false }: Props = $props();
+	let { title, icon, rowCapture, rows, header, switchable = false, listClass }: Props = $props();
 </script>
 
 {#snippet actions()}
@@ -37,7 +38,7 @@
 	title={icon && !switchable ? undefined : title}
 	empty={false}
 	emptyMessage=""
-	listClass={switchable ? switchableListClass[listView.current] : pagedListClass}
+	listClass={listClass ?? (switchable ? switchableListClass[listView.current] : pagedListClass)}
 	actions={switchable ? actions : undefined}
 	header={icon && !switchable ? iconHeader : header}
 >

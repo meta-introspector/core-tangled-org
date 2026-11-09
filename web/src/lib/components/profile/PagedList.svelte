@@ -51,7 +51,7 @@
 		title,
 		icon,
 		emptyMessage,
-		listClass = pagedListClass,
+		listClass,
 		switchable = false,
 		key,
 		row,
@@ -105,7 +105,7 @@
 	title={icon && !switchable ? undefined : title}
 	empty={!loading && pager.items.length === 0}
 	{emptyMessage}
-	listClass={switchable ? switchableListClass[listView.current] : listClass}
+	listClass={listClass ?? (switchable ? switchableListClass[listView.current] : pagedListClass)}
 	actions={switchable ? actions : undefined}
 	header={icon && !switchable ? iconHeader : header}
 >

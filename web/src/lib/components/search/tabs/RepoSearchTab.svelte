@@ -8,7 +8,9 @@
 	import { REPO_DIALECT } from "#lib/repoQuery.ts";
 	import SearchLayout from "#lib/components/search/SearchLayout.svelte";
 	import QueryToken from "#lib/components/search/QueryToken.svelte";
-	import RepoSearchResults from "#lib/components/search/RepoSearchResults.svelte";
+	import RepoSearchResults, {
+		repoResultsListClass
+	} from "#lib/components/search/RepoSearchResults.svelte";
 	import type { RepoSearchOutcome } from "#lib/components/search/repoSearch.ts";
 	import repoRepocardWithStarButton from "#lib/bones/repo-repocard--with-star-button.bones.json";
 
@@ -28,7 +30,12 @@
 </svelte:head>
 
 {#snippet skeleton()}
-	<PagedListSkeleton rowCapture={repoRepocardWithStarButton} rows={6} switchable />
+	<PagedListSkeleton
+		rowCapture={repoRepocardWithStarButton}
+		rows={6}
+		switchable
+		listClass={repoResultsListClass()}
+	/>
 {/snippet}
 
 <SearchLayout title="Search" query={draft} active="repo">
