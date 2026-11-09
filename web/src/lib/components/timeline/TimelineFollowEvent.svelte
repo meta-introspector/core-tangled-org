@@ -38,6 +38,7 @@
 			followButton={signedIn}
 			border={false}
 			rounded={false}
+			background
 		/>
 	{/snippet}
 </TimelineGroup>
