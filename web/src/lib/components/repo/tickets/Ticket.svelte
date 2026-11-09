@@ -232,7 +232,9 @@
 			<TicketBody body={ticket.body} {markup} />
 		{/if}
 		{#if !editing && (showActionRow || actionTrail)}
-			<div class="flex flex-wrap items-center gap-xs">
+			<!-- a trail can render nothing, like labels a visitor can't add, and an empty row
+			     would still take a gap below the body -->
+			<div class="flex flex-wrap items-center gap-xs not-has-[*]:hidden">
 				{#if showActionRow}
 					<Reactions
 						{reactions}
