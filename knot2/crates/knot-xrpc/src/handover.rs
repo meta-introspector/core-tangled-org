@@ -354,11 +354,10 @@ pub async fn repair<H: HttpTransport, C: Clock>(
     let settled = Arc::clone(state);
     let target = repo.clone();
     let converted = run_blocking(move || {
-        let repo_path = settled
-            .layout
-            .repo_path(&target)
+        let kv = settled
+            .repo_kv(&target)
             .map_err(|error| XrpcError::internal(error.to_string()))?;
-        if !repo_path.join(SETTLED).exists() || repo_path.join(SIDECAR).exists() {
+        if !crate::has(&kv, RepoKvKey::HandoverDone) || crate::has(&kv, RepoKvKey::HandoverJob) {
             return Ok(None);
         }
         let _guard = settled.cob_locks.repo(&target);
