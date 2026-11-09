@@ -3,10 +3,12 @@
 
 	export const pipelineCardContent = tv({
 		slots: {
-			header: "flex min-w-0 items-start justify-between gap-sm pb-xs md:pb-none",
-			trigger: "flex min-w-0 flex-wrap items-center gap-x-xs gap-y-2xs",
+			header: "flex min-w-0 items-start justify-between gap-sm pb-xs md:gap-0 md:pb-none",
+			trigger: "flex min-w-0 flex-wrap items-center gap-y-2xs",
+			// the margin spaces the title from the buttons after it as far as their own
+			// padding spaces them from each other
 			triggerRow:
-				"flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-2xs text-foreground-default",
+				"mr-xs flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-2xs text-foreground-default",
 			triggerIcon: "size-3.5 shrink-0 text-foreground-muted",
 			triggerVerb: "text-foreground-muted",
 			triggerRef: "min-w-0 font-semibold wrap-anywhere",
@@ -81,7 +83,11 @@
 		<GitPullRequest class={classes.triggerIcon()} aria-hidden="true" />
 		<span class={classes.triggerVerb()}>Pull request</span>
 		<span class={classes.triggerRef()}>{pipeline.trigger.targetRef}</span>
-		<ArrowLeft class={classes.triggerArrow()} aria-hidden="true" />
+		<!-- the spindle leaves the source branch off fork pulls and pushes to an open pull,
+		     and an arrow to nothing reads as broken -->
+		{#if pipeline.trigger.sourceLabel || pipeline.trigger.sourceRepo}
+			<ArrowLeft class={classes.triggerArrow()} aria-hidden="true" />
+		{/if}
 		{#if pipeline.trigger.sourceRepo && forkLabels}
 			{@const sourceRepo = pipeline.trigger.sourceRepo}
 			{@const sourceLabel = pipeline.trigger.sourceLabel}
@@ -94,10 +100,10 @@
 				{/snippet}
 				{@const fork = (await forkLabels)[sourceRepo]}
 				<span class={classes.triggerRef()}>
-					{fork ? `${fork}:${sourceLabel}` : sourceLabel}
+					{fork && sourceLabel ? `${fork}:${sourceLabel}` : fork || sourceLabel}
 				</span>
 			</Pending>
-		{:else}
+		{:else if pipeline.trigger.sourceLabel}
 			<span class={classes.triggerRef()}>{pipeline.trigger.sourceLabel}</span>
 		{/if}
 	{:else}
@@ -130,7 +136,8 @@
 	</div>
 
 	{#if pipeline.sha}
-		<Button href={commitHref} size="mini" variant="ghost" class={classes.sha()}>
+		<!-- the same button as open pr beside it -->
+		<Button href={commitHref} size="small" variant="ghost" class={classes.sha()}>
 			{pipeline.sha.slice(0, 8)}
 		</Button>
 	{/if}
