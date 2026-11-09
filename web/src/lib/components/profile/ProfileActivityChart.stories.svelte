@@ -265,10 +265,9 @@
 			month.pulls.length
 		);
 		await userEvent.click(within(region).getByRole("button", { name: /commits in/ }));
-		await expect(region.querySelectorAll('[id$="-commits"] a')).toHaveLength(
-			month.commitRepos.length
+		await expect(region.querySelectorAll('[id$="-commits"] a[href*="/commit/"]')).toHaveLength(
+			month.commitRepos.reduce((sum, entry) => sum + entry.recent.length, 0)
 		);
-		await expect(region.querySelector('[id$="-commits"] a[href*="/commit"]')).toBeNull();
 	}}
 />
 

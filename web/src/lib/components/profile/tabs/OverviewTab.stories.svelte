@@ -3,6 +3,7 @@
 	import { expect } from "storybook/test";
 	import OverviewTab from "#lib/components/profile/tabs/OverviewTab.svelte";
 	import type {
+		ActivityCommitRepo,
 		ActivityIssue,
 		ActivityPull,
 		ActivityRepo,
@@ -70,6 +71,31 @@
 			commentCount: (monthsAgo * 2 + index * index) % 14,
 			createdAt: new Date(Date.UTC(2026, 9 - monthsAgo, 25 - index * 2, 15)).toISOString()
 		}));
+	const commitSubjects = [
+		"Fix knot mirror ref pruning after force push",
+		"Stream spindle logs over the event socket",
+		"Cache repo language stats per ref",
+		"Normalize committer emails before counting"
+	];
+	const commitRepos = (monthsAgo: number, total: number): ActivityCommitRepo[] =>
+		[Math.ceil(total * 0.7), Math.floor(total * 0.3)]
+			.filter((commits) => commits > 0)
+			.map((commits, index) => ({
+				repo: {
+					repoDid: `did:plc:commits-${index}`,
+					ownerDid: "did:plc:tangled",
+					ownerHandle: "tangled.org",
+					name: ["core", "spindle"][index]
+				},
+				commits,
+				recent: Array.from({ length: Math.min(commits, 4 - index) }, (_, n) => ({
+					sha: `${monthsAgo}${index}${n}`.padEnd(40, "a"),
+					subject: commitSubjects[(monthsAgo + index + n) % commitSubjects.length],
+					committedAt: new Date(
+						Date.UTC(2026, 9 - monthsAgo, 27 - n * 3, 14)
+					).toISOString()
+				}))
+			}));
 	const activityShape = [
 		{ commits: 341, repos: 2, issues: 4, pulls: 9 },
 		{ commits: 187, repos: 0, issues: 2, pulls: 5 },
@@ -84,7 +110,7 @@
 			return {
 				monthsAgo,
 				commits: month.commits,
-				commitRepos: [],
+				commitRepos: commitRepos(monthsAgo, month.commits),
 				repos: repoRefs(monthsAgo, month.repos),
 				issues: issueRefs(monthsAgo, month.issues),
 				pulls: pullRefs(monthsAgo, month.pulls)
