@@ -8,15 +8,15 @@
 	import { navigatingTo } from "#lib/navPulse.ts";
 	import { repoKey, type RepoCardData } from "#lib/components/profile/types.ts";
 
-	let { forks }: { forks: RepoCardData[] } = $props();
+	let { forks, class: className }: { forks: RepoCardData[]; class?: string } = $props();
 </script>
 
-<div class={listRows}>
+<div class={[listRows, className]}>
 	{#each forks as repo (repoKey(repo))}
 		{@const href = resolve(`/${repo.ownerHandle}/${repo.name}` as "/")}
 		<div
 			class={clickableRow({
-				class: ["flex items-center gap-sm p-sm", navigatingTo(href) && "row-breathe"]
+				class: ["flex items-center gap-sm px-md py-sm", navigatingTo(href) && "row-breathe"]
 			})}
 			{@attach rowLink}
 		>

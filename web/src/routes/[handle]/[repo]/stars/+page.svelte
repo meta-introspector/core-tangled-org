@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { page } from "$app/state";
+	import Star from "$icon/star";
+	import PanelHeader from "#lib/components/repo/PanelHeader.svelte";
 	import StarredBy from "#lib/components/repo/StarredBy.svelte";
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
@@ -17,10 +19,17 @@
 			<Bones capture={bonesStarredBySkeletonFixture} />
 		{/snippet}
 		{@const starrers = await data.starrers}
+		<h2 class="p-md">
+			<PanelHeader title="Stargazers" icon={Star} count={await data.total} />
+		</h2>
 		{#if starrers.length === 0}
-			<EmptyState message="No stars yet." border={false} />
+			<EmptyState
+				message="No stars yet."
+				border={false}
+				class="border-t border-border-default"
+			/>
 		{:else}
-			<div class={listRows}>
+			<div class={[listRows, "border-t border-border-default"]}>
 				{#each starrers as starrer (starrer.did)}
 					<StarredBy {...starrer} />
 				{/each}
