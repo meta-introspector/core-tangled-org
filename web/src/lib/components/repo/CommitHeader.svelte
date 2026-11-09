@@ -28,12 +28,8 @@
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import CopyButton from "#lib/components/ui/CopyButton.svelte";
-	import ShieldCheck from "$icon/shield-check";
-	import Tag from "#lib/components/ui/Tag.svelte";
-	import {
-		verifiedSignature,
-		type VerifiedSignature
-	} from "#lib/components/repo/commitSignature.ts";
+	import CommitShaButton from "#lib/components/repo/CommitShaButton.svelte";
+	import { verifiedSignature } from "#lib/components/repo/commitSignature.ts";
 	import Tooltip from "#lib/components/ui/Tooltip.svelte";
 
 	interface Props {
@@ -153,50 +149,44 @@
 			</span>
 		{/if}
 
-		<!-- the id is content on this page, so it stays selectable beside its copy button -->
-		{#snippet copyId(
-			label: string,
-			copyLabel: string,
-			value: string,
-			short: string,
-			signature?: VerifiedSignature
-		)}
+		{#snippet copyId(label: string, tooltip: string, value: string, short: string)}
 			<span class={styles.commitDetailsRow()}>
 				<span class={styles.commitDetailsTitle()}>{label}</span>
-				<span class="flex min-w-0 items-center gap-2xs">
-					<span class="min-w-0 typography-monospace-regular break-all">
+				<Tooltip content={tooltip}>
+					<CopyButton
+						{value}
+						label={tooltip}
+						feedback="icon"
+						aria-label="{tooltip} {short}"
+						class="-ml-2 typography-monospace-regular"
+					>
 						<span class="sm:hidden">{short}</span>
 						<span class="hidden sm:inline">{value}</span>
-					</span>
-					{#if signature}
-						<Tag
-							color="success"
-							size="mini"
-							icon={ShieldCheck}
-							title={[
-								"Verified signature",
-								signature.committer && `Signed by ${signature.committer}`,
-								signature.fingerprint
-							]
-								.filter(Boolean)
-								.join("\n")}>Verified</Tag
-						>
-					{/if}
-					<Tooltip content={copyLabel}>
-						<CopyButton {value} label={copyLabel} />
-					</Tooltip>
-				</span>
+					</CopyButton>
+				</Tooltip>
 			</span>
 		{/snippet}
 
 		{#if commit.hash}
-			{@render copyId(
-				"Commit",
-				"Copy SHA",
-				commit.hash,
-				commit.shortHash,
-				verifiedSignature(commit)
-			)}
+			{@const signature = verifiedSignature(commit)}
+			{#if signature}
+				<span class={styles.commitDetailsRow()}>
+					<span class={styles.commitDetailsTitle()}>Commit</span>
+					<CommitShaButton
+						hash={commit.hash}
+						shortHash={commit.shortHash}
+						{changeId}
+						{signature}
+						full
+					/>
+				</span>
+			{:else}
+				{@render copyId("Commit", "Copy SHA", commit.hash, commit.shortHash)}
+			{/if}
+		{/if}
+
+		{#if changeId}
+			{@render copyId("Change ID", "Copy change ID", changeId, changeIdShort)}
 		{/if}
 
 		{#if parent}
@@ -212,10 +202,6 @@
 					<span class="hidden sm:inline">{parent}</span>
 				</Button>
 			</span>
-		{/if}
-
-		{#if changeId}
-			{@render copyId("Change ID", "Copy change ID", changeId, changeIdShort)}
 		{/if}
 	</div>
 </section>
