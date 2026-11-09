@@ -59,7 +59,9 @@
 		data.categoryFilter === "all" ? visible : ofCategory(visible, data.categoryFilter)
 	);
 
+	const showWork = $derived(work.length > 0);
 	const showSocial = $derived(social.length > 0);
+	const showBoth = $derived(showWork && showSocial);
 </script>
 
 <Meta noindex title="Notifications" />
@@ -84,21 +86,25 @@
 		/>
 	</div>
 
-	<div class="hidden md:grid md:gap-xl {showSocial ? 'md:grid-cols-2' : 'md:grid-cols-1'}">
-		<NotificationList
-			{loading}
-			notifications={work}
-			title={showSocial ? "work" : undefined}
-			unreadCount={showSocial ? unread(ofCategory(all, "work")) : 0}
-			readFilter={data.readFilter}
-			onToggleRead={shared.setRead}
-		/>
+	<!-- an empty category drops its column and the other takes the width untitled;
+	     with both empty one list shows the empty state -->
+	<div class="hidden md:grid md:gap-xl {showBoth ? 'md:grid-cols-2' : 'md:grid-cols-1'}">
+		{#if showWork || !showSocial}
+			<NotificationList
+				{loading}
+				notifications={work}
+				title={showBoth ? "work" : undefined}
+				unreadCount={showBoth ? unread(ofCategory(all, "work")) : 0}
+				readFilter={data.readFilter}
+				onToggleRead={shared.setRead}
+			/>
+		{/if}
 		{#if showSocial}
 			<NotificationList
 				{loading}
 				notifications={social}
-				title="social"
-				unreadCount={unread(ofCategory(all, "social"))}
+				title={showBoth ? "social" : undefined}
+				unreadCount={showBoth ? unread(ofCategory(all, "social")) : 0}
 				readFilter={data.readFilter}
 				onToggleRead={shared.setRead}
 			/>
