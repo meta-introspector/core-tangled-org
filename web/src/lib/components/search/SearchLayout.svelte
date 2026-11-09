@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import SearchSidebar from "#lib/components/search/SearchSidebar.svelte";
+	import Separator from "#lib/components/ui/Separator.svelte";
 
 	interface Props {
 		title: string;
@@ -17,8 +18,9 @@
 <div class="mx-auto flex w-full max-w-page flex-col gap-md px-xs py-md md:px-md md:py-2xl">
 	<h1 class="sr-only">{title}</h1>
 	<div class="grid grid-cols-1 gap-md md:grid-cols-4 md:grid-rows-[auto_1fr] md:px-xs">
-		<div class="md:col-span-3">
+		<div class="flex flex-col gap-md md:col-span-3">
 			{@render bar()}
+			<Separator />
 		</div>
 		<SearchSidebar
 			{query}
