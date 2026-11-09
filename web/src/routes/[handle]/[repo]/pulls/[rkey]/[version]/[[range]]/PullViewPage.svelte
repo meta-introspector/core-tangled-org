@@ -45,6 +45,7 @@
 	import { fileAnchor } from "#lib/components/repo/fileAnchor.svelte.ts";
 	import { versionSegment, type PullView as PullRouteView } from "#lib/api/pullRoute.ts";
 	import type { SelectedLineRange } from "@pierre/diffs";
+	import { showDiffStyle, urlDiffStyle } from "#lib/components/repo/diffStyle.svelte.ts";
 	import { diffLineSpan, lineNumbers } from "#lib/components/repo/lineAnchor.ts";
 	import { inlineCode, markdownLink } from "#lib/components/ui/markdownFormat.ts";
 	import { formatPatchUrl, getMergeBase, getRef, mergeCheck } from "#lib/api/knotmirror.ts";
@@ -1218,6 +1219,8 @@
 					patchUrl={shownDiff ? shownDiff.patchUrl : patchUrl}
 					patch={shownDiff ? shownDiff.patch : patch}
 					treeCollapsed
+					diffStyle={urlDiffStyle()}
+					onDiffStyle={showDiffStyle}
 					onQuoteLines={auth.currentUser && !data.commentsFailed ? quoteLines : undefined}
 					bind:this={diffView}
 				/>

@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { page } from "$app/state";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { knotMirrorTarget } from "#lib/api/gitclient.ts";
 	import { formatPatchUrl } from "#lib/api/knotmirror.ts";
@@ -11,13 +10,11 @@
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { commitCard } from "#lib/seo/og.ts";
-	import type { DiffStyle } from "#lib/components/repo/pierre.ts";
+	import { urlDiffStyle } from "#lib/components/repo/diffStyle.svelte.ts";
 
 	let { data } = $props();
 
-	const diffStyle = $derived<DiffStyle>(
-		page.url.searchParams.get("diff") === "split" ? "split" : "unified"
-	);
+	const diffStyle = $derived(urlDiffStyle());
 
 	const pipelineStatuses = liveCommitStatuses(() =>
 		Promise.all([data.repo, data.commitPage]).then(([repo, commitPage]) => ({
