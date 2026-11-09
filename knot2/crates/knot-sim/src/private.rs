@@ -430,8 +430,8 @@ impl Model {
         let private = self.private[repo];
         match who {
             Who::Syncer(_) if !private => Expect::Served,
-            Who::Syncer(index) if !syncer_lists(index, route.lxm()) => Expect::Unauthorized,
             Who::Syncer(index) if !self.covers(repo, index) => Expect::Missing,
+            Who::Syncer(index) if !syncer_lists(index, route.lxm()) => Expect::Unauthorized,
             Who::Anon if private => Expect::Missing,
             Who::Admin | Who::Operator | Who::Subject(_) | Who::Stranger(_) if private => {
                 let account = who.account().expect("accounts have dids");
@@ -1212,11 +1212,6 @@ pub(crate) async fn sweep_non_readers(
             }
 
             if let Some(rkey) = &rkey {
-                if let Who::Syncer(index) = who
-                    && !syncer_lists(index, UPLOAD_PACK)
-                {
-                    continue;
-                }
                 slot += 1;
                 let token = token_for(harness, who, UPLOAD_PACK, round, slot);
                 let hidden_uri = format!(

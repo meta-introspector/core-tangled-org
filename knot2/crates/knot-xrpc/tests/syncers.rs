@@ -63,6 +63,7 @@ async fn a_listed_syncer_is_refused_a_method_outside_its_entry() {
     let world = world_declaring(&["com.atproto.sync.getRepo"]);
     let hidden = world.fixture_repo("hidden", Visibility::Private);
     world.list_default_syncers(&hidden);
+    lease(&world, &hidden);
     let (status, _, body) = describe_as(&world, &hidden, &bobbin()).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
 }
@@ -135,6 +136,7 @@ async fn a_listed_syncer_cant_write_even_when_its_entry_names_the_write() {
     let world = world_declaring(&[DESCRIBE, CREATE]);
     let open = world.fixture_repo("open", Visibility::Public);
     world.list_default_syncers(&open);
+    lease(&world, &open);
     let collection = common::ticket_collection();
     let (status, answer) = post_as(
         &world,

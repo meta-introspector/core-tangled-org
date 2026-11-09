@@ -105,7 +105,7 @@ impl Member {
         let syncer =
             defaults.get(proof.did()).is_some() || !index.repos_listing(proof.did()).is_empty();
         if syncer {
-            Err(SyncerRefused)
+            Err(SyncerRefused::Listed)
         } else {
             Ok(Self(proof))
         }
@@ -117,7 +117,17 @@ impl Member {
         repo: &RepoDid,
     ) -> Result<Self, SyncerRefused> {
         match index.syncer_on(repo, proof.did()) {
-            Resolved::Ready(Some(_)) => Err(SyncerRefused),
+            Resolved::Ready(Some(_)) => {
+                let syncer = ServiceDid::from(proof.did());
+                if index
+                    .lease_expiry(repo, &syncer, proof.verified_at())
+                    .is_some()
+                {
+                    Err(SyncerRefused::Listed)
+                } else {
+                    Err(SyncerRefused::Unleased)
+                }
+            }
             Resolved::Ready(None) | Resolved::Warming => Ok(Self(proof)),
         }
     }
@@ -145,8 +155,11 @@ pub enum Admitted {
     Syncer(ListedSyncer),
 }
 
-#[derive(Debug)]
-pub struct SyncerRefused;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncerRefused {
+    Listed,
+    Unleased,
+}
 
 impl Admitted {
     // a syncer is just an account on any repo that doesn't list it
@@ -162,10 +175,15 @@ impl Admitted {
         });
         match listed {
             None => Ok(Self::Member(Member(proof))),
-            Some((repo, syncer)) if syncer.allows(method) => {
+            Some((repo, syncer))
+                if syncer.allows(method)
+                    || index
+                        .lease_expiry(&repo, &ServiceDid::from(proof.did()), proof.verified_at())
+                        .is_none() =>
+            {
                 Ok(Self::Syncer(ListedSyncer { proof, repo }))
             }
-            Some(_) => Err(SyncerRefused),
+            Some(_) => Err(SyncerRefused::Listed),
         }
     }
 

@@ -1990,3 +1990,97 @@ async fn lfs_object_downloads_on_a_private_repo_stay_out_of_shared_caches() {
         "private repo lfs download response is marked public cacheable: cache-control: {cache_control}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_listed_syncer_without_a_lease_gets_the_missing_repo_answer_everywhere() {
+    let rig = rig(Mode::Full, Depth::Bare).await;
+    let form = &forms_of(&ROUTES[0])[0];
+    let here = Target::of(&rig.hidden.did, rig.hidden.name, "");
+    let missing = Target::of(&ghost(), "ghost", "");
+
+    let describe = ROUTES
+        .iter()
+        .find(|route| route.path.ends_with("describeRepo"))
+        .unwrap();
+    let probe = probes_of(describe, &rig.hidden.facts).remove(0);
+    let token = || {
+        Some(jwt(
+            describe.lxm.unwrap(),
+            &narrow(),
+            &knot_audience(),
+            LIVE,
+        ))
+    };
+    let h_xrpc = send(&rig.router, &probe, form, &here, token()).await;
+    let g_xrpc = send(&rig.router, &probe, form, &missing, token()).await;
+
+    let named_git = Probe {
+        label: "named-info-refs".to_string(),
+        method: "GET",
+        path: "/{owner}/{name}/info/refs".to_string(),
+        query: vec![("service".to_string(), "git-upload-pack".to_string())],
+        body: Vec::new(),
+        content_type: None,
+        control: false,
+    };
+    let git_token = || Some(jwt(PUSH, &narrow(), &knot_audience(), LIVE));
+    let h_git = send(&rig.router, &named_git, form, &here, git_token()).await;
+    let g_git = send(&rig.router, &named_git, form, &missing, git_token()).await;
+
+    assert_eq!(
+        (h_xrpc, h_git),
+        (g_xrpc, g_git),
+        "unleased listed syncer gets 401 on private repo (including /{}/{}) vs 400/404 on missing",
+        owner(),
+        rig.hidden.name
+    );
+
+    let create_rec = ROUTES
+        .iter()
+        .find(|route| route.path.ends_with("createRecord"))
+        .unwrap();
+    let create_lxm = create_rec.lxm.unwrap();
+    let create_probe = write_probe(create_rec, &rig.hidden.facts);
+    let create_token = |aud: &RepoDid| {
+        Some(jwt(
+            create_lxm,
+            &wide(),
+            &audience_of(create_lxm, aud),
+            LIVE,
+        ))
+    };
+    let h_write = send(
+        &rig.router,
+        &create_probe,
+        form,
+        &here,
+        create_token(&rig.hidden.did),
+    )
+    .await;
+    let g_write = send(
+        &rig.router,
+        &create_probe,
+        form,
+        &missing,
+        create_token(&ghost()),
+    )
+    .await;
+    assert_eq!(
+        h_write, g_write,
+        "unleased listed syncer on createRecord gets {h_write:?} vs missing {g_write:?}"
+    );
+    lease_every_syncer(&rig);
+    let leased_write = send(
+        &rig.router,
+        &create_probe,
+        form,
+        &here,
+        create_token(&rig.hidden.did),
+    )
+    .await;
+    assert_eq!(
+        leased_write.0,
+        StatusCode::UNAUTHORIZED,
+        "leased listed syncer on createRecord must get 401: {leased_write:?}"
+    );
+}

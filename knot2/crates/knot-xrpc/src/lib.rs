@@ -80,7 +80,9 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 
 use crate::legacy_admin::LegacyAdminSecret;
-use knot_acl::{Admitted, Member, NamedSpindle, PushGrant, ReadGrant, Repos, Viewer};
+use knot_acl::{
+    Admitted, Member, NamedSpindle, PushGrant, ReadGrant, Repos, SyncerRefused, Viewer,
+};
 use knot_atproto::{Atproto, AtprotoError, Authenticated, ServiceJwt};
 use knot_events::{EventLog, SubscriberAdmission};
 pub use knot_git::ArchiveLimit;
@@ -304,7 +306,10 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             .verify_service_jwt_for_repo(&token, method.nsid(), repo)
             .await
             .map_err(map_verify_error)?;
-        Member::admit_for_repo(proof, &self.index, repo).map_err(|_| syncer_refused(method.nsid()))
+        Member::admit_for_repo(proof, &self.index, repo).map_err(|refused| match refused {
+            SyncerRefused::Listed => syncer_refused(method.nsid()),
+            SyncerRefused::Unleased => reads::repo_not_found(),
+        })
     }
 
     // a bad token errors instead of reading as anonymous so the caller knows it's broken

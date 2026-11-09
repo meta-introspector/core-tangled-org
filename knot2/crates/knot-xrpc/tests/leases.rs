@@ -165,6 +165,18 @@ async fn strangers_blocked_collaborators_spindles_and_syncers_get_no_lease() {
         json!({ "repo": hidden }),
     )
     .await;
+    assert_eq!(
+        (status, &answer),
+        (missing, &missing_answer),
+        "an unleased syncer gets what a missing repo gets"
+    );
+    let (status, answer) = refresh(
+        &world,
+        &common::bobbin(),
+        &knot_service_did(),
+        json!({ "repo": hidden }),
+    )
+    .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{answer}");
 
     assert_eq!(
