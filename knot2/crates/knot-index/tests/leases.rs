@@ -270,7 +270,8 @@ fn a_member_lists_the_private_repos_they_read() {
     index.refresh_blocklist().unwrap();
     assert_eq!(
         index.private_repos_of(&acc("lyna")),
-        Resolved::Ready(vec![])
+        Resolved::Ready(vec![mussel]),
+        "the listing follows collaborations, a knot ban takes people off those instead"
     );
 }
 

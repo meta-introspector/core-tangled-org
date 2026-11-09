@@ -13,7 +13,9 @@ use common::{
 use http::{Method, StatusCode};
 use knot_atproto::Atproto;
 use knot_cob::{CobHome, CobStore};
-use knot_cobs::{BlocklistChange, CollaboratorsChange, Grant, Registration, RegistryChange};
+use knot_cobs::{
+    BlocklistChange, CollaboratorsChange, Grant, Registration, RegistryChange, Removal,
+};
 use knot_edge::RequiresFullHandshake;
 use knot_git::{Layout, Repo};
 use knot_runtime::{
@@ -218,6 +220,18 @@ async fn cove() -> Cove {
             &CollaboratorsChange::Add(grant(BLOCKED)),
             &knot_signer,
             at(1),
+        )
+        .unwrap();
+    // what the knot's ban leaves behind: banned, and no longer a collaborator
+    roster
+        .update(
+            &CobHome::from(&hidden_did),
+            created.object,
+            &CollaboratorsChange::Remove(Removal {
+                subject: account(BLOCKED),
+            }),
+            &knot_signer,
+            at(2),
         )
         .unwrap();
 

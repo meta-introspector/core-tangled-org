@@ -62,6 +62,7 @@ pub(crate) async fn collaborator_add<H: HttpTransport, C: Clock>(
             added_by: actor.clone(),
             created_at: now,
         })),
+        None,
         now,
     )
     .await
@@ -73,6 +74,7 @@ async fn commit_collaborators<H: HttpTransport, C: Clock>(
     grant: ReadGrant,
     owner: knot_types::OwnerDid,
     change: Authorized<CollaboratorsChange>,
+    leaving: Option<AccountDid>,
     now: UnixSeconds,
 ) -> Result<Response, XrpcError> {
     let signer = state.secrets.signer(&state.knot_did)?;
@@ -88,6 +90,28 @@ async fn commit_collaborators<H: HttpTransport, C: Clock>(
             return Ok(());
         }
         let git = repos.open(&grant)?;
+        match &leaving {
+            None => match index.is_blocked(change.subject()) {
+                Resolved::Ready(false) => {}
+                Resolved::Ready(true) => {
+                    return Err(XrpcError::forbidden(
+                        "that account is banned from this knot, so it can't be a collaborator",
+                    ));
+                }
+                Resolved::Warming => return Err(crate::reads::warming_for("blocklist")),
+            },
+            Some(leaving) => {
+                index.ensure_collaborators(repo)?;
+                crate::grants::sync_collaborators(&surfaces, &git, repo, Some(leaving)).map_err(
+                    |error| {
+                        XrpcError::internal(format!(
+                            "{leaving}'s collaborator record on {repo} wouldn't go, so they stay a \
+                             collaborator: {error}"
+                        ))
+                    },
+                )?;
+            }
+        }
         grant_list_apply::<CollaboratorsCob>(
             &CobStore::new(&git),
             &CobHome::from(repo),
@@ -97,7 +121,7 @@ async fn commit_collaborators<H: HttpTransport, C: Clock>(
         )?;
         index.refresh_collaborators(repo)?;
         crate::grants::noted(
-            crate::grants::sync_collaborators(&surfaces, &git, repo),
+            crate::grants::sync_collaborators(&surfaces, &git, repo, None),
             knot_record::grant::GrantCollection::Collaborator,
         );
         Ok(())
@@ -120,6 +144,45 @@ fn owner_unmoved(
     }
 }
 
+pub(crate) async fn remove_everywhere<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    subject: &AccountDid,
+) -> Result<(), XrpcError> {
+    let index = Arc::clone(&state.index);
+    let cob_locks = Arc::clone(&state.cob_locks);
+    let banned = subject.clone();
+    let collaborating = run_blocking(move || {
+        let mut collaborating = Vec::new();
+        for repo in index.hosted_repos() {
+            // under the lock, an add that's halfway through is either visible here or will see the ban
+            let _guard = cob_locks.repo(&repo);
+            index.ensure_collaborators(&repo)?;
+            match index.effective_collaborator(&repo, &banned) {
+                Resolved::Ready(true) => collaborating.push(repo),
+                Resolved::Ready(false) => {}
+                Resolved::Warming => return Err(crate::reads::warming_for("collaborators")),
+            }
+        }
+        Ok(collaborating)
+    })
+    .await?;
+    for repo in collaborating {
+        let owner = registered_owner(state, &repo)?;
+        commit_collaborators(
+            state,
+            ReadGrant::internal(repo),
+            owner,
+            Authorized::by_decree(CollaboratorsChange::Remove(Removal {
+                subject: subject.clone(),
+            })),
+            Some(subject.clone()),
+            state.now(),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 pub(crate) async fn collaborator_remove<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     actor: &AccountDid,
@@ -133,7 +196,10 @@ pub(crate) async fn collaborator_remove<H: HttpTransport, C: Clock>(
         state,
         grant,
         owner,
-        Authorized::by_decree(CollaboratorsChange::Remove(Removal { subject })),
+        Authorized::by_decree(CollaboratorsChange::Remove(Removal {
+            subject: subject.clone(),
+        })),
+        Some(subject),
         state.now(),
     )
     .await

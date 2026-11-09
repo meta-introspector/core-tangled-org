@@ -181,7 +181,7 @@ check-routes-enumerated:
 check-no-internal-grant:
     #!/usr/bin/env bash
     set -euo pipefail
-    allowed='^crates/(knot-xrpc/src/(materialize|firehose|blobs|social|migrate|grants|imports|foster|handover|keep_sweep)\.rs|knot-acl/src/repos\.rs):'
+    allowed='^crates/(knot-xrpc/src/(materialize|firehose|blobs|social|migrate|grants|collaborators|imports|foster|handover|keep_sweep)\.rs|knot-acl/src/repos\.rs):'
     hits=$(find crates/*/src -name '*.rs' ! -name tests.rs -exec awk '
         FNR == 1 { test = 0 }
         test && /^mod [a-z_]+ \{/ { nextfile }

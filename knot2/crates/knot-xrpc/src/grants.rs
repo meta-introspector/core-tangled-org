@@ -74,18 +74,20 @@ pub(crate) fn sync_members<H: HttpTransport, C: Clock>(
     )
 }
 
+// `leaving` comes off the records before its grant does, since indexers decide who reads from them
 pub(crate) fn sync_collaborators<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     git: &Repo,
     repo: &RepoDid,
+    leaving: Option<&AccountDid>,
 ) -> Result<usize, SyncError> {
-    sync_grants_for(
-        state,
-        git,
-        repo,
-        state.index.collaborator_entries(repo),
-        GrantCollection::Collaborator,
-    )
+    let entries = state.index.collaborator_entries(repo).map(|entries| {
+        entries
+            .into_iter()
+            .filter(|(subject, _)| Some(subject) != leaving)
+            .collect()
+    });
+    sync_grants_for(state, git, repo, entries, GrantCollection::Collaborator)
 }
 
 pub(crate) fn sync_blocks<H: HttpTransport, C: Clock>(
@@ -116,7 +118,7 @@ pub fn sweep_collaborators<H: HttpTransport, C: Clock>(
     let _guard = state.cob_locks.repo(repo);
     match state.repos.open(&ReadGrant::internal(repo.clone())) {
         Ok(git) => noted(
-            sync_collaborators(state, &git, repo),
+            sync_collaborators(state, &git, repo, None),
             GrantCollection::Collaborator,
         ),
         Err(error) => tracing::warn!(

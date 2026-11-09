@@ -738,21 +738,14 @@ impl Index {
         self.collaborators.subjects(&self.interner, repo)
     }
 
-    // the owner or a collaborator, and not banned from the knot. a warming answer only ever
-    // narrows access, since true needs the ban list ready
+    // the owner or a collaborator. a ban doesn't come into it because banning someone takes
+    // them off every repo's collaborators
     pub fn can_access(&self, repo: &RepoDid, did: &AccountDid) -> Resolved<bool> {
-        let blocked = self.is_blocked(did);
-        if blocked == Resolved::Ready(true) {
-            return Resolved::Ready(false);
-        }
         let owns = self
             .owner_of(repo)
             .map(|owner| owner.is_some_and(|owner| owner.is(did)));
-        let collaborates = self.effective_collaborator(repo, did);
-        match (owns, collaborates) {
-            (Resolved::Ready(true), _) | (_, Resolved::Ready(true)) => {
-                blocked.map(|blocked| !blocked)
-            }
+        match (owns, self.effective_collaborator(repo, did)) {
+            (Resolved::Ready(true), _) | (_, Resolved::Ready(true)) => Resolved::Ready(true),
             (Resolved::Ready(false), Resolved::Ready(false)) => Resolved::Ready(false),
             _ => Resolved::Warming,
         }
@@ -764,16 +757,13 @@ impl Index {
         else {
             return Resolved::Warming;
         };
-        let candidates = owner.map(AccountDid::from).into_iter().chain(collaborators);
-        let mut allowed = Vec::new();
-        for did in candidates {
-            match self.is_blocked(&did) {
-                Resolved::Ready(false) => allowed.push(did),
-                Resolved::Ready(true) => {}
-                Resolved::Warming => return Resolved::Warming,
-            }
-        }
-        Resolved::Ready(allowed)
+        Resolved::Ready(
+            owner
+                .map(AccountDid::from)
+                .into_iter()
+                .chain(collaborators)
+                .collect(),
+        )
     }
 
     pub fn resolve_repo(&self, owner: &OwnerDid, rkey: &RepoRkey) -> Resolved<Option<RepoDid>> {
@@ -905,11 +895,6 @@ impl Index {
     pub fn private_repos_of(&self, account: &AccountDid) -> Resolved<Vec<RepoDid>> {
         if self.registry.coverage() == Coverage::Warming {
             return Resolved::Warming;
-        }
-        match self.is_blocked(account) {
-            Resolved::Warming => return Resolved::Warming,
-            Resolved::Ready(true) => return Resolved::Ready(Vec::new()),
-            Resolved::Ready(false) => {}
         }
         // skip unreadable repos or one bad repo would stall every private listing
         let unloaded = self.readers.unknown_repos().into_iter();

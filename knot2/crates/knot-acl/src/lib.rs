@@ -865,7 +865,7 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn a_private_repo_reads_as_missing_to_everyone_but_its_unblocked_members() {
+        async fn a_private_repo_reads_as_missing_to_everyone_but_its_members() {
             let (_dir, meta_path, layout, signer) = world();
             let at = UnixSeconds::new;
 
@@ -941,8 +941,8 @@ mod tests {
             }
             assert_eq!(
                 reads(&squid, Viewer::of(acc("teq"))),
-                Resolved::Ready(false),
-                "a blocked collaborator loses read too"
+                Resolved::Ready(true),
+                "reads follow the collaborator records, a knot ban takes people off those instead"
             );
             assert_eq!(
                 reads(&limpet, Viewer::anonymous()),
@@ -967,7 +967,7 @@ mod tests {
                 Resolved::Ready(true),
                 "the owner's key reads even when a stranger publishes it too"
             );
-            for stranger in [offered(4), offered(3), offered(9)] {
+            for stranger in [offered(4), offered(9)] {
                 assert_eq!(
                     reads_by_key(&squid, stranger),
                     reads(&repo("nobody"), Viewer::anonymous()),

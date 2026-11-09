@@ -34,11 +34,15 @@ pub(crate) async fn ban_account<H: HttpTransport, C: Clock>(
 
     let now = state.now();
     let grant = Grant {
-        subject,
+        subject: subject.clone(),
         added_by,
         created_at: now,
     };
-    commit_blocklist(state, BlocklistChange::Add(grant), now).await
+    let banned = commit_blocklist(state, BlocklistChange::Add(grant), now).await?;
+    // after the ban, so an add racing it either lands first and gets removed here or sees the
+    // ban and gets refused
+    crate::collaborators::remove_everywhere(state, &subject).await?;
+    Ok(banned)
 }
 
 pub(crate) async fn block_remove<H: HttpTransport, C: Clock>(

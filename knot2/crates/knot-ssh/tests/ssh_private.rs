@@ -5,6 +5,7 @@ use std::sync::Arc;
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{
     BlocklistChange, CollaboratorsChange, Grant, MembersChange, Registration, RegistryChange,
+    Removal,
 };
 use knot_git::{Layout, Repo};
 use knot_index::Index;
@@ -149,6 +150,18 @@ async fn cove() -> Cove {
             &CollaboratorsChange::Add(grant(BLOCKED)),
             &signer,
             at(1),
+        )
+        .unwrap();
+    // what the knot's ban leaves behind: banned, and no longer a collaborator
+    roster
+        .update(
+            &CobHome::from(&private),
+            created.object,
+            &CollaboratorsChange::Remove(Removal {
+                subject: account(BLOCKED),
+            }),
+            &signer,
+            at(2),
         )
         .unwrap();
 

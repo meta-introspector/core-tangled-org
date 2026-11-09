@@ -279,17 +279,24 @@ impl Model {
                     self.members.remove(&subject_did(subject));
                 }
                 AdminOp::Ban(subject) => {
-                    self.blocked.insert(subject_did(subject));
+                    let banned = subject_did(subject);
+                    for roster in self.collaborators.values_mut() {
+                        roster.remove(&banned);
+                    }
+                    self.blocked.insert(banned);
                 }
                 AdminOp::Unban(subject) => {
                     self.blocked.remove(&subject_did(subject));
                 }
-                AdminOp::AddCollaborator(repo, subject) => {
+                AdminOp::AddCollaborator(repo, subject)
+                    if !self.blocked.contains(&subject_did(subject)) =>
+                {
                     self.collaborators
                         .entry(repo.0)
                         .or_default()
                         .insert(subject_did(subject));
                 }
+                AdminOp::AddCollaborator(..) => {}
                 AdminOp::RemoveCollaborator(repo, subject) => {
                     self.collaborators
                         .entry(repo.0)
@@ -360,6 +367,16 @@ fn mutate_round(
             }
         })
         .collect();
+    let banned_or_unbanned: Vec<SubjectIndex> = ops
+        .iter()
+        .filter_map(|op| match op {
+            Mutation::Admin {
+                op: AdminOp::Ban(subject) | AdminOp::Unban(subject),
+                ..
+            } => Some(*subject),
+            _ => None,
+        })
+        .collect();
 
     (0..available)
         .filter(|_| rng.chance(1, 2))
@@ -373,9 +390,15 @@ fn mutate_round(
                 }
             } else if rng.chance(1, 2) {
                 let subject = SubjectIndex(rng.below(subjects as u64) as usize);
-                Mutation::Admin {
-                    op: AdminOp::AddCollaborator(repo, subject),
-                    skew: rng.chance(1, 6),
+                let skew = rng.chance(1, 6);
+                // an add racing its subject's ban or unban lands or gets refused depending on
+                // which runs first, so the two never share a round
+                match banned_or_unbanned.contains(&subject) {
+                    true => Mutation::Maintain { repo },
+                    false => Mutation::Admin {
+                        op: AdminOp::AddCollaborator(repo, subject),
+                        skew,
+                    },
                 }
             } else {
                 Mutation::Maintain { repo }

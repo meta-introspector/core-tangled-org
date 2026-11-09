@@ -205,7 +205,7 @@ use knot_cobs::{
     register_repo, set_repo_policy, set_repo_spindle,
 };
 use knot_git::{Layout, Repo};
-use knot_index::Index;
+use knot_index::{Index, Resolved};
 use knot_runtime::{
     FakeHttp, HttpRequest, HttpResponse, ManualClock, NetworkError, OsEntropy, UnixMicros,
 };
@@ -1120,9 +1120,16 @@ impl World {
         );
     }
 
+    // like the knot's ban, it takes them off every repo's collaborators too
     pub fn ban(&self, subject: &AccountDid, at: UnixSeconds) {
         self.on_meta::<BlocklistCob>(BlocklistChange::Add(grant(subject, &owner(), at)), at);
         self.state.index.refresh_blocklist().unwrap();
+        for repo in self.state.index.hosted_repos() {
+            self.state.index.ensure_collaborators(&repo).unwrap();
+            if self.state.index.effective_collaborator(&repo, subject) == Resolved::Ready(true) {
+                self.remove_collaborator(&repo, subject, at);
+            }
+        }
     }
 
     pub fn add_collaborator(

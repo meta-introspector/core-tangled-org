@@ -76,7 +76,7 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
                         Err(()) => failed += 1,
                     }
                     crate::grants::noted(
-                        crate::grants::sync_collaborators(state, &git, &did),
+                        crate::grants::sync_collaborators(state, &git, &did, None),
                         knot_record::grant::GrantCollection::Collaborator,
                     );
                     announce_unframed(state, &git, &did, now);

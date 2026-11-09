@@ -355,7 +355,7 @@ impl Model {
     }
 
     fn admitted(&self, who: &AccountDid, repo: usize) -> bool {
-        self.private[repo] && self.is_member(who, repo) && !self.blocked.contains(who)
+        self.private[repo] && self.is_member(who, repo)
     }
 
     // createRepo lists both indexers on every private repo, only the leases differ
@@ -374,12 +374,9 @@ impl Model {
     }
 
     fn spaces_of(&self, who: &AccountDid) -> Vec<usize> {
-        match self.blocked.contains(who) {
-            true => Vec::new(),
-            false => (0..self.private.len())
-                .filter(|repo| self.private[*repo] && self.is_member(who, *repo))
-                .collect(),
-        }
+        (0..self.private.len())
+            .filter(|repo| self.private[*repo] && self.is_member(who, *repo))
+            .collect()
     }
 
     fn refresh(&mut self, repo: usize, indexer: usize) {
@@ -1120,18 +1117,18 @@ pub(crate) fn compare_snapshot(
 fn non_readers(harness: &Harness, model: &Model, repo: usize) -> Vec<Who> {
     let mut actors = vec![Who::Anon, Who::Operator, Who::Stranger(0)];
     let mut plain_outsider = None;
-    let mut blocked_member = None;
+    let mut banned = None;
     for (subject, did) in harness.subjects.iter().enumerate() {
         if !model.admitted(did, repo) {
-            if model.is_member(did, repo) && model.blocked.contains(did) {
-                blocked_member.get_or_insert(Who::Subject(subject));
+            if model.blocked.contains(did) {
+                banned.get_or_insert(Who::Subject(subject));
             } else {
                 plain_outsider.get_or_insert(Who::Subject(subject));
             }
         }
     }
     actors.extend(plain_outsider);
-    actors.extend(blocked_member);
+    actors.extend(banned);
     for indexer in 0..INDEXER_HOSTS.len() {
         if !model.covers(repo, indexer) {
             actors.push(Who::Indexer(indexer));
