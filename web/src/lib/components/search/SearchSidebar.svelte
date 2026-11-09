@@ -1,5 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
+	import CodeXml from "$icon/code-xml";
+	import ListFilter from "$icon/list-filter";
 	import {
 		LANGUAGE_COLORS,
 		LANGUAGE_COLOR_FALLBACK
@@ -32,14 +34,20 @@
 
 <div class={["flex flex-col gap-xl md:sticky md:top-2 md:self-start", className]}>
 	<div>
-		<h2 class="mb-sm typography-paragraph-small font-semibold text-foreground-muted">
+		<h2
+			class="mb-sm flex items-center gap-xs typography-paragraph-small font-semibold text-foreground-muted"
+		>
+			<ListFilter class="size-3.5 shrink-0" aria-hidden="true" />
 			Filter by
 		</h2>
 		<SearchTabs {query} {active} />
 	</div>
 
 	<div>
-		<h2 class="mb-sm typography-paragraph-small font-semibold text-foreground-muted">
+		<h2
+			class="mb-sm flex items-center gap-xs typography-paragraph-small font-semibold text-foreground-muted"
+		>
+			<CodeXml class="size-3.5 shrink-0" aria-hidden="true" />
 			Languages
 		</h2>
 		<div class="flex flex-wrap gap-xs">
