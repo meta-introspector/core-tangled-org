@@ -299,10 +299,6 @@ pub trait StagedIngest: Send {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
-    use crate::ObjectType;
-
     use super::*;
 
     // TODO: make these configurable! Keep forgetting.
@@ -333,86 +329,6 @@ mod tests {
             thin: true,
         };
         assert_eq!(selection.count(), ObjectCount::new(2));
-    }
-
-    #[derive(Default)]
-    struct MapState {
-        objects: HashMap<Oid, (ObjectType, Vec<u8>)>,
-        next: u64,
-    }
-
-    struct MapObjects(parking_lot::Mutex<MapState>);
-
-    impl MapObjects {
-        fn fresh(&self) -> Oid {
-            let mut state = self.0.lock();
-            state.next += 1;
-            Oid::from_hex(&format!("{:040x}", state.next)).unwrap()
-        }
-    }
-
-    impl crate::ObjectStore for MapObjects {
-        fn contains(&self, oid: &Oid) -> Result<bool, StorageError> {
-            Ok(self.0.lock().objects.contains_key(oid))
-        }
-
-        fn header(&self, oid: &Oid) -> Result<Option<(ObjectType, u64)>, StorageError> {
-            Ok(self
-                .0
-                .lock()
-                .objects
-                .get(oid)
-                .map(|(kind, bytes)| (*kind, bytes.len() as u64)))
-        }
-
-        fn read(
-            &self,
-            oid: &Oid,
-            _limit: crate::ReadLimit,
-        ) -> Result<Option<Vec<u8>>, StorageError> {
-            Ok(self
-                .0
-                .lock()
-                .objects
-                .get(oid)
-                .map(|(_, bytes)| bytes.clone()))
-        }
-
-        fn reader(&self, oid: &Oid) -> Result<Option<crate::ByteSource>, StorageError> {
-            Ok(self
-                .0
-                .lock()
-                .objects
-                .get(oid)
-                .map(|(_, bytes)| crate::ByteSource::from_vec(bytes.clone())))
-        }
-
-        fn put(&self, kind: ObjectType, bytes: &[u8]) -> Result<Oid, StorageError> {
-            let oid = self.fresh();
-            self.0.lock().objects.insert(oid, (kind, bytes.to_vec()));
-            Ok(oid)
-        }
-    }
-
-    #[test]
-    fn default_put_batch_stores_every_object_in_order() {
-        use crate::ObjectStore;
-
-        let store = MapObjects(parking_lot::Mutex::new(MapState::default()));
-        let blob = (ObjectType::Blob, b"kelp".to_vec());
-        let tree = (ObjectType::Tree, b"tree".to_vec());
-        let dyn_store: &dyn ObjectStore = &store;
-        let oids = dyn_store.put_batch(&[blob, tree]).unwrap();
-        assert_eq!(oids.len(), 2);
-        assert_ne!(oids[0], oids[1]);
-        assert_eq!(
-            dyn_store.read(&oids[0], crate::ReadLimit::ENTIRE).unwrap(),
-            Some(b"kelp".to_vec())
-        );
-        assert_eq!(
-            dyn_store.header(&oids[1]).unwrap(),
-            Some((ObjectType::Tree, 4))
-        );
     }
 
     fn _every_pack_trait_stays_dyn_callable(

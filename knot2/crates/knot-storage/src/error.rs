@@ -1,4 +1,4 @@
-use knot_types::RefName;
+use knot_types::{Oid, RefName};
 
 use crate::{PackLimit, StorableRepoDid};
 
@@ -12,8 +12,10 @@ pub enum StorageError {
     LockContention,
     #[error("storage quota exhausted")]
     QuotaExceeded,
-    #[error("storage corruption: {0}")]
-    Corruption(String),
+    #[error("object {oid} is corrupt: {message}")]
+    Corruption { oid: Oid, message: String },
+    #[error("git repo state is corrupt: {0}")]
+    RepoCorrupt(String),
     #[error("{0} isn't available on this storage backend")]
     Unsupported(&'static str),
     #[error("backend failure: {0}")]

@@ -4,12 +4,14 @@ use knot_types::Oid;
 
 use crate::StorageError;
 
-knot_types::scalar_newtype! {
-    pub struct ReadLimit(u64);
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadLimit {
+    Entire,
+    AtMost(u64),
 }
 
 impl ReadLimit {
-    pub const ENTIRE: Self = Self(u64::MAX);
+    pub const ENTIRE: Self = Self::Entire;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -69,11 +71,36 @@ impl std::fmt::Debug for ByteSink {
 }
 
 pub trait ObjectStore: Send + Sync {
-    fn contains(&self, oid: &Oid) -> Result<bool, StorageError>;
+    fn contains(&self, oid: &Oid) -> Result<bool, StorageError> {
+        self.header(oid).map(|found| found.is_some())
+    }
 
     fn header(&self, oid: &Oid) -> Result<Option<(ObjectType, u64)>, StorageError>;
 
     fn read(&self, oid: &Oid, limit: ReadLimit) -> Result<Option<Vec<u8>>, StorageError>;
+
+    fn find(&self, oid: &Oid) -> Result<Option<(ObjectType, Vec<u8>)>, StorageError> {
+        let Some((kind, _)) = self.header(oid)? else {
+            return Ok(None);
+        };
+        self.read(oid, ReadLimit::ENTIRE)
+            .map(|found| found.map(|bytes| (kind, bytes)))
+    }
+
+    fn find_into(
+        &self,
+        oid: &Oid,
+        buffer: &mut Vec<u8>,
+    ) -> Result<Option<ObjectType>, StorageError> {
+        buffer.clear();
+        match self.find(oid)? {
+            Some((kind, bytes)) => {
+                buffer.extend_from_slice(&bytes);
+                Ok(Some(kind))
+            }
+            None => Ok(None),
+        }
+    }
 
     fn reader(&self, oid: &Oid) -> Result<Option<ByteSource>, StorageError>;
 
@@ -90,6 +117,7 @@ pub trait ObjectStore: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
     use std::sync::Arc;
 
     struct SharedBuf(Arc<parking_lot::Mutex<Vec<u8>>>);
@@ -124,8 +152,102 @@ mod tests {
         assert_eq!(*buffer.lock(), b"reef and lagoon");
     }
 
+    #[derive(Default)]
+    struct MapState {
+        objects: HashMap<Oid, (ObjectType, Vec<u8>)>,
+        next: u64,
+    }
+
+    struct MapObjects(parking_lot::Mutex<MapState>);
+
+    impl MapObjects {
+        fn fresh(&self) -> Oid {
+            let mut state = self.0.lock();
+            state.next += 1;
+            Oid::from_hex(&format!("{:040x}", state.next)).unwrap()
+        }
+    }
+
+    impl ObjectStore for MapObjects {
+        fn header(&self, oid: &Oid) -> Result<Option<(ObjectType, u64)>, StorageError> {
+            Ok(self
+                .0
+                .lock()
+                .objects
+                .get(oid)
+                .map(|(kind, bytes)| (*kind, bytes.len() as u64)))
+        }
+
+        fn read(&self, oid: &Oid, _limit: ReadLimit) -> Result<Option<Vec<u8>>, StorageError> {
+            Ok(self
+                .0
+                .lock()
+                .objects
+                .get(oid)
+                .map(|(_, bytes)| bytes.clone()))
+        }
+
+        fn reader(&self, oid: &Oid) -> Result<Option<ByteSource>, StorageError> {
+            Ok(self
+                .0
+                .lock()
+                .objects
+                .get(oid)
+                .map(|(_, bytes)| ByteSource::from_vec(bytes.clone())))
+        }
+
+        fn put(&self, kind: ObjectType, bytes: &[u8]) -> Result<Oid, StorageError> {
+            let oid = self.fresh();
+            self.0.lock().objects.insert(oid, (kind, bytes.to_vec()));
+            Ok(oid)
+        }
+    }
+
     #[test]
-    fn entire_is_same_as_upper_max_of_read_limit() {
-        assert_eq!(ReadLimit::ENTIRE.get(), u64::MAX);
+    fn default_put_batch_does_every_obj_in_right_order() {
+        let store = MapObjects(parking_lot::Mutex::new(MapState::default()));
+        let blob = (ObjectType::Blob, b"kelp".to_vec());
+        let tree = (ObjectType::Tree, b"tree".to_vec());
+        let dyn_store: &dyn ObjectStore = &store;
+        let oids = dyn_store.put_batch(&[blob, tree]).unwrap();
+        assert_eq!(oids.len(), 2);
+        assert_ne!(oids[0], oids[1]);
+        assert_eq!(
+            dyn_store.read(&oids[0], ReadLimit::ENTIRE).unwrap(),
+            Some(b"kelp".to_vec())
+        );
+        assert_eq!(
+            dyn_store.header(&oids[1]).unwrap(),
+            Some((ObjectType::Tree, 4))
+        );
+    }
+
+    #[test]
+    fn default_find_joins_header_n_read() {
+        let store = MapObjects(parking_lot::Mutex::new(MapState::default()));
+        let blob = (ObjectType::Blob, b"wrack line".to_vec());
+        let oid = store.put(blob.0, &blob.1).unwrap();
+        let dyn_store: &dyn ObjectStore = &store;
+        assert_eq!(
+            dyn_store.find(&oid).unwrap(),
+            Some((ObjectType::Blob, b"wrack line".to_vec()))
+        );
+        assert_eq!(dyn_store.find(&store.fresh()).unwrap(), None);
+        let mut buffer = b"stale bread".to_vec();
+        assert_eq!(
+            dyn_store.find_into(&oid, &mut buffer).unwrap(),
+            Some(ObjectType::Blob)
+        );
+        assert_eq!(buffer, b"wrack line");
+        assert_eq!(
+            dyn_store.find_into(&store.fresh(), &mut buffer).unwrap(),
+            None
+        );
+        assert!(buffer.is_empty(), "upon miss we gotta nuke the buffer");
+    }
+
+    #[test]
+    fn at_most_max_is_still_less_than_entire() {
+        assert_ne!(ReadLimit::AtMost(u64::MAX), ReadLimit::ENTIRE);
     }
 }

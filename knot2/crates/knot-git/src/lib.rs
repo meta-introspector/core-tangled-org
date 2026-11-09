@@ -21,15 +21,15 @@ pub use bitmap::{
 };
 pub use error::{GitError, SelectionLimit};
 pub use knot_storage::{
-    AdvertScope, Filter, HeadRef, PackBudget, PackHash, RefClass, RefEpoch, RefGeneration,
-    RefRecord, RefUpdate, ReflogUpdate, TreeDepth,
+    AdvertScope, ByteSource, Filter, HeadRef, ObjectStore, ObjectType, PackBudget, PackHash,
+    ReadLimit, RefClass, RefEpoch, RefGeneration, RefRecord, RefUpdate, ReflogUpdate, TreeDepth,
 };
 pub use kv::SidecarKv;
 pub use maintenance::{PackRefsReport, ReflogReport};
 pub use objects::{
-    BlobReader, Commit, CommitChangeId, CommitDepth, CommitRange, Comparison, Deepen, EntryKind,
-    FileChange, Haves, Identity, MAX_TREE_DEPTH, PackSelection, ShallowCommits, ShallowPlan, Tree,
-    TreeEntry, Wants,
+    Commit, CommitChangeId, CommitDepth, CommitRange, Comparison, Deepen, EntryKind, FileChange,
+    Haves, Identity, MAX_TREE_DEPTH, PackSelection, RepoObjects, ShallowCommits, ShallowPlan,
+    StorageObjects, Tree, TreeEntry, Wants,
 };
 pub use patch::{
     BinaryBudget, BinaryDiff, BinarySizes, FilePatch, Hunk, HunkLine, LineCount, LineNumber,

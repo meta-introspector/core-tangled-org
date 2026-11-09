@@ -1172,7 +1172,7 @@ impl RefStore for RepoRefs {
 
     fn default_branch(&self) -> Result<BranchName, StorageError> {
         self.with_repo(Repo::default_branch)
-            .map_err(|error| StorageError::Corruption(error.to_string()))
+            .map_err(|error| StorageError::RepoCorrupt(error.to_string()))
     }
 
     fn reflogs(&self, since: Option<UnixSeconds>) -> Result<Vec<ReflogUpdate>, StorageError> {

@@ -1,11 +1,16 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{BufRead, Read};
 use std::ops::ControlFlow;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use knot_storage::{Filter, PackBudget, TreeDepth};
+use gix::objs::{Find as _, FindHeader as _, Write as _};
+
+use knot_storage::{
+    ByteSource, Filter, ObjectStore, ObjectType, PackBudget, ReadLimit, StorageError, TreeDepth,
+};
 use knot_types::{AuthorName, Email, Oid, ParseError, RepoPath, UnixSeconds};
 
 use crate::error::{GitError, SelectionLimit};
@@ -319,31 +324,10 @@ impl<'a> SharedWalk<'a> {
     }
 }
 
-pub enum BlobReader {
-    Loose(std::io::BufReader<flate2::read::ZlibDecoder<std::fs::File>>),
-    Packed(std::io::Cursor<Vec<u8>>),
-}
-
-impl Read for BlobReader {
-    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        match self {
-            BlobReader::Loose(reader) => reader.read(buf),
-            BlobReader::Packed(reader) => reader.read(buf),
-        }
-    }
-}
-
-fn skip_loose_header(reader: &mut impl std::io::BufRead, oid: Oid) -> Result<(), GitError> {
-    let corrupt = |message: String| GitError::Corrupt { oid, message };
-    let mut header = Vec::with_capacity(MAX_LOOSE_HEADER);
-    reader
-        .take(MAX_LOOSE_HEADER as u64)
-        .read_until(0, &mut header)
-        .map_err(|error| corrupt(error.to_string()))?;
-    if header.last() != Some(&0) || !header.starts_with(b"blob ") {
-        return Err(corrupt("loose object header isn't blob".to_string()));
-    }
-    Ok(())
+fn loose_object_path(objects_dir: &Path, oid: Oid) -> PathBuf {
+    let hex = oid.to_hex();
+    let (shard, rest) = hex.split_at(2);
+    objects_dir.join(shard).join(rest)
 }
 
 pub(crate) fn identity(signature: gix::actor::SignatureRef<'_>) -> Result<Identity, GitError> {
@@ -503,9 +487,7 @@ impl Repo {
     }
 
     fn loose_object_path(&self, oid: Oid) -> PathBuf {
-        let hex = oid.to_hex();
-        let (shard, rest) = hex.split_at(2);
-        self.git().git_dir().join("objects").join(shard).join(rest)
+        loose_object_path(&self.objects_dir(), oid)
     }
 
     pub fn remove_loose_object(&self, oid: Oid) -> Result<(), GitError> {
@@ -519,39 +501,8 @@ impl Repo {
         }
     }
 
-    pub fn open_blob(&self, oid: Oid) -> Result<(u64, BlobReader), GitError> {
-        let header = match self.git().try_find_header(oid.object_id()) {
-            Ok(Some(header)) => header,
-            Ok(None) => return Err(GitError::ObjectNotFound(oid)),
-            Err(error) => {
-                return Err(GitError::Corrupt {
-                    oid,
-                    message: error.to_string(),
-                });
-            }
-        };
-        if header.kind() != gix::object::Kind::Blob {
-            return Err(GitError::ObjectType {
-                oid,
-                expected: "blob",
-            });
-        }
-        let size = header.size();
-        match std::fs::File::open(self.loose_object_path(oid)) {
-            Ok(file) => {
-                let mut reader = std::io::BufReader::new(flate2::read::ZlibDecoder::new(file));
-                skip_loose_header(&mut reader, oid)?;
-                Ok((size, BlobReader::Loose(reader)))
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok((
-                size,
-                BlobReader::Packed(std::io::Cursor::new(self.read_blob(oid)?)),
-            )),
-            Err(error) => Err(GitError::Corrupt {
-                oid,
-                message: error.to_string(),
-            }),
-        }
+    pub fn object_store(&self) -> RepoObjects {
+        RepoObjects::new(self.git().objects.clone(), self.objects_dir())
     }
 
     fn graph_tree_and_parents(&self, commit: Oid) -> Option<(gix::ObjectId, Vec<gix::ObjectId>)> {
@@ -1459,6 +1410,196 @@ impl Repo {
     }
 }
 
+pub struct RepoObjects {
+    objects: Mutex<gix::OdbHandleArc>,
+    objects_dir: PathBuf,
+}
+
+impl RepoObjects {
+    fn new(objects: gix::OdbHandleArc, objects_dir: PathBuf) -> Self {
+        Self {
+            objects: Mutex::new(objects),
+            objects_dir,
+        }
+    }
+
+    fn handle(&self) -> gix::OdbHandleArc {
+        self.objects
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    fn loose_body(
+        &self,
+        oid: Oid,
+    ) -> Result<Option<std::io::BufReader<flate2::read::ZlibDecoder<std::fs::File>>>, StorageError>
+    {
+        let mut stream = match std::fs::File::open(loose_object_path(&self.objects_dir, oid)) {
+            Ok(file) => std::io::BufReader::new(flate2::read::ZlibDecoder::new(file)),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => {
+                return Err(StorageError::Corruption {
+                    oid,
+                    message: error.to_string(),
+                });
+            }
+        };
+        let corrupt = |message: String| StorageError::Corruption { oid, message };
+        let mut header = Vec::with_capacity(MAX_LOOSE_HEADER);
+        stream
+            .by_ref()
+            .take(MAX_LOOSE_HEADER as u64)
+            .read_until(0, &mut header)
+            .map_err(|error| corrupt(error.to_string()))?;
+        let known_kind = [&b"blob "[..], b"tree ", b"commit ", b"tag "]
+            .into_iter()
+            .any(|prefix| header.starts_with(prefix));
+        if header.last() != Some(&0) || !known_kind {
+            return Err(corrupt("loose obj header isn't normal".to_string()));
+        }
+        Ok(Some(stream))
+    }
+}
+
+fn object_kind(kind: ObjectType) -> gix::object::Kind {
+    match kind {
+        ObjectType::Blob => gix::object::Kind::Blob,
+        ObjectType::Tree => gix::object::Kind::Tree,
+        ObjectType::Commit => gix::object::Kind::Commit,
+        ObjectType::Tag => gix::object::Kind::Tag,
+    }
+}
+
+fn object_type(kind: gix::object::Kind) -> ObjectType {
+    match kind {
+        gix::object::Kind::Blob => ObjectType::Blob,
+        gix::object::Kind::Tree => ObjectType::Tree,
+        gix::object::Kind::Commit => ObjectType::Commit,
+        gix::object::Kind::Tag => ObjectType::Tag,
+    }
+}
+
+impl ObjectStore for RepoObjects {
+    fn header(&self, oid: &Oid) -> Result<Option<(ObjectType, u64)>, StorageError> {
+        self.handle()
+            .try_header(&oid.object_id())
+            .map(|found| found.map(|header| (object_type(header.kind), header.size)))
+            .map_err(|error| StorageError::Corruption {
+                oid: *oid,
+                message: error.to_string(),
+            })
+    }
+
+    fn find(&self, oid: &Oid) -> Result<Option<(ObjectType, Vec<u8>)>, StorageError> {
+        let mut buffer = Vec::new();
+        match self.find_into(oid, &mut buffer)? {
+            Some(kind) => Ok(Some((kind, buffer))),
+            None => Ok(None),
+        }
+    }
+
+    fn find_into(
+        &self,
+        oid: &Oid,
+        buffer: &mut Vec<u8>,
+    ) -> Result<Option<ObjectType>, StorageError> {
+        buffer.clear();
+        self.handle()
+            .try_find(&oid.object_id(), buffer)
+            .map_err(|error| StorageError::Corruption {
+                oid: *oid,
+                message: error.to_string(),
+            })
+            .map(|found| found.map(|data| object_type(data.kind)))
+    }
+
+    fn read(&self, oid: &Oid, limit: ReadLimit) -> Result<Option<Vec<u8>>, StorageError> {
+        match limit {
+            ReadLimit::ENTIRE => self.find(oid).map(|found| found.map(|(_, bytes)| bytes)),
+            ReadLimit::AtMost(n) => match self.loose_body(*oid)? {
+                Some(stream) => {
+                    let mut buffer = Vec::new();
+                    stream.take(n).read_to_end(&mut buffer).map_err(|error| {
+                        StorageError::Corruption {
+                            oid: *oid,
+                            message: error.to_string(),
+                        }
+                    })?;
+                    Ok(Some(buffer))
+                }
+                None => Ok(self.find(oid)?.map(|(_, mut bytes)| {
+                    bytes.truncate(usize::try_from(n).unwrap_or(usize::MAX));
+                    bytes
+                })),
+            },
+        }
+    }
+
+    fn reader(&self, oid: &Oid) -> Result<Option<ByteSource>, StorageError> {
+        match self.loose_body(*oid)? {
+            Some(stream) => Ok(Some(ByteSource::new(Box::new(stream)))),
+            None => Ok(self
+                .find(oid)?
+                .map(|(_, bytes)| ByteSource::from_vec(bytes))),
+        }
+    }
+
+    fn put(&self, kind: ObjectType, bytes: &[u8]) -> Result<Oid, StorageError> {
+        self.handle()
+            .write_buf(object_kind(kind), bytes)
+            .map(Oid::from)
+            .map_err(|error| StorageError::Backend(error.to_string()))
+    }
+}
+
+pub struct StorageObjects {
+    objects: Arc<dyn ObjectStore>,
+}
+impl StorageObjects {
+    pub fn new(objects: Arc<dyn ObjectStore>) -> Self {
+        Self { objects }
+    }
+}
+
+impl gix::objs::FindHeader for StorageObjects {
+    fn try_header(
+        &self,
+        id: &gix::hash::oid,
+    ) -> Result<Option<gix::objs::Header>, gix::objs::find::Error> {
+        self.objects
+            .header(&Oid::from(id.to_owned()))
+            .map(|found| {
+                found.map(|(kind, size)| gix::objs::Header {
+                    kind: object_kind(kind),
+                    size,
+                })
+            })
+            .map_err(|error| Box::new(error) as gix::objs::find::Error)
+    }
+}
+
+impl gix::objs::Find for StorageObjects {
+    fn try_find<'a>(
+        &self,
+        id: &gix::hash::oid,
+        buffer: &'a mut Vec<u8>,
+    ) -> Result<Option<gix::objs::Data<'a>>, gix::objs::find::Error> {
+        match self
+            .objects
+            .find_into(&Oid::from(id.to_owned()), buffer)
+            .map_err(|error| Box::new(error) as gix::objs::find::Error)?
+        {
+            Some(kind) => Ok(Some(gix::objs::Data {
+                kind: object_kind(kind),
+                data: &buffer[..],
+                object_hash: id.kind(),
+            })),
+            None => Ok(None),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::PermissionsExt;
@@ -1476,40 +1617,69 @@ mod tests {
         (dir, layout, did)
     }
 
+    fn absent_oid() -> Oid {
+        Oid::from_hex("dead00000000000000000000000000000000beef").unwrap()
+    }
+
+    fn drained(store: &dyn ObjectStore, oid: &Oid, because: &str) -> Vec<u8> {
+        let mut streamed = Vec::new();
+        store
+            .reader(oid)
+            .unwrap()
+            .expect(because)
+            .read_to_end(&mut streamed)
+            .unwrap();
+        streamed
+    }
+
     #[test]
-    fn open_blob_streams_a_loose_blob() {
+    fn reader_streams_loose_blob_from_another_handle() {
         let (_dir, layout, did) = seeded();
         let content: Vec<u8> = (0..8192u32).map(|byte| byte as u8).collect();
         let repo = layout.open(&did).unwrap();
         let oid = Oid::from(repo.git().write_blob(&content).unwrap().detach());
 
-        let reread = layout.open(&did).unwrap();
-        let (size, mut reader) = reread.open_blob(oid).unwrap();
-        assert_eq!(size, content.len() as u64);
-        assert!(matches!(reader, BlobReader::Loose(_)));
-        let mut buf = Vec::new();
-        reader.read_to_end(&mut buf).unwrap();
-        assert_eq!(buf, content);
+        let store = layout.open(&did).unwrap().object_store();
+        let streamed = drained(
+            &store,
+            &oid,
+            "loose blob comes through using a fresh handle",
+        );
+        assert_eq!(streamed, content);
     }
 
     #[test]
-    fn open_blob_rejects_a_non_blob() {
+    fn reader_streams_any_object_kind() {
         let (_dir, layout, did) = seeded();
         let repo = layout.open(&did).unwrap();
+        let blob = repo.git().write_blob(b"seed\n").unwrap().detach();
         let tree = repo
             .git()
             .write_object(gix::objs::Tree {
-                entries: Vec::new(),
+                entries: vec![gix::objs::tree::Entry {
+                    mode: gix::objs::tree::EntryMode::from_bytes(b"100644").unwrap(),
+                    filename: "kelp".into(),
+                    oid: blob,
+                }],
             })
             .unwrap()
             .detach();
-        assert!(matches!(
-            repo.open_blob(Oid::from(tree)),
-            Err(GitError::ObjectType {
-                expected: "blob",
-                ..
-            })
-        ));
+        let oid = Oid::from(tree);
+        let streamed = drained(
+            &repo.object_store(),
+            &oid,
+            "the trait streams objs, not just blobs",
+        );
+        let loaded = repo
+            .object_store()
+            .read(&oid, ReadLimit::ENTIRE)
+            .unwrap()
+            .expect("the tree should.. exist");
+        assert_eq!(streamed, loaded);
+        assert!(
+            streamed.starts_with(b"100644 kelp\0"),
+            "stream starts at the entry after loose header"
+        );
     }
 
     #[test]
@@ -1518,12 +1688,11 @@ mod tests {
         let repo = layout.open(&did).unwrap();
         let oid = Oid::from(
             repo.git()
-                .write_blob(b"hello streaming world\n")
+                .write_blob(b"hello storage traits\n")
                 .unwrap()
                 .detach(),
         );
         let loose = repo.loose_object_path(oid);
-
         std::fs::set_permissions(&loose, std::fs::Permissions::from_mode(0o644)).unwrap();
         std::fs::write(&loose, b"this isn't a valid zlib object").unwrap();
 
@@ -1532,9 +1701,22 @@ mod tests {
             reopened.read_blob(oid),
             Err(GitError::Corrupt { .. })
         ));
+        let store: &dyn ObjectStore = &reopened.object_store();
         assert!(matches!(
-            reopened.open_blob(oid),
-            Err(GitError::Corrupt { .. })
+            store.header(&oid),
+            Err(StorageError::Corruption { oid: found, .. }) if found == oid
+        ));
+        assert!(matches!(
+            store.read(&oid, ReadLimit::ENTIRE),
+            Err(StorageError::Corruption { oid: found, .. }) if found == oid
+        ));
+        assert!(matches!(
+            store.read(&oid, ReadLimit::AtMost(4)),
+            Err(StorageError::Corruption { oid: found, .. }) if found == oid
+        ));
+        assert!(matches!(
+            store.reader(&oid),
+            Err(StorageError::Corruption { oid: found, .. }) if found == oid
         ));
     }
 
@@ -1542,14 +1724,113 @@ mod tests {
     fn missing_object_is_not_found() {
         let (_dir, layout, did) = seeded();
         let repo = layout.open(&did).unwrap();
-        let absent = Oid::from_hex("dead00000000000000000000000000000000beef").unwrap();
+        let absent = absent_oid();
         assert!(matches!(
             repo.read_blob(absent),
             Err(GitError::ObjectNotFound(_))
         ));
-        assert!(matches!(
-            repo.open_blob(absent),
-            Err(GitError::ObjectNotFound(_))
-        ));
+        assert!(repo.object_store().reader(&absent).unwrap().is_none());
+    }
+
+    #[test]
+    fn object_store_round_trip() {
+        let (_dir, layout, did) = seeded();
+        let objects = layout.open(&did).unwrap().object_store();
+        let store: &dyn ObjectStore = &objects;
+        let content = b"low tide exposes the reef".to_vec();
+
+        let oid = store.put(ObjectType::Blob, &content).unwrap();
+        assert!(store.contains(&oid).unwrap());
+        assert_eq!(
+            store.header(&oid).unwrap(),
+            Some((ObjectType::Blob, content.len() as u64))
+        );
+        assert_eq!(
+            store.read(&oid, ReadLimit::ENTIRE).unwrap(),
+            Some(content.clone())
+        );
+        let mut buffer = b"stale bytes".to_vec();
+        assert_eq!(
+            store.find_into(&oid, &mut buffer).unwrap(),
+            Some(ObjectType::Blob)
+        );
+        assert_eq!(buffer, content);
+        assert_eq!(
+            store.find(&oid).unwrap(),
+            Some((ObjectType::Blob, content.clone()))
+        );
+        assert_eq!(
+            store.read(&oid, ReadLimit::AtMost(8)).unwrap(),
+            Some(b"low tide".to_vec())
+        );
+        assert_eq!(
+            store.header(&oid).unwrap().map(|(_, size)| size),
+            Some(content.len() as u64),
+            "reading mustn't mess w/ the header's size"
+        );
+        let streamed = drained(store, &oid, "blob go in, blob come out");
+        assert_eq!(streamed, content);
+
+        let other = layout.open(&did).unwrap().object_store();
+        assert_eq!(
+            other.read(&oid, ReadLimit::ENTIRE).unwrap(),
+            Some(content),
+            "smth put in through store goes onto disk not just mem"
+        );
+    }
+
+    #[test]
+    fn object_store_missing_objects_shown_as_none() {
+        let (_dir, layout, did) = seeded();
+        let store: &dyn ObjectStore = &layout.open(&did).unwrap().object_store();
+        let absent = absent_oid();
+        assert!(!store.contains(&absent).unwrap());
+        assert_eq!(store.header(&absent).unwrap(), None);
+        assert_eq!(store.read(&absent, ReadLimit::ENTIRE).unwrap(), None);
+        assert!(store.reader(&absent).unwrap().is_none());
+        let mut buffer = b"stale bread".to_vec();
+        assert_eq!(store.find_into(&absent, &mut buffer).unwrap(), None);
+        assert!(buffer.is_empty(), "must clear buffer on miss");
+    }
+
+    #[test]
+    fn storage_objects_returns_gix_finds() {
+        let (_dir, layout, did) = seeded();
+        let repo = layout.open(&did).unwrap();
+        let content: &[u8] = b"storage traits returns gix reads\n";
+        let gix_oid = Oid::from(repo.git().write_blob(content).unwrap().detach());
+        let objects = repo.object_store();
+        let oid = objects.put(ObjectType::Blob, content).unwrap();
+        assert_eq!(
+            oid, gix_oid,
+            "putting encoded data returns same OId that gix would write too"
+        );
+
+        let adapter = StorageObjects::new(Arc::new(objects));
+        let header = gix::objs::FindHeader::try_header(&adapter, &oid.object_id())
+            .unwrap()
+            .expect("the blob we put in has got a header");
+        assert_eq!(header.kind, gix::object::Kind::Blob);
+        assert_eq!(header.size, content.len() as u64);
+
+        let mut buffer = Vec::new();
+        let data = gix::objs::Find::try_find(&adapter, &oid.object_id(), &mut buffer)
+            .unwrap()
+            .expect("the blob we put in is findable");
+        assert_eq!(data.kind, gix::object::Kind::Blob);
+        assert_eq!(data.data, content);
+
+        let absent = absent_oid();
+        assert!(
+            gix::objs::FindHeader::try_header(&adapter, &absent.object_id())
+                .unwrap()
+                .is_none()
+        );
+        let mut absent_buffer = Vec::new();
+        assert!(
+            gix::objs::Find::try_find(&adapter, &absent.object_id(), &mut absent_buffer)
+                .unwrap()
+                .is_none()
+        );
     }
 }

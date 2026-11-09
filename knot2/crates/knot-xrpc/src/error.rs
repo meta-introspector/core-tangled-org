@@ -198,7 +198,8 @@ impl From<knot_storage::StorageError> for XrpcError {
             StorageError::CasConflict | StorageError::LockContention => Self::conflict(message),
             StorageError::NotFound(_) => Self::not_found(message),
             StorageError::QuotaExceeded => Self::request_too_large(message),
-            StorageError::Unsupported(_) | StorageError::Corruption(_) => Self::internal(message),
+            StorageError::Unsupported(_) | StorageError::RepoCorrupt(_) => Self::internal(message),
+            StorageError::Corruption { .. } => Self::internal(message),
             StorageError::Backend(_) => Self::internal(message),
         }
     }

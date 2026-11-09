@@ -1,5 +1,7 @@
 use std::collections::BTreeMap;
 
+use gix::objs::WriteTo as _;
+use knot_storage::{ObjectStore as _, ObjectType};
 use knot_types::{Oid, RepoPath};
 
 use crate::error::{GitError, backend};
@@ -542,6 +544,7 @@ impl Repo {
         base_tree: Oid,
         staged: &[StagedChange],
     ) -> Result<Oid, GitError> {
+        let store = self.object_store();
         let mut editor = self
             .git()
             .edit_tree(base_tree.object_id())
@@ -551,7 +554,10 @@ impl Repo {
             .try_for_each(|change| -> Result<(), GitError> {
                 match &change.action {
                     StagedAction::Put { content, kind } => {
-                        let blob = self.git().write_blob(content).map_err(backend)?.detach();
+                        let blob = store
+                            .put(ObjectType::Blob, content)
+                            .map_err(backend)?
+                            .object_id();
                         editor
                             .upsert(change.path.as_str(), (*kind).into(), blob)
                             .map_err(backend)?;
@@ -606,9 +612,11 @@ impl Repo {
                 })
                 .collect(),
         };
-        Ok(Oid::from(
-            self.git().write_object(commit).map_err(backend)?.detach(),
-        ))
+        let mut bytes = Vec::new();
+        commit.write_to(&mut bytes).map_err(backend)?;
+        self.object_store()
+            .put(ObjectType::Commit, &bytes)
+            .map_err(backend)
     }
 }
 

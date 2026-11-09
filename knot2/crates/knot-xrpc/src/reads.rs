@@ -15,8 +15,8 @@ use tower_http::services::ServeFile;
 
 use knot_git::{
     ArchiveFormat, BinaryBudget, BinaryDiff, BranchInfo, BranchTip, Commit, EntryKind, FilePatch,
-    GitError, Identity, Layout, LineOp, LogLimit, LogSkip, PatchBody, PatchStatus, RefClass, Repo,
-    SizedEntry, TagInfo,
+    GitError, Identity, Layout, LineOp, LogLimit, LogSkip, ObjectStore, ObjectType, PatchBody,
+    PatchStatus, ReadLimit, RefClass, Repo, SizedEntry, TagInfo,
 };
 use knot_index::Resolved;
 use knot_runtime::{Clock, HttpTransport};
@@ -808,6 +808,7 @@ pub(crate) async fn repo_blob<H: HttpTransport, C: Clock>(
     run_blocking(move || {
         let repo = open(&layout, &did)?;
         let commit = commit_for(&repo, &params.refspec)?;
+        let store = repo.object_store();
         let file_not_found = || {
             XrpcError::named(
                 StatusCode::NOT_FOUND,
@@ -825,10 +826,15 @@ pub(crate) async fn repo_blob<H: HttpTransport, C: Clock>(
                 )
             })
             .ok_or_else(file_not_found)?;
-        if repo.blob_size(entry.oid).map_err(|_| file_not_found())? > MAX_BLOB_BYTES {
+        let size = blob_size(&store, &entry.oid).ok_or_else(file_not_found)?;
+        if size > MAX_BLOB_BYTES {
             return Err(blob_too_large());
         }
-        let contents = repo.read_blob(entry.oid).map_err(|_| file_not_found())?;
+        let contents = store
+            .read(&entry.oid, ReadLimit::ENTIRE)
+            .ok()
+            .flatten()
+            .ok_or_else(file_not_found)?;
         Ok(serve_blob(&headers, contents))
     })
     .await
@@ -1026,7 +1032,9 @@ pub(crate) async fn repo_blame<H: HttpTransport, C: Clock>(
                     )
                 })
                 .ok_or_else(file_not_found)?;
-            if repo.blob_size(entry.oid).map_err(|_| file_not_found())? > MAX_BLAME_OBJECT_BYTES {
+            let blame_size =
+                blob_size(&repo.object_store(), &entry.oid).ok_or_else(file_not_found)?;
+            if blame_size > MAX_BLAME_OBJECT_BYTES {
                 return Err(blame_too_large());
             }
 
@@ -1135,8 +1143,23 @@ fn serialize_diff_path<S: Serializer>(
     serializer.serialize_str(path.as_ref().map(RepoPath::as_str).unwrap_or(""))
 }
 
+fn blob_size(store: &dyn ObjectStore, oid: &Oid) -> Option<u64> {
+    match store.header(oid) {
+        Ok(Some((ObjectType::Blob, size))) => Some(size),
+        Ok(_) => None,
+        Err(error) => {
+            tracing::warn!(
+                %oid,
+                %error,
+                "couldn't read blob header, marking as missing"
+            );
+            None
+        }
+    }
+}
+
 fn diff_src(
-    repo: &Repo,
+    store: &dyn ObjectStore,
     path: Option<&RepoPath>,
     oid: Oid,
     kind: Option<EntryKind>,
@@ -1152,8 +1175,8 @@ fn diff_src(
                     EntryKind::Blob | EntryKind::BlobExecutable | EntryKind::Link
                 )
             })
-            .and_then(|_| repo.blob_size(oid).ok())
-            .map(|size| size as i64)
+            .and_then(|_| blob_size(store, &oid))
+            .map(|size| i64::try_from(size).unwrap_or(i64::MAX))
             .unwrap_or(0),
         is_binary,
         is_submodule: kind == Some(EntryKind::Commit),
@@ -1241,7 +1264,7 @@ struct FileDiffOut {
     has_syntactic_changes: bool,
 }
 
-fn file_diff(repo: &Repo, patch: &FilePatch) -> FileDiffOut {
+fn file_diff(store: &dyn ObjectStore, patch: &FilePatch) -> FileDiffOut {
     let old_path = match patch.status {
         PatchStatus::Added => None,
         _ => Some(&patch.path),
@@ -1252,8 +1275,8 @@ fn file_diff(repo: &Repo, patch: &FilePatch) -> FileDiffOut {
     };
     let is_binary = patch.is_binary();
     FileDiffOut {
-        lhs_src: diff_src(repo, old_path, patch.old_oid, patch.old_kind, is_binary),
-        rhs_src: diff_src(repo, new_path, patch.new_oid, patch.new_kind, is_binary),
+        lhs_src: diff_src(store, old_path, patch.old_oid, patch.old_kind, is_binary),
+        rhs_src: diff_src(store, new_path, patch.new_oid, patch.new_kind, is_binary),
         hunks: patch.hunks().iter().map(diff_hunk).collect(),
         has_byte_changes: match &patch.body {
             PatchBody::Binary(BinaryDiff::Encoded { sizes, .. })
@@ -1303,6 +1326,7 @@ pub(crate) async fn repo_diff<H: HttpTransport, C: Clock>(
         let repo = open(&layout, &did)?;
         let base = commit_for(&repo, &params.base)?;
         let head = commit_for(&repo, &params.head)?;
+        let objects = repo.object_store();
         let mut patches = repo.commit_patches(
             knot_git::PatchRange {
                 base: Some(base),
@@ -1337,7 +1361,7 @@ pub(crate) async fn repo_diff<H: HttpTransport, C: Clock>(
         };
         let diffs: Vec<FileDiffOut> = patches
             .iter()
-            .map(|patch| file_diff(&repo, patch))
+            .map(|patch| file_diff(&objects, patch))
             .collect();
         json(
             DiffOut {
