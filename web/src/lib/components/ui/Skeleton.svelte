@@ -1,6 +1,7 @@
 <script lang="ts" generics="T">
 	import type { Snippet } from "svelte";
 	import { Skeleton, type SkeletonProps } from "skullet/svelte";
+	import SampleScope from "#lib/components/ui/SampleScope.svelte";
 
 	type Props = Omit<SkeletonProps<T>, "sample" | "children"> & {
 		sample?: NoInfer<T>;
@@ -41,6 +42,22 @@
 	);
 	const error = $derived(props.error ?? ours?.error);
 	const forwarded = $derived("data" in props ? { data, error } : { error });
+	const loading = $derived(
+		!!props.loading || ("data" in props && data == null && !error && !props.empty)
+	);
 </script>
 
-<Skeleton {...props} {...forwarded} />
+{#snippet scoped(value: T)}
+	<SampleScope sample={loading}>{@render props.children?.(value)}</SampleScope>
+{/snippet}
+
+{#snippet scopedSkeleton()}
+	<SampleScope sample>{@render props.skeleton?.()}</SampleScope>
+{/snippet}
+
+<Skeleton
+	{...props}
+	{...forwarded}
+	children={props.children && scoped}
+	skeleton={props.skeleton && scopedSkeleton}
+/>

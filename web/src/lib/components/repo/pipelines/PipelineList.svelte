@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { isSample } from "#lib/components/ui/sample.ts";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import PipelineCard from "#lib/components/repo/pipelines/PipelineCard.svelte";
 	import PipelineEmptyState from "#lib/components/repo/pipelines/PipelineEmptyState.svelte";
@@ -40,10 +41,11 @@
 		forkLabels
 	}: Props = $props();
 
+	const inSample = isSample();
 	let current = $state.raw(untrack(() => pipelines));
 	$effect(() => {
 		current = pipelines;
-		if (!spindle || !repoDid) return;
+		if (inSample || !spindle || !repoDid) return;
 
 		const ctx = createSpindleClient(spindle, fetch);
 		return pollPipelineCollection(

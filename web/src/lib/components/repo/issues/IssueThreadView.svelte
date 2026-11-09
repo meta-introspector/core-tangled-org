@@ -20,6 +20,7 @@
 </script>
 
 <script lang="ts">
+	import { isSample } from "#lib/components/ui/sample.ts";
 	import { untrack } from "svelte";
 	import { MediaQuery } from "svelte/reactivity";
 	import { goto } from "$app/navigation";
@@ -107,8 +108,9 @@
 			(auth.currentDid === issue.authorDid || auth.currentDid === props.repo.ownerDid)
 	);
 
+	const inSample = isSample();
 	$effect(() => {
-		void notifications.markEntityVisited(entityUri);
+		if (!inSample) void notifications.markEntityVisited(entityUri);
 	});
 
 	const issuesBase = $derived(`/${props.repo.ownerHandle}/${props.repo.name}/issues`);

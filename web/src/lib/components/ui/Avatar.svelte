@@ -33,6 +33,7 @@
 </script>
 
 <script lang="ts">
+	import { isSample } from "#lib/components/ui/sample.ts";
 	import UserRound from "$icon/user-round";
 	import { avatarUrl, avatarWidthFor } from "#lib/avatar.ts";
 	import { gradientCss } from "#lib/avatarGradient.ts";
@@ -63,9 +64,10 @@
 		moderation
 	}: Props = $props();
 
+	const inSample = isSample();
 	const px = $derived(pixels ?? avatarSizePx[size]);
 	const source = $derived(
-		moderation?.level === "hide"
+		inSample || moderation?.level === "hide"
 			? undefined
 			: (src ??
 					(did
@@ -104,7 +106,7 @@
 	{#if !placeholder}
 		<UserRound class="size-1/2" />
 	{/if}
-	{#if source}
+	{#if source || inSample}
 		<img
 			src={source}
 			alt=""

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { isSample } from "#lib/components/ui/sample.ts";
 	import { untrack } from "svelte";
 	import type { SelectedLineRange } from "@pierre/diffs";
 	import { goto } from "$app/navigation";
@@ -140,8 +141,9 @@
 		});
 	};
 
+	const inSample = isSample();
 	const scrollToSelection = (node: HTMLElement): void => {
-		if (!selectedLines || landed === landing() || node.closest("[aria-busy='true']")) return;
+		if (!selectedLines || landed === landing() || inSample) return;
 		landed = landing();
 		node.shadowRoot
 			?.querySelector(`[data-line="${selectedLines.start}"]`)

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { isSample } from "#lib/components/ui/sample.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import { IdentityCache } from "#lib/api/identity.ts";
@@ -23,12 +24,13 @@
 	const profileLabel = $derived(isSelf ? "you" : profileHandle);
 	let vouches = $state<VouchData[] | null>(null);
 	let failed = $state(false);
+	const inSample = isSample();
 
 	$effect(() => {
 		const agent = auth.agent;
 		vouches = null;
 		failed = false;
-		if (!agent) return;
+		if (inSample || !agent) return;
 
 		let cancelled = false;
 		const cache = new IdentityCache(createBobbinClient({ serviceUrl: auth.bobbinUrl }));

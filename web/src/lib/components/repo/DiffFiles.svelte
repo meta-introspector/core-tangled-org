@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { isSample } from "#lib/components/ui/sample.ts";
 	import type { FileDiffMetadata, SelectedLineRange } from "@pierre/diffs";
 	import { untrack } from "svelte";
 	import { goto } from "$app/navigation";
@@ -106,7 +107,10 @@
 		if (Object.keys(landed).length) queue.adopt(landed);
 	};
 
+	const inSample = isSample();
+
 	$effect(() => {
+		if (inSample) return;
 		const stream = patch;
 		const url = patchUrl;
 		const controller = new AbortController();

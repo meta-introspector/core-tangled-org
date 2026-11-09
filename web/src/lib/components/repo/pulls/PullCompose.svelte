@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { isSample } from "#lib/components/ui/sample.ts";
 	import { untrack } from "svelte";
 	import { SvelteURLSearchParams } from "svelte/reactivity";
 	import { browser } from "$app/env";
@@ -67,8 +68,9 @@
 	// the load can't see the pick, a diverged one refetches the fork lane here
 	let diverged = $state<ComposeData | null>(null);
 	let laneLoading = $state(false);
+	const inSample = isSample();
 	$effect(() => {
-		if (!acting || acting.did === auth?.currentDid || compose.source !== "fork") {
+		if (inSample || !acting || acting.did === auth?.currentDid || compose.source !== "fork") {
 			diverged = null;
 			laneLoading = false;
 			return;

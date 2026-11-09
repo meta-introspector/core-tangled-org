@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { isSample } from "#lib/components/ui/sample.ts";
 	import { untrack } from "svelte";
 	import { File, type FileOptions, type SelectedLineRange } from "@pierre/diffs";
 	import {
@@ -52,10 +53,7 @@
 	let element: HTMLElement | undefined = $state();
 	let wrapper: HTMLElement | undefined = $state();
 
-	let sample = $state(false);
-	const detectSample = (node: HTMLElement) => {
-		sample = node.closest("[skullet-ghost]") !== null;
-	};
+	const sample = isSample();
 	const sampleLines = $derived(sample ? (contents ?? "").replace(/\n$/, "").split("\n") : []);
 	const gutter = $derived(`${String(sampleLines.length).length + 3}ch`);
 	let rendered = $state(0);
@@ -163,7 +161,7 @@
 	});
 </script>
 
-<div bind:this={wrapper} class="relative isolate" {@attach detectSample}>
+<div bind:this={wrapper} class="relative isolate">
 	{#if sample}
 		<div class="overflow-hidden py-2 font-mono text-[13px]/5">
 			{#each sampleLines as line, index (index)}

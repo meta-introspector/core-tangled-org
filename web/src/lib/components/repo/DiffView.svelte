@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { isSample } from "#lib/components/ui/sample.ts";
 	const iconOnlyNarrow =
 		"@max-[42rem]/toolbar:w-[calc(1.75rem-var(--seg-inset,0px))] @max-[42rem]/toolbar:px-0";
 	import FileDiff from "$icon/file-diff";
@@ -155,8 +156,9 @@
 	}>();
 	const finder = new Finder<DiffMatch>((query) => files?.search(query) ?? []);
 	const searchable = $derived((diff?.files.length ?? 0) > 0 && !error);
+	const inSample = isSample();
 	const onkeydown = (event: KeyboardEvent) => {
-		if (searchable) finder.onkeydown(event);
+		if (searchable && !inSample) finder.onkeydown(event);
 	};
 	export const jumpToFile = (path: string): number | undefined => files?.jumpToFile(path);
 

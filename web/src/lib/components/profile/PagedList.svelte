@@ -12,6 +12,7 @@
 </script>
 
 <script lang="ts" generics="T">
+	import { isSample } from "#lib/components/ui/sample.ts";
 	import { untrack, type Component, type Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import Skeleton from "#lib/components/ui/Skeleton.svelte";
@@ -66,12 +67,16 @@
 		if (next !== target) return follow(next);
 	};
 
+	const inSample = isSample();
+
 	$effect(() => {
+		if (inSample) return;
 		const target = currentPage();
 		untrack(() => void follow(target));
 	});
 
 	$effect(() => {
+		if (inSample) return;
 		const { state, items } = pager;
 		if (state.kind === "at-page" && items.length === 0 && state.page > pages) {
 			const last = pages;

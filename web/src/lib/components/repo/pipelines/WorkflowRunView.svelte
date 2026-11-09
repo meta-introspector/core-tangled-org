@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { isSample } from "#lib/components/ui/sample.ts";
 	import type { PipelineSummary, WorkflowSummary } from "#lib/components/repo/types.ts";
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
@@ -32,8 +33,11 @@
 		currentPipeline.workflows.find((candidate) => candidate.name === workflow.name) ?? workflow
 	);
 
+	const inSample = isSample();
+
 	$effect(() => {
 		currentPipeline = pipeline;
+		if (inSample) return;
 		const ctx = createSpindleClient(spindle, fetch);
 		return pollPipelineCollection(
 			[pipeline],
@@ -71,6 +75,7 @@
 	};
 
 	$effect(() => {
+		if (inSample) return;
 		const current = stream;
 		current.open();
 		return () => current.destroy();

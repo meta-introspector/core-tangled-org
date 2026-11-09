@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { isSample } from "#lib/components/ui/sample.ts";
 	import type { Did, Handle } from "@atcute/lexicons/syntax";
 	import type { Snippet } from "svelte";
 	import { setContext } from "svelte";
@@ -62,8 +63,10 @@
 	let networkVouches = $state<NetworkVouch[]>([]);
 	let viewerVouch = $state<DirectVouch | null>(null);
 
+	const inSample = isSample();
+
 	$effect(() => {
-		if (profile?.isOrganization) return;
+		if (inSample || profile?.isOrganization) return;
 		const agent = auth.agent;
 		const did = identity.did;
 		const viewerDid = auth.currentDid;

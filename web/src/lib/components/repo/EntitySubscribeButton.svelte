@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { isSample } from "#lib/components/ui/sample.ts";
 	import BellMinus from "$icon/bell-minus";
 	import BellPlus from "$icon/bell-plus";
 	import TriangleAlert from "$icon/triangle-alert";
@@ -32,10 +33,11 @@
 	let toggling = $state(false);
 	let rkey = $state<string | null>(null);
 	let error = $state<string | null>(null);
+	const inSample = isSample();
 
 	$effect(() => {
 		const did = auth.currentDid;
-		if (!bobbinUrl || !did) {
+		if (inSample || !bobbinUrl || !did) {
 			subscribed = notifiedByDefault;
 			rkey = null;
 			known = true;
