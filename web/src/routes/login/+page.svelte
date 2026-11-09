@@ -126,7 +126,7 @@
 			>
 				Login
 			</Button>
-			<p class="flex items-center gap-2xs typography-paragraph-small text-foreground-subtle">
+			<p class="flex items-center gap-2xs typography-paragraph-small text-foreground-muted">
 				Don't have an account?
 				<Button variant="ghost" size="small" href={appPath("/signup")}>Sign up</Button>
 			</p>
