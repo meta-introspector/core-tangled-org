@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { sampleOrganizations } from "#lib/components/settings/tabs/OrganizationsTab.samples.ts";
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import { replaceState } from "$app/navigation";

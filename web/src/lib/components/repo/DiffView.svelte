@@ -45,7 +45,7 @@
 	import type { RepoDiff, RepoDiffDeps } from "#lib/api/repoDiff.ts";
 	import Dropdown from "#lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "#lib/components/ui/DropdownItem.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { deps as sampleDeps, skeletonDiff } from "#lib/components/repo/DiffView.samples.ts";
 	import DiffView from "#lib/components/repo/DiffView.svelte";
 	import ResizeHandle from "#lib/components/ui/ResizeHandle.svelte";

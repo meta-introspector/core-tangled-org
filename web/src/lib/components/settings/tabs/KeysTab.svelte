@@ -10,7 +10,7 @@
 		type PublicKeyRecord
 	} from "#lib/api/settings.ts";
 	import Button from "#lib/components/ui/Button.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { sampleKeys } from "#lib/components/settings/tabs/KeysTab.samples.ts";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 	import ConfirmModal from "#lib/components/ui/ConfirmModal.svelte";

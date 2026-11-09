@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { sampleSite } from "#lib/components/settings/tabs/SitesTab.samples.ts";
 	import { page } from "$app/state";
 	import { getAuth } from "#lib/auth.svelte.ts";

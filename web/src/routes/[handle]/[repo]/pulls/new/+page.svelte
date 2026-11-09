@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { repoMarkupContext } from "#lib/markup/pageContext.ts";
 	import PullCompose from "#lib/components/repo/pulls/PullCompose.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { rethrow } from "#lib/components/ui/rethrow.svelte";
 	import { joined } from "#lib/joined.ts";
 	import {

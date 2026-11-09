@@ -19,7 +19,7 @@
 	} from "#lib/api/sites.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Input from "#lib/components/ui/Input.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { rethrow } from "#lib/components/ui/rethrow.svelte";
 	import { joined } from "#lib/joined.ts";
 	import { chromeRepo } from "#lib/components/repo/RepoChrome.samples.ts";

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { chromeRepo } from "#lib/components/repo/RepoChrome.samples.ts";
 	import { skeletonHistoryCommits } from "#lib/components/repo/FileHistoryView.samples.ts";
 	import FileHistoryView from "#lib/components/repo/FileHistoryView.svelte";

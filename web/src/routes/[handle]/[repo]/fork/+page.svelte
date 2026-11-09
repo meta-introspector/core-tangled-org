@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import RepoForkForm from "#lib/components/repo/RepoForkForm.svelte";
 	import { repo as sampleRepo } from "#lib/components/repo/RepoForkForm.samples.ts";
 	import Pending from "#lib/components/ui/Pending.svelte";

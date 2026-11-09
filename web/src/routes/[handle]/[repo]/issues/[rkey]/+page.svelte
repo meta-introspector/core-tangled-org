@@ -3,7 +3,7 @@
 	import type { PageData } from "./$types";
 	import type { RepoInfo } from "#lib/components/repo/types.ts";
 	import type { IssueThreadResult } from "./+page.server";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import {
 		issue as sampleIssue,
 		issueMarkup,

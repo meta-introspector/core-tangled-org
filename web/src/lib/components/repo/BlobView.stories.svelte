@@ -2,7 +2,7 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor } from "storybook/test";
 	import BlobView from "#lib/components/repo/BlobView.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import {
 		codeBlob,
 		codeLineCount,

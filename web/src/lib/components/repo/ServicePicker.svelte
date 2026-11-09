@@ -8,7 +8,7 @@
 </script>
 
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Checkbox from "#lib/components/ui/Checkbox.svelte";
 	import Input from "#lib/components/ui/Input.svelte";

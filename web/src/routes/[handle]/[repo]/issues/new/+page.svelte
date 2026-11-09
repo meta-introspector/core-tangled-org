@@ -3,7 +3,7 @@
 	import { repoMarkupContext } from "#lib/markup/pageContext.ts";
 	import { resolve } from "$app/paths";
 	import IssueForm from "#lib/components/repo/issues/IssueForm.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { rethrow } from "#lib/components/ui/rethrow.svelte";
 	import { chromeRepo } from "#lib/components/repo/RepoChrome.samples.ts";
 	import Card from "#lib/components/ui/Card.svelte";

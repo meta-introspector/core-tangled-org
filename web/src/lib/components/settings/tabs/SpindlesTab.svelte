@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { sampleSpindles } from "#lib/components/settings/tabs/SpindlesTab.samples.ts";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";

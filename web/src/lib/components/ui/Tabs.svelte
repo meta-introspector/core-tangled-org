@@ -113,7 +113,7 @@
 </script>
 
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { browser } from "$app/env";
 	import { resolve } from "$app/paths";
 	import { navigating, page } from "$app/state";

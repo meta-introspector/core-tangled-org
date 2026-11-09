@@ -5,7 +5,7 @@
 	import SettingsBlock from "#lib/components/settings/SettingsBlock.svelte";
 	import SettingsList from "#lib/components/settings/SettingsList.svelte";
 	import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { settle, stream, endNavigation } from "#lib/api/load.ts";
 	import SlidersHorizontal from "$icon/sliders-horizontal";
 	import UsersRound from "$icon/users-round";

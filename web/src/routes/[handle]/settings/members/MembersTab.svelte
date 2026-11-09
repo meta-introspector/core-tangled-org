@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { sampleMembers } from "#routes/[handle]/settings/members/MembersTab.samples.ts";
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import type { Did, Handle } from "@atcute/lexicons/syntax";

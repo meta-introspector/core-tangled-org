@@ -7,7 +7,7 @@
 </script>
 
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { sampleEmails } from "#lib/components/settings/tabs/EmailsTab.samples.ts";
 	import type { ResolvedPathname } from "$app/types";
 	import { page } from "$app/state";

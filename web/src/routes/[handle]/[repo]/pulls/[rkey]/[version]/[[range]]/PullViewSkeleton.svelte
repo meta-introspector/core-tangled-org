@@ -6,7 +6,7 @@
 	import GitPullRequest from "$icon/git-pull-request";
 	import Layers2 from "$icon/layers-2";
 	import MessagesSquare from "$icon/messages-square";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { sampleCommits } from "#lib/components/repo/pulls/PullCompose.samples.ts";
 	import {
 		sampleMarkup,

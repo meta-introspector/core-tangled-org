@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { liveCommitStatuses } from "#lib/api/liveCommitStatuses.svelte.ts";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { chromeRepo } from "#lib/components/repo/RepoChrome.samples.ts";
 	import { skeletonCommits } from "#lib/components/repo/CommitLogView.samples.ts";
 	import CommitLogView from "#lib/components/repo/CommitLogView.svelte";

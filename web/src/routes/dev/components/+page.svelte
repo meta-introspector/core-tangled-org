@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import type { Snippet } from "svelte";
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";

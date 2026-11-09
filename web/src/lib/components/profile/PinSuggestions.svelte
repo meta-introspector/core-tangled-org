@@ -12,7 +12,7 @@
 	import type { PinnedEdit } from "#lib/components/profile/pinnedEdit.svelte.ts";
 	import { repoKey, type RepoCardData } from "#lib/components/profile/types.ts";
 	import RepoCard from "#lib/components/repo/RepoCard.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import ErrorAlert from "#lib/components/ui/Error.svelte";
 

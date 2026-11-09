@@ -5,7 +5,7 @@
 	import Readme from "#lib/components/repo/Readme.svelte";
 	import { repoMarkupContext } from "#lib/markup/pageContext.ts";
 	import Spinner from "#lib/components/ui/Spinner.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { rethrow } from "#lib/components/ui/rethrow.svelte";
 	import { joined } from "#lib/joined.ts";
 	import {

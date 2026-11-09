@@ -4,7 +4,7 @@
 	import { formatPatchUrl } from "#lib/api/knotmirror.ts";
 	import { liveCommitStatuses } from "#lib/api/liveCommitStatuses.svelte.ts";
 	import type { CommitDetail } from "#lib/api/repo.ts";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { chromeRepo } from "#lib/components/repo/RepoChrome.samples.ts";
 	import {
 		sampleAuthor,

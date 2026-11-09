@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import LanguageStats from "#lib/components/repo/LanguageStats.svelte";
 	import { skeletonLanguages } from "#lib/components/repo/RepoIndexPanel.samples.ts";
 	import Pending from "#lib/components/ui/Pending.svelte";

@@ -6,7 +6,7 @@
 	import LayerCardPrimary from "#lib/components/ui/LayerCardPrimary.svelte";
 	import LayerCardSecondary from "#lib/components/ui/LayerCardSecondary.svelte";
 	import NotificationItem from "#lib/components/notifications/NotificationItem.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import {
 		socialSkeleton,
 		workSkeleton

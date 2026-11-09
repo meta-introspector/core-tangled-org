@@ -3,7 +3,7 @@
 	import { expect, within } from "storybook/test";
 	import { feed } from "#lib/components/timeline/samples.ts";
 	import Timeline from "#lib/components/timeline/Timeline.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 
 	const { Story } = defineMeta({
 		title: "Timeline/Timeline",

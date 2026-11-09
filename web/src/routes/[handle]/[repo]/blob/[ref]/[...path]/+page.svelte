@@ -12,7 +12,7 @@
 	import { blobHref, rawBlobHref } from "#lib/components/repo/urls.ts";
 	import { rethrow } from "#lib/components/ui/rethrow.svelte";
 	import { joined } from "#lib/joined.ts";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { fileCard } from "#lib/seo/og.ts";

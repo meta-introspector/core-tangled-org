@@ -2,7 +2,7 @@
 	import Star from "$icon/star";
 	import PanelHeader from "#lib/components/repo/PanelHeader.svelte";
 	import StarredBy from "#lib/components/repo/StarredBy.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import ListPanel, { listRows } from "#lib/components/ui/ListPanel.svelte";
 	import { rethrow } from "#lib/components/ui/rethrow.svelte";

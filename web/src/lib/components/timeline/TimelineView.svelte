@@ -15,7 +15,7 @@
 	import RecentsPreview from "#lib/components/timeline/RecentsPreview.svelte";
 	import Timeline from "#lib/components/timeline/Timeline.svelte";
 	import TrendingRepos from "#lib/components/timeline/TrendingRepos.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { feed as sampleFeed } from "#lib/components/timeline/samples.ts";
 	import type { RepoCardData } from "#lib/components/profile/types.ts";
 	import OnboardingNudge from "#lib/components/welcome/OnboardingNudge.svelte";

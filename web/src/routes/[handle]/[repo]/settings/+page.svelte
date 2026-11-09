@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import RepoGeneralForm from "#lib/components/settings/RepoGeneralForm.svelte";
 	import { rethrow } from "#lib/components/ui/rethrow.svelte";
 	import { joined } from "#lib/joined.ts";

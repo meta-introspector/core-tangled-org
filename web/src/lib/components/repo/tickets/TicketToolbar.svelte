@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { resolve } from "$app/paths";
 	import Ban from "$icon/ban";
 	import CircleDot from "$icon/circle-dot";

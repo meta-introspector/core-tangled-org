@@ -2,7 +2,7 @@
 	import GitFork from "$icon/git-fork";
 	import PanelHeader from "#lib/components/repo/PanelHeader.svelte";
 	import ForkList from "#lib/components/repo/ForkList.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import ListPanel from "#lib/components/ui/ListPanel.svelte";
 	import { rethrow } from "#lib/components/ui/rethrow.svelte";

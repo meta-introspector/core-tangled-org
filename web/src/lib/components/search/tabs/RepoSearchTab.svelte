@@ -1,6 +1,6 @@
 <script lang="ts">
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { rethrow } from "#lib/components/ui/rethrow.svelte";
 	import { goto } from "$app/navigation";
 	import TicketQueryInput from "#lib/components/repo/tickets/TicketQueryInput.svelte";

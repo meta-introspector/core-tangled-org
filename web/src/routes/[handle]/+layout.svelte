@@ -25,7 +25,7 @@
 		organizationProfile as sampleOrganization
 	} from "#lib/components/profile/ProfileChrome.samples.ts";
 	import { joined } from "#lib/joined.ts";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { profileCard } from "#lib/seo/og.ts";
 

@@ -3,7 +3,7 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import type { ComponentProps } from "svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { rethrow } from "#lib/components/ui/rethrow.svelte";
 	import { trackVisit } from "#lib/components/timeline/recents.svelte.ts";
 	import PullViewSkeleton from "#routes/[handle]/[repo]/pulls/[rkey]/[version]/[[range]]/PullViewSkeleton.svelte";

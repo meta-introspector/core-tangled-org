@@ -1,6 +1,6 @@
 <script lang="ts">
 	import BranchTable from "#lib/components/repo/BranchTable.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { chromeRepo } from "#lib/components/repo/RepoChrome.samples.ts";
 	import { skeletonBranches } from "#lib/components/repo/BranchTable.samples.ts";
 	import RoutePagination from "#lib/components/ui/RoutePagination.svelte";

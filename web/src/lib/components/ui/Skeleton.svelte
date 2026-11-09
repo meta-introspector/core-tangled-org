@@ -1,0 +1,46 @@
+<script lang="ts" generics="T">
+	import type { Snippet } from "svelte";
+	import { Skeleton, type SkeletonProps } from "skullet/svelte";
+
+	type Props = Omit<SkeletonProps<T>, "sample" | "children"> & {
+		sample?: NoInfer<T>;
+		children?: Snippet<[NoInfer<T>]>;
+	};
+
+	let props: Props = $props();
+
+	const pending = (value: unknown): value is PromiseLike<T> =>
+		typeof (value as PromiseLike<T> | null)?.then === "function";
+
+	let settled = $state.raw<{ from: unknown; value?: T; error?: unknown } | null>(null);
+	let kept = $state.raw<{ value: T } | null>(null);
+
+	$effect(() => {
+		const source = props.data;
+		if (!pending(source)) return;
+		source.then(
+			(value) => {
+				if (props.data !== source) return;
+				settled = { from: source, value };
+				kept = { value };
+			},
+			(error: unknown) => {
+				if (props.data === source) settled = { from: source, error: error ?? true };
+			}
+		);
+	});
+
+	$effect(() => {
+		const source = props.data;
+		if (!pending(source) && source != null) kept = { value: source };
+	});
+
+	const ours = $derived(settled?.from === props.data ? settled : null);
+	const data = $derived(
+		pending(props.data) ? (ours && "value" in ours ? ours.value : kept?.value) : props.data
+	);
+	const error = $derived(props.error ?? ours?.error);
+	const forwarded = $derived("data" in props ? { data, error } : { error });
+</script>
+
+<Skeleton {...props} {...forwarded} />

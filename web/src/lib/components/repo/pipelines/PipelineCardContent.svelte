@@ -27,7 +27,7 @@
 </script>
 
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { resolve } from "$app/paths";
 	import ArrowLeft from "$icon/arrow-left";
 	import CirclePlay from "$icon/circle-play";

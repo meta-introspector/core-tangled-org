@@ -4,7 +4,7 @@
 	import { resolve } from "$app/paths";
 	import ArrowUpRight from "$icon/arrow-up-right";
 	import Button from "#lib/components/ui/Button.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import Hovercard from "#lib/components/ui/Hovercard.svelte";
 	import { profileCard } from "#lib/components/profile/ProfilePopover.samples.ts";
 	import VouchAvatar from "#lib/components/profile/VouchAvatar.svelte";

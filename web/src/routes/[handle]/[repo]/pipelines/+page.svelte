@@ -1,7 +1,7 @@
 <script lang="ts">
 	import PipelineList from "#lib/components/repo/pipelines/PipelineList.svelte";
 	import PipelineToolbar from "#lib/components/repo/pipelines/PipelineToolbar.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { rethrow } from "#lib/components/ui/rethrow.svelte";
 	import { joined } from "#lib/joined.ts";
 	import RoutePagination from "#lib/components/ui/RoutePagination.svelte";

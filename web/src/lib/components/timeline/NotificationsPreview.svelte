@@ -11,7 +11,7 @@
 	import { getNotifications, type Notifications } from "#lib/notifications.svelte.ts";
 	import PreviewCard from "#lib/components/timeline/PreviewCard.svelte";
 	import PreviewEmpty from "#lib/components/timeline/PreviewEmpty.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { previewSkeleton } from "#lib/components/notifications/NotificationList.samples.ts";
 	import Button from "#lib/components/ui/Button.svelte";
 

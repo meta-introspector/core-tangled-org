@@ -20,7 +20,7 @@
 		seededValue
 	} from "#lib/optimistic.svelte.ts";
 	import { formatCount } from "#lib/format.ts";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import ToggleFaces from "#lib/components/ui/ToggleFaces.svelte";
 	import type { StarChange } from "#lib/components/profile/types.ts";
 	import type { RepoCounts } from "#lib/components/repo/types.ts";

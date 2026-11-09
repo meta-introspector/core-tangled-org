@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import CompareView from "#lib/components/repo/CompareView.svelte";
 	import DiffView from "#lib/components/repo/DiffView.svelte";
 	import { deps as sampleDeps } from "#lib/components/repo/DiffView.samples.ts";

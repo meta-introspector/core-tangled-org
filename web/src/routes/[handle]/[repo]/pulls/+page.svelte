@@ -3,7 +3,7 @@
 	import { joined } from "#lib/joined.ts";
 	import TicketList from "#lib/components/repo/tickets/TicketList.svelte";
 	import TicketToolbar from "#lib/components/repo/tickets/TicketToolbar.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { rethrow } from "#lib/components/ui/rethrow.svelte";
 	import RoutePagination from "#lib/components/ui/RoutePagination.svelte";
 	import ListPanel from "#lib/components/ui/ListPanel.svelte";

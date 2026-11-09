@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snapshot } from "@sveltejs/kit";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import CodeSearchView from "#lib/components/search/CodeSearchView.svelte";
 	import type { CodeSearchSnapshot } from "#lib/components/search/codeSearch.svelte.ts";
 	import Card from "#lib/components/ui/Card.svelte";

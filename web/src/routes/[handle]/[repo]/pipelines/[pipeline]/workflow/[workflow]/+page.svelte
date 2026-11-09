@@ -1,6 +1,6 @@
 <script lang="ts">
 	import WorkflowRunView from "#lib/components/repo/pipelines/WorkflowRunView.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { rethrow } from "#lib/components/ui/rethrow.svelte";
 	import { joined } from "#lib/joined.ts";
 	import WorkflowRunSkeleton from "#lib/components/repo/pipelines/WorkflowRunSkeleton.svelte";

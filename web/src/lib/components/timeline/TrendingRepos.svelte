@@ -3,7 +3,7 @@
 	import type { RepoCardData } from "#lib/components/profile/types.ts";
 	import PreviewCard from "#lib/components/timeline/PreviewCard.svelte";
 	import TrendingReposList from "#lib/components/timeline/TrendingReposList.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { rethrow } from "#lib/components/ui/rethrow.svelte";
 	import { trendingSkeleton } from "#lib/components/timeline/samples.ts";
 

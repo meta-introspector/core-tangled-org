@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { blobHref } from "#lib/components/repo/urls.ts";
 	import FileTree from "#lib/components/repo/FileTree.svelte";
 	import LastCommitPanel from "#lib/components/repo/LastCommitPanel.svelte";

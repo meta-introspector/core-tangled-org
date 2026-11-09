@@ -1,6 +1,6 @@
 <script lang="ts">
 	import TagCard from "#lib/components/repo/TagCard.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { chromeRepo } from "#lib/components/repo/RepoChrome.samples.ts";
 	import { annotated } from "#lib/components/repo/TagCard.samples.ts";
 	import { NO_ACCESS } from "#lib/api/access.ts";

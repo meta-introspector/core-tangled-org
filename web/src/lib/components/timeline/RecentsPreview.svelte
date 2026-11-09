@@ -6,7 +6,7 @@
 	import PreviewEmpty from "#lib/components/timeline/PreviewEmpty.svelte";
 	import RecentItem from "#lib/components/timeline/RecentItem.svelte";
 	import { recentPath } from "#lib/components/timeline/recents.ts";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { rethrow } from "#lib/components/ui/rethrow.svelte";
 	import { recents } from "#lib/components/timeline/samples.ts";
 	import type { RecentItemData } from "#lib/components/timeline/types.ts";

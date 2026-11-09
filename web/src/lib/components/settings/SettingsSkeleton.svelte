@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import SettingsHeader from "#lib/components/settings/SettingsHeader.svelte";
 	import SettingsSection from "#lib/components/settings/SettingsSection.svelte";
 	import SettingsBlock from "#lib/components/settings/SettingsBlock.svelte";

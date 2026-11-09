@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { rethrow } from "#lib/components/ui/rethrow.svelte";
 	import { sampleCollaborators } from "#routes/[handle]/[repo]/settings/access/access.samples.ts";
 	import { refreshAll } from "$app/navigation";

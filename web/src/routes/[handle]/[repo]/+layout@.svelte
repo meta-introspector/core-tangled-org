@@ -15,7 +15,7 @@
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import OctagonAlert from "$icon/octagon-alert";
 	import { joined } from "#lib/joined.ts";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import Meta from "#lib/components/seo/Meta.svelte";
 	import { repoCard } from "#lib/seo/og.ts";
 	import { markdownToText } from "#lib/markup/text.ts";

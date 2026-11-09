@@ -14,7 +14,7 @@
 <script lang="ts" generics="T">
 	import { untrack, type Component, type Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import Error from "#lib/components/ui/Error.svelte";
 	import Pagination from "#lib/components/ui/Pagination.svelte";
 	import Section from "#lib/components/ui/Section.svelte";

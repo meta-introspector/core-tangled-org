@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { samplePipeline as pipeline } from "#lib/components/repo/pipelines/PipelineList.samples.ts";
 	import Card from "#lib/components/ui/Card.svelte";
 	import PipelineCardContent from "#lib/components/repo/pipelines/PipelineCardContent.svelte";

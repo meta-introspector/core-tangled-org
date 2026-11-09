@@ -10,7 +10,7 @@
 	import VouchTab from "#lib/components/profile/tabs/VouchTab.svelte";
 	import OrganizationOverviewTab from "#lib/components/profile/organization/OrganizationOverviewTab.svelte";
 	import OrganizationSettingsTab from "#routes/[handle]/settings/OrganizationSettingsTab.svelte";
-	import { Skeleton } from "skullet/svelte";
+	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import { rethrow } from "#lib/components/ui/rethrow.svelte";
 	import { PROFILE_PAGE_LIMIT } from "#lib/components/profile/pages.ts";
 	import { pageRows } from "#lib/components/profile/pagination.svelte.ts";
