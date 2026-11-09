@@ -27,7 +27,8 @@
 			<User
 				handle={subject.handle}
 				did={subject.did}
-				class="gap-[calc(var(--spacing-word)+1px)]"
+				link
+				class="mx-1 gap-[calc(var(--spacing-word)+1px)] text-foreground-default"
 			/>
 		</TimelineActorHeader>
 	{/snippet}
