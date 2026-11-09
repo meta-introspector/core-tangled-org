@@ -108,6 +108,13 @@ describe("LiveEvent.changeFor", () => {
 		).toBeNull();
 	});
 
+	it("reloads git views when the repo's refs move", () => {
+		expect(dependencies(REPO, "org.tangled.git.refs", "update", {})).toEqual([
+			"tangled:live:refs"
+		]);
+		expect(dependencies("did:plc:other", "org.tangled.git.refs", "update", {})).toBeNull();
+	});
+
 	it("leaves reactions to the components showing them", () => {
 		expect(
 			dependencies(REPO, "org.tangled.feed.reaction", "create", { subject: { uri: TICKET } })

@@ -20,25 +20,31 @@ export class RepoChange {
 	private constructor(
 		readonly tickets: boolean,
 		readonly comments: boolean,
+		readonly refs: boolean,
 		readonly ticket?: string
 	) {}
 
 	static ticketListed(uri: string) {
-		return new RepoChange(true, false, uri);
+		return new RepoChange(true, false, false, uri);
 	}
 
 	static ticketOnly(uri: string) {
-		return new RepoChange(false, false, uri);
+		return new RepoChange(false, false, false, uri);
 	}
 
 	static commentCounts() {
-		return new RepoChange(false, true);
+		return new RepoChange(false, true, false);
+	}
+
+	static refsMoved() {
+		return new RepoChange(false, false, true);
 	}
 
 	get dependencies(): string[] {
 		return [
 			...(this.tickets ? [LiveDependency.counts, LiveDependency.tickets] : []),
 			...(this.comments ? [LiveDependency.comments] : []),
+			...(this.refs ? [LiveDependency.refs] : []),
 			...(this.ticket ? LiveDependency.ofTicket(rkeyFromUri(this.ticket)) : [])
 		];
 	}
@@ -49,7 +55,8 @@ export class LiveEvent {
 		"org.tangled.track.ticket",
 		"org.tangled.review.patch",
 		"org.tangled.feed.comment",
-		"org.tangled.feed.reaction"
+		"org.tangled.feed.reaction",
+		"org.tangled.git.refs"
 	] as const satisfies readonly (keyof Records)[];
 
 	private constructor(
@@ -114,6 +121,8 @@ export class LiveEvent {
 					: null;
 			case "org.tangled.feed.reaction":
 				return null;
+			case "org.tangled.git.refs":
+				return own ? RepoChange.refsMoved() : null;
 		}
 	}
 

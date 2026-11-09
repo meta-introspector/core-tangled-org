@@ -3,12 +3,14 @@ import { toMirrorCommitSummary } from "#lib/api/knotmirror.ts";
 import { REF_LIMIT, withAuthorHandles } from "#lib/api/repoIndex.ts";
 import { refNamesByCommitHash, toBranchSummary, toTagSummary } from "#lib/api/repo.ts";
 import { settle, stream } from "#lib/api/load.ts";
+import { LiveDependency } from "#lib/live/keys.ts";
 import { discoveredPageCount, offsetFor, pageCount, pageParam } from "#lib/pagination.ts";
 import type { PageLoad } from "./$types";
 
 const COMMIT_LIMIT = 60;
 
 export const load: PageLoad = async (event) => {
+	event.depends(LiveDependency.refs);
 	const parent = await event.parent();
 	const repoPromise = Promise.resolve(parent.repo).then(requireGit);
 	const ref = event.params.ref;

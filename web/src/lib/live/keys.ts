@@ -2,6 +2,7 @@ export class LiveDependency {
 	static readonly counts = "tangled:live:counts";
 	static readonly tickets = "tangled:live:tickets";
 	static readonly comments = "tangled:live:comments";
+	static readonly refs = "tangled:live:refs";
 
 	static issue(rkey: string) {
 		return `tangled:issue:${rkey}`;
