@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { resolve } from "$app/paths";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import Bell from "$icon/bell";
 	import Button from "#lib/components/ui/Button.svelte";
@@ -39,6 +40,16 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 	let patch = $state<{ title: string; body: string } | undefined>();
 
 	const otherAuthor = mockAccounts[1];
+	const targetBranchHref = resolve("/[handle]/[repo]/commits/[ref]", {
+		handle: "tangled.org",
+		repo: "core",
+		ref: "master"
+	});
+	const sourceBranchHref = resolve("/[handle]/[repo]/commits/[ref]", {
+		handle: "tangled.org",
+		repo: "core",
+		ref: "sl/knot2-keepcommit"
+	});
 </script>
 
 <!-- no edit/delete handlers, so neither button is offered -->
@@ -107,14 +118,20 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 	parameters={{ auth: true }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		// the branch is plain text to read, with a button that copies it
+		// both branches go to their commits; the copy button sits in the source pill,
+		// beside its link rather than in it, so copying never navigates
+		for (const tag of canvas.getAllByTestId("targetBranchTag"))
+			expect(tag).toHaveAttribute("href", targetBranchHref);
 		for (const tag of canvas.getAllByTestId("sourceBranchTag")) {
-			expect(tag.closest("a")).toBeNull();
+			expect(tag.querySelector("a")).toHaveAttribute("href", sourceBranchHref);
 			expect(tag).toHaveTextContent("sl/knot2-keepcommit");
+			// one of the two info bars is hidden at any width
+			const copy = within(tag).getByRole("button", {
+				name: "Copy branch name",
+				hidden: true
+			});
+			expect(copy.closest("a")).toBeNull();
 		}
-		expect(canvas.getAllByRole("button", { name: "Copy branch name" }).length).toBeGreaterThan(
-			0
-		);
 	}}
 >
 	{#snippet template(args)}
@@ -124,7 +141,8 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 			assignee={args.ticket.author}
 			assigneeOptions={mockAccounts}
 			canEditAssignee
-			source={{ kind: "branch", branch: "sl/knot2-keepcommit" }}
+			source={{ kind: "branch", branch: "sl/knot2-keepcommit", href: sourceBranchHref }}
+			{targetBranchHref}
 		/>
 	{/snippet}
 </Story>

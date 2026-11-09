@@ -1,11 +1,15 @@
 <script module lang="ts">
+	import type { ResolvedPathname } from "$app/types";
+
 	export interface Person {
 		did?: string;
 		handle?: string;
 	}
 
-	// fork names the fork a cross-repo branch lives in
-	export type PullSource = { kind: "branch"; branch: string; fork?: string } | { kind: "patch" };
+	// fork names the fork a cross-repo branch lives in; href is where the branch can be read
+	export type PullSource =
+		| { kind: "branch"; branch: string; fork?: string; href?: ResolvedPathname }
+		| { kind: "patch" };
 </script>
 
 <script lang="ts">
@@ -28,6 +32,7 @@
 		authorDid: string;
 		createdAt: string;
 		targetBranch?: string;
+		targetBranchHref?: ResolvedPathname;
 		source?: PullSource;
 		assignee?: Person;
 		openedBy?: boolean;
@@ -44,6 +49,7 @@
 		authorDid,
 		createdAt,
 		targetBranch,
+		targetBranchHref,
 		source,
 		assignee,
 		openedBy = false,
@@ -82,6 +88,7 @@
 			<Tag
 				data-testid="targetBranchTag"
 				data-branch={targetBranch}
+				href={targetBranchHref}
 				truncate
 				title={targetBranch}>{targetBranch}</Tag
 			>
@@ -92,13 +99,32 @@
 		{@const shown = source.fork ? `${source.fork}:${source.branch}` : source.branch}
 		<span class="inline-flex max-w-full min-w-0 items-center gap-1.5">
 			from
-			<Tag data-testid="sourceBranchTag" data-branch={shown} truncate title={shown}
-				>{shown}</Tag
+			<!-- one pill: the branch name goes to the branch, and the copy button at its end,
+			     beside the link rather than in it, lets people check the branch out locally -->
+			<Tag
+				data-testid="sourceBranchTag"
+				data-branch={shown}
+				class="min-w-0 gap-0 overflow-hidden p-0"
 			>
-			<!-- so people can check the branch out locally -->
-			<Tooltip content="Copy branch name">
-				<CopyButton value={source.branch} label="Copy branch name" class="-my-1 shrink-0" />
-			</Tooltip>
+				{#if source.href}
+					<a
+						href={source.href}
+						title={shown}
+						class="min-w-0 truncate py-3xs pr-1 pl-xs no-underline transition-colors duration-150 ease-out-strong hover:bg-alpha-dark-5 hover:no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-border-focus motion-reduce:transition-none"
+						>{shown}</a
+					>
+				{:else}
+					<span title={shown} class="min-w-0 truncate py-3xs pr-1 pl-xs">{shown}</span>
+				{/if}
+				<Tooltip content="Copy branch name" class="flex shrink-0">
+					<CopyButton
+						value={source.branch}
+						label="Copy branch name"
+						size="mini"
+						class="mr-px size-4.5 min-h-0 min-w-0 [--btn-radius:9999px]"
+					/>
+				</Tooltip>
+			</Tag>
 		</span>
 	{:else if source?.kind === "patch"}
 		<span data-testid="sourcePatch" class="whitespace-nowrap">from a patch</span>
