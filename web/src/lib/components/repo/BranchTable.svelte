@@ -1,5 +1,9 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
+	import GitBranch from "$icon/git-branch";
+	import Card from "#lib/components/ui/Card.svelte";
+	import EmptyState from "#lib/components/ui/EmptyState.svelte";
+	import PanelHeader from "#lib/components/repo/PanelHeader.svelte";
 	import Separator from "#lib/components/ui/Separator.svelte";
 	import Tag from "#lib/components/ui/Tag.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
@@ -20,93 +24,53 @@
 	const subject = (message?: string) => message?.split("\n\n")[0] ?? "";
 </script>
 
-<section id="branches-table" class="overflow-x-auto rounded-md bg-background-default px-xl py-md">
-	<h2 class="mb-md typography-paragraph-regular font-bold">Branches</h2>
+<!-- the same card, header and rows as the commit log -->
+<Card padding="none">
+	<h2 class="p-md">
+		<PanelHeader title="Branches" icon={GitBranch} />
+	</h2>
 
 	{#if branches.length === 0}
-		<p class="py-xl text-center text-foreground-subtle">This repository has no branches.</p>
+		<EmptyState
+			size="inline"
+			message="This repository has no branches."
+			class="justify-center border-t border-border-default py-xl"
+		/>
 	{:else}
-		<div class="hidden divide-y divide-border-default md:flex md:flex-col">
-			<div class="grid grid-cols-14 gap-md">
-				<div
-					class="col-span-4 py-xs text-left typography-paragraph-regular font-bold text-foreground-muted"
-				>
-					Name
-				</div>
-				<div
-					class="col-span-2 py-xs text-left typography-paragraph-regular font-bold text-foreground-muted"
-				>
-					Commit
-				</div>
-				<div
-					class="col-span-6 py-xs text-left typography-paragraph-regular font-bold text-foreground-muted"
-				>
-					Message
-				</div>
-				<div
-					class="col-span-2 justify-self-end py-xs text-left typography-paragraph-regular font-bold text-foreground-muted"
-				>
-					Date
-				</div>
-			</div>
+		<!-- every row subgrids into the list's columns, so names, hashes and dates line up -->
+		<div
+			class="divide-y divide-border-default border-t border-border-default md:grid md:grid-cols-[minmax(0,3fr)_max-content_minmax(0,7fr)_max-content] md:gap-x-xl"
+		>
 			{#each branches as branch (branch.name)}
 				<div
-					class={clickableRow({ class: "-mx-xs grid grid-cols-14 gap-md px-xs py-sm" })}
+					class={clickableRow({
+						class: "flex flex-wrap items-center gap-x-xs gap-y-2xs p-4 md:col-span-full md:grid md:min-h-12 md:grid-cols-subgrid md:gap-x-[normal] md:py-0"
+					})}
 					{@attach rowLink}
 				>
-					<div class="col-span-4 flex items-center gap-xs align-top">
+					<span class="flex min-w-0 items-center gap-xs max-md:basis-full">
 						<RowLink href={treeHref(branch.name)} class="truncate">
 							{branch.name}
 						</RowLink>
 						{#if branch.isDefault}
 							<Tag color="inset" class="typography-monospace-regular">Default</Tag>
 						{/if}
-					</div>
-					<div class="col-span-2 align-top typography-monospace-regular">
+					</span>
+					<span class="typography-monospace-regular max-md:text-foreground-muted">
 						{branch.hash.slice(0, 8)}
-					</div>
-					<div class="col-span-6 align-top wrap-break-word">
-						{subject(branch.message)}
-					</div>
-					<div class="col-span-2 justify-self-end align-top text-foreground-muted">
-						{#if branch.when}
-							<TimeAgo value={branch.when} />
-						{/if}
-					</div>
-				</div>
-			{/each}
-		</div>
-
-		<div class="md:hidden">
-			{#each branches as branch, index (branch.name)}
-				<div
-					class={clickableRow({
-						class: [
-							"p-xs",
-							index < branches.length - 1 && "border-b border-border-default"
-						]
-					})}
-					{@attach rowLink}
-				>
-					<div class="flex items-center gap-xs">
-						<RowLink href={treeHref(branch.name)} class="truncate font-medium">
-							{branch.name}
-						</RowLink>
-						{#if branch.isDefault}
-							<Tag color="inset" class="typography-monospace-regular">Default</Tag>
-						{/if}
-					</div>
-					<div
-						class="mt-2xs flex items-center gap-2xs typography-paragraph-small text-foreground-muted"
-					>
-						<span class="typography-monospace-regular">{branch.hash.slice(0, 8)}</span>
-						{#if branch.when}
-							<Separator variant="dot" />
-							<TimeAgo value={branch.when} />
-						{/if}
-					</div>
+					</span>
+					<span class="min-w-0 truncate max-md:hidden">{subject(branch.message)}</span>
+					{#if branch.when}
+						<Separator variant="dot" class="text-foreground-muted md:hidden" />
+						<TimeAgo
+							value={branch.when}
+							class="text-foreground-muted md:justify-self-end"
+						/>
+					{:else}
+						<span class="max-md:hidden"></span>
+					{/if}
 				</div>
 			{/each}
 		</div>
 	{/if}
-</section>
+</Card>
