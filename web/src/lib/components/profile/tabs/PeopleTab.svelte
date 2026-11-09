@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from "svelte";
+	import Users from "$icon/users";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import FollowCard from "#lib/components/profile/FollowCard.svelte";
@@ -44,6 +45,7 @@
 	{pages}
 	{total}
 	{title}
+	icon={Users}
 	{emptyMessage}
 	rowCapture={profileFollowcardBordered}
 	key={(person) => person.did}
