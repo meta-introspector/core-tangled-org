@@ -26,15 +26,17 @@ const makeEvent = (
 	respond: () => Response | Promise<Response>
 ) => {
 	const url = new URL(`https://web.test${root}/${path}?test=value`);
-	const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
-		if (String(input).includes("getTicketView")) return respond();
-		if (String(init?.body).includes("getTicketView")) {
-			const response = await respond();
-			if (!response.ok) return response;
-			return json({ output: await response.json(), data: {} });
+	const fetchMock = vi.fn<(input: RequestInfo | URL, init?: RequestInit) => Promise<Response>>(
+		async (input, init) => {
+			if (String(input).includes("getTicketView")) return respond();
+			if (String(init?.body).includes("getTicketView")) {
+				const response = await respond();
+				if (!response.ok) return response;
+				return json({ output: await response.json(), data: {} });
+			}
+			return json({ items: [], output: { items: [] }, data: {} });
 		}
-		return json({ items: [], output: { items: [] }, data: {} });
-	});
+	);
 	return {
 		fetchMock,
 		event: {
@@ -44,6 +46,8 @@ const makeEvent = (
 			isDataRequest,
 			fetch: fetchMock,
 			depends: vi.fn(),
+			// the pull layout reads the discussion width cookie; issues don't
+			cookies: { get: vi.fn(() => undefined) },
 			parent: async () => ({
 				publicConfig: { bobbinUrl: "https://bobbin.test" },
 				repo: { repoDid: REPO_DID, ownerHandle: "alice.test", name: "core" }
