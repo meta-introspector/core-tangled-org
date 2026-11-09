@@ -23,10 +23,14 @@
 			</RowLink>
 		</div>
 
-		{#if layout === "card" && entry.description}
+		{#if entry.description}
 			<p
 				data-vt="fade"
-				class="line-clamp-2 pr-24 typography-paragraph-small text-foreground-muted"
+				class={[
+					"typography-paragraph-small text-foreground-muted",
+					layout === "row" ? "truncate" : "line-clamp-2 pr-24"
+				]}
+				title={layout === "row" ? entry.description : undefined}
 			>
 				{entry.description}
 			</p>
