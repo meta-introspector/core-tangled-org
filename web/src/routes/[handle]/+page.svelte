@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Users from "$icon/users";
 	import { profileIdentifier } from "#lib/api/identity.ts";
 	import OverviewTab from "#lib/components/profile/tabs/OverviewTab.svelte";
 	import PeopleTab from "#lib/components/profile/tabs/PeopleTab.svelte";
@@ -24,7 +25,12 @@
 </script>
 
 {#snippet peopleSkeleton(title: string)}
-	<PagedListSkeleton {title} rowCapture={profileFollowcardBordered} rows={PROFILE_PAGE_LIMIT} />
+	<PagedListSkeleton
+		{title}
+		icon={Users}
+		rowCapture={profileFollowcardBordered}
+		rows={PROFILE_PAGE_LIMIT}
+	/>
 {/snippet}
 
 {#if data.tab === "overview"}
