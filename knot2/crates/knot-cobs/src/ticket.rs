@@ -134,7 +134,6 @@ social_kinds!(
     crate::Patch,
     crate::Manifest,
     crate::Artifact,
-    crate::IndexerList,
     crate::IndexerAllow,
     crate::IndexerBlocks
 );

@@ -612,7 +612,7 @@ impl Index {
             .map_err(IndexError::from)
             .and_then(|git| indexer_lists::read_indexers(&git));
         let (listed, result) = match read {
-            Ok(indexers) => (Some(indexers), Ok(())),
+            Ok(listed) => (Some(listed), Ok(())),
             Err(error) => {
                 let _ = self.unreadable.insert_sync(repo_key);
                 (None, Err(error))
@@ -622,16 +622,80 @@ impl Index {
         result
     }
 
+    // the indexers that count: allowed, not blocked, and added by someone who still has access
     pub fn indexers_of(&self, repo: &RepoDid) -> Resolved<Indexers> {
+        let Some(lists) = self
+            .interner
+            .repo(repo)
+            .and_then(|key| self.indexer_lists.get(key))
+        else {
+            return Resolved::Warming;
+        };
+        let mut counting = Vec::new();
+        for entry in lists
+            .entries()
+            .iter()
+            .filter(|entry| !lists.blocked().contains(entry.indexer.did()))
+        {
+            match self.can_access(repo, &entry.editor) {
+                Resolved::Ready(true) => counting.push(entry.indexer.clone()),
+                Resolved::Ready(false) => {}
+                Resolved::Warming => return Resolved::Warming,
+            }
+        }
+        Resolved::Ready(Indexers::new(counting).expect("allow entries are one per indexer"))
+    }
+
+    // every allow entry, including blocked ones and ones whose editor lost access
+    pub fn indexer_entries(&self, repo: &RepoDid) -> Resolved<Vec<Indexer>> {
         self.interner
             .repo(repo)
             .and_then(|key| self.indexer_lists.get(key))
+            .map_or(Resolved::Warming, |lists| {
+                Resolved::Ready(
+                    lists
+                        .entries()
+                        .iter()
+                        .map(|entry| entry.indexer.clone())
+                        .collect(),
+                )
+            })
+    }
+
+    pub fn blocked_indexers(&self, repo: &RepoDid) -> Resolved<Vec<ServiceDid>> {
+        self.interner
+            .repo(repo)
+            .and_then(|key| self.indexer_lists.get(key))
+            .map_or(Resolved::Warming, |lists| {
+                Resolved::Ready(lists.blocked().to_vec())
+            })
+    }
+
+    fn unblocked_entry(
+        &self,
+        repo: &RepoDid,
+        did: &AccountDid,
+    ) -> Resolved<Option<indexer_lists::Entry>> {
+        self.interner
+            .repo(repo)
+            .and_then(|key| self.indexer_lists.unblocked_entry(key, did))
             .map_or(Resolved::Warming, Resolved::Ready)
     }
 
+    // the allow entry nobody blocked, whether or not its editor still has access
+    pub fn indexer_entry(&self, repo: &RepoDid, did: &AccountDid) -> Resolved<Option<Indexer>> {
+        self.unblocked_entry(repo, did)
+            .map(|entry| entry.map(|entry| entry.indexer))
+    }
+
     pub fn indexer_on(&self, repo: &RepoDid, did: &AccountDid) -> Resolved<Option<Indexer>> {
-        self.indexers_of(repo)
-            .map(|indexers| indexers.get(did).cloned())
+        match self.unblocked_entry(repo, did) {
+            Resolved::Ready(Some(entry)) => self
+                .can_access(repo, &entry.editor)
+                .map(|access| access.then_some(entry.indexer)),
+            Resolved::Ready(None) => Resolved::Ready(None),
+            Resolved::Warming => Resolved::Warming,
+        }
     }
 
     pub fn repos_listing(&self, did: &AccountDid) -> Vec<RepoDid> {

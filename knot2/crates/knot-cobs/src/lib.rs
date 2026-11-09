@@ -17,7 +17,7 @@ pub use artifact::{Artifact, ArtifactChange, ArtifactCob};
 pub use blocklist::{Blocklist, BlocklistChange, BlocklistCob};
 pub use indexers::{
     IndexerAllow, IndexerAllowChange, IndexerAllowCob, IndexerBlocks, IndexerBlocksChange,
-    IndexerBlocksCob, IndexerList, IndexerListChange, IndexerListCob,
+    IndexerBlocksCob,
 };
 pub use label::{LabelDef, LabelDefChange, LabelDefCob};
 pub use manifest::{Manifest, ManifestChange, ManifestCob};
@@ -60,7 +60,6 @@ pub mod fuzz {
         let _ = crate::LabelDefChange::decode(data);
         let _ = crate::PatchChange::decode(data);
         let _ = crate::ManifestChange::decode(data);
-        let _ = crate::IndexerListChange::decode(data);
         let _ = crate::IndexerAllowChange::decode(data);
         let _ = crate::IndexerBlocksChange::decode(data);
         let _ = crate::ArtifactChange::decode(data);

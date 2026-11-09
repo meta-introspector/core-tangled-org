@@ -1,21 +1,24 @@
 mod common;
 
 use http::StatusCode;
-use knot_types::{AccountDid, Indexers, RepoDid, ServiceDid, UnixSeconds};
+use knot_types::{AccountDid, Did, Indexers, RepoDid, ServiceDid, UnixSeconds};
 use serde_json::{Value, json};
 
 use common::{
     World, bearer_headers, declared, get_with_headers, knot_service_did, nsid, owner, post_as,
-    post_authed,
+    post_authed, stranger,
 };
 
-const INDEXERS: &str = "org.tangled.space.syncers";
+const ALLOW: &str = "org.tangled.space.indexer.allow";
+const BLOCKS: &str = "org.tangled.space.indexer.blocks";
 const DESCRIBE: &str = "com.atproto.repo.describeRepo";
 const GET_RECORD: &str = "com.atproto.repo.getRecord";
 const PUT_RECORD: &str = "com.atproto.repo.putRecord";
 const CREATE_RECORD: &str = "com.atproto.repo.createRecord";
 const DELETE_RECORD: &str = "com.atproto.repo.deleteRecord";
 const NOTIFY_WRITE: &str = "org.tangled.space.notifyWrite";
+const LAPSED: &str = "org.tangled.knot.notifyLeaseLapsed";
+const DAY: u64 = 86_400;
 
 fn helper() -> AccountDid {
     AccountDid::new("did:plc:helper").unwrap()
@@ -25,9 +28,28 @@ fn deliberi() -> &'static str {
     "did:web:deliberi.example"
 }
 
+fn ghost() -> &'static str {
+    "did:web:ghost.example"
+}
+
 fn world() -> World {
     let defaults = declared(common::bobbin().as_str(), &[DESCRIBE]);
-    let world = World::declaring(Indexers::new(vec![defaults]).unwrap());
+    let world = World::declaring_administered(Indexers::new(vec![defaults]).unwrap());
+    world.publish_service(
+        &Did::new_owned(common::bobbin().as_str()).unwrap(),
+        "#tangled_indexer",
+        "https://bobbin.example",
+    );
+    world.publish_service(
+        &Did::new_owned(deliberi()).unwrap(),
+        "#tangled_indexer",
+        "https://deliberi.example",
+    );
+    world.publish_service(
+        &Did::new_owned("did:web:plain.example").unwrap(),
+        "#tangled_knot",
+        "https://plain.example",
+    );
     world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
     world
 }
@@ -44,8 +66,13 @@ async fn create_repo(world: &World, name: &str, private: bool) -> RepoDid {
     RepoDid::new(created["did"].as_str().unwrap()).unwrap()
 }
 
-async fn indexers_record(world: &World, repo: &RepoDid) -> (StatusCode, Value) {
-    let path = format!("/xrpc/{GET_RECORD}?repo={repo}&collection={INDEXERS}&rkey=self");
+async fn record(
+    world: &World,
+    repo: &RepoDid,
+    collection: &str,
+    rkey: &str,
+) -> (StatusCode, Value) {
+    let path = format!("/xrpc/{GET_RECORD}?repo={repo}&collection={collection}&rkey={rkey}");
     let headers = bearer_headers(&nsid(GET_RECORD), &owner(), &knot_service_did());
     let (status, _, body) = get_with_headers(world, &path, headers).await;
     (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
@@ -62,106 +89,338 @@ async fn write_as(
     post_as(world, &nsid(method), actor, &audience, input).await
 }
 
-async fn put_indexers(
+fn entry(lxm: &[&str], ttl: Option<u64>) -> Value {
+    let mut entry = json!({ "$type": ALLOW, "lxm": lxm, "createdAt": "2026-10-01T00:00:00Z" });
+    if let Some(ttl) = ttl {
+        entry["ttl"] = json!(ttl);
+    }
+    entry
+}
+
+async fn add_entry(
+    world: &World,
+    actor: &AccountDid,
+    repo: &RepoDid,
+    did: &str,
+    record: Value,
+) -> (StatusCode, Value) {
+    let input = json!({ "repo": repo, "collection": ALLOW, "rkey": did, "record": record });
+    write_as(world, CREATE_RECORD, actor, repo, input).await
+}
+
+async fn update_entry(
+    world: &World,
+    actor: &AccountDid,
+    repo: &RepoDid,
+    did: &str,
+    record: Value,
+) -> (StatusCode, Value) {
+    let (_, current) = self::record(world, repo, ALLOW, did).await;
+    let input = json!({
+        "repo": repo,
+        "collection": ALLOW,
+        "rkey": did,
+        "swapRecord": current["cid"],
+        "record": record,
+    });
+    write_as(world, PUT_RECORD, actor, repo, input).await
+}
+
+async fn put_blocks(
     world: &World,
     actor: &AccountDid,
     repo: &RepoDid,
     indexers: Value,
 ) -> (StatusCode, Value) {
-    let (_, current) = indexers_record(world, repo).await;
-    write_as(
-        world,
-        PUT_RECORD,
-        actor,
-        repo,
-        json!({
-            "repo": repo,
-            "collection": INDEXERS,
-            "rkey": "self",
-            "swapRecord": current["cid"],
-            "record": { "$type": INDEXERS, "syncers": indexers, "createdAt": "2026-10-01T00:00:00Z" },
-        }),
-    )
-    .await
+    let (_, current) = record(world, repo, BLOCKS, "self").await;
+    let input = json!({
+        "repo": repo,
+        "collection": BLOCKS,
+        "rkey": "self",
+        "swapRecord": current["cid"],
+        "record": { "$type": BLOCKS, "indexers": indexers, "createdAt": "2026-10-01T00:00:00Z" },
+    });
+    write_as(world, PUT_RECORD, actor, repo, input).await
 }
 
-fn listed(world: &World, repo: &RepoDid) -> Vec<String> {
+async fn refresh(world: &World, repo: &RepoDid) -> Value {
+    let (status, answer) = write_as(
+        world,
+        "org.tangled.space.refreshLease",
+        &owner(),
+        repo,
+        json!({ "repo": repo }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    answer
+}
+
+fn counting(world: &World, repo: &RepoDid) -> Vec<String> {
     match world.state.index.indexers_of(repo) {
         knot_index::Resolved::Ready(indexers) => indexers
             .iter()
             .map(|indexer| indexer.did().to_string())
             .collect(),
-        knot_index::Resolved::Warming => panic!("the indexer list of {repo} isn't loaded"),
+        knot_index::Resolved::Warming => panic!("the indexers of {repo} aren't loaded"),
     }
 }
 
+fn leased(world: &World, repo: &RepoDid, did: &str) -> Option<UnixSeconds> {
+    let indexer = ServiceDid::new(did).unwrap();
+    world
+        .state
+        .index
+        .lease_expiry(repo, &indexer, world.state.now())
+}
+
 #[tokio::test]
-async fn a_private_repo_starts_with_the_knots_default_indexers() {
+async fn a_private_repo_starts_with_the_knots_default_entries_and_empty_blocks() {
     let world = world();
     let hidden = create_repo(&world, "vault", true).await;
     let open = create_repo(&world, "daisy", false).await;
 
-    let (status, record) = indexers_record(&world, &hidden).await;
-    assert_eq!(status, StatusCode::OK, "{record}");
+    let (status, entry) = record(&world, &hidden, ALLOW, common::bobbin().as_str()).await;
+    assert_eq!(status, StatusCode::OK, "{entry}");
+    assert_eq!(entry["value"]["lxm"], json!([DESCRIBE]));
+    assert_eq!(entry["value"]["x-tngl-editor"], owner().as_str());
+    assert!(entry["value"].get("ttl").is_none());
+    let (status, blocks) = record(&world, &hidden, BLOCKS, "self").await;
+    assert_eq!(status, StatusCode::OK, "{blocks}");
+    assert_eq!(blocks["value"]["indexers"], json!([]));
     assert_eq!(
-        record["value"]["syncers"],
-        json!([{ "did": common::bobbin(), "lxm": [DESCRIBE] }])
+        counting(&world, &hidden),
+        vec![common::bobbin().to_string()]
     );
-    assert_eq!(listed(&world, &hidden), vec![common::bobbin().to_string()]);
 
-    let (status, _) = indexers_record(&world, &open).await;
-    assert_ne!(status, StatusCode::OK, "a public repo has no indexer list");
-    assert!(listed(&world, &open).is_empty());
+    let (status, _) = record(&world, &open, ALLOW, common::bobbin().as_str()).await;
+    assert_ne!(status, StatusCode::OK, "a public repo has no entries");
+    let (status, _) = record(&world, &open, BLOCKS, "self").await;
+    assert_ne!(status, StatusCode::OK, "a public repo has no blocks");
+    assert!(counting(&world, &open).is_empty());
 }
 
 #[tokio::test]
-async fn only_the_owner_edits_the_indexer_list() {
+async fn a_collaborator_adds_an_entry_and_a_stranger_gets_a_missing_repo() {
     let world = world();
     let hidden = create_repo(&world, "vault", true).await;
     world.add_collaborator(&hidden, &helper(), &owner(), UnixSeconds::new(1_000));
-    let wanted = json!([{ "did": deliberi(), "lxm": [DESCRIBE] }]);
 
-    let (status, answer) = put_indexers(&world, &helper(), &hidden, wanted.clone()).await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
-    assert_eq!(listed(&world, &hidden), vec![common::bobbin().to_string()]);
+    let (status, answer) = add_entry(
+        &world,
+        &stranger(),
+        &hidden,
+        deliberi(),
+        entry(&[DESCRIBE], None),
+    )
+    .await;
+    let (missing, _) = write_as(
+        &world,
+        CREATE_RECORD,
+        &stranger(),
+        &RepoDid::new("did:plc:absentfixture").unwrap(),
+        json!({ "repo": "did:plc:absentfixture", "collection": ALLOW, "rkey": deliberi(), "record": entry(&[DESCRIBE], None) }),
+    )
+    .await;
+    assert_eq!(status, missing, "{answer}");
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        counting(&world, &hidden),
+        vec![common::bobbin().to_string()]
+    );
 
-    let (status, answer) = put_indexers(&world, &owner(), &hidden, wanted).await;
+    let (status, answer) = add_entry(
+        &world,
+        &helper(),
+        &hidden,
+        deliberi(),
+        entry(&[DESCRIBE], None),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{answer}");
-    assert_eq!(listed(&world, &hidden), vec![deliberi().to_owned()]);
-    let (_, record) = indexers_record(&world, &hidden).await;
-    assert_eq!(record["value"]["syncers"][0]["did"], deliberi());
+    assert_eq!(counting(&world, &hidden).len(), 2);
+    let (_, stored) = record(&world, &hidden, ALLOW, deliberi()).await;
+    assert_eq!(stored["value"]["x-tngl-editor"], helper().as_str());
 }
 
 #[tokio::test]
-async fn the_indexer_list_takes_read_methods_and_each_did_once() {
+async fn a_second_entry_for_one_indexer_conflicts() {
+    let world = world();
+    let hidden = create_repo(&world, "vault", true).await;
+
+    let (status, answer) = add_entry(
+        &world,
+        &owner(),
+        &hidden,
+        common::bobbin().as_str(),
+        entry(&[DESCRIBE], None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    let (status, answer) = add_entry(
+        &world,
+        &owner(),
+        &hidden,
+        deliberi(),
+        entry(&[DESCRIBE], None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let (status, answer) = add_entry(
+        &world,
+        &owner(),
+        &hidden,
+        deliberi(),
+        entry(&[DESCRIBE], None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+}
+
+#[tokio::test]
+async fn only_the_owner_updates_an_entry() {
+    let world = world();
+    let hidden = create_repo(&world, "vault", true).await;
+    world.add_collaborator(&hidden, &helper(), &owner(), UnixSeconds::new(1_000));
+    let did = common::bobbin();
+    let wanted = entry(&[DESCRIBE, "org.tangled.git.listRefs"], Some(2 * DAY));
+
+    let (status, answer) =
+        update_entry(&world, &helper(), &hidden, did.as_str(), wanted.clone()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+
+    let (status, answer) = update_entry(&world, &owner(), &hidden, did.as_str(), wanted).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let (_, stored) = record(&world, &hidden, ALLOW, did.as_str()).await;
+    assert_eq!(stored["value"]["ttl"], 2 * DAY);
+    assert_eq!(stored["value"]["lxm"][1], "org.tangled.git.listRefs");
+}
+
+#[tokio::test]
+async fn an_entry_is_never_deleted() {
+    let world = world();
+    let hidden = create_repo(&world, "vault", true).await;
+    let did = common::bobbin();
+    let (_, current) = record(&world, &hidden, ALLOW, did.as_str()).await;
+
+    for actor in [owner(), helper()] {
+        let (status, answer) = write_as(
+            &world,
+            DELETE_RECORD,
+            &actor,
+            &hidden,
+            json!({ "repo": hidden, "collection": ALLOW, "rkey": did, "swapRecord": current["cid"] }),
+        )
+        .await;
+        assert_ne!(status, StatusCode::OK, "{answer}");
+    }
+    let (status, answer) = write_as(
+        &world,
+        DELETE_RECORD,
+        &owner(),
+        &hidden,
+        json!({ "repo": hidden, "collection": ALLOW, "rkey": did, "swapRecord": current["cid"] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert!(answer.to_string().contains("block"), "{answer}");
+    assert_eq!(counting(&world, &hidden), vec![did.to_string()]);
+}
+
+#[tokio::test]
+async fn an_entry_takes_read_methods_and_a_ttl_inside_the_bounds() {
     let world = world();
     let hidden = create_repo(&world, "vault", true).await;
     let refused = [
-        json!([{ "did": deliberi(), "lxm": [CREATE_RECORD] }]),
-        json!([{ "did": deliberi(), "lxm": ["org.tangled.git.receivePack"] }]),
-        json!([{ "did": deliberi(), "lxm": ["org.tangled.knot.describeKnot"] }]),
-        json!([{ "did": deliberi(), "lxm": [] }]),
-        json!([{ "did": deliberi(), "lxm": [NOTIFY_WRITE] }]),
-        json!([
-            { "did": deliberi(), "lxm": [DESCRIBE] },
-            { "did": deliberi(), "lxm": [GET_RECORD] }
-        ]),
+        entry(&[CREATE_RECORD], None),
+        entry(&["org.tangled.git.receivePack"], None),
+        entry(&["org.tangled.knot.describeKnot"], None),
+        entry(&[NOTIFY_WRITE], None),
+        entry(&[], None),
+        entry(&[DESCRIBE], Some(0)),
+        entry(&[DESCRIBE], Some(DAY - 1)),
+        entry(&[DESCRIBE], Some(31 * DAY)),
     ];
-    for indexers in refused {
-        let (status, answer) = put_indexers(&world, &owner(), &hidden, indexers.clone()).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "{indexers}: {answer}");
+    for record in refused {
+        let (status, answer) =
+            add_entry(&world, &owner(), &hidden, deliberi(), record.clone()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{record}: {answer}");
     }
-    assert_eq!(listed(&world, &hidden), vec![common::bobbin().to_string()]);
+    assert_eq!(
+        counting(&world, &hidden),
+        vec![common::bobbin().to_string()]
+    );
 
-    let (status, answer) = put_indexers(&world, &owner(), &hidden, json!([])).await;
-    assert_eq!(status, StatusCode::OK, "an empty list is fine: {answer}");
-    assert!(listed(&world, &hidden).is_empty());
+    let (status, answer) = add_entry(
+        &world,
+        &owner(),
+        &hidden,
+        deliberi(),
+        entry(&[DESCRIBE], Some(DAY)),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the lower bound is allowed: {answer}"
+    );
+    let (status, answer) = update_entry(
+        &world,
+        &owner(),
+        &hidden,
+        deliberi(),
+        entry(&[DESCRIBE], Some(30 * DAY)),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "the upper bound is allowed: {answer}"
+    );
+    let (status, answer) = update_entry(
+        &world,
+        &owner(),
+        &hidden,
+        deliberi(),
+        entry(&[DESCRIBE], Some(30 * DAY + 1)),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "an update obeys the bounds too: {answer}"
+    );
 }
 
 #[tokio::test]
-async fn a_client_can_neither_create_nor_delete_the_indexer_list() {
+async fn a_did_without_an_indexer_service_is_refused() {
     let world = world();
     let hidden = create_repo(&world, "vault", true).await;
+
+    for did in ["did:web:plain.example", ghost()] {
+        let (status, answer) =
+            add_entry(&world, &owner(), &hidden, did, entry(&[DESCRIBE], None)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{did}: {answer}");
+        assert!(answer.to_string().contains(did), "{answer}");
+    }
+}
+
+#[tokio::test]
+async fn only_the_owner_edits_the_blocks_and_a_client_cant_create_or_delete_them() {
+    let world = world();
+    let hidden = create_repo(&world, "vault", true).await;
+    world.add_collaborator(&hidden, &helper(), &owner(), UnixSeconds::new(1_000));
+
+    let (status, answer) = put_blocks(&world, &helper(), &hidden, json!([deliberi()])).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    let (status, answer) =
+        put_blocks(&world, &owner(), &hidden, json!([deliberi(), deliberi()])).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "each did once: {answer}");
+    let (status, answer) = put_blocks(&world, &owner(), &hidden, json!([deliberi()])).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let (_, stored) = record(&world, &hidden, BLOCKS, "self").await;
+    assert_eq!(stored["value"]["indexers"], json!([deliberi()]));
+
     let (status, answer) = write_as(
         &world,
         CREATE_RECORD,
@@ -169,71 +428,72 @@ async fn a_client_can_neither_create_nor_delete_the_indexer_list() {
         &hidden,
         json!({
             "repo": hidden,
-            "collection": INDEXERS,
+            "collection": BLOCKS,
             "rkey": "self",
-            "record": { "$type": INDEXERS, "syncers": [], "createdAt": "2026-10-01T00:00:00Z" },
+            "record": { "$type": BLOCKS, "indexers": [], "createdAt": "2026-10-01T00:00:00Z" },
         }),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
-
-    let (_, current) = indexers_record(&world, &hidden).await;
     let (status, answer) = write_as(
         &world,
         DELETE_RECORD,
         &owner(),
         &hidden,
-        json!({ "repo": hidden, "collection": INDEXERS, "rkey": "self", "swapRecord": current["cid"] }),
+        json!({ "repo": hidden, "collection": BLOCKS, "rkey": "self", "swapRecord": stored["cid"] }),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
-    assert_eq!(listed(&world, &hidden), vec![common::bobbin().to_string()]);
+}
+
+#[tokio::test]
+async fn a_blocked_indexer_cant_be_added() {
+    let world = world();
+    let hidden = create_repo(&world, "vault", true).await;
+    let (status, answer) = put_blocks(&world, &owner(), &hidden, json!([deliberi()])).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+
+    let (status, answer) = add_entry(
+        &world,
+        &owner(),
+        &hidden,
+        deliberi(),
+        entry(&[DESCRIBE], None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert_eq!(
+        counting(&world, &hidden),
+        vec![common::bobbin().to_string()]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn dropping_an_indexer_ends_its_lease_and_tells_it_at_once() {
-    const LAPSED: &str = "org.tangled.knot.notifyLeaseLapsed";
-    let bobbin = knot_types::Did::new_owned(common::bobbin().as_str()).unwrap();
-    let deliberi_did = knot_types::Did::new_owned(deliberi()).unwrap();
-    let defaults = vec![
-        declared(bobbin.as_str(), &[DESCRIBE]),
-        declared(deliberi(), &[DESCRIBE]),
-    ];
-    let world = World::declaring_administered(Indexers::new(defaults).unwrap());
-    world.publish_service(&bobbin, "#tangled_indexer", "https://bobbin.example");
-    world.publish_service(
-        &deliberi_did,
-        "#tangled_indexer",
-        "https://deliberi.example",
-    );
-    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
+async fn blocking_an_indexer_ends_its_lease_and_tells_it_at_once_and_unblocking_restores_the_entry()
+{
+    let world = world();
     let hidden = create_repo(&world, "vault", true).await;
-    let (status, answer) = write_as(
+    let (status, answer) = add_entry(
         &world,
-        "org.tangled.space.refreshLease",
         &owner(),
         &hidden,
-        json!({ "repo": hidden }),
+        deliberi(),
+        entry(&[DESCRIBE], None),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{answer}");
+    refresh(&world, &hidden).await;
     let mut memory = knot_xrpc::notify::SweepMemory::default();
     knot_xrpc::notify::sweep(&world.state, &mut memory).await;
+    let bobbin = common::bobbin().to_string();
 
-    let wanted = json!([{ "did": deliberi(), "lxm": [DESCRIBE] }]);
-    let (status, answer) = put_indexers(&world, &owner(), &hidden, wanted).await;
+    let (status, answer) = put_blocks(&world, &owner(), &hidden, json!([bobbin])).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
-
-    let index = &world.state.index;
-    let now = world.state.now();
-    let (bobbin, deliberi) = (
-        ServiceDid::from(common::bobbin()),
-        ServiceDid::new(deliberi()).unwrap(),
-    );
-    assert_eq!(index.lease_expiry(&hidden, &bobbin, now), None);
-    assert!(index.lease_expiry(&hidden, &deliberi, now).is_some());
+    assert_eq!(leased(&world, &hidden, &bobbin), None);
+    assert!(leased(&world, &hidden, deliberi()).is_some());
+    assert_eq!(counting(&world, &hidden), vec![deliberi().to_owned()]);
     let sent = lapses(&world).await;
-    assert_eq!(sent.len(), 1, "only bobbin was dropped");
+    assert_eq!(sent.len(), 1, "only bobbin was blocked");
     assert_eq!(
         sent[0].url.as_str(),
         format!("https://bobbin.example/xrpc/{LAPSED}")
@@ -241,39 +501,167 @@ async fn dropping_an_indexer_ends_its_lease_and_tells_it_at_once() {
     assert_eq!(sent[0].body, json!({ "spaces": [hidden] }));
 
     knot_xrpc::notify::sweep(&world.state, &mut memory).await;
-    let (status, _) = put_indexers(&world, &owner(), &hidden, json!([])).await;
-    assert_eq!(status, StatusCode::OK);
+    assert!(
+        lapses_now(&world).is_empty(),
+        "the sweep doesn't tell bobbin twice"
+    );
+
+    let (status, answer) = put_blocks(&world, &owner(), &hidden, json!([])).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(
+        counting(&world, &hidden).len(),
+        2,
+        "unblocking lets the entry count"
+    );
+    assert_eq!(
+        leased(&world, &hidden, &bobbin),
+        None,
+        "the lease stays dropped"
+    );
+    let answer = refresh(&world, &hidden).await;
+    assert_eq!(answer["leases"].as_array().unwrap().len(), 2);
+    assert!(leased(&world, &hidden, &bobbin).is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_entry_stops_counting_when_its_editor_loses_access_and_the_owner_revives_it() {
+    let world = world();
+    let hidden = create_repo(&world, "vault", true).await;
+    world.add_collaborator(&hidden, &helper(), &owner(), UnixSeconds::new(1_000));
+    let (status, answer) = add_entry(
+        &world,
+        &helper(),
+        &hidden,
+        deliberi(),
+        entry(&[DESCRIBE], None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    refresh(&world, &hidden).await;
+    let mut memory = knot_xrpc::notify::SweepMemory::default();
+    knot_xrpc::notify::sweep(&world.state, &mut memory).await;
+    assert!(leased(&world, &hidden, deliberi()).is_some());
+    world.sent();
+
+    world.remove_collaborator(&hidden, &helper(), UnixSeconds::new(2_000));
+    assert_eq!(
+        counting(&world, &hidden),
+        vec![common::bobbin().to_string()]
+    );
+    assert_eq!(leased(&world, &hidden, deliberi()), None);
+    knot_xrpc::notify::sweep(&world.state, &mut memory).await;
     let sent = lapses(&world).await;
     assert_eq!(
         sent.len(),
         1,
-        "the sweep didn't tell bobbin twice, deliberi heard once"
+        "the sweep tells deliberi it stopped counting"
     );
     assert_eq!(
         sent[0].url.as_str(),
         format!("https://deliberi.example/xrpc/{LAPSED}")
     );
+    assert_eq!(sent[0].body, json!({ "spaces": [hidden] }));
+    knot_xrpc::notify::sweep(&world.state, &mut memory).await;
+    assert!(lapses_now(&world).is_empty(), "and only once");
+
+    let (status, answer) = write_as(
+        &world,
+        "org.tangled.space.refreshLease",
+        &owner(),
+        &hidden,
+        json!({ "repo": hidden, "indexer": deliberi() }),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "no counting entry to refresh: {answer}"
+    );
+
+    let (status, answer) = update_entry(
+        &world,
+        &owner(),
+        &hidden,
+        deliberi(),
+        entry(&[DESCRIBE], None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(
+        counting(&world, &hidden).len(),
+        2,
+        "the owner is the editor now"
+    );
+    refresh(&world, &hidden).await;
+    assert!(leased(&world, &hidden, deliberi()).is_some());
 }
 
-// a list edit is a write every leased indexer hears, only lapses count here.
-// waits a bit past the first lapse in case a second one follows
+#[tokio::test(flavor = "multi_thread")]
+async fn a_ttl_change_applies_right_away_in_both_directions() {
+    let world = world();
+    let hidden = create_repo(&world, "vault", true).await;
+    let (status, answer) = add_entry(
+        &world,
+        &owner(),
+        &hidden,
+        deliberi(),
+        entry(&[DESCRIBE], Some(2 * DAY)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    refresh(&world, &hidden).await;
+    let started = world.state.now().get() as u64;
+    let expires = |did: &str| leased(&world, &hidden, did).map(|at| at.get() as u64);
+    assert_eq!(expires(deliberi()), Some(started + 2 * DAY));
+    assert_eq!(
+        expires(common::bobbin().as_str()),
+        Some(started + 3 * DAY),
+        "an entry without a ttl takes the knot's default"
+    );
+
+    let (status, answer) = update_entry(
+        &world,
+        &owner(),
+        &hidden,
+        deliberi(),
+        entry(&[DESCRIBE], Some(5 * DAY)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(expires(deliberi()), Some(started + 5 * DAY));
+    let (status, answer) = update_entry(
+        &world,
+        &owner(),
+        &hidden,
+        deliberi(),
+        entry(&[DESCRIBE], Some(DAY)),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(expires(deliberi()), Some(started + DAY));
+}
+
+fn lapses_now(world: &World) -> Vec<common::Sent> {
+    world
+        .sent()
+        .into_iter()
+        .filter(|sent| sent.url.path() == format!("/xrpc/{LAPSED}"))
+        .collect()
+}
+
+// every leased indexer hears writes too, so keep only lapses, and wait a little past the first
+// in case another follows
 async fn lapses(world: &World) -> Vec<common::Sent> {
-    let notices = |world: &World| {
-        world
-            .sent()
-            .into_iter()
-            .filter(|sent| sent.url.path() == "/xrpc/org.tangled.knot.notifyLeaseLapsed")
-    };
     let mut sent = Vec::new();
     tokio::time::timeout(std::time::Duration::from_secs(10), async {
         while sent.is_empty() {
-            sent.extend(notices(world));
+            sent.extend(lapses_now(world));
             tokio::time::sleep(std::time::Duration::from_millis(1)).await;
         }
     })
     .await
     .expect("an indexer hears a lapse");
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    sent.extend(notices(world));
+    sent.extend(lapses_now(world));
     sent
 }

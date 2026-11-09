@@ -13,9 +13,9 @@ use knot_cob::{
     Approved, ChangePayload, CobError, CobHome, CobStore, Materialized, Record, WriteContext,
 };
 use knot_cobs::{
-    Artifact, Comment, Creation, Editing, Erasure, IndexerList, IndexerListChange, LabelDef,
-    LabelDefChange, Manifest, ManifestChange, Opening, Patch, Reaction, SocialBody, SocialChange,
-    SocialCob, SocialObject, Ticket, TicketChange,
+    Artifact, Comment, Creation, Editing, Erasure, LabelDef, LabelDefChange, Manifest,
+    ManifestChange, Opening, Patch, Reaction, SocialBody, SocialChange, SocialCob, SocialObject,
+    Ticket, TicketChange,
 };
 use knot_git::{CommitRange, Repo};
 use knot_index::{Resolved, SocialEntry, SocialView};
@@ -25,9 +25,7 @@ use knot_record::chain::{self, RecordOp};
 use knot_record::comment::{
     COMMIT_EMBED_TYPE, CommentMarkup, CommentRecord, CommentRef, comment_collection,
 };
-use knot_record::indexers::{
-    INDEXERS_RKEY, IndexerEntry, IndexersRecord, indexers_collection, indexers_of,
-};
+use knot_record::indexers::{allow_collection, blocks_collection};
 use knot_record::label::{
     LabelColor, LabelDef as RecordLabelDef, LabelDefRecord, LabelName, LabelToken,
     label_def_collection,
@@ -46,9 +44,9 @@ use knot_resource::StructureBytes;
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
     AccountDid, AtUri, Blocked, BranchName, ChangeId, CobId, ContributionPermission,
-    ContributionPolicy, Decision, Indexers, MstKey, Oid, OwnerDid, RecordAddress, RecordBody,
-    RecordCid, RecordCollection, RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, SubjectNumber,
-    Tid, TypeName, UnixMicros, UnixSeconds, Visibility,
+    ContributionPolicy, Decision, MstKey, Oid, OwnerDid, RecordAddress, RecordBody, RecordCid,
+    RecordCollection, RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, SubjectNumber, Tid,
+    TypeName, UnixMicros, UnixSeconds, Visibility,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -56,6 +54,10 @@ use serde::{Deserialize, Serialize};
 use crate::error::XrpcError;
 use crate::query::ValidatedQuery;
 use crate::{XrpcState, admit_social, decode, project_collaborators, run_blocking};
+
+mod indexers;
+
+pub(crate) use indexers::open_indexer_lists;
 
 pub const CREATE_RECORD_ROUTE: &str = "/xrpc/com.atproto.repo.createRecord";
 pub(crate) const PUT_RECORD_ROUTE: &str = "/xrpc/com.atproto.repo.putRecord";
@@ -1493,9 +1495,11 @@ pub(crate) async fn create_record<H: HttpTransport, C: Clock>(
         label_def_open(&state, &headers, &method, repo, rkey, record).await
     } else if collection == artifact_collection() {
         artifact_open(&state, &headers, &method, repo, record).await
-    } else if collection == indexers_collection() {
+    } else if collection == allow_collection() {
+        indexers::allow_open(&state, &headers, &method, repo, rkey, record).await
+    } else if collection == blocks_collection() {
         Err(XrpcError::invalid_request(
-            "a private repo already has its indexer list, edit it with putRecord",
+            "a private repo already has its indexer blocks, edit them with putRecord",
         ))
     } else if grant_of(&collection).is_some() {
         grant_open(&state, &headers, &method, repo, collection, rkey, record).await
@@ -2026,7 +2030,8 @@ fn noun_of(collection: &RecordCollection) -> &'static str {
         knot_record::grant::BLOCK_COLLECTION => "block",
         knot_record::manifest::MANIFEST_COLLECTION => "manifest",
         knot_record::artifact::ARTIFACT_COLLECTION => "artifact",
-        knot_record::indexers::INDEXERS_COLLECTION => "indexer list",
+        knot_record::indexers::ALLOW_COLLECTION => "indexer entry",
+        knot_record::indexers::BLOCKS_COLLECTION => "indexer blocks",
         _ => "record",
     }
 }
@@ -2198,8 +2203,11 @@ pub(crate) async fn put_record<H: HttpTransport, C: Clock>(
         knot_record::manifest::MANIFEST_COLLECTION => {
             manifest_put(&state, &headers, &method, swap, record).await
         }
-        knot_record::indexers::INDEXERS_COLLECTION => {
-            indexers_put(&state, &headers, &method, swap, record).await
+        knot_record::indexers::ALLOW_COLLECTION => {
+            indexers::allow_put(&state, &headers, &method, swap, record).await
+        }
+        knot_record::indexers::BLOCKS_COLLECTION => {
+            indexers::blocks_put(&state, &headers, &method, swap, record).await
         }
         knot_record::artifact::ARTIFACT_COLLECTION => Err(XrpcError::invalid_request(
             "an artifact is never edited; delete it and create a new one",
@@ -2407,8 +2415,12 @@ pub(crate) async fn delete_record<H: HttpTransport, C: Clock>(
         | knot_record::grant::BLOCK_COLLECTION => {
             grant_erase(&state, &headers, &method, swap).await
         }
-        knot_record::indexers::INDEXERS_COLLECTION => Err(XrpcError::invalid_request(
-            "a private repo always has an indexer list, put an empty one to remove every indexer",
+        knot_record::indexers::ALLOW_COLLECTION => Err(XrpcError::invalid_request(
+            "an indexer's entry can't be deleted because a deleted record's address is retired for good, \
+             so block the indexer instead",
+        )),
+        knot_record::indexers::BLOCKS_COLLECTION => Err(XrpcError::invalid_request(
+            "a private repo always has its indexer blocks, put an empty list to unblock every indexer",
         )),
         _ => Err(rejected_collection(&swap.collection)),
     }
@@ -2695,164 +2707,6 @@ async fn label_def_put<H: HttpTransport, C: Clock>(
         Ok(wrote(ledger.repo(), &address, produces, &head).by(tip))
     })
     .await
-}
-
-fn indexers_address() -> RecordAddress {
-    RecordAddress::new(
-        indexers_collection(),
-        RecordRkey::new(INDEXERS_RKEY).expect("Indexers rkey is a valid record key"),
-    )
-}
-
-pub(crate) async fn open_indexers<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    actor: AccountDid,
-    viewer: &Viewer,
-    repo: RepoDid,
-    now: UnixSeconds,
-) -> Result<(), XrpcError> {
-    let record = IndexersRecord::new(state.indexers.clone(), now, actor.clone())?.body()?;
-    let session = creator_session(state, actor, viewer, repo.clone(), now).await?;
-    open_at(
-        state,
-        session,
-        indexers_address(),
-        None,
-        record,
-        IndexerList,
-        |_, _| Ok(None),
-    )
-    .await?;
-    let index = Arc::clone(&state.index);
-    run_blocking(move || {
-        index.refresh_indexers(&repo).map_err(|error| {
-            XrpcError::internal(format!(
-                "repo {repo} has its indexer list but the index couldn't read it: {error}"
-            ))
-        })
-    })
-    .await
-}
-
-fn refresh_indexers<H: HttpTransport, C: Clock>(
-    ledger: &Ledger<'_, H, C>,
-) -> Result<(), XrpcError> {
-    ledger
-        .state
-        .index
-        .refresh_indexers(ledger.repo())
-        .map_err(|error| {
-            XrpcError::internal(format!(
-                "repo {} wrote its indexer list but the index couldn't read it back: {error}",
-                ledger.repo()
-            ))
-        })
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct IndexersDraft {
-    #[serde(rename = "$type", default)]
-    kind: Option<TypeName>,
-    #[serde(rename = "syncers")]
-    indexers: Vec<IndexerEntry>,
-    #[serde(rename = "createdAt", default)]
-    _created_at: Option<serde::de::IgnoredAny>,
-    #[serde(rename = "x-tngl-editor", default)]
-    _editor: Option<serde::de::IgnoredAny>,
-}
-
-fn listed_indexers(entries: Vec<IndexerEntry>) -> Result<Indexers, XrpcError> {
-    let unread = entries
-        .iter()
-        .flat_map(|entry| &entry.lxm)
-        .find(|method| !crate::indexer_may_call(method.as_str()));
-    if let Some(method) = unread {
-        return Err(XrpcError::invalid_request(format!(
-            "indexers can only be given read methods, and {method} isn't one"
-        )));
-    }
-    indexers_of(entries).map_err(|error| XrpcError::invalid_request(error.to_string()))
-}
-
-async fn indexers_put<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    headers: &HeaderMap,
-    method: &crate::Method,
-    swap: SwapInput,
-    record: serde_json::Value,
-) -> Result<Response, XrpcError> {
-    let collection = indexers_collection();
-    let (repo, rkey, from) = swap.edit_of(&collection)?;
-    if rkey.as_str() != INDEXERS_RKEY {
-        return Err(XrpcError::invalid_request(format!(
-            "the indexer list's record key is `{INDEXERS_RKEY}`, not {rkey}"
-        )));
-    }
-    let draft = typed::<IndexersDraft>(record, &collection)?;
-    kind_matches(draft.kind.as_ref(), &collection)?;
-    let indexers = listed_indexers(draft.indexers)?;
-    let session = session(state, headers, method, repo).await?;
-    settings_authority(session.permission)?;
-    on_repo(state, session, move |ledger, cx| {
-        let address = indexers_address();
-        let (object, live) = standing(ledger, &address)?;
-        let dropped = dropped_indexers(ledger, &indexers);
-        let record =
-            IndexersRecord::new(indexers, live.created_at(), cx.actor().clone())?.body()?;
-        let produces = record.cid();
-        if live.version() == Some(produces) && from == produces {
-            return Ok(wrote(ledger.repo(), &address, produces, &ledger.head()?));
-        }
-        let change: IndexerListChange = SocialChange::Edit {
-            editing: Editing {
-                author: cx.actor().clone(),
-                from,
-                produces,
-                edited_at: ledger.now,
-            },
-            body: IndexerList,
-        };
-        let (_, tip, head) = ledger.write(
-            cx,
-            &address,
-            change,
-            Doing::Edit {
-                object,
-                from,
-                body: &record,
-            },
-        )?;
-        refresh_indexers(ledger)?;
-        for (indexer, leased) in dropped {
-            ledger.state.index.drop_lease(ledger.repo(), &indexer);
-            if leased {
-                ledger.state.notify.dropped(&indexer, ledger.repo().clone());
-            }
-        }
-        Ok(wrote(ledger.repo(), &address, produces, &head).by(tip))
-    })
-    .await
-}
-
-// read before the write because the index forgets dropped indexers after it
-fn dropped_indexers<H: HttpTransport, C: Clock>(
-    ledger: &Ledger<'_, H, C>,
-    kept: &Indexers,
-) -> Vec<(ServiceDid, bool)> {
-    let index = &ledger.state.index;
-    index
-        .indexers_of(ledger.repo())
-        .ready_or_default()
-        .iter()
-        .filter(|indexer| kept.get(&indexer.did().into()).is_none())
-        .map(|indexer| {
-            let leased = index
-                .lease_expiry(ledger.repo(), indexer.did(), ledger.now)
-                .is_some();
-            (indexer.did().clone(), leased)
-        })
-        .collect()
 }
 
 #[derive(Deserialize)]
@@ -3212,7 +3066,6 @@ fn go_public<H: HttpTransport, C: Clock>(
     let index = &ledger.state.index;
     let owner = ready(index.owner_of(repo), "registry")?
         .ok_or_else(|| XrpcError::not_found("no such repository on this knot"))?;
-    let listed = index.indexers_of(repo).ready_or_default();
     crate::repos::publish_in_registry(meta, home, owner, repo, ledger.signer, ledger.now)?;
     index.refresh_registry().map_err(|error| {
         XrpcError::internal(format!(
@@ -3233,24 +3086,7 @@ fn go_public<H: HttpTransport, C: Clock>(
         let commit = chain::raw_commit_bytes(ledger.git, tip.git)?;
         feed.publish_sync(repo, &tip.rev, &commit, ledger.now);
     }
-    let address = indexers_address();
-    let (object, live) = standing(ledger, &address)?;
-    let from = live
-        .version()
-        .ok_or_else(|| XrpcError::internal("The live indexer list is missing its version"))?;
-    let change: IndexerListChange = SocialChange::Erase {
-        erasure: Erasure {
-            author: cx.actor().clone(),
-            from,
-            erased_at: ledger.now,
-        },
-    };
-    ledger.write(cx, &address, change, Doing::Erase { object, from })?;
-    refresh_indexers(ledger)?;
-    for indexer in listed.iter() {
-        index.drop_lease(repo, indexer.did());
-    }
-    Ok(())
+    indexers::erase_indexer_records(ledger, cx)
 }
 
 fn require_commit(

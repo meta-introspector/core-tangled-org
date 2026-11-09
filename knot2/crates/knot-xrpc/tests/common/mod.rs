@@ -972,33 +972,61 @@ impl World {
         did
     }
 
-    // the record createRepo writes, minus the chain
+    // the records createRepo writes, minus the chain
     pub fn list_indexers(&self, repo: &RepoDid, indexers: &Indexers) {
-        use knot_cobs::{Creation, IndexerList, IndexerListCob, SocialChange};
-        use knot_record::indexers::{INDEXERS_RKEY, IndexersRecord, indexers_collection};
-        use knot_types::{Blocked, ContributionPermission, RecordAddress, RepoRole, SubjectNumber};
+        use knot_cobs::{IndexerAllow, IndexerBlocks};
+        use knot_record::indexers::{
+            AllowRecord, BLOCKS_RKEY, BlocksRecord, allow_collection, allow_rkey, blocks_collection,
+        };
 
         let at = UnixSeconds::new(1_000);
-        let git = Repo::open(self.layout.repo_path(repo).unwrap()).unwrap();
-        let store = CobStore::new(&git);
-        let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
-        let body = IndexersRecord::new(indexers.clone(), at, owner())
+        let blocks = BlocksRecord::new(Vec::new(), at, owner())
             .unwrap()
             .body()
             .unwrap();
-        let change: knot_cobs::IndexerListChange = SocialChange::Open {
+        self.open_indexer_record(
+            repo,
+            RecordAddress::new(blocks_collection(), RecordRkey::new(BLOCKS_RKEY).unwrap()),
+            blocks,
+            IndexerBlocks,
+            1,
+        );
+        for (number, indexer) in indexers.iter().enumerate() {
+            let body = AllowRecord::new(indexer, at, owner())
+                .unwrap()
+                .body()
+                .unwrap();
+            let address =
+                RecordAddress::new(allow_collection(), allow_rkey(indexer.did()).unwrap());
+            self.open_indexer_record(repo, address, body, IndexerAllow, number as u32 + 1);
+        }
+        self.state.index.refresh_indexers(repo).unwrap();
+    }
+
+    fn open_indexer_record<B: knot_cobs::SocialBody>(
+        &self,
+        repo: &RepoDid,
+        address: RecordAddress,
+        body: knot_types::RecordBody,
+        marker: B,
+        number: u32,
+    ) {
+        use knot_cobs::{Creation, SocialChange, SocialCob};
+        use knot_types::{Blocked, ContributionPermission, RepoRole, SubjectNumber};
+
+        let at = UnixSeconds::new(1_000);
+        let git = Repo::open(self.layout.repo_path(repo).unwrap()).unwrap();
+        let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
+        let change = SocialChange::Open {
             creation: Creation {
-                address: RecordAddress::new(
-                    indexers_collection(),
-                    RecordRkey::new(INDEXERS_RKEY).unwrap(),
-                ),
+                address,
                 author: owner(),
-                number: SubjectNumber::FIRST,
+                number: SubjectNumber::new(number).unwrap(),
                 parent: None,
                 created_at: at,
                 produces: body.cid(),
             },
-            body: IndexerList,
+            body: marker,
         };
         let owner = owner();
         let cx = knot_cob::WriteContext::new(
@@ -1018,10 +1046,9 @@ impl World {
             },
         )
         .unwrap();
-        store
-            .create_approved::<IndexerListCob>(&CobHome::from(repo), &approved, &signer, at)
+        CobStore::new(&git)
+            .create_approved::<SocialCob<B>>(&CobHome::from(repo), &approved, &signer, at)
             .unwrap();
-        self.state.index.refresh_indexers(repo).unwrap();
     }
 
     pub fn list_default_indexers(&self, repo: &RepoDid) {

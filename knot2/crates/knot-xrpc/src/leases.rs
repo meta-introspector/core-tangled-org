@@ -79,7 +79,7 @@ pub(crate) async fn refresh_lease<H: HttpTransport, C: Clock>(
         Some(indexer) if listed.get(&indexer.clone().into()).is_some() => vec![indexer],
         Some(indexer) => {
             return Err(XrpcError::invalid_request(format!(
-                "{indexer} isn't on this repo's indexer list"
+                "{indexer} isn't an indexer this repo allows"
             )));
         }
     };

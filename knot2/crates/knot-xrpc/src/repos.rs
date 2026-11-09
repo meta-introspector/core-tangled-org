@@ -498,7 +498,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         crate::social::open_manifest(state, actor.clone(), viewer, repo_did.clone(), manifest, now)
             .await?;
         if lists_indexers {
-            crate::social::open_indexers(state, actor, viewer, repo_did.clone(), now).await?;
+            crate::social::open_indexer_lists(state, actor, viewer, repo_did.clone(), now).await?;
         }
         Ok(())
     }

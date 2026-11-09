@@ -172,6 +172,10 @@ impl Identity {
         self.handles.first()
     }
 
+    pub fn listens_as_indexer(&self) -> bool {
+        self.indexer.is_some()
+    }
+
     pub fn claims_handle(&self, handle: &Handle) -> bool {
         self.handles.iter().any(|known| known == handle)
     }

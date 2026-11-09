@@ -2,16 +2,17 @@ use knot_cob::CobStore;
 use knot_cobs::{BlocklistChange, RegistryChange};
 use knot_git::Repo;
 use knot_index::{CoveredPairs, Index, IndexConfig, LeaseBounds, LeaseRecord, LeaseTtl, Resolved};
-use knot_types::{CobId, RecordCid, RepoDid, ServiceDid, UnixSeconds, Visibility};
+use knot_types::{AccountDid, CobId, RecordCid, RepoDid, ServiceDid, UnixSeconds, Visibility};
 
 mod common;
-use common::{World, acc, at, grant, meta_home, registration, repo_did};
+use common::{Entry, World, acc, at, grant, meta_home, registration, repo_did};
 
 const DAY: i64 = 86_400;
 const TTL: i64 = 3 * DAY;
 const DESCRIBE: &str = "com.atproto.repo.describeRepo";
 const BOBBIN: &str = "did:web:bobbin.example";
 const DELIBERI: &str = "did:web:deliberi.example";
+const CORMORANT: &str = "did:web:cormorant.example";
 
 fn bobbin() -> ServiceDid {
     ServiceDid::new(BOBBIN).unwrap()
@@ -19,6 +20,18 @@ fn bobbin() -> ServiceDid {
 
 fn deliberi() -> ServiceDid {
     ServiceDid::new(DELIBERI).unwrap()
+}
+
+fn cormorant() -> ServiceDid {
+    ServiceDid::new(CORMORANT).unwrap()
+}
+
+fn entry(did: &'static str, ttl: Option<i64>) -> Entry<'static> {
+    Entry {
+        did,
+        lxm: &[DESCRIBE],
+        ttl: ttl.map(|seconds| seconds as u64),
+    }
 }
 
 fn private(owner: &str, key: &str, repo: &RepoDid, seconds: i64) -> RegistryChange {
@@ -30,17 +43,18 @@ fn private(owner: &str, key: &str, repo: &RepoDid, seconds: i64) -> RegistryChan
 struct Shore {
     world: World,
     registry: CobId,
-    mussel_list: (CobId, RecordCid),
+    mussel_blocks: (CobId, RecordCid),
+    collaboration: CobId,
 }
 
 fn shore() -> Shore {
     let world = World::new();
     let (limpet, mussel, winkle) = (repo_did("limpet"), repo_did("mussel"), repo_did("winkle"));
-    world.seed_collaborator(&mussel, "lyna");
+    let collaboration = world.seed_collaborator(&mussel, "lyna");
     world.layout.create(&winkle).unwrap();
     world.layout.create(&limpet).unwrap();
     let both: [(&str, &[&str]); 2] = [(BOBBIN, &[DESCRIBE]), (DELIBERI, &[DESCRIBE])];
-    let mussel_list = world.list_indexers(&mussel, "nel", &both, 2);
+    let mussel_blocks = world.list_indexers(&mussel, "nel", &both, 2);
     world.list_indexers(&winkle, "olaren", &[(BOBBIN, &[DESCRIBE])], 3);
 
     let meta = Repo::open(&world.meta_path).unwrap();
@@ -59,7 +73,8 @@ fn shore() -> Shore {
     Shore {
         world,
         registry,
-        mussel_list,
+        mussel_blocks,
+        collaboration,
     }
 }
 
@@ -165,17 +180,17 @@ fn an_indexer_off_the_list_gets_no_lease() {
 }
 
 #[test]
-fn a_lease_stops_counting_once_its_indexer_leaves_the_list() {
+fn a_lease_stops_counting_once_its_indexer_is_blocked_and_returns_when_unblocked() {
     let shore = shore();
     let index = ready(&shore);
     let mussel = repo_did("mussel");
     index.refresh_lease(&mussel, &bobbin(), at(1_000));
     index.refresh_lease(&mussel, &deliberi(), at(1_000));
 
-    let (object, from) = shore.mussel_list;
-    shore
+    let (object, from) = shore.mussel_blocks;
+    let blocked = shore
         .world
-        .relist_indexers(&mussel, object, "nel", from, &[(DELIBERI, &[DESCRIBE])], 10);
+        .reblock_indexers(&mussel, object, "nel", from, &[BOBBIN], 10);
     index.refresh_indexers(&mussel).unwrap();
 
     assert_eq!(index.lease_expiry(&mussel, &bobbin(), at(1_001)), None);
@@ -184,8 +199,124 @@ fn a_lease_stops_counting_once_its_indexer_leaves_the_list() {
         vec![(mussel.clone(), deliberi(), ttl_from(1_000))]
     );
     assert_eq!(index.leases_of(&bobbin(), at(1_001)), vec![]);
+    assert_eq!(index.refresh_lease(&mussel, &bobbin(), at(1_002)), None);
+    assert_eq!(
+        index.indexer_entry(&mussel, &AccountDid::new(BOBBIN).unwrap()),
+        Resolved::Ready(None),
+        "a blocked indexer has no entry that counts or waits for an editor"
+    );
+
+    shore
+        .world
+        .reblock_indexers(&mussel, object, "nel", blocked, &[], 11);
+    index.refresh_indexers(&mussel).unwrap();
+    assert_eq!(
+        index.lease_expiry(&mussel, &bobbin(), at(1_001)),
+        Some(ttl_from(1_000)),
+        "the lease was never dropped here, so unblocking brings it back"
+    );
     assert!(index.drop_lease(&mussel, &deliberi()));
-    assert_eq!(covered(&index, at(1_001)).live, vec![]);
+    assert_eq!(covered(&index, at(1_001)).live.len(), 1);
+}
+
+#[test]
+fn an_entry_stops_counting_when_its_editor_loses_access_until_the_owner_updates_it() {
+    let shore = shore();
+    let mussel = repo_did("mussel");
+    let (object, added) = shore
+        .world
+        .allow_indexer(&mussel, "lyna", entry(CORMORANT, None), 3, 20);
+    let index = ready(&shore);
+    assert_eq!(
+        index.refresh_lease(&mussel, &cormorant(), at(1_000)),
+        Some(ttl_from(1_000)),
+        "the collaborator's entry counts while they have access"
+    );
+
+    shore
+        .world
+        .remove_collaborator(&mussel, shore.collaboration, "lyna", 30);
+    index.refresh_collaborators(&mussel).unwrap();
+    assert_eq!(index.lease_expiry(&mussel, &cormorant(), at(1_001)), None);
+    assert_eq!(index.refresh_lease(&mussel, &cormorant(), at(1_002)), None);
+    assert!(
+        covered(&index, at(1_001))
+            .live
+            .iter()
+            .all(|(_, indexer, _)| *indexer != cormorant())
+    );
+    assert_eq!(
+        index.indexer_entry(&mussel, &AccountDid::new(CORMORANT).unwrap()),
+        Resolved::Ready(Some(
+            knot_types::Indexer::new(
+                cormorant(),
+                vec![knot_types::Nsid::new_owned(DESCRIBE).unwrap()]
+            )
+            .unwrap()
+        )),
+        "the entry is still there, so a lapse can name it"
+    );
+
+    shore
+        .world
+        .reallow_indexer(&mussel, object, "nel", added, entry(CORMORANT, None), 40);
+    index.refresh_indexers(&mussel).unwrap();
+    assert_eq!(
+        index.refresh_lease(&mussel, &cormorant(), at(2_000)),
+        Some(ttl_from(1_000)),
+        "the owner's update makes them the editor, and the lease it already held counts again"
+    );
+}
+
+#[test]
+fn an_entrys_ttl_sets_its_expiry_and_a_change_applies_at_once() {
+    let shore = shore();
+    let mussel = repo_did("mussel");
+    let (object, first) =
+        shore
+            .world
+            .allow_indexer(&mussel, "nel", entry(CORMORANT, Some(DAY)), 3, 20);
+    let index = ready(&shore);
+
+    assert_eq!(
+        index.refresh_lease(&mussel, &cormorant(), at(1_000)),
+        Some(at(1_000 + DAY))
+    );
+    assert_eq!(
+        index.refresh_lease(&mussel, &bobbin(), at(1_000)),
+        Some(ttl_from(1_000)),
+        "an entry without a ttl takes the default"
+    );
+
+    let longer = shore.world.reallow_indexer(
+        &mussel,
+        object,
+        "nel",
+        first,
+        entry(CORMORANT, Some(2 * DAY)),
+        30,
+    );
+    index.refresh_indexers(&mussel).unwrap();
+    assert_eq!(
+        index.lease_expiry(&mussel, &cormorant(), at(1_000 + DAY)),
+        Some(at(1_000 + 2 * DAY)),
+        "a longer ttl stretches the lease already held"
+    );
+
+    shore.world.reallow_indexer(
+        &mussel,
+        object,
+        "nel",
+        longer,
+        entry(CORMORANT, Some(DAY / 2)),
+        40,
+    );
+    index.refresh_indexers(&mussel).unwrap();
+    assert_eq!(
+        index.lease_expiry(&mussel, &cormorant(), at(1_000 + DAY / 2)),
+        None,
+        "a shorter ttl cuts it right away"
+    );
 }
 
 #[test]

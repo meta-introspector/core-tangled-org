@@ -6,16 +6,19 @@ use std::time::Instant;
 
 use knot_cob::{Approved, CobHome, CobStore, Materialized, Record, WriteContext};
 use knot_cobs::{
-    Creation, IndexerList, IndexerListCob, Registration, RegistryChange, SocialChange,
+    Creation, IndexerAllow, IndexerAllowChange, IndexerAllowCob, IndexerBlocks,
+    IndexerBlocksChange, IndexerBlocksCob, Registration, RegistryChange, SocialChange,
 };
 use knot_git::{Layout, Repo};
 use knot_index::{Index, Resolved};
-use knot_record::indexers::{INDEXERS_RKEY, IndexersRecord, indexers_collection};
+use knot_record::indexers::{
+    AllowRecord, BLOCKS_RKEY, BlocksRecord, allow_collection, allow_rkey, blocks_collection,
+};
 use knot_runtime::Signer;
 use knot_secrets::MasterKey;
 use knot_types::{
-    AccountDid, Blocked, ContributionPermission, ContributionPolicy, Indexer, Indexers, KnotId,
-    Nsid, OwnerDid, RecordAddress, RecordRkey, RefName, RepoDid, RepoName, RepoRkey, RepoRole,
+    AccountDid, Blocked, ContributionPermission, ContributionPolicy, Indexer, KnotId, Nsid,
+    OwnerDid, RecordAddress, RecordRkey, RefName, RepoDid, RepoName, RepoRkey, RepoRole,
     ServiceDid, SubjectNumber, UnixSeconds, Visibility,
 };
 
@@ -46,25 +49,15 @@ fn bobbin() -> ServiceDid {
 fn list_bobbin(layout: &Layout, index: usize, signer: &dyn Signer) {
     let (owner, at) = (account(index), UnixSeconds::new(1));
     let describe = Nsid::new_owned("com.atproto.repo.describeRepo").unwrap();
-    let indexers = Indexers::new(vec![Indexer::new(bobbin(), vec![describe]).unwrap()]).unwrap();
-    let body = IndexersRecord::new(indexers, at, owner.clone())
+    let indexer = Indexer::new(bobbin(), vec![describe]).unwrap();
+    let allowed = AllowRecord::new(&indexer, at, owner.clone())
         .unwrap()
         .body()
         .unwrap();
-    let change: knot_cobs::IndexerListChange = SocialChange::Open {
-        creation: Creation {
-            address: RecordAddress::new(
-                indexers_collection(),
-                RecordRkey::new(INDEXERS_RKEY).unwrap(),
-            ),
-            author: owner.clone(),
-            number: SubjectNumber::FIRST,
-            parent: None,
-            created_at: at,
-            produces: body.cid(),
-        },
-        body: IndexerList,
-    };
+    let blocks = BlocksRecord::new(Vec::new(), at, owner.clone())
+        .unwrap()
+        .body()
+        .unwrap();
     let permission = ContributionPermission::new(
         Blocked::No,
         RepoRole::Owner,
@@ -72,15 +65,56 @@ fn list_bobbin(layout: &Layout, index: usize, signer: &dyn Signer) {
     );
     let leased = repo(index);
     let cx = WriteContext::new(&owner, &leased, permission);
-    let materialized = Materialized {
-        change,
-        record: Record::version(body),
+    let git = layout.open(&leased).unwrap();
+    let store = CobStore::new(&git);
+    let creation = |address, body: &knot_types::RecordBody| Creation {
+        address,
+        author: owner.clone(),
+        number: SubjectNumber::FIRST,
+        parent: None,
+        created_at: at,
+        produces: body.cid(),
     };
-    let git = layout.open(&repo(index)).unwrap();
-    CobStore::new(&git)
-        .create_approved::<IndexerListCob>(
-            &CobHome::from(&repo(index)),
-            &Approved::signed_by(&cx, materialized).unwrap(),
+    let change: IndexerAllowChange = SocialChange::Open {
+        creation: creation(
+            RecordAddress::new(allow_collection(), allow_rkey(&bobbin()).unwrap()),
+            &allowed,
+        ),
+        body: IndexerAllow,
+    };
+    store
+        .create_approved::<IndexerAllowCob>(
+            &CobHome::from(&leased),
+            &Approved::signed_by(
+                &cx,
+                Materialized {
+                    change,
+                    record: Record::version(allowed),
+                },
+            )
+            .unwrap(),
+            signer,
+            at,
+        )
+        .unwrap();
+    let change: IndexerBlocksChange = SocialChange::Open {
+        creation: creation(
+            RecordAddress::new(blocks_collection(), RecordRkey::new(BLOCKS_RKEY).unwrap()),
+            &blocks,
+        ),
+        body: IndexerBlocks,
+    };
+    store
+        .create_approved::<IndexerBlocksCob>(
+            &CobHome::from(&leased),
+            &Approved::signed_by(
+                &cx,
+                Materialized {
+                    change,
+                    record: Record::version(blocks),
+                },
+            )
+            .unwrap(),
             signer,
             at,
         )

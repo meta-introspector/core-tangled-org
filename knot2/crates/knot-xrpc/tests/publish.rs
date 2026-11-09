@@ -15,7 +15,8 @@ use common::{
 };
 
 const MANIFEST: &str = "org.tangled.repo.manifest";
-const INDEXERS: &str = "org.tangled.space.syncers";
+const BLOCKS: &str = "org.tangled.space.indexer.blocks";
+const ALLOW: &str = "org.tangled.space.indexer.allow";
 const DESCRIBE: &str = "com.atproto.repo.describeRepo";
 const GET_RECORD: &str = "com.atproto.repo.getRecord";
 const PUT_RECORD: &str = "com.atproto.repo.putRecord";
@@ -154,9 +155,9 @@ async fn subscribe(addr: std::net::SocketAddr, query: &str) -> Ws {
     ws
 }
 
-// the repo's frames up to the erase of its indexer list, which is the last thing publishing does
+// the repo's frames up to the erase of its indexer blocks, which is the last thing publishing does
 async fn frames_until_published(ws: &mut Ws, repo: &RepoDid) -> Vec<String> {
-    let erased = format!("delete {INDEXERS}/self");
+    let erased = format!("delete {BLOCKS}/self");
     let mut kinds = Vec::new();
     loop {
         let next = tokio::time::timeout(Duration::from_secs(10), ws.next())
@@ -218,8 +219,15 @@ async fn setting_the_manifest_public_publishes_a_private_repo() {
     let (status, manifest) = record(&world, &hidden, MANIFEST, HeaderMap::new()).await;
     assert_eq!(status, StatusCode::OK, "anyone reads it now: {manifest}");
     assert_eq!(manifest["value"]["visibility"], "public");
-    let (status, _) = owners_record(&world, &hidden, INDEXERS).await;
-    assert_ne!(status, StatusCode::OK, "the indexer list is erased");
+    let (status, _) = owners_record(&world, &hidden, BLOCKS).await;
+    assert_ne!(status, StatusCode::OK, "the indexer blocks are erased");
+    let allowed = format!(
+        "/xrpc/{GET_RECORD}?repo={hidden}&collection={ALLOW}&rkey={}",
+        common::bobbin()
+    );
+    let headers = bearer_headers(&nsid(GET_RECORD), &owner(), &knot_service_did());
+    let (status, _, _) = get_with_headers(&world, &allowed, headers).await;
+    assert_ne!(status, StatusCode::OK, "the indexer entries are erased");
     assert_eq!(world.state.index.lease_expiry(&hidden, &bobbin, now), None);
     assert!(
         private_of(&world).is_empty(),
@@ -244,7 +252,8 @@ async fn setting_the_manifest_public_publishes_a_private_repo() {
         "a published repo doesn't lapse, the indexers keep their copy"
     );
 
-    let birth = ["#identity", "#account", "#sync", "#commit"];
+    // one commit per erased indexer record, the default entry and then the blocks
+    let birth = ["#identity", "#account", "#sync", "#commit", "#commit"];
     assert_eq!(frames_until_published(&mut live, &hidden).await, birth);
     let replayed = frames_until_published(&mut subscribe(addr, "?cursor=0").await, &hidden).await;
     let (private_era, tail) = replayed.split_at(replayed.len() - birth.len());
