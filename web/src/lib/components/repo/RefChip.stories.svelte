@@ -22,6 +22,13 @@
 		);
 	};
 
+	const opensTheTree = async ({ canvas }: PlayContext) => {
+		await expect(canvas.getByRole("link", { name: "at main" })).toHaveAttribute(
+			"href",
+			"/alice/tangled/tree/main"
+		);
+	};
+
 	const { Story } = defineMeta({
 		title: "Repo/RefChip",
 		component: RefChip,
@@ -33,6 +40,7 @@
 </script>
 
 <Story name="Branch" play={namesTheBranch} />
+<Story name="Link" args={{ href: "/alice/tangled/tree/main" }} play={opensTheTree} />
 <Story name="Branch with slash" args={{ ref: "feature/split-diffs" }} play={keepsTheSlash} />
 <Story
 	name="Commit"

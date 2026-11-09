@@ -7,19 +7,33 @@
 </script>
 
 <script lang="ts">
+	import type { ResolvedPathname } from "$app/types";
+	import Button from "#lib/components/ui/Button.svelte";
+
 	interface Props {
 		ref: string;
+		// where the ref opens, when the page beside it isn't already that place
+		href?: ResolvedPathname;
 		class?: string;
 	}
 
-	let { ref, class: className = "" }: Props = $props();
+	let { ref, href, class: className = "" }: Props = $props();
 
 	const isCommit = $derived(/^[0-9a-f]{7,64}$/.test(ref));
 	const label = $derived(isCommit ? ref.slice(0, 8) : ref);
 </script>
 
-<!-- only says which ref is shown; the repo crumb beside it already opens the tree there -->
-<div class={refChip({ class: className })}>
+{#snippet content()}
 	<span class="shrink-0 text-foreground-muted">at{isCommit ? " commit" : ""}</span>
 	<span title={ref} class="min-w-0 truncate text-foreground-default">{label}</span>
-</div>
+{/snippet}
+
+{#if href}
+	<Button variant="ghost" size="small" {href} class={refChip({ class: ["-mx-2", className] })}>
+		{@render content()}
+	</Button>
+{:else}
+	<div class={refChip({ class: className })}>
+		{@render content()}
+	</div>
+{/if}
