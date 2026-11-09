@@ -3,7 +3,8 @@
 
 	export const pipelineCardContent = tv({
 		slots: {
-			header: "flex min-w-0 items-start justify-between gap-sm pb-xs md:gap-0 md:pb-none",
+			// items-center keeps a text-only title level with the sha button beside it
+			header: "flex min-w-0 items-center justify-between gap-sm pb-xs md:gap-xs md:pb-none",
 			trigger: "flex min-w-0 flex-wrap items-center gap-y-2xs",
 			// the margin spaces the title from the buttons after it as far as their own
 			// padding spaces them from each other
@@ -15,7 +16,7 @@
 			triggerArrow: "size-3.5 shrink-0 text-foreground-muted",
 			sha: "shrink-0 self-center typography-monospace-small! text-foreground-default",
 			meta: "flex flex-wrap items-center justify-between text-foreground-muted",
-			metaSub: "mr-xs flex flex-wrap items-center gap-xs",
+			metaSub: "mr-xs flex flex-wrap items-center gap-sm",
 			workflows: "",
 			duration: "inline-flex items-center gap-2xs",
 			durationIcon: "size-3.5 shrink-0"
@@ -38,7 +39,6 @@
 	import type { PipelineSummary } from "#lib/components/repo/types.ts";
 	import { longSummary, totalDuration } from "#lib/components/repo/pipelines/pipeline.ts";
 	import PipelineWorkflows from "#lib/components/repo/pipelines/PipelineWorkflows.svelte";
-	import Separator from "#lib/components/ui/Separator.svelte";
 	import Pending from "#lib/components/ui/Pending.svelte";
 	import Bones from "#lib/components/ui/Bones.svelte";
 	import bonesLoadingprimitivesShortText from "#lib/bones/bones-loadingprimitives--short-text.bones.json";
@@ -156,7 +156,6 @@
 				<Clock class={classes.durationIcon()} aria-hidden="true" />
 				{formatDuration(duration)}
 			</span>
-			<Separator variant="dot" />
 		{/if}
 
 		<TimeAgo value={pipeline.createdAt} />
