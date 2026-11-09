@@ -10,6 +10,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use knot_acl::{Lfs, PushGrant, ReadGrant, RepoLfs, RepoLfsWriter, Viewer};
+use knot_index::Resolved;
 use knot_lfs::{
     BATCH_MEDIA_TYPE, BatchAction, BatchActions, BatchObject, BatchObjectError, BatchOperation,
     BatchRequest, BatchResponse, BatchResponseObject, ClaimedSize, LfsError, LfsOid, LfsSize,
@@ -17,7 +18,7 @@ use knot_lfs::{
 };
 use knot_pack::{HaveOids, SocketPeer, WantOids};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{ClonePath, HttpStatus, KnotServiceUrl, RepoDid};
+use knot_types::{ClonePath, HttpStatus, KnotServiceUrl, RepoDid, Visibility};
 use serde_json::json;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, watch};
 use tower::ServiceExt;
@@ -30,6 +31,7 @@ use crate::{GitTarget, XrpcState};
 pub const MAX_BATCH_BYTES: usize = 1024 * 1024;
 
 const IMMUTABLE_CACHE: &str = "public, max-age=31536000, immutable";
+const PRIVATE_CACHE: &str = "private, no-store";
 
 const READINESS_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -555,9 +557,10 @@ async fn serve_object<H: HttpTransport, C: Clock>(
         }
         Err(_) => return fail(StatusCode::INTERNAL_SERVER_ERROR, "store read failed"),
     };
+    let cache = cache_control(state, repo);
     let etag = format!("\"{oid}\"");
     if crate::reads::etag_matches(request.headers(), &etag) {
-        return not_modified(&etag);
+        return not_modified(&etag, cache);
     }
     crate::reads::reconcile_if_range(&mut request, &etag, None);
     let permit = match Arc::clone(&lfs.downloads).acquire_owned().await {
@@ -590,10 +593,7 @@ async fn serve_object<H: HttpTransport, C: Clock>(
             header::CONTENT_TYPE,
             HeaderValue::from_static("application/octet-stream"),
         );
-        headers.insert(
-            header::CACHE_CONTROL,
-            HeaderValue::from_static(IMMUTABLE_CACHE),
-        );
+        headers.insert(header::CACHE_CONTROL, cache);
         if let Ok(value) = HeaderValue::from_str(&etag) {
             headers.insert(header::ETAG, value);
         }
@@ -710,13 +710,21 @@ fn store_fault(repo: &RepoDid, oid: &LfsOid, error: LfsError) -> Response {
     fail(status, &error.to_string())
 }
 
-fn not_modified(etag: &str) -> Response {
+fn cache_control<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    repo: &RepoDid,
+) -> HeaderValue {
+    if state.index.visibility_of(repo) == Resolved::Ready(Some(Visibility::Public)) {
+        HeaderValue::from_static(IMMUTABLE_CACHE)
+    } else {
+        HeaderValue::from_static(PRIVATE_CACHE)
+    }
+}
+
+fn not_modified(etag: &str, cache: HeaderValue) -> Response {
     let mut response = StatusCode::NOT_MODIFIED.into_response();
     let headers = response.headers_mut();
-    headers.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static(IMMUTABLE_CACHE),
-    );
+    headers.insert(header::CACHE_CONTROL, cache);
     if let Ok(value) = HeaderValue::from_str(etag) {
         headers.insert(header::ETAG, value);
     }

@@ -1961,3 +1961,32 @@ async fn reserve_key_and_create_repo_with_did_answer_409_like_a_public_repo_did(
         "createRepo with did answers the same 409 for a private repo DID as for a public one"
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lfs_object_downloads_on_a_private_repo_stay_out_of_shared_caches() {
+    let rig = rig(Mode::Full, Depth::Rich).await;
+    let form = &forms_of(&ROUTES[0])[0];
+    let here = Target::of(&rig.hidden.did, rig.hidden.name, "");
+    let get_lfs = Probe {
+        label: "lfs-download".to_string(),
+        method: "GET",
+        path: format!("/{{did}}/info/lfs/objects/{}", rig.hidden.facts.object),
+        query: Vec::new(),
+        body: Vec::new(),
+        content_type: None,
+        control: false,
+    };
+    let auth = Some(jwt(FETCH, &owner(), &knot_audience(), LIVE));
+    let answer = send(&rig.router, &get_lfs, form, &here, auth).await;
+    assert_eq!(answer.0, StatusCode::OK, "{answer:?}");
+    let cache_control = answer
+        .1
+        .iter()
+        .find(|(name, _)| name == "cache-control")
+        .map(|(_, val)| val.as_str())
+        .unwrap_or_default();
+    assert!(
+        !cache_control.contains("public"),
+        "private repo lfs download response is marked public cacheable: cache-control: {cache_control}"
+    );
+}
