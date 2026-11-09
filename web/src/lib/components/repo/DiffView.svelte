@@ -48,6 +48,7 @@
 	import { Finder } from "#lib/components/lines/finder.svelte.ts";
 	import type { DiffMatch } from "#lib/components/lines/diff.ts";
 	import { tick, untrack } from "svelte";
+	import { preferredDiffStyle, saveDiffStyle } from "#lib/components/repo/diffStyle.svelte.ts";
 
 	interface Props {
 		deps: RepoDiffDeps;
@@ -69,6 +70,7 @@
 		patch?: PatchStream;
 		treeCollapsed?: boolean;
 		linkLines?: boolean;
+		onDiffStyle?: (style: DiffStyle) => void;
 		onQuoteLines?: (path: string, range: SelectedLineRange) => void;
 	}
 
@@ -78,7 +80,7 @@
 		error,
 		loading = false,
 		blobUrl,
-		diffStyle: routeStyle = "unified",
+		diffStyle: routeStyle = preferredDiffStyle(),
 		styleHref,
 		wrap = $bindable(false),
 		downloadUrls,
@@ -86,6 +88,7 @@
 		patch,
 		treeCollapsed = false,
 		linkLines = false,
+		onDiffStyle,
 		onQuoteLines
 	}: Props = $props();
 
@@ -190,7 +193,12 @@
 				title="{style === 'split' ? 'Split' : 'Unified'} diff"
 				data-sveltekit-replacestate
 				data-sveltekit-reset="false"
-				onclick={styleHref ? undefined : () => (localStyle = style)}
+				onclick={() => {
+					saveDiffStyle(style);
+					if (styleHref) return;
+					localStyle = style;
+					onDiffStyle?.(style);
+				}}
 				{size}
 				class={narrow}
 			>

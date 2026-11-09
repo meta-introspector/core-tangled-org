@@ -1,3 +1,5 @@
+import type { DiffStyle } from "#lib/components/repo/pierre.ts";
+
 declare global {
 	namespace App {
 		interface PageData {
@@ -28,6 +30,7 @@ declare global {
 				ssrDiffMaxBytes: number;
 				ogreUrl: string;
 			};
+			diffStyle?: DiffStyle;
 		}
 
 		interface Platform {

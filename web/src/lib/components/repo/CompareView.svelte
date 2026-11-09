@@ -19,6 +19,7 @@
 	import Field from "#lib/components/ui/Field.svelte";
 	import Select from "#lib/components/ui/Select.svelte";
 	import DiffView from "#lib/components/repo/DiffView.svelte";
+	import { showDiffStyle, urlDiffStyle } from "#lib/components/repo/diffStyle.svelte.ts";
 	import PullCommitList, {
 		type PullCommitSelection
 	} from "#lib/components/repo/pulls/PullCommitList.svelte";
@@ -217,6 +218,8 @@
 			{patchUrl}
 			patch={patchStream}
 			treeCollapsed
+			diffStyle={urlDiffStyle()}
+			onDiffStyle={showDiffStyle}
 		/>
 	{/if}
 </div>

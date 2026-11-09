@@ -1,5 +1,6 @@
 import { createBobbinClient } from "#lib/api/client.ts";
 import { NUDGE_COOKIE } from "#lib/auth/onboarding.ts";
+import { cookieDiffStyle } from "#lib/components/repo/diffStyle.svelte.ts";
 import { migrationPending } from "#lib/migration/status.ts";
 import { getPublicConfig } from "#lib/server/config.ts";
 import type { LayoutServerLoad } from "./$types";
@@ -22,6 +23,7 @@ export const load: LayoutServerLoad = async ({ cookies, fetch, platform }) => {
 		publicConfig,
 		auth: did ? { did, handle: handle ?? did } : null,
 		migrationPending: pending,
-		onboardingNudge: did !== undefined && cookies.get(NUDGE_COOKIE) === did
+		onboardingNudge: did !== undefined && cookies.get(NUDGE_COOKIE) === did,
+		diffStyle: cookieDiffStyle(cookies)
 	};
 };
