@@ -32,7 +32,7 @@ struct Blob {
 #[derive(Serialize, Deserialize)]
 struct Stored {
     repo: RepoDid,
-    syncer: ServiceDid,
+    indexer: ServiceDid,
     expires_at: UnixSeconds,
     renewed_at: UnixSeconds,
 }
@@ -42,7 +42,7 @@ struct Stored {
 struct RefreshInput {
     repo: RepoDid,
     #[serde(default)]
-    syncer: Option<ServiceDid>,
+    indexer: Option<ServiceDid>,
 }
 
 #[derive(Serialize)]
@@ -52,7 +52,7 @@ struct Refreshed {
 
 #[derive(Serialize)]
 struct LeaseView {
-    syncer: ServiceDid,
+    indexer: ServiceDid,
     #[serde(rename = "expiresAt")]
     expires_at: jacquard_common::types::string::Datetime,
 }
@@ -63,31 +63,31 @@ pub(crate) async fn refresh_lease<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let RefreshInput { repo, syncer } = decode::<RefreshInput>(&body)?;
+    let RefreshInput { repo, indexer } = decode::<RefreshInput>(&body)?;
     let actor = state
         .authenticate_naming_repo(&headers, &method, &repo)
         .await?;
     let now = actor.verified_at();
     reads_as_member(&state, &repo, actor.did())?;
-    let listed = match state.index.syncers_of(&repo) {
+    let listed = match state.index.indexers_of(&repo) {
         Resolved::Ready(listed) => listed,
-        Resolved::Warming => return Err(crate::reads::warming_for("syncer list")),
+        Resolved::Warming => return Err(crate::reads::warming_for("indexer list")),
     };
-    let chosen: Vec<ServiceDid> = match syncer {
+    let chosen: Vec<ServiceDid> = match indexer {
         None => listed.iter().map(|entry| entry.did().clone()).collect(),
-        Some(syncer) if listed.get(&syncer.clone().into()).is_some() => vec![syncer],
-        Some(syncer) => {
+        Some(indexer) if listed.get(&indexer.clone().into()).is_some() => vec![indexer],
+        Some(indexer) => {
             return Err(XrpcError::invalid_request(format!(
-                "{syncer} isn't on this repo's syncer list"
+                "{indexer} isn't on this repo's indexer list"
             )));
         }
     };
     let leases = chosen
         .into_iter()
-        .filter_map(|syncer| {
-            let expiry = state.index.refresh_lease(&repo, &syncer, now)?;
+        .filter_map(|indexer| {
+            let expiry = state.index.refresh_lease(&repo, &indexer, now)?;
             Some(LeaseView {
-                syncer,
+                indexer,
                 expires_at: datetime_of(expiry),
             })
         })
@@ -109,7 +109,7 @@ fn reads_as_member<H: HttpTransport, C: Clock>(
         Resolved::Ready(None) => return Err(repo_not_found()),
         Resolved::Ready(Some(Visibility::Public)) => {
             return Err(XrpcError::invalid_request(
-                "public repos don't have leases because every syncer can read them",
+                "public repos don't have leases because every indexer can read them",
             ));
         }
         Resolved::Ready(Some(Visibility::Private)) => {}
@@ -162,7 +162,7 @@ fn write_leases(repos: &Repos, knot: &KnotId, records: &[LeaseRecord]) -> Result
             .iter()
             .map(|record| Stored {
                 repo: record.repo.clone(),
-                syncer: record.syncer.clone(),
+                indexer: record.indexer.clone(),
                 expires_at: record.expires_at,
                 renewed_at: record.renewed_at,
             })
@@ -184,7 +184,7 @@ fn read_leases(meta: &Repo) -> Result<Option<Vec<LeaseRecord>>, XrpcError> {
             .into_iter()
             .map(|stored| LeaseRecord {
                 repo: stored.repo,
-                syncer: stored.syncer,
+                indexer: stored.indexer,
                 expires_at: stored.expires_at,
                 renewed_at: stored.renewed_at,
             })

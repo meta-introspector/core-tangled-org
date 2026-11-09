@@ -9,7 +9,7 @@ use jacquard_common::types::tid::Tid;
 use k256::ecdsa::signature::Verifier;
 use knot_git::{RefUpdate, Repo};
 use knot_index::LeaseTtl;
-use knot_types::{Did, RecordRkey, RefName, RepoDid, Syncers, UnixSeconds, Visibility};
+use knot_types::{Did, Indexers, RecordRkey, RefName, RepoDid, UnixSeconds, Visibility};
 
 use common::{Sent, World, declared, nsid, owner, post_authed};
 use knot_xrpc::notify::SweepMemory;
@@ -27,15 +27,15 @@ fn deliberi() -> Did {
     Did::new_owned("did:web:deliberi.example").unwrap()
 }
 
-fn world_with(syncers: &[&Did]) -> World {
-    let declared = syncers
+fn world_with(indexers: &[&Did]) -> World {
+    let declared = indexers
         .iter()
         .map(|did| declared(did.as_str(), &[DESCRIBE]))
         .collect();
-    let world = World::declaring_administered(Syncers::new(declared).unwrap());
-    for did in syncers {
+    let world = World::declaring_administered(Indexers::new(declared).unwrap());
+    for did in indexers {
         let host = did.as_str().strip_prefix("did:web:").unwrap();
-        world.publish_service(did, "#tangled_syncer", &format!("https://{host}"));
+        world.publish_service(did, "#tangled_indexer", &format!("https://{host}"));
     }
     world
 }
@@ -61,10 +61,10 @@ async fn settled(world: &World, count: usize) {
 
 static FENCES: AtomicUsize = AtomicUsize::new(0);
 
-// notices go through one dispatcher and a queue per syncer so once the fence's notice reached
+// notices go through one dispatcher and a queue per indexer so once the fence's notice reached
 // everyone anything queued before it was either sent or never will be
 async fn heard_until(world: &World, is_fence: impl Fn(&Sent) -> bool) -> Vec<Sent> {
-    let listeners = world.state.syncers.iter().count();
+    let listeners = world.state.indexers.iter().count();
     let mut heard = Vec::new();
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
@@ -76,14 +76,14 @@ async fn heard_until(world: &World, is_fence: impl Fn(&Sent) -> bool) -> Vec<Sen
         }
     })
     .await
-    .expect("the fence reaches every syncer");
+    .expect("the fence reaches every indexer");
     heard.retain(|sent| !is_fence(sent));
     heard
 }
 
 fn private_repo(world: &World, name: &str) -> RepoDid {
     let repo = world.fixture_repo(name, Visibility::Private);
-    world.list_default_syncers(&repo);
+    world.list_default_indexers(&repo);
     repo
 }
 
@@ -139,16 +139,16 @@ fn endpoint(method: &str, host: &str) -> String {
 }
 
 fn cover(world: &World, repo: &RepoDid) {
-    for syncer in world.state.syncers.iter() {
+    for indexer in world.state.indexers.iter() {
         world
             .state
             .index
-            .refresh_lease(repo, syncer.did(), world.state.now());
+            .refresh_lease(repo, indexer.did(), world.state.now());
     }
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_private_write_goes_to_a_covered_syncer() {
+async fn a_private_write_goes_to_a_covered_indexer() {
     let bobbin = bobbin();
     let world = world_with(&[&bobbin]);
     let hidden = private_repo(&world, "hidden");
@@ -252,11 +252,11 @@ async fn a_public_repo_write_is_not_sent() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_syncer_without_an_endpoint_entry_is_skipped() {
+async fn an_indexer_without_an_endpoint_entry_is_skipped() {
     let (bobbin, deliberi) = (bobbin(), deliberi());
     let declared = [&bobbin, &deliberi].map(|did| declared(did.as_str(), &[DESCRIBE]));
-    let world = World::declaring_administered(Syncers::new(declared.to_vec()).unwrap());
-    world.publish_service(&bobbin, "#tangled_syncer", "https://bobbin.example");
+    let world = World::declaring_administered(Indexers::new(declared.to_vec()).unwrap());
+    world.publish_service(&bobbin, "#tangled_indexer", "https://bobbin.example");
     let hidden = private_repo(&world, "hidden");
     cover(&world, &hidden);
 
@@ -284,7 +284,7 @@ async fn delete(world: &World, did: &RepoDid) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn deleting_a_private_repo_tells_every_listed_syncer_without_asking_for_a_lease() {
+async fn deleting_a_private_repo_tells_every_listed_indexer_without_asking_for_a_lease() {
     let (bobbin, deliberi) = (bobbin(), deliberi());
     let world = world_with(&[&bobbin, &deliberi]);
     let hidden = private_repo(&world, "hidden");
@@ -308,7 +308,7 @@ async fn deleting_a_private_repo_tells_every_listed_syncer_without_asking_for_a_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn deleting_a_public_repo_notifies_no_syncer() {
+async fn deleting_a_public_repo_notifies_no_indexer() {
     let bobbin = bobbin();
     let world = world_with(&[&bobbin]);
     let open = world.fixture_repo("open", Visibility::Public);
@@ -408,16 +408,16 @@ async fn a_lease_that_runs_out_is_reported_when_the_clock_passes_its_expiry() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn each_syncer_hears_only_the_lapse_of_its_own_lease() {
+async fn each_indexer_hears_only_the_lapse_of_its_own_lease() {
     let (bobbin, deliberi) = (bobbin(), deliberi());
     let world = world_with(&[&bobbin, &deliberi]);
     let hidden = private_repo(&world, "hidden");
-    let refresh = |syncer: &Did| {
-        let syncer = knot_types::ServiceDid::new(syncer.as_str()).unwrap();
+    let refresh = |indexer: &Did| {
+        let indexer = knot_types::ServiceDid::new(indexer.as_str()).unwrap();
         world
             .state
             .index
-            .refresh_lease(&hidden, &syncer, world.state.now());
+            .refresh_lease(&hidden, &indexer, world.state.now());
     };
     refresh(&bobbin);
     let mut last = SweepMemory::default();
@@ -439,7 +439,7 @@ async fn each_syncer_hears_only_the_lapse_of_its_own_lease() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_write_goes_only_to_the_listed_syncers_holding_a_lease() {
+async fn a_write_goes_only_to_the_listed_indexers_holding_a_lease() {
     let (bobbin, deliberi) = (bobbin(), deliberi());
     let world = world_with(&[&bobbin, &deliberi]);
     let hidden = private_repo(&world, "hidden");
@@ -528,7 +528,7 @@ fn stored_pairs(world: &World) -> Vec<(String, String)> {
         .into_iter()
         .map(|pair| {
             let field = |name: &str| pair[name].as_str().unwrap().to_owned();
-            (field("space"), field("syncer"))
+            (field("space"), field("indexer"))
         })
         .filter(|(repo, _)| !repo.starts_with("did:plc:fence"))
         .collect()
@@ -542,7 +542,7 @@ fn stored_covered(world: &World) -> Vec<String> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn every_listed_syncer_hears_its_own_lapse_and_the_covered_set_empties() {
+async fn every_listed_indexer_hears_its_own_lapse_and_the_covered_set_empties() {
     let (bobbin, deliberi) = (bobbin(), deliberi());
     let world = world_with(&[&bobbin, &deliberi]);
     let hidden = private_repo(&world, "hidden");
@@ -749,7 +749,7 @@ fn claims_of(sent: &Sent) -> (serde_json::Value, String, Vec<u8>) {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_notification_is_a_service_token_from_the_knot_to_the_syncer() {
+async fn the_notification_is_a_service_token_from_the_knot_to_the_indexer() {
     let bobbin = bobbin();
     let world = world_with(&[&bobbin]);
     let hidden = private_repo(&world, "hidden");

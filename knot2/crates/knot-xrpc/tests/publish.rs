@@ -5,7 +5,7 @@ use std::time::Duration;
 use futures::StreamExt;
 use http::{HeaderMap, StatusCode};
 use ipld_core::ipld::Ipld;
-use knot_types::{AccountDid, Did, RepoDid, ServiceDid, Syncers, UnixSeconds, Visibility};
+use knot_types::{AccountDid, Did, Indexers, RepoDid, ServiceDid, UnixSeconds, Visibility};
 use serde_json::{Value, json};
 use tokio_tungstenite::tungstenite::Message;
 
@@ -15,7 +15,7 @@ use common::{
 };
 
 const MANIFEST: &str = "org.tangled.repo.manifest";
-const SYNCERS: &str = "org.tangled.space.syncers";
+const INDEXERS: &str = "org.tangled.space.syncers";
 const DESCRIBE: &str = "com.atproto.repo.describeRepo";
 const GET_RECORD: &str = "com.atproto.repo.getRecord";
 const PUT_RECORD: &str = "com.atproto.repo.putRecord";
@@ -23,8 +23,8 @@ const PUT_RECORD: &str = "com.atproto.repo.putRecord";
 fn world() -> World {
     let bobbin = Did::new_owned(common::bobbin().as_str()).unwrap();
     let defaults = declared(bobbin.as_str(), &[DESCRIBE]);
-    let world = World::declaring_administered(Syncers::new(vec![defaults]).unwrap());
-    world.publish_service(&bobbin, "#tangled_syncer", "https://bobbin.example");
+    let world = World::declaring_administered(Indexers::new(vec![defaults]).unwrap());
+    world.publish_service(&bobbin, "#tangled_indexer", "https://bobbin.example");
     world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
     world
 }
@@ -154,9 +154,9 @@ async fn subscribe(addr: std::net::SocketAddr, query: &str) -> Ws {
     ws
 }
 
-// the repo's frames up to the erase of its syncer list, which is the last thing publishing does
+// the repo's frames up to the erase of its indexer list, which is the last thing publishing does
 async fn frames_until_published(ws: &mut Ws, repo: &RepoDid) -> Vec<String> {
-    let erased = format!("delete {SYNCERS}/self");
+    let erased = format!("delete {INDEXERS}/self");
     let mut kinds = Vec::new();
     loop {
         let next = tokio::time::timeout(Duration::from_secs(10), ws.next())
@@ -218,8 +218,8 @@ async fn setting_the_manifest_public_publishes_a_private_repo() {
     let (status, manifest) = record(&world, &hidden, MANIFEST, HeaderMap::new()).await;
     assert_eq!(status, StatusCode::OK, "anyone reads it now: {manifest}");
     assert_eq!(manifest["value"]["visibility"], "public");
-    let (status, _) = owners_record(&world, &hidden, SYNCERS).await;
-    assert_ne!(status, StatusCode::OK, "the syncer list is erased");
+    let (status, _) = owners_record(&world, &hidden, INDEXERS).await;
+    assert_ne!(status, StatusCode::OK, "the indexer list is erased");
     assert_eq!(world.state.index.lease_expiry(&hidden, &bobbin, now), None);
     assert!(
         private_of(&world).is_empty(),
@@ -241,7 +241,7 @@ async fn setting_the_manifest_public_publishes_a_private_repo() {
             .sent()
             .iter()
             .any(|sent| sent.url.path() == "/xrpc/org.tangled.knot.notifyLeaseLapsed"),
-        "a published repo doesn't lapse, the syncers keep their copy"
+        "a published repo doesn't lapse, the indexers keep their copy"
     );
 
     let birth = ["#identity", "#account", "#sync", "#commit"];

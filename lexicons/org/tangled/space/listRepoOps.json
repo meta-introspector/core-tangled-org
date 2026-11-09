@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "Operations on a private repo since a revision, oldest first, without record values. A syncer fetches the values it wants through com.atproto.sync.getRecord or getBlocks. The log is a transport optimization, so a `since` the knot no longer remembers fails with SinceTooOld and the syncer does a full com.atproto.sync.getRepo. Service auth from a declared syncer.",
+      "description": "Operations on a private repo since a revision, oldest first, without record values. An indexer fetches the values it wants through com.atproto.sync.getRecord or getBlocks. The log is a transport optimization, so a `since` the knot no longer remembers fails with SinceTooOld and the indexer does a full com.atproto.sync.getRepo. Service auth from a declared indexer.",
       "parameters": {
         "type": "params",
         "required": [

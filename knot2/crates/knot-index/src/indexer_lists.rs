@@ -2,38 +2,38 @@ use std::collections::BTreeSet;
 use std::sync::Mutex;
 
 use knot_cob::{ChangePayload, CobStore, HistoryModel};
-use knot_cobs::{SyncerListChange, SyncerListCob};
+use knot_cobs::{IndexerListChange, IndexerListCob};
 use knot_git::Repo;
-use knot_types::{AccountDid, Syncers};
+use knot_types::{AccountDid, Indexers};
 
 use crate::IndexError;
 use crate::intern::{AccountKey, Interner, RepoKey};
 
-pub(crate) fn read_syncers(git: &Repo) -> Result<Syncers, IndexError> {
+pub(crate) fn read_indexers(git: &Repo) -> Result<Indexers, IndexError> {
     let store = CobStore::new(git);
-    let object = match store.list::<SyncerListCob>()?.as_slice() {
-        [] => return Ok(Syncers::default()),
+    let object = match store.list::<IndexerListCob>()?.as_slice() {
+        [] => return Ok(Indexers::default()),
         [object] => *object,
         many => {
             return Err(IndexError::Ambiguous {
-                type_name: SyncerListChange::type_name(),
+                type_name: IndexerListChange::type_name(),
                 count: many.len(),
             });
         }
     };
-    let (state, tip) = store.materialize::<SyncerListCob>(object)?;
+    let (state, tip) = store.materialize::<IndexerListCob>(object)?;
     let Some(version) = state.object().and_then(|object| object.version()) else {
-        return Ok(Syncers::default());
+        return Ok(Indexers::default());
     };
     let delta = store.changes_of(
-        &SyncerListChange::type_name(),
+        &IndexerListChange::type_name(),
         object,
         HistoryModel::Convergent,
         None,
     )?;
     let decode = |reason: String| IndexError::Decode {
         change: tip,
-        type_name: SyncerListChange::type_name(),
+        type_name: IndexerListChange::type_name(),
         reason,
     };
     let body = delta
@@ -42,18 +42,18 @@ pub(crate) fn read_syncers(git: &Repo) -> Result<Syncers, IndexError> {
         .rev()
         .filter_map(|change| change.record.into_body())
         .find(|body| body.cid() == version)
-        .ok_or_else(|| decode("the live syncer list has no record bytes".to_owned()))?;
-    knot_record::syncers::stored_syncers(&body).map_err(decode)
+        .ok_or_else(|| decode("the live indexer list has no record bytes".to_owned()))?;
+    knot_record::indexers::stored_indexers(&body).map_err(decode)
 }
 
 // missing from `lists` means not read yet, not an empty list
-pub(crate) struct SyncerLists {
-    lists: scc::HashMap<RepoKey, Syncers>,
+pub(crate) struct IndexerLists {
+    lists: scc::HashMap<RepoKey, Indexers>,
     listed_on: scc::HashMap<AccountKey, BTreeSet<RepoKey>>,
     writing: Mutex<()>,
 }
 
-impl SyncerLists {
+impl IndexerLists {
     pub(crate) fn new() -> Self {
         Self {
             lists: scc::HashMap::new(),
@@ -62,26 +62,26 @@ impl SyncerLists {
         }
     }
 
-    pub(crate) fn get(&self, repo: RepoKey) -> Option<Syncers> {
-        self.lists.read_sync(&repo, |_, syncers| syncers.clone())
+    pub(crate) fn get(&self, repo: RepoKey) -> Option<Indexers> {
+        self.lists.read_sync(&repo, |_, indexers| indexers.clone())
     }
 
-    pub(crate) fn set(&self, interner: &Interner, repo: RepoKey, syncers: Option<Syncers>) {
+    pub(crate) fn set(&self, interner: &Interner, repo: RepoKey, indexers: Option<Indexers>) {
         let _guard = self
             .writing
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let keys = |syncers: &Syncers| -> BTreeSet<AccountKey> {
-            syncers
+        let keys = |indexers: &Indexers| -> BTreeSet<AccountKey> {
+            indexers
                 .iter()
-                .map(|syncer| interner.intern_account(&AccountDid::from(syncer.did())))
+                .map(|indexer| interner.intern_account(&AccountDid::from(indexer.did())))
                 .collect()
         };
         let before = self.get(repo).as_ref().map(keys).unwrap_or_default();
-        let after = syncers.as_ref().map(keys).unwrap_or_default();
-        match syncers {
-            Some(syncers) => {
-                self.lists.upsert_sync(repo, syncers);
+        let after = indexers.as_ref().map(keys).unwrap_or_default();
+        match indexers {
+            Some(indexers) => {
+                self.lists.upsert_sync(repo, indexers);
             }
             None => {
                 let _ = self.lists.remove_sync(&repo);

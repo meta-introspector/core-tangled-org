@@ -100,8 +100,8 @@ impl Trace {
 pub struct PrivateAudit {
     pub private_repos: usize,
     pub stranger_observations: usize,
-    pub syncer_allowed: usize,
-    pub syncer_denied: usize,
+    pub indexer_allowed: usize,
+    pub indexer_denied: usize,
     pub member_reads: usize,
     pub spaces_checked: usize,
     pub listed_repos: usize,
@@ -115,8 +115,8 @@ impl PrivateAudit {
     pub(crate) fn absorb(&mut self, other: PrivateAudit) {
         self.private_repos += other.private_repos;
         self.stranger_observations += other.stranger_observations;
-        self.syncer_allowed += other.syncer_allowed;
-        self.syncer_denied += other.syncer_denied;
+        self.indexer_allowed += other.indexer_allowed;
+        self.indexer_denied += other.indexer_denied;
         self.member_reads += other.member_reads;
         self.spaces_checked += other.spaces_checked;
         self.listed_repos += other.listed_repos;

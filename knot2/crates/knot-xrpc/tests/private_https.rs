@@ -5,7 +5,7 @@ use axum::body::Body;
 use http::{Request, StatusCode};
 
 use knot_lfs::{ClaimedSize, LfsOid, LfsStore, Pool};
-use knot_types::{AccountDid, RepoDid, Syncers, Visibility};
+use knot_types::{AccountDid, Indexers, RepoDid, Visibility};
 
 use common::{
     Answer, World, answer_from, commit_file, committed_repo, declared, git_router, nsid, owner,
@@ -266,17 +266,17 @@ async fn a_fetch_token_never_pushes() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_listed_syncer_fetches_a_private_repo_only_while_it_holds_a_lease() {
+async fn a_listed_indexer_fetches_a_private_repo_only_while_it_holds_a_lease() {
     let gitmirror = AccountDid::new("did:web:gitmirror.example").unwrap();
     let declared = declared(gitmirror.as_str(), &[FETCH]);
-    let stand = stand_in(World::declaring(Syncers::new(vec![declared]).unwrap()));
+    let stand = stand_in(World::declaring(Indexers::new(vec![declared]).unwrap()));
     stand
         .world
         .state
         .index
         .ensure_collaborators(&stand.hidden)
         .unwrap();
-    stand.world.list_default_syncers(&stand.hidden);
+    stand.world.list_default_indexers(&stand.hidden);
     let refs = |did: &RepoDid| format!("/{did}/info/refs?service=git-upload-pack");
     let fetch = bearer_for(FETCH, &gitmirror);
     let get = |uri: String, auth: String| ask("GET", &uri, Some(&auth), vec![]);
@@ -323,7 +323,7 @@ async fn a_listed_syncer_fetches_a_private_repo_only_while_it_holds_a_lease() {
         ),
     )
     .await;
-    assert_eq!(push.0, StatusCode::UNAUTHORIZED, "a syncer never pushes");
+    assert_eq!(push.0, StatusCode::UNAUTHORIZED, "an indexer never pushes");
 }
 
 #[tokio::test(flavor = "multi_thread")]

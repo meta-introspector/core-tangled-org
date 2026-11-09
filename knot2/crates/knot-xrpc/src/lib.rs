@@ -81,7 +81,7 @@ use serde_json::json;
 
 use crate::legacy_admin::LegacyAdminSecret;
 use knot_acl::{
-    Admitted, Member, NamedSpindle, PushGrant, ReadGrant, Repos, SyncerRefused, Viewer,
+    Admitted, IndexerRefused, Member, NamedSpindle, PushGrant, ReadGrant, Repos, Viewer,
 };
 use knot_atproto::{Atproto, AtprotoError, Authenticated, ServiceJwt};
 use knot_events::{EventLog, SubscriberAdmission};
@@ -93,8 +93,8 @@ use knot_runtime::{Clock, Entropy, HttpTransport};
 use knot_secrets::SealedStore;
 use knot_storage::{RepoKv, RepoKvKey, StorageError};
 use knot_types::{
-    AccountDid, AdmissionPolicy, AppviewEndpoint, ClonePath, ContributionPolicy, KnotHostname,
-    KnotId, KnotServiceUrl, Nsid, OwnerDid, OwnerRef, RepoDid, Syncers, UnixSeconds,
+    AccountDid, AdmissionPolicy, AppviewEndpoint, ClonePath, ContributionPolicy, Indexers,
+    KnotHostname, KnotId, KnotServiceUrl, Nsid, OwnerDid, OwnerRef, RepoDid, UnixSeconds,
 };
 
 use base64::Engine;
@@ -234,7 +234,7 @@ pub struct XrpcState<H, C> {
     pub firehose: Arc<EventLog<C>>,
     pub rkeys: RecordKeys,
     pub outbox: Arc<Outbox>,
-    pub syncers: Syncers,
+    pub indexers: Indexers,
     pub notify: Arc<notify::NotifyQueue>,
 }
 
@@ -273,11 +273,11 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         };
         Admitted::of(proof, &self.index, named, method)
             .map(viewer_of_admitted)
-            .map_err(|_| syncer_refused(method))
+            .map_err(|_| indexer_refused(method))
     }
 
-    fn refuse_syncer(&self, proof: Authenticated, method: &Nsid) -> Result<Member, XrpcError> {
-        Member::admit(proof, &self.index, &self.syncers).map_err(|_| syncer_refused(method))
+    fn refuse_indexer(&self, proof: Authenticated, method: &Nsid) -> Result<Member, XrpcError> {
+        Member::admit(proof, &self.index, &self.indexers).map_err(|_| indexer_refused(method))
     }
 
     pub(crate) async fn authenticate(
@@ -291,7 +291,7 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             .verify_service_jwt(&token, method.nsid())
             .await
             .map_err(map_verify_error)?;
-        self.refuse_syncer(proof, method.nsid())
+        self.refuse_indexer(proof, method.nsid())
     }
 
     pub(crate) async fn authenticate_for_repo(
@@ -307,8 +307,8 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             .await
             .map_err(map_verify_error)?;
         Member::admit_for_repo(proof, &self.index, repo).map_err(|refused| match refused {
-            SyncerRefused::Listed => syncer_refused(method.nsid()),
-            SyncerRefused::Unleased => reads::repo_not_found(),
+            IndexerRefused::Listed => indexer_refused(method.nsid()),
+            IndexerRefused::Unleased => reads::repo_not_found(),
         })
     }
 
@@ -332,7 +332,7 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         self.viewer_of(proof, method.nsid(), Some(repo))
     }
 
-    // a listed syncer gets in as a syncer here, where authenticate_for_repo turns it away
+    // a listed indexer gets in as an indexer here, where authenticate_for_repo turns it away
     pub(crate) async fn authenticate_reader_for_repo(
         &self,
         headers: &HeaderMap,
@@ -421,7 +421,7 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         let token = git_credential(headers)?;
         let method = Nsid::new_owned(PUSH_NSID).expect("Push NSID is always a valid NSID");
         let proof = self.verify_reusable(&token, &method, None).await?;
-        self.refuse_syncer(proof, &method)
+        self.refuse_indexer(proof, &method)
     }
 
     pub(crate) fn path_target(&self, owner: &OwnerDid, path: &ClonePath) -> GitTarget {
@@ -557,11 +557,11 @@ fn spindle_reads(method: &Nsid) -> bool {
 fn viewer_of_admitted(admitted: Admitted) -> Viewer {
     match admitted {
         Admitted::Member(member) => Viewer::member(member),
-        Admitted::Syncer(syncer) => Viewer::listed_syncer(syncer),
+        Admitted::Indexer(indexer) => Viewer::listed_indexer(indexer),
     }
 }
 
-pub(crate) fn syncer_refused(method: &Nsid) -> XrpcError {
+pub(crate) fn indexer_refused(method: &Nsid) -> XrpcError {
     XrpcError::auth_required(format!(
         "method binding mismatch: token isn't allowed to call {method}"
     ))
@@ -773,7 +773,7 @@ const fn route(
 
 use RouteKind::{Git, Lfs, Open, Read, Write, Ws};
 
-pub fn syncer_may_call(method: &str) -> bool {
+pub fn indexer_may_call(method: &str) -> bool {
     method != PUSH_NSID
         && ROUTES.iter().any(|route| {
             let read =

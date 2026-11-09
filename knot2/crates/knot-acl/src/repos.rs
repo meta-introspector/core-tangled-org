@@ -139,8 +139,8 @@ pub fn read_grant(index: &Index, repo: RepoDid, viewer: &Viewer) -> Resolved<Opt
 fn reads_private(index: &Index, repo: &RepoDid, viewer: &Viewer) -> bool {
     let member = match viewer.who() {
         Who::Anonymous => return false,
-        Who::Syncer(syncer, admitted, now) => {
-            return admitted == repo && index.lease_expiry(repo, syncer, *now).is_some();
+        Who::Indexer(indexer, admitted, now) => {
+            return admitted == repo && index.lease_expiry(repo, indexer, *now).is_some();
         }
         Who::Spindle(did) => {
             return matches!(index.spindle_of(repo), Resolved::Ready(Some(named)) if named == *did);

@@ -11,7 +11,7 @@ use tower::ServiceExt;
 
 use knot_record::chain;
 use knot_runtime::K256Signer;
-use knot_types::{AccountDid, HttpStatus, RepoDid, ServiceDid, Syncer, Syncers, UnixSeconds};
+use knot_types::{AccountDid, HttpStatus, Indexer, Indexers, RepoDid, ServiceDid, UnixSeconds};
 
 use crate::harness::{Actor, Harness, plc_signer, subject_dids};
 use crate::trace::{OperationIndex, Outcome, PrivateAudit, RoundNumber, Snapshot, Step, fnv1a};
@@ -19,7 +19,7 @@ use crate::workload::{
     Model, OpResult, RepoIndex, Rng, body_digest, enc, iso_utc, jwt_window, mint, nsid, repo_at,
 };
 
-pub(crate) const SYNCER_HOSTS: [&str; 2] = ["bobbin.nel.pet", "deliberi.nel.pet"];
+pub(crate) const INDEXER_HOSTS: [&str; 2] = ["bobbin.nel.pet", "deliberi.nel.pet"];
 pub(crate) const OPERATOR_HOST: &str = "operator.nel.pet";
 const ADMIN_DID: &str = "did:web:admin.nel.pet";
 const OPERATOR_DID: &str = "did:web:operator.nel.pet";
@@ -61,35 +61,35 @@ const BOBBIN_LIST: [&str; 14] = [
 const DELIBERI_LIST: [&str; 1] = [DESCRIBE_REPO];
 const SUBJECTS: usize = 8;
 
-fn syncer_list(index: usize) -> &'static [&'static str] {
+fn indexer_list(index: usize) -> &'static [&'static str] {
     match index {
         0 => &BOBBIN_LIST,
         _ => &DELIBERI_LIST,
     }
 }
 
-fn syncer_lists(index: usize, lxm: &str) -> bool {
-    syncer_list(index).contains(&lxm)
+fn indexer_lists(index: usize, lxm: &str) -> bool {
+    indexer_list(index).contains(&lxm)
 }
 
-fn syncer_did(index: usize) -> String {
-    format!("did:web:{}", SYNCER_HOSTS[index])
+fn indexer_did(index: usize) -> String {
+    format!("did:web:{}", INDEXER_HOSTS[index])
 }
 
-pub(crate) fn declared_syncers(actors: &[Actor]) -> Syncers {
+pub(crate) fn declared_indexers(actors: &[Actor]) -> Indexers {
     let declared = actors
         .iter()
         .enumerate()
         .map(|(index, actor)| {
-            let did = ServiceDid::new(actor.did.as_str()).expect("syncer did");
-            let lxm = syncer_list(index)
+            let did = ServiceDid::new(actor.did.as_str()).expect("indexer did");
+            let lxm = indexer_list(index)
                 .iter()
                 .map(|method| nsid(method))
                 .collect();
-            Syncer::new(did, lxm).expect("syncer lists a method")
+            Indexer::new(did, lxm).expect("indexer lists a method")
         })
         .collect();
-    Syncers::new(declared).expect("syncers are distinct")
+    Indexers::new(declared).expect("indexers are distinct")
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -99,7 +99,7 @@ pub(crate) enum Who {
     Operator,
     Subject(usize),
     Stranger(usize),
-    Syncer(usize),
+    Indexer(usize),
 }
 
 impl Who {
@@ -110,13 +110,13 @@ impl Who {
             Who::Operator => "operator".to_string(),
             Who::Subject(index) => format!("subject{index}"),
             Who::Stranger(index) => format!("stranger{index}"),
-            Who::Syncer(index) => format!("syncer{index}"),
+            Who::Indexer(index) => format!("indexer{index}"),
         }
     }
 
     fn account(self) -> Option<AccountDid> {
         match self {
-            Who::Anon | Who::Syncer(_) => None,
+            Who::Anon | Who::Indexer(_) => None,
             Who::Admin => Some(AccountDid::new(ADMIN_DID).expect("admin did")),
             Who::Operator => Some(AccountDid::new(OPERATOR_DID).expect("operator did")),
             Who::Subject(index) => Some(subject_dids()[index].clone()),
@@ -248,7 +248,7 @@ pub(crate) enum PrivateOp {
     Refresh {
         who: Who,
         repo: RepoIndex,
-        syncer: Option<usize>,
+        indexer: Option<usize>,
     },
     Spaces {
         who: Who,
@@ -261,13 +261,13 @@ pub(crate) fn lease_round(rng: &Rng, available: u32) -> Vec<PrivateOp> {
     let refreshers = [Who::Admin, Who::Operator]
         .into_iter()
         .chain((0..SUBJECTS).map(Who::Subject))
-        .chain([Who::Stranger(0), Who::Syncer(0)]);
+        .chain([Who::Stranger(0), Who::Indexer(0)]);
     let mut ops: Vec<PrivateOp> = refreshers
         .filter(|_| available > 0 && rng.chance(1, 2))
         .map(|who| PrivateOp::Refresh {
             who,
             repo: RepoIndex(rng.below(u64::from(available)) as usize),
-            syncer: match rng.below(3) {
+            indexer: match rng.below(3) {
                 2 => None,
                 index => Some(index as usize),
             },
@@ -295,10 +295,10 @@ pub(crate) fn watch_round(rng: &Rng, available: u32) -> Vec<PrivateOp> {
         PrivateOp::ListRepos,
         PrivateOp::Drain,
         PrivateOp::Spaces {
-            who: Who::Syncer(0),
+            who: Who::Indexer(0),
         },
         PrivateOp::Spaces {
-            who: Who::Syncer(1),
+            who: Who::Indexer(1),
         },
         PrivateOp::Spaces { who: Who::Admin },
         PrivateOp::Spaces { who: Who::Operator },
@@ -319,8 +319,8 @@ pub(crate) fn watch_round(rng: &Rng, available: u32) -> Vec<PrivateOp> {
                 0 => Who::Anon,
                 1 => Who::Operator,
                 2 | 3 => Who::Stranger(rng.below(4) as usize),
-                4..=6 => Who::Syncer(0),
-                _ => Who::Syncer(1),
+                4..=6 => Who::Indexer(0),
+                _ => Who::Indexer(1),
             };
             let route = Route::ALL[rng.below(Route::ALL.len() as u64) as usize];
             ops.push(PrivateOp::Read {
@@ -358,19 +358,19 @@ impl Model {
         self.private[repo] && self.is_member(who, repo) && !self.blocked.contains(who)
     }
 
-    // createRepo lists both syncers on every private repo, only the leases differ
+    // createRepo lists both indexers on every private repo, only the leases differ
     pub(crate) fn covered(&self) -> Vec<(usize, usize, i64)> {
         self.leases
             .iter()
             .filter(|((repo, _), lease)| self.private[*repo] && lease.expires > self.now())
-            .map(|((repo, syncer), lease)| (*repo, *syncer, lease.expires))
+            .map(|((repo, indexer), lease)| (*repo, *indexer, lease.expires))
             .collect()
     }
 
-    pub(crate) fn covers(&self, repo: usize, syncer: usize) -> bool {
+    pub(crate) fn covers(&self, repo: usize, indexer: usize) -> bool {
         self.covered()
             .iter()
-            .any(|(covered, by, _)| (*covered, *by) == (repo, syncer))
+            .any(|(covered, by, _)| (*covered, *by) == (repo, indexer))
     }
 
     fn spaces_of(&self, who: &AccountDid) -> Vec<usize> {
@@ -382,13 +382,13 @@ impl Model {
         }
     }
 
-    fn refresh(&mut self, repo: usize, syncer: usize) {
+    fn refresh(&mut self, repo: usize, indexer: usize) {
         let now = self.now();
         let fresh = Lease {
             renewed: now,
             expires: now + LEASE_TTL_SECS,
         };
-        match self.leases.get_mut(&(repo, syncer)) {
+        match self.leases.get_mut(&(repo, indexer)) {
             Some(held) if (0..RENEW_AFTER_SECS).contains(&(now - held.renewed)) => {}
             Some(held) => {
                 *held = Lease {
@@ -397,7 +397,7 @@ impl Model {
                 }
             }
             None => {
-                self.leases.insert((repo, syncer), fresh);
+                self.leases.insert((repo, indexer), fresh);
             }
         }
     }
@@ -413,10 +413,10 @@ impl Model {
 
     pub(crate) fn apply_private(&mut self, op: PrivateOp) {
         match op {
-            PrivateOp::Refresh { who, repo, syncer } => {
+            PrivateOp::Refresh { who, repo, indexer } => {
                 if self.refresh_answer(who, repo.0) == 200 {
-                    let syncers = syncer.map_or(0..SYNCER_HOSTS.len(), |one| one..one + 1);
-                    syncers.for_each(|syncer| self.refresh(repo.0, syncer));
+                    let indexers = indexer.map_or(0..INDEXER_HOSTS.len(), |one| one..one + 1);
+                    indexers.for_each(|indexer| self.refresh(repo.0, indexer));
                 }
             }
             PrivateOp::Read { .. }
@@ -429,9 +429,9 @@ impl Model {
     fn expect(&self, who: Who, repo: usize, route: Route) -> Expect {
         let private = self.private[repo];
         match who {
-            Who::Syncer(_) if !private => Expect::Served,
-            Who::Syncer(index) if !self.covers(repo, index) => Expect::Missing,
-            Who::Syncer(index) if !syncer_lists(index, route.lxm()) => Expect::Unauthorized,
+            Who::Indexer(_) if !private => Expect::Served,
+            Who::Indexer(index) if !self.covers(repo, index) => Expect::Missing,
+            Who::Indexer(index) if !indexer_lists(index, route.lxm()) => Expect::Unauthorized,
             Who::Anon if private => Expect::Missing,
             Who::Admin | Who::Operator | Who::Subject(_) | Who::Stranger(_) if private => {
                 let account = who.account().expect("accounts have dids");
@@ -589,8 +589,8 @@ fn token_for(
             let actor = &harness.strangers[index % harness.strangers.len()];
             Some(signed(&actor.signer, &actor.did))
         }
-        Who::Syncer(index) => {
-            let actor = &harness.syncers[index];
+        Who::Indexer(index) => {
+            let actor = &harness.indexers[index];
             Some(signed(&actor.signer, &actor.did))
         }
     }
@@ -639,11 +639,11 @@ pub(crate) async fn run(
             let expected = model.expect(who, repo.0, route);
             let private = model.private[repo.0];
             match expected {
-                // only a listed syncer gets a 401, anyone else would learn the repo exists
+                // only a listed indexer gets a 401, anyone else would learn the repo exists
                 Expect::Unauthorized => {
                     check(&mut audit, hidden.status == 401, || {
                         format!(
-                            "{label}: a method outside the syncer's entry answered {}, not 401",
+                            "{label}: a method outside the indexer's entry answered {}, not 401",
                             hidden.status
                         )
                     });
@@ -684,15 +684,15 @@ pub(crate) async fn run(
                     });
                 }
             }
-            if let Who::Syncer(_) = who {
+            if let Who::Indexer(_) = who {
                 if private && expected == Expect::Served {
-                    audit.syncer_allowed += 1;
+                    audit.indexer_allowed += 1;
                 }
                 if private && expected == Expect::Missing {
-                    audit.syncer_denied += 1;
+                    audit.indexer_denied += 1;
                 }
             }
-            if private && expected == Expect::Served && !matches!(who, Who::Syncer(_)) {
+            if private && expected == Expect::Served && !matches!(who, Who::Indexer(_)) {
                 audit.member_reads += 1;
             }
             let entitled = private && expected == Expect::Served;
@@ -709,12 +709,12 @@ pub(crate) async fn run(
             }
             served(route.step_name(), who, round, index, hidden.status, digest)
         }
-        PrivateOp::Refresh { who, repo, syncer } => {
+        PrivateOp::Refresh { who, repo, indexer } => {
             let token = token_for(harness, who, REFRESH_LEASE, round, slot);
             let uri = format!("/xrpc/{REFRESH_LEASE}");
             let mut input = serde_json::json!({ "repo": repo_at(repos, repo) });
-            if let Some(syncer) = syncer {
-                input["syncer"] = Value::String(syncer_did(syncer));
+            if let Some(indexer) = indexer {
+                input["indexer"] = Value::String(indexer_did(indexer));
             }
             let body = serde_json::to_vec(&input).expect("refresh input encodes");
             let answer = ask_with(harness, Method::POST, &uri, token.as_deref(), body).await;
@@ -818,13 +818,13 @@ fn check_spaces(
     let label = format!("{at}: listSpaces as {}", who.label());
     let wanted: Option<Vec<(String, Option<String>)>> = match who {
         Who::Anon => None,
-        Who::Syncer(_) if !model.private.contains(&true) => Some(Vec::new()),
-        Who::Syncer(index) if !syncer_lists(index, LIST_SPACES) => None,
-        Who::Syncer(index) => Some(
+        Who::Indexer(_) if !model.private.contains(&true) => Some(Vec::new()),
+        Who::Indexer(index) if !indexer_lists(index, LIST_SPACES) => None,
+        Who::Indexer(index) => Some(
             model
                 .covered()
                 .into_iter()
-                .filter(|(_, syncer, _)| *syncer == index)
+                .filter(|(_, indexer, _)| *indexer == index)
                 .map(|(repo, _, expiry)| {
                     let when = iso_utc(UnixSeconds::new(expiry));
                     (
@@ -877,9 +877,9 @@ fn check_spaces(
     check(audit, listed == wanted, || {
         format!("{label} lists {listed:?}, the model says {wanted:?}")
     });
-    if let Who::Syncer(_) = who {
-        audit.syncer_allowed += wanted.len();
-        audit.syncer_denied += model
+    if let Who::Indexer(_) = who {
+        audit.indexer_allowed += wanted.len();
+        audit.indexer_denied += model
             .private
             .iter()
             .filter(|private| **private)
@@ -1094,9 +1094,9 @@ pub(crate) fn compare_snapshot(
     let mut covered: Vec<(RepoDid, ServiceDid, UnixSeconds)> = model
         .covered()
         .into_iter()
-        .map(|(repo, syncer, expiry)| {
-            let syncer = ServiceDid::new(syncer_did(syncer)).expect("syncer did");
-            (repos[repo].clone(), syncer, UnixSeconds::new(expiry))
+        .map(|(repo, indexer, expiry)| {
+            let indexer = ServiceDid::new(indexer_did(indexer)).expect("indexer did");
+            (repos[repo].clone(), indexer, UnixSeconds::new(expiry))
         })
         .collect();
     covered.sort();
@@ -1104,7 +1104,7 @@ pub(crate) fn compare_snapshot(
         let held: Vec<_> = model
             .leases
             .iter()
-            .map(|((repo, syncer), lease)| (*repo, *syncer, lease.renewed, lease.expires))
+            .map(|((repo, indexer), lease)| (*repo, *indexer, lease.renewed, lease.expires))
             .collect();
         format!(
             "round {} at {}s: the index covers {:?}, the model says {covered:?} (leases {held:?}, private {:?})",
@@ -1132,9 +1132,9 @@ fn non_readers(harness: &Harness, model: &Model, repo: usize) -> Vec<Who> {
     }
     actors.extend(plain_outsider);
     actors.extend(blocked_member);
-    for syncer in 0..SYNCER_HOSTS.len() {
-        if !model.covers(repo, syncer) {
-            actors.push(Who::Syncer(syncer));
+    for indexer in 0..INDEXER_HOSTS.len() {
+        if !model.covers(repo, indexer) {
+            actors.push(Who::Indexer(indexer));
         }
     }
     actors

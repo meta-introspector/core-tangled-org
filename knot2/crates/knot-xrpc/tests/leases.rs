@@ -7,7 +7,7 @@ use tower::ServiceExt;
 
 use knot_git::{RefUpdate, Repo};
 use knot_index::{CoveredPairs, Index, Resolved};
-use knot_types::{AccountDid, RefName, RepoDid, ServiceDid, Syncers, UnixSeconds, Visibility};
+use knot_types::{AccountDid, Indexers, RefName, RepoDid, ServiceDid, UnixSeconds, Visibility};
 
 use common::{
     World, declared, ghost, git_router, knot_service_did, name_spindle, nsid, owner, post_as,
@@ -33,7 +33,7 @@ fn deliberi() -> ServiceDid {
 
 fn world() -> World {
     World::declaring(
-        Syncers::new(vec![
+        Indexers::new(vec![
             declared(common::bobbin().as_str(), &[DESCRIBE]),
             declared(DELIBERI, &[DESCRIBE]),
         ])
@@ -43,7 +43,7 @@ fn world() -> World {
 
 fn hidden_repo(world: &World) -> RepoDid {
     let hidden = world.fixture_repo("hidden", Visibility::Private);
-    world.list_default_syncers(&hidden);
+    world.list_default_indexers(&hidden);
     world.add_collaborator(&hidden, &helper(), &owner(), UnixSeconds::new(1_000));
     hidden
 }
@@ -61,11 +61,11 @@ async fn refresh(
     post_as(world, &nsid(REFRESH), actor, audience, input).await
 }
 
-fn expiry(world: &World, repo: &RepoDid, syncer: &ServiceDid) -> Option<UnixSeconds> {
+fn expiry(world: &World, repo: &RepoDid, indexer: &ServiceDid) -> Option<UnixSeconds> {
     world
         .state
         .index
-        .lease_expiry(repo, syncer, world.state.now())
+        .lease_expiry(repo, indexer, world.state.now())
 }
 
 fn leased(answer: &Value) -> Vec<&str> {
@@ -73,12 +73,12 @@ fn leased(answer: &Value) -> Vec<&str> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|lease| lease["syncer"].as_str().unwrap())
+        .map(|lease| lease["indexer"].as_str().unwrap())
         .collect()
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_owner_refreshes_every_syncer_on_the_list() {
+async fn the_owner_refreshes_every_indexer_on_the_list() {
     let world = world();
     let hidden = hidden_repo(&world);
 
@@ -98,11 +98,11 @@ async fn the_owner_refreshes_every_syncer_on_the_list() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_collaborator_refreshes_one_syncer_with_a_knot_token() {
+async fn a_collaborator_refreshes_one_indexer_with_a_knot_token() {
     let world = world();
     let hidden = hidden_repo(&world);
 
-    let input = json!({ "repo": hidden, "syncer": bobbin() });
+    let input = json!({ "repo": hidden, "indexer": bobbin() });
     let (status, answer) = refresh(&world, &helper(), &knot_service_did(), input).await;
 
     assert_eq!(status, StatusCode::OK, "{answer}");
@@ -112,11 +112,11 @@ async fn a_collaborator_refreshes_one_syncer_with_a_knot_token() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_syncer_off_the_list_gets_no_lease() {
+async fn an_indexer_off_the_list_gets_no_lease() {
     let world = world();
     let hidden = hidden_repo(&world);
 
-    let input = json!({ "repo": hidden, "syncer": "did:web:elsewhere.example" });
+    let input = json!({ "repo": hidden, "indexer": "did:web:elsewhere.example" });
     let (status, answer) = refresh(&world, &owner(), &repo_audience(&hidden), input).await;
 
     assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
@@ -127,7 +127,7 @@ async fn a_syncer_off_the_list_gets_no_lease() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn strangers_blocked_collaborators_spindles_and_syncers_get_no_lease() {
+async fn strangers_blocked_collaborators_spindles_and_indexers_get_no_lease() {
     let world = world();
     let hidden = hidden_repo(&world);
     let blocked = AccountDid::new("did:plc:blocked").unwrap();
@@ -168,7 +168,7 @@ async fn strangers_blocked_collaborators_spindles_and_syncers_get_no_lease() {
     assert_eq!(
         (status, &answer),
         (missing, &missing_answer),
-        "an unleased syncer gets what a missing repo gets"
+        "an unleased indexer gets what a missing repo gets"
     );
     let (status, answer) = refresh(
         &world,

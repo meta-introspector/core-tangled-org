@@ -40,8 +40,8 @@ fn shore() -> Shore {
     world.layout.create(&winkle).unwrap();
     world.layout.create(&limpet).unwrap();
     let both: [(&str, &[&str]); 2] = [(BOBBIN, &[DESCRIBE]), (DELIBERI, &[DESCRIBE])];
-    let mussel_list = world.list_syncers(&mussel, "nel", &both, 2);
-    world.list_syncers(&winkle, "olaren", &[(BOBBIN, &[DESCRIBE])], 3);
+    let mussel_list = world.list_indexers(&mussel, "nel", &both, 2);
+    world.list_indexers(&winkle, "olaren", &[(BOBBIN, &[DESCRIBE])], 3);
 
     let meta = Repo::open(&world.meta_path).unwrap();
     let store = CobStore::new(&meta);
@@ -82,7 +82,7 @@ fn ttl_from(seconds: i64) -> UnixSeconds {
 }
 
 #[test]
-fn a_listed_syncers_lease_covers_its_repo_until_it_expires() {
+fn a_listed_indexers_lease_covers_its_repo_until_it_expires() {
     let shore = shore();
     let index = ready(&shore);
     let mussel = repo_did("mussel");
@@ -133,7 +133,7 @@ fn the_ttl_comes_from_the_constructor() {
 }
 
 #[test]
-fn a_syncer_off_the_list_gets_no_lease() {
+fn an_indexer_off_the_list_gets_no_lease() {
     let shore = shore();
     let index = ready(&shore);
 
@@ -151,7 +151,7 @@ fn a_syncer_off_the_list_gets_no_lease() {
 }
 
 #[test]
-fn a_lease_stops_counting_once_its_syncer_leaves_the_list() {
+fn a_lease_stops_counting_once_its_indexer_leaves_the_list() {
     let shore = shore();
     let index = ready(&shore);
     let mussel = repo_did("mussel");
@@ -161,8 +161,8 @@ fn a_lease_stops_counting_once_its_syncer_leaves_the_list() {
     let (object, from) = shore.mussel_list;
     shore
         .world
-        .relist_syncers(&mussel, object, "nel", from, &[(DELIBERI, &[DESCRIBE])], 10);
-    index.refresh_syncers(&mussel).unwrap();
+        .relist_indexers(&mussel, object, "nel", from, &[(DELIBERI, &[DESCRIBE])], 10);
+    index.refresh_indexers(&mussel).unwrap();
 
     assert_eq!(index.lease_expiry(&mussel, &bobbin(), at(1_001)), None);
     assert_eq!(
@@ -327,7 +327,7 @@ fn leases_survive_a_dump_and_a_load_but_expired_ones_do_not() {
         vec![
             LeaseRecord {
                 repo: mussel,
-                syncer: bobbin(),
+                indexer: bobbin(),
                 expires_at: ttl_from(1_000),
                 renewed_at: at(1_000),
             },
@@ -343,7 +343,7 @@ fn leases_survive_a_dump_and_a_load_but_expired_ones_do_not() {
 }
 
 #[test]
-fn a_repo_whose_syncer_list_fails_to_load_does_not_stall_the_others() {
+fn a_repo_whose_indexer_list_fails_to_load_does_not_stall_the_others() {
     let shore = shore();
     let index = ready(&shore);
     let (mussel, winkle) = (repo_did("mussel"), repo_did("winkle"));
@@ -352,10 +352,10 @@ fn a_repo_whose_syncer_list_fails_to_load_does_not_stall_the_others() {
 
     shore
         .world
-        .list_syncers(&mussel, "nel", &[(BOBBIN, &[DESCRIBE])], 12);
+        .list_indexers(&mussel, "nel", &[(BOBBIN, &[DESCRIBE])], 12);
     assert!(
         index.refresh_collaborators(&mussel).is_err(),
-        "mussel has two syncer lists"
+        "mussel has two indexer lists"
     );
 
     let covered = covered(&index, at(1_001));

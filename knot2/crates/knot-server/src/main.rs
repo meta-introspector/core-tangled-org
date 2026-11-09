@@ -305,13 +305,15 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             .context("atproto.plc_directory isn't a valid PLC base URL")?,
     ));
     let admins: BTreeSet<_> = config.server.admins.iter().cloned().collect();
-    let syncers = config.syncers()?;
-    if let Some(method) = syncers
+    let indexers = config.indexers()?;
+    if let Some(method) = indexers
         .iter()
-        .flat_map(|syncer| syncer.lxm())
-        .find(|method| !knot_xrpc::syncer_may_call(method.as_str()))
+        .flat_map(|indexer| indexer.lxm())
+        .find(|method| !knot_xrpc::indexer_may_call(method.as_str()))
     {
-        anyhow::bail!("sync.syncers lists {method}, and a syncer may only be given read methods");
+        anyhow::bail!(
+            "sync.indexers lists {method}, and an indexer may only be given read methods"
+        );
     }
     let admission = config.acl.admission;
     let contribution_policy = config.repo.contribution_policy;
@@ -689,7 +691,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         catalog: Arc::clone(&catalog),
         rkeys: Default::default(),
         outbox,
-        syncers,
+        indexers,
         notify,
     });
     let ssh_state = Arc::new(

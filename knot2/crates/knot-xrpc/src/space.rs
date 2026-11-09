@@ -175,7 +175,7 @@ pub(crate) async fn list_spaces<H: HttpTransport, C: Clock>(
     let Some(account) = viewer.account() else {
         return Err(XrpcError::auth_required("listing spaces needs a login"));
     };
-    // a did on any syncer list gets only the syncer view, its own private repos are skipped
+    // a did on any indexer list gets only the indexer view, its own private repos are skipped
     let listing = state.index.repos_listing(account);
     let spaces = if listing.is_empty() {
         state
@@ -183,7 +183,7 @@ pub(crate) async fn list_spaces<H: HttpTransport, C: Clock>(
             .private_repos_of(account)
             .map(|repos| repos.into_iter().map(|repo| (repo, None)).collect())
     } else {
-        Resolved::Ready(syncer_spaces(&state, account, listing, method.nsid())?)
+        Resolved::Ready(indexer_spaces(&state, account, listing, method.nsid())?)
     };
     let Resolved::Ready(spaces) = spaces else {
         return Err(crate::reads::warming());
@@ -194,9 +194,9 @@ pub(crate) async fn list_spaces<H: HttpTransport, C: Clock>(
     )
 }
 
-fn syncer_spaces<H: HttpTransport, C: Clock>(
+fn indexer_spaces<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
-    syncer: &AccountDid,
+    indexer: &AccountDid,
     listing: Vec<RepoDid>,
     method: &Nsid,
 ) -> Result<Vec<(RepoDid, Option<UnixSeconds>)>, XrpcError> {
@@ -204,15 +204,15 @@ fn syncer_spaces<H: HttpTransport, C: Clock>(
         .into_iter()
         .filter(|repo| {
             matches!(
-                state.index.syncer_on(repo, syncer),
+                state.index.indexer_on(repo, indexer),
                 Resolved::Ready(Some(entry)) if entry.allows(method)
             )
         })
         .collect();
     if allowed.is_empty() {
-        return Err(crate::syncer_refused(method));
+        return Err(crate::indexer_refused(method));
     }
-    let leased = state.index.leases_of(&syncer.into(), state.now());
+    let leased = state.index.leases_of(&indexer.into(), state.now());
     Ok(leased
         .into_iter()
         .filter(|(repo, _)| allowed.contains(repo))

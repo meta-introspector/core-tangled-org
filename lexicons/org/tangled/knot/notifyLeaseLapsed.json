@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Notify a syncer that it can no longer read some private repos, because its lease on them ran out or a repo's owner took it off the repo's syncer list. It should drop its copies. Sent by the knot with reasonable effort. Service auth from the knot, addressed to the syncer.",
+      "description": "Notify an indexer that it can no longer read some private repos, because its lease on them ran out or a repo's owner took it off the repo's indexer list. It should drop its copies. Sent by the knot with reasonable effort. Service auth from the knot, addressed to the indexer.",
       "input": {
         "encoding": "application/json",
         "schema": {

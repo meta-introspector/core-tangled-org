@@ -34,12 +34,12 @@ async fn the_private_surface_never_leaks_across_seeds() {
         "no stranger observation was scanned"
     );
     assert!(
-        total(&runs, |run| run.audit.syncer_allowed) > 0,
-        "no syncer read of a private repo was allowed"
+        total(&runs, |run| run.audit.indexer_allowed) > 0,
+        "no indexer read of a private repo was allowed"
     );
     assert!(
-        total(&runs, |run| run.audit.syncer_denied) > 0,
-        "no syncer read of a private repo was denied"
+        total(&runs, |run| run.audit.indexer_denied) > 0,
+        "no indexer read of a private repo was denied"
     );
     assert!(
         total(&runs, |run| run.audit.member_reads) > 0,

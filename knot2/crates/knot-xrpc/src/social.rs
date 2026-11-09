@@ -13,9 +13,9 @@ use knot_cob::{
     Approved, ChangePayload, CobError, CobHome, CobStore, Materialized, Record, WriteContext,
 };
 use knot_cobs::{
-    Artifact, Comment, Creation, Editing, Erasure, LabelDef, LabelDefChange, Manifest,
-    ManifestChange, Opening, Patch, Reaction, SocialBody, SocialChange, SocialCob, SocialObject,
-    SyncerList, SyncerListChange, Ticket, TicketChange,
+    Artifact, Comment, Creation, Editing, Erasure, IndexerList, IndexerListChange, LabelDef,
+    LabelDefChange, Manifest, ManifestChange, Opening, Patch, Reaction, SocialBody, SocialChange,
+    SocialCob, SocialObject, Ticket, TicketChange,
 };
 use knot_git::{CommitRange, Repo};
 use knot_index::{Resolved, SocialEntry, SocialView};
@@ -24,6 +24,9 @@ use knot_record::artifact::{ArtifactBlob, ArtifactRecord, artifact_collection};
 use knot_record::chain::{self, RecordOp};
 use knot_record::comment::{
     COMMIT_EMBED_TYPE, CommentMarkup, CommentRecord, CommentRef, comment_collection,
+};
+use knot_record::indexers::{
+    INDEXERS_RKEY, IndexerEntry, IndexersRecord, indexers_collection, indexers_of,
 };
 use knot_record::label::{
     LabelColor, LabelDef as RecordLabelDef, LabelDefRecord, LabelName, LabelToken,
@@ -35,9 +38,6 @@ use knot_record::manifest::{
 };
 use knot_record::pull::{PatchRecord, PatchSource, patch_collection};
 use knot_record::reaction::{ReactionKind, ReactionRecord, reaction_collection};
-use knot_record::syncers::{
-    SYNCERS_RKEY, SyncerEntry, SyncersRecord, syncers_collection, syncers_of,
-};
 use knot_record::ticket::{
     MAX_ASSIGNEES, MarkdownBody, TargetBranch, TicketRecord, TicketState,
     TicketTitle as RecordTicketTitle, ticket_collection,
@@ -46,8 +46,8 @@ use knot_resource::StructureBytes;
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
     AccountDid, AtUri, Blocked, BranchName, ChangeId, CobId, ContributionPermission,
-    ContributionPolicy, Decision, MstKey, Oid, OwnerDid, RecordAddress, RecordBody, RecordCid,
-    RecordCollection, RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, SubjectNumber, Syncers,
+    ContributionPolicy, Decision, Indexers, MstKey, Oid, OwnerDid, RecordAddress, RecordBody,
+    RecordCid, RecordCollection, RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, SubjectNumber,
     Tid, TypeName, UnixMicros, UnixSeconds, Visibility,
 };
 use serde::de::DeserializeOwned;
@@ -1493,9 +1493,9 @@ pub(crate) async fn create_record<H: HttpTransport, C: Clock>(
         label_def_open(&state, &headers, &method, repo, rkey, record).await
     } else if collection == artifact_collection() {
         artifact_open(&state, &headers, &method, repo, record).await
-    } else if collection == syncers_collection() {
+    } else if collection == indexers_collection() {
         Err(XrpcError::invalid_request(
-            "a private repo already has its syncer list, edit it with putRecord",
+            "a private repo already has its indexer list, edit it with putRecord",
         ))
     } else if grant_of(&collection).is_some() {
         grant_open(&state, &headers, &method, repo, collection, rkey, record).await
@@ -2026,7 +2026,7 @@ fn noun_of(collection: &RecordCollection) -> &'static str {
         knot_record::grant::BLOCK_COLLECTION => "block",
         knot_record::manifest::MANIFEST_COLLECTION => "manifest",
         knot_record::artifact::ARTIFACT_COLLECTION => "artifact",
-        knot_record::syncers::SYNCERS_COLLECTION => "syncer list",
+        knot_record::indexers::INDEXERS_COLLECTION => "indexer list",
         _ => "record",
     }
 }
@@ -2198,8 +2198,8 @@ pub(crate) async fn put_record<H: HttpTransport, C: Clock>(
         knot_record::manifest::MANIFEST_COLLECTION => {
             manifest_put(&state, &headers, &method, swap, record).await
         }
-        knot_record::syncers::SYNCERS_COLLECTION => {
-            syncers_put(&state, &headers, &method, swap, record).await
+        knot_record::indexers::INDEXERS_COLLECTION => {
+            indexers_put(&state, &headers, &method, swap, record).await
         }
         knot_record::artifact::ARTIFACT_COLLECTION => Err(XrpcError::invalid_request(
             "an artifact is never edited; delete it and create a new one",
@@ -2407,8 +2407,8 @@ pub(crate) async fn delete_record<H: HttpTransport, C: Clock>(
         | knot_record::grant::BLOCK_COLLECTION => {
             grant_erase(&state, &headers, &method, swap).await
         }
-        knot_record::syncers::SYNCERS_COLLECTION => Err(XrpcError::invalid_request(
-            "a private repo always has a syncer list, put an empty one to remove every syncer",
+        knot_record::indexers::INDEXERS_COLLECTION => Err(XrpcError::invalid_request(
+            "a private repo always has an indexer list, put an empty one to remove every indexer",
         )),
         _ => Err(rejected_collection(&swap.collection)),
     }
@@ -2697,51 +2697,53 @@ async fn label_def_put<H: HttpTransport, C: Clock>(
     .await
 }
 
-fn syncers_address() -> RecordAddress {
+fn indexers_address() -> RecordAddress {
     RecordAddress::new(
-        syncers_collection(),
-        RecordRkey::new(SYNCERS_RKEY).expect("Syncers rkey is a valid record key"),
+        indexers_collection(),
+        RecordRkey::new(INDEXERS_RKEY).expect("Indexers rkey is a valid record key"),
     )
 }
 
-pub(crate) async fn open_syncers<H: HttpTransport, C: Clock>(
+pub(crate) async fn open_indexers<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     actor: AccountDid,
     viewer: &Viewer,
     repo: RepoDid,
     now: UnixSeconds,
 ) -> Result<(), XrpcError> {
-    let record = SyncersRecord::new(state.syncers.clone(), now, actor.clone())?.body()?;
+    let record = IndexersRecord::new(state.indexers.clone(), now, actor.clone())?.body()?;
     let session = creator_session(state, actor, viewer, repo.clone(), now).await?;
     open_at(
         state,
         session,
-        syncers_address(),
+        indexers_address(),
         None,
         record,
-        SyncerList,
+        IndexerList,
         |_, _| Ok(None),
     )
     .await?;
     let index = Arc::clone(&state.index);
     run_blocking(move || {
-        index.refresh_syncers(&repo).map_err(|error| {
+        index.refresh_indexers(&repo).map_err(|error| {
             XrpcError::internal(format!(
-                "repo {repo} has its syncer list but the index couldn't read it: {error}"
+                "repo {repo} has its indexer list but the index couldn't read it: {error}"
             ))
         })
     })
     .await
 }
 
-fn refresh_syncers<H: HttpTransport, C: Clock>(ledger: &Ledger<'_, H, C>) -> Result<(), XrpcError> {
+fn refresh_indexers<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+) -> Result<(), XrpcError> {
     ledger
         .state
         .index
-        .refresh_syncers(ledger.repo())
+        .refresh_indexers(ledger.repo())
         .map_err(|error| {
             XrpcError::internal(format!(
-                "repo {} wrote its syncer list but the index couldn't read it back: {error}",
+                "repo {} wrote its indexer list but the index couldn't read it back: {error}",
                 ledger.repo()
             ))
         })
@@ -2749,65 +2751,67 @@ fn refresh_syncers<H: HttpTransport, C: Clock>(ledger: &Ledger<'_, H, C>) -> Res
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SyncersDraft {
+struct IndexersDraft {
     #[serde(rename = "$type", default)]
     kind: Option<TypeName>,
-    syncers: Vec<SyncerEntry>,
+    #[serde(rename = "syncers")]
+    indexers: Vec<IndexerEntry>,
     #[serde(rename = "createdAt", default)]
     _created_at: Option<serde::de::IgnoredAny>,
     #[serde(rename = "x-tngl-editor", default)]
     _editor: Option<serde::de::IgnoredAny>,
 }
 
-fn listed_syncers(entries: Vec<SyncerEntry>) -> Result<Syncers, XrpcError> {
+fn listed_indexers(entries: Vec<IndexerEntry>) -> Result<Indexers, XrpcError> {
     let unread = entries
         .iter()
         .flat_map(|entry| &entry.lxm)
-        .find(|method| !crate::syncer_may_call(method.as_str()));
+        .find(|method| !crate::indexer_may_call(method.as_str()));
     if let Some(method) = unread {
         return Err(XrpcError::invalid_request(format!(
-            "syncers can only be given read methods, and {method} isn't one"
+            "indexers can only be given read methods, and {method} isn't one"
         )));
     }
-    syncers_of(entries).map_err(|error| XrpcError::invalid_request(error.to_string()))
+    indexers_of(entries).map_err(|error| XrpcError::invalid_request(error.to_string()))
 }
 
-async fn syncers_put<H: HttpTransport, C: Clock>(
+async fn indexers_put<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     headers: &HeaderMap,
     method: &crate::Method,
     swap: SwapInput,
     record: serde_json::Value,
 ) -> Result<Response, XrpcError> {
-    let collection = syncers_collection();
+    let collection = indexers_collection();
     let (repo, rkey, from) = swap.edit_of(&collection)?;
-    if rkey.as_str() != SYNCERS_RKEY {
+    if rkey.as_str() != INDEXERS_RKEY {
         return Err(XrpcError::invalid_request(format!(
-            "the syncer list's record key is `{SYNCERS_RKEY}`, not {rkey}"
+            "the indexer list's record key is `{INDEXERS_RKEY}`, not {rkey}"
         )));
     }
-    let draft = typed::<SyncersDraft>(record, &collection)?;
+    let draft = typed::<IndexersDraft>(record, &collection)?;
     kind_matches(draft.kind.as_ref(), &collection)?;
-    let syncers = listed_syncers(draft.syncers)?;
+    let indexers = listed_indexers(draft.indexers)?;
     let session = session(state, headers, method, repo).await?;
     settings_authority(session.permission)?;
     on_repo(state, session, move |ledger, cx| {
-        let address = syncers_address();
+        let address = indexers_address();
         let (object, live) = standing(ledger, &address)?;
-        let dropped = dropped_syncers(ledger, &syncers);
-        let record = SyncersRecord::new(syncers, live.created_at(), cx.actor().clone())?.body()?;
+        let dropped = dropped_indexers(ledger, &indexers);
+        let record =
+            IndexersRecord::new(indexers, live.created_at(), cx.actor().clone())?.body()?;
         let produces = record.cid();
         if live.version() == Some(produces) && from == produces {
             return Ok(wrote(ledger.repo(), &address, produces, &ledger.head()?));
         }
-        let change: SyncerListChange = SocialChange::Edit {
+        let change: IndexerListChange = SocialChange::Edit {
             editing: Editing {
                 author: cx.actor().clone(),
                 from,
                 produces,
                 edited_at: ledger.now,
             },
-            body: SyncerList,
+            body: IndexerList,
         };
         let (_, tip, head) = ledger.write(
             cx,
@@ -2819,11 +2823,11 @@ async fn syncers_put<H: HttpTransport, C: Clock>(
                 body: &record,
             },
         )?;
-        refresh_syncers(ledger)?;
-        for (syncer, leased) in dropped {
-            ledger.state.index.drop_lease(ledger.repo(), &syncer);
+        refresh_indexers(ledger)?;
+        for (indexer, leased) in dropped {
+            ledger.state.index.drop_lease(ledger.repo(), &indexer);
             if leased {
-                ledger.state.notify.dropped(&syncer, ledger.repo().clone());
+                ledger.state.notify.dropped(&indexer, ledger.repo().clone());
             }
         }
         Ok(wrote(ledger.repo(), &address, produces, &head).by(tip))
@@ -2831,22 +2835,22 @@ async fn syncers_put<H: HttpTransport, C: Clock>(
     .await
 }
 
-// read before the write because the index forgets dropped syncers after it
-fn dropped_syncers<H: HttpTransport, C: Clock>(
+// read before the write because the index forgets dropped indexers after it
+fn dropped_indexers<H: HttpTransport, C: Clock>(
     ledger: &Ledger<'_, H, C>,
-    kept: &Syncers,
+    kept: &Indexers,
 ) -> Vec<(ServiceDid, bool)> {
     let index = &ledger.state.index;
     index
-        .syncers_of(ledger.repo())
+        .indexers_of(ledger.repo())
         .ready_or_default()
         .iter()
-        .filter(|syncer| kept.get(&syncer.did().into()).is_none())
-        .map(|syncer| {
+        .filter(|indexer| kept.get(&indexer.did().into()).is_none())
+        .map(|indexer| {
             let leased = index
-                .lease_expiry(ledger.repo(), syncer.did(), ledger.now)
+                .lease_expiry(ledger.repo(), indexer.did(), ledger.now)
                 .is_some();
-            (syncer.did().clone(), leased)
+            (indexer.did().clone(), leased)
         })
         .collect()
 }
@@ -3197,7 +3201,7 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
     Ok(Json(written).into_response())
 }
 
-// has to run after the manifest write so the syncers hear the flip as a private write first
+// has to run after the manifest write so the indexers hear the flip as a private write first
 fn go_public<H: HttpTransport, C: Clock>(
     ledger: &Ledger<'_, H, C>,
     cx: &WriteContext<'_>,
@@ -3208,7 +3212,7 @@ fn go_public<H: HttpTransport, C: Clock>(
     let index = &ledger.state.index;
     let owner = ready(index.owner_of(repo), "registry")?
         .ok_or_else(|| XrpcError::not_found("no such repository on this knot"))?;
-    let listed = index.syncers_of(repo).ready_or_default();
+    let listed = index.indexers_of(repo).ready_or_default();
     crate::repos::publish_in_registry(meta, home, owner, repo, ledger.signer, ledger.now)?;
     index.refresh_registry().map_err(|error| {
         XrpcError::internal(format!(
@@ -3229,12 +3233,12 @@ fn go_public<H: HttpTransport, C: Clock>(
         let commit = chain::raw_commit_bytes(ledger.git, tip.git)?;
         feed.publish_sync(repo, &tip.rev, &commit, ledger.now);
     }
-    let address = syncers_address();
+    let address = indexers_address();
     let (object, live) = standing(ledger, &address)?;
     let from = live
         .version()
-        .ok_or_else(|| XrpcError::internal("The live syncer list is missing its version"))?;
-    let change: SyncerListChange = SocialChange::Erase {
+        .ok_or_else(|| XrpcError::internal("The live indexer list is missing its version"))?;
+    let change: IndexerListChange = SocialChange::Erase {
         erasure: Erasure {
             author: cx.actor().clone(),
             from,
@@ -3242,9 +3246,9 @@ fn go_public<H: HttpTransport, C: Clock>(
         },
     };
     ledger.write(cx, &address, change, Doing::Erase { object, from })?;
-    refresh_syncers(ledger)?;
-    for syncer in listed.iter() {
-        index.drop_lease(repo, syncer.did());
+    refresh_indexers(ledger)?;
+    for indexer in listed.iter() {
+        index.drop_lease(repo, indexer.did());
     }
     Ok(())
 }

@@ -3,15 +3,15 @@ use std::collections::HashSet;
 use crate::{AccountDid, Nsid, ServiceDid};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Syncer {
+pub struct Indexer {
     did: ServiceDid,
     lxm: Vec<Nsid>,
 }
 
-impl Syncer {
-    pub fn new(did: ServiceDid, lxm: Vec<Nsid>) -> Result<Self, SyncerError> {
+impl Indexer {
+    pub fn new(did: ServiceDid, lxm: Vec<Nsid>) -> Result<Self, IndexerError> {
         match lxm.is_empty() {
-            true => Err(SyncerError::NoMethods(did)),
+            true => Err(IndexerError::NoMethods(did)),
             false => Ok(Self { did, lxm }),
         }
     }
@@ -30,28 +30,28 @@ impl Syncer {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Syncers(Vec<Syncer>);
+pub struct Indexers(Vec<Indexer>);
 
-impl Syncers {
-    pub fn new(declared: Vec<Syncer>) -> Result<Self, SyncerError> {
+impl Indexers {
+    pub fn new(declared: Vec<Indexer>) -> Result<Self, IndexerError> {
         let mut seen = HashSet::new();
-        match declared.iter().find(|syncer| !seen.insert(&syncer.did)) {
-            Some(twice) => Err(SyncerError::Twice(twice.did.clone())),
+        match declared.iter().find(|indexer| !seen.insert(&indexer.did)) {
+            Some(twice) => Err(IndexerError::Twice(twice.did.clone())),
             None => Ok(Self(declared)),
         }
     }
 
-    pub fn iter(&self) -> impl Iterator<Item = &Syncer> {
+    pub fn iter(&self) -> impl Iterator<Item = &Indexer> {
         self.0.iter()
     }
 
-    pub fn get(&self, did: &AccountDid) -> Option<&Syncer> {
-        self.0.iter().find(|syncer| syncer.did.is(did))
+    pub fn get(&self, did: &AccountDid) -> Option<&Indexer> {
+        self.0.iter().find(|indexer| indexer.did.is(did))
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-pub enum SyncerError {
+pub enum IndexerError {
     #[error("{0} lists no methods")]
     NoMethods(ServiceDid),
     #[error("{0} is declared twice")]

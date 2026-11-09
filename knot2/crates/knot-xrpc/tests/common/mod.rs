@@ -211,9 +211,9 @@ use knot_runtime::{
 };
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
-    AccountDid, ActorId, AtUri, ContributionPolicy, Did, DidRkey, KnotHostname, KnotId,
+    AccountDid, ActorId, AtUri, ContributionPolicy, Did, DidRkey, Indexers, KnotHostname, KnotId,
     KnotServiceUrl, Nsid, ObjectFormat, Oid, OwnerDid, RecordAddress, RecordCid, RecordCollection,
-    RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, Syncers, UnixSeconds,
+    RecordRkey, RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
 };
 use knot_xrpc::{
     ArchiveLimit, Budgets, ByteLimits, CobLocks, GlobalQuota, LimitConfig, PerActorQuota,
@@ -245,9 +245,9 @@ pub fn nsid(name: &str) -> Nsid {
     Nsid::new_owned(name).expect("the xrpc method is an NSID")
 }
 
-pub fn declared(did: &str, lxm: &[&str]) -> knot_types::Syncer {
+pub fn declared(did: &str, lxm: &[&str]) -> knot_types::Indexer {
     let lxm = lxm.iter().map(|method| nsid(method)).collect();
-    knot_types::Syncer::new(knot_types::ServiceDid::new(did).unwrap(), lxm).unwrap()
+    knot_types::Indexer::new(knot_types::ServiceDid::new(did).unwrap(), lxm).unwrap()
 }
 
 pub fn bobbin() -> AccountDid {
@@ -276,7 +276,7 @@ pub fn ghost() -> RepoDid {
 
 pub fn world_declaring(lxm: &[&str]) -> World {
     let bobbin = declared(bobbin().as_str(), lxm);
-    World::declaring(Syncers::new(vec![bobbin]).unwrap())
+    World::declaring(Indexers::new(vec![bobbin]).unwrap())
 }
 
 pub fn bearer_headers(method: &Nsid, actor: &AccountDid, audience: &ServiceDid) -> HeaderMap {
@@ -500,7 +500,7 @@ struct WorldSetup {
     git_http: Option<Arc<dyn knot_runtime::HttpTransport>>,
     liar: Option<knot_xrpc::foster::LiarHydrant>,
     proxy_trust: knot_types::ProxyTrust,
-    syncers: Syncers,
+    indexers: Indexers,
 }
 
 impl Default for WorldSetup {
@@ -512,7 +512,7 @@ impl Default for WorldSetup {
             git_http: None,
             liar: None,
             proxy_trust: knot_types::ProxyTrust::default(),
-            syncers: Syncers::default(),
+            indexers: Indexers::default(),
         }
     }
 }
@@ -668,25 +668,25 @@ impl World {
         })
     }
 
-    pub fn declaring(syncers: Syncers) -> Self {
+    pub fn declaring(indexers: Indexers) -> Self {
         Self::tailored(WorldSetup {
-            syncers,
+            indexers,
             ..WorldSetup::default()
         })
     }
 
-    pub fn declaring_with_operator(syncers: Syncers) -> Self {
+    pub fn declaring_with_operator(indexers: Indexers) -> Self {
         Self::tailored(WorldSetup {
             admins: BTreeSet::from([fencer()]),
-            syncers,
+            indexers,
             ..WorldSetup::default()
         })
     }
 
-    pub fn declaring_administered(syncers: Syncers) -> Self {
+    pub fn declaring_administered(indexers: Indexers) -> Self {
         Self::tailored(WorldSetup {
             admins: BTreeSet::from([owner()]),
-            syncers,
+            indexers,
             ..WorldSetup::default()
         })
     }
@@ -724,7 +724,7 @@ impl World {
             git_http,
             liar,
             proxy_trust,
-            syncers,
+            indexers,
         } = setup;
         let dir = tempfile::tempdir().unwrap();
         let scan_path = dir.path().join("repos");
@@ -908,7 +908,7 @@ impl World {
             firehose,
             rkeys: Default::default(),
             outbox,
-            syncers,
+            indexers,
             notify,
         });
         // the runner lives like it does in the server, so wakes from tests are processed
@@ -973,24 +973,24 @@ impl World {
     }
 
     // the record createRepo writes, minus the chain
-    pub fn list_syncers(&self, repo: &RepoDid, syncers: &Syncers) {
-        use knot_cobs::{Creation, SocialChange, SyncerList, SyncerListCob};
-        use knot_record::syncers::{SYNCERS_RKEY, SyncersRecord, syncers_collection};
+    pub fn list_indexers(&self, repo: &RepoDid, indexers: &Indexers) {
+        use knot_cobs::{Creation, IndexerList, IndexerListCob, SocialChange};
+        use knot_record::indexers::{INDEXERS_RKEY, IndexersRecord, indexers_collection};
         use knot_types::{Blocked, ContributionPermission, RecordAddress, RepoRole, SubjectNumber};
 
         let at = UnixSeconds::new(1_000);
         let git = Repo::open(self.layout.repo_path(repo).unwrap()).unwrap();
         let store = CobStore::new(&git);
         let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
-        let body = SyncersRecord::new(syncers.clone(), at, owner())
+        let body = IndexersRecord::new(indexers.clone(), at, owner())
             .unwrap()
             .body()
             .unwrap();
-        let change: knot_cobs::SyncerListChange = SocialChange::Open {
+        let change: knot_cobs::IndexerListChange = SocialChange::Open {
             creation: Creation {
                 address: RecordAddress::new(
-                    syncers_collection(),
-                    RecordRkey::new(SYNCERS_RKEY).unwrap(),
+                    indexers_collection(),
+                    RecordRkey::new(INDEXERS_RKEY).unwrap(),
                 ),
                 author: owner(),
                 number: SubjectNumber::FIRST,
@@ -998,7 +998,7 @@ impl World {
                 created_at: at,
                 produces: body.cid(),
             },
-            body: SyncerList,
+            body: IndexerList,
         };
         let owner = owner();
         let cx = knot_cob::WriteContext::new(
@@ -1019,13 +1019,13 @@ impl World {
         )
         .unwrap();
         store
-            .create_approved::<SyncerListCob>(&CobHome::from(repo), &approved, &signer, at)
+            .create_approved::<IndexerListCob>(&CobHome::from(repo), &approved, &signer, at)
             .unwrap();
-        self.state.index.refresh_syncers(repo).unwrap();
+        self.state.index.refresh_indexers(repo).unwrap();
     }
 
-    pub fn list_default_syncers(&self, repo: &RepoDid) {
-        self.list_syncers(repo, &self.state.syncers.clone());
+    pub fn list_default_indexers(&self, repo: &RepoDid) {
+        self.list_indexers(repo, &self.state.indexers.clone());
     }
 
     pub fn register(&self, did: &RepoDid, name: &RepoName, rkey: &RepoRkey) {
@@ -1272,7 +1272,7 @@ fn did_doc(
             "type": "TangledKnot", "serviceEndpoint": knot}));
     }
     services.extend(extra.iter().map(|(id, endpoint)| {
-        serde_json::json!({ "id": id, "type": "TangledSyncer", "serviceEndpoint": endpoint })
+        serde_json::json!({ "id": id, "type": "TangledIndexer", "serviceEndpoint": endpoint })
     }));
     serde_json::json!({
         "id": did.as_str(),

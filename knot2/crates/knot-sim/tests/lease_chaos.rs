@@ -5,16 +5,18 @@ use std::path::Path;
 use std::time::Instant;
 
 use knot_cob::{Approved, CobHome, CobStore, Materialized, Record, WriteContext};
-use knot_cobs::{Creation, Registration, RegistryChange, SocialChange, SyncerList, SyncerListCob};
+use knot_cobs::{
+    Creation, IndexerList, IndexerListCob, Registration, RegistryChange, SocialChange,
+};
 use knot_git::{Layout, Repo};
 use knot_index::{Index, Resolved};
-use knot_record::syncers::{SYNCERS_RKEY, SyncersRecord, syncers_collection};
+use knot_record::indexers::{INDEXERS_RKEY, IndexersRecord, indexers_collection};
 use knot_runtime::Signer;
 use knot_secrets::MasterKey;
 use knot_types::{
-    AccountDid, Blocked, ContributionPermission, ContributionPolicy, KnotId, Nsid, OwnerDid,
-    RecordAddress, RecordRkey, RefName, RepoDid, RepoName, RepoRkey, RepoRole, ServiceDid,
-    SubjectNumber, Syncer, Syncers, UnixSeconds, Visibility,
+    AccountDid, Blocked, ContributionPermission, ContributionPolicy, Indexer, Indexers, KnotId,
+    Nsid, OwnerDid, RecordAddress, RecordRkey, RefName, RepoDid, RepoName, RepoRkey, RepoRole,
+    ServiceDid, SubjectNumber, UnixSeconds, Visibility,
 };
 
 const KNOT_HOST: &str = "knot.nel.pet";
@@ -44,16 +46,16 @@ fn bobbin() -> ServiceDid {
 fn list_bobbin(layout: &Layout, index: usize, signer: &dyn Signer) {
     let (owner, at) = (account(index), UnixSeconds::new(1));
     let describe = Nsid::new_owned("com.atproto.repo.describeRepo").unwrap();
-    let syncers = Syncers::new(vec![Syncer::new(bobbin(), vec![describe]).unwrap()]).unwrap();
-    let body = SyncersRecord::new(syncers, at, owner.clone())
+    let indexers = Indexers::new(vec![Indexer::new(bobbin(), vec![describe]).unwrap()]).unwrap();
+    let body = IndexersRecord::new(indexers, at, owner.clone())
         .unwrap()
         .body()
         .unwrap();
-    let change: knot_cobs::SyncerListChange = SocialChange::Open {
+    let change: knot_cobs::IndexerListChange = SocialChange::Open {
         creation: Creation {
             address: RecordAddress::new(
-                syncers_collection(),
-                RecordRkey::new(SYNCERS_RKEY).unwrap(),
+                indexers_collection(),
+                RecordRkey::new(INDEXERS_RKEY).unwrap(),
             ),
             author: owner.clone(),
             number: SubjectNumber::FIRST,
@@ -61,7 +63,7 @@ fn list_bobbin(layout: &Layout, index: usize, signer: &dyn Signer) {
             created_at: at,
             produces: body.cid(),
         },
-        body: SyncerList,
+        body: IndexerList,
     };
     let permission = ContributionPermission::new(
         Blocked::No,
@@ -76,7 +78,7 @@ fn list_bobbin(layout: &Layout, index: usize, signer: &dyn Signer) {
     };
     let git = layout.open(&repo(index)).unwrap();
     CobStore::new(&git)
-        .create_approved::<SyncerListCob>(
+        .create_approved::<IndexerListCob>(
             &CobHome::from(&repo(index)),
             &Approved::signed_by(&cx, materialized).unwrap(),
             signer,

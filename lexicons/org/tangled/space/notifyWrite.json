@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Notify a syncer that a private repo advanced. Carries the commit itself, so a syncer that is in step applies it without calling back. The knot sends it with reasonable effort, so a syncer that sees a gap in `prevRev` recovers through listRepoOps. Service auth from the knot, addressed to the syncer.",
+      "description": "Deliver a private repo commit to an indexer, best effort. Recover gaps in `prevRev` via `org.tangled.space.listRepoOps`. Service auth from the knot, addressed to the indexer.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -48,7 +48,7 @@
       "errors": [
         {
           "name": "SpaceNotFound",
-          "description": "The syncer doesn't follow this repo"
+          "description": "The indexer doesn't follow this repo"
         }
       ]
     },

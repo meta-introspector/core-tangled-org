@@ -13,13 +13,13 @@ pub mod chain;
 pub mod comment;
 pub mod git_refs;
 pub mod grant;
+pub mod indexers;
 pub mod label;
 pub mod manifest;
 pub mod mst;
 pub mod proof;
 pub mod pull;
 pub mod reaction;
-pub mod syncers;
 pub mod ticket;
 
 use crate::ticket::{MarkdownBody, TicketTitle};

@@ -135,10 +135,10 @@ pub enum AtprotoError {
     ReplayShareExhausted { issuer: AccountDid },
     #[error(transparent)]
     Identity(#[from] IdentityError),
-    #[error("{did} publishes no #tangled_syncer service endpoint")]
-    SyncerNotListening { did: knot_types::ServiceDid },
+    #[error("{did} publishes no #tangled_indexer service endpoint")]
+    IndexerNotListening { did: knot_types::ServiceDid },
     #[error("{did} answered a notification with HTTP {status}")]
-    SyncerRefused {
+    IndexerRefused {
         did: knot_types::ServiceDid,
         status: HttpStatus,
     },
@@ -178,7 +178,7 @@ impl AtprotoError {
             | AtprotoError::PlcSubmit { status, .. }
             | AtprotoError::PlcFetch { status, .. }
             | AtprotoError::PutRecord { status, .. }
-            | AtprotoError::SyncerRefused { status, .. }
+            | AtprotoError::IndexerRefused { status, .. }
             | AtprotoError::GetRecord { status, .. }
             | AtprotoError::NotifyEvent { status, .. } => status.is_transient(),
             _ => false,
@@ -201,8 +201,8 @@ impl AtprotoError {
             | AtprotoError::PlcFetch { .. }
             | AtprotoError::PutRecord { .. }
             | AtprotoError::GetRecord { .. }
-            | AtprotoError::SyncerNotListening { .. }
-            | AtprotoError::SyncerRefused { .. }
+            | AtprotoError::IndexerNotListening { .. }
+            | AtprotoError::IndexerRefused { .. }
             | AtprotoError::PointerEncode(_)
             | AtprotoError::MalformedReceipt(_)
             | AtprotoError::NotifyEvent { .. } => false,
@@ -528,21 +528,21 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         resolve::identity_from_document(did, &response.body)
     }
 
-    pub async fn notify_syncer(
+    pub async fn notify_indexer(
         &self,
         signer: &dyn knot_runtime::Signer,
         entropy: &dyn knot_runtime::Entropy,
-        syncer: &knot_types::ServiceDid,
+        indexer: &knot_types::ServiceDid,
         method: &Nsid,
         body: &serde_json::Value,
     ) -> Result<(), AtprotoError> {
         let Some(base) = self
-            .resolve_identity(&AccountDid::from(syncer))
+            .resolve_identity(&AccountDid::from(indexer))
             .await?
-            .syncer
+            .indexer
         else {
-            return Err(AtprotoError::SyncerNotListening {
-                did: syncer.clone(),
+            return Err(AtprotoError::IndexerNotListening {
+                did: indexer.clone(),
             });
         };
         let url = xrpc_url_at(&base, method)?;
@@ -555,15 +555,15 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
             &mut request,
             &PointerAuth {
                 issuer: &self.knot_did,
-                audience: syncer,
+                audience: indexer,
                 lxm: method,
                 now_unix: now,
             },
         )?;
         let response = self.http.execute(request).await?;
         if !response.status.is_success() {
-            return Err(AtprotoError::SyncerRefused {
-                did: syncer.clone(),
+            return Err(AtprotoError::IndexerRefused {
+                did: indexer.clone(),
                 status: HttpStatus::from(response.status),
             });
         }

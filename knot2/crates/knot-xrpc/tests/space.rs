@@ -18,7 +18,7 @@ fn repo(world: &World, name: &str, visibility: Visibility) -> RepoDid {
     let did = world.fixture_repo(name, visibility);
     enable_chain(world, &did);
     if visibility == Visibility::Private {
-        world.list_default_syncers(&did);
+        world.list_default_indexers(&did);
     }
     did
 }
@@ -237,7 +237,7 @@ async fn a_reader_who_cant_see_the_repo_gets_the_missing_repo_answer_byte_for_by
     for (who, reader) in [
         ("a stranger", Some(stranger())),
         ("an undeclared service", Some(deliberi)),
-        ("a listed syncer with no lease", Some(bobbin())),
+        ("a listed indexer with no lease", Some(bobbin())),
         ("anonymous", None),
     ] {
         assert_eq!(
@@ -283,7 +283,7 @@ async fn a_collaborator_lists_ops_and_a_public_repo_needs_no_login() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn list_spaces_for_a_syncer_carries_the_lease_expiry() {
+async fn list_spaces_for_an_indexer_carries_the_lease_expiry() {
     let world = world_declaring(&[SPACES]);
     let hidden = repo(&world, "hidden", Visibility::Private);
     repo(&world, "open", Visibility::Public);

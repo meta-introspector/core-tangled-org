@@ -259,11 +259,11 @@ fn read_repo(world: &World, name: &str, visibility: Visibility) -> RepoDid {
 }
 
 fn lease_bobbin(world: &World, repo: &RepoDid) {
-    let syncer = ServiceDid::from(bobbin());
+    let indexer = ServiceDid::from(bobbin());
     world
         .state
         .index
-        .refresh_lease(repo, &syncer, world.state.now());
+        .refresh_lease(repo, &indexer, world.state.now());
 }
 
 #[tokio::test]
@@ -306,15 +306,15 @@ async fn a_stranger_minting_a_spindle_read_for_a_private_repo_gets_the_missing_a
 }
 
 #[tokio::test]
-async fn a_listed_syncer_mints_a_spindle_read_only_while_it_holds_a_lease() {
+async fn a_listed_indexer_mints_a_spindle_read_only_while_it_holds_a_lease() {
     let world = world_declaring(&[DESCRIBE_REPO]);
     let hidden = read_repo(&world, "hidden", Visibility::Private);
-    world.list_default_syncers(&hidden);
+    world.list_default_indexers(&hidden);
 
     let before = asked_as_missing(
         &hidden,
         async |repo| mint_for(&world, repo, &bobbin(), &spindle(), GET_PIPELINE),
-        "a syncer with no lease",
+        "an indexer with no lease",
     )
     .await;
     assert_eq!(before.0, StatusCode::NOT_FOUND);
@@ -329,7 +329,7 @@ async fn a_listed_syncer_mints_a_spindle_read_only_while_it_holds_a_lease() {
 }
 
 #[tokio::test]
-async fn a_syncer_the_repo_doesnt_list_gets_no_lease_through_a_mint() {
+async fn an_indexer_the_repo_doesnt_list_gets_no_lease_through_a_mint() {
     let world = world_declaring(&[DESCRIBE_REPO]);
     let hidden = read_repo(&world, "hidden", Visibility::Private);
     lease_bobbin(&world, &hidden);
@@ -337,7 +337,7 @@ async fn a_syncer_the_repo_doesnt_list_gets_no_lease_through_a_mint() {
     let answer = asked_as_missing(
         &hidden,
         async |repo| mint_for(&world, repo, &bobbin(), &spindle(), GET_PIPELINE),
-        "a syncer off the list",
+        "an indexer off the list",
     )
     .await;
     assert_eq!(answer.0, StatusCode::NOT_FOUND);
@@ -361,7 +361,7 @@ async fn every_other_method_stays_push_gated_for_a_reader() {
     let world = world_declaring(&[DESCRIBE_REPO]);
     let open = read_repo(&world, "open", Visibility::Public);
     let hidden = read_repo(&world, "hidden", Visibility::Private);
-    world.list_default_syncers(&hidden);
+    world.list_default_indexers(&hidden);
     lease_bobbin(&world, &hidden);
 
     for lxm in [

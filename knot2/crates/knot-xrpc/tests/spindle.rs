@@ -3,7 +3,7 @@ mod common;
 use axum::Router;
 use axum::body::Body;
 use http::{HeaderMap, Request, StatusCode};
-use knot_types::{AccountDid, RepoDid, ServiceDid, Syncers, UnixSeconds, Visibility};
+use knot_types::{AccountDid, Indexers, RepoDid, ServiceDid, UnixSeconds, Visibility};
 use tower::ServiceExt;
 
 use common::{
@@ -192,12 +192,12 @@ async fn a_spindle_token_cant_push_or_write() {
 }
 
 #[tokio::test]
-async fn a_spindle_that_is_also_a_declared_syncer_keeps_both_rules() {
+async fn a_spindle_that_is_also_a_declared_indexer_keeps_both_rules() {
     let declared = declared(ci().as_str(), &[FETCH, LIST_REFS]);
-    let world = World::declaring(Syncers::new(vec![declared]).unwrap());
+    let world = World::declaring(Indexers::new(vec![declared]).unwrap());
     let named = world.fixture_repo("named", Visibility::Private);
     let leased = world.fixture_repo("leased", Visibility::Private);
-    world.list_default_syncers(&leased);
+    world.list_default_indexers(&leased);
     let router = git_router(&world);
     name_spindle(&world, &named, Some(&ci()));
 
@@ -209,11 +209,11 @@ async fn a_spindle_that_is_also_a_declared_syncer_keeps_both_rules() {
         "the owner reads, which refreshes nothing"
     );
     assert_ne!(fetch_as(&router, &leased, &ci()).await, StatusCode::OK);
-    let syncer = knot_types::ServiceDid::from(ci());
+    let indexer = knot_types::ServiceDid::from(ci());
     world
         .state
         .index
-        .refresh_lease(&leased, &syncer, world.state.now());
+        .refresh_lease(&leased, &indexer, world.state.now());
     assert_eq!(fetch_as(&router, &leased, &ci()).await, StatusCode::OK);
 }
 

@@ -310,7 +310,7 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         spindle,
     );
     registration.fostered = matches!(seeding, Seeding::Fostered { .. });
-    let lists_syncers = visibility == Visibility::Private && !registration.fostered;
+    let lists_indexers = visibility == Visibility::Private && !registration.fostered;
 
     let lfs_store = state.lfs.store().clone();
     let object_format = match (&seeding, &fork) {
@@ -497,8 +497,8 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
         feed.publish_sync(&repo_did, &chunk.rev, &chunk.commit, now);
         crate::social::open_manifest(state, actor.clone(), viewer, repo_did.clone(), manifest, now)
             .await?;
-        if lists_syncers {
-            crate::social::open_syncers(state, actor, viewer, repo_did.clone(), now).await?;
+        if lists_indexers {
+            crate::social::open_indexers(state, actor, viewer, repo_did.clone(), now).await?;
         }
         Ok(())
     }
@@ -735,7 +735,7 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
     };
     let repo_did = grant.into_repo();
     let feed = crate::firehose::feed_of(&state, &repo_did);
-    let listed = state.index.syncers_of(&repo_did).ready_or_default();
+    let listed = state.index.indexers_of(&repo_did).ready_or_default();
 
     let RepoRef { owner: did, rkey } = match state.index.ownership_of(&repo_did) {
         Resolved::Ready(Some(found)) => found,

@@ -24,8 +24,8 @@ use knot_runtime::{
 };
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
-    AccountDid, AdmissionPolicy, AuthorName, Email, KnotHostname, KnotId, KnotServiceUrl, Oid,
-    OwnerDid, RecordRkey, RefName, RepoDid, RepoName, RepoRkey, Syncers, UnixSeconds,
+    AccountDid, AdmissionPolicy, AuthorName, Email, Indexers, KnotHostname, KnotId, KnotServiceUrl,
+    Oid, OwnerDid, RecordRkey, RefName, RepoDid, RepoName, RepoRkey, UnixSeconds,
 };
 use knot_xrpc::{
     BlobReadBudget, BodyLimit, Budgets, ByteLimits, CobLocks, GlobalInflight, GlobalQuota,
@@ -44,7 +44,7 @@ const KNOT_HOST: &str = "knot.nel.pet";
 const ADMIN_HOST: &str = "admin.nel.pet";
 const OPERATOR_SEED: u64 = 2;
 const STRANGER_SEED_BASE: u64 = 1_000;
-const SYNCER_SEED_BASE: u64 = 2_000;
+const INDEXER_SEED_BASE: u64 = 2_000;
 const PDS_ENDPOINT: &str = "https://pds.nel.pet";
 pub(crate) const START_MICROS: u64 = 1_000_000_000;
 const CANARY_FLOOR_MICROS: u64 = 4_000_000_000_000_000;
@@ -154,7 +154,7 @@ pub(crate) struct Harness {
     pub admin: Actor,
     pub operator: Option<Actor>,
     pub strangers: Vec<Actor>,
-    pub syncers: Vec<Actor>,
+    pub indexers: Vec<Actor>,
     pub subjects: Vec<AccountDid>,
     pub seed_repo: RepoDid,
     pub social: Mutex<HashMap<RepoDid, SocialProgress>>,
@@ -193,11 +193,11 @@ impl Harness {
                 actor(&host, STRANGER_SEED_BASE + index as u64)
             })
             .collect();
-        let syncers: Vec<Actor> = match private {
-            true => crate::private::SYNCER_HOSTS
+        let indexers: Vec<Actor> = match private {
+            true => crate::private::INDEXER_HOSTS
                 .iter()
                 .enumerate()
-                .map(|(index, host)| actor(host, SYNCER_SEED_BASE + index as u64))
+                .map(|(index, host)| actor(host, INDEXER_SEED_BASE + index as u64))
                 .collect(),
             false => Vec::new(),
         };
@@ -228,7 +228,7 @@ impl Harness {
             )
         };
         let clock = Arc::new(ManualClock::new(UnixMicros::new(START_MICROS)));
-        let pubkeys = pubkey_map(&admin, operator.iter().chain(&strangers).chain(&syncers));
+        let pubkeys = pubkey_map(&admin, operator.iter().chain(&strangers).chain(&indexers));
         let faults = Arc::new(Faults::default());
         let plc = Url::parse("https://plc.directory/").expect("plc url");
         let responder = build_responder(
@@ -261,7 +261,7 @@ impl Harness {
             lfs,
             plc,
             did_document,
-            syncers: crate::private::declared_syncers(&syncers),
+            indexers: crate::private::declared_indexers(&indexers),
         });
         let options = maintenance_options();
 
@@ -277,7 +277,7 @@ impl Harness {
             admin,
             operator,
             strangers,
-            syncers,
+            indexers,
             subjects,
             seed_repo,
             social: Mutex::new(HashMap::new()),
@@ -412,7 +412,7 @@ impl Harness {
             lfs,
             plc,
             did_document,
-            syncers: Syncers::default(),
+            indexers: Indexers::default(),
         });
 
         let social: Mutex<HashMap<RepoDid, SocialProgress>> = Mutex::new(
@@ -441,7 +441,7 @@ impl Harness {
             admin,
             operator: None,
             strangers,
-            syncers: Vec::new(),
+            indexers: Vec::new(),
             subjects,
             seed_repo,
             social,
@@ -860,7 +860,7 @@ struct StateParts {
     lfs: knot_xrpc::LfsWeb,
     plc: Url,
     did_document: serde_json::Value,
-    syncers: Syncers,
+    indexers: Indexers,
 }
 
 type FakeState = Arc<XrpcState<FakeHttp<Responder>, Arc<ManualClock>>>;
@@ -884,7 +884,7 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
         lfs,
         plc,
         did_document,
-        syncers,
+        indexers,
     } = parts;
     let atproto = Arc::new(Atproto::new(
         FakeHttp::new(responder),
@@ -969,7 +969,7 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
         catalog: Arc::new(knot_messages::Catalog::defaults()),
         rkeys: Default::default(),
         outbox,
-        syncers,
+        indexers,
         notify: knot_xrpc::notify::NotifyQueue::channel().0,
     });
     let resolver = knot_pack::index_resolver(Arc::clone(&index));

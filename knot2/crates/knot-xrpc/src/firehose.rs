@@ -20,7 +20,7 @@ use knot_index::{PublicRepo, Resolved};
 use knot_record::chain::{self, CommitChunk, Emit, MAX_COMMIT_BLOCKS_BYTES, Op, blocks_bytes};
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
-    AccountDid, Datetime, KnotId, Oid, PushOption, PushOptions, RefName, RepoDid, Syncers,
+    AccountDid, Datetime, Indexers, KnotId, Oid, PushOption, PushOptions, RefName, RepoDid,
     UnixMicros, UnixSeconds, Visibility,
 };
 use serde::{Deserialize, Serialize};
@@ -85,7 +85,7 @@ pub trait Feed: Send + Sync {
     );
 
     // the caller reads the list before the delete because the index forgets it with the repo
-    fn publish_deleted(&self, did: &RepoDid, listed: &Syncers, now: UnixSeconds);
+    fn publish_deleted(&self, did: &RepoDid, listed: &Indexers, now: UnixSeconds);
 
     // counts as a publish because the tombstone goes on the firehose and answers getRepoStatus
     fn record_deletion(
@@ -127,7 +127,7 @@ impl<C: Clock> Feed for PublicFeed<C> {
         publish_push(&self.0, did, pusher, applied, options, signer, now);
     }
 
-    fn publish_deleted(&self, did: &RepoDid, _listed: &Syncers, now: UnixSeconds) {
+    fn publish_deleted(&self, did: &RepoDid, _listed: &Indexers, now: UnixSeconds) {
         publish_deleted(&self.0, did, now);
     }
 
@@ -165,7 +165,7 @@ impl Feed for PrivateFeed {
     ) {
     }
 
-    fn publish_deleted(&self, did: &RepoDid, listed: &Syncers, _now: UnixSeconds) {
+    fn publish_deleted(&self, did: &RepoDid, listed: &Indexers, _now: UnixSeconds) {
         self.0.space_deleted(did.clone(), listed);
     }
 
@@ -1972,7 +1972,7 @@ mod tests {
         let signer = knot_runtime::K256Signer::from_slice(&[7u8; 32]).unwrap();
         let now = UnixSeconds::new(1);
         feed.reserve_birth().announce(&did, now);
-        feed.publish_deleted(&did, &Syncers::default(), now);
+        feed.publish_deleted(&did, &Indexers::default(), now);
         feed.publish_sync(&did, &Tid::from_time(1, 0), &[], now);
         feed.publish_push(
             &did,

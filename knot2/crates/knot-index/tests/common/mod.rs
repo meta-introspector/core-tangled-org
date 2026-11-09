@@ -330,26 +330,26 @@ impl World {
             .unwrap();
     }
 
-    pub fn list_syncers(
+    pub fn list_indexers(
         &self,
         repo: &RepoDid,
         owner: &str,
-        syncers: &[(&str, &[&str])],
+        indexers: &[(&str, &[&str])],
         seconds: i64,
     ) -> (CobId, RecordCid) {
         let owner = acc(owner);
-        let body = syncers_body(&owner, syncers, seconds);
+        let body = indexers_body(&owner, indexers, seconds);
         let produces = body.cid();
-        let change: knot_cobs::SyncerListChange = contribution(
+        let change: knot_cobs::IndexerListChange = contribution(
             RecordAddress::new(
-                knot_record::syncers::syncers_collection(),
-                RecordRkey::new(knot_record::syncers::SYNCERS_RKEY).unwrap(),
+                knot_record::indexers::indexers_collection(),
+                RecordRkey::new(knot_record::indexers::INDEXERS_RKEY).unwrap(),
             ),
             &owner,
             1,
             None,
             produces,
-            knot_cobs::SyncerList,
+            knot_cobs::IndexerList,
             at(seconds),
         );
         let git = self
@@ -358,7 +358,7 @@ impl World {
             .unwrap_or_else(|_| self.layout.create(repo).unwrap());
         let cx = as_owner(&owner, repo);
         let object = CobStore::new(&git)
-            .create_approved::<knot_cobs::SyncerListCob>(
+            .create_approved::<knot_cobs::IndexerListCob>(
                 &CobHome::from(repo),
                 &Approved::signed_by(
                     &cx,
@@ -376,31 +376,31 @@ impl World {
         (object, produces)
     }
 
-    pub fn relist_syncers(
+    pub fn relist_indexers(
         &self,
         repo: &RepoDid,
         object: CobId,
         owner: &str,
         from: RecordCid,
-        syncers: &[(&str, &[&str])],
+        indexers: &[(&str, &[&str])],
         seconds: i64,
     ) -> RecordCid {
         let owner = acc(owner);
-        let body = syncers_body(&owner, syncers, seconds);
+        let body = indexers_body(&owner, indexers, seconds);
         let produces = body.cid();
-        let change: knot_cobs::SyncerListChange = knot_cobs::SocialChange::Edit {
+        let change: knot_cobs::IndexerListChange = knot_cobs::SocialChange::Edit {
             editing: Editing {
                 author: owner.clone(),
                 from,
                 produces,
                 edited_at: at(seconds),
             },
-            body: knot_cobs::SyncerList,
+            body: knot_cobs::IndexerList,
         };
         let git = self.layout.open(repo).unwrap();
         let cx = as_owner(&owner, repo);
         CobStore::new(&git)
-            .append_approved::<knot_cobs::SyncerListCob>(
+            .append_approved::<knot_cobs::IndexerListCob>(
                 &CobHome::from(repo),
                 object,
                 &Approved::signed_by(
@@ -648,10 +648,10 @@ impl World {
     }
 }
 
-fn syncers_body(owner: &AccountDid, syncers: &[(&str, &[&str])], seconds: i64) -> RecordBody {
-    let entries = syncers
+fn indexers_body(owner: &AccountDid, indexers: &[(&str, &[&str])], seconds: i64) -> RecordBody {
+    let entries = indexers
         .iter()
-        .map(|(did, lxm)| knot_record::syncers::SyncerEntry {
+        .map(|(did, lxm)| knot_record::indexers::IndexerEntry {
             did: knot_types::ServiceDid::new(*did).unwrap(),
             lxm: lxm
                 .iter()
@@ -659,8 +659,8 @@ fn syncers_body(owner: &AccountDid, syncers: &[(&str, &[&str])], seconds: i64) -
                 .collect(),
         })
         .collect();
-    let syncers = knot_record::syncers::syncers_of(entries).unwrap();
-    knot_record::syncers::SyncersRecord::new(syncers, at(seconds), owner.clone())
+    let indexers = knot_record::indexers::indexers_of(entries).unwrap();
+    knot_record::indexers::IndexersRecord::new(indexers, at(seconds), owner.clone())
         .unwrap()
         .body()
         .unwrap()

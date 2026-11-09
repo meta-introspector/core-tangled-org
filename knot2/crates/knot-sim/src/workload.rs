@@ -575,7 +575,7 @@ pub(crate) async fn execute(
                     model.advance(round.advance);
                     audit.lapses += before
                         .iter()
-                        .filter(|(repo, syncer, _)| !model.covers(*repo, *syncer))
+                        .filter(|(repo, indexer, _)| !model.covers(*repo, *indexer))
                         .count();
                 } else {
                     harness.advance(round.advance);

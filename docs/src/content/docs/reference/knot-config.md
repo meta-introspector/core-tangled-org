@@ -843,6 +843,15 @@ Operator contact email, served by `org.tangled.knot.describeKnot`.
 - Env var: `KNOT_CONTACT_EMAIL`
 - Default: required
 
+## `[sync]`
+
+### `sync.indexers`
+
+Default indexer list every new private repository starts with. Each entry has a unique `did` and a non-empty `lxm` list of read methods it may call, for example `{ did = "did:web:bobbin.example", lxm = ["com.atproto.sync.getRepo"] }`. The repository owner edits the list afterwards. JSON as an env var.
+
+- Env var: `KNOT_SYNC_INDEXERS`
+- Default: `[]`
+
 ## `[messages.*]`
 
 Text the knot sends to git clients. Placeholders in braces are filled in at runtime. Multi-line keys take a list of lines or one newline-separated string.

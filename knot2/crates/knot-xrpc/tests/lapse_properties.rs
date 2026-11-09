@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use knot_index::LeaseTtl;
-use knot_types::{Did, RepoDid, ServiceDid, Syncers, Visibility};
+use knot_types::{Did, Indexers, RepoDid, ServiceDid, Visibility};
 use knot_xrpc::notify::SweepMemory;
 use proptest::prelude::*;
 
@@ -22,7 +22,7 @@ static SWEEPS: AtomicUsize = AtomicUsize::new(0);
 static REPORTED: AtomicUsize = AtomicUsize::new(0);
 static QUIET_AFTER_COVERED: AtomicUsize = AtomicUsize::new(0);
 
-fn syncer(index: usize) -> ServiceDid {
+fn indexer(index: usize) -> ServiceDid {
     ServiceDid::new(format!("did:web:{}", HOSTS[index])).unwrap()
 }
 
@@ -36,7 +36,7 @@ enum Op {
 
 fn op() -> impl Strategy<Value = Op> {
     prop_oneof![
-        4 => (0usize..2, 0usize..2).prop_map(|(repo, syncer)| Op::Refresh(repo, syncer)),
+        4 => (0usize..2, 0usize..2).prop_map(|(repo, indexer)| Op::Refresh(repo, indexer)),
         3 => (0..STEPS.len()).prop_map(Op::Advance),
         5 => Just(Op::Sweep),
         1 => Just(Op::Restart),
@@ -73,21 +73,21 @@ impl Model {
     }
 }
 
-fn syncer_world() -> World {
+fn indexer_world() -> World {
     let declared = (0..HOSTS.len())
-        .map(|index| declared(syncer(index).as_str(), &[DESCRIBE]))
+        .map(|index| declared(indexer(index).as_str(), &[DESCRIBE]))
         .collect();
-    let world = World::declaring_administered(Syncers::new(declared).unwrap());
+    let world = World::declaring_administered(Indexers::new(declared).unwrap());
     for host in HOSTS {
         let did = Did::new_owned(format!("did:web:{host}")).unwrap();
-        world.publish_service(&did, "#tangled_syncer", &format!("https://{host}"));
+        world.publish_service(&did, "#tangled_indexer", &format!("https://{host}"));
     }
     world
 }
 
 fn private_repo(world: &World, name: &str) -> RepoDid {
     let repo = world.fixture_repo(name, Visibility::Private);
-    world.list_default_syncers(&repo);
+    world.list_default_indexers(&repo);
     repo
 }
 
@@ -97,7 +97,7 @@ async fn heard_since_last_fence(world: &World, fence: &RepoDid, round: usize) ->
         world
             .state
             .index
-            .refresh_lease(fence, &syncer(index), world.state.now());
+            .refresh_lease(fence, &indexer(index), world.state.now());
     }
     let path = world.layout.repo_path(fence).unwrap();
     let rkey = knot_types::RecordRkey::new(format!("fence{round}")).unwrap();
@@ -144,7 +144,7 @@ fn reported(heard: &[Sent], fence: &RepoDid) -> BTreeMap<usize, Vec<BTreeSet<Str
 }
 
 async fn drive(ops: Vec<Op>) {
-    let world = syncer_world();
+    let world = indexer_world();
     let repos = [private_repo(&world, "alpha"), private_repo(&world, "bravo")];
     let fence = private_repo(&world, "fence");
     let mut model = Model {
@@ -159,7 +159,7 @@ async fn drive(ops: Vec<Op>) {
                 world
                     .state
                     .index
-                    .refresh_lease(&repos[repo], &syncer(index), world.state.now());
+                    .refresh_lease(&repos[repo], &indexer(index), world.state.now());
                 model.refresh((repo, index));
             }
             Op::Advance(which) => {
@@ -181,7 +181,7 @@ async fn drive(ops: Vec<Op>) {
                 let got = reported(&heard, &fence);
                 assert_eq!(
                     got, expected,
-                    "step {step}: each pair's transition once, to its syncer"
+                    "step {step}: each pair's transition once, to its indexer"
                 );
                 SWEEPS.fetch_add(1, Ordering::SeqCst);
                 REPORTED.fetch_add(got.len(), Ordering::SeqCst);

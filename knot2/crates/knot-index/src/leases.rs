@@ -26,14 +26,14 @@ impl LeaseTtl {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoveredPairs {
     pub live: Vec<(RepoDid, ServiceDid, UnixSeconds)>,
-    // can't tell if these still count because their syncer list won't load
+    // can't tell if these still count because their indexer list won't load
     pub unknown: Vec<(RepoDid, ServiceDid)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LeaseRecord {
     pub repo: RepoDid,
-    pub syncer: ServiceDid,
+    pub indexer: ServiceDid,
     pub expires_at: UnixSeconds,
     pub renewed_at: UnixSeconds,
 }
@@ -128,7 +128,7 @@ impl ReadLeases {
             .for_each(|record| {
                 let pair = (
                     interner.intern_repo(&record.repo),
-                    interner.intern_account(&record.syncer.into()),
+                    interner.intern_account(&record.indexer.into()),
                 );
                 self.leases.upsert_sync(
                     pair,
@@ -150,17 +150,17 @@ impl ReadLeases {
             return None;
         }
         let mut records = Vec::new();
-        self.leases.iter_sync(|(repo, syncer), lease| {
+        self.leases.iter_sync(|(repo, indexer), lease| {
             records.push(LeaseRecord {
                 repo: interner.resolve_repo(*repo),
-                syncer: interner.resolve_account(*syncer).into(),
+                indexer: interner.resolve_account(*indexer).into(),
                 expires_at: lease.expires_at,
                 renewed_at: lease.renewed_at,
             });
             true
         });
         records
-            .sort_by(|left, right| (&left.repo, &left.syncer).cmp(&(&right.repo, &right.syncer)));
+            .sort_by(|left, right| (&left.repo, &left.indexer).cmp(&(&right.repo, &right.indexer)));
         Some(records)
     }
 

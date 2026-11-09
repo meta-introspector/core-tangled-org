@@ -1,13 +1,13 @@
 mod coverage;
 mod error;
 mod generation;
+mod indexer_lists;
 mod intern;
 mod leases;
 mod projections;
 mod readers;
 mod social;
 mod social_index;
-mod syncer_lists;
 
 pub use coverage::{Coverage, Resolved};
 pub use error::IndexError;
@@ -26,19 +26,19 @@ pub use knot_cobs::Entry;
 use knot_cobs::{BlocklistCob, CollaboratorsCob, MembersCob, RepoRef, RepoRegistryCob};
 use knot_git::{Layout, Repo};
 use knot_types::{
-    AccountDid, ClonePath, OfferedKey, OwnerDid, RepoDid, RepoPolicy, RepoRkey, ServiceDid, Syncer,
-    Syncers, UnixSeconds, Visibility,
+    AccountDid, ClonePath, Indexer, Indexers, OfferedKey, OwnerDid, RepoDid, RepoPolicy, RepoRkey,
+    ServiceDid, UnixSeconds, Visibility,
 };
 use tokio::sync::watch;
 
 use generation::Generations;
+use indexer_lists::IndexerLists;
 use intern::{Interner, RepoKey};
 use leases::ReadLeases;
 use projections::{
     CollaboratorsProjection, GrantSetProjection, KeyProjection, RegistryProjection, Touched,
 };
 use readers::Readers;
-use syncer_lists::SyncerLists;
 
 pub struct Answer<'a, S> {
     scope: S,
@@ -404,7 +404,7 @@ pub struct Index {
     social: Arc<social::SocialProjection>,
     keys: KeyProjection,
     leases: ReadLeases,
-    syncer_lists: SyncerLists,
+    indexer_lists: IndexerLists,
     readers: Readers,
     unreadable: scc::HashSet<RepoKey>,
     generations: Arc<Generations>,
@@ -427,7 +427,7 @@ impl Index {
             social: Arc::new(social::SocialProjection::new(config.social_residency)),
             keys: KeyProjection::new(config.key_budget),
             leases: ReadLeases::new(config.lease_ttl),
-            syncer_lists: SyncerLists::new(),
+            indexer_lists: IndexerLists::new(),
             readers: Readers::new(),
             unreadable: scc::HashSet::new(),
             generations: Arc::new(Generations::new()),
@@ -540,7 +540,7 @@ impl Index {
             if let Some(key) = self.interner.repo(repo) {
                 self.collaborators.drop_repo(key);
                 self.social.drop_repo(key);
-                self.syncer_lists.set(&self.interner, key, None);
+                self.indexer_lists.set(&self.interner, key, None);
                 self.leases.drop_repo(key);
                 self.readers.drop_repo(key);
                 self.unreadable.remove_sync(&key);
@@ -571,7 +571,7 @@ impl Index {
         let repo_key = self.interner.intern_repo(repo);
         let materialized = self
             .materialize_collaborators(repo, repo_key)
-            .and_then(|()| self.refresh_syncers(repo));
+            .and_then(|()| self.refresh_indexers(repo));
         match &materialized {
             Ok(()) => {
                 self.unreadable.remove_sync(&repo_key);
@@ -597,42 +597,42 @@ impl Index {
         });
     }
 
-    // unreadable means unknown, never the last list, because that one could still name a removed syncer
-    pub fn refresh_syncers(&self, repo: &RepoDid) -> Result<(), IndexError> {
+    // unreadable means unknown, never the last list, because that one could still name a removed indexer
+    pub fn refresh_indexers(&self, repo: &RepoDid) -> Result<(), IndexError> {
         let repo_key = self.interner.intern_repo(repo);
         let read = self
             .layout
             .open(repo)
             .map_err(IndexError::from)
-            .and_then(|git| syncer_lists::read_syncers(&git));
+            .and_then(|git| indexer_lists::read_indexers(&git));
         let (listed, result) = match read {
-            Ok(syncers) => (Some(syncers), Ok(())),
+            Ok(indexers) => (Some(indexers), Ok(())),
             Err(error) => {
                 let _ = self.unreadable.insert_sync(repo_key);
                 (None, Err(error))
             }
         };
-        self.syncer_lists.set(&self.interner, repo_key, listed);
+        self.indexer_lists.set(&self.interner, repo_key, listed);
         result
     }
 
-    pub fn syncers_of(&self, repo: &RepoDid) -> Resolved<Syncers> {
+    pub fn indexers_of(&self, repo: &RepoDid) -> Resolved<Indexers> {
         self.interner
             .repo(repo)
-            .and_then(|key| self.syncer_lists.get(key))
+            .and_then(|key| self.indexer_lists.get(key))
             .map_or(Resolved::Warming, Resolved::Ready)
     }
 
-    pub fn syncer_on(&self, repo: &RepoDid, did: &AccountDid) -> Resolved<Option<Syncer>> {
-        self.syncers_of(repo)
-            .map(|syncers| syncers.get(did).cloned())
+    pub fn indexer_on(&self, repo: &RepoDid, did: &AccountDid) -> Resolved<Option<Indexer>> {
+        self.indexers_of(repo)
+            .map(|indexers| indexers.get(did).cloned())
     }
 
     pub fn repos_listing(&self, did: &AccountDid) -> Vec<RepoDid> {
         let mut repos: Vec<RepoDid> = self
             .interner
             .account(did)
-            .map(|key| self.syncer_lists.repos_listing(key))
+            .map(|key| self.indexer_lists.repos_listing(key))
             .unwrap_or_default()
             .into_iter()
             .map(|repo| self.interner.resolve_repo(repo))
@@ -795,36 +795,36 @@ impl Index {
     pub fn refresh_lease(
         &self,
         repo: &RepoDid,
-        syncer: &ServiceDid,
+        indexer: &ServiceDid,
         now: UnixSeconds,
     ) -> Option<UnixSeconds> {
         let listed = matches!(
-            self.syncer_on(repo, &AccountDid::from(syncer)),
+            self.indexer_on(repo, &AccountDid::from(indexer)),
             Resolved::Ready(Some(_))
         );
-        listed.then(|| self.leases.refresh(self.pair(repo, syncer), now))
+        listed.then(|| self.leases.refresh(self.pair(repo, indexer), now))
     }
 
-    pub fn drop_lease(&self, repo: &RepoDid, syncer: &ServiceDid) -> bool {
-        self.leases.drop_pair(self.pair(repo, syncer))
+    pub fn drop_lease(&self, repo: &RepoDid, indexer: &ServiceDid) -> bool {
+        self.leases.drop_pair(self.pair(repo, indexer))
     }
 
     pub fn lease_expiry(
         &self,
         repo: &RepoDid,
-        syncer: &ServiceDid,
+        indexer: &ServiceDid,
         now: UnixSeconds,
     ) -> Option<UnixSeconds> {
         let listed = matches!(
-            self.syncer_on(repo, &AccountDid::from(syncer)),
+            self.indexer_on(repo, &AccountDid::from(indexer)),
             Resolved::Ready(Some(_))
         );
-        let (repo_key, syncer_key) = (
+        let (repo_key, indexer_key) = (
             self.interner.repo(repo)?,
-            self.interner.account(&syncer.into())?,
+            self.interner.account(&indexer.into())?,
         );
         self.leases
-            .expiry((repo_key, syncer_key))
+            .expiry((repo_key, indexer_key))
             .filter(|expiry| listed && *expiry > now)
     }
 
@@ -834,17 +834,17 @@ impl Index {
         }
         let mut live = Vec::new();
         let mut unknown = Vec::new();
-        for ((repo, syncer), expiry) in self.leases.live(now) {
+        for ((repo, indexer), expiry) in self.leases.live(now) {
             let repo = self.interner.resolve_repo(repo);
-            let syncer = self.interner.resolve_account(syncer);
+            let indexer = self.interner.resolve_account(indexer);
             if self.visibility_of(&repo) != Resolved::Ready(Some(Visibility::Private)) {
                 continue;
             }
-            match self.syncer_on(&repo, &syncer) {
-                Resolved::Ready(Some(_)) => live.push((repo, syncer.into(), expiry)),
+            match self.indexer_on(&repo, &indexer) {
+                Resolved::Ready(Some(_)) => live.push((repo, indexer.into(), expiry)),
                 Resolved::Ready(None) => {}
                 Resolved::Warming if self.unreadable_repo(&repo) => {
-                    unknown.push((repo, syncer.into()));
+                    unknown.push((repo, indexer.into()));
                 }
                 Resolved::Warming => return Resolved::Warming,
             }
@@ -854,11 +854,11 @@ impl Index {
         Resolved::Ready(CoveredPairs { live, unknown })
     }
 
-    pub fn leases_of(&self, syncer: &ServiceDid, now: UnixSeconds) -> Vec<(RepoDid, UnixSeconds)> {
-        self.repos_listing(&syncer.into())
+    pub fn leases_of(&self, indexer: &ServiceDid, now: UnixSeconds) -> Vec<(RepoDid, UnixSeconds)> {
+        self.repos_listing(&indexer.into())
             .into_iter()
             .filter_map(|repo| {
-                let expiry = self.lease_expiry(&repo, syncer, now)?;
+                let expiry = self.lease_expiry(&repo, indexer, now)?;
                 Some((repo, expiry))
             })
             .collect()
@@ -893,10 +893,10 @@ impl Index {
         Resolved::Ready(repos)
     }
 
-    fn pair(&self, repo: &RepoDid, syncer: &ServiceDid) -> leases::Pair {
+    fn pair(&self, repo: &RepoDid, indexer: &ServiceDid) -> leases::Pair {
         (
             self.interner.intern_repo(repo),
-            self.interner.intern_account(&syncer.into()),
+            self.interner.intern_account(&indexer.into()),
         )
     }
 

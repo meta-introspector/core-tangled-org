@@ -8,9 +8,9 @@ use base64::Engine;
 use confique::Config;
 use knot_runtime::HttpLimits;
 use knot_types::{
-    AccountDid, AdmissionPolicy, AppviewEndpoint, BranchName, ContributionPolicy, KnotHostname,
-    KnotServiceUrl, Nsid, ObjectFormat, ServiceDid, Syncer, SyncerError, Syncers, TrustedProxies,
-    comma_separated,
+    AccountDid, AdmissionPolicy, AppviewEndpoint, BranchName, ContributionPolicy, Indexer,
+    IndexerError, Indexers, KnotHostname, KnotServiceUrl, Nsid, ObjectFormat, ServiceDid,
+    TrustedProxies, comma_separated,
 };
 use serde::Deserialize;
 use url::Url;
@@ -195,17 +195,17 @@ pub struct RepoConfig {
 
 #[derive(Debug, Config)]
 pub struct SyncConfig {
-    /// The syncer list every new private repo starts with, each a `did` and the
+    /// The indexer list every new private repo starts with, each a `did` and the
     /// read methods it may call, for example
     /// `{ did = "did:web:bobbin.example", lxm = ["com.atproto.sync.getRepo"] }`.
-    /// The repo's owner edits the list after that, and every syncer on a repo's
+    /// The repo's owner edits the list after that, and every indexer on a repo's
     /// list hears its notices. The env var takes the same list as JSON.
-    #[config(env = "KNOT_SYNC_SYNCERS", parse_env = parse_syncers, default = [])]
-    pub syncers: Vec<SyncerConfig>,
+    #[config(env = "KNOT_SYNC_INDEXERS", parse_env = parse_indexers, default = [])]
+    pub indexers: Vec<IndexerConfig>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct SyncerConfig {
+pub struct IndexerConfig {
     pub did: ServiceDid,
     pub lxm: Vec<Nsid>,
 }
@@ -614,18 +614,18 @@ fn parse_admins(raw: &str) -> Result<Vec<AccountDid>, knot_types::ParseError> {
         .collect()
 }
 
-fn parse_syncers(raw: &str) -> Result<Vec<SyncerConfig>, serde_json::Error> {
+fn parse_indexers(raw: &str) -> Result<Vec<IndexerConfig>, serde_json::Error> {
     serde_json::from_str(raw)
 }
 
 impl KnotConfig {
-    pub fn syncers(&self) -> Result<Syncers, SyncerError> {
+    pub fn indexers(&self) -> Result<Indexers, IndexerError> {
         self.sync
-            .syncers
+            .indexers
             .iter()
-            .map(|syncer| Syncer::new(syncer.did.clone(), syncer.lxm.clone()))
+            .map(|indexer| Indexer::new(indexer.did.clone(), indexer.lxm.clone()))
             .collect::<Result<_, _>>()
-            .and_then(Syncers::new)
+            .and_then(Indexers::new)
     }
 
     pub fn tls_enabled(&self) -> bool {
@@ -1022,9 +1022,9 @@ impl KnotConfig {
                 self.xrpc.trusted_proxy_header.is_some() || self.xrpc.trusted_proxies.is_empty(),
                 "xrpc.trusted_proxies needs xrpc.trusted_proxy_header, the header the knot honors from those addresses",
             ),
-            self.syncers()
+            self.indexers()
                 .err()
-                .map(|error| format!("sync.syncers: {error}")),
+                .map(|error| format!("sync.indexers: {error}")),
             self.acl
                 .legacy_admin_secret_env
                 .as_deref()
@@ -1581,13 +1581,13 @@ mod tests {
                 email: "knot@nel.pet".to_string(),
             },
             sync: SyncConfig {
-                syncers: Vec::new(),
+                indexers: Vec::new(),
             },
         }
     }
 
-    fn syncer(did: &str, lxm: &[&str]) -> SyncerConfig {
-        SyncerConfig {
+    fn indexer(did: &str, lxm: &[&str]) -> IndexerConfig {
+        IndexerConfig {
             did: ServiceDid::new(did).unwrap(),
             lxm: lxm
                 .iter()
@@ -1652,9 +1652,9 @@ mod tests {
                 false,
             ),
             (
-                "a_declared_syncer",
+                "a_declared_indexer",
                 |config| {
-                    config.sync.syncers = vec![syncer(
+                    config.sync.indexers = vec![indexer(
                         "did:web:bobbin.example",
                         &["com.atproto.sync.getRepo"],
                     )]
@@ -2020,16 +2020,16 @@ mod tests {
                 "social.foster_boot_width must be between 1 and",
             ),
             (
-                "a_syncer_with_no_methods",
-                |config| config.sync.syncers = vec![syncer("did:web:bobbin.example", &[])],
+                "an_indexer_with_no_methods",
+                |config| config.sync.indexers = vec![indexer("did:web:bobbin.example", &[])],
                 "lists no methods",
             ),
             (
-                "a_syncer_declared_twice",
+                "an_indexer_declared_twice",
                 |config| {
-                    config.sync.syncers = vec![
-                        syncer("did:web:bobbin.example", &["com.atproto.sync.getRepo"]),
-                        syncer("did:web:bobbin.example", &["com.atproto.sync.listRepos"]),
+                    config.sync.indexers = vec![
+                        indexer("did:web:bobbin.example", &["com.atproto.sync.getRepo"]),
+                        indexer("did:web:bobbin.example", &["com.atproto.sync.listRepos"]),
                     ]
                 },
                 "is declared twice",
@@ -2101,35 +2101,36 @@ mod tests {
     }
 
     #[test]
-    fn syncers_parse_from_json_env() {
-        let parsed = parse_syncers(
+    fn indexers_parse_from_json_env() {
+        let parsed = parse_indexers(
             r#"[{ "did": "did:web:bobbin.example", "lxm": ["com.atproto.sync.getRepo"] }]"#,
         )
         .unwrap();
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].lxm[0].as_str(), "com.atproto.sync.getRepo");
-        assert!(parse_syncers("did:web:bobbin.example").is_err());
+        assert!(parse_indexers("did:web:bobbin.example").is_err());
         assert!(
-            parse_syncers(r#"[{ "did": "bobbin", "lxm": ["com.atproto.sync.getRepo"] }]"#).is_err()
+            parse_indexers(r#"[{ "did": "bobbin", "lxm": ["com.atproto.sync.getRepo"] }]"#)
+                .is_err()
         );
         assert!(
-            parse_syncers(r#"[{ "did": "did:web:bobbin.example", "lxm": ["getRepo"] }]"#).is_err()
+            parse_indexers(r#"[{ "did": "did:web:bobbin.example", "lxm": ["getRepo"] }]"#).is_err()
         );
     }
 
     #[test]
-    fn declared_syncers_resolve_by_did() {
+    fn declared_indexers_resolve_by_did() {
         let mut config = sample();
-        config.sync.syncers = vec![syncer(
+        config.sync.indexers = vec![indexer(
             "did:web:bobbin.example",
             &["com.atproto.sync.getRepo"],
         )];
-        let syncers = config.syncers().unwrap();
+        let indexers = config.indexers().unwrap();
         let bobbin = AccountDid::new("did:web:bobbin.example").unwrap();
         let method = knot_types::Nsid::new_owned("com.atproto.sync.getRepo").unwrap();
-        assert!(syncers.get(&bobbin).unwrap().allows(&method));
+        assert!(indexers.get(&bobbin).unwrap().allows(&method));
         assert!(
-            syncers
+            indexers
                 .get(&AccountDid::new("did:plc:nel").unwrap())
                 .is_none()
         );

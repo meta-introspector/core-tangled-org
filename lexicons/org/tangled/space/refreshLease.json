@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Refresh the leases that let a private repo's syncers read it. Only the repo's owner or a collaborator may refresh, and reads or pushes never do. Service auth addressed to the repo or to the knot.",
+      "description": "Refresh the leases that let a private repo's indexers read it. Only the repo's owner or a collaborator may refresh, and reads or pushes never do. Service auth addressed to the repo or to the knot.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -18,10 +18,10 @@
               "format": "did",
               "description": "Private repo DID."
             },
-            "syncer": {
+            "indexer": {
               "type": "string",
               "format": "did",
-              "description": "One syncer on the repo's list. Left out, every syncer on the list is refreshed."
+              "description": "One indexer on the repo's list. Left out, every indexer on the list is refreshed."
             }
           }
         }
@@ -48,18 +48,18 @@
     "lease": {
       "type": "object",
       "required": [
-        "syncer",
+        "indexer",
         "expiresAt"
       ],
       "properties": {
-        "syncer": {
+        "indexer": {
           "type": "string",
           "format": "did"
         },
         "expiresAt": {
           "type": "string",
           "format": "datetime",
-          "description": "When this syncer's lease on the repo lapses unless it's refreshed again."
+          "description": "When this lease expires unless refreshed."
         }
       }
     }

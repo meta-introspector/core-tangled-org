@@ -1,6 +1,6 @@
 use knot_atproto::Authenticated;
 use knot_index::{Index, Resolved};
-use knot_types::{AccountDid, Nsid, OfferedKey, RepoDid, ServiceDid, Syncers, UnixSeconds};
+use knot_types::{AccountDid, Indexers, Nsid, OfferedKey, RepoDid, ServiceDid, UnixSeconds};
 
 // only a verified jwt or an ssh login makes one and never a bare did
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -13,7 +13,7 @@ pub(crate) enum Who {
     // a key only proves possession and anyone can publish it so each repo decides who it means
     Key(OfferedKey, UnixSeconds),
     // only reads the repo that listed it, and never as a member there
-    Syncer(ServiceDid, RepoDid, UnixSeconds),
+    Indexer(ServiceDid, RepoDid, UnixSeconds),
     // reads only the repo whose manifest names it and needs no lease
     Spindle(ServiceDid),
 }
@@ -37,12 +37,12 @@ impl Viewer {
         Self(Who::Account(member.0.into_did(), verified_at))
     }
 
-    pub fn listed_syncer(syncer: ListedSyncer) -> Self {
-        let service = ServiceDid::from(syncer.proof.did());
-        Self(Who::Syncer(
+    pub fn listed_indexer(indexer: ListedIndexer) -> Self {
+        let service = ServiceDid::from(indexer.proof.did());
+        Self(Who::Indexer(
             service,
-            syncer.repo,
-            syncer.proof.verified_at(),
+            indexer.repo,
+            indexer.proof.verified_at(),
         ))
     }
 
@@ -53,7 +53,7 @@ impl Viewer {
     pub fn account(&self) -> Option<&AccountDid> {
         match &self.0 {
             Who::Account(account, _) => Some(account),
-            Who::Anonymous | Who::Key(..) | Who::Syncer(..) | Who::Spindle(..) => None,
+            Who::Anonymous | Who::Key(..) | Who::Indexer(..) | Who::Spindle(..) => None,
         }
     }
 
@@ -100,12 +100,12 @@ impl Member {
     pub fn admit(
         proof: Authenticated,
         index: &Index,
-        defaults: &Syncers,
-    ) -> Result<Self, SyncerRefused> {
-        let syncer =
+        defaults: &Indexers,
+    ) -> Result<Self, IndexerRefused> {
+        let indexer =
             defaults.get(proof.did()).is_some() || !index.repos_listing(proof.did()).is_empty();
-        if syncer {
-            Err(SyncerRefused::Listed)
+        if indexer {
+            Err(IndexerRefused::Listed)
         } else {
             Ok(Self(proof))
         }
@@ -115,17 +115,17 @@ impl Member {
         proof: Authenticated,
         index: &Index,
         repo: &RepoDid,
-    ) -> Result<Self, SyncerRefused> {
-        match index.syncer_on(repo, proof.did()) {
+    ) -> Result<Self, IndexerRefused> {
+        match index.indexer_on(repo, proof.did()) {
             Resolved::Ready(Some(_)) => {
-                let syncer = ServiceDid::from(proof.did());
+                let indexer = ServiceDid::from(proof.did());
                 if index
-                    .lease_expiry(repo, &syncer, proof.verified_at())
+                    .lease_expiry(repo, &indexer, proof.verified_at())
                     .is_some()
                 {
-                    Err(SyncerRefused::Listed)
+                    Err(IndexerRefused::Listed)
                 } else {
-                    Err(SyncerRefused::Unleased)
+                    Err(IndexerRefused::Unleased)
                 }
             }
             Resolved::Ready(None) | Resolved::Warming => Ok(Self(proof)),
@@ -145,52 +145,52 @@ impl Member {
     }
 }
 
-pub struct ListedSyncer {
+pub struct ListedIndexer {
     proof: Authenticated,
     repo: RepoDid,
 }
 
 pub enum Admitted {
     Member(Member),
-    Syncer(ListedSyncer),
+    Indexer(ListedIndexer),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SyncerRefused {
+pub enum IndexerRefused {
     Listed,
     Unleased,
 }
 
 impl Admitted {
-    // a syncer is just an account on any repo that doesn't list it
+    // an indexer is just an account on any repo that doesn't list it
     pub fn of(
         proof: Authenticated,
         index: &Index,
         repo: Option<&RepoDid>,
         method: &Nsid,
-    ) -> Result<Self, SyncerRefused> {
-        let listed = repo.and_then(|repo| match index.syncer_on(repo, proof.did()) {
-            Resolved::Ready(Some(syncer)) => Some((repo.clone(), syncer)),
+    ) -> Result<Self, IndexerRefused> {
+        let listed = repo.and_then(|repo| match index.indexer_on(repo, proof.did()) {
+            Resolved::Ready(Some(indexer)) => Some((repo.clone(), indexer)),
             Resolved::Ready(None) | Resolved::Warming => None,
         });
         match listed {
             None => Ok(Self::Member(Member(proof))),
-            Some((repo, syncer))
-                if syncer.allows(method)
+            Some((repo, indexer))
+                if indexer.allows(method)
                     || index
                         .lease_expiry(&repo, &ServiceDid::from(proof.did()), proof.verified_at())
                         .is_none() =>
             {
-                Ok(Self::Syncer(ListedSyncer { proof, repo }))
+                Ok(Self::Indexer(ListedIndexer { proof, repo }))
             }
-            Some(_) => Err(SyncerRefused::Listed),
+            Some(_) => Err(IndexerRefused::Listed),
         }
     }
 
-    // for methods outside the knot's own routes, like spindle reads, which no syncer entry can list
+    // for methods outside the knot's own routes, like spindle reads, which no indexer entry can list
     pub fn of_any_method(proof: Authenticated, index: &Index, repo: &RepoDid) -> Self {
-        match index.syncer_on(repo, proof.did()) {
-            Resolved::Ready(Some(_)) => Self::Syncer(ListedSyncer {
+        match index.indexer_on(repo, proof.did()) {
+            Resolved::Ready(Some(_)) => Self::Indexer(ListedIndexer {
                 proof,
                 repo: repo.clone(),
             }),

@@ -9,7 +9,7 @@ use jacquard_common::types::tid::Tid;
 use knot_index::Resolved;
 use knot_record::chain::{CommitChunk, Op};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{Nsid, RefName, RepoDid, ServiceDid, Syncers, Visibility};
+use knot_types::{Indexers, Nsid, RefName, RepoDid, ServiceDid, Visibility};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
@@ -110,10 +110,10 @@ pub enum Notice {
     Write(WriteNotice),
     SpaceDeleted {
         repo: RepoDid,
-        syncers: Vec<ServiceDid>,
+        indexers: Vec<ServiceDid>,
     },
     LeaseLapsed {
-        syncer: ServiceDid,
+        indexer: ServiceDid,
         repos: Vec<RepoDid>,
     },
 }
@@ -158,17 +158,17 @@ impl NotifyQueue {
         let _ = self.notices.send(Notice::Write(notice));
     }
 
-    pub(crate) fn space_deleted(&self, repo: RepoDid, listed: &Syncers) {
-        let syncers = dids(listed);
-        let _ = self.notices.send(Notice::SpaceDeleted { repo, syncers });
+    pub(crate) fn space_deleted(&self, repo: RepoDid, listed: &Indexers) {
+        let indexers = dids(listed);
+        let _ = self.notices.send(Notice::SpaceDeleted { repo, indexers });
     }
 
-    pub(crate) fn lease_lapsed(&self, syncer: ServiceDid, repos: Vec<RepoDid>) {
-        let _ = self.notices.send(Notice::LeaseLapsed { syncer, repos });
+    pub(crate) fn lease_lapsed(&self, indexer: ServiceDid, repos: Vec<RepoDid>) {
+        let _ = self.notices.send(Notice::LeaseLapsed { indexer, repos });
     }
 
-    pub(crate) fn dropped(&self, syncer: &ServiceDid, repo: RepoDid) {
-        self.lease_lapsed(syncer.clone(), vec![repo]);
+    pub(crate) fn dropped(&self, indexer: &ServiceDid, repo: RepoDid) {
+        self.lease_lapsed(indexer.clone(), vec![repo]);
     }
 
     // finished deliveries plus notices nobody got so tests can wait on it instead of sleeping
@@ -181,12 +181,12 @@ impl NotifyQueue {
     }
 }
 
-fn dids(listed: &Syncers) -> Vec<ServiceDid> {
-    listed.iter().map(|syncer| syncer.did().clone()).collect()
+fn dids(listed: &Indexers) -> Vec<ServiceDid> {
+    listed.iter().map(|indexer| indexer.did().clone()).collect()
 }
 
 fn listed_on(state: &XrpcState<impl HttpTransport, impl Clock>, repo: &RepoDid) -> Vec<ServiceDid> {
-    dids(&state.index.syncers_of(repo).ready_or_default())
+    dids(&state.index.indexers_of(repo).ready_or_default())
 }
 
 struct Delivery {
@@ -196,33 +196,33 @@ struct Delivery {
 
 async fn deliver<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
-    syncer: &ServiceDid,
+    indexer: &ServiceDid,
     delivery: &Delivery,
 ) {
     let signer = match state.secrets.signer(&state.knot_did) {
         Ok(signer) => signer,
         Err(error) => {
-            tracing::error!(%error, "the knot signer is unavailable, so syncers aren't notified");
+            tracing::error!(%error, "the knot signer is unavailable, so indexers aren't notified");
             return;
         }
     };
-    let sent = state.atproto.notify_syncer(
+    let sent = state.atproto.notify_indexer(
         &signer,
         &*state.entropy,
-        syncer,
+        indexer,
         &delivery.method,
         &delivery.body,
     );
     match tokio::time::timeout(DELIVERY_TIMEOUT, sent).await {
         Ok(Ok(())) => {}
         Ok(Err(error)) => {
-            tracing::warn!(%syncer, method = %delivery.method, %error, "a syncer wasn't notified")
+            tracing::warn!(%indexer, method = %delivery.method, %error, "an indexer wasn't notified")
         }
-        Err(_) => tracing::warn!(%syncer, method = %delivery.method, "a syncer timed out"),
+        Err(_) => tracing::warn!(%indexer, method = %delivery.method, "an indexer timed out"),
     }
 }
 
-// use a queue per syncer, a dead one only blocks itself
+// use a queue per indexer, a dead one only blocks itself
 struct Lanes {
     senders: HashMap<String, mpsc::Sender<Arc<Delivery>>>,
     tasks: JoinSet<()>,
@@ -232,25 +232,25 @@ impl Lanes {
     fn send<H: HttpTransport, C: Clock>(
         &mut self,
         state: &Arc<XrpcState<H, C>>,
-        syncer: &ServiceDid,
+        indexer: &ServiceDid,
         delivery: &Arc<Delivery>,
     ) {
         let lane = self
             .senders
-            .entry(syncer.as_str().to_owned())
+            .entry(indexer.as_str().to_owned())
             .or_insert_with(|| {
                 let (sender, mut queued) = mpsc::channel::<Arc<Delivery>>(LANE_DEPTH);
-                let (state, syncer) = (Arc::clone(state), syncer.clone());
+                let (state, indexer) = (Arc::clone(state), indexer.clone());
                 self.tasks.spawn(async move {
                     while let Some(delivery) = queued.recv().await {
-                        deliver(&state, &syncer, &delivery).await;
+                        deliver(&state, &indexer, &delivery).await;
                         state.notify.settle();
                     }
                 });
                 sender
             });
         if lane.try_send(Arc::clone(delivery)).is_err() {
-            tracing::warn!(%syncer, "a syncer's notify lane is full or gone, so it recovers through listRepoOps");
+            tracing::warn!(%indexer, "an indexer's notify lane is full or gone, so it recovers through listRepoOps");
             state.notify.settle();
         }
     }
@@ -262,31 +262,36 @@ async fn dispatch<H: HttpTransport, C: Clock>(
     notice: Notice,
 ) {
     let method = notice.method();
-    let syncers = match &notice {
+    let indexers = match &notice {
         Notice::Write(write) => {
             let now = state.now();
             let mut leased = listed_on(state, &write.repo);
-            leased.retain(|syncer| state.index.lease_expiry(&write.repo, syncer, now).is_some());
+            leased.retain(|indexer| {
+                state
+                    .index
+                    .lease_expiry(&write.repo, indexer, now)
+                    .is_some()
+            });
             leased
         }
-        Notice::SpaceDeleted { syncers, .. } => syncers.clone(),
-        Notice::LeaseLapsed { syncer, .. } => vec![syncer.clone()],
+        Notice::SpaceDeleted { indexers, .. } => indexers.clone(),
+        Notice::LeaseLapsed { indexer, .. } => vec![indexer.clone()],
     };
-    if syncers.is_empty() {
+    if indexers.is_empty() {
         state.notify.settle();
         return;
     }
     let body = match notice.body() {
         Ok(body) => body,
         Err(error) => {
-            tracing::error!(%error, %method, "a notice wouldn't encode, so no syncer gets it");
+            tracing::error!(%error, %method, "a notice wouldn't encode, so no indexer gets it");
             state.notify.settle();
             return;
         }
     };
     let delivery = Arc::new(Delivery { method, body });
-    for syncer in &syncers {
-        lanes.send(state, syncer, &delivery);
+    for indexer in &indexers {
+        lanes.send(state, indexer, &delivery);
     }
 }
 
@@ -313,7 +318,7 @@ pub async fn run<H: HttpTransport, C: Clock>(
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 struct Covered {
     space: RepoDid,
-    syncer: ServiceDid,
+    indexer: ServiceDid,
 }
 
 // an old shape reads as empty and loses the lapses it held
@@ -352,7 +357,7 @@ fn write_covered(
 // public repos don't lapse, and deleted or dropped ones were already told
 fn lapse_notice_for(state: &XrpcState<impl HttpTransport, impl Clock>, pair: &Covered) -> bool {
     state.index.visibility_of(&pair.space) == Resolved::Ready(Some(Visibility::Private))
-        && listed_on(state, &pair.space).contains(&pair.syncer)
+        && listed_on(state, &pair.space).contains(&pair.indexer)
 }
 
 #[derive(Default)]
@@ -388,16 +393,16 @@ pub async fn sweep<H: HttpTransport, C: Clock>(
         .take()
         .or_else(|| memory.stored.clone())
         .unwrap_or_default();
-    // a pair whose syncer list won't load stays covered because we can't tell if it lapsed
+    // a pair whose indexer list won't load stays covered because we can't tell if it lapsed
     let unknown = covered
         .unknown
         .into_iter()
-        .map(|(space, syncer)| Covered { space, syncer })
+        .map(|(space, indexer)| Covered { space, indexer })
         .filter(|pair| previous.contains(pair));
     let covered: BTreeSet<Covered> = covered
         .live
         .into_iter()
-        .map(|(space, syncer, _)| Covered { space, syncer })
+        .map(|(space, indexer, _)| Covered { space, indexer })
         .chain(unknown)
         .collect();
     let mut lapsed: BTreeMap<ServiceDid, Vec<RepoDid>> = BTreeMap::new();
@@ -406,13 +411,13 @@ pub async fn sweep<H: HttpTransport, C: Clock>(
         .filter(|pair| lapse_notice_for(state, pair))
         .for_each(|pair| {
             lapsed
-                .entry(pair.syncer.clone())
+                .entry(pair.indexer.clone())
                 .or_default()
                 .push(pair.space.clone());
         });
-    for (syncer, repos) in lapsed {
+    for (indexer, repos) in lapsed {
         for repos in repos.chunks(MAX_LAPSED_PER_NOTICE) {
-            state.notify.lease_lapsed(syncer.clone(), repos.to_vec());
+            state.notify.lease_lapsed(indexer.clone(), repos.to_vec());
         }
     }
     memory.seen = Some(covered.clone());

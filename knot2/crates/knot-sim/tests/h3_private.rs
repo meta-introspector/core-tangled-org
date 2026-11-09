@@ -320,7 +320,7 @@ async fn cove() -> Cove {
         catalog: Arc::new(knot_messages::Catalog::defaults()),
         rkeys: Default::default(),
         outbox,
-        syncers: Default::default(),
+        indexers: Default::default(),
         notify: knot_xrpc::notify::NotifyQueue::channel().0,
     });
 

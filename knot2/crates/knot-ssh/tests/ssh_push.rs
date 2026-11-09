@@ -294,7 +294,7 @@ async fn spawn_server_core(
             )),
             rkeys: Default::default(),
             outbox,
-            syncers: Default::default(),
+            indexers: Default::default(),
             notify: knot_xrpc::notify::NotifyQueue::channel().0,
         });
         let firehose = Arc::clone(&state.firehose);

@@ -1,7 +1,7 @@
 mod common;
 
 use http::StatusCode;
-use knot_types::{AccountDid, RepoDid, ServiceDid, Syncers, UnixSeconds};
+use knot_types::{AccountDid, Indexers, RepoDid, ServiceDid, UnixSeconds};
 use serde_json::{Value, json};
 
 use common::{
@@ -9,7 +9,7 @@ use common::{
     post_authed,
 };
 
-const SYNCERS: &str = "org.tangled.space.syncers";
+const INDEXERS: &str = "org.tangled.space.syncers";
 const DESCRIBE: &str = "com.atproto.repo.describeRepo";
 const GET_RECORD: &str = "com.atproto.repo.getRecord";
 const PUT_RECORD: &str = "com.atproto.repo.putRecord";
@@ -27,7 +27,7 @@ fn deliberi() -> &'static str {
 
 fn world() -> World {
     let defaults = declared(common::bobbin().as_str(), &[DESCRIBE]);
-    let world = World::declaring(Syncers::new(vec![defaults]).unwrap());
+    let world = World::declaring(Indexers::new(vec![defaults]).unwrap());
     world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
     world
 }
@@ -44,8 +44,8 @@ async fn create_repo(world: &World, name: &str, private: bool) -> RepoDid {
     RepoDid::new(created["did"].as_str().unwrap()).unwrap()
 }
 
-async fn syncers_record(world: &World, repo: &RepoDid) -> (StatusCode, Value) {
-    let path = format!("/xrpc/{GET_RECORD}?repo={repo}&collection={SYNCERS}&rkey=self");
+async fn indexers_record(world: &World, repo: &RepoDid) -> (StatusCode, Value) {
+    let path = format!("/xrpc/{GET_RECORD}?repo={repo}&collection={INDEXERS}&rkey=self");
     let headers = bearer_headers(&nsid(GET_RECORD), &owner(), &knot_service_did());
     let (status, _, body) = get_with_headers(world, &path, headers).await;
     (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
@@ -62,13 +62,13 @@ async fn write_as(
     post_as(world, &nsid(method), actor, &audience, input).await
 }
 
-async fn put_syncers(
+async fn put_indexers(
     world: &World,
     actor: &AccountDid,
     repo: &RepoDid,
-    syncers: Value,
+    indexers: Value,
 ) -> (StatusCode, Value) {
-    let (_, current) = syncers_record(world, repo).await;
+    let (_, current) = indexers_record(world, repo).await;
     write_as(
         world,
         PUT_RECORD,
@@ -76,32 +76,32 @@ async fn put_syncers(
         repo,
         json!({
             "repo": repo,
-            "collection": SYNCERS,
+            "collection": INDEXERS,
             "rkey": "self",
             "swapRecord": current["cid"],
-            "record": { "$type": SYNCERS, "syncers": syncers, "createdAt": "2026-10-01T00:00:00Z" },
+            "record": { "$type": INDEXERS, "syncers": indexers, "createdAt": "2026-10-01T00:00:00Z" },
         }),
     )
     .await
 }
 
 fn listed(world: &World, repo: &RepoDid) -> Vec<String> {
-    match world.state.index.syncers_of(repo) {
-        knot_index::Resolved::Ready(syncers) => syncers
+    match world.state.index.indexers_of(repo) {
+        knot_index::Resolved::Ready(indexers) => indexers
             .iter()
-            .map(|syncer| syncer.did().to_string())
+            .map(|indexer| indexer.did().to_string())
             .collect(),
-        knot_index::Resolved::Warming => panic!("the syncer list of {repo} isn't loaded"),
+        knot_index::Resolved::Warming => panic!("the indexer list of {repo} isn't loaded"),
     }
 }
 
 #[tokio::test]
-async fn a_private_repo_starts_with_the_knots_default_syncers() {
+async fn a_private_repo_starts_with_the_knots_default_indexers() {
     let world = world();
     let hidden = create_repo(&world, "vault", true).await;
     let open = create_repo(&world, "daisy", false).await;
 
-    let (status, record) = syncers_record(&world, &hidden).await;
+    let (status, record) = indexers_record(&world, &hidden).await;
     assert_eq!(status, StatusCode::OK, "{record}");
     assert_eq!(
         record["value"]["syncers"],
@@ -109,31 +109,31 @@ async fn a_private_repo_starts_with_the_knots_default_syncers() {
     );
     assert_eq!(listed(&world, &hidden), vec![common::bobbin().to_string()]);
 
-    let (status, _) = syncers_record(&world, &open).await;
-    assert_ne!(status, StatusCode::OK, "a public repo has no syncer list");
+    let (status, _) = indexers_record(&world, &open).await;
+    assert_ne!(status, StatusCode::OK, "a public repo has no indexer list");
     assert!(listed(&world, &open).is_empty());
 }
 
 #[tokio::test]
-async fn only_the_owner_edits_the_syncer_list() {
+async fn only_the_owner_edits_the_indexer_list() {
     let world = world();
     let hidden = create_repo(&world, "vault", true).await;
     world.add_collaborator(&hidden, &helper(), &owner(), UnixSeconds::new(1_000));
     let wanted = json!([{ "did": deliberi(), "lxm": [DESCRIBE] }]);
 
-    let (status, answer) = put_syncers(&world, &helper(), &hidden, wanted.clone()).await;
+    let (status, answer) = put_indexers(&world, &helper(), &hidden, wanted.clone()).await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
     assert_eq!(listed(&world, &hidden), vec![common::bobbin().to_string()]);
 
-    let (status, answer) = put_syncers(&world, &owner(), &hidden, wanted).await;
+    let (status, answer) = put_indexers(&world, &owner(), &hidden, wanted).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
     assert_eq!(listed(&world, &hidden), vec![deliberi().to_owned()]);
-    let (_, record) = syncers_record(&world, &hidden).await;
+    let (_, record) = indexers_record(&world, &hidden).await;
     assert_eq!(record["value"]["syncers"][0]["did"], deliberi());
 }
 
 #[tokio::test]
-async fn the_syncer_list_takes_read_methods_and_each_did_once() {
+async fn the_indexer_list_takes_read_methods_and_each_did_once() {
     let world = world();
     let hidden = create_repo(&world, "vault", true).await;
     let refused = [
@@ -147,19 +147,19 @@ async fn the_syncer_list_takes_read_methods_and_each_did_once() {
             { "did": deliberi(), "lxm": [GET_RECORD] }
         ]),
     ];
-    for syncers in refused {
-        let (status, answer) = put_syncers(&world, &owner(), &hidden, syncers.clone()).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "{syncers}: {answer}");
+    for indexers in refused {
+        let (status, answer) = put_indexers(&world, &owner(), &hidden, indexers.clone()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{indexers}: {answer}");
     }
     assert_eq!(listed(&world, &hidden), vec![common::bobbin().to_string()]);
 
-    let (status, answer) = put_syncers(&world, &owner(), &hidden, json!([])).await;
+    let (status, answer) = put_indexers(&world, &owner(), &hidden, json!([])).await;
     assert_eq!(status, StatusCode::OK, "an empty list is fine: {answer}");
     assert!(listed(&world, &hidden).is_empty());
 }
 
 #[tokio::test]
-async fn a_client_can_neither_create_nor_delete_the_syncer_list() {
+async fn a_client_can_neither_create_nor_delete_the_indexer_list() {
     let world = world();
     let hidden = create_repo(&world, "vault", true).await;
     let (status, answer) = write_as(
@@ -169,21 +169,21 @@ async fn a_client_can_neither_create_nor_delete_the_syncer_list() {
         &hidden,
         json!({
             "repo": hidden,
-            "collection": SYNCERS,
+            "collection": INDEXERS,
             "rkey": "self",
-            "record": { "$type": SYNCERS, "syncers": [], "createdAt": "2026-10-01T00:00:00Z" },
+            "record": { "$type": INDEXERS, "syncers": [], "createdAt": "2026-10-01T00:00:00Z" },
         }),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
 
-    let (_, current) = syncers_record(&world, &hidden).await;
+    let (_, current) = indexers_record(&world, &hidden).await;
     let (status, answer) = write_as(
         &world,
         DELETE_RECORD,
         &owner(),
         &hidden,
-        json!({ "repo": hidden, "collection": SYNCERS, "rkey": "self", "swapRecord": current["cid"] }),
+        json!({ "repo": hidden, "collection": INDEXERS, "rkey": "self", "swapRecord": current["cid"] }),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
@@ -191,7 +191,7 @@ async fn a_client_can_neither_create_nor_delete_the_syncer_list() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn dropping_a_syncer_ends_its_lease_and_tells_it_at_once() {
+async fn dropping_an_indexer_ends_its_lease_and_tells_it_at_once() {
     const LAPSED: &str = "org.tangled.knot.notifyLeaseLapsed";
     let bobbin = knot_types::Did::new_owned(common::bobbin().as_str()).unwrap();
     let deliberi_did = knot_types::Did::new_owned(deliberi()).unwrap();
@@ -199,9 +199,13 @@ async fn dropping_a_syncer_ends_its_lease_and_tells_it_at_once() {
         declared(bobbin.as_str(), &[DESCRIBE]),
         declared(deliberi(), &[DESCRIBE]),
     ];
-    let world = World::declaring_administered(Syncers::new(defaults).unwrap());
-    world.publish_service(&bobbin, "#tangled_syncer", "https://bobbin.example");
-    world.publish_service(&deliberi_did, "#tangled_syncer", "https://deliberi.example");
+    let world = World::declaring_administered(Indexers::new(defaults).unwrap());
+    world.publish_service(&bobbin, "#tangled_indexer", "https://bobbin.example");
+    world.publish_service(
+        &deliberi_did,
+        "#tangled_indexer",
+        "https://deliberi.example",
+    );
     world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
     let hidden = create_repo(&world, "vault", true).await;
     let (status, answer) = write_as(
@@ -217,7 +221,7 @@ async fn dropping_a_syncer_ends_its_lease_and_tells_it_at_once() {
     knot_xrpc::notify::sweep(&world.state, &mut memory).await;
 
     let wanted = json!([{ "did": deliberi(), "lxm": [DESCRIBE] }]);
-    let (status, answer) = put_syncers(&world, &owner(), &hidden, wanted).await;
+    let (status, answer) = put_indexers(&world, &owner(), &hidden, wanted).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
 
     let index = &world.state.index;
@@ -237,7 +241,7 @@ async fn dropping_a_syncer_ends_its_lease_and_tells_it_at_once() {
     assert_eq!(sent[0].body, json!({ "spaces": [hidden] }));
 
     knot_xrpc::notify::sweep(&world.state, &mut memory).await;
-    let (status, _) = put_syncers(&world, &owner(), &hidden, json!([])).await;
+    let (status, _) = put_indexers(&world, &owner(), &hidden, json!([])).await;
     assert_eq!(status, StatusCode::OK);
     let sent = lapses(&world).await;
     assert_eq!(
@@ -251,7 +255,7 @@ async fn dropping_a_syncer_ends_its_lease_and_tells_it_at_once() {
     );
 }
 
-// a list edit is a write every leased syncer hears, only lapses count here.
+// a list edit is a write every leased indexer hears, only lapses count here.
 // waits a bit past the first lapse in case a second one follows
 async fn lapses(world: &World) -> Vec<common::Sent> {
     let notices = |world: &World| {
@@ -268,7 +272,7 @@ async fn lapses(world: &World) -> Vec<common::Sent> {
         }
     })
     .await
-    .expect("a syncer hears a lapse");
+    .expect("an indexer hears a lapse");
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     sent.extend(notices(world));
     sent

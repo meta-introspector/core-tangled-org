@@ -18,7 +18,7 @@ use tower::ServiceExt;
 
 use knot_lfs::{ClaimedSize, LfsOid, LfsStore, Pool};
 use knot_pack::HandleResolver;
-use knot_types::{AccountDid, Handle, Oid, RepoDid, ServiceDid, Syncers, UnixSeconds, Visibility};
+use knot_types::{AccountDid, Handle, Indexers, Oid, RepoDid, ServiceDid, UnixSeconds, Visibility};
 use knot_xrpc::{ROUTES, RouteKind, RouteSpec};
 
 use common::{
@@ -104,10 +104,10 @@ fn every_write_lxm() -> Vec<&'static str> {
         .collect()
 }
 
-fn syncers() -> Syncers {
+fn indexers() -> Indexers {
     let mut allowed = every_read_lxm();
     allowed.extend(every_write_lxm());
-    Syncers::new(vec![
+    Indexers::new(vec![
         declared(wide().as_str(), &allowed),
         declared(narrow().as_str(), &[NOT_A_ROUTE_LXM]),
     ])
@@ -125,13 +125,13 @@ impl HandleResolver for FakeHandles {
     }
 }
 
-fn lease_every_syncer(rig: &Rig) {
+fn lease_every_indexer(rig: &Rig) {
     let now = rig.world.state.now();
-    for syncer in rig.world.state.syncers.iter() {
+    for indexer in rig.world.state.indexers.iter() {
         rig.world
             .state
             .index
-            .refresh_lease(&rig.hidden.did, syncer.did(), now);
+            .refresh_lease(&rig.hidden.did, indexer.did(), now);
     }
 }
 
@@ -230,7 +230,7 @@ async fn site(
         world.state.index.ensure_collaborators(&did).unwrap();
     }
     if visibility == Visibility::Private {
-        world.list_default_syncers(&did);
+        world.list_default_indexers(&did);
     }
     let work = tempfile::tempdir().unwrap();
     let dir = work.path();
@@ -415,7 +415,7 @@ struct Rig {
 async fn rig(mode: Mode, depth: Depth) -> Rig {
     let world = match mode {
         Mode::Warming => World::warming(),
-        _ => World::declaring_with_operator(syncers()),
+        _ => World::declaring_with_operator(indexers()),
     };
     let full = mode == Mode::Full;
     let hidden = site(&world, "vault", Visibility::Private, depth, full).await;
@@ -460,8 +460,8 @@ enum Viewer {
     BlockedCollaborator,
     RemovedCollaborator,
     UndeclaredService,
-    SyncerWithoutLease,
-    SyncerWithLeaseButMethodNotListed,
+    IndexerWithoutLease,
+    IndexerWithLeaseButMethodNotListed,
     OtherReposSpindle,
     MemberOfAnotherPrivateRepo,
     KnotAdmin,
@@ -491,7 +491,7 @@ impl Viewer {
         let seeded = [
             BlockedCollaborator,
             RemovedCollaborator,
-            SyncerWithLeaseButMethodNotListed,
+            IndexerWithLeaseButMethodNotListed,
             OtherReposSpindle,
             MemberOfAnotherPrivateRepo,
             KnotAdmin,
@@ -503,7 +503,7 @@ impl Viewer {
             viewers.extend(seeded);
         }
         if phase == Phase::NoLease && mode != Mode::Warming {
-            viewers.push(SyncerWithoutLease);
+            viewers.push(IndexerWithoutLease);
         }
         viewers
     }
@@ -524,8 +524,8 @@ impl Viewer {
             Viewer::BlockedCollaborator => as_account(&blocked()),
             Viewer::RemovedCollaborator => as_account(&removed()),
             Viewer::UndeclaredService => as_account(&undeclared()),
-            Viewer::SyncerWithoutLease => as_account(&wide()),
-            Viewer::SyncerWithLeaseButMethodNotListed => as_account(&narrow()),
+            Viewer::IndexerWithoutLease => as_account(&wide()),
+            Viewer::IndexerWithLeaseButMethodNotListed => as_account(&narrow()),
             Viewer::OtherReposSpindle => as_account(&ci()),
             Viewer::MemberOfAnotherPrivateRepo => as_account(&neighbour()),
             Viewer::KnotAdmin => as_account(&common::fencer()),
@@ -976,8 +976,8 @@ async fn sweep(rig: &Rig, phase: Phase, mode: Mode, tally: &mut Tally) {
                         private.0.is_client_error() || mode != Mode::Full,
                         "{who}: {private:?}"
                     );
-                    // a listed syncer already knows the repo exists, its 401 leaks nothing
-                    if viewer == Viewer::SyncerWithLeaseButMethodNotListed {
+                    // a listed indexer already knows the repo exists, its 401 leaks nothing
+                    if viewer == Viewer::IndexerWithLeaseButMethodNotListed {
                         assert!(
                             private.0 == StatusCode::UNAUTHORIZED || private == absent,
                             "{who}: {private:?} vs a missing repo {absent:?}"
@@ -1123,7 +1123,7 @@ async fn a_private_repo_reads_like_a_missing_one_on_every_route_to_every_viewer_
         None,
         "the members' reads refreshed nothing"
     );
-    lease_every_syncer(&rig);
+    lease_every_indexer(&rig);
 
     sweep(&rig, Phase::Leased, Mode::Full, &mut tally).await;
 
@@ -1133,13 +1133,13 @@ async fn a_private_repo_reads_like_a_missing_one_on_every_route_to_every_viewer_
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_syncer_with_a_live_lease_is_the_one_outsider_that_reads_the_private_repo() {
+async fn an_indexer_with_a_live_lease_is_the_one_outsider_that_reads_the_private_repo() {
     let rig = rig(Mode::Full, Depth::Rich).await;
     assert_eq!(
         control(&rig, &owner(), false, &rig.hidden).await,
         the_controlled_surface()
     );
-    lease_every_syncer(&rig);
+    lease_every_indexer(&rig);
     let mut reads = BTreeSet::new();
     for route in ROUTES.iter().filter(|route| route.kind == RouteKind::Read) {
         let lxm = route.lxm.unwrap();
@@ -1149,7 +1149,7 @@ async fn a_syncer_with_a_live_lease_is_the_one_outsider_that_reads_the_private_r
         {
             let form = &forms_of(route)[0];
             let target = Target::of(&rig.hidden.did, rig.hidden.name, "");
-            let auth = Viewer::SyncerWithoutLease.token(lxm, &target.did);
+            let auth = Viewer::IndexerWithoutLease.token(lxm, &target.did);
             let answer = send(&rig.router, &probe, form, &target, auth).await;
             assert_eq!(
                 answer.0,
@@ -1301,7 +1301,7 @@ fn snapshot(world: &World, repos: &[&RepoDid]) -> Vec<String> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn syncers_and_spindles_change_nothing_through_any_write_route_of_a_private_repo() {
+async fn indexers_and_spindles_change_nothing_through_any_write_route_of_a_private_repo() {
     let rig = rig(Mode::Full, Depth::Rich).await;
     let world = &rig.world;
     assert_eq!(
@@ -1309,7 +1309,7 @@ async fn syncers_and_spindles_change_nothing_through_any_write_route_of_a_privat
         the_controlled_surface()
     );
     let now = world.state.now();
-    lease_every_syncer(&rig);
+    lease_every_indexer(&rig);
     assert!(world.state.index.take_unsaved_leases(now).is_some());
     world.sent();
     let stranger_probe_target = Target::of(&rig.hidden.did, "vault", "");
@@ -1380,8 +1380,8 @@ async fn syncers_and_spindles_change_nothing_through_any_write_route_of_a_privat
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_syncer_that_is_also_a_collaborator_cant_refresh_or_read_its_way_to_a_lease() {
-    let world = World::declaring(syncers());
+async fn an_indexer_that_is_also_a_collaborator_cant_refresh_or_read_its_way_to_a_lease() {
+    let world = World::declaring(indexers());
     let hidden = site(&world, "vault", Visibility::Private, Depth::Bare, true).await;
     world.add_collaborator(&hidden.did, &wide(), &owner(), at(1_000));
     world.add_collaborator(&hidden.did, &helper(), &owner(), at(1_000));
@@ -1415,7 +1415,7 @@ async fn a_syncer_that_is_also_a_collaborator_cant_refresh_or_read_its_way_to_a_
         &read,
         form,
         &target,
-        Viewer::SyncerWithoutLease.token(list.lxm.unwrap(), &target.did),
+        Viewer::IndexerWithoutLease.token(list.lxm.unwrap(), &target.did),
     )
     .await;
     assert_eq!(denied.0, StatusCode::NOT_FOUND, "{denied:?}");
@@ -1833,7 +1833,7 @@ async fn revoking_a_collaborator_or_expiring_a_lease_immediately_turns_every_rea
     let form = &forms_of(&ROUTES[0])[0];
     let here = Target::of(&rig.hidden.did, rig.hidden.name, "");
     let missing = Target::of(&ghost(), "ghost", "");
-    lease_every_syncer(&rig);
+    lease_every_indexer(&rig);
 
     for path_end in [
         "listRefs",
@@ -1992,7 +1992,7 @@ async fn lfs_object_downloads_on_a_private_repo_stay_out_of_shared_caches() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_listed_syncer_without_a_lease_gets_the_missing_repo_answer_everywhere() {
+async fn a_listed_indexer_without_a_lease_gets_the_missing_repo_answer_everywhere() {
     let rig = rig(Mode::Full, Depth::Bare).await;
     let form = &forms_of(&ROUTES[0])[0];
     let here = Target::of(&rig.hidden.did, rig.hidden.name, "");
@@ -2030,7 +2030,7 @@ async fn a_listed_syncer_without_a_lease_gets_the_missing_repo_answer_everywhere
     assert_eq!(
         (h_xrpc, h_git),
         (g_xrpc, g_git),
-        "unleased listed syncer gets 401 on private repo (including /{}/{}) vs 400/404 on missing",
+        "unleased listed indexer gets 401 on private repo (including /{}/{}) vs 400/404 on missing",
         owner(),
         rig.hidden.name
     );
@@ -2067,9 +2067,9 @@ async fn a_listed_syncer_without_a_lease_gets_the_missing_repo_answer_everywhere
     .await;
     assert_eq!(
         h_write, g_write,
-        "unleased listed syncer on createRecord gets {h_write:?} vs missing {g_write:?}"
+        "unleased listed indexer on createRecord gets {h_write:?} vs missing {g_write:?}"
     );
-    lease_every_syncer(&rig);
+    lease_every_indexer(&rig);
     let leased_write = send(
         &rig.router,
         &create_probe,
@@ -2081,6 +2081,6 @@ async fn a_listed_syncer_without_a_lease_gets_the_missing_repo_answer_everywhere
     assert_eq!(
         leased_write.0,
         StatusCode::UNAUTHORIZED,
-        "leased listed syncer on createRecord must get 401: {leased_write:?}"
+        "leased listed indexer on createRecord must get 401: {leased_write:?}"
     );
 }

@@ -30,7 +30,7 @@ struct Stand {
 fn stand() -> Stand {
     let world = world_declaring(&[DESCRIBE, FETCH]);
     let hidden = world.fixture_repo("hidden", Visibility::Private);
-    world.list_default_syncers(&hidden);
+    world.list_default_indexers(&hidden);
     let git = git_router(&world);
     Stand {
         world,
@@ -61,7 +61,7 @@ impl Stand {
         answer_from(&self.git, request, &[(did.as_str(), "<repo>")], NO_DATE).await
     }
 
-    async fn syncer_reads(&self, did: &RepoDid) -> (Answer, Answer) {
+    async fn indexer_reads(&self, did: &RepoDid) -> (Answer, Answer) {
         (
             self.describe(did, &bobbin()).await,
             self.fetch_refs(did, &bobbin()).await,
@@ -69,7 +69,7 @@ impl Stand {
     }
 
     async fn assert_covered(&self, when: &str) {
-        let (describe, fetch) = self.syncer_reads(&self.hidden).await;
+        let (describe, fetch) = self.indexer_reads(&self.hidden).await;
         assert_eq!(
             describe.0,
             StatusCode::OK,
@@ -80,8 +80,8 @@ impl Stand {
     }
 
     async fn assert_reads_as_missing(&self, when: &str) {
-        let private = self.syncer_reads(&self.hidden).await;
-        let missing = self.syncer_reads(&self.ghost).await;
+        let private = self.indexer_reads(&self.hidden).await;
+        let missing = self.indexer_reads(&self.ghost).await;
         assert_eq!(
             missing.0.0,
             StatusCode::BAD_REQUEST,
@@ -139,7 +139,8 @@ impl Stand {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_syncer_loses_a_private_repo_when_the_lease_ttl_elapses_and_gets_it_back_on_a_refresh() {
+async fn an_indexer_loses_a_private_repo_when_the_lease_ttl_elapses_and_gets_it_back_on_a_refresh()
+{
     let stand = stand();
     stand.assert_reads_as_missing("before any refresh").await;
 
@@ -173,7 +174,7 @@ async fn a_syncer_loses_a_private_repo_when_the_lease_ttl_elapses_and_gets_it_ba
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lapse_does_not_touch_what_the_syncer_may_read_on_a_public_repo() {
+async fn a_lapse_does_not_touch_what_the_indexer_may_read_on_a_public_repo() {
     let stand = stand();
     let open = stand.world.fixture_repo("open", Visibility::Public);
     stand.refreshes(&owner()).await;
@@ -182,7 +183,7 @@ async fn a_lapse_does_not_touch_what_the_syncer_may_read_on_a_public_repo() {
     stand
         .assert_reads_as_missing("long after the lease ran out")
         .await;
-    let (describe, fetch) = stand.syncer_reads(&open).await;
+    let (describe, fetch) = stand.indexer_reads(&open).await;
     assert_eq!(describe.0, StatusCode::OK);
     assert_eq!(fetch.0, StatusCode::OK);
 }
@@ -201,7 +202,7 @@ async fn a_removed_collaborator_cant_refresh_and_their_last_refresh_runs_out() {
         .remove_collaborator(&stand.hidden, &squid(), UnixSeconds::new(2_000));
     assert_eq!(stand.refresh(&squid()).await, StatusCode::NOT_FOUND);
     stand
-        .assert_covered("the lease is the syncer's and outlives who refreshed it")
+        .assert_covered("the lease is the indexer's and outlives who refreshed it")
         .await;
 
     stand.advance(TTL);
@@ -246,7 +247,7 @@ fn refresh(index: &Index, repo: &RepoDid, at: UnixSeconds) {
 
 fn hidden_repo(world: &World) -> RepoDid {
     let hidden = world.fixture_repo("hidden", Visibility::Private);
-    world.list_default_syncers(&hidden);
+    world.list_default_indexers(&hidden);
     hidden
 }
 
