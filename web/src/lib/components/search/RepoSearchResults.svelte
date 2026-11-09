@@ -1,10 +1,20 @@
+<script module lang="ts">
+	import { listView } from "#lib/components/profile/listView.svelte.ts";
+	import { switchableListClass } from "#lib/components/profile/PagedList.svelte";
+
+	/** results stay separate cards in both views; the skeleton uses this too */
+	export const repoResultsListClass = () =>
+		listView.current === "cards"
+			? switchableListClass.cards
+			: "list-morph flex flex-col gap-sm";
+</script>
+
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { getAuth } from "#lib/auth.svelte.ts";
 	import { createBobbinClient } from "#lib/api/client.ts";
 	import RepoCard from "#lib/components/repo/RepoCard.svelte";
 	import PagedList from "#lib/components/profile/PagedList.svelte";
-	import { listView } from "#lib/components/profile/listView.svelte.ts";
 	import {
 		createOffsetPager,
 		discoveredPageCount,
@@ -57,19 +67,12 @@
 	{total}
 	title={total ? pluralize(total, "result", "results") : undefined}
 	switchable
+	listClass={repoResultsListClass()}
 	rowCapture={repoRepocardWithStarButton}
 	key={repoKey}
 	emptyMessage={`No repositories match "${query}".`}
 >
 	{#snippet row(repo)}
-		{@const cards = listView.current === "cards"}
-		<RepoCard
-			{repo}
-			uniformHeight
-			layout={cards ? "card" : "row"}
-			border={cards}
-			background={cards}
-			class={cards ? undefined : "rounded-none"}
-		/>
+		<RepoCard {repo} uniformHeight layout={listView.current === "cards" ? "card" : "row"} />
 	{/snippet}
 </PagedList>
