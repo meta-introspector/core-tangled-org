@@ -243,7 +243,7 @@
 							{@const sectionOpen = Boolean(expanded[section.key])}
 							<li
 								id={`${id}-${section.key}-section`}
-								class="relative grid scroll-my-sm grid-cols-[--spacing(7)_minmax(0,1fr)] gap-x-sm"
+								class="relative grid scroll-mt-sm scroll-mb-[calc(var(--spacing-md)+1px+var(--spacing-sm))] grid-cols-[--spacing(7)_minmax(0,1fr)] gap-x-sm"
 							>
 								{#if index < sections.length - 1}
 									<span
