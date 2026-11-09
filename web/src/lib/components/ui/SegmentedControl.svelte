@@ -6,7 +6,7 @@
 	export const segmentedControl = tv({
 		slots: {
 			group: [
-				"relative isolate inline-flex max-w-full items-stretch rounded-md bg-background-inset p-0.5 ring ring-border-default/70 dark:bg-background-canvas",
+				"relative isolate inline-flex max-w-full items-stretch rounded-md bg-background-inset p-0.5 inset-ring inset-ring-border-default/70 dark:bg-background-canvas",
 				"[--btn-press:1] [--seg-inset:4px] *:[--btn-radius:calc(var(--radius-md)-2px)]",
 				"[&>*:focus-visible]:-outline-offset-2"
 			],
