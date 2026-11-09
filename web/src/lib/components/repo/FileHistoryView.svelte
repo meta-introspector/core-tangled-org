@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { ResolvedPathname } from "$app/types";
+	import Eye from "$icon/eye";
 	import History from "$icon/history";
 	import Button from "#lib/components/ui/Button.svelte";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
@@ -74,12 +75,7 @@
 				></span
 			>
 		</h2>
-		<Button
-			variant="ghost"
-			size="small"
-			href={blobHref(ownerHandle, repoName, ref, path)}
-			class="-my-1 ms-auto"
-		>
+		<Button href={blobHref(ownerHandle, repoName, ref, path)} icon={Eye} class="-my-1 ms-auto">
 			View file
 		</Button>
 	</div>
