@@ -5,6 +5,7 @@
 	import Eye from "$icon/eye";
 	import History from "$icon/history";
 	import Search from "$icon/search";
+	import { resolve } from "$app/paths";
 	import type { ResolvedPathname } from "$app/types";
 	import {
 		hasRenderedView,
@@ -135,7 +136,12 @@
 				</span>
 			{/if}
 			{#if repo}
-				<RefChip ref={repo.ref} />
+				<RefChip
+					ref={repo.ref}
+					href={resolve(
+						`/${repo.ownerHandle}/${repo.repoName}/tree/${encodeURIComponent(repo.ref)}` as "/"
+					)}
+				/>
 			{/if}
 		</div>
 
