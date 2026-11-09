@@ -37,7 +37,8 @@
 		await expect(canvas.getAllByText("01234567")[0]).toBeInTheDocument();
 		await expect(canvas.getByText("merge pull request #42")).toBeInTheDocument();
 		await expect(canvas.queryByText(/a longer body/)).toBeNull();
-		await expect(canvas.getAllByText("Default")).toHaveLength(2);
+		await expect(canvas.getAllByText("Default")).toHaveLength(1);
+		await expect(canvas.getByRole("heading", { name: "Branches" })).toBeVisible();
 	};
 
 	const empty = async ({ canvas }: PlayContext) => {
