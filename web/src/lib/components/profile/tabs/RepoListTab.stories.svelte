@@ -121,7 +121,7 @@
 				expect(marks[29]).toBe(true);
 				expect(canvasElement.querySelectorAll("[data-vt-skip]")).toHaveLength(0);
 			}
-			expect(canvasElement.querySelector(".list-morph")).toHaveClass("divide-y");
+			expect(canvasElement.querySelector(".list-morph")).toHaveClass("flex-col");
 		} finally {
 			document.startViewTransition = original;
 		}

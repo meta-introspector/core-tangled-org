@@ -57,24 +57,11 @@
 	key={(star) => star.uri}
 >
 	{#snippet row(star)}
-		{@const cards = listView.current === "cards"}
+		{@const layout = listView.current === "cards" ? "card" : "row"}
 		{#if star.kind === "repo"}
-			<RepoCard
-				repo={star.repo}
-				uniformHeight
-				layout={cards ? "card" : "row"}
-				border={cards}
-				background={cards}
-				class={cards ? undefined : "rounded-none"}
-			/>
+			<RepoCard repo={star.repo} uniformHeight {layout} />
 		{:else}
-			<StringCard
-				entry={star.string}
-				layout={cards ? "card" : "row"}
-				rounded={cards}
-				border={cards}
-				background={cards}
-			/>
+			<StringCard entry={star.string} {layout} />
 		{/if}
 	{/snippet}
 </PagedList>

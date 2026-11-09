@@ -44,13 +44,6 @@
 	key={(entry) => entry.rkey}
 >
 	{#snippet row(entry)}
-		{@const cards = listView.current === "cards"}
-		<StringCard
-			{entry}
-			layout={cards ? "card" : "row"}
-			rounded={cards}
-			border={cards}
-			background={cards}
-		/>
+		<StringCard {entry} layout={listView.current === "cards" ? "card" : "row"} />
 	{/snippet}
 </PagedList>

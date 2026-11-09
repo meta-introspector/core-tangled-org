@@ -9,7 +9,7 @@
 
 	export const switchableListClass = {
 		cards: "list-morph grid grid-cols-1 gap-sm md:grid-cols-2",
-		list: `list-morph ${pagedListClass}`
+		list: "list-morph flex flex-col gap-sm"
 	};
 </script>
 
