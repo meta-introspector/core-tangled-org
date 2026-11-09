@@ -22,7 +22,9 @@
 	<Crumb href={profileHref} aria-label={ownerHandle} class="mx-0 shrink-0 rounded-full px-0">
 		<Avatar did={ownerDid} handle={ownerHandle} size="large" />
 	</Crumb>
-	<div class="flex h-lh min-w-0 flex-row-reverse flex-wrap justify-end gap-x-xs overflow-hidden">
+	<div
+		class="mx-[-0.3em] flex h-lh min-w-0 flex-row-reverse flex-wrap justify-end gap-x-xs overflow-hidden px-[0.3em]"
+	>
 		<Crumb {href} title={name} class="min-w-0 truncate font-bold text-foreground-default">
 			{name}
 		</Crumb>
