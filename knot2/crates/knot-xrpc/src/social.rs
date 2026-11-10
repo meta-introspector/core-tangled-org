@@ -2531,6 +2531,8 @@ async fn grant_actor<H: HttpTransport, C: Clock>(
 }
 
 const NOT_LABEL_AUTHORITY: &str = "label defs belong to the repository's owner alone";
+const NOT_LABEL_COLLABORATOR: &str =
+    "only the repository's owner and collaborators can add, change or remove label defs";
 
 fn append_denial(
     opening: Opening,
@@ -2544,6 +2546,7 @@ fn append_denial(
             "Sorry, only a collaborator can erase this {}",
             noun_of(collection)
         )),
+        Opening::Collaboration => XrpcError::forbidden(NOT_LABEL_COLLABORATOR),
         _ if !permission.contributes().is_allowed() => XrpcError::forbidden(format!(
             "Sorry, you're {permission}, so you can't {verb} this {}; {COLLABORATE_REMEDY}",
             noun_of(collection)
@@ -2572,8 +2575,8 @@ async fn label_def_open<H: HttpTransport, C: Clock>(
     })?;
     let def = typed::<LabelDefDraft>(record, &collection)?.parse(&collection)?;
     let session = session(state, headers, method, repo).await?;
-    if !Opening::Ownership.decide(session.permission).is_allowed() {
-        return Err(XrpcError::forbidden(NOT_LABEL_AUTHORITY));
+    if !LabelDef::OPENING.decide(session.permission).is_allowed() {
+        return Err(XrpcError::forbidden(NOT_LABEL_COLLABORATOR));
     }
     let record = LabelDefRecord::new(def, session.now, session.actor.clone())?.body()?;
     let address = RecordAddress::new(collection, RecordRkey::composed(slug));
