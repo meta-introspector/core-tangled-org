@@ -5,10 +5,12 @@
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
+	import { MediaQuery } from "svelte/reactivity";
 	import BookPlus from "$icon/book-plus";
 	import CircleDot from "$icon/circle-dot";
 	import GitCommit from "$icon/git-commit-horizontal";
 	import GitPullRequest from "$icon/git-pull-request";
+	import Button from "#lib/components/ui/Button.svelte";
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import ActivityMonthPanel from "#lib/components/profile/ActivityMonthPanel.svelte";
 	import { formatCount, plural } from "#lib/format.ts";
@@ -171,6 +173,9 @@
 	);
 
 	let hoveredMetric = $state<ActivityMetric | null>(null);
+
+	const narrow = new MediaQuery("width < 48rem", false);
+	const newestFirst = $derived(months.map((month, index) => ({ month, index })).toReversed());
 </script>
 
 <section class="space-y-xs">
@@ -178,7 +183,54 @@
 	{#if activity.months.length === 0}
 		<EmptyState message="This user does not have any activity yet." />
 	{:else}
-		<div>
+		<ol class="flex flex-col overflow-hidden rounded-md border border-border-default md:hidden">
+			{#each newestFirst as { month, index } (month.monthsAgo)}
+				<li
+					class="relative flex flex-col gap-3xs border-border-default p-xs not-first:border-t"
+				>
+					<button
+						type="button"
+						class="absolute inset-0 cursor-pointer transition-[background-color] duration-150 hover:bg-background-subtle"
+						aria-label={`${monthName(month.monthsAgo)} activity`}
+						aria-haspopup="dialog"
+						onclick={() => select(index)}
+					></button>
+					<span
+						class="pointer-events-none relative px-xs py-2xs typography-paragraph-regular font-medium"
+						aria-hidden="true">{monthName(month.monthsAgo)}</span
+					>
+					<ul class="pointer-events-none relative flex flex-col">
+						{#each metrics as metric (metric.key)}
+							{@const Icon = metric.icon}
+							{@const value = valueOf(month, metric.key)}
+							<li class="flex">
+								{#if value > 0}
+									<Button
+										variant="ghost"
+										class="pointer-events-auto min-h-0 justify-start gap-xs px-xs py-2xs text-left"
+										aria-haspopup="dialog"
+										onclick={() => openPoint(index, metric.key)}
+									>
+										<Icon class="size-3.5 shrink-0" aria-hidden="true" />
+										{formatCount(value)}
+										{nameOf(value, metric)}
+									</Button>
+								{:else}
+									<span
+										class="flex items-center gap-xs px-xs py-2xs typography-paragraph-regular text-foreground-subtle"
+									>
+										<Icon class="size-3.5 shrink-0" aria-hidden="true" />
+										{formatCount(value)}
+										{nameOf(value, metric)}
+									</span>
+								{/if}
+							</li>
+						{/each}
+					</ul>
+				</li>
+			{/each}
+		</ol>
+		<div class="max-md:hidden">
 			<div
 				use:viewport
 				class="rounded-md border border-border-default transition-[border-radius] duration-250 ease-out-strong {selected ===
@@ -299,9 +351,11 @@
 				id={panelId}
 				month={shown === null ? null : months[shown]}
 				open={selected !== null}
-				{order}
+				order={narrow.current ? [...ACTIVITY_METRICS] : order}
 				bind:expanded
 				{focus}
+				sheet={narrow.current}
+				onclose={() => (selected = null)}
 			/>
 		</div>
 		{#if activity.truncated}
