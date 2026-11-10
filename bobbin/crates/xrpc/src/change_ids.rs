@@ -30,7 +30,7 @@ impl ChangeIdCache {
         if let Some(cached) = self.0.get(commit) {
             return cached;
         }
-        let change = match fetch_change_id(mirror?, repo.as_ref(), commit).await {
+        let change = match fetch_change_id(mirror?, repo, commit).await {
             Ok(change) => change,
             Err(error) => {
                 tracing::warn!(%repo, commit, %error, "looking up a commit change-id failed");
@@ -44,7 +44,7 @@ impl ChangeIdCache {
 
 async fn fetch_change_id(
     mirror: &MirrorProxy,
-    repo: &str,
+    repo: &Did<DefaultStr>,
     commit: &str,
 ) -> Result<Option<DefaultStr>, String> {
     let nsid = Nsid::new_static(LIST_COMMITS_NSID).expect("list commits NSID is valid");

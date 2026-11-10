@@ -1508,7 +1508,12 @@ fn decode_upsert(
         Ok(parsed) => parsed,
         Err(ExtractError::UnknownCollection(name)) => {
             debug!(collection = %name, "unknown sh.tangled.* collection, clearing cache");
-            return rejected(source, cid, Rejection::UnknownCollection, Some(&name));
+            return rejected(
+                source,
+                cid,
+                Rejection::UnknownCollection,
+                Some(name.as_str()),
+            );
         }
         Err(e) => {
             warn!(?e, collection = %record.collection, "record decode failed, clearing cache");
@@ -2112,6 +2117,7 @@ mod tests {
     use bobbin_record_lru::{CacheCapacity, LruRecordStore, NoopRecordStore, RecordStore};
     use bobbin_runtime::{OsEntropy, RuntimeHasher, SystemClock, WsConnectFuture, WsTransport};
     use bobbin_slingshot_client::SlingshotClient;
+    use bobbin_testkit::rkey;
     use bobbin_types::search::NoopSearchSink;
     use jacquard_common::types::datetime::Datetime;
     use jacquard_common::types::handle::Handle;
@@ -2183,10 +2189,6 @@ mod tests {
 
     fn did_subj(s: &str) -> SubjectRef {
         SubjectRef::Did(Did::new_owned(s).unwrap())
-    }
-
-    fn rkey(s: &str) -> Rkey<DefaultStr> {
-        Rkey::new_owned(s).unwrap()
     }
 
     #[allow(clippy::type_complexity)]
@@ -4790,7 +4792,10 @@ mod tests {
         assert!(listed(did_subj("did:plc:nel")).is_empty());
         assert!(listed(did_subj("did:plc:bob")).is_empty());
         assert!(listed(SubjectRef::Global).is_empty());
-        assert_eq!(claims.repo_by_name("did:plc:nel", "abalone"), None);
+        assert_eq!(
+            claims.repo_by_name(&Did::new_owned("did:plc:nel").unwrap(), "abalone"),
+            None
+        );
 
         feed!(
             4,
@@ -4800,7 +4805,9 @@ mod tests {
         assert_eq!(listed(did_subj("did:plc:bob")), vec![manifest.clone()]);
         assert_eq!(listed(SubjectRef::Global), vec![manifest.clone()]);
         assert_eq!(
-            claims.repo_by_name("did:plc:bob", "bar").as_deref(),
+            claims
+                .repo_by_name(&Did::new_owned("did:plc:bob").unwrap(), "bar")
+                .as_deref(),
             Some("did:plc:abalone")
         );
 
@@ -5478,11 +5485,11 @@ mod tests {
     #[derive(Debug, PartialEq)]
     enum IndexOp {
         Upsert {
-            uri: String,
-            author: Option<String>,
+            uri: AtUri<DefaultStr>,
+            author: Option<Did<DefaultStr>>,
             state: String,
         },
-        Remove(String),
+        Remove(AtUri<DefaultStr>),
     }
 
     #[derive(Default)]
@@ -5506,25 +5513,26 @@ mod tests {
     impl SearchSink for LedgerSink {
         async fn upsert(&self, doc: bobbin_types::search::SearchDoc) {
             self.ops.lock().unwrap().push(IndexOp::Upsert {
-                uri: doc.uri.to_string(),
-                author: doc.author.map(|d| d.to_string()),
+                uri: doc.uri,
+                author: doc.author,
                 state: doc.ticket.map(|t| t.state).unwrap_or_default(),
             });
         }
 
         async fn remove(&self, uri: &AtUri<DefaultStr>) {
-            self.ops
-                .lock()
-                .unwrap()
-                .push(IndexOp::Remove(uri.to_string()));
+            self.ops.lock().unwrap().push(IndexOp::Remove(uri.clone()));
         }
     }
 
     const TICKET_REPO: &str = "did:plc:abalone";
     const MAINTAINER: &str = "did:plc:maintainer";
 
-    fn ticket_uri(rkey: &str) -> String {
-        format!("at://{TICKET_REPO}/org.tangled.track.ticket/{rkey}")
+    fn ticket_uri(rkey: &str) -> AtUri<DefaultStr> {
+        AtUri::from_parts_owned(TICKET_REPO, "org.tangled.track.ticket", rkey).unwrap()
+    }
+
+    fn ticket_repo() -> Did<DefaultStr> {
+        Did::new_static(TICKET_REPO).unwrap()
     }
 
     struct Frames {
@@ -5727,7 +5735,7 @@ mod tests {
     fn upsert(rkey: &str, author: &str, state: &str) -> IndexOp {
         IndexOp::Upsert {
             uri: ticket_uri(rkey),
-            author: Some(author.to_owned()),
+            author: Some(Did::new_owned(author).unwrap()),
             state: state.to_owned(),
         }
     }
@@ -5861,7 +5869,7 @@ mod tests {
             .remember(&ticket_uri("t1"), Did::new_owned("did:plc:alice").unwrap());
         t.feed("t1", Frames::update(MAINTAINER, "closed")).await;
 
-        t.authors.wait(TICKET_REPO, Duration::from_secs(5)).await;
+        t.authors.wait(&ticket_repo(), Duration::from_secs(5)).await;
         tokio::time::sleep(Duration::from_millis(150)).await;
         assert_eq!(t.sink.ops(), vec![upsert("t1", "did:plc:alice", "closed")]);
         flusher.abort();
@@ -5880,7 +5888,7 @@ mod tests {
         t.feed("t1", Frames::backfilled_create(MAINTAINER)).await;
         t.feed("t1", Frames::delete(2)).await;
 
-        t.authors.wait(TICKET_REPO, Duration::from_secs(5)).await;
+        t.authors.wait(&ticket_repo(), Duration::from_secs(5)).await;
         tokio::time::sleep(Duration::from_millis(150)).await;
         assert_eq!(t.sink.ops(), vec![IndexOp::Remove(ticket_uri("t1"))]);
         flusher.abort();

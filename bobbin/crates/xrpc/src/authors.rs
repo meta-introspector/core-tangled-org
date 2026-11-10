@@ -16,16 +16,16 @@ pub(crate) async fn ticket_author(
     editor: Option<Did<DefaultStr>>,
 ) -> Option<Did<DefaultStr>> {
     let authors = &state.ticket_authors;
-    if let Some(author) = authors.get(uri.as_ref()) {
+    if let Some(author) = authors.get(uri) {
         return Some(author);
     }
     let repo = owner_did_from_aturi(uri)?;
     let Some(editor) = editor else {
         return Some(repo);
     };
-    if authors.kick(repo.as_ref()) {
-        authors.wait(repo.as_ref(), FILL_WAIT).await;
-        if let Some(author) = authors.get(uri.as_ref()) {
+    if authors.kick(&repo) {
+        authors.wait(&repo, FILL_WAIT).await;
+        if let Some(author) = authors.get(uri) {
             return Some(author);
         }
     }

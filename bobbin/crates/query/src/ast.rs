@@ -1,5 +1,8 @@
 use core::fmt;
 
+use jacquard_common::DefaultStr;
+use jacquard_common::types::did::Did;
+
 /// the byte range of a part of the query
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 pub struct Span {
@@ -77,8 +80,8 @@ pub enum Term {
     /// matches one of these label names
     Label(Vec<String>),
     /// matches one of these dids
-    Author(Vec<String>),
-    Assignee(Vec<String>),
+    Author(Vec<Did<DefaultStr>>),
+    Assignee(Vec<Did<DefaultStr>>),
     Language(Vec<String>),
     Sort(Sort),
 }

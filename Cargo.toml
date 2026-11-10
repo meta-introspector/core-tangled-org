@@ -50,7 +50,9 @@ bobbin-runtime = { path = "bobbin/crates/runtime" }
 bobbin-search = { path = "bobbin/crates/search" }
 bobbin-query = { path = "bobbin/crates/query" }
 bobbin-sim = { path = "bobbin/crates/bobbin-sim" }
+bobbin-space-sync = { path = "bobbin/crates/space-sync" }
 bobbin-xrpc = { path = "bobbin/crates/xrpc" }
+bobbin-testkit = { path = "bobbin/crates/testkit" }
 
 knot-fixtures = { path = "knot2/crates/knot-fixtures" }
 knot-lexicons = { path = "knot2/crates/knot-lexicons" }

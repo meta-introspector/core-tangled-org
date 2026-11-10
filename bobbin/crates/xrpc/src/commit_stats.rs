@@ -42,7 +42,7 @@ struct Entry {
 }
 
 struct CacheState {
-    entries: HashMap<String, Entry>,
+    entries: HashMap<Did<DefaultStr>, Entry>,
     access: u64,
 }
 
@@ -82,7 +82,7 @@ impl CommitStatsCache {
         let Some(mirror) = mirror else {
             return BTreeMap::new();
         };
-        let key = actor.to_string();
+        let key = actor.clone();
 
         loop {
             let (counts, loaded, should_refresh, waiter) = {
@@ -193,7 +193,7 @@ impl CommitStatsCache {
         }
     }
 
-    fn finish(&self, key: String, counts: Option<BTreeMap<i32, i64>>) {
+    fn finish(&self, key: Did<DefaultStr>, counts: Option<BTreeMap<i32, i64>>) {
         let mut state = self
             .state
             .lock()
@@ -219,7 +219,7 @@ impl CommitStatsCache {
         self.capacity_notify.notify_waiters();
     }
 
-    fn cancel_refresh(&self, key: &str) {
+    fn cancel_refresh(&self, key: &Did<DefaultStr>) {
         let mut state = self
             .state
             .lock()
@@ -235,13 +235,18 @@ impl CommitStatsCache {
     }
 
     #[cfg(test)]
-    fn seed(&self, actor: &str, counts: BTreeMap<i32, i64>, refresh_after: Option<Instant>) {
+    fn seed(
+        &self,
+        actor: &Did<DefaultStr>,
+        counts: BTreeMap<i32, i64>,
+        refresh_after: Option<Instant>,
+    ) {
         self.state
             .lock()
             .expect("commit stats cache mutex poisoned")
             .entries
             .insert(
-                actor.to_owned(),
+                actor.clone(),
                 Entry {
                     counts,
                     refresh_after,
@@ -256,12 +261,12 @@ impl CommitStatsCache {
 
 struct RefreshGuard {
     cache: Arc<CommitStatsCache>,
-    key: String,
+    key: Did<DefaultStr>,
     active: bool,
 }
 
 impl RefreshGuard {
-    fn new(cache: Arc<CommitStatsCache>, key: String) -> Self {
+    fn new(cache: Arc<CommitStatsCache>, key: Did<DefaultStr>) -> Self {
         Self {
             cache,
             key,
@@ -282,7 +287,7 @@ impl Drop for RefreshGuard {
     }
 }
 
-fn evict_one(entries: &mut HashMap<String, Entry>, capacity: usize) -> bool {
+fn evict_one(entries: &mut HashMap<Did<DefaultStr>, Entry>, capacity: usize) -> bool {
     if entries.len() < capacity {
         return true;
     }
@@ -300,7 +305,7 @@ fn evict_one(entries: &mut HashMap<String, Entry>, capacity: usize) -> bool {
 
 async fn fetch_commit_stats(
     mirror: &MirrorProxy,
-    actor: &str,
+    actor: &Did<DefaultStr>,
 ) -> Result<BTreeMap<i32, i64>, String> {
     let nsid = Nsid::new_static(COMMIT_STATS_NSID).expect("commit stats NSID is valid");
     let months = FETCH_MONTHS.to_string();
@@ -416,7 +421,7 @@ mod tests {
             .mount(&server)
             .await;
 
-        let error = fetch_commit_stats(&mirror(&server), actor().as_ref())
+        let error = fetch_commit_stats(&mirror(&server), &actor())
             .await
             .unwrap_err();
         assert!(error.contains("too many commit stat months"));
@@ -474,7 +479,7 @@ mod tests {
                 .lock()
                 .unwrap()
                 .entries
-                .get(actor().as_ref())
+                .get(&actor())
                 .is_some_and(|entry| entry.refreshing)
             {
                 break;
@@ -487,7 +492,7 @@ mod tests {
                 .lock()
                 .unwrap()
                 .entries
-                .get(actor().as_ref())
+                .get(&actor())
                 .is_some_and(|entry| entry.refreshing && !entry.loaded)
         );
         assert!(server.received_requests().await.unwrap().is_empty());
@@ -515,7 +520,7 @@ mod tests {
                 .lock()
                 .unwrap()
                 .entries
-                .get(actor().as_ref())
+                .get(&actor())
                 .is_some_and(|entry| entry.refreshing)
             {
                 break;
@@ -528,7 +533,7 @@ mod tests {
                 .lock()
                 .unwrap()
                 .entries
-                .get(actor().as_ref())
+                .get(&actor())
                 .is_some_and(|entry| entry.refreshing && !entry.loaded)
         );
         read.abort();
@@ -539,7 +544,7 @@ mod tests {
                 .lock()
                 .unwrap()
                 .entries
-                .get(actor().as_ref())
+                .get(&actor())
                 .is_some_and(|entry| !entry.refreshing && !entry.loaded)
         );
         drop(permits);
@@ -584,7 +589,7 @@ mod tests {
                 .lock()
                 .unwrap()
                 .entries
-                .contains_key("did:plc:secondcoldactor")
+                .contains_key(&Did::new_static("did:plc:secondcoldactor").unwrap())
             {
                 break;
             }
@@ -593,7 +598,11 @@ mod tests {
         {
             let state = cache.state.lock().unwrap();
             assert_eq!(state.entries.len(), 1);
-            assert!(state.entries.contains_key("did:plc:secondcoldactor"));
+            assert!(
+                state
+                    .entries
+                    .contains_key(&Did::new_static("did:plc:secondcoldactor").unwrap())
+            );
         }
         second.abort();
         assert!(second.await.unwrap_err().is_cancelled());
@@ -603,23 +612,23 @@ mod tests {
     #[test]
     fn dropping_a_refresh_guard_clears_stale_refresh_state() {
         let cache = Arc::new(CommitStatsCache::new(1, Duration::ZERO));
-        cache.seed(actor().as_ref(), BTreeMap::new(), Some(Instant::now()));
+        cache.seed(&actor(), BTreeMap::new(), Some(Instant::now()));
         cache
             .state
             .lock()
             .unwrap()
             .entries
-            .get_mut(actor().as_ref())
+            .get_mut(&actor())
             .unwrap()
             .refreshing = true;
-        drop(RefreshGuard::new(Arc::clone(&cache), actor().to_string()));
+        drop(RefreshGuard::new(Arc::clone(&cache), actor().clone()));
         assert!(
             !cache
                 .state
                 .lock()
                 .unwrap()
                 .entries
-                .get(actor().as_ref())
+                .get(&actor())
                 .unwrap()
                 .refreshing
         );
@@ -637,7 +646,7 @@ mod tests {
 
         let cache = Arc::new(CommitStatsCache::new(4, Duration::ZERO));
         cache.seed(
-            actor().as_ref(),
+            &actor(),
             BTreeMap::from([(2026 * 12 + 8, 5)]),
             Some(Instant::now()),
         );
@@ -649,7 +658,7 @@ mod tests {
                 .lock()
                 .unwrap()
                 .entries
-                .get(actor().as_ref())
+                .get(&actor())
                 .is_some_and(|entry| entry.refreshing);
             if !refreshing {
                 break;

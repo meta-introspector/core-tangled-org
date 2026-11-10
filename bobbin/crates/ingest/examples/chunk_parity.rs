@@ -208,7 +208,7 @@ async fn main() {
         if let Some(cid) = avatars.get(&parsed) {
             lines.insert(format!("avatar {did} {cid:?}"));
         }
-        if let Some(claim) = claims.repo(did) {
+        if let Some(claim) = claims.repo(&parsed) {
             lines.insert(format!("claim {did} {claim:?}"));
         }
     }
@@ -226,7 +226,9 @@ async fn main() {
         }
     }
     for ticket in &names.tickets {
-        if let Some(author) = authors.get(ticket) {
+        if let Ok(uri) = AtUri::new_owned(ticket)
+            && let Some(author) = authors.get(&uri)
+        {
             lines.insert(format!("author {ticket} {author}"));
         }
     }

@@ -81,14 +81,14 @@ fn build_actor_viewer_state(edges: &EdgeStore, viewer: &Did, subject: &Did) -> a
             nsid_static(FollowRecord::NSID),
             SubjectRef::Did(subject.clone()),
         ),
-        viewer.as_str(),
+        viewer,
     );
     let followed_by = edges.viewer_source(
         &EdgeKey::new(
             nsid_static(FollowRecord::NSID),
             SubjectRef::Did(viewer.clone()),
         ),
-        subject.as_str(),
+        subject,
     );
     actor::ViewerState {
         following,
@@ -110,10 +110,11 @@ pub(crate) fn refs_uri(repo_did: &Did) -> AtUri<DefaultStr> {
 pub(crate) async fn build_repo_view_basic(
     state: &AppState,
     viewer: Option<&Did>,
+    verified: Option<&Did>,
     did: &Did,
 ) -> Result<repo::RepoViewBasic, XrpcError> {
     let (_, repo) =
-        fetch::<ManifestRecord, Manifest<DefaultStr>>(state, &manifest_uri(did)).await?;
+        fetch::<ManifestRecord, Manifest<DefaultStr>>(state, verified, &manifest_uri(did)).await?;
     build_repo_view_basic_from_record(state, viewer, &repo, did.clone()).await
 }
 
@@ -145,7 +146,7 @@ pub(crate) async fn build_repo_view_basic_from_record(
     let open_issue_count = open_count(TICKET_ISSUE_KIND);
     let open_pull_count = open_count(TICKET_PULL_KIND);
     let viewer = viewer.map(|v| repo::ViewerState {
-        star: state.edges.viewer_source(&star_key, v.as_str()),
+        star: state.edges.viewer_source(&star_key, v),
         ..Default::default()
     });
     let primary_language = state

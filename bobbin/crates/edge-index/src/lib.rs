@@ -13,9 +13,10 @@ use bobbin_types::edges::{
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static};
 use either::Either;
 use itertools::Itertools;
+use jacquard_common::BosStr;
 use jacquard_common::DefaultStr;
-use jacquard_common::deps::smol_str::SmolStr;
 use jacquard_common::types::did::Did;
+use jacquard_common::types::ident::AtIdentifier;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::string::AtUri;
 use lasso::{Key, Spur, ThreadedRodeo};
@@ -883,7 +884,7 @@ pub struct EdgeStore {
     next_key_id: AtomicU32,
     forward: SccMap<EdgeKeyId, Sources, RuntimeHasher>,
     reverse: SccMap<SourceId, SmallVec<[ReverseEntry; 1]>, RuntimeHasher>,
-    source_collections: SccMap<SourceId, Vec<SmolStr>, RuntimeHasher>,
+    source_collections: SccMap<SourceId, Vec<Nsid<DefaultStr>>, RuntimeHasher>,
     ticket_states: StateViewIndex<TicketStateKind>,
     reactions: ReactionIndex,
     hasher: RuntimeHasher,
@@ -944,25 +945,31 @@ impl EdgeStore {
     /// a source's id without interning anything, `None` if the index never saw it
     pub fn lookup_source(&self, source: &AtUri<DefaultStr>) -> Option<SourceId> {
         let key = match (
-            split_record_uri(source.as_ref()),
+            source.collection(),
+            source.rkey(),
             source_authority_did(source),
         ) {
-            (Some((_, collection, rkey)), Some(did)) => {
-                let author = self.lookup_did(did)?;
-                let collection = CollectionId::from_spur(self.collection_interner.get(collection)?);
-                format!("{}/{}/{}", author.index(), collection.index(), rkey)
+            (Some(collection), Some(rkey), Some(did)) => {
+                let author = self.lookup_did(&did)?;
+                let collection =
+                    CollectionId::from_spur(self.collection_interner.get(collection.as_ref())?);
+                format!(
+                    "{}/{}/{}",
+                    author.index(),
+                    collection.index(),
+                    rkey.as_ref()
+                )
             }
             _ => source.as_ref().to_owned(),
         };
         self.source_interner.get(key).map(SourceId::from_spur)
     }
-
-    pub(crate) fn intern_did(&self, did: &str) -> AuthorId {
-        AuthorId::from_spur(self.did_interner.get_or_intern(did))
+    pub(crate) fn intern_did<S: BosStr>(&self, did: &Did<S>) -> AuthorId {
+        AuthorId::from_spur(self.did_interner.get_or_intern(did.as_str()))
     }
 
-    pub(crate) fn lookup_did(&self, did: &str) -> Option<AuthorId> {
-        self.did_interner.get(did).map(AuthorId::from_spur)
+    pub(crate) fn lookup_did<S: BosStr>(&self, did: &Did<S>) -> Option<AuthorId> {
+        self.did_interner.get(did.as_str()).map(AuthorId::from_spur)
     }
 
     pub fn upsert_source(&self, source: &AtUri<DefaultStr>, edges: Vec<Edge>) {
@@ -987,7 +994,7 @@ impl EdgeStore {
     pub fn set_source_collections(
         &self,
         source: &AtUri<DefaultStr>,
-        collections: Option<Vec<SmolStr>>,
+        collections: Option<Vec<Nsid<DefaultStr>>>,
     ) {
         let author = source_authority_did(source)
             .and_then(|s| self.did_interner.get(s))
@@ -1006,7 +1013,10 @@ impl EdgeStore {
     }
 
     /// Returns None if no collection filter is stored (meaning all collections).
-    pub fn source_collections_for(&self, source: &AtUri<DefaultStr>) -> Option<Vec<SmolStr>> {
+    pub fn source_collections_for(
+        &self,
+        source: &AtUri<DefaultStr>,
+    ) -> Option<Vec<Nsid<DefaultStr>>> {
         let author = source_authority_did(source)
             .and_then(|s| self.did_interner.get(s))
             .map(AuthorId::from_spur);
@@ -1055,7 +1065,7 @@ impl EdgeStore {
 
     fn clear_source_locked(&self, source: &AtUri<DefaultStr>) {
         let author = source_authority_did(source)
-            .and_then(|s| self.did_interner.get(s))
+            .and_then(|did| self.did_interner.get(did.as_str()))
             .map(AuthorId::from_spur);
         let Some(source_spur) = self.source_interner.get(self.source_key(source, author)) else {
             return;
@@ -1083,23 +1093,31 @@ impl EdgeStore {
 
     fn intern_author(&self, source: &AtUri<DefaultStr>) -> Option<AuthorId> {
         let did = source_authority_did(source)?;
-        Some(AuthorId::from_spur(self.did_interner.get_or_intern(did)))
+        Some(AuthorId::from_spur(
+            self.did_interner.get_or_intern(did.as_str()),
+        ))
     }
 
     fn source_key(&self, source: &AtUri<DefaultStr>, author: Option<AuthorId>) -> String {
-        match (split_record_uri(source.as_ref()), author) {
-            (Some((_, collection, rkey)), Some(author)) => {
-                let collection =
-                    CollectionId::from_spur(self.collection_interner.get_or_intern(collection));
-                format!("{}/{}/{}", author.index(), collection.index(), rkey)
+        match (source.collection(), source.rkey(), author) {
+            (Some(collection), Some(rkey), Some(author)) => {
+                let collection = CollectionId::from_spur(
+                    self.collection_interner.get_or_intern(collection.as_ref()),
+                );
+                format!(
+                    "{}/{}/{}",
+                    author.index(),
+                    collection.index(),
+                    rkey.as_ref()
+                )
             }
             _ => source.as_ref().to_owned(),
         }
     }
 
-    fn decode_source(&self, stored: &str) -> Option<String> {
+    fn decode_source(&self, stored: &str) -> Option<AtUri<DefaultStr>> {
         if stored.starts_with("at://") {
-            return Some(stored.to_owned());
+            return AtUri::new_owned(stored).ok();
         }
         let mut parts = stored.splitn(3, '/');
         let author = AuthorId::from_raw(parts.next()?.parse().ok()?);
@@ -1109,13 +1127,13 @@ impl EdgeStore {
         let collection = self
             .collection_interner
             .try_resolve(&collection.to_spur()?)?;
-        Some(format!("at://{did}/{collection}/{rkey}"))
+        AtUri::from_parts_owned(did, collection, rkey).ok()
     }
 
     fn edge_item(&self, key: BucketKey) -> Option<EdgeItem> {
         let spur = key.source.to_spur()?;
         let stored = self.source_interner.try_resolve(&spur)?;
-        let uri = AtUri::new_owned(self.decode_source(stored)?).ok()?;
+        let uri = self.decode_source(stored)?;
         Some(EdgeItem {
             uri,
             sort_micros: key.micros.get(),
@@ -1147,12 +1165,11 @@ impl EdgeStore {
 
     fn author_of_stored(&self, stored: &str) -> Option<AuthorId> {
         match stored.strip_prefix("at://") {
-            Some(rest) => {
-                let authority = rest.split('/').next().unwrap_or(rest);
-                authority
-                    .starts_with("did:")
-                    .then(|| self.did_interner.get(authority).map(AuthorId::from_spur))
-                    .flatten()
+            Some(_) => {
+                let uri = AtUri::new_owned(stored).ok()?;
+                source_authority_did(&uri)
+                    .and_then(|did| self.did_interner.get(did.as_str()))
+                    .map(AuthorId::from_spur)
             }
             None => stored
                 .split('/')
@@ -1202,7 +1219,12 @@ impl EdgeStore {
             .len() as u64
     }
 
-    fn ranked_dids(&self, kind: &str, since_micros: Option<u64>, limit: usize) -> Vec<Did> {
+    fn ranked_dids(
+        &self,
+        kind: &Nsid<DefaultStr>,
+        since_micros: Option<u64>,
+        limit: usize,
+    ) -> Vec<Did> {
         let mut ranked = Vec::with_capacity(self.forward.len());
         self.forward.iter_sync(|key_id, sources| {
             let Some(key) = self.keys.read_sync(key_id, |_, key| key.clone()) else {
@@ -1211,7 +1233,7 @@ impl EdgeStore {
             let SubjectRef::Did(did) = key.subject else {
                 return true;
             };
-            if key.kind.as_ref() != kind {
+            if &key.kind != kind {
                 return true;
             }
             let count = since_micros.map_or_else(
@@ -1232,11 +1254,15 @@ impl EdgeStore {
     }
 
     pub fn most_followed(&self, limit: usize) -> Vec<Did> {
-        self.ranked_dids("org.tangled.graph.follow", None, limit)
+        self.ranked_dids(&nsid_static("org.tangled.graph.follow"), None, limit)
     }
 
     pub fn top_starred_since(&self, since_micros: u64, limit: usize) -> Vec<Did> {
-        self.ranked_dids("org.tangled.feed.star", Some(since_micros), limit)
+        self.ranked_dids(
+            &nsid_static("org.tangled.feed.star"),
+            Some(since_micros),
+            limit,
+        )
     }
 
     pub fn count(&self, key: &EdgeKey) -> u64 {
@@ -1473,8 +1499,12 @@ impl EdgeStore {
     }
 
     /// answers "did the viewer star/follow/etc. this subject, and with what rkey"
-    pub fn viewer_source(&self, key: &EdgeKey, viewer: &str) -> Option<AtUri<DefaultStr>> {
-        let author_spur = self.did_interner.get(viewer)?;
+    pub fn viewer_source(
+        &self,
+        key: &EdgeKey,
+        viewer: &Did<DefaultStr>,
+    ) -> Option<AtUri<DefaultStr>> {
+        let author_spur = self.did_interner.get(viewer.as_str())?;
         let author_id = AuthorId::from_spur(author_spur);
         let key_id = self.lookup_key(key)?;
 
@@ -1491,8 +1521,10 @@ impl EdgeStore {
                     .find_map(|bucket| {
                         let spur = bucket.source.to_spur()?;
                         let stored = self.source_interner.try_resolve(&spur)?;
-                        let uri = AtUri::new_owned(self.decode_source(stored)?).ok()?;
-                        (source_authority_did(&uri) == Some(viewer)).then_some(uri)
+                        let uri = self.decode_source(stored)?;
+                        (source_authority_did(&uri)
+                            .is_some_and(|did| did.as_str() == viewer.as_str()))
+                        .then_some(uri)
                     })
             })
             .flatten()
@@ -1741,14 +1773,12 @@ pub fn upsert_record_indexes(
             edges,
             claims.upsert_manifest(
                 source,
-                m.declaration.owner.as_ref(),
+                &m.declaration.owner,
                 m.declaration.name.0.as_str(),
                 record_edges,
             ),
         ),
-        Record::Declaration(d) => {
-            apply_claims(edges, claims.upsert_declaration(source, d.repo.as_ref()))
-        }
+        Record::Declaration(d) => apply_claims(edges, claims.upsert_declaration(source, &d.repo)),
         _ => {
             edges.upsert_source(source, record_edges);
             Vec::new()
@@ -1817,29 +1847,17 @@ fn directed_slice(
     }
 }
 
-fn split_record_uri(source: &str) -> Option<(&str, &str, &str)> {
-    let rest = source.strip_prefix("at://")?;
-    let mut parts = rest.split('/');
-    let authority = parts.next()?;
-    let collection = parts.next()?;
-    let rkey = parts.next()?;
-    if parts.next().is_some() {
-        return None;
+fn source_authority_did(source: &AtUri<DefaultStr>) -> Option<Did<&str>> {
+    match source.authority() {
+        AtIdentifier::Did(did) => Some(did),
+        AtIdentifier::Handle(_) => None,
     }
-    (authority.starts_with("did:") && !collection.is_empty() && !rkey.is_empty())
-        .then_some((authority, collection, rkey))
-}
-
-fn source_authority_did(source: &AtUri<DefaultStr>) -> Option<&str> {
-    let rest = source.as_ref().strip_prefix("at://")?;
-    let end = rest.find('/').unwrap_or(rest.len());
-    let candidate = &rest[..end];
-    candidate.starts_with("did:").then_some(candidate)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bobbin_testkit::{at, did, nsid};
     use bobbin_types::ids::SubjectRef;
     use jacquard_common::types::did::Did;
     use jacquard_common::types::nsid::Nsid;
@@ -1847,18 +1865,6 @@ mod tests {
 
     fn store() -> EdgeStore {
         EdgeStore::new(RuntimeHasher::default())
-    }
-
-    fn nsid(s: &'static str) -> Nsid<DefaultStr> {
-        Nsid::new_static(s).unwrap()
-    }
-
-    fn at(s: &str) -> AtUri<DefaultStr> {
-        AtUri::new_owned(s).unwrap()
-    }
-
-    fn did(s: &str) -> Did<DefaultStr> {
-        Did::new_owned(s).unwrap()
     }
 
     fn did_subj(s: &str) -> SubjectRef {
@@ -1980,8 +1986,8 @@ mod tests {
             .into_iter()
             .rev()
             .filter(|uri| {
-                let author = split_record_uri(uri).unwrap().0;
-                authors.insert(author.to_owned())
+                let author = source_authority_did(&at(uri)).map(|did| did.as_str().to_owned());
+                authors.insert(author.unwrap_or_else(|| uri.to_owned()))
             })
             .collect::<Vec<_>>();
         newest.reverse();
@@ -3494,10 +3500,10 @@ mod tests {
         );
         assert_eq!((store.count(&sub_key), store.count(&mute_key)), (0, 1));
         assert_eq!(
-            store.viewer_source(&mute_key, "did:plc:bob"),
+            store.viewer_source(&mute_key, &did("did:plc:bob")),
             Some(source.clone())
         );
-        assert_eq!(store.viewer_source(&sub_key, "did:plc:bob"), None);
+        assert_eq!(store.viewer_source(&sub_key, &did("did:plc:bob")), None);
 
         store.upsert_source(&source, vec![edge_of("org.tangled.feed.subscription")]);
         assert_eq!((store.count(&sub_key), store.count(&mute_key)), (1, 0));
@@ -3519,24 +3525,18 @@ mod tests {
         assert_eq!(store.source_collections_for(&source), None);
 
         // Set a filter
-        store.set_source_collections(
-            &source,
-            Some(vec![SmolStr::new_static("sh.tangled.repo.issue")]),
-        );
+        store.set_source_collections(&source, Some(vec![nsid("sh.tangled.repo.issue")]));
         let stored = store.source_collections_for(&source).unwrap();
-        assert_eq!(stored, vec![SmolStr::new_static("sh.tangled.repo.issue")]);
+        assert_eq!(stored, vec![nsid("sh.tangled.repo.issue")]);
 
         // Update to empty = unrestricted
         store.set_source_collections(&source, Some(vec![]));
         assert_eq!(store.source_collections_for(&source), None);
 
         // Set a different filter
-        store.set_source_collections(
-            &source,
-            Some(vec![SmolStr::new_static("sh.tangled.repo.pull")]),
-        );
+        store.set_source_collections(&source, Some(vec![nsid("sh.tangled.repo.pull")]));
         let stored = store.source_collections_for(&source).unwrap();
-        assert_eq!(stored, vec![SmolStr::new_static("sh.tangled.repo.pull")]);
+        assert_eq!(stored, vec![nsid("sh.tangled.repo.pull")]);
 
         // Set to None = unrestricted
         store.set_source_collections(&source, None);
@@ -3554,10 +3554,7 @@ mod tests {
             sort_micros: 1,
         };
         store.add(edge);
-        store.set_source_collections(
-            &source,
-            Some(vec![SmolStr::new_static("sh.tangled.repo.issue")]),
-        );
+        store.set_source_collections(&source, Some(vec![nsid("sh.tangled.repo.issue")]));
         assert!(store.source_collections_for(&source).is_some());
 
         store.remove_source(&source);

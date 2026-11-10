@@ -136,7 +136,7 @@ async fn hydrate_repos(
         .collect();
 
     stream::iter(dids.into_iter().map(|did| async move {
-        match build_repo_view_basic(state, viewer, &did).await {
+        match build_repo_view_basic(state, viewer, None, &did).await {
             Ok(view) => Some((did, view)),
             Err(err) => {
                 tracing::warn!(%did, error = %err, "skipping code search result, repo hydration failed");
@@ -216,8 +216,8 @@ mod tests {
     use bobbin_runtime::{RuntimeHasher, SystemClock};
     use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
     use bobbin_slingshot_client::SlingshotClient;
-    use jacquard_common::DefaultStr;
-    use jacquard_common::types::string::AtUri;
+    use bobbin_testkit::{at, did};
+
     use serde_json::{Value, json};
     use std::sync::Arc;
     use url::Url;
@@ -227,10 +227,6 @@ mod tests {
     const CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
     const OWNER: &str = "did:plc:scallop";
     const REPO: &str = "did:plc:limpet";
-
-    fn did(s: &str) -> Did {
-        Did::new_owned(s).unwrap()
-    }
 
     fn range(sl: u32, sc: u32, el: u32, ec: u32) -> Range {
         Range {
@@ -324,13 +320,12 @@ mod tests {
             Arc::new(crate::default_directory()),
         );
         if hydratable {
-            let uri = |s: String| AtUri::<DefaultStr>::new_owned(s).unwrap();
-            let manifest = uri(format!("at://{REPO}/org.tangled.repo.manifest/self"));
+            let manifest = at(&format!("at://{REPO}/org.tangled.repo.manifest/self"));
             state
                 .claims
-                .upsert_manifest(&manifest, OWNER, "core", Vec::new());
-            let declaration = uri(format!("at://{OWNER}/org.tangled.repo.declaration/core"));
-            state.claims.upsert_declaration(&declaration, REPO);
+                .upsert_manifest(&manifest, &did(OWNER), "core", Vec::new());
+            let declaration = at(&format!("at://{OWNER}/org.tangled.repo.declaration/core"));
+            state.claims.upsert_declaration(&declaration, &did(REPO));
         }
         state.with_codesearch(Some(Arc::new(CodeSearch::new(&base).unwrap())))
     }

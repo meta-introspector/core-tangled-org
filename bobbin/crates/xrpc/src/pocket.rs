@@ -5,6 +5,8 @@ use axum::http::{
     header::{AUTHORIZATION, CONTENT_TYPE},
 };
 use axum::response::Response;
+use jacquard_common::DefaultStr;
+use jacquard_common::types::nsid::Nsid;
 use url::Url;
 
 use crate::{AppState, XrpcError};
@@ -28,7 +30,7 @@ impl PocketProxy {
         }
     }
 
-    fn endpoint(&self, nsid: &str) -> String {
+    fn endpoint(&self, nsid: &Nsid<DefaultStr>) -> String {
         format!("{}/xrpc/{nsid}", self.origin)
     }
 }
@@ -38,12 +40,8 @@ pub(crate) async fn get_preferences(
     headers: HeaderMap,
 ) -> Result<Response, XrpcError> {
     let pocket = configured(&state)?;
-    forward(
-        pocket.client.get(pocket.endpoint(GET_PREFERENCES)),
-        &headers,
-        None,
-    )
-    .await
+    let nsid = Nsid::new_static(GET_PREFERENCES).expect("get preferences NSID is valid");
+    forward(pocket.client.get(pocket.endpoint(&nsid)), &headers, None).await
 }
 
 pub(crate) async fn put_preferences(
@@ -52,8 +50,9 @@ pub(crate) async fn put_preferences(
     body: Bytes,
 ) -> Result<Response, XrpcError> {
     let pocket = configured(&state)?;
+    let nsid = Nsid::new_static(PUT_PREFERENCES).expect("put preferences NSID is valid");
     forward(
-        pocket.client.post(pocket.endpoint(PUT_PREFERENCES)),
+        pocket.client.post(pocket.endpoint(&nsid)),
         &headers,
         Some(body),
     )

@@ -21,6 +21,7 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]
+bobbin-testkit = { workspace = true }
 divan = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
 

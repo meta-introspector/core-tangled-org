@@ -198,11 +198,8 @@ impl RecordStore for LruRecordStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bobbin_testkit::at;
     use jacquard_common::types::string::Cid;
-
-    fn at(s: &str) -> AtUri<DefaultStr> {
-        AtUri::new_owned(s).unwrap()
-    }
 
     fn body(uri: AtUri<DefaultStr>, payload: &[u8]) -> Arc<RecordBody> {
         let cid: Cid<DefaultStr> = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i"

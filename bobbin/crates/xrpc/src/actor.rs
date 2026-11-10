@@ -69,7 +69,7 @@ pub(crate) async fn get_trending(
         .map({
             let state = &state;
             move |did| async move {
-                let result = build_repo_view_basic(state, None, &did).await;
+                let result = build_repo_view_basic(state, None, None, &did).await;
                 (did, result)
             }
         })
@@ -112,15 +112,12 @@ mod tests {
     use super::*;
     use bobbin_edge_index::EdgeStore;
     use bobbin_runtime::RuntimeHasher;
+    use bobbin_testkit::did;
     use bobbin_types::{
         edges::Edge,
         ids::{SubjectRef, nsid_static},
     };
     use jacquard_common::types::string::AtUri;
-
-    fn did(value: &str) -> Did {
-        Did::new_owned(value).unwrap()
-    }
 
     #[test]
     fn trending_candidates_are_ranked_from_the_edge_index() {

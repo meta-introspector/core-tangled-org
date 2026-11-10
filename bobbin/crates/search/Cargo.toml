@@ -21,4 +21,5 @@ tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tracing = { workspace = true }
 
 [dev-dependencies]
+bobbin-testkit = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

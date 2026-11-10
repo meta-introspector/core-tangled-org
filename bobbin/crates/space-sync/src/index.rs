@@ -1,0 +1,328 @@
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
+
+use bobbin_types::{ids::nsid_static, record::RecordBody};
+use chrono::{DateTime, Utc};
+use jacquard_common::DefaultStr;
+use jacquard_common::IntoStatic;
+use jacquard_common::types::did::Did;
+use jacquard_common::types::nsid::Nsid;
+use jacquard_common::types::recordkey::Rkey;
+use jacquard_common::types::tid::Tid;
+use parking_lot::RwLock;
+use url::Url;
+
+const MAX_RECORDS_PER_SPACE: usize = 10_000;
+const MAX_RECORDS_TOTAL: usize = 100_000;
+
+#[derive(Clone, Debug)]
+pub enum PrivateHit {
+    Serve(Arc<RecordBody>),
+    Deny,
+}
+
+#[derive(Debug)]
+struct PrivateSpace {
+    origin: Url,
+    expires_at: Option<DateTime<Utc>>,
+    watermark: Option<Tid>,
+    count: usize,
+    records: BTreeMap<Nsid<DefaultStr>, HashMap<Rkey<DefaultStr>, Arc<RecordBody>>>,
+    collaborators: BTreeSet<Did<DefaultStr>>,
+    owner: Option<Did<DefaultStr>>,
+    slug: Option<String>,
+}
+
+impl PrivateSpace {
+    fn new(origin: Url, expires_at: Option<DateTime<Utc>>) -> Self {
+        Self {
+            origin,
+            expires_at,
+            watermark: None,
+            count: 0,
+            records: BTreeMap::new(),
+            collaborators: BTreeSet::new(),
+            owner: None,
+            slug: None,
+        }
+    }
+
+    fn permits(&self, viewer: Option<&Did<DefaultStr>>) -> bool {
+        match viewer.zip(self.owner.as_ref()) {
+            Some((viewer, owner)) if viewer == owner => true,
+            Some((viewer, _)) => self.collaborators.contains(viewer),
+            None => false,
+        }
+    }
+
+    fn derive(&mut self, collection: &Nsid<DefaultStr>, rkey: &Rkey<DefaultStr>, value: &[u8]) {
+        if collection == &nsid_static("org.tangled.repo.manifest") {
+            if let Ok(fields) = serde_json::from_slice::<serde_json::Value>(value) {
+                self.owner = fields["declaration"]["owner"]
+                    .as_str()
+                    .and_then(|owner| Did::new_owned(owner).ok());
+                self.slug = fields["declaration"]["name"]
+                    .as_str()
+                    .map(str::to_ascii_lowercase);
+            }
+        } else if collection == &nsid_static("org.tangled.graph.collaborator")
+            && let Some(collaborator) = Did::new_owned(rkey.as_ref()).ok()
+        {
+            self.collaborators.insert(collaborator);
+        }
+    }
+
+    fn underive(&mut self, collection: &Nsid<DefaultStr>, rkey: &Rkey<DefaultStr>) {
+        if collection == &nsid_static("org.tangled.repo.manifest") {
+            self.owner = None;
+            self.slug = None;
+        } else if collection == &nsid_static("org.tangled.graph.collaborator")
+            && let Some(collaborator) = Did::new_owned(rkey.as_ref()).ok()
+        {
+            self.collaborators.remove(&collaborator);
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct PrivateIndex {
+    spaces: RwLock<HashMap<Did<DefaultStr>, PrivateSpace>>,
+}
+
+impl PrivateIndex {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn contains(&self, repo: &Did<DefaultStr>) -> bool {
+        self.spaces.read().contains_key(repo)
+    }
+
+    pub fn permits(&self, repo: &Did<DefaultStr>, viewer: Option<&Did<DefaultStr>>) -> bool {
+        self.spaces
+            .read()
+            .get(repo)
+            .is_some_and(|space| space.permits(viewer))
+    }
+
+    pub fn resolve(
+        &self,
+        repo: &Did<DefaultStr>,
+        viewer: Option<&Did<DefaultStr>>,
+        collection: &Nsid<DefaultStr>,
+        rkey: &Rkey<DefaultStr>,
+    ) -> Option<PrivateHit> {
+        let spaces = self.spaces.read();
+        let space = spaces.get(repo)?;
+        if !space.permits(viewer) {
+            return Some(PrivateHit::Deny);
+        }
+        Some(
+            space
+                .records
+                .get(collection)
+                .and_then(|tier| tier.get(rkey))
+                .map(|body| PrivateHit::Serve(Arc::clone(body)))
+                .unwrap_or(PrivateHit::Deny),
+        )
+    }
+
+    pub fn repo_by_name(
+        &self,
+        owner: &Did<DefaultStr>,
+        slug: &str,
+        viewer: Option<&Did<DefaultStr>>,
+    ) -> Option<Did<DefaultStr>> {
+        self.spaces
+            .read()
+            .iter()
+            .filter(|(_, space)| {
+                space.owner.as_ref() == Some(owner) && space.slug.as_deref() == Some(slug)
+            })
+            .find(|(_, space)| space.permits(viewer))
+            .map(|(repo, _)| repo)
+            .cloned()
+    }
+
+    pub fn records(
+        &self,
+        repo: &Did<DefaultStr>,
+        viewer: Option<&Did<DefaultStr>>,
+        collection: &Nsid<DefaultStr>,
+    ) -> Option<Vec<Arc<RecordBody>>> {
+        let spaces = self.spaces.read();
+        let space = spaces.get(repo)?;
+        if !space.permits(viewer) {
+            return None;
+        }
+        Some(
+            space
+                .records
+                .get(collection)
+                .map(|tier| {
+                    let mut rows: Vec<(&Rkey<DefaultStr>, &Arc<RecordBody>)> =
+                        tier.iter().collect();
+                    rows.sort_by(|(left, _), (right, _)| right.as_ref().cmp(left.as_ref()));
+                    rows.into_iter().map(|(_, body)| Arc::clone(body)).collect()
+                })
+                .unwrap_or_default(),
+        )
+    }
+
+    pub fn watermark(&self, repo: &Did<DefaultStr>) -> Option<Tid> {
+        self.spaces
+            .read()
+            .get(repo)
+            .and_then(|s| s.watermark.clone())
+    }
+
+    pub fn set_watermark(&self, repo: &Did<DefaultStr>, rev: Tid) {
+        if let Some(space) = self.spaces.write().get_mut(repo) {
+            space.watermark = Some(rev);
+        }
+    }
+
+    pub fn note_space(
+        &self,
+        origin: Url,
+        repo: &Did<DefaultStr>,
+        expires_at: Option<DateTime<Utc>>,
+    ) {
+        let mut spaces = self.spaces.write();
+        let space = spaces
+            .entry(repo.clone())
+            .or_insert_with(|| PrivateSpace::new(origin.clone(), expires_at));
+        space.origin = origin;
+        space.expires_at = expires_at;
+    }
+
+    pub fn put_record(&self, repo: &Did<DefaultStr>, body: RecordBody) {
+        let Some(collection) = body.uri.collection().map(Nsid::into_static) else {
+            return;
+        };
+        let Some(rkey) = body.uri.rkey().map(|r| r.convert::<DefaultStr>()) else {
+            return;
+        };
+        if let Some(space) = self.spaces.write().get_mut(repo) {
+            space.derive(&collection, &rkey, &body.value);
+            if space
+                .records
+                .entry(collection)
+                .or_default()
+                .insert(rkey, Arc::new(body))
+                .is_none()
+            {
+                space.count += 1;
+            }
+        }
+    }
+
+    pub fn delete_record(
+        &self,
+        repo: &Did<DefaultStr>,
+        collection: &Nsid<DefaultStr>,
+        rkey: &Rkey<DefaultStr>,
+    ) {
+        if let Some(space) = self.spaces.write().get_mut(repo) {
+            space.underive(collection, rkey);
+            if let Some(tier) = space.records.get_mut(collection)
+                && tier.remove(rkey).is_some()
+            {
+                space.count -= 1;
+            }
+        }
+    }
+
+    pub fn drop_space(&self, repo: &Did<DefaultStr>) {
+        self.spaces.write().remove(repo);
+    }
+
+    pub fn sweep_expired(&self, now: DateTime<Utc>) -> Vec<Did<DefaultStr>> {
+        let mut spaces = self.spaces.write();
+        let expired: Vec<Did<DefaultStr>> = spaces
+            .iter()
+            .filter(|(_, space)| space.expires_at.is_some_and(|expiry| expiry <= now))
+            .map(|(repo, _)| repo.clone())
+            .collect();
+        expired.iter().for_each(|repo| {
+            spaces.remove(repo);
+        });
+        expired
+    }
+
+    pub fn reset_space(&self, repo: &Did<DefaultStr>) {
+        if let Some(space) = self.spaces.write().get_mut(repo) {
+            space.records.clear();
+            space.count = 0;
+            space.collaborators.clear();
+            space.owner = None;
+            space.slug = None;
+            space.watermark = None;
+        }
+    }
+
+    pub fn past_record_limits(&self, repo: &Did<DefaultStr>) -> bool {
+        let spaces = self.spaces.read();
+        spaces
+            .get(repo)
+            .is_some_and(|space| space.count > MAX_RECORDS_PER_SPACE)
+            || spaces.values().map(|space| space.count).sum::<usize>() > MAX_RECORDS_TOTAL
+    }
+
+    pub fn spaces_on(&self, host_url: &Url) -> Vec<Did<DefaultStr>> {
+        self.spaces
+            .read()
+            .iter()
+            .filter(|(_, space)| space.origin == *host_url)
+            .map(|(repo, _)| repo.clone())
+            .collect()
+    }
+
+    pub fn space_dids(&self) -> Vec<Did<DefaultStr>> {
+        self.spaces.read().keys().cloned().collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bobbin_testkit::did;
+    use bytes::Bytes;
+    use jacquard_common::types::string::AtUri;
+
+    const REPO: &str = "did:plc:reef";
+
+    fn body(collection: &str, rkey: &str, value: serde_json::Value) -> RecordBody {
+        RecordBody {
+            uri: AtUri::<DefaultStr>::from_parts_owned(REPO, collection, rkey)
+                .expect("AT-URI impl has seriously messed up"),
+            cid: jacquard_common::types::string::Cid::new_owned(
+                "bafyreibm4apufgtzs3h7sfpsgcgtgq4gscisstkhy5vp3t5ugprcofovgy".as_bytes(),
+            )
+            .unwrap(),
+            value: Bytes::from(value.to_string()),
+        }
+    }
+
+    #[test]
+    fn no_going_over_the_limits_we_set() {
+        let index = PrivateIndex::new();
+        index.note_space(
+            Url::parse("https://knot.oyster.cafe").unwrap(),
+            &did(REPO),
+            None,
+        );
+        for at in 0..=MAX_RECORDS_PER_SPACE {
+            index.put_record(
+                &did(REPO),
+                body(
+                    "org.tangled.track.ticket",
+                    &format!("3zzzzzzzzzz{at:02}"),
+                    serde_json::json!({"title": "many"}),
+                ),
+            );
+        }
+        assert!(index.past_record_limits(&did(REPO)));
+        assert!(!index.past_record_limits(&did("did:plc:absent")));
+    }
+}

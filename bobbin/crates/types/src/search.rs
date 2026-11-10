@@ -4,6 +4,7 @@ use core::future::Future;
 
 use jacquard_common::types::ident::AtIdentifier;
 use jacquard_common::types::nsid::Nsid;
+use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::{AtUri, Did};
 use jacquard_common::{BosStr, DefaultStr, IntoStatic};
 use serde::Serialize;
@@ -44,7 +45,7 @@ pub struct TicketFacets {
     /// the state of the record
     pub state: String,
     /// the rkeys of label definitions
-    pub labels: Vec<String>,
+    pub labels: Vec<Rkey<DefaultStr>>,
     pub assignees: Vec<Did<DefaultStr>>,
 }
 
@@ -111,8 +112,11 @@ impl SearchableRecord {
         bytes: &[u8],
     ) -> Result<Self, ExtractError> {
         let parsed = Record::from_json_bytes(nsid, bytes)?;
-        Self::try_from_record(parsed)
-            .ok_or_else(|| ExtractError::UnknownCollection(nsid.as_ref().into()))
+        Self::try_from_record(parsed).ok_or_else(|| {
+            ExtractError::UnknownCollection(
+                Nsid::new_owned(nsid.as_ref()).expect("a validated NSID should revalidate"),
+            )
+        })
     }
 
     pub fn nsid(&self) -> Nsid<DefaultStr> {
@@ -231,7 +235,7 @@ fn ticket_doc(source: &AtUri<DefaultStr>, r: &Ticket<DefaultStr>) -> SearchDoc {
         .tangled_labels
         .iter()
         .flatten()
-        .map(|t| t.key.as_ref().to_owned())
+        .map(|t| t.key.0.clone())
         .collect();
     SearchDoc {
         ticket: Some(TicketFacets {
@@ -295,16 +299,9 @@ fn label_definition_doc(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bobbin_testkit::{at, nsid, rkey};
     use jacquard_common::types::nsid::Nsid;
     use serde_json::json;
-
-    fn at(s: &str) -> AtUri<DefaultStr> {
-        AtUri::new_owned(s).unwrap()
-    }
-
-    fn nsid(s: &'static str) -> Nsid<DefaultStr> {
-        Nsid::new_static(s).unwrap()
-    }
 
     fn extract(
         collection: &Nsid<DefaultStr>,
@@ -372,7 +369,7 @@ mod tests {
         let facets = doc.ticket.expect("ticket facets");
         assert_eq!(facets.kind, TICKET_FACET_PULL);
         assert_eq!(facets.state, "completed");
-        assert_eq!(facets.labels, vec!["bug".to_owned(), "3lxyz".to_owned()]);
+        assert_eq!(facets.labels, vec![rkey("bug"), rkey("3lxyz")]);
         assert_eq!(
             doc.author.as_ref().map(|d| d.as_str()),
             Some("did:plc:octopus")

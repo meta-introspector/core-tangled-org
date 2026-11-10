@@ -1,17 +1,20 @@
 use std::sync::Arc;
 
 use bobbin_runtime::{HttpRequest, HttpResponseHead, HttpTransport, NetworkError};
+use bobbin_types::ids::nsid_static;
 use bytes::{Bytes, BytesMut};
 use futures::TryStreamExt;
 use http::{HeaderMap, StatusCode};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
+use jacquard_common::types::nsid::Nsid;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 use url::Url;
 
 const MAX_BODY_BYTES: u64 = 64 * 1024;
+const MAX_LIST_HOSTS_BYTES: u64 = 4 * 1024 * 1024;
 
 #[derive(Debug, Error)]
 pub enum HydrantError {
@@ -23,10 +26,28 @@ pub enum HydrantError {
     Upstream(StatusCode),
     #[error("response body exceeded {limit} bytes")]
     BodyTooLarge { limit: u64 },
+    #[error("listHosts has too many pages, more than {0} pages")]
+    HostsOverrun(usize),
     #[error("decode response: {0}")]
     Decode(#[from] serde_json::Error),
     #[error("stream chunk {0} doesn't match its hash")]
     ChunkMismatch(String),
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListedHost {
+    hostname: String,
+    #[serde(default)]
+    status: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct HostsPage {
+    #[serde(default)]
+    hosts: Vec<ListedHost>,
+    cursor: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -127,8 +148,8 @@ impl HydrantClient {
         Ok(url)
     }
 
-    pub fn xrpc_url(&self, nsid: &str) -> Result<Url, HydrantError> {
-        self.endpoint(["xrpc", nsid])
+    pub fn xrpc_url(&self, nsid: &Nsid<DefaultStr>) -> Result<Url, HydrantError> {
+        self.endpoint(["xrpc", nsid.as_ref()])
     }
 
     /// the id of the newest event hydrant has stored, `None` while it stores none.
@@ -166,12 +187,43 @@ impl HydrantClient {
 
     /// a 404 means hydrant doesn't track the repo
     pub async fn repo_active(&self, did: &Did<DefaultStr>) -> Result<Option<bool>, HydrantError> {
-        let mut url = self.xrpc_url("com.atproto.sync.getRepoStatus")?;
+        let mut url = self.xrpc_url(&nsid_static("com.atproto.sync.getRepoStatus"))?;
         url.query_pairs_mut().append_pair("did", did.as_str());
         let Some(bytes) = found(self.get(url, MAX_BODY_BYTES).await)? else {
             return Ok(None);
         };
         Ok(Some(serde_json::from_slice::<RepoStatus>(&bytes)?.active))
+    }
+
+    pub async fn list_hosts(&self) -> Result<Vec<String>, HydrantError> {
+        let mut hosts = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..100 {
+            let mut url = self.xrpc_url(&nsid_static("com.atproto.sync.listHosts"))?;
+            {
+                let mut pairs = url.query_pairs_mut();
+                pairs.append_pair("limit", "1000");
+                if let Some(cursor) = cursor.as_deref() {
+                    pairs.append_pair("cursor", cursor);
+                }
+            }
+            let bytes = self.get(url, MAX_LIST_HOSTS_BYTES).await?;
+            let page: HostsPage = serde_json::from_slice(&bytes)?;
+            hosts.extend(
+                page.hosts
+                    .into_iter()
+                    .filter(|host| host.status.as_deref() != Some("banned"))
+                    .map(|host| host.hostname),
+            );
+            cursor = page.cursor;
+            if cursor.is_none() {
+                break;
+            }
+        }
+        if cursor.is_some() {
+            return Err(HydrantError::HostsOverrun(100));
+        }
+        Ok(hosts)
     }
 
     /// the host in a did's `#tangled_knot` service, `None` when its doc names no knot
@@ -227,12 +279,9 @@ mod tests {
     use super::*;
     use bobbin_runtime::ReqwestHttp;
     use bobbin_slingshot_client::default_http_client;
+    use bobbin_testkit::did;
     use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
-
-    fn did(value: &str) -> Did<DefaultStr> {
-        Did::new_owned(value).unwrap()
-    }
 
     async fn client(server: &MockServer) -> HydrantClient {
         HydrantClient::new(
@@ -260,7 +309,7 @@ mod tests {
                 ReqwestHttp::shared(default_http_client().unwrap()),
             )
             .unwrap()
-            .xrpc_url("com.atproto.repo.describeRepo")
+            .xrpc_url(&nsid_static("com.atproto.repo.describeRepo"))
             .unwrap()
             .to_string()
         };

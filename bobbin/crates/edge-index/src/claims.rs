@@ -10,13 +10,16 @@ use std::collections::HashMap;
 
 use bobbin_types::edges::Edge;
 use jacquard_common::DefaultStr;
+use jacquard_common::IntoStatic;
+use jacquard_common::types::did::Did;
+use jacquard_common::types::ident::AtIdentifier;
 use jacquard_common::types::string::AtUri;
 use parking_lot::Mutex;
 
 const MANIFEST: &str = "org.tangled.repo.manifest";
 const DECLARATION: &str = "org.tangled.repo.declaration";
 
-type Ident = (String, String);
+type Ident = (Did<DefaultStr>, String);
 
 #[derive(Debug, Default)]
 pub struct ClaimDelta {
@@ -35,8 +38,8 @@ pub struct Rewrite {
 /// `previous` is `None` the first time, else the last claimed `(owner, slug)`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepoTransition {
-    pub repo: String,
-    pub owner: String,
+    pub repo: Did<DefaultStr>,
+    pub owner: Did<DefaultStr>,
     pub slug: String,
     pub previous: Option<Ident>,
 }
@@ -49,9 +52,9 @@ struct Manifest {
 
 #[derive(Default)]
 struct Inner {
-    manifests: HashMap<String, Manifest>,
-    declarations: HashMap<Ident, String>,
-    last_claimed: HashMap<String, Ident>,
+    manifests: HashMap<Did<DefaultStr>, Manifest>,
+    declarations: HashMap<Ident, Did<DefaultStr>>,
+    last_claimed: HashMap<Did<DefaultStr>, Ident>,
 }
 
 #[derive(Default)]
@@ -67,17 +70,18 @@ impl ClaimIndex {
     pub fn upsert_manifest(
         &self,
         source: &AtUri<DefaultStr>,
-        owner: &str,
+        owner: &Did<DefaultStr>,
         name: &str,
         edges: Vec<Edge>,
     ) -> ClaimDelta {
-        let Some((repo, _, _)) = split(source.as_ref()) else {
+        let AtIdentifier::Did(repo) = source.authority() else {
             return ClaimDelta::default();
         };
+        let repo = repo.into_static();
         let mut inner = self.inner.lock();
-        let ident = (owner.to_owned(), name.to_lowercase());
+        let ident = (owner.clone(), name.to_lowercase());
         inner.manifests.insert(
-            repo.to_owned(),
+            repo.clone(),
             Manifest {
                 source: source.clone(),
                 ident,
@@ -85,18 +89,21 @@ impl ClaimIndex {
             },
         );
         let mut delta = ClaimDelta::default();
-        inner.recheck_repo(repo, &mut delta);
+        inner.recheck_repo(&repo, &mut delta);
         delta
     }
 
-    pub fn upsert_declaration(&self, source: &AtUri<DefaultStr>, repo: &str) -> ClaimDelta {
-        let Some((owner, _, slug)) = split(source.as_ref()) else {
+    pub fn upsert_declaration(
+        &self,
+        source: &AtUri<DefaultStr>,
+        repo: &Did<DefaultStr>,
+    ) -> ClaimDelta {
+        let (AtIdentifier::Did(owner), Some(rkey)) = (source.authority(), source.rkey()) else {
             return ClaimDelta::default();
         };
         let mut inner = self.inner.lock();
-        let previous = inner
-            .declarations
-            .insert((owner.to_owned(), slug.to_owned()), repo.to_owned());
+        let key = (owner.into_static(), rkey.as_ref().to_owned());
+        let previous = inner.declarations.insert(key, repo.clone());
         let mut delta = ClaimDelta::default();
         if let Some(prev) = previous.filter(|p| p != repo) {
             inner.recheck_repo(&prev, &mut delta);
@@ -106,14 +113,17 @@ impl ClaimIndex {
     }
 
     pub fn delete(&self, source: &AtUri<DefaultStr>) -> ClaimDelta {
-        let Some((authority, collection, rkey)) = split(source.as_ref()) else {
+        let (AtIdentifier::Did(authority), Some(collection), Some(rkey)) =
+            (source.authority(), source.collection(), source.rkey())
+        else {
             return ClaimDelta::default();
         };
+        let authority = authority.into_static();
         let mut inner = self.inner.lock();
         let mut delta = ClaimDelta::default();
-        match collection {
+        match collection.as_ref() {
             MANIFEST => {
-                if let Some(m) = inner.manifests.remove(authority) {
+                if let Some(m) = inner.manifests.remove(&authority) {
                     delta.rewrites.push(Rewrite {
                         source: m.source,
                         edges: Vec::new(),
@@ -121,7 +131,7 @@ impl ClaimIndex {
                 }
             }
             DECLARATION => {
-                let key = (authority.to_owned(), rkey.to_owned());
+                let key = (authority, rkey.as_ref().to_owned());
                 if let Some(repo) = inner.declarations.remove(&key) {
                     inner.recheck_repo(&repo, &mut delta);
                 }
@@ -132,38 +142,37 @@ impl ClaimIndex {
     }
 
     /// Claimed `(owner, slug)` of repo R.
-    pub fn repo(&self, repo: &str) -> Option<Ident> {
+    pub fn repo(&self, repo: &Did<DefaultStr>) -> Option<Ident> {
         let inner = self.inner.lock();
-        inner
-            .manifest_claimed(repo)
-            .then(|| inner.manifests[repo].ident.clone())
+        let manifest = inner.manifests.get(repo)?;
+        (inner.declarations.get(&manifest.ident) == Some(repo)).then(|| manifest.ident.clone())
     }
 
-    pub fn repo_by_name(&self, owner: &str, slug: &str) -> Option<String> {
+    pub fn repo_by_name(&self, owner: &Did<DefaultStr>, slug: &str) -> Option<Did<DefaultStr>> {
         let inner = self.inner.lock();
-        let repo = inner
-            .declarations
-            .get(&(owner.to_owned(), slug.to_owned()))?;
+        let repo = inner.declarations.get(&(owner.clone(), slug.to_owned()))?;
         inner.manifest_claimed(repo).then(|| repo.clone())
     }
 
     pub fn is_claimed(&self, source: &AtUri<DefaultStr>) -> bool {
         let inner = self.inner.lock();
-        match split(source.as_ref()) {
-            Some((repo, MANIFEST, _)) => inner.manifest_claimed(repo),
+        match (source.authority(), source.collection()) {
+            (AtIdentifier::Did(repo), Some(collection)) if collection.as_ref() == MANIFEST => {
+                inner.manifest_claimed(&repo.into_static())
+            }
             _ => false,
         }
     }
 }
 
 impl Inner {
-    fn manifest_claimed(&self, repo: &str) -> bool {
+    fn manifest_claimed(&self, repo: &Did<DefaultStr>) -> bool {
         self.manifests
             .get(repo)
             .is_some_and(|m| self.declarations.get(&m.ident).is_some_and(|r| r == repo))
     }
 
-    fn recheck_repo(&mut self, repo: &str, delta: &mut ClaimDelta) {
+    fn recheck_repo(&mut self, repo: &Did<DefaultStr>, delta: &mut ClaimDelta) {
         let claimed = self.manifest_claimed(repo);
         let Some(m) = self.manifests.get(repo) else {
             return;
@@ -176,10 +185,10 @@ impl Inner {
             return;
         }
         let ident = m.ident.clone();
-        let previous = self.last_claimed.insert(repo.to_owned(), ident.clone());
+        let previous = self.last_claimed.insert(repo.clone(), ident.clone());
         if previous.as_ref() != Some(&ident) {
             delta.transitions.push(RepoTransition {
-                repo: repo.to_owned(),
+                repo: repo.clone(),
                 owner: ident.0,
                 slug: ident.1,
                 previous,
@@ -188,15 +197,10 @@ impl Inner {
     }
 }
 
-/// `at://authority/collection/rkey` → parts
-fn split(uri: &str) -> Option<(&str, &str, &str)> {
-    let mut parts = uri.strip_prefix("at://")?.splitn(3, '/');
-    Some((parts.next()?, parts.next()?, parts.next()?))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bobbin_testkit::{at, did};
     use bobbin_types::ids::SubjectRef;
     use jacquard_common::types::did::Did;
     use jacquard_common::types::string::Nsid;
@@ -206,16 +210,12 @@ mod tests {
     const ALICE: &str = "did:plc:alice";
     const BOB: &str = "did:plc:bob";
 
-    fn uri(s: &str) -> AtUri<DefaultStr> {
-        AtUri::new_owned(s).unwrap()
-    }
-
     fn manifest_uri(repo: &str) -> AtUri<DefaultStr> {
-        uri(&format!("at://{repo}/{MANIFEST}/self"))
+        at(&format!("at://{repo}/{MANIFEST}/self"))
     }
 
     fn decl_uri(owner: &str, slug: &str) -> AtUri<DefaultStr> {
-        uri(&format!("at://{owner}/{DECLARATION}/{slug}"))
+        at(&format!("at://{owner}/{DECLARATION}/{slug}"))
     }
 
     fn edge(source: &AtUri<DefaultStr>, subject: &str) -> Vec<Edge> {
@@ -238,15 +238,15 @@ mod tests {
     fn manifest_then_declaration() {
         let idx = ClaimIndex::new();
         let m = manifest_uri(R);
-        let d = idx.upsert_manifest(&m, ALICE, "foo", edge(&m, ALICE));
+        let d = idx.upsert_manifest(&m, &did(ALICE), "foo", edge(&m, ALICE));
         assert_eq!(d.rewrites, vec![rewrite(&m, vec![])]);
-        assert!(idx.repo(R).is_none());
+        assert!(idx.repo(&did(R)).is_none());
 
-        let d = idx.upsert_declaration(&decl_uri(ALICE, "foo"), R);
+        let d = idx.upsert_declaration(&decl_uri(ALICE, "foo"), &did(R));
         assert_eq!(d.rewrites, vec![rewrite(&m, edge(&m, ALICE))]);
         assert_eq!(d.transitions[0].previous, None);
-        assert_eq!(idx.repo(R), Some((ALICE.into(), "foo".into())));
-        assert_eq!(idx.repo_by_name(ALICE, "foo").as_deref(), Some(R));
+        assert_eq!(idx.repo(&did(R)), Some((did(ALICE), "foo".into())));
+        assert_eq!(idx.repo_by_name(&did(ALICE), "foo"), Some(did(R)));
         assert!(idx.is_claimed(&m));
     }
 
@@ -254,9 +254,9 @@ mod tests {
     fn manifest_name_is_claimed_by_its_lowercase_slug() {
         let idx = ClaimIndex::new();
         let m = manifest_uri(R);
-        idx.upsert_manifest(&m, ALICE, "Foo", edge(&m, ALICE));
-        idx.upsert_declaration(&decl_uri(ALICE, "foo"), R);
-        assert_eq!(idx.repo(R), Some((ALICE.into(), "foo".into())));
+        idx.upsert_manifest(&m, &did(ALICE), "Foo", edge(&m, ALICE));
+        idx.upsert_declaration(&decl_uri(ALICE, "foo"), &did(R));
+        assert_eq!(idx.repo(&did(R)), Some((did(ALICE), "foo".into())));
         assert!(idx.is_claimed(&m));
     }
 
@@ -264,9 +264,9 @@ mod tests {
     fn declaration_then_manifest() {
         let idx = ClaimIndex::new();
         let m = manifest_uri(R);
-        let d = idx.upsert_declaration(&decl_uri(ALICE, "foo"), R);
+        let d = idx.upsert_declaration(&decl_uri(ALICE, "foo"), &did(R));
         assert!(d.rewrites.is_empty());
-        let d = idx.upsert_manifest(&m, ALICE, "foo", edge(&m, ALICE));
+        let d = idx.upsert_manifest(&m, &did(ALICE), "foo", edge(&m, ALICE));
         assert_eq!(d.rewrites, vec![rewrite(&m, edge(&m, ALICE))]);
         assert_eq!(d.transitions.len(), 1);
     }
@@ -275,39 +275,39 @@ mod tests {
     fn repointed_declaration_unclaims_old_repo() {
         let idx = ClaimIndex::new();
         let (m1, m2) = (manifest_uri(R), manifest_uri(R2));
-        idx.upsert_manifest(&m1, ALICE, "foo", edge(&m1, ALICE));
-        idx.upsert_manifest(&m2, ALICE, "foo", edge(&m2, ALICE));
-        idx.upsert_declaration(&decl_uri(ALICE, "foo"), R);
-        let d = idx.upsert_declaration(&decl_uri(ALICE, "foo"), R2);
+        idx.upsert_manifest(&m1, &did(ALICE), "foo", edge(&m1, ALICE));
+        idx.upsert_manifest(&m2, &did(ALICE), "foo", edge(&m2, ALICE));
+        idx.upsert_declaration(&decl_uri(ALICE, "foo"), &did(R));
+        let d = idx.upsert_declaration(&decl_uri(ALICE, "foo"), &did(R2));
         assert_eq!(
             d.rewrites,
             vec![rewrite(&m1, vec![]), rewrite(&m2, edge(&m2, ALICE))]
         );
-        assert!(idx.repo(R).is_none());
-        assert_eq!(idx.repo_by_name(ALICE, "foo").as_deref(), Some(R2));
+        assert!(idx.repo(&did(R)).is_none());
+        assert_eq!(idx.repo_by_name(&did(ALICE), "foo"), Some(did(R2)));
     }
 
     #[test]
     fn rename_unclaims_until_new_declaration() {
         let idx = ClaimIndex::new();
         let m = manifest_uri(R);
-        idx.upsert_manifest(&m, ALICE, "foo", edge(&m, ALICE));
-        idx.upsert_declaration(&decl_uri(ALICE, "foo"), R);
+        idx.upsert_manifest(&m, &did(ALICE), "foo", edge(&m, ALICE));
+        idx.upsert_declaration(&decl_uri(ALICE, "foo"), &did(R));
 
-        let d = idx.upsert_manifest(&m, BOB, "bar", edge(&m, BOB));
+        let d = idx.upsert_manifest(&m, &did(BOB), "bar", edge(&m, BOB));
         assert_eq!(d.rewrites, vec![rewrite(&m, vec![])]);
         assert!(d.transitions.is_empty());
-        assert!(idx.repo_by_name(ALICE, "foo").is_none());
+        assert!(idx.repo_by_name(&did(ALICE), "foo").is_none());
 
-        let d = idx.upsert_declaration(&decl_uri(BOB, "bar"), R);
+        let d = idx.upsert_declaration(&decl_uri(BOB, "bar"), &did(R));
         assert_eq!(d.rewrites, vec![rewrite(&m, edge(&m, BOB))]);
         assert_eq!(
             d.transitions,
             vec![RepoTransition {
-                repo: R.into(),
-                owner: BOB.into(),
+                repo: did(R),
+                owner: did(BOB),
                 slug: "bar".into(),
-                previous: Some((ALICE.into(), "foo".into())),
+                previous: Some((did(ALICE), "foo".into())),
             }]
         );
 
@@ -322,10 +322,10 @@ mod tests {
     fn reclaim_under_same_identity_is_not_a_transition() {
         let idx = ClaimIndex::new();
         let m = manifest_uri(R);
-        idx.upsert_manifest(&m, ALICE, "foo", edge(&m, ALICE));
-        idx.upsert_declaration(&decl_uri(ALICE, "foo"), R);
+        idx.upsert_manifest(&m, &did(ALICE), "foo", edge(&m, ALICE));
+        idx.upsert_declaration(&decl_uri(ALICE, "foo"), &did(R));
         idx.delete(&decl_uri(ALICE, "foo"));
-        let d = idx.upsert_declaration(&decl_uri(ALICE, "foo"), R);
+        let d = idx.upsert_declaration(&decl_uri(ALICE, "foo"), &did(R));
         assert!(d.transitions.is_empty());
         assert!(idx.is_claimed(&m));
     }
@@ -334,11 +334,11 @@ mod tests {
     fn manifest_delete_clears_edges() {
         let idx = ClaimIndex::new();
         let m = manifest_uri(R);
-        idx.upsert_manifest(&m, ALICE, "foo", edge(&m, ALICE));
-        idx.upsert_declaration(&decl_uri(ALICE, "foo"), R);
+        idx.upsert_manifest(&m, &did(ALICE), "foo", edge(&m, ALICE));
+        idx.upsert_declaration(&decl_uri(ALICE, "foo"), &did(R));
         let d = idx.delete(&m);
         assert_eq!(d.rewrites, vec![rewrite(&m, vec![])]);
-        assert!(idx.repo(R).is_none());
-        assert!(idx.repo_by_name(ALICE, "foo").is_none());
+        assert!(idx.repo(&did(R)).is_none());
+        assert!(idx.repo_by_name(&did(ALICE), "foo").is_none());
     }
 }

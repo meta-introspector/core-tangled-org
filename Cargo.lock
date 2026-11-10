@@ -790,6 +790,7 @@ dependencies = [
  "bobbin-runtime",
  "bobbin-search",
  "bobbin-slingshot-client",
+ "bobbin-space-sync",
  "bobbin-xrpc",
  "clap",
  "confique",
@@ -836,6 +837,7 @@ name = "bobbin-edge-index"
 version = "0.0.1"
 dependencies = [
  "bobbin-runtime",
+ "bobbin-testkit",
  "bobbin-types",
  "divan",
  "either",
@@ -862,6 +864,7 @@ dependencies = [
  "bobbin-resolver",
  "bobbin-runtime",
  "bobbin-slingshot-client",
+ "bobbin-testkit",
  "bobbin-types",
  "bytes",
  "chrono",
@@ -896,6 +899,7 @@ name = "bobbin-knot-proxy"
 version = "0.0.1"
 dependencies = [
  "bobbin-runtime",
+ "bobbin-testkit",
  "bytes",
  "futures",
  "http",
@@ -934,6 +938,8 @@ dependencies = [
 name = "bobbin-query"
 version = "0.0.1"
 dependencies = [
+ "bobbin-testkit",
+ "jacquard-common",
  "nom",
  "thiserror 2.0.18",
 ]
@@ -942,6 +948,7 @@ dependencies = [
 name = "bobbin-record-lru"
 version = "0.0.1"
 dependencies = [
+ "bobbin-testkit",
  "bobbin-types",
  "bytes",
  "jacquard-common",
@@ -955,6 +962,7 @@ version = "0.0.1"
 dependencies = [
  "bobbin-runtime",
  "bobbin-slingshot-client",
+ "bobbin-testkit",
  "bobbin-types",
  "bytes",
  "futures",
@@ -998,6 +1006,7 @@ dependencies = [
  "base32",
  "bobbin-query",
  "bobbin-runtime",
+ "bobbin-testkit",
  "bobbin-types",
  "jacquard-common",
  "levenshtein_automata",
@@ -1041,6 +1050,7 @@ name = "bobbin-slingshot-client"
 version = "0.0.1"
 dependencies = [
  "bobbin-runtime",
+ "bobbin-testkit",
  "bobbin-types",
  "bytes",
  "cid",
@@ -1057,9 +1067,47 @@ dependencies = [
 ]
 
 [[package]]
+name = "bobbin-space-sync"
+version = "0.0.1"
+dependencies = [
+ "base64 0.22.1",
+ "bobbin-edge-index",
+ "bobbin-knot-proxy",
+ "bobbin-resolver",
+ "bobbin-runtime",
+ "bobbin-testkit",
+ "bobbin-types",
+ "bs58",
+ "bytes",
+ "chrono",
+ "futures",
+ "http",
+ "jacquard-common",
+ "k256",
+ "parking_lot",
+ "reqwest 0.13.5",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "url",
+ "wiremock",
+]
+
+[[package]]
+name = "bobbin-testkit"
+version = "0.0.1"
+dependencies = [
+ "jacquard-common",
+]
+
+[[package]]
 name = "bobbin-types"
 version = "0.0.1"
 dependencies = [
+ "bobbin-testkit",
  "bytes",
  "cid",
  "jacquard-common",
@@ -1087,13 +1135,18 @@ dependencies = [
  "bobbin-runtime",
  "bobbin-search",
  "bobbin-slingshot-client",
+ "bobbin-space-sync",
+ "bobbin-testkit",
  "bobbin-types",
+ "bs58",
+ "bytes",
  "chrono",
  "futures",
  "http",
  "jacquard-axum",
  "jacquard-common",
  "jacquard-identity",
+ "k256",
  "lexicons",
  "quick_cache",
  "reqwest 0.13.5",

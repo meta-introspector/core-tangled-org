@@ -1,0 +1,496 @@
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use bobbin_edge_index::ClaimIndex;
+use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig, Scheme};
+use bobbin_resolver::HydrantClient;
+use bobbin_runtime::{Clock, OsEntropy, ReqwestHttp, RuntimeHasher, SleepFuture, SystemClock};
+use bobbin_space_sync::{PrivateHit, PrivateIndex, ServiceSigner, SyncWorker};
+use bobbin_testkit::{at, did, nsid, rkey};
+use chrono::Utc;
+use k256::ecdsa::SigningKey;
+use serde_json::{Value, json};
+use url::Url;
+use wiremock::matchers::{method, path, query_param};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+const OWNER: &str = "did:plc:nel";
+const PEER: &str = "did:plc:squid";
+const REPO: &str = "did:plc:reef";
+const KNOT_DID: &str = "did:web:knot";
+const CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
+const MANIFEST: &str = "org.tangled.repo.manifest";
+const COLLABORATOR: &str = "org.tangled.graph.collaborator";
+const TICKET: &str = "org.tangled.track.ticket";
+const REV: &str = "3zzzzzzzzzzz2";
+const LATE_RKEY: &str = "3yyyyyyyyyyy2";
+const GONE_RKEY: &str = "3xxxxxxxxxxx2";
+const LIST_SPACES: &str = "/xrpc/org.tangled.space.listSpaces";
+const LIST_OPS: &str = "/xrpc/org.tangled.space.listRepoOps";
+const DESCRIBE_REPO: &str = "/xrpc/com.atproto.repo.describeRepo";
+const LIST_RECORDS: &str = "/xrpc/com.atproto.repo.listRecords";
+const GET_RECORD: &str = "/xrpc/com.atproto.repo.getRecord";
+
+fn signer() -> ServiceSigner {
+    let key = SigningKey::from_slice(&[9u8; 32]).unwrap();
+    let mut bytes = vec![0x81, 0x26];
+    bytes.extend_from_slice(&key.to_bytes());
+    ServiceSigner::new(
+        did("did:web:indexer"),
+        &format!("z{}", bs58::encode(bytes).into_string()),
+        Some(Url::parse("https://indexer.oyster.cafe").unwrap()),
+        &OsEntropy,
+    )
+    .unwrap()
+}
+
+struct Fixture {
+    server: MockServer,
+    worker: SyncWorker,
+    index: Arc<PrivateIndex>,
+    claims: Arc<ClaimIndex>,
+    clock: Arc<SettableClock>,
+}
+
+struct SettableClock {
+    inner: SystemClock,
+    offset_micros: AtomicU64,
+}
+
+impl SettableClock {
+    fn new() -> Self {
+        Self {
+            inner: SystemClock::new(),
+            offset_micros: AtomicU64::new(0),
+        }
+    }
+
+    fn advance(&self, jump: Duration) {
+        self.offset_micros
+            .fetch_add(jump.as_micros() as u64, Ordering::SeqCst);
+    }
+}
+
+impl Clock for SettableClock {
+    fn now_unix_micros(&self) -> bobbin_runtime::UnixMicros {
+        bobbin_runtime::UnixMicros::new(
+            self.inner.now_unix_micros().raw() + self.offset_micros.load(Ordering::SeqCst),
+        )
+    }
+
+    fn now_instant(&self) -> tokio::time::Instant {
+        self.inner.now_instant()
+    }
+
+    fn sleep(&self, duration: Duration) -> SleepFuture {
+        self.inner.sleep(duration)
+    }
+
+    fn sleep_until(&self, deadline: tokio::time::Instant) -> SleepFuture {
+        self.inner.sleep_until(deadline)
+    }
+}
+
+async fn fixture(spaces: Value, ops: Value) -> Fixture {
+    let server = MockServer::start().await;
+    let hostname = format!("127.0.0.1:{}", server.address().port());
+    for (path, key, body) in [
+        (
+            "/xrpc/com.atproto.sync.listHosts",
+            None,
+            json!({"hosts": [{"hostname": hostname}]}),
+        ),
+        (
+            "/xrpc/org.tangled.knot.describeKnot",
+            None,
+            json!({"did": KNOT_DID}),
+        ),
+        (LIST_SPACES, None, spaces),
+        (LIST_OPS, Some(("space", REPO)), ops),
+    ] {
+        mount(&server, path, key, body).await;
+    }
+    let index = Arc::new(PrivateIndex::new());
+    let claims = Arc::new(ClaimIndex::new());
+    let hydrant = HydrantClient::new(
+        Url::parse(&server.uri()).unwrap(),
+        Arc::new(ReqwestHttp::new(reqwest::Client::new())),
+    )
+    .unwrap();
+    let proxy = Arc::new(
+        KnotProxy::new(
+            KnotProxyConfig {
+                allow_private_hosts: true,
+                require_https: false,
+                ..Default::default()
+            },
+            KnotHttpConfig::default(),
+            Arc::new(SystemClock::new()),
+            RuntimeHasher::default(),
+        )
+        .unwrap(),
+    );
+    let clock = Arc::new(SettableClock::new());
+    let worker = SyncWorker::new(
+        hydrant,
+        proxy,
+        Arc::new(signer()),
+        Arc::clone(&index),
+        Arc::clone(&claims),
+        Arc::clone(&clock) as Arc<dyn Clock>,
+        Duration::from_secs(60),
+        Scheme::Http,
+    );
+    Fixture {
+        server,
+        worker,
+        index,
+        claims,
+        clock,
+    }
+}
+
+async fn mount(server: &MockServer, endpoint: &str, key: Option<(&str, &str)>, body: Value) {
+    over(server, endpoint, key, 200, body, 5).await;
+}
+
+async fn over(
+    server: &MockServer,
+    endpoint: &str,
+    key: Option<(&str, &str)>,
+    status: u16,
+    body: Value,
+    priority: u8,
+) {
+    let mut builder = Mock::given(method("GET")).and(path(endpoint));
+    if let Some((key, value)) = key {
+        builder = builder.and(query_param(key, value));
+    }
+    builder
+        .respond_with(ResponseTemplate::new(status).set_body_json(body))
+        .with_priority(priority)
+        .mount(server)
+        .await;
+}
+
+async fn ops_page(server: &MockServer, ops: Value, priority: u8) {
+    over(server, LIST_OPS, Some(("space", REPO)), 200, ops, priority).await;
+}
+
+async fn listing(server: &MockServer, collection: &str, body: Value, priority: u8) {
+    over(
+        server,
+        LIST_RECORDS,
+        Some(("collection", collection)),
+        200,
+        body,
+        priority,
+    )
+    .await;
+}
+
+async fn seed(server: &MockServer) {
+    mount(
+        server,
+        DESCRIBE_REPO,
+        Some(("repo", REPO)),
+        json!({"did": REPO, "collections": [MANIFEST, COLLABORATOR]}),
+    )
+    .await;
+    for (collection, rkey, value) in [
+        (
+            MANIFEST,
+            "self",
+            json!({"$type": MANIFEST, "declaration": {"owner": OWNER, "name": "Shell-Cove"}}),
+        ),
+        (COLLABORATOR, PEER, json!({"$type": COLLABORATOR})),
+    ] {
+        mount(
+            server,
+            LIST_RECORDS,
+            Some(("collection", collection)),
+            json!({"records": [{
+                "uri": format!("at://{REPO}/{collection}/{rkey}"),
+                "cid": CID,
+                "value": value,
+            }]}),
+        )
+        .await;
+    }
+}
+
+async fn ticket(server: &MockServer, rkey: &str) {
+    mount(
+        server,
+        GET_RECORD,
+        Some(("rkey", rkey)),
+        json!({
+            "uri": format!("at://{REPO}/{TICKET}/{rkey}"),
+            "cid": CID,
+            "value": {"$type": TICKET, "title": "shell fell off", "state": "open"}
+        }),
+    )
+    .await;
+}
+
+fn op(action: &str, collection: &str, rkey: &str) -> Value {
+    json!({"rev": REV, "action": action, "collection": collection, "rkey": rkey})
+}
+
+fn live_space() -> Value {
+    json!({"spaces": [{"uri": REPO, "expiresAt": future(86_400)}]})
+}
+
+fn future(secs: u64) -> String {
+    (Utc::now() + Duration::from_secs(secs)).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
+}
+
+#[tokio::test]
+async fn bootstrap_space_w_applied_ops() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    let repo = did(REPO);
+
+    fixture.worker.round().await;
+    assert!(fixture.index.contains(&repo));
+    assert!(fixture.index.permits(&repo, Some(&did(OWNER))));
+    assert!(fixture.index.permits(&repo, Some(&did(PEER))));
+    assert!(!fixture.index.permits(&repo, Some(&did("did:plc:crab"))));
+    assert!(matches!(
+        fixture
+            .index
+            .resolve(&repo, Some(&did(OWNER)), &nsid(MANIFEST), &rkey("self")),
+        Some(PrivateHit::Serve(_))
+    ));
+    assert!(matches!(
+        fixture.index.resolve(
+            &repo,
+            Some(&did("did:plc:crab")),
+            &nsid(MANIFEST),
+            &rkey("self")
+        ),
+        Some(PrivateHit::Deny)
+    ));
+    assert_eq!(
+        fixture
+            .index
+            .repo_by_name(&did(OWNER), "shell-cove", Some(&did(PEER))),
+        Some(repo.clone())
+    );
+    assert_eq!(
+        fixture
+            .index
+            .repo_by_name(&did(OWNER), "shell-cove", Some(&did("did:plc:crab"))),
+        None
+    );
+
+    ops_page(
+        &fixture.server,
+        json!({"ops": [op("create", TICKET, REV), op("create", TICKET, LATE_RKEY)]}),
+        3,
+    )
+    .await;
+    ticket(&fixture.server, REV).await;
+    ticket(&fixture.server, LATE_RKEY).await;
+    fixture.worker.round().await;
+    let tickets = fixture
+        .index
+        .records(&repo, Some(&did(OWNER)), &nsid(TICKET))
+        .unwrap();
+    assert_eq!(tickets.len(), 2);
+    assert_eq!(
+        tickets[0].uri.rkey().map(|r| r.as_ref().to_owned()),
+        Some(REV.into())
+    );
+    assert_eq!(fixture.index.watermark(&repo).unwrap().as_ref(), REV);
+
+    ops_page(
+        &fixture.server,
+        json!({"ops": [op("create", TICKET, GONE_RKEY)]}),
+        2,
+    )
+    .await;
+    over(
+        &fixture.server,
+        GET_RECORD,
+        Some(("rkey", GONE_RKEY)),
+        400,
+        json!({"error": "RecordNotFound"}),
+        1,
+    )
+    .await;
+    fixture.worker.round().await;
+    assert_eq!(
+        fixture
+            .index
+            .records(&repo, Some(&did(OWNER)), &nsid(TICKET))
+            .unwrap()
+            .len(),
+        2
+    );
+    assert_eq!(fixture.index.watermark(&repo).unwrap().as_ref(), REV);
+
+    ops_page(
+        &fixture.server,
+        json!({"ops": [op("delete", COLLABORATOR, PEER)]}),
+        1,
+    )
+    .await;
+    fixture.worker.round().await;
+    assert!(!fixture.index.permits(&repo, Some(&did(PEER))));
+    assert!(fixture.index.permits(&repo, Some(&did(OWNER))));
+
+    over(
+        &fixture.server,
+        LIST_SPACES,
+        None,
+        200,
+        json!({"spaces": []}),
+        1,
+    )
+    .await;
+    fixture.worker.round().await;
+    assert!(!fixture.index.contains(&repo));
+}
+
+#[tokio::test]
+async fn since_starts_one_hour_ago_not_epoch() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+
+    let sinces: Vec<String> = fixture
+        .server
+        .received_requests()
+        .await
+        .expect("wiremock records requests")
+        .iter()
+        .filter(|request| request.url.path() == LIST_OPS)
+        .filter_map(|request| {
+            request
+                .url
+                .query_pairs()
+                .find(|(key, _)| key == "since")
+                .map(|(_, value)| value.to_string())
+        })
+        .collect();
+    assert!(!sinces.is_empty(), "worker must poll op log");
+    let now = SystemClock::new().now_unix_micros().raw();
+    for since in sinces {
+        let tid = jacquard_common::types::tid::Tid::new(&since)
+            .unwrap_or_else(|e| panic!("since {since} isn't a TID: {e}"));
+        let age = now.saturating_sub(tid.timestamp());
+        assert!(
+            age <= 2 * 3_600 * 1_000_000,
+            "since {since} is {age}us in the past; the lookback time is a whole hour"
+        );
+    }
+}
+
+#[tokio::test]
+async fn published_space_retiring() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    assert!(fixture.index.contains(&did(REPO)));
+
+    fixture.claims.upsert_manifest(
+        &at(&format!("at://{REPO}/{MANIFEST}/self")),
+        &did(OWNER),
+        "shell-cove",
+        Vec::new(),
+    );
+    fixture.claims.upsert_declaration(
+        &at(&format!(
+            "at://{OWNER}/org.tangled.repo.declaration/shell-cove"
+        )),
+        &did(REPO),
+    );
+    fixture.worker.round().await;
+    assert!(!fixture.index.contains(&did(REPO)));
+}
+
+#[tokio::test]
+async fn expired_lease_is_nuked_when_our_clock_says_so() {
+    let past = json!({"spaces": [{"uri": REPO, "expiresAt": future(0)}]});
+    let fixture = fixture(past, json!({"ops": []})).await;
+    fixture.worker.round().await;
+    assert!(!fixture.index.contains(&did(REPO)));
+}
+
+#[tokio::test]
+async fn expired_lease_drops_a_space_if_knot_inaccessible() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    let repo = did(REPO);
+    assert!(fixture.index.contains(&repo));
+
+    over(
+        &fixture.server,
+        LIST_SPACES,
+        None,
+        500,
+        json!({"error": "indexer_refused"}),
+        1,
+    )
+    .await;
+    fixture.clock.advance(Duration::from_secs(2 * 86_400));
+    fixture.worker.round().await;
+    assert!(
+        !fixture.index.contains(&repo),
+        "gotta revoke a space even/especially when knot won't list spaces"
+    );
+}
+
+#[tokio::test]
+async fn since_being_too_old_should_not_rebuild_w_records_that_were_deleted_during_downtime() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    fixture.worker.round().await;
+    let repo = did(REPO);
+    assert!(fixture.index.permits(&repo, Some(&did(PEER))));
+
+    listing(&fixture.server, COLLABORATOR, json!({"records": []}), 2).await;
+    over(
+        &fixture.server,
+        LIST_OPS,
+        Some(("space", REPO)),
+        400,
+        json!({"error": "SinceTooOld"}),
+        1,
+    )
+    .await;
+    fixture.worker.round().await;
+
+    assert!(fixture.index.contains(&repo));
+    assert!(
+        !fixture.index.permits(&repo, Some(&did(PEER))),
+        "this collaborator that was removed while we were behind is now gone after rebuild"
+    );
+    assert!(fixture.index.permits(&repo, Some(&did(OWNER))));
+    assert!(fixture.index.watermark(&repo).is_some());
+}
+
+#[tokio::test]
+async fn tarpit_listing_should_disconn_and_back_off() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    listing(
+        &fixture.server,
+        MANIFEST,
+        json!({"records": [], "cursor": "always-more"}),
+        2,
+    )
+    .await;
+    fixture.worker.round().await;
+    assert!(!fixture.index.contains(&did(REPO)));
+
+    listing(&fixture.server, MANIFEST, json!({"records": []}), 1).await;
+    fixture.worker.round().await;
+    assert!(
+        !fixture.index.contains(&did(REPO)),
+        "we should back off even if listing finishes, this thing is poison"
+    );
+}

@@ -13,6 +13,7 @@ use bobbin_types::org_tangled::query::enrich_response::{
     Labels, ReactionSummary, Reactions, ViewerReaction,
 };
 use futures::stream::{self, StreamExt as _};
+use jacquard_common::Bos;
 use jacquard_common::DefaultStr;
 use jacquard_common::IntoStatic;
 use jacquard_common::types::did::Did;
@@ -287,7 +288,9 @@ pub async fn enrich(
         }
     }
 
-    let inner = run_inner(&state, &input.xrpc, input.params.unwrap_or_default()).await?;
+    let nsid =
+        Nsid::new_owned(&input.xrpc).map_err(|e| XrpcError::InvalidParams(format!("xrpc: {e}")))?;
+    let inner = run_inner(&state, &nsid, input.params.unwrap_or_default()).await?;
     if descriptors.is_empty() {
         return Ok(Json(json!({ "output": inner, "data": {} })));
     }
@@ -336,16 +339,20 @@ pub async fn enrich(
             };
             match descriptor.ty.as_str() {
                 TYPE_COUNT | TYPE_DISTINCT_AUTHORS | TYPE_VIEWER => {
+                    let private =
+                        repo_did(&subject).is_some_and(|did| state.private.contains(&did));
                     let kind = edge_kind(&descriptor.source)?;
                     let key = EdgeKey::new(kind, subject.clone());
-                    let result = match descriptor.ty.as_str() {
-                        TYPE_COUNT => Value::from(state.edges.count(&key)),
-                        TYPE_DISTINCT_AUTHORS => {
+                    let result = match (private, descriptor.ty.as_str()) {
+                        (true, TYPE_VIEWER) => Value::Null,
+                        (true, _) => Value::from(0u64),
+                        (false, TYPE_COUNT) => Value::from(state.edges.count(&key)),
+                        (false, TYPE_DISTINCT_AUTHORS) => {
                             Value::from(state.edges.count_distinct_authors(&key))
                         }
-                        _ => {
+                        (false, _) => {
                             let viewer = input.viewer.as_ref().expect("viewer param present");
-                            match state.edges.viewer_source(&key, viewer.as_str()) {
+                            match state.edges.viewer_source(&key, viewer) {
                                 Some(uri) => Value::String(uri.to_string()),
                                 None => Value::Null,
                             }
@@ -501,7 +508,9 @@ async fn reactions(
     let cids: HashMap<AtUri<DefaultStr>, Cid<DefaultStr>> =
         stream::iter(own_uris.into_iter().map(|uri| async move {
             let expected = crate::ExpectedNsid::from_static(REACTION_KIND);
-            let (body, _) = crate::resolve(state, expected, uri.clone()).await.ok()?;
+            let (body, _) = crate::resolve(state, None, expected, uri.clone())
+                .await
+                .ok()?;
             Some((uri, body.cid.clone()))
         }))
         .buffer_unordered(FETCH_CONCURRENCY)
@@ -570,9 +579,9 @@ async fn hydrate_repo_view(
     subject: &SubjectRef,
 ) -> Option<Value> {
     let view = match subject {
-        SubjectRef::Did(did) => build_repo_view_basic(state, viewer, did).await.ok()?,
-        SubjectRef::Uri(uri) if view_type(uri.collection()?.as_ref()).is_some() => {
-            build_repo_view_basic(state, viewer, &owner_did_from_aturi(uri)?)
+        SubjectRef::Did(did) => build_repo_view_basic(state, viewer, None, did).await.ok()?,
+        SubjectRef::Uri(uri) if view_type(&uri.collection()?).is_some() => {
+            build_repo_view_basic(state, viewer, None, &owner_did_from_aturi(uri)?)
                 .await
                 .ok()?
         }
@@ -587,8 +596,8 @@ fn is_repo_view(ty: &str) -> bool {
 }
 
 /// the only place enrich knows which collections have views
-fn view_type(collection: &str) -> Option<&'static str> {
-    match collection {
+fn view_type<S: Bos<str> + AsRef<str>>(collection: &Nsid<S>) -> Option<&'static str> {
+    match collection.as_str() {
         "org.tangled.repo.manifest" => Some(TYPE_REPO_VIEW_BASIC),
         _ => None,
     }
@@ -620,7 +629,7 @@ fn validate_source(source: &LinkSource, ty: &PayloadType) -> Result<(), XrpcErro
         };
     }
     match source.path {
-        SourcePath::Itself => match view_type(source.collection.as_ref()) {
+        SourcePath::Itself => match view_type(&source.collection) {
             Some(_) if is_repo_view(ty.as_str()) => Ok(()),
             Some(view) => Err(descriptor_error(
                 source,
@@ -635,13 +644,13 @@ fn validate_source(source: &LinkSource, ty: &PayloadType) -> Result<(), XrpcErro
             source,
             "views hydrate the record itself; try collection:.",
         )),
-        SourcePath::Subject => subject_shape(source.collection.as_ref())
+        SourcePath::Subject => subject_shape(&source.collection)
             .map(|_| ())
             .ok_or_else(|| descriptor_error(source, "unknown collection")),
         // minidocs read the uri's authority straight out of the response, only
         // edge payloads need the author index
         SourcePath::Repo if ty.as_str() == TYPE_MINIDOC => Ok(()),
-        SourcePath::Repo => mirror_kind(source.collection.as_ref())
+        SourcePath::Repo => mirror_kind(&source.collection)
             .map(|_| ())
             .ok_or_else(|| descriptor_error(source, "collection has no author index")),
     }
@@ -667,7 +676,7 @@ fn applicable_subject(
 ) -> Result<Option<SubjectRef>, XrpcError> {
     match descriptor.source.path {
         SourcePath::Subject => {
-            let (_, shape) = subject_shape(descriptor.source.collection.as_ref())
+            let (_, shape) = subject_shape(&descriptor.source.collection)
                 .ok_or_else(|| descriptor_error(&descriptor.source, "unknown collection"))?;
             Ok(shape_accepts(shape, reference).then(|| reference.clone()))
         }
@@ -688,10 +697,10 @@ fn applicable_subject(
 /// the edge kind behind a source for stats payloads
 fn edge_kind(source: &LinkSource) -> Result<Nsid<DefaultStr>, XrpcError> {
     let kind = match source.path {
-        SourcePath::Subject => subject_shape(source.collection.as_ref())
+        SourcePath::Subject => subject_shape(&source.collection)
             .map(|(nsid, _)| nsid)
             .ok_or_else(|| descriptor_error(source, "unknown collection"))?,
-        SourcePath::Repo => mirror_kind(source.collection.as_ref())
+        SourcePath::Repo => mirror_kind(&source.collection)
             .ok_or_else(|| descriptor_error(source, "collection has no author index"))?,
         SourcePath::Itself => return Err(descriptor_error(source, "not index-backed")),
     };
@@ -774,7 +783,7 @@ fn discover_refs(value: &Value, refs: &mut Vec<SubjectRef>, seen: &mut HashSet<S
 
 async fn run_inner(
     state: &AppState,
-    nsid: &str,
+    nsid: &Nsid<DefaultStr>,
     params: Map<String, Value>,
 ) -> Result<Value, XrpcError> {
     let qs = encode_params(&params);

@@ -25,7 +25,7 @@ mod origins;
 
 pub use breaker::{Breaker, BreakerPermit, CircuitOpen, FailureThreshold, ThresholdError};
 pub use dns::PrivateAddressFilter;
-pub use host::{KnotHost, KnotHostError, PrivateHostReason, classify_ip};
+pub use host::{KnotHost, KnotHostError, PrivateHostReason, Scheme, classify_ip};
 pub use mirror::{MirrorProxy, MirrorProxyError};
 pub use origins::{FillConfig, TicketAuthors};
 
@@ -347,15 +347,11 @@ fn map_network(err: NetworkError) -> KnotProxyError {
 mod tests {
     use super::*;
     use bobbin_runtime::SystemClock;
+    use bobbin_testkit::nsid;
     use futures::stream::TryStreamExt;
-    use jacquard_common::DefaultStr;
     use tokio::io::AsyncWriteExt;
     use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
-
-    fn nsid(s: &'static str) -> Nsid<DefaultStr> {
-        Nsid::new_static(s).unwrap()
-    }
 
     pub(crate) fn config_for_test() -> KnotProxyConfig {
         KnotProxyConfig {

@@ -15,27 +15,16 @@ use bobbin_xrpc::{AppState, Moderation, router};
 use http::{Request, StatusCode};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
-use jacquard_common::types::nsid::Nsid;
-use jacquard_common::types::string::{AtUri, Handle};
+use jacquard_common::types::string::AtUri;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use url::Url;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
+mod common;
 
-// fixtures stand in for repos their owner has declared
-fn claim(state: &AppState, repo: &str, owner: &str, slug: &str) {
-    use jacquard_common::types::string::AtUri;
-    let uri = |s: String| AtUri::<DefaultStr>::new_owned(s).unwrap();
-    let manifest = uri(format!("at://{repo}/org.tangled.repo.manifest/self"));
-    state
-        .claims
-        .upsert_manifest(&manifest, owner, slug, Vec::new());
-    let declaration = uri(format!("at://{owner}/org.tangled.repo.declaration/{slug}"));
-    state.claims.upsert_declaration(&declaration, repo);
-}
-
-const CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
+use bobbin_testkit::{at, did, handle, nsid};
+use common::{CID, claim};
 
 const COUNT: &str = "org.tangled.query.enrichResponse#count";
 const DISTINCT_AUTHORS: &str = "org.tangled.query.enrichResponse#distinctAuthors";
@@ -45,22 +34,6 @@ const REPO_VIEW: &str = "org.tangled.repo.defs#repoViewBasic";
 const REPO_VIEW_LEGACY: &str = "sh.tangled.repo.defs#repoViewBasic";
 const LABELS: &str = "org.tangled.query.enrichResponse#labels";
 const REACTIONS: &str = "org.tangled.query.enrichResponse#reactions";
-
-fn at(s: &str) -> AtUri<DefaultStr> {
-    AtUri::new_owned(s).unwrap()
-}
-
-fn did(s: &str) -> Did<DefaultStr> {
-    Did::new_owned(s).unwrap()
-}
-
-fn handle(s: &str) -> Handle<DefaultStr> {
-    Handle::new_owned(s).unwrap()
-}
-
-fn nsid(s: &'static str) -> Nsid<DefaultStr> {
-    Nsid::new_static(s).unwrap()
-}
 
 static EDGE_COUNTER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
@@ -724,9 +697,7 @@ async fn minidocs_follow_the_author_field_of_ticket_items() {
         }),
     )
     .await;
-    h.state
-        .ticket_authors
-        .remember(ticket.as_ref(), opener.clone());
+    h.state.ticket_authors.remember(&ticket, opener.clone());
     h.state
         .identity
         .observe(opener.clone(), handle("opener.example.com"));

@@ -13,7 +13,6 @@ use bobbin_types::ids::SubjectRef;
 use bobbin_xrpc::{AppState, router};
 use http::{Request, StatusCode};
 use jacquard_common::DefaultStr;
-use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::string::AtUri;
 use serde_json::{Value, json};
@@ -21,8 +20,11 @@ use tower::ServiceExt;
 use url::Url;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
+mod common;
 
-const CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
+use bobbin_testkit::did;
+use common::CID;
+
 const AVATAR: &str = "bafkreigh2akiscaildc7gnvtklbsfhdgwz72eolmpckbqr5ej26byp3uli";
 const STALE: &str = "bafkreiedx5qqvn3xuvybdystmk5mgjvfokzfwvz7syhmtjmrb27opaotym";
 const PIC: &str = "did:plc:pic";
@@ -61,10 +63,7 @@ impl Harness {
             state,
         };
         let avatar = AvatarCid::from_ipld(&AVATAR.parse().unwrap()).unwrap();
-        harness
-            .state
-            .avatars
-            .apply(&Did::new_owned(PIC).unwrap(), avatar);
+        harness.state.avatars.apply(&did(PIC), avatar);
         // slingshot still has an older profile. a view that asks it gets the wrong avatar
         harness
             .mount_record(
@@ -117,8 +116,7 @@ impl Harness {
             sort_micros: micros,
         };
         self.edges.add(edge(SubjectRef::Global));
-        self.edges
-            .add(edge(SubjectRef::Did(Did::new_owned(subject).unwrap())));
+        self.edges.add(edge(SubjectRef::Did(did(subject))));
         self.mount_record(
             follower,
             "org.tangled.graph.follow",

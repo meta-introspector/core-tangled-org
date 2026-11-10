@@ -13,36 +13,18 @@ use bobbin_types::search::{SearchDoc, SearchSink, TicketFacets, ticket_facet_kin
 use bobbin_xrpc::{AppState, router};
 use http::{Request, StatusCode};
 use jacquard_common::DefaultStr;
-use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::recordkey::Rkey;
-use jacquard_common::types::string::{AtUri, Did, Handle};
+use jacquard_common::types::string::{AtUri, Did};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use url::Url;
 use url::form_urlencoded::byte_serialize;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
+mod common;
 
-const CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
-
-fn at(s: &str) -> AtUri<DefaultStr> {
-    AtUri::new_owned(s).unwrap()
-}
-
-fn did(s: &str) -> Did<DefaultStr> {
-    Did::new_owned(s).unwrap()
-}
-fn handle(s: &str) -> Handle<DefaultStr> {
-    Handle::new_owned(s).unwrap()
-}
-
-fn rkey(s: &str) -> Rkey<DefaultStr> {
-    Rkey::new_owned(s).unwrap()
-}
-
-fn nsid(s: &'static str) -> Nsid<DefaultStr> {
-    Nsid::new_static(s).unwrap()
-}
+use bobbin_testkit::{at, did, handle, nsid, rkey};
+use common::CID;
 
 fn enc(s: &str) -> String {
     byte_serialize(s.as_bytes()).collect()
@@ -305,7 +287,7 @@ impl Harness {
                 ticket: Some(TicketFacets {
                     kind: ticket_facet_kind(t.pull),
                     state: t.state.to_owned(),
-                    labels: t.labels.iter().map(|l| (*l).to_owned()).collect(),
+                    labels: t.labels.iter().map(|l| rkey(l)).collect(),
                     assignees: Vec::new(),
                 }),
                 repo_text: None,
@@ -1254,7 +1236,7 @@ async fn ticket_hits_name_the_original_author() {
     let h = Harness::new().await;
     seed_reef(&h).await;
     h.state.ticket_authors.remember(
-        &format!("at://{REEF}/org.tangled.track.ticket/open-bug"),
+        &AtUri::from_parts_owned(REEF, "org.tangled.track.ticket", "open-bug").unwrap(),
         did("did:plc:opener"),
     );
     let (status, page) = json_response(

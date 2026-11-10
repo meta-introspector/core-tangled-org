@@ -19,6 +19,7 @@ bobbin-resolver = { workspace = true }
 bobbin-runtime = { workspace = true }
 bobbin-search = { workspace = true }
 bobbin-slingshot-client = { workspace = true }
+bobbin-space-sync = { workspace = true }
 bobbin-xrpc = { workspace = true }
 rustls = { workspace = true }
 trusted-proxies = { workspace = true }

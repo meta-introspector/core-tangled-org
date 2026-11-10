@@ -7,6 +7,7 @@ use std::str::FromStr;
 use anyhow::{Context, anyhow};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as Base64;
+use bobbin_knot_proxy::Scheme;
 use bobbin_xrpc::Cors;
 use confique::Config;
 use jacquard_common::types::did::Did;
@@ -59,8 +60,13 @@ const KNOWN_KEYS: &[&str] = &[
     "posthog.api_key",
     "posthog.host",
     "posthog.environment",
+    "private_sync.private_key",
+    "private_sync.service_endpoint",
+    "private_sync.poll_secs",
+    "private_sync.scheme",
+    "private_sync.allow_private_hosts",
+    "private_sync.require_https",
 ];
-
 const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_CONFIG",
     "BOBBIN_BIND",
@@ -104,8 +110,13 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_POSTHOG_API_KEY",
     "BOBBIN_POSTHOG_HOST",
     "BOBBIN_POSTHOG_ENV",
+    "BOBBIN_PRIVATE_SYNC_PRIVATE_KEY",
+    "BOBBIN_PRIVATE_SYNC_SERVICE_ENDPOINT",
+    "BOBBIN_PRIVATE_SYNC_POLL_SECS",
+    "BOBBIN_PRIVATE_SYNC_SCHEME",
+    "BOBBIN_PRIVATE_SYNC_ALLOW_PRIVATE_HOSTS",
+    "BOBBIN_PRIVATE_SYNC_REQUIRE_HTTPS",
 ];
-
 #[derive(Debug, Config)]
 pub struct BobbinConfig {
     #[config(nested)]
@@ -124,8 +135,10 @@ pub struct BobbinConfig {
     pub slingshot: SlingshotConfig,
 
     #[config(nested)]
-    pub service_auth: ServiceAuthConfig,
+    pub private_sync: PrivateSyncConfig,
 
+    #[config(nested)]
+    pub service_auth: ServiceAuthConfig,
     #[config(nested)]
     pub record_cache: RecordCacheConfig,
 
@@ -407,6 +420,49 @@ pub struct ModerationConfig {
     pub labeler_url: Option<Url>,
 }
 
+#[derive(Debug, Config)]
+pub struct PrivateSyncConfig {
+    /// Multibase secp256k1 key which is used for direct-indexing requests. Having this unset will mean that private sync isn't enabled.
+    #[config(env = "BOBBIN_PRIVATE_SYNC_PRIVATE_KEY")]
+    pub private_key: Option<String>,
+
+    /// Service endpoint of the entry for `#tangled_indexer` in the bobin DID doc.
+    #[config(env = "BOBBIN_PRIVATE_SYNC_SERVICE_ENDPOINT")]
+    pub service_endpoint: Option<Url>,
+
+    /// Number of seconds that we wait between poll requests.
+    #[config(env = "BOBBIN_PRIVATE_SYNC_POLL_SECS", default = 60)]
+    pub poll_secs: u64,
+
+    /// Scheme for knots from listHosts; `http` only makes sense on localinfra.
+    /// For local dev set to `http`, otherwise `https`.
+    #[config(env = "BOBBIN_PRIVATE_SYNC_SCHEME", default = "https")]
+    pub scheme: Scheme,
+
+    /// For localinfra; allowing local knot hosts.
+    #[config(env = "BOBBIN_PRIVATE_SYNC_ALLOW_PRIVATE_HOSTS", default = false)]
+    pub allow_private_hosts: bool,
+
+    /// For local dev.
+    #[config(env = "BOBBIN_PRIVATE_SYNC_REQUIRE_HTTPS", default = true)]
+    pub require_https: bool,
+}
+
+impl PrivateSyncConfig {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.scheme == Scheme::Http && self.require_https {
+            return Err(
+                "private_sync.scheme is http but private_sync.require_https is on. Broken situation which rejects all knots, right?"
+                    .into(),
+            );
+        }
+        if self.poll_secs == 0 {
+            return Err("private_sync.poll_secs must be at least 1 second".into());
+        }
+        Ok(())
+    }
+}
+
 pub enum Moderation {
     Off,
     Labeler { did: Did, url: Url },
@@ -678,6 +734,31 @@ mod tests {
         let path = dir.join("config.toml");
         std::fs::write(&path, body).unwrap();
         path
+    }
+
+    fn private_sync(scheme: Scheme, require_https: bool, poll_secs: u64) -> PrivateSyncConfig {
+        PrivateSyncConfig {
+            private_key: None,
+            service_endpoint: None,
+            poll_secs,
+            scheme,
+            allow_private_hosts: false,
+            require_https,
+        }
+    }
+
+    #[test]
+    fn private_sync_config_shouldnt_allow_bad_combos() {
+        assert!(private_sync(Scheme::Https, true, 60).validate().is_ok());
+        assert!(private_sync(Scheme::Http, false, 1).validate().is_ok());
+        assert!(private_sync(Scheme::Http, true, 60).validate().is_err());
+        assert!(private_sync(Scheme::Https, true, 0).validate().is_err());
+    }
+
+    #[test]
+    fn private_sync_doesnt_allow_yet_unsupported_schemes() {
+        let path = write("scheme-ftp", "[private_sync]\nscheme = \"ftp\"\n");
+        assert!(load(Some(&path)).is_err());
     }
 
     #[test]

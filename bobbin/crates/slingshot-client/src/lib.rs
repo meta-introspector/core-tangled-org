@@ -8,6 +8,7 @@ use cid::Cid as IpldCid;
 use futures::TryStreamExt;
 use http::{HeaderMap, StatusCode};
 use jacquard_common::BosStr;
+use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::ident::AtIdentifier;
 use jacquard_common::types::nsid::Nsid;
@@ -216,18 +217,14 @@ fn verify_addresses<S: BosStr>(
     collection: &Nsid<S>,
     rkey: &Rkey<S>,
 ) -> Result<(), SlingshotError> {
-    let expected = format!(
-        "at://{}/{}/{}",
-        repo.as_ref(),
-        collection.as_ref(),
-        rkey.as_ref()
-    );
-    if body.uri.as_ref() == expected {
+    let expected =
+        AtUri::<DefaultStr>::from_parts_owned(repo.as_ref(), collection.as_ref(), rkey.as_ref())?;
+    if body.uri.as_str() == expected.as_str() {
         Ok(())
     } else {
         Err(SlingshotError::UriMismatch {
-            expected,
-            got: body.uri.as_ref().to_owned(),
+            expected: expected.to_string(),
+            got: body.uri.to_string(),
         })
     }
 }
@@ -243,22 +240,13 @@ struct RawResponse<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bobbin_testkit::{did, nsid, rkey};
     use jacquard_common::DefaultStr;
     use serde_json::json;
     use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     const VALID_CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
-
-    fn did(s: &'static str) -> Did<DefaultStr> {
-        Did::new_static(s).unwrap()
-    }
-    fn nsid(s: &'static str) -> Nsid<DefaultStr> {
-        Nsid::new_static(s).unwrap()
-    }
-    fn rkey(s: &str) -> Rkey<DefaultStr> {
-        Rkey::new_owned(s).unwrap()
-    }
 
     async fn server() -> MockServer {
         MockServer::start().await

@@ -134,7 +134,7 @@ impl LabelIndex {
             return;
         }
         let subject = match label.target {
-            LabelTarget::Account(did) => LabelSubject::Account(self.edges.intern_did(did.as_str())),
+            LabelTarget::Account(did) => LabelSubject::Account(self.edges.intern_did(did)),
             LabelTarget::Record(uri) => LabelSubject::Record(self.edges.intern_source(uri)),
         };
         let entry = LabelEntry {
@@ -185,7 +185,7 @@ impl LabelIndex {
         now: UnixMicros,
     ) -> SmallVec<[LabelEntry; 1]> {
         self.edges
-            .lookup_did(did.as_str())
+            .lookup_did(did)
             .map(|author| self.active(LabelSubject::Account(author), now))
             .unwrap_or_default()
     }
@@ -230,10 +230,7 @@ impl LabelIndex {
 
     fn lookup_subject(&self, target: LabelTarget<'_>) -> Option<LabelSubject> {
         match target {
-            LabelTarget::Account(did) => self
-                .edges
-                .lookup_did(did.as_str())
-                .map(LabelSubject::Account),
+            LabelTarget::Account(did) => self.edges.lookup_did(did).map(LabelSubject::Account),
             LabelTarget::Record(uri) => self.edges.lookup_source(uri).map(LabelSubject::Record),
         }
     }
@@ -255,6 +252,7 @@ impl LabelIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bobbin_testkit::at;
 
     const BOB_DID: &str = "did:plc:xbserj4jfuhzkbl3mszkvvrb";
     const REPO: &str = "at://did:plc:xbserj4jfuhzkbl3mszkvvrb/sh.tangled.repo/core-fork";
@@ -264,10 +262,6 @@ mod tests {
     fn index() -> LabelIndex {
         let hasher = RuntimeHasher::default();
         LabelIndex::new(Arc::new(EdgeStore::new(hasher.clone())), hasher)
-    }
-
-    fn uri(s: &str) -> AtUri<DefaultStr> {
-        AtUri::new_owned(s).unwrap()
     }
 
     fn bob() -> Did<DefaultStr> {
@@ -340,7 +334,7 @@ mod tests {
     #[test]
     fn record_labels_are_distinct_per_cid() {
         let index = index();
-        let repo = uri(REPO);
+        let repo = at(REPO);
         let now = UnixMicros::new(10);
         let a: ParsedCid = CID_A.parse().unwrap();
         let b: ParsedCid = CID_B.parse().unwrap();
@@ -369,7 +363,7 @@ mod tests {
         let hasher = RuntimeHasher::default();
         let edges = Arc::new(EdgeStore::new(hasher.clone()));
         let index = LabelIndex::new(edges.clone(), hasher);
-        let repo = uri(REPO);
+        let repo = at(REPO);
         index.apply(label(LabelTarget::Record(&repo), "!takedown"));
         assert_eq!(edges.lookup_source(&repo), Some(edges.intern_source(&repo)));
     }
@@ -389,7 +383,7 @@ mod tests {
     #[test]
     fn negating_the_unknown_interns_nothing() {
         let index = index();
-        let repo = uri(REPO);
+        let repo = at(REPO);
         index.apply(IncomingLabel {
             neg: true,
             ..label(LabelTarget::Record(&repo), "brand-new")

@@ -20,7 +20,7 @@ const PLC_PREFIX: &str = "did:plc:";
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ActorSuggestion {
     pub did: Did<DefaultStr>,
-    pub handle: String,
+    pub handle: Handle<DefaultStr>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -36,6 +36,8 @@ pub enum ActorIndexError {
     Build(#[from] tantivy_fst::Error),
     #[error("stored actor DID is invalid: {0}")]
     InvalidDid(String),
+    #[error("stored actor handle is invalid: {0}")]
+    InvalidHandle(String),
     #[error("actor search worker stopped: {0}")]
     WorkerFailed(String),
     #[error("actor DID table is full")]
@@ -64,11 +66,38 @@ struct ActorIndexState {
 
 type ShardPrefix = [u8; SHARD_PREFIX_LEN];
 type ShardChanges = BTreeMap<ShardPrefix, HandleChanges>;
-type HandleChanges = BTreeMap<Box<str>, HandleChange>;
+type HandleChanges = BTreeMap<HandleKey, HandleChange>;
 
 enum HandleChange {
-    Present(Box<str>),
+    Present(Did<DefaultStr>),
     Removed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct HandleKey(String);
+
+impl HandleKey {
+    fn new(handle: &Handle<DefaultStr>) -> Self {
+        Self(handle.as_str().to_owned())
+    }
+
+    fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::ops::Deref for HandleKey {
+    type Target = str;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl std::borrow::Borrow<str> for HandleKey {
+    fn borrow(&self) -> &str {
+        &self.0
+    }
 }
 
 struct IndexedActors {
@@ -244,8 +273,8 @@ impl Default for ActorIndex {
     }
 }
 impl ActorIndexState {
-    fn record_change(&mut self, handle: String, change: HandleChange) {
-        let prefix = shard_prefix(&handle);
+    fn record_change(&mut self, handle: HandleKey, change: HandleChange) {
+        let prefix = shard_prefix(handle.as_str());
         if matches!(&change, HandleChange::Removed) && !self.shards.contains_key(&prefix) {
             return;
         }
@@ -255,7 +284,7 @@ impl ActorIndexState {
         self.recent_changes
             .entry(prefix)
             .or_default()
-            .insert(handle.into_boxed_str(), change);
+            .insert(handle, change);
     }
 }
 
@@ -266,10 +295,10 @@ impl IdentitySink for ActorIndex {
         previous_handle: Option<&Handle<DefaultStr>>,
         handle: &Handle<DefaultStr>,
     ) {
-        let normalized = handle.as_ref().to_ascii_lowercase();
-        let previous = previous_handle.map(|handle| handle.as_ref().to_ascii_lowercase());
+        let normalized = HandleKey::new(handle);
+        let previous = previous_handle.map(HandleKey::new);
         let present =
-            (normalized != INVALID_HANDLE).then(|| HandleChange::Present(did.as_ref().into()));
+            (normalized.as_str() != INVALID_HANDLE).then(|| HandleChange::Present(did.clone()));
         let mut state = self.inner.state.write();
         if let Some(previous) = previous {
             state.record_change(previous, HandleChange::Removed);
@@ -287,7 +316,7 @@ impl IdentitySink for ActorIndex {
         let Some(previous) = previous_handle else {
             return;
         };
-        let previous = previous.as_ref().to_ascii_lowercase();
+        let previous = HandleKey::new(previous);
         self.inner
             .state
             .write()
@@ -367,7 +396,7 @@ fn add_indexed_actor(
     builder: &mut MapBuilder<Vec<u8>>,
     dids: &mut DidTable,
     handle: &[u8],
-    did: &str,
+    did: &Did<DefaultStr>,
 ) -> Result<(), ActorIndexError> {
     let did_index = dids.insert(did)?;
     builder.insert(handle, did_index)?;
@@ -386,7 +415,7 @@ fn add_existing_actor(
 }
 
 impl DidTable {
-    fn insert(&mut self, did: &str) -> Result<u64, ActorIndexError> {
+    fn insert(&mut self, did: &Did<DefaultStr>) -> Result<u64, ActorIndexError> {
         let mut slot = [0u8; 16];
         if let Some(plc) = did.strip_prefix(PLC_PREFIX).and_then(decode_plc) {
             slot[0] = 0;
@@ -434,12 +463,12 @@ impl DidTable {
         Ok(did_index)
     }
 
-    fn get(&self, did_index: u64) -> Result<String, ActorIndexError> {
+    fn get(&self, did_index: u64) -> Result<Did<DefaultStr>, ActorIndexError> {
         let entry = self.entries.get(did_index as usize).ok_or_else(|| {
             ActorIndexError::InvalidDid(format!("missing DID at index {did_index}"))
         })?;
         match entry[0] {
-            0 => Ok(format!(
+            0 => parse_did(format!(
                 "{PLC_PREFIX}{}",
                 encode_plc((&entry[1..]).try_into().unwrap())
             )),
@@ -450,7 +479,7 @@ impl DidTable {
                     .text
                     .get(offset..offset.saturating_add(len))
                     .ok_or_else(|| ActorIndexError::InvalidDid("DID text range".into()))?;
-                Ok(raw.to_owned())
+                parse_did(raw.to_owned())
             }
             tag => Err(ActorIndexError::InvalidDid(format!(
                 "unknown DID tag {tag}"
@@ -459,7 +488,7 @@ impl DidTable {
     }
 }
 
-type ChangeEntry<'a> = (&'a Box<str>, &'a HandleChange);
+type ChangeEntry<'a> = (&'a HandleKey, &'a HandleChange);
 
 struct ChangeCursor<'a, I>
 where
@@ -490,17 +519,17 @@ where
             std::cmp::Ordering::Less => self
                 .changes_being_rebuilt
                 .next()
-                .map(|(handle, value)| (handle.as_ref(), value)),
+                .map(|(handle, value)| (handle.as_str(), value)),
             std::cmp::Ordering::Equal => {
                 self.changes_being_rebuilt.next();
                 self.recent_changes
                     .next()
-                    .map(|(handle, value)| (handle.as_ref(), value))
+                    .map(|(handle, value)| (handle.as_str(), value))
             }
             std::cmp::Ordering::Greater => self
                 .recent_changes
                 .next()
-                .map(|(handle, value)| (handle.as_ref(), value)),
+                .map(|(handle, value)| (handle.as_str(), value)),
         }
     }
 }
@@ -561,7 +590,7 @@ fn collect_exact_matches(
     prefix: &str,
     limit: usize,
     output: &mut Vec<ActorSuggestion>,
-    seen_dids: &mut HashSet<String>,
+    seen_dids: &mut HashSet<Did<DefaultStr>>,
 ) -> Result<(), ActorIndexError> {
     let bytes = prefix.as_bytes();
     let start = [bytes[0], bytes.get(1).copied().unwrap_or(0)];
@@ -593,7 +622,7 @@ fn collect_exact_shard(
     prefix: &str,
     limit: usize,
     output: &mut Vec<ActorSuggestion>,
-    seen_dids: &mut HashSet<String>,
+    seen_dids: &mut HashSet<Did<DefaultStr>>,
 ) -> Result<(), ActorIndexError> {
     let mut range = snapshot.handles.range().ge(prefix.as_bytes());
     if let Some(end) = prefix_end(prefix.as_bytes()) {
@@ -605,11 +634,7 @@ fn collect_exact_shard(
         limit,
         output,
         seen_dids,
-        || {
-            stream.next().map(|(handle, did_index)| {
-                (String::from_utf8_lossy(handle).into_owned(), did_index)
-            })
-        },
+        || stored_handle(&mut stream),
         exact_changes(changes_being_rebuilt, recent_changes, prefix),
     )
 }
@@ -620,7 +645,7 @@ fn collect_typo_matches(
     query: &str,
     limit: usize,
     output: &mut Vec<ActorSuggestion>,
-    seen_dids: &mut HashSet<String>,
+    seen_dids: &mut HashSet<Did<DefaultStr>>,
 ) -> Result<(), ActorIndexError> {
     let matcher = builder.build_prefix_dfa(query);
     for (shard_prefix, snapshot) in &state.shards {
@@ -653,7 +678,7 @@ fn collect_typo_shard(
     matcher: &DFA,
     limit: usize,
     output: &mut Vec<ActorSuggestion>,
-    seen_dids: &mut HashSet<String>,
+    seen_dids: &mut HashSet<Did<DefaultStr>>,
 ) -> Result<(), ActorIndexError> {
     let mut stream = snapshot.handles.search(TypoMatcher(matcher)).into_stream();
     collect_matches(
@@ -661,11 +686,7 @@ fn collect_typo_shard(
         limit,
         output,
         seen_dids,
-        || {
-            stream.next().map(|(handle, did_index)| {
-                (String::from_utf8_lossy(handle).into_owned(), did_index)
-            })
-        },
+        || stored_handle(&mut stream),
         typo_changes(changes_being_rebuilt, recent_changes, matcher),
     )
 }
@@ -674,32 +695,32 @@ fn collect_matches<'a, I>(
     snapshot: &IndexedActors,
     limit: usize,
     output: &mut Vec<ActorSuggestion>,
-    seen_dids: &mut HashSet<String>,
-    mut next_indexed: impl FnMut() -> Option<(String, u64)>,
+    seen_dids: &mut HashSet<Did<DefaultStr>>,
+    mut next_indexed: impl FnMut() -> Result<Option<(Handle<DefaultStr>, u64)>, ActorIndexError>,
     mut changes: ChangeCursor<'a, I>,
 ) -> Result<(), ActorIndexError>
 where
     I: Iterator<Item = ChangeEntry<'a>>,
 {
-    let mut indexed = next_indexed();
+    let mut indexed = next_indexed()?;
     let mut changed = changes.next();
     while output.len() < limit && (indexed.is_some() || changed.is_some()) {
         let (handle, did) = match (indexed.as_ref(), changed.as_ref()) {
             (Some((indexed_handle, did_index)), Some((changed_handle, value))) => {
-                match indexed_handle.as_str().cmp(changed_handle) {
+                match indexed_handle.as_str().cmp(changed_handle.as_ref()) {
                     std::cmp::Ordering::Less => {
                         let result = (indexed_handle.clone(), Some(snapshot.dids.get(*did_index)?));
-                        indexed = next_indexed();
+                        indexed = next_indexed()?;
                         result
                     }
                     std::cmp::Ordering::Equal => {
-                        let result = (changed_handle.to_string(), changed_did(value));
-                        indexed = next_indexed();
+                        let result = (Handle::raw((*changed_handle).into()), changed_did(value));
+                        indexed = next_indexed()?;
                         changed = changes.next();
                         result
                     }
                     std::cmp::Ordering::Greater => {
-                        let result = (changed_handle.to_string(), changed_did(value));
+                        let result = (Handle::raw((*changed_handle).into()), changed_did(value));
                         changed = changes.next();
                         result
                     }
@@ -707,11 +728,11 @@ where
             }
             (Some((indexed_handle, did_index)), None) => {
                 let result = (indexed_handle.clone(), Some(snapshot.dids.get(*did_index)?));
-                indexed = next_indexed();
+                indexed = next_indexed()?;
                 result
             }
             (None, Some((changed_handle, value))) => {
-                let result = (changed_handle.to_string(), changed_did(value));
+                let result = (Handle::raw((*changed_handle).into()), changed_did(value));
                 changed = changes.next();
                 result
             }
@@ -722,29 +743,40 @@ where
     Ok(())
 }
 
-fn changed_did(value: &HandleChange) -> Option<String> {
+fn changed_did(value: &HandleChange) -> Option<Did<DefaultStr>> {
     match value {
-        HandleChange::Present(did) => Some(did.to_string()),
+        HandleChange::Present(did) => Some(did.clone()),
         HandleChange::Removed => None,
     }
 }
 
 fn add_result(
-    handle: String,
-    did: Option<String>,
+    handle: Handle<DefaultStr>,
+    did: Option<Did<DefaultStr>>,
     output: &mut Vec<ActorSuggestion>,
-    seen_dids: &mut HashSet<String>,
+    seen_dids: &mut HashSet<Did<DefaultStr>>,
 ) -> Result<(), ActorIndexError> {
     let Some(did) = did else {
         return Ok(());
     };
     if seen_dids.insert(did.clone()) {
-        output.push(ActorSuggestion {
-            did: parse_did(did)?,
-            handle,
-        });
+        output.push(ActorSuggestion { did, handle });
     }
     Ok(())
+}
+
+fn stored_handle<'s, S>(
+    stream: &'s mut S,
+) -> Result<Option<(Handle<DefaultStr>, u64)>, ActorIndexError>
+where
+    S: Streamer<'s, Item = (&'s [u8], u64)>,
+{
+    let Some((handle, did_index)) = stream.next() else {
+        return Ok(None);
+    };
+    let handle = Handle::new_owned(String::from_utf8_lossy(handle).into_owned())
+        .map_err(|error| ActorIndexError::InvalidHandle(error.to_string()))?;
+    Ok(Some((handle, did_index)))
 }
 
 fn parse_did(raw: String) -> Result<Did<DefaultStr>, ActorIndexError> {
@@ -809,14 +841,7 @@ fn stats_locked(state: &ActorIndexState) -> ActorIndexStats {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn did(raw: &str) -> Did<DefaultStr> {
-        Did::new_owned(raw).unwrap()
-    }
-
-    fn handle(raw: &str) -> Handle<DefaultStr> {
-        Handle::new_owned(raw).unwrap()
-    }
+    use bobbin_testkit::{did, handle};
 
     #[tokio::test]
     async fn exact_results_come_before_typo_matches_and_survive_a_rebuild() {
@@ -873,7 +898,7 @@ mod tests {
 
         let suggestions = index.suggest("late", 10).await.unwrap();
         assert_eq!(suggestions.len(), 1);
-        assert_eq!(suggestions[0].handle, "late.example.com");
+        assert_eq!(suggestions[0].handle.as_str(), "late.example.com");
     }
     #[tokio::test]
     async fn earlier_removals_do_not_hide_later_changes_at_small_limits() {
@@ -895,7 +920,7 @@ mod tests {
         );
 
         assert_eq!(
-            index.suggest("a", 1).await.unwrap()[0].handle,
+            index.suggest("a", 1).await.unwrap()[0].handle.as_str(),
             "a2.example.com"
         );
     }
@@ -948,7 +973,7 @@ mod tests {
                 .await
                 .unwrap()
                 .into_iter()
-                .map(|actor| actor.handle)
+                .map(|actor| actor.handle.as_str().to_owned())
                 .collect::<Vec<_>>(),
             ["ab.example.com", "ac.example.com"]
         );
@@ -959,17 +984,17 @@ mod tests {
         let plc = "did:plc:abcdefghijklmnopqrstuvwx";
         let web = "did:web:example.com";
         let mut dids = DidTable::default();
-        let plc_index = dids.insert(plc).unwrap();
+        let plc_index = dids.insert(&did(plc)).unwrap();
         assert!(dids.text.is_empty(), "did:plc stays in one fixed entry");
-        let web_index = dids.insert(web).unwrap();
+        let web_index = dids.insert(&did(web)).unwrap();
         assert_eq!(dids.text, web, "did:web uses the text side table");
-        assert_eq!(dids.get(plc_index).unwrap(), plc);
-        assert_eq!(dids.get(web_index).unwrap(), web);
+        assert_eq!(dids.get(plc_index).unwrap(), did(plc));
+        assert_eq!(dids.get(web_index).unwrap(), did(web));
 
         let mut copied = DidTable::default();
         assert_eq!(copied.copy_from(&dids, plc_index).unwrap(), 0);
         assert_eq!(copied.copy_from(&dids, web_index).unwrap(), 1);
-        assert_eq!(copied.get(0).unwrap(), plc);
-        assert_eq!(copied.get(1).unwrap(), web);
+        assert_eq!(copied.get(0).unwrap(), did(plc));
+        assert_eq!(copied.get(1).unwrap(), did(web));
     }
 }

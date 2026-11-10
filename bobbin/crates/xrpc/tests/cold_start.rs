@@ -20,32 +20,10 @@ use url::Url;
 use url::form_urlencoded::byte_serialize;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
+mod common;
 
-// fixtures stand in for repos their owner has declared
-fn claim(state: &AppState, repo: &str, owner: &str, slug: &str) {
-    use jacquard_common::types::string::AtUri;
-    let uri = |s: String| AtUri::<DefaultStr>::new_owned(s).unwrap();
-    let manifest = uri(format!("at://{repo}/org.tangled.repo.manifest/self"));
-    state
-        .claims
-        .upsert_manifest(&manifest, owner, slug, Vec::new());
-    let declaration = uri(format!("at://{owner}/org.tangled.repo.declaration/{slug}"));
-    state.claims.upsert_declaration(&declaration, repo);
-}
-
-const CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
-
-fn did(s: &str) -> Did<DefaultStr> {
-    Did::new_owned(s).unwrap()
-}
-
-fn rkey(s: &str) -> Rkey<DefaultStr> {
-    Rkey::new_owned(s).unwrap()
-}
-
-fn nsid(s: &'static str) -> Nsid<DefaultStr> {
-    Nsid::new_static(s).unwrap()
-}
+use bobbin_testkit::{did, nsid, rkey};
+use common::{CID, claim};
 
 async fn fresh_app(server_uri: &Url) -> AppState {
     let state = AppState::new(

@@ -14,16 +14,21 @@ use bobbin_ingest::{
     IDENTITY_MAX_WAIT, IdentityWait, IngestConfig, IngestRuntime, RepoIdResolver, TicketAuthorship,
     Validation, WarmingBuffer, run as run_ingest,
 };
-use bobbin_knot_proxy::{FailureThreshold, FillConfig, MirrorProxy, TicketAuthors};
+use bobbin_knot_proxy::{
+    FailureThreshold, FillConfig, KnotHttpConfig, KnotProxy, KnotProxyConfig, MirrorProxy,
+    TicketAuthors,
+};
 use bobbin_languages::{LanguageIndex, MirrorSource, RepoHeads};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore, RecordStore};
 use bobbin_resolver::{HydrantClient, IdentityResolver};
 use bobbin_runtime::{
     Clock, MemoryBudget, OsEntropy, ReqwestHttp, RuntimeHasher, SystemClock, TungsteniteWs, WsTls,
 };
+
 use bobbin_search::{ActorIndex, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
 use bobbin_slingshot_client::{default_http_client, http_client};
+use bobbin_space_sync::{PrivateIndex, ServiceSigner, SyncWorker};
 use bobbin_xrpc::{
     AppState, CodeSearch, HeavyLimiter, MaxInFlight, PerRequestAnonBytes, PocketProxy,
     ReservedFloor, router,
@@ -290,6 +295,62 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
             tracing::info!("some sh.tangled.git.* methods will fail, since mirror.url is unset",)
         }
     }
+
+    let private = Arc::new(PrivateIndex::new());
+    let cancel = CancellationToken::new();
+    let signer = match cfg.private_sync.private_key.as_deref() {
+        Some(key) => {
+            cfg.private_sync.validate().map_err(anyhow::Error::msg)?;
+            let endpoint = cfg.private_sync.service_endpoint.clone().ok_or_else(|| {
+                anyhow!(
+                    "private_sync.service_endpoint is required when private_sync.private_key is set"
+                )
+            })?;
+            if !cfg.service_auth.did.as_str().starts_with("did:web:") {
+                tracing::warn!(
+                    did = cfg.service_auth.did.as_str(),
+                    "service_auth.did isn't did:web so `/.well-known/did.json` isn't what knots'll be querying for indexer key"
+                );
+            }
+            let signer = Arc::new(
+                ServiceSigner::new(
+                    cfg.service_auth.did.clone(),
+                    key,
+                    Some(endpoint),
+                    &OsEntropy,
+                )
+                .map_err(anyhow::Error::msg)?,
+            );
+            let proxy = Arc::new(KnotProxy::new(
+                KnotProxyConfig {
+                    allow_private_hosts: cfg.private_sync.allow_private_hosts,
+                    require_https: cfg.private_sync.require_https,
+                    ..Default::default()
+                },
+                KnotHttpConfig::default(),
+                clock.clone(),
+                hasher.clone(),
+            )?);
+            SyncWorker::new(
+                hydrant.clone(),
+                proxy,
+                Arc::clone(&signer),
+                Arc::clone(&private),
+                claims.clone(),
+                clock.clone(),
+                Duration::from_secs(cfg.private_sync.poll_secs),
+                cfg.private_sync.scheme,
+            )
+            .spawn(cancel.clone());
+            Some(signer)
+        }
+        None => {
+            tracing::info!(
+                "private space functionality not enabled, since private_sync.private_key isn't set"
+            );
+            None
+        }
+    };
     let codesearch = cfg
         .codesearch
         .zoekt_url
@@ -341,7 +402,6 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         idle_promote_min_events,
         chunks: cfg.hydrant.chunks,
     };
-    let cancel = CancellationToken::new();
     let analytics = if cfg.posthog.api_key.is_empty() {
         None
     } else {
@@ -534,7 +594,9 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     .with_languages(languages)
     .with_avatars(avatars)
     .with_stream_health(stream_health)
-    .with_moderation(moderation);
+    .with_moderation(moderation)
+    .with_private(private)
+    .with_signer(signer);
     let app = router(state).layer(axum::middleware::from_fn(metrics::xrpc));
 
     let _debug_server = match (debug_bind, mem_probe) {

@@ -5,6 +5,22 @@ use jacquard_common::types::nsid::Nsid;
 use thiserror::Error;
 use url::{Host, Url};
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Scheme {
+    Http,
+    Https,
+}
+
+impl std::fmt::Display for Scheme {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Scheme::Http => "http",
+            Scheme::Https => "https",
+        })
+    }
+}
+
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct KnotHost(Url);
 
@@ -45,6 +61,10 @@ impl KnotHost {
         let _ = url.set_username("");
         let _ = url.set_password(None);
         Ok(Self(url))
+    }
+
+    pub fn from_parts(scheme: Scheme, host: &str) -> Result<Self, KnotHostError> {
+        Self::parse(&format!("{scheme}://{host}/"))
     }
 
     pub fn url(&self) -> &Url {
@@ -164,11 +184,7 @@ fn is_v6_unique_local(ip: Ipv6Addr) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jacquard_common::DefaultStr;
-
-    fn nsid(s: &'static str) -> Nsid<DefaultStr> {
-        Nsid::new_static(s).unwrap()
-    }
+    use bobbin_testkit::nsid;
 
     #[test]
     fn parses_bare_host_as_https() {

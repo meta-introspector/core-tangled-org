@@ -102,12 +102,9 @@ impl InviteIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bobbin_testkit::did;
 
     const INVITEE: &str = "did:plc:boltless";
-
-    fn did(s: &str) -> Did<DefaultStr> {
-        Did::new_owned(s).unwrap()
-    }
 
     fn repo_scope(repo: &str) -> InviteScope {
         InviteScope {

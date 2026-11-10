@@ -111,7 +111,7 @@ impl Analytics {
         rev: &Tid,
         records: &dyn RecordStore,
     ) {
-        let Some(distinct_id) = did_str(source) else {
+        let Some(owner) = owner_did_from_aturi(source) else {
             debug!(
                 target: "bobbin_ingest::posthog",
                 %source,
@@ -121,7 +121,7 @@ impl Analytics {
         };
         if let Some(mapped) = upsert_event(source, parsed, records) {
             let version = cid.map_or(source.as_ref(), |cid| cid.as_ref());
-            self.capture(mapped.name, &distinct_id, mapped.properties, version, rev);
+            self.capture(mapped.name, owner.as_ref(), mapped.properties, version, rev);
         } else {
             debug!(
                 target: "bobbin_ingest::posthog",
@@ -151,7 +151,7 @@ impl Analytics {
         rev: &Tid,
         records: &dyn RecordStore,
     ) {
-        let Some(distinct_id) = did_str(source) else {
+        let Some(owner) = owner_did_from_aturi(source) else {
             debug!(
                 target: "bobbin_ingest::posthog",
                 %source,
@@ -159,12 +159,12 @@ impl Analytics {
             );
             return;
         };
-        if let Some(mapped) = delete_event(source, nsid.as_ref(), records) {
+        if let Some(mapped) = delete_event(source, nsid, records) {
             let cached = records.get(source);
             let version = cached
                 .as_ref()
                 .map_or(source.as_ref(), |body| body.cid.as_ref());
-            self.capture(mapped.name, &distinct_id, mapped.properties, version, rev);
+            self.capture(mapped.name, owner.as_ref(), mapped.properties, version, rev);
         }
     }
 }
@@ -178,10 +178,6 @@ fn event_uuid(event: &str, version: &str) -> Uuid {
 struct Mapped {
     name: &'static str,
     properties: Map<String, Value>,
-}
-
-fn did_str(source: &AtUri) -> Option<String> {
-    owner_did_from_aturi(source).map(|did| did.as_ref().to_owned())
 }
 
 fn prop(key: &str, value: impl Into<Value>) -> Option<(String, Value)> {
@@ -285,8 +281,12 @@ fn star_subject(subject: &StarSubject) -> (&'static str, String) {
 }
 
 // firehose deletes only carry the uri, so unstar needs the cached body to know the subject
-fn delete_event(source: &AtUri, nsid: &str, records: &dyn RecordStore) -> Option<Mapped> {
-    match nsid {
+fn delete_event(
+    source: &AtUri,
+    nsid: &Nsid<DefaultStr>,
+    records: &dyn RecordStore,
+) -> Option<Mapped> {
+    match nsid.as_ref() {
         "org.tangled.snippet.string" => Some(Mapped {
             name: "delete_string",
             properties: props([prop("rkey", rkey_str(source))]),
@@ -309,9 +309,13 @@ fn delete_event(source: &AtUri, nsid: &str, records: &dyn RecordStore) -> Option
     }
 }
 
-fn cached_record(source: &AtUri, nsid: &str, records: &dyn RecordStore) -> Option<Record> {
+fn cached_record(
+    source: &AtUri,
+    nsid: &Nsid<DefaultStr>,
+    records: &dyn RecordStore,
+) -> Option<Record> {
     let body = records.get(source)?;
-    let decoded = Record::from_json_bytes(&Nsid::<DefaultStr>::new_owned(nsid).ok()?, &body.value)
+    let decoded = Record::from_json_bytes(nsid, &body.value)
         .map_err(|error| {
             debug!(
                 target: "bobbin_ingest::posthog",
@@ -435,8 +439,10 @@ async fn flush(client: &reqwest::Client, url: &Url, api_key: &str, batch: &mut V
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bobbin_testkit::at;
     use bobbin_types::record::RecordBody;
     use bytes::Bytes;
+    use jacquard_common::types::did::Did;
     use std::collections::HashMap;
     use std::sync::Mutex;
     use std::time::Duration;
@@ -461,16 +467,12 @@ mod tests {
         }
     }
 
-    fn uri(s: &str) -> AtUri<DefaultStr> {
-        AtUri::new_owned(s).unwrap()
-    }
-
     fn seed(store: &MapStore, source: &str, body: serde_json::Value) {
         let bytes = Bytes::from(serde_json::to_vec(&body).unwrap());
         store.put(
-            uri(source),
+            at(source),
             Arc::new(RecordBody {
-                uri: uri(source),
+                uri: at(source),
                 cid: "bafyreibjo4hv5t3sx3bh3j3sqfcd5v2v2eirpdcv3gyp4a3ukfa2cdvwla"
                     .parse()
                     .expect("literal cid"),
@@ -488,7 +490,7 @@ mod tests {
         let bytes = serde_json::to_vec(&body).unwrap();
         let collection = Nsid::<DefaultStr>::new_owned(nsid).unwrap();
         UpsertFixture {
-            source: uri(source),
+            source: at(source),
             parsed: Record::from_json_bytes(&collection, &bytes).unwrap(),
         }
     }
@@ -502,7 +504,12 @@ mod tests {
         nsid: &str,
         store: &MapStore,
     ) -> Option<(&'static str, Map<String, Value>)> {
-        delete_event(&uri(source), nsid, store).map(|m| (m.name, m.properties))
+        delete_event(
+            &at(source),
+            &Nsid::<DefaultStr>::new_owned(nsid).unwrap(),
+            store,
+        )
+        .map(|m| (m.name, m.properties))
     }
 
     fn prop_str(m: &Map<String, Value>, key: &str) -> String {
@@ -514,10 +521,10 @@ mod tests {
 
     fn transition(previous: Option<(&str, &str)>, owner: &str, slug: &str) -> RepoTransition {
         RepoTransition {
-            repo: "did:plc:abalone".to_owned(),
-            owner: owner.to_owned(),
+            repo: Did::new_static("did:plc:abalone").unwrap(),
+            owner: Did::new_owned(owner).unwrap(),
             slug: slug.to_owned(),
-            previous: previous.map(|(o, s)| (o.to_owned(), s.to_owned())),
+            previous: previous.map(|(o, s)| (Did::new_owned(o).unwrap(), s.to_owned())),
         }
     }
 

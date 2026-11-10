@@ -1,0 +1,9 @@
+[package]
+name = "bobbin-testkit"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+jacquard-common = { workspace = true }

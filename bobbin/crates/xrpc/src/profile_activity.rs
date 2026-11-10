@@ -20,9 +20,9 @@ use jacquard_common::xrpc::XrpcResp;
 use serde::Deserialize;
 
 use crate::{
-    AppState, XrpcError, XrpcQuery,
+    AppState, XrpcError, XrpcQuery, authority_did,
     commit_stats::month_number,
-    fetch, source_authority_did,
+    fetch,
     view::{build_profile_basic, manifest_uri},
 };
 
@@ -187,7 +187,7 @@ async fn hydrate_activity(
         match collection.as_ref().map(|value| value.as_ref()) {
             Some(ManifestRecord::NSID) => {
                 let (_, record) =
-                    fetch::<ManifestRecord, Manifest<DefaultStr>>(state, &uri).await?;
+                    fetch::<ManifestRecord, Manifest<DefaultStr>>(state, None, &uri).await?;
                 let kind = if record.source.is_some() {
                     RepoActivityKind::Forked
                 } else {
@@ -201,8 +201,9 @@ async fn hydrate_activity(
                 })
             }
             Some(TicketRecord::NSID) => {
-                let (_, record) = fetch::<TicketRecord, Ticket<DefaultStr>>(state, &uri).await?;
-                let repo_did = source_authority_did(&uri).ok_or_else(|| {
+                let (_, record) =
+                    fetch::<TicketRecord, Ticket<DefaultStr>>(state, None, &uri).await?;
+                let repo_did = authority_did(&uri).ok_or_else(|| {
                     XrpcError::InvalidRecord("ticket uri has no did authority".into())
                 })?;
                 let title = record.title.text.clone();
@@ -357,7 +358,7 @@ async fn repo_ref_by_did(
     did: &Did<DefaultStr>,
 ) -> Result<RepoRef<DefaultStr>, XrpcError> {
     let uri = manifest_uri(did);
-    let (_, record) = fetch::<ManifestRecord, Manifest<DefaultStr>>(state, &uri).await?;
+    let (_, record) = fetch::<ManifestRecord, Manifest<DefaultStr>>(state, None, &uri).await?;
     repo_ref_from_record(state, &uri, &record).await
 }
 
@@ -389,11 +390,8 @@ fn month_start(value: i32) -> DateTime<Utc> {
 mod tests {
     use super::*;
     use bobbin_runtime::RuntimeHasher;
+    use bobbin_testkit::did;
     use bobbin_types::edges::Edge;
-
-    fn did(value: &str) -> Did<DefaultStr> {
-        Did::new_owned(value).expect("valid did")
-    }
 
     #[test]
     fn skeleton_merges_kinds_and_stops_at_month_cutoff() {

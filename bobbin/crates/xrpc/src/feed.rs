@@ -76,6 +76,7 @@ pub(crate) async fn list_comments(
     let owned = state.clone();
     let items = hydrate_record_stream::<Comment<DefaultStr>>(
         &state,
+        None,
         nsid,
         page.items,
         HitProvenance::Indexed,
@@ -256,13 +257,13 @@ async fn hydrate_repo_event(
     viewer: Option<&Did<DefaultStr>>,
     uri: &AtUri<DefaultStr>,
 ) -> Result<(TimelineItemEvent<DefaultStr>, Datetime), XrpcError> {
-    let (body, repo) = fetch::<ManifestRecord, Manifest<DefaultStr>>(state, uri).await?;
+    let (body, repo) = fetch::<ManifestRecord, Manifest<DefaultStr>>(state, None, uri).await?;
     let repo_did = owner_did_from_aturi(uri)
         .ok_or_else(|| XrpcError::InvalidParams("repo uri authority must be a did".into()))?;
     let view = build_repo_view_basic_from_record(state, viewer, &repo, repo_did).await?;
     let source = match &repo.source {
         Some(ManifestSource::SourceTangled(upstream)) => {
-            build_repo_view_basic(state, viewer, &upstream.did)
+            build_repo_view_basic(state, viewer, None, &upstream.did)
                 .await
                 .ok()
         }
@@ -283,7 +284,7 @@ async fn hydrate_star_event(
     viewer: Option<&Did<DefaultStr>>,
     uri: &AtUri<DefaultStr>,
 ) -> Result<(TimelineItemEvent<DefaultStr>, Datetime), XrpcError> {
-    let (body, star) = fetch::<StarRecord, Star<DefaultStr>>(state, uri).await?;
+    let (body, star) = fetch::<StarRecord, Star<DefaultStr>>(state, None, uri).await?;
     let starrer = owner_did_from_aturi(uri)
         .ok_or_else(|| XrpcError::InvalidParams("star uri authority must be a did".into()))?;
     let actor = build_profile_basic(state, viewer, &starrer).await;
@@ -295,7 +296,7 @@ async fn hydrate_star_event(
             ));
         }
     };
-    let repo = build_repo_view_basic(state, viewer, &repo_did).await?;
+    let repo = build_repo_view_basic(state, viewer, None, &repo_did).await?;
     let event_at = star.created_at.clone();
     let ev = StarEvent::new()
         .uri(body.uri.clone())
@@ -311,7 +312,7 @@ async fn hydrate_follow_event(
     viewer: Option<&Did<DefaultStr>>,
     uri: &AtUri<DefaultStr>,
 ) -> Result<(TimelineItemEvent<DefaultStr>, Datetime), XrpcError> {
-    let (body, follow) = fetch::<FollowRecord, Follow<DefaultStr>>(state, uri).await?;
+    let (body, follow) = fetch::<FollowRecord, Follow<DefaultStr>>(state, None, uri).await?;
     let follower = owner_did_from_aturi(uri)
         .ok_or_else(|| XrpcError::InvalidParams("follow uri authority must be a did".into()))?;
     let actor = build_profile_basic(state, viewer, &follower).await;
@@ -385,11 +386,11 @@ fn build_actor_viewer_state(
     }
     let following = edges.viewer_source(
         &EdgeKey::new(nsid_static(FOLLOW_NSID), SubjectRef::Did(subject.clone())),
-        viewer.as_str(),
+        viewer,
     );
     let followed_by = edges.viewer_source(
         &EdgeKey::new(nsid_static(FOLLOW_NSID), SubjectRef::Did(viewer.clone())),
-        subject.as_str(),
+        subject,
     );
     (following.is_some() || followed_by.is_some()).then(|| ViewerState {
         following,

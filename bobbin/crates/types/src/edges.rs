@@ -46,7 +46,7 @@ pub enum ExtractError {
     #[error("invalid AT-URI synthesized from record subject: {0}")]
     InvalidAtUri(#[from] AtStrError),
     #[error("unknown collection NSID: {0}")]
-    UnknownCollection(alloc::string::String),
+    UnknownCollection(Nsid<DefaultStr>),
 }
 
 #[derive(Debug)]
@@ -142,7 +142,9 @@ impl Record {
             "org.tangled.track.ticket" => parse!(Ticket),
             "org.tangled.review.patch" => parse!(Patch),
             "org.tangled.snippet.string" => parse!(SnippetString),
-            other => Err(ExtractError::UnknownCollection(other.into())),
+            other => Err(ExtractError::UnknownCollection(
+                Nsid::new_owned(other).expect("a validated NSID should revalidate"),
+            )),
         }
     }
 
@@ -370,10 +372,10 @@ const MIRROR_KINDS: &[(&str, &str)] = &[
     ),
 ];
 
-fn mirror_kind_for(kind: &str) -> Option<&'static str> {
+fn mirror_kind_for(kind: &Nsid<DefaultStr>) -> Option<&'static str> {
     MIRROR_KINDS
         .iter()
-        .find(|(primary, _)| *primary == kind)
+        .find(|(primary, _)| *primary == kind.as_str())
         .map(|(_, mirror)| *mirror)
 }
 
@@ -387,7 +389,7 @@ fn append_mirror_edges(primary: Vec<Edge>, author: Option<Did<DefaultStr>>) -> V
     let mirrors: Vec<Edge> = primary
         .iter()
         .filter_map(|edge| {
-            let mirror_nsid = mirror_kind_for(edge.kind.as_ref())?;
+            let mirror_nsid = mirror_kind_for(&edge.kind)?;
             if already.contains(mirror_nsid) {
                 return None;
             }
@@ -403,7 +405,7 @@ fn append_mirror_edges(primary: Vec<Edge>, author: Option<Did<DefaultStr>>) -> V
 }
 
 pub(crate) fn subject_keyed_mirror(primary: Edge, mirror_subject: SubjectRef) -> Vec<Edge> {
-    match mirror_kind_for(primary.kind.as_ref()) {
+    match mirror_kind_for(&primary.kind) {
         Some(mirror_nsid) => {
             let mirror = Edge {
                 kind: nsid_static(mirror_nsid),
@@ -611,16 +613,8 @@ fn owner_self_edges(kind: &'static str, source: &AtUri<DefaultStr>) -> Vec<Edge>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jacquard_common::types::nsid::Nsid;
+    use bobbin_testkit::{at, did, nsid};
     use serde_json::json;
-
-    fn at(s: &str) -> AtUri<DefaultStr> {
-        AtUri::new_owned(s).unwrap()
-    }
-
-    fn did(s: &str) -> Did<DefaultStr> {
-        Did::new_owned(s).unwrap()
-    }
 
     fn did_subj(s: &str) -> SubjectRef {
         SubjectRef::Did(did(s))
@@ -628,10 +622,6 @@ mod tests {
 
     fn uri_subj(s: &str) -> SubjectRef {
         SubjectRef::Uri(at(s))
-    }
-
-    fn nsid(s: &'static str) -> Nsid<DefaultStr> {
-        Nsid::new_static(s).unwrap()
     }
 
     fn extract(collection: &'static str, source: &str, body: serde_json::Value) -> Vec<Edge> {

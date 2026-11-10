@@ -22,25 +22,12 @@ use url::Url;
 use url::form_urlencoded::byte_serialize;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
+mod common;
 
-const CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
+use bobbin_testkit::{at, did, nsid, rkey};
+use common::CID;
+
 const ARTIFACT_LINK: &str = "bafkreigh2akiscaildc7gnvtklbsfhdgwz72eolmpckbqr5ej26byp3uli";
-
-fn at(s: &str) -> AtUri<DefaultStr> {
-    AtUri::new_owned(s).unwrap()
-}
-
-fn did(s: &str) -> Did<DefaultStr> {
-    Did::new_owned(s).unwrap()
-}
-
-fn rkey(s: &str) -> Rkey<DefaultStr> {
-    Rkey::new_owned(s).unwrap()
-}
-
-fn nsid(s: &'static str) -> Nsid<DefaultStr> {
-    Nsid::new_static(s).unwrap()
-}
 
 fn subj(s: &str) -> SubjectRef {
     Did::<DefaultStr>::new_owned(s)

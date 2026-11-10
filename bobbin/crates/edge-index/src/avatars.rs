@@ -66,13 +66,10 @@ impl AvatarIndex {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bobbin_testkit::did;
 
     const PNG: &str = "bafkreigh2akiscaildc7gnvtklbsfhdgwz72eolmpckbqr5ej26byp3uli";
     const JPEG: &str = "bafkreiedx5qqvn3xuvybdystmk5mgjvfokzfwvz7syhmtjmrb27opaotym";
-
-    fn did(s: &str) -> Did<DefaultStr> {
-        Did::new_owned(s).unwrap()
-    }
 
     fn cid(s: &str) -> AvatarCid {
         AvatarCid::from_ipld(&s.parse().unwrap()).unwrap()
@@ -134,8 +131,8 @@ mod tests {
     #[test]
     fn accounts_share_the_edge_store_did_ids() {
         let (edges, avatars) = index();
-        let author = edges.intern_did("did:plc:pic");
+        let author = edges.intern_did(&did("did:plc:pic"));
         avatars.apply(&did("did:plc:pic"), cid(PNG));
-        assert_eq!(edges.lookup_did("did:plc:pic"), Some(author));
+        assert_eq!(edges.lookup_did(&did("did:plc:pic")), Some(author));
     }
 }

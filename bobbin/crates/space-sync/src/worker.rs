@@ -1,0 +1,620 @@
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use bobbin_edge_index::ClaimIndex;
+use bobbin_knot_proxy::KnotHost;
+use bobbin_knot_proxy::KnotProxy;
+use bobbin_knot_proxy::KnotProxyError;
+use bobbin_knot_proxy::ProxyResponse;
+use bobbin_knot_proxy::Scheme;
+use bobbin_resolver::HydrantClient;
+use bobbin_runtime::Clock;
+use bobbin_runtime::UnixMicros;
+use bobbin_types::record::RecordBody;
+use bytes::Bytes;
+use chrono::{DateTime, Utc};
+use futures::StreamExt;
+use http::HeaderMap;
+use jacquard_common::DefaultStr;
+use jacquard_common::types::did::Did;
+use jacquard_common::types::nsid::Nsid;
+use jacquard_common::types::recordkey::Rkey;
+use jacquard_common::types::string::AtUri;
+use jacquard_common::types::string::Cid;
+use jacquard_common::types::tid::Tid;
+use parking_lot::Mutex;
+use serde::Deserialize;
+use serde_json::Value;
+use tokio::task::JoinHandle;
+use tokio_util::sync::CancellationToken;
+use tracing::{debug, info, warn};
+
+use crate::index::PrivateIndex;
+use crate::signer::ServiceSigner;
+
+const LIST_SPACES: &str = "org.tangled.space.listSpaces";
+const LIST_REPO_OPS: &str = "org.tangled.space.listRepoOps";
+const DESCRIBE_KNOT: &str = "org.tangled.knot.describeKnot";
+const DESCRIBE_REPO: &str = "com.atproto.repo.describeRepo";
+const LIST_RECORDS: &str = "com.atproto.repo.listRecords";
+const GET_RECORD: &str = "com.atproto.repo.getRecord";
+const PAGE_LIMIT: usize = 100;
+const MAX_BODY_BYTES: usize = 16 * 1024 * 1024;
+const HOST_CONCURRENCY: usize = 4;
+const DEFAULT_LOOKBACK: Duration = Duration::from_secs(3600);
+const KNOT_RETRY_TTL: Duration = Duration::from_secs(600);
+const OVERFLOW_BACKOFF: Duration = Duration::from_secs(3600);
+
+#[derive(Debug, thiserror::Error)]
+enum SyncError {
+    #[error("upstream returned {status}: {error:?}")]
+    Upstream {
+        status: http::StatusCode,
+        error: Option<String>,
+    },
+    #[error("body too large, {MAX_BODY_BYTES} bytes")]
+    TooLarge,
+    #[error("pagination didn't finish in {0} pages")]
+    Truncated(usize),
+    #[error("body read has failed: {0}")]
+    Read(String),
+    #[error("decode has failed: {0}")]
+    Decode(String),
+    #[error("space has more records than our record limit")]
+    SpaceTooLarge,
+    #[error("host isn't a knot as far as we can see, retrying later")]
+    KnotRefused,
+    #[error(transparent)]
+    Proxy(#[from] KnotProxyError),
+}
+
+impl SyncError {
+    fn error_name(&self) -> Option<&str> {
+        match self {
+            SyncError::Upstream { error, .. } => error.as_deref(),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SpacesPage {
+    #[serde(default)]
+    spaces: Vec<SpaceView>,
+    cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SpaceView {
+    #[serde(rename = "uri")]
+    did: Did<DefaultStr>,
+    expires_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpsPage {
+    #[serde(default)]
+    ops: Vec<OpEntry>,
+    cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OpEntry {
+    rev: Tid,
+    action: Action,
+    collection: Nsid<DefaultStr>,
+    rkey: Rkey<DefaultStr>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Action {
+    Create,
+    Update,
+    Delete,
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Deserialize)]
+struct DescribedKnot {
+    did: Did<DefaultStr>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct DescribedRepo {
+    #[serde(default)]
+    collections: Vec<Nsid<DefaultStr>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RecordsPage {
+    #[serde(default)]
+    records: Vec<RecordEntry>,
+    cursor: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RecordEntry {
+    uri: AtUri<DefaultStr>,
+    cid: Cid<DefaultStr>,
+    value: Value,
+}
+
+#[derive(Deserialize)]
+struct ErrorBody {
+    error: String,
+}
+
+#[derive(Clone, Debug)]
+enum KnotIdentity {
+    Known(Did<DefaultStr>),
+    RefusedUntil(UnixMicros),
+}
+
+pub struct SyncWorker {
+    hydrant: HydrantClient,
+    proxy: Arc<KnotProxy>,
+    signer: Arc<ServiceSigner>,
+    index: Arc<PrivateIndex>,
+    claims: Arc<ClaimIndex>,
+    clock: Arc<dyn Clock>,
+    poll_interval: Duration,
+    scheme: Scheme,
+    knot_dids: Mutex<HashMap<KnotHost, KnotIdentity>>,
+    overflows: Mutex<HashMap<Did<DefaultStr>, UnixMicros>>,
+}
+
+impl SyncWorker {
+    pub fn new(
+        hydrant: HydrantClient,
+        proxy: Arc<KnotProxy>,
+        signer: Arc<ServiceSigner>,
+        index: Arc<PrivateIndex>,
+        claims: Arc<ClaimIndex>,
+        clock: Arc<dyn Clock>,
+        poll_interval: Duration,
+        scheme: Scheme,
+    ) -> Self {
+        Self {
+            hydrant,
+            proxy,
+            signer,
+            index,
+            claims,
+            clock,
+            poll_interval,
+            scheme,
+            knot_dids: Mutex::new(HashMap::new()),
+            overflows: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn spawn(self, cancel: CancellationToken) -> JoinHandle<()> {
+        tokio::spawn(async move {
+            info!(
+                did = %self.signer.did(),
+                interval = ?self.poll_interval,
+                "polling knots for private spaces"
+            );
+            loop {
+                self.round().await;
+                tokio::select! {
+                    _ = cancel.cancelled() => break,
+                    _ = self.clock.sleep(self.poll_interval) => {}
+                }
+            }
+        })
+    }
+
+    pub async fn round(&self) {
+        let now = self.now();
+        self.index.sweep_expired(now).into_iter().for_each(|repo| {
+            debug!(repo = %repo, "lease expired according to our clock, dropping the space");
+            self.retire(&repo);
+        });
+        let hosts = match self.hydrant.list_hosts().await {
+            Ok(hosts) => hosts,
+            Err(error) => {
+                warn!(%error, "host discovery failed");
+                return;
+            }
+        };
+        futures::stream::iter(hosts)
+            .for_each_concurrent(HOST_CONCURRENCY, |host| self.sync_host(host))
+            .await;
+        self.index.space_dids().into_iter().for_each(|repo| {
+            if self.claims.repo(&repo).is_some() {
+                info!(repo = %repo, "space ended up being published publicly, nuking the outdated private version");
+                self.retire(&repo);
+            }
+        });
+    }
+
+    async fn sync_host(&self, hostname: String) {
+        let Ok(host) = KnotHost::from_parts(self.scheme, &hostname) else {
+            debug!(
+                hostname,
+                "host (via listHosts) doesn't look like a knot origin host"
+            );
+            return;
+        };
+        let knot_did = match self.knot_did(&host).await {
+            Ok(did) => did,
+            Err(error) => {
+                debug!(hostname, %error, "no knot identity, skipping");
+                return;
+            }
+        };
+        let spaces = match self.list_spaces(&host, &knot_did).await {
+            Ok(spaces) => spaces,
+            Err(error) => {
+                self.knot_dids.lock().remove(&host);
+                debug!(hostname, %error, "no spaces listing, maybe that'll change later so queueing it for next round to poll again");
+                return;
+            }
+        };
+        let mut present = std::collections::HashSet::new();
+        for space in &spaces {
+            present.insert(space.did.clone());
+            if let Err(error) = self.sync_space(&host, &space.did, space).await {
+                debug!(repo = %space.did, %error, "space sync incomplete, will try again next round");
+            }
+        }
+        for repo in self.index.spaces_on(host.url()) {
+            if !present.contains(&repo) {
+                debug!(repo = %repo, "space has been removed from knot listing, probably deleted, so we delete it on our side");
+                self.index.drop_space(&repo);
+            }
+        }
+    }
+
+    async fn sync_space(
+        &self,
+        host: &KnotHost,
+        repo: &Did<DefaultStr>,
+        space: &SpaceView,
+    ) -> Result<(), SyncError> {
+        if self.backing_off(repo) {
+            debug!(repo = %repo, "space has more records than our record limit, backing off");
+            return Ok(());
+        }
+        if space.expires_at.is_some_and(|expiry| expiry <= self.now()) {
+            debug!(repo = %repo, "lease expired according to our clock, so we oughtn't have this space no more");
+            self.retire(repo);
+            return Ok(());
+        }
+        self.index
+            .note_space(host.url().clone(), repo, space.expires_at);
+        if self.index.watermark(repo).is_none() {
+            self.bootstrap_space(host, repo).await?;
+        }
+        self.pull_ops(host, repo).await
+    }
+
+    fn now(&self) -> DateTime<Utc> {
+        DateTime::from_timestamp_micros(self.clock.now_unix_micros().raw() as i64)
+            .expect("unix micros should fit into a datetime")
+    }
+
+    fn retire(&self, repo: &Did<DefaultStr>) {
+        self.index.drop_space(repo);
+        self.overflows.lock().remove(repo);
+    }
+
+    fn backing_off(&self, repo: &Did<DefaultStr>) -> bool {
+        let mut overflows = self.overflows.lock();
+        match overflows.get(repo) {
+            Some(retry_at) if self.clock.now_unix_micros() < *retry_at => true,
+            Some(_) => {
+                overflows.remove(repo);
+                false
+            }
+            None => false,
+        }
+    }
+
+    fn over_capacity(&self, repo: &Did<DefaultStr>) -> SyncError {
+        warn!(
+            repo = %repo,
+            backoff_secs = OVERFLOW_BACKOFF.as_secs(),
+            "space has more records than our record limit, nuking from our side and backing off"
+        );
+        self.index.drop_space(repo);
+        self.overflows.lock().insert(
+            repo.clone(),
+            UnixMicros::new(
+                self.clock.now_unix_micros().raw() + OVERFLOW_BACKOFF.as_micros() as u64,
+            ),
+        );
+        SyncError::SpaceTooLarge
+    }
+
+    fn check_capacity(&self, repo: &Did<DefaultStr>) -> Result<(), SyncError> {
+        if self.index.past_record_limits(repo) {
+            return Err(self.over_capacity(repo));
+        }
+        Ok(())
+    }
+
+    async fn bootstrap_space(
+        &self,
+        host: &KnotHost,
+        repo: &Did<DefaultStr>,
+    ) -> Result<(), SyncError> {
+        let described = self
+            .call_json::<DescribedRepo>(host, DESCRIBE_REPO, Some(repo), &[("repo", repo.as_str())])
+            .await?;
+        for collection in described.collections {
+            let mut cursor: Option<String> = None;
+            for _ in 0..PAGE_LIMIT {
+                let mut query = vec![
+                    ("repo", repo.as_str()),
+                    ("collection", collection.as_str()),
+                    ("limit", "100"),
+                ];
+                if let Some(cursor) = cursor.as_deref() {
+                    query.push(("cursor", cursor));
+                }
+                let page = self
+                    .call_json::<RecordsPage>(host, LIST_RECORDS, Some(repo), &query)
+                    .await?;
+                for entry in &page.records {
+                    if let Some(body) = record_body(&entry.uri, &entry.cid, &entry.value) {
+                        self.index.put_record(repo, body);
+                    }
+                }
+                self.check_capacity(repo)?;
+                cursor = page.cursor;
+                if cursor.is_none() {
+                    break;
+                }
+            }
+            if cursor.is_some() {
+                return Err(self.over_capacity(repo));
+            }
+        }
+        self.index
+            .set_watermark(repo, lookback_tid(self.clock.now_unix_micros().raw()));
+        debug!(repo = %repo, "space is bootstrapped");
+        Ok(())
+    }
+
+    async fn pull_ops(&self, host: &KnotHost, repo: &Did<DefaultStr>) -> Result<(), SyncError> {
+        let since = self
+            .index
+            .watermark(repo)
+            .expect("sync_space should throw in a watermark before pulling");
+        let mut cursor: Option<String> = None;
+        let mut last_rev: Option<Tid> = None;
+        let mut failure: Option<SyncError> = None;
+        for _ in 0..PAGE_LIMIT {
+            let mut query = vec![
+                ("space", repo.as_str()),
+                ("since", since.as_ref()),
+                ("limit", "1000"),
+            ];
+            if let Some(cursor) = cursor.as_deref() {
+                query.push(("cursor", cursor));
+            }
+            let page = match self
+                .call_json::<OpsPage>(host, LIST_REPO_OPS, Some(repo), &query)
+                .await
+            {
+                Ok(page) => page,
+                Err(error) => {
+                    failure = Some(error);
+                    break;
+                }
+            };
+            for op in &page.ops {
+                if let Some(rev) = self.apply_op(host, repo, op).await? {
+                    last_rev = Some(rev);
+                }
+            }
+            self.check_capacity(repo)?;
+            cursor = page.cursor;
+            if cursor.is_none() {
+                break;
+            }
+        }
+        match failure {
+            None if cursor.is_some() => warn!(
+                repo = %repo,
+                "oplog borked, resuming from new watermark"
+            ),
+            None => {}
+            Some(error) => match error.error_name() {
+                Some("SpaceNotFound") => {
+                    debug!(repo = %repo, "the knot doesn't list this space anymore, thus dropping it");
+                    self.retire(repo);
+                }
+                Some("SinceTooOld") => {
+                    warn!(repo = %repo, "oplog further ahead than the knot's window, re-bootstrapping");
+                    self.index.reset_space(repo);
+                    self.bootstrap_space(host, repo).await?;
+                }
+                _ => return Err(error),
+            },
+        }
+        if let Some(rev) = last_rev {
+            self.index.set_watermark(repo, rev);
+        }
+        Ok(())
+    }
+
+    async fn apply_op(
+        &self,
+        host: &KnotHost,
+        repo: &Did<DefaultStr>,
+        op: &OpEntry,
+    ) -> Result<Option<Tid>, SyncError> {
+        match op.action {
+            Action::Create | Action::Update => {
+                self.fetch_record(host, repo, &op.collection, &op.rkey)
+                    .await?
+            }
+            Action::Delete => self.index.delete_record(repo, &op.collection, &op.rkey),
+            Action::Other => {}
+        }
+        Ok(Some(op.rev.clone()))
+    }
+
+    async fn fetch_record(
+        &self,
+        host: &KnotHost,
+        repo: &Did<DefaultStr>,
+        collection: &Nsid<DefaultStr>,
+        rkey: &Rkey<DefaultStr>,
+    ) -> Result<(), SyncError> {
+        let query = [
+            ("repo", repo.as_str()),
+            ("collection", collection.as_str()),
+            ("rkey", rkey.as_str()),
+        ];
+        match self
+            .call_json::<RecordEntry>(host, GET_RECORD, Some(repo), &query)
+            .await
+        {
+            Ok(entry) => {
+                if let Some(body) = record_body(&entry.uri, &entry.cid, &entry.value) {
+                    self.index.put_record(repo, body);
+                }
+                Ok(())
+            }
+            Err(error) if error.error_name() == Some("RecordNotFound") => {
+                debug!(
+                    repo = %repo,
+                    rkey = rkey.as_str(),
+                    "dangly record left between the oplog and fetch, skipping"
+                );
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn list_spaces(
+        &self,
+        host: &KnotHost,
+        knot_did: &Did<DefaultStr>,
+    ) -> Result<Vec<SpaceView>, SyncError> {
+        let mut spaces = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..PAGE_LIMIT {
+            let mut query = vec![("limit", "100")];
+            if let Some(cursor) = cursor.as_deref() {
+                query.push(("cursor", cursor));
+            }
+            let page = self
+                .call_json::<SpacesPage>(host, LIST_SPACES, Some(knot_did), &query)
+                .await?;
+            spaces.extend(page.spaces);
+            cursor = page.cursor;
+            if cursor.is_none() {
+                return Ok(spaces);
+            }
+        }
+        Err(SyncError::Truncated(PAGE_LIMIT))
+    }
+
+    async fn knot_did(&self, host: &KnotHost) -> Result<Did<DefaultStr>, SyncError> {
+        let now = self.clock.now_unix_micros();
+        match self.knot_dids.lock().get(host).cloned() {
+            Some(KnotIdentity::Known(did)) => return Ok(did),
+            Some(KnotIdentity::RefusedUntil(retry_at)) if now < retry_at => {
+                return Err(SyncError::KnotRefused);
+            }
+            _ => {}
+        }
+        let described = match self
+            .call_json::<DescribedKnot>(host, DESCRIBE_KNOT, None, &[])
+            .await
+        {
+            Ok(described) => described,
+            Err(error) => {
+                let retry_at = UnixMicros::new(
+                    self.clock.now_unix_micros().raw() + KNOT_RETRY_TTL.as_micros() as u64,
+                );
+                self.knot_dids
+                    .lock()
+                    .insert(host.clone(), KnotIdentity::RefusedUntil(retry_at));
+                return Err(error);
+            }
+        };
+        let did = described.did;
+        self.knot_dids
+            .lock()
+            .insert(host.clone(), KnotIdentity::Known(did.clone()));
+        Ok(did)
+    }
+
+    async fn call_json<T: serde::de::DeserializeOwned>(
+        &self,
+        host: &KnotHost,
+        nsid: &str,
+        audience: Option<&Did<DefaultStr>>,
+        query: &[(&str, &str)],
+    ) -> Result<T, SyncError> {
+        let nsid =
+            Nsid::<DefaultStr>::new_owned(nsid).map_err(|e| SyncError::Decode(e.to_string()))?;
+        let mut headers = HeaderMap::new();
+        if let Some(audience) = audience {
+            let now = self.clock.now_unix_micros().raw() / 1_000_000;
+            let token = self.signer.token(audience, &nsid, now);
+            let value = http::HeaderValue::from_str(&format!("Bearer {token}"))
+                .map_err(|e| SyncError::Read(e.to_string()))?;
+            headers.insert(http::header::AUTHORIZATION, value);
+        }
+        let response = self.proxy.forward(host, &nsid, query, headers).await?;
+        self.read_json(response).await
+    }
+
+    async fn read_json<T: serde::de::DeserializeOwned>(
+        &self,
+        response: ProxyResponse,
+    ) -> Result<T, SyncError> {
+        let status = response.status();
+        let mut stream = response.into_body_stream();
+        let mut body = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            let chunk = chunk.map_err(|e| SyncError::Read(e.to_string()))?;
+            body.extend_from_slice(&chunk);
+            if body.len() > MAX_BODY_BYTES {
+                return Err(SyncError::TooLarge);
+            }
+        }
+        if !status.is_success() {
+            let error = serde_json::from_slice::<ErrorBody>(&body)
+                .ok()
+                .map(|known| known.error);
+            return Err(SyncError::Upstream { status, error });
+        }
+        serde_json::from_slice(&body).map_err(|e| SyncError::Decode(e.to_string()))
+    }
+}
+
+fn lookback_tid(now_unix_micros: u64) -> Tid {
+    let lookback = DEFAULT_LOOKBACK.as_micros() as u64;
+    Tid::from_time(now_unix_micros.saturating_sub(lookback), 0)
+}
+
+fn record_body(
+    uri: &AtUri<DefaultStr>,
+    cid: &Cid<DefaultStr>,
+    value: &Value,
+) -> Option<RecordBody> {
+    let value = serde_json::to_vec(value).ok()?;
+    Some(RecordBody {
+        uri: uri.clone(),
+        cid: cid.clone(),
+        value: Bytes::from(value),
+    })
+}

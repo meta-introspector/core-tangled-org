@@ -16,6 +16,7 @@ use bobbin_runtime::Clock;
 use bobbin_types::search::{SearchDoc, SearchSink};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::nsid::Nsid;
+use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::{AtUri, Did};
 use tantivy::collector::sort_key::{SortByStaticFastValue, SortByString};
 use tantivy::collector::{Count, TopDocs};
@@ -210,7 +211,7 @@ pub enum FacetKind {
     State(Vec<TicketState>),
     Kind(Vec<TicketKind>),
     /// the rkeys of label definitions
-    Label(Vec<String>),
+    Label(Vec<Rkey<DefaultStr>>),
     /// the account that opened a ticket, or the owner of any other record
     Author(Vec<Did<DefaultStr>>),
     Assignee(Vec<Did<DefaultStr>>),
@@ -349,7 +350,7 @@ impl SearchIndex {
         &self,
         repo: Did<DefaultStr>,
         names: Vec<String>,
-    ) -> Result<HashMap<String, Vec<String>>, SearchError> {
+    ) -> Result<HashMap<String, Vec<Rkey<DefaultStr>>>, SearchError> {
         let inner = Arc::clone(&self.inner);
         blocking(move || inner.label_keys_blocking(&repo, &names)).await
     }
@@ -394,8 +395,13 @@ impl SearchIndex {
 
 pub type SearchReadFuture<'a> =
     Pin<Box<dyn Future<Output = Result<SearchPage, SearchError>> + Send + 'a>>;
-pub type LabelKeysFuture<'a> =
-    Pin<Box<dyn Future<Output = Result<HashMap<String, Vec<String>>, SearchError>> + Send + 'a>>;
+pub type LabelKeysFuture<'a> = Pin<
+    Box<
+        dyn Future<Output = Result<HashMap<String, Vec<Rkey<DefaultStr>>>, SearchError>>
+            + Send
+            + 'a,
+    >,
+>;
 
 pub type CommittedFuture<'a> = Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
 
@@ -514,6 +520,8 @@ impl Inner {
         let next = match (has_more, last) {
             (false, _) | (true, None) => None,
             (true, Some((Some(created_at), Some(uri)))) => {
+                let uri = AtUri::<DefaultStr>::new_owned(&uri)
+                    .map_err(|e| SearchError::InvalidUri(format!("{e}: {uri}")))?;
                 Some(SearchCursor::After(SearchKey { created_at, uri }))
             }
             (true, Some(_)) => next_cursor(offset, limit, true).map(SearchCursor::At),
@@ -690,7 +698,7 @@ impl Inner {
         match kind {
             FacetKind::State(states) => self.any_of(f.state, states.iter().map(|s| s.as_str())),
             FacetKind::Kind(kinds) => self.any_of(f.kind, kinds.iter().map(|k| k.as_str())),
-            FacetKind::Label(keys) => self.any_of(f.label, keys.iter().map(String::as_str)),
+            FacetKind::Label(keys) => self.any_of(f.label, keys.iter().map(Rkey::as_str)),
             FacetKind::Author(dids) => self.any_of(f.author, dids.iter().map(|d| d.as_str())),
             FacetKind::Assignee(dids) => self.any_of(f.assignee, dids.iter().map(|d| d.as_str())),
             FacetKind::Repo(dids) => self.any_of(f.repo, dids.iter().map(|d| d.as_str())),
@@ -735,9 +743,9 @@ impl Inner {
         &self,
         repo: &Did<DefaultStr>,
         names: &[String],
-    ) -> Result<HashMap<String, Vec<String>>, SearchError> {
+    ) -> Result<HashMap<String, Vec<Rkey<DefaultStr>>>, SearchError> {
         let wanted: HashSet<String> = names.iter().map(|n| n.to_lowercase()).collect();
-        let mut out: HashMap<String, Vec<String>> = HashMap::new();
+        let mut out: HashMap<String, Vec<Rkey<DefaultStr>>> = HashMap::new();
         if wanted.is_empty() {
             return Ok(out);
         }
@@ -757,8 +765,12 @@ impl Inner {
                 continue;
             }
             let uri = stored_text(&doc, self.fields.uri, "uri")?;
-            if let Some(rkey) = uri.rsplit('/').next() {
-                out.entry(name).or_default().push(rkey.to_owned());
+            let parsed = AtUri::<DefaultStr>::new_owned(uri)
+                .map_err(|e| SearchError::InvalidUri(format!("{e}: {uri}")))?;
+            if let Some(rkey) = parsed.rkey() {
+                out.entry(name)
+                    .or_default()
+                    .push(rkey.convert::<DefaultStr>());
             }
         }
         Ok(out)
@@ -946,24 +958,13 @@ impl SearchSink for SearchIndex {
 mod tests {
     use super::*;
     use bobbin_runtime::SystemClock;
+    use bobbin_testkit::{at, did, nsid, rkey};
     use bobbin_types::search::{RepoText, SearchDoc, TicketFacets, ticket_facet_kind};
     use jacquard_common::types::nsid::Nsid as NsidType;
 
     const TICKET: &str = "org.tangled.track.ticket";
     const MANIFEST: &str = "org.tangled.repo.manifest";
     const REPO: &str = "did:plc:reef";
-
-    fn at(s: &str) -> AtUri<DefaultStr> {
-        AtUri::new_owned(s).unwrap()
-    }
-
-    fn nsid(s: &'static str) -> NsidType<DefaultStr> {
-        NsidType::new_static(s).unwrap()
-    }
-
-    fn did(s: &str) -> Did<DefaultStr> {
-        Did::new_owned(s).unwrap()
-    }
 
     fn doc(
         uri: AtUri<DefaultStr>,
@@ -1018,7 +1019,11 @@ mod tests {
             ticket: Some(TicketFacets {
                 kind: ticket_facet_kind(t.pull),
                 state: t.state.to_owned(),
-                labels: t.labels.iter().map(|l| (*l).to_owned()).collect(),
+                labels: t
+                    .labels
+                    .iter()
+                    .map(|l| Rkey::new_owned(*l).unwrap())
+                    .collect(),
                 assignees: t.assignees.iter().map(|a| did(a)).collect(),
             }),
             ..doc(
@@ -1406,22 +1411,22 @@ mod tests {
         );
         assert_eq!(
             run(vec![Facet::is(FacetKind::Label(vec![
-                "bug".into(),
-                "docs".into()
+                rkey("bug"),
+                rkey("docs")
             ]))])
             .await,
             vec!["open-issue", "closed-issue", "merged-pull"]
         );
         assert_eq!(
             run(vec![
-                Facet::is(FacetKind::Label(vec!["bug".into()])),
-                Facet::is(FacetKind::Label(vec!["docs".into()])),
+                Facet::is(FacetKind::Label(vec![rkey("bug")])),
+                Facet::is(FacetKind::Label(vec![rkey("docs")])),
             ])
             .await,
             vec!["closed-issue"]
         );
         assert_eq!(
-            run(vec![Facet::not(FacetKind::Label(vec!["bug".into()]))]).await,
+            run(vec![Facet::not(FacetKind::Label(vec![rkey("bug")]))]).await,
             vec!["merged-pull", "open-pull"]
         );
         assert_eq!(
@@ -1657,7 +1662,7 @@ mod tests {
         let mismatched = SearchRequest {
             cursor: SearchCursor::After(SearchKey {
                 created_at: 1,
-                uri: "at://x/y/z".into(),
+                uri: at("at://did:plc:squid/org.tangled.track.ticket/3lkelp"),
             }),
             ..SearchRequest::words("x", 1)
         };
@@ -1691,11 +1696,8 @@ mod tests {
             )
             .await
             .unwrap();
-        assert_eq!(keys.get("bug"), Some(&vec!["3lbug".to_owned()]));
-        assert_eq!(
-            keys.get("good first issue"),
-            Some(&vec!["3ldocs".to_owned()])
-        );
+        assert_eq!(keys.get("bug"), Some(&vec![rkey("3lbug")]));
+        assert_eq!(keys.get("good first issue"), Some(&vec![rkey("3ldocs")]));
         assert!(!keys.contains_key("missing"));
     }
 

@@ -14,39 +14,15 @@ use bobbin_xrpc::{AppState, router};
 use http::{Request, StatusCode};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
-use jacquard_common::types::nsid::Nsid;
-use jacquard_common::types::string::AtUri;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use url::Url;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
+mod common;
 
-// fixtures stand in for repos their owner has declared
-fn claim(state: &AppState, repo: &str, owner: &str, slug: &str) {
-    use jacquard_common::types::string::AtUri;
-    let uri = |s: String| AtUri::<DefaultStr>::new_owned(s).unwrap();
-    let manifest = uri(format!("at://{repo}/org.tangled.repo.manifest/self"));
-    state
-        .claims
-        .upsert_manifest(&manifest, owner, slug, Vec::new());
-    let declaration = uri(format!("at://{owner}/org.tangled.repo.declaration/{slug}"));
-    state.claims.upsert_declaration(&declaration, repo);
-}
-
-const CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
-
-fn at(value: &str) -> AtUri<DefaultStr> {
-    AtUri::new_owned(value).unwrap()
-}
-
-fn did(value: &str) -> Did<DefaultStr> {
-    Did::new_owned(value).unwrap()
-}
-
-fn nsid(value: &'static str) -> Nsid<DefaultStr> {
-    Nsid::new_static(value).unwrap()
-}
+use bobbin_testkit::{at, did, nsid};
+use common::{CID, claim};
 
 fn now_micros() -> u64 {
     let elapsed = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();

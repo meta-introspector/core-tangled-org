@@ -9,6 +9,8 @@ use http::{HeaderMap, StatusCode};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
+use jacquard_common::types::recordkey::Rkey;
+use jacquard_common::types::string::AtUri;
 use scc::HashMap as SccMap;
 use serde::Deserialize;
 use tokio::sync::{Semaphore, broadcast};
@@ -50,11 +52,11 @@ struct RepoFill {
 
 /// backfills only see the latest editor, so the opener comes from the mirror
 pub struct TicketAuthors {
-    memo: SccMap<String, Did<DefaultStr>, RuntimeHasher>,
-    repos: Mutex<HashMap<String, RepoFill>>,
+    memo: SccMap<AtUri<DefaultStr>, Did<DefaultStr>, RuntimeHasher>,
+    repos: Mutex<HashMap<Did<DefaultStr>, RepoFill>>,
     running: AtomicUsize,
     permits: Semaphore,
-    done: broadcast::Sender<String>,
+    done: broadcast::Sender<Did<DefaultStr>>,
     mirror: Option<Arc<MirrorProxy>>,
     clock: Arc<dyn Clock>,
     config: FillConfig,
@@ -69,7 +71,7 @@ struct OriginsPage {
 
 #[derive(Deserialize)]
 struct Origin {
-    rkey: String,
+    rkey: Rkey<DefaultStr>,
     author: Did<DefaultStr>,
 }
 
@@ -101,15 +103,15 @@ impl TicketAuthors {
         self.config.max_wait
     }
 
-    pub fn get(&self, uri: &str) -> Option<Did<DefaultStr>> {
+    pub fn get(&self, uri: &AtUri<DefaultStr>) -> Option<Did<DefaultStr>> {
         self.memo.read_sync(uri, |_, author| author.clone())
     }
 
-    pub fn remember(&self, uri: &str, author: Did<DefaultStr>) {
-        let _ = self.memo.insert_sync(uri.to_owned(), author);
+    pub fn remember(&self, uri: &AtUri<DefaultStr>, author: Did<DefaultStr>) {
+        let _ = self.memo.insert_sync(uri.clone(), author);
     }
 
-    pub fn forget(&self, uri: &str) {
+    pub fn forget(&self, uri: &AtUri<DefaultStr>) {
         self.memo.remove_sync(uri);
     }
 
@@ -117,7 +119,7 @@ impl TicketAuthors {
         self.running.load(Ordering::Acquire) > 0
     }
 
-    pub fn is_running(&self, repo: &str) -> bool {
+    pub fn is_running(&self, repo: &Did<DefaultStr>) -> bool {
         self.repos
             .lock()
             .expect("ticket authors mutex poisoned")
@@ -125,19 +127,19 @@ impl TicketAuthors {
             .is_some_and(|fill| fill.running)
     }
 
-    pub fn subscribe(&self) -> broadcast::Receiver<String> {
+    pub fn subscribe(&self) -> broadcast::Receiver<Did<DefaultStr>> {
         self.done.subscribe()
     }
 
     /// true means a done send is coming for the repo, false means don't wait on it
-    pub fn kick(self: &Arc<Self>, repo: &str) -> bool {
+    pub fn kick(self: &Arc<Self>, repo: &Did<DefaultStr>) -> bool {
         let Some(mirror) = self.mirror.clone() else {
             return false;
         };
         let now = self.clock.now_instant();
         {
             let mut repos = self.repos.lock().expect("ticket authors mutex poisoned");
-            let fill = repos.entry(repo.to_owned()).or_default();
+            let fill = repos.entry(repo.clone()).or_default();
             if fill.running {
                 return true;
             }
@@ -152,7 +154,7 @@ impl TicketAuthors {
         }
         self.running.fetch_add(1, Ordering::AcqRel);
         let this = Arc::clone(self);
-        let repo = repo.to_owned();
+        let repo = repo.clone();
         tokio::spawn(async move {
             this.fill(&mirror, &repo).await;
             this.finish(repo);
@@ -160,7 +162,7 @@ impl TicketAuthors {
         true
     }
 
-    pub async fn wait(&self, repo: &str, cap: Duration) {
+    pub async fn wait(&self, repo: &Did<DefaultStr>, cap: Duration) {
         let mut done = self.done.subscribe();
         let deadline = self.clock.now_instant() + cap;
         while self.is_running(repo) {
@@ -172,7 +174,7 @@ impl TicketAuthors {
         }
     }
 
-    fn finish(&self, repo: String) {
+    fn finish(&self, repo: Did<DefaultStr>) {
         if let Some(fill) = self
             .repos
             .lock()
@@ -185,7 +187,7 @@ impl TicketAuthors {
         let _ = self.done.send(repo);
     }
 
-    async fn fill(&self, mirror: &MirrorProxy, repo: &str) {
+    async fn fill(&self, mirror: &MirrorProxy, repo: &Did<DefaultStr>) {
         let Ok(_permit) = self.permits.acquire().await else {
             return;
         };
@@ -197,8 +199,13 @@ impl TicketAuthors {
                 Ok(page) => {
                     delay = RETRY_INITIAL;
                     for origin in page.origins {
-                        let uri = format!("at://{repo}/{TICKET_COLLECTION}/{}", origin.rkey);
-                        self.remember(&uri, origin.author);
+                        if let Ok(uri) = AtUri::from_parts_owned(
+                            repo.as_ref(),
+                            TICKET_COLLECTION,
+                            origin.rkey.as_ref(),
+                        ) {
+                            self.remember(&uri, origin.author);
+                        }
                     }
                     match page.cursor {
                         Some(next) => cursor = Some(next),
@@ -206,12 +213,16 @@ impl TicketAuthors {
                     }
                 }
                 Err(PageError::GiveUp(why)) => {
-                    tracing::debug!(repo, why, "ticket authors fill gave up");
+                    tracing::debug!(repo = repo.as_ref(), why, "ticket authors fill gave up");
                     return;
                 }
                 Err(PageError::Retry(why)) => {
                     if self.clock.now_instant() + delay > deadline {
-                        tracing::warn!(repo, why, "ticket authors fill ran out of hold time");
+                        tracing::warn!(
+                            repo = repo.as_ref(),
+                            why,
+                            "ticket authors fill ran out of hold time"
+                        );
                         return;
                     }
                     self.clock.sleep(delay).await;
@@ -224,13 +235,13 @@ impl TicketAuthors {
 
 async fn fetch_page(
     mirror: &MirrorProxy,
-    repo: &str,
+    repo: &Did<DefaultStr>,
     cursor: Option<&str>,
 ) -> Result<OriginsPage, PageError> {
     let nsid =
         Nsid::new_static(LIST_RECORD_ORIGINS_NSID).expect("list record origins NSID is valid");
     let mut query = vec![
-        ("repo", repo),
+        ("repo", repo.as_ref()),
         ("collection", TICKET_COLLECTION),
         ("limit", PAGE_LIMIT),
     ];
@@ -299,8 +310,12 @@ mod tests {
         )
     }
 
-    fn uri(rkey: &str) -> String {
-        format!("at://{REPO}/{TICKET_COLLECTION}/{rkey}")
+    fn uri(rkey: &str) -> AtUri<DefaultStr> {
+        AtUri::from_parts_owned(REPO, TICKET_COLLECTION, rkey).unwrap()
+    }
+
+    fn repo() -> Did<DefaultStr> {
+        Did::new_static(REPO).unwrap()
     }
 
     fn origin(rkey: &str, author: &str) -> serde_json::Value {
@@ -337,12 +352,12 @@ mod tests {
         let authors = authors_for(&server, FillConfig::default());
         let mut done = authors.subscribe();
 
-        assert!(authors.kick(REPO));
-        assert_eq!(done.recv().await.unwrap(), REPO);
+        assert!(authors.kick(&repo()));
+        assert_eq!(done.recv().await.unwrap(), repo());
 
         assert_eq!(authors.get(&uri("a")).unwrap().as_ref(), "did:plc:alice");
         assert_eq!(authors.get(&uri("b")).unwrap().as_ref(), "did:plc:bob");
-        assert!(!authors.is_running(REPO) && !authors.any_running());
+        assert!(!authors.is_running(&repo()) && !authors.any_running());
     }
 
     #[tokio::test]
@@ -359,11 +374,11 @@ mod tests {
         let authors = authors_for(&server, FillConfig::default());
         let mut done = authors.subscribe();
 
-        assert!(authors.kick(REPO));
-        assert!(authors.kick(REPO), "joins the running fill");
+        assert!(authors.kick(&repo()));
+        assert!(authors.kick(&repo()), "joins the running fill");
         done.recv().await.unwrap();
         assert!(
-            !authors.kick(REPO),
+            !authors.kick(&repo()),
             "the refill interval holds a repo back after a fill"
         );
     }
@@ -380,7 +395,7 @@ mod tests {
             .await;
         let authors = authors_for(&server, FillConfig::default());
         let mut done = authors.subscribe();
-        authors.kick(REPO);
+        authors.kick(&repo());
         done.recv().await.unwrap();
         assert!(authors.get(&uri("a")).is_none());
     }
@@ -400,7 +415,7 @@ mod tests {
             },
         );
         let mut done = authors.subscribe();
-        authors.kick(REPO);
+        authors.kick(&repo());
         done.recv().await.unwrap();
         let attempts = server.received_requests().await.unwrap().len();
         assert!(attempts >= 2, "retried {attempts} times");
@@ -414,7 +429,7 @@ mod tests {
             RuntimeHasher::default(),
             FillConfig::default(),
         );
-        assert!(!authors.kick(REPO));
+        assert!(!authors.kick(&repo()));
         assert!(!authors.any_running());
     }
 
@@ -429,8 +444,8 @@ mod tests {
             .mount(&server)
             .await;
         let authors = authors_for(&server, FillConfig::default());
-        authors.kick(REPO);
-        authors.wait(REPO, Duration::from_secs(5)).await;
+        authors.kick(&repo());
+        authors.wait(&repo(), Duration::from_secs(5)).await;
         assert_eq!(authors.get(&uri("a")).unwrap().as_ref(), "did:plc:alice");
     }
 

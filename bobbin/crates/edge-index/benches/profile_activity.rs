@@ -1,10 +1,11 @@
 use bobbin_edge_index::{EdgeStore, PageCursor, PageLimit, SortDir};
 use bobbin_runtime::RuntimeHasher;
+use bobbin_testkit::did;
 use bobbin_types::edges::Edge;
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static};
 use divan::Bencher;
 use divan::counter::ItemsCount;
-use jacquard_common::{DefaultStr, types::did::Did, types::string::AtUri};
+use jacquard_common::types::string::AtUri;
 
 #[global_allocator]
 static ALLOC: divan::AllocProfiler = divan::AllocProfiler::system();
@@ -18,10 +19,6 @@ const KINDS: [(&str, &str); 3] = [
     ("sh.tangled.repo.issue.by", "sh.tangled.repo.issue"),
     ("sh.tangled.repo.pull.by", "sh.tangled.repo.pull"),
 ];
-
-fn did(value: &str) -> Did<DefaultStr> {
-    Did::new_owned(value).expect("valid did")
-}
 
 fn populated_store() -> (EdgeStore, Vec<EdgeKey>) {
     let store = EdgeStore::new(RuntimeHasher::default());

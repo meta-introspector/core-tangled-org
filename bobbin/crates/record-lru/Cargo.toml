@@ -13,4 +13,5 @@ quick_cache = { workspace = true }
 zstd = "0.13"
 
 [dev-dependencies]
+bobbin-testkit = { workspace = true }
 bytes = { workspace = true }

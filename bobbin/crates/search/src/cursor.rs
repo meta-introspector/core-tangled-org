@@ -1,4 +1,6 @@
 use base32::Alphabet;
+use jacquard_common::DefaultStr;
+use jacquard_common::types::string::AtUri;
 use thiserror::Error;
 
 const OFFSET_TOKEN_LEN: usize = 8;
@@ -42,7 +44,7 @@ impl SearchOffset {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SearchKey {
     pub created_at: i64,
-    pub uri: String,
+    pub uri: AtUri<DefaultStr>,
 }
 
 impl SearchKey {
@@ -71,6 +73,7 @@ impl SearchKey {
         let uri = base32::decode(KEY_ALPHABET, uri)
             .and_then(|bytes| String::from_utf8(bytes).ok())
             .ok_or(SearchOffsetError::Malformed)?;
+        let uri = AtUri::new_owned(uri).map_err(|_| SearchOffsetError::Malformed)?;
         Ok(Self { created_at, uri })
     }
 }
@@ -112,6 +115,7 @@ impl SearchCursor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bobbin_testkit::at;
 
     #[test]
     fn offset_token_round_trips() {
@@ -130,7 +134,7 @@ mod tests {
         for created_at in [0, 1_767_225_600, -42] {
             let key = SearchKey {
                 created_at,
-                uri: "at://did:plc:squid/org.tangled.track.ticket/3lkelp".into(),
+                uri: at("at://did:plc:squid/org.tangled.track.ticket/3lkelp"),
             };
             let token = key.encode_token();
             assert_eq!(
@@ -153,12 +157,14 @@ mod tests {
 
     #[test]
     fn key_decode_rejects_malformed() {
+        let not_a_uri = format!("k0000000000000000{}", base32::encode(KEY_ALPHABET, b"zzz"));
         let bad = [
             "k",
             "k0000000000000000",
             "kzzzzzzzzzzzzzzzzabc",
             "k00000000000000001!",
             "k0000000000000000ñ",
+            &not_a_uri,
         ];
         for s in bad {
             assert!(matches!(

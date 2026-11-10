@@ -116,8 +116,7 @@ impl VouchNetworkFilter {
     }
 
     pub fn matches_author(&self, item: &EdgeItem) -> bool {
-        crate::source_authority_did(&item.uri)
-            .is_some_and(|did| self.network.contains(did.as_ref()))
+        crate::authority_did(&item.uri).is_some_and(|did| self.network.contains(did.as_ref()))
     }
 
     pub fn matches_subject(&self, item: &EdgeItem) -> bool {

@@ -842,6 +842,7 @@ mod tests {
     use super::*;
     use bobbin_runtime::{ReqwestHttp, SystemClock};
     use bobbin_slingshot_client::default_http_client;
+    use bobbin_testkit::{did, handle};
     use url::Url;
     use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -852,14 +853,6 @@ mod tests {
 
     fn resolver() -> IdentityResolver {
         IdentityResolver::detached(hasher())
-    }
-
-    fn did(value: &str) -> Did<DefaultStr> {
-        Did::new_owned(value).unwrap()
-    }
-
-    fn handle(value: &str) -> Handle<DefaultStr> {
-        Handle::new_owned(value).unwrap()
     }
 
     #[test]

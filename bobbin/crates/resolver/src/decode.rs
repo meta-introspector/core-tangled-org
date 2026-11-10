@@ -59,11 +59,7 @@ extern crate alloc;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jacquard_common::DefaultStr;
-
-    fn nsid(s: &'static str) -> Nsid<DefaultStr> {
-        Nsid::new_static(s).unwrap()
-    }
+    use bobbin_testkit::nsid;
 
     #[test]
     fn decode_passes_through_for_unaffected_nsids() {

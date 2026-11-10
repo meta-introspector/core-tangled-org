@@ -315,6 +315,7 @@ impl WarmingBuffer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bobbin_testkit::at;
     use bobbin_types::ids::nsid_static;
 
     fn d(s: &str) -> Did<DefaultStr> {
@@ -323,10 +324,6 @@ mod tests {
 
     fn r(s: &str) -> Rkey<DefaultStr> {
         Rkey::new_owned(s).unwrap()
-    }
-
-    fn at(s: &str) -> AtUri<DefaultStr> {
-        AtUri::new_owned(s).unwrap()
     }
 
     fn make_upsert(source: &str) -> ParkedUpsert {

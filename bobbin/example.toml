@@ -43,7 +43,6 @@
 
 # Exact browser origins allowed to call XRPC, or `*` for every origin.
 # Empty disables CORS. When using as an env var, comma-separated.
-# `*` cannot be combined with exact origins.
 #
 # Can also be specified via environment variable `BOBBIN_CORS_ORIGINS`.
 #
@@ -67,6 +66,20 @@
 #
 # Default value: 0
 #start_cursor = 0
+
+# cold start loads hydrant's sealed /stream chunks, or replays /stream from 0 when there are none
+#
+# Can also be specified via environment variable `BOBBIN_HYDRANT_CHUNKS`.
+#
+# Default value: true
+#chunks = true
+
+# plaintext http2 for hydrant's http calls. every call fails against a server that only speaks http1
+#
+# Can also be specified via environment variable `BOBBIN_HYDRANT_HTTP2`.
+#
+# Default value: false
+#http2 = false
 
 [ingest]
 # Concurrent in-flight resolves during ingest. One slot per slingshot rtt.
@@ -177,6 +190,53 @@
 # Default value: "http://127.0.0.1:13011"
 #url = "http://127.0.0.1:13011"
 
+# plaintext http2 for slingshot's http calls. every call fails against a server that only speaks http1
+#
+# Can also be specified via environment variable `BOBBIN_SLINGSHOT_HTTP2`.
+#
+# Default value: false
+#http2 = false
+
+[private_sync]
+# Multibase secp256k1 key which is used for direct-indexing requests. Having this unset will mean that private sync isn't enabled.
+#
+# Can also be specified via environment variable `BOBBIN_PRIVATE_SYNC_PRIVATE_KEY`.
+#private_key =
+
+# Service endpoint of the entry for `#tangled_indexer` in the bobin DID doc.
+#
+# Can also be specified via environment variable `BOBBIN_PRIVATE_SYNC_SERVICE_ENDPOINT`.
+#service_endpoint =
+
+# Number of seconds that we wait between poll requests.
+#
+# Can also be specified via environment variable `BOBBIN_PRIVATE_SYNC_POLL_SECS`.
+#
+# Default value: 60
+#poll_secs = 60
+
+# Scheme for knots from listHosts; `http` only makes sense on localinfra.
+# For local dev set to `http`, otherwise `https`.
+#
+# Can also be specified via environment variable `BOBBIN_PRIVATE_SYNC_SCHEME`.
+#
+# Default value: "https"
+#scheme = "https"
+
+# For localinfra; allowing local knot hosts.
+#
+# Can also be specified via environment variable `BOBBIN_PRIVATE_SYNC_ALLOW_PRIVATE_HOSTS`.
+#
+# Default value: false
+#allow_private_hosts = false
+
+# For local dev.
+#
+# Can also be specified via environment variable `BOBBIN_PRIVATE_SYNC_REQUIRE_HTTPS`.
+#
+# Default value: true
+#require_https = true
+
 [service_auth]
 # Can also be specified via environment variable `BOBBIN_SERVICE_DID`.
 # Required! This value must be specified.
@@ -234,6 +294,13 @@
 #
 # Default value: 30
 #breaker_cooldown_secs = 30
+
+[pocket]
+# Origin of a pocket instance holding per-account preferences.
+# Unset disables `com.bad-example.pocket.{get,put}Preferences`.
+#
+# Can also be specified via environment variable `BOBBIN_POCKET_URL`.
+#url =
 
 [moderation]
 # DID of the labeler whose moderation decisions bobbin ingests. It is

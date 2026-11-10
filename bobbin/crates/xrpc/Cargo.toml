@@ -18,6 +18,7 @@ bobbin-search = { workspace = true }
 bobbin-slingshot-client = { workspace = true }
 bobbin-knot-proxy = { workspace = true }
 bobbin-languages = { workspace = true }
+bobbin-space-sync = { workspace = true }
 jacquard-axum = { workspace = true }
 jacquard-common = { workspace = true }
 jacquard-identity = { workspace = true }
@@ -41,10 +42,14 @@ reqwest = { workspace = true }
 
 [dev-dependencies]
 bobbin-ingest = { workspace = true }
+bobbin-testkit = { workspace = true }
 tokio-util = { workspace = true }
 base64 = { workspace = true }
 bobbin-runtime = { workspace = true }
 http = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
+bytes = { workspace = true }
+bs58 = { workspace = true }
+k256 = { workspace = true }
 url = { workspace = true }
 wiremock = { workspace = true }

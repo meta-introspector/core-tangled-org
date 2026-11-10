@@ -1,10 +1,11 @@
 use bobbin_edge_index::{EdgeStore, PageCursor, PageLimit, PageOffset, SortDir};
 use bobbin_runtime::RuntimeHasher;
+use bobbin_testkit::did;
 use bobbin_types::edges::Edge;
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static};
 use divan::Bencher;
 use divan::counter::ItemsCount;
-use jacquard_common::{DefaultStr, types::did::Did, types::string::AtUri};
+use jacquard_common::types::string::AtUri;
 
 #[global_allocator]
 static ALLOC: divan::AllocProfiler = divan::AllocProfiler::system();
@@ -21,10 +22,6 @@ fn edge_counts() -> Vec<usize> {
                 .collect()
         })
         .unwrap_or_else(|_| vec![1_000, 10_000])
-}
-
-fn did(value: &str) -> Did<DefaultStr> {
-    Did::new_owned(value).expect("valid did")
 }
 
 fn populated_store(edges: usize, author_for: impl Fn(usize) -> usize) -> (EdgeStore, EdgeKey) {

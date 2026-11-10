@@ -6,5 +6,9 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+jacquard-common = { workspace = true }
 nom = { workspace = true }
 thiserror = { workspace = true }
+
+[dev-dependencies]
+bobbin-testkit = { workspace = true }

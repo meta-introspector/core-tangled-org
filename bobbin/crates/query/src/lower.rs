@@ -1,3 +1,6 @@
+use jacquard_common::DefaultStr;
+use jacquard_common::types::did::Did;
+
 use crate::ast::{Clause, Query, Sort, Span, Term, Text, TicketKind, TicketState};
 use crate::error::{QueryError, QueryErrorKind, QueryErrors};
 use crate::lex::{self, RawClause, RawKind, RawValue};
@@ -137,10 +140,8 @@ impl Lowering {
         }
     }
 
-    fn dids(&mut self, key: &str, values: &[RawValue]) -> Option<Vec<String>> {
-        self.each(key, values, DID_EXPECTED, |v| {
-            v.starts_with("did:").then(|| v.to_owned())
-        })
+    fn dids(&mut self, key: &str, values: &[RawValue]) -> Option<Vec<Did<DefaultStr>>> {
+        self.each(key, values, DID_EXPECTED, |v| Did::new_owned(v).ok())
     }
 
     fn each<T>(
@@ -224,6 +225,7 @@ fn names(values: Vec<RawValue>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bobbin_testkit::did;
 
     fn terms(input: &str) -> Vec<(bool, Term)> {
         parse(input)
@@ -343,7 +345,7 @@ mod tests {
             terms("author:did:plc:alice,did:plc:bob"),
             vec![(
                 false,
-                Term::Author(vec!["did:plc:alice".into(), "did:plc:bob".into()])
+                Term::Author(vec![did("did:plc:alice"), did("did:plc:bob")])
             )]
         );
         assert_eq!(
@@ -362,7 +364,7 @@ mod tests {
         assert!(parsed.targets_tickets());
         assert_eq!(
             terms("-assignee:did:plc:alice"),
-            vec![(true, Term::Assignee(vec!["did:plc:alice".into()]))]
+            vec![(true, Term::Assignee(vec![did("did:plc:alice")]))]
         );
         assert_eq!(
             errors("assignee:alice.tngl.sh"),

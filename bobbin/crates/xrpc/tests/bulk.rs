@@ -20,36 +20,10 @@ use url::Url;
 use url::form_urlencoded::byte_serialize;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
+mod common;
 
-// fixtures stand in for repos their owner has declared
-fn claim(state: &AppState, repo: &str, owner: &str, slug: &str) {
-    use jacquard_common::types::string::AtUri;
-    let uri = |s: String| AtUri::<DefaultStr>::new_owned(s).unwrap();
-    let manifest = uri(format!("at://{repo}/org.tangled.repo.manifest/self"));
-    state
-        .claims
-        .upsert_manifest(&manifest, owner, slug, Vec::new());
-    let declaration = uri(format!("at://{owner}/org.tangled.repo.declaration/{slug}"));
-    state.claims.upsert_declaration(&declaration, repo);
-}
-
-const CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
-
-fn did(s: &str) -> Did<DefaultStr> {
-    Did::new_owned(s).unwrap()
-}
-
-fn rkey(s: &str) -> Rkey<DefaultStr> {
-    Rkey::new_owned(s).unwrap()
-}
-
-fn nsid(s: &'static str) -> Nsid<DefaultStr> {
-    Nsid::new_static(s).unwrap()
-}
-
-fn handle(s: &str) -> Handle<DefaultStr> {
-    Handle::new_owned(s).unwrap()
-}
+use bobbin_testkit::{at, did, handle, nsid, rkey};
+use common::{CID, claim};
 
 struct Harness {
     server: MockServer,
@@ -238,9 +212,7 @@ async fn get_repos_drops_unclaimed_repos() {
         .await;
     }
     let limpet = "at://did:plc:limpet/org.tangled.repo.manifest/self";
-    h.state
-        .claims
-        .delete(&jacquard_common::types::string::AtUri::new_owned(limpet).unwrap());
+    h.state.claims.delete(&at(limpet));
     let (status, body) = json_response(
         router(h.state.clone())
             .oneshot(bulk_request(

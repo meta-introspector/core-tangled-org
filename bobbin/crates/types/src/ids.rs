@@ -95,14 +95,7 @@ pub fn owner_did_from_aturi(uri: &AtUri<DefaultStr>) -> Option<Did<DefaultStr>> 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn did(s: &'static str) -> Did<DefaultStr> {
-        Did::new_static(s).unwrap()
-    }
-
-    fn at(s: &str) -> AtUri<DefaultStr> {
-        AtUri::new_owned(s).unwrap()
-    }
+    use bobbin_testkit::{at, did};
 
     #[test]
     fn owner_did_from_full_uri() {

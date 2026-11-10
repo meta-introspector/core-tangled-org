@@ -538,16 +538,7 @@ fn repo_did_from_body(body: &[u8]) -> Result<Option<Did<DefaultStr>>, serde_json
 mod tests {
     use super::*;
     use bobbin_runtime::SystemClock;
-    use jacquard_common::types::did::Did;
-    use jacquard_common::types::recordkey::Rkey;
-
-    fn did(s: &str) -> Did<DefaultStr> {
-        Did::new_owned(s).unwrap()
-    }
-
-    fn rkey(s: &str) -> Rkey<DefaultStr> {
-        Rkey::new_owned(s).unwrap()
-    }
+    use bobbin_testkit::{did, rkey};
 
     fn test_clock() -> Arc<dyn Clock> {
         Arc::new(SystemClock::new())

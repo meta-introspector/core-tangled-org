@@ -14,6 +14,7 @@ use bobbin_types::search::SearchableRecord;
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
+use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::{AtUri, Cid};
 use serde::Serialize;
 use url::form_urlencoded;
@@ -32,9 +33,9 @@ const MAX_LABEL_PARAMS: usize = 16;
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct SearchParams {
     q: Option<String>,
-    nsid: Option<String>,
-    author: Option<String>,
-    repo: Option<String>,
+    nsid: Option<Nsid<DefaultStr>>,
+    author: Option<Did<DefaultStr>>,
+    repo: Option<Did<DefaultStr>>,
     since: Option<String>,
     until: Option<String>,
     kind: Option<String>,
@@ -52,9 +53,33 @@ impl SearchParams {
             let value = value.into_owned();
             let slot = match key.as_ref() {
                 "q" => &mut p.q,
-                "nsid" => &mut p.nsid,
-                "author" => &mut p.author,
-                "repo" => &mut p.repo,
+                "nsid" => {
+                    if p.nsid.is_some() {
+                        return Err(XrpcError::InvalidParams(format!(
+                            "{key} was supplied more than once"
+                        )));
+                    }
+                    p.nsid = Some(Nsid::new_owned(&value).map_err(|e| invalid("nsid", e))?);
+                    continue;
+                }
+                "author" => {
+                    if p.author.is_some() {
+                        return Err(XrpcError::InvalidParams(format!(
+                            "{key} was supplied more than once"
+                        )));
+                    }
+                    p.author = Some(Did::new_owned(&value).map_err(|e| invalid("author", e))?);
+                    continue;
+                }
+                "repo" => {
+                    if p.repo.is_some() {
+                        return Err(XrpcError::InvalidParams(format!(
+                            "{key} was supplied more than once"
+                        )));
+                    }
+                    p.repo = Some(Did::new_owned(&value).map_err(|e| invalid("repo", e))?);
+                    continue;
+                }
                 "since" => &mut p.since,
                 "until" => &mut p.until,
                 "kind" => &mut p.kind,
@@ -140,13 +165,9 @@ async fn build_request(state: &AppState, p: SearchParams) -> Result<SearchReques
     )?;
 
     let mut filters = SearchFilters {
-        nsid: p
-            .nsid
-            .as_deref()
-            .map(|n| Nsid::new_owned(n).map_err(|e| invalid("nsid", e)))
-            .transpose()?,
-        author: p.author.as_deref().map(did_param("author")).transpose()?,
-        repo: p.repo.as_deref().map(did_param("repo")).transpose()?,
+        nsid: p.nsid,
+        author: p.author,
+        repo: p.repo,
         since: p.since.as_deref().map(rfc3339("since")).transpose()?,
         until: p.until.as_deref().map(rfc3339("until")).transpose()?,
         facets: Vec::new(),
@@ -200,11 +221,11 @@ async fn build_request(state: &AppState, p: SearchParams) -> Result<SearchReques
             Term::Label(names) => labels.push(PendingLabels { negated, names }),
             Term::Author(ids) => filters.facets.push(Facet {
                 negated,
-                kind: FacetKind::Author(dids("author", &ids)?),
+                kind: FacetKind::Author(ids),
             }),
             Term::Assignee(ids) => filters.facets.push(Facet {
                 negated,
-                kind: FacetKind::Assignee(dids("assignee", &ids)?),
+                kind: FacetKind::Assignee(ids),
             }),
             Term::Language(names) => filters.facets.push(Facet {
                 negated,
@@ -274,17 +295,10 @@ async fn build_request(state: &AppState, p: SearchParams) -> Result<SearchReques
     })
 }
 
-fn dids(key: &str, ids: &[String]) -> Result<Vec<Did<DefaultStr>>, XrpcError> {
-    ids.iter()
-        .map(|id| {
-            Did::new_owned(id).map_err(|e| {
-                XrpcError::InvalidQuery(format!("`{key}:{id}` is not a valid did: {e}"))
-            })
-        })
-        .collect()
-}
-
-fn label_rkeys(keys: &HashMap<String, Vec<String>>, names: &[String]) -> Vec<String> {
+fn label_rkeys(
+    keys: &HashMap<String, Vec<Rkey<DefaultStr>>>,
+    names: &[String],
+) -> Vec<Rkey<DefaultStr>> {
     names
         .iter()
         .filter_map(|n| keys.get(&n.to_lowercase()))
@@ -295,10 +309,6 @@ fn label_rkeys(keys: &HashMap<String, Vec<String>>, names: &[String]) -> Vec<Str
 
 fn invalid(key: &str, e: impl std::fmt::Display) -> XrpcError {
     XrpcError::InvalidParams(format!("{key}: {e}"))
-}
-
-fn did_param(key: &'static str) -> impl Fn(&str) -> Result<Did<DefaultStr>, XrpcError> {
-    move |raw| Did::new_owned(raw).map_err(|e| invalid(key, e))
 }
 
 fn rfc3339(key: &'static str) -> impl Fn(&str) -> Result<i64, XrpcError> {
@@ -369,7 +379,7 @@ async fn hydrate_search_hit(
     hit: SearchHit,
 ) -> Result<Option<SearchHitView>, XrpcError> {
     let SearchHit { uri, nsid, score } = hit;
-    let body = resolve_for_view(state, &nsid, uri).await?;
+    let body = resolve_for_view(state, None, &nsid, uri).await?;
     let record = decode_record(&nsid, &body.value)
         .map_err(|err| XrpcError::InvalidRecord(err.to_string()))?;
     let Some(value) = SearchableRecord::try_from_record(record) else {
@@ -421,6 +431,7 @@ fn map_search_err(err: SearchError) -> XrpcError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bobbin_testkit::rkey;
 
     #[test]
     fn params_collect_repeated_array_keys() {
@@ -470,15 +481,12 @@ mod tests {
     #[test]
     fn label_rkeys_union_case_insensitively() {
         let keys = HashMap::from([
-            ("bug".to_owned(), vec!["3lbug".to_owned()]),
-            (
-                "docs".to_owned(),
-                vec!["3ldocs".to_owned(), "3ldocs2".to_owned()],
-            ),
+            ("bug".to_owned(), vec![rkey("3lbug")]),
+            ("docs".to_owned(), vec![rkey("3ldocs"), rkey("3ldocs2")]),
         ]);
         assert_eq!(
             label_rkeys(&keys, &["Bug".into(), "docs".into(), "nope".into()]),
-            vec!["3lbug", "3ldocs", "3ldocs2"]
+            vec![rkey("3lbug"), rkey("3ldocs"), rkey("3ldocs2")]
         );
         assert!(label_rkeys(&keys, &["nope".into()]).is_empty());
     }

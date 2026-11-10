@@ -23,11 +23,11 @@ struct HeldDoc {
 
 #[derive(Default)]
 struct Held {
-    by_repo: HashMap<String, HashMap<String, HeldDoc>>,
+    by_repo: HashMap<Did<DefaultStr>, HashMap<AtUri<DefaultStr>, HeldDoc>>,
 }
 
 impl Held {
-    fn remove(&mut self, repo: &str, uri: &str) -> bool {
+    fn remove(&mut self, repo: &Did<DefaultStr>, uri: &AtUri<DefaultStr>) -> bool {
         let Some(docs) = self.by_repo.get_mut(repo) else {
             return false;
         };
@@ -81,16 +81,15 @@ impl TicketAuthorship {
         first_version: bool,
         origin_edge: Option<Edge>,
     ) {
-        let uri = source.as_ref();
         let Some(repo) = doc.repo.clone() else {
             search.upsert(doc).await;
             return;
         };
         let mut held = self.held.lock().await;
-        self.unhold(&mut held, repo.as_ref(), uri);
-        let known = self.authors.get(uri).or_else(|| {
+        self.unhold(&mut held, &repo, source);
+        let known = self.authors.get(source).or_else(|| {
             let editor = editor.clone().filter(|_| first_version)?;
-            self.authors.remember(uri, editor.clone());
+            self.authors.remember(source, editor.clone());
             Some(editor)
         });
         if let Some(author) = known {
@@ -105,19 +104,16 @@ impl TicketAuthorship {
             search.upsert(doc).await;
             return;
         };
-        let filling = self.authors.kick(repo.as_ref());
+        let filling = self.authors.kick(&repo);
         if filling && self.held_count.load(Ordering::Acquire) < self.max_held {
-            held.by_repo
-                .entry(repo.as_ref().to_owned())
-                .or_default()
-                .insert(
-                    uri.to_owned(),
-                    HeldDoc {
-                        doc,
-                        origin_edge,
-                        editor,
-                    },
-                );
+            held.by_repo.entry(repo.clone()).or_default().insert(
+                source.clone(),
+                HeldDoc {
+                    doc,
+                    origin_edge,
+                    editor,
+                },
+            );
             self.held_count.fetch_add(1, Ordering::AcqRel);
         } else {
             // the latest editor stands in for an opener the mirror doesn't know
@@ -133,18 +129,17 @@ impl TicketAuthorship {
     }
 
     pub async fn remove<S: SearchSink>(&self, search: &S, source: &AtUri<DefaultStr>) {
-        let uri = source.as_ref();
         let mut held = self.held.lock().await;
         if let Some(repo) = bobbin_types::ids::owner_did_from_aturi(source) {
-            self.unhold(&mut held, repo.as_ref(), uri);
+            self.unhold(&mut held, &repo, source);
         }
-        self.authors.forget(uri);
+        self.authors.forget(source);
         // earlier flushes may have listed it under its author, so clear the edges too
         self.store.remove_source(source);
         search.remove(source).await;
     }
 
-    pub async fn flush<S: SearchSink>(&self, search: &S, repo: &str) {
+    pub async fn flush<S: SearchSink>(&self, search: &S, repo: &Did<DefaultStr>) {
         let mut held = self.held.lock().await;
         if self.authors.is_running(repo) {
             return;
@@ -174,13 +169,13 @@ impl TicketAuthorship {
     }
 
     pub async fn flush_idle<S: SearchSink>(&self, search: &S) {
-        let repos: Vec<String> = self.held.lock().await.by_repo.keys().cloned().collect();
+        let repos: Vec<Did<DefaultStr>> = self.held.lock().await.by_repo.keys().cloned().collect();
         for repo in repos {
             self.flush(search, &repo).await;
         }
     }
 
-    fn unhold(&self, held: &mut Held, repo: &str, uri: &str) {
+    fn unhold(&self, held: &mut Held, repo: &Did<DefaultStr>, uri: &AtUri<DefaultStr>) {
         if held.remove(repo, uri) {
             self.held_count.fetch_sub(1, Ordering::AcqRel);
         }
