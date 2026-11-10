@@ -35,8 +35,10 @@ func (n *AtNode) Kind() ast.NodeKind {
 	return KindAt
 }
 
-var atRegexp = regexp.MustCompile(`(^|\s|\()(@)([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\b)`)
-var markdownLinkRegexp = regexp.MustCompile(`(?ms)\[.*\]\(.*\)`)
+var (
+	atRegexp           = regexp.MustCompile(`(^|\s|\()(@)([a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(\b)`)
+	markdownLinkRegexp = regexp.MustCompile(`\[[^\]]*\]\([^)]*\)`)
+)
 
 type atParser struct{}
 
