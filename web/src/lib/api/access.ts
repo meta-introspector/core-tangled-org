@@ -46,6 +46,10 @@ export const resolveRepoAccess = async (
 	return NO_ACCESS;
 };
 
+export const requireRepoPush = (access: RepoAccess): void => {
+	if (!access.canPush) error(403, "Only the repository owner and collaborators can change this");
+};
+
 export const requireRepoAdmin = (access: RepoAccess): void => {
 	if (!access.canAdminister) error(403, "Only the repository owner can change this");
 };

@@ -107,7 +107,7 @@
 	{allLabels}
 	canEdit={canEdit && !!auth.agent}
 	onLabelsChange={change}
-	onCreateLabel={canEdit && isOwner ? createLabel : undefined}
+	onCreateLabel={canEdit ? createLabel : undefined}
 	settingsHref={canEdit && isOwner ? settingsHref : undefined}
 	{summarize}
 />
