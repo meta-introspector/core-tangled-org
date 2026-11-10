@@ -124,6 +124,20 @@
 		if (!inside) panel.close();
 	};
 
+	const swallowClick = (event: MouseEvent) => {
+		event.preventDefault();
+		event.stopPropagation();
+	};
+
+	const releaseClick = () => window.removeEventListener("click", swallowClick, true);
+
+	const onCancel = () => {
+		window.addEventListener("click", swallowClick, { capture: true, once: true });
+		setTimeout(releaseClick);
+	};
+
+	$effect(() => releaseClick);
+
 	const settle = () => {
 		if (prefersReducedMotion.current) offset.set(0);
 		else offset.animate(0, HOME);
@@ -173,6 +187,7 @@
 	data-testid={testid}
 	closedby="any"
 	onclose={() => (open = false)}
+	oncancel={onCancel}
 	onclick={onClick}
 	aria-labelledby={title ? titleId : undefined}
 	tabindex={-1}
