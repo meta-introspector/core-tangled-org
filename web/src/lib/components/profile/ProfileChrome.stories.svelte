@@ -131,13 +131,15 @@
 		}),
 		truncated: true
 	};
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
-	const userOverview = async ({ canvas }: PlayContext) => {
+	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas" | "canvasElement">;
+	const userOverview = async ({ canvas, canvasElement }: PlayContext) => {
 		await expect(
 			canvas.getByRole("heading", { name: `${identity.handle} ${profile.pronouns}` })
 		).toBeVisible();
 		await expect(canvas.getByRole("heading", { name: "Activity" })).toBeVisible();
-		await expect(canvas.getByText("1.3k commits")).toBeVisible();
+		const commits = canvasElement.querySelector('[data-metric="commits"][data-month="5"]');
+		await expect(commits).toBeVisible();
+		await expect(commits).toHaveTextContent("1.3k commits");
 		await expect(canvas.getByRole("heading", { name: "Pinned repositories" })).toBeVisible();
 	};
 	const organizationOverview = async ({ canvas }: PlayContext) => {

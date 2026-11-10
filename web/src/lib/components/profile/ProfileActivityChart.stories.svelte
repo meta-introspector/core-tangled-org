@@ -316,7 +316,9 @@
 	args={{ activity: inactive }}
 	play={async ({ canvasElement }) => {
 		await expect(canvasElement.querySelectorAll("[data-line]")).toHaveLength(4);
-		await expect(within(canvasElement).getByText("0 commits")).toBeInTheDocument();
+		await expect(
+			canvasElement.querySelector('[data-metric="commits"][data-month="5"]')
+		).toHaveTextContent("0 commits");
 	}}
 />
 
