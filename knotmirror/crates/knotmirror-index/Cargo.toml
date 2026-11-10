@@ -7,7 +7,6 @@ rust-version.workspace = true
 
 [dependencies]
 bobbin-runtime = { workspace = true }
-chrono = { workspace = true }
 knotmirror-db = { workspace = true }
 knotmirror-git = { workspace = true }
 knotmirror-types = { workspace = true }
@@ -26,6 +25,7 @@ tokio-util = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+chrono = { workspace = true }
 tempfile = { workspace = true }
 
 [lints]

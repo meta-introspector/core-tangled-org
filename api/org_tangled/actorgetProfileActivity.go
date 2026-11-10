@@ -16,29 +16,12 @@ const (
 
 // ActorGetProfileActivity_ActivityMonth is a "activityMonth" in the org.tangled.actor.getProfileActivity schema.
 type ActorGetProfileActivity_ActivityMonth struct {
-	// commitRepos: Repos the actor committed to this month, busiest first.
-	CommitRepos []*ActorGetProfileActivity_CommitRepoActivity `json:"commitRepos,omitempty" cborgen:"commitRepos,omitempty"`
-	Commits     int64                                         `json:"commits" cborgen:"commits"`
-	Issues      []*ActorGetProfileActivity_IssueActivity      `json:"issues" cborgen:"issues"`
-	Pulls       []*ActorGetProfileActivity_PullActivity       `json:"pulls" cborgen:"pulls"`
-	Repos       []*ActorGetProfileActivity_RepoActivity       `json:"repos" cborgen:"repos"`
+	Commits int64                                    `json:"commits" cborgen:"commits"`
+	Issues  []*ActorGetProfileActivity_IssueActivity `json:"issues" cborgen:"issues"`
+	Pulls   []*ActorGetProfileActivity_PullActivity  `json:"pulls" cborgen:"pulls"`
+	Repos   []*ActorGetProfileActivity_RepoActivity  `json:"repos" cborgen:"repos"`
 	// start: Start of this UTC calendar month.
 	Start string `json:"start" cborgen:"start"`
-}
-
-// ActorGetProfileActivity_CommitActivity is a "commitActivity" in the org.tangled.actor.getProfileActivity schema.
-type ActorGetProfileActivity_CommitActivity struct {
-	CommittedAt string `json:"committedAt" cborgen:"committedAt"`
-	Sha         string `json:"sha" cborgen:"sha"`
-	Subject     string `json:"subject" cborgen:"subject"`
-}
-
-// ActorGetProfileActivity_CommitRepoActivity is a "commitRepoActivity" in the org.tangled.actor.getProfileActivity schema.
-type ActorGetProfileActivity_CommitRepoActivity struct {
-	Commits int64 `json:"commits" cborgen:"commits"`
-	// recent: Most recent commits in this repo during the month.
-	Recent []*ActorGetProfileActivity_CommitActivity `json:"recent" cborgen:"recent"`
-	Repo   *ActorGetProfileActivity_RepoRef          `json:"repo" cborgen:"repo"`
 }
 
 // ActorGetProfileActivity_IssueActivity is a "issueActivity" in the org.tangled.actor.getProfileActivity schema.
@@ -66,9 +49,8 @@ type ActorGetProfileActivity_PullActivity struct {
 
 // ActorGetProfileActivity_RepoActivity is a "repoActivity" in the org.tangled.actor.getProfileActivity schema.
 type ActorGetProfileActivity_RepoActivity struct {
-	Description *string                          `json:"description,omitempty" cborgen:"description,omitempty"`
-	Kind        string                           `json:"kind" cborgen:"kind"`
-	Repo        *ActorGetProfileActivity_RepoRef `json:"repo" cborgen:"repo"`
+	Kind string                           `json:"kind" cborgen:"kind"`
+	Repo *ActorGetProfileActivity_RepoRef `json:"repo" cborgen:"repo"`
 }
 
 // ActorGetProfileActivity_RepoRef is a "repoRef" in the org.tangled.actor.getProfileActivity schema.

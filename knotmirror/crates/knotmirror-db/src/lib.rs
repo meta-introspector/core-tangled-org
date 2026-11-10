@@ -137,27 +137,8 @@ pub struct ActivityRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommitActivity {
     pub oid: Vec<u8>,
-    pub repo: String,
     pub committer: String,
-    pub committed_at: DateTime<Utc>,
     pub month: NaiveDate,
-    pub subject: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RepoCommitCount {
-    pub month: NaiveDate,
-    pub repo: String,
-    pub commits: i64,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RecentCommit {
-    pub month: NaiveDate,
-    pub repo: String,
-    pub oid: Vec<u8>,
-    pub subject: String,
-    pub committed_at: DateTime<Utc>,
 }
 
 #[derive(Debug)]
@@ -640,37 +621,19 @@ impl Db {
 
     /// returns how many commits no repo had shown before
     pub async fn save_commit_activity(&self, commits: &[CommitActivity]) -> Result<u64, DbError> {
-        let mut oids = Vec::with_capacity(commits.len());
-        let mut repos = Vec::with_capacity(commits.len());
-        let mut committers = Vec::with_capacity(commits.len());
-        let mut committed = Vec::with_capacity(commits.len());
-        let mut months = Vec::with_capacity(commits.len());
-        let mut subjects = Vec::with_capacity(commits.len());
-        for c in commits {
-            oids.push(c.oid.as_slice());
-            repos.push(c.repo.as_str());
-            committers.push(c.committer.as_str());
-            committed.push(c.committed_at);
-            months.push(c.month);
-            subjects.push(c.subject.as_str());
-        }
+        let (oids, committers, months): (Vec<&[u8]>, Vec<&str>, Vec<NaiveDate>) = commits
+            .iter()
+            .map(|c| (c.oid.as_slice(), c.committer.as_str(), c.month))
+            .collect();
         let inserted = sqlx::query_scalar!(
             r#"with input as (
-                   select distinct on (oid) oid, repo_did, committer, committed_at, month, subject
-                   from unnest($1::bytea[], $2::text[], $3::text[], $4::timestamptz[], $5::date[], $6::text[])
-                       as t(oid, repo_did, committer, committed_at, month, subject)
-               ), written as (
-                   insert into seen_commits (oid, month, repo_did, committer, committed_at, subject)
-                   select oid, month, repo_did, committer, committed_at, subject from input
-                   on conflict (oid) do update
-                       set repo_did = excluded.repo_did,
-                           committer = excluded.committer,
-                           committed_at = excluded.committed_at,
-                           subject = excluded.subject
-                       where seen_commits.repo_did is null
-                   returning oid, xmax = 0 as fresh
+                   select distinct on (oid) oid, committer, month
+                   from unnest($1::bytea[], $2::text[], $3::date[]) as t(oid, committer, month)
                ), inserted as (
-                   select oid from written where fresh
+                   insert into seen_commits (oid, month)
+                   select oid, month from input
+                   on conflict (oid) do nothing
+                   returning oid
                ), counted as (
                    insert into commit_counts (committer, month, commits)
                    select committer, month, count(*)
@@ -681,11 +644,8 @@ impl Db {
                )
                select count(*) as "count!" from inserted"#,
             &oids as &[&[u8]],
-            &repos as &[&str],
             &committers as &[&str],
-            &committed,
             &months,
-            &subjects as &[&str],
         )
         .fetch_one(&self.0)
         .await?;
@@ -772,72 +732,5 @@ impl Db {
         .fetch_all(&self.0)
         .await?;
         Ok(rows.into_iter().map(|r| (r.month, r.commits)).collect())
-    }
-
-    pub async fn repo_commit_counts(
-        &self,
-        committers: &[String],
-        since: NaiveDate,
-        before: NaiveDate,
-    ) -> Result<Vec<RepoCommitCount>, DbError> {
-        let rows = sqlx::query!(
-            r#"select month, repo_did as "repo_did!", count(*) as "commits!"
-               from seen_commits
-               where committer = any($1) and month >= $2 and month < $3
-                 and repo_did is not null
-               group by month, repo_did
-               order by month desc, count(*) desc, repo_did"#,
-            committers,
-            since,
-            before,
-        )
-        .fetch_all(&self.0)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| RepoCommitCount {
-                month: r.month,
-                repo: r.repo_did,
-                commits: r.commits,
-            })
-            .collect())
-    }
-
-    pub async fn recent_commits(
-        &self,
-        committers: &[String],
-        since: NaiveDate,
-        before: NaiveDate,
-        per_month: i64,
-    ) -> Result<Vec<RecentCommit>, DbError> {
-        let rows = sqlx::query!(
-            r#"select month as "month!", repo_did as "repo_did!", oid as "oid!",
-                      subject as "subject!", committed_at as "committed_at!"
-               from (
-                   select month, repo_did, oid, subject, committed_at,
-                          row_number() over (partition by month order by committed_at desc, oid) as rank
-                   from seen_commits
-                   where committer = any($1) and month >= $2 and month < $3
-                     and repo_did is not null
-               ) ranked
-               where rank <= $4
-               order by month desc, committed_at desc, oid"#,
-            committers,
-            since,
-            before,
-            per_month,
-        )
-        .fetch_all(&self.0)
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| RecentCommit {
-                month: r.month,
-                repo: r.repo_did,
-                oid: r.oid,
-                subject: r.subject,
-                committed_at: r.committed_at,
-            })
-            .collect())
     }
 }

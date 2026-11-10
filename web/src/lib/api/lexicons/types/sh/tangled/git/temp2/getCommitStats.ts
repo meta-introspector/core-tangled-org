@@ -2,25 +2,6 @@ import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
 
-const _commitSchema = /*#__PURE__*/ v.object({
-  $type: /*#__PURE__*/ v.optional(
-    /*#__PURE__*/ v.literal("sh.tangled.git.temp2.getCommitStats#commit"),
-  ),
-  committedAt: /*#__PURE__*/ v.datetimeString(),
-  /**
-   * @minLength 40
-   * @maxLength 40
-   */
-  sha: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [
-    /*#__PURE__*/ v.stringLength(40, 40),
-  ]),
-  /**
-   * @maxLength 1000
-   */
-  subject: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [
-    /*#__PURE__*/ v.stringLength(0, 1000),
-  ]),
-});
 const _mainSchema = /*#__PURE__*/ v.query(
   "sh.tangled.git.temp2.getCommitStats",
   {
@@ -66,54 +47,21 @@ const _monthSchema = /*#__PURE__*/ v.object({
    */
   commits: /*#__PURE__*/ v.integer(),
   /**
-   * Repos the actor committed to this month, busiest first.
-   */
-  get repos() {
-    return /*#__PURE__*/ v.optional(/*#__PURE__*/ v.array(repoCommitsSchema));
-  },
-  /**
    * Start of this UTC calendar month.
    */
   start: /*#__PURE__*/ v.datetimeString(),
 });
-const _repoCommitsSchema = /*#__PURE__*/ v.object({
-  $type: /*#__PURE__*/ v.optional(
-    /*#__PURE__*/ v.literal("sh.tangled.git.temp2.getCommitStats#repoCommits"),
-  ),
-  /**
-   * @minimum 0
-   */
-  commits: /*#__PURE__*/ v.integer(),
-  /**
-   * Most recent commits in this repo during the month.
-   */
-  get recent() {
-    return /*#__PURE__*/ v.array(commitSchema);
-  },
-  /**
-   * DID of the repo the commits were first seen in.
-   */
-  repo: /*#__PURE__*/ v.didString(),
-});
 
-type commit$schematype = typeof _commitSchema;
 type main$schematype = typeof _mainSchema;
 type month$schematype = typeof _monthSchema;
-type repoCommits$schematype = typeof _repoCommitsSchema;
 
-export interface commitSchema extends commit$schematype {}
 export interface mainSchema extends main$schematype {}
 export interface monthSchema extends month$schematype {}
-export interface repoCommitsSchema extends repoCommits$schematype {}
 
-export const commitSchema = _commitSchema as commitSchema;
 export const mainSchema = _mainSchema as mainSchema;
 export const monthSchema = _monthSchema as monthSchema;
-export const repoCommitsSchema = _repoCommitsSchema as repoCommitsSchema;
 
-export interface Commit extends v.InferInput<typeof commitSchema> {}
 export interface Month extends v.InferInput<typeof monthSchema> {}
-export interface RepoCommits extends v.InferInput<typeof repoCommitsSchema> {}
 
 export interface $params extends v.InferInput<mainSchema["params"]> {}
 export interface $output extends v.InferXRPCBodyInput<mainSchema["output"]> {}
