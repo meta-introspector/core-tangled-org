@@ -33,7 +33,7 @@ other roles. Admins can't be blocked.
 | Rename on the knot, set default branch                           | Yes   | Yes          | No         | No          |
 | Close, reopen, edit or delete others' issues, pulls and comments | Yes   | Yes          | Yes        | No          |
 | Apply labels (web app)                                           | Yes   | Yes          | No         | No          |
-| Define labels                                                    | Yes   | No           | No         | No          |
+| Define, edit or delete labels                                    | Yes   | Yes          | No         | No          |
 | Add or remove collaborators                                      | Yes   | No           | No         | No          |
 | Set the contribution policy                                      | Yes   | No           | Yes        | No          |
 | Delete the repository                                            | Yes   | No           | Yes        | No          |

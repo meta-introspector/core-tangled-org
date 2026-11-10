@@ -7342,7 +7342,10 @@ async fn label_defs_belong_to_the_owner_and_go_by_their_slug() {
         .await,
         StatusCode::FORBIDDEN,
     );
-    message_contains(&refused, &["label defs belong to the repository's owner"]);
+    message_contains(
+        &refused,
+        &["owner and collaborators can add, change or remove label defs"],
+    );
 
     let refused_policy = failed(
         create_as(
@@ -7358,7 +7361,7 @@ async fn label_defs_belong_to_the_owner_and_go_by_their_slug() {
     );
     message_contains(
         &refused_policy,
-        &["label defs belong to the repository's owner"],
+        &["owner and collaborators can add, change or remove label defs"],
     );
 
     let no_slug = failed(
@@ -7433,7 +7436,7 @@ async fn label_defs_belong_to_the_owner_and_go_by_their_slug() {
     );
     message_contains(
         &outsider,
-        &["label defs belong to the repository's owner alone"],
+        &["owner and collaborators can add, change or remove"],
     );
 
     ok(delete_as(
@@ -7449,6 +7452,57 @@ async fn label_defs_belong_to_the_owner_and_go_by_their_slug() {
         records_in(&world, &repo, &RecordCollection::new(LABEL_DEF).unwrap()).await,
         Vec::<String>::new(),
         "the erased def stops serving, the way every social record does"
+    );
+}
+
+#[tokio::test]
+async fn collaborators_add_change_and_remove_label_defs() {
+    let (world, repo) = ticket_world().await;
+    let collection = RecordCollection::new(LABEL_DEF).unwrap();
+    world.grandfather_collaborator(&repo, STRANGER_HOST);
+
+    let written = ok(create_as(
+        &world,
+        &world.stranger,
+        &repo,
+        &collection,
+        Some(RecordRkey::new("wontfix").unwrap()),
+        def_body("wontfix", Some("#79ffe1")),
+    )
+    .await);
+    let uri = uri_of(&written);
+    assert_eq!(uri.as_str(), format!("at://{repo}/{LABEL_DEF}/wontfix"));
+    let served = ok(record_at(&world, &repo, &uri, None).await);
+    assert_eq!(
+        served["value"]["x-tngl-editor"],
+        world.stranger.did.as_str()
+    );
+
+    let renamed = ok(put_as(
+        &world,
+        &world.stranger,
+        &repo,
+        &collection,
+        RecordRkey::new("wontfix").unwrap(),
+        json!({ "swapRecord": cid_of(&written) }),
+        def_body("renamed", None),
+    )
+    .await);
+    let served = ok(record_at(&world, &repo, &uri, None).await);
+    assert_eq!(served["value"]["name"], "renamed");
+
+    ok(delete_as(
+        &world,
+        &world.stranger,
+        &repo,
+        &collection,
+        RecordRkey::new("wontfix").unwrap(),
+        json!({ "swapRecord": cid_of(&renamed) }),
+    )
+    .await);
+    assert_eq!(
+        records_in(&world, &repo, &collection).await,
+        Vec::<String>::new()
     );
 }
 
@@ -7545,7 +7599,7 @@ async fn a_stranger_probing_a_taken_slug_hears_ownership_first() {
     assert_eq!(response.0, StatusCode::FORBIDDEN);
     message_contains(
         &response.1,
-        &["label defs belong to the repository's owner alone"],
+        &["owner and collaborators can add, change or remove label defs"],
     );
 }
 

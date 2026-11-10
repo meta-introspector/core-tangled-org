@@ -46,6 +46,7 @@ pub enum Opening {
     Moderation,
     Ownership,
     Triage,
+    Collaboration,
 }
 
 impl Opening {
@@ -58,7 +59,7 @@ impl Opening {
             Self::Ownership => Decision::allow_if(
                 permission.blocked() == Blocked::No && matches!(permission.role(), RepoRole::Owner),
             ),
-            Self::Triage => Decision::allow_if(
+            Self::Triage | Self::Collaboration => Decision::allow_if(
                 permission.blocked() == Blocked::No
                     && matches!(permission.role(), RepoRole::Owner | RepoRole::Collaborator),
             ),
@@ -71,7 +72,8 @@ impl Opening {
                 (own && permission.contributes().is_allowed())
                     || permission.moderates().is_allowed()
             }
-            Self::Ownership => self.decide(permission).is_allowed(),
+            Self::Ownership => Self::Ownership.decide(permission).is_allowed(),
+            Self::Collaboration => Self::Collaboration.decide(permission).is_allowed(),
             Self::Triage => false,
         }
     }
@@ -82,7 +84,8 @@ impl Opening {
             Self::Reaction | Self::Moderation | Self::Triage => {
                 own || permission.moderates().is_allowed()
             }
-            Self::Ownership => self.decide(permission).is_allowed(),
+            Self::Ownership => Self::Ownership.decide(permission).is_allowed(),
+            Self::Collaboration => Self::Collaboration.decide(permission).is_allowed(),
         }
     }
 }
@@ -961,6 +964,30 @@ mod tests {
                 "a collaborator writes code and issues, and the owner writes the label set",
             ),
             (
+                Opening::Collaboration,
+                RepoRole::Collaborator,
+                ContributionPolicy::Anyone,
+                Blocked::No,
+                Decision::Allow,
+                "a collaborator adds to the label set",
+            ),
+            (
+                Opening::Collaboration,
+                RepoRole::Stranger,
+                ContributionPolicy::Anyone,
+                Blocked::No,
+                Decision::Deny,
+                "an open contribution policy doesn't let a stranger add labels",
+            ),
+            (
+                Opening::Collaboration,
+                RepoRole::Collaborator,
+                ContributionPolicy::Anyone,
+                Blocked::Yes,
+                Decision::Deny,
+                "a blocked collaborator adds nothing",
+            ),
+            (
                 Opening::Triage,
                 RepoRole::Collaborator,
                 ContributionPolicy::Collaborators,
@@ -1091,6 +1118,30 @@ mod tests {
                 Append::Allow,
                 "Whoever owns the repository edits, and a former owner who authored the \
                  def doesn't",
+            ),
+            (
+                Opening::Collaboration,
+                1,
+                collaborator,
+                edited(1, 1, 2, 2),
+                Append::Allow,
+                "a collaborator rewrites the def they added",
+            ),
+            (
+                Opening::Collaboration,
+                1,
+                collaborator,
+                erased(1, 1, 2),
+                Append::Allow,
+                "a collaborator erases the def they added",
+            ),
+            (
+                Opening::Collaboration,
+                2,
+                owner,
+                erased(1, 1, 2),
+                Append::Allow,
+                "the owner erases a def a collaborator added",
             ),
             (
                 Opening::Triage,

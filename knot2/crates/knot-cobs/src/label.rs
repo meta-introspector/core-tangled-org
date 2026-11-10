@@ -15,7 +15,7 @@ crate::social_cob! {
     change = LabelDefChange,
     cob = LabelDefCob,
     collection = LABEL_DEF_COLLECTION,
-    opening = crate::Opening::Ownership,
+    opening = crate::Opening::Collaboration,
     stored = decode_stored,
 }
 
