@@ -243,55 +243,52 @@
 		{/if}
 	</div>
 
-	{#if owner}
-		<SettingsSection id="labels" title="Labels" framed={false} headingGap="4">
-			<div class="flex w-full flex-col gap-md">
-				<SettingsBlock
-					title="Labels"
-					titleSize="large"
-					description="Manage your issues and pulls by creating labels to categorize them. Only repository owners may configure labels."
-				>
-					{#snippet action()}
-						<Button icon={Plus} href={path(`${base}/labels/new`)}>Add label</Button>
-					{/snippet}
-					<ErrorAlert label={removeLabel.error} />
-					{#if labels.length === 0}
-						<SettingsEmpty message="No labels added yet" />
-					{:else}
-						<SettingsList>
-							{#each labels as item (item.uri)}
-								<SettingsRow>
-									{#snippet label()}
-										<span class="flex min-w-0 items-center gap-xs">
-											<ColorBall
-												color={item.value.color ?? ""}
-												size="small"
-											/>
-											<span
-												data-testid="settingsRowTitle"
-												class="min-w-0 typography-paragraph-regular wrap-anywhere text-foreground-default"
-												>{item.value.name}</span
-											>
-										</span>
-									{/snippet}
-									<Button
-										data-name={item.value.name}
-										variant="ghost"
-										size="small"
-										icon={Trash}
-										loading={removeLabel.loading &&
-											removeLabel.args?.[0].uri === item.uri}
-										onclick={() => confirmLabelDelete(item)}
-										aria-label="Delete {item.value.name}"
-									/>
-								</SettingsRow>
-							{/each}
-						</SettingsList>
-					{/if}
-				</SettingsBlock>
-			</div>
-		</SettingsSection>
+	<SettingsSection id="labels" title="Labels" framed={false} headingGap="4">
+		<div class="flex w-full flex-col gap-md">
+			<SettingsBlock
+				title="Labels"
+				titleSize="large"
+				description="Manage your issues and pulls by creating labels to categorize them. Owners and collaborators may configure labels."
+			>
+				{#snippet action()}
+					<Button icon={Plus} href={path(`${base}/labels/new`)}>Add label</Button>
+				{/snippet}
+				<ErrorAlert label={removeLabel.error} />
+				{#if labels.length === 0}
+					<SettingsEmpty message="No labels added yet" />
+				{:else}
+					<SettingsList>
+						{#each labels as item (item.uri)}
+							<SettingsRow>
+								{#snippet label()}
+									<span class="flex min-w-0 items-center gap-xs">
+										<ColorBall color={item.value.color ?? ""} size="small" />
+										<span
+											data-testid="settingsRowTitle"
+											class="min-w-0 typography-paragraph-regular wrap-anywhere text-foreground-default"
+											>{item.value.name}</span
+										>
+									</span>
+								{/snippet}
+								<Button
+									data-name={item.value.name}
+									variant="ghost"
+									size="small"
+									icon={Trash}
+									loading={removeLabel.loading &&
+										removeLabel.args?.[0].uri === item.uri}
+									onclick={() => confirmLabelDelete(item)}
+									aria-label="Delete {item.value.name}"
+								/>
+							</SettingsRow>
+						{/each}
+					</SettingsList>
+				{/if}
+			</SettingsBlock>
+		</div>
+	</SettingsSection>
 
+	{#if owner}
 		<Separator />
 
 		<SettingsSection name="danger" title="Danger zone" headingGap="4">

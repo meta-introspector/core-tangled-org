@@ -64,7 +64,7 @@ const labelSlugOf = (name: string): LabelKey =>
 			.slice(0, 64)
 	);
 
-// only the owner can make these, and an erased key can't be used again
+// an erased key can't be used again
 export const createRepoLabel = async (
 	agent: OAuthUserAgent,
 	knot: KnotOrigin,
