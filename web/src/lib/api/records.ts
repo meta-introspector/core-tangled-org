@@ -77,9 +77,6 @@ export const getProfile = (ctx: BobbinContext, did: string, init?: XrpcRequestIn
 
 export type TicketViewDetailed = OrgTangledTrackGetTicketView.$output;
 
-export const getTicketView = (ctx: BobbinContext, uri: string, init?: XrpcRequestInit) =>
-	jsonGet<TicketViewDetailed>(ctx, "org.tangled.track.getTicketView", { uri }, init);
-
 export type PatchRecord = OrgTangledReviewPatch.Main;
 
 export const listPatches = (ctx: BobbinContext, ticket: string, init?: XrpcRequestInit) =>
