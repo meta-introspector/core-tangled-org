@@ -17,6 +17,7 @@ use knot_xrpc::notify::SweepMemory;
 const WRITE: &str = "org.tangled.space.notifyWrite";
 const DELETED: &str = "org.tangled.space.notifySpaceDeleted";
 const LAPSED: &str = "org.tangled.knot.notifyLeaseLapsed";
+const GRANTED: &str = "org.tangled.knot.notifyLeaseGranted";
 const DESCRIBE: &str = "com.atproto.repo.describeRepo";
 
 fn bobbin() -> Did {
@@ -92,7 +93,7 @@ fn fence_repo(world: &World) -> RepoDid {
     private_repo(world, &name)
 }
 
-async fn fence(world: &World) -> Vec<Sent> {
+async fn heard_through_fence(world: &World) -> Vec<Sent> {
     let repo = fence_repo(world);
     cover(world, &repo);
     write(world, &repo, &["fence"], 1_000);
@@ -111,6 +112,23 @@ async fn fence(world: &World) -> Vec<Sent> {
             None => true,
         }
     });
+    heard
+}
+
+fn is_grant(sent: &Sent) -> bool {
+    sent.url.path() == format!("/xrpc/{GRANTED}")
+}
+
+// the tests using this assert exact lapse lists, and grants get their own tests below
+async fn fence(world: &World) -> Vec<Sent> {
+    let mut heard = heard_through_fence(world).await;
+    heard.retain(|sent| !is_grant(sent));
+    heard
+}
+
+async fn granted(world: &World) -> Vec<Sent> {
+    let mut heard = heard_through_fence(world).await;
+    heard.retain(is_grant);
     heard
 }
 
@@ -514,6 +532,91 @@ async fn a_lapse_then_a_new_cover_then_another_lapse_is_reported_twice() {
     world.advance(TTL);
     sweep(&world, &mut last).await;
     lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
+}
+
+fn granted_to(heard: &[Sent], host: &str, repos: &[&RepoDid]) {
+    assert_eq!(bodies(heard), vec![serde_json::json!({ "spaces": repos })]);
+    assert_eq!(heard[0].url.as_str(), endpoint(GRANTED, host));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_first_lease_is_granted_once() {
+    let world = lapse_world();
+    let hidden = private_repo(&world, "hidden");
+    let mut last = SweepMemory::default();
+    sweep(&world, &mut last).await;
+    assert!(granted(&world).await.is_empty(), "nothing is leased yet");
+
+    cover(&world, &hidden);
+    sweep(&world, &mut last).await;
+    granted_to(&granted(&world).await, "bobbin.example", &[&hidden]);
+
+    sweep(&world, &mut last).await;
+    assert!(granted(&world).await.is_empty(), "the grant was sent twice");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lease_renewed_before_it_runs_out_is_not_granted_again() {
+    let world = lapse_world();
+    let hidden = private_repo(&world, "hidden");
+    cover(&world, &hidden);
+    let mut last = SweepMemory::default();
+    sweep(&world, &mut last).await;
+    granted_to(&granted(&world).await, "bobbin.example", &[&hidden]);
+
+    world.advance(DAY);
+    cover(&world, &hidden);
+    sweep(&world, &mut last).await;
+    assert!(
+        granted(&world).await.is_empty(),
+        "a renewal was granted again"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lease_after_a_lapse_is_granted_again() {
+    let world = lapse_world();
+    let hidden = private_repo(&world, "hidden");
+    cover(&world, &hidden);
+    let mut last = SweepMemory::default();
+    sweep(&world, &mut last).await;
+    granted_to(&granted(&world).await, "bobbin.example", &[&hidden]);
+
+    world.advance(TTL);
+    sweep(&world, &mut last).await;
+    lapsed_to_bobbin(&fence(&world).await, &[&hidden]);
+
+    cover(&world, &hidden);
+    sweep(&world, &mut last).await;
+    granted_to(&granted(&world).await, "bobbin.example", &[&hidden]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_grant_is_not_sent_again_after_a_restart() {
+    let world = lapse_world();
+    let hidden = private_repo(&world, "hidden");
+    cover(&world, &hidden);
+    sweep(&world, &mut SweepMemory::default()).await;
+    granted_to(&granted(&world).await, "bobbin.example", &[&hidden]);
+
+    sweep(&world, &mut SweepMemory::default()).await;
+    assert!(
+        granted(&world).await.is_empty(),
+        "a restart sent the grant again"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn each_indexer_hears_only_the_grant_of_its_own_lease() {
+    let world = world_with(&[&bobbin(), &deliberi()]);
+    let hidden = private_repo(&world, "hidden");
+    let deliberi = knot_types::ServiceDid::new(deliberi().as_str()).unwrap();
+    world
+        .state
+        .index
+        .refresh_lease(&hidden, &deliberi, world.state.now());
+    sweep(&world, &mut SweepMemory::default()).await;
+    granted_to(&granted(&world).await, "deliberi.example", &[&hidden]);
 }
 
 fn stored_pairs(world: &World) -> Vec<(String, String)> {

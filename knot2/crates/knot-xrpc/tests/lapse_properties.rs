@@ -13,13 +13,15 @@ use common::{Sent, World, declared};
 
 const DESCRIBE: &str = "com.atproto.repo.describeRepo";
 const LAPSED: &str = "org.tangled.knot.notifyLeaseLapsed";
+const GRANTED: &str = "org.tangled.knot.notifyLeaseGranted";
 const TTL_SECS: i64 = LeaseTtl::DEFAULT.get().as_secs() as i64;
 const RENEW_AFTER_SECS: i64 = 3_600;
 const STEPS: [u64; 5] = [600, 3_601, 86_400, 2 * 86_400, 3 * 86_400];
 const HOSTS: [&str; 2] = ["bobbin.example", "deliberi.example"];
 
 static SWEEPS: AtomicUsize = AtomicUsize::new(0);
-static REPORTED: AtomicUsize = AtomicUsize::new(0);
+static LAPSES: AtomicUsize = AtomicUsize::new(0);
+static GRANTS: AtomicUsize = AtomicUsize::new(0);
 static QUIET_AFTER_COVERED: AtomicUsize = AtomicUsize::new(0);
 
 fn indexer(index: usize) -> ServiceDid {
@@ -91,7 +93,7 @@ fn private_repo(world: &World, name: &str) -> RepoDid {
     repo
 }
 
-// all notices share one queue so the fence arrives after every lapse queued before it
+// all notices share one queue so the fence arrives after every lapse and grant queued before it
 async fn heard_since_last_fence(world: &World, fence: &RepoDid, round: usize) -> Vec<Sent> {
     for index in 0..HOSTS.len() {
         world
@@ -122,13 +124,18 @@ async fn heard_since_last_fence(world: &World, fence: &RepoDid, round: usize) ->
     heard
 }
 
-fn reported(heard: &[Sent], fence: &RepoDid) -> BTreeMap<usize, Vec<BTreeSet<String>>> {
-    let mut told: BTreeMap<usize, Vec<BTreeSet<String>>> = BTreeMap::new();
+type Told = BTreeMap<(&'static str, usize), Vec<BTreeSet<String>>>;
+
+fn reported(heard: &[Sent], fence: &RepoDid) -> Told {
+    let mut told = Told::new();
     for sent in heard {
-        let index = HOSTS
-            .iter()
-            .position(|host| sent.url.as_str() == format!("https://{host}/xrpc/{LAPSED}"))
-            .expect("only lapses are expected here");
+        let key = [LAPSED, GRANTED]
+            .into_iter()
+            .flat_map(|method| (0..HOSTS.len()).map(move |index| (method, index)))
+            .find(|(method, index)| {
+                sent.url.as_str() == format!("https://{}/xrpc/{method}", HOSTS[*index])
+            })
+            .expect("only lapses and grants are expected here");
         let spaces: BTreeSet<String> = sent.body["spaces"]
             .as_array()
             .unwrap()
@@ -137,7 +144,7 @@ fn reported(heard: &[Sent], fence: &RepoDid) -> BTreeMap<usize, Vec<BTreeSet<Str
             .filter(|space| space != fence.as_str())
             .collect();
         if !spaces.is_empty() {
-            told.entry(index).or_default().push(spaces);
+            told.entry(key).or_default().push(spaces);
         }
     }
     told
@@ -171,12 +178,18 @@ async fn drive(ops: Vec<Op>) {
                 knot_xrpc::notify::sweep(&world.state, &mut memory).await;
                 let heard = heard_since_last_fence(&world, &fence, step).await;
                 let covered = model.covered();
-                let mut expected: BTreeMap<usize, Vec<BTreeSet<String>>> = BTreeMap::new();
-                for (repo, index) in model.swept.difference(&covered) {
-                    let lapsed = expected
-                        .entry(*index)
-                        .or_insert_with(|| vec![BTreeSet::new()]);
-                    lapsed[0].insert(repos[*repo].to_string());
+                let mut expected = Told::new();
+                let changes = [
+                    (LAPSED, model.swept.difference(&covered)),
+                    (GRANTED, covered.difference(&model.swept)),
+                ];
+                for (method, pairs) in changes {
+                    for (repo, index) in pairs {
+                        let told = expected
+                            .entry((method, *index))
+                            .or_insert_with(|| vec![BTreeSet::new()]);
+                        told[0].insert(repos[*repo].to_string());
+                    }
                 }
                 let got = reported(&heard, &fence);
                 assert_eq!(
@@ -184,7 +197,10 @@ async fn drive(ops: Vec<Op>) {
                     "step {step}: each pair's transition once, to its indexer"
                 );
                 SWEEPS.fetch_add(1, Ordering::SeqCst);
-                REPORTED.fetch_add(got.len(), Ordering::SeqCst);
+                for (method, _) in got.keys() {
+                    let count = if *method == LAPSED { &LAPSES } else { &GRANTS };
+                    count.fetch_add(1, Ordering::SeqCst);
+                }
                 if expected.is_empty() && !model.swept.is_empty() && covered == model.swept {
                     QUIET_AFTER_COVERED.fetch_add(1, Ordering::SeqCst);
                 }
@@ -195,7 +211,7 @@ async fn drive(ops: Vec<Op>) {
 }
 
 #[test]
-fn every_covered_to_uncovered_transition_is_reported_once_and_nothing_else() {
+fn every_change_in_coverage_is_reported_once_and_nothing_else() {
     let mut runner = proptest::test_runner::TestRunner::new(ProptestConfig {
         cases: 32,
         ..ProptestConfig::default()
@@ -208,8 +224,12 @@ fn every_covered_to_uncovered_transition_is_reported_once_and_nothing_else() {
         .unwrap();
     assert!(SWEEPS.load(Ordering::SeqCst) > 0, "no sweep ran");
     assert!(
-        REPORTED.load(Ordering::SeqCst) > 0,
+        LAPSES.load(Ordering::SeqCst) > 0,
         "no lapse was ever reported"
+    );
+    assert!(
+        GRANTS.load(Ordering::SeqCst) > 0,
+        "no grant was ever reported"
     );
     assert!(
         QUIET_AFTER_COVERED.load(Ordering::SeqCst) > 0,

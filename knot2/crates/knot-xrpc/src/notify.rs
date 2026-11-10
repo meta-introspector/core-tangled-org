@@ -21,6 +21,7 @@ use crate::XrpcState;
 const NOTIFY_WRITE: &str = "org.tangled.space.notifyWrite";
 const NOTIFY_SPACE_DELETED: &str = "org.tangled.space.notifySpaceDeleted";
 const NOTIFY_LEASE_LAPSED: &str = "org.tangled.knot.notifyLeaseLapsed";
+const NOTIFY_LEASE_GRANTED: &str = "org.tangled.knot.notifyLeaseGranted";
 
 const COVERED_REF: &str = "refs/knot/notify-covered";
 
@@ -30,7 +31,7 @@ fn covered_ref() -> RefName {
 const SWEEP_INTERVAL: Duration = Duration::from_secs(60);
 const DELIVERY_TIMEOUT: Duration = Duration::from_secs(10);
 const LANE_DEPTH: usize = 256;
-const MAX_LAPSED_PER_NOTICE: usize = 100;
+const MAX_SPACES_PER_NOTICE: usize = 100;
 
 fn method(name: &'static str) -> Nsid {
     Nsid::new_static(name).expect("literal NSID parses")
@@ -116,6 +117,10 @@ pub enum Notice {
         indexer: ServiceDid,
         repos: Vec<RepoDid>,
     },
+    LeaseGranted {
+        indexer: ServiceDid,
+        repos: Vec<RepoDid>,
+    },
 }
 
 impl Notice {
@@ -124,6 +129,7 @@ impl Notice {
             Notice::Write(_) => NOTIFY_WRITE,
             Notice::SpaceDeleted { .. } => NOTIFY_SPACE_DELETED,
             Notice::LeaseLapsed { .. } => NOTIFY_LEASE_LAPSED,
+            Notice::LeaseGranted { .. } => NOTIFY_LEASE_GRANTED,
         })
     }
 
@@ -131,7 +137,9 @@ impl Notice {
         match self {
             Notice::Write(write) => write.body(),
             Notice::SpaceDeleted { repo, .. } => Ok(json!({ "space": repo })),
-            Notice::LeaseLapsed { repos, .. } => Ok(json!({ "spaces": repos })),
+            Notice::LeaseLapsed { repos, .. } | Notice::LeaseGranted { repos, .. } => {
+                Ok(json!({ "spaces": repos }))
+            }
         }
     }
 }
@@ -165,6 +173,10 @@ impl NotifyQueue {
 
     pub(crate) fn lease_lapsed(&self, indexer: ServiceDid, repos: Vec<RepoDid>) {
         let _ = self.notices.send(Notice::LeaseLapsed { indexer, repos });
+    }
+
+    pub(crate) fn lease_granted(&self, indexer: ServiceDid, repos: Vec<RepoDid>) {
+        let _ = self.notices.send(Notice::LeaseGranted { indexer, repos });
     }
 
     pub(crate) fn dropped(&self, indexer: &ServiceDid, repo: RepoDid) {
@@ -275,7 +287,9 @@ async fn dispatch<H: HttpTransport, C: Clock>(
             leased
         }
         Notice::SpaceDeleted { indexers, .. } => indexers.clone(),
-        Notice::LeaseLapsed { indexer, .. } => vec![indexer.clone()],
+        Notice::LeaseLapsed { indexer, .. } | Notice::LeaseGranted { indexer, .. } => {
+            vec![indexer.clone()]
+        }
     };
     if indexers.is_empty() {
         state.notify.settle();
@@ -366,13 +380,31 @@ fn lapse_notice_for(state: &XrpcState<impl HttpTransport, impl Clock>, pair: &Co
         )
 }
 
+fn per_indexer<'a>(
+    pairs: impl Iterator<Item = &'a Covered>,
+) -> impl Iterator<Item = (ServiceDid, Vec<RepoDid>)> {
+    let mut grouped: BTreeMap<ServiceDid, Vec<RepoDid>> = BTreeMap::new();
+    pairs.for_each(|pair| {
+        grouped
+            .entry(pair.indexer.clone())
+            .or_default()
+            .push(pair.space.clone());
+    });
+    grouped.into_iter().flat_map(|(indexer, repos)| {
+        repos
+            .chunks(MAX_SPACES_PER_NOTICE)
+            .map(|repos| (indexer.clone(), repos.to_vec()))
+            .collect::<Vec<_>>()
+    })
+}
+
 #[derive(Default)]
 pub struct SweepMemory {
     stored: Option<BTreeSet<Covered>>,
     seen: Option<BTreeSet<Covered>>,
 }
 
-// the covered set is kept on a meta ref so lapses from while the knot was down still get reported
+// keep the covered set on a meta ref, or a restart misses lapses and grants from while it was down
 pub async fn sweep<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     memory: &mut SweepMemory,
@@ -389,7 +421,7 @@ pub async fn sweep<H: HttpTransport, C: Clock>(
         match read {
             Ok(stored) => memory.stored = Some(stored.unwrap_or_default()),
             Err(error) => {
-                tracing::warn!(%error, "the covered repos wouldn't read, will retry before reporting any lapse");
+                tracing::warn!(%error, "the covered repos wouldn't read, retrying before reporting anything");
                 return;
             }
         }
@@ -411,20 +443,14 @@ pub async fn sweep<H: HttpTransport, C: Clock>(
         .map(|(space, indexer, _)| Covered { space, indexer })
         .chain(unknown)
         .collect();
-    let mut lapsed: BTreeMap<ServiceDid, Vec<RepoDid>> = BTreeMap::new();
-    previous
+    let lapsed = previous
         .difference(&covered)
-        .filter(|pair| lapse_notice_for(state, pair))
-        .for_each(|pair| {
-            lapsed
-                .entry(pair.indexer.clone())
-                .or_default()
-                .push(pair.space.clone());
-        });
-    for (indexer, repos) in lapsed {
-        for repos in repos.chunks(MAX_LAPSED_PER_NOTICE) {
-            state.notify.lease_lapsed(indexer.clone(), repos.to_vec());
-        }
+        .filter(|pair| lapse_notice_for(state, pair));
+    for (indexer, repos) in per_indexer(lapsed) {
+        state.notify.lease_lapsed(indexer, repos);
+    }
+    for (indexer, repos) in per_indexer(covered.difference(&previous)) {
+        state.notify.lease_granted(indexer, repos);
     }
     memory.seen = Some(covered.clone());
     if memory.stored.as_ref() != Some(&covered) {

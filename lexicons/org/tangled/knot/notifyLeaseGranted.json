@@ -1,0 +1,29 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.knot.notifyLeaseGranted",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Notify an indexer of private repos it holds a lease on and should sync. Best effort, so listSpaces is the source of truth. Service auth from the knot, addressed to the indexer.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "spaces"
+          ],
+          "properties": {
+            "spaces": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "format": "did"
+              },
+              "description": "Private repo DIDs."
+            }
+          }
+        }
+      }
+    }
+  }
+}
