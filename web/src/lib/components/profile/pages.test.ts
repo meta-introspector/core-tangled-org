@@ -598,8 +598,6 @@ describe("fetchProfileActivity", () => {
 								uri: "at://did:plc:alice/sh.tangled.repo.issue/open",
 								title: "Open issue",
 								state: "open",
-								commentCount: 4,
-								createdAt: "2026-09-03T08:15:00Z",
 								repo: {
 									uri: "at://did:plc:bob/sh.tangled.repo/target",
 									did: "did:plc:target",
@@ -614,8 +612,6 @@ describe("fetchProfileActivity", () => {
 								uri: "at://did:plc:alice/sh.tangled.repo.pull/merged",
 								title: "Merged pull",
 								state: "merged",
-								commentCount: 0,
-								createdAt: "2026-08-28T17:40:00Z",
 								repo: {
 									uri: "at://did:plc:bob/sh.tangled.repo/target",
 									did: "did:plc:target",
@@ -653,8 +649,6 @@ describe("fetchProfileActivity", () => {
 								uri: "at://did:plc:alice/sh.tangled.repo.issue/closed",
 								title: "Closed issue",
 								state: "closed",
-								commentCount: 11,
-								createdAt: "2026-03-12T09:05:00Z",
 								repo: {
 									uri: "at://did:plc:bob/sh.tangled.repo/target",
 									did: "did:plc:target",
@@ -719,8 +713,6 @@ describe("fetchProfileActivity", () => {
 			{
 				rkey: "open",
 				state: "open",
-				commentCount: 4,
-				createdAt: "2026-09-03T08:15:00Z",
 				repo: {
 					repoDid: "did:plc:target",
 					ownerDid: "did:plc:bob",
@@ -729,12 +721,8 @@ describe("fetchProfileActivity", () => {
 				}
 			}
 		]);
-		expect(activity.months[0].pulls).toMatchObject([
-			{ rkey: "merged", state: "merged", commentCount: 0, createdAt: "2026-08-28T17:40:00Z" }
-		]);
-		expect(activity.months[2].issues).toMatchObject([
-			{ rkey: "closed", state: "closed", commentCount: 11, createdAt: "2026-03-12T09:05:00Z" }
-		]);
+		expect(activity.months[0].pulls).toMatchObject([{ rkey: "merged", state: "merged" }]);
+		expect(activity.months[2].issues).toMatchObject([{ rkey: "closed", state: "closed" }]);
 	});
 });
 

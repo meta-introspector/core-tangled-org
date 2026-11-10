@@ -45,9 +45,7 @@
 				ownerDid: "did:plc:tangled",
 				ownerHandle: "tangled.org",
 				name: "core"
-			},
-			commentCount: (monthsAgo * 5 + index * 3) % 11,
-			createdAt: new Date(Date.UTC(2026, 9 - monthsAgo, 24 - index * 3, 10)).toISOString()
+			}
 		}));
 	const pullRefs = (monthsAgo: number, count: number): ActivityPull[] =>
 		Array.from({ length: count }, (_, index) => ({
@@ -66,9 +64,7 @@
 				ownerDid: "did:plc:tangled",
 				ownerHandle: "tangled.org",
 				name: "core"
-			},
-			commentCount: (monthsAgo * 2 + index * index) % 14,
-			createdAt: new Date(Date.UTC(2026, 9 - monthsAgo, 25 - index * 2, 15)).toISOString()
+			}
 		}));
 	const activityShape = [
 		{ commits: 341, repos: 2, issues: 4, pulls: 9 },

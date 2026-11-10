@@ -43,12 +43,10 @@ type ActorGetProfileActivity_CommitRepoActivity struct {
 
 // ActorGetProfileActivity_IssueActivity is a "issueActivity" in the org.tangled.actor.getProfileActivity schema.
 type ActorGetProfileActivity_IssueActivity struct {
-	CommentCount int64                            `json:"commentCount" cborgen:"commentCount"`
-	CreatedAt    string                           `json:"createdAt" cborgen:"createdAt"`
-	Repo         *ActorGetProfileActivity_RepoRef `json:"repo" cborgen:"repo"`
-	State        string                           `json:"state" cborgen:"state"`
-	Title        string                           `json:"title" cborgen:"title"`
-	Uri          string                           `json:"uri" cborgen:"uri"`
+	Repo  *ActorGetProfileActivity_RepoRef `json:"repo" cborgen:"repo"`
+	State string                           `json:"state" cborgen:"state"`
+	Title string                           `json:"title" cborgen:"title"`
+	Uri   string                           `json:"uri" cborgen:"uri"`
 }
 
 // ActorGetProfileActivity_Output is the output of a org.tangled.actor.getProfileActivity call.
@@ -60,12 +58,10 @@ type ActorGetProfileActivity_Output struct {
 
 // ActorGetProfileActivity_PullActivity is a "pullActivity" in the org.tangled.actor.getProfileActivity schema.
 type ActorGetProfileActivity_PullActivity struct {
-	CommentCount int64                            `json:"commentCount" cborgen:"commentCount"`
-	CreatedAt    string                           `json:"createdAt" cborgen:"createdAt"`
-	Repo         *ActorGetProfileActivity_RepoRef `json:"repo" cborgen:"repo"`
-	State        string                           `json:"state" cborgen:"state"`
-	Title        string                           `json:"title" cborgen:"title"`
-	Uri          string                           `json:"uri" cborgen:"uri"`
+	Repo  *ActorGetProfileActivity_RepoRef `json:"repo" cborgen:"repo"`
+	State string                           `json:"state" cborgen:"state"`
+	Title string                           `json:"title" cborgen:"title"`
+	Uri   string                           `json:"uri" cborgen:"uri"`
 }
 
 // ActorGetProfileActivity_RepoActivity is a "repoActivity" in the org.tangled.actor.getProfileActivity schema.

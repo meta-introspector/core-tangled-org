@@ -57,8 +57,6 @@ enum RawActivity {
         title: DefaultStr,
         state: DefaultStr,
         repo_did: Did<DefaultStr>,
-        comment_count: i64,
-        created_at: Datetime,
     },
     Pull {
         months_ago: usize,
@@ -66,8 +64,6 @@ enum RawActivity {
         title: DefaultStr,
         state: DefaultStr,
         repo_did: Did<DefaultStr>,
-        comment_count: i64,
-        created_at: Datetime,
     },
 }
 
@@ -212,11 +208,6 @@ async fn hydrate_activity(
                     XrpcError::InvalidRecord("ticket uri has no did authority".into())
                 })?;
                 let title = record.title.text.clone();
-                let comment_count = state.edges.count(&EdgeKey::new(
-                    nsid_static("org.tangled.feed.comment"),
-                    SubjectRef::Uri(uri.clone()),
-                )) as i64;
-                let created_at = record.created_at.clone();
                 Ok(if ticket_kind(&record) == TICKET_PULL_KIND {
                     RawActivity::Pull {
                         months_ago: item.months_ago,
@@ -224,8 +215,6 @@ async fn hydrate_activity(
                         title,
                         state: record.state.clone(),
                         repo_did,
-                        comment_count,
-                        created_at,
                     }
                 } else {
                     RawActivity::Issue {
@@ -234,8 +223,6 @@ async fn hydrate_activity(
                         title,
                         state: record.state.clone(),
                         repo_did,
-                        comment_count,
-                        created_at,
                     }
                 })
             }
@@ -339,8 +326,6 @@ async fn assemble_months(
                 title,
                 state,
                 repo_did,
-                comment_count,
-                created_at,
             } => {
                 let Some(repo) = refs.get(repo_did.as_ref()) else {
                     continue;
@@ -350,8 +335,6 @@ async fn assemble_months(
                     title,
                     state,
                     repo: repo.clone(),
-                    comment_count,
-                    created_at,
                     extra_data: None,
                 });
             }
@@ -361,8 +344,6 @@ async fn assemble_months(
                 title,
                 state,
                 repo_did,
-                comment_count,
-                created_at,
             } => {
                 let Some(repo) = refs.get(repo_did.as_ref()) else {
                     continue;
@@ -372,8 +353,6 @@ async fn assemble_months(
                     title,
                     state,
                     repo: repo.clone(),
-                    comment_count,
-                    created_at,
                     extra_data: None,
                 });
             }

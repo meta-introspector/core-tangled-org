@@ -232,16 +232,7 @@
 	>
 		{#if mounted}
 			<div {@attach popoverResize}>
-				<!-- a card that throws would otherwise take the whole page down with it;
-				     it remounts on the next open, so it retries on its own -->
-				<svelte:boundary>
-					{@render content()}
-					{#snippet failed()}
-						<p class="typography-paragraph-small text-foreground-muted">
-							Couldn't show this preview.
-						</p>
-					{/snippet}
-				</svelte:boundary>
+				{@render content()}
 			</div>
 		{/if}
 	</div>
