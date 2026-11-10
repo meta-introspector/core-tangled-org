@@ -490,6 +490,7 @@ pub struct World {
     plc_pds: Arc<std::sync::Mutex<std::collections::HashMap<Did, KnotServiceUrl>>>,
     plc_knots: Arc<std::sync::Mutex<std::collections::HashMap<Did, String>>>,
     services: Arc<std::sync::Mutex<Published>>,
+    down: Arc<std::sync::Mutex<BTreeSet<String>>>,
     sent: Arc<std::sync::Mutex<Vec<Sent>>>,
 }
 
@@ -525,6 +526,15 @@ impl World {
             .entry(did.clone())
             .or_default()
             .push((id.to_string(), endpoint.to_string()));
+    }
+
+    pub fn set_host_down(&self, host: &str, down: bool) {
+        let mut hosts = self.down.lock().unwrap();
+        if down {
+            hosts.insert(host.to_string());
+        } else {
+            hosts.remove(host);
+        }
     }
 
     pub fn sent(&self) -> Vec<Sent> {
@@ -748,10 +758,16 @@ impl World {
         let knots_of = Arc::clone(&plc_knots);
         let services = Arc::new(std::sync::Mutex::new(Published::new()));
         let services_of = Arc::clone(&services);
+        let down = Arc::new(std::sync::Mutex::new(BTreeSet::new()));
+        let down_of = Arc::clone(&down);
         let sent = Arc::new(std::sync::Mutex::new(Vec::new()));
         let sent_of = Arc::clone(&sent);
         let responder: Responder = Box::new(move |request| {
+            let host = request.url.host_str().unwrap_or_default();
             if request.method == http::Method::POST {
+                if down_of.lock().unwrap().contains(host) {
+                    return Err(NetworkError::Connect(format!("{host} is down")));
+                }
                 sent_of.lock().unwrap().push(Sent {
                     url: request.url.clone(),
                     authorization: request
@@ -766,7 +782,6 @@ impl World {
                         .unwrap_or_default(),
                 });
             }
-            let host = request.url.host_str().unwrap_or_default();
             let did = match host {
                 "plc.directory" => Some(request.url.path().trim_start_matches('/').to_string()),
                 host if request.url.path().ends_with("/.well-known/did.json") => {
@@ -955,6 +970,7 @@ impl World {
             plc_pds,
             plc_knots,
             services,
+            down,
             sent,
         }
     }

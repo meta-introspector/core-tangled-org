@@ -12,7 +12,7 @@ use knot_runtime::{Clock, HttpTransport};
 use knot_types::{AccountDid, Indexers, Nsid, RefName, RepoDid, ServiceDid, Visibility};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 
@@ -31,7 +31,7 @@ fn covered_ref() -> RefName {
 const SWEEP_INTERVAL: Duration = Duration::from_secs(60);
 const DELIVERY_TIMEOUT: Duration = Duration::from_secs(10);
 const LANE_DEPTH: usize = 256;
-const MAX_SPACES_PER_NOTICE: usize = 100;
+const MAX_SPACES_PER_NOTICE: usize = 1_000;
 
 fn method(name: &'static str) -> Nsid {
     Nsid::new_static(name).expect("literal NSID parses")
@@ -107,6 +107,33 @@ fn op_json(op: &Op, record: Option<&[u8]>) -> Result<Value, String> {
     Ok(body)
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Delivered {
+    Yes,
+    No,
+}
+
+pub struct Outcome(oneshot::Sender<Delivered>);
+
+pub(crate) struct Receipt(oneshot::Receiver<Delivered>);
+
+fn receipt() -> (Outcome, Receipt) {
+    let (sender, receiver) = oneshot::channel();
+    (Outcome(sender), Receipt(receiver))
+}
+
+impl Outcome {
+    fn report(self, delivered: Delivered) {
+        let _ = self.0.send(delivered);
+    }
+}
+
+impl Receipt {
+    async fn delivered(self) -> bool {
+        self.0.await == Ok(Delivered::Yes)
+    }
+}
+
 pub enum Notice {
     Write(WriteNotice),
     SpaceDeleted {
@@ -116,10 +143,12 @@ pub enum Notice {
     LeaseLapsed {
         indexer: ServiceDid,
         repos: Vec<RepoDid>,
+        outcome: Option<Outcome>,
     },
     LeaseGranted {
         indexer: ServiceDid,
         repos: Vec<RepoDid>,
+        outcome: Option<Outcome>,
     },
 }
 
@@ -171,16 +200,32 @@ impl NotifyQueue {
         let _ = self.notices.send(Notice::SpaceDeleted { repo, indexers });
     }
 
-    pub(crate) fn lease_lapsed(&self, indexer: ServiceDid, repos: Vec<RepoDid>) {
-        let _ = self.notices.send(Notice::LeaseLapsed { indexer, repos });
+    pub(crate) fn lease_lapsed(&self, indexer: ServiceDid, repos: Vec<RepoDid>) -> Receipt {
+        let (outcome, receipt) = receipt();
+        let _ = self.notices.send(Notice::LeaseLapsed {
+            indexer,
+            repos,
+            outcome: Some(outcome),
+        });
+        receipt
     }
 
-    pub(crate) fn lease_granted(&self, indexer: ServiceDid, repos: Vec<RepoDid>) {
-        let _ = self.notices.send(Notice::LeaseGranted { indexer, repos });
+    pub(crate) fn lease_granted(&self, indexer: ServiceDid, repos: Vec<RepoDid>) -> Receipt {
+        let (outcome, receipt) = receipt();
+        let _ = self.notices.send(Notice::LeaseGranted {
+            indexer,
+            repos,
+            outcome: Some(outcome),
+        });
+        receipt
     }
 
     pub(crate) fn dropped(&self, indexer: &ServiceDid, repo: RepoDid) {
-        self.lease_lapsed(indexer.clone(), vec![repo]);
+        let _ = self.notices.send(Notice::LeaseLapsed {
+            indexer: indexer.clone(),
+            repos: vec![repo],
+            outcome: None,
+        });
     }
 
     // finished deliveries plus notices nobody got so tests can wait on it instead of sleeping
@@ -210,12 +255,12 @@ async fn deliver<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     indexer: &ServiceDid,
     delivery: &Delivery,
-) {
+) -> Delivered {
     let signer = match state.secrets.signer(&state.knot_did) {
         Ok(signer) => signer,
         Err(error) => {
             tracing::error!(%error, "the knot signer is unavailable, so indexers aren't notified");
-            return;
+            return Delivered::No;
         }
     };
     let sent = state.atproto.notify_indexer(
@@ -226,17 +271,23 @@ async fn deliver<H: HttpTransport, C: Clock>(
         &delivery.body,
     );
     match tokio::time::timeout(DELIVERY_TIMEOUT, sent).await {
-        Ok(Ok(())) => {}
+        Ok(Ok(())) => Delivered::Yes,
         Ok(Err(error)) => {
-            tracing::warn!(%indexer, method = %delivery.method, %error, "an indexer wasn't notified")
+            tracing::warn!(%indexer, method = %delivery.method, %error, "an indexer wasn't notified");
+            Delivered::No
         }
-        Err(_) => tracing::warn!(%indexer, method = %delivery.method, "an indexer timed out"),
+        Err(_) => {
+            tracing::warn!(%indexer, method = %delivery.method, "an indexer timed out");
+            Delivered::No
+        }
     }
 }
 
+type Queued = (Arc<Delivery>, Option<Outcome>);
+
 // use a queue per indexer, a dead one only blocks itself
 struct Lanes {
-    senders: HashMap<String, mpsc::Sender<Arc<Delivery>>>,
+    senders: HashMap<String, mpsc::Sender<Queued>>,
     tasks: JoinSet<()>,
 }
 
@@ -246,22 +297,26 @@ impl Lanes {
         state: &Arc<XrpcState<H, C>>,
         indexer: &ServiceDid,
         delivery: &Arc<Delivery>,
+        outcome: Option<Outcome>,
     ) {
         let lane = self
             .senders
             .entry(indexer.as_str().to_owned())
             .or_insert_with(|| {
-                let (sender, mut queued) = mpsc::channel::<Arc<Delivery>>(LANE_DEPTH);
+                let (sender, mut queued) = mpsc::channel::<Queued>(LANE_DEPTH);
                 let (state, indexer) = (Arc::clone(state), indexer.clone());
                 self.tasks.spawn(async move {
-                    while let Some(delivery) = queued.recv().await {
-                        deliver(&state, &indexer, &delivery).await;
+                    while let Some((delivery, outcome)) = queued.recv().await {
+                        let delivered = deliver(&state, &indexer, &delivery).await;
+                        if let Some(outcome) = outcome {
+                            outcome.report(delivered);
+                        }
                         state.notify.settle();
                     }
                 });
                 sender
             });
-        if lane.try_send(Arc::clone(delivery)).is_err() {
+        if lane.try_send((Arc::clone(delivery), outcome)).is_err() {
             tracing::warn!(%indexer, "an indexer's notify lane is full or gone, so it recovers through listRepoOps");
             state.notify.settle();
         }
@@ -271,10 +326,10 @@ impl Lanes {
 async fn dispatch<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     lanes: &mut Lanes,
-    notice: Notice,
+    mut notice: Notice,
 ) {
     let method = notice.method();
-    let indexers = match &notice {
+    let (indexers, mut outcome) = match &mut notice {
         Notice::Write(write) => {
             let now = state.now();
             let mut leased = listed_on(state, &write.repo);
@@ -284,12 +339,15 @@ async fn dispatch<H: HttpTransport, C: Clock>(
                     .lease_expiry(&write.repo, indexer, now)
                     .is_some()
             });
-            leased
+            (leased, None)
         }
-        Notice::SpaceDeleted { indexers, .. } => indexers.clone(),
-        Notice::LeaseLapsed { indexer, .. } | Notice::LeaseGranted { indexer, .. } => {
-            vec![indexer.clone()]
+        Notice::SpaceDeleted { indexers, .. } => (indexers.clone(), None),
+        Notice::LeaseLapsed {
+            indexer, outcome, ..
         }
+        | Notice::LeaseGranted {
+            indexer, outcome, ..
+        } => (vec![indexer.clone()], outcome.take()),
     };
     if indexers.is_empty() {
         state.notify.settle();
@@ -305,7 +363,7 @@ async fn dispatch<H: HttpTransport, C: Clock>(
     };
     let delivery = Arc::new(Delivery { method, body });
     for indexer in &indexers {
-        lanes.send(state, indexer, &delivery);
+        lanes.send(state, indexer, &delivery, outcome.take());
     }
 }
 
@@ -443,25 +501,57 @@ pub async fn sweep<H: HttpTransport, C: Clock>(
         .map(|(space, indexer, _)| Covered { space, indexer })
         .chain(unknown)
         .collect();
-    let lapsed = previous
-        .difference(&covered)
-        .filter(|pair| lapse_notice_for(state, pair));
-    for (indexer, repos) in per_indexer(lapsed) {
-        state.notify.lease_lapsed(indexer, repos);
+    let mut next = previous.clone();
+    let mut lapsed = Vec::new();
+    for pair in previous.difference(&covered) {
+        if lapse_notice_for(state, pair) {
+            lapsed.push(pair);
+        } else {
+            next.remove(pair);
+        }
     }
-    for (indexer, repos) in per_indexer(covered.difference(&previous)) {
-        state.notify.lease_granted(indexer, repos);
+    let lapsed: Vec<_> = per_indexer(lapsed.into_iter())
+        .map(|(indexer, repos)| {
+            let receipt = state.notify.lease_lapsed(indexer.clone(), repos.clone());
+            (indexer, repos, receipt)
+        })
+        .collect();
+    let granted: Vec<_> = per_indexer(covered.difference(&previous))
+        .map(|(indexer, repos)| {
+            let receipt = state.notify.lease_granted(indexer.clone(), repos.clone());
+            (indexer, repos, receipt)
+        })
+        .collect();
+    for (indexer, repos, receipt) in lapsed {
+        if receipt.delivered().await {
+            for space in repos {
+                next.remove(&Covered {
+                    space,
+                    indexer: indexer.clone(),
+                });
+            }
+        }
     }
-    memory.seen = Some(covered.clone());
-    if memory.stored.as_ref() != Some(&covered) {
+    for (indexer, repos, receipt) in granted {
+        if receipt.delivered().await {
+            for space in repos {
+                next.insert(Covered {
+                    space,
+                    indexer: indexer.clone(),
+                });
+            }
+        }
+    }
+    memory.seen = Some(next.clone());
+    if memory.stored.as_ref() != Some(&next) {
         let writing = Arc::clone(state);
-        let target = covered.clone();
+        let target = next.clone();
         let written = tokio::task::spawn_blocking(move || write_covered(&writing, &target))
             .await
             .map_err(|error| error.to_string())
             .and_then(|written| written);
         match written {
-            Ok(()) => memory.stored = Some(covered),
+            Ok(()) => memory.stored = Some(next),
             Err(error) => {
                 tracing::warn!(%error, "the covered repos wouldn't persist, will retry");
             }

@@ -22,6 +22,7 @@ const HOSTS: [&str; 2] = ["bobbin.example", "deliberi.example"];
 static SWEEPS: AtomicUsize = AtomicUsize::new(0);
 static LAPSES: AtomicUsize = AtomicUsize::new(0);
 static GRANTS: AtomicUsize = AtomicUsize::new(0);
+static RETRIED: AtomicUsize = AtomicUsize::new(0);
 static QUIET_AFTER_COVERED: AtomicUsize = AtomicUsize::new(0);
 
 fn indexer(index: usize) -> ServiceDid {
@@ -32,6 +33,7 @@ fn indexer(index: usize) -> ServiceDid {
 enum Op {
     Refresh(usize, usize),
     Advance(usize),
+    Outage(usize, bool),
     Sweep,
     Restart,
 }
@@ -40,6 +42,7 @@ fn op() -> impl Strategy<Value = Op> {
     prop_oneof![
         4 => (0usize..2, 0usize..2).prop_map(|(repo, indexer)| Op::Refresh(repo, indexer)),
         3 => (0..STEPS.len()).prop_map(Op::Advance),
+        2 => (0usize..2, any::<bool>()).prop_map(|(indexer, down)| Op::Outage(indexer, down)),
         5 => Just(Op::Sweep),
         1 => Just(Op::Restart),
     ]
@@ -93,40 +96,9 @@ fn private_repo(world: &World, name: &str) -> RepoDid {
     repo
 }
 
-// all notices share one queue so the fence arrives after every lapse and grant queued before it
-async fn heard_since_last_fence(world: &World, fence: &RepoDid, round: usize) -> Vec<Sent> {
-    for index in 0..HOSTS.len() {
-        world
-            .state
-            .index
-            .refresh_lease(fence, &indexer(index), world.state.now());
-    }
-    let path = world.layout.repo_path(fence).unwrap();
-    let rkey = knot_types::RecordRkey::new(format!("fence{round}")).unwrap();
-    world.publish(fence, &path, &[rkey], world.state.now());
-    let mut heard = Vec::new();
-    tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
-            heard.extend(world.sent());
-            let fences = heard
-                .iter()
-                .filter(|sent| sent.body["space"] == fence.as_str())
-                .count();
-            if fences == HOSTS.len() {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
-    })
-    .await
-    .expect("the fence write lands");
-    heard.retain(|sent| sent.body["space"] != fence.as_str());
-    heard
-}
-
 type Told = BTreeMap<(&'static str, usize), Vec<BTreeSet<String>>>;
 
-fn reported(heard: &[Sent], fence: &RepoDid) -> Told {
+fn reported(heard: &[Sent]) -> Told {
     let mut told = Told::new();
     for sent in heard {
         let key = [LAPSED, GRANTED]
@@ -141,24 +113,23 @@ fn reported(heard: &[Sent], fence: &RepoDid) -> Told {
             .unwrap()
             .iter()
             .map(|space| space.as_str().unwrap().to_string())
-            .filter(|space| space != fence.as_str())
             .collect();
-        if !spaces.is_empty() {
-            told.entry(key).or_default().push(spaces);
-        }
+        told.entry(key).or_default().push(spaces);
     }
     told
 }
 
-async fn drive(ops: Vec<Op>) {
+async fn drive(mut ops: Vec<Op>) {
+    ops.extend([Op::Outage(0, false), Op::Outage(1, false), Op::Sweep]);
     let world = indexer_world();
     let repos = [private_repo(&world, "alpha"), private_repo(&world, "bravo")];
-    let fence = private_repo(&world, "fence");
     let mut model = Model {
         now: world.state.now().get(),
         leases: BTreeMap::new(),
         swept: BTreeSet::new(),
     };
+    let mut down = [false; HOSTS.len()];
+    let mut deferred = [false; HOSTS.len()];
     let mut memory = SweepMemory::default();
     for (step, op) in ops.into_iter().enumerate() {
         match op {
@@ -173,10 +144,14 @@ async fn drive(ops: Vec<Op>) {
                 world.advance(Duration::from_secs(STEPS[which]));
                 model.now += STEPS[which] as i64;
             }
+            Op::Outage(index, is_down) => {
+                world.set_host_down(HOSTS[index], is_down);
+                down[index] = is_down;
+            }
             Op::Restart => memory = SweepMemory::default(),
             Op::Sweep => {
                 knot_xrpc::notify::sweep(&world.state, &mut memory).await;
-                let heard = heard_since_last_fence(&world, &fence, step).await;
+                let heard = world.sent();
                 let covered = model.covered();
                 let mut expected = Told::new();
                 let changes = [
@@ -185,26 +160,36 @@ async fn drive(ops: Vec<Op>) {
                 ];
                 for (method, pairs) in changes {
                     for (repo, index) in pairs {
+                        if down[*index] {
+                            deferred[*index] = true;
+                            continue;
+                        }
                         let told = expected
                             .entry((method, *index))
                             .or_insert_with(|| vec![BTreeSet::new()]);
                         told[0].insert(repos[*repo].to_string());
                     }
                 }
-                let got = reported(&heard, &fence);
+                let got = reported(&heard);
                 assert_eq!(
                     got, expected,
                     "step {step}: each pair's transition once, to its indexer"
                 );
                 SWEEPS.fetch_add(1, Ordering::SeqCst);
-                for (method, _) in got.keys() {
+                for (method, index) in got.keys() {
                     let count = if *method == LAPSED { &LAPSES } else { &GRANTS };
                     count.fetch_add(1, Ordering::SeqCst);
+                    if std::mem::replace(&mut deferred[*index], false) {
+                        RETRIED.fetch_add(1, Ordering::SeqCst);
+                    }
                 }
                 if expected.is_empty() && !model.swept.is_empty() && covered == model.swept {
                     QUIET_AFTER_COVERED.fetch_add(1, Ordering::SeqCst);
                 }
-                model.swept = covered;
+                model.swept.retain(|(_, index)| down[*index]);
+                model
+                    .swept
+                    .extend(covered.into_iter().filter(|(_, index)| !down[*index]));
             }
         }
     }
@@ -230,6 +215,10 @@ fn every_change_in_coverage_is_reported_once_and_nothing_else() {
     assert!(
         GRANTS.load(Ordering::SeqCst) > 0,
         "no grant was ever reported"
+    );
+    assert!(
+        RETRIED.load(Ordering::SeqCst) > 0,
+        "no notice deferred by an outage was ever retried"
     );
     assert!(
         QUIET_AFTER_COVERED.load(Ordering::SeqCst) > 0,

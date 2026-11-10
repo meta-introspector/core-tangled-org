@@ -619,6 +619,55 @@ async fn each_indexer_hears_only_the_grant_of_its_own_lease() {
     granted_to(&granted(&world).await, "deliberi.example", &[&hidden]);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_grant_to_a_down_indexer_is_retried_on_the_next_sweep() {
+    let (bobbin, deliberi) = (bobbin(), deliberi());
+    let world = world_with(&[&bobbin, &deliberi]);
+    let hidden = private_repo(&world, "hidden");
+    cover(&world, &hidden);
+    world.set_host_down("deliberi.example", true);
+
+    let mut last = SweepMemory::default();
+    sweep(&world, &mut last).await;
+    granted_to(&world.sent(), "bobbin.example", &[&hidden]);
+    assert_eq!(
+        stored_pairs(&world),
+        vec![(hidden.to_string(), bobbin.to_string())]
+    );
+
+    world.set_host_down("deliberi.example", false);
+    sweep(&world, &mut last).await;
+    granted_to(&world.sent(), "deliberi.example", &[&hidden]);
+    assert_eq!(
+        stored_pairs(&world),
+        vec![
+            (hidden.to_string(), bobbin.to_string()),
+            (hidden.to_string(), deliberi.to_string()),
+        ]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lapse_to_a_down_indexer_is_retried_on_the_next_sweep() {
+    let world = lapse_world();
+    let hidden = private_repo(&world, "hidden");
+    cover(&world, &hidden);
+    let mut last = SweepMemory::default();
+    sweep(&world, &mut last).await;
+    world.sent();
+
+    world.advance(TTL);
+    world.set_host_down("bobbin.example", true);
+    sweep(&world, &mut last).await;
+    assert!(world.sent().is_empty(), "bobbin is down");
+    assert_eq!(stored_covered(&world), vec![hidden.to_string()]);
+
+    world.set_host_down("bobbin.example", false);
+    sweep(&world, &mut last).await;
+    lapsed_to_bobbin(&world.sent(), &[&hidden]);
+    assert_eq!(stored_covered(&world), Vec::<String>::new());
+}
+
 fn stored_pairs(world: &World) -> Vec<(String, String)> {
     let meta = Repo::open(&world.state.meta_path).unwrap();
     let oid = meta
