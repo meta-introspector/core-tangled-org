@@ -307,6 +307,8 @@ func (i *Ingester) planTicket(ctx context.Context, e *jetstream.Event, uri strin
 				return err
 			}
 			recipients = append(recipients, participants...)
+		} else {
+			n.Body = bodyText(rec.Body)
 		}
 		if err := i.fanOut(x, n, recipients, mentions); err != nil {
 			return err
@@ -451,6 +453,7 @@ func (i *Ingester) planComment(ctx context.Context, e *jetstream.Event, uri stri
 			EntityAt:    ticketUri,
 			EntityKind:  ent.Kind,
 			EntityTitle: ent.Title,
+			Body:        bodyText(rec.Body),
 			Created:     time.UnixMicro(e.TimeUS).UTC(),
 		}
 		if ent.Kind == models.EntityKindPull {

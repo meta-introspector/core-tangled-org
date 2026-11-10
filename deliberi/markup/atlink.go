@@ -75,16 +75,15 @@ func (s *atParser) Parse(parent ast.Node, block text.Reader, pc parser.Context) 
 	return node
 }
 
-// atHtmlRenderer is a renderer.NodeRenderer implementation that
-// renders At nodes.
 type atHtmlRenderer struct {
 	html.Config
+	baseURL string
 }
 
-// NewAtHTMLRenderer returns a new AtHTMLRenderer.
-func NewAtHTMLRenderer(opts ...html.Option) renderer.NodeRenderer {
+func NewAtHTMLRenderer(baseURL string, opts ...html.Option) renderer.NodeRenderer {
 	r := &atHtmlRenderer{
-		Config: html.NewConfig(),
+		Config:  html.NewConfig(),
+		baseURL: baseURL,
 	}
 	for _, opt := range opts {
 		opt.SetHTMLOption(&r.Config)
@@ -92,15 +91,14 @@ func NewAtHTMLRenderer(opts ...html.Option) renderer.NodeRenderer {
 	return r
 }
 
-// RegisterFuncs implements renderer.NodeRenderer.RegisterFuncs.
 func (r *atHtmlRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
 	reg.Register(KindAt, r.renderAt)
 }
 
 func (r *atHtmlRenderer) renderAt(w util.BufWriter, source []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
 	if entering {
-		w.WriteString(`<a href="/`)
-		w.WriteString(n.(*AtNode).Handle)
+		w.WriteString(`<a href="`)
+		w.Write(util.EscapeHTML([]byte(r.baseURL + "/" + n.(*AtNode).Handle)))
 		w.WriteString(`" class="mention">`)
 	} else {
 		w.WriteString("</a>")
@@ -108,16 +106,22 @@ func (r *atHtmlRenderer) renderAt(w util.BufWriter, source []byte, n ast.Node, e
 	return ast.WalkContinue, nil
 }
 
-type atExt struct{}
+type atExt struct {
+	baseURL string
+}
 
-// At is an extension that allow you to use at expression like '@user.bsky.social' .
-var AtExt = &atExt{}
+var AtExt = NewAtExt("")
+
+// links each handle to baseURL/handle: relative on a page, absolute in an email
+func NewAtExt(baseURL string) goldmark.Extender {
+	return &atExt{baseURL: baseURL}
+}
 
 func (e *atExt) Extend(m goldmark.Markdown) {
 	m.Parser().AddOptions(parser.WithInlineParsers(
 		util.Prioritized(NewAtParser(), 500),
 	))
 	m.Renderer().AddOptions(renderer.WithNodeRenderers(
-		util.Prioritized(NewAtHTMLRenderer(), 500),
+		util.Prioritized(NewAtHTMLRenderer(e.baseURL), 500),
 	))
 }

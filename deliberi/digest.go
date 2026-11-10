@@ -2,6 +2,7 @@ package deliberi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -13,6 +14,7 @@ import (
 	gotemplate "text/template"
 	"time"
 
+	"github.com/yuin/goldmark"
 	"tangled.org/core/deliberi/config"
 	deldb "tangled.org/core/deliberi/db"
 	"tangled.org/core/deliberi/emailtemplate"
@@ -26,7 +28,10 @@ const threadTextTmpl = `Hi {{.RecipientHandle}},
 New activity on {{wrap 70 "" .Title}}{{if .Repo}} in {{.Repo}}{{end}}:
 
 {{range .Events}}- {{wrap 70 "  " .Header}}
-{{end}}
+{{with .Body}}
+{{.}}
+
+{{end}}{{end}}
 View it on Tangled: {{.URL}}
 
 ---
@@ -46,6 +51,7 @@ const threadBodyHTMLTmpl = `<p style="font-size:15px;line-height:24px;margin:0 0
           </td>
           <td style="padding-left:8px;">
             <p style="margin:0;font-size:13px;line-height:20px;color:#0a0a0a;"><span style="font-weight:500;">{{.Actor}}</span> {{.Phrase}}</p>
+            {{with .BodyHTML}}<div style="margin-top:8px;font-size:14px;line-height:22px;color:#0a0a0a;">{{.}}</div>{{end}}
           </td>
         </tr>
       </table>
@@ -61,10 +67,12 @@ const threadBodyHTMLTmpl = `<p style="font-size:15px;line-height:24px;margin:0 0
 </p>`
 
 type threadEvent struct {
-	IconURL string
-	Actor   string
-	Phrase  string
-	Header  string
+	IconURL  string
+	Actor    string
+	Phrase   string
+	Header   string
+	Body     string
+	BodyHTML template.HTML
 }
 
 type threadData struct {
@@ -132,6 +140,22 @@ func wordwrap(width int, indent, text string) string {
 	return b.String()
 }
 
+// the body is markdown as written, so its own "- " lists would read as more
+// events if it sat flush with them
+func indentBody(body string) string {
+	body = strings.TrimSpace(strings.ReplaceAll(body, "\r\n", "\n"))
+	if body == "" {
+		return ""
+	}
+	lines := strings.Split(body, "\n")
+	for i, line := range lines {
+		if line != "" {
+			lines[i] = "    " + line
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
 // every email about one issue or pull points at the same root id, which mail
 // clients thread on. the root itself is never sent, so no id is ever reused
 func threadRoot(entityAt, domain string) string {
@@ -156,6 +180,7 @@ type Dispatcher struct {
 
 	textTmpl *gotemplate.Template
 	htmlTmpl *template.Template
+	markdown goldmark.Markdown
 }
 
 func NewDispatcher(database *deldb.DB, sender emailSender, resend config.ResendConfig, baseURL string, resolver *idresolver.Resolver, logger *slog.Logger, dev bool) *Dispatcher {
@@ -176,6 +201,7 @@ func NewDispatcher(database *deldb.DB, sender emailSender, resend config.ResendC
 		interval:  interval,
 		textTmpl:  gotemplate.Must(gotemplate.New("thread-text").Funcs(gotemplate.FuncMap{"wrap": wordwrap}).Parse(threadTextTmpl)),
 		htmlTmpl:  template.Must(template.New("thread-body").Parse(threadBodyHTMLTmpl)),
+		markdown:  newEmailMarkdown(strings.TrimRight(baseURL, "/")),
 	}
 }
 
@@ -236,7 +262,10 @@ func (d *Dispatcher) sendPending(ctx context.Context, recipientDid string, cutof
 	var failed error
 	for _, entity := range order {
 		group := byEntity[entity]
-		slices.SortStableFunc(group, func(a, b *models.Notification) int { return a.Created.Compare(b.Created) })
+		// created is stored to the second, so events that land together keep insert order
+		slices.SortStableFunc(group, func(a, b *models.Notification) int {
+			return cmp.Or(a.Created.Compare(b.Created), cmp.Compare(a.ID, b.ID))
+		})
 
 		mail, err := d.renderThread(ctx, handle, group)
 		if err != nil {
@@ -290,11 +319,17 @@ func (d *Dispatcher) renderThread(ctx context.Context, recipientHandle string, g
 	for _, n := range group {
 		actor := d.handle(ctx, n.ActorDid)
 		phrase := notifPhrase(n)
+		bodyHTML, err := d.renderBody(n.Body)
+		if err != nil {
+			return mail, fmt.Errorf("render body of %s: %w", n.AtUri, err)
+		}
 		events = append(events, threadEvent{
-			IconURL: d.assetsURL + n.Icon() + ".png",
-			Actor:   actor,
-			Phrase:  phrase,
-			Header:  actor + " " + phrase,
+			IconURL:  d.assetsURL + n.Icon() + ".png",
+			Actor:    actor,
+			Phrase:   phrase,
+			Header:   actor + " " + phrase,
+			Body:     indentBody(n.Body),
+			BodyHTML: bodyHTML,
 		})
 	}
 

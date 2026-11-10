@@ -83,6 +83,7 @@ type Notification struct {
 	EntityAt     string // related ticket at-uri (for links); source itself for tickets
 	EntityKind   EntityKind
 	EntityTitle  string
+	Body         string // markdown of the ticket or comment that caused it, empty for state changes and social
 	Read         bool
 	Emailed      bool
 	Created      time.Time

@@ -243,6 +243,30 @@ func TestLiveCreateNotifiesOwnerCollaboratorsAndSubscribers(t *testing.T) {
 	}
 }
 
+func TestNotificationsKeepWhatWasWritten(t *testing.T) {
+	i := newTestIngester(t, fakeBobbin{})
+	mustProcess(t, i,
+		collaboratorFrame(jetstream.CommitOperationCreate, "r1", collabDid),
+		ticketFrame(jetstream.CommitOperationCreate, "r2", "open", editorDid, `"body":{"$type":"org.tangled.markup.markdown","text":"steps to reproduce"},`),
+		commentFrame("c1", "r3", ticketUri, "", otherDid),
+		ticketFrame(jetstream.CommitOperationUpdate, "r4", "closed", editorDid, `"body":{"$type":"org.tangled.markup.markdown","text":"steps to reproduce"},`),
+	)
+
+	for _, c := range []struct {
+		did  string
+		typ  models.NotificationType
+		want string
+	}{
+		{collabDid, models.NotificationTypeIssueCreated, "steps to reproduce"},
+		{editorDid, models.NotificationTypeIssueCommented, "looks good"},
+		{collabDid, models.NotificationTypeIssueClosed, ""},
+	} {
+		if got := byType(t, i, c.did, c.typ).Body; got != c.want {
+			t.Errorf("%s body = %q, want %q", c.typ, got, c.want)
+		}
+	}
+}
+
 func TestLiveCreateOfPullNotifiesOwner(t *testing.T) {
 	i := newTestIngester(t, fakeBobbin{})
 	mustProcess(t, i, ticketFrame(jetstream.CommitOperationCreate, "r1", "open", editorDid, pullExtra))

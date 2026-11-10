@@ -92,6 +92,7 @@ create table if not exists notifications (
 	entity_at text not null default '',
 	entity_kind text not null default '',
 	entity_title text not null default '',
+	body text not null default '',
 	read integer not null default 0,
 	emailed integer not null default 0,
 	created text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
@@ -308,6 +309,14 @@ func runMigrations(conn *sql.Conn, logger *slog.Logger) error {
 			if _, err := tx.Exec(`alter table notification_preferences add column ` + col + ` integer not null default 1`); err != nil && !isColumnExistsErr(err) {
 				return err
 			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+	if err := orm.RunMigration(conn, logger, "notification-body", func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`alter table notifications add column body text not null default ''`); err != nil && !isColumnExistsErr(err) {
+			return err
 		}
 		return nil
 	}); err != nil {
