@@ -218,7 +218,10 @@
 												>
 												<span
 													class="shrink-0 font-mono text-foreground-muted"
-													>{commit.sha.slice(0, 8)}</span
+													>{commit.sha.slice(0, 4)}<span
+														class="max-sm:hidden"
+														>{commit.sha.slice(4, 8)}</span
+													></span
 												>
 											</Button>
 										</li>
