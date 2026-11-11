@@ -190,7 +190,7 @@ struct Residency {
 
 #[derive(Clone)]
 pub struct RepoIndexes {
-    meta_path: PathBuf,
+    knot: RepoDid,
     layout: Layout,
     residency: Arc<Residency>,
     meta: Arc<Mutex<Option<Arc<Mutex<RepoIndex>>>>>,
@@ -203,9 +203,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl RepoIndexes {
-    pub(crate) fn new(meta_path: PathBuf, layout: Layout) -> Self {
+    pub(crate) fn new(knot: RepoDid, layout: Layout) -> Self {
         Self {
-            meta_path,
+            knot,
             layout,
             residency: Arc::default(),
             meta: Arc::default(),
@@ -231,7 +231,9 @@ impl RepoIndexes {
         if let Some(index) = &*meta {
             return Ok(Arc::clone(index));
         }
-        let index = Arc::new(Mutex::new(RepoIndex::load(&Repo::open(&self.meta_path)?)?));
+        let index = Arc::new(Mutex::new(RepoIndex::load(&Repo::open(
+            self.layout.repo_path(&self.knot)?,
+        )?)?));
         *meta = Some(Arc::clone(&index));
         Ok(index)
     }
@@ -274,7 +276,11 @@ impl RepoIndexes {
         self.residency.save_all();
         let meta = lock(&self.meta).clone();
         if let Some(index) = meta
-            && let Err(error) = lock(&index).save(&self.meta_path)
+            && let Err(error) = self
+                .layout
+                .repo_path(&self.knot)
+                .map_err(IndexError::from)
+                .and_then(|path| lock(&index).save(&path))
         {
             tracing::warn!(%error, "Saving the meta repo's indexes failed; the next load catches up");
         }

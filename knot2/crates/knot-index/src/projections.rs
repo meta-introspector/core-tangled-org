@@ -1,16 +1,11 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashSet};
 use std::hash::{Hash, Hasher};
-use std::marker::PhantomData;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
-use knot_cob::{Change, ChangePayload, Checkpoint, CobStore, Evaluate};
-use knot_cobs::{
-    CollaboratorsChange, CollaboratorsCob, Effect, Entry, Grant, GrantChange, GrantList,
-};
-use knot_types::{AccountDid, ChangeId, CobId, OfferedKey, RepoDid, UnixSeconds};
+use knot_types::{AccountDid, OfferedKey, RepoDid, UnixSeconds};
 
-use crate::coverage::{Coverage, CoverageCell, Resolved};
+use crate::coverage::{Coverage, Resolved};
 use crate::error::IndexError;
 use crate::intern::{AccountKey, Interner, RepoKey};
 use crate::{
@@ -36,226 +31,10 @@ impl PublicRepo {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct Provenance {
-    added_by: AccountKey,
-    created_at: UnixSeconds,
-}
-
-impl Provenance {
-    fn admitted(interner: &Interner, grant: &Grant) -> Self {
-        Self {
-            added_by: interner.intern_account(&grant.added_by),
-            created_at: grant.created_at,
-        }
-    }
-
-    fn seeded(interner: &Interner, entry: &Entry) -> Self {
-        Self {
-            added_by: interner.intern_account(&entry.added_by),
-            created_at: entry.created_at,
-        }
-    }
-
-    fn entry(self, interner: &Interner) -> Entry {
-        Entry {
-            added_by: interner.resolve_account(self.added_by),
-            created_at: self.created_at,
-        }
-    }
-}
-
-fn decode_change<P: ChangePayload>(change: &Change) -> Result<P, IndexError> {
-    if change.type_name != P::type_name() {
-        return Err(IndexError::UnexpectedType {
-            change: change.id,
-            expected: P::type_name(),
-            found: change.type_name.clone(),
-        });
-    }
-    P::decode(change.payload()).map_err(|error| IndexError::Decode {
-        change: change.id,
-        type_name: P::type_name(),
-        reason: error.to_string(),
-    })
-}
-
-fn decode_delta<P: ChangePayload>(changes: &[Change]) -> Result<Vec<P>, IndexError> {
-    changes.iter().map(decode_change::<P>).collect()
-}
-
-fn group_by<K: Ord, T>(items: Vec<T>, key: impl Fn(&T) -> K) -> BTreeMap<K, Vec<T>> {
-    items.into_iter().fold(BTreeMap::new(), |mut acc, item| {
-        acc.entry(key(&item)).or_default().push(item);
-        acc
-    })
-}
-
-pub(crate) struct GrantSetProjection<Cob>
-where
-    Cob: Evaluate,
-    Cob::Change: ChangePayload + GrantChange,
-{
-    membership: scc::HashMap<AccountKey, Provenance>,
-    coverage: CoverageCell,
-    tip: Mutex<Option<ChangeId>>,
-    _cob: PhantomData<fn() -> Cob>,
-}
-
-impl<Cob> GrantSetProjection<Cob>
-where
-    Cob: Evaluate,
-    Cob::Change: ChangePayload + GrantChange,
-{
-    pub(crate) fn new() -> Self {
-        Self {
-            membership: scc::HashMap::new(),
-            coverage: CoverageCell::new(Coverage::Warming),
-            tip: Mutex::new(None),
-            _cob: PhantomData,
-        }
-    }
-
-    pub(crate) fn coverage(&self) -> Coverage {
-        self.coverage.get()
-    }
-
-    pub(crate) fn reset(&self) {
-        let mut tip = self
-            .tip
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        self.membership.clear_sync();
-        *tip = None;
-        self.coverage.set(Coverage::Ready);
-    }
-
-    pub(crate) fn holds(&self, interner: &Interner, did: &AccountDid) -> Resolved<bool> {
-        match self.coverage.get() {
-            Coverage::Warming => Resolved::Warming,
-            Coverage::Ready => Resolved::Ready(
-                interner
-                    .account(did)
-                    .is_some_and(|key| self.membership.contains_sync(&key)),
-            ),
-        }
-    }
-
-    fn rows<T>(
-        &self,
-        interner: &Interner,
-        row: impl Fn(AccountDid, Provenance) -> T,
-    ) -> Resolved<Vec<T>> {
-        match self.coverage.get() {
-            Coverage::Warming => Resolved::Warming,
-            Coverage::Ready => {
-                let mut out = BTreeMap::new();
-                self.membership.iter_sync(|&subject, slot| {
-                    let did = interner.resolve_account(subject);
-                    out.insert(did.clone(), row(did, *slot));
-                    true
-                });
-                Resolved::Ready(out.into_values().collect())
-            }
-        }
-    }
-
-    pub(crate) fn entries(&self, interner: &Interner) -> Resolved<Vec<(AccountDid, Entry)>> {
-        self.rows(interner, |did, slot| (did, slot.entry(interner)))
-    }
-
-    pub(crate) fn subjects(&self, interner: &Interner) -> Resolved<Vec<AccountDid>> {
-        self.rows(interner, |did, _| did)
-    }
-
-    pub(crate) fn refresh(
-        &self,
-        interner: &Interner,
-        store: &CobStore,
-        object: CobId,
-    ) -> Result<(), IndexError>
-    where
-        Cob: Checkpoint + Evaluate<State = GrantList>,
-    {
-        let mut tip = self
-            .tip
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        match *tip {
-            None => {
-                let (list, seeded) = store
-                    .materialize::<Cob>(object)
-                    .inspect_err(|_| self.coverage.set(Coverage::Warming))?;
-                self.seed(interner, &list);
-                *tip = Some(seeded);
-            }
-            Some(prev) => {
-                let delta = store
-                    .changes_since::<Cob>(object, Some(prev))
-                    .inspect_err(|_| self.coverage.set(Coverage::Warming))?;
-                let decoded = decode_delta::<Cob::Change>(&delta.changes)
-                    .inspect_err(|_| self.coverage.set(Coverage::Warming))?;
-                self.apply_delta(interner, decoded);
-                *tip = Some(delta.tip);
-            }
-        }
-        self.coverage.set(Coverage::Ready);
-        Ok(())
-    }
-
-    fn seed(&self, interner: &Interner, list: &GrantList) {
-        self.membership.clear_sync();
-        list.entries().for_each(|(subject, entry)| {
-            let _ = self.membership.insert_sync(
-                interner.intern_account(subject),
-                Provenance::seeded(interner, entry),
-            );
-        });
-    }
-
-    fn apply_delta(&self, interner: &Interner, changes: Vec<Cob::Change>) {
-        group_by(changes, |change| change.subject().clone())
-            .into_iter()
-            .for_each(|(did, ops)| {
-                let current = interner
-                    .account(&did)
-                    .and_then(|key| self.membership.read_sync(&key, |_, slot| *slot));
-                let net = ops
-                    .iter()
-                    .fold(current, |slot, change| match change.effect() {
-                        Effect::Admit(grant) => {
-                            slot.or_else(|| Some(Provenance::admitted(interner, grant)))
-                        }
-                        Effect::Noop(_) => slot,
-                        Effect::Revoke(_) => None,
-                    });
-                match net {
-                    Some(slot) => {
-                        *self
-                            .membership
-                            .entry_sync(interner.intern_account(&did))
-                            .or_insert(slot)
-                            .get_mut() = slot;
-                    }
-                    None => {
-                        if let Some(key) = interner.account(&did) {
-                            let _ = self.membership.remove_sync(&key);
-                        }
-                    }
-                }
-            });
-    }
-}
-
-struct RepoGrantList {
-    tip: Option<ChangeId>,
-    entries: BTreeMap<AccountKey, Provenance>,
-}
-
 const REPO_LOCK_STRIPES: usize = 256;
 
 pub(crate) struct CollaboratorsProjection {
-    grant_lists: scc::HashMap<RepoKey, RepoGrantList>,
+    grant_lists: scc::HashMap<RepoKey, BTreeSet<AccountKey>>,
     locks: [Mutex<()>; REPO_LOCK_STRIPES],
 }
 
@@ -267,207 +46,53 @@ impl CollaboratorsProjection {
         }
     }
 
-    fn repo_lock(&self, repo: RepoKey) -> &Mutex<()> {
+    fn repo_lock(&self, repo: RepoKey) -> MutexGuard<'_, ()> {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         repo.hash(&mut hasher);
-        &self.locks[(hasher.finish() % REPO_LOCK_STRIPES as u64) as usize]
+        self.locks[(hasher.finish() % REPO_LOCK_STRIPES as u64) as usize]
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    pub(crate) fn coverage(&self) -> Coverage {
-        Coverage::Ready
+    pub(crate) fn is_materialized(&self, repo: RepoKey) -> bool {
+        self.grant_lists.contains_sync(&repo)
     }
 
-    pub(crate) fn is_materialized(&self, interner: &Interner, repo: &RepoDid) -> bool {
-        interner
-            .repo(repo)
-            .is_some_and(|repo| self.grant_lists.contains_sync(&repo))
-    }
-
-    pub(crate) fn holds(
+    pub(crate) fn read<T>(
         &self,
-        interner: &Interner,
-        repo: &RepoDid,
-        did: &AccountDid,
-    ) -> Resolved<bool> {
-        let Some(repo) = interner.repo(repo) else {
-            return Resolved::Warming;
-        };
-        match self.grant_lists.read_sync(&repo, |_, list| {
-            interner
-                .account(did)
-                .is_some_and(|account| list.entries.contains_key(&account))
-        }) {
-            Some(value) => Resolved::Ready(value),
-            None => Resolved::Warming,
-        }
+        repo: RepoKey,
+        reader: impl FnOnce(&BTreeSet<AccountKey>) -> T,
+    ) -> Option<T> {
+        self.grant_lists
+            .read_sync(&repo, |_, granted| reader(granted))
     }
 
-    fn rows<T>(
-        &self,
-        interner: &Interner,
-        repo: &RepoDid,
-        row: impl Fn(AccountDid, Provenance) -> T,
-    ) -> Resolved<Vec<T>> {
-        let Some(repo) = interner.repo(repo) else {
-            return Resolved::Warming;
-        };
-        match self.grant_lists.read_sync(&repo, |_, list| {
-            list.entries
-                .iter()
-                .map(|(&subject, slot)| {
-                    let did = interner.resolve_account(subject);
-                    (did.clone(), row(did, *slot))
-                })
-                .collect::<BTreeMap<_, _>>()
-                .into_values()
-                .collect()
-        }) {
-            Some(rows) => Resolved::Ready(rows),
-            None => Resolved::Warming,
-        }
-    }
-
-    pub(crate) fn entries(
-        &self,
-        interner: &Interner,
-        repo: &RepoDid,
-    ) -> Resolved<Vec<(AccountDid, Entry)>> {
-        self.rows(interner, repo, |did, slot| (did, slot.entry(interner)))
-    }
-
-    pub(crate) fn subjects(
-        &self,
-        interner: &Interner,
-        repo: &RepoDid,
-    ) -> Resolved<Vec<AccountDid>> {
-        self.rows(interner, repo, |did, _| did)
-    }
-
-    // the roster read sits under the lock, so an older read can't replace a newer one
-    // hosted is checked under the lock too, so a refresh after an evacuation installs nothing
     pub(crate) fn refresh_repo(
         &self,
-        interner: &Interner,
-        store: &CobStore,
         repo: RepoKey,
         hosted: impl FnOnce() -> bool,
+        granted: impl FnOnce() -> Result<BTreeSet<AccountKey>, IndexError>,
     ) -> Result<(), IndexError> {
-        let lock = self.repo_lock(repo);
-        let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _guard = self.repo_lock(repo);
         if !hosted() {
             return Ok(());
         }
-        match crate::Index::sole_cob::<CollaboratorsCob>(store)? {
-            None => {
-                self.install(
-                    repo,
-                    RepoGrantList {
-                        tip: None,
-                        entries: BTreeMap::new(),
-                    },
-                );
+        match granted() {
+            Ok(granted) => {
+                let _ = self.grant_lists.upsert_sync(repo, granted);
                 Ok(())
             }
-            Some(object) => self
-                .materialize_repo(interner, store, repo, object)
-                .inspect_err(|_| self.purge_repo(repo)),
-        }
-    }
-
-    fn materialize_repo(
-        &self,
-        interner: &Interner,
-        store: &CobStore,
-        repo: RepoKey,
-        object: CobId,
-    ) -> Result<(), IndexError> {
-        let prev = self
-            .grant_lists
-            .read_sync(&repo, |_, list| list.tip)
-            .flatten();
-        match prev {
-            None => {
-                let (list, tip) = store.materialize::<CollaboratorsCob>(object)?;
-                let entries = list
-                    .entries()
-                    .map(|(subject, entry)| {
-                        (
-                            interner.intern_account(subject),
-                            Provenance::seeded(interner, entry),
-                        )
-                    })
-                    .collect();
-                self.install(
-                    repo,
-                    RepoGrantList {
-                        tip: Some(tip),
-                        entries,
-                    },
-                );
-            }
-            Some(prev) => {
-                let delta = store.changes_since::<CollaboratorsCob>(object, Some(prev))?;
-                let decoded = decode_delta::<CollaboratorsChange>(&delta.changes)?;
-                let mut occupied =
-                    self.grant_lists
-                        .entry_sync(repo)
-                        .or_insert_with(|| RepoGrantList {
-                            tip: None,
-                            entries: BTreeMap::new(),
-                        });
-                let list = occupied.get_mut();
-                list.entries = decoded
-                    .into_iter()
-                    .fold(std::mem::take(&mut list.entries), |entries, change| {
-                        apply(interner, entries, change)
-                    });
-                list.tip = Some(delta.tip);
+            Err(error) => {
+                let _ = self.grant_lists.remove_sync(&repo);
+                Err(error)
             }
         }
-        Ok(())
     }
 
     pub(crate) fn drop_repo(&self, repo: RepoKey) {
-        let lock = self.repo_lock(repo);
-        let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        self.purge_repo(repo);
-    }
-
-    fn purge_repo(&self, repo: RepoKey) {
+        let _guard = self.repo_lock(repo);
         let _ = self.grant_lists.remove_sync(&repo);
     }
-
-    fn install(&self, repo: RepoKey, list: RepoGrantList) {
-        match self.grant_lists.entry_sync(repo) {
-            scc::hash_map::Entry::Occupied(mut occupied) => {
-                let _ = occupied.insert(list);
-            }
-            scc::hash_map::Entry::Vacant(vacant) => {
-                vacant.insert_entry(list);
-            }
-        }
-    }
-}
-
-fn apply(
-    interner: &Interner,
-    mut entries: BTreeMap<AccountKey, Provenance>,
-    change: CollaboratorsChange,
-) -> BTreeMap<AccountKey, Provenance> {
-    match change.effect() {
-        Effect::Admit(grant) => {
-            entries
-                .entry(interner.intern_account(&grant.subject))
-                .or_insert_with(|| Provenance::admitted(interner, grant));
-        }
-        Effect::Noop(_) => {}
-        Effect::Revoke(subject) => {
-            if let Some(key) = interner.account(subject) {
-                entries.remove(&key);
-            }
-        }
-    }
-    entries
 }
 
 enum Reading {

@@ -107,19 +107,6 @@ impl<H: HttpTransport, C: Clock> knot_pack::DeclarationResolver
     }
 }
 
-struct GrantSweeper<H: HttpTransport, C: Clock>(Arc<XrpcState<H, C>>);
-
-impl<H: HttpTransport, C: Clock> knot_maintenance::GrantSync for GrantSweeper<H, C> {
-    fn sweep(&self, scope: knot_maintenance::GrantScope) {
-        match scope {
-            knot_maintenance::GrantScope::Knot => knot_xrpc::grants::sweep_members(&self.0),
-            knot_maintenance::GrantScope::Repo(repo) => {
-                knot_xrpc::grants::sweep_collaborators(&self.0, &repo)
-            }
-        }
-    }
-}
-
 // nothing else reopens a repo the knot couldn't read, so its collaborators stay locked out
 async fn retry_unreadable(index: Arc<Index>) {
     let mut tick = tokio::time::interval(UNREADABLE_RETRY);
@@ -335,11 +322,11 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     };
     let repos = knot_acl::Repos::new(layout.clone());
     let (index, repo_indexes) =
-        Index::with_config(meta_path.clone(), layout.clone(), index_config).split_repo_indexes();
+        Index::with_config(&knot_did, layout.clone(), index_config).split_repo_indexes();
     let repo_indexes = knot_acl::RepoIndexes::new(repo_indexes);
     let index = Arc::new(index);
     index.rebuild().context("rebuild index from meta-repo")?;
-    tracing::info!(coverage = ?index.coverage(), "index ready");
+    tracing::info!("index ready");
 
     let warm = Arc::clone(&index);
     tokio::task::spawn_blocking(move || warm.warm_collaborators());
@@ -761,8 +748,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     );
     let (maintenance_shutdown, maintenance_task) = maintenance_scheduler
         .map(|scheduler| {
-            let scheduler =
-                scheduler.with_grant_sync(Arc::new(GrantSweeper(Arc::clone(&xrpc_state))));
             let (shutdown, rx) = tokio::sync::watch::channel(false);
             let task = tokio::spawn(scheduler.run(rx));
             tracing::info!(

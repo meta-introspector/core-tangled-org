@@ -20,7 +20,6 @@ jacquard-repo = { workspace = true }
 serde_ipld_dagcbor = { workspace = true }
 tokio = { workspace = true }
 chrono = { workspace = true }
-knot-cobs = { workspace = true }
 knot-record = { workspace = true }
 knot-index = { workspace = true }
 knot-maintenance = { workspace = true }
@@ -33,10 +32,6 @@ divan = { workspace = true }
 
 [[bench]]
 name = "pack"
-harness = false
-
-[[bench]]
-name = "cob"
 harness = false
 
 [[bench]]

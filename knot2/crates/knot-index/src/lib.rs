@@ -24,27 +24,26 @@ pub use leases::{CoveredPairs, LeaseBounds, LeaseRecord, LeaseTtl};
 pub use projections::PublicRepo;
 pub use repo_index::{RepoIndex, RepoIndexes, SocialIndex, chain_address};
 
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::collections::BTreeSet;
+use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use knot_cob::{ChangePayload, CobStore, Evaluate};
 use knot_cob2::Store;
-pub use knot_cobs::Entry;
-use knot_cobs::{BlocklistCob, MembersCob, StoredManifest};
+use knot_cobs::StoredManifest;
 use knot_git::{Layout, Repo};
 use knot_record::manifest::{MANIFEST_RKEY, manifest_collection};
 use knot_types::{
-    AccountDid, ContributionPolicy, Indexer, Indexers, OfferedKey, OwnerDid, RecordAddress,
-    RecordBody, RecordRkey, RepoDid, RepoPolicy, RepoRkey, ServiceDid, UnixSeconds, Visibility,
+    AccountDid, ContributionPolicy, Indexer, Indexers, KnotId, Nsid, OfferedKey, OwnerDid,
+    RecordAddress, RecordBody, RecordRkey, RepoDid, RepoPolicy, RepoRkey, ServiceDid, UnixSeconds,
+    Visibility,
 };
 use tokio::sync::watch;
 
 use generation::Generations;
 use indexer_lists::IndexerLists;
-use intern::{Interner, RepoKey};
+use intern::{AccountKey, Interner, RepoKey};
 use leases::ReadLeases;
-use projections::{CollaboratorsProjection, GrantSetProjection, KeyProjection};
+use projections::{CollaboratorsProjection, KeyProjection};
 use readers::Readers;
 
 pub struct Answer<'a, S> {
@@ -107,14 +106,6 @@ pub(crate) fn changed(generations: &Generations, what: Changed) {
             generations.bump_grant()
         }
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct IndexCoverage {
-    pub members: Coverage,
-    pub blocklist: Coverage,
-    pub collaborators: Coverage,
-    pub keys: Coverage,
 }
 
 macro_rules! account_list {
@@ -415,11 +406,11 @@ impl Default for IndexConfig {
 }
 
 pub struct Index {
-    meta_path: PathBuf,
+    knot: RepoDid,
     layout: Layout,
     interner: Interner,
-    members: GrantSetProjection<MembersCob>,
-    blocklist: GrantSetProjection<BlocklistCob>,
+    members: RwLock<Option<BTreeSet<AccountKey>>>,
+    blocklist: RwLock<Option<BTreeSet<AccountKey>>>,
     declared: declared::DeclaredIndex,
     collaborators: CollaboratorsProjection,
     keys: KeyProjection,
@@ -433,17 +424,17 @@ pub struct Index {
 }
 
 impl Index {
-    pub fn new(meta_path: impl Into<PathBuf>, layout: Layout) -> Self {
-        Self::with_config(meta_path, layout, IndexConfig::default())
+    pub fn new(knot: &KnotId, layout: Layout) -> Self {
+        Self::with_config(knot, layout, IndexConfig::default())
     }
 
-    pub fn with_config(meta_path: impl Into<PathBuf>, layout: Layout, config: IndexConfig) -> Self {
+    pub fn with_config(knot: &KnotId, layout: Layout, config: IndexConfig) -> Self {
         Self {
-            meta_path: meta_path.into(),
+            knot: RepoDid::new(knot.as_str()).expect("KnotId is valid RepoDid"),
             layout,
             interner: Interner::new(),
-            members: GrantSetProjection::new(),
-            blocklist: GrantSetProjection::new(),
+            members: RwLock::new(None),
+            blocklist: RwLock::new(None),
             declared: declared::DeclaredIndex::default(),
             collaborators: CollaboratorsProjection::new(),
             keys: KeyProjection::new(config.key_budget),
@@ -459,7 +450,7 @@ impl Index {
 
     // takes self so nothing holding an `Arc<Index>` can split off the repo indexes
     pub fn split_repo_indexes(self) -> (Self, RepoIndexes) {
-        let repo_indexes = RepoIndexes::new(self.meta_path.clone(), self.layout.clone());
+        let repo_indexes = RepoIndexes::new(self.knot.clone(), self.layout.clone());
         (self, repo_indexes)
     }
 
@@ -567,36 +558,36 @@ impl Index {
             .is_some_and(|repo| self.unreadable.contains_sync(&repo))
     }
 
-    fn sole_cob<E: Evaluate>(store: &CobStore) -> Result<Option<knot_types::CobId>, IndexError> {
-        match store.list::<E>()?.as_slice() {
-            [] => Ok(None),
-            [object] => Ok(Some(*object)),
-            many => Err(IndexError::Ambiguous {
-                type_name: E::Change::type_name(),
-                count: many.len(),
-            }),
-        }
-    }
-
     pub fn refresh_members(&self) -> Result<(), IndexError> {
-        let meta = Repo::open(&self.meta_path)?;
-        let store = CobStore::new(&meta);
-        match Self::sole_cob::<MembersCob>(&store)? {
-            None => self.members.reset(),
-            Some(object) => self.members.refresh(&self.interner, &store, object)?,
-        }
-        changed(&self.generations, Changed::Members);
-        Ok(())
+        self.refresh_knot_grants(
+            &self.members,
+            knot_record::grant::MEMBER_COLLECTION,
+            Changed::Members,
+        )
     }
 
     pub fn refresh_blocklist(&self) -> Result<(), IndexError> {
-        let meta = Repo::open(&self.meta_path)?;
-        let store = CobStore::new(&meta);
-        match Self::sole_cob::<BlocklistCob>(&store)? {
-            None => self.blocklist.reset(),
-            Some(object) => self.blocklist.refresh(&self.interner, &store, object)?,
+        self.refresh_knot_grants(
+            &self.blocklist,
+            knot_record::grant::BLOCK_COLLECTION,
+            Changed::Blocklist,
+        )
+    }
+
+    fn refresh_knot_grants(
+        &self,
+        grants: &RwLock<Option<BTreeSet<AccountKey>>>,
+        collection: &'static str,
+        what: Changed,
+    ) -> Result<(), IndexError> {
+        match self.read_rkey_subjects(&self.knot, collection) {
+            Ok(subjects) => *write(grants) = Some(self.intern_all(&subjects)),
+            Err(error) => {
+                *write(grants) = None;
+                return Err(error);
+            }
         }
-        changed(&self.generations, Changed::Blocklist);
+        changed(&self.generations, what);
         Ok(())
     }
 
@@ -619,7 +610,11 @@ impl Index {
     }
 
     pub fn ensure_collaborators(&self, repo: &RepoDid) -> Result<(), IndexError> {
-        if self.collaborators.is_materialized(&self.interner, repo) {
+        if self
+            .interner
+            .repo(repo)
+            .is_some_and(|key| self.collaborators.is_materialized(key))
+        {
             return Ok(());
         }
         self.refresh_collaborators(repo)
@@ -842,19 +837,82 @@ impl Index {
         repo: &RepoDid,
         repo_key: RepoKey,
     ) -> Result<(), IndexError> {
-        let git = self.layout.open(repo)?;
         #[cfg(test)]
         schedules::checkpoint(schedules::Point::BeforeRosterRefresh);
-        self.collaborators
-            .refresh_repo(&self.interner, &CobStore::new(&git), repo_key, || {
-                self.hosts(repo)
-            })?;
+        self.collaborators.refresh_repo(
+            repo_key,
+            || self.hosts(repo),
+            || {
+                self.read_rkey_subjects(repo, knot_record::grant::COLLABORATOR_COLLECTION)
+                    .map(|subjects| self.intern_all(&subjects))
+            },
+        )?;
         changed(&self.generations, Changed::Collaborators);
         Ok(())
     }
 
+    fn intern_all(&self, subjects: &[AccountDid]) -> BTreeSet<AccountKey> {
+        subjects
+            .iter()
+            .map(|subject| self.interner.intern_account(subject))
+            .collect()
+    }
+
+    fn resolve_all(&self, keys: &BTreeSet<AccountKey>) -> Vec<AccountDid> {
+        sorted(
+            keys.iter()
+                .map(|&key| self.interner.resolve_account(key))
+                .collect(),
+        )
+    }
+
+    fn holds(&self, keys: &BTreeSet<AccountKey>, did: &AccountDid) -> bool {
+        self.interner
+            .account(did)
+            .is_some_and(|key| keys.contains(&key))
+    }
+
+    fn read_rkey_subjects(
+        &self,
+        repo: &RepoDid,
+        collection: &'static str,
+    ) -> Result<Vec<AccountDid>, IndexError> {
+        let collection = Nsid::new_static(collection).expect("A grant collection is an nsid");
+        let git = self.open_git(repo)?;
+        let mut subjects = Vec::new();
+        for (rkey, bytes) in
+            knot_cob2::Store::open(git.git().clone()).records_at_tip(&collection)?
+        {
+            let body =
+                RecordBody::new(bytes).map_err(|error| IndexError::Chain(error.to_string()))?;
+            if body.is_tombstone() {
+                continue;
+            }
+            match AccountDid::new(rkey.as_str()) {
+                Ok(subject) => subjects.push(subject),
+                Err(_) => tracing::warn!(
+                    repo = repo.as_str(),
+                    rkey = rkey.as_str(),
+                    collection = collection.as_str(),
+                    "a grant record with non-DID rkey format found"
+                ),
+            }
+        }
+        Ok(subjects)
+    }
+
+    fn open_git(&self, repo: &RepoDid) -> Result<Repo, IndexError> {
+        Ok(match *repo == self.knot {
+            true => Repo::open(self.layout.repo_path(repo)?)?,
+            false => self.layout.open(repo)?,
+        })
+    }
+
     pub fn effective_member(&self, did: &AccountDid) -> Resolved<bool> {
-        self.members.holds(&self.interner, did)
+        match &*read(&self.members) {
+            Some(members) => Resolved::Ready(self.holds(members, did)),
+            None => Resolved::Warming,
+        }
     }
 
     pub fn member_status<'a>(&self, subject: &'a AccountDid) -> MemberStatus<'a> {
@@ -865,28 +923,35 @@ impl Index {
         }
     }
 
-    pub fn member_entries(&self) -> Resolved<Vec<(AccountDid, Entry)>> {
-        self.members.entries(&self.interner)
-    }
-
     pub fn effective_members(&self) -> Resolved<Vec<AccountDid>> {
-        self.members.subjects(&self.interner)
+        match &*read(&self.members) {
+            Some(members) => Resolved::Ready(self.resolve_all(members)),
+            None => Resolved::Warming,
+        }
     }
 
     pub fn is_blocked(&self, did: &AccountDid) -> Resolved<bool> {
-        self.blocklist.holds(&self.interner, did)
-    }
-
-    pub fn blocklist_entries(&self) -> Resolved<Vec<(AccountDid, Entry)>> {
-        self.blocklist.entries(&self.interner)
+        match &*read(&self.blocklist) {
+            Some(blocked) => Resolved::Ready(self.holds(blocked, did)),
+            None => Resolved::Warming,
+        }
     }
 
     pub fn blocked(&self) -> Resolved<Vec<AccountDid>> {
-        self.blocklist.subjects(&self.interner)
+        match &*read(&self.blocklist) {
+            Some(blocked) => Resolved::Ready(self.resolve_all(blocked)),
+            None => Resolved::Warming,
+        }
     }
 
     pub fn effective_collaborator(&self, repo: &RepoDid, did: &AccountDid) -> Resolved<bool> {
-        self.collaborators.holds(&self.interner, repo, did)
+        self.interner
+            .repo(repo)
+            .and_then(|key| {
+                self.collaborators
+                    .read(key, |granted| self.holds(granted, did))
+            })
+            .map_or(Resolved::Warming, Resolved::Ready)
     }
 
     pub fn collaboration_consent<'a>(
@@ -903,12 +968,14 @@ impl Index {
         }
     }
 
-    pub fn collaborator_entries(&self, repo: &RepoDid) -> Resolved<Vec<(AccountDid, Entry)>> {
-        self.collaborators.entries(&self.interner, repo)
-    }
-
     pub fn effective_collaborators(&self, repo: &RepoDid) -> Resolved<Vec<AccountDid>> {
-        self.collaborators.subjects(&self.interner, repo)
+        self.interner
+            .repo(repo)
+            .and_then(|key| {
+                self.collaborators
+                    .read(key, |granted| self.resolve_all(granted))
+            })
+            .map_or(Resolved::Warming, Resolved::Ready)
     }
 
     // the owner or a collaborator. a ban doesn't come into it because banning someone takes
@@ -1223,15 +1290,6 @@ impl Index {
             .cloned()
             .collect()
     }
-
-    pub fn coverage(&self) -> IndexCoverage {
-        IndexCoverage {
-            members: self.members.coverage(),
-            blocklist: self.blocklist.coverage(),
-            collaborators: self.collaborators.coverage(),
-            keys: self.keys.coverage(self.grant_generation()),
-        }
-    }
 }
 
 pub struct KeySet<'a>(&'a Index);
@@ -1355,4 +1413,13 @@ impl KeySet<'_> {
             .keys
             .all_live(&self.0.interner, pushers.as_slice(), now)
     }
+}
+
+fn read<T>(lock: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
+    lock.read().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn write<T>(lock: &RwLock<T>) -> std::sync::RwLockWriteGuard<'_, T> {
+    lock.write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }

@@ -204,17 +204,14 @@ impl Harness {
         let seed_repo = RepoDid::new("did:plc:squid").expect("seed repo did");
         seed_on_disk(&layout, &seed_repo);
         seed_manifest(
-            &Index::new(meta_path.clone(), layout.clone())
-                .split_repo_indexes()
-                .1,
+            &Index::new(&knot, layout.clone()).split_repo_indexes().1,
             &secrets,
             &knot,
             &admin.did,
             &seed_repo,
         );
 
-        let (index, repo_indexes) =
-            Index::new(meta_path.clone(), layout.clone()).split_repo_indexes();
+        let (index, repo_indexes) = Index::new(&knot, layout.clone()).split_repo_indexes();
         let index = Arc::new(index);
         index.rebuild().expect("rebuild index");
         index.warm_collaborators();
@@ -335,8 +332,7 @@ impl Harness {
         let knot_pubkey = secrets.ensure(&knot)?;
         let knot_service_url = hostname.service_url();
 
-        let (index, repo_indexes) =
-            Index::new(meta_path.clone(), layout.clone()).split_repo_indexes();
+        let (index, repo_indexes) = Index::new(&knot, layout.clone()).split_repo_indexes();
         let index = Arc::new(index);
         index.rebuild()?;
         index.warm_collaborators();

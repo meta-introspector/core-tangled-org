@@ -1,8 +1,6 @@
-use std::collections::BTreeMap;
-
 use crate::chain::ChainError;
 use knot_git::Repo;
-use knot_types::{BranchName, MstKey, RecordBody, RecordBodyError};
+use knot_types::{BranchName, RecordAddress, RecordBody, RecordBodyError, RecordRkey};
 use serde::Serialize;
 
 pub const GIT_REFS_COLLECTION: &str = "org.tangled.git.refs";
@@ -41,7 +39,14 @@ impl RefsRecord {
     }
 }
 
-pub fn desired_record(repo: &Repo) -> Result<BTreeMap<MstKey, RecordBody>, ChainError> {
+pub fn self_address() -> RecordAddress {
+    RecordAddress::new(
+        git_refs_collection(),
+        RecordRkey::new(SELF_RKEY).expect("the refs self key is a valid rkey"),
+    )
+}
+
+pub fn desired_record(repo: &Repo) -> Result<Option<RecordBody>, ChainError> {
     let default_branch = repo.default_branch().unwrap_or_else(|_| {
         BranchName::new(DEFAULT_DEFAULT_BRANCH)
             .expect("the default default branch is a valid branch name")
@@ -65,11 +70,9 @@ pub fn desired_record(repo: &Repo) -> Result<BTreeMap<MstKey, RecordBody>, Chain
                 bytes = len,
                 "the repository's refs are over the record size limit, so it gets no refs record at all"
             );
-            return Ok(BTreeMap::new());
+            return Ok(None);
         }
         Err(error) => return Err(ChainError::Malformed(error.to_string())),
     };
-    let key = MstKey::new(format!("{GIT_REFS_COLLECTION}/{SELF_RKEY}"))
-        .expect("the refs self key fits mst");
-    Ok(BTreeMap::from([(key, body)]))
+    Ok(Some(body))
 }

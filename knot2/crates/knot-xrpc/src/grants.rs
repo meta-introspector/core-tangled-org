@@ -1,147 +1,69 @@
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
-use knot_acl::ReadGrant;
-use knot_git::Repo;
-use knot_index::{Entry, Resolved};
-use knot_record::chain;
+use knot_index::{Index, RepoIndex, chain_address};
 use knot_record::grant::{self, GrantCollection};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{AccountDid, RepoDid};
+use knot_types::{AccountDid, RecordAddress, RecordBody, RecordRkey};
 
-use crate::XrpcState;
+use crate::error::XrpcError;
+use crate::{XrpcState, run_blocking};
 
-#[derive(Debug, thiserror::Error)]
-pub enum SyncError {
-    #[error(transparent)]
-    Chain(#[from] chain::ChainError),
-    #[error(transparent)]
-    Frames(#[from] crate::firehose::UnstampedFrames),
-    #[error("the signing key wouldn't load for a grant sync: {0}")]
-    Key(#[from] knot_secrets::SecretsError),
-}
-
-fn sync_grants_for<H: HttpTransport, C: Clock>(
+/// Grants or revokes `subject` on the knot's own chain; a no-op when the tip already agrees.
+pub(crate) async fn write<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
-    git: &Repo,
-    did: &RepoDid,
-    entries: Resolved<Vec<(AccountDid, Entry)>>,
     collection: GrantCollection,
-) -> Result<usize, SyncError> {
-    let entries = match entries {
-        Resolved::Ready(entries) => entries,
-        Resolved::Warming => {
-            tracing::warn!(
-                surface = collection.surface(),
-                "the projection is warming, so its records stay as they are rather than \
-                 syncing an empty grant list"
-            );
-            return Ok(0);
+    subject: AccountDid,
+    editor: AccountDid,
+    add: bool,
+) -> Result<(), XrpcError> {
+    let refresh = match collection {
+        GrantCollection::Member => Index::refresh_members,
+        GrantCollection::Block => Index::refresh_blocklist,
+        GrantCollection::Collaborator => {
+            unreachable!("collaborators are written through the ledger")
         }
     };
-    let now = state.now();
+    let address = RecordAddress::new(
+        collection.records(),
+        RecordRkey::new(subject.as_str()).map_err(|error| {
+            XrpcError::invalid_request(format!("{subject} isn't a record key: {error}"))
+        })?,
+    );
     let signer = state.secrets.signer(&state.knot_did)?;
-    let records = chain::in_tree(grant::bodies(
-        entries
-            .iter()
-            .map(|(subject, entry)| (subject, entry.created_at)),
-        collection,
-    ));
-    let feed = crate::firehose::feed_of(state, did);
-    let mut emit = feed.emit(did, now);
-    let chunks = futures::executor::block_on(chain::settle(
-        git,
-        did,
-        std::slice::from_ref(&collection.records()),
-        &records,
-        &signer,
-        &mut *emit,
-        now,
-    ))?;
-    emit.finish()?;
-    Ok(chunks.len())
-}
-
-pub(crate) fn sync_members<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    meta: &Repo,
-) -> Result<usize, SyncError> {
-    sync_grants_for(
-        state,
-        meta,
-        &state.knot_repo,
-        state.index.member_entries(),
-        GrantCollection::Member,
-    )
-}
-
-// `leaving` comes off the records before its grant does, since indexers decide who reads from them
-pub(crate) fn sync_collaborators<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    git: &Repo,
-    repo: &RepoDid,
-    leaving: Option<&AccountDid>,
-) -> Result<usize, SyncError> {
-    let entries = state.index.collaborator_entries(repo).map(|entries| {
-        entries
-            .into_iter()
-            .filter(|(subject, _)| Some(subject) != leaving)
-            .collect()
-    });
-    sync_grants_for(state, git, repo, entries, GrantCollection::Collaborator)
-}
-
-pub(crate) fn sync_blocks<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    meta: &Repo,
-) -> Result<usize, SyncError> {
-    sync_grants_for(
-        state,
-        meta,
-        &state.knot_repo,
-        state.index.blocklist_entries(),
-        GrantCollection::Block,
-    )
-}
-
-pub fn sweep_members<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>) {
-    let _guard = state.cob_locks.meta();
-    match state.repos.open_meta(&state.knot_did) {
-        Ok(meta) => noted(sync_members(state, &meta), GrantCollection::Member),
-        Err(error) => tracing::warn!(%error, "the grant sweep couldn't open the members chain"),
-    }
-}
-
-pub fn sweep_collaborators<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    repo: &RepoDid,
-) {
-    let _guard = state.cob_locks.repo(repo);
-    match state.repos.open(&ReadGrant::internal(repo.clone())) {
-        Ok(git) => noted(
-            sync_collaborators(state, &git, repo, None),
-            GrantCollection::Collaborator,
-        ),
-        Err(error) => tracing::warn!(
-            repo = repo.as_str(),
-            %error,
-            "the grant sweep couldn't open a collaborator chain"
-        ),
-    }
-}
-
-pub(crate) fn noted(outcome: Result<usize, SyncError>, collection: GrantCollection) {
-    match outcome {
-        Ok(0) => {}
-        Ok(commits) => tracing::info!(
-            commits,
-            surface = collection.surface(),
-            "grant records synced"
-        ),
-        Err(error) => tracing::warn!(
-            %error,
-            surface = collection.surface(),
-            "grant records wouldn't sync, the grant list stays put, and a later grant write, \
-             sweep, or restart retries"
-        ),
-    }
+    let state = Arc::clone(state);
+    run_blocking(move || {
+        let _guard = state.cob_locks.meta();
+        {
+            let handle = state.repo_indexes.meta()?;
+            let mut guard = handle.lock().unwrap_or_else(PoisonError::into_inner);
+            let RepoIndex { store, mst, .. } = &mut *guard;
+            let address = chain_address(&address);
+            let tip = store
+                .record_bytes_at_tip(&address)?
+                .map(RecordBody::new)
+                .transpose()?;
+            if tip.as_ref().is_some_and(|tip| !tip.is_tombstone()) != add {
+                let now = state.now();
+                let body = match add {
+                    true => grant::record_body(collection, now, Some(&editor))
+                        .map_err(XrpcError::internal)?,
+                    false => RecordBody::tombstone(Some(&editor)),
+                };
+                let mut tx = futures::executor::block_on(store.begin(mst))?;
+                tx.put_bytes(address, tip.map(|tip| tip.cid().cid()), body.as_bytes())?;
+                let feed = crate::firehose::feed_of(&state, &state.knot_repo);
+                let mut emit = feed.emit(&state.knot_repo, now);
+                let committed = futures::executor::block_on(tx.commit(
+                    &(&state.knot_repo).into(),
+                    &knot_record::CommitSigner::new(&signer),
+                    |prev| knot_record::chain::Emit::rev(&mut *emit, prev),
+                    &crate::out::datetime_of(now),
+                ))?;
+                crate::firehose::publish_commit(emit, &state.knot_repo, &committed);
+            }
+        }
+        refresh(&state.index)?;
+        Ok(())
+    })
+    .await
 }

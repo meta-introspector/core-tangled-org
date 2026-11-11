@@ -5235,7 +5235,6 @@ dependencies = [
  "jacquard-repo",
  "knot-cob",
  "knot-cob2",
- "knot-cobs",
  "knot-git",
  "knot-index",
  "knot-maintenance",

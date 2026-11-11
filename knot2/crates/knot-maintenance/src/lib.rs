@@ -20,10 +20,7 @@ mod scheduler;
 mod test_support;
 
 pub use midx::MidxStatus;
-pub use scheduler::{
-    AttachmentRoots, GrantScope, GrantSync, LfsGc, MaintenanceHandle, PushBytes, RepoSource,
-    Scheduler,
-};
+pub use scheduler::{AttachmentRoots, LfsGc, MaintenanceHandle, PushBytes, RepoSource, Scheduler};
 
 pub const MIN_REFLOG_RETENTION_SECS: i64 = 30 * 24 * 60 * 60;
 

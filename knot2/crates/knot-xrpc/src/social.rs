@@ -868,7 +868,7 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
                 .transpose()?,
             None => None,
         };
-        self.commit(tx, address, || {
+        self.commit(tx, || {
             social.put(address, old.as_ref(), &body);
             self.state.index.record_written(self.repo(), address, &body);
         })
@@ -887,59 +887,24 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
                 knot_cob2::Error::Mismatch { at, .. } => moved(self.repo(), address, at),
                 err => err.into(),
             })?;
-        self.commit(tx, address, || {})
+        self.commit(tx, || {})
     }
 
     fn commit(
         &self,
         tx: knot_cob2::Tx<'_>,
-        address: &RecordAddress,
         on_commit: impl FnOnce(),
     ) -> Result<CommitHead, XrpcError> {
-        let did = jacquard_common::types::did::Did::new_owned(self.repo().as_str())
-            .map_err(|error| XrpcError::internal(error.to_string()))?;
         let feed = crate::firehose::feed_of(self.state, self.repo());
         let mut emit = feed.emit(self.repo(), self.now);
         let committed = futures::executor::block_on(tx.commit(
-            &did,
+            &self.repo().into(),
             &knot_record::CommitSigner::new(self.signer),
             |prev| chain::Emit::rev(&mut *emit, prev),
             &crate::out::datetime_of(self.now),
         ))?;
         on_commit();
-        let blocks = futures::executor::block_on(committed.firehose_blocks())?;
-        let key = address.mst_key();
-        let chunk = chain::CommitChunk {
-            commit: committed.commit.to_vec(),
-            rev: committed.rev.clone(),
-            prev_rev: committed.since.clone(),
-            data: committed.data,
-            prev_data: committed.prev_data,
-            ops: committed
-                .ops
-                .iter()
-                .filter_map(|op| match (op.prev, op.cid) {
-                    (None, Some(cid)) => Some(chain::Op::Create {
-                        key: key.clone(),
-                        cid,
-                    }),
-                    (Some(prev), Some(cid)) => Some(chain::Op::Update {
-                        key: key.clone(),
-                        cid,
-                        prev,
-                    }),
-                    (Some(prev), None) => Some(chain::Op::Delete {
-                        key: key.clone(),
-                        prev,
-                    }),
-                    (None, None) => None,
-                })
-                .collect(),
-            blocks,
-        };
-        let frame = chain::Emit::frame(&*emit, &chunk);
-        chain::Emit::committed(&mut *emit, &chunk, frame);
-        emit.finish()?;
+        crate::firehose::publish_commit(emit, self.repo(), &committed);
         Ok(CommitHead {
             cid: committed.cid.into(),
             rev: committed.rev,
@@ -1054,37 +1019,6 @@ where
         work(&ledger, &cx)
     })
     .await
-}
-
-pub(crate) fn erase_indexers_of_leaving_collaborator<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    git: &Repo,
-    grant: &ReadGrant,
-    signer: &dyn Signer,
-    revocation: &crate::collaborators::Revocation,
-    now: UnixSeconds,
-) -> Result<(), XrpcError> {
-    let repo = grant.repo();
-    if ready(state.index.visibility_of(repo), "manifest")? != Some(Visibility::Private) {
-        return Ok(());
-    }
-    let index = state.repo_indexes.of(grant)?;
-    let ledger = Ledger {
-        state,
-        git,
-        grant,
-        index: &index,
-        signer,
-        now,
-    };
-    // the removal already needs owner or knot authority, ban cascades included
-    let permission = ContributionPermission::new(
-        Blocked::No,
-        RepoRole::Owner,
-        ContributionPolicy::Collaborators,
-    );
-    let cx = WriteContext::new(revocation.actor(), repo, permission);
-    indexers::erase_indexers_by(&ledger, &cx, revocation.subject())
 }
 
 async fn on_repo<H, C, T, F>(
@@ -1965,22 +1899,16 @@ async fn grant_open<H: HttpTransport, C: Clock>(
             collection.as_str()
         ))
     })?;
-    match collection.as_str() {
-        knot_record::grant::MEMBER_COLLECTION => {
-            let actor = knot_grant_actor(state, headers, method, &repo, &collection).await?;
+    if grant == knot_record::grant::GrantCollection::Collaborator {
+        let session = session(state, headers, method, repo).await?;
+        return collaborator_write(state, session, subject, true).await;
+    }
+    let actor = knot_grant_actor(state, headers, method, &repo, &collection).await?;
+    match grant {
+        knot_record::grant::GrantCollection::Member => {
             crate::members::member_add(state, &actor, subject).await
         }
-        knot_record::grant::BLOCK_COLLECTION => {
-            let actor = knot_grant_actor(state, headers, method, &repo, &collection).await?;
-            crate::blocklist::block_add(state, &actor, subject).await
-        }
-        _ => {
-            let authed = state
-                .authenticate_write_for_repo(headers, method, &repo)
-                .await?;
-            let (actor, viewer) = crate::actor_and_viewer(authed);
-            crate::collaborators::collaborator_add(state, &actor, &viewer, &repo, subject).await
-        }
+        _ => crate::blocklist::block_add(state, &actor, subject).await,
     }?;
     Ok(crate::ok_empty())
 }
@@ -2002,24 +1930,111 @@ async fn grant_erase<H: HttpTransport, C: Clock>(
         return Err(no_swap_commit());
     }
     let subject = grant_subject(&collection, Some(rkey))?;
-    match collection.as_str() {
-        knot_record::grant::MEMBER_COLLECTION => {
-            let actor = knot_grant_actor(state, headers, method, &repo, &collection).await?;
+    let grant = grant_of(&collection).ok_or_else(|| rejected_collection(&collection))?;
+    if grant == knot_record::grant::GrantCollection::Collaborator {
+        let session = session(state, headers, method, repo).await?;
+        return collaborator_write(state, session, subject, false).await;
+    }
+    let actor = knot_grant_actor(state, headers, method, &repo, &collection).await?;
+    match grant {
+        knot_record::grant::GrantCollection::Member => {
             crate::members::member_remove(state, &actor, subject).await
         }
-        knot_record::grant::BLOCK_COLLECTION => {
-            let actor = knot_grant_actor(state, headers, method, &repo, &collection).await?;
-            crate::blocklist::block_remove(state, &actor, subject).await
-        }
-        _ => {
-            let authed = state
-                .authenticate_write_for_repo(headers, method, &repo)
-                .await?;
-            let (actor, viewer) = crate::actor_and_viewer(authed);
-            crate::collaborators::collaborator_remove(state, &actor, &viewer, &repo, subject).await
-        }
+        _ => crate::blocklist::block_remove(state, &actor, subject).await,
     }?;
     Ok(crate::ok_empty())
+}
+
+/// The owner alone manages collaborators; a no-op when the tip already agrees.
+async fn collaborator_write<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    session: Session,
+    subject: AccountDid,
+    add: bool,
+) -> Result<Response, XrpcError> {
+    if !Opening::Ownership.decide(session.permission).is_allowed() {
+        return Err(XrpcError::forbidden(
+            "only repository owner may manage collaborators",
+        ));
+    }
+    match state.index.owner_of(session.repo()) {
+        Resolved::Ready(Some(owner)) if owner.is(&subject) => return Ok(crate::ok_empty()),
+        Resolved::Ready(_) => {}
+        Resolved::Warming => return Err(crate::reads::warming()),
+    }
+    let collection = knot_record::grant::GrantCollection::Collaborator;
+    let address = RecordAddress::new(
+        collection.records(),
+        RecordRkey::new(subject.as_str()).map_err(|error| {
+            XrpcError::invalid_request(format!("{subject} isn't a record key: {error}"))
+        })?,
+    );
+    let body = add
+        .then(|| knot_record::grant::record_body(collection, session.now, Some(&session.actor)))
+        .transpose()
+        .map_err(XrpcError::internal)?;
+    in_ledger(state, session, move |ledger, cx| {
+        let index = &ledger.state.index;
+        match &body {
+            Some(_) => match index.is_blocked(&subject) {
+                Resolved::Ready(false) => {}
+                Resolved::Ready(true) => {
+                    return Err(XrpcError::forbidden(
+                        "that account is banned from this knot, so it can't be a collaborator",
+                    ));
+                }
+                Resolved::Warming => return Err(crate::reads::warming_for("blocklist")),
+            },
+            None => {
+                index.ensure_collaborators(ledger.repo())?;
+                if ready(index.visibility_of(ledger.repo()), "manifest")?
+                    == Some(Visibility::Private)
+                {
+                    // the removal already needs owner or knot authority, ban cascades included
+                    let permission = ContributionPermission::new(
+                        Blocked::No,
+                        RepoRole::Owner,
+                        ContributionPolicy::Collaborators,
+                    );
+                    let owner_cx = WriteContext::new(cx.actor(), ledger.repo(), permission);
+                    indexers::erase_indexers_by(ledger, &owner_cx, &subject)?;
+                }
+            }
+        }
+        let doing = match (record_at(ledger, &address)?, &body) {
+            (Some(tip), Some(body)) if tip.is_tombstone() => Doing::Edit {
+                from: tip.cid(),
+                body,
+            },
+            (None, Some(body)) => Doing::Open { body },
+            (Some(tip), None) if !tip.is_tombstone() => Doing::Erase { from: tip.cid() },
+            _ => return Ok(()),
+        };
+        ledger.write(cx, &address, Opening::Ownership, doing)?;
+        Ok(index.refresh_collaborators(ledger.repo())?)
+    })
+    .await?;
+    Ok(crate::ok_empty())
+}
+
+pub(crate) async fn remove_banned_collaborator<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    repo: RepoDid,
+    subject: AccountDid,
+) -> Result<(), XrpcError> {
+    let session = Session {
+        actor: AccountDid::new(state.knot_did.as_str()).expect("the knot has a DID"),
+        grant: ReadGrant::internal(repo),
+        permission: ContributionPermission::new(
+            Blocked::No,
+            RepoRole::Owner,
+            ContributionPolicy::Collaborators,
+        ),
+        now: state.now(),
+    };
+    collaborator_write(state, session, subject, false)
+        .await
+        .map(drop)
 }
 
 // the legacy shared secret acts as the service owner with no token. that can't make a viewer

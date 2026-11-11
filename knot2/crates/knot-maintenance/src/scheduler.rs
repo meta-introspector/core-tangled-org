@@ -41,15 +41,6 @@ pub trait AttachmentRoots: Send + Sync {
         repo: &RepoDid,
     ) -> Result<HashSet<knot_lfs::LfsOid>, knot_lfs::RootsDenied>;
 }
-pub enum GrantScope {
-    Knot,
-    Repo(RepoDid),
-}
-
-pub trait GrantSync: Send + Sync + 'static {
-    fn sweep(&self, scope: GrantScope);
-}
-
 const MIN_ATTACHMENT_GRACE: std::time::Duration = std::time::Duration::from_secs(60);
 
 fn attachment_grace(configured: std::time::Duration) -> std::time::Duration {
@@ -102,7 +93,6 @@ pub struct Scheduler<C> {
     interval: Duration,
     triggers: mpsc::Receiver<RepoDid>,
     lfs: LfsGc,
-    grants: Option<Arc<dyn GrantSync>>,
 }
 
 impl<C: Clock> Scheduler<C> {
@@ -128,14 +118,8 @@ impl<C: Clock> Scheduler<C> {
             interval,
             triggers,
             lfs,
-            grants: None,
         };
         (scheduler, handle)
-    }
-
-    pub fn with_grant_sync(mut self, grants: Arc<dyn GrantSync>) -> Self {
-        self.grants = Some(grants);
-        self
     }
 
     pub fn with_attachment_roots(mut self, roots: Arc<dyn AttachmentRoots>) -> Self {
@@ -288,22 +272,11 @@ impl<C: Clock> Scheduler<C> {
     }
 
     async fn sweep_all(&self, shutdown: &watch::Receiver<bool>) {
-        self.sync_grants(GrantScope::Knot).await;
         for repo in self.source.repos() {
             if *shutdown.borrow() {
                 return;
             }
-            self.sync_grants(GrantScope::Repo(repo.clone())).await;
             self.maintain_one(repo).await;
-        }
-    }
-
-    async fn sync_grants(&self, scope: GrantScope) {
-        let Some(grants) = self.grants.clone() else {
-            return;
-        };
-        if let Err(join) = tokio::task::spawn_blocking(move || grants.sweep(scope)).await {
-            tracing::error!(%join, "a grant sync task panicked");
         }
     }
 
