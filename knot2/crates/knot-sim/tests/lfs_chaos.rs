@@ -4,17 +4,11 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{Registration, RegistryChange, RepoRef, RepoRegistryCob, deregister_repo};
-use knot_git::{Layout, Repo};
+use knot_git::Layout;
 use knot_lfs::{ClaimedSize, DiskStore, LfsOid, LfsStore, LfsStorePath, Pool};
-use knot_runtime::OsEntropy;
-use knot_secrets::{MasterKey, SealedStore};
-use knot_types::{KnotId, OwnerDid, RepoDid, RepoName, RepoRkey, UnixSeconds};
+use knot_types::{KnotId, RepoDid};
 
 const REPO_DID: &str = "did:plc:squid";
-const REPO_NAME: &str = "anemone";
-const OWNER_DID: &str = "did:plc:nel";
 const KNOT_DID: &str = "did:web:nel.pet";
 const MEDIA: &[u8] = b"\xff\x00media that mustn't outlive its repo";
 const GRACE: Duration = Duration::from_secs(86_400);
@@ -28,58 +22,27 @@ fn knot() -> KnotId {
     KnotId::new(KNOT_DID).unwrap()
 }
 
-fn master() -> MasterKey {
-    MasterKey::new([7u8; 32]).unwrap()
-}
-
 fn media_oid() -> LfsOid {
     LfsOid::from_digest(knot_types::Sha256Digest::hash(MEDIA))
 }
 
 struct Paths {
-    meta: PathBuf,
     scan: PathBuf,
     store: PathBuf,
-    keys: PathBuf,
 }
 
 impl Paths {
     fn under(root: &Path) -> Self {
         Self {
-            meta: root.join("meta"),
             scan: root.join("repos"),
             store: root.join("lfs"),
-            keys: root.join("keys.sealed"),
         }
     }
 }
 
 fn build_fixture(root: &Path) -> Paths {
     let paths = Paths::under(root);
-    Repo::create(&paths.meta).unwrap();
     Layout::new(&paths.scan).create(&did()).unwrap();
-
-    let secrets = SealedStore::open(&paths.keys, &master(), Box::new(OsEntropy)).unwrap();
-    secrets.ensure(&knot()).unwrap();
-    let signer = secrets.signer(&knot()).unwrap();
-    let meta = Repo::open(&paths.meta).unwrap();
-    CobStore::new(&meta)
-        .create(
-            &CobHome::from(&knot()),
-            &RegistryChange::Register(Registration::new(
-                OwnerDid::new(OWNER_DID).unwrap(),
-                RepoRkey::new(REPO_NAME).unwrap(),
-                RepoName::new(REPO_NAME).unwrap(),
-                did(),
-                UnixSeconds::new(1),
-                knot_types::ContributionPolicy::default(),
-                knot_types::Visibility::default(),
-                None,
-            )),
-            &signer,
-            UnixSeconds::new(1),
-        )
-        .unwrap();
 
     std::fs::create_dir_all(&paths.store).unwrap();
     let store = DiskStore::open(LfsStorePath::new(&paths.store)).unwrap();
@@ -111,10 +74,8 @@ fn spawn_worker(paths: &Paths) -> std::process::Child {
         "chaos_delete_worker",
         &[
             ("KNOT_CHAOS_ROLE", "delete"),
-            ("KNOT_CHAOS_META", paths.meta.to_str().unwrap()),
             ("KNOT_CHAOS_SCAN", paths.scan.to_str().unwrap()),
             ("KNOT_CHAOS_STORE", paths.store.to_str().unwrap()),
-            ("KNOT_CHAOS_KEYS", paths.keys.to_str().unwrap()),
         ],
     )
 }
@@ -124,29 +85,6 @@ fn chaos_delete_worker() {
     if std::env::var("KNOT_CHAOS_ROLE").as_deref() != Ok("delete") {
         return;
     }
-    let meta = Repo::open(std::env::var("KNOT_CHAOS_META").unwrap()).unwrap();
-    let store = CobStore::new(&meta);
-    let secrets = SealedStore::open(
-        std::env::var("KNOT_CHAOS_KEYS").unwrap(),
-        &master(),
-        Box::new(OsEntropy),
-    )
-    .unwrap();
-    let signer = secrets.signer(&knot()).unwrap();
-    let object = store.list::<RepoRegistryCob>().unwrap()[0];
-    deregister_repo(
-        &store,
-        &CobHome::from(&knot()),
-        object,
-        RepoRef {
-            owner: OwnerDid::new(OWNER_DID).unwrap(),
-            rkey: RepoRkey::new(REPO_NAME).unwrap(),
-        },
-        did(),
-        &signer,
-        UnixSeconds::new(2),
-    )
-    .unwrap();
     Layout::new(std::env::var("KNOT_CHAOS_SCAN").unwrap())
         .remove(&did())
         .unwrap();
@@ -185,16 +123,8 @@ fn kill9_between_delete_steps_never_strands_the_store_prefix() {
             let _ = child.kill();
             child.wait().unwrap();
 
-            let index = knot_index::Index::new(paths.meta.clone(), Layout::new(&paths.scan));
-            index.rebuild().unwrap_or_else(|error| {
-                panic!("trial {trial}: registry must rebuild after a killed delete: {error}")
-            });
-            assert_eq!(
-                index.coverage().registry,
-                knot_index::Coverage::Ready,
-                "trial {trial}: a rebuilt projection is ready"
-            );
-            let hosted: HashSet<RepoDid> = index.hosted_repos().into_iter().collect();
+            let index = knot_index::Index::new(&knot(), Layout::new(&paths.scan));
+            let hosted: HashSet<RepoDid> = index.hosted_repos().unwrap().into_iter().collect();
             let registered = hosted.contains(&did());
 
             let store = DiskStore::open(LfsStorePath::new(&paths.store)).unwrap();
@@ -220,10 +150,10 @@ fn kill9_between_delete_steps_never_strands_the_store_prefix() {
 
     assert!(
         outcomes.iter().any(|registered| *registered),
-        "some trial must die before the deregister lands, or the chaos window never opened"
+        "some trial must die before the repo directory is removed, or the chaos window never opened"
     );
     assert!(
         outcomes.iter().any(|registered| !registered),
-        "some trial must land the deregister, or the kill delays are all too short"
+        "some trial must remove the repo directory, or the kill delays are all too short"
     );
 }

@@ -5,8 +5,8 @@ use common::{
     sh_git,
 };
 use knot_events::{EventCursor, ReplayBounds, ReplayBytes, ReplayEvents};
-use knot_record::{chain, git_refs};
-use knot_types::{Did, KnotServiceUrl, RepoDid, RepoName, UnixSeconds};
+use knot_record::git_refs;
+use knot_types::{Did, KnotServiceUrl, RepoDid, RepoName};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -323,19 +323,20 @@ async fn the_boot_pass_catches_up_refs_that_moved_without_a_record() {
         "recovery closes with a #sync frame"
     );
 
-    let settled = chain::tip(&world.layout.open(&did).unwrap())
-        .unwrap()
-        .unwrap();
+    let tip = |world: &World| {
+        knot_cob2::Store::open(world.layout.open(&did).unwrap().git().clone())
+            .tip()
+            .unwrap()
+            .unwrap()
+    };
+    let settled = tip(&world);
     let state = std::sync::Arc::clone(&world.state);
     tokio::task::spawn_blocking(move || knot_xrpc::materialize::enable_surfaces(&state))
         .await
         .unwrap();
     assert_eq!(
-        chain::tip(&world.layout.open(&did).unwrap())
-            .unwrap()
-            .unwrap()
-            .git,
-        settled.git,
+        tip(&world),
+        settled,
         "a second boot without drift doesn't move the tip"
     );
 }
@@ -343,7 +344,7 @@ async fn the_boot_pass_catches_up_refs_that_moved_without_a_record() {
 #[tokio::test]
 async fn created_fork_serves_its_upstream_refs_at_birth() {
     let world = World::administered();
-    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
+    world.add_member(&owner(), &owner(), knot_types::UnixSeconds::new(1));
     let (source_did, _bare, work) = empty_repo(&world, &RepoName::new("anchorage").unwrap());
     seed(work.path(), b"base\n");
     sh_git(work.path(), &["tag", "v1"]);
@@ -410,7 +411,7 @@ async fn created_fork_serves_its_upstream_refs_at_birth() {
 #[tokio::test]
 async fn create_repo_writes_its_manifest_into_the_repo_account() {
     let world = World::new();
-    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
+    world.add_member(&owner(), &owner(), knot_types::UnixSeconds::new(1));
     let (status, created) = common::post_authed(
         &world,
         &common::nsid("org.tangled.repo.createRepo"),

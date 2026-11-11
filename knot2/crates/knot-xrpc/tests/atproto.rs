@@ -97,7 +97,13 @@ async fn cold_loaded_tree(car: &[u8]) -> Mst<MemoryBlockStore> {
 
 async fn root_data_of(world: &World) -> Cid {
     let meta = Repo::open(&world.state.meta_path).unwrap();
-    knot_record::chain::tip(&meta).unwrap().unwrap().data
+    let store = knot_cob2::Store::open(meta.git().clone());
+    let tip = store
+        .signed_commit_bytes(store.tip().unwrap().unwrap())
+        .unwrap();
+    *jacquard_repo::commit::Commit::<String>::from_cbor(&tip)
+        .unwrap()
+        .data()
 }
 
 type Ws =
@@ -318,30 +324,29 @@ async fn a_removal_takes_the_record_off_the_surface() {
     let world = published_world();
     let knot = knot_repo(&world);
     let collection = fixture_collection();
-    world.publish_meta(
-        &[DidRkey::new("did:plc:whelk").unwrap()],
-        UnixSeconds::new(1_200),
-    );
+    world.retract(&knot, &RecordRkey::new("did:plc:limpet").unwrap());
     let listed = get_json(
         &world,
         &format!("/xrpc/com.atproto.repo.listRecords?repo={knot}&collection={collection}"),
     )
     .await;
     assert_eq!(
-        listed["records"][0]["uri"],
+        listed["records"][0]["value"]["$type"], "org.tangled.cob.tombstone",
+        "the retracted record is tombstoned"
+    );
+    assert_eq!(
+        listed["records"][1]["uri"],
         format!("at://{knot}/{collection}/did:plc:whelk"),
-        "the record the sync left out is gone, and whelk is the only row left"
     );
 }
 
 #[tokio::test]
-async fn hosted_repositories_read_over_com_atproto_until_a_chain_exists() {
+async fn hosted_repositories_read_over_com_atproto() {
     let world = World::new();
     let collection = fixture_collection();
-    let (repo, bare, _kept) = common::empty_repo(&world, &RepoName::new("squid").unwrap());
+    let (repo, _bare, _kept) = common::empty_repo(&world, &RepoName::new("squid").unwrap());
     world.publish(
         &repo,
-        std::path::Path::new(&bare),
         &[RecordRkey::new("did:plc:limpet").unwrap()],
         UnixSeconds::new(1_000),
     );
@@ -366,34 +371,6 @@ async fn hosted_repositories_read_over_com_atproto_until_a_chain_exists() {
             .iter()
             .any(|row| row["did"] == repo.as_str()),
         "a repo with a chain is listed"
-    );
-
-    let (lonely, _name, _kept) = common::empty_repo(&world, &RepoName::new("lonely").unwrap());
-    let did = percent_encode(lonely.as_str());
-    let (_, error) = error_of(
-        &world,
-        &format!("/xrpc/com.atproto.sync.getLatestCommit?did={did}"),
-    )
-    .await;
-    assert_eq!(error["error"], "RepoNotFound");
-    let repos = get_json(&world, "/xrpc/com.atproto.sync.listRepos").await;
-    assert!(
-        !repos["repos"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|row| row["did"] == lonely.as_str()),
-        "a registered repo with no chain has no head to name"
-    );
-    let described = get_json(
-        &world,
-        &format!("/xrpc/com.atproto.sync.getRepoStatus?did={did}"),
-    )
-    .await;
-    assert_eq!(described["active"], true);
-    assert!(
-        described.get("rev").is_none(),
-        "a repo with no chain carries no rev rather than a null one"
     );
 }
 
@@ -459,7 +436,7 @@ async fn an_evicted_cursor_answers_an_out_of_cursor_info_frame() {
 #[tokio::test]
 async fn account_creation_announces_identity_account_and_an_empty_commit() {
     let world = World::administered();
-    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
+    world.add_member(&owner(), &owner(), knot_types::UnixSeconds::new(1));
     let addr = common::serve(&world).await;
     let (mut ws, _response) = tokio_tungstenite::connect_async(format!(
         "ws://{addr}/xrpc/com.atproto.sync.subscribeRepos"
@@ -497,8 +474,8 @@ async fn account_creation_announces_identity_account_and_an_empty_commit() {
     assert_eq!(payload.repo, repo_did);
     assert_eq!(
         payload.ops.len(),
-        0,
-        "a fresh account's first commit is empty"
+        1,
+        "a fresh account's first commit is its refs record"
     );
     assert!(
         identity_seq < account_seq && account_seq < payload.seq,

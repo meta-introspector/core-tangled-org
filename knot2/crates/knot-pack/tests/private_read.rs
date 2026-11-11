@@ -10,9 +10,10 @@ use knot_acl::{ReadGrant, Viewer};
 use knot_edge::EarlyData;
 use knot_git::Layout;
 use knot_pack::{
-    EdgeConfig, PackError, ReadAuthenticator, RepoLookup, RepoResolver, RepoTarget, SocketPeer,
+    DeclarationResolver, EdgeConfig, PackError, ReadAuthenticator, RepoLookup, RepoResolver,
+    RepoTarget, SocketPeer,
 };
-use knot_types::{AccountDid, RepoDid, UnixSeconds};
+use knot_types::{AccountDid, ClonePath, OwnerRef, RepoDid, UnixSeconds};
 use tower::ServiceExt;
 
 mod common;
@@ -53,6 +54,33 @@ impl ReadAuthenticator for Tokens {
     }
 }
 
+struct Declarations;
+
+impl DeclarationResolver for Declarations {
+    fn resolve(
+        &self,
+        owner: OwnerRef,
+        path: ClonePath,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<RepoDid>> + Send + '_>> {
+        let found = match owner {
+            OwnerRef::Did(owner) if owner.as_str() == "did:plc:nel" => {
+                match path
+                    .rkeys()
+                    .next()
+                    .map(|rkey| rkey.as_str().to_owned())
+                    .as_deref()
+                {
+                    Some("hidden") => Some(did("did:plc:hidden")),
+                    Some("open") => Some(did("did:plc:open")),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        Box::pin(std::future::ready(found))
+    }
+}
+
 struct Stand {
     router: Router,
     _scan: tempfile::TempDir,
@@ -81,14 +109,8 @@ async fn stand() -> Stand {
     }
     let resolver: Arc<dyn RepoResolver> =
         Arc::new(|target: &RepoTarget, viewer: &Viewer| -> RepoLookup {
-            let (repo, public) = match target {
-                RepoTarget::Did(repo) => (repo.clone(), repo.as_str() == "did:plc:open"),
-                RepoTarget::OwnerPath(_, path) => match path.rkeys().next().unwrap().as_str() {
-                    "hidden" => (did("did:plc:hidden"), false),
-                    "open" => (did("did:plc:open"), true),
-                    _ => return RepoLookup::Unhosted,
-                },
-            };
+            let RepoTarget::Did(repo) = target;
+            let (repo, public) = (repo.clone(), repo.as_str() == "did:plc:open");
             let exists = matches!(repo.as_str(), "did:plc:hidden" | "did:plc:open");
             let readable = public
                 || viewer
@@ -101,6 +123,7 @@ async fn stand() -> Stand {
         });
     let (write_routes, advertisement) = knot_pack::edge_routes(EdgeConfig {
         authenticator: Some(Arc::new(Tokens)),
+        declaration_resolver: Some(Arc::new(Declarations)),
         ..EdgeConfig::serving(
             knot_acl::Repos::new(layout),
             resolver,

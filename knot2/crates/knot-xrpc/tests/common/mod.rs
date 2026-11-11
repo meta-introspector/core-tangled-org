@@ -196,14 +196,10 @@ use k256::ecdsa::SigningKey;
 use tower::ServiceExt;
 
 use knot_atproto::Atproto;
-use knot_cob::{ChangePayload, CobHome, CobStore, Evaluate};
-use knot_cobs::{
-    BlocklistChange, BlocklistCob, CollaboratorsChange, CollaboratorsCob, Grant, MembersChange,
-    MembersCob, Policy, Registration, RegistryChange, Removal, RepoRegistryCob, Spindle,
-    register_repo, set_repo_policy, set_repo_spindle,
-};
-use knot_git::{Layout, Repo};
+use knot_git::Layout;
 use knot_index::{Index, Resolved};
+use knot_record::grant::GrantCollection;
+use knot_record::manifest::{MANIFEST_RKEY, ManifestMeta, ManifestRecord, manifest_collection};
 use knot_runtime::{
     FakeHttp, HttpRequest, HttpResponse, ManualClock, NetworkError, OsEntropy, UnixMicros,
 };
@@ -497,6 +493,7 @@ pub struct World {
     sent: Arc<std::sync::Mutex<Vec<Sent>>>,
     limits: LimitConfig,
     declarations: Declarations,
+    writer: knot_index::RepoIndexes,
 }
 
 #[derive(Default)]
@@ -916,8 +913,7 @@ impl World {
             .unwrap();
         layout.bootstrap_meta(&knot).unwrap();
         let meta_path = layout.meta_path(&knot).unwrap();
-        let (index, repo_indexes) =
-            Index::new(meta_path.clone(), layout.clone()).split_repo_indexes();
+        let (index, repo_indexes) = Index::new(&knot, layout.clone()).split_repo_indexes();
         let index = Arc::new(index);
         if rebuilt {
             index.rebuild().unwrap();
@@ -1136,7 +1132,7 @@ impl World {
             handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
             repos: knot_acl::Repos::new(layout.clone()),
             index,
-            repo_indexes: knot_acl::RepoIndexes::new(repo_indexes),
+            repo_indexes: knot_acl::RepoIndexes::new(repo_indexes.clone()),
             atproto,
             secrets,
             entropy: Arc::new(OsEntropy),
@@ -1245,6 +1241,7 @@ impl World {
             sent,
             limits,
             declarations,
+            writer: repo_indexes,
         }
     }
 
@@ -1316,30 +1313,13 @@ impl World {
         name: &str,
         visibility: knot_types::Visibility,
     ) -> String {
-        use knot_record::manifest::{
-            MANIFEST_RKEY, ManifestMeta, ManifestRecord, manifest_collection,
-        };
-
         let meta = ManifestMeta {
             visibility: Some(visibility),
             ..ManifestMeta::default()
         };
-        let body = ManifestRecord::new(
-            owner_did(),
-            RepoName::new(name).unwrap(),
-            meta,
-            UnixSeconds::new(1_000),
-            owner(),
-        )
-        .unwrap()
-        .body()
-        .unwrap();
-        let address = RecordAddress::new(
-            manifest_collection(),
-            RecordRkey::new(MANIFEST_RKEY).unwrap(),
-        );
+        let body = manifest_body(&owner_did(), &RepoName::new(name).unwrap(), meta);
         let version = body.cid().to_string();
-        self.open_social_record(repo, address, body);
+        self.open_social_record(repo, manifest_address(), body);
         version
     }
 
@@ -1351,11 +1331,14 @@ impl World {
     ) {
         let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
         let did = jacquard_common::types::did::Did::new_owned(repo.as_str()).unwrap();
-        let index = self
-            .state
-            .repo_indexes
-            .of(&knot_acl::ReadGrant::internal(repo.clone()))
-            .unwrap();
+        let index = match *repo == self.state.knot_repo {
+            true => self.state.repo_indexes.meta(),
+            false => self
+                .state
+                .repo_indexes
+                .of(&knot_acl::ReadGrant::internal(repo.clone())),
+        }
+        .unwrap();
         std::thread::scope(|scope| {
             scope.spawn(|| {
                 let mut index = index.lock().unwrap();
@@ -1386,6 +1369,7 @@ impl World {
                 social.put(&address, old.as_ref(), &body);
             });
         });
+        self.state.index.record_written(repo, &address, &body);
     }
 
     pub fn list_default_indexers(&self, repo: &RepoDid) {
@@ -1404,7 +1388,7 @@ impl World {
         visibility: knot_types::Visibility,
     ) {
         self.write_registration(did, name, rkey, visibility);
-        self.state.index.refresh_registry().unwrap();
+        self.state.index.refresh_manifest(did);
     }
 
     pub fn register_for(
@@ -1416,7 +1400,7 @@ impl World {
     ) {
         let rkey = RepoRkey::from_repo_name(name).unwrap();
         self.write_registration_for(owner, did, name, &rkey, visibility);
-        self.state.index.refresh_registry().unwrap();
+        self.state.index.refresh_manifest(did);
     }
 
     pub fn write_registration(
@@ -1443,116 +1427,62 @@ impl World {
                 .unwrap()
                 .insert((owner.clone(), rkey.clone()), did.clone());
         }
-        let meta = Repo::open(&self.state.meta_path).unwrap();
-        let store = CobStore::new(&meta);
-        let home = CobHome::from(&self.state.knot_did);
-        let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
-        let registration = Registration::new(
-            owner.clone(),
-            rkey.clone(),
-            name.clone(),
-            did.clone(),
-            UnixSeconds::new(1_000),
-            self.state.contribution_policy,
-            visibility,
-            None,
-        );
-        match store.list::<RepoRegistryCob>().unwrap().as_slice() {
-            [] => {
-                store
-                    .create(
-                        &home,
-                        &RegistryChange::Register(registration),
-                        &signer,
-                        UnixSeconds::new(1_000),
-                    )
-                    .unwrap();
-            }
-            [object] => {
-                register_repo(
-                    &store,
-                    &home,
-                    *object,
-                    registration,
-                    &signer,
-                    UnixSeconds::new(1_000),
-                )
-                .unwrap();
-            }
-            many => panic!("{} registry objects", many.len()),
-        }
+        let meta = ManifestMeta {
+            visibility: Some(visibility),
+            ..ManifestMeta::default()
+        };
+        self.open_social_record(did, manifest_address(), manifest_body(owner, name, meta));
     }
 
     pub fn make_public(&self, did: &RepoDid) {
-        let meta = Repo::open(&self.state.meta_path).unwrap();
-        let store = CobStore::new(&meta);
-        let home = CobHome::from(&self.state.knot_did);
-        let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
-        let objects = store.list::<RepoRegistryCob>().unwrap();
-        let [object] = objects.as_slice() else {
-            panic!("publishing needs exactly one registry object");
-        };
-        knot_cobs::publish_repo(
-            &store,
-            &home,
-            *object,
-            knot_cobs::Publish {
-                owner: owner_did(),
-                repo: did.clone(),
-            },
-            &signer,
-            UnixSeconds::new(1_000),
-        )
-        .unwrap();
-        self.state.index.refresh_registry().unwrap();
+        self.edit_manifest(did, |meta| {
+            meta.visibility = Some(knot_types::Visibility::Public)
+        });
     }
 
     pub fn set_policy(&self, did: &RepoDid, policy: ContributionPolicy) {
-        let meta = Repo::open(&self.state.meta_path).unwrap();
-        let store = CobStore::new(&meta);
-        let home = CobHome::from(&self.state.knot_did);
-        let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
-        match store.list::<RepoRegistryCob>().unwrap().as_slice() {
-            [] => panic!("policy is set on registries that register no repos"),
-            [object] => {
-                set_repo_policy(
-                    &store,
-                    &home,
-                    *object,
-                    Policy {
-                        owner: owner_did(),
-                        repo: did.clone(),
-                        policy,
-                    },
-                    &signer,
-                    UnixSeconds::new(1_000),
-                    None,
-                )
-                .unwrap();
-            }
-            many => panic!("{} registry objects", many.len()),
-        }
-        self.state.index.refresh_registry().unwrap();
+        self.edit_manifest(did, |meta| meta.contribution_policy = Some(policy));
+    }
+
+    pub fn deregister(&self, did: &RepoDid) {
+        self.writer.delete_record(did, &manifest_address()).unwrap();
+        self.state.index.forget_repo(did);
+    }
+
+    pub fn edit_manifest(&self, did: &RepoDid, edit: impl FnOnce(&mut ManifestMeta)) {
+        let Resolved::Ready(Some(stored)) = self.state.index.manifest(did) else {
+            panic!("{did} has no manifest to edit");
+        };
+        let mut meta = ManifestMeta {
+            spindle: stored.spindle,
+            contribution_policy: stored.contribution_policy,
+            visibility: Some(stored.visibility),
+            ..ManifestMeta::default()
+        };
+        edit(&mut meta);
+        let body = manifest_body(&stored.declaration.owner, &stored.declaration.name, meta);
+        self.open_social_record(did, manifest_address(), body);
+        self.state.index.refresh_manifest(did);
     }
 
     pub fn add_member(&self, subject: &AccountDid, added_by: &AccountDid, at: UnixSeconds) {
-        self.member(MembersChange::Add(grant(subject, added_by, at)), at);
+        self.knot_grant(GrantCollection::Member, subject, Some((added_by, at)));
+        self.state.index.refresh_members().unwrap();
     }
 
-    pub fn remove_member(&self, subject: &AccountDid, at: UnixSeconds) {
-        self.member(
-            MembersChange::Remove(Removal {
-                subject: subject.clone(),
-            }),
-            at,
-        );
+    pub fn remove_member(&self, subject: &AccountDid, _at: UnixSeconds) {
+        self.knot_grant(GrantCollection::Member, subject, None);
+        self.state.index.refresh_members().unwrap();
     }
 
     // like the knot's ban, it takes them off every repo's collaborators too
     pub fn ban(&self, subject: &AccountDid, at: UnixSeconds) {
-        self.on_meta::<BlocklistCob>(BlocklistChange::Add(grant(subject, &owner(), at)), at);
+        self.knot_grant(GrantCollection::Block, subject, Some((&owner(), at)));
         self.state.index.refresh_blocklist().unwrap();
-        for repo in self.state.index.hosted_repos() {
+        for repo in self.state.index.hosted_repos().unwrap() {
+            if self.state.index.visibility_of(&repo) == Resolved::Ready(None) {
+                continue;
+            }
             self.state.index.ensure_collaborators(&repo).unwrap();
             if self.state.index.effective_collaborator(&repo, subject) == Resolved::Ready(true) {
                 self.remove_collaborator(&repo, subject, at);
@@ -1567,115 +1497,161 @@ impl World {
         added_by: &AccountDid,
         at: UnixSeconds,
     ) {
-        let change = CollaboratorsChange::Add(grant(subject, added_by, at));
-        self.collaborator(repo, change, at);
-    }
-
-    pub fn remove_collaborator(&self, repo: &RepoDid, subject: &AccountDid, at: UnixSeconds) {
-        self.collaborator(
+        self.grant_on(
             repo,
-            CollaboratorsChange::Remove(Removal {
-                subject: subject.clone(),
-            }),
-            at,
-        );
-    }
-
-    fn member(&self, change: MembersChange, at: UnixSeconds) {
-        self.on_meta::<MembersCob>(change, at);
-        self.state.index.refresh_members().unwrap();
-    }
-
-    fn collaborator(&self, repo: &RepoDid, change: CollaboratorsChange, at: UnixSeconds) {
-        self.append::<CollaboratorsCob>(
-            self.layout.open(repo).unwrap(),
-            CobHome::from(repo),
-            change,
-            at,
+            GrantCollection::Collaborator,
+            subject,
+            Some((added_by, at)),
         );
         self.state.index.refresh_collaborators(repo).unwrap();
     }
 
+    pub fn remove_collaborator(&self, repo: &RepoDid, subject: &AccountDid, _at: UnixSeconds) {
+        self.grant_on(repo, GrantCollection::Collaborator, subject, None);
+        self.state.index.refresh_collaborators(repo).unwrap();
+    }
+
+    fn knot_grant(
+        &self,
+        collection: GrantCollection,
+        subject: &AccountDid,
+        granted: Option<(&AccountDid, UnixSeconds)>,
+    ) {
+        let knot = self.state.knot_repo.clone();
+        self.grant_on(&knot, collection, subject, granted);
+    }
+
+    fn grant_on(
+        &self,
+        repo: &RepoDid,
+        collection: GrantCollection,
+        subject: &AccountDid,
+        granted: Option<(&AccountDid, UnixSeconds)>,
+    ) {
+        let key = knot_record::grant::record_key(subject, collection).unwrap();
+        let address = RecordAddress::parse_path(key.as_str()).unwrap();
+        let body = match granted {
+            Some((editor, at)) => {
+                knot_record::grant::record_body(collection, at, Some(editor)).unwrap()
+            }
+            None => knot_types::RecordBody::tombstone(None),
+        };
+        self.open_social_record(repo, address, body);
+    }
+
     pub fn publish_meta(&self, rkeys: &[DidRkey], at: UnixSeconds) {
-        let did = RepoDid::new(self.state.knot_did.as_str()).unwrap();
-        let path = self.state.meta_path.clone();
+        let did = self.state.knot_repo.clone();
         let rkeys = rkeys
             .iter()
             .map(|rkey| RecordRkey::Subject(rkey.clone()))
             .collect::<Vec<_>>();
-        self.publish(&did, &path, &rkeys, at);
+        self.publish(&did, &rkeys, at);
     }
 
-    pub fn publish(&self, did: &RepoDid, path: &Path, rkeys: &[RecordRkey], at: UnixSeconds) {
-        let now = at;
-        let records: std::collections::BTreeMap<knot_types::MstKey, knot_types::RecordBody> = rkeys
+    pub fn publish(&self, did: &RepoDid, rkeys: &[RecordRkey], at: UnixSeconds) {
+        let records = rkeys
             .iter()
             .map(|rkey| {
                 (
-                    RecordAddress::new(fixture_collection(), rkey.clone()).mst_key(),
+                    RecordAddress::new(fixture_collection(), rkey.clone()),
                     fixture_record(at),
                 )
             })
-            .collect();
-        let path = path.to_path_buf();
+            .collect::<Vec<_>>();
+        self.seed(did, &records, at);
+    }
+
+    pub fn retract(&self, did: &RepoDid, rkey: &RecordRkey) {
+        self.seed(
+            did,
+            &[(
+                RecordAddress::new(fixture_collection(), rkey.clone()),
+                knot_types::RecordBody::tombstone(None),
+            )],
+            self.state.now(),
+        );
+    }
+
+    fn seed(
+        &self,
+        did: &RepoDid,
+        records: &[(RecordAddress, knot_types::RecordBody)],
+        at: UnixSeconds,
+    ) {
+        let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
+        let time = knot_types::Datetime::new(
+            chrono::DateTime::from_timestamp(at.get(), 0)
+                .unwrap()
+                .fixed_offset(),
+        );
+        let knot = *did == self.state.knot_repo;
         std::thread::scope(|scope| {
             scope
-                .spawn(move || {
-                    let git = Repo::open(&path).unwrap();
-                    let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
+                .spawn(|| {
+                    let runtime = tokio::runtime::Runtime::new().unwrap();
+                    let _runtime = runtime.enter();
+                    let _guard = match knot {
+                        true => self.state.cob_locks.meta(),
+                        false => self.state.cob_locks.repo(did),
+                    };
+                    let handle = match knot {
+                        true => self.state.repo_indexes.meta(),
+                        false => self
+                            .state
+                            .repo_indexes
+                            .of(&knot_acl::ReadGrant::internal(did.clone())),
+                    }
+                    .unwrap();
+                    let mut guard = handle.lock().unwrap();
+                    let knot_index::RepoIndex { store, mst, .. } = &mut *guard;
                     let feed = knot_xrpc::feed_of(&self.state, did);
-                    let mut emit = feed.emit(did, now);
-                    let runtime = tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build()
-                        .unwrap();
-                    runtime
-                        .block_on(knot_record::chain::settle(
-                            &git,
-                            did,
-                            std::slice::from_ref(&fixture_collection()),
-                            &knot_record::chain::in_tree(records),
-                            &signer,
-                            &mut *emit,
-                            now,
-                        ))
-                        .unwrap();
-                    emit.finish().unwrap();
+                    let mut emit = feed.emit(did, at);
+                    let committed = futures::executor::block_on(async {
+                        let mut tx = store.begin(mst).await.unwrap();
+                        for (address, body) in records {
+                            let address = knot_index::chain_address(address);
+                            let prev = tx.cid_after_this_write(&address).unwrap();
+                            tx.put_bytes(address, prev, body.as_bytes()).unwrap();
+                        }
+                        tx.commit(
+                            &did.into(),
+                            &knot_record::CommitSigner::new(&signer),
+                            |prev| knot_record::chain::Emit::rev(&mut *emit, prev),
+                            &time,
+                        )
+                        .await
+                        .unwrap()
+                    });
+                    knot_xrpc::publish_commit(emit, did, &committed);
+                    drop(guard);
+                    for (address, body) in records {
+                        self.state.index.record_written(did, address, body);
+                    }
                 })
                 .join()
                 .unwrap();
         });
     }
-
-    fn on_meta<E: Evaluate>(&self, change: E::Change, at: UnixSeconds)
-    where
-        E::Change: knot_cob::KnotAuthored,
-    {
-        let meta = Repo::open(&self.state.meta_path).unwrap();
-        self.append::<E>(meta, CobHome::from(&self.state.knot_did), change, at);
-    }
-
-    fn append<E: Evaluate>(&self, git: Repo, home: CobHome, change: E::Change, at: UnixSeconds)
-    where
-        E::Change: knot_cob::KnotAuthored,
-    {
-        let store = CobStore::new(&git);
-        let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
-        let kind = <E::Change as ChangePayload>::TYPE;
-        match store.list::<E>().unwrap().as_slice() {
-            [] => _ = store.create(&home, &change, &signer, at).unwrap(),
-            [object] => _ = store.update(&home, *object, &change, &signer, at).unwrap(),
-            many => panic!("{} {kind} objects", many.len()),
-        }
-    }
 }
 
-fn grant(subject: &AccountDid, added_by: &AccountDid, at: UnixSeconds) -> Grant {
-    Grant {
-        subject: subject.clone(),
-        added_by: added_by.clone(),
-        created_at: at,
-    }
+fn manifest_address() -> RecordAddress {
+    RecordAddress::new(
+        manifest_collection(),
+        RecordRkey::new(MANIFEST_RKEY).unwrap(),
+    )
+}
+
+fn manifest_body(owner: &OwnerDid, name: &RepoName, meta: ManifestMeta) -> knot_types::RecordBody {
+    ManifestRecord::new(
+        owner.clone(),
+        name.clone(),
+        meta,
+        UnixSeconds::new(1_000),
+        AccountDid::from(owner.clone()),
+    )
+    .unwrap()
+    .body()
+    .unwrap()
 }
 
 fn actor_key() -> SigningKey {
@@ -1813,14 +1789,11 @@ pub async fn post_as(
 }
 
 pub fn enable_chain(world: &World, did: &RepoDid) {
-    let now = UnixSeconds::new(1_000);
-    let git = Repo::open(world.layout.repo_path(did).unwrap()).unwrap();
-    let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
-    let feed = knot_xrpc::feed_of(&world.state, did);
-    let mut emit = feed.emit(did, now);
-    let chain = knot_record::chain::initialize(&git, did, &signer, &mut *emit, now);
-    futures::executor::block_on(chain).unwrap();
-    emit.finish().unwrap();
+    world.publish(
+        did,
+        &[RecordRkey::new("self").unwrap()],
+        UnixSeconds::new(1_000),
+    );
 }
 
 pub fn repo_did_document(world: &World, did: &RepoDid) -> serde_json::Value {
@@ -1972,25 +1945,13 @@ pub fn name_spindle_of(
     repo: &RepoDid,
     spindle: Option<&AccountDid>,
 ) {
-    let meta = Repo::open(&world.state.meta_path).unwrap();
-    let store = CobStore::new(&meta);
-    let object = store.list::<RepoRegistryCob>().unwrap()[0];
-    let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
-    set_repo_spindle(
-        &store,
-        &CobHome::from(&world.state.knot_did),
-        object,
-        Spindle {
-            owner: OwnerDid::from(owner.clone()),
-            repo: repo.clone(),
-            spindle: spindle.map(|did| ServiceDid::new(did.as_str()).unwrap()),
-        },
-        &signer,
-        UnixSeconds::new(1_000),
-        None,
-    )
-    .unwrap();
-    world.state.index.refresh_registry().unwrap();
+    let Resolved::Ready(Some(stored)) = world.state.index.manifest(repo) else {
+        panic!("{repo} has no manifest to name a spindle in");
+    };
+    assert_eq!(AccountDid::from(stored.declaration.owner), *owner);
+    world.edit_manifest(repo, |meta| {
+        meta.spindle = spindle.map(|did| ServiceDid::new(did.as_str()).unwrap());
+    });
 }
 
 pub fn empty_repo(world: &World, name: &RepoName) -> (RepoDid, String, tempfile::TempDir) {

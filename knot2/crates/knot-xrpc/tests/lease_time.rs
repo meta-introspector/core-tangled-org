@@ -218,7 +218,7 @@ fn restarted(world: &World, ttl: LeaseTtl, at: UnixSeconds) -> Index {
         lease_ttl: ttl,
         ..IndexConfig::default()
     };
-    let index = Index::with_config(&world.state.meta_path, world.layout.clone(), config);
+    let index = Index::with_config(&world.state.knot_did, world.layout.clone(), config);
     index.rebuild().unwrap();
     index.warm_collaborators();
     knot_xrpc::load_leases(&index, &world.state.repos, &world.state.knot_did, at);

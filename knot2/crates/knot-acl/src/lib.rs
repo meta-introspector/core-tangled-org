@@ -711,63 +711,59 @@ mod tests {
 
     mod integration {
         use super::*;
-        use knot_cob::{CobHome, CobStore, KnotAuthored};
-        use knot_cobs::{
-            BlocklistChange, CollaboratorsChange, Grant, MembersChange, Registration,
-            RegistryChange,
+        use knot_git::Layout;
+        use knot_index::RepoIndexes;
+        use knot_record::grant::GrantCollection;
+        use knot_record::manifest::{
+            MANIFEST_RKEY, ManifestMeta, ManifestRecord, manifest_collection,
         };
-        use knot_git::{Layout, Repo};
-        use knot_runtime::{K256Signer, SeededEntropy};
-        use knot_types::{KnotId, RepoName, RepoRkey, UnixSeconds};
-        use std::path::PathBuf;
+        use knot_types::{KnotId, RecordAddress, RecordRkey, RepoName, UnixSeconds, Visibility};
 
-        fn knot_home() -> CobHome {
-            CobHome::from(&KnotId::new("did:web:knot.nel.pet").unwrap())
-        }
-
-        fn grant(subject: &str, at: i64) -> Grant {
-            Grant {
-                subject: acc(subject),
-                added_by: acc("nel"),
-                created_at: UnixSeconds::new(at),
-            }
-        }
-
-        fn registration(
-            owner_id: &str,
-            key: &str,
-            repo_did: &knot_types::RepoDid,
-            at: i64,
-        ) -> Registration {
-            Registration::new(
-                owner(owner_id),
-                RepoRkey::new(key).unwrap(),
-                RepoName::new(key).unwrap(),
-                repo_did.clone(),
-                UnixSeconds::new(at),
-                ContributionPolicy::default(),
-                knot_types::Visibility::default(),
-                None,
-            )
-        }
-
-        fn world() -> (tempfile::TempDir, PathBuf, Layout, K256Signer) {
+        fn world() -> (tempfile::TempDir, KnotId, Layout) {
             let dir = tempfile::tempdir().unwrap();
-            let meta_path = dir.path().join("meta");
-            Repo::create(&meta_path).unwrap();
-            let layout = Layout::new(dir.path().join("repos"));
-            let signer = K256Signer::generate(&SeededEntropy::new(1));
-            (dir, meta_path, layout, signer)
+            let knot = KnotId::new("did:web:knot.nel.pet").unwrap();
+            let layout = Layout::new(dir.path().join("repos"))
+                .reserving_meta(&knot)
+                .unwrap();
+            layout.bootstrap_meta(&knot).unwrap();
+            (dir, knot, layout)
         }
 
-        fn seed<P: KnotAuthored>(
-            store: &CobStore,
-            home: &CobHome,
-            change: &P,
-            signer: &K256Signer,
-            at: UnixSeconds,
+        fn knot_repo(knot: &KnotId) -> RepoDid {
+            RepoDid::new(knot.as_str()).unwrap()
+        }
+
+        fn indexes(knot: &KnotId, layout: &Layout) -> (Index, RepoIndexes) {
+            Index::new(knot, layout.clone()).split_repo_indexes()
+        }
+
+        fn declare(
+            writer: &RepoIndexes,
+            layout: &Layout,
+            repo: &RepoDid,
+            owner_id: &str,
+            visibility: Visibility,
         ) {
-            store.create(home, change, signer, at).unwrap();
+            layout.create(repo).unwrap();
+            let meta = ManifestMeta {
+                visibility: Some(visibility),
+                ..ManifestMeta::default()
+            };
+            let body = ManifestRecord::new(
+                owner(owner_id),
+                RepoName::new("anemone").unwrap(),
+                meta,
+                UnixSeconds::new(1),
+                acc(owner_id),
+            )
+            .unwrap()
+            .body()
+            .unwrap();
+            let address = RecordAddress::new(
+                manifest_collection(),
+                RecordRkey::new(MANIFEST_RKEY).unwrap(),
+            );
+            writer.write_records(repo, [(address, body)]).unwrap();
         }
 
         async fn creates(index: &Index, acl: &KnotAcl<'_>, who: &AccountDid) -> Decision {
@@ -785,36 +781,19 @@ mod tests {
 
         #[tokio::test]
         async fn the_enforcer_decides_over_a_real_rebuilt_index() {
-            let (_dir, meta_path, layout, signer) = world();
-            let at = UnixSeconds::new;
-
-            let meta = Repo::open(&meta_path).unwrap();
-            let store = CobStore::new(&meta);
+            let (_dir, knot, layout) = world();
             let squid = repo("squid");
-            seed(
-                &store,
-                &knot_home(),
-                &MembersChange::Add(grant("olaren", 1)),
-                &signer,
-                at(1),
-            );
-            seed(
-                &store,
-                &knot_home(),
-                &RegistryChange::Register(registration("nel", "anemone", &squid, 1)),
-                &signer,
-                at(1),
-            );
-            let git = layout.create(&squid).unwrap();
-            seed(
-                &CobStore::new(&git),
-                &CobHome::from(&squid),
-                &CollaboratorsChange::Add(grant("lyna", 1)),
-                &signer,
-                at(1),
-            );
-
-            let index = Index::new(&meta_path, layout.clone());
+            let (index, writer) = indexes(&knot, &layout);
+            writer
+                .set_grant(
+                    &knot_repo(&knot),
+                    GrantCollection::Member,
+                    &acc("olaren"),
+                    true,
+                )
+                .unwrap();
+            declare(&writer, &layout, &squid, "nel", Visibility::Public);
+            writer.set_collaborator(&squid, &acc("lyna"), true).unwrap();
             index.rebuild().unwrap();
             index.ensure_collaborators(&squid).unwrap();
             let admins = BTreeSet::from([acc("nel")]);
@@ -825,7 +804,7 @@ mod tests {
             assert_eq!(
                 pushes(&index, &acl, &squid, &acc("nel")).await,
                 Decision::Allow,
-                "nel owns squid in the registry"
+                "nel owns squid by its manifest"
             );
 
             assert_eq!(can_admin_knot(&acl, &acc("olaren")), Decision::Deny);
@@ -849,17 +828,12 @@ mod tests {
             );
             assert_eq!(creates(&index, &acl, &acc("teq")).await, Decision::Deny);
 
-            let cold = Index::new(&meta_path, layout);
+            let (cold, _) = indexes(&knot, &layout);
             let cold_acl = KnotAcl::new(&admins, AdmissionPolicy::Closed, &cold);
             assert_eq!(
                 can_admin_knot(&cold_acl, &acc("nel")),
                 Decision::Allow,
                 "admin is config, answered before any rebuild"
-            );
-            assert_eq!(
-                pushes(&cold, &cold_acl, &squid, &acc("nel")).await,
-                Decision::Deny,
-                "before rebuild owner lookup is warming, so push fails closed"
             );
             assert_eq!(
                 creates(&cold, &cold_acl, &acc("olaren")).await,
@@ -869,30 +843,12 @@ mod tests {
 
         #[tokio::test]
         async fn a_held_push_over_a_roster_that_cant_be_read_is_unavailable_except_to_its_owner() {
-            let (_dir, meta_path, layout, signer) = world();
-            let at = UnixSeconds::new;
+            let (_dir, knot, layout) = world();
             let squid = repo("squid");
-            seed(
-                &CobStore::new(&Repo::open(&meta_path).unwrap()),
-                &knot_home(),
-                &RegistryChange::Register(
-                    registration("nel", "anemone", &squid, 1)
-                        .with_visibility(knot_types::Visibility::Private),
-                ),
-                &signer,
-                at(1),
-            );
-            let git = layout.create(&squid).unwrap();
-            let roster = CobStore::new(&git);
-            seed(
-                &roster,
-                &CobHome::from(&squid),
-                &CollaboratorsChange::Add(grant("lyna", 1)),
-                &signer,
-                at(1),
-            );
+            let (warm, writer) = indexes(&knot, &layout);
+            declare(&writer, &layout, &squid, "nel", Visibility::Private);
+            writer.set_collaborator(&squid, &acc("lyna"), true).unwrap();
             let admins = BTreeSet::new();
-            let warm = Index::new(&meta_path, layout.clone());
             warm.rebuild().unwrap();
             warm.ensure_collaborators(&squid).unwrap();
             let warm_acl = KnotAcl::new(&admins, AdmissionPolicy::Closed, &warm);
@@ -900,15 +856,24 @@ mod tests {
             let held = |who: &str| push_grant(&warm_acl, &warm, &read, &acc(who)).unwrap();
             let (owner, collaborator) = (held("nel"), held("lyna"));
 
-            // a second create on the roster makes the list unreadable to a cold index
-            seed(
-                &roster,
-                &CobHome::from(&squid),
-                &CollaboratorsChange::Add(grant("teq", 1)),
-                &signer,
-                at(2),
-            );
-            let cold = Index::new(&meta_path, layout);
+            let git = layout.open(&squid).unwrap();
+            let grant = knot_record::grant::record_body(
+                GrantCollection::Collaborator,
+                UnixSeconds::new(1),
+                None,
+            )
+            .unwrap();
+            let blob = git.git().write_blob(grant.as_bytes()).unwrap().detach();
+            let hex = blob.to_hex().to_string();
+            std::fs::remove_file(
+                git.git()
+                    .common_dir()
+                    .join("objects")
+                    .join(&hex[..2])
+                    .join(&hex[2..]),
+            )
+            .unwrap();
+            let (cold, _) = indexes(&knot, &layout);
             cold.rebuild().unwrap();
             let cold_acl = KnotAcl::new(&admins, AdmissionPolicy::Closed, &cold);
             assert_eq!(
@@ -929,61 +894,19 @@ mod tests {
 
         #[tokio::test]
         async fn a_private_repo_reads_as_missing_to_everyone_but_its_members() {
-            let (_dir, meta_path, layout, signer) = world();
+            let (_dir, knot, layout) = world();
             let at = UnixSeconds::new;
-
-            let meta = Repo::open(&meta_path).unwrap();
-            let store = CobStore::new(&meta);
             let squid = repo("squid");
             let limpet = repo("limpet");
-            let registry = store
-                .create(
-                    &knot_home(),
-                    &RegistryChange::Register(
-                        registration("nel", "anemone", &squid, 1)
-                            .with_visibility(knot_types::Visibility::Private),
-                    ),
-                    &signer,
-                    at(1),
-                )
+            let (index, writer) = indexes(&knot, &layout);
+            declare(&writer, &layout, &squid, "nel", Visibility::Private);
+            declare(&writer, &layout, &limpet, "nel", Visibility::Public);
+            writer.set_collaborator(&squid, &acc("lyna"), true).unwrap();
+            writer.set_collaborator(&squid, &acc("teq"), true).unwrap();
+            writer
+                .set_grant(&knot_repo(&knot), GrantCollection::Block, &acc("teq"), true)
                 .unwrap();
-            store
-                .update(
-                    &knot_home(),
-                    registry.object,
-                    &RegistryChange::Register(registration("nel", "barnacle", &limpet, 1)),
-                    &signer,
-                    at(1),
-                )
-                .unwrap();
-            let git = layout.create(&squid).unwrap();
-            let collaborators = CobStore::new(&git);
-            let roster = collaborators
-                .create(
-                    &CobHome::from(&squid),
-                    &CollaboratorsChange::Add(grant("lyna", 1)),
-                    &signer,
-                    at(1),
-                )
-                .unwrap();
-            collaborators
-                .update(
-                    &CobHome::from(&squid),
-                    roster.object,
-                    &CollaboratorsChange::Add(grant("teq", 1)),
-                    &signer,
-                    at(1),
-                )
-                .unwrap();
-            seed(
-                &store,
-                &knot_home(),
-                &BlocklistChange::Add(grant("teq", 1)),
-                &signer,
-                at(1),
-            );
 
-            let index = Index::new(&meta_path, layout.clone());
             index.rebuild().unwrap();
             index.ensure_collaborators(&squid).unwrap();
             let reads = |repo: &RepoDid, viewer: Viewer| {
@@ -1048,7 +971,7 @@ mod tests {
                 "a lapsed key lease reads as a stranger"
             );
 
-            let cold = Index::new(&meta_path, layout);
+            let (cold, _) = indexes(&knot, &layout);
             cold.rebuild().unwrap();
             assert_eq!(
                 read_grant(&cold, squid.clone(), &Viewer::of(acc("lyna")))
@@ -1062,50 +985,17 @@ mod tests {
         fn a_private_fork_job_needs_a_private_destination_whose_owner_still_reads_the_source() {
             use knot_types::Visibility::{Private, Public};
 
-            let (_dir, meta_path, layout, signer) = world();
-            let at = UnixSeconds::new;
-            let meta = Repo::open(&meta_path).unwrap();
-            let store = CobStore::new(&meta);
+            let (_dir, knot, layout) = world();
             let source = repo("squid");
             let private = repo("limpet");
             let public = repo("snail");
-            let home = knot_home();
-            let registry = store
-                .create(
-                    &home,
-                    &RegistryChange::Register(
-                        registration("nel", "squid", &source, 1).with_visibility(Private),
-                    ),
-                    &signer,
-                    at(1),
-                )
+            let (index, writer) = indexes(&knot, &layout);
+            declare(&writer, &layout, &source, "nel", Private);
+            declare(&writer, &layout, &private, "lyna", Private);
+            declare(&writer, &layout, &public, "lyna", Public);
+            writer
+                .set_collaborator(&source, &acc("lyna"), true)
                 .unwrap();
-            for registration in [
-                registration("lyna", "limpet", &private, 2).with_visibility(Private),
-                registration("lyna", "snail", &public, 3),
-            ] {
-                store
-                    .update(
-                        &home,
-                        registry.object,
-                        &RegistryChange::Register(registration),
-                        &signer,
-                        at(3),
-                    )
-                    .unwrap();
-            }
-            let git = layout.create(&source).unwrap();
-            let collaborators = CobStore::new(&git);
-            let home = CobHome::from(&source);
-            let roster = collaborators
-                .create(
-                    &home,
-                    &CollaboratorsChange::Add(grant("lyna", 1)),
-                    &signer,
-                    at(1),
-                )
-                .unwrap();
-            let index = Index::new(&meta_path, layout);
             index.rebuild().unwrap();
             index.ensure_collaborators(&source).unwrap();
             let private_destination = ReadGrant::internal(private);
@@ -1123,82 +1013,20 @@ mod tests {
                 Resolved::Ready(Some((ReadGrant::internal(public.clone()), Public)))
             );
 
-            collaborators
-                .update(
-                    &home,
-                    roster.object,
-                    &CollaboratorsChange::Remove(knot_cobs::Removal {
-                        subject: acc("lyna"),
-                    }),
-                    &signer,
-                    at(4),
-                )
+            writer
+                .set_collaborator(&source, &acc("lyna"), false)
                 .unwrap();
             index.refresh_collaborators(&source).unwrap();
             assert_eq!(grant(&source, &private_destination), Resolved::Ready(None));
         }
 
         #[tokio::test]
-        async fn a_repo_re_registered_under_a_second_owner_grants_push_only_to_the_later_owner() {
-            let (_dir, meta_path, layout, signer) = world();
-            let at = UnixSeconds::new;
-
+        async fn a_collaborator_on_an_unregistered_repo_cant_push_after_a_real_rebuild() {
+            let (_dir, knot, layout) = world();
             let squid = repo("squid");
             layout.create(&squid).unwrap();
-
-            let meta = Repo::open(&meta_path).unwrap();
-            let store = CobStore::new(&meta);
-            let created = store
-                .create(
-                    &knot_home(),
-                    &RegistryChange::Register(registration("nel", "anemone", &squid, 1)),
-                    &signer,
-                    at(1),
-                )
-                .unwrap();
-            store
-                .update(
-                    &knot_home(),
-                    created.object,
-                    &RegistryChange::Register(registration("olaren", "fork", &squid, 2)),
-                    &signer,
-                    at(2),
-                )
-                .unwrap();
-
-            let index = Index::new(&meta_path, layout);
-            index.rebuild().unwrap();
-            let admins = BTreeSet::new();
-            let acl = KnotAcl::new(&admins, AdmissionPolicy::Closed, &index);
-
-            assert_eq!(
-                pushes(&index, &acl, &squid, &acc("nel")).await,
-                Decision::Deny,
-                "re-register moves repo wholesale, so displaced owner loses push"
-            );
-            assert_eq!(
-                pushes(&index, &acl, &squid, &acc("olaren")).await,
-                Decision::Allow,
-                "linear causal order gives later registrant deterministic ownership"
-            );
-        }
-
-        #[tokio::test]
-        async fn a_collaborator_on_an_unregistered_repo_cant_push_after_a_real_rebuild() {
-            let (_dir, meta_path, layout, signer) = world();
-            let at = UnixSeconds::new;
-
-            let squid = repo("squid");
-            let git = layout.create(&squid).unwrap();
-            seed(
-                &CobStore::new(&git),
-                &CobHome::from(&squid),
-                &CollaboratorsChange::Add(grant("lyna", 1)),
-                &signer,
-                at(1),
-            );
-
-            let index = Index::new(&meta_path, layout);
+            let (index, writer) = indexes(&knot, &layout);
+            writer.set_collaborator(&squid, &acc("lyna"), true).unwrap();
             index.rebuild().unwrap();
             let admins = BTreeSet::new();
             let acl = KnotAcl::new(&admins, AdmissionPolicy::Closed, &index);

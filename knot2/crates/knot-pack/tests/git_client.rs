@@ -5,8 +5,8 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::header;
 use knot_git::{Layout, RefUpdate};
-use knot_pack::{RepoLookup, RepoResolver, RepoTarget};
-use knot_types::{OwnerDid, RefName, RepoDid, RepoRkey};
+use knot_pack::{DeclarationResolver, RepoLookup, RepoResolver, RepoTarget};
+use knot_types::{ClonePath, OwnerDid, OwnerRef, RefName, RepoDid, RepoRkey};
 
 mod common;
 use common::{commit, contains, git, must, pkt, serve_dids, spawn, unsideband};
@@ -105,6 +105,42 @@ fn v2_fetch_body(wants: &[String], haves: &[String]) -> Vec<u8> {
     body
 }
 
+struct Declarations(Vec<(OwnerDid, &'static str, RepoDid)>);
+
+impl DeclarationResolver for Declarations {
+    fn resolve(
+        &self,
+        owner: OwnerRef,
+        path: ClonePath,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<RepoDid>> + Send + '_>> {
+        let OwnerRef::Did(owner) = owner else {
+            return Box::pin(std::future::ready(None));
+        };
+        let found = self
+            .0
+            .iter()
+            .find(|(o, rkey, _)| *o == owner && path.rkeys().any(|r| r.as_str() == *rkey))
+            .map(|(_, _, repo)| repo.clone());
+        Box::pin(std::future::ready(found))
+    }
+}
+
+fn declared_router(
+    layout: &Layout,
+    resolver: Arc<dyn RepoResolver>,
+    declarations: Declarations,
+) -> axum::Router {
+    let (write, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
+        declaration_resolver: Some(Arc::new(declarations)),
+        ..knot_pack::EdgeConfig::serving(
+            knot_acl::Repos::new(layout.clone()),
+            resolver,
+            Arc::new(knot_runtime::SystemClock),
+        )
+    });
+    write.merge(advertisement.into_router())
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn http_routing_resolves_owner_rkey_and_dot_git_and_404s_the_unhosted() {
     let scan = tempfile::tempdir().unwrap();
@@ -115,35 +151,26 @@ async fn http_routing_resolves_owner_rkey_and_dot_git_and_404s_the_unhosted() {
     layout.create(&plain_did).unwrap();
     layout.create(&literal_did).unwrap();
 
+    let stray_did = RepoDid::new("did:plc:kelp").unwrap();
+    layout.create(&stray_did).unwrap();
+
     let resolver: Arc<dyn RepoResolver> = {
-        let owner = owner.clone();
-        let plain_did = plain_did.clone();
-        let literal_did = literal_did.clone();
+        let hosted = [plain_did.clone(), literal_did.clone()];
         Arc::new(
-            move |target: &RepoTarget, _viewer: &knot_acl::Viewer| match target {
-                RepoTarget::OwnerPath(o, p)
-                    if *o == owner && p.rkeys().any(|rkey| rkey.as_str() == "barnacle.git") =>
-                {
-                    RepoLookup::Hosted(knot_acl::ReadGrant::internal(literal_did.clone()))
+            move |RepoTarget::Did(did): &RepoTarget, _viewer: &knot_acl::Viewer| {
+                if hosted.contains(did) {
+                    RepoLookup::Hosted(knot_acl::ReadGrant::internal(did.clone()))
+                } else {
+                    RepoLookup::Unhosted
                 }
-                RepoTarget::OwnerPath(o, p)
-                    if *o == owner && p.rkeys().any(|rkey| rkey.as_str() == "anemone") =>
-                {
-                    RepoLookup::Hosted(knot_acl::ReadGrant::internal(plain_did.clone()))
-                }
-                _ => RepoLookup::Unhosted,
             },
         )
     };
-    let addr = spawn(
-        knot_pack::router(
-            knot_acl::Repos::new(layout.clone()),
-            resolver,
-            std::sync::Arc::new(knot_runtime::SystemClock),
-        ),
-        "[::1]:0",
-    )
-    .await;
+    let declarations = Declarations(vec![
+        (owner.clone(), "barnacle.git", literal_did.clone()),
+        (owner.clone(), "anemone", plain_did.clone()),
+    ]);
+    let addr = spawn(declared_router(&layout, resolver, declarations), "[::1]:0").await;
 
     let scratch = tempfile::tempdir().unwrap();
     seed_repo(
@@ -168,7 +195,7 @@ async fn http_routing_resolves_owner_rkey_and_dot_git_and_404s_the_unhosted() {
         );
         assert!(
             ok,
-            "clone of {name} must resolve through the registry:\n{out}"
+            "clone of {name} must resolve through its declaration:\n{out}"
         );
         assert_eq!(
             std::fs::read_to_string(dest.join("README.md")).unwrap(),
@@ -190,10 +217,10 @@ async fn http_routing_resolves_owner_rkey_and_dot_git_and_404s_the_unhosted() {
     };
     clone_404(
         format!("http://{addr}/{}/conch", owner.as_str()),
-        "rkey with no registry entry must 404, not route to the wrong repo",
+        "rkey with no declaration must 404, not route to the wrong repo",
     );
     clone_404(
-        format!("http://{addr}/{}", plain_did.as_str()),
+        format!("http://{addr}/{}", stray_did.as_str()),
         "a direct-DID path the resolver doesn't host must 404, even though the repo exists on disk",
     );
 }
@@ -211,14 +238,15 @@ async fn http_clone_while_the_index_is_warming_is_unavailable_not_404() {
         .uri("/did:plc:nel/anemone/info/refs?service=git-upload-pack")
         .body(Body::empty())
         .unwrap();
-    let response = knot_pack::router(
-        knot_acl::Repos::new(layout.clone()),
-        Arc::clone(&resolver),
-        std::sync::Arc::new(knot_runtime::SystemClock),
-    )
-    .oneshot(by_name)
-    .await
-    .unwrap();
+    let declarations = Declarations(vec![(
+        OwnerDid::new("did:plc:nel").unwrap(),
+        "anemone",
+        RepoDid::new("did:plc:squid").unwrap(),
+    )]);
+    let response = declared_router(&layout, Arc::clone(&resolver), declarations)
+        .oneshot(by_name)
+        .await
+        .unwrap();
     assert_eq!(
         response.status(),
         axum::http::StatusCode::SERVICE_UNAVAILABLE,

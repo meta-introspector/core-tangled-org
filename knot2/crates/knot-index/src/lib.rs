@@ -1263,6 +1263,7 @@ impl Index {
 
     fn grants_of(&self, repo: &RepoDid) -> RepoGrants {
         match (self.owner_of(repo), self.effective_collaborators(repo)) {
+            (Resolved::Warming, _) => RepoGrants::Unreadable,
             (Resolved::Ready(owner), Resolved::Ready(granted)) => RepoGrants::Ready(
                 owner
                     .map(AccountDid::from)

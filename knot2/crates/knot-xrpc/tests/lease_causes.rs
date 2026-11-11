@@ -4,11 +4,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{RepoRef, RepoRegistryCob};
 use knot_git::Repo;
 use knot_index::LeaseTtl;
-use knot_types::{AccountDid, Did, Indexers, OwnerDid, RepoDid, RepoRkey, ServiceDid, Visibility};
+use knot_types::{AccountDid, Did, Indexers, RepoDid, ServiceDid, Visibility};
 use knot_xrpc::notify::SweepMemory;
 use proptest::prelude::*;
 
@@ -182,29 +180,6 @@ async fn indexer_world() -> World {
         world.register_notify(&did, host).await;
     }
     world
-}
-
-fn deregister(world: &World, repo: &RepoDid, name: &str) {
-    let meta = Repo::open(&world.state.meta_path).unwrap();
-    let store = CobStore::new(&meta);
-    let [object] = store.list::<RepoRegistryCob>().unwrap()[..] else {
-        panic!("one registry object");
-    };
-    let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
-    knot_cobs::deregister_repo(
-        &store,
-        &CobHome::from(&world.state.knot_did),
-        object,
-        RepoRef {
-            owner: OwnerDid::from(owner()),
-            rkey: RepoRkey::new(name).unwrap(),
-        },
-        repo.clone(),
-        &signer,
-        world.state.now(),
-    )
-    .unwrap();
-    world.state.index.refresh_registry().unwrap();
 }
 
 async fn delete(world: &World, repo: &RepoDid) {
@@ -418,7 +393,7 @@ async fn drive(editors: [Editor; REPOS], ops: Vec<Op>) {
                     }
                     delete(&world, &repos[repo]).await;
                 } else {
-                    deregister(&world, &repos[repo], NAMES[repo]);
+                    world.deregister(&repos[repo]);
                 }
                 model.gone[repo] = true;
             }

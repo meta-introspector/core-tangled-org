@@ -76,7 +76,10 @@ async fn put_manifest(world: &World, repo: &RepoDid, edit: impl FnOnce(&mut Valu
 fn row(world: &World, repo: &RepoDid) -> (Visibility, ContributionPolicy) {
     match (
         world.state.index.visibility_of(repo),
-        world.state.index.contribution_policy(repo),
+        world
+            .state
+            .index
+            .contribution_policy(repo, world.state.contribution_policy),
     ) {
         (Resolved::Ready(Some(visibility)), Resolved::Ready(Some(row))) => {
             (visibility, row.policy())

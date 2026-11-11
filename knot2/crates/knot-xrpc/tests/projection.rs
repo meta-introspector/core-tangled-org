@@ -1,59 +1,25 @@
 mod common;
 
-use std::collections::BTreeMap;
-
 use common::{
     World, commit_file, create_patch, create_ticket, get_json, http_push, nsid, owner, post_as,
     post_authed, serve_pushes, sh_git, ticket_collection,
 };
-use knot_index::Resolved;
-use knot_record::chain;
 use knot_record::git_refs;
-use knot_record::grant::{self, GrantCollection};
-use knot_types::{AccountDid, MstKey, Oid, RepoDid, ServiceDid, UnixSeconds};
+use knot_record::grant::GrantCollection;
+use knot_types::{AccountDid, Oid, RecordBody, RepoDid, ServiceDid};
 
 async fn assert_projection(world: &World, did: &RepoDid) {
     let git = world.layout.open(did).unwrap();
-    let leaves = chain::leaves(&git).await.unwrap();
-
-    world
-        .state
-        .social
-        .of(&knot_acl::ReadGrant::internal(did.clone()))
-        .refresh()
-        .unwrap();
-    let entries = match world
-        .state
-        .social
-        .of(&knot_acl::ReadGrant::internal(did.clone()))
-        .entries()
-    {
-        Resolved::Ready(entries) => entries,
-        Resolved::Warming => panic!("social projection must be ready"),
-    };
-    let mut desired: BTreeMap<MstKey, cid::Cid> = BTreeMap::new();
-    for entry in &entries {
-        if let Some(serving) = entry.state.serving() {
-            desired.insert(entry.address.mst_key(), serving.cid());
-        }
+    let store = knot_cob2::Store::open(git.git().clone());
+    if let Some(body) = git_refs::desired_record(&git).unwrap() {
+        let address = knot_index::chain_address(&git_refs::self_address());
+        let stored = store.record_bytes_at_tip(&address).unwrap();
+        assert_eq!(
+            stored.map(|bytes| RecordBody::new(bytes).unwrap().cid()),
+            Some(body.cid()),
+            "refs record mismatch for {did}"
+        );
     }
-
-    for (key, body) in git_refs::desired_record(&git).unwrap() {
-        desired.insert(key, body.cid().cid());
-    }
-
-    world.state.index.refresh_collaborators(did).unwrap();
-    let collaborators = match world.state.index.collaborator_entries(did) {
-        Resolved::Ready(entries) => entries,
-        Resolved::Warming => panic!("collaborator projection must be ready"),
-    };
-    for (subject, entry) in &collaborators {
-        let key = grant::record_key(subject, GrantCollection::Collaborator).unwrap();
-        let bodies = grant::bodies([(subject, entry.created_at)], GrantCollection::Collaborator);
-        desired.insert(key.clone(), bodies[&key].cid().cid());
-    }
-
-    assert_eq!(leaves, desired, "MST projection mismatch for {did}");
 }
 
 async fn create_repo(world: &World, name: &str) -> RepoDid {
@@ -77,7 +43,7 @@ async fn push_main(world: &World, did: &RepoDid, work: &std::path::Path) {
 #[tokio::test]
 async fn the_full_lifecycle_keeps_the_mst_projection_exact() {
     let world = World::new();
-    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
+    world.add_member(&owner(), &owner(), knot_types::UnixSeconds::new(1));
 
     let did = create_repo(&world, "anemone").await;
     assert_projection(&world, &did).await;
@@ -232,7 +198,7 @@ async fn the_full_lifecycle_keeps_the_mst_projection_exact() {
 #[tokio::test]
 async fn branch_churn_keeps_the_refs_record_exact() {
     let world = World::new();
-    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
+    world.add_member(&owner(), &owner(), knot_types::UnixSeconds::new(1));
 
     let did = create_repo(&world, "coral").await;
     let work = tempfile::tempdir().unwrap();
@@ -303,7 +269,7 @@ async fn branch_churn_keeps_the_refs_record_exact() {
 #[tokio::test]
 async fn keep_refs_stay_out_of_the_read_surface_and_the_projection() {
     let world = World::new();
-    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
+    world.add_member(&owner(), &owner(), knot_types::UnixSeconds::new(1));
 
     let did = create_repo(&world, "kelp").await;
     let work = tempfile::tempdir().unwrap();

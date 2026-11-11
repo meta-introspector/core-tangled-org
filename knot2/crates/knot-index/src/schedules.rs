@@ -128,8 +128,8 @@ fn assert_lists(index: &Index, repo: &RepoDid, entries: &[&str], blocked: &[&str
 fn list_readers_can_finish_on_both_sides_of_publication() {
     let world = World::new();
     let repo = repo_did("anemone");
-    world.seed_registry(&repo);
-    let (blocks, from) = world.list_indexers(&repo, "nel", &[(FIRST, METHODS)], 2);
+    world.seed_manifest(&repo, "nel", "anemone");
+    world.list_indexers(&repo, "nel", &[(FIRST, METHODS)], 2);
     let index = world.index();
     index.rebuild().unwrap();
     index.refresh_indexers(&repo).unwrap();
@@ -145,10 +145,9 @@ fn list_readers_can_finish_on_both_sides_of_publication() {
             lxm: METHODS,
             ttl: None,
         },
-        2,
         3,
     );
-    world.reblock_indexers(&repo, blocks, "nel", from, &[FIRST], 4);
+    world.block_indexers(&repo, "nel", &[FIRST], 4);
 
     let (before, before_probe) = Pause::at(Point::BeforeListPublish);
     let (after, after_probe) = Pause::at(Point::ListPublished);
@@ -187,13 +186,15 @@ fn unreadable_retry_and_list_write_can_finish_in_either_order() {
     for retry_finishes_first in [false, true] {
         let world = World::new();
         let repo = repo_did("anemone");
-        world.seed_registry(&repo);
+        let path = world.layout.repo_path(&repo).unwrap();
+        std::fs::create_dir_all(&path).unwrap();
         let index = world.index();
         index.rebuild().unwrap();
         assert!(index.refresh_collaborators(&repo).is_err());
         assert!(index.unreadable_repo(&repo));
         assert_eq!(index.indexer_entries(&repo), Resolved::Warming);
-        world.layout.create(&repo).unwrap();
+        std::fs::remove_dir(&path).unwrap();
+        world.seed_manifest(&repo, "nel", "anemone");
 
         let write = || {
             world.list_indexers(&repo, "nel", &[(FIRST, METHODS)], 2);
@@ -236,7 +237,8 @@ fn unreadable_retry_and_list_write_can_finish_in_either_order() {
 fn a_repo_deleted_during_an_unreadable_retry_stays_unflagged() {
     let world = World::new();
     let repo = repo_did("anemone");
-    world.seed_registry(&repo);
+    let path = world.layout.repo_path(&repo).unwrap();
+    std::fs::create_dir_all(&path).unwrap();
     let index = world.index();
     index.rebuild().unwrap();
     assert!(index.refresh_collaborators(&repo).is_err());
@@ -249,25 +251,8 @@ fn a_repo_deleted_during_an_unreadable_retry_stays_unflagged() {
             index.retry_unreadable()
         });
         before.wait();
-        let meta = knot_git::Repo::open(&world.meta_path).unwrap();
-        let store = knot_cob::CobStore::new(&meta);
-        let [registry] = store.list::<knot_cobs::RepoRegistryCob>().unwrap()[..] else {
-            panic!("one registry");
-        };
-        knot_cobs::deregister_repo(
-            &store,
-            &crate::common::meta_home(),
-            registry,
-            knot_cobs::RepoRef {
-                owner: crate::common::own("nel"),
-                rkey: crate::common::rkey("anemone"),
-            },
-            repo.clone(),
-            &world.signer,
-            crate::common::at(2),
-        )
-        .unwrap();
-        index.refresh_registry().unwrap();
+        std::fs::remove_dir(&path).unwrap();
+        index.forget_repo(&repo);
         assert!(!index.unreadable_repo(&repo));
         before.resume();
         assert_eq!(retry.join().unwrap(), 1);
@@ -280,8 +265,8 @@ fn a_repo_deleted_during_an_unreadable_retry_stays_unflagged() {
 fn a_lease_granted_while_its_indexer_is_blocked_goes_with_the_block() {
     let world = World::new();
     let repo = repo_did("anemone");
-    world.seed_registry(&repo);
-    let (blocks, from) = world.list_indexers(&repo, "nel", &[(FIRST, METHODS)], 2);
+    world.seed_manifest(&repo, "nel", "anemone");
+    world.list_indexers(&repo, "nel", &[(FIRST, METHODS)], 2);
     let index = world.index();
     index.rebuild().unwrap();
     index.refresh_indexers(&repo).unwrap();
@@ -289,7 +274,7 @@ fn a_lease_granted_while_its_indexer_is_blocked_goes_with_the_block() {
     let now = crate::common::at(100);
 
     let (granting, probe) = Pause::at(Point::BeforeLeaseRecord);
-    let blocked = thread::scope(|scope| {
+    thread::scope(|scope| {
         let grant = scope.spawn(|| {
             arm([probe]);
             index.refresh_lease(&repo, &first, now)
@@ -298,19 +283,18 @@ fn a_lease_granted_while_its_indexer_is_blocked_goes_with_the_block() {
         let (done, finished) = mpsc::channel();
         let (world, index, repo, first) = (&world, &index, &repo, &first);
         let block = scope.spawn(move || {
-            let blocked = world.reblock_indexers(repo, blocks, "nel", from, &[FIRST], 4);
+            world.block_indexers(repo, "nel", &[FIRST], 4);
             index.refresh_indexers(repo).unwrap();
             index.drop_lease(repo, first);
             let _ = done.send(());
-            blocked
         });
         // the block should stall on the grant, so timing out here is the good outcome
         let _ = finished.recv_timeout(Duration::from_millis(500));
         granting.resume();
         grant.join().unwrap();
-        block.join().unwrap()
+        block.join().unwrap();
     });
-    world.reblock_indexers(&repo, blocks, "nel", blocked, &[], 5);
+    world.block_indexers(&repo, "nel", &[], 5);
     index.refresh_indexers(&repo).unwrap();
     assert_eq!(index.lease_expiry(&repo, &first, now), None);
 }
@@ -343,16 +327,14 @@ enum Step {
 }
 
 struct Written {
-    object: knot_types::CobId,
-    version: knot_types::RecordCid,
     ttl: Option<u64>,
 }
 
 // what was written to the repos and registry, not what the index says
 struct Truth {
     entries: [[Option<Written>; 2]; 2],
-    blocks: [(knot_types::CobId, knot_types::RecordCid, [bool; 2]); 2],
-    roster: [(Option<knot_types::CobId>, BTreeSet<usize>); 2],
+    blocks: [[bool; 2]; 2],
+    roster: [BTreeSet<usize>; 2],
     registered: [bool; 2],
     // only a refresh that started in this registration sets it
     loaded: [bool; 2],
@@ -373,7 +355,7 @@ impl Truth {
 
     fn blocked(&self, repo: usize) -> Vec<String> {
         (0..INDEXERS.len())
-            .filter(|indexer| self.blocks[repo].2[*indexer])
+            .filter(|indexer| self.blocks[repo][*indexer])
             .map(|indexer| INDEXERS[indexer].to_owned())
             .collect()
     }
@@ -409,19 +391,6 @@ impl Flight<'_> {
             self.read_after = Some(changes);
         }
     }
-}
-
-fn registered_private(repo: &RepoDid, name: &str, seconds: i64) -> knot_cobs::Registration {
-    knot_cobs::Registration::new(
-        crate::common::own("nel"),
-        crate::common::rkey(name),
-        knot_types::RepoName::new(name).unwrap(),
-        repo.clone(),
-        crate::common::at(seconds),
-        knot_types::ContributionPolicy::default(),
-        knot_types::Visibility::Private,
-        None,
-    )
 }
 
 fn seen(entries: Resolved<Vec<knot_types::Indexer>>) -> Resolved<Vec<(String, Option<u64>)>> {
@@ -477,7 +446,6 @@ fn check(index: &Index, repos: &[RepoDid; 2], truth: &Truth, step: usize, at: &S
             "step {step} {at:?}: the owner of repo {n} can't read it",
         );
         let mut on_disk: Vec<String> = truth.roster[n]
-            .1
             .iter()
             .map(|who| crate::common::acc(PEOPLE[*who]).as_str().to_owned())
             .collect();
@@ -490,7 +458,7 @@ fn check(index: &Index, repos: &[RepoDid; 2], truth: &Truth, step: usize, at: &S
             Resolved::Ready(roster) => {
                 assert_eq!(*roster, on_disk, "step {step} {at:?}: repo {n} roster");
                 let wanted: Vec<Resolved<bool>> = (0..PEOPLE.len())
-                    .map(|who| Resolved::Ready(truth.roster[n].1.contains(&who)))
+                    .map(|who| Resolved::Ready(truth.roster[n].contains(&who)))
                     .collect();
                 assert_eq!(access, wanted, "step {step} {at:?}: repo {n} access");
             }
@@ -546,47 +514,23 @@ fn check(index: &Index, repos: &[RepoDid; 2], truth: &Truth, step: usize, at: &S
 fn run_schedule(steps: &[Step]) {
     let world = World::new();
     let repos = [repo_did("anemone"), repo_did("kelp")];
-    let meta = knot_git::Repo::open(&world.meta_path).unwrap();
-    let store = knot_cob::CobStore::new(&meta);
-    let home = crate::common::meta_home();
-    let registry = store
-        .create(
-            &home,
-            &knot_cobs::RegistryChange::Register(registered_private(&repos[0], NAMES[0], 1)),
-            &world.signer,
-            crate::common::at(1),
-        )
-        .unwrap()
-        .object;
-    knot_cobs::register_repo(
-        &store,
-        &home,
-        registry,
-        registered_private(&repos[1], NAMES[1], 1),
-        &world.signer,
-        crate::common::at(1),
-    )
-    .unwrap();
+    for (repo, name) in repos.iter().zip(NAMES) {
+        world.seed_private_manifest(repo, "nel", name);
+    }
     let mut seconds = 10;
-    let mut number = 0;
-    let mut entry = |repo: &RepoDid, indexer: usize, ttl: Option<u64>, seconds: i64| {
-        number += 1;
+    let entry = |repo: &RepoDid, indexer: usize, ttl: Option<u64>, seconds: i64| {
         let entry = Entry {
             did: INDEXERS[indexer],
             lxm: METHODS,
             ttl,
         };
-        let (object, version) = world.allow_indexer(repo, "nel", entry, number, seconds);
-        Written {
-            object,
-            version,
-            ttl,
-        }
+        world.allow_indexer(repo, "nel", entry, seconds);
+        Written { ttl }
     };
     let entries = [0, 1].map(|n| [Some(entry(&repos[n], 0, None, 2)), None]);
     let blocks = [0, 1].map(|n| {
-        let (object, version) = world.block_indexers(&repos[n], "nel", &[], 3);
-        (object, version, [false, false])
+        world.block_indexers(&repos[n], "nel", &[], 3);
+        [false, false]
     });
     let index = world.index();
     index.rebuild().unwrap();
@@ -596,7 +540,7 @@ fn run_schedule(steps: &[Step]) {
     let mut truth = Truth {
         entries,
         blocks,
-        roster: [(None, BTreeSet::new()), (None, BTreeSet::new())],
+        roster: [BTreeSet::new(), BTreeSet::new()],
         registered: [true, true],
         loaded: [true, true],
         roster_loaded: [true, true],
@@ -610,81 +554,33 @@ fn run_schedule(steps: &[Step]) {
             seconds += 1;
             match *step {
                 Step::Allow(n, indexer, ttl) => {
-                    let repo = &repos[n];
-                    let written = match truth.entries[n][indexer].take() {
-                        None => entry(repo, indexer, ttl, seconds),
-                        Some(written) => {
-                            let entry = Entry {
-                                did: INDEXERS[indexer],
-                                lxm: METHODS,
-                                ttl,
-                            };
-                            let version = world.reallow_indexer(
-                                repo,
-                                written.object,
-                                "nel",
-                                written.version,
-                                entry,
-                                seconds,
-                            );
-                            Written {
-                                version,
-                                ttl,
-                                ..written
-                            }
-                        }
-                    };
-                    truth.entries[n][indexer] = Some(written);
+                    truth.entries[n][indexer] = Some(entry(&repos[n], indexer, ttl, seconds));
                 }
                 Step::Disallow(n, indexer) => {
-                    let Some(written) = truth.entries[n][indexer].take() else {
+                    if truth.entries[n][indexer].take().is_none() {
                         continue;
-                    };
-                    world.disallow_indexer(
-                        &repos[n],
-                        written.object,
-                        "nel",
-                        written.version,
-                        seconds,
-                    );
+                    }
+                    world.disallow_indexer(&repos[n], "nel", INDEXERS[indexer]);
                 }
                 Step::Block(n, blocked) => {
-                    let (object, from, _) = truth.blocks[n];
                     let dids: Vec<&str> = (0..INDEXERS.len())
                         .filter(|indexer| blocked[*indexer])
                         .map(|indexer| INDEXERS[indexer])
                         .collect();
-                    let version =
-                        world.reblock_indexers(&repos[n], object, "nel", from, &dids, seconds);
-                    truth.blocks[n] = (object, version, blocked);
+                    world.block_indexers(&repos[n], "nel", &dids, seconds);
+                    truth.blocks[n] = blocked;
                 }
                 Step::Grant(n, who) => {
-                    let (object, roster) = &mut truth.roster[n];
-                    if !roster.insert(who) {
+                    if !truth.roster[n].insert(who) {
                         continue;
                     }
-                    match *object {
-                        None => *object = Some(world.seed_collaborator(&repos[n], PEOPLE[who])),
-                        Some(object) => world.on_repo(
-                            &repos[n],
-                            object,
-                            &knot_cobs::CollaboratorsChange::Add(crate::common::grant(
-                                PEOPLE[who],
-                                "nel",
-                                seconds,
-                            )),
-                            seconds,
-                        ),
-                    }
+                    world.set_collaborator(&repos[n], PEOPLE[who], true);
                 }
                 Step::Revoke(n, who) => {
-                    let (Some(object), roster) = &mut truth.roster[n] else {
-                        continue;
-                    };
-                    if !roster.remove(&who) {
+                    if !truth.roster[n].remove(&who) {
                         continue;
                     }
-                    world.remove_collaborator(&repos[n], *object, PEOPLE[who], seconds);
+                    world.set_collaborator(&repos[n], PEOPLE[who], false);
                 }
                 Step::Begin(n, refresher) => {
                     if flights.len() == 2 {
@@ -752,20 +648,8 @@ fn run_schedule(steps: &[Step]) {
                     if !truth.registered[n] {
                         continue;
                     }
-                    knot_cobs::deregister_repo(
-                        &store,
-                        &home,
-                        registry,
-                        knot_cobs::RepoRef {
-                            owner: crate::common::own("nel"),
-                            rkey: crate::common::rkey(NAMES[n]),
-                        },
-                        repos[n].clone(),
-                        &world.signer,
-                        crate::common::at(seconds),
-                    )
-                    .unwrap();
-                    index.refresh_registry().unwrap();
+                    world.drop_manifest(&repos[n]);
+                    index.forget_repo(&repos[n]);
                     truth.registered[n] = false;
                     truth.loaded[n] = false;
                     truth.roster_loaded[n] = false;
@@ -775,16 +659,8 @@ fn run_schedule(steps: &[Step]) {
                     if truth.registered[n] {
                         continue;
                     }
-                    knot_cobs::register_repo(
-                        &store,
-                        &home,
-                        registry,
-                        registered_private(&repos[n], NAMES[n], seconds),
-                        &world.signer,
-                        crate::common::at(seconds),
-                    )
-                    .unwrap();
-                    index.refresh_registry().unwrap();
+                    world.seed_private_manifest(&repos[n], "nel", NAMES[n]);
+                    index.refresh_manifest(&repos[n]);
                     truth.registered[n] = true;
                     truth.registration[n] += 1;
                 }

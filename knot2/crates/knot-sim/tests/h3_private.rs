@@ -15,19 +15,17 @@ use h3::client::RequestStream;
 use h3_quinn::BidiStream;
 use http::{Method, StatusCode};
 use knot_atproto::Atproto;
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{
-    BlocklistChange, CollaboratorsChange, Grant, Registration, RegistryChange, Removal,
-};
 use knot_edge::{EarlyData, RequiresFullHandshake, ZeroRttSafe};
-use knot_git::{Layout, Repo};
+use knot_git::Layout;
+use knot_record::grant::GrantCollection;
+use knot_record::manifest::{MANIFEST_RKEY, ManifestMeta, ManifestRecord, manifest_collection};
 use knot_runtime::{
     FakeHttp, HttpResponse, K256Signer, ManualClock, OsEntropy, Signer, UnixMicros,
 };
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
     AccountDid, AdmissionPolicy, Did, KnotHostname, KnotId, KnotServiceUrl, OwnerDid, RepoDid,
-    RepoName, RepoRkey, UnixSeconds, Visibility,
+    RepoName, UnixSeconds, Visibility,
 };
 use tempfile::TempDir;
 use url::Url;
@@ -140,6 +138,24 @@ fn fake_http() -> impl knot_runtime::HttpTransport {
     })
 }
 
+struct Declarations(Arc<knot_index::Index>);
+
+impl knot_pack::DeclarationResolver for Declarations {
+    fn resolve(
+        &self,
+        owner: knot_types::OwnerRef,
+        path: knot_types::ClonePath,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<RepoDid>> + Send + '_>> {
+        let found = match owner {
+            knot_types::OwnerRef::Did(owner) => path
+                .rkeys()
+                .find_map(|rkey| self.0.lookup_repo(&owner, rkey)),
+            knot_types::OwnerRef::Handle(_) => None,
+        };
+        Box::pin(std::future::ready(found))
+    }
+}
+
 async fn cove() -> Cove {
     let scan = tempfile::tempdir().unwrap();
     let knot = KnotId::new(KNOT_DID).unwrap();
@@ -151,7 +167,7 @@ async fn cove() -> Cove {
     let open_did = RepoDid::new("did:plc:openfixture").unwrap();
     let hidden_did = RepoDid::new("did:plc:hiddenfixture").unwrap();
     layout.create(&open_did).unwrap();
-    let git_hidden = layout.create(&hidden_did).unwrap();
+    layout.create(&hidden_did).unwrap();
 
     let secrets = Arc::new(
         SealedStore::open(
@@ -162,82 +178,53 @@ async fn cove() -> Cove {
         .unwrap(),
     );
     secrets.ensure(&knot).unwrap();
-    let knot_signer = secrets.signer(&knot).unwrap();
 
-    let at = UnixSeconds::new;
-    let meta = Repo::open(&meta_path).unwrap();
-    let store = CobStore::new(&meta);
-    let registration = |name: &str, repo: &RepoDid, visibility| {
-        Registration::new(
+    let (index, repo_indexes) = knot_index::Index::new(&knot, layout.clone()).split_repo_indexes();
+    let manifest = |name: &str, visibility| {
+        let body = ManifestRecord::new(
             OwnerDid::new(OWNER).unwrap(),
-            RepoRkey::new(name).unwrap(),
             RepoName::new(name).unwrap(),
-            repo.clone(),
-            at(1),
-            knot_types::ContributionPolicy::default(),
-            visibility,
-            None,
+            ManifestMeta {
+                visibility: Some(visibility),
+                ..ManifestMeta::default()
+            },
+            UnixSeconds::new(1),
+            account(OWNER),
         )
+        .unwrap()
+        .body()
+        .unwrap();
+        [(
+            knot_types::RecordAddress::new(
+                manifest_collection(),
+                knot_types::RecordRkey::new(MANIFEST_RKEY).unwrap(),
+            ),
+            body,
+        )]
     };
-    let registry = store
-        .create(
-            &CobHome::from(&knot),
-            &RegistryChange::Register(registration(OPEN_NAME, &open_did, Visibility::Public)),
-            &knot_signer,
-            at(1),
+    repo_indexes
+        .write_records(&open_did, manifest(OPEN_NAME, Visibility::Public))
+        .unwrap();
+    repo_indexes
+        .write_records(&hidden_did, manifest(HIDDEN_NAME, Visibility::Private))
+        .unwrap();
+    repo_indexes
+        .set_grant(
+            &knot_xrpc::knot_repo(&knot).unwrap(),
+            GrantCollection::Block,
+            &account(BLOCKED),
+            true,
         )
         .unwrap();
-    store
-        .update(
-            &CobHome::from(&knot),
-            registry.object,
-            &RegistryChange::Register(registration(HIDDEN_NAME, &hidden_did, Visibility::Private)),
-            &knot_signer,
-            at(2),
-        )
+    repo_indexes
+        .set_collaborator(&hidden_did, &account(MEMBER), true)
         .unwrap();
-    let grant = |subject: &str| Grant {
-        subject: account(subject),
-        added_by: account(OWNER),
-        created_at: at(1),
-    };
-    store
-        .create(
-            &CobHome::from(&knot),
-            &BlocklistChange::Add(grant(BLOCKED)),
-            &knot_signer,
-            at(1),
-        )
-        .unwrap();
-    let roster = CobStore::new(&git_hidden);
-    let created = roster
-        .create(
-            &CobHome::from(&hidden_did),
-            &CollaboratorsChange::Add(grant(MEMBER)),
-            &knot_signer,
-            at(1),
-        )
-        .unwrap();
-    roster
-        .update(
-            &CobHome::from(&hidden_did),
-            created.object,
-            &CollaboratorsChange::Add(grant(BLOCKED)),
-            &knot_signer,
-            at(1),
-        )
+    repo_indexes
+        .set_collaborator(&hidden_did, &account(BLOCKED), true)
         .unwrap();
     // what the knot's ban leaves behind: banned, and no longer a collaborator
-    roster
-        .update(
-            &CobHome::from(&hidden_did),
-            created.object,
-            &CollaboratorsChange::Remove(Removal {
-                subject: account(BLOCKED),
-            }),
-            &knot_signer,
-            at(2),
-        )
+    repo_indexes
+        .set_collaborator(&hidden_did, &account(BLOCKED), false)
         .unwrap();
 
     let seeded = |did: &RepoDid, name: &str| {
@@ -252,10 +239,9 @@ async fn cove() -> Cove {
     let hidden = seeded(&hidden_did, HIDDEN_NAME);
     let open = seeded(&open_did, OPEN_NAME);
 
-    let (index, repo_indexes) =
-        knot_index::Index::new(meta_path.clone(), layout.clone()).split_repo_indexes();
     let index = Arc::new(index);
     index.rebuild().unwrap();
+    index.warm_declarations();
     index.warm_collaborators();
 
     let atproto = Arc::new(Atproto::new(
@@ -355,6 +341,7 @@ async fn cove() -> Cove {
         let (write_routes, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
             receive: Some(Arc::clone(&advertiser)),
             authenticator: Some(knot_xrpc::read_authenticator(Arc::clone(&xrpc_state))),
+            declaration_resolver: Some(Arc::new(Declarations(Arc::clone(&index)))),
             pack_slots: knot_resource::PackSlots::new(4),
             ..knot_pack::EdgeConfig::serving(
                 knot_acl::Repos::new(layout.clone()),

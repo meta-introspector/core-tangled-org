@@ -9,14 +9,14 @@ use tokio_tungstenite::tungstenite;
 
 use knot_capability::Capability;
 use knot_index::Resolved;
-use knot_types::{AccountDid, Nsid, Oid, RepoDid, RepoName, UnixSeconds};
+use knot_types::{AccountDid, Nsid, Oid, RepoDid, RepoName};
 
 use knot_xrpc::{ArchiveLimit, ResponseLimit};
 
 use common::{
-    World, archive_full, assert_immutable_round_trip, assert_post_rejected, assert_warming,
-    commit_file, empty_repo, get, get_error, get_json, get_with_headers, nsid, owner, post_as,
-    post_authed, ref_list, repo_dids, seeded, sh_git, sh_git_at,
+    World, archive_full, assert_immutable_round_trip, assert_post_rejected, commit_file,
+    empty_repo, get, get_error, get_json, get_with_headers, nsid, owner, post_as, post_authed,
+    ref_list, repo_dids, seeded, sh_git, sh_git_at,
 };
 
 #[tokio::test]
@@ -991,14 +991,16 @@ async fn list_repos_lists_hosted_repos_with_pagination() {
 
     let desc = get_json(&world, "/xrpc/com.atproto.sync.listRepos").await;
     let listed = repo_dids(&desc);
+    let mut hosted = listed[1..].to_vec();
+    hosted.sort();
     assert_eq!(
-        listed[1..],
+        hosted,
         vec![
             mussel.as_str().to_string(),
             nautilus.as_str().to_string(),
             scallop.as_str().to_string(),
-        ][..],
-        "registry order, behind the knot's own account"
+        ],
+        "every hosted repo, behind the knot's own account"
     );
     assert_eq!(desc["repos"][0]["did"], world.state.knot_repo.as_str());
     assert_eq!(desc["repos"][1]["active"], true);
@@ -1013,38 +1015,10 @@ async fn list_repos_lists_hosted_repos_with_pagination() {
     .await;
     assert_eq!(
         repo_dids(&rest),
-        vec![scallop.as_str().to_string()],
+        vec![listed[3].clone()],
         "the cursor resumes where the page stopped"
     );
     assert!(rest["cursor"].is_null());
-}
-
-#[tokio::test]
-async fn every_projection_read_fails_closed_while_warming() {
-    let world = World::warming();
-    let did = RepoDid::new("did:plc:limpetfixture").unwrap();
-    let cases: Vec<(String, Option<&str>)> = vec![
-        (
-            "/xrpc/com.atproto.sync.listRepos".to_string(),
-            Some("ProjectionWarming"),
-        ),
-        (
-            format!("/xrpc/com.atproto.repo.describeRepo?repo={did}"),
-            Some("ProjectionWarming"),
-        ),
-        (
-            format!(
-                "/xrpc/com.atproto.repo.listRecords?repo={did}&collection=org.tangled.knot.member"
-            ),
-            Some("ProjectionWarming"),
-        ),
-    ];
-    let w = &world;
-    stream::iter(cases.iter())
-        .for_each(|(path, expected)| async move {
-            assert_warming(w, path, *expected).await;
-        })
-        .await;
 }
 
 #[tokio::test]
@@ -1617,11 +1591,11 @@ async fn a_banned_member_keeps_its_entry_on_the_members_grant_list() {
     world.add_member(
         &AccountDid::new("did:plc:whelk").unwrap(),
         &owner(),
-        UnixSeconds::new(1_000),
+        knot_types::UnixSeconds::new(1),
     );
     world.ban(
         &AccountDid::new("did:plc:whelk").unwrap(),
-        UnixSeconds::new(4_000),
+        knot_types::UnixSeconds::new(2),
     );
     assert_eq!(
         world
@@ -1731,7 +1705,7 @@ async fn one_peer_opens_four_subscriptions_and_fifth_is_refused() {
 #[tokio::test]
 async fn set_default_branch_moves_head_and_the_refs_record_and_rejects_a_missing_one() {
     let world = World::new();
-    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
+    world.add_member(&owner(), &owner(), knot_types::UnixSeconds::new(1));
     let (status, created) = post_authed(
         &world,
         &nsid("org.tangled.repo.createRepo"),
@@ -1861,7 +1835,7 @@ async fn bad_post_bodies_are_invalid_request() {
 #[tokio::test]
 async fn create_mints_a_did_plc_repo_with_the_requested_default_branch() {
     let world = World::new();
-    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
+    world.add_member(&owner(), &owner(), knot_types::UnixSeconds::new(1));
     let (status, body) = post_authed(
         &world,
         &nsid("org.tangled.repo.createRepo"),

@@ -2121,7 +2121,7 @@ mod tests {
     }
 }
 
-pub(crate) fn publish_commit(
+pub fn publish_commit(
     mut emit: Box<dyn ChainEmit + '_>,
     did: &RepoDid,
     committed: &knot_cob2::Committed,

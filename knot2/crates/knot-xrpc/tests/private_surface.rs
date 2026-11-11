@@ -15,8 +15,8 @@ use tower::ServiceExt;
 
 use knot_index::Resolved;
 use knot_lfs::{ClaimedSize, LfsOid, LfsStore, Pool};
-use knot_pack::HandleResolver;
-use knot_types::{AccountDid, Handle, Indexers, Oid, RepoDid, ServiceDid, UnixSeconds, Visibility};
+use knot_pack::DeclarationResolver;
+use knot_types::{AccountDid, Indexers, Oid, RepoDid, ServiceDid, UnixSeconds, Visibility};
 use knot_xrpc::links::LINKABLE;
 use knot_xrpc::{ROUTES, RouteKind, RouteSpec};
 use service_jwt::link::{self, Link};
@@ -114,14 +114,27 @@ fn indexers() -> Indexers {
     .unwrap()
 }
 
-struct FakeHandles;
+struct IndexedPaths(Arc<knot_index::Index>);
 
-impl HandleResolver for FakeHandles {
+impl DeclarationResolver for IndexedPaths {
     fn resolve(
         &self,
-        handle: Handle,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<AccountDid>> + Send + '_>> {
-        Box::pin(async move { (handle.as_str() == HANDLE).then(owner) })
+        owner: knot_types::OwnerRef,
+        path: knot_types::ClonePath,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<RepoDid>> + Send + '_>> {
+        let owner = match owner {
+            knot_types::OwnerRef::Did(did) => Some(did),
+            knot_types::OwnerRef::Handle(handle) => {
+                (handle.as_str() == HANDLE).then(|| knot_types::OwnerDid::from(self::owner()))
+            }
+        };
+        let found = owner.and_then(|owner| {
+            path.rkeys().find_map(|rkey| {
+                let slug = knot_types::RepoRkey::new(rkey.as_str().to_lowercase()).ok()?;
+                self.0.lookup_repo(&owner, &slug)
+            })
+        });
+        Box::pin(std::future::ready(found))
     }
 }
 
@@ -139,7 +152,7 @@ fn router_for(world: &World) -> Router {
     let (write_routes, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
         receive: Some(knot_xrpc::receive_advertiser(Arc::clone(&world.state))),
         authenticator: Some(knot_xrpc::read_authenticator(Arc::clone(&world.state))),
-        handle_resolver: Some(Arc::new(FakeHandles)),
+        declaration_resolver: Some(Arc::new(IndexedPaths(Arc::clone(&world.state.index)))),
         ..knot_pack::EdgeConfig::serving(
             knot_acl::Repos::new(world.layout.clone()),
             knot_pack::index_resolver(Arc::clone(&world.state.index)),
@@ -3308,17 +3321,16 @@ async fn a_foster_seed_never_takes_over_a_private_repo_or_its_name() {
     let rkey = |name: &str| knot_types::RepoRkey::new(name).unwrap();
     let mine_owner = knot_types::OwnerDid::from(owner());
     assert_eq!(
-        index.resolve_repo(&neighbour, &rkey("vault")),
-        Resolved::Ready(Some(hidden.clone()))
+        index.lookup_repo(&neighbour, &rkey("vault")),
+        Some(hidden.clone())
     );
     assert_eq!(
-        index.resolve_repo(&mine_owner, &rkey("mine")),
-        Resolved::Ready(Some(mine.did.clone()))
+        index.lookup_repo(&mine_owner, &rkey("mine")),
+        Some(mine.did.clone())
     );
     assert_eq!(
         index.visibility_of(&hidden),
         Resolved::Ready(Some(Visibility::Private))
     );
-    assert_eq!(index.is_fostered(&hidden), Resolved::Ready(false));
     assert_eq!(index.owner_of(&fresh), Resolved::Ready(None));
 }

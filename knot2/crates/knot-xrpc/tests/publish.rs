@@ -98,7 +98,11 @@ fn visibility(world: &World, repo: &RepoDid) -> Visibility {
 }
 
 fn policy(world: &World, repo: &RepoDid) -> ContributionPolicy {
-    match world.state.index.contribution_policy(repo) {
+    match world
+        .state
+        .index
+        .contribution_policy(repo, world.state.contribution_policy)
+    {
         knot_index::Resolved::Ready(Some(row)) => row.policy(),
         other => panic!("{repo} has no settled policy: {other:?}"),
     }
@@ -300,18 +304,8 @@ async fn setting_the_manifest_public_publishes_a_private_repo() {
     knot_xrpc::notify::sweep(&world.state, &mut memory).await;
     let at = UnixSeconds::new(5_000);
     let rkey = |rkey: &str| knot_types::RecordRkey::new(rkey).unwrap();
-    world.publish(
-        &hidden,
-        &world.layout.repo_path(&hidden).unwrap(),
-        &[rkey("after")],
-        at,
-    );
-    world.publish(
-        &fence,
-        &world.layout.repo_path(&fence).unwrap(),
-        &[rkey("fence")],
-        at,
-    );
+    world.publish(&hidden, &[rkey("after")], at);
+    world.publish(&fence, &[rkey("fence")], at);
     // one dispatcher and one queue per registration deliver earlier notices before `fence`
     let mut heard = Vec::new();
     tokio::time::timeout(Duration::from_secs(10), async {

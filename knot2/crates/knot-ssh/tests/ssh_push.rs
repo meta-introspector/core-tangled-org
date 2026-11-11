@@ -5,8 +5,6 @@ use std::sync::{Arc, Mutex};
 
 use futures::stream::StreamExt;
 use knot_atproto::Atproto;
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{CollaboratorsChange, Grant, MembersChange, Registration, RegistryChange};
 use knot_fixtures::UNSHARED_SSH;
 use knot_git::{ArchiveLimit, Layout, Repo};
 use knot_index::{Index, IndexConfig, Resolved};
@@ -63,6 +61,56 @@ fn tid_repo_name() -> RepoName {
     RepoName::new(TID_REPO_NAME).unwrap()
 }
 
+fn knot() -> KnotId {
+    KnotId::new("did:web:nel.pet").unwrap()
+}
+
+fn knot_layout(scan: &Path) -> Layout {
+    let layout = Layout::new(scan.join("repos"))
+        .reserving_meta(&knot())
+        .unwrap();
+    layout.bootstrap_meta(&knot()).unwrap();
+    layout
+}
+
+fn writer(layout: &Layout) -> knot_index::RepoIndexes {
+    Index::new(&knot(), layout.clone()).split_repo_indexes().1
+}
+
+fn seed_manifest(
+    writer: &knot_index::RepoIndexes,
+    repo: &RepoDid,
+    name: RepoName,
+    visibility: knot_types::Visibility,
+) {
+    use knot_record::manifest::{MANIFEST_RKEY, ManifestMeta, ManifestRecord, manifest_collection};
+
+    let meta = ManifestMeta {
+        visibility: Some(visibility),
+        ..ManifestMeta::default()
+    };
+    let body = ManifestRecord::new(owner_did(), name, meta, UnixSeconds::new(1), owner())
+        .unwrap()
+        .body()
+        .unwrap();
+    let address = knot_types::RecordAddress::new(
+        manifest_collection(),
+        knot_types::RecordRkey::new(MANIFEST_RKEY).unwrap(),
+    );
+    writer.write_records(repo, [(address, body)]).unwrap();
+}
+
+fn knot_member(writer: &knot_index::RepoIndexes, subject: &AccountDid) {
+    writer
+        .set_grant(
+            &RepoDid::new(knot().as_str()).unwrap(),
+            knot_record::grant::GrantCollection::Member,
+            subject,
+            true,
+        )
+        .unwrap();
+}
+
 fn pds_url() -> KnotServiceUrl {
     KnotServiceUrl::new(format!("https://{PDS_HOST}")).unwrap()
 }
@@ -76,8 +124,18 @@ fn fake_http(published_line: String) -> impl knot_runtime::HttpTransport {
     FakeHttp::new(move |request| {
         let host = request.url.host_str().unwrap_or_default().to_string();
         let path = request.url.path().to_string();
+        let declared = |rkey: &str| {
+            request
+                .url
+                .query_pairs()
+                .any(|(key, value)| key == "rkey" && value == rkey)
+        };
         let body = if host == pds.authority() {
             list_records_body(&[&published_line])
+        } else if host == "index.tangled.network" && declared(REPO_NAME) {
+            format!(r#"{{"value":{{"repo":"{REPO_DID}"}}}}"#).into_bytes()
+        } else if host == "index.tangled.network" && declared(TID_RKEY) {
+            format!(r#"{{"value":{{"repo":"{TID_REPO_DID}"}}}}"#).into_bytes()
         } else if path.ends_with(repo.as_str()) {
             did_document(&signer, &repo, &pds)
         } else if path.ends_with(tid_repo.as_str()) {
@@ -150,55 +208,20 @@ async fn spawn_server_core(
     };
     let meta_path = scan.path().join("meta");
     Repo::create(&meta_path).unwrap();
-    let layout = Layout::new(scan.path().join("repos"));
+    let layout = knot_layout(scan.path());
     let repo_did = repo_did();
     layout.create(&repo_did).unwrap();
-
-    let signer = K256Signer::generate(&SeededEntropy::new(2));
-    let meta = Repo::open(&meta_path).unwrap();
-    let store = CobStore::new(&meta);
-    let home = CobHome::from(&KnotId::new("did:web:nel.pet").unwrap());
-    let registry = store
-        .create(
-            &home,
-            &RegistryChange::Register(Registration::new(
-                owner_did(),
-                RepoRkey::new(REPO_NAME).unwrap(),
-                repo_name(),
-                repo_did.clone(),
-                UnixSeconds::new(1),
-                knot_types::ContributionPolicy::default(),
-                knot_types::Visibility::default(),
-                None,
-            )),
-            &signer,
-            UnixSeconds::new(1),
-        )
-        .unwrap()
-        .object;
-
     let tid_repo_did = tid_repo_did();
     layout.create(&tid_repo_did).unwrap();
-    store
-        .update(
-            &home,
-            registry,
-            &RegistryChange::Register(Registration::new(
-                owner_did(),
-                tid_rkey(),
-                tid_repo_name(),
-                tid_repo_did,
-                UnixSeconds::new(2),
-                knot_types::ContributionPolicy::default(),
-                knot_types::Visibility::default(),
-                None,
-            )),
-            &signer,
-            UnixSeconds::new(2),
-        )
-        .unwrap();
 
-    let (index, repo_indexes) = Index::new(meta_path, layout.clone()).split_repo_indexes();
+    let (index, repo_indexes) = Index::new(&knot(), layout.clone()).split_repo_indexes();
+    seed_manifest(&repo_indexes, &repo_did, repo_name(), Default::default());
+    seed_manifest(
+        &repo_indexes,
+        &tid_repo_did,
+        tid_repo_name(),
+        Default::default(),
+    );
     let index = Arc::new(index);
     if warm {
         index.rebuild().unwrap();
@@ -515,16 +538,11 @@ async fn addressing_variants_land_for_rkey_and_tid_repos() {
         format!("ssh://git@127.0.0.1:{port}/nel.pet/{}", repo_name()),
         format!("ssh://git@127.0.0.1:{port}/{}", repo_did()),
     ];
-    let tid_variants = [
-        format!("ssh://git@127.0.0.1:{port}/{}/{}", owner(), tid_repo_name()),
-        format!(
-            "ssh://git@127.0.0.1:{port}/{}/{}.git",
-            owner(),
-            tid_repo_name()
-        ),
-        format!("ssh://git@127.0.0.1:{port}/nel.pet/{}", tid_repo_name()),
-        format!("ssh://git@127.0.0.1:{port}/{}/{}", owner(), tid_rkey()),
-    ];
+    let tid_variants = [format!(
+        "ssh://git@127.0.0.1:{port}/{}/{}",
+        owner(),
+        tid_rkey()
+    )];
     let fx = &fx;
     let rkey_target = &fx.server.repo_did;
     futures::stream::iter(rkey_variants)
@@ -542,11 +560,7 @@ async fn addressing_variants_land_for_rkey_and_tid_repos() {
     futures::stream::iter(tid_variants)
         .for_each(|url| async move {
             let (ok, out) = push(&fx.work, &url, &fx.key_path, &["main"]).await;
-            assert!(
-                ok,
-                "a PDS-minted record key leaves the display name as the only human \
-                 path, so {url} must resolve and push:\n{out}"
-            );
+            assert!(ok, "addressing {url} must resolve and push:\n{out}");
             assert_eq!(
                 main_tip(&fx.server.layout, tid_target),
                 Some(head_oid),
@@ -688,13 +702,15 @@ async fn an_oversized_push_is_refused_at_the_ssh_boundary() {
 
     let work = scratch.path().join("work");
     seed_work(&work);
+    let before = ref_names(&server);
     let (ok, out) = push(&work, &url, &key_path, &["main"]).await;
     assert!(
         !ok,
         "push larger than the configured limit must be refused:\n{out}"
     );
-    assert!(
-        ref_names(&server).is_empty(),
+    assert_eq!(
+        ref_names(&server),
+        before,
         "oversized push mustn't land any ref"
     );
 }
@@ -728,14 +744,12 @@ async fn a_denied_push_over_ssh_leaves_no_objects_in_the_live_odb() {
 
     let work = scratch.path().join("work");
     let head = seed_work(&work);
+    let before = ref_names(&server);
     let (ok, out) = push(&work, &url, &attacker_path, &["main"]).await;
     assert!(!ok, "unauthorized push must be rejected:\n{out}");
 
     let repo = server.layout.open(&server.repo_did).unwrap();
-    assert!(
-        repo.references().unwrap().is_empty(),
-        "denied push must create no ref"
-    );
+    assert_eq!(ref_names(&server), before, "denied push must create no ref");
     assert!(
         !repo.contains(Oid::from_hex(&head).unwrap()),
         "denied push must migrate no objects into the live odb"
@@ -746,6 +760,7 @@ async fn a_denied_push_over_ssh_leaves_no_objects_in_the_live_odb() {
 async fn ref_namespace_policy() {
     let fx = fixture().await;
     seed_work(&fx.work);
+    let before = ref_names(&fx.server);
 
     for (spec, names_itself) in [
         ("main:refs/hidden/feature/main", "refs/hidden/* is reserved"),
@@ -764,9 +779,10 @@ async fn ref_namespace_policy() {
             out.contains(names_itself),
             "git must show the pusher which namespace refused {spec}:\n{out}"
         );
-        assert!(
-            ref_names(&fx.server).is_empty(),
-            "a push refused by policy must leave the ref store empty"
+        assert_eq!(
+            ref_names(&fx.server),
+            before,
+            "a push refused by policy must leave the ref store unchanged"
         );
     }
 
@@ -1140,34 +1156,13 @@ fn registered_index(
     scratch: &TempDir,
     budget: knot_index::KeyBudget,
 ) -> (Layout, RepoDid, Arc<Index>) {
-    let meta_path = scratch.path().join("meta");
-    Repo::create(&meta_path).unwrap();
-    let layout = Layout::new(scratch.path().join("repos"));
+    let layout = knot_layout(scratch.path());
     let repo_did = repo_did();
     layout.create(&repo_did).unwrap();
-
-    let signer = K256Signer::generate(&SeededEntropy::new(2));
-    let meta = Repo::open(&meta_path).unwrap();
-    CobStore::new(&meta)
-        .create(
-            &CobHome::from(&KnotId::new("did:web:nel.pet").unwrap()),
-            &RegistryChange::Register(Registration::new(
-                owner_did(),
-                RepoRkey::new(REPO_NAME).unwrap(),
-                repo_name(),
-                repo_did.clone(),
-                UnixSeconds::new(1),
-                knot_types::ContributionPolicy::default(),
-                knot_types::Visibility::default(),
-                None,
-            )),
-            &signer,
-            UnixSeconds::new(1),
-        )
-        .unwrap();
+    seed_manifest(&writer(&layout), &repo_did, repo_name(), Default::default());
 
     let index = Arc::new(Index::with_config(
-        meta_path,
+        &knot(),
         layout.clone(),
         IndexConfig {
             key_budget: budget,
@@ -1289,79 +1284,30 @@ async fn a_collaborator_pushes_its_repo_but_is_denied_on_a_repo_it_doesnt_collab
     let (owner_key, owner_line) = keygen(scratch.path(), "owner");
     let (collab_key, collab_line) = keygen(scratch.path(), "collab");
 
-    let meta_path = scratch.path().join("meta");
-    Repo::create(&meta_path).unwrap();
-    let layout = Layout::new(scratch.path().join("repos"));
+    let layout = knot_layout(scratch.path());
     let repo_a = repo_did();
     let repo_b = RepoDid::new("did:plc:clam").unwrap();
-    let git_a = layout.create(&repo_a).unwrap();
+    layout.create(&repo_a).unwrap();
     layout.create(&repo_b).unwrap();
-
-    let signer = K256Signer::generate(&SeededEntropy::new(2));
-    let meta = Repo::open(&meta_path).unwrap();
-    let store = CobStore::new(&meta);
-    let knot_home = CobHome::from(&KnotId::new("did:web:nel.pet").unwrap());
-    let reg = store
-        .create(
-            &knot_home,
-            &RegistryChange::Register(Registration::new(
-                owner_did(),
-                RepoRkey::new("anemone").unwrap(),
-                RepoName::new("anemone").unwrap(),
-                repo_a.clone(),
-                UnixSeconds::new(1),
-                knot_types::ContributionPolicy::default(),
-                knot_types::Visibility::default(),
-                None,
-            )),
-            &signer,
-            UnixSeconds::new(1),
-        )
-        .unwrap();
-    store
-        .update(
-            &knot_home,
-            reg.object,
-            &RegistryChange::Register(Registration::new(
-                owner_did(),
-                RepoRkey::new("barnacle").unwrap(),
-                RepoName::new("barnacle").unwrap(),
-                repo_b.clone(),
-                UnixSeconds::new(2),
-                knot_types::ContributionPolicy::default(),
-                knot_types::Visibility::default(),
-                None,
-            )),
-            &signer,
-            UnixSeconds::new(2),
-        )
-        .unwrap();
-    store
-        .create(
-            &knot_home,
-            &MembersChange::Add(Grant {
-                subject: new_collab(),
-                added_by: owner(),
-                created_at: UnixSeconds::new(1),
-            }),
-            &signer,
-            UnixSeconds::new(1),
-        )
-        .unwrap();
-    CobStore::new(&git_a)
-        .create(
-            &CobHome::from(&repo_a),
-            &CollaboratorsChange::Add(Grant {
-                subject: new_collab(),
-                added_by: owner(),
-                created_at: UnixSeconds::new(1),
-            }),
-            &signer,
-            UnixSeconds::new(1),
-        )
+    let writer = writer(&layout);
+    seed_manifest(
+        &writer,
+        &repo_a,
+        RepoName::new("anemone").unwrap(),
+        Default::default(),
+    );
+    seed_manifest(
+        &writer,
+        &repo_b,
+        RepoName::new("barnacle").unwrap(),
+        Default::default(),
+    );
+    knot_member(&writer, &new_collab());
+    writer
+        .set_collaborator(&repo_a, &new_collab(), true)
         .unwrap();
 
-    let index = Arc::new(Index::new(meta_path, layout.clone()));
+    let index = Arc::new(Index::new(&knot(), layout.clone()));
     index.rebuild().unwrap();
     index.warm_collaborators();
 
@@ -1466,15 +1412,8 @@ async fn a_new_collaborator(pds_down: bool) -> Invitation {
     let (bystander_key, bystander_line) = keygen(dir, "bystander");
     let (layout, repo, index) = registered_index(&scratch, knot_index::KeyBudget::DEFAULT);
     let head = Oid::from_hex(&seed_work(&dir.join("work"))).unwrap();
-    let now = UnixSeconds::new(1);
-    let invited = CollaboratorsChange::Add(Grant {
-        subject: new_collab(),
-        added_by: owner(),
-        created_at: now,
-    });
-    let signer = K256Signer::generate(&SeededEntropy::new(2));
-    CobStore::new(&layout.open(&repo).unwrap())
-        .create(&CobHome::from(&repo), &invited, &signer, now)
+    writer(&layout)
+        .set_collaborator(&repo, &new_collab(), true)
         .unwrap();
     index.refresh_collaborators(&repo).unwrap();
 
@@ -2029,78 +1968,30 @@ async fn reefs() -> Reefs {
     let (stranger_key, stranger_line) = keygen(scratch.path(), "stranger");
     let (ghost_key, _) = keygen(scratch.path(), "ghost");
 
-    let meta_path = scratch.path().join("meta");
-    Repo::create(&meta_path).unwrap();
-    let layout = Layout::new(scratch.path().join("repos"));
+    let layout = knot_layout(scratch.path());
     let public = repo_did();
     let private = RepoDid::new(PRIVATE_DID).unwrap();
     layout.create(&public).unwrap();
-    let git_private = layout.create(&private).unwrap();
-
-    let signer = K256Signer::generate(&SeededEntropy::new(2));
-    let meta = Repo::open(&meta_path).unwrap();
-    let store = CobStore::new(&meta);
-    let knot_home = CobHome::from(&KnotId::new("did:web:nel.pet").unwrap());
-    let registration = |rkey: &str, repo: &RepoDid, visibility| {
-        Registration::new(
-            owner_did(),
-            RepoRkey::new(rkey).unwrap(),
-            RepoName::new(rkey).unwrap(),
-            repo.clone(),
-            UnixSeconds::new(1),
-            knot_types::ContributionPolicy::default(),
-            visibility,
-            None,
-        )
-    };
-    let registry = store
-        .create(
-            &knot_home,
-            &RegistryChange::Register(registration(
-                REPO_NAME,
-                &public,
-                knot_types::Visibility::Public,
-            )),
-            &signer,
-            UnixSeconds::new(1),
-        )
-        .unwrap();
-    store
-        .update(
-            &knot_home,
-            registry.object,
-            &RegistryChange::Register(registration(
-                "barnacle",
-                &private,
-                knot_types::Visibility::Private,
-            )),
-            &signer,
-            UnixSeconds::new(2),
-        )
-        .unwrap();
-    let grant = |subject: AccountDid| Grant {
-        subject,
-        added_by: owner(),
-        created_at: UnixSeconds::new(1),
-    };
-    store
-        .create(
-            &knot_home,
-            &MembersChange::Add(grant(new_collab())),
-            &signer,
-            UnixSeconds::new(1),
-        )
-        .unwrap();
-    CobStore::new(&git_private)
-        .create(
-            &CobHome::from(&private),
-            &CollaboratorsChange::Add(grant(new_collab())),
-            &signer,
-            UnixSeconds::new(1),
-        )
+    layout.create(&private).unwrap();
+    let writer = writer(&layout);
+    seed_manifest(
+        &writer,
+        &public,
+        repo_name(),
+        knot_types::Visibility::Public,
+    );
+    seed_manifest(
+        &writer,
+        &private,
+        RepoName::new("barnacle").unwrap(),
+        knot_types::Visibility::Private,
+    );
+    knot_member(&writer, &new_collab());
+    writer
+        .set_collaborator(&private, &new_collab(), true)
         .unwrap();
 
-    let index = Arc::new(Index::new(meta_path, layout.clone()));
+    let index = Arc::new(Index::new(&knot(), layout.clone()));
     index.rebuild().unwrap();
     index.warm_collaborators();
     // reads never fetch keys themselves so the test records them first

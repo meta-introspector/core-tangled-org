@@ -19,8 +19,8 @@ tracing = { workspace = true }
 url = { workspace = true }
 
 [dev-dependencies]
-knot-cob = { workspace = true }
-knot-cobs = { workspace = true }
+knot-index = { workspace = true, features = ["test-support"] }
+knot-record = { workspace = true }
 knot-git = { workspace = true }
 bytes = { workspace = true }
 http = { workspace = true }

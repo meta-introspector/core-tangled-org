@@ -2,15 +2,10 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{
-    BlocklistChange, CollaboratorsChange, Grant, MembersChange, Registration, RegistryChange,
-    Removal,
-};
-use knot_git::{Layout, Repo};
-use knot_index::Index;
-use knot_runtime::{K256Signer, SeededEntropy};
-use knot_types::{AccountDid, KnotId, OwnerDid, RepoDid, RepoName, RepoRkey, UnixSeconds};
+use knot_git::Layout;
+use knot_index::{Index, RepoIndexes};
+use knot_record::grant::GrantCollection;
+use knot_types::{AccountDid, KnotId, OwnerDid, RepoDid, RepoName, UnixSeconds};
 use tempfile::TempDir;
 
 mod common;
@@ -34,6 +29,43 @@ fn account(did: &str) -> AccountDid {
     AccountDid::new(did).unwrap()
 }
 
+fn knot() -> KnotId {
+    KnotId::new("did:web:nel.pet").unwrap()
+}
+
+fn knot_repo() -> RepoDid {
+    RepoDid::new(knot().as_str()).unwrap()
+}
+
+fn seed_manifest(
+    writer: &RepoIndexes,
+    repo: &RepoDid,
+    name: &str,
+    visibility: knot_types::Visibility,
+) {
+    use knot_record::manifest::{MANIFEST_RKEY, ManifestMeta, ManifestRecord, manifest_collection};
+
+    let meta = ManifestMeta {
+        visibility: Some(visibility),
+        ..ManifestMeta::default()
+    };
+    let body = ManifestRecord::new(
+        OwnerDid::new(OWNER_DID).unwrap(),
+        RepoName::new(name).unwrap(),
+        meta,
+        UnixSeconds::new(1),
+        account(OWNER_DID),
+    )
+    .unwrap()
+    .body()
+    .unwrap();
+    let address = knot_types::RecordAddress::new(
+        manifest_collection(),
+        knot_types::RecordRkey::new(MANIFEST_RKEY).unwrap(),
+    );
+    writer.write_records(repo, [(address, body)]).unwrap();
+}
+
 fn offered(line: &str) -> knot_types::OfferedKey {
     knot_types::OfferedKey::from_bytes(
         russh::keys::ssh_key::PublicKey::from_openssh(line)
@@ -48,9 +80,6 @@ struct Cove {
     port: u16,
     layout: Layout,
     index: Arc<Index>,
-    signer: K256Signer,
-    roster_cob: knot_types::CobId,
-    blocklist_cob: knot_types::CobId,
     owner_key: String,
     member_key: String,
     blocked_key: String,
@@ -71,148 +100,58 @@ async fn cove() -> Cove {
     let (indexer_key, indexer_line) = keygen(scratch.path(), "indexer");
     let (named_indexer_key, named_indexer_line) = keygen(scratch.path(), "named");
 
-    let meta_path = scratch.path().join("meta");
-    Repo::create(&meta_path).unwrap();
-    let layout = Layout::new(scratch.path().join("repos"));
+    let layout = Layout::new(scratch.path().join("repos"))
+        .reserving_meta(&knot())
+        .unwrap();
+    layout.bootstrap_meta(&knot()).unwrap();
     let public = RepoDid::new(PUBLIC_DID).unwrap();
     let private = RepoDid::new(PRIVATE_DID).unwrap();
     layout.create(&public).unwrap();
-    let git_private = layout.create(&private).unwrap();
-    let git_public = layout.open(&public).unwrap();
+    layout.create(&private).unwrap();
 
-    let signer = K256Signer::generate(&SeededEntropy::new(2));
-    let meta = Repo::open(&meta_path).unwrap();
-    let store = CobStore::new(&meta);
-    let knot_home = CobHome::from(&KnotId::new("did:web:nel.pet").unwrap());
-    let at = UnixSeconds::new;
-    let registration = |name: &str, repo: &RepoDid, visibility| {
-        Registration::new(
-            OwnerDid::new(OWNER_DID).unwrap(),
-            RepoRkey::new(name).unwrap(),
-            RepoName::new(name).unwrap(),
-            repo.clone(),
-            at(1),
-            knot_types::ContributionPolicy::default(),
-            visibility,
-            None,
-        )
-    };
-    let registry = store
-        .create(
-            &knot_home,
-            &RegistryChange::Register(registration(
-                "anemone",
-                &public,
-                knot_types::Visibility::Public,
-            )),
-            &signer,
-            at(1),
+    let (index, writer) = Index::new(&knot(), layout.clone()).split_repo_indexes();
+    seed_manifest(&writer, &public, "anemone", knot_types::Visibility::Public);
+    seed_manifest(
+        &writer,
+        &private,
+        PRIVATE_NAME,
+        knot_types::Visibility::Private,
+    );
+    writer
+        .set_grant(
+            &knot_repo(),
+            GrantCollection::Member,
+            &account(MEMBER),
+            true,
         )
         .unwrap();
-    store
-        .update(
-            &knot_home,
-            registry.object,
-            &RegistryChange::Register(registration(
-                PRIVATE_NAME,
-                &private,
-                knot_types::Visibility::Private,
-            )),
-            &signer,
-            at(2),
+    writer
+        .set_grant(
+            &knot_repo(),
+            GrantCollection::Block,
+            &account(BLOCKED),
+            true,
         )
         .unwrap();
-    let grant = |subject: &str| Grant {
-        subject: account(subject),
-        added_by: account(OWNER_DID),
-        created_at: at(1),
-    };
-    store
-        .create(
-            &knot_home,
-            &MembersChange::Add(grant(MEMBER)),
-            &signer,
-            at(1),
-        )
-        .unwrap();
-    let blocklist = store
-        .create(
-            &knot_home,
-            &BlocklistChange::Add(grant(BLOCKED)),
-            &signer,
-            at(1),
-        )
-        .unwrap();
-    let roster = CobStore::new(&git_private);
-    let created = roster
-        .create(
-            &CobHome::from(&private),
-            &CollaboratorsChange::Add(grant(MEMBER)),
-            &signer,
-            at(1),
-        )
-        .unwrap();
-    roster
-        .update(
-            &CobHome::from(&private),
-            created.object,
-            &CollaboratorsChange::Add(grant(BLOCKED)),
-            &signer,
-            at(1),
-        )
-        .unwrap();
-    roster
-        .update(
-            &CobHome::from(&private),
-            created.object,
-            &CollaboratorsChange::Add(grant(INDEXER)),
-            &signer,
-            at(1),
-        )
-        .unwrap();
-    roster
-        .update(
-            &CobHome::from(&private),
-            created.object,
-            &CollaboratorsChange::Add(grant(NAMED_INDEXER)),
-            &signer,
-            at(1),
-        )
-        .unwrap();
-    let public_roster = CobStore::new(&git_public);
-    let listed = public_roster
-        .create(
-            &CobHome::from(&public),
-            &CollaboratorsChange::Add(grant(INDEXER)),
-            &signer,
-            at(1),
-        )
-        .unwrap();
-    public_roster
-        .update(
-            &CobHome::from(&public),
-            listed.object,
-            &CollaboratorsChange::Add(grant(NAMED_INDEXER)),
-            &signer,
-            at(1),
-        )
-        .unwrap();
+    for subject in [MEMBER, BLOCKED, INDEXER, NAMED_INDEXER] {
+        writer
+            .set_collaborator(&private, &account(subject), true)
+            .unwrap();
+    }
+    for subject in [INDEXER, NAMED_INDEXER] {
+        writer
+            .set_collaborator(&public, &account(subject), true)
+            .unwrap();
+    }
     // what the knot's ban leaves behind: banned, and no longer a collaborator
-    roster
-        .update(
-            &CobHome::from(&private),
-            created.object,
-            &CollaboratorsChange::Remove(Removal {
-                subject: account(BLOCKED),
-            }),
-            &signer,
-            at(2),
-        )
+    writer
+        .set_collaborator(&private, &account(BLOCKED), false)
         .unwrap();
 
-    let index = Arc::new(Index::new(meta_path, layout.clone()));
+    let index = Arc::new(index);
     index.rebuild().unwrap();
     index.warm_collaborators();
+    index.warm_declarations();
     let keys = index.keys();
     keys.record(&account(OWNER_DID), vec![offered(&owner_line)], forever());
     keys.record(&account(MEMBER), vec![offered(&member_line)], forever());
@@ -257,9 +196,6 @@ async fn cove() -> Cove {
         port,
         layout,
         index,
-        signer,
-        roster_cob: created.object,
-        blocklist_cob: blocklist.object,
         owner_key,
         member_key,
         blocked_key,
@@ -494,20 +430,7 @@ async fn removing_a_collaborator_immediately_turns_every_ssh_service_into_the_mi
         "collaborator reads before removal: {before:?}"
     );
 
-    let private = RepoDid::new(PRIVATE_DID).unwrap();
-    let git_private = cove.layout.open(&private).unwrap();
-    CobStore::new(&git_private)
-        .update(
-            &CobHome::from(&private),
-            cove.roster_cob,
-            &CollaboratorsChange::Remove(knot_cobs::Removal {
-                subject: account(MEMBER),
-            }),
-            &cove.signer,
-            UnixSeconds::new(10),
-        )
-        .unwrap();
-    cove.index.refresh_collaborators(&private).unwrap();
+    cove.remove_member();
 
     for (hidden, ghost) in address_forms() {
         for service in SERVICES {
@@ -529,36 +452,23 @@ fn pkt(line: &str) -> Vec<u8> {
 }
 
 impl Cove {
+    fn writer(&self) -> RepoIndexes {
+        Index::new(&knot(), self.layout.clone())
+            .split_repo_indexes()
+            .1
+    }
+
     fn remove_member(&self) {
         let private = RepoDid::new(PRIVATE_DID).unwrap();
-        CobStore::new(&self.layout.open(&private).unwrap())
-            .update(
-                &CobHome::from(&private),
-                self.roster_cob,
-                &CollaboratorsChange::Remove(Removal {
-                    subject: account(MEMBER),
-                }),
-                &self.signer,
-                UnixSeconds::new(10),
-            )
+        self.writer()
+            .set_collaborator(&private, &account(MEMBER), false)
             .unwrap();
         self.index.refresh_collaborators(&private).unwrap();
     }
 
     fn ban_member(&self) {
-        let meta = Repo::open(self.scratch.path().join("meta")).unwrap();
-        CobStore::new(&meta)
-            .update(
-                &CobHome::from(&KnotId::new("did:web:nel.pet").unwrap()),
-                self.blocklist_cob,
-                &BlocklistChange::Add(Grant {
-                    subject: account(MEMBER),
-                    added_by: account(OWNER_DID),
-                    created_at: UnixSeconds::new(10),
-                }),
-                &self.signer,
-                UnixSeconds::new(10),
-            )
+        self.writer()
+            .set_grant(&knot_repo(), GrantCollection::Block, &account(MEMBER), true)
             .unwrap();
         self.index.refresh_blocklist().unwrap();
     }

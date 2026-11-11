@@ -1,11 +1,9 @@
-use knot_cob::CobStore;
-use knot_cobs::{BlocklistChange, RegistryChange};
-use knot_git::Repo;
 use knot_index::{CoveredPairs, Index, IndexConfig, LeaseBounds, LeaseRecord, LeaseTtl, Resolved};
-use knot_types::{AccountDid, CobId, RecordCid, RepoDid, ServiceDid, UnixSeconds, Visibility};
+use knot_record::grant::{GrantCollection, record_body};
+use knot_types::{AccountDid, RecordBody, ServiceDid, UnixSeconds};
 
 mod common;
-use common::{Entry, World, acc, at, grant, meta_home, registration, repo_did};
+use common::{Entry, World, acc, at, repo_did};
 
 const DAY: i64 = 86_400;
 const TTL: i64 = 3 * DAY;
@@ -34,47 +32,24 @@ fn entry(did: &'static str, ttl: Option<i64>) -> Entry<'static> {
     }
 }
 
-fn private(owner: &str, key: &str, repo: &RepoDid, seconds: i64) -> RegistryChange {
-    RegistryChange::Register(
-        registration(owner, key, repo, seconds).with_visibility(Visibility::Private),
-    )
-}
-
 struct Shore {
     world: World,
-    registry: CobId,
-    mussel_blocks: (CobId, RecordCid),
-    collaboration: CobId,
+    mussel_blocks: RecordBody,
 }
 
 fn shore() -> Shore {
     let world = World::new();
     let (limpet, mussel, winkle) = (repo_did("limpet"), repo_did("mussel"), repo_did("winkle"));
-    let collaboration = world.seed_collaborator(&mussel, "lyna");
-    world.layout.create(&winkle).unwrap();
-    world.layout.create(&limpet).unwrap();
+    world.seed_manifest(&limpet, "nel", "limpet");
+    world.seed_private_manifest(&mussel, "nel", "mussel");
+    world.seed_private_manifest(&winkle, "olaren", "winkle");
+    world.seed_collaborator(&mussel, "lyna");
     let both: [(&str, &[&str]); 2] = [(BOBBIN, &[DESCRIBE]), (DELIBERI, &[DESCRIBE])];
     let mussel_blocks = world.list_indexers(&mussel, "nel", &both, 2);
     world.list_indexers(&winkle, "olaren", &[(BOBBIN, &[DESCRIBE])], 3);
-
-    let meta = Repo::open(&world.meta_path).unwrap();
-    let store = CobStore::new(&meta);
-    let registry = store
-        .create(
-            &meta_home(),
-            &RegistryChange::Register(registration("nel", "limpet", &limpet, 1)),
-            &world.signer,
-            at(1),
-        )
-        .unwrap()
-        .object;
-    world.on_meta(registry, &private("nel", "mussel", &mussel, 2), 2);
-    world.on_meta(registry, &private("olaren", "winkle", &winkle, 3), 3);
     Shore {
         world,
-        registry,
         mussel_blocks,
-        collaboration,
     }
 }
 
@@ -169,10 +144,7 @@ fn a_lease_stops_counting_once_its_indexer_is_blocked_and_returns_when_unblocked
     index.refresh_lease(&mussel, &bobbin(), at(1_000));
     index.refresh_lease(&mussel, &deliberi(), at(1_000));
 
-    let (object, from) = shore.mussel_blocks;
-    let blocked = shore
-        .world
-        .reblock_indexers(&mussel, object, "nel", from, &[BOBBIN], 10);
+    shore.world.block_indexers(&mussel, "nel", &[BOBBIN], 10);
     index.refresh_indexers(&mussel).unwrap();
 
     assert_eq!(index.lease_expiry(&mussel, &bobbin(), at(1_001)), None);
@@ -188,9 +160,7 @@ fn a_lease_stops_counting_once_its_indexer_is_blocked_and_returns_when_unblocked
         "a blocked indexer has no entry that counts or waits for an editor"
     );
 
-    shore
-        .world
-        .reblock_indexers(&mussel, object, "nel", blocked, &[], 11);
+    shore.world.block_indexers(&mussel, "nel", &[], 11);
     index.refresh_indexers(&mussel).unwrap();
     assert_eq!(
         index.lease_expiry(&mussel, &bobbin(), at(1_001)),
@@ -222,14 +192,12 @@ fn a_concurrent_list_refresh_keeps_an_unchanged_lease_live() {
     thread::scope(|scope| {
         let writer = scope.spawn(|| {
             let _done = done;
-            let (object, mut from) = shore.mussel_blocks;
             start.wait();
             for round in 0..12 {
                 let blocked: &[&str] = if round % 2 == 0 { &[] } else { &[DELIBERI] };
-                from =
-                    shore
-                        .world
-                        .reblock_indexers(&repo, object, "nel", from, blocked, 10 + round);
+                shore
+                    .world
+                    .block_indexers(&repo, "nel", blocked, 10 + round);
                 index.refresh_indexers(&repo).unwrap();
             }
         });
@@ -253,9 +221,9 @@ fn a_concurrent_list_refresh_keeps_an_unchanged_lease_live() {
 fn an_entry_stops_counting_when_its_editor_loses_access_until_the_owner_updates_it() {
     let shore = shore();
     let mussel = repo_did("mussel");
-    let (object, added) = shore
+    shore
         .world
-        .allow_indexer(&mussel, "lyna", entry(CORMORANT, None), 3, 20);
+        .allow_indexer(&mussel, "lyna", entry(CORMORANT, None), 20);
     let index = ready(&shore);
     assert_eq!(
         index.refresh_lease(&mussel, &cormorant(), at(1_000)),
@@ -263,9 +231,7 @@ fn an_entry_stops_counting_when_its_editor_loses_access_until_the_owner_updates_
         "the collaborator's entry counts while they have access"
     );
 
-    shore
-        .world
-        .remove_collaborator(&mussel, shore.collaboration, "lyna", 30);
+    shore.world.set_collaborator(&mussel, "lyna", false);
     index.refresh_collaborators(&mussel).unwrap();
     assert_eq!(index.lease_expiry(&mussel, &cormorant(), at(1_001)), None);
     assert_eq!(index.refresh_lease(&mussel, &cormorant(), at(1_002)), None);
@@ -289,7 +255,7 @@ fn an_entry_stops_counting_when_its_editor_loses_access_until_the_owner_updates_
 
     shore
         .world
-        .reallow_indexer(&mussel, object, "nel", added, entry(CORMORANT, None), 40);
+        .allow_indexer(&mussel, "nel", entry(CORMORANT, None), 40);
     index.refresh_indexers(&mussel).unwrap();
     assert_eq!(
         index.refresh_lease(&mussel, &cormorant(), at(2_000)),
@@ -302,10 +268,9 @@ fn an_entry_stops_counting_when_its_editor_loses_access_until_the_owner_updates_
 fn an_entrys_ttl_sets_its_expiry_and_a_change_applies_at_once() {
     let shore = shore();
     let mussel = repo_did("mussel");
-    let (object, first) =
-        shore
-            .world
-            .allow_indexer(&mussel, "nel", entry(CORMORANT, Some(DAY)), 3, 20);
+    shore
+        .world
+        .allow_indexer(&mussel, "nel", entry(CORMORANT, Some(DAY)), 20);
     let index = ready(&shore);
 
     assert_eq!(
@@ -318,14 +283,9 @@ fn an_entrys_ttl_sets_its_expiry_and_a_change_applies_at_once() {
         "an entry without a ttl takes the default"
     );
 
-    let longer = shore.world.reallow_indexer(
-        &mussel,
-        object,
-        "nel",
-        first,
-        entry(CORMORANT, Some(2 * DAY)),
-        30,
-    );
+    shore
+        .world
+        .allow_indexer(&mussel, "nel", entry(CORMORANT, Some(2 * DAY)), 30);
     index.refresh_indexers(&mussel).unwrap();
     assert_eq!(
         index.lease_expiry(&mussel, &cormorant(), at(1_000 + DAY)),
@@ -333,14 +293,9 @@ fn an_entrys_ttl_sets_its_expiry_and_a_change_applies_at_once() {
         "a longer ttl stretches the lease already held"
     );
 
-    shore.world.reallow_indexer(
-        &mussel,
-        object,
-        "nel",
-        longer,
-        entry(CORMORANT, Some(DAY / 2)),
-        40,
-    );
+    shore
+        .world
+        .allow_indexer(&mussel, "nel", entry(CORMORANT, Some(DAY / 2)), 40);
     index.refresh_indexers(&mussel).unwrap();
     assert_eq!(
         index.lease_expiry(&mussel, &cormorant(), at(1_000 + DAY / 2)),
@@ -405,16 +360,15 @@ fn nothing_answers_while_the_index_is_warming() {
     let mussel = repo_did("mussel");
 
     assert_eq!(index.refresh_lease(&mussel, &bobbin(), at(1_000)), None);
-    assert_eq!(index.covered_pairs(at(1_000)), Resolved::Warming);
+    assert_eq!(covered(&index, at(1_000)).live, vec![]);
     assert_eq!(index.private_repos_of(&acc("nel")), Resolved::Warming);
     assert_eq!(index.take_unsaved_leases(at(1_000)), None);
 }
 
 #[test]
-fn restored_lease_waits_for_both_the_registry_and_indexer_list() {
+fn restored_lease_waits_for_the_indexer_list() {
     #[derive(Clone, Copy, Debug)]
     enum Load {
-        Registry,
         List,
         Renewal,
     }
@@ -428,23 +382,12 @@ fn restored_lease_waits_for_both_the_registry_and_indexer_list() {
         indexer: bobbin(),
         renewed_at: now,
     };
-    for order in [
-        [Registry, List, Renewal],
-        [Registry, Renewal, List],
-        [List, Registry, Renewal],
-        [List, Renewal, Registry],
-        [Renewal, Registry, List],
-        [Renewal, List, Registry],
-    ] {
+    for order in [[List, Renewal], [Renewal, List]] {
         let index = shore.world.index();
-        let (mut registry, mut lists, mut renewed) = (false, false, false);
+        let (mut lists, mut renewed) = (false, false);
         assert_eq!(index.lease_expiry(&repo, &bobbin(), now), None);
         for load in order {
             match load {
-                Registry => {
-                    index.refresh_registry().unwrap();
-                    registry = true;
-                }
                 List => {
                     index.refresh_indexers(&repo).unwrap();
                     lists = true;
@@ -454,11 +397,10 @@ fn restored_lease_waits_for_both_the_registry_and_indexer_list() {
                     renewed = true;
                 }
             }
-            assert_eq!(index.visibility_of(&repo).is_warming(), !registry);
             assert_eq!(index.indexer_entries(&repo).is_warming(), !lists);
             assert_eq!(
                 index.lease_expiry(&repo, &bobbin(), now),
-                (registry && lists && renewed).then(|| ttl_from(1_000)),
+                (lists && renewed).then(|| ttl_from(1_000)),
                 "{order:?} after {load:?}"
             );
         }
@@ -491,9 +433,7 @@ fn an_unreadable_list_does_not_leave_a_previous_allow_in_force() {
         ]
     );
 
-    let path = shore.world.layout.repo_path(&repo).unwrap();
-    let backup = path.with_extension("backup");
-    std::fs::rename(&path, &backup).unwrap();
+    shore.world.break_record(&repo, &shore.mussel_blocks);
     assert!(index.refresh_indexers(&repo).is_err());
     assert_eq!(index.indexer_entries(&repo), Resolved::Warming);
     assert_eq!(index.refresh_lease(&repo, &indexer, now), None);
@@ -506,7 +446,9 @@ fn an_unreadable_list_does_not_leave_a_previous_allow_in_force() {
         vec![(unaffected.clone(), ttl_from(1_000))]
     );
 
-    shore.world.layout.create(&repo).unwrap();
+    shore.world.mend_record(&repo, &shore.mussel_blocks);
+    shore.world.disallow_indexer(&repo, "nel", BOBBIN);
+    shore.world.disallow_indexer(&repo, "nel", DELIBERI);
     assert_eq!(index.retry_unreadable(), 0);
     assert_eq!(index.indexer_entries(&repo), Resolved::Ready(vec![]));
     assert_eq!(index.lease_expiry(&repo, &indexer, now), None);
@@ -516,8 +458,9 @@ fn an_unreadable_list_does_not_leave_a_previous_allow_in_force() {
     );
     assert!(covered(&index, now).unknown.is_empty());
 
-    std::fs::rename(&path, path.with_extension("current")).unwrap();
-    std::fs::rename(&backup, &path).unwrap();
+    for did in [BOBBIN, DELIBERI] {
+        shore.world.allow_indexer(&repo, "nel", entry(did, None), 2);
+    }
     index.refresh_indexers(&repo).unwrap();
     assert_eq!(
         index.leases_of(&indexer, now),
@@ -548,15 +491,7 @@ fn a_member_lists_the_private_repos_they_read() {
         Resolved::Ready(vec![])
     );
 
-    let meta = Repo::open(&shore.world.meta_path).unwrap();
-    CobStore::new(&meta)
-        .create(
-            &meta_home(),
-            &BlocklistChange::Add(grant("lyna", "nel", 4)),
-            &shore.world.signer,
-            at(4),
-        )
-        .unwrap();
+    shore.world.set_blocked("lyna", true);
     index.refresh_blocklist().unwrap();
     assert_eq!(
         index.private_repos_of(&acc("lyna")),
@@ -573,23 +508,10 @@ fn a_repo_that_goes_public_or_away_drops_its_leases() {
     index.refresh_lease(&mussel, &bobbin(), at(1_000));
     index.refresh_lease(&winkle, &bobbin(), at(1_000));
 
-    shore.world.on_meta(
-        shore.registry,
-        &RegistryChange::Register(registration("nel", "mussel", &mussel, 20)),
-        20,
-    );
-    shore.world.on_meta(
-        shore.registry,
-        &RegistryChange::Deregister(
-            knot_cobs::RepoRef {
-                owner: common::own("olaren"),
-                rkey: common::rkey("winkle"),
-            }
-            .into(),
-        ),
-        21,
-    );
-    index.refresh_registry().unwrap();
+    shore.world.seed_manifest(&mussel, "nel", "mussel");
+    index.refresh_manifest(&mussel);
+    shore.world.drop_manifest(&winkle);
+    index.forget_repo(&winkle);
 
     assert_eq!(index.private_repos_of(&acc("nel")), Resolved::Ready(vec![]));
     assert_eq!(index.lease_expiry(&winkle, &bobbin(), at(1_001)), None);
@@ -643,12 +565,10 @@ fn a_repo_whose_indexer_list_fails_to_load_does_not_stall_the_others() {
     index.refresh_lease(&mussel, &bobbin(), at(1_000));
     index.refresh_lease(&winkle, &bobbin(), at(1_000));
 
-    shore
-        .world
-        .list_indexers(&mussel, "nel", &[(BOBBIN, &[DESCRIBE])], 12);
+    shore.world.break_record(&mussel, &shore.mussel_blocks);
     assert!(
         index.refresh_collaborators(&mussel).is_err(),
-        "mussel has two indexer lists"
+        "mussel's block list won't read"
     );
 
     let covered = covered(&index, at(1_001));
@@ -672,8 +592,9 @@ fn a_repo_whose_collaborators_wont_load_forgets_its_indexer_list() {
         Some(ttl_from(1_000))
     );
 
-    let path = shore.world.layout.repo_path(&mussel).unwrap();
-    std::fs::rename(&path, path.with_extension("away")).unwrap();
+    let collaborator = record_body(GrantCollection::Collaborator, at(1), None).unwrap();
+    shore.world.break_record(&mussel, &collaborator);
+    shore.world.break_record(&mussel, &shore.mussel_blocks);
     assert!(index.refresh_collaborators(&mussel).is_err());
 
     assert_eq!(index.indexer_entries(&mussel), Resolved::Warming);

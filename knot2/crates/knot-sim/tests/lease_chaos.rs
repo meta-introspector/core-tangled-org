@@ -4,18 +4,17 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Instant;
 
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{Registration, RegistryChange};
 use knot_git::{Layout, Repo};
 use knot_index::{Index, Resolved};
 use knot_record::indexers::{
     AllowRecord, BLOCKS_RKEY, BlocksRecord, allow_collection, allow_rkey, blocks_collection,
 };
+use knot_record::manifest::{MANIFEST_RKEY, ManifestMeta, ManifestRecord, manifest_collection};
 use knot_runtime::Signer;
 use knot_secrets::MasterKey;
 use knot_types::{
     AccountDid, Indexer, KnotId, Nsid, OwnerDid, RecordAddress, RecordRkey, RefName, RepoDid,
-    RepoName, RepoRkey, ServiceDid, UnixSeconds, Visibility,
+    RepoName, ServiceDid, UnixSeconds, Visibility,
 };
 
 const KNOT_HOST: &str = "knot.nel.pet";
@@ -54,6 +53,19 @@ fn list_bobbin(layout: &Layout, index: usize, signer: &dyn Signer) {
         .unwrap()
         .body()
         .unwrap();
+    let manifest = ManifestRecord::new(
+        OwnerDid::from(owner.clone()),
+        RepoName::new(format!("repo{index}")).unwrap(),
+        ManifestMeta {
+            visibility: Some(Visibility::Private),
+            ..ManifestMeta::default()
+        },
+        at,
+        owner.clone(),
+    )
+    .unwrap()
+    .body()
+    .unwrap();
     let git = layout.open(&repo(index)).unwrap();
     let did = jacquard_common::types::did::Did::new_owned(repo(index).as_str()).unwrap();
     let store = knot_cob2::Store::open(git.git().clone());
@@ -68,6 +80,13 @@ fn list_bobbin(layout: &Layout, index: usize, signer: &dyn Signer) {
             (
                 RecordAddress::new(blocks_collection(), RecordRkey::new(BLOCKS_RKEY).unwrap()),
                 blocks,
+            ),
+            (
+                RecordAddress::new(
+                    manifest_collection(),
+                    RecordRkey::new(MANIFEST_RKEY).unwrap(),
+                ),
+                manifest,
             ),
         ] {
             tx.put_bytes(knot_index::chain_address(&address), None, body.as_bytes())
@@ -91,44 +110,15 @@ fn renewed_at(pass: usize, index: usize) -> i64 {
 fn build_target(root: &Path) {
     let (layout, signer) =
         common::bootstrap_target(root, &knot(), &MasterKey::new(MASTER_KEY).unwrap());
-    let meta = Repo::open(layout.meta_path(&knot()).unwrap()).unwrap();
-    let store = CobStore::new(&meta);
-    let home = CobHome::from(&knot());
-    let registration = |index: usize| {
+    (0..ACCOUNTS).for_each(|index| {
         layout.create(&repo(index)).unwrap();
         list_bobbin(&layout, index, &signer);
-        RegistryChange::Register(Registration::new(
-            OwnerDid::new(account(index).as_str()).unwrap(),
-            RepoRkey::new(format!("repo{index}")).unwrap(),
-            RepoName::new(format!("repo{index}")).unwrap(),
-            repo(index),
-            UnixSeconds::new(1),
-            knot_types::ContributionPolicy::default(),
-            Visibility::Private,
-            None,
-        ))
-    };
-    let registry = store
-        .create(&home, &registration(0), &signer, UnixSeconds::new(1))
-        .unwrap()
-        .object;
-    (1..ACCOUNTS).for_each(|index| {
-        store
-            .update(
-                &home,
-                registry,
-                &registration(index),
-                &signer,
-                UnixSeconds::new(1),
-            )
-            .unwrap();
     });
 }
 
 fn ready_index(target: &Path) -> (Index, knot_acl::Repos) {
     let layout = Layout::new(target.join("repos"));
-    let meta = layout.meta_path(&knot()).unwrap();
-    let index = Index::new(meta, layout.clone());
+    let index = Index::new(&knot(), layout.clone());
     index.rebuild().unwrap();
     index.warm_collaborators();
     (index, knot_acl::Repos::new(layout))

@@ -143,7 +143,7 @@ async fn freshly_revoked_collaborator_must_not_be_able_to_mint() {
     let (admitted, _) = mint_as(&world, &repo, &collaborator, 1_030);
     assert_eq!(admitted, StatusCode::OK);
 
-    world.remove_collaborator(&repo, &collaborator, UnixSeconds::new(1_001));
+    world.remove_collaborator(&repo, &collaborator, UnixSeconds::new(1_010));
     let (status, response) = mint_as(&world, &repo, &collaborator, 1_030);
     assert_eq!(status, StatusCode::FORBIDDEN, "{response}");
     assert!(

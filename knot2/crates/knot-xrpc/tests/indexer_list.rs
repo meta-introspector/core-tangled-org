@@ -776,26 +776,28 @@ async fn check_erased_indexers(ban: bool) {
     assert_eq!(leased(&world, &hidden, deliberi()), None);
 
     let grant = knot_acl::ReadGrant::internal(hidden.clone());
-    let erased = world
-        .state
-        .social
-        .of(&grant)
-        .entries()
-        .ready_or_default()
-        .into_iter()
-        .find(|entry| entry.address.rkey().as_str() == deliberi() && entry.state.erased())
+    let handle = world.state.repo_indexes.of(&grant).unwrap();
+    let address = knot_types::RecordAddress::new(
+        knot_types::RecordCollection::new(ALLOW).unwrap(),
+        knot_types::RecordRkey::new(deliberi()).unwrap(),
+    );
+    let erased = handle
+        .lock()
+        .unwrap()
+        .store
+        .record_bytes_at_tip(&knot_index::chain_address(&address))
+        .unwrap()
         .expect("the old indexer entry stays erased in history");
-    let git = world.layout.open(&hidden).unwrap();
-    let (old, _) = knot_cob::CobStore::new(&git)
-        .materialize::<knot_cobs::IndexerAllowCob>(erased.object)
-        .unwrap();
     let owner = owner();
     let actor = if ban {
-        world.state.knot_did.as_str()
+        AccountDid::new(world.state.knot_did.as_str()).unwrap()
     } else {
-        owner.as_str()
+        owner
     };
-    assert_eq!(old.object().unwrap().editor().as_str(), actor);
+    assert_eq!(
+        erased,
+        knot_types::RecordBody::tombstone(Some(&actor)).into_bytes()
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

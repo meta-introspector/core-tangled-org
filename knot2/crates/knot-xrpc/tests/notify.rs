@@ -65,12 +65,11 @@ async fn world_with_lxm(indexers: &[&Did], lxm: &[&str]) -> World {
 }
 
 fn write(world: &World, did: &RepoDid, rkeys: &[&str], at: i64) {
-    let path = world.layout.repo_path(did).unwrap();
     let rkeys: Vec<RecordRkey> = rkeys
         .iter()
         .map(|rkey| RecordRkey::new(*rkey).unwrap())
         .collect();
-    world.publish(did, &path, &rkeys, UnixSeconds::new(at));
+    world.publish(did, &rkeys, UnixSeconds::new(at));
 }
 
 async fn settled(world: &World, count: usize) {

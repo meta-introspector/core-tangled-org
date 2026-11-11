@@ -13,10 +13,8 @@ use bytes::Bytes;
 use common::keygen;
 use http::Method;
 use knot_atproto::Atproto;
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{Registration, RegistryChange};
 use knot_edge::RequiresFullHandshake;
-use knot_git::{Layout, Repo};
+use knot_git::Layout;
 use knot_lfs::{FreeSpaceFloor, LfsHandle, LfsOid, LfsSize, LfsStore, LfsStorePath, Pool};
 use knot_runtime::{
     FakeHttp, HttpResponse, K256Signer, ManualClock, OsEntropy, Signer, UnixMicros,
@@ -24,7 +22,7 @@ use knot_runtime::{
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
     AccountDid, AdmissionPolicy, Did, KnotHostname, KnotId, KnotServiceUrl, Nsid, OwnerDid,
-    RepoDid, RepoName, RepoRkey, ServiceDid, UnixSeconds,
+    RepoDid, RepoName, ServiceDid, UnixSeconds,
 };
 use tempfile::TempDir;
 use tokio::net::TcpListener;
@@ -154,7 +152,11 @@ fn fake_http(
     FakeHttp::new(move |request: &knot_runtime::HttpRequest| {
         let host = request.url.host_str().unwrap_or_default().to_string();
         let path = request.url.path().to_string();
-        let body = if host == "index.tangled.network" {
+        let declared = request
+            .url
+            .query_pairs()
+            .any(|(key, value)| key == "rkey" && value == REPO_NAME);
+        let body = if host == "index.tangled.network" && declared {
             format!(r#"{{"value":{{"repo":"{}"}}}}"#, repo_did()).into_bytes()
         } else if host == PDS_HOST {
             list_records_body(&published_line)
@@ -252,29 +254,12 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
     secrets.ensure(&knot).unwrap();
     let knot_signer = secrets.signer(&knot).unwrap();
 
-    let meta = Repo::open(&meta_path).unwrap();
-    CobStore::new(&meta)
-        .create(
-            &CobHome::from(&knot),
-            &RegistryChange::Register(Registration::new(
-                OwnerDid::new(OWNER_DID).unwrap(),
-                RepoRkey::new(REPO_NAME).unwrap(),
-                RepoName::new(REPO_NAME).unwrap(),
-                repo_did.clone(),
-                UnixSeconds::new(1),
-                knot_types::ContributionPolicy::default(),
-                knot_types::Visibility::default(),
-                None,
-            )),
-            &knot_signer,
-            UnixSeconds::new(1),
-        )
-        .unwrap();
-
-    let (index, repo_indexes) =
-        knot_index::Index::new(meta_path.clone(), layout.clone()).split_repo_indexes();
+    let (index, repo_indexes) = knot_index::Index::new(&knot, layout.clone()).split_repo_indexes();
+    seed_manifest(&repo_indexes, &knot_signer, &repo_did);
     let index = Arc::new(index);
     index.rebuild().unwrap();
+    index.warm_declarations();
+    index.warm_collaborators();
 
     let http_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let http_port = http_listener.local_addr().unwrap().port();
@@ -404,10 +389,13 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
     ));
 
     let resolver = knot_pack::index_resolver(Arc::clone(&index));
+    let declarations: Arc<dyn knot_pack::DeclarationResolver> =
+        Arc::new(Declarations(Arc::clone(&index)));
     let advertiser = knot_xrpc::receive_advertiser(Arc::clone(&xrpc_state));
     let (write_routes, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
         receive: Some(Arc::clone(&advertiser)),
         authenticator: Some(knot_xrpc::read_authenticator(Arc::clone(&xrpc_state))),
+        declaration_resolver: Some(Arc::clone(&declarations)),
         pack_slots: knot_resource::PackSlots::new(4),
         ..knot_pack::EdgeConfig::serving(
             knot_acl::Repos::new(layout.clone()),
@@ -435,6 +423,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
                 let (write_routes, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
                     receive: Some(Arc::clone(&advertiser)),
                     authenticator: Some(knot_xrpc::read_authenticator(Arc::clone(&xrpc_state))),
+                    declaration_resolver: Some(Arc::clone(&declarations)),
                     pack_slots: knot_resource::PackSlots::new(4),
                     ..knot_pack::EdgeConfig::serving(
                         knot_acl::Repos::new(layout.clone()),
@@ -464,6 +453,51 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         h3,
         _certdir: certdir,
     }
+}
+
+struct Declarations(Arc<knot_index::Index>);
+
+impl knot_pack::DeclarationResolver for Declarations {
+    fn resolve(
+        &self,
+        owner: knot_types::OwnerRef,
+        path: knot_types::ClonePath,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<RepoDid>> + Send + '_>> {
+        let found = match owner {
+            knot_types::OwnerRef::Did(owner) => path
+                .rkeys()
+                .find_map(|rkey| self.0.lookup_repo(&owner, rkey)),
+            knot_types::OwnerRef::Handle(_) => None,
+        };
+        Box::pin(std::future::ready(found))
+    }
+}
+
+fn seed_manifest(index: &knot_index::RepoIndexes, signer: &dyn Signer, repo: &RepoDid) {
+    use knot_record::manifest::{MANIFEST_RKEY, ManifestMeta, ManifestRecord, manifest_collection};
+
+    let body = ManifestRecord::new(
+        OwnerDid::new(OWNER_DID).unwrap(),
+        RepoName::new(REPO_NAME).unwrap(),
+        ManifestMeta::default(),
+        UnixSeconds::new(1),
+        owner(),
+    )
+    .unwrap()
+    .body()
+    .unwrap();
+    let address = knot_types::RecordAddress::new(
+        manifest_collection(),
+        knot_types::RecordRkey::new(MANIFEST_RKEY).unwrap(),
+    );
+    index
+        .seed_record(
+            repo,
+            &address,
+            &body,
+            &knot_record::CommitSigner::new(signer),
+        )
+        .unwrap();
 }
 
 async fn in_git_blocking<T: Send + 'static>(task: impl FnOnce() -> T + Send + 'static) -> T {

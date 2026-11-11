@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 
 [features]
-test-support = []
+test-support = ["dep:knot-runtime"]
 
 [dependencies]
 knot-types = { workspace = true }
@@ -23,8 +23,10 @@ lasso = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
+knot-runtime = { workspace = true, optional = true }
 
 [dev-dependencies]
+knot-index = { workspace = true, features = ["test-support"] }
 serde = { workspace = true }
 knot-runtime = { workspace = true }
 tempfile = { workspace = true }

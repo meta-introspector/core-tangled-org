@@ -12,8 +12,7 @@ use knot_types::{
 };
 
 use common::{
-    World, declared, ghost, knot_service_did, name_spindle, nsid, owner, post_as, post_authed,
-    stranger,
+    World, declared, ghost, knot_service_did, name_spindle, nsid, owner, post_as, stranger,
 };
 
 const REFRESH: &str = "org.tangled.space.refreshLease";
@@ -274,7 +273,7 @@ async fn a_token_for_the_wrong_audience_or_method_is_unauthorized() {
 }
 
 fn fresh_index(world: &World) -> Index {
-    let index = Index::new(&world.state.meta_path, world.layout.clone());
+    let index = Index::new(&world.state.knot_did, world.layout.clone());
     index.rebuild().unwrap();
     index.warm_collaborators();
     index
@@ -373,47 +372,4 @@ async fn a_blob_that_wont_parse_or_is_an_old_shape_boots_with_no_leases() {
         );
         assert_eq!(index.take_unsaved_leases(world.state.now()), None);
     }
-}
-
-#[tokio::test]
-async fn the_boot_spindle_backfill_masks_lease_refresh() {
-    let world = world();
-    let spindle = helper();
-    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
-    let (created, answer) = post_authed(
-        &world,
-        &nsid("org.tangled.repo.createRepo"),
-        &owner(),
-        json!({
-            "name": "hidden", "defaultBranch": "main", "private": true, "spindle": spindle,
-        }),
-    )
-    .await;
-    assert_eq!(created, StatusCode::OK, "{answer}");
-    let hidden = RepoDid::new(answer["did"].as_str().unwrap()).unwrap();
-    world.list_default_indexers(&hidden);
-    world.add_collaborator(&hidden, &spindle, &owner(), UnixSeconds::new(1_000));
-    name_spindle(&world, &hidden, None);
-    let world = world.restarted().await;
-    world.state.index.defer_boot_spindles();
-
-    let audience = knot_service_did();
-    let missing = refresh(&world, &spindle, &audience, json!({ "repo": ghost() })).await;
-    assert_eq!(missing.0, StatusCode::NOT_FOUND);
-    let pending = refresh(&world, &spindle, &audience, json!({ "repo": hidden })).await;
-    assert_eq!(
-        pending, missing,
-        "the warming spindle is not a member for leases"
-    );
-    assert_eq!(expiry(&world, &hidden, &bobbin()), None);
-
-    assert!(!knot_xrpc::materialize::retry_spindles(&world.state));
-    let reconciled = refresh(&world, &spindle, &audience, json!({ "repo": hidden })).await;
-    assert_eq!(
-        reconciled, missing,
-        "the resolved spindle still can't grant leases"
-    );
-    let member = refresh(&world, &owner(), &audience, json!({ "repo": hidden })).await;
-    assert_eq!(member.0, StatusCode::OK, "{}", member.1);
-    assert!(expiry(&world, &hidden, &bobbin()).is_some());
 }

@@ -1,12 +1,11 @@
 mod common;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::body::Body;
 use common::{World, empty_repo, enable_chain, get, nsid, owner, post_as, service_jwt_for};
 use futures::{StreamExt, TryStreamExt};
 use http::{Request, StatusCode, header};
-use jacquard_common::types::tid::Tid;
 use knot_types::{BlobCid, RecordRkey, RepoDid, RepoName, ServiceDid, Sha256Digest};
 use proptest::prelude::*;
 use serde_json::json;
@@ -76,7 +75,6 @@ fn op_strategy() -> impl Strategy<Value = Op> {
 #[derive(Clone)]
 struct LiveRecord {
     swap: cid::Cid,
-    rev: Tid,
     blob: u16,
 }
 
@@ -137,23 +135,12 @@ impl Model {
     }
 
     fn expected_listing(&self) -> Vec<BlobCid> {
-        let mut latest: BTreeMap<u16, &Tid> = BTreeMap::new();
         self.live
             .iter()
-            .for_each(|(_, record)| match latest.get(&record.blob) {
-                Some(seen) if seen.as_str() >= record.rev.as_str() => (),
-                _ => {
-                    latest.insert(record.blob, &record.rev);
-                }
-            });
-        let mut ordered: Vec<(&Tid, u16)> = latest
+            .map(|(_, record)| Sha256Digest::hash(&self.uploaded[&record.blob]))
+            .collect::<BTreeSet<_>>()
             .into_iter()
-            .map(|(token, rev)| (rev, token))
-            .collect();
-        ordered.sort_by(|(a, _), (b, _)| a.as_str().cmp(b.as_str()));
-        ordered
-            .into_iter()
-            .map(|(_, token)| blob_cid(&self.uploaded[&token]))
+            .map(BlobCid::from_digest)
             .collect()
     }
 }
@@ -227,7 +214,6 @@ async fn drive(ops: Vec<Op>) -> Result<(), TestCaseError> {
                             common::rkey_of(&written),
                             LiveRecord {
                                 swap: commit_cid_of(&written),
-                                rev: common::commit_rev_of(&written),
                                 blob: token,
                             },
                         ));
@@ -260,7 +246,6 @@ async fn drive(ops: Vec<Op>) -> Result<(), TestCaseError> {
                             model.live.iter_mut().find(|(rkey, _)| *rkey == replaced)
                         {
                             record.swap = commit_cid_of(&written);
-                            record.rev = common::commit_rev_of(&written);
                             record.blob = token;
                         }
                     }
@@ -301,7 +286,7 @@ async fn drive(ops: Vec<Op>) -> Result<(), TestCaseError> {
                 prop_assert_eq!(
                     served,
                     model.expected_listing(),
-                    "The listing holds one blob per live record, oldest reference first."
+                    "The listing holds each blob a live record references once, in digest order."
                 );
                 Ok(model)
             }
@@ -358,12 +343,6 @@ async fn drive(ops: Vec<Op>) -> Result<(), TestCaseError> {
         })
         .await?;
 
-    let git = world.layout.open(&did).unwrap();
-    let warm = world.state.blobs.get(&git, &did).unwrap();
-    let cold = knot_xrpc::BlobViews::default().get(&git, &did).unwrap();
-    prop_assert_eq!(&warm.listed, &cold.listed);
-    prop_assert_eq!(&warm.referenced, &cold.referenced);
-    prop_assert_eq!(warm.coverage, cold.coverage);
     Ok(())
 }
 

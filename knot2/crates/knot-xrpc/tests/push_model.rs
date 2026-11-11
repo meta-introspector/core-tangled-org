@@ -375,15 +375,16 @@ async fn drive(ops: Vec<Op>) {
                 model.apply(change);
             }
             Op::Fault(true) if !model.faulted && !model.gone => {
-                fault = Some(second_roster(&world, &repo));
+                fault = Some(break_roster(&world, &repo));
                 world = world.restarted().await;
                 router = git_router(&world);
                 model.faulted = true;
             }
             Op::Fault(false) if model.faulted => {
-                let roster = fault.take().unwrap();
+                let (path, bytes) = fault.take().unwrap();
                 if !model.gone {
-                    sh_git(&bare, &["update-ref", "-d", &roster]);
+                    std::fs::write(&path, bytes).unwrap();
+                    world.state.repo_indexes.forget(&repo);
                     world.state.index.refresh_collaborators(&repo).unwrap();
                 }
                 model.faulted = false;
@@ -504,28 +505,42 @@ async fn drive(ops: Vec<Op>) {
     }
 }
 
-fn second_roster(world: &World, repo: &RepoDid) -> String {
+fn roster_blob(world: &World, repo: &RepoDid) -> std::path::PathBuf {
+    let key =
+        knot_record::grant::record_key(&squid(), knot_record::grant::GrantCollection::Collaborator)
+            .unwrap();
+    let address = knot_types::RecordAddress::parse_path(key.as_str()).unwrap();
+    let bytes = world
+        .state
+        .repo_indexes
+        .of(&knot_acl::ReadGrant::internal(repo.clone()))
+        .unwrap()
+        .lock()
+        .unwrap()
+        .store
+        .record_bytes_at_tip(&knot_index::chain_address(&address))
+        .unwrap()
+        .expect("squid's grant is on the roster");
     let git = world.layout.open(repo).unwrap();
-    let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
-    let created = knot_cob::CobStore::new(&git)
-        .create(
-            &knot_cob::CobHome::from(repo),
-            &knot_cobs::CollaboratorsChange::Add(knot_cobs::Grant {
-                subject: stranger(),
-                added_by: owner(),
-                created_at: UnixSeconds::new(1_000),
-            }),
-            &signer,
-            UnixSeconds::new(1_000),
-        )
-        .unwrap();
-    let bare = world.layout.repo_path(repo).unwrap();
-    let object = created.object.to_string();
-    sh_git(&bare, &["for-each-ref", "--format=%(refname)"])
-        .lines()
-        .find(|name| name.starts_with("refs/cobs/") && name.ends_with(&object))
-        .expect("the new list has a ref")
-        .to_string()
+    let blob = git
+        .git()
+        .write_blob(&bytes)
+        .unwrap()
+        .detach()
+        .to_hex()
+        .to_string();
+    git.git()
+        .common_dir()
+        .join("objects")
+        .join(&blob[..2])
+        .join(&blob[2..])
+}
+
+fn break_roster(world: &World, repo: &RepoDid) -> (std::path::PathBuf, Vec<u8>) {
+    let path = roster_blob(world, repo);
+    let bytes = std::fs::read(&path).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    (path, bytes)
 }
 
 #[test]

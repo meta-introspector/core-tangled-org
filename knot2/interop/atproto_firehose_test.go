@@ -166,7 +166,7 @@ func TestKnotServesSubscribeRepos(t *testing.T) {
 	require.NotNil(t, commit.Commit)
 	genesis := commit.Commit
 	assert.Equal(t, repoDid, genesis.Repo)
-	assert.Empty(t, genesis.Ops, "a fresh account's first commit is empty")
+	assert.Len(t, genesis.Ops, 1, "a fresh account's first commit is its refs record")
 	assert.False(t, genesis.Rebase)
 	assert.False(t, genesis.TooBig)
 	assert.Nil(t, genesis.Since, "a genesis commit names no predecessor")
