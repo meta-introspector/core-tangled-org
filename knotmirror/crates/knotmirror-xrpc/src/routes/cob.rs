@@ -1,16 +1,15 @@
 use axum::extract::State;
-use gix::bstr::ByteSlice as _;
+use gix::ObjectId;
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
-use jacquard_common::ToSmolStr as _;
 use jacquard_common::types::ident::AtIdentifier;
-use jacquard_common::types::string::{Cid, Datetime, Did, RecordKey, Rkey};
-use knot_cob::{CobStore, HistoryModel};
-use knot_cobs::{Social as _, SocialChange};
-use knot_types::{ChangeId, CobId, Oid, SubjectNumber, TypeName, UnixSeconds};
+use jacquard_common::types::nsid::Nsid;
+use jacquard_common::types::string::{AtUri, Cid, Did, RecordKey, Rkey};
+use jacquard_common::{SmolStr, ToSmolStr as _};
+use knot_cob2::index::OriginIndex;
+use knot_cob2::{Address, Store};
+use knot_types::{Oid, RecordBody};
 use lexicons::org_tangled::temp::repo::list_record_origins;
 use lexicons::sh_tangled::repo::list_cob_versions;
-use std::collections::BTreeMap;
-use std::collections::btree_map::Entry;
 
 use crate::{
     AppState,
@@ -43,8 +42,10 @@ pub(crate) async fn list_cob_versions(
     let (Some(collection), Some(rkey)) = (uri.collection(), uri.rkey()) else {
         return Err(invalid("the URI must name a record"));
     };
-    let type_name = versioned_type(collection.as_str())?;
-    let rkey = rkey.as_str().to_owned();
+    let address = Address::new(
+        versioned(collection.as_str())?,
+        Rkey::new_owned(rkey.as_str()).map_err(|_| invalid("invalid rkey"))?,
+    );
     let newest_first = match args.order.as_deref() {
         None | Some("" | "asc") => false,
         Some("desc") => true,
@@ -56,7 +57,6 @@ pub(crate) async fn list_cob_versions(
             "limit must be between 1 and {MAX_LIMIT}"
         )));
     }
-    let limit = limit as usize;
     let offset = args
         .cursor
         .as_deref()
@@ -68,41 +68,17 @@ pub(crate) async fn list_cob_versions(
         .transpose()?
         .unwrap_or(0);
     let source = reader.source(&state, &[&did]).await;
+
     blocking(&state.blocking, BlockingKind::Git, move || {
-        let repo = source.open_knot(&did)?;
-        let object = object_at(&repo, &type_name, &rkey)?
-            .ok_or_else(|| XrpcError::NotFound(format!("no record at {}", uri.as_str())))?;
-        let changes = CobStore::new(&repo)
-            .changes_of(&type_name, object, HistoryModel::Convergent, None)
-            .map_err(internal)?
-            .changes;
-        let total = changes.len();
-        let end = offset.saturating_add(limit).min(total);
-        let versions = (offset.min(end)..end)
-            .map(|at| &changes[if newest_first { total - 1 - at } else { at }])
-            .map(|change| {
-                let payload = knot_cobs::decode_social(change.payload()).map_err(internal)?;
-                let emission = payload.emission();
-                Ok(list_cob_versions::Version {
-                    change_id: change.id.to_smolstr(),
-                    cid: emission.produces().map(|cid| Cid::ipld(cid.cid())),
-                    created_at: Datetime::new(
-                        chrono::DateTime::from_timestamp(emission.at().get(), 0)
-                            .unwrap_or_default()
-                            .fixed_offset(),
-                    ),
-                    editor: Did::new_owned(emission.author().as_str()).map_err(internal)?,
-                    extra_data: Default::default(),
-                })
-            })
-            .collect::<Result<Vec<_>, XrpcError>>()?;
-        Ok(list_cob_versions::ListCobVersionsOutput {
-            cursor: (end < total).then(|| end.to_smolstr()),
-            total: Some(total as i64),
+        versions(
+            &source.open_knot(&did)?,
+            &did,
             uri,
-            versions,
-            extra_data: Default::default(),
-        })
+            &address,
+            newest_first,
+            offset,
+            limit as usize,
+        )
     })
     .await?
     .map(XrpcResponse)
@@ -116,7 +92,7 @@ pub(crate) async fn list_record_origins(
     let did = Did::new_owned(args.repo.as_str())
         .map_err(|_| XrpcError::InvalidRequest("invalid DID".to_owned()))?;
     tracing::Span::current().record("repo", did.as_str());
-    let type_name = versioned_type(args.collection.as_str())?;
+    let collection = versioned(args.collection.as_str())?;
     let limit = args.limit.unwrap_or(DEFAULT_ORIGINS_LIMIT);
     if !(1..=MAX_ORIGINS_LIMIT).contains(&limit) {
         return Err(XrpcError::InvalidRequest(format!(
@@ -127,35 +103,15 @@ pub(crate) async fn list_record_origins(
         .cursor
         .as_deref()
         .map(|cursor| {
-            RecordKey::<Rkey>::any_owned(cursor)
-                .map(|_| cursor.to_owned())
+            Rkey::new_owned(cursor)
                 .map_err(|_| XrpcError::InvalidRequest(format!("invalid cursor {cursor:?}")))
         })
         .transpose()?;
     let source = reader.source(&state, &[&did]).await;
+
     blocking(&state.blocking, BlockingKind::Git, move || {
         let repo = source.open_knot(&did)?;
-        let (page, more) = origins_page(&repo, &type_name, limit as usize, after.as_deref())?;
-        let cursor = more
-            .then(|| page.last().map(|(rkey, _)| rkey.to_smolstr()))
-            .flatten();
-        let origins = page
-            .into_iter()
-            .map(|(rkey, root)| {
-                let at = root.creation.created_at.get();
-                Ok(list_record_origins::Origin {
-                    rkey: RecordKey::any_owned(&rkey).map_err(internal)?,
-                    author: Did::new_owned(root.creation.author.as_str()).map_err(internal)?,
-                    change_id: ChangeId::new(root.object.oid()).to_smolstr(),
-                    created_at: Datetime::new(
-                        chrono::DateTime::from_timestamp(at, 0)
-                            .unwrap_or_default()
-                            .fixed_offset(),
-                    ),
-                    extra_data: Default::default(),
-                })
-            })
-            .collect::<Result<Vec<_>, XrpcError>>()?;
+        let (origins, cursor) = origins(&repo, &did, &collection, after.as_ref(), limit as usize)?;
         Ok(list_record_origins::ListRecordOriginsOutput {
             collection: args.collection,
             cursor,
@@ -168,7 +124,92 @@ pub(crate) async fn list_record_origins(
     .map(XrpcResponse)
 }
 
-fn versioned_type(collection: &str) -> Result<TypeName, XrpcError> {
+/// One version per chain commit that wrote the record.
+fn versions(
+    repo: &knot_git::Repo,
+    did: &Did,
+    uri: AtUri,
+    address: &Address,
+    newest_first: bool,
+    offset: usize,
+    limit: usize,
+) -> Result<list_cob_versions::ListCobVersionsOutput, XrpcError> {
+    let store = Store::open(repo.git().clone());
+    let mut versions = store.list_record_versions(address).map_err(internal)?;
+    if versions.is_empty() {
+        return Err(XrpcError::NotFound(format!(
+            "no record at {}",
+            uri.as_str()
+        )));
+    }
+    if !newest_first {
+        versions.reverse();
+    }
+    let total = versions.len();
+    let end = offset.saturating_add(limit).min(total);
+    let versions = versions
+        .into_iter()
+        .skip(offset)
+        .take(limit)
+        .map(|version| {
+            let (body, editor) = stamped(repo, version.blob, did)?;
+            Ok(list_cob_versions::Version {
+                change_id: version.commit.to_smolstr(),
+                cid: (!body.is_tombstone()).then(|| Cid::ipld(version.cid)),
+                created_at: version.time,
+                editor,
+                extra_data: Default::default(),
+            })
+        })
+        .collect::<Result<Vec<_>, XrpcError>>()?;
+    Ok(list_cob_versions::ListCobVersionsOutput {
+        cursor: (end < total).then(|| end.to_smolstr()),
+        total: Some(total as i64),
+        uri,
+        versions,
+        extra_data: Default::default(),
+    })
+}
+
+fn origins(
+    repo: &knot_git::Repo,
+    did: &Did,
+    collection: &Nsid,
+    after: Option<&Rkey>,
+    limit: usize,
+) -> Result<(Vec<list_record_origins::Origin>, Option<SmolStr>), XrpcError> {
+    let store = Store::open(repo.git().clone());
+    let index_path = OriginIndex::path(repo.git().git_dir());
+    let mut index = OriginIndex::load(&index_path);
+    index.catch_up_to_tip(&store).map_err(internal)?;
+    if let Err(error) = index.save(&index_path) {
+        tracing::warn!(%error, "couldn't save the origin index");
+    }
+    let mut page: Vec<_> = index
+        .list_in_collection_after(collection, after)
+        .take(limit + 1)
+        .collect();
+    let more = page.len() > limit;
+    page.truncate(limit);
+    let cursor = more
+        .then(|| page.last().map(|(address, _)| address.rkey.to_smolstr()))
+        .flatten();
+    let origins = page
+        .into_iter()
+        .map(|(address, origin)| {
+            Ok(list_record_origins::Origin {
+                rkey: RecordKey::any_owned(address.rkey.as_str()).map_err(internal)?,
+                author: stamped(repo, origin.blob, did)?.1,
+                change_id: origin.commit.to_smolstr(),
+                created_at: origin.time.clone(),
+                extra_data: Default::default(),
+            })
+        })
+        .collect::<Result<Vec<_>, XrpcError>>()?;
+    Ok((origins, cursor))
+}
+
+fn versioned(collection: &str) -> Result<Nsid, XrpcError> {
     if !knot_cobs::social_collections()
         .iter()
         .any(|social| social.as_str() == collection)
@@ -177,402 +218,204 @@ fn versioned_type(collection: &str) -> Result<TypeName, XrpcError> {
             "{collection} isn't a versioned collection"
         )));
     }
-    TypeName::new(collection).map_err(internal)
+    Nsid::new_owned(collection).map_err(internal)
 }
 
-fn origins_page(
+/// Records written without an `x-tngl-editor` name the repo itself.
+fn stamped(
     repo: &knot_git::Repo,
-    type_name: &TypeName,
-    limit: usize,
-    after: Option<&str>,
-) -> Result<(Vec<(String, SettledRoot)>, bool), XrpcError> {
-    let mut page: Vec<_> = settled_roots(repo, type_name, None, after)?
-        .into_iter()
-        .take(limit + 1)
-        .collect();
-    let more = page.len() > limit;
-    page.truncate(limit);
-    Ok((page, more))
-}
-
-// picks the same root as the listing, so fetching one ticket and listing them agree
-fn object_at(
-    repo: &knot_git::Repo,
-    type_name: &TypeName,
-    rkey: &str,
-) -> Result<Option<CobId>, XrpcError> {
-    Ok(settled_roots(repo, type_name, Some(rkey), None)?
-        .remove(rkey)
-        .map(|root| root.object))
-}
-
-struct SettledRoot {
-    object: CobId,
-    creation: knot_cobs::Creation,
-}
-
-impl SettledRoot {
-    fn rank(&self) -> (SubjectNumber, UnixSeconds, CobId) {
-        (self.creation.number, self.creation.created_at, self.object)
-    }
-}
-
-// racing creates can leave two roots for one rkey. the lowest (number, created at, id) wins, same as knot-index
-fn settled_roots(
-    repo: &knot_git::Repo,
-    type_name: &TypeName,
-    only: Option<&str>,
-    after: Option<&str>,
-) -> Result<BTreeMap<String, SettledRoot>, XrpcError> {
-    let git = repo.git();
-    let prefix = format!("refs/cobs/{}/", type_name.as_str());
-    let refs = git.references().map_err(internal)?;
-    let mut settled: BTreeMap<String, SettledRoot> = BTreeMap::new();
-    for reference in refs.prefixed(prefix.as_str()).map_err(internal)? {
-        let reference = reference.map_err(internal)?;
-        let name = reference.name().as_bstr();
-        let Some(object) = name
-            .strip_prefix(prefix.as_bytes())
-            .and_then(|hex| Oid::from_hex(hex.to_str().ok()?).ok())
-            .map(CobId::new)
-        else {
-            continue;
-        };
-        let Some(SocialChange::Open { creation, .. }) = root_payload(git, object)? else {
-            continue;
-        };
-        let rkey = creation.address.rkey().as_str().to_owned();
-        if only.is_some_and(|only| only != rkey)
-            || after.is_some_and(|after| rkey.as_str() <= after)
-        {
-            continue;
-        }
-        let candidate = SettledRoot { object, creation };
-        match settled.entry(rkey) {
-            Entry::Vacant(slot) => {
-                slot.insert(candidate);
-            }
-            Entry::Occupied(mut slot) if candidate.rank() < slot.get().rank() => {
-                slot.insert(candidate);
-            }
-            Entry::Occupied(_) => {}
-        }
-    }
-    Ok(settled)
-}
-
-/// The root change's payload; the object's id is its root commit.
-fn root_payload(
-    git: &gix::Repository,
-    object: CobId,
-) -> Result<Option<knot_cobs::AnySocialChange>, XrpcError> {
-    let Some(commit) = git
-        .find_object(object.oid().object_id())
-        .ok()
-        .and_then(|found| found.try_into_commit().ok())
-    else {
-        return Ok(None);
+    blob: ObjectId,
+    did: &Did,
+) -> Result<(RecordBody, Did), XrpcError> {
+    let body =
+        RecordBody::new(repo.read_blob(Oid::from(blob)).map_err(internal)?).map_err(internal)?;
+    let editor = serde_ipld_dagcbor::from_slice::<knot_cobs::Editor>(body.as_bytes())
+        .map_err(internal)?
+        .editor;
+    let editor = match editor {
+        Some(editor) => Did::new_owned(editor.as_str()).map_err(internal)?,
+        None => did.clone(),
     };
-    let tree = commit.tree().map_err(internal)?;
-    let Some(entry) = tree.find_entry("payload") else {
-        return Ok(None);
-    };
-    let blob = entry.object().map_err(internal)?;
-    Ok(knot_cobs::decode_social(&blob.data).ok())
+    Ok((body, editor))
 }
 
 #[cfg(test)]
 mod tests {
+    use jacquard_common::types::datetime::Datetime;
+    use jacquard_common::types::integer::LimitedU32;
+    use jacquard_common::types::tid::Tid;
+    use jacquard_common::types::value::{Data, Object};
+    use knot_cob2::index::MstIndex;
+
     use super::*;
-    use knot_cob::{Approved, CobHome, Materialized, Record, WriteContext};
-    use knot_cobs::{Creation, Editing, TicketChange, TicketCob};
-    use knot_record::Prose;
-    use knot_record::ticket::{TicketRecord, TicketState, TicketTitle, ticket_collection};
-    use knot_runtime::{K256Signer, SeededEntropy};
-    use knot_types::{
-        AccountDid, ContributionPermission, ContributionPolicy, RecordAddress, RecordBody,
-        RecordCid, RecordRkey, RepoDid, RepoRole, SubjectNumber, Tid, UnixSeconds,
-    };
 
-    const T0: i64 = 1_700_000_000;
-
-    struct Fixture {
-        _dir: tempfile::TempDir,
-        layout: knot_git::Layout,
-        repo: RepoDid,
-        signer: K256Signer,
+    struct Mirror {
+        dir: tempfile::TempDir,
+        store: Store,
+        mst: MstIndex,
+        time: Datetime,
     }
 
-    fn account(name: &str) -> AccountDid {
-        AccountDid::new(format!("did:plc:{name}")).unwrap()
+    fn repo() -> Did {
+        Did::new_owned("did:plc:repo").unwrap()
     }
 
-    fn rkey(index: u64) -> RecordRkey {
-        RecordRkey::minted(Tid::from_time(1_700_000_000_000_000 + index, 0))
+    fn collection() -> Nsid {
+        versioned(knot_cobs::social_collections()[0].as_str()).unwrap()
     }
 
-    fn body(owner: &AccountDid, revision: u32) -> RecordBody {
-        let prose = Prose::new(
-            TicketTitle::new(format!("revision {revision}")).unwrap(),
-            None,
-        );
-        TicketRecord::new(
-            prose,
-            TicketState::Open,
-            None,
-            None,
-            None,
-            None,
-            None,
-            UnixSeconds::new(T0),
-            owner.clone(),
-        )
-        .unwrap()
-        .body()
-        .unwrap()
+    fn at(rkey: &str) -> Address {
+        Address::new(collection(), Rkey::new_owned(rkey).unwrap())
     }
 
-    fn ticket(state: TicketState) -> knot_cobs::Ticket {
-        knot_cobs::Ticket {
-            state,
-            tangled_labels: None,
-            assignees: None,
+    fn by(editor: Option<&str>) -> Object {
+        let mut record = Object([("$type".into(), Data::from(collection().as_str()))].into());
+        if let Some(editor) = editor {
+            record.0.insert("x-tngl-editor".into(), Data::from(editor));
         }
+        record
     }
 
-    impl Fixture {
+    fn erased() -> Object {
+        serde_ipld_dagcbor::from_slice(RecordBody::tombstone(None).as_bytes()).unwrap()
+    }
+
+    impl Mirror {
         fn new() -> Self {
             let dir = tempfile::tempdir().unwrap();
-            let layout = knot_git::Layout::new(dir.path().join("repos"));
-            let repo = RepoDid::new("did:plc:repo").unwrap();
-            layout.create(&repo).unwrap();
+            let store = Store::open(gix::init_bare(dir.path()).unwrap());
             Self {
-                _dir: dir,
-                layout,
-                repo,
-                signer: K256Signer::generate(&SeededEntropy::new(9)),
+                dir,
+                store,
+                mst: MstIndex::default(),
+                time: Datetime::new(
+                    chrono::DateTime::from_timestamp(1_700_000_000, 0)
+                        .unwrap()
+                        .fixed_offset(),
+                ),
             }
         }
 
-        fn path(&self) -> std::path::PathBuf {
-            self.layout.repo_path(&self.repo).unwrap()
+        async fn put(&mut self, rkey: &str, record: Object) -> String {
+            let mut tx = self.store.begin(&mut self.mst).await.unwrap();
+            let expect = tx.cid_after_this_write(&at(rkey)).unwrap();
+            tx.put(at(rkey), expect, record).unwrap();
+            self.time = Datetime::new(*self.time.as_ref() + chrono::Duration::seconds(1));
+            let rev = Tid::from_datetime(LimitedU32::MIN, self.time.as_ref().to_utc());
+            let key = k256::ecdsa::SigningKey::from_slice(&[7; 32]).unwrap();
+            let committed = tx.commit(&repo(), &key, |_| rev, &self.time).await.unwrap();
+            committed.id.to_string()
         }
 
-        fn context<'a>(&'a self, actor: &'a AccountDid) -> WriteContext<'a> {
-            WriteContext::new(
-                actor,
-                &self.repo,
-                ContributionPermission::new(
-                    knot_types::Blocked::No,
-                    RepoRole::Owner,
-                    ContributionPolicy::Collaborators,
-                ),
-            )
+        fn git(&self) -> knot_git::Repo {
+            knot_git::Repo::open(self.dir.path()).unwrap()
         }
 
-        fn open(&self, author: &str, index: u64, number: u32, at: i64) -> CobId {
-            let author = account(author);
-            let record = Record::version(body(&author, 0));
-            let repo = self.layout.open(&self.repo).unwrap();
-            let cx = self.context(&author);
-            let change = TicketChange::Open {
-                creation: Creation {
-                    address: RecordAddress::new(ticket_collection(), rkey(index)),
-                    author: author.clone(),
-                    number: SubjectNumber::new(number).unwrap(),
-                    parent: None,
-                    created_at: UnixSeconds::new(at),
-                    produces: body(&author, 0).cid(),
-                },
-                body: ticket(TicketState::Open),
-            };
-            let approved = Approved::signed_by(&cx, Materialized { change, record }).unwrap();
-            CobStore::new(&repo)
-                .create_approved::<TicketCob>(
-                    &CobHome::from(&self.repo),
-                    &approved,
-                    &self.signer,
-                    UnixSeconds::new(at),
-                )
-                .unwrap()
-                .object
-        }
-
-        fn edit(&self, object: CobId, editor: &str, opener: &str, revision: u32) {
-            let (editor, opener) = (account(editor), account(opener));
-            let repo = self.layout.open(&self.repo).unwrap();
-            let cx = self.context(&editor);
-            let at = T0 + i64::from(revision) * 100;
-            let from: RecordCid = body(&opener, revision - 1).cid();
-            let record = Record::version(body(&opener, revision));
-            let change = TicketChange::Edit {
-                editing: Editing {
-                    author: editor.clone(),
-                    from,
-                    produces: body(&opener, revision).cid(),
-                    edited_at: UnixSeconds::new(at),
-                },
-                body: ticket(TicketState::Closed),
-            };
-            let approved = Approved::signed_by(&cx, Materialized { change, record }).unwrap();
-            CobStore::new(&repo)
-                .append_approved::<TicketCob>(
-                    &CobHome::from(&self.repo),
-                    object,
-                    &approved,
-                    &self.signer,
-                    UnixSeconds::new(at),
-                )
+        fn versions(&self, rkey: &str) -> Vec<list_cob_versions::Version> {
+            let uri = AtUri::new_owned(format!("at://{}/{}/{rkey}", repo().as_str(), collection()))
                 .unwrap();
+            versions(&self.git(), &repo(), uri, &at(rkey), false, 0, 100)
+                .unwrap()
+                .versions
         }
 
-        fn origins(&self, limit: usize, after: Option<&str>) -> (Vec<(String, SettledRoot)>, bool) {
-            origins_page(
-                &knot_git::Repo::open(self.path()).unwrap(),
-                &ticket_type(),
+        fn origins(
+            &self,
+            after: Option<&str>,
+            limit: usize,
+        ) -> (Vec<(String, String, String)>, Option<SmolStr>) {
+            let after = after.map(|rkey| Rkey::new_owned(rkey).unwrap());
+            let (origins, cursor) = origins(
+                &self.git(),
+                &repo(),
+                &collection(),
+                after.as_ref(),
                 limit,
-                after,
             )
-            .unwrap()
+            .unwrap();
+            let origins = origins
+                .into_iter()
+                .map(|o| {
+                    (
+                        o.rkey.0.as_str().to_owned(),
+                        o.author.as_str().to_owned(),
+                        o.change_id.to_string(),
+                    )
+                })
+                .collect();
+            (origins, cursor)
         }
     }
 
-    fn ticket_type() -> TypeName {
-        versioned_type(ticket_collection().as_str()).unwrap()
-    }
+    #[tokio::test]
+    async fn versions_read_oldest_first_from_the_chain() {
+        let mut mirror = Mirror::new();
+        let opened = mirror.put("a", by(Some("did:plc:amy"))).await;
+        mirror.put("b", by(Some("did:plc:bob"))).await;
+        let edited = mirror.put("a", by(Some("did:plc:maintainer"))).await;
+        let deleted = mirror.put("a", erased()).await;
 
-    fn rkeys(page: &[(String, SettledRoot)]) -> Vec<&str> {
-        page.iter().map(|(rkey, _)| rkey.as_str()).collect()
-    }
-
-    #[test]
-    fn lists_each_opener_sorted_by_rkey() {
-        let fixture = Fixture::new();
-        fixture.open("zed", 3, 3, T0 + 3);
-        fixture.open("amy", 1, 1, T0 + 1);
-        fixture.open("bob", 2, 2, T0 + 2);
-
-        let (page, more) = fixture.origins(10, None);
-        assert!(!more);
-        let expected: Vec<String> = [1, 2, 3].map(|i| rkey(i).as_str().to_owned()).into();
-        assert_eq!(rkeys(&page), expected);
-        let authors: Vec<&str> = page
+        let versions = mirror.versions("a");
+        let seen: Vec<_> = versions
             .iter()
-            .map(|(_, root)| root.creation.author.as_str())
+            .map(|v| {
+                (
+                    v.change_id.to_string(),
+                    v.editor.as_str().to_owned(),
+                    v.cid.is_some(),
+                )
+            })
             .collect();
-        assert_eq!(authors, ["did:plc:amy", "did:plc:bob", "did:plc:zed"]);
-    }
-
-    #[test]
-    fn later_editors_never_replace_the_opener() {
-        let fixture = Fixture::new();
-        let object = fixture.open("amy", 1, 1, T0);
-        fixture.edit(object, "maintainer", "amy", 1);
-        fixture.edit(object, "other", "amy", 2);
-
-        let (page, _) = fixture.origins(10, None);
-        assert_eq!(page.len(), 1);
-        let (_, root) = &page[0];
-        assert_eq!(root.creation.author.as_str(), "did:plc:amy");
-        assert_eq!(root.object, object);
-        let changes = CobStore::new(&fixture.layout.open(&fixture.repo).unwrap())
-            .changes_of(&ticket_type(), object, HistoryModel::Convergent, None)
-            .unwrap()
-            .changes;
-        assert_eq!(changes.len(), 3);
-    }
-
-    #[test]
-    fn lowest_root_wins_an_address() {
-        let fixture = Fixture::new();
-        let late = fixture.open("late", 1, 2, T0);
-        let early = fixture.open("early", 1, 1, T0 + 50);
-        let (page, _) = fixture.origins(10, None);
-        assert_eq!(page.len(), 1);
-        assert_eq!(page[0].1.object, early);
-        assert_ne!(early, late);
-        let key = rkey(1);
         assert_eq!(
-            object_at(
-                &knot_git::Repo::open(fixture.path()).unwrap(),
-                &ticket_type(),
-                key.as_str()
-            )
-            .unwrap(),
-            Some(early)
+            seen,
+            [
+                (opened, "did:plc:amy".to_owned(), true),
+                (edited, "did:plc:maintainer".to_owned(), true),
+                (deleted, repo().as_str().to_owned(), false),
+            ]
         );
     }
 
-    #[test]
-    fn pages_resume_after_the_cursor() {
-        let fixture = Fixture::new();
-        (1..=5).for_each(|i| {
-            fixture.open("amy", i, i as u32, T0 + i as i64);
-        });
-        let expected: Vec<String> = (1..=5).map(|i| rkey(i).as_str().to_owned()).collect();
+    #[tokio::test]
+    async fn origins_name_the_first_editor_and_page_by_rkey() {
+        let mut mirror = Mirror::new();
+        let c = mirror.put("c", by(Some("did:plc:cat"))).await;
+        let a = mirror.put("a", by(Some("did:plc:amy"))).await;
+        mirror.put("a", by(Some("did:plc:maintainer"))).await;
+        let b = mirror.put("b", by(None)).await;
 
-        let (first, more) = fixture.origins(2, None);
-        assert!(more);
-        assert_eq!(rkeys(&first), expected[..2]);
-        let (second, more) = fixture.origins(2, Some(&first[1].0));
-        assert!(more);
-        assert_eq!(rkeys(&second), expected[2..4]);
-        let (last, more) = fixture.origins(2, Some(&second[1].0));
-        assert!(!more);
-        assert_eq!(rkeys(&last), expected[4..]);
-        let (exact, more) = fixture.origins(5, None);
-        assert!(!more);
-        assert_eq!(exact.len(), 5);
-    }
-
-    #[test]
-    fn agrees_with_the_first_listed_version() {
-        let fixture = Fixture::new();
-        let first = fixture.open("amy", 1, 1, T0 + 1);
-        fixture.open("bob", 2, 2, T0 + 2);
-        fixture.open("late", 2, 3, T0 + 3);
-        fixture.edit(first, "maintainer", "amy", 1);
-
-        let repo = knot_git::Repo::open(fixture.path()).unwrap();
-        let (page, _) = fixture.origins(10, None);
-        assert_eq!(page.len(), 2);
-        for (rkey, root) in &page {
-            let object = object_at(&repo, &ticket_type(), rkey).unwrap().unwrap();
-            let versions = CobStore::new(&repo)
-                .changes_of(&ticket_type(), object, HistoryModel::Convergent, None)
-                .unwrap()
-                .changes;
-            let version = &versions[0];
-            let payload = knot_cobs::decode_social(version.payload()).unwrap();
-            let emission = payload.emission();
-            assert_eq!(object, root.object);
-            assert_eq!(
-                version.id.to_smolstr(),
-                ChangeId::new(root.object.oid()).to_smolstr()
-            );
-            assert_eq!(emission.author(), &root.creation.author);
-            assert_eq!(emission.at(), root.creation.created_at);
-        }
-    }
-
-    #[test]
-    fn unknown_collection_is_invalid() {
-        assert!(matches!(
-            versioned_type("app.bsky.feed.post"),
-            Err(XrpcError::InvalidRequest(_))
-        ));
+        let (first, cursor) = mirror.origins(None, 2);
+        assert_eq!(
+            first,
+            [
+                ("a".to_owned(), "did:plc:amy".to_owned(), a),
+                ("b".to_owned(), repo().as_str().to_owned(), b),
+            ]
+        );
+        assert_eq!(cursor.as_deref(), Some("b"));
+        let (rest, cursor) = mirror.origins(Some("b"), 2);
+        assert_eq!(rest, [("c".to_owned(), "did:plc:cat".to_owned(), c)]);
+        assert_eq!(cursor, None);
     }
 
     #[test]
     fn unmirrored_repo_is_not_found() {
-        let fixture = Fixture::new();
+        let dir = tempfile::tempdir().unwrap();
         let source = crate::gate::Source::Public(std::sync::Arc::new(
-            knotmirror_git::layout::Layout::new(fixture.path()),
+            knotmirror_git::layout::Layout::new(dir.path().to_path_buf()),
         ));
         let missing = Did::new_owned("did:plc:absent").unwrap();
         assert!(matches!(
             source.open_knot(&missing),
             Err(XrpcError::RepoNotFound { .. })
+        ));
+    }
+
+    #[test]
+    fn unknown_collection_is_invalid() {
+        assert!(matches!(
+            versioned("app.bsky.feed.post"),
+            Err(XrpcError::InvalidRequest(_))
         ));
     }
 }
