@@ -42,7 +42,7 @@ mod space;
 #[cfg(test)]
 mod tests;
 
-pub use blobs::{BlobViews, RepoAttachments};
+pub use blobs::RepoAttachments;
 pub use error::XrpcError;
 pub use firehose::{Feed, boot_floor as firehose_floor, feed_of, persist_seq};
 pub use gitauth::read_authenticator;
@@ -230,7 +230,6 @@ pub struct XrpcState<H, C> {
     pub imports: Arc<imports::ImportQueue>,
     pub handover_sessions: Arc<handover::HandoverSessions>,
     pub lfs: LfsWeb,
-    pub blobs: Arc<BlobViews>,
     pub catalog: Arc<knot_messages::Catalog>,
     pub firehose: Arc<EventLog<C>>,
     pub rkeys: RecordKeys,

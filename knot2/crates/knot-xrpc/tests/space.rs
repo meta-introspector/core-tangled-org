@@ -2,7 +2,6 @@ mod common;
 
 use http::{HeaderMap, StatusCode};
 use knot_index::Resolved;
-use knot_record::chain;
 use knot_types::{AccountDid, RepoDid, ServiceDid, UnixSeconds, Visibility};
 use proptest::prelude::*;
 use proptest::test_runner::TestCaseResult;
@@ -100,13 +99,20 @@ async fn a_since_the_chain_cant_walk_back_to_is_since_too_old() {
         StatusCode::OK,
         "an old since is fine while the chain walks"
     );
-    assert_eq!(whole["ops"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        whole["ops"].as_array().unwrap().len(),
+        1 + world.state.indexers.iter().count() + 2,
+        "the indexer lists the fixture seeds come before the tickets"
+    );
 
     let git = knot_git::Repo::open(world.layout.repo_path(&hidden).unwrap()).unwrap();
-    let tip = chain::tip(&git).unwrap().unwrap();
+    let tip = knot_cob2::Store::open(git.git().clone())
+        .tip()
+        .unwrap()
+        .unwrap();
     let parent = git
         .git()
-        .find_object(tip.git.object_id())
+        .find_object(tip)
         .unwrap()
         .try_into_commit()
         .unwrap()
@@ -139,14 +145,15 @@ async fn collaborators_leased_indexers_and_public_readers_list_ops() {
     let mate = AccountDid::new("did:plc:clownfish").unwrap();
     world.add_collaborator(&hidden, &mate, &owner(), world.state.now());
 
+    let expected = 1 + world.state.indexers.iter().count() + 1;
     let (status, page) = ops_as(&world, &hidden, "", &mate).await;
     assert_eq!(status, StatusCode::OK, "{page}");
-    assert_eq!(page["ops"].as_array().unwrap().len(), 1);
+    assert_eq!(page["ops"].as_array().unwrap().len(), expected);
 
     lease_bobbin(&world, &hidden);
     let (status, page) = ops_as(&world, &hidden, "", &bobbin()).await;
     assert_eq!(status, StatusCode::OK, "{page}");
-    assert_eq!(page["ops"].as_array().unwrap().len(), 1);
+    assert_eq!(page["ops"].as_array().unwrap().len(), expected);
 
     let (status, _, body) = get_with_headers(
         &world,
@@ -303,18 +310,25 @@ async fn check_ops_pages(prefix: usize, count: usize, limit: usize) -> TestCaseR
     let did = repo(&world, "pageops", Visibility::Private);
     let git = world.layout.open(&did).unwrap();
     let actor = owner();
+    let tip_rev = || {
+        let (_, rev) = knot_cob2::Store::open(git.git().clone())
+            .signed_tip()
+            .unwrap()
+            .unwrap();
+        rev.to_string()
+    };
+    let seeded = tip_rev();
     let mut written = Vec::new();
     for n in 0..prefix + count {
         let (key, cid) = create_ticket(&world, &did, &format!("ticket {n}"), "").await;
-        let rev = chain::tip(&git).unwrap().unwrap().rev.to_string();
-        written.push((key.to_string(), rev, cid.to_string()));
+        written.push((key.to_string(), tip_rev(), cid.to_string()));
     }
 
-    let since = (prefix > 0).then(|| written[prefix - 1].1.clone());
-    let mut query = format!("&limit={limit}");
-    if let Some(since) = &since {
-        query.push_str(&format!("&since={since}"));
-    }
+    let since = match prefix {
+        0 => seeded,
+        _ => written[prefix - 1].1.clone(),
+    };
+    let mut query = format!("&limit={limit}&since={since}");
     for start in (prefix..prefix + count.max(1)).step_by(limit) {
         let (status, page) = ops_as(&world, &did, &query, &actor).await;
         prop_assert_eq!(status, StatusCode::OK, "{}", page);
@@ -341,10 +355,7 @@ async fn check_ops_pages(prefix: usize, count: usize, limit: usize) -> TestCaseR
         let next = (end < written.len()).then(|| written[end - 1].1.as_str());
         check_cursor(&page, next)?;
         if let Some(cursor) = page["cursor"].as_str() {
-            query = format!("&limit={limit}&cursor={cursor}");
-            if let Some(since) = &since {
-                query.push_str(&format!("&since={since}"));
-            }
+            query = format!("&limit={limit}&cursor={cursor}&since={since}");
         }
     }
     Ok(())

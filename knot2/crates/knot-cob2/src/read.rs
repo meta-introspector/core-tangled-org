@@ -8,7 +8,7 @@ use jacquard_common::types::tid::Tid;
 use jacquard_repo::{BlockStore, MemoryBlockStore, Mst};
 
 use crate::index::{self, MstIndex, RecordIndex};
-use crate::{Address, Error, Store, dag_cbor_cid};
+use crate::{Address, Error, Op, Store, dag_cbor_cid};
 
 #[derive(Clone)]
 pub struct Snapshot {
@@ -34,7 +34,52 @@ impl Snapshot {
     }
 }
 
+pub struct ChainCommit {
+    pub id: ObjectId,
+    parent: Option<ObjectId>,
+    pub rev: Tid,
+}
+
 impl Store {
+    pub fn commits_after_rev(&self, after: Option<&Tid>) -> Result<Vec<ChainCommit>, Error> {
+        let mut newer = Vec::new();
+        for entry in self.git.log(self.tip()?) {
+            let entry = entry?;
+            let (rev, _) = self.signed_rev_and_root(entry.id)?;
+            if after.is_some_and(|after| !rev.newer_than(after)) {
+                break;
+            }
+            newer.push(ChainCommit {
+                id: entry.id,
+                parent: entry.parent,
+                rev,
+            });
+        }
+        newer.reverse();
+        Ok(newer)
+    }
+
+    pub fn commit_ops(&self, commit: &ChainCommit) -> Result<Vec<Op>, Error> {
+        let cid_of = |oid| -> Result<Cid, Error> { Ok(dag_cbor_cid(&self.git.read_blob(oid)?)) };
+        self.changed_record_oids(commit.parent, commit.id)?
+            .into_iter()
+            .map(|(address, oid)| {
+                let prev = commit
+                    .parent
+                    .map(|parent| self.record_oid_at(parent, &address))
+                    .transpose()?
+                    .flatten()
+                    .map(cid_of)
+                    .transpose()?;
+                Ok(Op {
+                    cid: oid.map(cid_of).transpose()?,
+                    prev,
+                    address,
+                })
+            })
+            .collect()
+    }
+
     pub async fn verified_tip_snapshot(
         &self,
         mst: &mut MstIndex,

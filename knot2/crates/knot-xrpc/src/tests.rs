@@ -377,7 +377,6 @@ fn state_from(
     let outbox = crate::Outbox::open(&meta_path, Default::default());
     let (imports, import_wake) = crate::imports::ImportQueue::channel();
     let state = Arc::new(XrpcState {
-        blobs: Default::default(),
         imports,
         handover_sessions: Arc::new(crate::handover::HandoverSessions::default()),
         repos: knot_acl::Repos::new(layout),
@@ -2908,6 +2907,12 @@ async fn a_ticket_whose_origin_names_no_editor_takes_state_changes_from_maintain
     ok(ticket
         .set_state(&world.member, &uri, &from, TicketState::Closed)
         .await);
+
+    assert_eq!(
+        versions_page(&world, &uri, None).await["versions"][0]["editor"],
+        repo.as_str(),
+        "a version without `x-tngl-editor` names the repo, as the lexicon requires an editor"
+    );
 }
 
 #[tokio::test]
@@ -3726,32 +3731,6 @@ async fn a_public_repo_still_answers_a_stranger_who_cannot_write_to_it() {
         .find_map(|(what, status, body)| (what == "delete repo").then_some((status, body)))
         .unwrap();
     assert_eq!(status, StatusCode::FORBIDDEN);
-}
-
-#[tokio::test]
-async fn deleting_a_repo_drops_its_blob_view() {
-    let world = World::new();
-    world.grandfather(MEMBER_HOST);
-    let repo = create_registered_repo(&world, "anemone").await;
-    let git = world
-        .state
-        .repos
-        .open(&knot_acl::ReadGrant::internal(repo.clone()))
-        .unwrap();
-    world.state.blobs.get(&git, &repo).unwrap();
-    assert!(world.state.blobs.holds(&repo));
-    assert_eq!(
-        as_member(
-            &world,
-            crate::repos::delete_repo,
-            &nsid(DELETE),
-            json!({ "repo": repo })
-        )
-        .await
-        .status(),
-        StatusCode::OK
-    );
-    assert!(!world.state.blobs.holds(&repo));
 }
 
 #[tokio::test]
@@ -6936,12 +6915,13 @@ mod fork_endpoints {
         assert_eq!(copy.find_ref(&main_ref()).unwrap(), Some(tip));
         assert_eq!(copy.origin_url(), None);
         let records = crate::atproto::records_in(
+            &world.state.repo_indexes,
             &crate::atproto::AtprotoRepo {
                 did,
                 repo: copy,
                 grant: Some(grant.clone()),
             },
-            "org.tangled.repo.manifest",
+            &knot_record::manifest::manifest_collection(),
         )
         .unwrap();
         let [(_, manifest)] = records.as_slice() else {

@@ -4,9 +4,11 @@ use knot_acl::ReadGrant;
 use knot_git::{RefClass, RefUpdate, Repo};
 use knot_record::chain;
 use knot_record::git_refs;
-use knot_record::manifest::{MANIFEST_COLLECTION, MANIFEST_RKEY};
+use knot_record::manifest::{MANIFEST_RKEY, manifest_collection};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{AccountDid, Nsid, ObjectFormat, PushOptions, RepoDid, Rkey, ServiceDid};
+use knot_types::{
+    AccountDid, ObjectFormat, PushOptions, RecordAddress, RecordRkey, RepoDid, ServiceDid,
+};
 
 use crate::error::XrpcError;
 use crate::run_blocking;
@@ -239,11 +241,11 @@ struct Manifest {
 }
 
 pub(crate) fn get_repo_spindle(repo: &Repo) -> Result<Option<ServiceDid>, String> {
-    let store = knot_cob2::Store::open(repo.git().clone());
-    let address = knot_cob2::Address::new(
-        Nsid::new_static(MANIFEST_COLLECTION).expect("The manifest collection is an nsid"),
-        Rkey::new_static(MANIFEST_RKEY).expect("The manifest rkey is an rkey"),
-    );
+    let store = crate::atproto::chain_store(repo);
+    let address = knot_index::chain_address(&RecordAddress::new(
+        manifest_collection(),
+        RecordRkey::new(MANIFEST_RKEY).expect("Manifest rkey is a valid record key"),
+    ));
     let Some(bytes) = store
         .record_bytes_at_tip(&address)
         .map_err(|error| error.to_string())?

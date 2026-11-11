@@ -5,32 +5,13 @@ use knot_cob::{CheckpointedWriter, CobHome};
 use knot_cobs::{Policy, RepoRegistryCob, Spindle};
 use knot_git::Repo;
 use knot_index::{Coverage, Resolved};
-use knot_record::chain::{self, ChainError};
+use knot_record::chain::ChainError;
 use knot_runtime::{Clock, HttpTransport, Signer};
-use knot_types::{RepoDid, ServiceDid, UnixSeconds};
+use knot_types::{RepoDid, ServiceDid};
 
 use crate::XrpcState;
 
 type RegistryWriter = CheckpointedWriter<RepoRegistryCob>;
-
-fn announce_unframed<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    git: &Repo,
-    did: &RepoDid,
-    now: UnixSeconds,
-) {
-    match chain::unframed_tip(git) {
-        Ok(Some(tip)) => {
-            crate::firehose::feed_of(state, did).publish_sync(did, &tip.rev, &tip.commit, now)
-        }
-        Ok(None) => {}
-        Err(error) => tracing::warn!(
-            repo = did.as_str(),
-            %error,
-            "a tip wouldn't read, so its sync frame is skipped"
-        ),
-    }
-}
 
 pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>) -> usize {
     let signer = match state.secrets.signer(&state.knot_did) {
@@ -43,8 +24,6 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
     let repos = state.index.hosted_repos();
     let mut failed = reconcile_spindles(state, &repos, &signer).len();
 
-    let now = state.now();
-    let knot_did = state.knot_repo.clone();
     let mut commits = 0;
     let mut policies = 0;
     let mut policy_writer = RegistryWriter::default();
@@ -60,7 +39,6 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
                     crate::grants::sync_blocks(state, &meta),
                     knot_record::grant::GrantCollection::Block,
                 );
-                announce_unframed(state, &meta, &knot_did, now);
             }
             Err(error) => {
                 tracing::error!(%error, "the members chain failed to enable");
@@ -82,7 +60,6 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
                         crate::grants::sync_collaborators(state, &git, &did, None),
                         knot_record::grant::GrantCollection::Collaborator,
                     );
-                    announce_unframed(state, &git, &did, now);
                 }
                 commits += crate::refrecords::sync_refs(state, &git, &did, &[]);
             }

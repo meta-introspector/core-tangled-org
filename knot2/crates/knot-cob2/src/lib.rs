@@ -29,7 +29,7 @@ use serde::de::DeserializeOwned;
 use sha2::Digest;
 
 pub use error::Error;
-pub use read::Snapshot;
+pub use read::{ChainCommit, Snapshot};
 pub use write::{Committed, Op, Tx};
 
 pub const ATPROTO_REF: &str = "refs/atproto/commits/v1";

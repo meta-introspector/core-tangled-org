@@ -320,6 +320,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     let repos = knot_acl::Repos::new(layout.clone());
     let (index, repo_indexes) =
         Index::with_config(meta_path.clone(), layout.clone(), index_config).split_repo_indexes();
+    let repo_indexes = knot_acl::RepoIndexes::new(repo_indexes);
     let index = Arc::new(index);
     index.rebuild().context("rebuild index from meta-repo")?;
     tracing::info!(coverage = ?index.coverage(), "index ready");
@@ -634,7 +635,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             ..Default::default()
         },
     );
-    let blob_views = Arc::new(knot_xrpc::BlobViews::default());
     let (maintenance_scheduler, maintenance_handle) = if maintenance_enabled {
         let (scheduler, handle) = knot_maintenance::Scheduler::new(
             layout.clone(),
@@ -651,7 +651,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         );
         let scheduler = scheduler.with_attachment_roots(Arc::new(knot_xrpc::RepoAttachments::new(
             repos.clone(),
-            Arc::clone(&blob_views),
+            repo_indexes.clone(),
         )));
         (Some(scheduler), handle)
     } else {
@@ -686,7 +686,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     let xrpc_state = Arc::new(XrpcState {
         repos: repos.clone(),
         index: Arc::clone(&index),
-        repo_indexes: knot_acl::RepoIndexes::new(repo_indexes),
+        repo_indexes,
         atproto: Arc::clone(&atproto),
         secrets,
         entropy: Arc::new(OsEntropy),
@@ -723,7 +723,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             knot_acl::Lfs::new(lfs_handle.clone()),
             lfs_max_http_downloads,
         ),
-        blobs: Arc::clone(&blob_views),
         catalog: Arc::clone(&catalog),
         rkeys: Default::default(),
         outbox,

@@ -7,14 +7,12 @@ use jacquard_common::types::tid::Tid;
 use knot_acl::Member;
 use knot_git::Repo;
 use knot_index::Resolved;
-use knot_record::chain;
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{AccountDid, Nsid, RepoDid, UnixMicros, UnixSeconds};
+use knot_types::{AccountDid, Nsid, RepoDid, UnixSeconds};
 use serde::{Deserialize, Serialize};
 
-use crate::atproto::EXPORT_FRAME_WINDOW;
 use crate::error::XrpcError;
-use crate::firehose::{RepoAction, RepoOp, commit_message};
+use crate::firehose::RepoAction;
 use crate::out::datetime_of;
 use crate::query::{Limit, Since, ValidatedQuery};
 use crate::reads::json;
@@ -93,54 +91,44 @@ pub(crate) async fn list_repo_ops<H: HttpTransport, C: Clock>(
 }
 
 fn ops_after(repo: &Repo, after: Option<Tid>, limit: usize) -> Result<OpsPage, XrpcError> {
-    let Some(tip) = chain::tip(repo)? else {
-        return Ok(OpsPage {
-            ops: Vec::new(),
-            cursor: None,
-        });
-    };
-    let after = after.map_or(UnixMicros::new(0), |tid| UnixMicros::new(tid.timestamp()));
-    let traversed = chain::frames_after(repo, tip.git, after, EXPORT_FRAME_WINDOW);
-    if traversed.end != chain::TraversalEnd::Exhausted {
-        return Err(since_too_old());
-    }
+    let store = crate::atproto::chain_store(repo);
+    let commits = store.commits_after_rev(after.as_ref()).map_err(|error| {
+        tracing::warn!(%error, "the chain wouldn't walk back to `since`");
+        since_too_old()
+    })?;
     let mut ops = Vec::new();
     let mut cursor = None;
-    let mut frames = traversed.found.iter().rev();
-    for (rev, frame) in frames.by_ref() {
-        let (_, message) = commit_message(frame).ok_or_else(|| {
-            XrpcError::internal(format!(
-                "a stored frame at {rev} wouldn't parse as a commit"
-            ))
-        })?;
-        for op in message.ops {
-            ops.push(entry(rev.to_string(), op)?);
+    let mut commits = commits.iter();
+    for commit in commits.by_ref() {
+        for op in store.commit_ops(commit)? {
+            ops.push(entry(&commit.rev, op));
         }
         // a page can go past `limit` because the cursor is a rev and pages hold whole commits
         if ops.len() >= limit {
-            cursor = Some(rev.to_string());
+            cursor = Some(commit.rev.to_string());
             break;
         }
     }
     Ok(OpsPage {
         ops,
-        cursor: cursor.filter(|_| frames.len() > 0),
+        cursor: cursor.filter(|_| commits.len() > 0),
     })
 }
 
-fn entry(rev: String, op: RepoOp) -> Result<OpEntry, XrpcError> {
-    let (collection, rkey) = op
-        .path
-        .split_once('/')
-        .ok_or_else(|| XrpcError::internal(format!("a stored op path {} has no rkey", op.path)))?;
-    Ok(OpEntry {
-        rev,
-        action: op.action,
-        collection: collection.to_owned(),
-        rkey: rkey.to_owned(),
+fn entry(rev: &Tid, op: knot_cob2::Op) -> OpEntry {
+    let action = match (op.prev, op.cid) {
+        (None, _) => RepoAction::Create,
+        (Some(_), Some(_)) => RepoAction::Update,
+        (Some(_), None) => RepoAction::Delete,
+    };
+    OpEntry {
+        rev: rev.to_string(),
+        action,
+        collection: op.address.collection.to_string(),
+        rkey: op.address.rkey.to_string(),
         cid: op.cid.map(|cid| cid.to_string()),
         prev: op.prev.map(|cid| cid.to_string()),
-    })
+    }
 }
 
 #[derive(Deserialize)]

@@ -2787,11 +2787,78 @@ pub(crate) async fn list_record_versions<H: HttpTransport, C: Clock>(
         )));
     }
     let viewer = state.reader(&headers, &method, &repo).await?;
-    ready(
+    let grant = ready(
         knot_acl::read_grant(&state.index, repo.clone(), &viewer),
         "registry",
     )?
     .ok_or_else(|| XrpcError::not_found("No such repository on this knot"))?;
-    let _ = (query.limit, query.cursor, query.order);
-    unimplemented!("reimplement when we we fully switch over to knot-cob2")
+    let listing = address.at_uri(&repo);
+    let response_limit = state.byte_limits.response;
+    let (limit, cursor) = (query.limit, query.cursor);
+    let newest_first = query.order == VersionOrder::NewestFirst;
+    let (versions, total) = run_blocking(move || {
+        let git = state.repos.open(&grant)?;
+        let fallback = AccountDid::from(repo.clone());
+        let mut versions = crate::atproto::chain_store(&git)
+            .list_record_versions(&knot_index::chain_address(&address))?;
+        if versions.is_empty() {
+            return Err(XrpcError::not_found(format!(
+                "{} isn't a record on this knot",
+                address.at_uri(&repo)
+            )));
+        }
+        if !newest_first {
+            versions.reverse();
+        }
+        let total = crate::query::Total::new(versions.len());
+        versions
+            .into_iter()
+            .skip(cursor.get())
+            .take(limit.get())
+            .map(|version| {
+                let body = stored_body(git.read_blob(Oid::from(version.blob))?)?;
+                Ok(Version {
+                    cid: (!body.is_tombstone()).then(|| version.cid.into()),
+                    change_id: Oid::from(version.commit),
+                    editor: decoded::<Editor>(&body)?
+                        .editor
+                        .unwrap_or_else(|| fallback.clone()),
+                    created_at: version.time,
+                })
+            })
+            .collect::<Result<Vec<Version>, XrpcError>>()
+            .map(|versions| (versions, total))
+    })
+    .await?;
+    crate::reads::json(
+        Versions {
+            uri: listing,
+            cursor: crate::query::next_cursor(cursor, limit, total),
+            total: total.get(),
+            versions,
+        },
+        response_limit,
+    )
+}
+
+#[derive(Serialize)]
+struct Version {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cid: Option<crate::out::CidString>,
+    #[serde(rename = "changeId")]
+    change_id: Oid,
+    /// The repo itself on versions written without `x-tngl-editor`.
+    // TODO(boltless): make #version.editor optional. fallback is clients job.
+    editor: AccountDid,
+    #[serde(rename = "createdAt")]
+    created_at: knot_types::Datetime,
+}
+
+#[derive(Serialize)]
+struct Versions {
+    uri: AtUri<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cursor: Option<crate::query::Cursor>,
+    total: usize,
+    versions: Vec<Version>,
 }

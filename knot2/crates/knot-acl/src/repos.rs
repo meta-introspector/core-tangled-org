@@ -130,6 +130,10 @@ impl RepoIndexes {
         self.0.ensure(grant.repo())
     }
 
+    pub fn meta(&self) -> Result<Arc<Mutex<RepoIndex>>, IndexError> {
+        self.0.meta()
+    }
+
     pub fn resident(&self, grant: &ReadGrant) -> Resolved<Arc<Mutex<RepoIndex>>> {
         self.0.resident(grant.repo())
     }

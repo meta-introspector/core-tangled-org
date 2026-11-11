@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use knot_cob2::index::{MstIndex, OriginIndex};
-use knot_cob2::{Address, Store};
+use knot_cob2::{Address, Snapshot, Store};
 use knot_cobs::StoredReaction;
 use knot_git::{Layout, Repo};
 use knot_record::reaction::{ReactionKind, reaction_collection};
@@ -49,6 +49,12 @@ impl RepoIndex {
             origins,
             social,
         })
+    }
+
+    pub fn tip_snapshot(&mut self) -> Result<Option<Snapshot>, IndexError> {
+        Ok(futures::executor::block_on(
+            self.store.verified_tip_snapshot(&mut self.mst),
+        )?)
     }
 
     fn weight(&self) -> u64 {
@@ -187,6 +193,7 @@ pub struct RepoIndexes {
     meta_path: PathBuf,
     layout: Layout,
     residency: Arc<Residency>,
+    meta: Arc<Mutex<Option<Arc<Mutex<RepoIndex>>>>>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -201,6 +208,7 @@ impl RepoIndexes {
             meta_path,
             layout,
             residency: Arc::default(),
+            meta: Arc::default(),
         }
     }
 
@@ -215,16 +223,27 @@ impl RepoIndexes {
         if let Some(index) = self.residency.get(repo) {
             return Ok(index);
         }
-        let path = self.layout.repo_path(repo)?;
-        let git = match path == self.meta_path {
-            true => Repo::open(path)?,
-            false => self.layout.open(repo)?,
-        };
-        self.residency.ensure(repo, &git)
+        self.residency.ensure(repo, &self.layout.open(repo)?)
+    }
+
+    pub fn meta(&self) -> Result<Arc<Mutex<RepoIndex>>, IndexError> {
+        let mut meta = lock(&self.meta);
+        if let Some(index) = &*meta {
+            return Ok(Arc::clone(index));
+        }
+        let index = Arc::new(Mutex::new(RepoIndex::load(&Repo::open(&self.meta_path)?)?));
+        *meta = Some(Arc::clone(&index));
+        Ok(index)
     }
 
     pub fn save_all(&self) {
         self.residency.save_all();
+        let meta = lock(&self.meta).clone();
+        if let Some(index) = meta
+            && let Err(error) = lock(&index).save(&self.meta_path)
+        {
+            tracing::warn!(%error, "Saving the meta repo's indexes failed; the next load catches up");
+        }
     }
 }
 

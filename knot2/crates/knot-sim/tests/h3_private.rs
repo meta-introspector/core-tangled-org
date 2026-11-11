@@ -339,7 +339,6 @@ async fn cove() -> Cove {
         appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
         slots: knot_resource::Slots::testing(8),
         lfs: knot_xrpc::LfsWeb::new(knot_acl::Lfs::new(lfs), 8),
-        blobs: Default::default(),
         catalog: Arc::new(knot_messages::Catalog::defaults()),
         rkeys: Default::default(),
         outbox,

@@ -897,7 +897,6 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
     let target = RepoRef { owner: did, rkey };
     let deleted = repo_did.clone();
     let home = CobHome::from(&state.knot_did);
-    let blobs = Arc::clone(&state.blobs);
     let lfs_store = state.lfs.store().clone();
     let tombstone = Arc::clone(&feed);
     let deleting = Arc::clone(&state);
@@ -932,7 +931,6 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
                 "lfs prefix removal on delete failed, orphan sweep will reclaim"
             );
         }
-        blobs.evict(&deleted);
         removal.map_err(|error| {
             XrpcError::internal(format!(
                 "repo {deleted} was deregistered but its on-disk directory couldn't be removed: {error}"
