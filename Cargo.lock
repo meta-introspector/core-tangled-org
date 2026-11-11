@@ -5342,7 +5342,10 @@ dependencies = [
  "bytes",
  "knot-runtime",
  "knot-types",
+ "sha2 0.11.0",
+ "tempfile",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

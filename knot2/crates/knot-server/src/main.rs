@@ -508,6 +508,12 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     let firehose_floor = knot_git::Repo::open(&meta_path)
         .map(|meta| knot_xrpc::firehose_floor(&meta, &layout, &index.hosted_repos()))
         .context("open the meta repo to seed the firehose seq floor")?;
+    let firehose = Arc::new(
+        knot_events::EventLog::new(SystemClock, replay_bounds)
+            .with_frame_log(&meta_path.join("firehose"))
+            .context("open the firehose frame log")?
+            .with_boot_floor(firehose_floor),
+    );
     let subscriber_admission = Arc::new(knot_events::SubscriberAdmission::new(
         knot_events::GlobalSubscriberLimit::new(config.xrpc.events_max_subscribers as usize),
         knot_events::PerPeerSubscriberLimit::new(config.xrpc.events_max_per_peer as usize),
@@ -656,9 +662,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         slots: slots.clone(),
         imports,
         handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
-        firehose: Arc::new(
-            knot_events::EventLog::new(SystemClock, replay_bounds).with_boot_floor(firehose_floor),
-        ),
+        firehose,
         lfs: knot_xrpc::LfsWeb::new(lfs_handle.clone(), lfs_max_http_downloads),
         blobs: Arc::clone(&blob_views),
         catalog: Arc::clone(&catalog),
