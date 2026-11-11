@@ -138,7 +138,9 @@
 			/>
 		{/snippet}
 		{#snippet end()}
-			<Button href={addHref} icon={Plus}>Add member</Button>
+			{#if viewerIsOwner}
+				<Button href={addHref} icon={Plus}>Add member</Button>
+			{/if}
 		{/snippet}
 	</SettingsToolbar>
 
