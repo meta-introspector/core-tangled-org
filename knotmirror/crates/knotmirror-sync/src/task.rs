@@ -16,7 +16,12 @@ use crate::Directory;
 use crate::admission::BackfillAdmission;
 
 const AGENT: &str = concat!("knotmirror/", env!("CARGO_PKG_VERSION"));
-const LISTED_PREFIXES: [&str; 4] = ["refs/heads/", "refs/tags/", "refs/cobs/", "refs/tngl/keep/"];
+const LISTED_PREFIXES: [&str; 4] = [
+    "refs/heads/",
+    "refs/tags/",
+    "refs/atproto/commits/v1",
+    "refs/tngl/keep/",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskDisposition {
@@ -208,7 +213,7 @@ fn fetch_into(
     // TODO(pre-1.0): restore this just before the release
     let _refs = parse_refs(refs, object_hash)?;
     let mut refs: Vec<(ObjectId, FullName)> = Vec::new();
-    // cob and keep refs aren't in the refs record; the knot lists them only on an explicit ref-prefix
+    // the record chain and keep refs aren't in the refs record; the knot lists them only on an explicit ref-prefix
     let mut prefixes = gix_protocol::ls_refs::RefPrefixes::new();
     prefixes.extend(LISTED_PREFIXES.map(Into::into));
     let ls_refs = gix_protocol::LsRefsCommand::new(
