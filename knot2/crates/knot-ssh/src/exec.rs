@@ -705,7 +705,6 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
         repo_did: &repo_did,
         received: body,
         limits: state.limits,
-        knot_actor: state.knot_actor.clone(),
         committer,
         index: &state.index,
         atproto: &state.atproto,

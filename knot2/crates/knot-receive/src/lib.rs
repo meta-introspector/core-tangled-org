@@ -45,7 +45,6 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use knot_atproto::Atproto;
-use knot_cob::CobHome;
 use knot_git::{Layout, RefUpdate, Repo};
 use knot_index::{Index, Resolved};
 use knot_maintenance::{MaintenanceHandle, PushBytes};
@@ -58,7 +57,7 @@ use knot_postreceive::{Actor, OwnerLabel, PullLink, post_receive};
 use knot_resource::ResolveSlots;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{
-    AccountDid, ActorId, AppviewEndpoint, Handle, KnotHostname, OwnerDid, PushOptions, RepoDid,
+    AccountDid, AppviewEndpoint, Handle, KnotHostname, OwnerDid, PushOptions, RepoDid,
 };
 use tokio::sync::oneshot;
 
@@ -86,7 +85,6 @@ pub struct Push<'a, H: HttpTransport, C: Clock> {
     pub repo_did: &'a RepoDid,
     pub received: ReceivedPack,
     pub limits: PackLimits,
-    pub knot_actor: ActorId,
     pub committer: AccountDid,
     pub index: &'a Index,
     pub atproto: &'a Atproto<H, C>,
@@ -104,7 +102,6 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<Ve
         repo_did,
         received,
         limits,
-        knot_actor,
         committer,
         index,
         atproto,
@@ -118,7 +115,6 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<Ve
 
     let preflight = receive_preflight(received.preamble());
     let body_len = received.len();
-    let home = CobHome::from(repo_did);
 
     let receive = {
         let layout = layout.clone();
@@ -128,8 +124,6 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<Ve
             move || -> Result<(Repo, ReceiveOutcome, Applied), PackError> {
                 let repo = layout.open(&did)?;
                 let guard = PushGuard {
-                    cob_authority: knot_actor,
-                    home,
                     messages: Arc::clone(&catalog),
                 };
                 let stash: RefCell<Applied> = RefCell::new(Vec::new());

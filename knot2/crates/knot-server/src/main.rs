@@ -32,7 +32,7 @@ use knot_config::HomepageSource;
 use knot_index::Index;
 use knot_runtime::{Clock, HttpTransport, OsEntropy, ReqwestHttp, SystemClock};
 use knot_secrets::{MasterKey, SealedStore};
-use knot_types::{ActorId, KnotHostname, KnotServiceUrl, ObjectCount};
+use knot_types::{KnotHostname, KnotServiceUrl, ObjectCount};
 use knot_xrpc::XrpcState;
 use tower_http::services::ServeFile;
 
@@ -347,7 +347,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     let knot_signing_key = secrets
         .ensure(&knot_did)
         .context("seal knot's own signing key")?;
-    let knot_actor = ActorId::from_secp256k1(knot_signing_key.as_bytes());
     let appview_endpoint = config.server.appview_endpoint.clone();
     let knot_service_url = hostname.service_url();
     let did_document =
@@ -611,7 +610,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         layout: layout.clone(),
         index: Arc::clone(&index),
         atproto: Arc::clone(&atproto),
-        knot_actor,
         hostname: hostname.clone(),
         appview: appview_endpoint.clone(),
         admins: admins.clone(),

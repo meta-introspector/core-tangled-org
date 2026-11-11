@@ -893,19 +893,19 @@ Placeholders: none.
 - Env var: `KNOT_MESSAGES_REJECT_RESERVED_REFS`
 - Default: `refs/cobs/*, refs/cob-checkpoints/*, refs/hidden/*, refs/atproto/* and refs/tngl/* are reserved and can't be pushed`
 
-#### `messages.reject.cob_create_only`
-
-Placeholders: none.
-
-- Env var: `KNOT_MESSAGES_REJECT_COB_CREATE_ONLY`
-- Default: `existing refs/cobs/* object cannot be modified or deleted over the wire`
-
 #### `messages.reject.cob_delete`
 
 Placeholders: none.
 
 - Env var: `KNOT_MESSAGES_REJECT_COB_DELETE`
 - Default: `refs/cobs/* stores append-only collaborative objects and cannot be deleted`
+
+#### `messages.reject.cob_retired`
+
+Placeholders: none.
+
+- Env var: `KNOT_MESSAGES_REJECT_COB_RETIRED`
+- Default: `refs/cobs/* no longer takes new collaborative objects`
 
 #### `messages.reject.hidden_reserved`
 

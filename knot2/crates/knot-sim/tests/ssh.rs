@@ -136,14 +136,6 @@ fn fake_http(published_line: String) -> impl knot_runtime::HttpTransport {
     })
 }
 
-fn actor_for_seed(seed: u64) -> knot_types::ActorId {
-    knot_types::ActorId::from_secp256k1(
-        K256Signer::generate(&SeededEntropy::new(seed))
-            .public_key()
-            .as_bytes(),
-    )
-}
-
 struct Server {
     _scan: TempDir,
     layout: Layout,
@@ -208,7 +200,6 @@ async fn spawn(published_line: String) -> Server {
         layout: layout.clone(),
         index,
         atproto,
-        knot_actor: actor_for_seed(1),
         hostname: knot_types::KnotHostname::new("knot.test").unwrap(),
         appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
         admins: std::collections::BTreeSet::new(),
