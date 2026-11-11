@@ -58,6 +58,7 @@ subtle = { workspace = true }
 zeroize = { workspace = true }
 url = { workspace = true }
 [dev-dependencies]
+knot-index = { workspace = true, features = ["test-support"] }
 knot-fixtures = { workspace = true }
 knot-upgrade = { workspace = true }
 knot-config = { workspace = true }

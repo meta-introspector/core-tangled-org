@@ -669,6 +669,119 @@ impl Index {
         )?)
     }
 
+    /// Signed by a throwaway key.
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn write_records(
+        &self,
+        repo: &RepoDid,
+        records: impl IntoIterator<Item = (knot_types::RecordAddress, RecordBody)>,
+    ) -> Result<(), IndexError> {
+        let records: Vec<_> = records.into_iter().collect();
+        // Off the caller's thread: the MST spawns tokio tasks a caller's runtime may never poll.
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let runtime = tokio::runtime::Runtime::new()
+                        .map_err(|error| IndexError::Chain(error.to_string()))?;
+                    let _runtime = runtime.enter();
+                    self.write_records_here(repo, records)
+                })
+                .join()
+                .expect("a test write doesn't panic")
+        })
+    }
+
+    #[cfg(feature = "test-support")]
+    fn write_records_here(
+        &self,
+        repo: &RepoDid,
+        records: Vec<(knot_types::RecordAddress, RecordBody)>,
+    ) -> Result<(), IndexError> {
+        use knot_types::{Datetime, Did, Tid};
+        let index = self.ensure_repo_index(repo)?;
+        let mut index = repo_index::lock(&index);
+        let RepoIndex {
+            store, mst, social, ..
+        } = &mut *index;
+        let mut tx = futures::executor::block_on(store.begin(mst))?;
+        let mut written = Vec::new();
+        for (address, body) in records {
+            let old = store
+                .record_bytes_at_tip(&chain_address(&address))?
+                .map(RecordBody::new)
+                .transpose()
+                .map_err(|error| IndexError::Chain(error.to_string()))?;
+            tx.put_bytes(
+                chain_address(&address),
+                old.as_ref().map(|old| old.cid().cid()),
+                body.as_bytes(),
+            )?;
+            written.push((address, old, body));
+        }
+        let signer = knot_runtime::K256Signer::generate(&knot_runtime::SeededEntropy::new(0));
+        let did =
+            Did::new_owned(repo.as_str()).map_err(|error| IndexError::Chain(error.to_string()))?;
+        futures::executor::block_on(tx.commit(
+            &did,
+            &knot_record::CommitSigner::new(&signer),
+            |prev| Tid::next_str(prev.cloned()).expect("a TID follows its parent"),
+            &Datetime::now(),
+        ))?;
+        for (address, old, body) in &written {
+            social.put(address, old.as_ref(), body);
+        }
+        Ok(())
+    }
+
+    /// Writes `subject`'s collaborator record on `repo` (a tombstone unless `granted`).
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn set_collaborator(
+        &self,
+        repo: &RepoDid,
+        subject: &AccountDid,
+        granted: bool,
+    ) -> Result<(), IndexError> {
+        self.set_grant(
+            repo,
+            knot_record::grant::GrantCollection::Collaborator,
+            subject,
+            granted,
+        )
+    }
+
+    /// Writes `subject`'s `collection` grant record on `repo` (a tombstone unless `granted`).
+    #[cfg(feature = "test-support")]
+    #[doc(hidden)]
+    pub fn set_grant(
+        &self,
+        repo: &RepoDid,
+        collection: knot_record::grant::GrantCollection,
+        subject: &AccountDid,
+        granted: bool,
+    ) -> Result<(), IndexError> {
+        use knot_record::grant::{record_body, record_key};
+        let key = record_key(subject, collection).map_err(IndexError::Chain)?;
+        let address = knot_types::RecordAddress::parse_path(key.as_str())
+            .map_err(|error| IndexError::Chain(error.to_string()))?;
+        let record = if granted {
+            record_body(collection, UnixSeconds::new(1), None).map_err(IndexError::Chain)?
+        } else {
+            RecordBody::tombstone(None)
+        };
+        self.write_records(repo, [(address, record)])
+    }
+
+    /// [`Self::ensure_repo_index`] for a repo outside the layout.
+    pub fn ensure_repo_index_at(
+        &self,
+        repo: &RepoDid,
+        git: &Repo,
+    ) -> Result<Arc<Mutex<RepoIndex>>, IndexError> {
+        self.repo_indexes.ensure(repo, git)
+    }
+
     pub fn save_repo_indexes(&self) {
         self.repo_indexes.save_all();
     }

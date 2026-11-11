@@ -5155,11 +5155,9 @@ dependencies = [
 name = "knot-acl"
 version = "1.20.1"
 dependencies = [
- "knot-cob",
- "knot-cobs",
  "knot-git",
  "knot-index",
- "knot-runtime",
+ "knot-record",
  "knot-types",
  "tempfile",
  "tokio",
@@ -5383,6 +5381,7 @@ dependencies = [
  "knot-cob2",
  "knot-cobs",
  "knot-git",
+ "knot-index",
  "knot-record",
  "knot-resource",
  "knot-runtime",
@@ -5406,10 +5405,9 @@ dependencies = [
  "futures",
  "http",
  "knot-atproto",
- "knot-cob",
- "knot-cobs",
  "knot-git",
  "knot-index",
+ "knot-record",
  "knot-resource",
  "knot-runtime",
  "knot-types",

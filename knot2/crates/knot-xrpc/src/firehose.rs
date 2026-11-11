@@ -1806,10 +1806,7 @@ mod tests {
     }
 }
 
-pub(crate) fn publish_commit<C: Clock>(
-    mut emit: FirehoseEmit<'_, C>,
-    committed: &knot_cob2::Committed,
-) {
+pub fn publish_commit<C: Clock>(mut emit: FirehoseEmit<'_, C>, committed: &knot_cob2::Committed) {
     let did = emit.did;
     let frame = match commit_chunk(committed) {
         Ok(chunk) => Emit::frame(&emit, &chunk),

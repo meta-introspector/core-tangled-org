@@ -126,10 +126,7 @@ fn extract_pack(response: &[u8]) -> Vec<u8> {
 }
 
 fn serve_dids() -> Arc<dyn RepoResolver> {
-    Arc::new(|target: &RepoTarget| match target {
-        RepoTarget::Did(did) => RepoLookup::Hosted(did.clone()),
-        RepoTarget::OwnerPath(_, _) => RepoLookup::Unhosted,
-    })
+    Arc::new(|RepoTarget::Did(did): &RepoTarget| RepoLookup::Hosted(did.clone()))
 }
 
 async fn clone_over_h3(edge: &Edge, did: &RepoDid, tip: &str) -> Vec<u8> {

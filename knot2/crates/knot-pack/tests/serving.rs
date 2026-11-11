@@ -20,7 +20,6 @@ use common::pkt;
 fn serve_dids() -> Arc<dyn RepoResolver> {
     Arc::new(|target: &RepoTarget| match target {
         RepoTarget::Did(did) => RepoLookup::Hosted(did.clone()),
-        RepoTarget::OwnerPath(_, _) => RepoLookup::Unhosted,
     })
 }
 

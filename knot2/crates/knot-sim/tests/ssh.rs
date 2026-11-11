@@ -3,13 +3,11 @@ use std::process::Command;
 use std::sync::Arc;
 
 use knot_atproto::Atproto;
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{Registration, RegistryChange};
-use knot_git::{Layout, Repo};
+use knot_git::Layout;
 use knot_runtime::{
     FakeHttp, HttpResponse, K256Signer, ManualClock, SeededEntropy, Signer, UnixMicros,
 };
-use knot_types::{Did, KnotId, OwnerDid, RepoDid, RepoName, RepoRkey, UnixSeconds};
+use knot_types::{Did, KnotId, OwnerDid, RepoDid, RepoName, UnixSeconds};
 use tempfile::TempDir;
 use tokio::net::TcpListener;
 use url::Url;
@@ -115,8 +113,14 @@ fn fake_http(published_line: String) -> impl knot_runtime::HttpTransport {
     FakeHttp::new(move |request| {
         let host = request.url.host_str().unwrap_or_default().to_string();
         let path = request.url.path().to_string();
+        let declared = request
+            .url
+            .query_pairs()
+            .any(|(key, value)| key == "rkey" && value == REPO_NAME);
         let body = if host == PDS_HOST {
             list_records_body(&published_line)
+        } else if host == "index.tangled.network" && declared {
+            format!(r#"{{"value":{{"repo":"{REPO_DID}"}}}}"#).into_bytes()
         } else if path.ends_with(owner.as_str()) {
             did_document(&signer, &owner)
         } else if path.ends_with(repo.as_str()) {
@@ -136,6 +140,33 @@ fn fake_http(published_line: String) -> impl knot_runtime::HttpTransport {
     })
 }
 
+fn seed_manifest(index: &knot_index::Index, signer: &dyn Signer, repo: &RepoDid) {
+    use knot_record::manifest::{MANIFEST_RKEY, ManifestMeta, ManifestRecord, manifest_collection};
+
+    let body = ManifestRecord::new(
+        owner_did(),
+        RepoName::new(REPO_NAME).unwrap(),
+        ManifestMeta::default(),
+        UnixSeconds::new(1),
+        owner_did().into(),
+    )
+    .unwrap()
+    .body()
+    .unwrap();
+    let address = knot_types::RecordAddress::new(
+        manifest_collection(),
+        knot_types::RecordRkey::new(MANIFEST_RKEY).unwrap(),
+    );
+    index
+        .seed_record(
+            repo,
+            &address,
+            &body,
+            &knot_record::CommitSigner::new(signer),
+        )
+        .unwrap();
+}
+
 struct Server {
     _scan: TempDir,
     layout: Layout,
@@ -145,33 +176,16 @@ struct Server {
 
 async fn spawn(published_line: String) -> Server {
     let scan = tempfile::tempdir().unwrap();
-    let meta_path = scan.path().join("meta");
-    Repo::create(&meta_path).unwrap();
-    let layout = Layout::new(scan.path().join("repos"));
+    let layout = Layout::new(scan.path().join("repos"))
+        .reserving_meta(&knot_id())
+        .unwrap();
+    layout.bootstrap_meta(&knot_id()).unwrap();
     let repo_did = repo_did();
     layout.create(&repo_did).unwrap();
 
     let signer = K256Signer::generate(&SeededEntropy::new(2));
-    let meta = Repo::open(&meta_path).unwrap();
-    CobStore::new(&meta)
-        .create(
-            &CobHome::from(&knot_id()),
-            &RegistryChange::Register(Registration {
-                owner: owner_did(),
-                rkey: RepoRkey::new(REPO_NAME).unwrap(),
-                name: RepoName::new(REPO_NAME).unwrap(),
-                repo: repo_did.clone(),
-                created_at: UnixSeconds::new(1),
-                policy: knot_types::ContributionPolicy::default(),
-                fostered: false,
-                retired_at: None,
-            }),
-            &signer,
-            UnixSeconds::new(1),
-        )
-        .unwrap();
-
-    let index = Arc::new(knot_index::Index::new(meta_path, layout.clone()));
+    let index = Arc::new(knot_index::Index::new(&knot_id(), layout.clone()));
+    seed_manifest(&index, &signer, &repo_did);
     index.rebuild().unwrap();
 
     let atproto = Arc::new(Atproto::new(

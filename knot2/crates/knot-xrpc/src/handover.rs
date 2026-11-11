@@ -551,14 +551,4 @@ mod tests {
         assert!(FosterKnot::new("not a url").is_err());
         assert!(FosterKnot::new("https://").is_err());
     }
-
-    #[test]
-    fn a_repo_url_hangs_off_the_foster_base() {
-        let foster = FosterKnot::new("https://foster.nel.pet/").unwrap();
-        let repo = RepoDid::new("did:plc:feralpearl").unwrap();
-        assert_eq!(
-            foster.url(repo.as_str()).as_str(),
-            "https://foster.nel.pet/did:plc:feralpearl"
-        );
-    }
 }

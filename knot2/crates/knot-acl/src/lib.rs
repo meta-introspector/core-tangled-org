@@ -213,7 +213,8 @@ mod tests {
         admins: BTreeSet<AccountDid>,
         admission: AdmissionPolicy,
         blocked: Resolved<bool>,
-        owner: Resolved<Option<OwnerDid>>,
+        /// `None` when the manifest won't read.
+        owner: Option<Option<OwnerDid>>,
     }
 
     impl Fake {
@@ -222,7 +223,7 @@ mod tests {
                 admins: BTreeSet::new(),
                 admission: AdmissionPolicy::Closed,
                 blocked: Resolved::Ready(false),
-                owner: Resolved::Warming,
+                owner: None,
             }
         }
 
@@ -241,8 +242,13 @@ mod tests {
             self
         }
 
-        fn owner(mut self, resolved: Resolved<Option<OwnerDid>>) -> Self {
-            self.owner = resolved;
+        fn owner(mut self, owner: Option<OwnerDid>) -> Self {
+            self.owner = Some(owner);
+            self
+        }
+
+        fn unreadable_manifest(mut self) -> Self {
+            self.owner = None;
             self
         }
     }
@@ -260,8 +266,10 @@ mod tests {
             self.blocked.clone()
         }
 
-        fn repo_owner(&self, _repo: &RepoDid) -> Resolved<Option<OwnerDid>> {
-            self.owner.clone()
+        fn repo_owner(&self, _repo: &RepoDid) -> Result<Option<OwnerDid>, IndexError> {
+            self.owner
+                .clone()
+                .ok_or_else(|| IndexError::Chain("the manifest wouldn't read".to_owned()))
         }
     }
 
@@ -278,15 +286,13 @@ mod tests {
         RepoPolicy::new(repo.clone(), policy)
     }
 
-    fn allowed(decision: Resolved<Decision>) -> bool {
-        matches!(decision, Resolved::Ready(Decision::Allow))
+    fn allowed(decision: Result<Decision, IndexError>) -> bool {
+        matches!(decision, Ok(Decision::Allow))
     }
 
     #[test]
     fn an_admin_who_doesnt_own_and_doesnt_collaborate_gets_exactly_the_moderation_verbs() {
-        let acl = Fake::new()
-            .admin("nel")
-            .owner(Resolved::Ready(Some(owner("olaren"))));
+        let acl = Fake::new().admin("nel").owner(Some(owner("olaren")));
         let who = acc("nel");
         let target = repo("anemone");
         let collaboration = ungranted(&target, &who);
@@ -296,8 +302,8 @@ mod tests {
         let collaborators = policy_for(&target, ContributionPolicy::Collaborators);
 
         assert_eq!(
-            repo_role(&acl, &access_of(&collaboration, &membership, &anyone)),
-            Resolved::Ready(RepoRole::KnotAdmin(Membership::Outsider))
+            repo_role(&acl, &access_of(&collaboration, &membership, &anyone)).ok(),
+            Some(RepoRole::KnotAdmin(Membership::Outsider))
         );
         assert!(
             allowed(can_moderate(
@@ -332,8 +338,8 @@ mod tests {
 
         let membership = joined(&who);
         assert_eq!(
-            repo_role(&acl, &access_of(&collaboration, &membership, &members)),
-            Resolved::Ready(RepoRole::KnotAdmin(Membership::Member)),
+            repo_role(&acl, &access_of(&collaboration, &membership, &members)).ok(),
+            Some(RepoRole::KnotAdmin(Membership::Member)),
             "Admin set doesn't strip somebody of membership they also have"
         );
     }
@@ -342,46 +348,42 @@ mod tests {
     fn ownership_outranks_collaboration_outranks_the_admin_set_outranks_membership() {
         let target = repo("anemone");
         let who = acc("nel");
-        type Case = (&'static str, Fake, bool, bool, Resolved<RepoRole>);
+        type Case = (&'static str, Fake, bool, bool, Option<RepoRole>);
         let cases: Vec<Case> = vec![
             (
                 "an_owner_who_is_also_a_collaborator_reads_as_the_owner",
-                Fake::new()
-                    .admin("nel")
-                    .owner(Resolved::Ready(Some(owner("nel")))),
+                Fake::new().admin("nel").owner(Some(owner("nel"))),
                 true,
                 true,
-                Resolved::Ready(RepoRole::Owner),
+                Some(RepoRole::Owner),
             ),
             (
                 "a_collaborator_in_the_admin_set_reads_as_a_collaborator",
-                Fake::new()
-                    .admin("nel")
-                    .owner(Resolved::Ready(Some(owner("olaren")))),
+                Fake::new().admin("nel").owner(Some(owner("olaren"))),
                 true,
                 false,
-                Resolved::Ready(RepoRole::Collaborator),
+                Some(RepoRole::Collaborator),
             ),
             (
                 "a_member_who_never_collaborated_reads_as_a_member",
-                Fake::new().owner(Resolved::Ready(Some(owner("olaren")))),
+                Fake::new().owner(Some(owner("olaren"))),
                 false,
                 true,
-                Resolved::Ready(RepoRole::Member),
+                Some(RepoRole::Member),
             ),
             (
                 "nobody_at_all_reads_as_a_stranger",
-                Fake::new().owner(Resolved::Ready(Some(owner("olaren")))),
+                Fake::new().owner(Some(owner("olaren"))),
                 false,
                 false,
-                Resolved::Ready(RepoRole::Stranger),
+                Some(RepoRole::Stranger),
             ),
             (
-                "warming_ownership_answers_warming_rather_than_a_demoted_role",
+                "an_unreadable_manifest_answers_an_error_rather_than_a_demoted_role",
                 Fake::new(),
                 false,
                 false,
-                Resolved::Warming,
+                None,
             ),
         ];
         let anyone = policy_for(&target, ContributionPolicy::Anyone);
@@ -391,7 +393,7 @@ mod tests {
                 let collaboration = CollaborationConsent::assumed(&target, &who, *collaborates);
                 let membership = MemberStatus::assumed((), &who, *member);
                 let access = access_of(&collaboration, &membership, &anyone);
-                assert_eq!(repo_role(acl, &access), *expected, "{label}");
+                assert_eq!(repo_role(acl, &access).ok(), *expected, "{label}");
             });
     }
 
@@ -404,14 +406,12 @@ mod tests {
         [Resolved::Ready(true), Resolved::Warming]
             .into_iter()
             .for_each(|blocked| {
-                let acl = Fake::new()
-                    .blocked(blocked)
-                    .owner(Resolved::Ready(Some(owner("olaren"))));
+                let acl = Fake::new().blocked(blocked).owner(Some(owner("olaren")));
                 let anyone = policy_for(&target, ContributionPolicy::Anyone);
                 let access = access_of(&collaboration, &membership, &anyone);
                 assert_eq!(
-                    repo_role(&acl, &access),
-                    Resolved::Ready(RepoRole::Collaborator),
+                    repo_role(&acl, &access).ok(),
+                    Some(RepoRole::Collaborator),
                     "Blocklist decides admission, not who somebody is"
                 );
                 assert!(
@@ -442,9 +442,7 @@ mod tests {
 
     #[test]
     fn an_admin_administers_and_creates_but_doesnt_push_arbitrary_repos() {
-        let acl = Fake::new()
-            .admin("nel")
-            .owner(Resolved::Ready(Some(owner("olaren"))));
+        let acl = Fake::new().admin("nel").owner(Some(owner("olaren")));
         let (nel, squid) = (acc("nel"), repo("squid"));
         assert_eq!(can_admin_knot(&acl, &nel), Decision::Allow);
         assert_eq!(can_create_repo(&acl, &outside(&nel)), Decision::Allow);
@@ -479,9 +477,7 @@ mod tests {
             ),
             (
                 "an_open_knot_doesnt_widen_push",
-                Fake::new()
-                    .open()
-                    .owner(Resolved::Ready(Some(owner("nel")))),
+                Fake::new().open().owner(Some(owner("nel"))),
                 |acl| can_push(acl, &ungranted(&repo("squid"), &acc("teq"))),
                 Decision::Deny,
             ),
@@ -502,45 +498,43 @@ mod tests {
             ),
             (
                 "the_repo_owner_pushes",
-                Fake::new().owner(Resolved::Ready(Some(owner("nel")))),
+                Fake::new().owner(Some(owner("nel"))),
                 |acl| can_push(acl, &ungranted(&repo("squid"), &acc("nel"))),
                 Decision::Allow,
             ),
             (
                 "a_collaborator_pushes_without_owning",
-                Fake::new().owner(Resolved::Ready(Some(owner("nel")))),
+                Fake::new().owner(Some(owner("nel"))),
                 |acl| can_push(acl, &collaborating(&repo("squid"), &acc("olaren"))),
                 Decision::Allow,
             ),
             (
-                "push_allows_on_a_confirmed_collaborator_while_the_registry_warms",
-                Fake::new().owner(Resolved::Warming),
+                "push_allows_a_confirmed_collaborator_when_the_manifest_wont_read",
+                Fake::new().unreadable_manifest(),
                 |acl| can_push(acl, &collaborating(&repo("squid"), &acc("olaren"))),
                 Decision::Allow,
             ),
             (
                 "push_allows_a_confirmed_owner_with_no_acceptance_behind_them",
-                Fake::new().owner(Resolved::Ready(Some(owner("nel")))),
+                Fake::new().owner(Some(owner("nel"))),
                 |acl| can_push(acl, &ungranted(&repo("squid"), &acc("nel"))),
                 Decision::Allow,
             ),
             (
-                "push_denies_when_ownership_is_warming_and_not_a_collaborator",
-                Fake::new().owner(Resolved::Warming),
+                "push_denies_when_the_manifest_wont_read_and_not_a_collaborator",
+                Fake::new().unreadable_manifest(),
                 |acl| can_push(acl, &ungranted(&repo("squid"), &acc("nel"))),
                 Decision::Deny,
             ),
             (
-                "push_denies_an_unregistered_repo",
-                Fake::new().owner(Resolved::Ready(None)),
+                "push_denies_a_repo_without_a_manifest",
+                Fake::new().owner(None),
                 |acl| can_push(acl, &ungranted(&repo("squid"), &acc("nel"))),
                 Decision::Deny,
             ),
             (
                 "push_matches_a_did_web_owner_across_authority_case",
-                Fake::new().owner(Resolved::Ready(Some(
-                    OwnerDid::new("did:web:OYSTER.cafe").unwrap(),
-                ))),
+                Fake::new().owner(Some(OwnerDid::new("did:web:OYSTER.cafe").unwrap())),
                 |acl| {
                     can_push(
                         acl,
@@ -554,7 +548,7 @@ mod tests {
             ),
             (
                 "push_denies_a_did_plc_owner_whose_case_differs",
-                Fake::new().owner(Resolved::Ready(Some(OwnerDid::new("did:plc:ABC").unwrap()))),
+                Fake::new().owner(Some(OwnerDid::new("did:plc:ABC").unwrap())),
                 |acl| {
                     can_push(
                         acl,
@@ -564,8 +558,8 @@ mod tests {
                 Decision::Deny,
             ),
             (
-                "manage_collaborators_fails_closed_while_ownership_is_warming",
-                Fake::new().owner(Resolved::Warming),
+                "manage_collaborators_fails_closed_when_the_manifest_wont_read",
+                Fake::new().unreadable_manifest(),
                 |acl| can_manage_collaborators(acl, &acc("olaren"), &repo("squid")),
                 Decision::Deny,
             ),
@@ -582,8 +576,8 @@ mod tests {
                 Decision::Allow,
             ),
             (
-                "an_admin_deletes_a_repo_before_the_registry_warms",
-                Fake::new().admin("nel").owner(Resolved::Warming),
+                "an_admin_deletes_a_repo_whose_manifest_wont_read",
+                Fake::new().admin("nel").unreadable_manifest(),
                 |acl| can_delete_repo(acl, &acc("nel"), &repo("squid")),
                 Decision::Allow,
             ),
@@ -596,7 +590,7 @@ mod tests {
     #[test]
     fn a_blocked_owner_cannot_push_or_invite() {
         let acl = Fake::new()
-            .owner(Resolved::Ready(Some(owner("squid"))))
+            .owner(Some(owner("squid")))
             .blocked(Resolved::Ready(true));
         let (squid, anemone) = (acc("squid"), repo("anemone"));
         assert_eq!(
@@ -615,7 +609,7 @@ mod tests {
         let acl = Fake::new()
             .open()
             .blocked(Resolved::Warming)
-            .owner(Resolved::Ready(Some(owner("squid"))));
+            .owner(Some(owner("squid")));
         let (squid, anemone) = (acc("squid"), repo("anemone"));
         assert_eq!(
             can_create_repo(&acl, &joined(&squid)),
@@ -627,7 +621,7 @@ mod tests {
 
     #[test]
     fn a_stranger_is_denied_everything() {
-        let acl = Fake::new().owner(Resolved::Ready(Some(owner("nel"))));
+        let acl = Fake::new().owner(Some(owner("nel")));
         let (teq, squid) = (acc("teq"), repo("squid"));
         assert_eq!(can_admin_knot(&acl, &teq), Decision::Deny);
         assert_eq!(can_create_repo(&acl, &outside(&teq)), Decision::Deny);
@@ -650,9 +644,7 @@ mod tests {
 
     #[test]
     fn only_the_repo_owner_manages_collaborators() {
-        let acl = Fake::new()
-            .admin("nel")
-            .owner(Resolved::Ready(Some(owner("olaren"))));
+        let acl = Fake::new().admin("nel").owner(Some(owner("olaren")));
         assert_eq!(
             can_manage_collaborators(&acl, &acc("olaren"), &repo("squid")),
             Decision::Allow,
@@ -672,9 +664,7 @@ mod tests {
 
     #[test]
     fn repo_deletion_is_the_owner_or_a_knot_admin() {
-        let acl = Fake::new()
-            .admin("nel")
-            .owner(Resolved::Ready(Some(owner("olaren"))));
+        let acl = Fake::new().admin("nel").owner(Some(owner("olaren")));
         assert_eq!(
             can_delete_repo(&acl, &acc("olaren"), &repo("squid")),
             Decision::Allow,
@@ -694,61 +684,39 @@ mod tests {
 
     mod integration {
         use super::*;
-        use knot_cob::{CobHome, CobStore, KnotAuthored};
-        use knot_cobs::{CollaboratorsChange, Grant, MembersChange, Registration, RegistryChange};
-        use knot_git::{Layout, Repo};
-        use knot_runtime::{K256Signer, SeededEntropy};
-        use knot_types::{KnotId, RepoName, RepoRkey, UnixSeconds};
-        use std::path::PathBuf;
+        use knot_git::Layout;
+        use knot_record::grant::GrantCollection;
+        use knot_record::manifest::{
+            MANIFEST_RKEY, ManifestMeta, ManifestRecord, manifest_collection,
+        };
+        use knot_types::{KnotId, RecordAddress, RecordRkey, RepoName, UnixSeconds};
 
-        fn knot_home() -> CobHome {
-            CobHome::from(&KnotId::new("did:web:knot.nel.pet").unwrap())
-        }
-
-        fn grant(subject: &str, at: i64) -> Grant {
-            Grant {
-                subject: acc(subject),
-                added_by: acc("nel"),
-                created_at: UnixSeconds::new(at),
-            }
-        }
-
-        fn registration(
-            owner_id: &str,
-            key: &str,
-            repo_did: &knot_types::RepoDid,
-            at: i64,
-        ) -> Registration {
-            Registration {
-                owner: owner(owner_id),
-                rkey: RepoRkey::new(key).unwrap(),
-                name: RepoName::new(key).unwrap(),
-                repo: repo_did.clone(),
-                created_at: UnixSeconds::new(at),
-                policy: ContributionPolicy::default(),
-                fostered: false,
-
-                retired_at: None,
-            }
-        }
-
-        fn world() -> (tempfile::TempDir, PathBuf, Layout, K256Signer) {
+        fn world() -> (tempfile::TempDir, KnotId, Layout) {
             let dir = tempfile::tempdir().unwrap();
-            let meta_path = dir.path().join("meta");
-            Repo::create(&meta_path).unwrap();
-            let layout = Layout::new(dir.path().join("repos"));
-            let signer = K256Signer::generate(&SeededEntropy::new(1));
-            (dir, meta_path, layout, signer)
+            let knot = KnotId::new("did:web:knot.nel.pet").unwrap();
+            let layout = Layout::new(dir.path().join("repos"))
+                .reserving_meta(&knot)
+                .unwrap();
+            layout.bootstrap_meta(&knot).unwrap();
+            (dir, knot, layout)
         }
 
-        fn seed<P: KnotAuthored>(
-            store: &CobStore,
-            home: &CobHome,
-            change: &P,
-            signer: &K256Signer,
-            at: UnixSeconds,
-        ) {
-            store.create(home, change, signer, at).unwrap();
+        fn declare(index: &Index, repo: &RepoDid, owner_id: &str) {
+            let body = ManifestRecord::new(
+                owner(owner_id),
+                RepoName::new("anemone").unwrap(),
+                ManifestMeta::default(),
+                UnixSeconds::new(1),
+                acc(owner_id),
+            )
+            .unwrap()
+            .body()
+            .unwrap();
+            let address = RecordAddress::new(
+                manifest_collection(),
+                RecordRkey::new(MANIFEST_RKEY).unwrap(),
+            );
+            index.write_records(repo, [(address, body)]).unwrap();
         }
 
         async fn creates(index: &Index, acl: &KnotAcl<'_>, who: &AccountDid) -> Decision {
@@ -766,36 +734,21 @@ mod tests {
 
         #[tokio::test]
         async fn the_enforcer_decides_over_a_real_rebuilt_index() {
-            let (_dir, meta_path, layout, signer) = world();
-            let at = UnixSeconds::new;
-
-            let meta = Repo::open(&meta_path).unwrap();
-            let store = CobStore::new(&meta);
+            let (_dir, knot, layout) = world();
             let squid = repo("squid");
-            seed(
-                &store,
-                &knot_home(),
-                &MembersChange::Add(grant("olaren", 1)),
-                &signer,
-                at(1),
-            );
-            seed(
-                &store,
-                &knot_home(),
-                &RegistryChange::Register(registration("nel", "anemone", &squid, 1)),
-                &signer,
-                at(1),
-            );
-            let git = layout.create(&squid).unwrap();
-            seed(
-                &CobStore::new(&git),
-                &CobHome::from(&squid),
-                &CollaboratorsChange::Add(grant("lyna", 1)),
-                &signer,
-                at(1),
-            );
+            layout.create(&squid).unwrap();
 
-            let index = Index::new(&meta_path, layout.clone());
+            let index = Index::new(&knot, layout.clone());
+            index
+                .set_grant(
+                    &RepoDid::new(knot.as_str()).unwrap(),
+                    GrantCollection::Member,
+                    &acc("olaren"),
+                    true,
+                )
+                .unwrap();
+            declare(&index, &squid, "nel");
+            index.set_collaborator(&squid, &acc("lyna"), true).unwrap();
             index.rebuild().unwrap();
             index.ensure_collaborators(&squid).unwrap();
             let admins = BTreeSet::from([acc("nel")]);
@@ -806,7 +759,7 @@ mod tests {
             assert_eq!(
                 pushes(&index, &acl, &squid, &acc("nel")).await,
                 Decision::Allow,
-                "nel owns squid in the registry"
+                "nel owns squid by its manifest"
             );
 
             assert_eq!(can_admin_knot(&acl, &acc("olaren")), Decision::Deny);
@@ -830,17 +783,12 @@ mod tests {
             );
             assert_eq!(creates(&index, &acl, &acc("teq")).await, Decision::Deny);
 
-            let cold = Index::new(&meta_path, layout);
+            let cold = Index::new(&knot, layout);
             let cold_acl = KnotAcl::new(&admins, AdmissionPolicy::Closed, &cold);
             assert_eq!(
                 can_admin_knot(&cold_acl, &acc("nel")),
                 Decision::Allow,
                 "admin is config, answered before any rebuild"
-            );
-            assert_eq!(
-                pushes(&cold, &cold_acl, &squid, &acc("nel")).await,
-                Decision::Deny,
-                "before rebuild owner lookup is warming, so push fails closed"
             );
             assert_eq!(
                 creates(&cold, &cold_acl, &acc("olaren")).await,
@@ -849,66 +797,13 @@ mod tests {
         }
 
         #[tokio::test]
-        async fn a_repo_re_registered_under_a_second_owner_grants_push_only_to_the_later_owner() {
-            let (_dir, meta_path, layout, signer) = world();
-            let at = UnixSeconds::new;
-
+        async fn a_collaborator_on_an_unregistered_repo_cant_push_after_a_real_rebuild() {
+            let (_dir, knot, layout) = world();
             let squid = repo("squid");
             layout.create(&squid).unwrap();
 
-            let meta = Repo::open(&meta_path).unwrap();
-            let store = CobStore::new(&meta);
-            let created = store
-                .create(
-                    &knot_home(),
-                    &RegistryChange::Register(registration("nel", "anemone", &squid, 1)),
-                    &signer,
-                    at(1),
-                )
-                .unwrap();
-            store
-                .update(
-                    &knot_home(),
-                    created.object,
-                    &RegistryChange::Register(registration("olaren", "fork", &squid, 2)),
-                    &signer,
-                    at(2),
-                )
-                .unwrap();
-
-            let index = Index::new(&meta_path, layout);
-            index.rebuild().unwrap();
-            let admins = BTreeSet::new();
-            let acl = KnotAcl::new(&admins, AdmissionPolicy::Closed, &index);
-
-            assert_eq!(
-                pushes(&index, &acl, &squid, &acc("nel")).await,
-                Decision::Deny,
-                "re-register moves repo wholesale, so displaced owner loses push"
-            );
-            assert_eq!(
-                pushes(&index, &acl, &squid, &acc("olaren")).await,
-                Decision::Allow,
-                "linear causal order gives later registrant deterministic ownership"
-            );
-        }
-
-        #[tokio::test]
-        async fn a_collaborator_on_an_unregistered_repo_cant_push_after_a_real_rebuild() {
-            let (_dir, meta_path, layout, signer) = world();
-            let at = UnixSeconds::new;
-
-            let squid = repo("squid");
-            let git = layout.create(&squid).unwrap();
-            seed(
-                &CobStore::new(&git),
-                &CobHome::from(&squid),
-                &CollaboratorsChange::Add(grant("lyna", 1)),
-                &signer,
-                at(1),
-            );
-
-            let index = Index::new(&meta_path, layout);
+            let index = Index::new(&knot, layout);
+            index.set_collaborator(&squid, &acc("lyna"), true).unwrap();
             index.rebuild().unwrap();
             let admins = BTreeSet::new();
             let acl = KnotAcl::new(&admins, AdmissionPolicy::Closed, &index);
