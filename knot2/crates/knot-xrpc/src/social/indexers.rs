@@ -22,8 +22,8 @@ use knot_types::{
 use serde::Deserialize;
 
 use super::{
-    Doing, Ledger, SwapInput, creator_session, kind_matches, next_number, object_at, on_repo,
-    open_at, ready, session, standing, typed, wrote,
+    Doing, Ledger, Stamp, SwapInput, creator_session, decoded, kind_matches, next_number,
+    object_at, on_repo, open_at, ready, session, standing, standing_origin, typed, wrote,
 };
 use crate::error::XrpcError;
 use crate::{XrpcState, run_blocking};
@@ -266,9 +266,14 @@ pub(super) async fn allow_put<H: HttpTransport, C: Clock>(
     let address = entry_address(&did)?;
     on_repo(state, session, move |ledger, cx| {
         let (object, live) = standing(ledger, &address)?;
-        let record = AllowRecord::new(&indexer, live.created_at(), cx.actor().clone())?.body()?;
+        let record = AllowRecord::new(
+            &indexer,
+            decoded::<Stamp>(&standing_origin(ledger, &address)?)?.created_at(),
+            cx.actor().clone(),
+        )?
+        .body()?;
         let produces = record.cid();
-        if live.version() == Some(produces) && from == produces {
+        if live.cid() == produces && from == produces {
             return Ok(wrote(ledger.repo(), &address, produces, &ledger.head()?));
         }
         let change: IndexerAllowChange = SocialChange::Edit {
@@ -332,9 +337,14 @@ pub(super) async fn blocks_put<H: HttpTransport, C: Clock>(
         let address = blocks_address();
         let (object, live) = standing(ledger, &address)?;
         let cut_off = newly_blocked(ledger, &blocked)?;
-        let record = BlocksRecord::new(blocked, live.created_at(), cx.actor().clone())?.body()?;
+        let record = BlocksRecord::new(
+            blocked,
+            decoded::<Stamp>(&standing_origin(ledger, &address)?)?.created_at(),
+            cx.actor().clone(),
+        )?
+        .body()?;
         let produces = record.cid();
-        if live.version() == Some(produces) && from == produces {
+        if live.cid() == produces && from == produces {
             return Ok(wrote(ledger.repo(), &address, produces, &ledger.head()?));
         }
         let change: IndexerBlocksChange = SocialChange::Edit {
@@ -395,9 +405,7 @@ fn erase_allow<H: HttpTransport, C: Clock>(
 ) -> Result<(), XrpcError> {
     let address = entry_address(indexer)?;
     let (object, live) = standing(ledger, &address)?;
-    let from = live
-        .version()
-        .ok_or_else(|| XrpcError::internal("a live indexer entry is missing its version"))?;
+    let from = live.cid();
     let change: IndexerAllowChange = SocialChange::Erase {
         erasure: Erasure {
             author: cx.actor().clone(),
@@ -451,9 +459,7 @@ pub(super) fn erase_indexer_records<H: HttpTransport, C: Clock>(
     }
     let address = blocks_address();
     let (object, live) = standing(ledger, &address)?;
-    let from = live
-        .version()
-        .ok_or_else(|| XrpcError::internal("the live indexer blocks are missing their version"))?;
+    let from = live.cid();
     let change: IndexerBlocksChange = SocialChange::Erase {
         erasure: Erasure {
             author: cx.actor().clone(),

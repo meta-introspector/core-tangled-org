@@ -14,8 +14,8 @@ use knot_cob::{
 };
 use knot_cobs::{
     Artifact, Comment, Creation, Editing, Erasure, LabelDef, LabelDefChange, Manifest,
-    ManifestChange, Opening, Patch, Reaction, SocialBody, SocialChange, SocialCob, SocialObject,
-    Ticket, TicketChange,
+    ManifestChange, Opening, Patch, Reaction, SocialBody, SocialChange, SocialCob, Ticket,
+    TicketChange,
 };
 use knot_git::{CommitRange, Repo};
 use knot_index::{Resolved, SocialEntry, SocialView};
@@ -45,7 +45,7 @@ use knot_resource::StructureBytes;
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
     AccountDid, AtUri, Blocked, BranchName, ChangeId, CobId, ContributionPermission,
-    ContributionPolicy, Decision, MAX_RECORD_BYTES, MstKey, Oid, OwnerDid, RecordAddress,
+    ContributionPolicy, Datetime, Decision, MAX_RECORD_BYTES, MstKey, Oid, OwnerDid, RecordAddress,
     RecordBody, RecordCid, RecordCollection, RecordRkey, RepoDid, RepoName, RepoRkey, RepoRole,
     ServiceDid, SubjectNumber, Tid, TypeName, UnixMicros, UnixSeconds, Visibility,
 };
@@ -1656,9 +1656,7 @@ pub(crate) async fn replace_manifest<H: HttpTransport, C: Clock>(
             RecordRkey::new(MANIFEST_RKEY).expect("Manifest rkey is a valid record key"),
         );
         let (object, live) = standing(&ledger, &address)?;
-        let from = live
-            .version()
-            .ok_or_else(|| XrpcError::internal("The live manifest is missing its version"))?;
+        let from = live.cid();
         let produces = record.cid();
         if from == produces {
             return Ok(());
@@ -1704,8 +1702,8 @@ pub(crate) fn declared_policy<H: HttpTransport, C: Clock>(
         manifest_collection(),
         RecordRkey::new(MANIFEST_RKEY).expect("Manifest rkey is a valid record key"),
     );
-    let (object, live) = standing(&ledger, &address)?;
-    Ok(stored_manifest_of(&ledger, &address, object, &live)?.contribution_policy)
+    let (_, live) = standing(&ledger, &address)?;
+    Ok(decoded::<StoredManifest>(&live)?.contribution_policy)
 }
 
 async fn open<B, H, C, F>(
@@ -2118,9 +2116,10 @@ fn noun_of(collection: &RecordCollection) -> &'static str {
 fn standing<H: HttpTransport, C: Clock>(
     ledger: &Ledger<'_, H, C>,
     address: &RecordAddress,
-) -> Result<(CobId, SocialObject), XrpcError> {
+) -> Result<(CobId, RecordBody), XrpcError> {
     let object = object_at(&ledger.social(), address)?;
-    let live = serving_object(ledger.git, address, object)?
+    let live = record_at(ledger, address)?
+        .filter(|body| !body.is_tombstone())
         .ok_or_else(|| deleted(ledger, address, XrpcError::not_found))?;
     Ok((object, live))
 }
@@ -2177,6 +2176,83 @@ fn require_record_at<H: HttpTransport, C: Clock>(
     }
 }
 
+/// The record at `address` as it was created
+fn origin<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    address: &RecordAddress,
+) -> Result<Option<RecordBody>, XrpcError> {
+    let Some(object) = ready(ledger.social().object_at(address), "social")? else {
+        return Ok(None);
+    };
+    CobStore::new(ledger.git)
+        .changes_of(
+            &collection_type(address.collection()),
+            object,
+            knot_cob::HistoryModel::Convergent,
+            None,
+        )?
+        .changes
+        .into_iter()
+        .next()
+        .and_then(|change| change.record.into_body())
+        .map(Some)
+        .ok_or_else(|| {
+            XrpcError::internal(format!(
+                "the record at {} is missing its first body",
+                address.at_uri(ledger.repo())
+            ))
+        })
+}
+
+fn standing_origin<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    address: &RecordAddress,
+) -> Result<RecordBody, XrpcError> {
+    origin(ledger, address)?.ok_or_else(|| {
+        XrpcError::internal(format!(
+            "the standing record at {} has no origin",
+            address.at_uri(ledger.repo())
+        ))
+    })
+}
+
+fn decoded<T: DeserializeOwned>(body: &RecordBody) -> Result<T, XrpcError> {
+    serde_ipld_dagcbor::from_slice(body.as_bytes()).map_err(|error| {
+        XrpcError::internal(format!(
+            "a stored {} record doesn't parse: {error}",
+            body.cid()
+        ))
+    })
+}
+
+#[derive(Deserialize)]
+struct Stamp {
+    #[serde(rename = "createdAt")]
+    created_at: Datetime,
+    #[serde(rename = "x-tngl-editor", default)]
+    editor: Option<AccountDid>,
+}
+
+impl Stamp {
+    fn created_at(&self) -> UnixSeconds {
+        UnixSeconds::new(self.created_at.as_ref().timestamp())
+    }
+}
+
+#[derive(Deserialize)]
+struct StoredTicket {
+    state: TicketState,
+    #[serde(default)]
+    assignees: Option<Vec<AccountDid>>,
+}
+
+#[derive(Deserialize)]
+struct StoredComment {
+    subject: StrongRefInput,
+    #[serde(rename = "replyTo", default)]
+    reply_to: Option<StrongRefInput>,
+}
+
 fn deleted<H: HttpTransport, C: Clock>(
     ledger: &Ledger<'_, H, C>,
     address: &RecordAddress,
@@ -2187,18 +2263,6 @@ fn deleted<H: HttpTransport, C: Clock>(
         noun_of(address.collection()),
         address.at_uri(ledger.repo())
     ))
-}
-
-fn serving_object(
-    git: &Repo,
-    address: &RecordAddress,
-    object: CobId,
-) -> Result<Option<SocialObject>, XrpcError> {
-    Ok(state_at(git, address, object)?
-        .0
-        .object()
-        .filter(|live| !live.is_erased())
-        .cloned())
 }
 
 fn state_at(
@@ -2217,70 +2281,6 @@ fn state_at(
         })
 }
 
-fn change_of<B, H, C>(
-    ledger: &Ledger<'_, H, C>,
-    object: CobId,
-    named: &'static str,
-    missing: &'static str,
-    root: bool,
-    read: fn(SocialChange<B>) -> Result<B, XrpcError>,
-) -> Result<B, XrpcError>
-where
-    B: SocialBody,
-    H: HttpTransport,
-    C: Clock,
-{
-    let type_name = TypeName::new(B::COLLECTION)
-        .unwrap_or_else(|_| panic!("{named} collection is a valid type name"));
-    let mut changes = CobStore::new(ledger.git)
-        .changes_of(&type_name, object, knot_cob::HistoryModel::Convergent, None)?
-        .changes
-        .into_iter();
-    let change = if root { changes.next() } else { changes.last() }
-        .ok_or_else(|| XrpcError::internal(missing))?;
-    match <SocialChange<B> as ChangePayload>::decode(change.payload()) {
-        Ok(change) => read(change),
-        Err(error) => Err(XrpcError::internal(error.to_string())),
-    }
-}
-
-fn opened_comment<H: HttpTransport, C: Clock>(
-    ledger: &Ledger<'_, H, C>,
-    object: CobId,
-) -> Result<Comment, XrpcError> {
-    change_of(
-        ledger,
-        object,
-        "Comment",
-        "A comment object's root change went missing",
-        true,
-        |change| match change {
-            SocialChange::Open { body, .. } => Ok(body),
-            _ => Err(XrpcError::internal(
-                "A comment object's root change isn't the change that created it",
-            )),
-        },
-    )
-}
-
-fn opened_ticket<H: HttpTransport, C: Clock>(
-    ledger: &Ledger<'_, H, C>,
-    object: CobId,
-) -> Result<Ticket, XrpcError> {
-    change_of(
-        ledger,
-        object,
-        "Ticket",
-        "A ticket object's changes went missing",
-        false,
-        |change| match change {
-            SocialChange::Open { body, .. } | SocialChange::Edit { body, .. } => Ok(body),
-            SocialChange::Erase { .. } => Err(XrpcError::internal(
-                "A live ticket's latest change is an erasure",
-            )),
-        },
-    )
-}
 pub(crate) async fn put_record<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     headers: HeaderMap,
@@ -2348,10 +2348,11 @@ async fn ticket_put<H: HttpTransport, C: Clock>(
     let address = RecordAddress::new(collection, rkey);
     on_repo(state, session, move |ledger, cx| {
         let (object, live) = standing(ledger, &address)?;
-        let opened = opened_ticket(ledger, object)?;
+        let opened: StoredTicket = decoded(&live)?;
+        let stamp: Stamp = decoded(&standing_origin(ledger, &address)?)?;
         let wanted = parsed.state.unwrap_or(opened.state);
         if parsed.state.is_some_and(|sent| sent != opened.state)
-            && live.author() != cx.actor()
+            && stamp.editor.as_ref() != Some(cx.actor())
             && !cx.permission().moderates().is_allowed()
         {
             return Err(XrpcError::forbidden(NOT_STATE_AUTHORITY));
@@ -2377,11 +2378,11 @@ async fn ticket_put<H: HttpTransport, C: Clock>(
             parsed.target_branch,
             parsed.blobs,
             parsed.mentions,
-            live.created_at(),
+            stamp.created_at(),
             cx.actor().clone(),
         )?;
         let produces = record.cid();
-        if live.version() == Some(produces) {
+        if live.cid() == produces {
             if parsed.state.is_some_and(|sent| sent == opened.state) {
                 return Err(XrpcError::conflict(format!(
                     "ticket at {} is already {wanted}",
@@ -2431,32 +2432,42 @@ async fn comment_put<H: HttpTransport, C: Clock>(
             .await?;
     let address = RecordAddress::new(collection, rkey);
     on_repo(state, session, move |ledger, cx| {
-        let (object, live) = standing(ledger, &address)?;
-        if live.parent() != Some(draft.subject.address()) {
-            let opened_on = live.parent().map_or_else(
-                || "wasn't created on a subject".to_string(),
-                |parent| format!("was created on {}", parent.at_uri(ledger.repo())),
-            );
+        let (object, _) = standing(ledger, &address)?;
+        let origin = standing_origin(ledger, &address)?;
+        let stamp: Stamp = decoded(&origin)?;
+        let opened: StoredComment = decoded(&origin)?;
+        let opened_on = any_target(&opened.subject.uri)?.address;
+        if opened_on != *draft.subject.address() {
             return Err(XrpcError::invalid_request(format!(
-                "a comment's subject is set at creation: {} {}, and the edit's subject is {}",
+                "a comment's subject is set at creation: {} was created on {}, and the edit's \
+                 subject is {}",
                 address.at_uri(ledger.repo()),
-                opened_on,
+                opened_on.at_uri(ledger.repo()),
                 draft.subject.address().at_uri(ledger.repo()),
             )));
         }
-        let opened = opened_comment(ledger, object)?;
-        if opened.subject != draft.subject.cid() {
+        let opened_reply = opened
+            .reply_to
+            .map(|reply| -> Result<CommentRef, XrpcError> {
+                Ok(CommentRef::new(
+                    any_target(&reply.uri)?.address,
+                    reply.record("the reply")?,
+                ))
+            })
+            .transpose()?;
+        let opened_subject = opened.subject.record("the subject")?;
+        if opened_subject != draft.subject.cid() {
             return Err(XrpcError::invalid_request(format!(
                 "the edit's subject is {}, but this comment was created on {}; subject is set \
                  at creation",
                 draft.subject.cid(),
-                opened.subject,
+                opened_subject,
             )));
         }
-        if opened.reply != draft.reply_to {
+        if opened_reply != draft.reply_to {
             return Err(XrpcError::invalid_request(format!(
                 "reply is set at creation: the comment was created {}, the edit's reply is {}",
-                describe(opened.reply.as_ref(), ledger.repo()),
+                describe(opened_reply.as_ref(), ledger.repo()),
                 describe(draft.reply_to.as_ref(), ledger.repo()),
             )));
         }
@@ -2466,7 +2477,7 @@ async fn comment_put<H: HttpTransport, C: Clock>(
             draft.markup,
             draft.reply_to,
             draft.embed,
-            live.created_at(),
+            stamp.created_at(),
             cx.actor().clone(),
         )?
         .body()?;
@@ -2478,7 +2489,10 @@ async fn comment_put<H: HttpTransport, C: Clock>(
                 produces,
                 edited_at: ledger.now,
             },
-            body: opened,
+            body: Comment {
+                subject: opened_subject,
+                reply: opened_reply,
+            },
         };
         let (_, tip, head) = ledger.write(
             cx,
@@ -2787,9 +2801,10 @@ async fn label_def_put<H: HttpTransport, C: Clock>(
     let session = session(state, headers, method, repo).await?;
     on_repo(state, session, move |ledger, cx| {
         let (object, live) = standing(ledger, &address)?;
-        let record = LabelDefRecord::new(def, live.created_at(), cx.actor().clone())?.body()?;
+        let stamp: Stamp = decoded(&standing_origin(ledger, &address)?)?;
+        let record = LabelDefRecord::new(def, stamp.created_at(), cx.actor().clone())?.body()?;
         let produces = record.cid();
-        if live.version() == Some(produces) && from == produces {
+        if live.cid() == produces && from == produces {
             return Ok(wrote(ledger.repo(), &address, produces, &ledger.head()?));
         }
         let change: LabelDefChange = SocialChange::Edit {
@@ -2868,26 +2883,6 @@ struct StoredDeclaration {
     name: RepoName,
 }
 
-fn stored_manifest_of<H: HttpTransport, C: Clock>(
-    ledger: &Ledger<'_, H, C>,
-    address: &RecordAddress,
-    object: CobId,
-    live: &SocialObject,
-) -> Result<StoredManifest, XrpcError> {
-    let version = live
-        .version()
-        .ok_or_else(|| XrpcError::internal("A live manifest is missing its version"))?;
-    let body = tree_body(
-        &CobStore::new(ledger.git),
-        &collection_type(address.collection()),
-        object,
-        version,
-    )?
-    .ok_or_else(|| XrpcError::internal("A live manifest is missing its record bytes"))?;
-    serde_ipld_dagcbor::from_slice(body.as_bytes())
-        .map_err(|error| XrpcError::internal(format!("The manifest record doesn't parse: {error}")))
-}
-
 const SETTINGS_DENIED: &str = "settings belong to the repository's owner alone";
 
 pub(crate) fn settings_authority(permission: ContributionPermission) -> Result<(), XrpcError> {
@@ -2929,7 +2924,7 @@ fn manifest_plan<H: HttpTransport, C: Clock>(
 ) -> Result<ManifestPlan, XrpcError> {
     settings_authority(cx.permission())?;
     let (object, live) = standing(ledger, address)?;
-    let stored = stored_manifest_of(ledger, address, object, &live)?;
+    let stored: StoredManifest = decoded(&live)?;
     if stored.declaration.owner != draft.declaration.owner {
         return Err(XrpcError::invalid_request(format!(
             "the repository's owner is set at creation: the manifest declares {}, and the \
@@ -2996,12 +2991,12 @@ fn manifest_plan<H: HttpTransport, C: Clock>(
             contribution_policy: draft.contribution_policy,
             visibility: draft.visibility,
         },
-        live.created_at(),
+        decoded::<Stamp>(&standing_origin(ledger, address)?)?.created_at(),
         cx.actor().clone(),
     )?
     .body()?;
     let produces = record.cid();
-    if live.version() == Some(produces) && from == produces {
+    if live.cid() == produces && from == produces {
         return Ok(ManifestPlan {
             reply: Some(wrote(ledger.repo(), address, produces, &ledger.head()?)),
             effects: ManifestEffects {
@@ -3401,8 +3396,9 @@ pub(crate) async fn submit_patch<H: HttpTransport, C: Clock>(
     let source_branch = patch.source_branch.clone();
     let should_fetch = in_ledger(&state, session.clone(), move |ledger, cx| {
         require_record_at(ledger, &ticket_address)?;
-        let (_, ticket) = standing(ledger, &ticket_address)?;
-        let own = ticket.author() == cx.actor() && cx.permission().blocked() == Blocked::No;
+        let stamp: Stamp = decoded(&standing_origin(ledger, &ticket_address)?)?;
+        let own =
+            stamp.editor.as_ref() == Some(cx.actor()) && cx.permission().blocked() == Blocked::No;
         if !Ticket::OPENING.admits_edit(cx.permission(), own) {
             return Err(XrpcError::forbidden(NOT_PATCH_AUTHORITY));
         }
