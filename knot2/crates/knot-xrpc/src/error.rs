@@ -34,10 +34,6 @@ impl XrpcError {
         self.error == Self::REPO_NOT_FOUND
     }
 
-    pub(crate) fn is_not_found(&self) -> bool {
-        self.error == "NotFound"
-    }
-
     pub fn invalid_request(message: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, "InvalidRequest", message)
     }
@@ -64,10 +60,6 @@ impl XrpcError {
 
     pub fn conflict(message: impl Into<String>) -> Self {
         Self::new(StatusCode::CONFLICT, "Conflict", message)
-    }
-
-    pub(crate) fn throttled(message: impl Into<String>) -> Self {
-        Self::new(StatusCode::TOO_MANY_REQUESTS, "RateLimitExceeded", message)
     }
 
     pub fn request_too_large(message: impl Into<String>) -> Self {
@@ -118,6 +110,11 @@ impl XrpcError {
 
     pub fn bad_gateway(message: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_GATEWAY, "UpstreamFailure", message)
+    }
+
+    /// Off until it's rebuilt on knot-cob2 (foster seeding, handover).
+    pub(crate) fn unsupported(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::NOT_IMPLEMENTED, "MethodNotImplemented", message)
     }
 
     pub fn internal(message: impl Into<String>) -> Self {
@@ -283,15 +280,6 @@ impl From<knot_cob2::Error> for XrpcError {
 impl From<knot_record::RecordError> for XrpcError {
     fn from(error: knot_record::RecordError) -> Self {
         Self::internal(error.to_string())
-    }
-}
-
-impl From<knot_cobs::SettleError> for XrpcError {
-    fn from(error: knot_cobs::SettleError) -> Self {
-        match error {
-            knot_cobs::SettleError::Cob(cob) => cob.into(),
-            knot_cobs::SettleError::Stored(message) => Self::internal(message),
-        }
     }
 }
 

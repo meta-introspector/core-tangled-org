@@ -66,9 +66,6 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
             Ok(git) => {
                 {
                     let _guard = state.cob_locks.repo(&did);
-                    let (round, failure) = reconcile_social(state, &git, &did, &signer, now);
-                    commits += round;
-                    failed += failure;
                     match reconcile_policy(state, &git, &did, &signer) {
                         Ok(appended) => policies += usize::from(appended),
                         Err(()) => failed += 1,
@@ -101,35 +98,6 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
     }
     tracing::info!(commits, failed, policies, "atproto surfaces enabled");
     failed
-}
-
-fn reconcile_social<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    git: &Repo,
-    did: &RepoDid,
-    signer: &dyn Signer,
-    now: UnixSeconds,
-) -> (usize, usize) {
-    match crate::social::reconcile(state, git, did, signer, now) {
-        Ok(reconciled) => {
-            if reconciled.commits > 0 {
-                tracing::warn!(
-                    repo = did.as_str(),
-                    commits = reconciled.commits,
-                    "social records had drifted from their projection and were reconciled at boot"
-                );
-            }
-            (reconciled.commits, 0)
-        }
-        Err(error) => {
-            tracing::error!(
-                repo = did.as_str(),
-                %error,
-                "social records wouldn't reconcile at boot; the next restart retries"
-            );
-            (0, 1)
-        }
-    }
 }
 
 fn reconcile_policy<H: HttpTransport, C: Clock>(

@@ -10,18 +10,12 @@ use jacquard_common::types::integer::LimitedU32;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::value::{Data, Object};
-use knot_cob::{Approved, CobHome, CobStore, HistoryModel, Materialized, Record, WriteContext};
 use knot_cob2::index::{MstIndex, OriginIndex};
 use knot_cob2::{ATPROTO_REF, Address, Committed, Store};
-use knot_cobs::{AnySocialChange, Creation, Editing, Social, Ticket, TicketChange, TicketCob};
-use knot_record::ticket::{TicketRecord, TicketState, TicketTitle, ticket_collection};
-use knot_record::{CommitSigner, Prose};
+use knot_record::CommitSigner;
+use knot_record::ticket::ticket_collection;
 use knot_runtime::{K256Signer, SeededEntropy};
-use knot_types::{
-    AccountDid, Blocked, CobId, ContributionPermission, ContributionPolicy, RecordAddress,
-    RecordBody, RecordCid, RecordRkey, RepoDid, RepoRole, SubjectNumber, Tid, TypeName,
-    UnixSeconds,
-};
+use knot_types::Tid;
 
 const T0: i64 = 1_700_000_000;
 const OWNER: &str = "did:plc:owner";
@@ -87,165 +81,6 @@ fn plan(len: u32) -> Plan {
 
 fn tid(record: u32) -> Tid {
     Tid::from_time(1_700_000_000_000_000 + u64::from(record), 0)
-}
-
-fn owner() -> AccountDid {
-    AccountDid::new(OWNER).unwrap()
-}
-
-fn ticket_body(record: u32, rev: u32) -> RecordBody {
-    let title = TicketTitle::new(format!("record {record} revision {rev}")).unwrap();
-    TicketRecord::new(
-        Prose::new(title, None),
-        TicketState::Open,
-        None,
-        None,
-        None,
-        None,
-        UnixSeconds::new(T0),
-        owner(),
-    )
-    .unwrap()
-    .body()
-    .unwrap()
-}
-
-struct Old {
-    dir: tempfile::TempDir,
-    repo: knot_git::Repo,
-    objects: Vec<CobId>,
-}
-
-fn build_old(plan: &Plan) -> Old {
-    let dir = tempfile::tempdir().unwrap();
-    let repo = knot_git::Repo::create(dir.path().join("repo.git")).unwrap();
-    let signer = K256Signer::generate(&SeededEntropy::new(11));
-    let (owner, repo_did) = (owner(), RepoDid::new("did:plc:repo000000000000").unwrap());
-    let permission = ContributionPermission::new(
-        Blocked::No,
-        RepoRole::Owner,
-        ContributionPolicy::Collaborators,
-    );
-    let cx = WriteContext::new(&owner, &repo_did, permission);
-    let home = CobHome::from(&repo_did);
-    let store = CobStore::new(&repo);
-    let ticket = || Ticket {
-        state: TicketState::Open,
-        tangled_labels: None,
-        assignees: None,
-    };
-    let (mut objects, mut current) = (Vec::new(), Vec::<(RecordCid, u32)>::new());
-    for (i, op) in plan.ops.iter().enumerate() {
-        let at = UnixSeconds::new(T0 + i as i64);
-        match *op {
-            Op::Create(record) => {
-                let body = ticket_body(record, 0);
-                let produces = body.cid();
-                let creation = Creation {
-                    address: RecordAddress::new(
-                        ticket_collection(),
-                        RecordRkey::minted(tid(record)),
-                    ),
-                    author: owner.clone(),
-                    number: SubjectNumber::new(record + 1).unwrap(),
-                    parent: None,
-                    created_at: at,
-                    produces,
-                };
-                let change = TicketChange::Open {
-                    creation,
-                    body: ticket(),
-                };
-                let approved = Approved::signed_by(
-                    &cx,
-                    Materialized {
-                        change,
-                        record: Record::Version(body),
-                    },
-                )
-                .unwrap();
-                objects.push(
-                    store
-                        .create_approved::<TicketCob>(&home, &approved, &signer, at)
-                        .unwrap()
-                        .object,
-                );
-                current.push((produces, 0));
-            }
-            Op::Edit(record) => {
-                let (from, rev) = current[record as usize];
-                let body = ticket_body(record, rev + 1);
-                let produces = body.cid();
-                let editing = Editing {
-                    author: owner.clone(),
-                    from,
-                    produces,
-                    edited_at: at,
-                };
-                let change = TicketChange::Edit {
-                    editing,
-                    body: ticket(),
-                };
-                let approved = Approved::signed_by(
-                    &cx,
-                    Materialized {
-                        change,
-                        record: Record::Version(body),
-                    },
-                )
-                .unwrap();
-                store
-                    .append_approved::<TicketCob>(
-                        &home,
-                        objects[record as usize],
-                        &approved,
-                        &signer,
-                        at,
-                    )
-                    .unwrap();
-                current[record as usize] = (produces, rev + 1);
-            }
-        }
-    }
-    Old { dir, repo, objects }
-}
-
-fn old_history(repo: &knot_git::Repo, type_name: &TypeName, object: CobId) -> usize {
-    let delta = CobStore::new(repo)
-        .changes_of(type_name, object, HistoryModel::Convergent, None)
-        .unwrap();
-    delta
-        .changes
-        .iter()
-        .map(|change| {
-            let payload = knot_cobs::decode_social(change.payload()).unwrap();
-            let emission = payload.emission();
-            black_box((
-                emission.produces(),
-                emission.author().clone(),
-                emission.at(),
-            ));
-        })
-        .count()
-}
-
-fn old_origin(git: &gix::Repository, object: CobId) -> Creation {
-    let commit = git
-        .find_object(object.oid().object_id())
-        .unwrap()
-        .try_into_commit()
-        .unwrap();
-    let blob = commit
-        .tree()
-        .unwrap()
-        .find_entry("payload")
-        .unwrap()
-        .object()
-        .unwrap();
-    match knot_cobs::decode_social(&blob.data).unwrap() {
-        AnySocialChange::Open { creation, .. } => creation,
-        _ => panic!("root change isn't an open"),
-    }
 }
 
 fn record(collection: &Nsid, record: u32, rev: u32) -> Object {
@@ -370,12 +205,11 @@ fn row(name: &str, early: Duration, late: Duration) {
     println!("| {name:<44} | {early:>12.2?} | {late:>12.2?} |");
 }
 
-fn run(len: u32, old_max: u32) {
+fn run(len: u32) {
     let plan = plan(len);
     let rkey = |record: u32| Rkey::new_owned(tid(record).as_str()).unwrap();
     let collection = Nsid::new_owned(ticket_collection()).unwrap();
     let address = |record: u32| Address::new(collection.clone(), rkey(record));
-    let type_name = TypeName::new(collection.as_str()).unwrap();
     println!(
         "\n## L = {len} (early target: 8 versions at root, late target: 2 versions near tip)\n"
     );
@@ -392,43 +226,6 @@ fn run(len: u32, old_max: u32) {
 
     println!("| query                                        |  early (8 v) |   late (2 v) |");
     println!("|----------------------------------------------|-------------:|-------------:|");
-    let old_note = if len <= old_max {
-        let (old, old_build) = timed(|| build_old(&plan));
-        let old_dir = old.dir.path().join("repo.git");
-        let ((), old_pack) = timed(|| pack(&old_dir));
-        let (early_obj, late_obj) = (
-            old.objects[plan.early as usize],
-            old.objects[plan.late as usize],
-        );
-        assert_eq!(old_history(&old.repo, &type_name, early_obj), 8);
-        assert_eq!(old_history(&old.repo, &type_name, late_obj), 2);
-        assert_eq!(
-            old_origin(old.repo.git(), early_obj)
-                .address
-                .rkey()
-                .as_str(),
-            rkey(plan.early).as_str()
-        );
-        let old_hist = |object| median(|| old_history(&old.repo, &type_name, object));
-        row(
-            "OLD history (changes_of + decode)",
-            old_hist(early_obj),
-            old_hist(late_obj),
-        );
-        let old_orig = |object| median(|| old_origin(old.repo.git(), object));
-        row(
-            "OLD origin (root change read + decode)",
-            old_orig(early_obj),
-            old_orig(late_obj),
-        );
-        format!(
-            "OLD build {old_build:.2?} + pack {old_pack:.2?}, size {}",
-            du(&old_dir)
-        )
-    } else {
-        format!("OLD skipped (L > COB2_OLD_MAX={old_max})")
-    };
-
     let new_hist =
         |store: &Store, address: &Address| median(|| store.list_record_versions(address).unwrap());
     let new_orig =
@@ -567,7 +364,6 @@ fn run(len: u32, old_max: u32) {
     );
 
     println!();
-    println!("- {old_note}");
     println!(
         "- NEW build {new_build:.2?} + pack {new_pack:.2?} + commit-graph {graph_write:.2?}, size {new_size}"
     );
@@ -585,8 +381,7 @@ fn run(len: u32, old_max: u32) {
 
 fn main() {
     let lengths = std::env::var("COB2_LENGTHS").unwrap_or_else(|_| "1000,10000,100000".into());
-    let old_max = std::env::var("COB2_OLD_MAX").map_or(10_000, |max| max.parse().unwrap());
     lengths
         .split(',')
-        .for_each(|len| run(len.trim().parse().unwrap(), old_max));
+        .for_each(|len| run(len.trim().parse().unwrap()));
 }

@@ -1,4 +1,4 @@
-//! Reads the old store: social and grant COBs (via knot-cobs' envelopes) and the old chain.
+//! Reads the old store: social and grant COBs and the old chain.
 
 use std::collections::BTreeMap;
 
@@ -7,8 +7,7 @@ use jacquard_repo::BlockStore as _;
 use knot_cob::{ChangePayload, CobStore, HistoryModel, parse_cob_ref};
 use knot_cob2::Address;
 use knot_cobs::{
-    BlocklistChange, CollaboratorsChange, Effect, GrantChange, GrantList, MembersChange, Social,
-    SocialObject, SocialState,
+    BlocklistChange, CollaboratorsChange, Effect, GrantChange, GrantList, MembersChange,
 };
 use knot_git::Repo;
 use knot_record::chain;
@@ -19,6 +18,11 @@ use super::import::{Pending, Planned};
 use super::{address_at, address_of};
 use crate::Failure;
 
+mod social;
+
+pub use social::{Creation, Editing, Erasure, Ticket, TicketChange, TicketCob};
+use social::{Root, Social, SocialObject, SocialState, decode_social, is_social};
+
 const LEGACY_PREFIX: &str = "sh.tangled.";
 
 #[derive(Clone, Copy)]
@@ -28,8 +32,8 @@ enum Source {
 }
 
 fn source_of(type_name: &TypeName) -> Option<Source> {
-    if let Some(history) = knot_cobs::history_model_of(type_name) {
-        return Some(Source::Social(history));
+    if is_social(type_name) {
+        return Some(Source::Social(HistoryModel::Convergent));
     }
     [
         GrantCollection::Member,
@@ -76,7 +80,7 @@ fn social_versions(
     let mut state = SocialState::default();
     let mut versions = Vec::new();
     for change in store.changes_of(type_name, object, history, None)?.changes {
-        let payload = knot_cobs::decode_social(change.payload())?;
+        let payload = decode_social(change.payload())?;
         let before = state.object().map(SocialObject::version);
         state = state.apply(&payload);
         let Some(live) = state.object() else {
@@ -247,7 +251,10 @@ pub(super) fn social_roots(
         let Some((type_name, object)) = parse_cob_ref(name) else {
             continue;
         };
-        if let Some(root) = knot_cobs::social_root_address(&cobs, &type_name, object)? {
+        if !is_social(&type_name) {
+            continue;
+        }
+        if let Some(root) = cobs.root_address::<Root>(object)? {
             roots.push(address_of(&root)?);
         }
     }
