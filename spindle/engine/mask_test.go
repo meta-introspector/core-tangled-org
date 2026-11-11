@@ -34,9 +34,11 @@ func (v staticVault) RemoveSecret(context.Context, secrets.Secret[any]) error { 
 func (v staticVault) RemoveAllSecrets(context.Context, secrets.RepoIdentifier) error {
 	return nil
 }
+
 func (v staticVault) GetSecretsLocked(context.Context, secrets.RepoIdentifier) ([]secrets.LockedSecret, error) {
 	return nil, nil
 }
+
 func (v staticVault) GetSecretsUnlocked(context.Context, secrets.RepoIdentifier) ([]secrets.UnlockedSecret, error) {
 	return v.secrets, nil
 }
@@ -200,7 +202,7 @@ func startEchoPipeline(eng *echoEngine, pipeline *models.Pipeline, names ...stri
 	return startEchoPipelineRecords(eng, pipeline, records...)
 }
 
-func startEchoPipelineRecords(eng *echoEngine, pipeline *models.Pipeline, records ...workflow.WorkflowSpec) (logPath string, cleanup func(), err error) {
+func startEchoPipelineRecords(eng models.Engine, pipeline *models.Pipeline, records ...workflow.WorkflowSpec) (logPath string, cleanup func(), err error) {
 	ctx := observability.WithMetrics(context.Background(), observability.NewMetrics())
 
 	logDir, err := os.MkdirTemp("", "spindle-logs")
@@ -345,7 +347,8 @@ func TestWorkflowProceedsWhenTheIssuerWithholdsTheToken(t *testing.T) {
 	eng := newEchoEngine()
 	// what an identity the issuer refuses to sign looks like by the time a
 	// workflow runs: a minter that yields no token and no error
-	runEchoPipelineRecords(t, eng, &models.Pipeline{RepoDid: "did:plc:boltless",
+	runEchoPipelineRecords(t, eng, &models.Pipeline{
+		RepoDid:       "did:plc:boltless",
 		TrustedSource: true,
 		MintIDToken:   func(time.Duration, string) (string, error) { return "", nil },
 	}, audienceRecord("build", "vault"))

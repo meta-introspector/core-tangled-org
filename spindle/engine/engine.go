@@ -10,13 +10,14 @@ import (
 	"log/slog"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
-	"strings"
+
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/artifactstore"
 	"tangled.org/core/spindle/config"
@@ -174,6 +175,19 @@ type WorkflowDebugKeyBinder interface {
 	BindWorkflowDebugKeys(wf *models.Workflow, check func(ctx context.Context, key []byte) bool) error
 }
 
+// for engines that act in an account the repo's owner controls: the run's id
+// token is minted for the engine's audience into Workflow.EngineIDToken, and
+// never reaches the steps
+type EngineIDTokenAudiencer interface {
+	EngineIDTokenAudience() string
+}
+
+// for engines whose compute the repo's owner pays its provider for, so the
+// spindle neither checks nor bills ci minutes for them
+type OwnerBilledEngine interface {
+	OwnerBilled()
+}
+
 type metricEngineNamer interface {
 	MetricEngineName() string
 }
@@ -194,7 +208,7 @@ func engineName(eng models.Engine) string {
 
 func boundEngineName(name string) string {
 	switch name {
-	case "dummy", "microvm", "nixery":
+	case "dummy", "microvm", "namespace", "nixery":
 		return name
 	default:
 		return "unknown"
@@ -540,8 +554,9 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 				}
 
 				// after the slot, or every queued run could pass this before any of them bills
-				minutesBilled := qm != nil && quotaIdentity.Valid()
-				if qm != nil && !minutesBilled {
+				_, ownerBilled := eng.(OwnerBilledEngine)
+				minutesBilled := qm != nil && quotaIdentity.Valid() && !ownerBilled
+				if qm != nil && !minutesBilled && !ownerBilled {
 					wl.WarnContext(wfCtx, "workflow has no valid owner and repo identity, so its ci minutes are neither checked nor billed")
 				}
 				if minutesBilled {
@@ -604,6 +619,23 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 						if fileLogger, ok := wfLogger.(*models.FileWorkflowLogger); ok {
 							fileLogger.AddSecretValues(token)
 						}
+					}
+				}
+
+				// the engine's credential, so unlike the token above it is minted for
+				// trusted runs only and stays out of stepSecrets
+				if a, ok := eng.(EngineIDTokenAudiencer); ok && pipeline.MintIDToken != nil && isTrustedRepo {
+					token, mintErr := pipeline.MintIDToken(runBudget, a.EngineIDTokenAudience())
+					if mintErr != nil {
+						wl.ErrorContext(wfCtx, "failed to mint the engine's id token", "wid", wid, "err", mintErr)
+						// err is what the workflow's metric, log line and span report
+						err = mintErr
+						setTerminalError("minting engine id token", mintErr)
+						return
+					}
+					w.EngineIDToken = token
+					if fileLogger, ok := wfLogger.(*models.FileWorkflowLogger); ok && token != "" {
+						fileLogger.AddSecretValues(token)
 					}
 				}
 

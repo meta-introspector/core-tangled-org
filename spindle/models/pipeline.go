@@ -75,6 +75,9 @@ type Workflow struct {
 	// whether the code being run was checked out from RepoDID itself
 	TrustedSource bool
 	NixCache      *NixCacheGrant
+	// the run's id token for an engine that authenticates as the run, see
+	// engine.EngineIDTokenAudiencer. empty for untrusted runs
+	EngineIDToken string
 }
 
 type NixCacheGrant struct {

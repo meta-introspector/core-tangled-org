@@ -3,18 +3,20 @@ package observability
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"sync"
+	"time"
+
 	"github.com/felixge/httpsnoop"
 	"github.com/go-chi/chi/v5"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"go.opentelemetry.io/otel/trace"
-	"log/slog"
-	"net"
-	"net/http"
-	"sync"
+
 	"tangled.org/core/spindle/db"
-	"time"
 )
 
 var workflowDurationBuckets = []float64{
@@ -591,7 +593,7 @@ func boundFailureReason(reason string) string {
 
 func boundEngine(engine string) string {
 	switch engine {
-	case "dummy", "microvm", "nixery":
+	case "dummy", "microvm", "namespace", "nixery":
 		return engine
 	default:
 		return "unknown"
