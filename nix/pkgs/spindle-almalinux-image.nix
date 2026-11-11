@@ -73,6 +73,7 @@
     # shuttle's cache enqueue listener binds a guest-local (CID 1) vsock
     vsock_loopback
     ext4
+    virtio_balloon
   '';
 
   # systemd-volatile-root puts the overlay on a tmpfs of 25% of RAM, which
@@ -249,10 +250,12 @@ in
     bsdtar -C initrd-tree -xf initrd
     # modules and dependencies:
     # - squashfs
+    # - virtio_balloon
     # - virtio_console
     # - virtio_net -> net_failover -> failover
     # - vmw_vsock_virtio_transport -> [a bunch of other stuff in vmw_vsock]
     bsdtar -C initrd-tree/usr -xf ${kernel-modules-core} \
+      "./lib/modules/${kver}/kernel/drivers/virtio/virtio_balloon.ko.xz" \
       "./lib/modules/${kver}/kernel/drivers/char/virtio_console.ko.xz" \
       "./lib/modules/${kver}/kernel/drivers/net/net_failover.ko.xz" \
       "./lib/modules/${kver}/kernel/drivers/net/virtio_net.ko.xz" \
