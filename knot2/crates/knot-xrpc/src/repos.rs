@@ -305,8 +305,6 @@ pub(crate) enum Seeding {
     Native {
         genesis: Option<crate::plc::PendingGenesis>,
     },
-    // ponytail: unbuilt until foster seeding moves to knot-cob2 (step 10)
-    #[allow(dead_code)]
     Fostered {
         manifest: RecordBody,
         object_format: Option<knot_types::ObjectFormat>,
