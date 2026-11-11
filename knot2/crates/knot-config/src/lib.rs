@@ -195,9 +195,9 @@ pub struct RepoConfig {
 
 #[derive(Debug, Config)]
 pub struct SyncConfig {
-    /// The indexer list every new private repo starts with, each a `did` and the
-    /// read methods it may call, for example
-    /// `{ did = "did:web:bobbin.example", lxm = ["com.atproto.sync.getRepo"] }`.
+    /// The indexer list every new private repo starts with, each a `did`, the
+    /// read methods it may call, and an optional `ttl` in seconds, for example
+    /// `{ did = "did:web:bobbin.example", lxm = ["com.atproto.sync.getRepo"], ttl = 604800 }`.
     /// The repo's owner edits the list after that, and every indexer on a repo's
     /// list hears its notices. The env var takes the same list as JSON.
     #[config(env = "KNOT_SYNC_INDEXERS", parse_env = parse_indexers, default = [])]
@@ -208,6 +208,8 @@ pub struct SyncConfig {
 pub struct IndexerConfig {
     pub did: ServiceDid,
     pub lxm: Vec<Nsid>,
+    #[serde(default)]
+    pub ttl: Option<u64>,
 }
 
 #[derive(Debug, Config)]
@@ -629,7 +631,10 @@ impl KnotConfig {
         self.sync
             .indexers
             .iter()
-            .map(|indexer| Indexer::new(indexer.did.clone(), indexer.lxm.clone()))
+            .map(|indexer| {
+                Indexer::new(indexer.did.clone(), indexer.lxm.clone())
+                    .map(|entry| entry.with_ttl(indexer.ttl.map(Duration::from_secs)))
+            })
             .collect::<Result<_, _>>()
             .and_then(Indexers::new)
     }
@@ -1043,6 +1048,19 @@ impl KnotConfig {
             self.indexers()
                 .err()
                 .map(|error| format!("sync.indexers: {error}")),
+            self.sync.indexers.iter().find_map(|indexer| {
+                let bounds = u64::from(self.leases.min_days) * 86_400
+                    ..=u64::from(self.leases.max_days) * 86_400;
+                indexer
+                    .ttl
+                    .filter(|ttl| !bounds.contains(ttl))
+                    .map(|_| {
+                        format!(
+                            "sync.indexers: {} ttl must be between leases.min_days and leases.max_days",
+                            indexer.did
+                        )
+                    })
+            }),
             self.acl
                 .legacy_admin_secret_env
                 .as_deref()
@@ -1615,6 +1633,7 @@ mod tests {
                 .iter()
                 .map(|nsid| Nsid::new_owned(*nsid).unwrap())
                 .collect(),
+            ttl: None,
         }
     }
 
@@ -2080,6 +2099,26 @@ mod tests {
                 "is declared twice",
             ),
             (
+                "an_indexer_ttl_below_the_min",
+                |config| {
+                    let mut entry =
+                        indexer("did:web:bobbin.example", &["com.atproto.sync.getRepo"]);
+                    entry.ttl = Some(3_600);
+                    config.sync.indexers = vec![entry];
+                },
+                "ttl must be between leases.min_days and leases.max_days",
+            ),
+            (
+                "an_indexer_ttl_above_the_max",
+                |config| {
+                    let mut entry =
+                        indexer("did:web:bobbin.example", &["com.atproto.sync.getRepo"]);
+                    entry.ttl = Some(31 * 86_400);
+                    config.sync.indexers = vec![entry];
+                },
+                "ttl must be between leases.min_days and leases.max_days",
+            ),
+            (
                 "trusted_proxies_without_the_header_the_knot_honors",
                 |config| config.xrpc.trusted_proxies = vec!["127.0.0.1".to_owned()],
                 "needs xrpc.trusted_proxy_header",
@@ -2148,11 +2187,12 @@ mod tests {
     #[test]
     fn indexers_parse_from_json_env() {
         let parsed = parse_indexers(
-            r#"[{ "did": "did:web:bobbin.example", "lxm": ["com.atproto.sync.getRepo"] }]"#,
+            r#"[{ "did": "did:web:bobbin.example", "lxm": ["com.atproto.sync.getRepo"], "ttl": 604800 }]"#,
         )
         .unwrap();
         assert_eq!(parsed.len(), 1);
         assert_eq!(parsed[0].lxm[0].as_str(), "com.atproto.sync.getRepo");
+        assert_eq!(parsed[0].ttl, Some(604_800));
         assert!(parse_indexers("did:web:bobbin.example").is_err());
         assert!(
             parse_indexers(r#"[{ "did": "bobbin", "lxm": ["com.atproto.sync.getRepo"] }]"#)
@@ -2166,14 +2206,17 @@ mod tests {
     #[test]
     fn declared_indexers_resolve_by_did() {
         let mut config = sample();
-        config.sync.indexers = vec![indexer(
-            "did:web:bobbin.example",
-            &["com.atproto.sync.getRepo"],
-        )];
+        let mut entry = indexer("did:web:bobbin.example", &["com.atproto.sync.getRepo"]);
+        entry.ttl = Some(7 * 86_400);
+        config.sync.indexers = vec![entry];
         let indexers = config.indexers().unwrap();
         let bobbin = AccountDid::new("did:web:bobbin.example").unwrap();
         let method = knot_types::Nsid::new_owned("com.atproto.sync.getRepo").unwrap();
         assert!(indexers.get(&bobbin).unwrap().allows(&method));
+        assert_eq!(
+            indexers.get(&bobbin).unwrap().ttl(),
+            Some(Duration::from_secs(7 * 86_400))
+        );
         assert!(
             indexers
                 .get(&AccountDid::new("did:plc:nel").unwrap())

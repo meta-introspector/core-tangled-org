@@ -781,7 +781,7 @@ Time cached keys stay usable while refresh fails. Must be at least `reprieve_ret
 
 ### `leases.ttl_days`
 
-Default read lease lifetime for private-repository indexers, in days. Must be between `min_days` and `max_days`.
+Default read lease lifetime for private-repository indexers that omit `ttl`, in days. Must be between `min_days` and `max_days`.
 
 - Env var: `KNOT_LEASES_TTL_DAYS`
 - Default: `3`
@@ -861,7 +861,7 @@ Operator contact email, served by `org.tangled.knot.describeKnot`.
 
 ### `sync.indexers`
 
-Default indexer list every new private repository starts with. Each entry has a unique `did` and a non-empty `lxm` list of read methods it may call, for example `{ did = "did:web:bobbin.example", lxm = ["com.atproto.sync.getRepo"] }`. The repository owner edits the list afterwards. JSON as an env var.
+Default indexer list every new private repository starts with. Each entry has a unique `did`, a non-empty `lxm` list of read methods it may call, and an optional lease `ttl` in seconds between `leases.min_days` and `leases.max_days`, for example `{ did = "did:web:bobbin.example", lxm = ["com.atproto.sync.getRepo"], ttl = 604800 }`. The repository owner edits the list afterwards. JSON as an env var.
 
 - Env var: `KNOT_SYNC_INDEXERS`
 - Default: `[]`

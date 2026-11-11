@@ -596,9 +596,9 @@
 #email =
 
 [sync]
-# The indexer list every new private repo starts with, each a `did` and the
-# read methods it may call, for example
-# `{ did = "did:web:bobbin.example", lxm = ["com.atproto.sync.getRepo"] }`.
+# The indexer list every new private repo starts with, each a `did`, the
+# read methods it may call, and an optional `ttl` in seconds, for example
+# `{ did = "did:web:bobbin.example", lxm = ["com.atproto.sync.getRepo"], ttl = 604800 }`.
 # The repo's owner edits the list after that, and every indexer on a repo's
 # list hears its notices. The env var takes the same list as JSON.
 #

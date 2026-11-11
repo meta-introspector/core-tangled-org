@@ -176,7 +176,12 @@ fn leased(world: &World, repo: &RepoDid, did: &str) -> Option<UnixSeconds> {
 
 #[tokio::test]
 async fn a_private_repo_starts_with_the_knots_default_entries_and_empty_blocks() {
-    let world = world();
+    let defaults = vec![
+        declared(common::bobbin().as_str(), &[DESCRIBE]),
+        declared(deliberi(), &[DESCRIBE]).with_ttl(Some(std::time::Duration::from_secs(5 * DAY))),
+    ];
+    let world = World::declaring_administered(Indexers::new(defaults).unwrap());
+    world.add_member(&owner(), &owner(), UnixSeconds::new(1_000));
     let hidden = create_repo(&world, "vault", true).await;
     let open = create_repo(&world, "daisy", false).await;
 
@@ -185,12 +190,15 @@ async fn a_private_repo_starts_with_the_knots_default_entries_and_empty_blocks()
     assert_eq!(entry["value"]["lxm"], json!([DESCRIBE]));
     assert_eq!(entry["value"]["x-tngl-editor"], owner().as_str());
     assert!(entry["value"].get("ttl").is_none());
+    let (status, timed) = record(&world, &hidden, ALLOW, deliberi()).await;
+    assert_eq!(status, StatusCode::OK, "{timed}");
+    assert_eq!(timed["value"]["ttl"], json!(5 * DAY));
     let (status, blocks) = record(&world, &hidden, BLOCKS, "self").await;
     assert_eq!(status, StatusCode::OK, "{blocks}");
     assert_eq!(blocks["value"]["indexers"], json!([]));
     assert_eq!(
         counting(&world, &hidden),
-        vec![common::bobbin().to_string()]
+        vec![common::bobbin().to_string(), deliberi().to_string()]
     );
 
     let (status, _) = record(&world, &open, ALLOW, common::bobbin().as_str()).await;
