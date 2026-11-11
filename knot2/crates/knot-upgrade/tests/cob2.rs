@@ -1,5 +1,3 @@
-//! COB history and the old chain written as the old path writes them, then warmed up.
-
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -15,7 +13,7 @@ use knot_record::ticket::{TICKET_COLLECTION, TicketState};
 use knot_runtime::{K256Signer, SeededEntropy};
 use knot_types::{
     AccountDid, Blocked, CobId, ContributionPermission, ContributionPolicy, MstKey, Oid,
-    RecordAddress, RecordBody, RecordCid, RecordCollection, RecordRkey, RepoDid, RepoRole,
+    RecordAddress, RecordBody, RecordCid, RecordCollection, RecordRkey, RefName, RepoDid, RepoRole,
     SubjectNumber, UnixSeconds,
 };
 use knot_upgrade::cob2::Cob2;
@@ -29,11 +27,11 @@ use tokio_util::sync::CancellationToken;
 struct World {
     _dir: tempfile::TempDir,
     git: Repo,
+    meta: Repo,
     did: RepoDid,
     home: CobHome,
     key: K256Signer,
     author: AccountDid,
-    /// Live record bodies the old chain holds.
     live: BTreeMap<MstKey, RecordBody>,
 }
 
@@ -76,10 +74,15 @@ impl World {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let did = RepoDid::new("did:plc:squid").unwrap();
-        let git = Layout::new(dir.path()).create(&did).unwrap();
+        let layout = Layout::new(dir.path());
+        let git = layout.create(&did).unwrap();
+        let meta = layout
+            .create(&RepoDid::new("did:plc:knot").unwrap())
+            .unwrap();
         Self {
             _dir: dir,
             git,
+            meta,
             home: CobHome::from(&did),
             did,
             key: K256Signer::generate(&SeededEntropy::new(7)),
@@ -88,7 +91,6 @@ impl World {
         }
     }
 
-    /// Writes a ticket change as the author: a new COB without `object`.
     fn write(&self, object: Option<CobId>, change: Materialized<TicketChange>, when: i64) -> CobId {
         let context = WriteContext::new(
             &self.author,
@@ -186,7 +188,6 @@ impl World {
         self.live.remove(&ticket_address(rkey).mst_key());
     }
 
-    /// Collaborator changes in order, then their surviving grants on the old chain.
     fn collaborators(&mut self, changes: &[(CollaboratorsChange, i64)]) {
         let store = CobStore::new(&self.git);
         let (first, when) = &changes[0];
@@ -219,21 +220,22 @@ impl World {
         ));
     }
 
-    /// The old chain brought up to the live records, as `reconcile` does.
     fn settle_old_chain(&self) {
         let collections = [
             RecordCollection::new(TICKET_COLLECTION).unwrap(),
             GrantCollection::Collaborator.records(),
         ];
-        futures::executor::block_on(chain::settle(
-            &self.git,
-            &self.did,
-            &collections,
-            &chain::in_tree(self.live.clone()),
-            &self.key,
-            &mut Ticker::new(),
-            at(0),
-        ))
+        tokio::task::block_in_place(|| {
+            futures::executor::block_on(chain::settle(
+                &self.git,
+                &self.did,
+                &collections,
+                &chain::in_tree(self.live.clone()),
+                &self.key,
+                &mut Ticker::new(),
+                at(0),
+            ))
+        })
         .unwrap();
     }
 
@@ -251,11 +253,40 @@ impl World {
         .await
     }
 
+    fn target(&self, git: &Repo) -> Target {
+        Target {
+            did: RepoDid::new(if git.path() == self.meta.path() {
+                "did:plc:knot"
+            } else {
+                self.did.as_str()
+            })
+            .unwrap(),
+            git_dir: git.path().to_path_buf(),
+        }
+    }
+
+    async fn startup(&self) -> Result<Option<knot_types::UnixMicros>, knot_upgrade::Failure> {
+        knot_upgrade::startup(
+            Arc::new(Cob2::new(K256Signer::generate(&SeededEntropy::new(9)))),
+            vec![self.target(&self.git)],
+            self.target(&self.meta),
+            1,
+        )
+        .await
+    }
+
+    fn find(&self, name: &str) -> Option<Oid> {
+        self.git.find_ref(&RefName::new(name).unwrap()).unwrap()
+    }
+
+    fn marked(&self) -> bool {
+        self.meta.path().join("tangled.migrate.cob2.done").exists()
+    }
+
     fn store(&self) -> Store {
         Store::open(self.git.git().clone())
     }
 
-    /// Every version of a ticket on the new chain, oldest first; `None` for a tombstone.
     fn versions(&self, rkey: &str) -> Vec<Option<String>> {
         let store = self.store();
         let address = Address::new(
@@ -354,18 +385,93 @@ async fn warm_up_rebuilds_every_version_and_catches_up() {
     assert_eq!(world.sidecar(), sidecar, "an unchanged repo is left alone");
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn warm_up_survives_an_invalid_head() {
-    let mut world = World::new();
-    world.open("3lubrptx57d22", 1, "kelp", 1);
+fn history(world: &mut World) -> (CobId, RecordCid, RecordCid) {
+    let (kelp, v1) = world.open("3lubrptx57d22", 1, "kelp", 1);
+    let v2 = world.edit(kelp, "3lubrptx57d22", v1, "kelp, kept", 2);
+    let (drift, drifted) = world.open("3lubrptx57d23", 2, "drift", 3);
+    world.erase(drift, "3lubrptx57d23", drifted, 4);
+    world.collaborators(&[(
+        CollaboratorsChange::Add(Grant {
+            subject: account("stranger"),
+            added_by: account("nel"),
+            created_at: at(5),
+        }),
+        5,
+    )]);
     world.settle_old_chain();
-    std::fs::write(world.git.path().join("HEAD"), "ref: refs/heads/a b\n").unwrap();
+    (kelp, v1, v2)
+}
 
-    let summary = world.warm_up().await;
+#[tokio::test(flavor = "multi_thread")]
+async fn startup_builds_the_new_chain_beside_the_old_one() {
+    let mut world = World::new();
+    let (_, v1, v2) = history(&mut world);
+    let old = world.find(chain::CHAIN_REF).unwrap();
+
+    let floor = world.startup().await.unwrap().unwrap();
+    assert_eq!(world.find(chain::CHAIN_REF), Some(old));
     assert_eq!(
-        (summary.warm, summary.failed),
-        (1, 0),
-        "{}",
-        String::from_utf8_lossy(&world.sidecar())
+        world.versions("3lubrptx57d22"),
+        [Some(v1.to_string()), Some(v2.to_string())]
     );
+    let (_, rev) = world.store().signed_tip().unwrap().unwrap();
+    assert!(floor.get() >= rev.timestamp());
+    assert!(world.marked());
+
+    let tip = world.tip();
+    assert_eq!(world.startup().await.unwrap(), None, "the marker skips it");
+    assert_eq!(world.tip(), tip);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn startup_catches_a_warmed_chain_up() {
+    let mut world = World::new();
+    let (kelp, v1, v2) = history(&mut world);
+    let summary = world.warm_up().await;
+    assert_eq!((summary.warm, summary.failed), (1, 0), "{summary:?}");
+    let warmed = world.tip();
+    let v3 = world.edit(kelp, "3lubrptx57d22", v2, "kelp, again", 8);
+    world.settle_old_chain();
+
+    world.startup().await.unwrap().unwrap();
+    assert_eq!(
+        world.versions("3lubrptx57d22"),
+        [
+            Some(v1.to_string()),
+            Some(v2.to_string()),
+            Some(v3.to_string())
+        ]
+    );
+    let parent = world
+        .git
+        .git()
+        .find_commit(world.tip().object_id())
+        .unwrap()
+        .parent_ids()
+        .next()
+        .map(|id| Oid::from(id.detach()));
+    assert_eq!(
+        parent,
+        Some(warmed),
+        "the warmed chain is kept and appended to"
+    );
+    assert!(world.marked());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repo_that_wont_validate_keeps_the_knot_from_starting() {
+    let mut world = World::new();
+    history(&mut world);
+    world.live.insert(
+        ticket_address("3lubrptx57d24").mst_key(),
+        ticket_record("ghost"),
+    );
+    world.settle_old_chain();
+
+    let error = world.startup().await.unwrap_err().to_string();
+    assert!(error.contains(world.did.as_str()), "{error}");
+    assert!(!world.marked());
+    let sidecar: serde_json::Value = serde_json::from_slice(&world.sidecar()).unwrap();
+    assert_eq!(sidecar["cut_over"], false);
+    assert!(sidecar["error"].as_str().unwrap().contains("3lubrptx57d24"));
 }

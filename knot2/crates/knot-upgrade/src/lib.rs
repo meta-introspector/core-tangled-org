@@ -4,11 +4,11 @@ pub mod legacy_1_20;
 
 use std::path::{Path, PathBuf};
 
-use knot_types::RepoDid;
+use knot_types::{RepoDid, UnixMicros};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-pub use driver::{Summary, warm_up};
+pub use driver::{Summary, startup, warm_up};
 
 pub type Failure = Box<dyn std::error::Error + Send + Sync>;
 
@@ -17,6 +17,8 @@ pub trait Migration: Send + Sync + 'static {
     type State: Serialize + DeserializeOwned + Default + Send;
 
     fn warm(&self, target: &Target, state: &mut Self::State) -> Result<Outcome, Failure>;
+    fn cut_over(&self, target: &Target, state: &mut Self::State) -> Result<UnixMicros, Failure>;
+    fn floor(&self, target: &Target) -> Result<UnixMicros, Failure>;
 }
 
 pub struct Target {
@@ -50,6 +52,17 @@ impl<S: Serialize + DeserializeOwned + Default> Sidecar<S> {
         std::fs::read(path)
             .ok()
             .map(|bytes| serde_json::from_slice(&bytes))
+    }
+
+    fn load(path: &Path, did: &RepoDid) -> Self {
+        match Self::read(path) {
+            Some(Ok(sidecar)) => sidecar,
+            Some(Err(error)) => {
+                tracing::warn!(repo = %did, %error, "the migration sidecar didn't decode, so the repo starts over");
+                Self::default()
+            }
+            None => Self::default(),
+        }
     }
 
     fn write(&self, path: &Path) -> std::io::Result<()> {
