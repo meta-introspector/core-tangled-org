@@ -281,6 +281,15 @@ fn class_refs(repo: &Repo, class: RefClass) -> Result<Vec<knot_git::RefRecord>, 
         .collect())
 }
 
+const CHAIN_REF: &str = "refs/atproto/commits/v1";
+
+fn chain_ref(repo: &Repo) -> Result<Option<knot_git::RefRecord>, PackError> {
+    let name = knot_types::RefName::new(CHAIN_REF).expect("the ref name is valid");
+    Ok(repo
+        .find_ref(&name)?
+        .map(|target| knot_git::RefRecord { name, target }))
+}
+
 fn ls_refs(repo: &Repo, lines: &[&[u8]]) -> Result<Vec<u8>, PackError> {
     let args = parse_ls_refs_args(lines);
     let mut buf = Vec::new();
@@ -304,6 +313,13 @@ fn ls_refs(repo: &Repo, lines: &[&[u8]]) -> Result<Vec<u8>, PackError> {
         {
             refs.extend(class_refs(repo, class)?);
         }
+    }
+    if args
+        .prefixes
+        .iter()
+        .any(|prefix| prefix.starts_with("refs/atproto/") && CHAIN_REF.starts_with(prefix.as_str()))
+    {
+        refs.extend(chain_ref(repo)?);
     }
     refs.iter()
         .filter(|record| matches_prefix(record.name.as_str(), &args.prefixes))
@@ -1040,7 +1056,8 @@ fn ensure_wanted(repo: &Repo, wants: &WantOids) -> Result<(), PackError> {
         repo.references()?
             .into_iter()
             .filter(|record| matches!(RefClass::of(&record.name), RefClass::Cob | RefClass::Tngl))
-            .map(|record| record.target),
+            .map(|record| record.target)
+            .chain(chain_ref(repo)?.map(|record| record.target)),
     );
     // trees and blobs: with a bitmap, not a walk of every object
     let unreachable = match knot_git::unreachable_via_bitmap(repo, &tips, &unresolved)? {
