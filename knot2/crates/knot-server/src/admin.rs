@@ -1,7 +1,7 @@
 use anyhow::Context;
 use clap::Subcommand;
 use knot_record::grant::GrantCollection;
-use knot_types::{AccountDid, RepoDid};
+use knot_types::AccountDid;
 use knot_xrpc::RepoMethod;
 use knot_xrpc::legacy_admin;
 use serde_json::json;
@@ -20,9 +20,6 @@ pub enum AdminCommand {
         #[command(subcommand)]
         command: UserCommand,
     },
-    /// Convert and drop the seeds a settled handover left behind. Without a repo, every repo
-    /// is swept in the background and the knot logs each outcome.
-    RepairHandover { repo: Option<RepoDid> },
 }
 
 #[derive(Subcommand)]
@@ -59,10 +56,6 @@ pub async fn run(config: &knot_config::Validated, command: AdminCommand) -> anyh
                 UserCommand::Unban { subject } => (RepoMethod::Delete, subject),
             };
             grant(config, method, GrantCollection::Block, &subject).await?
-        }
-        AdminCommand::RepairHandover { repo } => {
-            let body = repo.map(|repo| json!({ "repo": repo }));
-            post(config, legacy_admin::REPAIR_HANDOVER_ROUTE, body).await?
         }
     };
     println!("{}", serde_json::to_string_pretty(&response)?);

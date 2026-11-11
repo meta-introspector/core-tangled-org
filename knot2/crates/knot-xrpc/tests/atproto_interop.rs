@@ -2,10 +2,10 @@ mod common;
 
 use common::{
     World, commit_file, empty_repo, enable_chain, fixture_collection, http_push, knot_host, nsid,
-    owner, seeded_feature_branch, serve_pushes, sh_git, staged_source,
+    owner, seeded_feature_branch, serve_pushes, sh_git,
 };
 use http::StatusCode;
-use knot_types::{AccountDid, AtUri, Did, DidRkey, RecordRkey, RepoName, UnixSeconds};
+use knot_types::{AtUri, Did, DidRkey, RecordRkey, RepoName, UnixSeconds};
 
 const KNOT_DID: &str = "did:web:knot.nel.pet";
 const RKEY: &str = "did:plc:limpet";
@@ -34,31 +34,6 @@ async fn go_test(run: &str, env: &[(&str, String)]) {
         String::from_utf8_lossy(&go.stdout),
         String::from_utf8_lossy(&go.stderr),
     );
-}
-
-fn fostering_env(
-    addr: std::net::SocketAddr,
-    source: &tempfile::TempDir,
-    sha: &str,
-) -> Vec<(&'static str, String)> {
-    vec![
-        ("KNOT_TEST_BASE_URL", format!("http://{addr}")),
-        ("KNOT_TEST_ADDR", format!("127.0.0.1:{}", addr.port())),
-        ("KNOT_TEST_FOSTER_SECRET", FOSTER_SECRET.to_owned()),
-        (
-            "KNOT_TEST_FOSTER_SOURCE",
-            source.path().to_string_lossy().into_owned(),
-        ),
-        ("KNOT_TEST_SHA", sha.to_owned()),
-        ("KNOT_TEST_FOSTER_REPO_DID", FOSTER_REPO_DID.to_owned()),
-        (
-            "KNOT_TEST_PUSH_TOKEN",
-            common::service_jwt(
-                &nsid("org.tangled.git.receivePack"),
-                &AccountDid::new(FOSTER_OWNER).unwrap(),
-            ),
-        ),
-    ]
 }
 
 #[tokio::test]
@@ -245,23 +220,6 @@ async fn foster_functionality_doesnt_activate_if_no_secret() {
         ]),
         "no foster secret means same capabilities as default knot"
     );
-}
-
-async fn go_foster_leg(run: &str) {
-    let world = World::fostering(FOSTER_SECRET);
-    let (source, sha) = staged_source();
-    let addr = serve_pushes(&world).await;
-    go_test(run, &fostering_env(addr, &source, &sha)).await;
-}
-
-#[tokio::test]
-async fn seeded_knot_fosters_foreign_repo_verbatim() {
-    go_foster_leg("TestSeededKnotFostersForeignRepoVerbatim").await;
-}
-
-#[tokio::test]
-async fn fostered_repos_announce_to_firehose() {
-    go_foster_leg("TestFosteredReposAnnounceToFirehose").await;
 }
 
 #[tokio::test]
