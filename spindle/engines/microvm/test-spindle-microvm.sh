@@ -1004,6 +1004,12 @@ git ls-remote https://tangled.org/@tangled.org/core HEAD >/dev/null
 echo "git over https ok"
 sudo dnf install -y make
 echo "dnf ok"
+# the root overlay is on disk and can grow past ram
+grep -q "upperdir=.*/.rootfs/upper" /proc/self/mountinfo
+echo "root overlay on disk"
+sudo dd if=/dev/zero of=/usr/local/rootfs-fill bs=1M count=3072 status=none
+sudo rm /usr/local/rootfs-fill
+echo "rootfs larger than ram backed"
 # substitute a real package from cache.nixos.org over HTTPS and run it
 nix-store --realise "$hello_path" >/dev/null
 echo "ran=$("$hello_path/bin/hello")"
@@ -1011,7 +1017,7 @@ echo "ran=$("$hello_path/bin/hello")"
 
     check_needles "$out" \
         "release=" "user=spindle-workflow" "git version" "bash=" \
-        "workspace writable" "git over https ok" "dnf ok" "ran=Hello, world!" || return 1
+        "workspace writable" "git over https ok" "dnf ok" "root overlay on disk" "rootfs larger than ram backed" "ran=Hello, world!" || return 1
     echo "success: almalinux10 guest booted, ran as workflow user, wrote workspace, cloned + installed over the network, and substituted+ran a package from cache.nixos.org over HTTPS"
 }
 

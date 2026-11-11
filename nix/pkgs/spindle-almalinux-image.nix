@@ -75,22 +75,27 @@
     ext4
   '';
 
-  # systemd-volatile-root defaults the overlay tmpfs size to 25% of RAM, which
-  # is smaller than the 50% default, too small to do anything useful
-  # (25% of 4GiB -> 1GiB, vs 50% -> 2GiB), and can't currently be customized:
-  # https://github.com/systemd/systemd/issues/25976
+  # systemd-volatile-root puts the overlay on a tmpfs of 25% of RAM, which
+  # can't currently be customized: https://github.com/systemd/systemd/issues/25976
   # instead, we create our own spindle-volatile-root service for the initrd that
-  # does the same thing but using the default tmpfs size
+  # keeps the overlay on the workspace disk, or on a tmpfs without one
   volatileRootScript = writeText "spindle-volatile-root.sh" ''
     #!/bin/bash
     set -ex
 
     statedir=/run/spindle-volatile-root
     mkdir -p $statedir
-    mount -t tmpfs tmpfs $statedir -o mode=0755
+    if [ -b /dev/vdb ] && mount -t ext4 /dev/vdb $statedir; then
+      # spindle-system-init mounts this same disk on /workspace later
+      layers=$statedir/.rootfs
+      mkdir -p -m 0700 $layers
+    else
+      mount -t tmpfs tmpfs $statedir -o mode=0755
+      layers=$statedir
+    fi
 
-    mkdir -p $statedir/{upper,work}
-    mount -t overlay overlay /sysroot -o lowerdir=/sysroot,upperdir=$statedir/upper,workdir=$statedir/work
+    mkdir $layers/{upper,work}
+    mount -t overlay overlay /sysroot -o lowerdir=/sysroot,upperdir=$layers/upper,workdir=$layers/work
 
     umount $statedir
     rm -d $statedir  # use rm, because rmdir isn't in the default initramfs
@@ -101,7 +106,7 @@
     Description=Spindle Volatile Root
     DefaultDependencies=no
     Conflicts=shutdown.target
-    After=sysroot.mount sysroot-usr.mount
+    After=sysroot.mount sysroot-usr.mount systemd-modules-load.service
     Before=initrd-root-fs.target shutdown.target
 
     [Service]
