@@ -1,11 +1,13 @@
 use std::path::{Path, PathBuf};
 
 use knot_cob::{Checkpoint, CobError, CobHome, CobStore, Evaluate, KnotAuthored};
-use knot_cobs::{CollaboratorsChange, CollaboratorsCob, Grant, MembersChange, MembersCob};
 use knot_git::{GitError, Layout};
 use knot_runtime::Signer;
 use knot_secrets::{MasterKey, SecretsError};
 use knot_types::{AccountDid, ActorId, KnotHostname, KnotId, ObjectFormat, RepoDid};
+use knot_upgrade::cob2::legacy::{
+    CollaboratorsChange, CollaboratorsCob, Grant, GrantList, MembersChange, MembersCob,
+};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use url::Url;
@@ -138,7 +140,7 @@ fn write_grant_set<E>(
     make: impl Fn(Grant) -> E::Change,
 ) -> Result<GrantSetOutcome, EmitError>
 where
-    E: Checkpoint + Evaluate<State = knot_cobs::GrantList>,
+    E: Checkpoint + Evaluate<State = GrantList>,
     E::State: Serialize + DeserializeOwned,
     E::Change: KnotAuthored + Clone,
 {

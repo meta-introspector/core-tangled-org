@@ -15,7 +15,7 @@ knot-types = { workspace = true }
 knot-runtime = { workspace = true }
 knot-git = { workspace = true }
 knot-cob = { workspace = true }
-knot-cobs = { workspace = true }
+knot-upgrade = { workspace = true }
 knot-config = { workspace = true }
 knot-secrets = { workspace = true }
 rusqlite = { version = "0.38", features = ["bundled"] }

@@ -5304,17 +5304,11 @@ dependencies = [
 name = "knot-cobs"
 version = "1.20.1"
 dependencies = [
- "gix",
  "knot-cob",
- "knot-git",
  "knot-record",
- "knot-runtime",
  "knot-types",
  "proptest",
  "serde",
- "serde_ipld_dagcbor",
- "tempfile",
- "thiserror 2.0.18",
 ]
 
 [[package]]
@@ -5550,13 +5544,13 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "knot-cob",
- "knot-cobs",
  "knot-config",
  "knot-git",
  "knot-index",
  "knot-runtime",
  "knot-secrets",
  "knot-types",
+ "knot-upgrade",
  "rusqlite",
  "rustix",
  "serde",
@@ -5926,6 +5920,7 @@ dependencies = [
  "knot-runtime",
  "knot-storage",
  "knot-types",
+ "proptest",
  "serde",
  "serde_ipld_dagcbor",
  "serde_json",
