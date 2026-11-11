@@ -41,6 +41,7 @@
 	const emptyMonth = (monthsAgo: number): ProfileActivityMonth => ({
 		monthsAgo,
 		commits: 0,
+		commitRepoCount: 0,
 		commitRepos: [],
 		repos: [],
 		issues: [],

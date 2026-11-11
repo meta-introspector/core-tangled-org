@@ -147,15 +147,26 @@ async fn commits_group_by_repo_and_keep_the_newest_per_repo() {
     let committers = [ACTOR.to_owned()];
     let before = month + Months::new(1);
     let counts = db
-        .repo_commit_counts(&committers, month, before)
+        .repo_commit_counts(&committers, month, before, 10)
         .await
         .unwrap();
     assert_eq!(
         counts
             .iter()
-            .map(|c| (c.repo.as_str(), c.commits))
+            .map(|c| (c.repo.as_str(), c.commits, c.month_repos))
             .collect::<Vec<_>>(),
-        [("did:plc:core", 2), ("did:plc:hop", 1)]
+        [("did:plc:core", 2, 2), ("did:plc:hop", 1, 2)]
+    );
+    let busiest = db
+        .repo_commit_counts(&committers, month, before, 1)
+        .await
+        .unwrap();
+    assert_eq!(
+        busiest
+            .iter()
+            .map(|c| (c.repo.as_str(), c.commits, c.month_repos))
+            .collect::<Vec<_>>(),
+        [("did:plc:core", 2, 2)]
     );
     let recent = db
         .recent_commits(&committers, month, before, 1)

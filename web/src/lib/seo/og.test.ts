@@ -132,6 +132,7 @@ describe("og card URL generation", () => {
 		const month = (monthsAgo: number, commits: number) => ({
 			monthsAgo,
 			commits,
+			commitRepoCount: 0,
 			commitRepos: [],
 			repos: [],
 			issues: [],

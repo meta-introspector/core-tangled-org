@@ -55,6 +55,7 @@
       "required": [
         "start",
         "commits",
+        "repoCount",
         "repos"
       ],
       "properties": {
@@ -68,9 +69,15 @@
           "minimum": 0,
           "description": "Commits attributed to the actor during this month."
         },
+        "repoCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Repos the actor committed to during this month."
+        },
         "repos": {
           "type": "array",
-          "description": "Repos the actor committed to this month, busiest first.",
+          "maxLength": 10,
+          "description": "The ten repos the actor committed to most this month, busiest first.",
           "items": {
             "type": "ref",
             "ref": "#repoCommits"

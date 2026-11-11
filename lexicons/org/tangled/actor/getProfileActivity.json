@@ -57,6 +57,7 @@
         "repos",
         "issues",
         "pulls",
+        "commitRepoCount",
         "commitRepos"
       ],
       "properties": {
@@ -90,9 +91,15 @@
             "ref": "#pullActivity"
           }
         },
+        "commitRepoCount": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Repos the actor committed to during this month."
+        },
         "commitRepos": {
           "type": "array",
-          "description": "Repos the actor committed to this month, busiest first.",
+          "maxLength": 10,
+          "description": "The ten repos the actor committed to most this month, busiest first.",
           "items": {
             "type": "ref",
             "ref": "#commitRepoActivity"

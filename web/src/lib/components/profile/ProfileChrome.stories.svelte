@@ -89,6 +89,7 @@
 			return {
 				monthsAgo,
 				commits: month.commits,
+				commitRepoCount: 0,
 				commitRepos: [],
 				repos: Array.from({ length: month.repos }, (_, repo) => ({
 					repoDid: `did:plc:repo-${monthsAgo}-${repo}`,
