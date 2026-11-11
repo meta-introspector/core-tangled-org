@@ -596,7 +596,7 @@ pub struct SocialConfig {
 
 #[derive(Debug, Config)]
 pub struct MigrateConfig {
-    /// How many repos `knot migrate warm-up` builds concurrently.
+    /// How many repos the startup migration converts concurrently.
     #[config(env = "KNOT_MIGRATE_WIDTH", default = 4)]
     pub width: u32,
 }

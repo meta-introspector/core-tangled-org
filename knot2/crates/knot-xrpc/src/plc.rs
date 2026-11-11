@@ -166,17 +166,6 @@ pub fn deleted_dids(meta: &Repo) -> Result<BTreeSet<RepoDid>, XrpcError> {
         .map_err(|_| XrpcError::internal("Deletion tombstone has a did that won't parse"))
 }
 
-pub fn deleted_accounts(meta: &Repo) -> Result<Vec<(RepoDid, UnixMicros)>, XrpcError> {
-    load::<Vec<DeletedAccount>>(meta, &deleted_ref())?
-        .unwrap_or_default()
-        .into_iter()
-        .map(|account| {
-            RepoDid::new(account.did).map(|did| (did, UnixMicros::new(account.deleted_at_micros)))
-        })
-        .collect::<Result<_, _>>()
-        .map_err(|_| XrpcError::internal("Deletion tombstone has a did that won't parse"))
-}
-
 pub(crate) async fn with_meta<T, Q>(
     state: &XrpcState<impl HttpTransport, impl Clock>,
     query: Q,

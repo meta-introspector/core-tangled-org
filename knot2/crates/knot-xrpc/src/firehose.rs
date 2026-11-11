@@ -16,8 +16,7 @@ use knot_acl::{ReadGrant, Repos};
 use knot_events::{
     BatchEnd, EventCursor, EventLog, LogReader, ReplayBounds, ReplayBytes, ReplayEvents, Replayed,
 };
-use knot_git::{GitError, RefUpdate, Repo};
-use knot_index::{Index, PublicRepo, Resolved};
+use knot_git::{RefUpdate, Repo};
 use knot_record::chain::{self, CommitChunk, Emit, MAX_COMMIT_BLOCKS_BYTES, Op, blocks_bytes};
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
@@ -30,11 +29,9 @@ use crate::XrpcState;
 use crate::error::XrpcError;
 use crate::notify::{NotifyQueue, WriteNotice};
 use crate::out::datetime_of;
-use Source::{Chains, Ring};
+use Source::{Logged, Ring};
 
 const DRAIN_BATCH: usize = 100;
-const MAX_REPLAY_INDEX_FRAMES: usize = 100_000;
-const META_REPLAY_SHARE: usize = MAX_REPLAY_INDEX_FRAMES / 2;
 const DRAIN_BYTES: usize = 4 << 20;
 const KEEPALIVE: Duration = Duration::from_secs(30);
 const WRITE_DEADLINE: Duration = Duration::from_secs(10);
@@ -396,19 +393,6 @@ fn publish_deleted<C: Clock>(log: &EventLog<C>, did: &RepoDid, now: UnixSeconds)
         Some(crate::plc::STATUS_DELETED),
         now,
     );
-}
-
-pub(crate) fn account_deleted_frame(did: &RepoDid, deleted_at: UnixMicros) -> Bytes {
-    frame(
-        FrameKind::Account,
-        &AccountMessage {
-            seq: deleted_at,
-            did: did.clone(),
-            time: datetime_of(deleted_at.seconds()),
-            active: false,
-            status: Some(crate::plc::STATUS_DELETED),
-        },
-    )
 }
 
 fn publish_sync<C: Clock>(
@@ -822,25 +806,15 @@ pub(crate) async fn subscribe_repos<H: HttpTransport, C: Clock>(
             close_with(socket, rejection).await;
         });
     }
-    let hosted = match (asked_seq, state.index.public_repos()) {
-        (None, _) => Vec::new(),
-        (Some(_), Resolved::Ready(public)) => public,
-        (Some(_), Resolved::Warming) => return crate::reads::warming().into_response(),
-    };
-    let (knot, repos, log) = (
-        state.knot_did.clone(),
-        state.repos.clone(),
-        Arc::clone(&state.firehose),
-    );
+    let log = Arc::clone(&state.firehose);
     let frame_log = log.frame_log().map(Path::to_owned);
     upgrade.on_upgrade(move |socket| async move {
         let _permit = permit;
         let (cursor, replay, opening) = match asked_seq {
             None => (current, ReplayFeed::empty(), Vec::new()),
             Some(asked_cursor) => {
-                let replay = tokio::task::spawn_blocking({
-                    let (knot, repos, hosted) = (knot.clone(), repos.clone(), hosted.clone());
-                    move || replay_index(knot, repos, &hosted, frame_log.as_deref(), asked_cursor)
+                let replay = tokio::task::spawn_blocking(move || {
+                    replay_index(frame_log.as_deref(), asked_cursor)
                 })
                 .await
                 .unwrap_or_else(|error| {
@@ -851,36 +825,26 @@ pub(crate) async fn subscribe_repos<H: HttpTransport, C: Clock>(
                     ReplayFeed::empty()
                 });
                 let mut opening = Vec::new();
-                if replay.capped {
+                if replay.outdated {
                     opening.push(vec![Message::Binary(info_frame(
                         InfoCode::OutdatedCursor,
-                        "the replay index keeps a bounded number of frames, and this cursor reached below them; replay starts at the oldest frame kept",
+                        "this cursor reaches below the oldest frame this knot keeps; replay starts at the oldest frame kept",
                     ))]);
                 }
                 if log.lost_before(EventCursor::of_micros(asked_cursor)) {
                     opening.push(vec![Message::Binary(info_frame(
                         InfoCode::AgedNonCommitCursor,
-                        "non-commit events this cursor asked for have left the replay window; every commit still replays from the durable chains",
+                        "non-commit events this cursor asked for have left the replay window; every frame still replays from the frame log",
                     ))]);
                 }
-                let cursor = replay
-                    .first_seq()
-                    .map_or(asked_cursor, |oldest| oldest.prev().max(asked_cursor));
-                (cursor, replay, opening)
+                (asked_cursor, replay, opening)
             }
         };
         stream(socket, log, cursor, replay, opening).await;
     })
 }
 
-fn replay_index(
-    knot: KnotId,
-    repos: Repos,
-    hosted: &[PublicRepo],
-    frame_log: Option<&Path>,
-    cursor: UnixMicros,
-) -> ReplayFeed {
-    let opener = Opener { knot, repos };
+fn replay_index(frame_log: Option<&Path>, cursor: UnixMicros) -> ReplayFeed {
     let mut feed = ReplayFeed::empty();
     let sought = frame_log.and_then(|dir| {
         LogReader::seek(dir, cursor).unwrap_or_else(|error| {
@@ -888,146 +852,28 @@ fn replay_index(
             None
         })
     });
-    let logged_from = sought.as_ref().map(|(_, first)| *first);
-    feed.reader = sought.map(|(reader, _)| reader);
-    if logged_from.is_some_and(|first| cursor >= first) {
-        return feed;
+    if let Some((reader, first)) = sought {
+        feed.outdated = cursor > UnixMicros::new(0) && cursor < first;
+        feed.reader = Some(reader);
     }
-    match opener.open(&ReplaySource::Meta) {
-        Ok(meta) => {
-            feed.sources.push(ReplaySource::Meta);
-            index_repo(&mut feed, 0, &meta, cursor, META_REPLAY_SHARE);
-            match crate::plc::deleted_accounts(&meta) {
-                Ok(accounts) => accounts.into_iter().for_each(|(did, micros)| {
-                    if micros > cursor {
-                        feed.index.push_back(IndexEntry::Synthesized {
-                            micros,
-                            frame: account_deleted_frame(&did, micros),
-                        });
-                    }
-                }),
-                Err(error) => {
-                    tracing::warn!(%error, "deletion tombstones wouldn't read, so deleted repos stay unannounced on replay")
-                }
-            }
-        }
-        Err(error) => {
-            tracing::warn!(%error, "the meta repo wouldn't open, so its commits stay unreplayed")
-        }
-    }
-    for public in hosted {
-        let source = ReplaySource::Repo(public.clone());
-        match opener.open(&source) {
-            Ok(repo) => {
-                let slot = feed.sources.len();
-                feed.sources.push(source);
-                index_repo(&mut feed, slot, &repo, cursor, MAX_REPLAY_INDEX_FRAMES);
-            }
-            Err(error) => {
-                tracing::warn!(repo = public.repo().as_str(), %error, "a repo wouldn't open, so its commits stay unreplayed")
-            }
-        }
-    }
-    let mut index: Vec<IndexEntry> = feed.index.into();
-    index.retain(|entry| logged_from.is_none_or(|first| entry.micros() < first));
-    index.sort_unstable_by_key(IndexEntry::micros);
-    feed.index = index.into();
-    feed.opener = Some(opener);
     feed
 }
 
-fn index_repo(feed: &mut ReplayFeed, slot: usize, repo: &Repo, cursor: UnixMicros, cap: usize) {
-    match chain::tip(repo) {
-        Ok(Some(tip)) => {
-            if UnixMicros::new(tip.rev.timestamp()) > cursor {
-                let budget = cap.saturating_sub(feed.index.len());
-                let walked = chain::framed_revs(repo, tip.git, cursor, budget);
-                feed.capped |= walked.end == chain::TraversalEnd::Limited;
-                feed.index
-                    .extend(walked.found.into_iter().map(|(micros, oid)| {
-                        IndexEntry::Chain(FrameAt {
-                            micros,
-                            repo: slot,
-                            oid,
-                        })
-                    }));
-            }
-        }
-        Ok(None) => {}
-        Err(error) => {
-            tracing::warn!(%error, "a chain wouldn't open, so its commits stay unreplayed")
-        }
-    }
-}
-
-#[derive(Clone)]
-struct FrameAt {
-    micros: UnixMicros,
-    repo: usize,
-    oid: Oid,
-}
-
-#[derive(Clone)]
-enum IndexEntry {
-    Chain(FrameAt),
-    Synthesized { micros: UnixMicros, frame: Bytes },
-}
-
-impl IndexEntry {
-    fn micros(&self) -> UnixMicros {
-        match self {
-            Self::Chain(at) => at.micros,
-            Self::Synthesized { micros, .. } => *micros,
-        }
-    }
-}
-
-#[derive(Clone)]
-enum ReplaySource {
-    Meta,
-    Repo(PublicRepo),
-}
-
-#[derive(Clone)]
-struct Opener {
-    knot: KnotId,
-    repos: Repos,
-}
-
-impl Opener {
-    fn open(&self, source: &ReplaySource) -> Result<Repo, GitError> {
-        match source {
-            ReplaySource::Meta => self.repos.open_meta(&self.knot),
-            ReplaySource::Repo(public) => self.repos.open_public(public),
-        }
-    }
-}
-
 struct ReplayFeed {
-    opener: Option<Opener>,
-    sources: Vec<ReplaySource>,
-    index: VecDeque<IndexEntry>,
     reader: Option<LogReader>,
     buffer: VecDeque<(UnixMicros, Bytes)>,
-    capped: bool,
+    outdated: bool,
     poisoned: bool,
 }
 
 impl ReplayFeed {
     fn empty() -> Self {
         Self {
-            opener: None,
-            sources: Vec::new(),
-            index: VecDeque::new(),
             reader: None,
             buffer: VecDeque::new(),
-            capped: false,
+            outdated: false,
             poisoned: false,
         }
-    }
-
-    fn first_seq(&self) -> Option<UnixMicros> {
-        self.index.front().map(IndexEntry::micros)
     }
 
     fn peek(&self) -> Option<&(UnixMicros, Bytes)> {
@@ -1039,106 +885,14 @@ impl ReplayFeed {
     }
 
     fn needs_fetch(&self) -> bool {
-        self.buffer.is_empty() && (!self.index.is_empty() || self.reader.is_some())
+        self.buffer.is_empty() && self.reader.is_some()
     }
 
     fn exhausted(&self) -> bool {
-        self.buffer.is_empty() && self.index.is_empty() && self.reader.is_none()
+        self.buffer.is_empty() && self.reader.is_none()
     }
 
     async fn fetch(&mut self) {
-        if self.index.is_empty() {
-            return self.fetch_logged().await;
-        }
-        let mut taken = Vec::new();
-        while taken.len() < DRAIN_BATCH {
-            match self.index.pop_front() {
-                Some(at) => taken.push(at),
-                None => break,
-            }
-        }
-        let Some(opener) = self.opener.clone().filter(|_| !taken.is_empty()) else {
-            return;
-        };
-        let sources = self.sources.clone();
-        let fetched = tokio::task::spawn_blocking(move || {
-            let mut slots = taken
-                .iter()
-                .filter_map(|entry| match entry {
-                    IndexEntry::Chain(at) => Some(at.repo),
-                    IndexEntry::Synthesized { .. } => None,
-                })
-                .collect::<Vec<_>>();
-            slots.sort_unstable();
-            slots.dedup();
-            let opened = slots
-                .into_iter()
-                .filter_map(|slot| match opener.open(&sources[slot]) {
-                    Ok(repo) => Some((slot, repo)),
-                    Err(error) => {
-                        tracing::warn!(%error, "a repo wouldn't reopen for replay");
-                        None
-                    }
-                })
-                .collect::<Vec<_>>();
-            let mut loaded = Vec::new();
-            let mut spent = 0usize;
-            let mut split = taken.len();
-            let mut failed = false;
-            for (position, at) in taken.iter().enumerate() {
-                if spent > DRAIN_BYTES && !loaded.is_empty() {
-                    split = position;
-                    break;
-                }
-                let (micros, frame) = match at {
-                    IndexEntry::Synthesized { micros, frame } => (*micros, frame.clone()),
-                    IndexEntry::Chain(chain_at) => {
-                        let read = opened
-                            .iter()
-                            .find(|(slot, _)| *slot == chain_at.repo)
-                            .map(|(_, repo)| chain::frame_blob(repo, chain_at.oid));
-                        match read {
-                            Some(Ok(Some(frame))) => {
-                                spent += frame.len();
-                                loaded.push((chain_at.micros, frame));
-                                continue;
-                            }
-                            Some(Ok(None)) => {
-                                tracing::error!(seq = chain_at.micros.get(), "a promised commit frame is gone from its chain");
-                            }
-                            Some(Err(error)) => {
-                                tracing::error!(seq = chain_at.micros.get(), %error, "a stored frame wouldn't read back");
-                            }
-                            None => {
-                                tracing::error!(seq = chain_at.micros.get(), "a repo wouldn't reopen for its promised frame");
-                            }
-                        }
-                        split = position;
-                        failed = true;
-                        break;
-                    }
-                };
-                loaded.push((micros, frame));
-            }
-            (loaded, taken.split_off(split), failed)
-        })
-        .await;
-        match fetched {
-            Ok((loaded, rest, failed)) => {
-                self.buffer.extend(loaded);
-                self.poisoned |= failed;
-                for at in rest.into_iter().rev() {
-                    self.index.push_front(at);
-                }
-            }
-            Err(error) => {
-                tracing::error!(%error, "the replay fetch wouldn't run; ending the replay");
-                self.poisoned = true;
-            }
-        }
-    }
-
-    async fn fetch_logged(&mut self) {
         let Some(mut reader) = self.reader.take() else {
             return;
         };
@@ -1281,12 +1035,12 @@ fn pump<C: Clock>(
                 let peeked = if held { None } else { state.replay.peek() };
                 let next = match (peeked, state.ring.front()) {
                     (Some((micros, _)), Some((ring_micros, _))) if *ring_micros <= *micros => Ring,
-                    (Some(_), _) => Chains,
+                    (Some(_), _) => Logged,
                     (None, Some(_)) => Ring,
                     (None, None) => break,
                 };
                 let (micros, message) = match next {
-                    Chains => {
+                    Logged => {
                         let (micros, frame) = state.replay.pop().expect("peeked a replay frame");
                         (micros, Message::Binary(frame))
                     }
@@ -1340,7 +1094,7 @@ fn pump<C: Clock>(
 }
 
 enum Source {
-    Chains,
+    Logged,
     Ring,
 }
 
@@ -1368,42 +1122,59 @@ fn seq_ref() -> RefName {
     RefName::new(SEQ_REF).expect("the seq ref name is a valid ref name")
 }
 
-// a private write never gets a seq, and its time on the floor would show when it happened
-pub fn boot_floor(meta: &Repo, repos: &Repos, index: &Index) -> Option<UnixMicros> {
-    let Resolved::Ready(public) = index.public_repos() else {
-        return None;
-    };
-    let public: Vec<RepoDid> = public.iter().map(|repo| repo.repo().clone()).collect();
-    Some(replay_floor(meta, repos, &public))
+pub fn replay_floor(meta: &Repo) -> UnixMicros {
+    read_seq(meta).unwrap_or_else(|error| {
+        tracing::warn!(%error, "the seq floor wouldn't read, so the firehose starts at the frame log");
+        UnixMicros::new(0)
+    })
 }
 
-fn replay_floor(meta: &Repo, repos: &Repos, hosted: &[RepoDid]) -> UnixMicros {
-    let mut floor = read_seq(meta).unwrap_or_else(|error| {
-        tracing::warn!(%error, "the seq floor wouldn't read, so the firehose starts at the chains");
-        UnixMicros::new(0)
-    });
-    if let Ok(Some((_, rev))) = crate::atproto::chain_store(meta).signed_tip() {
-        floor = floor.max(UnixMicros::new(rev.timestamp()));
-    }
-    for did in hosted {
-        match repos.open(&ReadGrant::internal(did.clone())) {
-            Ok(repo) => match crate::atproto::chain_store(&repo).signed_tip() {
-                Ok(Some((_, rev))) => floor = floor.max(UnixMicros::new(rev.timestamp())),
-                Ok(None) => {}
-                Err(error) => tracing::warn!(
-                    repo = did.as_str(),
-                    %error,
-                    "a chain wouldn't open for the seq floor, so its revs sit below it"
-                ),
-            },
-            Err(error) => tracing::warn!(
-                repo = did.as_str(),
-                %error,
-                "a repo wouldn't open for the seq floor, so its revs sit below it"
-            ),
+pub async fn announce_tips<H: HttpTransport, C: Clock>(
+    state: Arc<XrpcState<H, C>>,
+    repos: Vec<RepoDid>,
+    shutdown: tokio_util::sync::CancellationToken,
+) {
+    let mut pace = tokio::time::interval(Duration::from_millis(20));
+    for did in repos {
+        tokio::select! {
+            _ = pace.tick() => {}
+            () = shutdown.cancelled() => return,
+        }
+        let (repos, knot) = (state.repos.clone(), state.knot_did.clone());
+        let opened = did.clone();
+        let is_meta = did == state.knot_repo;
+        let tip = tokio::task::spawn_blocking(move || -> Result<_, String> {
+            let repo = if is_meta {
+                repos.open_meta(&knot)
+            } else {
+                repos.open(&ReadGrant::internal(opened))
+            }
+            .map_err(|error| error.to_string())?;
+            let store = crate::atproto::chain_store(&repo);
+            let Some(tip) = store.tip().map_err(|error| error.to_string())? else {
+                return Ok(None);
+            };
+            let bytes = store
+                .signed_commit_bytes(tip)
+                .map_err(|error| error.to_string())?;
+            let rev = jacquard_repo::commit::Commit::<String>::from_cbor(&bytes)
+                .map_err(|error| error.to_string())?
+                .rev()
+                .clone();
+            Ok(Some((rev, bytes)))
+        })
+        .await;
+        match tip {
+            Ok(Ok(Some((rev, bytes)))) => {
+                feed_of(&state, &did).publish_sync(&did, &rev, &bytes, state.now())
+            }
+            Ok(Ok(None)) => {}
+            Ok(Err(error)) => {
+                tracing::warn!(repo = %did, %error, "a repo's tip wouldn't read, so its #sync stays unsent")
+            }
+            Err(error) => tracing::warn!(repo = %did, %error, "a repo's #sync task died"),
         }
     }
-    floor
 }
 
 pub fn persist_seq<C: Clock>(log: &EventLog<C>, repos: &Repos, knot: &KnotId) {
@@ -1467,7 +1238,6 @@ fn read_seq(meta: &Repo) -> Result<UnixMicros, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use jacquard_common::types::tid::Ticker;
     use knot_runtime::ManualClock;
 
     const DID: &str = "did:web:knot.example";
@@ -1597,11 +1367,6 @@ mod tests {
         .expect("a frame arrives within the timeout")
     }
 
-    fn binary_quiet(seen: &[Message]) -> bool {
-        seen.iter()
-            .all(|message| !matches!(message, Message::Binary(_)))
-    }
-
     #[test]
     fn an_emitted_chunk_frames_with_the_rev_itself_as_the_seq() {
         let (_dir, _layout, _did, repo, signer) = rig();
@@ -1647,12 +1412,6 @@ mod tests {
         assert_eq!(payload.ops[0].path, format!("{COLLECTION}/record0"));
         assert_eq!(payload.ops[0].cid, chunks[0].ops[0].cid());
         assert!(!payload.rebase && !payload.too_big);
-        let tip = chain::tip(&repo).unwrap().unwrap();
-        assert_eq!(
-            chain::frame_blob(&repo, tip.git).unwrap().as_deref(),
-            Some(&event.frame[..]),
-            "the chain stores the same bytes the ring serves"
-        );
     }
 
     #[test]
@@ -1715,7 +1474,7 @@ mod tests {
             );
         }
         drop(first);
-        let floor = replay_floor(&meta, &repos, std::slice::from_ref(&did));
+        let floor = replay_floor(&meta);
         assert!(
             floor.get() >= chain::tip(&repo).unwrap().unwrap().rev.timestamp(),
             "the floor covers every rev the chains hold"
@@ -1755,108 +1514,6 @@ mod tests {
         assert!(
             last.created.micros().get() > floor.get(),
             "no seq is ever reissued, not even under a backward clock"
-        );
-    }
-
-    #[tokio::test]
-    async fn a_pending_reservation_gates_chain_frames_behind_it() {
-        let (_dir, layout, did, repo, signer) = rig();
-        let did = &did;
-        let log = Arc::new(log());
-        let beneath = log.reserve();
-        let reserved = std::thread::scope(|scope| {
-            let log = log.as_ref();
-            scope
-                .spawn(move || {
-                    let mut emit = FirehoseEmit::new(log, did, UnixSeconds::new(1));
-                    futures::executor::block_on(chain::materialize(
-                        &repo,
-                        did,
-                        &chain::in_tree(records(1)),
-                        &signer,
-                        &mut emit,
-                        UnixSeconds::new(1),
-                    ))
-                    .unwrap();
-                    std::mem::take(&mut emit.reserved)
-                })
-                .join()
-                .unwrap()
-        });
-        let replay = replay_index(
-            knot_types::KnotId::new("did:web:knot.test").unwrap(),
-            Repos::new(layout),
-            std::slice::from_ref(&PublicRepo::assumed(did.clone())),
-            None,
-            UnixMicros::new(0),
-        );
-        let mut pumped = Box::pin(pump(
-            Arc::clone(&log),
-            UnixMicros::new(0),
-            replay,
-            log.subscribe(),
-        ));
-        assert!(
-            binary_quiet(&drained(&mut pumped, 300).await),
-            "no frame crosses the horizon while a reservation beneath it is pending"
-        );
-        fulfill_identity(beneath, did, UnixSeconds::new(1));
-        assert_eq!(header_t(&next_binary(&mut pumped).await), "#identity");
-        assert!(
-            binary_quiet(&drained(&mut pumped, 300).await),
-            "the commit stays behind its own pending reservation"
-        );
-        drop(reserved);
-        assert_eq!(header_t(&next_binary(&mut pumped).await), "#commit");
-    }
-
-    #[tokio::test]
-    async fn a_lost_stored_frame_ends_the_replay_without_serving_its_seq() {
-        let (_dir, layout, rigged, repo, signer) = rig();
-        let path = repo.path().to_path_buf();
-        tokio::task::spawn_blocking(move || {
-            futures::executor::block_on(chain::materialize(
-                &Repo::open(&path).unwrap(),
-                &did(),
-                &chain::in_tree(records(1)),
-                &signer,
-                &mut Ticker::new(),
-                UnixSeconds::new(1),
-            ))
-            .unwrap();
-        })
-        .await
-        .unwrap();
-        let tip = chain::tip(&repo).unwrap().unwrap();
-        assert!(
-            chain::unframed_tip(&repo).unwrap().is_some(),
-            "the ticker write leaves an unframed tip"
-        );
-        let mut feed = ReplayFeed {
-            opener: Some(Opener {
-                knot: knot_types::KnotId::new("did:web:knot.test").unwrap(),
-                repos: Repos::new(layout),
-            }),
-            sources: vec![ReplaySource::Repo(PublicRepo::assumed(rigged))],
-            index: VecDeque::from([IndexEntry::Chain(FrameAt {
-                micros: UnixMicros::new(tip.rev.timestamp()),
-                repo: 0,
-                oid: tip.git,
-            })]),
-            reader: None,
-            buffer: VecDeque::new(),
-            capped: false,
-            poisoned: false,
-        };
-        feed.fetch().await;
-        assert!(feed.poisoned, "an unreadable frame poisons the feed");
-        assert!(
-            feed.pop().is_none(),
-            "no frame answers at a seq whose stored commit wouldn't read"
-        );
-        assert!(
-            !feed.index.is_empty(),
-            "the unread frame stays queued for the consumer's next attempt"
         );
     }
 
@@ -1921,56 +1578,17 @@ mod tests {
         assert_eq!(header_t(&next_binary(&mut pumped).await), "#account");
     }
 
-    #[tokio::test]
-    async fn a_cursor_below_the_frame_log_replays_the_chains_then_the_log() {
-        let (dir, layout, did, repo, signer) = rig();
-        let unlogged = log();
-        let mut emit = FirehoseEmit::new(&unlogged, &did, UnixSeconds::new(1));
-        chain::materialize(
-            &repo,
-            &did,
-            &chain::in_tree(records(1)),
-            &signer,
-            &mut emit,
-            UnixSeconds::new(1),
-        )
-        .await
-        .unwrap();
-        emit.finish().unwrap();
-        let frames = dir.path().join("firehose");
-        let logged = Arc::new(
-            log()
-                .with_frame_log(&frames)
-                .unwrap()
-                .with_boot_floor(unlogged.last_issued()),
-        );
-        fulfill_account(logged.reserve(), &did, true, None, UnixSeconds::new(2));
-        let replay = replay_index(
-            knot_types::KnotId::new("did:web:knot.test").unwrap(),
-            Repos::new(layout),
-            std::slice::from_ref(&PublicRepo::assumed(did.clone())),
-            Some(&frames),
-            UnixMicros::new(0),
-        );
-        let mut pumped = Box::pin(pump(
-            Arc::clone(&logged),
-            UnixMicros::new(0),
-            replay,
-            logged.subscribe(),
-        ));
-        let replayed: Vec<String> = drained(&mut pumped, 300)
-            .await
-            .iter()
-            .filter_map(|message| match message {
-                Message::Binary(frame) => Some(header_t(frame)),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(
-            replayed,
-            ["#commit", "#account"],
-            "the chain frame below the log, then the logged frame once"
-        );
+    #[test]
+    fn a_cursor_below_the_frame_log_is_outdated() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = log().with_frame_log(dir.path()).unwrap();
+        fulfill_account(log.reserve(), &did(), true, None, UnixSeconds::new(1));
+        let first = log.last_issued();
+        let below = replay_index(Some(dir.path()), UnixMicros::new(1));
+        assert!(below.outdated && below.reader.is_some());
+        assert!(!replay_index(Some(dir.path()), UnixMicros::new(0)).outdated);
+        let at = replay_index(Some(dir.path()), first);
+        assert!(!at.outdated && at.reader.is_some());
     }
 
     #[test]

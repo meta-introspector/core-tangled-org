@@ -147,7 +147,7 @@ async fn a_push_stores_the_refs_snapshot_the_knot_serves_over_com_atproto() {
     );
     assert!(
         kinds.contains(&"#sync"),
-        "a chain born from this push closes with #sync"
+        "the chain the repo was created with closes with #sync"
     );
 
     sh_git(work.path(), &["branch", "feature"]);

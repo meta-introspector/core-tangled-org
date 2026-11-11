@@ -10,7 +10,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 use knot_git::Repo;
 use knot_record::chain;
-use knot_types::{RepoDid, UnixMicros, UnixSeconds};
+use knot_types::{RepoDid, UnixSeconds};
 
 use common::{
     World, collaborator_collection, commit_file, create_ticket, grant_body, http_push, nsid, owner,
@@ -150,11 +150,18 @@ fn frames_of(repo: &Repo) -> Vec<Vec<u8>> {
     let Some(tip) = chain::tip(repo).unwrap() else {
         return Vec::new();
     };
-    chain::frames_after(repo, tip.git, UnixMicros::new(0), usize::MAX)
-        .found
-        .into_iter()
-        .map(|(_, frame)| frame.to_vec())
-        .collect()
+    let git = repo.git();
+    let mut frames = Vec::new();
+    let mut next = Some(tip.git.object_id().to_owned());
+    while let Some(oid) = next {
+        let commit = git.find_object(oid).unwrap().try_into_commit().unwrap();
+        next = commit.parent_ids().next().map(|parent| parent.detach());
+        if let Some(entry) = commit.tree().unwrap().find_entry(chain::FRAME_BLOB) {
+            frames.push(entry.object().unwrap().data.clone());
+        }
+    }
+    frames.reverse();
+    frames
 }
 
 async fn chain_cids(world: &World, did: &RepoDid) -> BTreeSet<Vec<u8>> {
@@ -451,7 +458,7 @@ async fn a_restart_floors_the_firehose_seq_at_public_writes_only() {
     assert!(tip(&private) > tip(&public));
 
     let meta = world.state.repos.open_meta(&world.state.knot_did).unwrap();
-    let floor = knot_xrpc::firehose_floor(&meta, &world.state.repos, &world.state.index).unwrap();
+    let floor = knot_xrpc::firehose_floor(&meta);
     assert!(
         floor.get() < tip(&private),
         "the floor {} shows the private write at {}",

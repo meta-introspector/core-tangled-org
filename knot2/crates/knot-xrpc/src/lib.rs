@@ -43,7 +43,9 @@ mod tests;
 
 pub use blobs::RepoAttachments;
 pub use error::XrpcError;
-pub use firehose::{Feed, boot_floor as firehose_floor, feed_of, persist_seq, publish_commit};
+pub use firehose::{
+    Feed, announce_tips, feed_of, persist_seq, publish_commit, replay_floor as firehose_floor,
+};
 pub use gitauth::read_authenticator;
 pub use invite_codes::InviteCodes;
 pub use knot_pack::MaxWireBytes;
