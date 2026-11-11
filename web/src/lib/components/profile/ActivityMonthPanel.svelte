@@ -142,7 +142,7 @@
 						</span>
 					</span>
 					{#if repo.description}
-						<p class="text-foreground-muted">
+						<p dir="auto" class="wrap-break-word text-foreground-muted">
 							{repo.description}
 						</p>
 					{/if}
@@ -199,7 +199,9 @@
 											class="size-3.5 shrink-0 text-foreground-muted"
 											aria-hidden="true"
 										/>
-										<span class="min-w-0 truncate">{commit.subject}</span>
+										<span dir="auto" class="min-w-0 truncate"
+											>{commit.subject}</span
+										>
 										<span class="shrink-0 font-mono text-foreground-muted"
 											>{commit.sha.slice(0, 4)}<span class="max-sm:hidden"
 												>{commit.sha.slice(4, 8)}</span

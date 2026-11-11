@@ -64,7 +64,7 @@
 		<div class="flex flex-col gap-xs">
 			<p class="flex items-start gap-xs font-medium text-foreground-default">
 				<badge.Icon class="mt-0.5 size-4 shrink-0 {badge.color}" aria-hidden="true" />
-				<span class="min-w-0 wrap-break-word">{ticket.title}</span>
+				<span dir="auto" class="min-w-0 wrap-break-word">{ticket.title}</span>
 			</p>
 			<p class="flex items-center gap-xs typography-paragraph-small text-foreground-muted">
 				<span class="flex min-w-0 items-center gap-2xs">
@@ -111,6 +111,6 @@
 		class="flex min-h-0 min-w-0 justify-start gap-xs px-xs py-2xs text-foreground-default"
 	>
 		<badge.Icon class="size-3.5 shrink-0 {badge.color}" aria-hidden="true" />
-		<span class="min-w-0 truncate">{ticket.title}</span>
+		<span dir="auto" class="min-w-0 truncate">{ticket.title}</span>
 	</Button>
 </Hovercard>
