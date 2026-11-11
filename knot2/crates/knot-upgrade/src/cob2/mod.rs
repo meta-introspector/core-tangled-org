@@ -1,6 +1,5 @@
 mod import;
 mod legacy;
-mod tombstone;
 
 use std::collections::BTreeMap;
 
@@ -14,8 +13,6 @@ use knot_git::{RefUpdate, Repo};
 use knot_runtime::K256Signer;
 use knot_types::{Oid, RecordAddress, RefName};
 use serde::{Deserialize, Serialize};
-
-pub use tombstone::is_tombstone;
 
 use crate::{Failure, Migration, Outcome, Target};
 

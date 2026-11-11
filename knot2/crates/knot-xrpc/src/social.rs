@@ -1715,21 +1715,15 @@ fn require_label_defs<H: HttpTransport, C: Clock>(
     tokens.iter().try_for_each(|token| {
         let key = token.key();
         let address = RecordAddress::new(label_def_collection(), RecordRkey::composed(key.clone()));
-        let object = ready(
-            ledger.state.index.social_object_at(ledger.repo, &address),
-            "social",
-        )?
-        .ok_or_else(|| {
-            XrpcError::invalid_request(format!(
+        match record_at(ledger, &address)? {
+            None => Err(XrpcError::invalid_request(format!(
                 "tangledLabels cites {key}, which isn't a label def on this repository"
-            ))
-        })?;
-        serving_object(ledger.git, &address, object)?.ok_or_else(|| {
-            XrpcError::invalid_request(format!(
+            ))),
+            Some(body) if body.is_tombstone() => Err(XrpcError::invalid_request(format!(
                 "tangledLabels cites {key}, whose label def was deleted"
-            ))
-        })?;
-        Ok(())
+            ))),
+            Some(_) => Ok(()),
+        }
     })
 }
 
@@ -1908,9 +1902,7 @@ fn standing_version<H: HttpTransport, C: Clock>(
     reference: &CommentRef,
     what: &'static str,
 ) -> Result<(), XrpcError> {
-    let serving = live_record_at(ledger, reference.address())?
-        .version()
-        .ok_or_else(|| XrpcError::internal(format!("The current {what} is missing its version")))?;
+    let serving = require_record_at(ledger, reference.address())?.cid();
     if serving != reference.cid() {
         return Err(XrpcError::invalid_request(format!(
             "The {what}'s strongRef CID is {}, but the record at {} now has version {serving}",
@@ -1970,9 +1962,7 @@ async fn reaction_open<H: HttpTransport, C: Clock>(
                 .ok_or_else(|| {
                     XrpcError::internal("The matching reaction is missing its address")
                 })?;
-                let version = live_record_at(ledger, &address)?.version().ok_or_else(|| {
-                    XrpcError::internal("The matching reaction should have a version and doesn't")
-                })?;
+                let version = require_record_at(ledger, &address)?.cid();
                 return Ok(Some(wrote(ledger.repo, &address, version, &ledger.head()?)));
             }
             Ok(None)
@@ -2036,22 +2026,53 @@ fn describe(reply: Option<&CommentRef>, repo: &RepoDid) -> String {
     )
 }
 
-fn live_record_at<H: HttpTransport, C: Clock>(
+fn record_at<H: HttpTransport, C: Clock>(
     ledger: &Ledger<'_, H, C>,
     address: &RecordAddress,
-) -> Result<SocialObject, XrpcError> {
-    let object = ready(
+) -> Result<Option<RecordBody>, XrpcError> {
+    let Some(object) = ready(
         ledger.state.index.social_object_at(ledger.repo, address),
         "social",
     )?
+    else {
+        return Ok(None);
+    };
+    let Some(live) = state_at(ledger.git, address, object)?.0.object().cloned() else {
+        return Ok(None);
+    };
+    let Some(version) = live.version() else {
+        return Ok(Some(RecordBody::tombstone(Some(live.editor()))));
+    };
+    let store = CobStore::new(ledger.git);
+    tree_body(
+        &store,
+        &collection_type(address.collection()),
+        object,
+        version,
+    )?
+    .map(Some)
     .ok_or_else(|| {
-        XrpcError::invalid_request(format!(
-            "{} isn't a record on this knot",
+        XrpcError::internal(format!(
+            "the record at {} is missing body {version}",
             address.at_uri(ledger.repo)
         ))
-    })?;
-    serving_object(ledger.git, address, object)?
-        .ok_or_else(|| deleted(ledger, address, XrpcError::invalid_request))
+    })
+}
+
+fn require_record_at<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    address: &RecordAddress,
+) -> Result<RecordBody, XrpcError> {
+    match record_at(ledger, address)? {
+        None => Err(XrpcError::invalid_request(format!(
+            "{} isn't a record on this knot",
+            address.at_uri(ledger.repo)
+        ))),
+        Some(body) if body.is_tombstone() => {
+            Err(deleted(ledger, address, XrpcError::invalid_request))
+        }
+        Some(body) => Ok(body),
+    }
 }
 
 fn deleted<H: HttpTransport, C: Clock>(
@@ -2609,21 +2630,17 @@ async fn label_def_open<H: HttpTransport, C: Clock>(
         None,
         record,
         LabelDef,
-        move |ledger, _| match object_at(ledger.state, ledger.repo, &address) {
-            Ok(object) => match serving_object(ledger.git, &address, object) {
-                Ok(Some(_)) => Err(XrpcError::conflict(format!(
-                    "a label def already stands at {}",
-                    address.at_uri(ledger.repo)
-                ))),
-                Ok(None) => Err(XrpcError::conflict(format!(
-                    "a label def was erased at {}, and an erased def's slug stays \
-                     retired while the versions stay in the change graph",
-                    address.at_uri(ledger.repo)
-                ))),
-                Err(interrupted) => Err(interrupted),
-            },
-            Err(missing) if missing.status() == http::StatusCode::NOT_FOUND => Ok(None),
-            Err(other) => Err(other),
+        move |ledger, _| match record_at(ledger, &address)? {
+            None => Ok(None),
+            Some(body) if body.is_tombstone() => Err(XrpcError::conflict(format!(
+                "a label def was erased at {}, and an erased def's slug stays \
+                 retired while the versions stay in the change graph",
+                address.at_uri(ledger.repo)
+            ))),
+            Some(_) => Err(XrpcError::conflict(format!(
+                "a label def already stands at {}",
+                address.at_uri(ledger.repo)
+            ))),
         },
     )
     .await
@@ -3044,20 +3061,6 @@ fn pinned<H: HttpTransport, C: Clock>(
         .ok();
 }
 
-fn require_ticket<H: HttpTransport, C: Clock>(
-    ledger: &Ledger<'_, H, C>,
-    ticket_address: &RecordAddress,
-) -> Result<SocialObject, XrpcError> {
-    let ticket = live_record_at(ledger, ticket_address)?;
-    if ticket.parent().is_some() {
-        return Err(XrpcError::invalid_request(format!(
-            "a patch's ticket must be a top-level ticket, and {} isn't",
-            ticket_address.at_uri(ledger.repo)
-        )));
-    }
-    Ok(ticket)
-}
-
 async fn open_patch<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     session: Session,
@@ -3088,41 +3091,35 @@ async fn open_patch<H: HttpTransport, C: Clock>(
         Some(ticket_address.clone()),
         record,
         Patch,
-        move |ledger, _cx| match object_at(ledger.state, ledger.repo, &address) {
-            Ok(object) => match serving_object(ledger.git, &address, object) {
-                Ok(Some(live)) => {
-                    let serving = live.version().ok_or_else(|| {
-                        XrpcError::internal("a serving patch is missing its version")
-                    })?;
-                    if serving != produces {
-                        return Err(XrpcError::internal(format!(
-                            "the patch at {} serves version {serving} under the key of \
+        move |ledger, _cx| match record_at(ledger, &address)? {
+            Some(body) if body.is_tombstone() => Err(XrpcError::conflict(format!(
+                "a patch was erased at {}, and an erased patch's key stays retired",
+                address.at_uri(ledger.repo)
+            ))),
+            Some(body) => {
+                let serving = body.cid();
+                if serving != produces {
+                    return Err(XrpcError::internal(format!(
+                        "the patch at {} serves version {serving} under the key of \
                              {produces}, and a patch's key is its own record's CID",
-                            address.at_uri(ledger.repo)
-                        )));
-                    }
-                    Ok(Some(wrote(
-                        ledger.repo,
-                        &address,
-                        produces,
-                        &ledger.head()?,
-                    )))
+                        address.at_uri(ledger.repo)
+                    )));
                 }
-                Ok(None) => Err(XrpcError::conflict(format!(
-                    "a patch was erased at {}, and an erased patch's key stays retired",
-                    address.at_uri(ledger.repo)
-                ))),
-                Err(interrupted) => Err(interrupted),
-            },
-            Err(missing) if missing.status() == http::StatusCode::NOT_FOUND => {
-                require_ticket(ledger, &ticket_address)?;
+                Ok(Some(wrote(
+                    ledger.repo,
+                    &address,
+                    produces,
+                    &ledger.head()?,
+                )))
+            }
+            None => {
+                require_record_at(ledger, &ticket_address)?;
                 let base = require_commit(ledger.git, parsed.range.base, "base")?;
                 let head = require_commit(ledger.git, parsed.range.head, "head")?;
                 require_ancestor(ledger.git, base, head)?;
                 pinned(ledger, &address, parsed.range);
                 Ok(None)
             }
-            Err(other) => Err(other),
         },
     )
     .await
@@ -3171,7 +3168,8 @@ pub(crate) async fn submit_patch<H: HttpTransport, C: Clock>(
     let same_repo = patch.source_repo == repo;
     let source_branch = patch.source_branch.clone();
     let should_fetch = in_ledger(&state, session.clone(), move |ledger, cx| {
-        let ticket = require_ticket(ledger, &ticket_address)?;
+        require_record_at(ledger, &ticket_address)?;
+        let (_, ticket) = standing(ledger, &ticket_address)?;
         let own = ticket.author() == cx.actor() && cx.permission().blocked() == Blocked::No;
         if !Ticket::OPENING.admits_edit(cx.permission(), own) {
             return Err(XrpcError::forbidden(NOT_PATCH_AUTHORITY));

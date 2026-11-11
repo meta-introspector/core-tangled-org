@@ -9,13 +9,23 @@ use jacquard_common::types::string::AtUri;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::ids::{RecordCollection, RecordRkey, RepoDid};
+use crate::ids::{AccountDid, RecordCollection, RecordRkey, RepoDid};
 
 pub(crate) const MST_KEY_MAX_BYTES: usize = 256;
 
 pub(crate) const RECORD_RKEY_BYTES: usize = 13;
 
 pub const MAX_RECORD_BYTES: usize = 1_000_000;
+
+pub const TOMBSTONE_TYPE: &str = "org.tangled.cob.tombstone";
+
+#[derive(Serialize, Deserialize)]
+struct Tombstone<'a> {
+    #[serde(rename = "$type", borrow)]
+    kind: Option<&'a str>,
+    #[serde(rename = "x-tngl-editor", skip_serializing_if = "Option::is_none")]
+    editor: Option<&'a str>,
+}
 
 const SHA2_256_BYTES: usize = 32;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -369,6 +379,19 @@ impl RecordBody {
     pub fn cid(&self) -> RecordCid {
         RecordCid::of(self)
     }
+
+    pub fn tombstone(editor: Option<&AccountDid>) -> Self {
+        Self::from_cbor(&Tombstone {
+            kind: Some(TOMBSTONE_TYPE),
+            editor: editor.map(AccountDid::as_str),
+        })
+        .expect("A tombstone encodes as a record")
+    }
+
+    pub fn is_tombstone(&self) -> bool {
+        serde_ipld_dagcbor::from_slice::<Tombstone>(&self.0)
+            .is_ok_and(|record| record.kind == Some(TOMBSTONE_TYPE))
+    }
 }
 
 impl fmt::Display for RecordCid {
@@ -383,13 +406,26 @@ mod tests {
         MAX_RECORD_BYTES, MST_KEY_MAX_BYTES, RecordAddress, RecordBody, RecordBodyError, RecordCid,
         SubjectNumber,
     };
-    use crate::ids::{RecordCollection, RecordRkey, RepoDid};
+    use crate::ids::{AccountDid, RecordCollection, RecordRkey, RepoDid};
 
     fn address() -> RecordAddress {
         RecordAddress::new(
             RecordCollection::new("org.tangled.repo.issue").unwrap(),
             RecordRkey::new("3lubrptx57d22").unwrap(),
         )
+    }
+
+    #[test]
+    fn tombstones_are_recognised() {
+        let editor = AccountDid::new("did:plc:squid").unwrap();
+        assert!(RecordBody::tombstone(None).is_tombstone());
+        assert!(RecordBody::tombstone(Some(&editor)).is_tombstone());
+        let record = RecordBody::from_cbor(&super::Tombstone {
+            kind: Some("org.tangled.repo.issue"),
+            editor: None,
+        })
+        .unwrap();
+        assert!(!record.is_tombstone());
     }
 
     #[test]
