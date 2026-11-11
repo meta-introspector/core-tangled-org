@@ -195,7 +195,7 @@ const editorIs = async (written: Written, did: string) => {
 	}
 };
 
-// one listCobVersions read feeds both checks, no cid means the record was deleted
+// one listRecordVersions read feeds both checks, no cid means the record was deleted
 const cobChecks = (
 	written: { uri: string; cid?: string },
 	editor: string | undefined,

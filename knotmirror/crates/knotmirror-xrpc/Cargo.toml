@@ -12,7 +12,7 @@ knotmirror-db = { workspace = true }
 knotmirror-git = { workspace = true }
 knotmirror-types = { workspace = true }
 gix-receive-pack = { workspace = true }
-knot-cob = { workspace = true }
+knot-cob2 = { workspace = true }
 knot-cobs = { workspace = true }
 knot-git = { workspace = true }
 knot-langs = { workspace = true }
@@ -49,6 +49,7 @@ gix-transport = { workspace = true, features = ["async-client"] }
 quick_cache = { workspace = true }
 futures-lite = { workspace = true }
 reqwest = { workspace = true }
+serde_ipld_dagcbor = { workspace = true }
 sha2 = { workspace = true }
 ssh-key = { version = "0.7.0-rc.10", default-features = false, features = ["std", "ed25519", "p256", "p384", "p521"] }
 tempfile = "3"
@@ -65,9 +66,6 @@ k256 = { workspace = true }
 knotmirror-db = { workspace = true, features = ["test-support"] }
 leak-testkit = { workspace = true }
 tokio = { workspace = true, features = ["macros", "io-util"] }
-knot-record = { workspace = true }
-knot-runtime = { workspace = true }
-serde_ipld_dagcbor = { workspace = true }
 sqlx = { workspace = true }
 
 [lints]

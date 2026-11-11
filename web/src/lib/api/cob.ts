@@ -9,7 +9,6 @@ import {
 	atUriOf,
 	cidOf,
 	didOf,
-	gitOidOf,
 	nsidOf,
 	recordKeyOf,
 	type AtUri,
@@ -31,12 +30,10 @@ const DELETE_NSID = nsidOf("com.atproto.repo.deleteRecord");
 const GET_NSID = nsidOf("com.atproto.repo.getRecord");
 const UPLOAD_BLOB_NSID = nsidOf("com.atproto.repo.uploadBlob");
 const EDITOR_FIELD = "x-tngl-editor";
-const CHANGE_FIELD = "x-tngl-change";
 
 export interface KnotWrite {
 	uri: string;
 	cid: string;
-	[CHANGE_FIELD]?: string;
 }
 
 export const cobRefOf = (view: { uri: string; cid?: string | null }): CobRef => {
@@ -88,15 +85,6 @@ export const knotProcedure = async <T>(
 		init
 	);
 
-// the write already landed, so a bad id falls back to the lookup instead of failing it
-const changeOf = (saved: KnotWrite) => {
-	try {
-		return saved[CHANGE_FIELD] ? gitOidOf(saved[CHANGE_FIELD]) : undefined;
-	} catch {
-		return undefined;
-	}
-};
-
 export interface CobTarget {
 	knot: KnotOrigin;
 	private: boolean;
@@ -104,11 +92,10 @@ export interface CobTarget {
 
 export const PDS = "pds" as const;
 export type Home = CobTarget | typeof PDS;
-
 // every create and edit comes through here, so call sites never attest themselves
 export const attested = (agent: OAuthUserAgent, target: CobTarget, saved: KnotWrite): CobRef => {
 	const ref = { uri: atUriOf(saved.uri), cid: cidOf(saved.cid) };
-	attest(agent, ref, target.knot, changeOf(saved), target.private);
+	attest(agent, ref, target.knot, target.private);
 	return ref;
 };
 
