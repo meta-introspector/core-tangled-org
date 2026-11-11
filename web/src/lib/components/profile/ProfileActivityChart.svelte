@@ -1,8 +1,8 @@
 <script lang="ts">
 	import type { Action } from "svelte/action";
-	import type { Component } from "svelte";
+	import { untrack, type Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
-	import { goto } from "$app/navigation";
+	import { afterNavigate, goto } from "$app/navigation";
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
 	import { MediaQuery } from "svelte/reactivity";
@@ -111,8 +111,9 @@
 		};
 	};
 
+	const currentUrl = () => page.shallow?.url ?? page.url;
 	const fromUrl = () => {
-		const params = page.url.searchParams;
+		const params = currentUrl().searchParams;
 		const index = months.findIndex(
 			(month) => monthKey(month.monthsAgo) === params.get(MONTH_PARAM)
 		);
@@ -139,21 +140,33 @@
 		focus = { metric: null };
 	};
 	let expanded = $state<Partial<Record<ActivityMetric, boolean>>>(initial.expanded);
+	afterNavigate((navigation) => {
+		if (navigation.type === "enter" || (navigation.shallow && navigation.type !== "popstate"))
+			return;
+		const next = fromUrl();
+		selected = next.selected;
+		shown = next.selected;
+		expanded = next.expanded;
+		focus = null;
+	});
 	$effect(() => {
-		const current = page.shallow?.url ?? page.url;
-		const url = new URL(current.href);
-		url.searchParams.delete(MONTH_PARAM);
-		url.searchParams.delete(SECTION_PARAM);
-		if (selected !== null) {
-			url.searchParams.set(MONTH_PARAM, monthKey(months[selected].monthsAgo));
-			for (const metric of ACTIVITY_METRICS)
-				if (expanded[metric]) url.searchParams.append(SECTION_PARAM, metric);
-		}
-		if (url.href !== current.href)
-			void goto(resolve((url.pathname + url.search) as "/"), {
-				shallow: true,
-				replace: true
-			});
+		const month = selected === null ? null : monthKey(CURRENT_MONTH - selected);
+		const sections =
+			month === null ? [] : ACTIVITY_METRICS.filter((metric) => expanded[metric]);
+		untrack(() => {
+			const current = currentUrl();
+			const url = new URL(current.href);
+			url.searchParams.delete(MONTH_PARAM);
+			url.searchParams.delete(SECTION_PARAM);
+			if (month !== null) url.searchParams.set(MONTH_PARAM, month);
+			for (const section of sections) url.searchParams.append(SECTION_PARAM, section);
+			if (url.href !== current.href)
+				void goto(resolve((url.pathname + url.search + url.hash) as "/"), {
+					shallow: true,
+					replace: true,
+					state: page.state
+				});
+		});
 	});
 	const openPoint = (monthIndex: number, metric: ActivityMetric) => {
 		if (selected === monthIndex && expanded[metric]) {
