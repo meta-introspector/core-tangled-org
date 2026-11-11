@@ -24,7 +24,6 @@ pub mod links;
 mod locks;
 pub mod materialize;
 mod members;
-pub mod migrate;
 mod mint;
 pub mod notify;
 mod out;

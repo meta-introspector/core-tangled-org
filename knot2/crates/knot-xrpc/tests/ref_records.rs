@@ -6,13 +6,9 @@ use common::{
 };
 use knot_events::{EventCursor, ReplayBounds, ReplayBytes, ReplayEvents};
 use knot_record::{chain, git_refs};
-use knot_types::{
-    Did, KnotServiceUrl, RecordAddress, RecordCollection, RecordRkey, RepoDid, RepoName,
-    UnixSeconds,
-};
+use knot_types::{Did, KnotServiceUrl, RepoDid, RepoName, UnixSeconds};
 use serde::Deserialize;
 use serde_json::Value;
-use std::sync::Arc;
 
 use base64::Engine as _;
 
@@ -253,144 +249,6 @@ async fn repushing_identical_refs_is_a_no_op() {
 }
 
 #[tokio::test]
-async fn the_legacy_sweep_deletes_old_ref_records_and_survives_its_chunking() {
-    let world = World::new();
-    let (did, _bare, work) = empty_repo(&world, &RepoName::new("atoll").unwrap());
-    seed(work.path(), b"first\n");
-    let addr = serve_pushes(&world).await;
-    http_push(work.path(), addr, &did, &owner(), &["main"]).await;
-    let snapshot_before = snapshot(&world, &did).await;
-
-    let legacy = RecordCollection::new("sh.tangled.git.ref").unwrap();
-    let ops: Vec<(RecordAddress, chain::RecordOp)> = (0..205)
-        .map(|nth| {
-            (
-                RecordAddress::new(
-                    legacy.clone(),
-                    RecordRkey::new(format!("legacy~{nth:03}")).unwrap(),
-                ),
-                chain::RecordOp::Create {
-                    record: knot_types::RecordBody::new(
-                        serde_ipld_dagcbor::to_vec(&serde_json::json!({
-                            "$type": "sh.tangled.git.ref",
-                            "sha": "0".repeat(40),
-                            "createdAt": "2026-06-01T12:30:00Z",
-                        }))
-                        .unwrap(),
-                    )
-                    .unwrap(),
-                },
-            )
-        })
-        .collect();
-    let layout = world.layout.clone();
-    let chunks = tokio::task::spawn_blocking({
-        let state = Arc::clone(&world.state);
-        let did = did.clone();
-        move || {
-            let git = layout.open(&did).unwrap();
-            let signer = state.secrets.signer(&state.knot_did).unwrap();
-            let now = UnixSeconds::new(2_000);
-            let feed = knot_xrpc::feed_of(&state, &did);
-            let mut emit = feed.emit(&did, now);
-            let chunks = futures::executor::block_on(chain::apply(
-                &git, &did, &ops, &signer, &mut *emit, now,
-            ))
-            .unwrap();
-            emit.finish().unwrap();
-            chunks
-        }
-    })
-    .await
-    .unwrap();
-    assert_eq!(
-        chunks.len(),
-        2,
-        "205 creates split past the 200 ops each commit allows"
-    );
-    let seeded = get_json(
-        &world,
-        &format!(
-            "/xrpc/com.atproto.repo.getRecord?repo={}&collection=sh.tangled.git.ref&rkey=legacy~000",
-            percent_encode(did.as_str()),
-        ),
-    )
-    .await;
-    assert_eq!(seeded["value"]["$type"], "sh.tangled.git.ref");
-
-    let swept = tokio::task::spawn_blocking({
-        let state = Arc::clone(&world.state);
-        move || knot_xrpc::migrate::legacy_state(&state)
-    })
-    .await
-    .unwrap()
-    .unwrap();
-    assert_eq!(
-        swept, 2,
-        "the sweep's deletes split across 2 chain commits of their own"
-    );
-    let empty = get_json(
-        &world,
-        &format!(
-            "/xrpc/com.atproto.repo.listRecords?repo={}&collection=sh.tangled.git.ref",
-            percent_encode(did.as_str()),
-        ),
-    )
-    .await;
-    assert!(
-        empty["records"].as_array().unwrap().is_empty(),
-        "the legacy collection serves an empty page after the sweep"
-    );
-    let (status, error) = common::get_error(
-        &world,
-        &format!(
-            "/xrpc/com.atproto.repo.getRecord?repo={}&collection=sh.tangled.git.ref&rkey=legacy~000",
-            percent_encode(did.as_str()),
-        ),
-    )
-    .await;
-    assert_eq!(
-        (status, error.as_str()),
-        (http::StatusCode::BAD_REQUEST, "RecordNotFound")
-    );
-    assert_eq!(
-        snapshot(&world, &did).await,
-        snapshot_before,
-        "the sweep won't touch the refs snapshot the push wrote"
-    );
-    let deletes = frames(&world)
-        .into_iter()
-        .filter_map(|(_, payload)| payload)
-        .flat_map(|payload| payload.ops)
-        .filter(|op| op.action == "delete" && op.path.starts_with("sh.tangled.git.ref/"))
-        .count();
-    assert_eq!(
-        deletes, 205,
-        "the sweep will emit a firehose delete for every legacy record, across the chunk boundary"
-    );
-
-    let frames_after_sweep = frames(&world).len();
-    let again = tokio::task::spawn_blocking({
-        let state = Arc::clone(&world.state);
-        move || knot_xrpc::migrate::legacy_state(&state)
-    })
-    .await
-    .unwrap()
-    .unwrap();
-    assert_eq!(again, 0, "a second sweep is a no-op");
-    assert_eq!(
-        frames(&world).len(),
-        frames_after_sweep,
-        "the second sweep doesn't emit frames"
-    );
-    assert_eq!(
-        snapshot(&world, &did).await,
-        snapshot_before,
-        "the snapshot is unchanged after the second sweep"
-    );
-}
-
-#[tokio::test]
 async fn the_legacy_sweep_drops_leftover_hidden_refs() {
     let world = World::new();
     let (did, bare, work) = empty_repo(&world, &RepoName::new("lagoon").unwrap());
@@ -409,10 +267,10 @@ async fn the_legacy_sweep_drops_leftover_hidden_refs() {
     .unwrap();
 
     let sweep = || {
-        let state = Arc::clone(&world.state);
-        tokio::task::spawn_blocking(move || knot_xrpc::migrate::legacy_state(&state))
+        let refs = knot_git::RepoRefs::shared(world.layout.open(&did).unwrap());
+        knot_upgrade::legacy_1_20::repo_refs(&refs).unwrap()
     };
-    sweep().await.unwrap().unwrap();
+    sweep();
 
     let hidden = sh_git(
         bare,
@@ -430,11 +288,7 @@ async fn the_legacy_sweep_drops_leftover_hidden_refs() {
         "public refs are untouched"
     );
 
-    assert_eq!(
-        sweep().await.unwrap().unwrap(),
-        0,
-        "a second sweep is a no-op"
-    );
+    assert_eq!(sweep(), 0, "a second sweep is a no-op");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

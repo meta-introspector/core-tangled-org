@@ -1,5 +1,6 @@
 pub mod cob2;
 mod driver;
+pub mod legacy_1_20;
 
 use std::path::{Path, PathBuf};
 

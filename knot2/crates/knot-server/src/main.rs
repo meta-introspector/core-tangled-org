@@ -294,7 +294,8 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
 
     let meta_repo =
         knot_git::Repo::open(&meta_path).context("open the meta-repo for the legacy ref sweep")?;
-    let migrated = knot_xrpc::migrate::legacy_meta_refs(&meta_repo)
+    let migrated = knot_upgrade::legacy_1_20::meta_refs(&meta_repo)
+        .map_err(|error| anyhow::anyhow!(error))
         .context("migrate legacy sh.tangled cob refs in the meta-repo")?;
     if migrated > 0 {
         tracing::info!(
@@ -748,12 +749,11 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         .unzip();
     {
         let state = Arc::clone(&xrpc_state);
-        let swept = tokio::task::spawn_blocking(move || knot_xrpc::migrate::legacy_state(&state))
+        let swept = tokio::task::spawn_blocking(move || legacy_repo_refs(&state))
             .await
-            .context("join the legacy sweep")?
-            .context("sweep legacy sh.tangled refs and records")?;
+            .context("join the legacy ref sweep")?;
         if swept > 0 {
-            tracing::info!(swept, "legacy sh.tangled refs and records swept on boot");
+            tracing::info!(swept, "legacy sh.tangled refs swept on boot");
         }
     }
     index.defer_boot_spindles();
@@ -1254,6 +1254,28 @@ async fn shutdown_signal() {
         () = interrupt => {}
         () = terminate => {}
     }
+}
+
+/// Pre-1.20 ref upgrades in every hosted repo; a repo that fails keeps its refs.
+fn legacy_repo_refs<H: HttpTransport, C: Clock>(state: &XrpcState<H, C>) -> usize {
+    state
+        .index
+        .hosted_repos()
+        .into_iter()
+        .map(|repo| {
+            let swept = state
+                .repos
+                .open(&knot_acl::ReadGrant::internal(repo.clone()))
+                .map_err(Into::into)
+                .and_then(|git| {
+                    knot_upgrade::legacy_1_20::repo_refs(&knot_git::RepoRefs::shared(git))
+                });
+            swept.unwrap_or_else(|error| {
+                tracing::warn!(repo = %repo, %error, "the legacy ref sweep left this repo alone");
+                0
+            })
+        })
+        .sum()
 }
 
 #[cfg(test)]
