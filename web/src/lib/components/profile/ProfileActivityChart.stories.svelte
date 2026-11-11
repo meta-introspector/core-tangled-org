@@ -2,6 +2,12 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, within } from "storybook/test";
 	import ProfileActivityChart from "#lib/components/profile/ProfileActivityChart.svelte";
+	import DatasetToggle from "#storybook/DatasetToggle.svelte";
+	import {
+		hugeActivity,
+		oneActivity,
+		worstActivity
+	} from "#fixtures/profileActivityWorstCase.ts";
 	import type { ActivityRepoRef, ProfileActivityData } from "#lib/components/profile/types.ts";
 
 	const owners = {
@@ -140,6 +146,22 @@
 			.toISOString()
 			.slice(0, 7);
 	})();
+
+	const datasets = {
+		demo: activity,
+		worst: worstActivity,
+		one: oneActivity,
+		huge: hugeActivity,
+		empty: { months: [], truncated: false }
+	} satisfies Record<string, ProfileActivityData>;
+	type DatasetName = keyof typeof datasets;
+	const datasetOptions: { value: DatasetName; label: string }[] = [
+		{ value: "demo", label: "Demo data" },
+		{ value: "worst", label: "Worst case" },
+		{ value: "one", label: "One" },
+		{ value: "huge", label: "Huge" },
+		{ value: "empty", label: "Empty" }
+	];
 
 	const { Story } = defineMeta({
 		title: "Profile/ProfileActivityChart",
@@ -360,3 +382,20 @@
 		).toBeVisible();
 	}}
 />
+
+<Story
+	name="Datasets"
+	globals={{ a11y: { manual: true } }}
+	args={{ dataset: "worst" } as never}
+	argTypes={{
+		dataset: { control: "inline-radio", options: datasetOptions.map(({ value }) => value) }
+	} as never}
+>
+	{#snippet template(args, context)}
+		{@const name = ((args as { dataset?: DatasetName }).dataset ?? "worst") as DatasetName}
+		{#key name}
+			<ProfileActivityChart activity={datasets[name]} />
+		{/key}
+		<DatasetToggle storyId={context.id} arg="dataset" value={name} options={datasetOptions} />
+	{/snippet}
+</Story>
