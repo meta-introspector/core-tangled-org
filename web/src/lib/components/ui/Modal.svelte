@@ -113,30 +113,45 @@
 	// safari has no `closedby` yet, so dismissing on an outside click is on us there.
 	// a click on the backdrop is reported against the dialog itself, so the pointer
 	// is what tells the two apart
-	const onClick = (event: MouseEvent) => {
-		if (!panel || event.target !== panel) return;
+	const onBackdrop = (event: MouseEvent) => {
+		if (!panel || event.target !== panel) return false;
 		const box = panel.getBoundingClientRect();
-		const inside =
-			event.clientX >= box.left &&
-			event.clientX <= box.right &&
-			event.clientY >= box.top &&
-			event.clientY <= box.bottom;
-		if (!inside) panel.close();
+		return (
+			event.clientX < box.left ||
+			event.clientX > box.right ||
+			event.clientY < box.top ||
+			event.clientY > box.bottom
+		);
 	};
 
-	const swallowClick = (event: MouseEvent) => {
+	const onClick = (event: MouseEvent) => {
+		if (onBackdrop(event)) panel?.close();
+	};
+
+	const disarm = () => {
+		window.removeEventListener("click", swallowStrayClick, true);
+		window.removeEventListener("pointerdown", disarm, true);
+		window.removeEventListener("pointercancel", disarm, true);
+		window.removeEventListener("keydown", disarm, true);
+	};
+
+	const swallowStrayClick = (event: MouseEvent) => {
+		disarm();
+		if (event.target instanceof Node && panel?.contains(event.target)) return;
 		event.preventDefault();
 		event.stopPropagation();
 	};
 
-	const releaseClick = () => window.removeEventListener("click", swallowClick, true);
-
-	const onCancel = () => {
-		window.addEventListener("click", swallowClick, { capture: true, once: true });
-		setTimeout(releaseClick);
+	const onPointerDown = (event: PointerEvent) => {
+		if (!onBackdrop(event)) return;
+		disarm();
+		window.addEventListener("click", swallowStrayClick, true);
+		window.addEventListener("pointerdown", disarm, true);
+		window.addEventListener("pointercancel", disarm, true);
+		window.addEventListener("keydown", disarm, true);
 	};
 
-	$effect(() => releaseClick);
+	$effect(() => disarm);
 
 	const settle = () => {
 		if (prefersReducedMotion.current) offset.set(0);
@@ -187,7 +202,7 @@
 	data-testid={testid}
 	closedby="any"
 	onclose={() => (open = false)}
-	oncancel={onCancel}
+	onpointerdown={onPointerDown}
 	onclick={onClick}
 	aria-labelledby={title ? titleId : undefined}
 	tabindex={-1}
