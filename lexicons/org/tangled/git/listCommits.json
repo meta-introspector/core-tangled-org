@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "List commit history reachable from a ref, newest first. The ref may be any full ref name, including refs/cobs/*.",
+      "description": "List commit history reachable from a ref, newest first. The ref may be any full ref name.",
       "parameters": {
         "type": "params",
         "required": ["repo", "ref"],

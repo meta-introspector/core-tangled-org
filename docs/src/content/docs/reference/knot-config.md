@@ -803,6 +803,15 @@ Maximum read lease lifetime an indexer entry or `ttl_days` may set, in days. 1 t
 - Env var: `KNOT_LEASES_MAX_DAYS`
 - Default: `30`
 
+## `[migrate]`
+
+### `migrate.width`
+
+Num of concurrent repos the startup migration to the v1.21 record chain converts, must be between 1 and 256.
+
+- Env var: `KNOT_MIGRATE_WIDTH`
+- Default: `4`
+
 ## `[resources]`
 
 ### `resources.max_threads`

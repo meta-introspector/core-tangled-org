@@ -289,7 +289,7 @@ Errors:
 
 ## org.tangled.git.listCommits
 
-`GET`. List commit history reachable from a ref, newest first. The ref may be any full ref name, including refs/cobs/*.
+`GET`. List commit history reachable from a ref, newest first. The ref may be any full ref name.
 
 Params:
 
@@ -479,7 +479,7 @@ Errors:
 
 - `InvalidRequest`: The uri isn't an at-uri, or the collection isn't versioned
 - `NotFound`: No such record on this knot
-- `ProjectionWarming`: The record's change history is still being folded; retry shortly
+- `ProjectionWarming`: The repo's records are still being indexed; retry shortly
 
 ## org.tangled.repo.mintLink
 

@@ -67,7 +67,7 @@
         },
         {
           "name": "ProjectionWarming",
-          "description": "The record's change history is still being folded; retry shortly"
+          "description": "The repo's records are still being indexed; retry shortly"
         }
       ]
     },
@@ -77,12 +77,12 @@
       "properties": {
         "changeId": {
           "type": "string",
-          "description": "Object ID of the git change that produced this version"
+          "description": "Object ID of the chain commit that wrote this version"
         },
         "editor": {
           "type": "string",
           "format": "did",
-          "description": "The account that authored the change"
+          "description": "The account that wrote this version (its `x-tngl-editor`), or the repo itself when the version names none"
         },
         "createdAt": {
           "type": "string",
@@ -92,7 +92,7 @@
         "cid": {
           "type": "string",
           "format": "cid",
-          "description": "Content id of this version. Missing when the version was removed or the change is a deletion."
+          "description": "Content id of this version. Missing when the version is a deletion."
         }
       }
     }
