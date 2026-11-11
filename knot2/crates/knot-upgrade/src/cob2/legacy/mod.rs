@@ -6,9 +6,6 @@ use jacquard_common::types::cid::IpldCid;
 use jacquard_repo::BlockStore as _;
 use knot_cob::{ChangePayload, CobStore, HistoryModel, parse_cob_ref};
 use knot_cob2::Address;
-use knot_cobs::{
-    BlocklistChange, CollaboratorsChange, Effect, GrantChange, GrantList, MembersChange,
-};
 use knot_git::Repo;
 use knot_record::chain;
 use knot_record::grant::GrantCollection;
@@ -18,8 +15,16 @@ use super::import::{Pending, Planned};
 use super::{address_at, address_of};
 use crate::Failure;
 
+mod blocklist;
+mod collaborators;
+mod grant;
+mod members;
 mod social;
 
+pub use blocklist::{Blocklist, BlocklistChange, BlocklistCob};
+pub use collaborators::{CollaboratorsChange, CollaboratorsCob};
+pub use grant::{Accept, Effect, Entry, Grant, GrantChange, GrantList, Invite, Removal};
+pub use members::{Members, MembersChange, MembersCob};
 pub use social::{Creation, Editing, Erasure, Ticket, TicketChange, TicketCob};
 use social::{Root, Social, SocialObject, SocialState, decode_social, is_social};
 

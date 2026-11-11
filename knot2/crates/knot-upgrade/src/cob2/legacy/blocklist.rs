@@ -1,4 +1,4 @@
-use crate::grant::grant_cob;
+use super::grant::grant_cob;
 
 grant_cob! {
     change = BlocklistChange,

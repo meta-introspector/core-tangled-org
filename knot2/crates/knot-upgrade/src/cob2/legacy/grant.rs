@@ -136,13 +136,13 @@ macro_rules! grant_cob {
         #[derive(Debug, Clone, PartialEq, Eq, ::serde::Serialize, ::serde::Deserialize)]
         #[serde(tag = "op", content = "data", rename_all = "snake_case")]
         pub enum $change {
-            $($variant($crate::grant::$payload)),+
+            $($variant($crate::cob2::legacy::grant::$payload)),+
         }
 
-        impl $crate::grant::GrantChange for $change {
-            fn effect(&self) -> $crate::grant::Effect<'_> {
+        impl $crate::cob2::legacy::grant::GrantChange for $change {
+            fn effect(&self) -> $crate::cob2::legacy::grant::Effect<'_> {
                 match self {
-                    $($change::$variant(op) => $crate::grant::GrantChange::effect(op)),+
+                    $($change::$variant(op) => $crate::cob2::legacy::grant::GrantChange::effect(op)),+
                 }
             }
         }
@@ -153,7 +153,7 @@ macro_rules! grant_cob {
 
         impl ::knot_cob::KnotAuthored for $change {}
 
-        pub type $state = $crate::grant::GrantList;
+        pub type $state = $crate::cob2::legacy::grant::GrantList;
 
         pub struct $cob;
 
@@ -164,7 +164,7 @@ macro_rules! grant_cob {
             const HISTORY: ::knot_cob::HistoryModel = ::knot_cob::HistoryModel::Linear;
 
             fn initial() -> Self::State {
-                $crate::grant::GrantList::empty()
+                $crate::cob2::legacy::grant::GrantList::empty()
             }
 
             fn apply(
@@ -190,7 +190,7 @@ macro_rules! grant_cob {
             use ::knot_cob::{ChangePayload, Evaluate};
 
             let did = |value: &str| ::knot_types::AccountDid::new(value).unwrap();
-            let change = $change::Add($crate::grant::Grant {
+            let change = $change::Add($crate::cob2::legacy::grant::Grant {
                 subject: did("did:plc:nel"),
                 added_by: did("did:plc:olaren"),
                 created_at: ::knot_types::UnixSeconds::new(9),
@@ -217,8 +217,8 @@ pub(crate) use grant_cob;
 mod tests {
     use proptest::prelude::*;
 
+    use super::super::MembersChange;
     use super::*;
-    use crate::MembersChange;
 
     const ALPHABET: &[u8; 4] = b"giar";
 
