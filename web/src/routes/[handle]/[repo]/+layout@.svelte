@@ -262,11 +262,11 @@
 		<meta name="forge:line" content={`${metaUrl}/blob/{ref}/{path}#L{line}`} />
 		<meta
 			name="go-import"
-			content={`tangled.sh/${metaFullNameWithoutAt} git https://tangled.sh/${metaFullName}`}
+			content={`tangled.sh/${metaFullNameWithoutAt} git https://tangled.sh/${metaFullName}.git`}
 		/>
 		<meta
 			name="go-import"
-			content={`tangled.org/${metaFullNameWithoutAt} git https://tangled.org/${metaFullName}`}
+			content={`tangled.org/${metaFullNameWithoutAt} git https://tangled.org/${metaFullName}.git`}
 		/>
 	{/if}
 </svelte:head>
