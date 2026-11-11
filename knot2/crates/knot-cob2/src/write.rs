@@ -32,6 +32,7 @@ struct Staged {
     oid: ObjectId,
     cid: Cid,
     bytes: Bytes,
+    reaffirmed: bool,
 }
 
 pub struct Tx<'a> {
@@ -137,6 +138,29 @@ impl Tx<'_> {
                 oid,
                 cid,
                 bytes: bytes.into(),
+                reaffirmed: false,
+            }),
+        );
+        Ok(())
+    }
+
+    pub fn reaffirm(&mut self, address: Address, expect: Cid) -> Result<(), Error> {
+        self.expect(&address, Some(expect))?;
+        if let Some(Some(staged)) = self.staged.get_mut(&address) {
+            staged.reaffirmed = true;
+            return Ok(());
+        }
+        let (oid, cid) = self
+            .parent_record(&address)?
+            .ok_or_else(|| Error::NoRecord(address.clone()))?;
+        let bytes = self.store.git.read_blob(oid)?;
+        self.staged.insert(
+            address,
+            Some(Staged {
+                oid,
+                cid,
+                bytes: bytes.into(),
+                reaffirmed: true,
             }),
         );
         Ok(())
@@ -164,7 +188,9 @@ impl Tx<'_> {
 
     pub fn is_empty(&self) -> bool {
         self.staged.iter().all(|(address, staged)| {
-            self.before[address].map(|(oid, _)| oid) == staged.as_ref().map(|staged| staged.oid)
+            !staged.as_ref().is_some_and(|staged| staged.reaffirmed)
+                && self.before[address].map(|(oid, _)| oid)
+                    == staged.as_ref().map(|staged| staged.oid)
         })
     }
 
@@ -187,12 +213,15 @@ impl Tx<'_> {
         } = self;
         let ops: Vec<Op> = staged
             .iter()
-            .map(|(address, staged)| Op {
-                address: address.clone(),
-                cid: staged.as_ref().map(|staged| staged.cid),
-                prev: before[address].map(|(_, cid)| cid),
+            .filter_map(|(address, staged)| {
+                let op = Op {
+                    address: address.clone(),
+                    cid: staged.as_ref().map(|staged| staged.cid),
+                    prev: before[address].map(|(_, cid)| cid),
+                };
+                let reaffirmed = staged.as_ref().is_some_and(|staged| staged.reaffirmed);
+                (op.cid != op.prev || reaffirmed).then_some(op)
             })
-            .filter(|op| op.cid != op.prev)
             .collect();
         let old = mst.tree().clone();
         let new = old

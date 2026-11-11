@@ -10,7 +10,7 @@ use jacquard_common::types::value::{Data, Object};
 use jacquard_repo::mst::VerifiedWriteOp;
 use jacquard_repo::{MemoryBlockStore, Mst};
 use knot_cob2::index::{MstIndex, OriginIndex, RecordIndex};
-use knot_cob2::{Address, Committed, Error, Store, dag_cbor_cid};
+use knot_cob2::{Address, Committed, Error, Op, Store, dag_cbor_cid};
 
 fn later(time: &Datetime) -> Datetime {
     Datetime::new(*time.as_ref() + chrono::Duration::seconds(1))
@@ -426,6 +426,54 @@ async fn every_frame_inverts_from_its_own_blocks() {
             .count();
     }
     assert!(proofs > 0, "some deletes needed unchanged nodes as proof");
+}
+
+#[tokio::test]
+async fn a_reaffirm_commits_the_unchanged_record() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut chain = Chain {
+        store: open_store(dir.path()),
+        mst: MstIndex::default(),
+        time: Datetime::new(chrono::DateTime::UNIX_EPOCH.fixed_offset()),
+    };
+    let first = chain
+        .try_commit(vec![put(a("post", "1"), "hi")])
+        .await
+        .unwrap();
+    let cid = dag_cbor_cid(&bytes(&a("post", "1"), "hi"));
+    let mut tx = chain.store.begin(&mut chain.mst).await.unwrap();
+    assert!(matches!(
+        tx.reaffirm(a("post", "2"), cid),
+        Err(Error::Mismatch { .. })
+    ));
+    assert!(tx.is_empty());
+    tx.reaffirm(a("post", "1"), cid).unwrap();
+    assert!(!tx.is_empty());
+    chain.time = later(&chain.time);
+    let rev = tid(&chain.time);
+    let committed = tx
+        .commit(&repo(), &key(), |_| rev, &chain.time)
+        .await
+        .unwrap();
+    assert_eq!(
+        committed.ops,
+        vec![Op {
+            address: a("post", "1"),
+            cid: Some(cid),
+            prev: Some(cid),
+        }]
+    );
+    assert_eq!(committed.data, first.data);
+    assert_eq!(committed.prev_data, Some(first.data));
+    assert_eq!(committed.since, Some(first.rev));
+    assert_eq!(chain.store.tip().unwrap(), Some(committed.id));
+    assert!(
+        committed
+            .firehose_blocks()
+            .await
+            .unwrap()
+            .contains_key(&cid)
+    );
 }
 
 async fn tree_of(

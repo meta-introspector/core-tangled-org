@@ -28,6 +28,7 @@ serde_bytes = { workspace = true }
 knot-record = { workspace = true }
 knot-cob = { workspace = true }
 knot-cobs = { workspace = true }
+knot-cob2 = { workspace = true }
 knot-secrets = { workspace = true }
 knot-runtime = { workspace = true }
 knot-events = { workspace = true }

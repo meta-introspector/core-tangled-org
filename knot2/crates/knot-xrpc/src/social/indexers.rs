@@ -5,10 +5,7 @@ use axum::response::Response;
 use http::HeaderMap;
 use knot_acl::Viewer;
 use knot_cob::WriteContext;
-use knot_cobs::{
-    Creation, Editing, Erasure, IndexerAllow, IndexerAllowChange, IndexerBlocks,
-    IndexerBlocksChange, Opening, SocialChange,
-};
+use knot_cobs::{IndexerAllow, IndexerBlocks, Opening, SocialBody};
 use knot_index::LeaseBounds;
 use knot_record::indexers::{
     AllowRecord, BLOCKS_RKEY, BlocksRecord, allow_collection, allow_rkey, blocked_of,
@@ -22,8 +19,8 @@ use knot_types::{
 use serde::Deserialize;
 
 use super::{
-    Doing, Ledger, Stamp, SwapInput, creator_session, decoded, kind_matches, next_number,
-    object_at, on_repo, open_at, ready, session, standing, standing_origin, typed, wrote,
+    Doing, Ledger, Stamp, SwapInput, creator_session, decoded, kind_matches, on_repo, open_at,
+    ready, record_at, session, standing, standing_origin, typed, wrote,
 };
 use crate::error::XrpcError;
 use crate::{XrpcState, run_blocking};
@@ -86,9 +83,8 @@ pub(crate) async fn open_indexer_lists<H: HttpTransport, C: Clock>(
         state,
         opened,
         blocks_address(),
-        None,
         blocks,
-        IndexerBlocks,
+        IndexerBlocks::OPENING,
         |_, _| Ok(None),
     )
     .await?;
@@ -100,9 +96,8 @@ pub(crate) async fn open_indexer_lists<H: HttpTransport, C: Clock>(
             state,
             opened,
             address,
-            None,
             record,
-            IndexerAllow,
+            IndexerAllow::OPENING,
             |_, _| Ok(None),
         )
         .await?;
@@ -216,31 +211,20 @@ pub(super) async fn allow_open<H: HttpTransport, C: Clock>(
                 "{did} is blocked on this repo, and only the owner can unblock it"
             )));
         }
-        match object_at(&ledger.social(), &address) {
-            Ok(_) => {
-                return Err(XrpcError::conflict(format!(
-                    "{did} already has an entry at {}",
-                    address.at_uri(ledger.repo())
-                )));
-            }
-            Err(missing) if missing.status() == http::StatusCode::NOT_FOUND => {}
-            Err(other) => return Err(other),
+        if record_at(ledger, &address)?.is_some_and(|body| !body.is_tombstone()) {
+            return Err(XrpcError::conflict(format!(
+                "{did} already has an entry at {}",
+                address.at_uri(ledger.repo())
+            )));
         }
-        let number = next_number(&ledger.social(), address.collection())?;
-        let change: IndexerAllowChange = SocialChange::Open {
-            creation: Creation {
-                address: address.clone(),
-                author: cx.actor().clone(),
-                number,
-                parent: None,
-                created_at: ledger.now,
-                produces,
-            },
-            body: IndexerAllow,
-        };
-        let (_, tip, head) = ledger.write(cx, &address, change, Doing::Open { body: &record })?;
+        let head = ledger.write(
+            cx,
+            &address,
+            IndexerAllow::OPENING,
+            Doing::Open { body: &record },
+        )?;
         refresh_indexers(ledger)?;
-        Ok(wrote(ledger.repo(), &address, produces, &head).by(tip))
+        Ok(wrote(ledger.repo(), &address, produces, &head))
     })
     .await
 }
@@ -265,7 +249,7 @@ pub(super) async fn allow_put<H: HttpTransport, C: Clock>(
     require_listening(state, &did).await?;
     let address = entry_address(&did)?;
     on_repo(state, session, move |ledger, cx| {
-        let (object, live) = standing(ledger, &address)?;
+        let live = standing(ledger, &address)?;
         let record = AllowRecord::new(
             &indexer,
             decoded::<Stamp>(&standing_origin(ledger, &address)?)?.created_at(),
@@ -276,27 +260,17 @@ pub(super) async fn allow_put<H: HttpTransport, C: Clock>(
         if live.cid() == produces && from == produces {
             return Ok(wrote(ledger.repo(), &address, produces, &ledger.head()?));
         }
-        let change: IndexerAllowChange = SocialChange::Edit {
-            editing: Editing {
-                author: cx.actor().clone(),
-                from,
-                produces,
-                edited_at: ledger.now,
-            },
-            body: IndexerAllow,
-        };
-        let (_, tip, head) = ledger.write(
+        let head = ledger.write(
             cx,
             &address,
-            change,
+            IndexerAllow::OPENING,
             Doing::Edit {
-                object,
                 from,
                 body: &record,
             },
         )?;
         refresh_indexers(ledger)?;
-        Ok(wrote(ledger.repo(), &address, produces, &head).by(tip))
+        Ok(wrote(ledger.repo(), &address, produces, &head))
     })
     .await
 }
@@ -335,7 +309,7 @@ pub(super) async fn blocks_put<H: HttpTransport, C: Clock>(
     super::settings_authority(session.permission())?;
     on_repo(state, session, move |ledger, cx| {
         let address = blocks_address();
-        let (object, live) = standing(ledger, &address)?;
+        let live = standing(ledger, &address)?;
         let cut_off = newly_blocked(ledger, &blocked)?;
         let record = BlocksRecord::new(
             blocked,
@@ -347,21 +321,11 @@ pub(super) async fn blocks_put<H: HttpTransport, C: Clock>(
         if live.cid() == produces && from == produces {
             return Ok(wrote(ledger.repo(), &address, produces, &ledger.head()?));
         }
-        let change: IndexerBlocksChange = SocialChange::Edit {
-            editing: Editing {
-                author: cx.actor().clone(),
-                from,
-                produces,
-                edited_at: ledger.now,
-            },
-            body: IndexerBlocks,
-        };
-        let (_, tip, head) = ledger.write(
+        let head = ledger.write(
             cx,
             &address,
-            change,
+            IndexerBlocks::OPENING,
             Doing::Edit {
-                object,
                 from,
                 body: &record,
             },
@@ -376,7 +340,7 @@ pub(super) async fn blocks_put<H: HttpTransport, C: Clock>(
                     .dropped(&indexer, ledger.repo().clone(), expiry);
             }
         }
-        Ok(wrote(ledger.repo(), &address, produces, &head).by(tip))
+        Ok(wrote(ledger.repo(), &address, produces, &head))
     })
     .await
 }
@@ -404,16 +368,9 @@ fn erase_allow<H: HttpTransport, C: Clock>(
     indexer: &ServiceDid,
 ) -> Result<(), XrpcError> {
     let address = entry_address(indexer)?;
-    let (object, live) = standing(ledger, &address)?;
+    let live = standing(ledger, &address)?;
     let from = live.cid();
-    let change: IndexerAllowChange = SocialChange::Erase {
-        erasure: Erasure {
-            author: cx.actor().clone(),
-            from,
-            erased_at: ledger.now,
-        },
-    };
-    ledger.write(cx, &address, change, Doing::Erase { object, from })?;
+    ledger.write(cx, &address, IndexerAllow::OPENING, Doing::Erase { from })?;
     Ok(())
 }
 
@@ -458,16 +415,9 @@ pub(super) fn erase_indexer_records<H: HttpTransport, C: Clock>(
         erase_allow(ledger, cx, indexer.did())?;
     }
     let address = blocks_address();
-    let (object, live) = standing(ledger, &address)?;
+    let live = standing(ledger, &address)?;
     let from = live.cid();
-    let change: IndexerBlocksChange = SocialChange::Erase {
-        erasure: Erasure {
-            author: cx.actor().clone(),
-            from,
-            erased_at: ledger.now,
-        },
-    };
-    ledger.write(cx, &address, change, Doing::Erase { object, from })?;
+    ledger.write(cx, &address, IndexerBlocks::OPENING, Doing::Erase { from })?;
     refresh_indexers(ledger)?;
     index.drop_repo_leases(ledger.repo());
     Ok(())

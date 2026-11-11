@@ -270,6 +270,17 @@ impl From<knot_cob::CobError> for XrpcError {
     }
 }
 
+impl From<knot_cob2::Error> for XrpcError {
+    fn from(error: knot_cob2::Error) -> Self {
+        match error {
+            knot_cob2::Error::Moved | knot_cob2::Error::Mismatch { .. } => {
+                Self::conflict(error.to_string())
+            }
+            other => Self::internal(other.to_string()),
+        }
+    }
+}
+
 impl From<knot_record::RecordError> for XrpcError {
     fn from(error: knot_record::RecordError) -> Self {
         Self::internal(error.to_string())
