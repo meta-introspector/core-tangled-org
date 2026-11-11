@@ -612,7 +612,7 @@ describe("fetchProfileActivity", () => {
 							{
 								uri: "at://did:plc:alice/sh.tangled.repo.pull/merged",
 								title: "Merged pull",
-								state: "merged",
+								state: "completed",
 								commentCount: 0,
 								createdAt: "2026-08-28T17:40:00Z",
 								repo: {
@@ -730,7 +730,12 @@ describe("fetchProfileActivity", () => {
 			}
 		]);
 		expect(activity.months[0].pulls).toMatchObject([
-			{ rkey: "merged", state: "merged", commentCount: 0, createdAt: "2026-08-28T17:40:00Z" }
+			{
+				rkey: "merged",
+				state: "completed",
+				commentCount: 0,
+				createdAt: "2026-08-28T17:40:00Z"
+			}
 		]);
 		expect(activity.months[2].issues).toMatchObject([
 			{ rkey: "closed", state: "closed", commentCount: 11, createdAt: "2026-03-12T09:05:00Z" }

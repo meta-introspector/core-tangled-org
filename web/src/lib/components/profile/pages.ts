@@ -65,13 +65,13 @@ import type {
 	VouchData,
 	StarData,
 	ProfileCardData,
-	ActivityPull,
 	ActivityRepoRef,
 	ProfileActivityData,
 	ProfileActivityMonth
 } from "#lib/components/profile/types.ts";
 import { repoKey } from "#lib/components/profile/types.ts";
 import { toRepoCard as viewToRepoCard } from "#lib/components/timeline/mappers.ts";
+import type { TicketState } from "#lib/ticketQuery.ts";
 export const PROFILE_PAGE_LIMIT = 30;
 
 export interface ListPage<T> {
@@ -618,11 +618,8 @@ const monthOffset = (value: string, now: Date): number | null => {
 	return offset >= 0 && offset < PROFILE_ACTIVITY_MONTHS ? offset : null;
 };
 
-const activityPullState = (state: string): ActivityPull["state"] => {
-	if (state === "closed") return "closed";
-	if (state === "merged") return "merged";
-	return "open";
-};
+const activityTicketState = (state: string): TicketState =>
+	state === "closed" || state === "completed" ? state : "open";
 
 const activityRepoRef = (
 	repo: ProfileActivityRepoRef,
@@ -672,7 +669,7 @@ export const fetchProfileActivity = async (
 						uri: item.uri,
 						rkey: rkeyFromUri(item.uri),
 						title: item.title,
-						state: item.state === "closed" ? "closed" : "open",
+						state: activityTicketState(item.state),
 						repo: activityRepoRef(item.repo, did, profileHandle),
 						commentCount: item.commentCount,
 						createdAt: item.createdAt
@@ -681,7 +678,7 @@ export const fetchProfileActivity = async (
 						uri: item.uri,
 						rkey: rkeyFromUri(item.uri),
 						title: item.title,
-						state: activityPullState(item.state),
+						state: activityTicketState(item.state),
 						repo: activityRepoRef(item.repo, did, profileHandle),
 						commentCount: item.commentCount,
 						createdAt: item.createdAt

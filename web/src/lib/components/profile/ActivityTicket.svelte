@@ -1,16 +1,13 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import Ban from "$icon/ban";
-	import CircleDot from "$icon/circle-dot";
-	import GitMerge from "$icon/git-merge";
-	import GitPullRequest from "$icon/git-pull-request";
-	import GitPullRequestClosed from "$icon/git-pull-request-closed";
 	import MessageSquare from "$icon/message-square";
 	import Avatar from "#lib/components/ui/Avatar.svelte";
 	import Button from "#lib/components/ui/Button.svelte";
 	import Hovercard from "#lib/components/ui/Hovercard.svelte";
 	import TimeAgo from "#lib/components/ui/TimeAgo.svelte";
 	import DiffStatPill from "#lib/components/repo/DiffStatPill.svelte";
+	import { TICKET_STATE_ICONS } from "#lib/components/repo/tickets/TicketStatePill.svelte";
 	import type { DiffStat } from "#lib/api/diff.ts";
 	import { formatCount, plural } from "#lib/format.ts";
 	import { loadPullStat } from "#lib/components/profile/activityPullStat.ts";
@@ -24,16 +21,15 @@
 		$props();
 
 	const auth = getAuth();
+	const icons = $derived(TICKET_STATE_ICONS[kind === "issues" ? "issue" : "pull"]);
 	const badge = $derived(
-		kind === "issues"
-			? ticket.state === "open"
-				? { Icon: CircleDot, color: "text-foreground-success" }
-				: { Icon: Ban, color: "text-foreground-subtle" }
-			: ticket.state === "open"
-				? { Icon: GitPullRequest, color: "text-foreground-success" }
-				: ticket.state === "merged"
-					? { Icon: GitMerge, color: "text-foreground-info" }
-					: { Icon: GitPullRequestClosed, color: "text-foreground-muted" }
+		ticket.state === "open"
+			? { Icon: icons.open, color: "text-foreground-success" }
+			: ticket.state === "completed"
+				? { Icon: icons.completed, color: "text-foreground-info" }
+				: kind === "issues"
+					? { Icon: Ban, color: "text-foreground-subtle" }
+					: { Icon: icons.closed, color: "text-foreground-muted" }
 	);
 	const href = $derived(resolve(`${repoPath(ticket.repo)}/${kind}/${ticket.rkey}` as "/"));
 
