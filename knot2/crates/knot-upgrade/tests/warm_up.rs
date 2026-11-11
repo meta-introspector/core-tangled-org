@@ -22,7 +22,7 @@ use knot_types::{
     RecordAddress, RecordBody, RecordCid, RecordCollection, RecordRkey, RepoDid, RepoRole,
     SubjectNumber, UnixSeconds,
 };
-use knot_upgrade::cob2::{Cob2, is_tombstone};
+use knot_upgrade::cob2::Cob2;
 use knot_upgrade::{Summary, Target};
 use tokio_util::sync::CancellationToken;
 
@@ -268,11 +268,9 @@ impl World {
             .into_iter()
             .rev()
             .map(|version| {
-                let record = serde_ipld_dagcbor::from_slice(
-                    &self.git.read_blob(version.blob.into()).unwrap(),
-                )
-                .unwrap();
-                (!is_tombstone(&record)).then(|| version.cid.to_string())
+                let record =
+                    RecordBody::new(self.git.read_blob(version.blob.into()).unwrap()).unwrap();
+                (!record.is_tombstone()).then(|| version.cid.to_string())
             })
             .collect()
     }

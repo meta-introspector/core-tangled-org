@@ -5,15 +5,16 @@ use jacquard_common::types::cid::IpldCid;
 use jacquard_common::types::datetime::Datetime;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::tid::Tid;
-use jacquard_common::types::value::{Data, Object};
+use jacquard_common::types::value::Object;
 use knot_cob2::index::{MstIndex, OriginIndex};
 use knot_cob2::{Address, Store};
 use knot_runtime::K256Signer;
-use knot_types::{AccountDid, ChangeId, UnixSeconds};
+use knot_types::{AccountDid, ChangeId, RecordBody, UnixSeconds};
 
 use super::address_at;
-use super::tombstone::{EDITOR, is_tombstone, tombstone};
 use crate::Failure;
+
+const EDITOR: &str = "x-tngl-editor";
 
 pub(super) enum Planned {
     Put(Vec<u8>),
@@ -32,9 +33,9 @@ impl Pending {
     fn cid(&self) -> Result<IpldCid, Failure> {
         Ok(match &self.write {
             Planned::Put(bytes) => knot_cob2::dag_cbor_cid(bytes),
-            Planned::Erase(editor) => knot_cob2::dag_cbor_cid(&serde_ipld_dagcbor::to_vec(
-                &Data::Object(tombstone(editor.as_ref())),
-            )?),
+            Planned::Erase(editor) => {
+                knot_cob2::dag_cbor_cid(RecordBody::tombstone(editor.as_ref()).as_bytes())
+            }
             Planned::Delete => {
                 return Err(format!("a hard delete of {} has no CID", self.address).into());
             }
@@ -144,7 +145,11 @@ pub(super) async fn append(
                 tx.put_bytes(version.address, at, &bytes)?;
             }
             Planned::Erase(editor) => {
-                tx.put(version.address, at, tombstone(editor.as_ref()))?;
+                tx.put_bytes(
+                    version.address,
+                    at,
+                    RecordBody::tombstone(editor.as_ref()).as_bytes(),
+                )?;
             }
             Planned::Delete => tx.delete(version.address, at)?,
         }
@@ -187,9 +192,7 @@ pub(super) fn mismatches(
         let bytes = store
             .record_bytes_at_tip(&address_at(key)?)?
             .ok_or_else(|| format!("{key} is in the MST but not in the tip tree"))?;
-        let tombstone = serde_ipld_dagcbor::from_slice::<Object>(&bytes)
-            .is_ok_and(|record| is_tombstone(&record));
-        if !tombstone {
+        if !RecordBody::new(bytes).is_ok_and(|record| record.is_tombstone()) {
             differing.push(key.clone());
         }
     }
