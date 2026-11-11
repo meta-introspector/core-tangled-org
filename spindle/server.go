@@ -37,6 +37,7 @@ import (
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/engines/dummy"
+	"tangled.org/core/spindle/engines/namespace"
 	"tangled.org/core/spindle/engines/nixery"
 	"tangled.org/core/spindle/identity"
 	"tangled.org/core/spindle/knotclient"
@@ -370,6 +371,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	keepLifecycle = true
 	return spindle, nil
 }
+
 func (s *Spindle) DB() *db.DB {
 	return s.db
 }
@@ -625,6 +627,9 @@ func localEngines(ctx context.Context, cfg *config.Config, d *db.DB, qStore quot
 		"nixery": nixeryEng,
 		"dummy":  dummy.New(logger),
 	}
+	if cfg.NamespacePipelines.Enabled {
+		engines["namespace"] = namespace.New(logger, cfg)
+	}
 	microvmEng, err := newMicrovmEngine(ctx, cfg, d, qStore)
 	switch {
 	case errors.Is(err, errMicrovmUnsupported):
@@ -747,6 +752,10 @@ func Run(ctx context.Context) error {
 			"nixery":  mill.NewEngine("nixery", m),
 			"microvm": mill.NewEngine("microvm", m),
 			"dummy":   mill.NewEngine("dummy", m),
+		}
+		// its compute is namespace's, so it runs on the mill, which holds the issuer
+		if cfg.NamespacePipelines.Enabled {
+			engines["namespace"] = namespace.New(logger, cfg)
 		}
 	} else {
 		// standalone and executor both run real engines locally

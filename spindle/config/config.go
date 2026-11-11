@@ -273,23 +273,38 @@ type Schedule struct {
 	Concurrency     int           `env:"CONCURRENCY, default=4"`
 }
 
+// runs a workflow in a Namespace workspace its repo's owner trusts this
+// spindle's OIDC issuer in, so the spindle holds no Namespace credential
+type NamespacePipelines struct {
+	Enabled                bool   `env:"ENABLED, default=false"`
+	WorkflowTimeout        string `env:"WORKFLOW_TIMEOUT, default=30m"`
+	MaxConcurrentWorkflows int    `env:"MAX_CONCURRENT_WORKFLOWS, default=16"`
+	DefaultMachine         string `env:"DEFAULT_MACHINE, default=linux/amd64:2x4"`
+	ComputeEndpoint        string `env:"COMPUTE_ENDPOINT, default=https://us.compute.namespaceapis.com"`
+	// for workflows that set no image; it needs bash and git, and nix for dependencies
+	DefaultImage string `env:"DEFAULT_IMAGE, default=docker.io/nixos/nix:latest"`
+	// where a run's oidc token is exchanged for a workspace token
+	IAMEndpoint string `env:"IAM_ENDPOINT, default=https://iam.namespaceapis.com"`
+}
+
 type Config struct {
-	Role             Role             `env:"SPINDLE_ROLE, default=standalone"`
-	Server           Server           `env:",prefix=SPINDLE_SERVER_"`
-	NixeryPipelines  NixeryPipelines  `env:",prefix=SPINDLE_NIXERY_PIPELINES_"`
-	MicroVMPipelines MicroVMPipelines `env:",prefix=SPINDLE_MICROVM_PIPELINES_"`
-	NixCache         NixCache         `env:",prefix=SPINDLE_NIX_CACHE_"`
-	Quota            Quota            `env:",prefix=SPINDLE_QUOTA_"`
-	ArtifactStores   ArtifactStores   `env:",prefix=SPINDLE_ARTIFACT_STORES_"`
-	LegacyS3         LegacyS3         `env:",prefix=SPINDLE_S3_"`
-	OIDC             OIDC             `env:",prefix=SPINDLE_OIDC_"`
-	Mill             Mill             `env:",prefix=SPINDLE_MILL_"`
-	Tracing          Tracing          `env:",prefix=SPINDLE_TRACING_"`
-	Logging          Logging          `env:",prefix=SPINDLE_LOGGING_"`
-	Cache            Cache            `env:",prefix=SPINDLE_CACHE_"`
-	Schedule         Schedule         `env:",prefix=SPINDLE_SCHEDULE_"`
-	Links            Links            `env:",prefix=SPINDLE_LINKS_"`
-	Contact          Contact          `env:",prefix=SPINDLE_CONTACT_"`
+	Role               Role               `env:"SPINDLE_ROLE, default=standalone"`
+	Server             Server             `env:",prefix=SPINDLE_SERVER_"`
+	NixeryPipelines    NixeryPipelines    `env:",prefix=SPINDLE_NIXERY_PIPELINES_"`
+	MicroVMPipelines   MicroVMPipelines   `env:",prefix=SPINDLE_MICROVM_PIPELINES_"`
+	NamespacePipelines NamespacePipelines `env:",prefix=SPINDLE_NAMESPACE_PIPELINES_"`
+	NixCache           NixCache           `env:",prefix=SPINDLE_NIX_CACHE_"`
+	Quota              Quota              `env:",prefix=SPINDLE_QUOTA_"`
+	ArtifactStores     ArtifactStores     `env:",prefix=SPINDLE_ARTIFACT_STORES_"`
+	LegacyS3           LegacyS3           `env:",prefix=SPINDLE_S3_"`
+	OIDC               OIDC               `env:",prefix=SPINDLE_OIDC_"`
+	Mill               Mill               `env:",prefix=SPINDLE_MILL_"`
+	Tracing            Tracing            `env:",prefix=SPINDLE_TRACING_"`
+	Logging            Logging            `env:",prefix=SPINDLE_LOGGING_"`
+	Cache              Cache              `env:",prefix=SPINDLE_CACHE_"`
+	Schedule           Schedule           `env:",prefix=SPINDLE_SCHEDULE_"`
+	Links              Links              `env:",prefix=SPINDLE_LINKS_"`
+	Contact            Contact            `env:",prefix=SPINDLE_CONTACT_"`
 }
 
 // executors don't know the mill's admission
@@ -332,6 +347,15 @@ func (c *Config) validate() error {
 	}
 	if c.Server.LogsAddr != "" && !isHostPort(c.Server.LogsAddr) {
 		return fmt.Errorf("SPINDLE_SERVER_LOGS_ADDR %q isn't host:port", c.Server.LogsAddr)
+	}
+	if c.NamespacePipelines.Enabled {
+		// the engine has no credential of its own, only the runs' id tokens
+		if c.Role == RoleExecutor {
+			return fmt.Errorf("SPINDLE_NAMESPACE_PIPELINES_ENABLED is for a standalone spindle or a mill, which mint the id tokens it runs on")
+		}
+		if c.OIDC.Issuer == "" {
+			return fmt.Errorf("SPINDLE_NAMESPACE_PIPELINES_ENABLED needs SPINDLE_OIDC_ISSUER and SPINDLE_OIDC_KEY_PATH: namespace trusts the issuer, not this spindle")
+		}
 	}
 	switch c.Server.Admission {
 	case AdmissionClosed, AdmissionOpen:
