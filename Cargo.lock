@@ -5912,6 +5912,7 @@ dependencies = [
  "knot-cache",
  "knot-capability",
  "knot-cob",
+ "knot-cob2",
  "knot-cobs",
  "knot-config",
  "knot-events",

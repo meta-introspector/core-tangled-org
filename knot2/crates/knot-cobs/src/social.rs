@@ -78,7 +78,7 @@ impl Opening {
         }
     }
 
-    fn admits_erase(self, permission: ContributionPermission, own: bool) -> bool {
+    pub fn admits_erase(self, permission: ContributionPermission, own: bool) -> bool {
         match self {
             Self::Contribution => permission.moderates().is_allowed(),
             Self::Reaction | Self::Moderation | Self::Triage => {
