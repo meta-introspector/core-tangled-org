@@ -916,7 +916,8 @@ impl World {
             .unwrap();
         layout.bootstrap_meta(&knot).unwrap();
         let meta_path = layout.meta_path(&knot).unwrap();
-        let (index, social) = Index::new(meta_path.clone(), layout.clone()).split_social();
+        let (index, repo_indexes) =
+            Index::new(meta_path.clone(), layout.clone()).split_repo_indexes();
         let index = Arc::new(index);
         if rebuilt {
             index.rebuild().unwrap();
@@ -1135,7 +1136,7 @@ impl World {
             handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
             repos: knot_acl::Repos::new(layout.clone()),
             index,
-            social: knot_acl::Social::new(social),
+            repo_indexes: knot_acl::RepoIndexes::new(repo_indexes),
             atproto,
             secrets,
             entropy: Arc::new(OsEntropy),
@@ -1283,7 +1284,6 @@ impl World {
         editor: &AccountDid,
         blocked: &[knot_types::ServiceDid],
     ) {
-        use knot_cobs::{IndexerAllow, IndexerBlocks};
         use knot_record::indexers::{
             AllowRecord, BLOCKS_RKEY, BlocksRecord, allow_collection, allow_rkey, blocks_collection,
         };
@@ -1297,18 +1297,15 @@ impl World {
             repo,
             RecordAddress::new(blocks_collection(), RecordRkey::new(BLOCKS_RKEY).unwrap()),
             blocks,
-            IndexerBlocks,
-            &owner(),
-            1,
         );
-        for (number, indexer) in indexers.iter().enumerate() {
+        for indexer in indexers.iter() {
             let body = AllowRecord::new(indexer, at, editor.clone())
                 .unwrap()
                 .body()
                 .unwrap();
             let address =
                 RecordAddress::new(allow_collection(), allow_rkey(indexer.did()).unwrap());
-            self.open_social_record(repo, address, body, IndexerAllow, editor, number as u32 + 1);
+            self.open_social_record(repo, address, body);
         }
     }
 
@@ -1342,56 +1339,53 @@ impl World {
             RecordRkey::new(MANIFEST_RKEY).unwrap(),
         );
         let version = body.cid().to_string();
-        self.open_social_record(repo, address, body, knot_cobs::Manifest, &owner(), 1);
+        self.open_social_record(repo, address, body);
         version
     }
 
-    fn open_social_record<B: knot_cobs::SocialBody>(
+    fn open_social_record(
         &self,
         repo: &RepoDid,
         address: RecordAddress,
         body: knot_types::RecordBody,
-        marker: B,
-        author: &AccountDid,
-        number: u32,
     ) {
-        use knot_cobs::{Creation, SocialChange, SocialCob};
-        use knot_types::{Blocked, ContributionPermission, RepoRole, SubjectNumber};
-
-        let at = UnixSeconds::new(1_000);
-        let git = Repo::open(self.layout.repo_path(repo).unwrap()).unwrap();
         let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
-        let change = SocialChange::Open {
-            creation: Creation {
-                address,
-                author: author.clone(),
-                number: SubjectNumber::new(number).unwrap(),
-                parent: None,
-                created_at: at,
-                produces: body.cid(),
-            },
-            body: marker,
-        };
-        let cx = knot_cob::WriteContext::new(
-            author,
-            repo,
-            ContributionPermission::new(
-                Blocked::No,
-                RepoRole::Owner,
-                knot_types::ContributionPolicy::Collaborators,
-            ),
-        );
-        let approved = knot_cob::Approved::signed_by(
-            &cx,
-            knot_cob::Materialized {
-                change,
-                record: knot_cob::Record::version(body),
-            },
-        )
-        .unwrap();
-        CobStore::new(&git)
-            .create_approved::<SocialCob<B>>(&CobHome::from(repo), &approved, &signer, at)
+        let did = jacquard_common::types::did::Did::new_owned(repo.as_str()).unwrap();
+        let index = self
+            .state
+            .repo_indexes
+            .of(&knot_acl::ReadGrant::internal(repo.clone()))
             .unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let mut index = index.lock().unwrap();
+                let knot_index::RepoIndex {
+                    store, mst, social, ..
+                } = &mut *index;
+                let chain_address = knot_index::chain_address(&address);
+                let old = store
+                    .record_bytes_at_tip(&chain_address)
+                    .unwrap()
+                    .map(|bytes| knot_types::RecordBody::new(bytes).unwrap());
+                tokio::runtime::Runtime::new().unwrap().block_on(async {
+                    let mut tx = store.begin(mst).await.unwrap();
+                    let at = tx.cid_after_this_write(&chain_address).unwrap();
+                    tx.put_bytes(chain_address, at, body.as_bytes()).unwrap();
+                    if tx.is_empty() {
+                        return;
+                    }
+                    tx.commit(
+                        &did,
+                        &knot_record::CommitSigner::new(&signer),
+                        |prev| jacquard_common::types::tid::Ticker::new().next(prev.cloned()),
+                        &jacquard_common::types::string::Datetime::now(),
+                    )
+                    .await
+                    .unwrap();
+                });
+                social.put(&address, old.as_ref(), &body);
+            });
+        });
     }
 
     pub fn list_default_indexers(&self, repo: &RepoDid) {

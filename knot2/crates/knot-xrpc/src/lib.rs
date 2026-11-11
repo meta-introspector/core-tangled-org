@@ -197,7 +197,7 @@ impl Default for Budgets {
 pub struct XrpcState<H, C> {
     pub repos: Repos,
     pub index: Arc<Index>,
-    pub social: knot_acl::Social,
+    pub repo_indexes: knot_acl::RepoIndexes,
     pub atproto: Arc<Atproto<H, C>>,
     pub secrets: Arc<SealedStore>,
     pub entropy: Arc<dyn Entropy>,

@@ -207,7 +207,8 @@ impl Harness {
         seed_on_disk(&layout, &seed_repo);
         register_seed_repo(&meta_path, &knot, &secrets, &admin.did, &seed_repo);
 
-        let (index, social) = Index::new(meta_path.clone(), layout.clone()).split_social();
+        let (index, repo_indexes) =
+            Index::new(meta_path.clone(), layout.clone()).split_repo_indexes();
         let index = Arc::new(index);
         index.rebuild().expect("rebuild index");
         index.warm_collaborators();
@@ -246,7 +247,7 @@ impl Harness {
         let (router, boot_state) = assemble_router(StateParts {
             layout: layout.clone(),
             index: Arc::clone(&index),
-            social: knot_acl::Social::new(social),
+            repo_indexes: knot_acl::RepoIndexes::new(repo_indexes),
             responder,
             secrets,
             entropy: entropy as Arc<dyn Entropy>,
@@ -328,7 +329,8 @@ impl Harness {
         let knot_pubkey = secrets.ensure(&knot)?;
         let knot_service_url = hostname.service_url();
 
-        let (index, social) = Index::new(meta_path.clone(), layout.clone()).split_social();
+        let (index, repo_indexes) =
+            Index::new(meta_path.clone(), layout.clone()).split_repo_indexes();
         let index = Arc::new(index);
         index.rebuild()?;
         index.warm_collaborators();
@@ -397,7 +399,7 @@ impl Harness {
         let (router, boot_state) = assemble_router(StateParts {
             layout: layout.clone(),
             index: Arc::clone(&index),
-            social: knot_acl::Social::new(social),
+            repo_indexes: knot_acl::RepoIndexes::new(repo_indexes),
             responder,
             secrets,
             entropy: entropy as Arc<dyn Entropy>,
@@ -846,7 +848,7 @@ fn maintenance_options() -> knot_maintenance::Options {
 struct StateParts {
     layout: Layout,
     index: Arc<Index>,
-    social: knot_acl::Social,
+    repo_indexes: knot_acl::RepoIndexes,
     responder: Responder,
     secrets: Arc<SealedStore>,
     entropy: Arc<dyn Entropy>,
@@ -870,7 +872,7 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
     let StateParts {
         layout,
         index,
-        social,
+        repo_indexes,
         responder,
         secrets,
         entropy,
@@ -902,7 +904,7 @@ fn assemble_router(parts: StateParts) -> (Router, FakeState) {
         handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
         repos: knot_acl::Repos::new(layout.clone()),
         index: Arc::clone(&index),
-        social,
+        repo_indexes,
         atproto,
         secrets,
         entropy,

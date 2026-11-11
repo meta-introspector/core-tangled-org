@@ -318,8 +318,8 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         ..knot_index::IndexConfig::default()
     };
     let repos = knot_acl::Repos::new(layout.clone());
-    let (index, social) =
-        Index::with_config(meta_path.clone(), layout.clone(), index_config).split_social();
+    let (index, repo_indexes) =
+        Index::with_config(meta_path.clone(), layout.clone(), index_config).split_repo_indexes();
     let index = Arc::new(index);
     index.rebuild().context("rebuild index from meta-repo")?;
     tracing::info!(coverage = ?index.coverage(), "index ready");
@@ -686,7 +686,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     let xrpc_state = Arc::new(XrpcState {
         repos: repos.clone(),
         index: Arc::clone(&index),
-        social: knot_acl::Social::new(social),
+        repo_indexes: knot_acl::RepoIndexes::new(repo_indexes),
         atproto: Arc::clone(&atproto),
         secrets,
         entropy: Arc::new(OsEntropy),
@@ -907,7 +907,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         });
     }
     {
-        let index = Arc::clone(&xrpc_state.index);
+        let repo_indexes = xrpc_state.repo_indexes.clone();
         let index_shutdown = shutdown.clone();
         tokio::spawn(async move {
             let mut tick =
@@ -918,8 +918,8 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
                     _ = tick.tick() => {}
                     () = index_shutdown.cancelled() => break,
                 }
-                let index = Arc::clone(&index);
-                let _ = tokio::task::spawn_blocking(move || index.save_repo_indexes()).await;
+                let repo_indexes = repo_indexes.clone();
+                let _ = tokio::task::spawn_blocking(move || repo_indexes.save_all()).await;
             }
         });
     }
@@ -1011,8 +1011,8 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     }
     let _ = tokio::task::spawn_blocking(move || persist_durable(&seq_state)).await;
     {
-        let index = Arc::clone(&xrpc_state.index);
-        let _ = tokio::task::spawn_blocking(move || index.save_repo_indexes()).await;
+        let repo_indexes = xrpc_state.repo_indexes.clone();
+        let _ = tokio::task::spawn_blocking(move || repo_indexes.save_all()).await;
     }
     if let Some(shutdown) = maintenance_shutdown {
         let _ = shutdown.send(true);

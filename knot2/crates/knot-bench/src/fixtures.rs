@@ -11,8 +11,8 @@ use knot_git::{
 use knot_index::Index;
 use knot_runtime::{K256Signer, SeededEntropy};
 use knot_types::{
-    AccountDid, AuthorName, CobId, Email, KnotId, Oid, OwnerDid, RecordCollection, RefName,
-    RepoDid, RepoName, RepoRkey, UnixSeconds,
+    AccountDid, AuthorName, CobId, Email, KnotId, Oid, OwnerDid, RefName, RepoDid, RepoName,
+    RepoRkey, UnixSeconds,
 };
 use tempfile::TempDir;
 
@@ -41,7 +41,6 @@ at_least_one! {
     RepoCount of u64
     RefCount of u32
     GrantListCount of u32
-    IssueCount of u32
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -421,194 +420,6 @@ pub fn build_collaborator_grant_list(collaborators: GrantListCount) -> BuiltGran
         meta_path,
         layout,
         repo,
-    }
-}
-
-pub struct BuiltTracker {
-    _dir: TempDir,
-    meta_path: PathBuf,
-    layout: Layout,
-    repo: RepoDid,
-    first: CobId,
-    signer: K256Signer,
-}
-
-impl BuiltTracker {
-    pub fn index(&self) -> Index {
-        Index::new(&self.meta_path, self.layout.clone())
-    }
-    pub fn repo(&self) -> &RepoDid {
-        &self.repo
-    }
-    pub fn checkpoints(&self) -> Vec<RefName> {
-        let git = self.layout.open(&self.repo).expect("open repo");
-        git.git()
-            .references()
-            .expect("refs")
-            .prefixed(knot_cob::CHECKPOINTS_PREFIX)
-            .expect("checkpoint refs")
-            .filter_map(Result::ok)
-            .map(|reference| {
-                RefName::new(reference.name().as_bstr().to_string()).expect("checkpoint ref name")
-            })
-            .collect()
-    }
-    pub fn edit_first_issue_past_stride(&self) -> CobId {
-        let git = self.layout.open(&self.repo).expect("open repo");
-        let store = CobStore::new(&git);
-        let owner = synthetic_account(0);
-        let cx = owner_context(&owner, &self.repo);
-        let stride = <knot_cobs::TicketCob as knot_cob::Checkpoint>::SNAPSHOT_STRIDE.get() as u32;
-        (1..=stride).fold(ticket_body(&owner, Revision::new(0)).cid(), |from, step| {
-            let produces = ticket_body(&owner, Revision::new(step)).cid();
-            let change = knot_cobs::TicketChange::Edit {
-                editing: knot_cobs::Editing {
-                    author: owner.clone(),
-                    from,
-                    produces,
-                    edited_at: UnixSeconds::new(GENESIS_SECONDS + i64::from(step)),
-                },
-                body: ticket(knot_record::ticket::TicketState::Open),
-            };
-            let approved = knot_cob::Approved::signed_by(&cx, knot_cob::Materialized::bare(change))
-                .expect("the owner signs its own change");
-            store
-                .append_approved::<knot_cobs::TicketCob>(
-                    &CobHome::from(&self.repo),
-                    self.first,
-                    &approved,
-                    &self.signer,
-                    UnixSeconds::new(GENESIS_SECONDS + i64::from(step)),
-                )
-                .expect("edit the first issue");
-            produces
-        });
-        self.first
-    }
-}
-
-fn owner_context<'a>(owner: &'a AccountDid, repo: &'a RepoDid) -> knot_cob::WriteContext<'a> {
-    knot_cob::WriteContext::new(
-        owner,
-        repo,
-        knot_types::ContributionPermission::new(
-            knot_types::Blocked::No,
-            knot_types::RepoRole::Owner,
-            knot_types::ContributionPolicy::Collaborators,
-        ),
-    )
-}
-
-fn ticket_body(owner: &AccountDid, revision: Revision) -> knot_types::RecordBody {
-    use knot_record::Prose;
-    use knot_record::ticket::{TicketRecord, TicketState, TicketTitle};
-    let prose = Prose::new(
-        TicketTitle::new(format!("revision {}", revision.get())).expect("a numbered title"),
-        None,
-    );
-    TicketRecord::new(
-        prose,
-        TicketState::Open,
-        None,
-        None,
-        None,
-        None,
-        None,
-        UnixSeconds::new(GENESIS_SECONDS),
-        owner.clone(),
-    )
-    .expect("ticket record")
-    .body()
-    .expect("ticket record is dag-cbor")
-}
-
-fn ticket_address(collection: RecordCollection, index: u32) -> knot_types::RecordAddress {
-    knot_types::RecordAddress::new(
-        collection,
-        knot_types::RecordRkey::minted(knot_types::Tid::from_time(
-            1_700_000_000_000_000 + u64::from(index),
-            0,
-        )),
-    )
-}
-
-fn ticket(state: knot_record::ticket::TicketState) -> knot_cobs::Ticket {
-    knot_cobs::Ticket {
-        state,
-        tangled_labels: None,
-        assignees: None,
-    }
-}
-
-fn open_social<B: knot_cobs::SocialBody>(
-    store: &CobStore,
-    cx: &knot_cob::WriteContext<'_>,
-    signer: &dyn knot_runtime::Signer,
-    creation: knot_cobs::Creation,
-    body: B,
-    record: knot_cob::Record,
-) -> CobId {
-    let change = knot_cobs::SocialChange::Open { creation, body };
-    let approved = knot_cob::Approved::signed_by(cx, knot_cob::Materialized { change, record })
-        .expect("the owner signs its own change");
-    store
-        .create_approved::<knot_cobs::SocialCob<B>>(
-            &CobHome::from(cx.repo()),
-            &approved,
-            signer,
-            UnixSeconds::new(GENESIS_SECONDS),
-        )
-        .expect("open social object")
-        .object
-}
-
-pub fn build_issue_tracker(issues: IssueCount) -> BuiltTracker {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let meta_path = dir.path().join("meta.git");
-    let repo = synthetic_repo_did(RepoIndex::new(0));
-    let layout = Layout::new(dir.path().join("repos"));
-    let signer = K256Signer::generate(&SeededEntropy::new(9));
-    seed_members(&meta_path, &signer);
-
-    let git = layout.create(&repo).expect("create repo dir");
-    let store = CobStore::new(&git);
-    let owner = synthetic_account(0);
-    let cx = owner_context(&owner, &repo);
-    let ticket_body = ticket_body(&owner, Revision::new(0));
-    let opened: Vec<CobId> = (0..issues.get())
-        .map(|index| {
-            let number = knot_types::SubjectNumber::new(index + 1).expect("nonzero");
-            let creation = |address: knot_types::RecordAddress,
-                            parent: Option<knot_types::RecordAddress>,
-                            produces| {
-                knot_cobs::Creation {
-                    address,
-                    author: owner.clone(),
-                    number,
-                    parent,
-                    created_at: UnixSeconds::new(GENESIS_SECONDS),
-                    produces,
-                }
-            };
-            let address = ticket_address(knot_record::ticket::ticket_collection(), index);
-            open_social(
-                &store,
-                &cx,
-                &signer,
-                creation(address.clone(), None, ticket_body.cid()),
-                ticket(knot_record::ticket::TicketState::Closed),
-                knot_cob::Record::Bare,
-            )
-        })
-        .collect();
-
-    BuiltTracker {
-        _dir: dir,
-        meta_path,
-        layout,
-        repo,
-        first: opened[0],
-        signer,
     }
 }
 

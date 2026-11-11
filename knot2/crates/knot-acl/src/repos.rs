@@ -1,7 +1,8 @@
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use knot_git::{GitError, Layout, Repo};
-use knot_index::{Index, PublicRepo, Resolved, SocialIndex, SocialView};
+use knot_index::{Index, IndexError, PublicRepo, RepoIndex, Resolved};
 use knot_types::{
     AccountDid, ClonePath, ContributionPermission, KnotId, ObjectFormat, OwnerDid, RepoDid,
     Visibility,
@@ -118,15 +119,23 @@ impl PushGrant {
 }
 
 #[derive(Clone)]
-pub struct Social(SocialIndex);
+pub struct RepoIndexes(knot_index::RepoIndexes);
 
-impl Social {
-    pub fn new(index: SocialIndex) -> Self {
-        Self(index)
+impl RepoIndexes {
+    pub fn new(indexes: knot_index::RepoIndexes) -> Self {
+        Self(indexes)
     }
 
-    pub fn of<'a>(&'a self, grant: &'a ReadGrant) -> SocialView<'a> {
-        self.0.for_repo(grant.repo())
+    pub fn of(&self, grant: &ReadGrant) -> Result<Arc<Mutex<RepoIndex>>, IndexError> {
+        self.0.ensure(grant.repo())
+    }
+
+    pub fn resident(&self, grant: &ReadGrant) -> Resolved<Arc<Mutex<RepoIndex>>> {
+        self.0.resident(grant.repo())
+    }
+
+    pub fn save_all(&self) {
+        self.0.save_all();
     }
 }
 

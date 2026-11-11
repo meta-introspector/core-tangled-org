@@ -47,6 +47,7 @@ knot-fixtures = { workspace = true }
 knot-ssh = { workspace = true }
 knot-edge = { workspace = true }
 jacquard-common = { workspace = true }
+knot-cob2 = { workspace = true }
 sha2 = { workspace = true }
 quinn = { workspace = true }
 h3 = { workspace = true }

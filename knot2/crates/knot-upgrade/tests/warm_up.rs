@@ -8,10 +8,7 @@ use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::tid::Ticker;
 use knot_cob::{Approved, CobHome, CobStore, Materialized, Record, WriteContext};
 use knot_cob2::{Address, Store};
-use knot_cobs::{
-    CollaboratorsChange, Creation, Editing, Erasure, Grant, Removal, Ticket, TicketChange,
-    TicketCob,
-};
+use knot_cobs::{CollaboratorsChange, Grant, Removal};
 use knot_git::{Layout, Repo};
 use knot_record::chain;
 use knot_record::grant::GrantCollection;
@@ -23,6 +20,7 @@ use knot_types::{
     SubjectNumber, UnixSeconds,
 };
 use knot_upgrade::cob2::Cob2;
+use knot_upgrade::cob2::legacy::{Creation, Editing, Erasure, Ticket, TicketChange, TicketCob};
 use knot_upgrade::{Summary, Target};
 use tokio_util::sync::CancellationToken;
 

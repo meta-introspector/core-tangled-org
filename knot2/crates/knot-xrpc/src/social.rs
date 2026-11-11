@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use axum::Json;
@@ -9,13 +9,13 @@ use cid::Cid;
 use http::{HeaderMap, StatusCode};
 use jacquard_common::types::tid::Ticker;
 use knot_acl::{ContributeGrant, KnotAcl, Member, ReadGrant, RepoAccess, Viewer};
-use knot_cob::{CobError, CobHome, CobStore, WriteContext};
+use knot_cob::{CobHome, WriteContext};
 use knot_cobs::{
-    Artifact, Comment, Creation, Editing, Editor, LabelDef, Manifest, Opening, Patch, Reaction,
-    SocialBody, SocialCob, Stamp, StoredComment, StoredManifest, StoredTicket, Ticket,
+    Artifact, Comment, Editor, LabelDef, Manifest, Opening, Patch, Reaction, SocialBody, Stamp,
+    StoredComment, StoredManifest, StoredTicket, Ticket,
 };
 use knot_git::{CommitRange, Repo};
-use knot_index::{RepoIndex, Resolved, SocialEntry, SocialView};
+use knot_index::{RepoIndex, Resolved};
 use knot_record::Prose;
 use knot_record::artifact::{ArtifactBlob, ArtifactRecord, artifact_collection};
 use knot_record::chain;
@@ -41,10 +41,10 @@ use knot_record::ticket::{
 use knot_resource::StructureBytes;
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
-    AccountDid, AtUri, Blocked, BranchName, ChangeId, CobId, ContributionPermission,
-    ContributionPolicy, Decision, MAX_RECORD_BYTES, MstKey, Oid, OwnerDid, RecordAddress,
-    RecordBody, RecordCid, RecordCollection, RecordRkey, RepoDid, RepoName, RepoRkey, RepoRole,
-    ServiceDid, SubjectNumber, Tid, TypeName, UnixMicros, UnixSeconds, Visibility,
+    AccountDid, AtUri, Blocked, BranchName, ContributionPermission, ContributionPolicy, Decision,
+    MAX_RECORD_BYTES, Oid, OwnerDid, RecordAddress, RecordBody, RecordCid, RecordCollection,
+    RecordRkey, RepoDid, RepoName, RepoRkey, RepoRole, ServiceDid, SubjectNumber, Tid, TypeName,
+    UnixMicros, UnixSeconds, Visibility,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -711,21 +711,6 @@ pub(crate) async fn permission<H: HttpTransport, C: Clock>(
     ready(knot_acl::permission_of(&acl, &access), "grant list")
 }
 
-async fn warm_social<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    grant: &ReadGrant,
-) -> Result<(), XrpcError> {
-    let social = state.social.clone();
-    let grant = grant.clone();
-    run_blocking(move || social.of(&grant).ensure().map_err(XrpcError::from)).await
-}
-
-fn object_at(social: &SocialView<'_>, address: &RecordAddress) -> Result<CobId, XrpcError> {
-    ready(social.object_at(address), "social")?.ok_or_else(|| {
-        XrpcError::not_found(format!("no record at {}", address.at_uri(social.repo())))
-    })
-}
-
 struct Ledger<'a, H, C> {
     state: &'a Arc<XrpcState<H, C>>,
     git: &'a Repo,
@@ -954,395 +939,6 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
     }
 }
 
-pub(crate) struct Reconciled {
-    pub(crate) commits: usize,
-}
-fn collection_type(collection: &RecordCollection) -> knot_types::TypeName {
-    knot_types::TypeName::new(collection.as_str()).expect("Record collection is a valid type name")
-}
-
-pub(crate) fn tree_body(
-    store: &CobStore,
-    type_name: &knot_types::TypeName,
-    object: CobId,
-    version: RecordCid,
-) -> Result<Option<RecordBody>, XrpcError> {
-    let delta = store.changes_of(type_name, object, knot_cob::HistoryModel::Convergent, None)?;
-    Ok(delta
-        .changes
-        .into_iter()
-        .rev()
-        .filter_map(|change| change.record.into_body())
-        .find(|body| body.cid() == version))
-}
-
-fn resolve_due(
-    store: &CobStore,
-    type_name: &knot_types::TypeName,
-    object: CobId,
-    version: RecordCid,
-    leaf: Option<Cid>,
-    context: Option<(&RepoDid, &RecordAddress)>,
-) -> Result<Option<chain::Due>, XrpcError> {
-    if leaf == Some(version.cid()) {
-        return Ok(Some(chain::Due::Keep(version)));
-    }
-    match tree_body(store, type_name, object, version)? {
-        Some(body) => Ok(Some(chain::Due::Write(body))),
-        None => {
-            if let Some((repo, address)) = context {
-                tracing::error!(
-                    repo = %repo,
-                    uri = %address.at_uri(repo),
-                    %version,
-                    "A live social record is missing body in the literal actual change tree; the chain will keep the live leaf and leave body out"
-                );
-            }
-            Ok(leaf.and_then(RecordCid::new).map(chain::Due::Keep))
-        }
-    }
-}
-
-#[derive(Default)]
-struct Kept {
-    due: BTreeMap<MstKey, chain::Due>,
-    extras: BTreeMap<Cid, Bytes>,
-}
-
-impl Kept {
-    fn taking(mut self, key: MstKey, due: chain::Due) -> Self {
-        self.due.insert(key, due);
-        self
-    }
-
-    fn holding(mut self, cid: Cid, bytes: Bytes) -> Self {
-        self.extras.insert(cid, bytes);
-        self
-    }
-}
-
-impl chain::Records for Kept {
-    fn due(&self) -> &BTreeMap<MstKey, chain::Due> {
-        &self.due
-    }
-
-    fn extra_blocks(&self) -> BTreeMap<Cid, Bytes> {
-        self.extras.clone()
-    }
-}
-
-pub(crate) struct Converted {
-    pub(crate) version: crate::foster::SeededVersion,
-    pub(crate) body: RecordBody,
-    pub(crate) settled: knot_cobs::Settled,
-}
-
-pub(crate) fn convert_seeded(
-    git: &Repo,
-    repo: &RepoDid,
-    signer: &dyn Signer,
-) -> Result<Vec<Converted>, XrpcError> {
-    let store = CobStore::new(git);
-    let home = CobHome::from(repo);
-    let seeded = crate::foster::seeded_versions(&store)?;
-    let seed_type = crate::foster::seed_type_name();
-    let mut settled = Vec::with_capacity(seeded.len());
-    let mut numbers: BTreeMap<RecordCollection, SubjectNumber> = BTreeMap::new();
-    let mut spent: BTreeMap<RecordCollection, BTreeMap<SubjectNumber, RecordAddress>> =
-        BTreeMap::new();
-    let mut homes: BTreeMap<RecordAddress, CobId> = BTreeMap::new();
-    for (type_name, object) in store.cobs()? {
-        if let Some(address) = knot_cobs::social_root_address(&store, &type_name, object)? {
-            homes.entry(address).or_insert(object);
-        }
-        if let Some((state, _)) = knot_cobs::social_state(&store, &type_name, object)?
-            && let Some(live) = state.object()
-        {
-            spent
-                .entry(live.address().collection().clone())
-                .or_default()
-                .insert(live.number(), live.address().clone());
-        }
-    }
-    for version in seeded {
-        let seeds = crate::foster::seeds_of(&store, version.object)?;
-        let first = seeds
-            .first()
-            .ok_or_else(|| XrpcError::internal("a seeded record has no seed"))?;
-        let (author, created_at, seeded_number) =
-            (first.author.clone(), first.created_at, first.number);
-        let first_body = tree_body(&store, &seed_type, version.object, first.produces)?
-            .ok_or_else(|| XrpcError::internal("a seeded record has no body"))?;
-        let edits = seeds
-            .windows(2)
-            .map(|pair| {
-                let body = tree_body(&store, &seed_type, version.object, pair[1].produces)?
-                    .ok_or_else(|| XrpcError::internal("a seeded record has no body"))?;
-                Ok((
-                    Editing {
-                        author: pair[1].author.clone(),
-                        from: pair[0].produces,
-                        produces: pair[1].produces,
-                        edited_at: pair[1].created_at,
-                    },
-                    body,
-                ))
-            })
-            .collect::<Result<Vec<_>, XrpcError>>()?;
-        let body = tree_body(&store, &seed_type, version.object, version.produces)?
-            .ok_or_else(|| XrpcError::internal("a seeded record has no body"))?;
-        let taken = spent
-            .entry(version.address.collection().clone())
-            .or_default();
-        let number = match seeded_number
-            .filter(|number| taken.get(number).is_none_or(|at| at == &version.address))
-        {
-            _ if version.address.collection() == &ticket_collection() => {
-                let rkey = version.address.rkey().as_str();
-                let number = rkey
-                    .parse()
-                    .ok()
-                    .and_then(SubjectNumber::new)
-                    .filter(|number| number.get().to_string() == rkey)
-                    .ok_or_else(|| {
-                        XrpcError::bad_gateway(format!(
-                            "a seeded ticket's rkey {rkey} isn't its subject number"
-                        ))
-                    })?;
-                if taken.get(&number).is_some_and(|at| at != &version.address) {
-                    return Err(XrpcError::conflict(format!(
-                        "a seeded ticket at rkey {rkey} wants {number}, which is already spent"
-                    )));
-                }
-                number
-            }
-            Some(number) => number,
-            None => {
-                let mut number = numbers
-                    .get(version.address.collection())
-                    .copied()
-                    .unwrap_or(SubjectNumber::FIRST);
-                while taken.contains_key(&number) {
-                    number = number.after().ok_or_else(|| {
-                        XrpcError::internal("a collection has numbered past what fits")
-                    })?;
-                }
-                numbers.insert(
-                    version.address.collection().clone(),
-                    number.after().ok_or_else(|| {
-                        XrpcError::internal("a collection has numbered past what fits")
-                    })?,
-                );
-                number
-            }
-        };
-        taken.insert(number, version.address.clone());
-        let collection = version.address.collection().clone();
-        let parent = seeded_parent(&version.address, repo, &first_body)?;
-        let creation = Creation {
-            address: version.address.clone(),
-            author,
-            number,
-            parent,
-            created_at,
-            produces: first.produces,
-        };
-        let outcome = knot_cobs::settle_stored(
-            &store,
-            &home,
-            repo,
-            signer,
-            &collection,
-            homes.get(&version.address).copied(),
-            creation,
-            first_body,
-            edits,
-        )?
-        .ok_or_else(|| {
-            XrpcError::bad_gateway(format!(
-                "the foster knot serves {collection} under an unknown history model"
-            ))
-        })?;
-        settled.push(Converted {
-            version,
-            body,
-            settled: outcome,
-        });
-    }
-    Ok(settled)
-}
-fn seeded_parent(
-    address: &RecordAddress,
-    repo: &RepoDid,
-    body: &RecordBody,
-) -> Result<Option<RecordAddress>, XrpcError> {
-    match address.collection() {
-        collection
-            if *collection == comment_collection() || *collection == reaction_collection() =>
-        {
-            let subject = knot_cobs::stored_subject(body).map_err(|error| {
-                XrpcError::bad_gateway(format!(
-                    "the foster knot serves {} whose subject won't decode: {error}",
-                    address.at_uri(repo)
-                ))
-            })?;
-            Ok(Some(subject.address().clone()))
-        }
-        _ => Ok(None),
-    }
-}
-
-pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    git: &Repo,
-    grant: &ReadGrant,
-    signer: &dyn Signer,
-    now: UnixSeconds,
-) -> Result<Reconciled, XrpcError> {
-    let repo = grant.repo();
-    let social = state.social.of(grant);
-    social.refresh()?;
-    let entries = ready(social.entries(), "social")?;
-    let serving: Vec<(&SocialEntry, RecordCid)> = entries
-        .iter()
-        .filter_map(|entry| entry.state.serving().map(|version| (entry, version)))
-        .collect();
-    let store = CobStore::new(git);
-    let leaves = futures::executor::block_on(chain::leaves(git))?;
-    let mut collections: Vec<RecordCollection> = knot_cobs::social_collections().to_vec();
-    let mut records = serving
-        .iter()
-        .try_fold(Kept::default(), |kept, (entry, version)| {
-            let key = entry.address.mst_key();
-            let leaf = leaves.get(&key).copied();
-            let due = resolve_due(
-                &store,
-                &collection_type(entry.address.collection()),
-                entry.object,
-                *version,
-                leaf,
-                Some((repo, &entry.address)),
-            )?;
-            Ok::<Kept, XrpcError>(match due {
-                Some(due) => kept.taking(key, due),
-                None => kept,
-            })
-        })?;
-    let (fostered, extras) = fostered_state(&store, git, &leaves)?;
-    let missing: Vec<RecordCollection> = fostered
-        .iter()
-        .map(|(_, collection, _)| collection.clone())
-        .filter(|collection| !collections.contains(collection))
-        .collect();
-    collections.extend(missing);
-    let erased: Vec<MstKey> = entries
-        .iter()
-        .filter(|entry| entry.state.erased())
-        .map(|entry| entry.address.mst_key())
-        .collect();
-    let unheld: Vec<_> = fostered
-        .into_iter()
-        .filter(|(key, _, _)| !records.due.contains_key(key) && !erased.contains(key))
-        .collect();
-    records = unheld
-        .into_iter()
-        .fold(records, |records, (key, _, due)| records.taking(key, due));
-    records = extras
-        .into_iter()
-        .fold(records, |records, (cid, bytes)| records.holding(cid, bytes));
-    if chain::tip(git)?.is_none() && chain::Records::due(&records).is_empty() {
-        return Ok(Reconciled { commits: 0 });
-    }
-    let feed = crate::firehose::feed_of(state, repo);
-    let mut emit = feed.emit(repo, now);
-    let chunks = futures::executor::block_on(chain::settle(
-        git,
-        repo,
-        &collections,
-        &records,
-        signer,
-        &mut *emit,
-        now,
-    ))?;
-    emit.finish()?;
-    Ok(Reconciled {
-        commits: chunks.len(),
-    })
-}
-
-type FosteredDue = (MstKey, RecordCollection, chain::Due);
-type FosteredState = (Vec<FosteredDue>, BTreeMap<Cid, Bytes>);
-type FosteredGraph = (Option<FosteredDue>, BTreeMap<Cid, Bytes>);
-
-fn fostered_state(
-    store: &CobStore,
-    git: &Repo,
-    leaves: &BTreeMap<MstKey, Cid>,
-) -> Result<FosteredState, XrpcError> {
-    let seed_type = crate::foster::seed_type_name();
-    let held = chain::tip(git)?.map(|tip| knot_record::blocks::GitBlocks::at(git, tip.blocks));
-    let graphs = crate::foster::seeded_versions(store)?
-        .into_iter()
-        .map(|version| fostered_graph(store, &seed_type, held.as_ref(), leaves, version))
-        .collect::<Result<Vec<_>, XrpcError>>()?;
-    Ok(graphs.into_iter().fold(
-        (Vec::new(), BTreeMap::new()),
-        |(mut dues, mut extras), (due, graph_extras)| {
-            dues.extend(due);
-            extras.extend(graph_extras);
-            (dues, extras)
-        },
-    ))
-}
-
-fn fostered_graph(
-    store: &CobStore,
-    seed_type: &knot_types::TypeName,
-    held: Option<&knot_record::blocks::GitBlocks>,
-    leaves: &BTreeMap<MstKey, Cid>,
-    version: crate::foster::SeededVersion,
-) -> Result<FosteredGraph, XrpcError> {
-    let key = version.address.mst_key();
-    let bodies: Vec<RecordBody> = store
-        .changes_of(
-            seed_type,
-            version.object,
-            knot_cob::HistoryModel::Convergent,
-            None,
-        )?
-        .changes
-        .into_iter()
-        .filter_map(|change| change.record.into_body())
-        .collect();
-    let leaf = leaves.get(&key).copied();
-    let due = if leaf == Some(version.produces.cid()) {
-        Some(chain::Due::Keep(version.produces))
-    } else {
-        bodies
-            .iter()
-            .find(|body| body.cid() == version.produces)
-            .map(|body| chain::Due::Write(body.clone()))
-            .or_else(|| leaf.and_then(RecordCid::new).map(chain::Due::Keep))
-    };
-    let extras = bodies
-        .into_iter()
-        .filter(|body| body.cid() != version.produces)
-        .map(|body| (body.cid().cid(), Bytes::copy_from_slice(body.as_bytes())))
-        .filter(|(cid, _)| !already_held(held, cid))
-        .collect();
-    Ok((
-        due.map(|due| (key, version.address.collection().clone(), due)),
-        extras,
-    ))
-}
-
-fn already_held(held: Option<&knot_record::blocks::GitBlocks>, cid: &Cid) -> bool {
-    use jacquard_repo::BlockStore as _;
-    held.is_some_and(|blocks| {
-        futures::executor::block_on(async { blocks.has(cid).await }).unwrap_or(false)
-    })
-}
-
 enum Doing<'a> {
     Open {
         body: &'a RecordBody,
@@ -1449,7 +1045,7 @@ where
     run_blocking(move || {
         let repo = grant.repo();
         let _guard = state.cob_locks.repo(repo);
-        let index = state.index.ensure_repo_index(repo)?;
+        let index = state.repo_indexes.of(&grant)?;
         let git = state.repos.open(&grant)?;
         let ledger = Ledger {
             state: &state,
@@ -1477,7 +1073,7 @@ pub(crate) fn erase_indexers_of_leaving_collaborator<H: HttpTransport, C: Clock>
     if ready(state.index.visibility_of(repo), "registry")? != Some(Visibility::Private) {
         return Ok(());
     }
-    let index = state.index.ensure_repo_index(repo)?;
+    let index = state.repo_indexes.of(grant)?;
     let ledger = Ledger {
         state,
         git,
@@ -1602,61 +1198,13 @@ pub(crate) async fn open_manifest<H: HttpTransport, C: Clock>(
     .map(drop)
 }
 
-pub(crate) async fn replace_manifest<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    actor: AccountDid,
-    repo: RepoDid,
-    record: RecordBody,
-    now: UnixSeconds,
-) -> Result<(), XrpcError> {
-    let grant = crate::reads::require_hosted(state, repo.clone(), &Viewer::anonymous())?;
-    let permission = permission(state, &actor, &grant).await?;
-    let signer = state.secrets.signer(&state.knot_did)?;
-    let state = Arc::clone(state);
-    run_blocking(move || {
-        let _repo_guard = state.cob_locks.repo(&repo);
-        let index = state.index.ensure_repo_index(&repo)?;
-        let git = state.repos.open(&grant)?;
-        let ledger = Ledger {
-            state: &state,
-            git: &git,
-            grant: &grant,
-            index: &index,
-            signer: &signer,
-            now,
-        };
-        let cx = WriteContext::new(&actor, &repo, permission);
-        let address = RecordAddress::new(
-            manifest_collection(),
-            RecordRkey::new(MANIFEST_RKEY).expect("Manifest rkey is a valid record key"),
-        );
-        let live = standing(&ledger, &address)?;
-        let from = live.cid();
-        let produces = record.cid();
-        if from == produces {
-            return Ok(());
-        }
-        ledger.write(
-            &cx,
-            &address,
-            Manifest::OPENING,
-            Doing::Edit {
-                from,
-                body: &record,
-            },
-        )?;
-        Ok(())
-    })
-    .await
-}
-
 pub(crate) fn declared_policy<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     git: &Repo,
     grant: &ReadGrant,
     signer: &dyn Signer,
 ) -> Result<Option<ContributionPolicy>, XrpcError> {
-    let index = state.index.ensure_repo_index(grant.repo())?;
+    let index = state.repo_indexes.of(grant)?;
     let ledger = Ledger {
         state,
         git,
@@ -2371,7 +1919,7 @@ where
     H: HttpTransport,
     C: Clock,
 {
-    let collection = SocialCob::<B>::collection();
+    let collection = B::collection();
     let (repo, rkey, from) = swap.edit_of(&collection)?;
     let address = RecordAddress::new(collection, rkey);
     let session = session(state, headers, method, repo).await?;
@@ -2821,7 +2369,7 @@ async fn manifest_put<H: HttpTransport, C: Clock>(
     let written = run_blocking(move || -> Result<Written, XrpcError> {
         let _repo_guard = state.cob_locks.repo(&repo);
         let _meta_guard = state.cob_locks.meta();
-        let index = state.index.ensure_repo_index(&repo)?;
+        let index = state.repo_indexes.of(&grant)?;
         let git = state.repos.open(&grant)?;
         let meta = state.repos.open_meta(&state.knot_did)?;
         let ledger = Ledger {
@@ -3161,10 +2709,7 @@ pub(crate) async fn submit_patch<H: HttpTransport, C: Clock>(
     let source_branch = patch.source_branch.clone();
     let should_fetch = in_ledger(&state, session.clone(), move |ledger, cx| {
         require_record_at(ledger, &ticket_address)?;
-        let stamp: Stamp = decoded(&standing_origin(ledger, &ticket_address)?)?;
-        let own =
-            stamp.editor.as_ref() == Some(cx.actor()) && cx.permission().blocked() == Blocked::No;
-        if !Ticket::OPENING.admits_edit(cx.permission(), own) {
+        if !Ticket::OPENING.admits_edit(cx.permission(), ledger.own(cx, &ticket_address)?) {
             return Err(XrpcError::forbidden(NOT_PATCH_AUTHORITY));
         }
         require_commit(ledger.git, range.base, "base")?;
@@ -3228,26 +2773,6 @@ pub(crate) struct VersionsQuery {
     pub(crate) order: VersionOrder,
 }
 
-#[derive(Serialize)]
-struct Version {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    cid: Option<crate::out::CidString>,
-    #[serde(rename = "changeId")]
-    change_id: ChangeId,
-    editor: AccountDid,
-    #[serde(rename = "createdAt")]
-    created_at: knot_types::Datetime,
-}
-
-#[derive(Serialize)]
-struct Versions {
-    uri: AtUri<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    cursor: Option<crate::query::Cursor>,
-    total: usize,
-    versions: Vec<Version>,
-}
-
 pub(crate) async fn list_record_versions<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     headers: HeaderMap,
@@ -3262,58 +2787,11 @@ pub(crate) async fn list_record_versions<H: HttpTransport, C: Clock>(
         )));
     }
     let viewer = state.reader(&headers, &method, &repo).await?;
-    let grant = ready(
+    ready(
         knot_acl::read_grant(&state.index, repo.clone(), &viewer),
         "registry",
     )?
     .ok_or_else(|| XrpcError::not_found("No such repository on this knot"))?;
-    warm_social(&state, &grant).await?;
-    let object = object_at(&state.social.of(&grant), &address)?;
-    let index_state = Arc::clone(&state);
-    let listing = address.at_uri(&repo);
-    let response_limit = state.byte_limits.response;
-    let (limit, cursor) = (query.limit, query.cursor);
-    let newest_first = query.order == VersionOrder::NewestFirst;
-    let type_name = knot_types::TypeName::new(collection.as_str())
-        .map_err(|_| XrpcError::invalid_request("The URI's collection isn't a type name"))?;
-    let (versions, total) = run_blocking(move || {
-        let git = index_state.repos.open(&grant)?;
-        let store = CobStore::new(&git);
-        let delta =
-            store.changes_of(&type_name, object, knot_cob::HistoryModel::Convergent, None)?;
-        let changes = &delta.changes;
-        let total = crate::query::Total::new(changes.len());
-        let end = cursor.get().saturating_add(limit.get()).min(changes.len());
-        let nth = |at: usize| {
-            if newest_first {
-                changes.len() - 1 - at
-            } else {
-                at
-            }
-        };
-        (cursor.get()..end)
-            .map(|at| &changes[nth(at)])
-            .map(|change| {
-                let payload = knot_cobs::decode_social(change.payload()).map_err(CobError::from)?;
-                let emission = knot_cobs::Social::emission(&payload);
-                Ok(Version {
-                    cid: emission.produces().map(crate::out::CidString::from),
-                    change_id: change.id,
-                    editor: emission.author().clone(),
-                    created_at: crate::out::datetime_of(emission.at()),
-                })
-            })
-            .collect::<Result<Vec<Version>, XrpcError>>()
-            .map(|versions| (versions, total))
-    })
-    .await?;
-    crate::reads::json(
-        Versions {
-            uri: listing,
-            cursor: crate::query::next_cursor(cursor, limit, total),
-            total: total.get(),
-            versions,
-        },
-        response_limit,
-    )
+    let _ = (query.limit, query.cursor, query.order);
+    unimplemented!("reimplement when we we fully switch over to knot-cob2")
 }

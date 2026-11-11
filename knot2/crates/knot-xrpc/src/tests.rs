@@ -17,7 +17,7 @@ use tempfile::TempDir;
 use knot_atproto::Atproto;
 use knot_cobs::{CollaboratorsChange, CollaboratorsCob, Grant, MembersChange, MembersCob};
 use knot_git::{Layout, Repo};
-use knot_index::{Index, Resolved, SocialIndex};
+use knot_index::{Index, Resolved};
 use knot_record::ticket::TicketState;
 use knot_runtime::{
     FakeHttp, HttpRequest, HttpResponse, HttpTransport, K256Signer, ManualClock, NetworkError,
@@ -290,7 +290,7 @@ fn bootstrap(
     dir: &TempDir,
     rebuild: bool,
     object_format: knot_types::ObjectFormat,
-) -> (Layout, Arc<Index>, SocialIndex, PathBuf) {
+) -> (Layout, Arc<Index>, knot_index::RepoIndexes, PathBuf) {
     let scan_path = dir.path().join("repos");
     std::fs::create_dir_all(&scan_path).unwrap();
     let knot = knot_did();
@@ -300,12 +300,12 @@ fn bootstrap(
         .unwrap();
     layout.bootstrap_meta(&knot).unwrap();
     let meta_path = layout.meta_path(&knot).unwrap();
-    let (index, social) = Index::new(meta_path.clone(), layout.clone()).split_social();
+    let (index, repo_indexes) = Index::new(meta_path.clone(), layout.clone()).split_repo_indexes();
     let index = Arc::new(index);
     if rebuild {
         index.rebuild().unwrap();
     }
-    (layout, index, social, meta_path)
+    (layout, index, repo_indexes, meta_path)
 }
 
 fn generous_writes() -> knot_resource::RateLimit {
@@ -322,7 +322,7 @@ struct WriteSide {
 
 fn state_from(
     dir: &TempDir,
-    boot: (Layout, Arc<Index>, SocialIndex, PathBuf),
+    boot: (Layout, Arc<Index>, knot_index::RepoIndexes, PathBuf),
     responder: Responder,
     admission: AdmissionPolicy,
     reservations: Arc<crate::Reservations>,
@@ -336,7 +336,7 @@ fn state_from(
     Arc<ManualClock>,
     tokio::sync::mpsc::UnboundedReceiver<crate::imports::ImportWake>,
 ) {
-    let (layout, index, social, meta_path) = boot;
+    let (layout, index, repo_indexes, meta_path) = boot;
     let knot = knot_did();
     let knot_url = knot_types::KnotServiceUrl::new(format!("https://{KNOT_HOST}")).unwrap();
     let clock = Arc::new(ManualClock::new(UnixMicros::new(1_000_000_000)));
@@ -382,7 +382,7 @@ fn state_from(
         handover_sessions: Arc::new(crate::handover::HandoverSessions::default()),
         repos: knot_acl::Repos::new(layout),
         index,
-        social: knot_acl::Social::new(social),
+        repo_indexes: knot_acl::RepoIndexes::new(repo_indexes),
         atproto,
         secrets,
         entropy: Arc::new(OsEntropy),
@@ -642,7 +642,7 @@ impl World {
         social_budget: knot_resource::SocialBudgetBytes,
     ) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let (layout, index, social, meta_path) = bootstrap(&dir, true, object_format);
+        let (layout, index, repo_indexes, meta_path) = bootstrap(&dir, true, object_format);
         let admin = actor(1, ADMIN_HOST);
         let member = actor(2, MEMBER_HOST);
         let stranger = actor(3, STRANGER_HOST);
@@ -675,7 +675,7 @@ impl World {
         );
         let (state, clock, import_wake) = state_from(
             &dir,
-            (layout.clone(), index, social, meta_path),
+            (layout.clone(), index, repo_indexes, meta_path),
             responder,
             admission,
             Arc::new(crate::Reservations::new(
@@ -6420,8 +6420,8 @@ mod fork_endpoints {
             );
         });
 
-        let (index, social) =
-            Index::new(&world.state.meta_path, world.layout.clone()).split_social();
+        let (index, repo_indexes) =
+            Index::new(&world.state.meta_path, world.layout.clone()).split_repo_indexes();
         index.rebuild().unwrap();
         assert_eq!(
             index.can_access(&private, &world.stranger.did),
@@ -6430,7 +6430,7 @@ mod fork_endpoints {
         let (imports, wake) = crate::imports::ImportQueue::channel();
         let state = Arc::get_mut(&mut world.state).unwrap();
         state.index = Arc::new(index);
-        state.social = knot_acl::Social::new(social);
+        state.repo_indexes = knot_acl::RepoIndexes::new(repo_indexes);
         state.imports = Arc::clone(&imports);
         let (stop, shutdown) = tokio::sync::watch::channel(false);
         let runner = tokio::spawn(crate::imports::run(

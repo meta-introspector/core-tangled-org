@@ -2,12 +2,45 @@ use knot_record::comment::CommentRef;
 use knot_record::reaction::ReactionKind;
 use knot_record::ticket::TicketState;
 use knot_types::{
-    AccountDid, ContributionPolicy, Datetime, OwnerDid, RecordAddress, RepoName, ServiceDid,
-    UnixSeconds,
+    AccountDid, AtUri, ContributionPolicy, Datetime, OwnerDid, RecordAddress, RecordCid, RepoName,
+    ServiceDid, UnixSeconds,
 };
 use serde::Deserialize;
 
-use crate::comment::{StoredRef, stored_ref};
+#[derive(Deserialize)]
+struct StoredRef {
+    uri: AtUri<String>,
+    cid: StoredCid,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum StoredCid {
+    Link(RecordCid),
+    Text(String),
+}
+
+impl TryFrom<StoredCid> for RecordCid {
+    type Error = String;
+
+    fn try_from(cid: StoredCid) -> Result<Self, String> {
+        match cid {
+            StoredCid::Link(cid) => Ok(cid),
+            StoredCid::Text(sent) => RecordCid::parse(&sent)
+                .ok_or_else(|| format!("`cid` must be a CID, and this one doesn't parse: {sent}")),
+        }
+    }
+}
+
+impl TryFrom<StoredRef> for CommentRef {
+    type Error = String;
+
+    fn try_from(reference: StoredRef) -> Result<Self, String> {
+        let (_, address) =
+            RecordAddress::parse_at_uri(&reference.uri).map_err(|error| error.to_string())?;
+        Ok(CommentRef::new(address, reference.cid.try_into()?))
+    }
+}
 
 #[derive(Deserialize)]
 pub struct Editor {
@@ -55,8 +88,8 @@ impl TryFrom<RawComment> for StoredComment {
 
     fn try_from(raw: RawComment) -> Result<Self, String> {
         Ok(Self {
-            subject: stored_ref(raw.subject)?,
-            reply_to: raw.reply_to.map(stored_ref).transpose()?,
+            subject: raw.subject.try_into()?,
+            reply_to: raw.reply_to.map(TryInto::try_into).transpose()?,
         })
     }
 }
@@ -82,7 +115,7 @@ impl TryFrom<RawReaction> for StoredReaction {
 
     fn try_from(raw: RawReaction) -> Result<Self, String> {
         Ok(Self {
-            subject: stored_ref(raw.subject)?.address().clone(),
+            subject: CommentRef::try_from(raw.subject)?.address().clone(),
             reaction: raw.reaction,
             editor: raw.editor,
         })

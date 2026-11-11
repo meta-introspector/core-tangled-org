@@ -271,7 +271,8 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         )
         .unwrap();
 
-    let (index, social) = knot_index::Index::new(meta_path.clone(), layout.clone()).split_social();
+    let (index, repo_indexes) =
+        knot_index::Index::new(meta_path.clone(), layout.clone()).split_repo_indexes();
     let index = Arc::new(index);
     index.rebuild().unwrap();
 
@@ -330,7 +331,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
         repos: knot_acl::Repos::new(layout.clone()),
         index: Arc::clone(&index),
-        social: knot_acl::Social::new(social),
+        repo_indexes: knot_acl::RepoIndexes::new(repo_indexes),
         atproto,
         secrets,
         entropy: Arc::new(OsEntropy),

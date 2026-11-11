@@ -5806,6 +5806,7 @@ dependencies = [
  "knot-acl",
  "knot-atproto",
  "knot-cob",
+ "knot-cob2",
  "knot-cobs",
  "knot-config",
  "knot-edge",

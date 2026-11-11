@@ -2,13 +2,11 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use knot_cob::{ChangePayload, CobStore, HistoryModel};
-use knot_cobs::{
-    IndexerAllow, IndexerAllowCob, IndexerBlocks, IndexerBlocksCob, SocialBody, SocialChange,
-    SocialCob, SocialObject,
-};
+use knot_cob2::{Address, Store};
+use knot_cobs::{Editor, IndexerAllow, IndexerBlocks, SocialBody};
 use knot_git::Repo;
-use knot_types::{AccountDid, ChangeId, CobId, Indexer, RecordBody, ServiceDid, TypeName};
+use knot_record::indexers::{BLOCKS_RKEY, stored_allow, stored_blocks};
+use knot_types::{AccountDid, Indexer, Nsid, RecordBody, Rkey, ServiceDid};
 
 use crate::IndexError;
 use crate::intern::{AccountKey, Interner, RepoKey};
@@ -36,93 +34,58 @@ impl RepoIndexers {
     }
 }
 
-struct Live {
-    object: SocialObject,
-    body: RecordBody,
-    tip: ChangeId,
+fn nsid<B: SocialBody>() -> Nsid {
+    Nsid::new_static(B::COLLECTION).expect("A social collection is an nsid")
 }
 
-fn live<B: SocialBody>(store: &CobStore, object: CobId) -> Result<Option<Live>, IndexError> {
-    let (state, tip) = store.materialize::<SocialCob<B>>(object)?;
-    let Some((live, version)) = state
-        .object()
-        .and_then(|live| Some((live, live.version()?)))
-    else {
-        return Ok(None);
-    };
-    let type_name = SocialChange::<B>::type_name();
-    let delta = store.changes_of(&type_name, object, HistoryModel::Convergent, None)?;
-    let body = delta
-        .changes
-        .into_iter()
-        .rev()
-        .filter_map(|change| change.record.into_body())
-        .find(|body| body.cid() == version)
-        .ok_or_else(|| IndexError::Decode {
-            change: tip,
-            type_name,
-            reason: "the live record has no bytes".to_owned(),
-        })?;
-    Ok(Some(Live {
-        object: live.clone(),
-        body,
-        tip,
-    }))
+fn body(bytes: Vec<u8>) -> Result<RecordBody, IndexError> {
+    RecordBody::new(bytes).map_err(|error| IndexError::Chain(error.to_string()))
 }
 
-fn decoding(live: &Live, type_name: TypeName) -> impl Fn(String) -> IndexError {
-    let change = live.tip;
-    move |reason| IndexError::Decode {
-        change,
-        type_name: type_name.clone(),
-        reason,
-    }
-}
-
-fn read_entries(store: &CobStore) -> Result<Vec<Entry>, IndexError> {
-    let mut entries: Vec<Entry> = Vec::new();
-    for object in store.list::<IndexerAllowCob>()? {
-        let Some(live) = live::<IndexerAllow>(store, object)? else {
+fn read_entries(store: &Store) -> Result<Vec<Entry>, IndexError> {
+    let mut entries = Vec::new();
+    for (rkey, bytes) in store.records_at_tip(&nsid::<IndexerAllow>())? {
+        let body = body(bytes)?;
+        if body.is_tombstone() {
             continue;
-        };
-        let decode = decoding(&live, SocialChange::<IndexerAllow>::type_name());
-        let did = ServiceDid::new(live.object.address().rkey().as_str())
-            .map_err(|error| decode(error.to_string()))?;
-        if entries.iter().any(|entry| *entry.indexer.did() == did) {
-            return Err(decode(format!("{did} has two live allow entries")));
         }
-        let indexer = knot_record::indexers::stored_allow(&live.body)
+        let invalid = |reason: String| {
+            IndexError::Chain(format!(
+                "the indexer allow entry {rkey} doesn't read: {reason}"
+            ))
+        };
+        let did = ServiceDid::new(rkey.as_str()).map_err(|error| invalid(error.to_string()))?;
+        let indexer = stored_allow(&body)
             .and_then(|terms| terms.for_indexer(did).map_err(|error| error.to_string()))
-            .map_err(&decode)?;
-        entries.push(Entry {
-            indexer,
-            editor: live.object.editor().clone(),
-        });
+            .map_err(invalid)?;
+        let editor = serde_ipld_dagcbor::from_slice::<Editor>(body.as_bytes())
+            .map_err(|error| invalid(error.to_string()))?
+            .editor
+            .ok_or_else(|| invalid("it names no editor".to_owned()))?;
+        entries.push(Entry { indexer, editor });
     }
     entries.sort_by(|a, b| a.indexer.did().cmp(b.indexer.did()));
     Ok(entries)
 }
 
-fn read_blocked(store: &CobStore) -> Result<Vec<ServiceDid>, IndexError> {
-    let object = match store.list::<IndexerBlocksCob>()?.as_slice() {
-        [] => return Ok(Vec::new()),
-        [object] => *object,
-        many => {
-            return Err(IndexError::Ambiguous {
-                type_name: SocialChange::<IndexerBlocks>::type_name(),
-                count: many.len(),
-            });
-        }
-    };
-    let Some(live) = live::<IndexerBlocks>(store, object)? else {
+fn read_blocked(store: &Store) -> Result<Vec<ServiceDid>, IndexError> {
+    let address = Address::new(
+        nsid::<IndexerBlocks>(),
+        Rkey::new_static(BLOCKS_RKEY).expect("The blocks rkey is an rkey"),
+    );
+    let Some(bytes) = store.record_bytes_at_tip(&address)? else {
         return Ok(Vec::new());
     };
-    knot_record::indexers::stored_blocks(&live.body)
-        .map_err(decoding(&live, SocialChange::<IndexerBlocks>::type_name()))
+    let body = body(bytes)?;
+    if body.is_tombstone() {
+        return Ok(Vec::new());
+    }
+    stored_blocks(&body)
+        .map_err(|reason| IndexError::Chain(format!("the indexer blocks don't read: {reason}")))
 }
 
 pub(crate) fn read_indexers(git: &Repo) -> Result<RepoIndexers, IndexError> {
-    let store = CobStore::new(git);
+    let store = Store::open(git.git().clone());
     Ok(RepoIndexers {
         entries: read_entries(&store)?,
         blocked: read_blocked(&store)?,

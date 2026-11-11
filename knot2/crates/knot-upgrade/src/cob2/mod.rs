@@ -1,5 +1,5 @@
 mod import;
-mod legacy;
+pub mod legacy;
 
 use std::collections::BTreeMap;
 

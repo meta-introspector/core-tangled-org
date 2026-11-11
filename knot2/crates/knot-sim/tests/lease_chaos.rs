@@ -4,11 +4,8 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Instant;
 
-use knot_cob::{Approved, CobHome, CobStore, Materialized, Record, WriteContext};
-use knot_cobs::{
-    Creation, IndexerAllow, IndexerAllowChange, IndexerAllowCob, IndexerBlocks,
-    IndexerBlocksChange, IndexerBlocksCob, Registration, RegistryChange, SocialChange,
-};
+use knot_cob::{CobHome, CobStore};
+use knot_cobs::{Registration, RegistryChange};
 use knot_git::{Layout, Repo};
 use knot_index::{Index, Resolved};
 use knot_record::indexers::{
@@ -17,9 +14,8 @@ use knot_record::indexers::{
 use knot_runtime::Signer;
 use knot_secrets::MasterKey;
 use knot_types::{
-    AccountDid, Blocked, ContributionPermission, ContributionPolicy, Indexer, KnotId, Nsid,
-    OwnerDid, RecordAddress, RecordRkey, RefName, RepoDid, RepoName, RepoRkey, RepoRole,
-    ServiceDid, SubjectNumber, UnixSeconds, Visibility,
+    AccountDid, Indexer, KnotId, Nsid, OwnerDid, RecordAddress, RecordRkey, RefName, RepoDid,
+    RepoName, RepoRkey, ServiceDid, UnixSeconds, Visibility,
 };
 
 const KNOT_HOST: &str = "knot.nel.pet";
@@ -58,67 +54,34 @@ fn list_bobbin(layout: &Layout, index: usize, signer: &dyn Signer) {
         .unwrap()
         .body()
         .unwrap();
-    let permission = ContributionPermission::new(
-        Blocked::No,
-        RepoRole::Owner,
-        ContributionPolicy::Collaborators,
-    );
-    let leased = repo(index);
-    let cx = WriteContext::new(&owner, &leased, permission);
-    let git = layout.open(&leased).unwrap();
-    let store = CobStore::new(&git);
-    let creation = |address, body: &knot_types::RecordBody| Creation {
-        address,
-        author: owner.clone(),
-        number: SubjectNumber::FIRST,
-        parent: None,
-        created_at: at,
-        produces: body.cid(),
-    };
-    let change: IndexerAllowChange = SocialChange::Open {
-        creation: creation(
-            RecordAddress::new(allow_collection(), allow_rkey(&bobbin()).unwrap()),
-            &allowed,
-        ),
-        body: IndexerAllow,
-    };
-    store
-        .create_approved::<IndexerAllowCob>(
-            &CobHome::from(&leased),
-            &Approved::signed_by(
-                &cx,
-                Materialized {
-                    change,
-                    record: Record::version(allowed),
-                },
-            )
-            .unwrap(),
-            signer,
-            at,
+    let git = layout.open(&repo(index)).unwrap();
+    let did = jacquard_common::types::did::Did::new_owned(repo(index).as_str()).unwrap();
+    let store = knot_cob2::Store::open(git.git().clone());
+    let mut mst = knot_cob2::index::MstIndex::default();
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let mut tx = store.begin(&mut mst).await.unwrap();
+        for (address, body) in [
+            (
+                RecordAddress::new(allow_collection(), allow_rkey(&bobbin()).unwrap()),
+                allowed,
+            ),
+            (
+                RecordAddress::new(blocks_collection(), RecordRkey::new(BLOCKS_RKEY).unwrap()),
+                blocks,
+            ),
+        ] {
+            tx.put_bytes(knot_index::chain_address(&address), None, body.as_bytes())
+                .unwrap();
+        }
+        tx.commit(
+            &did,
+            &knot_record::CommitSigner::new(signer),
+            |prev| jacquard_common::types::tid::Ticker::new().next(prev.cloned()),
+            &jacquard_common::types::string::Datetime::now(),
         )
+        .await
         .unwrap();
-    let change: IndexerBlocksChange = SocialChange::Open {
-        creation: creation(
-            RecordAddress::new(blocks_collection(), RecordRkey::new(BLOCKS_RKEY).unwrap()),
-            &blocks,
-        ),
-        body: IndexerBlocks,
-    };
-    store
-        .create_approved::<IndexerBlocksCob>(
-            &CobHome::from(&leased),
-            &Approved::signed_by(
-                &cx,
-                Materialized {
-                    change,
-                    record: Record::version(blocks),
-                },
-            )
-            .unwrap(),
-            signer,
-            at,
-        )
-        .unwrap();
+    });
 }
 
 fn renewed_at(pass: usize, index: usize) -> i64 {

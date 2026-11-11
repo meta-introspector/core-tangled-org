@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use knot_cob2::index::{MstIndex, OriginIndex};
 use knot_cob2::{Address, Store};
 use knot_cobs::StoredReaction;
-use knot_git::Repo;
+use knot_git::{Layout, Repo};
 use knot_record::reaction::{ReactionKind, reaction_collection};
 use knot_record::ticket::ticket_collection;
 use knot_resource::StructureBytes;
@@ -14,6 +14,7 @@ use knot_types::{
     AccountDid, Nsid, RecordAddress, RecordBody, RecordRkey, RepoDid, Rkey, SubjectNumber,
 };
 
+use crate::Resolved;
 use crate::error::IndexError;
 
 const RESIDENCY_BYTES: u64 = 256 * 1024 * 1024;
@@ -176,9 +177,16 @@ struct Resident {
 }
 
 #[derive(Default)]
-pub(crate) struct RepoIndexes {
+struct Residency {
     resident: Mutex<HashMap<RepoDid, Resident>>,
     clock: AtomicU64,
+}
+
+#[derive(Clone)]
+pub struct RepoIndexes {
+    meta_path: PathBuf,
+    layout: Layout,
+    residency: Arc<Residency>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -188,7 +196,40 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl RepoIndexes {
-    pub(crate) fn get(&self, repo: &RepoDid) -> Option<Arc<Mutex<RepoIndex>>> {
+    pub(crate) fn new(meta_path: PathBuf, layout: Layout) -> Self {
+        Self {
+            meta_path,
+            layout,
+            residency: Arc::default(),
+        }
+    }
+
+    pub fn resident(&self, repo: &RepoDid) -> Resolved<Arc<Mutex<RepoIndex>>> {
+        match self.residency.get(repo) {
+            Some(index) => Resolved::Ready(index),
+            None => Resolved::Warming,
+        }
+    }
+
+    pub fn ensure(&self, repo: &RepoDid) -> Result<Arc<Mutex<RepoIndex>>, IndexError> {
+        if let Some(index) = self.residency.get(repo) {
+            return Ok(index);
+        }
+        let path = self.layout.repo_path(repo)?;
+        let git = match path == self.meta_path {
+            true => Repo::open(path)?,
+            false => self.layout.open(repo)?,
+        };
+        self.residency.ensure(repo, &git)
+    }
+
+    pub fn save_all(&self) {
+        self.residency.save_all();
+    }
+}
+
+impl Residency {
+    fn get(&self, repo: &RepoDid) -> Option<Arc<Mutex<RepoIndex>>> {
         let stamp = self.clock.fetch_add(1, Ordering::Relaxed);
         let mut resident = lock(&self.resident);
         let entry = resident.get_mut(repo)?;
@@ -196,11 +237,7 @@ impl RepoIndexes {
         Some(Arc::clone(&entry.index))
     }
 
-    pub(crate) fn ensure(
-        &self,
-        repo: &RepoDid,
-        git: &Repo,
-    ) -> Result<Arc<Mutex<RepoIndex>>, IndexError> {
+    fn ensure(&self, repo: &RepoDid, git: &Repo) -> Result<Arc<Mutex<RepoIndex>>, IndexError> {
         if let Some(index) = self.get(repo) {
             return Ok(index);
         }
@@ -251,7 +288,7 @@ impl RepoIndexes {
         }
     }
 
-    pub(crate) fn save_all(&self) {
+    fn save_all(&self) {
         let resident: Vec<(RepoDid, Arc<Mutex<RepoIndex>>, PathBuf)> = lock(&self.resident)
             .iter()
             .map(|(repo, entry)| {
