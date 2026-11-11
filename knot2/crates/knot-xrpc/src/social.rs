@@ -11,8 +11,8 @@ use jacquard_common::types::tid::Ticker;
 use knot_acl::{ContributeGrant, KnotAcl, Member, ReadGrant, RepoAccess, Viewer};
 use knot_cob::{CobError, CobHome, CobStore, WriteContext};
 use knot_cobs::{
-    Artifact, Comment, Creation, Editing, LabelDef, Manifest, Opening, Patch, Reaction, SocialBody,
-    SocialCob, Ticket,
+    Artifact, Comment, Creation, Editing, Editor, LabelDef, Manifest, Opening, Patch, Reaction,
+    SocialBody, SocialCob, Stamp, StoredComment, StoredManifest, StoredTicket, Ticket,
 };
 use knot_git::{CommitRange, Repo};
 use knot_index::{RepoIndex, Resolved, SocialEntry, SocialView};
@@ -42,7 +42,7 @@ use knot_resource::StructureBytes;
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
     AccountDid, AtUri, Blocked, BranchName, ChangeId, CobId, ContributionPermission,
-    ContributionPolicy, Datetime, Decision, MAX_RECORD_BYTES, MstKey, Oid, OwnerDid, RecordAddress,
+    ContributionPolicy, Decision, MAX_RECORD_BYTES, MstKey, Oid, OwnerDid, RecordAddress,
     RecordBody, RecordCid, RecordCollection, RecordRkey, RepoDid, RepoName, RepoRkey, RepoRole,
     ServiceDid, SubjectNumber, Tid, TypeName, UnixMicros, UnixSeconds, Visibility,
 };
@@ -720,14 +720,6 @@ async fn warm_social<H: HttpTransport, C: Clock>(
     run_blocking(move || social.of(&grant).ensure().map_err(XrpcError::from)).await
 }
 
-fn next_number(
-    social: &SocialView<'_>,
-    collection: &RecordCollection,
-) -> Result<SubjectNumber, XrpcError> {
-    ready(social.next_subject_number(collection), "social")?
-        .ok_or_else(|| XrpcError::internal("This repository has numbered past what fits"))
-}
-
 fn object_at(social: &SocialView<'_>, address: &RecordAddress) -> Result<CobId, XrpcError> {
     ready(social.object_at(address), "social")?.ok_or_else(|| {
         XrpcError::not_found(format!("no record at {}", address.at_uri(social.repo())))
@@ -741,13 +733,6 @@ struct Ledger<'a, H, C> {
     index: &'a Mutex<RepoIndex>,
     signer: &'a dyn Signer,
     now: UnixSeconds,
-}
-
-/// Who a stored record names as its editor.
-#[derive(Deserialize)]
-struct Editor {
-    #[serde(rename = "x-tngl-editor", default)]
-    editor: Option<AccountDid>,
 }
 
 fn open_denial(
@@ -779,14 +764,19 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
         self.grant.repo()
     }
 
-    fn social(&self) -> SocialView<'_> {
-        self.state.social.of(self.grant)
-    }
-
     fn index(&self) -> std::sync::MutexGuard<'_, RepoIndex> {
         self.index
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    fn next_ticket_id(&self) -> Result<SubjectNumber, XrpcError> {
+        match self.index().social.highest_ticket_id() {
+            None => Ok(SubjectNumber::FIRST),
+            Some(highest) => highest
+                .after()
+                .ok_or_else(|| XrpcError::internal("This repository has numbered past what fits")),
+        }
     }
 
     fn head(&self) -> Result<CommitHead, XrpcError> {
@@ -1724,23 +1714,12 @@ where
         + Send
         + 'static,
 {
-    let collection = address.collection().clone();
-    open_keyed(
-        state,
-        session,
-        collection,
-        |_| Ok(address),
-        record,
-        opening,
-        admit,
-    )
-    .await
+    open_keyed(state, session, |_| Ok(address), record, opening, admit).await
 }
 
 async fn open_keyed<H, C, F, K>(
     state: &Arc<XrpcState<H, C>>,
     session: Session,
-    collection: RecordCollection,
     key: K,
     record: RecordBody,
     opening: Opening,
@@ -1752,7 +1731,7 @@ where
     F: FnOnce(&Ledger<'_, H, C>, &WriteContext<'_>) -> Result<Option<Written>, XrpcError>
         + Send
         + 'static,
-    K: FnOnce(SubjectNumber) -> Result<RecordAddress, XrpcError> + Send + 'static,
+    K: FnOnce(&Ledger<'_, H, C>) -> Result<RecordAddress, XrpcError> + Send + 'static,
 {
     let produces = record.cid();
     on_repo(state, session, move |ledger, cx| {
@@ -1760,8 +1739,7 @@ where
             return Ok(answered);
         }
 
-        let number = next_number(&ledger.social(), &collection)?;
-        let address = key(number)?;
+        let address = key(ledger)?;
         let head = ledger.write(cx, &address, opening, Doing::Open { body: &record })?;
         Ok(wrote(ledger.repo(), &address, produces, &head))
     })
@@ -1873,9 +1851,8 @@ async fn ticket_open<H: HttpTransport, C: Clock>(
     open_keyed(
         state,
         session,
-        collection.clone(),
-        move |number| {
-            RecordRkey::new(number.get().to_string())
+        move |ledger| {
+            RecordRkey::new(ledger.next_ticket_id()?.get().to_string())
                 .map(|rkey| RecordAddress::new(collection, rkey))
                 .map_err(|error| {
                     XrpcError::internal(format!("a ticket number isn't a record key: {error}"))
@@ -1985,16 +1962,12 @@ async fn reaction_open<H: HttpTransport, C: Clock>(
             if !cx.permission().contributes().is_allowed() {
                 return Ok(None);
             }
-            if let Some(object) = ready(
+            let existing =
                 ledger
-                    .social()
-                    .live_reaction(subject.address(), cx.actor(), reaction),
-                "social",
-            )? {
-                let address =
-                    ready(ledger.social().address_of(object), "social")?.ok_or_else(|| {
-                        XrpcError::internal("The matching reaction is missing its address")
-                    })?;
+                    .index()
+                    .social
+                    .reaction_of(subject.address(), cx.actor(), reaction);
+            if let Some(address) = existing {
                 let version = require_record_at(ledger, &address)?.cid();
                 return Ok(Some(wrote(
                     ledger.repo(),
@@ -2134,34 +2107,6 @@ fn decoded<T: DeserializeOwned>(body: &RecordBody) -> Result<T, XrpcError> {
             body.cid()
         ))
     })
-}
-
-#[derive(Deserialize)]
-struct Stamp {
-    #[serde(rename = "createdAt")]
-    created_at: Datetime,
-    #[serde(rename = "x-tngl-editor", default)]
-    editor: Option<AccountDid>,
-}
-
-impl Stamp {
-    fn created_at(&self) -> UnixSeconds {
-        UnixSeconds::new(self.created_at.as_ref().timestamp())
-    }
-}
-
-#[derive(Deserialize)]
-struct StoredTicket {
-    state: TicketState,
-    #[serde(default)]
-    assignees: Option<Vec<AccountDid>>,
-}
-
-#[derive(Deserialize)]
-struct StoredComment {
-    subject: StrongRefInput,
-    #[serde(rename = "replyTo", default)]
-    reply_to: Option<StrongRefInput>,
 }
 
 fn deleted<H: HttpTransport, C: Clock>(
@@ -2321,7 +2266,7 @@ async fn comment_put<H: HttpTransport, C: Clock>(
         let origin = standing_origin(ledger, &address)?;
         let stamp: Stamp = decoded(&origin)?;
         let opened: StoredComment = decoded(&origin)?;
-        let opened_on = any_target(&opened.subject.uri)?.address;
+        let opened_on = opened.subject.address().clone();
         if opened_on != *draft.subject.address() {
             return Err(XrpcError::invalid_request(format!(
                 "a comment's subject is set at creation: {} was created on {}, and the edit's \
@@ -2331,16 +2276,8 @@ async fn comment_put<H: HttpTransport, C: Clock>(
                 draft.subject.address().at_uri(ledger.repo()),
             )));
         }
-        let opened_reply = opened
-            .reply_to
-            .map(|reply| -> Result<CommentRef, XrpcError> {
-                Ok(CommentRef::new(
-                    any_target(&reply.uri)?.address,
-                    reply.record("the reply")?,
-                ))
-            })
-            .transpose()?;
-        let opened_subject = opened.subject.record("the subject")?;
+        let opened_reply = opened.reply_to;
+        let opened_subject = opened.subject.cid();
         if opened_subject != draft.subject.cid() {
             return Err(XrpcError::invalid_request(format!(
                 "the edit's subject is {}, but this comment was created on {}; subject is set \
@@ -2718,23 +2655,6 @@ struct ManifestDraft {
     _created_at: serde::de::IgnoredAny,
     #[serde(rename = "x-tngl-editor", default)]
     _editor: Option<serde::de::IgnoredAny>,
-}
-
-/// The live manifest read off the chain, decoded leniently the way the
-/// stored ticket is: the knot wrote it, so an unknown field is a newer knot.
-#[derive(Deserialize)]
-struct StoredManifest {
-    declaration: StoredDeclaration,
-    #[serde(default)]
-    spindle: Option<ServiceDid>,
-    #[serde(rename = "contributionPolicy", default)]
-    contribution_policy: Option<ContributionPolicy>,
-}
-
-#[derive(Deserialize)]
-struct StoredDeclaration {
-    owner: OwnerDid,
-    name: RepoName,
 }
 
 const SETTINGS_DENIED: &str = "settings belong to the repository's owner alone";
