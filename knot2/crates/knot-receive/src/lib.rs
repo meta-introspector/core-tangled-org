@@ -46,7 +46,6 @@ use std::time::Duration;
 
 use knot_acl::{PushGrant, Recheck, Repos};
 use knot_atproto::Atproto;
-use knot_cob::CobHome;
 use knot_git::{RefUpdate, Repo};
 use knot_index::{Index, Resolved};
 use knot_maintenance::{MaintenanceHandle, PushBytes};
@@ -59,7 +58,7 @@ use knot_postreceive::{Actor, OwnerLabel, PullLink, post_receive};
 use knot_resource::ResolveSlots;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{
-    AccountDid, ActorId, AppviewEndpoint, Handle, KnotHostname, OwnerDid, PushOptions, RepoDid,
+    AccountDid, AppviewEndpoint, Handle, KnotHostname, OwnerDid, PushOptions, RepoDid,
 };
 use tokio::sync::oneshot;
 
@@ -118,7 +117,6 @@ pub struct Push<'a, H: HttpTransport, C: Clock> {
     pub still_pushes: StillPushes,
     pub received: ReceivedPack,
     pub limits: PackLimits,
-    pub knot_actor: ActorId,
     pub index: &'a Index,
     pub atproto: &'a Atproto<H, C>,
     pub resolve_slots: &'a ResolveSlots,
@@ -136,7 +134,6 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<La
         still_pushes,
         received,
         limits,
-        knot_actor,
         index,
         atproto,
         resolve_slots,
@@ -151,7 +148,6 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<La
     let pusher = grant.pusher().clone();
     let preflight = receive_preflight(received.preamble());
     let body_len = received.len();
-    let home = CobHome::from(repo_did);
 
     let receive = {
         let repos = repos.clone();
@@ -163,8 +159,6 @@ pub async fn land<H: HttpTransport, C: Clock>(push: Push<'_, H, C>) -> Result<La
                 let repo = repos.open(pushing.read())?;
                 let guard = Live {
                     guard: PushGuard {
-                        cob_authority: knot_actor,
-                        home,
                         messages: Arc::clone(&catalog),
                     },
                     grant: &pushing,

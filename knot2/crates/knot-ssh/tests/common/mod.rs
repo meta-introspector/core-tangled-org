@@ -26,14 +26,6 @@ pub fn owner() -> AccountDid {
     AccountDid::new(OWNER_DID).unwrap()
 }
 
-pub fn actor_for_seed(seed: u64) -> knot_types::ActorId {
-    knot_types::ActorId::from_secp256k1(
-        K256Signer::generate(&SeededEntropy::new(seed))
-            .public_key()
-            .as_bytes(),
-    )
-}
-
 pub fn git(cwd: &Path, env: &[(&str, &str)], args: &[&str]) -> (bool, String) {
     let mut command = knot_fixtures::command(cwd);
     command.args(args);
@@ -316,7 +308,6 @@ pub async fn launch_naming_indexers(
             repos: knot_acl::Repos::new(layout),
             index,
             atproto,
-            knot_actor: actor_for_seed(77),
             hostname: knot_types::KnotHostname::new("knot.test").unwrap(),
             appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
             admins: std::collections::BTreeSet::new(),

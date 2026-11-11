@@ -251,12 +251,11 @@ fn forbidden_ref(command: &ReceiveCommand, messages: &RejectMessages) -> Option<
     }
 }
 
-fn reserved_create_only(command: &ReceiveCommand, messages: &RejectMessages) -> Option<String> {
-    (command
+fn retired_cob(command: &ReceiveCommand, messages: &RejectMessages) -> Option<String> {
+    command
         .name()
         .is_some_and(|name| RefClass::of(name) == RefClass::Cob)
-        && !command.is_create())
-    .then(|| messages.cob_create_only.text())
+        .then(|| messages.cob_retired.text())
 }
 
 struct RefSnapshot {
@@ -762,7 +761,7 @@ pub fn handle_guarded(
             ))
             .map(|((command, verdict), connectivity)| match verdict {
                 RefDecision::Reject(reason) => Some(reason),
-                RefDecision::Allow => reserved_create_only(command, messages)
+                RefDecision::Allow => retired_cob(command, messages)
                     .or(connectivity)
                     .or_else(|| snapshot.conflict(command, messages)),
             })

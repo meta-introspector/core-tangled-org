@@ -168,8 +168,8 @@ message_group! {
 message_group! {
     RejectConfig => RejectMessages @ "messages.reject" {
         reserved_refs: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_RESERVED_REFS" = "refs/cobs/*, refs/cob-checkpoints/*, refs/hidden/*, refs/atproto/* and refs/tngl/* are reserved and can't be pushed",
-        cob_create_only: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_COB_CREATE_ONLY" = "existing refs/cobs/* object cannot be modified or deleted over the wire",
         cob_delete: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_COB_DELETE" = "refs/cobs/* stores append-only collaborative objects and cannot be deleted",
+        cob_retired: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_COB_RETIRED" = "refs/cobs/* no longer takes new collaborative objects",
         hidden_reserved: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_HIDDEN_RESERVED" = "refs/hidden/* is reserved and can't be pushed",
         atproto_reserved: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_ATPROTO_RESERVED" = "refs/atproto/* is reserved for the knot's atproto commit chain and can't be pushed",
         tngl_reserved: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_TNGL_RESERVED" = "refs/tngl/* is reserved for knot-written keep refs and can't be pushed",

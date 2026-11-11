@@ -307,7 +307,6 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         repos: knot_acl::Repos::new(layout.clone()),
         index: Arc::clone(&index),
         atproto: Arc::clone(&atproto),
-        knot_actor: knot_types::ActorId::from_secp256k1(actor_signer().public_key().as_bytes()),
         hostname: KnotHostname::new("nel.pet").unwrap(),
         appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
         admins: BTreeSet::from([owner()]),

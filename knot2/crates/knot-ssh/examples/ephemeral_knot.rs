@@ -204,11 +204,6 @@ async fn main() {
     std::fs::create_dir_all(&key_dir).unwrap();
     let host_key = knot_ssh::load_or_create_host_key(&key_dir.join("host")).unwrap();
 
-    let actor = knot_types::ActorId::from_secp256k1(
-        K256Signer::generate(&SeededEntropy::new(1))
-            .public_key()
-            .as_bytes(),
-    );
     let lfs = {
         let lfs_dir = scan.path().join("lfs");
         std::fs::create_dir_all(&lfs_dir).unwrap();
@@ -223,7 +218,6 @@ async fn main() {
         repos: knot_acl::Repos::new(layout),
         index,
         atproto,
-        knot_actor: actor,
         hostname: KnotHostname::new("knot.test").unwrap(),
         appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
         admins: BTreeSet::new(),

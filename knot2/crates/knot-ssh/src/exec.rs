@@ -736,7 +736,6 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
         }),
         received: body,
         limits: state.limits,
-        knot_actor: state.knot_actor.clone(),
         index: &state.index,
         atproto: &state.atproto,
         resolve_slots: &state.slots.resolve,

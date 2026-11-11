@@ -5585,8 +5585,6 @@ dependencies = [
  "knot-acl",
  "knot-bench",
  "knot-cache",
- "knot-cob",
- "knot-cobs",
  "knot-edge",
  "knot-fixtures",
  "knot-git",
@@ -5652,7 +5650,6 @@ version = "1.20.1"
 dependencies = [
  "knot-acl",
  "knot-atproto",
- "knot-cob",
  "knot-git",
  "knot-index",
  "knot-maintenance",

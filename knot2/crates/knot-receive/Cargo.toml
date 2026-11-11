@@ -11,7 +11,6 @@ knot-types = { workspace = true }
 knot-git = { workspace = true }
 knot-pack = { workspace = true }
 knot-resource = { workspace = true }
-knot-cob = { workspace = true }
 knot-index = { workspace = true }
 knot-atproto = { workspace = true }
 knot-maintenance = { workspace = true }

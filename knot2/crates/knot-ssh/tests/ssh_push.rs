@@ -23,9 +23,9 @@ use url::Url;
 mod common;
 
 use common::{
-    Accounts, OWNER_DID, PRIVATE_DID, actor_for_seed, claim_ready, did_document, fake_dns, forever,
-    git, git_ssh, keygen, launch, list_records_body, not_found, ok_body, owner, push, seed_work,
-    ssh_command, ssh_exec, url,
+    Accounts, OWNER_DID, PRIVATE_DID, claim_ready, did_document, fake_dns, forever, git, git_ssh,
+    keygen, launch, list_records_body, not_found, ok_body, owner, push, seed_work, ssh_command,
+    ssh_exec, url,
 };
 
 const REPO_DID: &str = "did:plc:squid";
@@ -310,7 +310,6 @@ async fn spawn_server_core(
         repos: knot_acl::Repos::new(layout.clone()),
         index: Arc::clone(&index),
         atproto,
-        knot_actor: actor_for_seed(1),
         hostname: knot_types::KnotHostname::new("knot.test").unwrap(),
         appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
         admins: std::collections::BTreeSet::new(),
@@ -372,34 +371,6 @@ fn seed_commits(work: &Path, count: usize) {
         git(work, &[], &["add", "-A"]);
         git(work, &[], &["commit", "-q", "-m", &format!("c{i}")]);
     });
-}
-
-fn seed_cob(
-    work: &Path,
-    signer_seed: u64,
-    subject: &AccountDid,
-    home: &CobHome,
-) -> (Oid, String, String) {
-    let repo = Repo::open(work).unwrap();
-    let signer = K256Signer::generate(&SeededEntropy::new(signer_seed));
-    let created = CobStore::new(&repo)
-        .create(
-            home,
-            &MembersChange::Add(Grant {
-                subject: subject.clone(),
-                added_by: owner(),
-                created_at: UnixSeconds::new(1),
-            }),
-            &signer,
-            UnixSeconds::new(1),
-        )
-        .unwrap();
-    let cob_ref = format!(
-        "refs/cobs/org.tangled.knot.member/{}",
-        created.object.oid().to_hex()
-    );
-    let spec = format!("{cob_ref}:{cob_ref}");
-    (created.tip.oid(), cob_ref, spec)
 }
 
 fn main_tip(layout: &Layout, repo: &RepoDid) -> Option<Oid> {
@@ -815,126 +786,6 @@ async fn ref_namespace_policy() {
             .iter()
             .any(|name| name == "refs/notes/commits"),
         "pushed ref must land"
-    );
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn cob_ref_guard_lifecycle() {
-    let fx = fixture().await;
-    seed_work(&fx.work);
-    let home = CobHome::from(&repo_did());
-    let foreign = CobHome::from(&RepoDid::new("did:plc:whelk").unwrap());
-
-    let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &["main"]).await;
-    assert!(ok, "head must land for the advertisement check:\n{out}");
-
-    let (owned_tip, owned_ref, owned_spec) = seed_cob(
-        &fx.work,
-        1,
-        &AccountDid::new("did:plc:limpet").unwrap(),
-        &home,
-    );
-    let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &[owned_spec.as_str()]).await;
-    assert!(
-        ok,
-        "COB ref signed by the repository key must verify and land over ssh:\n{out}"
-    );
-
-    let (_forged_tip, forged_ref, forged_spec) = seed_cob(
-        &fx.work,
-        9,
-        &AccountDid::new("did:plc:whelk").unwrap(),
-        &home,
-    );
-    let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &[forged_spec.as_str()]).await;
-    assert!(
-        !ok,
-        "COB ref signed by a stranger must be refused at the receive boundary:\n{out}"
-    );
-
-    let (_transplant_tip, transplant_ref, transplant_spec) = seed_cob(
-        &fx.work,
-        1,
-        &AccountDid::new("did:plc:mussel").unwrap(),
-        &foreign,
-    );
-    let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &[transplant_spec.as_str()]).await;
-    assert!(
-        !ok,
-        "same key signing for another repo's home must be refused on transplant:\n{out}"
-    );
-
-    let landed = ref_names(&fx.server);
-    assert!(
-        landed.contains(&owned_ref),
-        "owner-signed COB ref must be stored: {landed:?}"
-    );
-    assert!(
-        !landed.contains(&forged_ref),
-        "stranger-signed COB ref must be absent: {landed:?}"
-    );
-    assert!(
-        !landed.contains(&transplant_ref),
-        "transplanted COB ref must be absent: {landed:?}"
-    );
-
-    let cob_name = RefName::new(&owned_ref).unwrap();
-    let del = format!(":{owned_ref}");
-    let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &[del.as_str()]).await;
-    assert!(!ok, "deleting a COB ref must be refused:\n{out}");
-    assert!(
-        out.contains("append-only"),
-        "rejection must name the append-only rule:\n{out}"
-    );
-    assert!(
-        ref_names(&fx.server).contains(&owned_ref),
-        "COB ref must survive the refused delete"
-    );
-
-    let repo = Repo::open(&fx.work).unwrap();
-    CobStore::new(&repo)
-        .update(
-            &home,
-            knot_types::CobId::new(owned_tip),
-            &MembersChange::Add(Grant {
-                subject: AccountDid::new("did:plc:bailey").unwrap(),
-                added_by: owner(),
-                created_at: UnixSeconds::new(2),
-            }),
-            &K256Signer::generate(&SeededEntropy::new(1)),
-            UnixSeconds::new(2),
-        )
-        .unwrap();
-    assert_ne!(
-        repo.find_ref(&cob_name).unwrap(),
-        Some(owned_tip),
-        "local COB ref now points at a new, equally valid tip"
-    );
-    let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &[owned_spec.as_str()]).await;
-    assert!(
-        !ok,
-        "re-pushing a moved COB ref must be refused instead of silently clobbered:\n{out}"
-    );
-    assert_eq!(
-        fx.server
-            .layout
-            .open(&fx.server.repo_did)
-            .unwrap()
-            .find_ref(&cob_name)
-            .unwrap(),
-        Some(owned_tip),
-        "live COB ref must still point at the original tip"
-    );
-
-    let (ok, advert) = git_ssh(Path::new("/tmp"), &fx.key_path, &["ls-remote", &fx.url]).await;
-    assert!(ok, "ls-remote over ssh must succeed:\n{advert}");
-    assert!(
-        advert.contains("refs/heads/main"),
-        "head must be advertised:\n{advert}"
-    );
-    assert!(
-        !advert.contains("refs/cobs/"),
-        "no refs/cobs/* may leak into the ssh advertisement:\n{advert}"
     );
 }
 

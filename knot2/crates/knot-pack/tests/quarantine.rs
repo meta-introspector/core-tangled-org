@@ -2,16 +2,13 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
-use knot_cob::{CobHome, CobStore};
-use knot_cobs::{Grant, MembersChange};
 use knot_git::{Layout, Repo};
 use knot_messages::Catalog;
 use knot_pack::{
     MaxWireBytes, PackLimits, PackReceiver, PushGuard, ReceiveCommand, ReceiveFramer, ReceiveGuard,
     RefDecision, receive_pack_guarded, receive_request_complete, sweep_incoming,
 };
-use knot_runtime::{K256Signer, SeededEntropy, Signer};
-use knot_types::{AccountDid, ActorId, ObjectFormat, Oid, RepoDid, UnixSeconds};
+use knot_types::{ObjectFormat, Oid, RepoDid};
 
 const SHA1: ObjectFormat = ObjectFormat::SHA1;
 
@@ -114,29 +111,6 @@ impl ReceiveGuard for AllowAll {
     }
 }
 
-struct CobVerify {
-    owner: ActorId,
-    home: CobHome,
-}
-
-impl ReceiveGuard for CobVerify {
-    fn authorize(&self, staged: &Repo, commands: &[ReceiveCommand]) -> Vec<RefDecision> {
-        commands
-            .iter()
-            .map(|command| {
-                let store = CobStore::new(staged);
-                let Ok(name) = knot_types::RefName::new(command.refname()) else {
-                    return RefDecision::Reject("invalid ref name".to_string());
-                };
-                match knot_cobs::verify_cob_ref(&store, &self.home, &name, &self.owner) {
-                    Ok(_) => RefDecision::Allow,
-                    Err(error) => RefDecision::Reject(error.to_string()),
-                }
-            })
-            .collect()
-    }
-}
-
 #[test]
 fn a_denied_push_leaves_no_objects_in_the_live_odb() {
     let scan = tempfile::tempdir().unwrap();
@@ -233,94 +207,6 @@ fn an_authorized_push_migrates_objects_then_a_stale_push_is_rejected() {
 }
 
 #[test]
-fn a_cob_ref_verifies_against_the_owner_key_and_is_refused_for_a_stranger() {
-    let scan = tempfile::tempdir().unwrap();
-    let layout = Layout::new(scan.path());
-    let signer = K256Signer::generate(&SeededEntropy::new(7));
-
-    let source_did = RepoDid::new("did:plc:source").unwrap();
-    let home = CobHome::from(&source_did);
-    let source = layout.create(&source_did).unwrap();
-    let store = CobStore::new(&source);
-    let grant = Grant {
-        subject: AccountDid::new("did:plc:nel").unwrap(),
-        added_by: AccountDid::new("did:plc:nel").unwrap(),
-        created_at: UnixSeconds::new(1),
-    };
-    let created = store
-        .create(
-            &home,
-            &MembersChange::Add(grant),
-            &signer,
-            UnixSeconds::new(1),
-        )
-        .unwrap();
-    let tip = created.tip.oid().to_hex();
-    let refname = format!(
-        "refs/cobs/org.tangled.knot.member/{}",
-        created.object.oid().to_hex()
-    );
-
-    let reachable: Vec<String> = must(source.path(), &["rev-list", "--objects", &tip])
-        .lines()
-        .map(|line| line.split_whitespace().next().unwrap().to_string())
-        .collect();
-    let pack = pack_objects(source.path(), &reachable);
-    let owner = ActorId::from_secp256k1(signer.public_key().as_bytes());
-
-    let dest = layout
-        .create(&RepoDid::new("did:plc:dest").unwrap())
-        .unwrap();
-    let report = receive_pack_guarded(
-        &dest,
-        &receive_request(&refname, &Oid::null().to_hex(), &tip, &pack),
-        &limits(),
-        &CobVerify {
-            owner: owner.clone(),
-            home: home.clone(),
-        },
-        &|_| {},
-        &knot_pack::default_catalog().reject,
-    )
-    .unwrap()
-    .report;
-    assert!(
-        report_text(&report).contains(&format!("ok {refname}")),
-        "owner-signed COB ref must be accepted at the receive boundary: {}",
-        report_text(&report)
-    );
-
-    let stranger_key = K256Signer::generate(&SeededEntropy::new(9));
-    let stranger = ActorId::from_secp256k1(stranger_key.public_key().as_bytes());
-    let dest2 = layout
-        .create(&RepoDid::new("did:plc:dest2").unwrap())
-        .unwrap();
-    let report = receive_pack_guarded(
-        &dest2,
-        &receive_request(&refname, &Oid::null().to_hex(), &tip, &pack),
-        &limits(),
-        &CobVerify {
-            owner: stranger,
-            home: home.clone(),
-        },
-        &|_| {},
-        &knot_pack::default_catalog().reject,
-    )
-    .unwrap()
-    .report;
-    assert!(
-        report_text(&report).contains(&format!("ng {refname}")),
-        "COB ref not signed by the resolved owner key must be refused: {}",
-        report_text(&report)
-    );
-    assert_eq!(
-        live_object_count(&dest2),
-        0,
-        "refused COB ref push leaves no objects behind"
-    );
-}
-
-#[test]
 fn a_reserved_ref_update_is_refused_even_when_the_guard_allows_it() {
     let scan = tempfile::tempdir().unwrap();
     let layout = Layout::new(scan.path());
@@ -344,11 +230,11 @@ fn a_reserved_ref_update_is_refused_even_when_the_guard_allows_it() {
 
     assert!(
         report.contains(&format!("ng {cob_ref}")),
-        "non-create update to a reserved ref must be refused even under an allow-all guard: {report}"
+        "an update to a retired COB ref must be refused even under an allow-all guard: {report}"
     );
     assert!(
-        report.contains("cannot be modified"),
-        "refusal must name the create-only rule, not connectivity or compare-and-swap: {report}"
+        report.contains("no longer takes"),
+        "refusal must name the retired namespace, not connectivity or compare-and-swap: {report}"
     );
     assert!(
         bare.references().unwrap().is_empty(),
@@ -367,10 +253,7 @@ fn the_push_guard_allows_a_branch_and_names_the_namespace_it_refuses() {
     let layout = Layout::new(scan.path());
     let did = RepoDid::new("did:plc:squid").unwrap();
     let (bare, c1, pack) = seeded_pack(&layout, &did);
-    let signer = K256Signer::generate(&SeededEntropy::new(11));
     let guard = PushGuard {
-        cob_authority: ActorId::from_secp256k1(signer.public_key().as_bytes()),
-        home: CobHome::from(&did),
         messages: Arc::new(Catalog::defaults()),
     };
     let push = |refname: &str| {

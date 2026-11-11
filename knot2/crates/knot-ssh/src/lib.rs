@@ -18,7 +18,7 @@ use knot_maintenance::MaintenanceHandle;
 use knot_pack::{MaxWireBytes, PackLimits};
 use knot_runtime::{Clock, Entropy, HttpTransport, OsEntropy};
 use knot_types::{
-    AccountDid, ActorId, AdmissionPolicy, AppviewEndpoint, Indexers, KnotHostname, TrustedProxies,
+    AccountDid, AdmissionPolicy, AppviewEndpoint, Indexers, KnotHostname, TrustedProxies,
 };
 use russh::keys::ssh_key::rand_core;
 use russh::keys::{Algorithm, PrivateKey, ssh_key};
@@ -61,7 +61,6 @@ pub struct SshState<H, C> {
     repos: Repos,
     index: Arc<Index>,
     atproto: Arc<Atproto<H, C>>,
-    knot_actor: ActorId,
     hostname: KnotHostname,
     appview: AppviewEndpoint,
     admins: BTreeSet<AccountDid>,
@@ -95,7 +94,6 @@ pub struct SshConfig<H, C> {
     pub repos: Repos,
     pub index: Arc<Index>,
     pub atproto: Arc<Atproto<H, C>>,
-    pub knot_actor: ActorId,
     pub hostname: KnotHostname,
     pub appview: AppviewEndpoint,
     pub admins: BTreeSet<AccountDid>,
@@ -113,7 +111,6 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             repos,
             index,
             atproto,
-            knot_actor,
             hostname,
             appview,
             admins,
@@ -128,7 +125,6 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             repos,
             index,
             atproto,
-            knot_actor,
             hostname,
             appview,
             admins,

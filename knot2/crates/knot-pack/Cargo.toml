@@ -18,8 +18,6 @@ knot-runtime = { workspace = true }
 knot-resource = { workspace = true }
 knot-cache = { workspace = true }
 knot-edge = { workspace = true }
-knot-cob = { workspace = true }
-knot-cobs = { workspace = true }
 knot-messages = { workspace = true }
 url = { workspace = true }
 gix = { workspace = true }
