@@ -39,6 +39,7 @@ use tower_http::services::ServeFile;
 const MAINTENANCE_SHUTDOWN_DRAIN: Duration = Duration::from_secs(30);
 const KEYFILL_SHUTDOWN_DRAIN: Duration = Duration::from_secs(10);
 const EDGE_SHUTDOWN_DRAIN: Duration = Duration::from_secs(40);
+const REPO_INDEX_SAVE_INTERVAL_SECS: u64 = 300;
 const SEQ_PERSIST_INTERVAL_SECS: u64 = 10;
 
 // Let's see in practice if this needs some sorta auto-tune. For now KISS.
@@ -837,6 +838,23 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             }
         });
     }
+    {
+        let index = Arc::clone(&xrpc_state.index);
+        let index_shutdown = shutdown.clone();
+        tokio::spawn(async move {
+            let mut tick =
+                tokio::time::interval(Duration::from_secs(REPO_INDEX_SAVE_INTERVAL_SECS));
+            tick.tick().await;
+            loop {
+                tokio::select! {
+                    _ = tick.tick() => {}
+                    () = index_shutdown.cancelled() => break,
+                }
+                let index = Arc::clone(&index);
+                let _ = tokio::task::spawn_blocking(move || index.save_repo_indexes()).await;
+            }
+        });
+    }
     tokio::spawn(knot_xrpc::outbox::run(
         Arc::clone(&xrpc_state),
         shutdown.clone(),
@@ -915,6 +933,10 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         let seq_meta = seq_meta_path.clone();
         let _ =
             tokio::task::spawn_blocking(move || knot_xrpc::persist_seq(&firehose, &seq_meta)).await;
+    }
+    {
+        let index = Arc::clone(&xrpc_state.index);
+        let _ = tokio::task::spawn_blocking(move || index.save_repo_indexes()).await;
     }
     if let Some(shutdown) = maintenance_shutdown {
         let _ = shutdown.send(true);

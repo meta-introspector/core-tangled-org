@@ -2,14 +2,17 @@ mod coverage;
 mod error;
 mod intern;
 mod projections;
+mod repo_index;
 mod social;
 
 pub use coverage::{Coverage, Resolved};
 pub use error::IndexError;
+pub use repo_index::{RepoIndex, SocialIndex, chain_address};
 pub use social::{SocialEntry, SocialEntryState, SocialGuard, SocialResidencyBytes};
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use knot_cob::{ChangePayload, CobStore, Evaluate};
@@ -356,6 +359,7 @@ pub struct Index {
     collaborators: CollaboratorsProjection,
     registry: RegistryProjection,
     social: social::SocialProjection,
+    repo_indexes: repo_index::RepoIndexes,
     keys: KeyProjection,
     unreadable: scc::HashSet<RepoKey>,
     generation: AtomicU64,
@@ -381,6 +385,7 @@ impl Index {
             collaborators: CollaboratorsProjection::new(),
             registry: RegistryProjection::new(),
             social: social::SocialProjection::new(SocialResidencyBytes::DEFAULT),
+            repo_indexes: repo_index::RepoIndexes::default(),
             keys: KeyProjection::new(budget),
             unreadable: scc::HashSet::new(),
             generation: AtomicU64::new(0),
@@ -526,6 +531,32 @@ impl Index {
         }
         self.bump_generation();
         Ok(())
+    }
+
+    /// `repo`'s indexes if resident; `Warming` until [`Self::ensure_repo_index`] loads them.
+    pub fn repo_index(&self, repo: &RepoDid) -> Resolved<Arc<Mutex<RepoIndex>>> {
+        match self.repo_indexes.get(repo) {
+            Some(index) => Resolved::Ready(index),
+            None => Resolved::Warming,
+        }
+    }
+
+    /// `repo`'s indexes, loaded and caught up to the tip if they aren't resident. Holding the
+    /// handle keeps them resident.
+    pub fn ensure_repo_index(&self, repo: &RepoDid) -> Result<Arc<Mutex<RepoIndex>>, IndexError> {
+        if let Some(index) = self.repo_indexes.get(repo) {
+            return Ok(index);
+        }
+        let path = self.layout.repo_path(repo)?;
+        let git = match path == self.meta_path {
+            true => Repo::open(path)?,
+            false => self.layout.open(repo)?,
+        };
+        self.repo_indexes.ensure(repo, &git)
+    }
+
+    pub fn save_repo_indexes(&self) {
+        self.repo_indexes.save_all();
     }
 
     pub fn ensure_social(&self, repo: &RepoDid) -> Result<(), IndexError> {

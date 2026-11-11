@@ -11,6 +11,7 @@ mod pull;
 mod reaction;
 mod registry;
 mod social;
+mod stored;
 mod ticket;
 pub use artifact::{Artifact, ArtifactChange, ArtifactCob};
 pub use blocklist::{Blocklist, BlocklistChange, BlocklistCob};
@@ -32,6 +33,9 @@ pub use registry::{
 pub use social::{
     AnyBody, AnySocialChange, Creation, Editing, Emission, Erasure, Opening, SettleError, Settled,
     Social, SocialBody, SocialChange, SocialCob, SocialObject, SocialState, decode_social,
+};
+pub use stored::{
+    Editor, Stamp, StoredComment, StoredDeclaration, StoredManifest, StoredReaction, StoredTicket,
 };
 pub use ticket::{
     Ticket, TicketChange, TicketCob, history_model_of, settle_stored, social_collections,

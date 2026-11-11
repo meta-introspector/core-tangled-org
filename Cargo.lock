@@ -5385,7 +5385,9 @@ dependencies = [
 name = "knot-index"
 version = "1.20.1"
 dependencies = [
+ "futures",
  "knot-cob",
+ "knot-cob2",
  "knot-cobs",
  "knot-git",
  "knot-record",

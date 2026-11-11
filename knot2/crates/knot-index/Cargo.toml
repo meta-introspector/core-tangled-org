@@ -12,8 +12,12 @@ test-support = []
 knot-types = { workspace = true }
 knot-git = { workspace = true }
 knot-cob = { workspace = true }
+knot-cob2 = { workspace = true }
 knot-resource = { workspace = true }
 knot-cobs = { workspace = true }
+knot-record = { workspace = true }
+futures = { workspace = true }
+serde_ipld_dagcbor = { workspace = true }
 scc = { workspace = true }
 lasso = { workspace = true }
 thiserror = { workspace = true }
@@ -21,12 +25,10 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+serde = { workspace = true }
 knot-runtime = { workspace = true }
-knot-record = { workspace = true }
 tempfile = { workspace = true }
 proptest = { workspace = true }
-serde = { workspace = true }
-serde_ipld_dagcbor = { workspace = true }
 
 [lints]
 workspace = true
