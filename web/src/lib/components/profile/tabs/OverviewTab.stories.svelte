@@ -61,7 +61,7 @@
 				"Derive activity geometry from measured width",
 				"Reuse pinned repository grid across profiles"
 			][index % 5],
-			state: index % 4 === 3 ? ("open" as const) : ("merged" as const),
+			state: index % 4 === 3 ? ("open" as const) : ("completed" as const),
 			repo: {
 				repoDid: "did:plc:core",
 				ownerDid: "did:plc:tangled",

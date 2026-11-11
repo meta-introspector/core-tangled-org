@@ -95,7 +95,7 @@
 							? ("closed" as const)
 							: n % 3 === 1
 								? ("open" as const)
-								: ("merged" as const),
+								: ("completed" as const),
 					repo: pick(repos, (n * n + monthsAgo) % 4),
 					commentCount: (monthsAgo * 3 + n * n) % 17,
 					createdAt: new Date(

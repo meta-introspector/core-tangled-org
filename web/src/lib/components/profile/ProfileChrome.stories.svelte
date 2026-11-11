@@ -117,7 +117,7 @@
 					uri: `at://${identity.did}/sh.tangled.repo.pull/3mp${monthsAgo}${pull}`,
 					rkey: `3mp${monthsAgo}${pull}`,
 					title: "Derive activity geometry from the measured width",
-					state: pull % 4 === 3 ? ("open" as const) : ("merged" as const),
+					state: pull % 4 === 3 ? ("open" as const) : ("completed" as const),
 					repo: {
 						repoDid: "did:plc:core",
 						ownerDid: "did:plc:tangled",

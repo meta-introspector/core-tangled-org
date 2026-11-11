@@ -1,5 +1,6 @@
 import type { ActorIdentifier, Did, Handle } from "@atcute/lexicons/syntax";
 import type { Moderation } from "#lib/api/moderationLabels.ts";
+import type { TicketState } from "#lib/ticketQuery.ts";
 export interface ProfileCounts {
 	repos: number;
 	stars: number;
@@ -135,7 +136,7 @@ export interface ActivityIssue {
 	uri: string;
 	rkey: string;
 	title: string;
-	state: "open" | "closed";
+	state: TicketState;
 	repo: ActivityRepoRef;
 	commentCount: number;
 	createdAt: string;
@@ -145,7 +146,7 @@ export interface ActivityPull {
 	uri: string;
 	rkey: string;
 	title: string;
-	state: "open" | "closed" | "merged";
+	state: TicketState;
 	repo: ActivityRepoRef;
 	commentCount: number;
 	createdAt: string;
