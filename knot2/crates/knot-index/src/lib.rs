@@ -6,6 +6,7 @@ mod intern;
 mod leases;
 mod projections;
 mod readers;
+mod repo_index;
 mod social;
 mod social_index;
 
@@ -22,11 +23,12 @@ pub use error::IndexError;
 pub use generation::{GrantGeneration, IndexGeneration};
 pub use leases::{CoveredPairs, LeaseBounds, LeaseRecord, LeaseTtl};
 pub use projections::PublicRepo;
+pub use repo_index::{RepoIndex, chain_address};
 pub use social::{SocialEntry, SocialEntryState, SocialGuard, SocialResidencyBytes};
 pub use social_index::{SocialIndex, SocialView};
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use knot_cob::{ChangePayload, CobStore, Evaluate};
@@ -413,6 +415,7 @@ pub struct Index {
     registry: RegistryProjection,
     pending_spindles: scc::HashSet<RepoKey>,
     social: Arc<social::SocialProjection>,
+    repo_indexes: repo_index::RepoIndexes,
     keys: KeyProjection,
     leases: ReadLeases,
     lease_ttl: LeaseTtl,
@@ -439,6 +442,7 @@ impl Index {
             registry: RegistryProjection::new(),
             pending_spindles: scc::HashSet::new(),
             social: Arc::new(social::SocialProjection::new(config.social_residency)),
+            repo_indexes: repo_index::RepoIndexes::default(),
             keys: KeyProjection::new(config.key_budget),
             leases: ReadLeases::new(config.lease_ttl.get().max(config.lease_bounds.max.get())),
             lease_ttl: config.lease_ttl,
@@ -826,6 +830,32 @@ impl Index {
             })?;
         changed(&self.generations, Changed::Collaborators);
         Ok(())
+    }
+
+    /// `repo`'s indexes if resident; `Warming` until [`Self::ensure_repo_index`] loads them.
+    pub fn repo_index(&self, repo: &RepoDid) -> Resolved<Arc<Mutex<RepoIndex>>> {
+        match self.repo_indexes.get(repo) {
+            Some(index) => Resolved::Ready(index),
+            None => Resolved::Warming,
+        }
+    }
+
+    /// `repo`'s indexes, loaded and caught up to the tip if they aren't resident. Holding the
+    /// handle keeps them resident.
+    pub fn ensure_repo_index(&self, repo: &RepoDid) -> Result<Arc<Mutex<RepoIndex>>, IndexError> {
+        if let Some(index) = self.repo_indexes.get(repo) {
+            return Ok(index);
+        }
+        let path = self.layout.repo_path(repo)?;
+        let git = match path == self.meta_path {
+            true => Repo::open(path)?,
+            false => self.layout.open(repo)?,
+        };
+        self.repo_indexes.ensure(repo, &git)
+    }
+
+    pub fn save_repo_indexes(&self) {
+        self.repo_indexes.save_all();
     }
 
     pub fn effective_member(&self, did: &AccountDid) -> Resolved<bool> {

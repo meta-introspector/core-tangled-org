@@ -6,6 +6,8 @@ use knot_types::{ChangeId, TypeName};
 pub enum IndexError {
     #[error(transparent)]
     Cob(#[from] CobError),
+    #[error("chain: {0}")]
+    Chain(String),
     #[error(transparent)]
     Git(#[from] GitError),
     #[error("expected at most one {type_name} object, found {count}")]
@@ -22,4 +24,10 @@ pub enum IndexError {
         expected: TypeName,
         found: TypeName,
     },
+}
+
+impl From<knot_cob2::Error> for IndexError {
+    fn from(error: knot_cob2::Error) -> Self {
+        Self::Chain(error.to_string())
+    }
 }

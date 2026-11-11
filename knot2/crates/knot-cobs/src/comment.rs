@@ -34,7 +34,7 @@ impl StoredCid {
     }
 }
 
-fn stored_ref(reference: StoredRef) -> Result<CommentRef, String> {
+pub(crate) fn stored_ref(reference: StoredRef) -> Result<CommentRef, String> {
     let (_, address) =
         RecordAddress::parse_at_uri(&reference.uri).map_err(|error| error.to_string())?;
     Ok(CommentRef::new(address, reference.cid.resolve()?))

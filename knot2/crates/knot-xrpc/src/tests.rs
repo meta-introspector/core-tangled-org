@@ -2847,6 +2847,70 @@ async fn assignees_belong_to_a_maintainer_and_round_trip() {
 }
 
 #[tokio::test]
+async fn a_ticket_whose_origin_names_no_editor_takes_state_changes_from_maintainers_only() {
+    let (world, repo) = ticket_world().await;
+    let git = world.layout.open(&repo).unwrap();
+    let now = world.state.now();
+    let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
+    let address = knot_types::RecordAddress::new(
+        RecordCollection::new(TICKET).unwrap(),
+        RecordRkey::new("1").unwrap(),
+    );
+    let body = knot_types::RecordBody::from_cbor(&json!({
+        "$type": TICKET,
+        "title": { "$type": knot_record::ticket::INLINE_MARKUP, "text": "kelp" },
+        "state": "open",
+        "createdAt": "2026-09-11T00:00:00Z",
+    }))
+    .unwrap();
+    knot_cobs::settle_stored(
+        &knot_cob::CobStore::new(&git),
+        &knot_cob::CobHome::from(&repo),
+        &repo,
+        &signer,
+        address.collection(),
+        None,
+        knot_cobs::Creation {
+            address: address.clone(),
+            author: world.stranger.did.clone(),
+            number: knot_types::SubjectNumber::FIRST,
+            parent: None,
+            created_at: now,
+            produces: body.cid(),
+        },
+        body.clone(),
+        Vec::new(),
+    )
+    .unwrap()
+    .unwrap();
+    let state = Arc::clone(&world.state);
+    let on = knot_acl::ReadGrant::internal(repo.clone());
+    tokio::task::spawn_blocking(move || {
+        crate::social::reconcile(&state, &git, &on, &signer, now).map(drop)
+    })
+    .await
+    .unwrap()
+    .unwrap();
+
+    let ticket = Ticket::on(&world, &repo);
+    let uri = address.at_uri(&repo);
+    let from = crate::out::CidString::from(body.cid().cid());
+    let rejected = failed(
+        ticket
+            .set_state(&world.stranger, &uri, &from, TicketState::Closed)
+            .await,
+        StatusCode::FORBIDDEN,
+    );
+    assert_eq!(
+        rejected["message"], "State changes belong to the ticket's author or a maintainer",
+        "the change history's opener isn't the author when the record names no editor"
+    );
+    ok(ticket
+        .set_state(&world.member, &uri, &from, TicketState::Closed)
+        .await);
+}
+
+#[tokio::test]
 async fn state_transition_belongs_to_author_or_maintainer_and_a_repeat_gets_409() {
     let (world, repo) = ticket_world().await;
     let ticket = Ticket::on(&world, &repo);
