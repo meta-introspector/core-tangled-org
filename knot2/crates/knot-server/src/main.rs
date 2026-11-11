@@ -1322,10 +1322,33 @@ mod retry_tests {
     async fn retry_reopens_repos_at_start_and_after_a_minute() {
         let dir = tempfile::tempdir().unwrap();
         let layout = knot_git::Layout::new(dir.path().join("repos"));
-        let index = Arc::new(Index::new(dir.path().join("meta"), layout.clone()));
+        let knot = knot_types::KnotId::new("did:web:knot.test").unwrap();
+        let (index, writer) = Index::new(&knot, layout.clone()).split_repo_indexes();
+        let index = Arc::new(index);
+        let host = |repo: &RepoDid| {
+            std::fs::remove_dir(layout.repo_path(repo).unwrap()).unwrap();
+            layout.create(repo).unwrap();
+            let owner = knot_types::OwnerDid::new("did:plc:owner").unwrap();
+            let body = knot_record::manifest::ManifestRecord::new(
+                owner.clone(),
+                knot_types::RepoName::new("repo").unwrap(),
+                knot_record::manifest::ManifestMeta::default(),
+                knot_types::UnixSeconds::new(1),
+                owner.into(),
+            )
+            .unwrap()
+            .body()
+            .unwrap();
+            let address = knot_types::RecordAddress::new(
+                knot_record::manifest::manifest_collection(),
+                knot_types::RecordRkey::new(knot_record::manifest::MANIFEST_RKEY).unwrap(),
+            );
+            writer.write_records(repo, [(address, body)]).unwrap();
+        };
         let first = RepoDid::new("did:plc:first").unwrap();
         let second = RepoDid::new("did:plc:second").unwrap();
         for repo in [&first, &second] {
+            std::fs::create_dir_all(layout.repo_path(repo).unwrap()).unwrap();
             index.refresh_collaborators(repo).unwrap_err();
             assert_eq!(index.effective_collaborators(repo), Resolved::Warming);
         }
@@ -1338,7 +1361,7 @@ mod retry_tests {
                 .expect_err("the reopen loop must keep running");
         };
 
-        layout.create(&first).unwrap();
+        host(&first);
         run_for(1).await;
         assert_eq!(
             index.effective_collaborators(&first),
@@ -1346,7 +1369,7 @@ mod retry_tests {
             "the first pass should reopen a repo as soon as the loop starts"
         );
 
-        layout.create(&second).unwrap();
+        host(&second);
         run_for(58).await;
         assert_eq!(
             index.effective_collaborators(&second),

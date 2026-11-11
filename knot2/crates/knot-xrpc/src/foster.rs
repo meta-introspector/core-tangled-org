@@ -8,15 +8,20 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
 use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use cid::Cid;
-use http::{HeaderMap, HeaderValue};
+use http::{HeaderMap, HeaderValue, StatusCode};
 use ipld_core::ipld::Ipld;
 use serde::{Deserialize, Serialize};
 
 use knot_acl::ReadGrant;
+use knot_capability::Capability;
 use knot_index::{RepoIndex, Resolved};
 use knot_record::manifest::{MANIFEST_COLLECTION, MANIFEST_RKEY, ManifestMeta};
-use knot_runtime::{Clock, HttpLimits, HttpRequest, HttpTransport, ReqwestHttp, Signer};
+use knot_runtime::{
+    Clock, HttpLimits, HttpRequest, HttpTransport, PublicKeyBytes, ReqwestHttp, Signature, Signer,
+};
+use knot_types::crypto::{KeyCodec, PublicKey as CryptoKey};
 use knot_types::{
     AccountDid, ActorId, ContributionPolicy, Nsid, ObjectFormat, OwnerDid, RecordAddress,
     RecordBody, RecordBodyError, RecordCollection, RecordRkey, RepoDid, RepoName, RepoRkey,
@@ -26,6 +31,7 @@ use url::Url;
 
 use crate::XrpcState;
 use crate::error::XrpcError;
+use crate::handover::{get_json, knot_identity};
 use crate::query::ValidatedQuery;
 use crate::{decode, enforce_pre_auth_limit, run_blocking};
 
@@ -33,7 +39,7 @@ pub const SEED_ROUTE: &str = "/xrpc/org.tangled.temp.server.seedRepo";
 pub const UPLOAD_BLOB_ROUTE: &str = "/xrpc/org.tangled.temp.server.uploadBlob";
 pub const ACK_ROUTE: &str = "/xrpc/org.tangled.temp.server.ackHandover";
 
-const HANDOVER_OFF: &str = "handover is off while this knot moves to its new record store";
+pub(crate) const ACK_CONTEXT: &str = "org.tangled.temp.handover.ack.v1";
 const MAX_RECORDS_PER_REQUEST: usize = 200;
 
 const LIAR_UNMARK_PATH: &str = "/xrpc/org.tangled.foster.adminUnmarkLiarAccount";
@@ -95,6 +101,35 @@ fn hydrant_is_trusted(url: &Url) -> bool {
     }
 }
 
+#[derive(Deserialize)]
+struct AckInput {
+    context: String,
+    #[serde(rename = "repoDid")]
+    repo_did: RepoDid,
+    records: RecordCount,
+    #[serde(rename = "ackedAt")]
+    acked_at: UnixSeconds,
+    signature: String,
+    #[serde(default)]
+    superseded: Vec<RecordAddress>,
+}
+
+#[derive(Serialize)]
+pub(crate) struct AckSigned<'a> {
+    pub(crate) context: &'static str,
+    #[serde(rename = "repoDid")]
+    pub(crate) repo_did: &'a RepoDid,
+    pub(crate) records: RecordCount,
+    #[serde(rename = "ackedAt")]
+    pub(crate) acked_at: UnixSeconds,
+    #[serde(skip_serializing_if = "nothing_superseded")]
+    pub(crate) superseded: &'a [RecordAddress],
+}
+
+fn nothing_superseded(superseded: &[RecordAddress]) -> bool {
+    superseded.is_empty()
+}
+
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct RecordCount(usize);
@@ -111,19 +146,22 @@ impl RecordCount {
 
 struct Foster<H, C> {
     state: Arc<XrpcState<H, C>>,
+    skip_knot_service: bool,
+    skip_origin_checks: bool,
+    liar: Option<LiarHydrant>,
 }
 
 pub fn router<H: HttpTransport, C: Clock>(
     state: Arc<XrpcState<H, C>>,
-    _skip_knot_service: bool,
-    _skip_origin_checks: bool,
-    _liar: Option<LiarHydrant>,
+    skip_knot_service: bool,
+    skip_origin_checks: bool,
+    liar: Option<LiarHydrant>,
 ) -> Router {
     let limits = state.byte_limits.patch.get();
     let limiter = Arc::clone(&state);
     Router::new()
         .route(SEED_ROUTE, post(seed_repo::<H, C>))
-        .route(ACK_ROUTE, post(ack_handover))
+        .route(ACK_ROUTE, post(ack_handover::<H, C>))
         .route(
             UPLOAD_BLOB_ROUTE,
             post(upload_blob::<H, C>).layer(DefaultBodyLimit::max(
@@ -132,7 +170,12 @@ pub fn router<H: HttpTransport, C: Clock>(
         )
         .layer(DefaultBodyLimit::max(limits))
         .layer(from_fn_with_state(limiter, enforce_pre_auth_limit::<H, C>))
-        .with_state(Arc::new(Foster { state }))
+        .with_state(Arc::new(Foster {
+            state,
+            skip_knot_service,
+            skip_origin_checks,
+            liar,
+        }))
 }
 
 #[derive(Deserialize)]
@@ -492,8 +535,204 @@ async fn upload_blob<H: HttpTransport, C: Clock>(
     crate::blobs::store_upload(state, store, &headers, body).await
 }
 
-async fn ack_handover() -> Result<Response, XrpcError> {
-    Err(XrpcError::unsupported(HANDOVER_OFF))
+async fn ack_handover<H: HttpTransport, C: Clock>(
+    State(foster): State<Arc<Foster<H, C>>>,
+    body: Bytes,
+) -> Result<Response, XrpcError> {
+    let state = &foster.state;
+    let input: AckInput = decode(&body)?;
+    if input.context != ACK_CONTEXT {
+        return Err(XrpcError::invalid_request(
+            "the ack context isn't the handover ack context",
+        ));
+    }
+    if input.acked_at.get() < 0 {
+        return Err(XrpcError::invalid_request(
+            "the ack's ackedAt predates the epoch",
+        ));
+    }
+
+    match state.index.owner_of(&input.repo_did) {
+        Resolved::Ready(Some(_)) => {}
+        Resolved::Ready(None) => {
+            return Err(XrpcError::not_found("the repo isn't fostered on this knot"));
+        }
+        Resolved::Warming => return Err(crate::reads::warming()),
+    }
+
+    let origin = if foster.skip_origin_checks {
+        tracing::warn!(
+            repo = %input.repo_did,
+            "the foster_ack_skip_origin_checks knob is set, so the ack skips the origin checks"
+        );
+        None
+    } else {
+        origin_knot_url(state, &input.repo_did, foster.skip_knot_service).await?
+    };
+    if let Some(origin) = origin {
+        let key = origin_key(state, &origin).await?;
+        let signed = AckSigned {
+            context: ACK_CONTEXT,
+            repo_did: &input.repo_did,
+            records: input.records,
+            acked_at: input.acked_at,
+            superseded: &input.superseded,
+        };
+        let bytes = serde_ipld_dagcbor::to_vec(&signed)
+            .map_err(|error| XrpcError::internal(error.to_string()))?;
+        let signature = Signature::from_bytes(
+            URL_SAFE_NO_PAD
+                .decode(&input.signature)
+                .map_err(|_| XrpcError::invalid_request("the ack signature isn't base64url"))?,
+        );
+        if !knot_runtime::verify(&key, &bytes, &signature) {
+            return Err(XrpcError::forbidden(
+                "the ack signature doesn't verify against the origin knot's key",
+            ));
+        }
+        spot_check_record(state, &origin, &input.repo_did, &input.superseded).await?;
+    }
+    if let Some(liar) = &foster.liar {
+        release_liar(state, liar, &input.repo_did)
+            .await
+            .map_err(XrpcError::bad_gateway)?;
+    }
+    Ok((StatusCode::OK, Json(serde_json::json!({}))).into_response())
+}
+
+async fn origin_knot_url<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    repo_did: &RepoDid,
+    skip_missing_knot_service: bool,
+) -> Result<Option<Url>, XrpcError> {
+    let url = match state.atproto.resolve_knot_endpoint(repo_did).await {
+        Ok(url) => url,
+        Err(error)
+            if skip_missing_knot_service
+                && matches!(
+                    &error,
+                    knot_atproto::AtprotoError::Resolve(knot_atproto::ResolveError::MissingKnot)
+                ) =>
+        {
+            tracing::warn!(
+                repo = %repo_did,
+                "the repo's did document declares no tangled_knot service endpoint, so the ack skips the origin checks"
+            );
+            return Ok(None);
+        }
+        Err(error) => {
+            return Err(match error {
+                knot_atproto::AtprotoError::Resolve(_) => {
+                    XrpcError::invalid_request(error.to_string())
+                }
+                other => other.into(),
+            });
+        }
+    };
+    if !crate::handover::url_is_trusted(&url) {
+        return Err(XrpcError::invalid_request(format!(
+            "the repo's knot endpoint {} must be https, or http on loopback",
+            url.as_str()
+        )));
+    }
+    let mut origin = url;
+    origin.set_path("/");
+    origin.set_query(None);
+    origin.set_fragment(None);
+    Ok(Some(origin))
+}
+
+async fn origin_key<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    origin: &Url,
+) -> Result<PublicKeyBytes, XrpcError> {
+    let multibase = knot_identity(
+        state,
+        origin,
+        "origin knot",
+        &Capability::SocialWrites,
+        "doesn't serve COBs, so it can't be the origin of a fostered repo",
+    )
+    .await?;
+    let key = CryptoKey::decode_owned(multibase)
+        .map_err(|_| XrpcError::bad_gateway("the origin knot's multikey doesn't parse as a key"))?;
+    if key.codec != KeyCodec::Secp256k1 {
+        return Err(XrpcError::bad_gateway(
+            "the origin knot's #atproto key isn't secp256k1",
+        ));
+    }
+    Ok(PublicKeyBytes::from_bytes(key.bytes.as_ref().to_vec()))
+}
+
+async fn spot_check_record<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    origin: &Url,
+    repo: &RepoDid,
+    superseded: &[RecordAddress],
+) -> Result<(), XrpcError> {
+    let repos = state.repos.clone();
+    let target = ReadGrant::internal(repo.clone());
+    let superseded = superseded.to_vec();
+    let picked = run_blocking(move || {
+        let git = repos.open(&target)?;
+        let chain_ref = knot_types::RefName::new(knot_cob2::ATPROTO_REF).expect("a valid ref name");
+        let Some(tip) = git.find_ref(&chain_ref)? else {
+            return Ok(None);
+        };
+        let chain = knot_cob2::git::Repository::open(git.git().clone());
+        crate::handover::tree_records(&chain, tip)?
+            .into_iter()
+            .find(|(address, _)| {
+                !crate::handover::knot_owned(address) && !superseded.contains(address)
+            })
+            .map(|(address, blob)| {
+                Ok((
+                    address,
+                    RecordBody::new(chain.read_blob(blob.object_id())?)?.cid(),
+                ))
+            })
+            .transpose()
+    })
+    .await?;
+    let Some((address, shadowed)) = picked else {
+        return Ok(());
+    };
+    let mut url = origin_url(origin, "xrpc/com.atproto.repo.getRecord")?;
+    url.query_pairs_mut()
+        .append_pair("repo", repo.as_str())
+        .append_pair("collection", address.collection().as_str())
+        .append_pair("rkey", address.rkey().as_str());
+    let served = get_json(state.git_http.as_ref(), url, "origin knot").await?;
+    let cid = served["cid"]
+        .as_str()
+        .and_then(knot_types::RecordCid::parse)
+        .ok_or_else(|| {
+            XrpcError::bad_gateway("the origin knot served getRecord without a cid it can name")
+        })?;
+    if cid != shadowed {
+        return Err(XrpcError::bad_gateway(format!(
+            "the origin knot serves {} at {cid} while the shadow holds {}",
+            address.at_uri(repo),
+            shadowed.cid()
+        )));
+    }
+    Ok(())
+}
+
+pub(crate) fn origin_url(base: &Url, path: &str) -> Result<Url, XrpcError> {
+    let mut url = base.clone();
+    url.path_segments_mut()
+        .map_err(|_| XrpcError::bad_gateway("the origin knot's endpoint can't take a path"))?
+        .extend(path.split('/'));
+    Ok(url)
+}
+
+pub(crate) fn origin_root(base: &Url, path: &str) -> Url {
+    let mut url = base.clone();
+    url.set_path(path);
+    url.set_query(None);
+    url.set_fragment(None);
+    url
 }
 
 pub async fn release_liar<H: HttpTransport, C: Clock>(

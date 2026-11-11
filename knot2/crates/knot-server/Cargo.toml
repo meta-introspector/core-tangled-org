@@ -46,6 +46,7 @@ tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
+knot-index = { workspace = true, features = ["test-support"] }
 confique = { workspace = true }
 http = { workspace = true }
 walkdir = { workspace = true }
