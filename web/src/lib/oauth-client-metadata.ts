@@ -88,6 +88,11 @@ const scopes = [
 	"rpc:org.tangled.git.receivePack?aud=*"
 ];
 
+export const loginScope = scopes.join(" ");
+
+// only org sessions request it, and the controller's grant decides whether they get it
+export const MANAGE_ACCOUNT_SCOPE = "account:*?action=manage";
+
 export default {
 	client_id: "https://tangled.org/oauth-client-metadata.json",
 	client_name: "Tangled",
@@ -98,7 +103,7 @@ export default {
 	token_endpoint_auth_method: "none",
 	application_type: "web",
 	dpop_bound_access_tokens: true,
-	scope: scopes.join(" ")
+	scope: `${loginScope} ${MANAGE_ACCOUNT_SCOPE}`
 };
 
 const rpcAnyAudience = /^rpc:(.+)\?aud=\*$/;
@@ -118,4 +123,4 @@ const queryValue = (value: string) =>
 	value.replace(/[%&=+# ]/g, (char) => (char === " " ? "+" : encodeURIComponent(char)));
 
 export const loopbackClientId = (redirectUri: string, scope: string) =>
-	`http://localhost?redirect_uri=${queryValue(redirectUri)}&scope=${queryValue(scope)}`;
+	`http://localhost?redirect_uri=${queryValue(redirectUri)}&scope=${queryValue(`${scope} ${MANAGE_ACCOUNT_SCOPE}`)}`;

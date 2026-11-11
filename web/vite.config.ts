@@ -5,7 +5,11 @@ import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import tailwindcss from "@tailwindcss/vite";
 import Icons from "unplugin-icons/vite";
 import { defineConfig } from "vitest/config";
-import oauthMetadata, { loopbackClientId, loopbackScope } from "./src/lib/oauth-client-metadata.ts";
+import oauthMetadata, {
+	loginScope,
+	loopbackClientId,
+	loopbackScope
+} from "./src/lib/oauth-client-metadata.ts";
 import { testids } from "./scripts/testids.ts";
 import path from "node:path";
 import { storybookTest } from "@storybook/addon-vitest/vitest-plugin";
@@ -40,8 +44,7 @@ const allowedHosts = [
 ];
 const devRedirectUri = `http://127.0.0.1:${devPort}/oauth/callback`;
 const devScope =
-	process.env.VITE_OAUTH_SCOPE ??
-	(process.env.VITE_OAUTH_CLIENT_ID ? oauthMetadata.scope : loopbackScope);
+	process.env.VITE_OAUTH_SCOPE ?? (process.env.VITE_OAUTH_CLIENT_ID ? loginScope : loopbackScope);
 const devClientId = loopbackClientId(devRedirectUri, devScope);
 const useCloudflareAdapter = process.env.SVELTE_ADAPTER === "cloudflare";
 const injectTestIds = process.env.E2E_TESTIDS === "true";
@@ -64,7 +67,7 @@ export default defineConfig({
 								(serve ? devRedirectUri : oauthMetadata.redirect_uris[0])
 						),
 						"import.meta.env.VITE_OAUTH_SCOPE": JSON.stringify(
-							serve ? devScope : (process.env.VITE_OAUTH_SCOPE ?? oauthMetadata.scope)
+							serve ? devScope : (process.env.VITE_OAUTH_SCOPE ?? loginScope)
 						)
 					}
 				};

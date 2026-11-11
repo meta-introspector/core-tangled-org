@@ -11,6 +11,7 @@ import { markOrgDid, orgControllerFor } from "#lib/auth/accounts.ts";
 import { mintServiceAuth, serviceDidForHost } from "#lib/auth/agent.ts";
 import { isDeadSessionError } from "#lib/auth/session.ts";
 import { nsidOf } from "#lib/api/syntax.ts";
+import { MANAGE_ACCOUNT_SCOPE } from "#lib/oauth-client-metadata.ts";
 
 interface ConsentScope {
 	scope: string;
@@ -70,7 +71,7 @@ const createAuthorizationRequest = async (
 ): Promise<URL> => {
 	const authorizationUrl = await createAuthorizationUrl({
 		target: { type: "account", identifier: delegatedDid as ActorIdentifier },
-		scope: controllerAgent.session.token.scope
+		scope: `${controllerAgent.session.token.scope} ${MANAGE_ACCOUNT_SCOPE}`
 	});
 	const requestUri = authorizationUrl.searchParams.get("request_uri");
 	if (!requestUri) throw new Error("tranquil did not return a request_uri for the org account.");

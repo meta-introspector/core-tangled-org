@@ -19,7 +19,7 @@ import {
 } from "@atcute/oauth-browser-client";
 import { getContext, untrack } from "svelte";
 import { SvelteMap, SvelteURL, SvelteURLSearchParams } from "svelte/reactivity";
-import oauthMetadata, { loopbackClientId } from "#lib/oauth-client-metadata.ts";
+import { loginScope, loopbackClientId } from "#lib/oauth-client-metadata.ts";
 import {
 	type AuthAccount,
 	clearActive,
@@ -138,7 +138,7 @@ type MiniDoc = {
 
 type OAuthSession = ConstructorParameters<typeof OAuthUserAgent>[0];
 
-const OAUTH_SCOPE = (import.meta.env.VITE_OAUTH_SCOPE as string | undefined) ?? oauthMetadata.scope;
+const OAUTH_SCOPE = (import.meta.env.VITE_OAUTH_SCOPE as string | undefined) ?? loginScope;
 const DEV_CLIENT_ID = loopbackClientId(DEV_REDIRECT_URI, OAUTH_SCOPE);
 const ENV_OAUTH_REDIRECT_URI = import.meta.env.VITE_OAUTH_REDIRECT_URI as string | undefined;
 const HAS_LOCALHOST_REDIRECT = ENV_OAUTH_REDIRECT_URI?.includes("://localhost") ?? false;

@@ -9,6 +9,7 @@ import { getProfiles, type ProfileRecord } from "#lib/api/records.ts";
 import { removeController } from "#lib/api/tranquil.ts";
 import { didFromUri } from "#lib/api/uri.ts";
 import { forgetOrgDid } from "#lib/auth/accounts.ts";
+import { MANAGE_ACCOUNT_SCOPE } from "#lib/oauth-client-metadata.ts";
 
 export type OrganizationRole = "owner" | "member";
 
@@ -18,8 +19,6 @@ export interface UserOrganization {
 	role: OrganizationRole;
 	joinedAt: string;
 }
-
-const MANAGE_ACCOUNT_SCOPE = "account:*?action=manage";
 
 export const organizationRole = (grantedScopes: string): OrganizationRole =>
 	grantedScopes.split(" ").includes(MANAGE_ACCOUNT_SCOPE) ? "owner" : "member";

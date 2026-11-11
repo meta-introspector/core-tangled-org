@@ -3,7 +3,12 @@ import path from "node:path";
 import type { Nsid } from "@atcute/lexicons/syntax";
 import { describe, expect, it } from "vitest";
 import { missingPermissions, type Permission } from "#lib/auth/scopes.ts";
-import metadata, { loopbackClientId, loopbackScope } from "#lib/oauth-client-metadata.ts";
+import metadata, {
+	loginScope,
+	loopbackClientId,
+	loopbackScope,
+	MANAGE_ACCOUNT_SCOPE
+} from "#lib/oauth-client-metadata.ts";
 
 const KNOT_WRITE_LXMS = [
 	"com.atproto.repo.createRecord",
@@ -27,6 +32,12 @@ describe("oauth client scope", () => {
 
 	it("grants repo scope over org.tangled.graph.attestation", () => {
 		expect(metadata.scope.split(" ")).toContain("repo:org.tangled.graph.attestation");
+	});
+
+	it("registers account management for org sessions without asking for it at login", () => {
+		expect(metadata.scope.split(" ")).toContain(MANAGE_ACCOUNT_SCOPE);
+		expect(loginScope.split(" ")).not.toContain(MANAGE_ACCOUNT_SCOPE);
+		expect(metadata.scope).toBe(`${loginScope} ${MANAGE_ACCOUNT_SCOPE}`);
 	});
 
 	it("requests no sh.tangled scopes", () => {
@@ -72,5 +83,14 @@ describe("loopbackClientId", () => {
 			`urn:ietf:params:oauth:request_uri:req-${"0".repeat(32)}`
 		);
 		expect(url.href.length).toBeLessThanOrEqual(4096);
+	});
+
+	it("registers account management on top of the login scope", () => {
+		const clientId = new URL(
+			loopbackClientId("http://127.0.0.1:5173/oauth/callback", loopbackScope)
+		);
+		const registered = clientId.searchParams.get("scope")!.split(" ");
+		expect(registered).toContain(MANAGE_ACCOUNT_SCOPE);
+		expect(loopbackScope.split(" ")).not.toContain(MANAGE_ACCOUNT_SCOPE);
 	});
 });

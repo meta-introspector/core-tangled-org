@@ -129,6 +129,10 @@ describe("createDelegatedSession", () => {
 
 			expect(agent).toBeInstanceOf(OAuthUserAgent);
 			expect(agent.session).toBe(session);
+			expect(createAuthorizationUrl).toHaveBeenCalledWith({
+				target: { type: "account", identifier: delegatedDid },
+				scope: "atproto repo:sh.tangled.repo account:*?action=manage"
+			});
 			const handle = vi.mocked(controllerAgent.handle);
 			expect(handle).toHaveBeenCalledTimes(1);
 			const authParams = new URL(String(handle.mock.calls[0][0]), controllerPds).searchParams;
