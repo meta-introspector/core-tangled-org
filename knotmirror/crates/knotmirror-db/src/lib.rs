@@ -155,6 +155,7 @@ pub struct RepoCommitCount {
     pub month: NaiveDate,
     pub repo: Did,
     pub commits: i64,
+    pub month_repos: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -784,17 +785,26 @@ impl Db {
         committers: &[String],
         since: NaiveDate,
         before: NaiveDate,
+        per_month: i64,
     ) -> Result<Vec<RepoCommitCount>, DbError> {
         let rows = sqlx::query!(
-            r#"select month, repo_did as "repo_did!", count(*) as "commits!"
-               from seen_commits
-               where committer = any($1) and month >= $2 and month < $3
-                 and repo_did is not null
-               group by month, repo_did
-               order by month desc, count(*) desc, repo_did"#,
+            r#"select month as "month!", repo_did as "repo_did!", commits as "commits!",
+                      month_repos as "month_repos!"
+               from (
+                   select month, repo_did, count(*) as commits,
+                          count(*) over (partition by month) as month_repos,
+                          row_number() over (partition by month order by count(*) desc, repo_did) as rank
+                   from seen_commits
+                   where committer = any($1) and month >= $2 and month < $3
+                     and repo_did is not null
+                   group by month, repo_did
+               ) ranked
+               where rank <= $4
+               order by month desc, commits desc, repo_did"#,
             committers,
             since,
             before,
+            per_month,
         )
         .fetch_all(&self.0)
         .await?;
@@ -805,6 +815,7 @@ impl Db {
                     month: r.month,
                     repo: parse_repo_did(&r.repo_did)?,
                     commits: r.commits,
+                    month_repos: r.month_repos,
                 })
             })
             .collect())

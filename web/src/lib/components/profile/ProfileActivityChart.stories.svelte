@@ -61,10 +61,12 @@
 	const activityFrom = (shape: MonthShape[]): ProfileActivityData => ({
 		months: shape.map((month, index) => {
 			const monthsAgo = 5 - index;
+			const committed = commitRepos(monthsAgo, month.commits);
 			return {
 				monthsAgo,
 				commits: month.commits,
-				commitRepos: commitRepos(monthsAgo, month.commits),
+				commitRepoCount: committed.length,
+				commitRepos: committed,
 				repos: Array.from({ length: month.repos }, (_, n) => {
 					const name = pick(newRepos, monthsAgo + n);
 					return {
@@ -240,7 +242,14 @@
 			...activity,
 			months: activity.months.map((month, index) =>
 				index === 0
-					? { ...month, commits: 0, commitRepos: [], repos: [], issues: [] }
+					? {
+							...month,
+							commits: 0,
+							commitRepoCount: 0,
+							commitRepos: [],
+							repos: [],
+							issues: []
+						}
 					: month
 			)
 		}

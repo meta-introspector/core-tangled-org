@@ -655,6 +655,7 @@ export const fetchProfileActivity = async (
 				{
 					monthsAgo,
 					commits: Math.max(0, month.commits),
+					commitRepoCount: month.commitRepoCount,
 					commitRepos: month.commitRepos.map((item) => ({
 						repo: activityRepoRef(item.repo, did, profileHandle),
 						commits: item.commits,

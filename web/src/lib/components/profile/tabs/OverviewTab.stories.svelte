@@ -104,10 +104,12 @@
 	const activity: ProfileActivityData = {
 		months: activityShape.map((month, index) => {
 			const monthsAgo = 5 - index;
+			const committed = commitRepos(monthsAgo, month.commits);
 			return {
 				monthsAgo,
 				commits: month.commits,
-				commitRepos: commitRepos(monthsAgo, month.commits),
+				commitRepoCount: committed.length,
+				commitRepos: committed,
 				repos: repoRefs(monthsAgo, month.repos),
 				issues: issueRefs(monthsAgo, month.issues),
 				pulls: pullRefs(monthsAgo, month.pulls)

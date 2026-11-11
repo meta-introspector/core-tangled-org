@@ -155,6 +155,7 @@ export interface ActivityPull {
 export interface ProfileActivityMonth {
 	monthsAgo: number;
 	commits: number;
+	commitRepoCount: number;
 	commitRepos: ActivityCommitRepo[];
 	repos: ActivityRepo[];
 	issues: ActivityIssue[];

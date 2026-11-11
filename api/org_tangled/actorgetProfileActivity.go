@@ -16,7 +16,9 @@ const (
 
 // ActorGetProfileActivity_ActivityMonth is a "activityMonth" in the org.tangled.actor.getProfileActivity schema.
 type ActorGetProfileActivity_ActivityMonth struct {
-	// commitRepos: Repos the actor committed to this month, busiest first.
+	// commitRepoCount: Repos the actor committed to during this month.
+	CommitRepoCount int64 `json:"commitRepoCount" cborgen:"commitRepoCount"`
+	// commitRepos: The ten repos the actor committed to most this month, busiest first.
 	CommitRepos []*ActorGetProfileActivity_CommitRepoActivity `json:"commitRepos" cborgen:"commitRepos"`
 	Commits     int64                                         `json:"commits" cborgen:"commits"`
 	Issues      []*ActorGetProfileActivity_IssueActivity      `json:"issues" cborgen:"issues"`

@@ -24,7 +24,9 @@ type GitTemp2GetCommitStats_Commit struct {
 type GitTemp2GetCommitStats_Month struct {
 	// commits: Commits attributed to the actor during this month.
 	Commits int64 `json:"commits" cborgen:"commits"`
-	// repos: Repos the actor committed to this month, busiest first.
+	// repoCount: Repos the actor committed to during this month.
+	RepoCount int64 `json:"repoCount" cborgen:"repoCount"`
+	// repos: The ten repos the actor committed to most this month, busiest first.
 	Repos []*GitTemp2GetCommitStats_RepoCommits `json:"repos" cborgen:"repos"`
 	// start: Start of this UTC calendar month.
 	Start string `json:"start" cborgen:"start"`

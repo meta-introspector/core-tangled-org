@@ -15,7 +15,7 @@
 	import EmptyState from "#lib/components/ui/EmptyState.svelte";
 	import Modal from "#lib/components/ui/Modal.svelte";
 	import ActivityTicket from "#lib/components/profile/ActivityTicket.svelte";
-	import { pluralize } from "#lib/format.ts";
+	import { formatCount, pluralize } from "#lib/format.ts";
 	import { formatMonth } from "#lib/components/profile/activityMonths.ts";
 	import { groupByRepo, repoKey, repoPath } from "#lib/components/profile/activityRepos.ts";
 	import type { ActivityMetric } from "#lib/components/profile/profileActivityChart.ts";
@@ -214,6 +214,15 @@
 					{/if}
 				</div>
 			{/each}
+			{#if current.commitRepos.length < current.commitRepoCount}
+				<p class="typography-paragraph-small text-foreground-subtle">
+					Showing {formatCount(current.commitRepos.length)} of {pluralize(
+						current.commitRepoCount,
+						"repository",
+						"repositories"
+					)}.
+				</p>
+			{/if}
 		</div>
 	{/snippet}
 
@@ -247,10 +256,10 @@
 				key: "commits",
 				icon: GitCommit,
 				label:
-					current.commitRepos.length > 0
+					current.commitRepoCount > 0
 						? inRepos(
 								pluralize(current.commits, "commit", "commits"),
-								current.commitRepos.length
+								current.commitRepoCount
 							)
 						: pluralize(current.commits, "commit", "commits"),
 				body: commitsBody

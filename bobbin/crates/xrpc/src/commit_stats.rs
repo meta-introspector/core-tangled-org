@@ -24,6 +24,8 @@ const MAX_CONCURRENT_REFRESHES: usize = 16;
 struct CommitMonth {
     start: String,
     commits: i64,
+    #[serde(rename = "repoCount")]
+    repo_count: i64,
     repos: Vec<RepoCommits>,
 }
 
@@ -32,6 +34,7 @@ pub(crate) type CommitStats = BTreeMap<i32, MonthCommits>;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct MonthCommits {
     pub(crate) commits: i64,
+    pub(crate) repo_count: i64,
     pub(crate) repos: Vec<RepoCommits>,
 }
 
@@ -361,13 +364,14 @@ async fn fetch_commit_stats(
             let start = DateTime::parse_from_rfc3339(&month.start)
                 .map_err(|error| format!("invalid month start: {error}"))?
                 .with_timezone(&Utc);
-            if month.commits < 0 {
+            if month.commits < 0 || month.repo_count < 0 {
                 return Err("mirror returned a negative commit count".to_owned());
             }
             counts.insert(
                 month_number(start),
                 MonthCommits {
                     commits: month.commits,
+                    repo_count: month.repo_count,
                     repos: month.repos,
                 },
             );
@@ -410,7 +414,7 @@ mod tests {
             .and(query_param("actor", actor().as_ref()))
             .and(query_param("months", "12"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "months": [{"start": "2026-09-01T00:00:00Z", "commits": 7, "repos": []}]
+                "months": [{"start": "2026-09-01T00:00:00Z", "commits": 7, "repoCount": 0, "repos": []}]
             })))
             .expect(1)
             .mount(&server)
@@ -442,6 +446,7 @@ mod tests {
                 "months": [{
                     "start": "2026-09-01T00:00:00Z",
                     "commits": 2,
+                    "repoCount": 1,
                     "repos": [{
                         "repo": "did:plc:repo",
                         "commits": 2,
@@ -459,6 +464,7 @@ mod tests {
             .await
             .unwrap();
         let repos = &stats[&(2026 * 12 + 8)].repos;
+        assert_eq!(stats[&(2026 * 12 + 8)].repo_count, 1);
         assert_eq!(repos.len(), 1);
         assert_eq!(repos[0].commits, 2);
         assert_eq!(repos[0].recent[0].subject, "Fix the build");
@@ -474,6 +480,7 @@ mod tests {
                     .map(|month| json!({
                         "start": format!("2024-{:02}-01T00:00:00Z", month % 12 + 1),
                         "commits": 1,
+                        "repoCount": 0,
                         "repos": [],
                     }))
                     .collect::<Vec<_>>()
@@ -496,7 +503,7 @@ mod tests {
                 ResponseTemplate::new(200)
                     .set_delay(Duration::from_millis(25))
                     .set_body_json(json!({
-                        "months": [{"start": "2026-09-01T00:00:00Z", "commits": 7, "repos": []}]
+                        "months": [{"start": "2026-09-01T00:00:00Z", "commits": 7, "repoCount": 0, "repos": []}]
                     })),
             )
             .expect(1)
@@ -717,6 +724,7 @@ mod tests {
                 2026 * 12 + 8,
                 MonthCommits {
                     commits: 5,
+                    repo_count: 0,
                     repos: Vec::new(),
                 },
             )]),

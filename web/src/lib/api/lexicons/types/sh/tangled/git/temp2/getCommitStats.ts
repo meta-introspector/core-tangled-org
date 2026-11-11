@@ -59,10 +59,18 @@ const _monthSchema = /*#__PURE__*/ v.object({
    */
   commits: /*#__PURE__*/ v.integer(),
   /**
-   * Repos the actor committed to this month, busiest first.
+   * Repos the actor committed to during this month.
+   * @minimum 0
+   */
+  repoCount: /*#__PURE__*/ v.integer(),
+  /**
+   * The ten repos the actor committed to most this month, busiest first.
+   * @maxLength 10
    */
   get repos() {
-    return /*#__PURE__*/ v.array(repoCommitsSchema);
+    return /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.array(repoCommitsSchema), [
+      /*#__PURE__*/ v.arrayLength(0, 10),
+    ]);
   },
   /**
    * Start of this UTC calendar month.

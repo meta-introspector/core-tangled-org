@@ -315,6 +315,7 @@ async fn assemble_months(
             ActivityMonth {
                 start: Datetime::from(month_start(month).fixed_offset()),
                 commits: stats.map_or(0, |stats| stats.commits),
+                commit_repo_count: stats.map_or(0, |stats| stats.repo_count),
                 commit_repos: stats
                     .map_or_else(Vec::new, |stats| commit_repos(&stats.repos, &refs)),
                 repos: Vec::new(),

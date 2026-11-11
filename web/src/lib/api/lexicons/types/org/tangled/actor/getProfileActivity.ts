@@ -9,10 +9,19 @@ const _activityMonthSchema = /*#__PURE__*/ v.object({
     ),
   ),
   /**
-   * Repos the actor committed to this month, busiest first.
+   * Repos the actor committed to during this month.
+   * @minimum 0
+   */
+  commitRepoCount: /*#__PURE__*/ v.integer(),
+  /**
+   * The ten repos the actor committed to most this month, busiest first.
+   * @maxLength 10
    */
   get commitRepos() {
-    return /*#__PURE__*/ v.array(commitRepoActivitySchema);
+    return /*#__PURE__*/ v.constrain(
+      /*#__PURE__*/ v.array(commitRepoActivitySchema),
+      [/*#__PURE__*/ v.arrayLength(0, 10)],
+    );
   },
   /**
    * @minimum 0

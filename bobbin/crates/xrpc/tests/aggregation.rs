@@ -2140,6 +2140,7 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
             "months": [{
                 "start": Utc::now().format("%Y-%m-01T00:00:00Z").to_string(),
                 "commits": 3,
+                "repoCount": 2,
                 "repos": [
                     {
                         "repo": created_repo_did.as_ref(),
@@ -2250,6 +2251,7 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
     assert_eq!(months[0]["repos"][0]["description"], "A fresh repository");
     let commit_repos = months[0]["commitRepos"].as_array().expect("commit repos");
     assert_eq!(commit_repos.len(), 1, "unresolved repos are skipped");
+    assert_eq!(months[0]["commitRepoCount"], 2);
     assert_eq!(commit_repos[0]["repo"]["name"], "fresh");
     assert_eq!(commit_repos[0]["commits"], 3);
     assert_eq!(

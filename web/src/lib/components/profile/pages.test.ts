@@ -561,6 +561,7 @@ describe("fetchProfileActivity", () => {
 					{
 						start: "2026-09-01T00:00:00Z",
 						commits: 3,
+						commitRepoCount: 1,
 						commitRepos: [
 							{
 								repo: {
@@ -628,6 +629,7 @@ describe("fetchProfileActivity", () => {
 					{
 						start: "2026-08-01T00:00:00Z",
 						commits: 0,
+						commitRepoCount: 0,
 						commitRepos: [],
 						repos: [
 							{
@@ -647,6 +649,7 @@ describe("fetchProfileActivity", () => {
 					{
 						start: "2026-03-01T00:00:00Z",
 						commits: 0,
+						commitRepoCount: 0,
 						commitRepos: [],
 						repos: [],
 						issues: [
@@ -696,6 +699,7 @@ describe("fetchProfileActivity", () => {
 				description: "Current work"
 			}
 		]);
+		expect(activity.months[0].commitRepoCount).toBe(1);
 		expect(activity.months[0].commitRepos).toEqual([
 			{
 				repo: {

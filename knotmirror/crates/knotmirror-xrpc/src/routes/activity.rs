@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -13,6 +15,7 @@ use crate::{AppState, error::XrpcError};
 
 const DEFAULT_MONTHS: i64 = 7;
 const RECENT_PER_REPO: i64 = 5;
+const REPOS_PER_MONTH: i64 = 10;
 
 pub(crate) async fn get_commit_stats(
     State(state): State<AppState>,
@@ -39,20 +42,27 @@ pub(crate) async fn get_commit_stats(
             .commit_counts(&committers, window.since, window.before, i64::from(months)),
         state
             .db
-            .repo_commit_counts(&committers, window.since, window.before),
+            .repo_commit_counts(&committers, window.since, window.before, REPOS_PER_MONTH),
         state
             .db
             .recent_commits(&committers, window.since, window.before, RECENT_PER_REPO),
     )
     .map_err(internal)?;
+    let mut repos_by_month = month_repos(&repo_counts, &recent);
     Ok(XrpcResponse(get_commit_stats::GetCommitStatsOutput {
         months: counts
             .into_iter()
-            .map(|(month, commits)| get_commit_stats::Month {
-                commits,
-                start: Datetime::new(month.and_time(Default::default()).and_utc().fixed_offset()),
-                repos: month_repos(month, &repo_counts, &recent),
-                extra_data: Default::default(),
+            .map(|(month, commits)| {
+                let (repo_count, repos) = repos_by_month.remove(&month).unwrap_or_default();
+                get_commit_stats::Month {
+                    commits,
+                    start: Datetime::new(
+                        month.and_time(Default::default()).and_utc().fixed_offset(),
+                    ),
+                    repo_count,
+                    repos,
+                    extra_data: Default::default(),
+                }
             })
             .collect(),
         extra_data: Default::default(),
@@ -60,33 +70,39 @@ pub(crate) async fn get_commit_stats(
 }
 
 fn month_repos(
-    month: NaiveDate,
     counts: &[RepoCommitCount],
     recent: &[RecentCommit],
-) -> Vec<get_commit_stats::RepoCommits> {
-    counts
-        .iter()
-        .filter(|count| count.month == month)
-        .map(|count| get_commit_stats::RepoCommits {
+) -> HashMap<NaiveDate, (i64, Vec<get_commit_stats::RepoCommits>)> {
+    let mut recent_by_repo = HashMap::<(NaiveDate, &str), Vec<get_commit_stats::Commit>>::new();
+    for commit in recent {
+        recent_by_repo
+            .entry((commit.month, commit.repo.as_str()))
+            .or_default()
+            .push(get_commit_stats::Commit {
+                sha: commit
+                    .oid
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect::<String>()
+                    .into(),
+                subject: commit.subject.as_str().into(),
+                extra_data: Default::default(),
+            });
+    }
+    let mut months = HashMap::<NaiveDate, (i64, Vec<get_commit_stats::RepoCommits>)>::new();
+    for count in counts {
+        let (repo_count, repos) = months.entry(count.month).or_default();
+        *repo_count = count.month_repos;
+        repos.push(get_commit_stats::RepoCommits {
             repo: count.repo.clone(),
             commits: count.commits,
-            recent: recent
-                .iter()
-                .filter(|commit| commit.month == month && commit.repo == count.repo)
-                .map(|commit| get_commit_stats::Commit {
-                    sha: commit
-                        .oid
-                        .iter()
-                        .map(|byte| format!("{byte:02x}"))
-                        .collect::<String>()
-                        .into(),
-                    subject: commit.subject.as_str().into(),
-                    extra_data: Default::default(),
-                })
-                .collect(),
+            recent: recent_by_repo
+                .remove(&(count.month, count.repo.as_str()))
+                .unwrap_or_default(),
             extra_data: Default::default(),
-        })
-        .collect()
+        });
+    }
+    months
 }
 
 pub(crate) async fn did_document(State(state): State<AppState>) -> Response {
@@ -345,8 +361,8 @@ mod tests {
         assert_eq!(
             body,
             json!({"months": [
-                {"start": this_month, "commits": 2, "repos": [repo(&[2, 1])]},
-                {"start": last_month, "commits": 1, "repos": [repo(&[3])]},
+                {"start": this_month, "commits": 2, "repoCount": 1, "repos": [repo(&[2, 1])]},
+                {"start": last_month, "commits": 1, "repoCount": 1, "repos": [repo(&[3])]},
             ]})
         );
 
@@ -366,7 +382,7 @@ mod tests {
         assert_eq!(
             body,
             json!({"months": [
-                {"start": this_month, "commits": 1, "repos": [repo(&[1])]},
+                {"start": this_month, "commits": 1, "repoCount": 1, "repos": [repo(&[1])]},
             ]})
         );
     }
