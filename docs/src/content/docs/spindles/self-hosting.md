@@ -169,8 +169,10 @@ Set the default on one scope and override that same scope.
 
 ## OIDC tokens for workflows
 
-Set `SPINDLE_OIDC_ISSUER` and `SPINDLE_OIDC_KEY_PATH` (an EC P-256 key)
-to give trusted workflows an OIDC token for their `audience:`.
+Set `SPINDLE_OIDC_ISSUER` and `SPINDLE_OIDC_KEY_PATH` to give trusted
+workflows an OIDC token for their `audience`. [OIDC
+federation](/docs/spindles/oidc/#for-operators) covers the key, the
+issuer URL and checking it.
 
 ## Mill and executors
 

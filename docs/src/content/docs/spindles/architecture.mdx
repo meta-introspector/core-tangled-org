@@ -50,11 +50,15 @@ spindle mill executor revoke runner-1
 
 ## Engines
 
-| Engine    | Unit of isolation             | Notes                                                                                                                                                 |
-| --------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `microvm` | One QEMU VM per workflow      | Images: `nixos`, `alpine`, `almalinux10`, or your own. NixOS images also accept `services`, `virtualisation`, `substituters` and flake `dependencies` |
-| `nixery`  | One Docker container per step | Image built from Nix packages by [Nixery](https://nixery.dev); state shared through the workspace                                                     |
-| `dummy`   | none                          | For tests                                                                                                                                             |
+| Engine      | Unit of isolation                              | Notes                                                                                                        |
+| ----------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `microvm`   | One QEMU VM per workflow                       | Images: `nixos`, `alpine`, `almalinux10`, or your own                                                        |
+| `nixery`    | One Docker container per step                  | Image built from Nix packages by [Nixery](https://nixery.dev); state shared through the workspace            |
+| `namespace` | One Namespace instance per workflow            | In the repo owner's workspace, signed in with the run's OIDC token; the spindle stores no Namespace credential |
+| `dummy`     | none                                           | For tests                                                                                                    |
+
+The fields each engine adds to a workflow are on
+[Engines](/docs/spindles/engines/).
 
 Each microVM guest runs **shuttle**, a Rust agent that talks to the host
 over vsock (port `SPINDLE_MICROVM_PIPELINES_AGENT_PORT`, default 10240).
@@ -161,9 +165,11 @@ There are two separate caches:
 - **Webhooks** for push, `pull_request:*` and `repository:renamed` are
   stored and delivered by the spindle (`org.tangled.webhook.*`),
   with an SSRF-safe client. See [Webhooks](/docs/spindles/webhooks/).
-- **OIDC:** with `SPINDLE_OIDC_ISSUER`, `KEY_PATH` and `KEY_ID` set, a
-  workflow that declares `audience` gets an ES256 ID token (subject
-  `repo:ref`) for cloud federation. Spindle serves discovery and JWKS.
+- **OIDC:** with `SPINDLE_OIDC_ISSUER` and `SPINDLE_OIDC_KEY_PATH` set
+  (`SPINDLE_OIDC_KEY_ID` optional), a workflow that declares `audience`
+  gets an ES256 ID token (subject `repo:ref`) for cloud federation.
+  Spindle serves discovery and JWKS. See [OIDC
+  federation](/docs/spindles/oidc/).
 
 ## Endpoints
 

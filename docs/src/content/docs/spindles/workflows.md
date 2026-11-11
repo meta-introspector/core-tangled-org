@@ -1,8 +1,8 @@
 ---
 title: Workflow reference
 description:
-  Every field a spindle workflow file accepts, per engine, with defaults
-  and validation rules.
+  Every field a spindle workflow file accepts, with defaults and
+  validation rules.
 ---
 
 A workflow is a YAML file in `.tangled/workflows/` at the root of your
@@ -13,8 +13,10 @@ workflow; this page lists every field.
 
 ## All fields
 
-Every field a workflow file accepts. Each one links to its section
-below.
+Every field a workflow file accepts, whichever engine runs it. Each one
+links to its section below. Each engine adds fields of its own for
+images, dependencies and machines; those are on
+[Engines](/docs/spindles/engines/).
 
 ```yaml
 # common fields, every engine
@@ -27,7 +29,7 @@ when: # list of conditions, any one matches
     schedule: # schedule only
       - cron: "H 2 * * *"
         timezone: Europe/London # default UTC
-engine: microvm # microvm, nixery or dummy (required)
+engine: microvm # see Engines (required)
 clone:
   skip: false
   depth: 1
@@ -49,31 +51,15 @@ steps:
       KEY: value
 runs_on: [arm64] # executor labels
 audience: sts.amazonaws.com # oidc token audience
-
-# microvm only
-image: nixos
-dependencies: [go, "unstable#zig", "github:nixos/nixpkgs#hello"]
-registry:
-  nixpkgs: github:nixos/nixpkgs/nixos-unstable
-substituters:
-  https://nix-community.cachix.org: "nix-community.cachix.org-1:..."
-services:
-  postgresql: true
-virtualisation:
-  docker: true
-
-# nixery only
-dependencies:
-  nixpkgs: [go]
 ```
 
 ## Pipelines
 
-One trigger event produces one **pipeline**. Each workflow file that
-matches the event becomes a **workflow** in that pipeline and runs in
-its own container or microVM, in parallel with the others. A workflow is
-a list of **steps** run in order; the first step that exits non-zero
-fails the workflow, and later steps don't run.
+One trigger event produces one **pipeline**. Each workflow that matches
+the event becomes a **workflow** in that pipeline and runs on its
+[engine](/docs/spindles/engines/), in parallel with the others. A
+workflow is a list of **steps** run in order; the first step that exits
+non-zero fails the workflow, and later steps don't run.
 
 A workflow has a set of common fields that apply no matter which engine
 you pick:
@@ -89,12 +75,51 @@ you pick:
 | [`runs_on`](#runs_on)         | no       | Executor labels, on spindles that use a mill.                          |
 | [`audience`](#audience)       | no       | Request an OIDC ID token for this audience.                            |
 
-On top of these, each engine has its own options for dependencies and
-images. See [Engines](#engines).
+On top of these, each engine has its own options for images,
+dependencies and machines. See [Engines](/docs/spindles/engines/).
 
 The spindle rejects unknown keys: a typo such as `registre:` fails the
 workflow with an error that points at the offending line, instead of
 being ignored.
+
+### Several workflows in one file
+
+A file can hold several workflows under a top-level `workflows` key. Each
+entry runs exactly as if it were its own file named after its key, with
+its own trigger, engine, status and log:
+
+```yaml
+# .tangled/workflows/ci.yml
+workflows:
+  test:
+    when:
+      - event: push
+        branch: main
+    engine: microvm
+    image: nixos
+    steps:
+      - name: test
+        command: go test ./...
+  lint:
+    when:
+      - event: pull_request
+        branch: main
+    engine: nixery
+    dependencies:
+      nixpkgs: [golangci-lint]
+    steps:
+      - name: lint
+        command: golangci-lint run
+```
+
+- A file with `workflows` can't have other top-level keys. Fields aren't
+  shared between entries; each one is a complete workflow.
+- Names start with a letter or digit and use only letters, digits, `.`,
+  `_` and `-`.
+- A name must be unique across `.tangled/workflows`, including the names
+  of plain workflow files. If two define the same name, the first file
+  in name order keeps it and the other doesn't run.
+- Files without `workflows` work as before.
 
 ### Trigger
 
@@ -249,25 +274,22 @@ starts for it.
 
 ### Engine
 
-The **required** `engine` field picks the engine the workflow runs on. A
-workflow without it fails with `missing engine`. The engines are:
-
-- `nixery`: This uses an instance of [Nixery](https://nixery.dev) to run
-  steps, which allows you to add [dependencies](#dependencies) from
-  Nixpkgs (https://github.com/NixOS/nixpkgs). You can search for
-  packages on https://search.nixos.org. Each step runs in its own
-  container. See [Nixery Engine](#nixery-engine).
-- `microvm`: Runs the whole workflow inside its own microVM. Has
-  configuration features for NixOS images that let you enable services,
-  run Docker inside the VM, and so on. See
-  [microVM Engine](#microvm-engine).
-
-Which engines are available depends on the spindle. A spindle operator
-can run either or both.
+The **required** `engine` field picks the
+[engine](/docs/spindles/engines/) the workflow runs on. A workflow
+without it fails with `missing engine`.
 
 ```yaml
-engine: "nixery"
+engine: microvm
 ```
+
+- `nixery`: each step in a fresh container. See
+  [Nixery engine](/docs/spindles/engines/#nixery-engine).
+- `microvm`: the whole workflow in its own microVM. See
+  [microVM engine](/docs/spindles/engines/#microvm-engine).
+- `namespace`: a machine in your own Namespace workspace. See
+  [Namespace engine](/docs/spindles/engines/#namespace-engine).
+
+Which engines are available depends on the spindle.
 
 ### Clone options
 
@@ -431,8 +453,8 @@ The `steps` field is a list of step objects, each with:
   does.
 - `command`: The command to run. The step runs in a Bash shell, and its
   output is visible on the repository's pipelines page. Any dependencies
-  you added in your engine's section (see [Engines](#engines)) are
-  available here. A multi-line `|` block runs as one script.
+  your [engine](/docs/spindles/engines/) installed are available here.
+  A multi-line `|` block runs as one script.
 - `environment`: Like the workflow-level [environment](#environment),
   this **optional** key-value map sets environment variables for this
   step only. **Do not put secrets here.**
@@ -489,222 +511,7 @@ audience: sts.amazonaws.com
   get one. `ref` is empty for pull request runs, and for manual runs
   it's only set when the spindle verified that the ref contains the
   commit.
-- The spindle publishes its keys at `/.well-known/openid-configuration`
-  and `/jwks`. If the operator hasn't configured OIDC, no token is
-  issued.
+- If the operator hasn't configured OIDC, no token is issued.
 
-## Engines
-
-The common fields above apply to every workflow. Each engine then adds
-its own fields on top. Pick an engine with the [`engine`](#engine) field
-and use the matching section below.
-
-### Nixery engine
-
-Each step runs in a fresh container built by Nixery from your
-dependencies. The workspace is shared between steps; nothing else is.
-
-#### Dependencies
-
-The `dependencies` field lets you define which dependencies to get, and
-from where. It's a key-value map, with the key being the registry to
-fetch dependencies from, and the value being the list of dependencies to
-fetch.
-
-The registry URL syntax can be found
-[in the Nix manual](https://nix.dev/manual/nix/2.18/command-ref/new-cli/nix3-registry-add).
-
-Say you want Node.js and Go from `nixpkgs`, and a package called
-`my_pkg` you've made in your own repository at
-`https://tangled.org/@example.com/my_pkg`:
-
-```yaml
-dependencies:
-  # nixpkgs
-  nixpkgs:
-    - nodejs
-    - go
-  # unstable
-  nixpkgs/nixpkgs-unstable:
-    - bun
-  # custom registry
-  git+https://tangled.org/@example.com/my_pkg:
-    - my_pkg
-```
-
-These dependencies are now available to every step.
-
-#### Complete nixery workflow
-
-```yaml
-# .tangled/workflows/build.yml
-
-when:
-  - event: ["push", "manual"]
-    branch: ["main", "develop"]
-  - event: ["pull_request"]
-    branch: ["main"]
-
-engine: "nixery"
-
-# using the default values
-clone:
-  skip: false
-  depth: 1
-  submodules: true
-
-dependencies:
-  # nixpkgs
-  nixpkgs:
-    - nodejs
-    - go
-  # custom registry
-  git+https://tangled.org/@example.com/my_pkg:
-    - my_pkg
-
-environment:
-  GOOS: "linux"
-  GOARCH: "arm64"
-  NODE_ENV: "production"
-  MY_ENV_VAR: "MY_ENV_VALUE"
-
-steps:
-  - name: "Build backend"
-    command: "go build"
-    environment:
-      GOOS: "darwin"
-      GOARCH: "arm64"
-  - name: "Build frontend"
-    command: "npm run build"
-    environment:
-      NODE_ENV: "production"
-```
-
-For another example, see the workflow
-[Tangled uses to build the project](https://tangled.org/@tangled.org/core/blob/master/.tangled/workflows/build.yml).
-
-### microVM engine
-
-The whole workflow runs in one QEMU microVM, so files, installed
-packages and running services carry over from one step to the next.
-Steps run as the unprivileged `spindle-workflow` user in
-`/workspace/repo`. The VM has outbound network access only, with private
-address ranges blocked.
-
-#### Image
-
-A workflow picks the image to boot with the top-level `image` field:
-
-```yaml
-engine: microvm
-image: nixos
-```
-
-There are two flavours of images:
-
-- **NixOS images** (e.g. `nixos`): the whole guest is built with Nix, so
-  you can configure it from the workflow file itself. The
-  `dependencies`, `services`, `virtualisation`, `registry` and
-  `substituters` fields below are all understood here, and the guest
-  builds and activates that configuration before any of your steps run.
-- **Non-NixOS images** (e.g. `alpine`, `almalinux10`): there's no NixOS
-  to configure, so the workflow-level config fields above have no
-  effect. You still get a full machine to run steps in.
-
-The available image names depend on what the spindle operator has
-installed. `nixos`, `alpine` and `almalinux10` are the images built from
-the Tangled repository. If `image` is omitted, the spindle's configured
-default image is used (`nixos-x86_64` unless the operator changed it).
-
-In every image, `nixpkgs` (as in `nix shell nixpkgs#hello` or
-`<nixpkgs>`) is the nixpkgs revision the image was built from, and
-`nix flake metadata nixpkgs` prints it. `unstable` is the latest
-nixpkgs-unstable, as in `nix shell unstable#hello`.
-
-#### Dependencies
-
-On the microVM engine, `dependencies` is a flat list of packages that
-are made available to every step. This field only applies to **NixOS
-images**; for other images, use the image's package manager in a step.
-
-The guest builds a
-[`nix develop`](https://nix.dev/manual/nix/2.18/command-ref/new-cli/nix3-develop)-style
-devshell from your dependencies and uses it for each step. For example,
-adding `pkg-config` and `openssl` is enough for the `openssl-sys` crate
-to build in a Rust project.
-
-A bare name like `go` is looked up in the image's nixpkgs, so it is the
-same `go` as `nixpkgs#go` in a step. You can also point at any flake with
-the `flakeref#attr` syntax, so `unstable#go` takes `go` from
-nixpkgs-unstable and `github:nixos/nixpkgs#hello` pulls `hello` straight
-out of that flake.
-
-```yaml
-dependencies:
-  - go
-  - unstable#zig
-  - github:nixos/nixpkgs#hello
-```
-
-#### Registry
-
-The `registry` field remaps flake references, the same way
-`nix registry` does. This lets you pin or alias the flakes used by
-`dependencies`.
-
-For example, pin `nixpkgs` to `nixos-unstable` so that the bare `go`
-above resolves from unstable, and alias your own flake so you can use
-`myflake#tool` in `dependencies`:
-
-```yaml
-registry:
-  nixpkgs: github:nixos/nixpkgs/nixos-unstable
-  myflake: github:me/x
-```
-
-#### Substituters
-
-The `substituters` field is a map of Nix binary cache URL to its trusted
-public key. These are fed into the spindle's read proxy, so the guest
-can substitute prebuilt paths from them instead of building everything
-from scratch.
-
-```yaml
-substituters:
-  https://nix-community.cachix.org: "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
-```
-
-#### Services and virtualisation
-
-The `services` and `virtualisation` fields are passed straight through
-to NixOS. Anything you could write under `services.*` or
-`virtualisation.*` in a NixOS configuration, you can write here, and
-it's brought up before any of your steps run.
-
-As a convenience, `true` works as shorthand for `.enable = true`
-anywhere an `enable` option exists (e.g. `virtualisation.docker: true`).
-
-```yaml
-services:
-  postgresql:
-    enable: true
-    ensureDatabases: ["spindle-workflow"]
-    ensureUsers:
-      - name: spindle-workflow
-        ensureDBOwnership: true
-
-virtualisation:
-  docker: true
-```
-
-#### Debugging a failed run
-
-If the operator enabled debug SSH, a microVM whose step fails is kept
-alive for a grace period (5 minutes by default). The step's log ends
-with a **Debug shell** entry containing the exact `ssh` command. You
-need an SSH key with push access to the repository.
-
-### Dummy engine
-
-`engine: dummy` accepts `steps` and `environment` and doesn't execute
-anything. It exists for testing spindle itself.
+[OIDC federation](/docs/spindles/oidc/) has the full claim reference
+and how to make AWS, Google Cloud and other providers trust the token.

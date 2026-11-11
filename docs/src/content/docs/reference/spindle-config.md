@@ -116,6 +116,22 @@ Served by `org.tangled.spindle.describeSpindle`.
 | `SPINDLE_MICROVM_PIPELINES_DEBUG_SSH_HOST_KEY_PATH` | unset          | Host private key. Unset generates one next to the database. |
 | `SPINDLE_MICROVM_PIPELINES_DEBUG_SSH_GRACE_PERIOD`  | `5m`           | Time a failed workflow's VM stays up after failure.         |
 
+## Namespace engine
+
+Runs workflows in the repo owner's own [Namespace](https://namespace.so)
+workspace. The spindle stores no Namespace credential: each run signs in
+with its [OIDC](#oidc) token, so `SPINDLE_OIDC_ISSUER` is required.
+
+| Variable                                               | Default                                        | Description                                                                                       |
+| ------------------------------------------------------ | ---------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `SPINDLE_NAMESPACE_PIPELINES_ENABLED`                  | `false`                                        | Offer `engine: namespace`.                                                                        |
+| `SPINDLE_NAMESPACE_PIPELINES_WORKFLOW_TIMEOUT`         | `30m`                                          | Default workflow timeout.                                                                         |
+| `SPINDLE_NAMESPACE_PIPELINES_MAX_CONCURRENT_WORKFLOWS` | `16`                                           | Workflows running at once.                                                                        |
+| `SPINDLE_NAMESPACE_PIPELINES_DEFAULT_MACHINE`          | `linux/amd64:2x4`                              | Machine for workflows that set no `namespace.machine`.                                            |
+| `SPINDLE_NAMESPACE_PIPELINES_DEFAULT_IMAGE`            | `docker.io/nixos/nix:latest`                   | Image for Linux workflows that set no `image`. Needs `bash` and `git`, and `nix` for `dependencies`. |
+| `SPINDLE_NAMESPACE_PIPELINES_COMPUTE_ENDPOINT`         | `https://us.compute.namespaceapis.com`         | Namespace compute API.                                                                            |
+| `SPINDLE_NAMESPACE_PIPELINES_IAM_ENDPOINT`             | `https://iam.namespaceapis.com`                | Where a run's OIDC token is exchanged for a workspace token.                                      |
+
 ## Nix cache
 
 | Variable                                   | Default | Description                                                                                                                                    |
@@ -177,6 +193,9 @@ Served by `org.tangled.spindle.describeSpindle`.
 | `SPINDLE_OIDC_ISSUER`   | unset          | `iss` claim of workflow ID tokens. Must be set with `SPINDLE_OIDC_KEY_PATH`.   |
 | `SPINDLE_OIDC_KEY_PATH` | unset          | PEM file with an EC P-256 private key. Must be set with `SPINDLE_OIDC_ISSUER`. |
 | `SPINDLE_OIDC_KEY_ID`   | key thumbprint | `kid` header. Defaults to the RFC 7638 thumbprint of the key.                  |
+
+See [OIDC federation](/docs/spindles/oidc/) for choosing the issuer and
+setting up providers.
 
 ## Mill and executors
 

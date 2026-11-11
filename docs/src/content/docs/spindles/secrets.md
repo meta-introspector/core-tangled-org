@@ -79,4 +79,5 @@ For cloud providers that accept OpenID Connect, set
 [`audience`](/docs/spindles/workflows/#audience) in the workflow instead of
 storing a key. The spindle mints a short-lived token per run as
 `TANGLED_ID_TOKEN`, masked like a secret. This needs the spindle
-operator to have enabled OIDC.
+operator to have enabled OIDC. See [OIDC federation](/docs/spindles/oidc/)
+for setting up AWS, Google Cloud and other providers.
