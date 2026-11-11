@@ -242,7 +242,7 @@ fn lowercase_preserving_percent(authority: &str) -> String {
         .collect()
 }
 
-fn parse_nsid(value: &str) -> Option<Nsid<String>> {
+fn parse_nsid(value: &str) -> Option<Nsid> {
     Nsid::new_owned(value).ok()
 }
 
@@ -256,7 +256,7 @@ fn parse_repo_name(value: &str) -> Option<RepoName> {
     is_repo_name(value).then(|| RepoName(value.to_string()))
 }
 
-fn parse_rkey(value: &str) -> Option<Rkey<String>> {
+fn parse_rkey(value: &str) -> Option<Rkey> {
     Rkey::new_owned(value).ok()
 }
 
@@ -274,7 +274,7 @@ fn parse_label_key(value: &str) -> Option<LabelKey> {
 }
 const MAX_LABEL_KEY_BYTES: usize = 64;
 
-fn parse_record_collection(value: &str) -> Option<Nsid<String>> {
+fn parse_record_collection(value: &str) -> Option<Nsid> {
     let nsid = parse_nsid(value)?;
 
     // I try to capture why this isn't just me dicking around, in the test
@@ -393,7 +393,7 @@ string_id!(KnotId, "knot DID", via parse_did => Did);
 string_id!(AccountDid, "account DID", via parse_did => Did);
 string_id!(ServiceDid, "service DID", via parse_did => Did);
 string_id!(RepoName, "repo name", parse_repo_name);
-string_id!(RepoRkey, "repo record key", via parse_rkey => Rkey<String>);
+string_id!(RepoRkey, "repo record key", via parse_rkey => Rkey);
 impl RepoRkey {
     pub fn from_repo_name(name: &RepoName) -> Result<Self, ParseError> {
         Self::new(name.as_str())?;
@@ -401,10 +401,10 @@ impl RepoRkey {
     }
 }
 string_id!(DidRkey, "DID record key", via parse_did_rkey => Did);
-string_id!(UriRkey, "at-uri record key", via parse_rkey => Rkey<String>);
+string_id!(UriRkey, "at-uri record key", via parse_rkey => Rkey);
 string_id!(RefName, "ref name", parse_ref_name);
-string_id!(TypeName, "COB type name", via parse_nsid => Nsid<String>);
-string_id!(RecordCollection, "record collection", via parse_record_collection => Nsid<String>);
+string_id!(TypeName, "COB type name", via parse_nsid => Nsid);
+string_id!(RecordCollection, "record collection", via parse_record_collection => Nsid);
 string_id!(LabelKey, "label def key", parse_label_key);
 string_id!(ActorId, "actor public key", parse_multikey);
 string_id!(KnotHostname, "knot hostname", parse_knot_hostname);
@@ -415,9 +415,33 @@ string_id!(AppviewEndpoint, "appview endpoint", parse_appview_endpoint);
 string_id!(KnotServiceUrl, "knot service URL", parse_service_url);
 string_id!(PushOption, "push option", parse_push_option);
 
+// TODO: abstract this via string_id! macro
+impl std::ops::Deref for RecordCollection {
+    type Target = Nsid;
+
+    fn deref(&self) -> &Nsid {
+        &self.0
+    }
+}
+
+impl std::ops::Deref for UriRkey {
+    type Target = Rkey;
+
+    fn deref(&self) -> &Rkey {
+        &self.0
+    }
+}
+
 impl RepoDid {
     pub fn is_plc(&self) -> bool {
         self.as_str().starts_with("did:plc:")
+    }
+}
+
+// TODO(boltless): maybe just use Did as internal type instead.
+impl From<&RepoDid> for jacquard_common::types::did::Did {
+    fn from(repo: &RepoDid) -> Self {
+        Self::new_owned(repo.as_str()).expect("a RepoDid parsed as a DID")
     }
 }
 
