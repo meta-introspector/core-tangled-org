@@ -453,20 +453,19 @@ fn glued<H: serde::Serialize, P: serde::Serialize>(header: &H, payload: &P) -> B
 fn frame(t: FrameKind, payload: &impl Serialize) -> Bytes {
     glued(&Header { op: 1, t }, payload)
 }
-pub(crate) fn commit_message(frame: &[u8]) -> Option<(Header, CommitMessage)> {
-    let mut read = frame;
-    let header: Header = serde_ipld_dagcbor::de::from_reader_once(&mut read).ok()?;
-    if header.t != FrameKind::Commit {
-        return None;
-    }
-    let message = serde_ipld_dagcbor::from_slice::<CommitMessage>(read).ok()?;
-    Some((header, message))
-}
 
 #[cfg(test)]
 pub(crate) fn commit_blocks(frame: &[u8]) -> Vec<Cid> {
-    commit_message(frame)
-        .and_then(|(_, message)| knot_record::car_blocks(&message.blocks).ok())
+    let mut read = frame;
+    let Ok(header) = serde_ipld_dagcbor::de::from_reader_once::<Header, _>(&mut read) else {
+        return Vec::new();
+    };
+    if header.t != FrameKind::Commit {
+        return Vec::new();
+    }
+    serde_ipld_dagcbor::from_slice::<CommitMessage>(read)
+        .ok()
+        .and_then(|message| knot_record::car_blocks(&message.blocks).ok())
         .map(|car| car.blocks.keys().copied().collect())
         .unwrap_or_default()
 }
@@ -1110,8 +1109,8 @@ pub fn replay_floor(meta: &Repo, layout: &Layout, hosted: &[RepoDid]) -> UnixMic
         tracing::warn!(%error, "the seq floor wouldn't read, so the firehose starts at the chains");
         UnixMicros::new(0)
     });
-    if let Ok(Some(tip)) = chain::tip(meta) {
-        floor = floor.max(UnixMicros::new(tip.rev.timestamp()));
+    if let Ok(Some((_, rev))) = crate::atproto::chain_store(meta).signed_tip() {
+        floor = floor.max(UnixMicros::new(rev.timestamp()));
     }
     for did in hosted {
         match layout
@@ -1119,8 +1118,8 @@ pub fn replay_floor(meta: &Repo, layout: &Layout, hosted: &[RepoDid]) -> UnixMic
             .map_err(|error| error.to_string())
             .and_then(|path| Repo::open(&path).map_err(|error| error.to_string()))
         {
-            Ok(repo) => match chain::tip(&repo) {
-                Ok(Some(tip)) => floor = floor.max(UnixMicros::new(tip.rev.timestamp())),
+            Ok(repo) => match crate::atproto::chain_store(&repo).signed_tip() {
+                Ok(Some((_, rev))) => floor = floor.max(UnixMicros::new(rev.timestamp())),
                 Ok(None) => {}
                 Err(error) => tracing::warn!(
                     repo = did.as_str(),

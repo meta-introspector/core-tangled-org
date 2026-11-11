@@ -2846,6 +2846,12 @@ async fn a_ticket_whose_origin_names_no_editor_takes_state_changes_from_maintain
     ok(ticket
         .set_state(&world.member, &uri, &from, TicketState::Closed)
         .await);
+
+    assert_eq!(
+        versions_page(&world, &uri, None).await["versions"][0]["editor"],
+        repo.as_str(),
+        "a version without `x-tngl-editor` names the repo, as the lexicon requires an editor"
+    );
 }
 
 #[tokio::test]

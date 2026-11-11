@@ -145,7 +145,8 @@ async fn unpinned<H: HttpTransport, C: Clock>(
             repo: state.layout.open(&repo)?,
         };
         let mut unpinned = Vec::new();
-        for (rkey, value) in crate::atproto::records_in(&found, &patch_collection())? {
+        for (rkey, value) in crate::atproto::records_in(&state.index, &found, &patch_collection())?
+        {
             let Some(head) = value["head"]["oid"]
                 .as_str()
                 .and_then(|head| Oid::from_hex(head).ok())

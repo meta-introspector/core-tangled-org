@@ -3,33 +3,13 @@ use std::sync::Arc;
 use knot_cob::CobHome;
 use knot_git::Repo;
 use knot_index::Resolved;
-use knot_record::chain::{self, ChainError};
+use knot_record::chain::ChainError;
 use knot_runtime::{Clock, HttpTransport, Signer};
-use knot_types::{RepoDid, UnixSeconds};
+use knot_types::RepoDid;
 
 use crate::XrpcState;
 
-fn announce_unframed<H: HttpTransport, C: Clock>(
-    state: &Arc<XrpcState<H, C>>,
-    git: &Repo,
-    did: &RepoDid,
-    now: UnixSeconds,
-) {
-    match chain::unframed_tip(git) {
-        Ok(Some(tip)) => {
-            crate::firehose::publish_sync(&state.firehose, did, &tip.rev, &tip.commit, now)
-        }
-        Ok(None) => {}
-        Err(error) => tracing::warn!(
-            repo = did.as_str(),
-            %error,
-            "a tip wouldn't read, so its sync frame is skipped"
-        ),
-    }
-}
-
 pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>) -> usize {
-    let now = state.now();
     let signer = match state.secrets.signer(&state.knot_did) {
         Ok(signer) => signer,
         Err(error) => {
@@ -37,7 +17,6 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
             return 1;
         }
     };
-    let knot_did = state.knot_repo.clone();
     let mut commits = 0;
     let mut failed = 0;
     let mut policies = 0;
@@ -53,7 +32,6 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
                     crate::grants::sync_blocks(state, &meta),
                     knot_record::grant::GrantCollection::Block,
                 );
-                announce_unframed(state, &meta, &knot_did, now);
             }
             Err(error) => {
                 tracing::error!(%error, "the members chain failed to enable");
@@ -74,7 +52,6 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
                         crate::grants::sync_collaborators(state, &git, &did),
                         knot_record::grant::GrantCollection::Collaborator,
                     );
-                    announce_unframed(state, &git, &did, now);
                 }
                 commits += crate::refrecords::sync_refs(state, &git, &did, &[]);
             }

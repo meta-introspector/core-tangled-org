@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use knot_cob::{ChangePayload, CobStore, Evaluate};
+use knot_cob2::Snapshot;
 pub use knot_cobs::Entry;
 use knot_cobs::{BlocklistCob, CollaboratorsCob, MembersCob, RepoRef, RepoRegistryCob};
 use knot_git::{Layout, Repo};
@@ -541,6 +542,15 @@ impl Index {
             false => self.layout.open(repo)?,
         };
         self.repo_indexes.ensure(repo, &git)
+    }
+
+    pub fn tip_snapshot(&self, repo: &RepoDid) -> Result<Option<Snapshot>, IndexError> {
+        let index = self.ensure_repo_index(repo)?;
+        let mut index = repo_index::lock(&index);
+        let RepoIndex { store, mst, .. } = &mut *index;
+        Ok(futures::executor::block_on(
+            store.verified_tip_snapshot(mst),
+        )?)
     }
 
     pub fn save_repo_indexes(&self) {

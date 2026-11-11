@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
-use jacquard_repo::storage::BlockStore;
 use knot_git::{RefClass, RefUpdate, Repo};
-use knot_record::blocks::GitBlocks;
 use knot_record::chain;
 use knot_record::git_refs;
-use knot_record::manifest::{MANIFEST_COLLECTION, MANIFEST_RKEY};
+use knot_record::manifest::{MANIFEST_RKEY, manifest_collection};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{AccountDid, ObjectFormat, PushOptions, RepoDid, ServiceDid};
+use knot_types::{
+    AccountDid, ObjectFormat, PushOptions, RecordAddress, RecordRkey, RepoDid, ServiceDid,
+};
 
 use crate::error::XrpcError;
 use crate::run_blocking;
@@ -233,29 +233,19 @@ fn get_repo_spindle(repo: &Repo) -> Result<Option<ServiceDid>, String> {
     struct Manifest {
         spindle: Option<ServiceDid>,
     }
-    let Some(tip) = chain::tip(repo).map_err(|error| error.to_string())? else {
+    let address = knot_index::chain_address(&RecordAddress::new(
+        manifest_collection(),
+        RecordRkey::new(MANIFEST_RKEY).expect("Manifest rkey is a valid record key"),
+    ));
+    let Some(bytes) = crate::atproto::chain_store(repo)
+        .record_bytes_at_tip(&address)
+        .map_err(|error| error.to_string())?
+    else {
         return Ok(None);
     };
-    let key = format!("{MANIFEST_COLLECTION}/{MANIFEST_RKEY}");
-    futures::executor::block_on(async {
-        let Some(cid) = chain::load_tree(repo, &tip)
-            .get(&key)
-            .await
-            .map_err(|error| error.to_string())?
-        else {
-            return Ok(None);
-        };
-        let Some(bytes) = GitBlocks::at(repo, tip.blocks)
-            .get(&cid)
-            .await
-            .map_err(|error| error.to_string())?
-        else {
-            return Ok(None);
-        };
-        serde_ipld_dagcbor::from_slice::<Manifest>(&bytes)
-            .map(|manifest| manifest.spindle)
-            .map_err(|error| error.to_string())
-    })
+    serde_ipld_dagcbor::from_slice::<Manifest>(&bytes)
+        .map(|manifest| manifest.spindle)
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]

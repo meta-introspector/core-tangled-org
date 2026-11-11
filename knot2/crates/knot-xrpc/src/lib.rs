@@ -36,7 +36,7 @@ mod social;
 #[cfg(test)]
 mod tests;
 
-pub use blobs::{BlobViews, RepoAttachments};
+pub use blobs::RepoAttachments;
 pub use error::XrpcError;
 pub use firehose::{FirehoseEmit, persist_seq, replay_floor as firehose_floor};
 pub use invite_codes::InviteCodes;
@@ -219,7 +219,6 @@ pub struct XrpcState<H, C> {
     pub imports: Arc<imports::ImportQueue>,
     pub handover_sessions: Arc<handover::HandoverSessions>,
     pub lfs: LfsWeb,
-    pub blobs: Arc<BlobViews>,
     pub catalog: Arc<knot_messages::Catalog>,
     pub firehose: Arc<EventLog<C>>,
     pub rkeys: RecordKeys,

@@ -581,7 +581,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
             ..Default::default()
         },
     );
-    let blob_views = Arc::new(knot_xrpc::BlobViews::default());
     let (maintenance_scheduler, maintenance_handle) = if maintenance_enabled {
         let (scheduler, handle) = knot_maintenance::Scheduler::new(
             layout.clone(),
@@ -598,7 +597,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         );
         let scheduler = scheduler.with_attachment_roots(Arc::new(knot_xrpc::RepoAttachments::new(
             layout.clone(),
-            Arc::clone(&blob_views),
+            Arc::clone(&index),
         )));
         (Some(scheduler), handle)
     } else {
@@ -664,7 +663,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
         firehose,
         lfs: knot_xrpc::LfsWeb::new(lfs_handle.clone(), lfs_max_http_downloads),
-        blobs: Arc::clone(&blob_views),
         catalog: Arc::clone(&catalog),
         rkeys: Default::default(),
         outbox,
