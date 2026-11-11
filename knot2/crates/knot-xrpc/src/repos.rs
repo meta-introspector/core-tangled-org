@@ -355,57 +355,22 @@ pub(crate) async fn seed_repo<H: HttpTransport, C: Clock>(
     // the import sidecar is already queued on disk, so any error past this point
     // must wake the import queue instead of stranding a Queued job until restart
     let outcome: Result<(), XrpcError> = async {
-        let knot_signer = state.secrets.signer(&state.knot_did)?;
-        let layout = state.layout.clone();
-        let cob_locks = Arc::clone(&state.cob_locks);
-        let firehose = Arc::clone(&state.firehose);
+        let worker = Arc::clone(state);
         let did = repo_did.clone();
-        let initialized = repo_did.clone();
-        let chunk = run_blocking(move || -> Result<knot_record::chain::CommitChunk, XrpcError> {
-            let identity = native.then(|| firehose.reserve());
-            let account = native.then(|| firehose.reserve());
-            let _guard = cob_locks.repo(&initialized);
-            let git = layout.open(&initialized)?;
-            let mut emit = crate::FirehoseEmit::new(&firehose, &did, now);
-            let tail = futures::executor::block_on(knot_record::chain::initialize(
-                &git,
-                &did,
-                &knot_signer,
-                &mut emit,
-                now,
-            ))?;
-            let tail = match knot_record::git_refs::desired_record(&git) {
-                Ok(record) => match futures::executor::block_on(knot_record::chain::sync(
-                    &git,
-                    &did,
-                    std::slice::from_ref(&knot_record::git_refs::git_refs_collection()),
-                    &knot_record::chain::in_tree(record),
-                    &knot_signer,
-                    &mut emit,
-                    now,
-                )) {
-                    Ok(chunks) => chunks.into_iter().last().unwrap_or(tail),
-                    Err(error) => {
-                        tracing::warn!(repo = %did, %error, "a new repo's refs record wouldn't project at birth; the boot pass or its first push resyncs it");
-                        tail
-                    }
-                },
-                Err(error) => {
-                    tracing::warn!(repo = %did, %error, "a new repo's refs record wouldn't build; the boot pass or its first push resyncs it");
-                    tail
-                }
-            };
-            emit.finish()?;
+        run_blocking(move || -> Result<_, XrpcError> {
+            let identity = native.then(|| worker.firehose.reserve());
+            let account = native.then(|| worker.firehose.reserve());
+            let git = worker.layout.open(&did)?;
+            crate::refrecords::try_sync_refs(&worker, &git, &did, &[])?;
             if let Some(identity) = identity {
                 crate::firehose::fulfill_identity(identity, &did, now);
             }
             if let Some(account) = account {
                 crate::firehose::fulfill_account(account, &did, true, None, now);
             }
-            Ok(tail)
+            Ok(())
         })
         .await?;
-        crate::firehose::publish_sync(&state.firehose, &repo_did, &chunk.rev, &chunk.commit, now);
         crate::social::open_manifest(state, actor, repo_did.clone(), manifest, now).await
     }
     .await;

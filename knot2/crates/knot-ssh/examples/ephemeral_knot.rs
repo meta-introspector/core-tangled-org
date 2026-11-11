@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use knot_atproto::Atproto;
-use knot_git::{Layout, Repo};
+use knot_git::Layout;
 use knot_index::Index;
 use knot_runtime::{
     FakeHttp, HttpResponse, K256Signer, ManualClock, SeededEntropy, Signer, UnixMicros,
@@ -159,14 +159,14 @@ async fn main() {
     });
 
     let scan = tempfile::tempdir().expect("scan tempdir");
-    let meta_path = scan.path().join("meta");
-    Repo::create(&meta_path).unwrap();
+    let knot = KnotId::new("did:web:nel.pet").unwrap();
     let layout = Layout::new(scan.path().join("repos"));
+    layout.bootstrap_meta(&knot).unwrap();
     let repo_did = RepoDid::new(REPO_DID).unwrap();
     layout.create(&repo_did).unwrap();
 
     let signer = K256Signer::generate(&SeededEntropy::new(2));
-    let index = Arc::new(Index::new(meta_path, layout.clone()));
+    let index = Arc::new(Index::new(&knot, layout.clone()));
     let owner = OwnerDid::new(OWNER_DID).unwrap();
     let manifest = knot_record::manifest::ManifestRecord::new(
         owner.clone(),

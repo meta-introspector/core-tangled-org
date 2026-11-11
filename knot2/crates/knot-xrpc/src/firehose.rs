@@ -1805,3 +1805,49 @@ mod tests {
         );
     }
 }
+
+pub(crate) fn publish_commit<C: Clock>(
+    mut emit: FirehoseEmit<'_, C>,
+    committed: &knot_cob2::Committed,
+) {
+    let did = emit.did;
+    let frame = match commit_chunk(committed) {
+        Ok(chunk) => Emit::frame(&emit, &chunk),
+        Err(error) => {
+            tracing::error!(%error, did = did.as_str(), "the commit landed, but its #commit frame wouldn't build, so it doesn't go out");
+            None
+        }
+    };
+    Emit::committed(&mut emit, frame);
+    if let Err(error) = emit.finish() {
+        tracing::error!(%error, did = did.as_str(), "the commit landed, but its #commit frame doesn't go out");
+    }
+}
+
+fn commit_chunk(committed: &knot_cob2::Committed) -> Result<CommitChunk, XrpcError> {
+    let blocks = futures::executor::block_on(committed.firehose_blocks())?;
+    let ops = committed
+        .ops
+        .iter()
+        .map(|op| {
+            let key = knot_types::MstKey::new(op.address.to_string())
+                .map_err(|error| XrpcError::internal(error.to_string()))?;
+            Ok(match (op.prev, op.cid) {
+                (None, Some(cid)) => Some(Op::Create { key, cid }),
+                (Some(prev), Some(cid)) => Some(Op::Update { key, cid, prev }),
+                (Some(prev), None) => Some(Op::Delete { key, prev }),
+                (None, None) => None,
+            })
+        })
+        .filter_map(Result::transpose)
+        .collect::<Result<_, XrpcError>>()?;
+    Ok(CommitChunk {
+        commit: committed.commit.to_vec(),
+        rev: committed.rev.clone(),
+        prev_rev: committed.since.clone(),
+        data: committed.data,
+        prev_data: committed.prev_data,
+        ops,
+        blocks,
+    })
+}

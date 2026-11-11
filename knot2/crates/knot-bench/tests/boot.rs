@@ -23,4 +23,11 @@ fn the_repos_fixture_boots_without_materializing_collaborators() {
             .is_warming(),
         "a repo materializes on first access"
     );
+    assert_eq!(
+        index.effective_collaborators(first),
+        Resolved::Ready(vec![
+            knot_types::AccountDid::new("did:plc:acct000000000002").unwrap()
+        ]),
+        "the collaborator seeded on the chain reads back from its tip tree"
+    );
 }

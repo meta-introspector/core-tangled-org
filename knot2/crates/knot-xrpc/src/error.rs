@@ -241,15 +241,6 @@ impl From<knot_git::ApplyError> for XrpcError {
     }
 }
 
-impl From<crate::materialize::EnableError> for XrpcError {
-    fn from(error: crate::materialize::EnableError) -> Self {
-        match error {
-            crate::materialize::EnableError::Chain(chain) => chain.into(),
-            other => Self::internal(other.to_string()),
-        }
-    }
-}
-
 impl From<knot_cob::CobError> for XrpcError {
     fn from(error: knot_cob::CobError) -> Self {
         use knot_cob::CobError;

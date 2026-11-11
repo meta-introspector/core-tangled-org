@@ -46,6 +46,25 @@ struct GrantEncoding<'a> {
     record_type: &'a str,
     #[serde(rename = "createdAt")]
     created_at: &'a CreatedAt,
+    #[serde(rename = "x-tngl-editor", skip_serializing_if = "Option::is_none")]
+    editor: Option<&'a AccountDid>,
+}
+
+pub fn record_body(
+    collection: GrantCollection,
+    created_at: UnixSeconds,
+    editor: Option<&AccountDid>,
+) -> Result<RecordBody, String> {
+    CreatedAt::at(created_at)
+        .map_err(|error| error.to_string())
+        .and_then(|created_at| {
+            encoded(&GrantEncoding {
+                record_type: collection.nsid(),
+                created_at: &created_at,
+                editor,
+            })
+            .map_err(|error| error.to_string())
+        })
 }
 
 pub fn record_key(subject: &AccountDid, collection: GrantCollection) -> Result<MstKey, String> {
@@ -73,16 +92,7 @@ pub fn bodies<'a>(
                 );
                 return None;
             };
-            let stamped = CreatedAt::at(offered_at)
-                .map_err(|error| error.to_string())
-                .and_then(|created_at| {
-                    encoded(&GrantEncoding {
-                        record_type: collection.nsid(),
-                        created_at: &created_at,
-                    })
-                    .map_err(|error| error.to_string())
-                });
-            stamped
+            record_body(collection, offered_at, None)
                 .map(|body| (key, body))
                 .inspect_err(|error| {
                     tracing::warn!(

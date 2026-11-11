@@ -105,19 +105,6 @@ impl<H: HttpTransport, C: Clock> knot_pack::DeclarationResolver
     }
 }
 
-struct GrantSweeper<H: HttpTransport, C: Clock>(Arc<XrpcState<H, C>>);
-
-impl<H: HttpTransport, C: Clock> knot_maintenance::GrantSync for GrantSweeper<H, C> {
-    fn sweep(&self, scope: knot_maintenance::GrantScope) {
-        match scope {
-            knot_maintenance::GrantScope::Knot => knot_xrpc::grants::sweep_members(&self.0),
-            knot_maintenance::GrantScope::Repo(repo) => {
-                knot_xrpc::grants::sweep_collaborators(&self.0, &repo)
-            }
-        }
-    }
-}
-
 fn init_tracing() {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info"));
@@ -302,13 +289,9 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
 
     let key_pace = keyfill_pace(&config.keyfill);
     let budget = knot_index::KeyBudget::from_mib(config.keyfill.key_budget_mib as usize);
-    let index = Arc::new(Index::with_key_budget(
-        meta_path.clone(),
-        layout.clone(),
-        budget,
-    ));
+    let index = Arc::new(Index::with_key_budget(&knot_did, layout.clone(), budget));
     index.rebuild().context("rebuild index from meta-repo")?;
-    tracing::info!(coverage = ?index.coverage(), "index ready");
+    tracing::info!("index ready");
 
     let warm = Arc::clone(&index);
     tokio::task::spawn_blocking(move || warm.warm_collaborators());
@@ -715,8 +698,6 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
     );
     let (maintenance_shutdown, maintenance_task) = maintenance_scheduler
         .map(|scheduler| {
-            let scheduler =
-                scheduler.with_grant_sync(Arc::new(GrantSweeper(Arc::clone(&xrpc_state))));
             let (shutdown, rx) = tokio::sync::watch::channel(false);
             let task = tokio::spawn(scheduler.run(rx));
             tracing::info!(

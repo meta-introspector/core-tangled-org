@@ -1,15 +1,11 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use knot_cob::{CobError, CobHome, CobStore};
-use knot_cobs::{CollaboratorsChange, Grant, MembersChange, MembersCob};
 use knot_git::{
     EntryKind, Identity, Layout, NewCommit, RefUpdate, Repo, StagedAction, StagedChange,
 };
 use knot_index::Index;
 use knot_runtime::{K256Signer, SeededEntropy};
-use knot_types::{
-    AccountDid, AuthorName, CobId, Email, KnotId, Oid, RefName, RepoDid, UnixSeconds,
-};
+use knot_types::{AccountDid, AuthorName, Email, KnotId, Oid, RefName, RepoDid, UnixSeconds};
 use tempfile::TempDir;
 
 macro_rules! at_least_one {
@@ -33,7 +29,6 @@ at_least_one! {
     CommitCount of u32
     PathCount of u32
     ChurnCount of u32
-    ChangeCount of u32
     RepoCount of u64
     RefCount of u32
     GrantListCount of u32
@@ -229,55 +224,83 @@ fn synthetic_repo_did(index: RepoIndex) -> RepoDid {
     RepoDid::new(format!("did:plc:repo{:012}", index.get())).expect("repo did")
 }
 
-fn knot_home() -> CobHome {
-    CobHome::from(&KnotId::new("did:web:knot.nel.pet").expect("knot did"))
+fn knot() -> KnotId {
+    KnotId::new("did:web:knot.nel.pet").expect("knot did")
 }
 
-fn grant(seed: u64) -> Grant {
-    Grant {
-        subject: synthetic_account(seed),
-        added_by: synthetic_account(0),
-        created_at: UnixSeconds::new(GENESIS_SECONDS),
-    }
+fn layout_with_meta(dir: &TempDir) -> (Layout, PathBuf) {
+    let layout = Layout::new(dir.path().join("repos"));
+    layout.bootstrap_meta(&knot()).expect("create meta");
+    let meta_path = layout.meta_path(&knot()).expect("meta path");
+    (layout, meta_path)
+}
+
+fn seed_collaborators(
+    git: &Repo,
+    repo: &RepoDid,
+    subjects: impl Iterator<Item = u64>,
+    signer: &K256Signer,
+) {
+    use knot_record::grant::GrantCollection;
+
+    let store = knot_cob2::Store::open(git.git().clone());
+    let mut mst = knot_cob2::index::MstIndex::default();
+    let did = jacquard_common::types::did::Did::new_owned(repo.as_str()).expect("a repo DID");
+    let time = jacquard_common::types::datetime::Datetime::now();
+    tokio::runtime::Builder::new_current_thread()
+        .build()
+        .expect("runtime")
+        .block_on(async {
+            let mut tx = store.begin(&mut mst).await.expect("begin");
+            for seed in subjects {
+                let subject = synthetic_account(seed);
+                let body = knot_record::grant::record_body(
+                    GrantCollection::Collaborator,
+                    UnixSeconds::new(GENESIS_SECONDS),
+                    Some(&synthetic_account(0)),
+                )
+                .expect("a collaborator record");
+                let address = knot_cob2::Address::new(
+                    knot_types::Nsid::new_static(knot_record::grant::COLLABORATOR_COLLECTION)
+                        .expect("an nsid"),
+                    knot_types::Rkey::new_owned(subject.as_str()).expect("a DID rkey"),
+                );
+                tx.put_bytes(address, None, body.as_bytes()).expect("put");
+            }
+            tx.commit(
+                &did,
+                &knot_record::CommitSigner::new(signer),
+                |_| {
+                    jacquard_common::types::tid::Tid::now(
+                        jacquard_common::types::integer::LimitedU32::MIN,
+                    )
+                },
+                &time,
+            )
+            .await
+            .expect("seed collaborators");
+        });
 }
 
 pub struct BuiltRepos {
     _dir: TempDir,
-    meta_path: PathBuf,
     layout: Layout,
     dids: Vec<RepoDid>,
 }
 
 impl BuiltRepos {
     pub fn index(&self) -> Index {
-        Index::new(&self.meta_path, self.layout.clone())
+        Index::new(&knot(), self.layout.clone())
     }
     pub fn dids(&self) -> &[RepoDid] {
         &self.dids
     }
 }
 
-fn seed_members(meta_path: &Path, signer: &dyn knot_runtime::Signer) {
-    let meta = Repo::open(meta_path).expect("open meta");
-    let store = CobStore::new(&meta);
-    store
-        .create(
-            &knot_home(),
-            &knot_cobs::MembersChange::Add(grant(1)),
-            signer,
-            UnixSeconds::new(GENESIS_SECONDS),
-        )
-        .expect("seed members");
-}
-
 pub fn build_repos(repos: RepoCount) -> BuiltRepos {
     let dir = tempfile::tempdir().expect("tempdir");
-    let meta_path = dir.path().join("meta.git");
-    Repo::create(&meta_path).expect("create meta");
-    let layout = Layout::new(dir.path().join("repos"));
+    let (layout, _) = layout_with_meta(&dir);
     let signer = K256Signer::generate(&SeededEntropy::new(7));
-
-    seed_members(&meta_path, &signer);
 
     let dids: Vec<RepoDid> = (0..repos.get())
         .map(|index| synthetic_repo_did(RepoIndex::new(index)))
@@ -285,20 +308,11 @@ pub fn build_repos(repos: RepoCount) -> BuiltRepos {
 
     dids.iter().enumerate().for_each(|(index, did)| {
         let git = layout.create(did).expect("create repo dir");
-        let collab = CobStore::new(&git);
-        collab
-            .create(
-                &CobHome::from(did),
-                &CollaboratorsChange::Add(grant(index as u64 + 2)),
-                &signer,
-                UnixSeconds::new(GENESIS_SECONDS),
-            )
-            .expect("seed collaborator");
+        seed_collaborators(&git, did, std::iter::once(index as u64 + 2), &signer);
     });
 
     BuiltRepos {
         _dir: dir,
-        meta_path,
         layout,
         dids,
     }
@@ -306,14 +320,13 @@ pub fn build_repos(repos: RepoCount) -> BuiltRepos {
 
 pub struct BuiltGrantList {
     _dir: TempDir,
-    meta_path: PathBuf,
     layout: Layout,
     repo: RepoDid,
 }
 
 impl BuiltGrantList {
     pub fn index(&self) -> Index {
-        Index::new(&self.meta_path, self.layout.clone())
+        Index::new(&knot(), self.layout.clone())
     }
     pub fn repo(&self) -> &RepoDid {
         &self.repo
@@ -322,169 +335,21 @@ impl BuiltGrantList {
 
 pub fn build_collaborator_grant_list(collaborators: GrantListCount) -> BuiltGrantList {
     let dir = tempfile::tempdir().expect("tempdir");
-    let meta_path = dir.path().join("meta.git");
-    Repo::create(&meta_path).expect("create meta");
-    let layout = Layout::new(dir.path().join("repos"));
+    let (layout, _) = layout_with_meta(&dir);
     let repo = synthetic_repo_did(RepoIndex::new(0));
     let signer = K256Signer::generate(&SeededEntropy::new(9));
 
-    seed_members(&meta_path, &signer);
-
     let git = layout.create(&repo).expect("create repo dir");
-    let store = CobStore::new(&git);
-    let home = CobHome::from(&repo);
-    let object = store
-        .create(
-            &home,
-            &CollaboratorsChange::Add(grant(2)),
-            &signer,
-            UnixSeconds::new(GENESIS_SECONDS),
-        )
-        .expect("seed collaborator")
-        .object;
-    (1..collaborators.get()).for_each(|index| {
-        store
-            .update(
-                &home,
-                object,
-                &CollaboratorsChange::Add(grant(u64::from(index) + 2)),
-                &signer,
-                UnixSeconds::new(GENESIS_SECONDS + i64::from(index)),
-            )
-            .expect("add collaborator");
-    });
+    seed_collaborators(
+        &git,
+        &repo,
+        (0..collaborators.get()).map(|index| u64::from(index) + 2),
+        &signer,
+    );
 
     BuiltGrantList {
         _dir: dir,
-        meta_path,
         layout,
         repo,
-    }
-}
-
-pub struct BuiltMembersWriter {
-    _dir: TempDir,
-    meta_path: PathBuf,
-    object: CobId,
-    signer: K256Signer,
-}
-
-impl BuiltMembersWriter {
-    pub fn probe(&self) {
-        let meta = Repo::open(&self.meta_path).expect("reopen meta");
-        let store = CobStore::new(&meta);
-        store
-            .update_maybe_checkpointed::<MembersCob, CobError>(
-                &knot_home(),
-                self.object,
-                &self.signer,
-                UnixSeconds::new(GENESIS_SECONDS),
-                |list| {
-                    Ok(if list.contains(&grant(0).subject) {
-                        None
-                    } else {
-                        Some(MembersChange::Add(grant(0)))
-                    })
-                },
-            )
-            .expect("idempotent re-add refreshes the bounded suffix");
-    }
-
-    pub fn full_replay(&self) {
-        let meta = Repo::open(&self.meta_path).expect("reopen meta");
-        let store = CobStore::new(&meta);
-        store
-            .get::<MembersCob>(self.object)
-            .expect("full replay of members");
-    }
-}
-
-pub fn build_members_checkpointed(members: GrantListCount) -> BuiltMembersWriter {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let meta_path = dir.path().join("meta.git");
-    Repo::create(&meta_path).expect("create meta");
-    let signer = K256Signer::generate(&SeededEntropy::new(17));
-
-    let meta = Repo::open(&meta_path).expect("open meta");
-    let store = CobStore::new(&meta);
-    let object = store
-        .create(
-            &knot_home(),
-            &MembersChange::Add(grant(0)),
-            &signer,
-            UnixSeconds::new(GENESIS_SECONDS),
-        )
-        .expect("create members")
-        .object;
-    (1..members.get()).for_each(|index| {
-        store
-            .update_with_checkpointed::<MembersCob, CobError>(
-                &knot_home(),
-                object,
-                &signer,
-                UnixSeconds::new(GENESIS_SECONDS + i64::from(index)),
-                |_| Ok(MembersChange::Add(grant(u64::from(index) + 1))),
-            )
-            .expect("add member");
-    });
-
-    BuiltMembersWriter {
-        _dir: dir,
-        meta_path,
-        object,
-        signer,
-    }
-}
-
-pub struct BuiltLinearCob {
-    _dir: TempDir,
-    repo: Repo,
-    object: CobId,
-}
-
-impl BuiltLinearCob {
-    pub fn replay(&self) -> usize {
-        let store = CobStore::new(&self.repo);
-        store
-            .get::<MembersCob>(self.object)
-            .expect("full replay of members")
-            .state()
-            .len()
-    }
-}
-
-pub fn build_linear_cob(changes: ChangeCount) -> BuiltLinearCob {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let meta_path = dir.path().join("meta.git");
-    Repo::create(&meta_path).expect("create meta");
-    let signer = K256Signer::generate(&SeededEntropy::new(11));
-
-    let meta = Repo::open(&meta_path).expect("open meta");
-    let store = CobStore::new(&meta);
-    let object = store
-        .create(
-            &knot_home(),
-            &MembersChange::Add(grant(0)),
-            &signer,
-            UnixSeconds::new(GENESIS_SECONDS),
-        )
-        .expect("create members")
-        .object;
-    (1..changes.get()).for_each(|index| {
-        store
-            .update(
-                &knot_home(),
-                object,
-                &MembersChange::Add(grant(u64::from(index))),
-                &signer,
-                UnixSeconds::new(GENESIS_SECONDS + i64::from(index)),
-            )
-            .expect("append change");
-    });
-
-    BuiltLinearCob {
-        _dir: dir,
-        repo: Repo::open(&meta_path).expect("reopen meta"),
-        object,
     }
 }

@@ -1,12 +1,15 @@
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
+
+use knot_cob2::Committed;
+use knot_index::{Index, RepoIndex, chain_address};
 
 use knot_git::{RefClass, RefUpdate, Repo};
-use knot_record::chain;
 use knot_record::git_refs;
 use knot_record::manifest::{MANIFEST_RKEY, manifest_collection};
-use knot_runtime::{Clock, HttpTransport};
+use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
-    AccountDid, ObjectFormat, PushOptions, RecordAddress, RecordRkey, RepoDid, ServiceDid,
+    AccountDid, ObjectFormat, PushOptions, RecordAddress, RecordBody, RecordRkey, RepoDid,
+    ServiceDid, UnixSeconds,
 };
 
 use crate::error::XrpcError;
@@ -18,71 +21,67 @@ pub fn sync_refs<H: HttpTransport, C: Clock>(
     git: &Repo,
     did: &RepoDid,
     applied: &[RefUpdate],
-) -> usize {
+) -> Option<Committed> {
+    try_sync_refs(state, git, did, applied).unwrap_or_else(|error| {
+        out_of_step(did, &error);
+        None
+    })
+}
+
+pub(crate) fn try_sync_refs<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    git: &Repo,
+    did: &RepoDid,
+    applied: &[RefUpdate],
+) -> Result<Option<Committed>, XrpcError> {
     let _guard = state.cob_locks.repo(did);
     let now = state.now();
-    let signer = match state.secrets.signer(&state.knot_did) {
-        Ok(signer) => signer,
-        Err(error) => {
-            tracing::error!(%error, "the signing key wouldn't load, so this repository's ref records stay unwritten");
-            return 0;
-        }
-    };
-    let refs_self = match git_refs::desired_record(git) {
-        Ok(record) => record,
-        Err(error) => {
-            tracing::error!(
-                repo = did.as_str(),
-                %error,
-                "the refs record wouldn't build, a restart resyncs it"
-            );
-            return 0;
-        }
-    };
+    let signer = state.secrets.signer(&state.knot_did)?;
+    let refs_self = git_refs::desired_record(git)?;
     let mut emit = firehose::FirehoseEmit::new(&state.firehose, did, now);
-    let chunks = match futures::executor::block_on(async {
-        match (chain::tip(git), refs_self.is_empty()) {
-            (Ok(None), true) => Ok(Vec::new()),
-            (Ok(None), false) => {
-                let seeded = chain::in_tree(refs_self);
-                chain::materialize(git, did, &seeded, &signer, &mut emit, now).await
-            }
-            (Ok(Some(_)), _) => {
-                chain::sync(
-                    git,
-                    did,
-                    std::slice::from_ref(&git_refs::git_refs_collection()),
-                    &chain::in_tree(refs_self),
-                    &signer,
-                    &mut emit,
-                    now,
-                )
-                .await
-            }
-            (Err(error), _) => Err(error),
-        }
-    }) {
-        Ok(chunks) => match emit.finish() {
-            Ok(()) => chunks,
-            Err(error) => {
-                out_of_step(did, &error);
-                return 0;
-            }
-        },
-        Err(error) => {
-            drop(emit);
-            out_of_step(did, &error);
-            return 0;
-        }
+    let Some(committed) = write_refs(&state.index, &mut emit, did, refs_self, &signer, now)? else {
+        return Ok(None);
     };
-    let catch_up = applied.is_empty() && !chunks.is_empty();
-    if chunks.first().is_some_and(|first| first.prev_rev.is_none()) || catch_up {
-        let last = chunks
-            .last()
-            .expect("a non-empty chunk list has a last chunk");
-        firehose::publish_sync(&state.firehose, did, &last.rev, &last.commit, now);
+    firehose::publish_commit(emit, &committed);
+    if committed.since.is_none() || applied.is_empty() {
+        firehose::publish_sync(&state.firehose, did, &committed.rev, &committed.commit, now);
     }
-    chunks.len()
+    Ok(Some(committed))
+}
+
+fn write_refs<C: Clock>(
+    index: &Index,
+    emit: &mut firehose::FirehoseEmit<'_, C>,
+    repo: &RepoDid,
+    desired: Option<RecordBody>,
+    signer: &dyn Signer,
+    now: UnixSeconds,
+) -> Result<Option<Committed>, XrpcError> {
+    let handle = index.ensure_repo_index(repo)?;
+    let mut guard = handle.lock().unwrap_or_else(PoisonError::into_inner);
+    let RepoIndex { store, mst, .. } = &mut *guard;
+    let address = chain_address(&git_refs::self_address());
+    let tip = store
+        .record_bytes_at_tip(&address)?
+        .map(RecordBody::new)
+        .transpose()?
+        .map(|tip| tip.cid());
+    if desired.as_ref().map(RecordBody::cid) == tip {
+        return Ok(None);
+    }
+    let tip = tip.map(|tip| tip.cid());
+    let mut tx = futures::executor::block_on(store.begin(mst))?;
+    match desired {
+        Some(body) => tx.put_bytes(address, tip, body.as_bytes())?,
+        None => tx.delete(address, tip)?,
+    }
+    let committed = futures::executor::block_on(tx.commit(
+        &repo.into(),
+        &knot_record::CommitSigner::new(signer),
+        |prev| knot_record::chain::Emit::rev(emit, prev),
+        &crate::out::datetime_of(now),
+    ))?;
+    Ok(Some(committed))
 }
 
 fn out_of_step(did: &RepoDid, error: &dyn std::fmt::Display) {
