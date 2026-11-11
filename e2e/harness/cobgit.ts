@@ -1,13 +1,14 @@
-import { encode } from "@atcute/cbor";
+import { decode } from "@atcute/cbor";
 import { CODEC_DCBOR, createSync, toString as cidString } from "@atcute/cid";
 import { execFile, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { realpath } from "node:fs/promises";
 import type { Socket } from "node:net";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
 
 import { config } from "./config";
-import { get, partsOf, until } from "./net";
+import { partsOf, until } from "./net";
 import { versionsOf, type Version } from "./versions";
 
 const exec = promisify(execFile);
@@ -63,21 +64,16 @@ const shardOf = (did: string) => {
 const LOOP = `check() {
 	set -eu
 	cd "$1"
-	tip=$(git rev-parse -q --verify "refs/cobs/$2/$3^{commit}") || { echo missing; return 0; }
-	echo "tip $tip"
-	for change in $(git rev-list --reverse --topo-order "$tip"); do
-		head=$(git cat-file commit "$change" | sed '/^$/q')
-		type=$(echo "$head" | sed -n 's/^cob-type //p')
-		author=$(echo "$head" | sed -n 's/^cob-author //p')
-		echo "change $change $type $author $(git ls-tree --name-only "$change" | tr '\\n' ,)"
+	tip=$(git rev-parse -q --verify "refs/atproto/commits/v1^{commit}") || { echo missing; return 0; }
+	for change in $(git log --format=%H "$tip" -- "$2"); do
+		echo "change $change"
 	done
-	if git cat-file -e "$tip:record" 2>/dev/null; then
-		echo "record $(git cat-file blob "$tip:record" | base64 | tr -d '\\n')"
+	if git cat-file -e "$tip:$2" 2>/dev/null; then
+		echo "record $(git cat-file blob "$tip:$2" | base64 | tr -d '\\n')"
 	fi
-	echo "payload $(git cat-file blob "$3:payload" | base64 | tr -d '\\n')"
 }
-while read -r repo nsid root; do
-	(check "$repo" "$nsid" "$root") 2>&1 || echo "failed $?"
+while read -r repo path; do
+	(check "$repo" "$path") 2>&1 || echo "failed $?"
 	echo end
 done
 `;
@@ -161,107 +157,68 @@ const startHelper = async () => {
 
 let helper: ReturnType<typeof startHelper> | undefined;
 
-interface Change {
-	id: string;
-	type: string;
-	author: string;
-	files: string[];
-}
-
-interface CobInGit {
-	tip: string;
-	changes: Change[];
+interface RecordInGit {
+	// newest first, like git log
+	changes: string[];
 	record?: Buffer;
-	payload: Buffer;
 }
 
-// ls-remote can't see refs/cobs and the knot hides them from reads, so read the disk
-const cobInGit = async (
-	repoDid: string,
-	nsid: string,
-	root: string
-): Promise<CobInGit | undefined> => {
+// mirrors knot_cob2::Address::path: record/<nsid>/<first sha256 byte of the rkey>/<rkey>
+const pathOf = (collection: string, rkey: string) =>
+	`record/${collection}/${createHash("sha256").update(rkey).digest("hex").slice(0, 2)}/${rkey}`;
+
+// the knot hides its chain from reads, so read the disk
+const recordInGit = async (repoDid: string, path: string): Promise<RecordInGit | undefined> => {
 	const git = await (helper ??= startHelper());
-	const lines = await git.ask(`${git.scan}/${shardOf(repoDid)} ${nsid} ${root}`);
+	const lines = await git.ask(`${git.scan}/${shardOf(repoDid)} ${path}`);
 	if (lines[0] === "missing") return undefined;
+	if (lines.some((line) => line.startsWith("failed ")))
+		throw new Error(`git couldn't read ${path} on refs/atproto/commits/v1: ${lines.join(" ")}`);
 	const field = (name: string) =>
 		lines
 			.filter((line) => line.startsWith(`${name} `))
 			.map((line) => line.slice(name.length + 1));
-	if (field("payload").length === 0)
-		throw new Error(`git couldn't read refs/cobs/${nsid}/${root}: ${lines.join(" ")}`);
 	const record = field("record")[0];
 	return {
-		tip: field("tip")[0],
-		changes: field("change").map((line) => {
-			const [id, type, author, files] = line.split(" ");
-			return { id, type, author, files: files.split(",").filter(Boolean) };
-		}),
-		record: record === undefined ? undefined : Buffer.from(record, "base64"),
-		payload: Buffer.from(field("payload")[0], "base64")
+		changes: field("change"),
+		record: record === undefined ? undefined : Buffer.from(record, "base64")
 	};
 };
 
 const cidOf = (bytes: Buffer) => cidString(createSync(CODEC_DCBOR, bytes));
 
-// the root payload holds address {rkey, collection} as dag-cbor, so match those bytes
-const namesRecord = (payload: Buffer, collection: string, rkey: string) =>
-	payload.includes(Buffer.concat([encode("address"), encode({ rkey, collection })]));
+const isTombstone = (bytes: Buffer) =>
+	(decode(bytes) as { $type?: unknown }).$type === "org.tangled.cob.tombstone";
 
-const signingKey = async () => {
-	const { body } = await get(`${config.knotUrl}/.well-known/did.json`);
-	const methods: { id: string; publicKeyMultibase: string }[] = body?.verificationMethod ?? [];
-	return methods.find((method) => method.id.endsWith("#atproto"))?.publicKeyMultibase;
-};
-
-let knotKey: Promise<string | undefined> | undefined;
-
-// a cid of undefined means the record was deleted, so the chain ends in a tombstone
+// a cid of undefined means the record was deleted, so its path ends in a tombstone
 const gitDisagrees = async (
 	{ uri, cid }: { uri: string; cid?: string },
 	versions: Version[]
 ): Promise<string | undefined> => {
 	const { repo, collection, rkey } = partsOf(uri);
-	if (versions.length === 0) return "listCobVersions lists no versions to look up in git";
-	const root = versions[0].changeId;
-	const ref = `refs/cobs/${collection}/${root}`;
-	const [cob, key] = await Promise.all([
-		cobInGit(repo, collection, root),
-		(knotKey ??= signingKey())
-	]);
-	if (!cob) return `there is no ${ref}`;
-	const last = versions.at(-1)!;
-	if (cob.tip !== last.changeId)
-		return `${ref} points at ${cob.tip} but listCobVersions ends at ${last.changeId}`;
-	const walked = cob.changes.map((change) => change.id);
-	const listed = versions.map((version) => version.changeId);
-	if (JSON.stringify([...walked].sort()) !== JSON.stringify([...listed].sort()))
-		return `git walks ${walked.join(" ")} from ${ref} but listCobVersions lists ${listed.join(" ")}`;
-	const stranger = cob.changes.find(
-		(change) => change.type !== collection || change.author !== key
-	);
-	if (stranger)
-		return `change ${stranger.id} says cob-type ${stranger.type} by ${stranger.author}, it should be ${collection} by the knot's key ${key}`;
-	if (!namesRecord(cob.payload, collection, rkey))
-		return `the root change of ${ref} doesn't name rkey ${rkey} in ${collection}`;
-	const holds = cob.changes.at(-1)!.files;
+	const path = pathOf(collection, rkey);
+	const found = await recordInGit(repo, path);
+	if (!found) return "there is no refs/atproto/commits/v1";
+	const walked = [...found.changes].reverse().join(" ");
+	const listed = versions.map((version) => version.changeId).join(" ");
+	if (walked !== listed)
+		return `git log of ${path} lists ${walked} but listRecordVersions lists ${listed}`;
+	if (!found.record) return `the tip of refs/atproto/commits/v1 holds nothing at ${path}`;
 	if (cid === undefined)
-		return holds.includes("tombstone") && !cob.record
+		return isTombstone(found.record)
 			? undefined
-			: `the tip of ${ref} should hold a tombstone but holds ${holds.join(", ")}`;
-	if (!cob.record) return `the tip of ${ref} should hold a record but holds ${holds.join(", ")}`;
-	const hashed = cidOf(cob.record);
+			: `the tip of refs/atproto/commits/v1 should hold a tombstone at ${path}`;
+	const hashed = cidOf(found.record);
 	return hashed === cid
 		? undefined
-		: `the record blob at the tip of ${ref} hashes to ${hashed} but the write answered ${cid}`;
+		: `the record at ${path} on refs/atproto/commits/v1 hashes to ${hashed} but the write answered ${cid}`;
 };
 
 // versions are read again only when git disagrees, because a write can land between reads
 export const checkGit = (written: { uri: string; cid?: string }, read: Version[]) => {
-	const { collection } = partsOf(written.uri);
 	let versions: Version[] | undefined = read;
 	return until(
-		`refs/cobs/${collection}/${read[0]?.changeId} should end at ${written.cid ?? "a tombstone"}`,
+		`refs/atproto/commits/v1 should end ${written.uri} at ${written.cid ?? "a tombstone"}`,
 		10_000,
 		async () => {
 			versions ??= (await versionsOf(written.uri)).versions;

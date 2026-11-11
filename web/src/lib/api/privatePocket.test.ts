@@ -96,7 +96,7 @@ it("does not send a private attestation through a pinned session's PDS", async (
 	};
 	vi.stubGlobal("localStorage", new MapStorage());
 	attestToPocketAt(bobbinUrl);
-	attest(agent, subject, undefined, undefined, true);
+	attest(agent, subject, undefined, true);
 	await vi.waitFor(() => expect(pendingAttestations(owner)).toEqual([]));
 	const { init } = expectDirect();
 	expect(JSON.parse(String(init?.body))).toMatchObject({ record: { subject } });

@@ -114,17 +114,26 @@ describe("attest and flushAttestations", () => {
 		expect([...store.keys()].filter((key) => key.startsWith(settledPrefix))).toHaveLength(1);
 	});
 
-	it("attests a repeated cid under a new change, and still dedupes the same change and changeless replays", async () => {
+	it("attests a repeated cid under a new change, and still dedupes the same change and unresolved replays", async () => {
 		const first = gitOidOf("1".repeat(40));
 		const reopened = gitOidOf("2".repeat(40));
+		const changes = [first, reopened, reopened];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => {
+				const changeId = changes.shift();
+				return {
+					ok: true,
+					json: async () => ({ versions: [{ cid: subject.cid, changeId }] })
+				} as unknown as Response;
+			})
+		);
 		const { attestation, writes, queued } = await loadWith(succeed);
 
-		attestation.attest(agent, subject, undefined, first);
-		await queued(0);
-		attestation.attest(agent, subject, undefined, reopened);
-		await queued(0);
-		attestation.attest(agent, subject, undefined, reopened);
-		await queued(0);
+		for (let count = 0; count < 3; count += 1) {
+			attestation.attest(agent, subject, knotOf("knot.test"));
+			await queued(0);
+		}
 		expect(writes.map((write) => write.record.change)).toEqual([first, reopened]);
 
 		attestation.attest(agent, other);
@@ -173,18 +182,13 @@ describe("attest and flushAttestations", () => {
 		);
 	});
 
-	it("takes the newest change listCobVersions has for a cid, and writes without one when the listing fails", async () => {
+	it("takes the newest change listRecordVersions has for a cid, and writes without one when the listing fails", async () => {
 		const pages = [
+			{ versions: [{ cid: other.cid, changeId: "3".repeat(40) }], cursor: "500" },
 			{
 				versions: [
+					{ cid: subject.cid, changeId: "5d1f0a3c9b8e47d2a1c6f4e8b3d7a2c5e9f1b6d8" },
 					{ cid: subject.cid, changeId: "1c0ffee1c0ffee1c0ffee1c0ffee1c0ffee1c0ff" }
-				],
-				cursor: "500"
-			},
-			{
-				versions: [
-					{ cid: subject.cid, changeId: "2".repeat(40) },
-					{ cid: subject.cid, changeId: "5d1f0a3c9b8e47d2a1c6f4e8b3d7a2c5e9f1b6d8" }
 				]
 			}
 		];
@@ -213,18 +217,13 @@ describe("attest and flushAttestations", () => {
 		expect(writes[0]?.record.change).toBe("5d1f0a3c9b8e47d2a1c6f4e8b3d7a2c5e9f1b6d8");
 		expect(writes[1]?.record.change).toBeUndefined();
 		expect(asked).toEqual(["0", "500"]);
-		expect(orders).toEqual([null, null]);
+		expect(orders).toEqual(["desc", "desc"]);
 		expect(limits).toEqual(["500", "500"]);
 	});
 
-	it("writes no change when the walk ends before the newest match could be seen", async () => {
+	it("writes no change when the walk ends before a match", async () => {
 		const answers = [
-			{
-				versions: [
-					{ cid: subject.cid, changeId: "1c0ffee1c0ffee1c0ffee1c0ffee1c0ffee1c0ff" }
-				],
-				cursor: "500"
-			},
+			{ versions: [{ cid: other.cid, changeId: "1".repeat(40) }], cursor: "500" },
 			undefined
 		];
 		vi.stubGlobal(
@@ -245,29 +244,26 @@ describe("attest and flushAttestations", () => {
 		expect(writes[0]?.record.change).toBeUndefined();
 	});
 
-	it("doesn't write again for a replay that names no change", async () => {
-		const change = gitOidOf("1".repeat(40));
+	it("doesn't write again for a replay whose change can't be looked up", async () => {
+		const answers = [{ versions: [{ cid: subject.cid, changeId: "1".repeat(40) }] }, undefined];
+		vi.stubGlobal(
+			"fetch",
+			vi.fn(async () => {
+				const answer = answers.shift();
+				return {
+					ok: answer !== undefined,
+					json: async () => answer
+				} as unknown as Response;
+			})
+		);
 		const { attestation, writes, queued } = await loadWith(succeed);
 
-		attestation.attest(agent, subject, knotOf("knot.test"), change);
+		attestation.attest(agent, subject, knotOf("knot.test"));
 		await queued(0);
 		attestation.attest(agent, subject, knotOf("knot.test"));
 		await queued(0);
 
 		expect(writes).toHaveLength(1);
-	});
-
-	it("writes the change the knot handed over without asking listCobVersions", async () => {
-		const asked = vi.fn();
-		vi.stubGlobal("fetch", asked);
-		const change = gitOidOf("5d1f0a3c9b8e47d2a1c6f4e8b3d7a2c5e9f1b6d8");
-		const { attestation, writes, queued } = await loadWith(succeed);
-
-		attestation.attest(agent, subject, knotOf("knot.test"), change);
-		await queued(0);
-
-		expect(writes[0]?.record.change).toBe(change);
-		expect(asked).not.toHaveBeenCalled();
 	});
 
 	it("drops an entry queued before it recorded that the repo is public", async () => {
@@ -286,30 +282,28 @@ describe("attest and flushAttestations", () => {
 
 	describe("for a private repo", () => {
 		it("saves the attestation to pocket, not the pds", async () => {
-			const change = gitOidOf("3".repeat(40));
 			const { attestation, writes, pocketWrites, queued } = await loadWith(succeed);
 
-			attestation.attest(agent, subject, knotOf("knot.test"), change, true);
+			attestation.attest(agent, subject, knotOf("knot.test"), true);
 			await queued(0);
 
 			expect(writes).toEqual([]);
 			expect(pocketWrites).toHaveLength(1);
 			expect(pocketWrites[0].record).toMatchObject({
 				$type: "org.tangled.graph.attestation",
-				subject: { uri: subject.uri, cid: subject.cid },
-				change
+				subject: { uri: subject.uri, cid: subject.cid }
 			});
 			expect([...store.keys()].filter((key) => key.startsWith(settledPrefix))).toHaveLength(
 				1
 			);
 		});
 
-		it("doesn't ask the knot for a change it wasn't handed", async () => {
+		it("doesn't ask the knot for the change", async () => {
 			const asked = vi.fn(async () => ({ ok: false }) as unknown as Response);
 			vi.stubGlobal("fetch", asked);
 			const { attestation, pocketWrites, queued } = await loadWith(succeed);
 
-			attestation.attest(agent, subject, knotOf("knot.test"), undefined, true);
+			attestation.attest(agent, subject, knotOf("knot.test"), true);
 			await queued(0);
 
 			expect(asked).not.toHaveBeenCalled();
@@ -320,7 +314,7 @@ describe("attest and flushAttestations", () => {
 			const { attestation, writes, queued } = await loadWith(succeed, async () => {
 				throw new Error("pocket is down");
 			});
-			attestation.attest(agent, subject, undefined, undefined, true);
+			attestation.attest(agent, subject, undefined, true);
 			await queued(1);
 
 			const failures = await attestation.flushAttestations(agent);
@@ -330,7 +324,6 @@ describe("attest and flushAttestations", () => {
 			expect(writes).toEqual([]);
 		});
 	});
-
 	it("dismissal mid-flush drops queued entries and lets in-flight writes finish", async () => {
 		let go: (() => void) | undefined;
 		const until = new Promise<void>((resolve) => {
