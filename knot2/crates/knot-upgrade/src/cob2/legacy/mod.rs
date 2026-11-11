@@ -61,6 +61,11 @@ pub(super) fn is_old_chain(name: &RefName) -> bool {
     name.as_str() == chain::CHAIN_REF
 }
 
+/// The old chain's tip rev, in microseconds.
+pub(super) fn old_tip_rev(git: &Repo) -> Result<Option<u64>, Failure> {
+    Ok(chain::tip(git)?.map(|tip| tip.rev.timestamp()))
+}
+
 /// Social and grant COB refs plus the old chain, with their tips.
 pub(super) fn sources(git: &Repo) -> Result<BTreeMap<RefName, Oid>, Failure> {
     Ok(git

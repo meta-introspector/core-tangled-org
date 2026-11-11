@@ -11,7 +11,7 @@ use knot_cob2::index::{MstIndex, OriginIndex, RecordIndex};
 use knot_cob2::{Address, Store};
 use knot_git::{RefUpdate, Repo};
 use knot_runtime::K256Signer;
-use knot_types::{Oid, RecordAddress, RefName};
+use knot_types::{Oid, RecordAddress, RefName, UnixMicros};
 use serde::{Deserialize, Serialize};
 
 use crate::{Failure, Migration, Outcome, Target};
@@ -43,7 +43,28 @@ impl Migration for Cob2 {
 
     fn warm(&self, target: &Target, state: &mut State) -> Result<Outcome, Failure> {
         let git = Repo::open(&target.git_dir)?;
-        futures::executor::block_on(warm(target, &git, state, &self.signer))
+        futures::executor::block_on(warm(target, &git, state, &self.signer, false))
+    }
+
+    fn cut_over(&self, target: &Target, state: &mut State) -> Result<UnixMicros, Failure> {
+        let git = Repo::open(&target.git_dir)?;
+        match futures::executor::block_on(warm(target, &git, state, &self.signer, true))? {
+            Outcome::Warm => {}
+            Outcome::Mismatch(error) => return Err(error.into()),
+            Outcome::Unchanged | Outcome::Retry => {
+                return Err("a source moved while the knot was starting".into());
+            }
+        }
+        self.floor(target)
+    }
+
+    fn floor(&self, target: &Target) -> Result<UnixMicros, Failure> {
+        let git = Repo::open(&target.git_dir)?;
+        let new = Store::open(git.git().clone())
+            .signed_tip()?
+            .map(|(_, rev)| rev.timestamp());
+        let old = legacy::old_tip_rev(&git)?;
+        Ok(UnixMicros::new(new.max(old).unwrap_or(0)))
     }
 }
 
@@ -79,17 +100,17 @@ fn reset(git: &Repo) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Brings one repo's new chain up to its sources and validates it.
 async fn warm(
     target: &Target,
     git: &Repo,
     state: &mut State,
     signer: &K256Signer,
+    revalidate: bool,
 ) -> Result<Outcome, Failure> {
     let sources = legacy::sources(git)?;
     let store = Store::open(git.git().clone());
     let shadow = store.tip()?.map(Oid::from);
-    if state.processed == sources && state.shadow_tip == shadow {
+    if !revalidate && state.processed == sources && state.shadow_tip == shadow {
         return Ok(Outcome::Unchanged);
     }
     let removed = state
