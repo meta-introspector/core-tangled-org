@@ -39,15 +39,16 @@ The knot has no SQL database. All state lives under `repo.scan_path`:
 
 - Each repo is a bare git repository, sharded by DID
   (`<scan_path>/<method>/<first 2 chars>/<rest>`).
-- ACLs and records are signed **collaborative objects** (COBs): change
-  graphs stored under `refs/cobs/<nsid>/<id>`, with snapshots under
-  `refs/cob-checkpoints/*`. The repo DID's atproto commit chain is
-  derived from them and stored at `refs/atproto/commit`.
+- Records (tickets, comments, collaborators and the rest) live on the
+  repo DID's atproto commit chain at `refs/atproto/commits/v1`: one signed
+  commit per write, each one a valid atproto commit. A record's versions
+  are the chain commits that touched it.
+- The meta-repo's member list and blocklist are also stored as
+  records on the meta-repo's atproto commit chain.
 - A **meta-repo**, sharded under the knot's own `did:web`, holds the
-  member list, blocklist, repo registry (owner and name to repo DID,
-  policies), the queue of pending PLC operations and the firehose
-  sequence number. At boot the knot rebuilds its in-memory index from
-  the meta-repo and answers "warming" until it is ready.
+  member list, blocklist, the queue of pending PLC operations and the
+  firehose sequence number. At boot the knot rebuilds its in-memory index
+  from the meta-repo and answers "warming" until it is ready.
 
 The only other state is a sealed key store, unlocked by the key in the
 env var named by `secrets.master_key_env` (usually `KNOT_MASTER_KEY`).
@@ -66,7 +67,7 @@ you lose control of every repo DID. Keep the master key off the server.
 | ------------ | ------------------------------------------------------------- | ------------------------------------------------------------------- |
 | Admin        | `server.admins` in config (the first entry is the knot owner) | Manage members, ban accounts, moderate any repo's text              |
 | Member       | Members COB in the meta-repo                                  | Create repos when admission is closed                               |
-| Repo owner   | Repo registry                                                 | Push, manage collaborators, set contribution policy, rename, delete |
+| Repo owner   | The repo's manifest record                                    | Push, manage collaborators, set contribution policy, rename, delete |
 | Collaborator | Collaborators COB in the repo                                 | Push, merge pulls, moderate the repo                                |
 | Blocked      | Blocklist in the meta-repo                                    | Nothing; overrides every other role                                 |
 
@@ -135,7 +136,7 @@ logs of the pipeline it scheduled over SSH. The first two come from
 `[messages.*]` templates. Pass `-o skip-ci` to skip CI for a push, or `-o verbose-ci` for a fuller report.
 
 A Knot won't allow any pushes to the following reserved refs: `refs/cobs/*`,
-`refs/cob-checkpoints/*`, `refs/hidden/*` and `refs/atproto/*`. On the flip-side, `refs/cobs/*` will be fetchable read-only when using an explicit ref-prefix. There
+`refs/cob-checkpoints/*`, `refs/hidden/*` and `refs/atproto/*`. On the flip-side, `refs/atproto/commits/v1` and `refs/cobs/*` are fetchable read-only when using an explicit ref-prefix. There
 are no server-side hooks.
 
 ## How it talks to the rest

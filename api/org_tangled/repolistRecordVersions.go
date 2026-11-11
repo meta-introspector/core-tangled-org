@@ -24,13 +24,13 @@ type RepoListRecordVersions_Output struct {
 
 // RepoListRecordVersions_Version is a "version" in the org.tangled.repo.listRecordVersions schema.
 type RepoListRecordVersions_Version struct {
-	// changeId: Object ID of the git change that produced this version
+	// changeId: Object ID of the chain commit that wrote this version
 	ChangeId string `json:"changeId" cborgen:"changeId"`
-	// cid: Content id of this version. Missing when the version was removed or the change is a deletion.
+	// cid: Content id of this version. Missing when the version is a deletion.
 	Cid *string `json:"cid,omitempty" cborgen:"cid,omitempty"`
 	// createdAt: When this knot wrote the commit this version rides in. Not the record's own `createdAt`.
 	CreatedAt string `json:"createdAt" cborgen:"createdAt"`
-	// editor: The account that authored the change
+	// editor: The account that wrote this version (its `x-tngl-editor`), or the repo itself when the version names none
 	Editor string `json:"editor" cborgen:"editor"`
 }
 

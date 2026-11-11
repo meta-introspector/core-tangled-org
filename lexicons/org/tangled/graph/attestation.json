@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "record",
-      "description": "Attesting that I the user claim a given record over on a knot! A knot will claim that I wrote something, but it's only really tied to me if I too say that I wrote it. The 'change' field is literally the Git Object ID of the Collaborative Object (COB) change that made the knot-side record.",
+      "description": "Attesting that I the user claim a given record over on a knot! A knot will claim that I wrote something, but it's only really tied to me if I too say that I wrote it. The 'change' field is the Git Object ID of the knot's chain commit that wrote the knot-side record (its `changeId` in `org.tangled.repo.listRecordVersions`).",
       "key": "tid",
       "record": {
         "type": "object",
@@ -16,7 +16,7 @@
           },
           "change": {
             "type": "string",
-            "description": "The Git Object ID of the COB change that made the knot-side record."
+            "description": "The Git Object ID of the chain commit that wrote the knot-side record."
           },
           "createdAt": {
             "type": "string",

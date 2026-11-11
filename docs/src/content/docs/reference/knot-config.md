@@ -777,6 +777,15 @@ Time cached keys stay usable while refresh fails. Must be at least `reprieve_ret
 - Env var: `KNOT_KEYFILL_REPRIEVE_BUDGET_SECS`
 - Default: `21600`
 
+## `[migrate]`
+
+### `migrate.width`
+
+Num of concurrent repos the startup migration to the v1.21 record chain converts, must be between 1 and 256.
+
+- Env var: `KNOT_MIGRATE_WIDTH`
+- Default: `4`
+
 ## `[resources]`
 
 ### `resources.max_threads`

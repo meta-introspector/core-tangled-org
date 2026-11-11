@@ -8,7 +8,7 @@ const _mainSchema = /*#__PURE__*/ v.record(
   /*#__PURE__*/ v.object({
     $type: /*#__PURE__*/ v.literal("org.tangled.graph.attestation"),
     /**
-     * The Git Object ID of the COB change that made the knot-side record.
+     * The Git Object ID of the chain commit that wrote the knot-side record.
      */
     change: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
     createdAt: /*#__PURE__*/ v.datetimeString(),
