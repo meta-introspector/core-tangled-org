@@ -684,6 +684,8 @@ func addQEMUMachineArgs(b *argBuilder, cfg qemuArgsConfig, uuid uuid.UUID) {
 	b.Opt("-initrd", cfg.Image.Initrd)
 
 	b.Optf("-device", "virtio-rng-%s", cfg.Image.RunnerConfig.VirtioTransport)
+	// the guest hands freed pages back to the host instead of holding its peak until exit
+	b.Optf("-device", "virtio-balloon-%s,free-page-reporting=on", cfg.Image.RunnerConfig.VirtioTransport)
 
 	b.Optf("-smbios", "type=1,uuid=%s", uuid)
 	b.Opt("-serial", "file:"+cfg.SerialLogPath)
