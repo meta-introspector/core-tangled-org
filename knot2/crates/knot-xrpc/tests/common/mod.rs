@@ -1118,13 +1118,17 @@ impl World {
         let (notify, notices) = knot_xrpc::notify::NotifyQueue::channel();
         let shutdown = tokio::sync::watch::channel(false);
         let fostering = legacy_admin_secret.is_some();
-        let firehose = Arc::new(knot_events::EventLog::new(
-            Arc::clone(&clock),
-            knot_events::ReplayBounds::new(
-                knot_events::ReplayEvents::new(if fostering { 64 } else { 8 }).unwrap(),
-                knot_events::ReplayBytes::new(16 << 20).unwrap(),
-            ),
-        ));
+        let firehose = Arc::new(
+            knot_events::EventLog::new(
+                Arc::clone(&clock),
+                knot_events::ReplayBounds::new(
+                    knot_events::ReplayEvents::new(if fostering { 64 } else { 8 }).unwrap(),
+                    knot_events::ReplayBytes::new(16 << 20).unwrap(),
+                ),
+            )
+            .with_frame_log(&meta_path.join("firehose"))
+            .unwrap(),
+        );
         let outbox = knot_xrpc::Outbox::open(&meta_path, Default::default());
         let state = Arc::new(XrpcState {
             imports,

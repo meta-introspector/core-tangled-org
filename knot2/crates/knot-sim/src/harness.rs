@@ -490,7 +490,8 @@ impl Harness {
     pub(crate) fn publish_canary(&self, tag: &[u8]) {
         let log = &self.boot_state.firehose;
         log.raise_floor(UnixMicros::new(CANARY_FLOOR_MICROS));
-        log.reserve().fulfill_frame(Bytes::copy_from_slice(tag));
+        log.reserve()
+            .fulfill_frame(self.knot_repo(), Bytes::copy_from_slice(tag));
     }
 
     pub(crate) fn now_seconds(&self) -> UnixSeconds {

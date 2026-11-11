@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::net::SocketAddr;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,7 +14,7 @@ use http::HeaderMap;
 use jacquard_common::types::tid::Tid;
 use knot_acl::{ReadGrant, Repos};
 use knot_events::{
-    BatchEnd, EventCursor, EventLog, ReplayBounds, ReplayBytes, ReplayEvents, Replayed,
+    BatchEnd, EventCursor, EventLog, LogReader, ReplayBounds, ReplayBytes, ReplayEvents, Replayed,
 };
 use knot_git::{GitError, RefUpdate, Repo};
 use knot_index::{Index, PublicRepo, Resolved};
@@ -296,7 +297,7 @@ impl<'a, C: Clock> FirehoseEmit<'a, C> {
             .into_iter()
             .zip(self.frames)
             .for_each(|(reservation, frame)| match frame {
-                Some(frame) => reservation.fulfill_frame(frame),
+                Some(frame) => reservation.fulfill_frame(self.did, frame),
                 None => drop(reservation),
             });
         if framed > stamped {
@@ -355,6 +356,7 @@ fn fulfill_identity(reservation: knot_events::Reservation, did: &RepoDid, now: U
     let seq = reservation.micros();
     fulfill(
         reservation,
+        did,
         FrameKind::Identity,
         &IdentityMessage {
             seq,
@@ -374,6 +376,7 @@ fn fulfill_account(
     let seq = reservation.micros();
     fulfill(
         reservation,
+        did,
         FrameKind::Account,
         &AccountMessage {
             seq,
@@ -427,6 +430,7 @@ fn publish_sync<C: Clock>(
     let seq = reservation.micros();
     fulfill(
         reservation,
+        did,
         FrameKind::Sync,
         &SyncMessage {
             seq,
@@ -472,6 +476,7 @@ fn publish_push<C: Clock>(
     let sig = signer.sign(&encode(&unsigned)).as_bytes().to_vec();
     fulfill(
         reservation,
+        did,
         FrameKind::Push,
         &PushEventMessage {
             unsigned: &unsigned,
@@ -481,8 +486,13 @@ fn publish_push<C: Clock>(
     );
 }
 
-fn fulfill<M: Serialize>(reservation: knot_events::Reservation, t: FrameKind, message: &M) {
-    reservation.fulfill_frame(frame(t, message));
+fn fulfill<M: Serialize>(
+    reservation: knot_events::Reservation,
+    did: &RepoDid,
+    t: FrameKind,
+    message: &M,
+) {
+    reservation.fulfill_frame(did, frame(t, message));
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -823,6 +833,7 @@ pub(crate) async fn subscribe_repos<H: HttpTransport, C: Clock>(
         state.repos.clone(),
         Arc::clone(&state.firehose),
     );
+    let frame_log = log.frame_log().map(Path::to_owned);
     upgrade.on_upgrade(move |socket| async move {
         let _permit = permit;
         let (cursor, replay, opening) = match asked_seq {
@@ -830,7 +841,7 @@ pub(crate) async fn subscribe_repos<H: HttpTransport, C: Clock>(
             Some(asked_cursor) => {
                 let replay = tokio::task::spawn_blocking({
                     let (knot, repos, hosted) = (knot.clone(), repos.clone(), hosted.clone());
-                    move || replay_index(knot, repos, &hosted, asked_cursor)
+                    move || replay_index(knot, repos, &hosted, frame_log.as_deref(), asked_cursor)
                 })
                 .await
                 .unwrap_or_else(|error| {
@@ -867,10 +878,22 @@ fn replay_index(
     knot: KnotId,
     repos: Repos,
     hosted: &[PublicRepo],
+    frame_log: Option<&Path>,
     cursor: UnixMicros,
 ) -> ReplayFeed {
     let opener = Opener { knot, repos };
     let mut feed = ReplayFeed::empty();
+    let sought = frame_log.and_then(|dir| {
+        LogReader::seek(dir, cursor).unwrap_or_else(|error| {
+            tracing::warn!(%error, "the frame log wouldn't open, so its frames stay unreplayed");
+            None
+        })
+    });
+    let logged_from = sought.as_ref().map(|(_, first)| *first);
+    feed.reader = sought.map(|(reader, _)| reader);
+    if logged_from.is_some_and(|first| cursor >= first) {
+        return feed;
+    }
     match opener.open(&ReplaySource::Meta) {
         Ok(meta) => {
             feed.sources.push(ReplaySource::Meta);
@@ -907,6 +930,7 @@ fn replay_index(
         }
     }
     let mut index: Vec<IndexEntry> = feed.index.into();
+    index.retain(|entry| logged_from.is_none_or(|first| entry.micros() < first));
     index.sort_unstable_by_key(IndexEntry::micros);
     feed.index = index.into();
     feed.opener = Some(opener);
@@ -984,6 +1008,7 @@ struct ReplayFeed {
     opener: Option<Opener>,
     sources: Vec<ReplaySource>,
     index: VecDeque<IndexEntry>,
+    reader: Option<LogReader>,
     buffer: VecDeque<(UnixMicros, Bytes)>,
     capped: bool,
     poisoned: bool,
@@ -995,6 +1020,7 @@ impl ReplayFeed {
             opener: None,
             sources: Vec::new(),
             index: VecDeque::new(),
+            reader: None,
             buffer: VecDeque::new(),
             capped: false,
             poisoned: false,
@@ -1014,14 +1040,17 @@ impl ReplayFeed {
     }
 
     fn needs_fetch(&self) -> bool {
-        self.buffer.is_empty() && !self.index.is_empty()
+        self.buffer.is_empty() && (!self.index.is_empty() || self.reader.is_some())
     }
 
     fn exhausted(&self) -> bool {
-        self.buffer.is_empty() && self.index.is_empty()
+        self.buffer.is_empty() && self.index.is_empty() && self.reader.is_none()
     }
 
     async fn fetch(&mut self) {
+        if self.index.is_empty() {
+            return self.fetch_logged().await;
+        }
         let mut taken = Vec::new();
         while taken.len() < DRAIN_BATCH {
             match self.index.pop_front() {
@@ -1102,6 +1131,34 @@ impl ReplayFeed {
                 for at in rest.into_iter().rev() {
                     self.index.push_front(at);
                 }
+            }
+            Err(error) => {
+                tracing::error!(%error, "the replay fetch wouldn't run; ending the replay");
+                self.poisoned = true;
+            }
+        }
+    }
+
+    async fn fetch_logged(&mut self) {
+        let Some(mut reader) = self.reader.take() else {
+            return;
+        };
+        let read = tokio::task::spawn_blocking(move || {
+            let batch = reader.next_batch(DRAIN_BATCH, DRAIN_BYTES);
+            (reader, batch)
+        })
+        .await;
+        match read {
+            Ok((reader, Ok(batch))) => {
+                if !batch.is_empty() {
+                    self.buffer
+                        .extend(batch.into_iter().map(|entry| (entry.seq, entry.frame)));
+                    self.reader = Some(reader);
+                }
+            }
+            Ok((_, Err(error))) => {
+                tracing::error!(%error, "the frame log wouldn't read back; ending the replay");
+                self.poisoned = true;
             }
             Err(error) => {
                 tracing::error!(%error, "the replay fetch wouldn't run; ending the replay");
@@ -1731,6 +1788,7 @@ mod tests {
             knot_types::KnotId::new("did:web:knot.test").unwrap(),
             Repos::new(layout),
             std::slice::from_ref(&PublicRepo::assumed(did.clone())),
+            None,
             UnixMicros::new(0),
         );
         let mut pumped = Box::pin(pump(
@@ -1786,6 +1844,7 @@ mod tests {
                 repo: 0,
                 oid: tip.git,
             })]),
+            reader: None,
             buffer: VecDeque::new(),
             capped: false,
             poisoned: false,
@@ -1799,6 +1858,119 @@ mod tests {
         assert!(
             !feed.index.is_empty(),
             "the unread frame stays queued for the consumer's next attempt"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_cursor_below_the_ring_replays_from_the_frame_log_then_goes_live() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = Arc::new(
+            EventLog::new(
+                ManualClock::new(UnixMicros::new(1_700_000_000_000_000)),
+                ReplayBounds::new(
+                    ReplayEvents::new(1).unwrap(),
+                    ReplayBytes::new(16 << 20).unwrap(),
+                ),
+            )
+            .with_frame_log(dir.path())
+            .unwrap(),
+        );
+        let did = did();
+        publish_push(
+            &log,
+            &did,
+            &AccountDid::new("did:plc:octopus").unwrap(),
+            &[],
+            &PushOptions::new([]),
+            &knot_runtime::K256Signer::from_slice(&[7u8; 32]).unwrap(),
+            UnixSeconds::new(1),
+        );
+        let seen = log.last_issued();
+        fulfill_account(log.reserve(), &did, true, None, UnixSeconds::new(1));
+        fulfill_identity(log.reserve(), &did, UnixSeconds::new(1));
+        assert!(
+            log.lost_before(EventCursor::of_micros(seen)),
+            "the one-event ring dropped the frames after the cursor"
+        );
+        let (reader, first) = LogReader::seek(dir.path(), seen).unwrap().unwrap();
+        assert_eq!(first, seen, "the log starts at the first frame it took");
+        let replay = ReplayFeed {
+            reader: Some(reader),
+            ..ReplayFeed::empty()
+        };
+        let mut pumped = Box::pin(pump(Arc::clone(&log), seen, replay, log.subscribe()));
+        let replayed: Vec<String> = drained(&mut pumped, 300)
+            .await
+            .iter()
+            .filter_map(|message| match message {
+                Message::Binary(frame) => Some(header_t(frame)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            replayed,
+            ["#account", "#identity"],
+            "each frame serves once, in order"
+        );
+        fulfill_account(
+            log.reserve(),
+            &did,
+            false,
+            Some("deleted"),
+            UnixSeconds::new(2),
+        );
+        assert_eq!(header_t(&next_binary(&mut pumped).await), "#account");
+    }
+
+    #[tokio::test]
+    async fn a_cursor_below_the_frame_log_replays_the_chains_then_the_log() {
+        let (dir, layout, did, repo, signer) = rig();
+        let unlogged = log();
+        let mut emit = FirehoseEmit::new(&unlogged, &did, UnixSeconds::new(1));
+        chain::materialize(
+            &repo,
+            &did,
+            &chain::in_tree(records(1)),
+            &signer,
+            &mut emit,
+            UnixSeconds::new(1),
+        )
+        .await
+        .unwrap();
+        emit.finish().unwrap();
+        let frames = dir.path().join("firehose");
+        let logged = Arc::new(
+            log()
+                .with_frame_log(&frames)
+                .unwrap()
+                .with_boot_floor(unlogged.last_issued()),
+        );
+        fulfill_account(logged.reserve(), &did, true, None, UnixSeconds::new(2));
+        let replay = replay_index(
+            knot_types::KnotId::new("did:web:knot.test").unwrap(),
+            Repos::new(layout),
+            std::slice::from_ref(&PublicRepo::assumed(did.clone())),
+            Some(&frames),
+            UnixMicros::new(0),
+        );
+        let mut pumped = Box::pin(pump(
+            Arc::clone(&logged),
+            UnixMicros::new(0),
+            replay,
+            logged.subscribe(),
+        ));
+        let replayed: Vec<String> = drained(&mut pumped, 300)
+            .await
+            .iter()
+            .filter_map(|message| match message {
+                Message::Binary(frame) => Some(header_t(frame)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            replayed,
+            ["#commit", "#account"],
+            "the chain frame below the log, then the logged frame once"
         );
     }
 

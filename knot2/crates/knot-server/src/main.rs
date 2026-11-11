@@ -561,6 +561,12 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         .map(|meta| knot_xrpc::firehose_floor(&meta, &repos, &index))
         .context("open the meta repo to seed the firehose seq floor")?
         .context("the rebuilt index doesn't know which repos are public")?;
+    let firehose = Arc::new(
+        knot_events::EventLog::new(SystemClock, replay_bounds)
+            .with_frame_log(&meta_path.join("firehose"))
+            .context("open the firehose frame log")?
+            .with_boot_floor(firehose_floor),
+    );
     let subscriber_admission = Arc::new(knot_events::SubscriberAdmission::new(
         knot_events::GlobalSubscriberLimit::new(config.xrpc.events_max_subscribers as usize),
         knot_events::PerPeerSubscriberLimit::new(config.xrpc.events_max_per_peer as usize),
@@ -712,9 +718,7 @@ async fn run(config: knot_config::Validated) -> anyhow::Result<()> {
         slots: slots.clone(),
         imports,
         handover_sessions: Arc::new(knot_xrpc::handover::HandoverSessions::default()),
-        firehose: Arc::new(
-            knot_events::EventLog::new(SystemClock, replay_bounds).with_boot_floor(firehose_floor),
-        ),
+        firehose,
         lfs: knot_xrpc::LfsWeb::new(
             knot_acl::Lfs::new(lfs_handle.clone()),
             lfs_max_http_downloads,
