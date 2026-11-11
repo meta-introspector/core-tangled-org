@@ -6,7 +6,7 @@
 			nav: "min-h-10 w-full px-lg",
 			row: "flex min-h-[inherit] flex-wrap items-center justify-between gap-x-md",
 			brand: "flex shrink-0 items-center gap-xs",
-			logo: "flex shrink-0 items-center gap-xs no-underline hover:no-underline",
+			logo: "flex shrink-0 items-center gap-xs text-foreground-default no-underline hover:no-underline",
 			wordmark: "hidden sm:inline-flex",
 			mark: "inline-flex sm:hidden",
 			actions: "flex flex-wrap items-center justify-end",
@@ -146,7 +146,7 @@
 					<Logo wordmark class="h-6" />
 				</span>
 				<span class={style.mark()}>
-					<img src="/logos/dolly.svg" alt="tangled" class="size-6" />
+					<Logo class="size-6" />
 				</span>
 			</a>
 		</div>
