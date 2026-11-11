@@ -20,7 +20,6 @@ mod lfs;
 mod locks;
 pub mod materialize;
 mod members;
-pub mod migrate;
 mod mint;
 mod out;
 pub mod outbox;
