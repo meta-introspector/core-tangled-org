@@ -573,7 +573,7 @@
 #reprieve_budget_secs = 21600
 
 [migrate]
-# How many repos `knot migrate warm-up` builds concurrently.
+# How many repos the startup migration converts concurrently.
 #
 # Can also be specified via environment variable `KNOT_MIGRATE_WIDTH`.
 #

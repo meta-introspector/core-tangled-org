@@ -425,7 +425,7 @@ async fn an_evicted_cursor_answers_an_out_of_cursor_info_frame() {
     assert_eq!(
         seqs.len(),
         12,
-        "every commit the ring evicted still replays off the chains"
+        "every commit the ring evicted still replays off the frame log"
     );
     assert!(
         seqs.windows(2).all(|pair| pair[0] < pair[1]),

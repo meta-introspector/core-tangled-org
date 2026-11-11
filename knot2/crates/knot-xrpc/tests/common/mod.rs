@@ -865,6 +865,20 @@ impl World {
             )],
             UnixSeconds::new(1_000),
         );
+        std::thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    tokio::runtime::Runtime::new()
+                        .unwrap()
+                        .block_on(knot_xrpc::announce_tips(
+                            Arc::clone(&self.state),
+                            vec![did.clone()],
+                            tokio_util::sync::CancellationToken::new(),
+                        ))
+                })
+                .join()
+                .unwrap();
+        });
     }
 
     pub fn add_member(&self, subject: &AccountDid) {
