@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use bobbin_runtime::Entropy;
 use jacquard_common::types::did::Did;
 use k256::ecdsa::{Signature, SigningKey, signature::Signer as _};
 use serde_json::{Value, json};
@@ -17,7 +18,7 @@ pub struct ServiceSigner {
 
 impl ServiceSigner {
     /// `encoded` is `z` plus base58 of 0x8126 and the 32 key bytes, the atproto multibase form
-    pub fn new(did: Did, encoded: &str) -> Result<Self, String> {
+    pub fn new(did: Did, encoded: &str, entropy: &dyn Entropy) -> Result<Self, String> {
         let bytes = encoded
             .strip_prefix('z')
             .and_then(|b58| bs58::decode(b58).into_vec().ok())
@@ -29,12 +30,13 @@ impl ServiceSigner {
         Ok(Self {
             did,
             key,
-            issued: AtomicU64::new(0),
+            // the knot refuses an id it saw before, even from a restarted or second mirror
+            issued: AtomicU64::new(entropy.next_u64()),
         })
     }
 
     pub(crate) fn token(&self, audience: &str, lxm: &str, now_secs: u64) -> String {
-        let jti = format!("{now_secs}-{}", self.issued.fetch_add(1, Ordering::Relaxed));
+        let jti = format!("{:x}", self.issued.fetch_add(1, Ordering::Relaxed));
         let claims = json!({
             "iss": self.did.as_str(),
             "aud": audience,

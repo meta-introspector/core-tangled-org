@@ -1,7 +1,7 @@
 use std::{net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc, time::Duration};
 
 use anyhow::{Context as _, anyhow};
-use bobbin_runtime::{Clock, ReqwestHttp, SystemClock, TungsteniteWs, WsTls};
+use bobbin_runtime::{Clock, OsEntropy, ReqwestHttp, SystemClock, TungsteniteWs, WsTls};
 use clap::{Parser, Subcommand};
 use jacquard_axum::service_auth::ServiceAuthConfig;
 use jacquard_common::deps::fluent_uri::Uri;
@@ -208,7 +208,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         .service_auth
         .private_key
         .as_deref()
-        .map(|key| ServiceSigner::new(cfg.service_auth.did.clone(), key))
+        .map(|key| ServiceSigner::new(cfg.service_auth.did.clone(), key, &OsEntropy))
         .transpose()
         .map_err(|e| anyhow!(e))?;
     let deliberi = match (cfg.deliberi.url, cfg.deliberi.did) {

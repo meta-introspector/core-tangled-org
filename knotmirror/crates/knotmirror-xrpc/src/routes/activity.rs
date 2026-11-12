@@ -121,7 +121,7 @@ mod tests {
     use axum::extract::State;
     use axum::http::{HeaderMap, StatusCode};
     use axum::routing::post;
-    use bobbin_runtime::{ReqwestHttp, SystemClock};
+    use bobbin_runtime::{OsEntropy, ReqwestHttp, SystemClock};
     use chrono::{Months, Utc};
     use jacquard_axum::service_auth::ServiceAuthConfig;
     use jacquard_common::service_auth::{PublicKey, parse_jwt, verify_signature};
@@ -140,7 +140,7 @@ mod tests {
         let mut key = vec![0x81, 0x26];
         key.extend_from_slice(&[7; 32]);
         let encoded = format!("z{}", bs58::encode(key).into_string());
-        ServiceSigner::new(Did::new_owned(MIRROR).unwrap(), &encoded).unwrap()
+        ServiceSigner::new(Did::new_owned(MIRROR).unwrap(), &encoded, &OsEntropy).unwrap()
     }
 
     async fn test_db() -> Option<Db> {
