@@ -115,7 +115,7 @@
 			{loading}
 			decoding="async"
 			class={[
-				"absolute inset-0 size-full object-cover",
+				"absolute inset-0 size-full rounded-full object-cover",
 				moderation?.level === "warn" && "scale-125 blur-md"
 			]}
 			onerror={hide}
