@@ -1,0 +1,25 @@
+diff --git a/dist/svelte/Skeleton.svelte b/dist/svelte/Skeleton.svelte
+index c639cfeeb7eeebc2e662ccf3463005a3ac955d54..2b401b1f08ecd5159cebbf8b17eb1f784f0f947e 100644
+--- a/dist/svelte/Skeleton.svelte
++++ b/dist/svelte/Skeleton.svelte
+@@ -151,7 +151,20 @@
+   // The fades are the core's; Svelte only needs to know how long to keep the node
+   const duration = () => (prefersReducedMotion() ? 0 : exitDuration(config.reveal));
+ 
++  const EXIT_STYLES = ['position', 'top', 'left', 'width', 'height', 'margin', 'box-sizing', 'pointer-events', 'opacity'];
++
++  function revive(node: HTMLElement) {
++    for (const animation of node.getAnimations()) animation.cancel();
++    for (const property of EXIT_STYLES) node.style.removeProperty(property);
++    node.removeAttribute('skullet-exiting');
++    node.inert = false;
++  }
++
+   function enter(node: HTMLElement) {
++    if (node.hasAttribute('skullet-exiting')) {
++      revive(node);
++      return { duration: 0 };
++    }
+     const revealing = key === 'content' && fromKey === 'skeleton';
+     fadeIn(node, config.reveal).then(() => {
+       if (revealing) props.onreveal?.();

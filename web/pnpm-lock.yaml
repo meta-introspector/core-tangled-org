@@ -12,6 +12,7 @@ patchedDependencies:
   '@pierre/diffs@1.6.1': 3e5f4b454dc1b27920ac06ec6b2a03eeac337333cebd93b896f01f7c3bcfcdf6
   '@sveltejs/adapter-bun@1.0.0': 7a4161ba8d719c64682bae85cfec228d726017b4217ca64b3758527625d972fb
   cobe@2.0.1: 3b6a4b0984026f2dc3a5794e2542b83b483af86b03ee6531f396e9d6fd62e62d
+  skullet@0.0.3: c828f64776811032f8fb69c00e8cc631d951405e12f5d34a8b30d4521e9fed98
   svelte@5.57.2: ea4cd117072ee1f738eef9403b73710aff64ede205564fb5b70173803dddb117
 
 importers:
@@ -92,7 +93,7 @@ importers:
         version: 2.18.1
       skullet:
         specifier: 0.0.3
-        version: 0.0.3(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(svelte@5.57.2(patch_hash=ea4cd117072ee1f738eef9403b73710aff64ede205564fb5b70173803dddb117)(@typescript-eslint/types@8.64.0))
+        version: 0.0.3(patch_hash=c828f64776811032f8fb69c00e8cc631d951405e12f5d34a8b30d4521e9fed98)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(svelte@5.57.2(patch_hash=ea4cd117072ee1f738eef9403b73710aff64ede205564fb5b70173803dddb117)(@typescript-eslint/types@8.64.0))
       svelte-sonner:
         specifier: ^1.2.3
         version: 1.2.3(svelte@5.57.2(patch_hash=ea4cd117072ee1f738eef9403b73710aff64ede205564fb5b70173803dddb117)(@typescript-eslint/types@8.64.0))
@@ -6312,7 +6313,7 @@ snapshots:
       mrmime: 2.0.1
       totalist: 3.0.1
 
-  skullet@0.0.3(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(svelte@5.57.2(patch_hash=ea4cd117072ee1f738eef9403b73710aff64ede205564fb5b70173803dddb117)(@typescript-eslint/types@8.64.0)):
+  skullet@0.0.3(patch_hash=c828f64776811032f8fb69c00e8cc631d951405e12f5d34a8b30d4521e9fed98)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(svelte@5.57.2(patch_hash=ea4cd117072ee1f738eef9403b73710aff64ede205564fb5b70173803dddb117)(@typescript-eslint/types@8.64.0)):
     optionalDependencies:
       react: 19.2.8
       react-dom: 19.2.8(react@19.2.8)
