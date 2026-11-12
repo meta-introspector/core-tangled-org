@@ -481,7 +481,9 @@ impl Inner {
         if matches!(req.cursor, SearchCursor::After(_)) && req.sort == Sort::Relevance {
             return Err(SearchError::CursorSortMismatch);
         }
-        let (text, positive) = self.text_clauses(&req.text);
+        let Some((text, positive)) = self.text_clauses(&req.text) else {
+            return Ok(SearchPage::empty(req.state_counts));
+        };
         if !positive && req.filters.is_empty() {
             return Ok(SearchPage::empty(req.state_counts));
         }
@@ -634,8 +636,8 @@ impl Inner {
         Ok(SearchHit { uri, nsid, score })
     }
 
-    /// returns the text clauses and true if one of them is positive
-    fn text_clauses(&self, terms: &[TextTerm]) -> (Clauses, bool) {
+    /// returns the text clauses and whether one is positive, or none when a word is required and excluded
+    fn text_clauses(&self, terms: &[TextTerm]) -> Option<(Clauses, bool)> {
         let mut tokenized = Vec::with_capacity(terms.len());
         for t in terms {
             let words = self.tokenize(&t.text);
@@ -644,8 +646,7 @@ impl Inner {
             }
         }
         let prefix_from = tokenized.len().saturating_sub(MAX_PREFIX_TERMS);
-        let mut clauses = Clauses::with_capacity(tokenized.len());
-        let mut positive = false;
+        let mut kept: Vec<(bool, bool, Vec<String>)> = Vec::with_capacity(tokenized.len());
         for (i, (negated, prefix, words)) in tokenized.into_iter().enumerate() {
             let allow_prefix = i >= prefix_from
                 && prefix
@@ -653,10 +654,25 @@ impl Inner {
                 && words
                     .last()
                     .is_some_and(|w| w.chars().count() >= MIN_PREFIX_CHARS);
-            positive |= !negated;
-            clauses.push((occur(negated), self.words_query(&words, allow_prefix)));
+            // a repeated word counts once, and as a prefix only when every copy of it is one
+            match kept
+                .iter_mut()
+                .find(|(n, _, w)| *n == negated && *w == words)
+            {
+                Some(seen) => seen.1 &= allow_prefix,
+                None => kept.push((negated, allow_prefix, words)),
+            }
         }
-        (clauses, positive)
+        let excluded = |words: &Vec<String>| kept.iter().any(|(n, _, w)| *n && w == words);
+        if kept.iter().any(|(n, p, w)| !n && !p && excluded(w)) {
+            return None;
+        }
+        let positive = kept.iter().any(|(n, _, _)| !n);
+        let clauses = kept
+            .into_iter()
+            .map(|(negated, prefix, words)| (occur(negated), self.words_query(&words, prefix)))
+            .collect();
+        Some((clauses, positive))
     }
 
     fn tokenize(&self, text: &str) -> Vec<String> {
@@ -1358,6 +1374,150 @@ mod tests {
             ["did:plc:b"]
         );
         assert!(run(Facet::is(FacetKind::Repo(Vec::new()))).await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn duplicate_and_contradictory_words_collapse() {
+        let idx = seeded(vec![
+            repo("did:plc:whole", "kelp", "lang c reef", &[], ""),
+            repo("did:plc:pref", "kelpie", "lang c reef", &[], ""),
+        ])
+        .await;
+
+        let single = idx
+            .search(SearchRequest {
+                text: vec![
+                    TextTerm {
+                        text: "reef".into(),
+                        negated: false,
+                        prefix: true,
+                    },
+                    TextTerm {
+                        text: "kelp".into(),
+                        negated: false,
+                        prefix: true,
+                    },
+                ],
+                ..SearchRequest::new(10)
+            })
+            .await
+            .unwrap();
+        let doubled = idx
+            .search(SearchRequest {
+                text: vec![
+                    TextTerm {
+                        text: "reef".into(),
+                        negated: false,
+                        prefix: true,
+                    },
+                    TextTerm {
+                        text: "kelp".into(),
+                        negated: false,
+                        prefix: true,
+                    },
+                    TextTerm {
+                        text: "kelp".into(),
+                        negated: false,
+                        prefix: true,
+                    },
+                ],
+                ..SearchRequest::new(10)
+            })
+            .await
+            .unwrap();
+        assert_eq!(repos(&single), ["did:plc:whole", "did:plc:pref"]);
+        assert_eq!(repos(&doubled), ["did:plc:whole", "did:plc:pref"]);
+        for (a, b) in single.hits.iter().zip(&doubled.hits) {
+            assert!(
+                (a.score - b.score).abs() < 1e-6,
+                "duplicate word changed score: {} vs {}",
+                a.score,
+                b.score
+            );
+        }
+
+        let exact_then_prefix = SearchRequest {
+            text: ["kelp", "lang", "c", "reef", "kelp"]
+                .into_iter()
+                .map(|w| TextTerm {
+                    text: w.into(),
+                    negated: false,
+                    prefix: true,
+                })
+                .collect(),
+            ..SearchRequest::new(10)
+        };
+        assert_eq!(
+            repos(&idx.search(exact_then_prefix).await.unwrap()),
+            ["did:plc:whole"]
+        );
+
+        let exact_contradiction = SearchRequest {
+            text: vec![
+                TextTerm {
+                    text: "kelp".into(),
+                    negated: false,
+                    prefix: false,
+                },
+                TextTerm {
+                    text: "kelp".into(),
+                    negated: true,
+                    prefix: true,
+                },
+            ],
+            ..SearchRequest::new(10)
+        };
+        assert!(
+            idx.search(exact_contradiction)
+                .await
+                .unwrap()
+                .hits
+                .is_empty()
+        );
+
+        let earlier_contradiction = SearchRequest {
+            text: ["kelp", "lang", "reef", "c"]
+                .into_iter()
+                .map(|w| TextTerm {
+                    text: w.into(),
+                    negated: false,
+                    prefix: true,
+                })
+                .chain([TextTerm {
+                    text: "kelp".into(),
+                    negated: true,
+                    prefix: true,
+                }])
+                .collect(),
+            ..SearchRequest::new(10)
+        };
+        assert!(
+            idx.search(earlier_contradiction)
+                .await
+                .unwrap()
+                .hits
+                .is_empty()
+        );
+
+        let prefix_minus_exact = SearchRequest {
+            text: vec![
+                TextTerm {
+                    text: "kelp".into(),
+                    negated: true,
+                    prefix: true,
+                },
+                TextTerm {
+                    text: "kelp".into(),
+                    negated: false,
+                    prefix: true,
+                },
+            ],
+            ..SearchRequest::new(10)
+        };
+        assert_eq!(
+            repos(&idx.search(prefix_minus_exact).await.unwrap()),
+            ["did:plc:pref"]
+        );
     }
 
     #[tokio::test]
