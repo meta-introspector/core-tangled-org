@@ -8,7 +8,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jacquard_common::types::tid::Tid;
 use k256::ecdsa::signature::Verifier;
 use knot_git::{RefUpdate, Repo};
-use knot_index::LeaseTtl;
+use knot_index::{LeaseBounds, LeaseTtl};
 use knot_types::{Did, Indexers, RecordRkey, RefName, RepoDid, UnixSeconds, Visibility};
 
 use common::{Sent, World, declared, nsid, owner, post_authed};
@@ -387,7 +387,7 @@ async fn a_lapse_while_the_knot_was_down_is_still_reported() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_deleted_repo_is_not_reported_as_lapsed() {
+async fn a_deleted_repo_hears_its_deletion_again_instead_of_a_lapse() {
     let world = lapse_world();
     let hidden = private_repo(&world, "hidden");
     cover(&world, &hidden);
@@ -398,8 +398,69 @@ async fn a_deleted_repo_is_not_reported_as_lapsed() {
     sweep(&world, &mut last).await;
 
     let heard = fence(&world).await;
-    assert_eq!(bodies(&heard), vec![serde_json::json!({ "space": hidden })]);
-    assert_eq!(heard[0].url.as_str(), endpoint(DELETED, "bobbin.example"));
+    let deleted = serde_json::json!({ "space": hidden });
+    assert_eq!(bodies(&heard), vec![deleted.clone(), deleted]);
+    assert!(
+        heard
+            .iter()
+            .all(|sent| sent.url.as_str() == endpoint(DELETED, "bobbin.example"))
+    );
+    sweep(&world, &mut last).await;
+    assert!(
+        fence(&world).await.is_empty(),
+        "a deletion bobbin got went out again"
+    );
+    assert_eq!(stored_covered(&world), Vec::<String>::new());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deletion_stops_going_to_a_dead_indexer_once_no_lease_could_be_left() {
+    let world = lapse_world();
+    let hidden = private_repo(&world, "hidden");
+    cover(&world, &hidden);
+    let mut last = SweepMemory::default();
+    sweep(&world, &mut last).await;
+    world.sent();
+
+    world.set_host_down("bobbin.example", true);
+    delete(&world, &hidden).await;
+    sweep(&world, &mut last).await;
+    assert_eq!(stored_covered(&world), vec![hidden.to_string()]);
+
+    world.advance(LeaseBounds::DEFAULT.max.get());
+    sweep(&world, &mut last).await;
+    assert_eq!(stored_covered(&world), Vec::<String>::new());
+
+    world.set_host_down("bobbin.example", false);
+    sweep(&world, &mut last).await;
+    assert!(
+        world.sent().is_empty(),
+        "a deletion went out after giving up on it"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deletion_to_a_down_indexer_is_resent_on_the_next_sweep() {
+    let world = lapse_world();
+    let hidden = private_repo(&world, "hidden");
+    cover(&world, &hidden);
+    let mut last = SweepMemory::default();
+    sweep(&world, &mut last).await;
+    world.sent();
+
+    world.set_host_down("bobbin.example", true);
+    delete(&world, &hidden).await;
+    sweep(&world, &mut last).await;
+    assert!(world.sent().is_empty(), "bobbin is down");
+    assert_eq!(stored_covered(&world), vec![hidden.to_string()]);
+
+    world.set_host_down("bobbin.example", false);
+    sweep(&world, &mut last).await;
+    assert_eq!(
+        bodies(&world.sent()),
+        vec![serde_json::json!({ "space": hidden })]
+    );
+    assert_eq!(stored_covered(&world), Vec::<String>::new());
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -9,7 +9,9 @@ use jacquard_common::types::tid::Tid;
 use knot_index::Resolved;
 use knot_record::chain::{CommitChunk, Op};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{AccountDid, Indexers, Nsid, RefName, RepoDid, ServiceDid, Visibility};
+use knot_types::{
+    AccountDid, Indexers, Nsid, RefName, RepoDid, ServiceDid, UnixSeconds, Visibility,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -139,6 +141,7 @@ pub enum Notice {
     SpaceDeleted {
         repo: RepoDid,
         indexers: Vec<ServiceDid>,
+        outcome: Option<Outcome>,
     },
     LeaseLapsed {
         indexer: ServiceDid,
@@ -197,7 +200,21 @@ impl NotifyQueue {
 
     pub(crate) fn space_deleted(&self, repo: RepoDid, listed: &Indexers) {
         let indexers = dids(listed);
-        let _ = self.notices.send(Notice::SpaceDeleted { repo, indexers });
+        let _ = self.notices.send(Notice::SpaceDeleted {
+            repo,
+            indexers,
+            outcome: None,
+        });
+    }
+
+    pub(crate) fn space_deleted_to(&self, indexer: ServiceDid, repo: RepoDid) -> Receipt {
+        let (outcome, receipt) = receipt();
+        let _ = self.notices.send(Notice::SpaceDeleted {
+            repo,
+            indexers: vec![indexer],
+            outcome: Some(outcome),
+        });
+        receipt
     }
 
     pub(crate) fn lease_lapsed(&self, indexer: ServiceDid, repos: Vec<RepoDid>) -> Receipt {
@@ -341,7 +358,9 @@ async fn dispatch<H: HttpTransport, C: Clock>(
             });
             (leased, None)
         }
-        Notice::SpaceDeleted { indexers, .. } => (indexers.clone(), None),
+        Notice::SpaceDeleted {
+            indexers, outcome, ..
+        } => (indexers.clone(), outcome.take()),
         Notice::LeaseLapsed {
             indexer, outcome, ..
         }
@@ -426,8 +445,8 @@ fn write_covered(
     crate::plc::store(&meta, &covered_ref(), Some(&pairs)).map_err(|error| error.to_string())
 }
 
-// public repos don't lapse, and deleted or blocked ones were already told. an entry whose editor
-// lost access still counts here, because nobody told that indexer it stopped
+// public repos don't lapse, blocked ones were already told and deleted ones hear a deletion. an
+// entry whose editor lost access still counts here, because nobody told that indexer it stopped
 fn lapse_notice_for(state: &XrpcState<impl HttpTransport, impl Clock>, pair: &Covered) -> bool {
     state.index.visibility_of(&pair.space) == Resolved::Ready(Some(Visibility::Private))
         && matches!(
@@ -460,6 +479,8 @@ fn per_indexer<'a>(
 pub struct SweepMemory {
     stored: Option<BTreeSet<Covered>>,
     seen: Option<BTreeSet<Covered>>,
+    // in memory only, so a restart gives a dead indexer the whole wait again
+    deleting_since: BTreeMap<Covered, UnixSeconds>,
 }
 
 // keep the covered set on a meta ref, or a restart misses lapses and grants from while it was down
@@ -503,13 +524,38 @@ pub async fn sweep<H: HttpTransport, C: Clock>(
         .collect();
     let mut next = previous.clone();
     let mut lapsed = Vec::new();
+    let mut deleted = Vec::new();
     for pair in previous.difference(&covered) {
         if lapse_notice_for(state, pair) {
             lapsed.push(pair);
+        } else if state.index.visibility_of(&pair.space) == Resolved::Ready(None) {
+            deleted.push(pair);
         } else {
             next.remove(pair);
         }
     }
+    // the delete itself already told everyone once, and this repeats it until a leased indexer has
+    // it or its longest possible lease is over, because by then it dropped the space anyway
+    let now = state.now();
+    let longest = state.index.lease_bounds().max.get().as_secs() as i64;
+    let mut deleting = BTreeMap::new();
+    for pair in deleted {
+        let since = memory.deleting_since.get(pair).copied().unwrap_or(now);
+        if since.saturating_add_secs(longest) <= now {
+            next.remove(pair);
+        } else {
+            deleting.insert(pair.clone(), since);
+        }
+    }
+    let deleted: Vec<_> = deleting
+        .keys()
+        .map(|pair| {
+            let receipt = state
+                .notify
+                .space_deleted_to(pair.indexer.clone(), pair.space.clone());
+            (pair, receipt)
+        })
+        .collect();
     let lapsed: Vec<_> = per_indexer(lapsed.into_iter())
         .map(|(indexer, repos)| {
             let receipt = state.notify.lease_lapsed(indexer.clone(), repos.clone());
@@ -532,6 +578,12 @@ pub async fn sweep<H: HttpTransport, C: Clock>(
             }
         }
     }
+    for (pair, receipt) in deleted {
+        if receipt.delivered().await {
+            next.remove(pair);
+        }
+    }
+    memory.deleting_since = deleting;
     for (indexer, repos, receipt) in granted {
         if receipt.delivered().await {
             for space in repos {
