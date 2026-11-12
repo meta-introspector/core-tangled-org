@@ -112,6 +112,16 @@ async fn fixture(spaces: Value, ops: Value) -> Fixture {
     ] {
         mount(&server, path, key, body).await;
     }
+    // hydrant and the knot are one mock, and every did doc names it as the knot
+    over(
+        &server,
+        DESCRIBE_REPO,
+        None,
+        200,
+        json!({"didDoc": doc(&server.uri())}),
+        10,
+    )
+    .await;
     let index = Arc::new(PrivateIndex::new());
     let claims = Arc::new(ClaimIndex::new());
     let hydrant = HydrantClient::new(
@@ -196,7 +206,7 @@ async fn seed(server: &MockServer) {
         server,
         DESCRIBE_REPO,
         Some(("repo", REPO)),
-        json!({"did": REPO, "collections": [MANIFEST, COLLABORATOR]}),
+        json!({"did": REPO, "collections": [MANIFEST, COLLABORATOR], "didDoc": doc(&server.uri())}),
     )
     .await;
     for (collection, rkey, value) in [
@@ -237,6 +247,10 @@ async fn ticket(server: &MockServer, rkey: &str) {
 
 fn op(action: &str, collection: &str, rkey: &str) -> Value {
     json!({"rev": REV, "action": action, "collection": collection, "rkey": rkey})
+}
+
+fn doc(knot: &str) -> Value {
+    json!({"service": [{"id": "#tangled_knot", "type": "TangledKnot", "serviceEndpoint": knot}]})
 }
 
 fn live_space() -> Value {
@@ -534,18 +548,17 @@ async fn private_reads_go_through_the_mirror_naming_the_knot() {
 
     worker.round().await;
     assert!(index.contains(&did(REPO)));
-    let at_knot: Vec<String> = knot
+    let authed_at_knot: Vec<String> = knot
         .received_requests()
         .await
         .unwrap()
         .iter()
+        .filter(|request| request.headers.contains_key("authorization"))
         .map(|request| request.url.path().to_owned())
         .collect();
     assert!(
-        at_knot
-            .iter()
-            .all(|path| path.ends_with("listHosts") || path.ends_with("describeKnot")),
-        "only the open reads go straight to the knot, got {at_knot:?}"
+        authed_at_knot.is_empty(),
+        "only the open reads go straight to the knot, got {authed_at_knot:?}"
     );
     let at_mirror = mirror.received_requests().await.unwrap();
     assert!(!at_mirror.is_empty());
@@ -589,4 +602,55 @@ async fn a_wake_starts_the_next_round_before_the_poll_interval() {
     .await
     .expect("the woken round drops the space long before the minute is up");
     cancel.cancel();
+}
+
+#[tokio::test]
+async fn a_knot_the_did_doc_doesnt_name_cant_fill_a_space() {
+    let fixture = fixture(live_space(), json!({"ops": []})).await;
+    seed(&fixture.server).await;
+    let elsewhere = json!({"did": REPO, "didDoc": doc("https://knot.elsewhere.example")});
+    over(
+        &fixture.server,
+        DESCRIBE_REPO,
+        Some(("repo", REPO)),
+        200,
+        elsewhere,
+        1,
+    )
+    .await;
+    fixture.worker.round().await;
+    fixture.worker.round().await;
+    assert!(!fixture.index.contains(&did(REPO)));
+    let lookups = fixture
+        .server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|request| request.url.path() == DESCRIBE_REPO)
+        .count();
+    assert_eq!(
+        lookups, 1,
+        "the second round remembers the knot isn't the repo's"
+    );
+}
+
+#[tokio::test]
+async fn a_knot_the_did_doc_doesnt_name_cant_drop_a_space() {
+    let past = json!({"spaces": [{"uri": REPO, "expiresAt": future(0)}]});
+    let fixture = fixture(past, json!({"ops": []})).await;
+    let home = Url::parse("https://knot.elsewhere.example").unwrap();
+    fixture.index.note_space(home.clone(), &did(REPO), None);
+    let elsewhere = json!({"did": REPO, "didDoc": doc(home.as_str())});
+    over(
+        &fixture.server,
+        DESCRIBE_REPO,
+        Some(("repo", REPO)),
+        200,
+        elsewhere,
+        1,
+    )
+    .await;
+    fixture.worker.round().await;
+    assert!(fixture.index.contains(&did(REPO)));
 }

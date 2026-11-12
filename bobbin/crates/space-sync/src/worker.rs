@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -47,6 +47,9 @@ const HOST_CONCURRENCY: usize = 4;
 const DEFAULT_LOOKBACK: Duration = Duration::from_secs(3600);
 const KNOT_RETRY_TTL: Duration = Duration::from_secs(600);
 const OVERFLOW_BACKOFF: Duration = Duration::from_secs(3600);
+const NOT_HERE_CACHE_SIZE: usize = 65_536;
+const NOT_HERE_FIRST: Duration = Duration::from_secs(600);
+const NOT_HERE_MAX: Duration = Duration::from_secs(3600);
 const PROXY_HEADER: &str = "atproto-proxy";
 
 #[derive(Debug, thiserror::Error)]
@@ -182,6 +185,11 @@ struct Auth<'a> {
     audience: &'a Did<DefaultStr>,
 }
 
+struct NotHere {
+    until: tokio::time::Instant,
+    backoff: Duration,
+}
+
 struct Mirror {
     proxy: Arc<MirrorProxy>,
     did: Did<DefaultStr>,
@@ -198,6 +206,7 @@ pub struct SyncWorker {
     scheme: Scheme,
     knot_dids: Mutex<HashMap<KnotHost, KnotIdentity>>,
     overflows: Mutex<HashMap<Did<DefaultStr>, UnixMicros>>,
+    not_here: Mutex<HashMap<(KnotHost, Did<DefaultStr>), NotHere>>,
     mirror: Option<Mirror>,
     wake: Arc<Notify>,
 }
@@ -225,6 +234,7 @@ impl SyncWorker {
             scheme,
             knot_dids: Mutex::new(HashMap::new()),
             overflows: Mutex::new(HashMap::new()),
+            not_here: Mutex::new(HashMap::new()),
             mirror: None,
             wake: Arc::new(Notify::new()),
         }
@@ -263,6 +273,10 @@ impl SyncWorker {
             debug!(repo = %repo, "lease expired according to our clock, dropping the space");
             self.retire(&repo);
         });
+        let instant = self.clock.now_instant();
+        self.not_here
+            .lock()
+            .retain(|_, entry| entry.until + NOT_HERE_MAX > instant);
         let hosts = match self.hydrant.list_hosts().await {
             Ok(hosts) => hosts,
             Err(error) => {
@@ -308,8 +322,12 @@ impl SyncWorker {
                 return;
             }
         };
-        let mut present = std::collections::HashSet::new();
+        let checked: HashSet<_> = self.index.spaces_on(knot.host.url()).into_iter().collect();
+        let mut present = HashSet::new();
         for space in &spaces {
+            if !checked.contains(&space.did) && !self.lives_on(&knot.host, &space.did).await {
+                continue;
+            }
             present.insert(space.did.clone());
             if let Err(error) = self.sync_space(&knot, &space.did, space).await {
                 debug!(repo = %space.did, %error, "space sync incomplete, will try again next round");
@@ -319,6 +337,51 @@ impl SyncWorker {
             if !present.contains(&repo) {
                 debug!(repo = %repo, "space has been removed from knot listing, probably deleted, so we delete it on our side");
                 self.index.drop_space(&repo);
+            }
+        }
+    }
+
+    // any knot can list any repo, but only the one its did doc names may fill or drop the space
+    async fn lives_on(&self, host: &KnotHost, repo: &Did<DefaultStr>) -> bool {
+        let key = (host.clone(), repo.clone());
+        let now = self.clock.now_instant();
+        if self
+            .not_here
+            .lock()
+            .get(&key)
+            .is_some_and(|entry| entry.until > now)
+        {
+            return false;
+        }
+        match self.hydrant.repo_knot(repo).await {
+            Ok(Some(home))
+                if KnotHost::from_parts(self.scheme, &home).is_ok_and(|home| &home == host) =>
+            {
+                self.not_here.lock().remove(&key);
+                true
+            }
+            Ok(home) => {
+                debug!(repo = %repo, knot = %host.url(), ?home, "a knot listed a space its did doc puts elsewhere, skipping");
+                let mut not_here = self.not_here.lock();
+                let backoff = not_here
+                    .get(&key)
+                    .map_or(NOT_HERE_FIRST, |last| (last.backoff * 2).min(NOT_HERE_MAX));
+                // at the cap a bogus listing costs a lookup per round instead of growing the map
+                if not_here.len() < NOT_HERE_CACHE_SIZE || not_here.contains_key(&key) {
+                    not_here.insert(
+                        key,
+                        NotHere {
+                            until: now + backoff,
+                            backoff,
+                        },
+                    );
+                }
+                false
+            }
+            // a hydrant error says nothing about the repo, don't cache it
+            Err(error) => {
+                debug!(repo = %repo, %error, "couldn't look up the space's knot, will try again next round");
+                false
             }
         }
     }
