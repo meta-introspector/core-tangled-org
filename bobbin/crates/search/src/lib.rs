@@ -34,7 +34,7 @@ use tantivy::{
     TantivyError, Term,
 };
 use thiserror::Error;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Semaphore, mpsc, oneshot};
 use tracing::warn;
 
 pub const DEFAULT_WRITER_HEAP_BYTES: usize = 50_000_000;
@@ -50,6 +50,9 @@ const LABEL_DEFINITION_NSID: &str = "org.tangled.label.definition";
 const MAX_LABEL_DEFINITIONS: usize = 1_000;
 const CREATED_AT: &str = "created_at";
 const URI: &str = "uri";
+const SEARCHES_PER_CORE: usize = 2;
+/// how long a search waits for a free slot before it's turned away
+const SLOT_WAIT: Duration = Duration::from_secs(3);
 
 #[derive(Debug)]
 pub struct SearchHit {
@@ -112,6 +115,8 @@ pub enum SearchError {
     MissingField(&'static str),
     #[error("search blocking task cancelled: {0}")]
     Cancelled(String),
+    #[error("every search slot stayed busy")]
+    Busy,
 }
 
 /// a free text term that can contain a phrase
@@ -244,6 +249,8 @@ enum WriteOp {
 
 pub struct SearchIndex {
     inner: Arc<Inner>,
+    /// searches are cpu bound and more than two per core only slow each other down
+    slots: Arc<Semaphore>,
 }
 
 struct Inner {
@@ -318,6 +325,7 @@ impl SearchIndex {
         let (tx, rx) = mpsc::channel(WRITE_QUEUE_CAPACITY);
         let writer_reader = reader.clone();
         tokio::spawn(writer_loop(writer, fields, writer_reader, rx, clock));
+        let slots = std::thread::available_parallelism().map_or(1, |n| n.get()) * SEARCHES_PER_CORE;
         Ok(Self {
             inner: Arc::new(Inner {
                 fields,
@@ -325,6 +333,7 @@ impl SearchIndex {
                 analyzer,
                 tx,
             }),
+            slots: Arc::new(Semaphore::new(slots)),
         })
     }
 
@@ -360,8 +369,17 @@ impl SearchIndex {
         if request.filters.never_match() {
             return Ok(SearchPage::empty(request.state_counts));
         }
+        let slot = tokio::time::timeout(SLOT_WAIT, Arc::clone(&self.slots).acquire_owned())
+            .await
+            .map_err(|_| SearchError::Busy)?
+            .expect("the search slots are never closed");
         let inner = Arc::clone(&self.inner);
-        blocking(move || inner.search_blocking(&request)).await
+        // the blocking task keeps running after the caller hangs up and holds the slot until it's done
+        blocking(move || {
+            let _slot = slot;
+            inner.search_blocking(&request)
+        })
+        .await
     }
 
     /// finds the label definition rkeys in a repo by lowercase name
@@ -1085,6 +1103,22 @@ mod tests {
 
     fn build() -> SearchIndex {
         SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, Arc::new(SystemClock::new())).unwrap()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_search_is_turned_away_while_every_slot_stays_busy() {
+        let idx = build();
+        let all = u32::try_from(idx.slots.available_permits()).unwrap();
+        let held = Arc::clone(&idx.slots)
+            .acquire_many_owned(all)
+            .await
+            .unwrap();
+        assert!(matches!(
+            idx.search(SearchRequest::words("kelp", 10)).await,
+            Err(SearchError::Busy)
+        ));
+        drop(held);
+        assert!(idx.search(SearchRequest::words("kelp", 10)).await.is_ok());
     }
 
     fn dated(docs: &[(&str, i64)]) -> Vec<SearchDoc> {

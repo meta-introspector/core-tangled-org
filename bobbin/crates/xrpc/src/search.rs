@@ -442,6 +442,7 @@ fn map_search_err(err: SearchError) -> XrpcError {
         | E::InvalidNsid(_)
         | E::MissingField(_)
         | E::Cancelled(_)) => XrpcError::Internal(format!("search: {e}")),
+        E::Busy => XrpcError::overloaded(),
     }
 }
 
