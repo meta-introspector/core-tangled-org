@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use bobbin_edge_index::ClaimIndex;
-use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig, Scheme};
+use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig, MirrorProxy, Scheme};
 use bobbin_resolver::HydrantClient;
 use bobbin_runtime::{Clock, OsEntropy, ReqwestHttp, RuntimeHasher, SleepFuture, SystemClock};
 use bobbin_space_sync::{PrivateHit, PrivateIndex, ServiceSigner, SyncWorker};
@@ -19,6 +19,7 @@ const OWNER: &str = "did:plc:nel";
 const PEER: &str = "did:plc:squid";
 const REPO: &str = "did:plc:reef";
 const KNOT_DID: &str = "did:web:knot";
+const MIRROR_DID: &str = "did:web:mirror";
 const CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
 const MANIFEST: &str = "org.tangled.repo.manifest";
 const COLLABORATOR: &str = "org.tangled.graph.collaborator";
@@ -493,4 +494,99 @@ async fn tarpit_listing_should_disconn_and_back_off() {
         !fixture.index.contains(&did(REPO)),
         "we should back off even if listing finishes, this thing is poison"
     );
+}
+
+fn audience(request: &wiremock::Request) -> String {
+    use base64::Engine as _;
+    let token = request.headers["authorization"]
+        .to_str()
+        .unwrap()
+        .strip_prefix("Bearer ")
+        .unwrap();
+    let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD
+        .decode(token.split('.').nth(1).unwrap())
+        .unwrap();
+    serde_json::from_slice::<Value>(&claims).unwrap()["aud"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[tokio::test]
+async fn private_reads_go_through_the_mirror_naming_the_knot() {
+    let Fixture {
+        server: knot,
+        worker,
+        index,
+        ..
+    } = fixture(json!({"spaces": []}), json!({"ops": []})).await;
+    let mirror = MockServer::start().await;
+    mount(&mirror, LIST_SPACES, None, live_space()).await;
+    mount(&mirror, LIST_OPS, Some(("space", REPO)), json!({"ops": []})).await;
+    seed(&mirror).await;
+    let proxy = MirrorProxy::new(
+        &Url::parse(&mirror.uri()).unwrap(),
+        Arc::new(SystemClock::new()),
+        RuntimeHasher::default(),
+    )
+    .unwrap();
+    let worker = worker.with_mirror(Arc::new(proxy), did(MIRROR_DID));
+
+    worker.round().await;
+    assert!(index.contains(&did(REPO)));
+    let at_knot: Vec<String> = knot
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|request| request.url.path().to_owned())
+        .collect();
+    assert!(
+        at_knot
+            .iter()
+            .all(|path| path.ends_with("listHosts") || path.ends_with("describeKnot")),
+        "only the open reads go straight to the knot, got {at_knot:?}"
+    );
+    let at_mirror = mirror.received_requests().await.unwrap();
+    assert!(!at_mirror.is_empty());
+    for request in &at_mirror {
+        assert_eq!(
+            request.headers["atproto-proxy"].to_str().unwrap(),
+            format!("{KNOT_DID}#tangled_knot")
+        );
+        assert_eq!(audience(request), MIRROR_DID);
+    }
+}
+
+#[tokio::test]
+async fn a_wake_starts_the_next_round_before_the_poll_interval() {
+    let Fixture {
+        server,
+        worker,
+        index,
+        ..
+    } = fixture(live_space(), json!({"ops": []})).await;
+    seed(&server).await;
+    let wake = worker.waker();
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let _running = worker.spawn(cancel.clone());
+    let repo = did(REPO);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !index.contains(&repo) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the first round runs at once");
+
+    over(&server, LIST_SPACES, None, 200, json!({"spaces": []}), 1).await;
+    wake.notify_one();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while index.contains(&repo) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the woken round drops the space long before the minute is up");
+    cancel.cancel();
 }

@@ -285,6 +285,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
 
     let private = Arc::new(PrivateIndex::new());
     let cancel = CancellationToken::new();
+    let mut mirror_notices = None;
     let signer = match cfg.private_sync.private_key.as_deref() {
         Some(key) => {
             cfg.private_sync.validate().map_err(anyhow::Error::msg)?;
@@ -318,7 +319,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
                 clock.clone(),
                 hasher.clone(),
             )?);
-            SyncWorker::new(
+            let worker = SyncWorker::new(
                 hydrant.clone(),
                 proxy,
                 Arc::clone(&signer),
@@ -327,8 +328,16 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
                 clock.clone(),
                 Duration::from_secs(cfg.private_sync.poll_secs),
                 cfg.private_sync.scheme,
-            )
-            .spawn(cancel.clone());
+            );
+            let worker = match (mirror.as_ref(), cfg.mirror.did.as_ref()) {
+                (Some(mirror), Some(did)) => {
+                    let worker = worker.with_mirror(Arc::clone(mirror), did.clone());
+                    mirror_notices = Some((did.clone(), worker.waker()));
+                    worker
+                }
+                _ => worker,
+            };
+            worker.spawn(cancel.clone());
             Some(signer)
         }
         None => {
@@ -584,6 +593,10 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     .with_moderation(moderation)
     .with_private(private)
     .with_signer(signer);
+    let state = match mirror_notices {
+        Some((mirror, wake)) => state.with_mirror_notices(mirror, wake),
+        None => state,
+    };
     let app = router(state).layer(axum::middleware::from_fn(metrics::xrpc));
 
     let _debug_server = match (debug_bind, mem_probe) {

@@ -105,6 +105,7 @@ mod enrich;
 mod feed;
 mod filter;
 mod labels;
+mod notices;
 mod pocket;
 mod profile_activity;
 mod recordpath;
@@ -234,6 +235,7 @@ pub struct AppState {
     pub hydrant: Option<HydrantClient>,
     pub private: Arc<PrivateIndex>,
     pub signer: Option<Arc<ServiceSigner>>,
+    mirror_notices: Option<notices::MirrorNotices>,
     cors: Cors,
     service_auth_config: service_auth::ServiceAuthConfig<Arc<Directory>>,
     enrich_router: Arc<std::sync::OnceLock<Router>>,
@@ -291,6 +293,7 @@ impl AppState {
             hydrant: None,
             private: Arc::new(PrivateIndex::new()),
             signer: None,
+            mirror_notices: None,
             cors: Cors::Off,
             service_auth_config: ServiceAuthConfig::new(
                 Did::new_static("did:web:localhost").unwrap(),
@@ -404,6 +407,11 @@ impl AppState {
 
     pub fn with_signer(mut self, signer: Option<Arc<ServiceSigner>>) -> Self {
         self.signer = signer;
+        self
+    }
+
+    pub fn with_mirror_notices(mut self, mirror: Did, wake: Arc<tokio::sync::Notify>) -> Self {
+        self.mirror_notices = Some(notices::MirrorNotices { mirror, wake });
         self
     }
 
@@ -668,6 +676,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/.well-known/did.json", get(did_document))
         .merge(mirror_routes())
+        .merge(notices::routes())
         .layer(
             TraceLayer::new_for_http()
                 .make_span_with(DefaultMakeSpan::new().level(Level::INFO))

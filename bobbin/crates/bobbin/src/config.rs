@@ -47,6 +47,7 @@ const KNOWN_KEYS: &[&str] = &[
     "codesearch.zoekt_url",
     "codesearch.zoekt_auth",
     "mirror.url",
+    "mirror.did",
     "pocket.url",
     "moderation.labeler_did",
     "moderation.labeler_url",
@@ -95,6 +96,7 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_CODESEARCH_ZOEKT_URL",
     "BOBBIN_CODESEARCH_ZOEKT_AUTH",
     "BOBBIN_MIRROR_URL",
+    "BOBBIN_MIRROR_DID",
     "BOBBIN_POCKET_URL",
     "BOBBIN_MODERATION_LABELER_DID",
     "BOBBIN_MODERATION_LABELER_URL",
@@ -385,6 +387,10 @@ pub struct MirrorConfig {
     /// Origin of the knotmirror XRPC server.
     #[config(env = "BOBBIN_MIRROR_URL")]
     pub url: Option<Url>,
+    /// did the mirror signs as. with it and `url` set, private sync reads knots through the
+    /// mirror and wakes on the knot notices it passes on. knots then only need to allow the mirror.
+    #[config(env = "BOBBIN_MIRROR_DID")]
+    pub did: Option<Did>,
 }
 
 #[derive(Debug, Config)]

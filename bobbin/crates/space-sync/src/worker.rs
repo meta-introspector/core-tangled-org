@@ -6,6 +6,7 @@ use bobbin_edge_index::ClaimIndex;
 use bobbin_knot_proxy::KnotHost;
 use bobbin_knot_proxy::KnotProxy;
 use bobbin_knot_proxy::KnotProxyError;
+use bobbin_knot_proxy::MirrorProxy;
 use bobbin_knot_proxy::ProxyResponse;
 use bobbin_knot_proxy::Scheme;
 use bobbin_resolver::HydrantClient;
@@ -26,6 +27,7 @@ use jacquard_common::types::tid::Tid;
 use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::Value;
+use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
@@ -45,6 +47,7 @@ const HOST_CONCURRENCY: usize = 4;
 const DEFAULT_LOOKBACK: Duration = Duration::from_secs(3600);
 const KNOT_RETRY_TTL: Duration = Duration::from_secs(600);
 const OVERFLOW_BACKOFF: Duration = Duration::from_secs(3600);
+const PROXY_HEADER: &str = "atproto-proxy";
 
 #[derive(Debug, thiserror::Error)]
 enum SyncError {
@@ -159,6 +162,31 @@ enum KnotIdentity {
     RefusedUntil(UnixMicros),
 }
 
+struct Knot {
+    host: KnotHost,
+    did: Did<DefaultStr>,
+}
+
+impl Knot {
+    fn auth<'a>(&'a self, audience: &'a Did<DefaultStr>) -> Auth<'a> {
+        Auth {
+            knot: &self.did,
+            audience,
+        }
+    }
+}
+
+// via the mirror our token is for the mirror, and it signs a new one for the knot
+struct Auth<'a> {
+    knot: &'a Did<DefaultStr>,
+    audience: &'a Did<DefaultStr>,
+}
+
+struct Mirror {
+    proxy: Arc<MirrorProxy>,
+    did: Did<DefaultStr>,
+}
+
 pub struct SyncWorker {
     hydrant: HydrantClient,
     proxy: Arc<KnotProxy>,
@@ -170,6 +198,8 @@ pub struct SyncWorker {
     scheme: Scheme,
     knot_dids: Mutex<HashMap<KnotHost, KnotIdentity>>,
     overflows: Mutex<HashMap<Did<DefaultStr>, UnixMicros>>,
+    mirror: Option<Mirror>,
+    wake: Arc<Notify>,
 }
 
 impl SyncWorker {
@@ -195,7 +225,18 @@ impl SyncWorker {
             scheme,
             knot_dids: Mutex::new(HashMap::new()),
             overflows: Mutex::new(HashMap::new()),
+            mirror: None,
+            wake: Arc::new(Notify::new()),
         }
+    }
+
+    pub fn with_mirror(mut self, proxy: Arc<MirrorProxy>, did: Did<DefaultStr>) -> Self {
+        self.mirror = Some(Mirror { proxy, did });
+        self
+    }
+
+    pub fn waker(&self) -> Arc<Notify> {
+        Arc::clone(&self.wake)
     }
 
     pub fn spawn(self, cancel: CancellationToken) -> JoinHandle<()> {
@@ -210,6 +251,7 @@ impl SyncWorker {
                 tokio::select! {
                     _ = cancel.cancelled() => break,
                     _ = self.clock.sleep(self.poll_interval) => {}
+                    _ = self.wake.notified() => {}
                 }
             }
         })
@@ -254,10 +296,14 @@ impl SyncWorker {
                 return;
             }
         };
-        let spaces = match self.list_spaces(&host, &knot_did).await {
+        let knot = Knot {
+            host,
+            did: knot_did,
+        };
+        let spaces = match self.list_spaces(&knot).await {
             Ok(spaces) => spaces,
             Err(error) => {
-                self.knot_dids.lock().remove(&host);
+                self.knot_dids.lock().remove(&knot.host);
                 debug!(hostname, %error, "no spaces listing, maybe that'll change later so queueing it for next round to poll again");
                 return;
             }
@@ -265,11 +311,11 @@ impl SyncWorker {
         let mut present = std::collections::HashSet::new();
         for space in &spaces {
             present.insert(space.did.clone());
-            if let Err(error) = self.sync_space(&host, &space.did, space).await {
+            if let Err(error) = self.sync_space(&knot, &space.did, space).await {
                 debug!(repo = %space.did, %error, "space sync incomplete, will try again next round");
             }
         }
-        for repo in self.index.spaces_on(host.url()) {
+        for repo in self.index.spaces_on(knot.host.url()) {
             if !present.contains(&repo) {
                 debug!(repo = %repo, "space has been removed from knot listing, probably deleted, so we delete it on our side");
                 self.index.drop_space(&repo);
@@ -279,7 +325,7 @@ impl SyncWorker {
 
     async fn sync_space(
         &self,
-        host: &KnotHost,
+        knot: &Knot,
         repo: &Did<DefaultStr>,
         space: &SpaceView,
     ) -> Result<(), SyncError> {
@@ -293,11 +339,11 @@ impl SyncWorker {
             return Ok(());
         }
         self.index
-            .note_space(host.url().clone(), repo, space.expires_at);
+            .note_space(knot.host.url().clone(), repo, space.expires_at);
         if self.index.watermark(repo).is_none() {
-            self.bootstrap_space(host, repo).await?;
+            self.bootstrap_space(knot, repo).await?;
         }
-        self.pull_ops(host, repo).await
+        self.pull_ops(knot, repo).await
     }
 
     fn now(&self) -> DateTime<Utc> {
@@ -345,13 +391,14 @@ impl SyncWorker {
         Ok(())
     }
 
-    async fn bootstrap_space(
-        &self,
-        host: &KnotHost,
-        repo: &Did<DefaultStr>,
-    ) -> Result<(), SyncError> {
+    async fn bootstrap_space(&self, knot: &Knot, repo: &Did<DefaultStr>) -> Result<(), SyncError> {
         let described = self
-            .call_json::<DescribedRepo>(host, DESCRIBE_REPO, Some(repo), &[("repo", repo.as_str())])
+            .call_json::<DescribedRepo>(
+                &knot.host,
+                DESCRIBE_REPO,
+                Some(knot.auth(repo)),
+                &[("repo", repo.as_str())],
+            )
             .await?;
         for collection in described.collections {
             let mut cursor: Option<String> = None;
@@ -365,7 +412,12 @@ impl SyncWorker {
                     query.push(("cursor", cursor));
                 }
                 let page = self
-                    .call_json::<RecordsPage>(host, LIST_RECORDS, Some(repo), &query)
+                    .call_json::<RecordsPage>(
+                        &knot.host,
+                        LIST_RECORDS,
+                        Some(knot.auth(repo)),
+                        &query,
+                    )
                     .await?;
                 for entry in &page.records {
                     if let Some(body) = record_body(&entry.uri, &entry.cid, &entry.value) {
@@ -388,7 +440,7 @@ impl SyncWorker {
         Ok(())
     }
 
-    async fn pull_ops(&self, host: &KnotHost, repo: &Did<DefaultStr>) -> Result<(), SyncError> {
+    async fn pull_ops(&self, knot: &Knot, repo: &Did<DefaultStr>) -> Result<(), SyncError> {
         let since = self
             .index
             .watermark(repo)
@@ -406,7 +458,7 @@ impl SyncWorker {
                 query.push(("cursor", cursor));
             }
             let page = match self
-                .call_json::<OpsPage>(host, LIST_REPO_OPS, Some(repo), &query)
+                .call_json::<OpsPage>(&knot.host, LIST_REPO_OPS, Some(knot.auth(repo)), &query)
                 .await
             {
                 Ok(page) => page,
@@ -416,7 +468,7 @@ impl SyncWorker {
                 }
             };
             for op in &page.ops {
-                if let Some(rev) = self.apply_op(host, repo, op).await? {
+                if let Some(rev) = self.apply_op(knot, repo, op).await? {
                     last_rev = Some(rev);
                 }
             }
@@ -440,7 +492,7 @@ impl SyncWorker {
                 Some("SinceTooOld") => {
                     warn!(repo = %repo, "oplog further ahead than the knot's window, re-bootstrapping");
                     self.index.reset_space(repo);
-                    self.bootstrap_space(host, repo).await?;
+                    self.bootstrap_space(knot, repo).await?;
                 }
                 _ => return Err(error),
             },
@@ -453,13 +505,13 @@ impl SyncWorker {
 
     async fn apply_op(
         &self,
-        host: &KnotHost,
+        knot: &Knot,
         repo: &Did<DefaultStr>,
         op: &OpEntry,
     ) -> Result<Option<Tid>, SyncError> {
         match op.action {
             Action::Create | Action::Update => {
-                self.fetch_record(host, repo, &op.collection, &op.rkey)
+                self.fetch_record(knot, repo, &op.collection, &op.rkey)
                     .await?
             }
             Action::Delete => self.index.delete_record(repo, &op.collection, &op.rkey),
@@ -470,7 +522,7 @@ impl SyncWorker {
 
     async fn fetch_record(
         &self,
-        host: &KnotHost,
+        knot: &Knot,
         repo: &Did<DefaultStr>,
         collection: &Nsid<DefaultStr>,
         rkey: &Rkey<DefaultStr>,
@@ -481,7 +533,7 @@ impl SyncWorker {
             ("rkey", rkey.as_str()),
         ];
         match self
-            .call_json::<RecordEntry>(host, GET_RECORD, Some(repo), &query)
+            .call_json::<RecordEntry>(&knot.host, GET_RECORD, Some(knot.auth(repo)), &query)
             .await
         {
             Ok(entry) => {
@@ -502,11 +554,7 @@ impl SyncWorker {
         }
     }
 
-    async fn list_spaces(
-        &self,
-        host: &KnotHost,
-        knot_did: &Did<DefaultStr>,
-    ) -> Result<Vec<SpaceView>, SyncError> {
+    async fn list_spaces(&self, knot: &Knot) -> Result<Vec<SpaceView>, SyncError> {
         let mut spaces = Vec::new();
         let mut cursor: Option<String> = None;
         for _ in 0..PAGE_LIMIT {
@@ -515,7 +563,12 @@ impl SyncWorker {
                 query.push(("cursor", cursor));
             }
             let page = self
-                .call_json::<SpacesPage>(host, LIST_SPACES, Some(knot_did), &query)
+                .call_json::<SpacesPage>(
+                    &knot.host,
+                    LIST_SPACES,
+                    Some(knot.auth(&knot.did)),
+                    &query,
+                )
                 .await?;
             spaces.extend(page.spaces);
             cursor = page.cursor;
@@ -561,20 +614,37 @@ impl SyncWorker {
         &self,
         host: &KnotHost,
         nsid: &str,
-        audience: Option<&Did<DefaultStr>>,
+        auth: Option<Auth<'_>>,
         query: &[(&str, &str)],
     ) -> Result<T, SyncError> {
         let nsid =
             Nsid::<DefaultStr>::new_owned(nsid).map_err(|e| SyncError::Decode(e.to_string()))?;
+        let now = self.clock.now_unix_micros().raw() / 1_000_000;
+        let header = |value: String| {
+            http::HeaderValue::from_str(&value).map_err(|e| SyncError::Read(e.to_string()))
+        };
+        let bearer = |audience: &Did<DefaultStr>| {
+            header(format!(
+                "Bearer {}",
+                self.signer.token(audience, &nsid, now)
+            ))
+        };
         let mut headers = HeaderMap::new();
-        if let Some(audience) = audience {
-            let now = self.clock.now_unix_micros().raw() / 1_000_000;
-            let token = self.signer.token(audience, &nsid, now);
-            let value = http::HeaderValue::from_str(&format!("Bearer {token}"))
-                .map_err(|e| SyncError::Read(e.to_string()))?;
-            headers.insert(http::header::AUTHORIZATION, value);
-        }
-        let response = self.proxy.forward(host, &nsid, query, headers).await?;
+        let response = match (auth, self.mirror.as_ref()) {
+            (None, _) => self.proxy.forward(host, &nsid, query, headers).await?,
+            (Some(auth), None) => {
+                headers.insert(http::header::AUTHORIZATION, bearer(auth.audience)?);
+                self.proxy.forward(host, &nsid, query, headers).await?
+            }
+            (Some(auth), Some(mirror)) => {
+                headers.insert(http::header::AUTHORIZATION, bearer(&mirror.did)?);
+                headers.insert(
+                    http::HeaderName::from_static(PROXY_HEADER),
+                    header(format!("{}#tangled_knot", auth.knot))?,
+                );
+                mirror.proxy.forward_raw(&nsid, query, headers).await?
+            }
+        };
         self.read_json(response).await
     }
 
