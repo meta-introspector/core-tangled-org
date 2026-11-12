@@ -126,7 +126,12 @@
 	<div
 		class="order-3 flex flex-col px-xs pt-md pb-2xl md:order-0 md:col-start-2 md:row-start-2 md:mx-auto md:w-full md:max-w-150 md:px-none"
 	>
-		<Skeleton data={shownFeed} sample={sampleFeed} label="Loading timeline">
+		<Skeleton
+			id={followingOnly ? "timeline:following" : "timeline:global"}
+			data={shownFeed}
+			sample={sampleFeed}
+			label="Loading timeline"
+		>
 			{#snippet children(resolvedFeed)}
 				<Timeline
 					feed={resolvedFeed}

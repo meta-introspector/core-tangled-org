@@ -14,7 +14,7 @@
 		typeof (value as PromiseLike<T> | null)?.then === "function";
 
 	let settled = $state.raw<{ from: unknown; value?: T; error?: unknown } | null>(null);
-	let kept = $state.raw<{ value: T } | null>(null);
+	let kept = $state.raw<{ id?: string; value: T } | null>(null);
 
 	$effect(() => {
 		const source = props.data;
@@ -23,7 +23,7 @@
 			(value) => {
 				if (props.data !== source) return;
 				settled = { from: source, value };
-				kept = { value };
+				kept = { id: props.id, value };
 			},
 			(error: unknown) => {
 				if (props.data === source) settled = { from: source, error: error ?? true };
@@ -33,12 +33,18 @@
 
 	$effect(() => {
 		const source = props.data;
-		if (!pending(source) && source != null) kept = { value: source };
+		if (!pending(source) && source != null) kept = { id: props.id, value: source };
 	});
 
 	const ours = $derived(settled?.from === props.data ? settled : null);
 	const data = $derived(
-		pending(props.data) ? (ours && "value" in ours ? ours.value : kept?.value) : props.data
+		pending(props.data)
+			? ours && "value" in ours
+				? ours.value
+				: kept?.id === props.id
+					? kept?.value
+					: undefined
+			: props.data
 	);
 	const error = $derived(props.error ?? ours?.error);
 	const forwarded = $derived("data" in props ? { data, error } : { error });
