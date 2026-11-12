@@ -113,8 +113,8 @@ pub(crate) async fn search_query(
     RawQuery(raw): RawQuery,
 ) -> Result<Response, XrpcError> {
     let params = SearchParams::parse(raw.as_deref())?;
-    let request = build_request(&state, params).await?;
     let permit = state.heavy_permit()?;
+    let request = build_request(&state, params).await?;
     let page = state.search.search(request).await.map_err(map_search_err)?;
     let next = page.next.as_ref().and_then(SearchCursor::encode_token);
     let tail = search_tail(next.as_deref(), page.total, page.state_counts);
