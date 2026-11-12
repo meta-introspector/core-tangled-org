@@ -2,6 +2,7 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor } from "storybook/test";
 	import BlobView from "#lib/components/repo/BlobView.svelte";
+	import { isMac } from "#lib/components/ui/keyLabels.ts";
 	import Skeleton from "#lib/components/ui/Skeleton.svelte";
 	import {
 		codeBlob,
@@ -52,7 +53,7 @@
 <Story
 	name="Find in file"
 	play={async ({ canvas, userEvent }: PlayContext) => {
-		await userEvent.click(canvas.getByRole("button", { name: "Find in file" }));
+		await userEvent.keyboard(isMac() ? "{Meta>}f{/Meta}" : "{Control>}f{/Control}");
 		const input = canvas.getByRole("searchbox", { name: "Find in file" });
 		await waitFor(() => expect(input).toHaveFocus());
 		const native = new KeyboardEvent("keydown", {
