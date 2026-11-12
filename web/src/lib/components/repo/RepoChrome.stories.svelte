@@ -46,8 +46,9 @@
 	play={async ({ canvas }) => {
 		const forked = await canvas.findByText("forked from");
 		const metadata = forked.closest<HTMLElement>(".flex-wrap")!;
-		await expect(metadata.getBoundingClientRect().height).toBe(
-			parseFloat(getComputedStyle(metadata).lineHeight)
+		const items = [...metadata.children].map((child) => child.getBoundingClientRect());
+		await expect(Math.max(...items.map((item) => item.top))).toBeLessThan(
+			Math.min(...items.map((item) => item.bottom))
 		);
 	}}
 />
