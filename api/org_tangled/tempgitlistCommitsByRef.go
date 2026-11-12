@@ -23,9 +23,10 @@ type TempGitListCommitsByRef_Output struct {
 //
 // includeStats: Diff each commit against its first parent and include a line stat
 // limit: Maximum number of commits to return
+// path: Only list commits that changed this file or directory. Merges are compared with their first parent. Only the newest 10000 commits are checked, so a path untouched for longer comes back short.
 // repo: DID of the repository
 // skip: Number of matching commits to skip. A poor man's pagination.
-func TempGitListCommitsByRef(ctx context.Context, c util.LexClient, includeStats bool, limit int64, ranges []string, repo string, skip int64) (*TempGitListCommitsByRef_Output, error) {
+func TempGitListCommitsByRef(ctx context.Context, c util.LexClient, includeStats bool, limit int64, path string, ranges []string, repo string, skip int64) (*TempGitListCommitsByRef_Output, error) {
 	var out TempGitListCommitsByRef_Output
 
 	params := map[string]interface{}{}
@@ -34,6 +35,9 @@ func TempGitListCommitsByRef(ctx context.Context, c util.LexClient, includeStats
 	}
 	if limit != 0 {
 		params["limit"] = limit
+	}
+	if path != "" {
+		params["path"] = path
 	}
 	if len(ranges) != 0 {
 		params["ranges"] = ranges

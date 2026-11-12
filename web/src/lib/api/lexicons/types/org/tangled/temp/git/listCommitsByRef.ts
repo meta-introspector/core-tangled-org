@@ -24,6 +24,10 @@ const _mainSchema = /*#__PURE__*/ v.query(
         ]),
         50,
       ),
+      /**
+       * Only list commits that changed this file or directory. Merges are compared with their first parent. Only the newest 10000 commits are checked, so a path untouched for longer comes back short.
+       */
+      path: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
       ranges: /*#__PURE__*/ v.optional(
         /*#__PURE__*/ v.array(/*#__PURE__*/ v.string()),
       ),

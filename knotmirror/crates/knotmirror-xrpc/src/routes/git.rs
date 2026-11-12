@@ -735,10 +735,42 @@ fn commit_log_walk<'repo>(
         .map_err(|e| XrpcError::Internal(e.to_string()))
 }
 
+// a path log checks every commit it walks, so it stops after this many to stay inside the proxy's read timeout
+const MAX_PATH_SCAN: usize = 10_000;
+
+fn path_entry(
+    repo: &gix::Repository,
+    commit: gix::ObjectId,
+    path: &str,
+) -> Result<Option<gix::ObjectId>, XrpcError> {
+    let internal = |e: &dyn ToString| XrpcError::Internal(e.to_string());
+    let tree = repo
+        .find_commit(commit)
+        .map_err(|e| internal(&e))?
+        .tree()
+        .map_err(|e| internal(&e))?;
+    let entry = tree.lookup_entry_by_path(path).map_err(|e| internal(&e))?;
+    Ok(entry.map(|entry| entry.object_id()))
+}
+
+// merges compare against their first parent only
+fn commit_touches(
+    repo: &gix::Repository,
+    commit: &gix::Commit<'_>,
+    path: &str,
+) -> Result<bool, XrpcError> {
+    let parent = match commit.parent_ids().next() {
+        Some(parent) => path_entry(repo, parent.detach(), path)?,
+        None => None,
+    };
+    Ok(path_entry(repo, commit.id, path)? != parent)
+}
+
 fn list_commits_inner(
     repo: &gix::Repository,
     stats: &diff::StatCache,
     args: list_commits::ListCommits,
+    path: Option<&str>,
 ) -> Result<Vec<list_commits::Commit>, XrpcError> {
     let walk = commit_log_walk(repo, args.ranges.as_deref().unwrap_or_default())?;
 
@@ -755,8 +787,19 @@ fn list_commits_inner(
     let mut commits: Vec<list_commits::Commit> = Vec::with_capacity(limit as usize);
     let mut skipped = 0usize;
 
-    for info in walk {
+    for (scanned, info) in walk.enumerate() {
         let info = info.map_err(|e| XrpcError::Internal(e.to_string()))?;
+        if let Some(path) = path {
+            if scanned >= MAX_PATH_SCAN {
+                break;
+            }
+            let commit = info
+                .object()
+                .map_err(|e| XrpcError::Internal(e.to_string()))?;
+            if !commit_touches(repo, &commit, path)? {
+                continue;
+            }
+        }
 
         if (skipped as i64) < args.skip.unwrap_or(0) {
             skipped += 1;
@@ -792,7 +835,7 @@ pub(crate) async fn list_commits(
     let repo = open_repos(&state, &args.repos)?;
     let stats = state.stats.clone();
     crate::metrics::blocking(BlockingKind::Git, move || {
-        list_commits_inner(&repo, &stats, args)
+        list_commits_inner(&repo, &stats, args, None)
     })
     .await
     .map_err(|e| XrpcError::Internal(e.to_string()))?
@@ -846,6 +889,7 @@ pub(crate) async fn list_commits_by_ref(
                 skip: args.skip,
                 include_stats: args.include_stats,
             },
+            args.path.as_deref(),
         )
     })
     .await
@@ -1466,6 +1510,7 @@ mod diff_tests {
                 limit: None,
                 skip: None,
             },
+            None,
         )
     }
 
@@ -1704,8 +1749,28 @@ mod stat_tests {
                 limit: None,
                 skip: None,
             },
+            None,
         )
         .unwrap()
+    }
+
+    fn list_path(repo: &gix::Repository, path: &str, skip: i64) -> Vec<String> {
+        list_commits_inner(
+            repo,
+            &diff::StatCache::default(),
+            list_commits::ListCommits {
+                repos: vec![Did::raw("did:plc:log".into())],
+                ranges: Some(resolve_ref_ranges(repo, &["HEAD".into()]).unwrap()),
+                include_stats: None,
+                limit: None,
+                skip: Some(skip),
+            },
+            Some(path),
+        )
+        .unwrap()
+        .into_iter()
+        .map(|commit| commit.message.lines().next().unwrap().to_owned())
+        .collect()
     }
 
     fn counts(commits: &[list_commits::Commit]) -> Vec<Option<(i64, i64, i64)>> {
@@ -1734,6 +1799,21 @@ mod stat_tests {
             resolve_ref_ranges(&repo, &["nope".into()]),
             Err(XrpcError::RefNotFound { .. })
         ));
+    }
+
+    #[test]
+    fn a_path_log_lists_the_commits_that_changed_the_file() {
+        let (_root, repo) = fixture();
+        assert_eq!(list_path(&repo, "a.txt", 0), ["edit", "root"]);
+        assert_eq!(list_path(&repo, "c.txt", 0), ["rename"]);
+    }
+
+    #[test]
+    fn a_path_log_counts_a_removed_file_and_skips_matches() {
+        let (_root, repo) = fixture();
+        assert_eq!(list_path(&repo, "b.txt", 0), ["rename", "root"]);
+        assert_eq!(list_path(&repo, "b.txt", 1), ["root"]);
+        assert!(list_path(&repo, "nope.txt", 0).is_empty());
     }
 
     #[test]
