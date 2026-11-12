@@ -106,10 +106,18 @@ fn month_groups(
 }
 
 pub(crate) async fn did_document(State(state): State<AppState>) -> Response {
-    match &state.signer {
-        Some(signer) => Json(signer.did_document()).into_response(),
-        None => StatusCode::NOT_FOUND.into_response(),
+    let Some(signer) = &state.signer else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let mut document = signer.did_document();
+    if let Some(service) = state
+        .proxy
+        .as_ref()
+        .and_then(|proxy| proxy.indexer_service())
+    {
+        document["service"] = service;
     }
+    Json(document).into_response()
 }
 
 #[cfg(test)]

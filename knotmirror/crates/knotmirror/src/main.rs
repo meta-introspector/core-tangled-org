@@ -183,6 +183,13 @@ fn http_client(allow_private: bool) -> reqwest::Result<reqwest::Client> {
     }
 }
 
+fn ops_client() -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_mins(5))
+        .build()
+}
+
 fn directory(http: &reqwest::Client, plc_url: &str) -> anyhow::Result<Arc<Directory>> {
     Ok(Arc::new(
         JacquardResolver::new(ReqwestHttp::new(http.clone()), Default::default())
@@ -201,6 +208,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     tracing::info!(swept, "swept stale staging dirs");
 
     let http = http_client(cfg.knot.allow_private)?;
+    let ops_http = ops_client()?;
     let directory = directory(&http, &cfg.identity.plc_url)?;
     let service_auth = ServiceAuthConfig::new(cfg.service_auth.did.clone(), directory.clone())
         .disable_replay_protection();
@@ -356,6 +364,11 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     );
     if let Some(signer) = signer {
         state = state.with_signer(signer, deliberi);
+    }
+    if !cfg.proxy.services.is_empty() {
+        state = state
+            .with_proxy(cfg.proxy.services, cfg.proxy.endpoint, ops_http.clone())
+            .map_err(|e| anyhow!(e))?;
     }
     let app = router(state);
 

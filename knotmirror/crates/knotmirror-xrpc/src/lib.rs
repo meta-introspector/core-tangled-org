@@ -27,6 +27,7 @@ use tangled_axum::atproto::{AtprotoService, ClaimsPolicy, Verified};
 
 use crate::committers::Committers;
 pub use crate::committers::Deliberi;
+use crate::routes::proxy::Proxy;
 pub use crate::signer::ServiceSigner;
 
 pub(crate) type Directory = JacquardResolver<ReqwestHttp>;
@@ -46,6 +47,7 @@ pub struct AppState {
     pub(crate) max_archive_bytes: u64,
     pub(crate) signer: Option<Arc<ServiceSigner>>,
     pub(crate) committers: Arc<Committers>,
+    pub(crate) proxy: Option<Arc<Proxy>>,
 }
 
 impl AppState {
@@ -75,6 +77,7 @@ impl AppState {
             max_archive_bytes,
             signer: None,
             committers: Arc::new(Committers::new(None)),
+            proxy: None,
         }
     }
 
@@ -85,6 +88,35 @@ impl AppState {
         ));
         self.signer = Some(signer);
         self
+    }
+
+    /// `ops` skips the private address guard knots get, because services usually sit on internal
+    /// addresses
+    pub fn with_proxy(
+        mut self,
+        services: Vec<knotmirror_types::ProxiedService>,
+        endpoint: Option<reqwest::Url>,
+        ops: reqwest::Client,
+    ) -> Result<Self, String> {
+        let signer = self
+            .signer
+            .clone()
+            .ok_or("proxying private repos needs a service private key")?;
+        let did =
+            jacquard_common::types::did::Did::new_owned(self.service_auth.service_did().as_str())
+                .map_err(|e| e.to_string())?;
+        let auth = service_auth::ServiceAuthConfig::new(did, self.service_auth.resolver().clone());
+        self.proxy = Some(Arc::new(Proxy::new(
+            services,
+            endpoint,
+            auth,
+            signer,
+            self.http.clone(),
+            ops,
+            self.knot_policy,
+            self.clock.clone(),
+        )));
+        Ok(self)
     }
 }
 
@@ -109,7 +141,7 @@ impl AtprotoService for AppState {
 #[rustfmt::skip]
 pub fn router(state: AppState) -> Router {
     use routes::*;
-    Router::new()
+    let router = Router::new()
         .route("/.well-known/did.json", get(activity::did_document))
         .route("/xrpc/sh.tangled.git.temp2.getBlame", get(git::get_blame))
         .route("/xrpc/sh.tangled.git.temp2.getCommitStats", get(activity::get_commit_stats))
@@ -133,7 +165,12 @@ pub fn router(state: AppState) -> Router {
         .route("/xrpc/org.tangled.temp.git.listCommits", get(git::list_commits))
         .route("/xrpc/org.tangled.temp.git.listCommitsByRef", get(git::list_commits_by_ref))
         .route("/xrpc/org.tangled.temp.git.listTags", get(reads::list_tags))
-        .route("/xrpc/org.tangled.temp.git.syncFork", post(git::sync_fork))
+        .route("/xrpc/org.tangled.temp.git.syncFork", post(git::sync_fork));
+    let router = match state.proxy {
+        Some(_) => proxy::routes(router),
+        None => router,
+    };
+    router
         .layer(axum::middleware::from_fn(metrics::metrics_middleware))
         .with_state(state)
 }

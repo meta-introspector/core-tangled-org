@@ -19,6 +19,12 @@ pub fn backoff_us(retry_count: i32) -> i64 {
     (1i64 << shift).min(MAX_BACKOFF_SECS) * 1_000_000
 }
 
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct ProxiedService {
+    pub did: jacquard_common::types::did::Did,
+    pub notify: Option<OpsEndpoint>,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct KnotPolicy {
     pub allow_private: bool,

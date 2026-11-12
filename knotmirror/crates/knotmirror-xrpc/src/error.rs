@@ -32,6 +32,7 @@ pub(crate) enum XrpcError {
     MergeConflict(Vec<String>),
     PushRejected(String),
     Unauthorized(String),
+    Upstream(String),
     Internal(String),
 }
 
@@ -145,6 +146,10 @@ impl IntoResponse for XrpcError {
             Self::Unauthorized(detail) => {
                 error!(error = %detail, "authentication failed");
                 (StatusCode::UNAUTHORIZED, "AuthenticationRequired", detail)
+            }
+            Self::Upstream(detail) => {
+                error!(error = %detail, "upstream failed");
+                (StatusCode::BAD_GATEWAY, "UpstreamFailure", detail)
             }
             Self::Internal(m) => {
                 error!(error = %m, "xrpc request failed");

@@ -1,0 +1,797 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::body::{Body, Bytes};
+use axum::extract::State;
+use axum::http::{HeaderMap, Uri, header};
+use axum::response::Response;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use bobbin_knot_proxy::KnotHost;
+use bobbin_runtime::Clock;
+use futures::StreamExt as _;
+use jacquard_axum::service_auth::ServiceAuthConfig;
+use jacquard_common::service_auth::ServiceAuthClaims;
+use jacquard_common::types::did::Did;
+use jacquard_identity::resolver::IdentityResolver as _;
+use knotmirror_types::{KnotPolicy, ProxiedService};
+use serde_json::{Value, json};
+use tangled_axum::atproto::{ClaimsPolicy, ExtractAnyServiceAuth};
+use tracing::warn;
+
+use crate::did_ext::DidDocumentExt as _;
+use crate::error::XrpcError;
+use crate::signer::ServiceSigner;
+use crate::{AppState, Directory};
+
+// no git here, only the reads an indexer makes
+const READS: &[&str] = &[
+    "com.atproto.repo.describeRepo",
+    "com.atproto.repo.getRecord",
+    "com.atproto.repo.listRecords",
+    "com.atproto.sync.getBlocks",
+    "com.atproto.sync.getRecord",
+    "com.atproto.sync.getRepo",
+    "org.tangled.space.listRepoOps",
+    "org.tangled.space.listSpaces",
+];
+
+const NOTICES: &[&str] = &[
+    "org.tangled.space.notifyWrite",
+    "org.tangled.space.notifySpaceDeleted",
+    "org.tangled.knot.notifyLeaseLapsed",
+    "org.tangled.knot.notifyLeaseGranted",
+];
+
+const PROXY_HEADER: &str = "atproto-proxy";
+const KNOT_SERVICE: &str = "tangled_knot";
+// well under the 10s the knot waits, because our answer waits on every service
+const NOTICE_TIMEOUT: Duration = Duration::from_secs(5);
+const RESOLVE_CONCURRENCY: usize = 16;
+
+pub struct Proxy {
+    services: Vec<ProxiedService>,
+    endpoint: Option<reqwest::Url>,
+    auth: ServiceAuthConfig<Arc<Directory>>,
+    signer: Arc<ServiceSigner>,
+    knots: reqwest::Client,
+    ops: reqwest::Client,
+    knot_policy: KnotPolicy,
+    clock: Arc<dyn Clock>,
+}
+
+impl Proxy {
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn new(
+        services: Vec<ProxiedService>,
+        endpoint: Option<reqwest::Url>,
+        auth: ServiceAuthConfig<Arc<Directory>>,
+        signer: Arc<ServiceSigner>,
+        knots: reqwest::Client,
+        ops: reqwest::Client,
+        knot_policy: KnotPolicy,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
+        Self {
+            services,
+            endpoint,
+            auth,
+            signer,
+            knots,
+            ops,
+            knot_policy,
+            clock,
+        }
+    }
+
+    pub(crate) fn indexer_service(&self) -> Option<Value> {
+        self.endpoint.as_ref().map(|endpoint| {
+            json!([{
+                "id": "#tangled_indexer",
+                "type": "TangledIndexer",
+                "serviceEndpoint": endpoint.as_str(),
+            }])
+        })
+    }
+
+    fn now_secs(&self) -> u64 {
+        self.clock.now_unix_micros().raw() / 1_000_000
+    }
+
+    // the extractor doesn't check aud, but private reads need a token for us, for this method,
+    // used once
+    async fn admit(&self, claims: &ServiceAuthClaims, method: &str) -> Result<(), XrpcError> {
+        ClaimsPolicy::from(&self.auth)
+            .check(claims, self.clock.now_unix_micros())
+            .await
+            .map_err(|error| XrpcError::Unauthorized(error.to_string()))?;
+        match claims.lxm.as_ref().map(|lxm| lxm.as_str()) {
+            Some(lxm) if lxm == method => Ok(()),
+            _ => Err(XrpcError::Unauthorized(format!(
+                "the token isn't for {method}"
+            ))),
+        }
+    }
+
+    async fn knot_of(&self, did: &Did) -> Result<KnotHost, XrpcError> {
+        let document = self
+            .auth
+            .resolver()
+            .resolve_did_doc_owned(did)
+            .await
+            .map_err(|e| XrpcError::InvalidRequest(format!("could not resolve {did}: {e}")))?;
+        let endpoint = document
+            .knot_endpoint()
+            .ok_or_else(|| XrpcError::InvalidRequest(format!("{did} declares no knot service")))?;
+        self.knot_policy
+            .safe_knot_host(endpoint.as_str())
+            .map_err(|reason| XrpcError::InvalidRequest(format!("{did}'s knot service {reason}")))
+    }
+
+    async fn hosted_on(&self, knot: &KnotHost, spaces: Vec<Did>) -> Vec<Did> {
+        futures::stream::iter(spaces)
+            .map(|space| async move {
+                let hosted = self.knot_of(&space).await.is_ok_and(|host| &host == knot);
+                hosted.then_some(space)
+            })
+            .buffered(RESOLVE_CONCURRENCY)
+            .filter_map(std::future::ready)
+            .collect()
+            .await
+    }
+
+    async fn tell(
+        &self,
+        service: &ProxiedService,
+        method: &str,
+        body: &Bytes,
+    ) -> Result<(), String> {
+        let Some(notify) = service.notify.as_ref() else {
+            return Ok(());
+        };
+        let url = notify.xrpc(method);
+        let response = self
+            .ops
+            .post(&url)
+            .bearer_auth(
+                self.signer
+                    .token(service.did.as_str(), method, self.now_secs()),
+            )
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(body.clone())
+            .timeout(NOTICE_TIMEOUT)
+            .send()
+            .await
+            .map_err(|e| format!("{url}: {e}"))?;
+        match response.status() {
+            status if status.is_success() => Ok(()),
+            status => Err(format!("{url} answered {status}")),
+        }
+    }
+}
+
+pub(crate) fn routes(router: Router<AppState>) -> Router<AppState> {
+    let router = READS.iter().fold(router, |router, &method| {
+        router.route(
+            &format!("/xrpc/{method}"),
+            get(
+                move |State(state): State<AppState>,
+                      auth: ExtractAnyServiceAuth,
+                      headers: HeaderMap,
+                      uri: Uri| read(state, method, auth, headers, uri),
+            ),
+        )
+    });
+    NOTICES.iter().fold(router, |router, &method| {
+        router.route(
+            &format!("/xrpc/{method}"),
+            post(
+                move |State(state): State<AppState>, auth: ExtractAnyServiceAuth, body: Bytes| {
+                    notice(state, method, auth, body)
+                },
+            ),
+        )
+    })
+}
+
+fn proxy(state: &AppState) -> Result<&Proxy, XrpcError> {
+    state
+        .proxy
+        .as_deref()
+        .ok_or_else(|| XrpcError::NotFound("the mirror doesn't proxy private repos".to_owned()))
+}
+
+async fn read(
+    state: AppState,
+    method: &'static str,
+    ExtractAnyServiceAuth(claims, _): ExtractAnyServiceAuth,
+    headers: HeaderMap,
+    uri: Uri,
+) -> Result<Response, XrpcError> {
+    let proxy = proxy(&state)?;
+    proxy.admit(&claims, method).await?;
+    if !proxy
+        .services
+        .iter()
+        .any(|service| service.did.as_str() == claims.iss.as_str())
+    {
+        return Err(XrpcError::Unauthorized(format!(
+            "{} doesn't read private repos through the mirror",
+            claims.iss
+        )));
+    }
+    let target = headers
+        .get(PROXY_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .ok_or_else(|| {
+            XrpcError::InvalidRequest(format!("no {PROXY_HEADER} header names a knot"))
+        })?;
+    let knot_did = match target.split_once('#') {
+        Some((did, KNOT_SERVICE)) => Did::new_owned(did)
+            .map_err(|e| XrpcError::InvalidRequest(format!("{PROXY_HEADER}: {e}")))?,
+        _ => {
+            return Err(XrpcError::InvalidRequest(format!(
+                "{PROXY_HEADER} has to name a did and its #{KNOT_SERVICE} service"
+            )));
+        }
+    };
+    let knot = proxy.knot_of(&knot_did).await?;
+
+    let mut url = knot.url().clone();
+    url.set_path(&format!("/xrpc/{method}"));
+    url.set_query(uri.query());
+    let upstream = proxy
+        .knots
+        .get(url)
+        .bearer_auth(
+            proxy
+                .signer
+                .token(knot_did.as_str(), method, proxy.now_secs()),
+        )
+        .send()
+        .await
+        .map_err(|e| XrpcError::Upstream(format!("{knot_did}: {e}")))?;
+
+    let mut response = Response::builder().status(upstream.status());
+    for name in [header::CONTENT_TYPE, header::CONTENT_LENGTH] {
+        if let Some(value) = upstream.headers().get(&name) {
+            response = response.header(name, value);
+        }
+    }
+    response
+        .body(Body::from_stream(upstream.bytes_stream()))
+        .map_err(|e| XrpcError::Internal(e.to_string()))
+}
+
+async fn notice(
+    state: AppState,
+    method: &'static str,
+    ExtractAnyServiceAuth(claims, _): ExtractAnyServiceAuth,
+    body: Bytes,
+) -> Result<Json<Value>, XrpcError> {
+    let proxy = proxy(&state)?;
+    proxy.admit(&claims, method).await?;
+    let knot = proxy.knot_of(&claims.iss).await?;
+
+    let mut notice: Value = serde_json::from_slice(&body)
+        .map_err(|e| XrpcError::InvalidRequest(format!("the notice isn't json: {e}")))?;
+    let named: Vec<Did> = match (&notice["space"], &notice["spaces"]) {
+        (space @ Value::String(_), _) => vec![space],
+        (_, Value::Array(spaces)) => spaces.iter().collect(),
+        _ => Vec::new(),
+    }
+    .into_iter()
+    .filter_map(|space| Did::new_owned(space.as_str()?).ok())
+    .collect();
+    let count = named.len();
+
+    // anyone with a did can sign a notice, but only a repo's own knot speaks for it
+    let hosted = proxy.hosted_on(&knot, named).await;
+    if hosted.is_empty() {
+        return Err(XrpcError::Unauthorized(format!(
+            "{} hosts none of the repos the notice names",
+            claims.iss
+        )));
+    }
+    let body = if hosted.len() == count {
+        body
+    } else {
+        warn!(
+            knot = %claims.iss,
+            method,
+            dropped = count - hosted.len(),
+            "a notice named repos its knot doesn't host"
+        );
+        notice["spaces"] = json!(hosted.iter().map(Did::as_str).collect::<Vec<_>>());
+        Bytes::from(notice.to_string())
+    };
+
+    let failed: Vec<String> = futures::future::join_all(
+        proxy
+            .services
+            .iter()
+            .map(|service| proxy.tell(service, method, &body)),
+    )
+    .await
+    .into_iter()
+    .filter_map(Result::err)
+    .collect();
+    if !failed.is_empty() {
+        // a 502 makes the knot resend lease notices on its next sweep
+        return Err(XrpcError::Upstream(failed.join(", ")));
+    }
+    Ok(Json(json!({})))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use axum::Router;
+    use axum::extract::{Path, State};
+    use axum::http::{HeaderMap, StatusCode, Uri};
+    use axum::routing::get;
+    use bobbin_runtime::{OsEntropy, ReqwestHttp, SystemClock};
+    use jacquard_axum::service_auth::ServiceAuthConfig;
+    use jacquard_common::deps::fluent_uri::Uri as BaseUri;
+    use jacquard_common::service_auth::{PublicKey, parse_jwt, verify_signature};
+    use jacquard_common::types::did::Did;
+    use jacquard_identity::JacquardResolver;
+    use jacquard_identity::resolver::PlcSource;
+    use knotmirror_types::{KnotPolicy, OpsEndpoint, ProxiedService};
+    use serde_json::{Value, json};
+
+    use crate::{AppState, ServiceSigner};
+
+    const GET_RECORD: &str = "com.atproto.repo.getRecord";
+    const GRANTED: &str = "org.tangled.knot.notifyLeaseGranted";
+
+    fn plc(name: &str) -> String {
+        format!("did:plc:{name:x<24}")
+    }
+
+    fn now() -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs()
+    }
+
+    struct Actor {
+        did: String,
+        signer: ServiceSigner,
+    }
+
+    impl Actor {
+        fn new(name: &str, seed: u8) -> Self {
+            let did = plc(name);
+            let mut key = vec![0x81, 0x26];
+            key.extend_from_slice(&[seed; 32]);
+            let encoded = format!("z{}", bs58::encode(key).into_string());
+            let signer =
+                ServiceSigner::new(Did::new_owned(did.as_str()).unwrap(), &encoded, &OsEntropy)
+                    .unwrap();
+            Self { did, signer }
+        }
+
+        fn token(&self, audience: &str, lxm: &str) -> String {
+            self.signer.token(audience, lxm, now())
+        }
+
+        fn signed(&self, token: &str) -> (String, String, String) {
+            let document = self.signer.did_document();
+            let multikey = document["verificationMethod"][0]["publicKeyMultibase"]
+                .as_str()
+                .unwrap();
+            let bytes = bs58::decode(multikey.strip_prefix('z').unwrap())
+                .into_vec()
+                .unwrap();
+            let key =
+                PublicKey::from_k256_bytes(bytes.strip_prefix(&[0xe7, 0x01]).unwrap()).unwrap();
+            let jwt = parse_jwt(token).unwrap();
+            verify_signature(&jwt, &key).unwrap();
+            let claims = jwt.claims();
+            (
+                claims.iss.as_str().to_owned(),
+                claims.aud.as_str().to_owned(),
+                claims.lxm.as_ref().unwrap().as_str().to_owned(),
+            )
+        }
+    }
+
+    #[derive(Clone, Default)]
+    struct Heard(Arc<Mutex<Vec<(String, String, Value)>>>);
+
+    impl Heard {
+        fn take(&self) -> Vec<(String, String, Value)> {
+            std::mem::take(&mut *self.0.lock().unwrap())
+        }
+    }
+
+    async fn listen(
+        State((heard, status)): State<(Heard, StatusCode)>,
+        uri: Uri,
+        headers: HeaderMap,
+        body: String,
+    ) -> (StatusCode, axum::Json<Value>) {
+        let token = headers
+            .get("authorization")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix("Bearer "))
+            .unwrap_or_default()
+            .to_owned();
+        let body = serde_json::from_str(&body).unwrap_or(Value::Null);
+        heard.0.lock().unwrap().push((uri.to_string(), token, body));
+        (
+            status,
+            axum::Json(json!({ "value": { "text": "from the knot" } })),
+        )
+    }
+
+    async fn serve(router: Router) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        url
+    }
+
+    async fn fake(status: StatusCode) -> (String, Heard) {
+        let heard = Heard::default();
+        let url = serve(
+            Router::new()
+                .fallback(listen)
+                .with_state((heard.clone(), status)),
+        )
+        .await;
+        (url, heard)
+    }
+
+    fn knot_service(endpoint: &str) -> Value {
+        json!([{ "id": "#tangled_knot", "type": "TangledKnot", "serviceEndpoint": endpoint }])
+    }
+
+    struct World {
+        url: String,
+        mirror: Actor,
+        bobbin: Actor,
+        knot: Actor,
+        knot_heard: Heard,
+        bobbin_heard: Heard,
+        hosted: String,
+        elsewhere: String,
+        _repos: tempfile::TempDir,
+    }
+
+    async fn world(down: bool) -> World {
+        let docs: Arc<Mutex<HashMap<String, Value>>> = Arc::default();
+        let plc_url = serve(
+            Router::new()
+                .route(
+                    "/{did}",
+                    get(
+                        |State(docs): State<Arc<Mutex<HashMap<String, Value>>>>,
+                         Path(did): Path<String>| async move {
+                            docs.lock()
+                                .unwrap()
+                                .get(&did)
+                                .cloned()
+                                .map(axum::Json)
+                                .ok_or(StatusCode::NOT_FOUND)
+                        },
+                    ),
+                )
+                .with_state(docs.clone()),
+        )
+        .await;
+        let (knot_url, knot_heard) = fake(StatusCode::OK).await;
+        let (other_knot_url, _) = fake(StatusCode::OK).await;
+        let (bobbin_url, bobbin_heard) = fake(StatusCode::OK).await;
+        let (down_url, _) = fake(StatusCode::SERVICE_UNAVAILABLE).await;
+
+        let (mirror, bobbin, knot) = (
+            Actor::new("mirror", 1),
+            Actor::new("bobbin", 2),
+            Actor::new("knot", 3),
+        );
+        let (stranger, other_knot, down_service) = (
+            Actor::new("stranger", 4),
+            Actor::new("otherknot", 5),
+            Actor::new("down", 6),
+        );
+        let (hosted, elsewhere) = (plc("hosted"), plc("elsewhere"));
+        {
+            let mut docs = docs.lock().unwrap();
+            for actor in [&mirror, &bobbin, &stranger, &down_service] {
+                docs.insert(actor.did.clone(), actor.signer.did_document());
+            }
+            for (actor, url) in [(&knot, &knot_url), (&other_knot, &other_knot_url)] {
+                let mut document = actor.signer.did_document();
+                document["service"] = knot_service(url);
+                docs.insert(actor.did.clone(), document);
+            }
+            for (repo, url) in [(&hosted, &knot_url), (&elsewhere, &other_knot_url)] {
+                docs.insert(
+                    repo.clone(),
+                    json!({
+                        "@context": ["https://www.w3.org/ns/did/v1"],
+                        "id": repo,
+                        "service": knot_service(&format!("{url}/repo/x")),
+                    }),
+                );
+            }
+        }
+
+        let http = reqwest::Client::new();
+        let directory = Arc::new(
+            JacquardResolver::new(ReqwestHttp::new(http.clone()), Default::default())
+                .with_plc_source(PlcSource::PlcDirectory {
+                    base: BaseUri::parse(format!("{plc_url}/").as_str())
+                        .unwrap()
+                        .to_owned(),
+                }),
+        );
+        let mut services = vec![ProxiedService {
+            did: Did::new_owned(bobbin.did.as_str()).unwrap(),
+            notify: Some(OpsEndpoint::parse(&bobbin_url).unwrap()),
+        }];
+        if down {
+            services.push(ProxiedService {
+                did: Did::new_owned(down_service.did.as_str()).unwrap(),
+                notify: Some(OpsEndpoint::parse(&down_url).unwrap()),
+            });
+        }
+        let repos = tempfile::tempdir().unwrap();
+        let pool = sqlx::postgres::PgPoolOptions::new()
+            .connect_lazy("postgres://localhost/unused")
+            .unwrap();
+        let state = AppState::new(
+            knotmirror_db::Db::from_pool(pool),
+            Arc::new(repos.path().to_owned()),
+            http.clone(),
+            ServiceAuthConfig::new(Did::new_owned(mirror.did.as_str()).unwrap(), directory),
+            KnotPolicy {
+                allow_private: true,
+                require_https: false,
+            },
+            Arc::new(SystemClock::new()),
+            None,
+            1 << 20,
+            1 << 20,
+        )
+        .with_signer(Actor::new("mirror", 1).signer, None)
+        .with_proxy(
+            services,
+            Some(reqwest::Url::parse("https://mirror.example").unwrap()),
+            http,
+        )
+        .unwrap();
+        World {
+            url: serve(crate::router(state)).await,
+            mirror,
+            bobbin,
+            knot,
+            knot_heard,
+            bobbin_heard,
+            hosted,
+            elsewhere,
+            _repos: repos,
+        }
+    }
+
+    impl World {
+        fn proxy_to_knot(&self) -> String {
+            format!("{}#tangled_knot", self.knot.did)
+        }
+
+        async fn read(&self, token: &str, proxy: Option<&str>) -> (StatusCode, Value) {
+            let url = reqwest::Url::parse_with_params(
+                &format!("{}/xrpc/{GET_RECORD}", self.url),
+                [
+                    ("repo", self.hosted.as_str()),
+                    ("collection", "a.b.c"),
+                    ("rkey", "self"),
+                ],
+            )
+            .unwrap();
+            let mut request = reqwest::Client::new().get(url).bearer_auth(token);
+            if let Some(proxy) = proxy {
+                request = request.header("atproto-proxy", proxy);
+            }
+            let response = request.send().await.unwrap();
+            let status = response.status();
+            (status, response.json().await.unwrap_or(Value::Null))
+        }
+
+        async fn notify(&self, from: &Actor, spaces: &[&str]) -> StatusCode {
+            reqwest::Client::new()
+                .post(format!("{}/xrpc/{GRANTED}", self.url))
+                .bearer_auth(from.token(&self.mirror.did, GRANTED))
+                .json(&json!({ "spaces": spaces }))
+                .send()
+                .await
+                .unwrap()
+                .status()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_listed_service_reads_through_to_the_knot_as_the_mirror() {
+        let world = world(false).await;
+        let token = world.bobbin.token(&world.mirror.did, GET_RECORD);
+        let (status, body) = world.read(&token, Some(&world.proxy_to_knot())).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["value"]["text"], "from the knot");
+
+        let heard = world.knot_heard.take();
+        assert_eq!(heard.len(), 1);
+        let (uri, token, _) = &heard[0];
+        assert_eq!(
+            uri,
+            &format!(
+                "/xrpc/{GET_RECORD}?repo={}&collection=a.b.c&rkey=self",
+                world.hosted.replace(':', "%3A")
+            )
+        );
+        assert_eq!(
+            world.mirror.signed(token),
+            (
+                world.mirror.did.clone(),
+                world.knot.did.clone(),
+                GET_RECORD.to_owned()
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn the_mirror_refuses_reads_it_shouldnt_pass_on() {
+        let world = world(false).await;
+        let stranger = Actor::new("stranger", 4);
+        let proxy = world.proxy_to_knot();
+        let replayed = world.bobbin.token(&world.mirror.did, GET_RECORD);
+        assert_eq!(world.read(&replayed, Some(&proxy)).await.0, StatusCode::OK);
+        world.knot_heard.take();
+
+        let cases = [
+            (
+                "an unlisted caller",
+                stranger.token(&world.mirror.did, GET_RECORD),
+                Some(proxy.clone()),
+                StatusCode::UNAUTHORIZED,
+            ),
+            (
+                "a token meant for the knot",
+                world.bobbin.token(&world.knot.did, GET_RECORD),
+                Some(proxy.clone()),
+                StatusCode::UNAUTHORIZED,
+            ),
+            (
+                "a token for another method",
+                world
+                    .bobbin
+                    .token(&world.mirror.did, "com.atproto.sync.getRepo"),
+                Some(proxy.clone()),
+                StatusCode::UNAUTHORIZED,
+            ),
+            (
+                "a replayed token",
+                replayed,
+                Some(proxy.clone()),
+                StatusCode::UNAUTHORIZED,
+            ),
+            (
+                "no knot named",
+                world.bobbin.token(&world.mirror.did, GET_RECORD),
+                None,
+                StatusCode::BAD_REQUEST,
+            ),
+            (
+                "a service that isn't a knot",
+                world.bobbin.token(&world.mirror.did, GET_RECORD),
+                Some(format!("{}#atproto_pds", world.knot.did)),
+                StatusCode::BAD_REQUEST,
+            ),
+            (
+                "a did that isn't a knot",
+                world.bobbin.token(&world.mirror.did, GET_RECORD),
+                Some(format!("{}#tangled_knot", world.bobbin.did)),
+                StatusCode::BAD_REQUEST,
+            ),
+        ];
+        for (name, token, proxy, expected) in cases {
+            let (status, body) = world.read(&token, proxy.as_deref()).await;
+            assert_eq!(status, expected, "{name}: {body}");
+        }
+        assert!(
+            world.knot_heard.take().is_empty(),
+            "a refused read reached the knot"
+        );
+
+        let git = reqwest::Client::new()
+            .post(format!("{}/xrpc/org.tangled.git.uploadPack", world.url))
+            .bearer_auth(
+                world
+                    .bobbin
+                    .token(&world.mirror.did, "org.tangled.git.uploadPack"),
+            )
+            .header("atproto-proxy", &proxy)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(git.status(), StatusCode::NOT_FOUND, "git isn't proxied");
+    }
+
+    #[tokio::test]
+    async fn a_notice_reaches_every_service_with_only_the_repos_its_knot_hosts() {
+        let world = world(false).await;
+        let status = world
+            .notify(&world.knot, &[&world.hosted, &world.elsewhere])
+            .await;
+        assert_eq!(status, StatusCode::OK);
+
+        let heard = world.bobbin_heard.take();
+        assert_eq!(heard.len(), 1);
+        let (uri, token, body) = &heard[0];
+        assert_eq!(uri, &format!("/xrpc/{GRANTED}"));
+        assert_eq!(body, &json!({ "spaces": [world.hosted] }));
+        assert_eq!(
+            world.mirror.signed(token),
+            (
+                world.mirror.did.clone(),
+                world.bobbin.did.clone(),
+                GRANTED.to_owned()
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn a_notice_about_repos_the_sender_doesnt_host_goes_nowhere() {
+        let world = world(false).await;
+        assert_eq!(
+            world.notify(&world.knot, &[&world.elsewhere]).await,
+            StatusCode::UNAUTHORIZED
+        );
+        let bobbin = Actor::new("bobbin", 2);
+        assert_eq!(
+            world.notify(&bobbin, &[&world.hosted]).await,
+            StatusCode::BAD_REQUEST,
+            "a service without a knot isn't a sender"
+        );
+        assert!(world.bobbin_heard.take().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_service_that_is_down_fails_the_notice_so_the_knot_sends_it_again() {
+        let world = world(true).await;
+        assert_eq!(
+            world.notify(&world.knot, &[&world.hosted]).await,
+            StatusCode::BAD_GATEWAY
+        );
+        assert_eq!(
+            world.bobbin_heard.take().len(),
+            1,
+            "the service that is up still heard it"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_did_document_says_where_knots_send_notices() {
+        let world = world(false).await;
+        let document: Value = reqwest::get(format!("{}/.well-known/did.json", world.url))
+            .await
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
+        assert_eq!(document["id"], world.mirror.did);
+        assert_eq!(
+            document["service"],
+            json!([{
+                "id": "#tangled_indexer",
+                "type": "TangledIndexer",
+                "serviceEndpoint": "https://mirror.example/",
+            }])
+        );
+    }
+}
