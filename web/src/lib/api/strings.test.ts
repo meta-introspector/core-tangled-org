@@ -141,7 +141,7 @@ describe("strings api", () => {
 				bobbin,
 				"at://did:plc:alice/org.tangled.snippet.string/3l7abc"
 			);
-			await vi.advanceTimersByTimeAsync(6000);
+			await vi.advanceTimersByTimeAsync(60_000);
 			await expect(deleted).resolves.toBe(false);
 		} finally {
 			vi.useRealTimers();
@@ -177,13 +177,17 @@ describe("strings api", () => {
 		};
 
 		const { awaitDeletedRecord } = await import("./awaitRecord");
-		await expect(
-			awaitDeletedRecord(bobbin, "at://did:plc:alice/org.tangled.snippet.string/3l7abc", {
-				budgetMs: 5,
-				pollMs: 1
-			})
-		).resolves.toBe(false);
-		expect(asks).toBeGreaterThan(1);
+		vi.useFakeTimers();
+		try {
+			const waiting = expect(
+				awaitDeletedRecord(bobbin, `at://${agent.sub}/org.tangled.snippet.string/3l7abc`)
+			).resolves.toBe(false);
+			await vi.advanceTimersByTimeAsync(60_000);
+			await waiting;
+			expect(asks).toBeGreaterThan(1);
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 
 	it("creates a star on a string AT-URI", async () => {
