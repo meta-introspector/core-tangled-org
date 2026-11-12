@@ -173,17 +173,34 @@ impl Paths {
 
     /// `false` only if the Bloom filter rules out every active path.
     fn maybe_changed(&self, commit: Option<GraphCommit<'_>>, active: &FixedBitSet) -> bool {
-        let (Some(keys), Some(commit)) = (&self.keys, commit) else {
+        let Some(keys) = &self.keys else {
             return true;
         };
-        // `maybe_contains_all_keys` treats an empty filter as a miss.
-        if commit.maybe_contains_path(BStr::new("")).is_none() {
-            return true;
-        }
-        active
-            .ones()
-            .any(|k| commit.maybe_contains_all_keys(std::slice::from_ref(&keys[k])) != Some(false))
+        maybe_changed(commit, active.ones().map(|k| &keys[k]))
     }
+}
+
+/// the bloom key of `path`, or `None` when the graph has no filters
+pub(crate) fn bloom_key(graph: &Graph, path: &BStr) -> Option<BloomKey> {
+    graph
+        .bloom_filter_settings()
+        .map(|settings| BloomKey::from_path(path, settings))
+}
+
+/// `false` only if the commit's bloom filter rules out every key
+pub(crate) fn maybe_changed<'a>(
+    commit: Option<GraphCommit<'_>>,
+    keys: impl IntoIterator<Item = &'a BloomKey>,
+) -> bool {
+    let Some(commit) = commit else {
+        return true;
+    };
+    // `maybe_contains_all_keys` treats an empty filter as a miss.
+    if commit.maybe_contains_path(BStr::new("")).is_none() {
+        return true;
+    }
+    keys.into_iter()
+        .any(|key| commit.maybe_contains_all_keys(std::slice::from_ref(key)) != Some(false))
 }
 
 /// Moves the paths unchanged from `parent_tree` out of `pending` and returns them.

@@ -5,7 +5,9 @@ use std::time::{Duration, Instant};
 use axum::extract::State;
 use bobbin_knot_proxy::KnotHost;
 use gix::ObjectId;
-use gix::bstr::ByteSlice as _;
+use gix::bstr::{BStr, ByteSlice as _};
+use gix::commitgraph::Graph;
+use gix::commitgraph::bloom::BloomKey;
 use gix::revision::plumbing::Spec as RevSpec;
 use gix::revision::walk::Sorting;
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
@@ -30,7 +32,7 @@ use tracing::{info, warn};
 
 use crate::did_ext::DidDocumentExt as _;
 use crate::routes::reads::open_repos;
-use crate::{AppState, diff, error::XrpcError, metrics::BlockingKind};
+use crate::{AppState, diff, error::XrpcError, last_commit, metrics::BlockingKind};
 use knotmirror_types::KnotRepoUrl as _;
 
 const DEFAULT_LIMIT: u32 = 50;
@@ -735,9 +737,6 @@ fn commit_log_walk<'repo>(
         .map_err(|e| XrpcError::Internal(e.to_string()))
 }
 
-// a path log checks every commit it walks, so it stops after this many to stay inside the proxy's read timeout
-const MAX_PATH_SCAN: usize = 10_000;
-
 fn path_entry(
     repo: &gix::Repository,
     commit: gix::ObjectId,
@@ -766,11 +765,62 @@ fn commit_touches(
     Ok(path_entry(repo, commit.id, path)? != parent)
 }
 
+// a log of one path stops at its deadline and returns what it found so far
+struct PathLog<'a> {
+    path: &'a str,
+    deadline: Instant,
+    graph: Option<Graph>,
+    key: Option<BloomKey>,
+    #[cfg(test)]
+    scanned: std::cell::Cell<usize>,
+}
+
+impl<'a> PathLog<'a> {
+    fn new(repo: &gix::Repository, path: &'a str, deadline: Instant) -> Self {
+        let graph = repo.commit_graph_if_enabled().ok().flatten();
+        let key = graph
+            .as_ref()
+            .and_then(|graph| last_commit::bloom_key(graph, BStr::new(path)));
+        Self {
+            path,
+            deadline,
+            graph,
+            key,
+            #[cfg(test)]
+            scanned: Default::default(),
+        }
+    }
+
+    fn expired(&self) -> bool {
+        Instant::now() >= self.deadline
+    }
+
+    // a commit without a changed-path filter gets the full lookup
+    fn ruled_out_by_filter(&self, id: ObjectId) -> bool {
+        let (Some(graph), Some(key)) = (&self.graph, &self.key) else {
+            return false;
+        };
+        !last_commit::maybe_changed(graph.commit_by_id(id), [key])
+    }
+
+    fn excludes(&self, repo: &gix::Repository, id: ObjectId) -> Result<bool, XrpcError> {
+        #[cfg(test)]
+        self.scanned.set(self.scanned.get() + 1);
+        if self.ruled_out_by_filter(id) {
+            return Ok(true);
+        }
+        let commit = repo
+            .find_commit(id)
+            .map_err(|e| XrpcError::Internal(e.to_string()))?;
+        Ok(!commit_touches(repo, &commit, self.path)?)
+    }
+}
+
 fn list_commits_inner(
     repo: &gix::Repository,
     stats: &diff::StatCache,
     args: list_commits::ListCommits,
-    path: Option<&str>,
+    path_log: Option<&PathLog>,
 ) -> Result<Vec<list_commits::Commit>, XrpcError> {
     let walk = commit_log_walk(repo, args.ranges.as_deref().unwrap_or_default())?;
 
@@ -787,16 +837,13 @@ fn list_commits_inner(
     let mut commits: Vec<list_commits::Commit> = Vec::with_capacity(limit as usize);
     let mut skipped = 0usize;
 
-    for (scanned, info) in walk.enumerate() {
+    for info in walk {
         let info = info.map_err(|e| XrpcError::Internal(e.to_string()))?;
-        if let Some(path) = path {
-            if scanned >= MAX_PATH_SCAN {
+        if let Some(path_log) = path_log {
+            if path_log.expired() {
                 break;
             }
-            let commit = info
-                .object()
-                .map_err(|e| XrpcError::Internal(e.to_string()))?;
-            if !commit_touches(repo, &commit, path)? {
+            if path_log.excludes(repo, info.id)? {
                 continue;
             }
         }
@@ -804,9 +851,6 @@ fn list_commits_inner(
         if (skipped as i64) < args.skip.unwrap_or(0) {
             skipped += 1;
             continue;
-        }
-        if (commits.len() as i64) == args.limit.unwrap_or(50) {
-            break;
         }
 
         let commit = info
@@ -822,6 +866,9 @@ fn list_commits_inner(
                 .map(Into::into);
         }
         commits.push(row);
+        if commits.len() == limit as usize {
+            break;
+        }
     }
 
     Ok(commits)
@@ -879,6 +926,11 @@ pub(crate) async fn list_commits_by_ref(
     let stats = state.stats.clone();
     crate::metrics::blocking(BlockingKind::Git, move || {
         let ranges = resolve_ref_ranges(&repo, args.ranges.as_deref().unwrap_or_default())?;
+        let deadline = Instant::now() + last_commit::BUDGET;
+        let path_log = args
+            .path
+            .as_deref()
+            .map(|path| PathLog::new(&repo, path, deadline));
         list_commits_inner(
             &repo,
             &stats,
@@ -889,7 +941,7 @@ pub(crate) async fn list_commits_by_ref(
                 skip: args.skip,
                 include_stats: args.include_stats,
             },
-            args.path.as_deref(),
+            path_log.as_ref(),
         )
     })
     .await
@@ -1754,7 +1806,23 @@ mod stat_tests {
         .unwrap()
     }
 
-    fn list_path(repo: &gix::Repository, path: &str, skip: i64) -> Vec<String> {
+    fn far() -> Instant {
+        Instant::now() + Duration::from_secs(60)
+    }
+
+    fn subjects(commits: Vec<list_commits::Commit>) -> Vec<String> {
+        commits
+            .into_iter()
+            .map(|commit| commit.message.lines().next().unwrap().to_owned())
+            .collect()
+    }
+
+    fn path_log(
+        repo: &gix::Repository,
+        log: &PathLog,
+        skip: i64,
+        limit: i64,
+    ) -> Vec<list_commits::Commit> {
         list_commits_inner(
             repo,
             &diff::StatCache::default(),
@@ -1762,15 +1830,16 @@ mod stat_tests {
                 repos: vec![Did::raw("did:plc:log".into())],
                 ranges: Some(resolve_ref_ranges(repo, &["HEAD".into()]).unwrap()),
                 include_stats: None,
-                limit: None,
+                limit: Some(limit),
                 skip: Some(skip),
             },
-            Some(path),
+            Some(log),
         )
         .unwrap()
-        .into_iter()
-        .map(|commit| commit.message.lines().next().unwrap().to_owned())
-        .collect()
+    }
+
+    fn list_path(repo: &gix::Repository, path: &str, skip: i64) -> Vec<String> {
+        subjects(path_log(repo, &PathLog::new(repo, path, far()), skip, 50))
     }
 
     fn counts(commits: &[list_commits::Commit]) -> Vec<Option<(i64, i64, i64)>> {
@@ -1814,6 +1883,54 @@ mod stat_tests {
         assert_eq!(list_path(&repo, "b.txt", 0), ["rename", "root"]);
         assert_eq!(list_path(&repo, "b.txt", 1), ["root"]);
         assert!(list_path(&repo, "nope.txt", 0).is_empty());
+    }
+
+    #[test]
+    fn a_path_log_stops_scanning_once_it_has_its_limit() {
+        let (_root, repo) = fixture();
+        let log = PathLog::new(&repo, "a.txt", far());
+
+        assert_eq!(subjects(path_log(&repo, &log, 0, 1)), ["edit"]);
+        assert_eq!(log.scanned.get(), 2);
+    }
+
+    #[test]
+    fn a_path_log_past_its_deadline_returns_what_it_has() {
+        let (_root, repo) = fixture();
+        let log = PathLog::new(&repo, "a.txt", Instant::now() - Duration::from_secs(1));
+
+        assert!(path_log(&repo, &log, 0, 50).is_empty());
+        assert_eq!(log.scanned.get(), 0);
+    }
+
+    #[test]
+    fn a_changed_path_filter_does_not_change_a_path_log() {
+        let (root, repo) = fixture();
+        let paths = ["a.txt", "b.txt", "c.txt", "nope.txt"];
+        let without: Vec<_> = paths.map(|path| list_path(&repo, path, 0)).into();
+
+        git(
+            &root.path().join("work"),
+            &[
+                "-c",
+                "commitGraph.changedPathsVersion=2",
+                "commit-graph",
+                "write",
+                "--reachable",
+                "--changed-paths",
+            ],
+        );
+        let repo = gix::open(root.path().join("work")).unwrap();
+        assert!(
+            repo.commit_graph()
+                .unwrap()
+                .bloom_filter_settings()
+                .is_some()
+        );
+
+        let with: Vec<_> = paths.map(|path| list_path(&repo, path, 0)).into();
+        assert_eq!(with, without);
+        assert_eq!(with[0], ["edit", "root"]);
     }
 
     #[test]
