@@ -8,6 +8,11 @@ export BOBBIN_HYDRANT_URL=https://hydrant.tngl.boltless.dev
 export BOBBIN_SLINGSHOT_URL=https://hydrant.tngl.boltless.dev
 export BOBBIN_SERVICE_DID=did:web:bobbin.tngl.boltless.dev
 export BOBBIN_MIRROR_URL=https://mirror.tngl.boltless.dev
+export BOBBIN_MIRROR_DID=did:web:mirror.tngl.boltless.dev
+export BOBBIN_PRIVATE_SYNC_PRIVATE_KEY=${BOBBIN_PRIVATE_SYNC_PRIVATE_KEY:-z3vLg4BjdqqMP9QJpGLBCavGPt46ejPPQnA16DfqmE5AmAMV}
+export BOBBIN_PRIVATE_SYNC_SERVICE_ENDPOINT=https://bobbin.tngl.boltless.dev
+# knot2 is on loopback
+export BOBBIN_PRIVATE_SYNC_ALLOW_PRIVATE_HOSTS=true
 export BOBBIN_POCKET_URL=https://pocket.tngl.boltless.dev
 export BOBBIN_CODESEARCH_ZOEKT_URL=https://zoekt.tngl.boltless.dev
 export BOBBIN_LOG=${BOBBIN_LOG:-info}

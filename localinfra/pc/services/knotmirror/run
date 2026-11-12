@@ -7,6 +7,10 @@ export KNOTMIRROR_BIND=127.0.0.1:$TNGL_KNOTMIRROR_PORT
 export KNOTMIRROR_METRICS_BIND=127.0.0.1:$TNGL_KNOTMIRROR_METRICS_PORT
 export KNOTMIRROR_SCAN_PATH=$data/repos
 export KNOTMIRROR_SERVICE_DID=did:web:mirror.tngl.boltless.dev
+export KNOTMIRROR_SERVICE_PRIVATE_KEY=${KNOTMIRROR_SERVICE_PRIVATE_KEY:-z3vLgcS7nyy1AjRN93bVFrTgNR3R9HhMrb1s7HYxKHCEB6kv}
+# bobbin reads private repos through the mirror and hears knot notices at its notify url
+export KNOTMIRROR_PROXY_SERVICES="[{\"did\":\"did:web:bobbin.tngl.boltless.dev\",\"notify\":\"http://127.0.0.1:$TNGL_BOBBIN_PORT\"}]"
+export KNOTMIRROR_PROXY_ENDPOINT=https://mirror.tngl.boltless.dev
 export KNOTMIRROR_PLC_URL=$TNGL_PLC_URL
 export KNOTMIRROR_REDIS_URL=redis://127.0.0.1:$TNGL_REDIS_PORT
 export KNOTMIRROR_DATABASE_URL=postgres://tnglr:tnglr@127.0.0.1:$TNGL_PG_PORT/gitmirror
